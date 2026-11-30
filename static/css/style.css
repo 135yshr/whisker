@@ -983,7 +983,12 @@ pre code {
 }
 .section-card h2 {
   font-size: 1.05rem;
+  /* Undo .doc-content h2's article-heading look: the cards looked this way
+     as h3s. */
+  margin-top: 2rem;
   margin-bottom: 0.4rem;
+  padding-bottom: 0;
+  border-bottom: 0;
   color: var(--color-primary);
 }
 .section-card p {
