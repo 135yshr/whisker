@@ -1,0 +1,11 @@
+public/
+resources/_gen/
+.hugo_build.lock
+
+# Generated from the meow repository by scripts/sync-docs.sh and
+# scripts/build-wasm.sh.
+content/doc/spec.md
+content/doc/reference.md
+content/doc/stdlib.md
+static/playground/
+.meow/
