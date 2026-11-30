@@ -215,6 +215,12 @@
   }
 }
 
+.playground-keys {
+  margin-top: 0.75rem;
+  font-size: 0.85rem;
+  color: #b8cfd2;
+}
+
 .playground-meow {
   margin-top: 1rem;
   font-size: 0.9rem;

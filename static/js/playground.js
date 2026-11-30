@@ -78,9 +78,11 @@ async function instantiateWasm(go) {
 }
 
 async function loadWasm() {
-    const go = new Go();
     const ticker = startElapsedTicker();
     try {
+        // Inside the try: if wasm_exec.js failed to load, Go is undefined and
+        // the reader should get the error below, not a page stuck loading.
+        const go = new Go();
         const result = await instantiateWasm(go);
         go.run(result.instance);
         wasmReady = true;
@@ -154,13 +156,23 @@ document.addEventListener("keydown", (e) => {
     }
 });
 
-// Handle Tab key in editor
+// Tab indents in the editor. Shift+Tab moves focus back as usual, and after
+// Escape the next Tab moves focus on instead of indenting, so the editor is
+// never a keyboard trap.
+let tabLeaves = false;
 editor.addEventListener("keydown", (e) => {
-    if (e.key === "Tab") {
+    if (e.key === "Escape") {
+        tabLeaves = true;
+        return;
+    }
+    if (e.key === "Tab" && !e.shiftKey && !tabLeaves) {
         e.preventDefault();
         document.execCommand("insertText", false, "    ");
+        return;
     }
+    tabLeaves = false;
 });
+editor.addEventListener("blur", () => { tabLeaves = false; });
 
 // Populate examples dropdown
 EXAMPLES.forEach((ex) => {

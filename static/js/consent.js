@@ -1,11 +1,11 @@
-// Google Analytics Consent Mode v2
-// Must be loaded as a blocking script BEFORE the Google Tag Manager snippet.
+// Google Consent Mode v2 for Google Tag Manager.
+// Must be loaded as a blocking script BEFORE the Google Tag Manager snippet,
+// so that the default (everything denied) is in the dataLayer first.
 (function () {
   'use strict';
 
   var STORAGE_KEY = 'whisker_consent';
 
-  // Consent parameter sets
   var GRANTED = {
     ad_storage: 'granted',
     ad_user_data: 'granted',
@@ -20,12 +20,10 @@
     analytics_storage: 'denied'
   };
 
-  // Ensure dataLayer and gtag exist
   window.dataLayer = window.dataLayer || [];
   function gtag() { dataLayer.push(arguments); }
   window.gtag = gtag;
 
-  // Set default consent state — must be in the dataLayer before the GTM container loads
   gtag('consent', 'default', {
     ad_storage: 'denied',
     ad_user_data: 'denied',
@@ -34,50 +32,54 @@
     wait_for_update: 500
   });
 
-  // DNT check — if enabled, stay denied and never show banner
-  if (navigator.doNotTrack === '1' || window.doNotTrack === '1') {
-    return;
-  }
-
-  // Check stored preference
   var stored = null;
   try { stored = localStorage.getItem(STORAGE_KEY); } catch (e) { /* ignore */ }
-
   if (stored === 'granted') {
     // The update reaches GTM before or with its first tags.
     gtag('consent', 'update', GRANTED);
-    return;
-  }
-  if (stored === 'denied') {
-    return;
   }
 
-  // No stored preference — show banner when DOM is ready
-  function showBanner() {
-    var banner = document.getElementById('whisker-consent-banner');
-    if (!banner) return;
-    banner.hidden = false;
+  // Store a choice and tell Consent Mode, together.
+  function choose(value) {
+    try { localStorage.setItem(STORAGE_KEY, value); } catch (e) { /* ignore */ }
+    gtag('consent', 'update', value === 'granted' ? GRANTED : DENIED);
+  }
 
-    var acceptBtn = document.getElementById('whisker-consent-accept');
-    var rejectBtn = document.getElementById('whisker-consent-reject');
-    if (!acceptBtn || !rejectBtn) return;
+  function banner() { return document.getElementById('whisker-consent-banner'); }
 
-    acceptBtn.addEventListener('click', function () {
-      try { localStorage.setItem(STORAGE_KEY, 'granted'); } catch (e) { /* ignore */ }
-      gtag('consent', 'update', GRANTED);
-      banner.hidden = true;
-    });
+  function openBanner() {
+    var b = banner();
+    if (!b) return;
+    b.hidden = false;
+    var accept = document.getElementById('whisker-consent-accept');
+    if (accept) accept.focus();
+  }
 
-    rejectBtn.addEventListener('click', function () {
-      try { localStorage.setItem(STORAGE_KEY, 'denied'); } catch (e) { /* ignore */ }
-      gtag('consent', 'update', DENIED);
-      banner.hidden = true;
-    });
+  function wire() {
+    var b = banner();
+    var accept = document.getElementById('whisker-consent-accept');
+    var reject = document.getElementById('whisker-consent-reject');
+    if (b && accept && reject) {
+      accept.addEventListener('click', function () { choose('granted'); b.hidden = true; });
+      reject.addEventListener('click', function () { choose('denied'); b.hidden = true; });
+    }
+    // "Cookie settings" in the footer reopens the choice on every page, so it
+    // can be withdrawn as easily as it was given.
+    var settings = document.getElementById('whisker-consent-settings');
+    if (settings) {
+      settings.hidden = false;
+      settings.addEventListener('click', openBanner);
+    }
+    // Ask only when there is no choice yet, and never when Do Not Track is on.
+    var dnt = navigator.doNotTrack === '1' || window.doNotTrack === '1';
+    if (stored === null && !dnt && b) {
+      b.hidden = false;
+    }
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', showBanner);
+    document.addEventListener('DOMContentLoaded', wire);
   } else {
-    showBanner();
+    wire();
   }
 })();

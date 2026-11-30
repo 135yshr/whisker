@@ -9,7 +9,7 @@
       <div class="section-list">
         {{ range .Pages }}
         <a href="{{ .RelPermalink }}" class="section-card">
-          <h3>{{ .Title }}</h3>
+          <h2>{{ .Title }}</h2>
           <p>{{ .Description | default .Summary | truncate 120 }}</p>
         </a>
         {{ end }}

@@ -5,7 +5,7 @@ description: "A walk through the Whisker language: bindings, functions, control 
 weight: 2
 ---
 
-Every example on this page is a whole program. Paste one into the [Playground](/playground/) to run it.
+Every example on this page is a whole program. Paste one into the [Playground](/playground/) to run it; the one under [Imports](#imports) uses a Go package, so run it with the `whisker` command instead.
 
 ## Bindings
 
