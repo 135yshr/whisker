@@ -32,6 +32,11 @@
     wait_for_update: 500
   });
 
+  // With Do Not Track on, consent stays denied: no stored choice is applied
+  // and the visitor is never asked.
+  var dnt = navigator.doNotTrack === '1' || window.doNotTrack === '1';
+  if (dnt) return;
+
   var stored = null;
   try { stored = localStorage.getItem(STORAGE_KEY); } catch (e) { /* ignore */ }
   if (stored === 'granted') {
@@ -70,9 +75,8 @@
       settings.hidden = false;
       settings.addEventListener('click', openBanner);
     }
-    // Ask only when there is no choice yet, and never when Do Not Track is on.
-    var dnt = navigator.doNotTrack === '1' || window.doNotTrack === '1';
-    if (stored === null && !dnt && b) {
+    // Ask only when there is no choice yet.
+    if (stored === null && b) {
       b.hidden = false;
     }
   }
