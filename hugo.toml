@@ -1,0 +1,59 @@
+baseURL = "https://whisker.oreha.dev/"
+languageCode = "en"
+title = "Whisker Programming Language"
+enableRobotsTXT = true
+disableKinds = ["taxonomy", "term"]
+
+[params]
+  description = "Whisker is a plain-spoken programming language on the Meow compiler: Go-like syntax, sized integers, and native binaries built through the Go toolchain."
+  tagline = "A plain-spoken language on the Meow compiler"
+  brandName = "Whisker Programming Language"
+  shortName = "Whisker"
+  githubRepo = "https://github.com/135yshr/meow"
+  siteRepo = "https://github.com/135yshr/whisker-site"
+  meowSite = "https://meow.oreha.dev/"
+  ogpImage = "images/ogp.png"
+  twitterSite = "@135yshr"
+  locale = "en_US"
+  # Google Tag Manager container, loaded in production builds only. Consent
+  # Mode v2 (js/consent.js) denies storage until the visitor accepts cookies.
+  gtmID = "GTM-N9P8VN9S"
+
+[markup]
+  [markup.highlight]
+    style = "dracula"
+    lineNos = false
+    guessSyntax = true
+  [markup.goldmark]
+    [markup.goldmark.renderer]
+      unsafe = true
+
+[menu]
+  [[menu.main]]
+    name = "Learn"
+    url = "/learn/"
+    weight = 1
+  [[menu.main]]
+    name = "Docs"
+    url = "/doc/"
+    weight = 2
+  [[menu.main]]
+    name = "Community"
+    url = "/community/"
+    weight = 3
+  [[menu.main]]
+    name = "Playground"
+    url = "/playground/"
+    weight = 4
+
+[outputs]
+  home = ["HTML", "RSS", "SITEMAP"]
+
+[minify]
+  [minify.tdewolff]
+    [minify.tdewolff.html]
+      keepQuotes = true
+
+[sitemap]
+  changefreq = "weekly"
+  priority = -1

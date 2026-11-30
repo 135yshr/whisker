@@ -1,0 +1,24 @@
+type Showable interface {
+  show() string
+}
+
+type Cat struct { name string, age int }
+
+fn (c Cat) show() string {
+  return c.name + " (age " + to_string(c.age) + ")"
+}
+
+type Shape struct {
+  Circle(radius float)
+  Rect(w float, h float)
+}
+
+fn area(s Shape) float {
+  return match s {
+    Circle(r) => 3.14 * r * r,
+    Rect(w, h) => w * h
+  }
+}
+
+print(Cat("Tyako", 5).show())
+print(area(Rect(3.0, 4.0)))

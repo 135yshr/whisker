@@ -1,0 +1,15 @@
+{{- /* A code window showing examples/<file>. The source is read from the file
+       the CI runs, so what the page shows is what was tested. Chroma has no
+       Whisker lexer; Rust's knows fn, let, match, type and struct, and reads
+       the rest of Whisker's syntax well enough to colour it. */ -}}
+{{- $file := . -}}
+{{- $src := os.ReadFile (printf "examples/%s" $file) -}}
+<div class="code-window">
+  <div class="code-header">
+    <span class="code-dot red"></span>
+    <span class="code-dot yellow"></span>
+    <span class="code-dot green"></span>
+    <span class="code-filename">{{ $file }}</span>
+  </div>
+  <div class="code-body">{{ transform.Highlight (strings.TrimRight "\n" $src) "rust" "" }}</div>
+</div>

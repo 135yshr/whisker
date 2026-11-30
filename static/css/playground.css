@@ -1,0 +1,247 @@
+/* Whisker Playground — adapted from the Meow Playground's stylesheet and
+   scoped to .playground-page so it sits inside the site's header and footer.
+   Colours are chosen for WCAG AA against their backgrounds. */
+
+.playground-page {
+  background: var(--color-bg-hero);
+  color: #e0ecee;
+  padding: 2rem 0 3rem;
+}
+
+.playground-intro h1 {
+  font-size: 2rem;
+  color: #fff;
+}
+
+.playground-intro p {
+  color: #b8cfd2;
+  margin: 0.5rem 0 1.25rem;
+  max-width: 760px;
+}
+
+.playground-intro a,
+.playground-meow a {
+  color: var(--color-primary-light);
+}
+
+.playground-intro code {
+  background: rgba(255, 255, 255, 0.08);
+  color: #e0ecee;
+}
+
+.playground-page .toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.playground-page .toolbar select {
+  padding: 0.5rem 0.75rem;
+  background: #16343a;
+  color: #e0ecee;
+  border: 1px solid #2c4c52;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  min-width: 240px;
+}
+
+.playground-page .toolbar button {
+  padding: 0.5rem 1.25rem;
+  background: var(--color-primary);
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.playground-page .toolbar button:hover:not(:disabled) {
+  background: #13a09e;
+}
+
+.playground-page .toolbar button.secondary {
+  background: transparent;
+  border: 1px solid #2c4c52;
+  color: #e0ecee;
+  font-weight: 500;
+}
+
+.playground-page .toolbar button.secondary:hover {
+  background: #16343a;
+}
+
+.playground-page .toolbar button:disabled {
+  background: #4b5b5e;
+  cursor: not-allowed;
+}
+
+#status {
+  color: #b8cfd2;
+  font-size: 0.85rem;
+}
+
+#status.is-ready { color: #6ee7a0; }
+#status.is-busy { color: #ffc46b; }
+#status.is-error { color: #ff9a8f; }
+
+.editor-panel {
+  display: flex;
+  gap: 1rem;
+  min-height: 460px;
+}
+
+.panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #2c4c52;
+  border-radius: 6px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.panel-header {
+  background: #16343a;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--color-primary-light);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+#editor,
+#output {
+  flex: 1;
+  background: #0a1a1e;
+  color: #d6e4e6;
+  border: none;
+  padding: 1rem;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+#editor {
+  resize: none;
+  tab-size: 4;
+  outline: none;
+}
+
+#editor:focus {
+  outline: 2px solid var(--color-primary-light);
+  outline-offset: -2px;
+}
+
+#editor::placeholder { color: #5b7276; }
+
+#output {
+  margin: 0;
+  border-radius: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#output.error { color: #ff9a8f; }
+
+/* WASM download indicator. Indeterminate on purpose: the wasm is served
+   gzipped, so a byte counter would compare decompressed bytes against a
+   compressed content-length. */
+#loading {
+  background: #0a1a1e;
+  padding: 1rem;
+  border-bottom: 1px solid #2c4c52;
+  color: #d6e4e6;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+#loading[hidden] { display: none; }
+
+#loading .loading-title {
+  font-weight: 700;
+  color: #ffc46b;
+}
+
+#loading .loading-note {
+  color: #b8cfd2;
+  font-size: 0.85rem;
+  margin-top: 0.35rem;
+}
+
+#loading .loading-elapsed { white-space: nowrap; }
+
+.loading-track {
+  position: relative;
+  height: 6px;
+  margin-bottom: 0.75rem;
+  border-radius: 3px;
+  background: #16343a;
+  overflow: hidden;
+}
+
+.loading-track::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--color-primary-light), var(--color-accent));
+  animation: loading-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes loading-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-track::after {
+    animation: loading-pulse 2s ease-in-out infinite;
+    width: 100%;
+    transform: none;
+  }
+
+  @keyframes loading-pulse {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 1; }
+  }
+}
+
+.playground-meow {
+  margin-top: 1rem;
+  font-size: 0.9rem;
+  color: #b8cfd2;
+}
+
+@media (max-width: 768px) {
+  .playground-page { padding: 1.25rem 0 2rem; }
+
+  .playground-page .toolbar select {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .editor-panel {
+    flex-direction: column;
+    min-height: 0;
+    gap: 0.5rem;
+  }
+
+  .editor-panel > .panel:first-child { min-height: 40vh; }
+  .editor-panel > .panel:nth-child(2) { min-height: 20vh; }
+
+  /* 16px keeps iOS Safari from zooming in when the textarea is focused. */
+  #editor,
+  #output {
+    font-size: 16px;
+    padding: 0.75rem;
+  }
+}

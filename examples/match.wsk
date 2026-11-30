@@ -1,0 +1,12 @@
+fn describe(n int) string {
+  return match n {
+    0 => "zero",
+    1..9 => "small",
+    _ if n < 0 => "negative",
+    _ => "large"
+  }
+}
+
+for v in [0, 7, -3, 42] {
+  print(v, describe(v))
+}

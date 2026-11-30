@@ -1,0 +1,112 @@
+name: Deploy
+
+# Builds whisker.oreha.dev and publishes it with GitHub Pages.
+#
+# The site's documents and playground come from the meow repository: the
+# documents from docs/whisker, the playground from a WebAssembly build of
+# cmd/playground. So the site is rebuilt when it changes, once a day to pick
+# up meow's main, and on demand.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 21 * * *" # 06:17 JST
+  workflow_dispatch:
+    inputs:
+      meow_ref:
+        description: "meow branch, tag or commit to build the docs and playground from"
+        required: false
+        default: main
+  repository_dispatch:
+    types: [meow-updated]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HUGO_VERSION: "0.155.3"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout meow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: 135yshr/meow
+          ref: ${{ inputs.meow_ref || 'main' }}
+          path: .meow
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .meow/go.mod
+          cache-dependency-path: .meow/go.sum
+
+      - name: Install Hugo
+        run: |
+          DEB="hugo_extended_${HUGO_VERSION}_linux-amd64.deb"
+          wget -q -O "${RUNNER_TEMP}/${DEB}" "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/${DEB}"
+          wget -q -O "${RUNNER_TEMP}/checksums.txt" "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_${HUGO_VERSION}_checksums.txt"
+          cd "${RUNNER_TEMP}"
+          grep "${DEB}" checksums.txt | sha256sum --check --status
+          sudo dpkg -i "${DEB}"
+
+      - name: Copy the documents from meow
+        run: scripts/sync-docs.sh .meow
+
+      - name: Build the playground
+        run: scripts/build-wasm.sh .meow
+
+      - name: Check the examples
+        run: node scripts/check-examples.js
+
+      - name: Build with Hugo
+        env:
+          HUGO_CACHEDIR: ${{ runner.temp }}/hugo_cache
+          HUGO_ENVIRONMENT: production
+          TZ: Asia/Tokyo
+        run: hugo --gc --minify
+
+      - name: Check the build
+        run: |
+          test "$(cat public/CNAME)" = "whisker.oreha.dev"
+          for page in index.html doc/spec/index.html doc/reference/index.html doc/stdlib/index.html playground/index.html playground/whisker.wasm; do
+            test -s "public/${page}" || { echo "missing public/${page}"; exit 1; }
+          done
+
+      - name: Upload artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./public
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

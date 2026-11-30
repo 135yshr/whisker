@@ -1,0 +1,24 @@
+# The Playground's example menu, in order. Each file is in examples/, and its
+# expected output is the .out file beside it (checked in CI).
+- name: Hello World
+  file: hello_world.wsk
+- name: uint8 wraps around
+  file: uint8.wsk
+- name: Sized integers
+  file: integers.wsk
+- name: FizzBuzz
+  file: fizzbuzz.wsk
+- name: Fibonacci
+  file: fibonacci.wsk
+- name: Loops
+  file: loops.wsk
+- name: Pattern matching
+  file: match.wsk
+- name: Structs, interfaces and sum types
+  file: methods.wsk
+- name: Closures and partial application
+  file: closures.wsk
+- name: Pipeline
+  file: pipeline.wsk
+- name: Error handling
+  file: errors.wsk

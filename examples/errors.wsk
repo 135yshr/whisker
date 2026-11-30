@@ -1,0 +1,15 @@
+fn divide(a int, b int) int {
+  if b == 0 {
+    fail("division by zero")
+  }
+  return a / b
+}
+
+print(divide(10, 2) ~> 0)   // 5
+print(divide(10, 0) ~> 0)   // 0
+
+let handled = divide(1, 0) ~> fn(err error) {
+  print("caught:", err)
+  -1
+}
+print(handled)
