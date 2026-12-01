@@ -1,0 +1,233 @@
+---
+title: "A Tour of Whisker"
+linkTitle: "Tour"
+description: "A walk through the Whisker language: bindings, functions, control flow, lists, types, sized integers, errors and imports."
+weight: 2
+---
+
+Every example on this page is a whole program. Paste one into the [Playground](/playground/) to run it; the one under [Imports](#imports) uses a Go package, so run it with the `whisker` command instead.
+
+## Bindings
+
+`let` binds a name to a value. A type annotation is optional: without one, the type comes from the value.
+
+```whisker
+let name = "Nyantyu"
+let age int = 3
+print(name, "is", age)
+```
+
+A binding cannot be rebound. To get a new value, bind a new name.
+
+## Functions
+
+A named function needs a type for each parameter, and a result type when it returns a value.
+
+```whisker
+fn add(a int, b int) int {
+  return a + b
+}
+
+fn area(w, h float) float {
+  return w * h
+}
+
+print(add(2, 3))
+print(area(2.0, 4.5))
+```
+
+A lambda is `fn` without a name. Its body is an expression, and its parameter types may be left out.
+
+```whisker
+let double = fn(x) { x * 2 }
+print(double(21))
+```
+
+Calling a function with fewer arguments than it takes gives back a function that waits for the rest:
+
+```whisker
+let add = fn(a int, b int) { a + b }
+let add10 = add(10)
+print(add10(5))
+```
+
+## Control flow
+
+`if` and `else` take no parentheses around the condition.
+
+```whisker
+let n = 7
+if n % 2 == 0 {
+  print("even")
+} else if n > 5 {
+  print("odd and large")
+} else {
+  print("odd")
+}
+```
+
+`for` is the only loop. It counts, walks a range, a list or a dict, or repeats while a condition holds.
+
+```whisker
+for i in 3 { print(i) }            // 0, 1, 2
+for i in 1..3 { print(i) }         // 1, 2, 3
+for c in ["a", "b"] { print(c) }   // each element
+for i, c in ["a", "b"] { print(i, c) }
+for {
+  print("once")
+  break
+}
+```
+
+`match` picks the first arm whose pattern fits. Patterns can be values, ranges, guards and `_`.
+
+```whisker
+fn size(n int) string {
+  return match n {
+    0 => "none",
+    1..9 => "a few",
+    _ if n < 0 => "less than none",
+    _ => "lots"
+  }
+}
+print(size(0), size(4), size(-1), size(100))
+```
+
+## Lists and the pipe
+
+`map`, `filter` and `reduce` take a list first, so the pipe `|>` reads left to right: `x |> f(y)` is `f(x, y)`.
+
+```whisker
+let words = ["purr", "nap", "pounce", "hiss"]
+
+let long = words
+  |> filter(fn(w) { len(w) > 3 })
+  |> map(fn(w) { upper(w) })
+
+print(long)
+print(join(long, ", "))
+```
+
+## Types
+
+A struct groups named fields. Calling the type's name makes a value.
+
+```whisker
+type Cat struct {
+  name string
+  age  int
+}
+
+let c = Cat("Tyako", 5)
+print(c.name, c.age)
+```
+
+Methods are functions with a receiver. An interface lists methods; a type satisfies it by having them.
+
+```whisker
+type Showable interface {
+  show() string
+}
+
+type Cat struct { name string }
+
+fn (c Cat) show() string {
+  return "cat " + c.name
+}
+
+print(Cat("Nyantyu").show())
+```
+
+A struct whose body lists variants is a sum type: a value is one of them. `match` takes it apart.
+
+```whisker
+type Shape struct {
+  Circle(radius float)
+  Rect(w float, h float)
+}
+
+fn area(s Shape) float {
+  return match s {
+    Circle(r) => 3.0 * r * r,
+    Rect(w, h) => w * h
+  }
+}
+
+print(area(Circle(1.0)), area(Rect(2.0, 3.0)))
+```
+
+`type Name = T` is an alias, the same type as `T`. `type Name T` is a new type, distinct from `T`, whose underlying value is `.value`.
+
+```whisker
+type UserId int
+let id = UserId(42)
+print(id.value)
+```
+
+## Sized integers
+
+`int` is 64 bits. Whisker also has every size Go has: `int8`, `int16`, `int32`, `int64`, `uint`, `uint8`, `uint16`, `uint32`, `uint64`, with `byte` for `uint8`, `rune` for `int32`, and `float32`.
+
+They behave as in Go. Arithmetic wraps around, and converting to a smaller type keeps the low bits:
+
+```whisker
+let b uint8 = 250
+print(b + 10)          // 4
+
+let big = 1000
+print(uint8(big))      // 232
+print(int16(big) * 40) // -25536
+```
+
+Two different integer types never meet in one operation; convert one of them. A literal that does not fit its type is a compile error.
+
+```whisker
+let small uint8 = 200
+let wide uint32 = 70000
+print(uint32(small) + wide)
+```
+
+## Errors
+
+`fail` raises an error. `~>` catches one: its right side is used when its left side fails, either a value or a function given the error.
+
+```whisker
+fn divide(a int, b int) int {
+  if b == 0 {
+    fail("division by zero")
+  }
+  return a / b
+}
+
+print(divide(9, 3) ~> 0)
+print(divide(9, 0) ~> 0)
+print(divide(9, 0) ~> fn(err error) { -1 })
+```
+
+`try` turns a failure into a value, and `is_error` tells you which you got:
+
+```whisker
+fn half(n int) int {
+  if n % 2 != 0 {
+    fail("odd number")
+  }
+  return n / 2
+}
+
+let r = try(fn() { half(7) })
+if is_error(r) {
+  print("caught:", r)
+}
+```
+
+## Imports
+
+`import` brings in a package of the standard library. `import go` reaches any Go package. Programs that import a Go package, read files or make HTTP requests need the `whisker` command; the Playground runs only the language itself.
+
+```whisker
+import go "strings"
+
+print(strings.ToUpper("whisker"))
+```
+
+The [Standard Library](/doc/stdlib/) lists every builtin and package, and the [Specification](/doc/spec/) says exactly what each construct means.

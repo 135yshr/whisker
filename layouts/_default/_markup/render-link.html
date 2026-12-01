@@ -1,0 +1,22 @@
+{{- /* The documents come from docs/whisker in the meow repository, where they
+       link to each other as spec.md and to meow's documents as ../spec.md.
+       Point those links at the pages that serve them. */ -}}
+{{- $dest := .Destination -}}
+{{- $u := urls.Parse $dest -}}
+{{- if and (not $u.Scheme) (strings.HasSuffix $u.Path ".md") -}}
+  {{- $name := path.BaseName $u.Path -}}
+  {{- $frag := cond (ne $u.Fragment "") (printf "#%s" $u.Fragment) "" -}}
+  {{- if strings.HasPrefix $u.Path "../" -}}
+    {{- if in (slice "spec" "stdlib" "reference" "internals") $name -}}
+      {{- $dest = printf "%sdoc/%s/%s" site.Params.meowSite $name $frag -}}
+    {{- else -}}
+      {{- $dest = printf "%s/blob/main/docs/%s.md%s" site.Params.githubRepo $name $frag -}}
+    {{- end -}}
+  {{- else if in (slice "spec" "stdlib" "reference") $name -}}
+    {{- $dest = printf "%s%s" (printf "doc/%s/" $name | relURL) $frag -}}
+  {{- else -}}
+    {{- $dest = printf "%s/blob/main/docs/whisker/%s.md%s" site.Params.githubRepo $name $frag -}}
+  {{- end -}}
+{{- end -}}
+<a href="{{ $dest | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}{{ if strings.HasPrefix $dest "http" }}{{ if not (strings.HasPrefix $dest site.BaseURL) }} rel="noopener"{{ end }}{{ end }}>{{ .Text | safeHTML }}</a>
+{{- /* */ -}}
