@@ -2,7 +2,7 @@ for i in 3 { print("count", i) }
 
 for i in 1..3 { print("range", i) }
 
-for w in ["purr", "nap", "hunt"] {
+for w in ["hoge", "fuga", "piyo"] {
   print(w)
 }
 
@@ -10,6 +10,6 @@ for i, w in ["a", "b"] {
   print(i, w)
 }
 
-for name, age in {"nyantyu": 3} {
+for name, age in {"hoge": 3} {
   print(name, age)
 }

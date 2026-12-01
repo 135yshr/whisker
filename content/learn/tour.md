@@ -12,7 +12,7 @@ Every example on this page is a whole program. Paste one into the [Playground](/
 `let` binds a name to a value. A type annotation is optional: without one, the type comes from the value.
 
 ```whisker
-let name = "Nyantyu"
+let name = "Hoge"
 let age int = 3
 print(name, "is", age)
 ```
@@ -98,7 +98,7 @@ print(size(0), size(4), size(-1), size(100))
 `map`, `filter` and `reduce` take a list first, so the pipe `|>` reads left to right: `x |> f(y)` is `f(x, y)`.
 
 ```whisker
-let words = ["purr", "nap", "pounce", "hiss"]
+let words = ["hoge", "foo", "piyo", "fugafuga"]
 
 let long = words
   |> filter(fn(w) { len(w) > 3 })
@@ -113,13 +113,13 @@ print(join(long, ", "))
 A struct groups named fields. Calling the type's name makes a value.
 
 ```whisker
-type Cat struct {
+type User struct {
   name string
   age  int
 }
 
-let c = Cat("Tyako", 5)
-print(c.name, c.age)
+let u = User("Piyo", 5)
+print(u.name, u.age)
 ```
 
 Methods are functions with a receiver. An interface lists methods; a type satisfies it by having them.
@@ -129,13 +129,13 @@ type Showable interface {
   show() string
 }
 
-type Cat struct { name string }
+type User struct { name string }
 
-fn (c Cat) show() string {
-  return "cat " + c.name
+fn (u User) show() string {
+  return "user " + u.name
 }
 
-print(Cat("Nyantyu").show())
+print(User("Hoge").show())
 ```
 
 A struct whose body lists variants is a sum type: a value is one of them. `match` takes it apart.

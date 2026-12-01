@@ -2,10 +2,10 @@ type Showable interface {
   show() string
 }
 
-type Cat struct { name string, age int }
+type User struct { name string, age int }
 
-fn (c Cat) show() string {
-  return c.name + " (age " + to_string(c.age) + ")"
+fn (u User) show() string {
+  return u.name + " (age " + to_string(u.age) + ")"
 }
 
 type Shape struct {
@@ -20,5 +20,5 @@ fn area(s Shape) float {
   }
 }
 
-print(Cat("Tyako", 5).show())
+print(User("Piyo", 5).show())
 print(area(Rect(3.0, 4.0)))

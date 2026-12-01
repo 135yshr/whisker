@@ -12,7 +12,7 @@ What changes is how the program is spelled, plus one addition: sized integers.
 ## Side by side
 
 ```nyan
-nyan names = ["Nyantyu", "Tyako"]
+nyan names = ["Hoge", "Fugafuga"]
 
 meow shout(s string) string {
   bring upper(s) + "!"
@@ -28,7 +28,7 @@ purr name (names) {
 ```
 
 ```whisker
-let names = ["Nyantyu", "Tyako"]
+let names = ["Hoge", "Fugafuga"]
 
 fn shout(s string) string {
   return upper(s) + "!"
@@ -56,11 +56,11 @@ for name in names {
 | `peek` | `match` |
 | `nab` | `import` |
 | `paw(x) { … }` | `fn(x) { … }` |
-| `kitty Cat { … }` | `type Cat struct { … }` |
+| `kitty User { … }` | `type User struct { … }` |
 | `pose Showable { … }` | `type Showable interface { … }` |
 | `breed Name = T` | `type Name = T` |
 | `collar Name = T` | `type Name T` |
-| `groom Cat { meow show() … }` | `fn (c Cat) show() …` |
+| `groom User { meow show() … }` | `fn (u User) show() …` |
 | `trill meow` | `pure fn` |
 
 Whisker has 11 reserved words. Everything else Meow reserves is a predeclared name in Whisker, such as `print`, `true`, `nil` and `error`, or a contextual keyword, such as `struct`, `interface`, `pure`, `in` and `go`. A program may bind those names again.
@@ -89,7 +89,7 @@ Builtins that already have plain names, such as `len`, `upper` and `to_string`, 
 - Comments are `//` and `/* … */`, not `#` and `-~ … ~-`.
 - The pipe is `|>`, not `|=|`.
 - `if`, `for` and `match` take no parentheses: `if x > 0 {`, `for i in 1..10 {`.
-- A method's receiver is named in the signature, `fn (c Cat) show()`, instead of `self`.
+- A method's receiver is named in the signature, `fn (u User) show()`, instead of `self`.
 
 ## Sized integers
 

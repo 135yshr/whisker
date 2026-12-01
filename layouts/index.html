@@ -19,7 +19,7 @@
         {{ partial "code-window.html" "hello.wsk" }}
         <div class="code-output">
           <span class="output-prompt">$</span> whisker run hello.wsk<br>
-          <span class="output-result">Nyantyu says hello!</span>
+          <span class="output-result">Hello, Hoge!</span>
         </div>
       </div>
     </div>
@@ -127,14 +127,14 @@
         <div class="code-body"><pre><code>meow greet(name string) string {
   bring "Hello, " + name + "!"
 }
-nya(greet("Nyantyu"))</code></pre></div>
+nya(greet("Hoge"))</code></pre></div>
       </div>
       <div class="code-window">
         <div class="code-header"><span class="code-dot red"></span><span class="code-dot yellow"></span><span class="code-dot green"></span><span class="code-filename">hello.wsk</span></div>
         <div class="code-body"><pre><code>fn greet(name string) string {
   return "Hello, " + name + "!"
 }
-print(greet("Nyantyu"))</code></pre></div>
+print(greet("Hoge"))</code></pre></div>
       </div>
     </div>
     <p class="family-cta"><a href="{{ "learn/from-meow/" | relURL }}">Whisker for Meow users &rarr;</a></p>
