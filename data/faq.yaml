@@ -6,7 +6,7 @@
     the Go toolchain.
 - question: How is Whisker related to the Meow programming language?
   answer: >-
-    Whisker was born from Meow. It is a second dialect of the same compiler:
+    Whisker is a second dialect of the Meow compiler:
     it spells keywords and builtins in plain words (let, fn, if, for, print
     instead of nyan, meow, sniff, purr, nya), and adds sized integers such as
     uint8 and int64. Both languages share the type checker, code generator and

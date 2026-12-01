@@ -6,14 +6,9 @@
     </linearGradient>
   </defs>
   <rect width="1200" height="630" fill="url(#bg)"/>
-  <g transform="translate(90 150) scale(10)" fill="none" color="#7fd8cf">
-    <path d="M6 14L4.5 4l6.5 7z" fill="currentColor" opacity="0.85"/>
-    <path d="M26 14l1.5-10-6.5 7z" fill="currentColor" opacity="0.85"/>
-    <ellipse cx="16" cy="19" rx="11" ry="10" fill="currentColor" opacity="0.12"/>
-    <ellipse cx="16" cy="19" rx="11" ry="10" stroke="currentColor" stroke-width="1.2"/>
-    <path d="M10 17.5q1.5-1.6 3 0M19 17.5q1.5-1.6 3 0" stroke="currentColor" stroke-width="1" stroke-linecap="round"/>
-    <path d="M16 20.5l-1.2 1.4h2.4z" fill="currentColor"/>
-    <path d="M0.5 18.5L10 20.5M0.5 22.5L10 22M31.5 18.5L22 20.5M31.5 22.5L22 22" stroke="currentColor" stroke-width="0.7" stroke-linecap="round"/>
+  <g transform="translate(110 175) scale(9)">
+    <rect width="32" height="32" rx="7" fill="#0e7c7b"/>
+    <path d="M7 10l4.5 13L16 13.5 20.5 23 25 10" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
   </g>
   <g font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
     <text x="470" y="260" fill="#ffffff" font-size="96" font-weight="700">Whisker</text>

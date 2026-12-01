@@ -5,7 +5,7 @@ description: "Whisker and Meow are two spellings of one language. What changes w
 weight: 3
 ---
 
-Whisker was born from [Meow](https://meow.oreha.dev/). The `whisker` command is the Meow compiler reading a second dialect: the same type checker, the same code generator and the same runtime. A Meow program and its Whisker translation print the same output, and the project's tests check that they do.
+Whisker shares its compiler with [Meow](https://meow.oreha.dev/). The `whisker` command is the Meow compiler reading a second dialect: the same type checker, the same code generator and the same runtime. A Meow program and its Whisker translation print the same output, and the project's tests check that they do.
 
 What changes is how the program is spelled, plus one addition: sized integers.
 
