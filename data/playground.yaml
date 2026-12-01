@@ -16,6 +16,8 @@
   file: match.wsk
 - name: Structs, interfaces and sum types
   file: methods.wsk
+- name: Functions and return
+  file: functions.wsk
 - name: Closures and partial application
   file: closures.wsk
 - name: Pipeline
