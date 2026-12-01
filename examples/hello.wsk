@@ -1,11 +1,11 @@
-type Cat struct {
+type User struct {
   name string
   age  int
 }
 
-fn greet(c Cat) string {
-  return c.name + " says hello!"
+fn greet(u User) string {
+  return "Hello, " + u.name + "!"
 }
 
-let nyantyu = Cat("Nyantyu", 3)
-print(greet(nyantyu))
+let hoge = User("Hoge", 3)
+print(greet(hoge))

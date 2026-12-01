@@ -1084,20 +1084,6 @@ pre code {
 }
 
 /* ── Whisker additions ── */
-.hero-born {
-  font-size: 0.9rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-accent-light);
-  margin-bottom: 0.75rem;
-}
-
-.hero-born a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 /* Chroma output inside a code window: the window supplies the background. */
 .code-body pre,
 .code-body .highlight pre {
