@@ -26,6 +26,12 @@
   flex: 1;
 }
 
+#whisker-consent-banner a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .whisker-consent-actions {
   display: flex;
   gap: 0.5rem;
