@@ -4,7 +4,7 @@ type Showable interface {
 
 type User struct { name string, age int }
 
-fn (u User) show() string { u.name + " (age " + to_string(u.age) + ")" }
+fn (u User) show() string { u.name + " (age " + string(u.age) + ")" }
 
 type Shape struct {
   Circle(radius float)
