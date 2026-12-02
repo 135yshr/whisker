@@ -81,8 +81,11 @@ The [specification](/doc/spec/#correspondence-with-meow) maps every one of Meow'
 | `judge` / `expect` / `refuse` | `assert` / `assert_eq` / `assert_not` |
 | `catnap` / `yarn` / `hairball` | `nil` / `true` / `false` |
 | `furball` / `litter` / `basket` | `error` / `list` / `dict` |
+| `to_int` / `to_float` / `to_string` | `int` / `float` / `string` |
 
-Builtins that already have plain names, such as `len`, `upper` and `to_string`, are the same in both. Packages keep their members' Meow names: `file.snoop`, `http.pounce`.
+A conversion in Whisker is always the target type's name, as in Go: `int("42")`, `float(x)`, `string(n)`, `uint8(x)`.
+
+Builtins that already have plain names, such as `len` and `upper`, are the same in both. Packages keep their members' Meow names: `file.snoop`, `http.pounce`.
 
 ## Syntax
 
