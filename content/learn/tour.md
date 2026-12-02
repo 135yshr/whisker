@@ -21,20 +21,41 @@ A binding cannot be rebound. To get a new value, bind a new name.
 
 ## Functions
 
-A named function needs a type for each parameter, and a result type when it returns a value.
+A named function needs a type for each parameter, and a result type when it returns a value. `return` hands the result back.
 
 ```whisker
-fn add(a int, b int) int {
-  return a + b
+fn clamp(n int, lo int, hi int) int {
+  if n < lo {
+    return lo
+  }
+  if n > hi {
+    return hi
+  }
+  return n
 }
 
-fn area(w, h float) float {
-  return w * h
+print(clamp(15, 0, 10))
+```
+
+When the body is a single expression, `return` can be left out: the expression is the result. It has to be one expression, not one line, so a pipe that spans lines counts too.
+
+```whisker
+fn add(a int, b int) int { a + b }
+
+fn area(w, h float) float { w * h }
+
+fn total(xs list) int {
+  xs
+    |> filter(fn(x) { x > 0 })
+    |> reduce(0, fn(acc, x) { acc + x })
 }
 
 print(add(2, 3))
 print(area(2.0, 4.5))
+print(total([3, -1, 4]))
 ```
+
+A function without a result type returns nothing, even if its body is one expression.
 
 A lambda is `fn` without a name. Its body is an expression, and its parameter types may be left out.
 
@@ -131,9 +152,7 @@ type Showable interface {
 
 type User struct { name string }
 
-fn (u User) show() string {
-  return "user " + u.name
-}
+fn (u User) show() string { "user " + u.name }
 
 print(User("Hoge").show())
 ```

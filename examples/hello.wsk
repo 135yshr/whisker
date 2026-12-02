@@ -3,9 +3,7 @@ type User struct {
   age  int
 }
 
-fn greet(u User) string {
-  return "Hello, " + u.name + "!"
-}
+fn greet(u User) string { "Hello, " + u.name + "!" }
 
 let hoge = User("Hoge", 3)
 print(greet(hoge))

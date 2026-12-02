@@ -1,11 +1,10 @@
-{{- /* Google Tag Manager, production builds only. consent.js must run first,
-       blocking, so that the Consent Mode v2 default (everything denied) is in
-       the dataLayer before the container loads. There is no <noscript>
-       iframe: without JavaScript a visitor cannot give consent. */ -}}
+{{- /* Google Analytics through Google Tag Manager, production builds only.
+       consent.js loads the container only after the visitor accepts, so
+       nothing is sent to Google before that. There is no <noscript> iframe:
+       without JavaScript a visitor cannot give consent. */ -}}
 {{- with site.Params.gtmID -}}
 {{- if hugo.IsProduction }}
 <link rel="stylesheet" href="{{ "css/consent.css" | relURL }}">
-<script src="{{ "js/consent.js" | relURL }}"></script>
-<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer',{{ . }});</script>
+<script src="{{ "js/consent.js" | relURL }}" data-gtm-id="{{ . }}"></script>
 {{- end -}}
 {{- end -}}

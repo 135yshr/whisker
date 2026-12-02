@@ -30,9 +30,7 @@ purr name (names) {
 ```whisker
 let names = ["Hoge", "Fugafuga"]
 
-fn shout(s string) string {
-  return upper(s) + "!"
-}
+fn shout(s string) string { upper(s) + "!" }
 
 for name in names {
   if len(name) > 6 {
@@ -93,6 +91,7 @@ Builtins that already have plain names, such as `len` and `upper`, are the same 
 - The pipe is `|>`, not `|=|`.
 - `if`, `for` and `match` take no parentheses: `if x > 0 {`, `for i in 1..10 {`.
 - A method's receiver is named in the signature, `fn (u User) show()`, instead of `self`.
+- A function or method with a result type whose body is one expression returns it without `return`: `fn double(x int) int { x * 2 }`. Meow always writes `bring`.
 
 ## Sized integers
 

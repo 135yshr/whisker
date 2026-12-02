@@ -3,8 +3,6 @@ let add = fn(a int, b int) { a + b }
 let add5 = add(5)
 print(add5(3))
 
-fn make_counter(start int) fn(int) int {
-  return fn(step int) { start + step }
-}
+fn make_counter(start int) fn(int) int { fn(step int) { start + step } }
 let from10 = make_counter(10)
 print(from10(1), from10(2))
