@@ -208,7 +208,7 @@ print(uint32(small) + wide)
 
 ## Errors
 
-`fail` raises an error. `~>` catches one: its right side is used when its left side fails, either a value or a function given the error.
+`fail` raises an error. `recover(x, fallback)` catches one: it is `x`, or `fallback` when `x` fails. The fallback is a value, or a function given the error. At the end of a pipe, write `x |> recover(fallback)`.
 
 ```whisker
 fn divide(a int, b int) int {
@@ -218,9 +218,10 @@ fn divide(a int, b int) int {
   return a / b
 }
 
-print(divide(9, 3) ~> 0)
-print(divide(9, 0) ~> 0)
-print(divide(9, 0) ~> fn(err error) { -1 })
+print(recover(divide(9, 3), 0))
+print(recover(divide(9, 0), 0))
+print(recover(divide(9, 0), fn(err error) { -1 }))
+print(divide(9, 0) |> recover(-1))
 ```
 
 `try` turns a failure into a value, and `is_error` tells you which you got:
