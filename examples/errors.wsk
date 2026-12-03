@@ -5,11 +5,12 @@ fn divide(a int, b int) int {
   return a / b
 }
 
-print(divide(10, 2) ~> 0)   // 5
-print(divide(10, 0) ~> 0)   // 0
+print(recover(divide(10, 2), 0))    // 5
+print(recover(divide(10, 0), 0))    // 0
+print(divide(10, 0) |> recover(-1)) // -1
 
-let handled = divide(1, 0) ~> fn(err error) {
+let handled = recover(divide(1, 0), fn(err error) {
   print("caught:", err)
   -1
-}
+})
 print(handled)

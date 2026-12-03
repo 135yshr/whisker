@@ -89,6 +89,7 @@ Builtins that already have plain names, such as `len` and `upper`, are the same 
 
 - Comments are `//` and `/* … */`, not `#` and `-~ … ~-`.
 - The pipe is `|>`, not `|=|`.
+- Catching an error is `recover(x, fallback)` or `x |> recover(fallback)`, not `x ~> fallback`.
 - `if`, `for` and `match` take no parentheses: `if x > 0 {`, `for i in 1..10 {`.
 - A method's receiver is named in the signature, `fn (u User) show()`, instead of `self`.
 - A function or method with a result type whose body is one expression returns it without `return`: `fn double(x int) int { x * 2 }`. Meow always writes `bring`.

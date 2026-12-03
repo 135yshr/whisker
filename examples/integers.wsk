@@ -11,4 +11,4 @@ print(uint8(big))   // 44
 
 // Division by zero is an error you can catch
 let z uint = 0
-print(1 / z ~> 0)   // 0
+print(recover(1 / z, 0))   // 0
