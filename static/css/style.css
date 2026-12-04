@@ -910,6 +910,14 @@ pre code {
   font-weight: 600;
   background: var(--color-bg-alt);
 }
+/* A table wider than the screen scrolls inside its box instead of widening the page. */
+.table-scroll {
+  overflow-x: auto;
+  margin-bottom: 1.5rem;
+}
+.table-scroll > table {
+  margin-bottom: 0;
+}
 
 .doc-content blockquote {
   border-left: 3px solid var(--color-primary);
