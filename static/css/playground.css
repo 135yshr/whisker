@@ -112,7 +112,6 @@
   letter-spacing: 0.05em;
 }
 
-#editor,
 #output {
   flex: 1;
   background: #0a1a1e;
@@ -124,11 +123,75 @@
   line-height: 1.5;
 }
 
+/* The editor is a transparent textarea laid over a <pre> that holds the same
+   text in colour. Everything that decides where a glyph falls is shared, so
+   the two stay aligned; the textarea does not wrap, so there is no soft wrap
+   to disagree about. */
+.editor-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #0a1a1e;
+}
+
+#editor,
+#highlight {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 1rem;
+  border: none;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: normal;
+  tab-size: 4;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+#highlight {
+  overflow: hidden;
+  pointer-events: none;
+  color: #d6e4e6;
+  background: transparent;
+}
+
+#highlight code {
+  font: inherit;
+  white-space: inherit;
+}
+
 #editor {
   resize: none;
-  tab-size: 4;
+  overflow: auto;
   outline: none;
+  background: transparent;
+  color: #d6e4e6;
 }
+
+/* Hidden only once the script has drawn the coloured copy, so the text is
+   never invisible when it fails to run. */
+.editor-wrap.is-highlighted #editor {
+  color: transparent;
+  caret-color: #e0ecee;
+}
+
+.editor-wrap.is-highlighted #editor::selection {
+  background: rgba(127, 216, 207, 0.35);
+}
+
+/* Colours are chosen for WCAG AA against #0a1a1e. */
+#highlight .hl-kw { color: #ff8fcf; }
+#highlight .hl-fn { color: #6ee7a0; }
+#highlight .hl-str { color: #f1fa8c; }
+#highlight .hl-num,
+#highlight .hl-const { color: #c4a7ff; }
+#highlight .hl-type { color: #8be9fd; }
+#highlight .hl-op { color: #ffb86c; }
+#highlight .hl-cm { color: #8a9fb5; font-style: italic; }
 
 #editor:focus {
   outline: 2px solid var(--color-primary-light);
@@ -238,6 +301,7 @@
 
   /* 16px keeps iOS Safari from zooming in when the textarea is focused. */
   #editor,
+  #highlight,
   #output {
     font-size: 16px;
     padding: 0.75rem;
