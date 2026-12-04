@@ -265,12 +265,18 @@ A function named `prop_…` in a test file is a property: `whisker test` runs it
 
 ## Imports
 
-`import` brings in a package of the standard library. `import go` reaches any Go package. Programs that import a Go package, read files or make HTTP requests need the `whisker` command; the Playground runs only the language itself.
+`import go` reaches any Go package, by its import path. Whisker has no packages of its own: reading a file, making an HTTP request or telling the time is done with the Go package for it (`os`, `net/http`, `time`). Programs that import a Go package need the `whisker` command; the Playground runs only the language itself.
 
 ```whisker
 import go "strings"
+import go "net/url"
 
 print(strings.ToUpper("whisker"))
+
+let u = url.Parse("https://whisker.oreha.dev/learn/tour/")
+print(u.host)
 ```
 
-The [Standard Library](/doc/stdlib/) lists every builtin and package, and the [Specification](/doc/spec/) says exactly what each construct means.
+What a Go function returns is read as a Whisker value. A record becomes a basket, and a field is read with a dot or by key: `u.host` and `u["host"]` are the same. A value with methods and nothing to read, such as a client or a connection, is held whole and the next call is made on it.
+
+The [Standard Library](/doc/stdlib/) lists every builtin, and the [Specification](/doc/spec/) says exactly what each construct means.
