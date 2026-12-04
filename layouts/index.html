@@ -74,7 +74,7 @@
       <div class="feature-card">
         <div class="feature-icon">&#129514;</div>
         <h3>Tools included</h3>
-        <p><code>whisker test</code>, <code>whisker fmt</code> and <code>whisker lint</code> come with the compiler, and <code>import go "path"</code> reaches any Go package.</p>
+        <p><code>whisker test</code>, <code>whisker fmt</code> and <code>whisker lint</code> come with the compiler. A function can state its contract with <code>requires</code> and <code>ensures</code>, and <code>whisker verify</code> proves it with z3. <code>import go "path"</code> reaches any Go package.</p>
       </div>
     </div>
   </div>
@@ -89,6 +89,7 @@
       (dict "id" "types" "name" "Types & match" "file" "methods.wsk")
       (dict "id" "pipeline" "name" "Pipeline" "file" "pipeline.wsk")
       (dict "id" "errors" "name" "Errors" "file" "errors.wsk")
+      (dict "id" "contracts" "name" "Contracts" "file" "contracts.wsk")
     }}
     <div class="example-tabs">
       {{ range $i, $e := $examples }}

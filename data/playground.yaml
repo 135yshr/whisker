@@ -24,3 +24,5 @@
   file: pipeline.wsk
 - name: Error handling
   file: errors.wsk
+- name: Contracts
+  file: contracts.wsk

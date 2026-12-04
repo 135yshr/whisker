@@ -60,10 +60,11 @@ for name in names {
 | `collar Name = T` | `type Name T` |
 | `groom User { meow show() … }` | `fn (u User) show() …` |
 | `trill meow` | `pure fn` |
+| `beg` / `vow` / `prey` | `requires` / `ensures` / `result` |
 
-Whisker has 11 reserved words. Everything else Meow reserves is a predeclared name in Whisker, such as `print`, `true`, `nil` and `error`, or a contextual keyword, such as `struct`, `interface`, `pure`, `in` and `go`. A program may bind those names again.
+Whisker has 11 reserved words. Everything else Meow reserves is a predeclared name in Whisker, such as `print`, `true`, `nil` and `error`, or a contextual keyword, such as `struct`, `interface`, `pure`, `in`, `go`, `requires`, `ensures` and `result`. A program may bind those names again.
 
-The [specification](/doc/spec/#correspondence-with-meow) maps every one of Meow's 34 keywords.
+The [specification](/doc/spec/#correspondence-with-meow) maps every one of Meow's 37 keywords.
 
 ## Builtins
 

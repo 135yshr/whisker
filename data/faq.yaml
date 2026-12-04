@@ -21,6 +21,14 @@
     later, go install github.com/135yshr/meow/cmd/whisker@latest also works,
     and every release on GitHub has archives for macOS, Linux and Windows.
     Building a program needs the Go toolchain.
+- question: Can Whisker check that a function keeps its promise?
+  answer: >-
+    Yes. A function can state what it needs with requires and what it promises
+    with ensures, and the clauses are checked each time it runs. whisker test
+    also tries the contract of each pure function on generated inputs, and
+    whisker verify asks the z3 solver whether any input breaks it. whisker
+    export lean writes the function and its contract as Lean 4 for a proof by
+    hand.
 - question: Where can I try Whisker online?
   answer: >-
     The Playground at https://whisker.oreha.dev/playground/ runs Whisker in
