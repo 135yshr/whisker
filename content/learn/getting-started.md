@@ -102,6 +102,6 @@ whisker lint ./...
 
 ## Next steps
 
-- Take the [Tour of Whisker](../tour/), which ends with [contracts](../tour/#contracts): what a function needs and promises, checked as it runs and proved with `whisker verify`.
+- Take the [Tour of Whisker](../tour/), which ends with [contracts](../tour/#contracts): what a function needs and promises, checked as it runs, with the line between an error and a broken contract, and proved with `whisker verify`.
 - Keep the [Quick Reference](/doc/reference/) open while you write.
 - Try programs in the [Playground](/playground/) without installing anything.

@@ -13,14 +13,30 @@
     later, go install github.com/135yshr/meow/cmd/whisker@latest also works,
     and every release on GitHub has archives for macOS, Linux and Windows.
     Building a program needs the Go toolchain.
+- question: How does Whisker handle errors?
+  answer: >-
+    A function that can fail says so in its result type, as in int | error,
+    and raises the error with fail. The caller handles it with catch:
+    x catch 0 gives a default value, and x catch err { ... } runs a block with
+    the error. fail can carry a value of your own type, which a handler takes
+    apart with match.
 - question: Can Whisker check that a function keeps its promise?
   answer: >-
     Yes. A function can state what it needs with requires and what it promises
-    with ensures, and the clauses are checked each time it runs. whisker test
-    also tries the contract of each pure function on generated inputs, and
-    whisker verify asks the z3 solver whether any input breaks it. whisker
-    export lean writes the function and its contract as Lean 4 for a proof by
-    hand.
+    with ensures, and the clauses are checked each time it runs. A broken
+    clause is a bug in the program, not an error, so nothing catches it: the
+    program stops with exit status 3 and a report of where and with which
+    values. whisker test also tries the contract of each pure function on
+    generated inputs, and whisker verify asks the z3 solver whether any input
+    breaks it. whisker export lean writes the function and its contract as
+    Lean 4 for a proof by hand.
+- question: Should I use a contract or fail to reject bad input?
+  answer: >-
+    Use fail for anything that depends on the outside world: a number a user
+    typed, a file's contents, a server's answer. A correct program meets those
+    going wrong, so each is an error the program can handle with catch.
+    Validate at the entrance with fail, and protect the inside with contracts,
+    which state what is true of a correct program.
 - question: Where can I try Whisker online?
   answer: >-
     The Playground at https://whisker.oreha.dev/playground/ runs Whisker in

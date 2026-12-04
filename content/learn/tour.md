@@ -9,15 +9,15 @@ Every example on this page is a whole program. Paste one into the [Playground](/
 
 ## Bindings
 
-`let` binds a name to a value. A type annotation is optional: without one, the type comes from the value.
+`:=` binds a name to a value. A type annotation is optional: without one, the type comes from the value, and with one it goes between the name and `:=`, in the order a parameter has it.
 
 ```whisker
-let name = "Hoge"
-let age int = 3
+name := "Hoge"
+age int := 3
 print(name, "is", age)
 ```
 
-A binding cannot be rebound. To get a new value, bind a new name.
+A binding cannot be rebound. To get a new value, bind a new name. (`let x = 1` is not Whisker: it is a compile error that points at `x := 1`.)
 
 ## Functions
 
@@ -60,15 +60,15 @@ A function without a result type returns nothing, even if its body is one expres
 A lambda is `fn` without a name. Its body is an expression, and its parameter types may be left out.
 
 ```whisker
-let double = fn(x) { x * 2 }
+double := fn(x) { x * 2 }
 print(double(21))
 ```
 
 Calling a function with fewer arguments than it takes gives back a function that waits for the rest:
 
 ```whisker
-let add = fn(a int, b int) { a + b }
-let add10 = add(10)
+add := fn(a int, b int) { a + b }
+add10 := add(10)
 print(add10(5))
 ```
 
@@ -77,7 +77,7 @@ print(add10(5))
 `if` and `else` take no parentheses around the condition.
 
 ```whisker
-let n = 7
+n := 7
 if n % 2 == 0 {
   print("even")
 } else if n > 5 {
@@ -119,9 +119,9 @@ print(size(0), size(4), size(-1), size(100))
 `map`, `filter` and `reduce` take a list first, so the pipe `|>` reads left to right: `x |> f(y)` is `f(x, y)`.
 
 ```whisker
-let words = ["hoge", "foo", "piyo", "fugafuga"]
+words := ["hoge", "foo", "piyo", "fugafuga"]
 
-let long = words
+long := words
   |> filter(fn(w) { len(w) > 3 })
   |> map(fn(w) { upper(w) })
 
@@ -139,7 +139,7 @@ type User struct {
   age  int
 }
 
-let u = User("Piyo", 5)
+u := User("Piyo", 5)
 print(u.name, u.age)
 ```
 
@@ -179,7 +179,7 @@ print(area(Circle(1.0)), area(Rect(2.0, 3.0)))
 
 ```whisker
 type UserId int
-let id = UserId(42)
+id := UserId(42)
 print(id.value)
 ```
 
@@ -190,10 +190,10 @@ print(id.value)
 They behave as in Go. Arithmetic wraps around, and converting to a smaller type keeps the low bits:
 
 ```whisker
-let b uint8 = 250
+b uint8 := 250
 print(b + 10)          // 4
 
-let big = 1000
+big := 1000
 print(uint8(big))      // 232
 print(int16(big) * 40) // -25536
 ```
@@ -201,40 +201,69 @@ print(int16(big) * 40) // -25536
 Two different integer types never meet in one operation; convert one of them. A literal that does not fit its type is a compile error.
 
 ```whisker
-let small uint8 = 200
-let wide uint32 = 70000
+small uint8 := 200
+wide uint32 := 70000
 print(uint32(small) + wide)
 ```
 
 ## Errors
 
-`fail` raises an error. `recover(x, fallback)` catches one: it is `x`, or `fallback` when `x` fails. The fallback is a value, or a function given the error. At the end of a pipe, write `x |> recover(fallback)`.
+`fail` raises an error. A function that can fail says so in its result type: `int | error` is an `int` when it succeeds and an error when it fails. If its body calls `fail`, or calls a function that can fail without handling it, the checker makes you write `| error`.
+
+`catch` handles a failure. `x catch fallback` is `x`, or `fallback` when `x` fails. `x catch err { ... }` runs the block with the error, and the block's last expression is the value.
 
 ```whisker
-fn divide(a int, b int) int {
+fn divide(a int, b int) int | error {
   if b == 0 {
     fail("division by zero")
   }
   return a / b
 }
 
-print(recover(divide(9, 3), 0))
-print(recover(divide(9, 0), 0))
-print(recover(divide(9, 0), fn(err error) { -1 }))
-print(divide(9, 0) |> recover(-1))
+print(divide(9, 3) catch 0)
+print(divide(9, 0) catch 0)
+print(divide(9, 0) catch err {
+  print("caught:", err)
+  -1
+})
 ```
 
-`try` turns a failure into a value, and `is_error` tells you which you got:
+`catch` takes everything on its left, so `a() |> b() catch 0` is `0` when either fails. A handler block ends the expression: to go on with its result, put it in parentheses.
+
+`fail` can carry a value of a type you defined. A handler takes it apart with `match`, and a `_` arm is required, because an error the runtime raises has no constructor to match:
 
 ```whisker
-fn half(n int) int {
+type ParseError struct {
+  Empty
+  BadDigit(ch string)
+}
+
+fn parse(s string) int | error {
+  if s == "" { fail(Empty) }
+  if s == "x" { fail(BadDigit(s)) }
+  return len(s)
+}
+
+print(parse("x") catch err {
+  match err {
+    BadDigit(c) => 0 - len(c),
+    Empty => 0,
+    _ => -99
+  }
+})
+```
+
+Writing `int | ParseError` instead of `int | error` says the function fails only with a `ParseError`; `error` alone as the result is a function that returns nothing and may fail. `try` turns a failure into a value, and `is_error` tells you which you got:
+
+```whisker
+fn half(n int) int | error {
   if n % 2 != 0 {
     fail("odd number")
   }
   return n / 2
 }
 
-let r = try(fn() { half(7) })
+r := try(fn() { half(7) })
 if is_error(r) {
   print("caught:", r)
 }
@@ -242,7 +271,9 @@ if is_error(r) {
 
 ## Contracts
 
-A named function may say what it needs (`requires`) and what it promises (`ensures`) between its signature and its body. Inside an `ensures`, `result` is the value the function returns. Every clause is checked each time the function runs, and a broken one is an error that `recover` catches.
+A named function may say what it needs (`requires`) and what it promises (`ensures`) between its signature and its body. Inside an `ensures`, `result` is the value the function returns. Every clause is checked each time the function runs.
+
+A broken clause is not an error. It is a bug in the program: a `requires` that fails means the caller got it wrong, an `ensures` that fails means the function did. So nothing catches it, neither `catch` nor `try`. The program stops, writes a report, and exits with status 3.
 
 ```whisker
 pure fn clamp(x int, lo int, hi int) int
@@ -256,12 +287,47 @@ pure fn clamp(x int, lo int, hi int) int
 }
 
 print(clamp(15, 0, 10))
-print(recover(clamp(1, 5, 2), "caught: lo is above hi"))
+print(clamp(1, 5, 2))
+print("not reached")
 ```
+
+It prints `10`, and then ends with this report:
+
+```text
+main.wsk:12:7: contract violated: clamp requires lo <= hi
+  lo = 5
+  hi = 2
+```
+
+The position is whose mistake it is: the call for a `requires`, the function for an `ensures`. The values are the ones the clause mentions. A test looks at a violation with `assert_violates(fn() { ... })`, which passes when the call breaks a contract and gives back the report.
+
+### Contracts or errors
+
+A contract states what is true of a correct program. What depends on the outside world is not that: a number a user typed, the contents of a file, the answer of a server. A correct program meets all of those going wrong, so each has to be a value the program can handle. Check it where it comes in with `fail`, and let the contract protect what is behind the check:
+
+```whisker
+fn clamp(x int, lo int, hi int) int
+  requires lo <= hi
+{
+  if x < lo { return lo }
+  if x > hi { return hi }
+  return x
+}
+
+fn clamp_input(x int, lo int, hi int) int | error {
+  if lo > hi { fail("lo is above hi") }
+  return clamp(x, lo, hi)
+}
+
+print(clamp_input(15, 0, 10))
+print(clamp_input(1, 5, 2) catch "the range is wrong")
+```
+
+Validate at the entrance, protect the inside with contracts.
 
 A contract is also something the tools can use. `whisker test` tries the contract of each `pure fn` in the file under test on generated inputs, with no test to write. `whisker verify` asks the [z3](https://github.com/Z3Prover/z3) solver whether any input satisfies every `requires` and still breaks an `ensures`, and says `proved`, `counterexample`, `unknown` or `skipped` for each function; it reads integers and bools, and z3 has to be installed. `whisker export lean` writes the pure functions as [Lean 4](https://lean-lang.org/) definitions and each `ensures` as a theorem to prove there.
 
-A function named `prop_…` in a test file is a property: `whisker test` runs it on generated inputs and shrinks a failing one to a small input. The [Quick Reference](/doc/reference/#contracts) has the details.
+A function named `prop_…` in a test file is a property: `whisker test` runs it on generated inputs and shrinks a failing input to a small input. The [Quick Reference](/doc/reference/#contracts) has the details.
 
 ## Imports
 
@@ -273,7 +339,7 @@ import go "net/url"
 
 print(strings.ToUpper("whisker"))
 
-let u = url.Parse("https://whisker.oreha.dev/learn/tour/")
+u := url.Parse("https://whisker.oreha.dev/learn/tour/")
 print(u.host)
 ```
 
