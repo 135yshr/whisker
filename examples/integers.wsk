@@ -1,14 +1,14 @@
 // Sized integers wrap around, as they do in Go
-let x uint8 = 255
+x uint8 := 255
 print(x + 1)        // 0
 
-let y int8 = 127
+y int8 := 127
 print(y + 1)        // -128
 
 // A conversion keeps the low bits
-let big = 300
+big := 300
 print(uint8(big))   // 44
 
 // Division by zero is an error you can catch
-let z uint = 0
-print(recover(1 / z, 0))   // 0
+z uint := 0
+print(1 / z catch 0)   // 0

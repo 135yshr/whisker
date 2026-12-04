@@ -1,8 +1,8 @@
 // A function given fewer arguments than it takes waits for the rest
-let add = fn(a int, b int) { a + b }
-let add5 = add(5)
+add := fn(a int, b int) { a + b }
+add5 := add(5)
 print(add5(3))
 
 fn make_counter(start int) fn(int) int { fn(step int) { start + step } }
-let from10 = make_counter(10)
+from10 := make_counter(10)
 print(from10(1), from10(2))

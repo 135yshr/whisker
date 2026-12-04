@@ -13,15 +13,18 @@ pure fn clamp(x int, lo int, hi int) int
 print(clamp(15, 0, 10))
 print(clamp(-3, 0, 10))
 
-// Every clause is checked each time the function runs. A broken requires is
-// an error, so recover catches it.
-print(recover(clamp(1, 5, 2), "caught: lo is above hi"))
-
-// A broken ensures is one too: this function does not keep its promise.
-pure fn abs(x int) int
-  ensures result >= 0
-{
-  return x
+// What comes from outside is checked with fail, where it comes in. The
+// contract then guards what is behind that check.
+fn clamp_input(x int, lo int, hi int) int | error {
+  if lo > hi { fail("lo is above hi") }
+  return clamp(x, lo, hi)
 }
 
-print(recover(abs(-3), fn(err error) { err }))
+print(clamp_input(15, 0, 10))
+print(clamp_input(1, 5, 2) catch "the range is wrong")
+
+// A broken contract is a bug in the program, so nothing catches it: the
+// program stops and reports where. This call is the caller's mistake, and the
+// report is the last thing this program prints.
+print(clamp(1, 5, 2))
+print("not reached")

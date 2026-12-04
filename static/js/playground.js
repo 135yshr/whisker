@@ -22,6 +22,8 @@ let wasmReady = false;
 // Syntax highlighting. The editor is a plain textarea whose text is made
 // transparent once this runs; a <pre> behind it holds the same text in colour.
 // Both use one font, one padding and no wrapping, so the glyphs line up.
+// "let" is reserved (spec: Reserved Words), so it stays a keyword although
+// nothing begins with it now: a binding is x := 1, and let x = 1 is refused.
 const KEYWORDS = new Set(["let", "fn", "return", "if", "else", "for", "break",
     "continue", "match", "type", "import"]);
 const CONSTANTS = new Set(["true", "false", "nil"]);
@@ -33,8 +35,8 @@ const TOKEN = new RegExp([
     "(\"(?:\\\\.|[^\"\\\\\\n])*\"?)",                       // 2 string
     "(\\b\\d+(?:\\.\\d+)?\\b)",                               // 3 number
     "([A-Za-z_][A-Za-z0-9_]*)",                                // 4 word
-    "(\\|>|=>|\\.\\.|==|!=|<=|>=|&&|\\|\\||[-+*\\/%=<>!])",      // 5 operator
-    "([(){}\\[\\],:.])"                                         // 6 delimiter
+    "(\\|>|=>|\\.\\.|:=|==|!=|<=|>=|&&|\\|\\||[-+*\\/%=<>!|])",    // 5 operator
+    "([(){}\\[\\],:.])"                                         // 6 delimiter (":" alone; ":=" is an operator)
 ].join("|"), "g");
 
 function escapeHtml(text) {
@@ -44,6 +46,13 @@ function escapeHtml(text) {
 // Words that mean something in one position only (spec: Contextual Keywords).
 function isContextualKeyword(word, before, after) {
     switch (word) {
+    case "catch":
+        // After an operand, on the same line (a line that begins with catch
+        // begins a statement), and followed by a value or by name {. Not a
+        // call or a binding of a name: catch(, catch := 1, x.catch, fn catch.
+        return /[A-Za-z0-9_)\]}"]\s+$/.test(before) &&
+            !/(?:^|[^A-Za-z0-9_])(?:let|fn|return|break|continue|match|type|import|if|else|for|in)\s+$/.test(before) &&
+            /^\s*[A-Za-z0-9_"\[({!-]/.test(after) && !/^[(]/.test(after);
     case "pure": return /^\s+fn\b/.test(after);
     case "requires":
     case "ensures": return /^\s*$/.test(before) && !/^\s*=(?!=)/.test(after);

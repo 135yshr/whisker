@@ -1,16 +1,45 @@
-fn divide(a int, b int) int {
+// A function that can fail says so with | error in its result type.
+fn divide(a int, b int) int | error {
   if b == 0 {
     fail("division by zero")
   }
   return a / b
 }
 
-print(recover(divide(10, 2), 0))    // 5
-print(recover(divide(10, 0), 0))    // 0
-print(divide(10, 0) |> recover(-1)) // -1
+// catch with a value: the result is x, or the value when x fails.
+print(divide(10, 2) catch 0)    // 5
+print(divide(10, 0) catch 0)    // 0
 
-let handled = recover(divide(1, 0), fn(err error) {
+// catch with a name: the block runs with the error, and its last expression
+// is the result.
+handled := divide(1, 0) catch err {
   print("caught:", err)
   -1
-})
+}
 print(handled)
+
+// fail with a value of your own type is a structured error, taken apart
+// with match. A _ arm is required.
+type ParseError struct {
+  Empty
+  BadDigit(ch string)
+}
+
+fn parse(s string) string | error {
+  if s == "" { fail(Empty) }
+  if s == "x" { fail(BadDigit(s)) }
+  return "number " + s
+}
+
+fn describe(s string) string {
+  return parse(s) catch err {
+    match err {
+      BadDigit(c) => "bad digit " + c,
+      Empty => "empty",
+      _ => "something else"
+    }
+  }
+}
+print(describe("7"))
+print(describe(""))
+print(describe("x"))

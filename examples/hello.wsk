@@ -5,5 +5,5 @@ type User struct {
 
 fn greet(u User) string { "Hello, " + u.name + "!" }
 
-let hoge = User("Hoge", 3)
+hoge := User("Hoge", 3)
 print(greet(hoge))
