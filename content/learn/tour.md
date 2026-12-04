@@ -274,9 +274,9 @@ import go "net/url"
 print(strings.ToUpper("whisker"))
 
 let u = url.Parse("https://whisker.oreha.dev/learn/tour/")
-print(u["host"])
+print(u.host)
 ```
 
-What a Go function returns is read as a Whisker value. A record becomes a basket, and a field is read by key: `u["host"]`. A value with methods and nothing to read, such as a client or a connection, is held whole and the next call is made on it.
+What a Go function returns is read as a Whisker value. A record becomes a basket, and a field is read with a dot or by key: `u.host` and `u["host"]` are the same. A value with methods and nothing to read, such as a client or a connection, is held whole and the next call is made on it.
 
 The [Standard Library](/doc/stdlib/) lists every builtin, and the [Specification](/doc/spec/) says exactly what each construct means.
