@@ -1,0 +1,27 @@
+// Contracts: what a function needs (requires) and what it promises (ensures).
+// Inside an ensures, result is the value the function returns.
+pure fn clamp(x int, lo int, hi int) int
+  requires lo <= hi
+  ensures result >= lo
+  ensures result <= hi
+{
+  if x < lo { return lo }
+  if x > hi { return hi }
+  return x
+}
+
+print(clamp(15, 0, 10))
+print(clamp(-3, 0, 10))
+
+// Every clause is checked each time the function runs. A broken requires is
+// an error, so recover catches it.
+print(recover(clamp(1, 5, 2), "caught: lo is above hi"))
+
+// A broken ensures is one too: this function does not keep its promise.
+pure fn abs(x int) int
+  ensures result >= 0
+{
+  return x
+}
+
+print(recover(abs(-3), fn(err error) { err }))

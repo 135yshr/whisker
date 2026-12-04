@@ -1,7 +1,7 @@
 ---
 title: "A Tour of Whisker"
 linkTitle: "Tour"
-description: "A walk through the Whisker language: bindings, functions, control flow, lists, types, sized integers, errors and imports."
+description: "A walk through the Whisker language: bindings, functions, control flow, lists, types, sized integers, errors, contracts and imports."
 weight: 2
 ---
 
@@ -239,6 +239,29 @@ if is_error(r) {
   print("caught:", r)
 }
 ```
+
+## Contracts
+
+A named function may say what it needs (`requires`) and what it promises (`ensures`) between its signature and its body. Inside an `ensures`, `result` is the value the function returns. Every clause is checked each time the function runs, and a broken one is an error that `recover` catches.
+
+```whisker
+pure fn clamp(x int, lo int, hi int) int
+  requires lo <= hi
+  ensures result >= lo
+  ensures result <= hi
+{
+  if x < lo { return lo }
+  if x > hi { return hi }
+  return x
+}
+
+print(clamp(15, 0, 10))
+print(recover(clamp(1, 5, 2), "caught: lo is above hi"))
+```
+
+A contract is also something the tools can use. `whisker test` tries the contract of each `pure fn` in the file under test on generated inputs, with no test to write. `whisker verify` asks the [z3](https://github.com/Z3Prover/z3) solver whether any input satisfies every `requires` and still breaks an `ensures`, and says `proved`, `counterexample`, `unknown` or `skipped` for each function; it reads integers and bools, and z3 has to be installed. `whisker export lean` writes the pure functions as [Lean 4](https://lean-lang.org/) definitions and each `ensures` as a theorem to prove there.
+
+A function named `prop_…` in a test file is a property: `whisker test` runs it on generated inputs and shrinks a failing one to a small input. The [Quick Reference](/doc/reference/#contracts) has the details.
 
 ## Imports
 

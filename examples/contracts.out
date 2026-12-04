@@ -1,0 +1,4 @@
+10
+0
+caught: lo is above hi
+Hiss! abs: ensures result >= 0 was violated (result = -3), nya~
