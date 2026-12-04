@@ -6,7 +6,7 @@
         <h1>Whisker Programming Language</h1>
         <p class="hero-tagline">{{ .Site.Params.tagline }}</p>
         <p class="hero-description">
-          Whisker reads like Go and runs on the Meow compiler: <code>let</code>, <code>fn</code>,
+          Whisker reads like Go: <code>let</code>, <code>fn</code>,
           <code>if</code> and <code>for</code>, sized integers that wrap around, and
           <code>.wsk</code> files that compile to native binaries.
         </p>
@@ -30,10 +30,9 @@
   <div class="container">
     <h2>What is Whisker?</h2>
     <p>
-      Whisker is a second way to write programs for the
-      <a href="{{ site.Params.meowSite }}">Meow</a> compiler. Meow spells every keyword as a cat
-      word; Whisker spells them plainly, the way a Go or Rust programmer expects. Underneath it is
-      the same language &mdash; the same type checker, code generator and runtime &mdash; plus
+      Whisker is a functional programming language that reads the way a Go or Rust programmer
+      expects: eleven reserved words, <code>fn</code> for every function and <code>type</code> for
+      every type declaration. It has a gradual type checker, structs, sum types and interfaces, and
       integers of every size Go has: <code>int8</code> to <code>int64</code>,
       <code>uint8</code> to <code>uint64</code>, <code>byte</code>, <code>rune</code> and
       <code>float32</code>. A <code>.wsk</code> file transpiles to Go and builds into a single
@@ -110,35 +109,6 @@
       </div>
       {{ end }}
     </div>
-  </div>
-</section>
-
-<section class="family">
-  <div class="container">
-    <h2>Whisker and Meow</h2>
-    <p>
-      Whisker and <a href="{{ site.Params.meowSite }}">Meow</a> are two spellings of one language.
-      A Meow program and its Whisker translation print the same thing, and the project's tests hold
-      them to it. Meow is the playful original, with <code>nyan</code>, <code>meow</code> and
-      <code>purr</code>; Whisker is the one for everyday code.
-    </p>
-    <div class="family-compare">
-      <div class="code-window">
-        <div class="code-header"><span class="code-dot red"></span><span class="code-dot yellow"></span><span class="code-dot green"></span><span class="code-filename">hello.nyan</span></div>
-        <div class="code-body"><pre><code>meow greet(name string) string {
-  bring "Hello, " + name + "!"
-}
-nya(greet("Hoge"))</code></pre></div>
-      </div>
-      <div class="code-window">
-        <div class="code-header"><span class="code-dot red"></span><span class="code-dot yellow"></span><span class="code-dot green"></span><span class="code-filename">hello.wsk</span></div>
-        <div class="code-body"><pre><code>fn greet(name string) string {
-  return "Hello, " + name + "!"
-}
-print(greet("Hoge"))</code></pre></div>
-      </div>
-    </div>
-    <p class="family-cta"><a href="{{ "learn/from-meow/" | relURL }}">Whisker for Meow users &rarr;</a></p>
   </div>
 </section>
 

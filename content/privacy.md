@@ -6,7 +6,7 @@ url: /privacy/
 
 _Last updated: 2 December 2026_
 
-This page explains what information whisker.oreha.dev collects and sends to others. The site is run by the maintainers of the [Meow project](https://github.com/135yshr/meow).
+This page explains what information whisker.oreha.dev collects and sends to others. The site is run by Whisker's maintainers ([135yshr/meow](https://github.com/135yshr/meow) on GitHub).
 
 ## Google Analytics, only with your consent
 

@@ -5,8 +5,8 @@ enableRobotsTXT = true
 disableKinds = ["taxonomy", "term"]
 
 [params]
-  description = "Whisker is a plain-spoken programming language on the Meow compiler: Go-like syntax, sized integers, and native binaries built through the Go toolchain."
-  tagline = "A plain-spoken language on the Meow compiler"
+  description = "Whisker is a plain-spoken programming language: Go-like syntax, sized integers, and native binaries built through the Go toolchain."
+  tagline = "A plain-spoken language that builds native binaries"
   brandName = "Whisker Programming Language"
   shortName = "Whisker"
   githubRepo = "https://github.com/135yshr/meow"

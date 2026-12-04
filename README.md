@@ -11,7 +11,7 @@ Neither is committed. The deploy workflow regenerates them from meow's `main` on
 
 ## Run it locally
 
-You need Hugo extended 0.155 or later, Go 1.26 or later, and Node.js.
+You need Hugo extended 0.155 or later, Go 1.27 or later, and Node.js.
 
 ```sh
 git clone --depth 1 https://github.com/135yshr/meow .meow
