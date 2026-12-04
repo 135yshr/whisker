@@ -33,7 +33,8 @@ const TOKEN = new RegExp([
     "(\"(?:\\\\.|[^\"\\\\\\n])*\"?)",                       // 2 string
     "(\\b\\d+(?:\\.\\d+)?\\b)",                               // 3 number
     "([A-Za-z_][A-Za-z0-9_]*)",                                // 4 word
-    "(\\|>|=>|\\.\\.|==|!=|<=|>=|&&|\\|\\||[-+*\\/%=<>!])"       // 5 operator
+    "(\\|>|=>|\\.\\.|==|!=|<=|>=|&&|\\|\\||[-+*\\/%=<>!])",      // 5 operator
+    "([(){}\\[\\],:.])"                                         // 6 delimiter
 ].join("|"), "g");
 
 function escapeHtml(text) {
@@ -84,8 +85,12 @@ function highlight(source) {
             html += cls ? '<span class="' + cls + '">' + text + "</span>" : text;
             prevWord = word;
             continue;
-        } else {
+        } else if (m[5] !== undefined) {
             html += '<span class="hl-op">' + text + "</span>";
+        } else {
+            // A delimiter ends what a word before it said about the next one:
+            // in fn(x) the x is a parameter, not the name of the function.
+            html += text;
         }
         prevWord = "";
     }
