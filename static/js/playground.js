@@ -19,6 +19,106 @@ const NARROW_VIEWPORT = "(max-width: 768px)";
 
 let wasmReady = false;
 
+// Syntax highlighting. The editor is a plain textarea whose text is made
+// transparent once this runs; a <pre> behind it holds the same text in colour.
+// Both use one font, one padding and no wrapping, so the glyphs line up.
+const KEYWORDS = new Set(["let", "fn", "return", "if", "else", "for", "break",
+    "continue", "match", "type", "import"]);
+const CONSTANTS = new Set(["true", "false", "nil"]);
+const TYPES = new Set(["int", "int8", "int16", "int32", "int64", "uint", "uint8",
+    "uint16", "uint32", "uint64", "float", "float32", "float64", "byte", "rune",
+    "bool", "string", "error", "list", "dict"]);
+const TOKEN = new RegExp([
+    "(\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?(?:\\*\\/|$))",       // 1 comment
+    "(\"(?:\\\\.|[^\"\\\\\\n])*\"?)",                       // 2 string
+    "(\\b\\d+(?:\\.\\d+)?\\b)",                               // 3 number
+    "([A-Za-z_][A-Za-z0-9_]*)",                                // 4 word
+    "(\\|>|=>|\\.\\.|==|!=|<=|>=|&&|\\|\\||[-+*\\/%=<>!])",      // 5 operator
+    "([(){}\\[\\],:.])"                                         // 6 delimiter
+].join("|"), "g");
+
+function escapeHtml(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Words that mean something in one position only (spec: Contextual Keywords).
+function isContextualKeyword(word, before, after) {
+    switch (word) {
+    case "pure": return /^\s+fn\b/.test(after);
+    case "requires":
+    case "ensures": return /^\s*$/.test(before) && !/^\s*=(?!=)/.test(after);
+    case "result": return /^\s*ensures\b/.test(before);
+    case "struct":
+    case "interface": return /\btype\s+\w+\s+$/.test(before);
+    case "in": return /\bfor\b/.test(before);
+    case "go": return /\bimport\s+$/.test(before);
+    }
+    return false;
+}
+
+function highlight(source) {
+    let html = "";
+    let last = 0;
+    let prevWord = "";
+    let m;
+    TOKEN.lastIndex = 0;
+    while ((m = TOKEN.exec(source)) !== null) {
+        html += escapeHtml(source.slice(last, m.index));
+        last = m.index + m[0].length;
+        const text = escapeHtml(m[0]);
+        if (m[1] !== undefined) {
+            html += '<span class="hl-cm">' + text + "</span>";
+        } else if (m[2] !== undefined) {
+            html += '<span class="hl-str">' + text + "</span>";
+        } else if (m[3] !== undefined) {
+            html += '<span class="hl-num">' + text + "</span>";
+        } else if (m[4] !== undefined) {
+            const word = m[0];
+            const lineStart = source.lastIndexOf("\n", m.index - 1) + 1;
+            const before = source.slice(lineStart, m.index);
+            const after = source.slice(last, last + 80);
+            let cls = "";
+            if (KEYWORDS.has(word) || isContextualKeyword(word, before, after)) cls = "hl-kw";
+            else if (CONSTANTS.has(word)) cls = "hl-const";
+            else if (TYPES.has(word) || /^[A-Z]/.test(word) || prevWord === "type") cls = "hl-type";
+            else if (prevWord === "fn" || /^\(/.test(after)) cls = "hl-fn";
+            html += cls ? '<span class="' + cls + '">' + text + "</span>" : text;
+            prevWord = word;
+            continue;
+        } else if (m[5] !== undefined) {
+            html += '<span class="hl-op">' + text + "</span>";
+        } else {
+            // A delimiter ends what a word before it said about the next one:
+            // in fn(x) the x is a parameter, not the name of the function.
+            html += text;
+        }
+        prevWord = "";
+    }
+    html += escapeHtml(source.slice(last));
+    // A trailing newline would not take up a line in the <pre>, so the last
+    // empty line of the textarea would have no counterpart.
+    return html + "\n";
+}
+
+const highlightLayer = document.querySelector("#highlight code");
+const editorWrap = document.getElementById("editor-wrap");
+
+function syncScroll() {
+    const pre = highlightLayer.parentElement;
+    pre.scrollTop = editor.scrollTop;
+    pre.scrollLeft = editor.scrollLeft;
+}
+
+function updateHighlight() {
+    if (!highlightLayer) return;
+    highlightLayer.innerHTML = highlight(editor.value);
+    if (editorWrap) editorWrap.classList.add("is-highlighted");
+    syncScroll();
+}
+
+editor.addEventListener("input", updateHighlight);
+editor.addEventListener("scroll", syncScroll);
+
 function setStatus(text, state) {
     status.textContent = text;
     status.className = state ? "is-" + state : "";
@@ -188,6 +288,7 @@ examplesSelect.addEventListener("change", () => {
     const ex = EXAMPLES.find((e) => e.name === name);
     if (ex) {
         editor.value = ex.code;
+        updateHighlight();
         output.textContent = "";
         output.className = "";
     }
@@ -201,6 +302,7 @@ function loadFromHash() {
             var encoded = hash.substring(6);
             var code = decodeURIComponent(escape(atob(encoded)));
             editor.value = code;
+            updateHighlight();
             return true;
         } catch (e) {
             // Fall through to default
@@ -213,6 +315,7 @@ if (!loadFromHash()) {
     if (EXAMPLES.length > 0) {
         editor.value = EXAMPLES[0].code;
     }
+    updateHighlight();
 }
 
 window.addEventListener("hashchange", loadFromHash);

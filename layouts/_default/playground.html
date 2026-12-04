@@ -22,7 +22,10 @@
     <div class="editor-panel">
       <div class="panel">
         <div class="panel-header">Code</div>
-        <textarea id="editor" aria-label="Whisker source code editor" aria-describedby="editor-keys" spellcheck="false" placeholder="Write your .wsk code here..."></textarea>
+        <div class="editor-wrap" id="editor-wrap">
+          <pre id="highlight" aria-hidden="true"><code></code></pre>
+          <textarea id="editor" aria-label="Whisker source code editor" aria-describedby="editor-keys" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" placeholder="Write your .wsk code here..."></textarea>
+        </div>
       </div>
       <div class="panel">
         <div class="panel-header">Output</div>
