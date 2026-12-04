@@ -1,5 +1,4 @@
-/* Whisker Playground — adapted from the Meow Playground's stylesheet and
-   scoped to .playground-page so it sits inside the site's header and footer.
+/* Whisker Playground, scoped to .playground-page so it sits inside the site's header and footer.
    Colours are chosen for WCAG AA against their backgrounds. */
 
 .playground-page {
@@ -19,8 +18,7 @@
   max-width: 760px;
 }
 
-.playground-intro a,
-.playground-meow a {
+.playground-intro a {
   color: var(--color-primary-light);
 }
 
@@ -218,12 +216,6 @@
 .playground-keys {
   margin-top: 0.75rem;
   font-size: 0.85rem;
-  color: #b8cfd2;
-}
-
-.playground-meow {
-  margin-top: 1rem;
-  font-size: 0.9rem;
   color: #b8cfd2;
 }
 

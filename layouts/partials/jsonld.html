@@ -31,11 +31,6 @@
     "name": "Whisker Programming Language",
     "url": {{ .Site.BaseURL | jsonify | safeJS }}
   },
-  "isBasedOn": {
-    "@type": "SoftwareApplication",
-    "name": "Meow Programming Language",
-    "url": {{ .Site.Params.meowSite | jsonify | safeJS }}
-  },
   "codeRepository": {{ .Site.Params.githubRepo | jsonify | safeJS }}
 }
 </script>

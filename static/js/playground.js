@@ -1,4 +1,4 @@
-// Whisker Playground, adapted from the Meow Playground. Wrapped in its own
+// Whisker Playground. Wrapped in its own
 // scope: the site's main.js shares the page and has globals of its own.
 (function () {
 "use strict";

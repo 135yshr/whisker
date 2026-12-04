@@ -27,8 +27,8 @@ page() {
   } > "$dst/$name.md"
 }
 
-page spec 1 "The Whisker language specification: lexical elements, types, declarations, expressions, statements, and how each corresponds to Meow."
+page spec 1 "The Whisker language specification: lexical elements, types, declarations, expressions and statements."
 page reference 2 "A quick reference of Whisker's reserved words, operators, types, syntax and command line."
-page stdlib 3 "Every Whisker builtin function and standard library package, with the Meow name of each."
+page stdlib 3 "Every Whisker builtin function and standard library package."
 
 echo "synced spec, reference and stdlib from $src"

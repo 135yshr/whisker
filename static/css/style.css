@@ -1,5 +1,5 @@
 /* ========================================
-   Whisker Language Website — adapted from the Meow site
+   Whisker Language Website
    ======================================== */
 
 :root {
@@ -1107,43 +1107,6 @@ pre code {
 
 .code-body .highlight {
   background: transparent;
-}
-
-.family {
-  padding: 4rem 0;
-}
-
-.family h2 {
-  font-size: 2rem;
-  text-align: center;
-  margin-bottom: 1rem;
-}
-
-.family > .container > p {
-  max-width: 720px;
-  margin: 0 auto 2rem;
-  text-align: center;
-  color: var(--color-text-secondary);
-}
-
-.family-compare {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.5rem;
-  max-width: 900px;
-  margin: 0 auto;
-}
-
-.family-cta {
-  text-align: center;
-  margin-top: 1.5rem;
-  font-weight: 600;
-}
-
-@media (max-width: 768px) {
-  .family-compare {
-    grid-template-columns: 1fr;
-  }
 }
 
 .hero-description code {
