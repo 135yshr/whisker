@@ -8,7 +8,3 @@ print(y + 1)        // -128
 // A conversion keeps the low bits
 big := 300
 print(uint8(big))   // 44
-
-// Division by zero is an error you can catch
-z uint := 0
-print(1 / z catch 0)   // 0

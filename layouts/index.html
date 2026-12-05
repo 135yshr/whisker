@@ -73,7 +73,7 @@
       <div class="feature-card">
         <div class="feature-icon">&#129514;</div>
         <h3>Tools included</h3>
-        <p><code>whisker test</code>, <code>whisker fmt</code> and <code>whisker lint</code> come with the compiler. A function that can fail says so with <code>| error</code>, and <code>catch</code> handles it. A function can state its contract with <code>requires</code> and <code>ensures</code>, and <code>whisker verify</code> proves it with z3. <code>import go "path"</code> reaches any Go package.</p>
+        <p><code>whisker test</code>, <code>whisker fmt</code> and <code>whisker lint</code> come with the compiler. A function that can fail says so with <code>| error</code>, <code>return err(...)</code> fails with it, <code>catch</code> handles it and <code>?</code> passes it on. A function can state its contract with <code>requires</code> and <code>ensures</code>, and <code>whisker verify</code> proves it with z3. <code>import go "path"</code> reaches any Go package.</p>
       </div>
     </div>
   </div>
