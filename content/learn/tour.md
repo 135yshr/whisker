@@ -228,11 +228,18 @@ print(divide(9, 0) catch err {
 })
 ```
 
-`catch` takes everything on its left, so `a() |> b() catch 0` is `0` when either fails. A handler block ends the expression: to go on with its result, put it in parentheses.
+`catch` takes everything on its left, so `x |> b() catch 0` is `0` when `b()` fails: it handles the whole pipe. A failure that `x` itself holds is not handled by it, because `b` would receive the failure as an argument and that is refused; pass it on or handle it first (`x? |> b()`). A handler block ends the expression: to go on with its result, put it in parentheses.
 
 `x?` is `x` when it succeeds, and when it fails the enclosing function stops there and returns that failure to its caller. It is the only way a failure passes on, so a function that wants to fail with what another function failed with says so in one character:
 
 ```whisker
+fn divide(a int, b int) int | error {
+  if b == 0 {
+    return err("division by zero")
+  }
+  return a / b
+}
+
 fn halve(a int, b int) int | error {
   return divide(a, b)? / 2
 }
