@@ -271,7 +271,33 @@ print(parse("x") catch err {
 })
 ```
 
-Writing `int | ParseError` instead of `int | error` says the function fails only with a `ParseError`; `error` alone as the result is a function that returns nothing and may fail.
+The right of `|` is always `error`, whatever kind of failure the function makes: `int | ParseError` is a compile error. The kind is for `match` to tell. `error` alone as the result is a function that returns nothing and may fail.
+
+`err(...)` can be left out for a type that says how it reads as an error, with a method `message() string`. A value of such a type is returned as it is, and it fails the function. A type without `message()` has to go through `err(...)`, so that a mistyped `return` does not turn into a failure by accident:
+
+```whisker
+type ParseError struct {
+  Empty
+  BadDigit(ch string)
+}
+
+fn (e ParseError) message() string {
+  return match e {
+    Empty => "empty input",
+    BadDigit(c) => "bad digit " + c
+  }
+}
+
+fn parse(s string) int | error {
+  if s == "" { return Empty }
+  if s == "x" { return BadDigit(s) }
+  return len(s)
+}
+
+print(parse("") catch e { e.message() })
+print(parse("x") catch e { e.message() })
+print(parse("abc") catch 0)
+```
 
 A failure is not something to ignore: using one as a number, a condition or an argument is a bug in the program, and so is dividing by zero or reading past the end of a list. These are defects. Nothing catches a defect: the program stops, writes a report, and exits with status 3.
 
