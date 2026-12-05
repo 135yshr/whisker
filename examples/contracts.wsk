@@ -13,10 +13,10 @@ pure fn clamp(x int, lo int, hi int) int
 print(clamp(15, 0, 10))
 print(clamp(-3, 0, 10))
 
-// What comes from outside is checked with fail, where it comes in. The
+// What comes from outside is checked with err, where it comes in. The
 // contract then guards what is behind that check.
 fn clamp_input(x int, lo int, hi int) int | error {
-  if lo > hi { fail("lo is above hi") }
+  if lo > hi { return err("lo is above hi") }
   return clamp(x, lo, hi)
 }
 

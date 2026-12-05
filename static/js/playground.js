@@ -36,7 +36,7 @@ const TOKEN = new RegExp([
     "(\\b\\d+(?:\\.\\d+)?\\b)",                               // 3 number
     "([A-Za-z_][A-Za-z0-9_]*)",                                // 4 word
     "(\\|>|=>|\\.\\.|:=|==|!=|<=|>=|&&|\\|\\||[-+*\\/%=<>!|])",    // 5 operator
-    "([(){}\\[\\],:.])"                                         // 6 delimiter (":" alone; ":=" is an operator)
+    "([(){}\\[\\],:.?])"                                         // 6 delimiter (":" alone; ":=" is an operator)
 ].join("|"), "g");
 
 function escapeHtml(text) {

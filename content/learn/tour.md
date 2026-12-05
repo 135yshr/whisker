@@ -208,14 +208,14 @@ print(uint32(small) + wide)
 
 ## Errors
 
-`fail` raises an error. A function that can fail says so in its result type: `int | error` is an `int` when it succeeds and an error when it fails. If its body calls `fail`, or calls a function that can fail without handling it, the checker makes you write `| error`.
+A failure is a value. A function that can fail says so in its result type: `int | error` is an `int` when it succeeds and an error when it fails. It fails with `return err(...)`, and the caller gets that error back as the result of the call. Nothing passes a failure on by itself: the caller handles it with `catch`, or passes it on with `?`.
 
 `catch` handles a failure. `x catch fallback` is `x`, or `fallback` when `x` fails. `x catch err { ... }` runs the block with the error, and the block's last expression is the value.
 
 ```whisker
 fn divide(a int, b int) int | error {
   if b == 0 {
-    fail("division by zero")
+    return err("division by zero")
   }
   return a / b
 }
@@ -228,9 +228,27 @@ print(divide(9, 0) catch err {
 })
 ```
 
-`catch` takes everything on its left, so `a() |> b() catch 0` is `0` when either fails. A handler block ends the expression: to go on with its result, put it in parentheses.
+`catch` takes everything on its left, so `x |> b() catch 0` is `0` when `b()` fails: it handles the whole pipe. A failure that `x` itself holds is not handled by it, because `b` would receive the failure as an argument and that is refused; pass it on or handle it first (`x? |> b()`). A handler block ends the expression: to go on with its result, put it in parentheses.
 
-`fail` can carry a value of a type you defined. A handler takes it apart with `match`, and a `_` arm is required, because an error the runtime raises has no constructor to match:
+`x?` is `x` when it succeeds, and when it fails the enclosing function stops there and returns that failure to its caller. It is the only way a failure passes on, so a function that wants to fail with what another function failed with says so in one character:
+
+```whisker
+fn divide(a int, b int) int | error {
+  if b == 0 {
+    return err("division by zero")
+  }
+  return a / b
+}
+
+fn halve(a int, b int) int | error {
+  return divide(a, b)? / 2
+}
+
+print(halve(20, 2) catch 0)
+print(halve(20, 0) catch 0)
+```
+
+`err` can carry a value of a type you defined. A handler takes it apart with `match`, and a `_` arm is required, because an error the runtime raises has no constructor to match:
 
 ```whisker
 type ParseError struct {
@@ -239,8 +257,8 @@ type ParseError struct {
 }
 
 fn parse(s string) int | error {
-  if s == "" { fail(Empty) }
-  if s == "x" { fail(BadDigit(s)) }
+  if s == "" { return err(Empty) }
+  if s == "x" { return err(BadDigit(s)) }
   return len(s)
 }
 
@@ -253,27 +271,15 @@ print(parse("x") catch err {
 })
 ```
 
-Writing `int | ParseError` instead of `int | error` says the function fails only with a `ParseError`; `error` alone as the result is a function that returns nothing and may fail. `try` turns a failure into a value, and `is_error` tells you which you got:
+Writing `int | ParseError` instead of `int | error` says the function fails only with a `ParseError`; `error` alone as the result is a function that returns nothing and may fail.
 
-```whisker
-fn half(n int) int | error {
-  if n % 2 != 0 {
-    fail("odd number")
-  }
-  return n / 2
-}
-
-r := try(fn() { half(7) })
-if is_error(r) {
-  print("caught:", r)
-}
-```
+A failure is not something to ignore: using one as a number, a condition or an argument is a bug in the program, and so is dividing by zero or reading past the end of a list. These are defects. Nothing catches a defect: the program stops, writes a report, and exits with status 3.
 
 ## Contracts
 
 A named function may say what it needs (`requires`) and what it promises (`ensures`) between its signature and its body. Inside an `ensures`, `result` is the value the function returns. Every clause is checked each time the function runs.
 
-A broken clause is not an error. It is a bug in the program: a `requires` that fails means the caller got it wrong, an `ensures` that fails means the function did. So nothing catches it, neither `catch` nor `try`. The program stops, writes a report, and exits with status 3.
+A broken clause is not an error. It is a bug in the program: a `requires` that fails means the caller got it wrong, an `ensures` that fails means the function did. So nothing catches it. The program stops, writes a report, and exits with status 3.
 
 ```whisker
 pure fn clamp(x int, lo int, hi int) int
@@ -303,7 +309,7 @@ The position is whose mistake it is: the call for a `requires`, the function for
 
 ### Contracts or errors
 
-A contract states what is true of a correct program. What depends on the outside world is not that: a number a user typed, the contents of a file, the answer of a server. A correct program meets all of those going wrong, so each has to be a value the program can handle. Check it where it comes in with `fail`, and let the contract protect what is behind the check:
+A contract states what is true of a correct program. What depends on the outside world is not that: a number a user typed, the contents of a file, the answer of a server. A correct program meets all of those going wrong, so each has to be a value the program can handle. Check it where it comes in with `return err(...)`, and let the contract protect what is behind the check:
 
 ```whisker
 fn clamp(x int, lo int, hi int) int
@@ -315,7 +321,7 @@ fn clamp(x int, lo int, hi int) int
 }
 
 fn clamp_input(x int, lo int, hi int) int | error {
-  if lo > hi { fail("lo is above hi") }
+  if lo > hi { return err("lo is above hi") }
   return clamp(x, lo, hi)
 }
 

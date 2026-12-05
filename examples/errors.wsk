@@ -1,7 +1,8 @@
-// A function that can fail says so with | error in its result type.
+// A function that can fail says so with | error in its result type, and
+// fails with return err(...). The failure is a value: the caller gets it back.
 fn divide(a int, b int) int | error {
   if b == 0 {
-    fail("division by zero")
+    return err("division by zero")
   }
   return a / b
 }
@@ -18,7 +19,14 @@ handled := divide(1, 0) catch err {
 }
 print(handled)
 
-// fail with a value of your own type is a structured error, taken apart
+// ? passes a failure on: halve fails with whatever divide failed with.
+fn halve(a int, b int) int | error {
+  return divide(a, b)? / 2
+}
+print(halve(20, 2) catch 0)
+print(halve(20, 0) catch 0)
+
+// err with a value of your own type is a structured error, taken apart
 // with match. A _ arm is required.
 type ParseError struct {
   Empty
@@ -26,8 +34,8 @@ type ParseError struct {
 }
 
 fn parse(s string) string | error {
-  if s == "" { fail(Empty) }
-  if s == "x" { fail(BadDigit(s)) }
+  if s == "" { return err(Empty) }
+  if s == "x" { return err(BadDigit(s)) }
   return "number " + s
 }
 
