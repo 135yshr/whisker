@@ -1,9 +1,8 @@
 5
 0
-caught: error: division by zero
--1
-5
-0
+failed: division by zero
+Ok(5)
+Err(division by zero)
 number 7
 empty
 bad digit x

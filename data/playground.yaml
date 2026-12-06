@@ -2,27 +2,29 @@
 # expected output is the .out file beside it (checked in CI).
 - name: Hello World
   file: hello_world.wsk
-- name: uint8 wraps around
-  file: uint8.wsk
-- name: Sized integers
-  file: integers.wsk
 - name: FizzBuzz
   file: fizzbuzz.wsk
 - name: Fibonacci
   file: fibonacci.wsk
-- name: Loops
-  file: loops.wsk
+- name: Iteration without loops
+  file: iteration.wsk
 - name: Pattern matching
   file: match.wsk
-- name: Structs, interfaces and sum types
-  file: methods.wsk
-- name: Functions and return
+- name: Structs, sum types and record update
+  file: types.wsk
+- name: Tuples
+  file: tuples.wsk
+- name: Functions and effects
   file: functions.wsk
-- name: Closures and partial application
+- name: Closures, partial application and composition
   file: closures.wsk
 - name: Pipeline
   file: pipeline.wsk
-- name: Error handling
+- name: Error handling with Result
   file: errors.wsk
+- name: Collecting every error
+  file: collect.wsk
+- name: Integer overflow is a defect
+  file: integers.wsk
 - name: Contracts
   file: contracts.wsk

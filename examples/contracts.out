@@ -1,7 +1,7 @@
 10
 0
-10
-the range is wrong
-ERROR: playground.wsk:29:7: contract violated: clamp requires lo <= hi
+Ok(10)
+-1
+ERROR: playground.wsk:26:7: contract violated: clamp requires lo <= hi
   lo = 5
   hi = 2

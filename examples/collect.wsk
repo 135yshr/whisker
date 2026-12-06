@@ -1,0 +1,13 @@
+// ? stops at the first failure. To see every failure, map over the inputs
+// and partition the results: a tuple of all the values and all the errors.
+fn parseAge(s String) Result[Int, String] {
+  n := parseInt(s) ? fn() { "not a number: " + s }
+  if n < 0 { Err("negative: " + s) } else { Ok(n) }
+}
+
+results := map(["3", "x", "12", "-4", "7"], parseAge)
+(ages, problems) := partition(results)
+
+print(ages)
+print(problems)
+print(fold(ages, 0, fn(acc, a) { acc + a }))

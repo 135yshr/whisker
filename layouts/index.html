@@ -6,9 +6,9 @@
         <h1>Whisker Programming Language</h1>
         <p class="hero-tagline">{{ .Site.Params.tagline }}</p>
         <p class="hero-description">
-          Whisker reads like Go: <code>let</code>, <code>fn</code>,
-          <code>if</code> and <code>for</code>, sized integers that wrap around, and
-          <code>.wsk</code> files that compile to native binaries.
+          Whisker is purely functional: everything is an expression, a function is
+          pure unless it is marked <code>effect</code>, and a failure is a
+          <code>Result</code>. <code>.wsk</code> files compile to native binaries.
         </p>
         <div class="hero-actions">
           <a href="{{ "learn/getting-started/" | relURL }}" class="btn btn-primary">Get Started</a>
@@ -30,13 +30,13 @@
   <div class="container">
     <h2>What is Whisker?</h2>
     <p>
-      Whisker is a functional programming language that reads the way a Go or Rust programmer
-      expects: eleven reserved words, <code>fn</code> for every function and <code>type</code> for
-      every type declaration. It has a gradual type checker, structs, sum types and interfaces, and
-      integers of every size Go has: <code>int8</code> to <code>int64</code>,
-      <code>uint8</code> to <code>uint64</code>, <code>byte</code>, <code>rune</code> and
-      <code>float32</code>. A <code>.wsk</code> file transpiles to Go and builds into a single
-      native binary.
+      Whisker is a purely functional programming language with a plain, Go-like look: a handful of
+      reserved words, <code>fn</code> for every function and <code>type</code> for every type
+      declaration. It has no loops, no reassignment, no methods and no exceptions. A function
+      gives its last expression, a <code>match</code> has to cover every case, and the only way to
+      fail is a <code>Result</code>. It has a gradual type checker, generics, structs, sum types
+      and one integer type, <code>Int</code>. A <code>.wsk</code> file transpiles to Go and
+      builds into a single native binary.
     </p>
   </div>
 </section>
@@ -48,12 +48,12 @@
       <div class="feature-card">
         <div class="feature-icon">&#128221;</div>
         <h3>Plain, familiar syntax</h3>
-        <p>Eleven reserved words: <code>let</code>, <code>fn</code>, <code>return</code>, <code>if</code>, <code>else</code>, <code>for</code>, <code>break</code>, <code>continue</code>, <code>match</code>, <code>type</code>, <code>import</code>. If you know Go, you can read it.</p>
+        <p>Words you already know: <code>fn</code>, <code>if</code>, <code>else</code>, <code>match</code>, <code>type</code>, <code>import</code>. Types are <code>Int</code>, <code>String</code>, <code>List[T]</code>; names are camelCase. If you know Go or Rust, you can read it.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon">&#128290;</div>
-        <h3>Sized integers</h3>
-        <p><code>uint8</code>, <code>int32</code>, <code>uint64</code> and the rest behave as they do in Go: arithmetic wraps around, conversions keep the low bits, and two different sizes never meet without a conversion.</p>
+        <h3>Pure by default</h3>
+        <p>A function computes its result from its arguments and does nothing else, unless it is marked <code>effect fn</code>. There are no loops and no reassignment: iterate with <code>map</code>, <code>fold</code> and <code>range</code>, or with a function whose last act is to call itself, which runs as a loop unless it has a contract.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon">&#9889;</div>
@@ -63,17 +63,17 @@
       <div class="feature-card">
         <div class="feature-icon">&#128736;</div>
         <h3>Functional at heart</h3>
-        <p>Lambdas with <code>fn(x) { x * 2 }</code>, partial application, <code>map</code>, <code>filter</code>, <code>reduce</code>, and the pipe <code>|&gt;</code> to chain them.</p>
+        <p>Lambdas with <code>fn(x) { x * 2 }</code>, partial application, <code>map</code>, <code>filter</code>, <code>fold</code>, the pipe <code>|&gt;</code> to chain them, and <code>&gt;&gt;</code> to compose them.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon">&#129513;</div>
         <h3>Types that fit together</h3>
-        <p>Structs, sum types, interfaces and methods, with <code>match</code> to take a value apart. Annotations are optional where they can be inferred.</p>
+        <p>Structs, sum types, tuples and generics, with <code>match</code> to take a value apart, and the compiler to check that it covers every case. Annotations are optional where they can be inferred.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon">&#129514;</div>
         <h3>Tools included</h3>
-        <p><code>whisker test</code>, <code>whisker fmt</code> and <code>whisker lint</code> come with the compiler. A function that can fail says so with <code>| error</code>, <code>return err(...)</code> fails with it, <code>catch</code> handles it and <code>?</code> passes it on. A function can state its contract with <code>requires</code> and <code>ensures</code>, and <code>whisker verify</code> proves it with z3. <code>import go "path"</code> reaches any Go package.</p>
+        <p><code>whisker test</code>, <code>whisker fmt</code> and <code>whisker lint</code> come with the compiler. A function that can fail returns a <code>Result</code>, <code>match</code> or <code>unwrapOr</code> handles it and <code>?</code> passes it on. A function can state its contract with <code>requires</code> and <code>ensures</code>, and <code>whisker verify</code> proves it with z3. <code>import go "path"</code> reaches any Go package.</p>
       </div>
     </div>
   </div>
@@ -84,8 +84,8 @@
     <h2>See it in action</h2>
     {{ $examples := slice
       (dict "id" "fizzbuzz" "name" "FizzBuzz" "file" "fizzbuzz.wsk")
-      (dict "id" "integers" "name" "Sized integers" "file" "integers.wsk")
-      (dict "id" "types" "name" "Types & match" "file" "methods.wsk")
+      (dict "id" "iteration" "name" "Iteration" "file" "iteration.wsk")
+      (dict "id" "types" "name" "Types & match" "file" "types.wsk")
       (dict "id" "pipeline" "name" "Pipeline" "file" "pipeline.wsk")
       (dict "id" "errors" "name" "Errors" "file" "errors.wsk")
       (dict "id" "contracts" "name" "Contracts" "file" "contracts.wsk")

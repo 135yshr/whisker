@@ -1,8 +1,13 @@
 // A function given fewer arguments than it takes waits for the rest
-add := fn(a int, b int) { a + b }
+add := fn(a Int, b Int) { a + b }
 add5 := add(5)
 print(add5(3))
 
-fn make_counter(start int) fn(int) int { fn(step int) { start + step } }
-from10 := make_counter(10)
+fn makeCounter(start Int) fn(Int) Int { fn(step Int) { start + step } }
+from10 := makeCounter(10)
 print(from10(1), from10(2))
+
+// Two functions in one: inc then double
+inc := fn(x Int) { x + 1 }
+double := fn(x Int) { x * 2 }
+print((inc >> double)(5), (inc << double)(5))

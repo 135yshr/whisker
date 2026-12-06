@@ -1,0 +1,19 @@
+// There are no loops. range makes a list of numbers, and each, map and fold
+// go over a list.
+each(range(1, 4), fn(i) { print("count", i) })
+
+words := ["hoge", "fuga", "piyo"]
+print(map(words, upper))
+print(fold(range(1, 6), 1, fn(acc, n) { acc * n })) // 5 factorial
+
+// A list is taken apart by its length and elements...
+fn sum(xs List[Int], acc Int) Int {
+  match xs {
+    [] => acc,
+    [x, ..rest] => sum(rest, acc + x)
+  }
+}
+
+// ...and a function that ends by calling itself runs as a loop, however
+// many turns it takes.
+print(sum(range(0, 1000001), 0))

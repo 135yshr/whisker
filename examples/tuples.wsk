@@ -1,0 +1,20 @@
+// A tuple holds a few values of different types, and is taken apart where
+// it is bound
+fn divmod(a Int, b Int) (Int, Int) { (a / b, a % b) }
+
+(q, r) := divmod(17, 5)
+print(q, r)
+
+// match looks at a tuple, and covers every combination
+fn both(a Option[Int], b Option[Int]) String {
+  match (a, b) {
+    (Some(x), Some(y)) => "sum " + toString(x + y),
+    (Some(x), None) => "only " + toString(x),
+    (None, Some(y)) => "only " + toString(y),
+    (None, None) => "nothing"
+  }
+}
+
+print(both(Some(1), Some(2)))
+print(both(None, Some(5)))
+print(both(None, None))

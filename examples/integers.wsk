@@ -1,10 +1,8 @@
-// Sized integers wrap around, as they do in Go
-x uint8 := 255
-print(x + 1)        // 0
+// One integer type: Int, 64 bits. It does not wrap around.
+x := 9223372036854775806
+print(x + 1) // 9223372036854775807, the largest Int
 
-y int8 := 127
-print(y + 1)        // -128
-
-// A conversion keeps the low bits
-big := 300
-print(uint8(big))   // 44
+// Going past it is a defect, like dividing by zero: the program stops
+// with a report and exit status 3.
+print(x + 2)
+print("not reached")

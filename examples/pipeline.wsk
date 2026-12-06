@@ -1,9 +1,9 @@
-nums := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+nums := range(1, 11)
 
 // Keep the evens, square them, add them up
 total := nums
   |> filter(fn(x) { x % 2 == 0 })
   |> map(fn(x) { x * x })
-  |> reduce(0, fn(acc, x) { acc + x })
+  |> fold(0, fn(acc, x) { acc + x })
 
-print(total)   // 220
+print(total) // 220

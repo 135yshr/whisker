@@ -1,0 +1,26 @@
+// A struct, and a copy of it with one field replaced
+type User struct { name String, age Int }
+
+fn show(u User) String { u.name + " (age " + toString(u.age) + ")" }
+
+piyo := User("Piyo", 5)
+older := {piyo | age: 6}
+print(show(piyo))
+print(show(older))
+
+// A sum type is one of its variants; a function on it takes it apart
+type Shape struct {
+  Circle(radius Float)
+  Rect(w Float, h Float)
+}
+
+fn area(s Shape) Float {
+  match s {
+    Circle(r) => 3.14 * r * r,
+    Rect(w, h) => w * h
+  }
+}
+
+// There are no methods: a function takes the value first, and |> puts it there
+print(Rect(3.0, 4.0) |> area)
+print(Circle(1.0) |> area)
