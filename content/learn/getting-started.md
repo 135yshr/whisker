@@ -63,7 +63,7 @@ To see the Go that Whisker writes, without building it:
 whisker transpile hello.wsk
 ```
 
-A function whose parameters and result are all `Int`, `Float`, `String` or `Bool` gets a plain Go signature, and its arithmetic is Go arithmetic. Everything else is carried in the runtime's `Value` type.
+A function whose parameters and result are all `Int`, `Float`, `String` or `Bool` gets a plain Go signature and works on Go values directly; its `Int` arithmetic is still checked, so an overflow stops the program as it does anywhere else. Everything else is carried in the runtime's `Value` type.
 
 ## Test
 

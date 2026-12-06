@@ -133,7 +133,7 @@ each(["a", "b"], fn(c) { print(c) })               // each element
 print(fold(range(1, 6), 1, fn(acc, n) { acc * n }))   // 120
 ```
 
-To repeat until something is true, write a function that calls itself. A function whose last act is to call itself runs as a loop, however many turns it takes:
+To repeat until something is true, write a function that calls itself. A function whose last act is to call itself runs as a loop, however many turns it takes, unless it has a contract: a function with `requires` or `ensures` makes ordinary calls, so its depth is bounded.
 
 ```whisker
 fn countDown(n Int, acc Int) Int {

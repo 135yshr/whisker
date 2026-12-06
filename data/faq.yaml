@@ -21,7 +21,7 @@
     second time. Go over a list with map, filter, fold and each, make a list of
     numbers with range, and repeat with a function that calls itself: a
     function whose last act is a call to itself runs as a loop, however many
-    turns it takes.
+    turns it takes, unless it has a requires or ensures contract.
 - question: What does it mean that functions are pure by default?
   answer: >-
     A function computes its result from its arguments and does nothing else.
