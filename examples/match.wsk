@@ -1,5 +1,5 @@
-fn describe(n int) string {
-  return match n {
+fn describe(n Int) String {
+  match n {
     0 => "zero",
     1..9 => "small",
     _ if n < 0 => "negative",
@@ -7,6 +7,4 @@ fn describe(n int) string {
   }
 }
 
-for v in [0, 7, -3, 42] {
-  print(v, describe(v))
-}
+each([0, 7, -3, 42], fn(v) { print(v, describe(v)) })

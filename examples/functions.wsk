@@ -1,7 +1,7 @@
-// A body of one expression is the result: no return needed
-fn double(x int) int { x * 2 }
+// A function gives its last expression: no return needed
+fn double(x Int) Int { x * 2 }
 
-fn grade(score int) string {
+fn grade(score Int) String {
   match score {
     90..100 => "A",
     70..89 => "B",
@@ -9,14 +9,17 @@ fn grade(score int) string {
   }
 }
 
-// Early exits still use return
-fn safe_div(a int, b int) int {
-  if b == 0 {
-    return 0
-  }
-  return a / b
+// An if is an expression too, so each branch is a value
+fn safeDiv(a Int, b Int) Int {
+  if b == 0 { 0 } else { a / b }
+}
+
+// A function with side effects says so
+effect fn shout(name String) {
+  print(upper(name) + "!")
 }
 
 print(double(21))
 print(grade(95), grade(72), grade(10))
-print(safe_div(10, 2), safe_div(1, 0))
+print(safeDiv(10, 2), safeDiv(1, 0))
+shout("tama")

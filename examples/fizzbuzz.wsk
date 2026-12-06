@@ -1,14 +1,13 @@
-fn fizzbuzz(n int) string {
+fn fizzbuzz(n Int) String {
   if n % 15 == 0 {
-    return "FizzBuzz"
+    "FizzBuzz"
   } else if n % 3 == 0 {
-    return "Fizz"
+    "Fizz"
   } else if n % 5 == 0 {
-    return "Buzz"
+    "Buzz"
+  } else {
+    toString(n)
   }
-  return string(n)
 }
 
-for i in 1..15 {
-  print(fizzbuzz(i))
-}
+each(range(1, 16), fn(i) { print(fizzbuzz(i)) })

@@ -1,10 +1,6 @@
-fn fib(n int) int {
-  if n <= 1 {
-    return n
-  }
-  return fib(n - 1) + fib(n - 2)
+// The Fibonacci numbers: no loop, only a function that calls itself
+fn fib(n Int) Int {
+  if n <= 1 { n } else { fib(n - 1) + fib(n - 2) }
 }
 
-for i in 10 {
-  print(fib(i))
-}
+each(range(0, 10), fn(i) { print(fib(i)) })

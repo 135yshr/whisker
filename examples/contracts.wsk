@@ -1,27 +1,24 @@
 // Contracts: what a function needs (requires) and what it promises (ensures).
 // Inside an ensures, result is the value the function returns.
-pure fn clamp(x int, lo int, hi int) int
+fn clamp(x Int, lo Int, hi Int) Int
   requires lo <= hi
   ensures result >= lo
   ensures result <= hi
 {
-  if x < lo { return lo }
-  if x > hi { return hi }
-  return x
+  if x < lo { lo } else if x > hi { hi } else { x }
 }
 
 print(clamp(15, 0, 10))
 print(clamp(-3, 0, 10))
 
-// What comes from outside is checked with err, where it comes in. The
+// What comes from outside is checked with a Result, where it comes in. The
 // contract then guards what is behind that check.
-fn clamp_input(x int, lo int, hi int) int | error {
-  if lo > hi { return err("lo is above hi") }
-  return clamp(x, lo, hi)
+fn clampInput(x Int, lo Int, hi Int) Result[Int, String] {
+  if lo > hi { Err("lo is above hi") } else { Ok(clamp(x, lo, hi)) }
 }
 
-print(clamp_input(15, 0, 10))
-print(clamp_input(1, 5, 2) catch "the range is wrong")
+print(clampInput(15, 0, 10))
+print(unwrapOr(clampInput(1, 5, 2), -1))
 
 // A broken contract is a bug in the program, so nothing catches it: the
 // program stops and reports where. This call is the caller's mistake, and the

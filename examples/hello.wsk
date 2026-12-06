@@ -1,9 +1,9 @@
 type User struct {
-  name string
-  age  int
+  name String
+  age Int
 }
 
-fn greet(u User) string { "Hello, " + u.name + "!" }
+fn greet(u User) String { "Hello, " + u.name + "!" }
 
 hoge := User("Hoge", 3)
 print(greet(hoge))
