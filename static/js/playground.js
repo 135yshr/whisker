@@ -26,16 +26,16 @@ let wasmReady = false;
 // nothing begins with it now: a binding is x := 1, and let x = 1 is refused.
 const KEYWORDS = new Set(["let", "fn", "return", "if", "else", "for", "break",
     "continue", "match", "type", "import"]);
-const CONSTANTS = new Set(["true", "false", "nil"]);
-const TYPES = new Set(["int", "int8", "int16", "int32", "int64", "uint", "uint8",
-    "uint16", "uint32", "uint64", "float", "float32", "float64", "byte", "rune",
-    "bool", "string", "error", "list", "dict"]);
+const CONSTANTS = new Set(["true", "false"]);
+// The built-in types are capitalised (Int, Float, String, Bool, Unit, List,
+// Dict, Option, Result), which the "starts with a capital" rule colours.
+const TYPES = new Set([]);
 const TOKEN = new RegExp([
     "(\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?(?:\\*\\/|$))",       // 1 comment
     "(\"(?:\\\\.|[^\"\\\\\\n])*\"?)",                       // 2 string
     "(\\b\\d+(?:\\.\\d+)?\\b)",                               // 3 number
     "([A-Za-z_][A-Za-z0-9_]*)",                                // 4 word
-    "(\\|>|=>|\\.\\.|:=|==|!=|<=|>=|&&|\\|\\||[-+*\\/%=<>!|])",    // 5 operator
+    "(\\|>|=>|>>|<<|\\.\\.|:=|==|!=|<=|>=|&&|\\|\\||[-+*\\/%=<>!|])",    // 5 operator
     "([(){}\\[\\],:.?])"                                         // 6 delimiter (":" alone; ":=" is an operator)
 ].join("|"), "g");
 
@@ -46,20 +46,11 @@ function escapeHtml(text) {
 // Words that mean something in one position only (spec: Contextual Keywords).
 function isContextualKeyword(word, before, after) {
     switch (word) {
-    case "catch":
-        // After an operand, on the same line (a line that begins with catch
-        // begins a statement), and followed by a value or by name {. Not a
-        // call or a binding of a name: catch(, catch := 1, x.catch, fn catch.
-        return /[A-Za-z0-9_)\]}"]\s+$/.test(before) &&
-            !/(?:^|[^A-Za-z0-9_])(?:let|fn|return|break|continue|match|type|import|if|else|for|in)\s+$/.test(before) &&
-            /^\s*[A-Za-z0-9_"\[({!-]/.test(after) && !/^[(]/.test(after);
-    case "pure": return /^\s+fn\b/.test(after);
+    case "effect": return /^\s+fn\b/.test(after);
     case "requires":
     case "ensures": return /^\s*$/.test(before) && !/^\s*=(?!=)/.test(after);
     case "result": return /^\s*ensures\b/.test(before);
-    case "struct":
-    case "interface": return /\btype\s+\w+\s+$/.test(before);
-    case "in": return /\bfor\b/.test(before);
+    case "struct": return /\btype\s+\w+(?:\[[^\]]*\])?\s+$/.test(before);
     case "go": return /\bimport\s+$/.test(before);
     }
     return false;
