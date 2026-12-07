@@ -8,6 +8,118 @@ import (
 	"github.com/135yshr/whisker-site/pkg/verify"
 )
 
+// When the run does not break the contract, the solver's input rested on a
+// callee doing what it never does, and the answer stays unknown, in the words it
+// has always had.
+func TestACounterexampleTheRunDoesNotShowStaysUnknown(t *testing.T) {
+	v := mustTranslate(t, `meow g(x int) int
+  vow prey >= 0
+{
+  x * 0 + 1
+}
+
+meow f(x int) int
+  vow prey >= 1
+{
+  g(x)
+}
+`, "f")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Unknown ||
+		!strings.Contains(rep.Detail, "it relies on the contract of g and not on what it does, so this may not be a real counterexample") {
+		t.Errorf("want unknown, got %+v", rep)
+	}
+}
+
+// A call that hands a callee what breaks its requires, through the result of
+// another callee, is confirmed the same way: the run stops at that requires.
+func TestABrokenRequiresOfACalleeIsConfirmedByRunningIt(t *testing.T) {
+	v := mustTranslate(t, `meow h(n int) int
+  beg n > 0
+  vow prey == n
+{
+  n
+}
+
+meow g(x int) int
+  vow prey == x
+{
+  x
+}
+
+meow f(x int) int {
+  h(g(x))
+}
+`, "f")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample || !strings.Contains(rep.Violates, "satisfies requires n > 0 of h") {
+		t.Fatalf("want a counterexample of the call, got %+v", rep)
+	}
+	if !regexp.MustCompile(`^x = (0|-\d+)$`).MatchString(rep.Detail) {
+		t.Errorf("x should be 0 or less: %+v", rep)
+	}
+}
+
+// Confirming runs the function and what it calls, and nothing else of the
+// program: not its top-level statements and not its effect functions. Here a
+// top-level statement would stop the run at another contract, and one more
+// would print, if they ran.
+func TestConfirmingDoesNotRunTheRestOfTheProgram(t *testing.T) {
+	v := mustTranslate(t, `meow g(x int) bool
+  vow prey == (x > 0)
+{
+  x > 0
+}
+
+meow f(x int) bool
+  vow !prey || x > 5
+{
+  g(x)
+}
+
+meow strict(n int) int
+  beg n > 0
+{
+  n
+}
+
+pounce meow shout() {
+  nya("shout")
+}
+
+nya("top level")
+shout()
+nyan s = strict(0)
+`, "f")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample {
+		t.Errorf("want a counterexample, got %+v", rep)
+	}
+}
+
+// The input is written back as literals of every kind a parameter can be: a
+// list, a tuple and an unsigned number as well as an int.
+func TestConfirmingRunsListTupleAndUnsignedInputs(t *testing.T) {
+	v := mustTranslate(t, `meow g(x int) bool
+  vow prey == (x > 0)
+{
+  x > 0
+}
+
+meow f(xs litter[int], p (int, bool), u uint) bool
+  vow !prey || len(xs) > 5
+{
+  nyan (n, flag) = p
+  flag && g(n)
+}
+`, "f")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample ||
+		!regexp.MustCompile(`^xs = \[[-\d, ]*\], p = \([1-9]\d*, true\), u = \d+$`).MatchString(rep.Detail) {
+		t.Errorf("want a counterexample with the three inputs, got %+v", rep)
+	}
+}
+
 // A counterexample that rests on what a callee promises is run to see whether
 // it is real. When the run breaks the contract it is one, whatever it relied on.
 func TestACounterexampleThroughACalleeIsConfirmedByRunningIt(t *testing.T) {
