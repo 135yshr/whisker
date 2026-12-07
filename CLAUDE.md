@@ -8,7 +8,7 @@ Whisker is a plain-spoken, purely functional language whose `.wsk` files **trans
 
 Whisker began as a dialect of Meow (github.com/135yshr/meow) and was forked from it. The two are maintained separately: do not change Meow from here, and do not make Whisker depend on Meow. The internals still carry the Meow dialect (`pkg/dialect/meow.go`, `pkg/parser`, `.nyan` files under `testdata/`) because the shared packages were tested through it; only Whisker is offered to users.
 
-**Requires Go 1.27+.**
+**Requires Go 1.27+.** The module path is `github.com/135yshr/whisker-site` (not `.../whisker`); use it in imports.
 
 ## Common commands
 
@@ -19,6 +19,11 @@ make test-update      # go test ./compiler/ -update    — regenerate golden fil
 make lint             # golangci-lint run ./...  (v2, config in .golangci.yml)
 make generate         # go install stringer, then go generate ./...  — after changing token types
 make test-wasm        # the playground's tests as WebAssembly (needs node)
+make examples         # build the wasm, then check examples/*.wsk against their .out files
+
+go test ./compiler/ -run TestWhiskerGoldenFiles             # one test
+go test ./compiler/ -run TestWhiskerGoldenFiles/alias       # one golden case
+go test ./compiler/ -run TestWhiskerGoldenFiles -update     # regenerate just those goldens
 
 go run ./cmd/whisker run examples/hello.wsk
 go run ./cmd/whisker transpile examples/hello.wsk
@@ -41,6 +46,7 @@ Pipeline: `.wsk → lexer → parser (pkg/whisker) → checker → codegen → .
 - `pkg/builtins` — the one builtin table (canonical name, arity, Go function, purity).
 - `pkg/checker`, `pkg/types` — gradual type checker and effect checking (`effect fn`).
 - `pkg/codegen` — AST → Go source. `runtime/` is linked into generated programs.
+- `cmd/whisker` is a thin entry point; the subcommands (`check`, `verify`, `export`, `fmt` writing, …) live in `internal/cli`.
 - `pkg/formatter`, `pkg/linter`, `pkg/mutation`, `pkg/verify`, `pkg/leanexport` — `whisker fmt`, `lint`, `test -mutate`, `verify`, `export lean`.
 
 ## Naming conventions
@@ -51,4 +57,4 @@ Keywords are lowercase plain English (`fn`, `if`, `match`, `effect`). Builtin fu
 
 - `docs/spec.md`, `docs/reference.md`, `docs/stdlib.md` are the language documents; `scripts/sync-docs.sh` copies them into `content/doc` (not committed). Change the documents in the same pull request as the language.
 - `examples/*.wsk` are shown on the site; each has a `.out` file with what it prints. Change both together.
-- Golden tests are `testdata/whisker/*.wsk` + `.golden`; regenerate with `make test-update` and review the diff.
+- Golden tests are `testdata/whisker/*.wsk` + `.golden` (`TestWhiskerGoldenFiles`, one subtest per file basename); each `.golden` is what the compiled program prints (`_test.wsk` files are built as tests), not the generated Go. A `.wsk` without a `.golden` is skipped unless `-update` is given. The Meow-dialect `testdata/*.nyan` + `.golden` (`TestGoldenFiles`) still guard the shared compiler. `make test-update` rewrites both sets; review the whole diff.
