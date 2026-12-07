@@ -921,7 +921,22 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.BlockExpr:
 		return t.valueBlock(e.Stmts, env, hint)
 	}
-	return val{}, unsup("the expression %s is not supported", ast.ExprString(e))
+	return val{}, notSupported(e)
+}
+
+// notSupported says that an expression is not translated, writing it out when
+// it can be and naming its kind when it cannot: ast.ExprString shows an
+// expression it does not write out as `…`, which tells the reader nothing.
+func notSupported(e ast.Expr) error {
+	if s := ast.ExprString(e); s != "…" {
+		return unsup("the expression %s is not supported", s)
+	}
+	kind := strings.TrimPrefix(fmt.Sprintf("%T", e), "*ast.")
+	article := "a"
+	if strings.ContainsRune("AEIOU", rune(kind[0])) {
+		article = "an"
+	}
+	return unsup("the expression (%s %s) is not supported", article, kind)
 }
 
 // list builds a list literal from its constructors. Its sort is the checker's,
