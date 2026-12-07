@@ -1,44 +1,67 @@
-# whisker.oreha.dev
+# Whisker
 
-The website of the [Whisker programming language](https://whisker.oreha.dev/): a plain-spoken language on the [Meow](https://meow.oreha.dev/) compiler. Whisker itself lives in [135yshr/meow](https://github.com/135yshr/meow).
+[Whisker](https://whisker.oreha.dev/) is a plain-spoken, purely functional programming language with Go-like syntax. The `whisker` command transpiles a `.wsk` program to Go and builds a native binary with the Go toolchain.
 
-The site is built with [Hugo](https://gohugo.io/), its layouts adapted from meow's website. Two parts come from the meow repository at build time:
+This repository holds both the Whisker compiler and the website at [whisker.oreha.dev](https://whisker.oreha.dev/).
 
-- `content/doc/{spec,reference,stdlib}.md`, from `docs/whisker`, by `scripts/sync-docs.sh`;
-- `static/playground/whisker.wasm`, the playground's interpreter, built from `cmd/playground` by `scripts/build-wasm.sh`.
+Whisker began as a dialect of [Meow](https://github.com/135yshr/meow) and shared its compiler. It is now maintained here on its own, so a change to Whisker no longer has to go through Meow, and the other way round.
 
-Neither is committed. The deploy workflow regenerates them on every push, once a day and on demand, from the meow release named in `meow-version`.
+## Install
 
-## Run it locally
+You need Go 1.27 or later.
+
+```sh
+go install github.com/135yshr/whisker-site/cmd/whisker@latest
+whisker version
+```
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `cmd/whisker` | the `whisker` command |
+| `cmd/playground` | the interpreter the site's Playground runs as WebAssembly |
+| `compiler`, `internal`, `pkg` | the compiler: lexer, parser (`pkg/whisker`), checker, code generator, interpreter, formatter, linter, verifier |
+| `runtime` | Go code linked into every compiled program |
+| `testdata` | golden tests (`testdata/whisker`) and the programs the compiler tests run |
+| `docs` | the specification, quick reference and standard library reference |
+| `examples` | the programs on the home page and in the Playground, each with a `.out` file |
+| `content`, `layouts`, `static`, `data`, `hugo.toml` | the website, built with [Hugo](https://gohugo.io/) |
+
+The compiler came over from Meow with its internals as they were: some packages and tests still contain the Meow dialect (`.nyan`), which the shared parts were tested through. Only Whisker is offered to users: there is no `meow` command here.
+
+## Develop the compiler
+
+```sh
+make build        # go build -o whisker ./cmd/whisker
+make test         # go test ./...
+make test-update  # regenerate the golden files
+make lint         # golangci-lint run ./...
+make generate     # after changing the token types
+make test-wasm    # the playground's tests, as WebAssembly (needs node)
+```
+
+Run a program without installing:
+
+```sh
+go run ./cmd/whisker run examples/hello.wsk
+go run ./cmd/whisker transpile examples/hello.wsk
+```
+
+## Build the site
 
 You need Hugo extended 0.155 or later, Go 1.27 or later, and Node.js.
 
 ```sh
-git clone --depth 1 --branch "$(cat meow-version)" https://github.com/135yshr/meow .meow
-scripts/sync-docs.sh .meow
-scripts/build-wasm.sh .meow
+scripts/sync-docs.sh    # docs/ into content/doc
+scripts/build-wasm.sh   # cmd/playground into static/playground
 hugo server
 ```
 
+Neither output is committed. The deploy workflow regenerates both on every push and publishes the site with GitHub Pages.
+
 ## Examples
 
-The programs on the home page and in the Playground's menu are the files in `examples/`. Each `.wsk` has a `.out` file holding what it prints, and `node scripts/check-examples.js` runs them all in the playground's WebAssembly and compares. To change an example, change both files.
+The programs on the home page and in the Playground's menu are the files in `examples/`. Each `.wsk` has a `.out` file holding what it prints. `node scripts/check-examples.js` runs them all in the playground's WebAssembly and compares, and `go test ./internal/gotable/` runs them on the interpreter. To change an example, change both files.
 
 The Playground menu is `data/playground.yaml`; the home page FAQ is `data/faq.yaml`.
-
-## Deploy
-
-`.github/workflows/deploy.yml` builds the site and publishes it with GitHub Pages to `whisker.oreha.dev`. Run it from the Actions tab with a `meow_ref` to build from another branch, tag or commit of meow.
-
-## Moving to a new meow release
-
-The site is built from the meow release named in `meow-version`, so a change to the language on meow's `main` does not break the site. To take up a new release:
-
-1. In one pull request, set `meow-version` to the new tag, such as `v0.44.0`, and change the examples, their `.out` files and the guides to match.
-2. To check the pull request against a meow branch or commit that is not released yet, add this line to the pull request's description:
-
-   ```text
-   meow-ref: claude/some-branch
-   ```
-
-   Only the check uses it, and it warns while the line is there. Once meow is released, set `meow-version` to the release and remove the line before merging.

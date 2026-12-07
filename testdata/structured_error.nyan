@@ -1,0 +1,65 @@
+# An error is any value a program defines: the tumbled of a landing carries it, and
+# the caller takes it apart with peek, kind by kind.
+
+kitty ParseError {
+  Empty
+  BadDigit(ch: string)
+}
+
+# A kitty of one kind works the same way.
+kitty ParseFailed {
+  line: int
+  col: int
+}
+
+collar Code = int
+
+# Several kinds of error in one sum.
+kitty Problem {
+  Syntax(why: ParseError)
+  Located(where: ParseFailed)
+  Status(code: Code)
+  Words(text: string)
+}
+
+meow parse(s string) landing[string, Problem] {
+  sniff (s == "") { tumbled(Syntax(Empty)) } scratch {
+    sniff (s == "x") { tumbled(Syntax(BadDigit("x"))) } scratch {
+      sniff (s == "at") { tumbled(Located(ParseFailed(3, 7))) } scratch {
+        sniff (s == "code") { tumbled(Status(Code(404))) } scratch {
+          sniff (s == "msg") { tumbled(Words("just words")) } scratch {
+            landed("ok " + s)
+          }
+        }
+      }
+    }
+  }
+}
+
+meow kind(s string) string {
+  peek(parse(s)) {
+    landed(v) => v,
+    tumbled(Syntax(BadDigit(c))) => "bad digit " + c,
+    tumbled(Syntax(Empty)) => "empty",
+    tumbled(Located(ParseFailed(l, c))) => "failed at " + voice(l) + ":" + voice(c),
+    tumbled(Status(Code(n))) => "code " + voice(n),
+    tumbled(Words(t)) => "other: " + t,
+    tumbled(_) => "unknown"
+  }
+}
+
+nya(kind("x"))
+nya(kind(""))
+nya(kind("at"))
+nya(kind("code"))
+nya(kind("msg"))
+nya(kind("abc"))
+
+# The error reads as the value it carries.
+nya(peek(parse("x")) { landed(v) => "fine", tumbled(e) => voice(e) })
+
+# An error is passed on whole, and keeps what it carries.
+meow again(s string) landing[string, Problem] {
+  landed(parse(s)? + "!")
+}
+nya(peek(again("at")) { tumbled(Located(ParseFailed(l, c))) => voice(l * c), _ => "0" })

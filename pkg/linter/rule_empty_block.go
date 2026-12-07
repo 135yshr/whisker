@@ -1,0 +1,36 @@
+package linter
+
+import (
+	"github.com/135yshr/whisker-site/pkg/ast"
+)
+
+// EmptyBlockRule detects empty function and if bodies.
+type EmptyBlockRule struct{}
+
+func (r *EmptyBlockRule) Name() string { return "empty-block" }
+
+func (r *EmptyBlockRule) Check(prog *ast.Program, report func(Diagnostic)) {
+	for node := range ast.Preorder(prog) {
+		switch n := node.(type) {
+		case *ast.FuncStmt:
+			if len(n.Body) == 0 {
+				report(Diagnostic{
+					Pos:      n.Token.Pos,
+					Severity: Warning,
+					Rule:     r.Name(),
+					Message:  "function \"" + n.Name + "\" has an empty body",
+				})
+			}
+		case *ast.IfStmt:
+			if len(n.Body) == 0 {
+				report(Diagnostic{
+					Pos:      n.Token.Pos,
+					Severity: Warning,
+					Rule:     r.Name(),
+					Message:  "sniff block has an empty body",
+				})
+			}
+			// ElseBody being empty is normal (else omitted)
+		}
+	}
+}

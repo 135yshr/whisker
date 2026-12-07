@@ -18,10 +18,10 @@ brew install 135yshr/tap/whisker
 With Go:
 
 ```sh
-go install github.com/135yshr/meow/cmd/whisker@latest
+go install github.com/135yshr/whisker-site/cmd/whisker@latest
 ```
 
-Or download an archive for macOS, Linux or Windows from the [releases page](https://github.com/135yshr/meow/releases). Check the install with:
+Check the install with:
 
 ```sh
 whisker version

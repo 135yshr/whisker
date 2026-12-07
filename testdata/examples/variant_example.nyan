@@ -1,0 +1,39 @@
+# Sum kitty example
+# A kitty that lists variants instead of fields is a sum type: each value is
+# exactly one of the variants. peek takes it apart, and must cover them all.
+
+kitty Shape {
+  Circle(radius: float)
+  Rect(w: float, h: float)
+  Dot
+}
+
+meow area(s Shape) float {
+  peek(s) {
+    Circle(r) => 3.14 * r * r,
+    Rect(w, h) => w * h,
+    Dot => 0.0
+  }
+}
+
+# hunt is predeclared: a value that may be missing, without catnap. It is the
+# sum kitty `kitty hunt[T] { caught(value: T), missed }`, and stalk and head answer
+# with one.
+meow find_even(xs litter) hunt {
+  stalk(xs, paw(x) { x % 2 == 0 })
+}
+
+# A guard (sniff) is tested once its pattern matches.
+meow describe(o hunt) string {
+  peek(o) {
+    caught(n) sniff (n > 10) => "a big even number: " + voice(n),
+    caught(n) => "an even number: " + voice(n),
+    missed => "no even number"
+  }
+}
+
+nya(area(Circle(1.0))) # => 3.14
+nya(area(Rect(2.0, 4.0))) # => 8
+nya(describe(find_even([1, 3, 12]))) # => a big even number: 12
+nya(describe(find_even([1, 4]))) # => an even number: 4
+nya(describe(find_even([1, 3]))) # => no even number

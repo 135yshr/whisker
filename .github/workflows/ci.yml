@@ -1,0 +1,102 @@
+name: CI
+
+# Tests the Whisker compiler: the Go code under cmd, compiler, internal, pkg
+# and runtime. The site itself is checked by the Deploy workflow.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install stringer
+        run: go install golang.org/x/tools/cmd/stringer@v0.53.0
+
+      - name: Generate
+        run: go generate ./...
+
+      - name: Build
+        run: go build ./...
+
+      # `whisker verify` hands its proofs to z3, and its tests skip without it.
+      # They run here, so that a script z3 cannot read is caught.
+      - name: Install z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+
+      - name: Test
+        run: go test ./...
+
+      - name: Test the playground as WASM
+        run: make test-wasm
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install stringer
+        run: go install golang.org/x/tools/cmd/stringer@v0.53.0
+
+      - name: Generate
+        run: go generate ./...
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Install golangci-lint
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+
+      - name: Run golangci-lint
+        run: golangci-lint run ./...
+
+  e2e:
+    needs: [test, lint]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install whisker
+        run: go install ./cmd/whisker
+
+      - name: Run hello.wsk
+        run: |
+          output=$(whisker run examples/hello.wsk)
+          echo "$output"
+          [ "$output" = "$(cat examples/hello.out)" ] || exit 1
+
+      - name: Run fibonacci.wsk
+        run: whisker run examples/fibonacci.wsk
+
+      - name: Run fizzbuzz.wsk
+        run: whisker run examples/fizzbuzz.wsk

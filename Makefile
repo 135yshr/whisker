@@ -1,0 +1,67 @@
+.PHONY: all build test test-update lint vet generate clean install wasm test-wasm docs examples site cover help
+
+all: build
+
+## build: Build the whisker compiler
+build:
+	go build -o whisker ./cmd/whisker
+
+## install: Install whisker to $GOPATH/bin
+install:
+	go install ./cmd/whisker
+
+## test: Run all tests
+test:
+	go test ./...
+
+## test-update: Update golden files
+test-update:
+	go test ./compiler/ -update
+
+## lint: Run golangci-lint (install with: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0)
+lint:
+	golangci-lint run ./...
+
+## vet: Run go vet
+vet:
+	go vet ./...
+
+## generate: Run go generate (requires stringer)
+generate:
+	go install golang.org/x/tools/cmd/stringer@v0.53.0
+	go generate ./...
+
+## wasm: Build the playground's WebAssembly into static/playground
+wasm:
+	scripts/build-wasm.sh
+
+## test-wasm: Run the playground's tests as WASM (needs node on the PATH)
+test-wasm:
+	PATH="$$PATH:$$(go env GOROOT)/lib/wasm" GOOS=js GOARCH=wasm go test ./cmd/playground/
+
+## docs: Copy docs/ into content/doc for Hugo
+docs:
+	scripts/sync-docs.sh
+
+## examples: Run examples/*.wsk in the playground's WebAssembly and compare with their .out files
+examples: wasm
+	node scripts/check-examples.js
+
+## site: Build everything the site needs and serve it with Hugo
+site: docs wasm
+	hugo server
+
+## cover: Run tests with coverage report
+cover:
+	go test ./... -coverprofile=coverage.out
+	go tool cover -html=coverage.out -o coverage.html
+
+## clean: Remove build artifacts
+clean:
+	rm -f whisker coverage.out coverage.html
+
+## help: Show this help
+help:
+	@echo "Usage: make [target]"
+	@echo ""
+	@sed -n 's/^## //p' $(MAKEFILE_LIST) | column -t -s ':'

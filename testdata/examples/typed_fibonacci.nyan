@@ -1,0 +1,9 @@
+meow fib(n int) int {
+  sniff (n <= 1) {
+    n
+  } scratch {
+    fib(n - 1) + fib(n - 2)
+  }
+}
+
+prowl(pace(0, 10), paw(i) { nya(fib(i)) })

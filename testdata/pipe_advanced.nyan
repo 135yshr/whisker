@@ -1,0 +1,13 @@
+# Advanced pipe helper functions
+
+meow double(x int) int {
+  x * 2
+}
+
+meow square(x int) int {
+  x * x
+}
+
+meow negate(x int) int {
+  0 - x
+}

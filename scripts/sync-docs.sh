@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Copy Whisker's documents from a meow checkout into content/doc, with the
-# front matter Hugo needs in place of each document's "# Title" line.
+# Copy Whisker's documents from docs/ into content/doc, with the front matter
+# Hugo needs in place of each document's "# Title" line.
 #
-#   scripts/sync-docs.sh <path-to-meow-checkout>
+#   scripts/sync-docs.sh
 set -euo pipefail
 
-meow="${1:?usage: scripts/sync-docs.sh <path-to-meow-checkout>}"
-src="$meow/docs/whisker"
-dst="$(cd "$(dirname "$0")/.." && pwd)/content/doc"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+src="$root/docs"
+dst="$root/content/doc"
 
 page() {
   local name="$1" weight="$2" description="$3"

@@ -2,32 +2,16 @@ name: Deploy
 
 # Builds whisker.oreha.dev and publishes it with GitHub Pages.
 #
-# The site's documents and playground come from the meow repository: the
-# documents from docs/whisker, the playground from a WebAssembly build of
-# cmd/playground. They are built from the meow release named in meow-version,
-# so a change to the language on meow's main does not break the site: the
-# examples move to a new release in the pull request that names it.
-#
-# A pull request can try a meow branch or commit before it is released, with a
-# line `meow-ref: <ref>` in its description. Only the check uses it; what is
-# deployed always comes from meow-version. A manual run can name a ref too.
+# The site's documents and playground come from this repository: the
+# documents from docs/, the playground from a WebAssembly build of
+# cmd/playground. A change to the language and the examples that show it are
+# checked together, in the same pull request.
 
 on:
   push:
     branches: [main]
   pull_request:
-    # edited too, so that changing the meow-ref line checks again.
-    types: [opened, synchronize, reopened, edited]
-  schedule:
-    - cron: "17 21 * * *" # 06:17 JST
   workflow_dispatch:
-    inputs:
-      meow_ref:
-        description: "meow branch, tag or commit to build the docs and playground from (default: the release in meow-version)"
-        required: false
-        default: ""
-  repository_dispatch:
-    types: [meow-updated]
 
 permissions:
   contents: read
@@ -51,49 +35,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Choose the meow ref
-        id: meow
-        env:
-          INPUT_REF: ${{ inputs.meow_ref }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: |
-          pinned="$(tr -d '[:space:]' < meow-version)"
-          if ! [[ "$pinned" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error file=meow-version::meow-version must name a meow release such as v1.2.3, not '${pinned}'"
-            exit 1
-          fi
-          ref="$pinned"
-          if [ -n "${INPUT_REF}" ]; then
-            ref="${INPUT_REF}"
-          elif [ "${GITHUB_EVENT_NAME}" = pull_request ]; then
-            override="$(printf '%s\n' "${PR_BODY}" | tr -d '\r' | sed -n 's/^meow-ref:[[:space:]]*\([^[:space:]]*\)[[:space:]]*$/\1/p' | head -n 1)"
-            if [ -n "$override" ]; then
-              ref="$override"
-            fi
-          fi
-          if ! [[ "$ref" =~ ^[A-Za-z0-9._/-]+$ ]]; then
-            echo "::error::the meow ref to build from is not a branch, tag or commit name"
-            exit 1
-          fi
-          if [ "$ref" != "$pinned" ] && [ "${GITHUB_EVENT_NAME}" = pull_request ]; then
-            echo "::warning::Checked against meow ${ref}, not the pinned ${pinned}. Before merging, release meow, set meow-version to the release and remove the meow-ref line."
-          fi
-          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
-          echo "Built from meow \`${ref}\` (pinned: \`${pinned}\`)." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Checkout meow
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: 135yshr/meow
-          ref: ${{ steps.meow.outputs.ref }}
-          path: .meow
-          persist-credentials: false
-
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: .meow/go.mod
-          cache-dependency-path: .meow/go.sum
+          go-version-file: go.mod
 
       - name: Install Hugo
         run: |
@@ -104,11 +49,11 @@ jobs:
           grep "${DEB}" checksums.txt | sha256sum --check --status
           sudo dpkg -i "${DEB}"
 
-      - name: Copy the documents from meow
-        run: scripts/sync-docs.sh .meow
+      - name: Copy the documents
+        run: scripts/sync-docs.sh
 
       - name: Build the playground
-        run: scripts/build-wasm.sh .meow
+        run: scripts/build-wasm.sh
 
       - name: Check the examples
         run: node scripts/check-examples.js
@@ -117,7 +62,7 @@ jobs:
         env:
           HUGO_CACHEDIR: ${{ runner.temp }}/hugo_cache
           HUGO_ENVIRONMENT: production
-          HUGO_PARAMS_MEOWREF: ${{ steps.meow.outputs.ref }}
+          HUGO_PARAMS_SOURCEREF: ${{ github.sha }}
           TZ: Asia/Tokyo
         run: hugo --gc --minify
 
