@@ -627,35 +627,11 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 				return val{}, unsup("a bare return, in a function that must return a value")
 			}
 			return t.expr(s.Value, env, &t.retSort)
-		case *ast.VarStmt:
-			v, err := t.expr(s.Value, env, nil)
-			if err != nil {
+		case *ast.VarStmt, *ast.DestructStmt:
+			var err error
+			if env, err = t.bind(stmt, env); err != nil {
 				return val{}, err
 			}
-			if s.Name == "_" {
-				// A discarded value binds nothing and cannot change what a
-				// pure function returns; it was read for what it divides by.
-				continue
-			}
-			d := t.define(s.Name, v)
-			// A local that stands for a shorter list is still a shorter list.
-			d.suffixOf = v.suffixOf
-			env = env.with(s.Name, d)
-		case *ast.DestructStmt:
-			v, err := t.expr(s.Value, env, nil)
-			if err != nil {
-				return val{}, err
-			}
-			_, binds, err := t.pattern(s.Pattern, v, env)
-			if err != nil {
-				return val{}, err
-			}
-			for i, b := range binds {
-				d := t.define(b.name, b.v)
-				d.suffixOf = b.v.suffixOf
-				binds[i].v = d
-			}
-			env = env.withAll(binds)
 		case *ast.IfStmt:
 			cond, err := t.expr(s.Condition, env, &boolSort)
 			if err != nil {
@@ -712,6 +688,108 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 		return *tail, nil
 	}
 	return val{}, unsup("a path through it ends without returning a value")
+}
+
+// bind translates a binding statement, a name or a tuple pattern given a value,
+// and answers the scope that has what it bound.
+func (t *translator) bind(stmt ast.Stmt, env scope) (scope, error) {
+	switch s := stmt.(type) {
+	case *ast.VarStmt:
+		v, err := t.expr(s.Value, env, nil)
+		if err != nil {
+			return nil, err
+		}
+		if s.Name == "_" {
+			// A discarded value binds nothing and cannot change what a
+			// pure function returns; it was read for what it divides by.
+			return env, nil
+		}
+		d := t.define(s.Name, v)
+		// A local that stands for a shorter list is still a shorter list.
+		d.suffixOf = v.suffixOf
+		return env.with(s.Name, d), nil
+	case *ast.DestructStmt:
+		v, err := t.expr(s.Value, env, nil)
+		if err != nil {
+			return nil, err
+		}
+		_, binds, err := t.pattern(s.Pattern, v, env)
+		if err != nil {
+			return nil, err
+		}
+		for i, b := range binds {
+			d := t.define(b.name, b.v)
+			d.suffixOf = b.v.suffixOf
+			binds[i].v = d
+		}
+		return env.withAll(binds), nil
+	}
+	return env, nil
+}
+
+// valueBlock translates the statements of a block that gives a value: its last
+// statement is an expression, which is the value. What comes before it is read
+// as in a function's body, for the names it binds and for what it divides by.
+func (t *translator) valueBlock(stmts []ast.Stmt, env scope, hint *sort) (val, error) {
+	none := val{term: "true", sort: boolSort}
+	for i, stmt := range stmts {
+		switch s := stmt.(type) {
+		case *ast.VarStmt, *ast.DestructStmt:
+			var err error
+			if env, err = t.bind(stmt, env); err != nil {
+				return val{}, err
+			}
+		case *ast.ExprStmt:
+			if i == len(stmts)-1 {
+				return t.expr(s.Expr, env, hint)
+			}
+			if _, err := t.expr(s.Expr, env, nil); err != nil {
+				return val{}, err
+			}
+		case *ast.IfStmt:
+			if ast.ContainsReturn(s.Body) || ast.ContainsReturn(s.ElseBody) {
+				return val{}, unsup("a block that gives a value has a return in it")
+			}
+			if _, err := t.block([]ast.Stmt{s}, env, &none); err != nil {
+				return val{}, err
+			}
+		default:
+			return val{}, unsup("it has a statement (%T) that is not supported", stmt)
+		}
+	}
+	return val{}, unsup("a block that gives a value does not end in one")
+}
+
+// ifValue translates an `if` used as a value to an ite over its two branches.
+// Each branch is reached under its own side of the condition, so a division in
+// it is something to prove only where that branch runs.
+func (t *translator) ifValue(e *ast.IfStmt, env scope, hint *sort) (val, error) {
+	if len(e.ElseBody) == 0 {
+		return val{}, unsup("an if without else has no value")
+	}
+	if ast.ContainsReturn(e.Body) || ast.ContainsReturn(e.ElseBody) {
+		return val{}, unsup("an if that gives a value has a return in it")
+	}
+	cond, err := t.expr(e.Condition, env, &boolSort)
+	if err != nil {
+		return val{}, err
+	}
+	saved := t.pc
+	defer func() { t.pc = saved }()
+	t.pc = and(saved, cond.term)
+	then, err := t.valueBlock(e.Body, env, hint)
+	if err != nil {
+		return val{}, err
+	}
+	t.pc = and(saved, fmt.Sprintf("(not %s)", cond.term))
+	other, err := t.valueBlock(e.ElseBody, env, hint)
+	if err != nil {
+		return val{}, err
+	}
+	if !then.sort.equal(other.sort) {
+		return val{}, unsup("the branches of an if give values of different types")
+	}
+	return ite(cond.term, then, other), nil
 }
 
 // isLiteral reports whether e is an integer literal, possibly negated, whose
@@ -838,6 +916,10 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return val{}, unsup("it uses a basket (dict)")
 	case *ast.LambdaExpr:
 		return val{}, unsup("it uses a lambda (paw)")
+	case *ast.IfStmt:
+		return t.ifValue(e, env, hint)
+	case *ast.BlockExpr:
+		return t.valueBlock(e.Stmts, env, hint)
 	}
 	return val{}, unsup("the expression %s is not supported", ast.ExprString(e))
 }
