@@ -1,0 +1,73 @@
+name: Auto Release
+
+on:
+  push:
+    branches: [main]
+    # A push that changes nothing but the site has nothing to release: the
+    # whisker command is built from the Go code alone. Its commits are still
+    # counted by the next release that does run.
+    paths-ignore:
+      - "content/**"
+      - "layouts/**"
+      - "static/**"
+      - "data/**"
+      - "archetypes/**"
+      - "hugo.toml"
+      - "CNAME"
+
+# One release at a time, whichever workflow starts it: an automatic and a
+# manual run publishing the same tag would leave archives from one and cask
+# checksums from the other.
+concurrency:
+  group: release-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      new_tag: ${{ steps.tag.outputs.new_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The tag this run makes is the one not there before it: the highest
+      # tag of all could be one that main does not reach.
+      - name: Record existing tags
+        run: git tag -l 'v*' | sort > "$RUNNER_TEMP/tags-before.txt"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: "22"
+
+      - name: Install semantic-release plugins
+        run: npm install -g semantic-release@25.0.3 semantic-release-gitmoji@1.6.9 @semantic-release/changelog@6.0.3 @semantic-release/git@10.0.1
+
+      - name: Run semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx semantic-release
+
+      - name: Get new tag
+        id: tag
+        run: |
+          NEW=$(git tag -l 'v*' | sort | comm -13 "$RUNNER_TEMP/tags-before.txt" - | sort -V | tail -1)
+          if [ -n "$NEW" ]; then
+            echo "new_tag=$NEW" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The release of the new tag, when there is one: the archives, the GitHub
+  # Release and the Homebrew casks.
+  goreleaser:
+    needs: release
+    if: needs.release.outputs.new_tag != ''
+    uses: ./.github/workflows/goreleaser.yml
+    with:
+      tag: ${{ needs.release.outputs.new_tag }}
+    secrets: inherit

@@ -1,0 +1,107 @@
+version: 2
+
+# The whisker command's release: archives for each platform on the GitHub
+# Release, and the Homebrew cask in 135yshr/homebrew-tap. See docs/releasing.md.
+project_name: whisker
+
+release:
+  # A tag can be released again — by the Release a Tag workflow, or after a
+  # first attempt that failed part way — without its assets being refused.
+  replace_existing_artifacts: true
+
+notarize:
+  macos:
+    # SKIP_NOTARIZE is set by .github/workflows/goreleaser.yml when the
+    # notarized release failed, so that the release still goes out.
+    - enabled: '{{ and (isEnvSet "MACOS_SIGN_P12") (not (isEnvSet "SKIP_NOTARIZE")) }}'
+      ids: [whisker]
+      sign:
+        certificate: "{{.Env.MACOS_SIGN_P12}}"
+        password: "{{.Env.MACOS_SIGN_PASSWORD}}"
+      notarize:
+        issuer_id: "{{.Env.MACOS_NOTARY_ISSUER_ID}}"
+        key_id: "{{.Env.MACOS_NOTARY_KEY_ID}}"
+        key: "{{.Env.MACOS_NOTARY_KEY}}"
+
+before:
+  hooks:
+    - go install golang.org/x/tools/cmd/stringer@v0.53.0
+    - go generate ./...
+
+builds:
+  - id: whisker
+    binary: whisker
+    main: ./cmd/whisker
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.ShortCommit}}
+      - -X main.date={{.Date}}
+    env:
+      - CGO_ENABLED=0
+    targets:
+      - linux_amd64
+      - linux_arm64
+      - darwin_amd64
+      - darwin_arm64
+      - windows_amd64
+
+archives:
+  # The same names the archives had when they were released from meow.
+  - id: whisker
+    ids:
+      - whisker
+    name_template: "whisker_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+
+homebrew_casks:
+  - name: whisker
+    ids:
+      - whisker
+    binaries:
+      - whisker
+    # A binary that could not be notarized would be stopped by Gatekeeper;
+    # taking the quarantine attribute off lets brew installs run either way.
+    hooks:
+      post:
+        install: |
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/whisker"]
+          end
+    repository:
+      owner: 135yshr
+      name: homebrew-tap
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    directory: Casks
+    url:
+      verified: github.com/135yshr/whisker-site
+    homepage: https://whisker.oreha.dev
+    description: A plain-spoken, purely functional language that compiles to Go
+
+changelog:
+  sort: asc
+  groups:
+    - title: "Added"
+      regexp: "\\bfeat\\b"
+      order: 0
+    - title: "Fixed"
+      regexp: "\\bfix\\b"
+      order: 1
+    - title: "Changed"
+      regexp: "\\b(refactor|style|perf|chore|ci|build)\\b"
+      order: 2
+    - title: "Removed"
+      regexp: "\\b(remove|delete)\\b"
+      order: 3
+    - title: "Other"
+      order: 999
+  filters:
+    exclude:
+      - "\\bdocs:"
+      - "\\btest:"
+      - "Merge"
