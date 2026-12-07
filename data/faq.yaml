@@ -58,11 +58,14 @@
     state what is true of a correct program.
 - question: What integer types does Whisker have?
   answer: >-
-    One: Int, a 64-bit signed integer, and Float for 64-bit floating point.
-    There are no int8, uint8, byte or float32. An Int does not wrap around: a
-    result that does not fit is a defect that ends the program with exit
-    status 3. Five functions convert: parseInt and parseFloat (which give an
-    Option), toString, toFloat and truncate.
+    Two: Int, a 64-bit signed integer, and UInt, a 64-bit unsigned integer
+    from 0 to 18446744073709551615 whose literals end in u, as in 7u. Float is
+    the 64-bit floating point type. There are no int8, uint8, byte or
+    float32. Neither Int nor UInt wraps around: a result that does not fit,
+    such as 0u - 1u, is a defect that ends the program with exit status 3.
+    The two are never mixed, so 7u + 1 is a type error. Seven functions
+    convert: parseInt and parseFloat (which give an Option), toString,
+    toFloat, truncate, toUInt and toInt (which give an Option).
 - question: Does Whisker have classes, methods or interfaces?
   answer: >-
     No. Data is a struct or a sum type, and behaviour is a function that takes
