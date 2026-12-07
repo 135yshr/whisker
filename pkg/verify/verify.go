@@ -252,6 +252,9 @@ type translator struct {
 	// each after the ones it is built from; declared holds their names.
 	datatypes []string
 	declared  map[string]bool
+	// funs are the recursive functions the script defines over the datatypes,
+	// the length of a list, each after the datatype it reads.
+	funs []string
 	// assumptions are what the contracts of the functions called say of what
 	// they returned.
 	assumptions []string
@@ -577,6 +580,9 @@ func (t *translator) script(fn, desc string, requires []string, goal string) str
 		b.WriteString("(set-logic QF_BV)\n")
 	}
 	for _, d := range t.datatypes {
+		b.WriteString(d + "\n")
+	}
+	for _, d := range t.funs {
 		b.WriteString(d + "\n")
 	}
 	for _, d := range t.decls {
@@ -1086,6 +1092,9 @@ func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
 	if !ok {
 		return val{}, unsup("a call of %s is not supported", ast.ExprString(e.Fn))
 	}
+	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
+		return t.length(e, env)
+	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
 		return val{}, unsup("it calls %s, which is not a function it can look through (builtins are not supported)", id.Name)
@@ -1165,6 +1174,43 @@ func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
 		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc}, holds...)...), ev.term))
 	}
 	return retVal, nil
+}
+
+// maxLen is the longest list the translation allows, 2^62 elements: a list of
+// more does not fit in memory, so a length the solver could pick above it is
+// not one a program can have.
+const maxLen = 1 << 62
+
+// length translates len(xs) of a list to a call of a recursive function over the
+// list's datatype, defined once for each sort of list. The length is a signed
+// 64-bit number, and every length term is assumed to lie between 0 and maxLen,
+// which is what lets a count over a list be proved not to wrap.
+func (t *translator) length(e *ast.CallExpr, env scope) (val, error) {
+	if len(e.Args) != 1 {
+		return val{}, unsup("the call %s is not fully applied", ast.ExprString(e))
+	}
+	a, err := t.expr(e.Args[0], env, nil)
+	if err != nil {
+		return val{}, err
+	}
+	if !a.sort.isList() {
+		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(e))
+	}
+	s := a.sort
+	name := "len_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s)) (_ BitVec 64) (ite %s (_ bv0 64) (bvadd (_ bv1 64) (%s %s))))",
+			name, s.smt(), isNil(s, "l"), name, tl(s, "l")))
+	}
+	n := sort{bits: 64, signed: true}
+	term := fmt.Sprintf("(%s %s)", name, a.term)
+	if bound := fmt.Sprintf("(and (bvsge %s %s) (bvsle %s %s))", term, bvLit(0, n), term, bvLit(maxLen, n)); !t.declared[bound] {
+		t.declared[bound] = true
+		t.assumptions = append(t.assumptions, bound)
+	}
+	return val{term: term, sort: n}, nil
 }
 
 // shorter reports whether a call of fn with args is on a shorter list: some
