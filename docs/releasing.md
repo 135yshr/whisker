@@ -48,6 +48,8 @@ git push origin v0.62.2
 
 meow と同じ証明書・API キー・tap 用トークンを使ってよい（meow の 135yshr/meow にも同じ名前で登録されている）。
 
+semantic-release がタグを push したあとに失敗しても（たとえば自分用の記録 `refs/notes/semantic-release-vX.Y.Z` の push を拒まれても）、タグが GitHub にあれば GoReleaser は動く。ワークフローには warning が出る。タグまで届かずに失敗したときだけ、Auto Release は失敗になる。
+
 ## 手でリリースする
 
 Actions の **Release a Tag**（`.github/workflows/release-tag.yml`）を実行すると、すでにあるタグの GitHub Release と cask を出せる。自動リリースが途中で失敗したタグを出し直すのに使う。`notarize` のチェックを外すと、最初から公証なしで出す。設定（`.goreleaser.yaml`）はワークフローを実行したブランチのものを使う。

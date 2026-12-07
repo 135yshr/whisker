@@ -49,17 +49,44 @@ jobs:
       - name: Install semantic-release plugins
         run: npm install -g semantic-release@25.0.3 semantic-release-gitmoji@1.6.9 @semantic-release/changelog@6.0.3 @semantic-release/git@10.0.1
 
+      # semantic-release pushes the release commit and the tag, and only then
+      # a note of its own (refs/notes/semantic-release-vX.Y.Z), which GitHub
+      # has refused for this repository with no reason given (v0.63.0). The
+      # note plays no part in a release, so a failure after the tag is on
+      # GitHub must not keep the tag from being released: the steps below
+      # decide from the tag.
       - name: Run semantic-release
+        id: semrel
+        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx semantic-release
 
+      # A tag counts only once it is on GitHub: one made here whose push
+      # failed has nothing for GoReleaser to check out.
       - name: Get new tag
         id: tag
         run: |
           NEW=$(git tag -l 'v*' | sort | comm -13 "$RUNNER_TEMP/tags-before.txt" - | sort -V | tail -1)
-          if [ -n "$NEW" ]; then
-            echo "new_tag=$NEW" >> "$GITHUB_OUTPUT"
+          if [ -z "$NEW" ]; then
+            exit 0
+          fi
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$NEW" > /dev/null; then
+            echo "::error title=New tag not on GitHub::$NEW was made here but could not be found on GitHub, so it is not released."
+            exit 1
+          fi
+          echo "new_tag=$NEW" >> "$GITHUB_OUTPUT"
+
+      - name: Say how semantic-release ended
+        if: steps.semrel.outcome == 'failure'
+        env:
+          NEW_TAG: ${{ steps.tag.outputs.new_tag }}
+        run: |
+          if [ -n "$NEW_TAG" ]; then
+            echo "::warning title=semantic-release failed after tagging::$NEW_TAG is on GitHub and is released; see the Run semantic-release step for what failed after it."
+          else
+            echo "::error title=semantic-release failed::No new tag reached GitHub; see the Run semantic-release step."
+            exit 1
           fi
 
   # The release of the new tag, when there is one: the archives, the GitHub
