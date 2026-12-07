@@ -1,2 +1,2 @@
 9223372036854775807
-ERROR: playground.wsk:7:1: error: Integer overflow: 9223372036854775806 + 2 does not fit in an int
+ERROR: playground.wsk:7:1: error: Integer overflow: 9223372036854775806 + 2 does not fit in an Int
