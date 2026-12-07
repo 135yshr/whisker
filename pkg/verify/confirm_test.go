@@ -60,40 +60,57 @@ meow f(x int) int {
 	}
 }
 
-// Confirming runs the function and what it calls, and nothing else of the
-// program: not its top-level statements and not its effect functions. Here a
-// top-level statement would stop the run at another contract, and one more
-// would print, if they ran.
-func TestConfirmingDoesNotRunTheRestOfTheProgram(t *testing.T) {
-	v := mustTranslate(t, `meow g(x int) bool
-  vow prey == (x > 0)
+// A callee that calls itself cannot be expanded, so a counterexample that rests
+// on its contract is not confirmed and stays unknown.
+func TestARecursiveCalleeKeepsTheAnswerUnknown(t *testing.T) {
+	v := mustTranslate(t, `meow count(xs litter[int]) int
+  vow prey >= 0
 {
-  x > 0
+  peek(xs) {
+    [] => 0,
+    [_, ..rest] => count(rest)
+  }
 }
 
-meow f(x int) bool
-  vow !prey || x > 5
+meow f(xs litter[int]) int
+  vow prey >= 1
 {
-  g(x)
+  count(xs)
 }
-
-meow strict(n int) int
-  beg n > 0
-{
-  n
-}
-
-pounce meow shout() {
-  nya("shout")
-}
-
-nya("top level")
-shout()
-nyan s = strict(0)
 `, "f")
 	rep := solveWith(t, v)
-	if rep.Status != verify.Counterexample {
-		t.Errorf("want a counterexample, got %+v", rep)
+	if rep.Status != verify.Unknown || !strings.Contains(rep.Detail, "it relies on the contract of count and not on what it does") {
+		t.Errorf("want unknown, got %+v", rep)
+	}
+}
+
+// A callee that calls another is expanded through it, and a callee's own
+// requires, which a run would stop at first, is taken to hold.
+func TestConfirmingExpandsCalleesThroughTheirCallees(t *testing.T) {
+	v := mustTranslate(t, `meow inner(x int) int
+  beg x > 0
+  vow prey >= 0
+{
+  x - 1
+}
+
+meow outer(x int) int
+  beg x > 0
+  vow prey >= 0
+{
+  inner(x) + 1
+}
+
+meow f(x int) int
+  beg x == 7
+  vow prey < 5
+{
+  outer(x)
+}
+`, "f")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample || rep.Detail != "x = 7" {
+		t.Errorf("want a counterexample x = 7, got %+v", rep)
 	}
 }
 

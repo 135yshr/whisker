@@ -77,7 +77,7 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 						Detail: "the solver found a violation but did not give a complete input for it"}, nil
 				}
 			}
-			if len(v.Calls) > 0 && !v.confirm(o, model) {
+			if len(v.Calls) > 0 && !v.confirm(z3, o, model, timeout) {
 				// The solver was given what the callees promise, not what they
 				// do, so the input it found may make a callee do something it
 				// never does. Running the function on it did not show otherwise.
