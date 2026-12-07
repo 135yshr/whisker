@@ -1,0 +1,6 @@
+  PASS: testAdd
+  PASS: testDouble
+  PASS: testAssert
+  PASS: examplePrint
+
+All 4 tests passed!

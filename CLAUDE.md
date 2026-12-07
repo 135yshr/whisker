@@ -1,0 +1,52 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Whisker is a plain-spoken, purely functional language whose `.wsk` files **transpile to Go**, then compile to native binaries via the Go toolchain. This repository holds the compiler (Go) and the website whisker.oreha.dev (Hugo). Standard library only — the runtime has no third-party dependencies, and none should be added. A program that needs one reaches it with `import go "path"`.
+
+Whisker began as a dialect of Meow (github.com/135yshr/meow) and was forked from it. The two are maintained separately: do not change Meow from here, and do not make Whisker depend on Meow. The internals still carry the Meow dialect (`pkg/dialect/meow.go`, `pkg/parser`, `.nyan` files under `testdata/`) because the shared packages were tested through it; only Whisker is offered to users.
+
+**Requires Go 1.27+.**
+
+## Common commands
+
+```bash
+make build            # go build -o whisker ./cmd/whisker
+make test             # go test ./...
+make test-update      # go test ./compiler/ -update    — regenerate golden files
+make lint             # golangci-lint run ./...  (v2, config in .golangci.yml)
+make generate         # go install stringer, then go generate ./...  — after changing token types
+make test-wasm        # the playground's tests as WebAssembly (needs node)
+
+go run ./cmd/whisker run examples/hello.wsk
+go run ./cmd/whisker transpile examples/hello.wsk
+
+# The site
+scripts/sync-docs.sh && scripts/build-wasm.sh && hugo server
+node scripts/check-examples.js    # examples/*.wsk against their .out files
+```
+
+Commit messages use gitmoji prefixes (e.g. `✨ feat: ...`, `📝 docs: ...`). Open pull requests ready for review, not as drafts.
+
+## Architecture
+
+Pipeline: `.wsk → lexer → parser (pkg/whisker) → checker → codegen → .go → go build → binary`, orchestrated by `compiler/compiler.go`. The playground (`cmd/playground`, built to `static/playground/whisker.wasm`) runs the same AST on `pkg/interpreter` instead. A language change that touches semantics generally must be reflected in **both** codegen and the interpreter.
+
+- `pkg/dialect/whisker.go` — Whisker's keywords, builtin names, comment syntax, pipe and wording.
+- `pkg/whisker` — Whisker's parser.
+- `pkg/builtins` — the one builtin table (canonical name, arity, Go function, purity).
+- `pkg/checker`, `pkg/types` — gradual type checker and effect checking (`effect fn`).
+- `pkg/codegen` — AST → Go source. `runtime/` is linked into generated programs.
+- `pkg/formatter`, `pkg/linter`, `pkg/mutation`, `pkg/verify`, `pkg/leanexport` — `whisker fmt`, `lint`, `test -mutate`, `verify`, `export lean`.
+
+## Naming conventions
+
+Keywords are lowercase plain English (`fn`, `if`, `match`, `effect`). Builtin functions are camelCase English (`map`, `filter`, `fold`, `flatMap`). Built-in types are PascalCase (`Int`, `String`, `Option[T]` = `Some`/`None`, `Result[T, E]` = `Ok`/`Err`). Functions, bindings, parameters and fields are camelCase; types and constructors PascalCase; no underscores. Never add a second way to do something the language already does. Design notes: `docs/functional-redesign.md`.
+
+## Docs and site
+
+- `docs/spec.md`, `docs/reference.md`, `docs/stdlib.md` are the language documents; `scripts/sync-docs.sh` copies them into `content/doc` (not committed). Change the documents in the same pull request as the language.
+- `examples/*.wsk` are shown on the site; each has a `.out` file with what it prints. Change both together.
+- Golden tests are `testdata/whisker/*.wsk` + `.golden`; regenerate with `make test-update` and review the diff.

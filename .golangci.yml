@@ -1,0 +1,69 @@
+version: "2"
+
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - unused
+    - ineffassign
+    - gocritic
+    - misspell
+
+  settings:
+    errcheck:
+      exclude-functions:
+        - (*os.File).Close
+        - (io.Closer).Close
+        - (*net/http.Response).Body.Close
+        - (*bytes.Buffer).ReadFrom
+        - os.RemoveAll
+        - os.Remove
+        - (net/http.ResponseWriter).Write
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (*os.Process).Kill
+    staticcheck:
+      checks:
+        - all
+        # ST1005 wants an error to start lowercase. Meow's errors are the
+        # language's own, and they start "Hiss!" — a cat hisses in capitals.
+        # The rule and the convention cannot both hold, and the convention is
+        # what a reader of a Meow program sees.
+        - -ST1005
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+    misspell:
+      locale: US
+
+  exclusions:
+    rules:
+      # Token types are named in ALL_CAPS, as go/token names its own
+      # (token.ILLEGAL, token.EOF). Every stage of the compiler reads them, and
+      # the names are what a syntax error prints.
+      - path: pkg/token/
+        linters:
+          - staticcheck
+        text: "ST1003"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+
+issues:
+  exclude-dirs:
+    - testdata
+    - playground
+  max-issues-per-linter: 50
+  max-same-issues: 3
+
+run:
+  timeout: 5m

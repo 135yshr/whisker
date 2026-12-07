@@ -1,0 +1,29 @@
+# Multiple parameter functions
+
+meow add3(a int, b int, c int) int {
+  a + b + c
+}
+
+meow add4(a int, b int, c int, d int) int {
+  a + b + c + d
+}
+
+meow clamp(val int, lo int, hi int) int {
+  sniff (val < lo) {
+    lo
+  } scratch {
+    sniff (val > hi) {
+      hi
+    } scratch {
+      val
+    }
+  }
+}
+
+meow noop() {
+  ()
+}
+
+meow identity(x int) int {
+  x
+}
