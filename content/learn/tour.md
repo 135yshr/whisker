@@ -267,7 +267,7 @@ print(maxOf(3, 8), maxOf(2.5, 1.5))
 
 ## Integers
 
-`Int` is the one integer type: 64 bits, signed. It does not wrap around. A result that does not fit is a defect, like dividing by zero, and ends the program with exit status 3.
+There are two integer types. `Int` is 64 bits, signed. `UInt` is 64 bits, unsigned, from 0 to 18446744073709551615, and its literals carry a `u` suffix: `7u`. Neither wraps around. A result that does not fit, such as `0u - 1u`, is a defect, like dividing by zero, and ends the program with exit status 3.
 
 ```whisker
 x := 9223372036854775806
@@ -276,13 +276,22 @@ print(x + 2)
 print("not reached")
 ```
 
-There are no `int8`, `uint8`, `byte` or `float32`; naming one is an error that says to write `Int` (or `Float`). Five functions convert: `parseInt` and `parseFloat` read text and give an `Option`, `toString` writes any value as text, `toFloat` widens an `Int`, and `truncate` drops the fraction of a `Float`.
+`Int` and `UInt` are never mixed: `7u + 1` is a type error (`Cannot add UInt and Int`), so write `7u + 1u`. A `UInt` has no unary minus.
+
+```whisker
+print(7u + 1u)
+print(18446744073709551615u / 2u)
+```
+
+There are no other numeric types. `int8`, `uint8`, `byte` and `float32` are not names of anything; writing one is an error that says to write `Int` or `Float` (or `UInt`). Seven functions convert: `parseInt` and `parseFloat` read text and give an `Option`, `toString` writes any value as text, `toFloat` widens an `Int` or a `UInt`, `truncate` drops the fraction of a `Float`, `toUInt` turns an `Int` into an `Option[UInt]` that is `None` when the number is negative, and `toInt` turns a `UInt` into an `Option[Int]` that is `None` when the number is too big.
 
 ```whisker
 print(toString(42) + "!")
 print(unwrapOr(parseInt("42"), 0) + 1)
 print(unwrapOr(parseInt("cat"), 0))
 print(toFloat(2), truncate(3.9))
+print(toUInt(5), toUInt(-5))
+print(toInt(7u), toInt(18446744073709551615u))
 ```
 
 ## Errors
