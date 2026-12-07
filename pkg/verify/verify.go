@@ -54,6 +54,12 @@ type Verification struct {
 	// Obligations are the questions, each a complete SMT-LIB script. The
 	// function's contract holds when every one of them is unsatisfiable.
 	Obligations []Obligation
+
+	// What it takes to run the function: a counterexample that rests on the
+	// contracts of Calls is confirmed by running it on the input found.
+	prog *ast.Program
+	info *checker.TypeInfo
+	fn   *ast.FuncStmt
 }
 
 // Param is a parameter, or one element of a tuple parameter, and its SMT-LIB
@@ -300,6 +306,7 @@ func Translate(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (*Ve
 		}
 		return nil, err
 	}
+	v.prog, v.info, v.fn = prog, info, fn
 	return v, nil
 }
 

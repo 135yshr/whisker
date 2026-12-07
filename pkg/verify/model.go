@@ -166,6 +166,12 @@ func decode(v sexp, p Param) string {
 	if lit == "true" || lit == "false" {
 		return lit
 	}
+	return number(lit, p).String()
+}
+
+// number reads a bit vector the solver wrote, `#x...` or `#b...`, as the number
+// it is for the parameter: signed or unsigned the way its type is.
+func number(lit string, p Param) *big.Int {
 	n := new(big.Int)
 	switch {
 	case strings.HasPrefix(lit, "#x"):
@@ -176,5 +182,5 @@ func decode(v sexp, p Param) string {
 	if p.Signed && p.Bits > 0 && n.Bit(p.Bits-1) == 1 {
 		n.Sub(n, new(big.Int).Lsh(big.NewInt(1), uint(p.Bits)))
 	}
-	return n.String()
+	return n
 }
