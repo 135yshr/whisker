@@ -68,9 +68,14 @@ jobs:
         id: tag
         run: |
           NEW=$(git tag -l 'v*' | sort | comm -13 "$RUNNER_TEMP/tags-before.txt" - | sort -V | tail -1)
-          if [ -n "$NEW" ] && git ls-remote --exit-code --tags origin "refs/tags/$NEW" > /dev/null; then
-            echo "new_tag=$NEW" >> "$GITHUB_OUTPUT"
+          if [ -z "$NEW" ]; then
+            exit 0
           fi
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$NEW" > /dev/null; then
+            echo "::error title=New tag not on GitHub::$NEW was made here but could not be found on GitHub, so it is not released."
+            exit 1
+          fi
+          echo "new_tag=$NEW" >> "$GITHUB_OUTPUT"
 
       - name: Say how semantic-release ended
         if: steps.semrel.outcome == 'failure'
