@@ -43,12 +43,15 @@ func TestVerifyStrictProvesAContractlessFunctionWithNothingToProve(t *testing.T)
 }
 
 // A contract-less function that calls a function with a requires that the
-// argument may break fails: its own call is not proved to meet it.
+// argument may break fails: its own call is not proved to meet it. The input the
+// solver finds is run, and it really does break the requires, so it is reported
+// as a counterexample and not as unknown.
 func TestVerifyStrictChecksTheRequiresOfACalleeWithNoContract(t *testing.T) {
 	needZ3(t)
 	src := "fn pos(x Int) Int\n  requires x > 0\n{\n  x\n}\nfn g(x Int) Int {\n  pos(x)\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-strict")
-	if code != 1 || !strings.Contains(out, "proved: pos") || !strings.Contains(out, "unknown: g") {
+	if code != 1 || !strings.Contains(out, "proved: pos") || !strings.Contains(out, "counterexample: g (x = 0)") ||
+		!strings.Contains(out, "the call pos(x) satisfies requires x > 0 of pos") {
 		t.Errorf("-strict; code %d:\n%s", code, out)
 	}
 	out, code = verifyFile(t, dialect.Whisker, src)
