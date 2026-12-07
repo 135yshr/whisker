@@ -1,3 +1,8 @@
+# [v0.64.0](https://github.com/135yshr/whisker-site/compare/v0.63.1...v0.64.0) (2026-12-07)
+
+## ✨ New Features
+- [`fe2dc1d`](https://github.com/135yshr/whisker-site/commit/fe2dc1d)  feat: whisker verify が if 式・len を翻訳し、callee に頼った反例を確かめる (#24) (Issues: [`#24`](https://github.com/135yshr/whisker-site/issues/24))
+
 # [v0.63.1](https://github.com/135yshr/whisker-site/compare/v0.63.0...v0.63.1) (2026-12-07)
 
 # [v0.63.0](https://github.com/135yshr/whisker-site/compare/v0.62.2...v0.63.0) (2026-12-07)
