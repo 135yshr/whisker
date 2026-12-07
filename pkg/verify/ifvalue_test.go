@@ -1,6 +1,8 @@
 package verify_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/135yshr/whisker-site/pkg/verify"
@@ -61,5 +63,67 @@ func TestABlockMatchArmWithALocalAndATailIf(t *testing.T) {
 				t.Errorf("the count is never negative: %+v", rep)
 			}
 		})
+	}
+}
+
+// An `if` as a binding's value and as an argument is the ite, and a contract
+// that needs it is proved by it; a wrong one has a counterexample.
+func TestAnIfAsABindingValueAndAnArgument(t *testing.T) {
+	src := func(clause string) string {
+		return fmt.Sprintf(`meow f(c bool) int
+  vow %s
+{
+  nyan x = sniff (c) { 1 } scratch { 2 }
+  g(sniff (c) { x } scratch { 5 })
+}
+
+meow g(n int) int
+  vow prey == n
+{
+  n
+}
+`, clause)
+	}
+	v := mustTranslate(t, src("prey >= 1"), "f")
+	wantScript(t, v, "(define-fun x_1 () (_ BitVec 64) (ite c (_ bv1 64) (_ bv2 64)))")
+	if rep := solveWith(t, v); rep.Status != verify.Proved {
+		t.Errorf("both branches are at least 1: %+v", rep)
+	}
+	// A wrong contract is disproved on a function with no callee, so that the
+	// answer is the solver's and not a call's.
+	v = mustTranslate(t, `meow f(c bool) int
+  vow prey >= 2
+{
+  nyan x = sniff (c) { 1 } scratch { 2 }
+  x + (sniff (c) { 0 } scratch { 5 })
+}
+`, "f")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample || !strings.Contains(rep.Detail, "c = true") {
+		t.Errorf("c = true gives 1, below 2: %+v", rep)
+	}
+}
+
+// A division in a branch of an `if` that is a value is an obligation only where
+// that branch runs, so a guard in the condition is enough.
+func TestADivisionInAnIfBranchIsGuardedByTheCondition(t *testing.T) {
+	v := mustTranslate(t, `meow f(x int, y int) int
+  vow prey == prey
+{
+  1 + (sniff (y != 0) { x / y } scratch { 0 })
+}
+`, "f")
+	if rep := solveWith(t, v); rep.Status != verify.Proved {
+		t.Errorf("the division only runs when y != 0: %+v", rep)
+	}
+	v = mustTranslate(t, `meow f(x int, y int) int
+  vow prey == prey
+{
+  1 + (sniff (y != 1) { x / y } scratch { 0 })
+}
+`, "f")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample || !strings.Contains(rep.Detail, "y = 0") || !strings.Contains(rep.Violates, "divisor") {
+		t.Errorf("a guard on something else leaves the division open: %+v", rep)
 	}
 }
