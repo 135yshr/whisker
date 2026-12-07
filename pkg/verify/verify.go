@@ -12,7 +12,11 @@
 //
 // Only a small, exact part of the language is translated: integers (signed and unsigned) and bools,
 // tuples of them (one symbol per element) and lists (an algebraic datatype per
-// element type), arithmetic and comparison, `if`, `peek` over literals, ranges,
+// element type), arithmetic and comparison, `if` (also as a value, in an
+// operand, a binding, an argument or a `peek` arm, which may be a block),
+// `len` of a list (a recursive function over the datatype, assumed to lie
+// between 0 and 2^62, since no list of more elements fits in memory), `peek`
+// over literals, ranges,
 // lists and tuples, tuple bindings, and calls to other pure functions — which
 // are not expanded but replaced by their contracts: the callee's `requires`
 // becomes something to prove at the call, and its `ensures` something to
@@ -21,7 +25,13 @@
 // its own contract too, which is a proof by induction on the length of the
 // list. Anything else (other recursion, floats, strings, baskets, a list of
 // tuples) is reported as out of scope, with the reason, and no script is
-// produced. This package calls no solver.
+// produced.
+//
+// A counterexample that rests on the contract of a callee may not be a real
+// one, since the solver was given what the callee promises and not what it
+// does. Run confirms it by asking again with the parameters fixed to the values
+// found and the callees' bodies in place of their contracts (see confirm.go):
+// satisfiable is a counterexample, anything else leaves it unknown.
 package verify
 
 import (
@@ -55,8 +65,9 @@ type Verification struct {
 	// function's contract holds when every one of them is unsatisfiable.
 	Obligations []Obligation
 
-	// What it takes to run the function: a counterexample that rests on the
-	// contracts of Calls is confirmed by running it on the input found.
+	// What it takes to translate the function again with its callees expanded:
+	// a counterexample that rests on the contracts of Calls is confirmed by
+	// asking again with the input found fixed.
 	prog *ast.Program
 	info *checker.TypeInfo
 	fn   *ast.FuncStmt
