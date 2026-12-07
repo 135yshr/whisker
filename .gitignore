@@ -12,3 +12,6 @@ static/playground/
 /whisker
 coverage.out
 coverage.html
+
+# Built by goreleaser.
+dist/

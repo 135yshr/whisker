@@ -8,12 +8,22 @@ Whisker began as a dialect of [Meow](https://github.com/135yshr/meow) and shared
 
 ## Install
 
-You need Go 1.27 or later.
+`whisker` builds programs with the Go toolchain, so you need Go 1.27 or later either way.
+
+With Homebrew:
+
+```sh
+brew install --cask 135yshr/tap/whisker
+whisker version
+```
+
+With Go:
 
 ```sh
 go install github.com/135yshr/whisker-site/cmd/whisker@latest
-whisker version
 ```
+
+Archives for Linux, macOS and Windows are on the [releases page](https://github.com/135yshr/whisker-site/releases). How a release is made is in [docs/releasing.md](docs/releasing.md).
 
 ## Layout
 
@@ -24,7 +34,7 @@ whisker version
 | `compiler`, `internal`, `pkg` | the compiler: lexer, parser (`pkg/whisker`), checker, code generator, interpreter, formatter, linter, verifier |
 | `runtime` | Go code linked into every compiled program |
 | `testdata` | golden tests (`testdata/whisker`) and the programs the compiler tests run |
-| `docs` | the specification, quick reference and standard library reference |
+| `docs` | the specification, quick reference and standard library reference, and how a release is made (`releasing.md`) |
 | `examples` | the programs on the home page and in the Playground, each with a `.out` file |
 | `content`, `layouts`, `static`, `data`, `hugo.toml` | the website, built with [Hugo](https://gohugo.io/) |
 
