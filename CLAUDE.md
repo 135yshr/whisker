@@ -30,7 +30,7 @@ node scripts/check-examples.js    # examples/*.wsk against their .out files
 
 Commit messages use gitmoji prefixes (e.g. `✨ feat: ...`, `📝 docs: ...`). Open pull requests ready for review, not as drafts.
 
-Releases are automatic: a push to `main` runs semantic-release, which reads the gitmoji of the commits since the last tag (`.releaserc.json`: 💥 major, ✨/🚀 minor, most others patch), tags, and hands the tag to GoReleaser (`.goreleaser.yaml`) for the archives and the Homebrew cask. A push that changes only the site does not release. So the gitmoji of a squash-merged pull request's title decides the next version. Details and the secrets it needs: `docs/releasing.md`.
+Releases are automatic: a push to `main` runs semantic-release, which reads the gitmoji of the commits since the last tag (`.releaserc.json`: 💥 major, ✨/🚀 minor, most others patch), tags, and hands the tag to GoReleaser (`.goreleaser.yaml`) for the archives and the Homebrew cask. A push that changes only the site does not run the release, but its commits still count toward the next one: the highest gitmoji among all commits since the last tag sets the version, so a squash-merged pull request's title does not always decide it alone. Details and the secrets it needs: `docs/releasing.md`.
 
 ## Architecture
 

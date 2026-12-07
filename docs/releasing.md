@@ -17,9 +17,19 @@
    - Homebrew の cask `whisker` を 135yshr/homebrew-tap の `Casks/whisker.rb` に書く
    - macOS のバイナリを署名・公証する（設定されていれば。下の「macOS の署名と公証」）
 
-サイトだけの変更（`content/`、`layouts/`、`static/`、`data/`、`archetypes/`、`hugo.toml`、`CNAME`）だけの push ではリリースは動かない。そのコミットは次にコンパイラが変わったときのリリースに含まれる。
+サイトだけの変更（`content/`、`layouts/`、`static/`、`data/`、`archetypes/`、`hugo.toml`、`CNAME`）だけの push ではリリースは動かない。ただしそのコミットも次にリリースが動いたとき（`docs/` や README だけの 📝 の push でも動く）に数えられ、前のタグからの全コミットのうちいちばん大きい gitmoji が番号を決める。サイトだけの 💥 のあとに 🐛 をマージすると major になる。
 
-番号は meow から分かれる前の続きで、v0.62.2（meow のリリースに同梱された最後の Whisker）をこのリポジトリの基準のタグとし、v0.63.0 から出す。
+## 最初のリリースの前に
+
+番号は meow から分かれる前の続きにする。v0.62.2（meow のリリースに同梱された最後の Whisker）をこのリポジトリの基準のタグとして、リリースの仕組みを入れる PR をマージする**前に**打っておく。
+
+```bash
+git fetch origin main
+git tag v0.62.2 7d8b5b69c42bf88ae5970a3661dea966d901850c
+git push origin v0.62.2
+```
+
+このタグがないと、semantic-release は最初のリリースを v1.0.0 にし、その番号がタグ・GitHub Release・CHANGELOG・cask に残る。タグがあれば、次の ✨ で v0.63.0 が出る。
 
 ## 必要な GitHub Secrets
 
@@ -41,6 +51,8 @@ meow と同じ証明書・API キー・tap 用トークンを使ってよい（m
 ## 手でリリースする
 
 Actions の **Release a Tag**（`.github/workflows/release-tag.yml`）を実行すると、すでにあるタグの GitHub Release と cask を出せる。自動リリースが途中で失敗したタグを出し直すのに使う。`notarize` のチェックを外すと、最初から公証なしで出す。設定（`.goreleaser.yaml`）はワークフローを実行したブランチのものを使う。
+
+cask は実行したタグの版で上書きされる。最新より古いタグを出し直すと `brew install whisker` が古い版を入れるようになるので、古いタグを出し直したあとは最新のタグをもう一度出して cask を戻す。
 
 ## macOS の署名と公証
 

@@ -36,9 +36,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The tag this run makes is the one not there before it: the highest
+      # tag of all could be one that main does not reach.
       - name: Record existing tags
-        id: before
-        run: echo "latest=$(git tag -l 'v*' | sort -V | tail -1)" >> "$GITHUB_OUTPUT"
+        run: git tag -l 'v*' | sort > "$RUNNER_TEMP/tags-before.txt"
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
@@ -56,10 +57,9 @@ jobs:
       - name: Get new tag
         id: tag
         run: |
-          LATEST=$(git tag -l 'v*' | sort -V | tail -1)
-          BEFORE="${{ steps.before.outputs.latest }}"
-          if [ "$LATEST" != "$BEFORE" ]; then
-            echo "new_tag=$LATEST" >> "$GITHUB_OUTPUT"
+          NEW=$(git tag -l 'v*' | sort | comm -13 "$RUNNER_TEMP/tags-before.txt" - | sort -V | tail -1)
+          if [ -n "$NEW" ]; then
+            echo "new_tag=$NEW" >> "$GITHUB_OUTPUT"
           fi
 
   # The release of the new tag, when there is one: the archives, the GitHub
