@@ -132,6 +132,60 @@ func TestVerifyWhiskerSaysWhatMeowSays(t *testing.T) {
 	}
 }
 
+const guardrailWsk = `fn inWindow(d Int, today Int) Bool
+  requires today >= 7
+  ensures result == (d >= 0 && d <= today && d > today - 7)
+{
+  d >= 0 && d <= today && d > today - 7
+}
+
+fn limitReached(newest Int, second Int, today Int) Bool
+  requires today >= 7
+  ensures result == (inWindow(newest, today) && inWindow(second, today))
+{
+  inWindow(newest, today) && inWindow(second, today)
+}
+
+fn canApprove(verified Bool, newest Int, second Int, today Int) Bool
+  requires today >= 7
+  ensures !result || verified
+  ensures !result || !limitReached(newest, second, today)
+{
+  verified %s !limitReached(newest, second, today)
+}
+`
+
+// A guardrail built on the contracts of the functions it calls is proved when
+// it holds, and disproved with an input when it does not: the input is run, so
+// that what the callees promise cannot make it a false alarm.
+func TestVerifyGuardrailThroughCalleeContracts(t *testing.T) {
+	needZ3(t)
+	out, code := verifyFile(t, dialect.Whisker, strings.Replace(guardrailWsk, "%s", "&&", 1), "-strict")
+	for _, fn := range []string{"inWindow", "limitReached", "canApprove"} {
+		if !strings.Contains(out, "proved: "+fn+"\n") {
+			t.Errorf("%s should be proved:\n%s", fn, out)
+		}
+	}
+	if code != 0 {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+	out, code = verifyFile(t, dialect.Whisker, strings.Replace(guardrailWsk, "%s", "||", 1), "-strict")
+	if code != 1 || !strings.Contains(out, "counterexample: canApprove (") || strings.Contains(out, "unknown:") {
+		t.Errorf("a broken guardrail has a counterexample; code %d:\n%s", code, out)
+	}
+}
+
+// A count over a list, with an if inside the arm and bounded by the list's
+// length, is proved.
+func TestVerifyACountBoundedByLen(t *testing.T) {
+	needZ3(t)
+	wsk := "fn count(dates List[Int]) Int\n  ensures result >= 0\n  ensures result <= len(dates)\n{\n  match dates {\n    [] => 0\n    [d, ..rest] => count(rest) + (if d > 0 { 1 } else { 0 })\n  }\n}\n"
+	out, code := verifyFile(t, dialect.Whisker, wsk, "-strict")
+	if code != 0 || !strings.Contains(out, "proved: count") {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
 func TestVerifyTimeoutFlag(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := runVerify([]string{"-timeout", "soon"}, &out, &errOut); code == 0 || !strings.Contains(errOut.String(), "-timeout") {

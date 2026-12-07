@@ -1596,8 +1596,24 @@ divisor can be zero. A call of another pure function is not expanded: its
 `requires` is proved at the call and its `ensures` is assumed of the value it
 returns, so each function is proved once, against its own contract. A function
 whose proof relies on the contract of a callee that is not itself proved is
-reported as `unknown`, and so is a counterexample that depends on what a
-callee promises rather than on what it does.
+reported as `unknown`.
+
+A counterexample that rests on the contract of a callee may not be a real one,
+since the solver was given what the callee promises and not what it does. So the
+solver is asked again. The second question is the same one with two changes:
+every parameter is fixed to the value the solver found, and every call of
+another function is replaced by that function's body, through its own callees.
+A callee's `requires` and `ensures`, and the divisors in its body, are taken to
+hold, since a run that broke one would have stopped there and never reached the
+clause. When the second question is satisfiable, the counterexample is reported
+as one, as for a function that calls nothing. When it is not, or the solver does
+not decide in time, the answer stays `unknown`: the solver's input depended on
+what a callee promises and not on what it does. It also stays `unknown` when a
+callee cannot be expanded: it calls itself (any recursion), its body is outside
+what is translated, or expanding it comes back to a function being expanded. A
+call of the function itself on the rest of a list is left as it is. Only a
+clause of the function's own contract, or the `requires` of a callee, is
+confirmed; a divisor that rests on a callee stays `unknown`.
 
 A tuple is its elements, one solver symbol each, so tuple values, tuple
 bindings (`(a, b) := p`) and tuple patterns are translated, and a
@@ -1614,11 +1630,31 @@ call is replaced by the function's own contract, as a call of another function
 is, which is a proof by induction on the length of the list. Any other
 recursion is out of scope, and so is a list of tuples.
 
+An `if` with an `else` is translated where a value is wanted as well as at the
+end of a body: as an operand (`count(rest) + (if d > 0 { 1 } else { 0 })`), in
+a binding, as an argument, and in a `match` arm, which may also be a block with
+bindings of its own that ends in the value. Each branch is reached only where
+its side of the condition holds, so a division in a branch is a question only
+there. An `if` without an `else` has no value, and the checker refuses it.
+
+`len(xs)` of a list is supported, as a recursive function over the list datatype
+that gives a signed 64-bit `Int`, in `requires` and `ensures` clauses, in a
+body and in the contract of a function that is called. Every length is assumed
+to lie between 0 and 2^62, since a list of more elements than that does not fit
+in memory, so a length the solver could pick above it is not one a program can
+have. That bound is what lets a count over a list be proved not to wrap:
+with `ensures result >= 0` and `ensures result <= len(xs)` on a recursive count,
+the induction hypothesis bounds the count of the rest by its length, and one
+more still fits. Without the second clause the same count is disproved, for the
+count of the rest might be the largest `Int`. No other assumption about overflow
+is made. A function of the program named `len` is that function, not the
+builtin.
+
 | Report | Meaning | Exit status |
 |--------|---------|-------------|
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
-| `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation) | 1 |
+| `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
 | `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list, a float, a string, a list of tuples or a dict | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:

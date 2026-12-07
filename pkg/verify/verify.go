@@ -12,7 +12,11 @@
 //
 // Only a small, exact part of the language is translated: integers (signed and unsigned) and bools,
 // tuples of them (one symbol per element) and lists (an algebraic datatype per
-// element type), arithmetic and comparison, `if`, `peek` over literals, ranges,
+// element type), arithmetic and comparison, `if` (also as a value, in an
+// operand, a binding, an argument or a `peek` arm, which may be a block),
+// `len` of a list (a recursive function over the datatype, assumed to lie
+// between 0 and 2^62, since no list of more elements fits in memory), `peek`
+// over literals, ranges,
 // lists and tuples, tuple bindings, and calls to other pure functions — which
 // are not expanded but replaced by their contracts: the callee's `requires`
 // becomes something to prove at the call, and its `ensures` something to
@@ -21,7 +25,13 @@
 // its own contract too, which is a proof by induction on the length of the
 // list. Anything else (other recursion, floats, strings, baskets, a list of
 // tuples) is reported as out of scope, with the reason, and no script is
-// produced. This package calls no solver.
+// produced.
+//
+// A counterexample that rests on the contract of a callee may not be a real
+// one, since the solver was given what the callee promises and not what it
+// does. Run confirms it by asking again with the parameters fixed to the values
+// found and the callees' bodies in place of their contracts (see confirm.go):
+// satisfiable is a counterexample, anything else leaves it unknown.
 package verify
 
 import (
@@ -54,6 +64,13 @@ type Verification struct {
 	// Obligations are the questions, each a complete SMT-LIB script. The
 	// function's contract holds when every one of them is unsatisfiable.
 	Obligations []Obligation
+
+	// What it takes to translate the function again with its callees expanded:
+	// a counterexample that rests on the contracts of Calls is confirmed by
+	// asking again with the input found fixed.
+	prog *ast.Program
+	info *checker.TypeInfo
+	fn   *ast.FuncStmt
 }
 
 // Param is a parameter, or one element of a tuple parameter, and its SMT-LIB
@@ -80,6 +97,10 @@ type Obligation struct {
 	Description string
 	// Script asks whether the obligation can be broken; `unsat` proves it.
 	Script string
+
+	// head is the script up to its goal, and goal what it asks for: Script is
+	// the two put together. Confirming a counterexample adds assertions between.
+	head, goal string
 }
 
 // Unsupported is the answer for a function this package does not translate.
@@ -233,6 +254,9 @@ type pending struct {
 	// assume is how many of the function's requires clauses the obligation may
 	// assume; -1 is all of them.
 	assume int
+	// reached is how many of the translator's reached facts hold where the
+	// obligation is met.
+	reached int
 }
 
 func assumed(reqs []string, n int) []string {
@@ -252,6 +276,9 @@ type translator struct {
 	// each after the ones it is built from; declared holds their names.
 	datatypes []string
 	declared  map[string]bool
+	// funs are the recursive functions the script defines over the datatypes,
+	// the length of a list, each after the datatype it reads.
+	funs []string
 	// assumptions are what the contracts of the functions called say of what
 	// they returned.
 	assumptions []string
@@ -268,13 +295,36 @@ type translator struct {
 	names      map[string]int
 	retSort    sort
 	calls      []string
+	// expand makes a call of another function stand for its body, not its
+	// contract; see confirm.go. depth is how many callee bodies are open, and
+	// reached holds what has to be true for a run to get as far as the point
+	// being translated: the callees' requires and ensures, and the divisors
+	// that are not zero, each under the path condition it was met on.
+	expand  bool
+	depth   int
+	reached []string
+}
+
+// guard says that term holds wherever the path condition does.
+func (t *translator) guard(term string) string {
+	if t.pc == "true" {
+		return term
+	}
+	return fmt.Sprintf("(=> %s %s)", t.pc, term)
 }
 
 // Translate writes the verification conditions of fn, a function of prog that
 // the checker has accepted. It returns an *Unsupported for a function outside
 // what is translated.
 func Translate(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (*Verification, error) {
+	return translateFunc(prog, info, fn, false)
+}
+
+// translateFunc is Translate, optionally with every call of another function
+// replaced by that function's body.
+func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool) (*Verification, error) {
 	t := &translator{
+		expand:   expand,
 		prog:     map[string]*ast.FuncStmt{},
 		info:     info,
 		fn:       fn,
@@ -297,6 +347,7 @@ func Translate(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (*Ve
 		}
 		return nil, err
 	}
+	v.prog, v.info, v.fn = prog, info, fn
 	return v, nil
 }
 
@@ -519,15 +570,18 @@ func (t *translator) translate() (*Verification, error) {
 		reqTerms[i] = r.term
 	}
 	for _, c := range ensures {
+		goal := fmt.Sprintf("(not %s)", c.term)
+		head := t.head(fn.Name, c.desc, reqTerms, t.reached)
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: "ensures", Description: c.desc,
-			Script: t.script(fn.Name, c.desc, reqTerms, fmt.Sprintf("(not %s)", c.term)),
+			Script: finish(head, goal), head: head, goal: goal,
 		})
 	}
 	for _, p := range t.pendings {
+		head := t.head(fn.Name, p.desc, assumed(reqTerms, p.assume), t.reached[:p.reached])
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: p.kind, Description: p.desc,
-			Script: t.script(fn.Name, p.desc, assumed(reqTerms, p.assume), p.goal),
+			Script: finish(head, p.goal), head: head, goal: p.goal,
 		})
 	}
 	return v, nil
@@ -564,10 +618,10 @@ func readAs(s sort) Param {
 	return p
 }
 
-// script writes one obligation: the declarations and definitions, the
-// function's requires clauses and what its callees promise as assumptions, and
-// the goal whose satisfiability would break the obligation.
-func (t *translator) script(fn, desc string, requires []string, goal string) string {
+// head writes an obligation up to its goal: the declarations and definitions,
+// the function's requires clauses, what its callees promise as assumptions, and
+// what has to be true for a run to reach the point.
+func (t *translator) head(fn, desc string, requires, reached []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "; %s: %s\n", fn, desc)
 	if len(t.datatypes) > 0 {
@@ -577,6 +631,9 @@ func (t *translator) script(fn, desc string, requires []string, goal string) str
 		b.WriteString("(set-logic QF_BV)\n")
 	}
 	for _, d := range t.datatypes {
+		b.WriteString(d + "\n")
+	}
+	for _, d := range t.funs {
 		b.WriteString(d + "\n")
 	}
 	for _, d := range t.decls {
@@ -591,8 +648,16 @@ func (t *translator) script(fn, desc string, requires []string, goal string) str
 	for _, a := range t.assumptions {
 		fmt.Fprintf(&b, "(assert %s)\n", a)
 	}
-	fmt.Fprintf(&b, "(assert %s)\n(check-sat)\n", goal)
+	for _, a := range reached {
+		fmt.Fprintf(&b, "(assert %s)\n", a)
+	}
 	return b.String()
+}
+
+// finish puts the goal whose satisfiability would break the obligation at the
+// end of its head.
+func finish(head, goal string) string {
+	return head + fmt.Sprintf("(assert %s)\n(check-sat)\n", goal)
 }
 
 func and(terms ...string) string {
@@ -627,35 +692,11 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 				return val{}, unsup("a bare return, in a function that must return a value")
 			}
 			return t.expr(s.Value, env, &t.retSort)
-		case *ast.VarStmt:
-			v, err := t.expr(s.Value, env, nil)
-			if err != nil {
+		case *ast.VarStmt, *ast.DestructStmt:
+			var err error
+			if env, err = t.bind(stmt, env); err != nil {
 				return val{}, err
 			}
-			if s.Name == "_" {
-				// A discarded value binds nothing and cannot change what a
-				// pure function returns; it was read for what it divides by.
-				continue
-			}
-			d := t.define(s.Name, v)
-			// A local that stands for a shorter list is still a shorter list.
-			d.suffixOf = v.suffixOf
-			env = env.with(s.Name, d)
-		case *ast.DestructStmt:
-			v, err := t.expr(s.Value, env, nil)
-			if err != nil {
-				return val{}, err
-			}
-			_, binds, err := t.pattern(s.Pattern, v, env)
-			if err != nil {
-				return val{}, err
-			}
-			for i, b := range binds {
-				d := t.define(b.name, b.v)
-				d.suffixOf = b.v.suffixOf
-				binds[i].v = d
-			}
-			env = env.withAll(binds)
 		case *ast.IfStmt:
 			cond, err := t.expr(s.Condition, env, &boolSort)
 			if err != nil {
@@ -712,6 +753,108 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 		return *tail, nil
 	}
 	return val{}, unsup("a path through it ends without returning a value")
+}
+
+// bind translates a binding statement, a name or a tuple pattern given a value,
+// and answers the scope that has what it bound.
+func (t *translator) bind(stmt ast.Stmt, env scope) (scope, error) {
+	switch s := stmt.(type) {
+	case *ast.VarStmt:
+		v, err := t.expr(s.Value, env, nil)
+		if err != nil {
+			return nil, err
+		}
+		if s.Name == "_" {
+			// A discarded value binds nothing and cannot change what a
+			// pure function returns; it was read for what it divides by.
+			return env, nil
+		}
+		d := t.define(s.Name, v)
+		// A local that stands for a shorter list is still a shorter list.
+		d.suffixOf = v.suffixOf
+		return env.with(s.Name, d), nil
+	case *ast.DestructStmt:
+		v, err := t.expr(s.Value, env, nil)
+		if err != nil {
+			return nil, err
+		}
+		_, binds, err := t.pattern(s.Pattern, v, env)
+		if err != nil {
+			return nil, err
+		}
+		for i, b := range binds {
+			d := t.define(b.name, b.v)
+			d.suffixOf = b.v.suffixOf
+			binds[i].v = d
+		}
+		return env.withAll(binds), nil
+	}
+	return env, nil
+}
+
+// valueBlock translates the statements of a block that gives a value: its last
+// statement is an expression, which is the value. What comes before it is read
+// as in a function's body, for the names it binds and for what it divides by.
+func (t *translator) valueBlock(stmts []ast.Stmt, env scope, hint *sort) (val, error) {
+	none := val{term: "true", sort: boolSort}
+	for i, stmt := range stmts {
+		switch s := stmt.(type) {
+		case *ast.VarStmt, *ast.DestructStmt:
+			var err error
+			if env, err = t.bind(stmt, env); err != nil {
+				return val{}, err
+			}
+		case *ast.ExprStmt:
+			if i == len(stmts)-1 {
+				return t.expr(s.Expr, env, hint)
+			}
+			if _, err := t.expr(s.Expr, env, nil); err != nil {
+				return val{}, err
+			}
+		case *ast.IfStmt:
+			if ast.ContainsReturn(s.Body) || ast.ContainsReturn(s.ElseBody) {
+				return val{}, unsup("a block that gives a value has a return in it")
+			}
+			if _, err := t.block([]ast.Stmt{s}, env, &none); err != nil {
+				return val{}, err
+			}
+		default:
+			return val{}, unsup("it has a statement (%T) that is not supported", stmt)
+		}
+	}
+	return val{}, unsup("a block that gives a value does not end in one")
+}
+
+// ifValue translates an `if` used as a value to an ite over its two branches.
+// Each branch is reached under its own side of the condition, so a division in
+// it is something to prove only where that branch runs.
+func (t *translator) ifValue(e *ast.IfStmt, env scope, hint *sort) (val, error) {
+	if len(e.ElseBody) == 0 {
+		return val{}, unsup("an if without else has no value")
+	}
+	if ast.ContainsReturn(e.Body) || ast.ContainsReturn(e.ElseBody) {
+		return val{}, unsup("an if that gives a value has a return in it")
+	}
+	cond, err := t.expr(e.Condition, env, &boolSort)
+	if err != nil {
+		return val{}, err
+	}
+	saved := t.pc
+	defer func() { t.pc = saved }()
+	t.pc = and(saved, cond.term)
+	then, err := t.valueBlock(e.Body, env, hint)
+	if err != nil {
+		return val{}, err
+	}
+	t.pc = and(saved, fmt.Sprintf("(not %s)", cond.term))
+	other, err := t.valueBlock(e.ElseBody, env, hint)
+	if err != nil {
+		return val{}, err
+	}
+	if !then.sort.equal(other.sort) {
+		return val{}, unsup("the branches of an if give values of different types")
+	}
+	return ite(cond.term, then, other), nil
 }
 
 // isLiteral reports whether e is an integer literal, possibly negated, whose
@@ -838,8 +981,27 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return val{}, unsup("it uses a basket (dict)")
 	case *ast.LambdaExpr:
 		return val{}, unsup("it uses a lambda (paw)")
+	case *ast.IfStmt:
+		return t.ifValue(e, env, hint)
+	case *ast.BlockExpr:
+		return t.valueBlock(e.Stmts, env, hint)
 	}
-	return val{}, unsup("the expression %s is not supported", ast.ExprString(e))
+	return val{}, notSupported(e)
+}
+
+// notSupported says that an expression is not translated, writing it out when
+// it can be and naming its kind when it cannot: ast.ExprString shows an
+// expression it does not write out as `…`, which tells the reader nothing.
+func notSupported(e ast.Expr) error {
+	if s := ast.ExprString(e); s != "…" {
+		return unsup("the expression %s is not supported", s)
+	}
+	kind := strings.TrimPrefix(fmt.Sprintf("%T", e), "*ast.")
+	article := "a"
+	if strings.ContainsRune("AEIOU", rune(kind[0])) {
+		article = "an"
+	}
+	return unsup("the expression (%s %s) is not supported", article, kind)
 }
 
 // list builds a list literal from its constructors. Its sort is the checker's,
@@ -963,8 +1125,12 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 			t.pendings = append(t.pendings, pending{
 				kind: "divisor", desc: fmt.Sprintf("the divisor in %s is not zero", ast.ExprString(e)),
 				goal:   and(t.pc, fmt.Sprintf("(= %s %s)", r.term, bvLit(0, s))),
-				assume: t.assume,
+				assume: t.assume, reached: len(t.reached),
 			})
+		} else if t.expand {
+			// A callee that divides by zero stops the run before it gets any
+			// further.
+			t.reached = append(t.reached, t.guard(fmt.Sprintf("(not (= %s %s))", r.term, bvLit(0, s))))
 		}
 		op := pick("bvsdiv", "bvudiv")
 		if e.Op == token.PERCENT {
@@ -988,6 +1154,9 @@ func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
 	id, ok := e.Fn.(*ast.Ident)
 	if !ok {
 		return val{}, unsup("a call of %s is not supported", ast.ExprString(e.Fn))
+	}
+	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
+		return t.length(e, env)
 	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
@@ -1018,6 +1187,9 @@ func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
 		args[i] = a
 	}
 	self := callee == t.fn
+	if self && t.depth > 0 {
+		return val{}, unsup("it and %s call each other", callee.Name)
+	}
 	if self && !shorter(callee, args) {
 		return val{}, unsup("it calls itself (recursion) on something other than the rest of a list it takes apart")
 	}
@@ -1054,9 +1226,15 @@ func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
 			t.pendings = append(t.pendings, pending{
 				kind: "call", desc: fmt.Sprintf("the call %s satisfies requires %s of %s", ast.ExprString(e), ast.ExprString(r), callee.Name),
 				goal:   and(t.pc, fmt.Sprintf("(not %s)", rv.term)),
-				assume: t.assume,
+				assume: t.assume, reached: len(t.reached),
 			})
 		}
+		if t.expand && !self {
+			t.reached = append(t.reached, t.guard(rv.term))
+		}
+	}
+	if t.expand && !self {
+		return t.expandCall(callee, cenv, ret)
 	}
 	retVal := t.declare(callee.Name+"_result", ret)
 	cenv = cenv.with(resultKey, retVal)
@@ -1068,6 +1246,67 @@ func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
 		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc}, holds...)...), ev.term))
 	}
 	return retVal, nil
+}
+
+// maxLen is the longest list the translation allows, 2^62 elements: a list of
+// more does not fit in memory, so a length the solver could pick above it is
+// not one a program can have.
+const maxLen = 1 << 62
+
+// length translates len(xs) of a list to a call of a recursive function over the
+// list's datatype, defined once for each sort of list. The length is a signed
+// 64-bit number, and every length term is assumed to lie between 0 and maxLen,
+// which is what lets a count over a list be proved not to wrap.
+func (t *translator) length(e *ast.CallExpr, env scope) (val, error) {
+	if len(e.Args) != 1 {
+		return val{}, unsup("the call %s is not fully applied", ast.ExprString(e))
+	}
+	a, err := t.expr(e.Args[0], env, nil)
+	if err != nil {
+		return val{}, err
+	}
+	if !a.sort.isList() {
+		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(e))
+	}
+	s := a.sort
+	name := "len_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s)) (_ BitVec 64) (ite %s (_ bv0 64) (bvadd (_ bv1 64) (%s %s))))",
+			name, s.smt(), isNil(s, "l"), name, tl(s, "l")))
+	}
+	n := sort{bits: 64, signed: true}
+	term := fmt.Sprintf("(%s %s)", name, a.term)
+	if bound := fmt.Sprintf("(and (bvsge %s %s) (bvsle %s %s))", term, bvLit(0, n), term, bvLit(maxLen, n)); !t.declared[bound] {
+		t.declared[bound] = true
+		t.assumptions = append(t.assumptions, bound)
+	}
+	return val{term: term, sort: n}, nil
+}
+
+// expandCall stands the body of a callee in for the call, with its parameters
+// bound to the arguments, and takes it that the callee's ensures hold of what
+// the body returns: a run that broke one would have stopped there.
+func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val, error) {
+	savedRet := t.retSort
+	t.retSort = ret
+	t.depth++
+	defer func() { t.retSort = savedRet; t.depth-- }()
+	body, err := t.block(callee.Body, cenv, nil)
+	if err != nil {
+		return val{}, err
+	}
+	result := t.define(callee.Name+"_result", body)
+	cenv = cenv.with(resultKey, result)
+	for _, en := range callee.Ensures {
+		ev, err := t.expr(en, cenv, &boolSort)
+		if err != nil {
+			return val{}, err
+		}
+		t.reached = append(t.reached, t.guard(ev.term))
+	}
+	return result, nil
 }
 
 // shorter reports whether a call of fn with args is on a shorter list: some
