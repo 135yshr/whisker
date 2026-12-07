@@ -1,5 +1,4 @@
-// Int is 64 bits, signed (UInt, written 7u, is 64 bits, unsigned).
-// Neither wraps around.
+// Int is 64 bits, signed; UInt (7u) is 64 bits, unsigned. Neither wraps around.
 x := 9223372036854775806
 print(x + 1) // 9223372036854775807, the largest Int
 
