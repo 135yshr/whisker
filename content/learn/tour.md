@@ -423,7 +423,7 @@ print(unwrapOr(clampInput(1, 5, 2), -1))
 
 Validate at the entrance, protect the inside with contracts.
 
-A contract is also something the tools can use. `whisker test` tries the contract of each pure function in the file under test on generated inputs, with no test to write. `whisker verify` asks the [z3](https://github.com/Z3Prover/z3) solver whether any input satisfies every `requires` and still breaks an `ensures`, and says `proved`, `counterexample`, `unknown` or `skipped` for each function; it reads integers and bools, and z3 has to be installed. `whisker export lean` writes the pure functions as [Lean 4](https://lean-lang.org/) definitions and each `ensures` as a theorem to prove there.
+A contract is also something the tools can use. `whisker test` tries the contract of each pure function in the file under test on generated inputs, with no test to write. `whisker verify` asks the [z3](https://github.com/Z3Prover/z3) solver whether any input satisfies every `requires` and still breaks an `ensures`, and says `proved`, `counterexample`, `unknown` or `skipped` for each function. It reads integers, floats, bools and strings, lists, tuples and dicts, and structs and sum types, `Option` and `Result` among them; what it skips is listed under [Verify](/doc/spec/#verify) in the specification. z3 has to be installed. `whisker export lean` writes the pure functions as [Lean 4](https://lean-lang.org/) definitions and each `ensures` as a theorem to prove there.
 
 A function named `propXxx` in a test file is a property: `whisker test` runs it on generated inputs and shrinks a failing input to a small input. The [Quick Reference](/doc/reference/#tests) has the details.
 

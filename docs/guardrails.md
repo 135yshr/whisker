@@ -282,8 +282,9 @@ person rather than merged.
 - **`verify` skips what it cannot translate:** recursion other than on the rest
   of a list or on a decreasing integer (functions that call each other are
   proved together only when they share such a parameter), floats inside lists,
-  fields or dicts, the length of a string, the length or keys of a dict,
-  comparing dicts, dicts inside lists, structs or dicts, and builtins other than
+  fields or dicts, tuples inside fields or dicts, the length of a string, the
+  length or keys of a dict, comparing dicts, dicts inside lists, structs or
+  dicts, a type that contains itself, and builtins other than
   `len`, `map`, `filter`, `fold` and `get`. Without `-strict`, a
   skip leaves the exit status alone. With `-strict`, which `check` uses, a skipped
   function with a contract is a failure, so a file with one does not pass; a

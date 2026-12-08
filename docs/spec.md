@@ -1727,7 +1727,8 @@ A struct and a sum type are algebraic datatypes of the solver: a struct has one
 constructor, a sum type one per variant, and every field is a selector. The
 built-in `Option[T]` (`Some`, `None`) and `Result[T, E]` (`Ok`, `Err`) are sum
 types like any other, so a parameter, a result, a binding or a field may be one,
-as long as every field is of a type that is translated. A field access
+as long as every field is of a type that is translated and is not a tuple, a
+dict or a `Float`. A field access
 `p.x` is the selector, a record update `{ p | x: 1 }` is the constructor applied
 to the new value and to the selectors of the fields it keeps, a constructor call
 is the constructor, and a constructor pattern in a `match` (`Circle(r)`,
@@ -1883,7 +1884,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts, a dict inside a list, a struct or another dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those or a float | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts, a dict inside a list, a struct or another dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 
