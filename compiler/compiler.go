@@ -228,8 +228,7 @@ func (c *Compiler) Build(nyanPath, outputPath string) error {
 	absOutput, _ := filepath.Abs(outputPath)
 
 	c.logger.Debug("building", "output", absOutput)
-	cmd := exec.Command("go", "build", "-o", absOutput, ".")
-	cmd.Dir = tmpDir
+	cmd := c.goCommand(tmpDir, "build", "-o", absOutput, ".")
 	var buildOut bytes.Buffer
 	cmd.Stderr = &buildOut
 	err = cmd.Run()
@@ -398,8 +397,7 @@ func (c *Compiler) BuildTest(nyanPath, outputPath string) error {
 	absOutput, _ := filepath.Abs(outputPath)
 
 	c.logger.Debug("building test", "output", absOutput)
-	cmd := exec.Command("go", "build", "-o", absOutput, ".")
-	cmd.Dir = tmpDir
+	cmd := c.goCommand(tmpDir, "build", "-o", absOutput, ".")
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("Hiss! go build failed, nya~: %w", err)
@@ -482,12 +480,11 @@ func (c *Compiler) RunFuzz(nyanPath, fuzzTime string) error {
 	for _, name := range fuzzNames {
 		c.logger.Debug("running fuzz", "target", name, "fuzztime", fuzzTime)
 		fmt.Fprintf(os.Stdout, "  --- %s ---\n", name)
-		cmd := exec.Command("go", "test",
+		cmd := c.goCommand(tmpDir, "test",
 			// -run keeps the other targets' seed corpora out of this run: without
 			// it a failing seed of FuzzB is reported as FuzzA's failure.
 			fmt.Sprintf("-run=^%s$", regexp.QuoteMeta(name)),
 			fmt.Sprintf("-fuzz=^%s$", regexp.QuoteMeta(name)), fmt.Sprintf("-fuzztime=%s", fuzzTime))
-		cmd.Dir = tmpDir
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {
@@ -626,8 +623,7 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 	}
 
 	binPath := filepath.Join(tmpDir, "mutant_test")
-	buildCmd := exec.Command("go", "build", "-o", binPath, ".")
-	buildCmd.Dir = tmpDir
+	buildCmd := c.goCommand(tmpDir, "build", "-o", binPath, ".")
 	buildCmd.Stderr = os.Stderr
 	if err := buildCmd.Run(); err != nil {
 		return fmt.Errorf("Hiss! go build failed, nya~: %w", err)
