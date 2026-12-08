@@ -1,3 +1,8 @@
+# [v0.72.0](https://github.com/135yshr/whisker-site/compare/v0.71.1...v0.72.0) (2026-12-08)
+
+## ✨ New Features
+- [`24c1a88`](https://github.com/135yshr/whisker-site/commit/24c1a88)  feat: guard follows a renamed function (#68) (Issues: [`#68`](https://github.com/135yshr/whisker-site/issues/68) [`#46`](https://github.com/135yshr/whisker-site/issues/46))
+
 # [v0.71.1](https://github.com/135yshr/whisker-site/compare/v0.71.0...v0.71.1) (2026-12-08)
 
 ## 🐛 Bug Fixes

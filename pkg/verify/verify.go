@@ -105,7 +105,7 @@ type Param struct {
 
 // Obligation is one thing to prove.
 type Obligation struct {
-	// Kind is "ensures", "divisor", "overflow" or "call".
+	// Kind is "ensures", "divisor", "index", "overflow" or "call".
 	Kind string
 	// Description says what is to be proved, in the program's own terms.
 	Description string
@@ -1192,6 +1192,8 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return t.ifValue(e, env, hint)
 	case *ast.BlockExpr:
 		return t.valueBlock(e.Stmts, env, hint)
+	case *ast.IndexExpr:
+		return t.index(e, env)
 	}
 	return val{}, notSupported(e)
 }
@@ -1901,6 +1903,11 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 	if !a.sort.isList() {
 		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(shown))
 	}
+	return t.lengthOf(a), nil
+}
+
+// lengthOf is the length of a list already translated.
+func (t *translator) lengthOf(a val) val {
 	s := a.sort
 	name := "len_" + s.smt()
 	if !t.declared[name] {
@@ -1915,7 +1922,56 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 		t.declared[bound] = true
 		t.assumptions = append(t.assumptions, bound)
 	}
-	return val{term: term, sort: n}, nil
+	return val{term: term, sort: n}
+}
+
+// index translates xs[i] of a list to a call of a recursive function over the
+// list's datatype, defined once for each sort of list. An index outside the
+// list, a negative one included, is a defect at run time, so it is something to
+// prove cannot happen, wherever it is reached, as a division by zero is. A run
+// that indexes out of range stops there, so whatever is met after it assumes the
+// index was in range. In a contract that is read, nothing is added.
+func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
+	l, err := t.expr(e.Left, env, nil)
+	if err != nil {
+		return val{}, err
+	}
+	if !l.sort.isList() {
+		return val{}, notSupported(e)
+	}
+	n := sort{bits: 64, signed: true}
+	i, err := t.expr(e.Index, env, &n)
+	if err != nil {
+		return val{}, err
+	}
+	if i.sort.isBool || !i.sort.scalar() || i.sort.bits != 64 {
+		return val{}, unsup("the index in %s is not an integer", ast.ExprString(e))
+	}
+	s := l.sort
+	name := "nth_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s) (i (_ BitVec 64))) %s (ite (= i (_ bv0 64)) %s (%s %s (bvsub i (_ bv1 64)))))",
+			name, s.smt(), s.elem.smt(), hd(s, "l"), name, tl(s, "l")))
+	}
+	length := t.lengthOf(l).term
+	out := fmt.Sprintf("(bvuge %s %s)", i.term, length)
+	if i.sort.signed {
+		out = fmt.Sprintf("(or (bvslt %s %s) (bvsge %s %s))", i.term, bvLit(0, n), i.term, length)
+	}
+	fact := t.guard(fmt.Sprintf("(not %s)", out))
+	if !t.inContract {
+		t.pendings = append(t.pendings, pending{
+			kind: "index", desc: fmt.Sprintf("%s is in range", ast.ExprString(e)),
+			goal:   and(t.pc, out),
+			assume: t.assume, reached: len(t.reached),
+		})
+		t.reached = append(t.reached, fact)
+	} else if t.expand {
+		t.reached = append(t.reached, fact)
+	}
+	return val{term: fmt.Sprintf("(%s %s %s)", name, l.term, i.term), sort: *s.elem}, nil
 }
 
 // maxOpened caps the callee bodies opened in one translation with callees
