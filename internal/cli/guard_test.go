@@ -105,7 +105,7 @@ func TestGuardCompare(t *testing.T) {
 				{"made effectful", base, s.fn("divide", withBoth, true),
 					[]string{f + ": divide: was pure, now " + s.eff}},
 				{"effect made pure is fine", s.fn("divide", withBoth, true), base, nil},
-				{"contracted function removed", base, s.fn("other", withBoth, false),
+				{"contracted function removed", base, "",
 					[]string{f + ": divide: removed, it had a contract"}},
 				{"function without contract removed", s.fn("plain", "", false), s.fn("other", "", false), nil},
 				{"go import added", s.fn("f", "", false), s.imp("os") + s.fn("f", "", false),
