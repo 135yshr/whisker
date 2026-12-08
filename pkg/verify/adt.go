@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker-site/pkg/checker"
 	"github.com/135yshr/whisker-site/pkg/dialect"
 	"github.com/135yshr/whisker-site/pkg/prelude"
 	"github.com/135yshr/whisker-site/pkg/types"
@@ -115,7 +116,7 @@ func shown(d *dialect.Dialect, name string) string {
 // dataSortOf is the sort of a struct or a sum type, with the sorts of every
 // field. path holds the datatypes being read, to refuse one that contains
 // itself.
-func dataSortOf(d *dialect.Dialect, t types.Type, path []string) (s sort, reason string) {
+func dataSortOf(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []string) (s sort, reason string) {
 	var (
 		name   string
 		params []types.TypeVar
@@ -126,10 +127,20 @@ func dataSortOf(d *dialect.Dialect, t types.Type, path []string) (s sort, reason
 	)
 	switch t := t.(type) {
 	case types.KittyType:
+		if info != nil {
+			if k, ok := info.KittyTypes[t.Name]; ok {
+				t.Fields, t.Params = k.Fields, k.Params
+			}
+		}
 		name, params, args, isStr = t.Name, t.Params, t.Args, true
 		defs = []variantSort{{name: t.Name}}
 		fields = [][]types.KittyFieldType{t.Fields}
 	case types.SumType:
+		if info != nil {
+			if st, ok := info.SumTypes[t.Name]; ok {
+				t.Variants, t.Params = st.Variants, st.Params
+			}
+		}
 		name, params, args = t.Name, t.Params, t.Args
 		if len(t.Variants) == 0 {
 			return sort{}, fmt.Sprintf("the type %s is not supported: it has no variants that are known", spellType(d, t))
@@ -150,7 +161,7 @@ func dataSortOf(d *dialect.Dialect, t types.Type, path []string) (s sort, reason
 	}
 	key := "T_" + name
 	for _, a := range args {
-		as, why := sortPath(d, a, path)
+		as, why := sortPath(d, info, a, path)
 		if why != "" {
 			return sort{}, fmt.Sprintf("the type %s is not supported: %s", spellType(d, t), why)
 		}
@@ -165,7 +176,7 @@ func dataSortOf(d *dialect.Dialect, t types.Type, path []string) (s sort, reason
 		def.show = shown(d, def.name)
 		def.ctor = key + "." + def.name
 		for _, f := range fields[i] {
-			fs, why := sortPath(d, types.Subst(f.Type, subst), inner)
+			fs, why := sortPath(d, info, types.Subst(f.Type, subst), inner)
 			if why == "" && fs.isTuple() {
 				why = "a tuple is not something a field can hold yet"
 			}

@@ -1700,8 +1700,25 @@ requires is proved at the call as for any call. So `if n == 0 { true } else {
 f(n - 1) }` under `requires n >= 0` is proved. A call that does not decrease
 the measure, or can go below its bound, fails the obligation and the function is
 disproved or `unknown`, never proved. A function recurses on a list or on an
-integer, not both, and a call in a contract is not accepted. Any other
-recursion is out of scope. A product such as
+integer, not both, and a call in a contract is not accepted.
+
+Functions that call each other (a strongly connected component of the call
+graph) are proved together, by induction on one measure the whole group shares:
+the parameter at a single position, an integer with a lower bound in each
+member's `requires`, or a list. A call of any member, from the body of a member,
+is replaced by the callee's contract, as a call of itself is, and has the same
+obligation that the argument at that position falls (an integer decreases and
+stays at or above the caller's bound; a list is the rest a list pattern took an
+element off). The first position that works for every member is the measure. So
+`isEven` and `isOdd`, each calling the other on `n - 1` under `requires n >= 0`,
+are proved, with or without `ensures`. The group is proved only when every
+obligation of every member is: if any member fails or is undecided, none is
+reported `proved`; the members that held up are `unknown`, resting on the one
+that did not. A counterexample in a member rests on the contracts of the others,
+so it is `unknown` too, as for a callee. A group that has no such measure (a
+call that is not on a falling argument, or one in a contract) is `unknown`,
+each member resting on the other's contract. Any other recursion is out of
+scope. A product such as
 `n * fact(n - 1)` is a multiplication like any other: it must be proved not to
 overflow, which a contract that bounds neither `n` nor the result cannot do.
 
