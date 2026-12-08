@@ -1595,6 +1595,15 @@ divisor can be zero. What is asked after a division, an `ensures` or a call or
 division met later on the path, assumes that divisor was not zero, since a run
 that divided by zero stopped there.
 
+`xs[i]` on a list is the element at index `i`, read by a recursive function over
+the list datatype, as `len` is. It adds the question whether `i` can be out of
+range, `breaks: xs[0] is in range`: below 0, which is a defect at run time as it
+is past the end, or not below `len(xs)`. It is asked wherever the index is
+reached, in a branch only under its condition, and in a clause as a division is;
+what is met after it on the path assumes the index was in range. A callee that
+indexes out of range is, like one that divides by zero, a divisor-like fact for
+confirming a counterexample, and an index of the function's own is confirmed.
+
 Each `+`, `-` and `*` on `Int` or `UInt`, each `-x` of an `Int`, and each `/` or
 `%` of `Int` adds the question whether it can overflow, where the program would
 stop with a defect: a result that does not fit, `-x` of the smallest `Int`, the
