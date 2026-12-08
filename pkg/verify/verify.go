@@ -11,7 +11,9 @@
 // that overflowed stopped there; so a contract is never broken only by a value
 // that wrapped.
 //
-// Only a small, exact part of the language is translated: integers (signed and unsigned) and bools,
+// Only a small, exact part of the language is translated: integers (signed and
+// unsigned), floats (IEEE binary64 with NaN and infinities, no obligations) and
+// bools,
 // tuples of them (one symbol per element) and lists (an algebraic datatype per
 // element type), arithmetic and comparison, `if` (also as a value, in an
 // operand, a binding, an argument or a `peek` arm, which may be a block),
@@ -97,6 +99,7 @@ type Param struct {
 	Sort   string
 	Bits   int  // the width of a bit vector; 0 for a bool or a list
 	Signed bool // whether a bit vector is read as a signed number
+	Float  bool // whether the value is a Float, an IEEE 754 binary64
 	// Path is where the element sits in a tuple parameter, outermost first,
 	// and nil for a parameter that is not a tuple.
 	Path []int
@@ -139,13 +142,14 @@ func (u *Unsupported) Error() string {
 // read as signed or unsigned, a list of some sort, or a tuple, which has no
 // sort of its own and is its elements.
 type sort struct {
-	isBool bool
-	isStr  bool // a String
-	bits   int
-	signed bool
-	elem   *sort     // the element of a list
-	elems  []sort    // the elements of a tuple
-	data   *dataSort // a struct or a sum type (see adt.go)
+	isBool  bool
+	isFloat bool // a Float: (_ FloatingPoint 11 53), which has no bits of its own here
+	isStr   bool // a String
+	bits    int
+	signed  bool
+	elem    *sort     // the element of a list
+	elems   []sort    // the elements of a tuple
+	data    *dataSort // a struct or a sum type (see adt.go)
 }
 
 var boolSort = sort{isBool: true}
@@ -158,7 +162,7 @@ func (s sort) isTuple() bool { return s.elems != nil }
 func (s sort) scalar() bool { return !s.isList() && !s.isTuple() && s.data == nil }
 
 func (s sort) equal(o sort) bool {
-	if s.isBool != o.isBool || s.isStr != o.isStr || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) {
+	if s.isBool != o.isBool || s.isFloat != o.isFloat || s.isStr != o.isStr || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) {
 		return false
 	}
 	if s.isList() && !s.elem.equal(*o.elem) {
@@ -172,11 +176,25 @@ func (s sort) equal(o sort) bool {
 	return true
 }
 
+// hasFloat reports whether a Float is anywhere in the sort, which the solver's =
+// would compare as bit patterns.
+func hasFloat(s sort) bool {
+	switch {
+	case s.isFloat:
+		return true
+	case s.isList():
+		return hasFloat(*s.elem)
+	}
+	return slices.ContainsFunc(s.elems, hasFloat)
+}
+
 // smt writes the sort of a value that is not a tuple.
 func (s sort) smt() string {
 	switch {
 	case s.isBool:
 		return "Bool"
+	case s.isFloat:
+		return "(_ FloatingPoint 11 53)"
 	case s.isStr:
 		return "String"
 	case s.isList(), s.isTuple():
@@ -193,6 +211,8 @@ func (s sort) tag() string {
 	switch {
 	case s.isBool:
 		return "Bool"
+	case s.isFloat:
+		return "fp64"
 	case s.isStr:
 		return "String"
 	case s.isList():
@@ -232,6 +252,8 @@ func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []s
 		return sort{bits: 64}, ""
 	case types.BoolType:
 		return boolSort, ""
+	case types.FloatType:
+		return sort{isFloat: true}, ""
 	case types.StringType:
 		return stringSort, ""
 	case nil:
@@ -240,6 +262,11 @@ func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []s
 		el, why := sortPath(d, info, t.Elem, path)
 		if why != "" {
 			return sort{}, "a list whose elements are not supported: " + why
+		}
+		if hasFloat(el) {
+			// The solver's = on a list compares its elements as bit patterns,
+			// where a program's == on a NaN is false.
+			return sort{}, fmt.Sprintf("the type %s is not supported: a list of Floats is not something a contract can say yet", spellType(d, t))
 		}
 		return sort{elem: &el}, ""
 	case types.TupleType:
@@ -255,7 +282,7 @@ func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []s
 	case types.KittyType, types.SumType:
 		return dataSortOf(d, info, t, path)
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, strings, lists, tuples, structs and sum types of them are)", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, floats, bools, strings, lists, tuples, structs and sum types of them are)", spellType(d, t))
 	}
 }
 
@@ -389,6 +416,7 @@ type translator struct {
 	names       map[string]int
 	applied     map[string]string // the uninterpreted function of each callee result, by base
 	retSort     sort
+	usesFloat   bool // a Float literal is in the script, which then needs a logic with floats
 	calls       []string
 	// expand makes a call of another function stand for its body, not its
 	// contract; see confirm.go. depth is how many callee bodies are open, and
@@ -783,6 +811,11 @@ func eq(a, b val) string {
 		}
 		return and(parts...)
 	}
+	if a.sort.isFloat {
+		// IEEE equality, as a program's ==: NaN is not equal to itself, and
+		// -0.0 is equal to 0.0.
+		return fmt.Sprintf("(fp.eq %s %s)", a.term, b.term)
+	}
 	return fmt.Sprintf("(= %s %s)", a.term, b.term)
 }
 
@@ -912,7 +945,7 @@ func (t *translator) param(progName, name string, s sort, path []int, params *[]
 
 // readAs says how a counterexample reads a value of the sort.
 func readAs(s sort) Param {
-	p := Param{Sort: s.smt(), Bits: s.bits, Signed: s.signed}
+	p := Param{Sort: s.smt(), Bits: s.bits, Signed: s.signed, Float: s.isFloat}
 	if s.isBool || s.isStr {
 		p.Bits = 0
 	}
@@ -939,8 +972,9 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "; %s: %s\n", fn, desc)
 	switch {
-	case len(t.datatypes) > 0 || t.hasStrings():
-		// Bit vectors with datatypes or strings are in no logic narrower than ALL.
+	case len(t.datatypes) > 0 || t.hasStrings() || t.usesFloat || strings.Contains(strings.Join(t.decls, "\n"), "FloatingPoint"):
+		// Bit vectors with datatypes, strings or floats are in no logic
+		// narrower than ALL.
 		b.WriteString("(set-logic ALL)\n")
 	case len(t.applied) > 0 || t.ufs:
 		// A callee, or a parameter that is a function, is an uninterpreted
@@ -1208,6 +1242,32 @@ func takesItsSort(e ast.Expr) bool {
 	return isLiteral(e)
 }
 
+// fpLit writes a Float as its exact bit pattern, which is what the program's
+// constant is.
+func fpLit(f float64) string {
+	b := math.Float64bits(f)
+	return fmt.Sprintf("(fp #b%d #b%011b #b%052b)", b>>63, b>>52&0x7ff, b&(1<<52-1))
+}
+
+// floatBinary translates the operators of Float: round to nearest even, as Go
+// does, and no obligation to prove, since a float that overflows becomes an
+// infinity and a division by zero an infinity or a NaN, never a failure.
+func floatBinary(e *ast.BinaryExpr, l, r val) (val, error) {
+	cmp := map[token.TokenType]string{
+		token.LT: "fp.lt", token.GT: "fp.gt", token.LTE: "fp.leq", token.GTE: "fp.geq",
+	}
+	if op, ok := cmp[e.Op]; ok {
+		return val{term: fmt.Sprintf("(%s %s %s)", op, l.term, r.term), sort: boolSort}, nil
+	}
+	arith := map[token.TokenType]string{
+		token.PLUS: "fp.add", token.MINUS: "fp.sub", token.STAR: "fp.mul", token.SLASH: "fp.div",
+	}
+	if op, ok := arith[e.Op]; ok {
+		return val{term: fmt.Sprintf("(%s RNE %s %s)", op, l.term, r.term), sort: l.sort}, nil
+	}
+	return val{}, unsup("the operator in %s is not supported on a Float", ast.ExprString(e))
+}
+
 func bvLit(v int64, s sort) string {
 	u := uint64(v)
 	if s.bits < 64 {
@@ -1217,11 +1277,11 @@ func bvLit(v int64, s sort) string {
 }
 
 func (t *translator) litSort(e ast.Expr, hint *sort) sort {
-	if hint != nil && !hint.isBool && !hint.isStr && hint.scalar() {
+	if hint != nil && !hint.isBool && !hint.isStr && !hint.isFloat && hint.scalar() {
 		return *hint
 	}
 	if ty, ok := t.info.ExprTypes[e]; ok {
-		if s, why := sortOf(ty); why == "" && !s.isBool && !s.isStr && s.scalar() {
+		if s, why := sortOf(ty); why == "" && !s.isBool && !s.isStr && !s.isFloat && s.scalar() {
 			return s
 		}
 	}
@@ -1274,6 +1334,9 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 			if r.sort.isBool || !r.sort.scalar() {
 				return val{}, unsup("only a number can be negated with -")
 			}
+			if r.sort.isFloat {
+				return val{term: fmt.Sprintf("(fp.neg %s)", r.term), sort: r.sort}, nil
+			}
 			t.noOverflow(e, fmt.Sprintf("(bvnego %s)", r.term))
 			return val{term: fmt.Sprintf("(bvneg %s)", r.term), sort: r.sort}, nil
 		}
@@ -1319,7 +1382,8 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.UpdateExpr:
 		return t.update(e, env, hint)
 	case *ast.FloatLit:
-		return val{}, unsup("it uses a float")
+		t.usesFloat = true
+		return val{term: fpLit(e.Value), sort: sort{isFloat: true}}, nil
 	case *ast.StringLit:
 		term, err := stringLit(e.Value)
 		if err != nil {
@@ -1646,6 +1710,9 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 	}
 	if s.isBool || !s.scalar() {
 		return val{}, unsup("the operator in %s applies only to numbers", ast.ExprString(e))
+	}
+	if s.isFloat {
+		return floatBinary(e, l, r)
 	}
 	pick := func(signed, unsigned string) string {
 		if s.signed {
@@ -2370,7 +2437,7 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		}
 		return eq(v, lit), nil, nil
 	case *ast.RangePattern:
-		if v.sort.isStr || v.sort.isBool || !v.sort.scalar() {
+		if v.sort.isStr || v.sort.isBool || v.sort.isFloat || !v.sort.scalar() {
 			return "", nil, unsup("a peek range %s..%s over something that is not a number", ast.ExprString(p.Low), ast.ExprString(p.High))
 		}
 		if !fits(p.Low, v.sort) || !fits(p.High, v.sort) {

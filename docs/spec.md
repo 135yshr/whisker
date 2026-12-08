@@ -1590,7 +1590,16 @@ asks whether some input satisfies every `requires` and still breaks an
 `ensures`. Integers are 64-bit vectors that wrap around on overflow, where the
 program stops with a defect, so overflow is a question of its own. A `UInt` is
 an unsigned 64-bit vector, compared, divided and taken the remainder of as one
-(`bvult`, `bvudiv`, `bvurem`). A division adds the question whether its
+(`bvult`, `bvudiv`, `bvurem`). A `Float` is an IEEE 754 binary64, the solver's
+`(_ FloatingPoint 11 53)` rounded to nearest even as Go does, with NaN and the
+infinities: `+`, `-`, `*`, `/` and `-x` are `fp.add`, `fp.sub`, `fp.mul`,
+`fp.div` and `fp.neg`; `<`, `<=`, `>` and `>=` are the IEEE comparisons; `==`
+is IEEE equality (`fp.eq`), so NaN is not equal to itself and `0.0 == -0.0`, and
+`!=` is its negation. A float adds no question: it never overflows into a
+defect (it becomes an infinity) and dividing by zero gives an infinity or a
+NaN, so there is no divisor to prove non-zero. A counterexample writes a float
+the way Go does (`NaN`, `+Inf`, `-0.0`, `1.5`). A list of `Float`, `toFloat`
+and `truncate` are not translated. A division of integers adds the question whether its
 divisor can be zero. What is asked after a division, an `ensures` or a call or
 division met later on the path, assumes that divisor was not zero, since a run
 that divided by zero stopped there.
@@ -1798,7 +1807,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a list that holds a float, a dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those or a float | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 
