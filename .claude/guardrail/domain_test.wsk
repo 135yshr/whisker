@@ -11,6 +11,9 @@ fn testReadingTheChange() {
   assertEq(len(d.files), 2, "two files")
   assertEq(d.goMod, ["require example.com/x v1.0.0"], "one line added to go.mod")
   assertEq(readDiff("M100\tdocs/spec.md").files, [FileChange("M", "docs/spec.md")], "a status with a score is its letter")
+  spacing := readDiff("M\tdocs/spec.md\n=\tdocs/spec.md")
+  assertEq(spacing.files, [FileChange("M", "docs/spec.md")], "a cosmetic line is not a file")
+  assertEq(spacing.cosmetic, ["docs/spec.md"], "but is kept")
   assertEq(stem("examples/hello_world.wsk"), "examples/hello_world", "the extension goes")
   assertEq(stem("testdata/whisker/calc_test.golden"), "testdata/whisker/calc_test", "a test golden")
   assertEq(stem("Makefile"), "Makefile", "no extension")
@@ -22,13 +25,16 @@ fn testNothingToSay() {
   assertEq(rulesOf(["M\tcontent/learn/tour.md", "M\tdocs/spec.md"]), [], "documents")
   assertEq(rulesOf(["A\texamples/sort.wsk", "A\texamples/sort.out"]), [], "a new example with its output")
   assertEq(rulesOf(["M\texamples/sort.wsk", "M\texamples/sort.out"]), [], "an example with its output")
-  assertEq(rulesOf(["D\texamples/sort.wsk", "D\texamples/sort.out"]), [], "an example removed")
+  assertEq(rulesOf(["D\texamples/sort.wsk", "D\texamples/sort.out"]), [], "an example removed with its output")
 }
 
 fn testExamples() {
   assertEq(rulesOf(["A\texamples/sort.wsk"]), [ExampleWithoutOutput], "a new example alone")
   assertEq(rulesOf(["A\texamples/sort.wsk", "A\texamples/other.out"]), [ExampleWithoutOutput], "another example's output")
   assertEq(rulesOf(["M\texamples/sort.wsk"]), [ExampleOutputUnchanged], "a changed example alone")
+  assertEq(rulesOf(["D\texamples/sort.wsk"]), [OutputWithoutExample], "an example removed, its output left")
+  assertEq(rulesOf(["D\texamples/sort.wsk", "M\texamples/sort.out"]), [OutputWithoutExample], "its output changed rather than removed")
+  assertEq(findingsOf(readDiff("D\texamples/sort.wsk")), [Finding(OutputWithoutExample, "examples/sort.out")], "the finding names the .out")
 }
 
 fn testGoldens() {
@@ -38,6 +44,11 @@ fn testGoldens() {
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tpkg/codegen/gen.go", "M\tpkg/interpreter/eval.go"]), [], "with the compiler")
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tpkg/codegen/gen_test.go"]), [GoldenByHand], "a test of the compiler does not make it")
   assertEq(rulesOf(["D\ttestdata/whisker/alias.golden"]), [], "a golden removed")
+  assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tpkg/verify/verify.go"]), [GoldenByHand], "verify does not make a program's output")
+  assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tinternal/cli/check.go"]), [GoldenByHand], "nor does the CLI")
+  assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\truntime/meowrt/value.go"]), [], "the runtime does")
+  assertEq(rulesOf(["M\ttestdata/whisker/go_acronym.golden", "M\tpkg/gopkg/match.go"]), [], "so does the Go member lookup")
+  assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tpkg/checker/check.go"]), [], "and so does the checker, with its messages")
 }
 
 fn testDependencies() {
@@ -55,6 +66,8 @@ fn testTheLanguageAndItsDocuments() {
   assertEq(rulesOf(["M\tpkg/dialect/meow.go"]), [], "the Meow dialect is not offered")
   assertEq(rulesOf(["M\tpkg/whisker/parser.go"]), [ParserWithoutDocs], "the parser")
   assertEq(rulesOf(["M\tpkg/whisker/parser.go", "M\tdocs/spec.md"]), [], "the parser with the spec")
+  assertEq(rulesOf(["M\tpkg/dialect/whisker.go", "M\tdocs/stdlib.md", "=\tdocs/stdlib.md"]), [SurfaceWithoutDocs], "a blank line in the documents does not count")
+  assertEq(rulesOf(["M\tpkg/dialect/whisker.go", "M\tdocs/stdlib.md", "=\tdocs/stdlib.md", "M\tdocs/spec.md"]), [], "another document that says something does")
 }
 
 fn testBothBackends() {
@@ -75,9 +88,9 @@ fn testTheAnswer() {
 }
 
 fn exampleTheSeverities() {
-  print(severityOf(ExampleWithoutOutput), severityOf(GoldenByHand), severityOf(DependencyAdded), severityOf(SurfaceWithoutDocs))
+  print(severityOf(ExampleWithoutOutput), severityOf(OutputWithoutExample), severityOf(GoldenByHand), severityOf(DependencyAdded), severityOf(SurfaceWithoutDocs))
   print(severityOf(ParserWithoutDocs), severityOf(OneBackendOnly), severityOf(ExampleOutputUnchanged))
   // Output:
-  // Violation Violation Violation Violation
+  // Violation Violation Violation Violation Violation
   // Confirm Confirm Confirm
 }

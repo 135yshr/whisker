@@ -23,6 +23,7 @@ import go "encoding/json"
 // A rule of the repository that a change can break.
 type Rule struct {
   ExampleWithoutOutput    // a new example under examples/ without its .out
+  OutputWithoutExample    // an example removed, and its .out left behind
   GoldenByHand            // a golden file changed, and nothing that makes it did
   DependencyAdded         // go.mod requires a module, or go.sum changed
   SurfaceWithoutDocs      // keywords or builtins changed, the language documents did not
@@ -44,6 +45,7 @@ fn severityOf(r Rule) Verdict
   ensures result != Pass
   // What the repository never takes: these fail the change.
   ensures r != ExampleWithoutOutput || result == Violation
+  ensures r != OutputWithoutExample || result == Violation
   ensures r != GoldenByHand || result == Violation
   ensures r != DependencyAdded || result == Violation
   ensures r != SurfaceWithoutDocs || result == Violation
@@ -90,9 +92,10 @@ fn verdictOf(c Count) Verdict
 fn adviceOf(r Rule) String {
   match r {
     ExampleWithoutOutput => "a new example needs its .out, with what it prints (node scripts/check-examples.js)",
-    GoldenByHand => "a golden file changed while its .wsk and the compiler did not: regenerate it with make test-update instead of editing it",
+    OutputWithoutExample => "its example was removed: remove the .out too",
+    GoldenByHand => "a golden file changed while its program and the code that makes its output did not: regenerate it with make test-update instead of editing it",
     DependencyAdded => "the runtime takes no third-party module: reach one with import go in the program, not in go.mod",
-    SurfaceWithoutDocs => "keywords or builtins changed: change docs/spec.md, docs/reference.md or docs/stdlib.md in the same pull request",
+    SurfaceWithoutDocs => "keywords or builtins changed: change docs/spec.md, docs/reference.md or docs/stdlib.md in the same pull request (blank lines and spacing do not count)",
     ParserWithoutDocs => "the parser changed: if what a program can write changed, change docs/spec.md in the same pull request",
     OneBackendOnly => "codegen and the interpreter run the same programs: a change to what a program means goes into both",
     ExampleOutputUnchanged => "an example changed and its .out did not: confirm it still prints the same (node scripts/check-examples.js)",
@@ -112,10 +115,12 @@ type FileChange struct {
   path String
 }
 
-// A change: the files it touches, and the lines it adds to go.mod.
+// A change: the files it touches, the lines it adds to go.mod, and the
+// documents whose change is only blank lines and spacing.
 type Diff struct {
   files List[FileChange]
   goMod List[String]
+  cosmetic List[String]
 }
 
 fn startsWith(s String, prefix String) Bool { indexOf(s, prefix) == 0 }
@@ -132,18 +137,20 @@ fn stem(path String) String {
   }
 }
 
-// The change, from what .claude/hooks/domain.sh writes: a line "A<TAB>path" for
-// each changed file, and "+<TAB>text" for each line added to go.mod.
+// The change, as .claude/hooks/changes.sh writes it: a line "A<TAB>path" for
+// each changed file, "+<TAB>text" for each line added to go.mod, and
+// "=<TAB>path" for a document whose change is only blank lines and spacing.
 fn readDiff(text String) Diff {
   lines := split(text, "\n") |> filter(fn(l) { l != "" })
   files := lines |> flatMap(fn(l) {
     match split(l, "\t") {
-      [status, path] => if status == "+" { [] } else { [FileChange(slice(status, 0, 1), path)] },
+      [status, path] => if status == "+" || status == "=" { [] } else { [FileChange(slice(status, 0, 1), path)] },
       _ => [],
     }
   })
   goMod := lines |> filter(fn(l) { startsWith(l, "+\t") }) |> map(fn(l) { slice(l, 2, len(l)) })
-  Diff(files, goMod)
+  cosmetic := lines |> filter(fn(l) { startsWith(l, "=\t") }) |> map(fn(l) { slice(l, 2, len(l)) })
+  Diff(files, goMod, cosmetic)
 }
 
 // Whether the change touches a path, whatever it does to it.
@@ -151,10 +158,29 @@ fn touched(d Diff, path String) Bool {
   len(filter(d.files, fn(f) { f.path == path })) > 0
 }
 
+// Whether the change removes a path.
+fn removed(d Diff, path String) Bool {
+  len(filter(d.files, fn(f) { f.path == path && f.status == "D" })) > 0
+}
+
+// Whether the change to a path says something: it is touched, and not only in
+// blank lines and spacing.
+fn changedText(d Diff, path String) Bool {
+  touched(d, path) && len(filter(d.cosmetic, fn(p) { p == path })) == 0
+}
+
 // Go code of the compiler and the runtime, not its tests.
 fn isCode(path String) Bool {
   inCompiler := startsWith(path, "pkg/") || startsWith(path, "compiler/") || startsWith(path, "runtime/") || startsWith(path, "internal/") || startsWith(path, "cmd/")
   inCompiler && endsWith(path, ".go") && !endsWith(path, "_test.go") && !contains(path, "/testdata/")
+}
+
+// Go code that makes what a golden file holds: the language from its words to
+// what a program prints, and the Go members a program reaches (pkg/gopkg). A
+// change to verify, the formatter or the CLI does not change a program's output.
+fn makesOutput(path String) Bool {
+  dirs := ["compiler/", "runtime/", "pkg/ast/", "pkg/builtins/", "pkg/checker/", "pkg/codegen/", "pkg/desugar/", "pkg/dialect/", "pkg/gopkg/", "pkg/interpreter/", "pkg/lexer/", "pkg/parser/", "pkg/prelude/", "pkg/token/", "pkg/types/", "pkg/whisker/"]
+  isCode(path) && len(filter(dirs, fn(dir) { indexOf(path, dir) == 0 })) > 0
 }
 
 // Whether a line added to go.mod requires a module. The module line, the go
@@ -175,7 +201,11 @@ fn findingsOf(d Diff) List[Finding] {
     |> filter(fn(f) { f.status != "A" && !touched(d, stem(f.path) + ".out") })
     |> map(fn(f) { Finding(ExampleOutputUnchanged, f.path) })
 
-  compiler := len(filter(d.files, fn(f) { isCode(f.path) })) > 0
+  removedExamples := d.files
+    |> filter(fn(f) { f.status == "D" && startsWith(f.path, "examples/") && endsWith(f.path, ".wsk") && !removed(d, stem(f.path) + ".out") })
+    |> map(fn(f) { Finding(OutputWithoutExample, stem(f.path) + ".out") })
+
+  compiler := len(filter(d.files, fn(f) { makesOutput(f.path) })) > 0
   goldens := kept
     |> filter(fn(f) { endsWith(f.path, ".golden") && !compiler && !touched(d, stem(f.path) + ".wsk") && !touched(d, stem(f.path) + ".nyan") })
     |> map(fn(f) { Finding(GoldenByHand, f.path) })
@@ -183,7 +213,7 @@ fn findingsOf(d Diff) List[Finding] {
   required := d.goMod |> filter(requiresModule) |> map(fn(l) { Finding(DependencyAdded, "go.mod: " + trim(l)) })
   sums := kept |> filter(fn(f) { f.path == "go.sum" }) |> map(fn(f) { Finding(DependencyAdded, f.path) })
 
-  docs := touched(d, "docs/spec.md") || touched(d, "docs/reference.md") || touched(d, "docs/stdlib.md")
+  docs := changedText(d, "docs/spec.md") || changedText(d, "docs/reference.md") || changedText(d, "docs/stdlib.md")
   surface := if docs { [] } else {
     d.files
       |> filter(fn(f) { f.path == "pkg/dialect/whisker.go" || (startsWith(f.path, "pkg/builtins/") && isCode(f.path)) })
@@ -205,7 +235,7 @@ fn findingsOf(d Diff) List[Finding] {
     []
   }
 
-  flatMap([newExamples, goldens, required, sums, surface, parser, backends, changedExamples], fn(fs) { fs })
+  flatMap([newExamples, removedExamples, goldens, required, sums, surface, parser, backends, changedExamples], fn(fs) { fs })
 }
 
 // How many findings of each severity there are.
