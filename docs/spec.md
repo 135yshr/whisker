@@ -1692,7 +1692,7 @@ f(n - 1) }` under `requires n >= 0` is proved. A call that does not decrease
 the measure, or can go below its bound, fails the obligation and the function is
 disproved or `unknown`, never proved. A function recurses on a list or on an
 integer, not both, and a call in a contract is not accepted. Any other
-recursion is out of scope, and so is a list of tuples. A product such as
+recursion is out of scope. A product such as
 `n * fact(n - 1)` is a multiplication like any other: it must be proved not to
 overflow, which a contract that bounds neither `n` nor the result cannot do.
 
@@ -1714,6 +1714,12 @@ either way, as an argument is. A counterexample shows a struct as
 `r = Err(true)`, `o = None`. A type that contains itself (a tree, a linked list)
 and a field of a type that is not translated are out of scope, and the reason
 names the type and the field. No other builtin is translated.
+
+A list may hold tuples (`List[(Int, Int)]`): the tuple is a datatype of its
+own inside the list, one field per element, and a list pattern takes it apart
+(`[(d, a), ..rest] => a + total(rest)`). `len`, list literals, recursion on the
+rest and counterexamples work as for any list, and a counterexample shows
+`xs = [(1, 2), (0, 0)]`.
 
 A pipe is another spelling of a call and is translated as one: `x |> f` is
 `f(x)` and `a |> f(b, c)` is `f(a, b, c)`, the value on the left taking the first
@@ -1765,7 +1771,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a string, a list of tuples, a dict, a recursive type, or a struct or sum type with a field of one of those | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a string, a dict, a recursive type, or a struct or sum type with a field of one of those | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 

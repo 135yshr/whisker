@@ -1,3 +1,8 @@
+# [v0.74.0](https://github.com/135yshr/whisker-site/compare/v0.73.0...v0.74.0) (2026-12-08)
+
+## ✨ New Features
+- [`3355b46`](https://github.com/135yshr/whisker-site/commit/3355b46)  feat: verify a callee as a function of its arguments (#40) (#60) (Issues: [`#40`](https://github.com/135yshr/whisker-site/issues/40) [`#60`](https://github.com/135yshr/whisker-site/issues/60) [`#40`](https://github.com/135yshr/whisker-site/issues/40))
+
 # [v0.73.0](https://github.com/135yshr/whisker-site/compare/v0.72.0...v0.73.0) (2026-12-08)
 
 ## ✨ New Features
