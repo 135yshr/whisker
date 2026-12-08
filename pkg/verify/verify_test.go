@@ -196,12 +196,12 @@ func TestADivisionBehindAGuardOnlyCountsWhereItIsReached(t *testing.T) {
 
 func TestWhatIsOutOfScopeSaysWhy(t *testing.T) {
 	cases := map[string]struct{ src, why string }{
-		"builtin":   {"fn f(n Int) Int\n  ensures result >= 0\n{\n  t := toString(n)\n  n\n}\n", "builtin"},
-		"recursion": {"fn f(n Int) Int\n  requires n >= 0\n  ensures result >= 0\n{\n  if n == 0 { 0 } else { f(n - 1) }\n}\n", "recursion"},
-		"float":     {"fn f(x Float) Float\n  ensures result >= 0.0\n{\n  x\n}\n", "float"},
-		"string":    {"fn f(s String) Int\n  ensures result >= 0\n{\n  1\n}\n", "string"},
-		"list":      {"fn f(xs List) Int\n  ensures result >= 0\n{\n  1\n}\n", "list"},
-		"effect":    {"effect fn f(x Int) Int\n  ensures result >= 0\n{\n  x\n}\n", "not a pure function"},
+		"builtin":    {"fn f(n Int) Int\n  ensures result >= 0\n{\n  t := toString(n)\n  n\n}\n", "builtin"},
+		"recursion":  {"fn f(n Int) Int\n  requires n >= 0\n  ensures result >= 0\n{\n  if n == 0 { 0 } else { f(n - 1) }\n}\n", "recursion"},
+		"float list": {"fn f(xs List[Float]) Int\n  ensures result >= 0\n{\n  1\n}\n", "Float"},
+		"string":     {"fn f(s String) Int\n  ensures result >= 0\n{\n  1\n}\n", "string"},
+		"list":       {"fn f(xs List) Int\n  ensures result >= 0\n{\n  1\n}\n", "list"},
+		"effect":     {"effect fn f(x Int) Int\n  ensures result >= 0\n{\n  x\n}\n", "not a pure function"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -253,5 +253,23 @@ func TestZ3AcceptsTheScripts(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A float that is divided by zero is an infinity or a NaN, not a failure: there
+// is no divisor obligation, and the arithmetic is the solver's, rounded to
+// nearest even.
+func TestFloatDivisionHasNoDivisorObligation(t *testing.T) {
+	v, err := translate(t, "fn f(x Float, y Float) Float\n  ensures result == x / y\n{\n  x / y\n}\n", "f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range v.Obligations {
+		if o.Kind != "ensures" {
+			t.Errorf("unexpected %s obligation: %s", o.Kind, o.Description)
+		}
+	}
+	if s := script(v); !strings.Contains(s, "(fp.div RNE x y)") || !strings.Contains(s, "fp.eq") {
+		t.Errorf("script lacks the float division or IEEE equality:\n%s", s)
 	}
 }

@@ -2,7 +2,9 @@ package verify
 
 import (
 	"fmt"
+	"math"
 	"math/big"
+	"strconv"
 	"strings"
 )
 
@@ -116,6 +118,8 @@ func valueOf(model map[string]sexp, p Param) sexp {
 	switch {
 	case p.Elem != nil:
 		return sexp{atom: "nil"}
+	case p.Float:
+		return sexp{list: []sexp{{atom: "_"}, {atom: "+zero"}, {atom: "11"}, {atom: "53"}}}
 	case p.Bits == 0:
 		return sexp{atom: "false"}
 	}
@@ -162,6 +166,9 @@ func decode(v sexp, p Param) string {
 		}
 		return "[" + strings.Join(items, ", ") + "]"
 	}
+	if p.Float {
+		return decodeFloat(v)
+	}
 	lit := v.atom
 	if lit == "true" || lit == "false" {
 		return lit
@@ -183,4 +190,55 @@ func number(lit string, p Param) *big.Int {
 		n.Sub(n, new(big.Int).Lsh(big.NewInt(1), uint(p.Bits)))
 	}
 	return n
+}
+
+// decodeFloat writes a Float the solver wrote, `(fp #b0 #b... #x...)` or one of
+// `(_ +zero 11 53)`, `(_ -zero 11 53)`, `(_ +oo 11 53)`, `(_ -oo 11 53)` and
+// `(_ NaN 11 53)`, the way Go writes a float64, with a point or an exponent so
+// that it reads as a Float.
+func decodeFloat(v sexp) string {
+	var f float64
+	switch {
+	case len(v.list) == 4 && v.list[0].atom == "_":
+		switch v.list[1].atom {
+		case "+zero":
+			f = 0
+		case "-zero":
+			f = math.Copysign(0, -1)
+		case "+oo":
+			f = math.Inf(1)
+		case "-oo":
+			f = math.Inf(-1)
+		default:
+			f = math.NaN()
+		}
+	case len(v.list) == 4 && v.list[0].atom == "fp":
+		bits := func(e sexp) uint64 {
+			lit := e.atom
+			var n uint64
+			switch {
+			case len(lit) > 2 && lit[:2] == "#x":
+				n, _ = strconv.ParseUint(lit[2:], 16, 64)
+			case len(lit) > 2 && lit[:2] == "#b":
+				n, _ = strconv.ParseUint(lit[2:], 2, 64)
+			}
+			return n
+		}
+		f = math.Float64frombits(bits(v.list[1])<<63 | bits(v.list[2])<<52 | bits(v.list[3]))
+	default:
+		f = math.NaN()
+	}
+	switch {
+	case math.IsNaN(f):
+		return "NaN"
+	case math.IsInf(f, 1):
+		return "+Inf"
+	case math.IsInf(f, -1):
+		return "-Inf"
+	}
+	out := strconv.FormatFloat(f, 'g', -1, 64)
+	if !strings.ContainsAny(out, ".e") {
+		out += ".0"
+	}
+	return out
 }
