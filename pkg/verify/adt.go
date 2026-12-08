@@ -2,6 +2,7 @@ package verify
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker-site/pkg/ast"
@@ -47,14 +48,14 @@ type fieldSort struct {
 // equal says that two datatypes are the same: the one declaration, with fields
 // of the same sorts (an Option[Int] and an Option[UInt] share a declaration,
 // but are not the same type).
-func (a *dataSort) equal(b *dataSort) bool {
-	if a == nil || b == nil {
-		return a == b
+func (d *dataSort) equal(b *dataSort) bool {
+	if d == nil || b == nil {
+		return d == b
 	}
-	if a.name != b.name || len(a.variants) != len(b.variants) {
+	if d.name != b.name || len(d.variants) != len(b.variants) {
 		return false
 	}
-	for i, v := range a.variants {
+	for i, v := range d.variants {
 		w := b.variants[i]
 		if v.ctor != w.ctor || len(v.fields) != len(w.fields) {
 			return false
@@ -114,7 +115,7 @@ func shown(d *dialect.Dialect, name string) string {
 // dataSortOf is the sort of a struct or a sum type, with the sorts of every
 // field. path holds the datatypes being read, to refuse one that contains
 // itself.
-func dataSortOf(d *dialect.Dialect, t types.Type, path []string) (sort, string) {
+func dataSortOf(d *dialect.Dialect, t types.Type, path []string) (s sort, reason string) {
 	var (
 		name   string
 		params []types.TypeVar
@@ -158,7 +159,7 @@ func dataSortOf(d *dialect.Dialect, t types.Type, path []string) (sort, string) 
 	if contains(path, key) {
 		return sort{}, fmt.Sprintf("the type %s is not supported: it contains itself, and a recursive type is not something a contract can say yet", spellType(d, t))
 	}
-	inner := append(path[:len(path):len(path)], key)
+	inner := append(slices.Clone(path), key)
 	data := &dataSort{name: key, base: name, show: shown(d, name), isStruct: isStr}
 	for i, def := range defs {
 		def.show = shown(d, def.name)

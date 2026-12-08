@@ -1011,8 +1011,8 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.Ident:
 		v, ok := env[e.Name]
 		if !ok {
-			if v, ok, err := t.ident(e, hint); ok || err != nil {
-				return v, err
+			if cv, found, err := t.ident(e, hint); found || err != nil {
+				return cv, err
 			}
 			return val{}, unsup("the name %s is not a parameter or a local (%s)", e.Name, "a constant or a function value is not supported")
 		}
@@ -1329,7 +1329,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.length(e, shown, env)
 	}
-	if v, ok, err := t.construct(e, id, shown, env, hint); ok || err != nil {
+	if v, built, err := t.construct(e, id, shown, env, hint); built || err != nil {
 		return v, err
 	}
 	callee, ok := t.prog[id.Name]
