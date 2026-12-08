@@ -56,7 +56,7 @@ func TestABlockMatchArmWithALocalAndATailIf(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			v := mustTranslate(t, src, "f")
 			wantScript(t, v,
-				"(define-fun n_1 () (_ BitVec 64) f_result_1)",
+				"(define-fun n_1 () (_ BitVec 64) (f_result_1 (tl_List_bv64 xs)))",
 				"(ite (bvsgt (hd_List_bv64 xs) (_ bv0 64)) n_1 (_ bv0 64))",
 			)
 			if rep := solveWith(t, v); rep.Status != verify.Proved {
