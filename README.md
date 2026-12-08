@@ -1,20 +1,55 @@
 # Whisker
 
-[Whisker](https://whisker.oreha.dev/) is a plain-spoken, purely functional programming language with Go-like syntax. The `whisker` command transpiles a `.wsk` program to Go and builds a native binary with the Go toolchain.
+[Whisker](https://whisker.oreha.dev/) is a plain-spoken, purely functional programming language with Go-like syntax. You write what a function promises next to the function. `whisker check` proves that promise for every input, and `whisker build` transpiles the program to Go and builds a native binary. The two are separate steps: building a program does not prove it.
 
-This repository holds both the Whisker compiler and the website at [whisker.oreha.dev](https://whisker.oreha.dev/).
+```whisker
+fn clamp(x Int, lo Int, hi Int) Int
+  requires lo <= hi
+  ensures result >= lo
+  ensures result <= hi
+{
+  if x < lo { lo } else if x > hi { hi } else { x }
+}
 
-Whisker began as a dialect of [Meow](https://github.com/135yshr/meow) and shared its compiler. It is now maintained here on its own, so a change to Whisker no longer has to go through Meow, and the other way round.
+print(clamp(15, 0, 10))
+```
 
-## Install
+```sh
+$ whisker run clamp.wsk
+10
+$ whisker check clamp.wsk
+proved: clamp
+All checks passed
+```
 
-`whisker` builds programs with the Go toolchain, so you need Go 1.27 or later either way.
+Change the last branch to `x + 1` and the proof fails, with an input that shows why:
+
+```sh
+$ whisker check clamp.wsk
+counterexample: clamp (x = 1570102604464127, lo = 1125899906842624, hi = 1570102604464127)
+  breaks: ensures result <= hi
+error: check refused this change
+```
+
+## What Whisker is
+
+- **Functions are pure unless you say otherwise.** A function only computes a value. One that prints, reads a file or calls the network is written `effect fn`, and a pure function may not call it.
+- **Contracts are part of a function.** `requires` is what the caller must give, `ensures` is what the result is. They are checked when the program runs. For a pure function, `whisker verify` proves them with the [z3](https://github.com/Z3Prover/z3) solver, so nobody writes a proof. Not everything is proved: `verify` does not look at an `effect fn`, and a pure function it cannot translate (one that calls most string builtins, say) is reported as skipped. `verify` alone still exits 0 on a skipped function; `whisker check` fails on one that has a contract.
+- **It is Go underneath.** A program compiles to one native binary, and `import go "net/http"` brings in any Go package.
+- **One command does the rest.** `whisker` runs, builds, tests, formats and lints a program.
+
+Because a contract is short to read, Whisker suits code written by an AI agent: a person reviews the `requires` and `ensures` lines, and the machine checks the rest. A function body that breaks its contract fails the proof. The proof reads the contract as it is now, though, so deleting an `ensures` passes it; `whisker check -since <rev>` also compares the contracts with that git revision and refuses one that was removed or loosened. [Guardrails](https://whisker.oreha.dev/doc/guardrails/) explains how, and [`.claude/guardrail`](.claude/guardrail) is the guardrail this repository uses on itself.
+
+## Try it
+
+**In the browser.** The [Playground](https://whisker.oreha.dev/playground/) runs Whisker with nothing to install. It runs programs but does not prove contracts.
+
+**On your machine.** `whisker` builds programs with the Go toolchain, so you need [Go](https://go.dev/dl/) 1.27 or later.
 
 With Homebrew:
 
 ```sh
 brew install --cask 135yshr/tap/whisker
-whisker version
 ```
 
 With Go:
@@ -23,9 +58,55 @@ With Go:
 go install github.com/135yshr/whisker-site/cmd/whisker@latest
 ```
 
-Archives for Linux, macOS and Windows are on the [releases page](https://github.com/135yshr/whisker-site/releases). How a release is made is in [docs/releasing.md](docs/releasing.md).
+Archives for Linux, macOS and Windows are on the [releases page](https://github.com/135yshr/whisker-site/releases).
 
-## Layout
+To prove contracts (`whisker verify` and `whisker check`) you also need z3 on your `PATH`: `brew install z3` or `apt-get install z3`. The other commands work without it; `whisker guard` then compares changed contracts as text, so it reports a rewritten one even when it is stricter.
+
+Then save this as `hello.wsk` and run it:
+
+```whisker
+fn greet(name String) String {
+  "Hello, " + name + "!"
+}
+
+print(greet("World"))
+```
+
+```sh
+whisker run hello.wsk
+# Hello, World!
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `whisker run <file.wsk>` | Run a program. `whisker <file.wsk>` does the same |
+| `whisker build <file.wsk> [-o name]` | Build a native binary |
+| `whisker transpile <file.wsk>` | Show the Go that Whisker writes |
+| `whisker test [files...]` | Run the tests in `_test.wsk` files |
+| `whisker fmt [-w] <files...>` | Format source files |
+| `whisker lint [files...]` | Run static analysis |
+| `whisker verify [files...]` | Prove the contracts of pure functions with z3 |
+| `whisker guard -since <rev>` | Report contracts and effects loosened since a git revision |
+| `whisker check [-since <rev>]` | `verify -strict`, and with `-since` also `guard`: the one command for CI or an agent hook |
+| `whisker export lean <file.wsk>` | Write pure functions and their contracts as Lean 4 |
+
+`whisker help <command>` describes each one.
+
+## Learn more
+
+- [Getting Started](https://whisker.oreha.dev/learn/getting-started/): install, run, build, test and format your first program
+- [Tour](https://whisker.oreha.dev/learn/tour/): the language, one feature at a time
+- [Quick reference](https://whisker.oreha.dev/doc/reference/), [specification](https://whisker.oreha.dev/doc/spec/) and [standard library](https://whisker.oreha.dev/doc/stdlib/)
+- [Guardrails](https://whisker.oreha.dev/doc/guardrails/): contracts and `whisker check` as a guardrail for AI-written code
+- [`examples/`](examples): the programs shown on the home page and in the Playground
+
+## Contributing
+
+The rest of this page is for people who change Whisker itself. This repository holds both the compiler and the website at [whisker.oreha.dev](https://whisker.oreha.dev/).
+
+### Layout
 
 | Path | What it is |
 |---|---|
@@ -38,9 +119,9 @@ Archives for Linux, macOS and Windows are on the [releases page](https://github.
 | `examples` | the programs on the home page and in the Playground, each with a `.out` file |
 | `content`, `layouts`, `static`, `data`, `hugo.toml` | the website, built with [Hugo](https://gohugo.io/) |
 
-The compiler came over from Meow with its internals as they were: some packages and tests still contain the Meow dialect (`.nyan`), which the shared parts were tested through. Only Whisker is offered to users: there is no `meow` command here.
+Whisker began as a dialect of [Meow](https://github.com/135yshr/meow) and shared its compiler. It is now maintained here on its own, so a change to Whisker no longer has to go through Meow, and the other way round. The compiler came over with its internals as they were: some packages and tests still contain the Meow dialect (`.nyan`), which the shared parts were tested through. Only Whisker is offered to users: there is no `meow` command here.
 
-## Develop the compiler
+### Develop the compiler
 
 ```sh
 make build        # go build -o whisker ./cmd/whisker
@@ -58,7 +139,9 @@ go run ./cmd/whisker run examples/hello.wsk
 go run ./cmd/whisker transpile examples/hello.wsk
 ```
 
-## Build the site
+How a release is made is in [docs/releasing.md](docs/releasing.md).
+
+### Build the site
 
 You need Hugo extended 0.155 or later, Go 1.27 or later, and Node.js.
 
@@ -70,7 +153,7 @@ hugo server
 
 Neither output is committed. The deploy workflow regenerates both on every push and publishes the site with GitHub Pages.
 
-## Examples
+### Examples
 
 The programs on the home page and in the Playground's menu are the files in `examples/`. Each `.wsk` has a `.out` file holding what it prints. `node scripts/check-examples.js` runs them all in the playground's WebAssembly and compares, and `go test ./internal/gotable/` runs them on the interpreter. To change an example, change both files.
 
