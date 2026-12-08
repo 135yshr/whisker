@@ -41,8 +41,11 @@
 package verify
 
 import (
+	"errors"
 	"fmt"
 	"maps"
+	"math"
+	"math/big"
 	"slices"
 	"strings"
 
@@ -95,6 +98,9 @@ type Param struct {
 	// Elem says how to read an element of a list, and is nil for anything
 	// that is not a list.
 	Elem *Param
+	// Data says how to read a struct or a sum type, and is nil for anything
+	// else.
+	Data *DataParam
 }
 
 // Obligation is one thing to prove.
@@ -128,8 +134,9 @@ type sort struct {
 	isBool bool
 	bits   int
 	signed bool
-	elem   *sort  // the element of a list
-	elems  []sort // the elements of a tuple
+	elem   *sort     // the element of a list
+	elems  []sort    // the elements of a tuple
+	data   *dataSort // a struct or a sum type (see adt.go)
 }
 
 var boolSort = sort{isBool: true}
@@ -138,10 +145,10 @@ func (s sort) isList() bool  { return s.elem != nil }
 func (s sort) isTuple() bool { return s.elems != nil }
 
 // scalar reports whether the sort is a bool or a bit vector.
-func (s sort) scalar() bool { return !s.isList() && !s.isTuple() }
+func (s sort) scalar() bool { return !s.isList() && !s.isTuple() && s.data == nil }
 
 func (s sort) equal(o sort) bool {
-	if s.isBool != o.isBool || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() {
+	if s.isBool != o.isBool || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) {
 		return false
 	}
 	if s.isList() && !s.elem.equal(*o.elem) {
@@ -162,6 +169,8 @@ func (s sort) smt() string {
 		return "Bool"
 	case s.isList():
 		return "List_" + s.elem.tag()
+	case s.data != nil:
+		return s.data.name
 	}
 	return fmt.Sprintf("(_ BitVec %d)", s.bits)
 }
@@ -174,6 +183,8 @@ func (s sort) tag() string {
 		return "Bool"
 	case s.isList():
 		return "List_" + s.elem.tag()
+	case s.data != nil:
+		return s.data.name
 	}
 	return fmt.Sprintf("bv%d", s.bits)
 }
@@ -185,6 +196,12 @@ func sortOf(t types.Type) (s sort, reason string) {
 // sortIn is sortOf, naming a type in a reason the way the dialect writes it
 // (nil is meow).
 func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
+	return sortPath(d, t, nil)
+}
+
+// sortPath is sortIn, given the datatypes being read, so that a type that
+// contains itself is refused and not read for ever.
+func sortPath(d *dialect.Dialect, t types.Type, path []string) (s sort, reason string) {
 	switch t := types.Unwrap(t).(type) {
 	case types.IntType:
 		return sort{bits: 64, signed: true}, ""
@@ -195,7 +212,7 @@ func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
 	case nil:
 		return sort{}, "a type is unknown"
 	case types.ListType:
-		el, why := sortIn(d, t.Elem)
+		el, why := sortPath(d, t.Elem, path)
 		if why != "" {
 			return sort{}, "a list whose elements are not supported: " + why
 		}
@@ -206,15 +223,17 @@ func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
 	case types.TupleType:
 		elems := make([]sort, len(t.Elems))
 		for i, et := range t.Elems {
-			el, why := sortIn(d, et)
+			el, why := sortPath(d, et, path)
 			if why != "" {
 				return sort{}, fmt.Sprintf("a tuple %s whose elements are not supported: %s", spellType(d, t), why)
 			}
 			elems[i] = el
 		}
 		return sort{elems: elems}, ""
+	case types.KittyType, types.SumType:
+		return dataSortOf(d, t, path)
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists and tuples of them are)", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists, tuples, structs and sum types of them are)", spellType(d, t))
 	}
 }
 
@@ -291,11 +310,17 @@ func assumed(reqs []string, n int) []string {
 }
 
 type translator struct {
-	prog  map[string]*ast.FuncStmt
-	info  *checker.TypeInfo
-	fn    *ast.FuncStmt
-	decls []string
-	defs  []string
+	prog map[string]*ast.FuncStmt
+	// consts are the program's top-level bindings, by name; a name bound twice
+	// is not a constant. constVals holds the ones read so far (a read that
+	// failed is kept as the nil it was), and reading marks the ones being read.
+	consts    map[string]*ast.VarStmt
+	constVals map[string]*val
+	reading   map[string]bool
+	info      *checker.TypeInfo
+	fn        *ast.FuncStmt
+	decls     []string
+	defs      []string
 	// datatypes are the declarations of the list datatypes the script uses,
 	// each after the ones it is built from; declared holds their names.
 	datatypes []string
@@ -330,6 +355,16 @@ type translator struct {
 	expand  bool
 	depth   int
 	reached []string
+
+	// params are the function's own parameters as translated, by position.
+	params []val
+	// measure is the integer parameter the function's self-calls decrease, once
+	// the first one chose it (-1 before); listRec is set once a self-call on the
+	// rest of a list was accepted. A function recurses on one kind of measure
+	// only: two measures that each decrease on their own calls do not make the
+	// pair terminate.
+	measure int
+	listRec bool
 
 	dialect *dialect.Dialect // nil is meow; it words the reasons
 }
@@ -395,22 +430,33 @@ func WithDialect(d *dialect.Dialect) Option {
 // replaced by that function's body.
 func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, d *dialect.Dialect) (*Verification, error) {
 	t := &translator{
-		dialect:  d,
-		expand:   expand,
-		prog:     map[string]*ast.FuncStmt{},
-		info:     info,
-		fn:       fn,
-		pc:       "true",
-		assume:   -1,
-		names:    map[string]int{},
-		applied:  map[string]string{},
-		used:     map[string]bool{"result": true},
-		active:   map[string]bool{},
-		declared: map[string]bool{},
+		measure:   -1,
+		dialect:   d,
+		expand:    expand,
+		prog:      map[string]*ast.FuncStmt{},
+		consts:    map[string]*ast.VarStmt{},
+		constVals: map[string]*val{},
+		reading:   map[string]bool{},
+		info:      info,
+		fn:        fn,
+		pc:        "true",
+		assume:    -1,
+		names:     map[string]int{},
+		applied:   map[string]string{},
+		used:      map[string]bool{"result": true},
+		active:    map[string]bool{},
+		declared:  map[string]bool{},
 	}
 	for _, s := range prog.Stmts {
-		if f, ok := s.(*ast.FuncStmt); ok {
-			t.prog[f.Name] = f
+		switch s := s.(type) {
+		case *ast.FuncStmt:
+			t.prog[s.Name] = s
+		case *ast.VarStmt:
+			if _, dup := t.consts[s.Name]; dup {
+				t.consts[s.Name] = nil
+			} else {
+				t.consts[s.Name] = s
+			}
 		}
 	}
 	v, err := t.translate()
@@ -485,6 +531,8 @@ func (t *translator) need(s sort) {
 		for _, e := range s.elems {
 			t.need(e)
 		}
+	case s.data != nil:
+		t.needData(s)
 	}
 }
 
@@ -601,6 +649,7 @@ func (t *translator) translate() (*Verification, error) {
 		pv := t.param(p.Name, name, s, nil, &v.Params)
 		pv.param = p.Name
 		env[p.Name] = pv
+		t.params = append(t.params, pv)
 	}
 
 	// The clauses are read first, in the scope of the parameters alone.
@@ -687,6 +736,9 @@ func readAs(s sort) Param {
 	if s.isList() {
 		el := readAs(*s.elem)
 		p.Elem = &el
+	}
+	if s.data != nil {
+		p.Bits, p.Data = 0, readData(s)
 	}
 	return p
 }
@@ -998,7 +1050,10 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.Ident:
 		v, ok := env[e.Name]
 		if !ok {
-			return val{}, unsup("the name %s is not a parameter or a local (%s)", e.Name, "a constant or a function value is not supported")
+			if cv, found, err := t.ident(e, hint); found || err != nil {
+				return cv, err
+			}
+			return t.constant(e.Name)
 		}
 		return v, nil
 	case *ast.UnaryExpr:
@@ -1028,7 +1083,7 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.BinaryExpr:
 		return t.binary(e, env, hint)
 	case *ast.CallExpr:
-		return t.call(e, e, env)
+		return t.call(e, e, env, hint)
 	case *ast.PipeExpr:
 		return t.pipe(e, env)
 	case *ast.MatchExpr:
@@ -1054,6 +1109,10 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return out, nil
 	case *ast.ListLit:
 		return t.list(e, env, hint)
+	case *ast.MemberExpr:
+		return t.member(e, env)
+	case *ast.UpdateExpr:
+		return t.update(e, env, hint)
 	case *ast.FloatLit:
 		return val{}, unsup("it uses a float")
 	case *ast.StringLit:
@@ -1068,6 +1127,164 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return t.valueBlock(e.Stmts, env, hint)
 	}
 	return val{}, notSupported(e)
+}
+
+// constant translates a top-level binding the name stands for, as a definition
+// with no parameters. Only a constant expression is: literals, and arithmetic,
+// comparison and boolean operators over other such bindings. A binding whose
+// value calls a function, or whose computation can overflow or divide by zero
+// (it would end the program before it started), is not read, and the name is
+// reported as not supported.
+func (t *translator) constant(name string) (val, error) {
+	if v, done := t.constVals[name]; done {
+		if v == nil {
+			return val{}, t.notConstant(name)
+		}
+		return *v, nil
+	}
+	decl := t.consts[name]
+	if decl == nil || decl.Name == "_" || t.reading[name] {
+		return val{}, t.notConstant(name)
+	}
+	t.reading[name] = true
+	defer func() { t.reading[name] = false }()
+
+	// The value is read apart from the function being translated: on no path,
+	// in no clause, and it must add no obligation and no fact.
+	pc, assume, inContract := t.pc, t.assume, t.inContract
+	pendings, reached := len(t.pendings), len(t.reached)
+	t.pc, t.assume, t.inContract = "true", -1, false
+	v, err := t.expr(decl.Value, scope{}, nil)
+	t.pc, t.assume, t.inContract = pc, assume, inContract
+	// The obligations the arithmetic added, and the facts it assumed, are
+	// dropped once the value is known to be computed without a failure.
+	_, clean := t.constValue(decl.Value)
+	clean = clean && err == nil
+	t.pendings, t.reached = t.pendings[:pendings], t.reached[:reached]
+	if !clean {
+		t.constVals[name] = nil
+		var u *unsupported
+		if err != nil && !errors.As(err, &u) {
+			return val{}, err
+		}
+		return val{}, t.notConstant(name)
+	}
+	d := t.define(name, v)
+	t.constVals[name] = &d
+	return d, nil
+}
+
+func (t *translator) notConstant(name string) error {
+	return unsup("the name %s is not a parameter or a local (a top-level binding is read only when it is a constant: a literal, or arithmetic over other such bindings, with no call and no overflow)", name)
+}
+
+// constValue computes a constant expression the way a run does and reports
+// whether it got a value: a number is checked against the range of its type at
+// every operation, so a computation that would overflow or divide by zero is
+// not a value (the program would end before it started). It is what lets the
+// obligations the translation made for the arithmetic be dropped: they cannot
+// fail. The value is a *big.Int or a bool.
+func (t *translator) constValue(e ast.Expr) (any, bool) {
+	inRange := func(n *big.Int) bool {
+		s := t.litSort(e, nil)
+		if s.signed {
+			lim := new(big.Int).Lsh(big.NewInt(1), uint(s.bits-1))
+			return n.Cmp(new(big.Int).Neg(lim)) >= 0 && n.Cmp(lim) < 0
+		}
+		return n.Sign() >= 0 && n.Cmp(new(big.Int).Lsh(big.NewInt(1), uint(s.bits))) < 0
+	}
+	switch e := e.(type) {
+	case *ast.IntLit:
+		return big.NewInt(e.Value), true
+	case *ast.UIntLit:
+		return new(big.Int).SetUint64(e.Value), true
+	case *ast.BoolLit:
+		return e.Value, true
+	case *ast.Ident:
+		decl := t.consts[e.Name]
+		if decl == nil || t.reading[e.Name] {
+			return nil, false
+		}
+		t.reading[e.Name] = true
+		defer func() { t.reading[e.Name] = false }()
+		return t.constValue(decl.Value)
+	case *ast.UnaryExpr:
+		x, ok := t.constValue(e.Right)
+		if !ok {
+			return nil, false
+		}
+		switch x := x.(type) {
+		case bool:
+			return !x, e.Op == token.NOT
+		case *big.Int:
+			n := new(big.Int).Neg(x)
+			return n, e.Op == token.MINUS && inRange(n)
+		}
+	case *ast.BinaryExpr:
+		l, ok := t.constValue(e.Left)
+		if !ok {
+			return nil, false
+		}
+		r, ok := t.constValue(e.Right)
+		if !ok {
+			return nil, false
+		}
+		if lb, ok := l.(bool); ok {
+			rb, ok := r.(bool)
+			switch {
+			case !ok:
+			case e.Op == token.AND:
+				return lb && rb, true
+			case e.Op == token.OR:
+				return lb || rb, true
+			case e.Op == token.EQ:
+				return lb == rb, true
+			case e.Op == token.NEQ:
+				return lb != rb, true
+			}
+			return nil, false
+		}
+		x, ok1 := l.(*big.Int)
+		y, ok2 := r.(*big.Int)
+		if !ok1 || !ok2 {
+			return nil, false
+		}
+		c := x.Cmp(y)
+		var n *big.Int
+		switch e.Op {
+		case token.EQ:
+			return c == 0, true
+		case token.NEQ:
+			return c != 0, true
+		case token.LT:
+			return c < 0, true
+		case token.LTE:
+			return c <= 0, true
+		case token.GT:
+			return c > 0, true
+		case token.GTE:
+			return c >= 0, true
+		case token.PLUS:
+			n = new(big.Int).Add(x, y)
+		case token.MINUS:
+			n = new(big.Int).Sub(x, y)
+		case token.STAR:
+			n = new(big.Int).Mul(x, y)
+		case token.SLASH, token.PERCENT:
+			if y.Sign() == 0 {
+				return nil, false
+			}
+			if e.Op == token.SLASH {
+				n = new(big.Int).Quo(x, y)
+			} else {
+				n = new(big.Int).Rem(x, y)
+			}
+		default:
+			return nil, false
+		}
+		return n, inRange(n)
+	}
+	return nil, false
 }
 
 // notSupported says that an expression is not translated, writing it out when
@@ -1297,7 +1514,7 @@ func (t *translator) noOverflow(e ast.Expr, over string) {
 // shorter list: the rest a list pattern took at least one element off the
 // parameter in the same position. Assuming the contract of such a call is the
 // step of an induction on the length of that list.
-func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, error) {
+func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort) (val, error) {
 	id, ok := e.Fn.(*ast.Ident)
 	if !ok {
 		if _, unwritten := unwrittenKind(e.Fn); unwritten {
@@ -1309,6 +1526,9 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 	}
 	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.length(e, shown, env)
+	}
+	if v, built, err := t.construct(e, id, shown, env, hint); built || err != nil {
+		return v, err
 	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
@@ -1342,8 +1562,15 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 	if self && t.depth > 0 {
 		return val{}, unsup("it and %s call each other", callee.Name)
 	}
-	if self && !shorter(callee, args) {
-		return val{}, unsup("it calls itself (recursion) on something other than the rest of a list it takes apart")
+	if self {
+		if shorter(callee, args) {
+			if t.measure >= 0 {
+				return val{}, unsup("it calls itself (recursion) on a list and on an integer, and a proof by induction has one measure")
+			}
+			t.listRec = true
+		} else if err := t.decreasing(shown, args); err != nil {
+			return val{}, err
+		}
 	}
 
 	cenv := scope{}
@@ -1447,6 +1674,169 @@ func (t *translator) apply(base string, args []val, ret sort) val {
 	return val{term: fmt.Sprintf("(%s %s)", name, strings.Join(terms, " ")), sort: ret}
 }
 
+// bound is a lower bound a requires clause gives a parameter: the least value
+// it can have, as a bit vector literal, and how the clause wrote it.
+type bound struct{ term, text string }
+
+// bounds finds, for each parameter of fn that is an integer, the lower bound
+// its requires clauses give: a clause (or a conjunct of one) of the form
+// `p >= c`, `p > c`, `c <= p` or `c < p` with a literal c, the first one for
+// the parameter. An unsigned parameter with no such clause is bounded by 0. A
+// parameter with no bound has the zero bound.
+func bounds(fn *ast.FuncStmt, sorts []sort) []bound {
+	out := make([]bound, len(fn.Params))
+	for i, s := range sorts {
+		if !s.isBool && s.scalar() && !s.signed {
+			out[i] = bound{bvLit(0, s), ">= 0"}
+		}
+	}
+	explicit := make([]bool, len(out))
+	var visit func(e ast.Expr)
+	visit = func(e ast.Expr) {
+		b, ok := e.(*ast.BinaryExpr)
+		if !ok {
+			return
+		}
+		if b.Op == token.AND {
+			visit(b.Left)
+			visit(b.Right)
+			return
+		}
+		name, lit, strict := lowerBound(b)
+		if name == "" {
+			return
+		}
+		for i, p := range fn.Params {
+			s := sorts[i]
+			if p.Name != name || explicit[i] || s.isBool || !s.scalar() {
+				continue
+			}
+			if v, ok := literalBound(lit, s, strict); ok {
+				text := ">= "
+				if strict {
+					text = "> "
+				}
+				out[i], explicit[i] = bound{v, text + ast.ExprString(lit)}, true
+			}
+		}
+	}
+	for _, r := range fn.Requires {
+		visit(r)
+	}
+	return out
+}
+
+// lowerBound reads `p >= c`, `p > c`, `c <= p` and `c < p`: the parameter's
+// name, the literal and whether the bound is strict.
+func lowerBound(b *ast.BinaryExpr) (name string, lit ast.Expr, strict bool) {
+	switch b.Op {
+	case token.GTE, token.GT:
+		if id, ok := b.Left.(*ast.Ident); ok {
+			return id.Name, b.Right, b.Op == token.GT
+		}
+	case token.LTE, token.LT:
+		if id, ok := b.Right.(*ast.Ident); ok {
+			return id.Name, b.Left, b.Op == token.LT
+		}
+	}
+	return "", nil, false
+}
+
+// literalBound is the bit vector literal that is the least value a parameter of
+// sort s can have given `p >= lit`, or `p > lit` when strict; false when lit is
+// not an integer literal or the bound would not fit.
+func literalBound(lit ast.Expr, s sort, strict bool) (string, bool) {
+	var v int64
+	switch l := lit.(type) {
+	case *ast.IntLit:
+		if !s.signed {
+			return "", false
+		}
+		v = l.Value
+	case *ast.UnaryExpr:
+		n, ok := l.Right.(*ast.IntLit)
+		if !ok || l.Op != token.MINUS || !s.signed || n.Value == math.MinInt64 {
+			return "", false
+		}
+		v = -n.Value
+	case *ast.UIntLit:
+		if s.signed {
+			return "", false
+		}
+		if strict {
+			if l.Value == math.MaxUint64 {
+				return "", false
+			}
+			return bvLit(int64(l.Value+1), s), true
+		}
+		return bvLit(int64(l.Value), s), true
+	default:
+		return "", false
+	}
+	if strict {
+		if v == math.MaxInt64 {
+			return "", false
+		}
+		v++
+	}
+	return bvLit(v, s), true
+}
+
+// decreasing accepts a call of the function on itself that is not on the rest
+// of a list when an integer parameter with a lower bound is passed a smaller
+// value: the argument a' satisfies bound <= a' < a on the path to the call, as
+// bit vectors, so a - bound is a natural number that falls at every call. That
+// is an obligation like any other, proved by the solver, not read off the
+// source, and a subtraction that would wrap is ruled out by it (a' < a). The
+// call is then replaced by the function's own contract, the step of an
+// induction on that measure.
+//
+// The measure is one parameter for the whole function: the first one with a
+// bound whose argument at the first such call is not itself. Another call that
+// does not decrease it fails its obligation.
+func (t *translator) decreasing(shown ast.Expr, args []val) error {
+	refuse := unsup("it calls itself (recursion) on something other than the rest of a list it takes apart or an integer that decreases from a lower bound")
+	if t.inContract || t.listRec || len(t.params) != len(args) {
+		return refuse
+	}
+	if t.measure < 0 {
+		for i, b := range bounds(t.fn, paramSorts(t.params)) {
+			if b.term != "" && args[i].term != t.params[i].term {
+				t.measure = i
+				break
+			}
+		}
+		if t.measure < 0 {
+			return refuse
+		}
+	}
+	i := t.measure
+	s := t.params[i].sort
+	lo := bounds(t.fn, paramSorts(t.params))[i]
+	pick := func(signed, unsigned string) string {
+		if s.signed {
+			return signed
+		}
+		return unsigned
+	}
+	a, next := t.params[i].term, args[i].term
+	ok := fmt.Sprintf("(and (%s %s %s) (%s %s %s))", pick("bvsle", "bvule"), lo.term, next, pick("bvslt", "bvult"), next, a)
+	t.pendings = append(t.pendings, pending{
+		kind: "decrease", desc: fmt.Sprintf("the call %s decreases %s and stays %s", ast.ExprString(shown), t.fn.Params[i].Name, lo.text),
+		goal:   and(t.pc, fmt.Sprintf("(not %s)", ok)),
+		assume: t.assume, reached: len(t.reached),
+	})
+	return nil
+}
+
+func paramSorts(vs []val) []sort {
+	out := make([]sort, len(vs))
+	for i, v := range vs {
+		out[i] = v.sort
+	}
+	return out
+}
+
 // pipe translates `a |> f` as the call f(a) and `a |> f(b, c)` as f(a, b, c),
 // the value on the left taking the first place, as codegen and the interpreter
 // have it. It goes through call, so a callee's contract, len, recursion and the
@@ -1459,7 +1849,7 @@ func (t *translator) pipe(e *ast.PipeExpr, env scope) (val, error) {
 		fn, rest = c.Fn, c.Args
 	}
 	args := append([]ast.Expr{e.Left}, rest...)
-	return t.call(&ast.CallExpr{Token: e.Token, Fn: fn, Args: args}, e, env)
+	return t.call(&ast.CallExpr{Token: e.Token, Fn: fn, Args: args}, e, env, nil)
 }
 
 // maxLen is the longest list the translation allows, 2^62 elements: a list of
@@ -1632,6 +2022,8 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 			binds = append(binds, bs...)
 		}
 		return and(conds...), binds, nil
+	case *ast.ConstructorPattern:
+		return t.ctorPattern(p, v, env)
 	case *ast.ListPattern:
 		if !v.sort.isList() {
 			return "", nil, unsup("a list pattern does not fit what is matched")
