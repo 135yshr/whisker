@@ -71,6 +71,12 @@ type Verification struct {
 	// stands in for a call of itself on the rest of a list, is not one of them:
 	// it is what is being proved.
 	Calls []string
+	// Group names the other functions of a group of mutually recursive ones
+	// proved together (see TranslateGroup) that this function calls. Their
+	// contracts stand in for the calls, as the function's own does for a
+	// self-call, so the function is proved only if the whole group is; they
+	// are not in Calls, which are the functions proved on their own.
+	Group []string
 	// Obligations are the questions, each a complete SMT-LIB script. The
 	// function's contract holds when every one of them is unsatisfiable.
 	Obligations []Obligation
@@ -418,6 +424,15 @@ type translator struct {
 	measure int
 	listRec bool
 
+	// group holds the names of the functions proved together with fn, fn
+	// included, when it is one of a group of mutually recursive functions; a
+	// call of any of them, in the body, must decrease the measure, which is
+	// then the parameter at position measure of every one of them. groupCalls
+	// lists the other members called; inBody is set while the body is read.
+	group      map[string]bool
+	groupCalls []string
+	inBody     bool
+
 	dialect *dialect.Dialect // nil is meow; it words the reasons
 }
 
@@ -464,7 +479,54 @@ func Translate(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, opts
 	for _, opt := range opts {
 		opt(&o)
 	}
-	return translateFunc(prog, info, fn, false, o.dialect)
+	return translateFunc(prog, info, fn, false, o.dialect, nil, -1)
+}
+
+// TranslateGroup translates the functions of a group of mutually recursive ones
+// (a strongly connected component of the call graph), to be proved together by
+// induction on a measure they share: the parameter at one position, an integer
+// with a lower bound in each member's requires, or a list. A call of any member
+// from the body of a member is replaced by the callee's contract, as a call of
+// itself is, and has an obligation that the argument at that position falls
+// (an integer decreases and stays at or above the caller's bound; a list is the
+// rest a list pattern took an element off). The group is proved only when every
+// obligation of every member is; the caller must see to that. It returns an
+// *Unsupported when no position works for all the members.
+func TranslateGroup(prog *ast.Program, info *checker.TypeInfo, fns []*ast.FuncStmt, opts ...Option) ([]*Verification, error) {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if len(fns) == 0 {
+		return nil, nil
+	}
+	names := map[string]bool{}
+	for _, fn := range fns {
+		names[fn.Name] = true
+	}
+	var firstErr error
+	for pos := 0; pos < len(fns[0].Params); pos++ {
+		var out []*Verification
+		var failed error
+		for _, fn := range fns {
+			v, err := translateFunc(prog, info, fn, false, o.dialect, names, pos)
+			if err != nil {
+				failed = err
+				break
+			}
+			out = append(out, v)
+		}
+		if failed == nil {
+			return out, nil
+		}
+		if firstErr == nil {
+			firstErr = failed
+		}
+	}
+	if firstErr == nil {
+		firstErr = &Unsupported{Func: fns[0].Name, Reason: "the functions that call each other have no parameter to recurse on"}
+	}
+	return nil, firstErr
 }
 
 type options struct{ dialect *dialect.Dialect }
@@ -480,17 +542,18 @@ func WithDialect(d *dialect.Dialect) Option {
 
 // translateFunc is Translate, optionally with every call of another function
 // replaced by that function's body.
-func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, d *dialect.Dialect) (*Verification, error) {
-	return translateUnfolding(prog, info, fn, expand, 0, d)
+func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, d *dialect.Dialect, group map[string]bool, measure int) (*Verification, error) {
+	return translateUnfolding(prog, info, fn, expand, 0, d, group, measure)
 }
 
 // translateUnfolding is translateFunc with a recursive callee opened inside
 // itself unfold times when callees are expanded.
-func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, d *dialect.Dialect) (*Verification, error) {
+func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, d *dialect.Dialect, group map[string]bool, measure int) (*Verification, error) {
 	t := &translator{
 		unfold:    unfold,
 		bodies:    map[string]int{},
-		measure:   -1,
+		measure:   measure,
+		group:     group,
 		dialect:   d,
 		expand:    expand,
 		prog:      map[string]*ast.FuncStmt{},
@@ -742,7 +805,7 @@ func (t *translator) translate() (*Verification, error) {
 	t.retSort = ret
 
 	v := &Verification{Func: fn.Name}
-	defer func() { v.Calls = t.calls }()
+	defer func() { v.Calls, v.Group = t.calls, t.groupCalls }()
 	env := scope{}
 	for i, p := range fn.Params {
 		if fty, ok := types.Unwrap(ft.Params[i]).(types.FuncType); ok {
@@ -785,7 +848,9 @@ func (t *translator) translate() (*Verification, error) {
 	}
 	t.assume = -1
 
+	t.inBody = true
 	body, err := t.block(fn.Body, env, nil)
+	t.inBody = false
 	if err != nil {
 		return nil, err
 	}
@@ -1748,11 +1813,19 @@ func paramRefusal(callee, param string, ty types.Type, why string) error {
 // proved here, and its ensures taken of what it returns (or its body stood in
 // for it, see confirm.go).
 func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown ast.Expr) (val, error) {
-	self := callee == t.fn
+	inGroup := t.group[callee.Name]
+	self := callee == t.fn || inGroup
 	if self && t.depth > 0 {
 		return val{}, unsup("it and %s call each other", callee.Name)
 	}
-	if self {
+	if inGroup {
+		if err := t.groupDecreasing(shown, callee, args); err != nil {
+			return val{}, err
+		}
+		if callee != t.fn && !contains(t.groupCalls, callee.Name) {
+			t.groupCalls = append(t.groupCalls, callee.Name)
+		}
+	} else if self {
 		if shorter(callee, args) {
 			if t.measure >= 0 {
 				return val{}, unsup("it calls itself (recursion) on a list and on an integer, and a proof by induction has one measure")
@@ -2013,6 +2086,50 @@ func (t *translator) decreasing(shown ast.Expr, args []val) error {
 	i := t.measure
 	s := t.params[i].sort
 	lo := bounds(t.fn, paramSorts(t.params))[i]
+	pick := func(signed, unsigned string) string {
+		if s.signed {
+			return signed
+		}
+		return unsigned
+	}
+	a, next := t.params[i].term, args[i].term
+	ok := fmt.Sprintf("(and (%s %s %s) (%s %s %s))", pick("bvsle", "bvule"), lo.term, next, pick("bvslt", "bvult"), next, a)
+	t.pendings = append(t.pendings, pending{
+		kind: "decrease", desc: fmt.Sprintf("the call %s decreases %s and stays %s", ast.ExprString(shown), t.fn.Params[i].Name, lo.text),
+		goal:   and(t.pc, fmt.Sprintf("(not %s)", ok)),
+		assume: t.assume, reached: len(t.reached),
+	})
+	return nil
+}
+
+// groupDecreasing accepts a call, in the body of a member of a group, of a
+// member of the group (itself included) when the argument at the group's
+// measure position falls. For an integer it is an obligation, as in decreasing,
+// with the caller's own bound; for a list it is the rest a list pattern took an
+// element off the caller's parameter at that position.
+func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args []val) error {
+	refuse := unsup("it and %s call each other (recursion), and a call must be on the rest of a list or on an integer that decreases from a lower bound, in the same parameter of every function that calls the others", callee.Name)
+	i := t.measure
+	if !t.inBody || t.inContract || i < 0 || i >= len(args) || len(t.params) != len(args) {
+		return refuse
+	}
+	s := t.params[i].sort
+	if !s.equal(args[i].sort) {
+		return refuse
+	}
+	if s.isList() {
+		if args[i].suffixOf != t.fn.Params[i].Name {
+			return refuse
+		}
+		return nil
+	}
+	if s.isBool || !s.scalar() {
+		return refuse
+	}
+	lo := bounds(t.fn, paramSorts(t.params))[i]
+	if lo.term == "" {
+		return refuse
+	}
 	pick := func(signed, unsigned string) string {
 		if s.signed {
 			return signed
