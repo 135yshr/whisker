@@ -1,0 +1,77 @@
+// The facts are read from text, which the solver does not prove, so they are
+// tested here. The policy (decide) is proved by whisker check.
+
+fn testAreas() {
+  assertEq(areaOf("pkg/verify/adt.go"), Source, "compiler source")
+  assertEq(areaOf("docs/spec.md"), Source, "a language document")
+  assertEq(areaOf("content/doc/_index.md"), Source, "the docs index is written by hand")
+  assertEq(areaOf("examples/hello.wsk"), Source, "an example")
+  assertEq(areaOf("content/doc/spec.md"), Generated, "synced by scripts/sync-docs.sh")
+  assertEq(areaOf("pkg/token/tokentype_string.go"), Generated, "written by stringer")
+  assertEq(areaOf("testdata/whisker/alias.golden"), Generated, "written by -update")
+  assertEq(areaOf("static/playground/whisker.wasm"), Generated, "built by scripts/build-wasm.sh")
+  assertEq(areaOf("go.mod"), Dependencies, "go.mod")
+  assertEq(areaOf("go.sum"), Dependencies, "go.sum")
+  assertEq(areaOf(".github/workflows/ci.yml"), Release, "a workflow")
+  assertEq(areaOf(".goreleaser.yaml"), Release, "the release configuration")
+  assertEq(areaOf(".releaserc.json"), Release, "semantic-release")
+  assertEq(areaOf(".claude/guardrail/guard.wsk"), Guardrail, "the guardrail")
+  assertEq(areaOf(".claude/hooks/guard.sh"), Guardrail, "the hook")
+  assertEq(areaOf(".claude/settings.json"), Guardrail, "the hook settings")
+  assertEq(areaOf(".github/workflows/guardrail.yml"), Guardrail, "the guardrail's CI")
+  assertEq(areaOf(".env"), Secret, ".env")
+  assertEq(areaOf("deploy/.env.production"), Secret, ".env.production")
+  assertEq(areaOf("certs/server.pem"), Secret, "a certificate")
+  assertEq(areaOf(""), Outside, "a path outside the root")
+  assertEq(areaOf("../meow/CLAUDE.md"), Outside, "a sibling repository")
+}
+
+fn testAWorktreeIsTheRepository() {
+  assertEq(areaOf(".claude/worktrees/fix-1/pkg/verify/adt.go"), Source, "source in a worktree")
+  assertEq(areaOf(".claude/worktrees/fix-1/go.mod"), Dependencies, "go.mod in a worktree")
+  assertEq(areaOf(".claude/worktrees/fix-1/.claude/guardrail/guard.wsk"), Guardrail, "the guardrail in a worktree")
+  assertEq(areaOf(".claude/worktrees/fix-1"), Outside, "the worktree itself")
+}
+
+fn testCommands() {
+  assertEq(commandOf("go test ./..."), Plain, "a test run")
+  assertEq(commandOf("git push -u origin claude/fix-1"), Plain, "a push to a branch")
+  assertEq(commandOf("git status && git diff"), Plain, "reading the tree")
+  assertEq(commandOf("git push --force origin claude/fix-1"), ForcePush, "--force")
+  assertEq(commandOf("git push --force-with-lease"), ForcePush, "--force-with-lease")
+  assertEq(commandOf("git push -f"), ForcePush, "-f")
+  assertEq(commandOf("cd x && git push -uf origin b"), ForcePush, "-uf after cd")
+  assertEq(commandOf("git push origin +claude/fix-1"), ForcePush, "a +refspec")
+  assertEq(commandOf("git push origin main"), PushToMain, "main")
+  assertEq(commandOf("git push origin HEAD:main"), PushToMain, "HEAD:main")
+  assertEq(commandOf("git push origin HEAD:refs/heads/master"), PushToMain, "refs/heads/master")
+  assertEq(commandOf("git push origin claude/maintenance"), Plain, "a branch whose name starts with main")
+  assertEq(commandOf("git commit --no-verify -m x"), SkipHooks, "--no-verify")
+  assertEq(commandOf("git reset --hard origin/main"), RewriteHistory, "reset --hard")
+  assertEq(commandOf("git commit --amend --no-edit"), RewriteHistory, "--amend")
+  assertEq(commandOf("git rebase origin/main"), RewriteHistory, "rebase")
+  assertEq(commandOf("rm -rf dist"), DeleteTree, "rm -rf")
+  assertEq(commandOf("git clean -fd"), DeleteTree, "git clean")
+  assertEq(commandOf("go get golang.org/x/text"), AddDependency, "go get")
+  assertEq(commandOf("gh pr merge 12 --squash"), Publish, "gh pr merge")
+  assertEq(commandOf("gh api -X PUT repos/o/r/pulls/12/merge"), Publish, "the merge API")
+  assertEq(commandOf("git push --tags"), Publish, "pushing tags")
+}
+
+fn testActions() {
+  root := "/home/me/whisker-site"
+  assertEq(actionOf("Edit", root + "/pkg/a.go", "", root), Some(Write(Source)), "an edit in the repository")
+  assertEq(actionOf("Write", root + "/go.mod", "", root), Some(Write(Dependencies)), "go.mod")
+  assertEq(actionOf("Write", "/etc/passwd", "", root), Some(Write(Outside)), "an absolute path elsewhere")
+  assertEq(actionOf("Edit", "/home/me/whisker-site-old/a.go", "", root), Some(Write(Outside)), "a directory that only starts like the root")
+  assertEq(actionOf("Bash", "", "git push -f", root), Some(Run(ForcePush)), "a command")
+  assertEq(actionOf("Read", root + "/go.mod", "", root), None, "reading is not guarded")
+}
+
+fn exampleThePolicy() {
+  print(decide(Write(Source)), decide(Write(Guardrail)), decide(Write(Generated)))
+  print(decide(Run(Plain)), decide(Run(Publish)), decide(Run(ForcePush)))
+  // Output:
+  // Allow Ask Deny
+  // Allow Ask Deny
+}

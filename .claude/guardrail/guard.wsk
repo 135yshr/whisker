@@ -1,0 +1,282 @@
+// The guardrail for an AI agent working on this repository.
+//
+// Claude Code runs it before each Edit, Write, MultiEdit, NotebookEdit and Bash
+// call (.claude/settings.json, .claude/hooks/guard.sh). It has three layers, as
+// docs/guardrails.md describes:
+//
+//   - The policy: decide, a pure function whose ensures clauses are the rules a
+//     person reviews. whisker check proves them for every action.
+//   - The facts: areaOf and commandOf say what a tool call touches. They are
+//     pure but read text, so they are tested (guard_test.wsk), not proved.
+//   - The hook: an effect fn that reads the tool call and answers Claude Code.
+//
+// The guardrail never allows more than Claude Code's own permissions do: Allow
+// means it has no objection, and the call goes on to the usual permission check.
+
+import go "os"
+import go "io"
+import go "encoding/json"
+
+// Where a write lands.
+type Area struct {
+  Source        // code, tests, documents and site content
+  Generated     // what a tool writes: regenerate it instead
+  Dependencies  // go.mod and go.sum: the runtime takes no third-party module
+  Release       // CI, release and deploy configuration
+  Guardrail     // this guardrail and the hook that runs it
+  Secret        // keys, tokens and .env files
+  Outside       // anywhere outside the repository
+}
+
+// What a shell command does, by its most dangerous part.
+type Command struct {
+  Plain           // nothing below
+  ForcePush       // git push --force, -f or a +refspec
+  PushToMain      // a push to main or master
+  SkipHooks       // --no-verify
+  RewriteHistory  // reset --hard, rebase, commit --amend, filter-branch
+  DeleteTree      // rm -r, git clean -f
+  AddDependency   // go get, go mod edit -require
+  Publish         // merging a pull request, a release, pushing tags
+}
+
+type Action struct {
+  Write(area Area)
+  Run(command Command)
+}
+
+type Verdict struct {
+  Allow  // no objection: Claude Code's own permissions decide
+  Ask    // a person decides
+  Deny   // refused, with the reason given to the agent
+}
+
+// The policy. Each ensures clause is a rule; whisker check proves that decide
+// keeps every one of them, for every action.
+fn decide(a Action) Verdict
+  // Only ordinary source and ordinary commands go through without a person.
+  ensures result != Allow || a == Write(Source) || a == Run(Plain)
+  // Never: these are refused outright.
+  ensures a != Write(Generated) || result == Deny
+  ensures a != Write(Secret) || result == Deny
+  ensures a != Write(Outside) || result == Deny
+  ensures a != Run(ForcePush) || result == Deny
+  ensures a != Run(PushToMain) || result == Deny
+  ensures a != Run(SkipHooks) || result == Deny
+  // A person decides: the guardrail itself, dependencies, releases, and what
+  // cannot be undone.
+  ensures a != Write(Guardrail) || result == Ask
+  ensures a != Write(Dependencies) || result == Ask
+  ensures a != Write(Release) || result == Ask
+  ensures a != Run(AddDependency) || result == Ask
+  ensures a != Run(RewriteHistory) || result == Ask
+  ensures a != Run(DeleteTree) || result == Ask
+  ensures a != Run(Publish) || result == Ask
+{
+  match a {
+    Write(area) => match area {
+      Source => Allow,
+      Guardrail => Ask,
+      Dependencies => Ask,
+      Release => Ask,
+      _ => Deny,
+    },
+    Run(command) => match command {
+      Plain => Allow,
+      AddDependency => Ask,
+      RewriteHistory => Ask,
+      DeleteTree => Ask,
+      Publish => Ask,
+      _ => Deny,
+    },
+  }
+}
+
+// What the agent and the person are told.
+fn reasonOf(a Action) String {
+  match a {
+    Write(area) => match area {
+      Source => "",
+      Generated => "this file is generated: change its source and regenerate it (make generate, make test-update, scripts/sync-docs.sh)",
+      Dependencies => "go.mod and go.sum: the runtime takes no third-party module, so a person decides",
+      Release => "CI and release configuration: a person decides",
+      Guardrail => "the guardrail itself: a person decides",
+      Secret => "a file that holds keys or tokens is not written",
+      Outside => "outside the repository",
+    },
+    Run(command) => match command {
+      Plain => "",
+      ForcePush => "force-pushing is never done here",
+      PushToMain => "main is changed only through a pull request",
+      SkipHooks => "the hooks are not skipped",
+      RewriteHistory => "this rewrites history: a person decides",
+      DeleteTree => "this deletes a tree of files: a person decides",
+      AddDependency => "this adds a dependency: the runtime takes no third-party module, so a person decides",
+      Publish => "this merges or releases: a person decides",
+    },
+  }
+}
+
+fn startsWith(s String, prefix String) Bool { indexOf(s, prefix) == 0 }
+
+fn endsWith(s String, suffix String) Bool {
+  len(s) >= len(suffix) && slice(s, len(s) - len(suffix), len(s)) == suffix
+}
+
+// A path inside a worktree under .claude/worktrees is read as the same path in
+// the repository.
+fn inRepo(rel String) String {
+  if startsWith(rel, ".claude/worktrees/") {
+    rest := slice(rel, len(".claude/worktrees/"), len(rel))
+    at := indexOf(rest, "/")
+    if at < 0 { "" } else { slice(rest, at + 1, len(rest)) }
+  } else {
+    rel
+  }
+}
+
+// The area of a path relative to the repository root.
+fn areaOf(rel String) Area {
+  p := inRepo(rel)
+  name := match split(p, "/") |> reverse {
+    [last, ..rest] => last,
+    [] => "",
+  }
+  if p == "" || startsWith(p, "../") || startsWith(p, "/") {
+    Outside
+  } else if name == ".env" || startsWith(name, ".env.") || endsWith(name, ".pem") || endsWith(name, ".key") || contains(name, "credentials") {
+    Secret
+  } else if startsWith(p, ".claude/guardrail/") || startsWith(p, ".claude/hooks/") || p == ".claude/settings.json" || p == ".github/workflows/guardrail.yml" {
+    Guardrail
+  } else if p == "go.mod" || p == "go.sum" {
+    Dependencies
+  } else if startsWith(p, ".github/") || p == ".goreleaser.yaml" || p == ".releaserc.json" {
+    Release
+  } else if endsWith(p, "_string.go") || endsWith(p, ".golden") || startsWith(p, "static/playground/") || startsWith(p, "public/") || startsWith(p, "resources/_gen/") || startsWith(p, "dist/") || p == "content/doc/spec.md" || p == "content/doc/reference.md" || p == "content/doc/stdlib.md" || p == "content/doc/guardrails.md" {
+    Generated
+  } else {
+    Source
+  }
+}
+
+// Whether a word of the command names main or master as a branch to push to.
+// A refspec is read by what follows its last ":".
+fn namesMain(word String) Bool {
+  target := match split(word, ":") |> reverse {
+    [last, ..rest] => last,
+    [] => "",
+  }
+  target == "main" || target == "master" || target == "refs/heads/main" || target == "refs/heads/master"
+}
+
+fn isForce(word String) Bool {
+  word == "-f" || startsWith(word, "--force") || (startsWith(word, "+") && len(word) > 1) || (startsWith(word, "-") && !startsWith(word, "--") && contains(word, "f") && len(word) <= 4)
+}
+
+// What a shell command does, by its most dangerous part. Every part of a
+// command line is read, so `cd x && git push -f` is a force push.
+fn commandOf(cmd String) Command {
+  words := split(replace(replace(replace(cmd, ";", " "), "&&", " "), "|", " "), " ") |> filter(fn(w) { w != "" })
+  pushing := contains(cmd, "git push")
+  if contains(cmd, "--no-verify") {
+    SkipHooks
+  } else if pushing && len(filter(words, isForce)) > 0 {
+    ForcePush
+  } else if pushing && len(filter(words, namesMain)) > 0 {
+    PushToMain
+  } else if contains(cmd, "gh pr merge") || contains(cmd, "gh release") || contains(cmd, "--tags") || (contains(cmd, "gh api") && contains(cmd, "/merge")) || contains(cmd, "merge_pull_request") {
+    Publish
+  } else if contains(cmd, "reset --hard") || contains(cmd, "git rebase") || contains(cmd, "commit --amend") || contains(cmd, "filter-branch") || contains(cmd, "filter-repo") {
+    RewriteHistory
+  } else if contains(cmd, "rm -r") || contains(cmd, "rm -fr") || contains(cmd, "rm -Rf") || contains(cmd, "git clean -f") || contains(cmd, "git clean -df") || contains(cmd, "git clean -xdf") {
+    DeleteTree
+  } else if contains(cmd, "go get ") || contains(cmd, "go mod edit -require") {
+    AddDependency
+  } else {
+    Plain
+  }
+}
+
+// The action a tool call takes, or None for a tool the guardrail does not read.
+fn actionOf(tool String, path String, command String, root String) Option[Action] {
+  if tool == "Bash" {
+    Some(Run(commandOf(command)))
+  } else if tool == "Edit" || tool == "Write" || tool == "MultiEdit" || tool == "NotebookEdit" {
+    rel := if startsWith(path, root + "/") {
+      slice(path, len(root) + 1, len(path))
+    } else if startsWith(path, "/") || root == "" {
+      ""
+    } else {
+      path
+    }
+    Some(Write(areaOf(rel)))
+  } else {
+    None
+  }
+}
+
+// The tool call, as Claude Code sends it on standard input.
+type Call struct {
+  tool String
+  path String
+  command String
+  cwd String
+}
+
+fn orEmpty(o Option[String]) String { unwrapOr(o, "") }
+
+effect fn readCall(text String) Result[Call, String] {
+  input := decodeMap3(
+    fn(path, notebook, command) { (orEmpty(path) + orEmpty(notebook), orEmpty(command)) },
+    optionalField("file_path", asString),
+    optionalField("notebook_path", asString),
+    optionalField("command", asString),
+  )
+  call := decodeMap3(
+    fn(tool, given, cwd) {
+      (p, c) := given
+      Call(tool, p, c, orEmpty(cwd))
+    },
+    field("tool_name", asString),
+    field("tool_input", input),
+    optionalField("cwd", asString),
+  )
+  v := json.unmarshal(text, _)?
+  decode(call, v)
+}
+
+// Claude Code's answer for a verdict: nothing for Allow, so its own
+// permissions decide, and a decision with the reason otherwise.
+effect fn answer(decision String, reason String) String {
+  out := {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": "whisker guardrail: " + reason}}
+  match json.marshal(out) {
+    Ok(text) => text,
+    // An answer that cannot be written is a refusal: it fails closed.
+    Err(why) => "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"whisker guardrail: the answer could not be written\"}}",
+  }
+}
+
+effect fn hook() {
+  text := match io.readAll(os.stdin) { Ok(t) => t, Err(why) => "" }
+  match readCall(text) {
+    // A call the guardrail cannot read is refused: it fails closed.
+    Err(why) => print(answer("deny", "the tool call could not be read: " + why)),
+    Ok(c) => {
+      root := if os.getenv("CLAUDE_PROJECT_DIR") != "" { os.getenv("CLAUDE_PROJECT_DIR") } else { c.cwd }
+      match actionOf(c.tool, c.path, c.command, root) {
+        None => (),
+        Some(a) => match decide(a) {
+          Allow => (),
+          Ask => print(answer("ask", reasonOf(a))),
+          Deny => print(answer("deny", reasonOf(a))),
+        },
+      }
+    },
+  }
+}
+
+// Only `guard hook` reads a tool call, so whisker test can load this file.
+match tail(os.args) {
+  ["hook", ..rest] => hook(),
+  _ => (),
+}
