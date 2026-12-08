@@ -169,6 +169,9 @@ func dataSortOf(d *dialect.Dialect, t types.Type, path []string) (s sort, reason
 			if why == "" && fs.isTuple() {
 				why = "a tuple is not something a field can hold yet"
 			}
+			if why == "" && fs.isDict() {
+				why = fmt.Sprintf("a dict (%s) is not something a field can hold yet", spellType(d, types.Subst(f.Type, subst)))
+			}
 			if why != "" {
 				return sort{}, fmt.Sprintf("the type %s is not supported: its field %s: %s", spellType(d, t), f.Name, why)
 			}

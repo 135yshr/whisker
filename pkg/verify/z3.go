@@ -77,6 +77,21 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 						Detail: "the solver found a violation but did not give a complete input for it"}, nil
 				}
 			}
+			if isFinite, ok := finite(v.Params, model); !ok || !isFinite {
+				// The solver gave a dict a value under every key it does not
+				// name, which no dict has. Asked again for dicts of finitely
+				// many keys, it either finds one that breaks the contract too
+				// or the answer is not known.
+				var again map[string]sexp
+				if ok {
+					again = v.finiteModel(z3, o, timeout)
+				}
+				if again == nil {
+					return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
+						Detail: "the solver found a violation only for a dict that holds a value under every key, which no dict does"}, nil
+				}
+				model = again
+			}
 			if len(v.Calls) > 0 && !v.confirm(z3, o, model, timeout) {
 				// The solver was given what the callees promise, not what they
 				// do, so the input it found may make a callee do something it
@@ -132,4 +147,32 @@ func solve(z3, script string, params []Param, timeout time.Duration) (verdict st
 		return "", nil, fmt.Errorf("Hiss! z3 could not read the script, nya~: %s", strings.TrimSpace(text))
 	}
 	return "unknown", nil, nil
+}
+
+// finiteModel asks again for an input that breaks the obligation with every
+// dict of finitely many keys, and answers its model, or nil when there is none
+// or it is not read.
+func (v *Verification) finiteModel(z3 string, o Obligation, timeout time.Duration) map[string]sexp {
+	verdict, model, err := solve(z3, o.head+finiteTemplate(v.Params, v.dictKeys)+finish("", o.goal), v.Params, timeout)
+	if err != nil || verdict != "sat" {
+		return nil
+	}
+	for _, p := range v.Params {
+		if _, ok := model[p.Sym]; !ok {
+			return nil
+		}
+	}
+	if isFinite, ok := finite(v.Params, model); !ok || !isFinite {
+		return nil
+	}
+	return model
+}
+
+// fixParams asserts that each parameter is the value the model gives it.
+func fixParams(params []Param, model map[string]sexp) string {
+	var fixed strings.Builder
+	for _, p := range params {
+		fmt.Fprintf(&fixed, "(assert (= %s %s))\n", p.Sym, render(valueOf(model, p)))
+	}
+	return fixed.String()
 }

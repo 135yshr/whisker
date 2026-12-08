@@ -130,6 +130,8 @@ func valueOf(model map[string]sexp, p Param) sexp {
 		return v
 	}
 	switch {
+	case p.Dict != nil:
+		return emptyDict(p)
 	case p.Data != nil:
 		return defaultData(p)
 	case p.Elem != nil:
@@ -175,6 +177,9 @@ func unwrapAs(v sexp) sexp {
 func decode(v sexp, p Param) string {
 	if p.Data != nil {
 		return decodeData(v, p)
+	}
+	if p.Dict != nil {
+		return decodeDict(v, p)
 	}
 	v = unwrapAs(v)
 	if p.Elem != nil {

@@ -26,8 +26,8 @@
 // value. A function may call itself on the
 // rest a list pattern took off one of its parameters: that call is replaced by
 // its own contract too, which is a proof by induction on the length of the
-// list. Anything else (other recursion, floats, baskets, a list of
-// tuples) is reported as out of scope, with the reason, and no script is
+// list. A dict is an array of the solver's (see dict.go). Anything else (other recursion, floats, the size
+// of a basket, a list of tuples) is reported as out of scope, with the reason, and no script is
 // produced.
 //
 // A counterexample that rests on the contract of a callee may not be a real
@@ -82,6 +82,8 @@ type Verification struct {
 	prog *ast.Program
 	info *checker.TypeInfo
 	fn   *ast.FuncStmt
+	// dictKeys are the keys the function reads or writes a dict under, as terms.
+	dictKeys []string
 }
 
 // Param is a parameter, or one element of a tuple parameter, and its SMT-LIB
@@ -101,6 +103,8 @@ type Param struct {
 	// Data says how to read a struct or a sum type, and is nil for anything
 	// else.
 	Data *DataParam
+	// Dict says how to read a Dict, and is nil for anything else.
+	Dict *DictParam
 }
 
 // Obligation is one thing to prove.
@@ -138,6 +142,9 @@ type sort struct {
 	elem   *sort     // the element of a list
 	elems  []sort    // the elements of a tuple
 	data   *dataSort // a struct or a sum type (see adt.go)
+	// dict is, for a Dict, the sort a key maps to: the Option of the value
+	// (see dict.go).
+	dict *sort
 }
 
 var boolSort = sort{isBool: true}
@@ -145,12 +152,29 @@ var stringSort = sort{isStr: true}
 
 func (s sort) isList() bool  { return s.elem != nil }
 func (s sort) isTuple() bool { return s.elems != nil }
+func (s sort) isDict() bool  { return s.dict != nil }
 
-// scalar reports whether the sort is a bool or a bit vector.
-func (s sort) scalar() bool { return !s.isList() && !s.isTuple() && s.data == nil }
+// scalar reports whether the sort is a bool, a string or a bit vector.
+func (s sort) scalar() bool { return !s.isList() && !s.isTuple() && s.data == nil && !s.isDict() }
+
+// hasDict reports whether the sort is a dict, or a tuple that holds one.
+func (s sort) hasDict() bool {
+	if s.isDict() {
+		return true
+	}
+	for _, e := range s.elems {
+		if e.hasDict() {
+			return true
+		}
+	}
+	return false
+}
 
 func (s sort) equal(o sort) bool {
-	if s.isBool != o.isBool || s.isStr != o.isStr || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) {
+	if s.isBool != o.isBool || s.isStr != o.isStr || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) || s.isDict() != o.isDict() {
+		return false
+	}
+	if s.isDict() && !s.dict.equal(*o.dict) {
 		return false
 	}
 	if s.isList() && !s.elem.equal(*o.elem) {
@@ -175,6 +199,8 @@ func (s sort) smt() string {
 		return "List_" + s.elem.tag()
 	case s.data != nil:
 		return s.data.name
+	case s.isDict():
+		return "(Array String " + s.dict.smt() + ")"
 	}
 	return fmt.Sprintf("(_ BitVec %d)", s.bits)
 }
@@ -191,6 +217,8 @@ func (s sort) tag() string {
 		return "List_" + s.elem.tag()
 	case s.data != nil:
 		return s.data.name
+	case s.isDict():
+		return "Dict_" + s.dict.tag()
 	}
 	return fmt.Sprintf("bv%d", s.bits)
 }
@@ -227,6 +255,9 @@ func sortPath(d *dialect.Dialect, t types.Type, path []string) (s sort, reason s
 		if el.isTuple() {
 			return sort{}, fmt.Sprintf("the type %s is not supported: a list of tuples is not something a contract can say yet", spellType(d, t))
 		}
+		if el.isDict() {
+			return sort{}, fmt.Sprintf("the type %s is not supported: a list of dicts (%s) is not something a contract can say yet", spellType(d, t), spellType(d, t.Elem))
+		}
 		return sort{elem: &el}, ""
 	case types.TupleType:
 		elems := make([]sort, len(t.Elems))
@@ -240,8 +271,10 @@ func sortPath(d *dialect.Dialect, t types.Type, path []string) (s sort, reason s
 		return sort{elems: elems}, ""
 	case types.KittyType, types.SumType:
 		return dataSortOf(d, t, path)
+	case types.MapType:
+		return dictSortOf(d, t, path)
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, strings, lists, tuples, structs and sum types of them are)", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, strings, lists, tuples, structs, sum types and dicts of them are)", spellType(d, t))
 	}
 }
 
@@ -346,10 +379,11 @@ type translator struct {
 	// active holds the callees whose contracts are being read, to refuse a
 	// contract that comes back to itself.
 	active      map[string]bool
-	assume      int    // how many requires clauses may be assumed: all but -1 means that many
-	pc          string // the path condition at the point being translated
-	usesStrings bool   // the script uses the theory of strings, which QF_BV does not have
-	inContract  bool   // a callee's clause is being translated: it adds no obligations
+	assume      int      // how many requires clauses may be assumed: all but -1 means that many
+	pc          string   // the path condition at the point being translated
+	usesStrings bool     // the script uses the theory of strings, which QF_BV does not have
+	dictKeys    []string // the keys the script reads or writes a dict under (see finiteTemplate)
+	inContract  bool     // a callee's clause is being translated: it adds no obligations
 	names       map[string]int
 	applied     map[string]string // the uninterpreted function of each callee result, by base
 	retSort     sort
@@ -557,6 +591,9 @@ func (t *translator) need(s sort) {
 		}
 	case s.data != nil:
 		t.needData(s)
+	case s.isDict():
+		t.usesStrings = true
+		t.need(*s.dict)
 	}
 }
 
@@ -657,7 +694,7 @@ func (t *translator) translate() (*Verification, error) {
 	t.retSort = ret
 
 	v := &Verification{Func: fn.Name}
-	defer func() { v.Calls = t.calls }()
+	defer func() { v.Calls, v.dictKeys = t.calls, t.dictKeys }()
 	env := scope{}
 	for i, p := range fn.Params {
 		s, why := t.sortOf(ft.Params[i])
@@ -763,6 +800,9 @@ func readAs(s sort) Param {
 	}
 	if s.data != nil {
 		p.Bits, p.Data = 0, readData(s)
+	}
+	if s.isDict() {
+		p.Bits, p.Dict = 0, readDict(s)
 	}
 	return p
 }
@@ -1147,7 +1187,7 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		t.usesStrings = true
 		return val{term: term, sort: stringSort}, nil
 	case *ast.MapLit:
-		return val{}, unsup("it uses %s", t.basketWord())
+		return t.dictLit(e, env, hint)
 	case *ast.LambdaExpr:
 		return val{}, unsup("it uses a lambda (%s)", t.term("paw"))
 	case *ast.IfStmt:
@@ -1454,6 +1494,9 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 		t.usesStrings = true
 	}
 
+	if s.hasDict() && (e.Op == token.EQ || e.Op == token.NEQ) {
+		return val{}, unsup("comparing %s with %s is not supported: a program cannot compare dicts, it is a defect", t.basketWord(), ast.ExprString(e))
+	}
 	switch e.Op {
 	case token.EQ:
 		return val{term: eq(l, r), sort: boolSort}, nil
@@ -1563,6 +1606,14 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	}
 	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.length(e, shown, env)
+	}
+	if !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
+		switch id.Name {
+		case "snag":
+			return t.dictGet(e, shown, env)
+		case "scent":
+			return val{}, unsup("%s of %s is not supported: the keys come back in order, a list as long as the dict, and a proof about it needs the size of a dict, which an array does not have", t.builtinName(id.Name), t.basketWord())
+		}
 	}
 	if v, built, err := t.construct(e, id, shown, env, hint); built || err != nil {
 		return v, err
@@ -1919,6 +1970,9 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 	if a.sort.isStr {
 		return val{}, unsup("the length of a string (%s) is not supported: len counts bytes, and the solver counts characters", ast.ExprString(shown))
 	}
+	if a.sort.isDict() {
+		return val{}, unsup("the length of %s (%s) is not supported: an array has no count of its keys, and a proof about it would be a guess", t.basketWord(), ast.ExprString(shown))
+	}
 	if !a.sort.isList() {
 		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(shown))
 	}
@@ -1955,6 +2009,9 @@ func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
 	if err != nil {
 		return val{}, err
 	}
+	if l.sort.isDict() {
+		return t.dictIndex(e, l, env)
+	}
 	if !l.sort.isList() {
 		return val{}, notSupported(e)
 	}
@@ -1979,17 +2036,7 @@ func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
 	if i.sort.signed {
 		out = fmt.Sprintf("(or (bvslt %s %s) (bvsge %s %s))", i.term, bvLit(0, n), i.term, length)
 	}
-	fact := t.guard(fmt.Sprintf("(not %s)", out))
-	if !t.inContract {
-		t.pendings = append(t.pendings, pending{
-			kind: "index", desc: fmt.Sprintf("%s is in range", ast.ExprString(e)),
-			goal:   and(t.pc, out),
-			assume: t.assume, reached: len(t.reached),
-		})
-		t.reached = append(t.reached, fact)
-	} else if t.expand {
-		t.reached = append(t.reached, fact)
-	}
+	t.requireIndex(e, out, fmt.Sprintf("%s is in range", ast.ExprString(e)))
 	return val{term: fmt.Sprintf("(%s %s %s)", name, l.term, i.term), sort: *s.elem}, nil
 }
 

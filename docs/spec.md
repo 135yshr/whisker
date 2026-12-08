@@ -1713,7 +1713,7 @@ either way, as an argument is. A counterexample shows a struct as
 `p = Point{x: 3, y: -4}` and a variant as it is written, `o = Some(7)`,
 `r = Err(true)`, `o = None`. A type that contains itself (a tree, a linked list)
 and a field of a type that is not translated are out of scope, and the reason
-names the type and the field. No other builtin is translated.
+names the type and the field. No other builtin is translated, `get` of a dict (below) apart.
 
 A `String` is the solver's `String` sort, so a string parameter, result, local,
 literal, `==`, `!=`, `+` (concatenation) and a `match` on string literals are
@@ -1724,6 +1724,26 @@ proof is about such text, with characters up to U+2FFFF. A string literal that
 is not valid UTF-8 or has a larger character is refused. `len` of a string is
 not translated, since it counts bytes and the solver counts characters. The
 checker allows no ordering (`<`) on strings, so none is translated.
+
+A `Dict[V]` is an array of the solver's from `String` to the `Option` of `V`:
+`None` under a key that is not in the dict, `Some(v)` under one that is. A dict
+parameter, result, local and a dict literal (an array with a store for each
+entry), `get(d, k)` (a select, which is the `Option` itself) and `d[k]` are
+translated; `d[k]` is the value inside the `Some`, and that the key is in the
+dict is an obligation of its own (`index`), as an index of a list in range is.
+A counterexample shows a dict as `d = {"a": 1}`, with the keys in order. A dict
+has finitely many keys, and a model the solver gives with a value under every
+other key is asked again with the dict cut down to the keys the function reads,
+so that what is shown is a dict a program can be given; when there is none the
+answer is `unknown`. The size of an array is not something the solver can count,
+so `len(d)` and `keys(d)` are not translated, and neither is `d == e`: a program
+cannot compare two dicts (it is a defect at run time), so there is no equality
+to prove things about, and a tuple that holds a dict is refused the same way. A
+dict is not translated as the element of a list, as a field of a struct or a sum
+type, or as the value of another dict, and its values are any type that can be a
+parameter other than a tuple. An empty dict literal is translated where its type
+is written (as a result or an argument) and refused elsewhere, since the checker
+does not know what it holds.
 
 A pipe is another spelling of a call and is translated as one: `x |> f` is
 `f(x)` and `a |> f(b, c)` is `f(a, b, c)`, the value on the left taking the first
@@ -1756,7 +1776,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a list of tuples, a dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a list of tuples, the length or the keys of a dict, comparing dicts, a dict inside a list, a struct or another dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 
