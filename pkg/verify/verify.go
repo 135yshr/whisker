@@ -352,6 +352,13 @@ type translator struct {
 	expand  bool
 	depth   int
 	reached []string
+	// unfold is how many times a callee that calls itself is opened inside
+	// itself when callees are expanded (0 allows none); bodies counts the
+	// bodies open of each callee, and opened every body opened so far, which
+	// maxOpened caps so that a callee that calls itself twice cannot grow
+	// without end.
+	unfold, opened int
+	bodies         map[string]int
 
 	// params are the function's own parameters as translated, by position.
 	params []val
@@ -426,7 +433,15 @@ func WithDialect(d *dialect.Dialect) Option {
 // translateFunc is Translate, optionally with every call of another function
 // replaced by that function's body.
 func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, d *dialect.Dialect) (*Verification, error) {
+	return translateUnfolding(prog, info, fn, expand, 0, d)
+}
+
+// translateUnfolding is translateFunc with a recursive callee opened inside
+// itself unfold times when callees are expanded.
+func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, d *dialect.Dialect) (*Verification, error) {
 	t := &translator{
+		unfold:    unfold,
+		bodies:    map[string]int{},
 		measure:   -1,
 		dialect:   d,
 		expand:    expand,
@@ -1581,11 +1596,21 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	// The callee is marked once its arguments are read, so half(half(n)) is
 	// two calls, and before any of its clauses, so that a requires or an
 	// ensures that comes back to it is refused rather than read for ever.
-	if t.active[callee.Name] {
+	// A callee reached again from its own body, with callees expanded, is
+	// unfolded up to t.unfold times; past that the path is cut, which is
+	// taken to be one no run reaches, so nothing is confirmed through it.
+	again := t.expand && !self && t.bodies[callee.Name] > 0
+	if t.active[callee.Name] && !again {
 		return val{}, unsup("the contract of %s depends on itself", callee.Name)
 	}
-	t.active[callee.Name] = true
-	defer delete(t.active, callee.Name)
+	if !t.active[callee.Name] {
+		t.active[callee.Name] = true
+		defer delete(t.active, callee.Name)
+	}
+	if again && (t.bodies[callee.Name] > t.unfold || t.opened >= maxOpened) {
+		t.reached = append(t.reached, t.guard("false"))
+		return t.declare(callee.Name+"_result", ret), nil
+	}
 
 	var holds []string
 	for _, r := range callee.Requires {
@@ -1889,6 +1914,10 @@ func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
 	return val{term: fmt.Sprintf("(%s %s %s)", name, l.term, i.term), sort: *s.elem}, nil
 }
 
+// maxOpened caps the callee bodies opened in one translation with callees
+// expanded.
+const maxOpened = 400
+
 // expandCall stands the body of a callee in for the call, with its parameters
 // bound to the arguments, and takes it that the callee's ensures hold of what
 // the body returns: a run that broke one would have stopped there.
@@ -1896,7 +1925,9 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 	savedRet := t.retSort
 	t.retSort = ret
 	t.depth++
-	defer func() { t.retSort = savedRet; t.depth-- }()
+	t.opened++
+	t.bodies[callee.Name]++
+	defer func() { t.retSort = savedRet; t.depth--; t.bodies[callee.Name]-- }()
 	body, err := t.block(callee.Body, cenv, nil)
 	if err != nil {
 		return val{}, err
