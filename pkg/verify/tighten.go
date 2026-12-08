@@ -86,6 +86,7 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, o o
 		pc:       "true",
 		assume:   -1,
 		names:    map[string]int{},
+		applied:  map[string]string{},
 		used:     map[string]bool{"result": true},
 		active:   map[string]bool{},
 		declared: map[string]bool{},
