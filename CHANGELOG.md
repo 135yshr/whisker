@@ -105,7 +105,7 @@
 
 ## ✨ New Features
 - [`bacf659`](https://github.com/135yshr/whisker-site/commit/bacf659)  feat: guard tells a tightened contract from a loosened one (#63) (Issues: [`#63`](https://github.com/135yshr/whisker-site/issues/63) [`#45`](https://github.com/135yshr/whisker-site/issues/45))
-- [`9ff1335`](https://github.com/135yshr/whisker-site/commit/9ff1335)  feat: verify が struct と sum 型、Option と Result の契約も証明できるようにする (#56) (Issues: [`#56`](https://github.com/135yshr/whisker-site/issues/56) [`#31`](https://github.com/135yshr/whisker-site/issues/31))
+- [`9ff1335`](https://github.com/135yshr/whisker-site/commit/9ff1335)  feat: verify can also prove contracts on structs, sum types, Option and Result (#56) (Issues: [`#56`](https://github.com/135yshr/whisker-site/issues/56) [`#31`](https://github.com/135yshr/whisker-site/issues/31))
 
 # [v0.70.0](https://github.com/135yshr/whisker-site/compare/v0.69.0...v0.70.0) (2026-12-08)
 
@@ -120,32 +120,32 @@
 # [v0.68.0](https://github.com/135yshr/whisker-site/compare/v0.67.0...v0.68.0) (2026-12-08)
 
 ## ✨ New Features
-- [`5300168`](https://github.com/135yshr/whisker-site/commit/5300168)  feat: verify が整数の桁あふれが起きないことも証明するようにする (#53) (Issues: [`#53`](https://github.com/135yshr/whisker-site/issues/53) [`#39`](https://github.com/135yshr/whisker-site/issues/39))
+- [`5300168`](https://github.com/135yshr/whisker-site/commit/5300168)  feat: verify also proves that integers do not overflow (#53) (Issues: [`#53`](https://github.com/135yshr/whisker-site/issues/53) [`#39`](https://github.com/135yshr/whisker-site/issues/39))
 
 # [v0.67.0](https://github.com/135yshr/whisker-site/compare/v0.66.0...v0.67.0) (2026-12-08)
 
 ## ✨ New Features
-- [`a98ef31`](https://github.com/135yshr/whisker-site/commit/a98ef31)  feat: verify と check がファイルを指定されないとき ./... を読むようにする (#55) (Issues: [`#55`](https://github.com/135yshr/whisker-site/issues/55) [`#47`](https://github.com/135yshr/whisker-site/issues/47))
+- [`a98ef31`](https://github.com/135yshr/whisker-site/commit/a98ef31)  feat: verify and check read ./... when no file is given (#55) (Issues: [`#55`](https://github.com/135yshr/whisker-site/issues/55) [`#47`](https://github.com/135yshr/whisker-site/issues/47))
 
 ## 🐛 Bug Fixes
-- [`c71b936`](https://github.com/135yshr/whisker-site/commit/c71b936)  fix: verify が呼び出し先を通したゼロ除算を ensures の破れとして報告しないようにする (#54) (Issues: [`#54`](https://github.com/135yshr/whisker-site/issues/54) [`#42`](https://github.com/135yshr/whisker-site/issues/42))
+- [`c71b936`](https://github.com/135yshr/whisker-site/commit/c71b936)  fix: verify no longer reports a division by zero through a callee as a broken ensures (#54) (Issues: [`#54`](https://github.com/135yshr/whisker-site/issues/54) [`#42`](https://github.com/135yshr/whisker-site/issues/42))
 
 # [v0.66.0](https://github.com/135yshr/whisker-site/compare/v0.65.1...v0.66.0) (2026-12-08)
 
 ## ✨ New Features
-- [`bdb9644`](https://github.com/135yshr/whisker-site/commit/bdb9644)  feat: verify がパイプ演算子を呼び出しとして翻訳するようにする (#52) (Issues: [`#52`](https://github.com/135yshr/whisker-site/issues/52) [`#37`](https://github.com/135yshr/whisker-site/issues/37))
+- [`bdb9644`](https://github.com/135yshr/whisker-site/commit/bdb9644)  feat: verify translates the pipe operator as a call (#52) (Issues: [`#52`](https://github.com/135yshr/whisker-site/issues/52) [`#37`](https://github.com/135yshr/whisker-site/issues/37))
 
 # [v0.65.1](https://github.com/135yshr/whisker-site/compare/v0.65.0...v0.65.1) (2026-12-08)
 
 # [v0.65.0](https://github.com/135yshr/whisker-site/compare/v0.64.3...v0.65.0) (2026-12-08)
 
 ## ✨ New Features
-- [`ba76365`](https://github.com/135yshr/whisker-site/commit/ba76365)  feat: check に -allow-empty を足し、.wsk が無いときのメッセージを一度だけ出す (#50) (Issues: [`#50`](https://github.com/135yshr/whisker-site/issues/50) [`#48`](https://github.com/135yshr/whisker-site/issues/48))
+- [`ba76365`](https://github.com/135yshr/whisker-site/commit/ba76365)  feat: add -allow-empty to check, and print the no-.wsk message only once (#50) (Issues: [`#50`](https://github.com/135yshr/whisker-site/issues/50) [`#48`](https://github.com/135yshr/whisker-site/issues/48))
 
 # [v0.64.3](https://github.com/135yshr/whisker-site/compare/v0.64.2...v0.64.3) (2026-12-08)
 
 ## 🐛 Bug Fixes
-- [`d596a84`](https://github.com/135yshr/whisker-site/commit/d596a84)  fix: verify のメッセージで型と組み込み関数を Whisker の名前で書く (#49) (Issues: [`#49`](https://github.com/135yshr/whisker-site/issues/49) [`#43`](https://github.com/135yshr/whisker-site/issues/43))
+- [`d596a84`](https://github.com/135yshr/whisker-site/commit/d596a84)  fix: verify messages write types and builtins by their Whisker names (#49) (Issues: [`#49`](https://github.com/135yshr/whisker-site/issues/49) [`#43`](https://github.com/135yshr/whisker-site/issues/43))
 
 # [v0.64.2](https://github.com/135yshr/whisker-site/compare/v0.64.1...v0.64.2) (2026-12-08)
 
@@ -154,11 +154,11 @@
 # [v0.64.0](https://github.com/135yshr/whisker-site/compare/v0.63.1...v0.64.0) (2026-12-07)
 
 ## ✨ New Features
-- [`fe2dc1d`](https://github.com/135yshr/whisker-site/commit/fe2dc1d)  feat: whisker verify が if 式・len を翻訳し、callee に頼った反例を確かめる (#24) (Issues: [`#24`](https://github.com/135yshr/whisker-site/issues/24))
+- [`fe2dc1d`](https://github.com/135yshr/whisker-site/commit/fe2dc1d)  feat: whisker verify translates if expressions and len, and checks counterexamples that rely on a callee (#24) (Issues: [`#24`](https://github.com/135yshr/whisker-site/issues/24))
 
 # [v0.63.1](https://github.com/135yshr/whisker-site/compare/v0.63.0...v0.63.1) (2026-12-07)
 
 # [v0.63.0](https://github.com/135yshr/whisker-site/compare/v0.62.2...v0.63.0) (2026-12-07)
 
 ## ✨ New Features
-- [`1818c22`](https://github.com/135yshr/whisker-site/commit/1818c22)  feat: whisker コマンドをこのリポジトリからリリースする (#21) (Issues: [`#21`](https://github.com/135yshr/whisker-site/issues/21) [`135yshr/meow#349`](https://github.com/135yshr/meow/issues/349))
+- [`1818c22`](https://github.com/135yshr/whisker-site/commit/1818c22)  feat: release the whisker command from this repository (#21) (Issues: [`#21`](https://github.com/135yshr/whisker-site/issues/21) [`135yshr/meow#349`](https://github.com/135yshr/meow/issues/349))
