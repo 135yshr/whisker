@@ -1,0 +1,278 @@
+// The domain guardrail: the rules of this repository that a change as a whole
+// must keep, read from what the change touches.
+//
+// The edit guardrail (guard.wsk) judges one tool call at a time. This one
+// judges the change: the files that differ from main. It answers like the
+// guardrail in docs/guardrails.md, in three layers:
+//
+//   - The facts: findingsOf reads the changed files and says which rule each
+//     one breaks, with the file it is about. It reads text, so it is tested
+//     (domain_test.wsk), not proved.
+//   - The policy: severityOf and verdictOf say what a finding means. Their
+//     ensures clauses are the rules a person reviews; whisker check proves them.
+//   - The effect: Claude Code's Stop hook (.claude/hooks/domain.sh) and the
+//     Guardrail workflow give it the change and act on the answer.
+//
+// Like the article's "facts still missing", the answer lists what the change
+// still needs, each with the file it is about.
+
+import go "os"
+import go "io"
+import go "encoding/json"
+
+// A rule of the repository that a change can break.
+type Rule struct {
+  ExampleWithoutOutput    // a new example under examples/ without its .out
+  GoldenByHand            // a golden file changed, and nothing that makes it did
+  DependencyAdded         // go.mod requires a module, or go.sum changed
+  SurfaceWithoutDocs      // keywords or builtins changed, the language documents did not
+  ParserWithoutDocs       // the parser changed, the language documents did not
+  OneBackendOnly          // codegen changed and the interpreter did not, or the other way
+  ExampleOutputUnchanged  // an example changed and its .out did not
+}
+
+type Verdict struct {
+  Pass       // nothing to say
+  Confirm    // the agent, or the reviewer, confirms it is meant
+  Violation  // the change is not done: CI fails, and the agent is sent back to it
+}
+
+// The policy. Each ensures clause is a rule a person reviews; whisker check
+// proves severityOf keeps them for every rule.
+fn severityOf(r Rule) Verdict
+  // A finding is never nothing.
+  ensures result != Pass
+  // What the repository never takes: these fail the change.
+  ensures r != ExampleWithoutOutput || result == Violation
+  ensures r != GoldenByHand || result == Violation
+  ensures r != DependencyAdded || result == Violation
+  ensures r != SurfaceWithoutDocs || result == Violation
+  // What can be meant (a refactor, a fix that shows nowhere): confirmed, not refused.
+  ensures r != ParserWithoutDocs || result == Confirm
+  ensures r != OneBackendOnly || result == Confirm
+  ensures r != ExampleOutputUnchanged || result == Confirm
+{
+  match r {
+    ParserWithoutDocs => Confirm,
+    OneBackendOnly => Confirm,
+    ExampleOutputUnchanged => Confirm,
+    _ => Violation,
+  }
+}
+
+// How many findings of each severity a change has.
+type Count struct {
+  violations Int
+  confirms Int
+}
+
+// The answer for a change, from how many findings of each severity it has.
+fn verdictOf(c Count) Verdict
+  requires c.violations >= 0 && c.confirms >= 0
+  // One violation fails the change, whatever else it has.
+  ensures c.violations == 0 || result == Violation
+  // Only a violation fails it.
+  ensures result != Violation || c.violations > 0
+  // A change passes only when there is nothing to say.
+  ensures result != Pass || (c.violations == 0 && c.confirms == 0)
+  ensures c.confirms == 0 || result != Pass
+{
+  if c.violations > 0 {
+    Violation
+  } else if c.confirms > 0 {
+    Confirm
+  } else {
+    Pass
+  }
+}
+
+// What each rule asks for, to the agent and to the reviewer.
+fn adviceOf(r Rule) String {
+  match r {
+    ExampleWithoutOutput => "a new example needs its .out, with what it prints (node scripts/check-examples.js)",
+    GoldenByHand => "a golden file changed while its .wsk and the compiler did not: regenerate it with make test-update instead of editing it",
+    DependencyAdded => "the runtime takes no third-party module: reach one with import go in the program, not in go.mod",
+    SurfaceWithoutDocs => "keywords or builtins changed: change docs/spec.md, docs/reference.md or docs/stdlib.md in the same pull request",
+    ParserWithoutDocs => "the parser changed: if what a program can write changed, change docs/spec.md in the same pull request",
+    OneBackendOnly => "codegen and the interpreter run the same programs: a change to what a program means goes into both",
+    ExampleOutputUnchanged => "an example changed and its .out did not: confirm it still prints the same (node scripts/check-examples.js)",
+  }
+}
+
+// A rule a change breaks, and the file or line it is about.
+type Finding struct {
+  rule Rule
+  about String
+}
+
+// One changed file: its status from git diff --name-status (A, M or D) and its
+// path from the repository root.
+type FileChange struct {
+  status String
+  path String
+}
+
+// A change: the files it touches, and the lines it adds to go.mod.
+type Diff struct {
+  files List[FileChange]
+  goMod List[String]
+}
+
+fn startsWith(s String, prefix String) Bool { indexOf(s, prefix) == 0 }
+
+fn endsWith(s String, suffix String) Bool {
+  len(s) >= len(suffix) && slice(s, len(s) - len(suffix), len(s)) == suffix
+}
+
+// The path without its extension: examples/a.wsk is examples/a.
+fn stem(path String) String {
+  match split(path, ".") |> reverse {
+    [ext, ..rest] => if len(rest) == 0 || contains(ext, "/") { path } else { join(reverse(rest), ".") },
+    [] => path,
+  }
+}
+
+// The change, from what .claude/hooks/domain.sh writes: a line "A<TAB>path" for
+// each changed file, and "+<TAB>text" for each line added to go.mod.
+fn readDiff(text String) Diff {
+  lines := split(text, "\n") |> filter(fn(l) { l != "" })
+  files := lines |> flatMap(fn(l) {
+    match split(l, "\t") {
+      [status, path] => if status == "+" { [] } else { [FileChange(slice(status, 0, 1), path)] },
+      _ => [],
+    }
+  })
+  goMod := lines |> filter(fn(l) { startsWith(l, "+\t") }) |> map(fn(l) { slice(l, 2, len(l)) })
+  Diff(files, goMod)
+}
+
+// Whether the change touches a path, whatever it does to it.
+fn touched(d Diff, path String) Bool {
+  len(filter(d.files, fn(f) { f.path == path })) > 0
+}
+
+// Go code of the compiler and the runtime, not its tests.
+fn isCode(path String) Bool {
+  inCompiler := startsWith(path, "pkg/") || startsWith(path, "compiler/") || startsWith(path, "runtime/") || startsWith(path, "internal/") || startsWith(path, "cmd/")
+  inCompiler && endsWith(path, ".go") && !endsWith(path, "_test.go") && !contains(path, "/testdata/")
+}
+
+// Whether a line added to go.mod requires a module. The module line, the go
+// and toolchain lines, comments and blank lines do not.
+fn requiresModule(line String) Bool {
+  t := trim(line)
+  !(t == "" || t == ")" || startsWith(t, "//") || startsWith(t, "module ") || startsWith(t, "go ") || startsWith(t, "toolchain "))
+}
+
+// The rules the change breaks, each with the file or line it is about.
+fn findingsOf(d Diff) List[Finding] {
+  kept := filter(d.files, fn(f) { f.status != "D" })
+  examples := filter(kept, fn(f) { startsWith(f.path, "examples/") && endsWith(f.path, ".wsk") })
+  newExamples := examples
+    |> filter(fn(f) { f.status == "A" && !touched(d, stem(f.path) + ".out") })
+    |> map(fn(f) { Finding(ExampleWithoutOutput, f.path) })
+  changedExamples := examples
+    |> filter(fn(f) { f.status != "A" && !touched(d, stem(f.path) + ".out") })
+    |> map(fn(f) { Finding(ExampleOutputUnchanged, f.path) })
+
+  compiler := len(filter(d.files, fn(f) { isCode(f.path) })) > 0
+  goldens := kept
+    |> filter(fn(f) { endsWith(f.path, ".golden") && !compiler && !touched(d, stem(f.path) + ".wsk") && !touched(d, stem(f.path) + ".nyan") })
+    |> map(fn(f) { Finding(GoldenByHand, f.path) })
+
+  required := d.goMod |> filter(requiresModule) |> map(fn(l) { Finding(DependencyAdded, "go.mod: " + trim(l)) })
+  sums := kept |> filter(fn(f) { f.path == "go.sum" }) |> map(fn(f) { Finding(DependencyAdded, f.path) })
+
+  docs := touched(d, "docs/spec.md") || touched(d, "docs/reference.md") || touched(d, "docs/stdlib.md")
+  surface := if docs { [] } else {
+    d.files
+      |> filter(fn(f) { f.path == "pkg/dialect/whisker.go" || (startsWith(f.path, "pkg/builtins/") && isCode(f.path)) })
+      |> map(fn(f) { Finding(SurfaceWithoutDocs, f.path) })
+  }
+  parser := if docs { [] } else {
+    d.files
+      |> filter(fn(f) { startsWith(f.path, "pkg/whisker/") && isCode(f.path) })
+      |> map(fn(f) { Finding(ParserWithoutDocs, f.path) })
+  }
+
+  codegen := len(filter(d.files, fn(f) { startsWith(f.path, "pkg/codegen/") && isCode(f.path) })) > 0
+  interpreter := len(filter(d.files, fn(f) { startsWith(f.path, "pkg/interpreter/") && isCode(f.path) })) > 0
+  backends := if codegen && !interpreter {
+    [Finding(OneBackendOnly, "pkg/codegen changed, pkg/interpreter did not")]
+  } else if interpreter && !codegen {
+    [Finding(OneBackendOnly, "pkg/interpreter changed, pkg/codegen did not")]
+  } else {
+    []
+  }
+
+  flatMap([newExamples, goldens, required, sums, surface, parser, backends, changedExamples], fn(fs) { fs })
+}
+
+// How many findings of each severity there are.
+fn countOf(fs List[Finding]) Count {
+  Count(
+    len(filter(fs, fn(f) { severityOf(f.rule) == Violation })),
+    len(filter(fs, fn(f) { severityOf(f.rule) == Confirm })),
+  )
+}
+
+// One line for a finding: the file, then what to do.
+fn lineOf(f Finding) String {
+  label := match severityOf(f.rule) {
+    Violation => "violation",
+    Confirm => "confirm",
+    Pass => "",
+  }
+  label + ": " + f.about + ": " + adviceOf(f.rule)
+}
+
+// What the agent is told when it stops with the change not done.
+fn reportOf(fs List[Finding]) String {
+  head := match verdictOf(countOf(fs)) {
+    Violation => "The change breaks rules of this repository. Fix these before you finish:",
+    Confirm => "Before you finish, confirm each of these is meant, and say why in your reply:",
+    Pass => "",
+  }
+  head + "\n" + join(map(fs, fn(f) { "- " + lineOf(f) }), "\n")
+}
+
+// Claude Code's Stop hook: nothing when the change passes, so the agent
+// stops; otherwise a block with the report, so it goes back to the work.
+effect fn stop(fs List[Finding]) {
+  match verdictOf(countOf(fs)) {
+    Pass => (),
+    _ => {
+      out := {"decision": "block", "reason": "whisker domain guardrail: " + reportOf(fs)}
+      match json.marshal(out) {
+        Ok(text) => print(text),
+        Err(why) => print("{\"decision\": \"block\", \"reason\": \"whisker domain guardrail: the report could not be written\"}"),
+      }
+    },
+  }
+}
+
+// CI: a GitHub annotation for each finding, and a failure for a violation.
+effect fn ci(fs List[Finding]) {
+  each(fs, fn(f) {
+    kind := match severityOf(f.rule) { Violation => "error", _ => "warning" }
+    print("::" + kind + " title=domain guardrail::" + f.about + ": " + adviceOf(f.rule))
+  })
+  match verdictOf(countOf(fs)) {
+    Violation => exit(1),
+    Confirm => print("The change passes, with findings for the reviewer to confirm."),
+    Pass => print("The change keeps every rule."),
+  }
+}
+
+effect fn findings() List[Finding] {
+  text := match io.readAll(os.stdin) { Ok(t) => t, Err(why) => "" }
+  findingsOf(readDiff(text))
+}
+
+// Only `domain stop` and `domain ci` read a change, so whisker test can load
+// this file.
+match tail(os.args) {
+  ["stop", ..rest] => stop(findings()),
+  ["ci", ..rest] => ci(findings()),
+  _ => (),
+}

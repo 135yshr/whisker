@@ -1,8 +1,11 @@
 name: Guardrail
 
-# Checks the agent guardrail in .claude/guardrail: z3 proves its policy
-# (whisker check), no promise it made before this change is dropped
-# (-since), and its tests pass. See .claude/guardrail/README.md.
+# The guardrails in .claude/guardrail (see its README.md):
+#
+#   - check: z3 proves the policies (whisker check), no promise a policy made
+#     on main is dropped (-since), and the tests pass.
+#   - domain: the domain guardrail reads the pull request's change and fails it
+#     when it breaks a rule of this repository.
 
 on:
   push:
@@ -12,9 +15,6 @@ on:
       - ".github/workflows/guardrail.yml"
   pull_request:
     branches: [main]
-    paths:
-      - ".claude/**"
-      - ".github/workflows/guardrail.yml"
 
 permissions:
   contents: read
@@ -40,15 +40,41 @@ jobs:
         run: go build -o "$RUNNER_TEMP/whisker" ./cmd/whisker
 
       # With -since, check also refuses a change that drops an ensures or adds
-      # an effect the guardrail on main did not have. The pull request that
-      # first adds the guardrail has nothing on main to compare with.
-      - name: Prove the policy
+      # an effect the policy on main did not have. A policy that is new in this
+      # change has nothing on main to compare with.
+      - name: Prove the policies
         run: |
-          if git cat-file -e origin/main:.claude/guardrail/guard.wsk 2>/dev/null; then
-            "$RUNNER_TEMP/whisker" check -since origin/main .claude/guardrail/guard.wsk
-          else
-            "$RUNNER_TEMP/whisker" check .claude/guardrail/guard.wsk
-          fi
+          for wsk in .claude/guardrail/guard.wsk .claude/guardrail/domain.wsk; do
+            if git cat-file -e "origin/main:$wsk" 2>/dev/null; then
+              "$RUNNER_TEMP/whisker" check -since origin/main "$wsk"
+            else
+              "$RUNNER_TEMP/whisker" check "$wsk"
+            fi
+          done
 
-      - name: Test the guardrail
-        run: '"$RUNNER_TEMP/whisker" test .claude/guardrail/guard_test.wsk'
+      - name: Test the guardrails
+        run: |
+          "$RUNNER_TEMP/whisker" test .claude/guardrail/guard_test.wsk
+          "$RUNNER_TEMP/whisker" test .claude/guardrail/domain_test.wsk
+
+  domain:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build the domain guardrail
+        run: |
+          go build -o "$RUNNER_TEMP/whisker" ./cmd/whisker
+          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/whisker" build "$GITHUB_WORKSPACE/.claude/guardrail/domain.wsk" -o "$RUNNER_TEMP/domain"
+
+      - name: Check the change
+        run: .claude/hooks/changes.sh origin/main | "$RUNNER_TEMP/domain" ci
