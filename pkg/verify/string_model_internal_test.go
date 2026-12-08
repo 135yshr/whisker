@@ -6,9 +6,9 @@ import "testing"
 // literal. A counterexample still shows it as the string it is.
 func TestAStringTheSolverWritesAsAnExpressionIsShown(t *testing.T) {
 	for text, want := range map[string]string{
-		`((s ""))`:                                     `""`,
-		`((s "ab"))`:                                   `"ab"`,
-		`((s (str.++ "x" (str.power "a" 3))))`:         `"xaaa"`,
+		`((s ""))`:                             `""`,
+		`((s "ab"))`:                           `"ab"`,
+		`((s (str.++ "x" (str.power "a" 3))))`: `"xaaa"`,
 		`((s (str.++ "\u{e9}" "b" (str.power "" 2))))`: `"éb"`,
 		`((s (str.power "ab" 0)))`:                     `""`,
 	} {
