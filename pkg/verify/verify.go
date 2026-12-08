@@ -698,13 +698,14 @@ func readAs(s sort) Param {
 func (t *translator) head(fn, desc string, requires, reached []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "; %s: %s\n", fn, desc)
-	if len(t.datatypes) > 0 {
+	switch {
+	case len(t.datatypes) > 0:
 		// Bit vectors with datatypes are in no logic narrower than ALL.
 		b.WriteString("(set-logic ALL)\n")
-	} else if len(t.applied) > 0 {
+	case len(t.applied) > 0:
 		// A callee is an uninterpreted function of its arguments.
 		b.WriteString("(set-logic QF_UFBV)\n")
-	} else {
+	default:
 		b.WriteString("(set-logic QF_BV)\n")
 	}
 	for _, d := range t.datatypes {
