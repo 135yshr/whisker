@@ -1,3 +1,18 @@
+# [v0.77.0](https://github.com/135yshr/whisker-site/compare/v0.76.0...v0.77.0) (2026-12-08)
+
+## ✨ New Features
+- [`fbc9ccd`](https://github.com/135yshr/whisker-site/commit/fbc9ccd)  feat: verify proves contracts over String values (#65) (Issues: [`#65`](https://github.com/135yshr/whisker-site/issues/65) [`#27`](https://github.com/135yshr/whisker-site/issues/27))
+
+# [v0.76.0](https://github.com/135yshr/whisker-site/compare/v0.75.0...v0.76.0) (2026-12-08)
+
+## ✨ New Features
+- [`1eb929c`](https://github.com/135yshr/whisker-site/commit/1eb929c)  feat: verify translates lambdas and function values (#67) (Issues: [`#67`](https://github.com/135yshr/whisker-site/issues/67) [`#32`](https://github.com/135yshr/whisker-site/issues/32) [`#32`](https://github.com/135yshr/whisker-site/issues/32) [`#33`](https://github.com/135yshr/whisker-site/issues/33))
+
+# [v0.75.0](https://github.com/135yshr/whisker-site/compare/v0.74.0...v0.75.0) (2026-12-08)
+
+## ✨ New Features
+- [`3b7acec`](https://github.com/135yshr/whisker-site/commit/3b7acec)  feat: verify proves contracts over lists of tuples (#61) (Issues: [`#61`](https://github.com/135yshr/whisker-site/issues/61) [`#30`](https://github.com/135yshr/whisker-site/issues/30))
+
 # [v0.74.0](https://github.com/135yshr/whisker-site/compare/v0.73.0...v0.74.0) (2026-12-08)
 
 ## ✨ New Features

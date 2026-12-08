@@ -276,7 +276,7 @@ person rather than merged.
   functions match, or none does, or a function inside another is renamed, the
   report is `removed, it had a contract`.
 - **`verify` skips what it cannot translate:** recursion other than on the rest
-  of a list, floats, the length of a string, lists of tuples, the length or keys of a dict,
+  of a list, floats, the length of a string, the length or keys of a dict,
   comparing dicts, and dicts inside lists, structs or dicts. Without `-strict`, a
   skip leaves the exit status alone. With `-strict`, which `check` uses, a skipped
   function with a contract is a failure, so a file with one does not pass; a

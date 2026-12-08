@@ -26,9 +26,9 @@
 // value. A function may call itself on the
 // rest a list pattern took off one of its parameters: that call is replaced by
 // its own contract too, which is a proof by induction on the length of the
-// list. A dict is an array of the solver's (see dict.go). Anything else (other recursion, floats, the size
-// of a basket, a list of tuples) is reported as out of scope, with the reason, and no script is
-// produced.
+// list. A dict is an array of the solver's (see dict.go). Anything else (other
+// recursion, floats, the size of a basket) is reported as out of scope, with the
+// reason, and no script is produced.
 //
 // A counterexample that rests on the contract of a callee may not be a real
 // one, since the solver was given what the callee promises and not what it
@@ -100,6 +100,9 @@ type Param struct {
 	// Elem says how to read an element of a list, and is nil for anything
 	// that is not a list.
 	Elem *Param
+	// Fields says how to read each element of a tuple that is an element of
+	// a list, and is nil for anything that is not such a tuple.
+	Fields []Param
 	// Data says how to read a struct or a sum type, and is nil for anything
 	// else.
 	Data *DataParam
@@ -188,6 +191,18 @@ func (s sort) equal(o sort) bool {
 	return true
 }
 
+// hasDict reports whether a dict is anywhere in the sort: a list holding one
+// would compare dicts, which the program cannot.
+func hasDict(s sort) bool {
+	switch {
+	case s.isDict():
+		return true
+	case s.isList():
+		return hasDict(*s.elem)
+	}
+	return slices.ContainsFunc(s.elems, hasDict)
+}
+
 // smt writes the sort of a value that is not a tuple.
 func (s sort) smt() string {
 	switch {
@@ -195,8 +210,8 @@ func (s sort) smt() string {
 		return "Bool"
 	case s.isStr:
 		return "String"
-	case s.isList():
-		return "List_" + s.elem.tag()
+	case s.isList(), s.isTuple():
+		return s.tag()
 	case s.data != nil:
 		return s.data.name
 	case s.isDict():
@@ -215,6 +230,13 @@ func (s sort) tag() string {
 		return "String"
 	case s.isList():
 		return "List_" + s.elem.tag()
+	case s.isTuple():
+		// The count first makes the tag unambiguous when tuples nest.
+		tags := make([]string, len(s.elems))
+		for i, e := range s.elems {
+			tags[i] = e.tag()
+		}
+		return fmt.Sprintf("Tup%d_%s", len(s.elems), strings.Join(tags, "_"))
 	case s.data != nil:
 		return s.data.name
 	case s.isDict():
@@ -252,10 +274,7 @@ func sortPath(d *dialect.Dialect, t types.Type, path []string) (s sort, reason s
 		if why != "" {
 			return sort{}, "a list whose elements are not supported: " + why
 		}
-		if el.isTuple() {
-			return sort{}, fmt.Sprintf("the type %s is not supported: a list of tuples is not something a contract can say yet", spellType(d, t))
-		}
-		if el.isDict() {
+		if hasDict(el) {
 			return sort{}, fmt.Sprintf("the type %s is not supported: a list of dicts (%s) is not something a contract can say yet", spellType(d, t), spellType(d, t.Elem))
 		}
 		return sort{elem: &el}, ""
@@ -298,6 +317,28 @@ type val struct {
 	// a list pattern took at least one element off it. A call of the function
 	// itself on such a list is on a shorter one.
 	suffixOf string
+	// fn is set when the value is a function, not a term: see fnVal.
+	fn *fnVal
+}
+
+// fnVal is a function used as a value, which is known where it is applied: a
+// lambda with the scope it was written in, a named pure function, or a
+// parameter of the function being verified that is of a function type.
+// A function value has no term of its own, so it reaches only a binding, an
+// alias and a call (applyFn); every other use of one is refused.
+type fnVal struct {
+	// lam is the lambda and env the scope it was written in: what its body
+	// reads of the locals and parameters around it is the value they had there.
+	lam *ast.LambdaExpr
+	env scope
+	// named is a top-level pure function, applied by its contract as a call is.
+	named *ast.FuncStmt
+	// uf is the symbol of a function-typed parameter, declared as an
+	// uninterpreted function of params to ret: it is pure, so the same
+	// arguments give the same result, and nothing else is known of it.
+	uf     string
+	params []sort
+	ret    sort
 }
 
 // resultKey is where a scope keeps the returned value, under a name no program
@@ -398,6 +439,12 @@ type translator struct {
 	expand  bool
 	depth   int
 	reached []string
+	// ufs is set when a function-typed parameter was declared, which takes a
+	// logic with uninterpreted functions.
+	ufs bool
+	// lamDepth is how many lambda bodies are open, to refuse one that applies
+	// itself.
+	lamDepth int
 	// unfold is how many times a callee that calls itself is opened inside
 	// itself when callees are expanded (0 allows none); bodies counts the
 	// bodies open of each callee, and opened every body opened so far, which
@@ -576,7 +623,7 @@ func (t *translator) sortOf(ty types.Type) (s sort, reason string) {
 func (t *translator) need(s sort) {
 	switch {
 	case s.isList():
-		t.need(*s.elem)
+		t.needHeld(*s.elem)
 		n := s.smt()
 		if t.declared[n] {
 			return
@@ -595,6 +642,55 @@ func (t *translator) need(s sort) {
 		t.usesStrings = true
 		t.need(*s.dict)
 	}
+}
+
+// needHeld is need for a sort that is held in a datatype: a tuple that is the
+// element of a list is a datatype of its own, one field per element.
+func (t *translator) needHeld(s sort) {
+	if !s.isTuple() {
+		t.need(s)
+		return
+	}
+	for _, e := range s.elems {
+		t.needHeld(e)
+	}
+	n := s.smt()
+	if t.declared[n] {
+		return
+	}
+	t.declared[n] = true
+	fields := make([]string, len(s.elems))
+	for i, e := range s.elems {
+		fields[i] = fmt.Sprintf("(f%d_%s %s)", i, n, e.smt())
+	}
+	t.datatypes = append(t.datatypes, fmt.Sprintf(
+		"(declare-datatypes ((%s 0)) (((mk_%s %s))))", n, n, strings.Join(fields, " ")))
+}
+
+// held reads a term of a datatype's element as a value: a tuple is the fields
+// of the term, one value each.
+func held(s sort, term string) val {
+	if !s.isTuple() {
+		return val{term: term, sort: s}
+	}
+	out := val{sort: s, elems: make([]val, len(s.elems))}
+	for i, e := range s.elems {
+		out.elems[i] = held(e, fmt.Sprintf("(f%d_%s %s)", i, s.smt(), term))
+	}
+	return out
+}
+
+// holding is held's opposite: the term a datatype is given for a value, a tuple
+// put together from its elements.
+func holding(v val) string {
+	if !v.sort.isTuple() {
+		return v.term
+	}
+	parts := make([]string, len(v.elems))
+	for i, e := range v.elems {
+		parts[i] = holding(e)
+	}
+	return fmt.Sprintf("(mk_%s %s)", v.sort.smt(), strings.Join(parts, " "))
 }
 
 // List terms: the empty list, the tests of which constructor built a list, and
@@ -697,6 +793,15 @@ func (t *translator) translate() (*Verification, error) {
 	defer func() { v.Calls, v.dictKeys = t.calls, t.dictKeys }()
 	env := scope{}
 	for i, p := range fn.Params {
+		if fty, ok := types.Unwrap(ft.Params[i]).(types.FuncType); ok {
+			fv, err := t.declareFn(p.Name, fty)
+			if err != nil {
+				return nil, err
+			}
+			env[p.Name] = val{fn: fv}
+			t.params = append(t.params, val{})
+			continue
+		}
 		s, why := t.sortOf(ft.Params[i])
 		if why != "" {
 			return nil, unsup("parameter %s: %s", p.Name, why)
@@ -798,6 +903,11 @@ func readAs(s sort) Param {
 		el := readAs(*s.elem)
 		p.Elem = &el
 	}
+	if s.isTuple() {
+		for _, e := range s.elems {
+			p.Fields = append(p.Fields, readAs(e))
+		}
+	}
 	if s.data != nil {
 		p.Bits, p.Data = 0, readData(s)
 	}
@@ -818,8 +928,9 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	case len(t.datatypes) > 0 || t.hasStrings():
 		// Bit vectors with datatypes or strings are in no logic narrower than ALL.
 		b.WriteString("(set-logic ALL)\n")
-	case len(t.applied) > 0:
-		// A callee is an uninterpreted function of its arguments.
+	case len(t.applied) > 0 || t.ufs:
+		// A callee, or a parameter that is a function, is an uninterpreted
+		// function of its arguments.
 		b.WriteString("(set-logic QF_UFBV)\n")
 	default:
 		b.WriteString("(set-logic QF_BV)\n")
@@ -954,6 +1065,16 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 func (t *translator) bind(stmt ast.Stmt, env scope) (scope, error) {
 	switch s := stmt.(type) {
 	case *ast.VarStmt:
+		if s.Name != "_" {
+			// A function bound to a local is kept as it is, to be applied.
+			fv, ok, err := t.fnValue(s.Value, env)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				return env.with(s.Name, val{fn: fv}), nil
+			}
+		}
 		v, err := t.expr(s.Value, env, nil)
 		if err != nil {
 			return nil, err
@@ -1113,7 +1234,13 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return v, nil
 	case *ast.Ident:
 		v, ok := env[e.Name]
+		if ok && v.fn != nil {
+			return val{}, unsup("the function %s is used other than where it is applied: %s", e.Name, onlyApplied)
+		}
 		if !ok {
+			if t.info.FuncRefs[e] {
+				return val{}, unsup("the function %s is used other than where it is applied: %s", e.Name, onlyApplied)
+			}
 			if cv, found, err := t.ident(e, hint); found || err != nil {
 				return cv, err
 			}
@@ -1189,7 +1316,7 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.MapLit:
 		return t.dictLit(e, env, hint)
 	case *ast.LambdaExpr:
-		return val{}, unsup("it uses a lambda (%s)", t.term("paw"))
+		return val{}, unsup("it uses a lambda (%s) other than where it is applied: %s", t.term("paw"), onlyApplied)
 	case *ast.IfStmt:
 		return t.ifValue(e, env, hint)
 	case *ast.BlockExpr:
@@ -1431,7 +1558,7 @@ func (t *translator) list(e *ast.ListLit, env scope, hint *sort) (val, error) {
 	}
 	term := nilOf(s)
 	for i := len(items) - 1; i >= 0; i-- {
-		term = fmt.Sprintf("(cons_%s %s %s)", s.smt(), items[i].term, term)
+		term = fmt.Sprintf("(cons_%s %s %s)", s.smt(), holding(items[i]), term)
 	}
 	return val{term: term, sort: s}, nil
 }
@@ -1595,6 +1722,19 @@ func (t *translator) noOverflow(e ast.Expr, over string) {
 // parameter in the same position. Assuming the contract of such a call is the
 // step of an induction on the length of that list.
 func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort) (val, error) {
+	if fv, ok, err := t.calledFn(e.Fn, env); err != nil {
+		return val{}, err
+	} else if ok {
+		args := make([]val, len(e.Args))
+		for i, a := range e.Args {
+			av, err := t.fnArg(fv, i, a, env)
+			if err != nil {
+				return val{}, err
+			}
+			args[i] = av
+		}
+		return t.applyFn(fv, args, shown)
+	}
 	id, ok := e.Fn.(*ast.Ident)
 	if !ok {
 		if _, unwritten := unwrittenKind(e.Fn); unwritten {
@@ -1625,20 +1765,16 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)
 	}
-	ft, ok := t.info.FuncTypes[callee.Name]
-	if !ok || len(e.Args) != len(callee.Params) {
-		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
-	}
-	ret, why := t.sortOf(ft.Return)
-	if why != "" {
-		return val{}, unsup("the result of %s: %s", callee.Name, why)
+	ft, ret, err := t.signature(callee, len(e.Args), shown)
+	if err != nil {
+		return val{}, err
 	}
 
 	args := make([]val, len(callee.Params))
 	for i, p := range callee.Params {
 		ps, why := t.sortOf(ft.Params[i])
 		if why != "" {
-			return val{}, unsup("parameter %s of %s: %s", p.Name, callee.Name, why)
+			return val{}, paramRefusal(callee.Name, p.Name, ft.Params[i], why)
 		}
 		a, err := t.expr(e.Args[i], env, &ps)
 		if err != nil {
@@ -1646,6 +1782,34 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		}
 		args[i] = a
 	}
+	return t.callNamed(callee, ret, args, shown)
+}
+
+// signature is the type of a callee called with n arguments and the sort it
+// returns.
+func (t *translator) signature(callee *ast.FuncStmt, n int, shown ast.Expr) (types.FuncType, sort, error) {
+	ft, ok := t.info.FuncTypes[callee.Name]
+	if !ok || n != len(callee.Params) || len(callee.TypeParams) > 0 {
+		return ft, sort{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
+	}
+	ret, why := t.sortOf(ft.Return)
+	if why != "" {
+		return ft, sort{}, unsup("the result of %s: %s", callee.Name, why)
+	}
+	return ft, ret, nil
+}
+
+func paramRefusal(callee, param string, ty types.Type, why string) error {
+	if _, ok := types.Unwrap(ty).(types.FuncType); ok {
+		return unsup("parameter %s of %s is a function, and passing a function to another function is not supported", param, callee)
+	}
+	return unsup("parameter %s of %s: %s", param, callee, why)
+}
+
+// callNamed is the call of callee with its arguments read: its requires is
+// proved here, and its ensures taken of what it returns (or its body stood in
+// for it, see confirm.go).
+func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown ast.Expr) (val, error) {
 	self := callee == t.fn
 	if self && t.depth > 0 {
 		return val{}, unsup("it and %s call each other", callee.Name)
@@ -2037,7 +2201,9 @@ func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
 		out = fmt.Sprintf("(or (bvslt %s %s) (bvsge %s %s))", i.term, bvLit(0, n), i.term, length)
 	}
 	t.requireIndex(e, out, fmt.Sprintf("%s is in range", ast.ExprString(e)))
-	return val{term: fmt.Sprintf("(%s %s %s)", name, l.term, i.term), sort: *s.elem}, nil
+	// A tuple element is held in a datatype of its own: read it back as one
+	// value per element.
+	return held(*s.elem, fmt.Sprintf("(%s %s %s)", name, l.term, i.term)), nil
 }
 
 // maxOpened caps the callee bodies opened in one translation with callees
@@ -2191,7 +2357,7 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		cur := v.term
 		for _, el := range p.Elems {
 			conds = append(conds, isCons(s, cur))
-			c, bs, err := t.pattern(el, val{term: hd(s, cur), sort: *s.elem}, env)
+			c, bs, err := t.pattern(el, held(*s.elem, hd(s, cur)), env)
 			if err != nil {
 				return "", nil, err
 			}
