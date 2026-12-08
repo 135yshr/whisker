@@ -2,8 +2,6 @@ package verify_test
 
 import "testing"
 
-const boundedXs = "  requires len(xs) < 4\n"
-
 func TestMapKeepsTheLength(t *testing.T) {
 	proves(t, "fn f(xs List[Int]) List[Int]\n  requires len(xs) >= 0\n  ensures len(result) == len(xs)\n{\n  map(xs, fn(x) { x * 1 })\n}\n")
 	counter(t, "fn f(xs List[Int]) List[Int]\n  ensures len(result) == len(xs) + 1\n{\n  map(xs, fn(x) { x * 1 })\n}\n", "")
