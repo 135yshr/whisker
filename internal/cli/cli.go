@@ -834,7 +834,8 @@ Each function is reported as one of:
                                       function with a contract
 
 Integers are bit vectors of their own width, so overflow wraps around as it does
-in the program. A division adds a proof that the divisor is not zero.
+in the program. A division adds a proof that the divisor is not zero, and xs[i] a proof that
+the index is in range.
 
 Flags:
   -strict                Verify every pure function, not only those with a contract:

@@ -1,0 +1,503 @@
+package verify
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker-site/pkg/prelude"
+	"github.com/135yshr/whisker-site/pkg/types"
+)
+
+// Structs and sum types, the built-in Option and Result among them, are
+// algebraic datatypes of the solver. A struct is a datatype with one
+// constructor, a sum type one with a constructor per variant, and a field is a
+// selector. So a field access is a selector, a record update is a constructor
+// applied to the selectors of the fields it keeps, a constructor call is the
+// constructor, and a constructor pattern in a match is a tester for the variant
+// and the selectors for what it names.
+//
+// Every field has to be of a sort that is translated, and a type that contains
+// itself is not (yet).
+
+// dataSort describes one datatype: a struct, or a sum type with its type
+// arguments filled in.
+type dataSort struct {
+	name     string // the SMT-LIB sort
+	base     string // the type's name in the AST (__Option for Option)
+	show     string // the type's name in a counterexample
+	isStruct bool
+	variants []variantSort
+}
+
+type variantSort struct {
+	name   string // the variant's name in the AST
+	show   string // as a counterexample writes it
+	ctor   string // the SMT-LIB constructor
+	fields []fieldSort
+}
+
+type fieldSort struct {
+	name string
+	sel  string // the SMT-LIB selector
+	sort sort
+}
+
+// equal says that two datatypes are the same: the one declaration, with fields
+// of the same sorts (an Option[Int] and an Option[UInt] share a declaration,
+// but are not the same type).
+func (d *dataSort) equal(b *dataSort) bool {
+	if d == nil || b == nil {
+		return d == b
+	}
+	if d.name != b.name || len(d.variants) != len(b.variants) {
+		return false
+	}
+	for i, v := range d.variants {
+		w := b.variants[i]
+		if v.ctor != w.ctor || len(v.fields) != len(w.fields) {
+			return false
+		}
+		for j, f := range v.fields {
+			if !f.sort.equal(w.fields[j].sort) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// variant finds the variant the AST names.
+func (d *dataSort) variant(name string) (variantSort, bool) {
+	for _, v := range d.variants {
+		if v.name == name {
+			return v, true
+		}
+	}
+	return variantSort{}, false
+}
+
+func (d *dataSort) tester(v variantSort, term string) string {
+	return fmt.Sprintf("((_ is %s) %s)", v.ctor, term)
+}
+
+// build applies the constructor of v to its fields.
+func (v variantSort) build(fields []string) string {
+	if len(fields) == 0 {
+		return v.ctor
+	}
+	return fmt.Sprintf("(%s %s)", v.ctor, strings.Join(fields, " "))
+}
+
+func (v variantSort) field(name string) (fieldSort, bool) {
+	for _, f := range v.fields {
+		if f.name == name {
+			return f, true
+		}
+	}
+	return fieldSort{}, false
+}
+
+// shown is a name as a counterexample writes it: the shared words of the
+// predeclared types in the dialect's own (nil is meow).
+func shown(d *dialect.Dialect, name string) string {
+	if word, ok := strings.CutPrefix(name, prelude.Prefix); ok && prelude.IsInternal(name) {
+		if d == nil {
+			d = dialect.Meow
+		}
+		return d.Term(word)
+	}
+	return name
+}
+
+// dataSortOf is the sort of a struct or a sum type, with the sorts of every
+// field. path holds the datatypes being read, to refuse one that contains
+// itself.
+func dataSortOf(d *dialect.Dialect, t types.Type, path []string) (s sort, reason string) {
+	var (
+		name   string
+		params []types.TypeVar
+		args   []types.Type
+		defs   []variantSort
+		fields [][]types.KittyFieldType
+		isStr  bool
+	)
+	switch t := t.(type) {
+	case types.KittyType:
+		name, params, args, isStr = t.Name, t.Params, t.Args, true
+		defs = []variantSort{{name: t.Name}}
+		fields = [][]types.KittyFieldType{t.Fields}
+	case types.SumType:
+		name, params, args = t.Name, t.Params, t.Args
+		if len(t.Variants) == 0 {
+			return sort{}, fmt.Sprintf("the type %s is not supported: it has no variants that are known", spellType(d, t))
+		}
+		for _, v := range t.Variants {
+			defs = append(defs, variantSort{name: v.Name})
+			fields = append(fields, v.Fields)
+		}
+	}
+	subst := map[int]types.Type{}
+	if len(params) > 0 {
+		if len(args) != len(params) {
+			return sort{}, fmt.Sprintf("the type %s is not supported: its type arguments are not known", spellType(d, t))
+		}
+		for i, p := range params {
+			subst[p.ID] = args[i]
+		}
+	}
+	key := "T_" + name
+	for _, a := range args {
+		as, why := sortPath(d, a, path)
+		if why != "" {
+			return sort{}, fmt.Sprintf("the type %s is not supported: %s", spellType(d, t), why)
+		}
+		key += "$" + as.tag()
+	}
+	if contains(path, key) {
+		return sort{}, fmt.Sprintf("the type %s is not supported: it contains itself, and a recursive type is not something a contract can say yet", spellType(d, t))
+	}
+	inner := append(slices.Clone(path), key)
+	data := &dataSort{name: key, base: name, show: shown(d, name), isStruct: isStr}
+	for i, def := range defs {
+		def.show = shown(d, def.name)
+		def.ctor = key + "." + def.name
+		for _, f := range fields[i] {
+			fs, why := sortPath(d, types.Subst(f.Type, subst), inner)
+			if why == "" && fs.isTuple() {
+				why = "a tuple is not something a field can hold yet"
+			}
+			if why != "" {
+				return sort{}, fmt.Sprintf("the type %s is not supported: its field %s: %s", spellType(d, t), f.Name, why)
+			}
+			def.fields = append(def.fields, fieldSort{name: f.Name, sel: def.ctor + "." + f.Name, sort: fs})
+		}
+		data.variants = append(data.variants, def)
+	}
+	return sort{data: data}, ""
+}
+
+// needData declares the datatype of a sort, after the ones its fields are
+// built from.
+func (t *translator) needData(s sort) {
+	for _, v := range s.data.variants {
+		for _, f := range v.fields {
+			t.need(f.sort)
+		}
+	}
+	if t.declared[s.data.name] {
+		return
+	}
+	t.declared[s.data.name] = true
+	ctors := make([]string, len(s.data.variants))
+	for i, v := range s.data.variants {
+		parts := []string{v.ctor}
+		for _, f := range v.fields {
+			parts = append(parts, fmt.Sprintf("(%s %s)", f.sel, f.sort.smt()))
+		}
+		ctors[i] = "(" + strings.Join(parts, " ") + ")"
+	}
+	t.datatypes = append(t.datatypes, fmt.Sprintf("(declare-datatypes ((%s 0)) ((%s)))", s.data.name, strings.Join(ctors, " ")))
+}
+
+// resolveData is the datatype an expression builds with the constructor named:
+// the checker's type when it knows every type argument, and otherwise the sort
+// the expression stands in the place of, as for the None of an Option[Int].
+func (t *translator) resolveData(e ast.Expr, ctor string, hint *sort) (sort, error) {
+	s, why := t.sortOf(t.info.ExprTypes[e])
+	if why == "" && s.data != nil {
+		if _, ok := s.data.variant(ctor); ok {
+			return s, nil
+		}
+	}
+	if hint != nil && hint.data != nil {
+		if _, ok := hint.data.variant(ctor); ok {
+			return *hint, nil
+		}
+	}
+	if why == "" {
+		why = "it is not a struct or a sum type"
+	}
+	return sort{}, unsup("the type of %s is not known: %s", ast.ExprString(e), why)
+}
+
+// ident translates a name that is a variant with no fields (None, or a variant
+// of a type the program declares). ok is false for any other name.
+func (t *translator) ident(e *ast.Ident, hint *sort) (v val, ok bool, err error) {
+	if t.info.FuncRefs[e] || t.info.BuiltinRefs[e] {
+		return val{}, false, nil
+	}
+	if _, isKitty := t.info.KittyTypes[e.Name]; !isKitty {
+		return val{}, false, nil
+	}
+	s, err := t.resolveData(e, e.Name, hint)
+	if err != nil {
+		return val{}, true, err
+	}
+	vr, _ := s.data.variant(e.Name)
+	if len(vr.fields) != 0 {
+		return val{}, false, nil
+	}
+	return val{term: vr.build(nil), sort: s}, true, nil
+}
+
+// construct translates a call of a constructor, and of unwrapOr over an Option
+// or a Result. ok is false for a call that is neither.
+func (t *translator) construct(e *ast.CallExpr, id *ast.Ident, shown ast.Expr, env scope, hint *sort) (v val, ok bool, err error) {
+	if t.info.FuncRefs[id] || t.info.TakenByBinding[id] {
+		return val{}, false, nil
+	}
+	if id.Name == "settle" {
+		v, err = t.unwrapOr(e, shown, env)
+		return v, true, err
+	}
+	if _, isKitty := t.info.KittyTypes[id.Name]; !isKitty {
+		return val{}, false, nil
+	}
+	s, err := t.resolveData(e, id.Name, hint)
+	if err != nil {
+		return val{}, true, err
+	}
+	vr, _ := s.data.variant(id.Name)
+	if len(e.Args) != len(vr.fields) {
+		return val{}, true, unsup("the call %s is not fully applied", ast.ExprString(shown))
+	}
+	args, err := t.fieldValues(e.Args, vr, env)
+	if err != nil {
+		return val{}, true, err
+	}
+	return val{term: vr.build(args), sort: s}, true, nil
+}
+
+// fieldValues translates the expressions given for the fields of a variant, in
+// the order the variant has them.
+func (t *translator) fieldValues(exprs []ast.Expr, vr variantSort, env scope) ([]string, error) {
+	terms := make([]string, len(exprs))
+	for i, a := range exprs {
+		fs := vr.fields[i].sort
+		av, err := t.expr(a, env, &fs)
+		if err != nil {
+			return nil, err
+		}
+		if !av.sort.equal(fs) {
+			return nil, unsup("the field %s of %s is given a value of another type", vr.fields[i].name, vr.show)
+		}
+		terms[i] = av.term
+	}
+	return terms, nil
+}
+
+// unwrapOr translates unwrapOr(x, fallback) of an Option or a Result: the value
+// it holds, or the fallback. The fallback is evaluated whichever it is, as an
+// argument is, so what it divides by or overflows on is asked about as well.
+func (t *translator) unwrapOr(e *ast.CallExpr, shown ast.Expr, env scope) (val, error) {
+	if len(e.Args) != 2 {
+		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
+	}
+	x, err := t.expr(e.Args[0], env, nil)
+	if err != nil {
+		return val{}, err
+	}
+	if x.sort.data == nil || len(x.sort.data.variants) == 0 {
+		return val{}, unsup("%s of something that is not an Option or a Result is not supported", ast.ExprString(e.Fn))
+	}
+	var holds string
+	switch x.sort.data.base {
+	case prelude.Option:
+		holds = prelude.Some
+	case prelude.Result:
+		holds = prelude.Ok
+	default:
+		return val{}, unsup("%s of something that is not an Option or a Result is not supported", ast.ExprString(e.Fn))
+	}
+	vr, _ := x.sort.data.variant(holds)
+	fs := vr.fields[0].sort
+	fallback, err := t.expr(e.Args[1], env, &fs)
+	if err != nil {
+		return val{}, err
+	}
+	if !fallback.sort.equal(fs) {
+		return val{}, unsup("the fallback in %s is not of the type the %s holds", ast.ExprString(shown), x.sort.data.show)
+	}
+	term := fmt.Sprintf("(ite %s (%s %s) %s)", x.sort.data.tester(vr, x.term), vr.fields[0].sel, x.term, fallback.term)
+	return val{term: term, sort: fs}, nil
+}
+
+// isData reports whether the checker typed e as a struct or a sum type.
+func (t *translator) isData(e ast.Expr) bool {
+	if t.info == nil {
+		return false
+	}
+	switch types.Unwrap(t.info.ExprTypes[e]).(type) {
+	case types.KittyType, types.SumType:
+		return true
+	}
+	return false
+}
+
+// member translates a field of a struct to its selector.
+func (t *translator) member(e *ast.MemberExpr, env scope) (val, error) {
+	if !t.isData(e.Object) {
+		return val{}, notSupported(e)
+	}
+	obj, err := t.expr(e.Object, env, nil)
+	if err != nil {
+		return val{}, err
+	}
+	if obj.sort.data == nil || !obj.sort.data.isStruct {
+		return val{}, notSupported(e)
+	}
+	f, ok := obj.sort.data.variants[0].field(e.Member)
+	if !ok {
+		return val{}, unsup("the struct %s has no field %s", obj.sort.data.show, e.Member)
+	}
+	return val{term: fmt.Sprintf("(%s %s)", f.sel, obj.term), sort: f.sort}, nil
+}
+
+// update translates { base | field: value } to the constructor applied to the
+// base's other fields, read with their selectors, and the new values.
+func (t *translator) update(e *ast.UpdateExpr, env scope, hint *sort) (val, error) {
+	if !t.isData(e.Base) {
+		return val{}, notSupported(e)
+	}
+	base, err := t.expr(e.Base, env, hint)
+	if err != nil {
+		return val{}, err
+	}
+	if base.sort.data == nil || !base.sort.data.isStruct {
+		return val{}, notSupported(e)
+	}
+	vr := base.sort.data.variants[0]
+	news := map[string]string{}
+	for _, f := range e.Fields {
+		fs, ok := vr.field(f.Name)
+		if !ok {
+			return val{}, unsup("the struct %s has no field %s", base.sort.data.show, f.Name)
+		}
+		nv, err := t.expr(f.Value, env, &fs.sort)
+		if err != nil {
+			return val{}, err
+		}
+		if !nv.sort.equal(fs.sort) {
+			return val{}, unsup("the field %s of %s is given a value of another type", f.Name, vr.show)
+		}
+		news[f.Name] = nv.term
+	}
+	terms := make([]string, len(vr.fields))
+	for i, f := range vr.fields {
+		if n, ok := news[f.name]; ok {
+			terms[i] = n
+		} else {
+			terms[i] = fmt.Sprintf("(%s %s)", f.sel, base.term)
+		}
+	}
+	return val{term: vr.build(terms), sort: base.sort}, nil
+}
+
+// ctorPattern translates a constructor pattern: the value was built by the
+// variant, and each field matches the pattern in its place. The selectors are
+// total, so a condition on a field that the variant does not have is false by
+// the tester before it matters.
+func (t *translator) ctorPattern(p *ast.ConstructorPattern, v val, env scope) (string, []binding, error) {
+	if v.sort.data == nil {
+		return "", nil, unsup("a constructor pattern %s does not fit what is matched", p.Name)
+	}
+	vr, ok := v.sort.data.variant(p.Name)
+	if !ok {
+		return "", nil, unsup("the pattern %s is not a variant of %s", p.Name, v.sort.data.show)
+	}
+	if len(p.Args) != len(vr.fields) {
+		return "", nil, unsup("the pattern %s has %d fields, and %s has %d", p.Name, len(p.Args), vr.show, len(vr.fields))
+	}
+	conds := []string{v.sort.data.tester(vr, v.term)}
+	var binds []binding
+	for i, a := range p.Args {
+		f := vr.fields[i]
+		c, bs, err := t.pattern(a, val{term: fmt.Sprintf("(%s %s)", f.sel, v.term), sort: f.sort}, env)
+		if err != nil {
+			return "", nil, err
+		}
+		conds = append(conds, c)
+		binds = append(binds, bs...)
+	}
+	if len(v.sort.data.variants) == 1 {
+		// A struct has no other constructor to test for.
+		conds = conds[1:]
+	}
+	return and(conds...), binds, nil
+}
+
+// readData says how a counterexample reads a value of the datatype.
+func readData(s sort) *DataParam {
+	d := &DataParam{Name: s.data.show, Struct: s.data.isStruct}
+	for _, v := range s.data.variants {
+		vp := VariantParam{Name: v.show, Ctor: v.ctor}
+		for _, f := range v.fields {
+			fp := readAs(f.sort)
+			fp.Name, fp.Sym = f.name, f.sel
+			vp.Fields = append(vp.Fields, fp)
+		}
+		d.Variants = append(d.Variants, vp)
+	}
+	return d
+}
+
+// DataParam says how to read a struct or a sum type in a counterexample.
+type DataParam struct {
+	Name     string // the type's name
+	Struct   bool   // whether it is a struct: one variant, shown with its fields' names
+	Variants []VariantParam
+}
+
+// VariantParam is one variant of a DataParam.
+type VariantParam struct {
+	Name   string  // as the program writes it
+	Ctor   string  // as the script writes it
+	Fields []Param // each with the field's name
+}
+
+// decodeData writes a value of the solver's for a struct or a sum type as the
+// program prints it: Point{x: 1, y: 2}, Circle(3), None.
+func decodeData(v sexp, p Param) string {
+	v = unwrapAs(v)
+	ctor, args := v.atom, []sexp(nil)
+	if !v.isAtom() && len(v.list) > 0 {
+		ctor, args = v.list[0].atom, v.list[1:]
+	}
+	for _, vp := range p.Data.Variants {
+		if vp.Ctor != ctor || len(vp.Fields) != len(args) {
+			continue
+		}
+		parts := make([]string, len(args))
+		for i, a := range args {
+			parts[i] = decode(a, vp.Fields[i])
+			if p.Data.Struct {
+				parts[i] = vp.Fields[i].Name + ": " + parts[i]
+			}
+		}
+		switch {
+		case p.Data.Struct:
+			return vp.Name + "{" + strings.Join(parts, ", ") + "}"
+		case len(parts) == 0:
+			return vp.Name
+		}
+		return vp.Name + "(" + strings.Join(parts, ", ") + ")"
+	}
+	return render(v)
+}
+
+// defaultData is a value of the datatype for a parameter the solver left out,
+// since any will do: the first variant, with a default for each field.
+func defaultData(p Param) sexp {
+	vp := p.Data.Variants[0]
+	if len(vp.Fields) == 0 {
+		return sexp{atom: vp.Ctor}
+	}
+	list := []sexp{{atom: vp.Ctor}}
+	for _, f := range vp.Fields {
+		list = append(list, valueOf(nil, f))
+	}
+	return sexp{list: list}
+}

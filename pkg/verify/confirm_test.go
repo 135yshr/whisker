@@ -60,27 +60,98 @@ meow f(x int) int {
 	}
 }
 
-// A callee that calls itself cannot be expanded, so a counterexample that rests
-// on its contract is not confirmed and stays unknown.
-func TestARecursiveCalleeKeepsTheAnswerUnknown(t *testing.T) {
+// A callee that calls itself is unfolded on the fixed input, as many times as
+// the input is long, so a counterexample that rests on its contract is
+// confirmed when what it does breaks the contract too.
+func TestARecursiveCalleeIsUnfoldedOnTheFixedInput(t *testing.T) {
+	v := mustTranslate(t, `meow count(xs litter[int]) int
+  vow prey >= 0
+  vow prey <= len(xs)
+{
+  peek(xs) {
+    [] => 0,
+    [_, ..rest] => count(rest) + 1
+  }
+}
+
+meow small(xs litter[int]) bool
+  vow prey
+{
+  count(xs) < 3
+}
+`, "small")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample || rep.Detail != "xs = [0, 0, 0]" {
+		t.Errorf("want a counterexample xs = [0, 0, 0], got %+v", rep)
+	}
+}
+
+// A recursive callee whose body keeps the real contract does not turn a
+// counterexample of the weak contract into a false one: the unfolded body holds
+// for every input, so the answer stays unknown.
+func TestARecursiveCalleeThatKeepsItsContractStaysUnknown(t *testing.T) {
 	v := mustTranslate(t, `meow count(xs litter[int]) int
   vow prey >= 0
 {
   peek(xs) {
     [] => 0,
-    [_, ..rest] => count(rest)
+    [_, ..rest] => count(rest) + 1
   }
 }
 
-meow f(xs litter[int]) int
-  vow prey >= 1
+meow big(xs litter[int]) bool
+  vow prey
 {
-  count(xs)
+  count(xs) == len(xs)
 }
-`, "f")
+`, "big")
 	rep := solveWith(t, v)
 	if rep.Status != verify.Unknown || !strings.Contains(rep.Detail, "it relies on the contract of count and not on what it does") {
 		t.Errorf("want unknown, got %+v", rep)
+	}
+}
+
+// A recursive callee that never stops, or that is cut at the bound, is not
+// confirmed: unfolding it a bounded number of times shows no run.
+func TestARecursiveCalleeThatDoesNotEndStaysUnknown(t *testing.T) {
+	v := mustTranslate(t, `meow forever(n int) int
+  vow prey >= 0
+{
+  forever(n + 1)
+}
+
+meow f(n int) int
+  vow prey >= 1
+{
+  forever(n)
+}
+`, "f")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Unknown {
+		t.Errorf("want unknown, got %+v", rep)
+	}
+}
+
+// The requires of a recursive callee is checked at each unfolding: a run
+// that breaks it stops there.
+func TestARecursiveCalleesRequiresHoldsAtEveryUnfolding(t *testing.T) {
+	v := mustTranslate(t, `meow down(n int) int
+  beg n >= 0
+  vow prey >= 0
+{
+  sniff (n == 0) { 0 } scratch { down(n - 1) }
+}
+
+meow f(n int) int
+  beg n >= 0
+  vow prey >= 1
+{
+  down(n)
+}
+`, "f")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample {
+		t.Errorf("want a counterexample, got %+v", rep)
 	}
 }
 

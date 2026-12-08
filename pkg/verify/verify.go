@@ -21,7 +21,9 @@
 // lists and tuples, tuple bindings, and calls to other pure functions — which
 // are not expanded but replaced by their contracts: the callee's `requires`
 // becomes something to prove at the call, and its `ensures` something to
-// assume of what it returns. A function may call itself on the
+// assume of what it returns, which is an uninterpreted function of the callee
+// applied to the arguments, so two calls with equal arguments are the same
+// value. A function may call itself on the
 // rest a list pattern took off one of its parameters: that call is replaced by
 // its own contract too, which is a proof by induction on the length of the
 // list. Anything else (other recursion, floats, strings, baskets, a list of
@@ -39,9 +41,11 @@
 package verify
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"math"
+	"math/big"
 	"slices"
 	"strings"
 
@@ -100,11 +104,14 @@ type Param struct {
 	// Elem says how to read an element of a list, and is nil for anything
 	// that is not a list.
 	Elem *Param
+	// Data says how to read a struct or a sum type, and is nil for anything
+	// else.
+	Data *DataParam
 }
 
 // Obligation is one thing to prove.
 type Obligation struct {
-	// Kind is "ensures", "divisor", "overflow" or "call".
+	// Kind is "ensures", "divisor", "index", "overflow" or "call".
 	Kind string
 	// Description says what is to be proved, in the program's own terms.
 	Description string
@@ -133,8 +140,9 @@ type sort struct {
 	isBool bool
 	bits   int
 	signed bool
-	elem   *sort  // the element of a list
-	elems  []sort // the elements of a tuple
+	elem   *sort     // the element of a list
+	elems  []sort    // the elements of a tuple
+	data   *dataSort // a struct or a sum type (see adt.go)
 }
 
 var boolSort = sort{isBool: true}
@@ -143,10 +151,10 @@ func (s sort) isList() bool  { return s.elem != nil }
 func (s sort) isTuple() bool { return s.elems != nil }
 
 // scalar reports whether the sort is a bool or a bit vector.
-func (s sort) scalar() bool { return !s.isList() && !s.isTuple() }
+func (s sort) scalar() bool { return !s.isList() && !s.isTuple() && s.data == nil }
 
 func (s sort) equal(o sort) bool {
-	if s.isBool != o.isBool || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() {
+	if s.isBool != o.isBool || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) {
 		return false
 	}
 	if s.isList() && !s.elem.equal(*o.elem) {
@@ -167,6 +175,8 @@ func (s sort) smt() string {
 		return "Bool"
 	case s.isList():
 		return "List_" + s.elem.tag()
+	case s.data != nil:
+		return s.data.name
 	}
 	return fmt.Sprintf("(_ BitVec %d)", s.bits)
 }
@@ -179,6 +189,8 @@ func (s sort) tag() string {
 		return "Bool"
 	case s.isList():
 		return "List_" + s.elem.tag()
+	case s.data != nil:
+		return s.data.name
 	}
 	return fmt.Sprintf("bv%d", s.bits)
 }
@@ -190,6 +202,12 @@ func sortOf(t types.Type) (s sort, reason string) {
 // sortIn is sortOf, naming a type in a reason the way the dialect writes it
 // (nil is meow).
 func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
+	return sortPath(d, t, nil)
+}
+
+// sortPath is sortIn, given the datatypes being read, so that a type that
+// contains itself is refused and not read for ever.
+func sortPath(d *dialect.Dialect, t types.Type, path []string) (s sort, reason string) {
 	switch t := types.Unwrap(t).(type) {
 	case types.IntType:
 		return sort{bits: 64, signed: true}, ""
@@ -200,7 +218,7 @@ func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
 	case nil:
 		return sort{}, "a type is unknown"
 	case types.ListType:
-		el, why := sortIn(d, t.Elem)
+		el, why := sortPath(d, t.Elem, path)
 		if why != "" {
 			return sort{}, "a list whose elements are not supported: " + why
 		}
@@ -211,15 +229,17 @@ func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
 	case types.TupleType:
 		elems := make([]sort, len(t.Elems))
 		for i, et := range t.Elems {
-			el, why := sortIn(d, et)
+			el, why := sortPath(d, et, path)
 			if why != "" {
 				return sort{}, fmt.Sprintf("a tuple %s whose elements are not supported: %s", spellType(d, t), why)
 			}
 			elems[i] = el
 		}
 		return sort{elems: elems}, ""
+	case types.KittyType, types.SumType:
+		return dataSortOf(d, t, path)
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists and tuples of them are)", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists, tuples, structs and sum types of them are)", spellType(d, t))
 	}
 }
 
@@ -296,11 +316,17 @@ func assumed(reqs []string, n int) []string {
 }
 
 type translator struct {
-	prog  map[string]*ast.FuncStmt
-	info  *checker.TypeInfo
-	fn    *ast.FuncStmt
-	decls []string
-	defs  []string
+	prog map[string]*ast.FuncStmt
+	// consts are the program's top-level bindings, by name; a name bound twice
+	// is not a constant. constVals holds the ones read so far (a read that
+	// failed is kept as the nil it was), and reading marks the ones being read.
+	consts    map[string]*ast.VarStmt
+	constVals map[string]*val
+	reading   map[string]bool
+	info      *checker.TypeInfo
+	fn        *ast.FuncStmt
+	decls     []string
+	defs      []string
 	// datatypes are the declarations of the list datatypes the script uses,
 	// each after the ones it is built from; declared holds their names.
 	datatypes []string
@@ -322,6 +348,7 @@ type translator struct {
 	pc         string // the path condition at the point being translated
 	inContract bool   // a callee's clause is being translated: it adds no obligations
 	names      map[string]int
+	applied    map[string]string // the uninterpreted function of each callee result, by base
 	retSort    sort
 	calls      []string
 	// expand makes a call of another function stand for its body, not its
@@ -334,6 +361,13 @@ type translator struct {
 	expand  bool
 	depth   int
 	reached []string
+	// unfold is how many times a callee that calls itself is opened inside
+	// itself when callees are expanded (0 allows none); bodies counts the
+	// bodies open of each callee, and opened every body opened so far, which
+	// maxOpened caps so that a callee that calls itself twice cannot grow
+	// without end.
+	unfold, opened int
+	bodies         map[string]int
 
 	// params are the function's own parameters as translated, by position.
 	params []val
@@ -464,24 +498,43 @@ func WithDialect(d *dialect.Dialect) Option {
 // translateFunc is Translate, optionally with every call of another function
 // replaced by that function's body.
 func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, d *dialect.Dialect, group map[string]bool, measure int) (*Verification, error) {
+	return translateUnfolding(prog, info, fn, expand, 0, d, group, measure)
+}
+
+// translateUnfolding is translateFunc with a recursive callee opened inside
+// itself unfold times when callees are expanded.
+func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, d *dialect.Dialect, group map[string]bool, measure int) (*Verification, error) {
 	t := &translator{
-		measure:  measure,
-		group:    group,
-		dialect:  d,
-		expand:   expand,
-		prog:     map[string]*ast.FuncStmt{},
-		info:     info,
-		fn:       fn,
-		pc:       "true",
-		assume:   -1,
-		names:    map[string]int{},
-		used:     map[string]bool{"result": true},
-		active:   map[string]bool{},
-		declared: map[string]bool{},
+		unfold:    unfold,
+		bodies:    map[string]int{},
+		measure:   measure,
+		group:     group,
+		dialect:   d,
+		expand:    expand,
+		prog:      map[string]*ast.FuncStmt{},
+		consts:    map[string]*ast.VarStmt{},
+		constVals: map[string]*val{},
+		reading:   map[string]bool{},
+		info:      info,
+		fn:        fn,
+		pc:        "true",
+		assume:    -1,
+		names:     map[string]int{},
+		applied:   map[string]string{},
+		used:      map[string]bool{"result": true},
+		active:    map[string]bool{},
+		declared:  map[string]bool{},
 	}
 	for _, s := range prog.Stmts {
-		if f, ok := s.(*ast.FuncStmt); ok {
-			t.prog[f.Name] = f
+		switch s := s.(type) {
+		case *ast.FuncStmt:
+			t.prog[s.Name] = s
+		case *ast.VarStmt:
+			if _, dup := t.consts[s.Name]; dup {
+				t.consts[s.Name] = nil
+			} else {
+				t.consts[s.Name] = s
+			}
 		}
 	}
 	v, err := t.translate()
@@ -556,6 +609,8 @@ func (t *translator) need(s sort) {
 		for _, e := range s.elems {
 			t.need(e)
 		}
+	case s.data != nil:
+		t.needData(s)
 	}
 }
 
@@ -762,6 +817,9 @@ func readAs(s sort) Param {
 		el := readAs(*s.elem)
 		p.Elem = &el
 	}
+	if s.data != nil {
+		p.Bits, p.Data = 0, readData(s)
+	}
 	return p
 }
 
@@ -772,10 +830,14 @@ func readAs(s sort) Param {
 func (t *translator) head(fn, desc string, requires, reached []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "; %s: %s\n", fn, desc)
-	if len(t.datatypes) > 0 {
+	switch {
+	case len(t.datatypes) > 0:
 		// Bit vectors with datatypes are in no logic narrower than ALL.
 		b.WriteString("(set-logic ALL)\n")
-	} else {
+	case len(t.applied) > 0:
+		// A callee is an uninterpreted function of its arguments.
+		b.WriteString("(set-logic QF_UFBV)\n")
+	default:
 		b.WriteString("(set-logic QF_BV)\n")
 	}
 	for _, d := range t.datatypes {
@@ -1068,7 +1130,10 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.Ident:
 		v, ok := env[e.Name]
 		if !ok {
-			return val{}, unsup("the name %s is not a parameter or a local (%s)", e.Name, "a constant or a function value is not supported")
+			if cv, found, err := t.ident(e, hint); found || err != nil {
+				return cv, err
+			}
+			return t.constant(e.Name)
 		}
 		return v, nil
 	case *ast.UnaryExpr:
@@ -1098,7 +1163,7 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.BinaryExpr:
 		return t.binary(e, env, hint)
 	case *ast.CallExpr:
-		return t.call(e, e, env)
+		return t.call(e, e, env, hint)
 	case *ast.PipeExpr:
 		return t.pipe(e, env)
 	case *ast.MatchExpr:
@@ -1124,6 +1189,10 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return out, nil
 	case *ast.ListLit:
 		return t.list(e, env, hint)
+	case *ast.MemberExpr:
+		return t.member(e, env)
+	case *ast.UpdateExpr:
+		return t.update(e, env, hint)
 	case *ast.FloatLit:
 		return val{}, unsup("it uses a float")
 	case *ast.StringLit:
@@ -1136,8 +1205,168 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return t.ifValue(e, env, hint)
 	case *ast.BlockExpr:
 		return t.valueBlock(e.Stmts, env, hint)
+	case *ast.IndexExpr:
+		return t.index(e, env)
 	}
 	return val{}, notSupported(e)
+}
+
+// constant translates a top-level binding the name stands for, as a definition
+// with no parameters. Only a constant expression is: literals, and arithmetic,
+// comparison and boolean operators over other such bindings. A binding whose
+// value calls a function, or whose computation can overflow or divide by zero
+// (it would end the program before it started), is not read, and the name is
+// reported as not supported.
+func (t *translator) constant(name string) (val, error) {
+	if v, done := t.constVals[name]; done {
+		if v == nil {
+			return val{}, t.notConstant(name)
+		}
+		return *v, nil
+	}
+	decl := t.consts[name]
+	if decl == nil || decl.Name == "_" || t.reading[name] {
+		return val{}, t.notConstant(name)
+	}
+	t.reading[name] = true
+	defer func() { t.reading[name] = false }()
+
+	// The value is read apart from the function being translated: on no path,
+	// in no clause, and it must add no obligation and no fact.
+	pc, assume, inContract := t.pc, t.assume, t.inContract
+	pendings, reached := len(t.pendings), len(t.reached)
+	t.pc, t.assume, t.inContract = "true", -1, false
+	v, err := t.expr(decl.Value, scope{}, nil)
+	t.pc, t.assume, t.inContract = pc, assume, inContract
+	// The obligations the arithmetic added, and the facts it assumed, are
+	// dropped once the value is known to be computed without a failure.
+	_, clean := t.constValue(decl.Value)
+	clean = clean && err == nil
+	t.pendings, t.reached = t.pendings[:pendings], t.reached[:reached]
+	if !clean {
+		t.constVals[name] = nil
+		var u *unsupported
+		if err != nil && !errors.As(err, &u) {
+			return val{}, err
+		}
+		return val{}, t.notConstant(name)
+	}
+	d := t.define(name, v)
+	t.constVals[name] = &d
+	return d, nil
+}
+
+func (t *translator) notConstant(name string) error {
+	return unsup("the name %s is not a parameter or a local (a top-level binding is read only when it is a constant: a literal, or arithmetic over other such bindings, with no call and no overflow)", name)
+}
+
+// constValue computes a constant expression the way a run does and reports
+// whether it got a value: a number is checked against the range of its type at
+// every operation, so a computation that would overflow or divide by zero is
+// not a value (the program would end before it started). It is what lets the
+// obligations the translation made for the arithmetic be dropped: they cannot
+// fail. The value is a *big.Int or a bool.
+func (t *translator) constValue(e ast.Expr) (any, bool) {
+	inRange := func(n *big.Int) bool {
+		s := t.litSort(e, nil)
+		if s.signed {
+			lim := new(big.Int).Lsh(big.NewInt(1), uint(s.bits-1))
+			return n.Cmp(new(big.Int).Neg(lim)) >= 0 && n.Cmp(lim) < 0
+		}
+		return n.Sign() >= 0 && n.Cmp(new(big.Int).Lsh(big.NewInt(1), uint(s.bits))) < 0
+	}
+	switch e := e.(type) {
+	case *ast.IntLit:
+		return big.NewInt(e.Value), true
+	case *ast.UIntLit:
+		return new(big.Int).SetUint64(e.Value), true
+	case *ast.BoolLit:
+		return e.Value, true
+	case *ast.Ident:
+		decl := t.consts[e.Name]
+		if decl == nil || t.reading[e.Name] {
+			return nil, false
+		}
+		t.reading[e.Name] = true
+		defer func() { t.reading[e.Name] = false }()
+		return t.constValue(decl.Value)
+	case *ast.UnaryExpr:
+		x, ok := t.constValue(e.Right)
+		if !ok {
+			return nil, false
+		}
+		switch x := x.(type) {
+		case bool:
+			return !x, e.Op == token.NOT
+		case *big.Int:
+			n := new(big.Int).Neg(x)
+			return n, e.Op == token.MINUS && inRange(n)
+		}
+	case *ast.BinaryExpr:
+		l, ok := t.constValue(e.Left)
+		if !ok {
+			return nil, false
+		}
+		r, ok := t.constValue(e.Right)
+		if !ok {
+			return nil, false
+		}
+		if lb, ok := l.(bool); ok {
+			rb, ok := r.(bool)
+			switch {
+			case !ok:
+			case e.Op == token.AND:
+				return lb && rb, true
+			case e.Op == token.OR:
+				return lb || rb, true
+			case e.Op == token.EQ:
+				return lb == rb, true
+			case e.Op == token.NEQ:
+				return lb != rb, true
+			}
+			return nil, false
+		}
+		x, ok1 := l.(*big.Int)
+		y, ok2 := r.(*big.Int)
+		if !ok1 || !ok2 {
+			return nil, false
+		}
+		c := x.Cmp(y)
+		var n *big.Int
+		switch e.Op {
+		case token.EQ:
+			return c == 0, true
+		case token.NEQ:
+			return c != 0, true
+		case token.LT:
+			return c < 0, true
+		case token.LTE:
+			return c <= 0, true
+		case token.GT:
+			return c > 0, true
+		case token.GTE:
+			return c >= 0, true
+		case token.PLUS:
+			n = new(big.Int).Add(x, y)
+		case token.MINUS:
+			n = new(big.Int).Sub(x, y)
+		case token.STAR:
+			n = new(big.Int).Mul(x, y)
+		case token.SLASH, token.PERCENT:
+			if y.Sign() == 0 {
+				return nil, false
+			}
+			if e.Op == token.SLASH {
+				n = new(big.Int).Quo(x, y)
+			} else {
+				n = new(big.Int).Rem(x, y)
+			}
+		default:
+			return nil, false
+		}
+		return n, inRange(n)
+	}
+	return nil, false
 }
 
 // notSupported says that an expression is not translated, writing it out when
@@ -1359,14 +1588,15 @@ func (t *translator) noOverflow(e ast.Expr, over string) {
 
 // call replaces a call of another pure function by that function's contract:
 // what it requires is proved at the call, what it ensures is assumed of the
-// value it returns. Its body is never read, so a callee's own proof is all it
+// value it returns, which is the callee's uninterpreted function applied to the
+// arguments (see apply). Its body is never read, so a callee's own proof is all it
 // takes to rely on it.
 //
 // A call of the function itself is replaced the same way when it is on a
 // shorter list: the rest a list pattern took at least one element off the
 // parameter in the same position. Assuming the contract of such a call is the
 // step of an induction on the length of that list.
-func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, error) {
+func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort) (val, error) {
 	id, ok := e.Fn.(*ast.Ident)
 	if !ok {
 		if _, unwritten := unwrittenKind(e.Fn); unwritten {
@@ -1378,6 +1608,9 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 	}
 	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.length(e, shown, env)
+	}
+	if v, built, err := t.construct(e, id, shown, env, hint); built || err != nil {
+		return v, err
 	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
@@ -1445,11 +1678,21 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 	// The callee is marked once its arguments are read, so half(half(n)) is
 	// two calls, and before any of its clauses, so that a requires or an
 	// ensures that comes back to it is refused rather than read for ever.
-	if t.active[callee.Name] {
+	// A callee reached again from its own body, with callees expanded, is
+	// unfolded up to t.unfold times; past that the path is cut, which is
+	// taken to be one no run reaches, so nothing is confirmed through it.
+	again := t.expand && !self && t.bodies[callee.Name] > 0
+	if t.active[callee.Name] && !again {
 		return val{}, unsup("the contract of %s depends on itself", callee.Name)
 	}
-	t.active[callee.Name] = true
-	defer delete(t.active, callee.Name)
+	if !t.active[callee.Name] {
+		t.active[callee.Name] = true
+		defer delete(t.active, callee.Name)
+	}
+	if again && (t.bodies[callee.Name] > t.unfold || t.opened >= maxOpened) {
+		t.reached = append(t.reached, t.guard("false"))
+		return t.declare(callee.Name+"_result", ret), nil
+	}
 
 	var holds []string
 	for _, r := range callee.Requires {
@@ -1472,7 +1715,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 	if t.expand && !self {
 		return t.expandCall(callee, cenv, ret)
 	}
-	retVal := t.declare(callee.Name+"_result", ret)
+	retVal := t.apply(callee.Name+"_result", args, ret)
 	cenv = cenv.with(resultKey, retVal)
 	for _, en := range callee.Ensures {
 		ev, err := t.expr(en, cenv, &boolSort)
@@ -1482,6 +1725,53 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc}, holds...)...), ev.term))
 	}
 	return retVal, nil
+}
+
+// apply stands for what a callee returns on the arguments: an application of an
+// uninterpreted function of the callee, one per callee (and per element of a
+// tuple result), not a constant per call. Two calls with equal arguments are
+// therefore the same value, and what the callee's contract says of one is said
+// of the other.
+func (t *translator) apply(base string, args []val, ret sort) val {
+	if ret.isTuple() {
+		out := val{sort: ret, elems: make([]val, len(ret.elems))}
+		for i, e := range ret.elems {
+			out.elems[i] = t.apply(fmt.Sprintf("%s.%d", base, i), args, e)
+		}
+		return out
+	}
+	var leaves []val
+	var flatten func(v val)
+	flatten = func(v val) {
+		if v.sort.isTuple() {
+			for _, e := range v.elems {
+				flatten(e)
+			}
+			return
+		}
+		leaves = append(leaves, v)
+	}
+	for _, a := range args {
+		flatten(a)
+	}
+	name, ok := t.applied[base]
+	if !ok {
+		sorts := make([]string, len(leaves))
+		for i, l := range leaves {
+			sorts[i] = l.sort.smt()
+		}
+		name = t.fresh(base)
+		t.applied[base] = name
+		t.decls = append(t.decls, fmt.Sprintf("(declare-fun %s (%s) %s)", name, strings.Join(sorts, " "), ret.smt()))
+	}
+	if len(leaves) == 0 {
+		return val{term: name, sort: ret}
+	}
+	terms := make([]string, len(leaves))
+	for i, l := range leaves {
+		terms[i] = l.term
+	}
+	return val{term: fmt.Sprintf("(%s %s)", name, strings.Join(terms, " ")), sort: ret}
 }
 
 // bound is a lower bound a requires clause gives a parameter: the least value
@@ -1703,7 +1993,7 @@ func (t *translator) pipe(e *ast.PipeExpr, env scope) (val, error) {
 		fn, rest = c.Fn, c.Args
 	}
 	args := append([]ast.Expr{e.Left}, rest...)
-	return t.call(&ast.CallExpr{Token: e.Token, Fn: fn, Args: args}, e, env)
+	return t.call(&ast.CallExpr{Token: e.Token, Fn: fn, Args: args}, e, env, nil)
 }
 
 // maxLen is the longest list the translation allows, 2^62 elements: a list of
@@ -1726,6 +2016,11 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 	if !a.sort.isList() {
 		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(shown))
 	}
+	return t.lengthOf(a), nil
+}
+
+// lengthOf is the length of a list already translated.
+func (t *translator) lengthOf(a val) val {
 	s := a.sort
 	name := "len_" + s.smt()
 	if !t.declared[name] {
@@ -1740,8 +2035,61 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 		t.declared[bound] = true
 		t.assumptions = append(t.assumptions, bound)
 	}
-	return val{term: term, sort: n}, nil
+	return val{term: term, sort: n}
 }
+
+// index translates xs[i] of a list to a call of a recursive function over the
+// list's datatype, defined once for each sort of list. An index outside the
+// list, a negative one included, is a defect at run time, so it is something to
+// prove cannot happen, wherever it is reached, as a division by zero is. A run
+// that indexes out of range stops there, so whatever is met after it assumes the
+// index was in range. In a contract that is read, nothing is added.
+func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
+	l, err := t.expr(e.Left, env, nil)
+	if err != nil {
+		return val{}, err
+	}
+	if !l.sort.isList() {
+		return val{}, notSupported(e)
+	}
+	n := sort{bits: 64, signed: true}
+	i, err := t.expr(e.Index, env, &n)
+	if err != nil {
+		return val{}, err
+	}
+	if i.sort.isBool || !i.sort.scalar() || i.sort.bits != 64 {
+		return val{}, unsup("the index in %s is not an integer", ast.ExprString(e))
+	}
+	s := l.sort
+	name := "nth_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s) (i (_ BitVec 64))) %s (ite (= i (_ bv0 64)) %s (%s %s (bvsub i (_ bv1 64)))))",
+			name, s.smt(), s.elem.smt(), hd(s, "l"), name, tl(s, "l")))
+	}
+	length := t.lengthOf(l).term
+	out := fmt.Sprintf("(bvuge %s %s)", i.term, length)
+	if i.sort.signed {
+		out = fmt.Sprintf("(or (bvslt %s %s) (bvsge %s %s))", i.term, bvLit(0, n), i.term, length)
+	}
+	fact := t.guard(fmt.Sprintf("(not %s)", out))
+	if !t.inContract {
+		t.pendings = append(t.pendings, pending{
+			kind: "index", desc: fmt.Sprintf("%s is in range", ast.ExprString(e)),
+			goal:   and(t.pc, out),
+			assume: t.assume, reached: len(t.reached),
+		})
+		t.reached = append(t.reached, fact)
+	} else if t.expand {
+		t.reached = append(t.reached, fact)
+	}
+	return val{term: fmt.Sprintf("(%s %s %s)", name, l.term, i.term), sort: *s.elem}, nil
+}
+
+// maxOpened caps the callee bodies opened in one translation with callees
+// expanded.
+const maxOpened = 400
 
 // expandCall stands the body of a callee in for the call, with its parameters
 // bound to the arguments, and takes it that the callee's ensures hold of what
@@ -1750,7 +2098,9 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 	savedRet := t.retSort
 	t.retSort = ret
 	t.depth++
-	defer func() { t.retSort = savedRet; t.depth-- }()
+	t.opened++
+	t.bodies[callee.Name]++
+	defer func() { t.retSort = savedRet; t.depth--; t.bodies[callee.Name]-- }()
 	body, err := t.block(callee.Body, cenv, nil)
 	if err != nil {
 		return val{}, err
@@ -1876,6 +2226,8 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 			binds = append(binds, bs...)
 		}
 		return and(conds...), binds, nil
+	case *ast.ConstructorPattern:
+		return t.ctorPattern(p, v, env)
 	case *ast.ListPattern:
 		if !v.sort.isList() {
 			return "", nil, unsup("a list pattern does not fit what is matched")
