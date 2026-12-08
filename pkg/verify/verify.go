@@ -24,7 +24,7 @@
 // assume of what it returns. A function may call itself on the
 // rest a list pattern took off one of its parameters: that call is replaced by
 // its own contract too, which is a proof by induction on the length of the
-// list. Anything else (other recursion, floats, strings, baskets, a list of
+// list. Anything else (other recursion, floats, baskets, a list of
 // tuples) is reported as out of scope, with the reason, and no script is
 // produced.
 //
@@ -124,6 +124,7 @@ func (u *Unsupported) Error() string {
 // sort of its own and is its elements.
 type sort struct {
 	isBool bool
+	isStr  bool // a String
 	bits   int
 	signed bool
 	elem   *sort  // the element of a list
@@ -131,6 +132,7 @@ type sort struct {
 }
 
 var boolSort = sort{isBool: true}
+var stringSort = sort{isStr: true}
 
 func (s sort) isList() bool  { return s.elem != nil }
 func (s sort) isTuple() bool { return s.elems != nil }
@@ -139,7 +141,7 @@ func (s sort) isTuple() bool { return s.elems != nil }
 func (s sort) scalar() bool { return !s.isList() && !s.isTuple() }
 
 func (s sort) equal(o sort) bool {
-	if s.isBool != o.isBool || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() {
+	if s.isBool != o.isBool || s.isStr != o.isStr || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() {
 		return false
 	}
 	if s.isList() && !s.elem.equal(*o.elem) {
@@ -158,6 +160,8 @@ func (s sort) smt() string {
 	switch {
 	case s.isBool:
 		return "Bool"
+	case s.isStr:
+		return "String"
 	case s.isList():
 		return "List_" + s.elem.tag()
 	}
@@ -170,6 +174,8 @@ func (s sort) tag() string {
 	switch {
 	case s.isBool:
 		return "Bool"
+	case s.isStr:
+		return "String"
 	case s.isList():
 		return "List_" + s.elem.tag()
 	}
@@ -190,6 +196,8 @@ func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
 		return sort{bits: 64}, ""
 	case types.BoolType:
 		return boolSort, ""
+	case types.StringType:
+		return stringSort, ""
 	case nil:
 		return sort{}, "a type is unknown"
 	case types.ListType:
@@ -212,7 +220,7 @@ func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
 		}
 		return sort{elems: elems}, ""
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists and tuples of them are)", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, strings, lists and tuples of them are)", spellType(d, t))
 	}
 }
 
@@ -310,13 +318,14 @@ type translator struct {
 	used map[string]bool
 	// active holds the callees whose contracts are being read, to refuse a
 	// contract that comes back to itself.
-	active     map[string]bool
-	assume     int    // how many requires clauses may be assumed: all but -1 means that many
-	pc         string // the path condition at the point being translated
-	inContract bool   // a callee's clause is being translated: it adds no obligations
-	names      map[string]int
-	retSort    sort
-	calls      []string
+	active      map[string]bool
+	assume      int    // how many requires clauses may be assumed: all but -1 means that many
+	pc          string // the path condition at the point being translated
+	usesStrings bool   // the script uses the theory of strings, which QF_BV does not have
+	inContract  bool   // a callee's clause is being translated: it adds no obligations
+	names       map[string]int
+	retSort     sort
+	calls       []string
 	// expand makes a call of another function stand for its body, not its
 	// contract; see confirm.go. depth is how many callee bodies are open, and
 	// reached holds what has to be true for a run to get as far as the point
@@ -677,7 +686,7 @@ func (t *translator) param(progName, name string, s sort, path []int, params *[]
 // readAs says how a counterexample reads a value of the sort.
 func readAs(s sort) Param {
 	p := Param{Sort: s.smt(), Bits: s.bits, Signed: s.signed}
-	if s.isBool {
+	if s.isBool || s.isStr {
 		p.Bits = 0
 	}
 	if s.isList() {
@@ -694,8 +703,8 @@ func readAs(s sort) Param {
 func (t *translator) head(fn, desc string, requires, reached []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "; %s: %s\n", fn, desc)
-	if len(t.datatypes) > 0 {
-		// Bit vectors with datatypes are in no logic narrower than ALL.
+	if len(t.datatypes) > 0 || t.hasStrings() {
+		// Bit vectors with datatypes or strings are in no logic narrower than ALL.
 		b.WriteString("(set-logic ALL)\n")
 	} else {
 		b.WriteString("(set-logic QF_BV)\n")
@@ -958,11 +967,11 @@ func bvLit(v int64, s sort) string {
 }
 
 func (t *translator) litSort(e ast.Expr, hint *sort) sort {
-	if hint != nil && !hint.isBool && hint.scalar() {
+	if hint != nil && !hint.isBool && !hint.isStr && hint.scalar() {
 		return *hint
 	}
 	if ty, ok := t.info.ExprTypes[e]; ok {
-		if s, why := sortOf(ty); why == "" && !s.isBool && s.scalar() {
+		if s, why := sortOf(ty); why == "" && !s.isBool && !s.isStr && s.scalar() {
 			return s
 		}
 	}
@@ -1049,7 +1058,12 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.FloatLit:
 		return val{}, unsup("it uses a float")
 	case *ast.StringLit:
-		return val{}, unsup("it uses a string")
+		term, err := stringLit(e.Value)
+		if err != nil {
+			return val{}, err
+		}
+		t.usesStrings = true
+		return val{term: term, sort: stringSort}, nil
 	case *ast.MapLit:
 		return val{}, unsup("it uses %s", t.basketWord())
 	case *ast.LambdaExpr:
@@ -1194,12 +1208,18 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 		return val{}, unsup("the operands of %s have different types", ast.ExprString(e))
 	}
 	s := l.sort
+	if s.isStr {
+		t.usesStrings = true
+	}
 
 	switch e.Op {
 	case token.EQ:
 		return val{term: eq(l, r), sort: boolSort}, nil
 	case token.NEQ:
 		return val{term: fmt.Sprintf("(not %s)", eq(l, r)), sort: boolSort}, nil
+	}
+	if s.isStr {
+		return t.stringOp(e, l, r)
 	}
 	if s.isBool || !s.scalar() {
 		return val{}, unsup("the operator in %s applies only to numbers", ast.ExprString(e))
@@ -1423,6 +1443,9 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 	if err != nil {
 		return val{}, err
 	}
+	if a.sort.isStr {
+		return val{}, unsup("the length of a string (%s) is not supported: len counts bytes, and the solver counts characters", ast.ExprString(shown))
+	}
 	if !a.sort.isList() {
 		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(shown))
 	}
@@ -1542,7 +1565,7 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		}
 		return eq(v, lit), nil, nil
 	case *ast.RangePattern:
-		if v.sort.isBool || !v.sort.scalar() {
+		if v.sort.isStr || v.sort.isBool || !v.sort.scalar() {
 			return "", nil, unsup("a peek range %s..%s over something that is not a number", ast.ExprString(p.Low), ast.ExprString(p.High))
 		}
 		if !fits(p.Low, v.sort) || !fits(p.High, v.sort) {

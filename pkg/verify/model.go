@@ -25,6 +25,22 @@ func readSexps(text string) []sexp {
 			i++
 		case ' ', '\t', '\n', '\r':
 			i++
+		case '"':
+			// A string literal, quotes kept; "" inside it is a quote.
+			j := i + 1
+			for j < len(text) {
+				if text[j] == '"' {
+					if j+1 < len(text) && text[j+1] == '"' {
+						j += 2
+						continue
+					}
+					break
+				}
+				j++
+			}
+			end := min(j+1, len(text))
+			toks = append(toks, text[i:end])
+			i = end
 		case '|':
 			j := strings.IndexByte(text[i+1:], '|')
 			if j < 0 {
@@ -116,6 +132,8 @@ func valueOf(model map[string]sexp, p Param) sexp {
 	switch {
 	case p.Elem != nil:
 		return sexp{atom: "nil"}
+	case p.Sort == "String":
+		return sexp{atom: `""`}
 	case p.Bits == 0:
 		return sexp{atom: "false"}
 	}
@@ -163,6 +181,9 @@ func decode(v sexp, p Param) string {
 		return "[" + strings.Join(items, ", ") + "]"
 	}
 	lit := v.atom
+	if p.Sort == "String" {
+		return showString(lit)
+	}
 	if lit == "true" || lit == "false" {
 		return lit
 	}
