@@ -171,6 +171,10 @@ func (s sort) isDict() bool  { return s.dict != nil }
 // scalar reports whether the sort is a bool, a string or a bit vector.
 func (s sort) scalar() bool { return !s.isList() && !s.isTuple() && s.data == nil && !s.isDict() }
 
+// isInt reports whether the sort is an integer, signed or unsigned: a bit
+// vector, the only sort a lower bound and a decreasing measure are said of.
+func (s sort) isInt() bool { return s.scalar() && !s.isBool && !s.isStr && !s.isFloat }
+
 // hasDict reports whether the sort is a dict, or a tuple that holds one.
 func (s sort) hasDict() bool {
 	if s.isDict() {
@@ -1519,7 +1523,7 @@ func (t *translator) notConstant(name string) error {
 // every operation, so a computation that would overflow or divide by zero is
 // not a value (the program would end before it started). It is what lets the
 // obligations the translation made for the arithmetic be dropped: they cannot
-// fail. The value is a *big.Int or a bool.
+// fail. The value is a *big.Int, a bool or a string.
 func (t *translator) constValue(e ast.Expr) (any, bool) {
 	inRange := func(n *big.Int) bool {
 		s := t.litSort(e, nil)
@@ -1535,6 +1539,10 @@ func (t *translator) constValue(e ast.Expr) (any, bool) {
 	case *ast.UIntLit:
 		return new(big.Int).SetUint64(e.Value), true
 	case *ast.BoolLit:
+		return e.Value, true
+	case *ast.StringLit:
+		// Whether the solver can say it (valid UTF-8, no character past
+		// U+2FFFF) is stringLit's to check, when the literal is translated.
 		return e.Value, true
 	case *ast.Ident:
 		decl := t.consts[e.Name]
@@ -1577,6 +1585,19 @@ func (t *translator) constValue(e ast.Expr) (any, bool) {
 				return lb == rb, true
 			case e.Op == token.NEQ:
 				return lb != rb, true
+			}
+			return nil, false
+		}
+		if ls, ok := l.(string); ok {
+			rs, ok := r.(string)
+			switch {
+			case !ok:
+			case e.Op == token.PLUS:
+				return ls + rs, true
+			case e.Op == token.EQ:
+				return ls == rs, true
+			case e.Op == token.NEQ:
+				return ls != rs, true
 			}
 			return nil, false
 		}
@@ -2100,7 +2121,7 @@ type bound struct{ term, text string }
 func bounds(fn *ast.FuncStmt, sorts []sort) []bound {
 	out := make([]bound, len(fn.Params))
 	for i, s := range sorts {
-		if !s.isBool && s.scalar() && !s.signed {
+		if s.isInt() && !s.signed {
 			out[i] = bound{bvLit(0, s), ">= 0"}
 		}
 	}
@@ -2122,7 +2143,7 @@ func bounds(fn *ast.FuncStmt, sorts []sort) []bound {
 		}
 		for i, p := range fn.Params {
 			s := sorts[i]
-			if p.Name != name || explicit[i] || s.isBool || !s.scalar() {
+			if p.Name != name || explicit[i] || !s.isInt() {
 				continue
 			}
 			if v, ok := literalBound(lit, s, strict); ok {
@@ -2264,7 +2285,7 @@ func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args 
 		}
 		return nil
 	}
-	if s.isBool || !s.scalar() {
+	if !s.isInt() {
 		return refuse
 	}
 	lo := bounds(t.fn, paramSorts(t.params))[i]

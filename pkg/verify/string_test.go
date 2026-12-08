@@ -76,3 +76,35 @@ func TestTheLengthOfAStringIsNotTranslated(t *testing.T) {
 		t.Fatalf("want a refusal naming bytes, got %v", err)
 	}
 }
+
+// A top-level binding of a string is a constant, as one of a number is: the
+// name stands for its value, a concatenation of constants included.
+func TestAStringConstantIsRead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		src  string
+		want verify.Status
+	}{
+		"equal":         {"active := \"active\"\n\nfn f(s String) Bool\n  ensures result == (s == active)\n{\n  s == \"active\"\n}\n", verify.Proved},
+		"not equal":     {"active := \"active\"\n\nfn f(s String) Bool\n  ensures result == (s != active)\n{\n  s == \"active\"\n}\n", verify.Counterexample},
+		"concatenation": {"greeting := \"hello, \" + \"world\"\n\nfn f(s String) Bool\n  ensures result == (s == \"hello, world\")\n{\n  s == greeting\n}\n", verify.Proved},
+		"compared":      {"a := \"x\"\nsame := a == \"x\"\n\nfn f(n Int) Bool\n  ensures result\n{\n  same\n}\n", verify.Proved},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if rep := verifyStringSrc(t, tc.src, "f"); rep.Status != tc.want {
+				t.Fatalf("want %v, got %+v", tc.want, rep)
+			}
+		})
+	}
+	// A character past U+2FFFF is not something the solver's strings hold.
+	refused(t, "bad := \"\U000E0001\"\n\nfn f(s String) Bool\n  ensures result || !result\n{\n  s == bad\n}\n", "is not a parameter or a local")
+}
+
+// A string parameter is never the measure of a recursion: an integer that
+// decreases is, wherever it is among the parameters.
+func TestAStringIsNotARecursionMeasure(t *testing.T) {
+	rep := verifyStringSrc(t, "fn f(s String, n Int) Int\n  requires n >= 0\n  ensures result >= 0\n{\n  if n == 0 { 0 } else { f(s + \"x\", n - 1) }\n}\n", "f")
+	if rep.Status != verify.Proved {
+		t.Fatalf("want proved on n, got %+v", rep)
+	}
+	refused(t, "fn f(s String) Int\n  ensures result >= 0\n{\n  if s == \"\" { 0 } else { f(\"\") }\n}\n", "it calls itself (recursion)")
+}
