@@ -1459,8 +1459,8 @@ used `?`) is an ordinary error, passed on as it is.
 
 A contract states what is true of a correct program. What depends on the world
 outside it is not that, so it is not a contract: a number a user typed, the
-contents of a file, the answer of a server. A correct program meets all of those
-going wrong, and each one has to be a value the program can handle. Check it
+contents of a file, the answer of a server. Any of those can be wrong even when
+the program is correct, so each one has to be a value the program can handle. Check it
 where it comes in, giving an `Err` when it is wrong, and let the contract guard
 what lies behind that check:
 
