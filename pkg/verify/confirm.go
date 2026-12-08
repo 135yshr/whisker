@@ -25,7 +25,7 @@ import (
 // A clause of the function's own contract, a requires of a callee, and a
 // divisor or an overflow of the function's own are confirmed.
 func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, timeout time.Duration) bool {
-	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor" && o.Kind != "overflow") {
+	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor" && o.Kind != "index" && o.Kind != "overflow") {
 		return false
 	}
 	x, err := translateFunc(v.prog, v.info, v.fn, true, v.dialect)
