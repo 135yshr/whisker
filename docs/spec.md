@@ -1590,7 +1590,16 @@ asks whether some input satisfies every `requires` and still breaks an
 `ensures`. Integers are 64-bit vectors that wrap around on overflow, where the
 program stops with a defect, so overflow is a question of its own. A `UInt` is
 an unsigned 64-bit vector, compared, divided and taken the remainder of as one
-(`bvult`, `bvudiv`, `bvurem`). A division adds the question whether its
+(`bvult`, `bvudiv`, `bvurem`). A `Float` is an IEEE 754 binary64, the solver's
+`(_ FloatingPoint 11 53)` rounded to nearest even as Go does, with NaN and the
+infinities: `+`, `-`, `*`, `/` and `-x` are `fp.add`, `fp.sub`, `fp.mul`,
+`fp.div` and `fp.neg`; `<`, `<=`, `>` and `>=` are the IEEE comparisons; `==`
+is IEEE equality (`fp.eq`), so NaN is not equal to itself and `0.0 == -0.0`, and
+`!=` is its negation. A float adds no question: it never overflows into a
+defect (it becomes an infinity) and dividing by zero gives an infinity or a
+NaN, so there is no divisor to prove non-zero. A counterexample writes a float
+the way Go does (`NaN`, `+Inf`, `-0.0`, `1.5`). A list of `Float`, `toFloat`
+and `truncate` are not translated. A division of integers adds the question whether its
 divisor can be zero. What is asked after a division, an `ensures` or a call or
 division met later on the path, assumes that divisor was not zero, since a run
 that divided by zero stopped there.
@@ -1691,8 +1700,25 @@ requires is proved at the call as for any call. So `if n == 0 { true } else {
 f(n - 1) }` under `requires n >= 0` is proved. A call that does not decrease
 the measure, or can go below its bound, fails the obligation and the function is
 disproved or `unknown`, never proved. A function recurses on a list or on an
-integer, not both, and a call in a contract is not accepted. Any other
-recursion is out of scope. A product such as
+integer, not both, and a call in a contract is not accepted.
+
+Functions that call each other (a strongly connected component of the call
+graph) are proved together, by induction on one measure the whole group shares:
+the parameter at a single position, an integer with a lower bound in each
+member's `requires`, or a list. A call of any member, from the body of a member,
+is replaced by the callee's contract, as a call of itself is, and has the same
+obligation that the argument at that position falls (an integer decreases and
+stays at or above the caller's bound; a list is the rest a list pattern took an
+element off). The first position that works for every member is the measure. So
+`isEven` and `isOdd`, each calling the other on `n - 1` under `requires n >= 0`,
+are proved, with or without `ensures`. The group is proved only when every
+obligation of every member is: if any member fails or is undecided, none is
+reported `proved`; the members that held up are `unknown`, resting on the one
+that did not. A counterexample in a member rests on the contracts of the others,
+so it is `unknown` too, as for a callee. A group that has no such measure (a
+call that is not on a falling argument, or one in a contract) is `unknown`,
+each member resting on the other's contract. Any other recursion is out of
+scope. A product such as
 `n * fact(n - 1)` is a multiplication like any other: it must be proved not to
 overflow, which a contract that bounds neither `n` nor the result cannot do.
 
@@ -1811,7 +1837,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, the length or the keys of a dict, comparing dicts, a dict inside a list, a struct or another dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts, a dict inside a list, a struct or another dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those or a float | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 

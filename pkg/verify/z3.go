@@ -92,13 +92,13 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 				}
 				model = again
 			}
-			if len(v.Calls) > 0 && !v.confirm(z3, o, model, timeout) {
+			if reliesOn := append(append([]string{}, v.Calls...), v.Group...); len(reliesOn) > 0 && !v.confirm(z3, o, model, timeout) {
 				// The solver was given what the callees promise, not what they
 				// do, so the input it found may make a callee do something it
 				// never does. Running the function on it did not show otherwise.
 				return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
 					Detail: fmt.Sprintf("the solver found %s, but it relies on the contract of %s and not on what it does, so this may not be a real counterexample",
-						formatModel(v.Params, model), strings.Join(v.Calls, ", "))}, nil
+						formatModel(v.Params, model), strings.Join(reliesOn, ", "))}, nil
 			}
 			return Report{Func: v.Func, Status: Counterexample, Detail: formatModel(v.Params, model), Violates: o.Description}, nil
 		default:

@@ -150,7 +150,7 @@ func TestDictSizeAndKeysAndEqualityAreRefused(t *testing.T) {
 		"tuple holding":  {"fn f(a (Dict[Int], Int), b (Dict[Int], Int)) Bool\n  ensures result || !result\n{\n  a == b\n}\n", "comparing a Dict with a == b is not supported"},
 		"list of dicts":  {"fn f(a List[Dict[Int]]) Bool\n  ensures result || !result\n{\n  true\n}\n", "a list of dicts (Dict[Int]) is not something a contract can say yet"},
 		"dict of dicts":  {"fn f(a Dict[Dict[Int]]) Bool\n  ensures result || !result\n{\n  true\n}\n", "a dict of dicts is not something a contract can say yet"},
-		"dict of floats": {"fn f(a Dict[Float]) Bool\n  ensures result || !result\n{\n  true\n}\n", "its values: the type Float is not supported"},
+		"dict of floats": {"fn f(a Dict[Float]) Bool\n  ensures result || !result\n{\n  true\n}\n", "a dict of Floats is not something a contract can say yet"},
 		"struct field":   {"type Box struct { d Dict[Int] }\nfn f(a Box) Bool\n  ensures result || !result\n{\n  true\n}\n", "a dict (Dict[Int]) is not something a field can hold yet"},
 	} {
 		t.Run(name, func(t *testing.T) {

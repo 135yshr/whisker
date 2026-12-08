@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker-site/pkg/checker"
 	"github.com/135yshr/whisker-site/pkg/dialect"
 	"github.com/135yshr/whisker-site/pkg/prelude"
 	"github.com/135yshr/whisker-site/pkg/types"
@@ -34,8 +35,8 @@ import (
 // by comparing what it holds, which is not something a dict can be.
 
 // dictSortOf is the sort of a Dict[V]: an array from String to the Option of V.
-func dictSortOf(d *dialect.Dialect, t types.MapType, path []string) (s sort, reason string) {
-	v, why := sortPath(d, t.Val, path)
+func dictSortOf(d *dialect.Dialect, info *checker.TypeInfo, t types.MapType, path []string) (s sort, reason string) {
+	v, why := sortPath(d, info, t.Val, path)
 	switch {
 	case why != "":
 		return sort{}, fmt.Sprintf("the type %s is not supported: its values: %s", spellType(d, t), why)
@@ -43,6 +44,11 @@ func dictSortOf(d *dialect.Dialect, t types.MapType, path []string) (s sort, rea
 		return sort{}, fmt.Sprintf("the type %s is not supported: a tuple is not something a dict can hold yet", spellType(d, t))
 	case v.isDict():
 		return sort{}, fmt.Sprintf("the type %s is not supported: a dict of dicts is not something a contract can say yet", spellType(d, t))
+	case hasFloat(v):
+		// A key holds an Option of the value, and the solver's = on it
+		// compares a Float as bit patterns, where a program's == on a NaN is
+		// false.
+		return sort{}, fmt.Sprintf("the type %s is not supported: a dict of Floats is not something a contract can say yet", spellType(d, t))
 	}
 	opt := optionSort(d, v)
 	return sort{dict: &opt}, ""
