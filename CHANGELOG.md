@@ -1,3 +1,8 @@
+# [v0.75.0](https://github.com/135yshr/whisker-site/compare/v0.74.0...v0.75.0) (2026-12-08)
+
+## ✨ New Features
+- [`3b7acec`](https://github.com/135yshr/whisker-site/commit/3b7acec)  feat: verify proves contracts over lists of tuples (#61) (Issues: [`#61`](https://github.com/135yshr/whisker-site/issues/61) [`#30`](https://github.com/135yshr/whisker-site/issues/30))
+
 # [v0.74.0](https://github.com/135yshr/whisker-site/compare/v0.73.0...v0.74.0) (2026-12-08)
 
 ## ✨ New Features
