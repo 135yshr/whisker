@@ -1,3 +1,8 @@
+# [v0.73.0](https://github.com/135yshr/whisker-site/compare/v0.72.0...v0.73.0) (2026-12-08)
+
+## ✨ New Features
+- [`7d85289`](https://github.com/135yshr/whisker-site/commit/7d85289)  feat: verify translates list indexing xs[i] (#59) (Issues: [`#59`](https://github.com/135yshr/whisker-site/issues/59) [`#38`](https://github.com/135yshr/whisker-site/issues/38))
+
 # [v0.72.0](https://github.com/135yshr/whisker-site/compare/v0.71.1...v0.72.0) (2026-12-08)
 
 ## ✨ New Features
