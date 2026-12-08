@@ -91,7 +91,9 @@ added (`abs.wsk: go import added: "os"`).
 
 For a change, a person reads:
 
-1. the `guard` lines. Each one is a loosening and needs a reason;
+1. the `guard` lines. Each one is a loosening and needs a reason. A `contract
+   tightened` line is information: it was proved that the new contract asks no
+   more and promises no less;
 2. the `fn` lines of new or changed functions, to see whether they are `effect fn`;
 3. the `requires` and `ensures` clauses of new or changed functions, to see
    whether they are the promises wanted;
@@ -188,7 +190,7 @@ $ whisker check referral.wsk
 proved: inWindow
 proved: limitReached
 proved: canApprove
-skipped: missingFacts (its result: a list whose elements are not supported: the type String is not supported (only integers, unsigned integers, bools, lists and tuples of them are))
+skipped: missingFacts (its result: a list whose elements are not supported: the type String is not supported (only integers, unsigned integers, bools, lists, tuples, structs and sum types of them are))
 All checks passed
 ```
 
@@ -249,8 +251,16 @@ person rather than merged.
   can be translated, it is reported as skipped and does not fail the check.
   A function that calls it is not proved, though: it rests on code that was not
   checked, so it is reported as unknown and fails.
-- **`guard` compares clauses as text.** A rewritten clause is reported whether
-  it is stronger or weaker, because the tool cannot tell them apart. A person
+- **`guard` tells a tighter contract from a looser one only for simple
+  clauses.** When a function's clauses changed and z3 is installed, `guard`
+  asks it whether the new `requires` is implied by the old (it asks no more of
+  callers) and whether the old `requires` with the new `ensures` implies the old
+  `ensures` (it promises no less). When both are proved, it prints
+  `a.wsk: clamp: contract tightened: ...`, which does not fail the check. When
+  either is not proved, or a clause calls a function, divides, does arithmetic
+  whose overflow is an obligation, or uses a type `verify` does not translate,
+  or the parameters changed, or z3 is missing, the clauses are compared as text
+  and a rewritten clause is reported whether it is stronger or weaker. A person
   decides on each line, so some reports are harmless.
 - **`verify` skips what it cannot translate:** recursion other than on the rest
   of a list, floats, strings, lists of tuples and dicts. Without `-strict`, a

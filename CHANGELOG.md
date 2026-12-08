@@ -1,3 +1,13 @@
+# [v0.70.0](https://github.com/135yshr/whisker-site/compare/v0.69.0...v0.70.0) (2026-12-08)
+
+## ✨ New Features
+- [`1f746e7`](https://github.com/135yshr/whisker-site/commit/1f746e7)  feat: verify reads top-level constants in contracts and bodies (#58) (Issues: [`#58`](https://github.com/135yshr/whisker-site/issues/58) [`#34`](https://github.com/135yshr/whisker-site/issues/34))
+
+# [v0.69.0](https://github.com/135yshr/whisker-site/compare/v0.68.0...v0.69.0) (2026-12-08)
+
+## ✨ New Features
+- [`4831bb9`](https://github.com/135yshr/whisker-site/commit/4831bb9)  feat: verify proves recursion on a decreasing integer (#57) (Issues: [`#57`](https://github.com/135yshr/whisker-site/issues/57) [`#36`](https://github.com/135yshr/whisker-site/issues/36) [`#35`](https://github.com/135yshr/whisker-site/issues/35))
+
 # [v0.68.0](https://github.com/135yshr/whisker-site/compare/v0.67.0...v0.68.0) (2026-12-08)
 
 ## ✨ New Features
