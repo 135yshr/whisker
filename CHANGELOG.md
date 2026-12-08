@@ -1,3 +1,5 @@
+# [v0.65.1](https://github.com/135yshr/whisker-site/compare/v0.65.0...v0.65.1) (2026-12-08)
+
 # [v0.65.0](https://github.com/135yshr/whisker-site/compare/v0.64.3...v0.65.0) (2026-12-08)
 
 ## ✨ New Features
