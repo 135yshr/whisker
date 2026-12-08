@@ -1,3 +1,8 @@
+# [v0.81.3](https://github.com/135yshr/whisker-site/compare/v0.81.2...v0.81.3) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`4d85eb6`](https://github.com/135yshr/whisker-site/commit/4d85eb6)  fix: release without notarization only when notarization fails, not when publishing does (#76) (Issues: [`#76`](https://github.com/135yshr/whisker-site/issues/76) [`#21`](https://github.com/135yshr/whisker-site/issues/21))
+
 # [v0.81.2](https://github.com/135yshr/whisker-site/compare/v0.81.1...v0.81.2) (2026-12-08)
 
 ## 🐛 Bug Fixes
