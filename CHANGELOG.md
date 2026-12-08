@@ -1,3 +1,9 @@
+# [v0.71.0](https://github.com/135yshr/whisker-site/compare/v0.70.0...v0.71.0) (2026-12-08)
+
+## ✨ New Features
+- [`bacf659`](https://github.com/135yshr/whisker-site/commit/bacf659)  feat: guard tells a tightened contract from a loosened one (#63) (Issues: [`#63`](https://github.com/135yshr/whisker-site/issues/63) [`#45`](https://github.com/135yshr/whisker-site/issues/45))
+- [`9ff1335`](https://github.com/135yshr/whisker-site/commit/9ff1335)  feat: verify が struct と sum 型、Option と Result の契約も証明できるようにする (#56) (Issues: [`#56`](https://github.com/135yshr/whisker-site/issues/56) [`#31`](https://github.com/135yshr/whisker-site/issues/31))
+
 # [v0.70.0](https://github.com/135yshr/whisker-site/compare/v0.69.0...v0.70.0) (2026-12-08)
 
 ## ✨ New Features
