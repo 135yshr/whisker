@@ -1,3 +1,8 @@
+# [v0.65.0](https://github.com/135yshr/whisker-site/compare/v0.64.3...v0.65.0) (2026-12-08)
+
+## ✨ New Features
+- [`ba76365`](https://github.com/135yshr/whisker-site/commit/ba76365)  feat: check に -allow-empty を足し、.wsk が無いときのメッセージを一度だけ出す (#50) (Issues: [`#50`](https://github.com/135yshr/whisker-site/issues/50) [`#48`](https://github.com/135yshr/whisker-site/issues/48))
+
 # [v0.64.3](https://github.com/135yshr/whisker-site/compare/v0.64.2...v0.64.3) (2026-12-08)
 
 ## 🐛 Bug Fixes
