@@ -23,7 +23,9 @@
 // lists and tuples, tuple bindings, and calls to other pure functions — which
 // are not expanded but replaced by their contracts: the callee's `requires`
 // becomes something to prove at the call, and its `ensures` something to
-// assume of what it returns. A function may call itself on the
+// assume of what it returns, which is an uninterpreted function of the callee
+// applied to the arguments, so two calls with equal arguments are the same
+// value. A function may call itself on the
 // rest a list pattern took off one of its parameters: that call is replaced by
 // its own contract too, which is a proof by induction on the length of the
 // list. Anything else (other recursion, floats, strings, baskets, a list of
@@ -106,7 +108,7 @@ type Param struct {
 
 // Obligation is one thing to prove.
 type Obligation struct {
-	// Kind is "ensures", "divisor", "overflow" or "call".
+	// Kind is "ensures", "divisor", "index", "overflow" or "call".
 	Kind string
 	// Description says what is to be proved, in the program's own terms.
 	Description string
@@ -355,6 +357,7 @@ type translator struct {
 	pc         string // the path condition at the point being translated
 	inContract bool   // a callee's clause is being translated: it adds no obligations
 	names      map[string]int
+	applied    map[string]string // the uninterpreted function of each callee result, by base
 	retSort    sort
 	usesFloat  bool // a Float literal is in the script, which then needs a logic with floats
 	calls      []string
@@ -470,6 +473,7 @@ func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncS
 		pc:        "true",
 		assume:    -1,
 		names:     map[string]int{},
+		applied:   map[string]string{},
 		used:      map[string]bool{"result": true},
 		active:    map[string]bool{},
 		declared:  map[string]bool{},
@@ -782,11 +786,15 @@ func readAs(s sort) Param {
 func (t *translator) head(fn, desc string, requires, reached []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "; %s: %s\n", fn, desc)
-	if len(t.datatypes) > 0 || t.usesFloat || strings.Contains(strings.Join(t.decls, "\n"), "FloatingPoint") {
+	switch {
+	case len(t.datatypes) > 0 || t.usesFloat || strings.Contains(strings.Join(t.decls, "\n"), "FloatingPoint"):
 		// Bit vectors with datatypes, or with floats beside the rest, are in
 		// no logic narrower than ALL.
 		b.WriteString("(set-logic ALL)\n")
-	} else {
+	case len(t.applied) > 0:
+		// A callee is an uninterpreted function of its arguments.
+		b.WriteString("(set-logic QF_UFBV)\n")
+	default:
 		b.WriteString("(set-logic QF_BV)\n")
 	}
 	for _, d := range t.datatypes {
@@ -1184,6 +1192,8 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return t.ifValue(e, env, hint)
 	case *ast.BlockExpr:
 		return t.valueBlock(e.Stmts, env, hint)
+	case *ast.IndexExpr:
+		return t.index(e, env)
 	}
 	return val{}, notSupported(e)
 }
@@ -1568,7 +1578,8 @@ func (t *translator) noOverflow(e ast.Expr, over string) {
 
 // call replaces a call of another pure function by that function's contract:
 // what it requires is proved at the call, what it ensures is assumed of the
-// value it returns. Its body is never read, so a callee's own proof is all it
+// value it returns, which is the callee's uninterpreted function applied to the
+// arguments (see apply). Its body is never read, so a callee's own proof is all it
 // takes to rely on it.
 //
 // A call of the function itself is replaced the same way when it is on a
@@ -1686,7 +1697,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	if t.expand && !self {
 		return t.expandCall(callee, cenv, ret)
 	}
-	retVal := t.declare(callee.Name+"_result", ret)
+	retVal := t.apply(callee.Name+"_result", args, ret)
 	cenv = cenv.with(resultKey, retVal)
 	for _, en := range callee.Ensures {
 		ev, err := t.expr(en, cenv, &boolSort)
@@ -1696,6 +1707,53 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc}, holds...)...), ev.term))
 	}
 	return retVal, nil
+}
+
+// apply stands for what a callee returns on the arguments: an application of an
+// uninterpreted function of the callee, one per callee (and per element of a
+// tuple result), not a constant per call. Two calls with equal arguments are
+// therefore the same value, and what the callee's contract says of one is said
+// of the other.
+func (t *translator) apply(base string, args []val, ret sort) val {
+	if ret.isTuple() {
+		out := val{sort: ret, elems: make([]val, len(ret.elems))}
+		for i, e := range ret.elems {
+			out.elems[i] = t.apply(fmt.Sprintf("%s.%d", base, i), args, e)
+		}
+		return out
+	}
+	var leaves []val
+	var flatten func(v val)
+	flatten = func(v val) {
+		if v.sort.isTuple() {
+			for _, e := range v.elems {
+				flatten(e)
+			}
+			return
+		}
+		leaves = append(leaves, v)
+	}
+	for _, a := range args {
+		flatten(a)
+	}
+	name, ok := t.applied[base]
+	if !ok {
+		sorts := make([]string, len(leaves))
+		for i, l := range leaves {
+			sorts[i] = l.sort.smt()
+		}
+		name = t.fresh(base)
+		t.applied[base] = name
+		t.decls = append(t.decls, fmt.Sprintf("(declare-fun %s (%s) %s)", name, strings.Join(sorts, " "), ret.smt()))
+	}
+	if len(leaves) == 0 {
+		return val{term: name, sort: ret}
+	}
+	terms := make([]string, len(leaves))
+	for i, l := range leaves {
+		terms[i] = l.term
+	}
+	return val{term: fmt.Sprintf("(%s %s)", name, strings.Join(terms, " ")), sort: ret}
 }
 
 // bound is a lower bound a requires clause gives a parameter: the least value
@@ -1896,6 +1954,11 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 	if !a.sort.isList() {
 		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(shown))
 	}
+	return t.lengthOf(a), nil
+}
+
+// lengthOf is the length of a list already translated.
+func (t *translator) lengthOf(a val) val {
 	s := a.sort
 	name := "len_" + s.smt()
 	if !t.declared[name] {
@@ -1910,7 +1973,56 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 		t.declared[bound] = true
 		t.assumptions = append(t.assumptions, bound)
 	}
-	return val{term: term, sort: n}, nil
+	return val{term: term, sort: n}
+}
+
+// index translates xs[i] of a list to a call of a recursive function over the
+// list's datatype, defined once for each sort of list. An index outside the
+// list, a negative one included, is a defect at run time, so it is something to
+// prove cannot happen, wherever it is reached, as a division by zero is. A run
+// that indexes out of range stops there, so whatever is met after it assumes the
+// index was in range. In a contract that is read, nothing is added.
+func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
+	l, err := t.expr(e.Left, env, nil)
+	if err != nil {
+		return val{}, err
+	}
+	if !l.sort.isList() {
+		return val{}, notSupported(e)
+	}
+	n := sort{bits: 64, signed: true}
+	i, err := t.expr(e.Index, env, &n)
+	if err != nil {
+		return val{}, err
+	}
+	if i.sort.isBool || !i.sort.scalar() || i.sort.bits != 64 {
+		return val{}, unsup("the index in %s is not an integer", ast.ExprString(e))
+	}
+	s := l.sort
+	name := "nth_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s) (i (_ BitVec 64))) %s (ite (= i (_ bv0 64)) %s (%s %s (bvsub i (_ bv1 64)))))",
+			name, s.smt(), s.elem.smt(), hd(s, "l"), name, tl(s, "l")))
+	}
+	length := t.lengthOf(l).term
+	out := fmt.Sprintf("(bvuge %s %s)", i.term, length)
+	if i.sort.signed {
+		out = fmt.Sprintf("(or (bvslt %s %s) (bvsge %s %s))", i.term, bvLit(0, n), i.term, length)
+	}
+	fact := t.guard(fmt.Sprintf("(not %s)", out))
+	if !t.inContract {
+		t.pendings = append(t.pendings, pending{
+			kind: "index", desc: fmt.Sprintf("%s is in range", ast.ExprString(e)),
+			goal:   and(t.pc, out),
+			assume: t.assume, reached: len(t.reached),
+		})
+		t.reached = append(t.reached, fact)
+	} else if t.expand {
+		t.reached = append(t.reached, fact)
+	}
+	return val{term: fmt.Sprintf("(%s %s %s)", name, l.term, i.term), sort: *s.elem}, nil
 }
 
 // maxOpened caps the callee bodies opened in one translation with callees

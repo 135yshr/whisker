@@ -1604,6 +1604,15 @@ divisor can be zero. What is asked after a division, an `ensures` or a call or
 division met later on the path, assumes that divisor was not zero, since a run
 that divided by zero stopped there.
 
+`xs[i]` on a list is the element at index `i`, read by a recursive function over
+the list datatype, as `len` is. It adds the question whether `i` can be out of
+range, `breaks: xs[0] is in range`: below 0, which is a defect at run time as it
+is past the end, or not below `len(xs)`. It is asked wherever the index is
+reached, in a branch only under its condition, and in a clause as a division is;
+what is met after it on the path assumes the index was in range. A callee that
+indexes out of range is, like one that divides by zero, a divisor-like fact for
+confirming a counterexample, and an index of the function's own is confirmed.
+
 Each `+`, `-` and `*` on `Int` or `UInt`, each `-x` of an `Int`, and each `/` or
 `%` of `Int` adds the question whether it can overflow, where the program would
 stop with a defect: a result that does not fit, `-x` of the smallest `Int`, the
@@ -1619,7 +1628,12 @@ function that is `proved` cannot stop on an overflow. A function that can
 overflow needs a `requires` that keeps its operands away from the limits, as the
 `abs` below has one. A call of another pure function is not expanded: its
 `requires` is proved at the call and its `ensures` is assumed of the value it
-returns, so each function is proved once, against its own contract. A function
+returns, so each function is proved once, against its own contract. A callee is
+taken as a function of its arguments: two calls with equal arguments are the
+same value, so a caller that calls `inWindow(d, today)` in its body and in its
+`ensures` knows they agree, even when `inWindow` promises only part of what it
+returns. What is known of a result that is not covered by the callee's
+`ensures`, or of a call with other arguments, is still nothing. A function
 whose proof relies on the contract of a callee that is not itself proved is
 reported as `unknown`.
 

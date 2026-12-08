@@ -1,3 +1,18 @@
+# [v0.74.0](https://github.com/135yshr/whisker-site/compare/v0.73.0...v0.74.0) (2026-12-08)
+
+## ✨ New Features
+- [`3355b46`](https://github.com/135yshr/whisker-site/commit/3355b46)  feat: verify a callee as a function of its arguments (#40) (#60) (Issues: [`#40`](https://github.com/135yshr/whisker-site/issues/40) [`#60`](https://github.com/135yshr/whisker-site/issues/60) [`#40`](https://github.com/135yshr/whisker-site/issues/40))
+
+# [v0.73.0](https://github.com/135yshr/whisker-site/compare/v0.72.0...v0.73.0) (2026-12-08)
+
+## ✨ New Features
+- [`7d85289`](https://github.com/135yshr/whisker-site/commit/7d85289)  feat: verify translates list indexing xs[i] (#59) (Issues: [`#59`](https://github.com/135yshr/whisker-site/issues/59) [`#38`](https://github.com/135yshr/whisker-site/issues/38))
+
+# [v0.72.0](https://github.com/135yshr/whisker-site/compare/v0.71.1...v0.72.0) (2026-12-08)
+
+## ✨ New Features
+- [`24c1a88`](https://github.com/135yshr/whisker-site/commit/24c1a88)  feat: guard follows a renamed function (#68) (Issues: [`#68`](https://github.com/135yshr/whisker-site/issues/68) [`#46`](https://github.com/135yshr/whisker-site/issues/46))
+
 # [v0.71.1](https://github.com/135yshr/whisker-site/compare/v0.71.0...v0.71.1) (2026-12-08)
 
 ## 🐛 Bug Fixes
