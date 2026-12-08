@@ -205,12 +205,14 @@ func sortOf(t types.Type) (s sort, reason string) {
 // sortIn is sortOf, naming a type in a reason the way the dialect writes it
 // (nil is meow).
 func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
-	return sortPath(d, t, nil)
+	return sortPath(d, nil, t, nil)
 }
 
 // sortPath is sortIn, given the datatypes being read, so that a type that
-// contains itself is refused and not read for ever.
-func sortPath(d *dialect.Dialect, t types.Type, path []string) (s sort, reason string) {
+// contains itself is refused and not read for ever. With the checker's types
+// (info), a struct or a sum type is read as it is declared: a field names a
+// type declared later by what the checker held of it then, which may be empty.
+func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []string) (s sort, reason string) {
 	switch t := types.Unwrap(t).(type) {
 	case types.IntType:
 		return sort{bits: 64, signed: true}, ""
@@ -221,7 +223,7 @@ func sortPath(d *dialect.Dialect, t types.Type, path []string) (s sort, reason s
 	case nil:
 		return sort{}, "a type is unknown"
 	case types.ListType:
-		el, why := sortPath(d, t.Elem, path)
+		el, why := sortPath(d, info, t.Elem, path)
 		if why != "" {
 			return sort{}, "a list whose elements are not supported: " + why
 		}
@@ -229,7 +231,7 @@ func sortPath(d *dialect.Dialect, t types.Type, path []string) (s sort, reason s
 	case types.TupleType:
 		elems := make([]sort, len(t.Elems))
 		for i, et := range t.Elems {
-			el, why := sortPath(d, et, path)
+			el, why := sortPath(d, info, et, path)
 			if why != "" {
 				return sort{}, fmt.Sprintf("a tuple %s whose elements are not supported: %s", spellType(d, t), why)
 			}
@@ -237,7 +239,7 @@ func sortPath(d *dialect.Dialect, t types.Type, path []string) (s sort, reason s
 		}
 		return sort{elems: elems}, ""
 	case types.KittyType, types.SumType:
-		return dataSortOf(d, t, path)
+		return dataSortOf(d, info, t, path)
 	default:
 		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists, tuples, structs and sum types of them are)", spellType(d, t))
 	}
@@ -527,7 +529,7 @@ func (t *translator) fresh(base string) string {
 // sortOf answers the sort of a type, and declares the datatype of every list
 // in it.
 func (t *translator) sortOf(ty types.Type) (s sort, reason string) {
-	s, why := sortIn(t.dialect, ty)
+	s, why := sortPath(t.dialect, t.info, ty, nil)
 	if why == "" {
 		t.need(s)
 	}
