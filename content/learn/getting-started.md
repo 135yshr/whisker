@@ -9,7 +9,7 @@ weight: 1
 
 Whisker needs the [Go toolchain](https://go.dev/dl/), version 1.27 or later: `whisker` turns your program into Go and asks Go to compile it.
 
-With [Homebrew](https://brew.sh/):
+With [Homebrew](https://brew.sh/), which installs Go along with `whisker` unless Homebrew's Go is already there:
 
 ```sh
 brew install 135yshr/tap/whisker

@@ -46,7 +46,7 @@ Because a contract is short to read, Whisker suits code written by an AI agent: 
 
 **On your machine.** `whisker` builds programs with the Go toolchain, so you need [Go](https://go.dev/dl/) 1.27 or later.
 
-With Homebrew:
+With Homebrew, which installs Go along with `whisker` unless Homebrew's Go is already there:
 
 ```sh
 brew install --cask 135yshr/tap/whisker

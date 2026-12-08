@@ -11,9 +11,9 @@
     Tests live in files ending in _test.wsk and run with whisker test.
 - question: How do I install Whisker?
   answer: >-
-    With Homebrew, run brew install 135yshr/tap/whisker. With Go 1.27 or
-    later, go install github.com/135yshr/whisker/cmd/whisker@latest
-    also works.
+    With Homebrew, run brew install 135yshr/tap/whisker; it installs Go
+    along with whisker. With Go 1.27 or later,
+    go install github.com/135yshr/whisker/cmd/whisker@latest also works.
     Building a program needs the Go toolchain.
 - question: Does Whisker have loops?
   answer: >-
