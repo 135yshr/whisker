@@ -177,6 +177,16 @@ func decode(v sexp, p Param) string {
 		return decodeData(v, p)
 	}
 	v = unwrapAs(v)
+	if p.Fields != nil {
+		// (mk_T a b): the fields are the arguments.
+		var parts []string
+		if !v.isAtom() && len(v.list) == len(p.Fields)+1 {
+			for i, f := range p.Fields {
+				parts = append(parts, decode(v.list[i+1], f))
+			}
+		}
+		return "(" + strings.Join(parts, ", ") + ")"
+	}
 	if p.Elem != nil {
 		var items []string
 		for !v.isAtom() && len(v.list) == 3 && strings.HasPrefix(v.list[0].atom, "cons_") {
