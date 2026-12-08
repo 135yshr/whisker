@@ -65,6 +65,12 @@ homebrew_casks:
       - whisker
     binaries:
       - whisker
+    # whisker run / build / test turn a program into Go and build it with the
+    # go command, so Go is installed with whisker. A Homebrew go that is already
+    # there is used as it is; Homebrew cannot tell a Go installed some other way
+    # (the go.dev installer, for one) and installs its own alongside it.
+    dependencies:
+      - formula: go
     # A binary that could not be notarized would be stopped by Gatekeeper;
     # taking the quarantine attribute off lets brew installs run either way.
     hooks:

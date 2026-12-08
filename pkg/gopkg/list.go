@@ -7,6 +7,8 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 // Lister runs `go list -json -e` for the given import paths and returns what
@@ -18,8 +20,15 @@ type Lister func(paths ...string) ([]byte, error)
 func GoList(dir string) Lister { return GoListEnv(dir, nil) }
 
 // GoListEnv is GoList with the go command started in env, as exec.Cmd.Env
-// reads it. A nil env is the process's own.
+// reads it. A nil env is the process's own. GOROOT is left out of either, so
+// the go command reads the standard library that belongs to it (see package
+// goenv).
 func GoListEnv(dir string, env []string) Lister {
+	if env == nil {
+		env = goenv.Current()
+	} else {
+		env = goenv.Environ(env)
+	}
 	return func(paths ...string) ([]byte, error) {
 		cmd := exec.Command("go", append([]string{"list", "-json", "-e"}, paths...)...)
 		cmd.Dir = dir

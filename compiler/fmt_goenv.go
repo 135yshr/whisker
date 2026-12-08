@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/135yshr/whisker/internal/goenv"
 )
 
 // offlineGoEnv is the environment the Go commands of `meow fmt` run in, taken
@@ -30,13 +32,14 @@ func offlineGoEnv(environ []string) []string {
 	return append(out, "GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS="+flags)
 }
 
-// goCommandEnv is the environment for the Go commands the compiler starts: nil
-// for the process's own, or the offline one while formatting.
+// goCommandEnv is the environment for the Go commands the compiler starts: the
+// process's own without GOROOT (see package goenv), made offline while
+// formatting.
 func (c *Compiler) goCommandEnv() []string {
 	if c.offline {
-		return offlineGoEnv(os.Environ())
+		return offlineGoEnv(goenv.Current())
 	}
-	return nil
+	return goenv.Current()
 }
 
 // goCommand makes a go command to run in dir. A build lets the command say what

@@ -14,7 +14,7 @@ A release of the `whisker` command goes out automatically on a merge to `main`. 
 4. From that tag, **GoReleaser** (`.github/workflows/goreleaser.yml`):
    - builds `whisker` for linux / darwin (amd64 and arm64) and windows (amd64), and puts
      `whisker_X.Y.Z_<os>_<arch>.tar.gz` (`.zip` for windows) and `whisker_X.Y.Z_checksums.txt` on the GitHub Release
-   - writes the Homebrew cask `whisker` to `Casks/whisker.rb` in 135yshr/homebrew-tap
+   - writes the Homebrew cask `whisker` to `Casks/whisker.rb` in 135yshr/homebrew-tap. The cask depends on the `go` formula, since `whisker run` / `build` / `test` build with the go command
    - signs and notarizes the macOS binaries (if that is set up; see "Signing and notarizing for macOS" below)
 
 A push that changes only the site (`content/`, `layouts/`, `static/`, `data/`, `archetypes/`, `hugo.toml`, `CNAME`) does not run the release. Its commits are still counted the next time the release runs (a 📝 push that changes only `docs/` or the README runs it too), and the highest gitmoji among all commits since the previous tag decides the version. Merging a 🐛 after a site-only 💥 gives a major release.
