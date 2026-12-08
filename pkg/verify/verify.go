@@ -42,12 +42,14 @@ import (
 
 	"github.com/135yshr/whisker-site/pkg/ast"
 	"github.com/135yshr/whisker-site/pkg/checker"
+	"github.com/135yshr/whisker-site/pkg/dialect"
 	"github.com/135yshr/whisker-site/pkg/token"
 	"github.com/135yshr/whisker-site/pkg/types"
 )
 
 // Verification is everything there is to ask a solver about one function.
 type Verification struct {
+	dialect *dialect.Dialect // nil is meow
 	// Func is the function's name.
 	Func string
 	// Params are its parameters, which a counterexample assigns. A tuple
@@ -171,6 +173,12 @@ func (s sort) tag() string {
 }
 
 func sortOf(t types.Type) (s sort, reason string) {
+	return sortIn(nil, t)
+}
+
+// sortIn is sortOf, naming a type in a reason the way the dialect writes it
+// (nil is meow).
+func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
 	switch t := types.Unwrap(t).(type) {
 	case types.IntType:
 		return sort{bits: 64, signed: true}, ""
@@ -181,27 +189,36 @@ func sortOf(t types.Type) (s sort, reason string) {
 	case nil:
 		return sort{}, "a type is unknown"
 	case types.ListType:
-		el, why := sortOf(t.Elem)
+		el, why := sortIn(d, t.Elem)
 		if why != "" {
 			return sort{}, "a list whose elements are not supported: " + why
 		}
 		if el.isTuple() {
-			return sort{}, fmt.Sprintf("the type %s is not supported: a list of tuples is not something a contract can say yet", t)
+			return sort{}, fmt.Sprintf("the type %s is not supported: a list of tuples is not something a contract can say yet", spellType(d, t))
 		}
 		return sort{elem: &el}, ""
 	case types.TupleType:
 		elems := make([]sort, len(t.Elems))
 		for i, et := range t.Elems {
-			el, why := sortOf(et)
+			el, why := sortIn(d, et)
 			if why != "" {
-				return sort{}, fmt.Sprintf("a tuple %s whose elements are not supported: %s", t, why)
+				return sort{}, fmt.Sprintf("a tuple %s whose elements are not supported: %s", spellType(d, t), why)
 			}
 			elems[i] = el
 		}
 		return sort{elems: elems}, ""
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists and tuples of them are)", t)
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists and tuples of them are)", spellType(d, t))
 	}
+}
+
+// spellType writes t the way the dialect does (nil is meow): Whisker's
+// Dict[Int] for meow's basket[int], a declared type under its own name.
+func spellType(d *dialect.Dialect, t types.Type) string {
+	if d == nil {
+		d = dialect.Meow
+	}
+	return types.Spell(t, d.Term)
 }
 
 // val is a translated value: a term, or for a tuple its elements.
@@ -303,6 +320,35 @@ type translator struct {
 	expand  bool
 	depth   int
 	reached []string
+
+	dialect *dialect.Dialect // nil is meow; it words the reasons
+}
+
+// term is the dialect's word for what meow calls word.
+func (t *translator) term(word string) string {
+	if t.dialect == nil {
+		return word
+	}
+	return t.dialect.Term(word)
+}
+
+// basketWord names a dict in a reason: meow's basket (dict), Whisker's Dict.
+func (t *translator) basketWord() string {
+	if w := t.term("basket"); w != "basket" {
+		return "a " + w
+	}
+	return "a basket (dict)"
+}
+
+// builtinName is the name the program's dialect writes a builtin under, given
+// the canonical name the checker left in the tree.
+func (t *translator) builtinName(name string) string {
+	if t.dialect != nil {
+		if n, ok := t.dialect.BuiltinName(name); ok {
+			return n
+		}
+	}
+	return name
 }
 
 // guard says that term holds wherever the path condition does.
@@ -316,14 +362,30 @@ func (t *translator) guard(term string) string {
 // Translate writes the verification conditions of fn, a function of prog that
 // the checker has accepted. It returns an *Unsupported for a function outside
 // what is translated.
-func Translate(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (*Verification, error) {
-	return translateFunc(prog, info, fn, false)
+func Translate(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, opts ...Option) (*Verification, error) {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return translateFunc(prog, info, fn, false, o.dialect)
+}
+
+type options struct{ dialect *dialect.Dialect }
+
+// Option adjusts Translate.
+type Option func(*options)
+
+// WithDialect names the types and builtins in a reason the way the dialect of
+// the program writes them. Without it they are written in meow's names.
+func WithDialect(d *dialect.Dialect) Option {
+	return func(o *options) { o.dialect = d }
 }
 
 // translateFunc is Translate, optionally with every call of another function
 // replaced by that function's body.
-func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool) (*Verification, error) {
+func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, d *dialect.Dialect) (*Verification, error) {
 	t := &translator{
+		dialect:  d,
 		expand:   expand,
 		prog:     map[string]*ast.FuncStmt{},
 		info:     info,
@@ -347,7 +409,7 @@ func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, 
 		}
 		return nil, err
 	}
-	v.prog, v.info, v.fn = prog, info, fn
+	v.prog, v.info, v.fn, v.dialect = prog, info, fn, d
 	return v, nil
 }
 
@@ -387,7 +449,7 @@ func (t *translator) fresh(base string) string {
 // sortOf answers the sort of a type, and declares the datatype of every list
 // in it.
 func (t *translator) sortOf(ty types.Type) (s sort, reason string) {
-	s, why := sortOf(ty)
+	s, why := sortIn(t.dialect, ty)
 	if why == "" {
 		t.need(s)
 	}
@@ -980,9 +1042,9 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.StringLit:
 		return val{}, unsup("it uses a string")
 	case *ast.MapLit:
-		return val{}, unsup("it uses a basket (dict)")
+		return val{}, unsup("it uses %s", t.basketWord())
 	case *ast.LambdaExpr:
-		return val{}, unsup("it uses a lambda (paw)")
+		return val{}, unsup("it uses a lambda (%s)", t.term("paw"))
 	case *ast.IfStmt:
 		return t.ifValue(e, env, hint)
 	case *ast.BlockExpr:
@@ -1162,7 +1224,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
-		return val{}, unsup("it calls %s, which is not a function it can look through (builtins are not supported)", id.Name)
+		return val{}, unsup("it calls %s, which is not a function it can look through (builtins are not supported)", t.builtinName(id.Name))
 	}
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)
