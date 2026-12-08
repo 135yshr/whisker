@@ -1,3 +1,8 @@
+# [v0.77.1](https://github.com/135yshr/whisker-site/compare/v0.77.0...v0.77.1) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`d8543d4`](https://github.com/135yshr/whisker-site/commit/d8543d4)  fix: verify reads a field of a type declared later as the whole type (#69) (Issues: [`#69`](https://github.com/135yshr/whisker-site/issues/69))
+
 # [v0.77.0](https://github.com/135yshr/whisker-site/compare/v0.76.0...v0.77.0) (2026-12-08)
 
 ## ✨ New Features
