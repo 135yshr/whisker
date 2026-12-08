@@ -42,6 +42,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"math/big"
 	"slices"
 	"strings"
@@ -336,6 +337,16 @@ type translator struct {
 	depth   int
 	reached []string
 
+	// params are the function's own parameters as translated, by position.
+	params []val
+	// measure is the integer parameter the function's self-calls decrease, once
+	// the first one chose it (-1 before); listRec is set once a self-call on the
+	// rest of a list was accepted. A function recurses on one kind of measure
+	// only: two measures that each decrease on their own calls do not make the
+	// pair terminate.
+	measure int
+	listRec bool
+
 	dialect *dialect.Dialect // nil is meow; it words the reasons
 }
 
@@ -400,6 +411,7 @@ func WithDialect(d *dialect.Dialect) Option {
 // replaced by that function's body.
 func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, d *dialect.Dialect) (*Verification, error) {
 	t := &translator{
+		measure:   -1,
 		dialect:   d,
 		expand:    expand,
 		prog:      map[string]*ast.FuncStmt{},
@@ -615,6 +627,7 @@ func (t *translator) translate() (*Verification, error) {
 		pv := t.param(p.Name, name, s, nil, &v.Params)
 		pv.param = p.Name
 		env[p.Name] = pv
+		t.params = append(t.params, pv)
 	}
 
 	// The clauses are read first, in the scope of the parameters alone.
@@ -1509,8 +1522,15 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 	if self && t.depth > 0 {
 		return val{}, unsup("it and %s call each other", callee.Name)
 	}
-	if self && !shorter(callee, args) {
-		return val{}, unsup("it calls itself (recursion) on something other than the rest of a list it takes apart")
+	if self {
+		if shorter(callee, args) {
+			if t.measure >= 0 {
+				return val{}, unsup("it calls itself (recursion) on a list and on an integer, and a proof by induction has one measure")
+			}
+			t.listRec = true
+		} else if err := t.decreasing(shown, args); err != nil {
+			return val{}, err
+		}
 	}
 
 	cenv := scope{}
@@ -1565,6 +1585,169 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc}, holds...)...), ev.term))
 	}
 	return retVal, nil
+}
+
+// bound is a lower bound a requires clause gives a parameter: the least value
+// it can have, as a bit vector literal, and how the clause wrote it.
+type bound struct{ term, text string }
+
+// bounds finds, for each parameter of fn that is an integer, the lower bound
+// its requires clauses give: a clause (or a conjunct of one) of the form
+// `p >= c`, `p > c`, `c <= p` or `c < p` with a literal c, the first one for
+// the parameter. An unsigned parameter with no such clause is bounded by 0. A
+// parameter with no bound has the zero bound.
+func bounds(fn *ast.FuncStmt, sorts []sort) []bound {
+	out := make([]bound, len(fn.Params))
+	for i, s := range sorts {
+		if !s.isBool && s.scalar() && !s.signed {
+			out[i] = bound{bvLit(0, s), ">= 0"}
+		}
+	}
+	explicit := make([]bool, len(out))
+	var visit func(e ast.Expr)
+	visit = func(e ast.Expr) {
+		b, ok := e.(*ast.BinaryExpr)
+		if !ok {
+			return
+		}
+		if b.Op == token.AND {
+			visit(b.Left)
+			visit(b.Right)
+			return
+		}
+		name, lit, strict := lowerBound(b)
+		if name == "" {
+			return
+		}
+		for i, p := range fn.Params {
+			s := sorts[i]
+			if p.Name != name || explicit[i] || s.isBool || !s.scalar() {
+				continue
+			}
+			if v, ok := literalBound(lit, s, strict); ok {
+				text := ">= "
+				if strict {
+					text = "> "
+				}
+				out[i], explicit[i] = bound{v, text + ast.ExprString(lit)}, true
+			}
+		}
+	}
+	for _, r := range fn.Requires {
+		visit(r)
+	}
+	return out
+}
+
+// lowerBound reads `p >= c`, `p > c`, `c <= p` and `c < p`: the parameter's
+// name, the literal and whether the bound is strict.
+func lowerBound(b *ast.BinaryExpr) (name string, lit ast.Expr, strict bool) {
+	switch b.Op {
+	case token.GTE, token.GT:
+		if id, ok := b.Left.(*ast.Ident); ok {
+			return id.Name, b.Right, b.Op == token.GT
+		}
+	case token.LTE, token.LT:
+		if id, ok := b.Right.(*ast.Ident); ok {
+			return id.Name, b.Left, b.Op == token.LT
+		}
+	}
+	return "", nil, false
+}
+
+// literalBound is the bit vector literal that is the least value a parameter of
+// sort s can have given `p >= lit`, or `p > lit` when strict; false when lit is
+// not an integer literal or the bound would not fit.
+func literalBound(lit ast.Expr, s sort, strict bool) (string, bool) {
+	var v int64
+	switch l := lit.(type) {
+	case *ast.IntLit:
+		if !s.signed {
+			return "", false
+		}
+		v = l.Value
+	case *ast.UnaryExpr:
+		n, ok := l.Right.(*ast.IntLit)
+		if !ok || l.Op != token.MINUS || !s.signed || n.Value == math.MinInt64 {
+			return "", false
+		}
+		v = -n.Value
+	case *ast.UIntLit:
+		if s.signed {
+			return "", false
+		}
+		if strict {
+			if l.Value == math.MaxUint64 {
+				return "", false
+			}
+			return bvLit(int64(l.Value+1), s), true
+		}
+		return bvLit(int64(l.Value), s), true
+	default:
+		return "", false
+	}
+	if strict {
+		if v == math.MaxInt64 {
+			return "", false
+		}
+		v++
+	}
+	return bvLit(v, s), true
+}
+
+// decreasing accepts a call of the function on itself that is not on the rest
+// of a list when an integer parameter with a lower bound is passed a smaller
+// value: the argument a' satisfies bound <= a' < a on the path to the call, as
+// bit vectors, so a - bound is a natural number that falls at every call. That
+// is an obligation like any other, proved by the solver, not read off the
+// source, and a subtraction that would wrap is ruled out by it (a' < a). The
+// call is then replaced by the function's own contract, the step of an
+// induction on that measure.
+//
+// The measure is one parameter for the whole function: the first one with a
+// bound whose argument at the first such call is not itself. Another call that
+// does not decrease it fails its obligation.
+func (t *translator) decreasing(shown ast.Expr, args []val) error {
+	refuse := unsup("it calls itself (recursion) on something other than the rest of a list it takes apart or an integer that decreases from a lower bound")
+	if t.inContract || t.listRec || len(t.params) != len(args) {
+		return refuse
+	}
+	if t.measure < 0 {
+		for i, b := range bounds(t.fn, paramSorts(t.params)) {
+			if b.term != "" && args[i].term != t.params[i].term {
+				t.measure = i
+				break
+			}
+		}
+		if t.measure < 0 {
+			return refuse
+		}
+	}
+	i := t.measure
+	s := t.params[i].sort
+	lo := bounds(t.fn, paramSorts(t.params))[i]
+	pick := func(signed, unsigned string) string {
+		if s.signed {
+			return signed
+		}
+		return unsigned
+	}
+	a, next := t.params[i].term, args[i].term
+	ok := fmt.Sprintf("(and (%s %s %s) (%s %s %s))", pick("bvsle", "bvule"), lo.term, next, pick("bvslt", "bvult"), next, a)
+	t.pendings = append(t.pendings, pending{
+		kind: "decrease", desc: fmt.Sprintf("the call %s decreases %s and stays %s", ast.ExprString(shown), t.fn.Params[i].Name, lo.text),
+		goal:   and(t.pc, fmt.Sprintf("(not %s)", ok)),
+		assume: t.assume, reached: len(t.reached),
+	})
+	return nil
+}
+
+func paramSorts(vs []val) []sort {
+	out := make([]sort, len(vs))
+	for i, v := range vs {
+		out[i] = v.sort
+	}
+	return out
 }
 
 // pipe translates `a |> f` as the call f(a) and `a |> f(b, c)` as f(a, b, c),
