@@ -1,3 +1,8 @@
+# [v0.68.0](https://github.com/135yshr/whisker-site/compare/v0.67.0...v0.68.0) (2026-12-08)
+
+## ✨ New Features
+- [`5300168`](https://github.com/135yshr/whisker-site/commit/5300168)  feat: verify が整数の桁あふれが起きないことも証明するようにする (#53) (Issues: [`#53`](https://github.com/135yshr/whisker-site/issues/53) [`#39`](https://github.com/135yshr/whisker-site/issues/39))
+
 # [v0.67.0](https://github.com/135yshr/whisker-site/compare/v0.66.0...v0.67.0) (2026-12-08)
 
 ## ✨ New Features
