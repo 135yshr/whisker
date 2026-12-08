@@ -107,6 +107,33 @@ func TestAPipedConstructorAndAnAnnotatedNoneAreRead(t *testing.T) {
 	}
 }
 
+// Box[Int] and Box[UInt] share a declaration in the script, but a field of each
+// keeps its own signedness, however deep it is.
+func TestABoxOfIntIsNotABoxOfUInt(t *testing.T) {
+	const box = "type Box[T] struct { v T }\n"
+	for name, src := range map[string]string{
+		"one deep": box + `fn nonnegative(a Box[UInt], b Box[Int]) Bool
+  ensures result
+{
+  b.v >= 0
+}
+`,
+		"two deep": box + `fn nonnegative(a Box[Box[UInt]], b Box[Box[Int]]) Bool
+  ensures result
+{
+  b.v.v >= 0
+}
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rep := run(t, src, "nonnegative")
+			if rep.Status != verify.Counterexample {
+				t.Errorf("an Int can be negative: %v %s", rep.Status, rep.Detail)
+			}
+		})
+	}
+}
+
 // A type that contains itself is still refused, however often it was read
 // before as a part of another type.
 func TestATypeThatContainsItselfIsStillRefused(t *testing.T) {
