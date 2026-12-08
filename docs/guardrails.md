@@ -106,7 +106,7 @@ Split the work:
 - **The facts** come from the database and the conversation. An `effect fn`
   reads them.
 - **The rules** are pure functions. Each says exactly what it answers in an
-  `ensures result == …` clause.
+  `ensures result == …` clause, so that a caller can rely on all of it.
 - **The gate** is a pure function that decides whether a write is allowed. Its
   `ensures` clauses are the policy, written so a person can read them.
   `whisker verify` proves them for every input, once, when the code is checked.
@@ -208,9 +208,13 @@ person rather than merged.
 
 ### Writing rules the solver can prove
 
-- **Give each rule an exact contract.** A call is replaced by the callee's
-  contract, not its body, so a caller knows of a callee's result only what its
-  `ensures` says. `ensures result == …` says all of it.
+- **Give each rule an exact contract when callers rely on its value.** A call
+  is replaced by the callee's contract, not its body, so a caller knows of a
+  callee's result only what its `ensures` says. Two calls with equal arguments
+  are the same value, so a caller that calls a rule in its body and again in its
+  `ensures` needs no more than a partial contract, but one that must prove
+  something the contract does not say needs the rest: `ensures result == …` says
+  all of it.
 - **Bound a count by the length of the list.** A count over a list proves
   `result >= 0` only when it also promises `result <= len(dates)`; without that
   bound, the `+ 1` on a count it knows nothing more about can overflow, and

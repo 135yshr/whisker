@@ -21,7 +21,9 @@
 // lists and tuples, tuple bindings, and calls to other pure functions — which
 // are not expanded but replaced by their contracts: the callee's `requires`
 // becomes something to prove at the call, and its `ensures` something to
-// assume of what it returns. A function may call itself on the
+// assume of what it returns, which is an uninterpreted function of the callee
+// applied to the arguments, so two calls with equal arguments are the same
+// value. A function may call itself on the
 // rest a list pattern took off one of its parameters: that call is replaced by
 // its own contract too, which is a proof by induction on the length of the
 // list. Anything else (other recursion, floats, strings, baskets, a list of
@@ -315,6 +317,7 @@ type translator struct {
 	pc         string // the path condition at the point being translated
 	inContract bool   // a callee's clause is being translated: it adds no obligations
 	names      map[string]int
+	applied    map[string]string // the uninterpreted function of each callee result, by base
 	retSort    sort
 	calls      []string
 	// expand makes a call of another function stand for its body, not its
@@ -400,6 +403,7 @@ func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, 
 		pc:       "true",
 		assume:   -1,
 		names:    map[string]int{},
+		applied:  map[string]string{},
 		used:     map[string]bool{"result": true},
 		active:   map[string]bool{},
 		declared: map[string]bool{},
@@ -697,6 +701,9 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	if len(t.datatypes) > 0 {
 		// Bit vectors with datatypes are in no logic narrower than ALL.
 		b.WriteString("(set-logic ALL)\n")
+	} else if len(t.applied) > 0 {
+		// A callee is an uninterpreted function of its arguments.
+		b.WriteString("(set-logic QF_UFBV)\n")
 	} else {
 		b.WriteString("(set-logic QF_BV)\n")
 	}
@@ -1281,7 +1288,8 @@ func (t *translator) noOverflow(e ast.Expr, over string) {
 
 // call replaces a call of another pure function by that function's contract:
 // what it requires is proved at the call, what it ensures is assumed of the
-// value it returns. Its body is never read, so a callee's own proof is all it
+// value it returns, which is the callee's uninterpreted function applied to the
+// arguments (see apply). Its body is never read, so a callee's own proof is all it
 // takes to rely on it.
 //
 // A call of the function itself is replaced the same way when it is on a
@@ -1379,7 +1387,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 	if t.expand && !self {
 		return t.expandCall(callee, cenv, ret)
 	}
-	retVal := t.declare(callee.Name+"_result", ret)
+	retVal := t.apply(callee.Name+"_result", args, ret)
 	cenv = cenv.with(resultKey, retVal)
 	for _, en := range callee.Ensures {
 		ev, err := t.expr(en, cenv, &boolSort)
@@ -1389,6 +1397,53 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc}, holds...)...), ev.term))
 	}
 	return retVal, nil
+}
+
+// apply stands for what a callee returns on the arguments: an application of an
+// uninterpreted function of the callee, one per callee (and per element of a
+// tuple result), not a constant per call. Two calls with equal arguments are
+// therefore the same value, and what the callee's contract says of one is said
+// of the other.
+func (t *translator) apply(base string, args []val, ret sort) val {
+	if ret.isTuple() {
+		out := val{sort: ret, elems: make([]val, len(ret.elems))}
+		for i, e := range ret.elems {
+			out.elems[i] = t.apply(fmt.Sprintf("%s.%d", base, i), args, e)
+		}
+		return out
+	}
+	var leaves []val
+	var flatten func(v val)
+	flatten = func(v val) {
+		if v.sort.isTuple() {
+			for _, e := range v.elems {
+				flatten(e)
+			}
+			return
+		}
+		leaves = append(leaves, v)
+	}
+	for _, a := range args {
+		flatten(a)
+	}
+	name, ok := t.applied[base]
+	if !ok {
+		sorts := make([]string, len(leaves))
+		for i, l := range leaves {
+			sorts[i] = l.sort.smt()
+		}
+		name = t.fresh(base)
+		t.applied[base] = name
+		t.decls = append(t.decls, fmt.Sprintf("(declare-fun %s (%s) %s)", name, strings.Join(sorts, " "), ret.smt()))
+	}
+	if len(leaves) == 0 {
+		return val{term: name, sort: ret}
+	}
+	terms := make([]string, len(leaves))
+	for i, l := range leaves {
+		terms[i] = l.term
+	}
+	return val{term: fmt.Sprintf("(%s %s)", name, strings.Join(terms, " ")), sort: ret}
 }
 
 // pipe translates `a |> f` as the call f(a) and `a |> f(b, c)` as f(a, b, c),
