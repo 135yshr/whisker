@@ -1,3 +1,8 @@
+# [v0.71.1](https://github.com/135yshr/whisker-site/compare/v0.71.0...v0.71.1) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`3165677`](https://github.com/135yshr/whisker-site/commit/3165677)  fix: confirm counterexamples through recursive callees (#62) (Issues: [`#62`](https://github.com/135yshr/whisker-site/issues/62) [`#41`](https://github.com/135yshr/whisker-site/issues/41))
+
 # [v0.71.0](https://github.com/135yshr/whisker-site/compare/v0.70.0...v0.71.0) (2026-12-08)
 
 ## ✨ New Features
