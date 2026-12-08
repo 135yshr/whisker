@@ -1,3 +1,8 @@
+# [v0.85.0](https://github.com/135yshr/whisker/compare/v0.84.1...v0.85.0) (2026-12-08)
+
+## ✨ New Features
+- [`82e5576`](https://github.com/135yshr/whisker/commit/82e5576)  feat: variants that stand for values, with code and from functions (#88) (Issues: [`#88`](https://github.com/135yshr/whisker/issues/88))
+
 # [v0.84.1](https://github.com/135yshr/whisker/compare/v0.84.0...v0.84.1) (2026-12-08)
 
 # [v0.84.0](https://github.com/135yshr/whisker/compare/v0.83.6...v0.84.0) (2026-12-08)
