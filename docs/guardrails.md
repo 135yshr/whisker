@@ -120,12 +120,17 @@ A referral is approved only for a customer whose identity is verified, and no
 customer may have more than two referrals in seven days. Dates are day numbers,
 and `-1` stands for no referral.
 
+The rules take the facts as they come and have no `requires`: a `requires` says
+what a correct caller never passes, and facts read from the world are not
+something the program can promise. A fact that can be wrong is checked where it
+is read, with a `Result`, as [Contracts or errors](spec.md#contracts-or-errors)
+describes.
+
 ```whisker
 // The rules: pure functions, each with a contract that says exactly what it answers.
 
 // Whether day d is one of the seven days that end today.
 fn inWindow(d Int, today Int) Bool
-  requires today >= 7
   ensures result == (d >= 0 && d <= today && d > today - 7)
 {
   d >= 0 && d <= today && d > today - 7
@@ -133,7 +138,6 @@ fn inWindow(d Int, today Int) Bool
 
 // Whether the customer's two newest referrals both fall in the last seven days.
 fn limitReached(newest Int, second Int, today Int) Bool
-  requires today >= 7
   ensures result == (inWindow(newest, today) && inWindow(second, today))
 {
   inWindow(newest, today) && inWindow(second, today)
@@ -141,7 +145,6 @@ fn limitReached(newest Int, second Int, today Int) Bool
 
 // The gate. Its ensures clauses are the policy a person reviews.
 fn canApprove(verified Bool, newest Int, second Int, today Int) Bool
-  requires today >= 7
   ensures !result || verified
   ensures !result || !limitReached(newest, second, today)
 {
@@ -189,7 +192,7 @@ shapes the message the agent gets back. Break the gate, say by writing `||` for
 `&&`, and the check refuses it with an input that gets a write through:
 
 ```text
-counterexample: canApprove (verified = false, newest = 0, second = 954612765477403648, today = 954612765477403648)
+counterexample: canApprove (verified = false, newest = 1, second = 508, today = -9223372036854775808)
   breaks: ensures !result || verified
 error: check refused this change
 ```
