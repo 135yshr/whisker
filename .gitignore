@@ -16,3 +16,7 @@ coverage.html
 
 # Built by goreleaser.
 dist/
+
+# Claude Code: worktrees, and the guardrail hook as .claude/hooks/guard.sh builds it.
+.claude/worktrees/
+.claude/hooks/.bin/

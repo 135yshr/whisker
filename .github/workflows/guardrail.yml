@@ -1,0 +1,54 @@
+name: Guardrail
+
+# Checks the agent guardrail in .claude/guardrail: z3 proves its policy
+# (whisker check), no promise it made before this change is dropped
+# (-since), and its tests pass. See .claude/guardrail/README.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".claude/**"
+      - ".github/workflows/guardrail.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".claude/**"
+      - ".github/workflows/guardrail.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+
+      - name: Build whisker
+        run: go build -o "$RUNNER_TEMP/whisker" ./cmd/whisker
+
+      # With -since, check also refuses a change that drops an ensures or adds
+      # an effect the guardrail on main did not have. The pull request that
+      # first adds the guardrail has nothing on main to compare with.
+      - name: Prove the policy
+        run: |
+          if git cat-file -e origin/main:.claude/guardrail/guard.wsk 2>/dev/null; then
+            "$RUNNER_TEMP/whisker" check -since origin/main .claude/guardrail/guard.wsk
+          else
+            "$RUNNER_TEMP/whisker" check .claude/guardrail/guard.wsk
+          fi
+
+      - name: Test the guardrail
+        run: '"$RUNNER_TEMP/whisker" test .claude/guardrail/guard_test.wsk'
