@@ -1588,13 +1588,27 @@ Three tools use contracts:
 [z3](https://github.com/Z3Prover/z3) solver, which must be on the `PATH`, and
 asks whether some input satisfies every `requires` and still breaks an
 `ensures`. Integers are 64-bit vectors that wrap around on overflow, where the
-program stops with a defect, so a proof speaks of the inputs for which nothing
-overflows; no overflow side condition is generated yet. A `UInt` is an unsigned
-64-bit vector, compared, divided and taken the remainder of as one (`bvult`,
-`bvudiv`, `bvurem`). A division adds the question whether its
+program stops with a defect, so overflow is a question of its own. A `UInt` is
+an unsigned 64-bit vector, compared, divided and taken the remainder of as one
+(`bvult`, `bvudiv`, `bvurem`). A division adds the question whether its
 divisor can be zero. What is asked after a division, an `ensures` or a call or
 division met later on the path, assumes that divisor was not zero, since a run
-that divided by zero stopped there. A call of another pure function is not expanded: its
+that divided by zero stopped there.
+
+Each `+`, `-` and `*` on `Int` or `UInt`, each `-x` of an `Int`, and each `/` or
+`%` of `Int` adds the question whether it can overflow, where the program would
+stop with a defect: a result that does not fit, `-x` of the smallest `Int`, the
+smallest `Int` divided by `-1`, and for a `UInt` a `-` whose right side is the
+larger. It is asked wherever the operation is reached, in a branch only under
+its condition, and it is reported as `breaks: x + 1 does not overflow` with the
+input that overflows. A negative literal such as `-5` is a constant and asks
+nothing, and neither does arithmetic in a contract that is called. Once an
+operation has been met on a path, everything after it, the `ensures` clauses
+included, assumes that it did not overflow, since a run that overflowed stopped
+there. So a contract is never broken only by a value that wrapped, and a
+function that is `proved` cannot stop on an overflow. A function that can
+overflow needs a `requires` that keeps its operands away from the limits, as the
+`abs` below has one. A call of another pure function is not expanded: its
 `requires` is proved at the call and its `ensures` is assumed of the value it
 returns, so each function is proved once, against its own contract. A function
 whose proof relies on the contract of a callee that is not itself proved is
@@ -1605,8 +1619,8 @@ since the solver was given what the callee promises and not what it does. So the
 solver is asked again. The second question is the same one with two changes:
 every parameter is fixed to the value the solver found, and every call of
 another function is replaced by that function's body, through its own callees.
-A callee's `requires` and `ensures`, and the divisors in its body, are taken to
-hold, since a run that broke one would have stopped there and never reached the
+A callee's `requires` and `ensures`, and the divisors and the overflows in its
+body, are taken to hold, since a run that broke one would have stopped there and never reached the
 clause. When the second question is satisfiable, the counterexample is reported
 as one, as for a function that calls nothing. When it is not, or the solver does
 not decide in time, the answer stays `unknown`: the solver's input depended on
@@ -1615,9 +1629,9 @@ callee cannot be expanded: it calls itself (any recursion), its body is outside
 what is translated, or expanding it comes back to a function being expanded. A
 call of the function itself on the rest of a list is left as it is. A
 clause of the function's own contract, the `requires` of a callee, or a
-divisor of the function's own is confirmed. So a division by zero that a callee's
-contract lets through is reported as that divisor, not as an `ensures` the run
-never reaches.
+divisor or an overflow of the function's own is confirmed. So a division by zero
+or an overflow that a callee's contract lets through is reported as that
+divisor or overflow, not as an `ensures` the run never reaches.
 
 A tuple is its elements, one solver symbol each, so tuple values, tuple
 bindings (`(a, b) := p`) and tuple patterns are translated, and a
@@ -1656,8 +1670,8 @@ have. That bound is what lets a count over a list be proved not to wrap:
 with `ensures result >= 0` and `ensures result <= len(xs)` on a recursive count,
 the induction hypothesis bounds the count of the rest by its length, and one
 more still fits. Without the second clause the same count is disproved, for the
-count of the rest might be the largest `Int`. No other assumption about overflow
-is made. A function of the program named `len` is that function, not the
+count of the rest might be the largest `Int`, and the `+ 1` could overflow. No
+other assumption about overflow is made. A function of the program named `len` is that function, not the
 builtin.
 
 | Report | Meaning | Exit status |
@@ -1671,16 +1685,17 @@ Without the `requires` clause, the `abs` above is disproved:
 
 ```text
 counterexample: abs (x = -9223372036854775808)
-  breaks: ensures result >= 0
+  breaks: -x does not overflow
 ```
 
-since `-x` of the smallest `Int` is not an `Int` (the solver wraps it; the
-program stops with a defect). A file with no function to verify says so and
+since `-x` of the smallest `Int` is not an `Int`: the program stops with a
+defect. The `ensures` clause is not what breaks, for it assumes that `-x` did
+not overflow. A file with no function to verify says so and
 exits 0. Without `-strict` the functions to verify are the pure ones that have a
 contract; with it, every pure function is one. With no files, `verify` reads `./...`: the `.wsk` files of the current directory and of every subdirectory. `verify .` reads only the current directory. Without `z3` on the `PATH` the
 command says how to install it and exits 1.
 
-`-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions it makes and for the `requires` of the functions it calls, so a division by a value that may be zero is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing, so a file that cannot be translated still exits 0, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
+`-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing, so a file that cannot be translated still exits 0, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
 
 `whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. It exits 1 when it reports anything. `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` runs `verify -strict` and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 

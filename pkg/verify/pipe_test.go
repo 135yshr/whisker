@@ -8,7 +8,10 @@ import (
 	"github.com/135yshr/whisker-site/pkg/verify"
 )
 
+// Each contract keeps its arithmetic away from the limits: an overflow is an
+// obligation of its own, which is not what these tests are about.
 const pipeIncMeow = `meow inc(x int) int
+  beg x < 9223372036854775807
   vow prey == x + 1
 {
   x + 1
@@ -19,6 +22,7 @@ const pipeIncMeow = `meow inc(x int) int
 // x |=| inc is the call inc(x).
 func TestAPipeIntoANameIsACall(t *testing.T) {
 	v := mustTranslate(t, pipeIncMeow+`meow piped(x int) int
+  beg x < 9223372036854775807
   vow prey == x + 1
 {
   x |=| inc
@@ -32,6 +36,7 @@ func TestAPipeIntoANameIsACall(t *testing.T) {
 // A chain is two calls.
 func TestAPipeChainIsTwoCalls(t *testing.T) {
 	v := mustTranslate(t, pipeIncMeow+`meow twice(x int) int
+  beg x < 9223372036854775806
   vow prey == x + 2
 {
   x |=| inc |=| inc
@@ -43,6 +48,7 @@ func TestAPipeChainIsTwoCalls(t *testing.T) {
 }
 
 const pipeSubMeow = `meow sub(a int, b int) int
+  beg a >= 0 && b >= 0
   vow prey == a - b
 {
   a - b
@@ -53,6 +59,7 @@ const pipeSubMeow = `meow sub(a int, b int) int
 // The value on the left is the first argument: a |=| sub(b) is sub(a, b).
 func TestAPipeIntoACallTakesTheFirstPlace(t *testing.T) {
 	src := pipeSubMeow + `meow %s(a int, b int) int
+  beg a >= 0 && b >= 0
   vow prey == a - b
 {
   %s

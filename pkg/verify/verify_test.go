@@ -90,7 +90,8 @@ func TestAbsAsksWhetherRequiresAndNotEnsuresIsSatisfiable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Obligations) != 1 || v.Obligations[0].Kind != "ensures" {
+	// The ensures, and that -x does not overflow, which the requires makes so.
+	if len(v.Obligations) != 2 || v.Obligations[0].Kind != "ensures" || v.Obligations[1].Kind != "overflow" {
 		t.Fatalf("obligations: %+v", v.Obligations)
 	}
 	golden(t, "abs", script(v))
@@ -224,11 +225,15 @@ func TestZ3AcceptsTheScripts(t *testing.T) {
 		t.Skip("z3 is not installed")
 	}
 	cases := []struct {
-		name, src, fn, want string
+		name, src, fn string
+		// want is what z3 says of each kind of obligation. Where -x
+		// overflows the ensures is not asked, so the overflow is what breaks.
+		want map[string]string
 	}{
-		{"abs holds", absWhisker, "abs", "unsat"},
-		{"abs without its requires is broken at the minimum",
-			"fn abs(x Int) Int\n  ensures result >= 0\n{\n  if x < 0 { -x } else { x }\n}\n", "abs", "sat"},
+		{"abs holds", absWhisker, "abs", map[string]string{"ensures": "unsat", "overflow": "unsat"}},
+		{"abs without its requires overflows at the minimum",
+			"fn abs(x Int) Int\n  ensures result >= 0\n{\n  if x < 0 { -x } else { x }\n}\n", "abs",
+			map[string]string{"ensures": "unsat", "overflow": "sat"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -243,8 +248,8 @@ func TestZ3AcceptsTheScripts(t *testing.T) {
 				if err != nil && !strings.Contains(string(out), "sat") {
 					t.Fatalf("z3 refused the script: %v\n%s\n%s", err, out, o.Script)
 				}
-				if got := strings.TrimSpace(string(out)); got != tc.want {
-					t.Errorf("z3 says %q, want %q for %s\n%s", got, tc.want, o.Description, o.Script)
+				if got := strings.TrimSpace(string(out)); got != tc.want[o.Kind] {
+					t.Errorf("z3 says %q, want %q for %s\n%s", got, tc.want[o.Kind], o.Description, o.Script)
 				}
 			}
 		})

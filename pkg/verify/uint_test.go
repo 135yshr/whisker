@@ -7,8 +7,7 @@ import (
 
 // A UInt is a 64-bit vector read as unsigned: comparisons and division use the
 // unsigned operators, and a counterexample is read back without a sign. Like an
-// Int it wraps in the solver and no overflow side condition is generated, so a
-// proof is about the inputs for which nothing leaves 0 up to 2^64-1.
+// Int it wraps in the solver, and an overflow is an obligation of its own.
 func TestAUIntIsAnUnsignedBitVector(t *testing.T) {
 	const meowSrc = "meow bucket(h uint) uint\n  beg h > 0u\n  vow prey < 1024u\n{\n  h % 1024u\n}\n"
 	const wskSrc = "fn bucket(h UInt) UInt\n  requires h > 0u\n  ensures result < 1024u\n{\n  h % 1024u\n}\n"

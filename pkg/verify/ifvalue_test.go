@@ -108,18 +108,20 @@ meow g(n int) int
 // that branch runs, so a guard in the condition is enough.
 func TestADivisionInAnIfBranchIsGuardedByTheCondition(t *testing.T) {
 	v := mustTranslate(t, `meow f(x int, y int) int
+  beg x >= 0
   vow prey == prey
 {
-  1 + (sniff (y != 0) { x / y } scratch { 0 })
+  0 + (sniff (y != 0) { x / y } scratch { 0 })
 }
 `, "f")
 	if rep := solveWith(t, v); rep.Status != verify.Proved {
 		t.Errorf("the division only runs when y != 0: %+v", rep)
 	}
 	v = mustTranslate(t, `meow f(x int, y int) int
+  beg x >= 0
   vow prey == prey
 {
-  1 + (sniff (y != 1) { x / y } scratch { 0 })
+  0 + (sniff (y != 1) { x / y } scratch { 0 })
 }
 `, "f")
 	rep := solveWith(t, v)

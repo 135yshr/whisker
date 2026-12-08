@@ -63,12 +63,12 @@ allows. It does not say the contract is the right one. Whether `result >= 0` is
 the promise you want is for the reviewer to decide.
 
 Without the `requires` line the proof fails, because negating the smallest
-`Int` does not give an `Int`:
+`Int` does not give an `Int`: the program would stop there with an overflow.
 
 ```text
 $ whisker check abs.wsk
 counterexample: abs (x = -9223372036854775808)
-  breaks: ensures result >= 0
+  breaks: 0 - x does not overflow
 error: check refused this change
 ```
 
@@ -213,8 +213,9 @@ person rather than merged.
   `ensures` says. `ensures result == …` says all of it.
 - **Bound a count by the length of the list.** A count over a list proves
   `result >= 0` only when it also promises `result <= len(dates)`; without that
-  bound, the solver's `+ 1` on a count it knows nothing more about can wrap
-  around, and `verify` reports a counterexample:
+  bound, the `+ 1` on a count it knows nothing more about can overflow, and
+  `verify` reports a counterexample. A date is tested against `0` first, so that
+  `today - 7` is reached only where it cannot overflow:
 
   ```whisker
   fn countRecent(dates List[Int], today Int) Int
@@ -223,7 +224,7 @@ person rather than merged.
   {
     match dates {
       [] => 0
-      [d, ..rest] => countRecent(rest, today) + (if d <= today && d > today - 7 { 1 } else { 0 })
+      [d, ..rest] => countRecent(rest, today) + (if d >= 0 && d <= today && d > today - 7 { 1 } else { 0 })
     }
   }
   ```
@@ -263,8 +264,11 @@ person rather than merged.
   the contract still breaks. A callee that is recursive, or that cannot be
   translated, cannot be put in place, and the answer stays unknown. Unknown
   fails the check.
-- **Integer overflow is not yet a side condition.** Integers wrap around in the
-  solver, so a proof holds for the inputs where nothing overflows.
+- **Overflow is proved only for what is translated.** Each `+`, `-`, `*`,
+  `-x`, and signed `/` and `%` in a function that is verified is a question of
+  its own, and a function that can overflow is a counterexample until it has a `requires` that rules it
+  out (or tests the operands first). Arithmetic outside what `verify` translates
+  is skipped like the rest of it.
 - **With no arguments, subdirectories are read too.** `verify` and `check` read
   `./...`, the `.wsk` files of the directory they run in and of every
   subdirectory. Pass `.` to read only the current directory.
