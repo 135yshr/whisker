@@ -1630,6 +1630,12 @@ call is replaced by the function's own contract, as a call of another function
 is, which is a proof by induction on the length of the list. Any other
 recursion is out of scope, and so is a list of tuples.
 
+A pipe is another spelling of a call and is translated as one: `x |> f` is
+`f(x)` and `a |> f(b, c)` is `f(a, b, c)`, the value on the left taking the first
+place, so a callee's contract, `len` and a call of the function itself on the
+rest of a list are read the same way, and a chain (`x |> inc |> inc`) is two
+calls. A pipe into a builtin is refused as a call of one is.
+
 An `if` with an `else` is translated where a value is wanted as well as at the
 end of a body: as an operand (`count(rest) + (if d > 0 { 1 } else { 0 })`), in
 a binding, as an argument, and in a `match` arm, which may also be a block with
