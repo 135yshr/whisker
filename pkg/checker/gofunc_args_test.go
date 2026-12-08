@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // readerMembers is what a strings.Reader knows about itself: it can stand where

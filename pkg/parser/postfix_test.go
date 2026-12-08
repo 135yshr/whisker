@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // shape writes an expression out as the nesting of its postfix forms, so that a

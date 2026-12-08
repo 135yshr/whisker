@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 func TestGuardRename(t *testing.T) {

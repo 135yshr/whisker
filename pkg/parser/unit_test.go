@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // () is the unit value, and a call with no arguments is still a call.

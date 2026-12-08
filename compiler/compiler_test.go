@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
+	"github.com/135yshr/whisker/compiler"
 )
 
 var update = flag.Bool("update", false, "update golden files")

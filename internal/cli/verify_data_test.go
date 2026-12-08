@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A function over a struct or an Option is proved under -strict, as `whisker

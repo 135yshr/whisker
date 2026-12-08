@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // freeze pins the clock so the assertions below are about the conversion, not

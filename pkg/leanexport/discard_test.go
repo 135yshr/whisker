@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/leanexport"
+	"github.com/135yshr/whisker/pkg/leanexport"
 )
 
 // A value discarded with `_` binds nothing, so it is not written as a Lean

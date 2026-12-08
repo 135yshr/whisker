@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
-	meowtest "github.com/135yshr/whisker-site/runtime/testing"
+	"github.com/135yshr/whisker/runtime/meowrt"
+	meowtest "github.com/135yshr/whisker/runtime/testing"
 )
 
 // breaks is a function that breaks fn's beg, as a generated contract check does.

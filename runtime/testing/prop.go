@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // The environment variables `meow test -seed` and `-prop-count` hand to the

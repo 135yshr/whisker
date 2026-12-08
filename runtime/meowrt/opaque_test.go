@@ -3,7 +3,7 @@ package meowrt_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // A Go library hands back things Meow has no shape for — a client, a

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // checkIn runs check on args with the dialect set, answering the output and the

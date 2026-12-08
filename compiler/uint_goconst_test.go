@@ -3,7 +3,7 @@ package compiler_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A Go constant that fits a uint64 but not an int64 is a UInt: it prints as

@@ -6,7 +6,7 @@
 // The output is a self-contained Go main package with the following layout:
 //
 //	package main
-//	import meow "github.com/135yshr/whisker-site/runtime/meowrt"
+//	import meow "github.com/135yshr/whisker/runtime/meowrt"
 //	// user-defined functions
 //	func main() { /* top-level statements */ }
 //

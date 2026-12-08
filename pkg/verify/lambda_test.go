@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/verify"
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // proves checks that src's f is proved, and counter that it has a counterexample.

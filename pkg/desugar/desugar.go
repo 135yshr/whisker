@@ -73,10 +73,10 @@ package desugar
 import (
 	"fmt"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/prelude"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/prelude"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // End names the runtime helper the Err arm of a `?` that has no function to

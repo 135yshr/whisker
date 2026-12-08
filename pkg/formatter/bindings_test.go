@@ -3,7 +3,7 @@ package formatter
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // `whisker fmt` moves a program written with let, or with a bare binding, over

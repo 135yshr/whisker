@@ -3,7 +3,7 @@ package formatter
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // An update and a composition are written back as they were read, and a second

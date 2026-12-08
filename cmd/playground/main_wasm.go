@@ -9,11 +9,11 @@ import (
 	"strings"
 	"syscall/js"
 
-	"github.com/135yshr/whisker-site/internal/gotable"
-	"github.com/135yshr/whisker-site/pkg/checker"
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/interpreter"
-	"github.com/135yshr/whisker-site/pkg/whisker"
+	"github.com/135yshr/whisker/internal/gotable"
+	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/interpreter"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 type result struct {

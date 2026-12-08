@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // stubInt pins the integer source so the assertions are about the conversion

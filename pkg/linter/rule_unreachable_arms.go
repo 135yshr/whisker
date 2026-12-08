@@ -1,7 +1,7 @@
 package linter
 
 import (
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // UnreachableArmRule reports an arm of a peek that no value can reach, because

@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 func uints(xs ...uint64) []meowrt.Value {

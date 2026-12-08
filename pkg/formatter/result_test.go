@@ -3,7 +3,7 @@ package formatter
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A ? sits against what it follows, and the next thing keeps its space (#254).

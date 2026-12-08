@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // fakeMembers is the fields and methods of a Go type, by the name Go spells.

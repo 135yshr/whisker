@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/prelude"
-	"github.com/135yshr/whisker-site/pkg/whisker"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/prelude"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 func parseErrors(src string) string {

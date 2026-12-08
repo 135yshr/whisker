@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // counter is something a call writes into through a method.

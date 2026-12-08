@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/leanexport"
+	"github.com/135yshr/whisker/pkg/leanexport"
 )
 
 // A function that may fail is not pure, so it is skipped, and it does not stop

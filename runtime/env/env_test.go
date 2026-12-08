@@ -4,8 +4,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/env"
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/env"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // unset guarantees the variable is absent, and restores whatever the runner had

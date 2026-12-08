@@ -1,6 +1,6 @@
 package ast
 
-import "github.com/135yshr/whisker-site/pkg/token"
+import "github.com/135yshr/whisker/pkg/token"
 
 // TypeExpr represents a type annotation in the AST.
 type TypeExpr interface {

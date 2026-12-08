@@ -3,7 +3,7 @@ package linter
 import (
 	"fmt"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // ShadowsOuterRule reports a `:=` that binds a name an outer block of the same

@@ -7,10 +7,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/prelude"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/prelude"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // tokenName is how an error names a token type: as meow has always named it.

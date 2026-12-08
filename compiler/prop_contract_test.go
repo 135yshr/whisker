@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
+	"github.com/135yshr/whisker/compiler"
 )
 
 // A property or a fuzz target runs on inputs the tool makes; a contract on it

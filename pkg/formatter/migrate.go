@@ -1,12 +1,12 @@
 package formatter
 
 import (
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/lexer"
-	"github.com/135yshr/whisker-site/pkg/parser"
-	"github.com/135yshr/whisker-site/pkg/token"
-	"github.com/135yshr/whisker-site/pkg/whisker"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/lexer"
+	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 // parseSource reads a source in a dialect, and is nil when it does not parse.

@@ -5,7 +5,7 @@ import (
 	gotypes "go/types"
 	"slices"
 
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // goMembers finds the fields and methods of a named Go type by name. It

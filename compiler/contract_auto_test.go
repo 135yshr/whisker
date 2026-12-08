@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
+	"github.com/135yshr/whisker/compiler"
 )
 
 // runWithCompanion builds m_test.nyan beside m.nyan, as `meow test` does, and

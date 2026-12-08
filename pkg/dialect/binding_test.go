@@ -3,8 +3,8 @@ package dialect_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // Whisker binds with :=; meow binds with nyan. let stays reserved in Whisker,

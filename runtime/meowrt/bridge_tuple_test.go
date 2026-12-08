@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	meow "github.com/135yshr/whisker-site/runtime/meowrt"
+	meow "github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // Several results of a Go function, with no out-parameter, come back as a

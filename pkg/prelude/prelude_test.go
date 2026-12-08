@@ -4,9 +4,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/prelude"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/prelude"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 func names(prog *ast.Program) []string {

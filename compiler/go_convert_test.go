@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A Go type written as a call converts to it (#325): time.Duration(5) is a

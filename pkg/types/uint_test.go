@@ -3,7 +3,7 @@ package types_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 func TestUIntType(t *testing.T) {

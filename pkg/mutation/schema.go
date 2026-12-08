@@ -1,6 +1,6 @@
 package mutation
 
-import "github.com/135yshr/whisker-site/pkg/ast"
+import "github.com/135yshr/whisker/pkg/ast"
 
 // MutationEntry maps a mutant ID to the alternative expression to generate.
 type MutationEntry struct {

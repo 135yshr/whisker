@@ -1,9 +1,9 @@
 package checker
 
 import (
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/token"
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // Record update: `{ u | age: 21 }` is a copy of the struct u with the named

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/verify"
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // An `if` used as a value, here an operand inside a match arm, is an ite over

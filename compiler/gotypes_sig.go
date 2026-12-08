@@ -3,7 +3,7 @@ package compiler
 import (
 	gotypes "go/types"
 
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // convertSignature maps a Go signature to the neutral one the checker reads. A

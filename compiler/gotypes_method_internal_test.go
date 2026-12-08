@@ -3,7 +3,7 @@ package compiler
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 func TestMethodSelectorCarriesItsSignature(t *testing.T) {

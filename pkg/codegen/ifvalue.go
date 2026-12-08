@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // An if written where a value is wanted is the value of the branch it takes.

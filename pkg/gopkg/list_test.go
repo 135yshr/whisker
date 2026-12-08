@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/gopkg"
+	"github.com/135yshr/whisker/pkg/gopkg"
 )
 
 // go list -json prints one object per package, one after another, not an array.

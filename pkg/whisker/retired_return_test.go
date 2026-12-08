@@ -3,7 +3,7 @@ package whisker_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/whisker"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 const returnMessage = "return was removed: a function gives the value of the last expression of its body; for an early exit, give each path its value with if/else or match (whisker fmt rewrites most of them)"

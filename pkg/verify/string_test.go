@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/verify"
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 func verifyStringSrc(t *testing.T, src, fn string) verify.Report {

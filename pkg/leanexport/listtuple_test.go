@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/leanexport"
+	"github.com/135yshr/whisker/pkg/leanexport"
 )
 
 // exportOne exports src and fails unless every function in it was exported.

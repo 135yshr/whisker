@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/gopkg"
+	"github.com/135yshr/whisker/pkg/gopkg"
 )
 
 func writeFiles(t *testing.T, files map[string]string) string {

@@ -3,7 +3,7 @@ package checker_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // The checker tells a Go constant from a Go variable of the same type, which

@@ -3,8 +3,8 @@ package checker
 import (
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // inferTuple is the type of a tuple literal: the types of its elements, each

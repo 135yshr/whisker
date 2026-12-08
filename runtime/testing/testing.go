@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // assertionFailure ends the test (or the program) with the failure of an

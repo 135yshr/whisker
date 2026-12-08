@@ -3,7 +3,7 @@ package parser
 import (
 	"fmt"
 
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // ParseError represents a parser error with a cat-themed message.

@@ -3,7 +3,7 @@ package parser_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 func wantQualified(t *testing.T, where string, te ast.TypeExpr, pkg, name string) {

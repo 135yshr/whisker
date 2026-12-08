@@ -3,8 +3,8 @@ package ast
 import (
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // Node is the interface for all AST nodes.

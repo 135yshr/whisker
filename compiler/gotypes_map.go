@@ -3,7 +3,7 @@ package compiler
 import (
 	gotypes "go/types"
 
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // reprOverrides are the named types the runtime reads as something other than

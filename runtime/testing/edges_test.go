@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // A list meets the element type's edge values too, not only by chance.

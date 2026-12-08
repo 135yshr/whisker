@@ -16,8 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/135yshr/whisker-site/pkg/types"
-	meow "github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/pkg/types"
+	meow "github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // kindOf says whether a value the runtime made has the shape the checker says

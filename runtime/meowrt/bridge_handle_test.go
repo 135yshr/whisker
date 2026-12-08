@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // fnv.New64a is a pointer to a uint64 with methods. Read as a number, a write

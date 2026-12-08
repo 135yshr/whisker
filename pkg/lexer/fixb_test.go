@@ -3,8 +3,8 @@ package lexer_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/lexer"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/lexer"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 func TestByteOrderMarkIsSkipped(t *testing.T) {

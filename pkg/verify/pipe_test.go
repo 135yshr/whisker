@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/verify"
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // Each contract keeps its arithmetic away from the limits: an overflow is an

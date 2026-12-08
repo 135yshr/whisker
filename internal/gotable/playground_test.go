@@ -7,14 +7,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/internal/gotable"
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/checker"
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/interpreter"
-	"github.com/135yshr/whisker-site/pkg/lexer"
-	"github.com/135yshr/whisker-site/pkg/parser"
-	"github.com/135yshr/whisker-site/pkg/whisker"
+	"github.com/135yshr/whisker/internal/gotable"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/interpreter"
+	"github.com/135yshr/whisker/pkg/lexer"
+	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 // run is what the playground does with a meow program: read it, check it, and

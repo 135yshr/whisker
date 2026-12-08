@@ -1,6 +1,6 @@
 package dialect
 
-import "github.com/135yshr/whisker-site/pkg/token"
+import "github.com/135yshr/whisker/pkg/token"
 
 // Whisker is the plain-spoken dialect: eleven reserved words, `fn` for every
 // function and `type` for every type declaration. Its specification is

@@ -3,8 +3,8 @@ package mutation
 import (
 	"fmt"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // Enumerate walks the AST and returns all possible mutations.

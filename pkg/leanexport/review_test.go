@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/leanexport"
+	"github.com/135yshr/whisker/pkg/leanexport"
 )
 
 func skipped(r *leanexport.Result) map[string]string {

@@ -3,8 +3,8 @@ package compiler_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 func fmtWithGo(d *dialect.Dialect, src string) string {

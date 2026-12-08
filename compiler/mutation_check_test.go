@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
+	"github.com/135yshr/whisker/compiler"
 )
 
 // captureStdout runs f and answers what it wrote to standard output.

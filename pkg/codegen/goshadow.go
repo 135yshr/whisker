@@ -3,9 +3,9 @@ package codegen
 import (
 	"fmt"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // checkGoImportShadowing refuses a parameter named like a `nab go` package.

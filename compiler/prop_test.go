@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A prop_ function is told by its name, so a Whisker file and its meow

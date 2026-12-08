@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A Go uint64 is a UInt in the interpreter too: it goes in as one and comes

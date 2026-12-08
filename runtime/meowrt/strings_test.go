@@ -3,7 +3,7 @@ package meowrt_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 func TestWhiff(t *testing.T) {

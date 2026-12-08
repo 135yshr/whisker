@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/parser"
-	"github.com/135yshr/whisker-site/pkg/whisker"
+	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 func nestedParens(n int) string {

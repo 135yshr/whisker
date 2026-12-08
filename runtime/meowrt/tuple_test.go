@@ -3,7 +3,7 @@ package meowrt_test
 import (
 	"testing"
 
-	meow "github.com/135yshr/whisker-site/runtime/meowrt"
+	meow "github.com/135yshr/whisker/runtime/meowrt"
 )
 
 func TestTuplePrintsLikeAList(t *testing.T) {

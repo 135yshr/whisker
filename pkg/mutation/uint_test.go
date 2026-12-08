@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/mutation"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/mutation"
 )
 
 func uintLitOf(t *testing.T, prog *ast.Program) *ast.UIntLit {

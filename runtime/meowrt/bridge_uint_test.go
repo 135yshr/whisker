@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 func TestAUIntGoesIntoAParameterTakingAnything(t *testing.T) {

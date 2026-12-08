@@ -3,7 +3,7 @@ package formatter
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A type keyword straight after a dot is a member's name (`reflect.Value`'s

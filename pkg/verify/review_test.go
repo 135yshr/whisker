@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/verify"
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // (In meow, which keeps snake_case names.) A parameter called x_1 and a local called x must not become the same symbol.

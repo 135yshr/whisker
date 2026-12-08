@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // captureStderr runs f and returns what it wrote to os.Stderr.

@@ -79,7 +79,7 @@ homebrew_casks:
       token: "{{ .Env.TAP_GITHUB_TOKEN }}"
     directory: Casks
     url:
-      verified: github.com/135yshr/whisker-site
+      verified: github.com/135yshr/whisker
     homepage: https://whisker.oreha.dev
     description: A plain-spoken, purely functional language that compiles to Go
 

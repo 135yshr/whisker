@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/gopkg"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/gopkg"
 )
 
 // stubSource stands in for the toolchain in the build directory: it answers

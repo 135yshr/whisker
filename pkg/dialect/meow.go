@@ -1,6 +1,6 @@
 package dialect
 
-import "github.com/135yshr/whisker-site/pkg/token"
+import "github.com/135yshr/whisker/pkg/token"
 
 // Meow is the original dialect: every keyword is a cat word.
 var Meow = newDialect(&Dialect{

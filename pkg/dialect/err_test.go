@@ -3,7 +3,7 @@ package dialect_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // err and hiss are gone: a program writes Err(...) or its own function.

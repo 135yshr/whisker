@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // A map or slice that holds itself is met again through its interface and must

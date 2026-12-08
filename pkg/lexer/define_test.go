@@ -4,9 +4,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/lexer"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/lexer"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // := is one token, and the colon of a dict literal or a type is still its own.

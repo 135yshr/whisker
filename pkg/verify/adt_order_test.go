@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/135yshr/whisker-site/pkg/verify"
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // A struct may name a type declared after it. Its field is then the whole of

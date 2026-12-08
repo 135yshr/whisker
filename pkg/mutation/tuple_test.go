@@ -3,7 +3,7 @@ package mutation_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/mutation"
+	"github.com/135yshr/whisker/pkg/mutation"
 )
 
 // kindsOf counts the mutants of each kind.

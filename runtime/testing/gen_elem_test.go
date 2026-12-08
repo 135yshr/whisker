@@ -3,7 +3,7 @@ package meowtest
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // A list generator named with its element type makes lists of that type.

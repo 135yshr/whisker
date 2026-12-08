@@ -55,10 +55,10 @@ brew install --cask 135yshr/tap/whisker
 With Go:
 
 ```sh
-go install github.com/135yshr/whisker-site/cmd/whisker@latest
+go install github.com/135yshr/whisker/cmd/whisker@latest
 ```
 
-Archives for Linux, macOS and Windows are on the [releases page](https://github.com/135yshr/whisker-site/releases).
+Archives for Linux, macOS and Windows are on the [releases page](https://github.com/135yshr/whisker/releases).
 
 To prove contracts (`whisker verify` and `whisker check`) you also need z3 on your `PATH`: `brew install z3` or `apt-get install z3`. The other commands work without it; `whisker guard` then compares changed contracts as text, so it reports a rewritten one even when it is stricter.
 

@@ -10,8 +10,8 @@ import (
 	"os"
 	"sync"
 
-	"github.com/135yshr/whisker-site/pkg/gopkg"
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/gopkg"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // goPackages is the types.GoPackages the compiler hands the checker. The names

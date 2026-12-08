@@ -7,8 +7,8 @@ import (
 	"io"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // The tool's own messages are in its dialect's voice: whisker says "error:"
