@@ -1,3 +1,8 @@
+# [v0.76.0](https://github.com/135yshr/whisker-site/compare/v0.75.0...v0.76.0) (2026-12-08)
+
+## ✨ New Features
+- [`1eb929c`](https://github.com/135yshr/whisker-site/commit/1eb929c)  feat: verify translates lambdas and function values (#67) (Issues: [`#67`](https://github.com/135yshr/whisker-site/issues/67) [`#32`](https://github.com/135yshr/whisker-site/issues/32) [`#32`](https://github.com/135yshr/whisker-site/issues/32) [`#33`](https://github.com/135yshr/whisker-site/issues/33))
+
 # [v0.75.0](https://github.com/135yshr/whisker-site/compare/v0.74.0...v0.75.0) (2026-12-08)
 
 ## ✨ New Features

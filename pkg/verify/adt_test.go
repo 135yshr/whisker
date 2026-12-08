@@ -301,7 +301,7 @@ fn f(t Tree) Int
 }
 
 func TestAFieldOfAnUnsupportedTypeIsRefusedWithTheField(t *testing.T) {
-	_, err := translateIn(t, `type User struct { name String, age Int }
+	_, err := translateIn(t, `type User struct { tags Dict[Int], age Int }
 fn f(u User) Int
   ensures result >= 0
 {
@@ -312,15 +312,15 @@ fn f(u User) Int
 	if !errors.As(err, &u) {
 		t.Fatalf("want Unsupported, got %v", err)
 	}
-	if !strings.Contains(u.Reason, "User") || !strings.Contains(u.Reason, "field name") || !strings.Contains(u.Reason, "String") {
+	if !strings.Contains(u.Reason, "User") || !strings.Contains(u.Reason, "field tags") || !strings.Contains(u.Reason, "Dict[Int]") {
 		t.Errorf("reason %q should name the type, the field and the type of it", u.Reason)
 	}
 }
 
-func TestOptionOfAStringIsRefused(t *testing.T) {
-	_, err := translateIn(t, "fn r(o Option[String]) Int\n  ensures result >= 0\n{\n  1\n}\n", "r")
+func TestOptionOfADictIsRefused(t *testing.T) {
+	_, err := translateIn(t, "fn r(o Option[Dict[Int]]) Int\n  ensures result >= 0\n{\n  1\n}\n", "r")
 	var u *verify.Unsupported
-	if !errors.As(err, &u) || !strings.Contains(u.Reason, "Option[String]") {
+	if !errors.As(err, &u) || !strings.Contains(u.Reason, "Option[Dict[Int]]") {
 		t.Fatalf("got %v", err)
 	}
 }

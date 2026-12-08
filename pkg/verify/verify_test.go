@@ -202,7 +202,7 @@ func TestWhatIsOutOfScopeSaysWhy(t *testing.T) {
 		"float tuples": {"fn f(xs List[(Int, Float)]) Int\n  ensures result >= 0\n{\n  1\n}\n", "a list of Floats"},
 		"float field":  {"type P struct { x Float }\nfn f(p P) Int\n  ensures result >= 0\n{\n  1\n}\n", "a Float is not something a field can hold"},
 		"float option": {"fn f(o Option[Float]) Int\n  ensures result >= 0\n{\n  1\n}\n", "a Float is not something a field can hold"},
-		"string":       {"fn f(s String) Int\n  ensures result >= 0\n{\n  1\n}\n", "string"},
+		"string":       {"fn f(s String) Int\n  ensures result >= 0\n{\n  len(s)\n}\n", "bytes"},
 		"list":         {"fn f(xs List) Int\n  ensures result >= 0\n{\n  1\n}\n", "list"},
 		"effect":       {"effect fn f(x Int) Int\n  ensures result >= 0\n{\n  x\n}\n", "not a pure function"},
 	}

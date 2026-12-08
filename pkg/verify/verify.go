@@ -28,7 +28,7 @@
 // value. A function may call itself on the
 // rest a list pattern took off one of its parameters: that call is replaced by
 // its own contract too, which is a proof by induction on the length of the
-// list. Anything else (other recursion, floats, strings, baskets) is reported
+// list. Anything else (other recursion, floats, baskets) is reported
 // as out of scope, with the reason, and no script is produced.
 //
 // A counterexample that rests on the contract of a callee may not be a real
@@ -138,6 +138,7 @@ func (u *Unsupported) Error() string {
 type sort struct {
 	isBool  bool
 	isFloat bool // a Float: (_ FloatingPoint 11 53), which has no bits of its own here
+	isStr   bool // a String
 	bits    int
 	signed  bool
 	elem    *sort     // the element of a list
@@ -146,6 +147,7 @@ type sort struct {
 }
 
 var boolSort = sort{isBool: true}
+var stringSort = sort{isStr: true}
 
 func (s sort) isList() bool  { return s.elem != nil }
 func (s sort) isTuple() bool { return s.elems != nil }
@@ -154,7 +156,7 @@ func (s sort) isTuple() bool { return s.elems != nil }
 func (s sort) scalar() bool { return !s.isList() && !s.isTuple() && s.data == nil }
 
 func (s sort) equal(o sort) bool {
-	if s.isBool != o.isBool || s.isFloat != o.isFloat || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) {
+	if s.isBool != o.isBool || s.isFloat != o.isFloat || s.isStr != o.isStr || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) {
 		return false
 	}
 	if s.isList() && !s.elem.equal(*o.elem) {
@@ -187,6 +189,8 @@ func (s sort) smt() string {
 		return "Bool"
 	case s.isFloat:
 		return "(_ FloatingPoint 11 53)"
+	case s.isStr:
+		return "String"
 	case s.isList(), s.isTuple():
 		return s.tag()
 	case s.data != nil:
@@ -203,6 +207,8 @@ func (s sort) tag() string {
 		return "Bool"
 	case s.isFloat:
 		return "fp64"
+	case s.isStr:
+		return "String"
 	case s.isList():
 		return "List_" + s.elem.tag()
 	case s.isTuple():
@@ -240,6 +246,8 @@ func sortPath(d *dialect.Dialect, t types.Type, path []string) (s sort, reason s
 		return boolSort, ""
 	case types.FloatType:
 		return sort{isFloat: true}, ""
+	case types.StringType:
+		return stringSort, ""
 	case nil:
 		return sort{}, "a type is unknown"
 	case types.ListType:
@@ -266,7 +274,7 @@ func sortPath(d *dialect.Dialect, t types.Type, path []string) (s sort, reason s
 	case types.KittyType, types.SumType:
 		return dataSortOf(d, t, path)
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, floats, bools, lists, tuples, structs and sum types of them are)", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, floats, bools, strings, lists, tuples, structs and sum types of them are)", spellType(d, t))
 	}
 }
 
@@ -392,15 +400,16 @@ type translator struct {
 	used map[string]bool
 	// active holds the callees whose contracts are being read, to refuse a
 	// contract that comes back to itself.
-	active     map[string]bool
-	assume     int    // how many requires clauses may be assumed: all but -1 means that many
-	pc         string // the path condition at the point being translated
-	inContract bool   // a callee's clause is being translated: it adds no obligations
-	names      map[string]int
-	applied    map[string]string // the uninterpreted function of each callee result, by base
-	retSort    sort
-	usesFloat  bool // a Float literal is in the script, which then needs a logic with floats
-	calls      []string
+	active      map[string]bool
+	assume      int    // how many requires clauses may be assumed: all but -1 means that many
+	pc          string // the path condition at the point being translated
+	usesStrings bool   // the script uses the theory of strings, which QF_BV does not have
+	inContract  bool   // a callee's clause is being translated: it adds no obligations
+	names       map[string]int
+	applied     map[string]string // the uninterpreted function of each callee result, by base
+	retSort     sort
+	usesFloat   bool // a Float literal is in the script, which then needs a logic with floats
+	calls       []string
 	// expand makes a call of another function stand for its body, not its
 	// contract; see confirm.go. depth is how many callee bodies are open, and
 	// reached holds what has to be true for a run to get as far as the point
@@ -870,7 +879,7 @@ func (t *translator) param(progName, name string, s sort, path []int, params *[]
 // readAs says how a counterexample reads a value of the sort.
 func readAs(s sort) Param {
 	p := Param{Sort: s.smt(), Bits: s.bits, Signed: s.signed, Float: s.isFloat}
-	if s.isBool {
+	if s.isBool || s.isStr {
 		p.Bits = 0
 	}
 	if s.isList() {
@@ -896,9 +905,9 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "; %s: %s\n", fn, desc)
 	switch {
-	case len(t.datatypes) > 0 || t.usesFloat || strings.Contains(strings.Join(t.decls, "\n"), "FloatingPoint"):
-		// Bit vectors with datatypes, or with floats beside the rest, are in
-		// no logic narrower than ALL.
+	case len(t.datatypes) > 0 || t.hasStrings() || t.usesFloat || strings.Contains(strings.Join(t.decls, "\n"), "FloatingPoint"):
+		// Bit vectors with datatypes, strings or floats are in no logic
+		// narrower than ALL.
 		b.WriteString("(set-logic ALL)\n")
 	case len(t.applied) > 0 || t.ufs:
 		// A callee, or a parameter that is a function, is an uninterpreted
@@ -1201,11 +1210,11 @@ func bvLit(v int64, s sort) string {
 }
 
 func (t *translator) litSort(e ast.Expr, hint *sort) sort {
-	if hint != nil && !hint.isBool && !hint.isFloat && hint.scalar() {
+	if hint != nil && !hint.isBool && !hint.isStr && !hint.isFloat && hint.scalar() {
 		return *hint
 	}
 	if ty, ok := t.info.ExprTypes[e]; ok {
-		if s, why := sortOf(ty); why == "" && !s.isBool && !s.isFloat && s.scalar() {
+		if s, why := sortOf(ty); why == "" && !s.isBool && !s.isStr && !s.isFloat && s.scalar() {
 			return s
 		}
 	}
@@ -1309,7 +1318,12 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		t.usesFloat = true
 		return val{term: fpLit(e.Value), sort: sort{isFloat: true}}, nil
 	case *ast.StringLit:
-		return val{}, unsup("it uses a string")
+		term, err := stringLit(e.Value)
+		if err != nil {
+			return val{}, err
+		}
+		t.usesStrings = true
+		return val{term: term, sort: stringSort}, nil
 	case *ast.MapLit:
 		return val{}, unsup("it uses %s", t.basketWord())
 	case *ast.LambdaExpr:
@@ -1614,12 +1628,18 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 		return val{}, unsup("the operands of %s have different types", ast.ExprString(e))
 	}
 	s := l.sort
+	if s.isStr {
+		t.usesStrings = true
+	}
 
 	switch e.Op {
 	case token.EQ:
 		return val{term: eq(l, r), sort: boolSort}, nil
 	case token.NEQ:
 		return val{term: fmt.Sprintf("(not %s)", eq(l, r)), sort: boolSort}, nil
+	}
+	if s.isStr {
+		return t.stringOp(e, l, r)
 	}
 	if s.isBool || !s.scalar() {
 		return val{}, unsup("the operator in %s applies only to numbers", ast.ExprString(e))
@@ -2114,6 +2134,9 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 	if err != nil {
 		return val{}, err
 	}
+	if a.sort.isStr {
+		return val{}, unsup("the length of a string (%s) is not supported: len counts bytes, and the solver counts characters", ast.ExprString(shown))
+	}
 	if !a.sort.isList() {
 		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(shown))
 	}
@@ -2295,7 +2318,7 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		}
 		return eq(v, lit), nil, nil
 	case *ast.RangePattern:
-		if v.sort.isBool || v.sort.isFloat || !v.sort.scalar() {
+		if v.sort.isStr || v.sort.isBool || v.sort.isFloat || !v.sort.scalar() {
 			return "", nil, unsup("a peek range %s..%s over something that is not a number", ast.ExprString(p.Low), ast.ExprString(p.High))
 		}
 		if !fits(p.Low, v.sort) || !fits(p.High, v.sort) {
