@@ -116,6 +116,11 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 		return val{}, unsup("the function given to %s returns a function or a tuple, which is not supported", word)
 	}
 	switch {
+	case name == "lick" && (hasFloat(out.sort) || hasDict(out.sort)):
+		// A list of these is refused as a type (see sortPath): the solver's =
+		// on it would compare Floats as bit patterns, or dicts, which a
+		// program cannot.
+		return val{}, unsup("the function given to %s returns a Float or a dict, and a list of them is not supported", word)
 	case name == "picky" && !out.sort.isBool:
 		return val{}, unsup("the function given to %s does not return a bool", word)
 	case fold && !out.sort.equal(init.sort):

@@ -54,3 +54,10 @@ func TestNestedBuiltinsAndCapturedValues(t *testing.T) {
 	proves(t, "fn f(xs List[Int], k Int) List[Int]\n  requires k > 0 && k < 10\n  ensures len(result) <= len(xs)\n{\n  xs |> filter(fn(x) { x > k }) |> map(fn(x) { x })\n}\n")
 	proves(t, "fn f(xs List[List[Int]]) List[Int]\n  ensures len(result) == len(xs)\n{\n  map(xs, fn(ys) { len(ys) })\n}\n")
 }
+
+// A list of Floats or of dicts is refused as a type, so map does not make one:
+// the solver's = on it would say a list holding NaN equals itself.
+func TestMapDoesNotMakeAListOfFloatsOrDicts(t *testing.T) {
+	refused(t, "fn f(xs List[Int]) Bool\n  ensures result\n{\n  ys := map(xs, fn(x) { 0.0 / 0.0 })\n  ys == ys\n}\n", "returns a Float or a dict")
+	refused(t, "fn f(xs List[Int]) Int\n  ensures result >= 0\n{\n  ds := map(xs, fn(x) { {\"a\": x} })\n  1\n}\n", "returns a Float or a dict")
+}
