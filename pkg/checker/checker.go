@@ -80,6 +80,11 @@ type TypeInfo struct {
 	// time.Duration(5): a conversion, not a call of a Go function. A backend
 	// converts there (#325).
 	GoConversions map[*ast.CallExpr]bool
+	// BindingTypes holds the type written on a binding that has one,
+	// `o Option[Int] := None`. The value may be typed less precisely than the
+	// binding (None alone does not say what it holds), and a backend that needs
+	// the type the program meant reads it here.
+	BindingTypes map[*ast.VarStmt]types.Type
 }
 
 // NewTypeInfo creates an empty TypeInfo.
@@ -101,6 +106,7 @@ func NewTypeInfo() *TypeInfo {
 		BuiltinRefs:    make(map[*ast.Ident]bool),
 		TakenByBinding: make(map[*ast.Ident]bool),
 		TailCalls:      make(map[*ast.ReturnStmt]bool),
+		BindingTypes:   make(map[*ast.VarStmt]types.Type),
 	}
 }
 
@@ -1314,6 +1320,9 @@ func title(name string) string {
 func (c *Checker) checkVarStmt(s *ast.VarStmt) {
 	valType := c.inferExpr(s.Value)
 	declType := c.resolveTypeExpr(s.TypeAnn)
+	if s.TypeAnn != nil && !types.IsAny(declType) {
+		c.info.BindingTypes[s] = declType
+	}
 
 	// Reject same-scope redeclaration (shadowing in inner scopes is allowed)
 	if s.Name != "_" {
