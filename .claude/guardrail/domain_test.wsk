@@ -68,6 +68,10 @@ fn testTheLanguageAndItsDocuments() {
   assertEq(rulesOf(["M\tpkg/whisker/parser.go", "M\tdocs/spec.md"]), [], "the parser with the spec")
   assertEq(rulesOf(["M\tpkg/dialect/whisker.go", "M\tdocs/stdlib.md", "=\tdocs/stdlib.md"]), [SurfaceWithoutDocs], "a blank line in the documents does not count")
   assertEq(rulesOf(["M\tpkg/dialect/whisker.go", "M\tdocs/stdlib.md", "=\tdocs/stdlib.md", "M\tdocs/spec.md"]), [], "another document that says something does")
+  assertEq(rulesOf(["M\tpkg/dialect/whisker.go", "=\tpkg/dialect/whisker.go"]), [], "only the imports of the keywords changed")
+  assertEq(rulesOf(["M\tpkg/builtins/table.go", "=\tpkg/builtins/table.go"]), [], "only the imports of the builtins changed")
+  assertEq(rulesOf(["M\tpkg/whisker/parser.go", "=\tpkg/whisker/parser.go"]), [], "only the imports of the parser changed")
+  assertEq(rulesOf(["M\tpkg/builtins/table.go", "=\tpkg/builtins/table.go", "M\tpkg/builtins/arity.go"]), [SurfaceWithoutDocs], "another builtin file that says something still counts")
 }
 
 fn testBothBackends() {

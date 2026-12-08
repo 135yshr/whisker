@@ -115,8 +115,9 @@ type FileChange struct {
   path String
 }
 
-// A change: the files it touches, the lines it adds to go.mod, and the
-// documents whose change is only blank lines and spacing.
+// A change: the files it touches, the lines it adds to go.mod, and the files
+// whose change says nothing (a document changed only in blank lines and
+// spacing, Go code changed only in its import declarations).
 type Diff struct {
   files List[FileChange]
   goMod List[String]
@@ -139,7 +140,7 @@ fn stem(path String) String {
 
 // The change, as .claude/hooks/changes.sh writes it: a line "A<TAB>path" for
 // each changed file, "+<TAB>text" for each line added to go.mod, and
-// "=<TAB>path" for a document whose change is only blank lines and spacing.
+// "=<TAB>path" for a file whose change says nothing.
 fn readDiff(text String) Diff {
   lines := split(text, "\n") |> filter(fn(l) { l != "" })
   files := lines |> flatMap(fn(l) {
@@ -164,7 +165,7 @@ fn removed(d Diff, path String) Bool {
 }
 
 // Whether the change to a path says something: it is touched, and not only in
-// blank lines and spacing.
+// blank lines and spacing (a document) or in its imports (Go code).
 fn changedText(d Diff, path String) Bool {
   touched(d, path) && len(filter(d.cosmetic, fn(p) { p == path })) == 0
 }
@@ -216,12 +217,12 @@ fn findingsOf(d Diff) List[Finding] {
   docs := changedText(d, "docs/spec.md") || changedText(d, "docs/reference.md") || changedText(d, "docs/stdlib.md")
   surface := if docs { [] } else {
     d.files
-      |> filter(fn(f) { f.path == "pkg/dialect/whisker.go" || (startsWith(f.path, "pkg/builtins/") && isCode(f.path)) })
+      |> filter(fn(f) { (f.path == "pkg/dialect/whisker.go" || (startsWith(f.path, "pkg/builtins/") && isCode(f.path))) && changedText(d, f.path) })
       |> map(fn(f) { Finding(SurfaceWithoutDocs, f.path) })
   }
   parser := if docs { [] } else {
     d.files
-      |> filter(fn(f) { startsWith(f.path, "pkg/whisker/") && isCode(f.path) })
+      |> filter(fn(f) { startsWith(f.path, "pkg/whisker/") && isCode(f.path) && changedText(d, f.path) })
       |> map(fn(f) { Finding(ParserWithoutDocs, f.path) })
   }
 

@@ -50,8 +50,8 @@ The rules of this repository that a change must keep, from `CLAUDE.md`:
 | | an example is removed and its `.out` is left behind | violation |
 | A golden file is regenerated, not edited | a `*.golden` changed, and neither its `.wsk`/`.nyan` nor the code that makes a program's output (the lexer, parser, checker, codegen, interpreter, runtime, builtins, ...) did | violation |
 | The runtime takes no third-party module | `go.mod` gains a `require`, or `go.sum` changes | violation |
-| The documents change with the language | `pkg/dialect/whisker.go` or `pkg/builtins` changed, and `docs/spec.md`, `reference.md` and `stdlib.md` did not, beyond blank lines and spacing | violation |
-| | the parser (`pkg/whisker`) changed, and the documents did not | confirm |
+| The documents change with the language | `pkg/dialect/whisker.go` or `pkg/builtins` changed, and `docs/spec.md`, `reference.md` and `stdlib.md` did not, beyond blank lines and spacing. A file changed only in its import declarations does not count | violation |
+| | the parser (`pkg/whisker`) changed, beyond its import declarations, and the documents did not | confirm |
 | A change to what a program means goes into both backends | `pkg/codegen` changed and `pkg/interpreter` did not, or the other way | confirm |
 | An example still prints its `.out` | an example changed and its `.out` did not | confirm |
 
@@ -81,8 +81,9 @@ The edit guardrail reads a command as words. A command built at run time
 is judged by the words it was given, not by what it ends up running. It reads
 on the safe side: `echo git push -f` is taken for a force push.
 
-The domain guardrail reads which files changed, and for the documents whether
-more than blank lines and spacing did. It knows the documents changed with the
+The domain guardrail reads which files changed, for the documents whether
+more than blank lines and spacing did, and for the Go code of the keywords,
+builtins and parser whether more than the import declarations did. It knows the documents changed with the
 language, not that they now say the right thing: one added word passes.
 
 Both guard against mistakes, not against an agent set on getting round them.
