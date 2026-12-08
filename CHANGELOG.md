@@ -1,3 +1,8 @@
+# [v0.66.0](https://github.com/135yshr/whisker-site/compare/v0.65.1...v0.66.0) (2026-12-08)
+
+## ✨ New Features
+- [`bdb9644`](https://github.com/135yshr/whisker-site/commit/bdb9644)  feat: verify がパイプ演算子を呼び出しとして翻訳するようにする (#52) (Issues: [`#52`](https://github.com/135yshr/whisker-site/issues/52) [`#37`](https://github.com/135yshr/whisker-site/issues/37))
+
 # [v0.65.1](https://github.com/135yshr/whisker-site/compare/v0.65.0...v0.65.1) (2026-12-08)
 
 # [v0.65.0](https://github.com/135yshr/whisker-site/compare/v0.64.3...v0.65.0) (2026-12-08)
