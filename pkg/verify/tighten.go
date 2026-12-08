@@ -78,6 +78,7 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, o o
 		return nil, "", "", unsup("it is generic")
 	}
 	t = &translator{
+		measure:  -1,
 		dialect:  o.dialect,
 		prog:     map[string]*ast.FuncStmt{},
 		info:     info,
