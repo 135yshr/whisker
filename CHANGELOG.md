@@ -1,3 +1,8 @@
+# [v0.84.0](https://github.com/135yshr/whisker/compare/v0.83.6...v0.84.0) (2026-12-08)
+
+## ✨ New Features
+- [`bef0c67`](https://github.com/135yshr/whisker/commit/bef0c67)  feat: install Go with the Homebrew cask, and run go without a stale GOROOT (#86) (Issues: [`#86`](https://github.com/135yshr/whisker/issues/86))
+
 # [v0.83.6](https://github.com/135yshr/whisker/compare/v0.83.5...v0.83.6) (2026-12-08)
 
 ## 🐛 Bug Fixes
