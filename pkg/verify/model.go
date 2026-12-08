@@ -195,10 +195,10 @@ func decode(v sexp, p Param) string {
 		}
 		return "[" + strings.Join(items, ", ") + "]"
 	}
-	lit := v.atom
 	if p.Sort == "String" {
-		return showString(lit)
+		return showString(v)
 	}
+	lit := v.atom
 	if lit == "true" || lit == "false" {
 		return lit
 	}

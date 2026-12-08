@@ -115,9 +115,48 @@ func readString(lit string) (s string, ok bool) {
 
 // showString writes a string of the solver's the way the program would write
 // it: quoted, with what is not printable escaped.
-func showString(lit string) string {
-	if s, ok := readString(lit); ok {
+func showString(v sexp) string {
+	if s, ok := stringValue(v); ok {
 		return strconv.Quote(s)
 	}
-	return lit
+	return "(a string the solver did not write out)"
+}
+
+// maxShownString caps the text a counterexample's string is read to, since
+// str.power can ask for any number of copies.
+const maxShownString = 1 << 12
+
+// stringValue reads a string's value as the solver gives it: a literal, or, as
+// z3 sometimes writes one, literals joined with str.++ and repeated with
+// str.power.
+func stringValue(v sexp) (string, bool) {
+	if v.isAtom() {
+		return readString(v.atom)
+	}
+	if len(v.list) == 0 || !v.list[0].isAtom() {
+		return "", false
+	}
+	switch args := v.list[1:]; v.list[0].atom {
+	case "str.++":
+		var b strings.Builder
+		for _, a := range args {
+			s, ok := stringValue(a)
+			if !ok || b.Len()+len(s) > maxShownString {
+				return "", false
+			}
+			b.WriteString(s)
+		}
+		return b.String(), true
+	case "str.power":
+		if len(args) != 2 || !args[1].isAtom() {
+			return "", false
+		}
+		s, ok := stringValue(args[0])
+		n, err := strconv.Atoi(args[1].atom)
+		if !ok || err != nil || n < 0 || (len(s) > 0 && n > maxShownString/len(s)) {
+			return "", false
+		}
+		return strings.Repeat(s, n), true
+	}
+	return "", false
 }
