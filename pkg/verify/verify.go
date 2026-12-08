@@ -1256,7 +1256,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 // refusal of builtins are the same for both spellings; the checker records the
 // identifier on the right the same way for either.
 func (t *translator) pipe(e *ast.PipeExpr, env scope) (val, error) {
-	var fn ast.Expr = e.Right
+	fn := e.Right
 	var rest []ast.Expr
 	if c, ok := e.Right.(*ast.CallExpr); ok {
 		fn, rest = c.Fn, c.Args
