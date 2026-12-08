@@ -1,0 +1,143 @@
+package verify
+
+import (
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker-site/pkg/checker"
+)
+
+// Tightens reports whether the contract of newFn is proved to be no looser than
+// the contract of oldFn: every input the old `requires` clauses admit is one
+// the new ones admit (requires_old implies requires_new), and for each such
+// input what the new `ensures` clauses promise is at least what the old ones
+// did (requires_old and ensures_new imply ensures_old). Both are asked of the
+// solver at z3, each given at most timeout, over the same parameters and the
+// same returned value, so a callee that sees the new contract cannot be given
+// less than it was promised before.
+//
+// It answers true only when both are proved. It answers false when either is
+// not (a counterexample, unknown, or a solver that fails), and when the
+// question cannot be put: a function that is effectful, generic or outside what
+// is translated; parameters or a result that differ in name or type; or a
+// clause that needs more than its parameters and the returned value, such as a
+// call, a division, an arithmetic operation whose overflow would be an
+// obligation, or a local. Those are left to a person.
+//
+// Each function is read with its own program's checker information, which is
+// what the translator reads the types of literals from.
+func Tightens(oldProg *ast.Program, oldInfo *checker.TypeInfo, oldFn *ast.FuncStmt,
+	newProg *ast.Program, newInfo *checker.TypeInfo, newFn *ast.FuncStmt,
+	z3 string, timeout time.Duration, opts ...Option) bool {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	ot, oreq, oens, err := contractOf(oldProg, oldInfo, oldFn, o)
+	if err != nil {
+		return false
+	}
+	nt, nreq, nens, err := contractOf(newProg, newInfo, newFn, o)
+	if err != nil {
+		return false
+	}
+	// One script speaks for both, so the two must have declared the same
+	// symbols of the same sorts: the same parameters, and the same result.
+	if !slices.Equal(ot.datatypes, nt.datatypes) || !slices.Equal(ot.funs, nt.funs) || !slices.Equal(ot.decls, nt.decls) {
+		return false
+	}
+	questions := []struct{ desc, assumed, goal string }{
+		{"requires", oreq, fmt.Sprintf("(not %s)", nreq)},
+		{"ensures", and(oreq, nens), fmt.Sprintf("(not %s)", oens)},
+	}
+	for _, q := range questions {
+		head := nt.head(newFn.Name, "contract tightened: "+q.desc, []string{q.assumed}, nil)
+		verdict, _, err := solve(z3, finish(head, q.goal), nil, timeout)
+		if err != nil || verdict != "unsat" {
+			return false
+		}
+	}
+	return true
+}
+
+// contractOf translates the clauses of fn alone: the conjunction of its
+// requires over its parameters, and of its ensures over its parameters and a
+// returned value that is any value of the result's sort. It refuses a clause
+// that adds an obligation, a definition or a callee's contract, since the
+// implication is asked of the clauses as written and nothing else.
+func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, o options) (t *translator, req, ens string, err error) {
+	if fn.Effect {
+		return nil, "", "", unsup("it has side effects")
+	}
+	if len(fn.TypeParams) > 0 {
+		return nil, "", "", unsup("it is generic")
+	}
+	t = &translator{
+		measure:  -1,
+		dialect:  o.dialect,
+		prog:     map[string]*ast.FuncStmt{},
+		info:     info,
+		fn:       fn,
+		pc:       "true",
+		assume:   -1,
+		names:    map[string]int{},
+		used:     map[string]bool{"result": true},
+		active:   map[string]bool{},
+		declared: map[string]bool{},
+	}
+	for _, s := range prog.Stmts {
+		if f, ok := s.(*ast.FuncStmt); ok {
+			t.prog[f.Name] = f
+		}
+	}
+	ft, ok := info.FuncTypes[fn.Name]
+	if !ok || len(ft.Params) != len(fn.Params) {
+		return nil, "", "", unsup("its type is unknown")
+	}
+	ret, why := t.sortOf(ft.Return)
+	if why != "" {
+		return nil, "", "", unsup("its result: %s", why)
+	}
+	env := scope{}
+	var params []Param
+	for i, p := range fn.Params {
+		s, why := t.sortOf(ft.Params[i])
+		if why != "" {
+			return nil, "", "", unsup("parameter %s: %s", p.Name, why)
+		}
+		name := sym(p.Name)
+		if t.used[name] {
+			name = t.fresh(p.Name)
+		}
+		pv := t.param(p.Name, name, s, nil, &params)
+		pv.param = p.Name
+		env[p.Name] = pv
+	}
+	var reqs []string
+	for _, e := range fn.Requires {
+		r, err := t.expr(e, env, &boolSort)
+		if err != nil {
+			return nil, "", "", err
+		}
+		reqs = append(reqs, r.term)
+	}
+	result := t.declare("result", ret)
+	envR := env.with(resultKey, result)
+	var enss []string
+	for _, e := range fn.Ensures {
+		r, err := t.expr(e, envR, &boolSort)
+		if err != nil {
+			return nil, "", "", err
+		}
+		enss = append(enss, r.term)
+	}
+	if len(t.pendings) > 0 || len(t.defs) > 0 || len(t.assumptions) > 0 || len(t.calls) > 0 || len(t.reached) > 0 {
+		return nil, "", "", unsup("a clause needs more than its parameters and the returned value")
+	}
+	return t, and(reqs...), and(enss...), nil
+}

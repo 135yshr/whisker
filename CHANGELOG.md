@@ -1,3 +1,8 @@
+# [v0.70.0](https://github.com/135yshr/whisker-site/compare/v0.69.0...v0.70.0) (2026-12-08)
+
+## ✨ New Features
+- [`1f746e7`](https://github.com/135yshr/whisker-site/commit/1f746e7)  feat: verify reads top-level constants in contracts and bodies (#58) (Issues: [`#58`](https://github.com/135yshr/whisker-site/issues/58) [`#34`](https://github.com/135yshr/whisker-site/issues/34))
+
 # [v0.69.0](https://github.com/135yshr/whisker-site/compare/v0.68.0...v0.69.0) (2026-12-08)
 
 ## ✨ New Features

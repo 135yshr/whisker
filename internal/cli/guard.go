@@ -11,7 +11,9 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker-site/pkg/checker"
 	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker-site/pkg/verify"
 )
 
 func runGuardCommand(args []string) {
@@ -142,9 +144,13 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 			status = 1
 			continue
 		}
-		for _, line := range guardCompare(d, t.name, oldProg, newProg) {
+		lines, notes := guardCompareWith(d, t.name, oldProg, newProg, solverProver(oldProg, newProg))
+		for _, line := range lines {
 			fmt.Fprintln(stdout, line)
 			status = 1
+		}
+		for _, note := range notes {
+			fmt.Fprintln(stdout, note)
 		}
 	}
 	if status != 0 {
@@ -186,7 +192,43 @@ func gitFileAt(dir, rev, spec string) (string, error) {
 // clause is compared as source text, so a rewritten clause counts as loosened:
 // whether it is weaker cannot be told, and the check fails closed.
 func guardCompare(dl *dialect.Dialect, file string, oldProg, newProg *ast.Program) []string {
-	var out []string
+	lines, _ := guardCompareWith(dl, file, oldProg, newProg, nil)
+	return lines
+}
+
+// tightenProver answers whether the contract of newFn is proved to be no looser
+// than oldFn's, both being the function called name.
+type tightenProver func(name string, oldFn, newFn *ast.FuncStmt) bool
+
+// solverProver asks z3 (see verify.Tightens) about the functions of two
+// programs the checker accepts. It answers nil, so that every change to a
+// clause is reported as text, when z3 is missing or a program does not check.
+func solverProver(oldProg, newProg *ast.Program) tightenProver {
+	z3, err := verify.FindSolver()
+	if err != nil {
+		return nil
+	}
+	oldInfo, errs := checker.NewWithDialect(d).Check(oldProg)
+	if len(errs) > 0 {
+		return nil
+	}
+	newInfo, errs := checker.NewWithDialect(d).Check(newProg)
+	if len(errs) > 0 {
+		return nil
+	}
+	return func(name string, oldFn, newFn *ast.FuncStmt) bool {
+		if strings.Contains(name, ".") {
+			return false // a nested function is not translated alone
+		}
+		return verify.Tightens(oldProg, oldInfo, oldFn, newProg, newInfo, newFn, z3, verify.DefaultTimeout, verify.WithDialect(d))
+	}
+}
+
+// guardCompareWith is guardCompare, and also asks prove (when not nil) about a
+// function whose clauses changed: when its new contract is proved no looser,
+// the changed clauses are not reported as lines but as notes, which are
+// information and not something to review.
+func guardCompareWith(dl *dialect.Dialect, file string, oldProg, newProg *ast.Program, prove tightenProver) (out, notes []string) {
 	req, ens, eff := dl.Term("beg"), dl.Term("vow"), dl.Term("pounce")
 	oldFns, order := guardFuncs(oldProg)
 	newFns, _ := guardFuncs(newProg)
@@ -199,10 +241,17 @@ func guardCompare(dl *dialect.Dialect, file string, oldProg, newProg *ast.Progra
 			}
 			continue
 		}
-		for _, c := range lostClauses(dl, of.Requires, nf.Requires) {
+		lostReq := lostClauses(dl, of.Requires, nf.Requires)
+		lostEns := lostClauses(dl, of.Ensures, nf.Ensures)
+		if len(lostReq)+len(lostEns) > 0 && prove != nil && prove(name, of, nf) {
+			notes = append(notes, fmt.Sprintf("%s: %s: contract tightened: the new %s and %s were proved to ask no more and promise no less",
+				file, name, req, ens))
+			lostReq, lostEns = nil, nil
+		}
+		for _, c := range lostReq {
 			out = append(out, fmt.Sprintf("%s: %s: %s removed or changed: %s", file, name, req, c))
 		}
-		for _, c := range lostClauses(dl, of.Ensures, nf.Ensures) {
+		for _, c := range lostEns {
 			out = append(out, fmt.Sprintf("%s: %s: %s removed or changed: %s", file, name, ens, c))
 		}
 		if !of.Effect && nf.Effect {
@@ -219,7 +268,7 @@ func guardCompare(dl *dialect.Dialect, file string, oldProg, newProg *ast.Progra
 			had[p] = true
 		}
 	}
-	return out
+	return out, notes
 }
 
 // lostClauses answers each old clause, as source text, that the new clauses do
