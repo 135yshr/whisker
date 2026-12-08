@@ -1,6 +1,6 @@
 # Whisker
 
-[Whisker](https://whisker.oreha.dev/) is a plain-spoken, purely functional programming language with Go-like syntax. You write what a function promises next to the function, and the `whisker` command proves that promise for every input, then transpiles the program to Go and builds a native binary.
+[Whisker](https://whisker.oreha.dev/) is a plain-spoken, purely functional programming language with Go-like syntax. You write what a function promises next to the function. `whisker check` proves that promise for every input, and `whisker build` transpiles the program to Go and builds a native binary. The two are separate steps: building a program does not prove it.
 
 ```whisker
 fn clamp(x Int, lo Int, hi Int) Int
@@ -34,11 +34,11 @@ error: check refused this change
 ## What Whisker is
 
 - **Functions are pure unless you say otherwise.** A function only computes a value. One that prints, reads a file or calls the network is written `effect fn`, and a pure function may not call it.
-- **Contracts are part of a function.** `requires` is what the caller must give, `ensures` is what the result is. They are checked when the program runs, and `whisker verify` proves them with the [z3](https://github.com/Z3Prover/z3) solver, so nobody writes a proof.
+- **Contracts are part of a function.** `requires` is what the caller must give, `ensures` is what the result is. They are checked when the program runs. For a pure function, `whisker verify` proves them with the [z3](https://github.com/Z3Prover/z3) solver, so nobody writes a proof. Not everything is proved: `verify` does not look at an `effect fn`, and a pure function it cannot translate (one that calls most string builtins, say) is reported as skipped. `verify` alone still exits 0 on a skipped function; `whisker check` fails on one that has a contract.
 - **It is Go underneath.** A program compiles to one native binary, and `import go "net/http"` brings in any Go package.
 - **One command does the rest.** `whisker` runs, builds, tests, formats and lints a program.
 
-Because a contract is short to read and cannot be loosened without the proof failing, Whisker suits code written by an AI agent: a person reviews the `requires` and `ensures` lines, and the machine checks the rest. [Guardrails](https://whisker.oreha.dev/doc/guardrails/) explains how, and [`.claude/guardrail`](.claude/guardrail) is the guardrail this repository uses on itself.
+Because a contract is short to read, Whisker suits code written by an AI agent: a person reviews the `requires` and `ensures` lines, and the machine checks the rest. A function body that breaks its contract fails the proof. The proof reads the contract as it is now, though, so deleting an `ensures` passes it; `whisker check -since <rev>` also compares the contracts with that git revision and refuses one that was removed or loosened. [Guardrails](https://whisker.oreha.dev/doc/guardrails/) explains how, and [`.claude/guardrail`](.claude/guardrail) is the guardrail this repository uses on itself.
 
 ## Try it
 
@@ -60,7 +60,7 @@ go install github.com/135yshr/whisker-site/cmd/whisker@latest
 
 Archives for Linux, macOS and Windows are on the [releases page](https://github.com/135yshr/whisker-site/releases).
 
-To prove contracts (`whisker verify` and `whisker check`) you also need z3 on your `PATH`: `brew install z3` or `apt-get install z3`. Everything else works without it.
+To prove contracts (`whisker verify` and `whisker check`) you also need z3 on your `PATH`: `brew install z3` or `apt-get install z3`. The other commands work without it; `whisker guard` then compares changed contracts as text, so it reports a rewritten one even when it is stricter.
 
 Then save this as `hello.wsk` and run it:
 
@@ -89,7 +89,7 @@ whisker run hello.wsk
 | `whisker lint [files...]` | Run static analysis |
 | `whisker verify [files...]` | Prove the contracts of pure functions with z3 |
 | `whisker guard -since <rev>` | Report contracts and effects loosened since a git revision |
-| `whisker check [-since <rev>]` | `verify -strict` and `guard` together: the one command for CI or an agent hook |
+| `whisker check [-since <rev>]` | `verify -strict`, and with `-since` also `guard`: the one command for CI or an agent hook |
 | `whisker export lean <file.wsk>` | Write pure functions and their contracts as Lean 4 |
 
 `whisker help <command>` describes each one.
