@@ -231,12 +231,20 @@ func solverProver(oldProg, newProg *ast.Program) tightenProver {
 func guardCompareWith(dl *dialect.Dialect, file string, oldProg, newProg *ast.Program, prove tightenProver) (out, notes []string) {
 	req, ens, eff := dl.Term("beg"), dl.Term("vow"), dl.Term("pounce")
 	oldFns, order := guardFuncs(oldProg)
-	newFns, _ := guardFuncs(newProg)
+	newFns, newOrder := guardFuncs(newProg)
+	renames := guardRenames(dl, oldFns, order, newFns, newOrder, prove)
 	for _, name := range order {
 		of := oldFns[name]
 		nf, ok := newFns[name]
 		if !ok {
-			if len(of.Requires) > 0 || len(of.Ensures) > 0 {
+			if r, found := renames[name]; found {
+				if r.loosened {
+					out = append(out, fmt.Sprintf("%s: %s: renamed to %s, and its contract was loosened: it had a contract that the new one does not keep",
+						file, name, r.to))
+				} else {
+					notes = append(notes, fmt.Sprintf("%s: %s: renamed to %s", file, name, r.to))
+				}
+			} else if len(of.Requires) > 0 || len(of.Ensures) > 0 {
 				out = append(out, fmt.Sprintf("%s: %s: removed, it had a contract", file, name))
 			}
 			continue
@@ -324,4 +332,107 @@ func guardGoImports(p *ast.Program) []string {
 		}
 	}
 	return paths
+}
+
+// guardRename is what became of a function with a contract that is gone.
+type guardRename struct {
+	to       string // the new function that took its place
+	loosened bool   // its contract is not proved to be as strong
+}
+
+// guardRenames finds, for each top-level function with a contract that is gone,
+// the one function of the new program that did not exist before and has the
+// same parameters (names and types, in order), result and effect marker. It
+// answers a rename only when that is unambiguous: exactly one new function
+// keeps the contract (the same clauses as text, or proved no looser by prove),
+// or, when none does, exactly one new function has the same signature, which is
+// then reported as loosened. A new function claimed by more than one old
+// function is not a rename of either.
+func guardRenames(dl *dialect.Dialect, oldFns map[string]*ast.FuncStmt, order []string, newFns map[string]*ast.FuncStmt, newOrder []string, prove tightenProver) map[string]guardRename {
+	found := map[string]guardRename{}
+	claims := map[string]int{}
+	for _, name := range order {
+		of := oldFns[name]
+		if _, ok := newFns[name]; ok || strings.Contains(name, ".") || (len(of.Requires) == 0 && len(of.Ensures) == 0) {
+			continue
+		}
+		var same, kept []string
+		for _, cand := range newOrder {
+			nf := newFns[cand]
+			if _, existed := oldFns[cand]; existed || strings.Contains(cand, ".") || !sameSignature(of, nf) {
+				continue
+			}
+			same = append(same, cand)
+			if sameClauses(dl, of, nf) || (prove != nil && prove(name, of, nf)) {
+				kept = append(kept, cand)
+			}
+		}
+		switch {
+		case len(kept) == 1:
+			found[name] = guardRename{to: kept[0]}
+			claims[kept[0]]++
+		case len(kept) == 0 && len(same) == 1:
+			found[name] = guardRename{to: same[0], loosened: true}
+			claims[same[0]]++
+		}
+	}
+	for name, r := range found {
+		if claims[r.to] > 1 {
+			delete(found, name)
+		}
+	}
+	return found
+}
+
+// sameClauses reports whether both functions have the same clauses as source
+// text (in any order).
+func sameClauses(dl *dialect.Dialect, a, b *ast.FuncStmt) bool {
+	return len(a.Requires) == len(b.Requires) && len(a.Ensures) == len(b.Ensures) &&
+		len(lostClauses(dl, a.Requires, b.Requires)) == 0 && len(lostClauses(dl, a.Ensures, b.Ensures)) == 0
+}
+
+// sameSignature reports whether two functions have the same type parameters,
+// parameters (names and types, in order), result type and effect marker.
+func sameSignature(a, b *ast.FuncStmt) bool {
+	if a.Effect != b.Effect || len(a.Params) != len(b.Params) || len(a.TypeParams) != len(b.TypeParams) ||
+		typeText(a.ReturnType) != typeText(b.ReturnType) {
+		return false
+	}
+	for i := range a.TypeParams {
+		if a.TypeParams[i].Name != b.TypeParams[i].Name || a.TypeParams[i].Constraint != b.TypeParams[i].Constraint {
+			return false
+		}
+	}
+	for i, p := range a.Params {
+		if p.Name != b.Params[i].Name || typeText(p.TypeAnn) != typeText(b.Params[i].TypeAnn) {
+			return false
+		}
+	}
+	return true
+}
+
+// typeText writes a type annotation structurally, so that two are equal when
+// they are written alike whatever their positions.
+func typeText(t ast.TypeExpr) string {
+	list := func(ts []ast.TypeExpr) string {
+		parts := make([]string, len(ts))
+		for i, e := range ts {
+			parts[i] = typeText(e)
+		}
+		return strings.Join(parts, ",")
+	}
+	switch t := t.(type) {
+	case nil:
+		return ""
+	case *ast.BasicType:
+		return t.Name + "[" + list(t.Args) + "]"
+	case *ast.NamedType:
+		return t.Pkg + "." + t.Name + "[" + list(t.Args) + "]"
+	case *ast.FuncTypeExpr:
+		return fmt.Sprintf("fn(%s)%s%t", list(t.Params), typeText(t.Return), t.Effect)
+	case *ast.TupleTypeExpr:
+		return "(" + list(t.Elems) + ")"
+	default:
+		return fmt.Sprintf("%T@%p", t, t) // not told apart, so never the same as another
+	}
 }
