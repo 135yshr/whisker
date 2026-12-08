@@ -949,7 +949,9 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.BinaryExpr:
 		return t.binary(e, env, hint)
 	case *ast.CallExpr:
-		return t.call(e, env)
+		return t.call(e, e, env)
+	case *ast.PipeExpr:
+		return t.pipe(e, env)
 	case *ast.MatchExpr:
 		return t.match(e, env, hint)
 	case *ast.TupleLit:
@@ -1150,13 +1152,13 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 // shorter list: the rest a list pattern took at least one element off the
 // parameter in the same position. Assuming the contract of such a call is the
 // step of an induction on the length of that list.
-func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
+func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, error) {
 	id, ok := e.Fn.(*ast.Ident)
 	if !ok {
 		return val{}, unsup("a call of %s is not supported", ast.ExprString(e.Fn))
 	}
 	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
-		return t.length(e, env)
+		return t.length(e, shown, env)
 	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
@@ -1167,7 +1169,7 @@ func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
 	}
 	ft, ok := t.info.FuncTypes[callee.Name]
 	if !ok || len(e.Args) != len(callee.Params) {
-		return val{}, unsup("the call %s is not fully applied", ast.ExprString(e))
+		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
 	}
 	ret, why := t.sortOf(ft.Return)
 	if why != "" {
@@ -1224,7 +1226,7 @@ func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
 		holds = append(holds, rv.term)
 		if !saved {
 			t.pendings = append(t.pendings, pending{
-				kind: "call", desc: fmt.Sprintf("the call %s satisfies requires %s of %s", ast.ExprString(e), ast.ExprString(r), callee.Name),
+				kind: "call", desc: fmt.Sprintf("the call %s satisfies requires %s of %s", ast.ExprString(shown), ast.ExprString(r), callee.Name),
 				goal:   and(t.pc, fmt.Sprintf("(not %s)", rv.term)),
 				assume: t.assume, reached: len(t.reached),
 			})
@@ -1248,6 +1250,21 @@ func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
 	return retVal, nil
 }
 
+// pipe translates `a |> f` as the call f(a) and `a |> f(b, c)` as f(a, b, c),
+// the value on the left taking the first place, as codegen and the interpreter
+// have it. It goes through call, so a callee's contract, len, recursion and the
+// refusal of builtins are the same for both spellings; the checker records the
+// identifier on the right the same way for either.
+func (t *translator) pipe(e *ast.PipeExpr, env scope) (val, error) {
+	var fn ast.Expr = e.Right
+	var rest []ast.Expr
+	if c, ok := e.Right.(*ast.CallExpr); ok {
+		fn, rest = c.Fn, c.Args
+	}
+	args := append([]ast.Expr{e.Left}, rest...)
+	return t.call(&ast.CallExpr{Token: e.Token, Fn: fn, Args: args}, e, env)
+}
+
 // maxLen is the longest list the translation allows, 2^62 elements: a list of
 // more does not fit in memory, so a length the solver could pick above it is
 // not one a program can have.
@@ -1257,16 +1274,16 @@ const maxLen = 1 << 62
 // list's datatype, defined once for each sort of list. The length is a signed
 // 64-bit number, and every length term is assumed to lie between 0 and maxLen,
 // which is what lets a count over a list be proved not to wrap.
-func (t *translator) length(e *ast.CallExpr, env scope) (val, error) {
+func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, error) {
 	if len(e.Args) != 1 {
-		return val{}, unsup("the call %s is not fully applied", ast.ExprString(e))
+		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
 	}
 	a, err := t.expr(e.Args[0], env, nil)
 	if err != nil {
 		return val{}, err
 	}
 	if !a.sort.isList() {
-		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(e))
+		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(shown))
 	}
 	s := a.sort
 	name := "len_" + s.smt()
