@@ -39,9 +39,11 @@
 package verify
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"math"
+	"math/big"
 	"slices"
 	"strings"
 
@@ -290,11 +292,17 @@ func assumed(reqs []string, n int) []string {
 }
 
 type translator struct {
-	prog  map[string]*ast.FuncStmt
-	info  *checker.TypeInfo
-	fn    *ast.FuncStmt
-	decls []string
-	defs  []string
+	prog map[string]*ast.FuncStmt
+	// consts are the program's top-level bindings, by name; a name bound twice
+	// is not a constant. constVals holds the ones read so far (a read that
+	// failed is kept as the nil it was), and reading marks the ones being read.
+	consts    map[string]*ast.VarStmt
+	constVals map[string]*val
+	reading   map[string]bool
+	info      *checker.TypeInfo
+	fn        *ast.FuncStmt
+	decls     []string
+	defs      []string
 	// datatypes are the declarations of the list datatypes the script uses,
 	// each after the ones it is built from; declared holds their names.
 	datatypes []string
@@ -416,24 +424,34 @@ func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, 
 // itself unfold times when callees are expanded.
 func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, d *dialect.Dialect) (*Verification, error) {
 	t := &translator{
-		unfold:   unfold,
-		bodies:   map[string]int{},
-		measure:  -1,
-		dialect:  d,
-		expand:   expand,
-		prog:     map[string]*ast.FuncStmt{},
-		info:     info,
-		fn:       fn,
-		pc:       "true",
-		assume:   -1,
-		names:    map[string]int{},
-		used:     map[string]bool{"result": true},
-		active:   map[string]bool{},
-		declared: map[string]bool{},
+		unfold:    unfold,
+		bodies:    map[string]int{},
+		measure:   -1,
+		dialect:   d,
+		expand:    expand,
+		prog:      map[string]*ast.FuncStmt{},
+		consts:    map[string]*ast.VarStmt{},
+		constVals: map[string]*val{},
+		reading:   map[string]bool{},
+		info:      info,
+		fn:        fn,
+		pc:        "true",
+		assume:    -1,
+		names:     map[string]int{},
+		used:      map[string]bool{"result": true},
+		active:    map[string]bool{},
+		declared:  map[string]bool{},
 	}
 	for _, s := range prog.Stmts {
-		if f, ok := s.(*ast.FuncStmt); ok {
-			t.prog[f.Name] = f
+		switch s := s.(type) {
+		case *ast.FuncStmt:
+			t.prog[s.Name] = s
+		case *ast.VarStmt:
+			if _, dup := t.consts[s.Name]; dup {
+				t.consts[s.Name] = nil
+			} else {
+				t.consts[s.Name] = s
+			}
 		}
 	}
 	v, err := t.translate()
@@ -1018,7 +1036,7 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.Ident:
 		v, ok := env[e.Name]
 		if !ok {
-			return val{}, unsup("the name %s is not a parameter or a local (%s)", e.Name, "a constant or a function value is not supported")
+			return t.constant(e.Name)
 		}
 		return v, nil
 	case *ast.UnaryExpr:
@@ -1088,6 +1106,164 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return t.valueBlock(e.Stmts, env, hint)
 	}
 	return val{}, notSupported(e)
+}
+
+// constant translates a top-level binding the name stands for, as a definition
+// with no parameters. Only a constant expression is: literals, and arithmetic,
+// comparison and boolean operators over other such bindings. A binding whose
+// value calls a function, or whose computation can overflow or divide by zero
+// (it would end the program before it started), is not read, and the name is
+// reported as not supported.
+func (t *translator) constant(name string) (val, error) {
+	if v, done := t.constVals[name]; done {
+		if v == nil {
+			return val{}, t.notConstant(name)
+		}
+		return *v, nil
+	}
+	decl := t.consts[name]
+	if decl == nil || decl.Name == "_" || t.reading[name] {
+		return val{}, t.notConstant(name)
+	}
+	t.reading[name] = true
+	defer func() { t.reading[name] = false }()
+
+	// The value is read apart from the function being translated: on no path,
+	// in no clause, and it must add no obligation and no fact.
+	pc, assume, inContract := t.pc, t.assume, t.inContract
+	pendings, reached := len(t.pendings), len(t.reached)
+	t.pc, t.assume, t.inContract = "true", -1, false
+	v, err := t.expr(decl.Value, scope{}, nil)
+	t.pc, t.assume, t.inContract = pc, assume, inContract
+	// The obligations the arithmetic added, and the facts it assumed, are
+	// dropped once the value is known to be computed without a failure.
+	_, clean := t.constValue(decl.Value)
+	clean = clean && err == nil
+	t.pendings, t.reached = t.pendings[:pendings], t.reached[:reached]
+	if !clean {
+		t.constVals[name] = nil
+		var u *unsupported
+		if err != nil && !errors.As(err, &u) {
+			return val{}, err
+		}
+		return val{}, t.notConstant(name)
+	}
+	d := t.define(name, v)
+	t.constVals[name] = &d
+	return d, nil
+}
+
+func (t *translator) notConstant(name string) error {
+	return unsup("the name %s is not a parameter or a local (a top-level binding is read only when it is a constant: a literal, or arithmetic over other such bindings, with no call and no overflow)", name)
+}
+
+// constValue computes a constant expression the way a run does and reports
+// whether it got a value: a number is checked against the range of its type at
+// every operation, so a computation that would overflow or divide by zero is
+// not a value (the program would end before it started). It is what lets the
+// obligations the translation made for the arithmetic be dropped: they cannot
+// fail. The value is a *big.Int or a bool.
+func (t *translator) constValue(e ast.Expr) (any, bool) {
+	inRange := func(n *big.Int) bool {
+		s := t.litSort(e, nil)
+		if s.signed {
+			lim := new(big.Int).Lsh(big.NewInt(1), uint(s.bits-1))
+			return n.Cmp(new(big.Int).Neg(lim)) >= 0 && n.Cmp(lim) < 0
+		}
+		return n.Sign() >= 0 && n.Cmp(new(big.Int).Lsh(big.NewInt(1), uint(s.bits))) < 0
+	}
+	switch e := e.(type) {
+	case *ast.IntLit:
+		return big.NewInt(e.Value), true
+	case *ast.UIntLit:
+		return new(big.Int).SetUint64(e.Value), true
+	case *ast.BoolLit:
+		return e.Value, true
+	case *ast.Ident:
+		decl := t.consts[e.Name]
+		if decl == nil || t.reading[e.Name] {
+			return nil, false
+		}
+		t.reading[e.Name] = true
+		defer func() { t.reading[e.Name] = false }()
+		return t.constValue(decl.Value)
+	case *ast.UnaryExpr:
+		x, ok := t.constValue(e.Right)
+		if !ok {
+			return nil, false
+		}
+		switch x := x.(type) {
+		case bool:
+			return !x, e.Op == token.NOT
+		case *big.Int:
+			n := new(big.Int).Neg(x)
+			return n, e.Op == token.MINUS && inRange(n)
+		}
+	case *ast.BinaryExpr:
+		l, ok := t.constValue(e.Left)
+		if !ok {
+			return nil, false
+		}
+		r, ok := t.constValue(e.Right)
+		if !ok {
+			return nil, false
+		}
+		if lb, ok := l.(bool); ok {
+			rb, ok := r.(bool)
+			switch {
+			case !ok:
+			case e.Op == token.AND:
+				return lb && rb, true
+			case e.Op == token.OR:
+				return lb || rb, true
+			case e.Op == token.EQ:
+				return lb == rb, true
+			case e.Op == token.NEQ:
+				return lb != rb, true
+			}
+			return nil, false
+		}
+		x, ok1 := l.(*big.Int)
+		y, ok2 := r.(*big.Int)
+		if !ok1 || !ok2 {
+			return nil, false
+		}
+		c := x.Cmp(y)
+		var n *big.Int
+		switch e.Op {
+		case token.EQ:
+			return c == 0, true
+		case token.NEQ:
+			return c != 0, true
+		case token.LT:
+			return c < 0, true
+		case token.LTE:
+			return c <= 0, true
+		case token.GT:
+			return c > 0, true
+		case token.GTE:
+			return c >= 0, true
+		case token.PLUS:
+			n = new(big.Int).Add(x, y)
+		case token.MINUS:
+			n = new(big.Int).Sub(x, y)
+		case token.STAR:
+			n = new(big.Int).Mul(x, y)
+		case token.SLASH, token.PERCENT:
+			if y.Sign() == 0 {
+				return nil, false
+			}
+			if e.Op == token.SLASH {
+				n = new(big.Int).Quo(x, y)
+			} else {
+				n = new(big.Int).Rem(x, y)
+			}
+		default:
+			return nil, false
+		}
+		return n, inRange(n)
+	}
+	return nil, false
 }
 
 // notSupported says that an expression is not translated, writing it out when

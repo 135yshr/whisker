@@ -1636,6 +1636,17 @@ divisor or an overflow of the function's own is confirmed. So a division by zero
 or an overflow that a callee's contract lets through is reported as that
 divisor or overflow, not as an `ensures` the run never reaches.
 
+A top-level binding of a constant value can be named in a contract and in a
+body: `limit := 2` is read as a definition with no parameters, and a binding
+built from others (`cap := limit * 2 + 1`) as the value they give. A constant is
+a literal, or `+ - * / %`, comparison and boolean operators over other such
+bindings, with no call. It is worked out as a run does, so one whose own
+arithmetic would overflow or divide by zero, which would end the program before
+it started, is not read, and neither is any other top-level binding; a function
+that names one is skipped as before. A parameter or a local of the same name
+hides the constant. `whisker guard` compares clauses as text, so it does not
+notice a constant used in a clause being given another value.
+
 A tuple is its elements, one solver symbol each, so tuple values, tuple
 bindings (`(a, b) := p`) and tuple patterns are translated, and a
 counterexample shows a tuple parameter whole, as `p = (0, true)`. A `List` of
