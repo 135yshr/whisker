@@ -1,3 +1,8 @@
+# [v0.83.1](https://github.com/135yshr/whisker-site/compare/v0.83.0...v0.83.1) (2026-12-08)
+
+## 🔒 Security Issues
+- [`66233db`](https://github.com/135yshr/whisker-site/commit/66233db)  fix: close the gaps the guardrails let through (#80) (Issues: [`#80`](https://github.com/135yshr/whisker-site/issues/80) [`#78`](https://github.com/135yshr/whisker-site/issues/78) [`#79`](https://github.com/135yshr/whisker-site/issues/79))
+
 # [v0.83.0](https://github.com/135yshr/whisker-site/compare/v0.82.0...v0.83.0) (2026-12-08)
 
 ## ✨ New Features
