@@ -2027,7 +2027,9 @@ func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
 	} else if t.expand {
 		t.reached = append(t.reached, fact)
 	}
-	return val{term: fmt.Sprintf("(%s %s %s)", name, l.term, i.term), sort: *s.elem}, nil
+	// A tuple element is held in a datatype of its own: read it back as one
+	// value per element.
+	return held(*s.elem, fmt.Sprintf("(%s %s %s)", name, l.term, i.term)), nil
 }
 
 // maxOpened caps the callee bodies opened in one translation with callees
