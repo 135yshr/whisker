@@ -278,3 +278,59 @@ func TestVerifyReportsAnOverflowCounterexample(t *testing.T) {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
+
+// defaultScopeTree is a directory whose root holds a contract that holds and
+// whose sub/ holds one that does not.
+func defaultScopeTree(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeGuardFile(t, dir, "a.wsk", "fn clean(x Int) Int\n  requires x > 0 - 9223372036854775807\n  ensures result >= 0\n{\n  if x < 0 { 0 - x } else { x }\n}\n")
+	writeGuardFile(t, dir, "sub/b.wsk", "fn broken(x Int) Int\n  ensures result >= 0\n{\n  if x < 0 { 0 - x } else { x }\n}\n")
+	return dir
+}
+
+// inWorkingDir runs f with dir as the working directory.
+func inWorkingDir(t *testing.T, dir string, f func()) {
+	t.Helper()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(wd) }()
+	f()
+}
+
+// With no files, verify reads ./... : the subdirectory is read too.
+func TestVerifyWithoutArgumentsReadsSubdirectories(t *testing.T) {
+	needZ3(t)
+	prev := d
+	d = dialect.Whisker
+	defer func() { d = prev }()
+	dir := defaultScopeTree(t)
+	inWorkingDir(t, dir, func() {
+		var out, errOut bytes.Buffer
+		code := runVerify(nil, &out, &errOut)
+		if code != 1 || !strings.Contains(out.String(), "proved: clean") || !strings.Contains(out.String(), "counterexample: broken") {
+			t.Errorf("no arguments must read ./... ; code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errOut.String())
+		}
+	})
+}
+
+// An explicit "." still reads only the current directory.
+func TestVerifyDotReadsOnlyTheCurrentDirectory(t *testing.T) {
+	needZ3(t)
+	prev := d
+	d = dialect.Whisker
+	defer func() { d = prev }()
+	dir := defaultScopeTree(t)
+	inWorkingDir(t, dir, func() {
+		var out, errOut bytes.Buffer
+		code := runVerify([]string{"."}, &out, &errOut)
+		if code != 0 || !strings.Contains(out.String(), "proved: clean") || strings.Contains(out.String(), "broken") {
+			t.Errorf("'.' reads only the current directory; code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errOut.String())
+		}
+	})
+}

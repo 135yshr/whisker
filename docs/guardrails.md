@@ -269,9 +269,9 @@ person rather than merged.
   its own, and a function that can overflow is a counterexample until it has a `requires` that rules it
   out (or tests the operands first). Arithmetic outside what `verify` translates
   is skipped like the rest of it.
-- **With no arguments, only the current directory is read.** `verify` and
-  `check` look at the `.wsk` files in the directory they run in. Pass `./...` to
-  include subdirectories.
+- **With no arguments, subdirectories are read too.** `verify` and `check` read
+  `./...`, the `.wsk` files of the directory they run in and of every
+  subdirectory. Pass `.` to read only the current directory.
 
 ## Setting it up
 

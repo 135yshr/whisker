@@ -821,6 +821,9 @@ contract (requires / ensures, written beg / vow in meow), meow asks the z3 solve
 whether some input satisfies every requires and still breaks an ensures. z3 must
 be on the PATH.
 
+With no files, every .nyan file of the current directory and its subdirectories
+is verified, as with ./... ; "." reads only the current directory.
+
 Each function is reported as one of:
   proved: f                           no input breaks its contract
   counterexample: f (x = -128)        this input does; the exit status is 1
@@ -887,6 +890,8 @@ and always runs both, so every problem is shown and not only the first:
   2. guard -since <rev>, when -since is given: no declaration may have been
      loosened since that git revision (see meow guard).
 
+With no files, verify reads ./... (the current directory and its subdirectories),
+and guard compares the .nyan files changed since the revision (see meow guard).
 The exit status is 1 if either step failed, and 0 if both passed. The last line
 says which: "All checks passed" or "check refused this change". With no files
 at all, check refuses and says so once; -allow-empty makes that a pass.
