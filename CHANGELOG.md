@@ -1,3 +1,8 @@
+# [v0.83.0](https://github.com/135yshr/whisker-site/compare/v0.82.0...v0.83.0) (2026-12-08)
+
+## ✨ New Features
+- [`998a21b`](https://github.com/135yshr/whisker-site/commit/998a21b)  feat: a domain guardrail that checks a change against the rules of this repository (#79) (Issues: [`#79`](https://github.com/135yshr/whisker-site/issues/79) [`#78`](https://github.com/135yshr/whisker-site/issues/78))
+
 # [v0.82.0](https://github.com/135yshr/whisker-site/compare/v0.81.4...v0.82.0) (2026-12-08)
 
 ## ✨ New Features
