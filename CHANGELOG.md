@@ -1,3 +1,8 @@
+# [v0.81.1](https://github.com/135yshr/whisker-site/compare/v0.81.0...v0.81.1) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`db86517`](https://github.com/135yshr/whisker-site/commit/db86517)  fix: verify&#x27;s String review findings (measure, constants, docs) (#73) (Issues: [`#73`](https://github.com/135yshr/whisker-site/issues/73) [`#65`](https://github.com/135yshr/whisker-site/issues/65))
+
 # [v0.81.0](https://github.com/135yshr/whisker-site/compare/v0.80.0...v0.81.0) (2026-12-08)
 
 ## ✨ New Features
