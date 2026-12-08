@@ -1,3 +1,8 @@
+# [v0.80.0](https://github.com/135yshr/whisker-site/compare/v0.79.0...v0.80.0) (2026-12-08)
+
+## ✨ New Features
+- [`a97e434`](https://github.com/135yshr/whisker-site/commit/a97e434)  verify: prove contracts over Dict values (#71) (Issues: [`#71`](https://github.com/135yshr/whisker-site/issues/71) [`#65`](https://github.com/135yshr/whisker-site/issues/65) [`#29`](https://github.com/135yshr/whisker-site/issues/29))
+
 # [v0.79.0](https://github.com/135yshr/whisker-site/compare/v0.78.1...v0.79.0) (2026-12-08)
 
 ## ✨ New Features
