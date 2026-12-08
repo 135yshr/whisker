@@ -101,6 +101,7 @@ whisker run hello.wsk
 - [Quick reference](https://whisker.oreha.dev/doc/reference/), [specification](https://whisker.oreha.dev/doc/spec/) and [standard library](https://whisker.oreha.dev/doc/stdlib/)
 - [Guardrails](https://whisker.oreha.dev/doc/guardrails/): contracts and `whisker check` as a guardrail for AI-written code
 - [`examples/`](examples): the programs shown on the home page and in the Playground
+- [`editors/nvim/`](editors/nvim): syntax highlighting for Neovim and Vim
 
 ## Contributing
 
@@ -117,6 +118,7 @@ The rest of this page is for people who change Whisker itself. This repository h
 | `testdata` | golden tests (`testdata/whisker`) and the programs the compiler tests run |
 | `docs` | the specification, quick reference and standard library reference, and how a release is made (`releasing.md`) |
 | `examples` | the programs on the home page and in the Playground, each with a `.out` file |
+| `editors` | editor support: syntax highlighting for Neovim (`editors/nvim`) |
 | `content`, `layouts`, `static`, `data`, `hugo.toml` | the website, built with [Hugo](https://gohugo.io/) |
 
 Whisker began as a dialect of [Meow](https://github.com/135yshr/meow) and shared its compiler. It is now maintained here on its own, so a change to Whisker no longer has to go through Meow, and the other way round. The compiler came over with its internals as they were: some packages and tests still contain the Meow dialect (`.nyan`), which the shared parts were tested through. Only Whisker is offered to users: there is no `meow` command here.
