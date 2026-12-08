@@ -82,6 +82,7 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, o o
 		dialect:  o.dialect,
 		prog:     map[string]*ast.FuncStmt{},
 		info:     info,
+		sorts:    newSortReader(o.dialect, info),
 		fn:       fn,
 		pc:       "true",
 		assume:   -1,

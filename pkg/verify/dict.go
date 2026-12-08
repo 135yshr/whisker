@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/checker"
 	"github.com/135yshr/whisker-site/pkg/dialect"
 	"github.com/135yshr/whisker-site/pkg/prelude"
 	"github.com/135yshr/whisker-site/pkg/types"
@@ -34,9 +33,10 @@ import (
 // a sum type, or as the value of another dict: a list or a struct is compared
 // by comparing what it holds, which is not something a dict can be.
 
-// dictSortOf is the sort of a Dict[V]: an array from String to the Option of V.
-func dictSortOf(d *dialect.Dialect, info *checker.TypeInfo, t types.MapType, path []string) (s sort, reason string) {
-	v, why := sortPath(d, info, t.Val, path)
+// dict is the sort of a Dict[V]: an array from String to the Option of V.
+func (r *sortReader) dict(t types.MapType, path []string) (s sort, reason string) {
+	d := r.d
+	v, why := r.of(t.Val, path)
 	switch {
 	case why != "":
 		return sort{}, fmt.Sprintf("the type %s is not supported: its values: %s", spellType(d, t), why)
@@ -205,10 +205,10 @@ type DictParam struct {
 	None  string // the constructor of one that is not
 }
 
-// readDict says how a counterexample reads a dict.
-func readDict(s sort) *DictParam {
+// dict says how a counterexample reads a dict.
+func (r paramReader) dict(s sort) *DictParam {
 	some, none := dictParts(s)
-	return &DictParam{Value: readAs(dictValue(s)), Some: some.ctor, None: none.ctor}
+	return &DictParam{Value: r.as(dictValue(s)), Some: some.ctor, None: none.ctor}
 }
 
 // dictModel reads the value the solver gave a dict: the default under every key

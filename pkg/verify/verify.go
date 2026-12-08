@@ -276,6 +276,32 @@ func (s sort) tag() string {
 	return fmt.Sprintf("bv%d", s.bits)
 }
 
+// same is tag with the signedness of each bit vector, at any depth: two sorts
+// with the same tag are one sort in the script, and two with the same same
+// are also read alike.
+func (s sort) same() string {
+	switch {
+	case s.isBool, s.isFloat, s.isStr:
+		return s.tag()
+	case s.isList():
+		return "List_" + s.elem.same()
+	case s.isTuple():
+		tags := make([]string, len(s.elems))
+		for i, e := range s.elems {
+			tags[i] = e.same()
+		}
+		return fmt.Sprintf("Tup%d_%s", len(s.elems), strings.Join(tags, "_"))
+	case s.data != nil:
+		return s.data.same
+	case s.isDict():
+		return "Dict_" + s.dict.same()
+	}
+	if s.signed {
+		return fmt.Sprintf("i%d", s.bits)
+	}
+	return fmt.Sprintf("u%d", s.bits)
+}
+
 func sortOf(t types.Type) (s sort, reason string) {
 	return sortIn(nil, t)
 }
@@ -291,6 +317,28 @@ func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
 // (info), a struct or a sum type is read as it is declared: a field names a
 // type declared later by what the checker held of it then, which may be empty.
 func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []string) (s sort, reason string) {
+	return newSortReader(d, info).of(t, path)
+}
+
+// sortReader reads the sorts of types. It builds a struct or a sum type once
+// for its name and type arguments and gives the same sort for it after that,
+// so a type that names another twice (Pair{left T, right T}) does not build T
+// twice, and a chain of such types is read in time and memory linear in its
+// length, not exponential.
+type sortReader struct {
+	d     *dialect.Dialect
+	info  *checker.TypeInfo
+	built map[string]sort
+}
+
+func newSortReader(d *dialect.Dialect, info *checker.TypeInfo) *sortReader {
+	return &sortReader{d: d, info: info, built: map[string]sort{}}
+}
+
+// of is sortPath with the reader's dialect, checker types and the datatypes it
+// built already.
+func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
+	d := r.d
 	switch t := types.Unwrap(t).(type) {
 	case types.IntType:
 		return sort{bits: 64, signed: true}, ""
@@ -305,7 +353,7 @@ func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []s
 	case nil:
 		return sort{}, "a type is unknown"
 	case types.ListType:
-		el, why := sortPath(d, info, t.Elem, path)
+		el, why := r.of(t.Elem, path)
 		if why != "" {
 			return sort{}, "a list whose elements are not supported: " + why
 		}
@@ -321,7 +369,7 @@ func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []s
 	case types.TupleType:
 		elems := make([]sort, len(t.Elems))
 		for i, et := range t.Elems {
-			el, why := sortPath(d, info, et, path)
+			el, why := r.of(et, path)
 			if why != "" {
 				return sort{}, fmt.Sprintf("a tuple %s whose elements are not supported: %s", spellType(d, t), why)
 			}
@@ -329,9 +377,9 @@ func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []s
 		}
 		return sort{elems: elems}, ""
 	case types.KittyType, types.SumType:
-		return dataSortOf(d, info, t, path)
+		return r.data(t, path)
 	case types.MapType:
-		return dictSortOf(d, info, t, path)
+		return r.dict(t, path)
 	default:
 		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are)", spellType(d, t))
 	}
@@ -440,9 +488,11 @@ type translator struct {
 	constVals map[string]*val
 	reading   map[string]bool
 	info      *checker.TypeInfo
-	fn        *ast.FuncStmt
-	decls     []string
-	defs      []string
+	// sorts reads the sorts of the program's types, each datatype once.
+	sorts *sortReader
+	fn    *ast.FuncStmt
+	decls []string
+	defs  []string
 	// defRecs are the defs in the order made, as a name, sort and term, so
 	// that those made while a lambda body was read can be written into a
 	// function of its parameters (see builtins.go).
@@ -645,6 +695,7 @@ func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncS
 		constVals: map[string]*val{},
 		reading:   map[string]bool{},
 		info:      info,
+		sorts:     newSortReader(d, info),
 		fn:        fn,
 		pc:        "true",
 		assume:    -1,
@@ -713,7 +764,7 @@ func (t *translator) fresh(base string) string {
 // sortOf answers the sort of a type, and declares the datatype of every list
 // in it.
 func (t *translator) sortOf(ty types.Type) (s sort, reason string) {
-	s, why := sortPath(t.dialect, t.info, ty, nil)
+	s, why := t.sorts.of(ty, nil)
 	if why == "" {
 		t.need(s)
 	}
@@ -1005,25 +1056,32 @@ func (t *translator) param(progName, name string, s sort, path []int, params *[]
 }
 
 // readAs says how a counterexample reads a value of the sort.
-func readAs(s sort) Param {
+func readAs(s sort) Param { return paramReader{}.as(s) }
+
+// paramReader reads each datatype once: a type that names another more than
+// once, and so on down a chain, shares one DataParam per type instead of
+// building it again at every field.
+type paramReader map[*dataSort]*DataParam
+
+func (r paramReader) as(s sort) Param {
 	p := Param{Sort: s.smt(), Bits: s.bits, Signed: s.signed, Float: s.isFloat}
 	if s.isBool || s.isStr {
 		p.Bits = 0
 	}
 	if s.isList() {
-		el := readAs(*s.elem)
+		el := r.as(*s.elem)
 		p.Elem = &el
 	}
 	if s.isTuple() {
 		for _, e := range s.elems {
-			p.Fields = append(p.Fields, readAs(e))
+			p.Fields = append(p.Fields, r.as(e))
 		}
 	}
 	if s.data != nil {
-		p.Bits, p.Data = 0, readData(s)
+		p.Bits, p.Data = 0, r.data(s)
 	}
 	if s.isDict() {
-		p.Bits, p.Dict = 0, readDict(s)
+		p.Bits, p.Dict = 0, r.dict(s)
 	}
 	return p
 }
@@ -1187,7 +1245,15 @@ func (t *translator) bind(stmt ast.Stmt, env scope) (scope, error) {
 				return env.with(s.Name, val{fn: fv}), nil
 			}
 		}
-		v, err := t.expr(s.Value, env, nil)
+		// The type written on the binding is what a value that does not say
+		// all of its own type stands for (`o Option[Int] := None`).
+		var hint *sort
+		if ty, ok := t.info.BindingTypes[s]; ok {
+			if hs, why := t.sortOf(ty); why == "" {
+				hint = &hs
+			}
+		}
+		v, err := t.expr(s.Value, env, hint)
 		if err != nil {
 			return nil, err
 		}
@@ -1417,7 +1483,7 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.CallExpr:
 		return t.call(e, e, env, hint)
 	case *ast.PipeExpr:
-		return t.pipe(e, env)
+		return t.pipe(e, env, hint)
 	case *ast.MatchExpr:
 		return t.match(e, env, hint)
 	case *ast.TupleLit:
@@ -2321,14 +2387,14 @@ func paramSorts(vs []val) []sort {
 // have it. It goes through call, so a callee's contract, len, recursion and the
 // refusal of builtins are the same for both spellings; the checker records the
 // identifier on the right the same way for either.
-func (t *translator) pipe(e *ast.PipeExpr, env scope) (val, error) {
+func (t *translator) pipe(e *ast.PipeExpr, env scope, hint *sort) (val, error) {
 	fn := e.Right
 	var rest []ast.Expr
 	if c, ok := e.Right.(*ast.CallExpr); ok {
 		fn, rest = c.Fn, c.Args
 	}
 	args := append([]ast.Expr{e.Left}, rest...)
-	return t.call(&ast.CallExpr{Token: e.Token, Fn: fn, Args: args}, e, env, nil)
+	return t.call(&ast.CallExpr{Token: e.Token, Fn: fn, Args: args}, e, env, hint)
 }
 
 // maxLen is the longest list the translation allows, 2^62 elements: a list of

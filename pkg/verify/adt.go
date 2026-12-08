@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/checker"
 	"github.com/135yshr/whisker-site/pkg/dialect"
 	"github.com/135yshr/whisker-site/pkg/prelude"
 	"github.com/135yshr/whisker-site/pkg/types"
@@ -27,6 +26,7 @@ import (
 // arguments filled in.
 type dataSort struct {
 	name     string // the SMT-LIB sort
+	same     string // the type with its arguments, signedness included (see sort.same)
 	base     string // the type's name in the AST (__Option for Option)
 	show     string // the type's name in a counterexample
 	isStruct bool
@@ -50,8 +50,11 @@ type fieldSort struct {
 // of the same sorts (an Option[Int] and an Option[UInt] share a declaration,
 // but are not the same type).
 func (d *dataSort) equal(b *dataSort) bool {
+	if d == b {
+		return true
+	}
 	if d == nil || b == nil {
-		return d == b
+		return false
 	}
 	if d.name != b.name || len(d.variants) != len(b.variants) {
 		return false
@@ -113,10 +116,10 @@ func shown(d *dialect.Dialect, name string) string {
 	return name
 }
 
-// dataSortOf is the sort of a struct or a sum type, with the sorts of every
-// field. path holds the datatypes being read, to refuse one that contains
-// itself.
-func dataSortOf(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []string) (s sort, reason string) {
+// data is the sort of a struct or a sum type, with the sorts of every field.
+// path holds the datatypes being read, to refuse one that contains itself.
+func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
+	d, info := r.d, r.info
 	var (
 		name   string
 		params []types.TypeVar
@@ -159,24 +162,34 @@ func dataSortOf(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path [
 			subst[p.ID] = args[i]
 		}
 	}
-	key := "T_" + name
+	// key names the datatype in the script; same tells it apart from another
+	// with the same key. Int and UInt share a bit vector, and so a declaration,
+	// but not the signedness of a field: a datatype is kept under same, read
+	// from its arguments' sorts so that an alias is what it stands for.
+	key, same := "T_"+name, name
 	for _, a := range args {
-		as, why := sortPath(d, info, a, path)
+		as, why := r.of(a, path)
 		if why != "" {
 			return sort{}, fmt.Sprintf("the type %s is not supported: %s", spellType(d, t), why)
 		}
 		key += "$" + as.tag()
+		same += "$" + as.same()
 	}
 	if contains(path, key) {
 		return sort{}, fmt.Sprintf("the type %s is not supported: it contains itself, and a recursive type is not something a contract can say yet", spellType(d, t))
 	}
+	// Only a datatype that was built is kept, so one that contains itself is
+	// still refused wherever it is read: it is never built.
+	if s, ok := r.built[same]; ok {
+		return s, ""
+	}
 	inner := append(slices.Clone(path), key)
-	data := &dataSort{name: key, base: name, show: shown(d, name), isStruct: isStr}
+	data := &dataSort{name: key, same: same, base: name, show: shown(d, name), isStruct: isStr}
 	for i, def := range defs {
 		def.show = shown(d, def.name)
 		def.ctor = key + "." + def.name
 		for _, f := range fields[i] {
-			fs, why := sortPath(d, info, types.Subst(f.Type, subst), inner)
+			fs, why := r.of(types.Subst(f.Type, subst), inner)
 			if why == "" && fs.isTuple() {
 				why = "a tuple is not something a field can hold yet"
 			}
@@ -195,19 +208,21 @@ func dataSortOf(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path [
 		}
 		data.variants = append(data.variants, def)
 	}
-	return sort{data: data}, ""
+	r.built[same] = sort{data: data}
+	return r.built[same], ""
 }
 
 // needData declares the datatype of a sort, after the ones its fields are
 // built from.
 func (t *translator) needData(s sort) {
+	// A datatype that is declared had its fields' datatypes declared first.
+	if t.declared[s.data.name] {
+		return
+	}
 	for _, v := range s.data.variants {
 		for _, f := range v.fields {
 			t.need(f.sort)
 		}
-	}
-	if t.declared[s.data.name] {
-		return
 	}
 	t.declared[s.data.name] = true
 	ctors := make([]string, len(s.data.variants))
@@ -275,7 +290,13 @@ func (t *translator) construct(e *ast.CallExpr, id *ast.Ident, shown ast.Expr, e
 	if _, isKitty := t.info.KittyTypes[id.Name]; !isKitty {
 		return val{}, false, nil
 	}
-	s, err := t.resolveData(e, id.Name, hint)
+	// A call a pipe stands for (`x |> Point()`) is built here and has no type
+	// of its own; the checker gave the pipe the type of the call.
+	typed := ast.Expr(e)
+	if _, ok := t.info.ExprTypes[e]; !ok {
+		typed = shown
+	}
+	s, err := t.resolveData(typed, id.Name, hint)
 	if err != nil {
 		return val{}, true, err
 	}
@@ -448,13 +469,17 @@ func (t *translator) ctorPattern(p *ast.ConstructorPattern, v val, env scope) (s
 	return and(conds...), binds, nil
 }
 
-// readData says how a counterexample reads a value of the datatype.
-func readData(s sort) *DataParam {
+// data says how a counterexample reads a value of the datatype.
+func (r paramReader) data(s sort) *DataParam {
+	if d, ok := r[s.data]; ok {
+		return d
+	}
 	d := &DataParam{Name: s.data.show, Struct: s.data.isStruct}
+	r[s.data] = d
 	for _, v := range s.data.variants {
 		vp := VariantParam{Name: v.show, Ctor: v.ctor}
 		for _, f := range v.fields {
-			fp := readAs(f.sort)
+			fp := r.as(f.sort)
 			fp.Name, fp.Sym = f.name, f.sel
 			vp.Fields = append(vp.Fields, fp)
 		}
