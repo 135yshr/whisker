@@ -28,7 +28,7 @@ func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, t
 	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor" && o.Kind != "overflow") {
 		return false
 	}
-	x, err := translateFunc(v.prog, v.info, v.fn, true, v.dialect)
+	x, err := translateFunc(v.prog, v.info, v.fn, true, v.dialect, nil, -1)
 	if err != nil || len(x.Params) != len(v.Params) {
 		return false
 	}
