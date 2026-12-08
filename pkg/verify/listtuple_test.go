@@ -162,7 +162,7 @@ func TestAListPatternAndRecursionOnTheRest(t *testing.T) {
 				"(declare-datatypes ((List_bv64 0)) (((nil_List_bv64) (cons_List_bv64 (hd_List_bv64 (_ BitVec 64)) (tl_List_bv64 List_bv64)))))",
 				"(declare-const xs List_bv64)",
 				"(define-fun max0_xs_1 () List_bv64 (tl_List_bv64 xs))",
-				"(ite ((_ is nil_List_bv64) xs) (_ bv0 64) larger_result_1)",
+				"(ite ((_ is nil_List_bv64) xs) (_ bv0 64) (larger_result_1 (hd_List_bv64 xs) (max0_result_1 (tl_List_bv64 xs))))",
 			)
 			if len(v.Calls) != 1 || v.Calls[0] != "larger" {
 				t.Errorf("calls %v: the function's own contract is not a callee's", v.Calls)

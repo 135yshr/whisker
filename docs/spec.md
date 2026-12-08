@@ -1619,7 +1619,12 @@ function that is `proved` cannot stop on an overflow. A function that can
 overflow needs a `requires` that keeps its operands away from the limits, as the
 `abs` below has one. A call of another pure function is not expanded: its
 `requires` is proved at the call and its `ensures` is assumed of the value it
-returns, so each function is proved once, against its own contract. A function
+returns, so each function is proved once, against its own contract. A callee is
+taken as a function of its arguments: two calls with equal arguments are the
+same value, so a caller that calls `inWindow(d, today)` in its body and in its
+`ensures` knows they agree, even when `inWindow` promises only part of what it
+returns. What is known of a result that is not covered by the callee's
+`ensures`, or of a call with other arguments, is still nothing. A function
 whose proof relies on the contract of a callee that is not itself proved is
 reported as `unknown`.
 
