@@ -11,7 +11,9 @@
 // that overflowed stopped there; so a contract is never broken only by a value
 // that wrapped.
 //
-// Only a small, exact part of the language is translated: integers (signed and unsigned) and bools,
+// Only a small, exact part of the language is translated: integers (signed and
+// unsigned), floats (IEEE binary64 with NaN and infinities, no obligations) and
+// bools,
 // tuples of them (one symbol per element) and lists (an algebraic datatype per
 // element type), arithmetic and comparison, `if` (also as a value, in an
 // operand, a binding, an argument or a `peek` arm, which may be a block),
@@ -72,6 +74,12 @@ type Verification struct {
 	// stands in for a call of itself on the rest of a list, is not one of them:
 	// it is what is being proved.
 	Calls []string
+	// Group names the other functions of a group of mutually recursive ones
+	// proved together (see TranslateGroup) that this function calls. Their
+	// contracts stand in for the calls, as the function's own does for a
+	// self-call, so the function is proved only if the whole group is; they
+	// are not in Calls, which are the functions proved on their own.
+	Group []string
 	// Obligations are the questions, each a complete SMT-LIB script. The
 	// function's contract holds when every one of them is unsatisfiable.
 	Obligations []Obligation
@@ -92,6 +100,7 @@ type Param struct {
 	Sort   string
 	Bits   int  // the width of a bit vector; 0 for a bool or a list
 	Signed bool // whether a bit vector is read as a signed number
+	Float  bool // whether the value is a Float, an IEEE 754 binary64
 	// Path is where the element sits in a tuple parameter, outermost first,
 	// and nil for a parameter that is not a tuple.
 	Path []int
@@ -134,13 +143,14 @@ func (u *Unsupported) Error() string {
 // read as signed or unsigned, a list of some sort, or a tuple, which has no
 // sort of its own and is its elements.
 type sort struct {
-	isBool bool
-	isStr  bool // a String
-	bits   int
-	signed bool
-	elem   *sort     // the element of a list
-	elems  []sort    // the elements of a tuple
-	data   *dataSort // a struct or a sum type (see adt.go)
+	isBool  bool
+	isFloat bool // a Float: (_ FloatingPoint 11 53), which has no bits of its own here
+	isStr   bool // a String
+	bits    int
+	signed  bool
+	elem    *sort     // the element of a list
+	elems   []sort    // the elements of a tuple
+	data    *dataSort // a struct or a sum type (see adt.go)
 }
 
 var boolSort = sort{isBool: true}
@@ -153,7 +163,7 @@ func (s sort) isTuple() bool { return s.elems != nil }
 func (s sort) scalar() bool { return !s.isList() && !s.isTuple() && s.data == nil }
 
 func (s sort) equal(o sort) bool {
-	if s.isBool != o.isBool || s.isStr != o.isStr || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) {
+	if s.isBool != o.isBool || s.isFloat != o.isFloat || s.isStr != o.isStr || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) {
 		return false
 	}
 	if s.isList() && !s.elem.equal(*o.elem) {
@@ -167,11 +177,25 @@ func (s sort) equal(o sort) bool {
 	return true
 }
 
+// hasFloat reports whether a Float is anywhere in the sort, which the solver's =
+// would compare as bit patterns.
+func hasFloat(s sort) bool {
+	switch {
+	case s.isFloat:
+		return true
+	case s.isList():
+		return hasFloat(*s.elem)
+	}
+	return slices.ContainsFunc(s.elems, hasFloat)
+}
+
 // smt writes the sort of a value that is not a tuple.
 func (s sort) smt() string {
 	switch {
 	case s.isBool:
 		return "Bool"
+	case s.isFloat:
+		return "(_ FloatingPoint 11 53)"
 	case s.isStr:
 		return "String"
 	case s.isList(), s.isTuple():
@@ -188,6 +212,8 @@ func (s sort) tag() string {
 	switch {
 	case s.isBool:
 		return "Bool"
+	case s.isFloat:
+		return "fp64"
 	case s.isStr:
 		return "String"
 	case s.isList():
@@ -227,6 +253,8 @@ func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []s
 		return sort{bits: 64}, ""
 	case types.BoolType:
 		return boolSort, ""
+	case types.FloatType:
+		return sort{isFloat: true}, ""
 	case types.StringType:
 		return stringSort, ""
 	case nil:
@@ -235,6 +263,11 @@ func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []s
 		el, why := sortPath(d, info, t.Elem, path)
 		if why != "" {
 			return sort{}, "a list whose elements are not supported: " + why
+		}
+		if hasFloat(el) {
+			// The solver's = on a list compares its elements as bit patterns,
+			// where a program's == on a NaN is false.
+			return sort{}, fmt.Sprintf("the type %s is not supported: a list of Floats is not something a contract can say yet", spellType(d, t))
 		}
 		return sort{elem: &el}, ""
 	case types.TupleType:
@@ -250,7 +283,7 @@ func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []s
 	case types.KittyType, types.SumType:
 		return dataSortOf(d, info, t, path)
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, strings, lists, tuples, structs and sum types of them are)", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, floats, bools, strings, lists, tuples, structs and sum types of them are)", spellType(d, t))
 	}
 }
 
@@ -388,6 +421,7 @@ type translator struct {
 	names       map[string]int
 	applied     map[string]string // the uninterpreted function of each callee result, by base
 	retSort     sort
+	usesFloat   bool // a Float literal is in the script, which then needs a logic with floats
 	calls       []string
 	// expand makes a call of another function stand for its body, not its
 	// contract; see confirm.go. depth is how many callee bodies are open, and
@@ -422,6 +456,15 @@ type translator struct {
 	// pair terminate.
 	measure int
 	listRec bool
+
+	// group holds the names of the functions proved together with fn, fn
+	// included, when it is one of a group of mutually recursive functions; a
+	// call of any of them, in the body, must decrease the measure, which is
+	// then the parameter at position measure of every one of them. groupCalls
+	// lists the other members called; inBody is set while the body is read.
+	group      map[string]bool
+	groupCalls []string
+	inBody     bool
 
 	dialect *dialect.Dialect // nil is meow; it words the reasons
 }
@@ -469,7 +512,54 @@ func Translate(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, opts
 	for _, opt := range opts {
 		opt(&o)
 	}
-	return translateFunc(prog, info, fn, false, o.dialect)
+	return translateFunc(prog, info, fn, false, o.dialect, nil, -1)
+}
+
+// TranslateGroup translates the functions of a group of mutually recursive ones
+// (a strongly connected component of the call graph), to be proved together by
+// induction on a measure they share: the parameter at one position, an integer
+// with a lower bound in each member's requires, or a list. A call of any member
+// from the body of a member is replaced by the callee's contract, as a call of
+// itself is, and has an obligation that the argument at that position falls
+// (an integer decreases and stays at or above the caller's bound; a list is the
+// rest a list pattern took an element off). The group is proved only when every
+// obligation of every member is; the caller must see to that. It returns an
+// *Unsupported when no position works for all the members.
+func TranslateGroup(prog *ast.Program, info *checker.TypeInfo, fns []*ast.FuncStmt, opts ...Option) ([]*Verification, error) {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if len(fns) == 0 {
+		return nil, nil
+	}
+	names := map[string]bool{}
+	for _, fn := range fns {
+		names[fn.Name] = true
+	}
+	var firstErr error
+	for pos := 0; pos < len(fns[0].Params); pos++ {
+		var out []*Verification
+		var failed error
+		for _, fn := range fns {
+			v, err := translateFunc(prog, info, fn, false, o.dialect, names, pos)
+			if err != nil {
+				failed = err
+				break
+			}
+			out = append(out, v)
+		}
+		if failed == nil {
+			return out, nil
+		}
+		if firstErr == nil {
+			firstErr = failed
+		}
+	}
+	if firstErr == nil {
+		firstErr = &Unsupported{Func: fns[0].Name, Reason: "the functions that call each other have no parameter to recurse on"}
+	}
+	return nil, firstErr
 }
 
 type options struct{ dialect *dialect.Dialect }
@@ -485,17 +575,18 @@ func WithDialect(d *dialect.Dialect) Option {
 
 // translateFunc is Translate, optionally with every call of another function
 // replaced by that function's body.
-func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, d *dialect.Dialect) (*Verification, error) {
-	return translateUnfolding(prog, info, fn, expand, 0, d)
+func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, d *dialect.Dialect, group map[string]bool, measure int) (*Verification, error) {
+	return translateUnfolding(prog, info, fn, expand, 0, d, group, measure)
 }
 
 // translateUnfolding is translateFunc with a recursive callee opened inside
 // itself unfold times when callees are expanded.
-func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, d *dialect.Dialect) (*Verification, error) {
+func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, d *dialect.Dialect, group map[string]bool, measure int) (*Verification, error) {
 	t := &translator{
 		unfold:    unfold,
 		bodies:    map[string]int{},
-		measure:   -1,
+		measure:   measure,
+		group:     group,
 		dialect:   d,
 		expand:    expand,
 		prog:      map[string]*ast.FuncStmt{},
@@ -727,6 +818,11 @@ func eq(a, b val) string {
 		}
 		return and(parts...)
 	}
+	if a.sort.isFloat {
+		// IEEE equality, as a program's ==: NaN is not equal to itself, and
+		// -0.0 is equal to 0.0.
+		return fmt.Sprintf("(fp.eq %s %s)", a.term, b.term)
+	}
 	return fmt.Sprintf("(= %s %s)", a.term, b.term)
 }
 
@@ -749,7 +845,7 @@ func (t *translator) translate() (*Verification, error) {
 	t.retSort = ret
 
 	v := &Verification{Func: fn.Name}
-	defer func() { v.Calls = t.calls }()
+	defer func() { v.Calls, v.Group = t.calls, t.groupCalls }()
 	env := scope{}
 	for i, p := range fn.Params {
 		if fty, ok := types.Unwrap(ft.Params[i]).(types.FuncType); ok {
@@ -792,7 +888,9 @@ func (t *translator) translate() (*Verification, error) {
 	}
 	t.assume = -1
 
+	t.inBody = true
 	body, err := t.block(fn.Body, env, nil)
+	t.inBody = false
 	if err != nil {
 		return nil, err
 	}
@@ -854,7 +952,7 @@ func (t *translator) param(progName, name string, s sort, path []int, params *[]
 
 // readAs says how a counterexample reads a value of the sort.
 func readAs(s sort) Param {
-	p := Param{Sort: s.smt(), Bits: s.bits, Signed: s.signed}
+	p := Param{Sort: s.smt(), Bits: s.bits, Signed: s.signed, Float: s.isFloat}
 	if s.isBool || s.isStr {
 		p.Bits = 0
 	}
@@ -881,8 +979,9 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "; %s: %s\n", fn, desc)
 	switch {
-	case len(t.datatypes) > 0 || t.hasStrings():
-		// Bit vectors with datatypes or strings are in no logic narrower than ALL.
+	case len(t.datatypes) > 0 || t.hasStrings() || t.usesFloat || strings.Contains(strings.Join(t.decls, "\n"), "FloatingPoint"):
+		// Bit vectors with datatypes, strings or floats are in no logic
+		// narrower than ALL.
 		b.WriteString("(set-logic ALL)\n")
 	case len(t.applied) > 0 || t.ufs:
 		// A callee, or a parameter that is a function, is an uninterpreted
@@ -1150,6 +1249,32 @@ func takesItsSort(e ast.Expr) bool {
 	return isLiteral(e)
 }
 
+// fpLit writes a Float as its exact bit pattern, which is what the program's
+// constant is.
+func fpLit(f float64) string {
+	b := math.Float64bits(f)
+	return fmt.Sprintf("(fp #b%d #b%011b #b%052b)", b>>63, b>>52&0x7ff, b&(1<<52-1))
+}
+
+// floatBinary translates the operators of Float: round to nearest even, as Go
+// does, and no obligation to prove, since a float that overflows becomes an
+// infinity and a division by zero an infinity or a NaN, never a failure.
+func floatBinary(e *ast.BinaryExpr, l, r val) (val, error) {
+	cmp := map[token.TokenType]string{
+		token.LT: "fp.lt", token.GT: "fp.gt", token.LTE: "fp.leq", token.GTE: "fp.geq",
+	}
+	if op, ok := cmp[e.Op]; ok {
+		return val{term: fmt.Sprintf("(%s %s %s)", op, l.term, r.term), sort: boolSort}, nil
+	}
+	arith := map[token.TokenType]string{
+		token.PLUS: "fp.add", token.MINUS: "fp.sub", token.STAR: "fp.mul", token.SLASH: "fp.div",
+	}
+	if op, ok := arith[e.Op]; ok {
+		return val{term: fmt.Sprintf("(%s RNE %s %s)", op, l.term, r.term), sort: l.sort}, nil
+	}
+	return val{}, unsup("the operator in %s is not supported on a Float", ast.ExprString(e))
+}
+
 func bvLit(v int64, s sort) string {
 	u := uint64(v)
 	if s.bits < 64 {
@@ -1159,11 +1284,11 @@ func bvLit(v int64, s sort) string {
 }
 
 func (t *translator) litSort(e ast.Expr, hint *sort) sort {
-	if hint != nil && !hint.isBool && !hint.isStr && hint.scalar() {
+	if hint != nil && !hint.isBool && !hint.isStr && !hint.isFloat && hint.scalar() {
 		return *hint
 	}
 	if ty, ok := t.info.ExprTypes[e]; ok {
-		if s, why := sortOf(ty); why == "" && !s.isBool && !s.isStr && s.scalar() {
+		if s, why := sortOf(ty); why == "" && !s.isBool && !s.isStr && !s.isFloat && s.scalar() {
 			return s
 		}
 	}
@@ -1216,6 +1341,9 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 			if r.sort.isBool || !r.sort.scalar() {
 				return val{}, unsup("only a number can be negated with -")
 			}
+			if r.sort.isFloat {
+				return val{term: fmt.Sprintf("(fp.neg %s)", r.term), sort: r.sort}, nil
+			}
 			t.noOverflow(e, fmt.Sprintf("(bvnego %s)", r.term))
 			return val{term: fmt.Sprintf("(bvneg %s)", r.term), sort: r.sort}, nil
 		}
@@ -1261,7 +1389,8 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.UpdateExpr:
 		return t.update(e, env, hint)
 	case *ast.FloatLit:
-		return val{}, unsup("it uses a float")
+		t.usesFloat = true
+		return val{term: fpLit(e.Value), sort: sort{isFloat: true}}, nil
 	case *ast.StringLit:
 		term, err := stringLit(e.Value)
 		if err != nil {
@@ -1589,6 +1718,9 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 	if s.isBool || !s.scalar() {
 		return val{}, unsup("the operator in %s applies only to numbers", ast.ExprString(e))
 	}
+	if s.isFloat {
+		return floatBinary(e, l, r)
+	}
 	pick := func(signed, unsigned string) string {
 		if s.signed {
 			return signed
@@ -1758,11 +1890,19 @@ func paramRefusal(callee, param string, ty types.Type, why string) error {
 // proved here, and its ensures taken of what it returns (or its body stood in
 // for it, see confirm.go).
 func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown ast.Expr) (val, error) {
-	self := callee == t.fn
+	inGroup := t.group[callee.Name]
+	self := callee == t.fn || inGroup
 	if self && t.depth > 0 {
 		return val{}, unsup("it and %s call each other", callee.Name)
 	}
-	if self {
+	if inGroup {
+		if err := t.groupDecreasing(shown, callee, args); err != nil {
+			return val{}, err
+		}
+		if callee != t.fn && !contains(t.groupCalls, callee.Name) {
+			t.groupCalls = append(t.groupCalls, callee.Name)
+		}
+	} else if self {
 		if shorter(callee, args) {
 			if t.measure >= 0 {
 				return val{}, unsup("it calls itself (recursion) on a list and on an integer, and a proof by induction has one measure")
@@ -2039,6 +2179,50 @@ func (t *translator) decreasing(shown ast.Expr, args []val) error {
 	return nil
 }
 
+// groupDecreasing accepts a call, in the body of a member of a group, of a
+// member of the group (itself included) when the argument at the group's
+// measure position falls. For an integer it is an obligation, as in decreasing,
+// with the caller's own bound; for a list it is the rest a list pattern took an
+// element off the caller's parameter at that position.
+func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args []val) error {
+	refuse := unsup("it and %s call each other (recursion), and a call must be on the rest of a list or on an integer that decreases from a lower bound, in the same parameter of every function that calls the others", callee.Name)
+	i := t.measure
+	if !t.inBody || t.inContract || i < 0 || i >= len(args) || len(t.params) != len(args) {
+		return refuse
+	}
+	s := t.params[i].sort
+	if !s.equal(args[i].sort) {
+		return refuse
+	}
+	if s.isList() {
+		if args[i].suffixOf != t.fn.Params[i].Name {
+			return refuse
+		}
+		return nil
+	}
+	if s.isBool || !s.scalar() {
+		return refuse
+	}
+	lo := bounds(t.fn, paramSorts(t.params))[i]
+	if lo.term == "" {
+		return refuse
+	}
+	pick := func(signed, unsigned string) string {
+		if s.signed {
+			return signed
+		}
+		return unsigned
+	}
+	a, next := t.params[i].term, args[i].term
+	ok := fmt.Sprintf("(and (%s %s %s) (%s %s %s))", pick("bvsle", "bvule"), lo.term, next, pick("bvslt", "bvult"), next, a)
+	t.pendings = append(t.pendings, pending{
+		kind: "decrease", desc: fmt.Sprintf("the call %s decreases %s and stays %s", ast.ExprString(shown), t.fn.Params[i].Name, lo.text),
+		goal:   and(t.pc, fmt.Sprintf("(not %s)", ok)),
+		assume: t.assume, reached: len(t.reached),
+	})
+	return nil
+}
+
 func paramSorts(vs []val) []sort {
 	out := make([]sort, len(vs))
 	for i, v := range vs {
@@ -2270,7 +2454,7 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		}
 		return eq(v, lit), nil, nil
 	case *ast.RangePattern:
-		if v.sort.isStr || v.sort.isBool || !v.sort.scalar() {
+		if v.sort.isStr || v.sort.isBool || v.sort.isFloat || !v.sort.scalar() {
 			return "", nil, unsup("a peek range %s..%s over something that is not a number", ast.ExprString(p.Low), ast.ExprString(p.High))
 		}
 		if !fits(p.Low, v.sort) || !fits(p.High, v.sort) {

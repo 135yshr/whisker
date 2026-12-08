@@ -34,3 +34,23 @@ func TestFormatModel(t *testing.T) {
 		}
 	}
 }
+
+// A Float the solver writes is read the way Go writes a float64.
+func TestFormatModelFloat(t *testing.T) {
+	x := Param{Name: "x", Sym: "x", Sort: "(_ FloatingPoint 11 53)", Float: true}
+	cases := map[string]string{
+		"((x (_ +zero 11 53)))":                        "x = 0.0",
+		"((x (_ -zero 11 53)))":                        "x = -0.0",
+		"((x (_ NaN 11 53)))":                          "x = NaN",
+		"((x (_ +oo 11 53)))":                          "x = +Inf",
+		"((x (_ -oo 11 53)))":                          "x = -Inf",
+		"((x (fp #b0 #b01111111111 #x8000000000000)))": "x = 1.5",
+		"((x (fp #b1 #b10000000000 #b0000000000000000000000000000000000000000000000000000)))": "x = -2.0",
+		"()": "x = 0.0",
+	}
+	for text, want := range cases {
+		if got := formatModel([]Param{x}, parseModel(text)); got != want {
+			t.Errorf("%s: got %q, want %q", text, got, want)
+		}
+	}
+}

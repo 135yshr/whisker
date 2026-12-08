@@ -180,6 +180,11 @@ func dataSortOf(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path [
 			if why == "" && fs.isTuple() {
 				why = "a tuple is not something a field can hold yet"
 			}
+			if why == "" && fs.isFloat {
+				// The solver's = on a datatype compares its fields as bit
+				// patterns, where a program's == on a NaN is false.
+				why = "a Float is not something a field can hold yet"
+			}
 			if why != "" {
 				return sort{}, fmt.Sprintf("the type %s is not supported: its field %s: %s", spellType(d, t), f.Name, why)
 			}

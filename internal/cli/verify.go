@@ -204,10 +204,66 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 	done := map[string]*outcome{}
 	visiting := map[string]bool{}
 	var fatal error
+	groups := mutualGroups(prog, info, byName)
 	var resolve func(fn *ast.FuncStmt) *outcome
+	// resolveGroup proves a group of mutually recursive functions together,
+	// each resting on the contracts of the others. It is proved only if every
+	// member is, and what the members call outside the group is: a member that
+	// held up on its own is reported unknown, naming the one that did not.
+	resolveGroup := func(g *group) {
+		outs := make([]*outcome, len(g.vs))
+		for i, v := range g.vs {
+			outs[i] = &outcome{}
+			done[v.Func] = outs[i]
+			visiting[v.Func] = true
+		}
+		defer func() {
+			for _, v := range g.vs {
+				visiting[v.Func] = false
+			}
+		}()
+		unproved := ""
+		for i, v := range g.vs {
+			rep, err := verify.Run(v, z3, timeout)
+			if err != nil {
+				fatal = err
+				return
+			}
+			outs[i].rep = rep
+			if rep.Status != verify.Proved && unproved == "" {
+				unproved = v.Func
+			}
+		}
+		for i, v := range g.vs {
+			if outs[i].rep.Status != verify.Proved {
+				continue
+			}
+			reason := ""
+			if unproved != "" {
+				reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", unproved)
+			}
+			for _, callee := range v.Calls {
+				if reason != "" {
+					break
+				}
+				if cf, ok := byName[callee]; ok {
+					if c := resolve(cf); c.err != nil || c.skipped != "" || c.rep.Status != verify.Proved {
+						reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", callee)
+					}
+				}
+			}
+			if reason != "" {
+				outs[i].rep = verify.Report{Func: v.Func, Status: verify.Unknown, Detail: reason}
+			}
+		}
+	}
 	resolve = func(fn *ast.FuncStmt) *outcome {
 		if o, ok := done[fn.Name]; ok {
 			return o
+		}
+		if g, ok := groups[fn.Name]; ok {
+			resolveGroup(g)
+			return done[fn.Name]
 		}
 		visiting[fn.Name] = true
 		defer func() { visiting[fn.Name] = false }()
@@ -256,4 +312,101 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		resolve(fn)
 	}
 	return done, fatal
+}
+
+// group is a set of mutually recursive functions translated to be proved
+// together.
+type group struct{ vs []*verify.Verification }
+
+// mutualGroups finds the strongly connected components of the call graph with
+// more than one function, among those that translate on their own, and
+// translates each as a group (verify.TranslateGroup). A component that cannot
+// be translated as a group is left out, and its members fall back to being
+// reported as resting on each other. The result is by function name.
+func mutualGroups(prog *ast.Program, info *checker.TypeInfo, byName map[string]*ast.FuncStmt) map[string]*group {
+	var names []string
+	for _, stmt := range prog.Stmts {
+		if fn, ok := stmt.(*ast.FuncStmt); ok && byName[fn.Name] == fn {
+			names = append(names, fn.Name)
+		}
+	}
+	edges := map[string][]string{}
+	for _, name := range names {
+		v, err := verify.Translate(prog, info, byName[name], verify.WithDialect(d))
+		if err != nil {
+			continue
+		}
+		edges[name] = v.Calls
+	}
+	// Tarjan's algorithm.
+	index := map[string]int{}
+	low := map[string]int{}
+	onStack := map[string]bool{}
+	var stack []string
+	var comps [][]string
+	n := 0
+	var connect func(string)
+	connect = func(v string) {
+		index[v], low[v] = n, n
+		n++
+		stack = append(stack, v)
+		onStack[v] = true
+		for _, w := range edges[v] {
+			if _, ok := edges[w]; !ok {
+				continue
+			}
+			if _, seen := index[w]; !seen {
+				connect(w)
+				low[v] = min(low[v], low[w])
+			} else if onStack[w] {
+				low[v] = min(low[v], index[w])
+			}
+		}
+		if low[v] == index[v] {
+			var comp []string
+			for {
+				w := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				onStack[w] = false
+				comp = append(comp, w)
+				if w == v {
+					break
+				}
+			}
+			comps = append(comps, comp)
+		}
+	}
+	for _, name := range names {
+		if _, ok := edges[name]; !ok {
+			continue
+		}
+		if _, seen := index[name]; !seen {
+			connect(name)
+		}
+	}
+	out := map[string]*group{}
+	for _, comp := range comps {
+		if len(comp) < 2 {
+			continue
+		}
+		in := map[string]bool{}
+		for _, c := range comp {
+			in[c] = true
+		}
+		var fns []*ast.FuncStmt // in source order
+		for _, name := range names {
+			if in[name] {
+				fns = append(fns, byName[name])
+			}
+		}
+		vs, err := verify.TranslateGroup(prog, info, fns, verify.WithDialect(d))
+		if err != nil {
+			continue
+		}
+		g := &group{vs: vs}
+		for _, v := range vs {
+			out[v.Func] = g
+		}
+	}
+	return out
 }

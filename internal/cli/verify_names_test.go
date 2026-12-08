@@ -18,7 +18,7 @@ func TestVerifyNamesTypesAndBuiltinsInTheProgramsDialect(t *testing.T) {
 	}{
 		{"dict", "fn f(d Dict[Int]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type Dict[Int] is not supported"}, []string{"basket"}},
 		{"string", "fn g(s String) Int\n  ensures result >= 0\n{\n  len(s)\n}\n", []string{"the length of a string (len(s)) is not supported"}, []string{"the type string"}},
-		{"float", "fn h(x Float) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type Float is not supported"}, []string{"the type float"}},
+		{"list of floats", "fn h(xs List[Float]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type List[Float] is not supported"}, []string{"list[float"}},
 		{"list of tuples of dicts", "fn k(xs List[(Int, Dict[Int])]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"a tuple (Int, Dict[Int]) whose elements"}, []string{"basket["}},
 		{"tuple", "fn p(t (Int, Dict[Int])) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"a tuple (Int, Dict[Int]) whose elements"}, []string{"basket["}},
 		{"builtin", "fn m(xs List[Int]) Int\n  ensures result >= 0\n{\n  _ := flatMap(xs, fn(x) { [x] })\n  1\n}\n", []string{"it calls flatMap, which"}, []string{"knead"}},
