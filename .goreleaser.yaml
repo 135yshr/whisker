@@ -12,7 +12,7 @@ release:
 notarize:
   macos:
     # SKIP_NOTARIZE is set by .github/workflows/goreleaser.yml when the
-    # notarized release failed, so that the release still goes out.
+    # binaries could not be notarized, so that the release still goes out.
     - enabled: '{{ and (isEnvSet "MACOS_SIGN_P12") (not (isEnvSet "SKIP_NOTARIZE")) }}'
       ids: [whisker]
       sign:
