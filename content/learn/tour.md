@@ -404,7 +404,7 @@ The position is whose mistake it is: the call for a `requires`, the function for
 
 ### Contracts or errors
 
-A contract states what is true of a correct program. What depends on the outside world is not that: a number a user typed, the contents of a file, the answer of a server. A correct program meets all of those going wrong, so each has to be a value the program can handle. Check it where it comes in and give an `Err`, and let the contract protect what is behind the check:
+A contract states what is true of a correct program. What depends on the outside world is not that: a number a user typed, the contents of a file, the answer of a server. Any of those can be wrong even when the program is correct, so each has to be a value the program can handle. Check it where it comes in and give an `Err`, and let the contract protect what is behind the check:
 
 ```whisker
 fn clamp(x Int, lo Int, hi Int) Int

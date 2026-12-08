@@ -52,8 +52,9 @@
 - question: Should I use a contract or a Result to reject bad input?
   answer: >-
     Use a Result for anything that depends on the outside world: a number a
-    user typed, a file's contents, a server's answer. A correct program meets
-    those going wrong, so each is an Err the program can handle. Validate at
+    user typed, a file's contents, a server's answer. These can be wrong even
+    when the program is correct, so one that is wrong gives an Err the program
+    can handle. Validate at
     the entrance with a Result, and protect the inside with contracts, which
     state what is true of a correct program.
 - question: What integer types does Whisker have?
