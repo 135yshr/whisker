@@ -1592,7 +1592,9 @@ program stops with a defect, so a proof speaks of the inputs for which nothing
 overflows; no overflow side condition is generated yet. A `UInt` is an unsigned
 64-bit vector, compared, divided and taken the remainder of as one (`bvult`,
 `bvudiv`, `bvurem`). A division adds the question whether its
-divisor can be zero. A call of another pure function is not expanded: its
+divisor can be zero. What is asked after a division, an `ensures` or a call or
+division met later on the path, assumes that divisor was not zero, since a run
+that divided by zero stopped there. A call of another pure function is not expanded: its
 `requires` is proved at the call and its `ensures` is assumed of the value it
 returns, so each function is proved once, against its own contract. A function
 whose proof relies on the contract of a callee that is not itself proved is
@@ -1611,9 +1613,11 @@ not decide in time, the answer stays `unknown`: the solver's input depended on
 what a callee promises and not on what it does. It also stays `unknown` when a
 callee cannot be expanded: it calls itself (any recursion), its body is outside
 what is translated, or expanding it comes back to a function being expanded. A
-call of the function itself on the rest of a list is left as it is. Only a
-clause of the function's own contract, or the `requires` of a callee, is
-confirmed; a divisor that rests on a callee stays `unknown`.
+call of the function itself on the rest of a list is left as it is. A
+clause of the function's own contract, the `requires` of a callee, or a
+divisor of the function's own is confirmed. So a division by zero that a callee's
+contract lets through is reported as that divisor, not as an `ensures` the run
+never reaches.
 
 A tuple is its elements, one solver symbol each, so tuple values, tuple
 bindings (`(a, b) := p`) and tuple patterns are translated, and a

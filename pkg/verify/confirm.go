@@ -14,17 +14,18 @@ import (
 // So the same obligation is put again with two changes: every parameter is
 // fixed to the value the model gave it, and every call of another function is
 // replaced by that function's body. A callee's requires and ensures, and the
-// divisors in it, are taken to hold on the path, since a run that broke one would
+// divisors in it, and the divisors of the function's own met before the
+// obligation, are taken to hold on the path, since a run that broke one would
 // have stopped there and never reached the obligation. When that question is
 // satisfiable the counterexample is real. When it is not, or the solver does
 // not decide, or a callee cannot be expanded (it calls itself, its body is
 // outside what is translated, or expanding it comes back to a function being
 // expanded), nothing is confirmed.
 //
-// Only a clause of the function's own contract, or a requires of a callee, is
-// confirmed: a divisor that rests on a callee stays unknown.
+// A clause of the function's own contract, a requires of a callee, and a
+// divisor of the function's own are confirmed.
 func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, timeout time.Duration) bool {
-	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call") {
+	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor") {
 		return false
 	}
 	x, err := translateFunc(v.prog, v.info, v.fn, true, v.dialect)

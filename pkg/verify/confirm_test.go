@@ -160,3 +160,40 @@ meow f(x int) bool
 		t.Errorf("violates %q", rep.Violates)
 	}
 }
+
+// A division by zero through a callee stops the run at the division, before the
+// ensures is reached, so what breaks is the divisor and not the ensures.
+func TestADivisorThroughACalleeIsConfirmedAndNotTheEnsures(t *testing.T) {
+	v := mustTranslate(t, `meow half(x int) int
+  vow prey >= 0
+{
+  sniff (x < 0) { 0 } scratch { x / 2 }
+}
+
+meow via_callee(x int) int
+  vow prey >= 0
+{
+  10 / half(x)
+}
+`, "via_callee")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample || rep.Detail != "x = 0" ||
+		!strings.Contains(rep.Violates, "the divisor in 10 / half(x) is not zero") {
+		t.Errorf("want the divisor to break at x = 0, got %+v", rep)
+	}
+}
+
+// An obligation met after a division of the function's own assumes the divisor
+// was not zero: a run that divided by zero stopped there.
+func TestAnEnsuresAssumesTheDivisorsBeforeItAreNotZero(t *testing.T) {
+	v := mustTranslate(t, `meow g(d int) int
+  vow d != 0
+{
+  10 / d
+}
+`, "g")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample || !strings.Contains(rep.Violates, "the divisor in 10 / d is not zero") {
+		t.Errorf("want only the divisor to break, got %+v", rep)
+	}
+}

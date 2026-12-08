@@ -32,6 +32,9 @@
 // does. Run confirms it by asking again with the parameters fixed to the values
 // found and the callees' bodies in place of their contracts (see confirm.go):
 // satisfiable is a counterexample, anything else leaves it unknown.
+//
+// An obligation assumes the divisors of the function's own met before it on its
+// path are not zero, since a run that divided by zero stopped there.
 package verify
 
 import (
@@ -272,7 +275,8 @@ type pending struct {
 	// assume; -1 is all of them.
 	assume int
 	// reached is how many of the translator's reached facts hold where the
-	// obligation is met.
+	// obligation is met: the divisors of the function's own met before it, and
+	// when callees are expanded, what they require and ensure.
 	reached int
 }
 
@@ -315,8 +319,10 @@ type translator struct {
 	// expand makes a call of another function stand for its body, not its
 	// contract; see confirm.go. depth is how many callee bodies are open, and
 	// reached holds what has to be true for a run to get as far as the point
-	// being translated: the callees' requires and ensures, and the divisors
-	// that are not zero, each under the path condition it was met on.
+	// being translated: the divisors of the function's own that are not zero,
+	// and, when callees are expanded, their requires and ensures and the
+	// divisors in them, each under the path condition it was met on. A run that
+	// divides by zero stops there, so what is met later assumes it did not.
 	expand  bool
 	depth   int
 	reached []string
@@ -682,7 +688,8 @@ func readAs(s sort) Param {
 
 // head writes an obligation up to its goal: the declarations and definitions,
 // the function's requires clauses, what its callees promise as assumptions, and
-// what has to be true for a run to reach the point.
+// what has to be true for a run to reach the point: the divisors met before it
+// are not zero, and, with callees expanded, what they require and ensure.
 func (t *translator) head(fn, desc string, requires, reached []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "; %s: %s\n", fn, desc)
@@ -1224,6 +1231,10 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 				goal:   and(t.pc, fmt.Sprintf("(= %s %s)", r.term, bvLit(0, s))),
 				assume: t.assume, reached: len(t.reached),
 			})
+			// A run that divides by zero stops there, so whatever is met
+			// after it assumes the divisor was not zero. The obligation above
+			// was recorded first, so it does not assume itself.
+			t.reached = append(t.reached, t.guard(fmt.Sprintf("(not (= %s %s))", r.term, bvLit(0, s))))
 		} else if t.expand {
 			// A callee that divides by zero stops the run before it gets any
 			// further.
