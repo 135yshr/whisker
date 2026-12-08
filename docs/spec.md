@@ -1679,6 +1679,25 @@ recursion is out of scope, and so is a list of tuples. A product such as
 `n * fact(n - 1)` is a multiplication like any other: it must be proved not to
 overflow, which a contract that bounds neither `n` nor the result cannot do.
 
+A struct and a sum type are algebraic datatypes of the solver: a struct has one
+constructor, a sum type one per variant, and every field is a selector. The
+built-in `Option[T]` (`Some`, `None`) and `Result[T, E]` (`Ok`, `Err`) are sum
+types like any other, so a parameter, a result, a binding or a field may be one,
+as long as every field is of a type that is translated. A field access
+`p.x` is the selector, a record update `{ p | x: 1 }` is the constructor applied
+to the new value and to the selectors of the fields it keeps, a constructor call
+is the constructor, and a constructor pattern in a `match` (`Circle(r)`,
+`Some(x)`, `None`) tests which variant built the value and names its fields with
+the selectors. A `match` over a sum type covers every value, as the checker made
+sure, and needs no `_` arm. Two values of one type compare with `==` and `!=` as
+the program does, field by field. `unwrapOr(x, fallback)` of an `Option` or a
+`Result` is the value it holds, or the fallback; the fallback is evaluated
+either way, as an argument is. A counterexample shows a struct as
+`p = Point{x: 3, y: -4}` and a variant as it is written, `o = Some(7)`,
+`r = Err(true)`, `o = None`. A type that contains itself (a tree, a linked list)
+and a field of a type that is not translated are out of scope, and the reason
+names the type and the field. No other builtin is translated.
+
 A pipe is another spelling of a call and is translated as one: `x |> f` is
 `f(x)` and `a |> f(b, c)` is `f(a, b, c)`, the value on the left taking the first
 place, so a callee's contract, `len` and a call of the function itself on the
@@ -1710,7 +1729,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a string, a list of tuples or a dict | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a string, a list of tuples, a dict, a recursive type, or a struct or sum type with a field of one of those | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 

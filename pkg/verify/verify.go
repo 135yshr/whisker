@@ -96,6 +96,9 @@ type Param struct {
 	// Elem says how to read an element of a list, and is nil for anything
 	// that is not a list.
 	Elem *Param
+	// Data says how to read a struct or a sum type, and is nil for anything
+	// else.
+	Data *DataParam
 }
 
 // Obligation is one thing to prove.
@@ -129,8 +132,9 @@ type sort struct {
 	isBool bool
 	bits   int
 	signed bool
-	elem   *sort  // the element of a list
-	elems  []sort // the elements of a tuple
+	elem   *sort     // the element of a list
+	elems  []sort    // the elements of a tuple
+	data   *dataSort // a struct or a sum type (see adt.go)
 }
 
 var boolSort = sort{isBool: true}
@@ -139,10 +143,10 @@ func (s sort) isList() bool  { return s.elem != nil }
 func (s sort) isTuple() bool { return s.elems != nil }
 
 // scalar reports whether the sort is a bool or a bit vector.
-func (s sort) scalar() bool { return !s.isList() && !s.isTuple() }
+func (s sort) scalar() bool { return !s.isList() && !s.isTuple() && s.data == nil }
 
 func (s sort) equal(o sort) bool {
-	if s.isBool != o.isBool || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() {
+	if s.isBool != o.isBool || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) {
 		return false
 	}
 	if s.isList() && !s.elem.equal(*o.elem) {
@@ -163,6 +167,8 @@ func (s sort) smt() string {
 		return "Bool"
 	case s.isList():
 		return "List_" + s.elem.tag()
+	case s.data != nil:
+		return s.data.name
 	}
 	return fmt.Sprintf("(_ BitVec %d)", s.bits)
 }
@@ -175,6 +181,8 @@ func (s sort) tag() string {
 		return "Bool"
 	case s.isList():
 		return "List_" + s.elem.tag()
+	case s.data != nil:
+		return s.data.name
 	}
 	return fmt.Sprintf("bv%d", s.bits)
 }
@@ -186,6 +194,12 @@ func sortOf(t types.Type) (s sort, reason string) {
 // sortIn is sortOf, naming a type in a reason the way the dialect writes it
 // (nil is meow).
 func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
+	return sortPath(d, t, nil)
+}
+
+// sortPath is sortIn, given the datatypes being read, so that a type that
+// contains itself is refused and not read for ever.
+func sortPath(d *dialect.Dialect, t types.Type, path []string) (s sort, reason string) {
 	switch t := types.Unwrap(t).(type) {
 	case types.IntType:
 		return sort{bits: 64, signed: true}, ""
@@ -196,7 +210,7 @@ func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
 	case nil:
 		return sort{}, "a type is unknown"
 	case types.ListType:
-		el, why := sortIn(d, t.Elem)
+		el, why := sortPath(d, t.Elem, path)
 		if why != "" {
 			return sort{}, "a list whose elements are not supported: " + why
 		}
@@ -207,15 +221,17 @@ func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
 	case types.TupleType:
 		elems := make([]sort, len(t.Elems))
 		for i, et := range t.Elems {
-			el, why := sortIn(d, et)
+			el, why := sortPath(d, et, path)
 			if why != "" {
 				return sort{}, fmt.Sprintf("a tuple %s whose elements are not supported: %s", spellType(d, t), why)
 			}
 			elems[i] = el
 		}
 		return sort{elems: elems}, ""
+	case types.KittyType, types.SumType:
+		return dataSortOf(d, t, path)
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists and tuples of them are)", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists, tuples, structs and sum types of them are)", spellType(d, t))
 	}
 }
 
@@ -511,6 +527,8 @@ func (t *translator) need(s sort) {
 		for _, e := range s.elems {
 			t.need(e)
 		}
+	case s.data != nil:
+		t.needData(s)
 	}
 }
 
@@ -714,6 +732,9 @@ func readAs(s sort) Param {
 	if s.isList() {
 		el := readAs(*s.elem)
 		p.Elem = &el
+	}
+	if s.data != nil {
+		p.Bits, p.Data = 0, readData(s)
 	}
 	return p
 }
@@ -1021,6 +1042,9 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.Ident:
 		v, ok := env[e.Name]
 		if !ok {
+			if cv, found, err := t.ident(e, hint); found || err != nil {
+				return cv, err
+			}
 			return t.constant(e.Name)
 		}
 		return v, nil
@@ -1051,7 +1075,7 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.BinaryExpr:
 		return t.binary(e, env, hint)
 	case *ast.CallExpr:
-		return t.call(e, e, env)
+		return t.call(e, e, env, hint)
 	case *ast.PipeExpr:
 		return t.pipe(e, env)
 	case *ast.MatchExpr:
@@ -1077,6 +1101,10 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return out, nil
 	case *ast.ListLit:
 		return t.list(e, env, hint)
+	case *ast.MemberExpr:
+		return t.member(e, env)
+	case *ast.UpdateExpr:
+		return t.update(e, env, hint)
 	case *ast.FloatLit:
 		return val{}, unsup("it uses a float")
 	case *ast.StringLit:
@@ -1477,7 +1505,7 @@ func (t *translator) noOverflow(e ast.Expr, over string) {
 // shorter list: the rest a list pattern took at least one element off the
 // parameter in the same position. Assuming the contract of such a call is the
 // step of an induction on the length of that list.
-func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, error) {
+func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort) (val, error) {
 	id, ok := e.Fn.(*ast.Ident)
 	if !ok {
 		if _, unwritten := unwrittenKind(e.Fn); unwritten {
@@ -1489,6 +1517,9 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, erro
 	}
 	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.length(e, shown, env)
+	}
+	if v, built, err := t.construct(e, id, shown, env, hint); built || err != nil {
+		return v, err
 	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
@@ -1762,7 +1793,7 @@ func (t *translator) pipe(e *ast.PipeExpr, env scope) (val, error) {
 		fn, rest = c.Fn, c.Args
 	}
 	args := append([]ast.Expr{e.Left}, rest...)
-	return t.call(&ast.CallExpr{Token: e.Token, Fn: fn, Args: args}, e, env)
+	return t.call(&ast.CallExpr{Token: e.Token, Fn: fn, Args: args}, e, env, nil)
 }
 
 // maxLen is the longest list the translation allows, 2^62 elements: a list of
@@ -1935,6 +1966,8 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 			binds = append(binds, bs...)
 		}
 		return and(conds...), binds, nil
+	case *ast.ConstructorPattern:
+		return t.ctorPattern(p, v, env)
 	case *ast.ListPattern:
 		if !v.sort.isList() {
 			return "", nil, unsup("a list pattern does not fit what is matched")

@@ -190,7 +190,7 @@ $ whisker check referral.wsk
 proved: inWindow
 proved: limitReached
 proved: canApprove
-skipped: missingFacts (its result: a list whose elements are not supported: the type String is not supported (only integers, unsigned integers, bools, lists and tuples of them are))
+skipped: missingFacts (its result: a list whose elements are not supported: the type String is not supported (only integers, unsigned integers, bools, lists, tuples, structs and sum types of them are))
 All checks passed
 ```
 
