@@ -1,3 +1,8 @@
+# [v0.78.0](https://github.com/135yshr/whisker-site/compare/v0.77.1...v0.78.0) (2026-12-08)
+
+## ✨ New Features
+- [`026bbd0`](https://github.com/135yshr/whisker-site/commit/026bbd0)  feat: verify proves mutually recursive functions (#66) (Issues: [`#66`](https://github.com/135yshr/whisker-site/issues/66) [`#36`](https://github.com/135yshr/whisker-site/issues/36))
+
 # [v0.77.1](https://github.com/135yshr/whisker-site/compare/v0.77.0...v0.77.1) (2026-12-08)
 
 ## 🐛 Bug Fixes
