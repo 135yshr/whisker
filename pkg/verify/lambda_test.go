@@ -111,7 +111,7 @@ func TestOtherUsesOfAFunctionValueAreRefused(t *testing.T) {
 		"discarded":  {"fn f(x Int) Int\n  ensures result == result\n{\n  _ := fn(y) { y }\n  1\n}\n", "a lambda ("},
 		"effect":     {"fn f(g effect fn(Int) Int, x Int) Int\n  ensures result == result\n{\n  1\n}\n", "side effects"},
 		"tuple arg":  {"fn f(g fn((Int, Int)) Int, x Int) Int\n  ensures result == result\n{\n  1\n}\n", "takes a tuple"},
-		"string arg": {"fn f(g fn(String) Int, x Int) Int\n  ensures result == result\n{\n  1\n}\n", "not supported"},
+		"dict arg":   {"fn f(g fn(Dict[Int]) Int, x Int) Int\n  ensures result == result\n{\n  1\n}\n", "not supported"},
 	} {
 		t.Run(name, func(t *testing.T) { refused(t, c.src, c.want) })
 	}
