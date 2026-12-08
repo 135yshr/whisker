@@ -1,3 +1,8 @@
+# [v0.81.0](https://github.com/135yshr/whisker-site/compare/v0.80.0...v0.81.0) (2026-12-08)
+
+## ✨ New Features
+- [`24c9d7a`](https://github.com/135yshr/whisker-site/commit/24c9d7a)  feat: verify translates map, filter and fold over a list (#72) (Issues: [`#72`](https://github.com/135yshr/whisker-site/issues/72) [`#67`](https://github.com/135yshr/whisker-site/issues/67) [`#67`](https://github.com/135yshr/whisker-site/issues/67) [`#32`](https://github.com/135yshr/whisker-site/issues/32))
+
 # [v0.80.0](https://github.com/135yshr/whisker-site/compare/v0.79.0...v0.80.0) (2026-12-08)
 
 ## ✨ New Features
