@@ -34,7 +34,7 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 |---|---|---|
 | `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample; a function z3 could not decide; a function with a contract that cannot be translated, so it is not proved; a pure function that calls a value of unknown type or a method of a Go value |
 | `whisker guard -since <rev> [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a pure function made `effect fn`; a function with a contract removed or renamed; a Go import added |
-| `whisker check [-since <rev>] [-timeout d] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files. Both always run, so every problem is shown. | whatever either of the two refuses; the exit status is 1 |
+| `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files. Both always run, so every problem is shown. With no files, it refuses once, or passes with `-allow-empty`. | whatever either of the two refuses; no files (unless `-allow-empty`); the exit status is 1 |
 
 `verify` needs [z3](https://github.com/Z3Prover/z3) on the `PATH`. Without it,
 `verify` and `check` fail and say how to install it.
@@ -63,12 +63,12 @@ allows. It does not say the contract is the right one. Whether `result >= 0` is
 the promise you want is for the reviewer to decide.
 
 Without the `requires` line the proof fails, because negating the smallest
-`Int` does not give an `Int`:
+`Int` does not give an `Int`: the program would stop there with an overflow.
 
 ```text
 $ whisker check abs.wsk
 counterexample: abs (x = -9223372036854775808)
-  breaks: ensures result >= 0
+  breaks: 0 - x does not overflow
 error: check refused this change
 ```
 
@@ -188,7 +188,7 @@ $ whisker check referral.wsk
 proved: inWindow
 proved: limitReached
 proved: canApprove
-skipped: missingFacts (its result: a list whose elements are not supported: the type string is not supported (only integers, unsigned integers, bools, lists and tuples of them are))
+skipped: missingFacts (its result: a list whose elements are not supported: the type String is not supported (only integers, unsigned integers, bools, lists and tuples of them are))
 All checks passed
 ```
 
@@ -265,8 +265,8 @@ person rather than merged.
   translated, cannot be put in place, and the answer stays unknown. Unknown
   fails the check.
 - **Overflow is proved only for what is translated.** Each `+`, `-`, `*`,
-  `-x`, and signed `/` and `%` is a question under `-strict`, and a function
-  that can overflow is a counterexample until it has a `requires` that rules it
+  `-x`, and signed `/` and `%` in a function that is verified is a question of
+  its own, and a function that can overflow is a counterexample until it has a `requires` that rules it
   out (or tests the operands first). Arithmetic outside what `verify` translates
   is skipped like the rest of it.
 - **With no arguments, only the current directory is read.** `verify` and
@@ -323,7 +323,7 @@ working tree with `HEAD`, so changes not yet committed are checked too:
         "hooks": [
           {
             "type": "command",
-            "command": "whisker check -since HEAD ./... || exit 2"
+            "command": "whisker check -allow-empty -since HEAD ./... || exit 2"
           }
         ]
       }
@@ -335,6 +335,8 @@ working tree with `HEAD`, so changes not yet committed are checked too:
 `|| exit 2` turns a refusal into status 2, which Claude Code passes back to the
 agent as the reason to continue. Without it, the refusal only shows the person.
 
-`whisker` must be on the `PATH` where the hook runs. Add the hook only to a
-project that has `.wsk` files: with none under the directory, `check` refuses
-(`error: No .wsk files found`), and the agent cannot finish.
+`whisker` must be on the `PATH` where the hook runs. The hook can go in a
+user-level settings file, since it works in a project with no `.wsk` files too:
+`-allow-empty` makes a directory with none a pass with a note. Without it,
+`check` refuses such a directory (`error: No .wsk files found`, once), which is
+the right result in CI, where an empty set usually means a wrong path.

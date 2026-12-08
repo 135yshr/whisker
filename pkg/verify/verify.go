@@ -33,6 +33,9 @@
 // does. Run confirms it by asking again with the parameters fixed to the values
 // found and the callees' bodies in place of their contracts (see confirm.go):
 // satisfiable is a counterexample, anything else leaves it unknown.
+//
+// An obligation assumes the divisors of the function's own met before it on its
+// path are not zero, since a run that divided by zero stopped there.
 package verify
 
 import (
@@ -43,12 +46,14 @@ import (
 
 	"github.com/135yshr/whisker-site/pkg/ast"
 	"github.com/135yshr/whisker-site/pkg/checker"
+	"github.com/135yshr/whisker-site/pkg/dialect"
 	"github.com/135yshr/whisker-site/pkg/token"
 	"github.com/135yshr/whisker-site/pkg/types"
 )
 
 // Verification is everything there is to ask a solver about one function.
 type Verification struct {
+	dialect *dialect.Dialect // nil is meow
 	// Func is the function's name.
 	Func string
 	// Params are its parameters, which a counterexample assigns. A tuple
@@ -172,6 +177,12 @@ func (s sort) tag() string {
 }
 
 func sortOf(t types.Type) (s sort, reason string) {
+	return sortIn(nil, t)
+}
+
+// sortIn is sortOf, naming a type in a reason the way the dialect writes it
+// (nil is meow).
+func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
 	switch t := types.Unwrap(t).(type) {
 	case types.IntType:
 		return sort{bits: 64, signed: true}, ""
@@ -182,27 +193,36 @@ func sortOf(t types.Type) (s sort, reason string) {
 	case nil:
 		return sort{}, "a type is unknown"
 	case types.ListType:
-		el, why := sortOf(t.Elem)
+		el, why := sortIn(d, t.Elem)
 		if why != "" {
 			return sort{}, "a list whose elements are not supported: " + why
 		}
 		if el.isTuple() {
-			return sort{}, fmt.Sprintf("the type %s is not supported: a list of tuples is not something a contract can say yet", t)
+			return sort{}, fmt.Sprintf("the type %s is not supported: a list of tuples is not something a contract can say yet", spellType(d, t))
 		}
 		return sort{elem: &el}, ""
 	case types.TupleType:
 		elems := make([]sort, len(t.Elems))
 		for i, et := range t.Elems {
-			el, why := sortOf(et)
+			el, why := sortIn(d, et)
 			if why != "" {
-				return sort{}, fmt.Sprintf("a tuple %s whose elements are not supported: %s", t, why)
+				return sort{}, fmt.Sprintf("a tuple %s whose elements are not supported: %s", spellType(d, t), why)
 			}
 			elems[i] = el
 		}
 		return sort{elems: elems}, ""
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists and tuples of them are)", t)
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists and tuples of them are)", spellType(d, t))
 	}
+}
+
+// spellType writes t the way the dialect does (nil is meow): Whisker's
+// Dict[Int] for meow's basket[int], a declared type under its own name.
+func spellType(d *dialect.Dialect, t types.Type) string {
+	if d == nil {
+		d = dialect.Meow
+	}
+	return types.Spell(t, d.Term)
 }
 
 // val is a translated value: a term, or for a tuple its elements.
@@ -256,7 +276,8 @@ type pending struct {
 	// assume; -1 is all of them.
 	assume int
 	// reached is how many of the translator's reached facts hold where the
-	// obligation is met.
+	// obligation is met: the divisors of the function's own met before it, and
+	// when callees are expanded, what they require and ensure.
 	reached int
 }
 
@@ -299,11 +320,42 @@ type translator struct {
 	// expand makes a call of another function stand for its body, not its
 	// contract; see confirm.go. depth is how many callee bodies are open, and
 	// reached holds what has to be true for a run to get as far as the point
-	// being translated: the callees' requires and ensures, and the divisors
-	// that are not zero, each under the path condition it was met on.
+	// being translated: the divisors of the function's own that are not zero,
+	// and, when callees are expanded, their requires and ensures and the
+	// divisors in them, each under the path condition it was met on. A run that
+	// divides by zero stops there, so what is met later assumes it did not.
 	expand  bool
 	depth   int
 	reached []string
+
+	dialect *dialect.Dialect // nil is meow; it words the reasons
+}
+
+// term is the dialect's word for what meow calls word.
+func (t *translator) term(word string) string {
+	if t.dialect == nil {
+		return word
+	}
+	return t.dialect.Term(word)
+}
+
+// basketWord names a dict in a reason: meow's basket (dict), Whisker's Dict.
+func (t *translator) basketWord() string {
+	if w := t.term("basket"); w != "basket" {
+		return "a " + w
+	}
+	return "a basket (dict)"
+}
+
+// builtinName is the name the program's dialect writes a builtin under, given
+// the canonical name the checker left in the tree.
+func (t *translator) builtinName(name string) string {
+	if t.dialect != nil {
+		if n, ok := t.dialect.BuiltinName(name); ok {
+			return n
+		}
+	}
+	return name
 }
 
 // guard says that term holds wherever the path condition does.
@@ -317,14 +369,30 @@ func (t *translator) guard(term string) string {
 // Translate writes the verification conditions of fn, a function of prog that
 // the checker has accepted. It returns an *Unsupported for a function outside
 // what is translated.
-func Translate(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (*Verification, error) {
-	return translateFunc(prog, info, fn, false)
+func Translate(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, opts ...Option) (*Verification, error) {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return translateFunc(prog, info, fn, false, o.dialect)
+}
+
+type options struct{ dialect *dialect.Dialect }
+
+// Option adjusts Translate.
+type Option func(*options)
+
+// WithDialect names the types and builtins in a reason the way the dialect of
+// the program writes them. Without it they are written in meow's names.
+func WithDialect(d *dialect.Dialect) Option {
+	return func(o *options) { o.dialect = d }
 }
 
 // translateFunc is Translate, optionally with every call of another function
 // replaced by that function's body.
-func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool) (*Verification, error) {
+func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, d *dialect.Dialect) (*Verification, error) {
 	t := &translator{
+		dialect:  d,
 		expand:   expand,
 		prog:     map[string]*ast.FuncStmt{},
 		info:     info,
@@ -348,7 +416,7 @@ func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, 
 		}
 		return nil, err
 	}
-	v.prog, v.info, v.fn = prog, info, fn
+	v.prog, v.info, v.fn, v.dialect = prog, info, fn, d
 	return v, nil
 }
 
@@ -388,7 +456,7 @@ func (t *translator) fresh(base string) string {
 // sortOf answers the sort of a type, and declares the datatype of every list
 // in it.
 func (t *translator) sortOf(ty types.Type) (s sort, reason string) {
-	s, why := sortOf(ty)
+	s, why := sortIn(t.dialect, ty)
 	if why == "" {
 		t.need(s)
 	}
@@ -621,7 +689,8 @@ func readAs(s sort) Param {
 
 // head writes an obligation up to its goal: the declarations and definitions,
 // the function's requires clauses, what its callees promise as assumptions, and
-// what has to be true for a run to reach the point.
+// what has to be true for a run to reach the point: the divisors met before it
+// are not zero, and, with callees expanded, what they require and ensure.
 func (t *translator) head(fn, desc string, requires, reached []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "; %s: %s\n", fn, desc)
@@ -951,7 +1020,9 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.BinaryExpr:
 		return t.binary(e, env, hint)
 	case *ast.CallExpr:
-		return t.call(e, env)
+		return t.call(e, e, env)
+	case *ast.PipeExpr:
+		return t.pipe(e, env)
 	case *ast.MatchExpr:
 		return t.match(e, env, hint)
 	case *ast.TupleLit:
@@ -980,9 +1051,9 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.StringLit:
 		return val{}, unsup("it uses a string")
 	case *ast.MapLit:
-		return val{}, unsup("it uses a basket (dict)")
+		return val{}, unsup("it uses %s", t.basketWord())
 	case *ast.LambdaExpr:
-		return val{}, unsup("it uses a lambda (paw)")
+		return val{}, unsup("it uses a lambda (%s)", t.term("paw"))
 	case *ast.IfStmt:
 		return t.ifValue(e, env, hint)
 	case *ast.BlockExpr:
@@ -992,18 +1063,51 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 }
 
 // notSupported says that an expression is not translated, writing it out when
-// it can be and naming its kind when it cannot: ast.ExprString shows an
-// expression it does not write out as `…`, which tells the reader nothing.
+// it can be and naming the construct that cannot be written out when it cannot:
+// ast.ExprString shows such a construct as `…`, which tells the reader nothing.
 func notSupported(e ast.Expr) error {
-	if s := ast.ExprString(e); s != "…" {
-		return unsup("the expression %s is not supported", s)
+	kind, unwritten := unwrittenKind(e)
+	if !unwritten {
+		return unsup("the expression %s is not supported", ast.ExprString(e))
 	}
-	kind := strings.TrimPrefix(fmt.Sprintf("%T", e), "*ast.")
-	article := "a"
-	if strings.ContainsRune("AEIOU", rune(kind[0])) {
-		article = "an"
+	return unsup("the expression (%s) is not supported", kind)
+}
+
+// unwrittenKind finds the first construct in e, outermost first, that
+// ast.ExprString cannot write out, and names it in the spec's words for it (see
+// docs/spec.md). The second result is false when every construct in e is
+// written out, so a string literal that happens to contain `…` is not one.
+func unwrittenKind(e ast.Expr) (string, bool) {
+	for n := range ast.Preorder(e) {
+		x, ok := n.(ast.Expr)
+		if !ok || ast.ExprString(x) != "…" {
+			continue
+		}
+		switch x.(type) {
+		case *ast.UpdateExpr:
+			return "a record update", true
+		case *ast.TryExpr:
+			return "a try (?)", true
+		case *ast.MemberExpr:
+			return "a member access", true
+		case *ast.IndexExpr:
+			return "an index", true
+		case *ast.PipeExpr:
+			return "a pipe expression", true
+		case *ast.LambdaExpr:
+			return "a function literal", true
+		case *ast.MapLit:
+			return "a dict", true
+		case *ast.MatchExpr:
+			return "a match", true
+		case *ast.IfStmt:
+			return "an if", true
+		case *ast.BlockExpr:
+			return "a block", true
+		}
+		return "an expression of a kind it does not translate", true
 	}
-	return unsup("the expression (%s %s) is not supported", article, kind)
+	return "", false
 }
 
 // list builds a list literal from its constructors. Its sort is the checker's,
@@ -1132,6 +1236,10 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 				goal:   and(t.pc, fmt.Sprintf("(= %s %s)", r.term, bvLit(0, s))),
 				assume: t.assume, reached: len(t.reached),
 			})
+			// A run that divides by zero stops there, so whatever is met
+			// after it assumes the divisor was not zero. The obligation above
+			// was recorded first, so it does not assume itself.
+			t.reached = append(t.reached, t.guard(fmt.Sprintf("(not (= %s %s))", r.term, bvLit(0, s))))
 		} else if t.expand {
 			// A callee that divides by zero stops the run before it gets any
 			// further.
@@ -1180,24 +1288,29 @@ func (t *translator) noOverflow(e ast.Expr, over string) {
 // shorter list: the rest a list pattern took at least one element off the
 // parameter in the same position. Assuming the contract of such a call is the
 // step of an induction on the length of that list.
-func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
+func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope) (val, error) {
 	id, ok := e.Fn.(*ast.Ident)
 	if !ok {
+		if _, unwritten := unwrittenKind(e.Fn); unwritten {
+			// A pipe into something that cannot be written out is named by
+			// what it is, not shown as `…`.
+			return val{}, notSupported(e.Fn)
+		}
 		return val{}, unsup("a call of %s is not supported", ast.ExprString(e.Fn))
 	}
 	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
-		return t.length(e, env)
+		return t.length(e, shown, env)
 	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
-		return val{}, unsup("it calls %s, which is not a function it can look through (builtins are not supported)", id.Name)
+		return val{}, unsup("it calls %s, which is not a function it can look through (builtins are not supported)", t.builtinName(id.Name))
 	}
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)
 	}
 	ft, ok := t.info.FuncTypes[callee.Name]
 	if !ok || len(e.Args) != len(callee.Params) {
-		return val{}, unsup("the call %s is not fully applied", ast.ExprString(e))
+		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
 	}
 	ret, why := t.sortOf(ft.Return)
 	if why != "" {
@@ -1254,7 +1367,7 @@ func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
 		holds = append(holds, rv.term)
 		if !saved {
 			t.pendings = append(t.pendings, pending{
-				kind: "call", desc: fmt.Sprintf("the call %s satisfies requires %s of %s", ast.ExprString(e), ast.ExprString(r), callee.Name),
+				kind: "call", desc: fmt.Sprintf("the call %s satisfies requires %s of %s", ast.ExprString(shown), ast.ExprString(r), callee.Name),
 				goal:   and(t.pc, fmt.Sprintf("(not %s)", rv.term)),
 				assume: t.assume, reached: len(t.reached),
 			})
@@ -1278,6 +1391,21 @@ func (t *translator) call(e *ast.CallExpr, env scope) (val, error) {
 	return retVal, nil
 }
 
+// pipe translates `a |> f` as the call f(a) and `a |> f(b, c)` as f(a, b, c),
+// the value on the left taking the first place, as codegen and the interpreter
+// have it. It goes through call, so a callee's contract, len, recursion and the
+// refusal of builtins are the same for both spellings; the checker records the
+// identifier on the right the same way for either.
+func (t *translator) pipe(e *ast.PipeExpr, env scope) (val, error) {
+	fn := e.Right
+	var rest []ast.Expr
+	if c, ok := e.Right.(*ast.CallExpr); ok {
+		fn, rest = c.Fn, c.Args
+	}
+	args := append([]ast.Expr{e.Left}, rest...)
+	return t.call(&ast.CallExpr{Token: e.Token, Fn: fn, Args: args}, e, env)
+}
+
 // maxLen is the longest list the translation allows, 2^62 elements: a list of
 // more does not fit in memory, so a length the solver could pick above it is
 // not one a program can have.
@@ -1287,16 +1415,16 @@ const maxLen = 1 << 62
 // list's datatype, defined once for each sort of list. The length is a signed
 // 64-bit number, and every length term is assumed to lie between 0 and maxLen,
 // which is what lets a count over a list be proved not to wrap.
-func (t *translator) length(e *ast.CallExpr, env scope) (val, error) {
+func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, error) {
 	if len(e.Args) != 1 {
-		return val{}, unsup("the call %s is not fully applied", ast.ExprString(e))
+		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
 	}
 	a, err := t.expr(e.Args[0], env, nil)
 	if err != nil {
 		return val{}, err
 	}
 	if !a.sort.isList() {
-		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(e))
+		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(shown))
 	}
 	s := a.sort
 	name := "len_" + s.smt()

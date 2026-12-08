@@ -1,3 +1,20 @@
+# [v0.66.0](https://github.com/135yshr/whisker-site/compare/v0.65.1...v0.66.0) (2026-12-08)
+
+## ✨ New Features
+- [`bdb9644`](https://github.com/135yshr/whisker-site/commit/bdb9644)  feat: verify がパイプ演算子を呼び出しとして翻訳するようにする (#52) (Issues: [`#52`](https://github.com/135yshr/whisker-site/issues/52) [`#37`](https://github.com/135yshr/whisker-site/issues/37))
+
+# [v0.65.1](https://github.com/135yshr/whisker-site/compare/v0.65.0...v0.65.1) (2026-12-08)
+
+# [v0.65.0](https://github.com/135yshr/whisker-site/compare/v0.64.3...v0.65.0) (2026-12-08)
+
+## ✨ New Features
+- [`ba76365`](https://github.com/135yshr/whisker-site/commit/ba76365)  feat: check に -allow-empty を足し、.wsk が無いときのメッセージを一度だけ出す (#50) (Issues: [`#50`](https://github.com/135yshr/whisker-site/issues/50) [`#48`](https://github.com/135yshr/whisker-site/issues/48))
+
+# [v0.64.3](https://github.com/135yshr/whisker-site/compare/v0.64.2...v0.64.3) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`d596a84`](https://github.com/135yshr/whisker-site/commit/d596a84)  fix: verify のメッセージで型と組み込み関数を Whisker の名前で書く (#49) (Issues: [`#49`](https://github.com/135yshr/whisker-site/issues/49) [`#43`](https://github.com/135yshr/whisker-site/issues/43))
+
 # [v0.64.2](https://github.com/135yshr/whisker-site/compare/v0.64.1...v0.64.2) (2026-12-08)
 
 # [v0.64.1](https://github.com/135yshr/whisker-site/compare/v0.64.0...v0.64.1) (2026-12-08)

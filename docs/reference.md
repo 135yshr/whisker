@@ -618,7 +618,7 @@ fn exampleHello() {
 | `whisker lint [files/patterns...]` | Static analysis |
 | `whisker verify [-strict] [-timeout d] [files/patterns...]` | Prove the contracts of pure functions with z3 |
 | `whisker guard -since <rev> [files/patterns...]` | Report declarations loosened since a git revision |
-| `whisker check [-since <rev>] [-timeout d] [files/patterns...]` | Run `verify -strict`, and `guard` with `-since`: the CI gate |
+| `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files/patterns...]` | Run `verify -strict`, and `guard` with `-since`: the CI gate. `-allow-empty` passes when there are no files |
 | `whisker export lean <file> [-o out.lean]` | Write pure functions and their contracts as Lean 4 |
 | `whisker version` | Version |
 | `whisker <file.wsk>` | Same as `whisker run` |

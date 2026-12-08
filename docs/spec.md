@@ -1591,7 +1591,9 @@ asks whether some input satisfies every `requires` and still breaks an
 program stops with a defect, so overflow is a question of its own. A `UInt` is
 an unsigned 64-bit vector, compared, divided and taken the remainder of as one
 (`bvult`, `bvudiv`, `bvurem`). A division adds the question whether its
-divisor can be zero.
+divisor can be zero. What is asked after a division, an `ensures` or a call or
+division met later on the path, assumes that divisor was not zero, since a run
+that divided by zero stopped there.
 
 Each `+`, `-` and `*` on `Int` or `UInt`, each `-x` of an `Int`, and each `/` or
 `%` of `Int` adds the question whether it can overflow, where the program would
@@ -1625,9 +1627,11 @@ not decide in time, the answer stays `unknown`: the solver's input depended on
 what a callee promises and not on what it does. It also stays `unknown` when a
 callee cannot be expanded: it calls itself (any recursion), its body is outside
 what is translated, or expanding it comes back to a function being expanded. A
-call of the function itself on the rest of a list is left as it is. Only a
-clause of the function's own contract, the `requires` of a callee, or an
-overflow is confirmed; a divisor that rests on a callee stays `unknown`.
+call of the function itself on the rest of a list is left as it is. A
+clause of the function's own contract, the `requires` of a callee, or a
+divisor or an overflow of the function's own is confirmed. So a division by zero
+or an overflow that a callee's contract lets through is reported as that
+divisor or overflow, not as an `ensures` the run never reaches.
 
 A tuple is its elements, one solver symbol each, so tuple values, tuple
 bindings (`(a, b) := p`) and tuple patterns are translated, and a
@@ -1643,6 +1647,12 @@ the rest a list pattern took at least one element off one of its parameters
 call is replaced by the function's own contract, as a call of another function
 is, which is a proof by induction on the length of the list. Any other
 recursion is out of scope, and so is a list of tuples.
+
+A pipe is another spelling of a call and is translated as one: `x |> f` is
+`f(x)` and `a |> f(b, c)` is `f(a, b, c)`, the value on the left taking the first
+place, so a callee's contract, `len` and a call of the function itself on the
+rest of a list are read the same way, and a chain (`x |> inc |> inc`) is two
+calls. A pipe into a builtin is refused as a call of one is.
 
 An `if` with an `else` is translated where a value is wanted as well as at the
 end of a body: as an operand (`count(rest) + (if d > 0 { 1 } else { 0 })`), in
@@ -1687,7 +1697,7 @@ command says how to install it and exits 1.
 
 `-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing, so a file that cannot be translated still exits 0, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
 
-`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. It exits 1 when it reports anything. `whisker check [-since <rev>] [-timeout d] [files]` runs `verify -strict` and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
+`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. It exits 1 when it reports anything. `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` runs `verify -strict` and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ### Returning a Value
 
