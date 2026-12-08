@@ -71,10 +71,12 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Built from inside the checkout, as .claude/hooks/build.sh does, so the
+      # guardrail links the runtime of this change and not a published one.
       - name: Build the domain guardrail
         run: |
           go build -o "$RUNNER_TEMP/whisker" ./cmd/whisker
-          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/whisker" build "$GITHUB_WORKSPACE/.claude/guardrail/domain.wsk" -o "$RUNNER_TEMP/domain"
+          "$RUNNER_TEMP/whisker" build .claude/guardrail/domain.wsk -o "$RUNNER_TEMP/domain"
 
       - name: Check the change
         run: .claude/hooks/changes.sh origin/main | "$RUNNER_TEMP/domain" ci
