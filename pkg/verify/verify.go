@@ -4,11 +4,12 @@
 // is there an input that satisfies every `requires` and still breaks an
 // `ensures`? If not, the contract holds for every input, which no number of
 // test runs can say. Integers are 64-bit vectors that wrap around on overflow.
-// A program's int does not wrap — an overflow is a defect — so a proof here is
-// about the inputs for which nothing overflows: where arithmetic overflows,
-// the program stops with a defect rather than breaking the contract, and the
-// solver's wrapped value is not one it can produce. No overflow side condition
-// is generated yet.
+// A program's int does not wrap — an overflow is a defect — so each addition,
+// subtraction, multiplication, negation and signed division is also an
+// obligation: that it does not overflow, wherever it is reached. Once one has
+// been met on a path, what comes after it assumes that it did not, since a run
+// that overflowed stopped there; so a contract is never broken only by a value
+// that wrapped.
 //
 // Only a small, exact part of the language is translated: integers (signed and unsigned) and bools,
 // tuples of them (one symbol per element) and lists (an algebraic datatype per
@@ -91,7 +92,7 @@ type Param struct {
 
 // Obligation is one thing to prove.
 type Obligation struct {
-	// Kind is "ensures", "divisor" or "call".
+	// Kind is "ensures", "divisor", "overflow" or "call".
 	Kind string
 	// Description says what is to be proved, in the program's own terms.
 	Description string
@@ -936,6 +937,7 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 			if r.sort.isBool || !r.sort.scalar() {
 				return val{}, unsup("only a number can be negated with -")
 			}
+			t.noOverflow(e, fmt.Sprintf("(bvnego %s)", r.term))
 			return val{term: fmt.Sprintf("(bvneg %s)", r.term), sort: r.sort}, nil
 		}
 		r, err := t.expr(e.Right, env, &boolSort)
@@ -1113,10 +1115,13 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 	}
 	switch e.Op {
 	case token.PLUS:
+		t.noOverflow(e, fmt.Sprintf("(%s %s %s)", pick("bvsaddo", "bvuaddo"), l.term, r.term))
 		return val{term: fmt.Sprintf("(bvadd %s %s)", l.term, r.term), sort: s}, nil
 	case token.MINUS:
+		t.noOverflow(e, fmt.Sprintf("(%s %s %s)", pick("bvssubo", "bvusubo"), l.term, r.term))
 		return val{term: fmt.Sprintf("(bvsub %s %s)", l.term, r.term), sort: s}, nil
 	case token.STAR:
+		t.noOverflow(e, fmt.Sprintf("(%s %s %s)", pick("bvsmulo", "bvumulo"), l.term, r.term))
 		return val{term: fmt.Sprintf("(bvmul %s %s)", l.term, r.term), sort: s}, nil
 	case token.SLASH, token.PERCENT:
 		// Dividing by zero is a failure at run time, so it is something to
@@ -1132,6 +1137,10 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 			// further.
 			t.reached = append(t.reached, t.guard(fmt.Sprintf("(not (= %s %s))", r.term, bvLit(0, s))))
 		}
+		if s.signed {
+			// The smallest number divided by -1 does not fit.
+			t.noOverflow(e, fmt.Sprintf("(bvsdivo %s %s)", l.term, r.term))
+		}
 		op := pick("bvsdiv", "bvudiv")
 		if e.Op == token.PERCENT {
 			op = pick("bvsrem", "bvurem")
@@ -1139,6 +1148,27 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 		return val{term: fmt.Sprintf("(%s %s %s)", op, l.term, r.term), sort: s}, nil
 	}
 	return val{}, unsup("the operator in %s is not supported", ast.ExprString(e))
+}
+
+// noOverflow records that the arithmetic e, which overflows when the condition
+// over holds, must not: an Int or UInt does not wrap in a program, an overflow
+// ends it with a defect. In the function itself that is an obligation to prove,
+// and, as a run that overflows stops there, what the obligations met later on
+// the path may assume. In a callee being expanded it is only the assumption,
+// since the callee's body is run, not proved. In a callee's contract that is
+// only read nothing is added.
+func (t *translator) noOverflow(e ast.Expr, over string) {
+	fact := t.guard(fmt.Sprintf("(not %s)", over))
+	if !t.inContract {
+		t.pendings = append(t.pendings, pending{
+			kind: "overflow", desc: ast.ExprString(e) + " does not overflow",
+			goal:   and(t.pc, over),
+			assume: t.assume, reached: len(t.reached),
+		})
+		t.reached = append(t.reached, fact)
+	} else if t.expand {
+		t.reached = append(t.reached, fact)
+	}
 }
 
 // call replaces a call of another pure function by that function's contract:

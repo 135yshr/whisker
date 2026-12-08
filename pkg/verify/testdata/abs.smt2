@@ -3,6 +3,15 @@
 (declare-const x (_ BitVec 64))
 (define-fun result () (_ BitVec 64) (ite (bvslt x (_ bv0 64)) (bvneg x) x))
 (assert (bvsgt x (_ bv9223372036854775809 64)))
+(assert (=> (bvslt x (_ bv0 64)) (not (bvnego x))))
 (assert (not (bvsge result (_ bv0 64))))
+(check-sat)
+
+; abs: -x does not overflow
+(set-logic QF_BV)
+(declare-const x (_ BitVec 64))
+(define-fun result () (_ BitVec 64) (ite (bvslt x (_ bv0 64)) (bvneg x) x))
+(assert (bvsgt x (_ bv9223372036854775809 64)))
+(assert (and (bvslt x (_ bv0 64)) (bvnego x)))
 (check-sat)
 

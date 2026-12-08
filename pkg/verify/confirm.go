@@ -21,10 +21,10 @@ import (
 // outside what is translated, or expanding it comes back to a function being
 // expanded), nothing is confirmed.
 //
-// Only a clause of the function's own contract, or a requires of a callee, is
-// confirmed: a divisor that rests on a callee stays unknown.
+// Only a clause of the function's own contract, a requires of a callee, or an
+// overflow is confirmed: a divisor that rests on a callee stays unknown.
 func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, timeout time.Duration) bool {
-	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call") {
+	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "overflow") {
 		return false
 	}
 	x, err := translateFunc(v.prog, v.info, v.fn, true)
