@@ -263,11 +263,72 @@ func TestRecursionThatIsNotOnTheRestIsRefused(t *testing.T) {
 	}
 }
 
-// What is still out of scope says why.
-func TestAListOfTuplesIsRefused(t *testing.T) {
-	_, err := translate(t, "meow f(xs litter[(int, int)]) int\n  vow prey >= 0\n{\n  0\n}\n", "f")
-	var u *verify.Unsupported
-	if !errors.As(err, &u) || !strings.Contains(u.Reason, "a list of tuples") {
-		t.Errorf("got %v", err)
+// A list of tuples is a list datatype whose element is a tuple datatype; a
+// pattern takes the tuple apart with the field selectors.
+func TestAListOfTuples(t *testing.T) {
+	v := mustTranslate(t, `fn total(xs List[(Int, Int)]) Int
+  ensures result >= 0
+{
+  0
+}
+`, "total")
+	wantScript(t, v,
+		"(declare-datatypes ((Tup2_bv64_bv64 0)) (((mk_Tup2_bv64_bv64 (f0_Tup2_bv64_bv64 (_ BitVec 64)) (f1_Tup2_bv64_bv64 (_ BitVec 64))))))",
+		"(declare-datatypes ((List_Tup2_bv64_bv64 0)) (((nil_List_Tup2_bv64_bv64) (cons_List_Tup2_bv64_bv64 (hd_List_Tup2_bv64_bv64 Tup2_bv64_bv64) (tl_List_Tup2_bv64_bv64 List_Tup2_bv64_bv64)))))",
+		"(declare-const xs List_Tup2_bv64_bv64)",
+	)
+	if rep := solveWith(t, v); rep.Status != verify.Proved {
+		t.Errorf("total should be proved: %+v", rep)
+	}
+}
+
+// Recursion over a list of pairs, summing the second elements, with a rule on
+// the elements as the precondition.
+func TestSumOverAListOfTuples(t *testing.T) {
+	v := mustTranslate(t, `fn total(xs List[(Int, Int)]) Int
+  requires len(xs) <= 1000
+  ensures result >= 0 && result <= 100 * len(xs)
+{
+  match xs {
+    [] => 0,
+    [(d, a), ..rest] => if a >= 0 && a <= 100 { a + total(rest) } else { total(rest) }
+  }
+}
+`, "total")
+	wantScript(t, v, "(f1_Tup2_bv64_bv64 (hd_List_Tup2_bv64_bv64 xs))")
+	if rep := solveWith(t, v); rep.Status != verify.Proved {
+		t.Errorf("total should be proved: %+v", rep)
+	}
+}
+
+// A list of tuples is built from tuples and has a length.
+func TestAListOfTuplesLiteralAndLen(t *testing.T) {
+	v := mustTranslate(t, `fn pairs(a Int, b Int) List[(Int, Int)]
+  ensures len(result) == 2
+  ensures result == [(a, b), (b, a)]
+{
+  [(a, b), (b, a)]
+}
+`, "pairs")
+	wantScript(t, v, "(cons_List_Tup2_bv64_bv64 (mk_Tup2_bv64_bv64 a b)")
+	if rep := solveWith(t, v); rep.Status != verify.Proved {
+		t.Errorf("pairs should be proved: %+v", rep)
+	}
+}
+
+// A counterexample shows each tuple of the list.
+func TestACounterexampleShowsAListOfTuples(t *testing.T) {
+	v := mustTranslate(t, `fn total(xs List[(Int, Bool)]) Int
+  ensures result >= 0
+{
+  match xs {
+    [] => 0,
+    [(a, flag), ..rest] => if flag { a } else { 0 }
+  }
+}
+`, "total")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample || !regexp.MustCompile(`^xs = \[\(-\d+, true\)(, \(-?\d+, (true|false)\))*\]$`).MatchString(rep.Detail) {
+		t.Errorf("want xs = [(n, true), ...], got %+v", rep)
 	}
 }

@@ -1646,7 +1646,13 @@ the rest a list pattern took at least one element off one of its parameters
 (`[x, ..rest] => larger(x, max0(rest))`), passed in that parameter's place: the
 call is replaced by the function's own contract, as a call of another function
 is, which is a proof by induction on the length of the list. Any other
-recursion is out of scope, and so is a list of tuples.
+recursion is out of scope.
+
+A list may hold tuples (`List[(Int, Int)]`): the tuple is a datatype of its
+own inside the list, one field per element, and a list pattern takes it apart
+(`[(d, a), ..rest] => a + total(rest)`). `len`, list literals, recursion on the
+rest and counterexamples work as for any list, and a counterexample shows
+`xs = [(1, 2), (0, 0)]`.
 
 A pipe is another spelling of a call and is translated as one: `x |> f` is
 `f(x)` and `a |> f(b, c)` is `f(a, b, c)`, the value on the left taking the first
@@ -1679,7 +1685,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list, a float, a string, a list of tuples or a dict | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list, a float, a string or a dict | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 

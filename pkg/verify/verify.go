@@ -24,9 +24,8 @@
 // assume of what it returns. A function may call itself on the
 // rest a list pattern took off one of its parameters: that call is replaced by
 // its own contract too, which is a proof by induction on the length of the
-// list. Anything else (other recursion, floats, strings, baskets, a list of
-// tuples) is reported as out of scope, with the reason, and no script is
-// produced.
+// list. Anything else (other recursion, floats, strings, baskets) is reported
+// as out of scope, with the reason, and no script is produced.
 //
 // A counterexample that rests on the contract of a callee may not be a real
 // one, since the solver was given what the callee promises and not what it
@@ -93,6 +92,9 @@ type Param struct {
 	// Elem says how to read an element of a list, and is nil for anything
 	// that is not a list.
 	Elem *Param
+	// Fields says how to read each element of a tuple that is an element of
+	// a list, and is nil for anything that is not such a tuple.
+	Fields []Param
 }
 
 // Obligation is one thing to prove.
@@ -158,8 +160,8 @@ func (s sort) smt() string {
 	switch {
 	case s.isBool:
 		return "Bool"
-	case s.isList():
-		return "List_" + s.elem.tag()
+	case s.isList(), s.isTuple():
+		return s.tag()
 	}
 	return fmt.Sprintf("(_ BitVec %d)", s.bits)
 }
@@ -172,6 +174,13 @@ func (s sort) tag() string {
 		return "Bool"
 	case s.isList():
 		return "List_" + s.elem.tag()
+	case s.isTuple():
+		// The count first makes the tag unambiguous when tuples nest.
+		tags := make([]string, len(s.elems))
+		for i, e := range s.elems {
+			tags[i] = e.tag()
+		}
+		return fmt.Sprintf("Tup%d_%s", len(s.elems), strings.Join(tags, "_"))
 	}
 	return fmt.Sprintf("bv%d", s.bits)
 }
@@ -196,9 +205,6 @@ func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
 		el, why := sortIn(d, t.Elem)
 		if why != "" {
 			return sort{}, "a list whose elements are not supported: " + why
-		}
-		if el.isTuple() {
-			return sort{}, fmt.Sprintf("the type %s is not supported: a list of tuples is not something a contract can say yet", spellType(d, t))
 		}
 		return sort{elem: &el}, ""
 	case types.TupleType:
@@ -468,7 +474,7 @@ func (t *translator) sortOf(ty types.Type) (s sort, reason string) {
 func (t *translator) need(s sort) {
 	switch {
 	case s.isList():
-		t.need(*s.elem)
+		t.needData(*s.elem)
 		n := s.smt()
 		if t.declared[n] {
 			return
@@ -482,6 +488,55 @@ func (t *translator) need(s sort) {
 			t.need(e)
 		}
 	}
+}
+
+// needData is need for a sort that is held in a datatype: a tuple that is the
+// element of a list is a datatype of its own, one field per element.
+func (t *translator) needData(s sort) {
+	if !s.isTuple() {
+		t.need(s)
+		return
+	}
+	for _, e := range s.elems {
+		t.needData(e)
+	}
+	n := s.smt()
+	if t.declared[n] {
+		return
+	}
+	t.declared[n] = true
+	fields := make([]string, len(s.elems))
+	for i, e := range s.elems {
+		fields[i] = fmt.Sprintf("(f%d_%s %s)", i, n, e.smt())
+	}
+	t.datatypes = append(t.datatypes, fmt.Sprintf(
+		"(declare-datatypes ((%s 0)) (((mk_%s %s))))", n, n, strings.Join(fields, " ")))
+}
+
+// held reads a term of a datatype's element as a value: a tuple is the fields
+// of the term, one value each.
+func held(s sort, term string) val {
+	if !s.isTuple() {
+		return val{term: term, sort: s}
+	}
+	out := val{sort: s, elems: make([]val, len(s.elems))}
+	for i, e := range s.elems {
+		out.elems[i] = held(e, fmt.Sprintf("(f%d_%s %s)", i, s.smt(), term))
+	}
+	return out
+}
+
+// holding is held's opposite: the term a datatype is given for a value, a tuple
+// put together from its elements.
+func holding(v val) string {
+	if !v.sort.isTuple() {
+		return v.term
+	}
+	parts := make([]string, len(v.elems))
+	for i, e := range v.elems {
+		parts[i] = holding(e)
+	}
+	return fmt.Sprintf("(mk_%s %s)", v.sort.smt(), strings.Join(parts, " "))
 }
 
 // List terms: the empty list, the tests of which constructor built a list, and
@@ -683,6 +738,11 @@ func readAs(s sort) Param {
 	if s.isList() {
 		el := readAs(*s.elem)
 		p.Elem = &el
+	}
+	if s.isTuple() {
+		for _, e := range s.elems {
+			p.Fields = append(p.Fields, readAs(e))
+		}
 	}
 	return p
 }
@@ -1135,7 +1195,7 @@ func (t *translator) list(e *ast.ListLit, env scope, hint *sort) (val, error) {
 	}
 	term := nilOf(s)
 	for i := len(items) - 1; i >= 0; i-- {
-		term = fmt.Sprintf("(cons_%s %s %s)", s.smt(), items[i].term, term)
+		term = fmt.Sprintf("(cons_%s %s %s)", s.smt(), holding(items[i]), term)
 	}
 	return val{term: term, sort: s}, nil
 }
@@ -1586,7 +1646,7 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		cur := v.term
 		for _, el := range p.Elems {
 			conds = append(conds, isCons(s, cur))
-			c, bs, err := t.pattern(el, val{term: hd(s, cur), sort: *s.elem}, env)
+			c, bs, err := t.pattern(el, held(*s.elem, hd(s, cur)), env)
 			if err != nil {
 				return "", nil, err
 			}
