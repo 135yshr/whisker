@@ -815,6 +815,14 @@ type KittyVariant struct {
 	// Fields is the list of fields this variant carries. A field written
 	// without a type has a nil TypeAnn.
 	Fields []KittyField
+	// Value is the value the variant stands for, an *IntLit or a *StringLit,
+	// or nil when the sum has none: `type Level struct { Debug = 1, Info }`.
+	// Either every variant of a sum has one or none does; the parser numbers
+	// the ones written without it.
+	Value Expr
+	// Implicit is set on a Value the parser made (the number after the one
+	// before it) rather than read.
+	Implicit bool
 }
 
 // KittyStmt represents a kitty definition: a struct (kitty Cat { name: string })
@@ -835,6 +843,15 @@ type KittyStmt struct {
 	// Result, see pkg/prelude): the checker puts them before the program, and
 	// no one reads them back from source.
 	Prelude bool
+	// ValuesDone is set once the functions for the values of the variants have
+	// been added to the program (see desugar.Values).
+	ValuesDone bool
+}
+
+// HasValues reports whether the variants of a sum kitty stand for values, so
+// that it has a code and a from function (see desugar.Values).
+func (n *KittyStmt) HasValues() bool {
+	return len(n.Variants) > 0 && n.Variants[0].Value != nil
 }
 
 // IsSum reports whether the kitty is a sum type, one of several variants.

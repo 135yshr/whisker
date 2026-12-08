@@ -441,6 +441,14 @@ type Shape struct {               // a sum type: one of the variants
   Rect(w Float, h Float)
   Dot
 }
+
+type Level struct {               // variants that stand for values
+  Debug = 0
+  Info                            // 1
+  Warn = 10
+}
+print(levelCode(Warn))            // 10
+print(levelFrom(1))               // Some(Info); None when no variant has the value
 ```
 
 ### Generics

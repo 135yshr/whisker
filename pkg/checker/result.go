@@ -14,6 +14,7 @@ import (
 // it, is the program with only the forms they know.
 func (c *Checker) Check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	prelude.Inject(prog)
+	desugar.Values(prog)
 	desugar.Program(prog, c.dialect)
 	return c.check(prog)
 }

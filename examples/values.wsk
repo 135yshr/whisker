@@ -1,0 +1,35 @@
+// A variant can stand for a value. A variant written without one is the
+// number after the one before it, and the first is 0.
+type Level struct {
+  Debug
+  Info
+  Warn = 10
+  Error
+}
+
+// levelCode and levelFrom are made for the type: the value of a variant, and
+// the variant of a value, which is an Option because not every value has one.
+print(levelCode(Info))     // 1
+print(levelCode(Error))    // 11
+print(levelFrom(10))       // Some(Warn)
+print(levelFrom(2))        // None
+
+fn describe(n Int) String {
+  match levelFrom(n) {
+    Some(Error) => "an error",
+    Some(l) => "level " + toString(levelCode(l)),
+    None => "no such level"
+  }
+}
+print(describe(11))
+print(describe(0))
+print(describe(5))
+
+// A String is not numbered: each variant says its own.
+type Color struct {
+  Red = "red"
+  Green = "green"
+}
+print(colorCode(Green))
+print(colorFrom("red"))
+print(colorFrom("blue"))

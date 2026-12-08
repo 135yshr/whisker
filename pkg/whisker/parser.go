@@ -16,11 +16,13 @@ package whisker
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/desugar"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
 	"github.com/135yshr/whisker/pkg/parser"
@@ -892,6 +894,12 @@ func (p *Parser) parseTypeDecl() ast.Stmt {
 		stmt := p.parseStructBody(tok, nameTok.Literal)
 		if ks, ok := stmt.(*ast.KittyStmt); ok {
 			ks.TypeParams = typeParams
+			if ks.HasValues() {
+				p.checkValueNames(nameTok, ks.Name)
+			}
+			if len(typeParams) > 0 && ks.HasValues() {
+				p.errorf(nameTok.Pos, "%s is generic, and a generic sum cannot have variants that stand for values", ks.Name)
+			}
 		}
 		return stmt
 	case p.curWord("interface") && p.peekPastNewlines(1) == token.LBRACE:
@@ -960,6 +968,10 @@ func (p *Parser) parseVariants() []ast.KittyVariant {
 	for p.cur.Type != token.RBRACE && p.cur.Type != token.EOF {
 		vname := p.expect(token.IDENT)
 		v := ast.KittyVariant{Token: vname, Name: vname.Literal}
+		if p.cur.Type == token.ASSIGN {
+			p.advance()
+			v.Value = p.parseVariantValue()
+		}
 		if p.cur.Type == token.LPAREN {
 			p.advance()
 			p.skipNewlines()
@@ -987,7 +999,106 @@ func (p *Parser) parseVariants() []ast.KittyVariant {
 		}
 	}
 	p.expect(token.RBRACE)
+	p.numberVariants(variants)
 	return variants
+}
+
+// checkValueNames refuses a type whose generated functions would be taken for
+// tests: a function named for a type called Fuzz, Test, Prop or Example is a
+// fuzz target, a test, a property or an example (see dialect.HasPrefix), and
+// the test runner would call it.
+func (p *Parser) checkValueNames(nameTok token.Token, typeName string) {
+	code, from := desugar.ValueFuncs(typeName)
+	for _, fn := range []string{code, from} {
+		for _, prefix := range []string{dialect.Whisker.Prefixes.Test, dialect.Whisker.Prefixes.Prop, dialect.Whisker.Prefixes.Fuzz, dialect.Whisker.Prefixes.Output} {
+			if prefix != "" && dialect.HasPrefix(fn, prefix) {
+				p.errorf(nameTok.Pos, "%s stands for values, so it would be given %s, which reads as a test (%s…): name the type something else", typeName, fn, prefix)
+				return
+			}
+		}
+	}
+}
+
+// parseVariantValue reads what a variant stands for: an integer, which may be
+// negative, or a string.
+func (p *Parser) parseVariantValue() ast.Expr {
+	switch {
+	case p.cur.Type == token.INT:
+		return p.parseInt()
+	case p.cur.Type == token.STRING:
+		return p.parsePrefix()
+	case p.cur.Type == token.MINUS && p.peek().Type == token.INT:
+		minus := p.advance()
+		digits := p.advance()
+		// The sign and the digits are read together: -9223372036854775808 is
+		// an Int though 9223372036854775808 is not.
+		val, err := strconv.ParseInt("-"+digits.Literal, 10, 64)
+		if err != nil {
+			p.errorf(digits.Pos, "-%s overflows int", digits.Literal)
+		}
+		return &ast.IntLit{Token: minus, Value: val}
+	}
+	p.errorf(p.cur.Pos, "a variant stands for an Int or a String literal, not %s", describe(p.cur))
+	p.advance()
+	return nil
+}
+
+// numberVariants settles the values of a sum whose variants stand for any. A
+// variant written without one is the number after the one before it, and the
+// first is 0; a String has no next, so every variant of a sum of Strings says
+// its own. Two variants may not stand for the same value, or a value could not
+// be turned back into the variant it came from.
+func (p *Parser) numberVariants(vs []ast.KittyVariant) {
+	written := false
+	for _, v := range vs {
+		written = written || v.Value != nil
+	}
+	if !written {
+		return
+	}
+	var next int64
+	// pastLast is set after the largest Int: no variant follows it without a
+	// value of its own.
+	pastLast := false
+	seen := map[string]string{}
+	var kind string
+	for i := range vs {
+		v := &vs[i]
+		if len(v.Fields) > 0 {
+			p.errorf(v.Token.Pos, "%s carries fields, so it cannot stand for a value", v.Name)
+		}
+		if v.Value == nil {
+			if kind == "String" {
+				p.errorf(v.Token.Pos, "%s has no value: a String is not numbered, write %s = \"…\"", v.Name, v.Name)
+				continue
+			}
+			if pastLast {
+				p.errorf(v.Token.Pos, "%s has no value: the one before it is the largest Int, write %s = …", v.Name, v.Name)
+				continue
+			}
+			v.Value = &ast.IntLit{Token: v.Token, Value: next}
+			v.Implicit = true
+		}
+		var key, k string
+		switch lit := v.Value.(type) {
+		case *ast.IntLit:
+			key, k, next, pastLast = strconv.FormatInt(lit.Value, 10), "Int", lit.Value+1, lit.Value == math.MaxInt64
+		case *ast.StringLit:
+			key, k = strconv.Quote(lit.Value), "String"
+		default:
+			continue
+		}
+		if kind == "" {
+			kind = k
+		} else if kind != k {
+			p.errorf(v.Token.Pos, "%s stands for a %s, but the variants before it stand for a %s", v.Name, k, kind)
+			continue
+		}
+		if first, dup := seen[key]; dup {
+			p.errorf(v.Token.Pos, "%s and %s stand for the same value, %s", first, v.Name, key)
+		}
+		seen[key] = v.Name
+	}
 }
 
 // skipBraces reads a braced body and drops it, so that the error the parser
