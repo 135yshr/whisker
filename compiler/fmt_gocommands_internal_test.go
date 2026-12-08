@@ -141,15 +141,20 @@ func TestFmtRewritesFromModuleCacheWithoutNetwork(t *testing.T) {
 func TestBuildGoCommandsKeepTheirEnvironment(t *testing.T) {
 	t.Setenv("GOROOT", "/nowhere")
 	t.Setenv("GOPROXY", "https://proxy.example")
+	t.Setenv("GOTOOLCHAIN", "local") // as CI sets it
 	env := New(nil).goCommandEnv()
-	if !slices.Contains(env, "GOPROXY=https://proxy.example") {
-		t.Errorf("a build's go commands lost the user's environment: %q", env)
+	// What the user set reaches the go command as it was set, GOTOOLCHAIN too:
+	// nothing is added on top.
+	for _, want := range []string{"GOPROXY=https://proxy.example", "GOTOOLCHAIN=local"} {
+		if !slices.Contains(settled(env), want) {
+			t.Errorf("a build's go commands did not get %s: %q", want, env)
+		}
 	}
 	for _, kv := range env {
 		if strings.HasPrefix(kv, "GOROOT=") {
 			t.Errorf("a build's go commands were given GOROOT: %q", kv)
 		}
-		if kv == "GOTOOLCHAIN=local" || kv == "GOPROXY=off" {
+		if kv == "GOPROXY=off" || (strings.HasPrefix(kv, "GOFLAGS=") && strings.Contains(kv, "-mod=mod")) {
 			t.Errorf("a build's go commands were made offline: %q", kv)
 		}
 	}
