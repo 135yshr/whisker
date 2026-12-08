@@ -1,0 +1,28 @@
+// A sum whose variants stand for values has a code and a from function.
+type Level struct {
+  Debug
+  Info
+  Warn = 10
+  Error
+}
+
+type Color struct {
+  Red = "red"
+  Green = "green"
+}
+
+fn describe(n Int) String {
+  match levelFrom(n) {
+    Some(Error) => "an error",
+    Some(l) => "level " + toString(levelCode(l)),
+    None => "no level"
+  }
+}
+
+print(levelCode(Debug), levelCode(Info), levelCode(Warn), levelCode(Error))
+print(describe(1))
+print(describe(11))
+print(describe(7))
+print(colorCode(Green))
+print(colorFrom("red"))
+print(colorFrom("blue"))

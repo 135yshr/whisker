@@ -12,6 +12,8 @@
   file: match.wsk
 - name: Structs, sum types and record update
   file: types.wsk
+- name: Variants that stand for values
+  file: values.wsk
 - name: Tuples
   file: tuples.wsk
 - name: Functions and effects

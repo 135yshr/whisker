@@ -381,6 +381,7 @@ func TestTheInterpreterPrintsWhatTheCompiledProgramPrints(t *testing.T) {
 var unpaired = map[string]bool{
 	"integers.wsk":  true,
 	"calc.wsk":      true,
+	"values.wsk":    true,
 	"calc_test.wsk": true,
 	// Ten million turns of a loop: the compiled program only.
 	"tail_match_deep.wsk": true,

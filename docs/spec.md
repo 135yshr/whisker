@@ -2309,7 +2309,7 @@ AliasDecl     = "=" TypeExpr newline .
 NewTypeDecl   = TypeExpr newline .
 StructDecl    = "struct" "{" ( { Field [ "," ] newline } | { Variant [ "," ] newline } ) "}" .
 Field         = identifier TypeExpr .
-Variant       = identifier [ "(" [ VariantField { "," VariantField } ] ")" ] .
+Variant       = identifier [ "=" ( [ "-" ] integer | string ) | "(" [ VariantField { "," VariantField } ] ")" ] .
 VariantField  = identifier [ TypeExpr ] .
 ```
 
@@ -2388,6 +2388,50 @@ the same sum type are always comparable, and different variants are unequal. A
 variant's name shares the namespace of types. [Constructor
 patterns](#constructor-patterns) reach what a variant carries; a field may also
 be read with `.` when every variant has it.
+
+#### Sum types with values
+
+A variant may stand for an `Int` or a `String`, written after `=`. A sum type
+whose variants stand for values has two functions made for it, named after the
+type with its first letter in lower case:
+
+| Function | Type | |
+|----------|------|---|
+| `levelCode` | `fn(Level) Int` | the value a variant stands for; total |
+| `levelFrom` | `fn(Int) Option[Level]` | the variant a value stands for; `None` when none does |
+
+```whisker
+type Level struct {
+  Debug           // 0
+  Info            // 1
+  Warn = 10
+  Error           // 11
+}
+
+print(levelCode(Error))    // 11
+print(levelFrom(1))        // Some(Info)
+print(levelFrom(2))        // None
+
+type Color struct {
+  Red = "red"
+  Green = "green"
+}
+print(colorFrom("red"))    // Some(Red)
+```
+
+A variant written without a value is the number after the one before it, and
+the first is 0, so a list of names alone is numbered in the order written. A
+`String` has no next one: in a sum of strings every variant says its own. These
+are errors:
+
+- two variants that stand for the same value, which would leave `from` with two
+  answers;
+- a sum that mixes `Int` and `String` values, or whose variants carry fields;
+- a value that is not an integer or a string literal.
+
+Both functions are pure, and `levelFrom(levelCode(x))` is always `Some(x)`. The
+numbers are the order written, so inserting a variant in the middle renumbers
+the ones after it; write the value (`Warn = 10`) wherever it is stored or sent.
 
 ### No methods or interfaces
 
