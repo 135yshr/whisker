@@ -127,3 +127,19 @@ func TestCheckHelpIsWhiskersOwn(t *testing.T) {
 		t.Errorf("whisker help check:\n%s", got)
 	}
 }
+
+// With no files, check reads ./... too, so the subdirectory's contract is refused.
+func TestCheckWithoutArgumentsReadsSubdirectories(t *testing.T) {
+	needZ3(t)
+	prev := d
+	d = dialect.Whisker
+	defer func() { d = prev }()
+	dir := defaultScopeTree(t)
+	inWorkingDir(t, dir, func() {
+		var out, errs bytes.Buffer
+		code := runCheck(nil, &out, &errs)
+		if code != 1 || !strings.Contains(out.String(), "counterexample: broken") || !strings.Contains(errs.String(), "check refused") {
+			t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
+		}
+	})
+}

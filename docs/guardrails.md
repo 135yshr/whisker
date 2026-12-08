@@ -265,9 +265,9 @@ person rather than merged.
   fails the check.
 - **Integer overflow is not yet a side condition.** Integers wrap around in the
   solver, so a proof holds for the inputs where nothing overflows.
-- **With no arguments, only the current directory is read.** `verify` and
-  `check` look at the `.wsk` files in the directory they run in. Pass `./...` to
-  include subdirectories.
+- **With no arguments, subdirectories are read too.** `verify` and `check` read
+  `./...`, the `.wsk` files of the directory they run in and of every
+  subdirectory. Pass `.` to read only the current directory.
 
 ## Setting it up
 

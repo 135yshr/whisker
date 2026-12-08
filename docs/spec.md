@@ -1584,7 +1584,7 @@ Three tools use contracts:
 
 #### Verify
 
-`whisker verify <files...>` hands each pure function that has a contract to the
+`whisker verify [files...]` hands each pure function that has a contract to the
 [z3](https://github.com/Z3Prover/z3) solver, which must be on the `PATH`, and
 asks whether some input satisfies every `requires` and still breaks an
 `ensures`. Integers are 64-bit vectors that wrap around on overflow, where the
@@ -1667,12 +1667,12 @@ counterexample: abs (x = -9223372036854775808)
 since `-x` of the smallest `Int` is not an `Int` (the solver wraps it; the
 program stops with a defect). A file with no function to verify says so and
 exits 0. Without `-strict` the functions to verify are the pure ones that have a
-contract; with it, every pure function is one. Without `z3` on the `PATH` the
+contract; with it, every pure function is one. With no files, `verify` reads `./...`: the `.wsk` files of the current directory and of every subdirectory. `verify .` reads only the current directory. Without `z3` on the `PATH` the
 command says how to install it and exits 1.
 
 `-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions it makes and for the `requires` of the functions it calls, so a division by a value that may be zero is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing, so a file that cannot be translated still exits 0, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
 
-`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. It exits 1 when it reports anything. `whisker check [-since <rev>] [-timeout d] [files]` runs `verify -strict` and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
+`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. It exits 1 when it reports anything. `whisker check [-since <rev>] [-timeout d] [files]` runs `verify -strict` and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no files, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ### Returning a Value
 

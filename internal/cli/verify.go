@@ -79,6 +79,10 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	// With no files, verify reads ./... : subdirectories are not left out of a gate.
+	if len(patterns) == 0 {
+		patterns = []string{"./..."}
+	}
 	files, err := resolveLintPaths(patterns)
 	if err != nil {
 		report(stderr, err)
