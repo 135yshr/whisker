@@ -153,7 +153,7 @@ func stringValue(v sexp) (string, bool) {
 		}
 		s, ok := stringValue(args[0])
 		n, err := strconv.Atoi(args[1].atom)
-		if !ok || err != nil || n < 0 || (len(s) > 0 && n > maxShownString/len(s)) {
+		if !ok || err != nil || n < 0 || (s != "" && n > maxShownString/len(s)) {
 			return "", false
 		}
 		return strings.Repeat(s, n), true
