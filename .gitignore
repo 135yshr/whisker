@@ -6,6 +6,7 @@ resources/_gen/
 content/doc/spec.md
 content/doc/reference.md
 content/doc/stdlib.md
+content/doc/guardrails.md
 static/playground/
 
 # Built by make build and make cover.

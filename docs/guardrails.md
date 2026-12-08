@@ -1,0 +1,328 @@
+# Guardrails
+
+Whisker can serve as a guardrail in two places:
+
+- **Code an AI writes.** A person reviews only the declarations of a change, and
+  the machine refuses everything it cannot show to be sound.
+- **Actions an AI agent takes.** An agent's writes go through a pure function
+  whose contract is proved for every input, so a write the rules do not allow
+  is never made.
+
+Both rest on the same tools: contracts (`requires` and `ensures`), pure
+functions, and `whisker check`.
+
+## Reviewing code an AI writes
+
+### The idea
+
+A person reviews only the declarations:
+
+- which functions are pure, meaning they are not `effect fn`. A pure function
+  computes a value and does nothing else;
+- each function's contract: the `requires` clauses it asks of its callers and
+  the `ensures` clauses it promises about its result;
+- the Go packages the program imports with `import go`, which is how it reaches
+  anything outside itself.
+
+The machine checks the rest, the bodies included. It is fail-closed: it accepts
+a change only when it can show the change is sound, and it refuses what it
+cannot show. A check that cannot reach a decision is a failure, not a pass.
+
+### The commands
+
+| Command | What it checks | Refuses |
+|---|---|---|
+| `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample; a function z3 could not decide; a function with a contract that cannot be translated, so it is not proved; a pure function that calls a value of unknown type or a method of a Go value |
+| `whisker guard -since <rev> [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a pure function made `effect fn`; a function with a contract removed or renamed; a Go import added |
+| `whisker check [-since <rev>] [-timeout d] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files. Both always run, so every problem is shown. | whatever either of the two refuses; the exit status is 1 |
+
+`verify` needs [z3](https://github.com/Z3Prover/z3) on the `PATH`. Without it,
+`verify` and `check` fail and say how to install it.
+
+### An example
+
+Save this as `abs.wsk` and commit it:
+
+```whisker
+fn abs(x Int) Int
+  requires x > -9223372036854775807
+  ensures result >= 0
+{
+  if x < 0 { 0 - x } else { x }
+}
+```
+
+```text
+$ whisker check abs.wsk
+proved: abs
+All checks passed
+```
+
+The proof says the body meets the `ensures` for every input the `requires`
+allows. It does not say the contract is the right one. Whether `result >= 0` is
+the promise you want is for the reviewer to decide.
+
+Without the `requires` line the proof fails, because negating the smallest
+`Int` does not give an `Int`:
+
+```text
+$ whisker check abs.wsk
+counterexample: abs (x = -9223372036854775808)
+  breaks: ensures result >= 0
+error: check refused this change
+```
+
+Now suppose a change removes the `ensures` line instead:
+
+```text
+$ whisker check -since HEAD abs.wsk
+proved: abs
+abs.wsk: abs: ensures removed or changed: result >= 0
+error: guard found declarations that were loosened since HEAD, a person should review them
+error: check refused this change
+```
+
+`verify` passes, because a function with no `ensures` has nothing left to
+break. `guard` is what catches the removal. The same check refuses a pure
+function made effectful (`abs.wsk: abs: was pure, now effect`) and a Go import
+added (`abs.wsk: go import added: "os"`).
+
+### What a review reads
+
+For a change, a person reads:
+
+1. the `guard` lines. Each one is a loosening and needs a reason;
+2. the `fn` lines of new or changed functions, to see whether they are `effect fn`;
+3. the `requires` and `ensures` clauses of new or changed functions, to see
+   whether they are the promises wanted;
+4. the `import go` lines.
+
+## Gating what an agent does
+
+An agent that talks to customers and writes to a database can be wrong about the
+rules, and wrong differently on each try. The rules should not depend on it.
+Split the work:
+
+- **The facts** come from the database and the conversation. An `effect fn`
+  reads them.
+- **The rules** are pure functions. Each says exactly what it answers in an
+  `ensures result == …` clause.
+- **The gate** is a pure function that decides whether a write is allowed. Its
+  `ensures` clauses are the policy, written so a person can read them.
+  `whisker verify` proves them for every input, once, when the code is checked.
+- **The write** is an `effect fn` that writes only when the gate allows it, and
+  otherwise answers with what is missing. It is the only tool the agent is
+  given, so the agent's judgement decides what to ask for, never what is done.
+
+### An example
+
+A referral is approved only for a customer whose identity is verified, and no
+customer may have more than two referrals in seven days. Dates are day numbers,
+and `-1` stands for no referral.
+
+```whisker
+// The rules: pure functions, each with a contract that says exactly what it answers.
+
+// Whether day d is one of the seven days that end today.
+fn inWindow(d Int, today Int) Bool
+  requires today >= 7
+  ensures result == (d >= 0 && d <= today && d > today - 7)
+{
+  d >= 0 && d <= today && d > today - 7
+}
+
+// Whether the customer's two newest referrals both fall in the last seven days.
+fn limitReached(newest Int, second Int, today Int) Bool
+  requires today >= 7
+  ensures result == (inWindow(newest, today) && inWindow(second, today))
+{
+  inWindow(newest, today) && inWindow(second, today)
+}
+
+// The gate. Its ensures clauses are the policy a person reviews.
+fn canApprove(verified Bool, newest Int, second Int, today Int) Bool
+  requires today >= 7
+  ensures !result || verified
+  ensures !result || !limitReached(newest, second, today)
+{
+  verified && !limitReached(newest, second, today)
+}
+
+// What the agent is told is missing when the gate says no.
+fn missingFacts(verified Bool, newest Int, second Int, today Int) List[String] {
+  a := if verified { [] } else { ["the customer's identity is not verified"] }
+  if limitReached(newest, second, today) { append(a, "two referrals in the last 7 days already") } else { a }
+}
+
+// The only way to write: the tool the agent is given.
+effect fn approveReferral(verified Bool, newest Int, second Int, today Int) Result[String, List[String]] {
+  if canApprove(verified, newest, second, today) {
+    print("write: referral approved")
+    Ok("approved")
+  } else {
+    Err(missingFacts(verified, newest, second, today))
+  }
+}
+
+print(approveReferral(true, 100, 98, 101))
+print(approveReferral(true, 100, 90, 101))
+print(approveReferral(false, -1, -1, 101))
+```
+
+```text
+$ whisker run referral.wsk
+Err([two referrals in the last 7 days already])
+write: referral approved
+Ok(approved)
+Err([the customer's identity is not verified])
+
+$ whisker check referral.wsk
+proved: inWindow
+proved: limitReached
+proved: canApprove
+skipped: missingFacts (its result: a list whose elements are not supported: the type string is not supported (only integers, unsigned integers, bools, lists and tuples of them are))
+All checks passed
+```
+
+`missingFacts` has no contract, so a skip does not fail the check: it only
+shapes the message the agent gets back. Break the gate, say by writing `||` for
+`&&`, and the check refuses it with an input that gets a write through:
+
+```text
+counterexample: canApprove (verified = false, newest = 0, second = 954612765477403648, today = 954612765477403648)
+  breaks: ensures !result || verified
+error: check refused this change
+```
+
+Run `whisker check -since` on the gate in CI too (see [Setting it up](#setting-it-up)),
+so that a change that removes or rewrites a clause of the policy is shown to a
+person rather than merged.
+
+### Writing rules the solver can prove
+
+- **Give each rule an exact contract.** A call is replaced by the callee's
+  contract, not its body, so a caller knows of a callee's result only what its
+  `ensures` says. `ensures result == …` says all of it.
+- **Bound a count by the length of the list.** A count over a list proves
+  `result >= 0` only when it also promises `result <= len(dates)`; without that
+  bound, the solver's `+ 1` on a count it knows nothing more about can wrap
+  around, and `verify` reports a counterexample:
+
+  ```whisker
+  fn countRecent(dates List[Int], today Int) Int
+    ensures result >= 0
+    ensures result <= len(dates)
+  {
+    match dates {
+      [] => 0
+      [d, ..rest] => countRecent(rest, today) + (if d <= today && d > today - 7 { 1 } else { 0 })
+    }
+  }
+  ```
+
+- **Keep strings out of the rules.** A string is outside what `verify`
+  translates. Turn text into numbers and bools where the facts are read, and
+  keep the strings to the messages.
+
+### What the proof does not cover
+
+- **Reading the facts.** That the database query returns the two newest
+  referrals, or that the agent understood the customer, is outside the proof.
+  Test it as you would any other code that reaches the world.
+- **Whether the policy is the right one.** The proof says the gate keeps its
+  `ensures`. A person decides whether those clauses are the rules wanted.
+
+## What it does not catch yet
+
+- **A function without a contract has no result proved.** Under `-strict` its
+  divisions and the `requires` of the functions it calls are proved, but nothing
+  is shown about its result, since there is no `ensures`. If it is outside what
+  can be translated, it is reported as skipped and does not fail the check.
+  A function that calls it is not proved, though: it rests on code that was not
+  checked, so it is reported as unknown and fails.
+- **`guard` compares clauses as text.** A rewritten clause is reported whether
+  it is stronger or weaker, because the tool cannot tell them apart. A person
+  decides on each line, so some reports are harmless.
+- **`verify` skips what it cannot translate:** recursion other than on the rest
+  of a list, floats, strings, lists of tuples and dicts. Without `-strict`, a
+  skip leaves the exit status alone. With `-strict`, which `check` uses, a skipped
+  function with a contract is a failure, so a file with one does not pass; a
+  skipped function with no contract is only reported. For those functions,
+  `whisker export lean` writes the function out for a proof in Lean.
+- **A counterexample may be unknown.** When an input breaks a contract only
+  through what a callee promises, `verify` solves again with the input fixed and
+  the callee's body in place of its contract, and reports a counterexample when
+  the contract still breaks. A callee that is recursive, or that cannot be
+  translated, cannot be put in place, and the answer stays unknown. Unknown
+  fails the check.
+- **Integer overflow is not yet a side condition.** Integers wrap around in the
+  solver, so a proof holds for the inputs where nothing overflows.
+- **With no arguments, only the current directory is read.** `verify` and
+  `check` look at the `.wsk` files in the directory they run in. Pass `./...` to
+  include subdirectories.
+
+## Setting it up
+
+Install `whisker` with Homebrew (`brew install 135yshr/tap/whisker`) or with
+`go install github.com/135yshr/whisker-site/cmd/whisker@latest`, and z3 with
+your package manager (`brew install z3`, `apt-get install z3`).
+
+### In CI
+
+Run `check` on each pull request, comparing with the base branch. The job needs
+the history, so `fetch-depth` must be `0`:
+
+```yaml
+name: guardrails
+on: pull_request
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27"
+      - name: Install z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Install whisker
+        run: go install github.com/135yshr/whisker-site/cmd/whisker@latest
+      - name: Check
+        run: whisker check -since origin/main ./...
+```
+
+To pin a version, write it in place of `latest` (`@v0.64.0`). The translation
+of `if` values, `len` and the second solve of a counterexample that rests on a
+callee are in v0.64.0 and later.
+
+### As an agent hook
+
+In `.claude/settings.json`, run `check` when the agent stops. It compares the
+working tree with `HEAD`, so changes not yet committed are checked too:
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "whisker check -since HEAD ./... || exit 2"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`|| exit 2` turns a refusal into status 2, which Claude Code passes back to the
+agent as the reason to continue. Without it, the refusal only shows the person.
+
+`whisker` must be on the `PATH` where the hook runs. Add the hook only to a
+project that has `.wsk` files: with none under the directory, `check` refuses
+(`error: No .wsk files found`), and the agent cannot finish.

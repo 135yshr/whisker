@@ -15,7 +15,7 @@
     {{- else -}}
       {{- $dest = printf "%s/blob/main/docs/%s.md%s" site.Params.meowRepo $name $frag -}}
     {{- end -}}
-  {{- else if in (slice "spec" "stdlib" "reference") $name -}}
+  {{- else if in (slice "spec" "stdlib" "reference" "guardrails") $name -}}
     {{- $dest = printf "%s%s" (printf "doc/%s/" $name | relURL) $frag -}}
   {{- else -}}
     {{- $dest = printf "%s/blob/%s/docs/%s.md%s" site.Params.githubRepo $ref $name $frag -}}
