@@ -1,3 +1,34 @@
+# [v0.73.0](https://github.com/135yshr/whisker-site/compare/v0.72.0...v0.73.0) (2026-12-08)
+
+## ✨ New Features
+- [`7d85289`](https://github.com/135yshr/whisker-site/commit/7d85289)  feat: verify translates list indexing xs[i] (#59) (Issues: [`#59`](https://github.com/135yshr/whisker-site/issues/59) [`#38`](https://github.com/135yshr/whisker-site/issues/38))
+
+# [v0.72.0](https://github.com/135yshr/whisker-site/compare/v0.71.1...v0.72.0) (2026-12-08)
+
+## ✨ New Features
+- [`24c1a88`](https://github.com/135yshr/whisker-site/commit/24c1a88)  feat: guard follows a renamed function (#68) (Issues: [`#68`](https://github.com/135yshr/whisker-site/issues/68) [`#46`](https://github.com/135yshr/whisker-site/issues/46))
+
+# [v0.71.1](https://github.com/135yshr/whisker-site/compare/v0.71.0...v0.71.1) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`3165677`](https://github.com/135yshr/whisker-site/commit/3165677)  fix: confirm counterexamples through recursive callees (#62) (Issues: [`#62`](https://github.com/135yshr/whisker-site/issues/62) [`#41`](https://github.com/135yshr/whisker-site/issues/41))
+
+# [v0.71.0](https://github.com/135yshr/whisker-site/compare/v0.70.0...v0.71.0) (2026-12-08)
+
+## ✨ New Features
+- [`bacf659`](https://github.com/135yshr/whisker-site/commit/bacf659)  feat: guard tells a tightened contract from a loosened one (#63) (Issues: [`#63`](https://github.com/135yshr/whisker-site/issues/63) [`#45`](https://github.com/135yshr/whisker-site/issues/45))
+- [`9ff1335`](https://github.com/135yshr/whisker-site/commit/9ff1335)  feat: verify が struct と sum 型、Option と Result の契約も証明できるようにする (#56) (Issues: [`#56`](https://github.com/135yshr/whisker-site/issues/56) [`#31`](https://github.com/135yshr/whisker-site/issues/31))
+
+# [v0.70.0](https://github.com/135yshr/whisker-site/compare/v0.69.0...v0.70.0) (2026-12-08)
+
+## ✨ New Features
+- [`1f746e7`](https://github.com/135yshr/whisker-site/commit/1f746e7)  feat: verify reads top-level constants in contracts and bodies (#58) (Issues: [`#58`](https://github.com/135yshr/whisker-site/issues/58) [`#34`](https://github.com/135yshr/whisker-site/issues/34))
+
+# [v0.69.0](https://github.com/135yshr/whisker-site/compare/v0.68.0...v0.69.0) (2026-12-08)
+
+## ✨ New Features
+- [`4831bb9`](https://github.com/135yshr/whisker-site/commit/4831bb9)  feat: verify proves recursion on a decreasing integer (#57) (Issues: [`#57`](https://github.com/135yshr/whisker-site/issues/57) [`#36`](https://github.com/135yshr/whisker-site/issues/36) [`#35`](https://github.com/135yshr/whisker-site/issues/35))
+
 # [v0.68.0](https://github.com/135yshr/whisker-site/compare/v0.67.0...v0.68.0) (2026-12-08)
 
 ## ✨ New Features

@@ -33,7 +33,7 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 | Command | What it checks | Refuses |
 |---|---|---|
 | `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample; a function z3 could not decide; a function with a contract that cannot be translated, so it is not proved; a pure function that calls a value of unknown type or a method of a Go value |
-| `whisker guard -since <rev> [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a pure function made `effect fn`; a function with a contract removed or renamed; a Go import added |
+| `whisker guard -since <rev> [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a pure function made `effect fn`; a function with a contract removed (a rename that keeps the contract is information, see below); a Go import added |
 | `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files. Both always run, so every problem is shown. With no files, it refuses once, or passes with `-allow-empty`. | whatever either of the two refuses; no files (unless `-allow-empty`); the exit status is 1 |
 
 `verify` needs [z3](https://github.com/Z3Prover/z3) on the `PATH`. Without it,
@@ -91,7 +91,9 @@ added (`abs.wsk: go import added: "os"`).
 
 For a change, a person reads:
 
-1. the `guard` lines. Each one is a loosening and needs a reason;
+1. the `guard` lines. Each one is a loosening and needs a reason. A `contract
+   tightened` line is information: it was proved that the new contract asks no
+   more and promises no less. So is a `renamed to` line;
 2. the `fn` lines of new or changed functions, to see whether they are `effect fn`;
 3. the `requires` and `ensures` clauses of new or changed functions, to see
    whether they are the promises wanted;
@@ -188,7 +190,7 @@ $ whisker check referral.wsk
 proved: inWindow
 proved: limitReached
 proved: canApprove
-skipped: missingFacts (its result: a list whose elements are not supported: the type String is not supported (only integers, unsigned integers, bools, lists and tuples of them are))
+skipped: missingFacts (its result: a list whose elements are not supported: the type String is not supported (only integers, unsigned integers, bools, lists, tuples, structs and sum types of them are))
 All checks passed
 ```
 
@@ -249,9 +251,26 @@ person rather than merged.
   can be translated, it is reported as skipped and does not fail the check.
   A function that calls it is not proved, though: it rests on code that was not
   checked, so it is reported as unknown and fails.
-- **`guard` compares clauses as text.** A rewritten clause is reported whether
-  it is stronger or weaker, because the tool cannot tell them apart. A person
+- **`guard` tells a tighter contract from a looser one only for simple
+  clauses.** When a function's clauses changed and z3 is installed, `guard`
+  asks it whether the new `requires` is implied by the old (it asks no more of
+  callers) and whether the old `requires` with the new `ensures` implies the old
+  `ensures` (it promises no less). When both are proved, it prints
+  `a.wsk: clamp: contract tightened: ...`, which does not fail the check. When
+  either is not proved, or a clause calls a function, divides, does arithmetic
+  whose overflow is an obligation, or uses a type `verify` does not translate,
+  or the parameters changed, or z3 is missing, the clauses are compared as text
+  and a rewritten clause is reported whether it is stronger or weaker. A person
   decides on each line, so some reports are harmless.
+- **`guard` follows a rename only when it is unambiguous.** When a function with
+  a contract is gone and exactly one function that did not exist before, in the
+  same file, has the same parameters (names and types, in order), result and
+  `effect` marker, and either the same clauses as text or a contract proved no
+  looser as above, `guard` prints `a.wsk: clamp: renamed to clampLow`, which does
+  not fail the check. If that function's contract is looser it is reported as
+  `renamed to clampLow, and its contract was loosened`. When several new
+  functions match, or none does, or a function inside another is renamed, the
+  report is `removed, it had a contract`.
 - **`verify` skips what it cannot translate:** recursion other than on the rest
   of a list, floats, strings, lists of tuples and dicts. Without `-strict`, a
   skip leaves the exit status alone. With `-strict`, which `check` uses, a skipped

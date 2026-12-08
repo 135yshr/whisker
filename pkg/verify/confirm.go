@@ -18,17 +18,17 @@ import (
 // function's own met before the obligation, are taken to hold on the path, since a run that broke one would
 // have stopped there and never reached the obligation. When that question is
 // satisfiable the counterexample is real. When it is not, or the solver does
-// not decide, or a callee cannot be expanded (it calls itself, its body is
-// outside what is translated, or expanding it comes back to a function being
-// expanded), nothing is confirmed.
+// not decide, or a callee cannot be expanded (it calls itself more often than
+// the input is long, its body is outside what is translated, or expanding it
+// comes back to a function being expanded), nothing is confirmed.
 //
 // A clause of the function's own contract, a requires of a callee, and a
 // divisor or an overflow of the function's own are confirmed.
 func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, timeout time.Duration) bool {
-	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor" && o.Kind != "overflow") {
+	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor" && o.Kind != "index" && o.Kind != "overflow") {
 		return false
 	}
-	x, err := translateFunc(v.prog, v.info, v.fn, true, v.dialect)
+	x, err := translateUnfolding(v.prog, v.info, v.fn, true, unfoldFor(model, v.Params), v.dialect)
 	if err != nil || len(x.Params) != len(v.Params) {
 		return false
 	}
@@ -49,6 +49,37 @@ func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, t
 		}
 	}
 	return false
+}
+
+// maxUnfold caps how many times a recursive callee is opened inside itself.
+const maxUnfold = 64
+
+// unfoldFor is how many times a recursive callee is opened inside itself for
+// the input the model gave: the most elements any parameter holds, and one more
+// for the call that meets the end. A callee that recurses deeper than that on
+// the input is cut, and the answer stays unknown.
+func unfoldFor(model map[string]sexp, params []Param) int {
+	n := 0
+	for _, p := range params {
+		n = max(n, elements(valueOf(model, p)))
+	}
+	return min(n+1, maxUnfold)
+}
+
+// elements is the number of list constructors in a value, an upper bound of
+// the length of any list in it.
+func elements(e sexp) int {
+	if e.isAtom() {
+		return 0
+	}
+	n := 0
+	if len(e.list) == 3 && e.list[0].isAtom() && strings.HasPrefix(e.list[0].atom, "cons_") {
+		n = 1
+	}
+	for _, el := range e.list {
+		n += elements(el)
+	}
+	return n
 }
 
 // render writes an S-expression of the solver's as a term of a script.
