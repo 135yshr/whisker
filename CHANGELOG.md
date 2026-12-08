@@ -1,3 +1,8 @@
+# [v0.78.1](https://github.com/135yshr/whisker-site/compare/v0.78.0...v0.78.1) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`f286fc3`](https://github.com/135yshr/whisker-site/commit/f286fc3)  fix: verify shows a string the solver writes as an expression (#70) (Issues: [`#70`](https://github.com/135yshr/whisker-site/issues/70))
+
 # [v0.78.0](https://github.com/135yshr/whisker-site/compare/v0.77.1...v0.78.0) (2026-12-08)
 
 ## ✨ New Features
