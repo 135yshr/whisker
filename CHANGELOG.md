@@ -1,3 +1,5 @@
+# [v0.83.4](https://github.com/135yshr/whisker/compare/v0.83.3...v0.83.4) (2026-12-08)
+
 # [v0.83.3](https://github.com/135yshr/whisker/compare/v0.83.2...v0.83.3) (2026-12-08)
 
 # [v0.83.2](https://github.com/135yshr/whisker-site/compare/v0.83.1...v0.83.2) (2026-12-08)
