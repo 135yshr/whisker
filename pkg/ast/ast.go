@@ -825,12 +825,6 @@ type KittyVariant struct {
 	Implicit bool
 }
 
-// HasValues reports whether the variants of a sum kitty stand for values, so
-// that it has a code and a from function (see desugar.Values).
-func (n *KittyStmt) HasValues() bool {
-	return len(n.Variants) > 0 && n.Variants[0].Value != nil
-}
-
 // KittyStmt represents a kitty definition: a struct (kitty Cat { name: string })
 // or, when it lists variants instead of fields, a sum type
 // (kitty Option { Some(value), None }).
@@ -852,6 +846,12 @@ type KittyStmt struct {
 	// ValuesDone is set once the functions for the values of the variants have
 	// been added to the program (see desugar.Values).
 	ValuesDone bool
+}
+
+// HasValues reports whether the variants of a sum kitty stand for values, so
+// that it has a code and a from function (see desugar.Values).
+func (n *KittyStmt) HasValues() bool {
+	return len(n.Variants) > 0 && n.Variants[0].Value != nil
 }
 
 // IsSum reports whether the kitty is a sum type, one of several variants.
