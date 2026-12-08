@@ -1,3 +1,8 @@
+# [v0.79.0](https://github.com/135yshr/whisker-site/compare/v0.78.1...v0.79.0) (2026-12-08)
+
+## ✨ New Features
+- [`efe8891`](https://github.com/135yshr/whisker-site/commit/efe8891)  feat: verify proves contracts over Float values (#64) (Issues: [`#64`](https://github.com/135yshr/whisker-site/issues/64) [`#28`](https://github.com/135yshr/whisker-site/issues/28))
+
 # [v0.78.1](https://github.com/135yshr/whisker-site/compare/v0.78.0...v0.78.1) (2026-12-08)
 
 ## 🐛 Bug Fixes
