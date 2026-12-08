@@ -143,3 +143,60 @@ func TestCheckWithoutArgumentsReadsSubdirectories(t *testing.T) {
 		}
 	})
 }
+
+// With no files and .wsk files only in a subdirectory, check reads them: an
+// empty current directory is not "no files".
+func TestCheckWithoutArgumentsFindsFilesOnlyInASubdirectory(t *testing.T) {
+	needZ3(t)
+	prev := d
+	d = dialect.Whisker
+	defer func() { d = prev }()
+	dir := t.TempDir()
+	writeGuardFile(t, dir, "sub/b.wsk", "fn broken(x Int) Int\n  ensures result >= 0\n{\n  if x < 0 { 0 - x } else { x }\n}\n")
+	inWorkingDir(t, dir, func() {
+		var out, errs bytes.Buffer
+		code := runCheck(nil, &out, &errs)
+		if code != 1 || !strings.Contains(out.String(), "counterexample: broken") || strings.Contains(errs.String(), "No .wsk files found") {
+			t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
+		}
+	})
+}
+
+// With no .wsk file under the directory, check refuses, and says so once, even
+// with -since, which runs guard as well.
+func TestCheckWithNoFilesRefusesOnce(t *testing.T) {
+	dir := guardRepo(t, map[string]string{"README.md": "no whisker here\n"})
+	out, errs, code := checkIn(t, dialect.Whisker, "-since", "HEAD", dir+"/...")
+	if code != 1 || out != "" || strings.Count(errs, "No .wsk files found") != 1 || !strings.Contains(errs, "check refused") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// With -allow-empty, no files is a pass with a note on stdout.
+func TestCheckAllowEmptyPassesWithNoFiles(t *testing.T) {
+	dir := t.TempDir()
+	out, errs, code := checkIn(t, dialect.Whisker, "-allow-empty", dir+"/...")
+	if code != 0 || !strings.Contains(out, "No .wsk files found; nothing to check") || strings.Contains(out, "nya~") || errs != "" {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// The note names the dialect's own extension and voice.
+func TestCheckAllowEmptyNoteIsMeows(t *testing.T) {
+	dir := t.TempDir()
+	out, _, code := checkIn(t, dialect.Meow, "-allow-empty", dir+"/...")
+	if code != 0 || !strings.Contains(out, "No .nyan files found; nothing to check, nya~") {
+		t.Errorf("code %d\nstdout:\n%s", code, out)
+	}
+}
+
+// -allow-empty changes nothing when there are files: the checks run as before.
+func TestCheckAllowEmptyWithFilesRunsTheChecks(t *testing.T) {
+	needZ3(t)
+	path := filepath.Join(t.TempDir(), "f.wsk")
+	writeGuardFile(t, filepath.Dir(path), "f.wsk", checkCleanWhisker)
+	out, errs, code := checkIn(t, dialect.Whisker, "-allow-empty", path)
+	if code != 0 || !strings.Contains(out, "proved: abs") || !strings.Contains(out, "All checks passed") || strings.Contains(out, "nothing to check") || errs != "" {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}

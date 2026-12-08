@@ -879,7 +879,7 @@ Examples:
   meow guard -since main ./...
   meow guard -since=v1.2.0 abs.nyan`,
 
-		"check": `Usage: meow check [-since <rev>] [-timeout <duration>] [files/patterns...]
+		"check": `Usage: meow check [-since <rev>] [-timeout <duration>] [-allow-empty] [files/patterns...]
 
 The one gate to put in CI or an agent hook. It runs two steps on the same files,
 and always runs both, so every problem is shown and not only the first:
@@ -892,18 +892,22 @@ and always runs both, so every problem is shown and not only the first:
 
 With no files, verify reads ./... (the current directory and its subdirectories),
 and guard compares the .nyan files changed since the revision (see meow guard).
-The exit status is 1 if either step failed, and 0 if both passed.
-The last line says which: "All checks passed" or "check refused this change".
+The exit status is 1 if either step failed, and 0 if both passed. The last line
+says which: "All checks passed" or "check refused this change". With no files
+at all, check refuses and says so once; -allow-empty makes that a pass.
 
 Flags:
   -since <rev>           Also run guard against this git revision; -since=<rev> works too
   -timeout <duration>    Time given to z3 for each obligation (default: 10s);
                          -timeout=<duration> works too
+  -allow-empty           Pass, with a note, when there are no files (for an agent hook
+                         in a project without .nyan files)
 
 Examples:
   meow check ./...
   meow check -since main ./...
-  meow check -since=HEAD abs.nyan`,
+  meow check -since=HEAD abs.nyan
+  meow check -allow-empty -since HEAD ./...`,
 
 		"lint": `Usage: meow lint [files/patterns...]
 
