@@ -1648,8 +1648,28 @@ as the checker made sure, and needs no `_` arm. A function may call itself on
 the rest a list pattern took at least one element off one of its parameters
 (`[x, ..rest] => larger(x, max0(rest))`), passed in that parameter's place: the
 call is replaced by the function's own contract, as a call of another function
-is, which is a proof by induction on the length of the list. Any other
-recursion is out of scope, and so is a list of tuples.
+is, which is a proof by induction on the length of the list.
+
+A function may also call itself on a smaller integer. A `requires` clause (or a
+conjunct of one, joined by `&&`) of the form `n >= c`, `n > c`, `c <= n` or
+`c < n` with a literal `c` is the lower bound of the `Int` parameter `n`; an
+unsigned parameter is bounded by 0 with no clause. The first self-call whose
+argument for such a parameter is not the parameter itself chooses it as the
+measure of the whole function. At each self-call there is one more obligation,
+`the call f(n - 1) decreases n and stays >= 0`: on the path to the call the
+argument `a'` satisfies `bound <= a' < n`, as signed (or unsigned) bit vectors,
+which z3 proves rather than the source being read. That `n - bound` is a
+natural number that falls at every call is what makes it an induction, and the
+bound on the vector is what rules out a subtraction that wraps. The call is then
+replaced by the function's own contract, as for a list; what the function
+requires is proved at the call as for any call. So `if n == 0 { true } else {
+f(n - 1) }` under `requires n >= 0` is proved. A call that does not decrease
+the measure, or can go below its bound, fails the obligation and the function is
+disproved or `unknown`, never proved. A function recurses on a list or on an
+integer, not both, and a call in a contract is not accepted. Any other
+recursion is out of scope, and so is a list of tuples. A product such as
+`n * fact(n - 1)` is a multiplication like any other: it must be proved not to
+overflow, which a contract that bounds neither `n` nor the result cannot do.
 
 A pipe is another spelling of a call and is translated as one: `x |> f` is
 `f(x)` and `a |> f(b, c)` is `f(a, b, c)`, the value on the left taking the first
@@ -1682,7 +1702,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list, a float, a string, a list of tuples or a dict | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a string, a list of tuples or a dict | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 
