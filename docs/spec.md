@@ -1664,7 +1664,7 @@ notice a constant used in a clause being given another value.
 A tuple is its elements, one solver symbol each, so tuple values, tuple
 bindings (`(a, b) := p`) and tuple patterns are translated, and a
 counterexample shows a tuple parameter whole, as `p = (0, true)`. A `List` of
-integers, bools or lists of them is a list datatype, built from an empty list
+integers, bools, strings or lists of them is a list datatype, built from an empty list
 and a constructor that puts an element in front: a list pattern tests which
 built it and names what it takes off, a list literal is built from them, and
 two lists compare with `==` and `!=`. A counterexample shows a list as
@@ -1714,6 +1714,16 @@ either way, as an argument is. A counterexample shows a struct as
 `r = Err(true)`, `o = None`. A type that contains itself (a tree, a linked list)
 and a field of a type that is not translated are out of scope, and the reason
 names the type and the field. No other builtin is translated.
+
+A `String` is the solver's `String` sort, so a string parameter, result, local,
+literal, `==`, `!=`, `+` (concatenation) and a `match` on string literals are
+translated, and a counterexample shows a string quoted, as `status = "ab"`. A
+program's strings are bytes and the solver's are characters, which agree on
+text that is valid UTF-8: equality and concatenation mean the same, and a
+proof is about such text, with characters up to U+2FFFF. A string literal that
+is not valid UTF-8 or has a larger character is refused. `len` of a string is
+not translated, since it counts bytes and the solver counts characters. The
+checker allows no ordering (`<`) on strings, so none is translated.
 
 A list may hold tuples (`List[(Int, Int)]`): the tuple is a datatype of its
 own inside the list, one field per element, and a list pattern takes it apart
@@ -1771,7 +1781,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a string, a dict, a recursive type, or a struct or sum type with a field of one of those | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 
