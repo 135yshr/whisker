@@ -1,3 +1,8 @@
+# [v0.81.2](https://github.com/135yshr/whisker-site/compare/v0.81.1...v0.81.2) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`a7b2b80`](https://github.com/135yshr/whisker-site/commit/a7b2b80)  fix: read piped constructors and annotated None, and build each datatype once in verify (#74) (Issues: [`#74`](https://github.com/135yshr/whisker-site/issues/74) [`#56`](https://github.com/135yshr/whisker-site/issues/56))
+
 # [v0.81.1](https://github.com/135yshr/whisker-site/compare/v0.81.0...v0.81.1) (2026-12-08)
 
 ## 🐛 Bug Fixes
