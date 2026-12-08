@@ -1,3 +1,11 @@
+# [v0.67.0](https://github.com/135yshr/whisker-site/compare/v0.66.0...v0.67.0) (2026-12-08)
+
+## ✨ New Features
+- [`a98ef31`](https://github.com/135yshr/whisker-site/commit/a98ef31)  feat: verify と check がファイルを指定されないとき ./... を読むようにする (#55) (Issues: [`#55`](https://github.com/135yshr/whisker-site/issues/55) [`#47`](https://github.com/135yshr/whisker-site/issues/47))
+
+## 🐛 Bug Fixes
+- [`c71b936`](https://github.com/135yshr/whisker-site/commit/c71b936)  fix: verify が呼び出し先を通したゼロ除算を ensures の破れとして報告しないようにする (#54) (Issues: [`#54`](https://github.com/135yshr/whisker-site/issues/54) [`#42`](https://github.com/135yshr/whisker-site/issues/42))
+
 # [v0.66.0](https://github.com/135yshr/whisker-site/compare/v0.65.1...v0.66.0) (2026-12-08)
 
 ## ✨ New Features
