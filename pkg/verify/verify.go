@@ -990,18 +990,51 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 }
 
 // notSupported says that an expression is not translated, writing it out when
-// it can be and naming its kind when it cannot: ast.ExprString shows an
-// expression it does not write out as `…`, which tells the reader nothing.
+// it can be and naming the construct that cannot be written out when it cannot:
+// ast.ExprString shows such a construct as `…`, which tells the reader nothing.
 func notSupported(e ast.Expr) error {
-	if s := ast.ExprString(e); s != "…" {
-		return unsup("the expression %s is not supported", s)
+	kind, unwritten := unwrittenKind(e)
+	if !unwritten {
+		return unsup("the expression %s is not supported", ast.ExprString(e))
 	}
-	kind := strings.TrimPrefix(fmt.Sprintf("%T", e), "*ast.")
-	article := "a"
-	if strings.ContainsRune("AEIOU", rune(kind[0])) {
-		article = "an"
+	return unsup("the expression (%s) is not supported", kind)
+}
+
+// unwrittenKind finds the first construct in e, outermost first, that
+// ast.ExprString cannot write out, and names it in the spec's words for it (see
+// docs/spec.md). The second result is false when every construct in e is
+// written out, so a string literal that happens to contain `…` is not one.
+func unwrittenKind(e ast.Expr) (string, bool) {
+	for n := range ast.Preorder(e) {
+		x, ok := n.(ast.Expr)
+		if !ok || ast.ExprString(x) != "…" {
+			continue
+		}
+		switch x.(type) {
+		case *ast.UpdateExpr:
+			return "a record update", true
+		case *ast.TryExpr:
+			return "a try (?)", true
+		case *ast.MemberExpr:
+			return "a member access", true
+		case *ast.IndexExpr:
+			return "an index", true
+		case *ast.PipeExpr:
+			return "a pipe expression", true
+		case *ast.LambdaExpr:
+			return "a function literal", true
+		case *ast.MapLit:
+			return "a dict", true
+		case *ast.MatchExpr:
+			return "a match", true
+		case *ast.IfStmt:
+			return "an if", true
+		case *ast.BlockExpr:
+			return "a block", true
+		}
+		return "an expression of a kind it does not translate", true
 	}
-	return unsup("the expression (%s %s) is not supported", article, kind)
+	return "", false
 }
 
 // list builds a list literal from its constructors. Its sort is the checker's,
