@@ -1,6 +1,7 @@
 package whisker_test
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -37,14 +38,18 @@ func TestVariantsAreNumberedFromZero(t *testing.T) {
 
 func TestVariantValuesAreChecked(t *testing.T) {
 	for src, want := range map[string]string{
-		"type L struct { A = 1\n B = 1 }\n":         "stand for the same value",
-		"type L struct { A, B = 0 }\n":              "stand for the same value",
-		"type L struct { A = \"a\"\n B }\n":         "has no value",
-		"type L struct { A = 1\n B = \"b\" }\n":     "stand for a",
-		"type L[T] struct { A = 1 }\n":              "is generic",
-		"type L struct { A = 1\n B(x Int) }\n":      "carries fields",
-		"type L struct { A = 1.5 }\n":               "an Int or a String literal",
-		"type L struct { A = \"x\"\n B = \"x\" }\n": "stand for the same value",
+		"type L struct { A = 1\n B = 1 }\n":               "stand for the same value",
+		"type L struct { A, B = 0 }\n":                    "stand for the same value",
+		"type L struct { A = \"a\"\n B }\n":               "has no value",
+		"type L struct { A = 1\n B = \"b\" }\n":           "stand for a",
+		"type L[T] struct { A = 1 }\n":                    "is generic",
+		"type L struct { A = 9223372036854775807\n B }\n": "the largest Int",
+		"type L struct { A = -9223372036854775809 }\n":    "overflows int",
+		"type Fuzz struct { A = 1 }\n":                    "reads as a test",
+		"type TestResult struct { A = 1 }\n":              "reads as a test",
+		"type L struct { A = 1\n B(x Int) }\n":            "carries fields",
+		"type L struct { A = 1.5 }\n":                     "an Int or a String literal",
+		"type L struct { A = \"x\"\n B = \"x\" }\n":       "stand for the same value",
 	} {
 		_, errs := whisker.Parse(src, "p.wsk")
 		if len(errs) == 0 {
@@ -77,4 +82,24 @@ func TestPlainSumHasNoCodeFunctions(t *testing.T) {
 	if k.HasValues() {
 		t.Error("a sum with no values reports having them")
 	}
+}
+
+func TestVariantValueAtTheEdgesOfInt(t *testing.T) {
+	_, got := variantValues(t, "type L struct { A = -9223372036854775808, B, C = 9223372036854775807 }\n")
+	if len(got) != 3 || got[0] != math.MinInt64 || got[1] != math.MinInt64+1 || got[2] != math.MaxInt64 {
+		t.Errorf("values = %v", got)
+	}
+}
+
+func TestSumWithNoValueGetsNoFunctions(t *testing.T) {
+	// levelCode is not made for a list of names alone, so it is not defined.
+	src := "type Level struct { Debug, Info }\nprint(levelCode(Info))\n"
+	prog := parseWsk(t, src)
+	if prog.Stmts[0].(*ast.KittyStmt).HasValues() {
+		t.Error("a list of names alone stands for values")
+	}
+}
+
+func TestTypeNamedLikeATestIsFineWithoutValues(t *testing.T) {
+	parseWsk(t, "type Fuzz struct { A, B }\n")
 }

@@ -2402,7 +2402,7 @@ type with its first letter in lower case:
 
 ```whisker
 type Level struct {
-  Debug           // 0
+  Debug = 0
   Info            // 1
   Warn = 10
   Error           // 11
@@ -2419,15 +2419,21 @@ type Color struct {
 print(colorFrom("red"))    // Some(Red)
 ```
 
-A variant written without a value is the number after the one before it, and
-the first is 0, so a list of names alone is numbered in the order written. A
-`String` has no next one: in a sum of strings every variant says its own. These
+A sum is one that stands for values when at least one of its variants says a
+value; a list of names alone (`type Level struct { Debug, Info }`) is an
+ordinary sum and gets no functions. In one that does, a variant written without
+a value is the number after the one before it, and the first is 0. A `String`
+has no next one: in a sum of strings every variant says its own. These
 are errors:
 
 - two variants that stand for the same value, which would leave `from` with two
   answers;
 - a sum that mixes `Int` and `String` values, or whose variants carry fields;
-- a value that is not an integer or a string literal.
+- a value that is not an integer or a string literal, or a variant after the
+  largest `Int` without a value of its own;
+- a type whose functions would read as tests: a type called `Test…`, `Prop…`,
+  `Fuzz…` or `Example…` would be given `testXCode`, which the test runner takes
+  for a test.
 
 Both functions are pure, and `levelFrom(levelCode(x))` is always `Some(x)`. The
 numbers are the order written, so inserting a variant in the middle renumbers

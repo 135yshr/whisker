@@ -16,11 +16,13 @@ package whisker
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/desugar"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
 	"github.com/135yshr/whisker/pkg/parser"
@@ -892,6 +894,9 @@ func (p *Parser) parseTypeDecl() ast.Stmt {
 		stmt := p.parseStructBody(tok, nameTok.Literal)
 		if ks, ok := stmt.(*ast.KittyStmt); ok {
 			ks.TypeParams = typeParams
+			if ks.HasValues() {
+				p.checkValueNames(nameTok, ks.Name)
+			}
 			if len(typeParams) > 0 && ks.HasValues() {
 				p.errorf(nameTok.Pos, "%s is generic, and a generic sum cannot have variants that stand for values", ks.Name)
 			}
@@ -998,6 +1003,22 @@ func (p *Parser) parseVariants() []ast.KittyVariant {
 	return variants
 }
 
+// checkValueNames refuses a type whose generated functions would be taken for
+// tests: a function named for a type called Fuzz, Test, Prop or Example is a
+// fuzz target, a test, a property or an example (see dialect.HasPrefix), and
+// the test runner would call it.
+func (p *Parser) checkValueNames(nameTok token.Token, typeName string) {
+	code, from := desugar.ValueFuncs(typeName)
+	for _, fn := range []string{code, from} {
+		for _, prefix := range []string{dialect.Whisker.Prefixes.Test, dialect.Whisker.Prefixes.Prop, dialect.Whisker.Prefixes.Fuzz, dialect.Whisker.Prefixes.Output} {
+			if prefix != "" && dialect.HasPrefix(fn, prefix) {
+				p.errorf(nameTok.Pos, "%s stands for values, so it would be given %s, which reads as a test (%s…): name the type something else", typeName, fn, prefix)
+				return
+			}
+		}
+	}
+}
+
 // parseVariantValue reads what a variant stands for: an integer, which may be
 // negative, or a string.
 func (p *Parser) parseVariantValue() ast.Expr {
@@ -1008,11 +1029,14 @@ func (p *Parser) parseVariantValue() ast.Expr {
 		return p.parsePrefix()
 	case p.cur.Type == token.MINUS && p.peek().Type == token.INT:
 		minus := p.advance()
-		lit, ok := p.parseInt().(*ast.IntLit)
-		if !ok {
-			return nil
+		digits := p.advance()
+		// The sign and the digits are read together: -9223372036854775808 is
+		// an Int though 9223372036854775808 is not.
+		val, err := strconv.ParseInt("-"+digits.Literal, 10, 64)
+		if err != nil {
+			p.errorf(digits.Pos, "-%s overflows int", digits.Literal)
 		}
-		return &ast.IntLit{Token: minus, Value: -lit.Value}
+		return &ast.IntLit{Token: minus, Value: val}
 	}
 	p.errorf(p.cur.Pos, "a variant stands for an Int or a String literal, not %s", describe(p.cur))
 	p.advance()
@@ -1033,6 +1057,9 @@ func (p *Parser) numberVariants(vs []ast.KittyVariant) {
 		return
 	}
 	var next int64
+	// pastLast is set after the largest Int: no variant follows it without a
+	// value of its own.
+	pastLast := false
 	seen := map[string]string{}
 	var kind string
 	for i := range vs {
@@ -1045,13 +1072,17 @@ func (p *Parser) numberVariants(vs []ast.KittyVariant) {
 				p.errorf(v.Token.Pos, "%s has no value: a String is not numbered, write %s = \"…\"", v.Name, v.Name)
 				continue
 			}
+			if pastLast {
+				p.errorf(v.Token.Pos, "%s has no value: the one before it is the largest Int, write %s = …", v.Name, v.Name)
+				continue
+			}
 			v.Value = &ast.IntLit{Token: v.Token, Value: next}
 			v.Implicit = true
 		}
 		var key, k string
 		switch lit := v.Value.(type) {
 		case *ast.IntLit:
-			key, k, next = strconv.FormatInt(lit.Value, 10), "Int", lit.Value+1
+			key, k, next, pastLast = strconv.FormatInt(lit.Value, 10), "Int", lit.Value+1, lit.Value == math.MaxInt64
 		case *ast.StringLit:
 			key, k = strconv.Quote(lit.Value), "String"
 		default:

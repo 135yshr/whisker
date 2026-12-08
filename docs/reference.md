@@ -443,12 +443,12 @@ type Shape struct {               // a sum type: one of the variants
 }
 
 type Level struct {               // variants that stand for values
-  Debug                           // 0
+  Debug = 0
   Info                            // 1
   Warn = 10
 }
-levelCode(Warn)                   // 10
-levelFrom(1)                      // Some(Info); None when no variant has the value
+print(levelCode(Warn))            // 10
+print(levelFrom(1))               // Some(Info); None when no variant has the value
 ```
 
 ### Generics

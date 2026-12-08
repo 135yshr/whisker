@@ -41,6 +41,16 @@ func Values(prog *ast.Program) {
 	prog.Stmts = append(prog.Stmts, added...)
 }
 
+// ValueFuncs are the names of the two functions Values makes for the type
+// called typeName: the one that gives the value of a variant, and the one that
+// gives the variant of a value.
+func ValueFuncs(typeName string) (code, from string) {
+	return codeName(typeName), fromName(typeName)
+}
+
+func codeName(typeName string) string { return lowerFirst(typeName) + "Code" }
+func fromName(typeName string) string { return lowerFirst(typeName) + "From" }
+
 // lowerFirst is name with its first letter in lower case: the Level of the
 // type is the level of its functions.
 func lowerFirst(name string) string {
@@ -90,7 +100,7 @@ func codeFunc(k *ast.KittyStmt) *ast.FuncStmt {
 	}
 	return &ast.FuncStmt{
 		Token:      tok(token.FUNC, "fn", pos),
-		Name:       lowerFirst(k.Name) + "Code",
+		Name:       codeName(k.Name),
 		Params:     []ast.Param{{Name: subject, TypeAnn: &ast.NamedType{Token: tok(token.IDENT, k.Name, pos), Name: k.Name}, Pos: pos}},
 		ReturnType: valueType(k, pos),
 		Body:       returning(m),
@@ -119,7 +129,7 @@ func fromFunc(k *ast.KittyStmt) *ast.FuncStmt {
 	})
 	return &ast.FuncStmt{
 		Token:  tok(token.FUNC, "fn", pos),
-		Name:   lowerFirst(k.Name) + "From",
+		Name:   fromName(k.Name),
 		Params: []ast.Param{{Name: subject, TypeAnn: valueType(k, pos), Pos: pos}},
 		ReturnType: &ast.NamedType{
 			Token: tok(token.IDENT, prelude.Option, pos), Name: prelude.Option,
