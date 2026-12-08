@@ -1,3 +1,8 @@
+# [v0.82.0](https://github.com/135yshr/whisker-site/compare/v0.81.4...v0.82.0) (2026-12-08)
+
+## ✨ New Features
+- [`a3dd98f`](https://github.com/135yshr/whisker-site/commit/a3dd98f)  feat: an AI coding guardrail for this repository, written in Whisker (#78) (Issues: [`#78`](https://github.com/135yshr/whisker-site/issues/78))
+
 # [v0.81.4](https://github.com/135yshr/whisker-site/compare/v0.81.3...v0.81.4) (2026-12-08)
 
 # [v0.81.3](https://github.com/135yshr/whisker-site/compare/v0.81.2...v0.81.3) (2026-12-08)
