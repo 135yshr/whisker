@@ -1,3 +1,8 @@
+# [v0.64.3](https://github.com/135yshr/whisker-site/compare/v0.64.2...v0.64.3) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`d596a84`](https://github.com/135yshr/whisker-site/commit/d596a84)  fix: verify のメッセージで型と組み込み関数を Whisker の名前で書く (#49) (Issues: [`#49`](https://github.com/135yshr/whisker-site/issues/49) [`#43`](https://github.com/135yshr/whisker-site/issues/43))
+
 # [v0.64.2](https://github.com/135yshr/whisker-site/compare/v0.64.1...v0.64.2) (2026-12-08)
 
 # [v0.64.1](https://github.com/135yshr/whisker-site/compare/v0.64.0...v0.64.1) (2026-12-08)
