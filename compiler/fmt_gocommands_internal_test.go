@@ -142,10 +142,13 @@ func TestBuildGoCommandsKeepTheirEnvironment(t *testing.T) {
 	t.Setenv("GOROOT", "/nowhere")
 	t.Setenv("GOPROXY", "https://proxy.example")
 	t.Setenv("GOTOOLCHAIN", "local") // as CI sets it
+	// Set here rather than inherited: a GOFLAGS of the developer's own would
+	// otherwise decide what the test sees.
+	t.Setenv("GOFLAGS", "-modcacherw")
 	env := New(nil).goCommandEnv()
-	// What the user set reaches the go command as it was set, GOTOOLCHAIN too:
-	// nothing is added on top.
-	for _, want := range []string{"GOPROXY=https://proxy.example", "GOTOOLCHAIN=local"} {
+	// What the user set reaches the go command as it was set: fmt's offline
+	// settings would have turned GOPROXY off and added -mod=mod to GOFLAGS.
+	for _, want := range []string{"GOPROXY=https://proxy.example", "GOTOOLCHAIN=local", "GOFLAGS=-modcacherw"} {
 		if !slices.Contains(settled(env), want) {
 			t.Errorf("a build's go commands did not get %s: %q", want, env)
 		}
@@ -153,9 +156,6 @@ func TestBuildGoCommandsKeepTheirEnvironment(t *testing.T) {
 	for _, kv := range env {
 		if strings.HasPrefix(kv, "GOROOT=") {
 			t.Errorf("a build's go commands were given GOROOT: %q", kv)
-		}
-		if kv == "GOPROXY=off" || (strings.HasPrefix(kv, "GOFLAGS=") && strings.Contains(kv, "-mod=mod")) {
-			t.Errorf("a build's go commands were made offline: %q", kv)
 		}
 	}
 }
