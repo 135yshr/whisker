@@ -235,9 +235,13 @@ person rather than merged.
   }
   ```
 
-- **Keep strings out of the rules.** A string is outside what `verify`
-  translates. Turn text into numbers and bools where the facts are read, and
-  keep the strings to the messages.
+- **Compare strings; count with numbers.** `verify` translates a string
+  parameter, a literal, a top-level binding of one, `==`, `!=`, `+` and a
+  `match` on string literals, so a rule such as `status == "active"` is proved.
+  It does not translate `len` of a string (a program counts bytes, the solver
+  characters) or the other string builtins, and a proof is about text that is
+  valid UTF-8. Turn a length or a parsed value into a number where the facts are
+  read.
 
 ### What the proof does not cover
 
@@ -277,9 +281,10 @@ person rather than merged.
   report is `removed, it had a contract`.
 - **`verify` skips what it cannot translate:** recursion other than on the rest
   of a list or on a decreasing integer (functions that call each other are
-  proved together only when they share such a parameter), floats, the length of
-  a string, the length or keys of a dict, comparing dicts, and dicts inside
-  lists, structs or dicts. Without `-strict`, a
+  proved together only when they share such a parameter), floats inside lists,
+  fields or dicts, the length of a string, the length or keys of a dict,
+  comparing dicts, dicts inside lists, structs or dicts, and builtins other than
+  `len`, `map`, `filter`, `fold` and `get`. Without `-strict`, a
   skip leaves the exit status alone. With `-strict`, which `check` uses, a skipped
   function with a contract is a failure, so a file with one does not pass; a
   skipped function with no contract is only reported. For those functions,
