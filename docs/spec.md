@@ -1674,6 +1674,25 @@ place, so a callee's contract, `len` and a call of the function itself on the
 rest of a list are read the same way, and a chain (`x |> inc |> inc`) is two
 calls. A pipe into a builtin is refused as a call of one is.
 
+A function used as a value is translated where it is applied. A lambda that is
+bound to a local (`g := fn(y) { y + 1 }; g(x)`) or written at the call
+(`fn(y) { y + 1 }(x)`, `x |> g`) is inlined: its parameters are bound to the
+arguments and its body is translated there, in the scope it was written in, so
+what it reads of the locals and parameters around it is the value they had when
+it was written. A division or an overflow in its body is a question at the
+place it is applied, under the path condition there, as the same code written
+at that place would be. A top-level pure function used as a value (`h := g;
+h(x)`) is applied by its contract as a call of it is, and its `requires` is
+proved where it is applied. A parameter of the function being verified that has
+a function type (`fn(Int) Int`) is an uninterpreted function: it is pure, since
+a function with effects does not fit a pure function type, so it gives the same
+result for the same arguments, and nothing else is known of it; the proof holds
+for every such function. Its arguments and its result must be integers, bools or
+lists, not tuples, and a counterexample does not show it: it is one for some
+function. A function value is refused when it is returned, stored in a list or a
+tuple, or passed to a named function, and so is a
+lambda with side effects or a parameter of an `effect fn` type.
+
 An `if` with an `else` is translated where a value is wanted as well as at the
 end of a body: as an operand (`count(rest) + (if d > 0 { 1 } else { 0 })`), in
 a binding, as an argument, and in a `match` arm, which may also be a block with
