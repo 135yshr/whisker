@@ -18,7 +18,8 @@
 // element type), arithmetic and comparison, `if` (also as a value, in an
 // operand, a binding, an argument or a `peek` arm, which may be a block),
 // `len` of a list (a recursive function over the datatype, assumed to lie
-// between 0 and 2^62, since no list of more elements fits in memory), `peek`
+// between 0 and 2^62, since no list of more elements fits in memory), `map`,
+// `filter` and `fold` over a list (see builtins.go), `peek`
 // over literals, ranges,
 // lists and tuples, tuple bindings, and calls to other pure functions — which
 // are not expanded but replaced by their contracts: the callee's `requires`
@@ -438,6 +439,10 @@ type translator struct {
 	fn        *ast.FuncStmt
 	decls     []string
 	defs      []string
+	// defRecs are the defs in the order made, as a name, sort and term, so
+	// that those made while a lambda body was read can be written into a
+	// function of its parameters (see builtins.go).
+	defRecs []defRec
 	// datatypes are the declarations of the list datatypes the script uses,
 	// each after the ones it is built from; declared holds their names.
 	datatypes []string
@@ -821,6 +826,7 @@ func (t *translator) define(base string, v val) val {
 	}
 	name := t.fresh(base)
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s () %s %s)", name, v.sort.smt(), v.term))
+	t.defRecs = append(t.defRecs, defRec{name: name, sort: v.sort.smt(), term: v.term})
 	return val{term: name, sort: v.sort}
 }
 
@@ -836,6 +842,7 @@ func (t *translator) defineAs(name string, v val) val {
 	}
 	t.used[name] = true
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s () %s %s)", name, v.sort.smt(), v.term))
+	t.defRecs = append(t.defRecs, defRec{name: name, sort: v.sort.smt(), term: v.term})
 	return val{term: name, sort: v.sort}
 }
 
@@ -1881,6 +1888,9 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.length(e, shown, env)
 	}
+	if isListBuiltin(id.Name) && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
+		return t.listBuiltin(id.Name, e, env)
+	}
 	if !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		switch id.Name {
 		case "snag":
@@ -1894,7 +1904,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
-		return val{}, unsup("it calls %s, which is not a function it can look through (builtins are not supported)", t.builtinName(id.Name))
+		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only %s, %s, %s and %s are supported)", t.builtinName(id.Name), t.builtinName("len"), t.builtinName("lick"), t.builtinName("picky"), t.builtinName("curl"))
 	}
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)
@@ -2348,6 +2358,19 @@ func (t *translator) lengthOf(a val) val {
 	return val{term: term, sort: n}
 }
 
+// nthFun is the recursive function that reads the i-th element of a list of
+// the sort, defined once for each sort of list.
+func (t *translator) nthFun(s sort) string {
+	name := "nth_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s) (i (_ BitVec 64))) %s (ite (= i (_ bv0 64)) %s (%s %s (bvsub i (_ bv1 64)))))",
+			name, s.smt(), s.elem.smt(), hd(s, "l"), name, tl(s, "l")))
+	}
+	return name
+}
+
 // index translates xs[i] of a list to a call of a recursive function over the
 // list's datatype, defined once for each sort of list. An index outside the
 // list, a negative one included, is a defect at run time, so it is something to
@@ -2374,13 +2397,7 @@ func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
 		return val{}, unsup("the index in %s is not an integer", ast.ExprString(e))
 	}
 	s := l.sort
-	name := "nth_" + s.smt()
-	if !t.declared[name] {
-		t.declared[name] = true
-		t.funs = append(t.funs, fmt.Sprintf(
-			"(define-fun-rec %s ((l %s) (i (_ BitVec 64))) %s (ite (= i (_ bv0 64)) %s (%s %s (bvsub i (_ bv1 64)))))",
-			name, s.smt(), s.elem.smt(), hd(s, "l"), name, tl(s, "l")))
-	}
+	name := t.nthFun(s)
 	length := t.lengthOf(l).term
 	out := fmt.Sprintf("(bvuge %s %s)", i.term, length)
 	if i.sort.signed {

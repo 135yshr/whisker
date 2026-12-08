@@ -1739,7 +1739,8 @@ either way, as an argument is. A counterexample shows a struct as
 `p = Point{x: 3, y: -4}` and a variant as it is written, `o = Some(7)`,
 `r = Err(true)`, `o = None`. A type that contains itself (a tree, a linked list)
 and a field of a type that is not translated are out of scope, and the reason
-names the type and the field. No other builtin is translated, `get` of a dict (below) apart.
+names the type and the field. Besides `len`, only `map`, `filter` and `fold`
+over a list and `get` of a dict are translated (below); no other builtin is.
 
 A `String` is the solver's `String` sort, so a string parameter, result, local,
 literal, `==`, `!=`, `+` (concatenation) and a `match` on string literals are
@@ -1791,7 +1792,27 @@ A pipe is another spelling of a call and is translated as one: `x |> f` is
 `f(x)` and `a |> f(b, c)` is `f(a, b, c)`, the value on the left taking the first
 place, so a callee's contract, `len` and a call of the function itself on the
 rest of a list are read the same way, and a chain (`x |> inc |> inc`) is two
-calls. A pipe into a builtin is refused as a call of one is.
+calls. A pipe into `map`, `filter` or `fold` is translated as the call; a pipe
+into another builtin is refused as a call of one is.
+
+A function used as a value is translated where it is applied. A lambda that is
+bound to a local (`g := fn(y) { y + 1 }; g(x)`) or written at the call
+(`fn(y) { y + 1 }(x)`, `x |> g`) is inlined: its parameters are bound to the
+arguments and its body is translated there, in the scope it was written in, so
+what it reads of the locals and parameters around it is the value they had when
+it was written. A division or an overflow in its body is a question at the
+place it is applied, under the path condition there, as the same code written
+at that place would be. A top-level pure function used as a value (`h := g;
+h(x)`) is applied by its contract as a call of it is, and its `requires` is
+proved where it is applied. A parameter of the function being verified that has
+a function type (`fn(Int) Int`) is an uninterpreted function: it is pure, since
+a function with effects does not fit a pure function type, so it gives the same
+result for the same arguments, and nothing else is known of it; the proof holds
+for every such function. Its arguments and its result must be integers, bools or
+lists, not tuples, and a counterexample does not show it: it is one for some
+function. A function value is refused when it is returned, stored in a list or a
+tuple, or passed to a named function, and so is a
+lambda with side effects or a parameter of an `effect fn` type.
 
 A function used as a value is translated where it is applied. A lambda that is
 bound to a local (`g := fn(y) { y + 1 }; g(x)`) or written at the call
@@ -1818,6 +1839,30 @@ a binding, as an argument, and in a `match` arm, which may also be a block with
 bindings of its own that ends in the value. Each branch is reached only where
 its side of the condition holds, so a division in a branch is a question only
 there. An `if` without an `else` has no value, and the checker refuses it.
+
+`map(xs, f)`, `filter(xs, p)` and `fold(xs, init, f)` of a list are translated as
+recursive functions over the list datatype, as `len` is, with the function
+inlined: `f` is a lambda, a top-level pure function or a parameter of a function
+type, applied as above (a function of a parameter is an uninterpreted function,
+so the proof holds for every one). The length of what they return is stated as a
+fact the solver could not find by itself: `len(map(xs, f)) == len(xs)` and
+`len(filter(xs, p)) <= len(xs)`; the definitions let it compute them for a list
+written out (`map([a, b], f)`). What `f` can do wrong (an overflow, a division by
+zero, a `requires` of a named function) is a question for every element: for
+`map` and `filter` that it holds at every position of the list, and for `fold`
+with the accumulator the fold has reached there, not any number, so a sum of
+bounded elements over a short list is proved not to overflow, and a sum of
+arbitrary ones is disproved. What `f` learns on the way (a divisor that is not
+zero) is not carried to the code after the call. The solver has no induction, so
+a fact that rests on one (`fold(xs, 0, fn(a, x) { a + 1 }) <= len(xs)`, or that
+every element of `filter(xs, p)` satisfies `p`) is `unknown` for a list it does
+not know; a function that cannot fail needs none. A function given to them that
+returns a tuple, a fold that starts from a tuple, a list of tuples, and a
+function value that is none of the three above are refused, and the reason names
+the builtin as the program writes it. `contains`, `any` and `all` over a list do
+not exist as builtins (`contains` is a test on a string), and the other builtins
+over lists (`flatMap`, `partition`, `slice`, `sort`, `reverse`, ...) are still
+refused.
 
 `len(xs)` of a list is supported, as a recursive function over the list datatype
 that gives a signed 64-bit `Int`, in `requires` and `ensures` clauses, in a

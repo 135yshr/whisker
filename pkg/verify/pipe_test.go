@@ -103,7 +103,7 @@ func TestAPipeIntoABuiltinIsRefused(t *testing.T) {
 	_, err := translate(t, pipeIncMeow+`meow f(xs litter[int]) litter[int]
   vow prey == xs
 {
-  xs |=| lick(inc)
+  xs |=| reverse
 }
 `, "f")
 	if err == nil {
