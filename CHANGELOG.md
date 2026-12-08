@@ -1,3 +1,8 @@
+# [v0.77.0](https://github.com/135yshr/whisker-site/compare/v0.76.0...v0.77.0) (2026-12-08)
+
+## ✨ New Features
+- [`fbc9ccd`](https://github.com/135yshr/whisker-site/commit/fbc9ccd)  feat: verify proves contracts over String values (#65) (Issues: [`#65`](https://github.com/135yshr/whisker-site/issues/65) [`#27`](https://github.com/135yshr/whisker-site/issues/27))
+
 # [v0.76.0](https://github.com/135yshr/whisker-site/compare/v0.75.0...v0.76.0) (2026-12-08)
 
 ## ✨ New Features
