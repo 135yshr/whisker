@@ -209,7 +209,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		defer func() { visiting[fn.Name] = false }()
 		o := &outcome{}
 		done[fn.Name] = o
-		v, err := verify.Translate(prog, info, fn)
+		v, err := verify.Translate(prog, info, fn, verify.WithDialect(d))
 		var unsupported *verify.Unsupported
 		switch {
 		case errors.As(err, &unsupported):
