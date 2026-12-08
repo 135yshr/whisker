@@ -14,22 +14,31 @@ Each has three parts:
 
 | Part | Edit guardrail | Domain guardrail | How it is checked |
 |---|---|---|---|
-| The facts | `areaOf`, `commandOf`, `actionOf`: which area a path is in, what a command does | `findingsOf`: which rule each changed file breaks | tests (`guard_test.wsk`, `domain_test.wsk`) |
-| The policy | `decide`: what is allowed, asked or refused | `severityOf`, `verdictOf`: what a finding means, and what the change's answer is | proved by z3 (`whisker check`) |
+| The facts | `areaOf`, `commandOf`, `writeTargets`, `actionsOf`: which area a path is in, what a command does, which files it writes | `findingsOf`: which rule each changed file breaks | tests (`guard_test.wsk`, `domain_test.wsk`) |
+| The policy | `decide`, `strictest`: what is allowed, asked or refused, and the strictest answer when one call does several things | `severityOf`, `verdictOf`: what a finding means, and what the change's answer is | proved by z3 (`whisker check`) |
 | The effect | `hook`, run by `.claude/hooks/guard.sh` (PreToolUse) | `stop` and `ci`, run by `.claude/hooks/domain.sh` (Stop) and the Guardrail workflow | by hand, and by the tests of the parts they call |
 
 ## The edit policy
 
 | | Allow | Ask a person | Deny |
 |---|---|---|---|
-| Edit | source, docs, tests, the site | the guardrails themselves, `go.mod`/`go.sum`, release and workflow files | generated files (`content/doc/*.md`, `*_string.go`, `*.golden`, `static/playground/`, `public/`, `dist/`), secrets (`.env`, `*.pem`, `*.key`, credentials), anything outside the repository |
-| Command | everything else | `go get`, history rewrites (`git rebase`, `reset --hard`, `commit --amend`), recursive deletes, `gh pr merge`, releases, pushing tags | force pushes, pushes to `main`, `--no-verify` |
+| Edit | source, docs, tests, the site | everything under `.claude/` (the guardrails, `settings.json` and `settings.local.json`, which can turn hooks off), `.git/`, `go.mod`/`go.sum`, release and workflow files | generated files (`content/doc/*.md`, `*_string.go`, `*.golden`, `static/playground/`, `public/`, `dist/`), secrets (`.env*`, `*.pem`, `*.key`, `*.p12`, `id_rsa` and other SSH keys, `.netrc`, credentials), anything outside the repository |
+| Command | everything else | `go get`, `go mod edit -require`/`-replace`, history rewrites (`git rebase`, `reset --hard`, `commit --amend`, `branch -f`, `update-ref`), recursive deletes (`rm -r` in any flag order, `git clean -f`, `find -delete`), merging (`gh pr merge`, the merge and auto-merge APIs, GraphQL `mergePullRequest`), releases, pushing tags | force pushes (`-f`, `--force*`, `--mirror`, `+refspec`), pushes to `main`, skipping hooks (`--no-verify`, `commit -n`, `core.hooksPath`) |
 
 "Allow" only means the guardrail has no objection: Claude Code's own
 permissions still apply. The guardrail never grants more than they do.
 
 A golden file (`*.golden`) counts as generated: rebuild it with
 `make test-update` rather than editing it.
+
+A command is read part by part (`;`, `&&`, `||`, `|`, `$(...)`), without its
+quotes, and wherever `git` starts in it: after `sh -c`, `sudo` or a path
+(`/usr/bin/git`), and past git's own options (`-C dir`, `-c key=value`). The
+files a command writes (`> file`, `tee`, `sed -i`, `cp`, `mv`, `install`,
+`truncate`) are judged like an edit when they are in the repository, so
+`echo x > content/doc/spec.md` is refused like writing it. A path is read with
+`.`, `..` and empty parts resolved, so `./content//doc/spec.md` is the
+generated file it names.
 
 ## The domain policy
 
@@ -38,9 +47,10 @@ The rules of this repository that a change must keep, from `CLAUDE.md`:
 | Rule | The change breaks it when | Severity |
 |---|---|---|
 | An example comes with what it prints | a new `examples/*.wsk` has no `.out` | violation |
-| A golden file is regenerated, not edited | a `*.golden` changed, and neither its `.wsk`/`.nyan` nor any compiler code did | violation |
+| | an example is removed and its `.out` is left behind | violation |
+| A golden file is regenerated, not edited | a `*.golden` changed, and neither its `.wsk`/`.nyan` nor the code that makes a program's output (the lexer, parser, checker, codegen, interpreter, runtime, builtins, ...) did | violation |
 | The runtime takes no third-party module | `go.mod` gains a `require`, or `go.sum` changes | violation |
-| The documents change with the language | `pkg/dialect/whisker.go` or `pkg/builtins` changed, and `docs/spec.md`, `reference.md` and `stdlib.md` did not | violation |
+| The documents change with the language | `pkg/dialect/whisker.go` or `pkg/builtins` changed, and `docs/spec.md`, `reference.md` and `stdlib.md` did not, beyond blank lines and spacing | violation |
 | | the parser (`pkg/whisker`) changed, and the documents did not | confirm |
 | A change to what a program means goes into both backends | `pkg/codegen` changed and `pkg/interpreter` did not, or the other way | confirm |
 | An example still prints its `.out` | an example changed and its `.out` did not | confirm |
@@ -67,12 +77,13 @@ with the tests.
 ## What they do not do
 
 The edit guardrail reads a command as words. A command built at run time
-(`sh -c "$x"`, a script file, an alias) is judged by the words it was given, not
-by what it ends up running.
+(`sh -c "$x"`, a script file, an alias, a program that writes files itself)
+is judged by the words it was given, not by what it ends up running. It reads
+on the safe side: `echo git push -f` is taken for a force push.
 
-The domain guardrail reads which files changed, not what changed in them. It
-knows the documents changed with the language, not that they now say the right
-thing.
+The domain guardrail reads which files changed, and for the documents whether
+more than blank lines and spacing did. It knows the documents changed with the
+language, not that they now say the right thing: one added word passes.
 
 Both guard against mistakes, not against an agent set on getting round them.
 
