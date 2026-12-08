@@ -116,6 +116,8 @@ func valueOf(model map[string]sexp, p Param) sexp {
 		return v
 	}
 	switch {
+	case p.Data != nil:
+		return defaultData(p)
 	case p.Elem != nil:
 		return sexp{atom: "nil"}
 	case p.Float:
@@ -157,6 +159,9 @@ func unwrapAs(v sexp) sexp {
 
 // decode writes a value of the solver's as the program would.
 func decode(v sexp, p Param) string {
+	if p.Data != nil {
+		return decodeData(v, p)
+	}
 	v = unwrapAs(v)
 	if p.Elem != nil {
 		var items []string
