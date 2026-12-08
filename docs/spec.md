@@ -1624,10 +1624,13 @@ body, are taken to hold, since a run that broke one would have stopped there and
 clause. When the second question is satisfiable, the counterexample is reported
 as one, as for a function that calls nothing. When it is not, or the solver does
 not decide in time, the answer stays `unknown`: the solver's input depended on
-what a callee promises and not on what it does. It also stays `unknown` when a
-callee cannot be expanded: it calls itself (any recursion), its body is outside
-what is translated, or expanding it comes back to a function being expanded. A
-call of the function itself on the rest of a list is left as it is. A
+what a callee promises and not on what it does. A callee that calls itself is
+opened inside itself as many times as the input is long (the most elements any
+parameter holds, and one more), and a path that would go deeper is cut as one no
+run reaches, so the answer stays `unknown` there. It also stays `unknown` when a
+callee cannot be expanded: its body is outside what is translated, or expanding
+it comes back to a function being expanded. A call of the function itself on the
+rest of a list is left as it is. A
 clause of the function's own contract, the `requires` of a callee, or a
 divisor or an overflow of the function's own is confirmed. So a division by zero
 or an overflow that a callee's contract lets through is reported as that
