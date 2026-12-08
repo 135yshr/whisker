@@ -124,7 +124,7 @@ The rules take the facts as they come and have no `requires`: a `requires` says
 what a correct caller never passes, and facts read from the world are not
 something the program can promise. A fact that can be wrong is checked where it
 is read, with a `Result`, as [Contracts or errors](spec.md#contracts-or-errors)
-describes.
+describes: `approveReferral` refuses a negative `today` before it asks the gate.
 
 ```whisker
 // The rules: pure functions, each with a contract that says exactly what it answers.
@@ -159,7 +159,10 @@ fn missingFacts(verified Bool, newest Int, second Int, today Int) List[String] {
 
 // The only way to write: the tool the agent is given.
 effect fn approveReferral(verified Bool, newest Int, second Int, today Int) Result[String, List[String]] {
-  if canApprove(verified, newest, second, today) {
+  // A fact from outside is checked where it comes in, not by a contract.
+  if today < 0 {
+    Err(["today is not a day number"])
+  } else if canApprove(verified, newest, second, today) {
     print("write: referral approved")
     Ok("approved")
   } else {
@@ -170,6 +173,7 @@ effect fn approveReferral(verified Bool, newest Int, second Int, today Int) Resu
 print(approveReferral(true, 100, 98, 101))
 print(approveReferral(true, 100, 90, 101))
 print(approveReferral(false, -1, -1, 101))
+print(approveReferral(true, 100, 98, -5))
 ```
 
 ```text
@@ -178,6 +182,7 @@ Err([two referrals in the last 7 days already])
 write: referral approved
 Ok(approved)
 Err([the customer's identity is not verified])
+Err([today is not a day number])
 
 $ whisker check referral.wsk
 proved: inWindow
