@@ -1709,7 +1709,7 @@ that did not. A counterexample in a member rests on the contracts of the others,
 so it is `unknown` too, as for a callee. A group that has no such measure (a
 call that is not on a falling argument, or one in a contract) is `unknown`,
 each member resting on the other's contract. Any other recursion is out of
-scope, and so is a list of tuples. A product such as
+scope. A product such as
 `n * fact(n - 1)` is a multiplication like any other: it must be proved not to
 overflow, which a contract that bounds neither `n` nor the result cannot do.
 
@@ -1732,11 +1732,36 @@ either way, as an argument is. A counterexample shows a struct as
 and a field of a type that is not translated are out of scope, and the reason
 names the type and the field. No other builtin is translated.
 
+A list may hold tuples (`List[(Int, Int)]`): the tuple is a datatype of its
+own inside the list, one field per element, and a list pattern takes it apart
+(`[(d, a), ..rest] => a + total(rest)`). `len`, list literals, recursion on the
+rest and counterexamples work as for any list, and a counterexample shows
+`xs = [(1, 2), (0, 0)]`.
+
 A pipe is another spelling of a call and is translated as one: `x |> f` is
 `f(x)` and `a |> f(b, c)` is `f(a, b, c)`, the value on the left taking the first
 place, so a callee's contract, `len` and a call of the function itself on the
 rest of a list are read the same way, and a chain (`x |> inc |> inc`) is two
 calls. A pipe into a builtin is refused as a call of one is.
+
+A function used as a value is translated where it is applied. A lambda that is
+bound to a local (`g := fn(y) { y + 1 }; g(x)`) or written at the call
+(`fn(y) { y + 1 }(x)`, `x |> g`) is inlined: its parameters are bound to the
+arguments and its body is translated there, in the scope it was written in, so
+what it reads of the locals and parameters around it is the value they had when
+it was written. A division or an overflow in its body is a question at the
+place it is applied, under the path condition there, as the same code written
+at that place would be. A top-level pure function used as a value (`h := g;
+h(x)`) is applied by its contract as a call of it is, and its `requires` is
+proved where it is applied. A parameter of the function being verified that has
+a function type (`fn(Int) Int`) is an uninterpreted function: it is pure, since
+a function with effects does not fit a pure function type, so it gives the same
+result for the same arguments, and nothing else is known of it; the proof holds
+for every such function. Its arguments and its result must be integers, bools or
+lists, not tuples, and a counterexample does not show it: it is one for some
+function. A function value is refused when it is returned, stored in a list or a
+tuple, or passed to a named function, and so is a
+lambda with side effects or a parameter of an `effect fn` type.
 
 An `if` with an `else` is translated where a value is wanted as well as at the
 end of a body: as an operand (`count(rest) + (if d > 0 { 1 } else { 0 })`), in
@@ -1763,7 +1788,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a string, a list of tuples, a dict, a recursive type, or a struct or sum type with a field of one of those | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a string, a dict, a recursive type, or a struct or sum type with a field of one of those | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 

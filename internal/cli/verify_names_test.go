@@ -19,7 +19,7 @@ func TestVerifyNamesTypesAndBuiltinsInTheProgramsDialect(t *testing.T) {
 		{"dict", "fn f(d Dict[Int]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type Dict[Int] is not supported"}, []string{"basket"}},
 		{"string", "fn g(s String) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type String is not supported"}, []string{"the type string"}},
 		{"float", "fn h(x Float) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type Float is not supported"}, []string{"the type float"}},
-		{"list of tuples", "fn k(xs List[(Int, Int)]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type List[(Int, Int)] is not supported"}, []string{"list["}},
+		{"list of tuples of strings", "fn k(xs List[(Int, String)]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"a tuple (Int, String) whose elements"}, []string{"list["}},
 		{"tuple", "fn p(t (Int, String)) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"a tuple (Int, String) whose elements"}, []string{"string)"}},
 		{"builtin", "fn m(xs List[Int]) Int\n  ensures result >= 0\n{\n  _ := map(xs, fn(x) { x })\n  1\n}\n", []string{"it calls map, which"}, []string{"lick"}},
 		{"lambda", "fn q(x Int) Int\n  ensures result >= 0\n{\n  _ := fn(y) { y }\n  1\n}\n", []string{"a lambda (fn)"}, []string{"paw"}},
