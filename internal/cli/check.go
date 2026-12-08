@@ -62,8 +62,13 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	}
 	verifyArgs = append(verifyArgs, patterns...)
 
-	// No files is reported here, once, instead of by each step.
-	files, err := resolveLintPaths(patterns)
+	// No files is reported here, once, instead of by each step. With no
+	// arguments verify reads ./..., so that is what is looked in.
+	look := patterns
+	if len(look) == 0 {
+		look = []string{"./..."}
+	}
+	files, err := resolveLintPaths(look)
 	if err != nil {
 		report(stderr, err)
 		return 1

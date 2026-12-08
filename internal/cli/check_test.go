@@ -128,6 +128,40 @@ func TestCheckHelpIsWhiskersOwn(t *testing.T) {
 	}
 }
 
+// With no files, check reads ./... too, so the subdirectory's contract is refused.
+func TestCheckWithoutArgumentsReadsSubdirectories(t *testing.T) {
+	needZ3(t)
+	prev := d
+	d = dialect.Whisker
+	defer func() { d = prev }()
+	dir := defaultScopeTree(t)
+	inWorkingDir(t, dir, func() {
+		var out, errs bytes.Buffer
+		code := runCheck(nil, &out, &errs)
+		if code != 1 || !strings.Contains(out.String(), "counterexample: broken") || !strings.Contains(errs.String(), "check refused") {
+			t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
+		}
+	})
+}
+
+// With no files and .wsk files only in a subdirectory, check reads them: an
+// empty current directory is not "no files".
+func TestCheckWithoutArgumentsFindsFilesOnlyInASubdirectory(t *testing.T) {
+	needZ3(t)
+	prev := d
+	d = dialect.Whisker
+	defer func() { d = prev }()
+	dir := t.TempDir()
+	writeGuardFile(t, dir, "sub/b.wsk", "fn broken(x Int) Int\n  ensures result >= 0\n{\n  if x < 0 { 0 - x } else { x }\n}\n")
+	inWorkingDir(t, dir, func() {
+		var out, errs bytes.Buffer
+		code := runCheck(nil, &out, &errs)
+		if code != 1 || !strings.Contains(out.String(), "counterexample: broken") || strings.Contains(errs.String(), "No .wsk files found") {
+			t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
+		}
+	})
+}
+
 // With no .wsk file under the directory, check refuses, and says so once, even
 // with -since, which runs guard as well.
 func TestCheckWithNoFilesRefusesOnce(t *testing.T) {
