@@ -20,10 +20,11 @@ func TestVerifyNamesTypesAndBuiltinsInTheProgramsDialect(t *testing.T) {
 		{"string", "fn g(s String) Int\n  ensures result >= 0\n{\n  len(s)\n}\n", []string{"the length of a string (len(s)) is not supported"}, []string{"the type string"}},
 		{"float", "fn h(x Float) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type Float is not supported"}, []string{"the type float"}},
 		{"list of tuples", "fn k(xs List[(Int, Int)]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type List[(Int, Int)] is not supported"}, []string{"list["}},
-		{"tuple", "fn p(t (Int, Option[Int])) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"a tuple (Int, Option[Int]) whose elements"}, []string{"option["}},
+		{"tuple", "fn p(t (Int, Dict[Int])) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"a tuple (Int, Dict[Int]) whose elements"}, []string{"basket["}},
 		{"builtin", "fn m(xs List[Int]) Int\n  ensures result >= 0\n{\n  _ := map(xs, fn(x) { x })\n  1\n}\n", []string{"it calls map, which"}, []string{"lick"}},
 		{"lambda", "fn q(x Int) Int\n  ensures result >= 0\n{\n  _ := fn(y) { y }\n  1\n}\n", []string{"a lambda (fn)"}, []string{"paw"}},
-		{"option", "fn r(o Option[Int]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type Option[Int] is not supported"}, []string{"Option[int]"}},
+		{"option", "fn r(o Option[Dict[Int]]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type Option[Dict[Int]] is not supported"}, []string{"basket["}},
+		{"struct", "type User struct { tags Dict[Int], age Int }\nfn u(x User) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type User is not supported: its field tags: the type Dict[Int] is not supported"}, []string{"basket["}},
 	}
 	for _, c := range cases {
 		out, _ := verifyFile(t, dialect.Whisker, c.src)

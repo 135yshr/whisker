@@ -197,7 +197,7 @@ func TestADivisionBehindAGuardOnlyCountsWhereItIsReached(t *testing.T) {
 func TestWhatIsOutOfScopeSaysWhy(t *testing.T) {
 	cases := map[string]struct{ src, why string }{
 		"builtin":   {"fn f(n Int) Int\n  ensures result >= 0\n{\n  t := toString(n)\n  n\n}\n", "builtin"},
-		"recursion": {"fn f(n Int) Int\n  requires n >= 0\n  ensures result >= 0\n{\n  if n == 0 { 0 } else { f(n - 1) }\n}\n", "recursion"},
+		"recursion": {"fn f(n Int) Int\n  requires n >= 0\n  ensures result >= 0\n{\n  if n == 0 { 0 } else { f(n) }\n}\n", "recursion"},
 		"float":     {"fn f(x Float) Float\n  ensures result >= 0.0\n{\n  x\n}\n", "float"},
 		"string":    {"fn f(s String) Int\n  ensures result >= 0\n{\n  len(s)\n}\n", "bytes"},
 		"list":      {"fn f(xs List) Int\n  ensures result >= 0\n{\n  1\n}\n", "list"},

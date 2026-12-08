@@ -105,7 +105,7 @@ func TestGuardCompare(t *testing.T) {
 				{"made effectful", base, s.fn("divide", withBoth, true),
 					[]string{f + ": divide: was pure, now " + s.eff}},
 				{"effect made pure is fine", s.fn("divide", withBoth, true), base, nil},
-				{"contracted function removed", base, s.fn("other", withBoth, false),
+				{"contracted function removed", base, "",
 					[]string{f + ": divide: removed, it had a contract"}},
 				{"function without contract removed", s.fn("plain", "", false), s.fn("other", "", false), nil},
 				{"go import added", s.fn("f", "", false), s.imp("os") + s.fn("f", "", false),
@@ -208,11 +208,11 @@ func TestGuardGitLoosened(t *testing.T) {
 	for _, s := range guardSyntaxes {
 		t.Run(s.dl.Name, func(t *testing.T) {
 			name := "a" + s.dl.Ext
-			dir := guardRepo(t, map[string]string{name: s.fn("divide", s.clauses([]string{"b != 0"}, nil), false)})
-			writeGuardFile(t, dir, name, s.fn("divide", "", false))
+			dir := guardRepo(t, map[string]string{name: s.fn("divide", s.clauses([]string{"a > 0"}, nil), false)})
+			writeGuardFile(t, dir, name, s.fn("divide", s.clauses([]string{"b != 0"}, nil), false))
 			for _, args := range [][]string{{"-since", "HEAD"}, {"-since=HEAD"}, {"-since", "HEAD", name}} {
 				out, errs, code := guardIn(t, s.dl, dir, args...)
-				if code != 1 || !strings.Contains(out, name+": divide: "+s.req+" removed or changed: b != 0") || !strings.Contains(errs, "loosened since HEAD") {
+				if code != 1 || !strings.Contains(out, name+": divide: "+s.req+" removed or changed: a > 0") || !strings.Contains(errs, "loosened since HEAD") {
 					t.Errorf("%v: code %d\nstdout:\n%s\nstderr:\n%s", args, code, out, errs)
 				}
 			}
