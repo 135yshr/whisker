@@ -85,3 +85,16 @@ func TestAUIntIndexOnlyHasToBeBelowTheLength(t *testing.T) {
 		t.Errorf("%+v", rep)
 	}
 }
+
+// An element of a list of tuples is held in a datatype: indexing reads it back
+// as a tuple that a binding takes apart.
+func TestIndexingAListOfTuples(t *testing.T) {
+	ok := mustTranslate(t, "fn first(xs List[(Int, Int)]) Int\n  requires len(xs) > 0\n  ensures result == result\n{\n  (a, b) := xs[0]\n  a\n}\n", "first")
+	if rep := solveWith(t, ok); rep.Status != verify.Proved {
+		t.Errorf("want proved: %+v", rep)
+	}
+	bad := mustTranslate(t, "fn first(xs List[(Int, Int)]) Int\n  requires len(xs) > 0\n  ensures result > 0\n{\n  (a, b) := xs[0]\n  a\n}\n", "first")
+	if rep := solveWith(t, bad); rep.Status != verify.Counterexample {
+		t.Errorf("the first element can be (0, 0): %+v", rep)
+	}
+}
