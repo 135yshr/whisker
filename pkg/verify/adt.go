@@ -26,6 +26,7 @@ import (
 // arguments filled in.
 type dataSort struct {
 	name     string // the SMT-LIB sort
+	same     string // the type with its arguments, signedness included (see sort.same)
 	base     string // the type's name in the AST (__Option for Option)
 	show     string // the type's name in a counterexample
 	isStruct bool
@@ -161,17 +162,18 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 			subst[p.ID] = args[i]
 		}
 	}
-	// key names the datatype in the script; same names it as the program has
-	// it. Int and UInt share a bit vector, and so a declaration, but not the
-	// signedness of a field: a datatype is kept under the program's name.
+	// key names the datatype in the script; same tells it apart from another
+	// with the same key. Int and UInt share a bit vector, and so a declaration,
+	// but not the signedness of a field: a datatype is kept under same, read
+	// from its arguments' sorts so that an alias is what it stands for.
 	key, same := "T_"+name, name
 	for _, a := range args {
-		same += "$" + a.String()
 		as, why := r.of(a, path)
 		if why != "" {
 			return sort{}, fmt.Sprintf("the type %s is not supported: %s", spellType(d, t), why)
 		}
 		key += "$" + as.tag()
+		same += "$" + as.same()
 	}
 	if contains(path, key) {
 		return sort{}, fmt.Sprintf("the type %s is not supported: it contains itself, and a recursive type is not something a contract can say yet", spellType(d, t))
@@ -182,7 +184,7 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 		return s, ""
 	}
 	inner := append(slices.Clone(path), key)
-	data := &dataSort{name: key, base: name, show: shown(d, name), isStruct: isStr}
+	data := &dataSort{name: key, same: same, base: name, show: shown(d, name), isStruct: isStr}
 	for i, def := range defs {
 		def.show = shown(d, def.name)
 		def.ctor = key + "." + def.name

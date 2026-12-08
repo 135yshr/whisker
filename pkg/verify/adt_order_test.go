@@ -124,6 +124,12 @@ func TestABoxOfIntIsNotABoxOfUInt(t *testing.T) {
   b.v.v >= 0
 }
 `,
+		"through an alias": "type Id[T] = T\n" + box + `fn nonnegative(a Box[Id[UInt]], b Box[Id[Int]]) Bool
+  ensures result
+{
+  b.v >= 0
+}
+`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			rep := run(t, src, "nonnegative")

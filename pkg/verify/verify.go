@@ -276,6 +276,32 @@ func (s sort) tag() string {
 	return fmt.Sprintf("bv%d", s.bits)
 }
 
+// same is tag with the signedness of each bit vector, at any depth: two sorts
+// with the same tag are one sort in the script, and two with the same same
+// are also read alike.
+func (s sort) same() string {
+	switch {
+	case s.isBool, s.isFloat, s.isStr:
+		return s.tag()
+	case s.isList():
+		return "List_" + s.elem.same()
+	case s.isTuple():
+		tags := make([]string, len(s.elems))
+		for i, e := range s.elems {
+			tags[i] = e.same()
+		}
+		return fmt.Sprintf("Tup%d_%s", len(s.elems), strings.Join(tags, "_"))
+	case s.data != nil:
+		return s.data.same
+	case s.isDict():
+		return "Dict_" + s.dict.same()
+	}
+	if s.signed {
+		return fmt.Sprintf("i%d", s.bits)
+	}
+	return fmt.Sprintf("u%d", s.bits)
+}
+
 func sortOf(t types.Type) (s sort, reason string) {
 	return sortIn(nil, t)
 }
