@@ -26,7 +26,7 @@
 // value. A function may call itself on the
 // rest a list pattern took off one of its parameters: that call is replaced by
 // its own contract too, which is a proof by induction on the length of the
-// list. Anything else (other recursion, floats, strings, baskets) is reported
+// list. Anything else (other recursion, floats, baskets) is reported
 // as out of scope, with the reason, and no script is produced.
 //
 // A counterexample that rests on the contract of a callee may not be a real
@@ -134,6 +134,7 @@ func (u *Unsupported) Error() string {
 // sort of its own and is its elements.
 type sort struct {
 	isBool bool
+	isStr  bool // a String
 	bits   int
 	signed bool
 	elem   *sort     // the element of a list
@@ -142,6 +143,7 @@ type sort struct {
 }
 
 var boolSort = sort{isBool: true}
+var stringSort = sort{isStr: true}
 
 func (s sort) isList() bool  { return s.elem != nil }
 func (s sort) isTuple() bool { return s.elems != nil }
@@ -150,7 +152,7 @@ func (s sort) isTuple() bool { return s.elems != nil }
 func (s sort) scalar() bool { return !s.isList() && !s.isTuple() && s.data == nil }
 
 func (s sort) equal(o sort) bool {
-	if s.isBool != o.isBool || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) {
+	if s.isBool != o.isBool || s.isStr != o.isStr || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) {
 		return false
 	}
 	if s.isList() && !s.elem.equal(*o.elem) {
@@ -169,6 +171,8 @@ func (s sort) smt() string {
 	switch {
 	case s.isBool:
 		return "Bool"
+	case s.isStr:
+		return "String"
 	case s.isList(), s.isTuple():
 		return s.tag()
 	case s.data != nil:
@@ -183,6 +187,8 @@ func (s sort) tag() string {
 	switch {
 	case s.isBool:
 		return "Bool"
+	case s.isStr:
+		return "String"
 	case s.isList():
 		return "List_" + s.elem.tag()
 	case s.isTuple():
@@ -220,6 +226,8 @@ func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []s
 		return sort{bits: 64}, ""
 	case types.BoolType:
 		return boolSort, ""
+	case types.StringType:
+		return stringSort, ""
 	case nil:
 		return sort{}, "a type is unknown"
 	case types.ListType:
@@ -241,7 +249,7 @@ func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []s
 	case types.KittyType, types.SumType:
 		return dataSortOf(d, info, t, path)
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, lists, tuples, structs and sum types of them are)", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, bools, strings, lists, tuples, structs and sum types of them are)", spellType(d, t))
 	}
 }
 
@@ -265,6 +273,28 @@ type val struct {
 	// a list pattern took at least one element off it. A call of the function
 	// itself on such a list is on a shorter one.
 	suffixOf string
+	// fn is set when the value is a function, not a term: see fnVal.
+	fn *fnVal
+}
+
+// fnVal is a function used as a value, which is known where it is applied: a
+// lambda with the scope it was written in, a named pure function, or a
+// parameter of the function being verified that is of a function type.
+// A function value has no term of its own, so it reaches only a binding, an
+// alias and a call (applyFn); every other use of one is refused.
+type fnVal struct {
+	// lam is the lambda and env the scope it was written in: what its body
+	// reads of the locals and parameters around it is the value they had there.
+	lam *ast.LambdaExpr
+	env scope
+	// named is a top-level pure function, applied by its contract as a call is.
+	named *ast.FuncStmt
+	// uf is the symbol of a function-typed parameter, declared as an
+	// uninterpreted function of params to ret: it is pure, so the same
+	// arguments give the same result, and nothing else is known of it.
+	uf     string
+	params []sort
+	ret    sort
 }
 
 // resultKey is where a scope keeps the returned value, under a name no program
@@ -345,14 +375,15 @@ type translator struct {
 	used map[string]bool
 	// active holds the callees whose contracts are being read, to refuse a
 	// contract that comes back to itself.
-	active     map[string]bool
-	assume     int    // how many requires clauses may be assumed: all but -1 means that many
-	pc         string // the path condition at the point being translated
-	inContract bool   // a callee's clause is being translated: it adds no obligations
-	names      map[string]int
-	applied    map[string]string // the uninterpreted function of each callee result, by base
-	retSort    sort
-	calls      []string
+	active      map[string]bool
+	assume      int    // how many requires clauses may be assumed: all but -1 means that many
+	pc          string // the path condition at the point being translated
+	usesStrings bool   // the script uses the theory of strings, which QF_BV does not have
+	inContract  bool   // a callee's clause is being translated: it adds no obligations
+	names       map[string]int
+	applied     map[string]string // the uninterpreted function of each callee result, by base
+	retSort     sort
+	calls       []string
 	// expand makes a call of another function stand for its body, not its
 	// contract; see confirm.go. depth is how many callee bodies are open, and
 	// reached holds what has to be true for a run to get as far as the point
@@ -363,6 +394,12 @@ type translator struct {
 	expand  bool
 	depth   int
 	reached []string
+	// ufs is set when a function-typed parameter was declared, which takes a
+	// logic with uninterpreted functions.
+	ufs bool
+	// lamDepth is how many lambda bodies are open, to refuse one that applies
+	// itself.
+	lamDepth int
 	// unfold is how many times a callee that calls itself is opened inside
 	// itself when callees are expanded (0 allows none); bodies counts the
 	// bodies open of each callee, and opened every body opened so far, which
@@ -708,6 +745,15 @@ func (t *translator) translate() (*Verification, error) {
 	defer func() { v.Calls = t.calls }()
 	env := scope{}
 	for i, p := range fn.Params {
+		if fty, ok := types.Unwrap(ft.Params[i]).(types.FuncType); ok {
+			fv, err := t.declareFn(p.Name, fty)
+			if err != nil {
+				return nil, err
+			}
+			env[p.Name] = val{fn: fv}
+			t.params = append(t.params, val{})
+			continue
+		}
 		s, why := t.sortOf(ft.Params[i])
 		if why != "" {
 			return nil, unsup("parameter %s: %s", p.Name, why)
@@ -802,7 +848,7 @@ func (t *translator) param(progName, name string, s sort, path []int, params *[]
 // readAs says how a counterexample reads a value of the sort.
 func readAs(s sort) Param {
 	p := Param{Sort: s.smt(), Bits: s.bits, Signed: s.signed}
-	if s.isBool {
+	if s.isBool || s.isStr {
 		p.Bits = 0
 	}
 	if s.isList() {
@@ -828,11 +874,12 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "; %s: %s\n", fn, desc)
 	switch {
-	case len(t.datatypes) > 0:
-		// Bit vectors with datatypes are in no logic narrower than ALL.
+	case len(t.datatypes) > 0 || t.hasStrings():
+		// Bit vectors with datatypes or strings are in no logic narrower than ALL.
 		b.WriteString("(set-logic ALL)\n")
-	case len(t.applied) > 0:
-		// A callee is an uninterpreted function of its arguments.
+	case len(t.applied) > 0 || t.ufs:
+		// A callee, or a parameter that is a function, is an uninterpreted
+		// function of its arguments.
 		b.WriteString("(set-logic QF_UFBV)\n")
 	default:
 		b.WriteString("(set-logic QF_BV)\n")
@@ -967,6 +1014,16 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 func (t *translator) bind(stmt ast.Stmt, env scope) (scope, error) {
 	switch s := stmt.(type) {
 	case *ast.VarStmt:
+		if s.Name != "_" {
+			// A function bound to a local is kept as it is, to be applied.
+			fv, ok, err := t.fnValue(s.Value, env)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				return env.with(s.Name, val{fn: fv}), nil
+			}
+		}
 		v, err := t.expr(s.Value, env, nil)
 		if err != nil {
 			return nil, err
@@ -1095,11 +1152,11 @@ func bvLit(v int64, s sort) string {
 }
 
 func (t *translator) litSort(e ast.Expr, hint *sort) sort {
-	if hint != nil && !hint.isBool && hint.scalar() {
+	if hint != nil && !hint.isBool && !hint.isStr && hint.scalar() {
 		return *hint
 	}
 	if ty, ok := t.info.ExprTypes[e]; ok {
-		if s, why := sortOf(ty); why == "" && !s.isBool && s.scalar() {
+		if s, why := sortOf(ty); why == "" && !s.isBool && !s.isStr && s.scalar() {
 			return s
 		}
 	}
@@ -1126,7 +1183,13 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return v, nil
 	case *ast.Ident:
 		v, ok := env[e.Name]
+		if ok && v.fn != nil {
+			return val{}, unsup("the function %s is used other than where it is applied: %s", e.Name, onlyApplied)
+		}
 		if !ok {
+			if t.info.FuncRefs[e] {
+				return val{}, unsup("the function %s is used other than where it is applied: %s", e.Name, onlyApplied)
+			}
 			if cv, found, err := t.ident(e, hint); found || err != nil {
 				return cv, err
 			}
@@ -1193,11 +1256,16 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.FloatLit:
 		return val{}, unsup("it uses a float")
 	case *ast.StringLit:
-		return val{}, unsup("it uses a string")
+		term, err := stringLit(e.Value)
+		if err != nil {
+			return val{}, err
+		}
+		t.usesStrings = true
+		return val{term: term, sort: stringSort}, nil
 	case *ast.MapLit:
 		return val{}, unsup("it uses %s", t.basketWord())
 	case *ast.LambdaExpr:
-		return val{}, unsup("it uses a lambda (%s)", t.term("paw"))
+		return val{}, unsup("it uses a lambda (%s) other than where it is applied: %s", t.term("paw"), onlyApplied)
 	case *ast.IfStmt:
 		return t.ifValue(e, env, hint)
 	case *ast.BlockExpr:
@@ -1498,12 +1566,18 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 		return val{}, unsup("the operands of %s have different types", ast.ExprString(e))
 	}
 	s := l.sort
+	if s.isStr {
+		t.usesStrings = true
+	}
 
 	switch e.Op {
 	case token.EQ:
 		return val{term: eq(l, r), sort: boolSort}, nil
 	case token.NEQ:
 		return val{term: fmt.Sprintf("(not %s)", eq(l, r)), sort: boolSort}, nil
+	}
+	if s.isStr {
+		return t.stringOp(e, l, r)
 	}
 	if s.isBool || !s.scalar() {
 		return val{}, unsup("the operator in %s applies only to numbers", ast.ExprString(e))
@@ -1594,6 +1668,19 @@ func (t *translator) noOverflow(e ast.Expr, over string) {
 // parameter in the same position. Assuming the contract of such a call is the
 // step of an induction on the length of that list.
 func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort) (val, error) {
+	if fv, ok, err := t.calledFn(e.Fn, env); err != nil {
+		return val{}, err
+	} else if ok {
+		args := make([]val, len(e.Args))
+		for i, a := range e.Args {
+			av, err := t.fnArg(fv, i, a, env)
+			if err != nil {
+				return val{}, err
+			}
+			args[i] = av
+		}
+		return t.applyFn(fv, args, shown)
+	}
 	id, ok := e.Fn.(*ast.Ident)
 	if !ok {
 		if _, unwritten := unwrittenKind(e.Fn); unwritten {
@@ -1616,20 +1703,16 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)
 	}
-	ft, ok := t.info.FuncTypes[callee.Name]
-	if !ok || len(e.Args) != len(callee.Params) {
-		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
-	}
-	ret, why := t.sortOf(ft.Return)
-	if why != "" {
-		return val{}, unsup("the result of %s: %s", callee.Name, why)
+	ft, ret, err := t.signature(callee, len(e.Args), shown)
+	if err != nil {
+		return val{}, err
 	}
 
 	args := make([]val, len(callee.Params))
 	for i, p := range callee.Params {
 		ps, why := t.sortOf(ft.Params[i])
 		if why != "" {
-			return val{}, unsup("parameter %s of %s: %s", p.Name, callee.Name, why)
+			return val{}, paramRefusal(callee.Name, p.Name, ft.Params[i], why)
 		}
 		a, err := t.expr(e.Args[i], env, &ps)
 		if err != nil {
@@ -1637,6 +1720,34 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		}
 		args[i] = a
 	}
+	return t.callNamed(callee, ret, args, shown)
+}
+
+// signature is the type of a callee called with n arguments and the sort it
+// returns.
+func (t *translator) signature(callee *ast.FuncStmt, n int, shown ast.Expr) (types.FuncType, sort, error) {
+	ft, ok := t.info.FuncTypes[callee.Name]
+	if !ok || n != len(callee.Params) || len(callee.TypeParams) > 0 {
+		return ft, sort{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
+	}
+	ret, why := t.sortOf(ft.Return)
+	if why != "" {
+		return ft, sort{}, unsup("the result of %s: %s", callee.Name, why)
+	}
+	return ft, ret, nil
+}
+
+func paramRefusal(callee, param string, ty types.Type, why string) error {
+	if _, ok := types.Unwrap(ty).(types.FuncType); ok {
+		return unsup("parameter %s of %s is a function, and passing a function to another function is not supported", param, callee)
+	}
+	return unsup("parameter %s of %s: %s", param, callee, why)
+}
+
+// callNamed is the call of callee with its arguments read: its requires is
+// proved here, and its ensures taken of what it returns (or its body stood in
+// for it, see confirm.go).
+func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown ast.Expr) (val, error) {
 	self := callee == t.fn
 	if self && t.depth > 0 {
 		return val{}, unsup("it and %s call each other", callee.Name)
@@ -1958,6 +2069,9 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 	if err != nil {
 		return val{}, err
 	}
+	if a.sort.isStr {
+		return val{}, unsup("the length of a string (%s) is not supported: len counts bytes, and the solver counts characters", ast.ExprString(shown))
+	}
 	if !a.sort.isList() {
 		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(shown))
 	}
@@ -2139,7 +2253,7 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		}
 		return eq(v, lit), nil, nil
 	case *ast.RangePattern:
-		if v.sort.isBool || !v.sort.scalar() {
+		if v.sort.isStr || v.sort.isBool || !v.sort.scalar() {
 			return "", nil, unsup("a peek range %s..%s over something that is not a number", ast.ExprString(p.Low), ast.ExprString(p.High))
 		}
 		if !fits(p.Low, v.sort) || !fits(p.High, v.sort) {
