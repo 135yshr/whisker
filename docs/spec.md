@@ -1624,14 +1624,28 @@ body, are taken to hold, since a run that broke one would have stopped there and
 clause. When the second question is satisfiable, the counterexample is reported
 as one, as for a function that calls nothing. When it is not, or the solver does
 not decide in time, the answer stays `unknown`: the solver's input depended on
-what a callee promises and not on what it does. It also stays `unknown` when a
-callee cannot be expanded: it calls itself (any recursion), its body is outside
-what is translated, or expanding it comes back to a function being expanded. A
-call of the function itself on the rest of a list is left as it is. A
+what a callee promises and not on what it does. A callee that calls itself is
+opened inside itself as many times as the input is long (the most elements any
+parameter holds, and one more), and a path that would go deeper is cut as one no
+run reaches, so the answer stays `unknown` there. It also stays `unknown` when a
+callee cannot be expanded: its body is outside what is translated, or expanding
+it comes back to a function being expanded. A call of the function itself on the
+rest of a list is left as it is. A
 clause of the function's own contract, the `requires` of a callee, or a
 divisor or an overflow of the function's own is confirmed. So a division by zero
 or an overflow that a callee's contract lets through is reported as that
 divisor or overflow, not as an `ensures` the run never reaches.
+
+A top-level binding of a constant value can be named in a contract and in a
+body: `limit := 2` is read as a definition with no parameters, and a binding
+built from others (`cap := limit * 2 + 1`) as the value they give. A constant is
+a literal, or `+ - * / %`, comparison and boolean operators over other such
+bindings, with no call. It is worked out as a run does, so one whose own
+arithmetic would overflow or divide by zero, which would end the program before
+it started, is not read, and neither is any other top-level binding; a function
+that names one is skipped as before. A parameter or a local of the same name
+hides the constant. `whisker guard` compares clauses as text, so it does not
+notice a constant used in a clause being given another value.
 
 A tuple is its elements, one solver symbol each, so tuple values, tuple
 bindings (`(a, b) := p`) and tuple patterns are translated, and a
@@ -1645,8 +1659,47 @@ as the checker made sure, and needs no `_` arm. A function may call itself on
 the rest a list pattern took at least one element off one of its parameters
 (`[x, ..rest] => larger(x, max0(rest))`), passed in that parameter's place: the
 call is replaced by the function's own contract, as a call of another function
-is, which is a proof by induction on the length of the list. Any other
-recursion is out of scope.
+is, which is a proof by induction on the length of the list.
+
+A function may also call itself on a smaller integer. A `requires` clause (or a
+conjunct of one, joined by `&&`) of the form `n >= c`, `n > c`, `c <= n` or
+`c < n` with a literal `c` is the lower bound of the `Int` parameter `n`; an
+unsigned parameter is bounded by 0 with no clause. The first self-call whose
+argument for such a parameter is not the parameter itself chooses it as the
+measure of the whole function. At each self-call there is one more obligation,
+`the call f(n - 1) decreases n and stays >= 0`: on the path to the call the
+argument `a'` satisfies `bound <= a' < n`, as signed (or unsigned) bit vectors,
+which z3 proves rather than the source being read. That `n - bound` is a
+natural number that falls at every call is what makes it an induction, and the
+bound on the vector is what rules out a subtraction that wraps. The call is then
+replaced by the function's own contract, as for a list; what the function
+requires is proved at the call as for any call. So `if n == 0 { true } else {
+f(n - 1) }` under `requires n >= 0` is proved. A call that does not decrease
+the measure, or can go below its bound, fails the obligation and the function is
+disproved or `unknown`, never proved. A function recurses on a list or on an
+integer, not both, and a call in a contract is not accepted. Any other
+recursion is out of scope. A product such as
+`n * fact(n - 1)` is a multiplication like any other: it must be proved not to
+overflow, which a contract that bounds neither `n` nor the result cannot do.
+
+A struct and a sum type are algebraic datatypes of the solver: a struct has one
+constructor, a sum type one per variant, and every field is a selector. The
+built-in `Option[T]` (`Some`, `None`) and `Result[T, E]` (`Ok`, `Err`) are sum
+types like any other, so a parameter, a result, a binding or a field may be one,
+as long as every field is of a type that is translated. A field access
+`p.x` is the selector, a record update `{ p | x: 1 }` is the constructor applied
+to the new value and to the selectors of the fields it keeps, a constructor call
+is the constructor, and a constructor pattern in a `match` (`Circle(r)`,
+`Some(x)`, `None`) tests which variant built the value and names its fields with
+the selectors. A `match` over a sum type covers every value, as the checker made
+sure, and needs no `_` arm. Two values of one type compare with `==` and `!=` as
+the program does, field by field. `unwrapOr(x, fallback)` of an `Option` or a
+`Result` is the value it holds, or the fallback; the fallback is evaluated
+either way, as an argument is. A counterexample shows a struct as
+`p = Point{x: 3, y: -4}` and a variant as it is written, `o = Some(7)`,
+`r = Err(true)`, `o = None`. A type that contains itself (a tree, a linked list)
+and a field of a type that is not translated are out of scope, and the reason
+names the type and the field. No other builtin is translated.
 
 A list may hold tuples (`List[(Int, Int)]`): the tuple is a datatype of its
 own inside the list, one field per element, and a list pattern takes it apart
@@ -1685,7 +1738,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list, a float, a string or a dict | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a float, a string, a dict, a recursive type, or a struct or sum type with a field of one of those | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 
@@ -1703,7 +1756,7 @@ command says how to install it and exits 1.
 
 `-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing, so a file that cannot be translated still exits 0, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
 
-`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. It exits 1 when it reports anything. `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` runs `verify -strict` and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
+`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` runs `verify -strict` and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ### Returning a Value
 

@@ -23,7 +23,8 @@ func TestVerifyNamesTypesAndBuiltinsInTheProgramsDialect(t *testing.T) {
 		{"tuple", "fn p(t (Int, String)) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"a tuple (Int, String) whose elements"}, []string{"string)"}},
 		{"builtin", "fn m(xs List[Int]) Int\n  ensures result >= 0\n{\n  _ := map(xs, fn(x) { x })\n  1\n}\n", []string{"it calls map, which"}, []string{"lick"}},
 		{"lambda", "fn q(x Int) Int\n  ensures result >= 0\n{\n  _ := fn(y) { y }\n  1\n}\n", []string{"a lambda (fn)"}, []string{"paw"}},
-		{"option", "fn r(o Option[Int]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type Option[Int] is not supported"}, []string{"Option[int]"}},
+		{"option", "fn r(o Option[String]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type Option[String] is not supported"}, []string{"Option[string]"}},
+		{"struct", "type User struct { name String, age Int }\nfn u(x User) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type User is not supported: its field name: the type String is not supported"}, []string{"the type string"}},
 	}
 	for _, c := range cases {
 		out, _ := verifyFile(t, dialect.Whisker, c.src)
