@@ -6,8 +6,9 @@ name: GoReleaser
 # The macOS binaries are signed and notarized when that works. Notarization
 # depends on the Apple Developer account — an agreement that has lapsed makes
 # Apple refuse every submission — so a failure there does not hold the release
-# back: the release is made again without notarization, and the casks take
-# Gatekeeper's quarantine off what they install.
+# back: the release is made without notarization, and the casks take
+# Gatekeeper's quarantine off what they install. Only a failure to notarize
+# does that; a release that fails in publishing fails the workflow.
 
 on:
   workflow_call:
@@ -46,10 +47,33 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Run GoReleaser
+      # Notarization is tried first in a release that publishes nothing:
+      # GoReleaser signs and notarizes as part of the build, and --skip=publish
+      # leaves out only the GitHub Release and the cask. Only a failure here
+      # lets the release go out without notarization. A release that fails
+      # after this has passed, in notarizing again or in publishing, fails the
+      # workflow instead, so an unsigned release never follows a notarized one.
+      - name: Check that the macOS binaries can be notarized
         id: notarized
         if: inputs.notarize
         continue-on-error: true
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
+        with:
+          version: "~> v2"
+          args: release --clean --skip=publish --config ${{ runner.temp }}/goreleaser.yaml
+        env:
+          # Several tags can point at one commit; this one is the release.
+          GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+
+      - name: Run GoReleaser
+        if: ${{ inputs.notarize && steps.notarized.outcome == 'success' }}
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         with:
           version: "~> v2"

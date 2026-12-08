@@ -62,7 +62,12 @@ Homebrew で入れた `whisker` が Gatekeeper に止められないよう、App
 
 ### 公証に失敗してもリリースは出る
 
-公証は Apple Developer アカウントの状態に左右される（契約が切れると、すべての申請が `403 FORBIDDEN.REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED` で拒否される）。そのため `goreleaser.yml` は、まず署名・公証つきでリリースし、失敗したら `SKIP_NOTARIZE=1` で公証なしのリリースをやり直す。このとき:
+公証は Apple Developer アカウントの状態に左右される（契約が切れると、すべての申請が `403 FORBIDDEN.REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED` で拒否される）。そのため `goreleaser.yml` は、まず何も公開しないリリース（`--skip=publish`）で署名・公証だけを試す。GoReleaser は署名・公証をビルドの一部として行い、`--skip=publish` が省くのは GitHub Release と cask だけなので、ここで公証できるかが分かる。
+
+- 公証できたら、署名・公証つきで本番のリリースをする。この本番が失敗したとき（GitHub Release や tap へのアップロードの失敗、公証の一時的な失敗）は、ワークフローを失敗にする。公証なしのリリースには切り替えない。公証済みのアーカイブが未署名のものに置き換わらないようにするため。**Release a Tag** で出し直す
+- 公証できなかったら、`SKIP_NOTARIZE=1` で公証なしのリリースをする
+
+公証は試しのリリースと本番とで 2 回行われるので、そのぶん時間がかかる。公証なしでリリースしたとき:
 
 - GitHub Release・アーカイブ・cask は出る
 - macOS のバイナリは未署名。cask はインストール時に `com.apple.quarantine` 属性を外すので、`brew install` したものはそのまま動く。アーカイブを直接ダウンロードした場合は `xattr -d com.apple.quarantine ./whisker` が必要
