@@ -33,6 +33,7 @@ fn testExamples() {
   assertEq(rulesOf(["A\texamples/sort.wsk", "A\texamples/other.out"]), [ExampleWithoutOutput], "another example's output")
   assertEq(rulesOf(["M\texamples/sort.wsk"]), [ExampleOutputUnchanged], "a changed example alone")
   assertEq(rulesOf(["D\texamples/sort.wsk"]), [OutputWithoutExample], "an example removed, its output left")
+  assertEq(rulesOf(["D\texamples/sort.wsk", "M\texamples/sort.out"]), [OutputWithoutExample], "its output changed rather than removed")
   assertEq(findingsOf(readDiff("D\texamples/sort.wsk")), [Finding(OutputWithoutExample, "examples/sort.out")], "the finding names the .out")
 }
 
@@ -46,6 +47,7 @@ fn testGoldens() {
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tpkg/verify/verify.go"]), [GoldenByHand], "verify does not make a program's output")
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tinternal/cli/check.go"]), [GoldenByHand], "nor does the CLI")
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\truntime/meowrt/value.go"]), [], "the runtime does")
+  assertEq(rulesOf(["M\ttestdata/whisker/go_acronym.golden", "M\tpkg/gopkg/match.go"]), [], "so does the Go member lookup")
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tpkg/checker/check.go"]), [], "and so does the checker, with its messages")
 }
 

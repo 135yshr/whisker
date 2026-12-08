@@ -158,6 +158,11 @@ fn touched(d Diff, path String) Bool {
   len(filter(d.files, fn(f) { f.path == path })) > 0
 }
 
+// Whether the change removes a path.
+fn removed(d Diff, path String) Bool {
+  len(filter(d.files, fn(f) { f.path == path && f.status == "D" })) > 0
+}
+
 // Whether the change to a path says something: it is touched, and not only in
 // blank lines and spacing.
 fn changedText(d Diff, path String) Bool {
@@ -171,10 +176,10 @@ fn isCode(path String) Bool {
 }
 
 // Go code that makes what a golden file holds: the language from its words to
-// what a program prints. A change to verify, the formatter or the CLI does not
-// change a program's output.
+// what a program prints, and the Go members a program reaches (pkg/gopkg). A
+// change to verify, the formatter or the CLI does not change a program's output.
 fn makesOutput(path String) Bool {
-  dirs := ["compiler/", "runtime/", "pkg/ast/", "pkg/builtins/", "pkg/checker/", "pkg/codegen/", "pkg/desugar/", "pkg/dialect/", "pkg/interpreter/", "pkg/lexer/", "pkg/parser/", "pkg/prelude/", "pkg/token/", "pkg/types/", "pkg/whisker/"]
+  dirs := ["compiler/", "runtime/", "pkg/ast/", "pkg/builtins/", "pkg/checker/", "pkg/codegen/", "pkg/desugar/", "pkg/dialect/", "pkg/gopkg/", "pkg/interpreter/", "pkg/lexer/", "pkg/parser/", "pkg/prelude/", "pkg/token/", "pkg/types/", "pkg/whisker/"]
   isCode(path) && len(filter(dirs, fn(dir) { indexOf(path, dir) == 0 })) > 0
 }
 
@@ -197,7 +202,7 @@ fn findingsOf(d Diff) List[Finding] {
     |> map(fn(f) { Finding(ExampleOutputUnchanged, f.path) })
 
   removedExamples := d.files
-    |> filter(fn(f) { f.status == "D" && startsWith(f.path, "examples/") && endsWith(f.path, ".wsk") && !touched(d, stem(f.path) + ".out") })
+    |> filter(fn(f) { f.status == "D" && startsWith(f.path, "examples/") && endsWith(f.path, ".wsk") && !removed(d, stem(f.path) + ".out") })
     |> map(fn(f) { Finding(OutputWithoutExample, stem(f.path) + ".out") })
 
   compiler := len(filter(d.files, fn(f) { makesOutput(f.path) })) > 0

@@ -60,6 +60,10 @@ fn testCommands() {
 
 fn testActions() {
   root := "/home/me/whisker-site"
+  assertEq(fromRoot(root + "/../whisker-site/go.mod", root, root), "go.mod", "a path through .. back into the root")
+  assertEq(fromRoot("/home/me/whisker-site-old/go.mod", root, root), "", "a sibling that starts like the root")
+  assertEq(fromRoot("../go.mod", root + "/pkg", root), "go.mod", "relative to the working directory")
+  assertEq(fromRoot("go.mod", root, root + "/"), "go.mod", "a root written with a slash")
   assertEq(actionsOf("Edit", root + "/pkg/a.go", "", root, root), [Write(Source)], "an edit in the repository")
   assertEq(actionsOf("Write", root + "/go.mod", "", root, root), [Write(Dependencies)], "go.mod")
   assertEq(actionsOf("Write", "/etc/passwd", "", root, root), [Write(Outside)], "an absolute path elsewhere")
@@ -97,6 +101,9 @@ fn testCommandsWrittenAnotherWay() {
   assertEq(commandOf("git push --mirror"), ForcePush, "--mirror")
   assertEq(commandOf("/usr/bin/git push -f"), ForcePush, "git by its path")
   assertEq(commandOf("x=$(git push -f)"), ForcePush, "inside $(...)")
+  assertEq(commandOf("git status & git push -f"), ForcePush, "after a single &")
+  assertEq(commandOf("go test ./... 2>&1 & git push -f"), ForcePush, "after 2>&1 and &")
+  assertEq(commandOf("go vet ./... 2>&1"), Plain, "2>&1 is a redirection")
   assertEq(commandOf("git push origin \"main\""), PushToMain, "a quoted branch")
   assertEq(commandOf("git push origin 'HEAD:main'"), PushToMain, "a quoted refspec")
   assertEq(commandOf("git push -n origin claude/x"), Plain, "push -n is a dry run")
@@ -130,7 +137,16 @@ fn testShellWrites() {
   assertEq(writeTargets("cat a | tee -a b c"), ["b", "c"], "tee")
   assertEq(writeTargets("sed -i 's/a/b/' go.mod"), ["go.mod"], "sed -i")
   assertEq(writeTargets("sed 's/a/b/' go.mod"), [], "sed without -i writes nothing")
-  assertEq(writeTargets("cp /tmp/x .github/workflows/ci.yml"), [".github/workflows/ci.yml"], "cp")
+  assertEq(writeTargets("cp /tmp/x .github/workflows/ci.yml"), [".github/workflows/ci.yml", ".github/workflows/ci.yml/x"], "cp, to a file or into a directory")
+  assertEq(writeTargets("cp -r /tmp/go.mod ."), [".", "./go.mod"], "cp into the current directory")
+  assertEq(writeTargets("mv content/doc/spec.md /tmp"), ["/tmp", "/tmp/spec.md", "content/doc/spec.md"], "mv takes its source away")
+  assertEq(writeTargets("sed -i 's/x/y/' go.mod README.md"), ["go.mod", "README.md"], "every file sed -i edits")
+  assertEq(writeTargets("sed -i -e s/x/y/ -e s/a/b/ go.mod"), ["go.mod"], "sed -i with -e")
+  assertEq(writeTargets("truncate -s 0 go.sum"), ["go.sum"], "truncate")
+  assertEq(writeTargets("cd pkg && echo x > ../go.mod"), ["pkg/../go.mod"], "a cd moves where a path is read from")
+  assertEq(writeTargets("cd /tmp; echo x > go.mod"), ["/tmp/go.mod"], "a cd out of the repository")
+  assertEq(writeTargets("cd && echo x > go.mod"), ["/~/go.mod"], "a cd home")
+  assertEq(writeTargets("echo x &>go.mod"), ["go.mod"], "&> writes a file")
   assertEq(writeTargets("git status"), [], "nothing")
 
   root := "/home/me/whisker-site"
@@ -139,6 +155,10 @@ fn testShellWrites() {
   assertEq(judge(actionsOf("Bash", "", "echo x > ../go.mod", root + "/pkg", root)), (Ask, reasonOf(Write(Dependencies))), "a path from the working directory")
   assertEq(judge(actionsOf("Bash", "", "echo x > /tmp/scratch.txt", root, root)), (Allow, ""), "a scratch file outside the repository")
   assertEq(judge(actionsOf("Bash", "", "go test ./... > out.txt", root, root)), (Allow, ""), "an ordinary file")
+  assertEq(judge(actionsOf("Bash", "", "echo x > " + root + "/../whisker-site/content/doc/spec.md", root, root)), (Deny, reasonOf(Write(Generated))), "an absolute path through ..")
+  assertEq(judge(actionsOf("Bash", "", "cd pkg && echo x > ../go.mod", root, root)), (Ask, reasonOf(Write(Dependencies))), "after a cd")
+  assertEq(judge(actionsOf("Bash", "", "cp /tmp/go.mod .", root, root)), (Ask, reasonOf(Write(Dependencies))), "into the root")
+  assertEq(judge(actionsOf("Bash", "", "sed -i s/x/y/ go.mod README.md", root, root)), (Ask, reasonOf(Write(Dependencies))), "sed -i on two files")
   assertEq(judge(actionsOf("Bash", "", "git push -f > .env", root, root)), (Deny, reasonOf(Run(ForcePush))), "the first refusal gives the reason")
 }
 

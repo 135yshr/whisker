@@ -224,13 +224,21 @@ fn areaOf(rel String) Area {
   }
 }
 
+// An absolute path with ".", ".." and empty parts resolved: /a/../b is /b,
+// and /.. is /.
+fn absolute(path String) String {
+  "/" + join(filter(split(normalize(slice(path, 1, len(path))), "/"), fn(part) { part != ".." }), "/")
+}
+
 // The path of a file the agent names, relative to the repository root, or ""
 // when it is outside. A relative path is read from the directory the agent
-// works in.
+// works in. Both the path and the root are resolved first, so
+// /repo/../repo/go.mod is the repository's go.mod.
 fn fromRoot(path String, cwd String, root String) String {
-  full := if startsWith(path, "/") { path } else { cwd + "/" + path }
-  if root != "" && startsWith(full, root + "/") {
-    slice(full, len(root) + 1, len(full))
+  full := absolute(if startsWith(path, "/") { path } else { cwd + "/" + path })
+  top := absolute(root)
+  if root != "" && top != "/" && startsWith(full, top + "/") {
+    slice(full, len(top) + 1, len(full))
   } else {
     ""
   }
@@ -239,13 +247,16 @@ fn fromRoot(path String, cwd String, root String) String {
 // ---- Commands
 
 // The words of each simple command in a command line. Quotes are dropped, so
-// sh -c 'git push -f' reads as its words; ;, &&, ||, |, newlines, parentheses
-// and backquotes end a command, so $(...) and a && b are each read.
+// sh -c 'git push -f' reads as its words; ;, &&, ||, |, &, newlines,
+// parentheses and backquotes end a command, so $(...), a && b and a & b are
+// each read. The & of a redirection (2>&1, >&2, &>file) does not.
 fn segmentsOf(cmd String) List[List[String]] {
   bare := replace(replace(cmd, "\"", ""), "'", "")
-  cut := fold(["&&", "||", ";", "|", "(", ")", "`"], bare, fn(s, sep) { replace(s, sep, "\n") })
+  kept := replace(replace(bare, ">&", "%GTAMP%"), "&>", "%AMPGT%")
+  cut := fold(["&&", "||", ";", "|", "&", "(", ")", "`"], kept, fn(s, sep) { replace(s, sep, "\n") })
   split(cut, "\n")
-    |> map(fn(seg) { split(replace(seg, "\t", " "), " ") |> filter(fn(w) { w != "" }) })
+    |> map(fn(seg) { replace(replace(replace(seg, "%GTAMP%", ">&"), "%AMPGT%", "&>"), "\t", " ") })
+    |> map(fn(seg) { split(seg, " ") |> filter(fn(w) { w != "" }) })
     |> filter(fn(ws) { len(ws) > 0 })
 }
 
@@ -373,23 +384,94 @@ fn redirects(words List[String]) List[String] {
   }
 }
 
-// The files a shell command writes, as it names them: redirections, tee, and
-// the last argument of sed -i, cp, mv, install and truncate.
-fn writeTargets(cmd String) List[String] {
-  segs := segmentsOf(cmd)
-  byRedirect := flatMap(segs, redirects)
-  byTee := progArgs(segs, "tee") |> filter(fn(w) { !startsWith(w, "-") })
-  byLast := segs |> flatMap(fn(ws) {
-    sed := match argsOf(ws, "sed") {
-      Some(a) => if len(filter(a, fn(w) { startsWith(w, "-i") || startsWith(w, "--in-place") })) > 0 { [lastOf(a)] } else { [] },
-      None => [],
-    }
-    copies := flatMap(["cp", "mv", "install", "truncate"], fn(prog) {
-      match argsOf(ws, prog) { Some(a) => [lastOf(a)], None => [] }
-    })
-    cat(sed, copies)
+fn rest1(words List[String]) List[String] {
+  match words {
+    [first, ..rest] => rest,
+    [] => [],
+  }
+}
+
+// The operands of a command: its words without options, without the value of
+// an option in valued (sed -e SCRIPT, truncate -s SIZE), and without
+// redirections.
+fn operands(args List[String], valued List[String]) List[String] {
+  match args {
+    [w, ..rest] => if anyIs(valued, w) {
+      operands(rest1(rest), valued)
+    } else if indexOf(w, ">") >= 0 {
+      if endsWith(w, ">") || endsWith(w, ">>") { operands(rest1(rest), valued) } else { operands(rest, valued) }
+    } else if startsWith(w, "-") && w != "-" {
+      operands(rest, valued)
+    } else {
+      flatMap([[w], operands(rest, valued)], fn(l) { l })
+    },
+    [] => [],
+  }
+}
+
+// The files sed -i edits: every operand, but the first when it is the script
+// (no -e or -f gave one).
+fn sedFiles(args List[String]) List[String] {
+  ops := operands(args, ["-e", "-f", "--expression", "--file"])
+  scripted := len(filter(args, fn(w) { w == "-e" || w == "-f" || indexOf(w, "--expression") == 0 || indexOf(w, "--file") == 0 })) > 0
+  if scripted { ops } else { rest1(ops) }
+}
+
+// The files cp, mv and install write: the destination, and, since it may be a
+// directory, each source's name inside it. mv also takes its sources away.
+fn copyTargets(ops List[String], moves Bool) List[String] {
+  dest := lastOf(ops)
+  sources := reverse(rest1(reverse(ops)))
+  if len(ops) < 2 {
+    []
+  } else {
+    inside := map(sources, fn(s) { dest + "/" + lastOf(split(s, "/")) })
+    flatMap([[dest], inside, if moves { sources } else { [] }], fn(l) { l })
+  }
+}
+
+// The files one simple command writes, as it names them.
+fn writesOf(ws List[String]) List[String] {
+  byRedirect := redirects(ws)
+  byTee := match argsOf(ws, "tee") { Some(a) => operands(a, []), None => [] }
+  bySed := match argsOf(ws, "sed") {
+    Some(a) => if len(filter(a, fn(w) { startsWith(w, "-i") || startsWith(w, "--in-place") })) > 0 { sedFiles(a) } else { [] },
+    None => [],
+  }
+  byCopy := flatMap(["cp", "mv", "install"], fn(prog) {
+    match argsOf(ws, prog) { Some(a) => copyTargets(operands(a, ["-t", "-S", "--suffix", "-m", "--mode", "-o", "--owner", "-g", "--group"]), prog == "mv"), None => [] }
   })
-  flatMap([byRedirect, byTee, byLast], fn(l) { l }) |> filter(fn(t) { t != "" && !startsWith(t, "-") })
+  byTruncate := match argsOf(ws, "truncate") { Some(a) => operands(a, ["-s", "--size", "-r", "--reference"]), None => [] }
+  flatMap([byRedirect, byTee, bySed, byCopy, byTruncate], fn(l) { l })
+}
+
+// A path read from dir, the directory a cd moved to ("" for where the command
+// started). A path from home (~) is outside the repository.
+fn into(dir String, path String) String {
+  if indexOf(path, "/") == 0 {
+    path
+  } else if path == "~" || indexOf(path, "~/") == 0 || path == "-" {
+    "/" + path
+  } else if dir == "" {
+    path
+  } else {
+    dir + "/" + path
+  }
+}
+
+// The files a shell command writes: redirections, tee, sed -i, cp, mv,
+// install and truncate. A cd earlier in the command line moves where the
+// later ones are read from: cd pkg && echo x > ../go.mod writes go.mod.
+fn writeTargets(cmd String) List[String] {
+  (dir, found) := fold(segmentsOf(cmd), ("", []), fn(state, ws) {
+    (d, acc) := state
+    match ws {
+      ["cd"] => ("/~", acc),
+      ["cd", where, ..rest] => (into(d, where), acc),
+      _ => (d, flatMap([acc, map(writesOf(ws), fn(t) { into(d, t) })], fn(l) { l })),
+    }
+  })
+  found |> filter(fn(t) { t != "" && !startsWith(t, "-") })
 }
 
 // ---- Tool calls
