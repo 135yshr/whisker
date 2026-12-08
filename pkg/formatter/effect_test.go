@@ -3,7 +3,7 @@ package formatter
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // The effect marker is written back as it was read, and a second format

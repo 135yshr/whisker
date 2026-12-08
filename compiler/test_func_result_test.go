@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
+	"github.com/135yshr/whisker/compiler"
 )
 
 // A result type written on a test function is the checker's error, found

@@ -3,7 +3,7 @@ package dialect_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A broken contract is reported in the program's own words (#240): the runtime

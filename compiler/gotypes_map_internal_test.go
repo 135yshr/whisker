@@ -3,7 +3,7 @@ package compiler
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // mapped converts the type of the variable V declared by decl in a package of

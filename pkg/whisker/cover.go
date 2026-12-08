@@ -1,9 +1,9 @@
 package whisker
 
 import (
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/parser"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // A binding is told from an expression by what follows it, not by looking

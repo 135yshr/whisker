@@ -6,13 +6,13 @@ import (
 	"io"
 	"reflect"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/builtins"
-	"github.com/135yshr/whisker-site/pkg/checker"
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/token"
-	"github.com/135yshr/whisker-site/pkg/types"
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/builtins"
+	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/pkg/types"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // tailCallSignal carries the arguments of a call a function makes to itself

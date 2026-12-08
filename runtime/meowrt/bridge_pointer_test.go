@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // A pointer to a plain number or text is held as the pointer, not read: it is

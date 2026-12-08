@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // An expression that is not translated is named in the reason. One that cannot

@@ -3,7 +3,7 @@ package parser_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 func firstMatch(prog *ast.Program) *ast.MatchExpr {

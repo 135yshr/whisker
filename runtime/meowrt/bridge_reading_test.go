@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // tree points back at itself, the way an HTML node or a syntax tree does.

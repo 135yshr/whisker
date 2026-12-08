@@ -3,7 +3,7 @@ package parser_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // `e ? f` is infix when a function follows on the same line, and `e?` is

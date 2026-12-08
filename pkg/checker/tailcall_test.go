@@ -3,7 +3,7 @@ package checker_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // tailCallLines answers the lines of the returns recorded as self tail calls: a

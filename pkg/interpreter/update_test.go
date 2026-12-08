@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/checker"
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/whisker"
+	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 func runWhisker(t *testing.T, src string) (string, error) {

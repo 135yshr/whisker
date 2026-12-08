@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/checker"
-	"github.com/135yshr/whisker-site/pkg/leanexport"
+	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/leanexport"
 )
 
 // exportFormats are the formats `export` can write.

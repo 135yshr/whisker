@@ -1,8 +1,8 @@
 package formatter
 
 import (
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // dropReturns removes the `return` (meow: `bring`) that can go without

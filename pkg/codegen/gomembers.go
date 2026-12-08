@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/gopkg"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/gopkg"
 )
 
 // goMember is a member written on a Go package, by the package's import path:

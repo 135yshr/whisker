@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/internal/cli"
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/internal/cli"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // The test binary doubles as the tool: with this variable set it runs the

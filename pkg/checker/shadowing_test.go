@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // The spec has always said that a binding takes the name over "whatever it

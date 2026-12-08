@@ -4,8 +4,8 @@ import (
 	"iter"
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // CatwalkOutput maps the names of output-comparing test functions (catwalk_ in

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // A String is translated to the SMT-LIB sort String, whose characters are code

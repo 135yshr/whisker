@@ -1,6 +1,6 @@
 package formatter
 
-import "github.com/135yshr/whisker-site/pkg/dialect"
+import "github.com/135yshr/whisker/pkg/dialect"
 
 // plain and plainIn format without the rewrites of deprecated style (a
 // `return` that can go, a retired marker), for the tests of everything else

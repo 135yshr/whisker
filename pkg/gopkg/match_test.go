@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/gopkg"
+	"github.com/135yshr/whisker/pkg/gopkg"
 )
 
 func TestMatch(t *testing.T) {

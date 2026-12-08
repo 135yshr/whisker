@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/dialect"
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // importPackage deals with one import. A Go package in the table is bound to the

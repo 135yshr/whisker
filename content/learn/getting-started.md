@@ -18,7 +18,7 @@ brew install 135yshr/tap/whisker
 With Go:
 
 ```sh
-go install github.com/135yshr/whisker-site/cmd/whisker@latest
+go install github.com/135yshr/whisker/cmd/whisker@latest
 ```
 
 Check the install with:

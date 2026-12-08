@@ -1,7 +1,7 @@
 package formatter
 
 import (
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // tupleSpaces finds the parentheses that open a tuple type where a call would

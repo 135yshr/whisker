@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
+	"github.com/135yshr/whisker/compiler"
 )
 
 // An example is worked out before the property's body runs, so it cannot use a

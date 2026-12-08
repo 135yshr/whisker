@@ -3,7 +3,7 @@ package parser_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 func TestFuncTypeAnnotations(t *testing.T) {

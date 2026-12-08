@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // verifyFile writes src to a file of the dialect's extension and runs verify on

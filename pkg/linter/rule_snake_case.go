@@ -1,8 +1,8 @@
 package linter
 
 import (
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // SnakeCaseRule checks that identifiers use snake_case.

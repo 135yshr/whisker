@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A Go named number keeps its Go type through arithmetic (#324), also in a

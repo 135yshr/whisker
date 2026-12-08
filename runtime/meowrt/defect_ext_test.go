@@ -1,6 +1,6 @@
 package meowrt_test
 
-import "github.com/135yshr/whisker-site/runtime/meowrt"
+import "github.com/135yshr/whisker/runtime/meowrt"
 
 // defectAsFurball runs fn and answers with what it gave; a defect it ends in
 // is answered as a *Furball with the defect's message, so that a test can ask

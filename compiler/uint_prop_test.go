@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
+	"github.com/135yshr/whisker/compiler"
 )
 
 // runPropsWith is runProps for a compiler of any dialect; file is the test

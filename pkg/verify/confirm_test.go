@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/verify"
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // When the run does not break the contract, the solver's input rested on a

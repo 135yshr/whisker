@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // tailMatchOf answers the match a return statement hands back when each of its

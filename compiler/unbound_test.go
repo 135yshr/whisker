@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
-	"github.com/135yshr/whisker-site/pkg/checker"
-	"github.com/135yshr/whisker-site/pkg/interpreter"
-	"github.com/135yshr/whisker-site/pkg/lexer"
-	"github.com/135yshr/whisker-site/pkg/parser"
+	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/interpreter"
+	"github.com/135yshr/whisker/pkg/lexer"
+	"github.com/135yshr/whisker/pkg/parser"
 )
 
 // runCompiled builds source and runs it, giving what it printed and the

@@ -20,10 +20,10 @@ whisker version
 With Go:
 
 ```sh
-go install github.com/135yshr/whisker-site/cmd/whisker@latest
+go install github.com/135yshr/whisker/cmd/whisker@latest
 ```
 
-Archives for Linux, macOS and Windows are on the [releases page](https://github.com/135yshr/whisker-site/releases). How a release is made is in [docs/releasing.md](docs/releasing.md).
+Archives for Linux, macOS and Windows are on the [releases page](https://github.com/135yshr/whisker/releases). How a release is made is in [docs/releasing.md](docs/releasing.md).
 
 ## Layout
 

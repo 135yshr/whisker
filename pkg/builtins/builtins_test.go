@@ -3,7 +3,7 @@ package builtins_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/builtins"
+	"github.com/135yshr/whisker/pkg/builtins"
 )
 
 func TestKnownAnswersForABuiltinAndNothingElse(t *testing.T) {

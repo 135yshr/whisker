@@ -5,9 +5,9 @@
 //
 // The compilation process follows these stages:
 //
-//  1. Lex — source text is tokenized by [github.com/135yshr/whisker-site/pkg/lexer]
-//  2. Parse — tokens are parsed into an AST by [github.com/135yshr/whisker-site/pkg/parser]
-//  3. Codegen — the AST is translated to Go source by [github.com/135yshr/whisker-site/pkg/codegen]
+//  1. Lex — source text is tokenized by [github.com/135yshr/whisker/pkg/lexer]
+//  2. Parse — tokens are parsed into an AST by [github.com/135yshr/whisker/pkg/parser]
+//  3. Codegen — the AST is translated to Go source by [github.com/135yshr/whisker/pkg/codegen]
 //  4. Format — the generated Go code is formatted with go/format
 //  5. Build — go build compiles the Go source into an executable (optional)
 //

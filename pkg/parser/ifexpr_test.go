@@ -3,7 +3,7 @@ package parser_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // sniff is an expression: where a value is wanted it is read as one, with each

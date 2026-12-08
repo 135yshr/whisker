@@ -4,7 +4,7 @@ import (
 	gotypes "go/types"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // signature converts the function F declared by decl in a package of its own,

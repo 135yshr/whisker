@@ -1,11 +1,11 @@
 package checker
 
 import (
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/desugar"
-	"github.com/135yshr/whisker-site/pkg/prelude"
-	"github.com/135yshr/whisker-site/pkg/token"
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/desugar"
+	"github.com/135yshr/whisker/pkg/prelude"
+	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // Check checks a program. The predeclared types are declared before it, as if

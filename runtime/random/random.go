@@ -11,7 +11,7 @@ import (
 	"encoding/hex"
 	"math/rand/v2"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // maxTuftBytes bounds Tuft so a mistyped length cannot ask for a huge string.

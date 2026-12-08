@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
-	meowtest "github.com/135yshr/whisker-site/runtime/testing"
+	"github.com/135yshr/whisker/runtime/meowrt"
+	meowtest "github.com/135yshr/whisker/runtime/testing"
 )
 
 func setup(t *testing.T) (out *bytes.Buffer, code *int) {

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/135yshr/whisker-site/pkg/verify"
+	"github.com/135yshr/whisker/pkg/verify"
 )
 
 // mustTranslate translates fn and fails on an error.

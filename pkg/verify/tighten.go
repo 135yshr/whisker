@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/checker"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/checker"
 )
 
 // Tightens reports whether the contract of newFn is proved to be no looser than

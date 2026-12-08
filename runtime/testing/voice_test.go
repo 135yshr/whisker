@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
-	meowtest "github.com/135yshr/whisker-site/runtime/testing"
+	"github.com/135yshr/whisker/runtime/meowrt"
+	meowtest "github.com/135yshr/whisker/runtime/testing"
 )
 
 // A test that fails by panicking reports the panic in the program's voice,

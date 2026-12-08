@@ -16,8 +16,8 @@ import (
 	"maps"
 	"slices"
 
-	meow "github.com/135yshr/whisker-site/runtime/meowrt"
-	meowtest "github.com/135yshr/whisker-site/runtime/testing"
+	meow "github.com/135yshr/whisker/runtime/meowrt"
+	meowtest "github.com/135yshr/whisker/runtime/testing"
 )
 
 // Variadic is the arity of a builtin that takes what it is given and decides

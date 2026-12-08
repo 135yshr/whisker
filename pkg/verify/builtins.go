@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // The builtins over a list that take a function (map, filter and fold, by the

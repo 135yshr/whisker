@@ -3,9 +3,9 @@ package checker
 import (
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/prelude"
-	"github.com/135yshr/whisker-site/pkg/token"
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/prelude"
+	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // This file is the checker's half of the predeclared types Option[T] and

@@ -1,6 +1,6 @@
 package meowtest
 
-import "github.com/135yshr/whisker-site/runtime/meowrt"
+import "github.com/135yshr/whisker/runtime/meowrt"
 
 // MaxShrinkSteps is how many candidates Shrink tries before it gives up and
 // returns the smallest failing input it has found so far.

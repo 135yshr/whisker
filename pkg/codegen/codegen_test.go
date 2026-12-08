@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/checker"
-	"github.com/135yshr/whisker-site/pkg/codegen"
-	"github.com/135yshr/whisker-site/pkg/lexer"
-	"github.com/135yshr/whisker-site/pkg/parser"
+	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/codegen"
+	"github.com/135yshr/whisker/pkg/lexer"
+	"github.com/135yshr/whisker/pkg/parser"
 )
 
 func generate(t *testing.T, input string) string {
@@ -68,7 +68,7 @@ func TestFetchAndMemberCall(t *testing.T) {
 	code := generate(t, `nab "env"
 nyan content = env.hunt("HOME", "none")
 nya(content)`)
-	if !strings.Contains(code, `import meow_env "github.com/135yshr/whisker-site/runtime/env"`) {
+	if !strings.Contains(code, `import meow_env "github.com/135yshr/whisker/runtime/env"`) {
 		t.Error("expected meow_env import")
 	}
 	if !strings.Contains(code, `meow_env.Hunt(meow.NewString("HOME"), meow.NewString("none"))`) {
@@ -98,7 +98,7 @@ lines |=| lick(paw(line) { "=> " + line }) |=| nya`)
 func TestFetchClockAndNap(t *testing.T) {
 	code := generate(t, `nab "clock"
 clock.nap(10)`)
-	if !strings.Contains(code, `import meow_clock "github.com/135yshr/whisker-site/runtime/clock"`) {
+	if !strings.Contains(code, `import meow_clock "github.com/135yshr/whisker/runtime/clock"`) {
 		t.Error("expected meow_clock import")
 	}
 	if !strings.Contains(code, `meow_clock.Nap(meow.NewInt(10))`) {
@@ -160,7 +160,7 @@ meow test_bool() {
 meow helper() {
   42
 }`)
-	if !strings.Contains(code, `import meow_testing "github.com/135yshr/whisker-site/runtime/testing"`) {
+	if !strings.Contains(code, `import meow_testing "github.com/135yshr/whisker/runtime/testing"`) {
 		t.Error("expected meow_testing import")
 	}
 	if !strings.Contains(code, `meow_testing.Run(meow.NewString("test_add")`) {
@@ -249,7 +249,7 @@ func TestCoverageImports(t *testing.T) {
   nyan result = 1 + 2
   expect(result, 3)
 }`, "basic_test.nyan")
-	if !strings.Contains(code, `import meow_coverage "github.com/135yshr/whisker-site/runtime/coverage"`) {
+	if !strings.Contains(code, `import meow_coverage "github.com/135yshr/whisker/runtime/coverage"`) {
 		t.Errorf("expected meow_coverage import, got:\n%s", code)
 	}
 	if !strings.Contains(code, `import "os"`) {
@@ -336,7 +336,7 @@ func TestFetchWithAliasAndMemberCall(t *testing.T) {
 	code := generate(t, `nab "env" tag e
 nyan content = e.hunt("HOME", "none")
 nya(content)`)
-	if !strings.Contains(code, `import meow_env "github.com/135yshr/whisker-site/runtime/env"`) {
+	if !strings.Contains(code, `import meow_env "github.com/135yshr/whisker/runtime/env"`) {
 		t.Error("expected meow_env import")
 	}
 	if !strings.Contains(code, `meow_env.Hunt(meow.NewString("HOME"), meow.NewString("none"))`) {
@@ -348,7 +348,7 @@ func TestFetchWithAliasMemberExpr(t *testing.T) {
 	code := generate(t, `nab "clock" tag c
 nyan res = c.now()
 nya(res)`)
-	if !strings.Contains(code, `import meow_clock "github.com/135yshr/whisker-site/runtime/clock"`) {
+	if !strings.Contains(code, `import meow_clock "github.com/135yshr/whisker/runtime/clock"`) {
 		t.Error("expected meow_clock import")
 	}
 	if !strings.Contains(code, `meow_clock.Now()`) {

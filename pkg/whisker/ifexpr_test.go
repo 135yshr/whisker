@@ -3,7 +3,7 @@ package whisker_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 func firstIf(prog *ast.Program) *ast.IfStmt {

@@ -9,7 +9,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // misuse ends the program at a call made wrongly. A wrong number of arguments

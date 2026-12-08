@@ -5,7 +5,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // Block represents a single instrumented statement.

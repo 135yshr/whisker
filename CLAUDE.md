@@ -8,7 +8,7 @@ Whisker is a plain-spoken, purely functional language whose `.wsk` files **trans
 
 Whisker began as a dialect of Meow (github.com/135yshr/meow) and was forked from it. The two are maintained separately: do not change Meow from here, and do not make Whisker depend on Meow. The internals still carry the Meow dialect (`pkg/dialect/meow.go`, `pkg/parser`, `.nyan` files under `testdata/`) because the shared packages were tested through it; only Whisker is offered to users.
 
-**Requires Go 1.27+.** The module path is `github.com/135yshr/whisker-site` (not `.../whisker`); use it in imports.
+**Requires Go 1.27+.** The module path is `github.com/135yshr/whisker`; use it in imports.
 
 ## Common commands
 

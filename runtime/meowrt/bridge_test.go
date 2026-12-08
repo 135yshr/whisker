@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 func TestCallGoReadsWhatComesBack(t *testing.T) {

@@ -3,7 +3,7 @@ package compiler
 import (
 	gotypes "go/types"
 
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // plainPointee reports whether t, what a Go pointer points at, is a number,

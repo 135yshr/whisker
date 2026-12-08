@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/codegen"
-	"github.com/135yshr/whisker-site/pkg/lexer"
-	"github.com/135yshr/whisker-site/pkg/parser"
+	"github.com/135yshr/whisker/pkg/codegen"
+	"github.com/135yshr/whisker/pkg/lexer"
+	"github.com/135yshr/whisker/pkg/parser"
 )
 
 // The checker refuses a fuzz seed that is not a literal of its parameter's

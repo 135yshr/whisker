@@ -308,7 +308,7 @@ person rather than merged.
 ## Setting it up
 
 Install `whisker` with Homebrew (`brew install 135yshr/tap/whisker`) or with
-`go install github.com/135yshr/whisker-site/cmd/whisker@latest`, and z3 with
+`go install github.com/135yshr/whisker/cmd/whisker@latest`, and z3 with
 your package manager (`brew install z3`, `apt-get install z3`).
 
 ### In CI
@@ -333,7 +333,7 @@ jobs:
       - name: Install z3
         run: sudo apt-get update && sudo apt-get install -y z3
       - name: Install whisker
-        run: go install github.com/135yshr/whisker-site/cmd/whisker@latest
+        run: go install github.com/135yshr/whisker/cmd/whisker@latest
       - name: Check
         run: whisker check -since origin/main ./...
 ```

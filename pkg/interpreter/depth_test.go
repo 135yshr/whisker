@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/checker"
+	"github.com/135yshr/whisker/pkg/checker"
 )
 
 // playgroundDepthLimit is the limit the playground sets (cmd/playground).

@@ -14,9 +14,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/builtins"
-	"github.com/135yshr/whisker-site/pkg/token"
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/pkg/builtins"
+	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // Dialect is one surface language.

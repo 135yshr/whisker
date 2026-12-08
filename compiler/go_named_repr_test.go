@@ -3,7 +3,7 @@ package compiler_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A Go named type the checker reads as a number (time.Duration as an int,

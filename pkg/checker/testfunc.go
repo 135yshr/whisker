@@ -3,8 +3,8 @@ package checker
 import (
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // checkTestFunc holds a test function of a test file to its rules. A test

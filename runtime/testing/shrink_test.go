@@ -3,7 +3,7 @@ package meowtest
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 func ints(xs ...int64) []meowrt.Value {

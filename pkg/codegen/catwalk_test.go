@@ -3,8 +3,8 @@ package codegen_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/codegen"
-	"github.com/135yshr/whisker-site/pkg/lexer"
+	"github.com/135yshr/whisker/pkg/codegen"
+	"github.com/135yshr/whisker/pkg/lexer"
 )
 
 func TestExtractCatwalkSingleLine(t *testing.T) {

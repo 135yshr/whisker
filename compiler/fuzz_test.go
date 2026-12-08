@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker-site/compiler"
+	"github.com/135yshr/whisker/compiler"
 )
 
 // captureStdio runs fn with os.Stdout and os.Stderr replaced by a pipe, and

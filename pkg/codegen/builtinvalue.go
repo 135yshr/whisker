@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/135yshr/whisker-site/pkg/builtins"
+	"github.com/135yshr/whisker/pkg/builtins"
 )
 
 // HasBuiltinValue reports whether a builtin of that name can be named as a

@@ -1,7 +1,7 @@
 package linter
 
 import (
-	"github.com/135yshr/whisker-site/pkg/ast"
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // EmptyBlockRule detects empty function and if bodies.

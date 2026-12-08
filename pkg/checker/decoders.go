@@ -1,8 +1,8 @@
 package checker
 
 import (
-	"github.com/135yshr/whisker-site/pkg/prelude"
-	"github.com/135yshr/whisker-site/pkg/types"
+	"github.com/135yshr/whisker/pkg/prelude"
+	"github.com/135yshr/whisker/pkg/types"
 )
 
 // The decoder builtins (see runtime/meowrt/decoder.go) have types of their own:

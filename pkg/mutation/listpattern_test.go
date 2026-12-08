@@ -3,8 +3,8 @@ package mutation_test
 import (
 	"testing"
 
-	"github.com/135yshr/whisker-site/pkg/ast"
-	"github.com/135yshr/whisker-site/pkg/mutation"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/mutation"
 )
 
 const shapeSrc = `meow shape(xs litter[int]) int {

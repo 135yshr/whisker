@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/135yshr/whisker-site/pkg/token"
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // rewriteBindings gives a binding the spelling of a dialect that writes one
