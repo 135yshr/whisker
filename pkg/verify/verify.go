@@ -263,6 +263,28 @@ type val struct {
 	// a list pattern took at least one element off it. A call of the function
 	// itself on such a list is on a shorter one.
 	suffixOf string
+	// fn is set when the value is a function, not a term: see fnVal.
+	fn *fnVal
+}
+
+// fnVal is a function used as a value, which is known where it is applied: a
+// lambda with the scope it was written in, a named pure function, or a
+// parameter of the function being verified that is of a function type.
+// A function value has no term of its own, so it reaches only a binding, an
+// alias and a call (applyFn); every other use of one is refused.
+type fnVal struct {
+	// lam is the lambda and env the scope it was written in: what its body
+	// reads of the locals and parameters around it is the value they had there.
+	lam *ast.LambdaExpr
+	env scope
+	// named is a top-level pure function, applied by its contract as a call is.
+	named *ast.FuncStmt
+	// uf is the symbol of a function-typed parameter, declared as an
+	// uninterpreted function of params to ret: it is pure, so the same
+	// arguments give the same result, and nothing else is known of it.
+	uf     string
+	params []sort
+	ret    sort
 }
 
 // resultKey is where a scope keeps the returned value, under a name no program
@@ -361,6 +383,12 @@ type translator struct {
 	expand  bool
 	depth   int
 	reached []string
+	// ufs is set when a function-typed parameter was declared, which takes a
+	// logic with uninterpreted functions.
+	ufs bool
+	// lamDepth is how many lambda bodies are open, to refuse one that applies
+	// itself.
+	lamDepth int
 	// unfold is how many times a callee that calls itself is opened inside
 	// itself when callees are expanded (0 allows none); bodies counts the
 	// bodies open of each callee, and opened every body opened so far, which
@@ -706,6 +734,15 @@ func (t *translator) translate() (*Verification, error) {
 	defer func() { v.Calls = t.calls }()
 	env := scope{}
 	for i, p := range fn.Params {
+		if fty, ok := types.Unwrap(ft.Params[i]).(types.FuncType); ok {
+			fv, err := t.declareFn(p.Name, fty)
+			if err != nil {
+				return nil, err
+			}
+			env[p.Name] = val{fn: fv}
+			t.params = append(t.params, val{})
+			continue
+		}
 		s, why := t.sortOf(ft.Params[i])
 		if why != "" {
 			return nil, unsup("parameter %s: %s", p.Name, why)
@@ -829,8 +866,9 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	case len(t.datatypes) > 0:
 		// Bit vectors with datatypes are in no logic narrower than ALL.
 		b.WriteString("(set-logic ALL)\n")
-	case len(t.applied) > 0:
-		// A callee is an uninterpreted function of its arguments.
+	case len(t.applied) > 0 || t.ufs:
+		// A callee, or a parameter that is a function, is an uninterpreted
+		// function of its arguments.
 		b.WriteString("(set-logic QF_UFBV)\n")
 	default:
 		b.WriteString("(set-logic QF_BV)\n")
@@ -965,6 +1003,16 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 func (t *translator) bind(stmt ast.Stmt, env scope) (scope, error) {
 	switch s := stmt.(type) {
 	case *ast.VarStmt:
+		if s.Name != "_" {
+			// A function bound to a local is kept as it is, to be applied.
+			fv, ok, err := t.fnValue(s.Value, env)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				return env.with(s.Name, val{fn: fv}), nil
+			}
+		}
 		v, err := t.expr(s.Value, env, nil)
 		if err != nil {
 			return nil, err
@@ -1124,7 +1172,13 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		return v, nil
 	case *ast.Ident:
 		v, ok := env[e.Name]
+		if ok && v.fn != nil {
+			return val{}, unsup("the function %s is used other than where it is applied: %s", e.Name, onlyApplied)
+		}
 		if !ok {
+			if t.info.FuncRefs[e] {
+				return val{}, unsup("the function %s is used other than where it is applied: %s", e.Name, onlyApplied)
+			}
 			if cv, found, err := t.ident(e, hint); found || err != nil {
 				return cv, err
 			}
@@ -1195,7 +1249,7 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.MapLit:
 		return val{}, unsup("it uses %s", t.basketWord())
 	case *ast.LambdaExpr:
-		return val{}, unsup("it uses a lambda (%s)", t.term("paw"))
+		return val{}, unsup("it uses a lambda (%s) other than where it is applied: %s", t.term("paw"), onlyApplied)
 	case *ast.IfStmt:
 		return t.ifValue(e, env, hint)
 	case *ast.BlockExpr:
@@ -1592,6 +1646,19 @@ func (t *translator) noOverflow(e ast.Expr, over string) {
 // parameter in the same position. Assuming the contract of such a call is the
 // step of an induction on the length of that list.
 func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort) (val, error) {
+	if fv, ok, err := t.calledFn(e.Fn, env); err != nil {
+		return val{}, err
+	} else if ok {
+		args := make([]val, len(e.Args))
+		for i, a := range e.Args {
+			av, err := t.fnArg(fv, i, a, env)
+			if err != nil {
+				return val{}, err
+			}
+			args[i] = av
+		}
+		return t.applyFn(fv, args, shown)
+	}
 	id, ok := e.Fn.(*ast.Ident)
 	if !ok {
 		if _, unwritten := unwrittenKind(e.Fn); unwritten {
@@ -1614,20 +1681,16 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)
 	}
-	ft, ok := t.info.FuncTypes[callee.Name]
-	if !ok || len(e.Args) != len(callee.Params) {
-		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
-	}
-	ret, why := t.sortOf(ft.Return)
-	if why != "" {
-		return val{}, unsup("the result of %s: %s", callee.Name, why)
+	ft, ret, err := t.signature(callee, len(e.Args), shown)
+	if err != nil {
+		return val{}, err
 	}
 
 	args := make([]val, len(callee.Params))
 	for i, p := range callee.Params {
 		ps, why := t.sortOf(ft.Params[i])
 		if why != "" {
-			return val{}, unsup("parameter %s of %s: %s", p.Name, callee.Name, why)
+			return val{}, paramRefusal(callee.Name, p.Name, ft.Params[i], why)
 		}
 		a, err := t.expr(e.Args[i], env, &ps)
 		if err != nil {
@@ -1635,6 +1698,34 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		}
 		args[i] = a
 	}
+	return t.callNamed(callee, ret, args, shown)
+}
+
+// signature is the type of a callee called with n arguments and the sort it
+// returns.
+func (t *translator) signature(callee *ast.FuncStmt, n int, shown ast.Expr) (types.FuncType, sort, error) {
+	ft, ok := t.info.FuncTypes[callee.Name]
+	if !ok || n != len(callee.Params) || len(callee.TypeParams) > 0 {
+		return ft, sort{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
+	}
+	ret, why := t.sortOf(ft.Return)
+	if why != "" {
+		return ft, sort{}, unsup("the result of %s: %s", callee.Name, why)
+	}
+	return ft, ret, nil
+}
+
+func paramRefusal(callee, param string, ty types.Type, why string) error {
+	if _, ok := types.Unwrap(ty).(types.FuncType); ok {
+		return unsup("parameter %s of %s is a function, and passing a function to another function is not supported", param, callee)
+	}
+	return unsup("parameter %s of %s: %s", param, callee, why)
+}
+
+// callNamed is the call of callee with its arguments read: its requires is
+// proved here, and its ensures taken of what it returns (or its body stood in
+// for it, see confirm.go).
+func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown ast.Expr) (val, error) {
 	self := callee == t.fn
 	if self && t.depth > 0 {
 		return val{}, unsup("it and %s call each other", callee.Name)
