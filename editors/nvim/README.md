@@ -30,10 +30,19 @@ Open a `.wsk` file, and `:set filetype?` answers `filetype=whisker`.
 
 ## Install from a clone
 
-To follow the repository instead of a copy, add the directory to the runtime path in `init.lua`:
+To follow the repository instead of a copy, add these two lines at the end of `init.lua`:
 
 ```lua
 vim.opt.runtimepath:append("/path/to/whisker/editors/nvim")
+vim.filetype.add({ extension = { wsk = "whisker" } })
+```
+
+The second line is there for plugin managers. lazy.nvim turns filetype detection on inside `require("lazy").setup(...)`, and Neovim reads the `ftdetect` directories only once, at that moment: a directory added afterwards has its `ftdetect/whisker.vim` skipped, and `:set filetype?` answers `filetype=`. Adding it before `setup` does not help either, because lazy.nvim resets the runtime path. `vim.filetype.add` names the filetype without `ftdetect`, and the syntax and ftplugin files are then found on the runtime path.
+
+With lazy.nvim, the directory can instead be a local plugin, which needs neither line:
+
+```lua
+{ dir = "/path/to/whisker/editors/nvim", name = "whisker" }
 ```
 
 ## What to expect
