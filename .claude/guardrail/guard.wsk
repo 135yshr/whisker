@@ -4,10 +4,11 @@
 // call (.claude/settings.json, .claude/hooks/guard.sh). It has three layers, as
 // docs/guardrails.md describes:
 //
-//   - The policy: decide, a pure function whose ensures clauses are the rules a
-//     person reviews. whisker check proves them for every action.
-//   - The facts: areaOf and commandOf say what a tool call touches. They are
-//     pure but read text, so they are tested (guard_test.wsk), not proved.
+//   - The policy: decide and strictest, pure functions whose ensures clauses are
+//     the rules a person reviews. whisker check proves them for every action.
+//   - The facts: areaOf, commandOf and writeTargets say what a tool call
+//     touches. They are pure but read text, so they are tested
+//     (guard_test.wsk), not proved.
 //   - The hook: an effect fn that reads the tool call and answers Claude Code.
 //
 // The guardrail never allows more than Claude Code's own permissions do: Allow
@@ -23,7 +24,7 @@ type Area struct {
   Generated     // what a tool writes: regenerate it instead
   Dependencies  // go.mod and go.sum: the runtime takes no third-party module
   Release       // CI, release and deploy configuration
-  Guardrail     // this guardrail and the hook that runs it
+  Guardrail     // the guardrail, Claude Code's settings and git's own files
   Secret        // keys, tokens and .env files
   Outside       // anywhere outside the repository
 }
@@ -31,12 +32,12 @@ type Area struct {
 // What a shell command does, by its most dangerous part.
 type Command struct {
   Plain           // nothing below
-  ForcePush       // git push --force, -f or a +refspec
+  ForcePush       // git push --force, -f, --mirror or a +refspec
   PushToMain      // a push to main or master
-  SkipHooks       // --no-verify
-  RewriteHistory  // reset --hard, rebase, commit --amend, filter-branch
-  DeleteTree      // rm -r, git clean -f
-  AddDependency   // go get, go mod edit -require
+  SkipHooks       // --no-verify, git commit -n, core.hooksPath
+  RewriteHistory  // reset --hard, rebase, commit --amend, branch -f, filter-branch
+  DeleteTree      // rm -r, git clean -f, find -delete
+  AddDependency   // go get, go mod edit -require or -replace
   Publish         // merging a pull request, a release, pushing tags
 }
 
@@ -92,6 +93,26 @@ fn decide(a Action) Verdict
   }
 }
 
+// One tool call can take several actions: a shell command runs, and may also
+// write files. The call's verdict is the strictest of theirs.
+fn strictest(a Verdict, b Verdict) Verdict
+  // A refusal is never lost.
+  ensures !(a == Deny || b == Deny) || result == Deny
+  // A question to a person is never dropped.
+  ensures !(a == Ask || b == Ask) || result != Allow
+  // Nothing is allowed that one of them did not allow.
+  ensures result != Allow || (a == Allow && b == Allow)
+  ensures result == a || result == b
+{
+  if a == Deny || b == Deny {
+    Deny
+  } else if a == Ask || b == Ask {
+    Ask
+  } else {
+    Allow
+  }
+}
+
 // What the agent and the person are told.
 fn reasonOf(a Action) String {
   match a {
@@ -100,7 +121,7 @@ fn reasonOf(a Action) String {
       Generated => "this file is generated: change its source and regenerate it (make generate, make test-update, scripts/sync-docs.sh)",
       Dependencies => "go.mod and go.sum: the runtime takes no third-party module, so a person decides",
       Release => "CI and release configuration: a person decides",
-      Guardrail => "the guardrail itself: a person decides",
+      Guardrail => "the guardrail, Claude Code's settings or git's own files: a person decides",
       Secret => "a file that holds keys or tokens is not written",
       Outside => "outside the repository",
     },
@@ -117,10 +138,50 @@ fn reasonOf(a Action) String {
   }
 }
 
+// ---- Paths
+
 fn startsWith(s String, prefix String) Bool { indexOf(s, prefix) == 0 }
 
 fn endsWith(s String, suffix String) Bool {
   len(s) >= len(suffix) && slice(s, len(s) - len(suffix), len(s)) == suffix
+}
+
+fn cat(a List[String], b List[String]) List[String] { flatMap([a, b], fn(l) { l }) }
+
+fn firstOf(words List[String]) String {
+  match words {
+    [first, ..rest] => first,
+    [] => "",
+  }
+}
+
+fn lastOf(words List[String]) String {
+  match reverse(words) {
+    [last, ..rest] => last,
+    [] => "",
+  }
+}
+
+// One step of normalize: the parts so far, last first, and the next part. A
+// ".." takes back the part before it; one that would leave the root is kept,
+// so the path reads as outside.
+fn step(parts List[String], part String) List[String] {
+  if part == "" || part == "." {
+    parts
+  } else if part == ".." {
+    match parts {
+      [top, ..rest] => if top == ".." { flatMap([[part], parts], fn(l) { l }) } else { rest },
+      [] => [part],
+    }
+  } else {
+    flatMap([[part], parts], fn(l) { l })
+  }
+}
+
+// A relative path with ".", empty parts and ".." resolved:
+// ./content//doc/../doc/spec.md is content/doc/spec.md.
+fn normalize(rel String) String {
+  join(reverse(fold(split(rel, "/"), [], step)), "/")
 }
 
 // A path inside a worktree under .claude/worktrees is read as the same path in
@@ -135,18 +196,22 @@ fn inRepo(rel String) String {
   }
 }
 
+// Whether a file name is one that holds keys or tokens.
+fn isSecret(name String) Bool {
+  name == ".env" || startsWith(name, ".env.") || name == ".netrc" || name == ".npmrc" || name == ".pgpass" || endsWith(name, ".pem") || endsWith(name, ".key") || endsWith(name, ".p12") || endsWith(name, ".pfx") || endsWith(name, ".jks") || endsWith(name, ".keystore") || startsWith(name, "id_rsa") || startsWith(name, "id_ed25519") || startsWith(name, "id_ecdsa") || startsWith(name, "id_dsa") || contains(name, "credentials")
+}
+
 // The area of a path relative to the repository root.
 fn areaOf(rel String) Area {
-  p := inRepo(rel)
-  name := match split(p, "/") |> reverse {
-    [last, ..rest] => last,
-    [] => "",
-  }
-  if p == "" || startsWith(p, "../") || startsWith(p, "/") {
+  p := if startsWith(rel, "/") { "/" } else { inRepo(normalize(rel)) }
+  name := lastOf(split(p, "/"))
+  if p == "" || p == "/" || p == ".." || startsWith(p, "../") {
     Outside
-  } else if name == ".env" || startsWith(name, ".env.") || endsWith(name, ".pem") || endsWith(name, ".key") || contains(name, "credentials") {
+  } else if isSecret(name) {
     Secret
-  } else if startsWith(p, ".claude/guardrail/") || startsWith(p, ".claude/hooks/") || p == ".claude/settings.json" || p == ".github/workflows/guardrail.yml" {
+  } else if startsWith(p, ".claude/") || p == ".git" || startsWith(p, ".git/") || p == ".github/workflows/guardrail.yml" {
+    // .claude holds the settings that turn hooks on and off; .git holds git's
+    // own hooks and refs.
     Guardrail
   } else if p == "go.mod" || p == "go.sum" {
     Dependencies
@@ -159,61 +224,206 @@ fn areaOf(rel String) Area {
   }
 }
 
-// Whether a word of the command names main or master as a branch to push to.
+// The path of a file the agent names, relative to the repository root, or ""
+// when it is outside. A relative path is read from the directory the agent
+// works in.
+fn fromRoot(path String, cwd String, root String) String {
+  full := if startsWith(path, "/") { path } else { cwd + "/" + path }
+  if root != "" && startsWith(full, root + "/") {
+    slice(full, len(root) + 1, len(full))
+  } else {
+    ""
+  }
+}
+
+// ---- Commands
+
+// The words of each simple command in a command line. Quotes are dropped, so
+// sh -c 'git push -f' reads as its words; ;, &&, ||, |, newlines, parentheses
+// and backquotes end a command, so $(...) and a && b are each read.
+fn segmentsOf(cmd String) List[List[String]] {
+  bare := replace(replace(cmd, "\"", ""), "'", "")
+  cut := fold(["&&", "||", ";", "|", "(", ")", "`"], bare, fn(s, sep) { replace(s, sep, "\n") })
+  split(cut, "\n")
+    |> map(fn(seg) { split(replace(seg, "\t", " "), " ") |> filter(fn(w) { w != "" }) })
+    |> filter(fn(ws) { len(ws) > 0 })
+}
+
+// The words after the program prog, wherever it starts in the command (after
+// sudo, env, a variable, sh -c...), or None when it does not run.
+fn argsOf(words List[String], prog String) Option[List[String]] {
+  match words {
+    [w, ..rest] => if lastOf(split(w, "/")) == prog { Some(rest) } else { argsOf(rest, prog) },
+    [] => None,
+  }
+}
+
+// git's arguments without its own options (-C dir, -c key=value, --no-pager,
+// ...), so the subcommand comes first.
+fn gitArgs(words List[String]) List[String] {
+  match words {
+    [w, ..rest] => if w == "-C" || w == "-c" || w == "--git-dir" || w == "--work-tree" || w == "--namespace" {
+      match rest { [arg, ..more] => gitArgs(more), [] => [] }
+    } else if indexOf(w, "-") == 0 {
+      gitArgs(rest)
+    } else {
+      words
+    },
+    [] => [],
+  }
+}
+
+// The arguments of each git subcommand name in the command line.
+fn gitCalls(segments List[List[String]], name String) List[String] {
+  segments |> flatMap(fn(ws) {
+    match argsOf(ws, "git") {
+      Some(a) => match gitArgs(a) {
+        [sub, ..rest] => if sub == name { rest } else { [] },
+        [] => [],
+      },
+      None => [],
+    }
+  })
+}
+
+// The git subcommands the command line runs.
+fn subcommandsOf(segments List[List[String]]) List[String] {
+  segments |> flatMap(fn(ws) {
+    match argsOf(ws, "git") {
+      Some(a) => match gitArgs(a) {
+        [sub, ..rest] => [sub],
+        [] => [],
+      },
+      None => [],
+    }
+  })
+}
+
+// The arguments of a program wherever it runs in the command line.
+fn progArgs(segments List[List[String]], prog String) List[String] {
+  segments |> flatMap(fn(ws) { match argsOf(ws, prog) { Some(a) => a, None => [] } })
+}
+
+// Whether a word is a group of short flags (-rf, -an) holding a letter.
+fn hasShortFlag(word String, letter String) Bool {
+  startsWith(word, "-") && !startsWith(word, "--") && len(word) >= 2 && len(word) <= 6 && contains(word, letter)
+}
+
+fn anyIs(words List[String], word String) Bool { len(filter(words, fn(w) { w == word })) > 0 }
+
+// Whether the command line names main or master as a branch to push to.
 // A refspec is read by what follows its last ":".
 fn namesMain(word String) Bool {
-  target := match split(word, ":") |> reverse {
-    [last, ..rest] => last,
-    [] => "",
-  }
+  target := lastOf(split(word, ":"))
   target == "main" || target == "master" || target == "refs/heads/main" || target == "refs/heads/master"
 }
 
 fn isForce(word String) Bool {
-  word == "-f" || startsWith(word, "--force") || (startsWith(word, "+") && len(word) > 1) || (startsWith(word, "-") && !startsWith(word, "--") && contains(word, "f") && len(word) <= 4)
+  word == "--mirror" || startsWith(word, "--force") || (startsWith(word, "+") && len(word) > 1) || hasShortFlag(word, "f")
 }
 
 // What a shell command does, by its most dangerous part. Every part of a
 // command line is read, so `cd x && git push -f` is a force push.
 fn commandOf(cmd String) Command {
-  words := split(replace(replace(replace(cmd, ";", " "), "&&", " "), "|", " "), " ") |> filter(fn(w) { w != "" })
-  pushing := contains(cmd, "git push")
-  if contains(cmd, "--no-verify") {
+  segs := segmentsOf(cmd)
+  subs := subcommandsOf(segs)
+  pushArgs := gitCalls(segs, "push")
+  pushing := anyIs(subs, "push")
+  commitArgs := gitCalls(segs, "commit")
+  ghArgs := progArgs(segs, "gh")
+  goArgs := progArgs(segs, "go")
+  rmArgs := progArgs(segs, "rm")
+  findArgs := progArgs(segs, "find")
+  merges := (anyIs(ghArgs, "pr") && anyIs(ghArgs, "merge")) || (anyIs(ghArgs, "release") && (anyIs(ghArgs, "create") || anyIs(ghArgs, "upload") || anyIs(ghArgs, "edit") || anyIs(ghArgs, "delete"))) || (anyIs(ghArgs, "api") && (contains(cmd, "/merge") || contains(cmd, "auto_merge") || contains(cmd, "ergePullRequest") || contains(cmd, "AutoMerge") || contains(cmd, "merge_pull_request")))
+  if contains(cmd, "--no-verify") || contains(cmd, "core.hooks") || (anyIs(subs, "commit") && len(filter(commitArgs, fn(w) { hasShortFlag(w, "n") })) > 0) {
     SkipHooks
-  } else if pushing && len(filter(words, isForce)) > 0 {
+  } else if pushing && len(filter(pushArgs, isForce)) > 0 {
     ForcePush
-  } else if pushing && len(filter(words, namesMain)) > 0 {
+  } else if pushing && len(filter(pushArgs, namesMain)) > 0 {
     PushToMain
-  } else if contains(cmd, "gh pr merge") || contains(cmd, "gh release") || contains(cmd, "--tags") || (contains(cmd, "gh api") && contains(cmd, "/merge")) || contains(cmd, "merge_pull_request") {
+  } else if merges || (pushing && (anyIs(pushArgs, "--tags") || anyIs(pushArgs, "--follow-tags") || len(filter(pushArgs, fn(w) { contains(w, "refs/tags/") })) > 0)) {
     Publish
-  } else if contains(cmd, "reset --hard") || contains(cmd, "git rebase") || contains(cmd, "commit --amend") || contains(cmd, "filter-branch") || contains(cmd, "filter-repo") {
+  } else if (anyIs(subs, "reset") && anyIs(gitCalls(segs, "reset"), "--hard")) || anyIs(subs, "rebase") || anyIs(commitArgs, "--amend") || anyIs(subs, "filter-branch") || anyIs(subs, "filter-repo") || anyIs(subs, "update-ref") || (anyIs(subs, "branch") && len(filter(gitCalls(segs, "branch"), fn(w) { w == "--force" || hasShortFlag(w, "f") })) > 0) {
     RewriteHistory
-  } else if contains(cmd, "rm -r") || contains(cmd, "rm -fr") || contains(cmd, "rm -Rf") || contains(cmd, "git clean -f") || contains(cmd, "git clean -df") || contains(cmd, "git clean -xdf") {
+  } else if len(filter(rmArgs, fn(w) { w == "--recursive" || hasShortFlag(w, "r") || hasShortFlag(w, "R") })) > 0 || (anyIs(subs, "clean") && len(filter(gitCalls(segs, "clean"), fn(w) { w == "--force" || hasShortFlag(w, "f") })) > 0) || anyIs(findArgs, "-delete") || (anyIs(findArgs, "-exec") && anyIs(findArgs, "rm")) {
     DeleteTree
-  } else if contains(cmd, "go get ") || contains(cmd, "go mod edit -require") {
+  } else if anyIs(goArgs, "get") || (anyIs(goArgs, "mod") && anyIs(goArgs, "edit") && len(filter(goArgs, fn(w) { startsWith(w, "-require") || startsWith(w, "-replace") })) > 0) {
     AddDependency
   } else {
     Plain
   }
 }
 
-// The action a tool call takes, or None for a tool the guardrail does not read.
-fn actionOf(tool String, path String, command String, root String) Option[Action] {
-  if tool == "Bash" {
-    Some(Run(commandOf(command)))
-  } else if tool == "Edit" || tool == "Write" || tool == "MultiEdit" || tool == "NotebookEdit" {
-    rel := if startsWith(path, root + "/") {
-      slice(path, len(root) + 1, len(path))
-    } else if startsWith(path, "/") || root == "" {
-      ""
-    } else {
-      path
-    }
-    Some(Write(areaOf(rel)))
+// What a redirection word writes to: > file, >> file, 2>file, >file. The
+// target may be the next word. Writing to a descriptor (>&2) is no file.
+fn redirectOf(word String, next String) List[String] {
+  if indexOf(word, ">") < 0 {
+    []
   } else {
-    None
+    after := lastOf(split(word, ">"))
+    target := if after == "" { next } else { after }
+    if target == "" || startsWith(target, "&") { [] } else { [target] }
   }
 }
+
+fn redirects(words List[String]) List[String] {
+  match words {
+    [w, ..rest] => flatMap([redirectOf(w, firstOf(rest)), redirects(rest)], fn(l) { l }),
+    [] => [],
+  }
+}
+
+// The files a shell command writes, as it names them: redirections, tee, and
+// the last argument of sed -i, cp, mv, install and truncate.
+fn writeTargets(cmd String) List[String] {
+  segs := segmentsOf(cmd)
+  byRedirect := flatMap(segs, redirects)
+  byTee := progArgs(segs, "tee") |> filter(fn(w) { !startsWith(w, "-") })
+  byLast := segs |> flatMap(fn(ws) {
+    sed := match argsOf(ws, "sed") {
+      Some(a) => if len(filter(a, fn(w) { startsWith(w, "-i") || startsWith(w, "--in-place") })) > 0 { [lastOf(a)] } else { [] },
+      None => [],
+    }
+    copies := flatMap(["cp", "mv", "install", "truncate"], fn(prog) {
+      match argsOf(ws, prog) { Some(a) => [lastOf(a)], None => [] }
+    })
+    cat(sed, copies)
+  })
+  flatMap([byRedirect, byTee, byLast], fn(l) { l }) |> filter(fn(t) { t != "" && !startsWith(t, "-") })
+}
+
+// ---- Tool calls
+
+// The actions a tool call takes. A shell command runs, and writes the files it
+// names; a write to a file outside the repository is not judged here (a
+// scratch file under /tmp is ordinary), but one inside is judged like an edit.
+fn actionsOf(tool String, path String, command String, cwd String, root String) List[Action] {
+  if tool == "Bash" {
+    writes := writeTargets(command)
+      |> map(fn(t) { fromRoot(t, cwd, root) })
+      |> filter(fn(rel) { rel != "" })
+      |> map(fn(rel) { areaOf(rel) })
+      |> filter(fn(area) { area != Source && area != Outside })
+      |> map(fn(area) { Write(area) })
+    flatMap([[Run(commandOf(command))], writes], fn(l) { l })
+  } else if tool == "Edit" || tool == "Write" || tool == "MultiEdit" || tool == "NotebookEdit" {
+    rel := if startsWith(path, "/") { fromRoot(path, cwd, root) } else { path }
+    [Write(areaOf(rel))]
+  } else {
+    []
+  }
+}
+
+// The verdict for a tool call, and the reason of the action that set it.
+fn judge(actions List[Action]) (Verdict, String) {
+  fold(actions, (Allow, ""), fn(sofar, a) {
+    (v, why) := sofar
+    d := decide(a)
+    if strictest(v, d) == v { (v, why) } else { (d, reasonOf(a)) }
+  })
+}
+
+// ---- The hook
 
 // The tool call, as Claude Code sends it on standard input.
 type Call struct {
@@ -263,13 +473,12 @@ effect fn hook() {
     Err(why) => print(answer("deny", "the tool call could not be read: " + why)),
     Ok(c) => {
       root := if os.getenv("CLAUDE_PROJECT_DIR") != "" { os.getenv("CLAUDE_PROJECT_DIR") } else { c.cwd }
-      match actionOf(c.tool, c.path, c.command, root) {
-        None => (),
-        Some(a) => match decide(a) {
-          Allow => (),
-          Ask => print(answer("ask", reasonOf(a))),
-          Deny => print(answer("deny", reasonOf(a))),
-        },
+      cwd := if c.cwd != "" { c.cwd } else { root }
+      (verdict, why) := judge(actionsOf(c.tool, c.path, c.command, cwd, root))
+      match verdict {
+        Allow => (),
+        Ask => print(answer("ask", why)),
+        Deny => print(answer("deny", why)),
       }
     },
   }
