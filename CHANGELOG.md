@@ -1,3 +1,5 @@
+# [v0.81.4](https://github.com/135yshr/whisker-site/compare/v0.81.3...v0.81.4) (2026-12-08)
+
 # [v0.81.3](https://github.com/135yshr/whisker-site/compare/v0.81.2...v0.81.3) (2026-12-08)
 
 ## 🐛 Bug Fixes
