@@ -1,7 +1,6 @@
 package verify
 
 import (
-	"fmt"
 	"strings"
 	"time"
 )
@@ -32,18 +31,17 @@ func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, t
 	if err != nil || len(x.Params) != len(v.Params) {
 		return false
 	}
-	var fixed strings.Builder
 	for i, p := range x.Params {
 		if p.Sym != v.Params[i].Sym {
 			return false
 		}
-		fmt.Fprintf(&fixed, "(assert (= %s %s))\n", p.Sym, render(valueOf(model, p)))
 	}
+	fixed := fixParams(x.Params, model)
 	for _, xo := range x.Obligations {
 		if xo.Kind != o.Kind || xo.Description != o.Description {
 			continue
 		}
-		verdict, _, err := solve(z3, xo.head+fixed.String()+finish("", xo.goal), nil, timeout)
+		verdict, _, err := solve(z3, xo.head+fixed+finish("", xo.goal), nil, timeout)
 		if err == nil && verdict == "sat" {
 			return true
 		}
