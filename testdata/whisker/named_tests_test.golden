@@ -11,5 +11,7 @@
   PASS: made by a function / case 1
   PASS: ? takes the value out
   PASS: bound to main
+  PASS: bound to init
+  PASS: taken out of a tuple
 
-All 13 tests passed!
+All 15 tests passed!

@@ -71,3 +71,9 @@ _ := test("not run", fn() {
 main := test("bound to main", fn() {
   assert(true)
 })
+
+// So does a test taken out of a tuple alongside one bound to init.
+(init, fromTuple) := (
+  test("bound to init", fn() { assert(true) }),
+  test("taken out of a tuple", fn() { assert(true) })
+)

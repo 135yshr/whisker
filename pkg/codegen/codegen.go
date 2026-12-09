@@ -2892,11 +2892,39 @@ func (g *Generator) noteTestBindings(stmt ast.Stmt, hoisted []string) {
 	if len(hoisted) > 0 {
 		return
 	}
-	v, ok := stmt.(*ast.VarStmt)
-	if !ok || v.Name == "_" {
-		return
+	switch v := stmt.(type) {
+	case *ast.VarStmt:
+		if v.Name == "_" {
+			return
+		}
+		if isTestType(g.getExprType(v.Value)) {
+			g.testBindings = append(g.testBindings, goIdent(v.Name))
+		}
+	case *ast.DestructStmt:
+		g.noteTestsInPattern(v.Pattern, g.getExprType(v.Value))
 	}
-	if _, isTest := types.Unwrap(g.getExprType(v.Value)).(types.TestType); isTest {
-		g.testBindings = append(g.testBindings, goIdent(v.Name))
+}
+
+// noteTestsInPattern records, in the order they are written, the names a
+// pattern left local binds to a test, taking the type apart alongside it.
+func (g *Generator) noteTestsInPattern(p ast.Pattern, t types.Type) {
+	switch p := p.(type) {
+	case *ast.BindPattern:
+		if p.Name != "_" && isTestType(t) {
+			g.testBindings = append(g.testBindings, goIdent(p.Name))
+		}
+	case *ast.TuplePattern:
+		tt, ok := types.Unwrap(t).(types.TupleType)
+		if !ok || len(tt.Elems) != len(p.Elems) {
+			return
+		}
+		for i, elem := range p.Elems {
+			g.noteTestsInPattern(elem, tt.Elems[i])
+		}
 	}
+}
+
+func isTestType(t types.Type) bool {
+	_, ok := types.Unwrap(t).(types.TestType)
+	return ok
 }
