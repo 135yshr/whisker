@@ -245,7 +245,7 @@ func formatValue(v meowrt.Value) string {
 // recordSkip prints the line for a check that could not be run, and records it
 // as neither passed nor failed.
 func recordSkip(name, detail string) meowrt.Value {
-	fmt.Fprintf(output, "  SKIP: %s - %s\n", name, meowrt.Say(detail))
+	fmt.Fprintf(output, "  %s: %s - %s\n", paint(ansiYellow, "SKIP"), name, meowrt.Say(detail))
 	results = append(results, testResult{name: name, skipped: true, msg: detail})
 	return meowrt.NewUnit()
 }
@@ -255,10 +255,7 @@ func recordSkip(name, detail string) meowrt.Value {
 // program's voice: it quotes the inputs that failed, which are printed as they
 // were generated.
 func recordProp(name string, passed bool, detail string) meowrt.Value {
-	status := "PASS"
-	if !passed {
-		status = "FAIL"
-	}
+	status := statusLabel(passed)
 	if passed {
 		fmt.Fprintf(output, "  %s: %s %s\n", status, name, detail)
 		results = append(results, testResult{name: name, passed: true})
