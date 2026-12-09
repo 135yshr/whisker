@@ -78,6 +78,19 @@ func TestAWhiskerTestFunctionIsRefusedOnce(t *testing.T) {
 	}
 }
 
+// When what follows test is not a name, as in test5Pins, the message keeps
+// the function's own name, and what it suggests is accepted as written.
+func TestARetiredTestNameThatStartsWithADigit(t *testing.T) {
+	got := testFileErrs(t, dialect.Whisker, "fn test5Pins() {\n  assert(true)\n}\n")
+	want := `test5Pins is no longer run as a test: write test5Pins := test("test5Pins", fn() { ... })`
+	if !strings.Contains(got, want) {
+		t.Errorf("errors %q, want %q", got, want)
+	}
+	if got := testFileErrs(t, dialect.Whisker, "test5Pins := test(\"test5Pins\", fn() { assert(true) })\n"); got != "" {
+		t.Errorf("the suggestion gives errors %q, want none", got)
+	}
+}
+
 // The error is at the return type.
 func TestTheReturnTypeIsWhereTheErrorPoints(t *testing.T) {
 	got := testFileErrs(t, dialect.Meow, "meow test_eq() bool {\n  1 == 2\n}\n")
