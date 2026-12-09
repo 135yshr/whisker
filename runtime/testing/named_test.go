@@ -26,7 +26,7 @@ func group(name string, tests ...meowrt.Value) meowrt.Value {
 	return meowtest.Describe(meowrt.NewString(name), meowrt.NewList(tests...))
 }
 
-// lines are the lines RunTests printed, without the colour codes Reset leaves
+// lines are the lines RunTests printed, without the color codes Reset leaves
 // off for a buffer.
 func lines(out string) []string {
 	return strings.Split(strings.TrimRight(out, "\n"), "\n")
