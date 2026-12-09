@@ -5,7 +5,7 @@ description: "A walk through the Whisker language: bindings, functions and effec
 weight: 2
 ---
 
-Every example on this page is a whole program. Paste one into the [Playground](/playground/) to run it; the one under [Imports](#imports) uses a Go package, so run it with the `whisker` command instead.
+Every example on this page is a whole program. Paste one into the [Playground](/playground/) to run it; the one under [Imports](#imports) uses `net/url`, a Go package the Playground does not have, so run it with the `whisker` command instead.
 
 Whisker is purely functional. Everything is an expression and has a value; a function is pure unless it says otherwise; there are no loops, no reassignment, no methods and no exceptions. The sections below take these one at a time.
 
@@ -429,7 +429,7 @@ A function named `propXxx` in a test file is a property: `whisker test` runs it 
 
 ## Imports
 
-`import go` reaches any Go package, by its import path. Whisker has no packages of its own: reading a file, making an HTTP request or telling the time is done with the Go package for it (`os`, `net/http`, `time`). Go's members are written with a lowercase first letter, so `strings.ToUpper` is `strings.toUpper`. Programs that import a Go package need the `whisker` command; the Playground runs only the language itself.
+`import go` reaches any Go package, by its import path. Whisker has no packages of its own: reading a file, making an HTTP request or telling the time is done with the Go package for it (`os`, `net/http`, `time`). Go's members are written with a lowercase first letter, so `strings.ToUpper` is `strings.toUpper`. The Playground can call the Go packages built into it, `strings`, `strconv`, `math`, `unicode`, `unicode/utf8`, `regexp`, `encoding/json` and `time`; a program that imports any other package, as the example below does with `net/url`, needs the `whisker` command.
 
 A Go function whose last result is an `error` gives a `Result[T, String]`: handle it with `match`, or pass it on with `?`. Every call into Go is an effect, so it is made from the top of the program or from an `effect fn`.
 

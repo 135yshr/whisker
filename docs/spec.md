@@ -2013,7 +2013,7 @@ without regard to case; an exact spelling is preferred, so a package with both
 differing only in case is a compile error listing them, and one that matches
 none is a compile error naming the package. Go's own capitalised spelling is a
 compile error that names the lowercase one. A Go method `String()` is written
-`.string()`. The playground has no Go to call, so it does not read any package.
+`.string()`. The playground reads only the packages built into it (see below).
 
 **Types.** The compiler reads the types of the Go packages a program imports,
 and a call of a Go function or method is checked against them: the number of
