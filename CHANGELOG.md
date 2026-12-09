@@ -1,3 +1,8 @@
+# [v0.87.1](https://github.com/135yshr/whisker/compare/v0.87.0...v0.87.1) (2026-12-09)
+
+## 🐛 Bug Fixes
+- [`eabbb44`](https://github.com/135yshr/whisker/commit/eabbb44)  fix: suggest a binding name that is a name for test5Pins (#94) (Issues: [`#94`](https://github.com/135yshr/whisker/issues/94))
+
 # [v0.87.0](https://github.com/135yshr/whisker/compare/v0.86.1...v0.87.0) (2026-12-09)
 
 ## ✨ New Features
