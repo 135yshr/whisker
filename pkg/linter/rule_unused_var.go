@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/token"
 )
 
@@ -94,6 +95,10 @@ func (c *unusedChecker) checkStmt(stmt ast.Stmt) {
 	case *ast.VarStmt:
 		c.checkExpr(s.Value)
 		c.define(s.Name, s.Token.Pos)
+		if len(c.scopes) == 1 && makesTest(s.Value) {
+			// A test bound at the top level is used by the test runner.
+			c.markUsed(s.Name)
+		}
 	case *ast.DestructStmt:
 		c.checkExpr(s.Value)
 		for _, b := range ast.PatternBindings(s.Pattern) {
@@ -154,6 +159,17 @@ func (c *unusedChecker) checkExpr(expr ast.Expr) {
 		c.checkExpr(e.Fn)
 		for _, arg := range e.Args {
 			c.checkExpr(arg)
+		}
+		if makesTest(e) {
+			// {name} in a test's name reads the binding.
+			if lit, ok := e.Args[0].(*ast.StringLit); ok {
+				parts, _, _ := checker.ParseTestName(lit.Value)
+				for _, part := range parts {
+					if part.Name != "" {
+						c.markUsed(part.Name)
+					}
+				}
+			}
 		}
 	case *ast.LambdaExpr:
 		c.pushScope()
@@ -259,4 +275,15 @@ func (c *unusedChecker) checkPattern(p ast.Pattern) {
 			c.checkPattern(a)
 		}
 	}
+}
+
+// makesTest reports whether e is a call of test or describe with its two
+// arguments.
+func makesTest(e ast.Expr) bool {
+	call, ok := e.(*ast.CallExpr)
+	if !ok || len(call.Args) != 2 {
+		return false
+	}
+	id, ok := call.Fn.(*ast.Ident)
+	return ok && (id.Name == "test" || id.Name == "describe")
 }

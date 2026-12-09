@@ -6,7 +6,7 @@ fn rulesOf(lines List[String]) List[Rule] {
   findingsOf(readDiff(join(lines, "\n"))) |> map(fn(f) { f.rule })
 }
 
-fn testReadingTheChange() {
+readingTheChange := test("reading the change", fn() {
   d := readDiff("A\texamples/a.wsk\nM\tpkg/codegen/gen.go\n+\trequire example.com/x v1.0.0\n\n")
   assertEq(len(d.files), 2, "two files")
   assertEq(d.goMod, ["require example.com/x v1.0.0"], "one line added to go.mod")
@@ -17,27 +17,27 @@ fn testReadingTheChange() {
   assertEq(stem("examples/hello_world.wsk"), "examples/hello_world", "the extension goes")
   assertEq(stem("testdata/whisker/calc_test.golden"), "testdata/whisker/calc_test", "a test golden")
   assertEq(stem("Makefile"), "Makefile", "no extension")
-}
+})
 
-fn testNothingToSay() {
+nothingToSay := test("nothing to say", fn() {
   assertEq(rulesOf([]), [], "no change")
   assertEq(rulesOf(["M\tpkg/verify/adt.go", "M\tpkg/verify/adt_test.go"]), [], "a fix with its test")
   assertEq(rulesOf(["M\tcontent/learn/tour.md", "M\tdocs/spec.md"]), [], "documents")
   assertEq(rulesOf(["A\texamples/sort.wsk", "A\texamples/sort.out"]), [], "a new example with its output")
   assertEq(rulesOf(["M\texamples/sort.wsk", "M\texamples/sort.out"]), [], "an example with its output")
   assertEq(rulesOf(["D\texamples/sort.wsk", "D\texamples/sort.out"]), [], "an example removed with its output")
-}
+})
 
-fn testExamples() {
+examples := test("examples", fn() {
   assertEq(rulesOf(["A\texamples/sort.wsk"]), [ExampleWithoutOutput], "a new example alone")
   assertEq(rulesOf(["A\texamples/sort.wsk", "A\texamples/other.out"]), [ExampleWithoutOutput], "another example's output")
   assertEq(rulesOf(["M\texamples/sort.wsk"]), [ExampleOutputUnchanged], "a changed example alone")
   assertEq(rulesOf(["D\texamples/sort.wsk"]), [OutputWithoutExample], "an example removed, its output left")
   assertEq(rulesOf(["D\texamples/sort.wsk", "M\texamples/sort.out"]), [OutputWithoutExample], "its output changed rather than removed")
   assertEq(findingsOf(readDiff("D\texamples/sort.wsk")), [Finding(OutputWithoutExample, "examples/sort.out")], "the finding names the .out")
-}
+})
 
-fn testGoldens() {
+goldens := test("goldens", fn() {
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden"]), [GoldenByHand], "a golden alone")
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\ttestdata/whisker/alias.wsk"]), [], "with its program")
   assertEq(rulesOf(["M\ttestdata/binding.golden", "M\ttestdata/binding.nyan"]), [], "a Meow golden with its program")
@@ -49,16 +49,16 @@ fn testGoldens() {
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\truntime/meowrt/value.go"]), [], "the runtime does")
   assertEq(rulesOf(["M\ttestdata/whisker/go_acronym.golden", "M\tpkg/gopkg/match.go"]), [], "so does the Go member lookup")
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tpkg/checker/check.go"]), [], "and so does the checker, with its messages")
-}
+})
 
-fn testDependencies() {
+dependencies := test("dependencies", fn() {
   assertEq(rulesOf(["M\tgo.mod", "+\trequire example.com/x v1.0.0"]), [DependencyAdded], "a require line")
   assertEq(rulesOf(["M\tgo.mod", "+\t\texample.com/x v1.0.0"]), [DependencyAdded], "a line in a require block")
   assertEq(rulesOf(["M\tgo.mod", "+\tgo 1.27.1", "+\ttoolchain go1.27.1", "+\t"]), [], "the Go version")
   assertEq(rulesOf(["A\tgo.sum"]), [DependencyAdded], "go.sum")
-}
+})
 
-fn testTheLanguageAndItsDocuments() {
+theLanguageAndItsDocuments := test("the language and its documents", fn() {
   assertEq(rulesOf(["M\tpkg/dialect/whisker.go"]), [SurfaceWithoutDocs], "a keyword")
   assertEq(rulesOf(["M\tpkg/builtins/table.go"]), [SurfaceWithoutDocs], "a builtin")
   assertEq(rulesOf(["M\tpkg/builtins/table_test.go"]), [], "a test of the builtins")
@@ -72,24 +72,24 @@ fn testTheLanguageAndItsDocuments() {
   assertEq(rulesOf(["M\tpkg/builtins/table.go", "=\tpkg/builtins/table.go"]), [], "only the imports of the builtins changed")
   assertEq(rulesOf(["M\tpkg/whisker/parser.go", "=\tpkg/whisker/parser.go"]), [], "only the imports of the parser changed")
   assertEq(rulesOf(["M\tpkg/builtins/table.go", "=\tpkg/builtins/table.go", "M\tpkg/builtins/arity.go"]), [SurfaceWithoutDocs], "another builtin file that says something still counts")
-}
+})
 
-fn testBothBackends() {
+bothBackends := test("both backends", fn() {
   assertEq(rulesOf(["M\tpkg/codegen/gen.go"]), [OneBackendOnly], "codegen alone")
   assertEq(rulesOf(["M\tpkg/interpreter/eval.go"]), [OneBackendOnly], "the interpreter alone")
   assertEq(rulesOf(["M\tpkg/codegen/gen.go", "M\tpkg/interpreter/eval.go"]), [], "both")
   assertEq(rulesOf(["M\tpkg/codegen/gen_test.go"]), [], "a test of codegen")
   assertEq(rulesOf(["M\tpkg/codegen/testdata/x.go"]), [], "testdata of codegen")
-}
+})
 
-fn testTheAnswer() {
+theAnswer := test("the answer", fn() {
   assertEq(verdictOf(countOf([])), Pass, "nothing")
   assertEq(verdictOf(countOf([Finding(OneBackendOnly, "x")])), Confirm, "a confirm")
   assertEq(verdictOf(countOf([Finding(OneBackendOnly, "x"), Finding(GoldenByHand, "y")])), Violation, "a violation with a confirm")
   report := reportOf([Finding(ExampleWithoutOutput, "examples/sort.wsk")])
   assert(contains(report, "Fix these"), "a violation asks for a fix")
   assert(contains(report, "- violation: examples/sort.wsk: a new example needs its .out"), "each finding names its file")
-}
+})
 
 fn exampleTheSeverities() {
   print(severityOf(ExampleWithoutOutput), severityOf(OutputWithoutExample), severityOf(GoldenByHand), severityOf(DependencyAdded), severityOf(SurfaceWithoutDocs))

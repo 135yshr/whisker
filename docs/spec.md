@@ -1278,9 +1278,9 @@ Where effects are allowed:
 
 - an `effect fn` may call anything;
 - the top level of a program is an effect context, like Go's `main`;
-- a test function (a name that starts with `test`, `prop`, `fuzz` or
-  `example`) is an effect context without being marked, because the test
-  runner calls it;
+- a function of a test file the test runner calls (a name that starts with
+  `prop`, `fuzz` or `example`) is an effect context without being marked, and
+  so is the body of a test, which the runner calls;
 - a contract clause (`requires`, `ensures`) is always pure: it may call any
   function that has no effects, and nothing that has them.
 
@@ -1535,11 +1535,11 @@ can be read. It fails when `fn` runs to the end, and when it fails with an
 ordinary error, since an error is not what was asked for.
 
 ```whisker
-fn testClampRejectsInvertedRange() {
+rejectsInvertedRange := test("clamp rejects an inverted range", fn() {
   v := assertViolates(fn() { clamp(1, 5, 2) })
   assertEq(v.kind, "requires")
   assertEq(v.clause, "lo <= hi")
-}
+})
 ```
 
 An `assertViolates` that fails is an ordinary assertion failure, like a failed
@@ -2699,13 +2699,63 @@ The members of an imported Go package are named after the package:
 with its word (`time.rfc3339`, `json.htmlEscape`): the compiler matches the spelling against
 the package's exported names.
 
-A test function gives nothing back. A function of a test file whose name starts
-with `test`, `prop`, `fuzz` or `example` (followed by a capital or a digit) fails
-through `assert`, `assertEq`, `assertNot` or an error that `?` passes up, never
-through a value it returns, so writing a return type on it (`Bool`, or even
-`Unit`) is a compile error: `test function testEq returns nothing: state what it
-checks with assert`. Without a return type, a last value that is not used is the
-usual "never used" error.
+### Tests
+
+In a `*_test.wsk` file, a test is a value of type `Test`. `test(name, body)`
+makes one from a `String` name and a function that takes nothing, and
+`describe(name, tests)` makes one from a name and a `List[Test]`, whose tests
+are shown under it as `group / test`. Making a test runs nothing, so it is
+pure, and a test can be made in the function given to `map`:
+
+```whisker
+gutter := test("ガターだけなら 0 点", fn() {
+  assertEq(score([0, 0]), 0)
+})
+
+pinsBecomePoints := describe("倒したピンの数が点数になる", map([(1, 1), (5, 5), (10, 10)], fn(c) {
+  (pins, want) := c
+  test("{pins} 本倒すと {want} 点", fn() {
+    assertEq(score([pins]), want)
+  })
+}))
+```
+
+- `whisker test` runs the file's top level, then every value of type `Test`
+  bound to a name there, in the order they are bound, and the tests of a
+  `describe` in the order of its list. One test that fails does not stop the
+  others. A `describe` is not counted; each `test` is.
+- A test made and not bound is a compile error (`this Test is never used: bind
+  it, as name := test(...)`), and so is a `List[Test]` bound at the top level,
+  which nothing would run: put it in a `describe`. `_ := test(...)` discards a
+  test.
+- The body is an effect context. It fails through `assert`, `assertEq`,
+  `assertNot`, `assertViolates`, a failure that `?` meets in it, or a defect,
+  never through a value it returns: a body whose last expression has a value is
+  a compile error.
+- In a name written as a string literal directly as the first argument of
+  `test` or `describe`, `{x}` is replaced by the value of the binding `x` in
+  sight where the call is written, as `toString` writes it, so a `String` comes
+  without quotes. `{{` and `}}` are `{` and `}`. Any other brace, a name not in
+  sight (`unknown name {x} in test name`) and an empty name are compile errors.
+  A name given in any other way, a binding or `toString(n) + "..."`, is taken as
+  it is.
+- A character that cannot be seen, such as a newline, is shown as its escape,
+  so each test keeps to one line. When two tests of a file are shown with the
+  same name, the second and later ones get ` #2`, ` #3`, ..., skipping a number
+  another test's name already has.
+- `test`, `describe` and `Test` are only for test files. They are predeclared,
+  not reserved: a binding named `test` hides the builtin.
+- A function named `testXxx` (followed by a capital or a digit) is a compile
+  error that shows the test to write instead: `testScore is no longer run as a
+  test: write score := test("testScore", fn() { ... })`.
+
+A function of a test file that the runner calls, one whose name starts with
+`prop`, `fuzz` or `example` (followed by a capital or a digit), fails through
+`assert`, `assertEq`, `assertNot` or an error that `?` passes up, never through
+a value it returns, so writing a return type on it (`Bool`, or even `Unit`) is a
+compile error: `example function exampleEq returns nothing: state what it checks
+with assert`. Without a return type, a last value that is not used is the usual
+"never used" error.
 
 ### Property tests
 
@@ -2876,5 +2926,5 @@ of Go's `main`. `whisker transpile` shows that Go source, and `whisker build`
 compiles it into a native binary.
 
 A file named `foo_test.wsk` is a test file; `whisker test` reads `foo.wsk`
-alongside it, and runs its `testXxx`, `exampleXxx`, `propXxx` and `fuzzXxx`
-functions (see the [standard library reference](stdlib.md#test-files)).
+alongside it, and runs the tests bound at its top level and its
+`exampleXxx`, `propXxx` and `fuzzXxx` functions (see the [standard library reference](stdlib.md#test-files)).

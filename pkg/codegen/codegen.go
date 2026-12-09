@@ -567,6 +567,15 @@ func (g *Generator) emitTest() string {
 		b.WriteString("\t\treturn meow.NewUnit()\n")
 		b.WriteString("\t})\n")
 	}
+	if g.dialect != nil && g.dialect.TestValues && len(g.globalVars) > 0 {
+		// The tests are the values of the top-level bindings that are tests,
+		// in the order they are bound; RunTests passes over the rest.
+		names := make([]string, len(g.globalVars))
+		for i, name := range g.globalVars {
+			names[i] = goIdent(name)
+		}
+		fmt.Fprintf(&b, "\tmeow_testing.RunTests(%s)\n", strings.Join(names, ", "))
+	}
 	for _, name := range g.testFuncs {
 		fmt.Fprintf(&b, "\tmeow_testing.Run(meow.NewString(%q), meow.NewFunc(%q, func(args ...meow.Value) meow.Value {\n", name, name)
 		fmt.Fprintf(&b, "\t\treturn %s()\n", name)
@@ -2187,6 +2196,12 @@ func (g *Generator) genCall(e *ast.CallExpr) string {
 		// A builtin is called by the Go function pkg/builtins names for it.
 		// seed's arguments are arguments there too: meow.Seed answers with
 		// catnap and evaluating them is what calling it does (#151).
+		if (ident.Name == "test" || ident.Name == "describe") && len(e.Args) == 2 {
+			if lit, ok := e.Args[0].(*ast.StringLit); ok {
+				args[0] = g.genTestName(lit)
+				argStr = strings.Join(args, ", ")
+			}
+		}
 		if b, ok := builtins.Lookup(ident.Name); ok {
 			if strings.HasPrefix(b.Go, "meow_testing.") {
 				g.ensureImport("testing")
@@ -2836,4 +2851,27 @@ func (g *Generator) located(stmt ast.Stmt, code string) string {
 // which is what keeps a failure reported against the line it happened on.
 func (g *Generator) callerPrologue() string {
 	return "\t__caller := meow.Where()\n\t_ = __caller\n"
+}
+
+// genTestName writes the name of a test given as a literal: {name} in it is
+// the value of that binding, written as toString writes it, and {{ and }} are
+// braces. The checker has refused a literal that cannot be read so.
+func (g *Generator) genTestName(lit *ast.StringLit) string {
+	parts, problem, _ := checker.ParseTestName(lit.Value)
+	if problem != "" {
+		return fmt.Sprintf("meow.NewString(%q)", lit.Value)
+	}
+	if len(parts) == 1 && parts[0].Name == "" {
+		return fmt.Sprintf("meow.NewString(%q)", parts[0].Text)
+	}
+	pieces := make([]string, len(parts))
+	for i, p := range parts {
+		if p.Name == "" {
+			pieces[i] = fmt.Sprintf("meow.NewString(%q)", p.Text)
+			continue
+		}
+		pieces[i] = g.boxValue(&ast.Ident{Token: token.Token{Type: token.IDENT, Literal: p.Name, Pos: lit.Token.Pos}, Name: p.Name})
+	}
+	g.ensureImport("testing")
+	return fmt.Sprintf("meow_testing.TestName(%s)", strings.Join(pieces, ", "))
 }

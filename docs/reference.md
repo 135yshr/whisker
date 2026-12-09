@@ -595,17 +595,27 @@ of them changes the exit status.
 ### Tests
 
 A file named `foo_test.wsk` is run by `whisker test`, with `foo.wsk` read
-alongside it. Functions named `testXxx` are tests; `exampleXxx` functions
-compare what they print with the `// Output:` comment at their end.
-Functions named `propXxx` are properties: `whisker test` runs each on 100
-generated inputs (`-prop-count <n>`; `-seed <n>` fixes the inputs) and shrinks
-a failing input. Their parameters need type annotations: `Int`, `Float`,
-`Bool`, `String` or `list`.
+alongside it. A test is a value: `test(name, body)` makes one and
+`describe(name, tests)` groups a list of them, and every test bound at the top
+level is run, in order. In a name written as a literal, `{x}` is the value of
+`x`. `exampleXxx` functions compare what they print with the `// Output:`
+comment at their end. Functions named `propXxx` are properties: `whisker test`
+runs each on 100 generated inputs (`-prop-count <n>`; `-seed <n>` fixes the
+inputs) and shrinks a failing input. Their parameters need type annotations:
+`Int`, `Float`, `Bool`, `String` or `list`. A function named `testXxx` is a
+compile error.
 
 ```whisker
-fn testAdd() {
+adds := test("1 と 2 を足すと 3", fn() {
   assertEq(add(1, 2), 3)
-}
+})
+
+doubles := describe("double", map([(1, 2), (5, 10)], fn(c) {
+  (n, want) := c
+  test("{n} を 2 倍すると {want}", fn() {
+    assertEq(double(n), want)
+  })
+}))
 
 fn exampleHello() {
   print("Hello!")

@@ -20,6 +20,8 @@ var Whisker = newDialect(&Dialect{
 	ShortBinding: true,
 	// A test function is testXxx: the prefix is followed by a capital.
 	Prefixes: Prefixes{Test: "test", Prop: "prop", Fuzz: "fuzz", Output: "example"},
+	// A test is a value, made with test and describe; testXxx is not run.
+	TestValues: true,
 	// catwalk_ was meow's word for the output-comparing test, and test_,
 	// prop_, fuzz_ and example_ were Whisker's own: a function still written
 	// with one is refused with the name to write instead.

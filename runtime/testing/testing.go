@@ -183,8 +183,16 @@ func Run(args ...meowrt.Value) meowrt.Value {
 		return meowrt.Defect("%s", fmt.Sprintf("Hiss! run expects a Func, got %s, nya~", args[1].Type()))
 	}
 
-	passed := true
-	var msg string
+	passed, msg := runBody(fn)
+	record(name.Val, passed, msg)
+	return meowrt.NewBool(passed)
+}
+
+// runBody runs the body of a test. A failed assertion (an AssertionFailure
+// panic), any other panic and an error it gives back are each a failure, and
+// msg says what it was.
+func runBody(fn *meowrt.Func) (passed bool, msg string) {
+	passed = true
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -200,17 +208,33 @@ func Run(args ...meowrt.Value) meowrt.Value {
 		if f, ok := ret.(*meowrt.Furball); ok {
 			passed = false
 			msg = f.String()
+			return
+		}
+		// A body made as a lambda has somewhere to return to, so a `?` in it
+		// gives back the Err (or the None) rather than ending the test. It
+		// ends it here, with the same report.
+		if failedTry(ret) {
+			meowrt.TryEnd(meowrt.TryError(ret))
 		}
 	}()
+	return passed, msg
+}
 
-	fmt.Fprintf(output, "  %s: %s", statusLabel(passed), name.Val)
+// failedTry reports whether a test's body gave back an Err or a None.
+func failedTry(v meowrt.Value) bool {
+	k, ok := v.(*meowrt.Kitty)
+	return ok && (k.Sum == meowrt.SumResult && k.TypeName == meowrt.VariantErr ||
+		k.Sum == meowrt.SumOption && k.TypeName == meowrt.VariantNone)
+}
+
+// record prints a test's line and keeps its result for Report.
+func record(name string, passed bool, msg string) {
+	fmt.Fprintf(output, "  %s: %s", statusLabel(passed), name)
 	if msg != "" {
 		fmt.Fprintf(output, " - %s", msg)
 	}
 	fmt.Fprintln(output)
-
-	results = append(results, testResult{name: name.Val, passed: passed, msg: msg})
-	return meowrt.NewBool(passed)
+	results = append(results, testResult{name: name, passed: passed, msg: msg})
 }
 
 // Catwalk executes a named function, captures stdout, and compares it with

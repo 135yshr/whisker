@@ -67,13 +67,30 @@ A function whose parameters and result are all `Int`, `Float`, `String` or `Bool
 
 ## Test
 
-A file named `foo_test.wsk` holds tests for `foo.wsk`. A function whose name starts with `test` is a test:
+A file named `foo_test.wsk` holds tests for `foo.wsk`. `test` makes a test from a name and a function, and every test bound at the top level of the file is run:
 
 ```whisker
 // math_test.wsk
-fn testAdd() {
+adds := test("1 + 2 is 3", fn() {
   assertEq(1 + 2, 3)
-}
+})
+```
+
+To run the same check on several inputs, make the tests with `map` and group them with `describe`. In the name, `{x}` is the value of `x`:
+
+```whisker
+// math_test.wsk
+doubles := describe("double", map([(1, 2), (5, 10)], fn(c) {
+  (n, want) := c
+  test("{n} doubled is {want}", fn() {
+    assertEq(n * 2, want)
+  })
+}))
+```
+
+```text
+  PASS: double / 1 doubled is 2
+  PASS: double / 5 doubled is 10
 ```
 
 ```sh

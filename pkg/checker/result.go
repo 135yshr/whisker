@@ -36,6 +36,10 @@ func (c *Checker) rejectUnused(e ast.Expr, t types.Type) {
 	if t == nil || types.IsAny(t) || isUnit(t) {
 		return
 	}
+	if _, ok := types.Unwrap(t).(types.TestType); ok {
+		c.addError(e.Pos(), "this Test is never used: bind it, as name := test(...)")
+		return
+	}
 	discard := "_ := …"
 	if c.dialect == nil || !c.dialect.ShortBinding {
 		discard = c.term("nyan") + " _ = …"

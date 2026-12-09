@@ -83,7 +83,7 @@ func TestCompileToGoRefusesAMemberThePackageLacks(t *testing.T) {
 func TestCompileTestAndFuzzReadTheStandardLibrary(t *testing.T) {
 	c := compiler.New(nil)
 	c.SetDialect(dialect.Whisker)
-	out, err := c.CompileTestToGo("import go \"time\"\n\nfn testLayout() {\n  assertEq(time.rfc3339, \"2006-01-02T15:04:05Z07:00\")\n}\n", "t_test.wsk")
+	out, err := c.CompileTestToGo("import go \"time\"\n\nlayout := test(\"layout\", fn() {\n  assertEq(time.rfc3339, \"2006-01-02T15:04:05Z07:00\")\n})\n", "t_test.wsk")
 	if err != nil {
 		t.Fatal(err)
 	}

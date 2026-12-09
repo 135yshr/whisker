@@ -41,6 +41,10 @@ type Dialect struct {
 	ShortBinding bool
 	// Prefixes are the name prefixes that mark a test function in a test file.
 	Prefixes Prefixes
+	// TestValues is true when a test file writes its tests as values, with
+	// test(name, body) and describe(name, tests), and a function named with
+	// the Test prefix is refused rather than run.
+	TestValues bool
 	// RetiredPrefixes maps a prefix the dialect no longer reads to the one that
 	// replaced it, so a function still written with the old one can be refused
 	// with a rename instead of being left unrun. Nil when nothing was retired.

@@ -1,6 +1,9 @@
-  PASS: testAdd
-  PASS: testDouble
-  PASS: testAssert
+  PASS: add は 2 つの数を足す
+  PASS: double は 2 倍にする
+  PASS: assert and assertNot
+  PASS: add / 1 + 1 is 2
+  PASS: add / 2 + 3 is 5
+  PASS: add / 10 + -4 is 6
   PASS: examplePrint
 
-All 4 tests passed!
+All 7 tests passed!

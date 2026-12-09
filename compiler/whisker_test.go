@@ -171,6 +171,8 @@ var unpairedWhisker = map[string]bool{
 	"integers.wsk":  true,
 	"calc.wsk":      true,
 	"calc_test.wsk": true,
+	// Tests as values: Whisker's own.
+	"named_tests_test.wsk": true,
 	// Variants that stand for values: Whisker's own.
 	"values.wsk": true,
 	// Ten million turns of a loop, kept to the compiled program.
