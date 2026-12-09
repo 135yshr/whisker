@@ -1,3 +1,8 @@
+# [v0.86.0](https://github.com/135yshr/whisker/compare/v0.85.0...v0.86.0) (2026-12-09)
+
+## ✨ New Features
+- [`ddf56ef`](https://github.com/135yshr/whisker/commit/ddf56ef)  feat: color PASS, FAIL and SKIP in whisker test output (#89) (Issues: [`#89`](https://github.com/135yshr/whisker/issues/89))
+
 # [v0.85.0](https://github.com/135yshr/whisker/compare/v0.84.1...v0.85.0) (2026-12-08)
 
 ## ✨ New Features
