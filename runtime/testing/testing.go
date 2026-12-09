@@ -203,11 +203,7 @@ func Run(args ...meowrt.Value) meowrt.Value {
 		}
 	}()
 
-	status := "PASS"
-	if !passed {
-		status = "FAIL"
-	}
-	fmt.Fprintf(output, "  %s: %s", status, name.Val)
+	fmt.Fprintf(output, "  %s: %s", statusLabel(passed), name.Val)
 	if msg != "" {
 		fmt.Fprintf(output, " - %s", msg)
 	}
@@ -287,11 +283,7 @@ func Catwalk(args ...meowrt.Value) meowrt.Value {
 		msg = fmt.Sprintf("output mismatch:\ngot:\n%swant:\n%s", got, expected.Val)
 	}
 
-	status := "PASS"
-	if !passed {
-		status = "FAIL"
-	}
-	fmt.Fprintf(output, "  %s: %s", status, name.Val)
+	fmt.Fprintf(output, "  %s: %s", statusLabel(passed), name.Val)
 	if msg != "" {
 		fmt.Fprintf(output, " - %s", msg)
 	}
@@ -323,9 +315,9 @@ func Report(args ...meowrt.Value) meowrt.Value {
 		skips = fmt.Sprintf(" (%d skipped)", skipped)
 	}
 	if failed == 0 {
-		fmt.Fprintln(output, meowrt.Say(fmt.Sprintf("All %d tests passed%s, nya~!", passed, skips)))
+		fmt.Fprintln(output, paint(ansiGreen, meowrt.Say(fmt.Sprintf("All %d tests passed%s, nya~!", passed, skips))))
 	} else {
-		fmt.Fprintln(output, meowrt.Say(fmt.Sprintf("%d passed, %d failed%s, nya~", passed, failed, skips)))
+		fmt.Fprintln(output, paint(ansiRed, meowrt.Say(fmt.Sprintf("%d passed, %d failed%s, nya~", passed, failed, skips))))
 	}
 
 	if failed > 0 {
