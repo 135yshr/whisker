@@ -104,6 +104,23 @@ func TestAssigningABoundNameIsRefusedAndPointsAtColonEquals(t *testing.T) {
 	}
 }
 
+// In the same block, `x = 2` after `x := 1` is refused as a reassignment too,
+// and the error points at := rather than calling it a second declaration.
+func TestAssigningANameBoundInTheSameBlockPointsAtColonEquals(t *testing.T) {
+	prog, errs := whisker.Parse("x := 1\nx = 2\n", "p.wsk")
+	if len(errs) > 0 {
+		t.Fatalf("parse: %v", errs)
+	}
+	_, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	if len(checkErrs) != 1 {
+		t.Fatalf("got %v, want one error", checkErrs)
+	}
+	msg := checkErrs[0].Error()
+	if !strings.Contains(msg, "cannot be reassigned") || !strings.Contains(msg, ":=") || strings.Contains(msg, "already declared") {
+		t.Errorf("says %q, want it to point at :=", msg)
+	}
+}
+
 func TestBindingTwiceInOneScopeIsStillRefused(t *testing.T) {
 	prog, errs := whisker.Parse("x := 1\nx := 2\n", "p.wsk")
 	if len(errs) > 0 {

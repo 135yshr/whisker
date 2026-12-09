@@ -1328,7 +1328,16 @@ func (c *Checker) checkVarStmt(s *ast.VarStmt) {
 	if s.Name != "_" {
 		currentScope := c.scopes[len(c.scopes)-1]
 		if _, exists := currentScope[s.Name]; exists {
-			c.addError(s.Token.Pos, "Variable %s already declared in this scope", s.Name)
+			if s.Implicit && c.dialect != nil && c.dialect.ShortBinding {
+				// `x = ...` after `x := ...` in the same block: there is no
+				// assignment, and a second `x :=` here is refused as well, so
+				// the way out is a new name.
+				c.addError(s.Token.Pos,
+					"Variable %s is already bound and cannot be reassigned — bindings are immutable, so bind the new value to a new name with := ...",
+					s.Name)
+			} else {
+				c.addError(s.Token.Pos, "Variable %s already declared in this scope", s.Name)
+			}
 		} else if s.Implicit && c.declaredInOuterScope(s.Name) {
 			// `x = ...` looks like an assignment, but bindings in meow are
 			// immutable: it declares a new variable that shadows the outer one
