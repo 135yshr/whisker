@@ -187,12 +187,17 @@ func (c *Checker) checkTopLevelTest(stmt ast.Stmt) {
 }
 
 // testBindingName is the name the message for a retired test function
-// suggests binding its test to: testScore gives score.
+// suggests binding its test to: testScore gives score. When what follows the
+// prefix does not start with a letter, as test5Pins, the function's own name
+// is kept, since 5Pins is no name.
 func testBindingName(fn, prefix string) string {
 	rest := strings.TrimPrefix(fn, prefix)
 	r, size := utf8.DecodeRuneInString(rest)
 	if size == 0 {
 		return "t"
+	}
+	if !unicode.IsLetter(r) {
+		return fn
 	}
 	return string(unicode.ToLower(r)) + rest[size:]
 }
