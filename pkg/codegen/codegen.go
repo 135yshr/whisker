@@ -2897,7 +2897,7 @@ func (g *Generator) noteTestBindings(stmt ast.Stmt, hoisted []string) {
 		if v.Name == "_" {
 			return
 		}
-		if isTestType(g.getExprType(v.Value)) {
+		if mayBeTest(g.getExprType(v.Value)) {
 			g.testBindings = append(g.testBindings, goIdent(v.Name))
 		}
 	case *ast.DestructStmt:
@@ -2910,21 +2910,30 @@ func (g *Generator) noteTestBindings(stmt ast.Stmt, hoisted []string) {
 func (g *Generator) noteTestsInPattern(p ast.Pattern, t types.Type) {
 	switch p := p.(type) {
 	case *ast.BindPattern:
-		if p.Name != "_" && isTestType(t) {
+		if p.Name != "_" && mayBeTest(t) {
 			g.testBindings = append(g.testBindings, goIdent(p.Name))
 		}
 	case *ast.TuplePattern:
 		tt, ok := types.Unwrap(t).(types.TupleType)
-		if !ok || len(tt.Elems) != len(p.Elems) {
-			return
-		}
 		for i, elem := range p.Elems {
-			g.noteTestsInPattern(elem, tt.Elems[i])
+			// A value whose type is not known may hold tests anywhere in it.
+			var et types.Type = types.AnyType{}
+			if ok && i < len(tt.Elems) {
+				et = tt.Elems[i]
+			}
+			g.noteTestsInPattern(elem, et)
 		}
 	}
 }
 
-func isTestType(t types.Type) bool {
-	_, ok := types.Unwrap(t).(types.TestType)
+// mayBeTest reports whether a binding of type t may hold a test: a Test, or a
+// value whose type is not known until it runs, which RunTests passes over if
+// it is not one.
+func mayBeTest(t types.Type) bool {
+	u := types.Unwrap(t)
+	if u == nil || types.IsAny(u) {
+		return true
+	}
+	_, ok := u.(types.TestType)
 	return ok
 }

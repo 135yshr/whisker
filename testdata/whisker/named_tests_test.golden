@@ -13,5 +13,6 @@
   PASS: bound to main
   PASS: bound to init
   PASS: taken out of a tuple
+  PASS: taken out of a Dynamic
 
-All 15 tests passed!
+All 16 tests passed!
