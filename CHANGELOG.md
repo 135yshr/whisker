@@ -1,3 +1,8 @@
+# [v0.86.1](https://github.com/135yshr/whisker/compare/v0.86.0...v0.86.1) (2026-12-09)
+
+## 🐛 Bug Fixes
+- [`0e8cc7f`](https://github.com/135yshr/whisker/commit/0e8cc7f)  fix: point x &#x3D; 2 in the same block at :&#x3D; (#92) (Issues: [`#92`](https://github.com/135yshr/whisker/issues/92))
+
 # [v0.86.0](https://github.com/135yshr/whisker/compare/v0.85.0...v0.86.0) (2026-12-09)
 
 ## ✨ New Features
