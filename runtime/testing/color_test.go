@@ -12,7 +12,7 @@ func TestStatusIsPlainWhenNotATerminal(t *testing.T) {
 	t.Setenv("TERM", "xterm")
 	var buf bytes.Buffer
 	if colored(&buf) {
-		t.Fatal("a buffer must not be coloured")
+		t.Fatal("a buffer must not be colored")
 	}
 	f, err := os.CreateTemp(t.TempDir(), "out")
 	if err != nil {
@@ -20,17 +20,17 @@ func TestStatusIsPlainWhenNotATerminal(t *testing.T) {
 	}
 	defer f.Close()
 	if colored(f) {
-		t.Fatal("a regular file must not be coloured")
+		t.Fatal("a regular file must not be colored")
 	}
 }
 
 // A character device is what a terminal is. /dev/null stands in for one here.
-func TestStatusIsColouredOnACharacterDevice(t *testing.T) {
+func TestStatusIsColoredOnACharacterDevice(t *testing.T) {
 	t.Setenv("TERM", "xterm")
 	unsetNoColor(t)
 	dev := openDevNull(t)
 	if !colored(dev) {
-		t.Fatal("a character device should be coloured")
+		t.Fatal("a character device should be colored")
 	}
 
 	old := output
@@ -49,20 +49,20 @@ func TestStatusIsColouredOnACharacterDevice(t *testing.T) {
 	}
 }
 
-func TestNoColorAndDumbTerminalTurnColourOff(t *testing.T) {
+func TestNoColorAndDumbTerminalTurnColorOff(t *testing.T) {
 	dev := openDevNull(t)
 
 	t.Run("NO_COLOR", func(t *testing.T) {
 		t.Setenv("TERM", "xterm")
 		t.Setenv("NO_COLOR", "")
 		if colored(dev) {
-			t.Fatal("NO_COLOR, even empty, must turn colour off")
+			t.Fatal("NO_COLOR, even empty, must turn color off")
 		}
 	})
 	t.Run("TERM=dumb", func(t *testing.T) {
 		t.Setenv("TERM", "dumb")
 		if colored(dev) {
-			t.Fatal("a dumb terminal must not be coloured")
+			t.Fatal("a dumb terminal must not be colored")
 		}
 	})
 }
@@ -86,5 +86,7 @@ func openDevNull(t *testing.T) *os.File {
 func unsetNoColor(t *testing.T) {
 	t.Helper()
 	t.Setenv("NO_COLOR", "")
-	os.Unsetenv("NO_COLOR")
+	if err := os.Unsetenv("NO_COLOR"); err != nil {
+		t.Fatal(err)
+	}
 }
