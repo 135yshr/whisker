@@ -73,6 +73,9 @@ type Generator struct {
 	// source order. They become package-level Go variables so that functions can
 	// read them; see genStmtInner's VarStmt case.
 	globalVars []string
+	// testBindings are the Go names of the top-level bindings of a test file
+	// whose tests RunTests runs, in the order they are bound.
+	testBindings []string
 	// usedPackages records the `nab` packages a selector was actually emitted
 	// for, so an import nothing calls can be left out. It is recorded where the
 	// selector is written rather than read back out of the rendered source,
@@ -475,6 +478,7 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 				g.catwalkFuncs = append(g.catwalkFuncs, fn.Name)
 			}
 		} else {
+			hoisted := len(g.globalVars)
 			code, err := g.genTopLevelStmt(stmt)
 			if err != nil {
 				return "", err
@@ -482,6 +486,7 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 			if code != "" {
 				g.topLevel = append(g.topLevel, code)
 			}
+			g.noteTestBindings(stmt, g.globalVars[hoisted:])
 		}
 	}
 	g.ensureImport("testing")
@@ -563,6 +568,13 @@ func (g *Generator) emitTest() string {
 			b.WriteString("\t\t")
 			b.WriteString(line)
 			b.WriteString("\n")
+		}
+		if len(g.testBindings) > 0 {
+			// The tests are the values of the top-level bindings, in the
+			// order they are bound; RunTests passes over what is not a test.
+			// It is called here, where a binding the generator could not
+			// hoist (one named main) is still in scope.
+			fmt.Fprintf(&b, "\t\tmeow_testing.RunTests(%s)\n", strings.Join(g.testBindings, ", "))
 		}
 		b.WriteString("\t\treturn meow.NewUnit()\n")
 		b.WriteString("\t})\n")
@@ -2187,6 +2199,12 @@ func (g *Generator) genCall(e *ast.CallExpr) string {
 		// A builtin is called by the Go function pkg/builtins names for it.
 		// seed's arguments are arguments there too: meow.Seed answers with
 		// catnap and evaluating them is what calling it does (#151).
+		if (ident.Name == "test" || ident.Name == "describe") && len(e.Args) == 2 {
+			if lit, ok := e.Args[0].(*ast.StringLit); ok {
+				args[0] = g.genTestName(lit)
+				argStr = strings.Join(args, ", ")
+			}
+		}
 		if b, ok := builtins.Lookup(ident.Name); ok {
 			if strings.HasPrefix(b.Go, "meow_testing.") {
 				g.ensureImport("testing")
@@ -2836,4 +2854,86 @@ func (g *Generator) located(stmt ast.Stmt, code string) string {
 // which is what keeps a failure reported against the line it happened on.
 func (g *Generator) callerPrologue() string {
 	return "\t__caller := meow.Where()\n\t_ = __caller\n"
+}
+
+// genTestName writes the name of a test given as a literal: {name} in it is
+// the value of that binding, written as toString writes it, and {{ and }} are
+// braces. The checker has refused a literal that cannot be read so.
+func (g *Generator) genTestName(lit *ast.StringLit) string {
+	parts, problem, _ := checker.ParseTestName(lit.Value)
+	if problem != "" {
+		return fmt.Sprintf("meow.NewString(%q)", lit.Value)
+	}
+	if len(parts) == 1 && parts[0].Name == "" {
+		return fmt.Sprintf("meow.NewString(%q)", parts[0].Text)
+	}
+	pieces := make([]string, len(parts))
+	for i, p := range parts {
+		if p.Name == "" {
+			pieces[i] = fmt.Sprintf("meow.NewString(%q)", p.Text)
+			continue
+		}
+		pieces[i] = g.boxValue(&ast.Ident{Token: token.Token{Type: token.IDENT, Literal: p.Name, Pos: lit.Token.Pos}, Name: p.Name})
+	}
+	g.ensureImport("testing")
+	return fmt.Sprintf("meow_testing.TestName(%s)", strings.Join(pieces, ", "))
+}
+
+// noteTestBindings records the Go names of what a top-level statement of a
+// test file binds, for RunTests: every name hoisted to package scope, which is
+// a meow.Value, and a binding left local that holds a test.
+func (g *Generator) noteTestBindings(stmt ast.Stmt, hoisted []string) {
+	if g.dialect == nil || !g.dialect.TestValues {
+		return
+	}
+	for _, name := range hoisted {
+		g.testBindings = append(g.testBindings, goIdent(name))
+	}
+	if len(hoisted) > 0 {
+		return
+	}
+	switch v := stmt.(type) {
+	case *ast.VarStmt:
+		if v.Name == "_" {
+			return
+		}
+		if mayBeTest(g.getExprType(v.Value)) {
+			g.testBindings = append(g.testBindings, goIdent(v.Name))
+		}
+	case *ast.DestructStmt:
+		g.noteTestsInPattern(v.Pattern, g.getExprType(v.Value))
+	}
+}
+
+// noteTestsInPattern records, in the order they are written, the names a
+// pattern left local binds to a test, taking the type apart alongside it.
+func (g *Generator) noteTestsInPattern(p ast.Pattern, t types.Type) {
+	switch p := p.(type) {
+	case *ast.BindPattern:
+		if p.Name != "_" && mayBeTest(t) {
+			g.testBindings = append(g.testBindings, goIdent(p.Name))
+		}
+	case *ast.TuplePattern:
+		tt, ok := types.Unwrap(t).(types.TupleType)
+		for i, elem := range p.Elems {
+			// A value whose type is not known may hold tests anywhere in it.
+			var et types.Type = types.AnyType{}
+			if ok && i < len(tt.Elems) {
+				et = tt.Elems[i]
+			}
+			g.noteTestsInPattern(elem, et)
+		}
+	}
+}
+
+// mayBeTest reports whether a binding of type t may hold a test: a Test, or a
+// value whose type is not known until it runs, which RunTests passes over if
+// it is not one.
+func mayBeTest(t types.Type) bool {
+	u := types.Unwrap(t)
+	if u == nil || types.IsAny(u) {
+		return true
+	}
+	_, ok := u.(types.TestType)
+	return ok
 }

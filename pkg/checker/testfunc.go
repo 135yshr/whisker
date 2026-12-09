@@ -17,7 +17,9 @@ func (c *Checker) checkTestFunc(fn *ast.FuncStmt) {
 		return
 	}
 	kind, ok := c.testFuncKind(fn.Name)
-	if !ok {
+	if !ok || (kind == "test" && c.testValues()) {
+		// A testXxx of a dialect whose tests are values is refused as a
+		// whole (checkTopLevelTest), and once is enough.
 		return
 	}
 	// The assertion is named the way the program's dialect spells it.

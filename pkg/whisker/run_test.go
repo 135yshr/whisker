@@ -383,6 +383,8 @@ var unpaired = map[string]bool{
 	"calc.wsk":      true,
 	"values.wsk":    true,
 	"calc_test.wsk": true,
+	// Tests as values: Whisker's own.
+	"named_tests_test.wsk": true,
 	// Ten million turns of a loop: the compiled program only.
 	"tail_match_deep.wsk": true,
 	// Names Whisker's words at run time, which meow's program would not.

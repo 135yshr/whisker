@@ -1,0 +1,18 @@
+  PASS: ガターだけなら 0 点
+  PASS: 投擲してスキットルを 1 本倒す / One のスキットルを倒したとき 1 点獲得する
+  PASS: 投擲してスキットルを 1 本倒す / Five のスキットルを倒したとき 5 点獲得する
+  PASS: 投擲してスキットルを 1 本倒す / Twelve のスキットルを倒したとき 12 点獲得する
+  PASS: outer / inner / same
+  PASS: outer / same
+  PASS: outer / same #2
+  PASS: outer / {braces}
+  PASS: first\nsecond
+  PASS: made by a function / case 0
+  PASS: made by a function / case 1
+  PASS: ? takes the value out
+  PASS: bound to main
+  PASS: bound to init
+  PASS: taken out of a tuple
+  PASS: taken out of a Dynamic
+
+All 16 tests passed!

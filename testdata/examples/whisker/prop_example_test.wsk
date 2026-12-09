@@ -20,6 +20,6 @@ fn propLengthIsNotNegative(xs List) {
   assert(len(xs) >= 0)
 }
 
-fn testKnownCase() {
+knownCase := test("a known case", fn() {
   assertEq(2 + 2, 4)
-}
+})

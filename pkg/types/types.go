@@ -57,6 +57,13 @@ type AnyType struct{}
 func (AnyType) String() string     { return "any" }
 func (AnyType) Equals(t Type) bool { _, ok := t.(AnyType); return ok }
 
+// TestType is the type of a test made as a value, by test or describe in a
+// test file. Nothing can be read out of one; the test runner runs it.
+type TestType struct{}
+
+func (TestType) String() string     { return "Test" }
+func (TestType) Equals(t Type) bool { _, ok := Peel(t).(TestType); return ok }
+
 // ListType represents a list type with element type.
 type ListType struct{ Elem Type }
 

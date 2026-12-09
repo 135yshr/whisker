@@ -165,6 +165,8 @@ print(toInt(7u), toInt(18446744073709551615u))   // Some(7) None
 | `assertNot(cond [, msg])` | Fails if `cond` holds |
 | `assertViolates(fn)` | Passes when calling `fn()` breaks a contract, and answers with the report of the violation (see below); fails when `fn` runs to the end or fails with an ordinary error |
 | `seed(values...)` | One entry of a fuzz corpus, or one example of a `prop` function |
+| `test(name, body)` | A test, in a test file (see [Tests as values](#tests-as-values)) |
+| `describe(name, tests)` | A group of tests, in a test file |
 
 The assertions work anywhere, not only under `whisker test`. One that holds
 answers with `()`; one that fails is not an error a program handles: it fails the
@@ -270,41 +272,67 @@ builtin.
 
 ## Testing
 
-`whisker test` runs the functions of a test file by their names, and the
-assertions are built-in functions, so a test file needs no `import`.
+`whisker test` runs the tests a test file makes, and the functions it names
+for the runner. The assertions and the functions that make a test are
+built-in, so a test file needs no `import`.
 
 ### Test files
 
 A file named `foo_test.wsk` is a test file. `whisker test` reads `foo.wsk`
-alongside it, and runs every function named by one of these prefixes:
+alongside it and runs the file's top level. Then it runs:
 
-- `testXxx` takes no parameters, and fails when an assertion fails, when a `?`
-  meets a failure, or when it ends at a defect.
-- `exampleXxx` takes no parameters, and compares what it prints with the
-  `// Output:` comment block written as the last lines of its body.
-- `propXxx` is a property, run on generated inputs (see below).
-- `fuzzXxx` is run under `whisker test -fuzz` on inputs the Go fuzzer makes,
-  starting from its `seed(...)` corpus.
+- every test bound at the top level, in the order they are bound (see
+  [Tests as values](#tests-as-values));
+- every function named `propXxx`, a property run on generated inputs (see
+  below);
+- each pure function in `foo.wsk` with an `ensures` contract that takes
+  parameters of types inputs can be generated for, tried on generated inputs and reported as `contract of <name>`; see
+  [Contracts](spec.md#contracts);
+- every function named `exampleXxx`, which takes no parameters and compares
+  what it prints with the `// Output:` comment block written as the last lines
+  of its body.
+
+`fuzzXxx` functions are run under `whisker test -fuzz` on inputs the Go fuzzer
+makes, starting from their `seed(...)` corpus.
 
 An `exampleXxx` function with no `// Output:` block is an error, and so is one
 that takes parameters. A bare `//` line in the block is an empty line, and an
 `// Output:` with nothing under it means the function prints nothing. Like Go's
-`Example` functions, `exampleXxx` is the only prefix that compares output.
+`Example` functions, `exampleXxx` is the only kind that compares output.
 
-Each pure function in `foo.wsk` with an `ensures` contract is also tried on
-generated inputs, and reported as `contract of <name>`; see
-[Contracts](spec.md#contracts).
+A function named `testXxx` is not run: it is a compile error that shows the
+test to write instead, `testScore is no longer run as a test: write score :=
+test("testScore", fn() { ... })`.
 
 A test that ends at a broken contract (a defect, which nothing catches) fails,
 and is reported with the report of the violation; the tests after it still run,
 and the run ends with status 1 like any run with a failed test.
 
+### Tests as values
+
+| Function | Meaning |
+|----------|---------|
+| `test(name, body)` | One test: a `String` name and a function that takes nothing, run when the test is |
+| `describe(name, tests)` | A `List` of tests under one name |
+
+Both answer a `Test`, and make it without running anything: the runner runs the
+tests a test file binds at its top level, after the top level has run. A test
+can be made anywhere a value can, `map` included, so a test run on many inputs
+is a `map` over them:
+
 ```whisker
 fn add(a Int, b Int) Int { a + b }
 
-fn testAdd() {
-  assertEq(add(1, 2), 3, "one and two")
-}
+adds := test("1 と 2 を足すと 3", fn() {
+  assertEq(add(1, 2), 3)
+})
+
+sums := describe("add", map([(1, 2, 3), (2, 2, 4), (5, -5, 0)], fn(c) {
+  (a, b, want) := c
+  test("{a} + {b} is {want}", fn() {
+    assertEq(add(a, b), want)
+  })
+}))
 
 fn exampleGreeting() {
   print("Hello, Tama!")
@@ -322,14 +350,45 @@ fn propOrderIsSymmetric(a Int, b Int) {
 if any failed:
 
 ```text
-  PASS: testAdd
+  PASS: 1 と 2 を足すと 3
+  PASS: add / 1 + 2 is 3
+  PASS: add / 2 + 2 is 4
+  PASS: add / 5 + -5 is 0
   PASS: propOrderIsSymmetric (100 cases)
   PASS: exampleGreeting
 
-All 3 tests passed!
+All 6 tests passed!
 ```
 
 or, on failure, `5 passed, 2 failed`.
+
+The rules:
+
+- The body takes nothing and gives nothing back. It fails when an assertion
+  fails, when a `?` in it meets a failure, or when it ends at a defect. A body
+  that ends with a value, as `fn() { 1 }`, is a compile error, unless the value
+  is a `Result` or an `Option`: an `Err` or a `None` it gives back fails the
+  test, and an `Ok` or a `Some` passes it.
+- Only a test bound to a name at the top level is run, and a group's tests are
+  run in the order of its list. A test made and not bound,
+  `test("x", fn() { ... })` on a line of its own, is a compile error, and so
+  is a `List` of tests bound at the top level: put it in a `describe`.
+  `_ := test(...)` discards a test on purpose.
+- In a name written as a string literal directly in the call, `{name}` is the
+  value of the binding `name` where `test` or `describe` is called, written as
+  `toString` writes it (a `String` without quotes). `{{` and `}}` are braces.
+  Any other `{` or `}`, a name not in sight, a name that is a function and an
+  empty name are compile errors. A name given as anything but a literal is
+  taken as it is. A name that comes out empty when the test is run, given that
+  way or as a literal such as `"{x}"` with `x` bound to `""`, fails the test
+  without running its body.
+- A test inside a `describe` is shown as `group / test`. A character that
+  cannot be seen, such as a newline, is written as its escape (`\n`), so each
+  test keeps to one line. A name that two tests of a file share is shown with
+  ` #2`, ` #3`, ... after it, from the second on.
+- `test`, `describe` and the type `Test` are only for test files: a call of
+  either, or naming either as a value, anywhere else is a compile error. They are not reserved words, and a
+  binding of that name hides them.
 
 ### Properties
 

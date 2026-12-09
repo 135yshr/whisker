@@ -111,6 +111,12 @@ var table = index(
 	// defect, which nothing else can catch, so it belongs to tests; it is not
 	// refused elsewhere, the way judge is not.
 	unary("betray", "meow_testing.Betray", meowtest.Betray, Impure),
+	// test and describe make a test as a value, and run nothing: the test
+	// runner runs the ones a test file binds at its top level. Making one is
+	// pure, so a test can be made in the function map is handed. The checker
+	// lets only a Whisker test file call them.
+	binary("test", "meow_testing.NewTest", meowtest.NewTest, Pure),
+	binary("describe", "meow_testing.Describe", meowtest.Describe, Pure),
 
 	unary("len", "meow.Len", meow.Len, Pure),
 	unary("head", "meow.Head", meow.Head, Pure),

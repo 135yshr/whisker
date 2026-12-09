@@ -979,6 +979,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	// Third pass: check all statements
 	for _, stmt := range prog.Stmts {
 		c.checkStmt(stmt)
+		c.checkTopLevelTest(stmt)
 		if fn, ok := stmt.(*ast.FuncStmt); ok {
 			c.markTailCalls(fn, fn.Body)
 		}
@@ -1155,6 +1156,13 @@ func (c *Checker) resolveTypeExpr(te ast.TypeExpr) types.Type {
 		}
 		if t.Name == c.term(decoderWord) {
 			return types.DecoderType{Elem: c.decoderArg(t)}
+		}
+		if t.Name == "Test" && c.testValues() {
+			// The type of what test and describe make, in a test file.
+			if len(t.Args) > 0 {
+				c.addError(t.Token.Pos, "Test is not a generic type, so it takes no type arguments")
+			}
+			return types.TestType{}
 		}
 		c.addError(t.Token.Pos, "Unknown type %s%s", t.Name, c.removedTypeHint(t.Name))
 		return types.AnyType{}
@@ -1609,6 +1617,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		if c.reachesBuiltin(e.Name) {
 			c.info.BuiltinRefs[e] = true
 			c.noteBuiltin(e)
+			c.checkTestBuiltinRef(e)
 			if read, ok := decoderConstants[c.canon(e.Name)]; ok {
 				return types.DecoderType{Elem: read}
 			}
@@ -2137,6 +2146,8 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 				return types.UnitType{}
 			case "betray":
 				return types.AnyType{}
+			case "test", "describe":
+				return c.inferTestCall(e, ident.Name, c.canon(ident.Name), args)
 			}
 		}
 

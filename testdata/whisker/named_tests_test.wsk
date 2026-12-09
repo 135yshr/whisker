@@ -1,0 +1,87 @@
+// Tests are values: test makes one, describe groups them, and every test
+// bound at the top level is run, in order.
+type Pin struct {
+  One
+  Five
+  Twelve
+}
+
+fn throw(p Pin) Int {
+  match p {
+    One => 1
+    Five => 5
+    Twelve => 12
+  }
+}
+
+fn parse(s String) Result[Int, String] {
+  match parseInt(s) {
+    Some(n) => Ok(n)
+    None => Err("not a number: " + s)
+  }
+}
+
+gutter := test("ガターだけなら 0 点", fn() {
+  assertEq(0 + 0, 0)
+})
+
+// {name} in a literal name is the value of that binding.
+throwOne := describe("投擲してスキットルを 1 本倒す", map([(One, 1), (Five, 5), (Twelve, 12)], fn(c) {
+  (pin, point) := c
+  test("{pin} のスキットルを倒したとき {point} 点獲得する", fn() {
+    assertEq(throw(pin), point)
+  })
+}))
+
+// describe nests, and a name two tests share is numbered.
+nested := describe("outer", [
+describe("inner", [test("same", fn() { assert(true) })]),
+test("same", fn() { assert(true) }),
+test("same", fn() { assert(true) }),
+test("{{braces}}", fn() { assert(true) }),
+])
+
+// A name keeps to one line.
+twoLines := "first\nsecond"
+escaped := test("{twoLines}", fn() { assert(true) })
+
+// A function can make the tests.
+fn cases(n Int) List[Test] {
+  map(range(0, n), fn(i) {
+    test("case {i}", fn() {
+      assert(i >= 0)
+    })
+  })
+}
+
+made := describe("made by a function", cases(2))
+
+// ? in the body passes on what it meets.
+parsed := test("? takes the value out", fn() {
+  n := parse("42")?
+  assertEq(n, 42)
+})
+
+// A test discarded with _ is not run.
+_ := test("not run", fn() {
+  assert(false)
+})
+
+// A binding the generated Go cannot name as it is still runs its test.
+main := test("bound to main", fn() {
+  assert(true)
+})
+
+// So does a test taken out of a tuple alongside one bound to init.
+(init, fromTuple) := (
+  test("bound to init", fn() { assert(true) }),
+  test("taken out of a tuple", fn() { assert(true) })
+)
+
+// And so does one whose type is not known until it runs.
+fn pass(x Dynamic) Dynamic { x }
+
+(meow, fromDynamic) := pass((
+  1,
+  test("taken out of a Dynamic", fn() { assert(true) })
+))

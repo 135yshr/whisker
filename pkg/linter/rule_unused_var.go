@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/token"
 )
 
@@ -30,6 +31,12 @@ func (r *UnusedVarRule) Check(prog *ast.Program, report func(Diagnostic)) {
 		if fn, ok := stmt.(*ast.FuncStmt); ok {
 			v.define(fn.Name, fn.Token.Pos)
 			v.markUsed(fn.Name) // function definitions are always "used"
+			if nt, ok := fn.ReturnType.(*ast.NamedType); ok && nt.Name == "Test" && nt.Pkg == "" && len(nt.Args) == 0 {
+				if v.testMakers == nil {
+					v.testMakers = make(map[string]bool)
+				}
+				v.testMakers[fn.Name] = true
+			}
 		}
 	}
 	for _, stmt := range prog.Stmts {
@@ -43,6 +50,12 @@ type unusedChecker struct {
 	rule   string
 	report func(Diagnostic)
 	scopes []unusedScope
+	// tests are the top-level bindings that hold a test, which the test
+	// runner reads.
+	tests map[string]bool
+	// testMakers are the top-level functions that give back a Test: declared
+	// to, or a lambda whose last expression makes one.
+	testMakers map[string]bool
 }
 
 func (c *unusedChecker) pushScope() {
@@ -94,6 +107,22 @@ func (c *unusedChecker) checkStmt(stmt ast.Stmt) {
 	case *ast.VarStmt:
 		c.checkExpr(s.Value)
 		c.define(s.Name, s.Token.Pos)
+		if len(c.scopes) == 1 && c.makesTests(s.Value) {
+			// A function bound at the top level that gives back a test makes
+			// what it is called for a test too.
+			if c.testMakers == nil {
+				c.testMakers = make(map[string]bool)
+			}
+			c.testMakers[s.Name] = true
+		}
+		if len(c.scopes) == 1 && c.holdsTest(s.Value) {
+			// A test bound at the top level is used by the test runner.
+			c.markUsed(s.Name)
+			if c.tests == nil {
+				c.tests = make(map[string]bool)
+			}
+			c.tests[s.Name] = true
+		}
 	case *ast.DestructStmt:
 		c.checkExpr(s.Value)
 		for _, b := range ast.PatternBindings(s.Pattern) {
@@ -154,6 +183,17 @@ func (c *unusedChecker) checkExpr(expr ast.Expr) {
 		c.checkExpr(e.Fn)
 		for _, arg := range e.Args {
 			c.checkExpr(arg)
+		}
+		if makesTest(e) {
+			// {name} in a test's name reads the binding.
+			if lit, ok := e.Args[0].(*ast.StringLit); ok {
+				parts, _, _ := checker.ParseTestName(lit.Value)
+				for _, part := range parts {
+					if part.Name != "" {
+						c.markUsed(part.Name)
+					}
+				}
+			}
 		}
 	case *ast.LambdaExpr:
 		c.pushScope()
@@ -259,4 +299,46 @@ func (c *unusedChecker) checkPattern(p ast.Pattern) {
 			c.checkPattern(a)
 		}
 	}
+}
+
+// makesTest reports whether e is a call of test or describe with its two
+// arguments.
+func makesTest(e ast.Expr) bool {
+	call, ok := e.(*ast.CallExpr)
+	if !ok || len(call.Args) != 2 {
+		return false
+	}
+	id, ok := call.Fn.(*ast.Ident)
+	return ok && (id.Name == "test" || id.Name == "describe")
+}
+
+// holdsTest reports whether a top-level binding's value is a test: a call of
+// test or describe, another top-level binding that holds one, or a call of a
+// top-level function declared to return a Test.
+func (c *unusedChecker) holdsTest(e ast.Expr) bool {
+	if id, ok := e.(*ast.Ident); ok {
+		return c.tests[id.Name]
+	}
+	if call, ok := e.(*ast.CallExpr); ok {
+		if id, ok := call.Fn.(*ast.Ident); ok && c.testMakers[id.Name] {
+			return true
+		}
+	}
+	return makesTest(e)
+}
+
+// makesTests reports whether e is a lambda whose last expression holds a test.
+func (c *unusedChecker) makesTests(e ast.Expr) bool {
+	lam, ok := e.(*ast.LambdaExpr)
+	if !ok {
+		return false
+	}
+	if lam.Body != nil {
+		return c.holdsTest(lam.Body)
+	}
+	if len(lam.Block) == 0 {
+		return false
+	}
+	last, ok := lam.Block[len(lam.Block)-1].(*ast.ExprStmt)
+	return ok && c.holdsTest(last.Expr)
 }

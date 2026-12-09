@@ -1,7 +1,7 @@
 // The facts are read from text, which the solver does not prove, so they are
 // tested here. The policy (decide) is proved by whisker check.
 
-fn testAreas() {
+areas := test("areas", fn() {
   assertEq(areaOf("pkg/verify/adt.go"), Source, "compiler source")
   assertEq(areaOf("docs/spec.md"), Source, "a language document")
   assertEq(areaOf("content/doc/_index.md"), Source, "the docs index is written by hand")
@@ -24,16 +24,16 @@ fn testAreas() {
   assertEq(areaOf("certs/server.pem"), Secret, "a certificate")
   assertEq(areaOf(""), Outside, "a path outside the root")
   assertEq(areaOf("../meow/CLAUDE.md"), Outside, "a sibling repository")
-}
+})
 
-fn testAWorktreeIsTheRepository() {
+aWorktreeIsTheRepository := test("a worktree is the repository", fn() {
   assertEq(areaOf(".claude/worktrees/fix-1/pkg/verify/adt.go"), Source, "source in a worktree")
   assertEq(areaOf(".claude/worktrees/fix-1/go.mod"), Dependencies, "go.mod in a worktree")
   assertEq(areaOf(".claude/worktrees/fix-1/.claude/guardrail/guard.wsk"), Guardrail, "the guardrail in a worktree")
   assertEq(areaOf(".claude/worktrees/fix-1"), Outside, "the worktree itself")
-}
+})
 
-fn testCommands() {
+commands := test("commands", fn() {
   assertEq(commandOf("go test ./..."), Plain, "a test run")
   assertEq(commandOf("git push -u origin claude/fix-1"), Plain, "a push to a branch")
   assertEq(commandOf("git status && git diff"), Plain, "reading the tree")
@@ -56,9 +56,9 @@ fn testCommands() {
   assertEq(commandOf("gh pr merge 12 --squash"), Publish, "gh pr merge")
   assertEq(commandOf("gh api -X PUT repos/o/r/pulls/12/merge"), Publish, "the merge API")
   assertEq(commandOf("git push --tags"), Publish, "pushing tags")
-}
+})
 
-fn testActions() {
+actions := test("actions", fn() {
   root := "/home/me/whisker-site"
   assertEq(fromRoot(root + "/../whisker-site/go.mod", root, root), "go.mod", "a path through .. back into the root")
   assertEq(fromRoot("/home/me/whisker-site-old/go.mod", root, root), "", "a sibling that starts like the root")
@@ -71,10 +71,10 @@ fn testActions() {
   assertEq(actionsOf("Write", root + "/./content//doc/spec.md", "", root, root), [Write(Generated)], "a path written another way")
   assertEq(actionsOf("Bash", "", "git push -f", root, root), [Run(ForcePush)], "a command")
   assertEq(actionsOf("Read", root + "/go.mod", "", root, root), [], "reading is not guarded")
-}
+})
 
 // Paths that reach a protected place another way.
-fn testPathsWrittenAnotherWay() {
+pathsWrittenAnotherWay := test("paths written another way", fn() {
   assertEq(areaOf("./content/doc/spec.md"), Generated, "a leading ./")
   assertEq(areaOf("content//doc/spec.md"), Generated, "an empty part")
   assertEq(areaOf("docs/../content/doc/spec.md"), Generated, "a .. inside")
@@ -89,10 +89,10 @@ fn testPathsWrittenAnotherWay() {
   assertEq(areaOf("id_ed25519.pub"), Secret, "an SSH public key is kept with its pair")
   assertEq(areaOf("certs/client.p12"), Secret, "a PKCS#12 bundle")
   assertEq(areaOf(".netrc"), Secret, ".netrc")
-}
+})
 
 // Commands that do the same thing written another way.
-fn testCommandsWrittenAnotherWay() {
+commandsWrittenAnotherWay := test("commands written another way", fn() {
   assertEq(commandOf("sh -c 'git push --force'"), ForcePush, "inside sh -c")
   assertEq(commandOf("git -C . push -f"), ForcePush, "git -C")
   assertEq(commandOf("git -c user.name=x --no-pager push -f"), ForcePush, "git's own options")
@@ -126,10 +126,10 @@ fn testCommandsWrittenAnotherWay() {
   assertEq(commandOf("git update-ref refs/heads/main HEAD~1"), RewriteHistory, "update-ref")
   assertEq(commandOf("go mod edit -replace=example.com/x=../x"), AddDependency, "a replace")
   assertEq(commandOf("echo git push -f"), ForcePush, "named in an argument: read as run, on the safe side")
-}
+})
 
 // The files a shell command writes.
-fn testShellWrites() {
+shellWrites := test("shell writes", fn() {
   assertEq(writeTargets("echo x > content/doc/spec.md"), ["content/doc/spec.md"], "a redirection")
   assertEq(writeTargets("echo x >>go.mod"), ["go.mod"], "an append without a space")
   assertEq(writeTargets("go test ./... 2>&1 | tail"), [], "a descriptor is no file")
@@ -160,7 +160,7 @@ fn testShellWrites() {
   assertEq(judge(actionsOf("Bash", "", "cp /tmp/go.mod .", root, root)), (Ask, reasonOf(Write(Dependencies))), "into the root")
   assertEq(judge(actionsOf("Bash", "", "sed -i s/x/y/ go.mod README.md", root, root)), (Ask, reasonOf(Write(Dependencies))), "sed -i on two files")
   assertEq(judge(actionsOf("Bash", "", "git push -f > .env", root, root)), (Deny, reasonOf(Run(ForcePush))), "the first refusal gives the reason")
-}
+})
 
 fn exampleThePolicy() {
   print(decide(Write(Source)), decide(Write(Guardrail)), decide(Write(Generated)))

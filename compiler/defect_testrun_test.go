@@ -47,16 +47,16 @@ meow test_after() {
   x
 }
 
-fn testBreaksTheRequires() {
+breaks := test("breaks the requires", fn() {
   _ := clamp(1, 5, 2)
-}
+})
 
-fn testAfter() {
+after := test("after", fn() {
   assertEq(clamp(1, 0, 2), 1)
-}
+})
 `, []string{
-			"FAIL: testBreaksTheRequires - prog_test.wsk:8:8: contract violated: clamp requires lo <= hi\n      lo = 5\n      hi = 2\n",
-			"PASS: testAfter\n",
+			"FAIL: breaks the requires - prog_test.wsk:8:8: contract violated: clamp requires lo <= hi\n      lo = 5\n      hi = 2\n",
+			"PASS: after\n",
 			"1 passed, 1 failed\n",
 		}},
 	}
