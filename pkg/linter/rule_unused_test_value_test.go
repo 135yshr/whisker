@@ -12,6 +12,10 @@ func TestUnusedVarLeavesTestsAndTheirNamesAlone(t *testing.T) {
 		"again := one\n" +
 		"fn mk() Test {\n  test(\"made\", fn() { assert(true) })\n}\n" +
 		"made := mk()\n" +
+		"lam := fn() { test(\"lam\", fn() { assert(true) }) }\n" +
+		"fromLam := lam()\n" +
+		"block := fn() {\n  n := 1\n  test(\"block {n}\", fn() { assert(true) })\n}\n" +
+		"fromBlock := block()\n" +
 		"unused := 1\n"
 	got := findByRule(lintWhisker(t, src), "unused-var")
 	if len(got) != 1 || got[0].Message != `variable "unused" is declared but never used` {

@@ -53,7 +53,8 @@ type unusedChecker struct {
 	// tests are the top-level bindings that hold a test, which the test
 	// runner reads.
 	tests map[string]bool
-	// testMakers are the top-level functions declared to return a Test.
+	// testMakers are the top-level functions that give back a Test: declared
+	// to, or a lambda whose last expression makes one.
 	testMakers map[string]bool
 }
 
@@ -106,6 +107,14 @@ func (c *unusedChecker) checkStmt(stmt ast.Stmt) {
 	case *ast.VarStmt:
 		c.checkExpr(s.Value)
 		c.define(s.Name, s.Token.Pos)
+		if len(c.scopes) == 1 && c.makesTests(s.Value) {
+			// A function bound at the top level that gives back a test makes
+			// what it is called for a test too.
+			if c.testMakers == nil {
+				c.testMakers = make(map[string]bool)
+			}
+			c.testMakers[s.Name] = true
+		}
 		if len(c.scopes) == 1 && c.holdsTest(s.Value) {
 			// A test bound at the top level is used by the test runner.
 			c.markUsed(s.Name)
@@ -316,4 +325,20 @@ func (c *unusedChecker) holdsTest(e ast.Expr) bool {
 		}
 	}
 	return makesTest(e)
+}
+
+// makesTests reports whether e is a lambda whose last expression holds a test.
+func (c *unusedChecker) makesTests(e ast.Expr) bool {
+	lam, ok := e.(*ast.LambdaExpr)
+	if !ok {
+		return false
+	}
+	if lam.Body != nil {
+		return c.holdsTest(lam.Body)
+	}
+	if len(lam.Block) == 0 {
+		return false
+	}
+	last, ok := lam.Block[len(lam.Block)-1].(*ast.ExprStmt)
+	return ok && c.holdsTest(last.Expr)
 }
