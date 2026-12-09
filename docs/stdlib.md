@@ -285,8 +285,8 @@ alongside it and runs the file's top level. Then it runs:
   [Tests as values](#tests-as-values));
 - every function named `propXxx`, a property run on generated inputs (see
   below);
-- each pure function in `foo.wsk` with an `ensures` contract, tried on
-  generated inputs and reported as `contract of <name>`; see
+- each pure function in `foo.wsk` with an `ensures` contract that takes
+  parameters of types inputs can be generated for, tried on generated inputs and reported as `contract of <name>`; see
   [Contracts](spec.md#contracts);
 - every function named `exampleXxx`, which takes no parameters and compares
   what it prints with the `// Output:` comment block written as the last lines
@@ -366,7 +366,9 @@ The rules:
 
 - The body takes nothing and gives nothing back. It fails when an assertion
   fails, when a `?` in it meets a failure, or when it ends at a defect. A body
-  that ends with a value, as `fn() { 1 }`, is a compile error.
+  that ends with a value, as `fn() { 1 }`, is a compile error, unless the value
+  is a `Result` or an `Option`: an `Err` or a `None` it gives back fails the
+  test, and an `Ok` or a `Some` passes it.
 - Only a test bound to a name at the top level is run, and a group's tests are
   run in the order of its list. A test made and not bound,
   `test("x", fn() { ... })` on a line of its own, is a compile error, and so
@@ -375,14 +377,15 @@ The rules:
 - In a name written as a string literal directly in the call, `{name}` is the
   value of the binding `name` where `test` or `describe` is called, written as
   `toString` writes it (a `String` without quotes). `{{` and `}}` are braces.
-  Any other `{` or `}`, a name not in sight and an empty name are compile
-  errors. A name given as anything but a literal is taken as it is.
+  Any other `{` or `}`, a name not in sight, a name that is a function and an
+  empty name are compile errors. A name given as anything but a literal is
+  taken as it is; one that comes out empty fails the test when it is run.
 - A test inside a `describe` is shown as `group / test`. A character that
   cannot be seen, such as a newline, is written as its escape (`\n`), so each
   test keeps to one line. A name that two tests of a file share is shown with
   ` #2`, ` #3`, ... after it, from the second on.
 - `test`, `describe` and the type `Test` are only for test files: a call of
-  either anywhere else is a compile error. They are not reserved words, and a
+  either, or naming either as a value, anywhere else is a compile error. They are not reserved words, and a
   binding of that name hides them.
 
 ### Properties

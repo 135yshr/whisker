@@ -3,11 +3,13 @@ package linter
 import "testing"
 
 // A test bound at the top level is used by the test runner, and {name} in a
-// test's name reads the binding; neither is reported as unused.
+// test's name reads the binding; neither is reported as unused, nor is
+// another name for a test.
 func TestUnusedVarLeavesTestsAndTheirNamesAlone(t *testing.T) {
 	src := "pins := 3\n" +
 		"one := test(\"{pins} pins\", fn() { assert(true) })\n" +
 		"group := describe(\"g\", [test(\"x\", fn() { assert(true) })])\n" +
+		"again := one\n" +
 		"unused := 1\n"
 	got := findByRule(lintWhisker(t, src), "unused-var")
 	if len(got) != 1 || got[0].Message != `variable "unused" is declared but never used` {

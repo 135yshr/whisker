@@ -27,6 +27,8 @@ func TestTestValueMistakes(t *testing.T) {
 		{"a body that is not a function", "a := test(\"x\", 1)\n", "the body of a test is a function that takes nothing"},
 		{"a body that gives a value", "a := test(\"x\", fn() {\n  assert(true)\n  1\n})\n", "the body of a test gives nothing back, but this one ends with Int"},
 		{"describe of what is not tests", "a := describe(\"g\", [1, 2])\n", "describe groups a List of tests, got List[Int]"},
+		{"a function in braces", "fn twice(n Int) Int { n * 2 }\na := test(\"{twice}\", fn() { assert(true) })\n", "{twice} in a test name is a function; a name shows a value"},
+		{"a list taken apart at the top", "(xs, n) := ([test(\"x\", fn() { assert(true) })], 1)\n", `xs is a List of tests, which is not run: group them, as xs := describe("...", ...)`},
 		{"Test takes no type arguments", "a Test[Int] := test(\"x\", fn() { assert(true) })\n", "Test is not a generic type"},
 	}
 	for _, tt := range tests {
@@ -61,14 +63,34 @@ func TestTestValuesThatAreRight(t *testing.T) {
 	}
 }
 
-// test and describe are for test files.
+// test and describe are for test files, called or named.
 func TestTestIsOnlyForATestFile(t *testing.T) {
-	prog, perrs := whisker.Parse("a := test(\"x\", fn() { assert(true) })\n", "p.wsk")
+	srcs := map[string]string{
+		"called":         "a := test(\"x\", fn() { assert(true) })\n",
+		"named":          "maker := test\n",
+		"describe named": "group := describe\n",
+	}
+	for name, src := range srcs {
+		t.Run(name, func(t *testing.T) {
+			prog, perrs := whisker.Parse(src, "p.wsk")
+			if len(perrs) > 0 {
+				t.Fatal(perrs)
+			}
+			_, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+			if len(errs) != 1 || !strings.Contains(errs[0].Error(), "makes a test, and is only for a test file") {
+				t.Errorf("errors %v, want one refusing it outside a test file", errs)
+			}
+		})
+	}
+}
+
+// Outside a test file, a binding of its own named test is no builtin.
+func TestTestShadowedOutsideATestFile(t *testing.T) {
+	prog, perrs := whisker.Parse("test := 1\nprint(test)\n", "p.wsk")
 	if len(perrs) > 0 {
 		t.Fatal(perrs)
 	}
-	_, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
-	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "test makes a test, and is only for a test file") {
-		t.Errorf("errors %v, want test refused outside a test file", errs)
+	if _, errs := checker.NewWithDialect(dialect.Whisker).Check(prog); len(errs) != 0 {
+		t.Errorf("errors %v, want none", errs)
 	}
 }

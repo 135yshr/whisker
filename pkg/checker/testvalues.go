@@ -141,6 +141,10 @@ func (c *Checker) checkTestName(lit *ast.StringLit) {
 		}
 		if !c.bound(p.Name) {
 			c.addError(lit.Token.Pos, "unknown name {%s} in test name", p.Name)
+			continue
+		}
+		if _, isFunc := types.Unwrap(c.lookup(p.Name)).(types.FuncType); isFunc {
+			c.addError(lit.Token.Pos, "{%s} in a test name is a function; a name shows a value", p.Name)
 		}
 	}
 }
@@ -160,6 +164,17 @@ func (c *Checker) checkTopLevelTest(stmt ast.Stmt) {
 		if lt, ok := types.Unwrap(c.lookup(s.Name)).(types.ListType); ok {
 			if _, ok := types.Unwrap(lt.Elem).(types.TestType); ok {
 				c.addError(s.Token.Pos, "%s is a List of tests, which is not run: group them, as %s := describe(\"...\", ...)", s.Name, s.Name)
+			}
+		}
+	case *ast.DestructStmt:
+		for _, b := range ast.PatternBindings(s.Pattern) {
+			if b.Name == "_" {
+				continue
+			}
+			if lt, ok := types.Unwrap(c.lookup(b.Name)).(types.ListType); ok {
+				if _, ok := types.Unwrap(lt.Elem).(types.TestType); ok {
+					c.addError(s.Token.Pos, "%s is a List of tests, which is not run: group them, as %s := describe(\"...\", ...)", b.Name, b.Name)
+				}
 			}
 		}
 	case *ast.FuncStmt:
@@ -194,4 +209,17 @@ func (c *Checker) testBodyGivesNothing(ret types.Type) bool {
 	}
 	_, ok := c.optionOf(ret)
 	return ok
+}
+
+// checkTestBuiltinRef refuses test or describe named as a value outside a test
+// file, where a call of it is refused too: maker := test would otherwise make
+// tests that nothing runs.
+func (c *Checker) checkTestBuiltinRef(e *ast.Ident) {
+	if c.dialect == nil || !c.dialect.TestValues || c.testFile {
+		return
+	}
+	switch c.canon(e.Name) {
+	case "test", "describe":
+		c.addError(e.Token.Pos, "%s makes a test, and is only for a test file (one whose name ends in _test.wsk)", e.Name)
+	}
 }

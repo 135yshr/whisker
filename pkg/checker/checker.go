@@ -1617,6 +1617,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		if c.reachesBuiltin(e.Name) {
 			c.info.BuiltinRefs[e] = true
 			c.noteBuiltin(e)
+			c.checkTestBuiltinRef(e)
 			if read, ok := decoderConstants[c.canon(e.Name)]; ok {
 				return types.DecoderType{Elem: read}
 			}

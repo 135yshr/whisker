@@ -44,6 +44,9 @@ type unusedChecker struct {
 	rule   string
 	report func(Diagnostic)
 	scopes []unusedScope
+	// tests are the top-level bindings that hold a test, which the test
+	// runner reads.
+	tests map[string]bool
 }
 
 func (c *unusedChecker) pushScope() {
@@ -95,9 +98,13 @@ func (c *unusedChecker) checkStmt(stmt ast.Stmt) {
 	case *ast.VarStmt:
 		c.checkExpr(s.Value)
 		c.define(s.Name, s.Token.Pos)
-		if len(c.scopes) == 1 && makesTest(s.Value) {
+		if len(c.scopes) == 1 && c.holdsTest(s.Value) {
 			// A test bound at the top level is used by the test runner.
 			c.markUsed(s.Name)
+			if c.tests == nil {
+				c.tests = make(map[string]bool)
+			}
+			c.tests[s.Name] = true
 		}
 	case *ast.DestructStmt:
 		c.checkExpr(s.Value)
@@ -286,4 +293,13 @@ func makesTest(e ast.Expr) bool {
 	}
 	id, ok := call.Fn.(*ast.Ident)
 	return ok && (id.Name == "test" || id.Name == "describe")
+}
+
+// holdsTest reports whether a top-level binding's value is a test: a call of
+// test or describe, or another top-level binding that holds one.
+func (c *unusedChecker) holdsTest(e ast.Expr) bool {
+	if id, ok := e.(*ast.Ident); ok {
+		return c.tests[id.Name]
+	}
+	return makesTest(e)
 }

@@ -10,5 +10,6 @@
   PASS: made by a function / case 0
   PASS: made by a function / case 1
   PASS: ? takes the value out
+  PASS: bound to main
 
-All 12 tests passed!
+All 13 tests passed!

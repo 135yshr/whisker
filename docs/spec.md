@@ -2726,19 +2726,23 @@ pinsBecomePoints := describe("倒したピンの数が点数になる", map([(1,
   others. A `describe` is not counted; each `test` is.
 - A test made and not bound is a compile error (`this Test is never used: bind
   it, as name := test(...)`), and so is a `List[Test]` bound at the top level,
-  which nothing would run: put it in a `describe`. `_ := test(...)` discards a
+  which nothing would run, whether it is bound by name or taken out of a tuple:
+  put it in a `describe`. `_ := test(...)` discards a
   test.
 - The body is an effect context. It fails through `assert`, `assertEq`,
   `assertNot`, `assertViolates`, a failure that `?` meets in it, or a defect,
-  never through a value it returns: a body whose last expression has a value is
-  a compile error.
+  never through a value it returns other than a `Result` or an `Option`: a body
+  whose last expression has any other value is a compile error. A body that
+  ends in a `Result` or an `Option`, as one whose `?` makes it, fails on an
+  `Err` or a `None` and passes on an `Ok` or a `Some`.
 - In a name written as a string literal directly as the first argument of
   `test` or `describe`, `{x}` is replaced by the value of the binding `x` in
   sight where the call is written, as `toString` writes it, so a `String` comes
   without quotes. `{{` and `}}` are `{` and `}`. Any other brace, a name not in
   sight (`unknown name {x} in test name`) and an empty name are compile errors.
-  A name given in any other way, a binding or `toString(n) + "..."`, is taken as
-  it is.
+  A placeholder that names a function is a compile error too. A name given in
+  any other way, a binding or `toString(n) + "..."`, is taken as it is, and one
+  that comes out empty fails the test when it is run.
 - A character that cannot be seen, such as a newline, is shown as its escape,
   so each test keeps to one line. When two tests of a file are shown with the
   same name, the second and later ones get ` #2`, ` #3`, ..., skipping a number

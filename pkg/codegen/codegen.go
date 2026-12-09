@@ -73,6 +73,9 @@ type Generator struct {
 	// source order. They become package-level Go variables so that functions can
 	// read them; see genStmtInner's VarStmt case.
 	globalVars []string
+	// testBindings are the Go names of the top-level bindings of a test file
+	// whose tests RunTests runs, in the order they are bound.
+	testBindings []string
 	// usedPackages records the `nab` packages a selector was actually emitted
 	// for, so an import nothing calls can be left out. It is recorded where the
 	// selector is written rather than read back out of the rendered source,
@@ -475,6 +478,7 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 				g.catwalkFuncs = append(g.catwalkFuncs, fn.Name)
 			}
 		} else {
+			hoisted := len(g.globalVars)
 			code, err := g.genTopLevelStmt(stmt)
 			if err != nil {
 				return "", err
@@ -482,6 +486,7 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 			if code != "" {
 				g.topLevel = append(g.topLevel, code)
 			}
+			g.noteTestBindings(stmt, g.globalVars[hoisted:])
 		}
 	}
 	g.ensureImport("testing")
@@ -564,17 +569,15 @@ func (g *Generator) emitTest() string {
 			b.WriteString(line)
 			b.WriteString("\n")
 		}
+		if len(g.testBindings) > 0 {
+			// The tests are the values of the top-level bindings, in the
+			// order they are bound; RunTests passes over what is not a test.
+			// It is called here, where a binding the generator could not
+			// hoist (one named main) is still in scope.
+			fmt.Fprintf(&b, "\t\tmeow_testing.RunTests(%s)\n", strings.Join(g.testBindings, ", "))
+		}
 		b.WriteString("\t\treturn meow.NewUnit()\n")
 		b.WriteString("\t})\n")
-	}
-	if g.dialect != nil && g.dialect.TestValues && len(g.globalVars) > 0 {
-		// The tests are the values of the top-level bindings that are tests,
-		// in the order they are bound; RunTests passes over the rest.
-		names := make([]string, len(g.globalVars))
-		for i, name := range g.globalVars {
-			names[i] = goIdent(name)
-		}
-		fmt.Fprintf(&b, "\tmeow_testing.RunTests(%s)\n", strings.Join(names, ", "))
 	}
 	for _, name := range g.testFuncs {
 		fmt.Fprintf(&b, "\tmeow_testing.Run(meow.NewString(%q), meow.NewFunc(%q, func(args ...meow.Value) meow.Value {\n", name, name)
@@ -2874,4 +2877,26 @@ func (g *Generator) genTestName(lit *ast.StringLit) string {
 	}
 	g.ensureImport("testing")
 	return fmt.Sprintf("meow_testing.TestName(%s)", strings.Join(pieces, ", "))
+}
+
+// noteTestBindings records the Go names of what a top-level statement of a
+// test file binds, for RunTests: every name hoisted to package scope, which is
+// a meow.Value, and a binding left local that holds a test.
+func (g *Generator) noteTestBindings(stmt ast.Stmt, hoisted []string) {
+	if g.dialect == nil || !g.dialect.TestValues {
+		return
+	}
+	for _, name := range hoisted {
+		g.testBindings = append(g.testBindings, goIdent(name))
+	}
+	if len(hoisted) > 0 {
+		return
+	}
+	v, ok := stmt.(*ast.VarStmt)
+	if !ok || v.Name == "_" {
+		return
+	}
+	if _, isTest := types.Unwrap(g.getExprType(v.Value)).(types.TestType); isTest {
+		g.testBindings = append(g.testBindings, goIdent(v.Name))
+	}
 }
