@@ -1,3 +1,8 @@
+# [v0.87.0](https://github.com/135yshr/whisker/compare/v0.86.1...v0.87.0) (2026-12-09)
+
+## ✨ New Features
+- [`14048ce`](https://github.com/135yshr/whisker/commit/14048ce)  feat: write tests as values with test and describe (#93) (Issues: [`#93`](https://github.com/135yshr/whisker/issues/93) [`#90`](https://github.com/135yshr/whisker/issues/90) [`#2`](https://github.com/135yshr/whisker/issues/2) [`#3`](https://github.com/135yshr/whisker/issues/3))
+
 # [v0.86.1](https://github.com/135yshr/whisker/compare/v0.86.0...v0.86.1) (2026-12-09)
 
 ## 🐛 Bug Fixes
