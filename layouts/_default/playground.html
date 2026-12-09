@@ -7,7 +7,7 @@
   <div class="container">
     <div class="playground-intro">
       <h1>{{ .Title }}</h1>
-      <p>Run <code>.wsk</code> code in your browser. The compiler's interpreter runs here as WebAssembly, so nothing is sent to a server. Programs that read files, call HTTP or import a Go package need <a href="{{ "learn/getting-started/" | relURL }}">the <code>whisker</code> command</a>.</p>
+      <p>Run <code>.wsk</code> code in your browser. The compiler's interpreter runs here as WebAssembly, so nothing is sent to a server. It can call the Go packages <code>strings</code>, <code>strconv</code>, <code>math</code>, <code>unicode</code>, <code>unicode/utf8</code>, <code>regexp</code>, <code>encoding/json</code> and <code>time</code>; programs that read files, call HTTP or import any other Go package need <a href="{{ "learn/getting-started/" | relURL }}">the <code>whisker</code> command</a>.</p>
     </div>
 
     <div class="toolbar">

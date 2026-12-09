@@ -79,9 +79,10 @@
     Yes. import go "path" reaches any Go package, and its members are written
     with a lowercase first letter, as strings.toUpper. A Go function whose
     last result is an error gives a Result[T, String]. Files, HTTP and JSON are
-    Go's os, net/http and encoding/json, called from effect code. Programs
-    that import a Go package need the whisker command; the Playground cannot
-    load one.
+    Go's os, net/http and encoding/json, called from effect code. The Playground
+    can call strings, strconv, math, unicode, unicode/utf8, regexp,
+    encoding/json and time; a program that imports any other Go package
+    needs the whisker command.
 - question: Where can I try Whisker online?
   answer: >-
     The Playground at https://whisker.oreha.dev/playground/ runs Whisker in
