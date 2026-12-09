@@ -2741,8 +2741,10 @@ pinsBecomePoints := describe("倒したピンの数が点数になる", map([(1,
   without quotes. `{{` and `}}` are `{` and `}`. Any other brace, a name not in
   sight (`unknown name {x} in test name`) and an empty name are compile errors.
   A placeholder that names a function is a compile error too. A name given in
-  any other way, a binding or `toString(n) + "..."`, is taken as it is, and one
-  that comes out empty fails the test when it is run.
+  any other way, a binding or `toString(n) + "..."`, is taken as it is. A name
+  that comes out empty when the test is run, given that way or as a literal
+  such as `"{x}"` with `x` bound to `""`, fails the test without running its
+  body.
 - A character that cannot be seen, such as a newline, is shown as its escape,
   so each test keeps to one line. When two tests of a file are shown with the
   same name, the second and later ones get ` #2`, ` #3`, ..., skipping a number

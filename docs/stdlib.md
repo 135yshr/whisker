@@ -379,7 +379,9 @@ The rules:
   `toString` writes it (a `String` without quotes). `{{` and `}}` are braces.
   Any other `{` or `}`, a name not in sight, a name that is a function and an
   empty name are compile errors. A name given as anything but a literal is
-  taken as it is; one that comes out empty fails the test when it is run.
+  taken as it is. A name that comes out empty when the test is run, given that
+  way or as a literal such as `"{x}"` with `x` bound to `""`, fails the test
+  without running its body.
 - A test inside a `describe` is shown as `group / test`. A character that
   cannot be seen, such as a newline, is written as its escape (`\n`), so each
   test keeps to one line. A name that two tests of a file share is shown with
