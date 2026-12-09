@@ -31,6 +31,12 @@ func (r *UnusedVarRule) Check(prog *ast.Program, report func(Diagnostic)) {
 		if fn, ok := stmt.(*ast.FuncStmt); ok {
 			v.define(fn.Name, fn.Token.Pos)
 			v.markUsed(fn.Name) // function definitions are always "used"
+			if nt, ok := fn.ReturnType.(*ast.NamedType); ok && nt.Name == "Test" && nt.Pkg == "" && len(nt.Args) == 0 {
+				if v.testMakers == nil {
+					v.testMakers = make(map[string]bool)
+				}
+				v.testMakers[fn.Name] = true
+			}
 		}
 	}
 	for _, stmt := range prog.Stmts {
@@ -47,6 +53,8 @@ type unusedChecker struct {
 	// tests are the top-level bindings that hold a test, which the test
 	// runner reads.
 	tests map[string]bool
+	// testMakers are the top-level functions declared to return a Test.
+	testMakers map[string]bool
 }
 
 func (c *unusedChecker) pushScope() {
@@ -296,10 +304,16 @@ func makesTest(e ast.Expr) bool {
 }
 
 // holdsTest reports whether a top-level binding's value is a test: a call of
-// test or describe, or another top-level binding that holds one.
+// test or describe, another top-level binding that holds one, or a call of a
+// top-level function declared to return a Test.
 func (c *unusedChecker) holdsTest(e ast.Expr) bool {
 	if id, ok := e.(*ast.Ident); ok {
 		return c.tests[id.Name]
+	}
+	if call, ok := e.(*ast.CallExpr); ok {
+		if id, ok := call.Fn.(*ast.Ident); ok && c.testMakers[id.Name] {
+			return true
+		}
 	}
 	return makesTest(e)
 }
