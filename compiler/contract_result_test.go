@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // result is the returned value of the function, not a binding called result
@@ -60,7 +59,7 @@ print(assertViolates(fn() { h(0) }).clause)
 
 func TestResultInAFunctionWithNoValueIsRefusedEvenWithABindingCalledResult(t *testing.T) {
 	prog := parseFor(t, "result := 1\nfn f()\n  ensures result > 0\n{\n  print(1)\n}\n")
-	_, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	_, errs := checker.New().Check(prog)
 	var found bool
 	for _, e := range errs {
 		found = found || strings.Contains(e.Error(), "returns no value")

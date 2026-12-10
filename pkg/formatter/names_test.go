@@ -2,8 +2,6 @@ package formatter
 
 import (
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A name that happens to be requires is not a clause, wherever it stands.
@@ -24,11 +22,11 @@ func TestFormatLeavesNamesThatLookLikeClauses(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := plainIn(dialect.Whisker, tc.input, "test.wsk")
+			got := plain(tc.input, "test.wsk")
 			if got != tc.want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, tc.want)
 			}
-			if again := plainIn(dialect.Whisker, got, "test.wsk"); again != got {
+			if again := plain(got, "test.wsk"); again != got {
 				t.Errorf("a second format changed it:\n%s", again)
 			}
 		})

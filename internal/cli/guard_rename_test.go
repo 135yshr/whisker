@@ -3,8 +3,6 @@ package cli
 import (
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 func TestGuardRename(t *testing.T) {
@@ -29,7 +27,7 @@ func TestGuardRename(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			lines, notes := guardProved(t, dialect.Whisker, c.old, c.new)
+			lines, notes := guardProved(t, c.old, c.new)
 			if c.failure == "" && len(lines) > 0 || c.failure != "" && (len(lines) != 1 || !strings.Contains(lines[0], c.failure)) {
 				t.Errorf("lines = %q, want %q", lines, c.failure)
 			}

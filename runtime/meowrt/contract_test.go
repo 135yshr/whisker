@@ -49,12 +49,12 @@ func TestViolatedMeow(t *testing.T) {
 		kv   []any
 		want string
 	}{
-		{"beg", KindBeg, "clamp", "lo <= hi", "main.nyan:20:7",
+		{"beg", KindBeg, "clamp", "lo <= hi", "main.wsk:20:7",
 			[]any{"lo", NewInt(5), "hi", NewInt(2)},
-			"main.nyan:20:7: Yowl! clamp's beg was ignored: lo <= hi, nya~\n  lo = 5\n  hi = 2"},
-		{"vow", KindVow, "abs", "prey >= 0", "math.nyan:3:1",
+			"main.wsk:20:7: Yowl! clamp's beg was ignored: lo <= hi, nya~\n  lo = 5\n  hi = 2"},
+		{"vow", KindVow, "abs", "prey >= 0", "math.wsk:3:1",
 			[]any{"prey", NewInt(-3), "x", NewInt(-3)},
-			"math.nyan:3:1: Yowl! abs broke its vow: prey >= 0, nya~\n  prey = -3\n  x = -3"},
+			"math.wsk:3:1: Yowl! abs broke its vow: prey >= 0, nya~\n  prey = -3\n  x = -3"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -68,11 +68,11 @@ func TestViolatedMeow(t *testing.T) {
 
 func TestViolationValueFields(t *testing.T) {
 	v := violation(t, func() {
-		Violated(KindBeg, "clamp", "lo <= hi", "main.nyan:1:1", "lo", NewInt(5), "hi", NewInt(2))
+		Violated(KindBeg, "clamp", "lo <= hi", "main.wsk:1:1", "lo", NewInt(5), "hi", NewInt(2))
 	})
 	k := v.Value().(*Kitty)
 	for field, want := range map[string]string{
-		"kind": "beg", "function": "clamp", "clause": "lo <= hi", "position": "main.nyan:1:1",
+		"kind": "beg", "function": "clamp", "clause": "lo <= hi", "position": "main.wsk:1:1",
 	} {
 		if got := k.Fields[field].(*String).Val; got != want {
 			t.Errorf("%s = %q, want %q", field, got, want)
@@ -114,20 +114,20 @@ func TestViolationPassesTheGoBridge(t *testing.T) {
 }
 
 func TestTakeSiteReadsTheNotedCallOnce(t *testing.T) {
-	Here("main.nyan:5:1")
-	if got := TakeSite(); got != "main.nyan:5:1" {
+	Here("main.wsk:5:1")
+	if got := TakeSite(); got != "main.wsk:5:1" {
 		t.Errorf("with nothing noted, the statement: got %q", got)
 	}
-	_ = Site("main.nyan:5:9", 1)
-	if got := TakeSite(); got != "main.nyan:5:9" {
+	_ = Site("main.wsk:5:9", 1)
+	if got := TakeSite(); got != "main.wsk:5:9" {
 		t.Errorf("the noted call: got %q", got)
 	}
-	if got := TakeSite(); got != "main.nyan:5:1" {
+	if got := TakeSite(); got != "main.wsk:5:1" {
 		t.Errorf("a call is noted once: got %q", got)
 	}
 	_ = Site("stale", 1)
-	Here("main.nyan:6:1")
-	if got := TakeSite(); got != "main.nyan:6:1" {
+	Here("main.wsk:6:1")
+	if got := TakeSite(); got != "main.wsk:6:1" {
 		t.Errorf("a statement that starts clears a call noted before it: got %q", got)
 	}
 }
@@ -136,14 +136,14 @@ func TestRunMainEndsWithStatus3OnAViolation(t *testing.T) {
 	got := withFakeExit(t)
 	stderr := captureStderr(t, func() {
 		RunMain(func() Value {
-			Violated(KindBeg, "clamp", "lo <= hi", "main.nyan:20:7", "lo", NewInt(5), "hi", NewInt(2))
+			Violated(KindBeg, "clamp", "lo <= hi", "main.wsk:20:7", "lo", NewInt(5), "hi", NewInt(2))
 			return NewUnit()
 		})
 	})
 	if *got != 3 {
 		t.Errorf("exit status %d, want 3", *got)
 	}
-	if want := "main.nyan:20:7: Yowl! clamp's beg was ignored: lo <= hi, nya~\n  lo = 5\n  hi = 2\n"; stderr != want {
+	if want := "main.wsk:20:7: Yowl! clamp's beg was ignored: lo <= hi, nya~\n  lo = 5\n  hi = 2\n"; stderr != want {
 		t.Errorf("stderr:\n%s\nwant:\n%s", stderr, want)
 	}
 }

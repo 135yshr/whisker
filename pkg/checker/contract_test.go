@@ -6,7 +6,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -23,7 +22,7 @@ func parseOnly(t *testing.T, src string) *ast.Program {
 func contractErrs(t *testing.T, src string) string {
 	t.Helper()
 	l := parseOnly(t, src)
-	_, errs := checker.NewWithDialect(dialect.Whisker).Check(l)
+	_, errs := checker.New().Check(l)
 	var b strings.Builder
 	for _, e := range errs {
 		b.WriteString(e.Error() + "\n")
@@ -120,7 +119,7 @@ func TestContractMessagesSpeakWhisker(t *testing.T) {
 	if len(perrs) > 0 {
 		t.Fatal(perrs)
 	}
-	_, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	_, errs := checker.New().Check(prog)
 	var b strings.Builder
 	for _, e := range errs {
 		b.WriteString(e.Error() + "\n")

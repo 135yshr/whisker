@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/gopkg"
 )
 
@@ -100,10 +99,7 @@ func (g *Generator) goMemberError(m *ast.MemberExpr, written, path string, candi
 	} else {
 		what = fmt.Sprintf("Go package %q has no member for %s.%s", path, written, m.Member)
 	}
-	if g.dialect != nil && g.dialect != dialect.Meow {
-		return fmt.Errorf("%s: error: %s", pos, what)
-	}
-	return fmt.Errorf("%s: Hiss! %s, nya~", pos, what)
+	return fmt.Errorf("%s: error: %s", pos, what)
 }
 
 // isGoSpelled reports whether a member is already written the way Go does: it

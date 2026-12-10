@@ -6,7 +6,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
 )
 
@@ -27,16 +26,13 @@ func TestWhiskerHasNoneOfMeowsPackages(t *testing.T) {
 		"testing": "use assert, assertEq and assertNot",
 		"nope":    `a Go package is imported by its path`,
 	} {
-		_, errs := checker.NewWithDialect(dialect.Whisker).Check(&ast.Program{Stmts: []ast.Stmt{fetch(path, false)}})
+		_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{fetch(path, false)}})
 		if len(errs) != 1 || !strings.Contains(errs[0].Error(), `"`+path+`" is not a Whisker package`) || !strings.Contains(errs[0].Error(), want) {
 			t.Errorf("import %q: errors %v, want one saying %q", path, errs, want)
 		}
 	}
-	// A Go package is fine, and so is meow's own package in meow.
-	if _, errs := checker.NewWithDialect(dialect.Whisker).Check(&ast.Program{Stmts: []ast.Stmt{fetch("os", true)}}); len(errs) > 0 {
+	// A Go package is fine.
+	if _, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{fetch("os", true)}}); len(errs) > 0 {
 		t.Errorf("import go \"os\": %v", errs)
-	}
-	if _, errs := checker.NewWithDialect(dialect.Meow).Check(&ast.Program{Stmts: []ast.Stmt{fetch("clock", false)}}); len(errs) > 0 {
-		t.Errorf("meow's nab \"clock\": %v", errs)
 	}
 }

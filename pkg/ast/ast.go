@@ -627,7 +627,7 @@ func (n *FetchStmt) Name() string {
 // does: the last element, except that a major-version element belongs to the
 // module rather than the package.
 //
-// It gives back nothing when that name is not one a Meow program can write, so
+// It gives back nothing when that name is not one a Whisker program can write, so
 // the program can be asked for a tag instead of being handed a name it cannot
 // say.
 func GoPackageName(path string) string {
@@ -666,11 +666,11 @@ func isMajorVersion(s string) bool {
 	return len(digits) > 1 || digits[0] >= '2'
 }
 
-// isWritableName reports whether a name is one a Meow program could have
+// isWritableName reports whether a name is one a Whisker program could have
 // written itself.
 //
-// A keyword is not: a package called `nyan` could never be said, since `nyan`
-// begins a binding wherever it appears. Such a path is asked for a tag rather
+// A keyword is not: a package called `fn` could never be said, since `fn`
+// begins a declaration wherever it appears. Such a path is asked for a tag rather
 // than given a name that cannot be used.
 func isWritableName(s string) bool {
 	if s == "" {
@@ -684,7 +684,7 @@ func isWritableName(s string) bool {
 			return false
 		}
 	}
-	return dialect.Meow.Lookup(s) == token.IDENT
+	return dialect.Whisker.Lookup(s) == token.IDENT
 }
 
 // VarStmt represents a variable declaration (nyan x = ... or nyan x int = ...).

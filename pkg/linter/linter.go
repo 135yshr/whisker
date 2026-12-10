@@ -14,7 +14,6 @@ import (
 	"sort"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
 )
 
@@ -56,46 +55,18 @@ type Linter struct {
 	rules []Rule
 }
 
-// New creates a Linter with all built-in rules.
+// New creates a Linter with all built-in rules. Whisker names are camelCase,
+// which its checker already enforces, so there is no rule about their case.
 func New() *Linter {
 	return &Linter{
 		rules: []Rule{
-			&SnakeCaseRule{},
 			&UnusedVarRule{},
 			&UnreachableArmRule{},
 			&EmptyBlockRule{},
 			&ShadowsBuiltinRule{},
+			&ShadowsOuterRule{},
 		},
 	}
-}
-
-// NewWithDialect creates a Linter for a program written in the given dialect,
-// whose builtins it knows by the names that dialect gives them.
-func NewWithDialect(d *dialect.Dialect) *Linter {
-	l := New()
-	// Whisker names are camelCase, which its checker already enforces, so the
-	// snake_case rule has nothing to say there.
-	if d != dialect.Meow {
-		kept := l.rules[:0]
-		for _, r := range l.rules {
-			if _, snake := r.(*SnakeCaseRule); !snake {
-				kept = append(kept, r)
-			}
-		}
-		l.rules = kept
-	}
-	if d != dialect.Meow {
-		for i, r := range l.rules {
-			if _, ok := r.(*ShadowsBuiltinRule); ok {
-				l.rules[i] = &ShadowsBuiltinRule{Dialect: d}
-			}
-		}
-	}
-	// Only a dialect that binds with := can hide a name with one.
-	if d.ShortBinding {
-		l.rules = append(l.rules, &ShadowsOuterRule{})
-	}
-	return l
 }
 
 // Lint runs all rules and returns sorted diagnostics.

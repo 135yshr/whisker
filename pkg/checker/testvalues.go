@@ -13,7 +13,7 @@ import (
 // testValues reports whether the program is a test file of a dialect that
 // writes its tests as values, with test and describe.
 func (c *Checker) testValues() bool {
-	return c.testFile && c.dialect != nil && c.dialect.TestValues
+	return c.testFile
 }
 
 // inferTestCall checks a call of test(name, body) or describe(name, tests),
@@ -178,11 +178,11 @@ func (c *Checker) checkTopLevelTest(stmt ast.Stmt) {
 			}
 		}
 	case *ast.FuncStmt:
-		if !dialect.HasPrefix(s.Name, c.dialect.Prefixes.Test) {
+		if !dialect.HasPrefix(s.Name, dialect.Whisker.Prefixes.Test) {
 			return
 		}
 		c.addError(s.Token.Pos, "%s is no longer run as a test: write %s := test(%q, fn() { ... })",
-			s.Name, testBindingName(s.Name, c.dialect.Prefixes.Test), s.Name)
+			s.Name, testBindingName(s.Name, dialect.Whisker.Prefixes.Test), s.Name)
 	}
 }
 
@@ -220,7 +220,7 @@ func (c *Checker) testBodyGivesNothing(ret types.Type) bool {
 // file, where a call of it is refused too: maker := test would otherwise make
 // tests that nothing runs.
 func (c *Checker) checkTestBuiltinRef(e *ast.Ident) {
-	if c.dialect == nil || !c.dialect.TestValues || c.testFile {
+	if c.testFile {
 		return
 	}
 	switch c.canon(e.Name) {

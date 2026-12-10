@@ -23,38 +23,38 @@ type result struct {
 	// error: the report is the same text a compiled program prints before it
 	// ends with status 3.
 	Defect bool `json:"defect,omitempty"`
-	// Heading names a defect in the dialect's voice, to stand above its report.
+	// Heading names a defect in Whisker's voice, to stand above its report.
 	Heading string `json:"heading,omitempty"`
 }
 
 // runWhisker runs a Whisker program; the playground page calls it.
 func runWhisker(_ js.Value, args []js.Value) any {
-	return runIn(dialect.Whisker, args)
+	return run(args)
 }
 
-func runIn(d *dialect.Dialect, args []js.Value) any {
+func run(args []js.Value) any {
 	if len(args) < 1 {
 		b, _ := json.Marshal(result{Error: "no source provided"})
 		return string(b)
 	}
 	source := args[0].String()
 
-	prog, parseErrs := whisker.ParseIn(d, source, "playground.wsk")
+	prog, parseErrs := whisker.Parse(source, "playground.wsk")
 	if len(parseErrs) > 0 {
 		msgs := make([]string, len(parseErrs))
 		for i, e := range parseErrs {
-			msgs[i] = d.Say(e.Error())
+			msgs[i] = dialect.Whisker.Say(e.Error())
 		}
 		b, _ := json.Marshal(result{Error: fmt.Sprintf("Parse error:\n%s", strings.Join(msgs, "\n"))})
 		return string(b)
 	}
 
-	c := checker.NewWithDialect(d)
+	c := checker.New()
 	ti, checkErrs := c.Check(prog)
 	if len(checkErrs) > 0 {
 		msgs := make([]string, len(checkErrs))
 		for i, e := range checkErrs {
-			msgs[i] = d.Say(e.Error())
+			msgs[i] = dialect.Whisker.Say(e.Error())
 		}
 		b, _ := json.Marshal(result{Error: fmt.Sprintf("Type error:\n%s", strings.Join(msgs, "\n"))})
 		return string(b)
@@ -63,7 +63,6 @@ func runIn(d *dialect.Dialect, args []js.Value) any {
 	var buf bytes.Buffer
 	interp := interpreter.New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(d)
 	// The Go packages compiled into this build are the ones a program can call.
 	interp.SetGoPackages(gotable.Packages)
 	// Explicit playground step limit — adjust here if playground limit should differ from default
@@ -75,7 +74,7 @@ func runIn(d *dialect.Dialect, args []js.Value) any {
 	// 32 of them; see depthCallWeight), so the real budget is 320000 units.
 	interp.SetDepthLimit(10_000)
 	if err := interp.RunSafe(prog); err != nil {
-		f := interpreter.Describe(err, d)
+		f := interpreter.Describe(err)
 		b, _ := json.Marshal(result{Output: buf.String(), Error: f.Message, Defect: f.Defect, Heading: f.Heading})
 		return string(b)
 	}

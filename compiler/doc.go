@@ -15,14 +15,14 @@
 //
 //	// Transpile only
 //	c := compiler.New(logger)
-//	goCode, err := c.CompileToGo(source, "hello.nyan")
+//	goCode, err := c.CompileToGo(source, "hello.wsk")
 //	_ = goCode
 //
 //	// Build a binary
 //	c := compiler.New(logger)
-//	err := c.Build("hello.nyan", "hello")
+//	err := c.Build("hello.wsk", "hello")
 //
 //	// Compile and run
 //	c := compiler.New(logger)
-//	err := c.Run("hello.nyan")
+//	err := c.Run("hello.wsk")
 package compiler

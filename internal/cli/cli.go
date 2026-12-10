@@ -13,17 +13,13 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/compiler"
-	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/dialect"
-	"github.com/135yshr/whisker/pkg/lexer"
 	"github.com/135yshr/whisker/pkg/linter"
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
-// d is the dialect this CLI reads, and the build it reports.
+// The build this CLI reports.
 var (
-	d       *dialect.Dialect
 	version string
 	commit  string
 	date    string
@@ -34,11 +30,8 @@ type BuildInfo struct {
 	Version, Commit, Date string
 }
 
-// Main runs the command line of a dialect's tool: meow for meow, whisker for
-// Whisker. Every subcommand works the same way in both; only the file
-// extension, the names in messages, and how a file is read differ.
-func Main(dl *dialect.Dialect, b BuildInfo) {
-	d = dl
+// Main runs the command line of the whisker tool.
+func Main(b BuildInfo) {
 	version, commit, date = b.Version, b.Commit, b.Date
 
 	// Let the compiler pin the runtime module to this binary's version when it
@@ -50,7 +43,7 @@ func Main(dl *dialect.Dialect, b BuildInfo) {
 		os.Exit(1)
 	}
 
-	// Anything after the .nyan file of a run belongs to the program, so meow's
+	// Anything after the .wsk file of a run belongs to the program, so meow's
 	// own flags are only looked for ahead of it. A program is entitled to its
 	// own -v, and reading it here would leave env.haul unable to see it.
 	args := os.Args[1:]
@@ -75,7 +68,6 @@ func Main(dl *dialect.Dialect, b BuildInfo) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel}))
 
 	c := compiler.New(logger)
-	c.SetDialect(d)
 
 	switch args[0] {
 	case "help":
@@ -85,20 +77,18 @@ func Main(dl *dialect.Dialect, b BuildInfo) {
 			printUsage()
 		}
 	case "version":
-		fmt.Printf("%s version %s (commit: %s, built: %s)\n", d.Name, version, commit, date)
+		fmt.Printf("%s version %s (commit: %s, built: %s)\n", dialect.Whisker.Name, version, commit, date)
 	case "run":
 		if len(args) < 2 {
-			fmt.Fprintln(errOut, say("Hiss! Please specify a .nyan file, nya~"))
+			fmt.Fprintln(errOut, say("Hiss! Please specify a .wsk file, nya~"))
 			os.Exit(1)
 		}
-		checkSource(args[1])
 		runProgram(c, args[1])
 	case "build":
 		if len(args) < 2 {
-			fmt.Fprintln(errOut, say("Hiss! Please specify a .nyan file, nya~"))
+			fmt.Fprintln(errOut, say("Hiss! Please specify a .wsk file, nya~"))
 			os.Exit(1)
 		}
-		checkSource(args[1])
 		output := ""
 		if len(args) >= 4 && args[2] == "-o" {
 			output = args[3]
@@ -110,10 +100,9 @@ func Main(dl *dialect.Dialect, b BuildInfo) {
 		fmt.Fprintln(outOut, "Build complete, nya~!")
 	case "transpile":
 		if len(args) < 2 {
-			fmt.Fprintln(errOut, say("Hiss! Please specify a .nyan file, nya~"))
+			fmt.Fprintln(errOut, say("Hiss! Please specify a .wsk file, nya~"))
 			os.Exit(1)
 		}
-		checkSource(args[1])
 		source, err := os.ReadFile(args[1])
 		if err != nil {
 			cannotRead(errOut, args[1], err)
@@ -142,7 +131,6 @@ func Main(dl *dialect.Dialect, b BuildInfo) {
 	default:
 		// Treat as "run" if the argument looks like a file
 		if len(args) >= 1 && args[0] != "" && args[0][0] != '-' {
-			checkSource(args[0])
 			runProgram(c, args[0])
 		} else {
 			printUsage()
@@ -151,7 +139,7 @@ func Main(dl *dialect.Dialect, b BuildInfo) {
 	}
 }
 
-// runProgram compiles and runs a .nyan file, handing it everything typed after
+// runProgram compiles and runs a .wsk file, handing it everything typed after
 // its path and answering with the status it ended on.
 //
 // A program's status is how it tells a shell, cron or a CI step what it found,
@@ -168,15 +156,15 @@ func runProgram(c *compiler.Compiler, nyanPath string) {
 	}
 }
 
-// programArguments holds what was typed after the .nyan file of a run, for the
+// programArguments holds what was typed after the .wsk file of a run, for the
 // program to read through env.haul.
 var programArguments []string
 
 // splitAtRunTarget divides a command line into meow's own arguments and the
 // ones belonging to a program it is being asked to run.
 //
-// Only `meow run prog.nyan ...` and the bare `meow prog.nyan ...` form have a
-// program to hand arguments to; every other subcommand takes .nyan paths as its
+// Only `meow run prog.wsk ...` and the bare `meow prog.wsk ...` form have a
+// program to hand arguments to; every other subcommand takes .wsk paths as its
 // own arguments and is left whole.
 func splitAtRunTarget(args []string) (ours, theirs []string) {
 	command := ""
@@ -186,11 +174,11 @@ func splitAtRunTarget(args []string) (ours, theirs []string) {
 			break
 		}
 	}
-	if command != "run" && !strings.HasSuffix(command, d.Ext) {
+	if command != "run" && !strings.HasSuffix(command, dialect.Whisker.Ext) {
 		return args, nil
 	}
 	for i, a := range args {
-		if strings.HasSuffix(a, d.Ext) {
+		if strings.HasSuffix(a, dialect.Whisker.Ext) {
 			return args[:i+1], args[i+1:]
 		}
 	}
@@ -293,7 +281,6 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 			os.Exit(1)
 		}
 		for _, f := range files {
-			checkSource(f)
 			fmt.Fprintf(os.Stdout, "=== Fuzzing %s ===\n", f)
 			if err := c.RunFuzz(f, fuzzTime); err != nil {
 				report(errOut, err)
@@ -338,7 +325,6 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 
 	hasFailure := false
 	for _, f := range files {
-		checkSource(f)
 		fmt.Fprintf(os.Stdout, "=== Testing %s ===\n", f)
 		if err := c.RunTest(f); err != nil {
 			hasFailure = true
@@ -441,12 +427,12 @@ func resolvePaths(patterns []string, discover, discoverRecursive func(string) ([
 }
 
 func discoverTestFiles(dir string) ([]string, error) {
-	return discoverFiles(dir, "*_test"+d.Ext)
+	return discoverFiles(dir, "*_test"+dialect.Whisker.Ext)
 }
 
 func discoverTestFilesRecursive(root string) ([]string, error) {
 	return discoverFilesRecursive(root, func(name string) bool {
-		return strings.HasSuffix(name, "_test"+d.Ext)
+		return strings.HasSuffix(name, "_test"+dialect.Whisker.Ext)
 	})
 }
 
@@ -455,12 +441,12 @@ func resolveTestPaths(patterns []string) ([]string, error) {
 }
 
 func discoverFuzzFiles(dir string) ([]string, error) {
-	return discoverFiles(dir, d.Prefixes.Fuzz+"*"+d.Ext)
+	return discoverFiles(dir, dialect.Whisker.Prefixes.Fuzz+"*"+dialect.Whisker.Ext)
 }
 
 func discoverFuzzFilesRecursive(root string) ([]string, error) {
 	return discoverFilesRecursive(root, func(name string) bool {
-		return strings.HasPrefix(name, d.Prefixes.Fuzz) && strings.HasSuffix(name, d.Ext)
+		return strings.HasPrefix(name, dialect.Whisker.Prefixes.Fuzz) && strings.HasSuffix(name, dialect.Whisker.Ext)
 	})
 }
 
@@ -484,7 +470,7 @@ func runFmtCommand(args []string) {
 	}
 
 	if len(files) == 0 {
-		fmt.Fprintln(errOut, say("Hiss! Please specify .nyan files to format, nya~"))
+		fmt.Fprintln(errOut, say("Hiss! Please specify .wsk files to format, nya~"))
 		os.Exit(1)
 	}
 
@@ -494,10 +480,9 @@ func runFmtCommand(args []string) {
 			cannotRead(errOut, f, err)
 			os.Exit(1)
 		}
-		checkSource(f)
 		// The syntax is migrated first, then Go struct fields written as
 		// indexes become dots. Files with no `nab go` never reach the toolchain.
-		formatted := compiler.FormatWithGoFields(string(source), f, d)
+		formatted := compiler.FormatWithGoFields(string(source), f)
 		if write {
 			if _, err := writeFormatted(f, string(source), formatted); err != nil {
 				fmt.Fprintf(errOut, "Hiss! Cannot write %s, nya~: %v\n", f, err)
@@ -526,11 +511,11 @@ func runLintCommand(args []string) {
 	}
 
 	if len(files) == 0 {
-		fmt.Fprintln(errOut, say("Hiss! No .nyan files found, nya~"))
+		fmt.Fprintln(errOut, say("Hiss! No .wsk files found, nya~"))
 		os.Exit(1)
 	}
 
-	l := linter.NewWithDialect(d)
+	l := linter.New()
 	hasIssues := false
 
 	for _, f := range files {
@@ -539,8 +524,7 @@ func runLintCommand(args []string) {
 			cannotRead(errOut, f, err)
 			os.Exit(1)
 		}
-		checkSource(f)
-		prog, parseErrs := parseFile(string(source), f)
+		prog, parseErrs := whisker.Parse(string(source), f)
 		if len(parseErrs) > 0 {
 			for _, e := range parseErrs {
 				fmt.Fprintln(errOut, e)
@@ -561,12 +545,12 @@ func runLintCommand(args []string) {
 }
 
 func discoverNyanFiles(dir string) ([]string, error) {
-	return discoverFiles(dir, "*"+d.Ext)
+	return discoverFiles(dir, "*"+dialect.Whisker.Ext)
 }
 
 func discoverNyanFilesRecursive(root string) ([]string, error) {
 	return discoverFilesRecursive(root, func(name string) bool {
-		return strings.HasSuffix(name, d.Ext)
+		return strings.HasSuffix(name, dialect.Whisker.Ext)
 	})
 }
 
@@ -580,9 +564,6 @@ func resolveLintPaths(patterns []string) ([]string, error) {
 func runMutateCommand(c *compiler.Compiler, files []string) {
 	// Explicit mode: first file is source, rest are test files.
 	if len(files) >= 2 && !isPattern(files[0]) {
-		for _, f := range files {
-			checkSource(f)
-		}
 		if err := c.RunMutationTest(files[0], files[1:]); err != nil {
 			report(errOut, err)
 			os.Exit(1)
@@ -639,7 +620,7 @@ func runMutateCommand(c *compiler.Compiler, files []string) {
 
 	if len(pairOrder) == 0 {
 		fmt.Fprintln(errOut, "Hiss! No source files found for mutation testing, nya~")
-		fmt.Fprintln(errOut, say("  Each foo_test.nyan needs a matching foo.nyan source file."))
+		fmt.Fprintln(errOut, say("  Each foo_test.wsk needs a matching foo.wsk source file."))
 		if len(skipped) > 0 {
 			fmt.Fprintf(errOut, "  Skipped %d test file(s) with no matching source.\n", len(skipped))
 		}
@@ -661,12 +642,12 @@ func runMutateCommand(c *compiler.Compiler, files []string) {
 }
 
 // inferSourceFile returns the source file path for a test file.
-// e.g. "testdata/math_test.nyan" → "testdata/math.nyan"
+// e.g. "testdata/math_test.wsk" → "testdata/math.wsk"
 func inferSourceFile(testFile string) string {
 	dir := filepath.Dir(testFile)
 	base := filepath.Base(testFile)
-	name := strings.TrimSuffix(base, "_test"+d.Ext)
-	return filepath.Join(dir, name+d.Ext)
+	name := strings.TrimSuffix(base, "_test"+dialect.Whisker.Ext)
+	return filepath.Join(dir, name+dialect.Whisker.Ext)
 }
 
 // isPattern returns true if the path contains a glob/recursive pattern.
@@ -676,17 +657,17 @@ func isPattern(p string) bool {
 }
 
 func printUsage() {
-	fmt.Fprintln(errOut, say(`Meow Language Compiler 🐱
+	fmt.Fprintln(errOut, say(`Whisker Language Compiler 🐱
 
 Usage:
-  meow <command> [arguments]
+  whisker <command> [arguments]
 
 Commands:
-  run <file.nyan> [args...]    Run a .nyan file, passing args to the program
-  build <file.nyan> [-o name]  Build a binary
-  transpile <file.nyan>        Show generated Go code
-  test [files...]              Run _test.nyan files
-  fmt [-w] <files...>          Format .nyan source files
+  run <file.wsk> [args...]    Run a .wsk file, passing args to the program
+  build <file.wsk> [-o name]  Build a binary
+  transpile <file.wsk>        Show generated Go code
+  test [files...]              Run _test.wsk files
+  fmt [-w] <files...>          Format .wsk source files
   lint [files/patterns...]     Run static analysis
   verify [files...]            Prove contracts of pure functions with z3
   guard -since <rev> [files]   Report declarations loosened since a git revision
@@ -695,57 +676,57 @@ Commands:
   version                      Show version info
   help [command]               Show help for a command
 
-  meow <file.nyan>             Shorthand for 'meow run'
+  whisker <file.wsk>             Shorthand for 'whisker run'
 
 Flags:
   --verbose, -v                Enable debug logging
 
-Use "meow help <command>" for more information about a command.`))
+Use "whisker help <command>" for more information about a command.`))
 }
 
 func printSubcommandHelp(cmd string) {
 	helps := map[string]string{
-		"run": `Usage: meow run <file.nyan> [program arguments...]
+		"run": `Usage: whisker run <file.wsk> [program arguments...]
 
-Run a .nyan program. The file is compiled to Go and executed immediately.
+Run a .wsk program. The file is compiled to Go and executed immediately.
 
-Everything after the .nyan file is passed to the program, where env.haul reads
-it, so a program may use flags of its own spelling — including -v. meow exits
+Everything after the .wsk file is passed to the program, where env.haul reads
+it, so a program may use flags of its own spelling — including -v. whisker exits
 with whatever status the program ended on.
 
 Examples:
-  meow run hello.nyan
-  meow run examples/hello.nyan
-  meow run check.nyan --target https://example.com`,
+  whisker run hello.wsk
+  whisker run examples/hello.wsk
+  whisker run check.wsk --target https://example.com`,
 
-		"build": `Usage: meow build <file.nyan> [-o name]
+		"build": `Usage: whisker build <file.wsk> [-o name]
 
-Compile a .nyan file into a standalone binary.
+Compile a .wsk file into a standalone binary.
 
 Flags:
   -o <name>  Set the output binary name
 
 Examples:
-  meow build hello.nyan
-  meow build hello.nyan -o hello`,
+  whisker build hello.wsk
+  whisker build hello.wsk -o hello`,
 
-		"transpile": `Usage: meow transpile <file.nyan>
+		"transpile": `Usage: whisker transpile <file.wsk>
 
 Show the generated Go source code without compiling or running it.
 
 Examples:
-  meow transpile hello.nyan`,
+  whisker transpile hello.wsk`,
 
-		"test": `Usage: meow test [flags] [files/patterns...]
+		"test": `Usage: whisker test [flags] [files/patterns...]
 
-Run test files. Without arguments, discovers and runs all *_test.nyan files
+Run test files. Without arguments, discovers and runs all *_test.wsk files
 in the current directory.
 
 Patterns:
-  ./...                  Recursively find all *_test.nyan in current directory
-  dir/...                Recursively find all *_test.nyan under dir/
-  dir/                   Find *_test.nyan in dir/ (non-recursive)
-  file_test.nyan         Run a specific test file
+  ./...                  Recursively find all *_test.wsk in current directory
+  dir/...                Recursively find all *_test.wsk under dir/
+  dir/                   Find *_test.wsk in dir/ (non-recursive)
+  file_test.wsk         Run a specific test file
 
 Flags:
   -seed <n>              Seed for the inputs of prop_ functions (printed on failure)
@@ -757,22 +738,22 @@ Flags:
   -coverprofile=<file>   Write coverage profile to file (Go-compatible format)
 
 Examples:
-  meow test
-  meow test ./...
-  meow test testdata/...
-  meow test testdata/
-  meow test math_test.nyan
-  meow test -seed 42 -prop-count 500 math_test.nyan
-  meow test -fuzz math_test.nyan
-  meow test -fuzz -fuzztime 30s math_test.nyan
-  meow test -mutate math.nyan math_test.nyan
-  meow test -mutate ./...
-  meow test -cover math_test.nyan
-  meow test -coverprofile=coverage.out ./...`,
+  whisker test
+  whisker test ./...
+  whisker test testdata/...
+  whisker test testdata/
+  whisker test math_test.wsk
+  whisker test -seed 42 -prop-count 500 math_test.wsk
+  whisker test -fuzz math_test.wsk
+  whisker test -fuzz -fuzztime 30s math_test.wsk
+  whisker test -mutate math.wsk math_test.wsk
+  whisker test -mutate ./...
+  whisker test -cover math_test.wsk
+  whisker test -coverprofile=coverage.out ./...`,
 
-		"fmt": `Usage: meow fmt [-w] <files...>
+		"fmt": `Usage: whisker fmt [-w] <files...>
 
-Format .nyan source files. By default, prints the formatted output to stdout.
+Format .wsk source files. By default, prints the formatted output to stdout.
 
 In a file with nab go, fmt calls the Go toolchain to read the types of the Go
 packages, so that v["x"] on a Go struct becomes v.x. It stays off the network:
@@ -785,43 +766,43 @@ Flags:
       a rename. A file whose formatted text is the same is not written.
 
 Examples:
-  meow fmt hello.nyan
-  meow fmt -w hello.nyan
-  meow fmt examples/fibonacci.nyan`,
+  whisker fmt hello.wsk
+  whisker fmt -w hello.wsk
+  whisker fmt examples/fibonacci.wsk`,
 
-		"export": `Usage: meow export lean <file.nyan> [-o out.lean]
+		"export": `Usage: whisker export lean <file.wsk> [-o out.lean]
 
-Write the pure functions of a file (those not marked pounce) as Lean 4, so that they
+Write the pure functions of a file (those not marked effect) as Lean 4, so that they
 can be proved about there. Each function becomes a def, ordered so that every one comes after
-those it calls; for each beg / vow of a function, a theorem whose proof is left as
+those it calls; for each requires / ensures of a function, a theorem whose proof is left as
 sorry:
 
   theorem abs_ensures_1 (x : Int64) (h1 : x > 0) : abs x >= 0 := by sorry
 
 The output goes to standard output, or to the file given with -o. A function that
-cannot be written (it uses a litter or a basket, or has a parameter
+cannot be written (it uses a list or a dict, or has a parameter
 with no type) is reported on standard error as "skipped: f (reason)". So is
 a function with side effects ("skipped: f (has side effects)"), in the order they appear in the file. None of
 them changes the exit status; the command fails only when nothing can be written.
 
-Lean's fixed-width integers divide by zero to 0 where Meow raises a Furball, and
-wrap around as Meow's do; the file says so where it matters.
+Lean's fixed-width integers divide by zero to 0 where Whisker raises a Furball, and
+wrap around as Whisker's do; the file says so where it matters.
 
 Formats:
   lean                   Lean 4
 
 Examples:
-  meow export lean abs.nyan
-  meow export lean abs.nyan -o Abs.lean`,
+  whisker export lean abs.wsk
+  whisker export lean abs.wsk -o Abs.lean`,
 
-		"verify": `Usage: meow verify [-strict] [-timeout <duration>] [files/patterns...]
+		"verify": `Usage: whisker verify [-strict] [-timeout <duration>] [files/patterns...]
 
 Prove that no input breaks a contract. For each pure function that has a
-contract (requires / ensures, written beg / vow in meow), meow asks the z3 solver
+contract (requires / ensures), whisker asks the z3 solver
 whether some input satisfies every requires and still breaks an ensures. z3 must
 be on the PATH.
 
-With no files, every .nyan file of the current directory and its subdirectories
+With no files, every .wsk file of the current directory and its subdirectories
 is verified, as with ./... ; "." reads only the current directory.
 
 Each function is reported as one of:
@@ -829,7 +810,7 @@ Each function is reported as one of:
   counterexample: f (x = -128)        this input does; the exit status is 1
   unknown: f (reason)                 z3 did not decide in time; the exit status is 1
   skipped: f (reason)                 outside what can be proved (recursion,
-                                      float, string, litter, basket); no effect on the
+                                      float, string, list, dict); no effect on the
                                       exit status, unless -strict is given for a
                                       function with a contract
 
@@ -849,26 +830,26 @@ Flags:
                          function with several can take several times as long (default: 10s)
 
 Examples:
-  meow verify abs.nyan
-  meow verify -strict ./...
-  meow verify -timeout 30s ./...`,
+  whisker verify abs.wsk
+  whisker verify -strict ./...
+  whisker verify -timeout 30s ./...`,
 
-		"guard": `Usage: meow guard -since <rev> [files/patterns...]
+		"guard": `Usage: whisker guard -since <rev> [files/patterns...]
 
 Report what a change loosened. A person reviews a program's declarations (what a
 function promises and what it may do) and the machine checks the rest; guard
 finds the declarations that changed for the worse, so that deleting or weakening
 one cannot pass unseen. It reads each file as it was at the git revision and as
 it is now, and prints one line for each of:
-  - a requires / ensures clause (beg / vow in meow) removed or changed; a clause
+  - a requires / ensures clause removed or changed; a clause
     is compared as written, so a rewritten one counts, whether stronger or not
-  - a pure function made an effect function (pounce in meow)
+  - a pure function made an effect function
   - a function that had a contract removed (or renamed)
-  - a Go import (nab go) added
+  - a Go import added
 Adding a clause, removing an import and removing a function with no contract are
 not reported. The exit status is 1 if anything is reported.
 
-With no files, every .nyan file changed since the revision is compared,
+With no files, every .wsk file changed since the revision is compared,
 including those deleted and those not yet added to git.
 
 Flags:
@@ -876,23 +857,23 @@ Flags:
                          HEAD, main or a commit; -since=<rev> works too
 
 Examples:
-  meow guard -since HEAD
-  meow guard -since main ./...
-  meow guard -since=v1.2.0 abs.nyan`,
+  whisker guard -since HEAD
+  whisker guard -since main ./...
+  whisker guard -since=v1.2.0 abs.wsk`,
 
-		"check": `Usage: meow check [-since <rev>] [-timeout <duration>] [-allow-empty] [files/patterns...]
+		"check": `Usage: whisker check [-since <rev>] [-timeout <duration>] [-allow-empty] [files/patterns...]
 
 The one gate to put in CI or an agent hook. It runs two steps on the same files,
 and always runs both, so every problem is shown and not only the first:
   1. verify -strict: each pure function must be proved, one with no contract too
      (for its divisions and the requires of what it calls), and no function with
-     a contract may be skipped or count as a purity failure (see meow verify).
+     a contract may be skipped or count as a purity failure (see whisker verify).
      z3 must be on the PATH.
   2. guard -since <rev>, when -since is given: no declaration may have been
-     loosened since that git revision (see meow guard).
+     loosened since that git revision (see whisker guard).
 
 With no files, verify reads ./... (the current directory and its subdirectories),
-and guard compares the .nyan files changed since the revision (see meow guard).
+and guard compares the .wsk files changed since the revision (see whisker guard).
 The exit status is 1 if either step failed, and 0 if both passed. The last line
 says which: "All checks passed" or "check refused this change". With no files
 at all, check refuses and says so once; -allow-empty makes that a pass.
@@ -902,24 +883,24 @@ Flags:
   -timeout <duration>    Time given to z3 for each obligation (default: 10s);
                          -timeout=<duration> works too
   -allow-empty           Pass, with a note, when there are no files (for an agent hook
-                         in a project without .nyan files)
+                         in a project without .wsk files)
 
 Examples:
-  meow check ./...
-  meow check -since main ./...
-  meow check -since=HEAD abs.nyan
-  meow check -allow-empty -since HEAD ./...`,
+  whisker check ./...
+  whisker check -since main ./...
+  whisker check -since=HEAD abs.wsk
+  whisker check -allow-empty -since HEAD ./...`,
 
-		"lint": `Usage: meow lint [files/patterns...]
+		"lint": `Usage: whisker lint [files/patterns...]
 
-Run static analysis on .nyan files. Without arguments, checks all *.nyan files
+Run static analysis on .wsk files. Without arguments, checks all *.wsk files
 in the current directory.
 
 Patterns:
-  ./...                  Recursively check all *.nyan files
-  dir/...                Recursively check all *.nyan under dir/
-  dir/                   Check *.nyan in dir/ (non-recursive)
-  file.nyan              Check a specific file
+  ./...                  Recursively check all *.wsk files
+  dir/...                Recursively check all *.wsk under dir/
+  dir/                   Check *.wsk in dir/ (non-recursive)
+  file.wsk              Check a specific file
 
 Rules:
   snake-case             Identifiers must use snake_case
@@ -929,22 +910,22 @@ Rules:
   shadows-builtin        A binding must not take a builtin's name
 
 Examples:
-  meow lint hello.nyan
-  meow lint ./...
-  meow lint examples/`,
+  whisker lint hello.wsk
+  whisker lint ./...
+  whisker lint examples/`,
 
-		"version": `Usage: meow version
+		"version": `Usage: whisker version
 
-Print the version, commit hash, and build date of the meow compiler.`,
+Print the version, commit hash, and build date of the whisker compiler.`,
 
-		"help": `Usage: meow help [command]
+		"help": `Usage: whisker help [command]
 
-Show help for the meow compiler or a specific command.
+Show help for the whisker compiler or a specific command.
 
 Examples:
-  meow help
-  meow help run
-  meow help build`,
+  whisker help
+  whisker help run
+  whisker help build`,
 	}
 
 	text, ok := helps[cmd]
@@ -956,16 +937,13 @@ Examples:
 	fmt.Fprintln(errOut, say(text))
 }
 
-// voiced is a writer that says what is written to it in the dialect's voice
+// voiced is a writer that says what is written to it in Whisker's voice
 // (dialect.Say) before handing it to w. The tool's own messages go through it;
 // a program the tool runs writes to the real stderr and speaks for itself.
 type voiced struct{ w func() io.Writer }
 
 func (v voiced) Write(p []byte) (int, error) {
-	if d == dialect.Meow {
-		return v.w().Write(p)
-	}
-	if _, err := io.WriteString(v.w(), d.Say(string(p))); err != nil {
+	if _, err := io.WriteString(v.w(), dialect.Whisker.Say(string(p))); err != nil {
 		return 0, err
 	}
 	return len(p), nil
@@ -995,7 +973,7 @@ func sayf(w io.Writer, format string, args ...any) {
 	if v, ok := w.(voiced); ok {
 		w = v.w()
 	}
-	fmt.Fprintf(w, d.Say(format), args...)
+	fmt.Fprintf(w, dialect.Whisker.Say(format), args...)
 }
 
 // errOut is where the tool writes its messages: os.Stderr, as it is at the
@@ -1006,49 +984,7 @@ var errOut io.Writer = voiced{func() io.Writer { return os.Stderr }}
 // tool writes there (generated Go, formatted source, a Lean file) bypasses it.
 var outOut io.Writer = voiced{func() io.Writer { return os.Stdout }}
 
-// say writes a message in the dialect's own words. meow's messages are written
-// for meow, so they are left exactly as they are; another dialect's tool names
-// itself and its own file extension, and speaks in its own voice.
+// say writes a message in Whisker's voice.
 func say(s string) string {
-	if d == dialect.Meow {
-		return s
-	}
-	s = d.Say(s)
-	title := strings.ToUpper(d.Name[:1]) + d.Name[1:]
-	return strings.NewReplacer(
-		".nyan", d.Ext,
-		// Words only meow spells this way; whisker writes the neutral ones.
-		"requires / ensures, written beg / vow in meow", "requires / ensures",
-		"for each beg / vow of a function", "for each requires / ensures of a function",
-		"(those not marked pounce)", "(those not marked effect)",
-		"clause (beg / vow in meow) removed", "clause removed",
-		"an effect function (pounce in meow)", "an effect function",
-		"a Go import (nab go) added", "a Go import added",
-		"a litter or a basket", "a list or a dict",
-		"float, string, litter, basket", "float, string, list, dict",
-		"Meow", title,
-		"meow", d.Name,
-	).Replace(s)
-}
-
-// dialects are every dialect a tool might be handed a file of.
-var dialects = []*dialect.Dialect{dialect.Meow, dialect.Whisker}
-
-// checkSource stops on a file written in another dialect: whisker does not
-// read a .nyan file, and meow does not read a .wsk one.
-func checkSource(path string) {
-	for _, other := range dialects {
-		if other != d && strings.HasSuffix(path, other.Ext) {
-			sayf(errOut, "Hiss! %s is a %s file; %s reads %s files, nya~\n", path, other.Name, d.Name, d.Ext)
-			os.Exit(1)
-		}
-	}
-}
-
-// parseFile reads one file of the tool's dialect.
-func parseFile(source, file string) (*ast.Program, []*parser.ParseError) {
-	if d == dialect.Whisker {
-		return whisker.Parse(source, file)
-	}
-	return parser.New(lexer.New(source, file).Tokens()).Parse()
+	return dialect.Whisker.Say(s)
 }

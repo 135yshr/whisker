@@ -29,13 +29,10 @@ type Generator struct {
 	contractTargets map[string]bool
 	// contracted names the top-level functions that have a precondition, so a
 	// call of one can note where it is made from.
-	contracted    map[string]bool
-	contractProps []contractProp
-	catwalkFuncs  []string // names of the output-comparing test functions
-	catwalkOutput CatwalkOutput
-	// dialect is the surface language the program was written in; nil is meow.
-	// Its table says which prefixes mark a test function.
-	dialect           *dialect.Dialect
+	contracted        map[string]bool
+	contractProps     []contractProp
+	catwalkFuncs      []string // names of the output-comparing test functions
+	catwalkOutput     CatwalkOutput
 	mutations         map[ast.Expr][]mutation.MutationEntry
 	listMutations     map[*ast.ListPattern][]mutation.MutantID
 	coverEnabled      bool
@@ -289,28 +286,15 @@ func (g *Generator) SetTypeInfo(ti *checker.TypeInfo) {
 	g.typeInfo = ti
 }
 
-// SetDialect tells the generator which surface language the program was
-// written in, so that it reads the test-function prefixes from that dialect's
-// table. The default is meow.
-func (g *Generator) SetDialect(d *dialect.Dialect) {
-	g.dialect = d
-}
-
-// prefixes are the test-function prefixes of the generator's dialect.
+// prefixes are the test-function prefixes of the program's dialect.
 func (g *Generator) prefixes() dialect.Prefixes {
-	if g.dialect == nil {
-		return dialect.Meow.Prefixes
-	}
-	return g.dialect.Prefixes
+	return dialect.Whisker.Prefixes
 }
 
-// lineComment is how the generator's dialect opens a line comment, as a
-// message shows the `Output:` block it expects.
+// lineComment is how Whisker opens a line comment, as a message shows the
+// `Output:` block it expects.
 func (g *Generator) lineComment() string {
-	if g.dialect == nil {
-		return dialect.Meow.LineComment
-	}
-	return g.dialect.LineComment
+	return dialect.Whisker.LineComment
 }
 
 // SetCatwalkOutput sets the expected output map for the output-comparing test
@@ -498,10 +482,7 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 // an ordinary one that no test run ever calls, so it is an error that says
 // what to rename it to.
 func (g *Generator) refuseRetiredPrefix(name string) error {
-	if g.dialect == nil {
-		return nil
-	}
-	if renamed, ok := g.dialect.RenamedPrefix(name); ok {
+	if renamed, ok := dialect.Whisker.RenamedPrefix(name); ok {
 		return fmt.Errorf("Hiss! %s is not run as a test: rename it to %s, nya~", name, renamed)
 	}
 	return nil
@@ -2883,9 +2864,6 @@ func (g *Generator) genTestName(lit *ast.StringLit) string {
 // test file binds, for RunTests: every name hoisted to package scope, which is
 // a meow.Value, and a binding left local that holds a test.
 func (g *Generator) noteTestBindings(stmt ast.Stmt, hoisted []string) {
-	if g.dialect == nil || !g.dialect.TestValues {
-		return
-	}
 	for _, name := range hoisted {
 		g.testBindings = append(g.testBindings, goIdent(name))
 	}

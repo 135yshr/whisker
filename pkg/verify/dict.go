@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/types"
 )
@@ -35,34 +34,33 @@ import (
 
 // dict is the sort of a Dict[V]: an array from String to the Option of V.
 func (r *sortReader) dict(t types.MapType, path []string) (s sort, reason string) {
-	d := r.d
 	v, why := r.of(t.Val, path)
 	switch {
 	case why != "":
-		return sort{}, fmt.Sprintf("the type %s is not supported: its values: %s", spellType(d, t), why)
+		return sort{}, fmt.Sprintf("the type %s is not supported: its values: %s", spellType(t), why)
 	case v.isTuple():
-		return sort{}, fmt.Sprintf("the type %s is not supported: a tuple is not something a dict can hold yet", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported: a tuple is not something a dict can hold yet", spellType(t))
 	case v.isDict():
-		return sort{}, fmt.Sprintf("the type %s is not supported: a dict of dicts is not something a contract can say yet", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported: a dict of dicts is not something a contract can say yet", spellType(t))
 	case hasFloat(v):
 		// A key holds an Option of the value, and the solver's = on it
 		// compares a Float as bit patterns, where a program's == on a NaN is
 		// false.
-		return sort{}, fmt.Sprintf("the type %s is not supported: a dict of Floats is not something a contract can say yet", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported: a dict of Floats is not something a contract can say yet", spellType(t))
 	}
-	opt := optionSort(d, v)
+	opt := optionSort(v)
 	return sort{dict: &opt}, ""
 }
 
 // optionSort is the sort of an Option of v, the one dataSortOf makes of the
 // checker's Option[V]: the two have to be the same sort, since get(d, k) is a
 // select.
-func optionSort(d *dialect.Dialect, v sort) sort {
+func optionSort(v sort) sort {
 	key := "T_" + prelude.Option + "$" + v.tag()
-	some := variantSort{name: prelude.Some, show: shown(d, prelude.Some), ctor: key + "." + prelude.Some}
+	some := variantSort{name: prelude.Some, show: shown(prelude.Some), ctor: key + "." + prelude.Some}
 	some.fields = []fieldSort{{name: "value", sel: some.ctor + ".value", sort: v}}
-	none := variantSort{name: prelude.None, show: shown(d, prelude.None), ctor: key + "." + prelude.None}
-	return sort{data: &dataSort{name: key, base: prelude.Option, show: shown(d, prelude.Option), variants: []variantSort{some, none}}}
+	none := variantSort{name: prelude.None, show: shown(prelude.None), ctor: key + "." + prelude.None}
+	return sort{data: &dataSort{name: key, base: prelude.Option, show: shown(prelude.Option), variants: []variantSort{some, none}}}
 }
 
 // dictParts are the Some and the None of the Option a dict holds under a key.
@@ -120,7 +118,7 @@ func (t *translator) dictLit(e *ast.MapLit, env scope, hint *sort) (val, error) 
 	if vs == nil {
 		return val{}, unsup("the type of the empty %s is not known here, so it is not supported; write it where its type is given, as a result or an argument", t.basketWord())
 	}
-	opt := optionSort(t.dialect, *vs)
+	opt := optionSort(*vs)
 	s := sort{dict: &opt}
 	t.need(s)
 	some, _ := dictParts(s)

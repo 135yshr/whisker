@@ -44,7 +44,6 @@ func runGo(t *testing.T, table GoPackages, source string) (string, error) {
 	prog, ti := parseAndCheck(t, source)
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(dialect.Whisker)
 	interp.SetGoPackages(table)
 	err := interp.RunSafe(prog)
 	return buf.String(), err
@@ -174,7 +173,7 @@ print(j.unmarshal("[1]", _)?)
 	if len(perrs) > 0 {
 		t.Fatal(perrs)
 	}
-	if _, errs := checker.NewWithDialect(dialect.Whisker).Check(prog); len(errs) == 0 {
+	if _, errs := checker.New().Check(prog); len(errs) == 0 {
 		t.Error("the package's own name is still usable beside its alias")
 	}
 }
@@ -270,11 +269,10 @@ func TestRefusalWithNoPackages(t *testing.T) {
 // away first, so this goes to the interpreter past it.
 func TestRefusalOfAStdlibPackageComesBeforeAnyOutput(t *testing.T) {
 	prog := parseForTest(t, "print(\"before\")\nimport \"file\"\n")
-	ti, _ := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, _ := checker.New().Check(prog)
 	var buf bytes.Buffer
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(dialect.Whisker)
 	interp.SetGoPackages(handTable())
 	err := interp.RunSafe(prog)
 	if buf.String() != "" || err == nil {
@@ -297,7 +295,7 @@ func TestGoCallNeedsAnEffect(t *testing.T) {
 		if len(perrs) > 0 {
 			t.Fatal(perrs)
 		}
-		_, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+		_, errs := checker.New().Check(prog)
 		return errs
 	}
 	if errs := check("import go \"strings\"\nfn up(s String) String {\n  strings.toUpper(s)\n}\n"); len(errs) == 0 {
@@ -316,7 +314,7 @@ func parseAndCheck(t *testing.T, source string) (*ast.Program, *checker.TypeInfo
 	if len(perrs) > 0 {
 		t.Fatalf("parse errors: %v", perrs)
 	}
-	ti, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, errs := checker.New().Check(prog)
 	if len(errs) > 0 {
 		t.Fatalf("checker errors: %v", errs)
 	}

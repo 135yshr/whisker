@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -18,12 +17,11 @@ var update = flag.Bool("update", false, "update golden files")
 // export parses and checks a program, and exports it.
 func export(t *testing.T, src string, opts leanexport.Options) *leanexport.Result {
 	t.Helper()
-	d := dialect.Whisker
 	prog, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
 	}
-	info, cerrs := checker.NewWithDialect(d).Check(prog)
+	info, cerrs := checker.New().Check(prog)
 	if len(cerrs) > 0 {
 		t.Fatalf("check: %v", cerrs)
 	}

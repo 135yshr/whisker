@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // captureStderr runs f and returns what it wrote to os.Stderr.
@@ -56,7 +54,7 @@ func TestFmtStartsGoCommandsOfflineAndQuietly(t *testing.T) {
 
 	src := "import go x \"example.invalid/x@v1.0.0\"\nu := x.make()\nprint(u[\"a\"])\n"
 	stderr := captureStderr(t, func() {
-		if got := RewriteGoFieldIndexes(src, "t.wsk", dialect.Whisker); got != src {
+		if got := RewriteGoFieldIndexes(src, "t.wsk"); got != src {
 			t.Errorf("source changed: %q", got)
 		}
 	})
@@ -95,7 +93,7 @@ func TestFmtOfUnresolvableModuleIsQuietAndUnchanged(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var got string
 			stderr := captureStderr(t, func() {
-				got = RewriteGoFieldIndexes(src, "t.wsk", dialect.Whisker)
+				got = RewriteGoFieldIndexes(src, "t.wsk")
 			})
 			if got != src {
 				t.Errorf("got %q, want the source as it came", got)
@@ -131,7 +129,7 @@ func TestFmtRewritesFromModuleCacheWithoutNetwork(t *testing.T) {
 
 	src := "import go \"example.com/shape@v1.0.0\"\np := shape.origin()\nprint(p[\"x\"])\n"
 	want := "import go \"example.com/shape@v1.0.0\"\np := shape.origin()\nprint(p.x)\n"
-	if got := RewriteGoFieldIndexes(src, "t.wsk", dialect.Whisker); got != want {
+	if got := RewriteGoFieldIndexes(src, "t.wsk"); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

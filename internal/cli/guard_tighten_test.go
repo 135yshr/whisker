@@ -8,21 +8,18 @@ import (
 	"github.com/135yshr/whisker/pkg/dialect"
 )
 
-// guardProved runs guardCompareWith with z3 as the prover, in dialect dl.
-func guardProved(t *testing.T, dl *dialect.Dialect, oldSrc, newSrc string) (lines, notes []string) {
+// guardProved runs guardCompareWith with z3 as the prover.
+func guardProved(t *testing.T, oldSrc, newSrc string) (lines, notes []string) {
 	t.Helper()
 	if _, err := exec.LookPath("z3"); err != nil {
 		t.Skip("z3 is not installed")
 	}
-	oldProg, newProg := parseGuard(t, dl, oldSrc), parseGuard(t, dl, newSrc)
-	prev := d
-	d = dl
-	defer func() { d = prev }()
+	oldProg, newProg := parseGuard(t, oldSrc), parseGuard(t, newSrc)
 	prove := solverProver(oldProg, newProg)
 	if prove == nil {
 		t.Fatalf("the programs do not check:\n%s\n%s", oldSrc, newSrc)
 	}
-	return guardCompareWith(dl, "a"+dl.Ext, oldProg, newProg, prove)
+	return guardCompareWith("a"+dialect.Whisker.Ext, oldProg, newProg, prove)
 }
 
 func TestGuardTightening(t *testing.T) {
@@ -49,7 +46,7 @@ func TestGuardTightening(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			lines, notes := guardProved(t, dialect.Whisker, c.old, c.new)
+			lines, notes := guardProved(t, c.old, c.new)
 			if (len(lines) > 0) != c.failure {
 				t.Errorf("lines = %q, want failure %v", lines, c.failure)
 			}

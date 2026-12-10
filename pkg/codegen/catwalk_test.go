@@ -4,15 +4,14 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
 )
 
 // extractExamples reads the Output blocks of a Whisker source the way the
 // compiler does.
 func extractExamples(src string) codegen.CatwalkOutput {
-	l := lexer.NewWithDialect(src, "test.wsk", dialect.Whisker)
-	return codegen.ExtractOutputs(l.Tokens(), dialect.Whisker.Prefixes.Output, dialect.Whisker.LineComment)
+	l := lexer.New(src, "test.wsk")
+	return codegen.ExtractOutputs(l.Tokens())
 }
 
 func TestExtractExampleSingleLine(t *testing.T) {

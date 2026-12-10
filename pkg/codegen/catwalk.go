@@ -8,21 +8,15 @@ import (
 	"github.com/135yshr/whisker/pkg/token"
 )
 
-// CatwalkOutput maps the names of output-comparing test functions (catwalk_ in
-// meow, example_ in Whisker) to their expected output strings.
+// CatwalkOutput maps the names of output-comparing test functions (the example
+// functions) to their expected output strings.
 type CatwalkOutput map[string]string
 
-// ExtractCatwalkOutputs scans a meow token stream for catwalk_ functions and
-// extracts their # Output: blocks. The token stream is consumed into a slice
+// ExtractOutputs scans a Whisker token stream for example functions and
+// extracts their `// Output:` blocks. The token stream is consumed into a slice
 // so it can be scanned with random access.
-func ExtractCatwalkOutputs(tokens iter.Seq[token.Token]) CatwalkOutput {
-	return ExtractOutputs(tokens, dialect.Meow.Prefixes.Output, dialect.Meow.LineComment)
-}
-
-// ExtractOutputs is ExtractCatwalkOutputs for any dialect: it looks for the
-// functions whose names start with prefix, and for blocks opened by a line
-// comment of the given marker (`// Output:` in Whisker).
-func ExtractOutputs(tokens iter.Seq[token.Token], prefix, marker string) CatwalkOutput {
+func ExtractOutputs(tokens iter.Seq[token.Token]) CatwalkOutput {
+	prefix, marker := dialect.Whisker.Prefixes.Output, dialect.Whisker.LineComment
 	// Collect tokens into a slice.
 	var toks []token.Token
 	for t := range tokens {

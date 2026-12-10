@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/formatter"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -22,7 +21,7 @@ func checkSource(t *testing.T, src string) []string {
 	if len(perrs) > 0 {
 		return out
 	}
-	_, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	_, errs := checker.New().Check(prog)
 	for _, e := range errs {
 		out = append(out, e.Error())
 	}
@@ -74,11 +73,11 @@ func TestMessagesSpellTheDynamicType(t *testing.T) {
 
 func TestFormatKeepsTheDynamicTypeNamesAndIsIdempotent(t *testing.T) {
 	const src = "fn id(x Dynamic) Dynamic {\n  x\n}\n"
-	once := formatter.FormatSourceIn(dialect.Whisker, src, progFile)
+	once := formatter.FormatSource(src, progFile)
 	if once != src {
 		t.Errorf("format changed the source:\n%s", once)
 	}
-	if twice := formatter.FormatSourceIn(dialect.Whisker, once, progFile); twice != once {
+	if twice := formatter.FormatSource(once, progFile); twice != once {
 		t.Errorf("format is not idempotent:\n%s", twice)
 	}
 }

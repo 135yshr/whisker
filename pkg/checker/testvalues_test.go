@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -76,7 +75,7 @@ func TestTestIsOnlyForATestFile(t *testing.T) {
 			if len(perrs) > 0 {
 				t.Fatal(perrs)
 			}
-			_, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+			_, errs := checker.New().Check(prog)
 			if len(errs) != 1 || !strings.Contains(errs[0].Error(), "makes a test, and is only for a test file") {
 				t.Errorf("errors %v, want one refusing it outside a test file", errs)
 			}
@@ -90,7 +89,7 @@ func TestTestShadowedOutsideATestFile(t *testing.T) {
 	if len(perrs) > 0 {
 		t.Fatal(perrs)
 	}
-	if _, errs := checker.NewWithDialect(dialect.Whisker).Check(prog); len(errs) != 0 {
+	if _, errs := checker.New().Check(prog); len(errs) != 0 {
 		t.Errorf("errors %v, want none", errs)
 	}
 }

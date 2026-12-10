@@ -56,3 +56,11 @@ func TestReturnCannotBeAName(t *testing.T) {
 		}
 	}
 }
+
+// The helper builds the one sentence, in each dialect's words.
+func TestRetiredReturnMessage(t *testing.T) {
+	got := whisker.RetiredReturnMessage("return", "if/else", "match", "whisker fmt")
+	if got != returnMessage {
+		t.Errorf("got %q, want %q", got, returnMessage)
+	}
+}

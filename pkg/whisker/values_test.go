@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -72,7 +71,7 @@ print(levelCode(Error))
 print(levelFrom(1))
 print(levelFrom(2))
 `
-	if got, want := interpret(t, dialect.Whisker, src), "11\nSome(Info)\nNone\n"; got != want {
+	if got, want := interpret(t, src), "11\nSome(Info)\nNone\n"; got != want {
 		t.Errorf("printed %q, want %q", got, want)
 	}
 }

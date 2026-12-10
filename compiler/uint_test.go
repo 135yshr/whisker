@@ -3,8 +3,6 @@ package compiler_test
 import (
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 var uintBackends = map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp}
@@ -88,7 +86,6 @@ func TestNegatingAUIntIsRefused(t *testing.T) {
 // The typed output uses Go's uint64 and the checked helpers.
 func TestUIntTranspilesToUint64(t *testing.T) {
 	c := whiskerCompiler()
-	c.SetDialect(dialect.Whisker)
 	out, err := c.CompileToGo("fn f(a UInt, b UInt) UInt { a * b + 1u }\nprint(f(2u, 3u))\n", "u.wsk")
 	if err != nil {
 		t.Fatal(err)

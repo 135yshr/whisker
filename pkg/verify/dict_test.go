@@ -6,7 +6,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -19,13 +18,13 @@ func translateWsk(t *testing.T, src, fn string) error {
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
 	}
-	info, cerrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	info, cerrs := checker.New().Check(prog)
 	if len(cerrs) > 0 {
 		t.Fatalf("check: %v", cerrs)
 	}
 	for _, s := range prog.Stmts {
 		if f, ok := s.(*ast.FuncStmt); ok && f.Name == fn {
-			_, err := verify.Translate(prog, info, f, verify.WithDialect(dialect.Whisker))
+			_, err := verify.Translate(prog, info, f)
 			return err
 		}
 	}

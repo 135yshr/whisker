@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/formatter"
 	"github.com/135yshr/whisker/pkg/lexer"
 	"github.com/135yshr/whisker/pkg/token"
@@ -17,9 +16,9 @@ import (
 // is laid out and migrated to the current forms first, since the parser reads
 // only those, then the Go struct fields written as indexes become dots, and the
 // result is laid out once more. A second run changes nothing.
-func FormatWithGoFields(source, filename string, d *dialect.Dialect) string {
-	normalized := formatter.FormatSourceIn(d, source, filename)
-	return formatter.FormatSourceIn(d, RewriteGoFieldIndexes(normalized, filename, d), filename)
+func FormatWithGoFields(source, filename string) string {
+	normalized := formatter.FormatSource(source, filename)
+	return formatter.FormatSource(RewriteGoFieldIndexes(normalized, filename), filename)
 }
 
 // RewriteGoFieldIndexes writes `v["host"]` as `v.host` wherever v is a value of
@@ -34,9 +33,8 @@ func FormatWithGoFields(source, filename string, d *dialect.Dialect) string {
 // before its errors, and its errors are dropped. When the types cannot be read
 // (a package that fails to load, no toolchain) the source is answered as it
 // came, since a bracket that might index a dict is better left alone.
-func RewriteGoFieldIndexes(source, filename string, d *dialect.Dialect) string {
+func RewriteGoFieldIndexes(source, filename string) string {
 	c := New(nil)
-	c.SetDialect(d)
 	c.offline = true
 	prog, err := c.parse(source, filename)
 	if err != nil || len(goImportPaths(prog)) == 0 {
@@ -64,7 +62,7 @@ func RewriteGoFieldIndexes(source, filename string, d *dialect.Dialect) string {
 		if info == nil || len(info.GoFieldIndexes) == 0 {
 			return source
 		}
-		next, ok := replaceFieldIndexes(source, filename, d, info.GoFieldIndexes)
+		next, ok := replaceFieldIndexes(source, filename, info.GoFieldIndexes)
 		if !ok {
 			return source
 		}
@@ -82,8 +80,8 @@ func RewriteGoFieldIndexes(source, filename string, d *dialect.Dialect) string {
 // dot and the field. An index whose brackets hold anything besides the one
 // string (a comment, say) is left, and so is the whole source if none could be
 // replaced.
-func replaceFieldIndexes(source, filename string, d *dialect.Dialect, rewrites map[*ast.IndexExpr]string) (string, bool) {
-	toks := lexAll(source, filename, d)
+func replaceFieldIndexes(source, filename string, rewrites map[*ast.IndexExpr]string) (string, bool) {
+	toks := lexAll(source, filename)
 	at := make(map[token.Position]int, len(toks))
 	for i, t := range toks {
 		at[samePos(t.Pos)] = i
@@ -154,9 +152,9 @@ func offsetOf(source string, starts []int, p token.Position) (int, bool) {
 	return off, off < len(source)
 }
 
-func lexAll(source, filename string, d *dialect.Dialect) []token.Token {
+func lexAll(source, filename string) []token.Token {
 	var toks []token.Token
-	for tok := range lexer.NewWithDialect(source, filename, d).Tokens() {
+	for tok := range lexer.New(source, filename).Tokens() {
 		toks = append(toks, tok)
 		if tok.Type == token.EOF {
 			break

@@ -3,13 +3,10 @@ package compiler_test
 import (
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 func compileWhisker(source string) error {
 	c := whiskerCompiler()
-	c.SetDialect(dialect.Whisker)
 	_, err := c.CompileToGo(source, "prog.wsk")
 	return err
 }

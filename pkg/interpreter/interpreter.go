@@ -32,11 +32,8 @@ type stepLimitExceeded struct{}
 
 // Interpreter executes a Meow AST directly.
 type Interpreter struct {
-	globals  *Environment
-	typeInfo *checker.TypeInfo
-	// dialect is the dialect the program was written in, for messages that
-	// say part of it back; nil is meow.
-	dialect   *dialect.Dialect
+	globals   *Environment
+	typeInfo  *checker.TypeInfo
 	output    io.Writer
 	kittyDefs map[string]*ast.KittyStmt
 	// variantSum names the sum kitty each variant constructor belongs to;
@@ -131,20 +128,10 @@ func (interp *Interpreter) SetDepthLimit(limit int) {
 	interp.depthLimit = limit
 }
 
-// SetDialect tells the interpreter which dialect the program is written in,
-// so a message that says part of the program back says it the way the
-// program wrote it. Without it, meow.
-func (interp *Interpreter) SetDialect(d *dialect.Dialect) {
-	interp.dialect = d
-}
-
 // runtimeWords is the word table the runtime's messages use while this
-// interpreter runs: its dialect's, or meow's when it has none.
+// interpreter runs: Whisker's.
 func (interp *Interpreter) runtimeWords() map[string]string {
-	if interp.dialect == nil {
-		return dialect.Meow.RuntimeWords()
-	}
-	return interp.dialect.RuntimeWords()
+	return dialect.Whisker.RuntimeWords()
 }
 
 // SetTypeInfo sets the checker type information (optional).
@@ -213,28 +200,22 @@ type Failure struct {
 	Heading string
 }
 
-// Describe says how a run's error is shown. An error is put in the dialect's
-// voice as a whole. A defect's report already is: its framing is written in the
-// dialect's words, and its values are the program's own, so it is left as it is
-// — passing it through the dialect's voice would rewrite a string value that
-// happens to hold "Hiss!" or "nya~".
-func Describe(err error, d *dialect.Dialect) Failure {
-	if d == nil {
-		d = dialect.Meow
-	}
+// Describe says how a run's error is shown. An error is put in Whisker's
+// voice as a whole. A defect's report already is: its framing is written in
+// Whisker's words, and its values are the program's own, so it is left as it is
+// — passing it through the voice would rewrite a string value that happens to
+// hold "Hiss!" or "nya~".
+func Describe(err error) Failure {
 	if _, defect := errors.AsType[*ViolationError](err); defect {
-		return Failure{Message: err.Error(), Defect: true, Heading: defectHeading(d)}
+		return Failure{Message: err.Error(), Defect: true, Heading: defectHeading()}
 	}
-	return Failure{Message: d.Say(err.Error())}
+	return Failure{Message: dialect.Whisker.Say(err.Error())}
 }
 
-// defectHeading is the line a defect's report stands under: meow says it as it
-// says everything, Whisker with its own plain words for a contract.
-func defectHeading(d *dialect.Dialect) string {
-	if lead := d.Term("Yowl!"); lead != "Yowl!" {
-		return "--- " + lead + " the program stopped (status 3) ---"
-	}
-	return "--- Yowl! A contract was broken and the program stopped (status 3), nya~ ---"
+// defectHeading is the line a defect's report stands under, in Whisker's plain
+// words for a contract.
+func defectHeading() string {
+	return "--- " + dialect.Whisker.Term("Yowl!") + " the program stopped (status 3) ---"
 }
 
 // ExitCode reports the status the last run asked to end with. A run that
@@ -604,13 +585,9 @@ func (interp *Interpreter) holds(e ast.Expr, env *Environment, violated func()) 
 	}
 }
 
-// resultWord is how the program's dialect writes the returned value in a
-// clause.
+// resultWord is how Whisker writes the returned value in a clause.
 func (interp *Interpreter) resultWord() string {
-	if interp.dialect == nil {
-		return dialect.Meow.Term("prey")
-	}
-	return interp.dialect.Term("prey")
+	return dialect.Whisker.Term("prey")
 }
 
 // violated reports a clause of fn that did not hold, as the compiled program
@@ -632,7 +609,7 @@ func (interp *Interpreter) violated(kind string, fn *ast.FuncStmt, e ast.Expr, p
 			kv = append(kv, name, env.Get(name))
 		}
 	}
-	meowrt.Violated(kind, fn.Name, ast.ExprStringIn(e, interp.dialect), pos, kv...)
+	meowrt.Violated(kind, fn.Name, ast.ExprStringSpelled(e), pos, kv...)
 }
 
 // checkTypedReturn holds a fully native-typed function to its declared return
@@ -1506,27 +1483,17 @@ func (interp *Interpreter) builtinNya(args []meowrt.Value) meowrt.Value {
 	return meowrt.NewUnit()
 }
 
-// importAsWritten says an import back the way its dialect writes it: meow's
-// `nab go "path" tag name`, Whisker's `import go name "path"`.
+// importAsWritten says an import back the way Whisker writes it: `import go
+// name "path"`.
 func (interp *Interpreter) importAsWritten(s *ast.FetchStmt, spec string) string {
-	if interp.dialect != nil && interp.dialect != dialect.Meow {
-		what := "import "
-		if s.Go {
-			what += "go "
-		}
-		if s.Alias != "" {
-			what += s.Alias + " "
-		}
-		return what + fmt.Sprintf("%q", spec)
-	}
-	what := fmt.Sprintf("nab %q", spec)
+	what := "import "
 	if s.Go {
-		what = fmt.Sprintf("nab go %q", spec)
+		what += "go "
 	}
 	if s.Alias != "" {
-		what += fmt.Sprintf(" tag %s", s.Alias)
+		what += s.Alias + " "
 	}
-	return what
+	return what + fmt.Sprintf("%q", spec)
 }
 
 // The failures below are kept out of the callers on purpose: a call frame that

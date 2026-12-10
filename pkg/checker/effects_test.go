@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -16,7 +15,7 @@ func effectErrs(t *testing.T, src string) string {
 	if len(perrs) > 0 {
 		t.Fatalf("parse: %v\n%s", perrs, src)
 	}
-	_, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	_, errs := checker.New().Check(prog)
 	var b strings.Builder
 	for _, e := range errs {
 		b.WriteString(e.Error() + "\n")

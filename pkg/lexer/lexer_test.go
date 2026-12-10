@@ -21,14 +21,13 @@ func collect(l *lexer.Lexer) []token.Token {
 }
 
 func TestKeywords(t *testing.T) {
-	input := `nyan meow bring sniff scratch purr paw nya lick picky curl peek hiss nab flaunt catnap yarn hairball`
-	l := lexer.New(input, "test.nyan")
+	input := `let fn return if else for break continue match type import`
+	l := lexer.New(input, "test.wsk")
 	tokens := collect(l)
 	expected := []token.TokenType{
 		token.LET, token.FUNC, token.RETIRED, token.IF, token.ELSE,
-		token.RETIRED, token.LAMBDA, token.PRINT, token.MAP, token.FILTER,
-		token.REDUCE, token.MATCH, token.FAIL, token.IMPORT, token.EXPORT,
-		token.RETIRED, token.TRUE, token.FALSE, token.EOF,
+		token.RETIRED, token.RETIRED, token.RETIRED, token.MATCH, token.TYPE,
+		token.IMPORT, token.EOF,
 	}
 	if len(tokens) != len(expected) {
 		t.Fatalf("expected %d tokens, got %d", len(expected), len(tokens))
@@ -41,8 +40,8 @@ func TestKeywords(t *testing.T) {
 }
 
 func TestOperators(t *testing.T) {
-	input := `+ - * / % = == != < > <= >= && || ! |=| ~> .. =>`
-	l := lexer.New(input, "test.nyan")
+	input := `+ - * / % = == != < > <= >= && || ! |> ~> .. =>`
+	l := lexer.New(input, "test.wsk")
 	tokens := collect(l)
 	expected := []struct {
 		typ token.TokenType
@@ -53,7 +52,7 @@ func TestOperators(t *testing.T) {
 		{token.EQ, "=="}, {token.NEQ, "!="}, {token.LT, "<"},
 		{token.GT, ">"}, {token.LTE, "<="}, {token.GTE, ">="},
 		{token.AND, "&&"}, {token.OR, "||"}, {token.NOT, "!"},
-		{token.PIPE, "|=|"}, {token.TILDEARROW, "~>"},
+		{token.PIPE, "|>"}, {token.TILDEARROW, "~>"},
 		{token.DOTDOT, ".."}, {token.ARROW, "=>"}, {token.EOF, ""},
 	}
 	if len(tokens) != len(expected) {
@@ -68,7 +67,7 @@ func TestOperators(t *testing.T) {
 
 func TestLiterals(t *testing.T) {
 	input := `42 3.14 "hello world" myVar _under`
-	l := lexer.New(input, "test.nyan")
+	l := lexer.New(input, "test.wsk")
 	tokens := collect(l)
 	tests := []struct {
 		typ token.TokenType
@@ -92,13 +91,13 @@ func TestLiterals(t *testing.T) {
 }
 
 func TestHelloWorld(t *testing.T) {
-	input := `nyan name = "Nyantyu"
-nya(name)`
-	l := lexer.New(input, "hello.nyan")
+	input := `name := "Whisker"
+print(name)`
+	l := lexer.New(input, "hello.wsk")
 	tokens := collect(l)
 	expected := []token.TokenType{
-		token.LET, token.IDENT, token.ASSIGN, token.STRING, token.NEWLINE,
-		token.PRINT, token.LPAREN, token.IDENT, token.RPAREN, token.EOF,
+		token.IDENT, token.DEFINE, token.STRING, token.NEWLINE,
+		token.IDENT, token.LPAREN, token.IDENT, token.RPAREN, token.EOF,
 	}
 	if len(tokens) != len(expected) {
 		t.Fatalf("expected %d tokens, got %d", len(expected), len(tokens))
@@ -111,8 +110,8 @@ nya(name)`
 }
 
 func TestDotToken(t *testing.T) {
-	input := `file.snoop`
-	l := lexer.New(input, "test.nyan")
+	input := `file.read`
+	l := lexer.New(input, "test.wsk")
 	tokens := collect(l)
 	expected := []struct {
 		typ token.TokenType
@@ -120,7 +119,7 @@ func TestDotToken(t *testing.T) {
 	}{
 		{token.IDENT, "file"},
 		{token.DOT, "."},
-		{token.IDENT, "snoop"},
+		{token.IDENT, "read"},
 		{token.EOF, ""},
 	}
 	if len(tokens) != len(expected) {
@@ -135,7 +134,7 @@ func TestDotToken(t *testing.T) {
 
 func TestDotDotStillWorks(t *testing.T) {
 	input := `1..10`
-	l := lexer.New(input, "test.nyan")
+	l := lexer.New(input, "test.wsk")
 	tokens := collect(l)
 	expected := []struct {
 		typ token.TokenType
@@ -158,7 +157,7 @@ func TestDotDotStillWorks(t *testing.T) {
 
 func TestColonToken(t *testing.T) {
 	input := `{"key": 42}`
-	l := lexer.New(input, "test.nyan")
+	l := lexer.New(input, "test.wsk")
 	tokens := collect(l)
 	expected := []struct {
 		typ token.TokenType
@@ -182,12 +181,12 @@ func TestColonToken(t *testing.T) {
 }
 
 func TestComments(t *testing.T) {
-	input := `# line comment
-nyan x = 1
--~ block
-comment ~-
-nyan y = 2`
-	l := lexer.New(input, "test.nyan")
+	input := `// line comment
+let x = 1
+/* block
+comment */
+let y = 2`
+	l := lexer.New(input, "test.wsk")
 	var nonComment []token.Token
 	for tok := range l.Tokens() {
 		if tok.Type != token.COMMENT {
@@ -211,9 +210,9 @@ nyan y = 2`
 	}
 }
 
-func TestMeowLexesNyanAsLetAndLetAsAName(t *testing.T) {
+func TestWhiskerLexesLetAsAKeywordAndNyanAsAName(t *testing.T) {
 	var got []token.TokenType
-	for tok := range lexer.New("nyan let", "t.nyan").Tokens() {
+	for tok := range lexer.New("let nyan", "t.wsk").Tokens() {
 		got = append(got, tok.Type)
 	}
 	want := []token.TokenType{token.LET, token.IDENT, token.EOF}

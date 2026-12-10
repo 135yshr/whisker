@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -30,14 +29,13 @@ func BenchmarkIntOnly(b *testing.B) {
 	if len(errs) > 0 {
 		b.Fatal(errs)
 	}
-	ti, cerrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, cerrs := checker.New().Check(prog)
 	if len(cerrs) > 0 {
 		b.Fatal(cerrs)
 	}
 	for b.Loop() {
 		in := New(io.Discard)
 		in.SetTypeInfo(ti)
-		in.SetDialect(dialect.Whisker)
 		if err := in.RunSafe(prog); err != nil {
 			b.Fatal(err)
 		}

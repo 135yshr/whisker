@@ -25,20 +25,19 @@ import (
 	"github.com/135yshr/whisker/pkg/desugar"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/token"
 )
 
 // Parse reads a Whisker source file into the shared AST.
-func Parse(source, filename string) (*ast.Program, []*parser.ParseError) {
+func Parse(source, filename string) (*ast.Program, []*ParseError) {
 	return ParseIn(dialect.Whisker, source, filename)
 }
 
 // ParseIn is Parse with the dialect's tables given. The formatter alone passes
 // dialect.Whisker.WithReturn(), to read the return statements of an old source
 // it is migrating; every other reader uses Parse, which refuses them.
-func ParseIn(d *dialect.Dialect, source, filename string) (*ast.Program, []*parser.ParseError) {
+func ParseIn(d *dialect.Dialect, source, filename string) (*ast.Program, []*ParseError) {
 	return New(lexer.NewWithDialect(source, filename, d).Tokens()).Parse()
 }
 
@@ -47,9 +46,9 @@ type Parser struct {
 	toks []token.Token
 	i    int
 	cur  token.Token
-	errs []*parser.ParseError
+	errs []*ParseError
 	// nesting counts the expressions and blocks being read, one inside another.
-	nesting parser.Nesting
+	nesting Nesting
 
 	// scopes holds, innermost last, the names bound in each enclosing scope.
 	// Only one question is asked of it: whether a predeclared constant has
@@ -187,7 +186,7 @@ func (p *Parser) curWord(word string) bool {
 }
 
 func (p *Parser) errorf(pos token.Position, format string, args ...any) {
-	p.errs = append(p.errs, &parser.ParseError{Pos: pos, Message: fmt.Sprintf(format, args...)})
+	p.errs = append(p.errs, &ParseError{Pos: pos, Message: fmt.Sprintf(format, args...)})
 }
 
 func name(t token.TokenType) string {
@@ -253,9 +252,9 @@ func (p *Parser) boundFrom(name string, depth int) bool {
 // --- program and statements ---
 
 // Parse parses the token stream into a Program.
-func (p *Parser) Parse() (prog *ast.Program, errs []*parser.ParseError) {
+func (p *Parser) Parse() (prog *ast.Program, errs []*ParseError) {
 	defer func() {
-		if parser.RecoverNesting(recover()) {
+		if RecoverNesting(recover()) {
 			prog, errs = nil, p.errs
 		}
 	}()
@@ -313,7 +312,7 @@ func (p *Parser) parseStmtBody() ast.Stmt {
 	case token.IDENT:
 		if p.curWord("pure") && p.peek().Type == token.FUNC {
 			tok := p.advance()
-			p.errorf(tok.Pos, "%s", parser.RetiredPureMessage(tok.Literal, "effect"))
+			p.errorf(tok.Pos, "%s", RetiredPureMessage(tok.Literal, "effect"))
 			return p.parseFuncStmt()
 		}
 		if p.atEffectMarker() {
@@ -604,7 +603,7 @@ func (p *Parser) atMethodDeclAt(off int) bool {
 // is left out.
 func (p *Parser) parseMethodDecl() ast.Stmt {
 	tok := p.advance() // fn
-	p.errorf(tok.Pos, "%s", parser.RetiredMethodMessage("fn area(s Shape) Float", dialect.Whisker.Pipe))
+	p.errorf(tok.Pos, "%s", RetiredMethodMessage("fn area(s Shape) Float", dialect.Whisker.Pipe))
 	p.expect(token.LPAREN)
 	recvName := p.expect(token.IDENT)
 	p.expect(token.IDENT)
@@ -797,14 +796,14 @@ func (p *Parser) skipRetiredReturnValue() {
 func (p *Parser) parseRetiredStmt() ast.Stmt {
 	tok := p.advance()
 	if tok.Literal == dialect.Whisker.ReturnWord {
-		p.errorf(tok.Pos, "%s", parser.RetiredReturnMessage(tok.Literal, "if/else", "match", "whisker fmt"))
+		p.errorf(tok.Pos, "%s", RetiredReturnMessage(tok.Literal, "if/else", "match", "whisker fmt"))
 		// Read the returned expression, a lambda's braces included, so that
 		// the one message is the only one.
 		p.skipRetiredReturnValue()
 		p.consumeTerminator()
 		return nil
 	}
-	p.errorf(tok.Pos, "%s", parser.RetiredMessage(tok.Literal, "map, filter, fold, each"))
+	p.errorf(tok.Pos, "%s", RetiredMessage(tok.Literal, "map, filter, fold, each"))
 	depth := 0
 	for p.cur.Type != token.EOF {
 		switch p.cur.Type {
@@ -904,7 +903,7 @@ func (p *Parser) parseTypeDecl() ast.Stmt {
 		return stmt
 	case p.curWord("interface") && p.peekPastNewlines(1) == token.LBRACE:
 		p.advance()
-		p.errorf(tok.Pos, "%s", parser.RetiredInterfaceMessage("fn(T) R"))
+		p.errorf(tok.Pos, "%s", RetiredInterfaceMessage("fn(T) R"))
 		p.skipBraces()
 		return nil
 	default:
@@ -1152,7 +1151,7 @@ func (p *Parser) parseType() ast.TypeExpr {
 	if p.cur.Type == token.STAR {
 		// Said once, then the type after the * is read as if it stood alone, so
 		// the rest of the declaration is still checked.
-		p.errorf(p.cur.Pos, "%s", parser.PointerTypeGone)
+		p.errorf(p.cur.Pos, "%s", PointerTypeGone)
 		p.advance()
 		return p.parseType()
 	}
@@ -1532,7 +1531,7 @@ func (p *Parser) parsePrefix() ast.Expr {
 			// A return written as a value, as in a match arm: the same message
 			// as for the statement.
 			tok := p.advance()
-			p.errorf(tok.Pos, "%s", parser.RetiredReturnMessage(tok.Literal, "if/else", "match", "whisker fmt"))
+			p.errorf(tok.Pos, "%s", RetiredReturnMessage(tok.Literal, "if/else", "match", "whisker fmt"))
 			p.skipRetiredReturnValue()
 			return &ast.UnitLit{Token: tok}
 		}
@@ -1559,7 +1558,7 @@ func (p *Parser) parseName() ast.Expr {
 		case "false":
 			return &ast.BoolLit{Token: tok, Value: false}
 		default:
-			p.errorf(tok.Pos, "%s", parser.RetiredNilMessage(tok.Literal, "None", "()", "an Option"))
+			p.errorf(tok.Pos, "%s", RetiredNilMessage(tok.Literal, "None", "()", "an Option"))
 			return &ast.UnitLit{Token: tok}
 		}
 	}
@@ -1945,7 +1944,7 @@ func (p *Parser) parseTuplePattern() ast.Pattern {
 	}
 	p.expect(token.RPAREN)
 	if len(tp.Elems) < 2 {
-		p.errorf(open.Pos, "%s", parser.TuplePatternSize)
+		p.errorf(open.Pos, "%s", TuplePatternSize)
 	}
 	return tp
 }

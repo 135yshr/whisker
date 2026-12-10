@@ -75,10 +75,10 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(files) == 0 {
 		if allowEmpty {
-			fmt.Fprintln(stdout, say("No .nyan files found; nothing to check, nya~"))
+			fmt.Fprintln(stdout, say("No .wsk files found; nothing to check, nya~"))
 			return 0
 		}
-		fmt.Fprintln(stderr, say("Hiss! No .nyan files found, nya~"))
+		fmt.Fprintln(stderr, say("Hiss! No .wsk files found, nya~"))
 		sayf(stderr, "Hiss! check refused this change, nya~\n")
 		return 1
 	}

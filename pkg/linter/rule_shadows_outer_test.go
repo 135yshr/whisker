@@ -107,20 +107,3 @@ func TestAColonEqualsInALambdaHidingTheFunctionsNameIsReported(t *testing.T) {
 		t.Fatalf("expected one diagnostic, got %d: %v", len(diags), diags)
 	}
 }
-
-// A linter made without a dialect, as Meow's was, has no := to hide a name
-// with, so it has no such rule.
-func TestALinterWithoutADialectHasNoShadowsOuterRule(t *testing.T) {
-	diags := only(lintAll(t, `fn f(n Int) Int {
-  total := 0
-  if n > 0 {
-    total := n
-    print(total)
-  }
-  total
-}
-print(f(1))`), "shadows-outer")
-	if len(diags) != 0 {
-		t.Errorf("expected nothing, got %v", diags)
-	}
-}

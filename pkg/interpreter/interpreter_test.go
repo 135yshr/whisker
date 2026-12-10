@@ -8,7 +8,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -30,14 +29,13 @@ func run(t *testing.T, source string) string {
 func runErr(t *testing.T, source string) (string, error) {
 	t.Helper()
 	prog := parseForTest(t, source)
-	ti, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, checkErrs := checker.New().Check(prog)
 	if len(checkErrs) > 0 {
 		t.Fatalf("checker errors: %v", checkErrs)
 	}
 	var buf bytes.Buffer
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(dialect.Whisker)
 	err := interp.RunSafe(prog)
 	return buf.String(), err
 }
@@ -48,12 +46,11 @@ func runError(t *testing.T, source string) string {
 	t.Helper()
 	prog := parseForTest(t, source)
 	// Checker errors intentionally ignored — some error tests may have type issues
-	ti, _ := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, _ := checker.New().Check(prog)
 
 	var buf bytes.Buffer
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(dialect.Whisker)
 	err := interp.RunSafe(prog)
 	if err == nil {
 		t.Fatal("expected error but got none")
@@ -470,12 +467,11 @@ fn loop() {
 }
 loop()
 `)
-	ti, _ := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, _ := checker.New().Check(prog)
 
 	var buf bytes.Buffer
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(dialect.Whisker)
 	interp.SetStepLimit(1000)
 	err := interp.RunSafe(prog)
 	if err == nil {
@@ -1025,13 +1021,12 @@ func runExpectingFailure(t *testing.T, source string) error {
 	t.Helper()
 	var buf bytes.Buffer
 	prog := parseForTest(t, source)
-	ti, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, errs := checker.New().Check(prog)
 	if len(errs) > 0 {
 		t.Fatalf("checker errors: %v", errs)
 	}
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(dialect.Whisker)
 	err := interp.RunSafe(prog)
 	if err == nil {
 		t.Fatal("expected the program to fail")
@@ -1045,14 +1040,13 @@ func runExpectingFailure(t *testing.T, source string) error {
 func interpFor(t *testing.T, source string) (*Interpreter, *bytes.Buffer, *ast.Program) {
 	t.Helper()
 	prog := parseForTest(t, source)
-	ti, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, errs := checker.New().Check(prog)
 	if len(errs) > 0 {
 		t.Fatalf("checker errors: %v", errs)
 	}
 	var buf bytes.Buffer
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(dialect.Whisker)
 	return interp, &buf, prog
 }
 
@@ -1561,7 +1555,7 @@ print(f())
 func TestABuiltinCalledWithTheWrongNumberOfArgumentsIsRefusedBeforeRunning(t *testing.T) {
 	prog := parseForTest(t, `print(lower())`)
 
-	_, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	_, checkErrs := checker.New().Check(prog)
 	if len(checkErrs) != 1 {
 		t.Fatalf("expected one checker error, got %d: %v", len(checkErrs), checkErrs)
 	}
@@ -1591,14 +1585,13 @@ fn count(n Int, acc Int) Int {
 }
 print(count(1000000, 0))
 `)
-	ti, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, checkErrs := checker.New().Check(prog)
 	if len(checkErrs) > 0 {
 		t.Fatalf("checker errors: %v", checkErrs)
 	}
 	var buf bytes.Buffer
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(dialect.Whisker)
 	interp.SetStepLimit(100_000_000)
 	if err := interp.RunSafe(prog); err != nil {
 		t.Fatalf("runtime error: %v", err)
@@ -1621,14 +1614,13 @@ fn count(n Int, acc Int) Int {
 }
 print(count(1000000, 0))
 `)
-	ti, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, checkErrs := checker.New().Check(prog)
 	if len(checkErrs) > 0 {
 		t.Fatalf("checker errors: %v", checkErrs)
 	}
 	var buf bytes.Buffer
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(dialect.Whisker)
 	interp.SetStepLimit(100_000_000)
 	if err := interp.RunSafe(prog); err != nil {
 		t.Fatalf("runtime error: %v", err)
@@ -1653,14 +1645,13 @@ fn count(n Int, acc Int) Result[Int, String] {
 }
 print(count(1000000, 0))
 `)
-	ti, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, checkErrs := checker.New().Check(prog)
 	if len(checkErrs) > 0 {
 		t.Fatalf("checker errors: %v", checkErrs)
 	}
 	var buf bytes.Buffer
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(dialect.Whisker)
 	interp.SetStepLimit(100_000_000)
 	if err := interp.RunSafe(prog); err != nil {
 		t.Fatalf("runtime error: %v", err)

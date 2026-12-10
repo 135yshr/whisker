@@ -11,7 +11,7 @@ import (
 // breaks is a function that breaks fn's beg, as a generated contract check does.
 func breaks(fn, clause string, kv ...any) *meowrt.Func {
 	return meowrt.NewFunc(fn, func(...meowrt.Value) meowrt.Value {
-		meowrt.Violated(meowrt.KindBeg, fn, clause, "t.nyan:1:1", kv...)
+		meowrt.Violated(meowrt.KindBeg, fn, clause, "t.wsk:1:1", kv...)
 		return meowrt.NewUnit()
 	})
 }
@@ -62,7 +62,7 @@ func TestRunReportsAViolationAsAFailureAndGoesOn(t *testing.T) {
 
 	got := out.String()
 	for _, want := range []string{
-		"FAIL: test_a - t.nyan:1:1: Yowl! clamp's beg was ignored: lo <= hi, nya~\n      lo = 5\n",
+		"FAIL: test_a - t.wsk:1:1: Yowl! clamp's beg was ignored: lo <= hi, nya~\n      lo = 5\n",
 		"PASS: test_b",
 		"1 passed, 1 failed",
 	} {
@@ -99,7 +99,7 @@ func TestContractPropFalsifiedByABrokenEnsures(t *testing.T) {
 	meowtest.ContractProp("g", []string{"x"}, []string{"int"}, func(args ...meowrt.Value) meowrt.Value {
 		n, _ := meowrt.TryAsInt(args[0])
 		if n >= 10 {
-			meowrt.Violated(meowrt.KindVow, "g", "prey < 10", "t.nyan:1:1", "prey", args[0])
+			meowrt.Violated(meowrt.KindVow, "g", "prey < 10", "t.wsk:1:1", "prey", args[0])
 		}
 		return args[0]
 	})
@@ -117,7 +117,7 @@ func TestContractPropDoesNotDropAnotherFunctionsBeg(t *testing.T) {
 	out, _ := setup(t)
 	t.Setenv(meowtest.EnvPropSeed, "7")
 	meowtest.ContractProp("f", []string{"x"}, []string{"int"}, func(args ...meowrt.Value) meowrt.Value {
-		meowrt.Violated(meowrt.KindBeg, "helper", "x > 0", "t.nyan:2:2", "x", args[0])
+		meowrt.Violated(meowrt.KindBeg, "helper", "x > 0", "t.wsk:2:2", "x", args[0])
 		return args[0]
 	})
 	if got := out.String(); !strings.Contains(got, "FAIL: contract of f") {

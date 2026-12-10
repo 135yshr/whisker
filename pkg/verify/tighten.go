@@ -30,19 +30,15 @@ import (
 // what the translator reads the types of literals from.
 func Tightens(oldProg *ast.Program, oldInfo *checker.TypeInfo, oldFn *ast.FuncStmt,
 	newProg *ast.Program, newInfo *checker.TypeInfo, newFn *ast.FuncStmt,
-	z3 string, timeout time.Duration, opts ...Option) bool {
-	var o options
-	for _, opt := range opts {
-		opt(&o)
-	}
+	z3 string, timeout time.Duration) bool {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	ot, oreq, oens, err := contractOf(oldProg, oldInfo, oldFn, o)
+	ot, oreq, oens, err := contractOf(oldProg, oldInfo, oldFn)
 	if err != nil {
 		return false
 	}
-	nt, nreq, nens, err := contractOf(newProg, newInfo, newFn, o)
+	nt, nreq, nens, err := contractOf(newProg, newInfo, newFn)
 	if err != nil {
 		return false
 	}
@@ -70,7 +66,7 @@ func Tightens(oldProg *ast.Program, oldInfo *checker.TypeInfo, oldFn *ast.FuncSt
 // returned value that is any value of the result's sort. It refuses a clause
 // that adds an obligation, a definition or a callee's contract, since the
 // implication is asked of the clauses as written and nothing else.
-func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, o options) (t *translator, req, ens string, err error) {
+func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (t *translator, req, ens string, err error) {
 	if fn.Effect {
 		return nil, "", "", unsup("it has side effects")
 	}
@@ -79,10 +75,9 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, o o
 	}
 	t = &translator{
 		measure:  -1,
-		dialect:  o.dialect,
 		prog:     map[string]*ast.FuncStmt{},
 		info:     info,
-		sorts:    newSortReader(o.dialect, info),
+		sorts:    newSortReader(info),
 		fn:       fn,
 		pc:       "true",
 		assume:   -1,

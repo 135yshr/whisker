@@ -1,4 +1,4 @@
-package parser
+package whisker
 
 import (
 	"fmt"
@@ -45,7 +45,7 @@ func RetiredNilMessage(word, none, unit, option string) string {
 // names of what to iterate with, in the dialect's own spelling.
 func RetiredMessage(word, builtins string) string {
 	switch word {
-	case "bolt", "slink", "break", "continue":
+	case "break", "continue":
 		return fmt.Sprintf("%s was removed along with loops; iterate with %s or recursion", word, builtins)
 	}
 	return fmt.Sprintf("%s loops were removed; iterate with %s or recursion", word, builtins)
@@ -76,7 +76,7 @@ func RetiredReturnMessage(word, ifElse, match, fmtCmd string) string {
 }
 
 // MaxNesting is how many expressions and blocks may be written one inside
-// another. Both parsers refuse more, as a parse error at the place it passes.
+// another. The parser refuses more, as a parse error at the place it passes.
 const MaxNesting = 1000
 
 // Nesting counts the expressions and blocks a parser is reading one inside
@@ -135,3 +135,13 @@ func RecoverNesting(r any) bool {
 	}
 	panic(r)
 }
+
+// TuplePatternSize is the error for a tuple, or a tuple pattern, of fewer than
+// two elements: () is unit and (a) is only grouping, so there is no tuple of
+// none or of one.
+const TuplePatternSize = "a tuple has two or more elements: () is unit and (a) is only grouping"
+
+// PointerTypeGone is said of a type written with a leading *. A Go pointer to
+// a number or text reaches a program as a value of its own, which the program
+// never writes the type of.
+const PointerTypeGone = "a pointer type cannot be written: a Go pointer is a value, and what it points at is taken out with .deref()"

@@ -2,8 +2,6 @@ package formatter
 
 import (
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // An update and a composition are written back as they were read, and a second
@@ -11,27 +9,26 @@ import (
 func TestFormatUpdateAndCompose(t *testing.T) {
 	cases := []struct {
 		name  string
-		d     *dialect.Dialect
 		input string
 		want  string
 	}{
-		{"whisker update", dialect.Whisker,
+		{"whisker update",
 			"u2 := {u|age:21}\nu3 := {   u | age: u.age+1,name:\"mike\" }\n",
 			"u2 := {u | age: 21}\nu3 := {u | age: u.age + 1, name: \"mike\"}\n"},
-		{"whisker update, and its field is not a result kind", dialect.Whisker,
+		{"whisker update, and its field is not a result kind",
 			"u2 := {u | age: 21}\n",
 			"u2 := {u | age: 21}\n"},
-		{"whisker compose", dialect.Whisker,
+		{"whisker compose",
 			"h := inc>>dbl\nk := inc<<dbl\n",
 			"h := inc >> dbl\nk := inc << dbl\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := plainIn(tc.d, tc.input, "x")
+			got := plain(tc.input, "x")
 			if got != tc.want {
 				t.Errorf("got:\n%q\nwant:\n%q", got, tc.want)
 			}
-			if again := plainIn(tc.d, got, "x"); again != got {
+			if again := plain(got, "x"); again != got {
 				t.Errorf("not idempotent:\n%q\n%q", got, again)
 			}
 		})

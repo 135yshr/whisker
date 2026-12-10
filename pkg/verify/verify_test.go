@@ -11,7 +11,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -22,12 +21,11 @@ var update = flag.Bool("update", false, "update golden files")
 // of its functions.
 func translate(t *testing.T, src, fn string) (*verify.Verification, error) {
 	t.Helper()
-	d := dialect.Whisker
 	prog, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
 	}
-	info, cerrs := checker.NewWithDialect(d).Check(prog)
+	info, cerrs := checker.New().Check(prog)
 	if len(cerrs) > 0 {
 		t.Fatalf("check: %v", cerrs)
 	}

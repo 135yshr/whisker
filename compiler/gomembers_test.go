@@ -3,14 +3,11 @@ package compiler_test
 import (
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 func compileToGo(t *testing.T, src string) (string, error) {
 	t.Helper()
 	c := whiskerCompiler()
-	c.SetDialect(dialect.Whisker)
 	return c.CompileToGo(src, "t.wsk")
 }
 
@@ -51,7 +48,6 @@ func TestCompileToGoRefusesAMemberThePackageLacks(t *testing.T) {
 // Starts Green: the test and fuzz entry points read the package as well.
 func TestCompileTestAndFuzzReadTheStandardLibrary(t *testing.T) {
 	c := whiskerCompiler()
-	c.SetDialect(dialect.Whisker)
 	out, err := c.CompileTestToGo("import go \"time\"\n\nlayout := test(\"layout\", fn() {\n  assertEq(time.rfc3339, \"2006-01-02T15:04:05Z07:00\")\n})\n", "t_test.wsk")
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +57,6 @@ func TestCompileTestAndFuzzReadTheStandardLibrary(t *testing.T) {
 	}
 
 	f := whiskerCompiler()
-	f.SetDialect(dialect.Whisker)
 	helpers, tests, _, err := f.CompileFuzzToGo("import go \"time\"\n\nfn fuzzA(x Int) {\n  assertEq(time.rfc3339, x)\n}\n", "t.wsk")
 	if err != nil {
 		t.Fatal(err)

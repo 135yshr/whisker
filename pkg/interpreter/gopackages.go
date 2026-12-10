@@ -55,13 +55,9 @@ func (interp *Interpreter) availablePackages() string {
 	return "The Go packages the playground can call: " + strings.Join(paths, ", ")
 }
 
-// cliHint says how to run the program with every Go package, in the program's
-// own dialect.
+// cliHint says how to run the program with every Go package.
 func (interp *Interpreter) cliHint() string {
-	d := interp.dialect
-	if d == nil {
-		d = dialect.Meow
-	}
+	d := dialect.Whisker
 	return fmt.Sprintf("To use any Go package, run the program with the command line: %s run file%s", d.Name, d.Ext)
 }
 

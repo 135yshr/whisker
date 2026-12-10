@@ -10,7 +10,7 @@ import (
 	"github.com/135yshr/whisker/pkg/token"
 )
 
-// Lexer tokenizes source code of one dialect.
+// Lexer tokenizes Whisker source code.
 type Lexer struct {
 	input   string
 	file    string
@@ -20,13 +20,15 @@ type Lexer struct {
 	dialect *dialect.Dialect
 }
 
-// New creates a new Lexer for meow source.
+// New creates a new Lexer for Whisker source.
 func New(input, file string) *Lexer {
-	return NewWithDialect(input, file, dialect.Meow)
+	return NewWithDialect(input, file, dialect.Whisker)
 }
 
-// NewWithDialect creates a new Lexer that reads the source as the given
-// dialect: its keywords, its comments and its pipe.
+// NewWithDialect creates a new Lexer that reads the source with the given
+// tables: its keywords, its comments and its pipe. The formatter passes
+// dialect.Whisker.WithReturn() to read the return statements of an old source;
+// every other reader uses New.
 func NewWithDialect(input, file string, d *dialect.Dialect) *Lexer {
 	// A byte order mark is how some editors mark a UTF-8 file; it is not source.
 	input = strings.TrimPrefix(input, "\uFEFF")

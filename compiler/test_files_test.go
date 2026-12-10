@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 func writeFiles(t *testing.T, files map[string]string) string {
@@ -90,7 +89,6 @@ func TestFuzzRefusesUnfuzzableParameter(t *testing.T) {
 
 func whiskerCompiler() *compiler.Compiler {
 	c := compiler.New(nil)
-	c.SetDialect(dialect.Whisker)
 	return c
 }
 

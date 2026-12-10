@@ -85,11 +85,8 @@ func (c *Checker) effectFn() string { return c.effectWord() + " " + c.term("meow
 // test runner calls: a test, a property, a fuzz target or an example. They
 // have effects without being marked.
 func (c *Checker) isEffectName(name string) bool {
-	d := dialect.Meow
-	if c.dialect != nil {
-		d = c.dialect
-	}
-	for _, prefix := range []string{d.Prefixes.Test, d.Prefixes.Prop, d.Prefixes.Fuzz, d.Prefixes.Output} {
+	p := dialect.Whisker.Prefixes
+	for _, prefix := range []string{p.Test, p.Prop, p.Fuzz, p.Output} {
 		if prefix != "" && dialect.HasPrefix(name, prefix) {
 			return true
 		}
@@ -148,10 +145,8 @@ func (c *Checker) noteCallEffects(e *ast.CallExpr, ft types.FuncType, calleeName
 // decodeWord is how the dialect writes the builtin that reads a value of no
 // known type with a decoder: taste, or decode.
 func (c *Checker) decodeWord() string {
-	if c.dialect != nil {
-		if name, ok := c.dialect.BuiltinName("taste"); ok {
-			return name
-		}
+	if name, ok := dialect.Whisker.BuiltinName("taste"); ok {
+		return name
 	}
 	return "taste"
 }
@@ -194,7 +189,7 @@ func (c *Checker) isUnknownValue(arg ast.Expr) bool {
 // argText is how a message names an argument: as it is written, or "the
 // value" for one too large to write out (an if, a match, a block).
 func (c *Checker) argText(arg ast.Expr) string {
-	s := ast.ExprStringIn(arg, c.dialect)
+	s := ast.ExprStringSpelled(arg)
 	if strings.Contains(s, "…") {
 		return "the value"
 	}
@@ -303,14 +298,14 @@ func (c *Checker) noteBareCall(e ast.Expr, t types.Type) {
 		if name, ok := c.effectfulMember(r); ok {
 			c.noteEffect(r.Token.Pos, fmt.Sprintf("call %s, which has side effects", name))
 		} else if _, ok := goOwnerOf(c.typeOf(r.Object)); ok {
-			c.noteGoMethodCall(r.Token.Pos, ast.ExprStringIn(r, c.dialect))
+			c.noteGoMethodCall(r.Token.Pos, ast.ExprStringSpelled(r))
 		} else if t != nil && types.IsAny(types.Unwrap(t)) {
-			c.noteUnknownCall(r.Token.Pos, ast.ExprStringIn(r, c.dialect))
+			c.noteUnknownCall(r.Token.Pos, ast.ExprStringSpelled(r))
 		}
 	case *ast.CallExpr:
 	default:
 		if t != nil && types.IsAny(types.Unwrap(t)) {
-			c.noteUnknownCall(e.Pos(), ast.ExprStringIn(e, c.dialect))
+			c.noteUnknownCall(e.Pos(), ast.ExprStringSpelled(e))
 		}
 	}
 }
@@ -377,10 +372,8 @@ func (c *Checker) checkParMapArg(e *ast.CallExpr, canon, written string) {
 	}
 	fn := args[len(args)-1]
 	mapWord := "lick"
-	if c.dialect != nil {
-		if name, ok := c.dialect.BuiltinName("lick"); ok {
-			mapWord = name
-		}
+	if name, ok := dialect.Whisker.BuiltinName("lick"); ok {
+		mapWord = name
 	}
 	if reason, ok := c.isEffectValue(fn); ok {
 		what := c.argText(fn) + " has side effects"

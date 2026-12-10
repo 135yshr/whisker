@@ -105,13 +105,10 @@ func (v variantSort) field(name string) (fieldSort, bool) {
 }
 
 // shown is a name as a counterexample writes it: the shared words of the
-// predeclared types in the dialect's own (nil is meow).
-func shown(d *dialect.Dialect, name string) string {
+// predeclared types in Whisker's own.
+func shown(name string) string {
 	if word, ok := strings.CutPrefix(name, prelude.Prefix); ok && prelude.IsInternal(name) {
-		if d == nil {
-			d = dialect.Meow
-		}
-		return d.Term(word)
+		return dialect.Whisker.Term(word)
 	}
 	return name
 }
@@ -119,7 +116,7 @@ func shown(d *dialect.Dialect, name string) string {
 // data is the sort of a struct or a sum type, with the sorts of every field.
 // path holds the datatypes being read, to refuse one that contains itself.
 func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
-	d, info := r.d, r.info
+	info := r.info
 	var (
 		name   string
 		params []types.TypeVar
@@ -146,7 +143,7 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 		}
 		name, params, args = t.Name, t.Params, t.Args
 		if len(t.Variants) == 0 {
-			return sort{}, fmt.Sprintf("the type %s is not supported: it has no variants that are known", spellType(d, t))
+			return sort{}, fmt.Sprintf("the type %s is not supported: it has no variants that are known", spellType(t))
 		}
 		for _, v := range t.Variants {
 			defs = append(defs, variantSort{name: v.Name})
@@ -156,7 +153,7 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 	subst := map[int]types.Type{}
 	if len(params) > 0 {
 		if len(args) != len(params) {
-			return sort{}, fmt.Sprintf("the type %s is not supported: its type arguments are not known", spellType(d, t))
+			return sort{}, fmt.Sprintf("the type %s is not supported: its type arguments are not known", spellType(t))
 		}
 		for i, p := range params {
 			subst[p.ID] = args[i]
@@ -170,13 +167,13 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 	for _, a := range args {
 		as, why := r.of(a, path)
 		if why != "" {
-			return sort{}, fmt.Sprintf("the type %s is not supported: %s", spellType(d, t), why)
+			return sort{}, fmt.Sprintf("the type %s is not supported: %s", spellType(t), why)
 		}
 		key += "$" + as.tag()
 		same += "$" + as.same()
 	}
 	if contains(path, key) {
-		return sort{}, fmt.Sprintf("the type %s is not supported: it contains itself, and a recursive type is not something a contract can say yet", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported: it contains itself, and a recursive type is not something a contract can say yet", spellType(t))
 	}
 	// Only a datatype that was built is kept, so one that contains itself is
 	// still refused wherever it is read: it is never built.
@@ -184,9 +181,9 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 		return s, ""
 	}
 	inner := append(slices.Clone(path), key)
-	data := &dataSort{name: key, same: same, base: name, show: shown(d, name), isStruct: isStr}
+	data := &dataSort{name: key, same: same, base: name, show: shown(name), isStruct: isStr}
 	for i, def := range defs {
-		def.show = shown(d, def.name)
+		def.show = shown(def.name)
 		def.ctor = key + "." + def.name
 		for _, f := range fields[i] {
 			fs, why := r.of(types.Subst(f.Type, subst), inner)
@@ -194,7 +191,7 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 				why = "a tuple is not something a field can hold yet"
 			}
 			if why == "" && fs.isDict() {
-				why = fmt.Sprintf("a dict (%s) is not something a field can hold yet", spellType(d, types.Subst(f.Type, subst)))
+				why = fmt.Sprintf("a dict (%s) is not something a field can hold yet", spellType(types.Subst(f.Type, subst)))
 			}
 			if why == "" && fs.isFloat {
 				// The solver's = on a datatype compares its fields as bit
@@ -202,7 +199,7 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 				why = "a Float is not something a field can hold yet"
 			}
 			if why != "" {
-				return sort{}, fmt.Sprintf("the type %s is not supported: its field %s: %s", spellType(d, t), f.Name, why)
+				return sort{}, fmt.Sprintf("the type %s is not supported: its field %s: %s", spellType(t), f.Name, why)
 			}
 			def.fields = append(def.fields, fieldSort{name: f.Name, sel: def.ctor + "." + f.Name, sort: fs})
 		}

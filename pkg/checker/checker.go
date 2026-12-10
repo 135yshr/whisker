@@ -12,10 +12,10 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/builtins"
 	"github.com/135yshr/whisker/pkg/dialect"
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 // TypeInfo stores resolved type information for AST nodes.
@@ -157,9 +157,6 @@ type Checker struct {
 	// or checking a call's arguments has to know about it: `xs |=| lick(f)`
 	// reaches lick with two, and `"x" |=| f(2)` hands f "x" before 2.
 	pipedInto map[*ast.CallExpr]ast.Expr
-	// dialect is the dialect the program is written in; nil is meow, whose
-	// builtin names are the canonical ones.
-	dialect *dialect.Dialect
 	// goPackages answers for the Go packages the program imports with `nab go`;
 	// nil when the checker was given none, in which case whatever comes from Go
 	// is dynamic.
@@ -221,16 +218,13 @@ func (c *Checker) lazily(check func() types.Type) types.Type {
 	return check()
 }
 
-// NewWithDialect creates a checker for a program written in the given dialect.
-// The dialect decides which names reach which builtin: Whisker's `print` is
-// meow's `nya`. Every name that reaches a builtin is rewritten to the
-// builtin's canonical name once the program is checked, so codegen and the
-// interpreter see canonical names whatever the dialect.
-func NewWithDialect(d *dialect.Dialect, opts ...Option) *Checker {
-	c := New()
-	if d != dialect.Meow {
-		c.dialect = d
-	}
+// New creates a checker for a Whisker program. Whisker's table decides which
+// names reach which builtin: `print` is the builtin canonically called nya.
+// Every name that reaches a builtin is rewritten to the builtin's canonical
+// name once the program is checked, so codegen and the interpreter see
+// canonical names.
+func New(opts ...Option) *Checker {
+	c := newChecker()
 	for _, opt := range opts {
 		opt(c)
 	}
@@ -267,10 +261,7 @@ func (c *Checker) GoPackages() types.GoPackages { return c.goPackages }
 // builtinOf answers which builtin a name, as the program writes it, reaches
 // when nothing has taken it over — by the builtin's canonical name.
 func (c *Checker) builtinOf(name string) (string, bool) {
-	if c.dialect == nil {
-		return name, builtins.Known(name)
-	}
-	return c.dialect.Builtin(name)
+	return dialect.Whisker.Builtin(name)
 }
 
 // canon is the canonical name of the builtin a name reaches, or "".
@@ -285,9 +276,7 @@ func (c *Checker) canon(name string) string {
 // noteBuiltin records an identifier that reaches a builtin, to be rewritten to
 // the builtin's canonical name once checking is done.
 func (c *Checker) noteBuiltin(ident *ast.Ident) {
-	if c.dialect != nil {
-		c.builtinIdents[ident] = true
-	}
+	c.builtinIdents[ident] = true
 }
 
 // canonicalizeBuiltins rewrites every identifier that reached a builtin to the
@@ -303,11 +292,7 @@ func (c *Checker) canonicalizeBuiltins() {
 // term is the program's dialect's word for what meow calls word, for an error
 // message: Whisker's for sniff is if.
 func (c *Checker) term(word string) string {
-	d := c.dialect
-	if d == nil {
-		d = dialect.Meow
-	}
-	return d.Term(word)
+	return dialect.Whisker.Term(word)
 }
 
 // internalRE finds the internal name of a built-in sum type or constructor
@@ -320,11 +305,7 @@ var sumWordRE = regexp.MustCompile(`\b(an? )?(Option|Result|Some|None|Ok|Err)\b`
 // Ok, Err — in the dialect's own words, the way a type is spelled by typeName.
 // It is for the fixed text of a message, never for a name the program wrote.
 func (c *Checker) say(msg string) string {
-	d := c.dialect
-	if d == nil {
-		d = dialect.Meow
-	}
-	if d.Term("Result") == "Result" {
+	if dialect.Whisker.Term("Result") == "Result" {
 		return msg
 	}
 	return sumWordRE.ReplaceAllStringFunc(msg, func(m string) string {
@@ -356,8 +337,7 @@ func (c *Checker) typeName(t types.Type) string {
 	return types.Spell(t, c.term)
 }
 
-// New creates a new Checker for a meow program.
-func New() *Checker {
+func newChecker() *Checker {
 	c := &Checker{
 		info:          NewTypeInfo(),
 		topLevelNames: make(map[string]bool),
@@ -477,7 +457,7 @@ func (c *Checker) noteCallResolution(ident *ast.Ident) {
 //
 // The wording is the one `meowrt.BuiltinFunc` uses for a builtin held as a
 // value, so a program is told the same thing wherever the count is noticed.
-// Said here it also carries a position in the .nyan file, where the CLI used
+// Said here it also carries a position in the .wsk file, where the CLI used
 // to let the Go compiler answer — `not enough arguments in call to meow.Lower`
 // naming a line of generated code — and the playground answered with a value
 // a program could read. That was the same program being a build failure on one
@@ -539,26 +519,20 @@ func (c *Checker) spelledHint(name string) string {
 	if hint := c.removedHint(name); hint != "" {
 		return c.say(hint)
 	}
-	if instead, gone := c.dialectOrMeow().Retired[name]; gone && instead != "" {
-		if c.dialect != nil && c.dialect.ShortBinding {
-			return fmt.Sprintf("; %s is not part of %s: %s", name, title(c.dialect.Name), instead)
-		}
-		return fmt.Sprintf("; %s is gone: %s", name, instead)
-	}
-	if c.dialect == nil {
-		return ""
+	if instead, gone := dialect.Whisker.Retired[name]; gone && instead != "" {
+		return fmt.Sprintf("; %s is not part of %s: %s", name, title(dialect.Whisker.Name), instead)
 	}
 	if now, ok := renamedBuiltins[name]; ok {
 		// A name meow used to spell the builtin with: Whisker's own spelling
 		// of it is what to write.
-		if spelled, ok := c.dialect.BuiltinName(now); ok && spelled != name {
+		if spelled, ok := dialect.Whisker.BuiltinName(now); ok && spelled != name {
 			return "; use " + spelled
 		}
 	}
 	if !builtins.Known(name) {
 		return ""
 	}
-	if spelled, ok := c.dialect.BuiltinName(name); ok && spelled != name {
+	if spelled, ok := dialect.Whisker.BuiltinName(name); ok && spelled != name {
 		return fmt.Sprintf("; use %s", spelled)
 	}
 	return ""
@@ -571,35 +545,26 @@ func (c *Checker) spelledHint(name string) string {
 // only for the one that did not. Empty for any other name, and for a word
 // that never was a builtin of the dialect (meow never had try).
 func (c *Checker) removedHint(name string) string {
-	whisker := c.dialect != nil && c.dialect.ShortBinding
-	if whisker {
-		if hint := removedNumericHint(name); hint != "" {
-			return hint
-		}
-	}
-	if !whisker {
-		if now, ok := renamedBuiltins[name]; ok {
-			return fmt.Sprintf("; %s is gone: it is now %s", name, now)
-		}
+	if hint := removedNumericHint(name); hint != "" {
+		return hint
 	}
 	errWord := c.term("hiss")
 	switch {
-	case whisker && name == "int":
+	case name == "int":
 		return "; int(v) is gone: write parseInt(s) to read text (a Result[Int, Error]), or truncate(x) to turn a Float into an Int"
-	case whisker && name == "float":
+	case name == "float":
 		return "; float(v) is gone: write parseFloat(s) to read text (a Result[Float, Error]), or toFloat(n) to turn an Int into a Float"
-	case whisker && name == "string":
+	case name == "string":
 		return "; string(v) is gone: write toString(v)"
-	case whisker && name == "reduce":
+	case name == "reduce":
 		return "; reduce is now fold: write fold(list, init, fn)"
-	case name == "hiss" || name == "err" && whisker:
+	case name == "hiss" || name == "err":
 		return fmt.Sprintf("; %s is gone: write Err(\"...\") with Result[T, %s], or declare your own error type", errWord, c.typeName(types.StringType{}))
-	case whisker && name == "fail":
+	case name == "fail":
 		return "; fail is gone: write `return Err(...)` with Result[T, E] to fail the function"
-	case whisker && name == "recover":
+	case name == "recover":
 		return "; recover is gone: use unwrapOr(x, fallback), or match on Ok/Err"
-	case whisker && (name == "try" || name == "is_error"),
-		!whisker && (name == "gag" || name == "is_furball"):
+	case name == "try" || name == "is_error":
 		return fmt.Sprintf("; %s is gone: a call that may fail gives a Result, so take it apart with ? or %s on Ok and Err", name, c.term("peek"))
 	}
 	return ""
@@ -625,9 +590,6 @@ var renamedBuiltins = map[string]string{
 
 // removedTypeHint is removedNumericHint for a type name, in Whisker.
 func (c *Checker) removedTypeHint(name string) string {
-	if c.dialect == nil || !c.dialect.ShortBinding {
-		return ""
-	}
 	return removedNumericHint(name)
 }
 
@@ -755,13 +717,8 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 				// A Go import path can end in something that is not a name a
 				// program can write. Rather than invent one, ask for the tag
 				// that names it.
-				if c.dialect != nil {
-					c.addError(fs.Token.Pos,
-						"Cannot tell what to call package %q, so give it a name (e.g., import name %q)", fs.Path, fs.Path)
-				} else {
-					c.addError(fs.Token.Pos,
-						"Cannot tell what to call package %q, so name it with tag", fs.Path)
-				}
+				c.addError(fs.Token.Pos,
+					"Cannot tell what to call package %q, so give it a name (e.g., import name %q)", fs.Path, fs.Path)
 				continue
 			}
 			if prevPath, exists := c.info.ImportNames[effectiveName]; exists {
@@ -876,15 +833,9 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 				continue
 			}
 			if pkgPath, exists := c.info.ImportNames[defName]; exists {
-				if c.dialect != nil {
-					c.addError(pos,
-						"'%s' shadows imported package %q; use an alias to rename the import (e.g., import %s %q)",
-						defName, pkgPath, defName[:1], pkgPath)
-				} else {
-					c.addError(pos,
-						"'%s' shadows imported package %q; use tag to rename the import (e.g., nab %q tag %s)",
-						defName, pkgPath, pkgPath, defName[:1])
-				}
+				c.addError(pos,
+					"'%s' shadows imported package %q; use an alias to rename the import (e.g., import %s %q)",
+					defName, pkgPath, defName[:1], pkgPath)
 			}
 		}
 	}
@@ -1198,11 +1149,7 @@ func (c *Checker) resolveGoType(t *ast.NamedType) types.Type {
 	}
 	path, imported := c.info.ImportNames[t.Pkg]
 	if !imported || !c.goImports[t.Pkg] {
-		goImport := "nab go"
-		if c.dialectOrMeow().ShortBinding {
-			goImport = "import go"
-		}
-		c.addError(t.Token.Pos, "%s is not a Go package imported with %s, so %s is not a type", t.Pkg, goImport, written)
+		c.addError(t.Token.Pos, "%s is not a Go package imported with import go, so %s is not a type", t.Pkg, written)
 		return types.AnyType{}
 	}
 	if len(t.Args) > 0 {
@@ -1294,27 +1241,11 @@ func (c *Checker) checkFetchStmt(s *ast.FetchStmt) {
 	if s.Go {
 		return
 	}
-	if instead, ok := c.dialectOrMeow().RetiredPackages[s.Path]; ok {
-		c.addError(s.Token.Pos, "%s", instead)
+	if instead, ok := dialect.Whisker.GoInstead[s.Path]; ok {
+		c.addError(s.Token.Pos, "%q is not a %s package; use %s", s.Path, title(dialect.Whisker.Name), instead)
 		return
 	}
-	if c.dialect == nil || c.dialect.GoInstead == nil {
-		return
-	}
-	if instead, ok := c.dialect.GoInstead[s.Path]; ok {
-		c.addError(s.Token.Pos, "%q is not a %s package; use %s", s.Path, title(c.dialect.Name), instead)
-		return
-	}
-	c.addError(s.Token.Pos, "%q is not a %s package; a Go package is imported by its path, as import go \"net/url\"", s.Path, title(c.dialect.Name))
-}
-
-// dialectOrMeow is the dialect the program is written in: meow when none was
-// set.
-func (c *Checker) dialectOrMeow() *dialect.Dialect {
-	if c.dialect == nil {
-		return dialect.Meow
-	}
-	return c.dialect
+	c.addError(s.Token.Pos, "%q is not a %s package; a Go package is imported by its path, as import go \"net/url\"", s.Path, title(dialect.Whisker.Name))
 }
 
 // title is name with its first letter capitalised: whisker is Whisker.
@@ -1336,7 +1267,7 @@ func (c *Checker) checkVarStmt(s *ast.VarStmt) {
 	if s.Name != "_" {
 		currentScope := c.scopes[len(c.scopes)-1]
 		if _, exists := currentScope[s.Name]; exists {
-			if s.Implicit && c.dialect != nil && c.dialect.ShortBinding {
+			if s.Implicit {
 				// `x = ...` after `x := ...` in the same block: there is no
 				// assignment, and a second `x :=` here is refused as well, so
 				// the way out is a new name.
@@ -1351,15 +1282,9 @@ func (c *Checker) checkVarStmt(s *ast.VarStmt) {
 			// immutable: it declares a new variable that shadows the outer one
 			// for the rest of the block, leaving the outer value untouched.
 			// Reporting it beats silently doing nothing useful.
-			if c.dialect != nil && c.dialect.ShortBinding {
-				c.addError(s.Token.Pos,
-					"Variable %s is already bound and cannot be reassigned — bindings are immutable, so use %s := ... to declare a new one",
-					s.Name, s.Name)
-			} else {
-				c.addError(s.Token.Pos,
-					"Variable %s is already bound and cannot be reassigned — bindings are immutable, so use %s %s to declare a new one",
-					s.Name, c.term("nyan"), s.Name)
-			}
+			c.addError(s.Token.Pos,
+				"Variable %s is already bound and cannot be reassigned — bindings are immutable, so use %s := ... to declare a new one",
+				s.Name, s.Name)
 		}
 	}
 
@@ -2241,7 +2166,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		}
 		objType := types.Unwrap(recv)
 		if owner, ok := goOwnerOf(objType); ok {
-			c.noteGoMethodCall(e.Token.Pos, ast.ExprStringIn(e.Fn, c.dialect))
+			c.noteGoMethodCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn))
 			return c.checkGoMethodCall(e, member, owner)
 		}
 		if gf, gname := c.goFuncOf(e); gf != nil {
@@ -2315,7 +2240,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			return types.AnyType{}
 		}
 		// A member of a value whose type is not known.
-		c.noteUnknownCall(e.Token.Pos, ast.ExprStringIn(e.Fn, c.dialect))
+		c.noteUnknownCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn))
 		return types.AnyType{}
 	}
 
@@ -2329,7 +2254,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 	}
 	if types.IsAny(types.Unwrap(fnType)) {
 		if id, isIdent := e.Fn.(*ast.Ident); !isIdent || c.bound(id.Name) {
-			c.noteUnknownCall(e.Token.Pos, ast.ExprStringIn(e.Fn, c.dialect))
+			c.noteUnknownCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn))
 		}
 	}
 	return types.AnyType{}
@@ -2490,10 +2415,7 @@ func derefNote(ts ...types.Type) string {
 // program declares: there are none, and a function that takes the value as
 // its first argument does the same.
 func (c *Checker) methodsGone() string {
-	if d := c.dialectOrMeow(); d.ShortBinding {
-		return parser.RetiredMethodMessage("fn area(s Shape) Float", d.Pipe)
-	}
-	return parser.RetiredMethodMessage("meow area(s Shape) float", dialect.Meow.Pipe)
+	return whisker.RetiredMethodMessage("fn area(s Shape) Float", dialect.Whisker.Pipe)
 }
 
 // markTailCalls records the calls of fn to itself in tail position: a body
@@ -2596,9 +2518,6 @@ func (c *Checker) enterFunc(name string, declared bool, ret types.Type) func() {
 // isTestName reports whether a function's name marks it as a test or an
 // example, in the program's dialect.
 func (c *Checker) isTestName(name string) bool {
-	d := dialect.Meow
-	if c.dialect != nil {
-		d = c.dialect
-	}
-	return dialect.HasPrefix(name, d.Prefixes.Test) || dialect.HasPrefix(name, d.Prefixes.Output)
+	p := dialect.Whisker.Prefixes
+	return dialect.HasPrefix(name, p.Test) || dialect.HasPrefix(name, p.Output)
 }
