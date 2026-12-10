@@ -30,3 +30,5 @@
   file: integers.wsk
 - name: Contracts
   file: contracts.wsk
+- name: Writing tests
+  file: testing.wsk
