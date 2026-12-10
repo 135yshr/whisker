@@ -135,7 +135,7 @@ uint_lit = digit { digit } "u" .
 An integer literal followed by `u` is a `UInt` (see [Integers](#integers)):
 `0u`, `1024u`, `18446744073709551615u`. A literal larger than
 `18446744073709551615` is a compile error. There is no negative one: `-1u` is a
-compile error, since an unsigned number has no negative. The suffix is written the same in meow.
+compile error, since an unsigned number has no negative.
 
 ### Float Literals
 
@@ -222,8 +222,7 @@ the parameters of a named function and on its result when it returns a value.
 There are no other numeric types. `int8`, `int16`, `int32`, `int64`, `uint`,
 `uint8`, `uint16`, `uint32`, `uint64`, `byte`, `rune`, `float32` and `float64`
 are not names of anything: writing one is a compile error that says to write
-`Int` or `Float`, or `UInt` for `uint`, `uint64` and `uintptr`. (`uint` is meow's
-spelling of `UInt`; Whisker's is PascalCase.)
+`Int` or `Float`, or `UInt` for `uint`, `uint64` and `uintptr`.
 
 ### Other Types
 
@@ -379,7 +378,7 @@ fn describe(r Result[Int, ParseError]) String {
 }
 ```
 
-**What reads text and the outside world.** `parseInt` and `parseFloat` give an `Option`: text either spells a number or it does not, and there is no more to say about it. A call into a Go package whose last result is an `error` gives a `Result[T, String]` that holds `err.Error()`; a function that returns only an `error` gives a `Result[Unit, String]`, and a method that returns only an `error` gives `Ok(receiver)` when it does not fail. Whisker has no `file`, `http` or `json` modules, and neither has Meow: files, HTTP and JSON are Go's, reached with `import go "os"`, `"net/http"` and `"encoding/json"` (see [Files, HTTP and JSON](stdlib.md#files-http-and-json)). A `String` goes where Go wants a `[]byte`, as its bytes, and a `[]byte` that Go hands back is the `String` it spells.
+**What reads text and the outside world.** `parseInt` and `parseFloat` give an `Option`: text either spells a number or it does not, and there is no more to say about it. A call into a Go package whose last result is an `error` gives a `Result[T, String]` that holds `err.Error()`; a function that returns only an `error` gives a `Result[Unit, String]`, and a method that returns only an `error` gives `Ok(receiver)` when it does not fail. Whisker has no `file`, `http` or `json` modules: files, HTTP and JSON are Go's, reached with `import go "os"`, `"net/http"` and `"encoding/json"` (see [Files, HTTP and JSON](stdlib.md#files-http-and-json)). A `String` goes where Go wants a `[]byte`, as its bytes, and a `[]byte` that Go hands back is the `String` it spells.
 
 **The `?` forms.** `?` takes the value out of a success and ends the function on a failure (see [Try](#try)). What it may be applied to depends on what the enclosing function returns:
 
@@ -2081,7 +2080,7 @@ the program runs.
 - A Go type is converted to by writing it as a call, `time.Duration(5)`, as in Go,
   and the result has the type's methods: `time.Duration(90000000000).string()` is
   `1m30s`, `time.Month(3).string()` is `March`. The type is written as Go spells
-  it, with its capital, so it reads the same in Whisker and Meow (a capital is a
+  it, with its capital (a capital is a
   type everywhere in Whisker); the lowercase spelling every function has is a
   compile error that says to write `time.Duration(5)`. Only a type that is read as
   a number, text, a `List` or a `Dict` can be converted to, and the argument has to
@@ -2201,10 +2200,10 @@ does so for a pointer. `flag.int` is used by
 keeping what it gave, calling `flag.parse()`, then `n.deref()`.
 
 A program written before the dot was the one way to read a field can be moved by
-`whisker fmt` (and `meow fmt`), which writes `v["field"]` as `v.field` wherever the
+`whisker fmt`, which writes `v["field"]` as `v.field` wherever the
 checker knows `v` is a Go struct. The index is matched against the field by the
-name the program reads it under, and the dot is spelled in the dialect's own way
-(`rawQuery` in Whisker, `raw_query` in meow). A chain is rewritten whole:
+name the program reads it under, and the dot is spelled the Whisker way
+(`rawQuery`). A chain is rewritten whole:
 `r["url"]["host"]` becomes `r.url.host`. A `Dict`, a `url.Values` and a `Dynamic` are
 indexed by key and are left as they are, as is every index that is not a string
 literal. `fmt` needs the Go packages' types to tell which is which, so a program
@@ -2618,7 +2617,7 @@ fn describe(r Result[Int, String]) String {
 }
 ```
 
-**Names a program may declare.** The two types are held under internal names (`__Option` and `__Result`, with `__Some`, `__None`, `__Ok` and `__Err`) that a program cannot write: a name that starts with `__` is refused. They are shown as `Option`, `Some`, `None`, `Result`, `Ok` and `Err` in Whisker, and as `hunt`, `caught`, `missed`, `landing`, `landed` and `tumbled` in Meow. A program may therefore declare a type called `Option` or `Result`, or variants called `Some`, `None`, `Ok` and `Err`, without touching the built-in ones: its own `Option` and the built-in one are two different types, and `head` answers the built-in `Option` whatever the program declares. Inside such a program the program's own names are what `Option` and `Some` mean; a built-in is reached through a function that returns one (`head`, `find`, `get`, `parseInt`).
+**Names a program may declare.** The two types are held under internal names (`__Option` and `__Result`, with `__Some`, `__None`, `__Ok` and `__Err`) that a program cannot write: a name that starts with `__` is refused. They are shown as `Option`, `Some`, `None`, `Result`, `Ok` and `Err`. A program may therefore declare a type called `Option` or `Result`, or variants called `Some`, `None`, `Ok` and `Err`, without touching the built-in ones: its own `Option` and the built-in one are two different types, and `head` answers the built-in `Option` whatever the program declares. Inside such a program the program's own names are what `Option` and `Some` mean; a built-in is reached through a function that returns one (`head`, `find`, `get`, `parseInt`).
 
 ### Expression Statement
 
