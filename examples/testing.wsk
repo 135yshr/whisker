@@ -1,5 +1,7 @@
-// Testing: an assertion says what must hold. A passing one prints nothing;
-// a failing one stops the program and reports what differed.
+// Testing: an assertion says what must hold. A passing one prints nothing.
+// A failing one at the top level of a program stops the program and reports
+// what differed; inside a test body (see below) it fails only that test, and
+// `whisker test` goes on with the rest.
 fn double(n Int) Int { n * 2 }
 
 fn parse(s String) Result[Int, String] {
@@ -14,7 +16,6 @@ assertEq(double(5), 10)
 assertNot(double(1) == 3)
 assertEq(parse("42"), Ok(42))
 assertEq(parse("cat"), Err("not a number: cat"))
-print("all assertions passed")
 
 // In a project the tests live in a file named foo_test.wsk beside foo.wsk,
 // and `whisker test` runs every test bound at the top level. A test is a
@@ -38,3 +39,5 @@ print("all assertions passed")
 
 // Uncomment to see a failing assertion end the program:
 // assertEq(double(2), 5)
+
+print("all assertions passed")
