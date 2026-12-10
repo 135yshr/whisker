@@ -549,22 +549,22 @@ func (c *Checker) removedHint(name string) string {
 		return hint
 	}
 	errWord := c.term("hiss")
-	switch {
-	case name == "int":
+	switch name {
+	case "int":
 		return "; int(v) is gone: write parseInt(s) to read text (a Result[Int, Error]), or truncate(x) to turn a Float into an Int"
-	case name == "float":
+	case "float":
 		return "; float(v) is gone: write parseFloat(s) to read text (a Result[Float, Error]), or toFloat(n) to turn an Int into a Float"
-	case name == "string":
+	case "string":
 		return "; string(v) is gone: write toString(v)"
-	case name == "reduce":
+	case "reduce":
 		return "; reduce is now fold: write fold(list, init, fn)"
-	case name == "hiss" || name == "err":
+	case "hiss", "err":
 		return fmt.Sprintf("; %s is gone: write Err(\"...\") with Result[T, %s], or declare your own error type", errWord, c.typeName(types.StringType{}))
-	case name == "fail":
+	case "fail":
 		return "; fail is gone: write `return Err(...)` with Result[T, E] to fail the function"
-	case name == "recover":
+	case "recover":
 		return "; recover is gone: use unwrapOr(x, fallback), or match on Ok/Err"
-	case name == "try" || name == "is_error":
+	case "try", "is_error":
 		return fmt.Sprintf("; %s is gone: a call that may fail gives a Result, so take it apart with ? or %s on Ok and Err", name, c.term("peek"))
 	}
 	return ""
