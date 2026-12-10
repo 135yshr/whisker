@@ -42,3 +42,13 @@ func TestAFileNameIsNotTakenForAMarker(t *testing.T) {
 		t.Errorf("whisker said %q, want %q", got, want)
 	}
 }
+
+// The tool's own messages go through voiced; when the real writer fails, the
+// failure is handed back rather than swallowed.
+func TestVoicedReportsAFailingWriter(t *testing.T) {
+	w := voiced{func() io.Writer { return failingWriter{} }}
+	n, err := w.Write([]byte("hello\n"))
+	if err == nil || n != 0 {
+		t.Errorf("Write = %d, %v; want the writer's error", n, err)
+	}
+}

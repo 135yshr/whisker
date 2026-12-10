@@ -852,13 +852,6 @@ func (p *Parser) parseImportStmt() ast.Stmt {
 		spec, version = splitModuleVersion(spec)
 	}
 	fs := &ast.FetchStmt{Token: tok, Path: spec, Alias: alias, Go: isGo, Version: version}
-	if alias == "" && isGo && fs.Name() == "" {
-		// The name Go knows the package by may be a meow keyword, which the
-		// shared AST refuses to derive; in Whisker it is an ordinary name.
-		if name := goPackageName(spec); name != "" {
-			fs.Alias = name
-		}
-	}
 	// The name the package is known by is a name the program bound, so it
 	// takes over a predeclared one: `import go true "strings"` makes true the
 	// package, and so does a package whose path ends in nil.
@@ -1902,28 +1895,6 @@ func unescape(lit string) (string, error) {
 		b.WriteRune(r)
 	}
 	return b.String(), nil
-}
-
-// goPackageName reads the name a Go import path is known by — its last
-// element, past a major-version suffix — when that is a name Whisker can
-// write.
-func goPackageName(path string) string {
-	parts := strings.Split(path, "/")
-	last := len(parts) - 1
-	if last > 0 && len(parts[last]) > 1 && parts[last][0] == 'v' && strings.Trim(parts[last][1:], "0123456789") == "" && parts[last] != "v0" && parts[last] != "v1" {
-		last--
-	}
-	name := parts[last]
-	if name == "" || dialect.Whisker.Lookup(name) != token.IDENT {
-		return ""
-	}
-	for i, r := range name {
-		ok := r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (i > 0 && r >= '0' && r <= '9')
-		if !ok {
-			return ""
-		}
-	}
-	return name
 }
 
 // parseTuplePattern reads (p1, p2, ...): a tuple taken apart element by
