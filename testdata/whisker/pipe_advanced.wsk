@@ -1,0 +1,13 @@
+// Advanced pipe helper functions
+
+fn double(x Int) Int {
+  x * 2
+}
+
+fn square(x Int) Int {
+  x * x
+}
+
+fn negate(x Int) Int {
+  0 - x
+}

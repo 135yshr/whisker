@@ -1,0 +1,28 @@
+// prop_ functions are properties: each runs on generated inputs.
+// Examples listed with seed(...) run first and are not counted.
+
+fn propOrderIsSymmetric(a Int, b Int) {
+  assert((a < b) == (b > a))
+}
+
+fn propLengthIsNotNegative(xs List) {
+  seed([1, 2, 3])
+  assert(len(xs) >= 0)
+}
+
+fn refuseZero(x Int) Result[Int, String] {
+  if x == 0 {
+    Err("zero")
+  } else {
+    Ok(x)
+  }
+}
+
+fn propRecovered(x Int) {
+  r := unwrapOr(refuseZero(0), 0)
+  assert(r == 0)
+}
+
+testAlongside := test("test_alongside", fn() {
+  assert(1 + 1 == 2)
+})

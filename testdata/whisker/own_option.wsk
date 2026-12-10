@@ -1,0 +1,26 @@
+// A program may declare types called Option and Result. Inside it the names
+// Some, None, Ok and Err mean its own variants; the built-in Option and Result
+// are reached only through the functions that return them.
+type Option struct {
+  Some(value Int)
+  None
+}
+
+type Result struct {
+  Ok(value Int)
+  Err(why String)
+}
+
+fn pick(o Option) Int {
+  match o { Some(x) => x, None => 0 }
+}
+
+fn check(r Result) String {
+  match r { Ok(x) => "ok " + toString(x), Err(w) => "err " + w }
+}
+
+print(pick(Some(3)), pick(None))
+print(check(Ok(1)), check(Err("no")))
+print(unwrapOr(head([4]), 0))
+print(match Ok(2) { Ok(v) => v, Err(e) => 0 })
+print(unwrapOr(head([]), -1))

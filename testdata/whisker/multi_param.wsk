@@ -1,0 +1,29 @@
+// Multiple parameter functions
+
+fn add3(a Int, b Int, c Int) Int {
+  a + b + c
+}
+
+fn add4(a Int, b Int, c Int, d Int) Int {
+  a + b + c + d
+}
+
+fn clamp(val Int, lo Int, hi Int) Int {
+  if val < lo {
+    lo
+  } else {
+    if val > hi {
+      hi
+    } else {
+      val
+    }
+  }
+}
+
+fn noop() {
+  ()
+}
+
+fn identity(x Int) Int {
+  x
+}

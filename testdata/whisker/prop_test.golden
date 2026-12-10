@@ -1,0 +1,6 @@
+  PASS: test_alongside
+  PASS: propOrderIsSymmetric (100 cases)
+  PASS: propLengthIsNotNegative (100 cases)
+  PASS: propRecovered (100 cases)
+
+All 4 tests passed!

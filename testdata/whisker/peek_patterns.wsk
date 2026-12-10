@@ -1,0 +1,14 @@
+// Range bounds may be negative numbers or variables; `_` may come first.
+lo := 1
+hi := 5
+print(match -3 { -5..-1 => "neg", _ => "no" })
+print(match -9 { -5..-1 => "neg", _ => "no" })
+print(match 3 { lo..hi => "in", _ => "out" })
+print(match 9 { lo..hi => "in", _ => "out" })
+print(match 2.5 { lo..hi => "in", _ => "out" })
+print(match 1 { _ => "w" })
+print(match "x" { _ => "wild", 1 => "one" })
+fn classify(n Int) String {
+  match n { -10..-1 => "neg", 0 => "zero", 1..10 => "pos", _ => "big" }
+}
+print(classify(-4), classify(0), classify(7), classify(70))
