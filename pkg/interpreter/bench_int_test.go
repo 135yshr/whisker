@@ -5,38 +5,39 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
-// intOnly is a meow program that does nothing but int arithmetic: the path a
+// intOnly is a Whisker program that does nothing but int arithmetic: the path a
 // sized integer must not slow down.
-const intOnly = `meow fib(n int) int {
-  sniff (n <= 1) { n } scratch { fib(n - 1) + fib(n - 2) }
+const intOnly = `fn fib(n Int) Int {
+  if n <= 1 { n } else { fib(n - 1) + fib(n - 2) }
 }
 
-meow sum_to(n int) int {
-  nyan total = curl(pace(0, n), 0, paw(a int, x int) { a + x * x % 7 })
+fn sumTo(n Int) Int {
+  total := fold(range(0, n), 0, fn(a Int, x Int) { a + x * x % 7 })
   total
 }
 
-nyan a = fib(18)
-nyan b = sum_to(20000)
+a := fib(18)
+b := sumTo(20000)
 `
 
-// BenchmarkIntOnlyMeow runs intOnly on the interpreter.
-func BenchmarkIntOnlyMeow(b *testing.B) {
-	prog, errs := parser.New(lexer.New(intOnly, "bench.nyan").Tokens()).Parse()
+// BenchmarkIntOnly runs intOnly on the interpreter.
+func BenchmarkIntOnly(b *testing.B) {
+	prog, errs := whisker.Parse(intOnly, "bench.wsk")
 	if len(errs) > 0 {
 		b.Fatal(errs)
 	}
-	ti, cerrs := checker.New().Check(prog)
+	ti, cerrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
 	if len(cerrs) > 0 {
 		b.Fatal(cerrs)
 	}
 	for b.Loop() {
 		in := New(io.Discard)
 		in.SetTypeInfo(ti)
+		in.SetDialect(dialect.Whisker)
 		if err := in.RunSafe(prog); err != nil {
 			b.Fatal(err)
 		}

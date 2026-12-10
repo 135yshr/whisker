@@ -12,7 +12,7 @@ func nestedParens(n int) string {
 	return "x := " + strings.Repeat("(", n) + "1" + strings.Repeat(")", n) + "\n"
 }
 
-// Expressions may be nested 1000 deep and no deeper, as in meow.
+// Expressions may be nested 1000 deep and no deeper.
 func TestParserAcceptsNestingUpToTheLimit(t *testing.T) {
 	if _, errs := whisker.Parse(nestedParens(parser.MaxNesting), "deep.wsk"); len(errs) != 0 {
 		t.Fatalf("%d levels of parentheses: %v", parser.MaxNesting, errs)

@@ -12,29 +12,18 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 var update = flag.Bool("update", false, "update golden files")
 
-// translate parses and checks a program, in meow or Whisker, and translates one
+// translate parses and checks a program, and translates one
 // of its functions.
 func translate(t *testing.T, src, fn string) (*verify.Verification, error) {
 	t.Helper()
-	var (
-		prog *ast.Program
-		errs []*parser.ParseError
-		d    *dialect.Dialect
-	)
-	if strings.Contains(src, "fn ") {
-		prog, errs = whisker.Parse(src, "p.wsk")
-		d = dialect.Whisker
-	} else {
-		prog, errs = parser.New(lexer.New(src, "p.nyan").Tokens()).Parse()
-	}
+	d := dialect.Whisker
+	prog, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
 	}
@@ -117,7 +106,7 @@ func TestEveryPathIsAnIte(t *testing.T) {
 	}
 	s := script(v)
 	if strings.Count(s, "(ite ") < 2*len(v.Obligations) {
-		t.Errorf("want both the if and the peek as ite:\n%s", s)
+		t.Errorf("want both the if and the match as ite:\n%s", s)
 	}
 	golden(t, "sign", s)
 }

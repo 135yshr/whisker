@@ -12,14 +12,14 @@ import (
 // callee doing what it never does, and the answer stays unknown, in the words it
 // has always had.
 func TestACounterexampleTheRunDoesNotShowStaysUnknown(t *testing.T) {
-	v := mustTranslate(t, `meow g(x int) int
-  vow prey >= 0
+	v := mustTranslate(t, `fn g(x Int) Int
+  ensures result >= 0
 {
   x * 0 + 1
 }
 
-meow f(x int) int
-  vow prey >= 1
+fn f(x Int) Int
+  ensures result >= 1
 {
   g(x)
 }
@@ -34,20 +34,20 @@ meow f(x int) int
 // A call that hands a callee what breaks its requires, through the result of
 // another callee, is confirmed the same way: the run stops at that requires.
 func TestABrokenRequiresOfACalleeIsConfirmedByRunningIt(t *testing.T) {
-	v := mustTranslate(t, `meow h(n int) int
-  beg n > 0
-  vow prey == n
+	v := mustTranslate(t, `fn h(n Int) Int
+  requires n > 0
+  ensures result == n
 {
   n
 }
 
-meow g(x int) int
-  vow prey == x
+fn g(x Int) Int
+  ensures result == x
 {
   x
 }
 
-meow f(x int) int {
+fn f(x Int) Int {
   h(g(x))
 }
 `, "f")
@@ -64,18 +64,18 @@ meow f(x int) int {
 // the input is long, so a counterexample that rests on its contract is
 // confirmed when what it does breaks the contract too.
 func TestARecursiveCalleeIsUnfoldedOnTheFixedInput(t *testing.T) {
-	v := mustTranslate(t, `meow count(xs litter[int]) int
-  vow prey >= 0
-  vow prey <= len(xs)
+	v := mustTranslate(t, `fn count(xs List[Int]) Int
+  ensures result >= 0
+  ensures result <= len(xs)
 {
-  peek(xs) {
+  match xs {
     [] => 0,
     [_, ..rest] => count(rest) + 1
   }
 }
 
-meow small(xs litter[int]) bool
-  vow prey
+fn small(xs List[Int]) Bool
+  ensures result
 {
   count(xs) < 3
 }
@@ -90,17 +90,17 @@ meow small(xs litter[int]) bool
 // counterexample of the weak contract into a false one: the unfolded body holds
 // for every input, so the answer stays unknown.
 func TestARecursiveCalleeThatKeepsItsContractStaysUnknown(t *testing.T) {
-	v := mustTranslate(t, `meow count(xs litter[int]) int
-  vow prey >= 0
+	v := mustTranslate(t, `fn count(xs List[Int]) Int
+  ensures result >= 0
 {
-  peek(xs) {
+  match xs {
     [] => 0,
     [_, ..rest] => count(rest) + 1
   }
 }
 
-meow big(xs litter[int]) bool
-  vow prey
+fn big(xs List[Int]) Bool
+  ensures result
 {
   count(xs) == len(xs)
 }
@@ -114,14 +114,14 @@ meow big(xs litter[int]) bool
 // A recursive callee that never stops, or that is cut at the bound, is not
 // confirmed: unfolding it a bounded number of times shows no run.
 func TestARecursiveCalleeThatDoesNotEndStaysUnknown(t *testing.T) {
-	v := mustTranslate(t, `meow forever(n int) int
-  vow prey >= 0
+	v := mustTranslate(t, `fn forever(n Int) Int
+  ensures result >= 0
 {
   forever(n + 1)
 }
 
-meow f(n int) int
-  vow prey >= 1
+fn f(n Int) Int
+  ensures result >= 1
 {
   forever(n)
 }
@@ -135,16 +135,16 @@ meow f(n int) int
 // The requires of a recursive callee is checked at each unfolding: a run
 // that breaks it stops there.
 func TestARecursiveCalleesRequiresHoldsAtEveryUnfolding(t *testing.T) {
-	v := mustTranslate(t, `meow down(n int) int
-  beg n >= 0
-  vow prey >= 0
+	v := mustTranslate(t, `fn down(n Int) Int
+  requires n >= 0
+  ensures result >= 0
 {
-  sniff (n == 0) { 0 } scratch { down(n - 1) }
+  if n == 0 { 0 } else { down(n - 1) }
 }
 
-meow f(n int) int
-  beg n >= 0
-  vow prey >= 1
+fn f(n Int) Int
+  requires n >= 0
+  ensures result >= 1
 {
   down(n)
 }
@@ -158,23 +158,23 @@ meow f(n int) int
 // A callee that calls another is expanded through it, and a callee's own
 // requires, which a run would stop at first, is taken to hold.
 func TestConfirmingExpandsCalleesThroughTheirCallees(t *testing.T) {
-	v := mustTranslate(t, `meow inner(x int) int
-  beg x > 0
-  vow prey >= 0
+	v := mustTranslate(t, `fn inner(x Int) Int
+  requires x > 0
+  ensures result >= 0
 {
   x - 1
 }
 
-meow outer(x int) int
-  beg x > 0
-  vow prey >= 0
+fn outer(x Int) Int
+  requires x > 0
+  ensures result >= 0
 {
   inner(x) + 1
 }
 
-meow f(x int) int
-  beg x == 7
-  vow prey < 5
+fn f(x Int) Int
+  requires x == 7
+  ensures result < 5
 {
   outer(x)
 }
@@ -188,16 +188,16 @@ meow f(x int) int
 // The input is written back as literals of every kind a parameter can be: a
 // list, a tuple and an unsigned number as well as an int.
 func TestConfirmingRunsListTupleAndUnsignedInputs(t *testing.T) {
-	v := mustTranslate(t, `meow g(x int) bool
-  vow prey == (x > 0)
+	v := mustTranslate(t, `fn g(x Int) Bool
+  ensures result == (x > 0)
 {
   x > 0
 }
 
-meow f(xs litter[int], p (int, bool), u uint) bool
-  vow !prey || len(xs) > 5
+fn f(xs List[Int], p (Int, Bool), u UInt) Bool
+  ensures !result || len(xs) > 5
 {
-  nyan (n, flag) = p
+  (n, flag) := p
   flag && g(n)
 }
 `, "f")
@@ -211,14 +211,14 @@ meow f(xs litter[int], p (int, bool), u uint) bool
 // A counterexample that rests on what a callee promises is run to see whether
 // it is real. When the run breaks the contract it is one, whatever it relied on.
 func TestACounterexampleThroughACalleeIsConfirmedByRunningIt(t *testing.T) {
-	v := mustTranslate(t, `meow g(x int) bool
-  vow prey == (x > 0)
+	v := mustTranslate(t, `fn g(x Int) Bool
+  ensures result == (x > 0)
 {
   x > 0
 }
 
-meow f(x int) bool
-  vow !prey || x > 5
+fn f(x Int) Bool
+  ensures !result || x > 5
 {
   g(x)
 }
@@ -235,18 +235,18 @@ meow f(x int) bool
 // A division by zero through a callee stops the run at the division, before the
 // ensures is reached, so what breaks is the divisor and not the ensures.
 func TestADivisorThroughACalleeIsConfirmedAndNotTheEnsures(t *testing.T) {
-	v := mustTranslate(t, `meow half(x int) int
-  vow prey >= 0
+	v := mustTranslate(t, `fn half(x Int) Int
+  ensures result >= 0
 {
-  sniff (x < 0) { 0 } scratch { x / 2 }
+  if x < 0 { 0 } else { x / 2 }
 }
 
-meow via_callee(x int) int
-  vow prey >= 0
+fn viaCallee(x Int) Int
+  ensures result >= 0
 {
   10 / half(x)
 }
-`, "via_callee")
+`, "viaCallee")
 	rep := solveWith(t, v)
 	if rep.Status != verify.Counterexample || rep.Detail != "x = 0" ||
 		!strings.Contains(rep.Violates, "the divisor in 10 / half(x) is not zero") {
@@ -257,8 +257,8 @@ meow via_callee(x int) int
 // An obligation met after a division of the function's own assumes the divisor
 // was not zero: a run that divided by zero stopped there.
 func TestAnEnsuresAssumesTheDivisorsBeforeItAreNotZero(t *testing.T) {
-	v := mustTranslate(t, `meow g(d int) int
-  vow d != 0
+	v := mustTranslate(t, `fn g(d Int) Int
+  ensures d != 0
 {
   10 / d
 }

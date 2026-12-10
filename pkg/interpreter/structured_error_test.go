@@ -5,27 +5,27 @@ import (
 	"testing"
 )
 
-// An error of a type the program defined is a plain value in Err, and peek
+// An error of a type the program defined is a plain value in Err, and match
 // takes it apart by its constructor.
 func TestAStructuredErrorIsTakenApartByConstructorPatterns(t *testing.T) {
-	prelude := `kitty ParseError {
+	prelude := `type ParseError struct {
   Empty
-  BadDigit(ch: string)
+  BadDigit(ch String)
 }
-meow bad(e ParseError) landing[int, ParseError] { tumbled(e) }
-meow why(e ParseError) string {
-  peek(e) { BadDigit(c) => c, Empty => "empty" }
+fn bad(e ParseError) Result[Int, ParseError] { Err(e) }
+fn why(e ParseError) String {
+  match e { BadDigit(c) => c, Empty => "empty" }
 }
-meow show(r landing[int, ParseError]) string {
-  peek(r) { landed(n) => voice(n), tumbled(e) => why(e) }
+fn show(r Result[Int, ParseError]) String {
+  match r { Ok(n) => toString(n), Err(e) => why(e) }
 }
 `
 	for body, want := range map[string]string{
-		`nya(show(bad(BadDigit("x"))))`: "x",
-		`nya(show(bad(Empty)))`:         "empty",
-		`nya(show(landed(3)))`:          "3",
+		`print(show(bad(BadDigit("x"))))`: "x",
+		`print(show(bad(Empty)))`:         "empty",
+		`print(show(Ok(3)))`:              "3",
 	} {
-		if got := strings.TrimSpace(runMeow(t, prelude+body)); got != want {
+		if got := strings.TrimSpace(run(t, prelude+body)); got != want {
 			t.Errorf("%q printed %q, want %q", body, got, want)
 		}
 	}

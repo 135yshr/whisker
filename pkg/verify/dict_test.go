@@ -161,21 +161,3 @@ func TestDictSizeAndKeysAndEqualityAreRefused(t *testing.T) {
 		})
 	}
 }
-
-func TestDictRefusalsNameTheMeowWords(t *testing.T) {
-	_, err := translate(t, "meow f(d basket[int]) int\n  vow prey >= 0\n{\n  len(d)\n}\n", "f")
-	if err == nil || !strings.Contains(err.Error(), "the length of a basket (dict) (len(d)) is not supported") {
-		t.Fatalf("want the meow words, got %v", err)
-	}
-	_, err = translate(t, "meow f(d basket[int]) litter[string]\n  vow prey == prey\n{\n  scent(d)\n}\n", "f")
-	if err == nil || !strings.Contains(err.Error(), "scent of a basket (dict) is not supported") {
-		t.Fatalf("want the meow words, got %v", err)
-	}
-}
-
-func TestADictInMeow(t *testing.T) {
-	v := mustTranslate(t, "meow f(d basket[int]) int\n  vow prey == 1\n{\n  settle(snag({\"a\": 1}, \"a\"), 0)\n}\n", "f")
-	if rep := solveWith(t, v); rep.Status != verify.Proved {
-		t.Fatalf("want proved, got %+v", rep)
-	}
-}

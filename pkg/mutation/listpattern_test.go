@@ -7,8 +7,8 @@ import (
 	"github.com/135yshr/whisker/pkg/mutation"
 )
 
-const shapeSrc = `meow shape(xs litter[int]) int {
-  peek(xs) {
+const shapeSrc = `fn shape(xs List[Int]) Int {
+  match xs {
     [] => 0,
     [a, b] => 2,
     [a, .._] => 1
@@ -16,7 +16,7 @@ const shapeSrc = `meow shape(xs litter[int]) int {
 }`
 
 // listPatterns answers the list patterns at the top of the arms of the first
-// peek in the first function.
+// match in the first function.
 func listPatterns(t *testing.T, prog *ast.Program) []*ast.ListPattern {
 	t.Helper()
 	m := firstMatch(t, prog)
@@ -29,7 +29,7 @@ func listPatterns(t *testing.T, prog *ast.Program) []*ast.ListPattern {
 	return out
 }
 
-// firstMatch answers the peek the first function of prog is made of, written
+// firstMatch answers the match the first function of prog is made of, written
 // as its value or returned.
 func firstMatch(t *testing.T, prog *ast.Program) *ast.MatchExpr {
 	t.Helper()
@@ -42,7 +42,7 @@ func firstMatch(t *testing.T, prog *ast.Program) *ast.MatchExpr {
 	}
 	m, ok := e.(*ast.MatchExpr)
 	if !ok {
-		t.Fatalf("the first function is %T, not a peek", e)
+		t.Fatalf("the first function is %T, not a match", e)
 	}
 	return m
 }
@@ -84,8 +84,8 @@ func TestEnumerateListLengthSwap(t *testing.T) {
 // A rest that is bound to a name is read by the arm's body, so it is never
 // taken away: the mutant would not build.
 func TestEnumerateListLengthSwapKeepsABoundRest(t *testing.T) {
-	prog := parse(t, `meow sum(xs litter[int]) int {
-  peek(xs) {
+	prog := parse(t, `fn sum(xs List[Int]) Int {
+  match xs {
     [] => 0,
     [x, ..rest] => x + sum(rest)
   }
@@ -97,8 +97,8 @@ func TestEnumerateListLengthSwapKeepsABoundRest(t *testing.T) {
 
 // A list pattern nested in another, or in a tuple, is mutated too.
 func TestEnumerateListLengthSwapNested(t *testing.T) {
-	prog := parse(t, `meow f(p (litter[int], int)) int {
-  peek(p) {
+	prog := parse(t, `fn f(p (List[Int], Int)) Int {
+  match p {
     ([x], n) => x,
     _ => 0
   }
@@ -111,8 +111,8 @@ func TestEnumerateListLengthSwapNested(t *testing.T) {
 // The literals and range bounds a pattern compares with are mutated as the
 // same literals are anywhere else.
 func TestEnumeratePatternLiterals(t *testing.T) {
-	prog := parse(t, `meow f(xs litter[int]) int {
-  peek(xs) {
+	prog := parse(t, `fn f(xs List[Int]) Int {
+  match xs {
     [0] => 1,
     [1..9, .._] => 2,
     _ => 3
@@ -139,8 +139,8 @@ func TestEnumerateLeavesTheTryArmsAlone(t *testing.T) {
 
 func TestSchemaReachesListPatterns(t *testing.T) {
 	assertEveryMutantInSchema(t, shapeSrc)
-	assertEveryMutantInSchema(t, `meow f(xs litter[int]) int {
-  peek(xs) {
+	assertEveryMutantInSchema(t, `fn f(xs List[Int]) Int {
+  match xs {
     [0] => 1,
     [-1, .._] => 4,
     [1..9, .._] => 2,

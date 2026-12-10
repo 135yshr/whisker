@@ -3,25 +3,13 @@ package linter
 import (
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
-	"github.com/135yshr/whisker/pkg/whisker"
 )
-
-func lintWhisker(t *testing.T, src string) []Diagnostic {
-	t.Helper()
-	prog, errs := whisker.Parse(src, "t.wsk")
-	if len(errs) > 0 {
-		t.Fatalf("parse: %v", errs)
-	}
-	return NewWithDialect(dialect.Whisker).Lint(prog)
-}
 
 // A := in an inner block that takes a name from an outer block of the same
 // function is reported by default: the outer one is out of reach for the rest
 // of the block, and a reader is likely to take the two for one (#242).
 func TestAColonEqualsHidingAnOuterBlocksNameIsReported(t *testing.T) {
-	diags := only(lintWhisker(t, `fn f(n Int) Int {
+	diags := only(lint(t, `fn f(n Int) Int {
   total := 0
   if n > 0 {
     total := n
@@ -45,7 +33,7 @@ func TestAColonEqualsHidingAnOuterBlocksNameIsReported(t *testing.T) {
 }
 
 func TestAColonEqualsHidingAParameterIsReported(t *testing.T) {
-	diags := only(lintWhisker(t, `fn f(n Int, x Int) Int {
+	diags := only(lint(t, `fn f(n Int, x Int) Int {
   if x > 0 {
     n := x
     print(n)
@@ -66,7 +54,7 @@ func TestAColonEqualsHidingAParameterIsReported(t *testing.T) {
 // reuse the names a program is built from, and the top level is not a block of
 // the same function.
 func TestAColonEqualsHidingATopLevelNameIsNotReported(t *testing.T) {
-	diags := only(lintWhisker(t, `count := 0
+	diags := only(lint(t, `count := 0
 
 fn f() Int {
   count := 5
@@ -86,7 +74,7 @@ print(count)
 
 // Names in sibling blocks do not meet.
 func TestAColonEqualsInSiblingBlocksIsNotReported(t *testing.T) {
-	diags := only(lintWhisker(t, `fn f(n Int) Int {
+	diags := only(lint(t, `fn f(n Int) Int {
   if n > 0 {
     a := 1
     print(a)
@@ -105,7 +93,7 @@ func TestAColonEqualsInSiblingBlocksIsNotReported(t *testing.T) {
 // A lambda in a function is part of it: its block can hide the function's
 // names.
 func TestAColonEqualsInALambdaHidingTheFunctionsNameIsReported(t *testing.T) {
-	diags := only(lintWhisker(t, `fn f(n Int) Int {
+	diags := only(lint(t, `fn f(n Int) Int {
   base := n
   g := fn(x Int) {
     base := x
@@ -120,17 +108,18 @@ func TestAColonEqualsInALambdaHidingTheFunctionsNameIsReported(t *testing.T) {
 	}
 }
 
-// meow has no :=, and its rules are as they were.
-func TestMeowHasNoShadowsOuterRule(t *testing.T) {
-	diags := only(lint(t, `meow f(n int) int {
-  nyan total = 0
-  sniff (n > 0) {
-    nyan total = n
-    nya(total)
+// A linter made without a dialect, as Meow's was, has no := to hide a name
+// with, so it has no such rule.
+func TestALinterWithoutADialectHasNoShadowsOuterRule(t *testing.T) {
+	diags := only(lintAll(t, `fn f(n Int) Int {
+  total := 0
+  if n > 0 {
+    total := n
+    print(total)
   }
   total
 }
-nya(f(1))`), "shadows-outer")
+print(f(1))`), "shadows-outer")
 	if len(diags) != 0 {
 		t.Errorf("expected nothing, got %v", diags)
 	}

@@ -16,7 +16,7 @@ func tryOf(t *testing.T, src string) ast.Expr {
 	return prog.Stmts[0].(*ast.VarStmt).Value
 }
 
-// `f()?` is read where a call and a subscript are, in Whisker as in meow.
+// `f()?` is read where a call and a subscript are.
 func TestPostfixQuestion(t *testing.T) {
 	tr, ok := tryOf(t, "f(1)?").(*ast.TryExpr)
 	if !ok {

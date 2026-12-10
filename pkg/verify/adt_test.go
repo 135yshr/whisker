@@ -10,8 +10,6 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -38,17 +36,8 @@ func run(t *testing.T, src, fn string) verify.Report {
 // does, so that a reason and a counterexample are in its words.
 func translateIn(t *testing.T, src, fn string) (*verify.Verification, error) {
 	t.Helper()
-	var (
-		prog *ast.Program
-		errs []*parser.ParseError
-		d    *dialect.Dialect
-	)
-	if strings.Contains(src, "fn ") {
-		prog, errs = whisker.Parse(src, "p.wsk")
-		d = dialect.Whisker
-	} else {
-		prog, errs = parser.New(lexer.New(src, "p.nyan").Tokens()).Parse()
-	}
+	d := dialect.Whisker
+	prog, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
 	}
@@ -257,7 +246,7 @@ func TestACounterexampleShowsStructsAndVariantsReadably(t *testing.T) {
 	if rep.Status != verify.Counterexample {
 		t.Fatalf("%v: %s", rep.Status, rep.Detail)
 	}
-	want := "p = Point{x: 3, y: -4}, s = Rect(5, 6), o = caught(7)"
+	want := "p = Point{x: 3, y: -4}, s = Rect(5, 6), o = Some(7)"
 	if !strings.Contains(rep.Detail, "p = Point{x: 3, y: -4}") || !strings.Contains(rep.Detail, "s = Rect(5, 6)") || !strings.Contains(rep.Detail, "o = ") {
 		t.Errorf("counterexample %q, want something like %q", rep.Detail, want)
 	}
@@ -325,20 +314,20 @@ func TestOptionOfADictIsRefused(t *testing.T) {
 	}
 }
 
-// The same program in meow.
-func TestMeowStructsAndOptions(t *testing.T) {
-	src := `kitty Point { x: int, y: int }
-meow px(p Point) int
-  vow prey == p.x
+// A struct field and an Option matched, run through the whole pipeline.
+func TestAStructAndAnOptionAreProvedEndToEnd(t *testing.T) {
+	src := `type Point struct { x Int, y Int }
+fn px(p Point) Int
+  ensures result == p.x
 {
   p.x
 }
-meow orZero(x hunt[int]) int
-  vow prey >= 0
+fn orZero(x Option[Int]) Int
+  ensures result >= 0
 {
-  peek (x) {
-    caught(v) => v * 0,
-    missed => 0,
+  match x {
+    Some(v) => v * 0,
+    None => 0,
   }
 }
 `

@@ -7,31 +7,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/leanexport"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 var update = flag.Bool("update", false, "update golden files")
 
-// export parses and checks a program, in meow or Whisker, and exports it.
+// export parses and checks a program, and exports it.
 func export(t *testing.T, src string, opts leanexport.Options) *leanexport.Result {
 	t.Helper()
-	var (
-		prog *ast.Program
-		errs []*parser.ParseError
-		d    *dialect.Dialect
-	)
-	if strings.Contains(src, "fn ") {
-		prog, errs = whisker.Parse(src, "p.wsk")
-		d = dialect.Whisker
-	} else {
-		prog, errs = parser.New(lexer.New(src, "p.nyan").Tokens()).Parse()
-	}
+	d := dialect.Whisker
+	prog, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
 	}
@@ -102,7 +90,7 @@ fn size(n Int) Int {
 }
 `, leanexport.Options{})
 	if !strings.Contains(r.Source, "match n with\n") {
-		t.Errorf("a literal peek should be a match:\n%s", r.Source)
+		t.Errorf("a literal match should be a match:\n%s", r.Source)
 	}
 	golden(t, "match", r.Source)
 }
@@ -183,7 +171,7 @@ func TestDivisionIsFlaggedInTheHeader(t *testing.T) {
 	}
 }
 
-// The name the peek's subject is bound to must not be one the function uses.
+// The name the match subject is bound to must not be one the function uses.
 func TestAPeekBinderDoesNotShadowTheFunctionsNames(t *testing.T) {
 	r := export(t, "fn f(__s Int, n Int) Int {\n  match n {\n    1..9 => __s,\n    _ => 0\n  }\n}\n", leanexport.Options{})
 	if !strings.Contains(r.Source, "let __s_ := n") || !strings.Contains(r.Source, "then __s else") {

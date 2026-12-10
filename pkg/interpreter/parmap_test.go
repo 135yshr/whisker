@@ -48,7 +48,7 @@ func TestParMapPrintsInThePlaygroundWhatTheCompiledProgramPrints(t *testing.T) {
 const ParMapDefect = "fn inv(x Int) Int\n  requires x % 10 != 0\n{\n  10 / (x % 10)\n}\nprint(parMap([1, 10, 2, 20], inv))\n"
 
 func TestParMapReportsTheDefectOfTheLowestIndexInThePlayground(t *testing.T) {
-	f := failureOf(t, dialect.Whisker, ParMapDefect)
+	f := failureOf(t, ParMapDefect)
 	if !f.Defect {
 		t.Fatalf("not a defect: %+v", f)
 	}

@@ -29,22 +29,6 @@ func TestHypothesesDoNotHideParameters(t *testing.T) {
 	}
 }
 
-func TestATheoremDoesNotTakeTheNameOfADefinition(t *testing.T) {
-	r := export(t, `meow f(x int) int
-  vow prey == x
-{
-  x
-}
-meow f_ensures_1(x int) int { x }
-`, leanexport.Options{Theorems: true})
-	if strings.Count(r.Source, "f_ensures_1 ") != 3 && !strings.Contains(r.Source, "theorem f_ensures_1_ ") {
-		t.Errorf("the theorem should be f_ensures_1_:\n%s", r.Source)
-	}
-	if strings.Contains(r.Source, "theorem f_ensures_1 ") {
-		t.Errorf("the theorem takes the definition's name:\n%s", r.Source)
-	}
-}
-
 func TestALetTakesTheCheckersType(t *testing.T) {
 	r := export(t, "fn f(x Int) Bool {\n  y := 1 - 2\n  y == 0\n}\n", leanexport.Options{})
 	if !strings.Contains(r.Source, "let y : Int64 := 1 - 2") {

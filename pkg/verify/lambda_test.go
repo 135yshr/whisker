@@ -116,7 +116,3 @@ func TestOtherUsesOfAFunctionValueAreRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) { refused(t, c.src, c.want) })
 	}
 }
-
-func TestALambdaInMeow(t *testing.T) {
-	proves(t, "meow f(x int) int\n  beg x > 0 && x < 100\n  vow prey == x + 1\n{\n  nyan g = paw(y) { y + 1 }\n  g(x)\n}\n")
-}

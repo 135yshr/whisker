@@ -28,9 +28,9 @@ func TestEnumerateUIntBoundary(t *testing.T) {
 		want   uint64
 		descIn string
 	}{
-		{"nyan x = 0u", 0, 1, "uint 0→1 at"},
-		{"nyan x = 5u", 5, 0, "uint 5→0 at"},
-		{"nyan x = 18446744073709551615u", math.MaxUint64, 0, "uint 18446744073709551615→0 at"},
+		{"x := 0u", 0, 1, "uint 0→1 at"},
+		{"x := 5u", 5, 0, "uint 5→0 at"},
+		{"x := 18446744073709551615u", math.MaxUint64, 0, "uint 18446744073709551615→0 at"},
 	} {
 		prog := parse(t, tc.src)
 		lit := uintLitOf(t, prog)
@@ -60,7 +60,7 @@ func TestEnumerateUIntBoundary(t *testing.T) {
 
 // The schema carries the mutated UInt literal, not the original.
 func TestBuildSchemaHoldsTheMutatedUIntLiteral(t *testing.T) {
-	prog := parse(t, "nyan x = 5u")
+	prog := parse(t, "x := 5u")
 	lit := uintLitOf(t, prog)
 	ms := mutation.Enumerate(prog)
 	schema := mutation.BuildSchema(prog, ms)
