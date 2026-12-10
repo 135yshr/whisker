@@ -1,5 +1,10 @@
 package meowrt
 
+import (
+	"sync/atomic"
+	"unsafe"
+)
+
 // here is where the program is: the source position of the last statement to
 // start running.
 //
@@ -12,28 +17,69 @@ package meowrt
 // a Furball is built in a hundred places, and because the answer wanted is the
 // same either way: a failure ends the work that raised it, so the last
 // statement to start is the innermost one that was running.
-var here string
+//
+// It is atomic because parMap runs function bodies on several goroutines, and
+// each records where it is. While they run, the position read may be any one
+// of theirs; parMap runs a failing element again on the calling goroutine to
+// report the exact one.
+var here atomic.Pointer[string]
 
 // Here records where the program is. Generated code calls it before each
 // statement, and the interpreter calls it as it walks them, so both report the
 // same position for the same program.
 func Here(pos string) {
-	here = pos
-	site = ""
+	if p := here.Load(); p == nil || !same(*p, pos) {
+		here.Store(pinned(pos))
+	}
+	clearSite()
+}
+
+// recent holds pointers to positions already recorded, so that recording one
+// again stores the same pointer rather than allocating a new one. Generated
+// code records string literals, whose bytes never move, so a program soon finds
+// every position it records here and Here allocates nothing.
+//
+// A slot is chosen by where the string's bytes are, and a string is only taken
+// to be the slot's when its bytes are the very same ones, which the slot's
+// pointer keeps alive; two goroutines filling a slot at once only cost a miss.
+var recent [512]atomic.Pointer[string]
+
+// pinned is a pointer to a string equal to pos, one already made when it can be.
+func pinned(pos string) *string {
+	data := uint64(uintptr(unsafe.Pointer(unsafe.StringData(pos))))
+	slot := &recent[(data*0x9E3779B97F4A7C15)>>(64-9)]
+	if p := slot.Load(); p != nil && same(*p, pos) {
+		return p
+	}
+	p := new(string)
+	*p = pos
+	slot.Store(p)
+	return p
+}
+
+// same reports whether a and b are the very same bytes, not merely equal ones.
+func same(a, b string) bool {
+	return len(a) == len(b) && unsafe.StringData(a) == unsafe.StringData(b)
 }
 
 // Where reports the position last recorded by Here, or "" before any statement
 // has run.
-func Where() string { return here }
+func Where() string {
+	if p := here.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
 
 // Located prefixes a message with where the program was, in the form the
 // compiler's own errors use — file:line:column. A failure with nowhere to point
 // at is left alone rather than given an empty prefix.
 func Located(message string) string {
-	if here == "" {
+	where := Where()
+	if where == "" {
 		return message
 	}
-	return here + ": " + message
+	return where + ": " + message
 }
 
 // Returning restores the position a call was made from and hands back v.

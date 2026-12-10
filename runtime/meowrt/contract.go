@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 )
@@ -92,8 +93,17 @@ func Violated(kind, fn, clause, pos string, kv ...any) {
 }
 
 // site is the position of the call about to enter a function that has a
-// contract. See Site.
-var site string
+// contract. See Site. Like here it is atomic, so that parMap's goroutines can
+// note and take it at once; nil means nothing is noted.
+var site atomic.Pointer[string]
+
+// clearSite forgets the noted site. Here calls it before every statement, and
+// nearly always there is nothing to forget, so it only loads unless there is.
+func clearSite() {
+	if site.Load() != nil {
+		site.Store(nil)
+	}
+}
 
 // Site notes where a call is made from and hands back v untouched. Generated
 // code wraps the last argument of a call to a function with a contract in it,
@@ -103,30 +113,28 @@ var site string
 // Without it a beg could only report the statement the call is in, which is the
 // right line and the wrong column for `nya(clamp(1, 5, 2))`.
 func Site[T any](pos string, v T) T {
-	site = pos
+	NoteSite(pos)
 	return v
 }
 
 // CallAt is Site for a call with no argument to wrap: it notes where the call
 // is made from, then makes it.
 func CallAt[T any](pos string, f func() T) T {
-	site = pos
+	NoteSite(pos)
 	return f()
 }
 
 // NoteSite is Site for a caller that has no argument to wrap, the interpreter.
-func NoteSite(pos string) { site = pos }
+func NoteSite(pos string) { site.Store(&pos) }
 
 // TakeSite is the position the call entering the function was made from: the
 // one Site noted, once, or where the program was when nothing was noted, as a
 // call by value or through a pipe is.
 func TakeSite() string {
-	s := site
-	site = ""
-	if s == "" {
-		return Where()
+	if s := site.Swap(nil); s != nil && *s != "" {
+		return *s
 	}
-	return s
+	return Where()
 }
 
 // KindWord is the word the program's dialect writes the kind with: beg and vow
