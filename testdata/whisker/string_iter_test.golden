@@ -1,0 +1,7 @@
+  PASS: exampleStringIterEachChar
+  PASS: exampleStringIterWithIndex
+  PASS: exampleStringIterMultibyte
+  PASS: exampleStringIterMultibyteIndex
+  PASS: exampleStringIterVariable
+
+All 5 tests passed!

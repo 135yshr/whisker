@@ -1,0 +1,23 @@
+// Escape sequences in string literals. The lexer keeps a literal as written so
+// `whisker fmt` can write it back out; the parser decodes it on the way to the AST.
+
+print("newline:" + toString(len("\n")))
+print("tab:" + toString(len("\t")))
+print("return:" + toString(len("\r")))
+print("quote:" + toString(len("\"")))
+print("backslash:" + toString(len("\\")))
+
+// A double quote can only reach a string through an escape, because the lexer
+// needs the backslash to know the string has not ended. Without decoding, JSON
+// could not be matched or written at all.
+json := "{\"count\": 1}"
+print(json)
+print(contains(json, "\"count\": 1"))
+print(len(json))
+
+// Escapes survive the round trip through concatenation and indexing.
+print("A" + "\n" + "B")
+print(slice("a\tb", 1, 2))
+
+// A backslash that is not part of an escape is still just a backslash.
+print("C:\\tmp")

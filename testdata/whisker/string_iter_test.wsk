@@ -1,0 +1,46 @@
+// String iteration test (using shred(s, ""))
+
+fn exampleStringIterEachChar() {
+  each(split("cat", ""), fn(ch) { print(ch) })
+  // Output:
+  // c
+  // a
+  // t
+}
+
+fn exampleStringIterWithIndex() {
+  chars := split("ab", "")
+  each(range(0, len(chars)), fn(i) {
+    print(i)
+    print(chars[i])
+  })
+  // Output:
+  // 0
+  // a
+  // 1
+  // b
+}
+
+fn exampleStringIterMultibyte() {
+  each(split("にゃん", ""), fn(ch) { print(ch) })
+  // Output:
+  // に
+  // ゃ
+  // ん
+}
+
+fn exampleStringIterMultibyteIndex() {
+  each(range(0, len(split("にゃん", ""))), fn(i) { print(i) })
+  // Output:
+  // 0
+  // 1
+  // 2
+}
+
+fn exampleStringIterVariable() {
+  word := "hi"
+  each(split(word, ""), fn(ch) { print(ch) })
+  // Output:
+  // h
+  // i
+}

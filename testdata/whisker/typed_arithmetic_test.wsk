@@ -1,0 +1,46 @@
+testTypedAdd := test("test_typed_add", fn() {
+  assertEq(add(1, 2), 3)
+  assertEq(add(-1, 1), 0)
+})
+
+testTypedSub := test("test_typed_sub", fn() {
+  assertEq(sub(5, 3), 2)
+  assertEq(sub(1, 5), -4)
+})
+
+testTypedMul := test("test_typed_mul", fn() {
+  assertEq(mul(3, 4), 12)
+  assertEq(mul(-2, 3), -6)
+})
+
+testTypedDiv := test("test_typed_div", fn() {
+  assertEq(div(10, 2), 5)
+  assertEq(div(7, 2), 3)
+})
+
+testTypedAbs := test("test_typed_abs", fn() {
+  assertEq(abs(5), 5)
+  assertEq(abs(-3), 3)
+  assertEq(abs(0), 0)
+})
+
+testTypedFib := test("test_typed_fib", fn() {
+  assertEq(fib(0), 0)
+  assertEq(fib(1), 1)
+  assertEq(fib(10), 55)
+})
+
+testTypedMaxVal := test("test_typed_max_val", fn() {
+  assertEq(maxVal(3, 5), 5)
+  assertEq(maxVal(10, 2), 10)
+})
+
+testTypedConcat := test("test_typed_concat", fn() {
+  assertEq(concat("Hello", ", World!"), "Hello, World!")
+})
+
+testTypedIsPositive := test("test_typed_is_positive", fn() {
+  assert(isPositive(1))
+  assertNot(isPositive(0))
+  assertNot(isPositive(-1))
+})

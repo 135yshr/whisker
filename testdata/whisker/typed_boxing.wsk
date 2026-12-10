@@ -1,0 +1,40 @@
+// Typed parameter passed to a builtin that takes a boxed Value
+fn byteLen(s String) Int {
+  len(split(s, ""))
+}
+print(byteLen("hello"))
+
+fn describe(s String) String {
+  bytes := split(s, "")
+  toString(len(bytes))
+}
+print(describe("meow"))
+
+// each-lambda parameter arithmetic inside a typed function
+effect fn countUp(n Int) Int {
+  each(range(0, n), fn(i) { print(i + 1) })
+  n
+}
+print(countUp(3))
+
+// typed param inside a list literal and a lambda
+fn pack(a Int, b Int) Int {
+  xs := [a, b]
+  len(xs)
+}
+print(pack(7, 8))
+
+fn scale(n Int) Int {
+  double := fn(v) { v + n }
+  double(n)
+}
+print(scale(21))
+
+// nested each-lambda parameters in arithmetic
+effect fn grid(n Int) Int {
+  each(range(0, n), fn(i) {
+    each(range(0, n), fn(j) { print(i + j) })
+  })
+  n
+}
+print(grid(2))

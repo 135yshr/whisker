@@ -1,0 +1,31 @@
+testTypedIntVar := test("test_typed_int_var", fn() {
+  x Int := 42
+  assertEq(x, 42)
+})
+
+testTypedFloatVar := test("test_typed_float_var", fn() {
+  f Float := 3.14
+  assertEq(f, 3.14)
+})
+
+testTypedStringVar := test("test_typed_string_var", fn() {
+  s String := "hello"
+  assertEq(s, "hello")
+})
+
+testTypedBoolVar := test("test_typed_bool_var", fn() {
+  t Bool := true
+  f Bool := false
+  assert(t)
+  assertNot(f)
+})
+
+testTypedShadowing := test("test_typed_shadowing", fn() {
+  x Int := 10
+  assertEq(x, 10)
+  if true {
+    x Int := x + 10
+    assertEq(x, 20)
+  }
+  assertEq(x, 10)
+})

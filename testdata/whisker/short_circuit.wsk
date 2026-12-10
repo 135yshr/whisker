@@ -1,0 +1,8 @@
+effect fn boom() Bool {
+  print("evaluated")
+  true
+}
+print(false && boom())
+print(true || boom())
+print(true && boom())
+print(false || boom())

@@ -1,0 +1,126 @@
+// Sum types: a value that is exactly one of several variants, taken apart
+// with match.
+
+type Option struct {
+  Some(value)
+  None
+}
+
+type Shape struct {
+  Circle(radius Float),
+  Rect(w Float, h Float),
+  Dot
+}
+
+type Point struct { x Int, y Int }
+type Celsius Int
+
+fn area(s Shape) Float {
+  match s {
+    Circle(r) => 3.0 * r * r,
+    Rect(w, h) => w * h,
+    Dot => 0.0
+  }
+}
+
+// A guard is tested once the pattern matches, with its bindings in scope.
+fn describe(o Option) String {
+  match o {
+    Some(n) if n > 10 => "big " + toString(n),
+    Some(n) => "small " + toString(n),
+    None => "nothing"
+  }
+}
+
+fn safeDiv(a Int, b Int) Option {
+  if b == 0 { None } else {
+    Some(a / b)
+  }
+}
+
+print(area(Circle(2.0)))
+print(area(Rect(2.0, 3.0)))
+print(area(Dot))
+print(describe(Some(42)))
+print(describe(Some(3)))
+print(describe(None))
+print(safeDiv(10, 2))
+print(safeDiv(1, 0))
+
+// Variants print the way they are written and compare by value.
+print(Some(1) == Some(1))
+print(Some(1) == None)
+print(Rect(1.0, 2.0))
+
+// A variant with fields named rather than called is its constructor.
+print(map([1, 2], Some))
+print(3 |> Some)
+
+// Patterns nest, and a literal in a field position is compared.
+print(match Some(Some(5)) { Some(Some(x)) => x, Some(None) => -1, None => -2 })
+print(match Some(0) { Some(0) => "zero", Some(_) => "other", None => "none" })
+
+// A struct and a new type can be taken apart the same way.
+print(match Point(3, 4) { Point(0, y) => y, Point(x, y) => x + y })
+print(match Celsius(21) { Celsius(t) if t > 30 => "hot", Celsius(t) => "fine " + toString(t) })
+
+// A guard works on any pattern, and an arm whose guard fails falls through.
+seven := 7
+print(match seven { 1..10 if seven > 8 => "high", 1..10 => "low", _ => "out" })
+
+// A function over a sum type takes it apart with match.
+fn orElse(o Option, d Int) Int {
+  match o { Some(v) => v, None => d }
+}
+print(None |> orElse(7))
+print(Some(9) |> orElse(7))
+
+// Inside a function typed with native types, a variant is still built where it
+// is written, and what a pattern binds is unboxed where a native type is wanted.
+type Count struct { Has(n Int), Empty }
+
+fn doubled(n Int) Int {
+  match Has(n) { Has(x) if x > 100 => x - 100, Has(x) => x * 2, Empty => 0 }
+}
+
+fn label(n Int) String {
+  c := match n { 0 => Empty, _ => Has(n) }
+  match c { Has(x) => "has " + toString(x), Empty => "empty" }
+}
+
+print(doubled(21))
+print(doubled(150))
+print(label(0))
+print(label(5))
+
+// A value compared in a later field may use a name bound in an earlier one.
+type Pair struct { P(first, second) }
+fn same(n Int) Int { n }
+print(match P(2, 2) { P(x, same(x)) => "twins", P(_, _) => "different" })
+print(match P(2, 3) { P(x, same(x)) => "twins", P(_, _) => "different" })
+
+// A binding may have any name, even one the generated code uses for itself.
+print(match P(1, 2) { P(__subject, second) => __subject + second })
+print(match P(Point(3, 4), 2) { P(__subject, second) => __subject.x + second })
+
+// A bool field is read with a guard.
+type Flag struct { Set(on Bool), Unset }
+fn flagLabel(f Flag) String {
+  match f { Set(on) if on => "on", Set(_) => "off", Unset => "unset" }
+}
+print(flagLabel(Set(false)))
+
+// A sum may hold itself.
+type Chain struct { Link(next Chain), End }
+fn chainLen(c Chain) Int {
+  match c { Link(rest) => 1 + chainLen(rest), End => 0 }
+}
+print(chainLen(Link(Link(Link(End)))))
+
+// In a function of native types, a field compared before a binding is made
+// still reads the outer name.
+type Ints struct { I(a Int, b Int) }
+fn secondIfFirst(x Int) Int {
+  match I(x, 2) { I(same(x), x) => x, _ => 0 }
+}
+print(secondIfFirst(1))

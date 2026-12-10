@@ -1,0 +1,23 @@
+// Typed division and modulo by a nonzero value compute natively; a zero divisor
+// is a defect (it ends the program, uncatchably), so a function that can be given
+// one says so with an Err of its own.
+fn divt(a Int, b Int) Int {
+  a / b
+}
+fn modt(a Int, b Int) Int {
+  a % b
+}
+fn divf(a Float, b Float) Float {
+  a / b
+}
+fn safeDiv(a Int, b Int) Result[Int, String] {
+  if b == 0 {
+    Err("Division by zero")
+  } else {
+    Ok(divt(a, b))
+  }
+}
+print(divt(7, 2), modt(7, 2), divf(1.0, 4.0))
+print(match safeDiv(1, 0) { Ok(v) => toString(v), Err(e) => e })
+print(match safeDiv(8, 2) { Ok(v) => toString(v), Err(e) => e })
+print(unwrapOr(safeDiv(1, 0), -1))

@@ -1,0 +1,47 @@
+// Unary operators test: negation (-), logical not (!)
+
+testNegateVariable := test("test_negate_variable", fn() {
+  x := 5
+  y := -x
+  assertEq(y, -5)
+})
+
+testNegateExpression := test("test_negate_expression", fn() {
+  a := 3
+  b := 7
+  assertEq(-(a + b), -10)
+})
+
+testDoubleNegation := test("test_double_negation", fn() {
+  x := -42
+  y := -x
+  assertEq(y, 42)
+})
+
+testNegateZero := test("test_negate_zero", fn() {
+  x := 0
+  assertEq(-x, 0)
+})
+
+testNegateFloat := test("test_negate_float", fn() {
+  f := 3.14
+  assertEq(-f, -3.14)
+})
+
+testNotVariable := test("test_not_variable", fn() {
+  t := true
+  f := false
+  assertNot(!t)
+  assert(!f)
+})
+
+testNotExpression := test("test_not_expression", fn() {
+  x := 5
+  assertNot(!(x > 0))
+  assert(!(x < 0))
+})
+
+testDoubleNot := test("test_double_not", fn() {
+  assert(!!true)
+  assertNot(!!false)
+})
