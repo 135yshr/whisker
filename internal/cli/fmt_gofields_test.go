@@ -16,8 +16,7 @@ import (
 const asToolEnv = "WHISKER_CLI_TEST_AS_TOOL"
 
 func TestMain(m *testing.M) {
-	switch os.Getenv(asToolEnv) {
-	case "whisker":
+	if os.Getenv(asToolEnv) == "whisker" {
 		cli.Main(dialect.Whisker, cli.BuildInfo{})
 		return
 	}
