@@ -6,10 +6,10 @@ import (
 )
 
 func TestTupleLiteralAndPatternGenerate(t *testing.T) {
-	code := generateTyped(t, `meow swap(p (int, string)) (string, int) {
-  peek(p) { (a, b) => (b, a) }
+	code := generateTyped(t, `fn swap(p (Int, String)) (String, Int) {
+  match p { (a, b) => (b, a) }
 }
-nyan (x, y) = swap((1, "a"))
+(x, y) := swap((1, "a"))
 `)
 	for _, want := range []string{"meow.NewTuple(", "meow.MatchTuple(", "meow.TupleElem(", "meow.TupleOf("} {
 		if !strings.Contains(code, want) {
@@ -20,8 +20,8 @@ nyan (x, y) = swap((1, "a"))
 
 // A self tail call in an arm that takes a tuple apart is a jump, not a frame.
 func TestTailCallInATupleArmIsALoop(t *testing.T) {
-	code := generateTyped(t, `meow count(p (int, int)) int {
-  peek(p) {
+	code := generateTyped(t, `fn count(p (Int, Int)) Int {
+  match p {
     (0, acc) => acc,
     (n, acc) => count((n - 1, acc + 1))
   }
@@ -33,8 +33,8 @@ func TestTailCallInATupleArmIsALoop(t *testing.T) {
 	}
 }
 
-func TestSiftCallsTheRuntime(t *testing.T) {
-	code := generateTyped(t, "nyan (oks, errs) = sift([landed(1), tumbled(\"x\")])\n")
+func TestPartitionCallsTheRuntime(t *testing.T) {
+	code := generateTyped(t, "(oks, errs) := partition([Ok(1), Err(\"x\")])\n")
 	if !strings.Contains(code, "meow.Sift(") {
 		t.Errorf("expected meow.Sift in:\n%s", code)
 	}

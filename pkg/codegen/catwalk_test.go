@@ -4,100 +4,98 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/codegen"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
 )
 
-func TestExtractCatwalkSingleLine(t *testing.T) {
-	src := `meow catwalk_hello() {
-  nya("Hello, Nyantyu!")
-  # Output:
-  # Hello, Nyantyu!
-}`
-	l := lexer.New(src, "test.nyan")
-	co := codegen.ExtractCatwalkOutputs(l.Tokens())
+// extractExamples reads the Output blocks of a Whisker source the way the
+// compiler does.
+func extractExamples(src string) codegen.CatwalkOutput {
+	l := lexer.NewWithDialect(src, "test.wsk", dialect.Whisker)
+	return codegen.ExtractOutputs(l.Tokens(), dialect.Whisker.Prefixes.Output, dialect.Whisker.LineComment)
+}
+
+func TestExtractExampleSingleLine(t *testing.T) {
+	co := extractExamples(`fn exampleHello() {
+  print("Hello, Nyantyu!")
+  // Output:
+  // Hello, Nyantyu!
+}`)
 
 	want := "Hello, Nyantyu!\n"
-	if got, ok := co["catwalk_hello"]; !ok {
-		t.Fatal("catwalk_hello not found")
+	if got, ok := co["exampleHello"]; !ok {
+		t.Fatal("exampleHello not found")
 	} else if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
-func TestExtractCatwalkMultiLine(t *testing.T) {
-	src := `meow catwalk_multi() {
-  nya("line1")
-  nya("line2")
-  # Output:
-  # line1
-  # line2
-}`
-	l := lexer.New(src, "test.nyan")
-	co := codegen.ExtractCatwalkOutputs(l.Tokens())
+func TestExtractExampleMultiLine(t *testing.T) {
+	co := extractExamples(`fn exampleMulti() {
+  print("line1")
+  print("line2")
+  // Output:
+  // line1
+  // line2
+}`)
 
 	want := "line1\nline2\n"
-	if got, ok := co["catwalk_multi"]; !ok {
-		t.Fatal("catwalk_multi not found")
+	if got, ok := co["exampleMulti"]; !ok {
+		t.Fatal("exampleMulti not found")
 	} else if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
-func TestExtractCatwalkMultipleFunctions(t *testing.T) {
-	src := `meow catwalk_a() {
-  nya("aaa")
-  # Output:
-  # aaa
+func TestExtractExampleMultipleFunctions(t *testing.T) {
+	co := extractExamples(`fn exampleA() {
+  print("aaa")
+  // Output:
+  // aaa
 }
 
-meow catwalk_b() {
-  nya("bbb")
-  # Output:
-  # bbb
-}`
-	l := lexer.New(src, "test.nyan")
-	co := codegen.ExtractCatwalkOutputs(l.Tokens())
+fn exampleB() {
+  print("bbb")
+  // Output:
+  // bbb
+}`)
 
 	if len(co) != 2 {
 		t.Fatalf("expected 2 entries, got %d", len(co))
 	}
-	if co["catwalk_a"] != "aaa\n" {
-		t.Errorf("catwalk_a: got %q, want %q", co["catwalk_a"], "aaa\n")
+	if co["exampleA"] != "aaa\n" {
+		t.Errorf("exampleA: got %q, want %q", co["exampleA"], "aaa\n")
 	}
-	if co["catwalk_b"] != "bbb\n" {
-		t.Errorf("catwalk_b: got %q, want %q", co["catwalk_b"], "bbb\n")
+	if co["exampleB"] != "bbb\n" {
+		t.Errorf("exampleB: got %q, want %q", co["exampleB"], "bbb\n")
 	}
 }
 
-func TestExtractCatwalkNoOutput(t *testing.T) {
-	src := `meow catwalk_no_output() {
-  nya("hello")
-}`
-	l := lexer.New(src, "test.nyan")
-	co := codegen.ExtractCatwalkOutputs(l.Tokens())
+func TestExtractExampleNoOutput(t *testing.T) {
+	co := extractExamples(`fn exampleNoOutput() {
+  print("hello")
+}`)
 
 	if len(co) != 0 {
 		t.Errorf("expected 0 entries, got %d: %v", len(co), co)
 	}
 }
 
-func TestExtractCatwalkMixedWithTest(t *testing.T) {
-	src := `meow test_foo() {
-  judge(yarn)
-}
+func TestExtractExampleMixedWithTest(t *testing.T) {
+	co := extractExamples(`testFoo := test("foo", fn() {
+  assert(true)
+})
 
-meow catwalk_bar() {
-  nya("bar")
-  # Output:
-  # bar
-}`
-	l := lexer.New(src, "test.nyan")
-	co := codegen.ExtractCatwalkOutputs(l.Tokens())
+fn exampleBar() {
+  print("bar")
+  // Output:
+  // bar
+}`)
 
 	if len(co) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(co))
 	}
-	if co["catwalk_bar"] != "bar\n" {
-		t.Errorf("catwalk_bar: got %q, want %q", co["catwalk_bar"], "bar\n")
+	if co["exampleBar"] != "bar\n" {
+		t.Errorf("exampleBar: got %q, want %q", co["exampleBar"], "bar\n")
 	}
 }
