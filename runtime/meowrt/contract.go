@@ -125,7 +125,7 @@ func CallAt[T any](pos string, f func() T) T {
 }
 
 // NoteSite is Site for a caller that has no argument to wrap, the interpreter.
-func NoteSite(pos string) { site.Store(&pos) }
+func NoteSite(pos string) { site.Store(pinned(pos)) }
 
 // TakeSite is the position the call entering the function was made from: the
 // one Site noted, once, or where the program was when nothing was noted, as a
