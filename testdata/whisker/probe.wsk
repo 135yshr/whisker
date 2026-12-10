@@ -1,0 +1,88 @@
+// probe.wsk — send a uniquely marked record, then wait for it to show up on the
+// other side.
+//
+//   PROBE_ENDPOINT=http://127.0.0.1:8848 whisker run testdata/whisker/probe.wsk
+//
+// This is the shape of an end-to-end reachability check: emit something you can
+// recognise, then poll the store until it appears or the budget runs out. The
+// marker has to be unpredictable as well as unique — rand.text draws from the
+// cryptographic source, so a marker cannot collide with a previous run's.
+import go "net/http"
+import go "strings"
+import go j "encoding/json"
+import go "time"
+import go "os"
+import go "crypto/rand"
+
+// The budget is milliseconds in the environment and nanoseconds here, because
+// that is the unit time.now().unixNano() reports.
+budget := unwrapOr(parseInt(envOr("PROBE_BUDGET_MS", "15000")), 15000) * 1000000
+interval := 1000
+
+// The environment variable's value, or the given one when it is not set.
+effect fn envOr(name String, fallback String) String {
+  (value, isSet) := os.lookupEnv(name)
+  if isSet { value } else { fallback }
+}
+
+// There is no while loop and no break, so "poll until found or out of budget" is
+// written as recursion. Returning the attempt count, or -1 for a timeout, keeps
+// the caller from needing a second way to ask what happened.
+effect fn poll(url String, deadline Int, attempt Int) Int {
+  if time.now().unixNano() > deadline {
+    0 - 1
+  } else {
+    if found(url) {
+      attempt
+    } else {
+      time.sleep(interval * time.millisecond)
+      poll(url, deadline, attempt + 1)
+    }
+  }
+}
+
+// Whether the endpoint answers 200 for the marker, or false when the request
+// failed or it answered anything else (404 until the record has arrived): either
+// way, ask again. A reply is a status, so there is no body to search for a word
+// that might appear elsewhere in the payload.
+effect fn found(url String) Bool {
+  match http.get(url) {
+    Ok(resp) => {
+      _ := resp.body.close()
+      resp.statusCode == 200
+    },
+    Err(e) => false
+  }
+}
+
+endpoint := envOr("PROBE_ENDPOINT", "http://127.0.0.1:8848")
+marker := "probe-" + slice(rand.text(), 0, 16)
+started := time.now().unixNano()
+
+// Writing a record is two calls that can each fail, so the failure is said and
+// the program ends with a status rather than carrying on without it.
+effect fn send(url String, marker String) Result[Int, String] {
+  body := j.marshal({"marker": marker, "ts": time.now().unixNano()})?
+  resp := http.post(url, "application/json", strings.newReader(body))?
+  _ := resp.body.close()
+  Ok(resp.statusCode)
+}
+
+sent := match send(endpoint + "/ingest", marker) {
+  Ok(status) => status,
+  Err(e) => {
+    print("ingest failed: " + e)
+    exit(1)
+  }
+}
+print("sent    " + marker + "  (status " + toString(sent) + ")")
+
+attempts := poll(endpoint + "/query?marker=" + marker, started + budget, 1)
+elapsed := (time.now().unixNano() - started) / 1000000
+
+if attempts < 0 {
+  print("MISSING " + marker + "  after " + toString(elapsed) + "ms")
+  print("marker never became queryable within the budget")
+  exit(1)
+}
+print("found   " + marker + "  after " + toString(elapsed) + "ms (" + toString(attempts) + " polls)")

@@ -1,0 +1,87 @@
+// Error handling test (Result, Ok, Err, match, unwrapOr)
+
+fn message(r Result[Int, String]) String {
+  match r { Ok(v) => "ok", Err(e) => e }
+}
+
+testPeekTakesTheErrorApart := test("test_peek_takes_the_error_apart", fn() {
+  result := match divide(10, 0) { Ok(v) => "ok", Err(e) => "caught" }
+  assertEq(result, "caught")
+})
+
+testPeekReturnsValueWhenNoError := test("test_peek_returns_value_when_no_error", fn() {
+  result := match divide(10, 2) { Ok(v) => v, Err(e) => 0 }
+  assertEq(result, 5)
+})
+
+testPeekIsGivenTheError := test("test_peek_is_given_the_error", fn() {
+  result := match divide(10, 0) { Ok(v) => "ok", Err(e) => e }
+  assertEq(result, "division by zero")
+})
+
+testErrorRecoveryWithLiteral := test("test_error_recovery_with_literal", fn() {
+  safe := unwrapOr(divide(10, 0), 0)
+  assertEq(safe, 0)
+})
+
+testErrorRecoveryNoError := test("test_error_recovery_no_error", fn() {
+  result := unwrapOr(divide(10, 2), 0)
+  assertEq(result, 5)
+})
+
+testErrorRecoveryWithAComputedValue := test("test_error_recovery_with_a_computed_value", fn() {
+  result := match divide(10, 0) { Ok(v) => v, Err(e) => 42 }
+  assertEq(result, 42)
+})
+
+testErrorRecoveryComputedNoError := test("test_error_recovery_computed_no_error", fn() {
+  result := match divide(10, 5) { Ok(v) => v, Err(e) => 42 }
+  assertEq(result, 2)
+})
+
+testChainedErrorRecovery := test("test_chained_error_recovery", fn() {
+  a := unwrapOr(riskyChain(-1), 0)
+  b := unwrapOr(riskyChain(a), -1)
+  assertEq(a, 0)
+  assertEq(b, 0)
+})
+
+testDivideByOne := test("test_divide_by_one", fn() {
+  assertEq(unwrapOr(divide(10, 1), -1), 10)
+  assertEq(unwrapOr(divide(0, 1), -1), 0)
+  assertEq(unwrapOr(divide(100, 1), -1), 100)
+})
+
+testRiskyChainZero := test("test_risky_chain_zero", fn() {
+  assertEq(unwrapOr(riskyChain(0), -1), 0)
+})
+
+testRiskyChainPositiveValues := test("test_risky_chain_positive_values", fn() {
+  assertEq(unwrapOr(riskyChain(5), -1), 10)
+  assertEq(unwrapOr(riskyChain(1), -1), 2)
+  assertEq(unwrapOr(riskyChain(3), -1), 6)
+  assertEq(unwrapOr(riskyChain(10), -1), 20)
+})
+
+testDivideErrorIsUnwrapped := test("test_divide_error_is_unwrapped", fn() {
+  assertEq(unwrapOr(divide(10, 0), -1), -1)
+  assertEq(unwrapOr(divide(5, 0), -1), -1)
+})
+
+testRiskyChainNegativeIsUnwrapped := test("test_risky_chain_negative_is_unwrapped", fn() {
+  assertEq(unwrapOr(riskyChain(-1), -1), -1)
+  assertEq(unwrapOr(riskyChain(-100), -1), -1)
+})
+
+testDivideErrorMessage := test("test_divide_error_message", fn() {
+  assertEq(message(divide(10, 0)), "division by zero")
+})
+
+testRiskyChainErrorMessage := test("test_risky_chain_error_message", fn() {
+  assertEq(message(riskyChain(-1)), "negative input")
+})
+
+testDivideIsAnOk := test("test_divide_is_an_ok", fn() {
+  assertEq(divide(9, 3), Ok(3))
+  assertEq(divide(9, 0), Err("division by zero"))
+})

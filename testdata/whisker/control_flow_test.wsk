@@ -1,0 +1,65 @@
+// Control flow test (if/else, fold)
+
+fn ifTrueResult() Int {
+  if true { 1 } else { 0 }
+}
+testIfTrue := test("test_if_true", fn() {
+  assertEq(ifTrueResult(), 1)
+})
+
+fn ifFalseResult() Int {
+  if false { 1 } else { 0 }
+}
+testIfFalse := test("test_if_false", fn() {
+  assertEq(ifFalseResult(), 0)
+})
+
+fn ifElseResult() String {
+  if 1 > 2 {
+    "greater"
+  } else {
+    "not greater"
+  }
+}
+testIfElse := test("test_if_else", fn() {
+  assertEq(ifElseResult(), "not greater")
+})
+
+fn ifElseIfResult(x Int) String {
+  if x > 20 {
+    "big"
+  } else if x > 10 {
+    "medium"
+  } else {
+    "small"
+  }
+}
+testIfElseIf := test("test_if_else_if", fn() {
+  assertEq(ifElseIfResult(15), "medium")
+})
+
+fn nestedIfResult(x Int) String {
+  if x > 0 {
+    if x < 10 {
+      "single digit positive"
+    } else {
+      "large positive"
+    }
+  } else {
+    "non-positive"
+  }
+}
+testNestedIf := test("test_nested_if", fn() {
+  assertEq(nestedIfResult(5), "single digit positive")
+})
+
+testPurrSum := test("test_purr_sum", fn() {
+  nums := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  sum := fold(nums, 0, fn(acc Int, x Int) { acc + x })
+  assertEq(sum, 55)
+})
+
+testPurrRange := test("test_purr_range", fn() {
+  sum := fold([0, 1, 2, 3, 4], 0, fn(acc Int, x Int) { acc + x })
+  assertEq(sum, 10)
+})

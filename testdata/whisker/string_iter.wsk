@@ -1,0 +1,26 @@
+// String iteration example
+// Use split(s, "") to split a string to a list of characters,
+// then walk it with each (or map, to build a new list).
+
+greeting := "Hello, Nyantyu!"
+
+// Basic form: each(split(stringExpr, ""), fn(ch) { ... })
+// ch receives each character as a one-char String.
+print("=== Each character ===")
+each(split(greeting, ""), fn(ch) { print(ch) })
+
+// With an index: walk range(0, len(chars)) and look the character up.
+// i receives the index (Int), chars[i] the character (String).
+print("=== With index ===")
+letters := split("meow", "")
+each(range(0, len(letters)), fn(i) { print(toString(i) + ": " + letters[i]) })
+
+// Works with multibyte characters (rune-based, not byte-based).
+print("=== Multibyte ===")
+kana := split("にゃん", "")
+each(range(0, len(kana)), fn(i) { print(toString(i) + ": " + kana[i]) })
+
+// Iterating over a variable.
+print("=== Variable ===")
+word := "cat"
+each(split(word, ""), fn(ch) { print(ch) })

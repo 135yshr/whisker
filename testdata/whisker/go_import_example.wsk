@@ -1,0 +1,41 @@
+// Reaching a Go library from Whisker, without writing a wrapper for it.
+//
+// `import go` names a Go package by its import path. Nothing has to be written in
+// Go first: the call is made through the bridge, which reads what Whisker has a
+// shape for and holds what it has not.
+//
+//   go run ./cmd/whisker run testdata/whisker/go_import_example.wsk
+
+import go "strings"
+import go "regexp"
+import go u "net/url"
+import go "fmt"
+import go j "encoding/json"
+
+// A package function. The Go name is spelled the way Whisker writes names, so
+// strings.to_upper is strings.ToUpper.
+print(strings.toUpper("nyan"))
+print(strings.repeat("nya", 3))
+
+// A record comes back as a Dict, under the names a Whisker program writes.
+parsed := u.parse("https://example.com/a/b?q=1")?
+print(parsed.scheme + "://" + parsed.host + parsed.path)
+
+// A handle — something with methods and nothing to read — is held whole, so
+// the next call can be made on it. This is what made a wrapper necessary
+// before: there was nowhere to put a *regexp.Regexp.
+digits := regexp.mustCompile("[0-9]+")
+print(digits.findString("abc 123 def"))
+print(digits.replaceAllString("a1b22c333", "#"))
+
+// A function taking an empty interface — which a great many do — gets the plain
+// Go value behind the Whisker one: a List arrives as a slice, a Dict as a map.
+print(fmt.sprintf("%s has %d paws", "nyan", 4))
+print(toString(j.marshal({"name": "nyan", "paws": 4})?))
+
+// A call that can fail in Go gives a Result like any other.
+print(match u.parse("://nope") { Ok(p) => "parsed", Err(e) => "not a url" })
+
+// A name holding an initialism cannot be spelled Whisker's way — to_valid_utf8
+// would reach for ToValidUtf8 — so it is written the way Go writes it.
+print(strings.toValidUTF8("nyan", "?"))

@@ -1,0 +1,34 @@
+// Calling the AWS SDK from Whisker with no wrapper written for it.
+//
+// This is what the old `import "aws"` package was for. Nothing here is written in
+// Go: the SDK is named by its import path and reached through the bridge, the
+// same way any other Go library is.
+//
+// It needs real AWS credentials and a region, so it is not part of the test
+// suite. With those set:
+//
+//   go run ./cmd/whisker run testdata/whisker/aws_sts.wsk
+
+import go cfg "github.com/aws/aws-sdk-go-v2/config"
+import go "github.com/aws/aws-sdk-go-v2/service/sts"
+
+// aws.Config is a record by its shape — its fields are worth reading — and a
+// handle by its use. It comes back as a Dict that also remembers what it came
+// from, so both work.
+conf := cfg.loadDefaultConfig()?
+print(conf.region)
+
+// The client is a handle: state of its own, nothing to read, everything by
+// method. It is held whole, so the next call is made on it.
+client := sts.newFromConfig(conf)
+
+// A call that can fail in the SDK gives a Result, which is taken apart like any
+// other. What it lands with is a record, whose fields are read with a dot.
+match client.getCallerIdentity({}) {
+  Ok(who) => {
+    print(who.account)
+    print(who.arn)
+    print(who.userId)
+  },
+  Err(e) => print("could not ask who we are:", e)
+}

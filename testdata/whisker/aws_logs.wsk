@@ -1,0 +1,114 @@
+// Searching CloudWatch Logs from Whisker, with no wrapper written for it.
+//
+// This is what the old `aws.dig` was for. What it did for you and you now write
+// yourself is the paging: CloudWatch applies "limit" per page and may hand back
+// a partial — or empty — page while more results remain, so one call is not
+// enough. Follow nextToken until it runs out.
+//
+// Bindings are immutable, so this is recursion rather than a loop with an
+// accumulator.
+//
+// It needs real AWS credentials and a region, so it is not part of the test
+// suite. With those set:
+//
+//   go run ./cmd/whisker run testdata/whisker/aws_logs.wsk
+
+import go cfg "github.com/aws/aws-sdk-go-v2/config"
+import go logs "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+import go types "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
+
+conf := cfg.loadDefaultConfig()?
+client := logs.newFromConfig(conf)
+
+// The API takes at most 10000 events per page, so a larger want is asked for
+// across several pages rather than in one request it would refuse.
+fn pageSize(want Int) Int {
+  if want > 10000 {
+    10000
+  } else {
+    want
+  }
+}
+
+fn askFor(group String, pattern String, want Int, token String) Dict {
+  if token == "" {
+    {
+      "log_group_name": group,
+      "filter_pattern": pattern,
+      "limit": pageSize(want)
+    }
+  } else {
+    {
+      "log_group_name": group,
+      "filter_pattern": pattern,
+      "limit": pageSize(want),
+      "next_token": token
+    }
+  }
+}
+
+fn asEvent(e types.filteredLogEvent) Dict {
+  {
+    "timestamp": e.timestamp.deref(),
+    "message": e.message.deref(),
+    "stream": e.logStreamName.deref()
+  }
+}
+
+// An empty page is still a page. CloudWatch can hand back nothing at all and
+// still supply a token, and a Go slice that is nil arrives as () rather
+// than as an empty List — which fold will not read.
+fn eventsOf(page logs.filterLogEventsOutput) List {
+  events := page.events
+  if events == () {
+    []
+  } else {
+    events
+  }
+}
+
+// Only as many as were asked for. "limit" is what the API takes per page, not a
+// total, so a page can hold more than is left to take.
+fn takeEvents(events List, found List, room Int) List {
+  if room <= 0 || len(events) == 0 {
+    found
+  } else {
+    takeEvents(tail(events), append(found, asEvent(unwrapOr(head(events), {}))), room - 1)
+  }
+}
+
+// pages bounds the walk. The token is the server's to hand out, and a run of
+// empty pages leaves want where it was, so nothing else here has to end.
+fn readPage(group String, pattern String, want Int, token String, found List, pages Int) Result[List, String] {
+  if want <= 0 {
+    Ok(found)
+  } else {
+    // Running out of pages is not the same as running out of events. There is a
+    // token still outstanding here, so handing back what arrived would be the
+    // partial answer the Err below refuses to give.
+    if pages <= 0 {
+      Err("gave up with pages still unread in " + group)
+    } else {
+      // The Err is the answer. Handing back the pages that did arrive would
+      // say "these are the events" when the truth is "some of them, maybe" — and
+      // for a check asking whether a marker arrived, that reads as a confident no.
+      //
+      // The Err is rebuilt with a message that names the group, and the ? passes
+      // it on, so the caller leaves with a status that says something went wrong.
+      reply := match client.filterLogEvents(askFor(group, pattern, want, token)) {
+        Ok(p) => Ok(p),
+        Err(e) => Err("could not read the log group: " + toString(e))
+      }
+      page := reply?
+      more := takeEvents(eventsOf(page), found, want)
+      next := toString(page.nextToken)
+      if next == "()" || next == "" {
+        Ok(more)
+      } else {
+        readPage(group, pattern, want - (len(more) - len(found)), next, more, pages - 1)
+      }
+    }
+  }
+}
+
+print(len(readPage("/aws/lambda/nyan", "ERROR", 50, "", [], 1000)?))

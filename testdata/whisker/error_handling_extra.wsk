@@ -1,0 +1,17 @@
+// Error handling functions
+
+fn divide(a Int, b Int) Result[Int, String] {
+  if b == 0 {
+    Err("division by zero")
+  } else {
+    Ok(a / b)
+  }
+}
+
+fn riskyChain(x Int) Result[Int, String] {
+  if x < 0 {
+    Err("negative input")
+  } else {
+    Ok(x * 2)
+  }
+}

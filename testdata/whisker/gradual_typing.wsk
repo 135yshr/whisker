@@ -1,0 +1,14 @@
+fn add(a Int, b Int) Int {
+  a + b
+}
+
+fn greet(name String) String {
+  "Hello, " + name + "!"
+}
+
+x Int := 10
+y Int := 20
+message := greet("Nyantyu")
+
+print(add(x, y))
+print(message)

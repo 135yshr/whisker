@@ -1,0 +1,7 @@
+  PASS: test_addition
+  PASS: exampleHello
+  PASS: exampleGreet
+  PASS: exampleArithmetic
+  PASS: exampleCountdown
+
+All 5 tests passed!
