@@ -1,0 +1,24 @@
+// equivalent: testdata/examples/parmap.nyan
+// parMap answers what map answers, element by element, in order.
+
+fn double(x Int) Int { x * 2 }
+
+fn doubledAll(xs List[Int]) List[Int] { parMap(xs, double) }
+
+fn half(x Int) Result[Int, String] {
+  if x % 2 == 0 {
+    Ok(x / 2)
+  } else {
+    Err("odd: " + toString(x))
+  }
+}
+
+nums := range(1, 11)
+print(parMap(nums, double))
+print(parMap(nums, double) == map(nums, double))
+print(doubledAll([3, 4]))
+print(parMap([], double))
+print(["tama", "mike"] |> parMap(upper))
+print(parMap([1, 2, 3], fn(x) { x * x }))
+print(parMap([2, 3, 4], half))
+print(partition(parMap([2, 3, 4], half)))

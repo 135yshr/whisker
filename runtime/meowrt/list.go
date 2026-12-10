@@ -68,21 +68,28 @@ func requireFunc(name string, v Value) *Func {
 }
 
 // Lick maps a function over a list (like map).
-func Lick(lst, fn Value) Value {
-	l := requireList("lick", lst)
-	f := requireFunc("lick", fn)
+func Lick(lst, fn Value) Value { return mapAs("lick", lst, fn) }
+
+// ParMapInOrder is ParMap one element after another, on the calling goroutine:
+// the same answer, the same defect at the same position. The interpreter runs
+// parMap with it, since what it walks is not shared between goroutines.
+func ParMapInOrder(lst, fn Value) Value { return mapAs(parMapWord, lst, fn) }
+
+// mapAs is map, with its messages naming the builtin by the given word.
+func mapAs(word string, lst, fn Value) Value {
+	l := requireList(word, lst)
+	f := requireFunc(word, fn)
 	result := make([]Value, 0, l.Len())
 	for v := range l.Iter() {
 		// A failure the function answers with is an element like any other:
 		// each is a result of its own, to be handled where it is used.
-		result = append(result, callWithArity("lick", f, v))
+		result = append(result, callWithArity(word, f, v))
 	}
 	return NewList(result...)
 }
 
-// parMapWord is the word ParMap's messages use for itself. The canonical name
-// comes with the builtin table entry; until then the messages say parMap.
-const parMapWord = "parMap"
+// parMapWord is parMap's canonical name, the one its messages give Word.
+const parMapWord = "zoomies"
 
 // ParMap maps a function over a list as Lick does, with the elements shared
 // among up to GOMAXPROCS goroutines. It answers exactly what Lick answers,

@@ -1326,6 +1326,13 @@ print(map(names, fn(n) { print(n)
   n }))                                          // allowed at the top level
 ```
 
+`parMap` is the exception: it runs the function it is given on several
+goroutines, where effects would happen in no fixed order, so it takes only a
+function shown to be pure. A function with effects is an error wherever the
+call is, the top level included (`parMap takes only a pure function, and show
+has side effects; use map for a function that has side effects`), and so is a
+function whose type is not known, even without `-strict`.
+
 Calling a value whose type is not known (the gradual `any`) is not checked:
 nothing can be said about it, and refusing it would make every program that
 mixes typed and untyped code unwritable. It is the one place a pure function

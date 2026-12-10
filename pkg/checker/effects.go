@@ -363,6 +363,38 @@ func (c *Checker) noteCallbackEffects(e *ast.CallExpr, canon, written string) {
 	}
 }
 
+// checkParMapArg refuses a function given to parMap that is not shown to be
+// pure. parMap runs it on several goroutines, where an effect would happen in
+// no fixed order, so the refusal is an error wherever the call is, and a
+// function of unknown type is refused always, not only under strict.
+func (c *Checker) checkParMapArg(e *ast.CallExpr, canon, written string) {
+	if canon != "zoomies" {
+		return
+	}
+	args := c.callArgs(e)
+	if len(args) == 0 {
+		return
+	}
+	fn := args[len(args)-1]
+	mapWord := "lick"
+	if c.dialect != nil {
+		if name, ok := c.dialect.BuiltinName("lick"); ok {
+			mapWord = name
+		}
+	}
+	if reason, ok := c.isEffectValue(fn); ok {
+		what := c.argText(fn) + " has side effects"
+		if _, isLambda := fn.(*ast.LambdaExpr); isLambda {
+			what = "this one " + strings.TrimPrefix(reason, "it ")
+		}
+		c.addError(e.Token.Pos, "%s takes only a pure function, and %s; use %s for a function that has side effects", written, what, mapWord)
+		return
+	}
+	if c.isUnknownValue(fn) {
+		c.addError(e.Token.Pos, "%s takes only a pure function, and the type of %s is not known, so it cannot be shown to have no side effects; give it a function type", written, c.argText(fn))
+	}
+}
+
 // effectNote explains, for a message, why a function type does not fit another
 // one that has no effects.
 func (c *Checker) effectNote(dst, src types.FuncType) string {

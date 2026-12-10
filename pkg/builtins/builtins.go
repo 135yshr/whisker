@@ -159,6 +159,9 @@ var table = index(
 	// and the errors of the tumbled ones, in order: a tuple of two litters.
 	unary("sift", "meow.Sift", meow.Sift, Pure),
 	binary("lick", "meow.Lick", meow.Lick, Pure),
+	// zoomies is lick on several goroutines. Compiled code calls ParMap; the
+	// interpreter runs it in order, for the same answer and the same defect.
+	binary("zoomies", "meow.ParMap", meow.ParMapInOrder, Pure),
 	binary("picky", "meow.Picky", meow.Picky, Pure),
 	binary("whiff", "meow.Whiff", meow.Whiff, Pure),
 	binary("track", "meow.Track", meow.Track, Pure),

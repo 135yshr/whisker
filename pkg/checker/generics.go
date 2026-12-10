@@ -361,6 +361,7 @@ var genericBuiltins = func() map[string]types.FuncType {
 	m := map[string]types.FuncType{
 		"sift":    sig(types.TupleType{Elems: []types.Type{listA, listB}}, types.ListType{Elem: res}),
 		"lick":    sig(listB, listA, fn(b, a)),
+		"zoomies": sig(listB, listA, fn(b, a)),
 		"picky":   sig(listA, listA, fn(types.BoolType{}, a)),
 		"curl":    sig(b, listA, b, fn(b, b, a)),
 		"knead":   sig(listB, listA, fn(listB, a)),
