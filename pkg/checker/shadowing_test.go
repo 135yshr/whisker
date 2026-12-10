@@ -19,8 +19,8 @@ import (
 func TestACallOfAShadowedBuiltinIsTypedByTheBinding(t *testing.T) {
 	// The lambda's body is its trailing expression, so its return type is
 	// concrete: any would prove nothing here.
-	info, errs := check(t, `nyan len = paw(s) { "counted" }
-nyan answer = len("x")`)
+	info, errs := check(t, `len := fn(s) { "counted" }
+answer := len("x")`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
@@ -33,7 +33,7 @@ nyan answer = len("x")`)
 
 // And a builtin nothing has bound over is still typed as the builtin.
 func TestACallOfAnUnshadowedBuiltinIsTypedByTheBuiltin(t *testing.T) {
-	info, errs := check(t, `nyan answer = len([1, 2])`)
+	info, errs := check(t, `answer := len([1, 2])`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
@@ -45,35 +45,20 @@ func TestACallOfAnUnshadowedBuiltinIsTypedByTheBuiltin(t *testing.T) {
 // The builtin's arity is not imposed on a call that reaches a binding: the
 // count belongs to whatever the call actually reaches.
 func TestAShadowedBuiltinIsNotHeldToItsOwnArity(t *testing.T) {
-	src := `nyan replace = paw(a, b) { a + b }
-nya(replace("x", "y"))`
+	src := `replace := fn(a, b) { a + b }
+print(replace("x", "y"))`
 	if _, errs := check(t, src); len(errs) > 0 {
 		t.Errorf("unexpected errors: %v", errs)
 	}
 }
 
-// A constructor is taken over by the same rule as a builtin.
-func TestACallOfAShadowedConstructorIsTypedByTheBinding(t *testing.T) {
-	info, errs := check(t, `kitty Point {
-  x: int
-}
-nyan Point = paw(n) { "not the constructor" }
-nyan p = Point(2)`)
-	if len(errs) > 0 {
-		t.Fatalf("unexpected errors: %v", errs)
-	}
-	if _, ok := info.VarTypes["p"].(types.StringType); !ok {
-		t.Errorf("p is %v, want string — the type of what the binding holds", info.VarTypes["p"])
-	}
-}
-
 // A binding made inside a body takes the name only for that body.
 func TestABindingTakesTheNameOnlyWhereItIsInScope(t *testing.T) {
-	src := `meow scoped(s string) string {
-  nyan trim = paw(x) { "mine" }
+	src := `fn scoped(s String) String {
+  trim := fn(x) { "mine" }
   trim(s)
 }
-nyan outside = trim("  a  ")`
+outside := trim("  a  ")`
 	info, errs := check(t, src)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -87,9 +72,9 @@ nyan outside = trim("  a  ")`
 // cannot tell them: `upper` is the builtin's name whether or not a lambda is
 // bound under it.
 func TestTheResolutionOfACallIsRecordedForTheBackends(t *testing.T) {
-	info, errs := check(t, `nyan upper = paw(s) { s }
-nya(upper("hi"))
-nya(lower("HI"))`)
+	info, errs := check(t, `upper := fn(s) { s }
+print(upper("hi"))
+print(lower("HI"))`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
@@ -111,9 +96,9 @@ nya(lower("HI"))`)
 // checked where it is written. Judging by the name rather than by the
 // declaration it reaches is what #137 and #138 fixed for functions.
 func TestAPureFunctionMayCallABindingThatTookAnImpureBuiltinsName(t *testing.T) {
-	src := `meow clean(s string) string {
-  nyan scram = paw(x) { "safe:" + x }
-  scram(s)
+	src := `fn clean(s String) String {
+  exit := fn(x) { "safe:" + x }
+  exit(s)
 }`
 	if _, errs := check(t, src); len(errs) > 0 {
 		t.Errorf("unexpected errors: %v", errs)
@@ -122,13 +107,13 @@ func TestAPureFunctionMayCallABindingThatTookAnImpureBuiltinsName(t *testing.T) 
 
 // The impure builtin itself is still refused.
 func TestAPureFunctionStillMayNotCallAnImpureBuiltin(t *testing.T) {
-	_, errs := check(t, `meow noisy(s string) string {
-  scram(s)
+	_, errs := check(t, `fn noisy(s String) String {
+  exit(s)
 }`)
 	if len(errs) != 1 {
 		t.Fatalf("expected one error, got %d: %v", len(errs), errs)
 	}
-	if want := "cannot call scram, which has side effects"; !strings.Contains(errs[0].Message, want) {
+	if want := "cannot call exit, which has side effects"; !strings.Contains(errs[0].Message, want) {
 		t.Errorf("says %q, want %q", errs[0].Message, want)
 	}
 }
@@ -136,8 +121,8 @@ func TestAPureFunctionStillMayNotCallAnImpureBuiltin(t *testing.T) {
 // And a binding holding something impure is refused where the impurity is
 // written, so taking a pure builtin's name is not a way round the check.
 func TestABindingHoldingSomethingImpureIsStillRefused(t *testing.T) {
-	_, errs := check(t, `meow sneaky(s string) string {
-  nyan len = paw(x) { nya("side effect")
+	_, errs := check(t, `fn sneaky(s String) String {
+  len := fn(x) { print("side effect")
  x }
   len(s)
 }`)
@@ -152,12 +137,12 @@ func TestABindingHoldingSomethingImpureIsStillRefused(t *testing.T) {
 // A name nothing has bound is not recorded as taken, so a program with no
 // shadowing gives the backends nothing extra to consult.
 func TestAnUnshadowedProgramRecordsNothing(t *testing.T) {
-	info, errs := check(t, `kitty Point {
-  x: int
+	info, errs := check(t, `type Point struct {
+  x Int
 }
-nyan p = Point(1)
-nya(len([1, 2]))
-nya(p.x)`)
+p := Point(1)
+print(len([1, 2]))
+print(p.x)`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
@@ -176,11 +161,11 @@ nya(p.x)`)
 // would exempt this one too, and a pure body could call a function
 // doing I/O with no diagnostic anywhere.
 func TestAPureFunctionMayNotCallAnImpureFunctionNamedAfterABuiltin(t *testing.T) {
-	_, errs := check(t, `pounce meow gag(s string) string {
-  nya("side effect")
+	_, errs := check(t, `effect fn gag(s String) String {
+  print("side effect")
   s
 }
-meow f(s string) string {
+fn f(s String) String {
   gag(s)
 }`)
 	if len(errs) != 1 {
@@ -194,10 +179,10 @@ meow f(s string) string {
 // And a pure one of the same shape is allowed, so the check is about the
 // declaration the call reaches rather than about the name.
 func TestAPureFunctionMayCallAPureFunctionNamedAfterABuiltin(t *testing.T) {
-	src := `meow gag(s string) string {
+	src := `fn gag(s String) String {
   s
 }
-meow f(s string) string {
+fn f(s String) String {
   gag(s)
 }`
 	if _, errs := check(t, src); len(errs) > 0 {

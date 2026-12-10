@@ -22,10 +22,10 @@ func tailCallLines(t *testing.T, src string) map[int]bool {
 }
 
 func TestSelfTailCallsAreRecorded(t *testing.T) {
-	lines := tailCallLines(t, `meow walk(n int, acc int) int {
-  sniff (n == 0) { acc } scratch sniff (n > 5) {
+	lines := tailCallLines(t, `fn walk(n Int, acc Int) Int {
+  if n == 0 { acc } else if n > 5 {
     walk(n - 2, acc)
-  } scratch {
+  } else {
     walk(n - 1, acc)
   }
 }`)
@@ -40,23 +40,23 @@ func TestSelfTailCallsAreRecorded(t *testing.T) {
 }
 
 func TestOnlySelfTailCallsAreRecorded(t *testing.T) {
-	lines := tailCallLines(t, `meow other(n int) int { n }
-meow fact(n int) int {
-  sniff (n <= 1) { 1 } scratch { n * fact(n - 1) }
+	lines := tailCallLines(t, `fn other(n Int) Int { n }
+fn fact(n Int) Int {
+  if n <= 1 { 1 } else { n * fact(n - 1) }
 }
-meow calls_other(n int) int {
+fn callsOther(n Int) Int {
   other(n)
 }
-meow partial(a int, b int) int {
-  nyan f = paw(x int) { partial(x, b) }
+fn partial(a Int, b Int) Int {
+  f := fn(x Int) { partial(x, b) }
   f(a - 1)
 }
-meow shadowed(n int) int {
-  nyan shadowed = paw(x int) { x }
+fn shadowed(n Int) Int {
+  shadowed := fn(x Int) { x }
   shadowed(n)
 }
-meow outer(n int) int {
-  meow outer(m int) int { m }
+fn outer(n Int) Int {
+  fn outer(m Int) Int { m }
   outer(n)
 }`)
 	if len(lines) != 0 {
@@ -65,8 +65,8 @@ meow outer(n int) int {
 }
 
 func TestTailCallsRecordTheReturnOfTheCall(t *testing.T) {
-	info, errs := check(t, `meow loop(n int) int {
-  sniff (n == 0) { 0 } scratch {
+	info, errs := check(t, `fn loop(n Int) Int {
+  if n == 0 { 0 } else {
     loop(n - 1)
   }
 }`)

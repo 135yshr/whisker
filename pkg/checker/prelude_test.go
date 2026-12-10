@@ -7,13 +7,13 @@ import (
 
 func TestOptionAndResultAreDeclaredWithoutDeclaringThem(t *testing.T) {
 	info, errs := check(t, `
-nyan a hunt[int] = caught(1)
-nyan b = missed
-nyan c = landed(1)
-nyan d landing[int, string] = tumbled("no")
-nyan e = head([1, 2])
-nyan f = stalk(["a"], paw(s) { s == "a" })
-nyan g = settle(head([1]), 0)
+a Option[Int] := Some(1)
+b := None
+c := Ok(1)
+d Result[Int, String] := Err("no")
+e := head([1, 2])
+f := find(["a"], fn(s) { s == "a" })
+g := unwrapOr(head([1]), 0)
 `)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -30,46 +30,46 @@ nyan g = settle(head([1]), 0)
 }
 
 func TestOptionMatchMustBeExhaustive(t *testing.T) {
-	_, errs := check(t, `nya(peek(head([1])) { caught(x) => x })`)
-	if len(errs) == 0 || !strings.Contains(errs[0].Message, "does not cover missed") {
-		t.Fatalf("got %v, want a peek that misses missed", errs)
+	_, errs := check(t, `print(match head([1]) { Some(x) => x })`)
+	if len(errs) == 0 || !strings.Contains(errs[0].Message, "does not cover None") {
+		t.Fatalf("got %v, want a match that misses None", errs)
 	}
-	if _, errs := check(t, `nya(peek(head([1])) { caught(x) => x, missed => 0 })`); len(errs) > 0 {
+	if _, errs := check(t, `print(match head([1]) { Some(x) => x, None => 0 })`); len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
 }
 
 func TestResultWithAnotherErrorTypeIsAnOrdinarySum(t *testing.T) {
 	_, errs := check(t, `
-meow f(r landing[int, string]) string {
-  peek(r) { landed(n) => "n", tumbled(why) => why }
+fn f(r Result[Int, String]) String {
+  match r { Ok(n) => "n", Err(why) => why }
 }
-nya(f(landed(1)))
+print(f(Ok(1)))
 `)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
 	_, errs = check(t, `
-meow f(r landing[int, string]) string {
-  peek(r) { landed(n) => "n" }
+fn f(r Result[Int, String]) String {
+  match r { Ok(n) => "n" }
 }
 `)
-	if len(errs) == 0 || !strings.Contains(errs[0].Message, "does not cover tumbled(_)") {
-		t.Fatalf("got %v, want a peek that misses tumbled", errs)
+	if len(errs) == 0 || !strings.Contains(errs[0].Message, "does not cover Err(_)") {
+		t.Fatalf("got %v, want a match that misses Err", errs)
 	}
 }
 
 const failable = `
-meow half(n int) landing[int, string] {
-  sniff (n % 2 != 0) { tumbled("odd") } scratch { landed(n / 2) }
+fn half(n Int) Result[Int, String] {
+  if n % 2 != 0 { Err("odd") } else { Ok(n / 2) }
 }
 `
 
 func TestOkAndErrTakeAResultApart(t *testing.T) {
 	_, errs := check(t, failable+`
-nya(peek(half(4)) { landed(v) => v + 1, tumbled(e) => 0 })
-nya(peek(half(4)) { landed(v) sniff (v > 1) => 1, landed(v) => 0, tumbled(_) => -1 })
-nya(peek(half(4)) { landed(v) => v, _ => 0 })
+print(match half(4) { Ok(v) => v + 1, Err(e) => 0 })
+print(match half(4) { Ok(v) if v > 1 => 1, Ok(v) => 0, Err(_) => -1 })
+print(match half(4) { Ok(v) => v, _ => 0 })
 `)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -78,7 +78,7 @@ nya(peek(half(4)) { landed(v) => v, _ => 0 })
 
 func TestOkAndErrBindTheTypeOfWhatTheyHold(t *testing.T) {
 	_, errs := check(t, failable+`
-nya(peek(half(4)) { landed(v) => v + "x", tumbled(_) => "" })
+print(match half(4) { Ok(v) => v + "x", Err(_) => "" })
 `)
 	if len(errs) == 0 {
 		t.Fatal("v is an int, so adding a string to it is an error")
@@ -86,11 +86,11 @@ nya(peek(half(4)) { landed(v) => v + "x", tumbled(_) => "" })
 }
 
 func TestOkAndErrMustCoverAResult(t *testing.T) {
-	pre := "meow half(n int) landing[int, string] { sniff (n % 2 != 0) { tumbled(\"odd\") } scratch { landed(n / 2) } }\n"
+	pre := "fn half(n Int) Result[Int, String] { if n % 2 != 0 { Err(\"odd\") } else { Ok(n / 2) } }\n"
 	for _, tt := range []struct{ name, src, want string }{
-		{"no tumbled", `nya(peek(half(4)) { landed(v) => v })`, "does not cover tumbled(_)"},
-		{"no landed", `nya(peek(half(4)) { tumbled(e) => 0 })`, "does not cover landed(_)"},
-		{"guarded landed", `nya(peek(half(4)) { landed(v) sniff (v > 1) => v, tumbled(_) => 0 })`, "does not cover landed(_)"},
+		{"no Err", `print(match half(4) { Ok(v) => v })`, "does not cover Err(_)"},
+		{"no Ok", `print(match half(4) { Err(e) => 0 })`, "does not cover Ok(_)"},
+		{"guarded Ok", `print(match half(4) { Ok(v) if v > 1 => v, Err(_) => 0 })`, "does not cover Ok(_)"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, errs := check(t, pre+tt.src)
@@ -103,12 +103,12 @@ func TestOkAndErrMustCoverAResult(t *testing.T) {
 
 func TestAProgramMayTakeOverTheNamesOfThePrelude(t *testing.T) {
 	for _, tt := range []struct{ name, src string }{
-		{"own Option", "kitty Option { Some(value), None }\nnya(peek(Some(1)) { Some(x) => x, None => 0 })"},
-		{"own generic Option", "kitty Option[T] { Some(value: T), None }\nnyan o Option[int] = Some(1)"},
-		{"own Result", "kitty Result { Ok(n: int), Err(why: string) }\nnya(peek(Ok(1)) { Ok(n) => n, Err(w) => 0 })"},
-		{"own Ok variant", "kitty Status { Ok, Failed }\nnya(peek(Ok) { Ok => 1, Failed => 0 })"},
-		{"own struct named Result", "kitty Result { code: int }\nnya(Result(1).code)"},
-		{"head beside an own Option", "kitty Option { Some(value), None }\nnya(peek(head([1])) { caught(x) => x, missed => 0 })"},
+		{"own Option", "type Option struct { Some(value), None }\nprint(match Some(1) { Some(x) => x, None => 0 })"},
+		{"own generic Option", "type Option[T] struct { Some(value T), None }\no Option[Int] := Some(1)"},
+		{"own Result", "type Result struct { Ok(n Int), Err(why String) }\nprint(match Ok(1) { Ok(n) => n, Err(w) => 0 })"},
+		{"own Ok variant", "type Status struct { Ok, Failed }\nprint(match Ok { Ok => 1, Failed => 0 })"},
+		{"own struct named Result", "type Result struct { code Int }\nprint(Result(1).code)"},
+		{"head beside an own Option", "type Option struct { Just(value), Nothing }\nprint(match head([1]) { Some(x) => x, None => 0 })"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if _, errs := check(t, tt.src); len(errs) > 0 {
@@ -119,8 +119,8 @@ func TestAProgramMayTakeOverTheNamesOfThePrelude(t *testing.T) {
 }
 
 func TestStalkChecksItsPredicate(t *testing.T) {
-	_, errs := check(t, `nyan x = stalk([1, 2], paw(n) { n })`)
-	if len(errs) == 0 || !strings.Contains(errs[0].Message, "stalk needs a function that answers bool") {
-		t.Fatalf("got %v, want stalk to refuse a function that does not answer bool", errs)
+	_, errs := check(t, `x := find([1, 2], fn(n) { n })`)
+	if len(errs) == 0 || !strings.Contains(errs[0].Message, "find needs a function that answers bool") {
+		t.Fatalf("got %v, want find to refuse a function that does not answer bool", errs)
 	}
 }

@@ -7,20 +7,20 @@ import (
 	"github.com/135yshr/whisker/pkg/types"
 )
 
-const optionDecls = `kitty Option[T] {
-  Some(value: T)
+const optionDecls = `type Option[T] struct {
+  Some(value T)
   None
 }
-kitty Pair[A, B] { first: A, second: B }
-meow id[T](x T) T { x }
-meow map_option[A, B](o Option[A], f paw(A) B) Option[B] {
-  peek(o) {
+type Pair[A, B] struct { first A, second B }
+fn id[T](x T) T { x }
+fn mapOption[A, B](o Option[A], f fn(A) B) Option[B] {
+  match o {
     Some(x) => Some(f(x)),
     None => None
   }
 }
-meow unwrap_or[T](o Option[T], default T) T {
-  peek(o) {
+fn unwrapOr[T](o Option[T], default T) T {
+  match o {
     Some(x) => x,
     None => default
   }
@@ -28,21 +28,21 @@ meow unwrap_or[T](o Option[T], default T) T {
 `
 
 func TestGenericInference(t *testing.T) {
-	info, errs := check(t, optionDecls+`nyan a = id(1)
-nyan b = id("s")
-nyan c = Some(1)
-nyan d = Pair(1, "x")
-nyan e = map_option(Some(1), paw(x) { x + 1 })
-nyan f = map_option(Some(1), paw(x) { voice(x) })
-nyan g = unwrap_or(Some(2.5), 0.5)
-nyan h = lick([1, 2], paw(x) { x * 2 })
-nyan i = lick([1, 2], paw(x) { voice(x) })
-nyan j = curl([1, 2], 0.5, paw(acc, x) { acc + 1.5 })
-nyan k = head(["a"])
-nyan l = picky([1, 2], paw(x) { x > 1 })
-nyan m = None
-nyan n = id(head([]))
-nyan o = Some(Some(1))
+	info, errs := check(t, optionDecls+`a := id(1)
+b := id("s")
+c := Some(1)
+d := Pair(1, "x")
+e := mapOption(Some(1), fn(x) { x + 1 })
+f := mapOption(Some(1), fn(x) { toString(x) })
+g := unwrapOr(Some(2.5), 0.5)
+h := map([1, 2], fn(x) { x * 2 })
+i := map([1, 2], fn(x) { toString(x) })
+j := fold([1, 2], 0.5, fn(acc, x) { acc + 1.5 })
+k := head(["a"])
+l := filter([1, 2], fn(x) { x > 1 })
+m := None
+n := id(head([]))
+o := Some(Some(1))
 `)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -61,17 +61,17 @@ nyan o = Some(Some(1))
 }
 
 func TestGenericPatternBindsTheArgument(t *testing.T) {
-	_, errs := check(t, optionDecls+`meow f(o Option[int]) string {
-  peek(o) {
+	_, errs := check(t, optionDecls+`fn f(o Option[Int]) String {
+  match o {
     Some(n) => n + 1,
     None => 0
   }
 }`)
-	if len(errs) == 0 || !strings.Contains(errs[0].Message, "expected string but got int") {
+	if len(errs) == 0 || !strings.Contains(errs[0].Message, "expected String but got Int") {
 		t.Fatalf("got %v", errs)
 	}
-	_, errs = check(t, optionDecls+`meow f(o Option[int]) int {
-  peek(o) {
+	_, errs = check(t, optionDecls+`fn f(o Option[Int]) Int {
+  match o {
     Some(n) => n + 1,
     None => 0
   }
@@ -82,8 +82,8 @@ func TestGenericPatternBindsTheArgument(t *testing.T) {
 }
 
 func TestGenericExhaustiveness(t *testing.T) {
-	_, errs := check(t, optionDecls+`meow f(o Option[int]) int {
-  peek(o) {
+	_, errs := check(t, optionDecls+`fn f(o Option[Int]) Int {
+  match o {
     Some(n) => n
   }
 }`)
@@ -94,20 +94,20 @@ func TestGenericExhaustiveness(t *testing.T) {
 
 func TestGenericErrors(t *testing.T) {
 	tests := []struct{ name, src, want string }{
-		{"no operators", "meow f[T](a T, b T) bool { a == b }", "cannot use == on T"},
-		{"unconstrained order", "meow f[T](a T, b T) bool { a < b }", "[T ordered]"},
-		{"comparable is not ordered", "meow f[T comparable](a T, b T) bool { a < b }", "[T ordered]"},
-		{"no arithmetic", "meow f[T ordered](a T, b T) T { a + b }", "cannot use + on T"},
-		{"ordered ok on ordered", "meow f[T ordered](a T, b T) bool { a >= b }\nnya(f(1, 2))", ""},
-		{"comparable ok", "meow f[T comparable](a T, b T) bool { a != b }\nnya(f(\"a\", \"b\"))", ""},
-		{"conflicting arguments", "meow f[T](a T, b T) T { a }\nnya(f(1, \"a\"))", "Argument 2: expected int but got string"},
-		{"constraint not met", "meow f[T ordered](a T, b T) T { a }\nnya(f([1], [2]))", "T must be ordered"},
-		{"list mismatch", "nyan xs litter[string] = [1, 2]", "declared as list[string] but assigned list[int]"},
-		{"generic mismatch", "kitty Box[T] { v: T }\nnyan b Box[int] = Box(\"s\")", "declared as Box[int] but assigned Box[string]"},
-		{"argument count", "kitty Box[T] { v: T }\nnyan b Box[int, int] = Box(1)", "Box takes 1 type argument(s) but 2 are given"},
-		{"not generic", "nyan b int[string] = 1", "int is not a generic type"},
-		{"opaque body", "meow f[T](a T) int { a }", "expected int"},
-		{"lambda param typed", "meow ap[A](a A, f paw(A) A) A { f(a) }\nnya(ap(1, paw(s) { s + \"x\" }))", "Cannot add int and string"},
+		{"no operators", "fn f[T](a T, b T) Bool { a == b }", "cannot use == on T"},
+		{"unconstrained order", "fn f[T](a T, b T) Bool { a < b }", "[T ordered]"},
+		{"comparable is not ordered", "fn f[T comparable](a T, b T) Bool { a < b }", "[T ordered]"},
+		{"no arithmetic", "fn f[T ordered](a T, b T) T { a + b }", "cannot use + on T"},
+		{"ordered ok on ordered", "fn f[T ordered](a T, b T) Bool { a >= b }\nprint(f(1, 2))", ""},
+		{"comparable ok", "fn f[T comparable](a T, b T) Bool { a != b }\nprint(f(\"a\", \"b\"))", ""},
+		{"conflicting arguments", "fn f[T](a T, b T) T { a }\nprint(f(1, \"a\"))", "Argument 2: expected Int but got String"},
+		{"constraint not met", "fn f[T ordered](a T, b T) T { a }\nprint(f([1], [2]))", "T must be ordered"},
+		{"list mismatch", "xs List[String] := [1, 2]", "declared as List[String] but assigned List[Int]"},
+		{"generic mismatch", "type Box[T] struct { v T }\nb Box[Int] := Box(\"s\")", "declared as Box[Int] but assigned Box[String]"},
+		{"argument count", "type Box[T] struct { v T }\nb Box[Int, Int] := Box(1)", "Box takes 1 type argument(s) but 2 are given"},
+		{"not generic", "b Int[String] := 1", "int is not a generic type"},
+		{"opaque body", "fn f[T](a T) Int { a }", "expected Int"},
+		{"lambda param typed", "fn ap[A](a A, f fn(A) A) A { f(a) }\nprint(ap(1, fn(s) { s + \"x\" }))", "Cannot add Int and String"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -131,15 +131,15 @@ func TestGenericErrors(t *testing.T) {
 }
 
 func TestGradualFallbackIsNeverAnError(t *testing.T) {
-	_, errs := check(t, optionDecls+`nyan a = id(head([]))
-nyan b int = id(1)
-nyan c = unwrap_or(None, 5)
-nyan d = map_option(None, paw(x) { x })
-nyan e litter[int] = lick([], paw(x) { x })
-nyan f Option[int] = None
-nyan g litter = [1, 2]
-nyan h litter[int] = g
-nyan i = id(g)
+	_, errs := check(t, optionDecls+`a := id(head([]))
+b Int := id(1)
+c := unwrapOr(None, 5)
+d := mapOption(None, fn(x) { x })
+e List[Int] := map([], fn(x) { x })
+f Option[Int] := None
+g List := [1, 2]
+h List[Int] := g
+i := id(g)
 `)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected: %v", errs)
@@ -147,10 +147,10 @@ nyan i = id(g)
 }
 
 func TestGenericAliasExpands(t *testing.T) {
-	info, errs := check(t, `breed Pred[T] = paw(T) bool
-meow keep[T](xs litter[T], ok Pred[T]) litter[T] { picky(xs, ok) }
-nyan a = keep([1, 2, 3], paw(n) { n > 1 })
-nyan b Pred[int] = paw(n) { n > 1 }
+	info, errs := check(t, `type Pred[T] = fn(T) Bool
+fn keep[T](xs List[T], ok Pred[T]) List[T] { filter(xs, ok) }
+a := keep([1, 2, 3], fn(n) { n > 1 })
+b Pred[Int] := fn(n) { n > 1 }
 `)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected: %v", errs)
@@ -161,7 +161,7 @@ nyan b Pred[int] = paw(n) { n > 1 }
 }
 
 func TestErasedTypesReachTheBackEnds(t *testing.T) {
-	info, errs := check(t, optionDecls+`nyan x = id(1)`)
+	info, errs := check(t, optionDecls+`x := id(1)`)
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}

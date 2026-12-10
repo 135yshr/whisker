@@ -7,13 +7,13 @@ import (
 
 func TestOutParamGoesOnlyWhereTheParameterIsAPointerOrAny(t *testing.T) {
 	tests := []struct{ imports, expr, want string }{
-		{"nab go \"encoding/json\"\n", "json.unmarshal(\"{}\", _)", ""},
-		{"nab go \"fmt\"\n", "fmt.sprintf(\"%v\", _)", ""},
-		{"nab go \"fmt\"\n", "fmt.sprintf(\"%v %v\", 1, _)", ""},
-		{"nab go \"encoding/json\"\n", "json.unmarshal(_, _)", "json.unmarshal argument 1: _ marks where a Go function writes its result, so the parameter has to be a pointer or any; this one is string"},
-		{"nab go \"strings\"\n", "strings.to_upper(_)", "strings.to_upper argument 1: _ marks where a Go function writes its result, so the parameter has to be a pointer or any; this one is string"},
+		{"import go \"encoding/json\"\n", "json.unmarshal(\"{}\", _)", ""},
+		{"import go \"fmt\"\n", "fmt.sprintf(\"%v\", _)", ""},
+		{"import go \"fmt\"\n", "fmt.sprintf(\"%v %v\", 1, _)", ""},
+		{"import go \"encoding/json\"\n", "json.unmarshal(_, _)", "json.unmarshal argument 1: _ marks where a Go function writes its result, so the parameter has to be a pointer or any; this one is string"},
+		{"import go \"strings\"\n", "strings.toUpper(_)", "strings.toUpper argument 1: _ marks where a Go function writes its result, so the parameter has to be a pointer or any; this one is string"},
 		// The value on the pipe's left is argument 1.
-		{"nab go \"strings\"\n", "\"a\" |=| strings.count(_)", "strings.count argument 2: _ marks"},
+		{"import go \"strings\"\n", "\"a\" |> strings.count(_)", "strings.count argument 2: _ marks"},
 	}
 	for _, tt := range tests {
 		_, errs := varOf(t, tt.imports, tt.expr)
@@ -30,7 +30,7 @@ func TestOutParamGoesOnlyWhereTheParameterIsAPointerOrAny(t *testing.T) {
 }
 
 func TestOutParamsFoldIntoTheResult(t *testing.T) {
-	got, errs := varOf(t, "nab go \"fmt\"\n", "fmt.sprintf(\"%v\", _)")
+	got, errs := varOf(t, "import go \"fmt\"\n", "fmt.sprintf(\"%v\", _)")
 	if errs != "" || got != "(any, string)" {
 		t.Errorf("type %q, errors %q", got, errs)
 	}

@@ -69,13 +69,6 @@ func TestAnIfWithNoElseHasNoValue(t *testing.T) {
 	}
 }
 
-func TestAnIfWithNoElseSaysSniffInMeow(t *testing.T) {
-	got := checkErrors(t, "nyan x = sniff (yarn) { 1 }\nnya(x)\n")
-	if !strings.Contains(got, "sniff without scratch has no value; add a scratch branch") {
-		t.Errorf("errors %q, want meow's words", got)
-	}
-}
-
 func TestATryIsAcceptedInABranchOfAnIfValue(t *testing.T) {
 	src := "fn parse(s String) Result[Int, String] { Ok(1) }\nfn f(c Bool) Result[Int, String] {\n  x := if c { parse(\"1\")? } else { 2 }\n  Ok(x)\n}\n"
 	if got := wskErrs(t, src); got != "" {
@@ -128,11 +121,5 @@ func TestUnitIsAType(t *testing.T) {
 	}
 	if got := wskErrs(t, "x Int := print(1)\n"); !strings.Contains(got, "Unit") {
 		t.Errorf("errors %q, want a mismatch naming Unit", got)
-	}
-}
-
-func TestUnitIsAKeywordInMeow(t *testing.T) {
-	if got := checkErrors(t, "pounce meow f(x int) unit {\n  nya(x)\n}\nf(1)\n"); got != "" {
-		t.Errorf("errors %q, want none", got)
 	}
 }

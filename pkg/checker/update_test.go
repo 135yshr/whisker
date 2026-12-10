@@ -5,25 +5,11 @@ import (
 	"testing"
 )
 
-const meowUser = "kitty User { name: string, age: int }\nnyan u = User(\"tama\", 20)\n"
 const wskUser = "type User struct { name String, age Int }\nu := User(\"tama\", 20)\n"
-
-func meowErrs(t *testing.T, src string) string {
-	t.Helper()
-	_, errs := check(t, src)
-	var b strings.Builder
-	for _, e := range errs {
-		b.WriteString(e.Error() + "\n")
-	}
-	return b.String()
-}
 
 func TestRecordUpdateIsAcceptedAndHasTheBasesType(t *testing.T) {
 	if got := wskErrs(t, wskUser+"u2 := { u | age: u.age + 1, name: \"mike\" }\nprint(u2.age + 1)\nx User := { u | age: 1 }\nprint(x.name)\n"); got != "" {
-		t.Errorf("whisker: errors %q, want none", got)
-	}
-	if got := meowErrs(t, meowUser+"nyan u2 = { u | age: u.age + 1, name: \"mike\" }\nnya(u2.age + 1)\nnyan x User = { u | age: 1 }\n"); got != "" {
-		t.Errorf("meow: errors %q, want none", got)
+		t.Errorf("errors %q, want none", got)
 	}
 }
 
@@ -34,22 +20,15 @@ func TestRecordUpdateOfAnUnknownTypeIsLeftToTheRuntime(t *testing.T) {
 }
 
 func TestRecordUpdateErrors(t *testing.T) {
-	for name, tc := range map[string]struct{ wsk, meow, want, wantWsk string }{
-		"unknown field": {"u2 := { u | nick: \"x\" }\n", "nyan u2 = { u | nick: \"x\" }\n", "User has no field nick", ""},
-		"duplicate":     {"u2 := { u | age: 1, age: 2 }\n", "nyan u2 = { u | age: 1, age: 2 }\n", "field age is updated twice", ""},
-		"wrong type":    {"u2 := { u | age: \"old\" }\n", "nyan u2 = { u | age: \"old\" }\n", "Field age of User expects int but got string", "Field age of User expects Int but got String"},
-		"not a struct":  {"n := 3\nu2 := { n | age: 1 }\n", "nyan n = 3\nnyan u2 = { n | age: 1 }\n", "an update copies a", ""},
+	for name, tc := range map[string]struct{ wsk, want string }{
+		"unknown field": {"u2 := { u | nick: \"x\" }\n", "User has no field nick"},
+		"duplicate":     {"u2 := { u | age: 1, age: 2 }\n", "field age is updated twice"},
+		"wrong type":    {"u2 := { u | age: \"old\" }\n", "Field age of User expects Int but got String"},
+		"not a struct":  {"n := 3\nu2 := { n | age: 1 }\n", "an update copies a"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			wantWsk := tc.wantWsk
-			if wantWsk == "" {
-				wantWsk = tc.want
-			}
-			if got := wskErrs(t, wskUser+tc.wsk); !strings.Contains(got, wantWsk) {
-				t.Errorf("whisker: errors %q, want %q", got, wantWsk)
-			}
-			if got := meowErrs(t, meowUser+tc.meow); !strings.Contains(got, tc.want) {
-				t.Errorf("meow: errors %q, want %q", got, tc.want)
+			if got := wskErrs(t, wskUser+tc.wsk); !strings.Contains(got, tc.want) {
+				t.Errorf("errors %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -60,10 +39,6 @@ func TestRecordUpdateOfASumTypeIsRefusedByName(t *testing.T) {
 	got := wskErrs(t, src)
 	if !strings.Contains(got, "cannot update a value of Shape, a struct with variants") || !strings.Contains(got, "match") {
 		t.Errorf("errors %q, want the rule named in whisker's words", got)
-	}
-	msrc := "kitty Shape { Circle(r: int), Square(r: int) }\nnyan s = Circle(1)\nnyan s2 = { s | r: 2 }\n"
-	if got := meowErrs(t, msrc); !strings.Contains(got, "cannot update a value of Shape, a kitty with variants") || !strings.Contains(got, "peek") {
-		t.Errorf("meow: errors %q, want the rule named in meow's words", got)
 	}
 }
 
@@ -76,10 +51,6 @@ func TestComposeIsAcceptedAndTyped(t *testing.T) {
 	ok := "fn inc(x Int) Int { x + 1 }\nfn show(x Int) String { toString(x) }\nh := inc >> show\nprint(h(1) + \"!\")\nf := fn(x) { x }\ng := f >> inc\nprint(g(1))\n"
 	if got := wskErrs(t, ok); got != "" {
 		t.Errorf("errors %q, want none", got)
-	}
-	mok := "meow inc(x int) int { x + 1 }\nmeow show(x int) string { voice(x) }\nnyan h = inc >> show\nnya(h(1) + \"!\")\n"
-	if got := meowErrs(t, mok); got != "" {
-		t.Errorf("meow: errors %q, want none", got)
 	}
 }
 

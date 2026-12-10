@@ -5,15 +5,13 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/types"
-	"github.com/135yshr/whisker/pkg/whisker"
 )
 
-// listPeek wraps arms in a function over a litter[int] and checks it.
+// listPeek wraps arms in a function over a List[Int] and checks it.
 func listPeek(t *testing.T, arms string) []*checker.TypeError {
 	t.Helper()
-	_, errs := check(t, "meow f(xs litter[int]) int {\n  peek(xs) {\n"+arms+"\n  }\n}\n")
+	_, errs := check(t, "fn f(xs List[Int]) Int {\n  match xs {\n"+arms+"\n  }\n}\n")
 	return errs
 }
 
@@ -36,14 +34,14 @@ func TestListPatternsThatCoverEveryList(t *testing.T) {
 
 func TestListPatternsThatMissAList(t *testing.T) {
 	for arms, missing := range map[string]string{
-		"[] => 0":                              "[_, .._]",
-		"[x, ..r] => 1":                        "[]",
-		"[] => 0, [_, _, .._] => 1":            "[_]",
-		"[] => 0, [x] => 1":                    "[_, _, .._]",
-		"[] => 0, [x] => 1, [x, y] => 2":       "[_, _, _, .._]",
-		"[] => 0, [0, .._] => 1":               "[_]",
-		"[] => 0, [x, ..r] sniff (x > 0) => 1": "[_, .._]",
-		"[0] => 0, [x, .._] => 1":              "[]",
+		"[] => 0":                         "[_, .._]",
+		"[x, ..r] => 1":                   "[]",
+		"[] => 0, [_, _, .._] => 1":       "[_]",
+		"[] => 0, [x] => 1":               "[_, _, .._]",
+		"[] => 0, [x] => 1, [x, y] => 2":  "[_, _, _, .._]",
+		"[] => 0, [0, .._] => 1":          "[_]",
+		"[] => 0, [x, ..r] if x > 0 => 1": "[_, .._]",
+		"[0] => 0, [x, .._] => 1":         "[]",
 	} {
 		errs := listPeek(t, arms)
 		if len(errs) != 1 || !strings.Contains(errs[0].Message, "does not cover "+missing+";") {
@@ -53,14 +51,14 @@ func TestListPatternsThatMissAList(t *testing.T) {
 }
 
 func TestNestedListPatternsAreCheckedForCoverage(t *testing.T) {
-	_, errs := check(t, `meow f(xs litter[litter[int]]) int {
-  peek(xs) { [] => 0, [[], ..r] => 1, [[a, ..b], ..r] => 2 }
+	_, errs := check(t, `fn f(xs List[List[Int]]) Int {
+  match xs { [] => 0, [[], ..r] => 1, [[a, ..b], ..r] => 2 }
 }`)
 	if len(errs) != 0 {
 		t.Errorf("unexpected errors %v", errs)
 	}
-	_, errs = check(t, `meow f(xs litter[litter[int]]) int {
-  peek(xs) { [] => 0, [[], ..r] => 1 }
+	_, errs = check(t, `fn f(xs List[List[Int]]) Int {
+  match xs { [] => 0, [[], ..r] => 1 }
 }`)
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, "does not cover [[_, .._]]") {
 		t.Errorf("want the missing nested shape named, got %v", errs)
@@ -68,21 +66,21 @@ func TestNestedListPatternsAreCheckedForCoverage(t *testing.T) {
 }
 
 func TestListPatternBindingTypes(t *testing.T) {
-	// The element is an int and the rest a litter[int].
-	_, errs := check(t, `meow f(xs litter[int]) string {
-  peek(xs) { [] => "", [x, ..r] => x }
+	// The element is an Int and the rest a List[Int].
+	_, errs := check(t, `fn f(xs List[Int]) String {
+  match xs { [] => "", [x, ..r] => x }
 }`)
-	if !strings.Contains(errorsText(errs), "expected string but got int") {
-		t.Errorf("want x to be an int, got %v", errs)
+	if !strings.Contains(errorsText(errs), "expected String but got Int") {
+		t.Errorf("want x to be an Int, got %v", errs)
 	}
-	_, errs = check(t, `meow f(xs litter[int]) int {
-  peek(xs) { [] => 0, [x, ..r] => r }
+	_, errs = check(t, `fn f(xs List[Int]) Int {
+  match xs { [] => 0, [x, ..r] => r }
 }`)
-	if !strings.Contains(errorsText(errs), "expected int but got list[int]") {
-		t.Errorf("want r to be a litter, got %v", errs)
+	if !strings.Contains(errorsText(errs), "expected Int but got List[Int]") {
+		t.Errorf("want r to be a List, got %v", errs)
 	}
-	info, errs := check(t, `meow f(xs litter[int]) int {
-  peek(xs) { [] => 0, [x, ..r] => x + len(r) }
+	info, errs := check(t, `fn f(xs List[Int]) Int {
+  match xs { [] => 0, [x, ..r] => x + len(r) }
 }`)
 	if len(errs) > 0 {
 		t.Errorf("unexpected errors %v", errs)
@@ -92,17 +90,17 @@ func TestListPatternBindingTypes(t *testing.T) {
 }
 
 func TestAListPatternOnAnUnknownTypeIsAllowed(t *testing.T) {
-	_, errs := check(t, `nyan f = paw(xs) { peek(xs) { [] => 0, [x, ..r] => x } }`)
+	_, errs := check(t, `f := fn(xs) { match xs { [] => 0, [x, ..r] => x } }`)
 	if len(errs) > 0 {
 		t.Errorf("unexpected errors %v", errs)
 	}
 }
 
 func TestAListPatternOnANonListIsAnError(t *testing.T) {
-	_, errs := check(t, `meow f(n int) int {
-  peek(n) { [a] => 1, _ => 2 }
+	_, errs := check(t, `fn f(n Int) Int {
+  match n { [a] => 1, _ => 2 }
 }`)
-	if len(errs) != 1 || !strings.Contains(errs[0].Message, "a list pattern can never match a value of type int") {
+	if len(errs) != 1 || !strings.Contains(errs[0].Message, "a list pattern can never match a value of type Int") {
 		t.Errorf("got %v", errs)
 	}
 }
@@ -110,18 +108,6 @@ func TestAListPatternOnANonListIsAnError(t *testing.T) {
 func TestAListPatternBindsEachNameOnce(t *testing.T) {
 	errs := listPeek(t, "[x, x] => 0, _ => 1")
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, "x is bound twice") {
-		t.Errorf("got %v", errs)
-	}
-}
-
-func TestWhiskerListPatternCoverage(t *testing.T) {
-	src := "fn f(xs List[Int]) Int {\n  match xs { [] => 0, [x] => 1 }\n}\n"
-	prog, perrs := whisker.Parse(src, "t.wsk")
-	if len(perrs) > 0 {
-		t.Fatal(perrs)
-	}
-	_, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
-	if len(errs) != 1 || !strings.Contains(errs[0].Message, "match does not cover [_, _, .._]") {
 		t.Errorf("got %v", errs)
 	}
 }

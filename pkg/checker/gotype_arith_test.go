@@ -34,7 +34,7 @@ var arithGo = fakeGo{
 
 func arithVar(t *testing.T, expr string) (typ, errs string) {
 	t.Helper()
-	info, tes := goCheck(t, "nab go \"time\"\nnab go \"p\"\nnyan n = 3\nnyan f = 1.5\nnyan x = "+expr+"\n", arithGo)
+	info, tes := goCheck(t, "import go \"time\"\nimport go \"p\"\nn := 3\nf := 1.5\nx := "+expr+"\n", arithGo)
 	if info != nil && info.VarTypes["x"] != nil {
 		typ = info.VarTypes["x"].String()
 	}
@@ -88,8 +88,8 @@ func TestGoNamedNumbersOfDifferentTypesDoNotMix(t *testing.T) {
 		{"time.second * time.january", "Cannot multiply time.Duration and time.Month"},
 		{"time.second / time.january", "Cannot divide time.Duration and time.Month"},
 		{"time.second % time.january", "Cannot modulo time.Duration and time.Month"},
-		{"time.second + 1.5", "Cannot add time.Duration and float"},
-		{"p.gain * 2", "Cannot multiply p.Gain and int"},
+		{"time.second + 1.5", "Cannot add time.Duration and Float"},
+		{"p.gain * 2", "Cannot multiply p.Gain and Int"},
 	}
 	for _, tt := range tests {
 		got, errs := arithVar(t, tt.expr)
@@ -130,7 +130,7 @@ func TestMethodOfAComputedGoNumberIsCalled(t *testing.T) {
 
 // A Go number is still a number where one is wanted.
 func TestComputedGoNumberStillPassesAsItsRepr(t *testing.T) {
-	src := "nab go \"time\"\nmeow half(n int) int { n / 2 }\nnyan d = time.second * 90\nnyan a int = d / time.second\nnya(half(d))\n"
+	src := "import go \"time\"\nfn half(n Int) Int { n / 2 }\nd := time.second * 90\na Int := d / time.second\nprint(half(d))\n"
 	if _, errs := goCheck(t, src, arithGo); len(errs) > 0 {
 		t.Errorf("%s", messages(errs))
 	}

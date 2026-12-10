@@ -27,12 +27,12 @@ func wskInfo(t *testing.T, src string) (typeInfo *checker.TypeInfo, messages str
 	return info, b.String()
 }
 
-const meowIssue = `meow half(n int) landing[int, string] {
-  sniff (n % 2 == 0) { landed(n / 2) } scratch { tumbled("odd") }
+const tryIssue = `fn half(n Int) Result[Int, String] {
+  if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
 }
-meow f(n int) landing[int, string] {
-  nyan k = sniff (n > 0) { half(n)? } scratch { 0 }
-  landed(k + 1)
+fn f(n Int) Result[Int, String] {
+  k := if n > 0 { half(n)? } else { 0 }
+  Ok(k + 1)
 }
 `
 
@@ -46,12 +46,12 @@ fn f(n Int) Result[Int, String] {
 `
 
 func TestTheExampleOfTheIssueChecksInMeowAndWhisker(t *testing.T) {
-	info, errs := check(t, meowIssue)
+	info, errs := check(t, tryIssue)
 	if len(errs) > 0 {
-		t.Fatalf("meow: unexpected errors: %v", errs)
+		t.Fatalf("unexpected errors: %v", errs)
 	}
 	if got := info.VarTypes["k"]; got == nil || got.String() != "int" {
-		t.Errorf("meow: k has type %v, want int", got)
+		t.Errorf("k has type %v, want int", got)
 	}
 	winfo, werrs := wskInfo(t, wskIssue)
 	if werrs != "" {
@@ -179,17 +179,17 @@ fn g(n Int) Result[Int, String] {
 }
 
 func TestArmsThatDisagreeAreSaidInTheTypesTheyGive(t *testing.T) {
-	src := meowIssue + `meow g(n int) landing[int, string] {
-  nyan k = peek(n) {
+	src := tryIssue + `fn g(n Int) Result[Int, String] {
+  k := match n {
     0 => half(n)?,
     _ => "x"
   }
-  landed(0)
+  Ok(0)
 }
 `
 	got := checkErrors(t, src)
-	if !strings.Contains(got, "Match arms have inconsistent types: int vs string") {
-		t.Errorf("errors = %q, want the arms named by int and string", got)
+	if !strings.Contains(got, "Match arms have inconsistent types: Int vs String") {
+		t.Errorf("errors = %q, want the arms named by Int and String", got)
 	}
 }
 
@@ -212,9 +212,9 @@ func TestWhatTryCannotBeNoLongerSaysABlockThatSomethingFollows(t *testing.T) {
 // A call of the function itself that the last path of the function ends in is still
 // a tail call; one in a branch, which a `?` binds, is not.
 func TestTheRestAfterATryInABranchKeepsItsTailCall(t *testing.T) {
-	src := meowIssue + `meow loop(n int, acc int) landing[int, string] {
-  nyan k = sniff (n > 1) { loop(n - 1, acc)? } scratch { half(n)? }
-  sniff (n == 0) { landed(acc) } scratch {
+	src := tryIssue + `fn loop(n Int, acc Int) Result[Int, String] {
+  k := if n > 1 { loop(n - 1, acc)? } else { half(n)? }
+  if n == 0 { Ok(acc) } else {
     loop(n - 2, acc + k)
   }
 }

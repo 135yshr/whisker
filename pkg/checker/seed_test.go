@@ -11,17 +11,17 @@ import (
 // them is an error that says how to write the one the parameter wants.
 func TestASeedOfAnotherNumberTypeIsRefusedWithTheRightSpelling(t *testing.T) {
 	for name, tc := range map[string]struct{ src, want string }{
-		"fuzz uint gets int":     {"meow fuzz_a(x uint) {\n  seed(7)\n}\n", "write 7u"},
-		"fuzz int gets uint":     {"meow fuzz_a(x int) {\n  seed(7u)\n}\n", "write 7"},
-		"fuzz float gets int":    {"meow fuzz_a(x float) {\n  seed(7)\n}\n", "write 7.0"},
-		"fuzz int gets float":    {"meow fuzz_a(x int) {\n  seed(7.0)\n}\n", "write 7"},
-		"fuzz negative float":    {"meow fuzz_a(x float) {\n  seed(-3)\n}\n", "write -3.0"},
-		"prop uint gets int":     {"meow prop_a(x uint) {\n  seed(7)\n  judge(yarn)\n}\n", "write 7u"},
-		"prop int gets uint":     {"meow prop_a(x int) {\n  seed(7u)\n  judge(yarn)\n}\n", "write 7"},
-		"prop float gets int":    {"meow prop_a(x float) {\n  seed(7)\n  judge(yarn)\n}\n", "write 7.0"},
-		"prop int gets float":    {"meow prop_a(x int) {\n  seed(7.0)\n  judge(yarn)\n}\n", "write 7"},
-		"second value":           {"meow fuzz_a(s string, x uint) {\n  seed(\"a\", 7)\n}\n", "write 7u"},
-		"second seed is counted": {"meow fuzz_a(x uint) {\n  seed(1u)\n  seed(7)\n}\n", "seed 2"},
+		"fuzz uint gets int":     {"fn fuzzA(x UInt) {\n  seed(7)\n}\n", "write 7u"},
+		"fuzz int gets uint":     {"fn fuzzA(x Int) {\n  seed(7u)\n}\n", "write 7"},
+		"fuzz float gets int":    {"fn fuzzA(x Float) {\n  seed(7)\n}\n", "write 7.0"},
+		"fuzz int gets float":    {"fn fuzzA(x Int) {\n  seed(7.0)\n}\n", "write 7"},
+		"fuzz negative float":    {"fn fuzzA(x Float) {\n  seed(-3)\n}\n", "write -3.0"},
+		"prop uint gets int":     {"fn propA(x UInt) {\n  seed(7)\n  assert(true)\n}\n", "write 7u"},
+		"prop int gets uint":     {"fn propA(x Int) {\n  seed(7u)\n  assert(true)\n}\n", "write 7"},
+		"prop float gets int":    {"fn propA(x Float) {\n  seed(7)\n  assert(true)\n}\n", "write 7.0"},
+		"prop int gets float":    {"fn propA(x Int) {\n  seed(7.0)\n  assert(true)\n}\n", "write 7"},
+		"second value":           {"fn fuzzA(s String, x UInt) {\n  seed(\"a\", 7)\n}\n", "write 7u"},
+		"second seed is counted": {"fn fuzzA(x UInt) {\n  seed(1u)\n  seed(7)\n}\n", "seed 2"},
 	} {
 		_, errs := check(t, tc.src)
 		got := messages(errs)
@@ -36,10 +36,10 @@ func TestASeedOfAnotherNumberTypeIsRefusedWithTheRightSpelling(t *testing.T) {
 
 func TestASeedOfAnotherTypeIsAnOrdinaryMismatch(t *testing.T) {
 	for name, src := range map[string]string{
-		"fuzz string gets int":  "meow fuzz_a(s string) {\n  seed(1)\n}\n",
-		"fuzz bool gets string": "meow fuzz_a(b bool) {\n  seed(\"a\")\n}\n",
-		"prop string gets bool": "meow prop_a(s string) {\n  seed(yarn)\n  judge(yarn)\n}\n",
-		"prop litter gets int":  "meow prop_a(xs litter) {\n  seed(1)\n  judge(yarn)\n}\n",
+		"fuzz string gets int":  "fn fuzzA(s String) {\n  seed(1)\n}\n",
+		"fuzz bool gets string": "fn fuzzA(b Bool) {\n  seed(\"a\")\n}\n",
+		"prop string gets bool": "fn propA(s String) {\n  seed(true)\n  assert(true)\n}\n",
+		"prop list gets int":    "fn propA(xs List) {\n  seed(1)\n  assert(true)\n}\n",
 	} {
 		_, errs := check(t, src)
 		got := messages(errs)
@@ -51,18 +51,18 @@ func TestASeedOfAnotherTypeIsAnOrdinaryMismatch(t *testing.T) {
 
 func TestASeedOfTheRightTypeIsAccepted(t *testing.T) {
 	for name, src := range map[string]string{
-		"negative int":     "meow fuzz_a(x int) {\n  seed(-3)\n}\n",
-		"uint":             "meow fuzz_a(x uint) {\n  seed(7u)\n}\n",
-		"float":            "meow fuzz_a(x float) {\n  seed(1.5)\n}\n",
-		"negative float":   "meow fuzz_a(x float) {\n  seed(-1.5)\n}\n",
-		"string":           "meow fuzz_a(s string) {\n  seed(\"a\")\n}\n",
-		"bool":             "meow fuzz_a(b bool) {\n  seed(yarn)\n  seed(hairball)\n}\n",
-		"several":          "meow fuzz_a(a int, s string, f float) {\n  seed(1, \"x\", 2.5)\n  seed(-1, \"\", 0.0)\n}\n",
-		"prop list":        "meow prop_a(xs litter) {\n  seed([1, 2, 3])\n  judge(yarn)\n}\n",
-		"prop empty":       "meow prop_a(xs litter) {\n  seed([])\n  judge(yarn)\n}\n",
-		"prop uint":        "meow prop_a(x uint) {\n  seed(7u)\n  judge(yarn)\n}\n",
-		"not a test":       "pounce meow helper(x uint) {\n  seed(7)\n}\n",
-		"seed then lambda": "meow fuzz_a(x int) {\n  seed(1)\n  nyan f = paw(y) { y }\n}\n",
+		"negative int":     "fn fuzzA(x Int) {\n  seed(-3)\n}\n",
+		"uint":             "fn fuzzA(x UInt) {\n  seed(7u)\n}\n",
+		"float":            "fn fuzzA(x Float) {\n  seed(1.5)\n}\n",
+		"negative float":   "fn fuzzA(x Float) {\n  seed(-1.5)\n}\n",
+		"string":           "fn fuzzA(s String) {\n  seed(\"a\")\n}\n",
+		"bool":             "fn fuzzA(b Bool) {\n  seed(true)\n  seed(false)\n}\n",
+		"several":          "fn fuzzA(a Int, s String, f Float) {\n  seed(1, \"x\", 2.5)\n  seed(-1, \"\", 0.0)\n}\n",
+		"prop list":        "fn propA(xs List) {\n  seed([1, 2, 3])\n  assert(true)\n}\n",
+		"prop empty":       "fn propA(xs List) {\n  seed([])\n  assert(true)\n}\n",
+		"prop uint":        "fn propA(x UInt) {\n  seed(7u)\n  assert(true)\n}\n",
+		"not a test":       "effect fn helper(x UInt) {\n  seed(7)\n}\n",
+		"seed then lambda": "fn fuzzA(x Int) {\n  seed(1)\n  f := fn(y) { y }\n}\n",
 	} {
 		if _, errs := check(t, src); len(errs) > 0 {
 			t.Errorf("%s: errors %q, want none", name, messages(errs))
@@ -75,12 +75,12 @@ func TestASeedOfTheRightTypeIsAccepted(t *testing.T) {
 // word.
 func TestAFuzzSeedIsALiteral(t *testing.T) {
 	for name, src := range map[string]string{
-		"a name":       "nyan x = 1\nmeow fuzz_a(n int) {\n  seed(x)\n}\n",
-		"a parameter":  "meow fuzz_a(n int) {\n  seed(n)\n}\n",
-		"arithmetic":   "meow fuzz_a(n int) {\n  seed(1 + 2)\n}\n",
-		"a call":       "meow fuzz_a(n int) {\n  seed(len(\"ab\"))\n}\n",
-		"a list":       "meow fuzz_a(n int) {\n  seed([1])\n}\n",
-		"second value": "meow fuzz_a(n int, m int) {\n  seed(1, 1 + 2)\n}\n",
+		"a name":       "x := 1\nfn fuzzA(n Int) {\n  seed(x)\n}\n",
+		"a parameter":  "fn fuzzA(n Int) {\n  seed(n)\n}\n",
+		"arithmetic":   "fn fuzzA(n Int) {\n  seed(1 + 2)\n}\n",
+		"a call":       "fn fuzzA(n Int) {\n  seed(len(\"ab\"))\n}\n",
+		"a list":       "fn fuzzA(n Int) {\n  seed([1])\n}\n",
+		"second value": "fn fuzzA(n Int, m Int) {\n  seed(1, 1 + 2)\n}\n",
 	} {
 		_, errs := check(t, src)
 		if !strings.Contains(messages(errs), "must be a literal") {
@@ -91,15 +91,15 @@ func TestAFuzzSeedIsALiteral(t *testing.T) {
 
 // A prop seed may still be any expression that does not need the body.
 func TestAPropSeedMayBeAnExpressionButNotUseWhatTheBodyBinds(t *testing.T) {
-	ok := "nyan sample = [1, 2]\nmeow prop_a(n int, xs litter) {\n  seed(1 + 2, sample)\n  judge(yarn)\n}\n"
+	ok := "sample := [1, 2]\nfn propA(n Int, xs List) {\n  seed(1 + 2, sample)\n  assert(true)\n}\n"
 	if _, errs := check(t, ok); len(errs) > 0 {
 		t.Errorf("errors %q, want none", messages(errs))
 	}
 	for name, src := range map[string]string{
-		"a parameter": "meow prop_b(x int) {\n  seed(x)\n  judge(yarn)\n}\n",
-		"in an expr":  "meow prop_b(x int) {\n  seed(x + 1)\n  judge(yarn)\n}\n",
-		"a local":     "meow prop_a(xs litter) {\n  nyan example = [1, 2, 3]\n  seed(example)\n  judge(len(xs) >= 0)\n}\n",
-		"bound later": "meow prop_a(xs litter) {\n  seed(example)\n  nyan example = [1, 2, 3]\n  judge(len(xs) >= 0)\n}\n",
+		"a parameter": "fn propB(x Int) {\n  seed(x)\n  assert(true)\n}\n",
+		"in an expr":  "fn propB(x Int) {\n  seed(x + 1)\n  assert(true)\n}\n",
+		"a local":     "fn propA(xs List) {\n  example := [1, 2, 3]\n  seed(example)\n  assert(len(xs) >= 0)\n}\n",
+		"bound later": "fn propA(xs List) {\n  seed(example)\n  example := [1, 2, 3]\n  assert(len(xs) >= 0)\n}\n",
 	} {
 		_, errs := check(t, src)
 		got := messages(errs)
@@ -111,7 +111,7 @@ func TestAPropSeedMayBeAnExpressionButNotUseWhatTheBodyBinds(t *testing.T) {
 		}
 	}
 	// A name bound only in a nested block is not in scope at the seed.
-	nested := "nyan sample = [1, 2]\nmeow prop_d(xs litter) {\n  seed(sample)\n  sniff (hairball) {\n    nyan sample = [3, 4]\n    nya(sample)\n  }\n  judge(len(xs) >= 0)\n}\n"
+	nested := "sample := [1, 2]\nfn propD(xs List) {\n  seed(sample)\n  if false {\n    sample := [3, 4]\n    print(sample)\n  }\n  assert(len(xs) >= 0)\n}\n"
 	if _, errs := check(t, nested); len(errs) > 0 {
 		t.Errorf("errors %q, want none", messages(errs))
 	}
@@ -119,39 +119,39 @@ func TestAPropSeedMayBeAnExpressionButNotUseWhatTheBodyBinds(t *testing.T) {
 
 func TestAFuzzParameterIsOneOfTheFiveTypesGoFuzzes(t *testing.T) {
 	for name, src := range map[string]string{
-		"litter":       "meow fuzz_a(xs litter) {\n  seed([1])\n}\n",
-		"typed litter": "meow fuzz_a(xs litter[int]) {\n  judge(yarn)\n}\n",
-		"a user type":  "collar Color = int\nmeow fuzz_a(c Color) {\n  judge(yarn)\n}\n",
-		"mystery":      "meow fuzz_a(x mystery) {\n  judge(yarn)\n}\n",
+		"list":        "fn fuzzA(xs List) {\n  seed([1])\n}\n",
+		"typed list":  "fn fuzzA(xs List[Int]) {\n  assert(true)\n}\n",
+		"a user type": "type Color Int\nfn fuzzA(c Color) {\n  assert(true)\n}\n",
+		"mystery":     "fn fuzzA(x Dynamic) {\n  assert(true)\n}\n",
 	} {
 		_, errs := check(t, src)
 		got := messages(errs)
-		if !strings.Contains(got, "parameter") || !strings.Contains(got, "cannot be fuzzed (use int, uint, float, string or bool)") {
+		if !strings.Contains(got, "parameter") || !strings.Contains(got, "cannot be fuzzed (use Int, UInt, Float, String or Bool)") {
 			t.Errorf("%s: errors %q, want the type refused with the five listed", name, got)
 		}
 	}
-	_, errs := check(t, "meow fuzz_a(x) {\n  judge(yarn)\n}\n")
+	_, errs := check(t, "fn fuzzA(x) {\n  assert(true)\n}\n")
 	if !strings.Contains(messages(errs), "must have a type annotation") {
 		t.Errorf("errors %q, want the missing annotation named", messages(errs))
 	}
-	for _, ty := range []string{"int", "uint", "float", "string", "bool"} {
-		if _, errs := check(t, "meow fuzz_a(x "+ty+") {\n  judge(yarn)\n}\n"); len(errs) > 0 {
+	for _, ty := range []string{"Int", "UInt", "Float", "String", "Bool"} {
+		if _, errs := check(t, "fn fuzzA(x "+ty+") {\n  assert(true)\n}\n"); len(errs) > 0 {
 			t.Errorf("%s: errors %q, want none", ty, messages(errs))
 		}
 	}
-	// A property takes a litter; only a fuzz target does not.
-	if _, errs := check(t, "meow prop_a(xs litter) {\n  judge(yarn)\n}\n"); len(errs) > 0 {
-		t.Errorf("prop litter: errors %q, want none", messages(errs))
+	// A property takes a list; only a fuzz target does not.
+	if _, errs := check(t, "fn propA(xs List) {\n  assert(true)\n}\n"); len(errs) > 0 {
+		t.Errorf("prop list: errors %q, want none", messages(errs))
 	}
 }
 
 func TestASeedWithTheWrongNumberOfValuesIsAnError(t *testing.T) {
 	for name, tc := range map[string]struct{ src, want string }{
-		"fuzz too many": {"meow fuzz_a(x int) {\n  seed(1, 2)\n}\n", "fuzz function fuzz_a: seed 1 has 2 values but function takes 1 parameters"},
-		"fuzz too few":  {"meow fuzz_a(x int, y int) {\n  seed(1)\n}\n", "seed 1 has 1 values but function takes 2 parameters"},
-		"fuzz none":     {"meow fuzz_a(x int) {\n  seed()\n}\n", "seed 1 has 0 values"},
-		"prop too many": {"meow prop_a(x int) {\n  seed(1, 2)\n  judge(yarn)\n}\n", "property function prop_a: seed 1 has 2 values but function takes 1 parameters"},
-		"second seed":   {"meow prop_a(x int) {\n  seed(1)\n  seed(1, 2)\n  judge(yarn)\n}\n", "seed 2 has 2 values"},
+		"fuzz too many": {"fn fuzzA(x Int) {\n  seed(1, 2)\n}\n", "fuzz function fuzzA: seed 1 has 2 values but function takes 1 parameters"},
+		"fuzz too few":  {"fn fuzzA(x Int, y Int) {\n  seed(1)\n}\n", "seed 1 has 1 values but function takes 2 parameters"},
+		"fuzz none":     {"fn fuzzA(x Int) {\n  seed()\n}\n", "seed 1 has 0 values"},
+		"prop too many": {"fn propA(x Int) {\n  seed(1, 2)\n  assert(true)\n}\n", "property function propA: seed 1 has 2 values but function takes 1 parameters"},
+		"second seed":   {"fn propA(x Int) {\n  seed(1)\n  seed(1, 2)\n  assert(true)\n}\n", "seed 2 has 2 values"},
 	} {
 		_, errs := check(t, tc.src)
 		got := messages(errs)
@@ -173,7 +173,7 @@ func TestWhiskerSeedsAreCheckedToo(t *testing.T) {
 		"prop uint":      {"fn propA(x UInt) {\n  seed(7)\n  assert(true)\n}\n", "write 7u"},
 		"not a literal":  {"fn fuzzA(x Int) {\n  seed(1 + 2)\n}\n", "must be a literal"},
 		"not a name":     {"fn fuzzA(x Int) {\n  seed(x)\n}\n", "must be a literal"},
-		"litter":         {"fn fuzzA(xs List[Int]) {\n  assert(true)\n}\n", "cannot be fuzzed (use Int, UInt, Float, String or Bool)"},
+		"list":           {"fn fuzzA(xs List[Int]) {\n  assert(true)\n}\n", "cannot be fuzzed (use Int, UInt, Float, String or Bool)"},
 		"count":          {"fn fuzzA(x Int) {\n  seed(1, 2)\n}\n", "seed 1 has 2 values but function takes 1 parameters"},
 		"prop binds":     {"fn propA(x Int) {\n  seed(x)\n  assert(true)\n}\n", "which the function binds"},
 	} {
