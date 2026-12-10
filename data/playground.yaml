@@ -22,6 +22,8 @@
   file: closures.wsk
 - name: Pipeline
   file: pipeline.wsk
+- name: Parallel map
+  file: parallel.wsk
 - name: Error handling with Result
   file: errors.wsk
 - name: Collecting every error

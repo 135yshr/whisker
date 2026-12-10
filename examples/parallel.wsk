@@ -1,0 +1,21 @@
+// parMap answers what map answers, worked out on several cores.
+// It pays off when the function does real work for each element.
+
+fn isPrime(n Int) Bool {
+  n > 1 && len(filter(range(2, n), fn(d) { n % d == 0 })) == 0
+}
+
+fn primesBelow(n Int) Int { len(filter(range(2, n), isPrime)) }
+
+limits := [100, 200, 300, 400]
+counts := parMap(limits, primesBelow)
+print(counts) // [25, 46, 62, 78]
+print(counts == map(limits, primesBelow)) // true
+
+// The function must be pure: the elements run in no fixed order.
+// A function that prints is refused before the program runs:
+//
+//   parMap(limits, fn(n) { print(n)
+//     n })
+//   parMap takes only a pure function, and this one can call print,
+//   which has side effects; use map for a function that has side effects
