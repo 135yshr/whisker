@@ -61,8 +61,6 @@ func unreachableGo(source string) (string, bool) {
 	return "", false
 }
 
-var fnNames = regexp.MustCompile(`<fn ([A-Za-z0-9_]+)>`)
-
 func parse(d *dialect.Dialect, source string) (prog *ast.Program, errs []*parser.ParseError) {
 	if d == dialect.Whisker {
 		return whisker.Parse(source, "prog.wsk")

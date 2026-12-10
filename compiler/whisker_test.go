@@ -2,7 +2,6 @@ package compiler_test
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -108,22 +107,4 @@ func TestWhiskerPropAndFuzzMessagesUseWhiskerTypes(t *testing.T) {
 // underscores are dropped, so firstEven and first_even are the same word.
 func sameWords(goCode string) string {
 	return strings.ToLower(strings.ReplaceAll(goCode, "_", ""))
-}
-
-// lineDiff reports the first line at which two texts part.
-func lineDiff(want, got string) string {
-	w, g := strings.Split(want, "\n"), strings.Split(got, "\n")
-	for i := range max(len(w), len(g)) {
-		var wl, gl string
-		if i < len(w) {
-			wl = w[i]
-		}
-		if i < len(g) {
-			gl = g[i]
-		}
-		if wl != gl {
-			return "line " + strconv.Itoa(i+1) + ":\n  meow:    " + wl + "\n  whisker: " + gl
-		}
-	}
-	return ""
 }
