@@ -1,9 +1,0 @@
-# Pipe helper functions
-
-meow double(x int) int {
-  x * 2
-}
-
-meow add_one(x int) int {
-  x + 1
-}
