@@ -1,0 +1,42 @@
+// Go reserved words, `main` and `init` are ordinary names in Whisker.
+typeValue := 7
+range := 10
+map := [1, 2, 3]
+default := "d"
+print(typeValue + 1, range, map, default)
+
+fn go(n Int) Int {
+  n * 2
+}
+fn main() Int {
+  1
+}
+fn init(x Int) Int {
+  x
+}
+fn add(typeValue Int, var Int) Int {
+  typeValue + var
+}
+fn useGlobal() Int {
+  typeValue + range
+}
+
+print(go(4), main(), init(3), add(1, 2), useGlobal())
+
+f := fn(func) { func + 1 }
+print(f(1))
+
+twice := go
+print(twice(5))
+
+// `range` is a binding here, so the list is written out rather than built.
+each([1, 2], fn(select) { print(select) })
+each(map, fn(case) { print(case * 2) })
+
+fn outer() Int {
+  fn struct(x Int) Int {
+    x + 100
+  }
+  struct(1)
+}
+print(outer())

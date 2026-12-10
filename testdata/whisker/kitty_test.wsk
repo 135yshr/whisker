@@ -1,0 +1,36 @@
+// Struct unit tests
+
+type Cat struct {
+  name String
+  age Int
+}
+
+type Point struct {
+  x Int
+  y Int
+}
+
+testStructConstructor := test("test_kitty_constructor", fn() {
+  nyantyu := Cat("Nyantyu", 11)
+  assert(nyantyu.name == "Nyantyu", "constructor sets name")
+  assert(nyantyu.age == 11, "constructor sets age")
+})
+
+testStructString := test("test_kitty_string", fn() {
+  nyantyu := Cat("Nyantyu", 11)
+  assert(toString(nyantyu) == "Cat{name: Nyantyu, age: 11}", "struct string representation")
+})
+
+testStructEquality := test("test_kitty_equality", fn() {
+  a := Cat("Nyantyu", 11)
+  b := Cat("Nyantyu", 11)
+  c := Cat("Tyomusuke", 1)
+  assert(a == b, "same fields are equal")
+  assert(a != c, "different fields are not equal")
+})
+
+testStructPoint := test("test_kitty_point", fn() {
+  p := Point(10, 20)
+  assert(p.x == 10, "point x")
+  assert(p.y == 20, "point y")
+})

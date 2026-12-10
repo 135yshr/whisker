@@ -1,0 +1,30 @@
+// A block body inside a lambda
+classify := fn(n) { if n > 10 { "big" } else { "small" } }
+print(classify(5))
+print(classify(50))
+
+// single-expression form still works
+double := fn(x Int) { x * 2 }
+print(double(21))
+
+// multi-statement body, trailing expression is the result
+area := fn(w, h) {
+  a := w * h
+  a + 1
+}
+print(area(3, 4))
+
+// block body used with a higher-order builtin
+xs := [1, 2, 3, 4]
+print(xs |> filter(fn(x) { if x > 2 { true } else { false } }))
+
+// An empty block body evaluates to ()
+nothing := fn() { }
+print(nothing())
+
+// A lambda parameter shadowing a native parameter of a typed function
+fn apply(x Int) Int {
+  bump := fn(x) { x + 1 }
+  bump(x)
+}
+print(apply(5))

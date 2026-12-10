@@ -1,0 +1,42 @@
+// Indexing lists and maps, with literal and variable subscripts
+
+nums := [10, 20, 30]
+
+// Literal subscripts
+print(nums[0])
+print(nums[2])
+
+// Variable subscripts
+i := 1
+print(nums[i])
+
+// Computed subscripts
+print(nums[i + 1])
+
+cat := {
+  "name": "Nyantyu", "age": 3
+}
+
+// Map reads by literal and variable key
+print(cat["name"])
+key := "age"
+print(cat[key])
+
+// A missing key is a defect, so presence is asked with get
+print(get(cat, "collar"))
+print(unwrapOr(get(cat, "age"), 0))
+
+// Nested containers
+data := {
+  "items": [1, 2, 3], "inner": {
+    "value": 7
+  }
+}
+print(data["items"][1])
+print(data["inner"]["value"])
+
+grid := [[1, 2], [3, 4]]
+print(grid[1][0])
+
+// A lambda parameter the body never mentions must still compile
+each(range(0, 2), fn(unused) { print("tick") })

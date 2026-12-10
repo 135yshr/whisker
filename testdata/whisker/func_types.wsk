@@ -1,0 +1,94 @@
+// Function types: fn(params) return, written the way a lambda's head is.
+
+type Pred = fn(Int) Bool
+
+fn twice(f fn(Int) Int, x Int) Int {
+  f(f(x))
+}
+
+// A function that hands back a function.
+fn adder(n Int) fn(Int) Int {
+  fn(x Int) { x + n }
+}
+
+fn compose(f fn(Int) Int, g fn(Int) Int) fn(Int) Int {
+  fn(x Int) { f(g(x)) }
+}
+
+// A type alias names a function type like any other.
+fn keep(xs List, p Pred) List {
+  filter(xs, p)
+}
+
+// A function type nests, and its return type may be left out.
+fn runEach(fs List, apply fn(fn(Int) Int) Int) List {
+  map(fs, apply)
+}
+
+effect fn callLater(f effect fn()) {
+  f()
+}
+
+fn even(n Int) Bool { n % 2 == 0 }
+fn double(n Int) Int { n * 2 }
+
+print(twice(double, 5))
+print(twice(fn(x) { x + 1 }, 5))
+print(adder(10)(5))
+incThenDouble := compose(double, adder(1))
+print(incThenDouble(4))
+print(keep([1, 2, 3, 4], even))
+print(runEach([double, adder(3)], fn(f fn(Int) Int) { f(10) }))
+callLater(effect fn() { print("later") })
+
+// A binding can be annotated with one.
+f fn(Int) Int := adder(2)
+print(f(40))
+print(map([1, 2, 3], adder(100)))
+
+// A struct field can hold a function, and is called like a method.
+type Handler struct { name String, run fn(String) String }
+h := Handler("shout", fn(s String) { upper(s) })
+print(h.name + ": " + h.run("meow"))
+
+// Where another language asks for an interface, a function takes the function
+// itself.
+type Nums struct { items List }
+fn mapAll(n Nums, f fn(Int) Int) List {
+  map(n.items, f)
+}
+fn useMapper(m fn(fn(Int) Int) List) List {
+  m(double)
+}
+print(useMapper(fn(f fn(Int) Int) { mapAll(Nums([1, 2, 3]), f) }))
+
+// A named return type may end a struct field, and a type alias is the type it names
+// inside a function type.
+type Reply struct { code Int }
+type Route struct { serve fn() Reply }
+route := Route(fn() { Reply(200) })
+print(route.serve().code)
+
+type Status = Reply
+fn statusCode(s Status) Int { s.code }
+fn readCode(f fn(Reply) Int) Int { f(Reply(404)) }
+print(readCode(statusCode))
+
+// A pipe hands its value to the call as the first argument, and the call is
+// checked with it: a function, a function value and a field alike.
+fn tag(s String, n Int) String { s + toString(n) }
+print("x" |> tag(2))
+tagged fn(String, Int) String := tag
+print("y" |> tagged(3))
+type Labeler struct { make fn(String, Int) String }
+labeler := Labeler(tag)
+print("z" |> labeler.make(4))
+type Counter struct { start Int }
+fn plus(c Counter, a Int, b Int) Int { c.start + a + b }
+print(Counter(10) |> plus(1, 2))
+
+// A function field every variant of a sum carries can be called on the sum.
+type Job struct { Quick(run fn(Int) Int), Slow(run fn(Int) Int, delay Int) }
+fn runJob(j Job) Int { j.run(5) }
+print(runJob(Quick(fn(x Int) { x + 1 })))
+print(runJob(Slow(fn(x Int) { x * 10 }, 3)))

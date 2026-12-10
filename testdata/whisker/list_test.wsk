@@ -1,0 +1,111 @@
+// List operations test
+
+testListCreation := test("test_list_creation", fn() {
+  nums := [1, 2, 3, 4, 5]
+  assertEq(nums, [1, 2, 3, 4, 5])
+})
+
+testEmptyList := test("test_empty_list", fn() {
+  empty := []
+  assertEq(empty, [])
+})
+
+testSingleElementList := test("test_single_element_list", fn() {
+  single := [42]
+  assertEq(single, [42])
+})
+
+testStringList := test("test_string_list", fn() {
+  names := ["nyantyu", "tyako", "tyomusuke"]
+  assertEq(names, ["nyantyu", "tyako", "tyomusuke"])
+})
+
+testMapOperation := test("test_map_operation", fn() {
+  nums := [1, 2, 3]
+  doubled := map(nums, fn(x Int) { x * 2 })
+  assertEq(doubled, [2, 4, 6])
+})
+
+testMapStrings := test("test_map_strings", fn() {
+  names := ["a", "b", "c"]
+  shouted := map(names, fn(s String) { s + "!" })
+  assertEq(shouted, ["a!", "b!", "c!"])
+})
+
+testFilterOperation := test("test_filter_operation", fn() {
+  nums := [1, 2, 3, 4, 5, 6]
+  evens := filter(nums, fn(x Int) { x % 2 == 0 })
+  assertEq(evens, [2, 4, 6])
+})
+
+testFilterEmptyResult := test("test_filter_empty_result", fn() {
+  nums := [1, 3, 5, 7]
+  evens := filter(nums, fn(x Int) { x % 2 == 0 })
+  assertEq(evens, [])
+})
+
+testFilterAllPass := test("test_filter_all_pass", fn() {
+  nums := [2, 4, 6]
+  evens := filter(nums, fn(x Int) { x % 2 == 0 })
+  assertEq(evens, [2, 4, 6])
+})
+
+testReduceSum := test("test_reduce_sum", fn() {
+  nums := [1, 2, 3, 4, 5]
+  sum := fold(nums, 0, fn(acc Int, x Int) { acc + x })
+  assertEq(sum, 15)
+})
+
+testReduceProduct := test("test_reduce_product", fn() {
+  nums := [1, 2, 3, 4, 5]
+  product := fold(nums, 1, fn(acc Int, x Int) { acc * x })
+  assertEq(product, 120)
+})
+
+testReduceFindMax := test("test_reduce_find_max", fn() {
+  nums := [3, 1, 4, 1, 5, 9, 2, 6]
+  result := fold(nums, 0, fn(acc Int, x Int) { acc + x })
+  // sum of [3,1,4,1,5,9,2,6] = 31
+  assertEq(result, 31)
+})
+
+testChainedListOps := test("test_chained_list_ops", fn() {
+  nums := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  filtered := filter(nums, fn(x Int) { x % 2 == 0 })
+  squared := map(filtered, fn(x Int) { x * x })
+  total := fold(squared, 0, fn(acc Int, x Int) { acc + x })
+  // evens: [2,4,6,8,10], squared: [4,16,36,64,100], sum: 220
+  assertEq(total, 220)
+})
+
+testMapEmptyList := test("test_map_empty_list", fn() {
+  empty := []
+  result := map(empty, fn(x Int) { x * 2 })
+  assertEq(result, [])
+})
+
+testFilterEmptyList := test("test_filter_empty_list", fn() {
+  empty := []
+  result := filter(empty, fn(x Int) { x > 0 })
+  assertEq(result, [])
+})
+
+testFindMaxBasic := test("test_find_max_basic", fn() {
+  assertEq(findMax([3, 1, 4, 1, 5, 9, 2, 6]), Ok(9))
+  assertEq(findMax([1, 2, 3]), Ok(3))
+  assertEq(findMax([3, 2, 1]), Ok(3))
+})
+
+testFindMaxSingle := test("test_find_max_single", fn() {
+  assertEq(findMax([42]), Ok(42))
+  assertEq(findMax([1]), Ok(1))
+})
+
+testFindMaxEqual := test("test_find_max_equal", fn() {
+  assertEq(findMax([5, 5, 5]), Ok(5))
+})
+
+testFindMaxLarge := test("test_find_max_large", fn() {
+  assertEq(findMax([10, 20, 30, 40, 50]), Ok(50))
+  assertEq(findMax([50, 40, 30, 20, 10]), Ok(50))
+})

@@ -1,0 +1,22 @@
+// Files, and bytes, are Go's: import go "os" reaches os.WriteFile and os.ReadFile.
+// A string goes where Go wants a []byte, and the []byte it hands back is the
+// string it spells. No builtin does that conversion.
+import go "os"
+import go "strings"
+
+effect fn roundtrip(path String, text String) Result[String, String] {
+  os.writeFile(path, text, 420)?
+  back := os.readFile(path)?
+  os.remove(path)?
+  Ok(back)
+}
+
+path := os.tempDir() + "/whisker_go_files_test.txt"
+print(roundtrip(path, "Tama\nMochi\n"))
+print(strings.split(trim(unwrapOr(roundtrip(path, "a\nb\n"), "")), "\n"))
+
+// A file that is not there is an Err holding Go's own message.
+print(match os.readFile("/no/such/meow/file.txt") {
+  Ok(t) => "read",
+  Err(e) => "failed"
+})
