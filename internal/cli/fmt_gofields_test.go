@@ -13,14 +13,10 @@ import (
 
 // The test binary doubles as the tool: with this variable set it runs the
 // command line of the dialect it names instead of the tests.
-const asToolEnv = "MEOW_CLI_TEST_AS_TOOL"
+const asToolEnv = "WHISKER_CLI_TEST_AS_TOOL"
 
 func TestMain(m *testing.M) {
-	switch os.Getenv(asToolEnv) {
-	case "meow":
-		cli.Main(dialect.Meow, cli.BuildInfo{})
-		return
-	case "whisker":
+	if os.Getenv(asToolEnv) == "whisker" {
 		cli.Main(dialect.Whisker, cli.BuildInfo{})
 		return
 	}
@@ -44,15 +40,15 @@ func tool(t *testing.T, which string, args ...string) (stdout, stderr string, er
 // [62] End to end: `fmt -w` turns the refused index into a dot, and the
 // rewritten file builds and runs.
 func TestFmtWriteRewritesGoFieldIndexThenRuns(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "host.nyan")
-	src := "nab go \"net/url\"\nnyan u = url.parse_request_uri(\"http://example.com:80/a\")?\nnya(u[\"host\"])\n"
+	path := filepath.Join(t.TempDir(), "host.wsk")
+	src := "import go \"net/url\"\nu := url.parseRequestURI(\"http://example.com:80/a\")?\nprint(u[\"host\"])\n"
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := tool(t, "meow", "run", path); err == nil {
+	if _, _, err := tool(t, "whisker", "run", path); err == nil {
 		t.Fatal("the program with the index should not run")
 	}
-	if _, stderr, err := tool(t, "meow", "fmt", "-w", path); err != nil {
+	if _, stderr, err := tool(t, "whisker", "fmt", "-w", path); err != nil {
 		t.Fatalf("fmt: %v\n%s", err, stderr)
 	}
 	got, err := os.ReadFile(path)
@@ -62,7 +58,7 @@ func TestFmtWriteRewritesGoFieldIndexThenRuns(t *testing.T) {
 	if want := strings.Replace(src, `u["host"]`, "u.host", 1); string(got) != want {
 		t.Errorf("file is %q, want %q", got, want)
 	}
-	stdout, stderr, err := tool(t, "meow", "run", path)
+	stdout, stderr, err := tool(t, "whisker", "run", path)
 	if err != nil || stdout != "example.com:80\n" {
 		t.Errorf("run: %v, stdout %q, stderr %q", err, stdout, stderr)
 	}

@@ -7,29 +7,18 @@ import (
 	"github.com/135yshr/whisker/pkg/verify"
 )
 
-const countMeow = `meow count(xs litter[int]) int
-  vow prey >= 0
-  vow prey <= len(xs)
-{
-  peek(xs) {
-    [] => 0,
-    [d, ..rest] => count(rest) + (sniff (d > 0) { 1 } scratch { 0 })
-  }
-}
-`
-
-const countWhisker = "fn count(xs List[Int]) Int\n  ensures result >= 0\n  ensures result <= len(xs)\n{\n  match xs {\n    [] => 0\n    [d, ..rest] => count(rest) + (if d > 0 { 1 } else { 0 })\n  }\n}\n"
+const countSrc = "fn count(xs List[Int]) Int\n  ensures result >= 0\n  ensures result <= len(xs)\n{\n  match xs {\n    [] => 0\n    [d, ..rest] => count(rest) + (if d > 0 { 1 } else { 0 })\n  }\n}\n"
 
 // Without the bound by the length the same count cannot be proved: the rest's
 // count could be the largest number, and one more wraps. This is why the bound
 // is needed, and that no general "nothing overflows" is assumed.
 func TestACountWithoutTheLengthBoundWraps(t *testing.T) {
-	v := mustTranslate(t, `meow count(xs litter[int]) int
-  vow prey >= 0
+	v := mustTranslate(t, `fn count(xs List[Int]) Int
+  ensures result >= 0
 {
-  peek(xs) {
+  match xs {
     [] => 0,
-    [d, ..rest] => count(rest) + (sniff (d > 0) { 1 } scratch { 0 })
+    [d, ..rest] => count(rest) + (if d > 0 { 1 } else { 0 })
   }
 }
 `, "count")
@@ -41,12 +30,12 @@ func TestACountWithoutTheLengthBoundWraps(t *testing.T) {
 
 // len works in a requires clause and in a body as it does in an ensures.
 func TestLenInARequiresAndABody(t *testing.T) {
-	v := mustTranslate(t, `meow size(xs litter[int]) int
-  beg len(xs) > 0
-  vow prey == len(xs)
-  vow prey >= 1
+	v := mustTranslate(t, `fn size(xs List[Int]) Int
+  requires len(xs) > 0
+  ensures result == len(xs)
+  ensures result >= 1
 {
-  nyan n = len(xs)
+  n := len(xs)
   n
 }
 `, "size")
@@ -59,14 +48,14 @@ func TestLenInARequiresAndABody(t *testing.T) {
 // len in the contract of a function that is called is read with the argument it
 // was called with.
 func TestLenInACalleesContract(t *testing.T) {
-	v := mustTranslate(t, `meow size(xs litter[int]) int
-  vow prey == len(xs)
+	v := mustTranslate(t, `fn size(xs List[Int]) Int
+  ensures result == len(xs)
 {
   len(xs)
 }
 
-meow twice(xs litter[int]) int
-  vow prey == len(xs)
+fn twice(xs List[Int]) Int
+  ensures result == len(xs)
 {
   size(xs)
 }
@@ -81,14 +70,14 @@ meow twice(xs litter[int]) int
 // the builtin: it is looked through by its contract, and no list length is
 // defined.
 func TestAUserFunctionNamedLenIsNotTheBuiltin(t *testing.T) {
-	v := mustTranslate(t, `meow len(xs litter[int]) int
-  vow prey == 7
+	v := mustTranslate(t, `fn len(xs List[Int]) Int
+  ensures result == 7
 {
   7
 }
 
-meow f(xs litter[int]) int
-  vow prey == 7
+fn f(xs List[Int]) Int
+  ensures result == 7
 {
   len(xs)
 }
@@ -106,7 +95,7 @@ meow f(xs litter[int]) int
 // cannot wrap: the induction hypothesis bounds the count of the rest, and one
 // more than that still fits.
 func TestACountOverAListIsProvedAgainstItsLength(t *testing.T) {
-	for name, src := range map[string]string{"meow": countMeow, "whisker": countWhisker} {
+	for name, src := range map[string]string{"whisker": countSrc} {
 		t.Run(name, func(t *testing.T) {
 			v := mustTranslate(t, src, "count")
 			wantScript(t, v,

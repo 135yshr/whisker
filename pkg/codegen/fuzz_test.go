@@ -6,32 +6,16 @@ import (
 
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // generateFuzz runs the fuzz generator the way the compiler does, with the
 // checker's type information in place.
 func generateFuzz(t *testing.T, input string) (helpers, tests string) {
 	t.Helper()
-	l := lexer.New(input, "test.nyan")
-	p := parser.New(l.Tokens())
-	prog, errs := p.Parse()
-	if len(errs) > 0 {
-		for _, e := range errs {
-			t.Errorf("parse error: %s", e)
-		}
-		t.FailNow()
-	}
-	c := checker.New()
-	ti, checkErrs := c.Check(prog)
-	if len(checkErrs) > 0 {
-		for _, e := range checkErrs {
-			t.Errorf("checker error: %s", e)
-		}
-		t.FailNow()
-	}
+	prog, ti := check(t, input, "test.wsk", checker.WithTestFile())
 	g := codegen.New()
+	g.SetDialect(dialect.Whisker)
 	g.SetTypeInfo(ti)
 	helpers, tests, _, err := g.GenerateFuzz(prog)
 	if err != nil {
@@ -40,13 +24,13 @@ func generateFuzz(t *testing.T, input string) (helpers, tests string) {
 	return helpers, tests
 }
 
-const fuzzSource = `meow half(x int) int {
+const fuzzSource = `fn half(x Int) Int {
   x / 2
 }
 
-meow fuzz_half_round_trip(x int) {
+fn fuzzHalfRoundTrip(x Int) {
   seed(1)
-  expect(half(x) * 2, x)
+  assertEq(half(x) * 2, x)
 }
 `
 
@@ -56,7 +40,7 @@ meow fuzz_half_round_trip(x int) {
 func TestFuzzBodyIsAFunctionOfItsOwn(t *testing.T) {
 	helpers, tests := generateFuzz(t, fuzzSource)
 
-	if !strings.Contains(helpers, "func fuzz_half_round_trip(x meow.Value) meow.Value {") {
+	if !strings.Contains(helpers, "func fuzzHalfRoundTrip(x meow.Value) meow.Value {") {
 		t.Errorf("expected a boxed body function, got:\n%s", helpers)
 	}
 	if strings.Contains(tests, "return __f") {
@@ -72,7 +56,7 @@ func TestAFuzzFailureIsRaisedOnTheTestingT(t *testing.T) {
 	if !strings.Contains(tests, "meow.IsErr(__f)") {
 		t.Errorf("expected the closure to call the body and inspect its answer, got:\n%s", tests)
 	}
-	if !strings.Contains(tests, `__t.Fatalf("Hiss! fuzz_half_round_trip(x=%#v) failed, nya~: %s", x_raw, meow.TryError(__f).String())`) {
+	if !strings.Contains(tests, `__t.Fatalf("Hiss! fuzzHalfRoundTrip(x=%#v) failed, nya~: %s", x_raw, meow.TryError(__f).String())`) {
 		t.Errorf("expected a failure naming the target, the input and the message, got:\n%s", tests)
 	}
 }
@@ -80,9 +64,9 @@ func TestAFuzzFailureIsRaisedOnTheTestingT(t *testing.T) {
 // The testing.T is named __t, so that a fuzz parameter called `t` shadows
 // nothing the failure report needs.
 func TestAFuzzParameterMayBeCalledT(t *testing.T) {
-	_, tests := generateFuzz(t, `meow fuzz_shadow(t int) {
+	_, tests := generateFuzz(t, `fn fuzzShadow(t Int) {
   seed(1)
-  judge(t == t)
+  assert(t == t)
 }
 `)
 
@@ -98,9 +82,9 @@ func TestAFuzzParameterMayBeCalledT(t *testing.T) {
 // parameter is converted with := in the closure's own scope, so a target
 // taking one called __t would redeclare the handle rather than shadow it.
 func TestAFuzzParameterMayBeCalledLikeTheHandle(t *testing.T) {
-	_, tests := generateFuzz(t, `meow fuzz_shadow(__t int) {
+	_, tests := generateFuzz(t, `fn fuzzShadow(__t Int) {
   seed(1)
-  judge(__t == __t)
+  assert(__t == __t)
 }
 `)
 
@@ -116,43 +100,40 @@ func TestAFuzzParameterMayBeCalledLikeTheHandle(t *testing.T) {
 }
 
 // Go's testing package answers a fuzz target it cannot feed with a panic and
-// a stack, which says nothing about the .nyan file that caused it.
+// a stack, which says nothing about the .wsk file that caused it.
 func TestAFuzzTargetWithoutParametersIsRefused(t *testing.T) {
-	l := lexer.New(`meow fuzz_nothing() {
-  judge(1 == 1)
+	prog := parseWhisker(t, `fn fuzzNothing() {
+  assert(1 == 1)
 }
-`, "test.nyan")
-	p := parser.New(l.Tokens())
-	prog, errs := p.Parse()
-	if len(errs) > 0 {
-		t.Fatalf("parse errors: %v", errs)
-	}
-	_, _, _, err := codegen.New().GenerateFuzz(prog)
+`)
+	g := codegen.New()
+	g.SetDialect(dialect.Whisker)
+	_, _, _, err := g.GenerateFuzz(prog)
 	if err == nil {
 		t.Fatal("expected a fuzz target with no parameters to be refused")
 	}
-	if !strings.Contains(err.Error(), "fuzz_nothing takes no parameters") {
+	if !strings.Contains(err.Error(), "fuzzNothing takes no parameters") {
 		t.Errorf("expected the error to name the target, got: %v", err)
 	}
 }
 
-// A package nabbed for a fuzz target and used nowhere else is imported by the
+// A package imported for a fuzz target and used nowhere else is imported by the
 // file that holds the bodies, and by no other: an import the test file never
 // mentions would not compile.
 func TestAPackageUsedOnlyByAFuzzBodyIsImportedWhereTheBodyIs(t *testing.T) {
-	helpers, tests := generateFuzz(t, `nab "env"
+	helpers, tests := generateFuzz(t, `import go "os"
 
-meow fuzz_reads(name string) {
+fn fuzzReads(name String) {
   seed("nope")
-  nyan text = env.hunt(name, "fallback")
-  judge(len(text) >= 0)
+  text := os.getenv(name)
+  assert(len(text) >= 0)
 }
 `)
 
-	if !strings.Contains(helpers, `meow_env "github.com/135yshr/whisker/runtime/env"`) {
-		t.Errorf("expected the env package to be imported beside the body, got:\n%s", helpers)
+	if !strings.Contains(helpers, `go_os "os"`) {
+		t.Errorf("expected the os package to be imported beside the body, got:\n%s", helpers)
 	}
-	if strings.Contains(tests, "meow_env") {
-		t.Errorf("the test file neither uses nor should import the env package, got:\n%s", tests)
+	if strings.Contains(tests, "go_os") {
+		t.Errorf("the test file neither uses nor should import the os package, got:\n%s", tests)
 	}
 }

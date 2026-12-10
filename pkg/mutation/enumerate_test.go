@@ -4,16 +4,13 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/lexer"
 	"github.com/135yshr/whisker/pkg/mutation"
-	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 func parse(t *testing.T, input string) *ast.Program {
 	t.Helper()
-	l := lexer.New(input, "test.nyan")
-	p := parser.New(l.Tokens())
-	prog, errs := p.Parse()
+	prog, errs := whisker.Parse(input, "test.wsk")
 	if len(errs) > 0 {
 		for _, e := range errs {
 			t.Errorf("parse error: %s", e)
@@ -24,7 +21,7 @@ func parse(t *testing.T, input string) *ast.Program {
 }
 
 func TestEnumerateArithmetic(t *testing.T) {
-	prog := parse(t, `nyan x = 1 + 2`)
+	prog := parse(t, `x := 1 + 2`)
 	mutants := mutation.Enumerate(prog)
 
 	found := false
@@ -40,7 +37,7 @@ func TestEnumerateArithmetic(t *testing.T) {
 }
 
 func TestEnumerateComparison(t *testing.T) {
-	prog := parse(t, `nyan x = 1 == 2`)
+	prog := parse(t, `x := 1 == 2`)
 	mutants := mutation.Enumerate(prog)
 
 	found := false
@@ -56,7 +53,7 @@ func TestEnumerateComparison(t *testing.T) {
 }
 
 func TestEnumerateLogical(t *testing.T) {
-	prog := parse(t, `nyan x = yarn && hairball`)
+	prog := parse(t, `x := true && false`)
 	mutants := mutation.Enumerate(prog)
 
 	found := false
@@ -72,7 +69,7 @@ func TestEnumerateLogical(t *testing.T) {
 }
 
 func TestEnumerateBoolFlip(t *testing.T) {
-	prog := parse(t, `nyan x = yarn`)
+	prog := parse(t, `x := true`)
 	mutants := mutation.Enumerate(prog)
 
 	found := false
@@ -83,12 +80,12 @@ func TestEnumerateBoolFlip(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Error("expected BoolFlip mutation for yarn")
+		t.Error("expected BoolFlip mutation for true")
 	}
 }
 
 func TestEnumerateIntBoundary(t *testing.T) {
-	prog := parse(t, `nyan x = 42`)
+	prog := parse(t, `x := 42`)
 	mutants := mutation.Enumerate(prog)
 
 	found := false
@@ -104,7 +101,7 @@ func TestEnumerateIntBoundary(t *testing.T) {
 }
 
 func TestEnumerateIntZero(t *testing.T) {
-	prog := parse(t, `nyan x = 0`)
+	prog := parse(t, `x := 0`)
 	mutants := mutation.Enumerate(prog)
 
 	found := false
@@ -120,7 +117,7 @@ func TestEnumerateIntZero(t *testing.T) {
 }
 
 func TestEnumerateStringEmpty(t *testing.T) {
-	prog := parse(t, `nyan x = "hello"`)
+	prog := parse(t, `x := "hello"`)
 	mutants := mutation.Enumerate(prog)
 
 	found := false
@@ -136,7 +133,7 @@ func TestEnumerateStringEmpty(t *testing.T) {
 }
 
 func TestEnumerateConditionNegate(t *testing.T) {
-	prog := parse(t, `sniff (x > 0) { nya(x) }`)
+	prog := parse(t, `if x > 0 { print(x) }`)
 	mutants := mutation.Enumerate(prog)
 
 	found := false
@@ -154,7 +151,7 @@ func TestEnumerateConditionNegate(t *testing.T) {
 // The last expression of a function with a result type is its return, and it
 // is what the mutation replaces.
 func TestEnumerateReturnNil(t *testing.T) {
-	prog := parse(t, `meow f() int { 42 }`)
+	prog := parse(t, `fn f() Int { 42 }`)
 	mutants := mutation.Enumerate(prog)
 
 	found := false
@@ -170,7 +167,7 @@ func TestEnumerateReturnNil(t *testing.T) {
 }
 
 func TestApplyUndo(t *testing.T) {
-	prog := parse(t, `nyan x = 1 + 2`)
+	prog := parse(t, `x := 1 + 2`)
 	mutants := mutation.Enumerate(prog)
 
 	for _, m := range mutants {
@@ -189,7 +186,7 @@ func TestApplyUndo(t *testing.T) {
 }
 
 func TestApplyUndoBoolFlip(t *testing.T) {
-	prog := parse(t, `nyan x = yarn`)
+	prog := parse(t, `x := true`)
 	mutants := mutation.Enumerate(prog)
 
 	for _, m := range mutants {
@@ -215,7 +212,7 @@ func TestApplyUndoBoolFlip(t *testing.T) {
 }
 
 func TestEnumerateNegation(t *testing.T) {
-	prog := parse(t, `nyan x = -5`)
+	prog := parse(t, `x := -5`)
 	mutants := mutation.Enumerate(prog)
 
 	found := false
@@ -231,10 +228,10 @@ func TestEnumerateNegation(t *testing.T) {
 }
 
 func TestEnumerateMultipleMutations(t *testing.T) {
-	prog := parse(t, `meow f(a int, b int) int {
-  sniff (a > 0 && b != 0) {
+	prog := parse(t, `fn f(a Int, b Int) Int {
+  if a > 0 && b != 0 {
     a + b
-  } scratch {
+  } else {
     0
   }
 }`)

@@ -8,9 +8,8 @@ import (
 
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/types"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 type noGoPackages struct{ asked int }
@@ -22,11 +21,11 @@ func (n *noGoPackages) Member(path, written string) (types.GoMember, error) {
 
 func TestCheckerKeepsTheGoPackagesItIsGiven(t *testing.T) {
 	gp := &noGoPackages{}
-	ch := checker.NewWithDialect(dialect.Meow, checker.WithGoPackages(gp))
+	ch := checker.NewWithDialect(dialect.Whisker, checker.WithGoPackages(gp))
 	if ch.GoPackages() != types.GoPackages(gp) {
 		t.Errorf("GoPackages() = %v, want the one given", ch.GoPackages())
 	}
-	if checker.NewWithDialect(dialect.Meow).GoPackages() != nil {
+	if checker.NewWithDialect(dialect.Whisker).GoPackages() != nil {
 		t.Error("a checker given none should have none")
 	}
 }
@@ -35,17 +34,17 @@ func TestCheckerKeepsTheGoPackagesItIsGiven(t *testing.T) {
 // export) behaves as it did, and one given packages that can say nothing
 // agrees with it on programs that use Go.
 func TestCheckerWithoutGoPackagesIsUnchangedOnGoPrograms(t *testing.T) {
-	for _, file := range []string{"../../testdata/examples/go_import.nyan", "../../testdata/examples/healthcheck.nyan", "../../testdata/go_files.nyan"} {
+	for _, file := range []string{"../../testdata/whisker/go_import.wsk", "../../testdata/whisker/healthcheck.wsk", "../../testdata/whisker/go_files.wsk"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
 		run := func(opts ...checker.Option) (errs []string, vars, funcs string) {
-			prog, perrs := parser.New(lexer.New(string(data), file).Tokens()).Parse()
+			prog, perrs := whisker.Parse(string(data), file)
 			if len(perrs) > 0 {
 				t.Fatal(perrs)
 			}
-			info, terrs := checker.NewWithDialect(dialect.Meow, opts...).Check(prog)
+			info, terrs := checker.NewWithDialect(dialect.Whisker, opts...).Check(prog)
 			for _, e := range terrs {
 				errs = append(errs, e.Error())
 			}
@@ -69,15 +68,15 @@ func TestCheckerWithoutGoPackagesIsUnchangedOnGoPrograms(t *testing.T) {
 // A program checked with Go packages types as it does without them: nothing
 // from Go is typed yet, so every member stays dynamic.
 func TestGoPackagesDoNotChangeWhatIsInferred(t *testing.T) {
-	src := "nab go \"time\"\nnab go \"strings\"\n\nnyan d = time.now()\nnyan u = strings.to_upper(\"x\")\nnyan n = 1 + 2\nnya(d, u, n)\n"
-	prog, errs := parser.New(lexer.New(src, "p.nyan").Tokens()).Parse()
+	src := "import go \"time\"\nimport go \"strings\"\n\nd := time.now()\nu := strings.toUpper(\"x\")\nn := 1 + 2\nprint(d, u, n)\n"
+	prog, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	plain, plainErrs := checker.NewWithDialect(dialect.Meow).Check(prog)
-	prog2, _ := parser.New(lexer.New(src, "p.nyan").Tokens()).Parse()
+	plain, plainErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	prog2, _ := whisker.Parse(src, "p.wsk")
 	gp := &noGoPackages{}
-	withGo, withErrs := checker.NewWithDialect(dialect.Meow, checker.WithGoPackages(gp)).Check(prog2)
+	withGo, withErrs := checker.NewWithDialect(dialect.Whisker, checker.WithGoPackages(gp)).Check(prog2)
 	if len(plainErrs) != len(withErrs) {
 		t.Fatalf("errors differ: %v vs %v", plainErrs, withErrs)
 	}

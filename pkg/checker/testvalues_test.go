@@ -33,7 +33,7 @@ func TestTestValueMistakes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := testFileErrs(t, dialect.Whisker, tt.src)
+			got := testFileErrs(t, tt.src)
 			if !strings.Contains(got, tt.want) {
 				t.Errorf("errors %q, want %q", got, tt.want)
 			}
@@ -56,7 +56,7 @@ func TestTestValuesThatAreRight(t *testing.T) {
 	}
 	for name, src := range srcs {
 		t.Run(name, func(t *testing.T) {
-			if got := testFileErrs(t, dialect.Whisker, src); got != "" {
+			if got := testFileErrs(t, src); got != "" {
 				t.Errorf("errors %q, want none", got)
 			}
 		})

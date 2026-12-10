@@ -5,15 +5,13 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 func parse(t *testing.T, input string) *ast.Program {
 	t.Helper()
-	l := lexer.New(input, "test.nyan")
-	p := parser.New(l.Tokens())
-	prog, errs := p.Parse()
+	prog, errs := whisker.Parse(input, "test.wsk")
 	if len(errs) > 0 {
 		for _, e := range errs {
 			t.Log(e)
@@ -26,8 +24,14 @@ func parse(t *testing.T, input string) *ast.Program {
 func lint(t *testing.T, input string) []Diagnostic {
 	t.Helper()
 	prog := parse(t, input)
-	l := New()
-	return l.Lint(prog)
+	return NewWithDialect(dialect.Whisker).Lint(prog)
+}
+
+// lintAll runs every rule, the snake_case one among them, which NewWithDialect
+// leaves out for Whisker, whose names the checker already holds to camelCase.
+func lintAll(t *testing.T, input string) []Diagnostic {
+	t.Helper()
+	return New().Lint(parse(t, input))
 }
 
 func findByRule(diags []Diagnostic, rule string) []Diagnostic {
@@ -41,9 +45,12 @@ func findByRule(diags []Diagnostic, rule string) []Diagnostic {
 }
 
 // --- snake_case rule ---
+//
+// Whisker is camelCase and its linter does not run this rule, so these run the
+// rule on a parsed program directly, through lintAll.
 
 func TestSnakeCaseRule_BadVar(t *testing.T) {
-	diags := lint(t, `nyan myVar = 1`)
+	diags := lintAll(t, `myVar := 1`)
 	found := findByRule(diags, "snake-case")
 	if len(found) == 0 {
 		t.Fatal("expected snake-case warning for myVar")
@@ -51,7 +58,7 @@ func TestSnakeCaseRule_BadVar(t *testing.T) {
 }
 
 func TestSnakeCaseRule_GoodVar(t *testing.T) {
-	diags := lint(t, `nyan my_var = 1`)
+	diags := lintAll(t, `my_var := 1`)
 	found := findByRule(diags, "snake-case")
 	if len(found) != 0 {
 		t.Fatalf("unexpected snake-case warning: %v", found)
@@ -59,7 +66,7 @@ func TestSnakeCaseRule_GoodVar(t *testing.T) {
 }
 
 func TestSnakeCaseRule_BadFunc(t *testing.T) {
-	diags := lint(t, `meow myFunc() { }`)
+	diags := lintAll(t, `fn myFunc() { }`)
 	found := findByRule(diags, "snake-case")
 	if len(found) == 0 {
 		t.Fatal("expected snake-case warning for myFunc")
@@ -67,8 +74,8 @@ func TestSnakeCaseRule_BadFunc(t *testing.T) {
 }
 
 func TestSnakeCaseRule_GoodFunc(t *testing.T) {
-	diags := lint(t, `meow my_func() {
-  nya(1)
+	diags := lintAll(t, `fn my_func() {
+  print(1)
 }`)
 	found := findByRule(diags, "snake-case")
 	if len(found) != 0 {
@@ -77,7 +84,7 @@ func TestSnakeCaseRule_GoodFunc(t *testing.T) {
 }
 
 func TestSnakeCaseRule_Underscore(t *testing.T) {
-	diags := lint(t, `nyan _ = 1`)
+	diags := lintAll(t, `_ := 1`)
 	found := findByRule(diags, "snake-case")
 	if len(found) != 0 {
 		t.Fatalf("unexpected snake-case warning for _: %v", found)
@@ -87,7 +94,7 @@ func TestSnakeCaseRule_Underscore(t *testing.T) {
 // --- unused-var rule ---
 
 func TestUnusedVarRule_Unused(t *testing.T) {
-	diags := lint(t, `nyan x = 1`)
+	diags := lint(t, `x := 1`)
 	found := findByRule(diags, "unused-var")
 	if len(found) == 0 {
 		t.Fatal("expected unused-var warning for x")
@@ -95,8 +102,8 @@ func TestUnusedVarRule_Unused(t *testing.T) {
 }
 
 func TestUnusedVarRule_Used(t *testing.T) {
-	diags := lint(t, `nyan x = 1
-nya(x)`)
+	diags := lint(t, `x := 1
+print(x)`)
 	found := findByRule(diags, "unused-var")
 	if len(found) != 0 {
 		t.Fatalf("unexpected unused-var warning: %v", found)
@@ -104,7 +111,7 @@ nya(x)`)
 }
 
 func TestUnusedVarRule_UnderscoreIgnored(t *testing.T) {
-	diags := lint(t, `nyan _ = 1`)
+	diags := lint(t, `_ := 1`)
 	found := findByRule(diags, "unused-var")
 	if len(found) != 0 {
 		t.Fatalf("unexpected unused-var warning for _: %v", found)
@@ -112,8 +119,8 @@ func TestUnusedVarRule_UnderscoreIgnored(t *testing.T) {
 }
 
 func TestUnusedVarRule_FuncParamIgnored(t *testing.T) {
-	diags := lint(t, `meow f(x int) {
-  nya(1)
+	diags := lint(t, `fn f(x Int) {
+  print(1)
 }`)
 	found := findByRule(diags, "unused-var")
 	if len(found) != 0 {
@@ -124,7 +131,7 @@ func TestUnusedVarRule_FuncParamIgnored(t *testing.T) {
 // --- empty-block rule ---
 
 func TestEmptyBlockRule_EmptyFunc(t *testing.T) {
-	diags := lint(t, `meow f() { }`)
+	diags := lint(t, `fn f() { }`)
 	found := findByRule(diags, "empty-block")
 	if len(found) == 0 {
 		t.Fatal("expected empty-block warning for empty function")
@@ -132,8 +139,8 @@ func TestEmptyBlockRule_EmptyFunc(t *testing.T) {
 }
 
 func TestEmptyBlockRule_NonEmptyFunc(t *testing.T) {
-	diags := lint(t, `meow f() {
-  nya(1)
+	diags := lint(t, `fn f() {
+  print(1)
 }`)
 	found := findByRule(diags, "empty-block")
 	if len(found) != 0 {
@@ -142,8 +149,8 @@ func TestEmptyBlockRule_NonEmptyFunc(t *testing.T) {
 }
 
 func TestEmptyBlockRule_EmptyElseOk(t *testing.T) {
-	diags := lint(t, `sniff (yarn) {
-  nya(1)
+	diags := lint(t, `if true {
+  print(1)
 }`)
 	found := findByRule(diags, "empty-block")
 	if len(found) != 0 {
@@ -154,15 +161,15 @@ func TestEmptyBlockRule_EmptyElseOk(t *testing.T) {
 // --- integration ---
 
 func TestLintCleanCode(t *testing.T) {
-	diags := lint(t, `meow fib(n int) int {
-  sniff (n <= 1) {
+	diags := lint(t, `fn fib(n Int) Int {
+  if n <= 1 {
     n
-  } scratch {
+  } else {
     fib(n - 1) + fib(n - 2)
   }
 }
 
-prowl(pace(0, 10), paw(i int) { nya(fib(i)) })`)
+each(range(0, 10), fn(i Int) { print(fib(i)) })`)
 	if len(diags) != 0 {
 		for _, d := range diags {
 			t.Log(d)
@@ -172,12 +179,12 @@ prowl(pace(0, 10), paw(i int) { nya(fib(i)) })`)
 }
 
 func TestVariableUsedOnlyInAGuardIsUsed(t *testing.T) {
-	diags := lint(t, `kitty Option { Some(value), None }
-meow f(o Option) int {
-  nyan limit = 3
-  peek(o) { Some(v) sniff (v > limit) => v, _ => 0 }
+	diags := lint(t, `type Option struct { Some(value), None }
+fn f(o Option) Int {
+  limit := 3
+  match o { Some(v) if v > limit => v, _ => 0 }
 }
-nya(f(Some(5)))`)
+print(f(Some(5)))`)
 	for _, d := range diags {
 		if d.Rule == "unused-var" {
 			t.Errorf("unexpected diagnostic: %v", d)
@@ -186,8 +193,8 @@ nya(f(Some(5)))`)
 }
 
 func TestPatternBindingShadowingABuiltinIsReported(t *testing.T) {
-	diags := lint(t, `kitty Option { Some(value), None }
-nya(peek(Some("a")) { Some(upper) => upper, None => "" })`)
+	diags := lint(t, `type Option struct { Some(value), None }
+print(match Some("a") { Some(upper) => upper, None => "" })`)
 	found := false
 	for _, d := range diags {
 		if d.Rule == "shadows-builtin" {
@@ -200,12 +207,12 @@ nya(peek(Some("a")) { Some(upper) => upper, None => "" })`)
 }
 
 func TestPatternBindingDoesNotUseTheOuterVariable(t *testing.T) {
-	diags := lint(t, `kitty Option { Some(value), None }
-meow f(o Option) int {
-  nyan v = 99
-  peek(o) { Some(v) sniff (v > 0) => 1, _ => 0 }
+	diags := lint(t, `type Option struct { Some(value), None }
+fn f(o Option) Int {
+  v := 99
+  match o { Some(v) if v > 0 => 1, _ => 0 }
 }
-nya(f(Some(5)))`)
+print(f(Some(5)))`)
 	for _, d := range diags {
 		if d.Rule == "unused-var" && strings.Contains(d.Message, "v") {
 			return
@@ -216,13 +223,13 @@ nya(f(Some(5)))`)
 
 func TestPatternBindingTakesItsNameWhereItIsWritten(t *testing.T) {
 	// same(x) is written before the arm binds x, so it uses the outer one.
-	diags := lint(t, `kitty Pair { P(first, second) }
-meow same(n int) int { n }
-meow f(p Pair) int {
-  nyan x = 1
-  peek(p) { P(same(x), x) => x, _ => 0 }
+	diags := lint(t, `type Pair struct { P(first, second) }
+fn same(n Int) Int { n }
+fn f(p Pair) Int {
+  x := 1
+  match p { P(same(x), x) => x, _ => 0 }
 }
-nya(f(P(1, 1)))`)
+print(f(P(1, 1)))`)
 	for _, d := range diags {
 		if d.Rule == "unused-var" {
 			t.Errorf("the outer x is used by same(x), got %v", d)
@@ -231,20 +238,20 @@ nya(f(P(1, 1)))`)
 }
 
 func TestTupleBindingsAreLinted(t *testing.T) {
-	got := findByRule(lint(t, "meow f() int {\n  nyan (a, b) = (1, 2)\n  a\n}\n"), "unused-var")
+	got := findByRule(lint(t, "fn f() Int {\n  (a, b) := (1, 2)\n  a\n}\n"), "unused-var")
 	if len(got) != 1 || !strings.Contains(got[0].Message, `"b"`) {
 		t.Errorf("want b reported unused, got %v", got)
 	}
-	if got := findByRule(lint(t, "meow f() int {\n  nyan (a, _) = (1, 2)\n  a\n}\n"), "unused-var"); len(got) != 0 {
+	if got := findByRule(lint(t, "fn f() Int {\n  (a, _) := (1, 2)\n  a\n}\n"), "unused-var"); len(got) != 0 {
 		t.Errorf("_ is for what is not wanted, got %v", got)
 	}
-	if got := findByRule(lint(t, "nyan (oneThing, b) = (1, 2)\nnya(oneThing, b)\n"), "snake-case"); len(got) != 1 {
+	if got := findByRule(lintAll(t, "(oneThing, b) := (1, 2)\nprint(oneThing, b)\n"), "snake-case"); len(got) != 1 {
 		t.Errorf("want oneThing flagged, got %v", got)
 	}
 }
 
 func TestSnakeCaseRule_WhiskerCamelCase(t *testing.T) {
-	diags := lintWhisker(t, "fn checkedClamp(someValue Int) Int {\n  innerName := someValue\n  innerName\n}\nfn testAbsOfANegative() {\n  assert(true)\n}\n")
+	diags := lint(t, "fn checkedClamp(someValue Int) Int {\n  innerName := someValue\n  innerName\n}\nfn testAbsOfANegative() {\n  assert(true)\n}\n")
 	if found := findByRule(diags, "snake-case"); len(found) != 0 {
 		t.Fatalf("snake-case flagged Whisker camelCase names: %v", found)
 	}

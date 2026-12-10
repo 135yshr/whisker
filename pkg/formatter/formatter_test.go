@@ -9,15 +9,15 @@ import (
 
 func format(t *testing.T, input string) string {
 	t.Helper()
-	return plain(input, "test.nyan")
+	return plain(input, "test.wsk")
 }
 
 func TestFormatBasicIndentation(t *testing.T) {
-	input := `meow greet(name string) string {
+	input := `fn greet(name String) String {
 "hello"
 }
 `
-	want := `meow greet(name string) string {
+	want := `fn greet(name String) String {
   "hello"
 }
 `
@@ -28,18 +28,18 @@ func TestFormatBasicIndentation(t *testing.T) {
 }
 
 func TestFormatNestedIndentation(t *testing.T) {
-	input := `meow f(n int) int {
-sniff (n > 0) {
+	input := `fn f(n Int) Int {
+if n > 0 {
 n
-} scratch {
+} else {
 0
 }
 }
 `
-	want := `meow f(n int) int {
-  sniff (n > 0) {
+	want := `fn f(n Int) Int {
+  if n > 0 {
     n
-  } scratch {
+  } else {
     0
   }
 }
@@ -51,9 +51,9 @@ n
 }
 
 func TestFormatOperatorSpacing(t *testing.T) {
-	input := `nyan x=1+2
+	input := `x:=1+2
 `
-	want := `nyan x = 1 + 2
+	want := `x := 1 + 2
 `
 	got := format(t, input)
 	if got != want {
@@ -62,11 +62,11 @@ func TestFormatOperatorSpacing(t *testing.T) {
 }
 
 func TestFormatCommentPreservation(t *testing.T) {
-	input := `# this is a comment
-nyan x = 1
+	input := `// this is a comment
+x := 1
 `
-	want := `# this is a comment
-nyan x = 1
+	want := `// this is a comment
+x := 1
 `
 	got := format(t, input)
 	if got != want {
@@ -75,11 +75,11 @@ nyan x = 1
 }
 
 func TestFormatBlockCommentPreservation(t *testing.T) {
-	input := `-~ block comment ~-
-nyan x = 1
+	input := `/* block comment */
+x := 1
 `
-	want := `-~ block comment ~-
-nyan x = 1
+	want := `/* block comment */
+x := 1
 `
 	got := format(t, input)
 	if got != want {
@@ -87,36 +87,36 @@ nyan x = 1
 	}
 }
 
-func TestFormatScratchSameLine(t *testing.T) {
-	input := `sniff (x > 0) {
-  nya(x)
+func TestFormatElseSameLine(t *testing.T) {
+	input := `if x > 0 {
+  print(x)
 }
-scratch {
-  nya(0)
+else {
+  print(0)
 }
 `
-	want := `sniff (x > 0) {
-  nya(x)
-} scratch {
-  nya(0)
+	want := `if x > 0 {
+  print(x)
+} else {
+  print(0)
 }
 `
 	got := format(t, input)
 	if got != want {
-		t.Errorf("scratch same line mismatch\ngot:\n%s\nwant:\n%s", got, want)
+		t.Errorf("else same line mismatch\ngot:\n%s\nwant:\n%s", got, want)
 	}
 }
 
 func TestFormatBlankLineNormalization(t *testing.T) {
-	input := `nyan x = 1
+	input := `x := 1
 
 
 
-nyan y = 2
+y := 2
 `
-	want := `nyan x = 1
+	want := `x := 1
 
-nyan y = 2
+y := 2
 `
 	got := format(t, input)
 	if got != want {
@@ -125,15 +125,15 @@ nyan y = 2
 }
 
 func TestFormatIdempotent(t *testing.T) {
-	input := `meow fib(n int) int {
-  sniff (n <= 1) {
+	input := `fn fib(n Int) Int {
+  if n <= 1 {
     n
-  } scratch {
+  } else {
     fib(n - 1) + fib(n - 2)
   }
 }
 
-prowl(pace(0, 10), paw(i) { nya(fib(i)) })
+each(range(0, 10), fn(i) { print(fib(i)) })
 `
 	first := format(t, input)
 	second := format(t, first)
@@ -143,9 +143,9 @@ prowl(pace(0, 10), paw(i) { nya(fib(i)) })
 }
 
 func TestFormatCommaSpacing(t *testing.T) {
-	input := `nyan xs = [1,2,3]
+	input := `xs := [1,2,3]
 `
-	want := `nyan xs = [1, 2, 3]
+	want := `xs := [1, 2, 3]
 `
 	got := format(t, input)
 	if got != want {
@@ -154,9 +154,9 @@ func TestFormatCommaSpacing(t *testing.T) {
 }
 
 func TestFormatFunctionCallNoSpaceAfterName(t *testing.T) {
-	input := `nya(42)
+	input := `print(42)
 `
-	want := `nya(42)
+	want := `print(42)
 `
 	got := format(t, input)
 	if got != want {
@@ -165,25 +165,25 @@ func TestFormatFunctionCallNoSpaceAfterName(t *testing.T) {
 }
 
 // An index belongs to what it follows. Set apart by a space it read as a
-// litter standing on its own next to the thing it was meant to look inside,
-// and every formatted file that reached into a basket came back changed.
+// list standing on its own next to the thing it was meant to look inside,
+// and every formatted file that reached into a dict came back changed.
 func TestFormatIndexBracketHugsItsSubject(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
 		want  string
 	}{
-		{"basket lookup", "nya(resp[\"body\"])\n", "nya(resp[\"body\"])\n"},
-		{"litter index", "nya(xs[0])\n", "nya(xs[0])\n"},
-		{"indexing a litter literal", "nya([1, 2][0])\n", "nya([1, 2][0])\n"},
-		{"indexing twice", "nya(resp[\"body\"][0])\n", "nya(resp[\"body\"][0])\n"},
-		{"indexing a call's result", "nya(f()[0])\n", "nya(f()[0])\n"},
-		// The same bracket opening a litter is a value, and keeps the spacing
+		{"dict lookup", "print(resp[\"body\"])\n", "print(resp[\"body\"])\n"},
+		{"list index", "print(xs[0])\n", "print(xs[0])\n"},
+		{"indexing a list literal", "print([1, 2][0])\n", "print([1, 2][0])\n"},
+		{"indexing twice", "print(resp[\"body\"][0])\n", "print(resp[\"body\"][0])\n"},
+		{"indexing a call's result", "print(f()[0])\n", "print(f()[0])\n"},
+		// The same bracket opening a list is a value, and keeps the spacing
 		// of whatever it follows.
-		{"litter after assignment", "nyan xs = [1, 2]\n", "nyan xs = [1, 2]\n"},
-		{"litter after a keyword", "bring [1, 2]\n", "bring [1, 2]\n"},
-		{"litter as an argument", "nya([1, 2])\n", "nya([1, 2])\n"},
-		{"nested litters", "nyan p = [[1, 2], [3, 4]]\n", "nyan p = [[1, 2], [3, 4]]\n"},
+		{"list after assignment", "xs := [1, 2]\n", "xs := [1, 2]\n"},
+		{"list after a keyword", "return [1, 2]\n", "return [1, 2]\n"},
+		{"list as an argument", "print([1, 2])\n", "print([1, 2])\n"},
+		{"nested lists", "p := [[1, 2], [3, 4]]\n", "p := [[1, 2], [3, 4]]\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -199,16 +199,16 @@ func TestFormatIndexBracketHugsItsSubject(t *testing.T) {
 // between the operand and its `(`, `.` or `[`.
 func TestFormatAPostfixHugsAnyOperand(t *testing.T) {
 	for _, src := range []string{
-		"nya((c).name)\n",
-		"nya((f)(4))\n",
-		"nya((5 |=| mk).x)\n",
-		"nya(cats[0].name)\n",
-		"nya(cats[0].shout())\n",
-		"nya(make().older().age)\n",
-		"nya(adder(1)(2))\n",
-		"nya(handlers[0](3))\n",
-		"nya(paw(x) { x * 2 }(5))\n",
-		"nya(c.home.x)\n",
+		"print((c).name)\n",
+		"print((f)(4))\n",
+		"print((5 |> mk).x)\n",
+		"print(cats[0].name)\n",
+		"print(cats[0].shout())\n",
+		"print(make().older().age)\n",
+		"print(adder(1)(2))\n",
+		"print(handlers[0](3))\n",
+		"print(fn(x) { x * 2 }(5))\n",
+		"print(c.home.x)\n",
 	} {
 		t.Run(strings.TrimSpace(src), func(t *testing.T) {
 			if got := format(t, src); got != src {
@@ -218,15 +218,15 @@ func TestFormatAPostfixHugsAnyOperand(t *testing.T) {
 	}
 }
 
-// bring is never called, so a parenthesis after it opens an expression and
-// keeps its space. Pulled tight, `bring (make()).name` came back as
-// `bring(make()).name` — reading as a call of bring whose result has a member
-// taken — and `bring (x + 1) * 2` as `bring(x + 1) * 2`. #153 made the first a
+// return is never called, so a parenthesis after it opens an expression and
+// keeps its space. Pulled tight, `return (make()).name` came back as
+// `return(make()).name` — reading as a call of return whose result has a member
+// taken — and `return (x + 1) * 2` as `return(x + 1) * 2`. #153 made the first a
 // natural thing to write.
-func TestFormatBringKeepsTheSpaceBeforeAParenthesis(t *testing.T) {
+func TestFormatReturnKeepsTheSpaceBeforeAParenthesis(t *testing.T) {
 	for _, src := range []string{
-		"meow f() string {\n  bring (make()).name\n}\n",
-		"meow g(x int) int {\n  bring (x + 1) * 2\n}\n",
+		"fn f() String {\n  return (make()).name\n}\n",
+		"fn g(x Int) Int {\n  return (x + 1) * 2\n}\n",
 	} {
 		t.Run(strings.Fields(src)[4], func(t *testing.T) {
 			if got := format(t, src); got != src {
@@ -251,18 +251,18 @@ func TestFormatUnaryMinus(t *testing.T) {
 	}{
 		{
 			name:  "negative literal",
-			input: "nyan x = -1\n",
-			want:  "nyan x = -1\n",
+			input: "x := -1\n",
+			want:  "x := -1\n",
 		},
 		{
 			name:  "negative in expression",
-			input: "nyan x = 1 + -2\n",
-			want:  "nyan x = 1 + -2\n",
+			input: "x := 1 + -2\n",
+			want:  "x := 1 + -2\n",
 		},
 		{
 			name:  "binary minus preserved",
-			input: "nyan x = 3 - 1\n",
-			want:  "nyan x = 3 - 1\n",
+			input: "x := 3 - 1\n",
+			want:  "x := 3 - 1\n",
 		},
 		{
 			name:  "negative at line start",
@@ -271,18 +271,18 @@ func TestFormatUnaryMinus(t *testing.T) {
 		},
 		{
 			name:  "negative after assign",
-			input: "nyan x = -42\n",
-			want:  "nyan x = -42\n",
+			input: "x := -42\n",
+			want:  "x := -42\n",
 		},
 		{
 			name:  "negative after paren",
-			input: "nya(-1)\n",
-			want:  "nya(-1)\n",
+			input: "print(-1)\n",
+			want:  "print(-1)\n",
 		},
 		{
 			name:  "binary minus after block comment",
-			input: "nyan x = a -~ c ~- - 1\n",
-			want:  "nyan x = a -~ c ~- - 1\n",
+			input: "x := a /* c */ - 1\n",
+			want:  "x := a /* c */ - 1\n",
 		},
 	}
 	for _, tt := range tests {
@@ -296,9 +296,9 @@ func TestFormatUnaryMinus(t *testing.T) {
 }
 
 func TestFormatInlineLambdaSingleLine(t *testing.T) {
-	input := `nyan result = lick(paw(x int) { x * 2 })
+	input := `result := map(fn(x Int) { x * 2 })
 `
-	want := `nyan result = lick(paw(x int) { x * 2 })
+	want := `result := map(fn(x Int) { x * 2 })
 `
 	got := format(t, input)
 	if got != want {
@@ -307,14 +307,14 @@ func TestFormatInlineLambdaSingleLine(t *testing.T) {
 }
 
 func TestFormatPipeOperator(t *testing.T) {
-	input := `nyan result = xs|=|lick(paw(x int) { x * 2 })
+	input := `result := xs|>map(fn(x Int) { x * 2 })
 `
 	got := format(t, input)
 	if got == "" {
 		t.Fatal("unexpected empty output")
 	}
-	// Should contain spaces around |=|
-	if !strings.Contains(got, "|=|") {
+	// Should contain spaces around |>
+	if !strings.Contains(got, " |> ") {
 		t.Errorf("expected pipe operator in output, got: %s", got)
 	}
 }
@@ -324,7 +324,7 @@ func TestFormatPipeOperator(t *testing.T) {
 // file here.
 func TestFormatRangeStaysTight(t *testing.T) {
 	tests := []struct{ input, want string }{
-		{"nyan r = 1..10\n", "nyan r = 1..10\n"},
+		{"r := 1..10\n", "r := 1..10\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
@@ -335,7 +335,7 @@ func TestFormatRangeStaysTight(t *testing.T) {
 	}
 }
 
-// A basket literal is a value, not a body. Broken open like a block, a one-line
+// A dict literal is a value, not a body. Broken open like a block, a one-line
 // `{"body": "hi"}` came back across three lines and an empty `{}` across two.
 func TestFormatBasketLiteralKeepsItsShape(t *testing.T) {
 	tests := []struct {
@@ -343,18 +343,18 @@ func TestFormatBasketLiteralKeepsItsShape(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"one line stays one line", "nyan m = {\"a\": 1, \"b\": 2}\n", "nyan m = {\"a\": 1, \"b\": 2}\n"},
-		{"empty", "nyan m = {}\n", "nyan m = {}\n"},
-		{"as an argument", "nya({\"a\": 1})\n", "nya({\"a\": 1})\n"},
-		{"nested", "nyan m = {\"h\": {\"k\": \"v\"}}\n", "nyan m = {\"h\": {\"k\": \"v\"}}\n"},
+		{"one line stays one line", "m := {\"a\": 1, \"b\": 2}\n", "m := {\"a\": 1, \"b\": 2}\n"},
+		{"empty", "m := {}\n", "m := {}\n"},
+		{"as an argument", "print({\"a\": 1})\n", "print({\"a\": 1})\n"},
+		{"nested", "m := {\"h\": {\"k\": \"v\"}}\n", "m := {\"h\": {\"k\": \"v\"}}\n"},
 		// Spread over lines in the source, it keeps that shape and is indented.
 		{
 			"several lines keep their indent",
-			"nyan m = {\n  \"a\": 1,\n  \"b\": 2\n}\n",
-			"nyan m = {\n  \"a\": 1,\n  \"b\": 2\n}\n",
+			"m := {\n  \"a\": 1,\n  \"b\": 2\n}\n",
+			"m := {\n  \"a\": 1,\n  \"b\": 2\n}\n",
 		},
 		// A block brace is still a block brace.
-		{"a body still opens", "meow f() {\n  bring 1\n}\n", "meow f() {\n  bring 1\n}\n"},
+		{"a body still opens", "fn f() {\n  return 1\n}\n", "fn f() {\n  return 1\n}\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -365,7 +365,7 @@ func TestFormatBasketLiteralKeepsItsShape(t *testing.T) {
 	}
 }
 
-// A body written on one line is given back on one line. Only a paw was allowed
+// A body written on one line is given back on one line. Only a fn was allowed
 // to stay, so every other one-line body was opened out into three — a house
 // style nobody asked for, applied to something already readable.
 func TestFormatKeepsAOneLineBody(t *testing.T) {
@@ -374,19 +374,19 @@ func TestFormatKeepsAOneLineBody(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"a sniff", "sniff (n > 0) { bring 1 }\n", "sniff (n > 0) { bring 1 }\n"},
-		{"a paw, as before", "nyan g = paw(x int) { x * 2 }\n", "nyan g = paw(x int) { x * 2 }\n"},
-		{"a kitty", "kitty Cat { name: string }\n", "kitty Cat { name: string }\n"},
-		{"with a scratch", "sniff (c) { nya(\"a\") } scratch { nya(\"b\") }\n", "sniff (c) { nya(\"a\") } scratch { nya(\"b\") }\n"},
+		{"an if", "if n > 0 { return 1 }\n", "if n > 0 { return 1 }\n"},
+		{"a fn, as before", "g := fn(x Int) { x * 2 }\n", "g := fn(x Int) { x * 2 }\n"},
+		{"a type", "type Cat struct { name String }\n", "type Cat struct { name String }\n"},
+		{"with an else", "if c { print(\"a\") } else { print(\"b\") }\n", "if c { print(\"a\") } else { print(\"b\") }\n"},
 		{
 			"one inside another",
-			"nyan c = paw(n) { sniff (n > 10) { bring \"big\" } scratch { bring \"small\" } }\n",
-			"nyan c = paw(n) { sniff (n > 10) { bring \"big\" } scratch { bring \"small\" } }\n",
+			"c := fn(n) { if n > 10 { return \"big\" } else { return \"small\" } }\n",
+			"c := fn(n) { if n > 10 { return \"big\" } else { return \"small\" } }\n",
 		},
 		{
 			"nested in a body that is not",
-			"meow f(n int) int {\n  sniff (n > 0) { bring 1 }\n  bring 0\n}\n",
-			"meow f(n int) int {\n  sniff (n > 0) { bring 1 }\n  bring 0\n}\n",
+			"fn f(n Int) Int {\n  if n > 0 { return 1 }\n  return 0\n}\n",
+			"fn f(n Int) Int {\n  if n > 0 { return 1 }\n  return 0\n}\n",
 		},
 	}
 	for _, tt := range tests {
@@ -399,8 +399,8 @@ func TestFormatKeepsAOneLineBody(t *testing.T) {
 }
 
 // What a single line cannot hold is what opens a body out: a newline the source
-// put there, or a comment. Counting braces instead turned a one-line paw
-// holding a one-line sniff into five lines.
+// put there, or a comment. Counting braces instead turned a one-line fn
+// holding a one-line if into five lines.
 func TestFormatOpensOutABodyThatWasNotOnOneLine(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -409,15 +409,15 @@ func TestFormatOpensOutABodyThatWasNotOnOneLine(t *testing.T) {
 	}{
 		{
 			"written over lines, kept over lines",
-			"sniff (c) {\n  nya(\"a\")\n}\n",
-			"sniff (c) {\n  nya(\"a\")\n}\n",
+			"if c {\n  print(\"a\")\n}\n",
+			"if c {\n  print(\"a\")\n}\n",
 		},
 		// A comment keeps the body open. Where the comment itself lands is the
 		// same as it has always been — it moves onto its own line.
 		{
 			"a comment cannot share the line",
-			"sniff (c) { # why\n  nya(\"a\")\n}\n",
-			"sniff (c) {\n  # why\n  nya(\"a\")\n}\n",
+			"if c { // why\n  print(\"a\")\n}\n",
+			"if c {\n  // why\n  print(\"a\")\n}\n",
 		},
 	}
 	for _, tt := range tests {
@@ -429,7 +429,7 @@ func TestFormatOpensOutABodyThatWasNotOnOneLine(t *testing.T) {
 	}
 }
 
-// A line that opens with |=| carries on the line above it, so it is written
+// A line that opens with |> carries on the line above it, so it is written
 // one step in. Given back at the margin the chain read as a column of
 // statements, which is the very thing the indent is there to deny.
 func TestFormatIndentsAContinuedPipeLine(t *testing.T) {
@@ -440,23 +440,23 @@ func TestFormatIndentsAContinuedPipeLine(t *testing.T) {
 	}{
 		{
 			"a chain at the top level",
-			"[1, 2, 3]\n|=| lick(double)\n|=| nya\n",
-			"[1, 2, 3]\n  |=| lick(double)\n  |=| nya\n",
+			"[1, 2, 3]\n|> map(double)\n|> print\n",
+			"[1, 2, 3]\n  |> map(double)\n  |> print\n",
 		},
 		{
 			"a chain inside a body",
-			"meow f(xs) {\nxs\n|=| lick(double)\n}\n",
-			"meow f(xs) {\n  xs\n    |=| lick(double)\n}\n",
+			"fn f(xs) {\nxs\n|> map(double)\n}\n",
+			"fn f(xs) {\n  xs\n    |> map(double)\n}\n",
 		},
 		{
 			"already indented, left alone",
-			"[1, 2, 3]\n  |=| nya\n",
-			"[1, 2, 3]\n  |=| nya\n",
+			"[1, 2, 3]\n  |> print\n",
+			"[1, 2, 3]\n  |> print\n",
 		},
 		{
 			"a pipe that stays on its line keeps its spacing",
-			"xs |=| lick(double) |=| nya\n",
-			"xs |=| lick(double) |=| nya\n",
+			"xs |> map(double) |> print\n",
+			"xs |> map(double) |> print\n",
 		},
 	}
 	for _, tt := range tests {
@@ -493,12 +493,9 @@ func TestFormatIfExpressions(t *testing.T) {
 		{"whisker a chain", dialect.Whisker,
 			"fn f(n Int) String {\n  if n == 1 { \"a\" }\n  else if n == 2 { \"b\" }\n  else { \"c\" }\n}\n",
 			"fn f(n Int) String {\n  if n == 1 { \"a\" }\n  else if n == 2 { \"b\" }\n  else { \"c\" }\n}\n"},
-		{"meow one line", dialect.Meow,
-			"nyan x = sniff (c) {1} scratch {2}\n",
-			"nyan x = sniff (c) { 1 } scratch { 2 }\n"},
-		{"meow a lambda body", dialect.Meow,
-			"nyan f = paw(c) { sniff (c) {1} scratch {2} }\n",
-			"nyan f = paw(c) { sniff (c) { 1 } scratch { 2 } }\n"},
+		{"whisker a lambda body", dialect.Whisker,
+			"f := fn(c) { if c {1} else {2} }\n",
+			"f := fn(c) { if c { 1 } else { 2 } }\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -514,16 +511,16 @@ func TestFormatIfExpressions(t *testing.T) {
 }
 
 func TestFormatListPatterns(t *testing.T) {
-	input := `meow f(xs litter[int]) int {
-peek(xs) {
+	input := `fn f(xs List[Int]) Int {
+match xs {
 [] => 0,
 [a,..rest] => a,
 [ 0 , .._ ] => 1
 }
 }
 `
-	want := `meow f(xs litter[int]) int {
-  peek(xs) {
+	want := `fn f(xs List[Int]) Int {
+  match xs {
     [] => 0,
     [a, ..rest] => a,
     [0, .._] => 1
@@ -536,60 +533,35 @@ peek(xs) {
 }
 
 func TestFormatTuples(t *testing.T) {
-	input := `nyan   p=(1,"a")
-nyan (  a ,b)=p
-nyan ((x,y),_ )=((1,2),3)
-meow f(p (int,string), q litter[(int,int)]) (string,int) {
-peek(p) {
-(a,b)=>(b,a),
-}
-}
-nyan xs litter[(int,int)]=[(1,2)]
-nyan z (int,bool)=(1,yarn)
-`
-	want := `nyan p = (1, "a")
-nyan (a, b) = p
-nyan ((x, y), _) = ((1, 2), 3)
-meow f(p (int, string), q litter[(int, int)]) (string, int) {
-  peek(p) {
-    (a, b) => (b, a),
-  }
-}
-nyan xs litter[(int, int)] = [(1, 2)]
-nyan z (int, bool) = (1, yarn)
-`
-	got := format(t, input)
-	if got != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
-	if again := format(t, got); again != got {
-		t.Errorf("formatting is not stable:\n%s", again)
-	}
-}
-
-func TestFormatTuplesInWhisker(t *testing.T) {
 	input := `(oks,errs):=partition(xs)
 x (Int,Bool):=(1,true)
 type P struct { at (Int,Int), tag String }
-fn f(p (Int,String)) (String,Int) {
+fn f(p (Int,String), q List[(Int,Int)]) (String,Int) {
   match (p, 1) {
     ((a,b), n) => (b, a),
   }
 }
+((x,y),_ ) := ((1,2),3)
+xs List[(Int,Int)]:=[(1,2)]
 f(1, 2)
 `
 	want := `(oks, errs) := partition(xs)
 x (Int, Bool) := (1, true)
 type P struct { at (Int, Int), tag String }
-fn f(p (Int, String)) (String, Int) {
+fn f(p (Int, String), q List[(Int, Int)]) (String, Int) {
   match (p, 1) {
     ((a, b), n) => (b, a),
   }
 }
+((x, y), _) := ((1, 2), 3)
+xs List[(Int, Int)] := [(1, 2)]
 f(1, 2)
 `
 	got := FormatSourceIn(dialect.Whisker, input, "t.wsk")
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if again := FormatSourceIn(dialect.Whisker, got, "t.wsk"); again != got {
+		t.Errorf("formatting is not stable:\n%s", again)
 	}
 }

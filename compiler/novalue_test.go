@@ -2,8 +2,8 @@ package compiler_test
 
 import "testing"
 
-const noValuePrelude = `meow validate(x int) landing[unit, string] {
-  sniff (x < 0) { tumbled("negative") } scratch { landed(()) }
+const noValuePrelude = `fn validate(x Int) Result[Unit, String] {
+  if x < 0 { Err("negative") } else { Ok(()) }
 }
 `
 
@@ -17,17 +17,17 @@ func TestANoValueCallBehavesTheSameCompiledAndInterpreted(t *testing.T) {
 	}{
 		{
 			"as a statement",
-			"meow f(x int) landing[int, string] {\n  validate(x)?\n  landed(1)\n}\nnya(settle(f(1), 0))\nnya(settle(f(-1), 9))\n",
+			"fn f(x Int) Result[Int, String] {\n  validate(x)?\n  Ok(1)\n}\nprint(unwrapOr(f(1), 0))\nprint(unwrapOr(f(-1), 9))\n",
 			"1\n9\n",
 		},
 		{
 			"returned from a function",
-			"meow g(x int) landing[unit, string] {\n  validate(x)\n}\nnya(peek(g(1)) { landed(_) => \"ok\", tumbled(_) => \"bad\" })\nnya(peek(g(-1)) { landed(_) => \"ok\", tumbled(_) => \"bad\" })\n",
+			"fn g(x Int) Result[Unit, String] {\n  validate(x)\n}\nprint(match g(1) { Ok(_) => \"ok\", Err(_) => \"bad\" })\nprint(match g(-1) { Ok(_) => \"ok\", Err(_) => \"bad\" })\n",
 			"ok\nbad\n",
 		},
 		{
 			"handled with an arm",
-			"pounce meow h(x int) string {\n  peek(validate(x)) { landed(_) => (), tumbled(_) => nya(\"bad\") }\n  \"done\"\n}\nnya(h(1))\nnya(h(-1))\n",
+			"effect fn h(x Int) String {\n  match validate(x) { Ok(_) => (), Err(_) => print(\"bad\") }\n  \"done\"\n}\nprint(h(1))\nprint(h(-1))\n",
 			"done\nbad\ndone\n",
 		},
 	}

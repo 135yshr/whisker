@@ -33,9 +33,9 @@ var urlType = types.GoType{Pkg: "net/url", PkgName: "url", Name: "URL"}
 // funcGo is a few Go functions with signatures, by import path and the name as
 // written.
 var funcGo = fakeGo{
-	"strings.to_upper": goFn("strings", "ToUpper", types.GoFunc{Params: []types.GoParam{prm(tString)}, Results: []types.Type{tString}}),
-	"strings.count":    goFn("strings", "Count", types.GoFunc{Params: []types.GoParam{prm(tString), prm(tString)}, Results: []types.Type{tInt}}),
-	"strconv.atoi":     goFn("strconv", "Atoi", types.GoFunc{Params: []types.GoParam{prm(tString)}, Results: []types.Type{tInt}, Fails: true}),
+	"strings.toUpper": goFn("strings", "ToUpper", types.GoFunc{Params: []types.GoParam{prm(tString)}, Results: []types.Type{tString}}),
+	"strings.count":   goFn("strings", "Count", types.GoFunc{Params: []types.GoParam{prm(tString), prm(tString)}, Results: []types.Type{tInt}}),
+	"strconv.atoi":    goFn("strconv", "Atoi", types.GoFunc{Params: []types.GoParam{prm(tString)}, Results: []types.Type{tInt}, Fails: true}),
 	"strings.cut": goFn("strings", "Cut", types.GoFunc{Params: []types.GoParam{prm(tString), prm(tString)},
 		Results: []types.Type{tString, tString, types.BoolType{}}}),
 	"os.remove":  goFn("os", "Remove", types.GoFunc{Params: []types.GoParam{prm(tString)}, Fails: true}),
@@ -44,18 +44,18 @@ var funcGo = fakeGo{
 	"fmt.sprintf": goFn("fmt", "Sprintf", types.GoFunc{Params: []types.GoParam{prm(tString), anyPrm()},
 		Variadic: true, Results: []types.Type{tString}}),
 	"encoding/json.unmarshal": goFn("encoding/json", "Unmarshal", types.GoFunc{Params: []types.GoParam{prm(tString), anyPrm()}, Fails: true}),
-	"strconv.parse_int": goFn("strconv", "ParseInt", types.GoFunc{Params: []types.GoParam{prm(tString), prm(tInt), prm(tInt)},
+	"strconv.parseInt": goFn("strconv", "ParseInt", types.GoFunc{Params: []types.GoParam{prm(tString), prm(tInt), prm(tInt)},
 		Results: []types.Type{tInt}, Fails: true}),
 	"net/url.parse": goFn("net/url", "Parse", types.GoFunc{Params: []types.GoParam{prm(tString)}, Results: []types.Type{urlType}, Fails: true}),
 	"math.sqrt":     goFn("math", "Sqrt", types.GoFunc{Params: []types.GoParam{prm(tFloat)}, Results: []types.Type{tFloat}}),
-	"os.write_file": goFn("os", "WriteFile", types.GoFunc{Params: []types.GoParam{prm(tString), prm(tString), prm(tInt)}, Fails: true}),
+	"os.writeFile":  goFn("os", "WriteFile", types.GoFunc{Params: []types.GoParam{prm(tString), prm(tString), prm(tInt)}, Fails: true}),
 	"bytes.sum":     goFn("bytes", "Sum", types.GoFunc{Params: []types.GoParam{{Type: types.ListType{Elem: tInt}, Go: "[]int", Nilable: true}}, Results: []types.Type{tInt}}),
 	"gen.map":       {Kind: types.GoFuncMember, Path: "gen", Name: "Map"},
 }
 
 func varOf(t *testing.T, imports, expr string) (typ, errs string) {
 	t.Helper()
-	info, tes := goCheck(t, imports+"nyan x = "+expr+"\n", funcGo)
+	info, tes := goCheck(t, imports+"x := "+expr+"\n", funcGo)
 	if info != nil && info.VarTypes["x"] != nil {
 		typ = info.VarTypes["x"].String()
 	}
@@ -64,16 +64,16 @@ func varOf(t *testing.T, imports, expr string) (typ, errs string) {
 
 func TestGoCallResultsAreTyped(t *testing.T) {
 	tests := []struct{ imports, expr, want string }{
-		{"nab go \"strings\"\n", "strings.count(\"a\", \"b\")", "int"},
-		{"nab go \"strings\"\n", "strings.to_upper(\"a\")", "string"},
-		{"nab go \"strings\"\n", "strings.cut(\"a\", \"b\")", "(string, string, bool)"},
-		{"nab go \"strconv\"\n", "strconv.atoi(\"5\")", "Result[int, string]"},
-		{"nab go \"os\"\n", "os.remove(\"f\")", "Result[unit, string]"},
-		{"nab go \"os\"\n", "os.getpid()", "int"},
-		{"nab go \"time\"\n", "time.sleep(5)", "unit"},
-		{"nab go \"strconv\"\n", "strconv.parse_int(\"1\", 10, 64)", "Result[int, string]"},
-		{"nab go \"net/url\"\n", "url.parse(\"x\")", "Result[url.URL, string]"},
-		{"nab go \"encoding/json\"\n", "json.unmarshal(\"{}\", _)", "Result[any, string]"},
+		{"import go \"strings\"\n", "strings.count(\"a\", \"b\")", "int"},
+		{"import go \"strings\"\n", "strings.toUpper(\"a\")", "string"},
+		{"import go \"strings\"\n", "strings.cut(\"a\", \"b\")", "(string, string, bool)"},
+		{"import go \"strconv\"\n", "strconv.atoi(\"5\")", "Result[int, string]"},
+		{"import go \"os\"\n", "os.remove(\"f\")", "Result[unit, string]"},
+		{"import go \"os\"\n", "os.getpid()", "int"},
+		{"import go \"time\"\n", "time.sleep(5)", "unit"},
+		{"import go \"strconv\"\n", "strconv.parseInt(\"1\", 10, 64)", "Result[int, string]"},
+		{"import go \"net/url\"\n", "url.parse(\"x\")", "Result[url.URL, string]"},
+		{"import go \"encoding/json\"\n", "json.unmarshal(\"{}\", _)", "Result[any, string]"},
 	}
 	for _, tt := range tests {
 		got, errs := varOf(t, tt.imports, tt.expr)
@@ -85,12 +85,12 @@ func TestGoCallResultsAreTyped(t *testing.T) {
 
 func TestGoCallWithTheWrongNumberOfArguments(t *testing.T) {
 	tests := []struct{ imports, expr, want string }{
-		{"nab go \"strings\"\n", "strings.count(\"a\")", "strings.count expects 2 arguments but got 1"},
-		{"nab go \"strings\"\n", "strings.to_upper(\"a\", \"b\")", "strings.to_upper expects 1 argument but got 2"},
-		{"nab go \"os\"\n", "os.getpid(1)", "os.getpid expects 0 arguments but got 1"},
+		{"import go \"strings\"\n", "strings.count(\"a\")", "strings.count expects 2 arguments but got 1"},
+		{"import go \"strings\"\n", "strings.toUpper(\"a\", \"b\")", "strings.toUpper expects 1 argument but got 2"},
+		{"import go \"os\"\n", "os.getpid(1)", "os.getpid expects 0 arguments but got 1"},
 		// The value on the pipe's left is an argument too.
-		{"nab go \"strings\"\n", "\"a\" |=| strings.count()", "strings.count expects 2 arguments but got 1"},
-		{"nab go \"strings\"\n", "\"a\" |=| strings.to_upper(\"b\")", "strings.to_upper expects 1 argument but got 2"},
+		{"import go \"strings\"\n", "\"a\" |> strings.count()", "strings.count expects 2 arguments but got 1"},
+		{"import go \"strings\"\n", "\"a\" |> strings.toUpper(\"b\")", "strings.toUpper expects 1 argument but got 2"},
 	}
 	for _, tt := range tests {
 		_, errs := varOf(t, tt.imports, tt.expr)
@@ -98,13 +98,13 @@ func TestGoCallWithTheWrongNumberOfArguments(t *testing.T) {
 			t.Errorf("%s: errors %q, want %q", tt.expr, errs, tt.want)
 		}
 	}
-	if _, errs := varOf(t, "nab go \"strings\"\n", "\"a\" |=| strings.count(\"b\")"); errs != "" {
+	if _, errs := varOf(t, "import go \"strings\"\n", "\"a\" |> strings.count(\"b\")"); errs != "" {
 		t.Errorf("a piped argument counts: %s", errs)
 	}
 }
 
 func TestGoVariadicCallNeedsTheFixedArgumentsOnly(t *testing.T) {
-	imp := "nab go \"fmt\"\n"
+	imp := "import go \"fmt\"\n"
 	for _, expr := range []string{"fmt.sprintf(\"a\")", "fmt.sprintf(\"a\", 1)", "fmt.sprintf(\"a\", 1, \"b\", 2.5, [1])"} {
 		if _, errs := varOf(t, imp, expr); errs != "" {
 			t.Errorf("%s: %s", expr, errs)

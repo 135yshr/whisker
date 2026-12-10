@@ -38,32 +38,32 @@ func buildAndRun(t *testing.T, c *compiler.Compiler, path string, extraEnv ...st
 // errors in the companion at the companion's file and line.
 func TestCompanionErrorPositions(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		"math.nyan":      "meow add(a int, b int) int {\n  a + b\n}\n\n\n\n\n\n\n\nnyan bad = 1 + \"x\"\n",
-		"math_test.nyan": "nab \"testing\"\nmeow test_ok() {\n  expect(1, 1)\n}\nnya(undefined_thing)\n",
+		"math.wsk":      "fn add(a Int, b Int) Int {\n  a + b\n}\n\n\n\n\n\n\n\nbad := 1 + \"x\"\n",
+		"math_test.wsk": "testOk := test(\"test_ok\", fn() {\n  assertEq(1, 1)\n})\nprint(undefinedThing)\n",
 	})
-	_, err := buildAndRun(t, compiler.New(nil), filepath.Join(dir, "math_test.nyan"))
+	_, err := buildAndRun(t, whiskerCompiler(), filepath.Join(dir, "math_test.wsk"))
 	if err == nil {
 		t.Fatal("expected a compile error")
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "math_test.nyan:5:5") {
-		t.Errorf("test-file error should be at math_test.nyan:5:5, got:\n%s", msg)
+	if !strings.Contains(msg, "math_test.wsk:4:7") {
+		t.Errorf("test-file error should be at math_test.wsk:4:7, got:\n%s", msg)
 	}
-	if !strings.Contains(msg, "math.nyan:11") {
-		t.Errorf("companion error should be at math.nyan:11, got:\n%s", msg)
+	if !strings.Contains(msg, "math.wsk:11") {
+		t.Errorf("companion error should be at math.wsk:11, got:\n%s", msg)
 	}
 }
 
 // 3-D08: coverage includes the code under test, with positions per file.
 func TestCompanionCoverage(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		"m.nyan":      "meow used(x int) int {\n  x + 1\n}\nmeow unused(x int) int {\n  x + 2\n}\n",
-		"m_test.nyan": "nab \"testing\"\nmeow test_used() {\n  expect(used(1), 2)\n}\n",
+		"m.wsk":      "fn used(x Int) Int {\n  x + 1\n}\nfn unused(x Int) Int {\n  x + 2\n}\n",
+		"m_test.wsk": "testUsed := test(\"test_used\", fn() {\n  assertEq(used(1), 2)\n})\n",
 	})
 	profile := filepath.Join(dir, "cover.out")
-	c := compiler.New(nil)
+	c := whiskerCompiler()
 	c.EnableCoverage(profile)
-	if _, err := buildAndRun(t, c, filepath.Join(dir, "m_test.nyan"), "MEOW_COVERPROFILE="+profile); err != nil {
+	if _, err := buildAndRun(t, c, filepath.Join(dir, "m_test.wsk"), "MEOW_COVERPROFILE="+profile); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(profile)
@@ -71,44 +71,18 @@ func TestCompanionCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(data)
-	if !strings.Contains(got, "m.nyan:2.") || !strings.Contains(got, "m.nyan:5.") {
-		t.Errorf("profile should cover m.nyan statements:\n%s", got)
+	if !strings.Contains(got, "m.wsk:2.") || !strings.Contains(got, "m.wsk:5.") {
+		t.Errorf("profile should cover m.wsk statements:\n%s", got)
 	}
-	if !strings.Contains(got, "m.nyan:5.5,5.6 1 0") {
+	if !strings.Contains(got, "m.wsk:5.5,5.6 1 0") {
 		t.Errorf("unused function body should be recorded as not hit:\n%s", got)
-	}
-}
-
-// 3-D05 / 3-D06: a catwalk_ function without an Output block is an error, a bare
-// "#" is an empty line, and an empty Output block means no output.
-func TestCatwalkOutputBlocks(t *testing.T) {
-	c := compiler.New(nil)
-
-	dir := writeFiles(t, map[string]string{
-		"a_test.nyan": "meow catwalk_misplaced() {\n  nya(\"x\")\n}\n# Output:\n# x\n",
-	})
-	_, err := buildAndRun(t, c, filepath.Join(dir, "a_test.nyan"))
-	if err == nil || !strings.Contains(err.Error(), "has no # Output: block") {
-		t.Errorf("want missing-Output error, got %v", err)
-	}
-
-	dir = writeFiles(t, map[string]string{
-		"b_test.nyan": "meow catwalk_blank() {\n  nya(\"a\")\n  nya(\"\")\n  nya(\"b\")\n  # Output:\n  # a\n  #\n  # b\n}\n" +
-			"meow catwalk_silent() {\n  nyan x = 1\n  # Output:\n}\n",
-	})
-	out, err := buildAndRun(t, c, filepath.Join(dir, "b_test.nyan"))
-	if err != nil {
-		t.Fatalf("catwalk should pass: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "PASS: catwalk_blank") || !strings.Contains(out, "PASS: catwalk_silent") {
-		t.Errorf("unexpected output:\n%s", out)
 	}
 }
 
 // 3-D21: a fuzz parameter that cannot be fuzzed is refused up front.
 func TestFuzzRefusesUnfuzzableParameter(t *testing.T) {
-	src := "meow fuzz_list(xs litter) {\n  seed([1, 2])\n}\n"
-	_, _, _, err := compiler.New(nil).CompileFuzzToGo(src, "x_fuzz.nyan")
+	src := "fn fuzzList(xs List) {\n  seed([1, 2])\n}\n"
+	_, _, _, err := whiskerCompiler().CompileFuzzToGo(src, "x_fuzz.wsk")
 	if err == nil || !strings.Contains(err.Error(), "cannot be fuzzed") {
 		t.Errorf("want a cannot-be-fuzzed error, got %v", err)
 	}
@@ -120,7 +94,7 @@ func whiskerCompiler() *compiler.Compiler {
 	return c
 }
 
-// In Whisker the output-comparing test is example_: a bare "//" is an empty
+// In Whisker the output-comparing test is an example function: a bare "//" is an empty
 // line, and an empty Output block means no output.
 func TestWhiskerExampleOutputBlocks(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
@@ -136,7 +110,7 @@ func TestWhiskerExampleOutputBlocks(t *testing.T) {
 	}
 }
 
-// An example_ function with no Output block is treated as a catwalk_ one is.
+// An example function with no Output block is refused.
 func TestWhiskerExampleWithoutOutputBlock(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
 		"a_test.wsk": "fn exampleMisplaced() {\n  print(\"x\")\n}\n// Output:\n// x\n",
@@ -162,21 +136,5 @@ func TestWhiskerCatwalkFunctionIsAnError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "write exampleGreeting") {
 		t.Errorf("error should say to write exampleGreeting, got %v", err)
-	}
-}
-
-// In meow, example_ is an ordinary function: it is not an output test, so it
-// is neither run nor held to an Output block.
-func TestMeowExampleFunctionIsNotAnOutputTest(t *testing.T) {
-	dir := writeFiles(t, map[string]string{
-		"a_test.nyan": "pounce meow example_greeting() {\n  nya(\"hi\")\n}\n" +
-			"meow test_ok() {\n  judge(yarn)\n}\n",
-	})
-	out, err := buildAndRun(t, compiler.New(nil), filepath.Join(dir, "a_test.nyan"))
-	if err != nil {
-		t.Fatalf("example_ should be an ordinary function in meow: %v\n%s", err, out)
-	}
-	if strings.Contains(out, "example_greeting") || strings.Contains(out, "hi") {
-		t.Errorf("example_greeting must not be run in meow:\n%s", out)
 	}
 }

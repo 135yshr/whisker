@@ -18,19 +18,19 @@ func checkErrors(t *testing.T, src string) string {
 
 // A name the program never bound used to reach the Go compiler untouched, so a
 // misspelled builtin surfaced as `undefined: values` — generated Go leaking
-// through, with no Meow source position and no mention of the Meow name.
+// through, with no Whisker source position and no mention of the Whisker name.
 func TestUndefinedNamesAreReported(t *testing.T) {
 	tests := []struct {
 		name string
 		src  string
 		want string
 	}{
-		{"unknown variable", `nya(nosuchvar)`, "undefined variable nosuchvar"},
-		{"unknown function", `nya(values({"a": 1}))`, "undefined variable values"},
-		{"a Go builtin is not a Meow one", `nya(min(1, 2))`, "undefined variable min"},
-		{"misspelled builtin", `nya(lenn("ab"))`, "undefined variable lenn"},
-		{"unknown name inside a function", `meow f(n int) int { n + missing }
-nya(f(1))`, "undefined variable missing"},
+		{"unknown variable", `print(nosuchvar)`, "undefined variable nosuchvar"},
+		{"unknown function", `print(values({"a": 1}))`, "undefined variable values"},
+		{"a Go builtin is not a Whisker one", `print(min(1, 2))`, "undefined variable min"},
+		{"misspelled builtin", `print(lenn("ab"))`, "undefined variable lenn"},
+		{"unknown name inside a function", `fn f(n Int) Int { n + missing }
+print(f(1))`, "undefined variable missing"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -48,50 +48,50 @@ func TestKnownNamesAreAccepted(t *testing.T) {
 		name string
 		src  string
 	}{
-		{"builtin", `nya(len(["a"]))`},
-		{"fuzz seed builtin", `meow fuzz_add(a int) {
+		{"builtin", `print(len(["a"]))`},
+		{"fuzz seed builtin", `fn fuzzAdd(a Int) {
   seed(1)
-  expect(a, a)
+  assertEq(a, a)
 }`},
-		{"top-level binding", `nyan limit = 5
-nya(limit)`},
-		{"top-level binding from a function", `nyan limit = 5
-meow under(n int) bool { n < limit }
-nya(under(1))`},
-		{"user function", `meow f(n int) int { n }
-nya(f(1))`},
-		{"nested function", `meow outer(x int) int {
-  meow inner(y int) int { x + y }
+		{"top-level binding", `limit := 5
+print(limit)`},
+		{"top-level binding from a function", `limit := 5
+fn under(n Int) Bool { n < limit }
+print(under(1))`},
+		{"user function", `fn f(n Int) Int { n }
+print(f(1))`},
+		{"nested function", `fn outer(x Int) Int {
+  fn inner(y Int) Int { x + y }
   inner(10)
 }
-nya(outer(5))`},
-		{"recursive nested function", `meow outer(x int) int {
-  meow down(y int) int {
-    sniff (y <= 0) { 0 } scratch { down(y - 1) }
+print(outer(5))`},
+		{"recursive nested function", `fn outer(x Int) Int {
+  fn down(y Int) Int {
+    if y <= 0 { 0 } else { down(y - 1) }
   }
   down(x)
 }
-nya(outer(3))`},
-		{"lambda parameter", `nyan double = paw(n int) { n * 2 }
-nya(double(5))`},
-		{"each parameter", `prowl(["a"], paw(w) { nya(w) })`},
-		{"imported package", `nab "clock"
-nya(clock.now() > 0)`},
+print(outer(3))`},
+		{"lambda parameter", `double := fn(n Int) { n * 2 }
+print(double(5))`},
+		{"each parameter", `each(["a"], fn(w) { print(w) })`},
+		{"imported package", `import "clock"
+print(clock.now() > 0)`},
 		// A function may be written above a binding it reads and still be called
 		// after that binding runs — the compiler hoists top-level bindings to
 		// package scope, and the interpreter runs the declarations first.
-		{"a global bound after the function that reads it", `meow f() int { clip(x) }
-nyan x = 1
-nya(f())`},
+		{"a global bound after the function that reads it", `fn f() Int { truncate(x) }
+x := 1
+print(f())`},
 		// Functions written side by side can call each other in either order.
-		{"a nested function calling a later sibling", `meow outer(n int) int {
-  meow first(y int) int { second(y) + 1 }
-  meow second(y int) int { y * 2 }
+		{"a nested function calling a later sibling", `fn outer(n Int) Int {
+  fn first(y Int) Int { second(y) + 1 }
+  fn second(y Int) Int { y * 2 }
   first(n)
 }
-nya(outer(3))`},
-		{"aliased package", `nab "clock" tag t
-nya(t.now() > 0)`},
+print(outer(3))`},
+		{"aliased package", `import t "clock"
+print(t.now() > 0)`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -110,11 +110,11 @@ func TestBasketKeysMustBeStringLiterals(t *testing.T) {
 		name string
 		src  string
 	}{
-		{"int key", `nyan m = {1: "a"}`},
-		{"bool key", `nyan m = {yarn: "a"}`},
-		{"variable key", `nyan k = "a"
-nyan m = {k: 1}`},
-		{"expression key", `nyan m = {"a" + "b": 1}`},
+		{"int key", `m := {1: "a"}`},
+		{"bool key", `m := {true: "a"}`},
+		{"variable key", `k := "a"
+m := {k: 1}`},
+		{"expression key", `m := {"a" + "b": 1}`},
 	}
 	for _, tt := range rejected {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,7 +126,7 @@ nyan m = {k: 1}`},
 	}
 
 	t.Run("string literal keys are accepted", func(t *testing.T) {
-		if got := checkErrors(t, `nyan m = {"a": 1, "b": 2}`); got != "" {
+		if got := checkErrors(t, `m := {"a": 1, "b": 2}`); got != "" {
 			t.Errorf("unexpected errors: %s", got)
 		}
 	})

@@ -40,9 +40,6 @@ func TestPropTakesUInt(t *testing.T) {
 		c          *compiler.Compiler
 		pass, fail string
 	}{
-		{"meow", "p_test.nyan", compiler.New(nil),
-			"meow prop_uint_ok(x uint) {\n  judge(x >= 0u)\n}\n",
-			"meow prop_uint_small(x uint, n int) {\n  judge(x < 10u)\n}\n"},
 		{"whisker", "p_test.wsk", whiskerCompiler(),
 			"fn propUintOk(x UInt) {\n  assert(x >= 0u)\n}\n",
 			"fn propUintSmall(x UInt, n Int) {\n  assert(x < 10u)\n}\n"},
@@ -63,8 +60,8 @@ func TestPropTakesUInt(t *testing.T) {
 
 // The edge phase reaches the largest UInt, which no Int can hold.
 func TestPropMeetsTheLargestUInt(t *testing.T) {
-	out, failed := runPropsWith(t, compiler.New(nil), "p_test.nyan",
-		"meow prop_not_max(x uint) {\n  judge(x != 18446744073709551615u)\n}\n", "MEOW_PROP_SEED=1")
+	out, failed := runPropsWith(t, whiskerCompiler(), "p_test.wsk",
+		"fn propNotMax(x UInt) {\n  assert(x != 18446744073709551615u)\n}\n", "MEOW_PROP_SEED=1")
 	if !failed || !strings.Contains(out, "x = 18446744073709551615") {
 		t.Fatalf("the largest UInt should be generated:\n%s", out)
 	}
@@ -72,8 +69,8 @@ func TestPropMeetsTheLargestUInt(t *testing.T) {
 
 // A seed example of a property may be a UInt literal.
 func TestPropSeedUInt(t *testing.T) {
-	out, failed := runPropsWith(t, compiler.New(nil), "p_test.nyan",
-		"meow prop_seeded(x uint) {\n  seed(77u)\n  judge(x != 77u)\n}\n", "MEOW_PROP_SEED=1")
+	out, failed := runPropsWith(t, whiskerCompiler(), "p_test.wsk",
+		"fn propSeeded(x UInt) {\n  seed(77u)\n  assert(x != 77u)\n}\n", "MEOW_PROP_SEED=1")
 	if !failed || !strings.Contains(out, "falsified by an example") {
 		t.Fatalf("the example 77u should fail first:\n%s", out)
 	}
@@ -95,8 +92,6 @@ func TestFuzzTakesUInt(t *testing.T) {
 		c          *compiler.Compiler
 		src        string
 	}{
-		{"meow", "fuzz_u.nyan", compiler.New(nil),
-			"meow fuzz_uint(x uint) {\n  seed(7u)\n  judge(x != 7u)\n}\n"},
 		{"whisker", "fuzz_u.wsk", whiskerCompiler(),
 			"fn fuzzUint(x UInt) {\n  seed(7u)\n  assert(x != 7u)\n}\n"},
 	}
@@ -113,21 +108,17 @@ func TestFuzzTakesUInt(t *testing.T) {
 			}
 		})
 	}
-	path := fuzzUIntFile(t, "fuzz_ok.nyan", "meow fuzz_ok(x uint) {\n  seed(5u)\n  judge(x >= 0u)\n}\n")
+	path := fuzzUIntFile(t, "fuzz_ok.wsk", "fn fuzzOk(x UInt) {\n  seed(5u)\n  assert(x >= 0u)\n}\n")
 	var err error
-	out := captureStdio(t, func() { err = compiler.New(nil).RunFuzz(path, fuzzTime) })
+	out := captureStdio(t, func() { err = whiskerCompiler().RunFuzz(path, fuzzTime) })
 	if err != nil {
 		t.Fatalf("fuzz run failed: %v\n%s", err, out)
 	}
 }
 
 func TestPropAndFuzzMessagesListUInt(t *testing.T) {
-	_, err := compiler.New(nil).CompileTestToGo("meow prop_c(x basket) {\n judge(yarn)\n}\n", "p_test.nyan")
-	if err == nil || !strings.Contains(err.Error(), "int, uint, float, string, bool or litter") {
-		t.Errorf("prop message: %v", err)
-	}
-	_, _, _, err = compiler.New(nil).CompileFuzzToGo("meow fuzz_l(xs litter) {\n  seed([1, 2])\n}\n", "x_fuzz.nyan")
-	if err == nil || !strings.Contains(err.Error(), "int, uint, float, string or bool") {
+	_, _, _, err := whiskerCompiler().CompileFuzzToGo("fn fuzzL(xs List) {\n  seed([1, 2])\n}\n", "x_fuzz.wsk")
+	if err == nil || !strings.Contains(err.Error(), "Int, UInt, Float, String or Bool") {
 		t.Errorf("fuzz message: %v", err)
 	}
 	_, err = whiskerCompiler().CompileTestToGo("fn propX(x Dict[Int]) {\n  assert(true)\n}\n", "p_test.wsk")

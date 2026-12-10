@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/compiler"
 )
 
 // captureStdout runs f and answers what it wrote to standard output.
@@ -31,37 +29,37 @@ func captureStdout(t *testing.T, f func()) string {
 	return <-done
 }
 
-// `meow test -mutate` generates code from a program that no checker has seen
+// `whisker test -mutate` generates code from a program that no checker has seen
 // unless it is run: a `?` is only a match once the checker has desugared it.
 // Without the checker the generated code has no `?` to run.
 func TestMutationRunsTheCheckerSoATryIsDesugared(t *testing.T) {
 	dir := t.TempDir()
-	src := filepath.Join(dir, "guard.nyan")
-	test := filepath.Join(dir, "guard_test.nyan")
-	if err := os.WriteFile(src, []byte(`meow check(x int) landing[int, string] {
-  sniff (x < 0) {
-    tumbled("negative")
-  } scratch {
-    landed(7)
+	src := filepath.Join(dir, "guard.wsk")
+	test := filepath.Join(dir, "guard_test.wsk")
+	if err := os.WriteFile(src, []byte(`fn check(x Int) Result[Int, String] {
+  if x < 0 {
+    Err("negative")
+  } else {
+    Ok(7)
   }
 }
-meow twice(x int) landing[int, string] {
-  nyan v = check(x)?
-  landed(v * 2)
+fn twice(x Int) Result[Int, String] {
+  v := check(x)?
+  Ok(v * 2)
 }
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(test, []byte(`meow test_twice() {
-  expect(settle(twice(1), 0), 14)
-  expect(settle(twice(-5), 99), 99)
-}
+	if err := os.WriteFile(test, []byte(`testTwice := test("test_twice", fn() {
+  assertEq(unwrapOr(twice(1), 0), 14)
+  assertEq(unwrapOr(twice(-5), 99), 99)
+})
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var runErr error
 	out := captureStdout(t, func() {
-		runErr = compiler.New(nil).RunMutationTest(src, []string{test})
+		runErr = whiskerCompiler().RunMutationTest(src, []string{test})
 	})
 	if runErr != nil {
 		t.Fatalf("RunMutationTest: %v\n%s", runErr, out)
@@ -80,8 +78,8 @@ meow twice(x int) landing[int, string] {
 func runMutation(t *testing.T, source, test string) string {
 	t.Helper()
 	dir := t.TempDir()
-	src := filepath.Join(dir, "unit.nyan")
-	tst := filepath.Join(dir, "unit_test.nyan")
+	src := filepath.Join(dir, "unit.wsk")
+	tst := filepath.Join(dir, "unit_test.wsk")
 	if err := os.WriteFile(src, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +88,7 @@ func runMutation(t *testing.T, source, test string) string {
 	}
 	var runErr error
 	out := captureStdout(t, func() {
-		runErr = compiler.New(nil).RunMutationTest(src, []string{tst})
+		runErr = whiskerCompiler().RunMutationTest(src, []string{tst})
 	})
 	if runErr != nil {
 		t.Fatalf("RunMutationTest: %v\n%s", runErr, out)
@@ -102,8 +100,8 @@ func runMutation(t *testing.T, source, test string) string {
 // has to honor the mutants too: a test that checks the sum kills them both.
 func TestMutationKillsMutantsInATypedFunction(t *testing.T) {
 	out := runMutation(t,
-		"meow add(a int, b int) int {\n  a + b\n}\n",
-		"meow test_add() {\n  expect(add(2, 3), 5, \"sum\")\n}\n")
+		"fn add(a Int, b Int) Int {\n  a + b\n}\n",
+		"testAdd := test(\"test_add\", fn() {\n  assertEq(add(2, 3), 5, \"sum\")\n})\n")
 	if !strings.Contains(out, "Total mutants: 2") || !strings.Contains(out, "Killed: 2") || !strings.Contains(out, "Survived: 0") {
 		t.Errorf("want both mutants killed:\n%s", out)
 	}
@@ -113,8 +111,8 @@ func TestMutationKillsMutantsInATypedFunction(t *testing.T) {
 // mutants that change it.
 func TestMutationKillsMutantsAroundAReturnedErr(t *testing.T) {
 	out := runMutation(t,
-		"meow check(x int) landing[int, string] {\n  sniff (x < 0) {\n    tumbled(\"neg\")\n  } scratch {\n    landed(x + 1)\n  }\n}\n",
-		"meow test_check() {\n  expect(check(1), landed(2))\n  expect(check(-5), tumbled(\"neg\"))\n  expect(check(0), landed(1))\n}\n")
+		"fn check(x Int) Result[Int, String] {\n  if x < 0 {\n    Err(\"neg\")\n  } else {\n    Ok(x + 1)\n  }\n}\n",
+		"testCheck := test(\"test_check\", fn() {\n  assertEq(check(1), Ok(2))\n  assertEq(check(-5), Err(\"neg\"))\n  assertEq(check(0), Ok(1))\n})\n")
 	if !strings.Contains(out, "Survived: 0") {
 		t.Errorf("want every mutant killed:\n%s", out)
 	}
@@ -125,8 +123,8 @@ func TestMutationKillsMutantsAroundAReturnedErr(t *testing.T) {
 // apart kills the mutants.
 func TestMutationKillsListLengthSwaps(t *testing.T) {
 	out := runMutation(t,
-		"meow shape(xs litter[int]) string {\n  peek(xs) {\n    [] => \"none\",\n    [a] => \"one\",\n    [a, .._] => \"many\"\n  }\n}\n",
-		"meow test_shape() {\n  expect(shape([]), \"none\")\n  expect(shape([1]), \"one\")\n  expect(shape([1, 2]), \"many\")\n}\n")
+		"fn shape(xs List[Int]) String {\n  match xs {\n    [] => \"none\",\n    [a] => \"one\",\n    [a, .._] => \"many\"\n  }\n}\n",
+		"testShape := test(\"test_shape\", fn() {\n  assertEq(shape([]), \"none\")\n  assertEq(shape([1]), \"one\")\n  assertEq(shape([1, 2]), \"many\")\n})\n")
 	// [] and [a] match longer lists; [a, .._] matches one element only.
 	if strings.Count(out, "let list pattern") != 0 || !strings.Contains(out, "Total mutants: 7") || !strings.Contains(out, "Survived: 0") {
 		t.Errorf("want the three length swaps, the three strings and the return all killed:\n%s", out)
@@ -137,8 +135,8 @@ func TestMutationKillsListLengthSwaps(t *testing.T) {
 // mutated, and a test that reads them kills the mutants.
 func TestMutationKillsMutantsInPatternsAndTuples(t *testing.T) {
 	out := runMutation(t,
-		"meow first(xs litter[int]) (int, string) {\n  peek(xs) {\n    [7, .._] => (1, \"seven\"),\n    _ => (0, \"other\")\n  }\n}\n",
-		"meow test_first() {\n  expect(first([7, 3]), (1, \"seven\"))\n  expect(first([0]), (0, \"other\"))\n  expect(first([]), (0, \"other\"))\n}\n")
+		"fn first(xs List[Int]) (Int, String) {\n  match xs {\n    [7, .._] => (1, \"seven\"),\n    _ => (0, \"other\")\n  }\n}\n",
+		"testFirst := test(\"test_first\", fn() {\n  assertEq(first([7, 3]), (1, \"seven\"))\n  assertEq(first([0]), (0, \"other\"))\n  assertEq(first([]), (0, \"other\"))\n})\n")
 	if strings.Contains(out, "Total mutants: 0") || !strings.Contains(out, "Survived: 0") {
 		t.Errorf("want every mutant killed:\n%s", out)
 	}
@@ -148,8 +146,8 @@ func TestMutationKillsMutantsInPatternsAndTuples(t *testing.T) {
 // its own; replacing what is returned has to reach it all the same.
 func TestMutationReplacesAReturnedPeek(t *testing.T) {
 	out := runMutation(t,
-		"meow sign(x int) int {\n  peek(x) {\n    0 => 0,\n    _ => 1\n  }\n}\nmeow count(xs litter[int]) int {\n  peek(xs) {\n    [] => 0,\n    [_, ..rest] => 1 + count(rest)\n  }\n}\nmeow last(xs litter[int], d int) int {\n  peek(xs) {\n    [] => d,\n    [x, ..rest] => last(rest, x)\n  }\n}\n",
-		"meow test_sign() {\n  expect(sign(0), 0)\n  expect(sign(5), 1)\n  expect(count([4, 4, 4]), 3)\n  expect(last([1, 2, 3], 9), 3)\n  expect(last([], 9), 9)\n}\n")
+		"fn sign(x Int) Int {\n  match x {\n    0 => 0,\n    _ => 1\n  }\n}\nfn count(xs List[Int]) Int {\n  match xs {\n    [] => 0,\n    [_, ..rest] => 1 + count(rest)\n  }\n}\nfn last(xs List[Int], d Int) Int {\n  match xs {\n    [] => d,\n    [x, ..rest] => last(rest, x)\n  }\n}\n",
+		"testSign := test(\"test_sign\", fn() {\n  assertEq(sign(0), 0)\n  assertEq(sign(5), 1)\n  assertEq(count([4, 4, 4]), 3)\n  assertEq(last([1, 2, 3], 9), 3)\n  assertEq(last([], 9), 9)\n})\n")
 	if strings.Contains(out, "replace return with nil") || !strings.Contains(out, "Survived: 0") {
 		t.Errorf("want every mutant killed, the returned peeks included:\n%s", out)
 	}
@@ -158,19 +156,19 @@ func TestMutationReplacesAReturnedPeek(t *testing.T) {
 // A program that does not check is not mutated: the checker's errors come back.
 func TestMutationReportsWhatTheCheckerRefuses(t *testing.T) {
 	dir := t.TempDir()
-	src := filepath.Join(dir, "bad.nyan")
-	test := filepath.Join(dir, "bad_test.nyan")
-	if err := os.WriteFile(src, []byte("meow f(x int) int {\n  x + 1\n}\nnyan n int = \"a\"\n"), 0o644); err != nil {
+	src := filepath.Join(dir, "bad.wsk")
+	test := filepath.Join(dir, "bad_test.wsk")
+	if err := os.WriteFile(src, []byte("fn f(x Int) Int {\n  x + 1\n}\nn Int := \"a\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(test, []byte("meow test_f() {\n  expect(f(1), 2)\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(test, []byte("testF := test(\"test_f\", fn() {\n  assertEq(f(1), 2)\n})\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var runErr error
 	captureStdout(t, func() {
-		runErr = compiler.New(nil).RunMutationTest(src, []string{test})
+		runErr = whiskerCompiler().RunMutationTest(src, []string{test})
 	})
-	if runErr == nil || !strings.Contains(runErr.Error(), "Hiss!") {
+	if runErr == nil || !strings.Contains(runErr.Error(), "bad.wsk:4:") {
 		t.Errorf("error = %v, want the type error", runErr)
 	}
 }

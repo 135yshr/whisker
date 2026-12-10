@@ -14,7 +14,7 @@ func TestCheckerRecordsWhichGoMembersAreConstants(t *testing.T) {
 		"p.big": {Kind: types.GoConstMember, Path: "p", Name: "Big", Type: types.UIntType{}},
 		"p.ptr": {Kind: types.GoVarMember, Path: "p", Name: "Ptr", Type: types.UIntType{}},
 	}
-	info, errs := goCheck(t, "nab go \"p\"\nnyan a = p.big\nnyan b = p.ptr\n", gp)
+	info, errs := goCheck(t, "import go \"p\"\na := p.big\nb := p.ptr\n", gp)
 	if len(errs) != 0 {
 		t.Fatal(messages(errs))
 	}

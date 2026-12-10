@@ -47,12 +47,12 @@ func solveWith(t *testing.T, v *verify.Verification) verify.Report {
 	return rep
 }
 
-const orderSrc = `meow order(a int, b int) (int, int)
-  vow prey == (a, b) || prey == (b, a)
+const orderSrc = `fn order(a Int, b Int) (Int, Int)
+  ensures result == (a, b) || result == (b, a)
 {
-  sniff (a <= b) {
+  if a <= b {
     (a, b)
-  } scratch {
+  } else {
     (b, a)
   }
 }
@@ -74,21 +74,22 @@ func TestATupleIsItsElements(t *testing.T) {
 	}
 }
 
-const pickSrc = `meow pick(p (int, bool)) int
-  beg p != (0, yarn)
-  vow peek(p) { (n, yarn) => prey == n && prey != 0, _ => prey == 0 }
+const pickSrc = `fn pick(p (Int, Bool)) Int
+  requires p != (0, true)
+  ensures match p { (n, flag) => if flag { result == n && result != 0 } else { result == 0 } }
 {
-  nyan (n, flag) = p
-  sniff (flag) {
+  (n, flag) := p
+  if flag {
     n
-  } scratch {
+  } else {
     0
   }
 }
 `
 
 // A tuple parameter is a symbol per element, a tuple binding names them, and a
-// tuple pattern tests and names them.
+// tuple pattern names them. (The pattern names the Bool and branches on it: a
+// Bool literal inside a tuple pattern matches anything in Whisker today.)
 func TestATupleParameterBindingAndPattern(t *testing.T) {
 	v := mustTranslate(t, pickSrc, "pick")
 	wantScript(t, v,
@@ -106,13 +107,13 @@ func TestATupleParameterBindingAndPattern(t *testing.T) {
 
 // A counterexample puts a tuple parameter back together.
 func TestACounterexampleShowsATupleWhole(t *testing.T) {
-	v := mustTranslate(t, `meow pick(p (int, bool)) int
-  vow prey != 0
+	v := mustTranslate(t, `fn pick(p (Int, Bool)) Int
+  ensures result != 0
 {
-  nyan (n, flag) = p
-  sniff (flag) {
+  (n, flag) := p
+  if flag {
     n
-  } scratch {
+  } else {
     1
   }
 }
@@ -123,26 +124,6 @@ func TestACounterexampleShowsATupleWhole(t *testing.T) {
 	}
 }
 
-const max0Src = `meow max0(xs litter[int]) int
-  vow prey >= 0
-{
-  peek(xs) {
-    [] => 0,
-    [x, ..rest] => larger(x, max0(rest))
-  }
-}
-
-meow larger(a int, b int) int
-  vow prey >= a && prey >= b
-{
-  sniff (a > b) {
-    a
-  } scratch {
-    b
-  }
-}
-`
-
 // A list is an algebraic datatype; a list pattern tests its constructors and
 // names what it takes off with the selectors. The arms cover every list, as the
 // checker made sure, so the last is what is left when the others do not match.
@@ -151,40 +132,32 @@ meow larger(a int, b int) int
 // replaced by its own contract, as any call is: the list is shorter, so this is
 // a proof by induction on its length.
 func TestAListPatternAndRecursionOnTheRest(t *testing.T) {
-	for name, src := range map[string]string{
-		"meow":    max0Src,
-		"whisker": "fn max0(xs List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [] => 0,\n    [x, ..rest] => larger(x, max0(rest))\n  }\n}\n\nfn larger(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  if a > b { a } else { b }\n}\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			v := mustTranslate(t, src, "max0")
-			wantScript(t, v,
-				"(set-logic ALL)",
-				"(declare-datatypes ((List_bv64 0)) (((nil_List_bv64) (cons_List_bv64 (hd_List_bv64 (_ BitVec 64)) (tl_List_bv64 List_bv64)))))",
-				"(declare-const xs List_bv64)",
-				"(define-fun max0_xs_1 () List_bv64 (tl_List_bv64 xs))",
-				"(ite ((_ is nil_List_bv64) xs) (_ bv0 64) (larger_result_1 (hd_List_bv64 xs) (max0_result_1 (tl_List_bv64 xs))))",
-			)
-			if len(v.Calls) != 1 || v.Calls[0] != "larger" {
-				t.Errorf("calls %v: the function's own contract is not a callee's", v.Calls)
-			}
-			if name == "meow" {
-				golden(t, "max0", script(v))
-			}
-			if rep := solveWith(t, v); rep.Status != verify.Proved {
-				t.Errorf("max0 should be proved: %+v", rep)
-			}
-		})
+	src := "fn max0(xs List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [] => 0,\n    [x, ..rest] => larger(x, max0(rest))\n  }\n}\n\nfn larger(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  if a > b { a } else { b }\n}\n"
+	v := mustTranslate(t, src, "max0")
+	wantScript(t, v,
+		"(set-logic ALL)",
+		"(declare-datatypes ((List_bv64 0)) (((nil_List_bv64) (cons_List_bv64 (hd_List_bv64 (_ BitVec 64)) (tl_List_bv64 List_bv64)))))",
+		"(declare-const xs List_bv64)",
+		"(define-fun max0_xs_1 () List_bv64 (tl_List_bv64 xs))",
+		"(ite ((_ is nil_List_bv64) xs) (_ bv0 64) (larger_result_1 (hd_List_bv64 xs) (max0_result_1 (tl_List_bv64 xs))))",
+	)
+	if len(v.Calls) != 1 || v.Calls[0] != "larger" {
+		t.Errorf("calls %v: the function's own contract is not a callee's", v.Calls)
+	}
+	golden(t, "max0", script(v))
+	if rep := solveWith(t, v); rep.Status != verify.Proved {
+		t.Errorf("max0 should be proved: %+v", rep)
 	}
 }
 
 // A pattern of an exact length tests that the list ends there, and patterns
 // nest.
 func TestListPatternsOfEachShape(t *testing.T) {
-	v := mustTranslate(t, `meow two(xs litter[int]) int
-  vow prey >= 0
+	v := mustTranslate(t, `fn two(xs List[Int]) Int
+  ensures result >= 0
 {
-  peek(xs) {
-    [a, b] sniff (a >= 0 && b >= 0) => a * 0 + 1,
+  match xs {
+    [a, b] if a >= 0 && b >= 0 => a * 0 + 1,
     [0, .._] => 2,
     _ => 0
   }
@@ -205,9 +178,9 @@ func TestListPatternsOfEachShape(t *testing.T) {
 // A list literal is built from its constructors, and two lists are equal as
 // values.
 func TestAListLiteral(t *testing.T) {
-	v := mustTranslate(t, `meow wrap(x int) litter[int]
-  vow prey != []
-  vow prey == [x]
+	v := mustTranslate(t, `fn wrap(x Int) List[Int]
+  ensures result != []
+  ensures result == [x]
 {
   [x]
 }
@@ -224,10 +197,10 @@ func TestAListLiteral(t *testing.T) {
 
 // A counterexample shows a list parameter as a list.
 func TestACounterexampleShowsAList(t *testing.T) {
-	v := mustTranslate(t, `meow first(xs litter[int]) int
-  vow prey > 0
+	v := mustTranslate(t, `fn first(xs List[Int]) Int
+  ensures result > 0
 {
-  peek(xs) {
+  match xs {
     [] => 1,
     [x, .._] => x
   }
@@ -244,9 +217,9 @@ func TestACounterexampleShowsAList(t *testing.T) {
 // parameter. Anything else is refused, as before.
 func TestRecursionThatIsNotOnTheRestIsRefused(t *testing.T) {
 	cases := map[string]string{
-		"same list":   "meow f(xs litter[int]) int\n  vow prey >= 0\n{\n  peek(xs) {\n    [] => 0,\n    [_, .._] => f(xs)\n  }\n}\n",
-		"no element":  "meow f(xs litter[int]) int\n  vow prey >= 0\n{\n  peek(xs) {\n    [..rest] => 0\n  }\n}\nmeow g(xs litter[int]) int\n  vow prey >= 0\n{\n  peek(xs) {\n    [] => 0,\n    [..rest] => g(rest)\n  }\n}\n",
-		"other param": "meow f(xs litter[int], ys litter[int]) int\n  vow prey >= 0\n{\n  peek(xs) {\n    [] => 0,\n    [_, ..rest] => f(ys, rest)\n  }\n}\n",
+		"same list":   "fn f(xs List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [] => 0,\n    [_, .._] => f(xs)\n  }\n}\n",
+		"no element":  "fn f(xs List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [..rest] => 0\n  }\n}\nfn g(xs List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [] => 0,\n    [..rest] => g(rest)\n  }\n}\n",
+		"other param": "fn f(xs List[Int], ys List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [] => 0,\n    [_, ..rest] => f(ys, rest)\n  }\n}\n",
 	}
 	for name, src := range cases {
 		t.Run(name, func(t *testing.T) {

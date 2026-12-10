@@ -5,18 +5,18 @@ import (
 	"testing"
 )
 
-const resultPrelude = `kitty ParseError {
+const resultPrelude = `type ParseError struct {
   Empty
-  BadDigit(ch: string)
+  BadDigit(ch String)
 }
-meow parse(s string) landing[int, string] {
-  sniff (s == "") { tumbled("empty") } scratch { landed(1) }
+fn parse(s String) Result[Int, String] {
+  if s == "" { Err("empty") } else { Ok(1) }
 }
-meow strict(s string) landing[int, ParseError] {
-  sniff (s == "") { tumbled(Empty) } scratch sniff (s == "x") { tumbled(BadDigit("x")) } scratch { landed(2) }
+fn strict(s String) Result[Int, ParseError] {
+  if s == "" { Err(Empty) } else if s == "x" { Err(BadDigit("x")) } else { Ok(2) }
 }
-meow show(e ParseError) string {
-  peek(e) { Empty => "empty", BadDigit(c) => c }
+fn show(e ParseError) String {
+  match e { Empty => "empty", BadDigit(c) => c }
 }
 `
 
@@ -30,29 +30,29 @@ func TestAFunctionThatMayFailBehavesTheSameCompiledAndInterpreted(t *testing.T) 
 		output  string
 		failure string
 	}{
-		{"flows to the caller", "meow f(s string) landing[int, string] {\n  landed(parse(s)? + 1)\n}\nnya(settle(f(\"a\"), 0))\nnya(settle(f(\"\"), 0))\n", "2\n0\n", ""},
-		{"flows out unhandled", "meow f(s string) landing[int, string] {\n  landed(parse(s)? + 1)\n}\nnya(f(\"\")?)\n", "", "Hiss! empty"},
-		{"a typed binding with a default", "nyan n int = settle(parse(\"\"), 7)\nnya(n)\n", "7\n", ""},
+		{"flows to the caller", "fn f(s String) Result[Int, String] {\n  Ok(parse(s)? + 1)\n}\nprint(unwrapOr(f(\"a\"), 0))\nprint(unwrapOr(f(\"\"), 0))\n", "2\n0\n", ""},
+		{"flows out unhandled", "fn f(s String) Result[Int, String] {\n  Ok(parse(s)? + 1)\n}\nprint(f(\"\")?)\n", "", "error: empty"},
+		{"a typed binding with a default", "n Int := unwrapOr(parse(\"\"), 7)\nprint(n)\n", "7\n", ""},
 		{
 			"the Result is a value until it is read",
-			"meow f(s string) landing[int, string] {\n  nyan r = parse(s)\n  r\n}\nnya(f(\"a\"))\nnya(f(\"\"))\n",
-			"landed(1)\ntumbled(empty)\n", "",
+			"fn f(s String) Result[Int, String] {\n  r := parse(s)\n  r\n}\nprint(f(\"a\"))\nprint(f(\"\"))\n",
+			"Ok(1)\nErr(empty)\n", "",
 		},
 		{
 			"an error of its own type",
-			"nya(peek(strict(\"\")) { landed(n) => \"ok\", tumbled(e) => show(e) })\n" +
-				"nya(peek(strict(\"x\")) { landed(n) => \"ok\", tumbled(e) => show(e) })\n" +
-				"nya(peek(strict(\"a\")) { landed(n) => \"ok\", tumbled(e) => show(e) })\n",
+			"print(match strict(\"\") { Ok(n) => \"ok\", Err(e) => show(e) })\n" +
+				"print(match strict(\"x\") { Ok(n) => \"ok\", Err(e) => show(e) })\n" +
+				"print(match strict(\"a\") { Ok(n) => \"ok\", Err(e) => show(e) })\n",
 			"empty\nx\nok\n", "",
 		},
 		{
 			"the error type is kept by ?",
-			"meow g(s string) landing[int, ParseError] {\n  nyan n = strict(s)?\n  landed(n + 1)\n}\nnya(peek(g(\"x\")) { landed(n) => \"ok\", tumbled(e) => show(e) })\nnya(peek(g(\"a\")) { landed(n) => voice(n), tumbled(e) => show(e) })\n",
+			"fn g(s String) Result[Int, ParseError] {\n  n := strict(s)?\n  Ok(n + 1)\n}\nprint(match g(\"x\") { Ok(n) => \"ok\", Err(e) => show(e) })\nprint(match g(\"a\") { Ok(n) => toString(n), Err(e) => show(e) })\n",
 			"x\n3\n", "",
 		},
 		{
 			"a plain value of a named type",
-			"meow make() ParseError {\n  Empty\n}\nnya(peek(make()) { Empty => \"empty\", _ => \"other\" })\n",
+			"fn make() ParseError {\n  Empty\n}\nprint(match make() { Empty => \"empty\", _ => \"other\" })\n",
 			"empty\n", "",
 		},
 	}
@@ -77,14 +77,14 @@ func TestAFunctionThatMayFailBehavesTheSameCompiledAndInterpreted(t *testing.T) 
 // ? is a bind over the rest of the block, not a return: a self call after it is
 // still a tail call and runs in constant stack.
 func TestATailCallAfterATryStillRunsInConstantDepth(t *testing.T) {
-	src := `meow step(n int) landing[int, string] {
-  sniff (n < 0) { tumbled("negative") } scratch { landed(n) }
+	src := `fn step(n Int) Result[Int, String] {
+  if n < 0 { Err("negative") } else { Ok(n) }
 }
-meow count(n int, acc int) landing[int, string] {
-  nyan m = step(n)?
-  sniff (m == 0) { landed(acc) } scratch { count(m - 1, acc + 1) }
+fn count(n Int, acc Int) Result[Int, String] {
+  m := step(n)?
+  if m == 0 { Ok(acc) } else { count(m - 1, acc + 1) }
 }
-nya(settle(count(3000000, 0), -1))
+print(unwrapOr(count(3000000, 0), -1))
 `
 	out, failure := runCompiled(t, src)
 	if failure != "" || out != "3000000\n" {
@@ -94,18 +94,18 @@ nya(settle(count(3000000, 0), -1))
 
 // Several ? in one statement run left to right, and stop at the first Err.
 func TestSeveralTriesRunLeftToRightAndStopAtTheFirstErr(t *testing.T) {
-	src := `pounce meow half(n int) landing[int, string] {
-  nya("half " + voice(n))
-  sniff (n % 2 != 0) { tumbled("odd " + voice(n)) } scratch { landed(n / 2) }
+	src := `effect fn half(n Int) Result[Int, String] {
+  print("half " + toString(n))
+  if n % 2 != 0 { Err("odd " + toString(n)) } else { Ok(n / 2) }
 }
-pounce meow both(a int, b int) landing[int, string] {
-  landed(half(a)? + half(b)?)
+effect fn both(a Int, b Int) Result[Int, String] {
+  Ok(half(a)? + half(b)?)
 }
-nya(both(4, 8))
-nya(both(3, 8))
-nya(both(4, 7))
+print(both(4, 8))
+print(both(3, 8))
+print(both(4, 7))
 `
-	want := "half 4\nhalf 8\nlanded(6)\nhalf 3\ntumbled(odd 3)\nhalf 4\nhalf 7\ntumbled(odd 7)\n"
+	want := "half 4\nhalf 8\nOk(6)\nhalf 3\nErr(odd 3)\nhalf 4\nhalf 7\nErr(odd 7)\n"
 	out, failure := runCompiled(t, src)
 	iout, ifailure := runInterpreted(t, src)
 	if out != want || failure != "" || iout != want || ifailure != "" {

@@ -9,13 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/interpreter"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -29,17 +26,12 @@ type defectOutcome struct {
 	status         int
 }
 
-func fileFor(d *dialect.Dialect) string { return "prog" + d.Ext }
+// progFile is the name the programs of these tests are read and run under.
+const progFile = "prog.wsk"
 
-func parseFor(t *testing.T, d *dialect.Dialect, src string) *ast.Program {
+func parseFor(t *testing.T, src string) *ast.Program {
 	t.Helper()
-	var prog *ast.Program
-	var errs []*parser.ParseError
-	if d == dialect.Whisker {
-		prog, errs = whisker.Parse(src, fileFor(d))
-	} else {
-		prog, errs = parser.New(lexer.New(src, fileFor(d)).Tokens()).Parse()
-	}
+	prog, errs := whisker.Parse(src, progFile)
 	if len(errs) > 0 {
 		t.Fatalf("parse errors: %v", errs)
 	}
@@ -48,16 +40,16 @@ func parseFor(t *testing.T, d *dialect.Dialect, src string) *ast.Program {
 
 // runBinary builds src and runs it, giving what it printed, what it reported
 // from the file name on, and the status it ended with.
-func runBinary(t *testing.T, d *dialect.Dialect, src string) defectOutcome {
+func runBinary(t *testing.T, src string) defectOutcome {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, fileFor(d))
+	path := filepath.Join(dir, progFile)
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "prog")
-	c := compiler.New(nil)
-	c.SetDialect(d)
+	c := whiskerCompiler()
+	c.SetDialect(dialect.Whisker)
 	if err := c.Build(path, bin); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
@@ -76,17 +68,17 @@ func runBinary(t *testing.T, d *dialect.Dialect, src string) defectOutcome {
 }
 
 // runInterp runs src the way the playground does.
-func runInterp(t *testing.T, d *dialect.Dialect, src string) defectOutcome {
+func runInterp(t *testing.T, src string) defectOutcome {
 	t.Helper()
-	prog := parseFor(t, d, src)
-	ti, errs := checker.NewWithDialect(d).Check(prog)
+	prog := parseFor(t, src)
+	ti, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
 	if len(errs) > 0 {
 		t.Fatalf("checker errors: %v", errs)
 	}
 	var stdout bytes.Buffer
 	in := interpreter.New(&stdout)
 	in.SetTypeInfo(ti)
-	in.SetDialect(d)
+	in.SetDialect(dialect.Whisker)
 	err := in.RunSafe(prog)
 	out := defectOutcome{stdout: stdout.String(), status: in.ExitCode()}
 	if err != nil {
@@ -99,13 +91,7 @@ func runInterp(t *testing.T, d *dialect.Dialect, src string) defectOutcome {
 }
 
 func TestABrokenContractEndsTheProgramWithStatus3(t *testing.T) {
-	const clampMeow = `meow clamp(x int, lo int, hi int) int
-  beg lo <= hi
-{
-  x
-}
-`
-	const clampWhisker = `fn clamp(x Int, lo Int, hi Int) Int
+	const clamp = `fn clamp(x Int, lo Int, hi Int) Int
   requires lo <= hi
 {
   x
@@ -113,34 +99,27 @@ func TestABrokenContractEndsTheProgramWithStatus3(t *testing.T) {
 `
 	tests := []struct {
 		name   string
-		d      *dialect.Dialect
 		src    string
 		stdout string
 		stderr string
 	}{
-		{"a beg ignored (meow)", dialect.Meow, clampMeow + "nya(\"before\")\nnya(clamp(1, 5, 2))\nnya(\"after\")\n",
-			"before\n",
-			"prog.nyan:7:5: Yowl! clamp's beg was ignored: lo <= hi, nya~\n  lo = 5\n  hi = 2"},
-		{"a requires ignored (whisker)", dialect.Whisker, clampWhisker + "print(\"before\")\nprint(clamp(1, 5, 2))\nprint(\"after\")\n",
+		{"a requires ignored", clamp + "print(\"before\")\nprint(clamp(1, 5, 2))\nprint(\"after\")\n",
 			"before\n",
 			"prog.wsk:7:7: contract violated: clamp requires lo <= hi\n  lo = 5\n  hi = 2"},
-		{"a vow is the function's", dialect.Meow, "meow abs(x int) int\n  vow prey >= 0\n{\n  x\n}\nnya(abs(0 - 3))\n",
-			"",
-			"prog.nyan:1:1: Yowl! abs broke its vow: prey >= 0, nya~\n  prey = -3"},
-		{"an ensures is the function's", dialect.Whisker, "fn abs(x Int) Int\n  ensures result >= 0\n{\n  x\n}\nprint(abs(-3))\n",
+		{"an ensures is the function's", "fn abs(x Int) Int\n  ensures result >= 0\n{\n  x\n}\nprint(abs(-3))\n",
 			"",
 			"prog.wsk:1:1: contract violated: abs ensures result >= 0\n  result = -3"},
-		{"whisker clause builtins", dialect.Whisker, "fn f(xs List) Int\n  requires len(filter(xs, fn(x) { x > 0 })) > 1\n{\n  1\n}\nprint(f([1]))\n",
+		{"clause builtins", "fn f(xs List) Int\n  requires len(filter(xs, fn(x) { x > 0 })) > 1\n{\n  1\n}\nprint(f([1]))\n",
 			"",
 			"prog.wsk:6:7: contract violated: f requires len(filter(xs, …)) > 1\n  xs = [1]"},
-		{"a boxed function", dialect.Meow, "meow first(xs litter) int\n  beg len(xs) > 0\n{\n  settle(head(xs), 0)\n}\nnya(first([]))\n",
+		{"a boxed function", "fn first(xs List) Int\n  requires len(xs) > 0\n{\n  unwrapOr(head(xs), 0)\n}\nprint(first([]))\n",
 			"",
-			"prog.nyan:6:5: Yowl! first's beg was ignored: len(xs) > 0, nya~\n  xs = []"},
+			"prog.wsk:6:7: contract violated: first requires len(xs) > 0\n  xs = []"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			for name, run := range map[string]func(*testing.T, *dialect.Dialect, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
-				got := run(t, tt.d, tt.src)
+			for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
+				got := run(t, tt.src)
 				if got.status != 3 {
 					t.Errorf("%s: status %d, want 3", name, got.status)
 				}
@@ -159,60 +138,34 @@ func TestABrokenContractEndsTheProgramWithStatus3(t *testing.T) {
 // an operation that cannot be done is a defect, and ends with status 3.
 func TestAnUnhandledErrorStillEndsWithStatus1(t *testing.T) {
 	for _, tt := range []struct {
-		d      *dialect.Dialect
 		src    string
 		status int
 	}{
-		{dialect.Meow, "meow f() landing[int, string] {\n  tumbled(\"nope\")\n}\nnya(f()?)\n", 1},
-		{dialect.Whisker, "fn f() Result[Int, String] {\n  Err(\"nope\")\n}\nprint(f()?)\n", 1},
-		{dialect.Meow, "nya(1 / 0)\n", 3},
-		{dialect.Whisker, "print(1 / 0)\n", 3},
+		{"fn f() Result[Int, String] {\n  Err(\"nope\")\n}\nprint(f()?)\n", 1},
+		{"print(1 / 0)\n", 3},
 	} {
-		got := runBinary(t, tt.d, tt.src)
+		got := runBinary(t, tt.src)
 		if got.status != tt.status {
-			t.Errorf("%s %q: status %d, want %d (stderr %q)", tt.d.Name, tt.src, got.status, tt.status, got.stderr)
+			t.Errorf("%q: status %d, want %d (stderr %q)", tt.src, got.status, tt.status, got.stderr)
 		}
 	}
 }
 
 // A returned error is an ordinary value: it is read where it is used.
 func TestErrorsAreOrdinaryValues(t *testing.T) {
-	for _, tt := range []struct {
-		d    *dialect.Dialect
-		src  string
-		want string
-	}{
-		{dialect.Meow, "meow z() landing[int, string] {\n  tumbled(\"zero\")\n}\nnya(settle(z(), 7))\nnya(peek(z()) { landed(v) => \"ok\", tumbled(e) => e })\n",
-			"7\nzero\n"},
-		{dialect.Whisker, "fn z() Result[Int, String] {\n  Err(\"zero\")\n}\nprint(unwrapOr(z(), 7))\n",
-			"7\n"},
-	} {
-		for name, run := range map[string]func(*testing.T, *dialect.Dialect, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
-			got := run(t, tt.d, tt.src)
-			if got.status != 0 || got.stdout != tt.want {
-				t.Errorf("%s %s: status %d, stdout %q, want %q (stderr %q)", tt.d.Name, name, got.status, got.stdout, tt.want, got.stderr)
-			}
+	const src = "fn z() Result[Int, String] {\n  Err(\"zero\")\n}\nprint(unwrapOr(z(), 7))\n"
+	for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
+		got := run(t, src)
+		if got.status != 0 || got.stdout != "7\n" {
+			t.Errorf("%s: status %d, stdout %q, want %q (stderr %q)", name, got.status, got.stdout, "7\n", got.stderr)
 		}
 	}
 }
 
-// betray and assertViolates are how a program looks at a defect: they pass when
-// the function breaks a contract and read as the five fields of the report.
-func TestBetrayReadsTheReport(t *testing.T) {
-	const meowSrc = `meow clamp(x int, lo int, hi int) int
-  beg lo <= hi
-{
-  x
-}
-nyan v = betray(paw() { clamp(1, 5, 2) })
-nya(v.kind)
-nya(v.function)
-nya(v.clause)
-nya(v.values)
-nya(v.position)
-nya(betray(paw() { clamp(1, 5, 2) }).values["lo"])
-`
-	const whiskerSrc = `fn clamp(x Int, lo Int, hi Int) Int
+// assertViolates is how a program looks at a defect: it passes when the
+// function breaks a contract and reads as the five fields of the report.
+func TestAssertViolatesReadsTheReport(t *testing.T) {
+	const src = `fn clamp(x Int, lo Int, hi Int) Int
   requires lo <= hi
 {
   x
@@ -225,34 +178,21 @@ print(v.values)
 print(v.position)
 print(assertViolates(fn() { clamp(1, 5, 2) }).values["lo"])
 `
-	for name, run := range map[string]func(*testing.T, *dialect.Dialect, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
-		got := run(t, dialect.Meow, meowSrc)
-		if want := "beg\nclamp\nlo <= hi\n{hi: 2, lo: 5}\nprog.nyan:6:25\n5\n"; got.status != 0 || got.stdout != want {
-			t.Errorf("meow %s: status %d stdout %q, want %q (stderr %q)", name, got.status, got.stdout, want, got.stderr)
-		}
-		got = run(t, dialect.Whisker, whiskerSrc)
+	for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
+		got := run(t, src)
 		if want := "requires\nclamp\nlo <= hi\n{hi: 2, lo: 5}\nprog.wsk:6:28\n5\n"; got.status != 0 || got.stdout != want {
-			t.Errorf("whisker %s: status %d stdout %q, want %q (stderr %q)", name, got.status, got.stdout, want, got.stderr)
+			t.Errorf("%s: status %d stdout %q, want %q (stderr %q)", name, got.status, got.stdout, want, got.stderr)
 		}
 	}
 }
 
-func TestBetrayFailsWhenNothingIsBroken(t *testing.T) {
-	const meowOK = "meow clamp(x int, lo int, hi int) int\n  beg lo <= hi\n{\n  x\n}\nbetray(paw() { clamp(5, 0, 10) })\nnya(\"unreachable\")\n"
-	const whiskerOK = "fn clamp(x Int, lo Int, hi Int) Int\n  requires lo <= hi\n{\n  x\n}\nassertViolates(fn() { clamp(5, 0, 10) })\nprint(\"unreachable\")\n"
-	for _, tt := range []struct {
-		d    *dialect.Dialect
-		src  string
-		want string
-	}{
-		{dialect.Meow, meowOK, "betray expected the function to break a contract, but it ran to the end"},
-		{dialect.Whisker, whiskerOK, "assertViolates expected the function to break a contract, but it ran to the end"},
-	} {
-		for name, run := range map[string]func(*testing.T, *dialect.Dialect, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
-			got := run(t, tt.d, tt.src)
-			if got.status != 1 || !strings.Contains(got.stderr, tt.want) || strings.Contains(got.stdout, "unreachable") {
-				t.Errorf("%s %s: status %d stdout %q stderr %q, want status 1 and %q", tt.d.Name, name, got.status, got.stdout, got.stderr, tt.want)
-			}
+func TestAssertViolatesFailsWhenNothingIsBroken(t *testing.T) {
+	const src = "fn clamp(x Int, lo Int, hi Int) Int\n  requires lo <= hi\n{\n  x\n}\nassertViolates(fn() { clamp(5, 0, 10) })\nprint(\"unreachable\")\n"
+	const want = "assertViolates expected the function to break a contract, but it ran to the end"
+	for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
+		got := run(t, src)
+		if got.status != 1 || !strings.Contains(got.stderr, want) || strings.Contains(got.stdout, "unreachable") {
+			t.Errorf("%s: status %d stdout %q stderr %q, want status 1 and %q", name, got.status, got.stdout, got.stderr, want)
 		}
 	}
 }

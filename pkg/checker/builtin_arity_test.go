@@ -14,7 +14,7 @@ import (
 // so that both backends are handed a program whose builtin calls already add
 // up.
 func TestCallingABuiltinWithTooFewArgumentsIsReportedHere(t *testing.T) {
-	_, errs := check(t, `nya(lower())`)
+	_, errs := check(t, `print(lower())`)
 	if len(errs) != 1 {
 		t.Fatalf("expected one error, got %d: %v", len(errs), errs)
 	}
@@ -27,7 +27,7 @@ func TestCallingABuiltinWithTooFewArgumentsIsReportedHere(t *testing.T) {
 // The wording is the one the runtime already uses for a builtin held as a
 // value, so a program is told the same thing wherever the count is noticed.
 func TestTheArityErrorIsWordedAsTheRuntimeWordsIt(t *testing.T) {
-	_, errs := check(t, `nya(replace("a", "b"))`)
+	_, errs := check(t, `print(replace("a", "b"))`)
 	if len(errs) != 1 {
 		t.Fatalf("expected one error, got %d: %v", len(errs), errs)
 	}
@@ -38,7 +38,7 @@ func TestTheArityErrorIsWordedAsTheRuntimeWordsIt(t *testing.T) {
 }
 
 func TestCallingABuiltinWithTooManyArgumentsIsReportedHere(t *testing.T) {
-	_, errs := check(t, `nya(len([1, 2], 3))`)
+	_, errs := check(t, `print(len([1, 2], 3))`)
 	if len(errs) != 1 {
 		t.Fatalf("expected one error, got %d: %v", len(errs), errs)
 	}
@@ -52,7 +52,7 @@ func TestCallingABuiltinWithTooManyArgumentsIsReportedHere(t *testing.T) {
 // point of reporting it here rather than letting `go build` name a line of
 // generated Go.
 func TestTheArityErrorCarriesThePositionOfTheCall(t *testing.T) {
-	_, errs := check(t, "nyan xs = [1, 2]\nnya(len())")
+	_, errs := check(t, "xs := [1, 2]\nprint(len())")
 	if len(errs) != 1 {
 		t.Fatalf("expected one error, got %d: %v", len(errs), errs)
 	}
@@ -64,9 +64,9 @@ func TestTheArityErrorCarriesThePositionOfTheCall(t *testing.T) {
 // A builtin that takes what it is given has no count to be wrong about.
 func TestAVariadicBuiltinTakesAnyNumberOfArguments(t *testing.T) {
 	for _, src := range []string{
-		`nya()`,
-		`nya(1)`,
-		`nya(1, 2, 3)`,
+		`print()`,
+		`print(1)`,
+		`print(1, 2, 3)`,
 	} {
 		if _, errs := check(t, src); len(errs) > 0 {
 			t.Errorf("%s: unexpected errors: %v", src, errs)
@@ -79,10 +79,10 @@ func TestAVariadicBuiltinTakesAnyNumberOfArguments(t *testing.T) {
 // the form the tutorial teaches.
 func TestAPipeSuppliesAnArgumentToTheCallOnItsRight(t *testing.T) {
 	for _, src := range []string{
-		`nya([1, 2, 3] |=| lick(paw(x) { x * 2 }))`,
-		`nya([3, 1, 2] |=| sort)`,
-		`nya("  a  " |=| trim |=| upper)`,
-		`nya([1, 2, 3] |=| nya)`,
+		`print([1, 2, 3] |> map(fn(x) { x * 2 }))`,
+		`print([3, 1, 2] |> sort)`,
+		`print("  a  " |> trim |> upper)`,
+		`print([1, 2, 3] |> print)`,
 	} {
 		if _, errs := check(t, src); len(errs) > 0 {
 			t.Errorf("%s: unexpected errors: %v", src, errs)
@@ -94,7 +94,7 @@ func TestAPipeSuppliesAnArgumentToTheCallOnItsRight(t *testing.T) {
 // still the wrong count. This is the form that used to reach `go build` as
 // "not enough arguments in call to meow.Replace".
 func TestAPipeIntoABuiltinWantingMoreIsStillWrong(t *testing.T) {
-	_, errs := check(t, `nya("a-b" |=| replace)`)
+	_, errs := check(t, `print("a-b" |> replace)`)
 	if len(errs) != 1 {
 		t.Fatalf("expected one error, got %d: %v", len(errs), errs)
 	}
@@ -111,8 +111,8 @@ func TestAPipeIntoABuiltinWantingMoreIsStillWrong(t *testing.T) {
 // through that read is the binding's arity. The builtin's must not be imposed
 // on it.
 func TestABuiltinsArityIsNotImposedOnAValueHoldingSomethingElse(t *testing.T) {
-	src := `nyan f = paw(a, b) { a + b }
-nya(f(1, 2))`
+	src := `f := fn(a, b) { a + b }
+print(f(1, 2))`
 	if _, errs := check(t, src); len(errs) > 0 {
 		t.Errorf("unexpected errors: %v", errs)
 	}
@@ -120,17 +120,17 @@ nya(f(1, 2))`
 
 // The count is reported once for each call that is wrong, wherever the call is
 // written. Some expressions are walked more than the once that is obvious — a
-// peek arm's pattern is inferred as a reference as well as matched — and a
+// match arm's pattern is inferred as a reference as well as matched — and a
 // count reported per walk would say the same thing twice about one call.
 func TestAWrongCountIsReportedOncePerCall(t *testing.T) {
-	src := `meow inAFunction() string { lower() }
-meow inAPureFunction() int { len() }
-nyan inALambda = paw() { upper() }
-pounce meow inAnEffect() int {
-  nya(trim())
+	src := `fn inAFunction() String { lower() }
+fn inAPureFunction() Int { len() }
+inALambda := fn() { upper() }
+effect fn inAnEffect() Int {
+  print(trim())
   1
 }
-nyan inAnArm = peek(1) {
+inAnArm := match 1 {
   1 => sort(),
   _ => []
 }`

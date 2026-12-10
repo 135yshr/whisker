@@ -72,7 +72,7 @@ func TestFindMeowModuleFrom(t *testing.T) {
 	})
 
 	// Regression: previously any go.mod found while walking up was accepted and
-	// used as a `replace` target, so running a .nyan file inside an unrelated Go
+	// used as a `replace` target, so running a .wsk file inside an unrelated Go
 	// project emitted a go.mod that could not build.
 	t.Run("ignores an unrelated module", func(t *testing.T) {
 		root := t.TempDir()
@@ -150,7 +150,7 @@ func TestBuildModContentOmitsUnknownVersion(t *testing.T) {
 }
 
 // Outside the meow source tree there is nothing to replace with, so the
-// published module is pinned by version instead. This is what lets a .nyan file
+// published module is pinned by version instead. This is what lets a .wsk file
 // anywhere on disk compile.
 func TestBuildModContentOutsideSourceTree(t *testing.T) {
 	original := Version
@@ -190,7 +190,7 @@ func TestAsModuleVersion(t *testing.T) {
 		{"development default", "dev", "", false},
 		{"go build placeholder", "(devel)", "", false},
 		{"empty", "", "", false},
-		{"not a version", "nyan", "", false},
+		{"not a version", "tama", "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

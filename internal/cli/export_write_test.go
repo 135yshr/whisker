@@ -18,10 +18,10 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("no space
 
 func TestExportFailsWhenTheOutputCannotBeWritten(t *testing.T) {
 	prev := d
-	d = dialect.Meow
+	d = dialect.Whisker
 	defer func() { d = prev }()
-	path := filepath.Join(t.TempDir(), "f.nyan")
-	if err := os.WriteFile(path, []byte(absTrill), 0o644); err != nil {
+	path := filepath.Join(t.TempDir(), "f.wsk")
+	if err := os.WriteFile(path, []byte(absWhisker), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var errOut bytes.Buffer

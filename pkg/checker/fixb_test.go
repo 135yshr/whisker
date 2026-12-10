@@ -6,16 +6,16 @@ import (
 )
 
 func TestBreedIsTransparentInFunctionSignatures(t *testing.T) {
-	_, errs := check(t, `breed Num = int
-meow dbl(n Num) Num {
+	_, errs := check(t, `type Num = Int
+fn dbl(n Num) Num {
   n * 2
 }
-meow mk() Num {
+fn mk() Num {
   5
 }
-nyan a int = mk()
-nyan b = dbl(4)
-nyan c Num = dbl(a)
+a Int := mk()
+b := dbl(4)
+c Num := dbl(a)
 `)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -23,15 +23,15 @@ nyan c Num = dbl(a)
 }
 
 func TestKittyConstructorChecksArgumentTypes(t *testing.T) {
-	_, errs := check(t, `kitty Point { x: int, y: int }
-nyan p = Point("a", 2)
+	_, errs := check(t, `type Point struct { x Int, y Int }
+p := Point("a", 2)
 `)
-	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "Field x of Point expects int but got string") {
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "Field x of Point expects Int but got String") {
 		t.Fatalf("want one field type error, got %v", errs)
 	}
-	_, errs = check(t, `kitty Point { x: int, y: int }
-nyan p = Point(1, 2)
-nyan q = paw(v) { Point(v, 2) }
+	_, errs = check(t, `type Point struct { x Int, y Int }
+p := Point(1, 2)
+q := fn(v) { Point(v, 2) }
 `)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -39,8 +39,8 @@ nyan q = paw(v) { Point(v, 2) }
 }
 
 func TestDuplicateFunctionDeclaration(t *testing.T) {
-	_, errs := check(t, `meow f() int { 1 }
-meow f() int { 2 }
+	_, errs := check(t, `fn f() Int { 1 }
+fn f() Int { 2 }
 `)
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "Function f is already declared") {
 		t.Fatalf("want a duplicate function error, got %v", errs)

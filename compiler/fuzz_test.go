@@ -8,8 +8,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/compiler"
 )
 
 // captureStdio runs fn with os.Stdout and os.Stderr replaced by a pipe, and
@@ -52,21 +50,21 @@ func captureStdio(t *testing.T, fn func()) string {
 const fuzzTime = "10x"
 
 // Nothing else in the Go test suite builds a fuzz target, which is how
-// `meow test -fuzz` came to ship generating Go that did not compile (#143).
+// `whisker test -fuzz` came to ship generating Go that did not compile (#143).
 // This drives the whole path: generate, build, and run the targets in
-// examples/fuzz_arithmetic.nyan.
+// testdata/whisker/fuzz_arithmetic.wsk.
 func TestFuzzTargetsBuildAndRun(t *testing.T) {
-	c := compiler.New(nil)
+	c := whiskerCompiler()
 
 	var err error
 	out := captureStdio(t, func() {
-		err = c.RunFuzz(filepath.Join("..", "testdata", "examples", "fuzz_arithmetic.nyan"), fuzzTime)
+		err = c.RunFuzz(filepath.Join("..", "testdata", "whisker", "fuzz_arithmetic.wsk"), fuzzTime)
 	})
 
 	if err != nil {
 		t.Fatalf("fuzz run failed: %v\n%s", err, out)
 	}
-	for _, target := range []string{"FuzzAdd_commutative", "FuzzAdd_identity", "FuzzAbs_non_negative"} {
+	for _, target := range []string{"FuzzAddCommutative", "FuzzAddIdentity", "FuzzAbsNonNegative"} {
 		if !strings.Contains(out, target) {
 			t.Errorf("expected %s to have been run, got:\n%s", target, out)
 		}
@@ -77,22 +75,22 @@ func TestFuzzTargetsBuildAndRun(t *testing.T) {
 // target, which input and which assertion.
 func TestAFuzzFailureIsReported(t *testing.T) {
 	dir := t.TempDir()
-	src := `meow half(x int) int {
+	src := `fn half(x Int) Int {
   x / 2
 }
 
-meow fuzz_half_round_trip(x int) {
+fn fuzzHalfRoundTrip(x Int) {
   seed(7)
 
-  expect(half(x) * 2, x)
+  assertEq(half(x) * 2, x)
 }
 `
-	path := filepath.Join(dir, "fuzz_half.nyan")
+	path := filepath.Join(dir, "fuzz_half.wsk")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	c := compiler.New(nil)
+	c := whiskerCompiler()
 
 	var err error
 	out := captureStdio(t, func() {
@@ -104,11 +102,11 @@ meow fuzz_half_round_trip(x int) {
 	}
 	// The fuzzer may try another odd number before the seed, so the input is
 	// matched as a number and checked against what the assertion says.
-	report := regexp.MustCompile(`Hiss! fuzz_half_round_trip\(x=(-?\d+)\) failed, nya~: expected (-?\d+), got (-?\d+)`).FindStringSubmatch(out)
+	report := regexp.MustCompile(`fuzzHalfRoundTrip\(x=(-?\d+)\) failed[^:]*: expected (-?\d+), got (-?\d+)`).FindStringSubmatch(out)
 	if len(report) != 4 || report[1] != report[2] {
 		t.Errorf("expected the report to name the input and the assertion, got:\n%s", out)
 	}
-	if !strings.Contains(out, "FAIL: FuzzHalf_round_trip") {
+	if !strings.Contains(out, "FAIL: FuzzHalfRoundTrip") {
 		t.Errorf("expected the report to name the target, got:\n%s", out)
 	}
 }

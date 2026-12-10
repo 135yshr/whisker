@@ -84,11 +84,3 @@ func TestTheoremsAreOffUnlessAsked(t *testing.T) {
 		t.Errorf("no theorems without the option:\n%s", r.Source)
 	}
 }
-
-func TestMeowAndWhiskerGiveTheSameLean(t *testing.T) {
-	m := export(t, "meow f(x int) int\n  beg x > 0\n  vow prey >= x\n{\n  x + 1\n}\n", withTheorems)
-	w := export(t, "fn f(x Int) Int\n  requires x > 0\n  ensures result >= x\n{\n  x + 1\n}\n", withTheorems)
-	if m.Source != w.Source {
-		t.Errorf("meow:\n%s\nwhisker:\n%s", m.Source, w.Source)
-	}
-}

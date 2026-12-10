@@ -32,7 +32,7 @@ func TestADevelopmentVersionIsNotRequired(t *testing.T) {
 
 // A build that fails because `go` failed is a failure to build. Handed up as an
 // *exec.ExitError it was taken for the program's own exit status and passed
-// through without a word, so `meow run` said nothing at all.
+// through without a word, so `whisker run` said nothing at all.
 func TestARunThatFailsToBuildIsNotTakenForTheProgramsExit(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go toolchain")
@@ -40,8 +40,8 @@ func TestARunThatFailsToBuildIsNotTakenForTheProgramsExit(t *testing.T) {
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOFLAGS", "-modcacherw")
 	dir := t.TempDir()
-	src := filepath.Join(dir, "p.nyan")
-	if err := os.WriteFile(src, []byte("nab go \"example.invalid/nothing/here\" tag nope\nnya(nope.x())\n"), 0o644); err != nil {
+	src := filepath.Join(dir, "p.wsk")
+	if err := os.WriteFile(src, []byte("import go nope \"example.invalid/nothing/here\"\nprint(nope.x())\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

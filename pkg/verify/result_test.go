@@ -19,19 +19,6 @@ fn double(x Int) Int
   x + x
 }
 `,
-		"meow": `meow parse(s string) landing[int, string] {
-  sniff (s == "") { tumbled("empty") } scratch { landed(1) }
-}
-meow check(x int) landing[unit, string] {
-  sniff (x < 0) { tumbled("negative") } scratch { landed(()) }
-}
-meow double(x int) int
-  beg x > 0
-  vow prey > x
-{
-  x + x
-}
-`,
 	} {
 		if _, err := translate(t, src, "double"); err != nil {
 			t.Errorf("%s: %v", name, err)

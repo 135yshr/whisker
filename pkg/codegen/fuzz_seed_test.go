@@ -5,8 +5,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // The checker refuses a fuzz seed that is not a literal of its parameter's
@@ -14,17 +13,15 @@ import (
 // once was, an entry of 0.
 func TestAFuzzSeedTheCheckerWouldRefuseIsNeverTurnedIntoZero(t *testing.T) {
 	for name, src := range map[string]string{
-		"not a literal": "meow fuzz_a(x int) {\n  seed(1 + 2)\n}\n",
-		"wrong type":    "meow fuzz_a(x uint) {\n  seed(7)\n}\n",
-		"wrong count":   "meow fuzz_a(x int) {\n  seed(1, 2)\n}\n",
-		"litter":        "meow fuzz_a(x litter) {\n  seed([1])\n}\n",
+		"not a literal": "fn fuzzA(x Int) {\n  seed(1 + 2)\n}\n",
+		"wrong type":    "fn fuzzA(x UInt) {\n  seed(7)\n}\n",
+		"wrong count":   "fn fuzzA(x Int) {\n  seed(1, 2)\n}\n",
+		"list":          "fn fuzzA(x List) {\n  seed([1])\n}\n",
 	} {
-		l := lexer.New(src, "test.nyan")
-		prog, errs := parser.New(l.Tokens()).Parse()
-		if len(errs) > 0 {
-			t.Fatalf("%s: parse errors: %v", name, errs)
-		}
-		_, _, _, err := codegen.New().GenerateFuzz(prog)
+		prog := parseWhisker(t, src)
+		g := codegen.New()
+		g.SetDialect(dialect.Whisker)
+		_, _, _, err := g.GenerateFuzz(prog)
 		if err == nil || !strings.Contains(err.Error(), "internal error") {
 			t.Errorf("%s: got %v, want an internal error", name, err)
 		}

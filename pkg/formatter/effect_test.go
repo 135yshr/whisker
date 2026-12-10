@@ -24,12 +24,6 @@ func TestFormatEffectMarker(t *testing.T) {
 		{"whisker effect is a name elsewhere", dialect.Whisker,
 			"effect := 1\nprint(effect)\n",
 			"effect := 1\nprint(effect)\n"},
-		{"meow function", dialect.Meow,
-			"pounce meow greet(n string) {\nnya(n)\n}\n",
-			"pounce meow greet(n string) {\n  nya(n)\n}\n"},
-		{"meow lambda and type", dialect.Meow,
-			"nyan f pounce paw(int) int = pounce paw(x int) int { x }\n",
-			"nyan f pounce paw(int) int = pounce paw(x int) int { x }\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

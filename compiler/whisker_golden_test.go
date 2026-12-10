@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/dialect"
 )
 
@@ -19,7 +18,7 @@ func TestWhiskerGoldenFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := compiler.New(nil)
+	c := whiskerCompiler()
 	c.SetDialect(dialect.Whisker)
 	ran := 0
 	for _, file := range files {
@@ -94,17 +93,13 @@ func TestAnIntegerLiteralPastInt64IsACompileError(t *testing.T) {
 	for src, want := range map[string]string{
 		"x := 9223372036854775808\n":       "9223372036854775808 overflows int",
 		"x := 18446744073709551615\n":      "18446744073709551615 overflows int",
+		"print(9223372036854775808)\n":     "9223372036854775808 overflows int",
 		"print(99999999999999999999999)\n": "99999999999999999999999 overflows int",
 	} {
 		err := compileWhisker(src)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want an error containing %q", src, err, want)
 		}
-	}
-	c := compiler.New(nil)
-	_, err := c.CompileToGo("nya(9223372036854775808)\n", "prog.nyan")
-	if err == nil || !strings.Contains(err.Error(), "9223372036854775808 overflows int") {
-		t.Errorf("meow: got %v, want the literal refused", err)
 	}
 	if err := compileWhisker("x := 9223372036854775807\nprint(x)\n"); err != nil {
 		t.Errorf("the largest int is a literal: %v", err)

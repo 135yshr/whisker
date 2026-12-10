@@ -22,9 +22,9 @@ func only(diags []Diagnostic, rule string) []Diagnostic {
 // nothing else can report: the program is correct, it just no longer has the
 // builtin. Said at the binding, the reader sees both names at once.
 func TestABindingOverABuiltinIsReported(t *testing.T) {
-	diags := only(lint(t, `nyan xs = [3, 1, 2]
-nyan len = len(xs)
-nya(len)`), "shadows-builtin")
+	diags := only(lint(t, `xs := [3, 1, 2]
+len := len(xs)
+print(len)`), "shadows-builtin")
 	if len(diags) != 1 {
 		t.Fatalf("expected one diagnostic, got %d: %v", len(diags), diags)
 	}
@@ -43,21 +43,21 @@ nya(len)`), "shadows-builtin")
 // A parameter is a binding too, and the one most likely to be written without
 // noticing: `track`, `len` and `sort` are ordinary names for an argument.
 func TestAParameterOverABuiltinIsReported(t *testing.T) {
-	diags := only(lint(t, `meow summary(track int, xs litter) string {
-  voice(track)
+	diags := only(lint(t, `fn summary(indexOf Int, xs List) String {
+  toString(indexOf)
 }
-nya(summary(1, [1, 2]))`), "shadows-builtin")
+print(summary(1, [1, 2]))`), "shadows-builtin")
 	if len(diags) != 1 {
 		t.Fatalf("expected one diagnostic, got %d: %v", len(diags), diags)
 	}
-	if got := diags[0].Message; !strings.Contains(got, `parameter "track" shadows the builtin track`) {
+	if got := diags[0].Message; !strings.Contains(got, `parameter "indexOf" shadows the builtin indexOf`) {
 		t.Errorf("says %q, want it to name the parameter", got)
 	}
 }
 
 func TestALambdaParameterOverABuiltinIsReported(t *testing.T) {
-	diags := only(lint(t, `nyan f = paw(sort) { sort }
-nya(f(1))`), "shadows-builtin")
+	diags := only(lint(t, `f := fn(sort) { sort }
+print(f(1))`), "shadows-builtin")
 	if len(diags) != 1 {
 		t.Fatalf("expected one diagnostic, got %d: %v", len(diags), diags)
 	}
@@ -66,17 +66,17 @@ nya(f(1))`), "shadows-builtin")
 	}
 }
 
-// A kitty or collar constructor is taken over by the same rule, so it is worth
+// A struct or alias constructor is taken over by the same rule, so it is worth
 // the same warning — and the declaration may be written after the binding.
 func TestABindingOverAConstructorIsReported(t *testing.T) {
-	diags := only(lint(t, `nyan Point = paw(n) { n }
-kitty Point {
-  x: int
+	diags := only(lint(t, `Point := fn(n) { n }
+type Point struct {
+  x Int
 }
-collar Age = int
-nyan Age = paw(n) { n }
-nya(Point(1))
-nya(Age(1))`), "shadows-builtin")
+type Age Int
+Age := fn(n) { n }
+print(Point(1))
+print(Age(1))`), "shadows-builtin")
 	if len(diags) != 2 {
 		t.Fatalf("expected two diagnostics, got %d: %v", len(diags), diags)
 	}
@@ -90,11 +90,11 @@ nya(Age(1))`), "shadows-builtin")
 
 // A name that is nobody else's is not reported, which is nearly every name.
 func TestAnOrdinaryBindingIsNotReported(t *testing.T) {
-	diags := only(lint(t, `nyan total = 1
-nyan names = ["a"]
-meow add(a int, b int) int { a + b }
-nya(add(total, 1))
-nya(names)`), "shadows-builtin")
+	diags := only(lint(t, `total := 1
+names := ["a"]
+fn add(a Int, b Int) Int { a + b }
+print(add(total, 1))
+print(names)`), "shadows-builtin")
 	if len(diags) != 0 {
 		t.Errorf("expected no diagnostics, got %v", diags)
 	}
@@ -102,9 +102,9 @@ nya(names)`), "shadows-builtin")
 
 // Reading a builtin as a value is not shadowing it — nothing is bound.
 func TestNamingABuiltinAsAValueIsNotReported(t *testing.T) {
-	diags := only(lint(t, `nyan f = upper
-nya(f("hi"))
-nya(lick(["a"], upper))`), "shadows-builtin")
+	diags := only(lint(t, `f := upper
+print(f("hi"))
+print(map(["a"], upper))`), "shadows-builtin")
 	if len(diags) != 0 {
 		t.Errorf("expected no diagnostics, got %v", diags)
 	}
@@ -112,11 +112,11 @@ nya(lick(["a"], upper))`), "shadows-builtin")
 
 // A binding written inside a body is reported there, where it takes the name.
 func TestABindingInsideABodyIsReportedThere(t *testing.T) {
-	diags := only(lint(t, `meow scoped(s string) string {
-  nyan trim = paw(x) { x }
+	diags := only(lint(t, `fn scoped(s String) String {
+  trim := fn(x) { x }
   trim(s)
 }
-nya(scoped("a"))`), "shadows-builtin")
+print(scoped("a"))`), "shadows-builtin")
 	if len(diags) != 1 {
 		t.Fatalf("expected one diagnostic, got %d: %v", len(diags), diags)
 	}
@@ -125,11 +125,11 @@ nya(scoped("a"))`), "shadows-builtin")
 	}
 }
 
-// A top-level meow named after a builtin takes the name as surely as a binding
+// A top-level function named after a builtin takes the name as surely as a binding
 // does, and used to be unreachable instead.
 func TestAFunctionNamedAfterABuiltinIsReported(t *testing.T) {
-	diags := only(lint(t, `meow sort(a int, b int) int { a + b }
-nya(sort(1, 2))`), "shadows-builtin")
+	diags := only(lint(t, `fn sort(a Int, b Int) Int { a + b }
+print(sort(1, 2))`), "shadows-builtin")
 	if len(diags) != 1 {
 		t.Fatalf("expected one diagnostic, got %d: %v", len(diags), diags)
 	}
@@ -141,22 +141,22 @@ nya(sort(1, 2))`), "shadows-builtin")
 // The warning points at the identifier that takes the name, not at the start
 // of the statement that declares it.
 func TestShadowWarningPointsAtTheIdentifier(t *testing.T) {
-	diags := only(lint(t, "meow shadow(len int) int {\n  yeet len\n}\nnyan g = paw(head) { head }\nnya(shadow(1))"), "shadows-builtin")
+	diags := only(lint(t, "fn shadow(len Int) Int {\n  len\n}\ng := fn(head) { head }\nprint(shadow(1))"), "shadows-builtin")
 	if len(diags) < 2 {
 		t.Fatalf("expected two diagnostics, got %v", diags)
 	}
-	if p := diags[0].Pos; p.Line != 1 || p.Column != 13 {
-		t.Errorf("parameter reported at %d:%d, want 1:13", p.Line, p.Column)
+	if p := diags[0].Pos; p.Line != 1 || p.Column != 11 {
+		t.Errorf("parameter reported at %d:%d, want 1:11", p.Line, p.Column)
 	}
-	if p := diags[1].Pos; p.Line != 4 || p.Column != 14 {
-		t.Errorf("lambda parameter reported at %d:%d, want 4:14", p.Line, p.Column)
+	if p := diags[1].Pos; p.Line != 4 || p.Column != 9 {
+		t.Errorf("lambda parameter reported at %d:%d, want 4:9", p.Line, p.Column)
 	}
 }
 
 // err is no builtin any more, so a name bound as err shadows nothing.
 func TestAnErrNameShadowsNothing(t *testing.T) {
 	src := "fn g(err Int) Int {\n  err\n}\n"
-	if diags := only(lintWhisker(t, src), "shadows-builtin"); len(diags) != 0 {
+	if diags := only(lint(t, src), "shadows-builtin"); len(diags) != 0 {
 		t.Errorf("unexpected diagnostics: %v", diags)
 	}
 }

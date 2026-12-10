@@ -14,7 +14,11 @@ import (
 
 // TestWhiskerGoldensPrintTheSameUnderTheInterpreter holds the interpreter to
 // what the compiled program prints, for the programs in testdata/whisker that
-// the playground can run.
+// the playground can run. These are the programs written to pin a rule for the
+// compiled path: each rule was a place where the two backends disagreed, and
+// the fixes are worth nothing if they drift again. Only the goldens whose
+// programs the interpreter can run belong here: most of the corpus reaches for
+// `import`, a file or a clock, and the playground has none of those.
 func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 	for _, name := range []string{
 		// A failure is a value of a type the program names, and ? takes the
@@ -34,6 +38,29 @@ func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 		"generics",
 		// Option and Result are predeclared.
 		"prelude",
+		// A binding takes a builtin's or a constructor's name wherever it is
+		// written (#154).
+		"binding_shadows_builtin",
+		// judge, expect and refuse work outside `whisker test`, and seed's
+		// arguments are evaluated (#151).
+		"assertions_anywhere",
+		// A member read, a call and a subscript follow any operand, and a
+		// native-typed one is unboxed inside a typed function (#153).
+		"postfix_chains",
+		// && and || answer the left operand without evaluating the right one;
+		// a Go keyword is a fine name; a match range takes any bounds.
+		"short_circuit",
+		"go_keyword_idents",
+		"peek_patterns",
+		"breed_signatures",
+		"typed_div_zero",
+		"ident_collisions",
+		// Function types: fn(Int) Int on parameters, returns and fields.
+		"func_types",
+		// A self tail call runs past the depth limit without growing it.
+		"tail_calls",
+		// Sum types taken apart by match, with guards and nested patterns.
+		"sum_kitty",
 	} {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile(filepath.Join("..", "..", "testdata", "whisker", name+".wsk"))

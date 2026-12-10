@@ -12,8 +12,8 @@ import (
 )
 
 // shape writes a node as text, leaving out the tokens and positions that say
-// where and in which dialect it was written, so that two programs that mean
-// the same thing compare equal.
+// where it was written, so that two programs that mean the same thing compare
+// equal.
 func shape(v reflect.Value) string {
 	switch v.Kind() {
 	case reflect.Pointer, reflect.Interface:
@@ -66,31 +66,10 @@ const absWhisker = `fn abs(x Int) Int
 }
 `
 
-const absMeow = `meow abs(x int) int
-  beg x > -9223372036854775807
-  vow prey >= 0
-{
-  sniff (x < 0) { -x } scratch { x }
-}
-`
-
 func TestContractsAreKeptOnTheFunction(t *testing.T) {
 	fn := funcs(t, dialect.Whisker, absWhisker)[0]
 	if len(fn.Requires) != 1 || len(fn.Ensures) != 1 {
 		t.Fatalf("requires=%d ensures=%d effect=%v", len(fn.Requires), len(fn.Ensures), fn.Effect)
-	}
-}
-
-func TestContractsInMeowSpellingGiveTheSameAST(t *testing.T) {
-	w := funcs(t, dialect.Whisker, absWhisker)[0]
-	m := funcs(t, dialect.Meow, absMeow)[0]
-	for name, pair := range map[string][2][]ast.Expr{
-		"requires": {w.Requires, m.Requires},
-		"ensures":  {w.Ensures, m.Ensures},
-	} {
-		if a, b := shape(reflect.ValueOf(pair[0])), shape(reflect.ValueOf(pair[1])); a != b {
-			t.Errorf("%s differ:\n  whisker: %s\n  meow:    %s", name, a, b)
-		}
 	}
 }
 
@@ -144,53 +123,19 @@ func TestRequiresAndEnsuresAreNamesInWhisker(t *testing.T) {
 	}
 }
 
-func TestBegIsReservedInMeow(t *testing.T) {
-	_, errs := parse(dialect.Meow, "nyan beg = 1\n")
-	if len(errs) == 0 {
-		t.Fatal("beg is a reserved word in meow, like every other keyword")
-	}
-}
-
 func TestContractNeedsAnExpression(t *testing.T) {
-	for name, tc := range map[string]struct {
-		d   *dialect.Dialect
-		src string
-	}{
-		"whisker": {dialect.Whisker, "fn f(x Int) Int\n  requires\n{\n  x\n}\n"},
-		"meow":    {dialect.Meow, "meow f(x int) int\n  beg\n{\n  x\n}\n"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, errs := parse(tc.d, tc.src)
-			if len(errs) == 0 {
-				t.Fatal("expected a syntax error")
-			}
-			if errs[0].Pos.Line != 2 || !strings.Contains(errs[0].Message, "expected an expression after") {
-				t.Errorf("error = %v", errs[0])
-			}
-		})
+	_, errs := parse(dialect.Whisker, "fn f(x Int) Int\n  requires\n{\n  x\n}\n")
+	if len(errs) == 0 {
+		t.Fatal("expected a syntax error")
+	}
+	if errs[0].Pos.Line != 2 || !strings.Contains(errs[0].Message, "expected an expression after") {
+		t.Errorf("error = %v", errs[0])
 	}
 }
 
 func TestContractOnALambdaIsRefused(t *testing.T) {
-	for name, tc := range map[string]struct {
-		d   *dialect.Dialect
-		src string
-	}{
-		"whisker": {dialect.Whisker, "f := fn(x Int) requires x > 0 { x }\n"},
-		"meow":    {dialect.Meow, "nyan f = paw(x int) beg x > 0 { x }\n"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, errs := parse(tc.d, tc.src)
-			if len(errs) != 1 || !strings.Contains(errs[0].Message, "only be written on a named function") {
-				t.Errorf("errors = %v", errs)
-			}
-		})
-	}
-}
-
-func TestPreyOnlyMeansSomethingInAVowClause(t *testing.T) {
-	_, errs := parse(dialect.Meow, "meow f(x int) int {\n  prey\n}\n")
-	if len(errs) == 0 {
-		t.Error("prey outside a vow clause should be a syntax error")
+	_, errs := parse(dialect.Whisker, "f := fn(x Int) requires x > 0 { x }\n")
+	if len(errs) != 1 || !strings.Contains(errs[0].Message, "only be written on a named function") {
+		t.Errorf("errors = %v", errs)
 	}
 }

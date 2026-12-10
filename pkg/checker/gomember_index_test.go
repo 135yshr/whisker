@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/types"
 )
 
@@ -23,45 +22,28 @@ var indexGo = fakeGo{
 	"net/url.values":  goFn("net/url", "Values", types.GoFunc{Results: []types.Type{valuesType}}),
 }
 
-const (
-	meowIndexHead    = "nab go \"net/url\"\nnyan u = url.address()\nnyan v = url.values()\nnyan k = \"host\"\n"
-	whiskerIndexHead = "import go \"net/url\"\n\nu := url.address()\nv := url.values()\nk := \"host\"\n"
-)
+const indexHead = "import go \"net/url\"\n\nu := url.address()\nv := url.values()\nk := \"host\"\n"
 
-func indexErrs(t *testing.T, d *dialect.Dialect, expr string) string {
+func indexErrs(t *testing.T, expr string) string {
 	t.Helper()
-	head, bind := meowIndexHead, "nyan x = "
-	if d == dialect.Whisker {
-		head, bind = whiskerIndexHead, "x := "
-	}
-	_, errs := goCheckIn(t, d, head+bind+expr+"\n", indexGo)
+	_, errs := goCheck(t, indexHead+"x := "+expr+"\n", indexGo)
 	return messages(errs)
 }
 
 // [42] Whisker's recommendation is camelCase, and it is the spelling that is
 // recorded for the formatter, next to the index it refused.
 func TestIndexingAGoStructInWhiskerRecommendsCamelCaseAndRecordsIt(t *testing.T) {
-	got := indexErrs(t, dialect.Whisker, "u[\"raw_query\"]")
+	got := indexErrs(t, "u[\"raw_query\"]")
 	if !strings.Contains(got, "write u.rawQuery") {
 		t.Errorf("errors %q, want write u.rawQuery", got)
 	}
-	for _, tt := range []struct {
-		d    *dialect.Dialect
-		head string
-		bind string
-		want string
-	}{
-		{dialect.Meow, meowIndexHead, "nyan x = ", "raw_query"},
-		{dialect.Whisker, whiskerIndexHead, "x := ", "rawQuery"},
-	} {
-		info, _ := goCheckIn(t, tt.d, tt.head+tt.bind+"u[\"raw_query\"]\n", indexGo)
-		if len(info.GoFieldIndexes) != 1 {
-			t.Fatalf("%v: GoFieldIndexes has %d entries, want 1", tt.d == dialect.Whisker, len(info.GoFieldIndexes))
-		}
-		for _, spelled := range info.GoFieldIndexes {
-			if spelled != tt.want {
-				t.Errorf("recorded %q, want %q", spelled, tt.want)
-			}
+	info, _ := goCheck(t, indexHead+"x := u[\"raw_query\"]\n", indexGo)
+	if len(info.GoFieldIndexes) != 1 {
+		t.Fatalf("GoFieldIndexes has %d entries, want 1", len(info.GoFieldIndexes))
+	}
+	for _, spelled := range info.GoFieldIndexes {
+		if spelled != "rawQuery" {
+			t.Errorf("recorded %q, want %q", spelled, "rawQuery")
 		}
 	}
 }
@@ -69,15 +51,13 @@ func TestIndexingAGoStructInWhiskerRecommendsCamelCaseAndRecordsIt(t *testing.T)
 // [43] An index that is not a literal, or names no field, is refused without
 // recommending anything, and records nothing.
 func TestIndexingAGoStructByAnythingElseIsRefusedWithoutAFix(t *testing.T) {
-	for _, d := range []*dialect.Dialect{dialect.Meow, dialect.Whisker} {
-		for _, expr := range []string{"u[k]", "u[\"nope\"]", "u[\"port\"]"} {
-			got := indexErrs(t, d, expr)
-			if !strings.Contains(got, "Go struct") || strings.Contains(got, "write") {
-				t.Errorf("%s: errors %q, want a refusal without a recommendation", expr, got)
-			}
+	for _, expr := range []string{"u[k]", "u[\"nope\"]", "u[\"port\"]"} {
+		got := indexErrs(t, expr)
+		if !strings.Contains(got, "Go struct") || strings.Contains(got, "write") {
+			t.Errorf("%s: errors %q, want a refusal without a recommendation", expr, got)
 		}
 	}
-	info, _ := goCheckIn(t, dialect.Meow, meowIndexHead+"nyan x = u[k]\n", indexGo)
+	info, _ := goCheck(t, indexHead+"x := u[k]\n", indexGo)
 	if len(info.GoFieldIndexes) != 0 {
 		t.Errorf("recorded %v for an index with no rewrite", info.GoFieldIndexes)
 	}
@@ -87,31 +67,26 @@ func TestIndexingAGoStructByAnythingElseIsRefusedWithoutAFix(t *testing.T) {
 // type go on being indexed.
 func TestIndexingWhatIsNotAGoStructStillWorks(t *testing.T) {
 	for _, expr := range []string{"v[\"name\"]", "v[k]", "{\"a\": 1}[\"a\"]"} {
-		if got := indexErrs(t, dialect.Meow, expr); got != "" {
+		if got := indexErrs(t, expr); got != "" {
 			t.Errorf("%s: %s", expr, got)
 		}
 	}
 	// Nothing is known of what a list holds, or a call of a Go function with no
 	// signature gives back.
-	_, errs := goCheck(t, "nab go \"net/url\"\nnyan d = [url.address()]\nnyan y = [1][0]\nnyan x = {\"a\": 1}[\"a\"]\n", nil)
+	_, errs := goCheck(t, "import go \"net/url\"\nd := [url.address()]\ny := [1][0]\nx := {\"a\": 1}[\"a\"]\n", nil)
 	if len(errs) > 0 {
 		t.Errorf("without Go packages: %s", messages(errs))
-	}
-	if got := indexErrs(t, dialect.Whisker, "v[\"name\"]"); got != "" {
-		t.Errorf("Whisker: %s", got)
 	}
 }
 
 // [41] Indexing a struct with a string literal is refused, and the error says
-// the field is read with a dot, spelled as the dialect spells it.
+// the field is read with a dot.
 func TestIndexingAGoStructByLiteralRecommendsTheDot(t *testing.T) {
-	got := indexErrs(t, dialect.Meow, "u[\"raw_query\"]")
-	for _, want := range []string{"url.URL is a Go struct", "write u.raw_query"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("errors %q, want %q", got, want)
-		}
+	got := indexErrs(t, "u[\"raw_query\"]")
+	if !strings.Contains(got, "url.URL is a Go struct") {
+		t.Errorf("errors %q, want %q", got, "url.URL is a Go struct")
 	}
-	if got := indexErrs(t, dialect.Meow, "u[\"host\"]"); !strings.Contains(got, "write u.host") {
+	if got := indexErrs(t, "u[\"host\"]"); !strings.Contains(got, "write u.host") {
 		t.Errorf("errors %q", got)
 	}
 }

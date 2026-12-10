@@ -4,34 +4,37 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
-func generate(t *testing.T, input string) string {
+// check parses Whisker source and type-checks it the way the compiler does:
+// the checker is what turns a Whisker builtin's name into the runtime's.
+func check(t *testing.T, input, filename string, opts ...checker.Option) (*ast.Program, *checker.TypeInfo) {
 	t.Helper()
-	l := lexer.New(input, "test.nyan")
-	p := parser.New(l.Tokens())
-	prog, errs := p.Parse()
+	prog, errs := whisker.Parse(input, filename)
 	if len(errs) > 0 {
 		for _, e := range errs {
 			t.Errorf("parse error: %s", e)
 		}
 		t.FailNow()
 	}
-	g := codegen.New()
-	code, err := g.Generate(prog)
-	if err != nil {
-		t.Fatal(err)
+	ti, checkErrs := checker.NewWithDialect(dialect.Whisker, opts...).Check(prog)
+	if len(checkErrs) > 0 {
+		for _, e := range checkErrs {
+			t.Errorf("checker error: %s", e)
+		}
+		t.FailNow()
 	}
-	return code
+	return prog, ti
 }
 
 func TestHelloWorld(t *testing.T) {
-	code := generate(t, `nyan name = "Nyantyu"
-nya(name)`)
+	code := generateTyped(t, `name := "Nyantyu"
+print(name)`)
 	if !strings.Contains(code, `meow.NewString("Nyantyu")`) {
 		t.Error("expected meow.NewString")
 	}
@@ -41,11 +44,11 @@ nya(name)`)
 }
 
 func TestFuncGen(t *testing.T) {
-	code := generate(t, `meow greet(who) {
+	code := generateTyped(t, `fn greet(who Dynamic) Dynamic {
   "Hello, " + who + "!"
 }
-nyan name = "Nyantyu"
-nya(greet(name))`)
+name := "Nyantyu"
+print(greet(name))`)
 	if !strings.Contains(code, "func greet(who meow.Value) meow.Value") {
 		t.Error("expected function declaration")
 	}
@@ -55,7 +58,7 @@ nya(greet(name))`)
 }
 
 func TestArithmetic(t *testing.T) {
-	code := generate(t, `nyan x = 1 + 2 * 3`)
+	code := generateTyped(t, `x := 1 + 2 * 3`)
 	if !strings.Contains(code, "meow.Add(") {
 		t.Error("expected meow.Add")
 	}
@@ -64,15 +67,15 @@ func TestArithmetic(t *testing.T) {
 	}
 }
 
-func TestFetchAndMemberCall(t *testing.T) {
-	code := generate(t, `nab "env"
-nyan content = env.hunt("HOME", "none")
-nya(content)`)
-	if !strings.Contains(code, `import meow_env "github.com/135yshr/whisker/runtime/env"`) {
-		t.Error("expected meow_env import")
+func TestImportGoAndMemberCall(t *testing.T) {
+	code := generateTyped(t, `import go "os"
+content := os.getenv("HOME")
+print(content)`)
+	if !strings.Contains(code, `import go_os "os"`) {
+		t.Error("expected go_os import")
 	}
-	if !strings.Contains(code, `meow_env.Hunt(meow.NewString("HOME"), meow.NewString("none"))`) {
-		t.Error("expected meow_env.Hunt call")
+	if !strings.Contains(code, `go_os.Getenv,`) {
+		t.Error("expected go_os.Getenv call")
 	}
 	if !strings.Contains(code, `meow.Nya(content)`) {
 		t.Error("expected meow.Nya")
@@ -80,66 +83,60 @@ nya(content)`)
 }
 
 func TestPipeToNya(t *testing.T) {
-	code := generate(t, `nyan lines = ["a", "b"]
-lines |=| lick(paw(line) { "=> " + line }) |=| nya()`)
+	code := generateTyped(t, `lines := ["a", "b"]
+lines |> map(fn(line) { "=> " + line }) |> print()`)
 	if !strings.Contains(code, "meow.Nya(meow.Lick(") {
 		t.Error("expected piped nya call")
 	}
 }
 
 func TestPipeToBareNya(t *testing.T) {
-	code := generate(t, `nyan lines = ["a", "b"]
-lines |=| lick(paw(line) { "=> " + line }) |=| nya`)
+	code := generateTyped(t, `lines := ["a", "b"]
+lines |> map(fn(line) { "=> " + line }) |> print`)
 	if !strings.Contains(code, "meow.Nya(meow.Lick(") {
 		t.Error("expected piped bare nya call")
 	}
 }
 
-func TestFetchClockAndNap(t *testing.T) {
-	code := generate(t, `nab "clock"
-clock.nap(10)`)
-	if !strings.Contains(code, `import meow_clock "github.com/135yshr/whisker/runtime/clock"`) {
-		t.Error("expected meow_clock import")
+func TestImportGoAndCallAsAStatement(t *testing.T) {
+	code := generateTyped(t, `import go "time"
+time.sleep(10)`)
+	if !strings.Contains(code, `import go_time "time"`) {
+		t.Error("expected go_time import")
 	}
-	if !strings.Contains(code, `meow_clock.Nap(meow.NewInt(10))`) {
-		t.Error("expected meow_clock.Nap call")
+	if !strings.Contains(code, `go_time.Sleep,`) {
+		t.Error("expected go_time.Sleep call")
 	}
 }
 
 func TestMapLitGen(t *testing.T) {
-	code := generate(t, `nyan opts = {"maxBodyBytes": 2097152}`)
+	code := generateTyped(t, `opts := {"maxBodyBytes": 2097152}`)
 	if !strings.Contains(code, `meow.NewMap(map[string]meow.Value{"maxBodyBytes": meow.NewInt(2097152)})`) {
 		t.Errorf("expected Map codegen, got:\n%s", code)
 	}
 }
 
 func TestEmptyMapLitGen(t *testing.T) {
-	code := generate(t, `nyan m = {}`)
+	code := generateTyped(t, `m := {}`)
 	if !strings.Contains(code, `meow.NewMap(map[string]meow.Value{})`) {
 		t.Errorf("expected empty Map codegen, got:\n%s", code)
 	}
 }
 
 func TestMapAsArgGen(t *testing.T) {
-	code := generate(t, `nab "env"
-nyan res = env.hunt("HOME", {"maxBodyBytes": 2097152})`)
-	if !strings.Contains(code, `meow_env.Hunt(meow.NewString("HOME"), meow.NewMap(map[string]meow.Value{"maxBodyBytes": meow.NewInt(2097152)}))`) {
+	code := generateTyped(t, `import go "os"
+res := os.getenv("HOME", {"maxBodyBytes": 2097152})`)
+	if !strings.Contains(code, `go_os.Getenv, meow.NewString("HOME"), meow.NewMap(map[string]meow.Value{"maxBodyBytes": meow.NewInt(2097152)}))`) {
 		t.Errorf("expected Map arg codegen, got:\n%s", code)
 	}
 }
 
 func generateTest(t *testing.T, input string) string {
 	t.Helper()
-	l := lexer.New(input, "test_file.nyan")
-	p := parser.New(l.Tokens())
-	prog, errs := p.Parse()
-	if len(errs) > 0 {
-		for _, e := range errs {
-			t.Errorf("parse error: %s", e)
-		}
-		t.FailNow()
-	}
+	prog, ti := check(t, input, "calc_test.wsk", checker.WithTestFile())
 	g := codegen.NewTest()
+	g.SetDialect(dialect.Whisker)
+	g.SetTypeInfo(ti)
 	code, err := g.GenerateTest(prog)
 	if err != nil {
 		t.Fatal(err)
@@ -148,28 +145,31 @@ func generateTest(t *testing.T, input string) string {
 }
 
 func TestGenerateTestMode(t *testing.T) {
-	code := generateTest(t, `meow test_add() {
-  nyan result = 1 + 2
-  expect(result, 3)
-}
+	code := generateTest(t, `testAdd := test("add", fn() {
+  result := 1 + 2
+  assertEq(result, 3)
+})
 
-meow test_bool() {
-  judge(yarn)
-}
+testBool := test("bool", fn() {
+  assert(true)
+})
 
-meow helper() {
+fn helper() Int {
   42
 }`)
 	if !strings.Contains(code, `import meow_testing "github.com/135yshr/whisker/runtime/testing"`) {
 		t.Error("expected meow_testing import")
 	}
-	if !strings.Contains(code, `meow_testing.Run(meow.NewString("test_add")`) {
-		t.Error("expected Run call for test_add")
+	if !strings.Contains(code, `meow_testing.NewTest(meow.NewString("add")`) {
+		t.Error("expected a test named add")
 	}
-	if !strings.Contains(code, `meow_testing.Run(meow.NewString("test_bool")`) {
-		t.Error("expected Run call for test_bool")
+	if !strings.Contains(code, `meow_testing.NewTest(meow.NewString("bool")`) {
+		t.Error("expected a test named bool")
 	}
-	if strings.Contains(code, `meow_testing.Run(meow.NewString("helper")`) {
+	if !strings.Contains(code, `meow_testing.RunTests(testAdd, testBool)`) {
+		t.Error("expected both tests to be run")
+	}
+	if strings.Contains(code, `NewString("helper")`) || strings.Contains(code, "RunTests(testAdd, testBool, helper") {
 		t.Error("helper should not be auto-run as test")
 	}
 	if !strings.Contains(code, `meow_testing.Report()`) {
@@ -184,8 +184,8 @@ meow helper() {
 }
 
 func TestGenerateImplicitReturn(t *testing.T) {
-	code := generate(t, `meow greet(who) {
-  nya(who)
+	code := generateTyped(t, `effect fn greet(who Dynamic) {
+  print(who)
 }`)
 	if !strings.Contains(code, "return meow.NewUnit()") {
 		t.Error("expected a unit return when the function declares no result")
@@ -193,7 +193,7 @@ func TestGenerateImplicitReturn(t *testing.T) {
 }
 
 func TestGenerateNoUnitReturnWhenTheBodyGivesAValue(t *testing.T) {
-	code := generate(t, `meow greet(who string) string {
+	code := generateTyped(t, `fn greet(who String) String {
   "Hello, " + who + "!"
 }`)
 	if strings.Count(code, "return ") != 1 {
@@ -202,19 +202,20 @@ func TestGenerateNoUnitReturnWhenTheBodyGivesAValue(t *testing.T) {
 }
 
 func TestGenerateTestRefuse(t *testing.T) {
-	code := generateTest(t, `meow test_falsy() {
-  refuse(hairball)
-}`)
+	code := generateTest(t, `testFalsy := test("falsy", fn() {
+  assertNot(false)
+})`)
 	if !strings.Contains(code, `meow_testing.Refuse(`) {
 		t.Error("expected Refuse call")
 	}
 }
 
 func TestIfElse(t *testing.T) {
-	code := generate(t, `sniff (x > 0) {
-  nya(x)
-} scratch {
-  nya(0)
+	code := generateTyped(t, `x := 1
+if x > 0 {
+  print(x)
+} else {
+  print(0)
 }`)
 	if !strings.Contains(code, "if meow.Cond(") {
 		t.Error("expected if statement")
@@ -226,16 +227,10 @@ func TestIfElse(t *testing.T) {
 
 func generateTestWithCoverage(t *testing.T, input, filename string) string {
 	t.Helper()
-	l := lexer.New(input, filename)
-	p := parser.New(l.Tokens())
-	prog, errs := p.Parse()
-	if len(errs) > 0 {
-		for _, e := range errs {
-			t.Errorf("parse error: %s", e)
-		}
-		t.FailNow()
-	}
+	prog, ti := check(t, input, filename, checker.WithTestFile())
 	g := codegen.NewTest()
+	g.SetDialect(dialect.Whisker)
+	g.SetTypeInfo(ti)
 	g.EnableCoverage(filename)
 	code, err := g.GenerateTest(prog)
 	if err != nil {
@@ -245,10 +240,10 @@ func generateTestWithCoverage(t *testing.T, input, filename string) string {
 }
 
 func TestCoverageImports(t *testing.T) {
-	code := generateTestWithCoverage(t, `meow test_add() {
-  nyan result = 1 + 2
-  expect(result, 3)
-}`, "basic_test.nyan")
+	code := generateTestWithCoverage(t, `testAdd := test("add", fn() {
+  result := 1 + 2
+  assertEq(result, 3)
+})`, "basic_test.wsk")
 	if !strings.Contains(code, `import meow_coverage "github.com/135yshr/whisker/runtime/coverage"`) {
 		t.Errorf("expected meow_coverage import, got:\n%s", code)
 	}
@@ -258,56 +253,56 @@ func TestCoverageImports(t *testing.T) {
 }
 
 func TestCoverageHitCalls(t *testing.T) {
-	code := generateTestWithCoverage(t, `meow test_add() {
-  nyan result = 1 + 2
-  expect(result, 3)
-}`, "basic_test.nyan")
+	code := generateTestWithCoverage(t, `testAdd := test("add", fn() {
+  result := 1 + 2
+  assertEq(result, 3)
+})`, "basic_test.wsk")
 	if !strings.Contains(code, "meow_coverage.Hit(0)") {
 		t.Errorf("expected Hit(0) call, got:\n%s", code)
 	}
-	if !strings.Contains(code, "meow_coverage.Hit(1)") {
-		t.Errorf("expected Hit(1) call, got:\n%s", code)
+	if !strings.Contains(code, "meow_coverage.Hit(2)") {
+		t.Errorf("expected Hit(2) call, got:\n%s", code)
 	}
 }
 
 func TestCoverageRegisterInInit(t *testing.T) {
-	code := generateTestWithCoverage(t, `meow test_add() {
-  nyan result = 1 + 2
-  expect(result, 3)
-}`, "basic_test.nyan")
+	code := generateTestWithCoverage(t, `testAdd := test("add", fn() {
+  result := 1 + 2
+  assertEq(result, 3)
+})`, "basic_test.wsk")
 	if !strings.Contains(code, "func init()") {
 		t.Errorf("expected init function, got:\n%s", code)
 	}
-	if !strings.Contains(code, `meow_coverage.Register("basic_test.nyan"`) {
+	if !strings.Contains(code, `meow_coverage.Register("basic_test.wsk"`) {
 		t.Errorf("expected Register call with filename, got:\n%s", code)
 	}
 }
 
 // A block is one block, not one character. Recorded as a character the block's
 // coverage entry — and that of any block ending in one — highlighted the word
-// `sniff` alone instead of the lines it stands for.
+// `if` alone instead of the lines it stands for.
 func TestCoverageSpansAConditionalBlock(t *testing.T) {
-	code := generateTestWithCoverage(t, `meow probe() {
-  sniff (yarn) {
-    nya("looking")
-    nya("again")
+	code := generateTestWithCoverage(t, `effect fn probe() {
+  if true {
+    print("looking")
+    print("again")
   }
 }
 
-meow test_probe() {
+testProbe := test("probe", fn() {
   probe()
-}`, "probe_test.nyan")
+})`, "probe_test.wsk")
 
-	if !strings.Contains(code, `meow_coverage.Register("probe_test.nyan", 2, 3, 5, 1, 1)`) {
-		t.Errorf("expected the sniff block to span lines 2 to 5, got:\n%s", code)
+	if !strings.Contains(code, `meow_coverage.Register("probe_test.wsk", 2, 3, 5, 1, 1)`) {
+		t.Errorf("expected the if block to span lines 2 to 5, got:\n%s", code)
 	}
 }
 
 func TestCoverageReportInMain(t *testing.T) {
-	code := generateTestWithCoverage(t, `meow test_add() {
-  nyan result = 1 + 2
-  expect(result, 3)
-}`, "basic_test.nyan")
+	code := generateTestWithCoverage(t, `testAdd := test("add", fn() {
+  result := 1 + 2
+  assertEq(result, 3)
+})`, "basic_test.wsk")
 	if !strings.Contains(code, "meow_coverage.Report(os.Stdout)") {
 		t.Errorf("expected coverage Report call, got:\n%s", code)
 	}
@@ -323,36 +318,36 @@ func TestCoverageReportInMain(t *testing.T) {
 }
 
 func TestCoverageDisabledByDefault(t *testing.T) {
-	code := generateTest(t, `meow test_add() {
-  nyan result = 1 + 2
-  expect(result, 3)
-}`)
+	code := generateTest(t, `testAdd := test("add", fn() {
+  result := 1 + 2
+  assertEq(result, 3)
+})`)
 	if strings.Contains(code, "meow_coverage") {
 		t.Error("coverage should not appear when not enabled")
 	}
 }
 
-func TestFetchWithAliasAndMemberCall(t *testing.T) {
-	code := generate(t, `nab "env" tag e
-nyan content = e.hunt("HOME", "none")
-nya(content)`)
-	if !strings.Contains(code, `import meow_env "github.com/135yshr/whisker/runtime/env"`) {
-		t.Error("expected meow_env import")
+func TestImportGoWithAliasAndMemberCall(t *testing.T) {
+	code := generateTyped(t, `import go e "os"
+content := e.getenv("HOME")
+print(content)`)
+	if !strings.Contains(code, `import go_e "os"`) {
+		t.Error("expected the os import under its alias")
 	}
-	if !strings.Contains(code, `meow_env.Hunt(meow.NewString("HOME"), meow.NewString("none"))`) {
-		t.Error("expected meow_env.Hunt call via alias")
+	if !strings.Contains(code, `go_e.Getenv, meow.NewString("HOME"))`) {
+		t.Error("expected go_e.Getenv call via alias")
 	}
 }
 
-func TestFetchWithAliasMemberExpr(t *testing.T) {
-	code := generate(t, `nab "clock" tag c
-nyan res = c.now()
-nya(res)`)
-	if !strings.Contains(code, `import meow_clock "github.com/135yshr/whisker/runtime/clock"`) {
-		t.Error("expected meow_clock import")
+func TestImportGoWithAliasMemberExpr(t *testing.T) {
+	code := generateTyped(t, `import go c "time"
+res := c.now()
+print(res)`)
+	if !strings.Contains(code, `import go_c "time"`) {
+		t.Error("expected the time import under its alias")
 	}
-	if !strings.Contains(code, `meow_clock.Now()`) {
-		t.Error("expected meow_clock.Now call via alias 'c'")
+	if !strings.Contains(code, `go_c.Now)`) {
+		t.Error("expected go_c.Now call via alias 'c'")
 	}
 }
 
@@ -361,24 +356,9 @@ nya(res)`)
 // path rather than the boxed one.
 func generateTyped(t *testing.T, input string) string {
 	t.Helper()
-	l := lexer.New(input, "test.nyan")
-	p := parser.New(l.Tokens())
-	prog, errs := p.Parse()
-	if len(errs) > 0 {
-		for _, e := range errs {
-			t.Errorf("parse error: %s", e)
-		}
-		t.FailNow()
-	}
-	c := checker.New()
-	ti, checkErrs := c.Check(prog)
-	if len(checkErrs) > 0 {
-		for _, e := range checkErrs {
-			t.Errorf("checker error: %s", e)
-		}
-		t.FailNow()
-	}
+	prog, ti := check(t, input, "test.wsk")
 	g := codegen.New()
+	g.SetDialect(dialect.Whisker)
 	g.SetTypeInfo(ti)
 	code, err := g.Generate(prog)
 	if err != nil {
@@ -391,16 +371,16 @@ func generateTyped(t *testing.T, input string) string {
 // check: the unboxing raises a Furball on its way out, so wrapping it again
 // would say the same thing twice.
 func TestTypedNativeCallStatementIsNotWrapped(t *testing.T) {
-	code := generateTyped(t, `meow doubled(xs litter) string {
+	code := generateTyped(t, `fn doubled(xs List) String {
   xs[0] + 1
 }
 
-meow caller(n int) int {
-  nyan _ = doubled(["oops"])
+fn caller(n Int) Int {
+  _ := doubled(["oops"])
   n
 }
 
-nya(caller(5))`)
+print(caller(5))`)
 	if !strings.Contains(code, "meow.AsString(doubled(") {
 		t.Errorf("expected the native result to be unboxed, got:\n%s", code)
 	}
@@ -413,8 +393,8 @@ nya(caller(5))`)
 // is a plain Go function of a fixed arity, which nothing taking a meow.Value
 // can be handed, so it is wrapped into the value it has to be.
 func TestABuiltinNamedRatherThanCalledIsWrapped(t *testing.T) {
-	code := generateTyped(t, `nyan f = upper
-nya(f("hi"))
+	code := generateTyped(t, `f := upper
+print(f("hi"))
 `)
 	if !strings.Contains(code, `meow.BuiltinFunc("upper", 1,`) {
 		t.Errorf("expected upper to be wrapped as a value, got:\n%s", code)
@@ -424,7 +404,7 @@ nya(f("hi"))
 // Calling one is unchanged: the wrapper is for the value position only, and a
 // call still goes straight to the runtime function.
 func TestACalledBuiltinIsNotWrapped(t *testing.T) {
-	code := generateTyped(t, `nya(upper("hi"))`)
+	code := generateTyped(t, `print(upper("hi"))`)
 	if !strings.Contains(code, `meow.Upper(`) {
 		t.Errorf("expected a direct call, got:\n%s", code)
 	}
@@ -435,11 +415,11 @@ func TestACalledBuiltinIsNotWrapped(t *testing.T) {
 
 // A name a binding took over is the binding's, as it already was.
 func TestABindingKeepsItsNameFromABuiltinInCodegen(t *testing.T) {
-	code := generateTyped(t, `meow shadowed() litter {
-  nyan upper = paw(s) { s + "!" }
-  lick(["a"], upper)
+	code := generateTyped(t, `fn shadowed() List {
+  upper := fn(s) { s + "!" }
+  map(["a"], upper)
 }
-nya(shadowed())
+print(shadowed())
 `)
 	if strings.Contains(code, `meow.BuiltinFunc("upper"`) {
 		t.Errorf("expected the binding to keep the name, got:\n%s", code)
@@ -473,7 +453,7 @@ func TestEveryAcceptedBuiltinCanBeNamedAsAValue(t *testing.T) {
 // `_` is written to Go as the blank identifier, so it can be repeated in one
 // scope and declares nothing.
 func TestDiscardIsTheBlankIdentifier(t *testing.T) {
-	code := generate(t, "nyan _ = 1 + 2\nnyan _ = 3 + 4\n")
+	code := generateTyped(t, "_ := 1 + 2\n_ := 3 + 4\n")
 	if strings.Count(code, "_ = meow.Add(") != 2 {
 		t.Errorf("expected two blank assignments, got:\n%s", code)
 	}

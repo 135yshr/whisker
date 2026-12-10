@@ -8,18 +8,6 @@ import (
 	"github.com/135yshr/whisker/pkg/verify"
 )
 
-// (In meow, which keeps snake_case names.) A parameter called x_1 and a local called x must not become the same symbol.
-func TestSymbolsAreUniqueAcrossParametersAndLocals(t *testing.T) {
-	v, err := translate(t, "meow f(x_1 int) int\n  vow prey == x_1\n{\n  nyan x = x_1\n  x\n}\n", "f")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := script(v)
-	if strings.Count(s, "(declare-const x_1 ") != 1 || strings.Contains(s, "(define-fun x_1 ") {
-		t.Errorf("x_1 is declared twice:\n%s", s)
-	}
-}
-
 // Contracts that call each other cannot be read to the end.
 func TestContractsThatCallEachOtherAreRefused(t *testing.T) {
 	_, err := translate(t, `fn a(n Int) Int

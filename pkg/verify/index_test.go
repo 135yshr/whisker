@@ -21,7 +21,6 @@ func indexObligations(v *verify.Verification) (n int) {
 func TestIndexingAListIsTranslatedAndProved(t *testing.T) {
 	for _, src := range []string{
 		"fn first(xs List[Int]) Int\n  requires len(xs) > 0\n  ensures result == result\n{\n  xs[0]\n}\n",
-		"meow first(xs litter[int]) int\n  beg len(xs) > 0\n  vow prey == prey\n{\n  xs[0]\n}\n",
 	} {
 		v := mustTranslate(t, src, "first")
 		wantScript(t, v, "define-fun-rec nth_")

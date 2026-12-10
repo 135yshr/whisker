@@ -37,7 +37,7 @@ func captureStderr(t *testing.T, f func()) string {
 	return <-done
 }
 
-// [1b] Every Go command `meow fmt` starts (go get, go mod tidy, go list) is
+// [1b] Every Go command `whisker fmt` starts (go get, go mod tidy, go list) is
 // given the offline environment, and what they write to stderr stays off the
 // screen. A fake go on the PATH records what it was started with.
 func TestFmtStartsGoCommandsOfflineAndQuietly(t *testing.T) {
@@ -54,9 +54,9 @@ func TestFmtStartsGoCommandsOfflineAndQuietly(t *testing.T) {
 	t.Setenv("GOFLAGS", "-modcacherw")
 	t.Setenv("GOPROXY", "https://proxy.example")
 
-	src := "nab go \"example.invalid/x@v1.0.0\" tag x\nnyan u = x.make()\nnya(u[\"a\"])\n"
+	src := "import go x \"example.invalid/x@v1.0.0\"\nu := x.make()\nprint(u[\"a\"])\n"
 	stderr := captureStderr(t, func() {
-		if got := RewriteGoFieldIndexes(src, "t.nyan", dialect.Meow); got != src {
+		if got := RewriteGoFieldIndexes(src, "t.wsk", dialect.Whisker); got != src {
 			t.Errorf("source changed: %q", got)
 		}
 	})
@@ -89,13 +89,13 @@ func TestFmtOfUnresolvableModuleIsQuietAndUnchanged(t *testing.T) {
 	t.Setenv("GOMODCACHE", t.TempDir())
 	t.Setenv("GOFLAGS", "-modcacherw")
 	for name, src := range map[string]string{
-		"unpinned": "nab go \"example.com/shape\"\nnyan p = shape.origin()\nnya(p[\"x\"])\n",
-		"pinned":   "nab go \"example.com/shape@v1.0.0\"\nnyan p = shape.origin()\nnya(p[\"x\"])\n",
+		"unpinned": "import go \"example.com/shape\"\np := shape.origin()\nprint(p[\"x\"])\n",
+		"pinned":   "import go \"example.com/shape@v1.0.0\"\np := shape.origin()\nprint(p[\"x\"])\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got string
 			stderr := captureStderr(t, func() {
-				got = RewriteGoFieldIndexes(src, "t.nyan", dialect.Meow)
+				got = RewriteGoFieldIndexes(src, "t.wsk", dialect.Whisker)
 			})
 			if got != src {
 				t.Errorf("got %q, want the source as it came", got)
@@ -129,9 +129,9 @@ func TestFmtRewritesFromModuleCacheWithoutNetwork(t *testing.T) {
 	// The proxy is gone: only the cache is left.
 	t.Setenv("GOPROXY", "https://proxy.invalid")
 
-	src := "nab go \"example.com/shape@v1.0.0\"\nnyan p = shape.origin()\nnya(p[\"x\"])\n"
-	want := "nab go \"example.com/shape@v1.0.0\"\nnyan p = shape.origin()\nnya(p.x)\n"
-	if got := RewriteGoFieldIndexes(src, "t.nyan", dialect.Meow); got != want {
+	src := "import go \"example.com/shape@v1.0.0\"\np := shape.origin()\nprint(p[\"x\"])\n"
+	want := "import go \"example.com/shape@v1.0.0\"\np := shape.origin()\nprint(p.x)\n"
+	if got := RewriteGoFieldIndexes(src, "t.wsk", dialect.Whisker); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

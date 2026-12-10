@@ -19,13 +19,13 @@ func lines(r *leanexport.Result) []string {
 }
 
 func TestAFunctionThatIsNotPureIsSkipped(t *testing.T) {
-	r := export(t, `meow abs(x int) int
-  vow prey >= 0
+	r := export(t, `fn abs(x Int) Int
+  ensures result >= 0
 {
-  sniff (x < 0) { 0 - x } scratch { x }
+  if x < 0 { 0 - x } else { x }
 }
-pounce meow impure(x int) int {
-  nya(x)
+effect fn impure(x Int) Int {
+  print(x)
   x
 }
 `, leanexport.Options{})
@@ -38,13 +38,13 @@ pounce meow impure(x int) int {
 }
 
 func TestSkippedComeInTheOrderOfTheFile(t *testing.T) {
-	r := export(t, `pounce meow first(x int) int { x }
-meow loopy(n int) int {
-  nyan t = voice(n)
+	r := export(t, `effect fn first(x Int) Int { x }
+fn loopy(n Int) Int {
+  t := toString(n)
   n
 }
-meow ok(x int) int { x }
-pounce meow last(x int) int { x }
+fn ok(x Int) Int { x }
+effect fn last(x Int) Int { x }
 `, leanexport.Options{})
 	got := lines(r)
 	if len(got) != 3 || got[0] != "first (has side effects)" || !strings.HasPrefix(got[1], "loopy (") ||

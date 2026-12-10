@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // playgroundDepthLimit is the limit the playground sets (cmd/playground).
@@ -17,13 +18,14 @@ const playgroundDepthLimit = 10_000
 func runWithDepthLimit(t *testing.T, source string, limit int) (string, error) {
 	t.Helper()
 	prog := parseForTest(t, source)
-	ti, checkErrs := checker.New().Check(prog)
+	ti, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
 	if len(checkErrs) > 0 {
 		t.Fatalf("checker errors: %v", checkErrs)
 	}
 	var buf bytes.Buffer
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
+	interp.SetDialect(dialect.Whisker)
 	interp.SetDepthLimit(limit)
 	interp.SetStepLimit(100_000_000)
 	err := interp.RunSafe(prog)
@@ -35,11 +37,11 @@ func runWithDepthLimit(t *testing.T, source string, limit int) (string, error) {
 // stacks that many evalExpr frames besides its own. The calls alone are under
 // the limit; the frames together are not.
 func nestedRecursion(levels, calls int) string {
-	return "meow down(n int) int {\n" +
-		"  sniff (n == 0) { 0 } scratch { " +
+	return "fn down(n Int) Int {\n" +
+		"  if n == 0 { 0 } else { " +
 		"1 + " + strings.Repeat("- ", levels) + "down(n - 1)" +
 		" }\n}\n" +
-		"nya(down(" + strconv.Itoa(calls) + "))\n"
+		"print(down(" + strconv.Itoa(calls) + "))\n"
 }
 
 // A call inside deeply nested expressions is a defect, as a runaway recursion
@@ -58,7 +60,7 @@ func TestDeeplyNestedExpressionsInARecursionAreADefect(t *testing.T) {
 // The default limit is the playground's, so the guarantee holds wherever the
 // interpreter is used: with no SetDepthLimit, the program of #321 is a defect.
 func TestDefaultLimitStopsDeeplyNestedRecursion(t *testing.T) {
-	out, err := runMeowErr(t, nestedRecursion(900, 5_000_000))
+	out, err := runErr(t, nestedRecursion(900, 5_000_000))
 	if out != "" {
 		t.Errorf("printed %q", out)
 	}
@@ -70,32 +72,32 @@ func TestDefaultLimitStopsDeeplyNestedRecursion(t *testing.T) {
 // A recursion deeper than the limit is a defect the program cannot catch, not
 // Go's fatal stack overflow, which takes the whole process (2-D10). Every form
 // a body's value can take is tried, since each nests a different amount of Go
-// stack per Meow call.
+// stack per call.
 func TestRunawayRecursionIsADefect(t *testing.T) {
 	tests := []struct {
 		name string
 		src  string
 	}{
-		{"if else value", `meow down(n int) int {
-  sniff (n == 0) { 0 } scratch { 1 + down(n - 1) }
+		{"if else value", `fn down(n Int) Int {
+  if n == 0 { 0 } else { 1 + down(n - 1) }
 }
 `},
-		{"peek arm", `meow down(n int) int {
-  peek(n) {
+		{"match arm", `fn down(n Int) Int {
+  match n {
     0 => 0
     _ => 1 + down(n - 1)
   }
 }
 `},
-		{"block lambda", `nyan down = paw(n) {
-  nyan m = n
-  sniff (m == 0) { 0 } scratch { 1 + down(m - 1) }
+		{"block lambda", `down := fn(n) {
+  m := n
+  if m == 0 { 0 } else { 1 + down(m - 1) }
 }
 `},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out, err := runMeowErr(t, tt.src+"nya(down(1000))\nnya(down(5000000))\n")
+			out, err := runErr(t, tt.src+"print(down(1000))\nprint(down(5000000))\n")
 			if out != "1000\n" {
 				t.Errorf("printed %q", out)
 			}
@@ -114,30 +116,30 @@ func TestOrdinaryDeepRecursionIsNotCutShort(t *testing.T) {
 		name string
 		src  string
 	}{
-		{"if else value", `meow down(n int) int {
-  sniff (n == 0) { 0 } scratch { 1 + down(n - 1) }
+		{"if else value", `fn down(n Int) Int {
+  if n == 0 { 0 } else { 1 + down(n - 1) }
 }
 `},
-		{"peek arm", `meow down(n int) int {
-  peek(n) {
+		{"match arm", `fn down(n Int) Int {
+  match n {
     0 => 0
     _ => 1 + down(n - 1)
   }
 }
 `},
-		{"three levels around the call", `meow down(n int) int {
-  sniff (n == 0) { 0 } scratch { 1 + (down(n - 1) * 1) }
+		{"three levels around the call", `fn down(n Int) Int {
+  if n == 0 { 0 } else { 1 + (down(n - 1) * 1) }
 }
 `},
-		{"block lambda", `nyan down = paw(n) {
-  nyan m = n
-  sniff (m == 0) { 0 } scratch { 1 + down(m - 1) }
+		{"block lambda", `down := fn(n) {
+  m := n
+  if m == 0 { 0 } else { 1 + down(m - 1) }
 }
 `},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out, err := runWithDepthLimit(t, tt.src+"nya(down(9000))\n", playgroundDepthLimit)
+			out, err := runWithDepthLimit(t, tt.src+"print(down(9000))\n", playgroundDepthLimit)
 			if err != nil {
 				t.Fatalf("err = %v", err)
 			}
@@ -151,10 +153,10 @@ func TestOrdinaryDeepRecursionIsNotCutShort(t *testing.T) {
 // A function's call of itself as the last thing it does takes no depth, so it
 // goes on as long as it must, however low the limit.
 func TestSelfTailCallsAreNotCounted(t *testing.T) {
-	src := `meow count(n int, acc int) int {
-  sniff (n == 0) { acc } scratch { count(n - 1, acc + 1) }
+	src := `fn count(n Int, acc Int) Int {
+  if n == 0 { acc } else { count(n - 1, acc + 1) }
 }
-nya(count(1000000, 0))
+print(count(1000000, 0))
 `
 	out, err := runWithDepthLimit(t, src, playgroundDepthLimit)
 	if err != nil {
@@ -169,20 +171,22 @@ nya(count(1000000, 0))
 // of the same interpreter must not start with their weight.
 func TestDepthStartsAtZeroEachRun(t *testing.T) {
 	prog := parseForTest(t, nestedRecursion(900, 9000))
-	ti, errs := checker.New().Check(prog)
+	ti, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
 	if len(errs) > 0 {
 		t.Fatalf("checker errors: %v", errs)
 	}
 	var buf bytes.Buffer
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
+	interp.SetDialect(dialect.Whisker)
 	interp.SetDepthLimit(playgroundDepthLimit)
 	if err := interp.RunSafe(prog); err == nil {
 		t.Fatal("the first run did not fail")
 	}
-	again := parseForTest(t, "meow f(n int) int { n + 1 }\nnya(f(1))\n")
-	ti2, _ := checker.New().Check(again)
+	again := parseForTest(t, "fn f(n Int) Int { n + 1 }\nprint(f(1))\n")
+	ti2, _ := checker.NewWithDialect(dialect.Whisker).Check(again)
 	interp.SetTypeInfo(ti2)
+	interp.SetDialect(dialect.Whisker)
 	if err := interp.RunSafe(again); err != nil {
 		t.Fatalf("the second run: %v", err)
 	}

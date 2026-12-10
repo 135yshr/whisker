@@ -5,19 +5,19 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/desugar"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/prelude"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
-// rewritten parses meow source and runs the pass over it.
+// rewritten parses Whisker source and runs the pass over it.
 func rewritten(t *testing.T, src string) *ast.Program {
 	t.Helper()
-	prog, errs := parser.New(lexer.New(src, "t.nyan").Tokens()).Parse()
+	prog, errs := whisker.Parse(src, "t.wsk")
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v\n%s", errs, src)
 	}
-	desugar.Program(prog, nil)
+	desugar.Program(prog, dialect.Whisker)
 	return prog
 }
 
@@ -81,12 +81,12 @@ func lastExpr(t *testing.T, stmts []ast.Stmt) ast.Expr {
 	return es.Expr
 }
 
-const issue = `meow half(n int) landing[int, string] {
-  sniff (n % 2 == 0) { landed(n / 2) } scratch { tumbled("odd") }
+const issue = `fn half(n Int) Result[Int, String] {
+  if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
 }
-meow f(n int) landing[int, string] {
-  nyan k = sniff (n > 0) { half(n)? } scratch { 0 }
-  landed(k + 1)
+fn f(n Int) Result[Int, String] {
+  k := if n > 0 { half(n)? } else { 0 }
+  Ok(k + 1)
 }
 `
 
@@ -123,11 +123,11 @@ func TestAnIfWithATryInABranchBecomesAResultThatIsBound(t *testing.T) {
 	}
 }
 
-const helpers = `meow half(n int) landing[int, string] {
-  sniff (n % 2 == 0) { landed(n / 2) } scratch { tumbled("odd") }
+const helpers = `fn half(n Int) Result[Int, String] {
+  if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
 }
-meow check(n int) landing[int, string] {
-  sniff (n > 0) { landed(n) } scratch { tumbled("neg") }
+fn check(n Int) Result[Int, String] {
+  if n > 0 { Ok(n) } else { Err("neg") }
 }
 `
 
@@ -160,9 +160,9 @@ func unitOk(e ast.Expr) bool {
 }
 
 func TestATryOnlyInTheElseBranchWrapsTheThenBranchToo(t *testing.T) {
-	src := helpers + `meow f(n int) landing[int, string] {
-  nyan k = sniff (n > 0) { 7 } scratch { half(n)? }
-  landed(k + 1)
+	src := helpers + `fn f(n Int) Result[Int, String] {
+  k := if n > 0 { 7 } else { half(n)? }
+  Ok(k + 1)
 }
 `
 	f := fn(t, rewritten(t, src), "f")
@@ -184,9 +184,9 @@ func TestATryOnlyInTheElseBranchWrapsTheThenBranchToo(t *testing.T) {
 }
 
 func TestAnIfStatementWithATryAndNoElseGetsAnElseAndGivesUnit(t *testing.T) {
-	src := helpers + `meow f(n int) landing[int, string] {
-  sniff (n > 0) { check(n)? }
-  landed(n)
+	src := helpers + `fn f(n Int) Result[Int, String] {
+  if n > 0 { check(n)? }
+  Ok(n)
 }
 `
 	f := fn(t, rewritten(t, src), "f")
@@ -225,16 +225,16 @@ func armValue(t *testing.T, arm ast.MatchArm) ast.Expr {
 }
 
 func TestEveryArmOfAMatchWithATryIsWrapped(t *testing.T) {
-	src := helpers + `meow f(n int) landing[int, string] {
-  nyan k = peek(n) {
+	src := helpers + `fn f(n Int) Result[Int, String] {
+  k := match n {
     0 => 1,
     1 => half(n)?,
     _ => {
-      nyan z = n + 1
+      z := n + 1
       z
     }
   }
-  landed(k + 1)
+  Ok(k + 1)
 }
 `
 	f := fn(t, rewritten(t, src), "f")
@@ -260,12 +260,12 @@ func TestEveryArmOfAMatchWithATryIsWrapped(t *testing.T) {
 }
 
 func TestAMatchThatIsNotLastIsWrappedToo(t *testing.T) {
-	src := helpers + `meow f(n int) landing[int, string] {
-  peek(n) {
+	src := helpers + `fn f(n Int) Result[Int, String] {
+  match n {
     0 => (),
-    _ => nya(check(n)?)
+    _ => print(check(n)?)
   }
-  landed(n)
+  Ok(n)
 }
 `
 	f := fn(t, rewritten(t, src), "f")
@@ -278,9 +278,9 @@ func TestAMatchThatIsNotLastIsWrappedToo(t *testing.T) {
 }
 
 func TestTwoTriesInABranchNestAndBindOnlyTheRestOfTheBranch(t *testing.T) {
-	src := helpers + `meow f(n int) landing[int, string] {
-  nyan k = sniff (n > 0) { half(n)? + check(n)? } scratch { 0 }
-  landed(k + 1)
+	src := helpers + `fn f(n Int) Result[Int, String] {
+  k := if n > 0 { half(n)? + check(n)? } else { 0 }
+  Ok(k + 1)
 }
 `
 	f := fn(t, rewritten(t, src), "f")
@@ -306,11 +306,11 @@ func TestTwoTriesInABranchNestAndBindOnlyTheRestOfTheBranch(t *testing.T) {
 }
 
 func TestNestedIfsAreRewrittenInsideOut(t *testing.T) {
-	src := helpers + `meow f(n int) landing[int, string] {
-  nyan k = sniff (n > 0) {
-    sniff (n > 5) { half(n)? } scratch { 1 }
-  } scratch { 0 }
-  landed(k + 1)
+	src := helpers + `fn f(n Int) Result[Int, String] {
+  k := if n > 0 {
+    if n > 5 { half(n)? } else { 1 }
+  } else { 0 }
+  Ok(k + 1)
 }
 `
 	f := fn(t, rewritten(t, src), "f")
@@ -338,10 +338,10 @@ func TestNestedIfsAreRewrittenInsideOut(t *testing.T) {
 }
 
 func TestAnInfixTryInABranchMakesTheErrOfTheMappedError(t *testing.T) {
-	src := helpers + `meow wrap(e string) string { e }
-meow f(n int) landing[int, string] {
-  nyan k = sniff (n > 0) { half(n) ? wrap } scratch { 0 }
-  landed(k + 1)
+	src := helpers + `fn wrap(e String) String { e }
+fn f(n Int) Result[Int, String] {
+  k := if n > 0 { half(n) ? wrap } else { 0 }
+  Ok(k + 1)
 }
 `
 	f := fn(t, rewritten(t, src), "f")
@@ -367,49 +367,53 @@ func TestTheRewriteIsIdempotent(t *testing.T) {
 	prog := rewritten(t, issue)
 	count := func() int { return len(matches(fn(t, prog, "f"))) }
 	n := count()
-	desugar.Program(prog, nil)
-	if got := count(); got != n || len(tries(prog)) != 0 {
-		t.Errorf("a second pass left %d matches of a ? (was %d) and %d ?", got, n, len(tries(prog)))
+	// A pass given no dialect, which reads the default test prefixes, leaves
+	// a rewritten program as it is too.
+	for _, d := range []*dialect.Dialect{dialect.Whisker, nil} {
+		desugar.Program(prog, d)
+		if got := count(); got != n || len(tries(prog)) != 0 {
+			t.Errorf("a second pass left %d matches of a ? (was %d) and %d ?", got, n, len(tries(prog)))
+		}
 	}
 }
 
 // What is left a TryExpr is refused by the checker.
 func TestATryThatMayNotRunOrStatesAFactIsNotWrapped(t *testing.T) {
 	for name, src := range map[string]string{
-		"right of &&": helpers + `meow f(n int) landing[bool, string] {
-  nyan k = (n > 0) && sniff (n > 1) { check(n)? > 0 } scratch { yarn }
-  landed(k)
+		"right of &&": helpers + `fn f(n Int) Result[Bool, String] {
+  k := (n > 0) && if n > 1 { check(n)? > 0 } else { true }
+  Ok(k)
 }
 `,
-		"right of ||": helpers + `meow f(n int) landing[bool, string] {
-  nyan k = (n > 0) || sniff (n > 1) { check(n)? > 0 } scratch { yarn }
-  landed(k)
+		"right of ||": helpers + `fn f(n Int) Result[Bool, String] {
+  k := (n > 0) || if n > 1 { check(n)? > 0 } else { true }
+  Ok(k)
 }
 `,
-		"guard": helpers + `meow f(n int) landing[int, string] {
-  peek(n) {
-    x sniff (check(x)? > 0) => landed(1),
-    _ => landed(2)
+		"guard": helpers + `fn f(n Int) Result[Int, String] {
+  match n {
+    x if check(x)? > 0 => Ok(1),
+    _ => Ok(2)
   }
 }
 `,
-		"requires": helpers + `meow f(n int) landing[int, string]
-  beg check(n)? > 0 {
-  landed(n)
+		"requires": helpers + `fn f(n Int) Result[Int, String]
+  requires check(n)? > 0 {
+  Ok(n)
 }
 `,
-		"ensures": helpers + `meow f(n int) landing[int, string]
-  vow check(n)? > 0 {
-  landed(n)
+		"ensures": helpers + `fn f(n Int) Result[Int, String]
+  ensures check(n)? > 0 {
+  Ok(n)
 }
 `,
 	} {
-		prog, errs := parser.New(lexer.New(src, "t.nyan").Tokens()).Parse()
+		prog, errs := whisker.Parse(src, "t.wsk")
 		if len(errs) > 0 {
 			t.Errorf("%s: parse: %v", name, errs)
 			continue
 		}
-		desugar.Program(prog, nil)
+		desugar.Program(prog, dialect.Whisker)
 		f := fn(t, prog, "f")
 		left := len(tries(f))
 		for _, c := range append(append([]ast.Expr{}, f.Requires...), f.Ensures...) {
@@ -423,10 +427,10 @@ func TestATryThatMayNotRunOrStatesAFactIsNotWrapped(t *testing.T) {
 
 // At the top level and in a test there is no function to return from.
 func TestATryAtTheTopLevelAndInATestExitsInPlace(t *testing.T) {
-	src := helpers + `nyan top = sniff (yarn) { check(1)? } scratch { 0 }
-meow test_one() {
-  nyan k = sniff (yarn) { check(1)? } scratch { 0 }
-  nya(k)
+	src := helpers + `top := if true { check(1)? } else { 0 }
+fn testOne() {
+  k := if true { check(1)? } else { 0 }
+  print(k)
 }
 `
 	prog := rewritten(t, src)
@@ -457,12 +461,12 @@ meow test_one() {
 }
 
 func TestAStatementIfBranchThatEndsInAnotherStatementGivesUnit(t *testing.T) {
-	src := helpers + `meow f(n int) landing[int, string] {
-  sniff (n > 0) {
+	src := helpers + `fn f(n Int) Result[Int, String] {
+  if n > 0 {
     check(n)?
-    nyan z = 1
+    z := 1
   }
-  landed(n)
+  Ok(n)
 }
 `
 	f := fn(t, rewritten(t, src), "f")

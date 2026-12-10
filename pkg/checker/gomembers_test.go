@@ -3,30 +3,18 @@ package checker_test
 import (
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
-// Starts Green: the spellings the checker suggests are accepted, and meow's
-// own are not held to Whisker's rule.
+// Starts Green: the spellings the checker suggests are accepted.
 func TestGoMemberSpellingsTheCheckerAccepts(t *testing.T) {
-	whisker := []string{
+	spellings := []string{
 		"import go \"time\"\n\nx := time.rfc3339\n",
 		"import go \"encoding/json\"\n\nx := json.htmlEscape\n",
 		"import go \"time\"\n\nx := time.rFC3339\n",
 	}
-	for _, src := range whisker {
-		if got := effectErrs(t, dialect.Whisker, src); got != "" {
-			t.Errorf("Whisker %q: unexpected errors %q", src, got)
-		}
-	}
-	meow := []string{
-		"nab go \"time\"\nnyan x = time.RFC3339\n",
-		"nab go \"time\"\nnyan x = time.rfc3339\n",
-	}
-	for _, src := range meow {
-		if got := effectErrs(t, dialect.Meow, src); got != "" {
-			t.Errorf("meow %q: unexpected errors %q", src, got)
+	for _, src := range spellings {
+		if got := effectErrs(t, src); got != "" {
+			t.Errorf("%q: unexpected errors %q", src, got)
 		}
 	}
 }
@@ -47,7 +35,7 @@ func TestWhiskerRefusesACapitalisedGoMemberAndSuggestsTheLowercaseSpelling(t *te
 		t.Run(tt.member, func(t *testing.T) {
 			name := tt.pkg[strings.LastIndex(tt.pkg, "/")+1:]
 			src := "import go \"" + tt.pkg + "\"\n\nx := " + name + "." + tt.member + "\n"
-			got := effectErrs(t, dialect.Whisker, src)
+			got := effectErrs(t, src)
 			if !strings.Contains(got, tt.want) {
 				t.Errorf("errors %q, want %q", got, tt.want)
 			}

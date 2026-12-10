@@ -3,50 +3,37 @@ package compiler_test
 import (
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
-// A broken beg / requires is reported at the call that broke it where both
-// backends can know the call, and at the statement it is in where they cannot
-// (#240). The two backends must say the same thing in every shape of call, so
-// each shape here is run both ways and held to the same report.
+// A broken requires is reported at the call that broke it where both backends
+// can know the call, and at the statement it is in where they cannot (#240).
+// The two backends must say the same thing in every shape of call, so each
+// shape here is run both ways and held to the same report.
 
 const (
-	posClampMeow = "meow clamp(x int, lo int, hi int) int\n  beg lo <= hi\n{\n  x\n}\n"
-	posZeroMeow  = "meow zero() int\n  beg 1 > 2\n{\n  1\n}\n"
-	posOneMeow   = "meow pos(x int) int\n  beg x > 0\n{\n  x\n}\n"
-
-	posClampWsk = "fn clamp(x Int, lo Int, hi Int) Int\n  requires lo <= hi\n{\n  x\n}\n"
-	posZeroWsk  = "fn zero() Int\n  requires 1 > 2\n{\n  1\n}\n"
-	posOneWsk   = "fn pos(x Int) Int\n  requires x > 0\n{\n  x\n}\n"
+	posClamp = "fn clamp(x Int, lo Int, hi Int) Int\n  requires lo <= hi\n{\n  x\n}\n"
+	posZero  = "fn zero() Int\n  requires 1 > 2\n{\n  1\n}\n"
+	posOne   = "fn pos(x Int) Int\n  requires x > 0\n{\n  x\n}\n"
 )
 
 func TestACallsPositionIsTheSameInBothBackends(t *testing.T) {
 	tests := []struct {
 		name string
-		d    *dialect.Dialect
 		src  string
 		pos  string
 	}{
-		{"meow direct call", dialect.Meow, posClampMeow + "nya(\"x\", clamp(1, 5, 2))\n", "6:10"},
-		{"meow zero arguments", dialect.Meow, posZeroMeow + "nya(\"x\", zero())\n", "6:10"},
-		{"meow pipe into a call", dialect.Meow, posClampMeow + "nya(1 |=| clamp(5, 2))\n", "6:11"},
-		{"meow pipe into a name", dialect.Meow, posOneMeow + "nya(1 + (0 - 1 |=| pos))\n", "6:20"},
-		{"meow partial application", dialect.Meow, posClampMeow + "nya(\"x\", lick([2], clamp(1, 5)))\n", "6:1"},
-		{"meow a function value", dialect.Meow, posClampMeow + "nyan g = clamp\nnya(\"x\", g(1, 5, 2))\n", "7:1"},
-		{"whisker direct call", dialect.Whisker, posClampWsk + "print(\"x\", clamp(1, 5, 2))\n", "6:12"},
-		{"whisker zero arguments", dialect.Whisker, posZeroWsk + "print(\"x\", zero())\n", "6:12"},
-		{"whisker pipe into a call", dialect.Whisker, posClampWsk + "print(1 |> clamp(5, 2))\n", "6:12"},
-		{"whisker pipe into a name", dialect.Whisker, posOneWsk + "print(1 + (0 - 1 |> pos))\n", "6:21"},
-		{"whisker partial application", dialect.Whisker, posClampWsk + "print(\"x\", map([2], clamp(1, 5)))\n", "6:1"},
-		{"whisker a function value", dialect.Whisker, posClampWsk + "g := clamp\nprint(\"x\", g(1, 5, 2))\n", "7:1"},
+		{"direct call", posClamp + "print(\"x\", clamp(1, 5, 2))\n", "6:12"},
+		{"zero arguments", posZero + "print(\"x\", zero())\n", "6:12"},
+		{"pipe into a call", posClamp + "print(1 |> clamp(5, 2))\n", "6:12"},
+		{"pipe into a name", posOne + "print(1 + (0 - 1 |> pos))\n", "6:21"},
+		{"partial application", posClamp + "print(\"x\", map([2], clamp(1, 5)))\n", "6:1"},
+		{"a function value", posClamp + "g := clamp\nprint(\"x\", g(1, 5, 2))\n", "7:1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			bin := runBinary(t, tt.d, tt.src)
-			interp := runInterp(t, tt.d, tt.src)
-			want := "prog" + tt.d.Ext + ":" + tt.pos + ":"
+			bin := runBinary(t, tt.src)
+			interp := runInterp(t, tt.src)
+			want := progFile + ":" + tt.pos + ":"
 			for name, got := range map[string]defectOutcome{"compiled": bin, "interpreted": interp} {
 				if got.status != 3 || !strings.HasPrefix(got.stderr, want) {
 					t.Errorf("%s: status %d, stderr %q, want it to start with %q", name, got.status, got.stderr, want)
@@ -59,24 +46,22 @@ func TestACallsPositionIsTheSameInBothBackends(t *testing.T) {
 	}
 }
 
-// A violation that betray took does not leave the program pointing inside the
-// function that broke its contract: a failure after it is reported where it
-// happened.
+// A violation that assertViolates took does not leave the program pointing
+// inside the function that broke its contract: a failure after it is reported
+// where it happened.
 func TestAFailureAfterARecoveredViolationIsReportedWhereItHappened(t *testing.T) {
 	for _, tt := range []struct {
-		d    *dialect.Dialect
 		src  string
 		want string
 	}{
-		{dialect.Meow, "meow abs(x int) int\n  vow prey >= 0\n{\n  nyan y = x\n  y\n}\nexpect(betray(paw() { abs(0 - 3) }).kind, \"beg\")\n", "prog.nyan:7:1:"},
-		{dialect.Meow, posClampMeow + "expect(betray(paw() { clamp(1, 5, 2) }).kind, \"vow\")\n", "prog.nyan:6:1:"},
-		{dialect.Whisker, "fn abs(x Int) Int\n  ensures result >= 0\n{\n  y := x\n  y\n}\nassertEq(assertViolates(fn() { abs(-3) }).kind, \"requires\")\n", "prog.wsk:7:1:"},
+		{"fn abs(x Int) Int\n  ensures result >= 0\n{\n  y := x\n  y\n}\nassertEq(assertViolates(fn() { abs(-3) }).kind, \"requires\")\n", "prog.wsk:7:1:"},
+		{posClamp + "assertEq(assertViolates(fn() { clamp(1, 5, 2) }).kind, \"ensures\")\n", "prog.wsk:6:1:"},
 	} {
-		bin := runBinary(t, tt.d, tt.src)
-		interp := runInterp(t, tt.d, tt.src)
+		bin := runBinary(t, tt.src)
+		interp := runInterp(t, tt.src)
 		for name, got := range map[string]defectOutcome{"compiled": bin, "interpreted": interp} {
 			if got.status != 1 || !strings.HasPrefix(got.stderr, tt.want) {
-				t.Errorf("%s %s: status %d, stderr %q, want it to start with %q", tt.d.Name, name, got.status, got.stderr, tt.want)
+				t.Errorf("%s: status %d, stderr %q, want it to start with %q", name, got.status, got.stderr, tt.want)
 			}
 		}
 	}

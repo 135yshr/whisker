@@ -5,15 +5,12 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/types"
-	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 // A Go named type is written as a call, as in Go: time.Duration(5) (#325). The
-// type is written the way its name is, so a program writes it the same in meow
-// and in Whisker, and the lowercase spelling every other member has is refused.
+// type is written the way its name is, and the lowercase spelling every other
+// member has is refused.
 
 var (
 	convDur   = types.GoType{Pkg: "time", Name: "Duration", Repr: tInt, Members: arithDur.Members}
@@ -45,7 +42,7 @@ var convGo = func() fakeGo {
 
 func convVar(t *testing.T, expr string) (typ, errs string) {
 	t.Helper()
-	info, tes := goCheck(t, "nab go \"time\"\nnab go \"p\"\nnab go \"net/url\"\nnyan n = 3\nnyan f = 1.5\nnyan x = "+expr+"\n", convGo)
+	info, tes := goCheck(t, "import go \"time\"\nimport go \"p\"\nimport go \"net/url\"\nn := 3\nf := 1.5\nx := "+expr+"\n", convGo)
 	if info != nil && info.VarTypes["x"] != nil {
 		typ = info.VarTypes["x"].String()
 	}
@@ -98,14 +95,14 @@ func TestGoTypeConversionIsWrittenAsTheType(t *testing.T) {
 // [3] The argument has to be what the type is read as.
 func TestGoTypeConversionChecksTheArgument(t *testing.T) {
 	tests := []struct{ expr, want string }{
-		{"time.Duration(1.5)", "Cannot convert float to time.Duration"},
-		{"time.Duration(f)", "Cannot convert float to time.Duration"},
-		{"time.Duration(\"x\")", "Cannot convert string to time.Duration"},
-		{"time.Duration(1 < 2)", "Cannot convert bool to time.Duration"},
-		{"time.Duration([1])", "Cannot convert list[int] to time.Duration"},
-		{"p.Mask(5)", "Cannot convert int to p.Mask"},
-		{"p.Label(5)", "Cannot convert int to p.Label"},
-		{"p.Path([1])", "Cannot convert list[int] to p.Path"},
+		{"time.Duration(1.5)", "Cannot convert Float to time.Duration"},
+		{"time.Duration(f)", "Cannot convert Float to time.Duration"},
+		{"time.Duration(\"x\")", "Cannot convert String to time.Duration"},
+		{"time.Duration(1 < 2)", "Cannot convert Bool to time.Duration"},
+		{"time.Duration([1])", "Cannot convert List[Int] to time.Duration"},
+		{"p.Mask(5)", "Cannot convert Int to p.Mask"},
+		{"p.Label(5)", "Cannot convert Int to p.Label"},
+		{"p.Path([1])", "Cannot convert List[Int] to p.Path"},
 		{"time.Duration()", "time.Duration converts one value but got 0"},
 		{"time.Duration(1, 2)", "time.Duration converts one value but got 2"},
 	}
@@ -134,7 +131,7 @@ func TestGoTypeWithNoReprCannotBeCalled(t *testing.T) {
 
 // The checker marks which calls are conversions, for the generator.
 func TestCheckerRecordsGoTypeConversions(t *testing.T) {
-	info, errs := goCheck(t, "nab go \"time\"\nnyan a = time.Duration(5)\nnyan b = time.second\n", convGo)
+	info, errs := goCheck(t, "import go \"time\"\na := time.Duration(5)\nb := time.second\n", convGo)
 	if len(errs) != 0 {
 		t.Fatal(messages(errs))
 	}
@@ -144,31 +141,6 @@ func TestCheckerRecordsGoTypeConversions(t *testing.T) {
 	for call := range info.GoConversions {
 		if _, ok := ast.Expr(call).(*ast.CallExpr); !ok {
 			t.Errorf("%T", call)
-		}
-	}
-}
-
-// [9] Whisker writes it the same, and says the same about the lowercase one.
-func TestWhiskerGoTypeConversion(t *testing.T) {
-	check := func(src string) (*checker.TypeInfo, string) {
-		prog, perrs := whisker.Parse(src, "t.wsk")
-		if len(perrs) > 0 {
-			t.Fatal(perrs)
-		}
-		info, errs := checker.NewWithDialect(dialect.Whisker, checker.WithGoPackages(convGo)).Check(prog)
-		return info, messages(errs)
-	}
-	info, errs := check("import go \"time\"\nx := time.Duration(5)\n")
-	if errs != "" || info.VarTypes["x"].String() != "time.Duration" {
-		t.Errorf("type %v, errors %q", info.VarTypes["x"], errs)
-	}
-	for src, want := range map[string]string{
-		"import go \"time\"\nx := time.duration(5)\n":   "write time.Duration(5)",
-		"import go \"time\"\nx := time.Duration(1.5)\n": "Cannot convert Float to time.Duration",
-		"import go \"net/url\"\nx := url.URL(1)\n":      "is a Go type, not a value",
-	} {
-		if _, errs := check(src); !strings.Contains(errs, want) {
-			t.Errorf("%q: errors %q, want one containing %q", src, errs, want)
 		}
 	}
 }

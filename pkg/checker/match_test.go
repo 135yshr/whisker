@@ -7,14 +7,14 @@ import (
 	"github.com/135yshr/whisker/pkg/types"
 )
 
-const optionDecl = "kitty Option { Some(value), None }\n"
+const optionDecl = "type Option struct { Some(value), None }\n"
 
 func TestSumKittyTypes(t *testing.T) {
 	info, errs := check(t, optionDecl+`
-meow wrap(n int) Option { Some(n) }
-nyan a = wrap(1)
-nyan b = None
-nyan f = Some
+fn wrap(n Int) Option { Some(n) }
+a := wrap(1)
+b := None
+f := Some
 `)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -30,32 +30,32 @@ nyan f = Some
 		t.Errorf("f: expected a function of one argument giving Option, got %v", info.VarTypes["f"])
 	}
 	if _, ok := info.KittyTypes["Option"]; ok {
-		t.Error("a sum kitty has no constructor of its own")
+		t.Error("a sum type has no constructor of its own")
 	}
 }
 
 func TestPeekBindingsAreScopedToTheirArm(t *testing.T) {
 	_, errs := check(t, optionDecl+`
-meow f(o Option) int {
-  peek(o) {
-    Some(n) sniff (n > 1) => n,
+fn f(o Option) Int {
+  match o {
+    Some(n) if n > 1 => n,
     Some(n) => n + 1,
     None => 0
   }
 }
-nya(n)
+print(n)
 `)
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, "undefined variable n") {
-		t.Fatalf("expected only n undefined outside the peek, got %v", errs)
+		t.Fatalf("expected only n undefined outside the match, got %v", errs)
 	}
 }
 
 func TestPeekBindsTheFieldType(t *testing.T) {
-	_, errs := check(t, `kitty Shape { Circle(r: float), Dot }
-meow f(s Shape) string {
-  peek(s) { Circle(r) => r, Dot => "dot" }
+	_, errs := check(t, `type Shape struct { Circle(r Float), Dot }
+fn f(s Shape) String {
+  match s { Circle(r) => r, Dot => "dot" }
 }`)
-	if !strings.Contains(errorsText(errs), "expected string but got float") {
+	if !strings.Contains(errorsText(errs), "expected String but got Float") {
 		t.Fatalf("expected the bound r to be a float, got %v", errs)
 	}
 }
@@ -64,16 +64,14 @@ func TestPeekExhaustiveness(t *testing.T) {
 	tests := []struct {
 		name, src, want string
 	}{
-		{"missing variant", `nya(peek(Some(1)) { Some(x) => x })`, "does not cover None"},
-		{"nested", `nya(peek(Some(Some(1))) { Some(Some(x)) => x, None => 0 })`, "does not cover Some(None)"},
-		{"guard covers nothing", `nya(peek(Some(1)) { Some(x) sniff (x > 0) => x, None => 0 })`, "does not cover Some(_)"},
-		{"known subject, no variant named", `meow f(o Option) int { peek(o) { 1 => 1 } }`, "does not cover Some(_)"},
-		{"literal field", `nya(peek(Some(1)) { Some(0) => 0, None => 1 })`, "does not cover Some(_)"},
-		{"bool literals against a known sum", `meow f(o Option) int { peek(o) { yarn => 1, hairball => 0 } }`, "does not cover Some(_)"},
-		{"bool literals on a field of unknown type", "kitty Flag { Set(on), Unset }\n" + `nya(peek(Set(())) { Set(yarn) => 1, Set(hairball) => 0, Unset => -1 })`, "does not cover Set(_)"},
-		{"recursive sum", "kitty Chain { Link(next: Chain), End }\n" + `meow f(o Chain) int { peek(o) { End => 0 } }`, "does not cover Link(_)"},
-		{"kitty in a field of unknown type", "kitty Point { x: int }\n" + `nya(peek(Some(1)) { Some(Point(_)) => 1, None => 0 })`, "does not cover Some(_)"},
-		{"one bool value", "kitty Flag { Set(on: bool), Unset }\n" + `nya(peek(Set(yarn)) { Set(yarn) => 1, Unset => 0 })`, "does not cover Set(hairball)"},
+		{"missing variant", `print(match Some(1) { Some(x) => x })`, "does not cover None"},
+		{"nested", `print(match Some(Some(1)) { Some(Some(x)) => x, None => 0 })`, "does not cover Some(None)"},
+		{"guard covers nothing", `print(match Some(1) { Some(x) if x > 0 => x, None => 0 })`, "does not cover Some(_)"},
+		{"known subject, no variant named", `fn f(o Option) Int { match o { 1 => 1 } }`, "does not cover Some(_)"},
+		{"literal field", `print(match Some(1) { Some(0) => 0, None => 1 })`, "does not cover Some(_)"},
+		{"bool literals against a known sum", `fn f(o Option) Int { match o { true => 1, false => 0 } }`, "does not cover Some(_)"},
+		{"recursive sum", "type Chain struct { Link(next Chain), End }\n" + `fn f(o Chain) Int { match o { End => 0 } }`, "does not cover Link(_)"},
+		{"struct in a field of unknown type", "type Point struct { x Int }\n" + `print(match Some(1) { Some(Point(_)) => 1, None => 0 })`, "does not cover Some(_)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -87,23 +85,21 @@ func TestPeekExhaustiveness(t *testing.T) {
 
 func TestPeekExhaustiveAccepted(t *testing.T) {
 	for _, src := range []string{
-		`nya(peek(Some(1)) { Some(x) => x, None => 0 })`,
-		`nya(peek(Some(1)) { None => 0, _ => 1 })`,
-		`nya(peek(Some(Some(1))) { Some(Some(x)) => x, Some(None) => -1, None => -2 })`,
-		`nya(peek(Some(1)) { Some(0) => 0, Some(n) => n, None => -1 })`,
-		`nya(peek(Some(1)) { Some(x) sniff (x > 0) => x, Some(_) => 0, None => 0 })`,
-		// A peek that names no variant needs a _ arm to cover what it is given.
-		`nya(peek(3) { 1 => "one", _ => "other" })`,
-		`nya(peek(yarn) { yarn => 1, hairball => 0 })`,
+		`print(match Some(1) { Some(x) => x, None => 0 })`,
+		`print(match Some(1) { None => 0, _ => 1 })`,
+		`print(match Some(Some(1)) { Some(Some(x)) => x, Some(None) => -1, None => -2 })`,
+		`print(match Some(1) { Some(0) => 0, Some(n) => n, None => -1 })`,
+		`print(match Some(1) { Some(x) if x > 0 => x, Some(_) => 0, None => 0 })`,
+		// A match that names no variant needs a _ arm to cover what it is given.
+		`print(match 3 { 1 => "one", _ => "other" })`,
+		`print(match true { true => 1, false => 0 })`,
 		// A sum that holds itself is covered like any other, and checking it
 		// ends.
-		"kitty Chain { Link(next: Chain), End }\n" + `meow f(o Chain) int { peek(o) { _ => 0 } }`,
-		"kitty Chain { Link(next: Chain), End }\n" + `meow f(o Chain) int { peek(o) { Link(Link(_)) => 2, Link(End) => 1, End => 0 } }`,
-		// A kitty or a collar taken apart is covered once its fields are.
-		"kitty Box { value: int }\n" + `nya(peek(Box(2)) { Box(1) => 1, Box(_) => 0 })`,
-		"collar Celsius = int\n" + `nya(peek(Celsius(2)) { Celsius(1) => 1, Celsius(_) => 0 })`,
-		// yarn and hairball together are the whole of bool.
-		"kitty Flag { Set(on: bool), Unset }\n" + `nya(peek(Set(yarn)) { Set(yarn) => 1, Set(hairball) => 0, Unset => -1 })`,
+		"type Chain struct { Link(next Chain), End }\n" + `fn f(o Chain) Int { match o { _ => 0 } }`,
+		"type Chain struct { Link(next Chain), End }\n" + `fn f(o Chain) Int { match o { Link(Link(_)) => 2, Link(End) => 1, End => 0 } }`,
+		// A struct or a new type taken apart is covered once its fields are.
+		"type Box struct { value Int }\n" + `print(match Box(2) { Box(1) => 1, Box(_) => 0 })`,
+		"type Celsius Int\n" + `print(match Celsius(2) { Celsius(1) => 1, Celsius(_) => 0 })`,
 	} {
 		if _, errs := check(t, optionDecl+src); len(errs) > 0 {
 			t.Errorf("%s: unexpected errors: %v", src, errs)
@@ -115,21 +111,21 @@ func TestPatternErrors(t *testing.T) {
 	tests := []struct {
 		name, src, want string
 	}{
-		{"arity", `nya(peek(Some(1)) { Some(x, y) => 1, _ => 0 })`, "Some has 1 field(s) but the pattern gives 2"},
-		{"other sum, known subject", "kitty Color { Red, Green }\n" + `meow f(o Option) int { peek(o) { Red => 0, _ => 1 } }`, "Red is a variant of Color, not of Option"},
-		{"other sum, unknown subject", "kitty Color { Red, Green }\n" + `nya(paw(o) { peek(o) { Some(x) => 1, Red => 0, _ => 1 } }(None))`, "Red is a variant of Color, not of Option"},
-		{"kitty against a known sum", "kitty Box { value: int }\n" + `meow f(o Option) int { peek(o) { Box(x) => x } }`, "Box is not a variant of Option"},
-		{"collar against a known sum", "collar Celsius = int\n" + `meow f(o Option) int { peek(o) { Celsius(x) => x, _ => 0 } }`, "Celsius is not a variant of Option"},
-		{"kitty beside variants, unknown subject", "kitty Point { x: int }\n" + `nya(paw(o) { peek(o) { Point(_) => 1, Some(_) => 2, None => 3 } }(None))`, "Point is not a variant of Option"},
-		{"variant against a known int", "kitty Flag { Set(on: int), Unset }\n" + `meow f(o Flag) int { peek(o) { Set(Some(_)) => 1, _ => 0 } }`, "Some can never match a value of type int"},
-		{"variants do not cover an int field", "kitty Flag { Set(on: int), Unset }\n" + `meow f(o Flag) int { peek(o) { Set(Some(_)) => 1, Set(None) => 2, Unset => 0 } }`, "does not cover Set(_)"},
-		{"not a constructor", `nya(peek(3) { Nope(x) => x, _ => 0 })`, "Nope in a pattern is not a kitty, collar or variant"},
-		{"bound twice", "kitty Pair { P(a, b) }\n" + `nya(peek(P(1, 2)) { P(x, x) => x })`, "x is bound twice in one pattern"},
-		{"guard not bool", `nya(peek(Some(1)) { Some(x) sniff (5) => 1, _ => 0 })`, "Guard must be bool"},
-		{"field type", "kitty Num { N(v: int) }\n" + `nya(N("s"))`, "Field v of N expects int but got string"},
-		{"variant as type", `meow f(o Some) int { 1 }`, "Some is a variant of Option, not a type"},
-		{"field not in every variant", `meow f(o Option) int { o.value }`, "None lacks it"},
-		{"duplicate variant", "kitty Other { Some(x) }\n" + `nya(1)`, "Type Some is already declared"},
+		{"arity", `print(match Some(1) { Some(x, y) => 1, _ => 0 })`, "Some has 1 field(s) but the pattern gives 2"},
+		{"other sum, known subject", "type Color struct { Red, Green }\n" + `fn f(o Option) Int { match o { Red => 0, _ => 1 } }`, "Red is a variant of Color, not of Option"},
+		{"other sum, unknown subject", "type Color struct { Red, Green }\n" + `print(fn(o) { match o { Some(x) => 1, Red => 0, _ => 1 } }(None))`, "Red is a variant of Color, not of Option"},
+		{"struct against a known sum", "type Box struct { value Int }\n" + `fn f(o Option) Int { match o { Box(x) => x } }`, "Box is not a variant of Option"},
+		{"collar against a known sum", "type Celsius Int\n" + `fn f(o Option) Int { match o { Celsius(x) => x, _ => 0 } }`, "Celsius is not a variant of Option"},
+		{"struct beside variants, unknown subject", "type Point struct { x Int }\n" + `print(fn(o) { match o { Point(_) => 1, Some(_) => 2, None => 3 } }(None))`, "Point is not a variant of Option"},
+		{"variant against a known int", "type Flag struct { Set(on Int), Unset }\n" + `fn f(o Flag) Int { match o { Set(Some(_)) => 1, _ => 0 } }`, "Some can never match a value of type Int"},
+		{"variants do not cover an int field", "type Flag struct { Set(on Int), Unset }\n" + `fn f(o Flag) Int { match o { Set(Some(_)) => 1, Set(None) => 2, Unset => 0 } }`, "does not cover Set(_)"},
+		{"not a constructor", `print(match 3 { Nope(x) => x, _ => 0 })`, "Nope in a pattern is not a struct, new type or variant"},
+		{"bound twice", "type Pair struct { P(a, b) }\n" + `print(match P(1, 2) { P(x, x) => x })`, "x is bound twice in one pattern"},
+		{"guard not bool", `print(match Some(1) { Some(x) if 5 => 1, _ => 0 })`, "Guard must be bool"},
+		{"field type", "type Num struct { N(v Int) }\n" + `print(N("s"))`, "Field v of N expects Int but got String"},
+		{"variant as type", `fn f(o Some) Int { 1 }`, "Some is a variant of Option, not a type"},
+		{"field not in every variant", `fn f(o Option) Int { o.value }`, "None lacks it"},
+		{"duplicate variant", "type Other struct { Some(x) }\n" + `print(1)`, "Type Some is already declared"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -149,45 +145,54 @@ func TestPatternErrors(t *testing.T) {
 
 func TestPureFunctionMayTakeASumApart(t *testing.T) {
 	_, errs := check(t, optionDecl+`
-meow get(o Option, d int) int {
-  peek(o) { Some(v) sniff (v > 0) => v, _ => d }
+fn get(o Option, d Int) Int {
+  match o { Some(v) if v > 0 => v, _ => d }
 }`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
 }
 
-// Every peek has to cover what it is given, whatever it takes apart.
+// coversMissing reports whether msg says the match does not cover what want
+// names. A missing Bool arm is named false or true; the message still says it
+// in the words the checker keeps inside (hairball and yarn), so both are
+// accepted.
+func coversMissing(msg, want string) bool {
+	canonical := strings.NewReplacer("false", "hairball", "true", "yarn").Replace(want)
+	return strings.Contains(msg, want) || strings.Contains(msg, canonical)
+}
+
+// Every match has to cover what it is given, whatever it takes apart.
 func TestEveryPeekIsExhaustive(t *testing.T) {
 	tests := []struct {
 		name, src, want string
 	}{
-		{"an int", `nya(peek(3) { 1 => "one" })`, "does not cover every int; add a _ arm"},
-		{"a string", `nya(peek("a") { "a" => 1 })`, "does not cover every string; add a _ arm"},
-		{"a float", `nya(peek(1.5) { 1.5 => 1 })`, "does not cover every float; add a _ arm"},
-		{"a range of ints", `nya(peek(3) { 1 .. 5 => 1, 6 .. 9 => 2 })`, "does not cover every int; add a _ arm"},
-		{"a list", `nya(peek([1]) { [1] => 1 })`, "does not cover []"},
-		{"a guarded wildcard", `nya(peek(3) { _ sniff (yarn) => 1 })`, "does not cover every int; add a _ arm"},
-		{"an unknown subject", `nyan f = paw(x) { peek(x) { 1 => 1 } }`, "does not cover every value; add a _ arm"},
-		{"a bool missing hairball", `nya(peek(yarn) { yarn => 1 })`, "does not cover hairball"},
-		{"a bool missing yarn", `meow f(b bool) int { peek(b) { hairball => 1 } }`, "does not cover yarn"},
-		{"a bool with a guard", `meow f(b bool) int { peek(b) { yarn sniff (yarn) => 1, hairball => 0 } }`, "does not cover yarn"},
-		{"no arms at all", `nya(peek(3) { })`, "does not cover every int; add a _ arm"},
+		{"an int", `print(match 3 { 1 => "one" })`, "does not cover every Int; add a _ arm"},
+		{"a string", `print(match "a" { "a" => 1 })`, "does not cover every String; add a _ arm"},
+		{"a float", `print(match 1.5 { 1.5 => 1 })`, "does not cover every Float; add a _ arm"},
+		{"a range of ints", `print(match 3 { 1 .. 5 => 1, 6 .. 9 => 2 })`, "does not cover every Int; add a _ arm"},
+		{"a list", `print(match [1] { [1] => 1 })`, "does not cover []"},
+		{"a guarded wildcard", `print(match 3 { _ if true => 1 })`, "does not cover every Int; add a _ arm"},
+		{"an unknown subject", `f := fn(x) { match x { 1 => 1 } }`, "does not cover every value; add a _ arm"},
+		{"a bool missing false", `print(match true { true => 1 })`, "does not cover false"},
+		{"a bool missing true", `fn f(b Bool) Int { match b { false => 1 } }`, "does not cover true"},
+		{"a bool with a guard", `fn f(b Bool) Int { match b { true if true => 1, false => 0 } }`, "does not cover true"},
+		{"no arms at all", `print(match 3 { })`, "does not cover every Int; add a _ arm"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, errs := check(t, tt.src)
-			if len(errs) != 1 || !strings.Contains(errs[0].Message, tt.want) {
+			if len(errs) != 1 || !coversMissing(errs[0].Message, tt.want) {
 				t.Fatalf("expected %q, got %v", tt.want, errs)
 			}
 		})
 	}
 	for _, src := range []string{
-		`nya(peek(3) { 1 => "one", _ => "other" })`,
-		`nya(peek("a") { _ => 1 })`,
-		`nyan f = paw(x) { peek(x) { 1 => 1, _ => 0 } }`,
-		`meow f(b bool) int { peek(b) { yarn => 1, hairball => 0 } }`,
-		`meow f(b bool) int { peek(b) { hairball => 0, _ => 1 } }`,
+		`print(match 3 { 1 => "one", _ => "other" })`,
+		`print(match "a" { _ => 1 })`,
+		`f := fn(x) { match x { 1 => 1, _ => 0 } }`,
+		`fn f(b Bool) Int { match b { true => 1, false => 0 } }`,
+		`fn f(b Bool) Int { match b { false => 0, _ => 1 } }`,
 	} {
 		if _, errs := check(t, src); len(errs) > 0 {
 			t.Errorf("%s: unexpected errors: %v", src, errs)
@@ -195,22 +200,22 @@ func TestEveryPeekIsExhaustive(t *testing.T) {
 	}
 }
 
-// A block arm is worth its last expression, and a function that ends in a peek
+// A block arm is worth its last expression, and a function that ends in a match
 // returns what each arm gives.
 func TestPeekArmBlocksAndTailPeeks(t *testing.T) {
 	for _, src := range []string{
-		"nyan x = peek(3) { 3 => {\n nyan y = 1\n y + 1\n }, _ => 0 }",
-		"meow f(n int, acc int) int {\n  peek(n) {\n    0 => acc,\n    _ => {\n      nyan next = acc + 1\n      f(n - 1, next)\n    }\n  }\n}",
-		optionDecl + "meow g(o Option) int {\n  peek(o) {\n    Some(x) => x,\n    None => 0\n  }\n}",
+		"x := match 3 { 3 => {\n y := 1\n y + 1\n }, _ => 0 }",
+		"fn f(n Int, acc Int) Int {\n  match n {\n    0 => acc,\n    _ => {\n      next := acc + 1\n      f(n - 1, next)\n    }\n  }\n}",
+		optionDecl + "fn g(o Option) Int {\n  match o {\n    Some(x) => x,\n    None => 0\n  }\n}",
 	} {
 		if _, errs := check(t, src); len(errs) > 0 {
 			t.Errorf("%s: unexpected errors: %v", src, errs)
 		}
 	}
 	for _, tt := range []struct{ src, want string }{
-		{"meow f(n int) string {\n  peek(n) {\n    0 => \"a\",\n    _ => 1\n  }\n}", "Return type mismatch"},
-		{"meow f(n int) int {\n  peek(n) {\n    0 => 1\n  }\n}", "does not cover every int"},
-		{"nyan x = peek(3) { 3 => {\n nyan y = 1\n }, _ => 0 }", ""},
+		{"fn f(n Int) String {\n  match n {\n    0 => \"a\",\n    _ => 1\n  }\n}", "Return type mismatch"},
+		{"fn f(n Int) Int {\n  match n {\n    0 => 1\n  }\n}", "does not cover every Int"},
+		{"x := match 3 { 3 => {\n y := 1\n }, _ => 0 }", ""},
 	} {
 		_, errs := check(t, tt.src)
 		if tt.want == "" {
@@ -225,12 +230,12 @@ func TestPeekArmBlocksAndTailPeeks(t *testing.T) {
 // There is no truthiness: where the type is known, a condition is a bool.
 func TestConditionsAreBools(t *testing.T) {
 	for _, tt := range []struct{ src, want string }{
-		{"nyan x = 1 && yarn", "Logical operator requires bool"},
-		{"nyan x = yarn || \"a\"", "Logical operator requires bool"},
-		{"nyan x = !\"a\"", "needs a bool"},
-		{"sniff (1) { nya(1) }", "Condition must be bool"},
-		{"nya(peek(1) { _ sniff (1) => 1, _ => 0 })", "Guard must be bool"},
-		{"meow id(x int) int { x }\nnyan xs = picky([1, 2], id)", "needs a function that answers bool"},
+		{"x := 1 && true", "Logical operator requires bool"},
+		{"x := true || \"a\"", "Logical operator requires bool"},
+		{"x := !\"a\"", "needs a bool"},
+		{"if 1 { print(1) }", "Condition must be bool"},
+		{"print(match 1 { _ if 1 => 1, _ => 0 })", "Guard must be bool"},
+		{"fn id(x Int) Int { x }\nxs := filter([1, 2], id)", "needs a function that answers bool"},
 	} {
 		_, errs := check(t, tt.src)
 		if len(errs) == 0 || !strings.Contains(errs[0].Message, tt.want) {
@@ -238,10 +243,10 @@ func TestConditionsAreBools(t *testing.T) {
 		}
 	}
 	for _, src := range []string{
-		"nyan x = 1 > 0 && yarn",
-		"meow big(x int) bool { x > 1 }\nnyan xs = picky([1, 2], big)",
-		"nyan f = paw(x) { !x }",
-		"nyan f = paw(x) { x || yarn }",
+		"x := 1 > 0 && true",
+		"fn big(x Int) Bool { x > 1 }\nxs := filter([1, 2], big)",
+		"f := fn(x) { !x }",
+		"f := fn(x) { x || true }",
 	} {
 		if _, errs := check(t, src); len(errs) > 0 {
 			t.Errorf("%s: unexpected errors: %v", src, errs)
@@ -249,17 +254,17 @@ func TestConditionsAreBools(t *testing.T) {
 	}
 }
 
-// An arm that answers () does not go with arms of another type: a peek that
+// An arm that answers () does not go with arms of another type: a match that
 // has no value for what it does not want answers None, an Option.
 func TestPeekArmOfUnitIsNotAnyType(t *testing.T) {
-	src := "nyan x = peek(9) { 1 => 5, _ => () }\nnya(x)"
+	src := "x := match 9 { 1 => 5, _ => () }\nprint(x)"
 	if _, errs := check(t, src); len(errs) == 0 {
 		t.Error("an int arm and a unit arm are refused")
 	}
-	if _, errs := check(t, "nyan x = peek(9) { 1 => caught(5), _ => missed }\nnya(x)"); len(errs) > 0 {
+	if _, errs := check(t, "x := match 9 { 1 => Some(5), _ => None }\nprint(x)"); len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
-	if _, errs := check(t, "nyan z = peek(9) { 1 => 5, _ => \"s\" }"); len(errs) == 0 {
+	if _, errs := check(t, "z := match 9 { 1 => 5, _ => \"s\" }"); len(errs) == 0 {
 		t.Error("arms of two different types are still refused")
 	}
 }

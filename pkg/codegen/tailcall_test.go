@@ -6,8 +6,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 func TestSelfTailCallBecomesALoop(t *testing.T) {
@@ -16,15 +15,15 @@ func TestSelfTailCallBecomesALoop(t *testing.T) {
 	}{
 		{
 			name: "native",
-			src: `meow count(n int, acc int) int {
-  sniff (n == 0) { acc } scratch { count(n - 1, acc + 1) }
+			src: `fn count(n Int, acc Int) Int {
+  if n == 0 { acc } else { count(n - 1, acc + 1) }
 }`,
 			signature: "func count(__tail_n int64, __tail_acc int64) int64 {",
 		},
 		{
 			name: "boxed",
-			src: `meow drain(xs litter, n int) int {
-  sniff (n == 0) { len(xs) } scratch { drain(xs, n - 1) }
+			src: `fn drain(xs List, n Int) Int {
+  if n == 0 { len(xs) } else { drain(xs, n - 1) }
 }`,
 			signature: "func drain(__tail_xs meow.Value, __tail_n meow.Value) meow.Value {",
 		},
@@ -37,7 +36,7 @@ func TestSelfTailCallBecomesALoop(t *testing.T) {
 					t.Errorf("expected %q in:\n%s", want, code)
 				}
 			}
-			// The body binds the Meow names afresh on each turn.
+			// The body binds the Whisker names afresh on each turn.
 			if !strings.Contains(code, "n := __tail_n") {
 				t.Errorf("expected the parameter to be rebound each turn:\n%s", code)
 			}
@@ -46,8 +45,8 @@ func TestSelfTailCallBecomesALoop(t *testing.T) {
 }
 
 func TestNonTailRecursionIsLeftAlone(t *testing.T) {
-	code := generateTyped(t, `meow fact(n int) int {
-  sniff (n <= 1) { 1 } scratch { n * fact(n - 1) }
+	code := generateTyped(t, `fn fact(n Int) Int {
+  if n <= 1 { 1 } else { n * fact(n - 1) }
 }`)
 	if strings.Contains(code, "__meow_tail") {
 		t.Errorf("fact is not tail recursive:\n%s", code)
@@ -62,18 +61,16 @@ func TestTypedBodyThatCanRunOffItsEndStaysAnError(t *testing.T) {
 	// loop is left there so that refusal stands instead of a loop that never
 	// ends. (The checker rejects this program, but codegen must not depend on
 	// that to stay finite, so the program is generated despite the errors.)
-	prog, errs := parser.New(lexer.New(`meow f(n int) int {
-  sniff (n > 0) {
+	prog := parseWhisker(t, `fn f(n Int) Int {
+  if n > 0 {
     f(n - 1)
-  } scratch {
-    nyan done = 0
+  } else {
+    done := 0
   }
-}`, "test.nyan").Tokens()).Parse()
-	if len(errs) > 0 {
-		t.Fatalf("parse errors: %v", errs)
-	}
-	ti, _ := checker.New().Check(prog)
+}`)
+	ti, _ := checker.NewWithDialect(dialect.Whisker).Check(prog)
 	g := codegen.New()
+	g.SetDialect(dialect.Whisker)
 	g.SetTypeInfo(ti)
 	code, err := g.Generate(prog)
 	if err != nil {
@@ -85,8 +82,8 @@ func TestTypedBodyThatCanRunOffItsEndStaysAnError(t *testing.T) {
 }
 
 func TestZeroArgumentTailCallOnlyContinues(t *testing.T) {
-	code := generateTyped(t, `meow settle() int {
-  sniff (yarn) { 7 } scratch { settle() }
+	code := generateTyped(t, `fn settle() Int {
+  if true { 7 } else { settle() }
 }`)
 	if strings.Contains(code, " = \ncontinue") || strings.Contains(code, "\t = ") {
 		t.Errorf("a tail call with no arguments assigns nothing:\n%s", code)

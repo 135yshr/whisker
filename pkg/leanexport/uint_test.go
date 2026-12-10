@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// A UInt is a Nat, not Lean's UInt64, which wraps around: Meow's does not, an
+// A UInt is a Nat, not Lean's UInt64, which wraps around: Whisker's does not, an
 // overflow is a defect. What a theorem is about is the inputs below 2^64, so
 // each UInt parameter comes with that as a hypothesis.
 func TestAUIntIsANatWithABound(t *testing.T) {
@@ -30,8 +30,8 @@ func TestAUIntIsANatWithABound(t *testing.T) {
 	golden(t, "uint", r.Source)
 }
 
-func TestAMeowUIntAndItsLiterals(t *testing.T) {
-	r := export(t, "meow big(x uint) uint {\n  x + 18446744073709551615u\n}\n", withTheorems)
+func TestAUIntAndItsLiterals(t *testing.T) {
+	r := export(t, "fn big(x UInt) UInt {\n  x + 18446744073709551615u\n}\n", withTheorems)
 	if !strings.Contains(r.Source, "def big (x : Nat) : Nat := x + 18446744073709551615\n") {
 		t.Errorf("got:\n%s", r.Source)
 	}

@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/types"
 )
 
@@ -33,7 +32,7 @@ var callGo = fakeGo{
 
 func callVar(t *testing.T, expr string) (typ, errs string) {
 	t.Helper()
-	info, tes := goCheck(t, "nab go \"strings\"\nnab go \"p\"\nnyan b = strings.builder()\nnyan h = p.holder()\nnyan x = "+expr+"\n", callGo)
+	info, tes := goCheck(t, "import go \"strings\"\nimport go \"p\"\nb := strings.builder()\nh := p.holder()\nx := "+expr+"\n", callGo)
 	if info != nil && info.VarTypes["x"] != nil {
 		typ = info.VarTypes["x"].String()
 	}
@@ -45,7 +44,7 @@ func callVar(t *testing.T, expr string) (typ, errs string) {
 func TestGoMethodCallResultsAreTyped(t *testing.T) {
 	tests := []struct{ expr, want string }{
 		{"b.len()", "int"},
-		{"b.write_string(\"a\")", "Result[int, string]"},
+		{"b.writeString(\"a\")", "Result[int, string]"},
 		{"b.replace(\"a\")", "string"},
 		{"b.scan(\"a\", _)", "Result[int, string]"},
 		{"b.generic(1, 2)", "any"},
@@ -83,8 +82,8 @@ func TestGoMethodWithNoResultAnswersItsReceiver(t *testing.T) {
 // [40] `_` in a method call is held to the parameter, by the rule a function's
 // is; a call on a value of no known type still takes it.
 func TestOutParameterInAGoMethodCall(t *testing.T) {
-	_, errs := callVar(t, "b.write_string(_)")
-	want := "b.write_string argument 1: _ marks where a Go function writes its result, so the parameter has to be a pointer or any; this one is string"
+	_, errs := callVar(t, "b.writeString(_)")
+	want := "b.writeString argument 1: _ marks where a Go function writes its result, so the parameter has to be a pointer or any; this one is string"
 	if !strings.Contains(errs, want) {
 		t.Errorf("errors %q, want %q", errs, want)
 	}
@@ -92,7 +91,7 @@ func TestOutParameterInAGoMethodCall(t *testing.T) {
 		t.Errorf("a pointer parameter takes _: %s", errs)
 	}
 	// Started green: nothing is known of a value that came out of a dict.
-	if _, errs := goCheck(t, "nab go \"strings\"\nnyan d = {\"k\": 1}\nnyan x = d[\"k\"].load(_)\n", callGo); len(errs) > 0 {
+	if _, errs := goCheck(t, "import go \"strings\"\nd := {\"k\": 1}\nx := d[\"k\"].load(_)\n", callGo); len(errs) > 0 {
 		t.Errorf("a call on an unknown value takes _: %s", messages(errs))
 	}
 }
@@ -100,7 +99,7 @@ func TestOutParameterInAGoMethodCall(t *testing.T) {
 // [39] A method named without being called is a function of the arguments
 // Go gives it, so a pipe into it and a call of it are checked.
 func TestBoundGoMethodIsAFunction(t *testing.T) {
-	info, errs := goCheck(t, "nab go \"strings\"\nnab go \"p\"\nnyan b = strings.builder()\nnyan m = b.replace\nnyan g = b.grow\n", callGo)
+	info, errs := goCheck(t, "import go \"strings\"\nimport go \"p\"\nb := strings.builder()\nm := b.replace\ng := b.grow\n", callGo)
 	if len(errs) > 0 {
 		t.Fatal(messages(errs))
 	}
@@ -115,34 +114,22 @@ func TestBoundGoMethodIsAFunction(t *testing.T) {
 }
 
 func TestBoundGoMethodIsCheckedWherePiped(t *testing.T) {
-	if got, errs := callVar(t, "\"x\" |=| b.replace"); errs != "" || got != "string" {
+	if got, errs := callVar(t, "\"x\" |> b.replace"); errs != "" || got != "string" {
 		t.Errorf("pipe: type %q, errors %q", got, errs)
 	}
-	if _, errs := callVar(t, "5 |=| b.replace"); !strings.Contains(errs, "Argument 1: expected string but got int") {
+	if _, errs := callVar(t, "5 |> b.replace"); !strings.Contains(errs, "Argument 1: expected String but got Int") {
 		t.Errorf("a piped int: errors %q", errs)
 	}
-	if _, errs := goCheck(t, "nab go \"strings\"\nnab go \"p\"\nnyan b = strings.builder()\nnyan m = b.replace\nnyan x = m(5)\n", callGo); !strings.Contains(messages(errs), "Argument 1: expected string but got int") {
+	if _, errs := goCheck(t, "import go \"strings\"\nimport go \"p\"\nb := strings.builder()\nm := b.replace\nx := m(5)\n", callGo); !strings.Contains(messages(errs), "Argument 1: expected String but got Int") {
 		t.Errorf("a call of the bound method: errors %q", messages(errs))
 	}
 }
 
-// Whisker spells the pipe |>, and its types capitalised.
-func TestBoundGoMethodIsCheckedWherePipedInWhisker(t *testing.T) {
-	src := "import go \"strings\"\nimport go \"p\"\n\nb := strings.builder()\n"
-	if _, errs := goCheckIn(t, dialect.Whisker, src+"x := \"a\" |> b.replace\n", callGo); len(errs) > 0 {
-		t.Errorf("a piped string: %s", messages(errs))
-	}
-	_, errs := goCheckIn(t, dialect.Whisker, src+"x := 5 |> b.replace\n", callGo)
-	if !strings.Contains(messages(errs), "Argument 1: expected String but got Int") {
-		t.Errorf("a piped Int: errors %q", messages(errs))
-	}
-}
-
 func TestBoundGoMethodAsAnArgument(t *testing.T) {
-	if _, errs := callVar(t, "lick([\"a\"], b.replace)"); errs != "" {
-		t.Errorf("lick over strings: %s", errs)
+	if _, errs := callVar(t, "map([\"a\"], b.replace)"); errs != "" {
+		t.Errorf("map over strings: %s", errs)
 	}
-	// lick does not check its list's elements against any function (a user
+	// map does not check its list's elements against any function (a user
 	// function included), so nothing more is asked of a bound method. The
 	// first version of this test expected an error here, and was wrong.
 }
@@ -150,8 +137,8 @@ func TestBoundGoMethodAsAnArgument(t *testing.T) {
 func TestGoMethodCallChecksItsArguments(t *testing.T) {
 	tests := []struct{ expr, want string }{
 		{"b.len(1)", "b.len expects 0 arguments but got 1"},
-		{"b.write_string()", "b.write_string expects 1 argument but got 0"},
-		{"b.write_string(5)", "Argument 1: expected string but got int"},
+		{"b.writeString()", "b.writeString expects 1 argument but got 0"},
+		{"b.writeString(5)", "Argument 1: expected String but got Int"},
 		{"h.body.len(1)", "h.body.len expects 0 arguments but got 1"},
 	}
 	for _, tt := range tests {
@@ -165,11 +152,11 @@ func TestGoMethodCallChecksItsArguments(t *testing.T) {
 // is the rule it always had. A call on a value has no effect of its own (the
 // receiver was got by a call that had), and a function of a package does.
 func TestGoMemberCallEffectsAreAsTheyWere(t *testing.T) {
-	_, errs := goCheck(t, "nab go \"strings\"\nmeow f(b strings.Builder) int {\n  nyan _ = b.write_string(\"a\")\n  b.len()\n}\n", callGo)
+	_, errs := goCheck(t, "import go \"strings\"\nfn f(b strings.Builder) Int {\n  _ := b.writeString(\"a\")\n  b.len()\n}\n", callGo)
 	if len(errs) > 0 {
 		t.Errorf("a method call in a pure function: %s", messages(errs))
 	}
-	_, errs = goCheck(t, "nab go \"strings\"\nmeow g() int {\n  nyan b = strings.builder()\n  b.len()\n}\n", callGo)
+	_, errs = goCheck(t, "import go \"strings\"\nfn g() Int {\n  b := strings.builder()\n  b.len()\n}\n", callGo)
 	if !strings.Contains(messages(errs), "function g is pure, so it cannot call strings.builder, which has side effects") {
 		t.Errorf("a package function in a pure function: %q", messages(errs))
 	}
@@ -178,7 +165,7 @@ func TestGoMemberCallEffectsAreAsTheyWere(t *testing.T) {
 // [46] Started green: with no Go packages (the playground, verify, export) a
 // member, a method and an index are left to the running program as they were.
 func TestWithoutGoPackagesMembersAreUndetermined(t *testing.T) {
-	src := "nab go \"strings\"\nnyan b = strings.builder()\nnyan a = b.nope\nnyan c = b.nope(1, _)\nnyan d = b[\"nope\"]\nnyan e = b[\"x\"]\nnyan f = b.replace\n"
+	src := "import go \"strings\"\nb := strings.builder()\na := b.nope\nc := b.nope(1, _)\nd := b[\"nope\"]\ne := b[\"x\"]\nf := b.replace\n"
 	info, errs := goCheck(t, src, nil)
 	if len(errs) > 0 {
 		t.Fatal(messages(errs))

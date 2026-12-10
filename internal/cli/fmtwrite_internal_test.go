@@ -25,7 +25,7 @@ func dirNames(t *testing.T, dir string) []string {
 // no temporary file is left.
 func TestWriteFormattedKeepsOriginalWhenRenameFails(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "x.nyan")
+	path := filepath.Join(dir, "x.wsk")
 	if err := os.WriteFile(path, []byte("old\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestWriteFormattedKeepsOriginalWhenRenameFails(t *testing.T) {
 		t.Errorf("original is %q", got)
 	}
 	if names := dirNames(t, dir); len(names) != 1 {
-		t.Errorf("directory holds %v, want only x.nyan", names)
+		t.Errorf("directory holds %v, want only x.wsk", names)
 	}
 }
 
@@ -51,7 +51,7 @@ func TestWriteFormattedInUnwritableDirectory(t *testing.T) {
 		t.Skip("directory permissions do not stop this user")
 	}
 	dir := t.TempDir()
-	path := filepath.Join(dir, "x.nyan")
+	path := filepath.Join(dir, "x.wsk")
 	if err := os.WriteFile(path, []byte("old\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -70,14 +70,14 @@ func TestWriteFormattedInUnwritableDirectory(t *testing.T) {
 		t.Errorf("original is %q", got)
 	}
 	if names := dirNames(t, dir); len(names) != 1 {
-		t.Errorf("directory holds %v, want only x.nyan", names)
+		t.Errorf("directory holds %v, want only x.wsk", names)
 	}
 }
 
 // A result equal to the source writes nothing, not even a temporary file.
 func TestWriteFormattedSkipsUnchanged(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "x.nyan")
+	path := filepath.Join(dir, "x.wsk")
 	if err := os.WriteFile(path, []byte("same\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
