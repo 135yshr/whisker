@@ -1,4 +1,3 @@
-// equivalent: testdata/examples/pure_function.nyan
 // Functions are pure by default: a function may only call other pure
 // functions and side-effect-free builtins (len, toString, head, map, ...).
 // The checker rejects any call with side effects at compile time. A function

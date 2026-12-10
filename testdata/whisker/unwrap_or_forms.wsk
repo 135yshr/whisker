@@ -1,4 +1,3 @@
-// equivalent: testdata/unwrap_or_forms.nyan
 fn risky(n Int) Result[Int, String] {
   if n == 0 {
     Err("Division by zero")

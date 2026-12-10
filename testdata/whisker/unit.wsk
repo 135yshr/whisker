@@ -1,4 +1,3 @@
-// equivalent: testdata/unit.nyan
 // The unit value, written (): what a call with nothing to say answers with. It
 // is not a missing value (Option's None is) and nothing stands for it but ().
 

@@ -1,4 +1,3 @@
-// equivalent: testdata/go_convert.nyan
 // A Go type written as a call converts to it, as in Go, and the result has the
 // methods of the type (#325). The type is written as Go spells it.
 import go "time"

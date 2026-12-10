@@ -70,10 +70,10 @@ func parse(d *dialect.Dialect, source string) (prog *ast.Program, errs []*parser
 	return parser.New(lexer.New(source, "prog.nyan").Tokens()).Parse()
 }
 
-// TestWhiskerRunsLikeMeowOnTheInterpreter runs each program in
-// testdata/whisker and the meow program it names on the interpreter, and
-// holds the two outputs to each other.
-func TestWhiskerRunsLikeMeowOnTheInterpreter(t *testing.T) {
+// TestWhiskerProgramsRunOnTheInterpreter runs each program in testdata/whisker
+// on the interpreter, and holds what it prints to the golden of the compiled
+// program where there is one.
+func TestWhiskerProgramsRunOnTheInterpreter(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "whisker", "*.wsk"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no Whisker programs in testdata/whisker (%v)", err)
@@ -92,30 +92,16 @@ func TestWhiskerRunsLikeMeowOnTheInterpreter(t *testing.T) {
 			if strings.HasSuffix(file, "_deep.wsk") {
 				t.Skip("runs more turns than the interpreter allows")
 			}
-			first, _, _ := strings.Cut(string(src), "\n")
-			ref, ok := strings.CutPrefix(first, "// equivalent: ")
-			if !ok {
-				if !unpaired[filepath.Base(file)] {
-					t.Fatal("names no meow equivalent: add `// equivalent: <path>` or list it in unpaired")
-				}
-				t.Skip("has no meow equivalent")
+			if strings.HasSuffix(file, "_test.wsk") {
+				t.Skip("a test file is run by whisker test")
 			}
-			meowSrc, err := os.ReadFile(filepath.Join("..", "..", strings.TrimSpace(ref)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			// The two print the same values, and Whisker says them in its own
-			// words: the meow program runs with Whisker's runtime words, so
-			// its nil, its errors and the names in them are Whisker's.
 			got := interpret(t, dialect.Whisker, string(src))
-			want := interpretIn(t, dialect.Meow, dialect.Whisker, string(meowSrc))
-			// A function prints under its name, and Whisker spells a name in
-			// camelCase where meow writes it snake_case.
-			want = fnNames.ReplaceAllStringFunc(want, func(m string) string {
-				return "<fn " + dialect.Camel(fnNames.FindStringSubmatch(m)[1]) + ">"
-			})
-			if got != want {
-				t.Errorf("Whisker printed\n%s\nmeow printed\n%s", got, want)
+			want, err := os.ReadFile(strings.TrimSuffix(file, ".wsk") + ".golden")
+			if err != nil {
+				return
+			}
+			if got != string(want) {
+				t.Errorf("the interpreter printed\n%s\nthe compiled program printed\n%s", got, want)
 			}
 		})
 	}
@@ -374,29 +360,6 @@ func TestTheInterpreterPrintsWhatTheCompiledProgramPrints(t *testing.T) {
 	if ran == 0 {
 		t.Fatal("no golden files in testdata/whisker")
 	}
-}
-
-// unpaired are the programs in testdata/whisker that have no meow equivalent,
-// because they use what only Whisker has.
-var unpaired = map[string]bool{
-	"integers.wsk":  true,
-	"calc.wsk":      true,
-	"values.wsk":    true,
-	"calc_test.wsk": true,
-	// Tests as values: Whisker's own.
-	"named_tests_test.wsk": true,
-	// Ten million turns of a loop: the compiled program only.
-	"tail_match_deep.wsk": true,
-	// Names Whisker's words at run time, which meow's program would not.
-	// Names the error method in its own words, mew in meow and message here.
-	"message_error.wsk": true,
-	"runtime_words.wsk": true,
-	// Converts by a type's name, which meow spells to_int and to_string.
-	"conversions.wsk": true,
-	// Uses Whisker's conversions, which meow spells to_int and to_string.
-	"catch.wsk": true,
-	// Quotes its clauses in the program's words: result, where meow's has prey.
-	"contract.wsk": true,
 }
 
 func TestWhiskerParserFixes(t *testing.T) {

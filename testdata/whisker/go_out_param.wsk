@@ -1,4 +1,3 @@
-// equivalent: testdata/go_out_param.nyan
 // `_` in a call to Go marks an out-parameter: the bridge makes the target,
 // passes a pointer to it, and hands back what the function wrote.
 // encoding/json's Unmarshal takes `any`, so a JSON object comes back as a

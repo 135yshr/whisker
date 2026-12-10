@@ -1,4 +1,3 @@
-// equivalent: testdata/examples/variant_example.nyan
 // A struct that lists variants instead of fields is a sum type: each value is
 // exactly one of the variants. match takes it apart, and must cover them all.
 

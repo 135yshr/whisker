@@ -1,4 +1,3 @@
-// equivalent: testdata/sift.nyan
 // `?` stops at the first failure. A match on a tuple looks at a fixed number of
 // results. partition looks at a whole list of them: it splits it into the
 // values of the Ok ones and the errors of the Err ones, each in the order they

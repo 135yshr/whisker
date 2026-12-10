@@ -1,4 +1,3 @@
-// equivalent: testdata/whisker/implicit_return.nyan
 // A body of one expression is the function's result (#200).
 fn double(x Int) Int { x * 2 }
 

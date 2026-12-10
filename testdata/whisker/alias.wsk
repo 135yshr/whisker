@@ -1,4 +1,3 @@
-// equivalent: testdata/examples/breed_example.nyan
 // type A = T creates a transparent alias — the new name is interchangeable
 // with the original type.
 

@@ -1,4 +1,3 @@
-// equivalent: testdata/try_in_branch.nyan
 // A ? in a branch of an if or an arm of a match that something follows passes
 // the failure on and carries on with the rest of that branch.
 

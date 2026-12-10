@@ -1,4 +1,3 @@
-// equivalent: testdata/tail_match.nyan
 // A self tail call in an arm of a match that ends a function is a loop.
 fn count(n Int, acc Int) Int {
   match n {

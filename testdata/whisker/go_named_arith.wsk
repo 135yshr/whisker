@@ -1,4 +1,3 @@
-// equivalent: testdata/go_named_arith.nyan
 // A Go named number keeps its Go type through arithmetic, as it does in Go, so
 // its methods are still there after the sum or the product (#324).
 import go "time"

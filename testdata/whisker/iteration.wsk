@@ -1,4 +1,3 @@
-// equivalent: testdata/iteration.nyan
 xs := range(0, 5)
 print(xs)
 print(range(3, 3))

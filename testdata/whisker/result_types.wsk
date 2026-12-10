@@ -1,4 +1,3 @@
-// equivalent: testdata/result_types.nyan
 // A function that may fail says so in its result type: Result[int, string],
 // whatever kind of failure it holds. Result is an ordinary sum: Ok(v) holds the
 // value and Err(e) holds the error, and nothing is lifted into one for you.

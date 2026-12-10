@@ -1,4 +1,3 @@
-// equivalent: testdata/examples/hello.nyan
 name := "Nyantyu"
 
 fn greet(who String) String {

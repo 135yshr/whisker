@@ -1,4 +1,3 @@
-// equivalent: testdata/examples/curry_example.nyan
 
 fn add(a Int, b Int) Int {
   a + b

@@ -1,4 +1,3 @@
-// equivalent: testdata/tuples.nyan
 // A tuple holds a fixed number, two or more, of values of types of their own.
 // It is immutable, compares by value, and is taken apart by a pattern: there is
 // no .0. `()` is Unit, the tuple of none, and `(a)` is only grouping.

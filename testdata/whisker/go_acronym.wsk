@@ -1,4 +1,3 @@
-// equivalent: testdata/go_acronym.nyan
 // A Go name with an acronym in it is written in lowercase, as every other name
 // is: the compiler reads the package's exported names and matches the spelling
 // against them without regard to case, so time.rfc3339 is time.RFC3339 and

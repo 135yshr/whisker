@@ -1,4 +1,3 @@
-// equivalent: testdata/try_question.nyan
 // x? passes an Err on and gives the value of an Ok.
 
 fn parse(s String) Result[Int, String] {
