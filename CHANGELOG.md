@@ -1,3 +1,8 @@
+# [v0.88.0](https://github.com/135yshr/whisker/compare/v0.87.3...v0.88.0) (2026-12-10)
+
+## ✨ New Features
+- [`58ece8d`](https://github.com/135yshr/whisker/commit/58ece8d)  parMap: map on several cores, for pure functions only (#102) (Issues: [`#102`](https://github.com/135yshr/whisker/issues/102) [`#98`](https://github.com/135yshr/whisker/issues/98) [`#99`](https://github.com/135yshr/whisker/issues/99) [`#100`](https://github.com/135yshr/whisker/issues/100) [`#101`](https://github.com/135yshr/whisker/issues/101) [`#101`](https://github.com/135yshr/whisker/issues/101) [`#99`](https://github.com/135yshr/whisker/issues/99) [`#100`](https://github.com/135yshr/whisker/issues/100) [`#99`](https://github.com/135yshr/whisker/issues/99) [`#99`](https://github.com/135yshr/whisker/issues/99) [`#100`](https://github.com/135yshr/whisker/issues/100) [`#101`](https://github.com/135yshr/whisker/issues/101) [`#98`](https://github.com/135yshr/whisker/issues/98))
+
 # [v0.87.3](https://github.com/135yshr/whisker/compare/v0.87.2...v0.87.3) (2026-12-10)
 
 # [v0.87.2](https://github.com/135yshr/whisker/compare/v0.87.1...v0.87.2) (2026-12-10)
