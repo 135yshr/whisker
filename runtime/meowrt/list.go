@@ -2,7 +2,10 @@ package meowrt
 
 import (
 	"iter"
+	"runtime"
 	"sort"
+	"sync"
+	"sync/atomic"
 )
 
 // sortedKeys returns a basket's keys in order.
@@ -73,6 +76,81 @@ func Lick(lst, fn Value) Value {
 		// A failure the function answers with is an element like any other:
 		// each is a result of its own, to be handled where it is used.
 		result = append(result, callWithArity("lick", f, v))
+	}
+	return NewList(result...)
+}
+
+// parMapWord is the word ParMap's messages use for itself. The canonical name
+// comes with the builtin table entry; until then the messages say parMap.
+const parMapWord = "parMap"
+
+// ParMap maps a function over a list as Lick does, with the elements shared
+// among up to GOMAXPROCS goroutines. It answers exactly what Lick answers,
+// element by element, in order: each result is written to its own index, and a
+// failure the function answers with is an element like any other.
+//
+// A defect in a worker does not end the program from that goroutine. The
+// worker recovers it and records the index, and when every worker is done the
+// function is called again here, on the calling goroutine, for the lowest index
+// that failed. The function is pure, so that call raises the same defect — the
+// one Lick would have raised first — with its position and the usual exit.
+func ParMap(lst, fn Value) Value {
+	l := requireList(parMapWord, lst)
+	f := requireFunc(parMapWord, fn)
+	n := l.Len()
+	if n == 0 {
+		return NewList()
+	}
+	items := l.Items
+	from := Where()
+	result := make([]Value, n)
+
+	var (
+		next    atomic.Int64 // the next index to hand out
+		mu      sync.Mutex
+		failed  = n // the lowest index that failed; n while none has
+		problem any // what that index's panic carried
+		wg      sync.WaitGroup
+	)
+	run := func(i int) {
+		defer func() {
+			if r := recover(); r != nil {
+				mu.Lock()
+				if i < failed {
+					failed, problem = i, r
+				}
+				mu.Unlock()
+			}
+		}()
+		result[i] = callWithArity(parMapWord, f, items[i])
+	}
+	for range min(runtime.GOMAXPROCS(0), n) {
+		wg.Go(func() {
+			for {
+				i := int(next.Add(1) - 1)
+				if i >= n {
+					return
+				}
+				mu.Lock()
+				// Indices are handed out in order, so once one has failed
+				// every index after it is past the defect that will be raised.
+				skip := i > failed
+				mu.Unlock()
+				if skip {
+					return
+				}
+				run(i)
+			}
+		})
+	}
+	wg.Wait()
+
+	Here(from)
+	if failed < n {
+		callWithArity(parMapWord, f, items[failed])
+		// The function is pure, so the call above panics as the worker's did.
+		// Should it not, the worker's own panic is still the answer.
+		panic(problem)
 	}
 	return NewList(result...)
 }
