@@ -1,43 +1,84 @@
-// Testing: an assertion says what must hold. A passing one prints nothing.
-// A failing one at the top level of a program stops the program and reports
-// what differed; inside a test body (see below) it fails only that test, and
-// `whisker test` goes on with the rest.
-fn double(n Int) Int { n * 2 }
+// Testing: a test is a value, and a table of cases is a list of tests.
+//
+// Tests live in a file named pin_test.wsk beside pin.wsk, and `whisker test`
+// runs every test bound at the top level. The playground has no test runner
+// (test and describe are refused outside a _test.wsk file), so this program
+// is the code under test, and the test file is written out below it.
 
-fn parse(s String) Result[Int, String] {
-  match parseInt(s) {
-    Some(n) => Ok(n)
-    None => Err("not a number: " + s)
+type Pin struct {
+  One
+  Two
+  Three
+  Four
+  Five
+  Six
+  Seven
+  Eight
+  Nine
+  Ten
+  Eleven
+  Twelve
+}
+
+fn numberOf(p Pin) Int {
+  match p {
+    One => 1
+    Two => 2
+    Three => 3
+    Four => 4
+    Five => 5
+    Six => 6
+    Seven => 7
+    Eight => 8
+    Nine => 9
+    Ten => 10
+    Eleven => 11
+    Twelve => 12
   }
 }
 
-assert(double(2) > 3)
-assertEq(double(5), 10)
-assertNot(double(1) == 3)
-assertEq(parse("42"), Ok(42))
-assertEq(parse("cat"), Err("not a number: cat"))
+// One pin scores its number; several pins score how many fell.
+fn throw(pins List[Pin]) Int {
+  match pins {
+    [p] => numberOf(p)
+    _ => len(pins)
+  }
+}
 
-// In a project the tests live in a file named foo_test.wsk beside foo.wsk,
-// and `whisker test` runs every test bound at the top level. A test is a
-// value: test(name, body) makes one, describe(name, tests) groups a list of
-// them, and {x} in a name is the value of x. (The playground has no test
-// runner, so test and describe only work in a _test.wsk file.)
+print(throw([Five]))
+print(throw([One, Two]))
+print(throw([One, Two, Three]))
+
+// ---- pin_test.wsk ----
 //
-//   doubles := describe("double", map([(1, 2), (5, 10)], fn(c) {
-//     (n, want) := c
-//     test("{n} doubled is {want}", fn() {
-//       assertEq(double(n), want)
-//     })
-//   }))
+// test(name, body) makes a test and describe(name, tests) groups a list of
+// them. Map a table of cases to tests, and the table is the test. In a name,
+// {x} is the value of x.
 //
-//   parses := test("parse reads a number", fn() {
-//     assertEq(parse("42"), Ok(42))
-//   })
+//   throwSkittlePoint := describe("投擲してスキットルを 1 本倒す",
+//     map([
+//       (One, 1), (Two, 2), (Three, 3), (Four, 4),
+//       (Five, 5), (Six, 6), (Seven, 7), (Eight, 8),
+//       (Nine, 9), (Ten, 10), (Eleven, 11), (Twelve, 12)
+//     ], fn(c) {
+//       (pin, point) := c
+//
+//       test("{pin} のスキットルを倒したとき {point} 点獲得する", fn() {
+//         assertEq(throw([pin]), point)
+//       })
+//     }))
+//
+//   throwSkittlesPoint := describe("投擲してスキットルを複数本倒す",
+//     map([([One, Two], 2), ([One, Two, Three], 3)], fn(c) {
+//       (pins, point) := c
+//
+//       test("{pins} を倒したとき {point} 点獲得する", fn() {
+//         assertEq(throw(pins), point)
+//       })
+//     }))
+//
+// A failing assertion fails only its own test, and `whisker test` goes on
+// with the rest. Outside a test, a failing assertion stops the program.
 //
 // A function named exampleXxx checks what it prints against its // Output:
 // comment, and propXxx(n Int) is tried on 100 generated inputs.
-
-// Uncomment to see a failing assertion end the program:
-// assertEq(double(2), 5)
-
-print("all assertions passed")
