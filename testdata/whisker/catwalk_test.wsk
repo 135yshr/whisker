@@ -1,0 +1,25 @@
+fn exampleHello() {
+  print("Hello, Nyantyu!")
+  // Output:
+  // Hello, Nyantyu!
+}
+
+fn exampleArithmetic() {
+  print(1 + 2)
+  // Output:
+  // 3
+}
+
+fn exampleMultiLine() {
+  print("line1")
+  print("line2")
+  print("line3")
+  // Output:
+  // line1
+  // line2
+  // line3
+}
+
+testBasic := test("test_basic", fn() {
+  assertEq(1 + 1, 2)
+})

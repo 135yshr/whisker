@@ -1,0 +1,18 @@
+// Custom assertion message test
+
+testExpectWithMessage := test("test_expect_with_message", fn() {
+  assertEq(1 + 1, 2, "addition should work")
+  assertEq("a" + "b", "ab", "string concat should work")
+})
+
+testJudgeWithMessage := test("test_judge_with_message", fn() {
+  assert(true, "true should be truthy")
+  assert(42 > 0, "non-zero int should be truthy")
+  assert(len("hello") > 0, "non-empty string should be truthy")
+})
+
+testRefuseWithMessage := test("test_refuse_with_message", fn() {
+  assertNot(false, "false should be falsy")
+  assertNot(0 > 0, "zero should be falsy")
+  assertNot(len("") > 0, "empty string should be falsy")
+})

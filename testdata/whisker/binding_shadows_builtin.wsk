@@ -1,0 +1,56 @@
+// A binding takes the name over from the builtin or the constructor it is
+// named after, wherever the name is written: read, called, or piped into.
+//
+// Both backends used to answer a call and a pipe from their own tables before
+// looking at what the program bound, so the lambda below was unreachable while
+// a read of the same name was the lambda (#154). What this file prints is what
+// the interpreter prints for it, byte for byte.
+
+upper := fn(s) { "shadowed:" + s }
+print(upper("hi"))
+print("hi" |> upper)
+held := upper
+print(held("hi"))
+
+// A binding made inside a body takes the name only there.
+fn scoped(s String) String {
+  trim := fn(x) { "mine:" + x }
+  trim(s)
+}
+print(scoped(" a "))
+print(trim(" a "))
+
+// A struct or new type constructor would be taken over by the same rule, but a
+// binding's name starts with a lowercase letter, so these bind lowercase names
+// beside the types.
+type Point struct {
+  x Int
+}
+type Age Int
+point := fn(n) { "not the constructor" }
+age := fn(n) { "not the collar" }
+print(point(2))
+print(age(7))
+print(3 |> point)
+
+// A parameter is a binding too, so it takes the name for the body it names.
+fn describe(indexOf Int, xs List[Int]) String {
+  toString(indexOf) + "/" + toString(len(xs))
+}
+print(describe(1, [1, 2]))
+
+// Nothing bound, nothing taken: the builtin answers as it always did.
+print(lower("LOUD"))
+print([3, 1, 2] |> sort)
+
+// A call that reaches a binding still has a type the checker knows, and a typed
+// context wants that type rather than a boxed value. Handing the untyped path
+// the whole call dropped the unboxing every other dynamically dispatched call
+// gets, and valid Whisker reached `go build` as "cannot use ...Call(...) (value
+// of interface type ...Value) as string value".
+fn typedContext() String {
+  upper := fn(s) { "unboxed" }
+  answer String := upper("hi")
+  answer
+}
+print(typedContext())

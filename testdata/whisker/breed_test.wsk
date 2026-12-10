@@ -1,0 +1,24 @@
+// Type alias unit tests
+
+type Nickname = String
+type Flag = Bool
+type Num = Int
+
+testAlias := test("test_breed_alias", fn() {
+  name Nickname := "Nyantyu"
+  assert(name == "Nyantyu", "alias works as underlying type")
+  assert(name + " chan" == "Nyantyu chan", "alias supports operations")
+})
+
+testAliasInCondition := test("test_breed_in_condition", fn() {
+  f Flag := true
+  if f {
+    assert(true, "alias bool in if")
+  }
+})
+
+testAliasUnary := test("test_breed_unary", fn() {
+  x Num := 42
+  y := -x
+  assert(y == -42, "alias unary minus")
+})

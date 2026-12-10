@@ -1,0 +1,43 @@
+// Comparison operators test
+
+testEqual := test("test_equal", fn() {
+  assert(1 == 1)
+  assert("hello" == "hello")
+  assert(true == true)
+  assertNot(1 == 2)
+  assertNot("cat" == "dog")
+})
+
+testNotEqual := test("test_not_equal", fn() {
+  assert(1 != 2)
+  assert("cat" != "dog")
+  assert(true != false)
+  assertNot(1 != 1)
+  assertNot("word" != "word")
+})
+
+testLessThan := test("test_less_than", fn() {
+  assert(1 < 2)
+  assert(-1 < 0)
+  assertNot(2 < 1)
+  assertNot(1 < 1)
+})
+
+testGreaterThan := test("test_greater_than", fn() {
+  assert(2 > 1)
+  assert(0 > -1)
+  assertNot(1 > 2)
+  assertNot(1 > 1)
+})
+
+testLessThanOrEqual := test("test_less_than_or_equal", fn() {
+  assert(1 <= 2)
+  assert(1 <= 1)
+  assertNot(2 <= 1)
+})
+
+testGreaterThanOrEqual := test("test_greater_than_or_equal", fn() {
+  assert(2 >= 1)
+  assert(1 >= 1)
+  assertNot(1 >= 2)
+})

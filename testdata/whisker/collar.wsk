@@ -1,0 +1,11 @@
+// New type basic test
+
+type UserId Int
+type Email String
+
+id := UserId(42)
+email := Email("nyantyu@meow.cat")
+print(id)
+print(email)
+print(id.value)
+print(email.value)
