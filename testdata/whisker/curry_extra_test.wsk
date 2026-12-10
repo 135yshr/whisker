@@ -1,0 +1,40 @@
+// Curry (partial application) tests
+
+testBasicPartial := test("test_basic_partial", fn() {
+  add5 := add(5)
+  assertEq(add5(3), 8)
+})
+
+testMultiStepCurry := test("test_multi_step_curry", fn() {
+  f := add3(1)
+  g := f(2)
+  assertEq(g(3), 6)
+})
+
+testPartialTwoAtOnce := test("test_partial_two_at_once", fn() {
+  f := add3(1, 2)
+  assertEq(f(3), 6)
+})
+
+testFullCallUnchanged := test("test_full_call_unchanged", fn() {
+  assertEq(add(2, 3), 5)
+  assertEq(add3(1, 2, 3), 6)
+})
+
+testPartialWithLick := test("test_partial_with_lick", fn() {
+  nums := [1, 2, 3]
+  incremented := map(nums, add(1))
+  assertEq(incremented, [2, 3, 4])
+})
+
+testPartialWithPipe := test("test_partial_with_pipe", fn() {
+  nums := [1, 2, 3]
+  doubled := nums |> map(mul(2))
+  assertEq(doubled, [2, 4, 6])
+})
+
+testLambdaPartial := test("test_lambda_partial", fn() {
+  f := fn(x Int, y Int) { x * y }
+  double := f(2)
+  assertEq(double(5), 10)
+})

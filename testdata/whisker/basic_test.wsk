@@ -1,0 +1,21 @@
+testAddition := test("test_addition", fn() {
+  result := 1 + 2
+  assertEq(result, 3)
+})
+
+testString := test("test_string", fn() {
+  greeting := "Hello, " + "World!"
+  assertEq(greeting, "Hello, World!")
+})
+
+testTruthy := test("test_truthy", fn() {
+  assert(true)
+  assert(42 > 0)
+  assert(len("non-empty") > 0)
+})
+
+testFalsy := test("test_falsy", fn() {
+  assertNot(false)
+  assertNot(0 > 0)
+  assertNot(len("") > 0)
+})

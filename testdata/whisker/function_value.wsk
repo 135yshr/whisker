@@ -1,0 +1,85 @@
+// A function named rather than called is the function itself, so it can be kept,
+// piped into, or mapped over a list like any other value.
+
+fn double(n Int) Int {
+  n * 2
+}
+
+fn join(a String, b String) String {
+  a + "-" + b
+}
+
+effect fn shout(s String) {
+  print("!" + s)
+}
+
+fn seven() Int {
+  7
+}
+
+// Kept, then called.
+f := double
+print(f(21))
+
+// Piped into, and mapped over a list.
+print(3 |> double)
+print(map([1, 2, 3], double))
+
+// Its arity is known, so it curries as a call with too few arguments does.
+greet := join("hi")
+print(greet("nyan"))
+
+// One with no answer of its own, and one that takes nothing.
+say := shout
+print(say("meow"))
+give := seven
+print(give())
+
+// And read for what it is.
+print(double)
+
+// A name a local has taken over is the local's, whatever it holds — including a
+// function, which has the same type as the one it shadows and so can only be
+// told apart by where each was written.
+fn shadowedByAFunction() List {
+  double := fn(x) { x + 100 }
+  map([1, 2], double)
+}
+print(shadowedByAFunction())
+
+fn shadowedByText() String {
+  double := "text"
+  double
+}
+print(shadowedByText())
+
+fn shadowedByAParameter(double Int) Int {
+  double + 1
+}
+print(shadowedByAParameter(5))
+
+fn shadowedByANestedFn() List {
+  fn double(x Int) Int { x + 1000 }
+  map([1, 2], double)
+}
+print(shadowedByANestedFn())
+
+// And outside them all the name is still the top-level function.
+print(map([1, 2], double))
+
+// Calling through a name a local took over goes to the local, and is checked
+// against what the local is rather than against the function it shadows.
+fn calledThroughALocal() String {
+  double := fn(a, b) { a + "/" + b }
+  double("x", "y")
+}
+print(calledThroughALocal())
+
+fn calledThroughANestedFn() Int {
+  fn double(n Int) Int { n + 1000 }
+  double(1)
+}
+print(calledThroughANestedFn())
+
+// And outside them all the call still goes to the top-level function.
+print(double(21))

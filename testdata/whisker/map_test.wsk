@@ -1,0 +1,45 @@
+// Map (dictionary) operations test
+
+testMapCreation := test("test_map_creation", fn() {
+  cat := {
+    "name": "Nyantyu", "age": 3
+  }
+  assert(len(keys(cat)) > 0)
+})
+
+testMapIsTruthy := test("test_map_is_truthy", fn() {
+  a := {
+    "x": 1, "y": 2
+  }
+  assert(len(keys(a)) > 0)
+})
+
+testEmptyMap := test("test_empty_map", fn() {
+  empty := {
+  }
+  assertEq(empty, {
+  })
+})
+
+testMapWithVariousTypes := test("test_map_with_various_types", fn() {
+  m := {
+    "int": 42, "str": "hello", "bool": true
+  }
+  assert(len(keys(m)) > 0)
+})
+
+testNestedMap := test("test_nested_map", fn() {
+  data := {
+    "inner": {
+      "value": 1
+    }
+  }
+  assert(len(keys(data)) > 0)
+})
+
+testMapWithListValue := test("test_map_with_list_value", fn() {
+  m := {
+    "items": [1, 2, 3]
+  }
+  assert(len(keys(m)) > 0)
+})

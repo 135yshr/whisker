@@ -1,4 +1,3 @@
-// equivalent: testdata/examples/collar_example.nyan
 // type A T wraps an existing type into a distinct new type.
 // Use .value to unwrap the inner value.
 

@@ -1,0 +1,88 @@
+// Function definition and call test
+
+testBasicFunction := test("test_basic_function", fn() {
+  assertEq(add(2, 3), 5)
+  assertEq(add(0, 0), 0)
+  assertEq(add(-1, 1), 0)
+})
+
+testRecursion := test("test_recursion", fn() {
+  assertEq(factorial(0), 1)
+  assertEq(factorial(1), 1)
+  assertEq(factorial(5), 120)
+  assertEq(factorial(10), 3628800)
+})
+
+testStringReturn := test("test_string_return", fn() {
+  assertEq(greet("Nyantyu"), "Hello, Nyantyu!")
+  assertEq(greet("Tyako"), "Hello, Tyako!")
+})
+
+testConditionalReturn := test("test_conditional_return", fn() {
+  assertEq(maxVal(3, 5), 5)
+  assertEq(maxVal(10, 2), 10)
+  assertEq(maxVal(7, 7), 7)
+  assertEq(minVal(3, 5), 3)
+  assertEq(minVal(10, 2), 2)
+})
+
+testAbs := test("test_abs", fn() {
+  assertEq(abs(5), 5)
+  assertEq(abs(-3), 3)
+  assertEq(abs(0), 0)
+})
+
+testFibonacci := test("test_fibonacci", fn() {
+  assertEq(fib(0), 0)
+  assertEq(fib(1), 1)
+  assertEq(fib(2), 1)
+  assertEq(fib(3), 2)
+  assertEq(fib(4), 3)
+  assertEq(fib(5), 5)
+  assertEq(fib(6), 8)
+  assertEq(fib(10), 55)
+})
+
+testFactorialSmall := test("test_factorial_small", fn() {
+  assertEq(factorial(2), 2)
+  assertEq(factorial(3), 6)
+  assertEq(factorial(4), 24)
+})
+
+testGreetVarious := test("test_greet_various", fn() {
+  assertEq(greet(""), "Hello, !")
+  assertEq(greet("X"), "Hello, X!")
+  assert(greet("Nyantyu") != "Nyantyu!")
+  assert(greet("Nyantyu") != "Hello, Nyantyu")
+  assert(greet("Nyantyu") != "Nyantyu")
+})
+
+testMaxValNegative := test("test_max_val_negative", fn() {
+  assertEq(maxVal(-3, -5), -3)
+  assertEq(maxVal(-1, 0), 0)
+  assertEq(maxVal(0, -1), 0)
+  assertEq(maxVal(1, 2), 2)
+  assertEq(maxVal(2, 1), 2)
+})
+
+testMinValNegative := test("test_min_val_negative", fn() {
+  assertEq(minVal(-3, -5), -5)
+  assertEq(minVal(-1, 0), -1)
+  assertEq(minVal(0, -1), -1)
+  assertEq(minVal(1, 2), 1)
+  assertEq(minVal(2, 1), 1)
+})
+
+testAbsBoundary := test("test_abs_boundary", fn() {
+  assertEq(abs(-1), 1)
+  assertEq(abs(1), 1)
+  assertEq(abs(-100), 100)
+  assertEq(abs(100), 100)
+})
+
+testFibSequence := test("test_fib_sequence", fn() {
+  // verify fib(n) = fib(n-1) + fib(n-2)
+  assertEq(fib(7), 13)
+  assertEq(fib(8), 21)
+  assertEq(fib(9), 34)
+})

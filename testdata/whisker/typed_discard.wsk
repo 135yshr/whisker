@@ -1,0 +1,17 @@
+// A call written as a statement inside a fully typed function.
+//
+// A call that gives a Result must be handled (`?` or a match), so the checker
+// refuses a bare one; a call that cannot fail is just a statement, and what it printed on the
+// way stays printed. The cases that used to raise here — a bad conversion, an
+// index out of range, a division by zero — are defects now and end the program.
+
+effect fn announce(what String) String {
+  print("announcing " + what)
+  what
+}
+
+effect fn usesIt(n Int) Int {
+  _ := announce("a number")
+  n
+}
+print(toString(usesIt(7)))

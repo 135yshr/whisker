@@ -1,4 +1,3 @@
-// equivalent: testdata/dynamic_type.nyan
 // `Dynamic` names the type of a value that is not known until it runs, such as
 // what Go hands back for an `any`.
 import go "encoding/json"

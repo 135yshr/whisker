@@ -1,0 +1,9 @@
+// Pipe helper functions
+
+fn double(x Int) Int {
+  x * 2
+}
+
+fn addOne(x Int) Int {
+  x + 1
+}

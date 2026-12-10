@@ -1,0 +1,29 @@
+// The clock and the random source give values that change every run, so this
+// fixture asserts their properties rather than their exact output.
+import go "time"
+import go "math/rand"
+import go "fmt"
+
+start := time.now()
+print(start.unix() > 1700000000)
+print(time.now().unixNano() > time.now().unix())
+print(len(time.now().utc().format(time.rfc3339)) == 20)
+print(time.sleep(time.millisecond))
+
+// intN stays inside its exclusive bound
+inRange := true
+each(range(0, 20), fn(i) {
+  r := rand.intN(6)
+  if r < 0 || r > 5 {
+    print("out of range:", r)
+  }
+})
+print(inRange)
+
+print(rand.float64() >= 0.0 && rand.float64() < 1.0)
+letters := ["a", "b", "c"]
+print(len(letters[rand.intN(len(letters))]) == 1)
+print(len(fmt.sprintf("%016x", rand.uint64())) == 16)
+
+// misuse (rand.intN(0), an index out of range, a negative sleep) is a defect, which
+// nothing catches; the runtime tests cover it

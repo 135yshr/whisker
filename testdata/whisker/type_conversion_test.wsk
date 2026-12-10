@@ -1,0 +1,72 @@
+// Type conversion test: truncate, parseInt, parseFloat, toFloat, toString
+
+// truncate: Float -> Int, dropping the fraction (towards zero)
+testTruncateFromFloat := test("test_clip_from_float", fn() {
+  assertEq(truncate(3.14), 3)
+  assertEq(truncate(9.99), 9)
+  assertEq(truncate(0.0), 0)
+  assertEq(truncate(-2.7), -2)
+})
+
+// toFloat: Int -> Float
+testToFloatFromInt := test("test_to_float_from_int", fn() {
+  assertEq(toFloat(42), 42.0)
+  assertEq(toFloat(0), 0.0)
+  assertEq(toFloat(-3), -3.0)
+})
+
+testToFloatIdentity := test("test_to_float_identity", fn() {
+  assertEq(toFloat(3), 3.0)
+  assertEq(toFloat(7), 7.0)
+})
+
+// toString: any type -> String
+testToStringFromInt := test("test_to_string_from_int", fn() {
+  assertEq(toString(42), "42")
+  assertEq(toString(0), "0")
+  assertEq(toString(-5), "-5")
+})
+
+testToStringFromFloat := test("test_to_string_from_float", fn() {
+  assertEq(toString(3.14), "3.14")
+  assertEq(toString(0.0), "0")
+})
+
+testToStringFromBool := test("test_to_string_from_bool", fn() {
+  assertEq(toString(true), "true")
+  assertEq(toString(false), "false")
+})
+
+testToStringFromUnit := test("test_to_string_from_unit", fn() {
+  assertEq(toString(()), "()")
+})
+
+testToStringFromList := test("test_to_string_from_list", fn() {
+  assertEq(toString([1, 2, 3]), "[1, 2, 3]")
+  assertEq(toString([]), "[]")
+})
+
+// parseInt and parseFloat read a number out of a string. Everything a program
+// takes from outside itself — the environment, a file, an HTTP body — arrives as
+// text, so this is the way a number gets in.
+testParseIntFromString := test("test_chew_int_from_string", fn() {
+  assertEq(parseInt("42"), Some(42))
+  assertEq(parseInt("-5"), Some(-5))
+  assertEq(parseInt("  7  "), Some(7))
+})
+
+testParseFloatFromString := test("test_chew_float_from_string", fn() {
+  assertEq(parseFloat("3.14"), Some(3.14))
+  assertEq(parseFloat("-0.5"), Some(-0.5))
+})
+
+// Text that does not spell a number is a None, not a wrong answer.
+testParseIntFromUnreadableString := test("test_chew_int_from_unreadable_string", fn() {
+  result := match parseInt("forty two") { Some(n) => "read", None => "failed" }
+  assertEq(result, "failed")
+})
+
+testParseFloatFromUnreadableString := test("test_chew_float_from_unreadable_string", fn() {
+  result := match parseFloat("") { Some(n) => "read", None => "failed" }
+  assertEq(result, "failed")
+})

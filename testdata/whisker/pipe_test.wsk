@@ -1,0 +1,42 @@
+// Pipe operator (|=|) test
+
+testBasicPipe := test("test_basic_pipe", fn() {
+  result := 5 |> double
+  assertEq(result, 10)
+})
+
+testChainedPipes := test("test_chained_pipes", fn() {
+  result := 5 |> double |> addOne
+  assertEq(result, 11)
+})
+
+testPipeWithLambda := test("test_pipe_with_lambda", fn() {
+  result := 10 |> fn(x Int) { x * x }
+  assertEq(result, 100)
+})
+
+testPipeWithList := test("test_pipe_with_list", fn() {
+  nums := [1, 2, 3, 4, 5]
+  result := nums |> map(fn(x Int) { x * 2 })
+  assertEq(result, [2, 4, 6, 8, 10])
+})
+
+testPipeFilterThenMap := test("test_pipe_filter_then_map", fn() {
+  nums := [1, 2, 3, 4, 5, 6]
+  result := nums |> filter(fn(x Int) { x % 2 == 0 }) |> map(fn(x Int) { x * 10 })
+  assertEq(result, [20, 40, 60])
+})
+
+testDoubleSpecificValues := test("test_double_specific_values", fn() {
+  assertEq(0 |> double, 0)
+  assertEq(1 |> double, 2)
+  assertEq(-1 |> double, -2)
+  assertEq(3 |> double, 6)
+})
+
+testAddOneSpecificValues := test("test_add_one_specific_values", fn() {
+  assertEq(0 |> addOne, 1)
+  assertEq(-1 |> addOne, 0)
+  assertEq(1 |> addOne, 2)
+  assertEq(99 |> addOne, 100)
+})

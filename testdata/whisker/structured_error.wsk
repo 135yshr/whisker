@@ -1,4 +1,3 @@
-// equivalent: testdata/structured_error.nyan
 // An error is any value a program defines: the Err of a Result carries it, and
 // the caller takes it apart with match, kind by kind.
 

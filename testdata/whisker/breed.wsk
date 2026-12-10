@@ -1,0 +1,9 @@
+// Type alias basic test
+
+type Nickname = String
+type Score = Int
+
+name := "Nyantyu"
+score := 42
+print(name)
+print(score)

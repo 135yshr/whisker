@@ -1,0 +1,57 @@
+// Top-level bindings read from inside functions.
+//
+// These used to fail to build with Go's "undefined: limit", because a top-level
+// binding was generated as a local of the wrapper that runs the program. A
+// constant declared once and read from a function — the most ordinary shape
+// there is — did not work.
+
+limit := 5
+greeting := "hi"
+
+fn under(n Int) Bool { n < limit }
+fn greet(name String) String { greeting + " " + name }
+
+print(under(3))
+print(under(9))
+print(greet("nyantyu"))
+
+// A parameter of the same name shadows the global, as it does everywhere else.
+fn shadow(limit Int) Int { limit }
+print(shadow(99))
+
+// Assignment keeps the order it was written in, so a later binding can be
+// computed from an earlier one.
+doubled := limit * 2
+print(doubled)
+
+// A binding written inside a top-level block is a local of that block, not a
+// global — nothing outside it can see it.
+if true {
+  inner := "block local"
+  print(inner)
+}
+
+each(range(0, 2), fn(i) {
+  each := "turn " + toString(i)
+  print(each)
+})
+
+// A global holding a List is walked like any other.
+hosts := ["h1", "h2"]
+effect fn listHosts() Int {
+  each(hosts, fn(h) { print(h) })
+  len(hosts)
+}
+print(listHosts())
+
+// A binding named after something the generator emits stays a local of the
+// wrapper, as it was before hoisting existed, rather than redeclaring it.
+main := "not the entry point"
+print(main)
+
+// A function may be written above a binding it reads, so long as the binding
+// runs before the call does. The bindings are hoisted to package scope and
+// assigned in order, so by the time this is called the name holds its value.
+fn doubledLimit() Int { later * 2 }
+later := 21
+print(doubledLimit())

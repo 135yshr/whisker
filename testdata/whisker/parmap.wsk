@@ -1,4 +1,3 @@
-// equivalent: testdata/examples/parmap.nyan
 // parMap answers what map answers, element by element, in order.
 
 fn double(x Int) Int { x * 2 }

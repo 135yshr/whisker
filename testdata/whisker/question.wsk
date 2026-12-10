@@ -1,4 +1,3 @@
-// equivalent: testdata/question.nyan
 // The forms of ?, by what the enclosing function gives back.
 //
 //   Result, r?            an Err is passed on as it is

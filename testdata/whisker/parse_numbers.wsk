@@ -1,0 +1,42 @@
+// Reading a number out of a string.
+//
+// Everything a program takes from outside itself — the environment, a file, an
+// HTTP body, a command line — arrives as text. Without this there was no way to
+// get a number into a program at all: a timeout read from the environment had to
+// be a literal in the source instead.
+import go "os"
+
+print(unwrapOr(parseInt("42"), -1))
+print(unwrapOr(parseInt("-5"), -1))
+print(unwrapOr(parseInt("0"), -1))
+
+// Surrounding space is what a file or an environment variable tends to carry,
+// so it is trimmed rather than treated as a failure.
+print(unwrapOr(parseInt("  7  "), -1))
+
+print(unwrapOr(parseFloat("3.5"), -1.0))
+print(unwrapOr(parseFloat("-0.25"), -1.0))
+print(unwrapOr(parseFloat("42"), -1.0))
+
+// Text that does not spell a number is a None, not a wrong answer, so it can be
+// taken apart like any other Option.
+print(match parseInt("forty two") { Some(n) => "a number", None => "not a number" })
+print(match parseInt("") { Some(n) => "a number", None => "empty" })
+print(match parseFloat("3.5.1") { Some(n) => "a float", None => "not a float" })
+
+// Numbers still convert as they did.
+print(truncate(3.9))
+print(toFloat(42))
+
+// The shape this was missing for: a setting read from the environment.
+raw := os.getenv("BUDGET_MS")
+text := if raw == "" { "15000" } else { raw }
+budget := unwrapOr(parseInt(text), 0)
+print(budget * 2)
+
+// And inside a fully typed function.
+fn parse(s String) Result[Int, String] {
+  Ok(parseInt(s) ? fn() { "not a number: " + s })
+}
+print(unwrapOr(parse("123"), 0))
+print(unwrapOr(parse("12x"), 0))

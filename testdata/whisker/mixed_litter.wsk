@@ -1,0 +1,25 @@
+// A List of mixed things is a List of anything.
+//
+// `[Cat(...), Dog(...)]` was always read that way. Primitives alone were
+// refused on top of it, so the same shape was allowed in kitties and turned
+// down in numbers — and the playground, which does not run the checker, ran
+// both.
+
+mixed := [1, "a", true, 2.5, ()]
+print("count " + toString(len(mixed)))
+print("first " + toString(mixed[0]))
+print("second " + mixed[1])
+
+// Walked like any other List.
+each(mixed, fn(x) { print("saw " + toString(x)) })
+
+// One kind all the way through still says which kind it is, so this stays
+// arithmetic rather than becoming a boxed guess.
+counts := [1, 2, 3]
+print("sum " + toString(counts[0] + counts[1] + counts[2]))
+
+// Mixed kitties read the same way, which is where the behaviour came from.
+type Cat struct { name String }
+type Dog struct { name String }
+pets := [Cat("Nyantyu"), Dog("Tyomusuke")]
+print("pets " + toString(len(pets)))

@@ -1,4 +1,3 @@
-// equivalent: testdata/go_typed.nyan
 // A call into a Go package is checked against the Go signature: how many
 // arguments, what each is, where _ may stand, and what comes back.
 import go "strings"

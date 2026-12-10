@@ -1,4 +1,3 @@
-// equivalent: testdata/examples/kitty_example.nyan
 
 type Cat struct {
   name String

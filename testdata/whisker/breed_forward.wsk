@@ -1,0 +1,7 @@
+// Type alias forward reference test
+
+type Score = Points
+type Points = Int
+
+s Score := 42
+print(s)

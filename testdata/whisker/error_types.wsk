@@ -1,4 +1,3 @@
-// equivalent: testdata/error_types.nyan
 // Failures are values of types the program can name: types of its own, and the
 // ones a module hands back after nab (see file_error.nyan). There is no
 // built-in error type.

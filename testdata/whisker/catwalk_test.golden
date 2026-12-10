@@ -1,0 +1,6 @@
+  PASS: test_basic
+  PASS: exampleHello
+  PASS: exampleArithmetic
+  PASS: exampleMultiLine
+
+All 4 tests passed!

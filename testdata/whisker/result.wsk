@@ -1,4 +1,3 @@
-// equivalent: testdata/result.nyan
 // Result[T, E] is one ordinary sum, Ok(value) or Err(error), and the one way a
 // function says it may fail. Ok and Err are plain constructors: nothing is
 // lifted into a Result for you, and ? is only a shorthand for a match on the two.

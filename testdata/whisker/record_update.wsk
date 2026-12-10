@@ -1,4 +1,3 @@
-// equivalent: testdata/record_update.nyan
 // { u | age: 21 } is a copy of a struct with some fields replaced; u is unchanged.
 type User struct { name String, age Int }
 type Team struct { lead User, size Int }

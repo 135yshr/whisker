@@ -1,0 +1,19 @@
+// List helper functions
+
+fn findMax(nums List) Result[Int, String] {
+  if len(nums) == 0 {
+    Err("find_max: empty litter")
+  } else {
+    first := unwrapOr(head(nums), 0)
+    if len(nums) == 1 {
+      Ok(first)
+    } else {
+      restMax := findMax(tail(nums))?
+      if first > restMax {
+        Ok(first)
+      } else {
+        Ok(restMax)
+      }
+    }
+  }
+}

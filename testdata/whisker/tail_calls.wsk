@@ -1,0 +1,62 @@
+// A function that calls itself as the last thing it does runs in constant
+// stack space, compiled and in the playground alike. The interpreter refuses a
+// call nested deeper than 250000, so these go past that.
+
+// typed, accumulator
+fn count(n Int, acc Int) Int {
+  if n == 0 { acc } else { count(n - 1, acc + 1) }
+}
+print(count(400000, 0))
+
+// boxed: a List parameter keeps the function off the native path
+fn drain(xs List, n Int) Int {
+  if n == 0 { len(xs) } else { drain(xs, n - 1) }
+}
+print(drain([1, 2, 3], 300000))
+
+// a list walked head to tail
+fn sumList(xs List, acc Int) Int {
+  if len(xs) == 0 { acc } else { sumList(tail(xs), acc + unwrapOr(head(xs), 0)) }
+}
+print(sumList([1, 2, 3, 4, 5], 0))
+
+// arguments see the current turn: swap
+fn gcd(a Int, b Int) Int {
+  if b == 0 { a } else { gcd(b, a % b) }
+}
+print(gcd(1071, 462))
+
+// closures made on different turns keep their own values
+fn collect(n Int, fs List) List {
+  if n == 0 { fs } else { collect(n - 1, append(fs, fn() { n })) }
+}
+print(map(collect(3, []), fn(f) { f() }))
+
+// a tail call in one branch, a plain value in the other
+effect fn countdown(n Int) String {
+  if n > 0 {
+    print(n)
+    countdown(n - 1)
+  } else {
+    "liftoff"
+  }
+}
+print(countdown(2))
+
+// not a tail call: still recursion
+fn fact(n Int) Int {
+  if n <= 1 { 1 } else { n * fact(n - 1) }
+}
+print(fact(10))
+
+// A function of no arguments can call itself in tail position too.
+fn rest() Int {
+  if true { 7 } else { rest() }
+}
+print(rest())
+
+// A parameter may have any name, even one the generated loop uses for itself.
+fn shadow(n Int, __tail_n Int) Int {
+  if n == 0 { __tail_n } else { shadow(n - 1, __tail_n + 1) }
+}
+print(shadow(3, 0))

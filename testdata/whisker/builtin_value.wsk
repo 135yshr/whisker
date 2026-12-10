@@ -1,0 +1,26 @@
+// A builtin named rather than called is the builtin itself, so it can be kept,
+// piped into, or mapped over a list like any other function value.
+
+// Kept, then called.
+f := upper
+print(f("hi"))
+
+// Piped into, and mapped over a list.
+print("meow" |> upper)
+print(map(["a", "b"], upper))
+
+// One that takes more than one argument.
+j := pad
+print(j("7", 3))
+
+// Shown, like any value.
+print(upper)
+
+// A binding takes the name over in value position, so what it holds is what
+// gets mapped: the builtin is untouched where nothing shadows it.
+fn shadowed() List[String] {
+  upper := fn(s) { s + "!" }
+  map(["a", "b"], upper)
+}
+print(shadowed())
+print(map(["a", "b"], upper))

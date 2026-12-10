@@ -1,0 +1,26 @@
+// A source name is never confused with one the generator makes up.
+__l := 7
+__r := 8
+f := fn(v) { if v == () || __l == 0 { __l } else { v } }
+print(f(()))
+g := fn(v) { if v == true && __r == 8 { __r } else { v } }
+print(g(true))
+main := 1
+whiskerKwMain := 2
+print(main, whiskerKwMain)
+fn typeValue(x Int) Int {
+  x
+}
+fn whiskerKwType(x Int) Int {
+  x + 10
+}
+print(typeValue(1), whiskerKwType(1))
+z := 4
+fn inverse(n Int) Result[Int, String] {
+  if n == 0 {
+    Err("Division by zero")
+  } else {
+    Ok(1 / n)
+  }
+}
+print(match inverse(z - 4) { Ok(v) => toString(v), Err(e) => e })

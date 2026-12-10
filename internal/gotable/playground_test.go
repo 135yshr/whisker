@@ -102,6 +102,22 @@ func goImportsOf(t *testing.T, source string) []string {
 	return paths
 }
 
+// goImportsOfWhisker is goImportsOf for a Whisker program.
+func goImportsOfWhisker(t *testing.T, source string) []string {
+	t.Helper()
+	prog, perrs := whisker.Parse(source, "x.wsk")
+	if len(perrs) > 0 {
+		t.Fatalf("parse errors: %v", perrs)
+	}
+	var paths []string
+	for _, s := range prog.Stmts {
+		if f, ok := s.(*ast.FetchStmt); ok && f.Go {
+			paths = append(paths, f.Path)
+		}
+	}
+	return paths
+}
+
 func reachable(paths []string) bool {
 	for _, p := range paths {
 		if _, ok := gotable.Packages[p]; !ok {
@@ -119,21 +135,36 @@ func TestInterpreterMatchesCompiledProgramsThatCallGo(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no programs in testdata (%v)", err)
 	}
+	wsk, err := filepath.Glob(filepath.Join("..", "..", "testdata", "whisker", "*.wsk"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	ran, refused := 0, 0
-	for _, file := range files {
-		if strings.HasSuffix(file, "_test.nyan") {
+	for _, file := range append(files, wsk...) {
+		isWhisker := strings.HasSuffix(file, ".wsk")
+		if strings.HasSuffix(file, "_test.nyan") || strings.HasSuffix(file, "_test.wsk") {
 			continue
 		}
 		src, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		paths := goImportsOf(t, string(src))
+		var paths []string
+		run := run
+		if isWhisker {
+			paths = goImportsOfWhisker(t, string(src))
+			run = runWhisker
+		} else {
+			paths = goImportsOf(t, string(src))
+		}
 		if len(paths) == 0 {
 			continue
 		}
-		golden, err := os.ReadFile(strings.TrimSuffix(file, ".nyan") + ".golden")
+		golden, err := os.ReadFile(strings.TrimSuffix(strings.TrimSuffix(file, ".nyan"), ".wsk") + ".golden")
 		if err != nil {
+			if isWhisker {
+				continue // a program that cannot run here has no golden
+			}
 			t.Fatalf("%s has no golden file", file)
 		}
 		t.Run(filepath.Base(file), func(t *testing.T) {

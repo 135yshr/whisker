@@ -1,0 +1,47 @@
+fn add(a Int, b Int) Int {
+  a + b
+}
+
+fn sub(a Int, b Int) Int {
+  a - b
+}
+
+fn mul(a Int, b Int) Int {
+  a * b
+}
+
+fn div(a Int, b Int) Int {
+  a / b
+}
+
+fn abs(x Int) Int {
+  if x < 0 {
+    0 - x
+  } else {
+    x
+  }
+}
+
+fn fib(n Int) Int {
+  if n <= 1 {
+    n
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+}
+
+fn maxVal(a Int, b Int) Int {
+  if a > b {
+    a
+  } else {
+    b
+  }
+}
+
+fn concat(a String, b String) String {
+  a + b
+}
+
+fn isPositive(n Int) Bool {
+  n > 0
+}

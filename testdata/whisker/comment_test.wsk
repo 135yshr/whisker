@@ -1,0 +1,32 @@
+// Comment syntax test
+
+// Single line comment
+testSingleLineComment := test("test_single_line_comment", fn() {
+  x := 1 // inline comment
+  assertEq(x, 1)
+})
+
+/* Block comment */
+testBlockComment := test("test_block_comment", fn() {
+  x := 10
+  /* x := 999 */
+  assertEq(x, 10)
+})
+
+/*
+  Multi-line block comment.
+  This spans multiple lines.
+  x := 42
+*/
+testMultilineBlockComment := test("test_multiline_block_comment", fn() {
+  result := 1 + 2
+  assertEq(result, 3)
+})
+
+testCommentPreservesLogic := test("test_comment_preserves_logic", fn() {
+  a := 1
+  // a = 100
+  b := 2
+  /* b = 200 */
+  assertEq(a + b, 3)
+})

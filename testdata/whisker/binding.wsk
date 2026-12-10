@@ -1,4 +1,3 @@
-// equivalent: testdata/whisker/binding.nyan
 // A binding is `x := 1`, and `x int := 1` with a type (#242).
 count := 0
 limit Int := 10

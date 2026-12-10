@@ -1667,10 +1667,6 @@ nya(g())`)
 // of those.
 func TestTheseGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 	for _, name := range []string{
-		// A failure is a value of a type the program names, and ? takes the
-		// forms the function around it allows.
-		"error_types",
-		"question",
 		// A binding takes a builtin's or a constructor's name wherever it is
 		// written (#154).
 		"binding_shadows_builtin",
@@ -1692,21 +1688,11 @@ func TestTheseGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 		"func_types",
 		// A self tail call runs past the depth limit without growing it.
 		"tail_calls",
-		// sniff is an expression, and a block is worth its last expression.
-		"if_expr",
-		// A self tail call in the arm of a peek that ends a function is a loop.
-		"tail_match",
 		// Sum kitties taken apart by peek, with guards and nested patterns.
 		"sum_kitty",
-		// Result is an ordinary sum, ? binds over the rest of the block.
-		"result", "try_question", "unwrap_or_forms",
-		// A ? in a branch of an if or an arm of a match binds over the rest of
-		// the branch.
-		"try_in_branch",
-		// Type parameters are checked and erased: nothing generic at run time.
-		"generics",
-		// Option and Result are predeclared; Ok and Err take a `T | furball` apart.
-		"prelude",
+		// error_types, question, if_expr, tail_match, result, try_question,
+		// unwrap_or_forms, try_in_branch, generics and prelude moved to
+		// testdata/whisker: see TestWhiskerGoldensPrintTheSameUnderTheInterpreter.
 	} {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile(filepath.Join("..", "..", "testdata", name+".nyan"))

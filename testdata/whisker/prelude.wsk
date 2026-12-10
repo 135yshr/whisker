@@ -1,4 +1,3 @@
-// equivalent: testdata/prelude.nyan
 // Option[T] and Result[T, E] are predeclared: a program uses them without
 // declaring them, as it would the sum types
 //

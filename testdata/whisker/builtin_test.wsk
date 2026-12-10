@@ -1,0 +1,47 @@
+// Builtin functions test: len, head, tail, append
+
+testLenList := test("test_len_list", fn() {
+  assertEq(len([1, 2, 3]), 3)
+  assertEq(len([]), 0)
+  assertEq(len([42]), 1)
+})
+
+testLenString := test("test_len_string", fn() {
+  assertEq(len("hello"), 5)
+  assertEq(len(""), 0)
+  assertEq(len("word"), 4)
+})
+
+testHead := test("test_head", fn() {
+  assertEq(head([10, 20, 30]), Some(10))
+  assertEq(head([42]), Some(42))
+  assertEq(head(["a", "b"]), Some("a"))
+})
+
+testTail := test("test_tail", fn() {
+  assertEq(tail([10, 20, 30]), [20, 30])
+  assertEq(tail([42]), [])
+  assertEq(tail(["a", "b", "c"]), ["b", "c"])
+})
+
+testAppend := test("test_append", fn() {
+  assertEq(append([1, 2], 3), [1, 2, 3])
+  assertEq(append([], 1), [1])
+  assertEq(append(["a"], "b"), ["a", "b"])
+})
+
+testAppendDoesNotMutate := test("test_append_does_not_mutate", fn() {
+  original := [1, 2, 3]
+  extended := append(original, 4)
+  assertEq(original, [1, 2, 3])
+  assertEq(extended, [1, 2, 3, 4])
+})
+
+testHeadTailRoundtrip := test("test_head_tail_roundtrip", fn() {
+  nums := [1, 2, 3, 4, 5]
+  first := unwrapOr(head(nums), 0)
+  rest := tail(nums)
+  assertEq(first, 1)
+  assertEq(rest, [2, 3, 4, 5])
+  assertEq(len(rest), 4)
+})

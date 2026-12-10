@@ -1,0 +1,49 @@
+// Nested list and advanced list operations test
+
+testNestedListCreation := test("test_nested_list_creation", fn() {
+  nested := [[1, 2], [3, 4], [5, 6]]
+  assertEq(nested, [[1, 2], [3, 4], [5, 6]])
+})
+
+testListOfMixedLists := test("test_list_of_mixed_lists", fn() {
+  mixed := [[1, 2], ["a", "b"], [true, false]]
+  assertEq(mixed, [[1, 2], ["a", "b"], [true, false]])
+})
+
+testDeeplyNestedList := test("test_deeply_nested_list", fn() {
+  deep := [[[1, 2]], [[3, 4]]]
+  assertEq(deep, [[[1, 2]], [[3, 4]]])
+})
+
+testNestedListHead := test("test_nested_list_head", fn() {
+  nested := [[10, 20], [30, 40]]
+  assertEq(unwrapOr(head(nested), []), [10, 20])
+})
+
+testNestedListTail := test("test_nested_list_tail", fn() {
+  nested := [[1, 2], [3, 4], [5, 6]]
+  assertEq(tail(nested), [[3, 4], [5, 6]])
+})
+
+testNestedListLen := test("test_nested_list_len", fn() {
+  nested := [[1], [2], [3]]
+  assertEq(len(nested), 3)
+})
+
+testNestedListAppend := test("test_nested_list_append", fn() {
+  nested := [[1, 2]]
+  extended := append(nested, [3, 4])
+  assertEq(extended, [[1, 2], [3, 4]])
+})
+
+testMapOverNestedList := test("test_map_over_nested_list", fn() {
+  lists := [[1], [1, 2], [1, 2, 3]]
+  lengths := map(lists, fn(lst List) { len(lst) })
+  assertEq(lengths, [1, 2, 3])
+})
+
+testFilterNestedList := test("test_filter_nested_list", fn() {
+  lists := [[1], [1, 2], [1, 2, 3], []]
+  nonempty := filter(lists, fn(lst List) { len(lst) > 0 })
+  assertEq(len(nonempty), 3)
+})

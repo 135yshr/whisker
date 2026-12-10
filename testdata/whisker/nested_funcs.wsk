@@ -1,0 +1,80 @@
+// A `fn` written inside another.
+//
+// These ran in the playground and did not compile at all: the declaration became
+// an unsupported-statement comment, so every call to one referred to a name that
+// was never emitted. They are generated as closures now, which is also what lets
+// them read the enclosing scope.
+
+// Closes over an enclosing parameter.
+fn outer(x Int) Int {
+  fn inner(y Int) Int { x + y }
+  inner(10)
+}
+print(toString(outer(5)))
+
+// Calls a sibling written after it. The interpreter registers every nested
+// function before running anything, so order does not matter there; the
+// declarations are hoisted here for the same reason.
+fn siblings(n Int) Int {
+  fn first(v Int) Int { second(v) + 1 }
+  fn second(v Int) Int { v * 2 }
+  first(n)
+}
+print(toString(siblings(3)))
+
+// Calls itself.
+fn fact(n Int) Int {
+  fn goDown(v Int) Int {
+    if v <= 1 { 1 } else {
+      v * goDown(v - 1)
+    }
+  }
+  goDown(n)
+}
+print(toString(fact(5)))
+
+// Shadows a top-level function of the same name, as it does for the checker.
+fn helper(v Int) Int { 100 }
+fn shadowing(n Int) Int {
+  fn helper(v Int) Int { v + 1 }
+  helper(n)
+}
+print(toString(shadowing(1)))
+print(toString(helper(1)))
+
+// Declared and never called. Go rejects a variable that is only assigned, so
+// this would have stopped the build without the `_ =` that goes with it.
+fn unused(n Int) Int {
+  fn never(v Int) Int { v }
+  n
+}
+print(toString(unused(9)))
+
+// Inside an untyped enclosing function, and inside a lambda.
+fn untypedOuter(x Int) String {
+  fn shout(s String) String { upper(s) + "!" }
+  shout("meow")
+}
+print(untypedOuter(0))
+
+// Written inside an `if`, and inside a lambda. A nested function belongs to the
+// block it was written in, which the interpreter gives its own scope, so each
+// block declares its own.
+fn inABlock(n Int) Int {
+  if n > 0 {
+    fn twice(v Int) Int { v * 2 }
+    twice(n)
+  } else {
+    0
+  }
+}
+print(toString(inABlock(4)))
+
+effect fn inALambda(xs List) Int {
+  each(xs, fn(x) {
+    fn label(v Int) String { "saw " + toString(v) }
+    print(label(x))
+  })
+  len(xs)
+}
+print(toString(inALambda([1, 2])))

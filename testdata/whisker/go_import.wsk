@@ -1,0 +1,68 @@
+// Reaching a Go package by its import path, with no wrapper written for it.
+// Only the standard library is used here, so the build needs nothing fetched.
+import go "strings"
+import go "regexp"
+import go u "net/url"
+import go "fmt"
+import go j "encoding/json"
+import go t "time"
+
+// A package function. The Go name is spelled the way Whisker writes names.
+print(strings.toUpper("nyan"))
+print(strings.repeat("nya", 3))
+print(strings.contains("hairball", "air"))
+
+// What comes back is read as Whisker's own shapes.
+print(strings.split("a,b,c", ","))
+print(strings.count("nyanyanya", "nya"))
+
+// A record comes back as a Dict, under the names a Whisker program writes.
+parsed := u.parse("https://example.com/a/b?x=1")?
+print(parsed.scheme)
+print(parsed.host)
+print(parsed.path)
+
+// A handle is held rather than read, so the next call can be made on it.
+swap := strings.newReplacer("cat", "nyan", "dog", "woof")
+print(swap.replace("the cat and the dog"))
+
+// A call taking an empty interface — which a great many Go functions do — gets
+// the plain Go value behind the Whisker one.
+print(fmt.sprintf("%s has %d", "nyan", 4))
+print(toString(j.marshal({"name": "nyan", "paws": 4})?))
+
+// A member is named after a keyword when Go names it that way. Nothing but a
+// member can follow a dot, so `string` is a name there — and String is the most
+// common method Go has.
+digits := regexp.mustCompile("[0-9]+")
+print(digits.string())
+print(digits.findString("abc 123"))
+
+// What was read is still what it was read out of, so a record read into a
+// Dict can be asked the things only the record itself can answer.
+print(parsed.string())
+print(parsed.hostname())
+
+// A time reads as its text and a duration as a count of nanoseconds, and both
+// are still called on as the Go values they are.
+at := t.date(2026, 1, 2, 3, 4, 5, 0, t.utc)
+print(at)
+print(at.year())
+print(at.format("2006/01/02"))
+
+// A method called to do rather than to say gives back what it was called on,
+// read again. The reading taken before it says what it always said.
+asked := u.parseQuery("x=1&y=2")?
+print(asked)
+print(asked.set("z", "9"))
+print(asked)
+
+// A member read rather than called is that method, bound to what it was reached
+// through: a function like any other, so it pipes and it maps.
+print("the cat" |> swap.replace)
+print(map(["cat", "dog"], swap.replace))
+host := parsed.hostname
+print(host())
+
+// A call that can fail from Go gives a Result like any other.
+print(match u.parse("://nope") { Ok(p) => "parsed", Err(e) => "not a url" })

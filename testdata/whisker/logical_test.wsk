@@ -1,0 +1,46 @@
+// Logical operators test
+
+testAndOperator := test("test_and_operator", fn() {
+  assert(true && true)
+  assertNot(true && false)
+  assertNot(false && true)
+  assertNot(false && false)
+})
+
+testOrOperator := test("test_or_operator", fn() {
+  assert(true || true)
+  assert(true || false)
+  assert(false || true)
+  assertNot(false || false)
+})
+
+testNotOperator := test("test_not_operator", fn() {
+  assert(!false)
+  assertNot(!true)
+  assert(!(0 > 1))
+  assertNot(!(1 > 0))
+  assert(!("" != ""))
+  assertNot(!("hello" != ""))
+})
+
+testCombinedLogical := test("test_combined_logical", fn() {
+  assert((1 > 0) && (2 > 1))
+  assertNot((1 > 0) && (2 < 1))
+  assert((1 < 0) || (2 > 1))
+  assertNot((1 < 0) || (2 < 1))
+})
+
+testTruthyValues := test("test_truthy_values", fn() {
+  assert(1 > 0)
+  assert(42 > 0)
+  assert(len("hello") > 0)
+  assert(len([1]) > 0)
+  assert(true)
+})
+
+testFalsyValues := test("test_falsy_values", fn() {
+  assertNot(0 > 0)
+  assertNot(len("") > 0)
+  assertNot(false)
+  assertNot(() != ())
+})

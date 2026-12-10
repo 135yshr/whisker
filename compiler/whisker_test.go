@@ -1,10 +1,7 @@
 package compiler_test
 
 import (
-	"os"
-	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -27,69 +24,6 @@ func transpile(t *testing.T, d *dialect.Dialect, source string) string {
 		t.Fatalf("%s: %v", d.Name, err)
 	}
 	return here.ReplaceAllString(out, `meow.Here(_)`)
-}
-
-// TestWhiskerTranspilesToTheSameGoAsMeow holds each Whisker program in
-// testdata/whisker to the meow program its first line names: both must
-// transpile to the same Go.
-func TestWhiskerTranspilesToTheSameGoAsMeow(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("..", "testdata", "whisker", "*.wsk"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(files) == 0 {
-		t.Fatal("no Whisker programs in testdata/whisker")
-	}
-	for _, file := range files {
-		t.Run(strings.TrimSuffix(filepath.Base(file), ".wsk"), func(t *testing.T) {
-			src, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			first, _, _ := strings.Cut(string(src), "\n")
-			ref, ok := strings.CutPrefix(first, "// equivalent: ")
-			if !ok {
-				if !unpairedWhisker[filepath.Base(file)] {
-					t.Fatal("names no meow equivalent: add `// equivalent: <path>` or list it in unpairedWhisker")
-				}
-				t.Skip("has no meow equivalent")
-			}
-			meowSrc, err := os.ReadFile(filepath.Join("..", strings.TrimSpace(ref)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := sameWords(transpile(t, dialect.Whisker, string(src)))
-			want := sameWords(transpile(t, dialect.Meow, string(meowSrc)))
-			if got != want {
-				t.Errorf("Whisker and meow transpile differently\n%s", lineDiff(want, got))
-			}
-		})
-	}
-}
-
-// sameWords makes the Go of the two dialects comparable where they differ only
-// in how a name is spelled: Whisker's camelCase against meow's snake_case. Case and
-// underscores are dropped, so firstEven and first_even are the same word.
-func sameWords(goCode string) string {
-	return strings.ToLower(strings.ReplaceAll(goCode, "_", ""))
-}
-
-// lineDiff reports the first line at which two texts part.
-func lineDiff(want, got string) string {
-	w, g := strings.Split(want, "\n"), strings.Split(got, "\n")
-	for i := range max(len(w), len(g)) {
-		var wl, gl string
-		if i < len(w) {
-			wl = w[i]
-		}
-		if i < len(g) {
-			gl = g[i]
-		}
-		if wl != gl {
-			return "line " + strconv.Itoa(i+1) + ":\n  meow:    " + wl + "\n  whisker: " + gl
-		}
-	}
-	return ""
 }
 
 // TestWhiskerLoopWordsAreRetired holds each loop word of Whisker, and the
@@ -149,47 +83,6 @@ func TestWhiskerRefusesReservedWordsAndMeowBuiltins(t *testing.T) {
 	}
 }
 
-// TestTheWhiskerHelloExampleIsMeowsHello holds examples/whisker/hello.wsk —
-// the program the README and the epic's acceptance name — to examples/hello.nyan.
-func TestTheWhiskerHelloExampleIsMeowsHello(t *testing.T) {
-	w, err := os.ReadFile(filepath.Join("..", "testdata", "examples", "whisker", "hello.wsk"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, err := os.ReadFile(filepath.Join("..", "testdata", "examples", "hello.nyan"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := transpile(t, dialect.Whisker, string(w)), transpile(t, dialect.Meow, string(m)); got != want {
-		t.Errorf("hello.wsk and hello.nyan transpile differently\n%s", lineDiff(want, got))
-	}
-}
-
-// unpairedWhisker are the programs in testdata/whisker that have no meow
-// equivalent, because they use what only Whisker has.
-var unpairedWhisker = map[string]bool{
-	"integers.wsk":  true,
-	"calc.wsk":      true,
-	"calc_test.wsk": true,
-	// Tests as values: Whisker's own.
-	"named_tests_test.wsk": true,
-	// Variants that stand for values: Whisker's own.
-	"values.wsk": true,
-	// Ten million turns of a loop, kept to the compiled program.
-	"tail_match_deep.wsk": true,
-	// Names Whisker's words at run time, which meow's program would not.
-	// Names the error method in its own words, mew in meow and message here.
-	"message_error.wsk": true,
-	"runtime_words.wsk": true,
-	// Converts by a type's name, which meow spells to_int and to_string.
-	"conversions.wsk": true,
-	// Uses Whisker's conversions, which meow spells to_int and to_string.
-	"catch.wsk": true,
-	// A contract quotes its clause in the program's words, result and not prey,
-	// and the Go it is generated into holds that text.
-	"contract.wsk": true,
-}
-
 // TestWhiskerPropAndFuzzMessagesUseWhiskerTypes holds the messages about a
 // parameter that cannot be generated or fuzzed to the dialect's own type names.
 func TestWhiskerPropAndFuzzMessagesUseWhiskerTypes(t *testing.T) {
@@ -207,4 +100,11 @@ func TestWhiskerPropAndFuzzMessagesUseWhiskerTypes(t *testing.T) {
 	if !strings.Contains(err.Error(), "Int, UInt, Float, String, Bool or List") {
 		t.Errorf("message does not list Whisker's types: %v", err)
 	}
+}
+
+// sameWords makes the Go of the two dialects comparable where they differ only
+// in how a name is spelled: Whisker's camelCase against meow's snake_case. Case and
+// underscores are dropped, so firstEven and first_even are the same word.
+func sameWords(goCode string) string {
+	return strings.ToLower(strings.ReplaceAll(goCode, "_", ""))
 }

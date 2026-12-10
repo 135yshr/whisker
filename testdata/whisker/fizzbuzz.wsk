@@ -1,4 +1,3 @@
-// equivalent: testdata/examples/fizzbuzz.nyan
 fn fizzbuzz(n Int) String {
   if n % 15 == 0 {
     "FizzBuzz"

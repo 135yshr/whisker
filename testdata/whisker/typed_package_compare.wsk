@@ -1,0 +1,60 @@
+// Comparing a Go package call against a typed value inside a fully typed
+// function.
+//
+// A package function has no declared type, so the checker reports `any` and the
+// typed generator emitted the boxed value — reaching Go as
+// `Value > int64`, which does not build. A deadline check, which is the
+// whole of a polling loop, could not be written.
+import go "time"
+import go "math/rand/v2"
+
+effect fn expired(deadline Int) Bool {
+  time.now().unixNano() > deadline
+}
+
+effect fn rolledOver(n Int) Bool {
+  rand.intN(10) > n
+}
+
+effect fn since(t Int) Int {
+  time.now().unixNano() - t
+}
+
+// Both sides unknown: the boxed operator still knows what to do.
+effect fn ordered() Bool {
+  time.now().unixNano() > time.now().unix()
+}
+
+// The comparison also has to work where it is actually used — as a condition.
+effect fn past(deadline Int) String {
+  if time.now().unixNano() > deadline {
+    "past"
+  } else {
+    "not yet"
+  }
+}
+
+// Assertions are about properties rather than values, since the clock and the
+// dice read differently on every run.
+print(expired(1))
+print(rolledOver(0 - 1))
+print(since(0) > 0)
+print(ordered())
+print(past(1))
+print(past(9223372036854775807))
+
+// `&&` and `||` take bools, so an operand whose type is unknown must stay boxed
+// rather than being read as the other side's Go type: a comparison of a value
+// out of a dict is a bool the checker cannot see, and answers the right side.
+fn either(flag Bool) Bool {
+  m := {"x": "yes"}
+  m["x"] != "" && flag
+}
+print(either(true))
+print(either(false))
+
+fn fallback(flag Bool) Bool {
+  m := {"x": ""}
+  m["x"] == "" || flag
+}
+print(fallback(true))

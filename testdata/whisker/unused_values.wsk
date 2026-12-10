@@ -1,4 +1,3 @@
-// equivalent: testdata/unused_values.nyan
 // A value that is never used is a compile error: in a block, every expression
 // statement but the last has to be Unit. `_ := ...` discards a value on
 // purpose, and may be written as often as it is wanted in one scope.

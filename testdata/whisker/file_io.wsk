@@ -1,0 +1,22 @@
+import go "os"
+import go "strings"
+
+// Files are Go's: os.readFile and os.writeFile, reached with import go. Reading
+// can fail, so what os.readFile gives is a result: ? passes the failure on, and
+// at the top of a program that ends it with the failure said. A string goes
+// where Go wants bytes, and the bytes of a file come back as a string.
+
+// Read entire file as a single string
+text := os.readFile("examples/data.txt")?
+print(text)
+
+// Read file line by line and print with prefix
+lines := strings.split(trim(text), "\n")
+lines |> map(fn(line String) { "=> " + line }) |> print
+
+// Write a file, then read back what was written. 420 is 0644, the permission
+// bits of a plain file.
+path := os.tempDir() + "/meow_file_io.txt"
+os.writeFile(path, "Tama\nMochi\n", 420)?
+print(os.readFile(path)?)
+os.remove(path)?

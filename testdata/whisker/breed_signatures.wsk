@@ -1,0 +1,15 @@
+// A type alias is interchangeable with its original type in parameters and returns.
+type Num = Int
+type Label = String
+fn dbl(n Num) Num {
+  n * 2
+}
+fn mk() Num {
+  5
+}
+fn tag(s Label) Label {
+  s + "!"
+}
+x Int := mk()
+y Num := 3
+print(dbl(4), dbl(y), x, tag("hi"))

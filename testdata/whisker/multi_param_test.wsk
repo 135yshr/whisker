@@ -1,0 +1,57 @@
+// Multiple parameter functions and edge cases
+
+testThreeParams := test("test_three_params", fn() {
+  assertEq(add3(1, 2, 3), 6)
+  assertEq(add3(0, 0, 0), 0)
+  assertEq(add3(-1, 0, 1), 0)
+})
+
+testFourParams := test("test_four_params", fn() {
+  assertEq(add4(1, 2, 3, 4), 10)
+  assertEq(add4(10, 20, 30, 40), 100)
+})
+
+testThreeParamLogic := test("test_three_param_logic", fn() {
+  assertEq(clamp(5, 0, 10), 5)
+  assertEq(clamp(-5, 0, 10), 0)
+  assertEq(clamp(15, 0, 10), 10)
+  assertEq(clamp(0, 0, 10), 0)
+  assertEq(clamp(10, 0, 10), 10)
+})
+
+testEmptyFunction := test("test_empty_function", fn() {
+  r := noop()
+  assert(r == ())
+  assertNot(r != ())
+})
+
+testSingleParam := test("test_single_param", fn() {
+  assertEq(identity(42), 42)
+  assertEq(identity(0), 0)
+  assertEq(identity(-1), -1)
+})
+
+testNestedCalls := test("test_nested_calls", fn() {
+  assertEq(add3(add3(1, 2, 3), add3(4, 5, 6), add3(7, 8, 9)), 45)
+})
+
+testAdd3IndividualParams := test("test_add3_individual_params", fn() {
+  assertEq(add3(1, 0, 0), 1)
+  assertEq(add3(0, 1, 0), 1)
+  assertEq(add3(0, 0, 1), 1)
+  assertEq(add3(5, -5, 0), 0)
+})
+
+testAdd4IndividualParams := test("test_add4_individual_params", fn() {
+  assertEq(add4(1, 0, 0, 0), 1)
+  assertEq(add4(0, 1, 0, 0), 1)
+  assertEq(add4(0, 0, 1, 0), 1)
+  assertEq(add4(0, 0, 0, 1), 1)
+})
+
+testClampJustOutside := test("test_clamp_just_outside", fn() {
+  assertEq(clamp(-1, 0, 10), 0)
+  assertEq(clamp(11, 0, 10), 10)
+  assertEq(clamp(1, 0, 10), 1)
+  assertEq(clamp(9, 0, 10), 9)
+})

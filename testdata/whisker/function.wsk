@@ -1,0 +1,49 @@
+// Function definitions
+
+fn add(a Int, b Int) Int {
+  a + b
+}
+
+fn factorial(n Int) Int {
+  if n <= 1 {
+    1
+  } else {
+    n * factorial(n - 1)
+  }
+}
+
+fn greet(name String) String {
+  "Hello, " + name + "!"
+}
+
+fn maxVal(a Int, b Int) Int {
+  if a > b {
+    a
+  } else {
+    b
+  }
+}
+
+fn minVal(a Int, b Int) Int {
+  if a < b {
+    a
+  } else {
+    b
+  }
+}
+
+fn abs(x Int) Int {
+  if x < 0 {
+    0 - x
+  } else {
+    x
+  }
+}
+
+fn fib(n Int) Int {
+  if n <= 1 {
+    n
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+}

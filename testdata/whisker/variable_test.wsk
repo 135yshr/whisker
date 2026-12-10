@@ -1,0 +1,39 @@
+// Variable declaration and assignment test
+
+testIntegerVariable := test("test_integer_variable", fn() {
+  x := 42
+  assertEq(x, 42)
+})
+
+testFloatVariable := test("test_float_variable", fn() {
+  f := 3.14
+  assertEq(f, 3.14)
+})
+
+testStringVariable := test("test_string_variable", fn() {
+  s := "hello"
+  assertEq(s, "hello")
+})
+
+testBooleanVariables := test("test_boolean_variables", fn() {
+  t := true
+  f := false
+  assert(t)
+  assertNot(f)
+})
+
+testUnitVariable := test("test_unit_variable", fn() {
+  n := ()
+  assertNot(n != ())
+  assert(n == ())
+})
+
+testShadowing := test("test_shadowing", fn() {
+  x := 10
+  assertEq(x, 10)
+  if true {
+    x := x + 10
+    assertEq(x, 20)
+  }
+  assertEq(x, 10)
+})

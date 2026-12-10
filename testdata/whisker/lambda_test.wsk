@@ -1,0 +1,36 @@
+// Lambda expressions test
+
+testLambdaWithMap := test("test_lambda_with_lick", fn() {
+  nums := [1, 2, 3, 4, 5]
+  doubled := map(nums, fn(x Int) { x * 2 })
+  assertEq(doubled, [2, 4, 6, 8, 10])
+})
+
+testLambdaWithFilter := test("test_lambda_with_picky", fn() {
+  nums := [1, 2, 3, 4, 5, 6]
+  odds := filter(nums, fn(x Int) { x % 2 != 0 })
+  assertEq(odds, [1, 3, 5])
+})
+
+testLambdaWithFold := test("test_lambda_with_curl", fn() {
+  nums := [1, 2, 3, 4]
+  product := fold(nums, 1, fn(acc Int, x Int) { acc * x })
+  assertEq(product, 24)
+})
+
+testLambdaWithPipe := test("test_lambda_with_pipe", fn() {
+  result := [1, 2, 3] |> map(fn(x Int) { x + 10 })
+  assertEq(result, [11, 12, 13])
+})
+
+testLambdaWithErrorRecovery := test("test_lambda_with_error_recovery", fn() {
+  fine := fn() { 42 }
+  result := fine()
+  assertEq(result, 42)
+})
+
+testLambdaChainedOperations := test("test_lambda_chained_operations", fn() {
+  nums := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  result := nums |> filter(fn(x Int) { x > 5 }) |> map(fn(x Int) { x * 2 })
+  assertEq(result, [12, 14, 16, 18, 20])
+})

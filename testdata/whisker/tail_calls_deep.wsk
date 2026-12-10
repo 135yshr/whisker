@@ -1,0 +1,59 @@
+// Deep enough that an ordinary recursion overflows Go's stack: each of these
+// ran out of it before self tail calls became loops. The playground's step
+// limit is lower than this, so the file is checked against the compiled
+// program only; tail_calls.wsk covers both backends.
+
+fn count(n Int, acc Int) Int {
+  if n == 0 { acc } else { count(n - 1, acc + 1) }
+}
+
+fn drain(xs List, n Int) Int {
+  if n == 0 { len(xs) } else { drain(xs, n - 1) }
+}
+
+print(count(10000000, 0))
+print(drain([1, 2, 3], 10000000))
+
+// A self tail call written as the value of an if branch is still a tail call.
+fn countdown(n Int, acc Int) Int {
+  if n == 0 { acc } else { countdown(n - 1, acc + 1) }
+}
+
+print(countdown(10000000, 0))
+
+// A self tail call written as the last expression of a match arm is a tail call
+// too: the arm is in tail position, whether it is an expression or a block.
+fn countMatch(n Int, acc Int) Int {
+  match n {
+    0 => acc,
+    _ => countMatch(n - 1, acc + 1)
+  }
+}
+
+print(countMatch(10000000, 0))
+
+fn countBlock(n Int, acc Int) Int {
+  match n {
+    0 => acc,
+    _ => {
+      next := acc + 1
+      countBlock(n - 1, next)
+    }
+  }
+}
+
+print(countBlock(10000000, 0))
+
+// And so is one in a branch of an if that is itself in tail position.
+fn countNested(n Int, acc Int) Int {
+  if n < 0 { catnapToZero() } else {
+    match n {
+      0 => acc,
+      _ => countNested(n - 1, acc + 1)
+    }
+  }
+}
+
+fn catnapToZero() Int { 0 }
+
+print(countNested(10000000, 0))

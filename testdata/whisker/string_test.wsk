@@ -1,0 +1,24 @@
+// String operations test
+
+testStringConcatenation := test("test_string_concatenation", fn() {
+  assertEq("Hello" + ", " + "World!", "Hello, World!")
+  assertEq("" + "meow", "meow")
+  assertEq("cat" + "", "cat")
+})
+
+testStringEquality := test("test_string_equality", fn() {
+  assert("meow" == "meow")
+  assertNot("meow" == "woof")
+  assert("" == "")
+})
+
+testStringInVariable := test("test_string_in_variable", fn() {
+  name := "Nyantyu"
+  greeting := "Hello, " + name + "!"
+  assertEq(greeting, "Hello, Nyantyu!")
+})
+
+testStringWithNumbers := test("test_string_with_numbers", fn() {
+  msg := "cat" + " #" + toString(1)
+  assertEq(msg, "cat #1")
+})

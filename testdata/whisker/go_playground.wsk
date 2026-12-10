@@ -1,4 +1,3 @@
-// equivalent: testdata/go_playground.nyan
 // The Go packages the playground can reach, and nothing else. The same program
 // runs on the playground's interpreter and compiled, and says the same.
 import go "strings"

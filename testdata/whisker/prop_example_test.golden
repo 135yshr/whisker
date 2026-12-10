@@ -1,0 +1,6 @@
+  PASS: test_known_case
+  PASS: propOrderIsSymmetric (100 cases)
+  PASS: propConcatLength (100 cases)
+  PASS: propLengthIsNotNegative (100 cases)
+
+All 4 tests passed!

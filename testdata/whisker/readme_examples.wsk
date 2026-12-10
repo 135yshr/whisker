@@ -1,0 +1,54 @@
+// The code samples from README.md, kept runnable so they cannot drift.
+
+name := "Nyantyu"
+fn greet(who String) String {
+  "Hello, " + who + "!"
+}
+print(greet(name))
+
+fn add(a Int, b Int) Int {
+  a + b
+}
+print(add(1, 2))
+
+x := 5
+if x > 0 {
+  print("positive")
+} else if x == 0 {
+  print("zero")
+} else {
+  print("negative")
+}
+
+each(range(0, 3), fn(i) { print(i) })
+each(range(1, 4), fn(j) { print(j) })
+each(["Nyantyu", "Tyako"], fn(n) { print(n) })
+
+double := fn(y) { y * 2 }
+print(double(5))
+
+nums := [1, 2, 3, 4, 5]
+print(map(nums, fn(v) { v * 2 }))
+print(filter(nums, fn(v) { v % 2 == 0 }))
+print(fold(nums, 0, fn(acc, v) { acc + v }))
+
+fn divide(a Int, b Int) Result[Int, String] {
+  if b == 0 { Err("division by zero") } else {
+    Ok(a / b)
+  }
+}
+val := unwrapOr(divide(10, 0), 0)
+print(val)
+val2 := match divide(10, 0) { Ok(v) => v, Err(e) => 42 }
+print(val2)
+result := match divide(10, 0) { Ok(v) => toString(v), Err(e) => "caught: " + e }
+print(result)
+
+score := 5
+verdict := match score {
+  0 => "zero",
+  1..10 => "low",
+  11..100 => "high",
+  _ => "off the charts"
+}
+print(verdict)

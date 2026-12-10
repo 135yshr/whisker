@@ -1,0 +1,75 @@
+// healthcheck.wsk — probe every endpoint listed in a file and report.
+//
+//   whisker run testdata/whisker/healthcheck.wsk
+//   whisker run testdata/whisker/healthcheck.wsk path/to/targets.txt
+//
+// Reads a file of URLs, one per line, defaulting to examples/targets.txt. Ends
+// with a status of 1 if any endpoint is down, so cron or a CI step can act on
+// the answer without reading the report.
+import go "net/http"
+import go "os"
+import go "strings"
+import go "time"
+
+// Go's http.get reports a 503 as a response, not as a failure, which is what a
+// health check wants: 503 is an answer, an unreachable host is not. An Err
+// here means the request could not be made at all, so it is worth one retry
+// before calling the endpoint down.
+effect fn statusOf(url String) Result[Int, String] {
+  resp := http.get(url)?
+  _ := resp.body.close()
+  Ok(resp.statusCode)
+}
+
+effect fn retry(url String) Result[Int, String] {
+  time.sleep(200 * time.millisecond)
+  statusOf(url)
+}
+
+effect fn probe(url String) Result[Int, String] {
+  match statusOf(url) {
+    Ok(s) => Ok(s),
+    Err(e) => retry(url)
+  }
+}
+
+effect fn line(url String) String {
+  status := match probe(url) {
+    Ok(s) => toString(s),
+    Err(e) => "DOWN"
+  }
+  pad(status, 6) + url
+}
+
+fn downCount(lines List) Int {
+  // Bindings are immutable, so a running total is a fold rather than a counter
+  // that the loop body assigns to.
+  fold(lines, 0, fn(acc, l) {
+    // Every line starts with either a status or DOWN, so anything that does not
+    // start with a 2 is an endpoint that did not answer well. Counting only the
+    // DOWN lines would have a 503 reported and then called healthy.
+    if slice(l, 0, 1) == "2" { acc } else { acc + 1 }
+  })
+}
+
+// The file to read comes from the command line when one was given, so the same
+// check can be pointed at staging or production without editing it.
+fn targetFile(given List) String {
+  unwrapOr(head(given), "examples/targets.txt")
+}
+
+text := os.readFile(targetFile(tail(os.args)))?
+targets := filter(strings.split(trim(text), "\n"), fn(u) { len(u) > 0 })
+lines := map(targets, fn(u) { line(u) })
+
+each(sort(lines), fn(l) { print(l) })
+print("---")
+
+down := downCount(lines)
+print(toString(len(targets)) + " checked, " + toString(down) + " down")
+
+// A status rather than an error: nothing went wrong with the check itself, and
+// the caller wants the answer, not an error message about it.
+if down > 0 {
+  exit(1)
+}

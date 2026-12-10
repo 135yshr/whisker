@@ -1,0 +1,22 @@
+// New type unit tests
+
+type UserId Int
+type Email String
+type Temperature Int
+type Humidity Int
+
+testNewTypeConstructor := test("test_collar_constructor", fn() {
+  id := UserId(42)
+  assert(id.value == 42, "new type wraps value")
+})
+
+testNewTypeString := test("test_collar_string", fn() {
+  id := UserId(42)
+  assert(toString(id) == "UserId{value: 42}", "new type string representation")
+})
+
+testNewTypeDistinct := test("test_collar_distinct", fn() {
+  temp := Temperature(72)
+  humid := Humidity(72)
+  assert(temp != humid, "different new types are not equal")
+})

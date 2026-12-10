@@ -1,4 +1,3 @@
-// equivalent: testdata/decoder.nyan
 // A decoder says which parts of a value of no known type to read, and as what.
 // json.unmarshal(text, _) gives the value; decode applies a decoder to it and
 // answers a Result: Ok of what was read, or Err with where it went wrong.

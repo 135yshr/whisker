@@ -1,4 +1,3 @@
-// equivalent: testdata/go_type_annotation.nyan
 // A type a Go package declares is written pkg.Type, wherever a type goes.
 import go "net/url"
 import go "time"

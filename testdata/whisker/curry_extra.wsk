@@ -1,0 +1,13 @@
+// Curry (partial application) helpers
+
+fn add(a Int, b Int) Int {
+  a + b
+}
+
+fn add3(a Int, b Int, c Int) Int {
+  a + b + c
+}
+
+fn mul(a Int, b Int) Int {
+  a * b
+}

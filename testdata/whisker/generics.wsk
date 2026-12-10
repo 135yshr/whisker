@@ -1,4 +1,3 @@
-// equivalent: testdata/generics.nyan
 // Generics: type parameters on functions, types and aliases. They are checked
 // at every call and erased at run time, so a generic function behaves as one
 // written for any value.

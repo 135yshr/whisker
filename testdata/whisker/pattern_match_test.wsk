@@ -1,0 +1,61 @@
+// Pattern matching (match) test
+
+testLiteralPatterns := test("test_literal_patterns", fn() {
+  assertEq(describe(0), "zero")
+  assertEq(describe(1), "one")
+  assertEq(describe(2), "two")
+  assertEq(describe(3), "three")
+})
+
+testRangePatterns := test("test_range_patterns", fn() {
+  assertEq(classify(1), "low")
+  assertEq(classify(3), "low")
+  assertEq(classify(5), "low")
+  assertEq(classify(6), "mid")
+  assertEq(classify(8), "mid")
+  assertEq(classify(10), "mid")
+  assertEq(classify(11), "high")
+  assertEq(classify(50), "high")
+})
+
+testRangeBoundary := test("test_range_boundary", fn() {
+  assertEq(classify(1), "low")
+  assertEq(classify(5), "low")
+  assertEq(classify(6), "mid")
+  assertEq(classify(10), "mid")
+  assertEq(classify(11), "high")
+  assertEq(classify(100), "high")
+})
+
+testManyLiteralPatterns := test("test_many_literal_patterns", fn() {
+  assertEq(dayName(1), "Monday")
+  assertEq(dayName(2), "Tuesday")
+  assertEq(dayName(3), "Wednesday")
+  assertEq(dayName(4), "Thursday")
+  assertEq(dayName(5), "Friday")
+  assertEq(dayName(6), "Saturday")
+  assertEq(dayName(7), "Sunday")
+})
+
+testDescribeNonEmpty := test("test_describe_non_empty", fn() {
+  assert(describe(0) != "")
+  assert(describe(1) != "")
+  assert(describe(2) != "")
+  assert(describe(3) != "")
+})
+
+testClassifyNonEmpty := test("test_classify_non_empty", fn() {
+  assert(classify(1) != "")
+  assert(classify(6) != "")
+  assert(classify(11) != "")
+})
+
+testDayNameNonEmpty := test("test_day_name_non_empty", fn() {
+  assert(dayName(1) != "")
+  assert(dayName(2) != "")
+  assert(dayName(3) != "")
+  assert(dayName(4) != "")
+  assert(dayName(5) != "")
+  assert(dayName(6) != "")
+  assert(dayName(7) != "")
+})
