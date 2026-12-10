@@ -45,7 +45,9 @@ func TestParMapAnswersWhatLickAnswers(t *testing.T) {
 func TestParMapOfAnEmptyListStartsNoGoroutine(t *testing.T) {
 	before := runtime.NumGoroutine()
 	got := ParMap(NewList(), squarePlusOne)
-	if after := runtime.NumGoroutine(); after != before {
+	// A goroutine of an earlier test may still be exiting, so only a rise
+	// would be one started here.
+	if after := runtime.NumGoroutine(); after > before {
 		t.Errorf("goroutines: %d before, %d after", before, after)
 	}
 	if l, ok := got.(*List); !ok || l.Len() != 0 {
