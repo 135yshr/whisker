@@ -9,7 +9,7 @@
 
 ## 0. Premises
 
-- The repository has **two dialects**: **meow** (`.nyan`, cat-language keywords) and **Whisker** (`.wsk`, `fn` / `|>` / `match`).
+- The repository has **two dialects**: **meow** (cat-language keywords) and **Whisker** (`.wsk`, `fn` / `|>` / `match`).
   The dialects differ only in the lexer and the parser (`pkg/whisker/parser.go`, `pkg/parser/parser.go`);
   **the AST, checker, codegen, interpreter and runtime are shared** (`docs/dialects.md`).
 - The `fn`, `|>`, `import go` and `.wsk` of the request are Whisker syntax, so this proposal targets the **Whisker dialect**.
@@ -35,7 +35,7 @@
 | builtins | `pkg/builtins` | — | A single table that carries `Purity` |
 | Surrounding tools | formatter / linter / mutation / verify / leanexport | — | They refer to `RangeStmt` / `WhileStmt` |
 
-Source assets: 30 `.wsk` files (`examples/whisker`, `testdata/whisker`) and 126 `.nyan` files.
+Source assets: 30 `.wsk` files (`examples/whisker`, `testdata/whisker`) and 126 meow files.
 
 ## 1.2 Whisker's current reserved words and types
 
@@ -62,7 +62,7 @@ Legend — 🔴 conflicts head-on with the policy / 🟡 partly in place, needs 
 | 10 | `>>` composition and the standard HOFs | 🟡 | `\|>` exists. `>>`/`<<` do not even exist as tokens. `map` `filter` `reduce` exist, but `fold`/`flat_map` do not |
 | 11 | Tail-recursion optimization | 🟡 | **Turning a self tail call into a loop is already implemented** (checker `markTailCalls`, codegen `genTailLoop` :871, interpreter `tailCallSignal`). But only the statement `return f(...)` is covered. **A `match` arm or the tail position of an expression is not** (confirmed by transpiling that `count` written with `match` is not turned into a loop). Functions with contracts are excluded too. Mutual recursion is not supported |
 | 12 | (Related) `nil` and truthiness | 🔴 | `nil` exists as a value, `head([])` is `nil`, and a condition of unknown type is evaluated by truthiness. A functional language should replace these with `unit` / `Option` |
-| 13 | (Related) Sharing with the meow dialect | ⚠️ | Because the AST/checker/codegen/interpreter are shared, removing a node also reaches meow (26 of the 126 `.nyan` files use loops). meow moves to the same rules (decision 1 in §2.10). |
+| 13 | (Related) Sharing with the meow dialect | ⚠️ | Because the AST/checker/codegen/interpreter are shared, removing a node also reaches meow (26 of the 126 meow files use loops). meow moves to the same rules (decision 1 in §2.10). |
 
 ### Findings
 
@@ -352,7 +352,7 @@ The HOFs (`map` `filter` `fold` `flat_map` `any` `all`) accept **pure functions 
 
 The owner decided the former "items to decide" as follows.
 
-1. **The meow dialect changes too (former option B)** — the same rules as Whisker apply to meow. `purr`/`bolt`/`slink` (the loops) and `trill` are removed from meow, and the 126 `.nyan` files (26 of which use loops) are migrated. The shared AST's `RangeStmt` / `WhileStmt` and the like can eventually be removed too.
+1. **The meow dialect changes too (former option B)** — the same rules as Whisker apply to meow. `purr`/`bolt`/`slink` (the loops) and `trill` are removed from meow, and the 126 meow files (26 of which use loops) are migrated. The shared AST's `RangeStmt` / `WhileStmt` and the like can eventually be removed too.
    In meow, `effect` is spelled with the cat-language keyword **`pounce`** (a reserved word): `pounce meow f() { ... }`. In Whisker it is the contextual word `effect`, which has meaning only directly before `fn`.
 2. **The type names stay lowercase, as now** — `int` `float` `bool` `string` `error` `list` `dict` and the new `unit`. The generic forms are `list[T]` / `dict[V]`. User-declared types and type parameters stay PascalCase (`Option[T]`, `Result[T, E]`). There is no move to capitalized names and no migration through deprecated aliases.
 3. **`return` is removed in stages** — Phase 1: deprecated (a lint warning, and `whisker fmt` / `meow fmt` migrate automatically whatever can be rewritten mechanically). Phase 2: removed (**done**). `return` / `bring` are compile errors, and the words stay reserved. `fmt` reads old sources and rewrites the `return`s that can be taken out without duplicating code. The lint rule `no-return` was removed.
@@ -372,7 +372,7 @@ The owner decided the former "items to decide" as follows.
 | P7 | Generics (the `Option`/`Result` prelude, `T \| error` = `Result[T, error]`) |
 | P8 | TCO in the tail position of expressions + the lint that deprecates `return` (the removal is done, in Phase 2) |
 
-Each phase is committed in a state where `go test ./...` passes on its own. The migration of the `.wsk` / `.nyan` files, the goldens and the documents is done inside each phase, together with the change it belongs to.
+Each phase is committed in a state where `go test ./...` passes on its own. The migration of the `.wsk` / meow files, the goldens and the documents is done inside each phase, together with the change it belongs to.
 
 ## Implementation status
 

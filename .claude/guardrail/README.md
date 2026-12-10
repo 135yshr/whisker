@@ -48,7 +48,7 @@ The rules of this repository that a change must keep, from `CLAUDE.md`:
 |---|---|---|
 | An example comes with what it prints | a new `examples/*.wsk` has no `.out` | violation |
 | | an example is removed and its `.out` is left behind | violation |
-| A golden file is regenerated, not edited | a `*.golden` changed, and neither its `.wsk`/`.nyan` nor the code that makes a program's output (the lexer, parser, checker, codegen, interpreter, runtime, builtins, ...) did | violation |
+| A golden file is regenerated, not edited | a `*.golden` changed, and neither its `.wsk` nor the code that makes a program's output (the lexer, parser, checker, codegen, interpreter, runtime, builtins, ...) did | violation |
 | The runtime takes no third-party module | `go.mod` gains a `require`, or `go.sum` changes | violation |
 | The documents change with the language | `pkg/dialect/whisker.go` or `pkg/builtins` changed, and `docs/spec.md`, `reference.md` and `stdlib.md` did not, beyond blank lines and spacing. A file changed only in its import declarations does not count | violation |
 | | the parser (`pkg/whisker`) changed, beyond its import declarations, and the documents did not | confirm |
