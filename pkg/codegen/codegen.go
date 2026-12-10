@@ -1569,7 +1569,7 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 		}
 		return fmt.Sprintf("meow_testing.%s(%s)", fn, strings.Join(args, ", "))
 	case "voice", "fluff", "chew_int", "chew_float", "clip", "sheathe", "unsheathe", "len",
-		"head", "tail", "append", "sift", "lick", "picky", "curl", "pace", "prowl", "knead", "stalk", "snag", "settle",
+		"head", "tail", "append", "sift", "lick", "zoomies", "picky", "curl", "pace", "prowl", "knead", "stalk", "snag", "settle",
 		"whiff", "track", "shred", "tangle", "nibble",
 		"upper", "lower", "trim", "replace", "pad", "sort", "reverse", "scent":
 		// Known return types for builtins that produce typed results

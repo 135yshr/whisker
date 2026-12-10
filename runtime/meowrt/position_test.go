@@ -1,6 +1,10 @@
 package meowrt
 
-import "testing"
+import (
+	"slices"
+	"sync"
+	"testing"
+)
 
 // atPosition sets the recorded position for one test and puts it back after, so
 // tests do not report each other's positions.
@@ -73,5 +77,42 @@ func TestReturningAFailureStaysWhereItFailed(t *testing.T) {
 	}
 	if got := Where(); got != "prog.nyan:3:3" {
 		t.Errorf("after a failure the program is at %q, want where it failed, prog.nyan:3:3", got)
+	}
+}
+
+// parMap runs function bodies on several goroutines, and each body records
+// where it is. Recording and reading the position from many goroutines at once
+// must not race; which goroutine's position is read is left open.
+func TestPositionFromSeveralGoroutines(t *testing.T) {
+	atPosition(t, "")
+	t.Cleanup(func() { TakeSite() })
+
+	positions := []string{"a.wsk:1:1", "b.wsk:2:2", "c.wsk:3:3", "d.wsk:4:4"}
+	var wg sync.WaitGroup
+	for _, pos := range positions {
+		wg.Go(func() {
+			for range 200 {
+				Here(pos)
+				if got := Where(); !slices.Contains(positions, got) {
+					t.Errorf("Where() = %q, want one of %q", got, positions)
+				}
+				Located("boom")
+				Returning(pos, NewInt(1))
+				Site(pos, 1)
+				CallAt(pos, func() int { return 1 })
+				NoteSite(pos)
+				TakeSite()
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func BenchmarkHere(b *testing.B) {
+	original := Where()
+	defer Here(original)
+	positions := []string{"bench.wsk:1:1", "bench.wsk:2:5", "bench.wsk:3:9"}
+	for i := 0; b.Loop(); i++ {
+		Here(positions[i%len(positions)])
 	}
 }

@@ -2069,6 +2069,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 				c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s, which has side effects", ident.Name))
 			}
 			c.noteCallbackEffects(e, c.canon(ident.Name), ident.Name)
+			c.checkParMapArg(e, c.canon(ident.Name), ident.Name)
 			if c.canon(ident.Name) == "settle" && len(args) == 2 {
 				if t, ok := c.unwrapOrResult(e, args); ok {
 					return t

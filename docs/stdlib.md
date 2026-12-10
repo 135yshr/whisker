@@ -57,6 +57,7 @@ called and keeps whatever it printed.
 | `tail(list)` | Everything after the first element; `[]` when there is nothing after it |
 | `append(list, value)` | A new list with `value` added at the end |
 | `map(list, fn)` | A new list of `fn` applied to each element |
+| `parMap(list, fn)` | What `map` answers, worked out on several cores; `fn` must be a pure function (see below) |
 | `filter(list, fn)` | The elements for which `fn` answers `true`; `fn` answers a `Bool`, and any other answer is a defect |
 | `fold(list, init, fn)` | Fold the list into one value, from `init`; `fn` takes the accumulator and the element |
 | `range(start, end)` | The integers from `start` up to, but not including, `end`; `[]` when `end` is not above `start`; a defect when either is not an `Int` |
@@ -83,6 +84,29 @@ print(nums |> map(fn(x) { x * x }) |> reverse)     // [25, 16, 9, 4, 1]
 print(sort(["pear", "apple"]))                     // [apple, pear]
 print(len("hello"), len({"a": 1, "b": 2}))         // 5 2
 ```
+
+`parMap(list, fn)` answers exactly what `map(list, fn)` answers, element by
+element and in order; only how long it takes is different. A compiled program
+shares the elements among as many goroutines as `GOMAXPROCS` says, the number of
+cores unless the environment sets it; the playground works them out one after
+another. It pays off when `fn` does real work for each element. For a short list
+or a cheap function, starting the goroutines costs more than it saves, and `map`
+is faster.
+
+```whisker
+fn score(word String) Int { fold(split(word, ""), 0, fn(n, c) { n * 31 + len(c) }) }
+
+print(parMap(["tama", "mike", "kuro"], score) == map(["tama", "mike", "kuro"], score))   // true
+```
+
+Because the elements run in no fixed order, `fn` must be a function the checker
+can show is pure: one with side effects, such as a lambda that calls `print`,
+is a compile error, and so is a function whose type is not known (see
+[Effects](spec.md#function-declaration)). Use `map` or `each` for those. A
+`Result` that `fn` answers is an element of the list, as with `map`. When `fn`
+raises a defect for several elements, the one reported is the defect of the
+first of them in the list, at the same position on every run: the one `map`
+would have reported.
 
 A list holding more than one kind of value has no order: there is no answer to
 whether `1` comes before `"a"`, so `sort` refuses it, as a defect, rather than invent one.
