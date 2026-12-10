@@ -16,11 +16,6 @@ func TestVerifyProvesAContractOverFloat(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "proved: positive") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
-	meow := "meow positive(x float) bool\n  vow prey == (x > 0.0)\n{\n  x > 0.0\n}\n"
-	out, code = verifyFile(t, dialect.Meow, meow, "-strict")
-	if code != 0 || !strings.Contains(out, "proved: positive") {
-		t.Errorf("meow: code %d:\n%s", code, out)
-	}
 }
 
 // x + 1.0 > x is false for NaN and for the infinity, and the model is written

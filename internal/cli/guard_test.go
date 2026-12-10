@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 	"github.com/135yshr/whisker/pkg/dialect"
 )
 
-// guardSources are the same program in each dialect, with its pieces to vary.
+// guardSyntax is the program of a dialect, with its pieces to vary.
 type guardSyntax struct {
 	dl  *dialect.Dialect
 	fn  func(name, contract string, effect bool) string
@@ -23,18 +24,6 @@ type guardSyntax struct {
 }
 
 var guardSyntaxes = []guardSyntax{
-	{
-		dl: dialect.Meow,
-		fn: func(name, contract string, effect bool) string {
-			kw := "meow"
-			if effect {
-				kw = "pounce meow"
-			}
-			return kw + " " + name + "(a int, b int) int\n" + contract + "{\n  a\n}\n"
-		},
-		imp: func(p string) string { return "nab go \"" + p + "\"\n" },
-		req: "beg", ens: "vow", eff: "pounce",
-	},
 	{
 		dl: dialect.Whisker,
 		fn: func(name, contract string, effect bool) string {
@@ -82,10 +71,7 @@ func TestGuardCompare(t *testing.T) {
 		t.Run(s.dl.Name, func(t *testing.T) {
 			f := "f" + s.dl.Ext
 			withBoth := s.clauses([]string{"b != 0", "a > 0"}, []string{"result >= 0"})
-			if s.dl == dialect.Meow {
-				withBoth = strings.ReplaceAll(withBoth, "result", "prey")
-			}
-			ensOnly := strings.ReplaceAll(s.clauses(nil, []string{"result >= 0"}), "result", map[bool]string{true: "prey", false: "result"}[s.dl == dialect.Meow])
+			ensOnly := s.clauses(nil, []string{"result >= 0"})
 			base := s.fn("divide", withBoth, false)
 
 			cases := []struct {
@@ -200,7 +186,7 @@ func guardIn(t *testing.T, dl *dialect.Dialect, dir string, args ...string) (out
 	}
 	defer func() { _ = os.Chdir(wd) }()
 	var o, e bytes.Buffer
-	code = runGuard(args, &o, &e)
+	code = runGuard(args, &o, voiced{func() io.Writer { return &e }})
 	return o.String(), e.String(), code
 }
 
@@ -234,7 +220,7 @@ func TestGuardGitClean(t *testing.T) {
 }
 
 func TestGuardGitDeletedFile(t *testing.T) {
-	s := guardSyntaxes[1]
+	s := guardSyntaxes[0]
 	dir := guardRepo(t, map[string]string{
 		"sub/a" + s.dl.Ext:     s.fn("divide", s.clauses([]string{"b != 0"}, nil), false),
 		"sub/plain" + s.dl.Ext: s.fn("plain", "", false),
@@ -261,40 +247,42 @@ func TestGuardGitNewUntrackedFileWithGoImport(t *testing.T) {
 	}
 }
 
-func TestGuardGitOtherDialectFilesAreLeftAlone(t *testing.T) {
-	m, w := guardSyntaxes[0], guardSyntaxes[1]
-	dir := guardRepo(t, map[string]string{"a" + w.dl.Ext: w.fn("f", w.clauses([]string{"a > 0"}, nil), false)})
-	writeGuardFile(t, dir, "a"+w.dl.Ext, w.fn("f", "", false))
-	out, _, code := guardIn(t, m.dl, dir, "-since", "HEAD")
+// A file that is not Whisker's, whatever it holds, is not read: if it were,
+// what it holds would not parse.
+func TestGuardGitFilesOfAnotherExtensionAreLeftAlone(t *testing.T) {
+	w := guardSyntaxes[0]
+	dir := guardRepo(t, map[string]string{"a.nyan": "not whisker\n"})
+	writeGuardFile(t, dir, "a.nyan", "still not whisker\n")
+	out, _, code := guardIn(t, w.dl, dir, "-since", "HEAD")
 	if code != 0 {
-		t.Errorf("a .wsk file is not meow's to guard; code %d:\n%s", code, out)
+		t.Errorf("a .nyan file is not Whisker's to guard; code %d:\n%s", code, out)
 	}
 }
 
 func TestGuardNeedsSince(t *testing.T) {
 	prev := d
-	d = dialect.Meow
+	d = dialect.Whisker
 	defer func() { d = prev }()
-	for _, args := range [][]string{nil, {"a.nyan"}, {"-since"}} {
+	for _, args := range [][]string{nil, {"a.wsk"}, {"-since"}} {
 		var out, errs bytes.Buffer
-		if code := runGuard(args, &out, &errs); code != 1 || !strings.Contains(errs.String(), "Hiss!") || !strings.Contains(errs.String(), "-since") {
+		if code := runGuard(args, &out, voiced{func() io.Writer { return &errs }}); code != 1 || !strings.Contains(errs.String(), "error:") || !strings.Contains(errs.String(), "-since") {
 			t.Errorf("%v: code %d:\n%s", args, code, errs.String())
 		}
 	}
 }
 
 func TestGuardBadRevision(t *testing.T) {
-	dir := guardRepo(t, map[string]string{"a.nyan": "meow f(a int) int {\n  a\n}\n"})
-	_, errs, code := guardIn(t, dialect.Meow, dir, "-since", "no-such-rev")
-	if code != 1 || !strings.Contains(errs, "Hiss!") {
+	dir := guardRepo(t, map[string]string{"a.wsk": "fn f(a Int) Int {\n  a\n}\n"})
+	_, errs, code := guardIn(t, dialect.Whisker, dir, "-since", "no-such-rev")
+	if code != 1 || !strings.Contains(errs, "error:") {
 		t.Errorf("code %d:\n%s", code, errs)
 	}
 }
 
 func TestGuardParseErrorIsAFailure(t *testing.T) {
-	dir := guardRepo(t, map[string]string{"a.nyan": "meow f(a int) int {\n  a\n}\n"})
-	writeGuardFile(t, dir, "a.nyan", "meow f(a int int {\n")
-	_, errs, code := guardIn(t, dialect.Meow, dir, "-since", "HEAD")
+	dir := guardRepo(t, map[string]string{"a.wsk": "fn f(a Int) Int {\n  a\n}\n"})
+	writeGuardFile(t, dir, "a.wsk", "fn f(a Int Int {\n")
+	_, errs, code := guardIn(t, dialect.Whisker, dir, "-since", "HEAD")
 	if code != 1 || errs == "" {
 		t.Errorf("code %d:\n%s", code, errs)
 	}

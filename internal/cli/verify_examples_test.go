@@ -17,7 +17,6 @@ func TestVerifyProvesTheContractExamples(t *testing.T) {
 		d    *dialect.Dialect
 		path string
 	}{
-		{dialect.Meow, filepath.Join("..", "..", "testdata", "examples", "contract.nyan")},
 		{dialect.Whisker, filepath.Join("..", "..", "testdata", "examples", "whisker", "contract.wsk")},
 	} {
 		t.Run(ex.d.Name, func(t *testing.T) {

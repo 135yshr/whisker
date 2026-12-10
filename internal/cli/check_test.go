@@ -21,27 +21,13 @@ func checkIn(t *testing.T, dl *dialect.Dialect, args ...string) (out, errs strin
 	return o.String(), e.String(), code
 }
 
-// A contract that holds: it needs the first requires to rule out the overflow
-// of negating the smallest integer.
-const checkCleanWhisker = "fn abs(x Int) Int\n  requires x > 0 - 9223372036854775807\n  ensures result >= 0\n{\n  if x < 0 { 0 - x } else { x }\n}\n"
-
 // A pure function that calls a value of no known type: refused under -strict.
 const checkUnknownWhisker = "fn f(g Dynamic, x Int) Int\n  ensures result >= 0\n{\n  _ := g(x)\n  if x < 0 { 0 } else { x }\n}\n"
 
 func TestCheckPassesAProvableContract(t *testing.T) {
 	needZ3(t)
-	path := filepath.Join(t.TempDir(), "f.nyan")
-	writeGuardFile(t, filepath.Dir(path), "f.nyan", absMeow)
-	out, errs, code := checkIn(t, dialect.Meow, path)
-	if code != 0 || !strings.Contains(out, "proved: abs") || !strings.Contains(out, "All checks passed") || errs != "" {
-		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
-	}
-}
-
-func TestCheckPassesAProvableContractWhisker(t *testing.T) {
-	needZ3(t)
 	path := filepath.Join(t.TempDir(), "f.wsk")
-	writeGuardFile(t, filepath.Dir(path), "f.wsk", checkCleanWhisker)
+	writeGuardFile(t, filepath.Dir(path), "f.wsk", absWhisker)
 	out, errs, code := checkIn(t, dialect.Whisker, path)
 	if code != 0 || !strings.Contains(out, "proved: abs") || !strings.Contains(out, "All checks passed") || errs != "" {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
@@ -58,11 +44,11 @@ func TestCheckRefusesAStrictFailure(t *testing.T) {
 	}
 }
 
-func TestCheckRefusesAStrictFailureMeow(t *testing.T) {
+func TestCheckRefusesASkippedFunction(t *testing.T) {
 	needZ3(t)
-	path := filepath.Join(t.TempDir(), "f.nyan")
-	writeGuardFile(t, filepath.Dir(path), "f.nyan", skipMeow)
-	out, errs, code := checkIn(t, dialect.Meow, path)
+	path := filepath.Join(t.TempDir(), "f.wsk")
+	writeGuardFile(t, filepath.Dir(path), "f.wsk", skipWhisker)
+	out, errs, code := checkIn(t, dialect.Whisker, path)
 	if code != 1 || !strings.Contains(out, "skipped: f (") || !strings.Contains(errs, "check refused") {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
@@ -73,7 +59,7 @@ func TestCheckWithoutSinceDoesNotGuard(t *testing.T) {
 	needZ3(t)
 	old := "fn abs(x Int) Int\n  requires x > 0 - 9223372036854775807\n  requires x < 100\n  ensures result >= 0\n{\n  if x < 0 { 0 - x } else { x }\n}\n"
 	dir := guardRepo(t, map[string]string{"a.wsk": old})
-	writeGuardFile(t, dir, "a.wsk", checkCleanWhisker)
+	writeGuardFile(t, dir, "a.wsk", absWhisker)
 	out, errs, code := checkIn(t, dialect.Whisker, filepath.Join(dir, "a.wsk"))
 	if code != 0 || strings.Contains(out, "removed or changed") || errs != "" {
 		t.Errorf("without -since the change is only verified; code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
@@ -86,7 +72,7 @@ func TestCheckSinceRefusesADeletedClause(t *testing.T) {
 	// still verifies, so only guard can refuse it.
 	old := "fn abs(x Int) Int\n  requires x > 0 - 9223372036854775807\n  requires x < 100\n  ensures result >= 0\n{\n  if x < 0 { 0 - x } else { x }\n}\n"
 	dir := guardRepo(t, map[string]string{"a.wsk": old})
-	writeGuardFile(t, dir, "a.wsk", checkCleanWhisker)
+	writeGuardFile(t, dir, "a.wsk", absWhisker)
 	out, errs, code := checkIn(t, dialect.Whisker, "-since", "HEAD", filepath.Join(dir, "a.wsk"))
 	if code != 1 || !strings.Contains(out, "proved: abs") || !strings.Contains(out, "requires removed or changed: x < 100") || !strings.Contains(errs, "check refused") {
 		t.Errorf("verify passes and guard refuses; code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
@@ -95,22 +81,22 @@ func TestCheckSinceRefusesADeletedClause(t *testing.T) {
 
 func TestCheckSinceAcceptsTheEqualsForm(t *testing.T) {
 	needZ3(t)
-	dir := guardRepo(t, map[string]string{"a.nyan": absMeow})
-	out, errs, code := checkIn(t, dialect.Meow, "-since=HEAD", filepath.Join(dir, "a.nyan"))
+	dir := guardRepo(t, map[string]string{"a.wsk": absWhisker})
+	out, errs, code := checkIn(t, dialect.Whisker, "-since=HEAD", filepath.Join(dir, "a.wsk"))
 	if code != 0 || !strings.Contains(out, "No declarations loosened since HEAD") || !strings.Contains(out, "All checks passed") || errs != "" {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
 
 func TestCheckUnknownFlagIsAnError(t *testing.T) {
-	out, errs, code := checkIn(t, dialect.Meow, "-bogus")
-	if code != 1 || !strings.Contains(errs, "Hiss!") || !strings.Contains(errs, "-bogus") || out != "" {
+	out, errs, code := checkIn(t, dialect.Whisker, "-bogus")
+	if code != 1 || !strings.Contains(errs, "error:") || !strings.Contains(errs, "-bogus") || out != "" {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
 
 func TestCheckBadTimeoutRunsNothing(t *testing.T) {
-	_, errs, code := checkIn(t, dialect.Meow, "-timeout", "soon")
+	_, errs, code := checkIn(t, dialect.Whisker, "-timeout", "soon")
 	if code != 1 || !strings.Contains(errs, "-timeout") {
 		t.Errorf("code %d\nstderr:\n%s", code, errs)
 	}
@@ -181,20 +167,11 @@ func TestCheckAllowEmptyPassesWithNoFiles(t *testing.T) {
 	}
 }
 
-// The note names the dialect's own extension and voice.
-func TestCheckAllowEmptyNoteIsMeows(t *testing.T) {
-	dir := t.TempDir()
-	out, _, code := checkIn(t, dialect.Meow, "-allow-empty", dir+"/...")
-	if code != 0 || !strings.Contains(out, "No .nyan files found; nothing to check, nya~") {
-		t.Errorf("code %d\nstdout:\n%s", code, out)
-	}
-}
-
 // -allow-empty changes nothing when there are files: the checks run as before.
 func TestCheckAllowEmptyWithFilesRunsTheChecks(t *testing.T) {
 	needZ3(t)
 	path := filepath.Join(t.TempDir(), "f.wsk")
-	writeGuardFile(t, filepath.Dir(path), "f.wsk", checkCleanWhisker)
+	writeGuardFile(t, filepath.Dir(path), "f.wsk", absWhisker)
 	out, errs, code := checkIn(t, dialect.Whisker, "-allow-empty", path)
 	if code != 0 || !strings.Contains(out, "proved: abs") || !strings.Contains(out, "All checks passed") || strings.Contains(out, "nothing to check") || errs != "" {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)

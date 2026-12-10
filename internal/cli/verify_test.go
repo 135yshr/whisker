@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,24 +35,28 @@ func needZ3(t *testing.T) {
 	}
 }
 
-const absMeow = `meow abs(x int) int
-  beg x > 0 - 9223372036854775807
-  vow prey >= 0
+// absWhisker is a contract that holds: it needs the first requires to rule out
+// the overflow of negating the smallest integer.
+const absWhisker = `fn abs(x Int) Int
+  requires x > 0 - 9223372036854775807
+  ensures result >= 0
 {
-  sniff (x < 0) { 0 - x } scratch { x }
+  if x < 0 { 0 - x } else { x }
 }
 `
 
-const absOverflowMeow = `meow abs(x int) int
-  vow prey >= 0
+// absOverflowWhisker is the same function without that requires, so negating
+// the smallest integer overflows.
+const absOverflowWhisker = `fn abs(x Int) Int
+  ensures result >= 0
 {
-  sniff (x < 0) { -x } scratch { x }
+  if x < 0 { -x } else { x }
 }
 `
 
 func TestVerifyProvesAContractThatHolds(t *testing.T) {
 	needZ3(t)
-	out, code := verifyFile(t, dialect.Meow, absMeow)
+	out, code := verifyFile(t, dialect.Whisker, absWhisker)
 	if code != 0 || !strings.Contains(out, "proved: abs") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
@@ -59,7 +64,7 @@ func TestVerifyProvesAContractThatHolds(t *testing.T) {
 
 func TestVerifyFindsTheOverflow(t *testing.T) {
 	needZ3(t)
-	out, code := verifyFile(t, dialect.Meow, absOverflowMeow)
+	out, code := verifyFile(t, dialect.Whisker, absOverflowWhisker)
 	if code == 0 || !strings.Contains(out, "counterexample: abs (x = -9223372036854775808)") ||
 		!strings.Contains(out, "breaks: -x does not overflow") {
 		t.Errorf("code %d:\n%s", code, out)
@@ -68,17 +73,17 @@ func TestVerifyFindsTheOverflow(t *testing.T) {
 
 func TestVerifySkipsWhatItCannotTranslate(t *testing.T) {
 	needZ3(t)
-	out, code := verifyFile(t, dialect.Meow, "meow f(n int) int\n  vow prey >= 0\n{\n  nyan t = voice(n)\n  n\n}\n")
+	out, code := verifyFile(t, dialect.Whisker, skipWhisker)
 	if code != 0 || !strings.Contains(out, "skipped: f (") || !strings.Contains(out, "builtin") {
 		t.Errorf("a skip has a reason and no effect on the status; code %d:\n%s", code, out)
 	}
 }
 
-const skipMeow = "meow f(n int) int\n  vow prey >= 0\n{\n  nyan t = voice(n)\n  n\n}\n"
+const skipWhisker = "fn f(n Int) Int\n  ensures result >= 0\n{\n  t := toString(n)\n  n\n}\n"
 
 func TestVerifyStrictRefusesSkippedFunctions(t *testing.T) {
 	needZ3(t)
-	out, code := verifyFile(t, dialect.Meow, skipMeow, "-strict")
+	out, code := verifyFile(t, dialect.Whisker, skipWhisker, "-strict")
 	if code != 1 || !strings.Contains(out, "skipped: f (") || !strings.Contains(out, "-strict refuses") {
 		t.Errorf("-strict counts a skip as a failure; code %d:\n%s", code, out)
 	}
@@ -86,19 +91,9 @@ func TestVerifyStrictRefusesSkippedFunctions(t *testing.T) {
 
 func TestVerifyStrictWithOnlyProvedFunctionsIsFine(t *testing.T) {
 	needZ3(t)
-	out, code := verifyFile(t, dialect.Meow, absMeow, "-strict")
+	out, code := verifyFile(t, dialect.Whisker, absWhisker, "-strict")
 	if code != 0 || !strings.Contains(out, "proved: abs") || strings.Contains(out, "-strict") {
 		t.Errorf("code %d:\n%s", code, out)
-	}
-}
-
-func TestVerifyStrictWhiskerSaysWhatMeowSays(t *testing.T) {
-	needZ3(t)
-	wsk := "fn f(n Int) Int\n  ensures result >= 0\n{\n  t := toString(n)\n  n\n}\n"
-	w, wcode := verifyFile(t, dialect.Whisker, wsk, "-strict")
-	m, mcode := verifyFile(t, dialect.Meow, skipMeow, "-strict")
-	if wcode != 1 || mcode != 1 || !strings.Contains(w, "skipped: f (") || !strings.Contains(w, "-strict refuses") {
-		t.Errorf("whisker (%d):\n%s\nmeow (%d):\n%s", wcode, w, mcode, m)
 	}
 }
 
@@ -117,19 +112,9 @@ func TestVerifyStrictChecksPurityStrictly(t *testing.T) {
 
 func TestVerifyHasNothingToDoWithoutContracts(t *testing.T) {
 	needZ3(t)
-	out, code := verifyFile(t, dialect.Meow, "meow f(x int) int {\n  x\n}\nmeow g(x int) int {\n  x\n}\n")
+	out, code := verifyFile(t, dialect.Whisker, "fn f(x Int) Int {\n  x\n}\nfn g(x Int) Int {\n  x\n}\n")
 	if code != 0 || !strings.Contains(out, "No functions to verify") {
 		t.Errorf("code %d:\n%s", code, out)
-	}
-}
-
-func TestVerifyWhiskerSaysWhatMeowSays(t *testing.T) {
-	needZ3(t)
-	wsk := "fn abs(x Int) Int\n  ensures result >= 0\n{\n  if x < 0 { -x } else { x }\n}\n"
-	w, wcode := verifyFile(t, dialect.Whisker, wsk)
-	m, mcode := verifyFile(t, dialect.Meow, absOverflowMeow)
-	if w != m || wcode != mcode {
-		t.Errorf("whisker (%d):\n%s\nmeow (%d):\n%s", wcode, w, mcode, m)
 	}
 }
 
@@ -202,17 +187,21 @@ func TestVerifyTimeoutFlag(t *testing.T) {
 
 func TestVerifyWithoutZ3TellsHowToInstallIt(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	var out, errOut bytes.Buffer
-	code := runVerify([]string{"anything.nyan"}, &out, &errOut)
-	if code == 0 || !strings.Contains(errOut.String(), "Hiss!") || !strings.Contains(errOut.String(), "z3") ||
-		!strings.Contains(errOut.String(), "pip install z3-solver") {
-		t.Errorf("code %d:\n%s", code, errOut.String())
+	prev := d
+	d = dialect.Whisker
+	defer func() { d = prev }()
+	var out, errBuf bytes.Buffer
+	errOut := voiced{func() io.Writer { return &errBuf }}
+	code := runVerify([]string{"anything.wsk"}, &out, errOut)
+	if code == 0 || !strings.Contains(errBuf.String(), "error:") || !strings.Contains(errBuf.String(), "z3") ||
+		!strings.Contains(errBuf.String(), "pip install z3-solver") {
+		t.Errorf("code %d:\n%s", code, errBuf.String())
 	}
 }
 
 func TestHelpVerify(t *testing.T) {
 	prev := d
-	d = dialect.Meow
+	d = dialect.Whisker
 	defer func() { d = prev }()
 	out, _ := os.CreateTemp(t.TempDir(), "help")
 	defer out.Close()

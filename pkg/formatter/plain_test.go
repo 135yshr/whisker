@@ -7,7 +7,7 @@ import "github.com/135yshr/whisker/pkg/dialect"
 // the formatter does, which are written with `return` and would not survive
 // it. returns_test.go tests those rewrites.
 func plain(source, filename string) string {
-	return formatSource(dialect.Meow, source, filename, false)
+	return formatSource(dialect.Whisker, source, filename, false)
 }
 
 func plainIn(d *dialect.Dialect, source, filename string) string {

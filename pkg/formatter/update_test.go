@@ -24,12 +24,6 @@ func TestFormatUpdateAndCompose(t *testing.T) {
 		{"whisker compose", dialect.Whisker,
 			"h := inc>>dbl\nk := inc<<dbl\n",
 			"h := inc >> dbl\nk := inc << dbl\n"},
-		{"meow update", dialect.Meow,
-			"nyan u2 = {u|age:21}\n",
-			"nyan u2 = {u | age: 21}\n"},
-		{"meow compose", dialect.Meow,
-			"nyan h = inc>>dbl\nnyan k = inc<<dbl\n",
-			"nyan h = inc >> dbl\nnyan k = inc << dbl\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

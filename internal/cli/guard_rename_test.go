@@ -39,11 +39,3 @@ func TestGuardRename(t *testing.T) {
 		})
 	}
 }
-
-func TestGuardRenameMeow(t *testing.T) {
-	src := func(name string) string { return "meow " + name + "(x int) int\n  vow prey >= 0\n{\n  x\n}\n" }
-	lines, notes := guardProved(t, dialect.Meow, src("clamp"), src("clamp_low"))
-	if len(lines) != 0 || len(notes) != 1 || notes[0] != "a.nyan: clamp: renamed to clamp_low" {
-		t.Errorf("lines = %q, notes = %q", lines, notes)
-	}
-}

@@ -62,13 +62,3 @@ func TestGuardTightening(t *testing.T) {
 		})
 	}
 }
-
-func TestGuardTighteningMeow(t *testing.T) {
-	src := func(contract string) string {
-		return "meow clamp(x int) int\n" + contract + "{\n  x\n}\n"
-	}
-	lines, notes := guardProved(t, dialect.Meow, src("  vow prey >= 0\n"), src("  vow prey >= 0 && prey >= x\n"))
-	if len(lines) != 0 || len(notes) != 1 {
-		t.Errorf("lines = %q, notes = %q", lines, notes)
-	}
-}

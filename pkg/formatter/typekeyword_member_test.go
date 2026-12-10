@@ -6,11 +6,18 @@ import (
 	"github.com/135yshr/whisker/pkg/dialect"
 )
 
+// formatMeow formats source in the Meow dialect, whose type names (int, uint,
+// ...) are keywords. Whisker has no such keywords, so only these tests need it.
+func formatMeow(t *testing.T, input string) string {
+	t.Helper()
+	return plainIn(dialect.Meow, input, "test.nyan")
+}
+
 // A type keyword straight after a dot is a member's name (`reflect.Value`'s
 // `int`, `uint`, ...), not a type, so the `-` after it is a binary minus.
 func TestFormatMinusAfterTypeKeywordMember(t *testing.T) {
 	const src = "nyan r = 3\nnya(r.int - 1)\nnya(r.uint - 1)\n"
-	if got := format(t, src); got != src {
+	if got := formatMeow(t, src); got != src {
 		t.Errorf("got:\n%s\nwant:\n%s", got, src)
 	}
 }
@@ -18,14 +25,14 @@ func TestFormatMinusAfterTypeKeywordMember(t *testing.T) {
 func TestFormatMinusAfterEveryTypeKeywordMember(t *testing.T) {
 	for _, name := range []string{"int", "uint", "float", "string", "bool"} {
 		src := "nyan r = 3\nnya(r." + name + " - 1)\n"
-		if got := format(t, src); got != src {
+		if got := formatMeow(t, src); got != src {
 			t.Errorf(".%s: got:\n%s\nwant:\n%s", name, got, src)
 		}
 	}
 }
 
 func TestFormatMinusAfterOrdinaryMemberIsUnchanged(t *testing.T) {
-	const src = "nyan r = 3\nnya(r.size - 1)\n"
+	const src = "r := 3\nprint(r.size - 1)\n"
 	if got := format(t, src); got != src {
 		t.Errorf("got:\n%s\nwant:\n%s", got, src)
 	}
@@ -35,6 +42,15 @@ func TestFormatMinusAfterOrdinaryMemberIsUnchanged(t *testing.T) {
 // unary: only a dot in front of it changes the reading.
 func TestFormatMinusAfterTypeKeywordInTypePositionIsUnchanged(t *testing.T) {
 	const src = "nyan x int = -1\nnyan y int -1\nmeow f(a int) int {\n  -1\n}\n"
+	if got := formatMeow(t, src); got != src {
+		t.Errorf("got:\n%s\nwant:\n%s", got, src)
+	}
+}
+
+// The same holds for the types Whisker names: a `-` after one in a type
+// position is unary.
+func TestFormatWhiskerMinusAfterATypeIsUnary(t *testing.T) {
+	const src = "x Int := -1\nfn f(a Int) Int {\n  -1\n}\n"
 	if got := format(t, src); got != src {
 		t.Errorf("got:\n%s\nwant:\n%s", got, src)
 	}
@@ -44,7 +60,7 @@ func TestFormatMinusAfterTypeKeywordInTypePositionIsUnchanged(t *testing.T) {
 func TestFormatTightMinusAfterTypeKeywordMemberIsSpaced(t *testing.T) {
 	const src = "nyan r = 3\nnya(r.int -1)\nnya(r.uint -1)\n"
 	const want = "nyan r = 3\nnya(r.int - 1)\nnya(r.uint - 1)\n"
-	if got := format(t, src); got != want {
+	if got := formatMeow(t, src); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }

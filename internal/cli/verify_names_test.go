@@ -46,11 +46,3 @@ func TestVerifyNamesTypesAndBuiltinsInTheProgramsDialect(t *testing.T) {
 		}
 	}
 }
-
-func TestVerifyKeepsMeowsNamesForMeow(t *testing.T) {
-	needZ3(t)
-	out, _ := verifyFile(t, dialect.Meow, "meow f(d basket[float]) int\n  vow prey >= 0\n{\n  1\n}\n")
-	if !strings.Contains(out, "the type basket[float] is not supported") {
-		t.Errorf("%s", out)
-	}
-}

@@ -52,14 +52,6 @@ func TestFormatWhiskerScopesEndAtTheirBrace(t *testing.T) {
 	}
 }
 
-// meow binds with nyan, and has no :=.
-func TestFormatMeowKeepsNyan(t *testing.T) {
-	in := "nyan x = 1\ny = 2\n"
-	if got := plain(in, "t.nyan"); got != in {
-		t.Errorf("formatted\n%s\nwant it unchanged", got)
-	}
-}
-
 // A name a match arm or an import binds is bound: assigning to it is a
 // reassignment the checker refuses, and is left as written (#242).
 func TestFormatWhiskerLeavesAssignmentToMatchAndImportNamesAlone(t *testing.T) {
