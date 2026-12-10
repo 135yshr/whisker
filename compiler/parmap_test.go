@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/dialect"
 )
 
@@ -23,7 +22,7 @@ func TestParMapReportsTheDefectOfTheLowestIndexOnEveryRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "prog")
-	c := compiler.New(nil)
+	c := whiskerCompiler()
 	c.SetDialect(dialect.Whisker)
 	if err := c.Build(path, bin); err != nil {
 		t.Fatalf("build failed: %v", err)

@@ -45,6 +45,13 @@ func inject(c *Compiler) *stubSource {
 	return stub
 }
 
+// whiskerCompiler is a compiler that reads Whisker.
+func whiskerCompiler() *Compiler {
+	c := New(nil)
+	c.SetDialect(dialect.Whisker)
+	return c
+}
+
 func writeProgram(t *testing.T, name, src string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
@@ -69,8 +76,7 @@ func checkPrepared(t *testing.T, stub *stubSource) {
 }
 
 func TestBuildTestReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
-	c := New(nil)
-	c.SetDialect(dialect.Whisker)
+	c := whiskerCompiler()
 	stub := inject(c)
 	path := writeProgram(t, "p_test.wsk", "import go \"time\"\n\nlayout := test(\"layout\", fn() {\n  assertEq(time.rfc3339, \"2006-01-02T15:04:05Z07:00\")\n})\n")
 	bin := filepath.Join(t.TempDir(), "p")
@@ -84,9 +90,9 @@ func TestBuildTestReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
 }
 
 func TestRunFuzzReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
-	c := New(nil)
+	c := whiskerCompiler()
 	stub := inject(c)
-	path := writeProgram(t, "p.nyan", "nab go \"time\"\nmeow fuzz_a(x int) {\n  expect(time.rfc3339, \"2006-01-02T15:04:05Z07:00\")\n}\n")
+	path := writeProgram(t, "p.wsk", "import go \"time\"\nfn fuzzA(x Int) {\n  assertEq(time.rfc3339, \"2006-01-02T15:04:05Z07:00\")\n}\n")
 	if err := c.RunFuzz(path, "1x"); err != nil {
 		t.Fatal(err)
 	}
@@ -94,10 +100,10 @@ func TestRunFuzzReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
 }
 
 func TestRunMutationTestReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
-	c := New(nil)
+	c := whiskerCompiler()
 	stub := inject(c)
-	src := writeProgram(t, "m.nyan", "nab go \"time\"\nmeow layout() string {\n  time.rfc3339\n}\nmeow twice(x int) int {\n  x * 2\n}\n")
-	test := writeProgram(t, "m_test.nyan", "meow test_twice() {\n  expect(twice(2), 4)\n  expect(layout(), \"2006-01-02T15:04:05Z07:00\")\n}\n")
+	src := writeProgram(t, "m.wsk", "import go \"time\"\nfn layout() String {\n  time.rfc3339\n}\nfn twice(x Int) Int {\n  x * 2\n}\n")
+	test := writeProgram(t, "m_test.wsk", "testTwice := test(\"test_twice\", fn() {\n  assertEq(twice(2), 4)\n  assertEq(layout(), \"2006-01-02T15:04:05Z07:00\")\n})\n")
 	if err := c.RunMutationTest(src, []string{test}); err != nil {
 		t.Fatal(err)
 	}
@@ -107,9 +113,9 @@ func TestRunMutationTestReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
 // Starts Green: a program with no `nab go` never needs the names, and keeps the
 // flow it had.
 func TestNoGoImportMeansNoNamesAreRead(t *testing.T) {
-	c := New(nil)
+	c := whiskerCompiler()
 	stub := inject(c)
-	path := writeProgram(t, "p.nyan", "nya(1)\n")
+	path := writeProgram(t, "p.wsk", "print(1)\n")
 	if err := c.Build(path, filepath.Join(t.TempDir(), "p")); err != nil {
 		t.Fatal(err)
 	}
@@ -123,9 +129,9 @@ func TestNoGoImportMeansNoNamesAreRead(t *testing.T) {
 // was never there.
 func TestAPinThatCannotBeFetchedIsReportedBeforeAMemberIsLookedUp(t *testing.T) {
 	t.Setenv("GOPROXY", "off")
-	c := New(nil)
+	c := whiskerCompiler()
 	stub := inject(c)
-	path := writeProgram(t, "p.nyan", "nab go \"example.invalid/x@v1.0.0\" tag x\nnya(x.bad_member())\n")
+	path := writeProgram(t, "p.wsk", "import go x \"example.invalid/x@v1.0.0\"\nprint(x.badMember())\n")
 	err := c.Build(path, filepath.Join(t.TempDir(), "p"))
 	if err == nil || !strings.Contains(err.Error(), "example.invalid/x@v1.0.0") {
 		t.Fatalf("got %v, want the fetch error naming the pin", err)
@@ -138,31 +144,19 @@ func TestAPinThatCannotBeFetchedIsReportedBeforeAMemberIsLookedUp(t *testing.T) 
 // A member that is not there stops the build with its own message, which says
 // where it is and what was written, rather than a go build failure.
 func TestBuildRefusesAMemberThePackageLacks(t *testing.T) {
-	for _, tt := range []struct {
-		d    *dialect.Dialect
-		name string
-		src  string
-		want string
-	}{
-		{dialect.Meow, "p.nyan", "nab go \"time\"\nnya(time.nope())\n", "Hiss!"},
-		{dialect.Whisker, "p.wsk", "import go \"time\"\n\nprint(time.nope())\n", "error:"},
-	} {
-		t.Run(tt.d.Name, func(t *testing.T) {
-			c := New(nil)
-			c.SetDialect(tt.d)
-			err := c.Build(writeProgram(t, tt.name, tt.src), filepath.Join(t.TempDir(), "p"))
-			if err == nil {
-				t.Fatal("want an error")
-			}
-			for _, w := range []string{tt.name + ":", "time.nope", `"time"`, tt.want} {
-				if !strings.Contains(err.Error(), w) {
-					t.Errorf("error %q lacks %q", err, w)
-				}
-			}
-			if strings.Contains(err.Error(), "go build failed") {
-				t.Errorf("error %q is a go build failure", err)
-			}
-		})
+	const name = "p.wsk"
+	c := whiskerCompiler()
+	err := c.Build(writeProgram(t, name, "import go \"time\"\n\nprint(time.nope())\n"), filepath.Join(t.TempDir(), "p"))
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, w := range []string{name + ":", "time.nope", `"time"`, "error:"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("error %q lacks %q", err, w)
+		}
+	}
+	if strings.Contains(err.Error(), "go build failed") {
+		t.Errorf("error %q is a go build failure", err)
 	}
 }
 
@@ -170,8 +164,7 @@ func TestBuildRefusesAMemberThePackageLacks(t *testing.T) {
 // program's Go packages, which is what lets go list reach one that has to be
 // fetched; the same directory then gets the real main.go and is built.
 func TestBuildReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
-	c := New(nil)
-	c.SetDialect(dialect.Whisker)
+	c := whiskerCompiler()
 	stub := inject(c)
 	path := writeProgram(t, "p.wsk", "import go \"time\"\n\nprint(time.date(2026, 1, 2, 3, 4, 5, 0, time.utc).format(time.rfc3339))\n")
 	bin := filepath.Join(t.TempDir(), "p")

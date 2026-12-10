@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// [1] The Go commands `meow fmt` runs stay off the network: no module is
+// [1] The Go commands `whisker fmt` runs stay off the network: no module is
 // fetched, no toolchain is downloaded, and go.mod is settled from the module
 // cache. A GOFLAGS the user already set is kept, with -mod=mod added to it.
 func TestFmtGoEnvStaysOffTheNetwork(t *testing.T) {

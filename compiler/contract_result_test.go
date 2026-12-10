@@ -5,29 +5,29 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
-// prey is the returned value; a binding the program calls result is its own.
-func TestPreyIsNotABindingCalledResult(t *testing.T) {
+// result is the returned value of the function, not a binding called result
+// somewhere else in the program.
+func TestResultIsTheReturnedValueNotABindingCalledResult(t *testing.T) {
 	got := bothAgree(t, `
-nyan result = 7
-meow f() int
-  vow prey == result
+result := 7
+fn f() Int
+  ensures result == 8
 {
   8
 }
-meow g() int
-  vow prey == result
+fn g() Int
+  ensures result == 7
 {
-  7
+  8
 }
-nya(betray(paw() { f() }).clause)
-nya(betray(paw() { f() }).values)
-nya(g())
+print(f())
+print(assertViolates(fn() { g() }).clause)
+print(assertViolates(fn() { g() }).values)
 `)
-	want := "prey == result\n{prey: 8}\n7\n"
+	want := "8\nresult == 7\n{result: 8}\n"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
@@ -37,20 +37,20 @@ nya(g())
 // does not use the returned value: it must still compile and run.
 func TestAParameterCalledResultSurvivesAPrecondition(t *testing.T) {
 	got := bothAgree(t, `
-nyan result = yarn
-meow flagged() int
-  beg result
+result := true
+fn flagged() Int
+  requires result
 {
   1
 }
-meow h(result int) int
-  beg result > 0
+fn h(result Int) Int
+  requires result > 0
 {
   result
 }
-nya(flagged())
-nya(h(5))
-nya(betray(paw() { h(0) }).clause)
+print(flagged())
+print(h(5))
+print(assertViolates(fn() { h(0) }).clause)
 `)
 	want := "1\n5\nresult > 0\n"
 	if got != want {
@@ -58,12 +58,9 @@ nya(betray(paw() { h(0) }).clause)
 	}
 }
 
-func TestPreyInAFunctionWithNoValueIsRefusedEvenWithABindingCalledResult(t *testing.T) {
-	prog, perrs := parser.New(lexer.New("nyan result = 1\nmeow f()\n  vow prey > 0\n{\n  nya(1)\n}\n", "p.nyan").Tokens()).Parse()
-	if len(perrs) > 0 {
-		t.Fatal(perrs)
-	}
-	_, errs := checker.New().Check(prog)
+func TestResultInAFunctionWithNoValueIsRefusedEvenWithABindingCalledResult(t *testing.T) {
+	prog := parseFor(t, "result := 1\nfn f()\n  ensures result > 0\n{\n  print(1)\n}\n")
+	_, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
 	var found bool
 	for _, e := range errs {
 		found = found || strings.Contains(e.Error(), "returns no value")

@@ -14,16 +14,16 @@ func TestPeekAnsweringNoneAgreesAcrossBackends(t *testing.T) {
 		failure string
 	}{
 		{
-			"bound to a variable it is missed",
-			"nyan x = peek(9) { 1 => caught(5), _ => missed }\nnya(x)\n",
-			"missed\n",
+			"bound to a variable it is None",
+			"x := match 9 { 1 => Some(5), _ => None }\nprint(x)\n",
+			"None\n",
 			"",
 		},
 		{
 			"a defect when a typed function cannot return it",
-			"meow s(x int) string {\n  nyan id = paw(v) { v }\n  peek(x) { 1 => \"a\", 2 => \"b\", _ => id(x) }\n}\nnya(s(1))\nnya(s(3))\n",
+			"fn s(x Int) String {\n  id := fn(v) { v }\n  match x { 1 => \"a\", 2 => \"b\", _ => id(x) }\n}\nprint(s(1))\nprint(s(3))\n",
 			"a\n",
-			"prog.nyan:3:38: Hiss! expected string but got Int, nya~",
+			"prog.wsk:3:38: error: expected string but got Int",
 		},
 	}
 	for _, tt := range tests {

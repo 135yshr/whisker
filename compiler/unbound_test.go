@@ -8,11 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/compiler"
-	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/interpreter"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // runCompiled builds source and runs it, giving what it printed and the
@@ -20,12 +16,12 @@ import (
 func runCompiled(t *testing.T, source string) (output, failure string) {
 	t.Helper()
 	dir := t.TempDir()
-	nyanPath := filepath.Join(dir, "prog.nyan")
-	if err := os.WriteFile(nyanPath, []byte(source), 0o644); err != nil {
+	srcPath := filepath.Join(dir, "prog.wsk")
+	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	binPath := filepath.Join(dir, "prog")
-	if err := compiler.New(nil).Build(nyanPath, binPath); err != nil {
+	if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
 	cmd := exec.Command(binPath)
@@ -35,7 +31,7 @@ func runCompiled(t *testing.T, source string) (output, failure string) {
 	failure = strings.TrimSpace(stderr.String())
 	// The path is the temporary directory's, so only the file name and what
 	// follows it are compared.
-	if i := strings.LastIndex(failure, "prog.nyan:"); i >= 0 {
+	if i := strings.LastIndex(failure, "prog.wsk:"); i >= 0 {
 		failure = failure[i:]
 	}
 	return stdout.String(), failure
@@ -44,21 +40,8 @@ func runCompiled(t *testing.T, source string) (output, failure string) {
 // runInterpreted runs source the way the playground does.
 func runInterpreted(t *testing.T, source string) (output, failure string) {
 	t.Helper()
-	prog, errs := parser.New(lexer.New(source, "prog.nyan").Tokens()).Parse()
-	if len(errs) > 0 {
-		t.Fatalf("parse errors: %v", errs)
-	}
-	ti, checkErrs := checker.New().Check(prog)
-	if len(checkErrs) > 0 {
-		t.Fatalf("checker errors: %v", checkErrs)
-	}
-	var stdout bytes.Buffer
-	in := interpreter.New(&stdout)
-	in.SetTypeInfo(ti)
-	if err := in.RunSafe(prog); err != nil {
-		failure = err.Error()
-	}
-	return stdout.String(), failure
+	out := runInterp(t, source)
+	return out.stdout, dialect.Whisker.Say(out.stderr)
 }
 
 // A function may read a top-level binding written below it, but calling the
@@ -76,110 +59,110 @@ func TestABindingUsedBeforeItIsBoundSaysSo(t *testing.T) {
 	}{
 		{
 			"read from a typed function",
-			"meow greet() string { label }\nnya(greet())\nnyan label = \"tama\"\n",
+			"fn greet() String { label }\nprint(greet())\nlabel := \"tama\"\n",
 			"",
-			"prog.nyan:1:23: Hiss! label is used before it is bound, nya~",
+			"prog.wsk:1:21: error: label is used before it is bound",
 		},
 		{
 			"read from an untyped function",
-			"pounce meow show() { nya(label) }\nnya(\"start\")\nshow()\nnyan label = \"tama\"\n",
+			"effect fn show() { print(label) }\nprint(\"start\")\nshow()\nlabel := \"tama\"\n",
 			"start\n",
-			"prog.nyan:1:22: Hiss! label is used before it is bound, nya~",
+			"prog.wsk:1:20: error: label is used before it is bound",
 		},
 		{
 			"called",
-			"pounce meow run() { nya(other(\"x\")) }\nrun()\nnyan other = paw(s) { s }\n",
+			"effect fn run() { print(other(\"x\")) }\nrun()\nother := fn(s) { s }\n",
 			"",
-			"prog.nyan:1:21: Hiss! other is used before it is bound, nya~",
+			"prog.wsk:1:19: error: other is used before it is bound",
 		},
 		{
 			"called from a typed function",
-			"meow run() string { other(\"x\") }\nnya(run())\nnyan other = paw(s) { s }\n",
+			"fn run() String { other(\"x\") }\nprint(run())\nother := fn(s) { s }\n",
 			"",
-			"prog.nyan:1:21: Hiss! other is used before it is bound, nya~",
+			"prog.wsk:1:19: error: other is used before it is bound",
 		},
 		{
 			"piped into",
-			"pounce meow run() { nya(\"x\" |=| other) }\nrun()\nnyan other = paw(s) { s }\n",
+			"effect fn run() { print(\"x\" |> other) }\nrun()\nother := fn(s) { s }\n",
 			"",
-			"prog.nyan:1:21: Hiss! other is used before it is bound, nya~",
+			"prog.wsk:1:19: error: other is used before it is bound",
 		},
 		{
 			// Since #154 a top-level binding can take a builtin's name, so an
 			// ordinary builtin can be the name that is not bound yet.
 			"called over a builtin's name",
-			"pounce meow run() { nya(trim(\"  x  \")) }\nrun()\nnyan trim = paw(s) { s }\n",
+			"effect fn run() { print(trim(\"  x  \")) }\nrun()\ntrim := fn(s) { s }\n",
 			"",
-			"prog.nyan:1:21: Hiss! trim is used before it is bound, nya~",
+			"prog.wsk:1:19: error: trim is used before it is bound",
 		},
 		{
 			// A call through anything but a name reads the name as a value
 			// first, and calling what that gives has to say the name is not
 			// bound yet, not refuse it as something that cannot be called.
 			"called through a subscript",
-			"nya([later][0]())\nnyan later = paw() { 1 }\n",
+			"print([later][0]())\nlater := fn() { 1 }\n",
 			"",
-			"prog.nyan:1:1: Hiss! later is used before it is bound, nya~",
+			"prog.wsk:1:1: error: later is used before it is bound",
 		},
 		{
 			"called through parentheses",
-			"nya((later)())\nnyan later = paw() { 1 }\n",
+			"print((later)())\nlater := fn() { 1 }\n",
 			"",
-			"prog.nyan:1:1: Hiss! later is used before it is bound, nya~",
+			"prog.wsk:1:1: error: later is used before it is bound",
 		},
 		{
 			"piped into through a subscript",
-			"nya(1 |=| [later][0])\nnyan later = paw(n) { n }\n",
+			"print(1 |> [later][0])\nlater := fn(n) { n }\n",
 			"",
-			"prog.nyan:1:1: Hiss! later is used before it is bound, nya~",
+			"prog.wsk:1:1: error: later is used before it is bound",
 		},
 		{
 			"piped into a call through a subscript",
-			"nya(1 |=| [later][0](2))\nnyan later = paw(a, b) { a + b }\n",
+			"print(1 |> [later][0](2))\nlater := fn(a, b) { a + b }\n",
 			"",
-			"prog.nyan:1:1: Hiss! later is used before it is bound, nya~",
+			"prog.wsk:1:1: error: later is used before it is bound",
 		},
 		{
 			// The checker lets the top level itself name a binding written
 			// further down, so it can get here without a function too.
 			"read at the top level, above the binding",
-			"nya(\"start\")\nnya(label)\nnyan label = \"tama\"\n",
+			"print(\"start\")\nprint(label)\nlabel := \"tama\"\n",
 			"start\n",
-			"prog.nyan:2:1: Hiss! label is used before it is bound, nya~",
+			"prog.wsk:2:1: error: label is used before it is bound",
 		},
 		{
 			// An operand written before a ? is read before the ? can return,
 			// so a name that is not bound yet is reported, not skipped.
 			"read before a ? that fails",
-			"meow half(n int) landing[int, string] { sniff (n % 2 == 0) { landed(n / 2) } scratch { tumbled(\"odd\") } }\nmeow pair(a int, b int) int { a + b }\nmeow g() landing[int, string] {\n  landed(pair(later, half(3)?))\n}\nnya(g())\nnyan later = 1\n",
+			"fn half(n Int) Result[Int, String] { if n % 2 == 0 { Ok(n / 2) } else { Err(\"odd\") } }\nfn pair(a Int, b Int) Int { a + b }\nfn g() Result[Int, String] {\n  Ok(pair(later, half(3)?))\n}\nprint(g())\nlater := 1\n",
 			"",
-			"prog.nyan:4:29: Hiss! later is used before it is bound, nya~",
+			"prog.wsk:4:25: error: later is used before it is bound",
 		},
 		{
 			// A name copied into another is read where it is copied, even
 			// when the copy is never used (#288).
 			"copied into a name that is never read",
-			"pounce meow run() {\n  nyan y = later\n  nya(\"copied\")\n}\nrun()\nnyan later = 1\n",
+			"effect fn run() {\n  y := later\n  print(\"copied\")\n}\nrun()\nlater := 1\n",
 			"",
-			"prog.nyan:2:3: Hiss! later is used before it is bound, nya~",
+			"prog.wsk:2:3: error: later is used before it is bound",
 		},
 		{
 			"copied at the top level, above the binding",
-			"nyan y = later\nnya(\"top\")\nnyan later = 1\n",
+			"y := later\nprint(\"top\")\nlater := 1\n",
 			"",
-			"prog.nyan:1:1: Hiss! later is used before it is bound, nya~",
+			"prog.wsk:1:1: error: later is used before it is bound",
 		},
 		{
 			"discarded",
-			"pounce meow run() {\n  nyan _ = later\n  nya(\"discarded\")\n}\nrun()\nnyan later = 1\n",
+			"effect fn run() {\n  _ := later\n  print(\"discarded\")\n}\nrun()\nlater := 1\n",
 			"",
-			"prog.nyan:2:3: Hiss! later is used before it is bound, nya~",
+			"prog.wsk:2:3: error: later is used before it is bound",
 		},
 		{
 			"read in order around a ?",
-			"meow half(n int) landing[int, string] { sniff (n % 2 == 0) { landed(n / 2) } scratch { tumbled(\"odd\") } }\nmeow pair(a int, b int) int { a + b }\npounce meow t(s string, n int) int { nya(s)\n n }\n" +
-				"pounce meow g() landing[int, string] {\n  landed(pair(t(\"first\", 1), t(\"second\", half(4)?)))\n}\nnya(g())\n",
-			"first\nsecond\nlanded(3)\n",
+			"fn half(n Int) Result[Int, String] { if n % 2 == 0 { Ok(n / 2) } else { Err(\"odd\") } }\nfn pair(a Int, b Int) Int { a + b }\neffect fn t(s String, n Int) Int { print(s)\n n }\n" +
+				"effect fn g() Result[Int, String] {\n  Ok(pair(t(\"first\", 1), t(\"second\", half(4)?)))\n}\nprint(g())\n",
+			"first\nsecond\nOk(3)\n",
 			"",
 		},
 	}

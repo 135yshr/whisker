@@ -5,17 +5,17 @@ import (
 	"testing"
 )
 
-// A litter[string] parameter is given lists of strings, and a failing input
+// A List[String] parameter is given lists of strings, and a failing input
 // shrinks to a list of one empty string, not to a list of ints.
 func TestPropListOfStringIsRunOnStrings(t *testing.T) {
-	out, failed := runProps(t, "meow prop_a(xs litter[string]) {\n  nya(xs)\n  judge(yarn)\n}\n", "MEOW_PROP_SEED=3")
+	out, failed := runProps(t, "fn propA(xs List[String]) {\n  print(xs)\n  assert(true)\n}\n", "MEOW_PROP_SEED=3")
 	if failed || !strings.Contains(out, `"`) {
 		t.Fatalf("should pass and print strings:\n%s", out)
 	}
 	if strings.Contains(out, "9223372036854775807") {
 		t.Fatalf("an Int was generated:\n%s", out)
 	}
-	out, failed = runProps(t, "meow prop_b(xs litter[string]) {\n  judge(len(xs) == 0)\n}\n", "MEOW_PROP_SEED=3")
+	out, failed = runProps(t, "fn propB(xs List[String]) {\n  assert(len(xs) == 0)\n}\n", "MEOW_PROP_SEED=3")
 	if !failed || !strings.Contains(out, "xs = []\n") {
 		t.Fatalf("should fail and shrink to one empty string (printed []):\n%s", out)
 	}
@@ -23,11 +23,11 @@ func TestPropListOfStringIsRunOnStrings(t *testing.T) {
 
 func TestPropListOfOtherElementTypes(t *testing.T) {
 	cases := map[string]struct{ src, want string }{
-		"uint":  {"meow prop_a(xs litter[uint]) {\n  nya(xs)\n  judge(yarn)\n}\n", "18446744073709551615"},
-		"float": {"meow prop_a(xs litter[float]) {\n  nya(xs)\n  judge(yarn)\n}\n", "."},
-		"bool":  {"meow prop_a(xs litter[bool]) {\n  nya(xs)\n  judge(yarn)\n}\n", "true"},
-		"nest":  {"meow prop_a(xs litter[litter[int]]) {\n  nya(xs)\n  judge(yarn)\n}\n", "[["},
-		"bare":  {"meow prop_a(xs litter) {\n  nya(xs)\n  judge(yarn)\n}\n", "9223372036854775807"},
+		"uint":  {"fn propA(xs List[UInt]) {\n  print(xs)\n  assert(true)\n}\n", "18446744073709551615"},
+		"float": {"fn propA(xs List[Float]) {\n  print(xs)\n  assert(true)\n}\n", "."},
+		"bool":  {"fn propA(xs List[Bool]) {\n  print(xs)\n  assert(true)\n}\n", "true"},
+		"nest":  {"fn propA(xs List[List[Int]]) {\n  print(xs)\n  assert(true)\n}\n", "[["},
+		"bare":  {"fn propA(xs List) {\n  print(xs)\n  assert(true)\n}\n", "9223372036854775807"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -50,8 +50,8 @@ func TestPropWhiskerListOfUInt(t *testing.T) {
 // The contract check of a function uses the same generators.
 func TestContractOfListOfStringParam(t *testing.T) {
 	out, failed := runWithCompanion(t, `
-meow same(xs litter[string]) litter[string]
-  vow len(prey) == 0
+fn same(xs List[String]) List[String]
+  ensures len(result) == 0
 {
   xs
 }

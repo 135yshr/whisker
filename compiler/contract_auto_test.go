@@ -7,24 +7,22 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/compiler"
 )
 
-// runWithCompanion builds m_test.nyan beside m.nyan, as `meow test` does, and
+// runWithCompanion builds m_test.wsk beside m.wsk, as `whisker test` does, and
 // runs it. It returns the output and whether the run failed.
 func runWithCompanion(t *testing.T, source, test string, env ...string) (output string, failed bool) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "m.nyan"), []byte(source), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "m.wsk"), []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	testPath := filepath.Join(dir, "m_test.nyan")
+	testPath := filepath.Join(dir, "m_test.wsk")
 	if err := os.WriteFile(testPath, []byte(test), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "m.bin")
-	if err := compiler.New(nil).BuildTest(testPath, bin); err != nil {
+	if err := whiskerCompiler().BuildTest(testPath, bin); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
 	cmd := exec.Command(bin)
@@ -35,16 +33,16 @@ func runWithCompanion(t *testing.T, source, test string, env ...string) (output 
 	return buf.String(), err != nil
 }
 
-const anyTest = "meow test_nothing() {\n  judge(yarn)\n}\n"
+const anyTest = "testNothing := test(\"test_nothing\", fn() {\n  assert(true)\n})\n"
 
 func TestContractOfAPureFunctionIsTriedAutomatically(t *testing.T) {
 	out, failed := runWithCompanion(t, `
-meow clamp(x int) int
-  beg x > 0
-  vow prey >= 0
-  vow prey <= 100
+fn clamp(x Int) Int
+  requires x > 0
+  ensures result >= 0
+  ensures result <= 100
 {
-  sniff (x > 100) { 100 } scratch { x }
+  if x > 100 { 100 } else { x }
 }
 `, anyTest)
 	if failed || !strings.Contains(out, "PASS: contract of clamp (100 cases)") {
@@ -54,10 +52,10 @@ meow clamp(x int) int
 
 func TestABrokenContractIsFalsifiedAndShrunk(t *testing.T) {
 	src := `
-meow bad(x int) int
-  vow prey >= 0
+fn bad(x Int) Int
+  ensures result >= 0
 {
-  sniff (x >= 10) { 0 - 1 } scratch { 0 }
+  if x >= 10 { 0 - 1 } else { 0 }
 }
 `
 	out, failed := runWithCompanion(t, src, anyTest, "MEOW_PROP_SEED=7")
@@ -73,14 +71,14 @@ meow bad(x int) int
 
 func TestInputsThatBreakRequiresAreDroppedNotCounted(t *testing.T) {
 	// Half of all ints are positive, so 100 valid cases need about 200 tries.
-	out, failed := runWithCompanion(t, "meow f(x int) int\n  beg x > 0\n  vow prey > 0\n{\n  x\n}\n", anyTest)
+	out, failed := runWithCompanion(t, "fn f(x Int) Int\n  requires x > 0\n  ensures result > 0\n{\n  x\n}\n", anyTest)
 	if failed || !strings.Contains(out, "(100 cases)") {
 		t.Errorf("failed=%v:\n%s", failed, out)
 	}
 }
 
 func TestAContractThatAlmostNothingSatisfiesIsSkipped(t *testing.T) {
-	out, failed := runWithCompanion(t, "meow f(x int) int\n  beg x == 123456789\n  vow prey > 0\n{\n  x\n}\n", anyTest)
+	out, failed := runWithCompanion(t, "fn f(x Int) Int\n  requires x == 123456789\n  ensures result > 0\n{\n  x\n}\n", anyTest)
 	if failed {
 		t.Errorf("a skip is not a failure:\n%s", out)
 	}
@@ -91,18 +89,18 @@ func TestAContractThatAlmostNothingSatisfiesIsSkipped(t *testing.T) {
 
 func TestOnlyPureFunctionsWithGeneratableParamsAreTried(t *testing.T) {
 	out, failed := runWithCompanion(t, `
-pounce meow impure(x int) int
-  vow prey >= 0
+effect fn impure(x Int) Int
+  ensures result >= 0
 {
   0 - 1
 }
-meow takes_a_basket(b basket) int
-  vow prey >= 0
+fn takesADict(b Dict) Int
+  ensures result >= 0
 {
   0 - 1
 }
-meow no_ensures(x int) int
-  beg x > 0
+fn noEnsures(x Int) Int
+  requires x > 0
 {
   x
 }
@@ -113,7 +111,7 @@ meow no_ensures(x int) int
 }
 
 func TestContractChecksFollowSeedAndPropCount(t *testing.T) {
-	out, _ := runWithCompanion(t, "meow f(x int) int\n  vow prey == x\n{\n  x\n}\n", anyTest, "MEOW_PROP_COUNT=7")
+	out, _ := runWithCompanion(t, "fn f(x Int) Int\n  ensures result == x\n{\n  x\n}\n", anyTest, "MEOW_PROP_COUNT=7")
 	if !strings.Contains(out, "PASS: contract of f (7 cases)") {
 		t.Errorf("-prop-count should apply:\n%s", out)
 	}

@@ -318,8 +318,8 @@ func TestPinnedPackageTypesAreReadableBeforeTheCheck(t *testing.T) {
 			t.Errorf("reading Go types changed the compiler's own go.mod or go.sum:\n%s\n---\n%s", before, after)
 		}
 	})
-	c := New(nil)
-	prog, err := c.parse("nab go \"example.com/fakemod@v1.0.0\" tag fakemod\nnya(fakemod.greet(\"x\"))\n", "p.nyan")
+	c := whiskerCompiler()
+	prog, err := c.parse("import go fakemod \"example.com/fakemod@v1.0.0\"\nprint(fakemod.greet(\"x\"))\n", "p.wsk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,70 +364,70 @@ func checkedWithGoPackages(t *testing.T, got []*checker.Checker, src gopkg.Sourc
 	}
 }
 
-const goProg = "nab go \"time\"\nnya(time.now())\n"
-const goProgFuzz = "nab go \"time\"\nmeow fuzz_a(x int) {\n  expect(x, x)\n}\n"
+const goProg = "import go \"time\"\nprint(time.now())\n"
+const goProgFuzz = "import go \"time\"\nfn fuzzA(x Int) {\n  assertEq(x, x)\n}\n"
 
 // Every way of compiling a program with `nab go` gives the checker the Go
 // packages, read through the build directory where there is one.
 func TestEveryEntryPointGivesTheCheckerGoPackages(t *testing.T) {
 	t.Run("CompileToGo", func(t *testing.T) {
-		c := New(nil)
+		c := whiskerCompiler()
 		got := seen(c)
-		if _, err := c.CompileToGo(goProg, "p.nyan"); err != nil {
+		if _, err := c.CompileToGo(goProg, "p.wsk"); err != nil {
 			t.Fatal(err)
 		}
 		checkedWithGoPackages(t, *got, nil)
 	})
 	t.Run("CompileTestToGo", func(t *testing.T) {
-		c := New(nil)
+		c := whiskerCompiler()
 		got := seen(c)
-		if _, err := c.CompileTestToGo("nab go \"time\"\nmeow test_a() {\n  expect(1, 1)\n}\n", "p_test.nyan"); err != nil {
+		if _, err := c.CompileTestToGo("import go \"time\"\ntestA := test(\"test_a\", fn() {\n  assertEq(1, 1)\n})\n", "p_test.wsk"); err != nil {
 			t.Fatal(err)
 		}
 		checkedWithGoPackages(t, *got, nil)
 	})
 	t.Run("CompileFuzzToGo", func(t *testing.T) {
-		c := New(nil)
+		c := whiskerCompiler()
 		got := seen(c)
-		if _, _, _, err := c.CompileFuzzToGo(goProgFuzz, "p.nyan"); err != nil {
+		if _, _, _, err := c.CompileFuzzToGo(goProgFuzz, "p.wsk"); err != nil {
 			t.Fatal(err)
 		}
 		checkedWithGoPackages(t, *got, nil)
 	})
 	t.Run("Build", func(t *testing.T) {
-		c := New(nil)
+		c := whiskerCompiler()
 		stub := inject(c)
 		got := seen(c)
-		if err := c.Build(writeProgram(t, "p.nyan", goProg), filepath.Join(t.TempDir(), "p")); err != nil {
+		if err := c.Build(writeProgram(t, "p.wsk", goProg), filepath.Join(t.TempDir(), "p")); err != nil {
 			t.Fatal(err)
 		}
 		checkedWithGoPackages(t, *got, stub)
 	})
 	t.Run("BuildTest", func(t *testing.T) {
-		c := New(nil)
+		c := whiskerCompiler()
 		stub := inject(c)
 		got := seen(c)
-		path := writeProgram(t, "p_test.nyan", "nab go \"time\"\nmeow test_a() {\n  expect(1, 1)\n}\n")
+		path := writeProgram(t, "p_test.wsk", "import go \"time\"\ntestA := test(\"test_a\", fn() {\n  assertEq(1, 1)\n})\n")
 		if err := c.BuildTest(path, filepath.Join(t.TempDir(), "p")); err != nil {
 			t.Fatal(err)
 		}
 		checkedWithGoPackages(t, *got, stub)
 	})
 	t.Run("RunFuzz", func(t *testing.T) {
-		c := New(nil)
+		c := whiskerCompiler()
 		stub := inject(c)
 		got := seen(c)
-		if err := c.RunFuzz(writeProgram(t, "p.nyan", goProgFuzz), "1x"); err != nil {
+		if err := c.RunFuzz(writeProgram(t, "p.wsk", goProgFuzz), "1x"); err != nil {
 			t.Fatal(err)
 		}
 		checkedWithGoPackages(t, *got, stub)
 	})
 	t.Run("RunMutationTest", func(t *testing.T) {
-		c := New(nil)
+		c := whiskerCompiler()
 		stub := inject(c)
 		got := seen(c)
-		src := writeProgram(t, "m.nyan", "nab go \"time\"\nmeow twice(x int) int {\n  x * 2\n}\n")
-		test := writeProgram(t, "m_test.nyan", "meow test_twice() {\n  expect(twice(2), 4)\n}\n")
+		src := writeProgram(t, "m.wsk", "import go \"time\"\nfn twice(x Int) Int {\n  x * 2\n}\n")
+		test := writeProgram(t, "m_test.wsk", "testTwice := test(\"test_twice\", fn() {\n  assertEq(twice(2), 4)\n})\n")
 		if err := c.RunMutationTest(src, []string{test}); err != nil {
 			t.Fatal(err)
 		}
@@ -437,9 +437,9 @@ func TestEveryEntryPointGivesTheCheckerGoPackages(t *testing.T) {
 
 // A program that imports no Go is checked with none, as it always was.
 func TestNoGoImportMeansTheCheckerGetsNoGoPackages(t *testing.T) {
-	c := New(nil)
+	c := whiskerCompiler()
 	got := seen(c)
-	if _, err := c.CompileToGo("nya(1)\n", "p.nyan"); err != nil {
+	if _, err := c.CompileToGo("print(1)\n", "p.wsk"); err != nil {
 		t.Fatal(err)
 	}
 	if len(*got) != 1 || (*got)[0].GoPackages() != nil {
@@ -452,8 +452,8 @@ func TestNoGoImportMeansTheCheckerGetsNoGoPackages(t *testing.T) {
 func TestUnfetchablePackageEndsInTheBuildError(t *testing.T) {
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOFLAGS", "-mod=mod")
-	c := New(nil)
-	path := writeProgram(t, "p.nyan", "nab go \"example.invalid/nope\"\n\nnya(nope.thing())\n")
+	c := whiskerCompiler()
+	path := writeProgram(t, "p.wsk", "import go \"example.invalid/nope\"\n\nprint(nope.thing())\n")
 	err := c.Build(path, filepath.Join(t.TempDir(), "p"))
 	if err == nil || !strings.Contains(err.Error(), "go mod tidy failed") {
 		t.Errorf("got %v, want the go mod tidy error", err)

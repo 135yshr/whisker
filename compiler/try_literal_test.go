@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-const tryPrelude = `meow bad() landing[int, string] {
-  tumbled("boom")
+const tryPrelude = `fn bad() Result[Int, String] {
+  Err("boom")
 }
 `
 
@@ -21,28 +21,28 @@ func TestQuestionInsideALiteralFailsAtOnce(t *testing.T) {
 	}{
 		{
 			"a list in a function",
-			"pounce meow lst() landing[litter, string] {\n  nyan xs = [bad()?, 1]\n  nya(\"not reached\")\n  landed(xs)\n}\nnya(settle(lst(), [0]))\nnya(\"after\")\n",
+			"effect fn lst() Result[List, String] {\n  xs := [bad()?, 1]\n  print(\"not reached\")\n  Ok(xs)\n}\nprint(unwrapOr(lst(), [0]))\nprint(\"after\")\n",
 			"[0]\nafter\n", false,
 		},
 		{
 			"a basket in a function",
-			"pounce meow mk() landing[basket, string] {\n  nyan d = {\"a\": bad()?}\n  nya(\"not reached\")\n  landed(d)\n}\nnya(len(settle(mk(), {})))\nnya(\"after\")\n",
+			"effect fn mk() Result[Dict, String] {\n  d := {\"a\": bad()?}\n  print(\"not reached\")\n  Ok(d)\n}\nprint(len(unwrapOr(mk(), {})))\nprint(\"after\")\n",
 			"0\nafter\n", false,
 		},
 		{
 			"a list at the top level ends the program",
-			"nya(\"before\")\nnyan xs = [bad()?, 1]\nnya(\"not reached\")\n",
+			"print(\"before\")\nxs := [bad()?, 1]\nprint(\"not reached\")\n",
 			"before\n", true,
 		},
 		{
 			"a basket at the top level ends the program",
-			"nya(\"before\")\nnyan d = {\"a\": bad()?}\nnya(\"not reached\")\n",
+			"print(\"before\")\nd := {\"a\": bad()?}\nprint(\"not reached\")\n",
 			"before\n", true,
 		},
 		{
 			"a list of values still works",
-			"meow ok() landing[litter, string] {\n  landed([parse_ok()?, 2])\n}\nmeow parse_ok() landing[int, string] {\n  landed(1)\n}\nnya(ok())\n",
-			"landed([1, 2])\n", false,
+			"fn ok() Result[List, String] {\n  Ok([parseOk()?, 2])\n}\nfn parseOk() Result[Int, String] {\n  Ok(1)\n}\nprint(ok())\n",
+			"Ok([1, 2])\n", false,
 		},
 	}
 	for _, tt := range tests {
@@ -56,7 +56,7 @@ func TestQuestionInsideALiteralFailsAtOnce(t *testing.T) {
 			if out != tt.output {
 				t.Errorf("output %q, want %q", out, tt.output)
 			}
-			if tt.failure && !strings.Contains(failure, "Hiss! boom") {
+			if tt.failure && !strings.Contains(failure, "error: boom") {
 				t.Errorf("failure %q, want the boom", failure)
 			}
 			if !tt.failure && failure != "" {

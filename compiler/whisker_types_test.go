@@ -4,12 +4,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 func compileWhisker(source string) error {
-	c := compiler.New(nil)
+	c := whiskerCompiler()
 	c.SetDialect(dialect.Whisker)
 	_, err := c.CompileToGo(source, "prog.wsk")
 	return err
@@ -39,36 +38,18 @@ func TestAPureFunctionMayNotPrint(t *testing.T) {
 // a call on a value of a type the program declares is refused. Compiled
 // programs only: the playground has no Go.
 func TestAMemberCallOnAGoValueStillWorks(t *testing.T) {
-	for _, tt := range []struct {
-		d   *dialect.Dialect
-		src string
-	}{
-		{dialect.Meow, "nab go \"strings\"\nnyan r = strings.new_replacer(\"a\", \"b\")\nnya(r.replace(\"aaa\"))\nnya(\"aca\" |=| r.replace)\n"},
-		{dialect.Whisker, "import go \"strings\"\nr := strings.newReplacer(\"a\", \"b\")\nprint(r.replace(\"aaa\"))\nprint(\"aca\" |> r.replace)\n"},
-	} {
-		got := runBinary(t, tt.d, tt.src)
-		if got.status != 0 || got.stdout != "bbb\nbcb\n" {
-			t.Errorf("%s: status %d, stdout %q, stderr %q", tt.d.Name, got.status, got.stdout, got.stderr)
-		}
+	got := runBinary(t, "import go \"strings\"\nr := strings.newReplacer(\"a\", \"b\")\nprint(r.replace(\"aaa\"))\nprint(\"aca\" |> r.replace)\n")
+	if got.status != 0 || got.stdout != "bbb\nbcb\n" {
+		t.Errorf("status %d, stdout %q, stderr %q", got.status, got.stdout, got.stderr)
 	}
 }
 
 // A call that looks like a method on a value of a declared type is the error
-// that says what to write, in each dialect's own words.
+// that says what to write.
 func TestAMethodCallOnADeclaredTypeIsRefused(t *testing.T) {
-	for _, tt := range []struct {
-		d    *dialect.Dialect
-		src  string
-		want string
-	}{
-		{dialect.Meow, "kitty Cat { name: string }\nnya(Cat(\"x\").shout())\n", "e.g. meow area(s Shape) float, and call it as area(s) or s |=| area"},
-		{dialect.Whisker, "type Cat struct { name String }\nprint(Cat(\"x\").shout())\n", "e.g. fn area(s Shape) Float, and call it as area(s) or s |> area"},
-	} {
-		c := compiler.New(nil)
-		c.SetDialect(tt.d)
-		_, err := c.CompileToGo(tt.src, "prog"+tt.d.Ext)
-		if err == nil || !strings.Contains(err.Error(), "methods are gone") || !strings.Contains(err.Error(), tt.want) {
-			t.Errorf("%s: got %v, want an error containing %q", tt.d.Name, err, tt.want)
-		}
+	const want = "e.g. fn area(s Shape) Float, and call it as area(s) or s |> area"
+	err := compileWhisker("type Cat struct { name String }\nprint(Cat(\"x\").shout())\n")
+	if err == nil || !strings.Contains(err.Error(), "methods are gone") || !strings.Contains(err.Error(), want) {
+		t.Errorf("got %v, want an error containing %q", err, want)
 	}
 }

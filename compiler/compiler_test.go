@@ -15,143 +15,27 @@ import (
 
 var update = flag.Bool("update", false, "update golden files")
 
-func TestGoldenFiles(t *testing.T) {
-	entries, err := filepath.Glob(filepath.Join("..", "testdata", "*.nyan"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) == 0 {
-		t.Fatal("no test data files found")
-	}
-
-	c := compiler.New(nil)
-
-	for _, nyanFile := range entries {
-		base := filepath.Base(nyanFile)
-		if strings.HasSuffix(base, "_test.nyan") {
-			continue
-		}
-		name := strings.TrimSuffix(base, ".nyan")
-		t.Run(name, func(t *testing.T) {
-			goldenFile := strings.TrimSuffix(nyanFile, ".nyan") + ".golden"
-
-			// Compile to binary
-			tmpBin, err := os.CreateTemp("", "meow-test-*")
-			if err != nil {
-				t.Fatal(err)
-			}
-			tmpBin.Close()
-			defer os.Remove(tmpBin.Name())
-
-			if err = c.Build(nyanFile, tmpBin.Name()); err != nil {
-				t.Fatalf("build failed: %v", err)
-			}
-
-			// Run binary and capture output
-			cmd := exec.Command(tmpBin.Name())
-			var stdout bytes.Buffer
-			cmd.Stdout = &stdout
-			if err = cmd.Run(); err != nil {
-				t.Fatalf("run failed: %v", err)
-			}
-
-			got := stdout.String()
-
-			if *update {
-				if err = os.WriteFile(goldenFile, []byte(got), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-
-			want, err := os.ReadFile(goldenFile)
-			if err != nil {
-				t.Fatalf("cannot read golden file: %v", err)
-			}
-
-			if got != string(want) {
-				t.Errorf("output mismatch:\ngot:\n%s\nwant:\n%s", got, string(want))
-			}
-		})
-	}
-}
-
-func TestGoldenTestFiles(t *testing.T) {
-	entries, err := filepath.Glob(filepath.Join("..", "testdata", "*_test.nyan"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) == 0 {
-		t.Skip("no test data files found")
-	}
-
-	c := compiler.New(nil)
-
-	for _, nyanFile := range entries {
-		name := strings.TrimSuffix(filepath.Base(nyanFile), ".nyan")
-		t.Run(name, func(t *testing.T) {
-			goldenFile := strings.TrimSuffix(nyanFile, ".nyan") + ".golden"
-
-			tmpBin, err := os.CreateTemp("", "meow-test-golden-*")
-			if err != nil {
-				t.Fatal(err)
-			}
-			tmpBin.Close()
-			defer os.Remove(tmpBin.Name())
-
-			if err = c.BuildTest(nyanFile, tmpBin.Name()); err != nil {
-				t.Fatalf("build failed: %v", err)
-			}
-
-			cmd := exec.Command(tmpBin.Name())
-			var stdout bytes.Buffer
-			cmd.Stdout = &stdout
-			if err = cmd.Run(); err != nil {
-				t.Fatalf("run failed: %v", err)
-			}
-
-			got := stdout.String()
-
-			if *update {
-				if err = os.WriteFile(goldenFile, []byte(got), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-
-			want, err := os.ReadFile(goldenFile)
-			if err != nil {
-				t.Fatalf("cannot read golden file: %v", err)
-			}
-
-			if got != string(want) {
-				t.Errorf("output mismatch:\ngot:\n%s\nwant:\n%s", got, string(want))
-			}
-		})
-	}
-}
-
-// A function that is not marked pounce cannot print.
+// A function that is not marked effect cannot print.
 func TestEffectsAreChecked(t *testing.T) {
-	const src = "meow f(x int) int {\n  nya(x)\n  x\n}\nnya(f(1))\n"
-	_, err := compiler.New(nil).CompileToGo(src, "e.nyan")
-	if err == nil || !strings.Contains(err.Error(), "function f is pure, so it cannot call nya") {
+	const src = "fn f(x Int) Int {\n  print(x)\n  x\n}\nprint(f(1))\n"
+	_, err := whiskerCompiler().CompileToGo(src, "e.wsk")
+	if err == nil || !strings.Contains(err.Error(), "function f is pure, so it cannot call print") {
 		t.Fatalf("expected an effect error, got: %v", err)
 	}
-	const marked = "pounce meow f(x int) int {\n  nya(x)\n  x\n}\nnya(f(1))\n"
-	if _, err := compiler.New(nil).CompileToGo(marked, "e.nyan"); err != nil {
-		t.Fatalf("a pounce function may print, got: %v", err)
+	const marked = "effect fn f(x Int) Int {\n  print(x)\n  x\n}\nprint(f(1))\n"
+	if _, err := whiskerCompiler().CompileToGo(marked, "e.wsk"); err != nil {
+		t.Fatalf("an effect function may print, got: %v", err)
 	}
 }
 
 func TestParseErrors(t *testing.T) {
-	c := compiler.New(nil)
-	_, err := c.CompileToGo(`nyan = 42`, "bad.nyan")
+	c := whiskerCompiler()
+	_, err := c.CompileToGo(`let = 42`, "bad.wsk")
 	if err == nil {
 		t.Fatal("expected error for bad syntax")
 	}
-	if !strings.Contains(err.Error(), "Hiss!") {
-		t.Errorf("expected cat-themed error, got: %s", err)
+	if !strings.Contains(err.Error(), "bad.wsk:1:") {
+		t.Errorf("expected an error at its position, got: %s", err)
 	}
 }
 
@@ -164,12 +48,12 @@ func TestScramSetsTheExitStatus(t *testing.T) {
 		source string
 		want   int
 	}{
-		{"a status", "nya(\"checked\")\nscram(3)\n", 3},
-		{"success", "nya(\"checked\")\nscram(0)\n", 0},
-		{"no argument means success", "scram()\n", 0},
+		{"a status", "print(\"checked\")\nexit(3)\n", 3},
+		{"success", "print(\"checked\")\nexit(0)\n", 0},
+		{"no argument means success", "exit()\n", 0},
 		// Reaching the end is success, the same as a process that ran out of
 		// statements.
-		{"never scrammed", "nya(\"checked\")\n", 0},
+		{"never exited", "print(\"checked\")\n", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -180,16 +64,16 @@ func TestScramSetsTheExitStatus(t *testing.T) {
 	}
 }
 
-// What follows scram must not run: a check that decided it is done has decided.
+// What follows exit must not run: a check that decided it is done has decided.
 func TestScramStopsTheProgram(t *testing.T) {
 	dir := t.TempDir()
-	nyanPath := filepath.Join(dir, "prog.nyan")
-	source := "nya(\"before\")\nscram(0)\nnya(\"after\")\n"
-	if err := os.WriteFile(nyanPath, []byte(source), 0o644); err != nil {
+	srcPath := filepath.Join(dir, "prog.wsk")
+	source := "print(\"before\")\nexit(0)\nprint(\"after\")\n"
+	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	binPath := filepath.Join(dir, "prog")
-	if err := compiler.New(nil).Build(nyanPath, binPath); err != nil {
+	if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
 
@@ -203,17 +87,17 @@ func TestScramStopsTheProgram(t *testing.T) {
 	}
 }
 
-// env.haul reads what the program was started with, so a program can be told
+// os.args holds what the program was started with, so a program can be told
 // what to work on rather than having it written into its source.
-func TestHaulReadsTheCommandLine(t *testing.T) {
+func TestArgsReadTheCommandLine(t *testing.T) {
 	dir := t.TempDir()
-	nyanPath := filepath.Join(dir, "prog.nyan")
-	source := "nab \"env\"\nprowl(env.haul(), paw(a) { nya(a) })\n"
-	if err := os.WriteFile(nyanPath, []byte(source), 0o644); err != nil {
+	srcPath := filepath.Join(dir, "prog.wsk")
+	source := "import go \"os\"\neach(tail(os.args), fn(a) { print(a) })\n"
+	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	binPath := filepath.Join(dir, "prog")
-	if err := compiler.New(nil).Build(nyanPath, binPath); err != nil {
+	if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
 
@@ -233,12 +117,12 @@ func TestHaulReadsTheCommandLine(t *testing.T) {
 func runSource(t *testing.T, source string) int {
 	t.Helper()
 	dir := t.TempDir()
-	nyanPath := filepath.Join(dir, "prog.nyan")
-	if err := os.WriteFile(nyanPath, []byte(source), 0o644); err != nil {
+	srcPath := filepath.Join(dir, "prog.wsk")
+	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	binPath := filepath.Join(dir, "prog")
-	if err := compiler.New(nil).Build(nyanPath, binPath); err != nil {
+	if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
 
@@ -253,20 +137,20 @@ func runSource(t *testing.T, source string) int {
 	return 0
 }
 
-// Run is what `meow run` calls, and it is the piece that hands the program its
+// Run is what `whisker run` calls, and it is the piece that hands the program its
 // arguments and reports back the status it ended on. Running the binary
 // directly, as the tests above do, would leave both untested.
 func TestRunForwardsArgumentsAndReportsTheStatus(t *testing.T) {
 	dir := t.TempDir()
-	nyanPath := filepath.Join(dir, "prog.nyan")
+	srcPath := filepath.Join(dir, "prog.wsk")
 	// Ends on the number of arguments it was handed, so one run proves both
 	// that they arrived and that the status came back.
-	source := "nab \"env\"\nscram(len(env.haul()))\n"
-	if err := os.WriteFile(nyanPath, []byte(source), 0o644); err != nil {
+	source := "import go \"os\"\nexit(len(tail(os.args)))\n"
+	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	err := compiler.New(nil).Run(nyanPath, "--target", "https://example.test", "-v")
+	err := whiskerCompiler().Run(srcPath, "--target", "https://example.test", "-v")
 
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) {
@@ -280,29 +164,29 @@ func TestRunForwardsArgumentsAndReportsTheStatus(t *testing.T) {
 // A program that ends well is not an error, so nothing is reported.
 func TestRunReportsNoErrorWhenTheProgramSucceeds(t *testing.T) {
 	dir := t.TempDir()
-	nyanPath := filepath.Join(dir, "prog.nyan")
-	if err := os.WriteFile(nyanPath, []byte("scram(0)\n"), 0o644); err != nil {
+	srcPath := filepath.Join(dir, "prog.wsk")
+	if err := os.WriteFile(srcPath, []byte("exit(0)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := compiler.New(nil).Run(nyanPath); err != nil {
+	if err := whiskerCompiler().Run(srcPath); err != nil {
 		t.Errorf("got %v, want no error", err)
 	}
 }
 
-// A fully typed function returns a native Go type and cannot pass a Furball
+// A fully typed function returns a native Go type and cannot pass an Err
 // back, so a refused status is raised there rather than dropped. Emitting a
 // bare call left the program running as if nothing had been asked: this printed
 // 7 and succeeded.
 func TestScramRefusedInsideATypedFunction(t *testing.T) {
 	dir := t.TempDir()
-	nyanPath := filepath.Join(dir, "prog.nyan")
-	source := "pounce meow f() int {\n  scram(300)\n  7\n}\nnya(voice(f()))\n"
-	if err := os.WriteFile(nyanPath, []byte(source), 0o644); err != nil {
+	srcPath := filepath.Join(dir, "prog.wsk")
+	source := "effect fn f() Int {\n  exit(300)\n  7\n}\nprint(toString(f()))\n"
+	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	binPath := filepath.Join(dir, "prog")
-	if err := compiler.New(nil).Build(nyanPath, binPath); err != nil {
+	if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
 
@@ -328,26 +212,26 @@ func TestAFailureSaysWhereItHappened(t *testing.T) {
 	}{
 		{
 			"a runtime failure at the top level",
-			"nya(\"starting\")\nnyan zero = 0\nnya(voice(1 / zero))\n",
-			"prog.nyan:3:1: Hiss! Division by zero, nya~",
+			"print(\"starting\")\nzero := 0\nprint(toString(1 / zero))\n",
+			"prog.wsk:3:1: error: Division by zero",
 		},
 		{
 			// Inside a fully typed function, where failure travels as a panic
 			// rather than as a value.
 			"a failure inside a typed function",
-			"meow ratio(a int, b int) landing[float, string] {\n  sniff (b == 0) {\n    tumbled(\"cannot divide by zero\")\n  } scratch {\n    landed(fluff(a) / fluff(b))\n  }\n}\nnya(voice(ratio(1, 0)?))\n",
-			"prog.nyan:8:1: Hiss! cannot divide by zero",
+			"fn ratio(a Int, b Int) Result[Float, String] {\n  if b == 0 {\n    Err(\"cannot divide by zero\")\n  } else {\n    Ok(toFloat(a) / toFloat(b))\n  }\n}\nprint(toString(ratio(1, 0)?))\n",
+			"prog.wsk:8:1: error: cannot divide by zero",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			nyanPath := filepath.Join(dir, "prog.nyan")
-			if err := os.WriteFile(nyanPath, []byte(tt.source), 0o644); err != nil {
+			srcPath := filepath.Join(dir, "prog.wsk")
+			if err := os.WriteFile(srcPath, []byte(tt.source), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			binPath := filepath.Join(dir, "prog")
-			if err := compiler.New(nil).Build(nyanPath, binPath); err != nil {
+			if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 				t.Fatalf("build failed: %v", err)
 			}
 
@@ -380,25 +264,25 @@ func TestAFailureIsBlamedOnTheRightLine(t *testing.T) {
 		{
 			// The call succeeds; the failure is in the next argument.
 			"after a call that succeeded",
-			"meow ok(n int) int {\n  nyan doubled = n * 2\n  doubled\n}\nnya(\"starting\")\nnya(voice(ok(1)), voice(1 / 0))\n",
-			"prog.nyan:6:1: Hiss! Division by zero, nya~",
+			"fn ok(n Int) Int {\n  doubled := n * 2\n  doubled\n}\nprint(\"starting\")\nprint(toString(ok(1)), toString(1 / 0))\n",
+			"prog.wsk:6:1: error: Division by zero",
 		},
 		{
 			// The failure is inside the call, so that is the line to report.
 			"inside a call",
-			"pounce meow bad(n int) int {\n  nya(\"dividing\")\n  10 / n\n}\nnya(bad(0))\n",
-			"prog.nyan:3:6: Hiss! Division by zero, nya~",
+			"effect fn bad(n Int) Int {\n  print(\"dividing\")\n  10 / n\n}\nprint(bad(0))\n",
+			"prog.wsk:3:6: error: Division by zero",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			nyanPath := filepath.Join(dir, "prog.nyan")
-			if err := os.WriteFile(nyanPath, []byte(tt.source), 0o644); err != nil {
+			srcPath := filepath.Join(dir, "prog.wsk")
+			if err := os.WriteFile(srcPath, []byte(tt.source), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			binPath := filepath.Join(dir, "prog")
-			if err := compiler.New(nil).Build(nyanPath, binPath); err != nil {
+			if err := whiskerCompiler().Build(srcPath, binPath); err != nil {
 				t.Fatalf("build failed: %v", err)
 			}
 
@@ -419,15 +303,15 @@ func TestAFailureIsBlamedOnTheRightLine(t *testing.T) {
 // Only a test binary that really ran is allowed to be quiet about its failure,
 // because only it has already named the tests it failed. A binary that never
 // started fails with something that is not an exit status at all, and wrapping
-// that as though the tests had run left `meow test` with nothing to say.
+// that as though the tests had run left `whisker test` with nothing to say.
 func TestRunTestMarksOnlyABinaryThatRan(t *testing.T) {
 	dir := t.TempDir()
 
-	failing := filepath.Join(dir, "failing_test.nyan")
-	if err := os.WriteFile(failing, []byte("meow test_math() {\n  expect(1 + 1, 3)\n}\n"), 0o644); err != nil {
+	failing := filepath.Join(dir, "failing_test.wsk")
+	if err := os.WriteFile(failing, []byte("testMath := test(\"test_math\", fn() {\n  assertEq(1 + 1, 3)\n})\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := compiler.New(nil).RunTest(failing)
+	err := whiskerCompiler().RunTest(failing)
 
 	var ran *compiler.TestsFailed
 	if !errors.As(err, &ran) {
@@ -438,11 +322,11 @@ func TestRunTestMarksOnlyABinaryThatRan(t *testing.T) {
 		t.Errorf("got %T underneath, want an exit status", ran.Err)
 	}
 
-	passing := filepath.Join(dir, "passing_test.nyan")
-	if err := os.WriteFile(passing, []byte("meow test_math() {\n  expect(1 + 1, 2)\n}\n"), 0o644); err != nil {
+	passing := filepath.Join(dir, "passing_test.wsk")
+	if err := os.WriteFile(passing, []byte("testMath := test(\"test_math\", fn() {\n  assertEq(1 + 1, 2)\n})\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := compiler.New(nil).RunTest(passing); err != nil {
+	if err := whiskerCompiler().RunTest(passing); err != nil {
 		t.Errorf("got %v, want no error", err)
 	}
 }
@@ -451,11 +335,11 @@ func TestRunTestMarksOnlyABinaryThatRan(t *testing.T) {
 // is a mistake rather than a choice. Keeping whichever came last would build
 // something the program did not ask for.
 func TestAPathPinnedTwoWaysIsRefused(t *testing.T) {
-	c := compiler.New(nil)
+	c := whiskerCompiler()
 
 	_, err := c.CompileToGo(
-		"nab go \"net/url@v1.2.3\"\nnab go \"net/url@v1.3.0\" tag u\nnya(1)",
-		"pinned.nyan")
+		"import go \"net/url@v1.2.3\"\nimport go u \"net/url@v1.3.0\"\nprint(1)",
+		"pinned.wsk")
 
 	if err == nil {
 		t.Fatal("got no error, want one about the two versions")
@@ -469,11 +353,11 @@ func TestAPathPinnedTwoWaysIsRefused(t *testing.T) {
 
 // The same version written twice is agreement rather than conflict.
 func TestAPathPinnedTheSameWayTwiceIsFine(t *testing.T) {
-	c := compiler.New(nil)
+	c := whiskerCompiler()
 
 	if _, err := c.CompileToGo(
-		"nab go \"net/url@v1.2.3\"\nnab go \"net/url@v1.2.3\" tag u\nnya(1)",
-		"pinned.nyan"); err != nil {
+		"import go \"net/url@v1.2.3\"\nimport go u \"net/url@v1.2.3\"\nprint(1)",
+		"pinned.wsk"); err != nil {
 		t.Errorf("got %v, want no error", err)
 	}
 }
@@ -481,10 +365,10 @@ func TestAPathPinnedTheSameWayTwiceIsFine(t *testing.T) {
 // The aws package was removed once `nab go` could reach the SDK directly. A
 // program that used it should be told where its package went rather than only
 // that the name means nothing.
-func TestAPackageMeowDoesNotHaveSaysWhatThereIs(t *testing.T) {
-	c := compiler.New(nil)
+func TestAPackageWhiskerDoesNotHaveSaysWhatThereIs(t *testing.T) {
+	c := whiskerCompiler()
 
-	_, err := c.CompileToGo("nab \"aws\"\nnya(1)", "old.nyan")
+	_, err := c.CompileToGo("import \"aws\"\nprint(1)", "old.wsk")
 
 	if err == nil {
 		t.Fatal("got no error, want one about the package")
@@ -493,47 +377,22 @@ func TestAPackageMeowDoesNotHaveSaysWhatThereIs(t *testing.T) {
 	if !strings.Contains(said, `"aws"`) {
 		t.Errorf("says %q, want it to name what was asked for", said)
 	}
-	if !strings.Contains(said, "nab go") {
-		t.Errorf("says %q, want it to point at nab go", said)
-	}
-
-	// The list of what there is has to be read apart from the name asked for,
-	// which supplies an "aws" of its own — checking the whole message for one
-	// would pass even with aws still on the list.
-	after, found := strings.CutPrefix(said[strings.Index(said, "—")+len("—"):], " it has ")
-	if !found {
-		t.Fatalf("says %q, want it to say what there is", said)
-	}
-	list, _, found := strings.Cut(after, ".")
-	if !found {
-		t.Fatalf("says %q, want the list to end", said)
-	}
-	if strings.Contains(list, "aws") {
-		t.Errorf("the list is %q, want aws gone from it", list)
-	}
-	for _, want := range []string{"clock", "env", "random", "testing"} {
-		if !strings.Contains(list, want) {
-			t.Errorf("the list is %q, want %q on it", list, want)
-		}
-	}
-	for _, gone := range []string{"file", "http", "json"} {
-		if strings.Contains(list, gone) {
-			t.Errorf("the list is %q, want %q gone from it", list, gone)
-		}
+	if !strings.Contains(said, "not a Whisker package") || !strings.Contains(said, "import go") {
+		t.Errorf("says %q, want it to point at import go", said)
 	}
 }
 
 // Calling a builtin with the wrong number of arguments used to reach the Go
 // compiler, which answered `not enough arguments in call to meow.Lower` — a
 // function the program never wrote, at a line of a file it cannot see. The
-// playground meanwhile counted the arguments itself and answered with a
-// Furball `~>` could catch, so the same program was a build failure on one
+// playground meanwhile counted the arguments itself and answered with an
+// Err `?` could catch, so the same program was a build failure on one
 // backend and a recoverable value on the other (#155). Counted by the checker,
-// it is refused in Meow's own words before either backend is handed it.
-func TestABuiltinCalledWithTheWrongNumberOfArgumentsIsRefusedInMeowsWords(t *testing.T) {
-	c := compiler.New(nil)
+// it is refused in the language's own words before either backend is handed it.
+func TestABuiltinCalledWithTheWrongNumberOfArgumentsIsRefused(t *testing.T) {
+	c := whiskerCompiler()
 
-	_, err := c.CompileToGo(`nya(lower())`, "wrong.nyan")
+	_, err := c.CompileToGo(`print(lower())`, "wrong.wsk")
 
 	if err == nil {
 		t.Fatal("got no error, want one about the number of arguments")
@@ -545,19 +404,19 @@ func TestABuiltinCalledWithTheWrongNumberOfArgumentsIsRefusedInMeowsWords(t *tes
 	if strings.Contains(said, "meow.Lower") {
 		t.Errorf("says %q, want it to name lower rather than the Go function", said)
 	}
-	if !strings.Contains(said, "wrong.nyan:1:5") {
-		t.Errorf("says %q, want the position of the call in the .nyan file", said)
+	if !strings.Contains(said, "wrong.wsk:1:7") {
+		t.Errorf("says %q, want the position of the call in the .wsk file", said)
 	}
 }
 
 // A pipe hands the builtin on its right the value on its left, so that value
-// counts: `|=| replace` reaches replace with one argument where it wants three.
+// counts: `|> replace` reaches replace with one argument where it wants three.
 // This used to be `not enough arguments in call to meow.Replace` for the same
 // reason.
 func TestAPipeIntoABuiltinWantingMoreIsRefused(t *testing.T) {
-	c := compiler.New(nil)
+	c := whiskerCompiler()
 
-	_, err := c.CompileToGo(`nya("a-b" |=| replace)`, "wrong.nyan")
+	_, err := c.CompileToGo(`print("a-b" |> replace)`, "wrong.wsk")
 
 	if err == nil {
 		t.Fatal("got no error, want one about the number of arguments")
@@ -568,12 +427,12 @@ func TestAPipeIntoABuiltinWantingMoreIsRefused(t *testing.T) {
 }
 
 // And the form the tutorial teaches still compiles: the piped value is the
-// argument lick is missing, not one too many.
+// argument map is missing, not one too many.
 func TestAPipedChainStillCompiles(t *testing.T) {
-	c := compiler.New(nil)
+	c := whiskerCompiler()
 
-	src := "[1, 2, 3]\n  |=| picky(paw(x) { x % 2 == 0 })\n  |=| lick(paw(x) { x * x })\n  |=| nya"
-	if _, err := c.CompileToGo(src, "chain.nyan"); err != nil {
+	src := "[1, 2, 3]\n  |> filter(fn(x) { x % 2 == 0 })\n  |> map(fn(x) { x * x })\n  |> print"
+	if _, err := c.CompileToGo(src, "chain.wsk"); err != nil {
 		t.Errorf("got %v, want the chain to compile", err)
 	}
 }

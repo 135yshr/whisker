@@ -7,43 +7,34 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/compiler"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
-// A prop_ function is told by its name, so a Whisker file and its meow
-// equivalent generate the same Go.
-func TestPropWhiskerAndMeowGenerateTheSameGo(t *testing.T) {
-	meowSrc := "meow prop_a(x int, s string) {\n  seed(1, \"a\")\n  judge(x == x)\n}\n"
-	wskSrc := "fn propA(x Int, s String) {\n  seed(1, \"a\")\n  assert(x == x)\n}\n"
-	m, err := compiler.New(nil).CompileTestToGo(meowSrc, "p_test.nyan")
+// A prop function is told by its name: propA is registered as a property, with
+// its parameters and the types generated for them.
+func TestPropFunctionIsRegisteredByItsName(t *testing.T) {
+	src := "fn propA(x Int, s String) {\n  seed(1, \"a\")\n  assert(x == x)\n}\n"
+	out, err := whiskerCompiler().CompileTestToGo(src, "p_test.wsk")
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := compiler.New(nil)
-	w.SetDialect(dialect.Whisker)
-	g, err := w.CompileTestToGo(wskSrc, "p_test.nyan")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sameWords(m) != sameWords(g) {
-		t.Errorf("meow and Whisker differ:\n%s\n---\n%s", m, g)
+	want := `meow_testing.Prop("propA", []string{"x", "s"}, []string{"int", "string"}, [][]meow.Value{{meow.NewInt(1), meow.NewString("a")}}`
+	if !strings.Contains(out, want) {
+		t.Errorf("generated Go lacks %q:\n%s", want, out)
 	}
 }
 
 // runProps builds a test file and runs its binary with the given environment,
-// the way `meow test -seed -prop-count` does. It returns what the binary
+// the way `whisker test -seed -prop-count` does. It returns what the binary
 // printed and whether it exited with a failure.
 func runProps(t *testing.T, src string, env ...string) (out string, failed bool) {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "p_test.nyan")
+	path := filepath.Join(dir, "p_test.wsk")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "p.bin")
-	if err := compiler.New(nil).BuildTest(path, bin); err != nil {
+	if err := whiskerCompiler().BuildTest(path, bin); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
 	cmd := exec.Command(bin)
@@ -56,17 +47,17 @@ func runProps(t *testing.T, src string, env ...string) (out string, failed bool)
 
 func TestPropPassesAndReportsTheCaseCount(t *testing.T) {
 	out, failed := runProps(t, `
-meow prop_order_is_symmetric(a int, b int) {
-  judge((a < b) == (b > a))
+fn propOrderIsSymmetric(a Int, b Int) {
+  assert((a < b) == (b > a))
 }
-meow test_plain() {
-  judge(1 == 1)
-}
+testPlain := test("test_plain", fn() {
+  assert(1 == 1)
+})
 `)
 	if failed {
 		t.Fatalf("should pass:\n%s", out)
 	}
-	for _, want := range []string{"PASS: prop_order_is_symmetric (100 cases)", "PASS: test_plain", "All 2 tests passed"} {
+	for _, want := range []string{"PASS: propOrderIsSymmetric (100 cases)", "PASS: test_plain", "All 2 tests passed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
@@ -75,30 +66,30 @@ meow test_plain() {
 
 func TestPropCountFlagAndSeedAreHonoured(t *testing.T) {
 	src := `
-meow prop_ok(a int) {
-  judge(a == a)
+fn propOk(a Int) {
+  assert(a == a)
 }
 `
 	out, _ := runProps(t, src, "MEOW_PROP_COUNT=500")
 	if !strings.Contains(out, "(500 cases)") {
 		t.Errorf("want 500 cases:\n%s", out)
 	}
-	if out, failed := runProps(t, src, "MEOW_PROP_COUNT=0"); !failed || !strings.Contains(out, "Hiss!") {
-		t.Errorf("count 0 should be a Hiss! error:\n%s", out)
+	if out, failed := runProps(t, src, "MEOW_PROP_COUNT=0"); !failed || !strings.Contains(out, "error:") {
+		t.Errorf("count 0 should be a error: error:\n%s", out)
 	}
 }
 
 func TestPropFailureIsShrunkAndReportsTheSeed(t *testing.T) {
 	src := `
-meow prop_small(x int) {
-  judge(x < 10, "too big")
+fn propSmall(x Int) {
+  assert(x < 10, "too big")
 }
 `
 	out, failed := runProps(t, src, "MEOW_PROP_SEED=42")
 	if !failed {
 		t.Fatalf("should fail:\n%s", out)
 	}
-	for _, want := range []string{"FAIL: prop_small", "x = 10", "original: x = ", "seed: 42", "too big"} {
+	for _, want := range []string{"FAIL: propSmall", "x = 10", "original: x = ", "seed: 42", "too big"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
@@ -111,18 +102,18 @@ meow prop_small(x int) {
 
 func TestPropExamplesRunFirstAndAreNotCounted(t *testing.T) {
 	out, failed := runProps(t, `
-meow prop_example(x int, y int) {
+fn propExample(x Int, y Int) {
   seed(3, 4)
-  judge(!(x == 3 && y == 4))
+  assert(!(x == 3 && y == 4))
 }
 `, "MEOW_PROP_SEED=1")
 	if !failed || !strings.Contains(out, "falsified by an example") {
 		t.Errorf("the example (3, 4) should fail first:\n%s", out)
 	}
 	ok, failed := runProps(t, `
-meow prop_example(x int) {
+fn propExample(x Int) {
   seed(3)
-  judge(yarn)
+  assert(true)
 }
 `)
 	if failed || !strings.Contains(ok, "(100 cases)") {
@@ -132,17 +123,17 @@ meow prop_example(x int) {
 
 func TestPropHandledErrIsNotAFailure(t *testing.T) {
 	out, failed := runProps(t, `
-meow refuse_zero(x int) landing[int, string] {
-  sniff (x == 0) {
-    tumbled("zero")
-  } scratch {
-    landed(x)
+fn refuseZero(x Int) Result[Int, String] {
+  if x == 0 {
+    Err("zero")
+  } else {
+    Ok(x)
   }
 }
 
-meow prop_recovered(x int) {
-  nyan r = settle(refuse_zero(0), 0)
-  judge(r == 0)
+fn propRecovered(x Int) {
+  r := unwrapOr(refuseZero(0), 0)
+  assert(r == 0)
 }
 `)
 	if failed {
@@ -152,14 +143,14 @@ meow prop_recovered(x int) {
 
 func TestPropRejectsWhatItCannotGenerate(t *testing.T) {
 	cases := map[string]struct{ src, want string }{
-		"no annotation": {"meow prop_a(x) {\n judge(yarn)\n}\n", "type annotation"},
-		"no parameters": {"meow prop_b() {\n judge(yarn)\n}\n", "takes no parameters"},
-		"bad type":      {"meow prop_c(x basket) {\n judge(yarn)\n}\n", "cannot be generated"},
-		"seed arity":    {"meow prop_d(x int) {\n seed(1, 2)\n judge(yarn)\n}\n", "seed 1 has 2 values but function takes 1 parameters"},
+		"no annotation": {"fn propA(x) {\n assert(true)\n}\n", "type annotation"},
+		"no parameters": {"fn propB() {\n assert(true)\n}\n", "takes no parameters"},
+		"bad type":      {"fn propC(x Dict) {\n assert(true)\n}\n", "cannot be generated"},
+		"seed arity":    {"fn propD(x Int) {\n seed(1, 2)\n assert(true)\n}\n", "seed 1 has 2 values but function takes 1 parameters"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := compiler.New(nil).CompileTestToGo(tc.src, "p_test.nyan")
+			_, err := whiskerCompiler().CompileTestToGo(tc.src, "p_test.wsk")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("want error containing %q, got %v", tc.want, err)
 			}

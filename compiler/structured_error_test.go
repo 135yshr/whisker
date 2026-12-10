@@ -8,26 +8,23 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/compiler"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
-const structuredErrorPrelude = `kitty ParseError {
+const structuredErrorPrelude = `type ParseError struct {
   Empty
-  BadDigit(ch: string)
+  BadDigit(ch String)
 }
-kitty ParseFailed {
-  line: int
-  col: int
+type ParseFailed struct {
+  line Int
+  col Int
 }
 `
 
 // A program that fails with a value of its own type reads, handled or not, the
 // same on the compiled path and on the playground's interpreter (#237).
 func TestAStructuredErrorBehavesTheSameCompiledAndInterpreted(t *testing.T) {
-	pre := structuredErrorPrelude + `meow bad(e ParseError) landing[int, ParseError] { tumbled(e) }
-meow failed() landing[int, ParseFailed] { tumbled(ParseFailed(1, 2)) }
+	pre := structuredErrorPrelude + `fn bad(e ParseError) Result[Int, ParseError] { Err(e) }
+fn failed() Result[Int, ParseFailed] { Err(ParseFailed(1, 2)) }
 `
 	tests := []struct {
 		name    string
@@ -37,33 +34,33 @@ meow failed() landing[int, ParseFailed] { tumbled(ParseFailed(1, 2)) }
 	}{
 		{
 			"handled and taken apart",
-			"nya(peek(bad(BadDigit(\"x\"))) { landed(_) => \"?\", tumbled(e) => peek(e) { BadDigit(c) => c, Empty => \"e\" } })\n",
+			"print(match bad(BadDigit(\"x\")) { Ok(_) => \"?\", Err(e) => match e { BadDigit(c) => c, Empty => \"e\" } })\n",
 			"x\n",
 			"",
 		},
 		{
 			"a struct, and its fields",
-			"nya(peek(failed()) { landed(_) => 0, tumbled(ParseFailed(l, c)) => l * 10 + c, tumbled(_) => 0 })\n",
+			"print(match failed() { Ok(_) => 0, Err(ParseFailed(l, c)) => l * 10 + c, Err(_) => 0 })\n",
 			"12\n",
 			"",
 		},
 		{
 			"printed",
-			"nya(bad(BadDigit(\"x\")))\n",
-			"tumbled(BadDigit(x))\n",
+			"print(bad(BadDigit(\"x\")))\n",
+			"Err(BadDigit(x))\n",
 			"",
 		},
 		{
 			"not handled by anyone",
-			"nya(\"start\")\nnya(bad(BadDigit(\"x\"))?)\n",
+			"print(\"start\")\nprint(bad(BadDigit(\"x\"))?)\n",
 			"start\n",
-			"Hiss! BadDigit(\"x\")",
+			"error: BadDigit(\"x\")",
 		},
 		{
 			"not handled, a struct",
-			"nya(failed()?)\n",
+			"print(failed()?)\n",
 			"",
-			"Hiss! ParseFailed{line: 1, col: 2}",
+			"error: ParseFailed{line: 1, col: 2}",
 		},
 	}
 	for _, tt := range tests {
@@ -82,23 +79,17 @@ meow failed() landing[int, ParseFailed] { tumbled(ParseFailed(1, 2)) }
 }
 
 // An error nobody handles prints the value it carries and ends the program
-// with status 1, in Whisker's words as well as Meow's.
+// with status 1.
 func TestAnUnhandledStructuredErrorEndsWithStatusOne(t *testing.T) {
 	tests := []struct {
 		file   string
-		d      *dialect.Dialect
 		source string
 		want   string
 	}{
 		{
-			"prog.wsk", dialect.Whisker,
+			"prog.wsk",
 			"type E struct {\n  Empty\n  BadDigit(ch String)\n}\nfn bad() Result[Int, E] {\n  Err(BadDigit(\"x\"))\n}\nprint(\"start\")\n_ := bad()?\n",
 			"prog.wsk:9:1: error: BadDigit(\"x\")",
-		},
-		{
-			"prog.nyan", dialect.Meow,
-			structuredErrorPrelude + "meow bad() landing[int, ParseError] { tumbled(BadDigit(\"x\")) }\nnya(\"start\")\nnyan _ = bad()?\n",
-			"prog.nyan:11:1: Hiss! BadDigit(\"x\")",
 		},
 	}
 	for _, tt := range tests {
@@ -108,8 +99,7 @@ func TestAnUnhandledStructuredErrorEndsWithStatusOne(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tt.source), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			c := compiler.New(nil)
-			c.SetDialect(tt.d)
+			c := whiskerCompiler()
 			bin := filepath.Join(dir, "prog")
 			if err := c.Build(path, bin); err != nil {
 				t.Fatalf("build failed: %v", err)

@@ -3,32 +3,16 @@ package compiler_test
 import (
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A result is a value: it can sit in a variable, a list or an argument, and it
-// is read where it is used. Both backends, in both dialects, treat it so.
+// is read where it is used. Both backends treat it so.
 func TestAResultIsAValueHandledWhereItIsUsed(t *testing.T) {
 	tests := []struct {
-		d      *dialect.Dialect
 		src    string
 		stdout string
 	}{
-		{dialect.Meow, `meow half(n int) landing[int, string] {
-  sniff (n % 2 == 1) { tumbled("odd") } scratch { landed(n / 2) }
-}
-nyan r = half(3)
-nyan xs = [half(2), half(3), half(4)]
-nya(settle(r, -1))
-nya(settle(xs[0], -1), settle(xs[1], -1), settle(xs[2], -1))
-nya(len(xs))
-nya(lick([2, 3, 4], half))
-nyan show = paw(x) { nya(settle(x, 0)) }
-show(half(5))
-show(half(6))
-`, "-1\n1 -1 2\n3\n[landed(1), tumbled(odd), landed(2)]\n0\n3\n"},
-		{dialect.Whisker, `fn half(n Int) Result[Int, String] {
+		{`fn half(n Int) Result[Int, String] {
   if n % 2 == 1 { Err("odd") } else { Ok(n / 2) }
 }
 r := half(3)
@@ -43,10 +27,10 @@ show(half(6))
 `, "-1\n1 -1 2\n3\n[Ok(1), Err(odd), Ok(2)]\n0\n3\n"},
 	}
 	for _, tt := range tests {
-		for name, run := range map[string]func(*testing.T, *dialect.Dialect, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
-			got := run(t, tt.d, tt.src)
+		for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
+			got := run(t, tt.src)
 			if got.status != 0 || got.stdout != tt.stdout {
-				t.Errorf("%s %s: status %d, stdout %q, want %q (stderr %q)", tt.d.Name, name, got.status, got.stdout, tt.stdout, got.stderr)
+				t.Errorf("%s: status %d, stdout %q, want %q (stderr %q)", name, got.status, got.stdout, tt.stdout, got.stderr)
 			}
 		}
 	}
@@ -56,25 +40,10 @@ show(half(6))
 // written before it has run, in order, and what is written after it has not.
 func TestATryInTheMiddleOfAStatementKeepsTheOrderOfEvaluation(t *testing.T) {
 	tests := []struct {
-		d      *dialect.Dialect
 		src    string
 		stdout string
 	}{
-		{dialect.Meow, `pounce meow ok(n int) landing[int, string] {
-  nya("ok")
-  sniff (n < 0) { tumbled("neg") } scratch { landed(n) }
-}
-pounce meow say(s string) string {
-  nya(s)
-  s
-}
-pounce meow g(n int) landing[string, string] {
-  landed(say("first") + voice(ok(n)?) + say("last"))
-}
-nya(settle(g(1), "failed"))
-nya(settle(g(-1), "failed"))
-`, "first\nok\nlast\nfirst1last\nfirst\nok\nfailed\n"},
-		{dialect.Whisker, `effect fn ok(n Int) Result[Int, String] {
+		{`effect fn ok(n Int) Result[Int, String] {
   print("ok")
   if n < 0 { Err("neg") } else { Ok(n) }
 }
@@ -90,10 +59,10 @@ print(unwrapOr(g(-1), "failed"))
 `, "first\nok\nlast\nfirst1last\nfirst\nok\nfailed\n"},
 	}
 	for _, tt := range tests {
-		for name, run := range map[string]func(*testing.T, *dialect.Dialect, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
-			got := run(t, tt.d, tt.src)
+		for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
+			got := run(t, tt.src)
 			if got.status != 0 || got.stdout != tt.stdout {
-				t.Errorf("%s %s: status %d, stdout %q, want %q (stderr %q)", tt.d.Name, name, got.status, got.stdout, tt.stdout, got.stderr)
+				t.Errorf("%s: status %d, stdout %q, want %q (stderr %q)", name, got.status, got.stdout, tt.stdout, got.stderr)
 			}
 		}
 	}
@@ -102,45 +71,43 @@ print(unwrapOr(g(-1), "failed"))
 // A `?` among a call's arguments runs after the arguments before it are
 // worked out and before the call, and an Err in it ends the caller with that Err.
 func TestATryInACallsArgumentsKeepsOrder(t *testing.T) {
-	src := `meow f(n int) landing[int, string] {
-  sniff (n < 0) { tumbled("neg") } scratch { landed(n) }
+	src := `fn f(n Int) Result[Int, String] {
+  if n < 0 { Err("neg") } else { Ok(n) }
 }
-kitty Box { v: int }
-meow plus(b Box, k int) int { b.v + k }
-pounce meow mk() Box {
-  nya("mk")
+type Box struct { v Int }
+fn plus(b Box, k Int) Int { b.v + k }
+effect fn mk() Box {
+  print("mk")
   Box(1)
 }
-pounce meow t(n int) landing[int, string] {
-  landed(plus(mk(), f(n)?))
+effect fn t(n Int) Result[Int, String] {
+  Ok(plus(mk(), f(n)?))
 }
-nya(settle(t(2), -1))
-nya(settle(t(-2), -1))
+print(unwrapOr(t(2), -1))
+print(unwrapOr(t(-2), -1))
 `
-	for name, run := range map[string]func(*testing.T, *dialect.Dialect, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
-		got := run(t, dialect.Meow, src)
+	for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
+		got := run(t, src)
 		if got.status != 0 || got.stdout != "mk\n3\nmk\n-1\n" {
 			t.Errorf("%s: status %d, stdout %q, stderr %q", name, got.status, got.stdout, got.stderr)
 		}
 	}
 }
 
-// An index out of range is a defect in either dialect and on both backends;
+// An index out of range is a defect on both backends;
 // nothing can catch it.
 func TestIndexMisuseIsADefect(t *testing.T) {
 	tests := []struct {
-		d    *dialect.Dialect
 		src  string
 		want string
 	}{
-		{dialect.Meow, "nyan xs = [1, 2]\nnya(xs[5])\n", "out of range"},
-		{dialect.Whisker, "xs := [1, 2]\nprint(xs[5])\n", "error: Index 5 out of range"},
+		{"xs := [1, 2]\nprint(xs[5])\n", "error: Index 5 out of range"},
 	}
 	for _, tt := range tests {
-		for name, run := range map[string]func(*testing.T, *dialect.Dialect, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
-			got := run(t, tt.d, tt.src)
+		for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
+			got := run(t, tt.src)
 			if got.status != 3 || got.stdout != "" || !strings.Contains(got.stderr, tt.want) {
-				t.Errorf("%s %s %q: status %d, stdout %q, stderr %q", tt.d.Name, name, tt.src, got.status, got.stdout, got.stderr)
+				t.Errorf("%s %q: status %d, stdout %q, stderr %q", name, tt.src, got.status, got.stdout, got.stderr)
 			}
 		}
 	}
@@ -148,24 +115,24 @@ func TestIndexMisuseIsADefect(t *testing.T) {
 
 // A fully typed function that binds a Result keeps it until it is read.
 func TestATypedFunctionKeepsABoundResultUntilItIsHandled(t *testing.T) {
-	src := `meow f(n int) landing[int, string] {
-  sniff (n < 0) { tumbled("neg") } scratch { landed(n) }
+	src := `fn f(n Int) Result[Int, String] {
+  if n < 0 { Err("neg") } else { Ok(n) }
 }
-meow g(n int) int {
-  nyan r = f(n)
-  settle(r, -1)
+fn g(n Int) Int {
+  r := f(n)
+  unwrapOr(r, -1)
 }
-meow h(n int) landing[int, string] {
-  nyan r = f(n)
-  landed(r? + 1)
+fn h(n Int) Result[Int, String] {
+  r := f(n)
+  Ok(r? + 1)
 }
-nya(g(2))
-nya(g(-2))
-nya(settle(h(2), 0))
-nya(settle(h(-2), 0))
+print(g(2))
+print(g(-2))
+print(unwrapOr(h(2), 0))
+print(unwrapOr(h(-2), 0))
 `
-	for name, run := range map[string]func(*testing.T, *dialect.Dialect, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
-		got := run(t, dialect.Meow, src)
+	for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
+		got := run(t, src)
 		if got.status != 0 || got.stdout != "2\n-1\n3\n0\n" {
 			t.Errorf("%s: status %d, stdout %q, stderr %q", name, got.status, got.stdout, got.stderr)
 		}
