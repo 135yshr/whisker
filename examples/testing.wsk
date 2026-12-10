@@ -1,79 +1,44 @@
 // Testing: a test is a value, and a table of cases is a list of tests.
 //
-// Tests live in a file named pin_test.wsk beside pin.wsk, and `whisker test`
+// Tests live in a file named foo_test.wsk beside foo.wsk, and `whisker test`
 // runs every test bound at the top level. The playground has no test runner
 // (test and describe are refused outside a _test.wsk file), so this program
 // is the code under test, and the test file is written out below it.
 
-type Pin struct {
-  One
-  Two
-  Three
-  Four
-  Five
-  Six
-  Seven
-  Eight
-  Nine
-  Ten
-  Eleven
-  Twelve
-}
+fn double(n Int) Int { n * 2 }
 
-fn numberOf(p Pin) Int {
-  match p {
-    One => 1
-    Two => 2
-    Three => 3
-    Four => 4
-    Five => 5
-    Six => 6
-    Seven => 7
-    Eight => 8
-    Nine => 9
-    Ten => 10
-    Eleven => 11
-    Twelve => 12
+fn parse(s String) Result[Int, String] {
+  match parseInt(s) {
+    Some(n) => Ok(n)
+    None => Err("not a number: " + s)
   }
 }
 
-// One pin scores its number; several pins score how many fell.
-fn throw(pins List[Pin]) Int {
-  match pins {
-    [p] => numberOf(p)
-    _ => len(pins)
-  }
-}
+print(double(5))
+print(parse("42"))
+print(parse("cat"))
 
-print(throw([Five]))
-print(throw([One, Two]))
-print(throw([One, Two, Three]))
-
-// ---- pin_test.wsk ----
+// ---- foo_test.wsk ----
 //
 // test(name, body) makes a test and describe(name, tests) groups a list of
 // them. Map a table of cases to tests, and the table is the test. In a name,
 // {x} is the value of x.
 //
-//   throwSkittlePoint := describe("投擲してスキットルを 1 本倒す",
-//     map([
-//       (One, 1), (Two, 2), (Three, 3), (Four, 4),
-//       (Five, 5), (Six, 6), (Seven, 7), (Eight, 8),
-//       (Nine, 9), (Ten, 10), (Eleven, 11), (Twelve, 12)
-//     ], fn(c) {
-//       (pin, point) := c
+//   doubles := describe("double",
+//     map([(1, 2), (5, 10), (0, 0), (-3, -6)], fn(c) {
+//       (n, want) := c
 //
-//       test("{pin} のスキットルを倒したとき {point} 点獲得する", fn() {
-//         assertEq(throw([pin]), point)
+//       test("{n} doubled is {want}", fn() {
+//         assertEq(double(n), want)
 //       })
 //     }))
 //
-//   throwSkittlesPoint := describe("投擲してスキットルを複数本倒す",
-//     map([([One, Two], 2), ([One, Two, Three], 3)], fn(c) {
-//       (pins, point) := c
+//   parses := describe("parse",
+//     map([("42", Ok(42)), ("cat", Err("not a number: cat"))], fn(c) {
+//       (input, want) := c
 //
-//       test("{pins} を倒したとき {point} 点獲得する", fn() {
-//         assertEq(throw(pins), point)
+//       test("parse of {input} is {want}", fn() {
+//         assertEq(parse(input), want)
 //       })
 //     }))
 //
