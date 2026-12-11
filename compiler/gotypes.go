@@ -93,6 +93,23 @@ func untypedUIntConst(c *gotypes.Const) bool {
 	return exact
 }
 
+// readAll reads the names and the types of each package in paths now, rather
+// than when a member is asked for, and answers the first that cannot be read.
+// The types are read from the export data go list compiles, so a package that
+// does not compile is an error here even when the program uses none of its
+// members.
+func (g *goPackages) readAll(paths []string) error {
+	for _, path := range paths {
+		if _, err := g.src.Package(path); err != nil {
+			return fmt.Errorf("error: Go package %q could not be read: %w", path, err)
+		}
+		if _, err := g.types(path); err != nil {
+			return fmt.Errorf("error: Go package %q could not be read: %w", path, err)
+		}
+	}
+	return nil
+}
+
 // types reads the package's types once, failures included.
 func (g *goPackages) types(path string) (*gotypes.Package, error) {
 	g.mu.Lock()

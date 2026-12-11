@@ -42,8 +42,8 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 A file with `import go` needs more: `verify` and `check` read the types of its Go
 packages as a build does, so they need the Go toolchain too, and may use the
 network to fetch the modules the program imports. They fetch modules the way a build does (through the module proxy, so over the network) and compile the packages the program imports, so running them on a `.wsk` file you do not trust does what a build does short of linking and running the program. When the packages cannot be
-read (no network, a module that is not found, a package that does not compile)
-the command fails and says why; it does not go on without them. A file with no
+read (no network, a module that is not found, a package that does not compile,
+even one the program uses nothing of) the command fails and says why; it does not go on without them. A file with no
 `import go` does not start the Go toolchain.
 
 ### An example

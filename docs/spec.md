@@ -2275,8 +2275,9 @@ source tree itself is not treated as a user's module.
 `import go`, in the same way a build does, so a member a package lacks
 (`strings.nosuch("a")`) and an argument of the wrong type are errors for them
 too. When the packages cannot be read (no network for a module to fetch, a
-package that cannot be found, `go mod tidy` failing) they do not go on without
-them: the command fails and prints why. They fetch modules as a build does (through the module proxy, over the
+package that cannot be found, `go mod tidy` failing, an imported package that
+does not compile, even one whose members the program does not use) they do not
+go on without them: the command fails and prints why. They fetch modules as a build does (through the module proxy, over the
 network) and compile the imported packages, so running them on a `.wsk` file
 you do not trust does what a build does short of linking and running the
 program. A program with no `import go` does not start the Go toolchain.

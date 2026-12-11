@@ -15,8 +15,9 @@ import (
 // is the .wsk file prog came from, which says where its own Go module is.
 //
 // It makes the same build directory a build does, with the same go.mod, pins
-// and go mod tidy, so a package is found where a build would find it. The
-// returned function removes that directory and is to be called when the
+// and go mod tidy, so a package is found where a build would find it, and it
+// reads and compiles every imported package before it answers, so a package
+// that does not compile is an error as it is for a build. The returned function removes that directory and is to be called when the
 // checker is done with the packages; it is never nil.
 //
 // A program with no `import go` gets nil packages and no Go command is run.
@@ -46,6 +47,15 @@ func (c *Compiler) GoPackages(prog *ast.Program, srcPath string) (types.GoPackag
 			err = fmt.Errorf("%w\n%s", err, detail)
 		}
 		return nil, none, err
+	}
+	// Every imported package is read and compiled now, as a build compiles
+	// it: one that does not compile fails the check even when the program
+	// uses none of its members, or only names one of its types.
+	if pkgs, ok := env.pkgs.(*goPackages); ok {
+		if err := pkgs.readAll(goImportPaths(prog)); err != nil {
+			cleanup()
+			return nil, none, err
+		}
 	}
 	return env.pkgs, cleanup, nil
 }

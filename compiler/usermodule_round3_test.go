@@ -104,6 +104,17 @@ func TestUnreadableGoModOfTheImportedModuleSaysGoWorkIsNotRead(t *testing.T) {
 	}
 }
 
+// [F6] A build compiles every imported package, so one that does not compile
+// fails it, even when none of its members is used.
+func TestBuildFailsWhenAnImportedPackageDoesNotCompile(t *testing.T) {
+	offlineGo(t)
+	app := myapp(t, "import go \"example.com/app/broken\"\n\nprint(1)\n")
+	writeModTree(t, app, map[string]string{"broken/broken.go": "package broken\n\nvar X int = \"bad\"\n"})
+	if _, err := buildAndRunFile(t, filepath.Join(app, "main.wsk")); err == nil {
+		t.Fatal("want an error: example.com/app/broken does not compile")
+	}
+}
+
 // [F5] A module the program does not import gets no word on go.work.
 func TestUnrelatedModuleGetsNoGoWorkNote(t *testing.T) {
 	offlineGo(t)

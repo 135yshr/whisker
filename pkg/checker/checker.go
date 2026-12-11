@@ -1037,7 +1037,8 @@ func (c *Checker) resolveTypeExpr(te ast.TypeExpr) types.Type {
 // resolveGoType reads a type written as pkg.Type: a type a Go package
 // declares. The package must be one imported with `import go`. With no Go
 // packages to ask, or one that could not be read, the type is not known and
-// stays the any type; the build then reports what is wrong.
+// stays the any type; the build then reports what is wrong. A package that
+// could not be read is an error at once when member errors are asked for.
 func (c *Checker) resolveGoType(t *ast.NamedType) types.Type {
 	written := t.Pkg + "." + t.Name
 	if strings.Contains(t.Pkg, ".") {
@@ -1058,6 +1059,17 @@ func (c *Checker) resolveGoType(t *ast.NamedType) types.Type {
 	m, err := c.goPackages.Member(path, t.Name)
 	if err != nil {
 		var me *types.GoMemberError
+		// A caller that asks for member errors is a gate, and does not pass a
+		// type it could not look at (see goMemberMissing).
+		if c.goMemberErrors && errors.Is(err, types.ErrGoUnavailable) {
+			why := strings.TrimPrefix(strings.TrimPrefix(err.Error(), types.ErrGoUnavailable.Error()), ": ")
+			msg := "Go package %q could not be read, so the type %s cannot be checked"
+			if why != "" {
+				msg += ": " + strings.ReplaceAll(why, "%", "%%")
+			}
+			c.addError(t.Token.Pos, msg, path, written)
+			return types.AnyType{}
+		}
 		if errors.As(err, &me) {
 			if len(me.Candidates) > 0 {
 				c.addError(t.Token.Pos, "%s", me)
