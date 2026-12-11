@@ -133,18 +133,20 @@ func (c *Compiler) prepareBuildDir(site *buildSite, paths []string) error {
 // writeSiteGoMod writes the build module's go.mod for site, and records the
 // user's module in the site when the go.mod holds it. It answers that module,
 // or nil.
+//
+// The directory is recorded as soon as the program is known to import the
+// module, before its go.mod is read, so that a go.mod that cannot be read
+// still gets the word on go.work (see withGoWorkNote).
 func (c *Compiler) writeSiteGoMod(site *buildSite, paths []string) (*userModule, error) {
-	um, err := c.writeBuildMod(site.dir, site.srcPath, paths)
-	if um != nil {
-		site.userDir = um.dir
-	}
+	um, userDir, err := c.writeBuildMod(site.dir, site.srcPath, paths)
+	site.userDir = userDir
 	return um, err
 }
 
 // writeGoMod writes the build module's go.mod into dir, for a program in
 // srcPath that imports the Go packages paths.
 func (c *Compiler) writeGoMod(dir, srcPath string, paths []string) error {
-	_, err := c.writeBuildMod(dir, srcPath, paths)
+	_, _, err := c.writeBuildMod(dir, srcPath, paths)
 	return err
 }
 
@@ -152,22 +154,24 @@ func (c *Compiler) writeGoMod(dir, srcPath string, paths []string) error {
 // the Go module its .wsk sits in, that module is added (see userModule), with
 // the user's go.sum beside it, so that go mod tidy does not have to fetch again
 // what the user already has. The user's module is read and never written. It
-// answers the module that was added, or nil.
-func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (*userModule, error) {
+// answers the module that was added, or nil, and the directory of the user's
+// module once the program is known to import it, even when its go.mod then
+// cannot be read or used.
+func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (um *userModule, userDir string, err error) {
 	modRoot := c.findModuleRoot()
 	modContent, err := buildModContent(goVersionFor(modRoot), modRoot)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	var um *userModule
 	// The user's go.mod is read by the Go toolchain only once the program is
 	// known to import the module: its path is taken from the text first.
-	if userDir := findUserModuleDir(srcPath); userDir != "" && len(paths) > 0 {
+	if found := findUserModuleDir(srcPath); found != "" && len(paths) > 0 {
 		// A go.mod that cannot be read is no user module: the build goes on as
 		// it did before, and fails by itself if the import really needed it.
-		if text, err := os.ReadFile(filepath.Join(userDir, "go.mod")); err == nil && importsModule(paths, modulePath(string(text))) {
+		if text, err := os.ReadFile(filepath.Join(found, "go.mod")); err == nil && importsModule(paths, modulePath(string(text))) {
+			userDir = found
 			if um, err = c.readUserModule(dir, userDir); err != nil {
-				return nil, err
+				return nil, userDir, err
 			}
 		}
 	}
@@ -178,19 +182,19 @@ func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (*userModu
 		}
 		add, err := um.goModAddition(skip...)
 		if err != nil {
-			return nil, err
+			return nil, userDir, err
 		}
 		modContent += add
 		if sum, err := os.ReadFile(filepath.Join(um.dir, "go.sum")); err == nil {
 			if err := os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o644); err != nil {
-				return nil, fmt.Errorf("error: Cannot write go.sum: %w", err)
+				return nil, userDir, fmt.Errorf("error: Cannot write go.sum: %w", err)
 			}
 		}
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(modContent), 0o644); err != nil {
-		return nil, fmt.Errorf("error: Cannot write go.mod: %w", err)
+		return nil, userDir, fmt.Errorf("error: Cannot write go.mod: %w", err)
 	}
-	return um, nil
+	return um, userDir, nil
 }
 
 // tidy runs go mod tidy in dir, which also writes go.sum.

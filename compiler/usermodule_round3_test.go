@@ -86,3 +86,38 @@ func TestPackageOutsideTheUsersModuleIsNotLookedUp(t *testing.T) {
 		})
 	}
 }
+
+// [F5] A go.mod of the imported module that cannot be read still gets the word
+// on go.work, since the module was the one the program imports.
+func TestUnreadableGoModOfTheImportedModuleSaysGoWorkIsNotRead(t *testing.T) {
+	offlineGo(t)
+	root := t.TempDir()
+	writeModTree(t, root, map[string]string{
+		"go.work":          "go 1.27\n\nuse ./app\n",
+		"app/go.mod":       "module example.com/app\n\ngo 1.27\n\ngarbage\n",
+		"app/calc/calc.go": "package calc\n\nfunc One() int { return 1 }\n",
+		"app/main.wsk":     "import go \"example.com/app/calc\"\n\nprint(calc.one())\n",
+	})
+	_, err := buildAndRunFile(t, filepath.Join(root, "app", "main.wsk"))
+	if err == nil || !strings.Contains(err.Error(), "go.work is not read") {
+		t.Fatalf("want the note on go.work, got %v", err)
+	}
+}
+
+// [F5] A module the program does not import gets no word on go.work.
+func TestUnrelatedModuleGetsNoGoWorkNote(t *testing.T) {
+	offlineGo(t)
+	root := t.TempDir()
+	writeModTree(t, root, map[string]string{
+		"go.work":        "go 1.27\n\nuse ./other\n",
+		"other/go.mod":   "module example.com/other\n\ngo 1.27\n\ngarbage\n",
+		"other/main.wsk": "import go \"example.com/nowhere/pkg\"\n\nprint(1)\n",
+	})
+	_, err := buildAndRunFile(t, filepath.Join(root, "other", "main.wsk"))
+	if err == nil {
+		t.Fatal("want an error: example.com/nowhere/pkg does not exist")
+	}
+	if strings.Contains(err.Error(), "go.work") {
+		t.Errorf("the module is not imported, yet: %v", err)
+	}
+}
