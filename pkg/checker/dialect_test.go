@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/builtins"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/token"
 )
@@ -119,22 +118,5 @@ func TestFoldIsABuiltinAndReduceIsPointedAtIt(t *testing.T) {
 	_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
 	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "reduce is now fold") {
 		t.Errorf("reduce: errors %v, want a pointer at fold", errs)
-	}
-}
-
-// A name a builtin was once called by is no builtin, and the error says which
-// one to write.
-func TestAFormerBuiltinNameIsPointedAtTheBuiltin(t *testing.T) {
-	for _, name := range builtins.Names() {
-		former := builtins.Shown(name)
-		if former == name {
-			continue
-		}
-		_, stmt := call(former, intLit(1))
-		_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
-		want := "undefined variable " + former + "; use " + name
-		if len(errs) == 0 || !strings.Contains(errs[0].Error(), want) {
-			t.Errorf("%s: errors %v, want %q", former, errs, want)
-		}
 	}
 }

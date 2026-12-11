@@ -14,7 +14,9 @@ Built-in functions are [predeclared](spec.md#predeclared-identifiers): a
 program may bind any of their names again, and the binding hides the builtin
 for the rest of its scope. A builtin has one name, the one it is documented
 under here. Named rather than called, a builtin is a function
-value, and can be passed to `map` or piped into like any other.
+value, and can be passed to `map` or piped into like any other. It prints as
+`<fn map>`, under its own name, and a call with the wrong number of arguments
+says so under that name too.
 
 ### Output and errors
 

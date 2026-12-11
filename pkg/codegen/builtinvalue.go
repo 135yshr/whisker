@@ -60,5 +60,5 @@ func (g *Generator) genBuiltinValue(name string) (string, bool) {
 		body = fmt.Sprintf("%s(%s)", call, strings.Join(args, ", "))
 	}
 	return fmt.Sprintf("rt.BuiltinFunc(%q, %d, func(__a ...rt.Value) rt.Value { return %s })",
-		builtins.Shown(name), arity, body), true
+		name, arity, body), true
 }

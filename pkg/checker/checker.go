@@ -485,9 +485,6 @@ func (c *Checker) spelledHint(name string) string {
 		// write now.
 		return "; use " + now
 	}
-	if now, ok := builtins.Written(name); ok {
-		return "; use " + now
-	}
 	return ""
 }
 
