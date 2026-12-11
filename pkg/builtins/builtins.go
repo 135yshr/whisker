@@ -17,7 +17,7 @@ import (
 	"slices"
 
 	rt "github.com/135yshr/whisker/runtime/rt"
-	meowtest "github.com/135yshr/whisker/runtime/testing"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 // Variadic is the arity of a builtin that takes what it is given and decides
@@ -102,20 +102,20 @@ var table = index(
 	variadic("seed", "rt.Seed", rt.Seed, Impure),
 	// The assertions take a condition (or a pair of values) and an optional
 	// message, so the count is theirs to judge rather than ours.
-	variadic("assert", "rt_testing.Assert", meowtest.Assert, Impure),
-	variadic("assertEq", "rt_testing.AssertEq", meowtest.AssertEq, Impure),
-	variadic("assertNot", "rt_testing.AssertNot", meowtest.AssertNot, Impure),
+	variadic("assert", "rt_testing.Assert", rttesting.Assert, Impure),
+	variadic("assertEq", "rt_testing.AssertEq", rttesting.AssertEq, Impure),
+	variadic("assertNot", "rt_testing.AssertNot", rttesting.AssertNot, Impure),
 	// assertViolates runs a function and passes when it breaks a contract, answering
 	// with the report of the break. It is the one way a program looks at a
 	// defect, which nothing else can catch, so it belongs to tests; it is not
 	// refused elsewhere, the way assert is not.
-	unary("assertViolates", "rt_testing.AssertViolates", meowtest.AssertViolates, Impure),
+	unary("assertViolates", "rt_testing.AssertViolates", rttesting.AssertViolates, Impure),
 	// test and describe make a test as a value, and run nothing: the test
 	// runner runs the ones a test file binds at its top level. Making one is
 	// pure, so a test can be made in the function map is handed. The checker
 	// lets only a Whisker test file call them.
-	binary("test", "rt_testing.NewTest", meowtest.NewTest, Pure),
-	binary("describe", "rt_testing.Describe", meowtest.Describe, Pure),
+	binary("test", "rt_testing.NewTest", rttesting.NewTest, Pure),
+	binary("describe", "rt_testing.Describe", rttesting.Describe, Pure),
 
 	unary("len", "rt.Len", rt.Len, Pure),
 	unary("head", "rt.Head", rt.Head, Pure),

@@ -1,4 +1,4 @@
-package meowtest
+package rttesting
 
 import (
 	"io"

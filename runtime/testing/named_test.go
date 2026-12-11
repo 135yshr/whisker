@@ -1,11 +1,11 @@
-package meowtest_test
+package rttesting_test
 
 import (
 	"strings"
 	"testing"
 
 	"github.com/135yshr/whisker/runtime/rt"
-	meowtest "github.com/135yshr/whisker/runtime/testing"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 func pass() *rt.Func {
@@ -14,16 +14,16 @@ func pass() *rt.Func {
 
 func failWith(msg string) *rt.Func {
 	return rt.NewFunc("body", func(...rt.Value) rt.Value {
-		return meowtest.Assert(rt.NewBool(false), rt.NewString(msg))
+		return rttesting.Assert(rt.NewBool(false), rt.NewString(msg))
 	})
 }
 
 func named(name string, body *rt.Func) rt.Value {
-	return meowtest.NewTest(rt.NewString(name), body)
+	return rttesting.NewTest(rt.NewString(name), body)
 }
 
 func group(name string, tests ...rt.Value) rt.Value {
-	return meowtest.Describe(rt.NewString(name), rt.NewList(tests...))
+	return rttesting.Describe(rt.NewString(name), rt.NewList(tests...))
 }
 
 // lines are the lines RunTests printed, without the color codes Reset leaves
@@ -34,7 +34,7 @@ func lines(out string) []string {
 
 func TestRunTestsRunsTheTestsInOrderAndPassesOverOtherValues(t *testing.T) {
 	out, _ := setup(t)
-	meowtest.RunTests(
+	rttesting.RunTests(
 		named("first", pass()),
 		rt.NewInt(1),
 		group("group", named("inner", pass()), group("deeper", named("leaf", failWith("no")))),
@@ -55,7 +55,7 @@ func TestRunTestsRunsTheTestsInOrderAndPassesOverOtherValues(t *testing.T) {
 // test's name already has is skipped.
 func TestRunTestsNumbersAShownNameThatRepeats(t *testing.T) {
 	out, _ := setup(t)
-	meowtest.RunTests(
+	rttesting.RunTests(
 		named("foo", pass()),
 		named("foo #2", pass()),
 		named("foo", pass()),
@@ -70,7 +70,7 @@ func TestRunTestsNumbersAShownNameThatRepeats(t *testing.T) {
 // A name keeps to one line, and an empty one fails its test.
 func TestRunTestsWritesControlCharactersAndFailsAnEmptyName(t *testing.T) {
 	out, _ := setup(t)
-	meowtest.RunTests(named("a\nb\tc", pass()), named("", pass()), group("", named("x", pass())))
+	rttesting.RunTests(named("a\nb\tc", pass()), named("", pass()), group("", named("x", pass())))
 	want := []string{
 		`  PASS: a\nb\tc`,
 		"  FAIL:  - test name is empty",
@@ -85,14 +85,14 @@ func TestRunTestsWritesControlCharactersAndFailsAnEmptyName(t *testing.T) {
 func TestABodyThatGivesBackAnErrFails(t *testing.T) {
 	out, _ := setup(t)
 	body := rt.NewFunc("body", func(...rt.Value) rt.Value { return rt.Err(rt.NewString("bad")) })
-	meowtest.RunTests(named("t", body))
+	rttesting.RunTests(named("t", body))
 	if got := out.String(); !strings.Contains(got, "FAIL: t - ") || !strings.Contains(got, "bad") {
 		t.Errorf("got %q", got)
 	}
 }
 
 func TestTestNameJoinsItsPieces(t *testing.T) {
-	got := meowtest.TestName(rt.NewString("pin "), rt.NewInt(5), rt.NewString(" of "), rt.NewString("太郎"))
+	got := rttesting.TestName(rt.NewString("pin "), rt.NewInt(5), rt.NewString(" of "), rt.NewString("太郎"))
 	if s := got.(*rt.String).Val; s != "pin 5 of 太郎" {
 		t.Errorf("got %q", s)
 	}
