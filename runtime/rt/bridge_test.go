@@ -766,7 +766,7 @@ func TestWhatIsAllThereRemembersNothing(t *testing.T) {
 		of   rt.Value
 	}{
 		{"a plain string", rt.CallGo("name", func() string { return "tama" })},
-		{"a plain number", rt.CallGo("paws", func() int { return 4 })},
+		{"a plain number", rt.CallGo("legs", func() int { return 4 })},
 		{"a Dict written in Whisker", rt.NewMap(map[string]rt.Value{
 			"host": rt.NewString("example.com"),
 		})},

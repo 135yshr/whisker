@@ -23,7 +23,7 @@ var legacyWords = []string{
 	"vow", "prey", "catwalk", "zoomies", "chew_int", "chew_float", "sheathe",
 	"unsheathe", "shred", "fluff", "scram", "whiff", "snag", "stalk", "knead", "prowl",
 	"nibble", "scent", "tangle", "sift", "haul", "sniffed", "yowl", "hunt", "landing",
-	"tumbled", "landed", "missed", "mystery", "palate", "purr", "clip",
+	"tumbled", "landed", "missed", "mystery", "palate", "purr", "clip", "bolt", "pose", "betray",
 }
 
 // meowWords finds a word on its own, in the plural too: baskets, scrams.
@@ -45,8 +45,13 @@ func embedded(line string) []string {
 	var out []string
 	for _, id := range identifiers.FindAllString(line, -1) {
 		var ps []string
-		for _, chunk := range strings.Split(id, "_") {
+		chunks := strings.Split(id, "_")
+		for i, chunk := range chunks {
 			ps = append(ps, parts.FindAllString(chunk, -1)...)
+			// chew_int is one word that has an underscore in it.
+			if i+1 < len(chunks) && legacyPart.MatchString(chunk+"_"+chunks[i+1]) {
+				out = append(out, chunk+"_"+chunks[i+1])
+			}
 		}
 		if len(ps) < 2 {
 			continue
@@ -79,11 +84,6 @@ var allowedFiles = map[string]string{
 	"runtime/rt/option_wording_test.go":      "checks no old word reaches a message",
 	"pkg/leanexport/skipped_test.go":         "checks no old word reaches a message",
 	"pkg/formatter/retired_return_test.go":   "reads an old source that still has the retired word",
-	// Go values and programs the tests read: the words are data.
-	"runtime/rt/bridge_test.go":           "reads Go values holding the string \"hairball\" and a method called purr",
-	"runtime/rt/struct_test.go":           "a struct with a dog's breed",
-	"pkg/checker/checker_test.go":         "reads a field of a Go value called purr",
-	"pkg/interpreter/interpreter_test.go": "reads a field of a Go value called purr",
 }
 
 // allowedPrefixes are whole directories whose files may say the words.
@@ -99,11 +99,19 @@ var allowedWords = []struct{ dir, word, why string }{
 	{"runtime/rt/", "landed", "a write landed on a copy"},
 	{"docs/functional-redesign.md", "missed", "a missed case"},
 	{"docs/functional-redesign.md", "slink", "SlinkStmt, the AST node of a loop that was removed"},
+	{"docs/functional-redesign.md", "bolt", "BoltStmt, the AST node of a loop that was removed"},
 	{"pkg/dialect/dialect_test.go", "catwalk", "tests the retired catwalk_ prefix"},
 	{"static/js/", "bring", "bring it into view"},
 	{".claude/", "scratch", "a scratch file"},
 	{"docs/spec.md", "bring", "brings in a Go package"},
 	{"static/css/", "clip", "background-clip"},
+	// Go values and programs the tests read: these words are data.
+	{"runtime/rt/bridge_test.go", "hairball", "a Go string that is not read as true"},
+	{"runtime/rt/bridge_test.go", "purr", "a method of a Go value"},
+	{"runtime/rt/bridge_test.go", "nya", "a Go string a program reads"},
+	{"runtime/rt/struct_test.go", "breed", "a dog's breed"},
+	{"pkg/checker/checker_test.go", "purr", "a field of a Go value"},
+	{"pkg/interpreter/interpreter_test.go", "purr", "a field of a Go value"},
 	{"runtime/rt/bridge.go", "hairball", "explains why the string is not read as true"},
 }
 
