@@ -79,13 +79,50 @@ func (c *Compiler) goTargetOf(dir string) goTarget {
 }
 
 // hasOverlay reports whether a GOFLAGS value sets -overlay, with one dash or
-// two, and with or without a value.
+// two, and with or without a value. The fields are split as the go command
+// splits them, so a quoted flag counts too. A value the go command could not
+// split counts as one: whether it holds an overlay is not known.
 func hasOverlay(goflags string) bool {
-	for _, f := range strings.Fields(goflags) {
+	fields, ok := splitQuoted(goflags)
+	if !ok {
+		return true
+	}
+	for _, f := range fields {
 		name, _, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
 		if strings.HasPrefix(f, "-") && name == "overlay" {
 			return true
 		}
 	}
 	return false
+}
+
+// splitQuoted splits s the way the go command splits GOFLAGS: fields are
+// separated by spaces, and a field may be wrapped whole in single or double
+// quotes, with nothing unescaped inside. ok is false for a quote left open.
+func splitQuoted(s string) (fields []string, ok bool) {
+	isSpace := func(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+	for len(s) > 0 {
+		for len(s) > 0 && isSpace(s[0]) {
+			s = s[1:]
+		}
+		if len(s) == 0 {
+			break
+		}
+		if q := s[0]; q == '"' || q == '\'' {
+			end := strings.IndexByte(s[1:], q)
+			if end < 0 {
+				return nil, false
+			}
+			fields = append(fields, s[1:1+end])
+			s = s[2+end:]
+			continue
+		}
+		end := 0
+		for end < len(s) && !isSpace(s[end]) {
+			end++
+		}
+		fields = append(fields, s[:end])
+		s = s[end:]
+	}
+	return fields, true
 }

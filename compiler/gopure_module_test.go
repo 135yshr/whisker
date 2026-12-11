@@ -110,18 +110,28 @@ func TestAnOverlayInGOFLAGSStopsTheReader(t *testing.T) {
 	if err := os.WriteFile(overlay, []byte(spec), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GOFLAGS", "-mod=mod -overlay="+overlay)
-	_, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
-	if err == nil {
-		t.Fatal("should not compile: the function built is not the one on disk")
-	}
-	for _, want := range []string{
-		"function twice is pure, so it cannot call password.double",
-		"-overlay",
+	// go env keeps the quotes GOFLAGS was written with, and the go command
+	// still compiles the overlay, so each spelling has to stop the reader.
+	for _, goflags := range []string{
+		"-mod=mod -overlay=" + overlay,
+		`-mod=mod "-overlay=` + overlay + `"`,
+		`-mod=mod '--overlay=` + overlay + `'`,
 	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("missing %q in:\n%v", want, err)
-		}
+		t.Run(goflags, func(t *testing.T) {
+			t.Setenv("GOFLAGS", goflags)
+			_, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
+			if err == nil {
+				t.Fatal("should not compile: the function built is not the one on disk")
+			}
+			for _, want := range []string{
+				"function twice is pure, so it cannot call password.double",
+				"-overlay",
+			} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("missing %q in:\n%v", want, err)
+				}
+			}
+		})
 	}
 }
 
