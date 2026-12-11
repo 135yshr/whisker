@@ -297,7 +297,7 @@ func (um *userModule) freeBuildModulePath(dir, prefix string) (string, bool) {
 
 var (
 	importPathElement = regexp.MustCompile(`^[A-Za-z0-9_+~][A-Za-z0-9_.+~\-]*$`)
-	windowsShortName  = regexp.MustCompile(`~[0-9]+$`)
+	windowsShortName  = regexp.MustCompile(`~\d+$`)
 )
 
 // importPathElements reports whether each element of the slash-separated rel
