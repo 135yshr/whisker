@@ -1589,8 +1589,8 @@ Three tools use contracts:
 - `whisker export lean <file>` writes each pure function as a Lean 4 definition
   and each `ensures` as a theorem, with its `requires` as hypotheses and `sorry`
   for its proof, to be proved in Lean. A function it cannot translate is left
-  out and named on standard error as `skipped: name (reason)`; the reason spells
-  types as a program writes them, such as `fn(int) int` and `List[int]`.
+  out and named on standard error as `skipped: name (reason)`; the reason names
+  a type in lower case, such as `fn(int) int` and `List[int]`.
 
 #### Verify
 

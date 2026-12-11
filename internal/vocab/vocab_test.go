@@ -23,8 +23,8 @@ var meowWords = regexp.MustCompile(`(?i)\b(` + strings.Join([]string{
 	"vow", "prey", "catwalk", "zoomies", "chew_int", "chew_float", "sheathe",
 	"unsheathe", "shred", "fluff", "scram", "whiff", "snag", "stalk", "knead", "prowl",
 	"nibble", "scent", "tangle", "sift", "haul", "sniffed", "yowl", "hunt", "landing",
-	"tumbled", "landed", "missed", "mystery", "palate",
-}, "|") + `)\b`)
+	"tumbled", "landed", "missed", "mystery", "palate", "purr",
+}, "|") + `)\b|\b(taste|chew)_`)
 
 // allowedFiles may say any of the words, for the reason each one gives.
 var allowedFiles = map[string]string{
@@ -32,11 +32,6 @@ var allowedFiles = map[string]string{
 	"CLAUDE.md":                    "says Meow is maintained apart and is not to be changed",
 	"CHANGELOG.md":                 "is written by the release, and the past is the past",
 	"internal/vocab/vocab_test.go": "lists the words",
-	// A retired prefix still answers with the name to write instead.
-	"pkg/dialect/whisker.go":      "refuses the retired catwalk_ prefix",
-	"pkg/formatter/names.go":      "renames the retired catwalk_ prefix",
-	"pkg/formatter/names_test.go": "tests renaming the retired catwalk_ prefix",
-	"pkg/codegen/codegen.go":      "refuses the retired catwalk_ prefix",
 	// Tests that the old words never reach a user.
 	"internal/cli/check_test.go":             "checks no old word reaches a message",
 	"internal/cli/guard_test.go":             "checks no old word reaches a message",
@@ -51,9 +46,10 @@ var allowedFiles = map[string]string{
 	"pkg/leanexport/skipped_test.go":         "checks no old word reaches a message",
 	"pkg/formatter/retired_return_test.go":   "reads an old source that still has the retired word",
 	// Go values and programs the tests read: the words are data.
-	"runtime/rt/bridge_test.go": "reads Go values holding the string \"hairball\" and a method called purr",
-	"runtime/rt/bridge.go":      "explains why the string \"hairball\" is not read as true",
-	"runtime/rt/struct_test.go": "a struct with a dog's breed",
+	"runtime/rt/bridge_test.go":           "reads Go values holding the string \"hairball\" and a method called purr",
+	"runtime/rt/struct_test.go":           "a struct with a dog's breed",
+	"pkg/checker/checker_test.go":         "reads a field of a Go value called purr",
+	"pkg/interpreter/interpreter_test.go": "reads a field of a Go value called purr",
 }
 
 // allowedPrefixes are whole directories whose files may say the words.
@@ -70,7 +66,7 @@ var allowedWords = []struct{ dir, word, why string }{
 	{"docs/functional-redesign.md", "missed", "a missed case"},
 	{"static/js/", "bring", "bring it into view"},
 	{".claude/", "scratch", "a scratch file"},
-	{".claude/", "meow", "the guardrail's own tests name a path"},
+	{"runtime/rt/bridge.go", "hairball", "explains why the string is not read as true"},
 }
 
 func repoRoot(t *testing.T) string {

@@ -98,7 +98,7 @@ var table = index(
 	variadic("exit", "rt.Exit", rt.Exit, Impure),
 	// seed marks one entry of a fuzz corpus. `whisker test -fuzz` reads the calls
 	// off the AST before a body is generated and everywhere else compiles one
-	// to nil, so nothing here ever counts its arguments.
+	// to (), so nothing here ever counts its arguments.
 	variadic("seed", "rt.Seed", rt.Seed, Impure),
 	// The assertions take a condition (or a pair of values) and an optional
 	// message, so the count is theirs to judge rather than ours.
