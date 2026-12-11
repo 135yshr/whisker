@@ -254,17 +254,32 @@ func (um *userModule) goModAddition(skip ...string) (string, error) {
 // is added to it: a path below the user's, so that the program may import the
 // module's internal packages, as a Go file of the module may. Its last element
 // names no file or directory of the user's module: a package of the user's
-// module at that path would make the build module's own package ambiguous. The
-// first of whisker_build, whisker_build2, whisker_build3, ... that is free is
-// taken.
+// module at that path would make the build module's own package ambiguous. Nor
+// is it a module the user's go.mod names (see namesModuleAt), which the build
+// would then take for itself. The first of whisker_build, whisker_build2,
+// whisker_build3, ... that is free is taken.
 func (um *userModule) buildModulePath() string {
 	name := buildModuleName
 	for i := 2; ; i++ {
-		if _, err := os.Lstat(filepath.Join(um.dir, name)); err != nil {
-			return um.path + "/" + name
+		path := um.path + "/" + name
+		if _, err := os.Lstat(filepath.Join(um.dir, name)); err != nil && !um.namesModuleAt(path) {
+			return path
 		}
 		name = buildModuleName + strconv.Itoa(i)
 	}
+}
+
+// namesModuleAt reports whether the user's go.mod names a module (see
+// namedModules) at path, below it, or, for one longer than the user's own
+// module, above it: a build module there would be that module, or share its
+// packages.
+func (um *userModule) namesModuleAt(path string) bool {
+	for _, m := range um.namedModules() {
+		if m == path || strings.HasPrefix(m, path+"/") || len(m) > len(um.path) && strings.HasPrefix(path, m+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 var (

@@ -5,6 +5,22 @@ import (
 	"testing"
 )
 
+// [R2] The build module takes no path a module of the user's go.mod has, holds,
+// or lies under.
+func TestBuildModulePathAvoidsTheUsersNamedModules(t *testing.T) {
+	app := t.TempDir()
+	um := &userModule{path: "example.com/app", dir: app,
+		requires: []string{"example.com", "example.com/app", "example.com/app/whisker_build"},
+		replaces: []userReplace{
+			{oldPath: "example.com/app/whisker_build2/x", newPath: "../x"},
+			{oldPath: "example.com/app/whisker_build3", newPath: "../y"},
+		},
+	}
+	if got, want := um.buildModulePath(), "example.com/app/whisker_build4"; got != want {
+		t.Errorf("buildModulePath = %s, want %s", got, want)
+	}
+}
+
 // [R1] A path that a longer module of the user's require or replace list
 // covers is left to that module, at a published version or replaced; only a
 // path of the user's module itself is looked for in its directory.
