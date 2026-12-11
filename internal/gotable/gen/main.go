@@ -121,7 +121,7 @@ var readAsText = map[string]bool{"time.Time": true}
 
 // isConvertible says whether an object is a type a program can convert a value
 // to by calling it (time.Duration(5)): a named type that is read as a number,
-// text, a list or a basket. A struct has nothing it is read as, so the table
+// text, a list or a dict. A struct has nothing it is read as, so the table
 // does not hold it, as it holds no other type.
 func isConvertible(path string, obj types.Object) bool {
 	tn, ok := obj.(*types.TypeName)

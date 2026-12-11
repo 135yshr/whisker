@@ -30,7 +30,7 @@
 // rest a list pattern took off one of its parameters: that call is replaced by
 // its own contract too, which is a proof by induction on the length of the
 // list. A dict is an array of the solver's (see dict.go). Anything else (other
-// recursion, floats, the size of a basket) is reported as out of scope, with the
+// recursion, floats, the size of a dict) is reported as out of scope, with the
 // reason, and no script is produced.
 //
 // A counterexample that rests on the contract of a callee may not be a real
@@ -381,7 +381,7 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 	}
 }
 
-// spellType writes t the way Whisker does: Dict[Int] for the shared basket[int],
+// spellType writes t the way Whisker does: Dict[Int] for the shared dict[int],
 // a declared type under its own name.
 func spellType(t types.Type) string {
 	return types.Spell(t, dialect.Whisker.Term)

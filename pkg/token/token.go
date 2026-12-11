@@ -65,26 +65,26 @@ const (
 	// pkg/dialect — meow spells LET `nyan` and Whisker spells it `let`, which
 	// it keeps reserved though a binding there is `:=` (DEFINE).
 	keywordsStart
-	LET     // binding (meow: nyan, whisker: let, reserved only to refuse it)
-	FUNC    // function (meow: meow, whisker: fn)
-	RETURN  // return (meow: bring, whisker: return)
-	IF      // if (meow: sniff, whisker: if)
-	ELSE    // else (meow: scratch, whisker: else)
-	LAMBDA  // lambda (meow: paw; whisker writes fn)
+	LET     // binding (let, reserved only to refuse it)
+	FUNC    // function (fn)
+	RETURN  // return (return)
+	IF      // if (if)
+	ELSE    // else (else)
+	LAMBDA  // lambda
 	PRINT   // print
 	MAP     // map
 	FILTER  // filter
 	REDUCE  // reduce
-	MATCH   // match (meow: peek, whisker: match)
-	FAIL    // raise an error (meow: hiss)
-	IMPORT  // import (meow: nab, whisker: import)
-	EXPORT  // export, reserved (meow: flaunt)
-	TRUE    // true literal (meow: yarn)
-	FALSE   // false literal (meow: hairball)
-	STRUCT  // struct (meow: kitty)
-	ALIAS   // type alias (meow: breed)
-	NEWTYPE // newtype (meow: collar)
-	RETIRED // a word whose construct was removed, kept reserved so the parser can say so (meow: purr, bolt, slink, trill, pose, groom; whisker: for, break, continue)
+	MATCH   // match (match)
+	FAIL    // raise an error
+	IMPORT  // import (import)
+	EXPORT  // export, reserved
+	TRUE    // true literal
+	FALSE   // false literal
+	STRUCT  // struct
+	ALIAS   // type alias
+	NEWTYPE // newtype
+	RETIRED // a word whose construct was removed, kept reserved so the parser can say so (for, break, continue)
 	TYPE    // type declaration (whisker: type)
 
 	// Type keywords
@@ -93,34 +93,34 @@ const (
 	TYPE_UINT   // uint
 	TYPE_STRING // string
 	TYPE_BOOL   // bool
-	TYPE_ERROR  // error value type (meow: furball)
-	TYPE_LIST   // list type (meow: litter)
-	TYPE_MAP    // map type (meow: basket)
+	TYPE_ERROR  // error value type
+	TYPE_LIST   // list type
+	TYPE_MAP    // map type
 	TYPE_UNIT   // unit: the type of what has no value
 
 	// The built-in sum types and their constructors. Only meow reserves a word
 	// for each (hunt, landing, caught, missed, landed, tumbled); Whisker writes
 	// Option, Result, Some, None, Ok and Err as ordinary names. The parser
 	// reads each as the name the sum has in the shared AST.
-	TYPE_OPTION // Option[T] (meow: hunt)
-	TYPE_RESULT // Result[T, E] (meow: landing)
-	SOME        // Some(x) (meow: caught)
-	NONE        // None (meow: missed)
-	OK          // Ok(v) (meow: landed)
-	ERR         // Err(e) (meow: tumbled)
+	TYPE_OPTION // Option[T]
+	TYPE_RESULT // Result[T, E]
+	SOME        // Some(x)
+	NONE        // None
+	OK          // Ok(v)
+	ERR         // Err(e)
 
 	// Function modifiers
 	// EFFECT marks a function, method, lambda or function type as one that may
-	// have side effects (meow: pounce). Whisker reads `effect` as a contextual
+	// have side effects. Whisker reads `effect` as a contextual
 	// word before `fn`, so only meow's lexer makes this token.
 	EFFECT
 
 	// Contract clauses, written between a signature and its body. Whisker
 	// reads requires, ensures and result as contextual words, so only meow's
 	// lexer makes these tokens.
-	REQUIRES // precondition clause (meow: beg, whisker: requires)
-	ENSURES  // postcondition clause (meow: vow, whisker: ensures)
-	RESULT   // the returned value, inside an ensures clause (meow: prey, whisker: result)
+	REQUIRES // precondition clause (requires)
+	ENSURES  // postcondition clause (ensures)
+	RESULT   // the returned value, inside an ensures clause (result)
 	keywordsEnd
 )
 

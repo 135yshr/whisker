@@ -47,8 +47,8 @@ type Generator struct {
 	// tailFn is the top-level function being generated when its body calls
 	// itself in tail position, and nil otherwise; see genTailLoop.
 	tailFn *ast.FuncStmt
-	// variantSum names the sum kitty each variant constructor belongs to.
-	// The variants themselves are in structDefs, as the kitties they build.
+	// variantSum names the sum type each variant constructor belongs to.
+	// The variants themselves are in structDefs, as the structs they build.
 	variantSum map[string]string
 	// goImports holds the imports written as `nab go "path"`, by the name the
 	// program calls them: name → Go import path. They are kept apart from
@@ -1352,7 +1352,7 @@ func (g *Generator) operandKind(expr ast.Expr) (types.Type, bool) {
 // applied boxed and the result unboxed once.
 func (g *Generator) genTypedOperands(e *ast.BinaryExpr) (left, right string, native bool) {
 	// `&&` and `||` take bools. An operand the checker could not type as one
-	// (a value from a basket, say) is left to the boxed operator, which refuses
+	// (a value from a dict, say) is left to the boxed operator, which refuses
 	// at run time whatever is not a bool.
 	if e.Op == token.AND || e.Op == token.OR {
 		for _, operand := range []ast.Expr{e.Left, e.Right} {
@@ -1588,7 +1588,7 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 		return call
 	}
 
-	// Collar constructors
+	// Newtype constructors
 	if _, ok := g.newTypeDefs[ident.Name]; ok {
 		args := make([]string, len(e.Args))
 		for i, a := range e.Args {
@@ -1844,7 +1844,7 @@ func (g *Generator) collectStructDefs(prog *ast.Program) {
 	for _, stmt := range prog.Stmts {
 		if ks, ok := stmt.(*ast.StructStmt); ok {
 			if ks.IsSum() {
-				// A sum kitty has no constructor of its own; each variant is one.
+				// A sum type has no constructor of its own; each variant is one.
 				for _, v := range ks.VariantStmts() {
 					g.structDefs[v.Name] = v
 					g.variantSum[v.Name] = ks.Name
@@ -2316,7 +2316,7 @@ func (g *Generator) genCallMember(objCode, member, argStr string) string {
 	return fmt.Sprintf("meow.CallMember(%s, %q, %s)", objCode, member, argStr)
 }
 
-// genConstruct builds a kitty, or a variant of a sum kitty, from arguments
+// genConstruct builds a struct, or a variant of a sum type, from arguments
 // already generated as meow.Values.
 func (g *Generator) genConstruct(ks *ast.StructStmt, argStr string) string {
 	fieldNames := make([]string, len(ks.Fields))

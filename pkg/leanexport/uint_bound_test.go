@@ -17,7 +17,7 @@ func TestTheBoundOfAKeywordParameterIsQuotedWhole(t *testing.T) {
 	}
 }
 
-// A UInt inside a tuple or a litter is bounded too, or the theorem would be
+// A UInt inside a tuple or a list is bounded too, or the theorem would be
 // about values a uint cannot hold.
 func TestTheBoundReachesIntoTuplesAndLists(t *testing.T) {
 	r := export(t, "fn f(p (UInt, UInt)) UInt\n  ensures result >= 0u\n{\n  0u\n}\n", withTheorems)

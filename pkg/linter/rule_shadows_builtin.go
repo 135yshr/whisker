@@ -8,8 +8,8 @@ import (
 	"github.com/135yshr/whisker/pkg/token"
 )
 
-// ShadowsBuiltinRule reports a name bound over a builtin, or over a kitty or
-// collar constructor the program declares.
+// ShadowsBuiltinRule reports a name bound over a builtin, or over a struct or
+// newtype constructor the program declares.
 //
 // A binding takes the name for as long as it is in scope, wherever the name is
 // written — read, called, or piped into. That is the ordinary rule and it is
@@ -25,7 +25,7 @@ func (r *ShadowsBuiltinRule) Name() string { return "shadows-builtin" }
 
 func (r *ShadowsBuiltinRule) Check(prog *ast.Program, report func(Diagnostic)) {
 	s := &shadowChecker{rule: r.Name(), report: report, declared: map[string]string{}}
-	// A constructor's name is declared by its kitty or collar statement, which
+	// A constructor's name is declared by its struct or newtype statement, which
 	// may be written after the binding that takes it, so they are collected
 	// before anything is reported.
 	for _, stmt := range prog.Stmts {

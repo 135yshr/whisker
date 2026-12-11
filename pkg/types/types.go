@@ -42,7 +42,7 @@ func (BoolType) Equals(t Type) bool { _, ok := Peel(t).(BoolType); return ok }
 // UnitType is the type of what has no value: an if without an else, a call of
 // print, a function declared to return unit. It is a type of its own, so it is
 // not a number nor a string, and a branch that has a value cannot stand where
-// there is none. It is written `unit` (meow: unit).
+// there is none. It is written `unit`.
 type UnitType struct{}
 
 func (UnitType) String() string     { return "unit" }
@@ -81,7 +81,7 @@ func (l ListType) Equals(t Type) bool {
 }
 
 // DecoderType is the type of a decoder: a value that reads a value of unknown
-// type as an Elem. It is written `Decoder[T]` (meow: `palate[T]`), and bare it
+// type as an Elem. It is written `Decoder[T]`, and bare it
 // is a decoder of what is not known.
 type DecoderType struct{ Elem Type }
 
@@ -119,7 +119,7 @@ func (t TupleType) Equals(o Type) bool {
 	return true
 }
 
-// MapType represents a basket: a dictionary keyed by strings.
+// MapType represents a dict: a dictionary keyed by strings.
 //
 // The key type is fixed — a map literal only accepts string keys — so only the
 // value type varies.
@@ -131,7 +131,7 @@ func (m MapType) Equals(t Type) bool {
 	if !ok {
 		return false
 	}
-	// basket[any] matches any basket, as list[any] matches any list.
+	// dict[any] matches any dict, as list[any] matches any list.
 	if IsAny(m.Val) || IsAny(o.Val) {
 		return true
 	}
@@ -149,8 +149,7 @@ type FuncType struct {
 	// Return is the type the function returns; unknown for a lambda that does
 	// not say.
 	Return Type
-	// Effect is set for a function that may have side effects (meow: pounce
-	// paw, whisker: effect fn). Equals does not look at it: whether one
+	// Effect is set for a function that may have side effects (effect fn). Equals does not look at it: whether one
 	// function may stand for another is not symmetric, see EffectFits.
 	Effect bool
 }
@@ -200,7 +199,7 @@ func (f FuncType) Equals(t Type) bool {
 	return gradualEquals(f.Return, o.Return)
 }
 
-// gradualEquals compares two types inside a function type. A breed is the
+// gradualEquals compares two types inside a function type. A alias is the
 // type it names, on either side, so both are unwrapped first: StructType's own
 // Equals does not see through an alias.
 func gradualEquals(a, b Type) bool {
@@ -214,7 +213,7 @@ func gradualEquals(a, b Type) bool {
 	return a.Equals(b)
 }
 
-// StructFieldType represents a field in a kitty type.
+// StructFieldType represents a field in a struct type.
 type StructFieldType struct {
 	Name string
 	Type Type
@@ -224,7 +223,7 @@ type StructFieldType struct {
 type StructType struct {
 	Name   string
 	Fields []StructFieldType
-	// Params are the type parameters of a generic kitty (or of the sum a
+	// Params are the type parameters of a generic struct (or of the sum a
 	// variant belongs to); Args instantiate them. See the package comment.
 	Params []TypeVar
 	Args   []Type
@@ -243,8 +242,8 @@ type VariantType struct {
 	Fields []StructFieldType
 }
 
-// SumType represents a sum kitty: a value that is exactly one of several
-// variants (kitty Option { Some(value), None }). It is nominal, like a kitty.
+// SumType represents a sum type: a value that is exactly one of several
+// variants (type Option struct { Some(value), None }). It is nominal, like a struct.
 type SumType struct {
 	Name     string
 	Variants []VariantType
@@ -285,7 +284,7 @@ func Unwrap(t Type) Type {
 	}
 }
 
-// AliasType represents a type alias (breed). It is transparent: an AliasType
+// AliasType represents a type alias (alias). It is transparent: an AliasType
 // equals its underlying type.
 type AliasType struct {
 	Name       string
@@ -301,7 +300,7 @@ func (a AliasType) Equals(t Type) bool {
 	return Unwrap(a).Equals(Unwrap(t))
 }
 
-// NewType represents a newtype (collar). It is nominal: two NewTypes
+// NewType represents a newtype (newtype). It is nominal: two NewTypes
 // are equal only if they share the same name.
 type NewType struct {
 	Name       string
@@ -330,7 +329,7 @@ func IsNumeric(t Type) bool {
 }
 
 // Spell writes t as String does, except that the words meow spells built-in
-// types with — furball, basket[…], paw(…) — go through spell, so another
+// types with — furball, dict[…], paw(…) — go through spell, so another
 // dialect can name them its own way. A type the program declared keeps its
 // own name, even when that name is one of meow's words.
 func Spell(t Type, spell func(string) string) string {
@@ -364,8 +363,7 @@ func Spell(t Type, spell func(string) string) string {
 	case SumType:
 		name := t.Name
 		if word, ok := strings.CutPrefix(name, "__"); ok {
-			// The predeclared sums are the dialect's own words (meow: hunt,
-			// landing); the spell function leaves a declared one as it is.
+			// The predeclared sums are the dialect's own words (Option, Result); the spell function leaves a declared one as it is.
 			name = spell(word)
 		}
 		return spellWithArgs(name, t.Args, spell)

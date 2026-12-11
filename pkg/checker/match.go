@@ -13,7 +13,7 @@ import (
 //
 // Each arm gets a scope of its own, holding what its pattern binds, so that a
 // name bound by Some(x) is visible in that arm's guard and body and nowhere
-// else. When the arms take apart a sum kitty, the peek must cover every
+// else. When the arms take apart a sum type, the peek must cover every
 // variant of it.
 func (c *Checker) inferMatch(e *ast.MatchExpr) types.Type {
 	if e.Try != nil && e.Try.Exit {
@@ -188,7 +188,7 @@ func (c *Checker) checkConstructorPattern(p *ast.ConstructorPattern, want types.
 	}
 }
 
-// checkVariantOf reports a variant used where a value of another sum kitty is
+// checkVariantOf reports a variant used where a value of another sum type is
 // being matched.
 func (c *Checker) checkVariantOf(name string, pos token.Position, want types.Type) {
 	st, ok := types.Unwrap(want).(types.SumType)
@@ -199,7 +199,7 @@ func (c *Checker) checkVariantOf(name string, pos token.Position, want types.Typ
 	sum, isVariant := c.info.VariantSum[name]
 	switch {
 	case !isVariant:
-		// A kitty or a collar can never be a value of a sum.
+		// A struct or a newtype can never be a value of a sum.
 		c.addError(pos, "%s is not a variant of %s, so this arm can never match", name, st.Name)
 	case sum != st.Name:
 		c.addError(pos, "%s is a variant of %s, not of %s", name, sum, st.Name)
@@ -231,7 +231,7 @@ func (c *Checker) checkConstructorFits(name string, pos token.Position, want typ
 }
 
 // inferSumMember answers a field read off a value known only as a
-// sum kitty. A field that some variant lacks cannot be read safely, so only a
+// sum type. A field that some variant lacks cannot be read safely, so only a
 // field every variant carries is one; peek is how the others are reached.
 func (c *Checker) inferSumMember(e *ast.MemberExpr, st types.SumType) types.Type {
 	var fieldType types.Type
@@ -266,8 +266,8 @@ func (c *Checker) inferSumMember(e *ast.MemberExpr, st types.SumType) types.Type
 // checkExhaustive reports a peek that leaves a value out. Every peek has to
 // cover what it is given, so that an arm is always taken.
 //
-// A sum kitty is covered by naming every variant, a bool by naming yarn and
-// hairball, and anything else (an int, a string, a list, a kitty taken apart,
+// A sum type is covered by naming every variant, a bool by naming yarn and
+// hairball, and anything else (an int, a string, a list, a struct taken apart,
 // a value of no known type) only by an arm that matches whatever it is: a _ or
 // a name. A guard may fail, so an arm that has one covers nothing for certain.
 //
@@ -323,10 +323,10 @@ type constructor struct {
 // a column, and nil when the column's values cannot be listed that way.
 //
 // What the column holds decides it when that is known: a sum is its variants,
-// a bool is yarn and hairball, and a kitty or a collar is its one
+// a bool is yarn and hairball, and a struct or a newtype is its one
 // constructor. Any other known type — an int, a string — has values no list
 // of constructors covers. When the type is unknown, a variant written there
-// stands for every variant of its sum; a kitty, a collar or a bool literal
+// stands for every variant of its sum; a struct, a newtype or a bool literal
 // does not, since a field of unknown type may hold something else entirely.
 func (c *Checker) columnConstructors(rows [][]ast.Pattern, t types.Type) []constructor {
 	switch tt := c.completeType(types.Unwrap(t)).(type) {
@@ -440,7 +440,7 @@ func irrefutable(p ast.Pattern) bool {
 // A column is split by constructor only when some row names one there; one
 // that holds nothing but wildcards and bindings is set aside as a whole. That
 // is what keeps the walk finite for a sum that holds itself, such as
-// kitty Chain { Link(next: Chain), End }: every split consumes a pattern a
+// struct Chain { Link(next: Chain), End }: every split consumes a pattern a
 // row wrote, and there are only so many of those.
 func (c *Checker) uncovered(rows [][]ast.Pattern, cols []types.Type) ([]string, bool) {
 	if len(cols) == 0 {

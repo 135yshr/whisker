@@ -718,7 +718,7 @@ print(x)
 }
 
 // each walks whatever list it is given, whose type the checker may not know:
-// the call of a builtin, or a lookup in a basket.
+// the call of a builtin, or a lookup in a dict.
 func TestEachOverUntypedListExpressions(t *testing.T) {
 	tests := []struct {
 		name string
@@ -860,7 +860,7 @@ func TestAConditionThatIsNotABoolIsADefect(t *testing.T) {
 	}
 }
 
-// keys lists a basket's keys in sorted order, and the value of each is one
+// keys lists a dict's keys in sorted order, and the value of each is one
 // lookup away. Both backends use the same runtime function, so they agree on
 // the order.
 func TestDictKeys(t *testing.T) {
@@ -890,7 +890,7 @@ each(keys(t["outer"]), fn(k) { print(k) })`, "inner\n"},
 	}
 }
 
-// The text, litter and number helpers, so the playground answers as the
+// The text, list and number helpers, so the playground answers as the
 // compiler does.
 func TestTextAndListHelpers(t *testing.T) {
 	tests := []struct {

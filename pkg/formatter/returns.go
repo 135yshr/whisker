@@ -6,7 +6,7 @@ import (
 	"github.com/135yshr/whisker/pkg/token"
 )
 
-// dropReturns removes the `return` (meow: `bring`) that can go without
+// dropReturns removes the `return` that can go without
 // changing what the program does and without writing any code twice. A body is
 // an expression and its last expression is its value, so in a function that
 // declares a result type, and in a lambda whose returns all give a value:

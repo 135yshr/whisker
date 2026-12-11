@@ -114,7 +114,7 @@ func TestCommittedTableIsUpToDate(t *testing.T) {
 }
 
 // A type a program converts to by calling it is held, as its reflect.Type: one
-// that is read as a number, text, a list or a basket, and nothing else.
+// that is read as a number, text, a list or a dict, and nothing else.
 func TestGenerateHoldsTheTypesAProgramConvertsTo(t *testing.T) {
 	src := strings.Join(strings.Fields(generate(t, "time", "strings", "sync")), " ")
 	for _, want := range []string{

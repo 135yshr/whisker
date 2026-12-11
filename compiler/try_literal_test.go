@@ -10,7 +10,7 @@ const tryPrelude = `fn bad() Result[Int, String] {
 }
 `
 
-// x? hands the Err on where it is, even inside a list or a basket; compiled and
+// x? hands the Err on where it is, even inside a list or a dict; compiled and
 // interpreted programs agree (#254).
 func TestQuestionInsideALiteralFailsAtOnce(t *testing.T) {
 	tests := []struct {

@@ -152,7 +152,7 @@ func (c *Checker) applyAlias(t *ast.NamedType, at types.AliasType) types.Type {
 	return at
 }
 
-// instantiateDecl answers a kitty or sum with the types of its fields written
+// instantiateDecl answers a struct or sum with the types of its fields written
 // for its arguments (or, bare, for unknown ones), so that what reads a field
 // sees `int` where the declaration says `T`.
 func instantiateStruct(k types.StructType) types.StructType {
@@ -185,7 +185,7 @@ func instantiateSum(s types.SumType) types.SumType {
 	return s
 }
 
-// variantFields answers the fields of a variant (or kitty) as they are for the
+// variantFields answers the fields of a variant (or struct) as they are for the
 // value being matched or built: `Some(x)` taken from an Option[int] has an int.
 func (c *Checker) variantFields(kt types.StructType, want types.Type) []types.StructFieldType {
 	if len(kt.Params) == 0 {
@@ -239,7 +239,7 @@ func (c *Checker) genericCallee(e *ast.CallExpr) (types.FuncType, bool, bool) {
 	return types.FuncType{}, false, false
 }
 
-// constructorSig is the signature of the constructor of a generic kitty or
+// constructorSig is the signature of the constructor of a generic struct or
 // variant: its fields in, the type instantiated at the parameters out.
 func (c *Checker) constructorSig(kt types.StructType) types.FuncType {
 	ps := make([]types.Type, len(kt.Fields))

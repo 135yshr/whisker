@@ -8,7 +8,7 @@ type TypeExpr interface {
 	typeExprTag()
 }
 
-// BasicType represents a type keyword (int, float, string, bool, furball, litter).
+// BasicType represents a type keyword (int, float, string, bool, furball, list).
 type BasicType struct {
 	Token token.Token
 	Name  string // "int", "float", "string", "bool", "furball", "litter"
@@ -51,7 +51,7 @@ type FuncTypeExpr struct {
 	// Return is the return type, or nil when it is left out.
 	Return TypeExpr
 	// Effect is true for a function type written with the effect marker
-	// (meow: pounce paw(int) int, whisker: effect fn(int) int).
+	// (effect fn(int) Int).
 	Effect bool
 }
 

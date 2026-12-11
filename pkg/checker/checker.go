@@ -40,7 +40,7 @@ type TypeInfo struct {
 	// argument has the type `upper` has.
 	BuiltinRefs map[*ast.Ident]bool
 	// TakenByBinding holds the identifier occurrences, in call position, whose
-	// name a binding has taken over from a builtin or from a kitty or collar
+	// name a binding has taken over from a builtin or from a struct or newtype
 	// constructor.
 	//
 	// A backend cannot work this out from the name: `upper` is the builtin's
@@ -61,10 +61,10 @@ type TypeInfo struct {
 	// instead of growing the stack: a recursion written this way runs in
 	// constant space however deep it goes.
 	TailCalls map[*ast.ReturnStmt]bool
-	// SumTypes holds the sum kitties by name. Each variant of one is also in
-	// StructTypes, under its own name, as the struct kitty it constructs.
+	// SumTypes holds the sum types by name. Each variant of one is also in
+	// StructTypes, under its own name, as the struct it constructs.
 	SumTypes map[string]types.SumType
-	// VariantSum names the sum kitty each variant belongs to.
+	// VariantSum names the sum type each variant belongs to.
 	VariantSum map[string]string
 	// VariantRefs holds the identifier occurrences, in value position, that
 	// reach a variant's constructor: None as a value, or Some handed on as a
@@ -380,11 +380,11 @@ func (c *Checker) reachesBuiltin(name string) bool {
 	return builtins.Known(name) && !c.bound(name) && !c.topLevelNames[name]
 }
 
-// reachesConstructor reports whether a name still reaches the kitty or collar
+// reachesConstructor reports whether a name still reaches the struct or newtype
 // constructor of that name here.
 //
-// A constructor is declared in no scope either — it is registered by its kitty
-// or collar statement — so the same rule a builtin gets applies: anything bound
+// A constructor is declared in no scope either — it is registered by its struct
+// or newtype statement — so the same rule a builtin gets applies: anything bound
 // under the name, at any depth or at the top level, has taken it over.
 func (c *Checker) reachesConstructor(name string) bool {
 	if _, ok := c.info.StructTypes[name]; !ok {
@@ -496,7 +496,7 @@ func (c *Checker) spelledHint(name string) string {
 // fail, try and is_error, meow's gag and is_furball. Each is the name of
 // nothing now, so a program that defines its own is unaffected; the hint is
 // only for the one that did not. Empty for any other name, and for a word
-// that never was a builtin of the dialect (meow never had try).
+// that never was a builtin (try, for one).
 func (c *Checker) removedHint(name string) string {
 	if hint := removedNumericHint(name); hint != "" {
 		return hint
@@ -827,8 +827,8 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		}
 	}
 
-	// Fixup: refresh stale alias/collar references from forward declarations.
-	// When breed A = B was resolved before breed B = int, A's underlying holds
+	// Fixup: refresh stale alias/newtype references from forward declarations.
+	// When alias A = B was resolved before alias B = int, A's underlying holds
 	// a stale copy of B. Replace it with the latest from the map.
 	// Both AliasType and NewType snapshots can become stale, so we check
 	// both wrapper kinds in each entry.
@@ -855,7 +855,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	}
 
 	// Function signatures are recorded only now: a parameter or return type
-	// that names a breed would otherwise capture the placeholder it had in the
+	// that names an alias would otherwise capture the placeholder it had in the
 	// first pass, before its underlying type was resolved, and the alias would
 	// stop being interchangeable with the type it stands for.
 	declaredFuncs := map[string]bool{}
@@ -967,7 +967,7 @@ func (c *Checker) noTypeArgs(t *ast.BasicType) {
 	}
 }
 
-// elementArg resolves the one type argument of litter[T] or basket[T]: the
+// elementArg resolves the one type argument of List[T] or Dict[T]: the
 // type of what it holds. Bare, it holds anything.
 func (c *Checker) elementArg(t *ast.BasicType) types.Type {
 	switch len(t.Args) {
@@ -1124,9 +1124,9 @@ func (c *Checker) resolveGoType(t *ast.NamedType) types.Type {
 	return m.Type
 }
 
-// completeType answers a kitty or collar type with its full definition.
+// completeType answers a struct or newtype type with its full definition.
 //
-// A type written in a signature is resolved in the first pass, when a kitty is
+// A type written in a signature is resolved in the first pass, when a struct is
 // only a name: `meow make() Cat` records a Cat with no fields, because Cat's
 // fields are filled in by the second pass, into the table rather than into the
 // copies already handed out. Reading a member off such a value then said `Cat
@@ -1573,9 +1573,9 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		return c.inferUpdate(e)
 	case *ast.MapLit:
 		for _, k := range e.Keys {
-			// A basket is keyed by string literals. Anything else was accepted
+			// A dict is keyed by string literals. Anything else was accepted
 			// here and then dropped while generating code, so `{1: "a"}` built
-			// an empty basket rather than saying it could not be built.
+			// an empty dict rather than saying it could not be built.
 			if _, ok := k.(*ast.StringLit); !ok {
 				c.addError(e.Token.Pos, "Basket keys must be string literals")
 			}
@@ -1584,7 +1584,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		for _, v := range e.Vals {
 			c.inferValue(v)
 		}
-		// The value type is left open: a basket routinely holds a mixture, as
+		// The value type is left open: a dict routinely holds a mixture, as
 		// an HTTP response does with its status, body and headers.
 		return types.MapType{Val: types.AnyType{}}
 	case *ast.MatchExpr:
@@ -1670,7 +1670,7 @@ func (c *Checker) inferUnary(e *ast.UnaryExpr) types.Type {
 
 // nilFromGo reports whether a comparison is a Go value with () : a nil slice,
 // map or pointer comes back from Go as (), whatever type it has, so a list, a
-// basket or a Go value may be compared with it.
+// dict or a Go value may be compared with it.
 func nilFromGo(a, b types.Type) bool {
 	nilable := func(t types.Type) bool {
 		switch t.(type) {
@@ -1760,7 +1760,7 @@ func (c *Checker) inferBinary(e *ast.BinaryExpr) types.Type {
 		return types.AnyType{}
 
 	case token.EQ, token.NEQ:
-		// Allow comparison between different collar types (runtime handles it)
+		// Allow comparison between different newtype types (runtime handles it)
 		_, leftIsNewType := uleft.(types.NewType)
 		_, rightIsNewType := uright.(types.NewType)
 		if isPointer(uleft) && isPointer(uright) {
@@ -1985,7 +1985,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 				return types.AnyType{}
 			case "head":
 				return types.AnyType{}
-			// These build a litter out of a litter, so say what they actually
+			// These build a list out of a list, so say what they actually
 			// return. The element type is left open because none of them
 			// promises to preserve it — map maps to whatever its lambda returns.
 			case "tail", "append", "map", "filter", "flatMap":
@@ -1996,7 +1996,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			// each runs a function for what it does, and has nothing to give back.
 			case "each", "seed":
 				return types.UnitType{}
-			// fold folds a litter down to a single value of the caller's choosing.
+			// fold folds a list down to a single value of the caller's choosing.
 			case "fold":
 				return types.AnyType{}
 			case "assert", "assertNot":
@@ -2019,7 +2019,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			}
 		}
 
-		// Check collar constructors, when the name still reaches one.
+		// Check newtype constructors, when the name still reaches one.
 		if ct, ok := c.info.NewTypes[ident.Name]; ok && c.reachesConstructor(ident.Name) {
 			if len(args) != 1 {
 				c.addError(e.Token.Pos, "%s expects 1 argument but got %d",
@@ -2037,7 +2037,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			return ct
 		}
 
-		// Check kitty constructors, when the name still reaches one.
+		// Check struct constructors, when the name still reaches one.
 		if kt, ok := c.info.StructTypes[ident.Name]; ok && c.reachesConstructor(ident.Name) {
 			if len(args) != len(kt.Fields) {
 				c.addError(e.Token.Pos, "%s expects %d fields but got %d",

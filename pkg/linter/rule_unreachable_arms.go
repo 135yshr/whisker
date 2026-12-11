@@ -6,7 +6,7 @@ import (
 
 // UnreachableArmRule reports an arm of a peek that no value can reach, because
 // the arms before it already take every value: an unguarded _ , or every
-// variant of a sum kitty, or both bools. A peek has to cover what it is given,
+// variant of a sum type, or both bools. A peek has to cover what it is given,
 // so an arm written after that is dead weight, and often a sign that an arm
 // before it was meant to be narrower.
 //
@@ -209,7 +209,7 @@ func armCovers(arm ast.MatchArm, sumOf map[string]string) string {
 			}
 			return "false"
 		case *ast.Ident:
-			// A name is a variant only when a sum kitty declares it; any other
+			// A name is a variant only when a sum type declares it; any other
 			// is a value to compare with, which takes only that value.
 			if _, ok := sumOf[v.Name]; ok {
 				return v.Name

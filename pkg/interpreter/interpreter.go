@@ -36,8 +36,8 @@ type Interpreter struct {
 	typeInfo   *checker.TypeInfo
 	output     io.Writer
 	structDefs map[string]*ast.StructStmt
-	// variantSum names the sum kitty each variant constructor belongs to;
-	// the variants are in structDefs as the kitties they build.
+	// variantSum names the sum type each variant constructor belongs to;
+	// the variants are in structDefs as the structs they build.
 	variantSum  map[string]string
 	newTypeDefs map[string]*ast.NewTypeStmt
 	funcDefs    map[string]*ast.FuncStmt
@@ -997,11 +997,11 @@ func (interp *Interpreter) evalMemberCall(member *ast.MemberExpr, rawArgs []ast.
 	}
 
 	if k, ok := obj.(*meowrt.Kitty); ok {
-		// _ only goes in a call to Go, and a field of a kitty is not one.
+		// _ only goes in a call to Go, and a field of a struct is not one.
 		if sawOut {
 			panic(meowrt.Defect("Hiss! _ marks a Go out-parameter, so it only goes in a call to a Go function, nya~"))
 		}
-		// Kitty field that is a function
+		// Struct field that is a function
 		field := k.GetField(member.Member)
 		if fn, ok := field.(*meowrt.Func); ok {
 			return meowrt.Call(fn, args...)
@@ -1180,7 +1180,7 @@ func (interp *Interpreter) evalMember(e *ast.MemberExpr, env *Environment) meowr
 	}
 	obj := interp.evalExpr(e.Object, env)
 	// A member read rather than called is the same question in both backends,
-	// so it is the same answer: what a kitty holds, or the method bound to it.
+	// so it is the same answer: what a struct holds, or the method bound to it.
 	return meowrt.GetMember(obj, e.Member)
 }
 
@@ -1228,7 +1228,7 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) meowrt.Va
 	//
 	// A bare name here is resolved the way a name in a call position is, not as
 	// a variable read: a builtin is a builtin whether it is called or piped
-	// into, and so is a kitty or collar constructor. Reading it as a variable
+	// into, and so is a struct or newtype constructor. Reading it as a variable
 	// is what made `nums |=| print` — the form the tutorial teaches throughout —
 	// die with "undefined variable print", because a builtin lives in the call
 	// dispatch and never in the environment.
@@ -1267,12 +1267,12 @@ func (interp *Interpreter) evalCallByName(ident *ast.Ident, args []meowrt.Value,
 			return val
 		}
 
-		// Kitty constructor
+		// Struct constructor
 		if ks, ok := interp.structDefs[name]; ok {
 			return interp.construct(ks, args)
 		}
 
-		// Collar constructor
+		// Newtype constructor
 		if _, ok := interp.newTypeDefs[name]; ok {
 			return meowrt.NewKitty(name, []string{"value"}, args...)
 		}
@@ -1438,7 +1438,7 @@ func (interp *Interpreter) destruct(pat ast.Pattern, v meowrt.Value, env *Enviro
 	}
 }
 
-// construct builds a kitty, or a variant of a sum kitty, from its arguments.
+// construct builds a struct, or a variant of a sum type, from its arguments.
 func (interp *Interpreter) construct(ks *ast.StructStmt, args []meowrt.Value) meowrt.Value {
 	fieldNames := make([]string, len(ks.Fields))
 	for i, f := range ks.Fields {

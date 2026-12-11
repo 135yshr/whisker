@@ -84,7 +84,7 @@ func kindOf(t types.Type, v meow.Value) string {
 		if t.Repr != nil {
 			return kindOf(t.Repr, v)
 		}
-		// A record is read into a basket and anything else is held; nil is ().
+		// A record is read into a dict and anything else is held; nil is ().
 		switch v.(type) {
 		case *meow.Map, *meow.Opaque, *meow.UnitValue:
 		default:

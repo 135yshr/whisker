@@ -5,7 +5,7 @@
 // comparison, `if`, `peek` (a list or a tuple taken apart included), `let`, a
 // tuple binding, and calls of other pure functions. The result is a definition
 // per function, ordered so that each comes after those it calls, with mutually recursive ones in a `mutual` block. A function that
-// uses anything else (baskets, kitties, a parameter with no type) is left out,
+// uses anything else (dicts, structs, a parameter with no type) is left out,
 // with the reason, and so is any function that calls one.
 //
 // The file is a starting point for a proof, not a proof: what Lean checks of it
@@ -870,7 +870,7 @@ func boundNames(stmts []ast.Stmt, into map[string]bool) {
 // below 2^64, or "" when t holds none. A tuple is bounded part by part (a
 // tuple of Lean is a pair nested to the right, so the parts are v.1, v.2.1 and
 // so on), and a litter by `∀ e ∈ v`, where fresh names the bound variable.
-// depth keeps the variables of litters inside litters apart.
+// depth keeps the variables of lists inside lists apart.
 func uintBound(t types.Type, v string, fresh func() string, depth int) string {
 	switch tt := types.Unwrap(t).(type) {
 	case types.UIntType:
@@ -1032,7 +1032,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 	var hyps strings.Builder
 	// A uint is a Nat here, which has no top: the theorem is about the values
 	// a uint can hold, so each uint, wherever it sits in a parameter (in a
-	// tuple, in a litter), is below 2^64.
+	// tuple, in a list), is below 2^64.
 	for _, p := range b.params {
 		bound := uintBound(p.src, name(p.name), func() string {
 			n := "e"

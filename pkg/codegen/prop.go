@@ -28,7 +28,7 @@ func (g *Generator) propTypeName(p ast.Param) (typeName, reason string) {
 	return g.propTypeExpr(p.TypeAnn)
 }
 
-// propTypeExpr names the generator for a type: a scalar by its name, a litter
+// propTypeExpr names the generator for a type: a scalar by its name, a list
 // by "list" (of ints) or "list[T]" with the name of its element's generator.
 func (g *Generator) propTypeExpr(texpr ast.TypeExpr) (typeName, reason string) {
 	if t, ok := texpr.(*ast.BasicType); ok {

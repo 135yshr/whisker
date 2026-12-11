@@ -204,9 +204,9 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 				braces = braces[:n-1]
 			}
 			if closing == braceDict {
-				// Closing a basket literal. It ends the line it sits on, or
+				// Closing a dict literal. It ends the line it sits on, or
 				// takes the indent of its own line where the source spread the
-				// basket out — either way it forces neither shape.
+				// dict out — either way it forces neither shape.
 				if indent > 0 {
 					indent--
 				}
@@ -316,7 +316,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 				indent++
 				afterBrace = true
 			case opensADict(prevMeaningful):
-				// A basket keeps whatever shape it was written in: no newline
+				// A dict keeps whatever shape it was written in: no newline
 				// is forced after the brace, but the indent is there for one
 				// the source put in itself.
 				braces = append(braces, braceDict)
@@ -454,7 +454,7 @@ func isBinaryOp(t token.TokenType) bool {
 	return false
 }
 
-// opensADict reports whether a brace following prev opens a basket literal
+// opensADict reports whether a brace following prev opens a dict literal
 // rather than a block.
 //
 // A block's brace closes a header — `meow f() {`, `sniff (c) {`, `kitty Cat {`

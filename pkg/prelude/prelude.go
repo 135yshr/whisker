@@ -15,7 +15,7 @@
 // program has not declared itself these names, so a program may declare a type
 // or a variant called Option, Some or Result of its own, and the built-in one
 // is untouched. Messages and printed values say the shared word again (see
-// Shared), and a dialect says its own (meow: hunt).
+// Shared), and a dialect says its own.
 package prelude
 
 import (
