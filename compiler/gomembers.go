@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -127,7 +128,29 @@ func (c *Compiler) prepareBuildDir(site *buildSite, paths []string) error {
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(stub.String()), 0o644); err != nil {
 		return fmt.Errorf("error: Cannot write main.go: %w", err)
 	}
-	return c.tidy(dir)
+	if err := c.tidy(dir); err != nil {
+		return err
+	}
+	return c.checkImportsAllowed(dir)
+}
+
+// checkImportsAllowed refuses an import that Go finds but does not let the
+// build module's package make, such as an internal package outside the tree
+// it belongs to, or another program's main package. go mod tidy and reading
+// the types let both through, and only go build would refuse them: go list
+// over the stub, which imports exactly the program's Go packages, finds them
+// for check and verify too.
+func (c *Compiler) checkImportsAllowed(dir string) error {
+	cmd := c.goCommand(dir, "list", "-e", "-f", "{{with .Error}}{{.Err}}{{end}}", ".")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("error: go list failed: %w", err)
+	}
+	if why := strings.TrimSpace(out.String()); why != "" {
+		return fmt.Errorf("error: Go does not allow this program's import: %s", why)
+	}
+	return nil
 }
 
 // writeSiteGoMod writes the build module's go.mod for site, and records the

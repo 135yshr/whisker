@@ -260,7 +260,8 @@ func (um *userModule) goModAddition(skip ...string) (string, error) {
 // whisker_build, whisker_build2, whisker_build3, ... that is free is taken.
 //
 // A directory whose path cannot be written as an import path, or that lies in
-// a module the go.mod names, gives a name at the module's root instead.
+// a module the go.mod names (see providedByNamedModule), gives a name at the
+// module's root instead.
 func (um *userModule) buildModulePath(srcPath string) string {
 	if abs, err := filepath.Abs(srcPath); err == nil {
 		dir := filepath.Dir(abs)
@@ -268,43 +269,40 @@ func (um *userModule) buildModulePath(srcPath string) string {
 			rel = filepath.ToSlash(rel)
 			switch {
 			case rel == ".":
-			case importPathElements(rel):
-				if path, ok := um.freeBuildModulePath(dir, um.path+"/"+rel); ok {
-					return path
-				}
+			case importPathElements(rel) && !um.providedByNamedModule(um.path+"/"+rel):
+				return um.freeBuildModulePath(dir, um.path+"/"+rel)
 			}
 		}
 	}
-	path, _ := um.freeBuildModulePath(um.dir, um.path)
-	return path
+	return um.freeBuildModulePath(um.dir, um.path)
 }
 
 // freeBuildModulePath answers the first name prefix/whisker_build[N] that is
 // free: nothing at whisker_build[N] in dir, and no module of the go.mod there
-// (see namesModuleAt). It gives up, answering the first name and false, after
-// a hundred tries.
-func (um *userModule) freeBuildModulePath(dir, prefix string) (string, bool) {
+// (see namesModuleAt). The directory and the go.mod hold finitely many names,
+// so one is free.
+func (um *userModule) freeBuildModulePath(dir, prefix string) string {
 	name := buildModuleName
-	for i := 2; i <= 100; i++ {
+	for i := 2; ; i++ {
 		path := prefix + "/" + name
 		if _, err := os.Lstat(filepath.Join(dir, name)); err != nil && !um.namesModuleAt(path) {
-			return path, true
+			return path
 		}
 		name = buildModuleName + strconv.Itoa(i)
 	}
-	return prefix + "/" + buildModuleName, false
 }
 
 var (
-	importPathElement = regexp.MustCompile(`^[A-Za-z0-9_+~][A-Za-z0-9_.+~\-]*$`)
+	importPathElement = regexp.MustCompile(`^[A-Za-z0-9_.+~][A-Za-z0-9_.+~\-]*$`)
 	windowsShortName  = regexp.MustCompile(`~\d+$`)
 )
 
 // importPathElements reports whether each element of the slash-separated rel
 // is one Go takes in an import path, with nothing it treats specially: letters,
-// digits and -._~+ only, no leading or trailing dot, no name Windows reserves
-// or that looks like a Windows short name (a tilde and digits at the end), and
-// no vendor or testdata directory.
+// digits and -._~+ only, not "." or "..", no leading dash or trailing dot (a
+// leading dot, as in .hidden, is one Go takes), no name Windows reserves or
+// that looks like a Windows short name (a tilde and digits at the end), and no
+// vendor or testdata directory.
 func importPathElements(rel string) bool {
 	for elem := range strings.SplitSeq(rel, "/") {
 		if !importPathElement.MatchString(elem) || strings.HasSuffix(elem, ".") || elem == "vendor" || elem == "testdata" {
@@ -363,28 +361,59 @@ func requiredVersion(path string) string {
 // module's own that holds a Go file other than a test, and is not inside a
 // nested module (a directory with a go.mod of its own is another module).
 //
+// The packages of the module that those packages import, their tests
+// included, are checked too, and theirs in turn: tidy looks each of them up
+// as well (see packageImports).
+//
 // A path that a longer module named in the user's require or replace
 // directives holds, such as a nested module required and replaced in a
 // monorepo, belongs to that module: it is left to the copied replace
 // directives and to go mod tidy, and not looked for here.
 func (um *userModule) checkPackages(paths []string) error {
+	type wanted struct{ path, by string }
+	queue := make([]wanted, 0, len(paths))
 	for _, p := range paths {
-		if p != um.path && !strings.HasPrefix(p, um.path+"/") || um.providedByNamedModule(p) {
+		queue = append(queue, wanted{path: p})
+	}
+	seen := make(map[string]bool)
+	for len(queue) > 0 {
+		w := queue[0]
+		queue = queue[1:]
+		if seen[w.path] || w.path != um.path && !strings.HasPrefix(w.path, um.path+"/") || um.providedByNamedModule(w.path) {
 			continue
 		}
-		rel := filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(p, um.path), "/"))
-		dir := filepath.Join(um.dir, rel)
-		if r, err := filepath.Rel(um.dir, dir); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("error: the Go package %q is not in the module %s at %s", p, um.path, um.dir)
+		seen[w.path] = true
+		dir, err := um.packageDir(w.path, w.by)
+		if err != nil {
+			return err
 		}
-		if nested := nestedModuleDir(um.dir, dir); nested != "" {
-			return fmt.Errorf("error: the Go package %q is not in the module %s at %s: %s has a go.mod of its own; to import it, require that module in %s, with a replace to its directory", p, um.path, um.dir, nested, filepath.Join(um.dir, "go.mod"))
-		}
-		if !hasPackageFiles(dir) {
-			return fmt.Errorf("error: the Go package %q is not in the module %s at %s: %s holds no Go files", p, um.path, um.dir, dir)
+		for _, imp := range packageImports(dir) {
+			queue = append(queue, wanted{path: imp, by: w.path})
 		}
 	}
 	return nil
+}
+
+// packageDir answers the directory of the package p of the user's module, or
+// an error saying why the module has no such package. by is the package of
+// the module that imports p, or "" for one the program imports.
+func (um *userModule) packageDir(p, by string) (string, error) {
+	what := strconv.Quote(p)
+	if by != "" {
+		what = fmt.Sprintf("%q, which %q imports,", p, by)
+	}
+	rel := filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(p, um.path), "/"))
+	dir := filepath.Join(um.dir, rel)
+	if r, err := filepath.Rel(um.dir, dir); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("error: the Go package %s is not in the module %s at %s", what, um.path, um.dir)
+	}
+	if nested := nestedModuleDir(um.dir, dir); nested != "" {
+		return "", fmt.Errorf("error: the Go package %s is not in the module %s at %s: %s has a go.mod of its own; to import it, require that module in %s, with a replace to its directory", what, um.path, um.dir, nested, filepath.Join(um.dir, "go.mod"))
+	}
+	if !hasPackageFiles(dir) {
+		return "", fmt.Errorf("error: the Go package %s is not in the module %s at %s: %s holds no Go files", what, um.path, um.dir, dir)
+	}
+	return dir, nil
 }
 
 // nestedModuleDir answers the directory from dir up to, but not including,

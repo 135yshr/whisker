@@ -38,7 +38,7 @@ func TestBuildModulePathFollowsTheWskDirectory(t *testing.T) {
 		"cmd/x":     "example.com/app/cmd/x/whisker_build",
 		"cmd/x/w":   "example.com/app/cmd/x/w/whisker_build2",
 		"my dir":    "example.com/app/whisker_build",
-		"a/.hidden": "example.com/app/whisker_build",
+		"a/.hidden": "example.com/app/a/.hidden/whisker_build",
 		"con":       "example.com/app/whisker_build",
 		"Aux.x":     "example.com/app/whisker_build",
 		"trail.":    "example.com/app/whisker_build",

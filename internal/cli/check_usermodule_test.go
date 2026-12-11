@@ -36,3 +36,25 @@ func TestCheckReadsANestedModuleTheUsersGoModProvides(t *testing.T) {
 		})
 	}
 }
+
+// [C1] check refuses an import Go would refuse to build, an internal package
+// outside the tree the .wsk is in, as the build does; the same import from
+// inside that tree passes.
+func TestCheckRefusesAnInternalImportTheBuildRefuses(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	root := t.TempDir()
+	writeGuardFile(t, root, "go.mod", "module example.com/app\n\ngo 1.27\n")
+	writeGuardFile(t, root, "private/internal/calc/calc.go", "package calc\n\nfunc One() int { return 1 }\n")
+	src := "import go \"example.com/app/private/internal/calc\"\n\nprint(calc.one())\n"
+	writeGuardFile(t, root, "main.wsk", src)
+	writeGuardFile(t, root, "private/main.wsk", src)
+	out, errs, code := checkIn(t, filepath.Join(root, "main.wsk"))
+	if code == 0 || !strings.Contains(out+errs, "use of internal package example.com/app/private/internal/calc not allowed") {
+		t.Errorf("from the module's root: code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	out, errs, code = checkIn(t, filepath.Join(root, "private", "main.wsk"))
+	if code != 0 || !strings.Contains(out, "All checks passed") {
+		t.Errorf("from private: code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
