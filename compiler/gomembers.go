@@ -69,24 +69,28 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 		return goEnv{}, err
 	}
 	var src gopkg.Source
-	dir := ""
+	var lister gopkg.Lister
 	switch site {
 	case nil:
-		src = gopkg.Lenient(gopkg.NewSource(gopkg.GoList(""), paths...))
+		// Nothing is built, so the packages are read where the command runs,
+		// in its own environment: a go.work there is read as go list reads it.
+		lister = gopkg.GoList("")
+		src = gopkg.Lenient(gopkg.NewSource(lister, paths...))
 	default:
 		if err := c.prepareBuildDir(site, paths); err != nil {
 			return goEnv{}, site.withGoWorkNote(err)
 		}
 		site.prepared = true
-		dir = site.dir
+		lister = gopkg.GoListEnv(site.dir, c.buildSiteEnv())
 		if c.newGoSource != nil {
-			src = c.newGoSource(dir)
+			src = c.newGoSource(site.dir)
 		} else {
-			src = gopkg.NewSource(gopkg.GoListEnv(dir, c.goCommandEnv()), paths...)
+			src = gopkg.NewSource(lister, paths...)
 		}
 	}
-	// The types are read when a member is asked for, from the same directory.
-	return goEnv{src: src, pkgs: newGoPackages(src, newTypesLoader(gopkg.GoListEnv(dir, c.goCommandEnv())))}, nil
+	// The types are read when a member is asked for, from the same directory
+	// and in the same environment as the names.
+	return goEnv{src: src, pkgs: newGoPackages(src, newTypesLoader(lister))}, nil
 }
 
 // goEnv is what a program's Go imports are read through: the names for the

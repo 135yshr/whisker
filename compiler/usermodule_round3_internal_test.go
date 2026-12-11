@@ -1,7 +1,9 @@
 package compiler
 
 import (
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -28,5 +30,45 @@ func TestGoModUserModuleWrittenAsABlock(t *testing.T) {
 	got := goModFor(t, filepath.Join(app, "main.wsk"), "example.com/app/password")
 	if !strings.Contains(got, "require example.com/app v0.0.0") {
 		t.Errorf("the module was not added:\n%s", got)
+	}
+}
+
+// [F2] Transpiling builds nothing, so it reads the Go packages where it is run,
+// go.work included: the names and the types are read alike, and a wrong
+// argument to a package of a workspace module is still an error.
+func TestTranspileReadsTypesInTheCurrentWorkspace(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed")
+	}
+	t.Setenv("GOPROXY", "off")
+	// go.work refuses -mod=mod.
+	t.Setenv("GOFLAGS", "")
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"go.work":          "go 1.27\n\nuse ./lib\n",
+		"lib/go.mod":       "module example.com/lib\n\ngo 1.27\n",
+		"lib/calc/calc.go": "package calc\n\nfunc Double(n int) int { return n * 2 }\n",
+	})
+	t.Chdir(root)
+	src := "import go \"example.com/lib/calc\"\n\nprint(calc.double(\"x\"))\n"
+	_, err := whiskerCompiler().CompileToGo(src, filepath.Join(t.TempDir(), "main.wsk"))
+	if err == nil {
+		t.Fatal("want an argument type error: the types of calc are readable in the workspace")
+	}
+}
+
+// [F2] GOWORK=off is for the temporary build directory only: with no build
+// site the Go commands run in the environment as it is.
+func TestGoWorkOffOnlyAtABuildSite(t *testing.T) {
+	c := whiskerCompiler()
+	if slices.Contains(c.goCommandEnv(), "GOWORK=off") {
+		t.Errorf("the environment without a build site has GOWORK=off")
+	}
+	if !slices.Contains(c.buildSiteEnv(), "GOWORK=off") {
+		t.Errorf("the build site's environment lacks GOWORK=off")
+	}
+	cmd := c.goCommand(t.TempDir(), "version")
+	if !slices.Contains(cmd.Env, "GOWORK=off") {
+		t.Errorf("a go command in a build directory lacks GOWORK=off")
 	}
 }
