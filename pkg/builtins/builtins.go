@@ -170,34 +170,34 @@ var table = index(
 	// The decoders (see runtime/rt/decoder.go): constants for the four
 	// scalar types, and functions that build, combine and apply them. All are
 	// pure: a decoder only reads what it is applied to.
-	constant("asInt", "rt.TasteInt", rt.TasteInt, Pure),
-	constant("asFloat", "rt.TasteFloat", rt.TasteFloat, Pure),
-	constant("asString", "rt.TasteString", rt.TasteString, Pure),
-	constant("asBool", "rt.TasteBool", rt.TasteBool, Pure),
-	unary("asList", "rt.TasteLitter", rt.TasteLitter, Pure),
-	unary("asDict", "rt.TasteBasket", rt.TasteBasket, Pure),
-	binary("field", "rt.SniffOut", rt.SniffOut, Pure),
-	binary("optionalField", "rt.SniffMaybe", rt.SniffMaybe, Pure),
+	constant("asInt", "rt.DecodeInt", rt.DecodeInt, Pure),
+	constant("asFloat", "rt.DecodeFloat", rt.DecodeFloat, Pure),
+	constant("asString", "rt.DecodeString", rt.DecodeString, Pure),
+	constant("asBool", "rt.DecodeBool", rt.DecodeBool, Pure),
+	unary("asList", "rt.DecodeList", rt.DecodeList, Pure),
+	unary("asDict", "rt.DecodeDict", rt.DecodeDict, Pure),
+	binary("field", "rt.Field", rt.Field, Pure),
+	binary("optionalField", "rt.OptionalField", rt.OptionalField, Pure),
 	binary("decode", "rt.Decode", rt.Decode, Pure),
-	binary("decodeMap", "rt.TasteMap", rt.TasteMap, Pure),
-	binary("decodeAndThen", "rt.TasteThen", rt.TasteThen, Pure),
-	unary("decodeSucceed", "rt.TasteServe", rt.TasteServe, Pure),
-	unary("decodeFail", "rt.TasteSpit", rt.TasteSpit, Pure),
-	unary("decodeOneOf", "rt.TasteAny", rt.TasteAny, Pure),
-	ternary("decodeMap2", "rt.TasteMap2", rt.TasteMap2, Pure),
-	nary("decodeMap3", "rt.TasteMap3", 4, func(a []rt.Value) rt.Value { return rt.TasteMap3(a[0], a[1], a[2], a[3]) }, Pure),
-	nary("decodeMap4", "rt.TasteMap4", 5, func(a []rt.Value) rt.Value { return rt.TasteMap4(a[0], a[1], a[2], a[3], a[4]) }, Pure),
-	nary("decodeMap5", "rt.TasteMap5", 6, func(a []rt.Value) rt.Value {
-		return rt.TasteMap5(a[0], a[1], a[2], a[3], a[4], a[5])
+	binary("decodeMap", "rt.DecodeMap", rt.DecodeMap, Pure),
+	binary("decodeAndThen", "rt.DecodeAndThen", rt.DecodeAndThen, Pure),
+	unary("decodeSucceed", "rt.DecodeSucceed", rt.DecodeSucceed, Pure),
+	unary("decodeFail", "rt.DecodeFail", rt.DecodeFail, Pure),
+	unary("decodeOneOf", "rt.DecodeOneOf", rt.DecodeOneOf, Pure),
+	ternary("decodeMap2", "rt.DecodeMap2", rt.DecodeMap2, Pure),
+	nary("decodeMap3", "rt.DecodeMap3", 4, func(a []rt.Value) rt.Value { return rt.DecodeMap3(a[0], a[1], a[2], a[3]) }, Pure),
+	nary("decodeMap4", "rt.DecodeMap4", 5, func(a []rt.Value) rt.Value { return rt.DecodeMap4(a[0], a[1], a[2], a[3], a[4]) }, Pure),
+	nary("decodeMap5", "rt.DecodeMap5", 6, func(a []rt.Value) rt.Value {
+		return rt.DecodeMap5(a[0], a[1], a[2], a[3], a[4], a[5])
 	}, Pure),
-	nary("decodeMap6", "rt.TasteMap6", 7, func(a []rt.Value) rt.Value {
-		return rt.TasteMap6(a[0], a[1], a[2], a[3], a[4], a[5], a[6])
+	nary("decodeMap6", "rt.DecodeMap6", 7, func(a []rt.Value) rt.Value {
+		return rt.DecodeMap6(a[0], a[1], a[2], a[3], a[4], a[5], a[6])
 	}, Pure),
-	nary("decodeMap7", "rt.TasteMap7", 8, func(a []rt.Value) rt.Value {
-		return rt.TasteMap7(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7])
+	nary("decodeMap7", "rt.DecodeMap7", 8, func(a []rt.Value) rt.Value {
+		return rt.DecodeMap7(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7])
 	}, Pure),
-	nary("decodeMap8", "rt.TasteMap8", 9, func(a []rt.Value) rt.Value {
-		return rt.TasteMap8(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
+	nary("decodeMap8", "rt.DecodeMap8", 9, func(a []rt.Value) rt.Value {
+		return rt.DecodeMap8(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
 	}, Pure),
 
 	ternary("fold", "rt.Fold", rt.Fold, Pure),

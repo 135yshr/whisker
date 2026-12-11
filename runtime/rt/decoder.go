@@ -68,7 +68,7 @@ func expected(path, want string, v Value) string {
 
 // The decoders of the four scalar types.
 var (
-	TasteInt Value = &Decoder{run: func(v Value, path string) (Value, string) {
+	DecodeInt Value = &Decoder{run: func(v Value, path string) (Value, string) {
 		switch x := v.(type) {
 		case *Int:
 			return NewInt(x.Val), ""
@@ -81,7 +81,7 @@ var (
 		}
 		return nil, expected(path, Word("int"), v)
 	}}
-	TasteFloat Value = &Decoder{run: func(v Value, path string) (Value, string) {
+	DecodeFloat Value = &Decoder{run: func(v Value, path string) (Value, string) {
 		switch x := v.(type) {
 		case *Int:
 			return NewFloat(float64(x.Val)), ""
@@ -90,13 +90,13 @@ var (
 		}
 		return nil, expected(path, Word("float"), v)
 	}}
-	TasteString Value = &Decoder{run: func(v Value, path string) (Value, string) {
+	DecodeString Value = &Decoder{run: func(v Value, path string) (Value, string) {
 		if x, ok := v.(*String); ok {
 			return NewString(x.Val), ""
 		}
 		return nil, expected(path, Word("string"), v)
 	}}
-	TasteBool Value = &Decoder{run: func(v Value, path string) (Value, string) {
+	DecodeBool Value = &Decoder{run: func(v Value, path string) (Value, string) {
 		if x, ok := v.(*Bool); ok {
 			return NewBool(x.Val), ""
 		}
@@ -110,8 +110,8 @@ func elemPath(path string, i int) string { return path + "[" + strconv.Itoa(i) +
 // fieldPath is the path to the field of a basket at path.
 func fieldPath(path, name string) string { return path + "." + name }
 
-// TasteLitter (asList) reads a list, each element with d.
-func TasteLitter(d Value) Value {
+// DecodeList (asList) reads a list, each element with d.
+func DecodeList(d Value) Value {
 	elem := asDecoder("asList", d)
 	return &Decoder{run: func(v Value, path string) (Value, string) {
 		l, ok := v.(*List)
@@ -130,9 +130,9 @@ func TasteLitter(d Value) Value {
 	}}
 }
 
-// TasteBasket (asDict) reads a basket, each value with d. The keys are
+// DecodeDict (asDict) reads a basket, each value with d. The keys are
 // visited in sorted order, so the failure reported is the same every run.
-func TasteBasket(d Value) Value {
+func DecodeDict(d Value) Value {
 	elem := asDecoder("asDict", d)
 	return &Decoder{run: func(v Value, path string) (Value, string) {
 		m, ok := v.(*Map)
@@ -160,9 +160,9 @@ func fieldName(builtin string, name Value) string {
 	return s
 }
 
-// SniffOut (field) reads the field of a basket called name, with d. A
+// Field (field) reads the field of a basket called name, with d. A
 // field that is not there is a failure.
-func SniffOut(name, d Value) Value {
+func Field(name, d Value) Value {
 	key := fieldName("field", name)
 	inner := asDecoder("field", d)
 	return &Decoder{run: func(v Value, path string) (Value, string) {
@@ -178,10 +178,10 @@ func SniffOut(name, d Value) Value {
 	}}
 }
 
-// SniffMaybe (optionalField) reads the field of a basket called name, with d, as
+// OptionalField (optionalField) reads the field of a basket called name, with d, as
 // an Option: None when the field is not there or is null, Some of what d read
 // when it is. A field that is there and is not what d wanted is a failure.
-func SniffMaybe(name, d Value) Value {
+func OptionalField(name, d Value) Value {
 	key := fieldName("optionalField", name)
 	inner := asDecoder("optionalField", d)
 	return &Decoder{run: func(v Value, path string) (Value, string) {
@@ -210,7 +210,7 @@ func isNull(v Value) bool {
 	return false
 }
 
-// mapN is TasteMap and TasteMap2..8: every decoder reads the same value, in
+// mapN is DecodeMap and DecodeMap2..8: every decoder reads the same value, in
 // order, and the function is called on what they read. The leftmost failure is
 // the one reported.
 func mapN(builtin string, f Value, ds ...Value) Value {
@@ -231,36 +231,36 @@ func mapN(builtin string, f Value, ds ...Value) Value {
 	}}
 }
 
-// TasteMap (decodeMap) is a decoder that reads with d and gives what f makes of
+// DecodeMap (decodeMap) is a decoder that reads with d and gives what f makes of
 // it.
-func TasteMap(f, d Value) Value { return mapN("decodeMap", f, d) }
+func DecodeMap(f, d Value) Value { return mapN("decodeMap", f, d) }
 
-// TasteMap2 to TasteMap8 (decodeMap2 .. decodeMap8) read the one value with
+// DecodeMap2 to DecodeMap8 (decodeMap2 .. decodeMap8) read the one value with
 // each decoder and give what f makes of everything read, in that order.
-func TasteMap2(f, a, b Value) Value { return mapN("decodeMap2", f, a, b) }
-func TasteMap3(f, a, b, c Value) Value {
+func DecodeMap2(f, a, b Value) Value { return mapN("decodeMap2", f, a, b) }
+func DecodeMap3(f, a, b, c Value) Value {
 	return mapN("decodeMap3", f, a, b, c)
 }
-func TasteMap4(f, a, b, c, d Value) Value {
+func DecodeMap4(f, a, b, c, d Value) Value {
 	return mapN("decodeMap4", f, a, b, c, d)
 }
-func TasteMap5(f, a, b, c, d, e Value) Value {
+func DecodeMap5(f, a, b, c, d, e Value) Value {
 	return mapN("decodeMap5", f, a, b, c, d, e)
 }
-func TasteMap6(f, a, b, c, d, e, g Value) Value {
+func DecodeMap6(f, a, b, c, d, e, g Value) Value {
 	return mapN("decodeMap6", f, a, b, c, d, e, g)
 }
-func TasteMap7(f, a, b, c, d, e, g, h Value) Value {
+func DecodeMap7(f, a, b, c, d, e, g, h Value) Value {
 	return mapN("decodeMap7", f, a, b, c, d, e, g, h)
 }
-func TasteMap8(f, a, b, c, d, e, g, h, i Value) Value {
+func DecodeMap8(f, a, b, c, d, e, g, h, i Value) Value {
 	return mapN("decodeMap8", f, a, b, c, d, e, g, h, i)
 }
 
-// TasteThen (decodeAndThen) reads with d, then reads the same value, at the same
+// DecodeAndThen (decodeAndThen) reads with d, then reads the same value, at the same
 // path, with the decoder f makes of what d read. A function that makes
 // anything else is a defect.
-func TasteThen(f, d Value) Value {
+func DecodeAndThen(f, d Value) Value {
 	first := asDecoder("decodeAndThen", d)
 	return &Decoder{run: func(v Value, path string) (Value, string) {
 		x, msg := first.run(v, path)
@@ -275,14 +275,14 @@ func TasteThen(f, d Value) Value {
 	}}
 }
 
-// TasteServe (decodeSucceed) is a decoder that reads nothing and gives x.
-func TasteServe(x Value) Value {
+// DecodeSucceed (decodeSucceed) is a decoder that reads nothing and gives x.
+func DecodeSucceed(x Value) Value {
 	return &Decoder{run: func(Value, string) (Value, string) { return x, "" }}
 }
 
-// TasteSpit (decodeFail) is a decoder that always fails, with msg and where it
+// DecodeFail (decodeFail) is a decoder that always fails, with msg and where it
 // failed.
-func TasteSpit(msg Value) Value {
+func DecodeFail(msg Value) Value {
 	text, f := TryAsString(msg)
 	if f != nil {
 		Defect("Hiss! %s needs a string for the message, got %s, nya~", "decodeFail", typeNameOf(msg))
@@ -290,9 +290,9 @@ func TasteSpit(msg Value) Value {
 	return &Decoder{run: func(_ Value, path string) (Value, string) { return nil, failure(path, text) }}
 }
 
-// TasteAny (decodeOneOf) reads with the first decoder of the list that can. When
+// DecodeOneOf (decodeOneOf) reads with the first decoder of the list that can. When
 // none can, the failure lists what each said.
-func TasteAny(list Value) Value {
+func DecodeOneOf(list Value) Value {
 	l, f := TryAsList(list)
 	if f != nil {
 		Defect("Hiss! %s needs a %s of decoders, got %s, nya~", "decodeOneOf", Word("litter"), typeNameOf(list))
