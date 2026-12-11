@@ -632,7 +632,11 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		callee, ok := t.e.funcs[id.Name]
 		if !ok || !t.e.info.FuncRefs[id] {
-			return "", "", unsup("it calls %s, which is a builtin or not a function it can see", builtins.Shown(id.Name))
+			name := id.Name
+			if t.e.info.BuiltinRefs[id] {
+				name = builtins.Shown(name)
+			}
+			return "", "", unsup("it calls %s, which is a builtin or not a function it can see", name)
 		}
 		if callee.Effect {
 			return "", "", unsup("it calls %s, which has side effects", id.Name)

@@ -10,7 +10,7 @@ func TestADecoderConstantIsReadAsAGoVariable(t *testing.T) {
 	if !strings.Contains(code, "meow.TasteInt") {
 		t.Errorf("want meow.TasteInt in:\n%s", code)
 	}
-	if strings.Contains(code, `BuiltinFunc("asInt"`) {
+	if strings.Contains(code, "BuiltinFunc(") {
 		t.Errorf("a decoder constant is a value, not a function:\n%s", code)
 	}
 	code = transpile(t, "d := asString\nprint(decode(d, \"x\"))\n")

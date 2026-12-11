@@ -71,3 +71,21 @@ fn id(x Int) Int { x }
 		t.Errorf("exported %v", r.Exported)
 	}
 }
+
+// A call of a builtin is named as the program writes it, and a call of a binding
+// that took a builtin's name over is named by the binding: both say `map`.
+func TestAnUnsupportedCallIsNamedAsWritten(t *testing.T) {
+	cases := map[string]string{
+		"a builtin": "fn f(xs List[Int]) Int {\n  len(map(xs, fn(x) { x }))\n}\n",
+		"a binding": "map := fn(x) { 1 }\nfn f(x Int) Int {\n  map(x)\n}\n",
+	}
+	for name, src := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := export(t, src, leanexport.Options{})
+			got := strings.Join(lines(r), "\n")
+			if !strings.Contains(got, "it calls ") || strings.Contains(got, "lick") {
+				t.Errorf("skipped %q: want the call named as written, never a Meow name", got)
+			}
+		})
+	}
+}
