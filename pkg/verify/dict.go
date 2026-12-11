@@ -106,7 +106,7 @@ func (t *translator) dictLit(e *ast.MapLit, env scope, hint *sort) (val, error) 
 		}
 		if vs == nil {
 			if v.sort.isTuple() || v.sort.isDict() {
-				return val{}, unsup("a value of %s is a tuple or %s, which a dict does not hold yet", ast.ExprString(e), t.basketWord())
+				return val{}, unsup("a value of %s is a tuple or %s, which a dict does not hold yet", ast.ExprString(e), t.dictWord())
 			}
 			vs = &v.sort
 		}
@@ -116,7 +116,7 @@ func (t *translator) dictLit(e *ast.MapLit, env scope, hint *sort) (val, error) 
 		keys, vals = append(keys, kv.term), append(vals, v.term)
 	}
 	if vs == nil {
-		return val{}, unsup("the type of the empty %s is not known here, so it is not supported; write it where its type is given, as a result or an argument", t.basketWord())
+		return val{}, unsup("the type of the empty %s is not known here, so it is not supported; write it where its type is given, as a result or an argument", t.dictWord())
 	}
 	opt := optionSort(*vs)
 	s := sort{dict: &opt}
@@ -168,7 +168,7 @@ func (t *translator) dictGet(e *ast.CallExpr, shown ast.Expr, env scope) (val, e
 		return val{}, err
 	}
 	if !d.sort.isDict() {
-		return val{}, unsup("%s of something that is not %s is not supported", ast.ExprString(e.Fn), t.basketWord())
+		return val{}, unsup("%s of something that is not %s is not supported", ast.ExprString(e.Fn), t.dictWord())
 	}
 	k, err := t.dictKey(e.Args[1], env)
 	if err != nil {

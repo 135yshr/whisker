@@ -112,7 +112,7 @@ func (c *Checker) boundMethod(f *types.GoFunc, recv types.GoType) types.Type {
 
 // bridgeParam is the type a function value is held to for a Go parameter. The
 // bridge takes more than the parameter's own type where a number goes for a
-// float, a basket for a struct, and () for a nil, and a function type cannot
+// float, a dict for a struct, and () for a nil, and a function type cannot
 // say that, so those parameters are left open.
 func bridgeParam(p types.GoParam) types.Type {
 	if p.Nilable {

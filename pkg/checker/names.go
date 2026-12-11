@@ -31,7 +31,7 @@ func (c *Checker) checkWhiskerNames(prog *ast.Program) {
 			c.checkValueName(n.Token.Pos, n.Name, "binding")
 		case *ast.BindPattern:
 			c.checkValueName(n.Token.Pos, n.Name, "binding")
-		case *ast.KittyStmt:
+		case *ast.StructStmt:
 			if n.Prelude {
 				continue
 			}
@@ -104,7 +104,7 @@ func (c *Checker) checkParamNames(params []ast.Param) {
 	}
 }
 
-func (c *Checker) checkFieldNames(pos token.Position, fields []ast.KittyField) {
+func (c *Checker) checkFieldNames(pos token.Position, fields []ast.StructField) {
 	for _, f := range fields {
 		c.checkValueName(pos, f.Name, "field")
 	}

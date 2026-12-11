@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestBreedIsTransparentInFunctionSignatures(t *testing.T) {
+func TestAliasIsTransparentInFunctionSignatures(t *testing.T) {
 	_, errs := check(t, `type Num = Int
 fn dbl(n Num) Num {
   n * 2
@@ -22,7 +22,7 @@ c Num := dbl(a)
 	}
 }
 
-func TestKittyConstructorChecksArgumentTypes(t *testing.T) {
+func TestStructConstructorChecksArgumentTypes(t *testing.T) {
 	_, errs := check(t, `type Point struct { x Int, y Int }
 p := Point("a", 2)
 `)

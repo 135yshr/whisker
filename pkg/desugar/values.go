@@ -31,7 +31,7 @@ func Values(prog *ast.Program) {
 	}
 	var added []ast.Stmt
 	for _, stmt := range prog.Stmts {
-		k, ok := stmt.(*ast.KittyStmt)
+		k, ok := stmt.(*ast.StructStmt)
 		if !ok || k.Prelude || k.ValuesDone || !k.HasValues() || len(k.TypeParams) > 0 {
 			continue
 		}
@@ -63,7 +63,7 @@ func tok(typ token.TokenType, lit string, pos token.Position) token.Token {
 }
 
 // valueType is the type of the values the variants stand for.
-func valueType(k *ast.KittyStmt, pos token.Position) ast.TypeExpr {
+func valueType(k *ast.StructStmt, pos token.Position) ast.TypeExpr {
 	name := "int"
 	if _, ok := k.Variants[0].Value.(*ast.StringLit); ok {
 		name = "string"
@@ -88,7 +88,7 @@ func returning(m *ast.MatchExpr) []ast.Stmt {
 }
 
 // codeFunc is `fn levelCode(l Level) Int { match l { Debug => 0, … } }`.
-func codeFunc(k *ast.KittyStmt) *ast.FuncStmt {
+func codeFunc(k *ast.StructStmt) *ast.FuncStmt {
 	pos := k.Pos()
 	subject := "value"
 	m := &ast.MatchExpr{Token: tok(token.IDENT, "match", pos), Subject: &ast.Ident{Token: tok(token.IDENT, subject, pos), Name: subject}}
@@ -108,7 +108,7 @@ func codeFunc(k *ast.KittyStmt) *ast.FuncStmt {
 }
 
 // fromFunc is `fn levelFrom(code Int) Option[Level] { match code { 0 => Some(Debug), …, _ => None } }`.
-func fromFunc(k *ast.KittyStmt) *ast.FuncStmt {
+func fromFunc(k *ast.StructStmt) *ast.FuncStmt {
 	pos := k.Pos()
 	subject := "value"
 	m := &ast.MatchExpr{Token: tok(token.IDENT, "match", pos), Subject: &ast.Ident{Token: tok(token.IDENT, subject, pos), Name: subject}}

@@ -25,7 +25,7 @@ fn hostOf(u url.URL, n Int) url.URL { u }
 xs List[url.URL] := []
 deep Dict[List[url.URL]] := {}
 `)
-	link := prog.Stmts[1].(*ast.KittyStmt)
+	link := prog.Stmts[1].(*ast.StructStmt)
 	wantQualified(t, "struct field", link.Fields[0].TypeAnn, "url", "URL")
 	f := prog.Stmts[2].(*ast.FuncStmt)
 	wantQualified(t, "parameter", f.Params[0].TypeAnn, "url", "URL")

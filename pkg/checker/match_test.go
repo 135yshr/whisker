@@ -9,7 +9,7 @@ import (
 
 const optionDecl = "type Option struct { Some(value), None }\n"
 
-func TestSumKittyTypes(t *testing.T) {
+func TestSumStructTypes(t *testing.T) {
 	info, errs := check(t, optionDecl+`
 fn wrap(n Int) Option { Some(n) }
 a := wrap(1)
@@ -29,7 +29,7 @@ f := Some
 	if !ok || len(ft.Params) != 1 || ft.Return.String() != "Option" {
 		t.Errorf("f: expected a function of one argument giving Option, got %v", info.VarTypes["f"])
 	}
-	if _, ok := info.KittyTypes["Option"]; ok {
+	if _, ok := info.StructTypes["Option"]; ok {
 		t.Error("a sum type has no constructor of its own")
 	}
 }

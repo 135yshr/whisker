@@ -91,7 +91,7 @@ func mapType(t Type, f func(TypeVar) Type) Type {
 	case SumType:
 		t.Args = mapTypes(t.Args, f)
 		return t
-	case KittyType:
+	case StructType:
 		t.Args = mapTypes(t.Args, f)
 		return t
 	case AliasType:
@@ -215,8 +215,8 @@ func Bind(param, arg Type, vars map[int]bool, m map[int]Type) {
 		if a, ok := arg.(SumType); ok && a.Name == p.Name {
 			bindArgs(p.Args, a.Args, vars, m)
 		}
-	case KittyType:
-		if a, ok := arg.(KittyType); ok && a.Name == p.Name {
+	case StructType:
+		if a, ok := arg.(StructType); ok && a.Name == p.Name {
 			bindArgs(p.Args, a.Args, vars, m)
 		}
 	}

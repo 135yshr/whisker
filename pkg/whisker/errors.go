@@ -26,7 +26,7 @@ func newError(pos token.Position, format string, args ...any) *ParseError {
 }
 
 // RetiredPureMessage is what a dialect's parser says of the pure modifier
-// (meow: trill), which no longer exists: word is how the program spelled it
+// which no longer exists: word is how the program spelled it
 // and marker the dialect's word for the effect marker.
 func RetiredPureMessage(word, marker string) string {
 	return fmt.Sprintf("functions are pure by default; remove %s (mark side effects with %s instead)", word, marker)

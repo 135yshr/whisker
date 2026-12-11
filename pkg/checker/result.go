@@ -355,7 +355,7 @@ func (c *Checker) listOf(e *ast.ListLit, items []types.Type) types.Type {
 	elem := items[0]
 	for _, t := range items[1:] {
 		if !types.IsAny(elem) && !types.IsAny(t) && !elem.Equals(t) {
-			// A litter of mixed things is a litter of anything.
+			// A list of mixed things is a list of anything.
 			elem = types.AnyType{}
 		}
 	}

@@ -194,7 +194,7 @@ func walk(node Node, yield func(Node) bool) bool {
 		// leaf node
 	case *FetchStmt:
 		// leaf node, no children
-	case *KittyStmt:
+	case *StructStmt:
 		// leaf node, no children
 	case *MemberExpr:
 		if !walk(n.Object, yield) {

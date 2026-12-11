@@ -45,7 +45,7 @@ fn catwalk_old() {
 func TestWhiskerExampleFunctionIsAnOutputTest(t *testing.T) {
 	prog := parseWhisker(t, "fn exampleGreeting() {\n  print(\"Hello, Tama!\")\n  // Output:\n  // Hello, Tama!\n}\n")
 	g := codegen.NewTest()
-	g.SetCatwalkOutput(codegen.CatwalkOutput{"exampleGreeting": "Hello, Tama!\n"})
+	g.SetExampleOutput(codegen.ExampleOutput{"exampleGreeting": "Hello, Tama!\n"})
 	code, err := g.GenerateTest(prog)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestWhiskerExampleFunctionIsAnOutputTest(t *testing.T) {
 
 // Whisker keeps no migration period: a catwalk_ function must not be left
 // unrun, and the error says what to rename it to without a word of meow.
-func TestWhiskerCatwalkFunctionIsRefusedWithARename(t *testing.T) {
+func TestWhiskerRetiredOutputPrefixIsRefusedWithARename(t *testing.T) {
 	prog := parseWhisker(t, "fn catwalk_greeting() {\n  print(\"hi\")\n  // Output:\n  // hi\n}\n")
 	g := codegen.NewTest()
 	_, err := g.GenerateTest(prog)
@@ -78,7 +78,7 @@ func TestWhiskerCatwalkFunctionIsRefusedWithARename(t *testing.T) {
 func TestWhiskerExampleWithoutOutputBlockIsAnError(t *testing.T) {
 	prog := parseWhisker(t, "fn exampleSilent() {\n  print(\"hi\")\n}\n")
 	g := codegen.NewTest()
-	g.SetCatwalkOutput(codegen.CatwalkOutput{})
+	g.SetExampleOutput(codegen.ExampleOutput{})
 	_, err := g.GenerateTest(prog)
 	if err == nil {
 		t.Fatal("want an error for an example function with no Output block")
@@ -108,7 +108,7 @@ func TestWhiskerSnakeCaseTestPrefixesAreRefusedWithARename(t *testing.T) {
 	for old, want := range map[string]string{"test_add_one": "testAddOne", "prop_sym": "propSym", "example_hi": "exampleHi"} {
 		prog := parseWhisker(t, "fn "+old+"() {\n  print(\"hi\")\n}\n")
 		g := codegen.NewTest()
-		g.SetCatwalkOutput(codegen.CatwalkOutput{})
+		g.SetExampleOutput(codegen.ExampleOutput{})
 		_, err := g.GenerateTest(prog)
 		if err == nil || !strings.Contains(err.Error(), old) || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want an error naming %s", old, err, want)

@@ -14,7 +14,7 @@ import (
 // Effects.
 //
 // A function, a method or a lambda is either pure or marked as having effects
-// (meow: `pounce meow`, `pounce paw`; whisker: `effect fn`). The marker is part
+// (`effect fn`). The marker is part
 // of a function's type, so that passing a function around does not lose it.
 //
 // The rules:
@@ -384,9 +384,9 @@ func (c *Checker) effectNote(dst, src types.FuncType) string {
 
 // containsPureFunc reports whether t is, or holds anywhere inside it, a
 // function type that has no effects: a list or dict of them, a type argument,
-// a tuple member, a field of a kitty or a variant, or the parameters or result
+// a tuple member, a field of a struct or a variant, or the parameters or result
 // of a function type. Type variables and unknown types hold nothing. seen
-// guards a recursive type: the type arguments of a kitty, a sum or a collar are
+// guards a recursive type: the type arguments of a struct, a sum or a newtype are
 // always looked at (they are finite), but its fields and variants are expanded
 // once per declaration name, not per instantiation, since a generic type can
 // instantiate itself with ever larger arguments (Nest[T] holding
@@ -416,12 +416,12 @@ func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
 				return true
 			}
 		}
-	case types.CollarType:
+	case types.NewType:
 		if !seen["collar "+tt.Name] {
 			seen["collar "+tt.Name] = true
 			return c.containsPureFunc(tt.Underlying, seen)
 		}
-	case types.KittyType:
+	case types.StructType:
 		for _, a := range tt.Args {
 			if c.containsPureFunc(a, seen) {
 				return true
@@ -501,8 +501,8 @@ func (c *Checker) hides(want, got types.Type, depth int) bool {
 			}
 			return w.Return != nil && g.Return != nil && c.hides(w.Return, g.Return, depth+1)
 		}
-	case types.KittyType:
-		if g, ok := c.completeType(got).(types.KittyType); ok && g.Name == w.Name {
+	case types.StructType:
+		if g, ok := c.completeType(got).(types.StructType); ok && g.Name == w.Name {
 			return c.hidesAll(w.Args, g.Args, depth)
 		}
 	case types.SumType:

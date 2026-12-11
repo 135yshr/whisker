@@ -80,7 +80,7 @@ func TestAFunctionWithNoResultTypeGivesUnit(t *testing.T) {
 }
 
 // get answers with an Option.
-func TestGetGivesAnOptionOfTheBasket(t *testing.T) {
+func TestGetGivesAnOptionOfTheDict(t *testing.T) {
 	info, errs := check(t, "m := {\"a\": 1}\no := get(m, \"a\")\nn Int := unwrapOr(o, 0)\n")
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)

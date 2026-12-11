@@ -71,7 +71,7 @@ print(use(fn(f fn(Int) Int) { mapAll(Nums([1]), f) }))`)
 	}
 }
 
-func TestFuncTypesSeeThroughBreeds(t *testing.T) {
+func TestFuncTypesSeeThroughAliases(t *testing.T) {
 	_, errs := check(t, `type Cat struct { age Int }
 type CatId = Cat
 fn use(f fn(Cat) Int) Int { f(Cat(1)) }

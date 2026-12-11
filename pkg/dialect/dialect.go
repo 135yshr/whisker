@@ -57,7 +57,7 @@ type Dialect struct {
 	// tokenNames overrides how a token type is named in an error message.
 	tokenNames map[token.TokenType]string
 	// terms maps a word the checker's messages use — meow's: a keyword such
-	// as bring, a type name such as basket, a construct such as kitty — to
+	// as bring, a type name such as dict, a construct such as struct — to
 	// the dialect's own word for it. A word missing here is the dialect's
 	// word too.
 	terms map[string]string
@@ -230,8 +230,8 @@ func SharedWord(name string) string {
 }
 
 // SpellSum is how the dialect writes a name the AST holds: the internal name
-// of a built-in sum type or constructor in the dialect's own word (meow:
-// caught for __Some), any other name as it is. A nil dialect writes the shared
+// of a built-in sum type or constructor in the dialect's own word
+// (Some for __Some), any other name as it is. A nil dialect writes the shared
 // word.
 func (d *Dialect) SpellSum(name string) string {
 	word := SharedWord(name)

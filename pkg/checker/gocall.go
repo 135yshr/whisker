@@ -113,7 +113,7 @@ func (c *Checker) checkGoCall(e *ast.CallExpr, f *types.GoFunc, name string, rec
 
 // goFits reports whether an argument of type got may be passed where the Go
 // parameter p is. It follows what the bridge accepts when the call runs: a
-// number goes where a float is asked for, a basket where a struct is, text
+// number goes where a float is asked for, a dict where a struct is, text
 // where bytes are, and () where Go has a nil.
 func (c *Checker) goFits(p types.GoParam, got types.Type) bool {
 	if _, unit := types.Unwrap(got).(types.UnitType); unit && p.Nilable {
@@ -147,9 +147,9 @@ func goFitsType(want, got types.Type) bool {
 		if w.Repr != nil {
 			return goFitsType(w.Repr, got)
 		}
-		// A basket stands for a struct, as it does when the program runs.
-		_, isBasket := got.(types.MapType)
-		return isBasket
+		// A dict stands for a struct, as it does when the program runs.
+		_, isDict := got.(types.MapType)
+		return isDict
 	}
 	if g, ok := got.(types.GoType); ok && g.Repr != nil {
 		return goFitsType(want, g.Repr)

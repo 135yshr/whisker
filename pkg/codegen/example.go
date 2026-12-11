@@ -8,14 +8,14 @@ import (
 	"github.com/135yshr/whisker/pkg/token"
 )
 
-// CatwalkOutput maps the names of output-comparing test functions (the example
+// ExampleOutput maps the names of output-comparing test functions (the example
 // functions) to their expected output strings.
-type CatwalkOutput map[string]string
+type ExampleOutput map[string]string
 
 // ExtractOutputs scans a Whisker token stream for example functions and
 // extracts their `// Output:` blocks. The token stream is consumed into a slice
 // so it can be scanned with random access.
-func ExtractOutputs(tokens iter.Seq[token.Token]) CatwalkOutput {
+func ExtractOutputs(tokens iter.Seq[token.Token]) ExampleOutput {
 	prefix, marker := dialect.Whisker.Prefixes.Output, dialect.Whisker.LineComment
 	// Collect tokens into a slice.
 	var toks []token.Token
@@ -23,7 +23,7 @@ func ExtractOutputs(tokens iter.Seq[token.Token]) CatwalkOutput {
 		toks = append(toks, t)
 	}
 
-	result := make(CatwalkOutput)
+	result := make(ExampleOutput)
 
 	for i := 0; i < len(toks)-1; i++ {
 		// Look for FUNC followed by an IDENT that starts with the prefix.

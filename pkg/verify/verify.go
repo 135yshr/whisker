@@ -30,7 +30,7 @@
 // rest a list pattern took off one of its parameters: that call is replaced by
 // its own contract too, which is a proof by induction on the length of the
 // list. A dict is an array of the solver's (see dict.go). Anything else (other
-// recursion, floats, the size of a basket) is reported as out of scope, with the
+// recursion, floats, the size of a dict) is reported as out of scope, with the
 // reason, and no script is produced.
 //
 // A counterexample that rests on the contract of a callee may not be a real
@@ -372,7 +372,7 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 			elems[i] = el
 		}
 		return sort{elems: elems}, ""
-	case types.KittyType, types.SumType:
+	case types.StructType, types.SumType:
 		return r.data(t, path)
 	case types.MapType:
 		return r.dict(t, path)
@@ -381,7 +381,7 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 	}
 }
 
-// spellType writes t the way Whisker does: Dict[Int] for the shared basket[int],
+// spellType writes t the way Whisker does: Dict[Int] for the shared dict[int],
 // a declared type under its own name.
 func spellType(t types.Type) string {
 	return types.Spell(t, dialect.Whisker.Term)
@@ -566,8 +566,8 @@ func (t *translator) term(word string) string {
 	return dialect.Whisker.Term(word)
 }
 
-// basketWord names a dict in a reason: Whisker's Dict.
-func (t *translator) basketWord() string {
+// dictWord names a dict in a reason: Whisker's Dict.
+func (t *translator) dictWord() string {
 	return "a " + t.term("basket")
 }
 
@@ -1801,7 +1801,7 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 	}
 
 	if s.hasDict() && (e.Op == token.EQ || e.Op == token.NEQ) {
-		return val{}, unsup("comparing %s with %s is not supported: a program cannot compare dicts, it is a defect", t.basketWord(), ast.ExprString(e))
+		return val{}, unsup("comparing %s with %s is not supported: a program cannot compare dicts, it is a defect", t.dictWord(), ast.ExprString(e))
 	}
 	switch e.Op {
 	case token.EQ:
@@ -1937,7 +1937,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		case "get":
 			return t.dictGet(e, shown, env)
 		case "keys":
-			return val{}, unsup("%s of %s is not supported: the keys come back in order, a list as long as the dict, and a proof about it needs the size of a dict, which an array does not have", id.Name, t.basketWord())
+			return val{}, unsup("%s of %s is not supported: the keys come back in order, a list as long as the dict, and a proof about it needs the size of a dict, which an array does not have", id.Name, t.dictWord())
 		}
 	}
 	if v, built, err := t.construct(e, id, shown, env, hint); built || err != nil {
@@ -2372,7 +2372,7 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 		return val{}, unsup("the length of a string (%s) is not supported: len counts bytes, and the solver counts characters", ast.ExprString(shown))
 	}
 	if a.sort.isDict() {
-		return val{}, unsup("the length of %s (%s) is not supported: an array has no count of its keys, and a proof about it would be a guess", t.basketWord(), ast.ExprString(shown))
+		return val{}, unsup("the length of %s (%s) is not supported: an array has no count of its keys, and a proof about it would be a guess", t.dictWord(), ast.ExprString(shown))
 	}
 	if !a.sort.isList() {
 		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(shown))

@@ -9,7 +9,7 @@ import (
 
 // extractExamples reads the Output blocks of a Whisker source the way the
 // compiler does.
-func extractExamples(src string) codegen.CatwalkOutput {
+func extractExamples(src string) codegen.ExampleOutput {
 	l := lexer.New(src, "test.wsk")
 	return codegen.ExtractOutputs(l.Tokens())
 }

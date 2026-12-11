@@ -14,7 +14,7 @@
 //     argument, left to right, filling a map from TypeVar ID to type, and
 //     Instantiate applies that map to the result. A variable left unbound
 //     becomes AnyType: inference never fails, it falls back to gradual.
-//   - A generic named type keeps its declaration's Params on KittyType and
+//   - A generic named type keeps its declaration's Params on StructType and
 //     SumType, and an instantiation (`Option[int]`) is the same type with Args.
 //     Equality is nominal on the name and gradual on the arguments, so
 //     `Option[int]` fits `Option[any]` and the bare `Option`, which has none.

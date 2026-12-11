@@ -292,9 +292,9 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 
 	// First pass: extract the Output: expectations of output-comparing tests from comments.
 	c.logger.Debug("extracting test outputs", "file", test.name)
-	catwalkOutputs := codegen.CatwalkOutput{}
+	exampleOutputs := codegen.ExampleOutput{}
 	for _, f := range files {
-		maps.Copy(catwalkOutputs, codegen.ExtractOutputs(c.lexer(f.text, f.name).Tokens()))
+		maps.Copy(exampleOutputs, codegen.ExtractOutputs(c.lexer(f.text, f.name).Tokens()))
 	}
 
 	// Second pass: normal lex + parse.
@@ -337,7 +337,7 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 	}
 	// Always set, even when empty: an output-comparing test function with no Output: block
 	// is an error, and the generator can only tell if it knows the (empty) set.
-	gen.SetCatwalkOutput(catwalkOutputs)
+	gen.SetExampleOutput(exampleOutputs)
 	raw, err := gen.GenerateTest(prog)
 	if err != nil {
 		return "", err
@@ -851,7 +851,7 @@ func modulePath(content string) string {
 }
 
 // dropRepeatedTypeDecls removes from a test file the type declarations
-// (kitty, breed, collar) that its companion already made exactly as
+// (struct, alias, newtype) that its companion already made exactly as
 // written. A test file often restates the types it exercises; a declaration
 // that differs is kept, so the checker reports the clash.
 func dropRepeatedTypeDecls(earlier, stmts []ast.Stmt) []ast.Stmt {
@@ -875,11 +875,11 @@ func dropRepeatedTypeDecls(earlier, stmts []ast.Stmt) []ast.Stmt {
 // that two declarations written in different files can be compared.
 func typeDeclShape(st ast.Stmt) (name, shape string, ok bool) {
 	switch d := st.(type) {
-	case *ast.KittyStmt:
+	case *ast.StructStmt:
 		name = d.Name
-	case *ast.BreedStmt:
+	case *ast.AliasStmt:
 		name = d.Name
-	case *ast.CollarStmt:
+	case *ast.NewTypeStmt:
 		name = d.Name
 	default:
 		return "", "", false

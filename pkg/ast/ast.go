@@ -192,7 +192,7 @@ type LambdaExpr struct {
 	// nothing (unit).
 	Block []Stmt
 	// Effect is true when the lambda was written with the effect marker
-	// (meow: pounce paw, whisker: effect fn). A lambda without it is judged
+	// (effect fn). A lambda without it is judged
 	// from its body when effects are checked.
 	Effect bool
 }
@@ -437,7 +437,7 @@ func (n *WildcardPattern) nodeTag()            {}
 func (n *WildcardPattern) patternTag()         {}
 
 // ConstructorPattern matches a value built by the named constructor — a
-// variant of a sum kitty, a kitty, or a collar — and matches each of its
+// variant of a sum type, a struct, or a newtype — and matches each of its
 // fields against the pattern written in that position (e.g. Some(x),
 // Circle(r), Pair(_, 0)).
 type ConstructorPattern struct {
@@ -727,7 +727,7 @@ func (n *DestructStmt) Pos() token.Position { return n.Token.Pos }
 func (n *DestructStmt) nodeTag()            {}
 func (n *DestructStmt) stmtTag()            {}
 
-// FuncStmt represents a function definition (meow f(x) { ... } or meow f(x int) int { ... }).
+// FuncStmt represents a function definition (fn f(x) { ... } or fn f(x Int) Int { ... }).
 type FuncStmt struct {
 	// Token is the meow keyword token.
 	Token token.Token
@@ -743,14 +743,14 @@ type FuncStmt struct {
 	// Body is the list of statements in the function body.
 	Body []Stmt
 	// Effect is true when the function or method was declared with the effect
-	// marker (meow: pounce meow, whisker: effect fn): it may have side
+	// marker (effect fn): it may have side
 	// effects. Without it the function is pure when effects are checked.
 	Effect bool
 	// Requires holds the preconditions written between the signature and the
-	// body (meow: beg, whisker: requires), in the order they were written.
+	// body (requires), in the order they were written.
 	Requires []Expr
-	// Ensures holds the postconditions (meow: vow, whisker: ensures), in the
-	// order they were written. `result` (meow: prey) names the returned value.
+	// Ensures holds the postconditions (ensures), in the
+	// order they were written. `result` names the returned value.
 	Ensures []Expr
 }
 
@@ -798,22 +798,22 @@ func (n *IfStmt) nodeTag()            {}
 func (n *IfStmt) stmtTag()            {}
 func (n *IfStmt) exprTag()            {}
 
-// KittyField represents a field in a kitty (struct) definition.
-type KittyField struct {
+// StructField represents a field in a struct definition.
+type StructField struct {
 	Name    string
 	TypeAnn TypeExpr
 }
 
-// KittyVariant is one alternative of a sum kitty: a constructor name and the
+// StructVariant is one alternative of a sum type: a constructor name and the
 // fields that alternative carries (none, for a variant like None).
-type KittyVariant struct {
+type StructVariant struct {
 	// Token is the variant name token.
 	Token token.Token
 	// Name is the variant (constructor) name.
 	Name string
 	// Fields is the list of fields this variant carries. A field written
 	// without a type has a nil TypeAnn.
-	Fields []KittyField
+	Fields []StructField
 	// Value is the value the variant stands for, an *IntLit or a *StringLit,
 	// or nil when the sum has none: `type Level struct { Debug = 1, Info }`.
 	// Either every variant of a sum has one or none does; the parser numbers
@@ -824,20 +824,20 @@ type KittyVariant struct {
 	Implicit bool
 }
 
-// KittyStmt represents a kitty definition: a struct (kitty Cat { name: string })
+// StructStmt represents a struct definition: a struct (type Cat struct { name String, age Int })
 // or, when it lists variants instead of fields, a sum type
-// (kitty Option { Some(value), None }).
-type KittyStmt struct {
-	// Token is the kitty keyword token.
+// (type Option struct { Some(value), None }).
+type StructStmt struct {
+	// Token is the type keyword token.
 	Token token.Token
 	// Name is the struct type name.
 	Name string
 	// TypeParams are the type parameters of a generic type, `Option[T]`.
 	TypeParams []TypeParam
-	// Fields is the list of fields. Empty for a sum kitty.
-	Fields []KittyField
-	// Variants is the list of alternatives of a sum kitty, nil for a struct.
-	Variants []KittyVariant
+	// Fields is the list of fields. Empty for a sum type.
+	Fields []StructField
+	// Variants is the list of alternatives of a sum type, nil for a struct.
+	Variants []StructVariant
 	// Prelude is set on the declarations the language predeclares (Option and
 	// Result, see pkg/prelude): the checker puts them before the program, and
 	// no one reads them back from source.
@@ -847,33 +847,33 @@ type KittyStmt struct {
 	ValuesDone bool
 }
 
-// HasValues reports whether the variants of a sum kitty stand for values, so
+// HasValues reports whether the variants of a sum type stand for values, so
 // that it has a code and a from function (see desugar.Values).
-func (n *KittyStmt) HasValues() bool {
+func (n *StructStmt) HasValues() bool {
 	return len(n.Variants) > 0 && n.Variants[0].Value != nil
 }
 
-// IsSum reports whether the kitty is a sum type, one of several variants.
-func (n *KittyStmt) IsSum() bool { return len(n.Variants) > 0 }
+// IsSum reports whether the struct is a sum type, one of several variants.
+func (n *StructStmt) IsSum() bool { return len(n.Variants) > 0 }
 
-// VariantStmts answers each variant of a sum kitty as the struct kitty it
+// VariantStmts answers each variant of a sum type as the struct it
 // builds: its name and its fields. That is all a backend needs to construct
 // one, which is why the variants are kept in that shape.
-func (n *KittyStmt) VariantStmts() []*KittyStmt {
-	out := make([]*KittyStmt, len(n.Variants))
+func (n *StructStmt) VariantStmts() []*StructStmt {
+	out := make([]*StructStmt, len(n.Variants))
 	for i, v := range n.Variants {
-		out[i] = &KittyStmt{Token: v.Token, Name: v.Name, Fields: v.Fields}
+		out[i] = &StructStmt{Token: v.Token, Name: v.Name, Fields: v.Fields}
 	}
 	return out
 }
 
-func (n *KittyStmt) Pos() token.Position { return n.Token.Pos }
-func (n *KittyStmt) nodeTag()            {}
-func (n *KittyStmt) stmtTag()            {}
+func (n *StructStmt) Pos() token.Position { return n.Token.Pos }
+func (n *StructStmt) nodeTag()            {}
+func (n *StructStmt) stmtTag()            {}
 
-// BreedStmt represents a type alias declaration (breed Nickname = string).
-type BreedStmt struct {
-	// Token is the breed keyword token.
+// AliasStmt represents a type alias declaration (type Nickname = String).
+type AliasStmt struct {
+	// Token is the type keyword token.
 	Token token.Token
 	// Name is the alias name.
 	Name string
@@ -883,13 +883,13 @@ type BreedStmt struct {
 	Original TypeExpr
 }
 
-func (n *BreedStmt) Pos() token.Position { return n.Token.Pos }
-func (n *BreedStmt) nodeTag()            {}
-func (n *BreedStmt) stmtTag()            {}
+func (n *AliasStmt) Pos() token.Position { return n.Token.Pos }
+func (n *AliasStmt) nodeTag()            {}
+func (n *AliasStmt) stmtTag()            {}
 
-// CollarStmt represents a newtype declaration (collar UserId = int).
-type CollarStmt struct {
-	// Token is the collar keyword token.
+// NewTypeStmt represents a newtype declaration (type UserId Int).
+type NewTypeStmt struct {
+	// Token is the type keyword token.
 	Token token.Token
 	// Name is the newtype name.
 	Name string
@@ -897,12 +897,12 @@ type CollarStmt struct {
 	Wrapped TypeExpr
 }
 
-func (n *CollarStmt) Pos() token.Position { return n.Token.Pos }
-func (n *CollarStmt) nodeTag()            {}
-func (n *CollarStmt) stmtTag()            {}
+func (n *NewTypeStmt) Pos() token.Position { return n.Token.Pos }
+func (n *NewTypeStmt) nodeTag()            {}
+func (n *NewTypeStmt) stmtTag()            {}
 
 // ResultExpr is the value a function returns, written in one of its ensures
-// clauses (meow: prey, whisker: result). It is a node of its own, and not an
+// clauses (result). It is a node of its own, and not an
 // Ident named result, so that a binding the program calls result is never
 // mistaken for it.
 type ResultExpr struct {
