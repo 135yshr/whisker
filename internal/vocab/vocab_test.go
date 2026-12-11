@@ -23,8 +23,13 @@ var meowWords = regexp.MustCompile(`(?i)\b(` + strings.Join([]string{
 	"vow", "prey", "catwalk", "zoomies", "chew_int", "chew_float", "sheathe",
 	"unsheathe", "shred", "fluff", "scram", "whiff", "snag", "stalk", "knead", "prowl",
 	"nibble", "scent", "tangle", "sift", "haul", "sniffed", "yowl", "hunt", "landing",
-	"tumbled", "landed", "missed", "mystery", "palate", "purr",
-}, "|") + `)\b|\b(taste|chew)_`)
+	"tumbled", "landed", "missed", "mystery", "palate", "purr", "clip",
+}, "|") + `)(s|es)?\b|\b(taste|chew)_`)
+
+// camelWords are the same words inside a Go identifier, where \b sees no
+// boundary: builtinNya, TestReplacesAReturnedPeek. Each is a capitalised word
+// after a lower-case letter, and the next letter does not continue it.
+var camelWords = regexp.MustCompile(`[a-z](Peek|Sniff|Scratch|Nab|Flaunt|Hiss|Paw|Lick|Picky|Bring|Nya|Beg|Vow|Prey|Kitty|Breed|Collar|Litter|Basket|Furball|Pounce|Catnap|Hairball|Yarn|Purr|Clip|Scram)(s|es)?([A-Z0-9_]|\b)`)
 
 // allowedFiles may say any of the words, for the reason each one gives.
 var allowedFiles = map[string]string{
@@ -66,6 +71,8 @@ var allowedWords = []struct{ dir, word, why string }{
 	{"docs/functional-redesign.md", "missed", "a missed case"},
 	{"static/js/", "bring", "bring it into view"},
 	{".claude/", "scratch", "a scratch file"},
+	{"docs/spec.md", "bring", "brings in a Go package"},
+	{"static/css/", "clip", "background-clip"},
 	{"runtime/rt/bridge.go", "hairball", "explains why the string is not read as true"},
 }
 
@@ -97,7 +104,7 @@ func allowed(rel, word string) bool {
 		}
 	}
 	for _, a := range allowedWords {
-		if strings.EqualFold(a.word, word) && (rel == a.dir || strings.HasPrefix(rel, a.dir)) {
+		if strings.HasPrefix(strings.ToLower(word), a.word) && (rel == a.dir || strings.HasPrefix(rel, a.dir)) {
 			return true
 		}
 	}
@@ -127,7 +134,11 @@ func TestNoMeowWordRemains(t *testing.T) {
 			continue
 		}
 		for i, line := range strings.Split(string(data), "\n") {
-			for _, w := range meowWords.FindAllString(line, -1) {
+			words := meowWords.FindAllString(line, -1)
+			for _, w := range camelWords.FindAllString(line, -1) {
+				words = append(words, w[1:]) // without the letter before it
+			}
+			for _, w := range words {
 				if !allowed(rel, w) {
 					t.Errorf("%s:%d: %q is a word of the language Whisker was forked from; say its Whisker word", rel, i+1, w)
 				}

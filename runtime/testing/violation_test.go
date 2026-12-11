@@ -113,7 +113,7 @@ func TestContractPropFalsifiedByABrokenEnsures(t *testing.T) {
 
 // Another function's broken requires clause inside the one being tried is a real defect, not
 // the function refusing its input.
-func TestContractPropDoesNotDropAnotherFunctionsBeg(t *testing.T) {
+func TestContractPropDoesNotDropAnotherFunctionsRequires(t *testing.T) {
 	out, _ := setup(t)
 	t.Setenv(rttesting.EnvPropSeed, "7")
 	rttesting.ContractProp("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {

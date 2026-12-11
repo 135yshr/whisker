@@ -867,7 +867,7 @@ var builtinTable = func() map[string]builtinFn {
 		table[name] = fromTable(b)
 	}
 	table["print"] = func(interp *Interpreter, args []rt.Value) rt.Value {
-		return interp.builtinNya(args)
+		return interp.builtinPrint(args)
 	}
 	table["exit"] = func(_ *Interpreter, args []rt.Value) rt.Value {
 		code, fb := rt.ExitCode(args...)
@@ -1453,7 +1453,7 @@ func (interp *Interpreter) variantValue(name string) (rt.Value, bool) {
 
 // --- Builtin print (output capture) ---
 
-func (interp *Interpreter) builtinNya(args []rt.Value) rt.Value {
+func (interp *Interpreter) builtinPrint(args []rt.Value) rt.Value {
 	parts := make([]string, len(args))
 	for i, v := range args {
 		parts[i] = v.String()

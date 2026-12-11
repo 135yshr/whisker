@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// withFakeExit replaces the exit hook for one test, so a test that scrams does
+// withFakeExit replaces the exit hook for one test, so a test that exits does
 // not take the test binary with it.
 func withFakeExit(t *testing.T) *int {
 	t.Helper()

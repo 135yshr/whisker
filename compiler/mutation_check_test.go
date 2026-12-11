@@ -144,12 +144,12 @@ func TestMutationKillsMutantsInPatternsAndTuples(t *testing.T) {
 
 // A match a function returns is generated as statements, each arm returning on
 // its own; replacing what is returned has to reach it all the same.
-func TestMutationReplacesAReturnedPeek(t *testing.T) {
+func TestMutationReplacesAReturnedMatch(t *testing.T) {
 	out := runMutation(t,
 		"fn sign(x Int) Int {\n  match x {\n    0 => 0,\n    _ => 1\n  }\n}\nfn count(xs List[Int]) Int {\n  match xs {\n    [] => 0,\n    [_, ..rest] => 1 + count(rest)\n  }\n}\nfn last(xs List[Int], d Int) Int {\n  match xs {\n    [] => d,\n    [x, ..rest] => last(rest, x)\n  }\n}\n",
 		"testSign := test(\"test_sign\", fn() {\n  assertEq(sign(0), 0)\n  assertEq(sign(5), 1)\n  assertEq(count([4, 4, 4]), 3)\n  assertEq(last([1, 2, 3], 9), 3)\n  assertEq(last([], 9), 9)\n})\n")
 	if strings.Contains(out, "replace return with nil") || !strings.Contains(out, "Survived: 0") {
-		t.Errorf("want every mutant killed, the returned peeks included:\n%s", out)
+		t.Errorf("want every mutant killed, the returned matches included:\n%s", out)
 	}
 }
 
