@@ -153,7 +153,7 @@ func (v *Violation) KindWord() string {
 // for a broken contract the clause, named with the function and its kind.
 func (v *Violation) Msg() string {
 	if v.Kind == KindDefect {
-		return Say(v.Message)
+		return v.Message
 	}
 	return fmt.Sprintf("contract violated: %s %s %s", v.Function, v.KindWord(), v.Clause)
 }

@@ -83,15 +83,6 @@ var Whisker = &Dialect{
 		"mystery": "Dynamic",
 		// The type of a decoder.
 		"palate": "Decoder",
-		// A word only the runtime uses: how a function value prints.
-		"meow": "fn",
-		// The voice of every message: meow opens one with "Hiss!" and closes
-		// it with "nya~"; Whisker says "error:" and closes with nothing.
-		"Hiss!": "error:",
-		"nya~":  "",
-		// A broken contract is not an error and has a voice of its own: meow
-		// says Yowl!, and Whisker names what happened.
-		"Yowl!": "contract violated:",
 	},
 	tokenNames: map[token.TokenType]string{
 		token.LET:      "let",

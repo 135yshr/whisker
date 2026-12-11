@@ -185,7 +185,7 @@ type Failure struct {
 }
 
 func (e *Failure) Type() string   { return "Failure" }
-func (e *Failure) String() string { return Say(e.Message) }
+func (e *Failure) String() string { return e.Message }
 
 // Msg is the message of e, which is what it prints and what an unhandled one
 // reports.

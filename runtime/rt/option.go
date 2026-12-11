@@ -1,13 +1,15 @@
 package rt
 
+import "strings"
+
 // The Option the language predeclares: Some(value) and None. Generated code
 // and the interpreter build one of a program's own sums by the name of its
 // variant, and these build the predeclared one the same way, so that a builtin
 // such as head can answer with a value a match takes apart.
 
 // The names the predeclared sums live under. They open with two underscores, so
-// that no program can declare one, and read as the shared word (Some) or the
-// dialect's own (caught) wherever they are shown.
+// that no program can declare one, and read without them (Some) wherever they
+// are shown.
 const (
 	internalPrefix = "__"
 	SumOption      = internalPrefix + "Option"
@@ -19,6 +21,16 @@ const (
 )
 
 var sharedWords = map[string]bool{"Option": true, "Result": true, "Some": true, "None": true, "Ok": true, "Err": true}
+
+// displayName is how a type or variant of the given name is written in a
+// message or a printed value: a built-in one without its internal prefix (Some
+// for __Some), any other as the program declared it.
+func displayName(name string) string {
+	if rest, ok := strings.CutPrefix(name, internalPrefix); ok && sharedWords[rest] {
+		return rest
+	}
+	return name
+}
 
 // Some is the Option that holds v.
 func Some(v Value) Value {

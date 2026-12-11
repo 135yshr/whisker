@@ -25,18 +25,8 @@ const (
 type Failure struct {
 	Kind FailKind
 	Msg  string
-	// Said is Msg in the program's voice, for the report; empty means Msg.
-	Said string
 	// Violation is the broken contract, for a FailViolation.
 	Violation *rt.Violation
-}
-
-// said is what the report shows for f.
-func (f *Failure) said() string {
-	if f.Said != "" {
-		return f.Said
-	}
-	return rt.Say(f.Msg)
 }
 
 // Property runs the property on one input. It returns nil when the input

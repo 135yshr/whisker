@@ -128,12 +128,6 @@ func (interp *Interpreter) SetDepthLimit(limit int) {
 	interp.depthLimit = limit
 }
 
-// runtimeWords is the word table the runtime's messages use while this
-// interpreter runs: Whisker's.
-func (interp *Interpreter) runtimeWords() map[string]string {
-	return dialect.Whisker.RuntimeWords()
-}
-
 // SetTypeInfo sets the checker type information (optional).
 func (interp *Interpreter) SetTypeInfo(ti *checker.TypeInfo) {
 	interp.typeInfo = ti
@@ -191,25 +185,22 @@ func (e *ViolationError) Error() string { return e.Violation.Report() }
 // Failure is how a run that ended in an error or a defect is shown to the
 // playground.
 type Failure struct {
-	// Message is what to print, in the program's voice.
+	// Message is what to print.
 	Message string
 	// Defect is set when the run stopped at a broken contract.
 	Defect bool
-	// Heading names a defect, in the dialect's voice, to stand above its report
-	// wherever it is shown; it is empty for an error.
+	// Heading names a defect, to stand above its report wherever it is shown;
+	// it is empty for an error.
 	Heading string
 }
 
-// Describe says how a run's error is shown. An error is put in Whisker's
-// voice as a whole. A defect's report already is: its framing is written in
-// Whisker's words, and its values are the program's own, so it is left as it is
-// — passing it through the voice would rewrite a string value that happens to
-// hold the voice's words.
+// Describe says how a run's error is shown: its message as it is, and for a
+// defect the heading its report stands under.
 func Describe(err error) Failure {
 	if _, defect := errors.AsType[*ViolationError](err); defect {
 		return Failure{Message: err.Error(), Defect: true, Heading: defectHeading()}
 	}
-	return Failure{Message: dialect.Whisker.Say(err.Error())}
+	return Failure{Message: err.Error()}
 }
 
 // defectHeading is the line a defect's report stands under.
@@ -236,9 +227,6 @@ func (interp *Interpreter) Run(prog *ast.Program) {
 	// position left over from the last one must not be reported against this.
 	rt.Here("")
 	interp.goImports = nil
-	// The runtime's word table is the process's too: each run installs its own
-	// interpreter's, so a meow program never speaks the last Whisker one's.
-	rt.UseWords(interp.runtimeWords())
 
 	defer func() {
 		if r := recover(); r != nil {

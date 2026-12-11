@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/token"
-	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // Dialect is one surface language.
@@ -194,23 +193,6 @@ func (d *Dialect) Term(word string) string {
 		return t
 	}
 	return word
-}
-
-// Say is msg in the dialect's voice: the runtime's messages open with "Hiss!"
-// and close with "nya~", and the dialect has its own words for those two.
-func (d *Dialect) Say(msg string) string {
-	return rt.Revoice(msg, d.terms)
-}
-
-// RuntimeWords is the table a program of this dialect hands the runtime
-// (rt.UseWords), so that its messages say the dialect's words for types
-// and for the voice of a message: the dialect's terms. Nil for a dialect
-// with none.
-func (d *Dialect) RuntimeWords() map[string]string {
-	if len(d.terms) == 0 {
-		return nil
-	}
-	return maps.Clone(d.terms)
 }
 
 // SumPrefix opens the internal name of a built-in sum type or constructor: the

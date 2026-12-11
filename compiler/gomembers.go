@@ -39,7 +39,7 @@ type buildSite struct {
 func newBuildSite(pattern string) (*buildSite, error) {
 	dir, err := os.MkdirTemp("", pattern)
 	if err != nil {
-		return nil, fmt.Errorf("Hiss! Cannot create temp dir, nya~: %w", err)
+		return nil, fmt.Errorf("error: Cannot create temp dir: %w", err)
 	}
 	return &buildSite{dir: dir}, nil
 }
@@ -105,7 +105,7 @@ func (c *Compiler) prepareBuildDir(dir string, paths []string) error {
 	}
 	stub.WriteString("\nfunc main() {}\n")
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(stub.String()), 0o644); err != nil {
-		return fmt.Errorf("Hiss! Cannot write main.go, nya~: %w", err)
+		return fmt.Errorf("error: Cannot write main.go: %w", err)
 	}
 	return c.tidy(dir)
 }
@@ -118,7 +118,7 @@ func (c *Compiler) writeGoMod(dir string) error {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(modContent), 0o644); err != nil {
-		return fmt.Errorf("Hiss! Cannot write go.mod, nya~: %w", err)
+		return fmt.Errorf("error: Cannot write go.mod: %w", err)
 	}
 	return nil
 }
@@ -127,7 +127,7 @@ func (c *Compiler) writeGoMod(dir string) error {
 func (c *Compiler) tidy(dir string) error {
 	cmd := c.goCommand(dir, "mod", "tidy")
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("Hiss! go mod tidy failed, nya~: %w", err)
+		return fmt.Errorf("error: go mod tidy failed: %w", err)
 	}
 	return nil
 }
@@ -143,11 +143,8 @@ type buildFile struct {
 func (c *Compiler) finishBuildDir(site *buildSite, files ...buildFile) error {
 	for _, f := range files {
 		if err := os.WriteFile(filepath.Join(site.dir, f.name), []byte(f.text), 0o644); err != nil {
-			return fmt.Errorf("Hiss! Cannot write %s, nya~: %w", f.name, err)
+			return fmt.Errorf("error: Cannot write %s: %w", f.name, err)
 		}
-	}
-	if err := c.writeDialectWords(site.dir); err != nil {
-		return err
 	}
 	if !site.prepared {
 		if err := c.writeGoMod(site.dir); err != nil {

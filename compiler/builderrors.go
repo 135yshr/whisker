@@ -68,7 +68,7 @@ func explainBuildErrors(output, goCode, nyanSource, nyanName string) string {
 		if !ok {
 			continue
 		}
-		lines[i] = fmt.Sprintf("%s:%d:%d: Hiss! %s.%s %s, nya~", nyanName, line, col, pkg, wrote(nyanSource, line, col, pkg), text)
+		lines[i] = fmt.Sprintf("%s:%d:%d: error: %s.%s %s", nyanName, line, col, pkg, wrote(nyanSource, line, col, pkg), text)
 	}
 	return strings.Join(lines, "\n")
 }

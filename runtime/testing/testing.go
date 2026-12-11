@@ -17,7 +17,7 @@ func assertionFailure(msg string) rt.Value {
 	return rt.AssertionFailed(msg)
 }
 
-// panicSaid is a panic that ended a test, in the program's voice. A broken
+// panicSaid is what a panic that ended a test says. A broken
 // contract is a defect and fails the test as one — with its report, whose values
 // sit on lines of their own under the test's — and the run goes on to the next
 // test, as it does for any other failure.
@@ -25,7 +25,7 @@ func panicSaid(r any) string {
 	if v, ok := rt.AsViolation(r); ok {
 		return strings.ReplaceAll(v.Report(), "\n", "\n    ")
 	}
-	return rt.SayPanic(r)
+	return rt.PanicReport(r)
 }
 
 type testResult struct {
@@ -277,7 +277,7 @@ func Example(args ...rt.Value) rt.Value {
 				} else if _, ok := rt.AsViolation(rec); ok {
 					msg = panicSaid(rec)
 				} else {
-					msg = "panic: " + rt.SayPanic(rec)
+					msg = "panic: " + rt.PanicReport(rec)
 				}
 			}
 		}()
@@ -332,9 +332,9 @@ func Report(args ...rt.Value) rt.Value {
 		skips = fmt.Sprintf(" (%d skipped)", skipped)
 	}
 	if failed == 0 {
-		fmt.Fprintln(output, paint(ansiGreen, rt.Say(fmt.Sprintf("All %d tests passed%s!", passed, skips))))
+		fmt.Fprintln(output, paint(ansiGreen, fmt.Sprintf("All %d tests passed%s!", passed, skips)))
 	} else {
-		fmt.Fprintln(output, paint(ansiRed, rt.Say(fmt.Sprintf("%d passed, %d failed%s", passed, failed, skips))))
+		fmt.Fprintln(output, paint(ansiRed, fmt.Sprintf("%d passed, %d failed%s", passed, failed, skips)))
 	}
 
 	if failed > 0 {

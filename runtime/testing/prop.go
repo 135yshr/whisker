@@ -30,14 +30,14 @@ func PropConfig() (seed uint64, count int, err error) {
 	if s := os.Getenv(EnvPropCount); s != "" {
 		n, perr := strconv.Atoi(s)
 		if perr != nil || n < 1 {
-			return 0, 0, fmt.Errorf(rt.Say("error: the number of cases must be 1 or more, got %q"), s)
+			return 0, 0, fmt.Errorf("error: the number of cases must be 1 or more, got %q", s)
 		}
 		count = n
 	}
 	if s := os.Getenv(EnvPropSeed); s != "" {
 		n, perr := strconv.ParseUint(s, 10, 64)
 		if perr != nil {
-			return 0, 0, fmt.Errorf(rt.Say("error: the seed must be a non-negative whole number, got %q"), s)
+			return 0, 0, fmt.Errorf("error: the seed must be a non-negative whole number, got %q", s)
 		}
 		return n, count, nil
 	}
@@ -100,7 +100,7 @@ func runProp(name string, names, typeNames []string, examples [][]rt.Value, fn f
 	for i, tn := range typeNames {
 		g, ok := GenFor(tn)
 		if !ok {
-			return recordProp(name, false, fmt.Sprintf(rt.Say("error: cannot generate a value of type %s"), tn))
+			return recordProp(name, false, fmt.Sprintf("error: cannot generate a value of type %s", tn))
 		}
 		gens[i] = g
 	}
@@ -124,7 +124,7 @@ func runProp(name string, names, typeNames []string, examples [][]rt.Value, fn f
 		}
 		fmt.Fprintf(&b, "\n    %s", formatArgs(names, small))
 		if sf != nil && sf.Msg != "" {
-			fmt.Fprintf(&b, "\n    %s", indentLines(sf.said(), "    "))
+			fmt.Fprintf(&b, "\n    %s", indentLines(sf.Msg, "    "))
 		}
 		if formatArgs(names, small) != formatArgs(names, args) {
 			fmt.Fprintf(&b, "\n    original: %s", formatArgs(names, args))
@@ -182,16 +182,6 @@ func runContract(name, fnName string, gens []Gen, fn func(args ...rt.Value) rt.V
 	return recordProp(name, true, fmt.Sprintf("(%d cases)", valid))
 }
 
-// panicMessage is what a panic says, in meow's own words: a Failure's message
-// as it was raised, not as the program's dialect prints it, since a failure is
-// told apart by its words (isPrecondition) and voiced only when it is printed.
-func panicMessage(r any) string {
-	if f, ok := r.(*rt.Failure); ok {
-		return f.Msg()
-	}
-	return fmt.Sprint(r)
-}
-
 // indentLines puts indent at the start of every line of s but the first, which
 // the caller has already placed: a report that spans lines, a broken contract's
 // values, stays under the line it belongs to.
@@ -206,19 +196,18 @@ func callProp(fn func(args ...rt.Value) rt.Value, args []rt.Value) (fail *Failur
 	defer func() {
 		if r := recover(); r != nil {
 			if v, ok := rt.AsViolation(r); ok {
-				fail = &Failure{Kind: FailViolation, Msg: v.Report(), Said: v.Report(), Violation: v}
+				fail = &Failure{Kind: FailViolation, Msg: v.Report(), Violation: v}
 				return
 			}
 			if af, ok := r.(rt.AssertionFailure); ok {
-				f := &rt.Failure{Message: af.Message}
-				fail = &Failure{Kind: FailAssert, Msg: f.Msg(), Said: f.String()}
+				fail = &Failure{Kind: FailAssert, Msg: af.Message}
 				return
 			}
-			fail = &Failure{Kind: FailPanic, Msg: "panic: " + panicMessage(r), Said: "panic: " + rt.SayPanic(r)}
+			fail = &Failure{Kind: FailPanic, Msg: "panic: " + rt.PanicReport(r)}
 		}
 	}()
 	if f, ok := rt.AsFailure(fn(args...)); ok {
-		return &Failure{Kind: FailAssert, Msg: f.Msg(), Said: f.String()}
+		return &Failure{Kind: FailAssert, Msg: f.Msg()}
 	}
 	return nil
 }
@@ -245,15 +234,15 @@ func formatValue(v rt.Value) string {
 // recordSkip prints the line for a check that could not be run, and records it
 // as neither passed nor failed.
 func recordSkip(name, detail string) rt.Value {
-	fmt.Fprintf(output, "  %s: %s - %s\n", paint(ansiYellow, "SKIP"), name, rt.Say(detail))
+	fmt.Fprintf(output, "  %s: %s - %s\n", paint(ansiYellow, "SKIP"), name, detail)
 	results = append(results, testResult{name: name, skipped: true, msg: detail})
 	return rt.NewUnit()
 }
 
 // recordProp prints the line for a prop_ function and records its result for
-// the summary, the way Run does for a test_ function. detail is already in the
-// program's voice: it quotes the inputs that failed, which are printed as they
-// were generated.
+// the summary, the way Run does for a test_ function. detail is printed as it
+// is: it quotes the inputs that failed, which are printed as they were
+// generated.
 func recordProp(name string, passed bool, detail string) rt.Value {
 	status := statusLabel(passed)
 	if passed {

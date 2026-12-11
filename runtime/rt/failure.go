@@ -12,11 +12,20 @@ func AsFailure(v Value) (*Failure, bool) {
 	return f, ok
 }
 
-// exitWith prints message to stderr, in the program's voice and with the
-// position the program was at, and exits with code 1.
+// exitWith prints message to stderr, with the position the program was at,
+// and exits with code 1.
 func exitWith(message string) {
-	fmt.Fprintln(os.Stderr, Say(Located(message)))
+	fmt.Fprintln(os.Stderr, Located(message))
 	exit(1)
+}
+
+// PanicReport is what a recovered panic, r, says: a broken contract's report,
+// or the panic's own message.
+func PanicReport(r any) string {
+	if v, ok := r.(*Violation); ok {
+		return v.Report()
+	}
+	return fmt.Sprint(r)
 }
 
 // RunMain invokes fn (the generated __main) and surfaces anything that
@@ -35,7 +44,7 @@ func RunMain(fn func() Value) {
 				exitWith(a.Message)
 				return
 			}
-			fmt.Fprintln(os.Stderr, SayPanic(Located(fmt.Sprint(r))))
+			fmt.Fprintln(os.Stderr, Located(fmt.Sprint(r)))
 			exit(1)
 		}
 	}()
