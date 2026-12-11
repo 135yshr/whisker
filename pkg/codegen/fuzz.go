@@ -128,7 +128,7 @@ func (g *Generator) GenerateFuzz(prog *ast.Program) (helpers, fuzzTests string, 
 			}
 		}
 		if hasContract(ff.fn) {
-			return "", "", nil, fmt.Errorf("error: fuzz function %s cannot carry a contract (beg / vow, requires / ensures): state what it checks with judge", ff.name)
+			return "", "", nil, fmt.Errorf("error: fuzz function %s cannot carry a contract (requires / ensures): state what it checks with assert", ff.name)
 		}
 		for i, seed := range ff.seeds {
 			if len(seed) != len(ff.params) {

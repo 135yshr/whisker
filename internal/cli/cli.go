@@ -657,7 +657,7 @@ func isPattern(p string) bool {
 }
 
 func printUsage() {
-	fmt.Fprintln(errOut, `Whisker Language Compiler 🐱
+	fmt.Fprintln(errOut, `Whisker Language Compiler
 
 Usage:
   whisker <command> [arguments]
