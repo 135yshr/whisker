@@ -370,3 +370,56 @@ func TestACounterexampleThroughACalleeThatCallsGoIsConfirmed(t *testing.T) {
 	rep := goRun(t, addGo, src, "four")
 	wantCounterexample(t, rep, "", "ensures result == 5")
 }
+
+// Every argument is evaluated before any is narrowed to its Go parameter, as
+// a run does: a division by zero in a later argument stops the run before an
+// earlier argument is found not to fit.
+func TestArgumentsAreEvaluatedBeforeAnyIsNarrowed(t *testing.T) {
+	lib := "func F(a int8, b int) int {\n\treturn b\n}\n\nfunc Div(a, b int) int {\n\treturn a / b\n}\n"
+	rep := goRun(t, lib, "fn f(n Int, m Int) Int\n  ensures true\n{\n  lib.f(n, lib.div(1, m))\n}\n", "f")
+	wantCounterexample(t, rep, "", "the divisor at lib/lib.go:8 is not zero (in lib.Div)")
+}
+
+// A Go function that hands its result to itself again and again is written
+// once per call, not once per use: the script stays small however deep the
+// calls nest.
+func TestNestedGoCallsDoNotGrowTheScript(t *testing.T) {
+	call := "n"
+	for range 24 {
+		call = "D(" + call + ")"
+	}
+	lib := "package lib\n\nfunc D(n int) int { return n + n }\n\nfunc F(n int) int { return " + call + " }\n"
+	v, err := goTranslate(t, map[string]string{"lib/lib.go": lib}, "amd64", "fn f(n Int) Int\n  ensures true\n{\n  lib.f(n)\n}\n", "f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range v.Obligations {
+		if len(o.Script) > 200_000 {
+			t.Fatalf("the script of %q is %d bytes", o.Description, len(o.Script))
+		}
+	}
+}
+
+// The Go return a counterexample names is the one its confirmed run goes
+// through, not one the callee's contract only allows.
+func TestTheGoReturnNamedIsTheConfirmedRuns(t *testing.T) {
+	lib := "func Mark(n int) int {\n\tif n == 0 {\n\t\treturn 10\n\t}\n\treturn 20\n}\n"
+	src := "fn choose(n Int) Int\n  ensures result == 0 || result == 1\n{\n  1\n}\n" +
+		"fn marked(n Int) Int\n  ensures result == 30\n{\n  lib.mark(choose(n))\n}\n"
+	rep := goRun(t, lib, src, "marked")
+	wantCounterexample(t, rep, "", "ensures result == 30")
+	if strings.Join(rep.InGo, "; ") != "lib.Mark returned at lib/lib.go:7" {
+		t.Errorf("in Go: %q", rep.InGo)
+	}
+}
+
+// A counterexample the solver is asked for again, for dicts of finitely many
+// keys, still names the Go return it goes through.
+func TestARetriedCounterexampleNamesItsGoReturn(t *testing.T) {
+	lib := "func Id(n int) int {\n\treturn n\n}\n"
+	rep := goRun(t, lib, "fn f(d Dict[Int], k String) Int\n  ensures get(d, k) == None\n{\n  lib.id(1)\n}\n", "f")
+	wantCounterexample(t, rep, "", "ensures get(d, k) == None")
+	if strings.Join(rep.InGo, "; ") != "lib.Id returned at lib/lib.go:4" {
+		t.Errorf("in Go: %q", rep.InGo)
+	}
+}

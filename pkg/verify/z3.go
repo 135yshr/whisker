@@ -76,11 +76,7 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 	rep := Report{Func: v.Func, Status: Proved}
 	for _, o := range v.Obligations {
-		asked := v.Params
-		for _, tr := range o.traces {
-			asked = append(asked[:len(asked):len(asked)], Param{Sym: tr.sym, Sort: "Bool"})
-		}
-		verdict, model, err := solve(z3, o.Script, asked, timeout)
+		verdict, model, err := solve(z3, o.Script, withTraces(v.Params, o.traces), timeout)
 		if err != nil {
 			return Report{}, err
 		}
@@ -108,15 +104,23 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 				}
 				model = again
 			}
-			if reliesOn := append(append([]string{}, v.Calls...), v.Group...); len(reliesOn) > 0 && !v.confirm(z3, o, model, timeout) {
-				// The solver was given what the callees promise, not what they
-				// do, so the input it found may make a callee do something it
-				// never does. Running the function on it did not show otherwise.
-				return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
-					Detail: fmt.Sprintf("the solver found %s, but it relies on the contract of %s and not on what it does, so this may not be a real counterexample",
-						formatModel(v.Params, model), strings.Join(reliesOn, ", "))}, nil
+			inGo := traced(o.traces, model)
+			if reliesOn := append(append([]string{}, v.Calls...), v.Group...); len(reliesOn) > 0 {
+				confirmed, ok := v.confirm(z3, o, model, timeout)
+				if !ok {
+					// The solver was given what the callees promise, not what
+					// they do, so the input it found may make a callee do
+					// something it never does. Running the function on it did
+					// not show otherwise.
+					return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
+						Detail: fmt.Sprintf("the solver found %s, but it relies on the contract of %s and not on what it does, so this may not be a real counterexample",
+							formatModel(v.Params, model), strings.Join(reliesOn, ", "))}, nil
+				}
+				// What a callee promises may lead Go down another path than
+				// the one the run takes: the run's is the one named.
+				inGo = confirmed
 			}
-			return Report{Func: v.Func, Status: Counterexample, Detail: formatModel(v.Params, model), Violates: o.Description, InGo: traced(o.traces, model)}, nil
+			return Report{Func: v.Func, Status: Counterexample, Detail: formatModel(v.Params, model), Violates: o.Description, InGo: inGo}, nil
 		default:
 			if rep.Status == Proved {
 				rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
@@ -169,7 +173,7 @@ func solve(z3, script string, params []Param, timeout time.Duration) (verdict st
 // dict of finitely many keys, and answers its model, or nil when there is none
 // or it is not read.
 func (v *Verification) finiteModel(z3 string, o Obligation, timeout time.Duration) map[string]sexp {
-	verdict, model, err := solve(z3, o.head+finiteTemplate(v.Params, v.dictKeys)+finish("", o.goal), v.Params, timeout)
+	verdict, model, err := solve(z3, o.head+finiteTemplate(v.Params, v.dictKeys)+finish("", o.goal), withTraces(v.Params, o.traces), timeout)
 	if err != nil || verdict != "sat" {
 		return nil
 	}
@@ -191,6 +195,16 @@ func fixParams(params []Param, model map[string]sexp) string {
 		fmt.Fprintf(&fixed, "(assert (= %s %s))\n", p.Sym, render(valueOf(model, p)))
 	}
 	return fixed.String()
+}
+
+// withTraces is params and the symbol of each Go return in traces, all the
+// values a counterexample is read from.
+func withTraces(params []Param, traces []goTrace) []Param {
+	asked := params[:len(params):len(params)]
+	for _, tr := range traces {
+		asked = append(asked, Param{Sym: tr.sym, Sort: "Bool"})
+	}
+	return asked
 }
 
 // traced lists the Go returns the model goes through.

@@ -55,7 +55,10 @@ func (t *translator) goCall(e *ast.CallExpr, m *ast.MemberExpr, member types.GoM
 	if len(e.Args) != len(f.Params) || len(sig.Params) != len(f.Params) || len(sig.Results) != len(f.Results) {
 		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
 	}
-	args := make([]val, len(e.Args))
+	// A run evaluates every argument before the bridge narrows any to its Go
+	// parameter, so what a later argument does is met before an earlier one
+	// is found not to fit.
+	evaluated := make([]val, len(e.Args))
 	for i, a := range e.Args {
 		ws, why := t.sortOf(types.Peel(sig.Params[i].Type))
 		if why != "" {
@@ -65,7 +68,11 @@ func (t *translator) goCall(e *ast.CallExpr, m *ast.MemberExpr, member types.GoM
 		if err != nil {
 			return val{}, err
 		}
-		gv, err := t.toGo(v, f.Params[i], f, a)
+		evaluated[i] = v
+	}
+	args := make([]val, len(e.Args))
+	for i, a := range e.Args {
+		gv, err := t.toGo(evaluated[i], f.Params[i], f, a)
 		if err != nil {
 			return val{}, err
 		}
@@ -226,10 +233,17 @@ func (t *translator) inlineGo(f *goreader.Func, args []val) ([]val, error) {
 	if t.goExpanded > maxGoExpanded {
 		return nil, unsup("expanding %s calls Go functions more than %d times", f.Qualified, maxGoExpanded)
 	}
+	// Each argument is named once: a parameter used twice, handed on to the
+	// same function again and again, would otherwise double the term at each
+	// call.
 	env := map[string]val{}
 	for i, p := range f.Params {
 		if p.Name != "_" {
-			env[p.Name] = args[i]
+			a := args[i]
+			if !isAtom(a.term) {
+				a = t.define(goVar(f, p.Name), a)
+			}
+			env[p.Name] = a
 		}
 	}
 	saved := t.pc
