@@ -32,7 +32,7 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 
 | Command | What it checks | Refuses |
 |---|---|---|
-| `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample; a function z3 could not decide; a function with a contract that cannot be translated, so it is not proved; a pure function that calls a value of unknown type or a method of a Go value |
+| `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample (confirmed by a run in Go when it goes through Go); a function z3 could not decide; a Go function read whose model differs from Go on one of 100 inputs; a function with a contract that cannot be translated, so it is not proved; a pure function that calls a value of unknown type or a method of a Go value |
 | `whisker guard -since <rev> [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a pure function made `effect fn`; a function with a contract removed (a rename that keeps the contract is information, see below); a Go import added |
 | `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files. Both always run, so every problem is shown. With no files, it refuses once, or passes with `-allow-empty`. | whatever either of the two refuses; no files (unless `-allow-empty`); the exit status is 1 |
 
@@ -145,6 +145,23 @@ for a narrower Go parameter, or, for a broken `ensures`, of the Go `return` the
 input went through. A Go change that breaks the theorem then fails `check` with
 that line; one that makes the function unreadable fails it with the construct,
 as above.
+
+The proof is of what Whisker takes the Go to do, so `verify` checks that against
+Go itself, twice:
+
+- each Go function a proof reads is run compiled and in its model on 100 inputs,
+  the edges of each type first. When they differ, the proof is `unknown` and the
+  report shows the smallest input, the Go function with its file and line, and
+  the seed, so `whisker verify -seed n` repeats it:
+  `differs from Go: calc.Max (calc/calc.go:4) on a = 11, b = 0: Go returns 110,
+  the model returns 11 (seed 5)`;
+- a counterexample is reported only once the Whisker function, built as `whisker
+  run` builds it, breaks on that input in Go too, and the line `confirmed by a
+  run:` says how. When the run does not break, the function is `unknown`, which
+  fails `check` as well.
+
+So a `proved` line does not rest on a model that is wrong about the Go, and a
+counterexample is one a person can run.
 
 ## Gating what an agent does
 

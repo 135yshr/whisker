@@ -795,7 +795,7 @@ Examples:
   whisker export lean abs.wsk
   whisker export lean abs.wsk -o Abs.lean`,
 
-		"verify": `Usage: whisker verify [-strict] [-timeout <duration>] [files/patterns...]
+		"verify": `Usage: whisker verify [-strict] [-timeout <duration>] [-seed <n>] [files/patterns...]
 
 Prove that no input breaks a contract. For each pure function that has a
 contract (requires / ensures), whisker asks the z3 solver
@@ -818,6 +818,11 @@ Integers are bit vectors of their own width, so overflow wraps around as it does
 in the program. A division adds a proof that the divisor is not zero, and xs[i] a proof that
 the index is in range.
 
+A Go function of the module that a proof reads is also run, compiled, on 100
+inputs (edges first) and compared with what the proof takes it to do; one that
+differs leaves the proof unknown, with the input and the seed. A counterexample
+through Go is reported only when a run of the function breaks on it too.
+
 Flags:
   -strict                Verify every pure function, not only those with a contract:
                          one with none is proved for its divisions and for the
@@ -828,6 +833,8 @@ Flags:
                          call a value of no known type, or a method of a Go value
   -timeout <duration>    Time given to z3 for each obligation of a function, so a
                          function with several can take several times as long (default: 10s)
+  -seed <n>              Seed for the inputs the Go functions read are compared on
+                         (default: WHISKER_PROP_SEED, or drawn; printed with a difference)
 
 Examples:
   whisker verify abs.wsk

@@ -1895,7 +1895,7 @@ builtin.
 |--------|---------|-------------|
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
-| `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
+| `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
 | `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts, a dict inside a list, a struct or another dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
@@ -1933,6 +1933,44 @@ counterexample: next (n = 127)
   in Go: calc.Inc returned at calc/calc.go:21
   reads Go: calc.Inc (calc/calc.go:20)
 ```
+
+What is proved is proved of the model of the Go, so the model is held to Go.
+Each Go function a proof reads, and each it calls, is run compiled and in its
+model on 100 inputs (`WHISKER_PROP_COUNT` changes the number), the edges of its
+types first (0, -1, 1, the smallest and the largest), then drawn from a seed, as
+a `prop_` function's are, within the range of each Go type. The two must return
+the same results, and where Go panics, the model must break the question of the
+same kind: a division by zero, a negative shift count or a `panic`. A program
+that runs them is built for the file, in the build directory its Go
+packages are read in, so it reaches what the module keeps unexported. When they
+differ, the proof is `unknown`, and the smallest input they differ on, the Go
+function with its file and line, and the seed are shown; `-seed n` (or
+`WHISKER_PROP_SEED`) draws the same inputs again:
+
+```text
+unknown: biggest (its proof rests on the model of calc.Max, which differs from Go)
+  reads Go: calc.Max (calc/calc.go:4)
+  differs from Go: calc.Max (calc/calc.go:4) on a = 11, b = 0: Go returns 110, the model returns 11 (seed 5)
+```
+
+A counterexample through Go is reported only when Go breaks on it too: the
+function is built as `whisker run` builds it, with the file's declarations and
+none of its top-level statements, and run on the input. The line after the
+counterexample says what the run said:
+
+```text
+counterexample: next (n = 127)
+  breaks: ensures result > n
+  in Go: calc.Inc returned at calc/calc.go:21
+  confirmed by a run: main.wsk:3:1: contract violated: next ensures result > n
+  reads Go: calc.Inc (calc/calc.go:20)
+```
+
+When the run returns, or cannot be built (an input the solver gives that is not
+written as a literal, a struct or a dict for example), the function is
+`unknown`, and the reason says so:
+`unknown: next (the solver found n = 127, which breaks ensures result > n, but a
+run of next(127) in Go returns, so it is not reported as a counterexample)`.
 
 A Go function that is not read cannot be called from a pure `fn` at all, so the
 file does not check, and `verify` fails on it with the Go file, the line and the
