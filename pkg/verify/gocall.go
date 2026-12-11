@@ -219,7 +219,8 @@ func (t *translator) inlineGo(f *goreader.Func, args []val) ([]val, error) {
 	// A Go function that calls another twice, which calls another twice, and
 	// so on, doubles at each level once expanded: past a bound it is refused
 	// rather than written out.
-	if t.goExpanded++; t.goExpanded > maxGoExpanded {
+	t.goExpanded++
+	if t.goExpanded > maxGoExpanded {
 		return nil, unsup("expanding %s calls Go functions more than %d times", f.Qualified, maxGoExpanded)
 	}
 	env := map[string]val{}
