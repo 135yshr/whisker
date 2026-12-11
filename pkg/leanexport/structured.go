@@ -218,7 +218,7 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 	return s, typ, nil
 }
 
-// matchedByName reports whether the peek's subject is a name the match can
+// matchedByName reports whether the match's subject is a name the match can
 // test directly: a parameter or a local that no guarded arm hides, since the
 // arms tried after a failed guard test it again.
 func (t *fnTranslator) matchedByName(e *ast.MatchExpr) bool {

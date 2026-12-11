@@ -155,7 +155,7 @@ func showValue(v Value) string {
 	return v.String()
 }
 
-// NoArm is what a peek does when no arm matched. The checker makes every peek
+// NoArm is what a match does when no arm matched. The checker makes every match
 // cover what it can be given, so this is reached only when a value is not of
 // the type the program said it was; it is a defect, as that is.
 func NoArm() Value {

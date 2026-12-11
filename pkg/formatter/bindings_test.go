@@ -17,7 +17,7 @@ func TestFormatWhiskerRewritesTheRetiredBindings(t *testing.T) {
 		"already new":      {"x := 1\nsize uint8 := 255\n", "x := 1\nsize uint8 := 255\n"},
 		"tight":            {"x:=1\n", "x := 1\n"},
 		"let after a note": {"// n\nlet x = 1 // c\n", "// n\nx := 1 // c\n"},
-		"basket value":     {"let d = {\"a\": 1}\n", "d := {\"a\": 1}\n"},
+		"Dict value":       {"let d = {\"a\": 1}\n", "d := {\"a\": 1}\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := plain(tc.in, "t.wsk")

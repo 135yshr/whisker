@@ -170,7 +170,7 @@ func TestDivisionIsFlaggedInTheHeader(t *testing.T) {
 }
 
 // The name the match subject is bound to must not be one the function uses.
-func TestAPeekBinderDoesNotShadowTheFunctionsNames(t *testing.T) {
+func TestAMatchBinderDoesNotShadowTheFunctionsNames(t *testing.T) {
 	r := export(t, "fn f(__s Int, n Int) Int {\n  match n {\n    1..9 => __s,\n    _ => 0\n  }\n}\n", leanexport.Options{})
 	if !strings.Contains(r.Source, "let __s_ := n") || !strings.Contains(r.Source, "then __s else") {
 		t.Errorf("the binder should be __s_ and the parameter __s left alone:\n%s", r.Source)

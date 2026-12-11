@@ -309,7 +309,7 @@ func walkPatternExprs(p ast.Pattern, fn func(ast.Expr)) {
 // BuildListSchema maps each list pattern a ListLengthSwap changes to the
 // mutants that change it. The generated code tests the pattern's length with or
 // without a rest depending on the running mutant, which works wherever the
-// peek is generated, a peek a function returns included.
+// match is generated, a match a function returns included.
 func BuildListSchema(mutants []Mutant) map[*ast.ListPattern][]MutantID {
 	schema := make(map[*ast.ListPattern][]MutantID)
 	for _, m := range mutants {

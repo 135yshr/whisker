@@ -65,11 +65,11 @@ func TestOutParamAny(t *testing.T) {
 	unmarshal := func(text string) rt.Value {
 		return rt.CallGo("json.unmarshal", json.Unmarshal, rt.NewString(text), rt.Out())
 	}
-	// A JSON object is a basket, an array a litter, and numbers are floats.
+	// A JSON object is a Dict, an array a List, and numbers are floats.
 	obj := okValue(t, unmarshal(`{"name": "Tama", "age": 3, "tags": ["a", "b"], "owner": {"id": 1.5}, "x": null, "ok": true}`))
 	m, isMap := obj.(*rt.Map)
 	if !isMap {
-		t.Fatalf("got %T, want a basket", obj)
+		t.Fatalf("got %T, want a Dict", obj)
 	}
 	if got := m.Items["name"].String(); got != "Tama" {
 		t.Errorf("name: %s", got)

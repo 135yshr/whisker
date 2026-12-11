@@ -4,13 +4,13 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 )
 
-// UnreachableArmRule reports an arm of a peek that no value can reach, because
+// UnreachableArmRule reports an arm of a match that no value can reach, because
 // the arms before it already take every value: an unguarded _ , or every
-// variant of a sum type, or both bools. A peek has to cover what it is given,
+// variant of a sum type, or both bools. A match has to cover what it is given,
 // so an arm written after that is dead weight, and often a sign that an arm
 // before it was meant to be narrower.
 //
-// An arm with a guard covers nothing for certain, so it never closes a peek.
+// An arm with a guard covers nothing for certain, so it never closes a match.
 // Only an arm that takes a whole variant counts toward a sum: Some(x) does and
 // Some(1) does not.
 type UnreachableArmRule struct{}
@@ -232,7 +232,7 @@ func takesWholeElems(lp *ast.ListPattern) bool {
 	return true
 }
 
-// listCover is which lists the arms of a peek have taken whole so far: the
+// listCover is which lists the arms of a match have taken whole so far: the
 // lists of each exact length named, and every list from minRest on (-1 when no
 // arm has a rest).
 type listCover struct {

@@ -82,7 +82,7 @@ func Pad(s, width Value) Value {
 	return NewString(spaces + str)
 }
 
-// Reverse returns a litter with its elements in the opposite order.
+// Reverse returns a List with its elements in the opposite order.
 func Reverse(v Value) Value {
 	list, ok := v.(*List)
 	if !ok {
@@ -95,9 +95,9 @@ func Reverse(v Value) Value {
 	return NewList(items...)
 }
 
-// Sort returns a litter with its elements in ascending order.
+// Sort returns a List with its elements in ascending order.
 //
-// A litter holding more than one kind of value is a Failure rather than an
+// A List holding more than one kind of value is a Failure rather than an
 // arbitrary order: there is no answer to "is 1 before "a"", and inventing one
 // would put a program's output at the mercy of which happened to come first.
 func Sort(v Value) Value {
@@ -107,8 +107,8 @@ func Sort(v Value) Value {
 	}
 	items := make([]Value, len(list.Items))
 	copy(items, list.Items)
-	// Checked even when there is nothing to compare, so that a litter of one
-	// basket is refused for the same reason a litter of two is. Otherwise a
+	// Checked even when there is nothing to compare, so that a List of one
+	// Dict is refused for the same reason a List of two is. Otherwise a
 	// program reading variable-length data would start failing only once a
 	// second element turned up.
 	kind := sortableKind(items)
@@ -128,7 +128,7 @@ func Sort(v Value) Value {
 	return NewList(items...)
 }
 
-// sortableKind reports the one kind of value a litter holds, so mixtures and
+// sortableKind reports the one kind of value a List holds, so mixtures and
 // values with no order can be refused before any of them is compared.
 func sortableKind(items []Value) string {
 	kind := ""

@@ -47,9 +47,9 @@ func expectName(fn string, name rt.Value) (string, rt.Value) {
 // in place of () when the variable is unset.
 func Get(args ...rt.Value) rt.Value {
 	if len(args) == 0 || len(args) > 2 {
-		return misuse("hunt expects 1 or 2 arguments, got %d", len(args))
+		return misuse("get expects 1 or 2 arguments, got %d", len(args))
 	}
-	name, fb := expectName("hunt", args[0])
+	name, fb := expectName("get", args[0])
 	if fb != nil {
 		return fb
 	}
@@ -70,9 +70,9 @@ func Get(args ...rt.Value) rt.Value {
 // as a Go compile error from generated code.
 func IsSet(args ...rt.Value) rt.Value {
 	if len(args) != 1 {
-		return misuse("sniffed expects 1 argument, got %d", len(args))
+		return misuse("isSet expects 1 argument, got %d", len(args))
 	}
-	n, fb := expectName("sniffed", args[0])
+	n, fb := expectName("isSet", args[0])
 	if fb != nil {
 		return fb
 	}
@@ -85,13 +85,13 @@ func IsSet(args ...rt.Value) rt.Value {
 //
 // The program's own name is left out: a program wants what it was asked to do,
 // and the path it happens to be installed at is not part of that. A program
-// started with no arguments gets an empty litter, so len tells a caller whether
+// started with no arguments gets an empty List, so len tells a caller whether
 // it was given anything without a special case for "none".
 //
 // Variadic for the same reason as IsSet.
 func Args(args ...rt.Value) rt.Value {
 	if len(args) != 0 {
-		return misuse("haul expects no arguments, got %d", len(args))
+		return misuse("args expects no arguments, got %d", len(args))
 	}
 	// os.Args[0] is the program's own name, and os.Args is never empty in a
 	// program the Go runtime started.
@@ -110,7 +110,7 @@ func Args(args ...rt.Value) rt.Value {
 // Variadic for the same reason as IsSet.
 func Names(args ...rt.Value) rt.Value {
 	if len(args) != 0 {
-		return misuse("prowl expects no arguments, got %d", len(args))
+		return misuse("names expects no arguments, got %d", len(args))
 	}
 	entries := os.Environ()
 	names := make([]string, 0, len(entries))
