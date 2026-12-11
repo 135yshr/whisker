@@ -20,6 +20,12 @@ const module = "example.com/m"
 // files are named from the module's root; go.mod is added.
 func newReader(t *testing.T, files map[string]string) *goreader.Reader {
 	t.Helper()
+	return newReaderArch(t, files, "amd64")
+}
+
+// newReaderArch is newReader for a target architecture.
+func newReaderArch(t *testing.T, files map[string]string, arch string) *goreader.Reader {
+	t.Helper()
 	root := t.TempDir()
 	files["go.mod"] = "module " + module + "\n\ngo 1.27\n"
 	for name, text := range files {
@@ -34,6 +40,7 @@ func newReader(t *testing.T, files map[string]string) *goreader.Reader {
 	std := importer.ForCompiler(token.NewFileSet(), "source", nil)
 	return goreader.New(goreader.Config{
 		Module: module,
+		GOARCH: arch,
 		Locate: func(importPath string) (goreader.Files, error) {
 			rel := strings.TrimPrefix(strings.TrimPrefix(importPath, module), "/")
 			dir := filepath.Join(root, filepath.FromSlash(rel))

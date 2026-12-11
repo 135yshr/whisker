@@ -19,7 +19,6 @@ var binaryOps = map[token.Token]string{
 // expr reads an expression. What go/types folded to a constant is its value.
 func (t *fn) expr(e ast.Expr) Expr {
 	e = ast.Unparen(e)
-	at := t.pos(e.Pos())
 	if tv, ok := t.p.info.Types[e]; ok && tv.Value != nil {
 		return t.lit(e, tv)
 	}
@@ -30,7 +29,7 @@ func (t *fn) expr(e ast.Expr) Expr {
 		switch e.Op {
 		case token.SUB, token.XOR, token.NOT:
 			x := t.expr(e.X)
-			return &Unary{Op: e.Op.String(), X: x, T: t.typeOf(e), At: at}
+			return &Unary{Op: e.Op.String(), X: x, T: t.typeOf(e), At: t.pos(e.OpPos)}
 		case token.AND:
 			t.reject(e.Pos(), "pointers are not read")
 		case token.ARROW:
@@ -96,7 +95,7 @@ func (t *fn) lit(e ast.Expr, tv types.TypeAndValue) Expr {
 func (t *fn) ident(e *ast.Ident) Expr {
 	switch obj := t.p.info.Uses[e].(type) {
 	case *types.Var:
-		if obj.Parent() == t.p.types.Scope() {
+		if !t.local(obj) {
 			t.reject(e.Pos(), "a package variable is not read")
 		}
 		ty := t.convert(e.Pos(), obj.Type())

@@ -1,9 +1,11 @@
 package goreader
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"path"
@@ -25,6 +27,10 @@ type Config struct {
 	// Module is the module path of the user's module. Only packages at or
 	// below it are read.
 	Module string
+	// GOARCH is the architecture the module is built for, which says how wide
+	// int and uint are. When it is not one Go knows, what depends on that
+	// width is not read.
+	GOARCH string
 	// Locate finds the files of a package of the module by its import path.
 	Locate func(importPath string) (Files, error)
 	// Import gives the types of a package outside the module, which the
@@ -38,6 +44,10 @@ type Config struct {
 type Reader struct {
 	cfg Config
 	fs  *token.FileSet
+	// sizes and word are the target's: word is the width of int in bits, 0 when
+	// the target is not known.
+	sizes types.Sizes
+	word  int
 
 	mu    sync.Mutex
 	pkgs  map[string]*pkgData
@@ -55,7 +65,14 @@ type result struct {
 
 // New makes a Reader.
 func New(cfg Config) *Reader {
+	sizes := types.SizesFor("gc", cfg.GOARCH)
+	word := 0
+	if sizes != nil {
+		word = int(sizes.Sizeof(types.Typ[types.Int])) * 8
+	}
 	return &Reader{
+		sizes:  sizes,
+		word:   word,
 		cfg:    cfg,
 		fs:     token.NewFileSet(),
 		pkgs:   make(map[string]*pkgData),
@@ -90,8 +107,9 @@ type pkgData struct {
 	info  *types.Info
 	// decls are the top-level functions by name.
 	decls map[string]*ast.FuncDecl
-	// err is why the package could not be read at all.
+	// err is why the package could not be read at all, and at where.
 	err error
+	at  Pos
 }
 
 // Import makes Reader an importer for go/types: a package of the module is
@@ -127,6 +145,7 @@ func (r *Reader) load(importPath string, p *pkgData) error {
 	}
 	files, err := r.cfg.Locate(importPath)
 	if err != nil {
+		p.at = Pos{File: importPath}
 		return err
 	}
 	rel := strings.TrimPrefix(strings.TrimPrefix(importPath, r.cfg.Module), "/")
@@ -134,12 +153,25 @@ func (r *Reader) load(importPath string, p *pkgData) error {
 	p.decls = make(map[string]*ast.FuncDecl)
 	for _, name := range files.Names {
 		file := filepath.Join(files.Dir, name)
-		// The position keeps the name the user knows the file by.
+		// A position shows the name the user knows the file by.
+		r.shown[file] = path.Join(rel, name)
 		f, err := parser.ParseFile(r.fs, file, nil, parser.SkipObjectResolution)
 		if err != nil {
+			if list, ok := err.(scanner.ErrorList); ok && len(list) > 0 {
+				p.at = Pos{File: r.shown[list[0].Pos.Filename], Line: list[0].Pos.Line}
+				return errors.New(list[0].Msg)
+			}
+			p.at = Pos{File: r.shown[file]}
 			return err
 		}
-		r.shown[file] = path.Join(rel, name)
+		for _, imp := range f.Imports {
+			// A dot import brings the names of a package in as if they were
+			// this one's, so a package variable would look like a local.
+			if imp.Name != nil && imp.Name.Name == "." {
+				p.at = r.display(imp.Pos())
+				return refusal("a dot import is not read")
+			}
+		}
 		parsed = append(parsed, f)
 		for _, d := range f.Decls {
 			if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil {
@@ -159,9 +191,15 @@ func (r *Reader) load(importPath string, p *pkgData) error {
 	var first error
 	conf := types.Config{
 		Importer: importerFunc(r.Import),
+		Sizes:    r.sizes,
 		Error: func(err error) {
-			if first == nil {
-				first = err
+			if first != nil {
+				return
+			}
+			first = err
+			if te, ok := err.(types.Error); ok {
+				p.at = r.display(te.Pos)
+				first = errors.New(te.Msg)
 			}
 		},
 	}
@@ -180,7 +218,8 @@ func (f importerFunc) Import(p string) (*types.Package, error) { return f(p) }
 // display is how a position is shown: the path of the file from the module's
 // root.
 func (r *Reader) display(pos token.Pos) Pos {
-	p := r.fs.Position(pos)
+	// The position the file really has, whatever a //line directive says.
+	p := r.fs.PositionFor(pos, false)
 	return Pos{File: r.shown[p.Filename], Line: p.Line}
 }
 
@@ -194,3 +233,9 @@ func (r *Reader) read(importPath, name string) result {
 	r.funcs[key] = res
 	return res
 }
+
+// refusal is a package that is read but not accepted, as against one that
+// cannot be read.
+type refusal string
+
+func (r refusal) Error() string { return string(r) }

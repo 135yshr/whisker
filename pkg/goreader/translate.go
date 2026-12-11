@@ -38,7 +38,11 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 	p := r.pkg(importPath)
 	qualified := path.Base(importPath) + "." + name
 	if p.err != nil {
-		return result{rej: &Rejection{At: Pos{File: importPath}, Reason: "the package cannot be read: " + p.err.Error(), Via: []string{qualified}}}
+		reason := "the package cannot be read: " + p.err.Error()
+		if r, ok := p.err.(refusal); ok {
+			reason = string(r)
+		}
+		return result{rej: &Rejection{At: p.at, Reason: reason, Via: []string{qualified}}}
 	}
 	decl := p.decls[name]
 	if decl == nil {
@@ -84,7 +88,7 @@ func (t *fn) signature() {
 		t.reject(d.Name.Pos(), "a function that returns nothing is not read")
 	}
 	for v := range sig.Params().Variables() {
-		ty, why := convertType(v.Type())
+		ty, why := convertType(v.Type(), t.r.word)
 		if why != "" {
 			t.reject(v.Pos(), "%s", why)
 		}
@@ -96,7 +100,7 @@ func (t *fn) signature() {
 		t.f.Params = append(t.f.Params, Param{Name: t.name(v), Type: ty})
 	}
 	for v := range sig.Results().Variables() {
-		ty, why := convertType(v.Type())
+		ty, why := convertType(v.Type(), t.r.word)
 		if why == "error values are not read" {
 			t.reject(v.Pos(), "a function returning error is not read")
 		}
@@ -113,6 +117,13 @@ func (t *fn) signature() {
 		}
 		t.f.Results = append(t.f.Results, res)
 	}
+}
+
+// local reports whether v is declared inside the function being read, as
+// a parameter, a result or a local variable. A package variable is not, however
+// it was reached: a dot import makes it look like one of this package's.
+func (t *fn) local(v *types.Var) bool {
+	return v.Pkg() == t.p.types && !v.IsField() && t.decl.Pos() <= v.Pos() && v.Pos() < t.decl.End()
 }
 
 // name is the name a local variable is known by in the representation.
@@ -132,17 +143,23 @@ func (t *fn) name(v *types.Var) string {
 
 func (t *fn) pos(p token.Pos) Pos { return t.r.display(p) }
 
-// typeOf is the type that is read for what go/types says e has.
+// typeOf is the type that is read for what go/types says e has. The position
+// is worked out only for a refusal: on the left spine of a long expression it
+// is not cheap.
 func (t *fn) typeOf(e ast.Expr) Type {
 	tv, ok := t.p.info.Types[e]
 	if !ok {
 		t.reject(e.Pos(), "this expression is not read")
 	}
-	return t.convert(e.Pos(), tv.Type)
+	rt, why := convertType(tv.Type, t.r.word)
+	if why != "" {
+		t.reject(e.Pos(), "%s", why)
+	}
+	return rt
 }
 
 func (t *fn) convert(pos token.Pos, ty types.Type) Type {
-	rt, why := convertType(ty)
+	rt, why := convertType(ty, t.r.word)
 	if why != "" {
 		t.reject(pos, "%s", why)
 	}
@@ -238,7 +255,7 @@ func (t *fn) target(e ast.Expr) string {
 	if !ok {
 		t.reject(e.Pos(), "an assignment to anything but a variable is not read")
 	}
-	if obj.Parent() == t.p.types.Scope() {
+	if !t.local(obj) {
 		t.reject(e.Pos(), "a package variable is not read")
 	}
 	// The type has to be one that is read, so that a later use is.
@@ -349,7 +366,8 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 		te := t.expr(s.Tag)
 		// The tag is evaluated once, whatever it is.
 		t.temps++
-		name := fmt.Sprintf("tag#%d", t.temps)
+		// switch is a keyword, so no variable has a name that starts so.
+		name := fmt.Sprintf("switch#%d", t.temps)
 		out = append(out, &Assign{Targets: []string{name}, Values: []Expr{te}, At: t.pos(s.Pos())})
 		tag = &Var{Name: name, T: te.Type(), At: t.pos(s.Pos())}
 	}
@@ -399,6 +417,11 @@ func (t *fn) exprStmt(s *ast.ExprStmt) Stmt {
 				tv := t.p.info.Types[call.Args[0]]
 				if tv.Value == nil {
 					t.reject(call.Pos(), "panic with a value that is not a constant is not read")
+				}
+				// Printing a panic calls Error or String of a named type,
+				// which is code of the user's that is not read.
+				if _, basic := tv.Type.(*types.Basic); !basic {
+					t.reject(call.Pos(), "panic with a value of a named type is not read")
 				}
 				msg := tv.Value.ExactString()
 				if tv.Value.Kind() == constant.String {

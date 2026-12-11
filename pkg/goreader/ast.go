@@ -17,6 +17,9 @@ func (p Pos) String() string {
 	if p.File == "" {
 		return ""
 	}
+	if p.Line == 0 {
+		return p.File
+	}
 	return fmt.Sprintf("%s:%d", p.File, p.Line)
 }
 

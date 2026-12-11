@@ -3,7 +3,7 @@ package goreader
 import "go/types"
 
 // convertType gives the type that is read for t, or the reason it is not.
-func convertType(t types.Type) (Type, string) {
+func convertType(t types.Type, word int) (Type, string) {
 	if _, ok := t.(*types.TypeParam); ok {
 		return Type{}, "generics are not read"
 	}
@@ -13,7 +13,12 @@ func convertType(t types.Type) (Type, string) {
 		switch u.Kind() {
 		case types.Bool, types.UntypedBool:
 			return Type{Kind: Bool, Go: spell}, ""
-		case types.Int, types.Int64, types.UntypedInt:
+		case types.Int, types.UntypedInt:
+			if word == 0 {
+				return Type{}, "the width of int is not known for this target"
+			}
+			return Type{Kind: Int, Bits: word, Signed: true, Go: spell}, ""
+		case types.Int64:
 			return Type{Kind: Int, Bits: 64, Signed: true, Go: spell}, ""
 		case types.Int8:
 			return Type{Kind: Int, Bits: 8, Signed: true, Go: spell}, ""
@@ -27,7 +32,15 @@ func convertType(t types.Type) (Type, string) {
 			return Type{Kind: Int, Bits: 16, Go: spell}, ""
 		case types.Uint32:
 			return Type{Kind: Int, Bits: 32, Go: spell}, ""
-		case types.Uint, types.Uint64:
+		case types.Uint:
+			switch word {
+			case 0:
+				return Type{}, "the width of uint is not known for this target"
+			case 64:
+				return Type{Kind: UInt, Bits: 64, Go: spell}, ""
+			}
+			return Type{Kind: Int, Bits: word, Go: spell}, ""
+		case types.Uint64:
 			return Type{Kind: UInt, Bits: 64, Go: spell}, ""
 		case types.Uintptr:
 			return Type{}, "uintptr is not read"
