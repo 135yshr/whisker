@@ -104,6 +104,11 @@ func (c *Compiler) compileToGo(source, filename string, site *buildSite) (string
 	if err != nil {
 		return "", err
 	}
+	return c.compileProgToGo(prog, filename, site)
+}
+
+// compileProgToGo is compileToGo of a program already read.
+func (c *Compiler) compileProgToGo(prog *ast.Program, filename string, site *buildSite) (string, error) {
 	// A program that imports its own Go module is read the way a build reads
 	// it, in a build directory that is removed again, so that what is pure is
 	// the same for transpile as for run and check. Any other program is only
