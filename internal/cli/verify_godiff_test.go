@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -38,6 +40,31 @@ func TestAPlantedGoBugReproducesInARun(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The run that confirms a counterexample has none of the effects of the
+// program's top level: check writes nothing, whatever the program does when it
+// is run.
+func TestARunThatConfirmsHasNoEffect(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := calcApp(t, "import go \"os\"\n\n"+
+		"fn next(n Int) Int\n  requires n >= 0 && n <= 127\n  ensures result > n\n{\n  calc.inc(n)\n}\n\n"+
+		"made := os.mkdir(\"made-by-the-top-level\", 493)\n"+
+		"if true {\n  _ := os.mkdir(\"made-by-an-if\", 493)\n}\n"+
+		"print(made)\n")
+	before := snapshot(t, filepath.Dir(path))
+	out, errs, code := checkIn(t, path)
+	if code != 1 || !strings.Contains(out, "counterexample: next (n = 127)\n") ||
+		!strings.Contains(out, "  confirmed by a run: main.wsk:5:1: contract violated: next ensures result > n\n") {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	unchanged(t, filepath.Dir(path), before)
+	for _, made := range []string{"made-by-the-top-level", "made-by-an-if"} {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(path), made)); err == nil {
+			t.Errorf("the run made %s", made)
+		}
 	}
 }
 

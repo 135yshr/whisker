@@ -124,7 +124,8 @@ func (c *goComparer) build(funcs []*goreader.Func) (verify.GoRun, error) {
 }
 
 // confirmInGo runs each function of the file that reads Go, and has a
-// counterexample, on it, built as `whisker run` builds it: the counterexample
+// counterexample, on it, built as `whisker run` builds it but with none of
+// the effects of the file's top level (see compiler.RunCall): the counterexample
 // is one only if the run breaks too, on a contract or a defect. One the run
 // does not break, or that could not be run, is unknown.
 func confirmInGo(path string, order []*ast.FuncStmt, outcomes map[string]*outcome) {

@@ -21,9 +21,10 @@ const RunCallTimeout = 30 * time.Second
 // on args, each a Whisker expression, and runs it: verify asks it whether a
 // counterexample the solver found breaks the function in Go too.
 //
-// The program's declarations are kept, and its top-level statements that only
-// do something are left out: an expression, and a binding to _. The run is
-// the build `whisker run` makes, contracts checked. When it stops on a defect,
+// Only the program's declarations are kept (see declarationsOf): its top
+// level is where it has effects, and a run that confirms a counterexample
+// must have none. The run is the build `whisker run` makes, contracts
+// checked, in the build directory rather than the program's. When it stops on a defect,
 // a broken contract, a division by zero or a Go function that panicked, what
 // it wrote to its error stream is answered; when it returns, "". An error is a
 // program that could not be built or run, or a run that took longer than
@@ -42,20 +43,7 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var kept []ast.Stmt
-	for _, s := range prog.Stmts {
-		switch s := s.(type) {
-		case *ast.ExprStmt:
-			continue
-		case *ast.VarStmt:
-			if s.Name == "_" {
-				continue
-			}
-		}
-		kept = append(kept, s)
-	}
-	kept = append(kept, call.Stmts...)
-	prog.Stmts = kept
+	prog.Stmts = append(declarationsOf(prog), call.Stmts...)
 
 	site, err := newBuildSite("whisker-confirm-*", srcPath)
 	if err != nil {
@@ -82,7 +70,7 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), RunCallTimeout)
 	defer cancel()
 	run := exec.CommandContext(ctx, bin)
-	run.Dir = filepath.Dir(srcPath)
+	run.Dir = site.dir
 	var stderr bytes.Buffer
 	run.Stdout, run.Stderr = new(bytes.Buffer), &stderr
 	err = run.Run()
@@ -99,4 +87,40 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 		return "", fmt.Errorf("error: the run could not start: %w", err)
 	}
 	return "", nil
+}
+
+// declarationsOf is what a program declares, with nothing it does: imports,
+// functions and types, and the bindings of its top level whose value calls
+// nothing, so cannot have an effect. Every other statement of the top level
+// is left out, a binding with a call in it too, whether that call has effects
+// or not: a function that relies on one does not build, and is not run.
+func declarationsOf(prog *ast.Program) []ast.Stmt {
+	var kept []ast.Stmt
+	for _, s := range prog.Stmts {
+		switch s := s.(type) {
+		case *ast.FetchStmt, *ast.FuncStmt, *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
+			kept = append(kept, s)
+		case *ast.VarStmt:
+			if s.Name != "_" && callsNothing(s.Value) {
+				kept = append(kept, s)
+			}
+		case *ast.DestructStmt:
+			if callsNothing(s.Value) {
+				kept = append(kept, s)
+			}
+		}
+	}
+	return kept
+}
+
+// callsNothing reports whether e has no call or pipe anywhere in it, a
+// function it writes included.
+func callsNothing(e ast.Expr) bool {
+	for n := range ast.Preorder(e) {
+		switch n.(type) {
+		case *ast.CallExpr, *ast.PipeExpr:
+			return false
+		}
+	}
+	return true
 }

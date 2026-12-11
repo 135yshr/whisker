@@ -1954,8 +1954,11 @@ unknown: biggest (its proof rests on the model of calc.Max, which differs from G
 ```
 
 A counterexample through Go is reported only when Go breaks on it too: the
-function is built as `whisker run` builds it, with the file's declarations and
-none of its top-level statements, and run on the input. The line after the
+function is built as `whisker run` builds it and run on the input, in a
+directory of its own. The program it is built in keeps only what the file
+declares: its imports, functions and types, and the top-level bindings whose
+value calls nothing. The rest of the top level, where a program has its
+effects, is left out, so verifying never runs them. The line after the
 counterexample says what the run said:
 
 ```text
@@ -1967,8 +1970,9 @@ counterexample: next (n = 127)
 ```
 
 When the run returns, or cannot be built (an input the solver gives that is not
-written as a literal, a struct or a dict for example), the function is
-`unknown`, and the reason says so:
+written as a literal, a struct or a dict for example, or a function that uses a
+top-level binding with a call in it), the function is `unknown`, and the reason
+says so:
 `unknown: next (the solver found n = 127, which breaks ensures result > n, but a
 run of next(127) in Go returns, so it is not reported as a counterexample)`.
 

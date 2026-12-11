@@ -156,9 +156,9 @@ Go itself, twice:
   `differs from Go: calc.Max (calc/calc.go:4) on a = 11, b = 0: Go returns 110,
   the model returns 11 (seed 5)`;
 - a counterexample is reported only once the Whisker function, built as `whisker
-  run` builds it, breaks on that input in Go too, and the line `confirmed by a
-  run:` says how. When the run does not break, the function is `unknown`, which
-  fails `check` as well.
+  run` builds it without the effects of the file's top level, breaks on that
+  input in Go too, and the line `confirmed by a run:` says how. When the run
+  does not break, the function is `unknown`, which fails `check` as well.
 
 So a `proved` line does not rest on a model that is wrong about the Go, and a
 counterexample is one a person can run.

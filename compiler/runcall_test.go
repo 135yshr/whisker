@@ -41,6 +41,40 @@ func TestRunCallRunsOneFunction(t *testing.T) {
 	}
 }
 
+// The top level is where a program has effects, and a run that confirms a
+// counterexample must not have them: only declarations, and bindings that call
+// nothing, are kept. The run is not in the program's directory either.
+func TestRunCallDoesNotRunTheTopLevel(t *testing.T) {
+	dir := t.TempDir()
+	src := "import go \"os\"\n\n" +
+		"limit := 10\n\n" +
+		"fn capped(n Int) Int\n  ensures result < limit\n{\n  n + limit\n}\n\n" +
+		"made := os.mkdir(\"made-by-a-binding\", 493)\n" +
+		"(a, b) := (os.mkdir(\"made-by-a-tuple\", 493), 1)\n" +
+		"if true {\n  _ := os.mkdir(\"made-by-an-if\", 493)\n}\n" +
+		"print(made, a, b)\n"
+	path := filepath.Join(dir, "a.wsk")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	said, err := whiskerCompiler().RunCall(path, "capped", []string{"1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(said, "contract violated: capped ensures result < limit") {
+		t.Errorf("the run said %q", said)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() != "a.wsk" {
+			t.Errorf("the run made %s", e.Name())
+		}
+	}
+}
+
 // A call that does not build is an error, not something the run said.
 func TestRunCallThatDoesNotBuildIsAnError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.wsk")
