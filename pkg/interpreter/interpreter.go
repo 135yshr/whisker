@@ -284,7 +284,7 @@ func (interp *Interpreter) Run(prog *ast.Program) {
 			for _, b := range ast.PatternBindings(s.Pattern) {
 				interp.topLevelBindings[b.Name] = true
 			}
-		case *ast.BreedStmt:
+		case *ast.AliasStmt:
 			// type-level declarations, nothing to do at runtime
 		}
 	}
@@ -293,7 +293,7 @@ func (interp *Interpreter) Run(prog *ast.Program) {
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
 		case *ast.StructStmt, *ast.NewTypeStmt, *ast.FuncStmt,
-			*ast.BreedStmt:
+			*ast.AliasStmt:
 			continue
 		}
 		interp.execStmt(stmt, interp.globals)

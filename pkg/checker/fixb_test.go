@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestBreedIsTransparentInFunctionSignatures(t *testing.T) {
+func TestAliasIsTransparentInFunctionSignatures(t *testing.T) {
 	_, errs := check(t, `type Num = Int
 fn dbl(n Num) Num {
   n * 2

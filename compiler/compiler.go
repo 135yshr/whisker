@@ -877,7 +877,7 @@ func typeDeclShape(st ast.Stmt) (name, shape string, ok bool) {
 	switch d := st.(type) {
 	case *ast.StructStmt:
 		name = d.Name
-	case *ast.BreedStmt:
+	case *ast.AliasStmt:
 		name = d.Name
 	case *ast.NewTypeStmt:
 		name = d.Name

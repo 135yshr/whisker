@@ -102,7 +102,7 @@ func (m *migration) survey(prog *ast.Program) {
 			for _, v := range n.Variants {
 				m.bound[v.Name] = true
 			}
-		case *ast.BreedStmt:
+		case *ast.AliasStmt:
 			m.bound[n.Name] = true
 		case *ast.NewTypeStmt:
 			m.bound[n.Name] = true

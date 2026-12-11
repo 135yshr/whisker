@@ -351,7 +351,7 @@ func (g *Generator) Generate(prog *ast.Program) (string, error) {
 	g.collectContracted(prog)
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
-		case *ast.StructStmt, *ast.BreedStmt, *ast.NewTypeStmt:
+		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
 			continue
 		}
 		if fn, ok := stmt.(*ast.FuncStmt); ok {
@@ -429,7 +429,7 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 	g.collectContracted(prog)
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
-		case *ast.StructStmt, *ast.BreedStmt, *ast.NewTypeStmt:
+		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
 			continue
 		}
 		if fn, ok := stmt.(*ast.FuncStmt); ok {
@@ -1861,7 +1861,7 @@ func (g *Generator) collectStructDefs(prog *ast.Program) {
 
 func (g *Generator) genStmtOrError(stmt ast.Stmt) (string, error) {
 	switch stmt.(type) {
-	case *ast.StructStmt, *ast.BreedStmt, *ast.NewTypeStmt:
+	case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
 		return "", nil
 	}
 	if s, ok := stmt.(*ast.FetchStmt); ok {

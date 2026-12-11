@@ -441,7 +441,7 @@ func TestNotBoolOperand(t *testing.T) {
 	}
 }
 
-func TestBreedForwardReference(t *testing.T) {
+func TestAliasForwardReference(t *testing.T) {
 	_, errs := check(t, `
 type Score = Points
 type Points = Int
@@ -459,7 +459,7 @@ func TestUnknownNamedType(t *testing.T) {
 	}
 }
 
-func TestBreedAliasInCondition(t *testing.T) {
+func TestAliasInCondition(t *testing.T) {
 	_, errs := check(t, `
 type Flag = Bool
 f Flag := true
@@ -472,7 +472,7 @@ if f {
 	}
 }
 
-func TestBreedAliasInRange(t *testing.T) {
+func TestAliasInRange(t *testing.T) {
 	_, errs := check(t, `
 type Count = Int
 n Count := 5
@@ -484,7 +484,7 @@ print(xs)
 	}
 }
 
-func TestBreedAliasUnaryMinus(t *testing.T) {
+func TestAliasUnaryMinus(t *testing.T) {
 	_, errs := check(t, `
 type Num = Int
 x Num := 42
@@ -506,7 +506,7 @@ w := Wrapper(42)
 	}
 }
 
-func TestBreedAliasToNewTypeMemberAccess(t *testing.T) {
+func TestAliasToNewTypeMemberAccess(t *testing.T) {
 	_, errs := check(t, `
 type UserId Int
 type MyId = UserId
@@ -518,7 +518,7 @@ v := id.value
 	}
 }
 
-func TestBreedAliasToStructMemberAccess(t *testing.T) {
+func TestAliasToStructMemberAccess(t *testing.T) {
 	info, errs := check(t, `
 type Cat struct {
   name String,

@@ -696,7 +696,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 			}
 		}
 		switch s := stmt.(type) {
-		case *ast.BreedStmt:
+		case *ast.AliasStmt:
 			typeName, typePos = s.Name, s.Token.Pos
 		case *ast.NewTypeStmt:
 			typeName, typePos = s.Name, s.Token.Pos
@@ -727,7 +727,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 				declaredTypes[v.Name] = true
 			}
 		}
-		if bs, ok := stmt.(*ast.BreedStmt); ok {
+		if bs, ok := stmt.(*ast.AliasStmt); ok {
 			c.info.AliasTypes[bs.Name] = types.AliasType{Name: bs.Name, Underlying: types.AnyType{}, Params: c.typeVarsOf(bs, bs.TypeParams)}
 		}
 		if cs, ok := stmt.(*ast.NewTypeStmt); ok {
@@ -767,7 +767,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		case *ast.StructStmt:
 			defNames = []string{s.Name}
 			pos = s.Token.Pos
-		case *ast.BreedStmt:
+		case *ast.AliasStmt:
 			defNames = []string{s.Name}
 			pos = s.Token.Pos
 		case *ast.NewTypeStmt:
@@ -788,7 +788,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 
 	// Second pass: resolve underlying types (forward references now work)
 	for _, stmt := range prog.Stmts {
-		if bs, ok := stmt.(*ast.BreedStmt); ok {
+		if bs, ok := stmt.(*ast.AliasStmt); ok {
 			at := c.info.AliasTypes[bs.Name]
 			leave := c.withTypeVars(at.Params)
 			at.Underlying = c.resolveTypeExpr(bs.Original)
@@ -1172,7 +1172,7 @@ func (c *Checker) checkStmt(stmt ast.Stmt) {
 		c.checkFetchStmt(s)
 	case *ast.StructStmt:
 		// already registered in first pass
-	case *ast.BreedStmt:
+	case *ast.AliasStmt:
 		// already registered in first pass
 	case *ast.NewTypeStmt:
 		// already registered in first pass

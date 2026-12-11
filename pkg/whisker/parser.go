@@ -880,7 +880,7 @@ func (p *Parser) parseTypeDecl() ast.Stmt {
 		p.advance()
 		original := p.parseType()
 		p.consumeTerminator()
-		return &ast.BreedStmt{Token: tok, Name: nameTok.Literal, TypeParams: typeParams, Original: original}
+		return &ast.AliasStmt{Token: tok, Name: nameTok.Literal, TypeParams: typeParams, Original: original}
 	case p.curWord("struct") && p.peekPastNewlines(1) == token.LBRACE:
 		p.advance()
 		stmt := p.parseStructBody(tok, nameTok.Literal)
@@ -1272,7 +1272,7 @@ func (p *Parser) resolveSurface(prog *ast.Program) {
 			for _, v := range s.Variants {
 				declared[v.Name] = true
 			}
-		case *ast.BreedStmt:
+		case *ast.AliasStmt:
 			declared[s.Name] = true
 		case *ast.NewTypeStmt:
 			declared[s.Name] = true

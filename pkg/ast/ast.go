@@ -871,8 +871,8 @@ func (n *StructStmt) Pos() token.Position { return n.Token.Pos }
 func (n *StructStmt) nodeTag()            {}
 func (n *StructStmt) stmtTag()            {}
 
-// BreedStmt represents a type alias declaration (breed Nickname = string).
-type BreedStmt struct {
+// AliasStmt represents a type alias declaration (breed Nickname = string).
+type AliasStmt struct {
 	// Token is the breed keyword token.
 	Token token.Token
 	// Name is the alias name.
@@ -883,9 +883,9 @@ type BreedStmt struct {
 	Original TypeExpr
 }
 
-func (n *BreedStmt) Pos() token.Position { return n.Token.Pos }
-func (n *BreedStmt) nodeTag()            {}
-func (n *BreedStmt) stmtTag()            {}
+func (n *AliasStmt) Pos() token.Position { return n.Token.Pos }
+func (n *AliasStmt) nodeTag()            {}
+func (n *AliasStmt) stmtTag()            {}
 
 // NewTypeStmt represents a newtype declaration (collar UserId = int).
 type NewTypeStmt struct {
