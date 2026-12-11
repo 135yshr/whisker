@@ -60,7 +60,7 @@ func Reset(w io.Writer, exit func(int)) {
 // AssertionFailure, which Run/Example meet. Returns NewUnit on success.
 func Assert(args ...rt.Value) rt.Value {
 	if len(args) < 1 {
-		return rt.Defect("%s", "Hiss! assert expects at least 1 argument, nya~")
+		return rt.Defect("%s", "error: assert expects at least 1 argument")
 	}
 	if !rt.Cond(args[0]) {
 		msg := "assertion failed: expected true"
@@ -75,7 +75,7 @@ func Assert(args ...rt.Value) rt.Value {
 // AssertEq asserts that two values are equal (by String representation).
 func AssertEq(args ...rt.Value) rt.Value {
 	if len(args) < 2 {
-		return rt.Defect("%s", "Hiss! assertEq expects at least 2 arguments, nya~")
+		return rt.Defect("%s", "error: assertEq expects at least 2 arguments")
 	}
 	actual := args[0]
 	expected := args[1]
@@ -104,7 +104,7 @@ func AssertViolates(fn rt.Value) (result rt.Value) {
 	name := "assertViolates"
 	f, ok := fn.(*rt.Func)
 	if !ok {
-		return assertionFailure(fmt.Sprintf("Hiss! %s expects a function, got %s, nya~", name, fn.Type()))
+		return assertionFailure(fmt.Sprintf("error: %s expects a function, got %s", name, fn.Type()))
 	}
 	// A violation is raised from inside the function that broke its contract,
 	// which leaves the program pointing there. Taken here, it goes back to
@@ -129,33 +129,26 @@ func AssertViolates(fn rt.Value) (result rt.Value) {
 		rt.Here(here)
 		return notAViolation(name, fb.Msg())
 	}
-	return assertionFailure(fmt.Sprintf("Hiss! %s expected the function to break a contract, but it ran to the end, nya~", name))
+	return assertionFailure(fmt.Sprintf("error: %s expected the function to break a contract, but it ran to the end", name))
 }
 
 // notAViolation is AssertViolates's failure for a function that failed with an error,
 // which is a different thing from breaking a contract and is said to be.
 func notAViolation(name, msg string) rt.Value {
-	return assertionFailure(fmt.Sprintf("Hiss! %s expected the function to break a contract, but it failed with an error: %s, nya~", name, bare(msg)))
+	return assertionFailure(fmt.Sprintf("error: %s expected the function to break a contract, but it failed with an error: %s", name, bare(msg)))
 }
 
-// bare is an error's message without the opener and the closer it was said
-// with, so that it can sit inside a message that has its own: the framing is
-// said once, in the program's voice, and what the error reported is left to
-// read as the sentence's own end. What the error says is kept as it is.
+// bare is an error's message without the "error: " it opens with, so that it
+// can sit inside a message that has its own: the framing is said once. What
+// the error says is kept as it is.
 func bare(msg string) string {
-	msg = strings.TrimPrefix(msg, "Hiss! ")
-	for _, closer := range []string{", nya~", " nya~"} {
-		if trimmed, ok := strings.CutSuffix(msg, closer); ok {
-			return trimmed
-		}
-	}
-	return msg
+	return strings.TrimPrefix(msg, "error: ")
 }
 
 // AssertNot asserts that a condition is falsy.
 func AssertNot(args ...rt.Value) rt.Value {
 	if len(args) < 1 {
-		return rt.Defect("%s", "Hiss! assertNot expects at least 1 argument, nya~")
+		return rt.Defect("%s", "error: assertNot expects at least 1 argument")
 	}
 	if rt.Cond(args[0]) {
 		msg := "assertion failed: expected false"
@@ -172,15 +165,15 @@ func AssertNot(args ...rt.Value) rt.Value {
 // as a failure.
 func Run(args ...rt.Value) rt.Value {
 	if len(args) < 2 {
-		return rt.Defect("%s", "Hiss! run expects 2 arguments (name, fn), nya~")
+		return rt.Defect("%s", "error: run expects 2 arguments (name, fn)")
 	}
 	name, ok := args[0].(*rt.String)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("Hiss! run expects a String name, got %s, nya~", args[0].Type()))
+		return rt.Defect("%s", fmt.Sprintf("error: run expects a String name, got %s", args[0].Type()))
 	}
 	fn, ok := args[1].(*rt.Func)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("Hiss! run expects a Func, got %s, nya~", args[1].Type()))
+		return rt.Defect("%s", fmt.Sprintf("error: run expects a Func, got %s", args[1].Type()))
 	}
 
 	passed, msg := runBody(fn)
@@ -242,26 +235,26 @@ func record(name string, passed bool, msg string) {
 // as a failure.
 func Example(args ...rt.Value) rt.Value {
 	if len(args) < 3 {
-		return rt.Defect("%s", "Hiss! catwalk expects 3 arguments (name, fn, expected), nya~")
+		return rt.Defect("%s", "error: catwalk expects 3 arguments (name, fn, expected)")
 	}
 	name, ok := args[0].(*rt.String)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("Hiss! catwalk expects a String name, got %s, nya~", args[0].Type()))
+		return rt.Defect("%s", fmt.Sprintf("error: catwalk expects a String name, got %s", args[0].Type()))
 	}
 	fn, ok := args[1].(*rt.Func)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("Hiss! catwalk expects a Func, got %s, nya~", args[1].Type()))
+		return rt.Defect("%s", fmt.Sprintf("error: catwalk expects a Func, got %s", args[1].Type()))
 	}
 	expected, ok := args[2].(*rt.String)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("Hiss! catwalk expects a String expected, got %s, nya~", args[2].Type()))
+		return rt.Defect("%s", fmt.Sprintf("error: catwalk expects a String expected, got %s", args[2].Type()))
 	}
 
 	// Capture stdout using os.Pipe.
 	oldStdout := os.Stdout
 	r, w, err := os.Pipe()
 	if err != nil {
-		return &rt.Failure{Message: fmt.Sprintf("Hiss! cannot create pipe, nya~: %v", err)}
+		return &rt.Failure{Message: fmt.Sprintf("error: cannot create pipe: %v", err)}
 	}
 	os.Stdout = w
 
@@ -339,9 +332,9 @@ func Report(args ...rt.Value) rt.Value {
 		skips = fmt.Sprintf(" (%d skipped)", skipped)
 	}
 	if failed == 0 {
-		fmt.Fprintln(output, paint(ansiGreen, rt.Say(fmt.Sprintf("All %d tests passed%s, nya~!", passed, skips))))
+		fmt.Fprintln(output, paint(ansiGreen, rt.Say(fmt.Sprintf("All %d tests passed%s!", passed, skips))))
 	} else {
-		fmt.Fprintln(output, paint(ansiRed, rt.Say(fmt.Sprintf("%d passed, %d failed%s, nya~", passed, failed, skips))))
+		fmt.Fprintln(output, paint(ansiRed, rt.Say(fmt.Sprintf("%d passed, %d failed%s", passed, failed, skips))))
 	}
 
 	if failed > 0 {

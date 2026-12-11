@@ -57,7 +57,7 @@ func Report(w io.Writer) {
 	if total > 0 {
 		pct = float64(covered) / float64(total) * 100
 	}
-	fmt.Fprintln(w, rt.Say(fmt.Sprintf("coverage: %.1f%% of statements, nya~", pct)))
+	fmt.Fprintln(w, rt.Say(fmt.Sprintf("coverage: %.1f%% of statements", pct)))
 }
 
 // WriteProfile writes block data in Go-compatible coverage profile format.

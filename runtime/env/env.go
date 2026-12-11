@@ -17,7 +17,7 @@ import (
 // or an argument of the wrong kind is the program's own mistake, so it is a
 // defect that nothing catches, not a failure to handle.
 func misuse(format string, args ...any) rt.Value {
-	return rt.Defect("Hiss! "+format+", nya~", args...)
+	return rt.Defect("error: "+format, args...)
 }
 
 // expectName extracts the variable name from a Value.

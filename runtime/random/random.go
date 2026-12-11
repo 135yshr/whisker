@@ -21,7 +21,7 @@ const maxHexBytes = 1024
 // or an argument of the wrong kind is the program's own mistake, so it is a
 // defect that nothing catches, not a failure to handle.
 func misuse(format string, args ...any) rt.Value {
-	return rt.Defect("Hiss! "+format+", nya~", args...)
+	return rt.Defect("error: "+format, args...)
 }
 
 // randomInt is swapped out in tests to make the outcome predictable.
@@ -63,10 +63,10 @@ func Pick(args ...rt.Value) rt.Value {
 	}
 	l, fb := rt.TryAsList(args[0])
 	if fb != nil {
-		return misuse("pick expects a %s, got %s", rt.Word("litter"), kind(args[0]))
+		return misuse("pick expects a %s, got %s", "List", kind(args[0]))
 	}
 	if l.Len() == 0 {
-		return misuse("pick cannot choose from an empty %s", rt.Word("litter"))
+		return misuse("pick cannot choose from an empty %s", "List")
 	}
 	return l.Get(int(randomInt(int64(l.Len()))))
 }

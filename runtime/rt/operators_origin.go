@@ -105,5 +105,5 @@ func withType(v Value, t reflect.Type) Value {
 }
 
 func doesNotFit(n any, t reflect.Type) Value {
-	return Defect("Hiss! %v does not fit in a %s, nya~", n, t)
+	return Defect("error: %v does not fit in a %s", n, t)
 }

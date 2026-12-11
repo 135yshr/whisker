@@ -137,26 +137,25 @@ func TakeSite() string {
 	return Where()
 }
 
-// KindWord is the word the program's dialect writes the kind with: beg and vow
-// in meow, requires and ensures in Whisker.
-func (v *Violation) KindWord() string { return Word(v.Kind) }
+// KindWord is the word a program writes the kind with: requires or ensures,
+// and defect for a defect.
+func (v *Violation) KindWord() string {
+	switch v.Kind {
+	case KindBeg:
+		return "requires"
+	case KindVow:
+		return "ensures"
+	}
+	return v.Kind
+}
 
-// Msg is what was broken, in the program's voice and without the position.
-//
-// meow says it as a cat would, and says whose fault it is by how it says it: a
-// beg that was ignored is the caller's, a vow that was broken the function's.
-// A dialect with a plain voice (it renames Yowl!) names the clause instead.
+// Msg is what was broken, without the position: a defect's own message, or
+// for a broken contract the clause, named with the function and its kind.
 func (v *Violation) Msg() string {
 	if v.Kind == KindDefect {
 		return Say(v.Message)
 	}
-	if plain, ok := words["Yowl!"]; ok && plain != "Yowl!" {
-		return fmt.Sprintf("%s %s %s %s", plain, v.Function, v.KindWord(), v.Clause)
-	}
-	if v.Kind == KindBeg {
-		return fmt.Sprintf("Yowl! %s's %s was ignored: %s, nya~", v.Function, v.KindWord(), v.Clause)
-	}
-	return fmt.Sprintf("Yowl! %s broke its %s: %s, nya~", v.Function, v.KindWord(), v.Clause)
+	return fmt.Sprintf("contract violated: %s %s %s", v.Function, v.KindWord(), v.Clause)
 }
 
 // Report is the whole report as it is printed: the position and the message,
@@ -372,7 +371,7 @@ func (v *Violation) Value() Value {
 	for i, name := range v.Names {
 		items[name] = v.Values[i]
 	}
-	return NewStruct(Word("ContractViolation"),
+	return NewStruct("ContractViolation",
 		[]string{"kind", "function", "clause", "values", "position"},
 		NewString(v.KindWord()), NewString(v.Function), NewString(v.Clause),
 		NewMap(items), NewString(v.Position))
@@ -407,7 +406,7 @@ func Defect(format string, args ...any) Value {
 // A clause that is a failure cannot be read as either, which is a defect.
 func Holds(v Value) bool {
 	if f, ok := v.(*Failure); ok {
-		Defect("Hiss! a contract clause could not be worked out: %s", f.Msg())
+		Defect("error: a contract clause could not be worked out: %s", f.Msg())
 	}
 	return Cond(v)
 }

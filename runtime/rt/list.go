@@ -27,7 +27,7 @@ func sortedKeys(m *Map) []string {
 func Keys(v Value) Value {
 	m, ok := v.(*Map)
 	if !ok {
-		return Defect("Hiss! %s requires a Basket, got %s, nya~", "keys", v.Type())
+		return Defect("error: %s requires a Basket, got %s", "keys", v.Type())
 	}
 	keys := sortedKeys(m)
 	out := make([]Value, len(keys))
@@ -53,7 +53,7 @@ func (l *List) Iter() iter.Seq[Value] {
 func requireList(name string, v Value) *List {
 	l, ok := v.(*List)
 	if !ok {
-		Defect("Hiss! %s requires a List, got %s, nya~", name, v.Type())
+		Defect("error: %s requires a List, got %s", name, v.Type())
 	}
 	return l
 }
@@ -62,7 +62,7 @@ func requireList(name string, v Value) *List {
 func requireFunc(name string, v Value) *Func {
 	fn, ok := v.(*Func)
 	if !ok {
-		Defect("Hiss! %s requires a Func, got %s, nya~", name, v.Type())
+		Defect("error: %s requires a Func, got %s", name, v.Type())
 	}
 	return fn
 }
@@ -170,7 +170,7 @@ func Filter(lst, fn Value) Value {
 	for v := range l.Iter() {
 		r := callWithArity("filter", f, v)
 		if rf, ok := r.(*Failure); ok {
-			return Defect("Hiss! %s needs the function to answer true or false, but it failed with: %s", "filter", rf.Msg())
+			return Defect("error: %s needs the function to answer true or false, but it failed with: %s", "filter", rf.Msg())
 		}
 		if Cond(r) {
 			result = append(result, v)
@@ -189,7 +189,7 @@ func FlatMap(lst, fn Value) Value {
 		r := callWithArity("flatMap", f, v)
 		rl, ok := r.(*List)
 		if !ok {
-			return Defect("Hiss! %s needs the function to answer a List, got %s, nya~", "flatMap", r.Type())
+			return Defect("error: %s needs the function to answer a List, got %s", "flatMap", r.Type())
 		}
 		for x := range rl.Iter() {
 			result = append(result, x)
@@ -214,11 +214,11 @@ func Each(lst, fn Value) Value {
 func Range(start, end Value) Value {
 	s, ok := start.(*Int)
 	if !ok {
-		return Defect("Hiss! %s requires an Int, got %s, nya~", "range", start.Type())
+		return Defect("error: %s requires an Int, got %s", "range", start.Type())
 	}
 	e, ok := end.(*Int)
 	if !ok {
-		return Defect("Hiss! %s requires an Int, got %s, nya~", "range", end.Type())
+		return Defect("error: %s requires an Int, got %s", "range", end.Type())
 	}
 	if e.Val <= s.Val {
 		return NewList()
@@ -268,7 +268,7 @@ func Find(lst, fn Value) Value {
 	for v := range l.Iter() {
 		r := callWithArity("find", f, v)
 		if rf, ok := r.(*Failure); ok {
-			return Defect("Hiss! %s needs the function to answer true or false, but it failed with: %s", "find", rf.Msg())
+			return Defect("error: %s needs the function to answer true or false, but it failed with: %s", "find", rf.Msg())
 		}
 		if Cond(r) {
 			return Some(v)
@@ -292,7 +292,7 @@ func Tail(lst Value) Value {
 // otherwise surface as a Go runtime panic or be silently ignored.
 func callWithArity(what string, f *Func, args ...Value) Value {
 	if f.Arity >= 0 && f.Arity != len(args) {
-		return Defect("Hiss! %s expects a function taking %d %s, but this one takes %d, nya~",
+		return Defect("error: %s expects a function taking %d %s, but this one takes %d",
 			what, len(args), plural(len(args), "argument"), f.Arity)
 	}
 	return f.Call(args...)

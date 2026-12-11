@@ -30,14 +30,14 @@ func PropConfig() (seed uint64, count int, err error) {
 	if s := os.Getenv(EnvPropCount); s != "" {
 		n, perr := strconv.Atoi(s)
 		if perr != nil || n < 1 {
-			return 0, 0, fmt.Errorf(rt.Say("Hiss! the number of cases must be 1 or more, got %q, nya~"), s)
+			return 0, 0, fmt.Errorf(rt.Say("error: the number of cases must be 1 or more, got %q"), s)
 		}
 		count = n
 	}
 	if s := os.Getenv(EnvPropSeed); s != "" {
 		n, perr := strconv.ParseUint(s, 10, 64)
 		if perr != nil {
-			return 0, 0, fmt.Errorf(rt.Say("Hiss! the seed must be a non-negative whole number, got %q, nya~"), s)
+			return 0, 0, fmt.Errorf(rt.Say("error: the seed must be a non-negative whole number, got %q"), s)
 		}
 		return n, count, nil
 	}
@@ -100,7 +100,7 @@ func runProp(name string, names, typeNames []string, examples [][]rt.Value, fn f
 	for i, tn := range typeNames {
 		g, ok := GenFor(tn)
 		if !ok {
-			return recordProp(name, false, fmt.Sprintf(rt.Say("Hiss! cannot generate a value of type %s, nya~"), tn))
+			return recordProp(name, false, fmt.Sprintf(rt.Say("error: cannot generate a value of type %s"), tn))
 		}
 		gens[i] = g
 	}
@@ -177,7 +177,7 @@ func runContract(name, fnName string, gens []Gen, fn func(args ...rt.Value) rt.V
 		}
 	}
 	if valid < count && (attempts-valid)*discardDen >= attempts*discardNum {
-		return recordSkip(name, fmt.Sprintf("too few valid inputs: only %d of %d generated satisfied requires, so the contract was not tried, nya~", valid, attempts))
+		return recordSkip(name, fmt.Sprintf("too few valid inputs: only %d of %d generated satisfied requires, so the contract was not tried", valid, attempts))
 	}
 	return recordProp(name, true, fmt.Sprintf("(%d cases)", valid))
 }

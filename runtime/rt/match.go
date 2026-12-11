@@ -77,7 +77,7 @@ func MatchConstructor(v Value, name string, arity int) bool {
 func ConstructorField(v Value, i int) Value {
 	k, ok := v.(*Struct)
 	if !ok || i < 0 || i >= len(k.FieldNames) {
-		return Defect("Hiss! no field %d to match, nya~", i)
+		return Defect("error: no field %d to match", i)
 	}
 	return k.Fields[k.FieldNames[i]]
 }
@@ -97,7 +97,7 @@ func MatchList(v Value, n int, rest bool) bool {
 func ListElem(v Value, i int) Value {
 	l, ok := v.(*List)
 	if !ok || i < 0 || i >= len(l.Items) {
-		return Defect("Hiss! no element %d to match, nya~", i)
+		return Defect("error: no element %d to match", i)
 	}
 	return l.Items[i]
 }
@@ -109,14 +109,14 @@ func ListElem(v Value, i int) Value {
 func ListRest(v Value, n int) Value {
 	l, ok := v.(*List)
 	if !ok || n < 0 || n > len(l.Items) {
-		return Defect("Hiss! no rest from element %d to match, nya~", n)
+		return Defect("error: no rest from element %d to match", n)
 	}
 	return &List{Items: l.Items[n:len(l.Items):len(l.Items)]}
 }
 
 // structuredMessage is the message of an error that carries v.
 func structuredMessage(v Value) string {
-	return "Hiss! " + showValue(v)
+	return "error: " + showValue(v)
 }
 
 // showValue is v as it is written in a program: a string in quotes, a variant
@@ -159,5 +159,5 @@ func showValue(v Value) string {
 // cover what it can be given, so this is reached only when a value is not of
 // the type the program said it was; it is a defect, as that is.
 func NoArm() Value {
-	return Defect("Hiss! no arm of the %s matched, nya~", Word("peek"))
+	return Defect("error: no arm of the %s matched", "match")
 }

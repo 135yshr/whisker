@@ -56,8 +56,8 @@ func IsErr(v Value) bool {
 func TryIsErr(v Value) bool {
 	k, ok := tryStruct(v)
 	if !ok {
-		Defect("Hiss! %s needs %s or %s (%s, %s, %s or %s), got %s, nya~", "?", withArticle(Word("Result")), withArticle(Word("Option")),
-			Word("Ok"), Word("Err"), Word("Some"), Word("None"), v.Type())
+		Defect("error: %s needs %s or %s (%s, %s, %s or %s), got %s", "?", withArticle("Result"), withArticle("Option"),
+			"Ok", "Err", "Some", "None", v.Type())
 		return false
 	}
 	return k.TypeName == VariantErr || k.TypeName == VariantNone
@@ -67,7 +67,7 @@ func TryIsErr(v Value) bool {
 func TryValue(v Value) Value {
 	k, ok := tryStruct(v)
 	if !ok || (k.TypeName != VariantOk && k.TypeName != VariantSome) {
-		return Defect("Hiss! %s needs %s or %s to take the value out of, got %s, nya~", "?", withArticle(Word("Ok")), withArticle(Word("Some")), v.Type())
+		return Defect("error: %s needs %s or %s to take the value out of, got %s", "?", withArticle("Ok"), withArticle("Some"), v.Type())
 	}
 	return k.Fields[k.FieldNames[0]]
 }
@@ -77,7 +77,7 @@ func TryValue(v Value) Value {
 func TryError(v Value) Value {
 	k, ok := tryStruct(v)
 	if !ok || (k.TypeName != VariantErr && k.TypeName != VariantNone) {
-		return Defect("Hiss! %s needs %s or %s to take the error out of, got %s, nya~", "?", withArticle(Word("Err")), withArticle(Word("None")), v.Type())
+		return Defect("error: %s needs %s or %s to take the error out of, got %s", "?", withArticle("Err"), withArticle("None"), v.Type())
 	}
 	if k.TypeName == VariantNone {
 		return k
@@ -91,7 +91,7 @@ func TryError(v Value) Value {
 func TryMapped(v, f Value) Value {
 	k, ok := tryStruct(v)
 	if !ok {
-		return Defect("Hiss! %s needs %s or %s to take the error out of, got %s, nya~", "?", withArticle(Word("Err")), withArticle(Word("None")), v.Type())
+		return Defect("error: %s needs %s or %s to take the error out of, got %s", "?", withArticle("Err"), withArticle("None"), v.Type())
 	}
 	if k.TypeName == VariantNone {
 		if _, isFunc := f.(*Func); isFunc {
@@ -110,10 +110,10 @@ func TryEnd(e Value) Value {
 	var msg string
 	switch e := e.(type) {
 	case *String:
-		msg = "Hiss! " + e.Val
+		msg = "error: " + e.Val
 	case *Struct:
 		if e.Sum == SumOption && e.TypeName == VariantNone {
-			msg = "Hiss! ? met " + Word("None") + ", with no reason to give, nya~"
+			msg = "error: ? met " + "None" + ", with no reason to give"
 			break
 		}
 		msg = structuredMessage(e)

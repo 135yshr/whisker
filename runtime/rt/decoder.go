@@ -28,7 +28,7 @@ type Decoder struct {
 }
 
 func (d *Decoder) Type() string   { return "Decoder" }
-func (d *Decoder) String() string { return "<" + Word("palate") + ">" }
+func (d *Decoder) String() string { return "<" + "Decoder" + ">" }
 func (d *Decoder) IsTruthy() bool { return true }
 
 // failure is the message for a value that is not what a decoder wanted.
@@ -46,17 +46,17 @@ func foundName(v Value) string {
 	case nil, *UnitValue:
 		return "null"
 	case *Int:
-		return Word("int")
+		return "Int"
 	case *Float:
-		return Word("float")
+		return "Float"
 	case *String:
-		return Word("string")
+		return "String"
 	case *Bool:
-		return Word("bool")
+		return "Bool"
 	case *List:
-		return Word("litter")
+		return "List"
 	case *Map:
-		return Word("basket")
+		return "Dict"
 	default:
 		return v.Type()
 	}
@@ -79,7 +79,7 @@ var (
 				return NewInt(int64(x.Val)), ""
 			}
 		}
-		return nil, expected(path, Word("int"), v)
+		return nil, expected(path, "Int", v)
 	}}
 	DecodeFloat Value = &Decoder{run: func(v Value, path string) (Value, string) {
 		switch x := v.(type) {
@@ -88,19 +88,19 @@ var (
 		case *Float:
 			return NewFloat(x.Val), ""
 		}
-		return nil, expected(path, Word("float"), v)
+		return nil, expected(path, "Float", v)
 	}}
 	DecodeString Value = &Decoder{run: func(v Value, path string) (Value, string) {
 		if x, ok := v.(*String); ok {
 			return NewString(x.Val), ""
 		}
-		return nil, expected(path, Word("string"), v)
+		return nil, expected(path, "String", v)
 	}}
 	DecodeBool Value = &Decoder{run: func(v Value, path string) (Value, string) {
 		if x, ok := v.(*Bool); ok {
 			return NewBool(x.Val), ""
 		}
-		return nil, expected(path, Word("bool"), v)
+		return nil, expected(path, "Bool", v)
 	}}
 )
 
@@ -116,7 +116,7 @@ func DecodeList(d Value) Value {
 	return &Decoder{run: func(v Value, path string) (Value, string) {
 		l, ok := v.(*List)
 		if !ok {
-			return nil, expected(path, Word("litter"), v)
+			return nil, expected(path, "List", v)
 		}
 		out := make([]Value, len(l.Items))
 		for i, item := range l.Items {
@@ -137,7 +137,7 @@ func DecodeDict(d Value) Value {
 	return &Decoder{run: func(v Value, path string) (Value, string) {
 		m, ok := v.(*Map)
 		if !ok {
-			return nil, expected(path, Word("basket"), v)
+			return nil, expected(path, "Dict", v)
 		}
 		out := make(map[string]Value, len(m.Items))
 		for _, k := range slices.Sorted(maps.Keys(m.Items)) {
@@ -155,7 +155,7 @@ func DecodeDict(d Value) Value {
 func fieldName(builtin string, name Value) string {
 	s, f := TryAsString(name)
 	if f != nil {
-		Defect("Hiss! %s needs a string for the field name, got %s, nya~", builtin, typeNameOf(name))
+		Defect("error: %s needs a string for the field name, got %s", builtin, typeNameOf(name))
 	}
 	return s
 }
@@ -168,7 +168,7 @@ func Field(name, d Value) Value {
 	return &Decoder{run: func(v Value, path string) (Value, string) {
 		m, ok := v.(*Map)
 		if !ok {
-			return nil, expected(path, Word("basket"), v)
+			return nil, expected(path, "Dict", v)
 		}
 		item, found := m.Get(key)
 		if !found {
@@ -187,7 +187,7 @@ func OptionalField(name, d Value) Value {
 	return &Decoder{run: func(v Value, path string) (Value, string) {
 		m, ok := v.(*Map)
 		if !ok {
-			return nil, expected(path, Word("basket"), v)
+			return nil, expected(path, "Dict", v)
 		}
 		item, found := m.Get(key)
 		if !found || isNull(item) {
@@ -269,7 +269,7 @@ func DecodeAndThen(f, d Value) Value {
 		}
 		next, ok := Call(f, x).(*Decoder)
 		if !ok {
-			Defect("Hiss! %s needs a function that makes a %s, nya~", "decodeAndThen", Word("palate"))
+			Defect("error: %s needs a function that makes a %s", "decodeAndThen", "Decoder")
 		}
 		return next.run(v, path)
 	}}
@@ -285,7 +285,7 @@ func DecodeSucceed(x Value) Value {
 func DecodeFail(msg Value) Value {
 	text, f := TryAsString(msg)
 	if f != nil {
-		Defect("Hiss! %s needs a string for the message, got %s, nya~", "decodeFail", typeNameOf(msg))
+		Defect("error: %s needs a string for the message, got %s", "decodeFail", typeNameOf(msg))
 	}
 	return &Decoder{run: func(_ Value, path string) (Value, string) { return nil, failure(path, text) }}
 }
@@ -295,7 +295,7 @@ func DecodeFail(msg Value) Value {
 func DecodeOneOf(list Value) Value {
 	l, f := TryAsList(list)
 	if f != nil {
-		Defect("Hiss! %s needs a %s of decoders, got %s, nya~", "decodeOneOf", Word("litter"), typeNameOf(list))
+		Defect("error: %s needs a %s of decoders, got %s", "decodeOneOf", "List", typeNameOf(list))
 	}
 	decs := make([]*Decoder, len(l.Items))
 	for i, d := range l.Items {
@@ -324,7 +324,7 @@ func asDecoder(builtin string, v Value) *Decoder {
 	if d, ok := v.(*Decoder); ok {
 		return d
 	}
-	Defect("Hiss! %s needs a %s, got %s, nya~", builtin, Word("palate"), typeNameOf(v))
+	Defect("error: %s needs a %s, got %s", builtin, "Decoder", typeNameOf(v))
 	return nil
 }
 

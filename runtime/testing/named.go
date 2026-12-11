@@ -28,11 +28,11 @@ func (t *Test) String() string { return "test " + strconv.Quote(t.Name) }
 func NewTest(name, body rt.Value) rt.Value {
 	n, ok := name.(*rt.String)
 	if !ok {
-		return rt.Defect("Hiss! %s expects a String name, got %s, nya~", "test", name.Type())
+		return rt.Defect("error: %s expects a String name, got %s", "test", name.Type())
 	}
 	fn, ok := body.(*rt.Func)
 	if !ok {
-		return rt.Defect("Hiss! %s expects a function to run, got %s, nya~", "test", body.Type())
+		return rt.Defect("error: %s expects a function to run, got %s", "test", body.Type())
 	}
 	return &Test{Name: n.Val, Body: fn}
 }
@@ -43,17 +43,17 @@ func Describe(name, tests rt.Value) rt.Value {
 	word := "describe"
 	n, ok := name.(*rt.String)
 	if !ok {
-		return rt.Defect("Hiss! %s expects a String name, got %s, nya~", word, name.Type())
+		return rt.Defect("error: %s expects a String name, got %s", word, name.Type())
 	}
 	l, ok := tests.(*rt.List)
 	if !ok {
-		return rt.Defect("Hiss! %s expects a List of tests, got %s, nya~", word, tests.Type())
+		return rt.Defect("error: %s expects a List of tests, got %s", word, tests.Type())
 	}
 	children := make([]*Test, 0, len(l.Items))
 	for _, item := range l.Items {
 		t, ok := item.(*Test)
 		if !ok {
-			return rt.Defect("Hiss! %s expects a List of tests, but it holds %s, nya~", word, item.Type())
+			return rt.Defect("error: %s expects a List of tests, but it holds %s", word, item.Type())
 		}
 		children = append(children, t)
 	}

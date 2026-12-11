@@ -26,7 +26,7 @@ func Index(container, key Value) Value {
 		// int is 32 bits on wasm, which backs the playground, so a large index
 		// would wrap around and silently select a valid element.
 		if i < math.MinInt || i > math.MaxInt {
-			return Defect("Hiss! Index %d out of range, nya~", i)
+			return Defect("error: Index %d out of range", i)
 		}
 		return obj.Get(int(i))
 	case *Map:
@@ -37,10 +37,10 @@ func Index(container, key Value) Value {
 		if v, ok := obj.Get(k); ok {
 			return v
 		}
-		return Defect("Hiss! key %q not found, nya~", k)
+		return Defect("error: key %q not found", k)
 	case nil:
-		return Defect("Hiss! cannot index a missing value, nya~")
+		return Defect("error: cannot index a missing value")
 	default:
-		return Defect("Hiss! cannot index %s, nya~", obj.Type())
+		return Defect("error: cannot index %s", obj.Type())
 	}
 }

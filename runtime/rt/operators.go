@@ -21,7 +21,7 @@ func Add(a, b Value) Value {
 			return carry(NewString(a.Val+b.Val), a, b)
 		}
 	}
-	return Defect("Hiss! Cannot add %s and %s, nya~", a.Type(), b.Type())
+	return Defect("error: Cannot add %s and %s", a.Type(), b.Type())
 }
 
 // Sub performs subtraction on same-type operands only.
@@ -41,7 +41,7 @@ func Sub(a, b Value) Value {
 			return carry(NewFloat(a.Val-b.Val), a, b)
 		}
 	}
-	return Defect("Hiss! Cannot subtract %s and %s, nya~", a.Type(), b.Type())
+	return Defect("error: Cannot subtract %s and %s", a.Type(), b.Type())
 }
 
 // Mul performs multiplication on same-type operands only.
@@ -61,7 +61,7 @@ func Mul(a, b Value) Value {
 			return carry(NewFloat(a.Val*b.Val), a, b)
 		}
 	}
-	return Defect("Hiss! Cannot multiply %s and %s, nya~", a.Type(), b.Type())
+	return Defect("error: Cannot multiply %s and %s", a.Type(), b.Type())
 }
 
 // Div performs division on same-type operands only.
@@ -79,12 +79,12 @@ func Div(a, b Value) Value {
 	case *Float:
 		if b, ok := b.(*Float); ok {
 			if b.Val == 0 {
-				return Defect("Hiss! Division by zero, nya~")
+				return Defect("error: Division by zero")
 			}
 			return carry(NewFloat(a.Val/b.Val), a, b)
 		}
 	}
-	return Defect("Hiss! Cannot divide %s and %s, nya~", a.Type(), b.Type())
+	return Defect("error: Cannot divide %s and %s", a.Type(), b.Type())
 }
 
 // Mod performs modulo on integers only.
@@ -99,7 +99,7 @@ func Mod(a, b Value) Value {
 			return carry(NewUInt(ModUInt(au.Val, bu.Val)), au, bu)
 		}
 	}
-	return Defect("Hiss! Cannot modulo %s and %s, nya~", a.Type(), b.Type())
+	return Defect("error: Cannot modulo %s and %s", a.Type(), b.Type())
 }
 
 // Negate negates a value.
@@ -110,9 +110,9 @@ func Negate(v Value) Value {
 	case *Float:
 		return carry(NewFloat(-v.Val), v, v)
 	case *UInt:
-		return Defect("Hiss! Cannot negate %s, an unsigned integer has no negative, nya~", v.Type())
+		return Defect("error: Cannot negate %s, an unsigned integer has no negative", v.Type())
 	default:
-		return Defect("Hiss! Cannot negate %s, nya~", v.Type())
+		return Defect("error: Cannot negate %s", v.Type())
 	}
 }
 
@@ -170,7 +170,7 @@ func Equal(a, b Value) Value {
 			return NewBool(structEqual(a, b))
 		}
 	}
-	return Defect("Hiss! Cannot compare %s and %s, nya~", a.Type(), b.Type())
+	return Defect("error: Cannot compare %s and %s", a.Type(), b.Type())
 }
 
 func listEqual(a, b *List) bool {
@@ -198,7 +198,7 @@ func structEqual(a, b *Struct) bool {
 		if a.isWrapper() && b.isWrapper() {
 			return false
 		}
-		Defect("Hiss! Cannot compare %s and %s, nya~", a.TypeName, b.TypeName)
+		Defect("error: Cannot compare %s and %s", a.TypeName, b.TypeName)
 		return false
 	}
 	if len(a.FieldNames) != len(b.FieldNames) {
@@ -238,7 +238,7 @@ func LessThan(a, b Value) Value {
 			return NewBool(a.Val < b.Val)
 		}
 	}
-	return Defect("Hiss! Cannot compare %s and %s, nya~", a.Type(), b.Type())
+	return Defect("error: Cannot compare %s and %s", a.Type(), b.Type())
 }
 
 // GreaterThan performs greater-than comparison on same-type operands only.
@@ -257,7 +257,7 @@ func GreaterThan(a, b Value) Value {
 			return NewBool(a.Val > b.Val)
 		}
 	}
-	return Defect("Hiss! Cannot compare %s and %s, nya~", a.Type(), b.Type())
+	return Defect("error: Cannot compare %s and %s", a.Type(), b.Type())
 }
 
 // LessEqual performs less-than-or-equal comparison on same-type operands only.
@@ -276,7 +276,7 @@ func LessEqual(a, b Value) Value {
 			return NewBool(a.Val <= b.Val)
 		}
 	}
-	return Defect("Hiss! Cannot compare %s and %s, nya~", a.Type(), b.Type())
+	return Defect("error: Cannot compare %s and %s", a.Type(), b.Type())
 }
 
 // GreaterEqual performs greater-than-or-equal comparison on same-type operands only.
@@ -295,7 +295,7 @@ func GreaterEqual(a, b Value) Value {
 			return NewBool(a.Val >= b.Val)
 		}
 	}
-	return Defect("Hiss! Cannot compare %s and %s, nya~", a.Type(), b.Type())
+	return Defect("error: Cannot compare %s and %s", a.Type(), b.Type())
 }
 
 // And performs logical AND (short-circuit). Both operands are bools, and the
@@ -327,6 +327,6 @@ func Cond(v Value) bool {
 	if f, ok := v.(*Failure); ok {
 		f.IsTruthy() // a failure has its own report
 	}
-	Defect("Hiss! condition must be bool, got %s, nya~", v.Type())
+	Defect("error: condition must be bool, got %s", v.Type())
 	return false
 }

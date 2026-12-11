@@ -52,7 +52,7 @@ func MatchTuple(v Value, n int) bool {
 func TupleElem(v Value, i int) Value {
 	t, ok := v.(*Tuple)
 	if !ok || i < 0 || i >= len(t.Elems) {
-		return Defect("Hiss! no element %d to match, nya~", i)
+		return Defect("error: no element %d to match", i)
 	}
 	return t.Elems[i]
 }
@@ -62,7 +62,7 @@ func TupleElem(v Value, i int) Value {
 // the checker rules out wherever it knows the type.
 func TupleOf(v Value, n int) Value {
 	if !MatchTuple(v, n) {
-		return Defect("Hiss! cannot take %s apart as a tuple of %d, nya~", v.Type(), n)
+		return Defect("error: cannot take %s apart as a tuple of %d", v.Type(), n)
 	}
 	return v
 }
@@ -83,8 +83,8 @@ func Partition(lst Value) Value {
 		case ok && k.Sum == SumResult && k.TypeName == VariantErr && len(k.FieldNames) == 1:
 			errs = append(errs, k.Fields[k.FieldNames[0]])
 		default:
-			return Defect("Hiss! %s needs a list of %s (%s or %s), but one element is %s, nya~", "partition",
-				Word("Result"), Word("Ok"), Word("Err"), v.Type())
+			return Defect("error: %s needs a list of %s (%s or %s), but one element is %s", "partition",
+				"Result", "Ok", "Err", v.Type())
 		}
 	}
 	return NewTuple(NewList(oks...), NewList(errs...))

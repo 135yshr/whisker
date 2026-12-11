@@ -42,18 +42,18 @@ func Print(args ...Value) Value {
 // it returns a partially applied function. Calling a failure is a defect.
 func Call(fn Value, args ...Value) Value {
 	if e, ok := fn.(*Failure); ok {
-		return Defect("Hiss! an error is not callable (it said: %s), nya~", e.Msg())
+		return Defect("error: an error is not callable (it said: %s)", e.Msg())
 	}
 	f, ok := fn.(*Func)
 	if !ok {
-		return Defect("Hiss! %s is not callable, nya~", fn.Type())
+		return Defect("error: %s is not callable", fn.Type())
 	}
 	if f.Arity > 0 {
 		if len(args) < f.Arity {
 			return PartialApply(f, args...)
 		}
 		if len(args) > f.Arity {
-			return Defect("Hiss! %s expects %d arguments but got %d, nya~", f.Name, f.Arity, len(args))
+			return Defect("error: %s expects %d arguments but got %d", f.Name, f.Arity, len(args))
 		}
 	}
 	// A call that comes back leaves the program where the call was made, not
@@ -80,7 +80,7 @@ func Len(v Value) Value {
 	case *Map:
 		return NewInt(int64(len(v.Items)))
 	default:
-		return Defect("Hiss! Cannot get length of %s, nya~", v.Type())
+		return Defect("error: Cannot get length of %s", v.Type())
 	}
 }
 
@@ -97,7 +97,7 @@ func ToInt(v Value) Value {
 		// Converting NaN, an infinity or an out-of-range float to int64 is
 		// implementation-defined in Go; refuse instead of returning garbage.
 		if math.IsNaN(v.Val) || math.IsInf(v.Val, 0) || v.Val >= 9223372036854775808.0 || v.Val < -9223372036854775808.0 {
-			return Defect("Hiss! Cannot convert %s to Int, nya~", v.String())
+			return Defect("error: Cannot convert %s to Int", v.String())
 		}
 		return NewInt(int64(v.Val))
 	case *Bool:
@@ -115,7 +115,7 @@ func ToInt(v Value) Value {
 		}
 		return Some(NewInt(n))
 	default:
-		return Defect("Hiss! Cannot convert %s to Int, nya~", v.Type())
+		return Defect("error: Cannot convert %s to Int", v.Type())
 	}
 }
 
@@ -141,7 +141,7 @@ func ToFloat(v Value) Value {
 		}
 		return Some(NewFloat(f))
 	default:
-		return Defect("Hiss! Cannot convert %s to Float, nya~", v.Type())
+		return Defect("error: Cannot convert %s to Float", v.Type())
 	}
 }
 
@@ -151,7 +151,7 @@ func ParseInt(v Value) Value {
 	refuseFailure(v)
 	s, ok := v.(*String)
 	if !ok {
-		return Defect("Hiss! Cannot parse %s as an Int, nya~", v.Type())
+		return Defect("error: Cannot parse %s as an Int", v.Type())
 	}
 	return ToInt(s)
 }
@@ -161,7 +161,7 @@ func ParseFloat(v Value) Value {
 	refuseFailure(v)
 	s, ok := v.(*String)
 	if !ok {
-		return Defect("Hiss! Cannot parse %s as a Float, nya~", v.Type())
+		return Defect("error: Cannot parse %s as a Float", v.Type())
 	}
 	return ToFloat(s)
 }
@@ -173,7 +173,7 @@ func Truncate(v Value) Value {
 	refuseFailure(v)
 	f, ok := v.(*Float)
 	if !ok {
-		return Defect("Hiss! Cannot truncate %s, only a Float, nya~", v.Type())
+		return Defect("error: Cannot truncate %s, only a Float", v.Type())
 	}
 	return ToInt(f)
 }
@@ -183,7 +183,7 @@ func ToUInt(v Value) Value {
 	refuseFailure(v)
 	i, ok := v.(*Int)
 	if !ok {
-		return Defect("Hiss! Cannot convert %s to UInt, only an Int, nya~", v.Type())
+		return Defect("error: Cannot convert %s to UInt, only an Int", v.Type())
 	}
 	if i.Val < 0 {
 		return None()
@@ -197,7 +197,7 @@ func UIntToInt(v Value) Value {
 	refuseFailure(v)
 	u, ok := v.(*UInt)
 	if !ok {
-		return Defect("Hiss! Cannot convert %s to Int, only a UInt, nya~", v.Type())
+		return Defect("error: Cannot convert %s to Int, only a UInt", v.Type())
 	}
 	if u.Val > math.MaxInt64 {
 		return None()
@@ -214,6 +214,6 @@ func ToString(v Value) Value {
 // failure was not handled where it arose, and a builtin cannot answer for it.
 func refuseFailure(v Value) {
 	if e, ok := v.(*Failure); ok {
-		Defect("Hiss! an error was handed to a builtin (it said: %s), nya~", e.Msg())
+		Defect("error: an error was handed to a builtin (it said: %s)", e.Msg())
 	}
 }

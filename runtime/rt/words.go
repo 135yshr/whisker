@@ -35,11 +35,11 @@ func Word(w string) string {
 }
 
 // displayName is how a type or variant of the given name is written in a
-// message or a printed value: a built-in one in the program's dialect's word,
-// any other as the program declared it.
+// message or a printed value: a built-in one without its internal prefix (Some
+// for __Some), any other as the program declared it.
 func displayName(name string) string {
 	if rest, ok := strings.CutPrefix(name, internalPrefix); ok && sharedWords[rest] {
-		return Word(rest)
+		return rest
 	}
 	return name
 }

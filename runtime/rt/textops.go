@@ -37,7 +37,7 @@ func Replace(s, search, replacement Value) Value {
 	// An empty search string would have strings.ReplaceAll insert the
 	// replacement between every character, which is never what was meant.
 	if from == "" {
-		return Defect("Hiss! replace needs something to search for, nya~")
+		return Defect("error: replace needs something to search for")
 	}
 	return NewString(strings.ReplaceAll(str, from, to))
 }
@@ -63,7 +63,7 @@ func Pad(s, width Value) Value {
 	// leaves it negative, so a width of -9223372036854775808 would otherwise
 	// slip past this check and be asked for.
 	if n < -maxPad || n > maxPad {
-		return Defect("Hiss! pad expects a width of at most %d, got %d, nya~", maxPad, n)
+		return Defect("error: pad expects a width of at most %d, got %d", maxPad, n)
 	}
 	right := n >= 0
 	if n < 0 {
@@ -86,7 +86,7 @@ func Pad(s, width Value) Value {
 func Reverse(v Value) Value {
 	list, ok := v.(*List)
 	if !ok {
-		return Defect("Hiss! reverse requires a %s, got %s, nya~", Word("litter"), typeNameOf(v))
+		return Defect("error: reverse requires a %s, got %s", "List", typeNameOf(v))
 	}
 	items := make([]Value, len(list.Items))
 	for i, item := range list.Items {
@@ -103,7 +103,7 @@ func Reverse(v Value) Value {
 func Sort(v Value) Value {
 	list, ok := v.(*List)
 	if !ok {
-		return Defect("Hiss! sort requires a %s, got %s, nya~", Word("litter"), typeNameOf(v))
+		return Defect("error: sort requires a %s, got %s", "List", typeNameOf(v))
 	}
 	items := make([]Value, len(list.Items))
 	copy(items, list.Items)
@@ -142,14 +142,14 @@ func sortableKind(items []Value) string {
 		case *UInt:
 			this = "UInt"
 		default:
-			Defect("Hiss! sort cannot order a %s, nya~", typeNameOf(item))
+			Defect("error: sort cannot order a %s", typeNameOf(item))
 		}
 		if kind == "" {
 			kind = this
 			continue
 		}
 		if kind != this {
-			Defect("Hiss! sort cannot order a %s holding both %s and %s, nya~", Word("litter"), kind, this)
+			Defect("error: sort cannot order a %s holding both %s and %s", "List", kind, this)
 		}
 	}
 	return kind

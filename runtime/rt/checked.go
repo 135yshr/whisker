@@ -13,7 +13,7 @@ import (
 // overflow ends the program: the result of op does not fit in an int. The
 // message names the type in the program's dialect: int in meow, Int in Whisker.
 func overflow(a int64, op string, b int64) {
-	Defect("Hiss! Integer overflow: %d %s %d does not fit in an %s, nya~", a, op, b, Word("int"))
+	Defect("error: Integer overflow: %d %s %d does not fit in an %s", a, op, b, "Int")
 }
 
 // AddInt returns a + b, or ends the program when the sum does not fit.
@@ -50,7 +50,7 @@ func MulInt(a, b int64) int64 {
 // quotient that does not fit — the smallest int by -1 — end the program.
 func DivInt(a, b int64) int64 {
 	if b == 0 {
-		Defect("Hiss! Division by zero, nya~")
+		Defect("error: Division by zero")
 	}
 	if a == math.MinInt64 && b == -1 {
 		overflow(a, "/", b)
@@ -62,7 +62,7 @@ func DivInt(a, b int64) int64 {
 // smallest int by -1, whose quotient does not fit.
 func ModInt(a, b int64) int64 {
 	if b == 0 {
-		Defect("Hiss! Division by zero, nya~")
+		Defect("error: Division by zero")
 	}
 	if a == math.MinInt64 && b == -1 {
 		overflow(a, "%", b)
@@ -74,7 +74,7 @@ func ModInt(a, b int64) int64 {
 // does not fit.
 func NegInt(a int64) int64 {
 	if a == math.MinInt64 {
-		Defect("Hiss! Integer overflow: negating %d does not fit in an %s, nya~", a, Word("int"))
+		Defect("error: Integer overflow: negating %d does not fit in an %s", a, "Int")
 	}
 	return -a
 }
@@ -83,7 +83,7 @@ func NegInt(a int64) int64 {
 // a defect, said the way an int's is.
 
 func overflowU(a uint64, op string, b uint64) {
-	Defect("Hiss! Integer overflow: %d %s %d does not fit in a %s, nya~", a, op, b, Word("uint"))
+	Defect("error: Integer overflow: %d %s %d does not fit in a %s", a, op, b, "UInt")
 }
 
 // AddUInt returns a + b, or ends the program when the sum does not fit.
@@ -115,7 +115,7 @@ func MulUInt(a, b uint64) uint64 {
 // DivUInt returns a / b. A zero divisor ends the program.
 func DivUInt(a, b uint64) uint64 {
 	if b == 0 {
-		Defect("Hiss! Division by zero, nya~")
+		Defect("error: Division by zero")
 	}
 	return a / b
 }
@@ -123,7 +123,7 @@ func DivUInt(a, b uint64) uint64 {
 // ModUInt returns a % b. A zero divisor ends the program.
 func ModUInt(a, b uint64) uint64 {
 	if b == 0 {
-		Defect("Hiss! Division by zero, nya~")
+		Defect("error: Division by zero")
 	}
 	return a % b
 }

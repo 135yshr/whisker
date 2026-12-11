@@ -43,7 +43,7 @@ var (
 func CallGo(what string, fn any, args ...Value) Value {
 	rv := reflect.ValueOf(fn)
 	if !rv.IsValid() || rv.Kind() != reflect.Func {
-		return Defect("Hiss! %s is not something that can be called, nya~", what)
+		return Defect("error: %s is not something that can be called", what)
 	}
 	if !takesContext(rv.Type()) {
 		return callReflected(context.Background(), what, rv, args)
@@ -69,7 +69,7 @@ func letGoIfFailed(cancel context.CancelFunc, got Value) {
 func CallGoContext(ctx context.Context, what string, fn any, args ...Value) Value {
 	rv := reflect.ValueOf(fn)
 	if !rv.IsValid() || rv.Kind() != reflect.Func {
-		return Defect("Hiss! %s is not something that can be called, nya~", what)
+		return Defect("error: %s is not something that can be called", what)
 	}
 	return callReflected(ctx, what, rv, args)
 }
@@ -81,10 +81,10 @@ func CallGoContext(ctx context.Context, what string, fn any, args ...Value) Valu
 func CallGoMethod(ctx context.Context, recv Value, name string, args ...Value) Value {
 	o, ok := AsOpaque(recv)
 	if !ok {
-		return Defect("Hiss! Cannot call %s on a %s, nya~", name, recv.Type())
+		return Defect("error: Cannot call %s on a %s", name, recv.Type())
 	}
 	if o.V == nil {
-		return Defect("Hiss! Cannot call %s on nothing, nya~", name)
+		return Defect("error: Cannot call %s on nothing", name)
 	}
 	return callMethodOn(ctx, nil, recv, o.V, o.String(), name, args)
 }
@@ -147,7 +147,7 @@ func callMethodOn(ctx context.Context, cancel context.CancelFunc, recv Value, ta
 		if cancel != nil {
 			cancel()
 		}
-		return Defect("Hiss! %s has no %s, nya~", what, name)
+		return Defect("error: %s has no %s", what, name)
 	}
 	if cancel != nil && !takesContext(m.Type()) {
 		cancel()
@@ -228,7 +228,7 @@ func CallMember(recv Value, name string, args ...Value) Value {
 	switch v := recv.(type) {
 	case *Opaque:
 		if v.V == nil {
-			return Defect("Hiss! Cannot call %s on nothing, nya~", name)
+			return Defect("error: Cannot call %s on nothing", name)
 		}
 		if name == "deref" && len(args) == 0 && isPlainPointer(reflect.TypeOf(v.V)) {
 			if p := reflect.ValueOf(v.V); !p.IsNil() {
@@ -239,7 +239,7 @@ func CallMember(recv Value, name string, args ...Value) Value {
 		return callMethodOn(ctx, cancel, v, v.V, v.String(), goMethodName(name), args)
 	case *Struct:
 		if hasOut(args) {
-			return Defect("Hiss! _ marks a Go out-parameter, so it only goes in a call to a Go function, nya~")
+			return Defect("error: _ marks a Go out-parameter, so it only goes in a call to a Go function")
 		}
 		// Reading a member and calling one are the same question asked twice,
 		// so they are answered in one place: a field holding a function is
@@ -263,9 +263,9 @@ func CallMember(recv Value, name string, args ...Value) Value {
 		return callMethodOn(ctx, cancel, recv, o.Origin(), what, goMethodName(name), args)
 	}
 	if _, nothing := recv.(*UnitValue); nothing && name == "deref" {
-		return Defect("Hiss! Cannot deref nothing: the pointer is nil, nya~")
+		return Defect("error: Cannot deref nothing: the pointer is nil")
 	}
-	return Defect("Hiss! Cannot call %s on a %s, nya~", name, recv.Type())
+	return Defect("error: Cannot call %s on a %s", name, recv.Type())
 }
 
 // goMethodName spells a member the way Go writes a method name, so that a Meow
@@ -315,10 +315,10 @@ func callReflected(ctx context.Context, what string, fn reflect.Value, args []Va
 	wanted := t.NumIn() - next
 	if t.IsVariadic() {
 		if len(args) < wanted-1 {
-			return Defect("Hiss! %s wants at least %d arguments, got %d, nya~", what, wanted-1, len(args))
+			return Defect("error: %s wants at least %d arguments, got %d", what, wanted-1, len(args))
 		}
 	} else if len(args) != wanted {
-		return Defect("Hiss! %s wants %d arguments, got %d, nya~", what, wanted, len(args))
+		return Defect("error: %s wants %d arguments, got %d", what, wanted, len(args))
 	}
 
 	var targets []reflect.Value
@@ -334,7 +334,7 @@ func callReflected(ctx context.Context, what string, fn reflect.Value, args []Va
 		if isOut(arg) {
 			gv, target, ok := outTarget(pt)
 			if !ok {
-				return Defect("Hiss! %s argument %d: _ marks where a Go function writes its result, so the parameter has to be a pointer or any; this one is %s, nya~", what, i+1, pt)
+				return Defect("error: %s argument %d: _ marks where a Go function writes its result, so the parameter has to be a pointer or any; this one is %s", what, i+1, pt)
 			}
 			in = append(in, gv)
 			targets = append(targets, target)
@@ -342,7 +342,7 @@ func callReflected(ctx context.Context, what string, fn reflect.Value, args []Va
 		}
 		gv, err := toGo(arg, pt)
 		if err != nil {
-			return Defect("Hiss! %s argument %d: %s, nya~", what, i+1, err)
+			return Defect("error: %s argument %d: %s", what, i+1, err)
 		}
 		in = append(in, gv)
 	}
@@ -373,7 +373,7 @@ func callAndRecover(what string, fn reflect.Value, in, targets []reflect.Value) 
 				v = ErrOf("%s came apart: %v", what, r)
 				return
 			}
-			v = Defect("Hiss! %s came apart: %v, nya~", what, r)
+			v = Defect("error: %s came apart: %v", what, r)
 		}
 	}()
 	out := fn.Call(in)
@@ -856,7 +856,7 @@ func toGo(v Value, t reflect.Type) (reflect.Value, error) {
 			return reflect.Value{}, fmt.Errorf("cannot read a %s as a %s", v.Type(), t)
 		}
 		if t.Key().Kind() != reflect.String {
-			return reflect.Value{}, fmt.Errorf("cannot read a %s as a %s", Word("basket"), t)
+			return reflect.Value{}, fmt.Errorf("cannot read a %s as a %s", "Dict", t)
 		}
 		out := reflect.MakeMapWithSize(t, len(m.Items))
 		for k, item := range m.Items {
@@ -1155,7 +1155,7 @@ func GetMember(recv Value, name string) Value {
 	}
 	target, what, fromGo := goBehind(recv)
 	if !fromGo {
-		return Defect("Hiss! Cannot read %s of a %s, nya~", name, recv.Type())
+		return Defect("error: Cannot read %s of a %s", name, recv.Type())
 	}
 	// A record read from Go is a basket of its fields, under the names a
 	// program writes (status_code), and a field is reached with a dot as well:
@@ -1177,7 +1177,7 @@ func GetMember(recv Value, name string) Value {
 	}
 	if method := goMethodName(name); !isDeref(recv, name) {
 		if _, _, found := methodOf(target, method); !found {
-			return Defect("Hiss! %s has no %s, nya~", what, method)
+			return Defect("error: %s has no %s", what, method)
 		}
 	}
 	return NewFunc(name, func(args ...Value) Value {
@@ -1254,7 +1254,7 @@ func ConvertTo[T any](what string, v Value) Value {
 func Convert(what string, v Value, t reflect.Type) Value {
 	gv, err := toGo(v, t)
 	if err != nil {
-		return Defect("Hiss! %s: %v, nya~", what, err)
+		return Defect("error: %s: %v", what, err)
 	}
 	return fromGo(gv)
 }

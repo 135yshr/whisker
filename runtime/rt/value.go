@@ -165,7 +165,7 @@ func PartialApply(fn *Func, args ...Value) *Func {
 }
 
 func (f *Func) Type() string   { return "Func" }
-func (f *Func) String() string { return fmt.Sprintf("<%s %s>", Word("meow"), f.Name) }
+func (f *Func) String() string { return fmt.Sprintf("<%s %s>", "fn", f.Name) }
 func (f *Func) IsTruthy() bool { return true }
 
 // Call invokes the function with the given arguments.
@@ -184,7 +184,7 @@ type Failure struct {
 	Message string
 }
 
-func (e *Failure) Type() string   { return Word("Furball") }
+func (e *Failure) Type() string   { return "Failure" }
 func (e *Failure) String() string { return Say(e.Message) }
 
 // Msg is the message of e, which is what it prints and what an unhandled one
@@ -194,7 +194,7 @@ func (e *Failure) Msg() string { return e.Message }
 // IsTruthy is a defect: an error is neither true nor false, so a program that
 // tests one has used it as something it is not.
 func (e *Failure) IsTruthy() bool {
-	Defect("Hiss! an error cannot be used as a condition (it said: %s), nya~", e.Msg())
+	Defect("error: an error cannot be used as a condition (it said: %s)", e.Msg())
 	return false
 }
 
@@ -228,7 +228,7 @@ func (l *List) Len() int {
 // Get returns the item at the given index. An index out of range is a defect.
 func (l *List) Get(index int) Value {
 	if index < 0 || index >= len(l.Items) {
-		return Defect("Hiss! Index %d out of range, nya~", index)
+		return Defect("error: Index %d out of range", index)
 	}
 	return l.Items[index]
 }
@@ -255,7 +255,7 @@ func (k *Struct) isWrapper() bool {
 // is a defect.
 func NewStruct(typeName string, fieldNames []string, args ...Value) Value {
 	if len(args) != len(fieldNames) {
-		return Defect("Hiss! %s expects %d fields but got %d, nya~", typeName, len(fieldNames), len(args))
+		return Defect("error: %s expects %d fields but got %d", typeName, len(fieldNames), len(args))
 	}
 	fields := make(map[string]Value, len(fieldNames))
 	for i, name := range fieldNames {
@@ -285,7 +285,7 @@ func UpdateStruct(base Value, names []string, vals ...Value) Value {
 	}
 	k, ok := base.(*Struct)
 	if !ok {
-		return Defect("Hiss! Cannot update a field of a %s, nya~", base.Type())
+		return Defect("error: Cannot update a field of a %s", base.Type())
 	}
 	fields := make(map[string]Value, len(k.Fields))
 	for name, v := range k.Fields {
@@ -293,7 +293,7 @@ func UpdateStruct(base Value, names []string, vals ...Value) Value {
 	}
 	for i, name := range names {
 		if _, has := fields[name]; !has {
-			return Defect("Hiss! %s has no field %s, nya~", k.TypeName, name)
+			return Defect("error: %s has no field %s", k.TypeName, name)
 		}
 		fields[name] = vals[i]
 	}
@@ -310,7 +310,7 @@ func Compose(first, second Value) Value {
 			return fail
 		}
 		if _, ok := f.(*Func); !ok {
-			return Defect("Hiss! Cannot compose a %s, only functions, nya~", f.Type())
+			return Defect("error: Cannot compose a %s, only functions", f.Type())
 		}
 	}
 	return NewFuncWithArity("composed", 1, func(args ...Value) Value {
@@ -351,7 +351,7 @@ func (k *Struct) String() string {
 func (k *Struct) GetField(name string) Value {
 	v, ok := k.Fields[name]
 	if !ok {
-		return Defect("Hiss! %s has no field %s, nya~", k.TypeName, name)
+		return Defect("error: %s has no field %s", k.TypeName, name)
 	}
 	return v
 }
@@ -404,7 +404,7 @@ func (m *Map) Get(key string) (Value, bool) {
 
 // ToJSON serializes a Value to its JSON string representation.
 // On failure (unsupported type or Failure input) it returns the JSON-encoded
-// error message string, prefixed with the Hiss marker. Callers that need to
+// error message string, opening with "error:". Callers that need to
 // distinguish errors from valid JSON should use ToJSONValue.
 func ToJSON(v Value) string {
 	switch val := v.(type) {
@@ -459,7 +459,7 @@ func ToJSON(v Value) string {
 		b, _ := json.Marshal(val.Msg())
 		return string(b)
 	default:
-		b, _ := json.Marshal(fmt.Sprintf("Hiss! cannot serialize %s to JSON, nya~", v.Type()))
+		b, _ := json.Marshal(fmt.Sprintf("error: cannot serialize %s to JSON", v.Type()))
 		return string(b)
 	}
 }
@@ -473,9 +473,9 @@ func TryAsInt(v Value) (int64, *Failure) {
 		return i.Val, nil
 	}
 	if v == nil {
-		return 0, &Failure{Message: "Hiss! expected int but got nil, nya~"}
+		return 0, &Failure{Message: "error: expected int but got nil"}
 	}
-	return 0, &Failure{Message: fmt.Sprintf("Hiss! expected int but got %s, nya~", v.Type())}
+	return 0, &Failure{Message: fmt.Sprintf("error: expected int but got %s", v.Type())}
 }
 
 // TryAsUInt extracts a uint64 from a Value, returning a Failure on type mismatch.
@@ -487,9 +487,9 @@ func TryAsUInt(v Value) (uint64, *Failure) {
 		return u.Val, nil
 	}
 	if v == nil {
-		return 0, &Failure{Message: "Hiss! expected uint but got nil, nya~"}
+		return 0, &Failure{Message: "error: expected uint but got nil"}
 	}
-	return 0, &Failure{Message: fmt.Sprintf("Hiss! expected uint but got %s, nya~", v.Type())}
+	return 0, &Failure{Message: fmt.Sprintf("error: expected uint but got %s", v.Type())}
 }
 
 // TryAsFloat extracts a float64 from a Value, returning a Failure on type mismatch.
@@ -501,9 +501,9 @@ func TryAsFloat(v Value) (float64, *Failure) {
 		return f.Val, nil
 	}
 	if v == nil {
-		return 0, &Failure{Message: "Hiss! expected float but got nil, nya~"}
+		return 0, &Failure{Message: "error: expected float but got nil"}
 	}
-	return 0, &Failure{Message: fmt.Sprintf("Hiss! expected float but got %s, nya~", v.Type())}
+	return 0, &Failure{Message: fmt.Sprintf("error: expected float but got %s", v.Type())}
 }
 
 // TryAsString extracts a string from a Value, returning a Failure on type mismatch.
@@ -515,9 +515,9 @@ func TryAsString(v Value) (string, *Failure) {
 		return s.Val, nil
 	}
 	if v == nil {
-		return "", &Failure{Message: "Hiss! expected string but got nil, nya~"}
+		return "", &Failure{Message: "error: expected string but got nil"}
 	}
-	return "", &Failure{Message: fmt.Sprintf("Hiss! expected string but got %s, nya~", v.Type())}
+	return "", &Failure{Message: fmt.Sprintf("error: expected string but got %s", v.Type())}
 }
 
 // TryAsList extracts a *List from a Value, returning a Failure on type mismatch.
@@ -529,9 +529,9 @@ func TryAsList(v Value) (*List, *Failure) {
 		return l, nil
 	}
 	if v == nil {
-		return nil, &Failure{Message: "Hiss! expected list but got nil, nya~"}
+		return nil, &Failure{Message: "error: expected list but got nil"}
 	}
-	return nil, &Failure{Message: fmt.Sprintf("Hiss! expected list but got %s, nya~", v.Type())}
+	return nil, &Failure{Message: fmt.Sprintf("error: expected list but got %s", v.Type())}
 }
 
 // TryAsBool extracts a bool from a Value, returning a Failure on type mismatch.
@@ -543,9 +543,9 @@ func TryAsBool(v Value) (bool, *Failure) {
 		return b.Val, nil
 	}
 	if v == nil {
-		return false, &Failure{Message: "Hiss! expected bool but got nil, nya~"}
+		return false, &Failure{Message: "error: expected bool but got nil"}
 	}
-	return false, &Failure{Message: fmt.Sprintf("Hiss! expected bool but got %s, nya~", v.Type())}
+	return false, &Failure{Message: fmt.Sprintf("error: expected bool but got %s", v.Type())}
 }
 
 // AsInt extracts an int64 from a Value. A Failure input or a type mismatch is
@@ -611,7 +611,7 @@ func AsBool(v Value) bool {
 func BuiltinFunc(name string, arity int, fn func(args ...Value) Value) *Func {
 	return NewFunc(name, func(args ...Value) Value {
 		if arity >= 0 && len(args) != arity {
-			return Defect("Hiss! %s requires %d argument(s), got %d, nya~", name, arity, len(args))
+			return Defect("error: %s requires %d argument(s), got %d", name, arity, len(args))
 		}
 		return fn(args...)
 	})

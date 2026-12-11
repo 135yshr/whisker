@@ -42,8 +42,8 @@ func UnwrapOr(opt, def Value) Value {
 			return def
 		}
 	}
-	return Defect("Hiss! %s needs %s (%s or %s) or %s (%s or %s), got %s, nya~", "unwrapOr",
-		withArticle(Word("Option")), Word("Some"), Word("None"), withArticle(Word("Result")), Word("Ok"), Word("Err"), opt.Type())
+	return Defect("error: %s needs %s (%s or %s) or %s (%s or %s), got %s", "unwrapOr",
+		withArticle("Option"), "Some", "None", withArticle("Result"), "Ok", "Err", opt.Type())
 }
 
 // Get reads a basket by key as an Option: Some(value) when the key is there,
@@ -52,7 +52,7 @@ func UnwrapOr(opt, def Value) Value {
 func Get(m, key Value) Value {
 	mp, ok := m.(*Map)
 	if !ok {
-		return Defect("Hiss! %s needs a basket, got %s, nya~", "get", typeNameOf(m))
+		return Defect("error: %s needs a basket, got %s", "get", typeNameOf(m))
 	}
 	k, f := TryAsString(key)
 	if f != nil {
