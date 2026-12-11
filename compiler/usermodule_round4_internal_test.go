@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -16,8 +17,39 @@ func TestBuildModulePathAvoidsTheUsersNamedModules(t *testing.T) {
 			{oldPath: "example.com/app/whisker_build3", newPath: "../y"},
 		},
 	}
-	if got, want := um.buildModulePath(), "example.com/app/whisker_build4"; got != want {
+	if got, want := um.buildModulePath(filepath.Join(app, "main.wsk")), "example.com/app/whisker_build4"; got != want {
 		t.Errorf("buildModulePath = %s, want %s", got, want)
+	}
+}
+
+// [R3] The build module is named below the .wsk's own directory, by a name
+// free there, so that it may import what a Go file in that directory may. A
+// directory whose path cannot be an import path, or one that lies in a module
+// the go.mod names, leaves the name at the module's root.
+func TestBuildModulePathFollowsTheWskDirectory(t *testing.T) {
+	app := t.TempDir()
+	writeTree(t, app, map[string]string{
+		"go.mod":                     "module example.com/app\n\ngo 1.27\n",
+		"cmd/x/w/whisker_build/b.go": "package whisker_build\n",
+	})
+	um := &userModule{path: "example.com/app", dir: app, requires: []string{"example.com/app/lib"}}
+	for dir, want := range map[string]string{
+		".":         "example.com/app/whisker_build",
+		"cmd/x":     "example.com/app/cmd/x/whisker_build",
+		"cmd/x/w":   "example.com/app/cmd/x/w/whisker_build2",
+		"my dir":    "example.com/app/whisker_build",
+		"a/.hidden": "example.com/app/whisker_build",
+		"con":       "example.com/app/whisker_build",
+		"Aux.x":     "example.com/app/whisker_build",
+		"trail.":    "example.com/app/whisker_build",
+		"vendor/v":  "example.com/app/whisker_build",
+		"lib/tool":  "example.com/app/whisker_build",
+		"Café":      "example.com/app/whisker_build",
+	} {
+		src := filepath.Join(app, filepath.FromSlash(dir), "main.wsk")
+		if got := um.buildModulePath(src); got != want {
+			t.Errorf("%s: buildModulePath = %s, want %s", dir, got, want)
+		}
 	}
 }
 

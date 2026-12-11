@@ -173,7 +173,7 @@ func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (um *userM
 	}
 	module := buildModuleName
 	if um != nil {
-		module = um.buildModulePath()
+		module = um.buildModulePath(srcPath)
 	}
 	modContent, err := buildModContentFor(module, goVersionFor(modRoot), modRoot)
 	if err != nil {

@@ -251,22 +251,75 @@ func (um *userModule) goModAddition(skip ...string) (string, error) {
 }
 
 // buildModulePath is the module path of the build module when the user's module
-// is added to it: a path below the user's, so that the program may import the
-// module's internal packages, as a Go file of the module may. Its last element
-// names no file or directory of the user's module: a package of the user's
-// module at that path would make the build module's own package ambiguous. Nor
-// is it a module the user's go.mod names (see namesModuleAt), which the build
-// would then take for itself. The first of whisker_build, whisker_build2,
-// whisker_build3, ... that is free is taken.
-func (um *userModule) buildModulePath() string {
+// is added to it, for a program in srcPath: a path below the directory of the
+// .wsk file, so that the program may import the internal packages a Go file in
+// that directory may. Its last element names no file or directory there: a
+// package of the user's module at that path would make the build module's own
+// package ambiguous. Nor is it a module the user's go.mod names (see
+// namesModuleAt), which the build would then take for itself. The first of
+// whisker_build, whisker_build2, whisker_build3, ... that is free is taken.
+//
+// A directory whose path cannot be written as an import path, or that lies in
+// a module the go.mod names, gives a name at the module's root instead.
+func (um *userModule) buildModulePath(srcPath string) string {
+	if abs, err := filepath.Abs(srcPath); err == nil {
+		dir := filepath.Dir(abs)
+		if rel, err := filepath.Rel(um.dir, dir); err == nil {
+			rel = filepath.ToSlash(rel)
+			switch {
+			case rel == ".":
+			case importPathElements(rel):
+				if path, ok := um.freeBuildModulePath(dir, um.path+"/"+rel); ok {
+					return path
+				}
+			}
+		}
+	}
+	path, _ := um.freeBuildModulePath(um.dir, um.path)
+	return path
+}
+
+// freeBuildModulePath answers the first name prefix/whisker_build[N] that is
+// free: nothing at whisker_build[N] in dir, and no module of the go.mod there
+// (see namesModuleAt). It gives up, answering the first name and false, after
+// a hundred tries.
+func (um *userModule) freeBuildModulePath(dir, prefix string) (string, bool) {
 	name := buildModuleName
-	for i := 2; ; i++ {
-		path := um.path + "/" + name
-		if _, err := os.Lstat(filepath.Join(um.dir, name)); err != nil && !um.namesModuleAt(path) {
-			return path
+	for i := 2; i <= 100; i++ {
+		path := prefix + "/" + name
+		if _, err := os.Lstat(filepath.Join(dir, name)); err != nil && !um.namesModuleAt(path) {
+			return path, true
 		}
 		name = buildModuleName + strconv.Itoa(i)
 	}
+	return prefix + "/" + buildModuleName, false
+}
+
+var importPathElement = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.\-]*$`)
+
+// importPathElements reports whether each element of the slash-separated rel
+// is one Go takes in a module path, with nothing it treats specially: letters,
+// digits and -._ only, no leading or trailing dot, no name Windows reserves,
+// and no vendor or testdata directory.
+func importPathElements(rel string) bool {
+	for elem := range strings.SplitSeq(rel, "/") {
+		if !importPathElement.MatchString(elem) || strings.HasSuffix(elem, ".") || elem == "vendor" || elem == "testdata" {
+			return false
+		}
+		short, _, _ := strings.Cut(elem, ".")
+		if slices.ContainsFunc(windowsReservedNames, func(bad string) bool { return strings.EqualFold(bad, short) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// windowsReservedNames are the file names Windows reserves, which Go refuses
+// as elements of a module path.
+var windowsReservedNames = []string{
+	"CON", "PRN", "AUX", "NUL",
+	"COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+	"LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 }
 
 // namesModuleAt reports whether the user's go.mod names a module (see

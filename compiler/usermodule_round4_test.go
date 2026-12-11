@@ -24,6 +24,30 @@ func TestBuildModuleNameIsNotADependencyOfTheUsersModule(t *testing.T) {
 	}
 }
 
+// [R3] A .wsk in a subdirectory may import the internal packages a Go file in
+// that directory may, and not only those at the module's root.
+func TestWskInASubdirectoryImportsTheInternalPackagesBesideIt(t *testing.T) {
+	offlineGo(t)
+	app := myapp(t, "")
+	writeModTree(t, app, map[string]string{
+		"cmd/x/internal/y/y.go":      "package y\n\nfunc Nine() int { return 9 }\n",
+		"cmd/x/w/whisker_build/b.go": "package whisker_build\n",
+		"cmd/x/w/main.wsk":           "import go \"example.com/app/cmd/x/internal/y\"\n\nprint(y.nine())\n",
+	})
+	out, err := buildAndRunFile(t, filepath.Join(app, "cmd", "x", "w", "main.wsk"))
+	if err != nil || out != "9\n" {
+		t.Fatalf("got %q, %v; want 9", out, err)
+	}
+	// Inside an internal directory, and with capitals in the path.
+	writeModTree(t, app, map[string]string{
+		"cmd/x/internal/Tool/main.wsk": "import go \"example.com/app/cmd/x/internal/y\"\n\nprint(y.nine())\n",
+	})
+	out, err = buildAndRunFile(t, filepath.Join(app, "cmd", "x", "internal", "Tool", "main.wsk"))
+	if err != nil || out != "9\n" {
+		t.Fatalf("got %q, %v; want 9", out, err)
+	}
+}
+
 // [R1] A nested module the user's go.mod requires and replaces is reached
 // through that replace, whether its directory is inside the module or beside
 // it: it is not refused as a package the module lacks.

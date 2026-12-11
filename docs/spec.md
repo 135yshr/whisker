@@ -2263,8 +2263,10 @@ inside a subdirectory with a `go.mod` of its own (another module, which has to
 be required and replaced to be imported). A path that is not is an error
 before anything is fetched, saying the package is not in the module and where
 the module is. The module's `internal` packages may be imported too
-(`import go "example.com/app/internal/calc"`), as a Go file of the module may
-import them: the program is built as a package below the module's path. The `replace`
+(`import go "example.com/app/internal/calc"`), as a Go file in the `.wsk`
+file's directory may import them: the program is built as a package below that
+directory's import path. (When that path cannot be an import path, the program
+is built as a package at the module's root instead.) The `replace`
 directives of that `go.mod` are used, a relative directory in one taken from the
 module's own directory, and so is its `go.sum`. The `go.mod` is read by the Go
 toolchain only when the program imports that module: under any other `go.mod`
