@@ -830,20 +830,43 @@ func isWhiskerModuleRoot(dir string) bool {
 	return err == nil && info.IsDir()
 }
 
-// modulePath extracts the module path from go.mod content.
+// modulePath extracts the module path from go.mod content, reading the module
+// line as go.mod does: fields split on any white space, a trailing // comment
+// left out, and the path quoted or not.
 func modulePath(content string) string {
 	for line := range strings.SplitSeq(content, "\n") {
-		line = strings.TrimSpace(line)
-		if after, ok := strings.CutPrefix(line, "module "); ok {
-			path := strings.TrimSpace(after)
-			// The module path may be quoted; go.mod allows either form.
-			if unquoted, err := strconv.Unquote(path); err == nil {
-				return unquoted
-			}
-			return path
+		fields := strings.Fields(stripLineComment(line))
+		if len(fields) < 2 || fields[0] != "module" {
+			continue
 		}
+		path := fields[1]
+		if unquoted, err := strconv.Unquote(path); err == nil {
+			return unquoted
+		}
+		return path
 	}
 	return ""
+}
+
+// stripLineComment cuts a // comment off a go.mod line, leaving a // inside
+// a quoted string alone.
+func stripLineComment(line string) string {
+	quote := byte(0)
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case quote != 0:
+			if c == '\\' && quote == '"' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '`':
+			quote = c
+		case c == '/' && i+1 < len(line) && line[i+1] == '/':
+			return line[:i]
+		}
+	}
+	return line
 }
 
 // dropRepeatedTypeDecls removes from a test file the type declarations

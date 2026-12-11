@@ -58,7 +58,13 @@ func (c *Checker) goMemberMissing(pkg string, m *ast.MemberExpr, err error) {
 	// A package that could not be read is an error too: a caller that asks for
 	// member errors is a gate, and does not pass what it could not look at.
 	if errors.Is(err, types.ErrGoUnavailable) {
-		c.addError(m.Token.Pos, "Go package %q could not be read, so %s.%s cannot be checked: %v", c.info.ImportNames[pkg], pkg, m.Member, err)
+		why := strings.TrimPrefix(err.Error(), types.ErrGoUnavailable.Error())
+		why = strings.TrimPrefix(why, ": ")
+		msg := "Go package %q could not be read, so %s.%s cannot be checked"
+		if why != "" {
+			msg += ": " + strings.ReplaceAll(why, "%", "%%")
+		}
+		c.addError(m.Token.Pos, msg, c.info.ImportNames[pkg], pkg, m.Member)
 		return
 	}
 	var miss *types.GoMemberError

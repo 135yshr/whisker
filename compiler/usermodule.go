@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -118,7 +119,9 @@ func (r userReplace) String() string {
 // the user's, and what is taken from it is written into another go.mod, so
 // nothing that could end a line or start another directive passes.
 func validModulePath(s string) bool {
-	if s == "" || strings.HasPrefix(s, "-") {
+	// An empty element would make // in the path, which go.mod reads as a
+	// comment, and a leading or trailing slash is no path.
+	if s == "" || strings.HasPrefix(s, "-") || strings.HasPrefix(s, "/") || strings.HasSuffix(s, "/") || strings.Contains(s, "//") {
 		return false
 	}
 	for _, r := range s {
@@ -180,11 +183,15 @@ func (r userReplace) check() error {
 // is already replaced, would be a second replacement of one module, so it is
 // left out.
 func (um *userModule) goModAddition(skip ...string) (string, error) {
-	if !validModulePath(um.path) || !validDirectory(um.dir) {
-		return "", fmt.Errorf("error: %s: the module path %q is not one that can be used", filepath.Join(um.dir, "go.mod"), um.path)
+	gomod := filepath.Join(um.dir, "go.mod")
+	if !validModulePath(um.path) {
+		return "", fmt.Errorf("error: %s: the module path %q is not one that can be used", gomod, um.path)
+	}
+	if !validDirectory(um.dir) {
+		return "", fmt.Errorf("error: %s: the directory %q is not one that can be used", gomod, um.dir)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "\nrequire %s v0.0.0\n\nreplace %s => %s\n", um.path, um.path, strconv.Quote(um.dir))
+	fmt.Fprintf(&b, "\nrequire %s %s\n\nreplace %s => %s\n", um.path, requiredVersion(um.path), um.path, strconv.Quote(um.dir))
 	for _, r := range um.replaces {
 		if r.oldPath == um.path || slices.Contains(skip, r.oldPath) {
 			continue
@@ -206,6 +213,24 @@ func (um *userModule) goModAddition(skip ...string) (string, error) {
 		fmt.Fprintf(&b, "replace %s => %s\n", old, target)
 	}
 	return b.String(), nil
+}
+
+var (
+	majorSuffix = regexp.MustCompile(`/v(\d+)$`)
+	gopkgInPath = regexp.MustCompile(`^gopkg\.in/.*\.v(\d+)(-unstable)?$`)
+)
+
+// requiredVersion is the version the build module requires the user's module
+// at: one of the major version its path names (v2.0.0 for .../v2, v3.0.0 for
+// gopkg.in/x.v3), and v0.0.0 for a path that names none.
+func requiredVersion(path string) string {
+	if m := majorSuffix.FindStringSubmatch(path); m != nil && m[1] != "0" && m[1] != "1" {
+		return "v" + m[1] + ".0.0"
+	}
+	if m := gopkgInPath.FindStringSubmatch(path); m != nil {
+		return "v" + m[1] + ".0.0"
+	}
+	return "v0.0.0"
 }
 
 // checkGoImportPaths refuses an import path that the go command would take for

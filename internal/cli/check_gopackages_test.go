@@ -120,7 +120,7 @@ func TestCheckFailsWhenTheUsersPackageDoesNotCompile(t *testing.T) {
 	path := goApp(t, goAppOK)
 	writeGuardFile(t, filepath.Dir(path), "password/password.go", "package password\n\nfunc Double(n int) int { return \"x\" }\n")
 	out, errs, code := checkIn(t, path)
-	if code != 1 || strings.Contains(out, "All checks passed") || !strings.Contains(errs, "could not be read") {
+	if code != 1 || strings.Contains(out, "All checks passed") || strings.Count(errs, "could not be read") != 1 {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }

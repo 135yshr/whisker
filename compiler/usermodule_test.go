@@ -247,3 +247,33 @@ func TestBuildRefusesAnImportPathThatIsAFlag(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// [R1] A module whose path ends in a major version builds and runs.
+func TestWskImportsAMajorVersionModule(t *testing.T) {
+	offlineGo(t)
+	for _, path := range []string{"github.com/foo/bar/v2", "gopkg.in/app.v3"} {
+		t.Run(path, func(t *testing.T) {
+			dir := t.TempDir()
+			writeModTree(t, dir, map[string]string{
+				"go.mod":       "module " + path + "\n\ngo 1.27\n",
+				"calc/calc.go": "package calc\n\nfunc Double(n int) int { return n * 2 }\n",
+				"main.wsk":     "import go \"" + path + "/calc\"\n\nprint(calc.double(21))\n",
+			})
+			out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			if err != nil || out != "42\n" {
+				t.Fatalf("got %q, %v", out, err)
+			}
+		})
+	}
+}
+
+// [R2] A comment, or a tab, on the module line does not hide the module.
+func TestWskInAModuleWithACommentOnTheModuleLine(t *testing.T) {
+	offlineGo(t)
+	app := myapp(t, myappMain)
+	writeModTree(t, app, map[string]string{"go.mod": "module\texample.com/app // the app\n\ngo 1.27\n"})
+	out, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
+	if err != nil || out != "42\n" {
+		t.Fatalf("got %q, %v", out, err)
+	}
+}
