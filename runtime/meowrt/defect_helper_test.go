@@ -32,11 +32,11 @@ func TestHoldsReadsAClauseAndRefusesAFailure(t *testing.T) {
 }
 
 // A Go function that calls back into the program may run an assertion that
-// fails or a scram; neither is a failure of the Go function.
+// fails or a exit; neither is a failure of the Go function.
 func TestCallAndRecoverLetsTheProgramsOwnEndingsThrough(t *testing.T) {
 	for name, r := range map[string]any{
 		"assertion": AssertionFailure{Message: "Hiss! no, nya~"},
-		"scram":     ScramSignal{Code: 2},
+		"exit":      ScramSignal{Code: 2},
 	} {
 		func() {
 			defer func() {

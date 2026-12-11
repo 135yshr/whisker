@@ -60,7 +60,7 @@ func Reset(w io.Writer, exit func(int)) {
 // AssertionFailure, which Run/Catwalk meet. Returns NewUnit on success.
 func Judge(args ...meowrt.Value) meowrt.Value {
 	if len(args) < 1 {
-		return meowrt.Defect("%s", "Hiss! "+meowrt.Word("judge")+" expects at least 1 argument, nya~")
+		return meowrt.Defect("%s", "Hiss! assert expects at least 1 argument, nya~")
 	}
 	if !meowrt.Cond(args[0]) {
 		msg := "assertion failed: expected true"
@@ -75,7 +75,7 @@ func Judge(args ...meowrt.Value) meowrt.Value {
 // Expect asserts that two values are equal (by String representation).
 func Expect(args ...meowrt.Value) meowrt.Value {
 	if len(args) < 2 {
-		return meowrt.Defect("%s", "Hiss! "+meowrt.Word("expect")+" expects at least 2 arguments, nya~")
+		return meowrt.Defect("%s", "Hiss! assertEq expects at least 2 arguments, nya~")
 	}
 	actual := args[0]
 	expected := args[1]
@@ -101,14 +101,14 @@ func Expect(args ...meowrt.Value) meowrt.Value {
 // that called it: when fn returns, so the contract held; and when fn fails with
 // an error, since an error is not what was being asked for.
 func Betray(fn meowrt.Value) (result meowrt.Value) {
-	name := meowrt.Word("betray")
+	name := "assertViolates"
 	f, ok := fn.(*meowrt.Func)
 	if !ok {
 		return assertionFailure(fmt.Sprintf("Hiss! %s expects a function, got %s, nya~", name, fn.Type()))
 	}
 	// A violation is raised from inside the function that broke its contract,
 	// which leaves the program pointing there. Taken here, it goes back to
-	// where betray was called, so what fails next is reported where it happens.
+	// where assertViolates was called, so what fails next is reported where it happens.
 	here := meowrt.Where()
 	defer func() {
 		r := recover()
@@ -155,7 +155,7 @@ func bare(msg string) string {
 // Refuse asserts that a condition is falsy.
 func Refuse(args ...meowrt.Value) meowrt.Value {
 	if len(args) < 1 {
-		return meowrt.Defect("%s", "Hiss! "+meowrt.Word("refuse")+" expects at least 1 argument, nya~")
+		return meowrt.Defect("%s", "Hiss! assertNot expects at least 1 argument, nya~")
 	}
 	if meowrt.Cond(args[0]) {
 		msg := "assertion failed: expected false"

@@ -15,7 +15,7 @@
 // # Runtime Dependency
 //
 // Generated code calls functions from the meowrt package for arithmetic,
-// comparisons, built-in operations (nya, lick, picky, curl), and
+// comparisons, built-in operations (print, map, filter, fold), and
 // pattern matching.
 //
 // # Supported Constructs

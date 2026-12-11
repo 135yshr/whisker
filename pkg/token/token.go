@@ -71,10 +71,10 @@ const (
 	IF      // if (meow: sniff, whisker: if)
 	ELSE    // else (meow: scratch, whisker: else)
 	LAMBDA  // lambda (meow: paw; whisker writes fn)
-	PRINT   // print (meow: nya)
-	MAP     // map (meow: lick)
-	FILTER  // filter (meow: picky)
-	REDUCE  // reduce (meow: curl)
+	PRINT   // print
+	MAP     // map
+	FILTER  // filter
+	REDUCE  // reduce
 	MATCH   // match (meow: peek, whisker: match)
 	FAIL    // raise an error (meow: hiss)
 	IMPORT  // import (meow: nab, whisker: import)

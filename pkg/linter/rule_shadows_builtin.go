@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
+	"github.com/135yshr/whisker/pkg/builtins"
 	"github.com/135yshr/whisker/pkg/token"
 )
 
@@ -19,10 +19,6 @@ import (
 // no error anywhere. Nothing else can warn about that — the program is
 // correct — so it is said here, at the binding, where the reader can see both
 // names at once.
-//
-// The names at risk are the ordinary English ones. `nya`, `hiss`, `lick`,
-// `picky` and `curl` are keywords, so the lexer refuses to bind them and this
-// rule never sees them.
 type ShadowsBuiltinRule struct{}
 
 func (r *ShadowsBuiltinRule) Name() string { return "shadows-builtin" }
@@ -57,11 +53,9 @@ type shadowChecker struct {
 	declared map[string]string // constructor name → "kitty" or "collar"
 }
 
-// isBuiltin reports whether a name, as the program's dialect writes it, is a
-// builtin's.
+// isBuiltin reports whether a name is a builtin's.
 func (s *shadowChecker) isBuiltin(name string) bool {
-	_, ok := dialect.Whisker.Builtin(name)
-	return ok
+	return builtins.Known(name)
 }
 
 // note reports a binding of `name` when the name belongs to something the

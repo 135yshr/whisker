@@ -41,7 +41,7 @@ print(len)`), "shadows-builtin")
 }
 
 // A parameter is a binding too, and the one most likely to be written without
-// noticing: `track`, `len` and `sort` are ordinary names for an argument.
+// noticing: `indexOf`, `len` and `sort` are ordinary names for an argument.
 func TestAParameterOverABuiltinIsReported(t *testing.T) {
 	diags := only(lint(t, `fn summary(indexOf Int, xs List) String {
   toString(indexOf)

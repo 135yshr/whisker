@@ -48,7 +48,7 @@ fn noContract(x Int) Int {
   x + 1
 }
 
-// A broken contract is a defect, so betray is the one thing that can look at it.
+// A broken contract is a defect, so assertViolates is the one thing that can look at it.
 print(f(2))
 print(assertViolates(fn() { f(0) }).clause)
 print(assertViolates(fn() { f(5) }).clause)

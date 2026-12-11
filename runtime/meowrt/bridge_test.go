@@ -925,7 +925,7 @@ func TestAMethodWithNothingToSayGivesBackTheHandleItself(t *testing.T) {
 
 // A member read rather than called is the method bound to what it was reached
 // through — a function in its own right, which can be piped into or handed to
-// lick. That is what a language of values has instead of a chain of calls.
+// map. That is what a language of values has instead of a chain of calls.
 func TestAMemberReadRatherThanCalledIsAFunction(t *testing.T) {
 	t.Run("on something held", func(t *testing.T) {
 		held := meowrt.NewOpaque("probe.Client", &probeClient{region: "ap-northeast-1"})

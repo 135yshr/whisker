@@ -40,7 +40,7 @@ func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 		// A binding takes a builtin's or a constructor's name wherever it is
 		// written (#154).
 		"binding_shadows_builtin",
-		// judge, expect and refuse work outside `whisker test`, and seed's
+		// assert, assertEq and assertNot work outside `whisker test`, and seed's
 		// arguments are evaluated (#151).
 		"assertions_anywhere",
 		// A member read, a call and a subscript follow any operand, and a

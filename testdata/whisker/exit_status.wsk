@@ -1,6 +1,6 @@
 // Ending a program with a status.
 //
-// Without scram a program could only say "this endpoint is down" in words, and
+// Without exit a program could only say "this endpoint is down" in words, and
 // the shell, cron job or CI step that ran it had no way to read that.
 
 print("checking")

@@ -26,7 +26,7 @@ print("[" + pad("ab", 0 - 5) + "]")
 // A string already that wide is returned whole rather than cut: losing text to
 // make a table line up is the worse trade.
 print("[" + pad("abcdef", 3) + "]")
-// Counted in characters, as nibble and track are.
+// Counted in characters, as slice and indexOf are.
 print("[" + pad("あい", 4) + "]")
 
 print(sort([3, 1, 2]))

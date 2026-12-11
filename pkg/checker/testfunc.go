@@ -8,8 +8,8 @@ import (
 )
 
 // checkTestFunc holds a test function of a test file to its rules. A test
-// function gives nothing back: it fails through an assertion (judge, expect,
-// refuse) or a failure passed on with `?`, never through a value it returns, so
+// function gives nothing back: it fails through an assertion (assert, assertEq,
+// assertNot) or a failure passed on with `?`, never through a value it returns, so
 // a type written for its result, even unit, is refused. Left unwritten, a
 // last value that is not used is found as for any function that gives nothing.
 func (c *Checker) checkTestFunc(fn *ast.FuncStmt) {
@@ -22,12 +22,7 @@ func (c *Checker) checkTestFunc(fn *ast.FuncStmt) {
 		// whole (checkTopLevelTest), and once is enough.
 		return
 	}
-	// The assertion is named the way the program's dialect spells it.
-	judge := "judge"
-	if name, ok := dialect.Whisker.BuiltinName("judge"); ok {
-		judge = name
-	}
-	c.addError(fn.ReturnType.Pos(), "%s function %s returns nothing: state what it checks with %s", kind, fn.Name, judge)
+	c.addError(fn.ReturnType.Pos(), "%s function %s returns nothing: state what it checks with assert", kind, fn.Name)
 }
 
 // testFuncKind says what kind of test function name is, in the words the

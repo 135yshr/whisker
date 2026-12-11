@@ -139,13 +139,13 @@ func TestStringBuiltinsRejectNonStrings(t *testing.T) {
 		name string
 		got  func() meowrt.Value
 	}{
-		{"whiff haystack", func() meowrt.Value { return meowrt.Whiff(num, str) }},
-		{"whiff needle", func() meowrt.Value { return meowrt.Whiff(str, num) }},
-		{"track haystack", func() meowrt.Value { return meowrt.Track(num, str) }},
-		{"shred value", func() meowrt.Value { return meowrt.Shred(num, str) }},
-		{"tangle list", func() meowrt.Value { return meowrt.Tangle(num, str) }},
-		{"nibble value", func() meowrt.Value { return meowrt.Nibble(num, meowrt.NewInt(0), meowrt.NewInt(1)) }},
-		{"nibble bounds", func() meowrt.Value { return meowrt.Nibble(str, str, meowrt.NewInt(1)) }},
+		{"contains haystack", func() meowrt.Value { return meowrt.Whiff(num, str) }},
+		{"contains needle", func() meowrt.Value { return meowrt.Whiff(str, num) }},
+		{"indexOf haystack", func() meowrt.Value { return meowrt.Track(num, str) }},
+		{"split value", func() meowrt.Value { return meowrt.Shred(num, str) }},
+		{"join list", func() meowrt.Value { return meowrt.Tangle(num, str) }},
+		{"slice value", func() meowrt.Value { return meowrt.Nibble(num, meowrt.NewInt(0), meowrt.NewInt(1)) }},
+		{"slice bounds", func() meowrt.Value { return meowrt.Nibble(str, str, meowrt.NewInt(1)) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

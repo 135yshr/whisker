@@ -923,10 +923,9 @@ func writeShape(b *strings.Builder, v reflect.Value) {
 
 // writeDialectWords writes dialect_words.go beside the generated main.go for a
 // program whose dialect renames meow's words: its init hands the runtime the
-// dialect's words, so a Whisker program's runtime messages name map, not lick.
-// It is a file of its own, not part
-// of the generated code, so a Whisker program and its meow equivalent still
-// transpile to the same Go, and `whisker transpile` shows only the program.
+// dialect's words, so a Whisker program's runtime messages say Int, not int.
+// It is a file of its own, not part of the generated code, so `whisker
+// transpile` shows only the program.
 func (c *Compiler) writeDialectWords(dir string) error {
 	words := dialect.Whisker.RuntimeWords()
 	if len(words) == 0 {

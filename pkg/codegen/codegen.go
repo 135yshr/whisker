@@ -599,7 +599,7 @@ func (g *Generator) emitTest() string {
 // written. A `nab` import is the opposite case: the program asks for the
 // package and may never call into it, so usedImports keeps it out of the import
 // block until markPackageUsed says a selector was emitted. Registering without
-// marking is what left `judge` compiling to `meow_testing.Judge(...)` in a file
+// marking is what left `assert` compiling to `meow_testing.Judge(...)` in a file
 // that imported nothing — raw Go, `undefined: meow_testing`, under `meow run`
 // while `meow test` worked (#151). Only the test wrapper named the package as
 // used, and it did so by hand.
@@ -1528,46 +1528,46 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 
 	// Builtin functions that need boxing
 	switch ident.Name {
-	case "nya":
+	case "print":
 		args := make([]string, len(e.Args))
 		for i, a := range e.Args {
 			args[i] = g.boxValue(a)
 		}
 		return fmt.Sprintf("meow.Nya(%s)", strings.Join(args, ", "))
 	// A status a process cannot report is a defect, raised by Scram itself.
-	case "scram":
+	case "exit":
 		args := make([]string, len(e.Args))
 		for i, a := range e.Args {
 			args[i] = g.boxValue(a)
 		}
 		return fmt.Sprintf("meow.Scram(%s)", strings.Join(args, ", "))
-	case "judge", "expect", "refuse", "betray":
+	case "assert", "assertEq", "assertNot", "assertViolates":
 		g.ensureImport("testing")
-		fn := capitalizeFirst(ident.Name)
+		b, _ := builtins.Lookup(ident.Name)
 		args := make([]string, len(e.Args))
 		for i, a := range e.Args {
 			args[i] = g.boxValue(a)
 		}
-		return fmt.Sprintf("meow_testing.%s(%s)", fn, strings.Join(args, ", "))
-	case "voice", "fluff", "chew_int", "chew_float", "clip", "sheathe", "unsheathe", "len",
-		"head", "tail", "append", "sift", "lick", "zoomies", "picky", "curl", "pace", "prowl", "knead", "stalk", "snag", "settle",
-		"whiff", "track", "shred", "tangle", "nibble",
-		"upper", "lower", "trim", "replace", "pad", "sort", "reverse", "scent":
+		return fmt.Sprintf("%s(%s)", b.Go, strings.Join(args, ", "))
+	case "toString", "toFloat", "parseInt", "parseFloat", "truncate", "toUInt", "toInt", "len",
+		"head", "tail", "append", "partition", "map", "parMap", "filter", "fold", "range", "each", "flatMap", "find", "get", "unwrapOr",
+		"contains", "indexOf", "split", "join", "slice",
+		"upper", "lower", "trim", "replace", "pad", "sort", "reverse", "keys":
 		// Known return types for builtins that produce typed results
 		builtinRetTypes := map[string]types.Type{
-			"voice":   types.StringType{},
-			"fluff":   types.FloatType{},
-			"clip":    types.IntType{},
-			"len":     types.IntType{},
-			"whiff":   types.BoolType{},
-			"track":   types.IntType{},
-			"tangle":  types.StringType{},
-			"nibble":  types.StringType{},
-			"upper":   types.StringType{},
-			"lower":   types.StringType{},
-			"trim":    types.StringType{},
-			"replace": types.StringType{},
-			"pad":     types.StringType{},
+			"toString": types.StringType{},
+			"toFloat":  types.FloatType{},
+			"truncate": types.IntType{},
+			"len":      types.IntType{},
+			"contains": types.BoolType{},
+			"indexOf":  types.IntType{},
+			"join":     types.StringType{},
+			"slice":    types.StringType{},
+			"upper":    types.StringType{},
+			"lower":    types.StringType{},
+			"trim":     types.StringType{},
+			"replace":  types.StringType{},
+			"pad":      types.StringType{},
 		}
 		args := make([]string, len(e.Args))
 		for i, a := range e.Args {
@@ -1579,7 +1579,7 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 		if retType, ok := builtinRetTypes[ident.Name]; ok {
 			return unboxToNative(call, retType)
 		}
-		// head, curl and the like give back what the list holds or what the
+		// head, fold and the like give back what the list holds or what the
 		// function folds to: the checker knows it from the arguments, and the
 		// typed code around wants it as a native value.
 		if t := g.getExprType(e); t != nil && isNativeType(t) {

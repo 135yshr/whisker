@@ -56,7 +56,7 @@ func TestPad(t *testing.T) {
 		{"exactly wide enough", "abc", 3, "abc"},
 		{"already wider is kept whole", "abcdef", 3, "abcdef"},
 		{"zero width", "ab", 0, "ab"},
-		// Counted in characters, as nibble and track are, so a column lines up
+		// Counted in characters, as slice and indexOf are, so a column lines up
 		// for text that is not all ASCII.
 		{"counts characters not bytes", "あい", 4, "あい  "},
 	}

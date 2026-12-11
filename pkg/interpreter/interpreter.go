@@ -226,7 +226,7 @@ func (interp *Interpreter) ExitCode() int {
 }
 
 // Run executes the program. Panics propagate to the caller, except the one
-// scram raises: a program asking to end is not a failure, so the run stops
+// exit raises: a program asking to end is not a failure, so the run stops
 // where it asked to and keeps whatever it printed on the way.
 func (interp *Interpreter) Run(prog *ast.Program) {
 	interp.stepCount = 0
@@ -700,9 +700,8 @@ func (interp *Interpreter) evalNode(expr ast.Expr, env *Environment) meowrt.Valu
 		// A binding takes the name in value position, so it is asked first;
 		// only a name nothing has bound reaches the builtin. A top-level
 		// binding has the name before its line has run, too. The one
-		// exception is a name the checker found naming a builtin: in Whisker
-		// it has rewritten print to nya, and a binding the program calls nya
-		// must not answer for it.
+		// exception is a name the checker found naming a builtin: a binding
+		// the program makes later must not answer for it.
 		if interp.typeInfo != nil && interp.typeInfo.BuiltinRefs[e] {
 			if fn, ok := interp.builtinValue(e.Name); ok {
 				return fn
@@ -842,7 +841,7 @@ func (interp *Interpreter) builtinValue(name string) (meowrt.Value, bool) {
 	if b, _ := builtins.Lookup(name); b.Const {
 		return b.Value, true
 	}
-	return meowrt.NewFunc(name, func(args ...meowrt.Value) meowrt.Value {
+	return meowrt.NewFunc(builtins.Shown(name), func(args ...meowrt.Value) meowrt.Value {
 		return fn(interp, args)
 	}), true
 }
@@ -854,7 +853,7 @@ func requireArgs(name string, args []meowrt.Value, count int) {
 }
 
 // builtinFn is what a builtin name does. The interpreter is handed along so
-// that the few builtins with something to say — nya writes to the run's
+// that the few builtins with something to say — print writes to the run's
 // captured output — can reach it; the rest ignore it.
 type builtinFn func(interp *Interpreter, args []meowrt.Value) meowrt.Value
 
@@ -864,8 +863,8 @@ type builtinFn func(interp *Interpreter, args []meowrt.Value) meowrt.Value
 // It is read off the one table in pkg/builtins, which names the runtime
 // function each builtin is — the same function a compiled program calls — and
 // how many arguments it takes. Only the few builtins with something of the
-// interpreter's own to do are written here: nya writes to the run's captured
-// output, and scram leaves by panicking.
+// interpreter's own to do are written here: print writes to the run's captured
+// output, and exit leaves by panicking.
 //
 // The assertions are the very functions the compiled path calls, rather than
 // a second reading of what they ought to mean: an assertion that fails panics
@@ -881,10 +880,10 @@ var builtinTable = func() map[string]builtinFn {
 		b, _ := builtins.Lookup(name)
 		table[name] = fromTable(b)
 	}
-	table["nya"] = func(interp *Interpreter, args []meowrt.Value) meowrt.Value {
+	table["print"] = func(interp *Interpreter, args []meowrt.Value) meowrt.Value {
 		return interp.builtinNya(args)
 	}
-	table["scram"] = func(_ *Interpreter, args []meowrt.Value) meowrt.Value {
+	table["exit"] = func(_ *Interpreter, args []meowrt.Value) meowrt.Value {
 		code, fb := meowrt.ScramCode(args...)
 		if fb != nil {
 			return fb
@@ -904,7 +903,7 @@ func fromTable(b builtins.Builtin) builtinFn {
 			return b.Value
 		}
 		if b.Arity != builtins.Variadic {
-			requireArgs(b.Name, args, b.Arity)
+			requireArgs(builtins.Shown(b.Name), args, b.Arity)
 		}
 		return b.Run(args...)
 	}
@@ -1230,8 +1229,8 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) meowrt.Va
 	// A bare name here is resolved the way a name in a call position is, not as
 	// a variable read: a builtin is a builtin whether it is called or piped
 	// into, and so is a kitty or collar constructor. Reading it as a variable
-	// is what made `nums |=| nya` — the form the tutorial teaches throughout —
-	// die with "undefined variable nya", because a builtin lives in the call
+	// is what made `nums |=| print` — the form the tutorial teaches throughout —
+	// die with "undefined variable print", because a builtin lives in the call
 	// dispatch and never in the environment.
 	if ident, ok := e.Right.(*ast.Ident); ok {
 		interp.noteSite(ident, 1)
@@ -1466,7 +1465,7 @@ func (interp *Interpreter) variantValue(name string) (meowrt.Value, bool) {
 	}), true
 }
 
-// --- Builtin nya (output capture) ---
+// --- Builtin print (output capture) ---
 
 func (interp *Interpreter) builtinNya(args []meowrt.Value) meowrt.Value {
 	parts := make([]string, len(args))

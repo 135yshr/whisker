@@ -292,7 +292,7 @@ func TestTasteThenWithAFunctionThatDoesNotMakeADecoderIsADefect(t *testing.T) {
 	d := TasteThen(notDecoder, TasteInt)
 	got := defectAsFurball(func() Value { return Decode(d, NewInt(1)) })
 	f, ok := got.(*Furball)
-	if !ok || !strings.Contains(f.Message, "taste_then") {
+	if !ok || !strings.Contains(f.Message, "decodeAndThen") {
 		t.Errorf("gave %v", got)
 	}
 }
@@ -337,11 +337,11 @@ func TestTasteAnyListsEveryFailureWhenNoneReads(t *testing.T) {
 func TestTasteAnyWithAnElementThatIsNoDecoderIsADefect(t *testing.T) {
 	decoderWords(t)
 	got := defectAsFurball(func() Value { return TasteAny(NewList(TasteInt, NewInt(1))) })
-	if f, ok := got.(*Furball); !ok || !strings.Contains(f.Message, "taste_any") {
+	if f, ok := got.(*Furball); !ok || !strings.Contains(f.Message, "decodeOneOf") {
 		t.Errorf("gave %v", got)
 	}
 	got = defectAsFurball(func() Value { return TasteAny(NewInt(1)) })
-	if f, ok := got.(*Furball); !ok || !strings.Contains(f.Message, "taste_any") {
+	if f, ok := got.(*Furball); !ok || !strings.Contains(f.Message, "decodeOneOf") {
 		t.Errorf("a non-list gave %v", got)
 	}
 }

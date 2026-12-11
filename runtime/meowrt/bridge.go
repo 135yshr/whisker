@@ -358,7 +358,7 @@ func callReflected(ctx context.Context, what string, fn reflect.Value, args []Va
 // library that panics, or an argument reflection will not take after all,
 // would otherwise end the Meow program rather than be handled like any other
 // failure. Only the program's own endings (a broken contract, a defect, a failed
-// assertion, a scram) pass through: they are not the library's failure.
+// assertion, a exit) pass through: they are not the library's failure.
 func callAndRecover(what string, fn reflect.Value, in, targets []reflect.Value) (v Value) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -1137,7 +1137,7 @@ func snakeBefore(name string) string {
 // A field of a Meow object is what it holds. A member that is a method of something
 // from Go is that method
 // bound to what it was reached through, which is a function in its own right.
-// It can be piped into, handed to lick, or kept for later like any other.
+// It can be piped into, handed to map, or kept for later like any other.
 //
 // That is what a language of values has instead of a chain of calls:
 // new_replacer gives a thing, .replace on it gives a function, and

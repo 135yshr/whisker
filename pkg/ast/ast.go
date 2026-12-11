@@ -165,7 +165,7 @@ type CallExpr struct {
 
 // Pos reports where the call starts — the function being called, not the
 // opening parenthesis. It is what an error message about the call should point
-// at, and what a reader would call the position of `nya(x)`.
+// at, and what a reader would call the position of `print(x)`.
 func (n *CallExpr) Pos() token.Position {
 	if n.Fn != nil {
 		return n.Fn.Pos()
@@ -242,7 +242,7 @@ func (n *IndexExpr) Pos() token.Position { return n.Token.Pos }
 func (n *IndexExpr) nodeTag()            {}
 func (n *IndexExpr) exprTag()            {}
 
-// PipeExpr represents a pipe operation (e.g. xs |=| lick(f)).
+// PipeExpr represents a pipe operation (e.g. xs |=| map(f)).
 type PipeExpr struct {
 	// Token is the pipe operator token.
 	Token token.Token
@@ -711,8 +711,7 @@ func (n *VarStmt) nodeTag()            {}
 func (n *VarStmt) stmtTag()            {}
 
 // DestructStmt represents a binding that takes a tuple apart:
-// `nyan (oks, errs) = sift(xs)` in meow, `(oks, errs) := partition(xs)` in
-// Whisker. The pattern is irrefutable: names, _ and nested tuples only; the
+// `(oks, errs) := partition(xs)`. The pattern is irrefutable: names, _ and nested tuples only; the
 // parser refuses anything else and points to peek.
 type DestructStmt struct {
 	// Token is the nyan keyword token, or the opening parenthesis where the

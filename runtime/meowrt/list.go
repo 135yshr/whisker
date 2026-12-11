@@ -27,7 +27,7 @@ func sortedKeys(m *Map) []string {
 func Keys(v Value) Value {
 	m, ok := v.(*Map)
 	if !ok {
-		return Defect("Hiss! %s requires a Basket, got %s, nya~", Word("scent"), v.Type())
+		return Defect("Hiss! %s requires a Basket, got %s, nya~", "keys", v.Type())
 	}
 	keys := sortedKeys(m)
 	out := make([]Value, len(keys))
@@ -53,7 +53,7 @@ func (l *List) Iter() iter.Seq[Value] {
 func requireList(name string, v Value) *List {
 	l, ok := v.(*List)
 	if !ok {
-		Defect("Hiss! %s requires a List, got %s, nya~", Word(name), v.Type())
+		Defect("Hiss! %s requires a List, got %s, nya~", name, v.Type())
 	}
 	return l
 }
@@ -62,13 +62,13 @@ func requireList(name string, v Value) *List {
 func requireFunc(name string, v Value) *Func {
 	fn, ok := v.(*Func)
 	if !ok {
-		Defect("Hiss! %s requires a Func, got %s, nya~", Word(name), v.Type())
+		Defect("Hiss! %s requires a Func, got %s, nya~", name, v.Type())
 	}
 	return fn
 }
 
 // Lick maps a function over a list (like map).
-func Lick(lst, fn Value) Value { return mapAs("lick", lst, fn) }
+func Lick(lst, fn Value) Value { return mapAs("map", lst, fn) }
 
 // ParMapInOrder is ParMap one element after another, on the calling goroutine:
 // the same answer, the same defect at the same position. The interpreter runs
@@ -88,8 +88,8 @@ func mapAs(word string, lst, fn Value) Value {
 	return NewList(result...)
 }
 
-// parMapWord is parMap's canonical name, the one its messages give Word.
-const parMapWord = "zoomies"
+// parMapWord is the name parMap's messages give.
+const parMapWord = "parMap"
 
 // ParMap maps a function over a list as Lick does, with the elements shared
 // among up to GOMAXPROCS goroutines. It answers exactly what Lick answers,
@@ -164,13 +164,13 @@ func ParMap(lst, fn Value) Value {
 
 // Picky filters a list (like filter).
 func Picky(lst, fn Value) Value {
-	l := requireList("picky", lst)
-	f := requireFunc("picky", fn)
+	l := requireList("filter", lst)
+	f := requireFunc("filter", fn)
 	result := make([]Value, 0)
 	for v := range l.Iter() {
-		r := callWithArity("picky", f, v)
+		r := callWithArity("filter", f, v)
 		if rf, ok := r.(*Furball); ok {
-			return Defect("Hiss! %s needs the function to answer true or false, but it failed with: %s", Word("picky"), rf.Msg())
+			return Defect("Hiss! %s needs the function to answer true or false, but it failed with: %s", "filter", rf.Msg())
 		}
 		if Cond(r) {
 			result = append(result, v)
@@ -182,14 +182,14 @@ func Picky(lst, fn Value) Value {
 // FlatMap maps a function that answers a list over a list and joins the
 // answers, in order.
 func FlatMap(lst, fn Value) Value {
-	l := requireList("knead", lst)
-	f := requireFunc("knead", fn)
+	l := requireList("flatMap", lst)
+	f := requireFunc("flatMap", fn)
 	result := make([]Value, 0, l.Len())
 	for v := range l.Iter() {
-		r := callWithArity("knead", f, v)
+		r := callWithArity("flatMap", f, v)
 		rl, ok := r.(*List)
 		if !ok {
-			return Defect("Hiss! %s needs the function to answer a List, got %s, nya~", Word("knead"), r.Type())
+			return Defect("Hiss! %s needs the function to answer a List, got %s, nya~", "flatMap", r.Type())
 		}
 		for x := range rl.Iter() {
 			result = append(result, x)
@@ -201,10 +201,10 @@ func FlatMap(lst, fn Value) Value {
 // Each calls a function on every element of a list, in order, for what the
 // function does. It gives back nil.
 func Each(lst, fn Value) Value {
-	l := requireList("prowl", lst)
-	f := requireFunc("prowl", fn)
+	l := requireList("each", lst)
+	f := requireFunc("each", fn)
 	for v := range l.Iter() {
-		callWithArity("prowl", f, v)
+		callWithArity("each", f, v)
 	}
 	return NewUnit()
 }
@@ -214,11 +214,11 @@ func Each(lst, fn Value) Value {
 func Range(start, end Value) Value {
 	s, ok := start.(*Int)
 	if !ok {
-		return Defect("Hiss! %s requires an Int, got %s, nya~", Word("pace"), start.Type())
+		return Defect("Hiss! %s requires an Int, got %s, nya~", "range", start.Type())
 	}
 	e, ok := end.(*Int)
 	if !ok {
-		return Defect("Hiss! %s requires an Int, got %s, nya~", Word("pace"), end.Type())
+		return Defect("Hiss! %s requires an Int, got %s, nya~", "range", end.Type())
 	}
 	if e.Val <= s.Val {
 		return NewList()
@@ -232,11 +232,11 @@ func Range(start, end Value) Value {
 
 // Curl reduces a list (like fold/reduce).
 func Curl(lst, init, fn Value) Value {
-	l := requireList("curl", lst)
-	f := requireFunc("curl", fn)
+	l := requireList("fold", lst)
+	f := requireFunc("fold", fn)
 	acc := init
 	for v := range l.Iter() {
-		acc = callWithArity("curl", f, acc, v)
+		acc = callWithArity("fold", f, acc, v)
 	}
 	return acc
 }
@@ -263,12 +263,12 @@ func Head(lst Value) Value {
 // Find returns the first element of a list the function answers true for, as
 // an Option: Some(element), or None when there is none.
 func Find(lst, fn Value) Value {
-	l := requireList("stalk", lst)
-	f := requireFunc("stalk", fn)
+	l := requireList("find", lst)
+	f := requireFunc("find", fn)
 	for v := range l.Iter() {
-		r := callWithArity("stalk", f, v)
+		r := callWithArity("find", f, v)
 		if rf, ok := r.(*Furball); ok {
-			return Defect("Hiss! %s needs the function to answer true or false, but it failed with: %s", Word("stalk"), rf.Msg())
+			return Defect("Hiss! %s needs the function to answer true or false, but it failed with: %s", "find", rf.Msg())
 		}
 		if Cond(r) {
 			return Some(v)
@@ -293,7 +293,7 @@ func Tail(lst Value) Value {
 func callWithArity(what string, f *Func, args ...Value) Value {
 	if f.Arity >= 0 && f.Arity != len(args) {
 		return Defect("Hiss! %s expects a function taking %d %s, but this one takes %d, nya~",
-			Word(what), len(args), plural(len(args), "argument"), f.Arity)
+			what, len(args), plural(len(args), "argument"), f.Arity)
 	}
 	return f.Call(args...)
 }

@@ -35,57 +35,22 @@ func TestWhiskerReservesElevenWords(t *testing.T) {
 	}
 }
 
-func TestWhiskerWritesCatNamedBuiltinsInPlainWords(t *testing.T) {
-	for name, canonical := range map[string]string{
-		"print": "nya", "map": "lick", "filter": "picky",
-		"fold": "curl", "len": "len", "assertEq": "expect", "unwrapOr": "settle",
-		"flatMap": "knead", "indexOf": "track", "parseInt": "chew_int", "parseFloat": "chew_float",
-		"toString": "voice", "toFloat": "fluff", "truncate": "clip",
-		"range": "pace", "each": "prowl", "keys": "scent", "get": "snag", "find": "stalk",
+func TestWhiskerWritesBuiltinsInPlainWords(t *testing.T) {
+	for _, name := range []string{
+		"print", "map", "filter", "fold", "len", "assertEq", "unwrapOr", "flatMap", "indexOf",
+		"parseInt", "parseFloat", "toString", "toFloat", "truncate", "range", "each", "keys", "get", "find",
+		"asInt", "field", "decode", "decodeMap8",
 	} {
-		got, ok := dialect.Whisker.Builtin(name)
-		if !ok || got != canonical {
-			t.Errorf("Builtin(%q) = %q, %v; want %q", name, got, ok, canonical)
+		if !builtins.Known(name) {
+			t.Errorf("%s is not a builtin, want it written as it is", name)
 		}
 	}
-	for _, name := range []string{"nya", "lick", "hiss", "judge", "fail", "try", "is_error", "gag", "is_furball",
+	for _, name := range []string{"hiss", "fail", "try", "is_error", "gag", "is_furball",
 		// snake_case is not how Whisker spells a builtin, and a conversion that
 		// is not one of the five is not there at all.
 		"assert_eq", "unwrap_or", "flat_map", "index_of", "to_string", "to_int", "to_float", "to_bytes", "to_runes", "int", "float", "string"} {
-		if _, ok := dialect.Whisker.Builtin(name); ok {
-			t.Errorf("%s reaches a builtin in Whisker, want it left to the program", name)
-		}
-	}
-	// Every builtin is named.
-	for _, canonical := range builtins.Names() {
-		if _, ok := dialect.Whisker.BuiltinName(canonical); !ok {
-			t.Errorf("Whisker does not name %s", canonical)
-		}
-	}
-}
-
-// The decoders have a Whisker spelling for every canonical name, and Whisker
-// does not reach the canonical one.
-func TestWhiskerSpellsTheDecoderBuiltins(t *testing.T) {
-	spelled := map[string]string{
-		"asInt": "taste_int", "asFloat": "taste_float", "asString": "taste_string", "asBool": "taste_bool",
-		"asList": "taste_litter", "asDict": "taste_basket", "field": "sniff_out", "optionalField": "sniff_maybe",
-		"decode": "taste", "decodeMap": "taste_map", "decodeAndThen": "taste_then",
-		"decodeSucceed": "taste_serve", "decodeFail": "taste_spit", "decodeOneOf": "taste_any",
-		"decodeMap2": "taste_map2", "decodeMap3": "taste_map3", "decodeMap4": "taste_map4",
-		"decodeMap5": "taste_map5", "decodeMap6": "taste_map6", "decodeMap7": "taste_map7",
-		"decodeMap8": "taste_map8",
-	}
-	if len(spelled) != 21 {
-		t.Fatalf("%d spellings, want 21", len(spelled))
-	}
-	for name, canonical := range spelled {
-		got, ok := dialect.Whisker.Builtin(name)
-		if !ok || got != canonical {
-			t.Errorf("Whisker: Builtin(%q) = %q, %v; want %q", name, got, ok, canonical)
-		}
-		if _, ok := dialect.Whisker.Builtin(canonical); ok {
-			t.Errorf("Whisker reaches %s by its meow name", canonical)
+		if builtins.Known(name) {
+			t.Errorf("%s is a builtin in Whisker, want it left to the program", name)
 		}
 	}
 }

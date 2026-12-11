@@ -53,9 +53,7 @@ func TestWhiskerNamesThatCompile(t *testing.T) {
 
 func TestWhiskerRefusesReservedWordsAndMeowBuiltins(t *testing.T) {
 	for src, want := range map[string]string{
-		"match := 1\n":             `unexpected :=`,
-		"nya(1)\n":                 `undefined variable nya`,
-		"lick([1], fn(x) { x })\n": `undefined variable lick`,
+		"match := 1\n": `unexpected :=`,
 	} {
 		c := whiskerCompiler()
 		_, err := c.CompileToGo(src, "prog.wsk")
