@@ -154,8 +154,8 @@ type Checker struct {
 	lazy int
 	// pipedInto holds the calls that a pipe hands its left-hand value to, and
 	// that value. It is an argument the call does not write down, so counting
-	// or checking a call's arguments has to know about it: `xs |=| lick(f)`
-	// reaches lick with two, and `"x" |=| f(2)` hands f "x" before 2.
+	// or checking a call's arguments has to know about it: `xs |=| map(f)`
+	// reaches map with two, and `"x" |=| f(2)` hands f "x" before 2.
 	pipedInto map[*ast.CallExpr]ast.Expr
 	// goPackages answers for the Go packages the program imports with `nab go`;
 	// nil when the checker was given none, in which case whatever comes from Go
@@ -166,9 +166,6 @@ type Checker struct {
 	// typeCalls are the members a Whisker program wrote with a capital as the
 	// function of a call, which is a Go type converted to when it is one.
 	typeCalls []*ast.MemberExpr
-	// builtinIdents are the identifiers that reached a builtin, rewritten to
-	// its canonical name once checking is done.
-	builtinIdents map[*ast.Ident]bool
 	// fn is the function or lambda whose body is being checked, or nil at the
 	// top level. It decides where `?` and a failing statement are allowed.
 	fn *fnContext
@@ -218,11 +215,9 @@ func (c *Checker) lazily(check func() types.Type) types.Type {
 	return check()
 }
 
-// New creates a checker for a Whisker program. Whisker's table decides which
-// names reach which builtin: `print` is the builtin canonically called nya.
-// Every name that reaches a builtin is rewritten to the builtin's canonical
-// name once the program is checked, so codegen and the interpreter see
-// canonical names.
+// New creates a checker for a Whisker program. The names in pkg/builtins are
+// the ones a program writes, so codegen and the interpreter see them as they
+// were written.
 func New(opts ...Option) *Checker {
 	c := newChecker()
 	for _, opt := range opts {
@@ -257,37 +252,6 @@ func WithStrict() Option {
 
 // GoPackages answers the Go packages the checker was given, or nil.
 func (c *Checker) GoPackages() types.GoPackages { return c.goPackages }
-
-// builtinOf answers which builtin a name, as the program writes it, reaches
-// when nothing has taken it over — by the builtin's canonical name.
-func (c *Checker) builtinOf(name string) (string, bool) {
-	return dialect.Whisker.Builtin(name)
-}
-
-// canon is the canonical name of the builtin a name reaches, or "".
-func (c *Checker) canon(name string) string {
-	b, ok := c.builtinOf(name)
-	if !ok {
-		return ""
-	}
-	return b
-}
-
-// noteBuiltin records an identifier that reaches a builtin, to be rewritten to
-// the builtin's canonical name once checking is done.
-func (c *Checker) noteBuiltin(ident *ast.Ident) {
-	c.builtinIdents[ident] = true
-}
-
-// canonicalizeBuiltins rewrites every identifier that reached a builtin to the
-// builtin's canonical name.
-func (c *Checker) canonicalizeBuiltins() {
-	for ident := range c.builtinIdents {
-		if name := c.canon(ident.Name); name != "" {
-			ident.Name = name
-		}
-	}
-}
 
 // term is the program's dialect's word for what meow calls word, for an error
 // message: Whisker's for sniff is if.
@@ -342,7 +306,6 @@ func newChecker() *Checker {
 		info:          NewTypeInfo(),
 		topLevelNames: make(map[string]bool),
 		pipedInto:     make(map[*ast.CallExpr]ast.Expr),
-		builtinIdents: make(map[*ast.Ident]bool),
 		lambdaEffects: make(map[*ast.LambdaExpr]string),
 		exprTypes:     make(map[ast.Expr]types.Type),
 		wrapped:       make(map[ast.Node]bool),
@@ -414,8 +377,7 @@ func (c *Checker) reachesTopLevelFunc(name string, ft types.FuncType) bool {
 // `nyan upper = paw(s) { ... }` left the lambda unreachable while the spec said
 // the binding won. One rule now covers the read and the call (#154).
 func (c *Checker) reachesBuiltin(name string) bool {
-	_, ok := c.builtinOf(name)
-	return ok && !c.bound(name) && !c.topLevelNames[name]
+	return builtins.Known(name) && !c.bound(name) && !c.topLevelNames[name]
 }
 
 // reachesConstructor reports whether a name still reaches the kitty or collar
@@ -437,11 +399,7 @@ func (c *Checker) reachesConstructor(name string) bool {
 // from a builtin or a constructor, so that neither backend answers it from its
 // own table.
 func (c *Checker) noteCallResolution(ident *ast.Ident) {
-	// A canonical builtin name is shadowable in any dialect: in one that
-	// spells the builtin another way, a binding called `nya` would otherwise
-	// be taken for meow's nya once names are made canonical.
-	_, isBuiltin := c.builtinOf(ident.Name)
-	shadowable := isBuiltin || builtins.Known(ident.Name)
+	shadowable := builtins.Known(ident.Name)
 	if !shadowable {
 		_, isKitty := c.info.KittyTypes[ident.Name]
 		_, isCollar := c.info.CollarTypes[ident.Name]
@@ -466,7 +424,7 @@ func (c *Checker) checkBuiltinArity(ident *ast.Ident, got int) {
 	if !c.reachesBuiltin(ident.Name) {
 		return
 	}
-	if want, wrong := builtins.Wrong(c.canon(ident.Name), got); wrong {
+	if want, wrong := builtins.Wrong(ident.Name, got); wrong {
 		c.addError(ident.Token.Pos, "%s requires %d argument(s), got %d", ident.Name, want, got)
 	}
 }
@@ -512,9 +470,9 @@ func (c *Checker) bound(name string) bool {
 	return false
 }
 
-// spelledHint points a name the dialect spells differently at its spelling:
-// a meow builtin written in another dialect, such as toString in Whisker,
-// which writes string(v). Empty for any other name.
+// spelledHint points a name that is gone at what to write instead: a removed
+// builtin such as string(v), or a snake_case one such as to_string, which is
+// toString now. Empty for any other name.
 func (c *Checker) spelledHint(name string) string {
 	if hint := c.removedHint(name); hint != "" {
 		return c.say(hint)
@@ -523,17 +481,12 @@ func (c *Checker) spelledHint(name string) string {
 		return fmt.Sprintf("; %s is not part of %s: %s", name, title(dialect.Whisker.Name), instead)
 	}
 	if now, ok := renamedBuiltins[name]; ok {
-		// A name meow used to spell the builtin with: Whisker's own spelling
-		// of it is what to write.
-		if spelled, ok := dialect.Whisker.BuiltinName(now); ok && spelled != name {
-			return "; use " + spelled
-		}
+		// A snake_case name a builtin used to be written with: the name to
+		// write now.
+		return "; use " + now
 	}
-	if !builtins.Known(name) {
-		return ""
-	}
-	if spelled, ok := dialect.Whisker.BuiltinName(name); ok && spelled != name {
-		return fmt.Sprintf("; use %s", spelled)
+	if now, ok := builtins.Written(name); ok {
+		return "; use " + now
 	}
 	return ""
 }
@@ -570,22 +523,16 @@ func (c *Checker) removedHint(name string) string {
 	return ""
 }
 
-// renamedBuiltins maps the name meow gave a builtin before it had a cat word to
-// that word. A program that defines a name of its own is unaffected: the hint
-// is for the name that is nothing now.
+// renamedBuiltins maps the snake_case name a builtin was once written with to
+// the camelCase one. A program that defines a name of its own is unaffected:
+// the hint is for the name that is nothing now.
 var renamedBuiltins = map[string]string{
-	"range":       "pace",
-	"each":        "prowl",
-	"flat_map":    "knead",
-	"keys":        "scent",
-	"get":         "snag",
-	"find":        "stalk",
-	"unwrap_or":   "settle",
-	"parse_int":   "chew_int",
-	"parse_float": "chew_float",
-	"to_string":   "voice",
-	"to_float":    "fluff",
-	"truncate":    "clip",
+	"flat_map":    "flatMap",
+	"unwrap_or":   "unwrapOr",
+	"parse_int":   "parseInt",
+	"parse_float": "parseFloat",
+	"to_string":   "toString",
+	"to_float":    "toFloat",
 }
 
 // removedTypeHint is removedNumericHint for a type name, in Whisker.
@@ -639,8 +586,7 @@ func (c *Checker) known(name string) bool {
 	if c.topLevelNames[name] {
 		return true
 	}
-	_, ok := c.builtinOf(name)
-	return ok
+	return builtins.Known(name)
 }
 
 // BuiltinNames reports, in order, every function a program may call without a
@@ -652,8 +598,8 @@ func (c *Checker) known(name string) bool {
 // checker only decides that a name is allowed: something else has to give it a
 // meaning, `pkg/codegen` for a compiled program and `pkg/interpreter` for one
 // the playground runs. A name accepted here and implemented by neither
-// type-checks and then dies at run time, which is what happened to judge,
-// expect, refuse and seed.
+// type-checks and then dies at run time, which is what happened to assert,
+// assertEq, assertNot and seed.
 func BuiltinNames() []string {
 	return builtins.Names()
 }
@@ -935,8 +881,6 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 			c.markTailCalls(fn, fn.Body)
 		}
 	}
-
-	c.canonicalizeBuiltins()
 
 	if len(c.errors) > 0 {
 		return c.info, c.errors
@@ -1541,9 +1485,8 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		}
 		if c.reachesBuiltin(e.Name) {
 			c.info.BuiltinRefs[e] = true
-			c.noteBuiltin(e)
 			c.checkTestBuiltinRef(e)
-			if read, ok := decoderConstants[c.canon(e.Name)]; ok {
+			if read, ok := decoderConstants[e.Name]; ok {
 				return types.DecoderType{Elem: read}
 			}
 		}
@@ -1973,14 +1916,14 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		c.finishGenericCall(e, gc)
 	}
 	args := c.callArgs(e)
-	if builtin == "picky" || builtin == "stalk" {
+	if builtin == "filter" || builtin == "find" {
 		c.checkPredicate(e)
 	}
 
 	if ident, ok := e.Fn.(*ast.Ident); ok {
-		// A builtin that is a value is named, not called: taste_int is the
+		// A builtin that is a value is named, not called: asInt is the
 		// decoder itself.
-		if read, isDecoder := decoderConstants[c.canon(ident.Name)]; isDecoder && c.reachesBuiltin(ident.Name) {
+		if read, isDecoder := decoderConstants[ident.Name]; isDecoder && c.reachesBuiltin(ident.Name) {
 			c.addError(e.Token.Pos, "%s is a decoder, not a function, and cannot be called; write %s without parentheses", ident.Name, ident.Name)
 			return types.DecoderType{Elem: read}
 		}
@@ -1989,13 +1932,12 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 
 		// Check built-in functions, when the name still reaches one here.
 		if c.reachesBuiltin(ident.Name) {
-			c.noteBuiltin(ident)
-			if effectBuiltin(c.canon(ident.Name)) {
+			if effectBuiltin(ident.Name) {
 				c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s, which has side effects", ident.Name))
 			}
-			c.noteCallbackEffects(e, c.canon(ident.Name), ident.Name)
-			c.checkParMapArg(e, c.canon(ident.Name), ident.Name)
-			if c.canon(ident.Name) == "settle" && len(args) == 2 {
+			c.noteCallbackEffects(e, ident.Name)
+			c.checkParMapArg(e, ident.Name)
+			if ident.Name == "unwrapOr" && len(args) == 2 {
 				if t, ok := c.unwrapOrResult(e, args); ok {
 					return t
 				}
@@ -2003,61 +1945,61 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			if gc != nil {
 				return gc.inst.Return
 			}
-			switch c.canon(ident.Name) {
-			case "fluff":
+			switch ident.Name {
+			case "toFloat":
 				return c.convertedFrom(e, args, types.FloatType{})
-			case "chew_int":
+			case "parseInt":
 				return c.parsedFrom(e, args, types.IntType{})
-			case "chew_float":
+			case "parseFloat":
 				return c.parsedFrom(e, args, types.FloatType{})
-			case "clip":
+			case "truncate":
 				return c.truncatedFrom(e, args)
-			case "sheathe":
+			case "toUInt":
 				return c.reboundFrom(e, args, types.IntType{}, types.UIntType{}, "an Int")
-			case "unsheathe":
+			case "toInt":
 				return c.reboundFrom(e, args, types.UIntType{}, types.IntType{}, "a UInt")
-			case "voice":
+			case "toString":
 				return types.StringType{}
 			case "len":
 				return types.IntType{}
-			case "whiff":
+			case "contains":
 				return types.BoolType{}
-			case "track":
+			case "indexOf":
 				return types.IntType{}
-			case "shred":
+			case "split":
 				return types.ListType{Elem: types.StringType{}}
-			case "tangle", "nibble":
+			case "join", "slice":
 				return types.StringType{}
 			case "upper", "lower", "trim", "replace", "pad":
 				return types.StringType{}
 			case "sort", "reverse":
 				return types.ListType{Elem: types.AnyType{}}
-			case "scent":
+			case "keys":
 				return types.ListType{Elem: types.StringType{}}
-			case "nya":
+			case "print":
 				return types.UnitType{}
-			// scram does not come back, so it has no result worth a type. It still
+			// exit does not come back, so it has no result worth a type. It still
 			// ends the program with a defect when the status it was given is not one
 			// a process can report.
-			case "scram":
+			case "exit":
 				return types.AnyType{}
 			case "head":
 				return types.AnyType{}
 			// These build a litter out of a litter, so say what they actually
 			// return. The element type is left open because none of them
-			// promises to preserve it — lick maps to whatever its lambda returns.
-			case "tail", "append", "lick", "picky", "knead":
+			// promises to preserve it — map maps to whatever its lambda returns.
+			case "tail", "append", "map", "filter", "flatMap":
 				return types.ListType{Elem: types.AnyType{}}
 			// range counts: a half-open run of integers.
-			case "pace":
+			case "range":
 				return types.ListType{Elem: types.IntType{}}
 			// each runs a function for what it does, and has nothing to give back.
-			case "prowl", "seed":
+			case "each", "seed":
 				return types.UnitType{}
-			// curl folds a litter down to a single value of the caller's choosing.
-			case "curl":
+			// fold folds a litter down to a single value of the caller's choosing.
+			case "fold":
 				return types.AnyType{}
-			case "judge", "refuse":
+			case "assert", "assertNot":
 				// A condition like any other: there is no truthiness.
 				if len(args) > 0 {
 					if t := types.Unwrap(c.typeOf(args[0])); t != nil && !types.IsAny(t) {
@@ -2068,12 +2010,12 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 				}
 				// An assertion is run for what it does, and has no value.
 				return types.UnitType{}
-			case "expect":
+			case "assertEq":
 				return types.UnitType{}
-			case "betray":
+			case "assertViolates":
 				return types.AnyType{}
 			case "test", "describe":
-				return c.inferTestCall(e, ident.Name, c.canon(ident.Name), args)
+				return c.inferTestCall(e, ident.Name, args)
 			}
 		}
 

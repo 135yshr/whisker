@@ -16,12 +16,12 @@
 //
 // A `?` inside a larger statement is first worked out ahead of it:
 //
-//	nya(g(), f(x)? + 1)     // with REST after it
+//	print(g(), f(x)? + 1)     // with REST after it
 //
 // becomes
 //
 //	__spill := g()
-//	match f(x) { Ok(v) => { nya(__spill, v + 1); REST }, Err(x) => Err(x) }
+//	match f(x) { Ok(v) => { print(__spill, v + 1); REST }, Err(x) => Err(x) }
 //
 // A sibling that is evaluated before the `?` and could do something (a call)
 // is bound first, so that it still runs first, and several `?` in one

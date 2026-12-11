@@ -73,7 +73,7 @@ func TestSiftSplitsAndKeepsOrder(t *testing.T) {
 		t.Errorf("got %s, want %s", got, want)
 	}
 	if got := meow.Sift(meow.NewList()); got.String() != "([], [])" {
-		t.Errorf("sift of nothing is %s", got)
+		t.Errorf("partition of nothing is %s", got)
 	}
 }
 

@@ -137,7 +137,7 @@ func TestBetrayFailureReadsCleanlyOnceInEachVoice(t *testing.T) {
 		want string
 	}{
 		"a runtime error": {fails(&meowrt.Furball{Message: "Hiss! Division by zero, nya~"}),
-			"Hiss! betray expected the function to break a contract, but it failed with an error: Division by zero, nya~"},
+			"Hiss! assertViolates expected the function to break a contract, but it failed with an error: Division by zero, nya~"},
 	} {
 		f, ok := failing(func() meowrt.Value { return meowtest.Betray(tt.fn) }).(*meowrt.Furball)
 		if !ok {
@@ -148,12 +148,12 @@ func TestBetrayFailureReadsCleanlyOnceInEachVoice(t *testing.T) {
 		}
 	}
 
-	meowrt.UseWords(map[string]string{"Hiss!": "error:", "nya~": "", "betray": "assert_violates"})
+	meowrt.UseWords(map[string]string{"Hiss!": "error:", "nya~": ""})
 	t.Cleanup(func() { meowrt.UseWords(nil) })
 	f, _ := failing(func() meowrt.Value {
 		return meowtest.Betray(fails(&meowrt.Furball{Message: "Hiss! Division by zero, nya~"}))
 	}).(*meowrt.Furball)
-	if want := "error: assert_violates expected the function to break a contract, but it failed with an error: Division by zero"; f.String() != want {
+	if want := "error: assertViolates expected the function to break a contract, but it failed with an error: Division by zero"; f.String() != want {
 		t.Errorf("whisker says %q, want %q", f.String(), want)
 	}
 }

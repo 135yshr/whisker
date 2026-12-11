@@ -224,7 +224,7 @@ func (c *Checker) genericCallee(e *ast.CallExpr) (types.FuncType, bool, bool) {
 		return types.FuncType{}, false, false
 	}
 	if c.reachesBuiltin(ident.Name) {
-		sig, ok := genericBuiltins[c.canon(ident.Name)]
+		sig, ok := genericBuiltins[ident.Name]
 		return sig, ok, true
 	}
 	if c.reachesConstructor(ident.Name) {
@@ -359,20 +359,20 @@ var genericBuiltins = func() map[string]types.FuncType {
 		return types.FuncType{TypeParams: []types.TypeVar{a, b}, Params: ps, Return: ret}
 	}
 	m := map[string]types.FuncType{
-		"sift":    sig(types.TupleType{Elems: []types.Type{listA, listB}}, types.ListType{Elem: res}),
-		"lick":    sig(listB, listA, fn(b, a)),
-		"zoomies": sig(listB, listA, fn(b, a)),
-		"picky":   sig(listA, listA, fn(types.BoolType{}, a)),
-		"curl":    sig(b, listA, b, fn(b, b, a)),
-		"knead":   sig(listB, listA, fn(listB, a)),
-		"head":    sig(opt, listA),
-		"stalk":   sig(opt, listA, fn(types.BoolType{}, a)),
-		"snag":    sig(opt, types.MapType{Val: a}, types.StringType{}),
-		"settle":  sig(a, opt, a),
-		"tail":    sig(listA, listA),
-		"append":  sig(listA, listA, a),
-		"reverse": sig(listA, listA),
-		"sort":    sig(listA, listA),
+		"partition": sig(types.TupleType{Elems: []types.Type{listA, listB}}, types.ListType{Elem: res}),
+		"map":       sig(listB, listA, fn(b, a)),
+		"parMap":    sig(listB, listA, fn(b, a)),
+		"filter":    sig(listA, listA, fn(types.BoolType{}, a)),
+		"fold":      sig(b, listA, b, fn(b, b, a)),
+		"flatMap":   sig(listB, listA, fn(listB, a)),
+		"head":      sig(opt, listA),
+		"find":      sig(opt, listA, fn(types.BoolType{}, a)),
+		"get":       sig(opt, types.MapType{Val: a}, types.StringType{}),
+		"unwrapOr":  sig(a, opt, a),
+		"tail":      sig(listA, listA),
+		"append":    sig(listA, listA, a),
+		"reverse":   sig(listA, listA),
+		"sort":      sig(listA, listA),
 	}
 	maps.Copy(m, decoderBuiltins)
 	return m

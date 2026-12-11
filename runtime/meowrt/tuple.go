@@ -68,11 +68,11 @@ func TupleOf(v Value, n int) Value {
 }
 
 // Sift splits a list of Results into the values of its Oks and the errors of
-// its Errs, each in the order they came: sift(xs) is (oks, errs). It looks at
+// its Errs, each in the order they came: partition(xs) is (oks, errs). It looks at
 // a whole list of results; `?` stops at the first failure and a match on a
 // tuple looks at a fixed number of them.
 func Sift(lst Value) Value {
-	l := requireList("sift", lst)
+	l := requireList("partition", lst)
 	oks := make([]Value, 0, l.Len())
 	errs := make([]Value, 0)
 	for _, v := range l.Items {
@@ -83,7 +83,7 @@ func Sift(lst Value) Value {
 		case ok && k.Sum == SumResult && k.TypeName == VariantErr && len(k.FieldNames) == 1:
 			errs = append(errs, k.Fields[k.FieldNames[0]])
 		default:
-			return Defect("Hiss! %s needs a list of %s (%s or %s), but one element is %s, nya~", Word("sift"),
+			return Defect("Hiss! %s needs a list of %s (%s or %s), but one element is %s, nya~", "partition",
 				Word("Result"), Word("Ok"), Word("Err"), v.Type())
 		}
 	}

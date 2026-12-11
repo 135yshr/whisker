@@ -362,7 +362,7 @@ func (c *Checker) listOf(e *ast.ListLit, items []types.Type) types.Type {
 	return types.ListType{Elem: elem}
 }
 
-// convertedFrom is the type of fluff given args: text may not be a
+// convertedFrom is the type of toFloat given args: text may not be a
 // number, so converting it gives an Option[number]; a number or a bool
 // always converts, so it gives the number. What is not known to be either is
 // left unknown.
@@ -386,7 +386,7 @@ func (c *Checker) convertedFrom(e *ast.CallExpr, args []ast.Expr, target types.T
 	return target
 }
 
-// parsedFrom is the type of chew_int or chew_float: they read text, and
+// parsedFrom is the type of parseInt or parseFloat: they read text, and
 // text is the only thing they take. What they give is an Option of the number,
 // since text from outside the program may not be one: none says it was not.
 func (c *Checker) parsedFrom(e *ast.CallExpr, args []ast.Expr, target types.Type) types.Type {
@@ -401,7 +401,7 @@ func (c *Checker) parsedFrom(e *ast.CallExpr, args []ast.Expr, target types.Type
 	return c.optionType(target)
 }
 
-// reboundFrom is the type of sheathe and unsheathe: they take a number of one
+// reboundFrom is the type of toUInt and toInt: they take a number of one
 // integer type (from) and answer an Option of the other (to), since the value
 // may not fit. article is how the error names what they take.
 func (c *Checker) reboundFrom(e *ast.CallExpr, args []ast.Expr, from, to types.Type, article string) types.Type {
@@ -418,7 +418,7 @@ func (c *Checker) reboundFrom(e *ast.CallExpr, args []ast.Expr, from, to types.T
 	return c.optionType(to)
 }
 
-// truncatedFrom is the type of clip: a Float in, the Int nearest zero out.
+// truncatedFrom is the type of truncate: a Float in, the Int nearest zero out.
 func (c *Checker) truncatedFrom(e *ast.CallExpr, args []ast.Expr) types.Type {
 	name := ast.ExprStringSpelled(e.Fn)
 	if len(args) == 1 {
@@ -431,9 +431,9 @@ func (c *Checker) truncatedFrom(e *ast.CallExpr, args []ast.Expr) types.Type {
 	return types.IntType{}
 }
 
-// checkPredicate refuses a function handed to picky that is known to answer
+// checkPredicate refuses a function handed to filter that is known to answer
 // with something other than a bool: there is no truthiness, so what it answers
-// has to be true or false. One whose answer is not known is checked as picky
+// has to be true or false. One whose answer is not known is checked as filter
 // runs.
 func (c *Checker) checkPredicate(e *ast.CallExpr) {
 	for _, arg := range e.Args {
@@ -442,9 +442,9 @@ func (c *Checker) checkPredicate(e *ast.CallExpr) {
 			continue
 		}
 		if _, isBool := types.Unwrap(ft.Return).(types.BoolType); !isBool {
-			name := "picky"
-			if c.builtinCallee(e) == "stalk" {
-				name = "stalk"
+			name := "filter"
+			if c.builtinCallee(e) == "find" {
+				name = "find"
 			}
 			if id, ok := e.Fn.(*ast.Ident); ok {
 				name = id.Name
@@ -454,15 +454,14 @@ func (c *Checker) checkPredicate(e *ast.CallExpr) {
 	}
 }
 
-// builtinCallee names the builtin a call reaches, by its canonical name; ""
-// when it reaches none.
+// builtinCallee names the builtin a call reaches; "" when it reaches none.
 func (c *Checker) builtinCallee(e *ast.CallExpr) string {
 	id, ok := e.Fn.(*ast.Ident)
 	if !ok {
 		return ""
 	}
 	if c.reachesBuiltin(id.Name) {
-		return c.canon(id.Name)
+		return id.Name
 	}
 	return ""
 }
@@ -478,8 +477,8 @@ func (c *Checker) checkPipedArg(e *ast.PipeExpr, ft types.FuncType, leftType typ
 	}
 }
 
-// unwrapOrResult is the type of settle(x, default) when x is a Result[T, E]:
-// the T. settle takes an Option[T] or a Result[T, E] and gives the T (see
+// unwrapOrResult is the type of unwrapOr(x, default) when x is a Result[T, E]:
+// the T. unwrapOr takes an Option[T] or a Result[T, E] and gives the T (see
 // the generic signature, which is the Option's). What is neither is left to the
 // ordinary rule when it is not known, and refused when it is.
 func (c *Checker) unwrapOrResult(e *ast.CallExpr, args []ast.Expr) (types.Type, bool) {

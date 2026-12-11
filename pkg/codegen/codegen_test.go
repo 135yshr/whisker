@@ -85,7 +85,7 @@ func TestPipeToNya(t *testing.T) {
 	code := generateTyped(t, `lines := ["a", "b"]
 lines |> map(fn(line) { "=> " + line }) |> print()`)
 	if !strings.Contains(code, "meow.Nya(meow.Lick(") {
-		t.Error("expected piped nya call")
+		t.Error("expected piped print call")
 	}
 }
 
@@ -93,7 +93,7 @@ func TestPipeToBareNya(t *testing.T) {
 	code := generateTyped(t, `lines := ["a", "b"]
 lines |> map(fn(line) { "=> " + line }) |> print`)
 	if !strings.Contains(code, "meow.Nya(meow.Lick(") {
-		t.Error("expected piped bare nya call")
+		t.Error("expected piped bare print call")
 	}
 }
 

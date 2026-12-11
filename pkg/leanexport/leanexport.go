@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/builtins"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
@@ -631,7 +632,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		callee, ok := t.e.funcs[id.Name]
 		if !ok || !t.e.info.FuncRefs[id] {
-			return "", "", unsup("it calls %s, which is a builtin or not a function it can see", id.Name)
+			return "", "", unsup("it calls %s, which is a builtin or not a function it can see", builtins.Shown(id.Name))
 		}
 		if callee.Effect {
 			return "", "", unsup("it calls %s, which has side effects", id.Name)

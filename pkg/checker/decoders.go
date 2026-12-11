@@ -11,10 +11,10 @@ import (
 // decoderConstants are the builtins that are decoders themselves, with the
 // type each reads.
 var decoderConstants = map[string]types.Type{
-	"taste_int":    types.IntType{},
-	"taste_float":  types.FloatType{},
-	"taste_string": types.StringType{},
-	"taste_bool":   types.BoolType{},
+	"asInt":    types.IntType{},
+	"asFloat":  types.FloatType{},
+	"asString": types.StringType{},
+	"asBool":   types.BoolType{},
 }
 
 // decoderBuiltins are the signatures of the decoder builtins that are
@@ -40,19 +40,19 @@ var decoderBuiltins = func() map[string]types.FuncType {
 	one := vars(1)
 	t := one[0]
 	out := map[string]types.FuncType{
-		"taste_litter": sig(one, dec(types.ListType{Elem: t}), dec(t)),
-		"taste_basket": sig(one, dec(types.MapType{Val: t}), dec(t)),
-		"sniff_out":    sig(one, dec(t), str, dec(t)),
-		"sniff_maybe":  sig(one, dec(types.SumType{Name: prelude.Option, Args: []types.Type{t}}), str, dec(t)),
-		"taste":        sig(one, types.SumType{Name: prelude.Result, Args: []types.Type{t, str}}, dec(t), types.AnyType{}),
-		"taste_serve":  sig(one, dec(t), t),
-		"taste_spit":   sig(one, dec(t), str),
-		"taste_any":    sig(one, dec(t), types.ListType{Elem: dec(t)}),
+		"asList":        sig(one, dec(types.ListType{Elem: t}), dec(t)),
+		"asDict":        sig(one, dec(types.MapType{Val: t}), dec(t)),
+		"field":         sig(one, dec(t), str, dec(t)),
+		"optionalField": sig(one, dec(types.SumType{Name: prelude.Option, Args: []types.Type{t}}), str, dec(t)),
+		"decode":        sig(one, types.SumType{Name: prelude.Result, Args: []types.Type{t, str}}, dec(t), types.AnyType{}),
+		"decodeSucceed": sig(one, dec(t), t),
+		"decodeFail":    sig(one, dec(t), str),
+		"decodeOneOf":   sig(one, dec(t), types.ListType{Elem: dec(t)}),
 	}
-	// taste_map(f, d) .. taste_map8(f, d1 .. d8): f takes what each decoder
+	// decodeMap(f, d) .. decodeMap8(f, d1 .. d8): f takes what each decoder
 	// reads, and makes what the whole decoder reads.
 	for n := 1; n <= 8; n++ {
-		name := "taste_map"
+		name := "decodeMap"
 		if n > 1 {
 			name += string(rune('0' + n))
 		}
@@ -67,9 +67,9 @@ var decoderBuiltins = func() map[string]types.FuncType {
 		ps[0] = fn(result, fparams...)
 		out[name] = sig(vs, dec(result), ps...)
 	}
-	// taste_then(f, d): f takes what d reads, and makes the decoder to read
+	// decodeAndThen(f, d): f takes what d reads, and makes the decoder to read
 	// the same value with.
 	vs := vars(2)
-	out["taste_then"] = sig(vs, dec(vs[0]), fn(dec(vs[0]), vs[1]), dec(vs[1]))
+	out["decodeAndThen"] = sig(vs, dec(vs[0]), fn(dec(vs[0]), vs[1]), dec(vs[1]))
 	return out
 }()

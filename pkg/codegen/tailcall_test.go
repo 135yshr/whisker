@@ -80,8 +80,8 @@ func TestTypedBodyThatCanRunOffItsEndStaysAnError(t *testing.T) {
 }
 
 func TestZeroArgumentTailCallOnlyContinues(t *testing.T) {
-	code := generateTyped(t, `fn settle() Int {
-  if true { 7 } else { settle() }
+	code := generateTyped(t, `fn seven() Int {
+  if true { 7 } else { seven() }
 }`)
 	if strings.Contains(code, " = \ncontinue") || strings.Contains(code, "\t = ") {
 		t.Errorf("a tail call with no arguments assigns nothing:\n%s", code)

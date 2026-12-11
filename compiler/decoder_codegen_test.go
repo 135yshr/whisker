@@ -10,7 +10,7 @@ func TestADecoderConstantIsReadAsAGoVariable(t *testing.T) {
 	if !strings.Contains(code, "meow.TasteInt") {
 		t.Errorf("want meow.TasteInt in:\n%s", code)
 	}
-	if strings.Contains(code, `BuiltinFunc("taste_int"`) {
+	if strings.Contains(code, `BuiltinFunc("asInt"`) {
 		t.Errorf("a decoder constant is a value, not a function:\n%s", code)
 	}
 	code = transpile(t, "d := asString\nprint(decode(d, \"x\"))\n")
@@ -28,8 +28,8 @@ func TestADecoderBuilderIsCalledByItsGoFunction(t *testing.T) {
 
 func TestADecoderBuilderNamedAsAValueIsAFunction(t *testing.T) {
 	code := transpile(t, "ds := map([1, 2], decodeSucceed)\nprint(len(ds))\n")
-	if !strings.Contains(code, `meow.BuiltinFunc("taste_serve", 1,`) {
-		t.Errorf("want taste_serve as a function value in:\n%s", code)
+	if !strings.Contains(code, `meow.BuiltinFunc(`) || !strings.Contains(code, `, 1, func(__a ...meow.Value) meow.Value { return meow.TasteServe(__a[0]) })`) {
+		t.Errorf("want decodeSucceed as a function value in:\n%s", code)
 	}
 }
 

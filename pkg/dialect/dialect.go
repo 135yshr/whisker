@@ -1,6 +1,6 @@
 // Package dialect holds what one surface language on top of the shared
 // compiler spells differently from another: which words are reserved and which
-// token each one lexes to, which names reach which builtin, how a comment is
+// token each one lexes to, how a comment is
 // written, how the pipe is written, and how a token is named in an error
 // message.
 //
@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/135yshr/whisker/pkg/builtins"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/runtime/meowrt"
 )
@@ -55,11 +54,6 @@ type Dialect struct {
 	Retired map[string]string
 
 	keywords map[string]token.TokenType
-	// builtins maps a name as the dialect writes it to the builtin it reaches,
-	// by the builtin's canonical name in pkg/builtins.
-	builtins map[string]string
-	// spelled maps a canonical builtin name back to the dialect's own.
-	spelled map[string]string
 	// tokenNames overrides how a token type is named in an error message.
 	tokenNames map[token.TokenType]string
 	// terms maps a word the checker's messages use — meow's: a keyword such
@@ -186,25 +180,6 @@ func (d *Dialect) Spelling(t token.TokenType) (string, bool) {
 	return "", false
 }
 
-// Builtin answers which builtin a name reaches in this dialect, by its
-// canonical name, when nothing the program bound has taken the name over.
-func (d *Dialect) Builtin(name string) (canonical string, ok bool) {
-	canonical, ok = d.builtins[name]
-	return canonical, ok
-}
-
-// BuiltinName answers the name this dialect writes a builtin under, given its
-// canonical name.
-func (d *Dialect) BuiltinName(canonical string) (string, bool) {
-	name, ok := d.spelled[canonical]
-	return name, ok
-}
-
-// BuiltinNames lists every builtin name the dialect accepts, in order.
-func (d *Dialect) BuiltinNames() []string {
-	return slices.Sorted(maps.Keys(d.builtins))
-}
-
 // TokenName is how an error message names a token type.
 func (d *Dialect) TokenName(t token.TokenType) string {
 	if name, ok := d.tokenNames[t]; ok {
@@ -228,38 +203,14 @@ func (d *Dialect) Say(msg string) string {
 }
 
 // RuntimeWords is the table a program of this dialect hands the runtime
-// (meowrt.UseWords), so that its messages name the dialect's builtins and
-// types: each builtin the dialect renames, under its canonical name, and the
-// dialect's terms. Nil for a dialect that renames nothing.
+// (meowrt.UseWords), so that its messages say the dialect's words for types
+// and for the voice of a message: the dialect's terms. Nil for a dialect
+// with none.
 func (d *Dialect) RuntimeWords() map[string]string {
-	m := make(map[string]string)
-	for canonical, name := range d.spelled {
-		if name != canonical {
-			m[canonical] = name
-		}
-	}
-	maps.Copy(m, d.terms)
-	if len(m) == 0 {
+	if len(d.terms) == 0 {
 		return nil
 	}
-	return m
-}
-
-// newDialect builds a dialect's builtin tables from its renames: every
-// canonical builtin is reachable under its own name unless renamed, and a
-// renamed builtin is reachable only under its new name.
-func newDialect(d *Dialect, renames map[string]string) *Dialect {
-	d.builtins = make(map[string]string)
-	d.spelled = make(map[string]string)
-	for _, canonical := range builtins.Names() {
-		name := canonical
-		if renamed, ok := renames[canonical]; ok {
-			name = renamed
-		}
-		d.builtins[name] = canonical
-		d.spelled[canonical] = name
-	}
-	return d
+	return maps.Clone(d.terms)
 }
 
 // SumPrefix opens the internal name of a built-in sum type or constructor: the

@@ -7,7 +7,7 @@ import (
 )
 
 func TestKnownAnswersForABuiltinAndNothingElse(t *testing.T) {
-	for _, name := range []string{"nya", "len", "replace", "seed"} {
+	for _, name := range []string{"print", "len", "replace", "seed"} {
 		if !builtins.Known(name) {
 			t.Errorf("%s is a builtin, want Known to say so", name)
 		}
@@ -24,7 +24,7 @@ func TestArityAnswersTheCountAndWhetherThereIsOne(t *testing.T) {
 		"len":     1,
 		"pad":     2,
 		"replace": 3,
-		"nya":     builtins.Variadic,
+		"print":   builtins.Variadic,
 	} {
 		got, ok := builtins.Arity(name)
 		if !ok {
@@ -52,8 +52,8 @@ func TestWrongRefusesOnlyACountItCanJudge(t *testing.T) {
 		{"len", 2, 1, true},
 		{"replace", 3, 3, false},
 		// A builtin that takes what it is given has no count to be wrong about.
-		{"nya", 0, builtins.Variadic, false},
-		{"nya", 7, builtins.Variadic, false},
+		{"print", 0, builtins.Variadic, false},
+		{"print", 7, builtins.Variadic, false},
 		// Neither has a name that is no builtin: refusing it is not this
 		// table's to do, and something else has already said it is undefined.
 		{"values", 2, 0, false},
@@ -84,11 +84,11 @@ func TestEveryArityIsAWritableCount(t *testing.T) {
 // The decoders: four constants, which are values and not called, and the
 // functions that build, combine and apply them.
 var decoderBuiltins = map[string]int{
-	"taste_int": 0, "taste_float": 0, "taste_string": 0, "taste_bool": 0,
-	"taste_litter": 1, "taste_basket": 1, "sniff_out": 2, "sniff_maybe": 2,
-	"taste": 2, "taste_map": 2, "taste_then": 2, "taste_serve": 1, "taste_spit": 1, "taste_any": 1,
-	"taste_map2": 3, "taste_map3": 4, "taste_map4": 5, "taste_map5": 6,
-	"taste_map6": 7, "taste_map7": 8, "taste_map8": 9,
+	"asInt": 0, "asFloat": 0, "asString": 0, "asBool": 0,
+	"asList": 1, "asDict": 1, "field": 2, "optionalField": 2,
+	"decode": 2, "decodeMap": 2, "decodeAndThen": 2, "decodeSucceed": 1, "decodeFail": 1, "decodeOneOf": 1,
+	"decodeMap2": 3, "decodeMap3": 4, "decodeMap4": 5, "decodeMap5": 6,
+	"decodeMap6": 7, "decodeMap7": 8, "decodeMap8": 9,
 }
 
 func TestTheDecoderBuiltinsAreInTheTableWithTheirArities(t *testing.T) {
@@ -114,7 +114,7 @@ func TestTheDecoderBuiltinsAreInTheTableWithTheirArities(t *testing.T) {
 }
 
 func TestOnlyTheFourScalarDecodersAreConstants(t *testing.T) {
-	want := map[string]bool{"taste_int": true, "taste_float": true, "taste_string": true, "taste_bool": true}
+	want := map[string]bool{"asInt": true, "asFloat": true, "asString": true, "asBool": true}
 	for _, name := range builtins.Names() {
 		b, _ := builtins.Lookup(name)
 		if b.Const != want[name] {
@@ -153,20 +153,49 @@ func TestEveryBuiltinNamesTheFunctionBothBackendsCall(t *testing.T) {
 			t.Errorf("%s has no Go function (%q) or no Run", name, b.Go)
 		}
 	}
-	if b, _ := builtins.Lookup("nya"); b.Go != "meow.Nya" {
-		t.Errorf("nya calls %q, want meow.Nya", b.Go)
+	if b, _ := builtins.Lookup("print"); b.Go != "meow.Nya" {
+		t.Errorf("print calls %q, want meow.Nya", b.Go)
 	}
 }
 
 func TestPurityIsReadOffTheTable(t *testing.T) {
 	for name, want := range map[string]builtins.Purity{
-		"nya":   builtins.Impure,
-		"len":   builtins.Pure,
-		"lick":  builtins.Pure,
-		"judge": builtins.Impure,
+		"print":  builtins.Impure,
+		"len":    builtins.Pure,
+		"map":    builtins.Pure,
+		"assert": builtins.Impure,
 	} {
 		if b, _ := builtins.Lookup(name); b.Purity != want {
 			t.Errorf("%s purity = %v, want %v", name, b.Purity, want)
 		}
+	}
+}
+
+// A builtin held as a value has a name to be shown by, and a name nothing
+// lists is shown as it is.
+func TestShownAnswersTheNameAValueIsShownBy(t *testing.T) {
+	for _, name := range builtins.Names() {
+		if builtins.Shown(name) == "" {
+			t.Errorf("%s is shown as nothing", name)
+		}
+	}
+	if got := builtins.Shown("noSuchBuiltin"); got != "noSuchBuiltin" {
+		t.Errorf("an unlisted name is shown as %q, want it as it is", got)
+	}
+}
+
+// The name a value is shown by leads back to the builtin.
+func TestWrittenLeadsBackFromTheShownName(t *testing.T) {
+	for _, name := range builtins.Names() {
+		shown := builtins.Shown(name)
+		if shown == name {
+			continue
+		}
+		if got, ok := builtins.Written(shown); !ok || got != name {
+			t.Errorf("Written(%q) = %q, %v; want %q", shown, got, ok, name)
+		}
+	}
+	if got, ok := builtins.Written("noSuchBuiltin"); ok {
+		t.Errorf("Written(noSuchBuiltin) = %q, want no builtin", got)
 	}
 }

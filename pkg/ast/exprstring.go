@@ -10,10 +10,9 @@ import (
 )
 
 // ExprString writes an expression back as source, in one fixed spelling that
-// belongs to no dialect: the returned value is `result` and each builtin is
-// written under its canonical name. It is what a contract violation quotes, and
-// every backend builds that quotation from this one function, so that they
-// cannot disagree about it.
+// belongs to no dialect: the returned value is `result`. It is what a contract
+// violation quotes, and every backend builds that quotation from this one
+// function, so that they cannot disagree about it.
 //
 // Parentheses are put back where precedence needs them. A construct it does not
 // write out (a lambda, a match, a map) is shown as `…`.
@@ -22,31 +21,15 @@ func ExprString(e Expr) string {
 }
 
 // exprCtx is how an expression is spelled: the word for the returned value, and
-// the dialect whose names the builtins are written under, nil for none.
+// the dialect whose words name a built-in sum type, nil for none.
 type exprCtx struct {
 	res string
 	d   *dialect.Dialect
 }
 
-// callee writes the name of what a call or a pipe calls. A builtin is written
-// as the dialect spells it, which is not always the name the program was read
-// with: the AST holds the canonical name for a builtin that is a keyword
-// (Whisker's filter is read as picky) and the written name for the rest.
-func (x *exprCtx) callee(e Expr, parent int) string {
-	if id, ok := e.(*Ident); ok && x.d != nil {
-		if canonical, isBuiltin := x.d.Builtin(id.Name); isBuiltin {
-			id = &Ident{Name: canonical}
-		}
-		if spelled, ok := x.d.BuiltinName(id.Name); ok {
-			return spelled
-		}
-	}
-	return exprString(e, parent, x)
-}
-
 // ExprStringSpelled is ExprString in Whisker's words: the returned value is
-// written as Whisker has it (`result`), and so is each builtin called
-// (`filter`, not its canonical name). A contract violation quotes its clause in
+// written as Whisker has it (`result`), and so is a built-in sum type or
+// constructor. A contract violation quotes its clause in
 // the program's own words.
 func ExprStringSpelled(e Expr) string {
 	return exprString(e, 0, &exprCtx{res: dialect.Whisker.Term("prey"), d: dialect.Whisker})
@@ -173,7 +156,7 @@ func exprString(e Expr, parent int, x *exprCtx) string {
 		for i, a := range e.Args {
 			args[i] = exprString(a, 0, x)
 		}
-		return x.callee(e.Fn, precPostfix) + "(" + strings.Join(args, ", ") + ")"
+		return exprString(e.Fn, precPostfix, x) + "(" + strings.Join(args, ", ") + ")"
 	case *MemberExpr:
 		return exprString(e.Object, precPostfix, x) + "." + e.Member
 	case *TryExpr:
@@ -203,7 +186,7 @@ func exprString(e Expr, parent int, x *exprCtx) string {
 		}
 		return "(" + strings.Join(items, ", ") + ")"
 	case *PipeExpr:
-		s := exprString(e.Left, 1, x) + " |> " + x.callee(e.Right, 1)
+		s := exprString(e.Left, 1, x) + " |> " + exprString(e.Right, 1, x)
 		if parent > 0 {
 			return "(" + s + ")"
 		}

@@ -201,9 +201,6 @@ func TestSiftIsPartitionInWhisker(t *testing.T) {
 	if errs := wskCheck(t, "rs List[Result[Int, String]] := [Ok(1), Err(\"x\")]\n(oks, errs) := partition(rs)\nprint(oks, errs)\n"); len(errs) > 0 {
 		t.Errorf("unexpected errors %v", errs)
 	}
-	if errs := wskCheck(t, "print(sift([]))\n"); len(errs) == 0 {
-		t.Error("sift is not a Whisker name: Whisker writes partition")
-	}
 }
 
 func TestSiftIsPure(t *testing.T) {

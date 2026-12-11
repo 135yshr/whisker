@@ -846,8 +846,8 @@ func TestAConditionThatIsNotABoolIsADefect(t *testing.T) {
 		{"if", "m := {\"x\": 1}\nif m[\"x\"] { print(1) }"},
 		{"guard", "m := {\"x\": 1}\nprint(match 1 { _ if m[\"x\"] => 1, _ => 2 })"},
 		{"right of and", "m := {\"x\": 1}\nprint(true && m[\"x\"])"},
-		{"judge", "m := {\"x\": 1}\nassert(m[\"x\"])"},
-		{"refuse", "m := {\"x\": 1}\nassertNot(m[\"x\"])"},
+		{"assert", "m := {\"x\": 1}\nassert(m[\"x\"])"},
+		{"assertNot", "m := {\"x\": 1}\nassertNot(m[\"x\"])"},
 		{"a requires clause", "m := {\"x\": 1}\nfn f(n Int) Int\n  requires m[\"x\"]\n{\n  n\n}\nprint(f(1))"},
 	}
 	for _, tt := range tests {
@@ -1203,7 +1203,7 @@ print(toString(caller(5)))
 	}
 }
 
-// --- Assertions: judge, expect, refuse, seed ---
+// --- Assertions: assert, assertEq, assertNot, seed ---
 
 // An assertion that holds is worth no output at all, exactly as it is worth
 // none under `whisker test`, where only the enclosing test's PASS line is printed.
@@ -1231,12 +1231,12 @@ func TestAnAssertionThatFailsStopsTheProgram(t *testing.T) {
 		call string
 		want string
 	}{
-		{"judge", `assert(false)`, "assertion failed: expected true"},
-		{"judge with a message", `assert(false, "nope")`, "nope"},
-		{"expect", `assertEq(1, 2)`, "expected 2, got 1"},
-		{"expect with a message", `assertEq(1, 2, "counting")`, "counting: expected 2, got 1"},
-		{"refuse", `assertNot(true)`, "assertion failed: expected false"},
-		{"refuse with a message", `assertNot(true, "should not hold")`, "should not hold"},
+		{"assert", `assert(false)`, "assertion failed: expected true"},
+		{"assert with a message", `assert(false, "nope")`, "nope"},
+		{"assertEq", `assertEq(1, 2)`, "expected 2, got 1"},
+		{"assertEq with a message", `assertEq(1, 2, "counting")`, "counting: expected 2, got 1"},
+		{"assertNot", `assertNot(true)`, "assertion failed: expected false"},
+		{"assertNot with a message", `assertNot(true, "should not hold")`, "should not hold"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1444,7 +1444,7 @@ func TestANameThatIsNotAFunctionSaysWhatItIs(t *testing.T) {
 // The checker decides which names a program may use without an import; this
 // package decides what those names do. Nothing in the compiler links the two,
 // so a builtin added to one and forgotten in the other type-checks and then
-// dies at run time — which is exactly how judge, expect, refuse and seed came
+// dies at run time — which is exactly how assert, assertEq, assertNot and seed came
 // to be accepted by the checker, compiled by codegen, and undefined here.
 //
 // Both sides are tables rather than switches so that this comparison is a
@@ -1475,8 +1475,8 @@ func TestTheBuiltinTableAndTheCheckerAgree(t *testing.T) {
 func TestEveryAcceptedBuiltinIsReachableByName(t *testing.T) {
 	interp := New(io.Discard)
 	for _, name := range checker.BuiltinNames() {
-		if name == "scram" {
-			// scram leaves by panicking with the status it was given, so there
+		if name == "exit" {
+			// exit leaves by panicking with the status it was given, so there
 			// is nothing to come back and report; that it is in the table is
 			// what the test above checks.
 			continue

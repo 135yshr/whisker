@@ -37,7 +37,7 @@ func TestJudgeTrue(t *testing.T) {
 // There is no truthiness: a condition that is not a bool is a defect.
 func TestJudgeAndRefuseWantABool(t *testing.T) {
 	setup(t)
-	for name, f := range map[string]func(...meowrt.Value) meowrt.Value{"judge": meowtest.Judge, "refuse": meowtest.Refuse} {
+	for name, f := range map[string]func(...meowrt.Value) meowrt.Value{"assert": meowtest.Judge, "assertNot": meowtest.Refuse} {
 		func() {
 			defer func() {
 				r := recover()
@@ -333,15 +333,13 @@ func TestCatwalkPanic(t *testing.T) {
 	}
 }
 
-// TestAssertionsNameTheProgramsWords: with a dialect's words in use, an
-// assertion called wrongly names itself as that dialect writes it.
-func TestAssertionsNameTheProgramsWords(t *testing.T) {
-	t.Cleanup(func() { meowrt.UseWords(nil) })
-	meowrt.UseWords(map[string]string{"judge": "assert", "expect": "assert_eq", "refuse": "assert_not"})
+// TestAssertionsNameThemselves: an assertion called wrongly names itself as a
+// program writes it.
+func TestAssertionsNameThemselves(t *testing.T) {
 	for name, got := range map[string]meowrt.Value{
-		"assert":     failing(func() meowrt.Value { return meowtest.Judge() }),
-		"assert_eq":  failing(func() meowrt.Value { return meowtest.Expect() }),
-		"assert_not": failing(func() meowrt.Value { return meowtest.Refuse() }),
+		"assert":    failing(func() meowrt.Value { return meowtest.Judge() }),
+		"assertEq":  failing(func() meowrt.Value { return meowtest.Expect() }),
+		"assertNot": failing(func() meowrt.Value { return meowtest.Refuse() }),
 	} {
 		if !strings.Contains(got.String(), "Hiss! "+name+" expects") {
 			t.Errorf("%s with no arguments: %q, want it to name %s", name, got, name)

@@ -571,15 +571,6 @@ func (t *translator) basketWord() string {
 	return "a " + t.term("basket")
 }
 
-// builtinName is the name Whisker writes a builtin under, given the canonical
-// name the checker left in the tree.
-func (t *translator) builtinName(name string) string {
-	if n, ok := dialect.Whisker.BuiltinName(name); ok {
-		return n
-	}
-	return name
-}
-
 // guard says that term holds wherever the path condition does.
 func (t *translator) guard(term string) string {
 	if t.pc == "true" {
@@ -1943,10 +1934,10 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	}
 	if !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		switch id.Name {
-		case "snag":
+		case "get":
 			return t.dictGet(e, shown, env)
-		case "scent":
-			return val{}, unsup("%s of %s is not supported: the keys come back in order, a list as long as the dict, and a proof about it needs the size of a dict, which an array does not have", t.builtinName(id.Name), t.basketWord())
+		case "keys":
+			return val{}, unsup("%s of %s is not supported: the keys come back in order, a list as long as the dict, and a proof about it needs the size of a dict, which an array does not have", id.Name, t.basketWord())
 		}
 	}
 	if v, built, err := t.construct(e, id, shown, env, hint); built || err != nil {
@@ -1954,7 +1945,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
-		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only %s, %s, %s and %s are supported)", t.builtinName(id.Name), t.builtinName("len"), t.builtinName("lick"), t.builtinName("picky"), t.builtinName("curl"))
+		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, map, filter and fold are supported)", id.Name)
 	}
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)

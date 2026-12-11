@@ -7,8 +7,7 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 )
 
-// The builtins over a list that take a function (map, filter and fold, by the
-// names the checker leaves in the tree) are translated as recursive functions
+// The builtins over a list that take a function (map, filter and fold) are translated as recursive functions
 // over the list datatype, as len is, with the function given to them inlined:
 //
 //	map(xs, f)       = [] when xs is empty, else f(head) :: map(rest, f)
@@ -38,7 +37,7 @@ type defRec struct{ name, sort, term string }
 // isListBuiltin reports whether name is a builtin translated here.
 func isListBuiltin(name string) bool {
 	switch name {
-	case "lick", "picky", "curl":
+	case "map", "filter", "fold":
 		return true
 	}
 	return false
@@ -55,32 +54,31 @@ func (t *translator) letIn(mark int, term string) string {
 }
 
 func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, error) {
-	word := t.builtinName(name)
-	fold := name == "curl"
+	fold := name == "fold"
 	want := 2
 	if fold {
 		want = 3
 	}
 	if len(e.Args) != want {
-		return val{}, unsup("%s is not fully applied", word)
+		return val{}, unsup("%s is not fully applied", name)
 	}
 	xs, err := t.expr(e.Args[0], env, nil)
 	if err != nil {
 		return val{}, err
 	}
 	if xs.fn != nil || !xs.sort.isList() {
-		return val{}, unsup("%s of something that is not a list is not supported", word)
+		return val{}, unsup("%s of something that is not a list is not supported", name)
 	}
 	fv, ok, err := t.fnValue(e.Args[want-1], env)
 	if err != nil {
 		return val{}, err
 	}
 	if !ok {
-		return val{}, unsup("%s is given a function that is not a lambda, a named function or a parameter of a function type", word)
+		return val{}, unsup("%s is given a function that is not a lambda, a named function or a parameter of a function type", name)
 	}
 	elem := *xs.sort.elem
 	if elem.isTuple() {
-		return val{}, unsup("%s of a list of tuples is not supported", word)
+		return val{}, unsup("%s of a list of tuples is not supported", name)
 	}
 	var init val
 	if fold {
@@ -89,7 +87,7 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 			return val{}, err
 		}
 		if init.fn != nil || init.sort.isTuple() {
-			return val{}, unsup("%s starts from a function or a tuple, which is not supported", word)
+			return val{}, unsup("%s starts from a function or a tuple, which is not supported", name)
 		}
 	}
 
@@ -103,7 +101,7 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 	}
 	// The application is written as the function applied to what it is given,
 	// not as the call of the builtin, so that a reason does not name the
-	// builtin in the checker's spelling.
+	// builtin.
 	applied := &ast.CallExpr{Token: e.Token, Fn: e.Args[want-1], Args: []ast.Expr{&ast.Ident{Name: "element"}}}
 	if fold {
 		applied.Args = []ast.Expr{&ast.Ident{Name: "acc"}, &ast.Ident{Name: "element"}}
@@ -113,18 +111,18 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 		return val{}, err
 	}
 	if out.fn != nil || out.sort.isTuple() {
-		return val{}, unsup("the function given to %s returns a function or a tuple, which is not supported", word)
+		return val{}, unsup("the function given to %s returns a function or a tuple, which is not supported", name)
 	}
 	switch {
-	case name == "lick" && (hasFloat(out.sort) || hasDict(out.sort)):
+	case name == "map" && (hasFloat(out.sort) || hasDict(out.sort)):
 		// A list of these is refused as a type (see sortPath): the solver's =
 		// on it would compare Floats as bit patterns, or dicts, which a
 		// program cannot.
-		return val{}, unsup("the function given to %s returns a Float or a dict, and a list of them is not supported", word)
-	case name == "picky" && !out.sort.isBool:
-		return val{}, unsup("the function given to %s does not return a bool", word)
+		return val{}, unsup("the function given to %s returns a Float or a dict, and a list of them is not supported", name)
+	case name == "filter" && !out.sort.isBool:
+		return val{}, unsup("the function given to %s does not return a bool", name)
 	case fold && !out.sort.equal(init.sort):
-		return val{}, unsup("the function given to %s returns something of another sort than what it starts from", word)
+		return val{}, unsup("the function given to %s returns something of another sort than what it starts from", name)
 	}
 
 	// params are what the function and the failure predicates take.
@@ -132,7 +130,7 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 	if fold {
 		params = fmt.Sprintf("(%s %s) %s", acc.term, init.sort.smt(), params)
 	}
-	step := t.fresh(word)
+	step := t.fresh(name)
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s (%s) %s %s)", step, params, out.sort.smt(), t.letIn(defMark, out.term)))
 
 	list := xs.sort.smt()
@@ -173,7 +171,7 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 	literal := strings.HasPrefix(xs.term, "(cons_") || xs.term == nilOf(xs.sort)
 	var upTo string
 	if fold {
-		upTo = t.fresh(word + "_upto")
+		upTo = t.fresh(name + "_upto")
 	}
 	n := sort{bits: 64, signed: true}
 	var k val
@@ -207,9 +205,9 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 	}
 	t.reached = t.reached[:reachedMark]
 
-	fun := t.fresh(word + "_of")
+	fun := t.fresh(name + "_of")
 	switch name {
-	case "lick":
+	case "map":
 		rs := sort{elem: &out.sort}
 		t.need(rs)
 		body := fmt.Sprintf("(ite %s %s (cons_%s %s %s))", isNil(xs.sort, l), nilOf(rs), rs.smt(), stepped, onRest(fun))
@@ -217,7 +215,7 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 		res := val{term: onAll(fun), sort: rs}
 		t.assumptions = append(t.assumptions, fmt.Sprintf("(= %s %s)", t.lengthOf(res).term, t.lengthOf(xs).term))
 		return res, nil
-	case "picky":
+	case "filter":
 		keep := fmt.Sprintf("(cons_%s %s %s)", list, head, onRest(fun))
 		body := fmt.Sprintf("(ite %s %s (ite %s %s %s))", isNil(xs.sort, l), nilOf(xs.sort), stepped, keep, onRest(fun))
 		t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s (%s) %s %s)", fun, listParams, list, body))

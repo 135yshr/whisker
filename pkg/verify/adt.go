@@ -280,7 +280,7 @@ func (t *translator) construct(e *ast.CallExpr, id *ast.Ident, shown ast.Expr, e
 	if t.info.FuncRefs[id] || t.info.TakenByBinding[id] {
 		return val{}, false, nil
 	}
-	if id.Name == "settle" {
+	if id.Name == "unwrapOr" {
 		v, err = t.unwrapOr(e, shown, env)
 		return v, true, err
 	}

@@ -69,7 +69,7 @@ func Pad(s, width Value) Value {
 	if n < 0 {
 		n = -n
 	}
-	// Counted in characters, as nibble and track are, so a padded column lines
+	// Counted in characters, as slice and indexOf are, so a padded column lines
 	// up for text that is not all ASCII.
 	missing := int(n) - len([]rune(str))
 	if missing <= 0 {

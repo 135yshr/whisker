@@ -28,11 +28,11 @@ func (t *Test) String() string { return "test " + strconv.Quote(t.Name) }
 func NewTest(name, body meowrt.Value) meowrt.Value {
 	n, ok := name.(*meowrt.String)
 	if !ok {
-		return meowrt.Defect("Hiss! %s expects a String name, got %s, nya~", meowrt.Word("test"), name.Type())
+		return meowrt.Defect("Hiss! %s expects a String name, got %s, nya~", "test", name.Type())
 	}
 	fn, ok := body.(*meowrt.Func)
 	if !ok {
-		return meowrt.Defect("Hiss! %s expects a function to run, got %s, nya~", meowrt.Word("test"), body.Type())
+		return meowrt.Defect("Hiss! %s expects a function to run, got %s, nya~", "test", body.Type())
 	}
 	return &Test{Name: n.Val, Body: fn}
 }
@@ -40,7 +40,7 @@ func NewTest(name, body meowrt.Value) meowrt.Value {
 // Describe is the builtin describe(name, tests): the tests of a list under one
 // name, which is shown before each of theirs.
 func Describe(name, tests meowrt.Value) meowrt.Value {
-	word := meowrt.Word("describe")
+	word := "describe"
 	n, ok := name.(*meowrt.String)
 	if !ok {
 		return meowrt.Defect("Hiss! %s expects a String name, got %s, nya~", word, name.Type())

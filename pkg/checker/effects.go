@@ -28,7 +28,7 @@ import (
 //   - a function with effects is not a pure function: it may not be passed
 //     where a pure function type is wanted;
 //   - the builtins that call the function they are given (map, filter, fold,
-//     knead, decodeMap, decodeAndThen) take that function's effect: with a pure function the call is
+//     flatMap, decodeMap, decodeAndThen) take that function's effect: with a pure function the call is
 //     pure, with one that has effects the call has effects itself;
 //   - the top level and the tests are where effects happen, so both may
 //     call whatever they like;
@@ -60,18 +60,18 @@ import (
 // declare the function as having effects. Outside strict mode nothing here
 // applies.
 
-// effectBuiltin reports whether a call of the builtin of that canonical name
-// has effects: one rated impure.
-func effectBuiltin(canon string) bool {
-	b, ok := builtins.Lookup(canon)
+// effectBuiltin reports whether a call of the builtin of that name has
+// effects: one rated impure.
+func effectBuiltin(name string) bool {
+	b, ok := builtins.Lookup(name)
 	return ok && b.Purity == builtins.Impure
 }
 
 // callbackBuiltins call the function they are given, and have its effect.
 var callbackBuiltins = map[string]bool{
-	"lick": true, "picky": true, "curl": true, "knead": true, "stalk": true,
-	"taste_map": true, "taste_map2": true, "taste_map3": true, "taste_map4": true, "taste_map5": true,
-	"taste_map6": true, "taste_map7": true, "taste_map8": true, "taste_then": true,
+	"map": true, "filter": true, "fold": true, "flatMap": true, "find": true,
+	"decodeMap": true, "decodeMap2": true, "decodeMap3": true, "decodeMap4": true, "decodeMap5": true,
+	"decodeMap6": true, "decodeMap7": true, "decodeMap8": true, "decodeAndThen": true,
 }
 
 // effectWord is the dialect's word for the marker: pounce, or effect.
@@ -142,22 +142,13 @@ func (c *Checker) noteCallEffects(e *ast.CallExpr, ft types.FuncType, calleeName
 	c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s, which has side effects", calleeName))
 }
 
-// decodeWord is how the dialect writes the builtin that reads a value of no
-// known type with a decoder: taste, or decode.
-func (c *Checker) decodeWord() string {
-	if name, ok := dialect.Whisker.BuiltinName("taste"); ok {
-		return name
-	}
-	return "taste"
-}
-
 // noteUnknownCall notes, in strict mode, the call of name, a value whose type
 // is not known: nothing says it has no side effects.
 func (c *Checker) noteUnknownCall(pos token.Position, name string) {
 	if !c.strict {
 		return
 	}
-	c.noteEffect(pos, fmt.Sprintf("call %s, whose type is not known, so it cannot be shown to have no side effects (give it a type, for instance by reading it with %s)", name, c.decodeWord()))
+	c.noteEffect(pos, fmt.Sprintf("call %s, whose type is not known, so it cannot be shown to have no side effects (give it a type, for instance by reading it with decode)", name))
 }
 
 // noteGoMethodCall notes, in strict mode, the call of a method of a Go value:
@@ -202,7 +193,7 @@ func (c *Checker) noteUnknownArg(arg ast.Expr, what string) {
 	if !c.strict || !c.isUnknownValue(arg) {
 		return
 	}
-	c.noteEffect(arg.Pos(), fmt.Sprintf("%s %s, whose type is not known, so it cannot be shown to have no side effects (give it a type, for instance by reading it with %s)", what, c.argText(arg), c.decodeWord()))
+	c.noteEffect(arg.Pos(), fmt.Sprintf("%s %s, whose type is not known, so it cannot be shown to have no side effects (give it a type, for instance by reading it with decode)", what, c.argText(arg)))
 }
 
 // checkUnknownFuncArg refuses, in strict mode, a value whose type is not known
@@ -247,18 +238,18 @@ func (c *Checker) checkUnknownFuncSlot(slot, noun string, arg ast.Expr, want typ
 		// so is one whose type is only partly known.
 		if c.isUnknownValue(arg) {
 			if c.containsPureFunc(want, map[string]bool{}) {
-				c.addError(arg.Pos(), "%s: %s has no known type, so it cannot be shown to hold only pure functions of type %s; give it a type, for instance by reading it with %s",
-					slot, c.argText(arg), c.typeName(want), c.decodeWord())
+				c.addError(arg.Pos(), "%s: %s has no known type, so it cannot be shown to hold only pure functions of type %s; give it a type, for instance by reading it with decode",
+					slot, c.argText(arg), c.typeName(want))
 			}
 		} else if c.hidesPureFunc(want, c.typeOf(arg)) {
-			c.addError(arg.Pos(), "%s: %s holds values of no known type, so it cannot be shown to hold only pure functions of type %s; give it a type, for instance by reading it with %s",
-				slot, c.argText(arg), c.typeName(want), c.decodeWord())
+			c.addError(arg.Pos(), "%s: %s holds values of no known type, so it cannot be shown to hold only pure functions of type %s; give it a type, for instance by reading it with decode",
+				slot, c.argText(arg), c.typeName(want))
 		}
 		return
 	}
 	// A builtin that has effects has no function type to compare, so it is
 	// not caught by the check of the arguments' types.
-	if id, isIdent := arg.(*ast.Ident); isIdent && c.info.BuiltinRefs[id] && effectBuiltin(c.canon(id.Name)) {
+	if id, isIdent := arg.(*ast.Ident); isIdent && c.info.BuiltinRefs[id] && effectBuiltin(id.Name) {
 		c.addError(arg.Pos(), "%s: expected %s but got %s, which has side effects%s",
 			slot, c.typeName(ft), id.Name, c.effectNote(ft, types.FuncType{Effect: true}))
 		return
@@ -274,17 +265,17 @@ func (c *Checker) checkUnknownFuncSlot(slot, noun string, arg ast.Expr, want typ
 		}
 		return
 	}
-	c.addError(arg.Pos(), "%s: %s has no known type, so it cannot be shown to be a pure function of type %s; give it a type, for instance by reading it with %s, or declare the %s as %s",
-		slot, c.argText(arg), c.typeName(want), c.decodeWord(), noun, c.typeName(types.FuncType{Params: ft.Params, Return: ft.Return, Effect: true}))
+	c.addError(arg.Pos(), "%s: %s has no known type, so it cannot be shown to be a pure function of type %s; give it a type, for instance by reading it with decode, or declare the %s as %s",
+		slot, c.argText(arg), c.typeName(want), noun, c.typeName(types.FuncType{Params: ft.Params, Return: ft.Return, Effect: true}))
 }
 
 // noteBareCall is noteCallEffects for a name that a pipe calls without
-// writing a call: `x |=| nya`.
+// writing a call: `x |=| print`.
 func (c *Checker) noteBareCall(e ast.Expr, t types.Type) {
 	switch r := e.(type) {
 	case *ast.Ident:
 		if c.reachesBuiltin(r.Name) {
-			if effectBuiltin(c.canon(r.Name)) {
+			if effectBuiltin(r.Name) {
 				c.noteEffect(r.Token.Pos, fmt.Sprintf("call %s, which has side effects", r.Name))
 			}
 			return
@@ -313,7 +304,7 @@ func (c *Checker) noteBareCall(e ast.Expr, t types.Type) {
 // isEffectValue reports whether an argument is a function that has effects,
 // and what gave it them when that is known.
 func (c *Checker) isEffectValue(arg ast.Expr) (reason string, ok bool) {
-	if id, isIdent := arg.(*ast.Ident); isIdent && c.info.BuiltinRefs[id] && effectBuiltin(c.canon(id.Name)) {
+	if id, isIdent := arg.(*ast.Ident); isIdent && c.info.BuiltinRefs[id] && effectBuiltin(id.Name) {
 		return id.Name + " has side effects", true
 	}
 	ft, isFunc := types.Unwrap(c.typeOf(arg)).(types.FuncType)
@@ -331,13 +322,13 @@ func (c *Checker) isEffectValue(arg ast.Expr) (reason string, ok bool) {
 
 // noteCallbackEffects notes the effect of a call of a builtin that calls the
 // function it is given: if that function has effects, so does the call.
-func (c *Checker) noteCallbackEffects(e *ast.CallExpr, canon, written string) {
-	if !callbackBuiltins[canon] {
+func (c *Checker) noteCallbackEffects(e *ast.CallExpr, name string) {
+	if !callbackBuiltins[name] {
 		return
 	}
 	for _, arg := range c.callArgs(e) {
 		if _, ok := c.isEffectValue(arg); ok {
-			c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s with a function that has side effects", written))
+			c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s with a function that has side effects", name))
 			return
 		}
 	}
@@ -349,11 +340,11 @@ func (c *Checker) noteCallbackEffects(e *ast.CallExpr, canon, written string) {
 	// (map(xs, f), fold(xs, init, f)).
 	if args := c.callArgs(e); len(args) > 0 {
 		fn := args[len(args)-1]
-		if strings.HasPrefix(canon, "taste_") {
+		if strings.HasPrefix(name, "decode") {
 			fn = args[0]
 		}
 		if id, ok := fn.(*ast.Ident); !ok || !c.info.BuiltinRefs[id] {
-			c.noteUnknownArg(fn, "call "+written+" with")
+			c.noteUnknownArg(fn, "call "+name+" with")
 		}
 	}
 }
@@ -362,8 +353,8 @@ func (c *Checker) noteCallbackEffects(e *ast.CallExpr, canon, written string) {
 // pure. parMap runs it on several goroutines, where an effect would happen in
 // no fixed order, so the refusal is an error wherever the call is, and a
 // function of unknown type is refused always, not only under strict.
-func (c *Checker) checkParMapArg(e *ast.CallExpr, canon, written string) {
-	if canon != "zoomies" {
+func (c *Checker) checkParMapArg(e *ast.CallExpr, name string) {
+	if name != "parMap" {
 		return
 	}
 	args := c.callArgs(e)
@@ -371,20 +362,16 @@ func (c *Checker) checkParMapArg(e *ast.CallExpr, canon, written string) {
 		return
 	}
 	fn := args[len(args)-1]
-	mapWord := "lick"
-	if name, ok := dialect.Whisker.BuiltinName("lick"); ok {
-		mapWord = name
-	}
 	if reason, ok := c.isEffectValue(fn); ok {
 		what := c.argText(fn) + " has side effects"
 		if _, isLambda := fn.(*ast.LambdaExpr); isLambda {
 			what = "this one " + strings.TrimPrefix(reason, "it ")
 		}
-		c.addError(e.Token.Pos, "%s takes only a pure function, and %s; use %s for a function that has side effects", written, what, mapWord)
+		c.addError(e.Token.Pos, "%s takes only a pure function, and %s; use map for a function that has side effects", name, what)
 		return
 	}
 	if c.isUnknownValue(fn) {
-		c.addError(e.Token.Pos, "%s takes only a pure function, and the type of %s is not known, so it cannot be shown to have no side effects; give it a function type", written, c.argText(fn))
+		c.addError(e.Token.Pos, "%s takes only a pure function, and the type of %s is not known, so it cannot be shown to have no side effects; give it a function type", name, c.argText(fn))
 	}
 }
 

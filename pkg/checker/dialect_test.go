@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/builtins"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/token"
 )
@@ -19,31 +20,21 @@ func call(name string, args ...ast.Expr) (*ast.Ident, ast.Stmt) {
 
 func intLit(v int64) ast.Expr { return &ast.IntLit{Value: v} }
 
-func TestADialectsBuiltinNameReachesTheCanonicalBuiltin(t *testing.T) {
+func TestABuiltinNameIsLeftAsWritten(t *testing.T) {
 	fn, stmt := call("print", intLit(1))
-	info, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
-	if len(errs) > 0 {
+	if _, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}}); len(errs) > 0 {
 		t.Fatalf("errors: %v", errs)
 	}
-	if fn.Name != "nya" {
-		t.Errorf("print reached %q, want it rewritten to the canonical nya", fn.Name)
+	if fn.Name != "print" {
+		t.Errorf("print reached %q, want the name as written", fn.Name)
 	}
-	_ = info
 }
 
-func TestADialectsBuiltinIsCheckedUnderItsCanonicalArity(t *testing.T) {
+func TestABuiltinIsCheckedUnderItsArity(t *testing.T) {
 	_, stmt := call("map", intLit(1))
 	_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
 	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "map requires 2 argument(s), got 1") {
 		t.Errorf("errors %v, want map's arity reported under its own name", errs)
-	}
-}
-
-func TestACanonicalNameIsNotABuiltinInADialectThatRenamesIt(t *testing.T) {
-	_, stmt := call("nya", intLit(1))
-	_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
-	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "undefined variable nya") {
-		t.Errorf("errors %v, want nya undefined in Whisker", errs)
 	}
 }
 
@@ -66,9 +57,7 @@ func TestWhiskerHasExactlyFiveConversionsAndSpellsThemCamelCase(t *testing.T) {
 			t.Errorf("%s: errors %v, want %q", name, errs, want)
 		}
 	}
-	for name, canonical := range map[string]string{
-		"toString": "voice", "parseInt": "chew_int", "parseFloat": "chew_float", "truncate": "clip",
-	} {
+	for _, name := range []string{"toString", "parseInt", "parseFloat", "truncate"} {
 		arg := ast.Expr(&ast.StringLit{Value: "1"})
 		switch name {
 		case "toString":
@@ -81,8 +70,8 @@ func TestWhiskerHasExactlyFiveConversionsAndSpellsThemCamelCase(t *testing.T) {
 		if _, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{bound}}); len(errs) > 0 {
 			t.Fatalf("%s: %v", name, errs)
 		}
-		if fn.Name != canonical {
-			t.Errorf("%s reached %q, want the canonical %s", name, fn.Name, canonical)
+		if fn.Name != name {
+			t.Errorf("%s reached %q, want the name as written", name, fn.Name)
 		}
 	}
 }
@@ -117,18 +106,35 @@ func TestTheSevenConversionsTakeWhatTheyAreFor(t *testing.T) {
 	}
 }
 
-func TestWhiskerSpellsCurlAsFoldAndPointsReduceAtIt(t *testing.T) {
+func TestFoldIsABuiltinAndReduceIsPointedAtIt(t *testing.T) {
 	fn, stmt := call("fold", intLit(1), intLit(2), intLit(3))
 	stmt = &ast.VarStmt{Name: "_", Value: stmt.(*ast.ExprStmt).Expr}
 	if _, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}}); len(errs) > 0 {
 		t.Fatalf("fold: %v", errs)
 	}
-	if fn.Name != "curl" {
-		t.Errorf("fold reached %q, want the canonical curl", fn.Name)
+	if fn.Name != "fold" {
+		t.Errorf("fold reached %q, want the name as written", fn.Name)
 	}
 	_, stmt = call("reduce", intLit(1), intLit(2), intLit(3))
 	_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
 	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "reduce is now fold") {
 		t.Errorf("reduce: errors %v, want a pointer at fold", errs)
+	}
+}
+
+// A name a builtin was once called by is no builtin, and the error says which
+// one to write.
+func TestAFormerBuiltinNameIsPointedAtTheBuiltin(t *testing.T) {
+	for _, name := range builtins.Names() {
+		former := builtins.Shown(name)
+		if former == name {
+			continue
+		}
+		_, stmt := call(former, intLit(1))
+		_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
+		want := "undefined variable " + former + "; use " + name
+		if len(errs) == 0 || !strings.Contains(errs[0].Error(), want) {
+			t.Errorf("%s: errors %v, want %q", former, errs, want)
+		}
 	}
 }

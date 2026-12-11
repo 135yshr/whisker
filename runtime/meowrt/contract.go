@@ -111,7 +111,7 @@ func clearSite() {
 // function is entered, and the function's checks read it with TakeSite.
 //
 // Without it a beg could only report the statement the call is in, which is the
-// right line and the wrong column for `nya(clamp(1, 5, 2))`.
+// right line and the wrong column for `print(clamp(1, 5, 2))`.
 func Site[T any](pos string, v T) T {
 	NoteSite(pos)
 	return v
@@ -363,7 +363,7 @@ func escapeRune(r rune, inString bool) string {
 	return q[1 : len(q)-1]
 }
 
-// Value is the report as a value a program can read, which `betray` and
+// Value is the report as a value a program can read, which `assertViolates` and
 // `assert_violates` hand back: a kitty of the five fields, kind, function,
 // clause, position as strings and values as a basket from each name to what it
 // held, whole.

@@ -18,7 +18,7 @@ func (c *Checker) testValues() bool {
 
 // inferTestCall checks a call of test(name, body) or describe(name, tests),
 // whose arguments have been inferred, and answers Test.
-func (c *Checker) inferTestCall(e *ast.CallExpr, name, canon string, args []ast.Expr) types.Type {
+func (c *Checker) inferTestCall(e *ast.CallExpr, name string, args []ast.Expr) types.Type {
 	if !c.testValues() {
 		c.addError(e.Token.Pos, "%s makes a test, and is only for a test file (one whose name ends in _test.wsk)", name)
 		return types.TestType{}
@@ -38,7 +38,7 @@ func (c *Checker) inferTestCall(e *ast.CallExpr, name, canon string, args []ast.
 	if body == nil || types.IsAny(body) {
 		return types.TestType{}
 	}
-	switch canon {
+	switch name {
 	case "test":
 		ft, ok := body.(types.FuncType)
 		if !ok {
@@ -223,7 +223,7 @@ func (c *Checker) checkTestBuiltinRef(e *ast.Ident) {
 	if c.testFile {
 		return
 	}
-	switch c.canon(e.Name) {
+	switch e.Name {
 	case "test", "describe":
 		c.addError(e.Token.Pos, "%s makes a test, and is only for a test file (one whose name ends in _test.wsk)", e.Name)
 	}

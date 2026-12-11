@@ -1,6 +1,6 @@
 package meowrt
 
-// AssertionFailure is what a failed assertion (judge, expect, refuse, betray)
+// AssertionFailure is what a failed assertion (assert, assertEq, assertNot, assertViolates)
 // ends the running test or program with. An assertion is a check the program
 // makes on itself, not an error it can pass on or catch: it fails the test it
 // is in, or ends a program that is not under test with status 1. It travels as
