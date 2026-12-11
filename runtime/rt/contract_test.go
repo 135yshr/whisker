@@ -23,13 +23,7 @@ func violation(t *testing.T, fn func()) (v *Violation) {
 	return nil
 }
 
-func whiskerWords() map[string]string {
-	return map[string]string{"Hiss!": "error:", "nya~": "", "Yowl!": "contract violated:", "beg": "requires", "vow": "ensures", "prey": "result"}
-}
-
 func TestViolatedWhisker(t *testing.T) {
-	defer UseWords(nil)
-	UseWords(whiskerWords())
 	v := violation(t, func() {
 		Violated(KindBeg, "clamp", "lo <= hi", "main.wsk:20:7", "lo", NewInt(5), "hi", NewInt(2))
 	})
@@ -39,7 +33,7 @@ func TestViolatedWhisker(t *testing.T) {
 	}
 }
 
-func TestViolatedInTheDefaultWords(t *testing.T) {
+func TestViolatedNamesTheClause(t *testing.T) {
 	tests := []struct {
 		name string
 		kind string
@@ -49,12 +43,12 @@ func TestViolatedInTheDefaultWords(t *testing.T) {
 		kv   []any
 		want string
 	}{
-		{"beg", KindBeg, "clamp", "lo <= hi", "main.wsk:20:7",
+		{"requires", KindBeg, "clamp", "lo <= hi", "main.wsk:20:7",
 			[]any{"lo", NewInt(5), "hi", NewInt(2)},
-			"main.wsk:20:7: Yowl! clamp's beg was ignored: lo <= hi, nya~\n  lo = 5\n  hi = 2"},
-		{"vow", KindVow, "abs", "prey >= 0", "math.wsk:3:1",
-			[]any{"prey", NewInt(-3), "x", NewInt(-3)},
-			"math.wsk:3:1: Yowl! abs broke its vow: prey >= 0, nya~\n  prey = -3\n  x = -3"},
+			"main.wsk:20:7: contract violated: clamp requires lo <= hi\n  lo = 5\n  hi = 2"},
+		{"ensures", KindVow, "abs", "result >= 0", "math.wsk:3:1",
+			[]any{"result", NewInt(-3), "x", NewInt(-3)},
+			"math.wsk:3:1: contract violated: abs ensures result >= 0\n  result = -3\n  x = -3"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -72,7 +66,7 @@ func TestViolationValueFields(t *testing.T) {
 	})
 	k := v.Value().(*Struct)
 	for field, want := range map[string]string{
-		"kind": "beg", "function": "clamp", "clause": "lo <= hi", "position": "main.wsk:1:1",
+		"kind": "requires", "function": "clamp", "clause": "lo <= hi", "position": "main.wsk:1:1",
 	} {
 		if got := k.Fields[field].(*String).Val; got != want {
 			t.Errorf("%s = %q, want %q", field, got, want)
@@ -143,7 +137,7 @@ func TestRunMainEndsWithStatus3OnAViolation(t *testing.T) {
 	if *got != 3 {
 		t.Errorf("exit status %d, want 3", *got)
 	}
-	if want := "main.wsk:20:7: Yowl! clamp's beg was ignored: lo <= hi, nya~\n  lo = 5\n  hi = 2\n"; stderr != want {
+	if want := "main.wsk:20:7: contract violated: clamp requires lo <= hi\n  lo = 5\n  hi = 2\n"; stderr != want {
 		t.Errorf("stderr:\n%s\nwant:\n%s", stderr, want)
 	}
 }
@@ -151,7 +145,7 @@ func TestRunMainEndsWithStatus3OnAViolation(t *testing.T) {
 func TestRunMainKeepsStatus1ForAnUnhandledError(t *testing.T) {
 	got := withFakeExit(t)
 	captureStderr(t, func() {
-		RunMain(func() Value { return TryEnd(&Failure{Message: "Hiss! boom, nya~"}) })
+		RunMain(func() Value { return TryEnd(&Failure{Message: "error: boom"}) })
 	})
 	if *got != 1 {
 		t.Errorf("exit status %d, want 1", *got)

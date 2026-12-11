@@ -92,10 +92,10 @@ func TestWithoutDefineItIsAnExpressionOrACall(t *testing.T) {
 
 func TestTheLeftOfAColonEqualsIsRefusedWhereItIsNotABinding(t *testing.T) {
 	for _, tc := range []struct{ src, want string }{
-		{"(1, b) := v\n", "t.wsk:1:1: Hiss! the left of := must be a name, _ or a tuple of them, nya~\n"},
-		{"(f(x), b) := v\n", "t.wsk:1:1: Hiss! the left of := must be a name, _ or a tuple of them, nya~\n"},
-		{"X (Int, Int) := v\n", "t.wsk:1:1: Hiss! a binding's name starts with a lowercase letter, but X is a type or a constructor's, nya~\n"},
-		{"x (1, 2) := v\n", "t.wsk:1:4: Hiss! expected a type, nya~\nt.wsk:1:7: Hiss! expected a type, nya~\n"},
+		{"(1, b) := v\n", "t.wsk:1:1: error: the left of := must be a name, _ or a tuple of them\n"},
+		{"(f(x), b) := v\n", "t.wsk:1:1: error: the left of := must be a name, _ or a tuple of them\n"},
+		{"X (Int, Int) := v\n", "t.wsk:1:1: error: a binding's name starts with a lowercase letter, but X is a type or a constructor's\n"},
+		{"x (1, 2) := v\n", "t.wsk:1:4: error: expected a type\nt.wsk:1:7: error: expected a type\n"},
 	} {
 		if got := parseErrs(tc.src); got != tc.want {
 			t.Errorf("%q: got %q, want %q", tc.src, got, tc.want)
@@ -109,7 +109,7 @@ func TestAFunctionTypeIsNotAValue(t *testing.T) {
 		"f := fn(Int) Int\n",
 		"g(fn(Int) Int)\n",
 	} {
-		if got := parseErrs(src); !strings.Contains(got, want) || strings.Count(got, "Hiss!") != 1 {
+		if got := parseErrs(src); !strings.Contains(got, want) || strings.Count(got, "error:") != 1 {
 			t.Errorf("%q: got %q", src, got)
 		}
 	}

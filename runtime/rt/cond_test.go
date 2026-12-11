@@ -41,5 +41,5 @@ func TestLogicalOperatorsAnswerBools(t *testing.T) {
 }
 
 func TestNoArmIsADefect(t *testing.T) {
-	expectDefect(t, "no arm of the peek matched", NoArm)
+	expectDefect(t, "no arm of the match matched", NoArm)
 }

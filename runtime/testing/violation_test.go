@@ -42,7 +42,7 @@ func TestAssertViolatesFailsWhenTheFunctionRunsToTheEnd(t *testing.T) {
 func TestAssertViolatesFailsOnAnOrdinaryError(t *testing.T) {
 	setup(t)
 	for name, fn := range map[string]*rt.Func{
-		"a returned furball": rt.NewFunc("e", func(...rt.Value) rt.Value { return &rt.Failure{Message: "Hiss! boom, nya~"} }),
+		"a returned furball": rt.NewFunc("e", func(...rt.Value) rt.Value { return &rt.Failure{Message: "error: boom"} }),
 	} {
 		v := failing(func() rt.Value { return rttesting.AssertViolates(fn) })
 		f, ok := v.(*rt.Failure)
@@ -62,7 +62,7 @@ func TestRunReportsAViolationAsAFailureAndGoesOn(t *testing.T) {
 
 	got := out.String()
 	for _, want := range []string{
-		"FAIL: test_a - t.wsk:1:1: Yowl! clamp's beg was ignored: lo <= hi, nya~\n      lo = 5\n",
+		"FAIL: test_a - t.wsk:1:1: contract violated: clamp requires lo <= hi\n      lo = 5\n",
 		"PASS: test_b",
 		"1 passed, 1 failed",
 	} {
@@ -99,12 +99,12 @@ func TestContractPropFalsifiedByABrokenEnsures(t *testing.T) {
 	rttesting.ContractProp("g", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
 		n, _ := rt.TryAsInt(args[0])
 		if n >= 10 {
-			rt.Violated(rt.KindVow, "g", "prey < 10", "t.wsk:1:1", "prey", args[0])
+			rt.Violated(rt.KindVow, "g", "result < 10", "t.wsk:1:1", "result", args[0])
 		}
 		return args[0]
 	})
 	got := out.String()
-	for _, want := range []string{"FAIL: contract of g - falsified", "x = 10", "Yowl! g broke its vow: prey < 10"} {
+	for _, want := range []string{"FAIL: contract of g - falsified", "x = 10", "contract violated: g ensures result < 10"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
@@ -126,8 +126,8 @@ func TestContractPropDoesNotDropAnotherFunctionsBeg(t *testing.T) {
 }
 
 // The failure says its framing once: the error it quotes is given without its
-// own opener and closer, in each dialect's voice.
-func TestAssertViolatesFailureReadsCleanlyOnceInEachVoice(t *testing.T) {
+// own "error:".
+func TestAssertViolatesFailureReadsCleanlyOnce(t *testing.T) {
 	setup(t)
 	fails := func(msg rt.Value) *rt.Func {
 		return rt.NewFunc("e", func(...rt.Value) rt.Value { return msg })
@@ -136,24 +136,15 @@ func TestAssertViolatesFailureReadsCleanlyOnceInEachVoice(t *testing.T) {
 		fn   *rt.Func
 		want string
 	}{
-		"a runtime error": {fails(&rt.Failure{Message: "Hiss! Division by zero, nya~"}),
-			"Hiss! assertViolates expected the function to break a contract, but it failed with an error: Division by zero, nya~"},
+		"a runtime error": {fails(&rt.Failure{Message: "error: Division by zero"}),
+			"error: assertViolates expected the function to break a contract, but it failed with an error: Division by zero"},
 	} {
 		f, ok := failing(func() rt.Value { return rttesting.AssertViolates(tt.fn) }).(*rt.Failure)
 		if !ok {
 			t.Fatalf("%s: not a failure", name)
 		}
 		if got := f.String(); got != tt.want {
-			t.Errorf("%s: meow says %q, want %q", name, got, tt.want)
+			t.Errorf("%s: says %q, want %q", name, got, tt.want)
 		}
-	}
-
-	rt.UseWords(map[string]string{"Hiss!": "error:", "nya~": ""})
-	t.Cleanup(func() { rt.UseWords(nil) })
-	f, _ := failing(func() rt.Value {
-		return rttesting.AssertViolates(fails(&rt.Failure{Message: "Hiss! Division by zero, nya~"}))
-	}).(*rt.Failure)
-	if want := "error: assertViolates expected the function to break a contract, but it failed with an error: Division by zero"; f.String() != want {
-		t.Errorf("whisker says %q, want %q", f.String(), want)
 	}
 }

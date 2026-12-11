@@ -54,7 +54,7 @@ func TestAFuzzFailureIsRaisedOnTheTestingT(t *testing.T) {
 	if !strings.Contains(tests, "rt.IsErr(__f)") {
 		t.Errorf("expected the closure to call the body and inspect its answer, got:\n%s", tests)
 	}
-	if !strings.Contains(tests, `__t.Fatalf("Hiss! fuzzHalfRoundTrip(x=%#v) failed, nya~: %s", x_raw, rt.TryError(__f).String())`) {
+	if !strings.Contains(tests, `__t.Fatalf("error: fuzzHalfRoundTrip(x=%#v) failed: %s", x_raw, rt.TryError(__f).String())`) {
 		t.Errorf("expected a failure naming the target, the input and the message, got:\n%s", tests)
 	}
 }

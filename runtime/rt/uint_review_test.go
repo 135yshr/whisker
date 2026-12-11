@@ -14,7 +14,7 @@ func TestSortUInt(t *testing.T) {
 			t.Errorf("item %d = %s, want %d", i, got.Items[i], w)
 		}
 	}
-	expectDefect(t, "sort cannot order a litter holding both UInt and number", func() Value {
+	expectDefect(t, "sort cannot order a List holding both UInt and number", func() Value {
 		return Sort(NewList(u(1), NewInt(2)))
 	})
 }

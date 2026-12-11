@@ -8,22 +8,22 @@ import (
 func handledFailure(msg string) *Failure { return &Failure{Message: msg} }
 
 func TestAFailureIsAnOrdinaryValue(t *testing.T) {
-	e := handledFailure("Hiss! x")
-	if s, ok := ToString(e).(*String); !ok || s.Val != "Hiss! x" {
+	e := handledFailure("error: x")
+	if s, ok := ToString(e).(*String); !ok || s.Val != "error: x" {
 		t.Errorf("ToString = %v", ToString(e))
 	}
-	if s, ok := Add(NewString("a: "), ToString(e)).(*String); !ok || s.Val != "a: Hiss! x" {
+	if s, ok := Add(NewString("a: "), ToString(e)).(*String); !ok || s.Val != "a: error: x" {
 		t.Errorf("Add = %v", Add(NewString("a: "), ToString(e)))
 	}
-	if n, ok := Len(ToString(e)).(*Int); !ok || n.Val != 7 {
+	if n, ok := Len(ToString(e)).(*Int); !ok || n.Val != 8 {
 		t.Errorf("Len = %v", Len(ToString(e)))
 	}
-	if b, ok := Equal(e, handledFailure("Hiss! x")).(*Bool); !ok || !b.Val {
-		t.Errorf("Equal = %v", Equal(e, handledFailure("Hiss! x")))
+	if b, ok := Equal(e, handledFailure("error: x")).(*Bool); !ok || !b.Val {
+		t.Errorf("Equal = %v", Equal(e, handledFailure("error: x")))
 	}
 	// Nothing passes a failure on by itself: an operator that is handed one
 	// has been misused, which is a defect.
-	raw := &Failure{Message: "Hiss! y"}
+	raw := &Failure{Message: "error: y"}
 	_ = violation(t, func() { Add(raw, NewInt(1)) })
 	// Nor is a failure a condition: it is neither true nor false.
 	_ = violation(t, func() { Not(e) })

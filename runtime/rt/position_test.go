@@ -18,9 +18,9 @@ func atPosition(t *testing.T, pos string) {
 func TestLocated(t *testing.T) {
 	atPosition(t, "probe.wsk:12:3")
 
-	got := Located("Hiss! Cannot read \"x\" as an Int, nya~")
+	got := Located("error: Cannot read \"x\" as an Int")
 
-	want := "probe.wsk:12:3: Hiss! Cannot read \"x\" as an Int, nya~"
+	want := "probe.wsk:12:3: error: Cannot read \"x\" as an Int"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -31,7 +31,7 @@ func TestLocated(t *testing.T) {
 func TestLocatedWithoutAPosition(t *testing.T) {
 	atPosition(t, "")
 
-	if got := Located("Hiss! boom, nya~"); got != "Hiss! boom, nya~" {
+	if got := Located("error: boom"); got != "error: boom" {
 		t.Errorf("got %q, want the message unchanged", got)
 	}
 }
@@ -71,7 +71,7 @@ func TestReturningGoesBackToTheCaller(t *testing.T) {
 func TestReturningAFailureStaysWhereItFailed(t *testing.T) {
 	atPosition(t, "prog.wsk:3:3")
 
-	failure := &Failure{Message: "Hiss! boom, nya~"}
+	failure := &Failure{Message: "error: boom"}
 	if got := Returning[Value]("prog.wsk:5:1", failure); got != failure {
 		t.Errorf("got %v, want the Failure handed back unchanged", got)
 	}

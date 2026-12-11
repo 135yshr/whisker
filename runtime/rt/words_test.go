@@ -2,22 +2,20 @@ package rt
 
 import "testing"
 
-// TestWordsNameTheProgramsDialect: with a dialect's words in use, runtime
-// messages say its words for types; without them, meow's.
-func TestWordsNameTheProgramsDialect(t *testing.T) {
-	t.Cleanup(func() { UseWords(nil) })
-	check := func(want map[string]string) {
-		t.Helper()
-		if got := NewFunc("f", func(...Value) Value { return nil }).String(); got != "<"+want["meow"]+" f>" {
-			t.Errorf("a Func prints %q, want %q", got, "<"+want["meow"]+" f>")
-		}
-		if got := (&Failure{Message: "x"}).Type(); got != want["Furball"] {
-			t.Errorf("a Failure's type is %q, want %q", got, want["Furball"])
-		}
+// Values print in Whisker's words: a function as fn, an error value as its
+// message, the unit value as (). A Failure's type is called Failure.
+func TestValuesPrintInWhiskersWords(t *testing.T) {
+	if got := NewFunc("f", func(...Value) Value { return nil }).String(); got != "<fn f>" {
+		t.Errorf("a Func prints %q, want %q", got, "<fn f>")
 	}
-	check(map[string]string{"meow": "meow", "Furball": "Furball"})
-	UseWords(map[string]string{"meow": "fn", "Furball": "Error"})
-	check(map[string]string{"meow": "fn", "Furball": "Error"})
-	UseWords(nil)
-	check(map[string]string{"meow": "meow", "Furball": "Furball"})
+	f := &Failure{Message: "error: Division by zero"}
+	if got := f.Type(); got != "Failure" {
+		t.Errorf("a Failure's type is %q, want %q", got, "Failure")
+	}
+	if got := f.String(); got != "error: Division by zero" {
+		t.Errorf("an error prints %q", got)
+	}
+	if got := NewUnit().String(); got != "()" {
+		t.Errorf("unit prints %q", got)
+	}
 }

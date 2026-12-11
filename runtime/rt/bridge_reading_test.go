@@ -195,7 +195,7 @@ func TestAPointerMethodCanBeCalledOnARecordHeldByValue(t *testing.T) {
 		t.Errorf("add: got %q", got.String())
 	}
 	// A member read rather than called is found the same way.
-	if f := rt.GetMember(made, "label"); f.Type() == "Furball" {
+	if f := rt.GetMember(made, "label"); f.Type() == "Failure" {
 		t.Errorf("reading the member failed: %s", f)
 	}
 }
@@ -265,7 +265,7 @@ func (h *holder) Err() error { return h.ctx.Err() }
 
 func TestAContextOutlivesTheCallThatMadeIt(t *testing.T) {
 	made := rt.CallGo("hold", func(ctx context.Context) *holder { return &holder{ctx: ctx} })
-	if got := rt.CallMember(made, "err"); got.Type() == "Furball" {
+	if got := rt.CallMember(made, "err"); got.Type() == "Failure" {
 		t.Errorf("the context had ended: %s", got)
 	}
 }

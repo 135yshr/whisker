@@ -62,7 +62,7 @@ func TestACopiedReceiverIsReadAfreshAfterAMethodChangedIt(t *testing.T) {
 	got := rt.CallMember(made, "unmarshal_text", rt.NewList(
 		rt.NewInt(49), rt.NewInt(48), rt.NewInt(46), rt.NewInt(48),
 		rt.NewInt(46), rt.NewInt(48), rt.NewInt(46), rt.NewInt(49)))
-	if got.Type() == "Furball" {
+	if got.Type() == "Failure" {
 		t.Fatalf("failed: %s", got)
 	}
 	if got.String() == made.String() {

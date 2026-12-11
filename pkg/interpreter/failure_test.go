@@ -32,15 +32,15 @@ func failureOf(t *testing.T, src string) interpreter.Failure {
 	return interpreter.Describe(err)
 }
 
-// The framing of a report is in the dialect's voice and its values are the
-// program's own: a string that holds Hiss! or nya~ is shown as it is.
-func TestADefectsValuesAreNotPutInTheDialectsVoice(t *testing.T) {
-	const wsk = "fn f(s String) String\n  requires s == \"\"\n{\n  s\n}\n_ := f(\"Hiss! mine, nya~\")\n"
+// The values of a report are the program's own: a string that holds what
+// looks like a message's framing is shown as it is.
+func TestADefectsValuesAreShownAsTheyAre(t *testing.T) {
+	const wsk = "fn f(s String) String\n  requires s == \"\"\n{\n  s\n}\n_ := f(\"error: mine\")\n"
 	f := failureOf(t, wsk)
 	if !f.Defect {
 		t.Fatal("not a defect")
 	}
-	if want := `playground.wsk:6:6: contract violated: f requires s == ""` + "\n" + `  s = "Hiss! mine, nya~"`; f.Message != want {
+	if want := `playground.wsk:6:6: contract violated: f requires s == ""` + "\n" + `  s = "error: mine"`; f.Message != want {
 		t.Errorf("message = %q, want %q", f.Message, want)
 	}
 }

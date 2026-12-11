@@ -26,7 +26,7 @@ func TestAReportShowsEachValueOnOneLine(t *testing.T) {
 		"a quote":           {NewList(NewString(`say "hi"`)), `["say \"hi\""]`},
 		"multi-byte":        {NewList(NewString("日本語\n")), `["日本語\n"]`},
 		"a separator":       {NewString("a\u2028b"), "\"a\\u2028b\""},
-		"a furball":         {&Failure{Message: "Hiss! a\nb"}, `Hiss! a\nb`},
+		"a failure":         {&Failure{Message: "error: a\nb"}, `error: a\nb`},
 		"an ordinary value": {NewInt(7), `7`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -43,13 +43,13 @@ func TestAReportShowsEachValueOnOneLine(t *testing.T) {
 
 func TestAReportWithAnAwkwardValueIsExactlyItsLines(t *testing.T) {
 	v := violation(t, func() {
-		Violated(KindBeg, "f", "c", "p:1:1", "xs", NewList(NewString("one\nHiss! fake, nya~")), "n", NewInt(3))
+		Violated(KindBeg, "f", "c", "p:1:1", "xs", NewList(NewString("one\nerror: fake")), "n", NewInt(3))
 	})
 	if lines := strings.Split(v.Report(), "\n"); len(lines) != 3 {
 		t.Errorf("report has %d lines, want 3:\n%s", len(lines), v.Report())
 	}
 	items := v.Value().(*Struct).Fields["values"].(*Map).Items
-	if got := items["xs"].(*List).Items[0].(*String).Val; got != "one\nHiss! fake, nya~" {
+	if got := items["xs"].(*List).Items[0].(*String).Val; got != "one\nerror: fake" {
 		t.Errorf("the values field holds %q, want the real value", got)
 	}
 }

@@ -43,7 +43,7 @@ func TestRunTestsRunsTheTestsInOrderAndPassesOverOtherValues(t *testing.T) {
 	want := []string{
 		"  PASS: first",
 		"  PASS: group / inner",
-		"  FAIL: group / deeper / leaf - " + rt.Say("no"),
+		"  FAIL: group / deeper / leaf - no",
 		"  PASS: last",
 	}
 	if got := lines(out.String()); strings.Join(got, "\n") != strings.Join(want, "\n") {

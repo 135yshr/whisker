@@ -72,7 +72,7 @@ func TestVerifyStrictDoesNotVerifyEffectFunctions(t *testing.T) {
 	src := "effect fn f(x Int) Int {\n  10 / x\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-strict")
 	if code != 0 || strings.Contains(out, "f (") || strings.Contains(out, "proved: f") ||
-		!strings.Contains(out, "No functions to verify: a function needs to be pure, nya~") {
+		!strings.Contains(out, "No functions to verify: a function needs to be pure") {
 		t.Errorf("-strict; code %d:\n%s", code, out)
 	}
 }

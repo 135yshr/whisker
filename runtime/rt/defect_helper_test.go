@@ -26,7 +26,7 @@ func TestHoldsReadsAClauseAndRefusesAFailure(t *testing.T) {
 	if !Holds(NewBool(true)) || Holds(NewBool(false)) {
 		t.Error("a plain clause should read as itself")
 	}
-	if _, ok := defectAsFailure(func() Value { Holds(&Failure{Message: "Hiss! boom, nya~"}); return NewUnit() }).(*Failure); !ok {
+	if _, ok := defectAsFailure(func() Value { Holds(&Failure{Message: "error: boom"}); return NewUnit() }).(*Failure); !ok {
 		t.Error("a failure used as a clause should be a defect")
 	}
 }
@@ -35,7 +35,7 @@ func TestHoldsReadsAClauseAndRefusesAFailure(t *testing.T) {
 // fails or a exit; neither is a failure of the Go function.
 func TestCallAndRecoverLetsTheProgramsOwnEndingsThrough(t *testing.T) {
 	for name, r := range map[string]any{
-		"assertion": AssertionFailure{Message: "Hiss! no, nya~"},
+		"assertion": AssertionFailure{Message: "error: no"},
 		"exit":      ExitSignal{Code: 2},
 	} {
 		func() {

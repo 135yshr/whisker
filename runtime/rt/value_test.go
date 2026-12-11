@@ -100,7 +100,7 @@ func TestTryAsIntFailure(t *testing.T) {
 	if f == nil {
 		t.Fatal("expected Failure, got nil")
 	}
-	if !strings.Contains(f.Message, "Hiss!") || !strings.Contains(f.Message, "expected int") {
+	if !strings.Contains(f.Message, "error:") || !strings.Contains(f.Message, "expected int") {
 		t.Errorf("unexpected message: %q", f.Message)
 	}
 }
@@ -132,7 +132,7 @@ func TestAsIntFailurePanics(t *testing.T) {
 			t.Errorf("expected Failure message in panic, got %v", r)
 		}
 	}()
-	rt.AsInt(&rt.Failure{Message: "Hiss! boom, nya~"})
+	rt.AsInt(&rt.Failure{Message: "error: boom"})
 }
 
 func TestAsFloatSuccess(t *testing.T) {
@@ -161,8 +161,8 @@ func TestToJSONUnsupportedType(t *testing.T) {
 	// instead of panicking. This keeps ToJSON total over Value.
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value { return rt.NewUnit() })
 	got := rt.ToJSON(fn)
-	if !strings.Contains(got, "Hiss!") || !strings.Contains(got, "Func") {
-		t.Errorf("expected JSON-quoted Hiss error about Func, got %q", got)
+	if !strings.Contains(got, "error:") || !strings.Contains(got, "Func") {
+		t.Errorf("expected a JSON-quoted error about Func, got %q", got)
 	}
 }
 

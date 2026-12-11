@@ -22,9 +22,9 @@ func TestCheckedUIntArithmetic(t *testing.T) {
 	if AddUInt(math.MaxUint64-1, 1) != math.MaxUint64 || MulUInt(math.MaxUint64, 1) != math.MaxUint64 || MulUInt(0, math.MaxUint64) != 0 {
 		t.Error("arithmetic up to the largest value")
 	}
-	expectDefect(t, "Integer overflow: 18446744073709551615 + 1 does not fit in a uint", func() Value { return NewUInt(AddUInt(math.MaxUint64, 1)) })
-	expectDefect(t, "Integer overflow: 0 - 1 does not fit in a uint", func() Value { return NewUInt(SubUInt(0, 1)) })
-	expectDefect(t, "Integer overflow: 4294967296 * 4294967296 does not fit in a uint", func() Value { return NewUInt(MulUInt(1<<32, 1<<32)) })
+	expectDefect(t, "Integer overflow: 18446744073709551615 + 1 does not fit in a UInt", func() Value { return NewUInt(AddUInt(math.MaxUint64, 1)) })
+	expectDefect(t, "Integer overflow: 0 - 1 does not fit in a UInt", func() Value { return NewUInt(SubUInt(0, 1)) })
+	expectDefect(t, "Integer overflow: 4294967296 * 4294967296 does not fit in a UInt", func() Value { return NewUInt(MulUInt(1<<32, 1<<32)) })
 	expectDefect(t, "Division by zero", func() Value { return NewUInt(DivUInt(1, 0)) })
 	expectDefect(t, "Division by zero", func() Value { return NewUInt(ModUInt(1, 0)) })
 }

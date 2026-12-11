@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -185,7 +184,7 @@ func TestVerifyTimeoutFlag(t *testing.T) {
 func TestVerifyWithoutZ3TellsHowToInstallIt(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	var out, errBuf bytes.Buffer
-	errOut := voiced{func() io.Writer { return &errBuf }}
+	errOut := &errBuf
 	code := runVerify([]string{"anything.wsk"}, &out, errOut)
 	if code == 0 || !strings.Contains(errBuf.String(), "error:") || !strings.Contains(errBuf.String(), "z3") ||
 		!strings.Contains(errBuf.String(), "pip install z3-solver") {

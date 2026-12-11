@@ -196,7 +196,7 @@ func TestHelpersRefuseAFailureAsTheirArgument(t *testing.T) {
 			if !ok {
 				t.Fatal("expected a defect")
 			}
-			if !strings.Contains(f.Message, "Furball") {
+			if !strings.Contains(f.Message, "Failure") {
 				t.Errorf("got %q, want it to say what it was given", f.Message)
 			}
 		})
@@ -208,7 +208,7 @@ func TestMapListKeepsAFailureAsAnElement(t *testing.T) {
 	half := NewFunc("half", func(args ...Value) Value {
 		n := args[0].(*Int).Val
 		if n%2 == 1 {
-			return &Failure{Message: "Hiss! odd, nya~"}
+			return &Failure{Message: "error: odd"}
 		}
 		return NewInt(n / 2)
 	})

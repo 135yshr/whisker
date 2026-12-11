@@ -104,14 +104,14 @@ func TestParMapKeepsAFailureAsAnElement(t *testing.T) {
 	lst := parMapInts(100)
 	failAtSeven := NewFuncWithArity("failAtSeven", 1, func(args ...Value) Value {
 		if args[0].(*Int).Val == 7 {
-			return &Failure{Message: "Hiss! seven, nya~"}
+			return &Failure{Message: "error: seven"}
 		}
 		return args[0]
 	})
 	got := ParMap(lst, failAtSeven).(*List)
 	for i, v := range got.Items {
 		if f, failed := AsFailure(v); i == 7 {
-			if !failed || f.Message != "Hiss! seven, nya~" {
+			if !failed || f.Message != "error: seven" {
 				t.Errorf("element 7: got %v, want the failure", v)
 			}
 		} else if failed || v != lst.Items[i] {

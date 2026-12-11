@@ -12,7 +12,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -209,7 +208,7 @@ func TestRefusalComesBeforeAnyOutput(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected a refusal")
 	}
-	msg := dialect.Whisker.Say(err.Error())
+	msg := err.Error()
 	for _, want := range []string{
 		`import go "net/http"`, "not supported in the playground",
 		"encoding/json, math, regexp, strconv, strings",
@@ -226,7 +225,7 @@ func TestRefusalSpeaksTheDialect(t *testing.T) {
 	if out != "" || err == nil {
 		t.Fatalf("out %q, err %v", out, err)
 	}
-	msg := dialect.Whisker.Say(err.Error())
+	msg := err.Error()
 	for _, want := range []string{`import go "os"`, "whisker run file.wsk", "test.wsk:2:1"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("refusal %q lacks %q", msg, want)
@@ -244,7 +243,7 @@ func TestRefusalSpeaksTheDialect(t *testing.T) {
 func TestRefusalOfPinnedImports(t *testing.T) {
 	for _, path := range []string{"strings@v1.2.3", "net/url@v1.2.3"} {
 		out, err := runGo(t, handTable(), "print(\"before\")\nimport go \""+path+"\"\n")
-		if out != "" || err == nil || !strings.Contains(dialect.Whisker.Say(err.Error()), `import go "`+path+`"`) {
+		if out != "" || err == nil || !strings.Contains(err.Error(), `import go "`+path+`"`) {
 			t.Errorf("%s: out %q, err %v", path, out, err)
 		}
 	}
@@ -256,7 +255,7 @@ func TestRefusalWithNoPackages(t *testing.T) {
 	if out != "" || err == nil {
 		t.Fatalf("out %q, err %v", out, err)
 	}
-	msg := dialect.Whisker.Say(err.Error())
+	msg := err.Error()
 	for _, want := range []string{`import go "strings"`, "no Go packages", "whisker run file.wsk"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("refusal %q lacks %q", msg, want)
@@ -278,7 +277,7 @@ func TestRefusalOfAStdlibPackageComesBeforeAnyOutput(t *testing.T) {
 	if buf.String() != "" || err == nil {
 		t.Fatalf("out %q, err %v", buf.String(), err)
 	}
-	msg := dialect.Whisker.Say(err.Error())
+	msg := err.Error()
 	if !strings.Contains(msg, `error: import "file" is not supported in the playground`) {
 		t.Errorf("got %q", msg)
 	}

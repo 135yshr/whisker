@@ -6,30 +6,16 @@ import (
 	"testing"
 )
 
-// decoderWords installs the words Whisker's programs hand the runtime, for the
-// ones a decoder's messages use, until the test ends.
-func decoderWords(t *testing.T) {
-	t.Helper()
-	UseWords(map[string]string{
-		"int": "Int", "float": "Float", "string": "String", "bool": "Bool",
-		"litter": "List", "basket": "Dict", "palate": "Decoder",
-		"Hiss!": "error:", "nya~": "",
-	})
-	t.Cleanup(func() { UseWords(nil) })
-}
-
 // decoded is what decoding v with d gives, written out: Ok(3), Err(at ...).
 func decoded(d, v Value) string { return Decode(d, v).String() }
 
 func TestDecodeIntDecodesAnInt(t *testing.T) {
-	decoderWords(t)
 	if got := decoded(DecodeInt, NewInt(3)); got != "Ok(3)" {
 		t.Errorf("an int gave %q", got)
 	}
 }
 
 func TestDecodeIntTakesAFloatOnlyWhenItIsWhole(t *testing.T) {
-	decoderWords(t)
 	if got := decoded(DecodeInt, NewFloat(3.0)); got != "Ok(3)" {
 		t.Errorf("3.0 gave %q", got)
 	}
@@ -39,7 +25,6 @@ func TestDecodeIntTakesAFloatOnlyWhenItIsWhole(t *testing.T) {
 }
 
 func TestDecodeIntRefusesWhatNoIntHolds(t *testing.T) {
-	decoderWords(t)
 	for _, f := range []float64{1e300, math.NaN(), math.Inf(1), math.Inf(-1), 9223372036854775808} {
 		if got := decoded(DecodeInt, NewFloat(f)); got != "Err(at the top: expected Int, found Float)" {
 			t.Errorf("%v gave %q", f, got)
@@ -51,7 +36,6 @@ func TestDecodeIntRefusesWhatNoIntHolds(t *testing.T) {
 }
 
 func TestDecodeFloatTakesAnIntAsAFloat(t *testing.T) {
-	decoderWords(t)
 	r := Decode(DecodeFloat, NewInt(3))
 	k := r.(*Struct)
 	f, ok := k.Fields[k.FieldNames[0]].(*Float)
@@ -67,7 +51,6 @@ func TestDecodeFloatTakesAnIntAsAFloat(t *testing.T) {
 }
 
 func TestDecodeStringAndDecodeBool(t *testing.T) {
-	decoderWords(t)
 	for _, c := range []struct {
 		d, v Value
 		want string
@@ -84,14 +67,12 @@ func TestDecodeStringAndDecodeBool(t *testing.T) {
 }
 
 func TestADecoderSaysNullForNull(t *testing.T) {
-	decoderWords(t)
 	if got := decoded(DecodeInt, NewUnit()); got != "Err(at the top: expected Int, found null)" {
 		t.Errorf("null gave %q", got)
 	}
 }
 
 func TestDecodeListDecodesEachElement(t *testing.T) {
-	decoderWords(t)
 	d := DecodeList(DecodeInt)
 	if got := decoded(d, NewList(NewInt(1), NewInt(2), NewInt(3))); got != "Ok([1, 2, 3])" {
 		t.Errorf("a list gave %q", got)
@@ -102,7 +83,6 @@ func TestDecodeListDecodesEachElement(t *testing.T) {
 }
 
 func TestAListFailureSaysWhichElement(t *testing.T) {
-	decoderWords(t)
 	d := DecodeList(DecodeInt)
 	if got := decoded(d, NewList(NewInt(1), NewString("x"))); got != "Err(at [1]: expected Int, found String)" {
 		t.Errorf("gave %q", got)
@@ -110,7 +90,6 @@ func TestAListFailureSaysWhichElement(t *testing.T) {
 }
 
 func TestDecodeListRefusesWhatIsNotAList(t *testing.T) {
-	decoderWords(t)
 	d := DecodeList(DecodeInt)
 	if got := decoded(d, NewString("x")); got != "Err(at the top: expected List, found String)" {
 		t.Errorf("gave %q", got)
@@ -121,7 +100,6 @@ func TestDecodeListRefusesWhatIsNotAList(t *testing.T) {
 }
 
 func TestDecodeDictDecodesEachValue(t *testing.T) {
-	decoderWords(t)
 	d := DecodeDict(DecodeInt)
 	m := NewMap(map[string]Value{"a": NewInt(1), "b": NewInt(2)})
 	if got := decoded(d, m); got != "Ok({a: 1, b: 2})" {
@@ -137,7 +115,6 @@ func TestDecodeDictDecodesEachValue(t *testing.T) {
 }
 
 func TestDecodeDictReportsTheFirstBadKeyInSortedOrder(t *testing.T) {
-	decoderWords(t)
 	d := DecodeDict(DecodeInt)
 	m := NewMap(map[string]Value{"d": NewString("x"), "b": NewBool(true), "c": NewFloat(1.5), "a": NewInt(1)})
 	for i := range 100 {
@@ -156,7 +133,6 @@ func dict(kv ...any) *Map {
 }
 
 func TestFieldReadsAFieldAndNestedPathsAreJoined(t *testing.T) {
-	decoderWords(t)
 	d := Field(NewString("age"), DecodeInt)
 	if got := decoded(d, dict("age", NewInt(4))); got != "Ok(4)" {
 		t.Errorf("gave %q", got)
@@ -171,7 +147,6 @@ func TestFieldReadsAFieldAndNestedPathsAreJoined(t *testing.T) {
 }
 
 func TestAFailureNamesTheWholePath(t *testing.T) {
-	decoderWords(t)
 	d := Field(NewString("users"), DecodeList(Field(NewString("age"), DecodeInt)))
 	users := NewList(dict("age", NewInt(1)), dict("age", NewInt(2)), dict("age", NewString("x")))
 	if got := decoded(d, dict("users", users)); got != "Err(at .users[2].age: expected Int, found String)" {
@@ -180,7 +155,6 @@ func TestAFailureNamesTheWholePath(t *testing.T) {
 }
 
 func TestFieldSaysAMissingFieldAndANonDict(t *testing.T) {
-	decoderWords(t)
 	d := Field(NewString("name"), DecodeString)
 	if got := decoded(d, dict()); got != "Err(at .name: missing field)" {
 		t.Errorf("gave %q", got)
@@ -206,7 +180,6 @@ func joinArgs() Value {
 }
 
 func TestDecodeMapAppliesAFunctionToWhatWasRead(t *testing.T) {
-	decoderWords(t)
 	double := NewFunc("double", func(args ...Value) Value { return NewInt(args[0].(*Int).Val * 2) })
 	d := DecodeMap(double, DecodeInt)
 	if got := decoded(d, NewInt(4)); got != "Ok(8)" {
@@ -218,7 +191,6 @@ func TestDecodeMapAppliesAFunctionToWhatWasRead(t *testing.T) {
 }
 
 func TestDecodeMapNHandsTheValuesToTheFunctionInOrder(t *testing.T) {
-	decoderWords(t)
 	// The i-th field is read with the decoder for the i-th kind, so a swapped
 	// pair would fail to decode or arrive in the wrong place.
 	fields := []struct {
@@ -254,7 +226,6 @@ func TestDecodeMapNHandsTheValuesToTheFunctionInOrder(t *testing.T) {
 }
 
 func TestDecodeMapNReportsTheLeftmostFailure(t *testing.T) {
-	decoderWords(t)
 	d := DecodeMap3(joinArgs(),
 		Field(NewString("a"), DecodeInt),
 		Field(NewString("b"), DecodeInt),
@@ -266,7 +237,6 @@ func TestDecodeMapNReportsTheLeftmostFailure(t *testing.T) {
 }
 
 func TestDecodeAndThenAppliesTheDecoderFMakesToTheSameValueAndPath(t *testing.T) {
-	decoderWords(t)
 	// The kind field says how to read the value field of the same object.
 	pick := NewFunc("pick", func(args ...Value) Value {
 		if args[0].(*String).Val == "n" {
@@ -287,7 +257,6 @@ func TestDecodeAndThenAppliesTheDecoderFMakesToTheSameValueAndPath(t *testing.T)
 }
 
 func TestDecodeAndThenWithAFunctionThatDoesNotMakeADecoderIsADefect(t *testing.T) {
-	decoderWords(t)
 	notDecoder := NewFunc("f", func(args ...Value) Value { return NewInt(1) })
 	d := DecodeAndThen(notDecoder, DecodeInt)
 	got := defectAsFailure(func() Value { return Decode(d, NewInt(1)) })
@@ -298,7 +267,6 @@ func TestDecodeAndThenWithAFunctionThatDoesNotMakeADecoderIsADefect(t *testing.T
 }
 
 func TestDecodeSucceedIgnoresTheInputAndDecodeFailFails(t *testing.T) {
-	decoderWords(t)
 	if got := decoded(DecodeSucceed(NewInt(7)), NewString("anything")); got != "Ok(7)" {
 		t.Errorf("serve gave %q", got)
 	}
@@ -312,7 +280,6 @@ func TestDecodeSucceedIgnoresTheInputAndDecodeFailFails(t *testing.T) {
 }
 
 func TestDecodeOneOfTakesTheFirstDecoderThatReads(t *testing.T) {
-	decoderWords(t)
 	d := DecodeOneOf(NewList(DecodeInt, DecodeString, DecodeSucceed(NewString("never"))))
 	if got := decoded(d, NewInt(1)); got != "Ok(1)" {
 		t.Errorf("gave %q", got)
@@ -323,7 +290,6 @@ func TestDecodeOneOfTakesTheFirstDecoderThatReads(t *testing.T) {
 }
 
 func TestDecodeOneOfListsEveryFailureWhenNoneReads(t *testing.T) {
-	decoderWords(t)
 	d := Field(NewString("id"), DecodeOneOf(NewList(DecodeInt, DecodeString)))
 	want := "Err(none of 2 decoders matched: (1) at .id: expected Int, found Float; (2) at .id: expected String, found Float)"
 	if got := decoded(d, dict("id", NewFloat(1.5))); got != want {
@@ -335,7 +301,6 @@ func TestDecodeOneOfListsEveryFailureWhenNoneReads(t *testing.T) {
 }
 
 func TestDecodeOneOfWithAnElementThatIsNoDecoderIsADefect(t *testing.T) {
-	decoderWords(t)
 	got := defectAsFailure(func() Value { return DecodeOneOf(NewList(DecodeInt, NewInt(1))) })
 	if f, ok := got.(*Failure); !ok || !strings.Contains(f.Message, "decodeOneOf") {
 		t.Errorf("gave %v", got)
@@ -348,7 +313,6 @@ func TestDecodeOneOfWithAnElementThatIsNoDecoderIsADefect(t *testing.T) {
 
 // Started green: the decoders already build new values and read in order.
 func TestDecodingIsDeterministicAndLeavesTheInputAlone(t *testing.T) {
-	decoderWords(t)
 	in := dict("xs", NewList(NewInt(1), NewFloat(2), NewInt(3)), "name", NewString("x"))
 	before := in.String()
 	d := DecodeMap2(joinArgs(), Field(NewString("xs"), DecodeList(DecodeFloat)), Field(NewString("name"), DecodeString))
@@ -365,7 +329,6 @@ func TestDecodingIsDeterministicAndLeavesTheInputAlone(t *testing.T) {
 
 // Started green: asDecoder already refuses what is not a decoder.
 func TestDecodeWithAValueThatIsNoDecoderIsADefect(t *testing.T) {
-	decoderWords(t)
 	got := defectAsFailure(func() Value { return Decode(NewInt(1), NewInt(1)) })
 	f, ok := got.(*Failure)
 	if !ok || !strings.Contains(f.Message, "needs a Decoder, got Int") {
@@ -375,31 +338,12 @@ func TestDecodeWithAValueThatIsNoDecoderIsADefect(t *testing.T) {
 
 // Started green.
 func TestADecoderIsAValueOfItsOwnType(t *testing.T) {
-	decoderWords(t)
 	if DecodeInt.Type() != "Decoder" || DecodeInt.String() != "<Decoder>" {
 		t.Errorf("a decoder is %q of type %q", DecodeInt.String(), DecodeInt.Type())
-	}
-	UseWords(nil)
-	if DecodeInt.String() != "<palate>" {
-		t.Errorf("in meow a decoder is %q", DecodeInt.String())
-	}
-}
-
-// Started green: the words come from the table, and meow's are the default.
-func TestMessagesUseTheDefaultWordsWhenNoneAreInstalled(t *testing.T) {
-	UseWords(nil)
-	d := DecodeList(DecodeDict(DecodeInt))
-	in := NewList(dict("a", NewString("x")))
-	if got := decoded(d, in); got != "Err(at [0].a: expected int, found string)" {
-		t.Errorf("gave %q", got)
-	}
-	if got := decoded(d, NewMap(nil)); got != "Err(at the top: expected litter, found basket)" {
-		t.Errorf("gave %q", got)
 	}
 }
 
 func TestOptionalFieldReadsAFieldThatMayBeAbsent(t *testing.T) {
-	decoderWords(t)
 	d := OptionalField(NewString("email"), DecodeString)
 	for _, c := range []struct {
 		in   Value

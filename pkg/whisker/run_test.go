@@ -153,7 +153,7 @@ func TestABodyThatEndsInABindingStillNeedsReturn(t *testing.T) {
 }
 
 // TestWhiskerErrorsSpeakWhisker: a Whisker program's compile errors name
-// Whisker's words and types, not meow's. The voice — "Hiss! … nya~" — stays.
+// Whisker's words and types, not meow's. The voice — "error: …" — stays.
 func TestWhiskerErrorsSpeakWhisker(t *testing.T) {
 	meowWords := regexp.MustCompile(`\b(nyan|bring|sniff|scratch|purr|bolt|slink|peek|nab|paw|kitty|pose|trill|breed|collar|groom|litter|basket|furball|catnap|tag)\b`)
 	for src, want := range map[string]string{

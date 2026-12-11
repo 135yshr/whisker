@@ -1286,7 +1286,7 @@ upper := fn(s) { s + "!" }
 
 func TestTypeErrorUsesPositionPrefix(t *testing.T) {
 	e := &checker.TypeError{Pos: token.Position{Line: 3, Column: 7}, Message: "boom"}
-	if got, want := e.Error(), e.Pos.String()+": Hiss! boom, nya~"; got != want {
+	if got, want := e.Error(), e.Pos.String()+": error: boom"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }

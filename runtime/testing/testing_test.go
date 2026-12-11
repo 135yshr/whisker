@@ -77,8 +77,8 @@ func TestAssertNoArgs(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected Failure, got %T", v)
 	}
-	if !strings.Contains(f.Message, "Hiss!") {
-		t.Errorf("expected Hiss! in Failure, got: %s", f.Message)
+	if !strings.Contains(f.Message, "error:") {
+		t.Errorf("expected error: in Failure, got: %s", f.Message)
 	}
 }
 
@@ -127,8 +127,8 @@ func TestAssertEqNoArgs(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected Failure, got %T", v)
 	}
-	if !strings.Contains(f.Message, "Hiss!") {
-		t.Errorf("expected Hiss! in Failure, got: %s", f.Message)
+	if !strings.Contains(f.Message, "error:") {
+		t.Errorf("expected error: in Failure, got: %s", f.Message)
 	}
 }
 
@@ -187,7 +187,7 @@ func TestRunFailAssertion(t *testing.T) {
 func TestRunCatchesAPanic(t *testing.T) {
 	buf, _ := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
-		panic("Hiss! something broke, nya~")
+		panic("error: something broke")
 	})
 	result := rttesting.Run(rt.NewString("test_hiss"), fn)
 	b, ok := result.(*rt.Bool)
@@ -198,8 +198,8 @@ func TestRunCatchesAPanic(t *testing.T) {
 	if !strings.Contains(out, "FAIL: test_hiss") {
 		t.Errorf("expected FAIL output, got: %s", out)
 	}
-	if !strings.Contains(out, "Hiss!") {
-		t.Errorf("expected Hiss! in failure message, got: %s", out)
+	if !strings.Contains(out, "error:") {
+		t.Errorf("expected error: in failure message, got: %s", out)
 	}
 }
 
@@ -229,7 +229,7 @@ func TestReportAllPass(t *testing.T) {
 		t.Errorf("expected exit code 0, got %d", *exitCode)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "All 2 tests passed, nya~!") {
+	if !strings.Contains(out, "All 2 tests passed!") {
 		t.Errorf("expected all-pass message, got: %s", out)
 	}
 }
@@ -252,7 +252,7 @@ func TestReportWithFailures(t *testing.T) {
 		t.Errorf("expected exit code 1, got %d", *exitCode)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "1 passed, 1 failed, nya~") {
+	if !strings.Contains(out, "1 passed, 1 failed") {
 		t.Errorf("expected failure summary, got: %s", out)
 	}
 }
@@ -264,8 +264,8 @@ func TestRunBadArgs(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected Failure, got %T", v)
 	}
-	if !strings.Contains(f.Message, "Hiss!") {
-		t.Errorf("expected Hiss! in Failure, got: %s", f.Message)
+	if !strings.Contains(f.Message, "error:") {
+		t.Errorf("expected error: in Failure, got: %s", f.Message)
 	}
 }
 
@@ -316,7 +316,7 @@ func TestExampleFail(t *testing.T) {
 func TestExamplePanic(t *testing.T) {
 	buf, _ := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
-		panic("Hiss! something broke, nya~")
+		panic("error: something broke")
 	})
 	result := rttesting.Example(
 		rt.NewString("catwalk_panic"),
@@ -341,7 +341,7 @@ func TestAssertionsNameThemselves(t *testing.T) {
 		"assertEq":  failing(func() rt.Value { return rttesting.AssertEq() }),
 		"assertNot": failing(func() rt.Value { return rttesting.AssertNot() }),
 	} {
-		if !strings.Contains(got.String(), "Hiss! "+name+" expects") {
+		if !strings.Contains(got.String(), "error: "+name+" expects") {
 			t.Errorf("%s with no arguments: %q, want it to name %s", name, got, name)
 		}
 	}

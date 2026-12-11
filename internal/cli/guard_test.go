@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -179,7 +178,7 @@ func guardIn(t *testing.T, dir string, args ...string) (out, errs string, code i
 	}
 	defer func() { _ = os.Chdir(wd) }()
 	var o, e bytes.Buffer
-	code = runGuard(args, &o, voiced{func() io.Writer { return &e }})
+	code = runGuard(args, &o, &e)
 	return o.String(), e.String(), code
 }
 
@@ -254,7 +253,7 @@ func TestGuardGitFilesOfAnotherExtensionAreLeftAlone(t *testing.T) {
 func TestGuardNeedsSince(t *testing.T) {
 	for _, args := range [][]string{nil, {"a.wsk"}, {"-since"}} {
 		var out, errs bytes.Buffer
-		if code := runGuard(args, &out, voiced{func() io.Writer { return &errs }}); code != 1 || !strings.Contains(errs.String(), "error:") || !strings.Contains(errs.String(), "-since") {
+		if code := runGuard(args, &out, &errs); code != 1 || !strings.Contains(errs.String(), "error:") || !strings.Contains(errs.String(), "-since") {
 			t.Errorf("%v: code %d:\n%s", args, code, errs.String())
 		}
 	}

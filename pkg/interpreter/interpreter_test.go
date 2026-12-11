@@ -420,8 +420,8 @@ print(id.value)
 
 func TestAnErrAtTheTopLevelIsAnError(t *testing.T) {
 	errMsg := runError(t, `Err("something went wrong")?`)
-	if !strings.Contains(errMsg, "Hiss!") {
-		t.Errorf("expected Hiss! error, got %q", errMsg)
+	if !strings.Contains(errMsg, "error:") {
+		t.Errorf("expected an error: message, got %q", errMsg)
 	}
 }
 
@@ -994,7 +994,7 @@ func TestAFailureSaysWhereItHappened(t *testing.T) {
 
 	err := runExpectingFailure(t, source)
 
-	want := "test.wsk:5:1: Hiss! Cannot read \"not a number\" as a Float"
+	want := "test.wsk:5:1: error: Cannot read \"not a number\" as a Float"
 	if err.Error() != want {
 		t.Errorf("got %q, want %q", err.Error(), want)
 	}
@@ -1067,7 +1067,7 @@ func TestAFailureAfterACallBlamesTheCaller(t *testing.T) {
 
 	err := runExpectingFailure(t, source)
 
-	want := "test.wsk:9:1: Hiss! bad"
+	want := "test.wsk:9:1: error: bad"
 	if err.Error() != want {
 		t.Errorf("got %q, want %q", err.Error(), want)
 	}
@@ -1079,7 +1079,7 @@ func TestAFailureInsideACallBlamesTheCallee(t *testing.T) {
 
 	err := runExpectingFailure(t, source)
 
-	want := "test.wsk:5:1: Hiss! nope"
+	want := "test.wsk:5:1: error: nope"
 	if err.Error() != want {
 		t.Errorf("got %q, want %q", err.Error(), want)
 	}
@@ -1097,7 +1097,7 @@ func TestTheStepLimitSaysWhereItGaveUp(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected the program to give up")
 	}
-	if !strings.HasPrefix(err.Error(), "test.wsk:2:3: Hiss! step limit exceeded") {
+	if !strings.HasPrefix(err.Error(), "test.wsk:2:3: error: step limit exceeded") {
 		t.Errorf("got %q, want it to say where it gave up", err.Error())
 	}
 }
