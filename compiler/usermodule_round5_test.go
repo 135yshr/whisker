@@ -22,6 +22,12 @@ func TestMissingPackageAPackageOfTheUsersModuleImportsIsNotLookedUp(t *testing.T
 			"calc/calc.go": "package calc\n\nimport \"example.com/app/mid\"\n\nfunc One() int { return mid.One() }\n",
 			"mid/mid.go":   "package mid\n\nimport _ \"example.com/app/missing\"\n\nfunc One() int { return 1 }\n",
 		},
+		"through a module replaced by a directory": {
+			"go.mod":                       "module example.com/app\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ./third_party/lib\n",
+			"calc/calc.go":                 "package calc\n\nimport \"example.com/lib/util\"\n\nfunc One() int { return util.One() }\n",
+			"third_party/lib/go.mod":       "module example.com/lib\n\ngo 1.27\n",
+			"third_party/lib/util/util.go": "package util\n\nimport _ \"example.com/app/missing\"\n\nfunc One() int { return 1 }\n",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			asked := recordingProxy(t)
@@ -36,7 +42,7 @@ func TestMissingPackageAPackageOfTheUsersModuleImportsIsNotLookedUp(t *testing.T
 					t.Errorf("the module proxy was asked for %s", p)
 				}
 			}
-			for _, want := range []string{`"example.com/app/missing", which "example.com/app/`, "imports, is not in the module"} {
+			for _, want := range []string{`"example.com/app/missing", which "example.com/`, "imports, is not in the module"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("error lacks %q:\n%v", want, err)
 				}
@@ -56,6 +62,24 @@ func TestPackagesOfTheUsersModuleThatImportEachOtherBuild(t *testing.T) {
 		"calc/calc_test.go": "package calc_test\n\nimport _ \"example.com/app/calc\"\n",
 		"mid/mid.go":        "package mid\n\nfunc One() int { return 1 }\n",
 		"mid/mid_test.go":   "package mid_test\n\nimport _ \"example.com/app/calc\"\n",
+	})
+	out, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
+	if err != nil || out != "1\n" {
+		t.Fatalf("got %q, %v; want 1", out, err)
+	}
+}
+
+// [C4] A module replaced by a local directory that imports packages of the
+// user's module, which are there, builds as before.
+func TestModuleReplacedByADirectoryThatImportsTheUsersModuleBuilds(t *testing.T) {
+	offlineGo(t)
+	app := myapp(t, "import go \"example.com/app/calc\"\n\nprint(calc.one())\n")
+	writeModTree(t, app, map[string]string{
+		"go.mod":                       "module example.com/app\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ./third_party/lib\n",
+		"calc/calc.go":                 "package calc\n\nimport \"example.com/lib/util\"\n\nfunc One() int { return util.One() }\n",
+		"base/base.go":                 "package base\n\nfunc One() int { return 1 }\n",
+		"third_party/lib/go.mod":       "module example.com/lib\n\ngo 1.27\n\nrequire example.com/app v0.0.0\n",
+		"third_party/lib/util/util.go": "package util\n\nimport \"example.com/app/base\"\n\nfunc One() int { return base.One() }\n",
 	})
 	out, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
 	if err != nil || out != "1\n" {

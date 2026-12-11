@@ -363,7 +363,10 @@ func requiredVersion(path string) string {
 //
 // The packages of the module that those packages import, their tests
 // included, are checked too, and theirs in turn: tidy looks each of them up
-// as well (see packageImports).
+// as well (see packageImports). The packages of modules replaced by a local
+// directory are followed on the way, so that an import of the user's module
+// that reaches it through one of them is checked as well. A module from the
+// module cache is not read.
 //
 // A path that a longer module named in the user's require or replace
 // directives holds, such as a nested module required and replaced in a
@@ -379,19 +382,49 @@ func (um *userModule) checkPackages(paths []string) error {
 	for len(queue) > 0 {
 		w := queue[0]
 		queue = queue[1:]
-		if seen[w.path] || w.path != um.path && !strings.HasPrefix(w.path, um.path+"/") || um.providedByNamedModule(w.path) {
+		if seen[w.path] {
 			continue
 		}
 		seen[w.path] = true
-		dir, err := um.packageDir(w.path, w.by)
-		if err != nil {
-			return err
+		var dir string
+		switch {
+		case (w.path == um.path || strings.HasPrefix(w.path, um.path+"/")) && !um.providedByNamedModule(w.path):
+			var err error
+			if dir, err = um.packageDir(w.path, w.by); err != nil {
+				return err
+			}
+		default:
+			// A package of a module replaced by a local directory is read
+			// there too, for what it imports from the user's module; one it
+			// lacks is left to go mod tidy, as is every other module.
+			if dir = um.locallyReplacedDir(w.path); dir == "" || !hasPackageFiles(dir) {
+				continue
+			}
 		}
 		for _, imp := range packageImports(dir) {
 			queue = append(queue, wanted{path: imp, by: w.path})
 		}
 	}
 	return nil
+}
+
+// locallyReplacedDir answers the directory of the package p in a module the
+// user's go.mod replaces with a local directory, the longest such module
+// that holds p, or "" when none does.
+func (um *userModule) locallyReplacedDir(p string) string {
+	best, dir := "", ""
+	for _, r := range um.replaces {
+		if r.newVersion != "" || r.oldPath == um.path || len(r.oldPath) <= len(best) || p != r.oldPath && !strings.HasPrefix(p, r.oldPath+"/") {
+			continue
+		}
+		root := r.newPath
+		if !filepath.IsAbs(root) {
+			root = filepath.Join(um.dir, filepath.FromSlash(root))
+		}
+		best = r.oldPath
+		dir = filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(p, r.oldPath), "/")))
+	}
+	return dir
 }
 
 // packageDir answers the directory of the package p of the user's module, or
