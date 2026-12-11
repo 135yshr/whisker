@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// writeMeowModule lays out a directory that looks like the meow source tree.
-func writeMeowModule(t *testing.T, dir, modulePath string) {
+// writeWhiskerModule lays out a directory that looks like the meow source tree.
+func writeWhiskerModule(t *testing.T, dir, modulePath string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, "runtime", "rt"), 0o755); err != nil {
 		t.Fatal(err)
@@ -19,11 +19,11 @@ func writeMeowModule(t *testing.T, dir, modulePath string) {
 	}
 }
 
-func TestIsMeowModuleRoot(t *testing.T) {
+func TestIsWhiskerModuleRoot(t *testing.T) {
 	t.Run("meow source tree", func(t *testing.T) {
 		dir := t.TempDir()
-		writeMeowModule(t, dir, meowModulePath)
-		if !isMeowModuleRoot(dir) {
+		writeWhiskerModule(t, dir, whiskerModulePath)
+		if !isWhiskerModuleRoot(dir) {
 			t.Error("expected the meow source tree to be recognized")
 		}
 	})
@@ -32,8 +32,8 @@ func TestIsMeowModuleRoot(t *testing.T) {
 	// go.mod that cannot resolve runtime/rt.
 	t.Run("unrelated go module", func(t *testing.T) {
 		dir := t.TempDir()
-		writeMeowModule(t, dir, "example.com/other")
-		if isMeowModuleRoot(dir) {
+		writeWhiskerModule(t, dir, "example.com/other")
+		if isWhiskerModuleRoot(dir) {
 			t.Error("expected an unrelated module to be rejected")
 		}
 	})
@@ -42,31 +42,31 @@ func TestIsMeowModuleRoot(t *testing.T) {
 	// cannot satisfy the generated import either.
 	t.Run("meow module path without runtime", func(t *testing.T) {
 		dir := t.TempDir()
-		content := "module " + meowModulePath + "\n\ngo 1.26.0\n"
+		content := "module " + whiskerModulePath + "\n\ngo 1.26.0\n"
 		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if isMeowModuleRoot(dir) {
+		if isWhiskerModuleRoot(dir) {
 			t.Error("expected a checkout without runtime/rt to be rejected")
 		}
 	})
 
 	t.Run("no go.mod", func(t *testing.T) {
-		if isMeowModuleRoot(t.TempDir()) {
+		if isWhiskerModuleRoot(t.TempDir()) {
 			t.Error("expected a directory without go.mod to be rejected")
 		}
 	})
 }
 
-func TestFindMeowModuleFrom(t *testing.T) {
+func TestFindWhiskerModuleFrom(t *testing.T) {
 	t.Run("walks up to the module root", func(t *testing.T) {
 		root := t.TempDir()
-		writeMeowModule(t, root, meowModulePath)
+		writeWhiskerModule(t, root, whiskerModulePath)
 		nested := filepath.Join(root, "examples", "deep")
 		if err := os.MkdirAll(nested, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if got := findMeowModuleFrom(nested); got != root {
+		if got := findWhiskerModuleFrom(nested); got != root {
 			t.Errorf("got %q, want %q", got, root)
 		}
 	})
@@ -76,8 +76,8 @@ func TestFindMeowModuleFrom(t *testing.T) {
 	// project emitted a go.mod that could not build.
 	t.Run("ignores an unrelated module", func(t *testing.T) {
 		root := t.TempDir()
-		writeMeowModule(t, root, "example.com/other")
-		if got := findMeowModuleFrom(root); got != "" {
+		writeWhiskerModule(t, root, "example.com/other")
+		if got := findWhiskerModuleFrom(root); got != "" {
 			t.Errorf("got %q, want %q", got, "")
 		}
 	})
@@ -110,7 +110,7 @@ func TestBuildModContentInsideSourceTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, `replace `+meowModulePath+` => "/src/meow"`) {
+	if !strings.Contains(got, `replace `+whiskerModulePath+` => "/src/meow"`) {
 		t.Errorf("expected a replace directive, got:\n%s", got)
 	}
 }
@@ -164,7 +164,7 @@ func TestBuildModContentOutsideSourceTree(t *testing.T) {
 	if strings.Contains(got, "replace") {
 		t.Errorf("expected no replace directive, got:\n%s", got)
 	}
-	if !strings.Contains(got, "require "+meowModulePath+" v0.10.6") {
+	if !strings.Contains(got, "require "+whiskerModulePath+" v0.10.6") {
 		t.Errorf("expected the version to be pinned, got:\n%s", got)
 	}
 }
@@ -208,7 +208,7 @@ func TestAsModuleVersion(t *testing.T) {
 func TestGoVersionFor(t *testing.T) {
 	t.Run("reads the source tree go.mod", func(t *testing.T) {
 		dir := t.TempDir()
-		writeMeowModule(t, dir, meowModulePath)
+		writeWhiskerModule(t, dir, whiskerModulePath)
 		if got := goVersionFor(dir); got != "1.26.0" {
 			t.Errorf("got %q, want %q", got, "1.26.0")
 		}

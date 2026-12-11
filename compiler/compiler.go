@@ -200,7 +200,7 @@ func (c *Compiler) Build(nyanPath, outputPath string) error {
 
 	// The directory comes first: the names a Go package exports are read from
 	// it while the Go is being made.
-	site, err := newBuildSite("meow-build-*")
+	site, err := newBuildSite("whisker-build-*")
 	if err != nil {
 		return err
 	}
@@ -245,7 +245,7 @@ func (c *Compiler) Build(nyanPath, outputPath string) error {
 // back as an *exec.ExitError, which the caller reports as its own — a program
 // that scrams with 3 is no use if the tool that ran it answers 1.
 func (c *Compiler) Run(nyanPath string, args ...string) error {
-	tmpBin, err := os.CreateTemp("", "meow-run-*")
+	tmpBin, err := os.CreateTemp("", "whisker-run-*")
 	if err != nil {
 		return err
 	}
@@ -369,7 +369,7 @@ func (c *Compiler) BuildTest(nyanPath, outputPath string) error {
 		}
 	}
 
-	site, err := newBuildSite("meow-test-build-*")
+	site, err := newBuildSite("whisker-test-build-*")
 	if err != nil {
 		return err
 	}
@@ -446,7 +446,7 @@ func (c *Compiler) RunFuzz(nyanPath, fuzzTime string) error {
 		return &ReadError{Path: nyanPath, Err: err}
 	}
 
-	site, err := newBuildSite("meow-fuzz-*")
+	site, err := newBuildSite("whisker-fuzz-*")
 	if err != nil {
 		return err
 	}
@@ -505,7 +505,7 @@ func (e *TestsFailed) Unwrap() error { return e.Err }
 
 // RunTest compiles and runs a _test.wsk file.
 func (c *Compiler) RunTest(nyanPath string) error {
-	tmpBin, err := os.CreateTemp("", "meow-test-run-*")
+	tmpBin, err := os.CreateTemp("", "whisker-test-run-*")
 	if err != nil {
 		return err
 	}
@@ -570,7 +570,7 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 	//
 	// The build directory is made first, because the checker reads the Go
 	// packages the program imports from it.
-	site, err := newBuildSite("meow-mutate-*")
+	site, err := newBuildSite("whisker-mutate-*")
 	if err != nil {
 		return err
 	}
@@ -668,9 +668,9 @@ func readGoVersion(path string) string {
 	return defaultGoVersion
 }
 
-// meowModulePath is the import path of the module that hosts runtime/*, which
+// whiskerModulePath is the import path of the module that hosts runtime/*, which
 // generated programs link against.
-const meowModulePath = "github.com/135yshr/whisker"
+const whiskerModulePath = "github.com/135yshr/whisker"
 
 // Version is the version of the meow compiler, used to pin the runtime module
 // when compiling from outside the meow source tree. cmd/meow overwrites it with
@@ -695,7 +695,7 @@ func runtimeRequirement() (string, bool) {
 			return v, true
 		}
 		for _, dep := range bi.Deps {
-			if dep.Path != meowModulePath {
+			if dep.Path != whiskerModulePath {
 				continue
 			}
 			if v, ok := asModuleVersion(dep.Version); ok {
@@ -753,15 +753,15 @@ func buildModContent(goVersion, modRoot string) (string, error) {
 			// "latest" is not a version and does not belong in a go.mod. Leave
 			// the requirement out entirely and let `go mod tidy` resolve the
 			// import it finds in the generated source.
-			return fmt.Sprintf("module meow_build\n\ngo %s\n", goVersion), nil
+			return fmt.Sprintf("module whisker_build\n\ngo %s\n", goVersion), nil
 		}
-		return fmt.Sprintf("module meow_build\n\ngo %s\n\nrequire %s %s\n",
-			goVersion, meowModulePath, version), nil
+		return fmt.Sprintf("module whisker_build\n\ngo %s\n\nrequire %s %s\n",
+			goVersion, whiskerModulePath, version), nil
 	}
 	// go.mod tokenises on whitespace, so a path containing a space has to be
 	// quoted to stay parseable.
-	return fmt.Sprintf("module meow_build\n\ngo %s\n\nrequire %s v0.0.0\n\nreplace %s => %s\n",
-		goVersion, meowModulePath, meowModulePath, strconv.Quote(modRoot)), nil
+	return fmt.Sprintf("module whisker_build\n\ngo %s\n\nrequire %s v0.0.0\n\nreplace %s => %s\n",
+		goVersion, whiskerModulePath, whiskerModulePath, strconv.Quote(modRoot)), nil
 }
 
 // companionSourcePath returns the inferred source file path for a test file.
@@ -798,17 +798,17 @@ func (c *Compiler) findModuleRoot() string {
 		starts = append(starts, filepath.Dir(exe))
 	}
 	for _, start := range starts {
-		if root := findMeowModuleFrom(start); root != "" {
+		if root := findWhiskerModuleFrom(start); root != "" {
 			return root
 		}
 	}
 	return ""
 }
 
-// findMeowModuleFrom walks up from dir looking for the root of the meow module.
-func findMeowModuleFrom(dir string) string {
+// findWhiskerModuleFrom walks up from dir looking for the root of the meow module.
+func findWhiskerModuleFrom(dir string) string {
 	for {
-		if isMeowModuleRoot(dir) {
+		if isWhiskerModuleRoot(dir) {
 			return dir
 		}
 		parent := filepath.Dir(dir)
@@ -819,15 +819,15 @@ func findMeowModuleFrom(dir string) string {
 	}
 }
 
-// isMeowModuleRoot reports whether dir is the root of the meow module: its
+// isWhiskerModuleRoot reports whether dir is the root of the meow module: its
 // go.mod must declare the meow module path, and it must actually carry the
 // runtime package that generated code imports.
-func isMeowModuleRoot(dir string) bool {
+func isWhiskerModuleRoot(dir string) bool {
 	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {
 		return false
 	}
-	if modulePath(string(data)) != meowModulePath {
+	if modulePath(string(data)) != whiskerModulePath {
 		return false
 	}
 	info, err := os.Stat(filepath.Join(dir, "runtime", "rt"))

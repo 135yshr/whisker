@@ -36,7 +36,7 @@ func TestBuildErrorsAboutGoPackagesAreSaidInTheProgramsTerms(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			goCode := "package main\n" + tt.goLine + "\n"
-			out := "# meow_build\n./main.go:2:3: " + tt.goMsg + "\n"
+			out := "# whisker_build\n./main.go:2:3: " + tt.goMsg + "\n"
 			got := explainBuildErrors(out, goCode, tt.source, "p.wsk")
 			if !strings.Contains(got, tt.want) {
 				t.Errorf("got %q, want it to contain %q", got, tt.want)
