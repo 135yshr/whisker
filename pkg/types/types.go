@@ -301,16 +301,16 @@ func (a AliasType) Equals(t Type) bool {
 	return Unwrap(a).Equals(Unwrap(t))
 }
 
-// CollarType represents a newtype (collar). It is nominal: two CollarTypes
+// NewType represents a newtype (collar). It is nominal: two NewTypes
 // are equal only if they share the same name.
-type CollarType struct {
+type NewType struct {
 	Name       string
 	Underlying Type
 }
 
-func (c CollarType) String() string { return c.Name }
-func (c CollarType) Equals(t Type) bool {
-	o, ok := t.(CollarType)
+func (c NewType) String() string { return c.Name }
+func (c NewType) Equals(t Type) bool {
+	o, ok := t.(NewType)
 	return ok && c.Name == o.Name
 }
 

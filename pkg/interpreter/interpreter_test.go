@@ -407,7 +407,7 @@ print(c.age)
 	}
 }
 
-func TestCollar(t *testing.T) {
+func TestNewType(t *testing.T) {
 	got := run(t, `
 type UserId Int
 id := UserId(42)

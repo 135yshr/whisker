@@ -879,7 +879,7 @@ func typeDeclShape(st ast.Stmt) (name, shape string, ok bool) {
 		name = d.Name
 	case *ast.BreedStmt:
 		name = d.Name
-	case *ast.CollarStmt:
+	case *ast.NewTypeStmt:
 		name = d.Name
 	default:
 		return "", "", false

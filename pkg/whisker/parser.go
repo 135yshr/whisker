@@ -902,7 +902,7 @@ func (p *Parser) parseTypeDecl() ast.Stmt {
 	default:
 		wrapped := p.parseType()
 		p.consumeTerminator()
-		return &ast.CollarStmt{Token: tok, Name: nameTok.Literal, Wrapped: wrapped}
+		return &ast.NewTypeStmt{Token: tok, Name: nameTok.Literal, Wrapped: wrapped}
 	}
 }
 
@@ -1274,7 +1274,7 @@ func (p *Parser) resolveSurface(prog *ast.Program) {
 			}
 		case *ast.BreedStmt:
 			declared[s.Name] = true
-		case *ast.CollarStmt:
+		case *ast.NewTypeStmt:
 			declared[s.Name] = true
 		}
 	}

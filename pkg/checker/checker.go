@@ -25,7 +25,7 @@ type TypeInfo struct {
 	FuncTypes   map[string]types.FuncType
 	StructTypes map[string]types.StructType
 	AliasTypes  map[string]types.AliasType
-	CollarTypes map[string]types.CollarType
+	NewTypes    map[string]types.NewType
 	ImportNames map[string]string // effective name → package path
 	// FuncRefs holds the identifier occurrences that name a top-level function
 	// rather than something written inside a body that took the name over.
@@ -100,7 +100,7 @@ func NewTypeInfo() *TypeInfo {
 		GoConsts:       make(map[*ast.MemberExpr]bool),
 		GoConversions:  make(map[*ast.CallExpr]bool),
 		AliasTypes:     make(map[string]types.AliasType),
-		CollarTypes:    make(map[string]types.CollarType),
+		NewTypes:       make(map[string]types.NewType),
 		ImportNames:    make(map[string]string),
 		FuncRefs:       make(map[*ast.Ident]bool),
 		BuiltinRefs:    make(map[*ast.Ident]bool),
@@ -388,7 +388,7 @@ func (c *Checker) reachesBuiltin(name string) bool {
 // under the name, at any depth or at the top level, has taken it over.
 func (c *Checker) reachesConstructor(name string) bool {
 	if _, ok := c.info.StructTypes[name]; !ok {
-		if _, ok := c.info.CollarTypes[name]; !ok {
+		if _, ok := c.info.NewTypes[name]; !ok {
 			return false
 		}
 	}
@@ -402,8 +402,8 @@ func (c *Checker) noteCallResolution(ident *ast.Ident) {
 	shadowable := builtins.Known(ident.Name)
 	if !shadowable {
 		_, isStruct := c.info.StructTypes[ident.Name]
-		_, isCollar := c.info.CollarTypes[ident.Name]
-		shadowable = isStruct || isCollar
+		_, isNewType := c.info.NewTypes[ident.Name]
+		shadowable = isStruct || isNewType
 	}
 	if shadowable && !c.reachesBuiltin(ident.Name) && !c.reachesConstructor(ident.Name) {
 		c.info.TakenByBinding[ident] = true
@@ -574,7 +574,7 @@ func (c *Checker) known(name string) bool {
 	if _, ok := c.info.StructTypes[name]; ok {
 		return true
 	}
-	if _, ok := c.info.CollarTypes[name]; ok {
+	if _, ok := c.info.NewTypes[name]; ok {
 		return true
 	}
 	if _, ok := c.info.AliasTypes[name]; ok {
@@ -698,7 +698,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		switch s := stmt.(type) {
 		case *ast.BreedStmt:
 			typeName, typePos = s.Name, s.Token.Pos
-		case *ast.CollarStmt:
+		case *ast.NewTypeStmt:
 			typeName, typePos = s.Name, s.Token.Pos
 		case *ast.StructStmt:
 			typeName, typePos = s.Name, s.Token.Pos
@@ -730,8 +730,8 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		if bs, ok := stmt.(*ast.BreedStmt); ok {
 			c.info.AliasTypes[bs.Name] = types.AliasType{Name: bs.Name, Underlying: types.AnyType{}, Params: c.typeVarsOf(bs, bs.TypeParams)}
 		}
-		if cs, ok := stmt.(*ast.CollarStmt); ok {
-			c.info.CollarTypes[cs.Name] = types.CollarType{Name: cs.Name, Underlying: types.AnyType{}}
+		if cs, ok := stmt.(*ast.NewTypeStmt); ok {
+			c.info.NewTypes[cs.Name] = types.NewType{Name: cs.Name, Underlying: types.AnyType{}}
 		}
 		if ks, ok := stmt.(*ast.StructStmt); ok {
 			tvars := c.typeVarsOf(ks, ks.TypeParams)
@@ -770,7 +770,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		case *ast.BreedStmt:
 			defNames = []string{s.Name}
 			pos = s.Token.Pos
-		case *ast.CollarStmt:
+		case *ast.NewTypeStmt:
 			defNames = []string{s.Name}
 			pos = s.Token.Pos
 		}
@@ -795,10 +795,10 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 			leave()
 			c.info.AliasTypes[bs.Name] = at
 		}
-		if cs, ok := stmt.(*ast.CollarStmt); ok {
-			ct := c.info.CollarTypes[cs.Name]
+		if cs, ok := stmt.(*ast.NewTypeStmt); ok {
+			ct := c.info.NewTypes[cs.Name]
 			ct.Underlying = c.resolveTypeExpr(cs.Wrapped)
-			c.info.CollarTypes[cs.Name] = ct
+			c.info.NewTypes[cs.Name] = ct
 		}
 		if ks, ok := stmt.(*ast.StructStmt); ok && ks.IsSum() {
 			st := c.info.SumTypes[ks.Name]
@@ -830,9 +830,9 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	// Fixup: refresh stale alias/collar references from forward declarations.
 	// When breed A = B was resolved before breed B = int, A's underlying holds
 	// a stale copy of B. Replace it with the latest from the map.
-	// Both AliasType and CollarType snapshots can become stale, so we check
+	// Both AliasType and NewType snapshots can become stale, so we check
 	// both wrapper kinds in each entry.
-	maxIter := len(c.info.AliasTypes) + len(c.info.CollarTypes)
+	maxIter := len(c.info.AliasTypes) + len(c.info.NewTypes)
 	for range maxIter {
 		changed := false
 		for name, at := range c.info.AliasTypes {
@@ -842,10 +842,10 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 				changed = true
 			}
 		}
-		for name, ct := range c.info.CollarTypes {
+		for name, ct := range c.info.NewTypes {
 			if refreshed, ok := c.refreshUnderlying(ct.Underlying); ok {
 				ct.Underlying = refreshed
-				c.info.CollarTypes[name] = ct
+				c.info.NewTypes[name] = ct
 				changed = true
 			}
 		}
@@ -888,7 +888,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	return c.info, nil
 }
 
-// refreshUnderlying checks if t is a stale AliasType or CollarType snapshot
+// refreshUnderlying checks if t is a stale AliasType or NewType snapshot
 // and returns the latest version from the map. Returns (latest, true) if
 // refreshed, or (nil, false) if no update is needed.
 func (c *Checker) refreshUnderlying(t types.Type) (types.Type, bool) {
@@ -899,8 +899,8 @@ func (c *Checker) refreshUnderlying(t types.Type) (types.Type, bool) {
 				return latest, true
 			}
 		}
-	case types.CollarType:
-		if latest, found := c.info.CollarTypes[inner.Name]; found {
+	case types.NewType:
+		if latest, found := c.info.NewTypes[inner.Name]; found {
 			if !inner.Underlying.Equals(latest.Underlying) {
 				return latest, true
 			}
@@ -1025,7 +1025,7 @@ func (c *Checker) resolveTypeExpr(te ast.TypeExpr) types.Type {
 		if at, ok := c.info.AliasTypes[t.Name]; ok {
 			return c.applyAlias(t, at)
 		}
-		if ct, ok := c.info.CollarTypes[t.Name]; ok {
+		if ct, ok := c.info.NewTypes[t.Name]; ok {
 			c.argsFor(t.Name, t.Token.Pos, 0, c.resolveTypeArgs(t.Args))
 			return ct
 		}
@@ -1141,8 +1141,8 @@ func (c *Checker) completeType(t types.Type) types.Type {
 			full.Args = tt.Args
 			return instantiateStruct(full)
 		}
-	case types.CollarType:
-		if full, ok := c.info.CollarTypes[tt.Name]; ok {
+	case types.NewType:
+		if full, ok := c.info.NewTypes[tt.Name]; ok {
 			return full
 		}
 	case types.SumType:
@@ -1174,7 +1174,7 @@ func (c *Checker) checkStmt(stmt ast.Stmt) {
 		// already registered in first pass
 	case *ast.BreedStmt:
 		// already registered in first pass
-	case *ast.CollarStmt:
+	case *ast.NewTypeStmt:
 		// already registered in first pass
 	}
 }
@@ -1605,7 +1605,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		if owner, ok := goOwnerOf(objType); ok {
 			return c.inferGoField(e, owner)
 		}
-		if ct, ok := objType.(types.CollarType); ok {
+		if ct, ok := objType.(types.NewType); ok {
 			if e.Member == "value" {
 				return ct.Underlying
 			}
@@ -1761,14 +1761,14 @@ func (c *Checker) inferBinary(e *ast.BinaryExpr) types.Type {
 
 	case token.EQ, token.NEQ:
 		// Allow comparison between different collar types (runtime handles it)
-		_, leftIsCollar := uleft.(types.CollarType)
-		_, rightIsCollar := uright.(types.CollarType)
+		_, leftIsNewType := uleft.(types.NewType)
+		_, rightIsNewType := uright.(types.NewType)
 		if isPointer(uleft) && isPointer(uright) {
 			// The address of a pointer is not a value here: what it points at is.
 			c.addError(e.Token.Pos, "Cannot compare %s and %s; compare what they point at with .deref()", left, right)
 			return types.BoolType{}
 		}
-		canCompare := (leftIsCollar && rightIsCollar) || uleft.Equals(uright) || nilFromGo(uleft, uright)
+		canCompare := (leftIsNewType && rightIsNewType) || uleft.Equals(uright) || nilFromGo(uleft, uright)
 		if !canCompare {
 			c.addError(e.Token.Pos, "Cannot compare %s and %s%s", left, right, derefNote(left, right))
 		}
@@ -2020,7 +2020,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		}
 
 		// Check collar constructors, when the name still reaches one.
-		if ct, ok := c.info.CollarTypes[ident.Name]; ok && c.reachesConstructor(ident.Name) {
+		if ct, ok := c.info.NewTypes[ident.Name]; ok && c.reachesConstructor(ident.Name) {
 			if len(args) != 1 {
 				c.addError(e.Token.Pos, "%s expects 1 argument but got %d",
 					ident.Name, len(args))
@@ -2120,7 +2120,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			typeName = tt.Name
 		case types.SumType:
 			typeName = tt.Name
-		case types.CollarType:
+		case types.NewType:
 			typeName = tt.Name
 		}
 		if typeName != "" {

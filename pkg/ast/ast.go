@@ -887,8 +887,8 @@ func (n *BreedStmt) Pos() token.Position { return n.Token.Pos }
 func (n *BreedStmt) nodeTag()            {}
 func (n *BreedStmt) stmtTag()            {}
 
-// CollarStmt represents a newtype declaration (collar UserId = int).
-type CollarStmt struct {
+// NewTypeStmt represents a newtype declaration (collar UserId = int).
+type NewTypeStmt struct {
 	// Token is the collar keyword token.
 	Token token.Token
 	// Name is the newtype name.
@@ -897,9 +897,9 @@ type CollarStmt struct {
 	Wrapped TypeExpr
 }
 
-func (n *CollarStmt) Pos() token.Position { return n.Token.Pos }
-func (n *CollarStmt) nodeTag()            {}
-func (n *CollarStmt) stmtTag()            {}
+func (n *NewTypeStmt) Pos() token.Position { return n.Token.Pos }
+func (n *NewTypeStmt) nodeTag()            {}
+func (n *NewTypeStmt) stmtTag()            {}
 
 // ResultExpr is the value a function returns, written in one of its ensures
 // clauses (meow: prey, whisker: result). It is a node of its own, and not an

@@ -416,7 +416,7 @@ func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
 				return true
 			}
 		}
-	case types.CollarType:
+	case types.NewType:
 		if !seen["collar "+tt.Name] {
 			seen["collar "+tt.Name] = true
 			return c.containsPureFunc(tt.Underlying, seen)

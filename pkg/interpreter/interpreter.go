@@ -38,9 +38,9 @@ type Interpreter struct {
 	structDefs map[string]*ast.StructStmt
 	// variantSum names the sum kitty each variant constructor belongs to;
 	// the variants are in structDefs as the kitties they build.
-	variantSum map[string]string
-	collarDefs map[string]*ast.CollarStmt
-	funcDefs   map[string]*ast.FuncStmt
+	variantSum  map[string]string
+	newTypeDefs map[string]*ast.NewTypeStmt
+	funcDefs    map[string]*ast.FuncStmt
 	// topLevelBindings names what a `nyan` binds at the top level of the
 	// program, known before any of it runs; see notYetBound.
 	topLevelBindings map[string]bool
@@ -84,7 +84,7 @@ func New(w io.Writer) *Interpreter {
 		output:           w,
 		structDefs:       make(map[string]*ast.StructStmt),
 		variantSum:       make(map[string]string),
-		collarDefs:       make(map[string]*ast.CollarStmt),
+		newTypeDefs:      make(map[string]*ast.NewTypeStmt),
 		funcDefs:         make(map[string]*ast.FuncStmt),
 		topLevelFuncs:    make(map[*ast.FuncStmt]bool),
 		topLevelBindings: make(map[string]bool),
@@ -272,8 +272,8 @@ func (interp *Interpreter) Run(prog *ast.Program) {
 				continue
 			}
 			interp.structDefs[s.Name] = s
-		case *ast.CollarStmt:
-			interp.collarDefs[s.Name] = s
+		case *ast.NewTypeStmt:
+			interp.newTypeDefs[s.Name] = s
 		case *ast.FuncStmt:
 			interp.registerFunc(s, interp.globals)
 		case *ast.VarStmt:
@@ -292,7 +292,7 @@ func (interp *Interpreter) Run(prog *ast.Program) {
 	// Pass 2: execute top-level statements
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
-		case *ast.StructStmt, *ast.CollarStmt, *ast.FuncStmt,
+		case *ast.StructStmt, *ast.NewTypeStmt, *ast.FuncStmt,
 			*ast.BreedStmt:
 			continue
 		}
@@ -364,7 +364,7 @@ func (interp *Interpreter) execStmt(stmt ast.Stmt, env *Environment) {
 		// the same way.
 		interp.importPackage(s)
 	default:
-		// StructStmt, CollarStmt, etc. already handled in Pass 1
+		// StructStmt, NewTypeStmt, etc. already handled in Pass 1
 	}
 }
 
@@ -1273,7 +1273,7 @@ func (interp *Interpreter) evalCallByName(ident *ast.Ident, args []meowrt.Value,
 		}
 
 		// Collar constructor
-		if _, ok := interp.collarDefs[name]; ok {
+		if _, ok := interp.newTypeDefs[name]; ok {
 			return meowrt.NewKitty(name, []string{"value"}, args...)
 		}
 	}

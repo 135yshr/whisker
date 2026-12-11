@@ -150,7 +150,7 @@ func (c *Checker) checkListPattern(p *ast.ListPattern, want types.Type) {
 	case types.ListType:
 		elem = w.Elem
 	case types.IntType, types.UIntType, types.FloatType, types.StringType, types.BoolType, types.UnitType,
-		types.MapType, types.DecoderType, types.FuncType, types.StructType, types.SumType, types.CollarType:
+		types.MapType, types.DecoderType, types.FuncType, types.StructType, types.SumType, types.NewType:
 		c.addError(p.Token.Pos, "a list pattern can never match a value of type %s", c.typeName(w))
 	}
 	for _, e := range p.Elems {
@@ -166,7 +166,7 @@ func (c *Checker) checkConstructorPattern(p *ast.ConstructorPattern, want types.
 	if kt, ok := c.info.StructTypes[p.Name]; ok {
 		fields = c.variantFields(kt, want)
 		c.checkVariantOf(p.Name, p.Token.Pos, want)
-	} else if ct, ok := c.info.CollarTypes[p.Name]; ok {
+	} else if ct, ok := c.info.NewTypes[p.Name]; ok {
 		fields = []types.StructFieldType{{Name: "value", Type: ct.Underlying}}
 		c.checkVariantOf(p.Name, p.Token.Pos, want)
 	} else {
@@ -218,8 +218,8 @@ func (c *Checker) checkConstructorFits(name string, pos token.Position, want typ
 	switch {
 	case c.info.VariantSum[name] != "":
 		built = c.info.SumTypes[c.info.VariantSum[name]]
-	case c.info.CollarTypes[name].Name != "":
-		built = c.info.CollarTypes[name]
+	case c.info.NewTypes[name].Name != "":
+		built = c.info.NewTypes[name]
 	default:
 		if kt, ok := c.info.StructTypes[name]; ok {
 			built = kt
@@ -339,7 +339,7 @@ func (c *Checker) columnConstructors(rows [][]ast.Pattern, t types.Type) []const
 			return sumConstructors(c.info.SumTypes[sum])
 		}
 		return []constructor{{name: tt.Name, arity: len(tt.Fields)}}
-	case types.CollarType:
+	case types.NewType:
 		return []constructor{{name: tt.Name, arity: 1}}
 	case types.AnyType:
 	default:
@@ -388,7 +388,7 @@ func (c *Checker) fieldTypes(k constructor) []types.Type {
 				out[i] = f.Type
 			}
 		}
-	} else if ct, ok := c.info.CollarTypes[k.name]; ok && len(out) == 1 {
+	} else if ct, ok := c.info.NewTypes[k.name]; ok && len(out) == 1 {
 		out[0] = ct.Underlying
 	}
 	return out
@@ -403,7 +403,7 @@ func (c *Checker) patternConstructor(p ast.Pattern) (string, []ast.Pattern, bool
 		if _, ok := c.info.StructTypes[q.Name]; ok {
 			return q.Name, q.Args, true
 		}
-		if _, ok := c.info.CollarTypes[q.Name]; ok {
+		if _, ok := c.info.NewTypes[q.Name]; ok {
 			return q.Name, q.Args, true
 		}
 	case *ast.LiteralPattern:

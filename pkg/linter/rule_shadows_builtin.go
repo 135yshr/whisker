@@ -38,7 +38,7 @@ func (r *ShadowsBuiltinRule) Check(prog *ast.Program, report func(Diagnostic)) {
 				continue
 			}
 			s.declared[d.Name] = "kitty"
-		case *ast.CollarStmt:
+		case *ast.NewTypeStmt:
 			s.declared[d.Name] = "collar"
 		}
 	}

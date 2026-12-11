@@ -330,7 +330,7 @@ func satisfies(constraint string, t types.Type) bool {
 			return u.Ordered()
 		}
 		return u.Comparable()
-	case types.CollarType:
+	case types.NewType:
 		return satisfies(constraint, u.Underlying)
 	case types.FuncType:
 		return false

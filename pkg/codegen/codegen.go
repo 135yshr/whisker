@@ -41,7 +41,7 @@ type Generator struct {
 	typeInfo          *checker.TypeInfo
 	currentReturnType types.Type // return type of the function currently being generated
 	structDefs        map[string]*ast.StructStmt
-	collarDefs        map[string]*ast.CollarStmt
+	newTypeDefs       map[string]*ast.NewTypeStmt
 	aliasToPackage    map[string]string // alias → real package name
 	packageToAlias    map[string]string // real package name → alias
 	// tailFn is the top-level function being generated when its body calls
@@ -351,7 +351,7 @@ func (g *Generator) Generate(prog *ast.Program) (string, error) {
 	g.collectContracted(prog)
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
-		case *ast.StructStmt, *ast.BreedStmt, *ast.CollarStmt:
+		case *ast.StructStmt, *ast.BreedStmt, *ast.NewTypeStmt:
 			continue
 		}
 		if fn, ok := stmt.(*ast.FuncStmt); ok {
@@ -429,7 +429,7 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 	g.collectContracted(prog)
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
-		case *ast.StructStmt, *ast.BreedStmt, *ast.CollarStmt:
+		case *ast.StructStmt, *ast.BreedStmt, *ast.NewTypeStmt:
 			continue
 		}
 		if fn, ok := stmt.(*ast.FuncStmt); ok {
@@ -1589,7 +1589,7 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 	}
 
 	// Collar constructors
-	if _, ok := g.collarDefs[ident.Name]; ok {
+	if _, ok := g.newTypeDefs[ident.Name]; ok {
 		args := make([]string, len(e.Args))
 		for i, a := range e.Args {
 			args[i] = g.boxValue(a)
@@ -1839,7 +1839,7 @@ func (g *Generator) estimateEndPos(stmt ast.Stmt) (line, col int) {
 
 func (g *Generator) collectStructDefs(prog *ast.Program) {
 	g.structDefs = make(map[string]*ast.StructStmt)
-	g.collarDefs = make(map[string]*ast.CollarStmt)
+	g.newTypeDefs = make(map[string]*ast.NewTypeStmt)
 	g.variantSum = make(map[string]string)
 	for _, stmt := range prog.Stmts {
 		if ks, ok := stmt.(*ast.StructStmt); ok {
@@ -1853,15 +1853,15 @@ func (g *Generator) collectStructDefs(prog *ast.Program) {
 			}
 			g.structDefs[ks.Name] = ks
 		}
-		if cs, ok := stmt.(*ast.CollarStmt); ok {
-			g.collarDefs[cs.Name] = cs
+		if cs, ok := stmt.(*ast.NewTypeStmt); ok {
+			g.newTypeDefs[cs.Name] = cs
 		}
 	}
 }
 
 func (g *Generator) genStmtOrError(stmt ast.Stmt) (string, error) {
 	switch stmt.(type) {
-	case *ast.StructStmt, *ast.BreedStmt, *ast.CollarStmt:
+	case *ast.StructStmt, *ast.BreedStmt, *ast.NewTypeStmt:
 		return "", nil
 	}
 	if s, ok := stmt.(*ast.FetchStmt); ok {
@@ -2195,7 +2195,7 @@ func (g *Generator) genCall(e *ast.CallExpr) string {
 		if ks, ok := g.structDefs[ident.Name]; ok {
 			return g.genConstruct(ks, argStr)
 		}
-		if _, ok := g.collarDefs[ident.Name]; ok {
+		if _, ok := g.newTypeDefs[ident.Name]; ok {
 			return fmt.Sprintf("meow.NewKitty(%q, []string{\"value\"}, %s)",
 				ident.Name, argStr)
 		}

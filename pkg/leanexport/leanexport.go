@@ -286,7 +286,7 @@ func leanType(t types.Type) (lean, reason string) {
 		return strings.Join(parts, " × "), ""
 	case types.MapType:
 		return "", "it uses a basket (dict)"
-	case types.StructType, types.SumType, types.CollarType:
+	case types.StructType, types.SumType, types.NewType:
 		return "", "it uses a struct (kitty) or a type of its own"
 	}
 	return "", fmt.Sprintf("the type %s is not supported", t)

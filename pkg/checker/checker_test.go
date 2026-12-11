@@ -495,7 +495,7 @@ y := -x
 	}
 }
 
-func TestCollarForwardReferenceToAlias(t *testing.T) {
+func TestNewTypeForwardReferenceToAlias(t *testing.T) {
 	_, errs := check(t, `
 type Wrapper Points
 type Points = Int
@@ -506,7 +506,7 @@ w := Wrapper(42)
 	}
 }
 
-func TestBreedAliasToCollarMemberAccess(t *testing.T) {
+func TestBreedAliasToNewTypeMemberAccess(t *testing.T) {
 	_, errs := check(t, `
 type UserId Int
 type MyId = UserId
@@ -536,13 +536,13 @@ n := p.name
 	}
 }
 
-func TestAliasToCollarForwardChain(t *testing.T) {
+func TestAliasToNewTypeForwardChain(t *testing.T) {
 	// alias -> defined type -> alias chain with forward references
 	_, errs := check(t, `
-type Wrapped = MyCollar
-type MyCollar Points
+type Wrapped = MyNewType
+type MyNewType Points
 type Points = Int
-w Wrapped := MyCollar(42)
+w Wrapped := MyNewType(42)
 v := w.value
 `)
 	if len(errs) > 0 {
@@ -619,7 +619,7 @@ func searchString(s, sub string) bool {
 	return false
 }
 
-func TestCollarToCollarForwardRef(t *testing.T) {
+func TestNewTypeToNewTypeForwardRef(t *testing.T) {
 	// defined type whose underlying is another defined type (resolved later)
 	// Outer wraps Inner, so Outer(Inner(42)) is valid but Outer(42) is not
 	_, errs := check(t, `

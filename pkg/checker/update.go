@@ -21,7 +21,7 @@ func (c *Checker) inferUpdate(e *ast.UpdateExpr) types.Type {
 	case types.SumType:
 		c.addError(e.Token.Pos, "cannot update a value of %s, a %s with variants: an update copies a %s whose fields are known, so take the value apart with %s and build the variant you want",
 			t.Name, c.term("kitty"), c.term("kitty"), c.term("peek"))
-	case types.CollarType:
+	case types.NewType:
 		c.addError(e.Token.Pos, "cannot update a value of %s: a %s wraps one value and has no fields to replace", t.Name, c.term("collar"))
 	default:
 		if !types.IsAny(t) {

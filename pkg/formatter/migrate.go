@@ -104,7 +104,7 @@ func (m *migration) survey(prog *ast.Program) {
 			}
 		case *ast.BreedStmt:
 			m.bound[n.Name] = true
-		case *ast.CollarStmt:
+		case *ast.NewTypeStmt:
 			m.bound[n.Name] = true
 		case *ast.FetchStmt:
 			if n.Alias != "" {
