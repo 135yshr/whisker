@@ -235,19 +235,19 @@ func record(name string, passed bool, msg string) {
 // as a failure.
 func Example(args ...rt.Value) rt.Value {
 	if len(args) < 3 {
-		return rt.Defect("%s", "error: catwalk expects 3 arguments (name, fn, expected)")
+		return rt.Defect("%s", "error: example expects 3 arguments (name, fn, expected)")
 	}
 	name, ok := args[0].(*rt.String)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("error: catwalk expects a String name, got %s", args[0].Type()))
+		return rt.Defect("%s", fmt.Sprintf("error: example expects a String name, got %s", args[0].Type()))
 	}
 	fn, ok := args[1].(*rt.Func)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("error: catwalk expects a Func, got %s", args[1].Type()))
+		return rt.Defect("%s", fmt.Sprintf("error: example expects a Func, got %s", args[1].Type()))
 	}
 	expected, ok := args[2].(*rt.String)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("error: catwalk expects a String expected, got %s", args[2].Type()))
+		return rt.Defect("%s", fmt.Sprintf("error: example expects a String expected, got %s", args[2].Type()))
 	}
 
 	// Capture stdout using os.Pipe.

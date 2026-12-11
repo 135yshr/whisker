@@ -16,12 +16,12 @@ func extractExamples(src string) codegen.ExampleOutput {
 
 func TestExtractExampleSingleLine(t *testing.T) {
 	co := extractExamples(`fn exampleHello() {
-  print("Hello, Nyantyu!")
+  print("Hello, Tama!")
   // Output:
-  // Hello, Nyantyu!
+  // Hello, Tama!
 }`)
 
-	want := "Hello, Nyantyu!\n"
+	want := "Hello, Tama!\n"
 	if got, ok := co["exampleHello"]; !ok {
 		t.Fatal("exampleHello not found")
 	} else if got != want {

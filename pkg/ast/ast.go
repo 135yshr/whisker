@@ -595,9 +595,9 @@ type FetchStmt struct {
 	Path string
 	// Alias is the import alias (empty if no alias specified).
 	Alias string
-	// Go marks an import written as `nab go "path"`, naming a Go package by
-	// its import path rather than one of Meow's own. Such a package is reached
-	// through the bridge: what it hands back that Meow has a shape for is read,
+	// Go marks an import written as `import go "path"`, naming a Go package by
+	// its import path rather than one of Whisker's own. Such a package is reached
+	// through the bridge: what it hands back that Whisker has a shape for is read,
 	// and what it does not is held.
 	Go bool
 	// Version pins the Go module, when the program said which one. Empty
@@ -687,10 +687,9 @@ func isWritableName(s string) bool {
 	return dialect.Whisker.Lookup(s) == token.IDENT
 }
 
-// VarStmt represents a variable declaration (nyan x = ... or nyan x int = ...).
+// VarStmt represents a binding (x := ... or x Int := ...).
 type VarStmt struct {
-	// Token is the nyan keyword token, or the name where the dialect binds
-	// with `:=` or without a keyword.
+	// Token is the name being bound.
 	Token token.Token
 	// Name is the variable name.
 	Name string
@@ -698,11 +697,9 @@ type VarStmt struct {
 	TypeAnn TypeExpr
 	// Value is the initial value expression.
 	Value Expr
-	// Implicit is true when the statement was written without the nyan
-	// keyword (x = 42). In meow that form declares a variable just as nyan does;
-	// it is tracked so that an attempt to use it as a reassignment can be
-	// reported. In Whisker, where a binding is `:=`, it is a name that is
-	// already bound being assigned, which the checker refuses.
+	// Implicit is true when the statement was written with `=` (x = 42)
+	// rather than `:=`: a name that is already bound being assigned, which the
+	// checker refuses.
 	Implicit bool
 }
 
@@ -712,10 +709,9 @@ func (n *VarStmt) stmtTag()            {}
 
 // DestructStmt represents a binding that takes a tuple apart:
 // `(oks, errs) := partition(xs)`. The pattern is irrefutable: names, _ and nested tuples only; the
-// parser refuses anything else and points to peek.
+// parser refuses anything else and points to match.
 type DestructStmt struct {
-	// Token is the nyan keyword token, or the opening parenthesis where the
-	// dialect binds with `:=`.
+	// Token is the opening parenthesis.
 	Token token.Token
 	// Pattern is the tuple pattern the value is taken apart by.
 	Pattern *TuplePattern
@@ -729,7 +725,7 @@ func (n *DestructStmt) stmtTag()            {}
 
 // FuncStmt represents a function definition (fn f(x) { ... } or fn f(x Int) Int { ... }).
 type FuncStmt struct {
-	// Token is the meow keyword token.
+	// Token is the fn keyword token.
 	Token token.Token
 	// Name is the function name.
 	Name string

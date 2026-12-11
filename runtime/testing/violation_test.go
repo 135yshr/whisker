@@ -42,7 +42,7 @@ func TestAssertViolatesFailsWhenTheFunctionRunsToTheEnd(t *testing.T) {
 func TestAssertViolatesFailsOnAnOrdinaryError(t *testing.T) {
 	setup(t)
 	for name, fn := range map[string]*rt.Func{
-		"a returned furball": rt.NewFunc("e", func(...rt.Value) rt.Value { return &rt.Failure{Message: "error: boom"} }),
+		"a returned failure": rt.NewFunc("e", func(...rt.Value) rt.Value { return &rt.Failure{Message: "error: boom"} }),
 	} {
 		v := failing(func() rt.Value { return rttesting.AssertViolates(fn) })
 		f, ok := v.(*rt.Failure)

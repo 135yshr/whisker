@@ -8,7 +8,7 @@ import (
 )
 
 // Runner executes mutation tests by running a pre-built binary with different
-// MEOW_MUTANT environment variable values.
+// WHISKER_MUTANT environment variable values.
 type Runner struct {
 	BinaryPath  string
 	TestTimeout time.Duration
@@ -40,11 +40,11 @@ func (r *Runner) RunAll(mutants []Mutant) []RunResult {
 	return results
 }
 
-// runOne runs the test binary with MEOW_MUTANT set to the given mutant ID.
+// runOne runs the test binary with WHISKER_MUTANT set to the given mutant ID.
 // Returns true if the mutant was killed (test failed).
 func (r *Runner) runOne(id MutantID) bool {
 	cmd := exec.Command(r.BinaryPath)
-	cmd.Env = append(append(os.Environ(), r.Env...), fmt.Sprintf("MEOW_MUTANT=%d", id))
+	cmd.Env = append(append(os.Environ(), r.Env...), fmt.Sprintf("WHISKER_MUTANT=%d", id))
 	cmd.Stdout = nil
 	cmd.Stderr = nil
 

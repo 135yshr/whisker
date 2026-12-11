@@ -4,7 +4,7 @@ import "reflect"
 
 // A number read out of a Go named type keeps the type through the operators
 // (#324). time.second * 90 is a time.Duration, as it is in Go, and so a method
-// of the type can still be called on it. Meow has no untyped constants, so a
+// of the type can still be called on it. Whisker has no untyped constants, so a
 // plain number takes the place one has in Go: it adopts the type of the other
 // operand.
 //

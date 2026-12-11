@@ -367,7 +367,7 @@ func checkedWithGoPackages(t *testing.T, got []*checker.Checker, src gopkg.Sourc
 const goProg = "import go \"time\"\nprint(time.now())\n"
 const goProgFuzz = "import go \"time\"\nfn fuzzA(x Int) {\n  assertEq(x, x)\n}\n"
 
-// Every way of compiling a program with `nab go` gives the checker the Go
+// Every way of compiling a program with `import go` gives the checker the Go
 // packages, read through the build directory where there is one.
 func TestEveryEntryPointGivesTheCheckerGoPackages(t *testing.T) {
 	t.Run("CompileToGo", func(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Value is the core interface for all Meow values.
+// Value is the core interface for all Whisker values.
 type Value interface {
 	Type() string
 	String() string
@@ -19,11 +19,11 @@ type Value interface {
 //
 // What the bridge reads, it also keeps. A record read into a basket, a
 // time.Time read as its text, a time.Duration read as a count of nanoseconds:
-// the reading is what gives each of them a shape a Meow program can use, and
+// the reading is what gives each of them a shape a Whisker program can use, and
 // the keeping is what leaves them still callable, and still passable as
 // themselves.
 //
-// Without it the rule runs backwards, and the more of a type Meow can read the
+// Without it the rule runs backwards, and the more of a type Whisker can read the
 // less of it is reachable: a url.URL could be read field by field but never
 // asked for its .string(), while a *strings.Replacer, having nothing to read at
 // all, could be called on freely.
@@ -127,8 +127,8 @@ type Func struct {
 
 // NewFunc creates a new Func value with the given name and implementation.
 // The function is variadic (Arity -1) and will not be auto-curried.
-// Passing a nil fn is a programmer error (not a runtime Meow error),
-// so it still panics — this is internal API contract, not Meow-level semantics.
+// Passing a nil fn is a programmer error (not a runtime Whisker error),
+// so it still panics — this is internal API contract, not Whisker-level semantics.
 func NewFunc(name string, fn func(args ...Value) Value) *Func {
 	if fn == nil {
 		panic("rt: NewFunc called with nil fn (internal contract violation)")
@@ -238,14 +238,14 @@ type Struct struct {
 	TypeName   string
 	FieldNames []string
 	Fields     map[string]Value
-	// Sum names the sum kitty this value is a variant of, and is empty for a
-	// struct kitty or a collar. TypeName is then the variant's own name.
+	// Sum names the sum type this value is a variant of, and is empty for a
+	// struct or a newtype. TypeName is then the variant's own name.
 	Sum string
 }
 
-// isWrapper reports whether k is a collar: a one-field wrapper whose field is
+// isWrapper reports whether k is a newtype: a one-field wrapper whose field is
 // named "value" (that is how generated code and the interpreter build one). A
-// variant of a sum kitty is never one, whatever its field is called.
+// variant of a sum type is never one, whatever its field is called.
 func (k *Struct) isWrapper() bool {
 	return k.Sum == "" && len(k.FieldNames) == 1 && k.FieldNames[0] == "value"
 }
@@ -264,7 +264,7 @@ func NewStruct(typeName string, fieldNames []string, args ...Value) Value {
 	return &Struct{TypeName: typeName, FieldNames: fieldNames, Fields: fields}
 }
 
-// NewVariant creates a value of one variant of a sum kitty. Like NewStruct it
+// NewVariant creates a value of one variant of a sum type. Like NewStruct it
 // answers with a Failure when the argument count is wrong or an argument is
 // itself a Failure.
 func NewVariant(sum, variant string, fieldNames []string, args ...Value) Value {
@@ -277,7 +277,7 @@ func NewVariant(sum, variant string, fieldNames []string, args ...Value) Value {
 
 // UpdateStruct is the non-destructive update { base | name: value, ... }: a copy
 // of base with the named fields replaced. base is left as it was. A field the
-// value does not have is a defect, as is a base that is not a kitty. A failure
+// value does not have is a defect, as is a base that is not a struct. A failure
 // as the base is handed on, as a member read does.
 func UpdateStruct(base Value, names []string, vals ...Value) Value {
 	if f, failed := base.(*Failure); failed {
@@ -326,9 +326,8 @@ func (k *Struct) Type() string   { return displayName(k.TypeName) }
 func (k *Struct) IsTruthy() bool { return true }
 func (k *Struct) String() string {
 	if k.Sum != "" {
-		// A variant reads the way it is written: Some(3), None, and in meow
-		// caught(3), missed. The predeclared ones are spelled in the program's
-		// dialect.
+		// A variant reads the way it is written: Some(3), None. The predeclared
+		// ones are spelled in the program's dialect.
 		name := displayName(k.TypeName)
 		if len(k.FieldNames) == 0 {
 			return name

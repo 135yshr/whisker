@@ -7,7 +7,7 @@ import (
 	"github.com/135yshr/whisker/pkg/token"
 )
 
-// checkGoImportShadowing refuses a parameter named like a `nab go` package.
+// checkGoImportShadowing refuses a parameter named like a `import go` package.
 //
 // A selector on such a name is a call into the package wherever it is written,
 // since nothing here tracks what a name is bound to in a given body. A
@@ -40,7 +40,7 @@ func (g *Generator) checkGoImportShadowing(prog *ast.Program) error {
 	return found
 }
 
-// goImportPaths names the program's `nab go` packages, by the name each is
+// goImportPaths names the program's `import go` packages, by the name each is
 // called, with the path each is imported from.
 func (g *Generator) goImportPaths(prog *ast.Program) map[string]string {
 	out := make(map[string]string)

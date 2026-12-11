@@ -10,9 +10,9 @@
 // at run time by the variant's name, which is all the prelude needs too.
 //
 // The built-in types live under internal names, the shared word with "__" in
-// front (__Option, __Some, ...), which no program can declare: the parsers give
-// the reserved words of meow (hunt, caught, ...) and the names Whisker's
-// program has not declared itself these names, so a program may declare a type
+// front (__Option, __Some, ...), which no program can declare: the parser gives
+// the names Option, Some, ... that the program has not declared itself these
+// names, so a program may declare a type
 // or a variant called Option, Some or Result of its own, and the built-in one
 // is untouched. Messages and printed values say the shared word again (see
 // Shared), and a dialect says its own.

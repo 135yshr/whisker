@@ -1,10 +1,10 @@
-// Package rt provides the runtime support for compiled Meow programs.
+// Package rt provides the runtime support for compiled Whisker programs.
 // It defines the dynamic [Value] interface and concrete types used for all
 // values at runtime, along with built-in functions and operators.
 //
 // # Value Types
 //
-// Every Meow value implements the [Value] interface:
+// Every Whisker value implements the [Value] interface:
 //
 //   - [Int]       integer (int64)
 //   - [Float]     floating-point (float64)

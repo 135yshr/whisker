@@ -1,4 +1,4 @@
-// Package ast defines the abstract syntax tree nodes for the Meow language.
+// Package ast defines the abstract syntax tree nodes for the Whisker language.
 // It contains expression, statement, and pattern node types produced by the
 // parser.
 //
@@ -33,8 +33,8 @@
 //
 // # Statements
 //
-//   - [VarStmt]     variable declaration (nyan x = ... or x = ...)
-//   - [DestructStmt] tuple-taking binding (nyan (a, b) = ...)
+//   - [VarStmt]     binding (x := ...)
+//   - [DestructStmt] tuple-taking binding ((a, b) := ...)
 //   - [FuncStmt]    function definition (fn f(x) { ... })
 //   - [ReturnStmt]  return statement (the value a path ends in)
 //   - [IfStmt]      conditional (sniff / scratch)

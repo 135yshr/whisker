@@ -7,8 +7,8 @@ import (
 
 // Match finds the exported name a program meant by written.
 //
-// The spelling a program uses is Go's with the first letter lowered and, in
-// meow, the underscores added: time.rfc3339 and json.html_escape both mean
+// The spelling a program uses is Go's with the first letter lowered (an older
+// spelling added underscores): time.rfc3339 and json.html_escape both mean
 // names Go capitalises differently. Match tries, in order:
 //
 //  1. the name the older rule made (first letter up, underscores dropped), so
@@ -36,7 +36,7 @@ func Match(written string, names []string) (pick string, candidates []string) {
 	return "", found
 }
 
-// Spell is the name Go would write for a name spelled the meow way: the first
+// Spell is the name Go would write for a name spelled in snake_case: the first
 // letter up, and the letter after each underscore up with the underscore
 // dropped. A name starting with a capital is already Go's own and is kept.
 func Spell(member string) string {

@@ -8,10 +8,12 @@ type TypeExpr interface {
 	typeExprTag()
 }
 
-// BasicType represents a type keyword (int, float, string, bool, furball, list).
+// BasicType represents a predeclared type name (Int, Float, String, Bool, List,
+// Dict, ...), held under the AST's internal name for it (see basicTypes in
+// pkg/whisker).
 type BasicType struct {
 	Token token.Token
-	Name  string // "int", "float", "string", "bool", "furball", "litter"
+	Name  string // "int", "uint", "float", "string", "bool", "unit", "litter", "basket"
 	// Args are the type arguments written in brackets after the name: only
 	// litter and basket take them, `litter[int]`. Empty for a bare name.
 	Args []TypeExpr
@@ -60,7 +62,7 @@ func (n *FuncTypeExpr) nodeTag()            {}
 func (n *FuncTypeExpr) typeExprTag()        {}
 
 // TupleTypeExpr represents a tuple type: two or more types in parentheses,
-// (int, string) in meow and (Int, String) in Whisker. There is no tuple type
+// (Int, String). There is no tuple type
 // of one or of none; unit is the type of none.
 type TupleTypeExpr struct {
 	// Token is the opening parenthesis token.
@@ -82,7 +84,7 @@ type Param struct {
 }
 
 // TypeParam is one type parameter of a generic declaration: the `T` in
-// `meow id[T](x T) T`, or `T ordered` with a constraint.
+// `fn id[T](x T) T`, or `T ordered` with a constraint.
 type TypeParam struct {
 	Name string
 	// Constraint is "comparable", "ordered", or "" for none. Both words are

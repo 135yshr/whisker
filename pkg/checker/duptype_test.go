@@ -7,10 +7,10 @@ import (
 
 func TestDuplicateTypeDeclarations(t *testing.T) {
 	for name, src := range map[string]string{
-		"struct": "type A struct { x Int }\ntype A struct { x Int }\n",
-		"breed":  "type N = Int\ntype N = String\n",
-		"collar": "type C Int\ntype C Int\n",
-		"mixed":  "type A struct { x Int }\ntype A = Int\n",
+		"struct":  "type A struct { x Int }\ntype A struct { x Int }\n",
+		"alias":   "type N = Int\ntype N = String\n",
+		"newtype": "type C Int\ntype C Int\n",
+		"mixed":   "type A struct { x Int }\ntype A = Int\n",
 	} {
 		_, errs := check(t, src)
 		if len(errs) == 0 || !strings.Contains(errs[0].Error(), "Type A is already declared") && !strings.Contains(errs[0].Error(), "already declared") {

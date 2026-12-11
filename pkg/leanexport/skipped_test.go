@@ -84,7 +84,7 @@ func TestAnUnsupportedCallIsNamedAsWritten(t *testing.T) {
 			r := export(t, src, leanexport.Options{})
 			got := strings.Join(lines(r), "\n")
 			if !strings.Contains(got, "it calls ") || strings.Contains(got, "lick") {
-				t.Errorf("skipped %q: want the call named as written, never a Meow name", got)
+				t.Errorf("skipped %q: want the call named as written, never the name it is shown under", got)
 			}
 		})
 	}

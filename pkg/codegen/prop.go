@@ -133,7 +133,8 @@ func bodyNames(stmts []ast.Stmt, into map[string]bool) {
 	}
 }
 
-// term is Whisker's word for what meow calls word.
+// term is Whisker's word for one of the internal words (see the dialect's
+// terms).
 func (g *Generator) term(word string) string {
 	return dialect.Whisker.Term(word)
 }

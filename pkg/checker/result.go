@@ -30,7 +30,7 @@ func (c *Checker) inferValue(e ast.Expr) types.Type {
 // block, every expression statement but its last is run for what it does, so
 // it must have no value (unit); one that has a value is a mistake or a
 // failure dropped on the floor, and is refused. A value of unknown type is not:
-// nothing says it is one. Writing `_ := e` (in meow, `nyan _ = e`) discards a
+// nothing says it is one. Writing `_ := e` discards a
 // value on purpose.
 func (c *Checker) rejectUnused(e ast.Expr, t types.Type) {
 	if t == nil || types.IsAny(t) || isUnit(t) {

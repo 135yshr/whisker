@@ -57,7 +57,7 @@ func TupleElem(v Value, i int) Value {
 	return t.Elems[i]
 }
 
-// TupleOf is the value a binding such as `nyan (a, b) = f()` takes apart: v
+// TupleOf is the value a binding such as `(a, b) := f()` takes apart: v
 // itself when it is a tuple of n elements, and a defect when it is not, which
 // the checker rules out wherever it knows the type.
 func TupleOf(v Value, n int) Value {

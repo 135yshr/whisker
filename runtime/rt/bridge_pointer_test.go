@@ -46,14 +46,14 @@ func TestDerefReadsThePointeeAgainEachTime(t *testing.T) {
 }
 
 func TestDerefOfAPointerToEachPlainKind(t *testing.T) {
-	u, f, s, b := uint64(5), 1.5, "nyan", true
+	u, f, s, b := uint64(5), 1.5, "tama", true
 	rows := []struct {
 		name, typ, want string
 		fn              any
 	}{
 		{"uint", "UInt", "5", func() *uint64 { return &u }},
 		{"float", "Float", "1.5", func() *float64 { return &f }},
-		{"string", "String", "nyan", func() *string { return &s }},
+		{"string", "String", "tama", func() *string { return &s }},
 		{"bool", "Bool", "true", func() *bool { return &b }},
 	}
 	for _, r := range rows {

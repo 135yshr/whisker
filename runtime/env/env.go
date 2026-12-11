@@ -1,4 +1,4 @@
-// Package env exposes the process environment to Meow programs.
+// Package env exposes the process environment to Whisker programs.
 //
 // It exists so that values which should not be written down — tokens,
 // passwords, endpoints that differ per deployment — can reach a program without

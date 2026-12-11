@@ -239,7 +239,7 @@ func (p *Parser) parseLambdaItem() lambdaItem {
 }
 
 // parseLambda reads `fn(params) { body }`. A body of one expression is that
-// expression, as meow's paw is. Without a body it is a function type,
+// expression's value. Without a body it is a function type,
 // `fn(Int) Int`, which only a binding's type can use.
 func (p *Parser) parseLambda() ast.Expr {
 	tok := p.advance() // fn

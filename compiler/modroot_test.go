@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// writeWhiskerModule lays out a directory that looks like the meow source tree.
+// writeWhiskerModule lays out a directory that looks like the whisker source tree.
 func writeWhiskerModule(t *testing.T, dir, modulePath string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, "runtime", "rt"), 0o755); err != nil {
@@ -20,11 +20,11 @@ func writeWhiskerModule(t *testing.T, dir, modulePath string) {
 }
 
 func TestIsWhiskerModuleRoot(t *testing.T) {
-	t.Run("meow source tree", func(t *testing.T) {
+	t.Run("whisker source tree", func(t *testing.T) {
 		dir := t.TempDir()
 		writeWhiskerModule(t, dir, whiskerModulePath)
 		if !isWhiskerModuleRoot(dir) {
-			t.Error("expected the meow source tree to be recognized")
+			t.Error("expected the whisker source tree to be recognized")
 		}
 	})
 
@@ -40,7 +40,7 @@ func TestIsWhiskerModuleRoot(t *testing.T) {
 
 	// The module path alone is not enough — a checkout without runtime/rt
 	// cannot satisfy the generated import either.
-	t.Run("meow module path without runtime", func(t *testing.T) {
+	t.Run("whisker module path without runtime", func(t *testing.T) {
 		dir := t.TempDir()
 		content := "module " + whiskerModulePath + "\n\ngo 1.26.0\n"
 		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(content), 0o644); err != nil {
@@ -106,11 +106,11 @@ func TestModulePath(t *testing.T) {
 }
 
 func TestBuildModContentInsideSourceTree(t *testing.T) {
-	got, err := buildModContent("1.26", "/src/meow")
+	got, err := buildModContent("1.26", "/src/whisker")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, `replace `+whiskerModulePath+` => "/src/meow"`) {
+	if !strings.Contains(got, `replace `+whiskerModulePath+` => "/src/whisker"`) {
 		t.Errorf("expected a replace directive, got:\n%s", got)
 	}
 }
@@ -118,11 +118,11 @@ func TestBuildModContentInsideSourceTree(t *testing.T) {
 // go.mod tokenises on whitespace, so a checkout under a path containing a space
 // must still produce a parseable file.
 func TestBuildModContentQuotesModuleRoot(t *testing.T) {
-	got, err := buildModContent("1.26", "/src/my meow")
+	got, err := buildModContent("1.26", "/src/my whisker")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, `=> "/src/my meow"`) {
+	if !strings.Contains(got, `=> "/src/my whisker"`) {
 		t.Errorf("expected the module root to be quoted, got:\n%s", got)
 	}
 }
@@ -149,7 +149,7 @@ func TestBuildModContentOmitsUnknownVersion(t *testing.T) {
 	}
 }
 
-// Outside the meow source tree there is nothing to replace with, so the
+// Outside the whisker source tree there is nothing to replace with, so the
 // published module is pinned by version instead. This is what lets a .wsk file
 // anywhere on disk compile.
 func TestBuildModContentOutsideSourceTree(t *testing.T) {

@@ -457,9 +457,9 @@ func isBinaryOp(t token.TokenType) bool {
 // opensADict reports whether a brace following prev opens a dict literal
 // rather than a block.
 //
-// A block's brace closes a header — `meow f() {`, `sniff (c) {`, `kitty Cat {`
-// — so it follows a `)`, a name or a type. A basket's brace stands where a
-// value does: after `=`, an open bracket, a comma, a colon, a `bring`, an
+// A block's brace closes a header — `fn f() {`, `if c {`, `type Cat struct {`
+// — so it follows a `)`, a name or a type. A dict's brace stands where a
+// value does: after `=`, an open bracket, a comma, a colon, a `return`, an
 // operator. Treated alike, `{"body": "hi"}` was broken open across three lines
 // as though it were a body, and `{}` across two.
 func opensADict(prev token.TokenType) bool {
@@ -550,13 +550,13 @@ func needsSpaceBefore(toks []token.Token, idx int, prev token.TokenType) bool {
 		}
 		return !opensADict(previousNonTriviaType(toks, brace-1))
 	}
-	// LPAREN: part of an opening rather than a call — `sniff (c)` — or the
-	// start of an expression after `bring`, which is never called. Pulled tight
-	// against bring, `bring (make()).name` read as a call of bring whose result
-	// had a member taken.
+	// LPAREN: part of an opening rather than a call — `if (c)` — or the
+	// start of an expression after `return`, which is never called. Pulled tight
+	// against return, `return (make()).name` read as a call of return whose
+	// result had a member taken.
 	if cur == token.LPAREN {
-		// A tuple opens where an expression does, after a binding's `nyan` or
-		// Whisker's `match`; peek( is written tight, as a call is.
+		// A tuple opens where an expression does, after `let` or `match`; a
+		// call's ( is written tight.
 		return isBlockKeyword(prev) || prev == token.RETURN || prev == token.LET ||
 			(prev == token.MATCH && precededBy(toks, idx, "match"))
 	}
@@ -592,8 +592,8 @@ func precededBy(toks []token.Token, idx int, word string) bool {
 }
 
 // isClauseWord reports whether a token is the word that opens a contract
-// clause: meow's beg and vow are tokens of their own, Whisker's requires and
-// ensures are ordinary names that mean this only in a signature.
+// clause: requires and ensures are ordinary names that mean this only in a
+// signature.
 func isClauseWord(t token.Token) bool {
 	switch t.Type {
 	case token.REQUIRES, token.ENSURES:
@@ -627,7 +627,7 @@ func startsAClause(toks []token.Token, k int) bool {
 
 // contractLayout finds, in each function signature that has contract
 // clauses, the clause keywords and the brace that opens the body. The header
-// runs from `fn`/`meow` and the name to the first brace outside parentheses.
+// runs from `fn`/`fn` and the name to the first brace outside parentheses.
 // A function with no clause is not touched, so a name that happens to be
 // requires or ensures elsewhere is not mistaken for one.
 func contractLayout(toks []token.Token) (clauses, braces map[int]bool) {

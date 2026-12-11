@@ -12,7 +12,7 @@ import (
 	"github.com/135yshr/whisker/pkg/token"
 )
 
-// FormatWithGoFields is `meow fmt` for a source that may reach Go: the source
+// FormatWithGoFields is `whisker fmt` for a source that may reach Go: the source
 // is laid out and migrated to the current forms first, since the parser reads
 // only those, then the Go struct fields written as indexes become dots, and the
 // result is laid out once more. A second run changes nothing.
@@ -23,11 +23,11 @@ func FormatWithGoFields(source, filename string) string {
 
 // RewriteGoFieldIndexes writes `v["host"]` as `v.host` wherever v is a value of
 // a Go struct type, which is what the checker asks for (see
-// checker.TypeInfo.GoFieldIndexes). It is for `meow fmt`: it answers source
+// checker.TypeInfo.GoFieldIndexes). It is for `whisker fmt`: it answers source
 // text with only those brackets replaced, which the formatter then lays out as
 // it does any source.
 //
-// The Go types are read from the program's `nab go` imports, so a program with
+// The Go types are read from the program's `import go` imports, so a program with
 // none is answered as it came, without starting the Go toolchain. Nothing else
 // about the program has to be right: the checker is run for what it learned
 // before its errors, and its errors are dropped. When the types cannot be read

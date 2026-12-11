@@ -79,7 +79,7 @@ func (g *goPackages) Member(path, written string) (types.GoMember, error) {
 // untypedUIntConst says whether c is an untyped integer constant too big for
 // an Int but still a UInt: past the largest int64, up to the largest uint64.
 // A typed constant keeps the type Go gave it, and one past uint64 is left an
-// Int, which the build then refuses in meow's words.
+// Int, which the build then refuses in Whisker's words.
 func untypedUIntConst(c *gotypes.Const) bool {
 	b, ok := c.Type().(*gotypes.Basic)
 	if !ok || b.Kind() != gotypes.UntypedInt {

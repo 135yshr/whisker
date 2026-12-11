@@ -10,14 +10,14 @@ import (
 )
 
 // This file is the checker's half of calling Go: a function of a package
-// imported with `nab go` is checked against the signature Go gives it, and its
+// imported with `import go` is checked against the signature Go gives it, and its
 // result takes the type the bridge gives what the function returns. Where
 // nothing is known (no Go packages, a package that could not be read, a
 // generic function) the call is left as it always was, to be answered when the
 // program runs.
 
 // goMember finds what the member expression m names in a Go package imported
-// with `nab go`, when that can be known.
+// with `import go`, when that can be known.
 func (c *Checker) goMember(m *ast.MemberExpr) (types.GoMember, bool) {
 	id, ok := m.Object.(*ast.Ident)
 	if !ok || c.goPackages == nil || c.bound(id.Name) || !c.goImports[id.Name] {
@@ -192,8 +192,7 @@ func plural(n int, word string) string {
 // time.Duration(5): the number is converted to the type, as Go converts it
 // (#325). It says whether the call is one, and then what its type is.
 //
-// The type is written the way Go spells it, so that meow and Whisker write it
-// alike and a capital means a type, as it does everywhere else. A member of a
+// The type is written the way Go spells it, so that a capital means a type, as it does everywhere else. A member of a
 // package that is a type but is written the way a function would be
 // (time.duration) is refused, with the spelling to write.
 //

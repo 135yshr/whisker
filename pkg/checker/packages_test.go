@@ -13,9 +13,9 @@ func fetch(path string, isGo bool) *ast.FetchStmt {
 	return &ast.FetchStmt{Token: token.Token{Pos: token.Position{Line: 1, Column: 1}}, Path: path, Go: isGo}
 }
 
-// Whisker reaches Go's packages directly and has none of meow's own: importing
-// one is refused with what to write instead.
-func TestWhiskerHasNoneOfMeowsPackages(t *testing.T) {
+// Whisker reaches Go's packages directly and has no packages of its own:
+// importing one by a bare name is refused with what to write instead.
+func TestWhiskerHasNoPackagesOfItsOwn(t *testing.T) {
 	for path, want := range map[string]string{
 		"file":    `use import go "os"`,
 		"http":    `use import go "net/http"`,

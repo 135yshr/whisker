@@ -44,7 +44,7 @@ fn f(n Int) Result[Int, String] {
 }
 `
 
-func TestTheExampleOfTheIssueChecksInMeowAndWhisker(t *testing.T) {
+func TestTheExampleOfTheIssueChecks(t *testing.T) {
 	info, errs := check(t, tryIssue)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)

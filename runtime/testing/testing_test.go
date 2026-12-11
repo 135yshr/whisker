@@ -189,13 +189,13 @@ func TestRunCatchesAPanic(t *testing.T) {
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
 		panic("error: something broke")
 	})
-	result := rttesting.Run(rt.NewString("test_hiss"), fn)
+	result := rttesting.Run(rt.NewString("test_failing"), fn)
 	b, ok := result.(*rt.Bool)
 	if !ok || b.Val {
 		t.Errorf("expected false, got %v", result)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "FAIL: test_hiss") {
+	if !strings.Contains(out, "FAIL: test_failing") {
 		t.Errorf("expected FAIL output, got: %s", out)
 	}
 	if !strings.Contains(out, "error:") {
@@ -272,19 +272,19 @@ func TestRunBadArgs(t *testing.T) {
 func TestExamplePass(t *testing.T) {
 	buf, _ := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
-		fmt.Print("Hello, Nyantyu!\n")
+		fmt.Print("Hello, Tama!\n")
 		return rt.NewUnit()
 	})
 	result := rttesting.Example(
-		rt.NewString("catwalk_hello"),
+		rt.NewString("exampleHello"),
 		fn,
-		rt.NewString("Hello, Nyantyu!\n"),
+		rt.NewString("Hello, Tama!\n"),
 	)
 	b, ok := result.(*rt.Bool)
 	if !ok || !b.Val {
 		t.Errorf("expected true, got %v", result)
 	}
-	if !strings.Contains(buf.String(), "PASS: catwalk_hello") {
+	if !strings.Contains(buf.String(), "PASS: exampleHello") {
 		t.Errorf("expected PASS output, got: %s", buf.String())
 	}
 }
@@ -296,7 +296,7 @@ func TestExampleFail(t *testing.T) {
 		return rt.NewUnit()
 	})
 	result := rttesting.Example(
-		rt.NewString("catwalk_mismatch"),
+		rt.NewString("exampleMismatch"),
 		fn,
 		rt.NewString("expected output\n"),
 	)
@@ -305,7 +305,7 @@ func TestExampleFail(t *testing.T) {
 		t.Errorf("expected false, got %v", result)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "FAIL: catwalk_mismatch") {
+	if !strings.Contains(out, "FAIL: exampleMismatch") {
 		t.Errorf("expected FAIL output, got: %s", out)
 	}
 	if !strings.Contains(out, "output mismatch") {
@@ -319,7 +319,7 @@ func TestExamplePanic(t *testing.T) {
 		panic("error: something broke")
 	})
 	result := rttesting.Example(
-		rt.NewString("catwalk_panic"),
+		rt.NewString("examplePanic"),
 		fn,
 		rt.NewString("anything\n"),
 	)
@@ -328,7 +328,7 @@ func TestExamplePanic(t *testing.T) {
 		t.Errorf("expected false, got %v", result)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "FAIL: catwalk_panic") {
+	if !strings.Contains(out, "FAIL: examplePanic") {
 		t.Errorf("expected FAIL output, got: %s", out)
 	}
 }

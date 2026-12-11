@@ -97,7 +97,7 @@ func TestPredeclaredNamesCanBeBoundAgain(t *testing.T) {
 		"true := 5\nprint(true)\n":                                "5\n",
 		"effect fn show(nil Int) { print(nil) }\nshow(3)\n":       "3\n",
 		"print := fn(x) { x }\ny := print(2)\n":                   "",
-		"nyan := \"cat\"\nprint(nyan)\n":                          "cat\n",
+		"tama := \"cat\"\nprint(tama)\n":                          "cat\n",
 		"xs := [1, 2, 3]\nxs |> map(fn(x) { x * 10 }) |> print\n": "[10, 20, 30]\n",
 	} {
 		if got := interpret(t, src); got != want {
@@ -153,9 +153,10 @@ func TestABodyThatEndsInABindingStillNeedsReturn(t *testing.T) {
 }
 
 // TestWhiskerErrorsSpeakWhisker: a Whisker program's compile errors name
-// Whisker's words and types, not meow's. The voice — "error: …" — stays.
+// Whisker's words and types, never the retired ones the checker's
+// internal vocabulary came from. The voice — "error: …" — stays.
 func TestWhiskerErrorsSpeakWhisker(t *testing.T) {
-	meowWords := regexp.MustCompile(`\b(nyan|bring|sniff|scratch|purr|bolt|slink|peek|nab|paw|kitty|pose|trill|breed|collar|groom|litter|basket|furball|catnap|tag)\b`)
+	retiredWords := regexp.MustCompile(`\b(nyan|bring|sniff|scratch|purr|bolt|slink|peek|nab|paw|kitty|pose|trill|breed|collar|groom|litter|basket|furball|catnap|tag)\b`)
 	for src, want := range map[string]string{
 		"d := {\"a\": 1}\nn Int := d\n":       "assigned Dict[Dynamic]",
 		"f := fn(x Int) { x }\nn Int := f\n":  "assigned fn(Int) Int",
@@ -177,15 +178,15 @@ func TestWhiskerErrorsSpeakWhisker(t *testing.T) {
 		if !strings.Contains(all, want) {
 			t.Errorf("%q: errors\n%s\nwant one containing %q", src, all, want)
 		}
-		if w := meowWords.FindString(all); w != "" {
-			t.Errorf("%q: errors\n%s\nuse meow's word %q", src, all, w)
+		if w := retiredWords.FindString(all); w != "" {
+			t.Errorf("%q: errors\n%s\nuse the retired word %q", src, all, w)
 		}
 	}
 }
 
 // TestAUserTypeKeepsItsNameInErrors: only the built-in types' spellings are
 // Whisker's; a type the program declared is named as it was declared, even
-// when its name is one of meow's words.
+// when its name is one of the words the checker's internal vocabulary uses.
 func TestAUserTypeKeepsItsNameInErrors(t *testing.T) {
 	for src, want := range map[string]string{
 		"type furball struct { n Int }\nx Int := furball(1)\n":                "assigned furball",
@@ -314,11 +315,11 @@ func TestWhiskerParserFixes(t *testing.T) {
 			t.Errorf("%q: errors %v, want one containing %q", src, errs, want)
 		}
 	}
-	prog, errs := whisker.Parse("import go \"example.com/nyan\"\n", "p.wsk")
+	prog, errs := whisker.Parse("import go \"example.com/tama\"\n", "p.wsk")
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	if name := prog.Stmts[0].(*ast.FetchStmt).Name(); name != "nyan" {
-		t.Errorf("a Go package at example.com/nyan is named %q, want nyan", name)
+	if name := prog.Stmts[0].(*ast.FetchStmt).Name(); name != "tama" {
+		t.Errorf("a Go package at example.com/tama is named %q, want tama", name)
 	}
 }

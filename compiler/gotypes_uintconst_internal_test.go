@@ -30,7 +30,7 @@ func TestGoConstantsThatFitUInt64ButNotInt64AreUInt(t *testing.T) {
 		"max_int":   "int",
 		"big":       "uint",
 		"max":       "uint",
-		"too_big":   "int", // fits neither: the build says so, in meow's words
+		"too_big":   "int", // fits neither: the build says so, in Whisker's words
 		"min_int":   "int",
 		"typed":     "uint",
 		"typed_int": "int",

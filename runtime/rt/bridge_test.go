@@ -28,7 +28,7 @@ func TestCallGoReadsWhatComesBack(t *testing.T) {
 		want string
 	}{
 		{"a number", func() int { return 7 }, nil, "7"},
-		{"text", func() string { return "nyan" }, nil, "nyan"},
+		{"text", func() string { return "tama" }, nil, "tama"},
 		{"nothing at all", func() {}, nil, "()"},
 		{"a list", func() []int { return []int{1, 2} }, nil, "[1, 2]"},
 		{
@@ -40,8 +40,8 @@ func TestCallGoReadsWhatComesBack(t *testing.T) {
 		{
 			"text and a number together",
 			strings.Repeat,
-			[]rt.Value{rt.NewString("nya"), rt.NewInt(2)},
-			"nyanya",
+			[]rt.Value{rt.NewString("ta"), rt.NewInt(2)},
+			"tata",
 		},
 	}
 	for _, tt := range tests {
@@ -52,7 +52,7 @@ func TestCallGoReadsWhatComesBack(t *testing.T) {
 		})
 	}
 
-	// A record comes back as a basket, under the names a Meow program writes.
+	// A record comes back as a basket, under the names a Whisker program writes.
 	t.Run("a record", func(t *testing.T) {
 		got := rt.CallGo("point", func() point {
 			return point{X: 1, Y: 2, Label: "a", UserId: "u", Hidden: "h", internal: 9}
@@ -97,7 +97,7 @@ func TestCallGoPassesOnWhatSucceeded(t *testing.T) {
 }
 
 // A function asking for a context is given one rather than being asked for it
-// in Meow, where there is nothing to pass.
+// in Whisker, where there is nothing to pass.
 func TestCallGoSuppliesAContext(t *testing.T) {
 	got := rt.CallGo("wait", func(ctx context.Context, n int) (int, error) {
 		if ctx == nil {
@@ -131,7 +131,7 @@ func TestCallGoCountsTheArguments(t *testing.T) {
 
 func TestCallGoSaysWhenAnArgumentIsTheWrongShape(t *testing.T) {
 	got := defectOf(t, func() rt.Value {
-		return rt.CallGo("twice", func(n int) int { return n }, rt.NewString("nyan"))
+		return rt.CallGo("twice", func(n int) int { return n }, rt.NewString("tama"))
 	})
 
 	f, failed := rt.AsFailure(got)
@@ -173,7 +173,7 @@ func TestCallGoMethodOnAHeldClient(t *testing.T) {
 
 	got := rt.CallGoMethod(context.Background(), client, "Describe",
 		rt.NewMap(map[string]rt.Value{
-			"name":   rt.NewString("nyan"),
+			"name":   rt.NewString("tama"),
 			"detail": rt.NewBool(true),
 		}))
 
@@ -181,7 +181,7 @@ func TestCallGoMethodOnAHeldClient(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %s (%s), want a basket", got.String(), got.Type())
 	}
-	if s := m.Items["arn"].String(); s != "arn:nyan@ap-northeast-1" {
+	if s := m.Items["arn"].String(); s != "arn:tama@ap-northeast-1" {
 		t.Errorf("arn is %q, want it built from both the argument and the client", s)
 	}
 	if s := m.Items["user_id"].String(); s != "AIDA" {
@@ -204,7 +204,7 @@ func TestCallGoMethodPassesOnAFailure(t *testing.T) {
 }
 
 // defectOf runs fn and answers with the message of the defect it ended in, as
-// a furball would carry it. A bridge call made wrongly is a defect.
+// a failure would carry it. A bridge call made wrongly is a defect.
 func defectOf(t *testing.T, fn func() rt.Value) rt.Value {
 	t.Helper()
 	var out rt.Value
@@ -238,7 +238,7 @@ func TestCallGoMethodSaysWhenThereIsNoSuchMethod(t *testing.T) {
 
 func TestCallGoMethodNeedsSomethingToCallOn(t *testing.T) {
 	got := defectOf(t, func() rt.Value {
-		return rt.CallGoMethod(context.Background(), rt.NewString("nyan"), "Describe")
+		return rt.CallGoMethod(context.Background(), rt.NewString("tama"), "Describe")
 	})
 
 	if _, failed := rt.AsFailure(got); !failed {
@@ -253,7 +253,7 @@ func TestCallGoRefusesAnUnknownField(t *testing.T) {
 
 	got := defectOf(t, func() rt.Value {
 		return rt.CallGoMethod(context.Background(), client, "Describe",
-			rt.NewMap(map[string]rt.Value{"nme": rt.NewString("nyan")}))
+			rt.NewMap(map[string]rt.Value{"nme": rt.NewString("tama")}))
 	})
 
 	f, failed := rt.AsFailure(got)
@@ -297,7 +297,7 @@ func TestAClientComesBackAsSomethingToCallOn(t *testing.T) {
 
 	got := rt.CallGoMethod(context.Background(), made, "Describe",
 		rt.NewMap(map[string]rt.Value{
-			"name":   rt.NewString("nyan"),
+			"name":   rt.NewString("tama"),
 			"detail": rt.NewBool(true),
 		}))
 
@@ -305,7 +305,7 @@ func TestAClientComesBackAsSomethingToCallOn(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %s (%s), want a basket", got.String(), got.Type())
 	}
-	if s := m.Items["arn"].String(); s != "arn:nyan@eu-west-1" {
+	if s := m.Items["arn"].String(); s != "arn:tama@eu-west-1" {
 		t.Errorf("arn is %q, want the client the constructor made to have been used", s)
 	}
 }
@@ -314,14 +314,14 @@ func TestAClientComesBackAsSomethingToCallOn(t *testing.T) {
 // them is the useful thing.
 func TestARecordStillComesBackAsADict(t *testing.T) {
 	got := rt.CallGo("describe", func() *probeOutput {
-		return &probeOutput{Arn: "arn:nyan", UserId: "AIDA"}
+		return &probeOutput{Arn: "arn:tama", UserId: "AIDA"}
 	})
 
 	m, ok := got.(*rt.Map)
 	if !ok {
 		t.Fatalf("got %s (%s), want a basket", got.String(), got.Type())
 	}
-	if m.Items["arn"].String() != "arn:nyan" {
+	if m.Items["arn"].String() != "arn:tama" {
 		t.Errorf("arn is %v, want it readable", m.Items["arn"])
 	}
 }
@@ -330,7 +330,7 @@ func TestARecordStillComesBackAsADict(t *testing.T) {
 // String it spells: that is what os.writeFile and os.readFile need.
 func TestBytesCrossBothWaysAsText(t *testing.T) {
 	t.Run("going in", func(t *testing.T) {
-		got := rt.CallGo("count", func(p []byte) int { return len(p) }, rt.NewString("nyan"))
+		got := rt.CallGo("count", func(p []byte) int { return len(p) }, rt.NewString("tama"))
 		if got.String() != "4" {
 			t.Errorf("got %q, want 4", got.String())
 		}
@@ -489,13 +489,13 @@ func TestCallMemberTellsApartWhatItLandsOn(t *testing.T) {
 		held := rt.NewOpaque("probe.Client", &probeClient{region: "ap-northeast-1"})
 
 		got := rt.CallMember(held, "describe",
-			rt.NewMap(map[string]rt.Value{"name": rt.NewString("nyan")}))
+			rt.NewMap(map[string]rt.Value{"name": rt.NewString("tama")}))
 
 		m, ok := okOf(t, got).(*rt.Map)
 		if !ok {
 			t.Fatalf("got %s (%s), want a basket", got.String(), got.Type())
 		}
-		if m.Items["arn"].String() != "arn:nyan" {
+		if m.Items["arn"].String() != "arn:tama" {
 			t.Errorf("arn is %v, want it built by the method", m.Items["arn"])
 		}
 	})
@@ -522,7 +522,7 @@ func TestFromGoReadsAPlainValue(t *testing.T) {
 		want string
 	}{
 		{"a number", 42, "42"},
-		{"text", "nyan", "nyan"},
+		{"text", "tama", "tama"},
 		{"nothing", nil, "()"},
 		{"a list", []string{"a", "b"}, "[a, b]"},
 	}
@@ -536,20 +536,20 @@ func TestFromGoReadsAPlainValue(t *testing.T) {
 }
 
 // A great many Go functions take an empty interface — Sprintf, Marshal — and
-// what goes in is the plain Go value behind the Meow one.
+// what goes in is the plain Go value behind the Whisker one.
 func TestAnEmptyInterfaceTakesThePlainValue(t *testing.T) {
 	t.Run("several of them", func(t *testing.T) {
 		got := rt.CallGo("sprintf", fmt.Sprintf,
-			rt.NewString("%s has %d"), rt.NewString("nyan"), rt.NewInt(4))
-		if got.String() != "nyan has 4" {
-			t.Errorf("got %q, want \"nyan has 4\"", got.String())
+			rt.NewString("%s has %d"), rt.NewString("tama"), rt.NewInt(4))
+		if got.String() != "tama has 4" {
+			t.Errorf("got %q, want \"tama has 4\"", got.String())
 		}
 	})
 
 	t.Run("a basket becomes a map", func(t *testing.T) {
 		got := rt.CallGo("marshal", json.Marshal,
-			rt.NewMap(map[string]rt.Value{"name": rt.NewString("nyan")}))
-		if s := rt.ToString(okOf(t, got)); s.String() != `{"name":"nyan"}` {
+			rt.NewMap(map[string]rt.Value{"name": rt.NewString("tama")}))
+		if s := rt.ToString(okOf(t, got)); s.String() != `{"name":"tama"}` {
 			t.Errorf("got %q, want the basket written out", s.String())
 		}
 	})
@@ -578,10 +578,10 @@ func TestAnEmptyInterfaceTakesThePlainValue(t *testing.T) {
 }
 
 // An interface with methods is another matter: only something held from Go can
-// satisfy one, so a Meow value is refused rather than guessed at.
+// satisfy one, so a Whisker value is refused rather than guessed at.
 func TestAnInterfaceWithMethodsNeedsSomethingThatHasThem(t *testing.T) {
 	got := defectOf(t, func() rt.Value {
-		return rt.CallGo("write", func(w io.Writer) int { return 0 }, rt.NewString("nyan"))
+		return rt.CallGo("write", func(w io.Writer) int { return 0 }, rt.NewString("tama"))
 	})
 
 	if _, failed := rt.AsFailure(got); !failed {
@@ -666,10 +666,10 @@ func TestARecordAskedForAsAPointerGetsOne(t *testing.T) {
 // record as before.
 func TestADictAProgramWroteIsStillBuilt(t *testing.T) {
 	got := rt.CallGo("use", func(in probeInput) string { return in.Name },
-		rt.NewMap(map[string]rt.Value{"name": rt.NewString("nyan")}))
+		rt.NewMap(map[string]rt.Value{"name": rt.NewString("tama")}))
 
-	if got.String() != "nyan" {
-		t.Errorf("got %q, want nyan", got.String())
+	if got.String() != "tama" {
+		t.Errorf("got %q, want tama", got.String())
 	}
 }
 
@@ -765,12 +765,12 @@ func TestWhatIsAllThereRemembersNothing(t *testing.T) {
 		name string
 		of   rt.Value
 	}{
-		{"a plain string", rt.CallGo("name", func() string { return "nyan" })},
+		{"a plain string", rt.CallGo("name", func() string { return "tama" })},
 		{"a plain number", rt.CallGo("paws", func() int { return 4 })},
-		{"a basket written in Meow", rt.NewMap(map[string]rt.Value{
+		{"a Dict written in Whisker", rt.NewMap(map[string]rt.Value{
 			"host": rt.NewString("example.com"),
 		})},
-		{"a Meow value that made the round trip", rt.CallGo("same",
+		{"a Whisker value that made the round trip", rt.CallGo("same",
 			func(v rt.Value) rt.Value { return v },
 			rt.NewMap(map[string]rt.Value{"host": rt.NewString("example.com")}))},
 	}
@@ -852,7 +852,7 @@ func TestAnEmptyInterfaceTakesWhatWasReadAsItself(t *testing.T) {
 
 	wrote := rt.NewMap(map[string]rt.Value{"region": rt.NewString("eu-west-1")})
 	if got := okOf(t, rt.CallGo("marshal", marshal, wrote)); got.String() != `{"region":"eu-west-1"}` {
-		t.Errorf("got %s, want a basket written in Meow to keep its own names", got.String())
+		t.Errorf("got %s, want a Dict written in Whisker to keep its own names", got.String())
 	}
 }
 
@@ -937,12 +937,12 @@ func TestAMemberReadRatherThanCalledIsAFunction(t *testing.T) {
 			t.Fatalf("got %s (%s), want a function", got.String(), got.Type())
 		}
 		// And it is the method, waiting for its arguments.
-		out := okOf(t, fn.Call(rt.NewMap(map[string]rt.Value{"name": rt.NewString("nyan")})))
+		out := okOf(t, fn.Call(rt.NewMap(map[string]rt.Value{"name": rt.NewString("tama")})))
 		m, isDict := out.(*rt.Map)
 		if !isDict {
 			t.Fatalf("calling it gave %s (%s), want a basket", out.String(), out.Type())
 		}
-		if m.Items["arn"].String() != "arn:nyan" {
+		if m.Items["arn"].String() != "arn:tama" {
 			t.Errorf("arn is %v, want it built by the method", m.Items["arn"])
 		}
 	})

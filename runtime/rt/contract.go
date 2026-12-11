@@ -27,9 +27,8 @@ import (
 // place that recovers a panic — the reflection bridge — passes it on, and
 // RunMain, the test runner and the playground are the places that end at it.
 
-// Violation kinds, in meow's words: a beg is a precondition and a vow a
-// postcondition. Whisker's requires and ensures are the same two, spelled by
-// the dialect's word table.
+// Violation kinds, by their internal names: a beg is a precondition (requires)
+// and a vow a postcondition (ensures); the dialect's word table spells them.
 const (
 	KindBeg = "beg"
 	KindVow = "vow"
@@ -55,7 +54,7 @@ type Violation struct {
 	// Function is the function whose contract it is.
 	Function string
 	// Clause is the clause as the program wrote it, in the program's own words:
-	// meow's `prey`, Whisker's `result`.
+	// `result`, not its internal name.
 	Clause string
 	// Names and Values are the names the clause mentions that have a value to
 	// show — the function's parameters, and the returned value for a vow — in
@@ -363,7 +362,7 @@ func escapeRune(r rune, inString bool) string {
 }
 
 // Value is the report as a value a program can read, which `assertViolates` and
-// `assert_violates` hand back: a kitty of the five fields, kind, function,
+// `assert_violates` hand back: a struct of the five fields, kind, function,
 // clause, position as strings and values as a basket from each name to what it
 // held, whole.
 func (v *Violation) Value() Value {

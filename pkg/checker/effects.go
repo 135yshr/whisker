@@ -74,12 +74,11 @@ var callbackBuiltins = map[string]bool{
 	"decodeMap6": true, "decodeMap7": true, "decodeMap8": true, "decodeAndThen": true,
 }
 
-// effectWord is the dialect's word for the marker: pounce, or effect.
+// effectWord is Whisker's word for the marker: effect.
 func (c *Checker) effectWord() string { return c.term("pounce") }
 
-// effectFn is how the dialect writes a function that has effects: pounce
-// meow, or effect fn.
-func (c *Checker) effectFn() string { return c.effectWord() + " " + c.term("meow") }
+// effectFn is how Whisker writes a function that has effects: effect fn.
+func (c *Checker) effectFn() string { return c.effectWord() + " fn" }
 
 // isEffectName reports whether a function's name marks it as an entry the
 // test runner calls: a test, a property, a fuzz target or an example. They
@@ -417,8 +416,8 @@ func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
 			}
 		}
 	case types.NewType:
-		if !seen["collar "+tt.Name] {
-			seen["collar "+tt.Name] = true
+		if !seen["newtype "+tt.Name] {
+			seen["newtype "+tt.Name] = true
 			return c.containsPureFunc(tt.Underlying, seen)
 		}
 	case types.StructType:
@@ -427,10 +426,10 @@ func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
 				return true
 			}
 		}
-		if seen["kitty "+tt.Name] {
+		if seen["struct "+tt.Name] {
 			return false
 		}
-		seen["kitty "+tt.Name] = true
+		seen["struct "+tt.Name] = true
 		for _, f := range tt.Fields {
 			if c.containsPureFunc(f.Type, seen) {
 				return true

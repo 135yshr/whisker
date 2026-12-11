@@ -32,9 +32,9 @@ func check(t *testing.T, input, filename string, opts ...checker.Option) (*ast.P
 }
 
 func TestHelloWorld(t *testing.T) {
-	code := generateTyped(t, `name := "Nyantyu"
+	code := generateTyped(t, `name := "Tama"
 print(name)`)
-	if !strings.Contains(code, `rt.NewString("Nyantyu")`) {
+	if !strings.Contains(code, `rt.NewString("Tama")`) {
 		t.Error("expected rt.NewString")
 	}
 	if !strings.Contains(code, `rt.Print(name)`) {
@@ -46,7 +46,7 @@ func TestFuncGen(t *testing.T) {
 	code := generateTyped(t, `fn greet(who Dynamic) Dynamic {
   "Hello, " + who + "!"
 }
-name := "Nyantyu"
+name := "Tama"
 print(greet(name))`)
 	if !strings.Contains(code, "func greet(who rt.Value) rt.Value") {
 		t.Error("expected function declaration")
@@ -303,8 +303,8 @@ func TestCoverageReportInMain(t *testing.T) {
 	if !strings.Contains(code, "rt_coverage.Report(os.Stdout)") {
 		t.Errorf("expected coverage Report call, got:\n%s", code)
 	}
-	if !strings.Contains(code, `os.Getenv("MEOW_COVERPROFILE")`) {
-		t.Errorf("expected MEOW_COVERPROFILE env check, got:\n%s", code)
+	if !strings.Contains(code, `os.Getenv("WHISKER_COVERPROFILE")`) {
+		t.Errorf("expected WHISKER_COVERPROFILE env check, got:\n%s", code)
 	}
 	// Report should come before rt_testing.Report
 	reportIdx := strings.Index(code, "rt_coverage.Report(os.Stdout)")

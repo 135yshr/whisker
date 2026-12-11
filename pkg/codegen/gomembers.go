@@ -23,7 +23,7 @@ func (g *Generator) SetGoPackages(s gopkg.Source) {
 	g.goSource = s
 }
 
-// resolveGoMembers reads each `nab go` package the program writes a lowercase
+// resolveGoMembers reads each `import go` package the program writes a lowercase
 // member on, once, and settles the Go name of every such member.
 //
 // A name starting with a capital is Go's own spelling and is passed through
@@ -108,7 +108,7 @@ func isGoSpelled(member string) bool {
 	return member == "" || (member[0] >= 'A' && member[0] <= 'Z')
 }
 
-// goMemberName is the Go name of a member written on the `nab go` package
+// goMemberName is the Go name of a member written on the `import go` package
 // called pkg: the one read from the package when there is one, and the spelling
 // rule's otherwise.
 func (g *Generator) goMemberName(pkg, member string) string {

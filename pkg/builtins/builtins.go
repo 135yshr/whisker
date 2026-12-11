@@ -259,7 +259,7 @@ func Wrong(name string, got int) (want int, wrong bool) {
 // instead (see Written). A builtin missing here is shown as it is written.
 //
 // TODO(#111): this is the last place that spells the old names. Delete it, with
-// Shown and Written, together with the Meow wording of the runtime's messages,
+// Shown and Written, together with the Whisker wording of the runtime's messages,
 // and regenerate that golden.
 var shown = map[string]string{
 	"asBool":         "taste_bool",

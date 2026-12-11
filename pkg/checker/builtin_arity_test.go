@@ -6,7 +6,7 @@ import (
 )
 
 // Calling a builtin with the wrong number of arguments used to be nobody's
-// error in Meow: the CLI spliced the arguments into a Go call and let the Go
+// error in Whisker: the CLI spliced the arguments into a Go call and let the Go
 // compiler refuse it — naming `rt.Lower` at a line of generated code — while
 // the playground's interpreter counted them itself and answered with a
 // Failure. The same program was a build failure on one backend and a

@@ -1,5 +1,5 @@
 // Command whisker provides the CLI for compiling and running .wsk files —
-// Whisker, the plain-spoken dialect of Meow (docs/whisker/spec.md).
+// Whisker, a plain-spoken, purely functional language (docs/spec.md).
 //
 // # Usage
 //

@@ -70,11 +70,11 @@ fn propOk(a Int) {
   assert(a == a)
 }
 `
-	out, _ := runProps(t, src, "MEOW_PROP_COUNT=500")
+	out, _ := runProps(t, src, "WHISKER_PROP_COUNT=500")
 	if !strings.Contains(out, "(500 cases)") {
 		t.Errorf("want 500 cases:\n%s", out)
 	}
-	if out, failed := runProps(t, src, "MEOW_PROP_COUNT=0"); !failed || !strings.Contains(out, "error:") {
+	if out, failed := runProps(t, src, "WHISKER_PROP_COUNT=0"); !failed || !strings.Contains(out, "error:") {
 		t.Errorf("count 0 should be a error: error:\n%s", out)
 	}
 }
@@ -85,7 +85,7 @@ fn propSmall(x Int) {
   assert(x < 10, "too big")
 }
 `
-	out, failed := runProps(t, src, "MEOW_PROP_SEED=42")
+	out, failed := runProps(t, src, "WHISKER_PROP_SEED=42")
 	if !failed {
 		t.Fatalf("should fail:\n%s", out)
 	}
@@ -94,7 +94,7 @@ fn propSmall(x Int) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	again, _ := runProps(t, src, "MEOW_PROP_SEED=42")
+	again, _ := runProps(t, src, "WHISKER_PROP_SEED=42")
 	if again != out {
 		t.Errorf("same seed, different report:\n%s\n---\n%s", out, again)
 	}
@@ -106,7 +106,7 @@ fn propExample(x Int, y Int) {
   seed(3, 4)
   assert(!(x == 3 && y == 4))
 }
-`, "MEOW_PROP_SEED=1")
+`, "WHISKER_PROP_SEED=1")
 	if !failed || !strings.Contains(out, "falsified by an example") {
 		t.Errorf("the example (3, 4) should fail first:\n%s", out)
 	}

@@ -62,12 +62,12 @@ func TestToJSONList(t *testing.T) {
 
 func TestToJSONMap(t *testing.T) {
 	m := rt.NewMap(map[string]rt.Value{
-		"name": rt.NewString("Nyantyu"),
+		"name": rt.NewString("Tama"),
 		"age":  rt.NewInt(3),
 	})
 	got := rt.ToJSON(m)
 	// Keys are sorted alphabetically
-	expected := `{"age":3,"name":"Nyantyu"}`
+	expected := `{"age":3,"name":"Tama"}`
 	if got != expected {
 		t.Errorf("expected %q, got %q", expected, got)
 	}
@@ -76,13 +76,13 @@ func TestToJSONMap(t *testing.T) {
 func TestToJSONNestedMapList(t *testing.T) {
 	m := rt.NewMap(map[string]rt.Value{
 		"cats": rt.NewList(
-			rt.NewString("Nyantyu"),
+			rt.NewString("Tama"),
 			rt.NewString("Tyako"),
 		),
 		"count": rt.NewInt(2),
 	})
 	got := rt.ToJSON(m)
-	expected := `{"cats":["Nyantyu","Tyako"],"count":2}`
+	expected := `{"cats":["Tama","Tyako"],"count":2}`
 	if got != expected {
 		t.Errorf("expected %q, got %q", expected, got)
 	}
@@ -157,7 +157,7 @@ func TestAsBoolSuccess(t *testing.T) {
 }
 
 func TestToJSONUnsupportedType(t *testing.T) {
-	// Unsupported types now serialize to a JSON-encoded Hiss error message
+	// Unsupported types now serialize to a JSON-encoded error message
 	// instead of panicking. This keeps ToJSON total over Value.
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value { return rt.NewUnit() })
 	got := rt.ToJSON(fn)

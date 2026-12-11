@@ -52,7 +52,7 @@ func TestExitRefusesAStatusAProcessCannotReport(t *testing.T) {
 		{"past the top", []Value{NewInt(maxExitCode + 1)}},
 		{"negative", []Value{NewInt(-1)}},
 		{"not a number", []Value{NewString("3")}},
-		{"a furball", []Value{&Failure{Message: "boom"}}},
+		{"a failure", []Value{&Failure{Message: "boom"}}},
 		{"too many arguments", []Value{NewInt(0), NewInt(1)}},
 	}
 	for _, tt := range tests {

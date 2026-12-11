@@ -118,7 +118,8 @@ func (c *Checker) checkValueName(pos token.Position, name, what string) {
 	}
 }
 
-// checkMemberName refuses a member written the way Go or meow spells it.
+// checkMemberName refuses a member written the way Go spells it, or in
+// snake_case.
 func (c *Checker) checkMemberName(pos token.Position, name string) {
 	if want, ok := camelCaseName(name); !ok {
 		c.addError(pos, "%s is not a member name Whisker accepts: members are written camelCase with a lowercase first letter (strings.toUpper for strings.ToUpper), so write %s", name, want)

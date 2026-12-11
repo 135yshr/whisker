@@ -188,13 +188,13 @@ func listEqual(a, b *List) bool {
 
 func structEqual(a, b *Struct) bool {
 	if a.TypeName != b.TypeName {
-		// Two variants of one sum kitty are simply unequal: telling them apart
+		// Two variants of one sum type are simply unequal: telling them apart
 		// is the question being asked.
 		if a.Sum != "" && a.Sum == b.Sum {
 			return false
 		}
-		// Two different collars are simply unequal; two different kitties (or a
-		// kitty and a collar) are not comparable at all.
+		// Two different newtypes are simply unequal; two different structs (or a
+		// struct and a newtype) are not comparable at all.
 		if a.isWrapper() && b.isWrapper() {
 			return false
 		}

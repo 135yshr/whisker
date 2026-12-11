@@ -9,7 +9,7 @@ package ast
 //   - ImplicitReturn and the desugaring end each path in a ReturnStmt, so the
 //     verifier and the Lean export tell an `if` that returns (the end of its
 //     path) from one that only binds and is read for what it divides by;
-//   - `meow fmt` reads an old source that still has the retired word, and
+//   - `whisker fmt` reads an old source that still has the retired word, and
 //     ValueBlock, ReturnOfIf and TailMatch leave an `if` or a match with a
 //     written return in it as it is, for the formatter to migrate.
 func ContainsReturn(stmts []Stmt) bool {

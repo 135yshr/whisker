@@ -6,9 +6,9 @@ import (
 	"github.com/135yshr/whisker/runtime/rt"
 )
 
-// A Go library hands back things Meow has no shape for — a client, a
+// A Go library hands back things Whisker has no shape for — a client, a
 // connection, a handle. With nowhere to put one, every library had to be
-// wrapped by hand before Meow could reach it.
+// wrapped by hand before Whisker could reach it.
 func TestOpaqueCarriesWhatWhiskerHasNoShapeFor(t *testing.T) {
 	type client struct{ region string }
 	c := &client{region: "ap-northeast-1"}

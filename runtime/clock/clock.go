@@ -1,7 +1,7 @@
-// Package clock exposes wall-clock time and sleeping to Meow programs.
+// Package clock exposes wall-clock time and sleeping to Whisker programs.
 //
 // Times are reported as plain integers and strings rather than as an opaque
-// timestamp type, because Meow has no such type: a value that cannot be
+// timestamp type, because Whisker has no such type: a value that cannot be
 // printed, compared or written to a file would be of little use to a program.
 package clock
 

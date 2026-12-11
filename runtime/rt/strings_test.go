@@ -75,16 +75,16 @@ func TestSplit(t *testing.T) {
 // can be handed straight to Slice. Byte offsets would break that on
 // multi-byte text.
 func TestIndexOfAgreesWithSlice(t *testing.T) {
-	s := rt.NewString("にゃんこ meow")
-	sub := rt.NewString("meow")
+	s := rt.NewString("にゃんこ tama")
+	sub := rt.NewString("tama")
 
 	at := rt.IndexOf(s, sub)
 	if at.String() != "5" {
 		t.Fatalf("expected a character offset of 5, got %s", at.String())
 	}
 	got := rt.Slice(s, at, rt.NewInt(9))
-	if got.String() != "meow" {
-		t.Errorf("got %q, want %q", got.String(), "meow")
+	if got.String() != "tama" {
+		t.Errorf("got %q, want %q", got.String(), "tama")
 	}
 }
 

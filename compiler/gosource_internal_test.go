@@ -108,7 +108,7 @@ func TestRunMutationTestReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
 	checkPrepared(t, stub)
 }
 
-// Starts Green: a program with no `nab go` never needs the names, and keeps the
+// Starts Green: a program with no `import go` never needs the names, and keeps the
 // flow it had.
 func TestNoGoImportMeansNoNamesAreRead(t *testing.T) {
 	c := whiskerCompiler()

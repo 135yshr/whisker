@@ -4,7 +4,7 @@ import "github.com/135yshr/whisker/pkg/token"
 
 // Whisker is the plain-spoken dialect: eleven reserved words, `fn` for every
 // function and `type` for every type declaration. Its specification is
-// docs/whisker/spec.md.
+// docs/spec.md.
 //
 // true, false, nil and the type names are not reserved: they are predeclared
 // identifiers a program may bind again, so the lexer leaves them as IDENT and
@@ -18,11 +18,12 @@ var Whisker = &Dialect{
 	Pipe:        "|>",
 	// A test function is testXxx: the prefix is followed by a capital.
 	Prefixes: Prefixes{Test: "test", Prop: "prop", Fuzz: "fuzz", Output: "example"},
-	// catwalk_ was meow's word for the output-comparing test, and test_,
-	// prop_, fuzz_ and example_ were Whisker's own: a function still written
-	// with one is refused with the name to write instead.
+	// catwalk_ is the output-comparing prefix of the language Whisker was
+	// forked from, and test_, prop_, fuzz_ and example_ were Whisker's own: a
+	// function still written with one is refused with the name to write
+	// instead.
 	RetiredPrefixes: map[string]string{"catwalk_": "example", "test_": "test", "prop_": "prop", "fuzz_": "fuzz", "example_": "example"},
-	// meow's to_int, to_bytes, to_runes and round are not in the core: the core has
+	// to_int, to_bytes, to_runes and round are not in the core: the core has
 	// exactly seven conversions, and finer ones go through Go packages.
 	Retired: map[string]string{
 		"to_int":   "parseInt(s) reads text, truncate(x) drops the fraction of a Float",
@@ -30,7 +31,8 @@ var Whisker = &Dialect{
 		"to_runes": "a conversion that fine is Go's: import go \"unicode/utf8\", or write it with split",
 		"round":    "rounding is Go's: import go \"math\" and write math.round(x)",
 	},
-	// Whisker reaches Go's packages directly, so meow's own are not part of it.
+	// Whisker reaches Go's packages directly and has no packages of its own:
+	// each of these names is answered with what to write instead.
 	GoInstead: map[string]string{
 		"file":    `import go "os"`,
 		"env":     `import go "os"`,
@@ -59,16 +61,12 @@ var Whisker = &Dialect{
 		"beg":     "requires",
 		"vow":     "ensures",
 		"prey":    "result",
-		"nyan":    "let",
 		"sniff":   "if",
 		"scratch": "else",
 		"nab":     "import",
 		"peek":    "match",
-		"hiss":    "err",
 		"paw":     "fn",
 		"pounce":  "effect",
-		"kitty":   "struct",
-		"collar":  "new type",
 		"litter":  "List",
 		"basket":  "Dict",
 		// The built-in types are PascalCase.
@@ -83,8 +81,6 @@ var Whisker = &Dialect{
 		"mystery": "Dynamic",
 		// The type of a decoder.
 		"palate": "Decoder",
-		// How a function is named in a message: effect fn.
-		"meow": "fn",
 	},
 	tokenNames: map[token.TokenType]string{
 		token.LET:      "let",

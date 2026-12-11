@@ -115,7 +115,7 @@ func TestPatternErrors(t *testing.T) {
 		{"other sum, known subject", "type Color struct { Red, Green }\n" + `fn f(o Option) Int { match o { Red => 0, _ => 1 } }`, "Red is a variant of Color, not of Option"},
 		{"other sum, unknown subject", "type Color struct { Red, Green }\n" + `print(fn(o) { match o { Some(x) => 1, Red => 0, _ => 1 } }(None))`, "Red is a variant of Color, not of Option"},
 		{"struct against a known sum", "type Box struct { value Int }\n" + `fn f(o Option) Int { match o { Box(x) => x } }`, "Box is not a variant of Option"},
-		{"collar against a known sum", "type Celsius Int\n" + `fn f(o Option) Int { match o { Celsius(x) => x, _ => 0 } }`, "Celsius is not a variant of Option"},
+		{"newtype against a known sum", "type Celsius Int\n" + `fn f(o Option) Int { match o { Celsius(x) => x, _ => 0 } }`, "Celsius is not a variant of Option"},
 		{"struct beside variants, unknown subject", "type Point struct { x Int }\n" + `print(fn(o) { match o { Point(_) => 1, Some(_) => 2, None => 3 } }(None))`, "Point is not a variant of Option"},
 		{"variant against a known int", "type Flag struct { Set(on Int), Unset }\n" + `fn f(o Flag) Int { match o { Set(Some(_)) => 1, _ => 0 } }`, "Some can never match a value of type Int"},
 		{"variants do not cover an int field", "type Flag struct { Set(on Int), Unset }\n" + `fn f(o Flag) Int { match o { Set(Some(_)) => 1, Set(None) => 2, Unset => 0 } }`, "does not cover Set(_)"},

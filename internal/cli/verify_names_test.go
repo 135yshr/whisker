@@ -41,7 +41,7 @@ func TestVerifyNamesTypesAndBuiltinsInTheProgramsDialect(t *testing.T) {
 		}
 		for _, n := range c.not {
 			if strings.Contains(out, n) {
-				t.Errorf("%s: found Meow's %q:\n%s", c.name, n, out)
+				t.Errorf("%s: found the retired word %q:\n%s", c.name, n, out)
 			}
 		}
 	}

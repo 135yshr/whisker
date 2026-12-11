@@ -62,7 +62,7 @@ func TestCompanionCoverage(t *testing.T) {
 	profile := filepath.Join(dir, "cover.out")
 	c := whiskerCompiler()
 	c.EnableCoverage(profile)
-	if _, err := buildAndRun(t, c, filepath.Join(dir, "m_test.wsk"), "MEOW_COVERPROFILE="+profile); err != nil {
+	if _, err := buildAndRun(t, c, filepath.Join(dir, "m_test.wsk"), "WHISKER_COVERPROFILE="+profile); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(profile)

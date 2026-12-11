@@ -525,7 +525,7 @@ type Cat struct {
   age Int
 }
 type Pet = Cat
-p Pet := Cat("Nyantyu", 3)
+p Pet := Cat("Tama", 3)
 n := p.name
 `)
 	if len(errs) > 0 {
@@ -546,7 +546,7 @@ w Wrapped := MyNewType(42)
 v := w.value
 `)
 	if len(errs) > 0 {
-		t.Fatalf("unexpected errors for alias->collar->alias forward chain: %v", errs)
+		t.Fatalf("unexpected errors for alias->newtype->alias forward chain: %v", errs)
 	}
 }
 
@@ -592,7 +592,7 @@ func TestAMemberThatIsNotAFieldIsRefused(t *testing.T) {
 type Cat struct {
     name String
 }
-c := Cat("Nyantyu")
+c := Cat("Tama")
 f := c.purr
 `)
 	found := false

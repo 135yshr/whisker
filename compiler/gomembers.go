@@ -12,7 +12,7 @@ import (
 	"github.com/135yshr/whisker/pkg/types"
 )
 
-// goImportPaths lists the Go packages a program imports with `nab go`, once
+// goImportPaths lists the Go packages a program imports with `import go`, once
 // each, in a settled order.
 func goImportPaths(prog *ast.Program) []string {
 	var paths []string

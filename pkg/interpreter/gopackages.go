@@ -14,7 +14,7 @@ import (
 
 // importPackage deals with one import. A Go package in the table is bound to the
 // name the program calls it by; anything else is refused, since the playground
-// has no Go toolchain to fetch it with and no Meow package that needs a file or
+// has no Go toolchain to fetch it with and no Whisker package that needs a file or
 // a socket.
 func (interp *Interpreter) importPackage(s *ast.FetchStmt) {
 	if s.Go && s.Version == "" {
@@ -95,7 +95,7 @@ func (interp *Interpreter) goMember(wrote string, members map[string]reflect.Val
 }
 
 // lookupGoMember finds the exported name a program means by member: the name
-// the way Go spells it from the way Meow writes it (to_upper is ToUpper) when
+// the way Go spells it from the way Whisker writes it (to_upper is ToUpper) when
 // that is a name, otherwise the one name that is the same but for case and
 // underscores. It says what is wrong, ready to follow the package's name, when
 // it cannot find one name.

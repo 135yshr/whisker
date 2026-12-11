@@ -393,15 +393,15 @@ print(result)
 
 func TestStruct(t *testing.T) {
 	got := run(t, `
-type Nyantyu struct {
+type Cat struct {
     name String
     age Int
 }
-c := Nyantyu("Nyantyu", 3)
+c := Cat("Tama", 3)
 print(c.name)
 print(c.age)
 `)
-	expected := "Nyantyu\n3\n"
+	expected := "Tama\n3\n"
 	if got != expected {
 		t.Errorf("got %q, want %q", got, expected)
 	}
@@ -520,11 +520,11 @@ each(range(1, 16), fn(i) {
 
 func TestMapLiteral(t *testing.T) {
 	got := run(t, `
-m := {"name": "Nyantyu", "color": "white"}
+m := {"name": "Tama", "color": "white"}
 print(m["name"])
 print(m["color"])
 `)
-	expected := "Nyantyu\nwhite\n"
+	expected := "Tama\nwhite\n"
 	if got != expected {
 		t.Errorf("got %q, want %q", got, expected)
 	}
@@ -600,8 +600,8 @@ print(grid[1][0])
 
 func TestIndexMapMissingKey(t *testing.T) {
 	err := runExpectingFailure(t, `
-m := {"name": "Nyantyu"}
-print(m["collar"])
+m := {"name": "Tama"}
+print(m["owner"])
 `)
 	if err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Errorf("got %v, want a defect naming the missing key", err)
@@ -610,12 +610,12 @@ print(m["collar"])
 
 func TestGetGivesAnOption(t *testing.T) {
 	got := run(t, `
-m := {"name": "Nyantyu"}
+m := {"name": "Tama"}
 print(get(m, "name"))
-print(get(m, "collar"))
-print(unwrapOr(get(m, "collar"), "none"))
+print(get(m, "owner"))
+print(unwrapOr(get(m, "owner"), "none"))
 `)
-	if want := "Some(Nyantyu)\nNone\nnone\n"; got != want {
+	if want := "Some(Tama)\nNone\nnone\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -677,7 +677,7 @@ print(double(21))
 // WASM playground as they do in compiled output.
 func TestStringBuiltins(t *testing.T) {
 	got := run(t, `
-s := "hello,world,meow"
+s := "hello,world,tama"
 print(contains(s, "world"))
 print(indexOf(s, "world"))
 print(indexOf(s, "dog"))
@@ -686,7 +686,7 @@ print(join(split(s, ","), " / "))
 print(slice(s, 0, 5))
 print(slice(s, -4, 16))
 `)
-	expected := "true\n6\n-1\n[hello, world, meow]\nhello / world / meow\nhello\nmeow\n"
+	expected := "true\n6\n-1\n[hello, world, tama]\nhello / world / tama\nhello\ntama\n"
 	if got != expected {
 		t.Errorf("got %q, want %q", got, expected)
 	}
@@ -1106,7 +1106,7 @@ func TestReadingAMemberThatIsNotThere(t *testing.T) {
 	got := runError(t, `
 type Cat struct { name String }
 pick := fn(c) { c.purr }
-print(pick(Cat("nyan")))
+print(pick(Cat("tama")))
 `)
 	if !strings.Contains(got, "purr") {
 		t.Errorf("says %q, want it to name the member asked for", got)
@@ -1506,10 +1506,10 @@ func TestABuiltinNamedRatherThanCalledIsAValue(t *testing.T) {
 f := upper
 print(f("hi"))
 print(map(["a", "b"], upper))
-print("meow" |> upper)
+print("tama" |> upper)
 print(upper)
 `)
-	want := "HI\n[A, B]\nMEOW\n<fn upper>\n"
+	want := "HI\n[A, B]\nTAMA\n<fn upper>\n"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

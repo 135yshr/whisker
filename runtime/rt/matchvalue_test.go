@@ -10,7 +10,7 @@ func TestMatchValueOfAnotherKindIsFalse(t *testing.T) {
 	}{
 		"int vs int":       {NewInt(1), NewInt(1), true},
 		"int vs other int": {NewInt(1), NewInt(2), false},
-		"kitty vs int":     {some, NewInt(0), false},
+		"struct vs int":    {some, NewInt(0), false},
 		"int vs string":    {NewInt(1), NewString("1"), false},
 		"list vs int":      {NewList(NewInt(1)), NewInt(1), false},
 		"list of kitties":  {NewList(some), NewList(NewInt(1)), false},

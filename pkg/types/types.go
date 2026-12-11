@@ -2,7 +2,7 @@ package types
 
 import "strings"
 
-// Type represents a Meow type.
+// Type represents a Whisker type.
 type Type interface {
 	String() string
 	Equals(Type) bool
@@ -328,10 +328,10 @@ func IsNumeric(t Type) bool {
 	return false
 }
 
-// Spell writes t as String does, except that the words meow spells built-in
-// types with — furball, dict[…], paw(…) — go through spell, so another
+// Spell writes t as String does, except that the internal words built-in types
+// are held under — basket[…], paw(…), mystery — go through spell, so the
 // dialect can name them its own way. A type the program declared keeps its
-// own name, even when that name is one of meow's words.
+// own name, even when that name is one of those internal words.
 func Spell(t Type, spell func(string) string) string {
 	switch t := t.(type) {
 	case IntType:

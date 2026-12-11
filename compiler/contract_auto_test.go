@@ -58,7 +58,7 @@ fn bad(x Int) Int
   if x >= 10 { 0 - 1 } else { 0 }
 }
 `
-	out, failed := runWithCompanion(t, src, anyTest, "MEOW_PROP_SEED=7")
+	out, failed := runWithCompanion(t, src, anyTest, "WHISKER_PROP_SEED=7")
 	if !failed {
 		t.Fatalf("should fail:\n%s", out)
 	}
@@ -111,7 +111,7 @@ fn noEnsures(x Int) Int
 }
 
 func TestContractChecksFollowSeedAndPropCount(t *testing.T) {
-	out, _ := runWithCompanion(t, "fn f(x Int) Int\n  ensures result == x\n{\n  x\n}\n", anyTest, "MEOW_PROP_COUNT=7")
+	out, _ := runWithCompanion(t, "fn f(x Int) Int\n  ensures result == x\n{\n  x\n}\n", anyTest, "WHISKER_PROP_COUNT=7")
 	if !strings.Contains(out, "PASS: contract of f (7 cases)") {
 		t.Errorf("-prop-count should apply:\n%s", out)
 	}

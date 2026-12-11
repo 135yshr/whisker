@@ -79,7 +79,7 @@ func (g *Generator) GenerateFuzz(prog *ast.Program) (helpers, fuzzTests string, 
 	for _, name := range importNames {
 		fmt.Fprintf(&hb, "import rt_%s \"%s\"\n", name, g.imports[name])
 	}
-	// The bodies are in this file, so a `nab go` they select from is imported here.
+	// The bodies are in this file, so a `import go` they select from is imported here.
 	g.writeGoImports(&hb)
 	hb.WriteString("\n")
 	for _, fn := range helperFuncs {
@@ -174,7 +174,7 @@ func (g *Generator) GenerateFuzz(prog *ast.Program) (helpers, fuzzTests string, 
 		tName := fuzzHandleName(ff.params)
 		fmt.Fprintf(&fb, "\tf.Fuzz(func(%s *testing.T, %s) {\n", tName, strings.Join(fuzzParams, ", "))
 
-		// Convert raw params to meow values
+		// Convert raw params to Whisker values
 		argNames := make([]string, len(ff.params))
 		for i, p := range ff.params {
 			converter := g.fuzzConverter(fuzzParamTypes[i], p.Name+"_raw")
@@ -219,14 +219,14 @@ func (g *Generator) GenerateFuzz(prog *ast.Program) (helpers, fuzzTests string, 
 	return hb.String(), fb.String(), names, nil
 }
 
-// genFuzzBodyFunc emits a fuzz target's body as an ordinary boxed Meow
+// genFuzzBodyFunc emits a fuzz target's body as an ordinary boxed Whisker
 // function: parameters as rt.Value, a rt.Value result.
 //
 // The body cannot be generated into the f.Fuzz closure, because genStmt ends
 // a `return` that hands back a value, and that closure returns nothing — the
 // compile error #143 is about. Giving the body a function of its own gives
 // that return somewhere to go, and gives the closure a value to look at
-// afterwards (an Err is a failure of the case), which is how `meow test`
+// afterwards (an Err is a failure of the case), which is how `whisker test`
 // already treats a test function's result.
 //
 // Seed calls are dropped: they are the corpus, handed to f.Add instead.

@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// The bridge between Meow values and Go ones.
+// The bridge between Whisker values and Go ones.
 //
 // Reaching a Go library used to mean writing a package of wrappers by hand, in
-// Go, one function at a time: read the arguments out of Meow values, call the
+// Go, one function at a time: read the arguments out of Whisker values, call the
 // thing, build a Map of the result. That is the same work every time, and it is
 // work a reflection of the types can do instead.
 //
@@ -30,7 +30,7 @@ var (
 	valueType   = reflect.TypeFor[Value]()
 )
 
-// CallGo calls a Go function with Meow values, giving back a Meow value.
+// CallGo calls a Go function with Whisker values, giving back a Whisker value.
 //
 // what names the call in anything that goes wrong, so a reader is told which
 // call it was rather than which line of reflection.
@@ -94,7 +94,7 @@ func CallGoMethod(ctx context.Context, recv Value, name string, args ...Value) V
 //
 // A record held by value has the methods of its value type only, as far as
 // reflection goes; Go lets a variable be called on with any of them because a
-// variable has an address. So does a Meow program's, so a copy that has one
+// variable has an address. So does a Whisker program's, so a copy that has one
 // stands in. The copy is called on and the original is left as it was, which
 // is the same thing as far as a language of values can tell.
 //
@@ -222,7 +222,7 @@ func callContext() (context.Context, context.CancelFunc) {
 //
 // What that means depends on what the value is: a method on something held
 // from Go, a method on something read out of Go, or a field holding a function
-// on a Meow object. A program writes the same thing either way, so the telling
+// on a Whisker object. A program writes the same thing either way, so the telling
 // apart happens here rather than where it is written.
 func CallMember(recv Value, name string, args ...Value) Value {
 	switch v := recv.(type) {
@@ -268,7 +268,7 @@ func CallMember(recv Value, name string, args ...Value) Value {
 	return Defect("error: Cannot call %s on a %s", name, recv.Type())
 }
 
-// goMethodName spells a member the way Go writes a method name, so that a Meow
+// goMethodName spells a member the way Go writes a method name, so that a Whisker
 // program can say get_caller_identity for GetCallerIdentity. A name already in
 // Go's spelling is left alone, which is how one this cannot reach is written.
 func goMethodName(name string) string {
@@ -295,7 +295,7 @@ func goMethodName(name string) string {
 	return b.String()
 }
 
-// FromGo reads a Go value as a Meow one, holding whatever Meow has no shape
+// FromGo reads a Go value as a Whisker one, holding whatever Whisker has no shape
 // for. It is what a Go package's own values — its constants, its variables —
 // come across as.
 func FromGo(v any) Value { return fromGo(reflect.ValueOf(v)) }
@@ -304,7 +304,7 @@ func callReflected(ctx context.Context, what string, fn reflect.Value, args []Va
 	t := fn.Type()
 
 	// A function that asks for a context is given one rather than being asked
-	// for it in Meow, where there is nothing to pass.
+	// for it in Whisker, where there is nothing to pass.
 	in := make([]reflect.Value, 0, t.NumIn())
 	next := 0
 	if t.NumIn() > 0 && t.In(0) == contextType {
@@ -356,7 +356,7 @@ func callReflected(ctx context.Context, what string, fn reflect.Value, args []Va
 //
 // What is being called is someone else's code, reached by reflection. A
 // library that panics, or an argument reflection will not take after all,
-// would otherwise end the Meow program rather than be handled like any other
+// would otherwise end the Whisker program rather than be handled like any other
 // failure. Only the program's own endings (a broken contract, a defect, a failed
 // assertion, a exit) pass through: they are not the library's failure.
 func callAndRecover(what string, fn reflect.Value, in, targets []reflect.Value) (v Value) {
@@ -383,7 +383,7 @@ func callAndRecover(what string, fn reflect.Value, in, targets []reflect.Value) 
 	return resultOf(what, fn.Type(), out)
 }
 
-// resultOf turns what a Go function returned into one Meow value.
+// resultOf turns what a Go function returned into one Whisker value.
 //
 // A function whose last result is an error answers a Result: an Err of the text
 // of that error when it is not nil, and otherwise an Ok of the rest (nothing at
@@ -399,7 +399,7 @@ func resultOf(what string, t reflect.Type, out []reflect.Value) Value {
 	return Ok(valuesOf(out[:len(out)-1]))
 }
 
-// valuesOf is what a Go function returned, as one Meow value.
+// valuesOf is what a Go function returned, as one Whisker value.
 func valuesOf(out []reflect.Value) Value {
 	switch len(out) {
 	case 0:
@@ -415,9 +415,9 @@ func valuesOf(out []reflect.Value) Value {
 	}
 }
 
-// fromGo reads a Go value as a Meow one, keeping what it was read out of.
+// fromGo reads a Go value as a Whisker one, keeping what it was read out of.
 //
-// Anything with no shape in Meow is carried whole rather than refused, which is
+// Anything with no shape in Whisker is carried whole rather than refused, which is
 // what lets a client or a handle come back out of a call.
 func fromGo(rv reflect.Value) Value { return fromGoWalk(rv, &walk{}) }
 
@@ -504,7 +504,7 @@ func fromGoWalk(rv reflect.Value, w *walk) Value {
 	return v
 }
 
-// worthKeeping reports whether the Go value a Meow one was read out of is worth
+// worthKeeping reports whether the Go value a Whisker one was read out of is worth
 // keeping alongside what was read.
 //
 // A record always is. Its fields may not all be readable back — an interface
@@ -517,7 +517,7 @@ func worthKeeping(rv reflect.Value, v Value) bool {
 	if !rv.IsValid() || !rv.CanInterface() {
 		return false
 	}
-	// A Meow value that made the round trip was not read out of anything. It is
+	// A Whisker value that made the round trip was not read out of anything. It is
 	// what it always was, and a basket a program wrote itself remembers nothing.
 	if rv.Type().Implements(valueType) {
 		return false
@@ -534,7 +534,7 @@ func worthKeeping(rv reflect.Value, v Value) bool {
 	return rv.Type().NumMethod() > 0
 }
 
-// keep remembers the Go value a Meow one was read out of, for the kinds of
+// keep remembers the Go value a Whisker one was read out of, for the kinds of
 // value that can remember.
 func keep(v Value, from any) {
 	switch n := v.(type) {
@@ -555,12 +555,12 @@ func keep(v Value, from any) {
 	}
 }
 
-// readGo reads a Go value as a Meow one.
+// readGo reads a Go value as a Whisker one.
 func readGo(rv reflect.Value, w *walk) Value {
 	if !rv.IsValid() {
 		return NewUnit()
 	}
-	// A Meow value that made the round trip is already what it should be.
+	// A Whisker value that made the round trip is already what it should be.
 	if rv.Type().Implements(valueType) {
 		if isNothing(rv) {
 			return NewUnit()
@@ -714,7 +714,7 @@ func opaqueName(rv reflect.Value) string {
 }
 
 // structToMap reads a record's exported fields as a basket, under the names a
-// Meow program would write them with.
+// Whisker program would write them with.
 func structToMap(rv reflect.Value, w *walk) *Map {
 	t := rv.Type()
 	items := make(map[string]Value, t.NumField())
@@ -730,7 +730,7 @@ func structToMap(rv reflect.Value, w *walk) *Map {
 	return NewMap(items)
 }
 
-// toGo reads a Meow value as the Go type a call is asking for.
+// toGo reads a Whisker value as the Go type a call is asking for.
 func toGo(v Value, t reflect.Type) (reflect.Value, error) {
 	// Something being carried goes back exactly as it came.
 	if o, ok := AsOpaque(v); ok {
@@ -750,7 +750,7 @@ func toGo(v Value, t reflect.Type) (reflect.Value, error) {
 		}
 		return reflect.Value{}, fmt.Errorf("cannot read %s as a %s", o.String(), t)
 	}
-	// A function asking for a Meow value is handed it untouched.
+	// A function asking for a Whisker value is handed it untouched.
 	if t == valueType {
 		return reflect.ValueOf(v), nil
 	}
@@ -870,7 +870,7 @@ func toGo(v Value, t reflect.Type) (reflect.Value, error) {
 	case reflect.Interface:
 		// An empty interface takes anything, and a great many Go functions ask
 		// for one — Sprintf, Marshal. What goes in is the plain Go value
-		// behind the Meow one.
+		// behind the Whisker one.
 		//
 		// An interface with methods is another matter: only something held
 		// from Go can satisfy one, which is settled above by whether it is
@@ -904,7 +904,7 @@ func toGo(v Value, t reflect.Type) (reflect.Value, error) {
 	return reflect.Value{}, fmt.Errorf("cannot read a %s as a %s", v.Type(), t)
 }
 
-// toAny reads a Meow value as the plain Go value behind it, which is what a
+// toAny reads a Whisker value as the plain Go value behind it, which is what a
 // call taking an empty interface is asking for.
 //
 // A list or a tuple becomes a []any, each element read the same way (so a tuple
@@ -985,7 +985,7 @@ func anySlice(items []Value) ([]any, error) {
 	return out, nil
 }
 
-// fromOrigin gives back the Go value a Meow one was read out of, as the type
+// fromOrigin gives back the Go value a Whisker one was read out of, as the type
 // the call is asking for, when the two are the same thing.
 //
 // A pointer kept and a pointer asked for is the very same pointer, which is
@@ -995,7 +995,7 @@ func anySlice(items []Value) ([]any, error) {
 // anything that was there.
 //
 // A value goes back as itself rather than as what it was read as. What it was
-// read as answers "what does this look like in Meow", which is not the same
+// read as answers "what does this look like in Whisker", which is not the same
 // question, and answering the wrong one loses whatever the reading did not say:
 // a time.Time handed on is the time that was, down to the nanosecond, rather
 // than what survives being written out as text and read back.
@@ -1010,7 +1010,7 @@ func fromOrigin(v Value, t reflect.Type) (reflect.Value, bool) {
 		return from, true
 	// Only something from Go can satisfy an interface with methods, and what
 	// was read out of Go is something from Go. An empty interface is not this
-	// case: it asks for the plain value behind the Meow one, which is what a
+	// case: it asks for the plain value behind the Whisker one, which is what a
 	// call like json.Marshal is reading for.
 	case t.Kind() == reflect.Interface && t.NumMethod() > 0 && from.Type().AssignableTo(t):
 		return from, true
@@ -1045,7 +1045,7 @@ func wholeNumber(n int64, t reflect.Type) (reflect.Value, error) {
 }
 
 // mapToStruct fills a record's exported fields from a basket, by the names a
-// Meow program writes. A field the basket does not mention is left as it is.
+// Whisker program writes. A field the basket does not mention is left as it is.
 func mapToStruct(v Value, t reflect.Type) (reflect.Value, error) {
 	m, ok := v.(*Map)
 	if !ok {
@@ -1079,7 +1079,7 @@ func mapToStruct(v Value, t reflect.Type) (reflect.Value, error) {
 	return out, nil
 }
 
-// snake writes a Go field name the way a Meow program reads it: UserId becomes
+// snake writes a Go field name the way a Whisker program reads it: UserId becomes
 // user_id, ARN becomes arn.
 func snake(name string) string {
 	var b strings.Builder
@@ -1134,7 +1134,7 @@ func snakeBefore(name string) string {
 
 // GetMember reads a member of a value without calling it.
 //
-// A field of a Meow object is what it holds. A member that is a method of something
+// A field of a Whisker object is what it holds. A member that is a method of something
 // from Go is that method
 // bound to what it was reached through, which is a function in its own right.
 // It can be piped into, handed to map, or kept for later like any other.
@@ -1223,7 +1223,7 @@ func isDeref(recv Value, name string) bool {
 	return p.Kind() == reflect.Pointer && !p.IsNil() && p.Elem().Kind() != reflect.Struct
 }
 
-// goBehind is the Go value a Meow one is held as or was read out of, named the
+// goBehind is the Go value a Whisker one is held as or was read out of, named the
 // way anything going wrong should name it.
 func goBehind(v Value) (target any, what string, fromGo bool) {
 	if o, held := AsOpaque(v); held {
@@ -1238,7 +1238,7 @@ func goBehind(v Value) (target any, what string, fromGo bool) {
 	return nil, "", false
 }
 
-// ConvertTo converts a Meow value to the Go type T, which a program writes as a
+// ConvertTo converts a Whisker value to the Go type T, which a program writes as a
 // call: time.Duration(5). what is the type as the program wrote it, for what is
 // said when the value is not one T can be.
 //

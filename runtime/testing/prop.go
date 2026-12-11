@@ -11,11 +11,11 @@ import (
 	"github.com/135yshr/whisker/runtime/rt"
 )
 
-// The environment variables `meow test -seed` and `-prop-count` hand to the
+// The environment variables `whisker test -seed` and `-prop-count` hand to the
 // test binary.
 const (
-	EnvPropSeed  = "MEOW_PROP_SEED"
-	EnvPropCount = "MEOW_PROP_COUNT"
+	EnvPropSeed  = "WHISKER_PROP_SEED"
+	EnvPropCount = "WHISKER_PROP_COUNT"
 )
 
 // DefaultPropCount is how many generated inputs a prop_ function is run on

@@ -67,7 +67,7 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 		}
 		return name(p.Name), []boundVar{{p.Name, lt}}, nil
 	case *ast.LiteralPattern:
-		// A name in a pattern is compared with the value in Meow, where Lean
+		// A name in a pattern is compared with the value in Whisker, where Lean
 		// would bind it; only a literal is a Lean pattern.
 		if !isLeanLiteral(p.Value) {
 			return "", nil, unsup("a value compared in a peek that takes a list or a tuple apart (%s) is not supported", ast.ExprString(p.Value))

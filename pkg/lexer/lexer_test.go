@@ -210,9 +210,9 @@ let y = 2`
 	}
 }
 
-func TestWhiskerLexesLetAsAKeywordAndNyanAsAName(t *testing.T) {
+func TestWhiskerLexesLetAsAKeywordAndOtherWordsAsNames(t *testing.T) {
 	var got []token.TokenType
-	for tok := range lexer.New("let nyan", "t.wsk").Tokens() {
+	for tok := range lexer.New("let tama", "t.wsk").Tokens() {
 		got = append(got, tok.Type)
 	}
 	want := []token.TokenType{token.LET, token.IDENT, token.EOF}
