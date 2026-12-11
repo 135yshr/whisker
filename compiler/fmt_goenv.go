@@ -14,6 +14,8 @@ import (
 // what the module cache holds is all that is read:
 //
 //   - GOPROXY=off fetches no module from the network;
+//   - GOSUMDB=off looks up no checksum: with GOPROXY=off the checksum database
+//     would be asked directly for a cached module go.sum does not list;
 //   - GOTOOLCHAIN=local downloads no toolchain;
 //   - -mod=mod in GOFLAGS lets go.mod be settled from the cached modules. A
 //     GOFLAGS the user set stays, with -mod=mod after it, where it wins.
@@ -27,9 +29,9 @@ func offlineGoEnv(environ []string) []string {
 		}
 	}
 	flags = strings.TrimSpace(flags + " -mod=mod")
-	out := make([]string, 0, len(environ)+3)
+	out := make([]string, 0, len(environ)+4)
 	out = append(out, environ...)
-	return append(out, "GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS="+flags)
+	return append(out, "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOFLAGS="+flags)
 }
 
 // goCommandEnv is the environment for the Go commands the compiler starts: the
