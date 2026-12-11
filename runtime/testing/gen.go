@@ -196,12 +196,12 @@ func BoolGen() Gen {
 	}
 }
 
-var multibyte = []rune("éüñあいう日本語猫ニャ🐱😺")
+var multibyte = []rune("éüñあいう日本語字語🙂😀")
 
 // StringGen generates strings of 0 to MaxLen characters, some with
 // multi-byte characters. Edges: the empty string, a lone multi-byte one.
 func StringGen() Gen {
-	edges := []string{"", "猫", " ", "a"}
+	edges := []string{"", "字", " ", "a"}
 	return Gen{
 		Name: "string",
 		Generate: func(r *rand.Rand, i int) rt.Value {

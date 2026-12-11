@@ -75,7 +75,7 @@ func TestSplit(t *testing.T) {
 // can be handed straight to Slice. Byte offsets would break that on
 // multi-byte text.
 func TestIndexOfAgreesWithSlice(t *testing.T) {
-	s := rt.NewString("にゃんこ tama")
+	s := rt.NewString("あいうえ tama")
 	sub := rt.NewString("tama")
 
 	at := rt.IndexOf(s, sub)
@@ -119,7 +119,7 @@ func TestSlice(t *testing.T) {
 		{"inverted range is empty", "hello", 4, 2, ""},
 		{"equal bounds are empty", "hello", 2, 2, ""},
 		// Counted in characters, so multi-byte text behaves the way it reads.
-		{"multibyte", "にゃんこ", 1, 3, "ゃん"},
+		{"multibyte", "あいうえ", 1, 3, "いう"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

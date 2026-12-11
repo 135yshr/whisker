@@ -96,7 +96,7 @@ func TestShrinkKeepsFailureKind(t *testing.T) {
 
 func TestShrinkString(t *testing.T) {
 	prop := func(a []rt.Value) *Failure { return failIf(len([]rune(a[0].(*rt.String).Val)) >= 2) }
-	got, _, _ := Shrink(prop, []Gen{StringGen()}, []rt.Value{rt.NewString("日本語猫")}, &Failure{Kind: FailAssert})
+	got, _, _ := Shrink(prop, []Gen{StringGen()}, []rt.Value{rt.NewString("日本語字")}, &Failure{Kind: FailAssert})
 	if got[0].String() != "aa" {
 		t.Errorf("string shrunk to %q, want aa", got[0])
 	}
