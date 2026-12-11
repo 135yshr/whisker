@@ -2249,7 +2249,9 @@ module's own packages, by their full import path. Given `example.com/app` with a
 package `password` and a `main.wsk` beside its `go.mod`, `main.wsk` writes
 `import go "example.com/app/password"` and calls `password.double(21)`. The
 module is the first `go.mod` found going up from the directory of the `.wsk`
-file, so a file in a subdirectory finds the module above it. It is added to the
+file, so a file in a subdirectory finds the module above it. Its path is read
+from the `module` directive, written on one line or as a block (`module (` and
+the path on a line of its own before `)`), as Go reads it. It is added to the
 build only when the program imports its path or a path below it; a program that
 does not is built exactly as it would be outside any module. The `replace`
 directives of that `go.mod` are used, a relative directory in one taken from the

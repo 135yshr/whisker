@@ -832,20 +832,42 @@ func isWhiskerModuleRoot(dir string) bool {
 
 // modulePath extracts the module path from go.mod content, reading the module
 // line as go.mod does: fields split on any white space, a trailing // comment
-// left out, and the path quoted or not.
+// left out, and the path quoted or not. The line may also be written as a block,
+// `module (` with the path on a line of its own before the closing `)`; an empty
+// block names no module, and the next module line is read instead.
 func modulePath(content string) string {
+	inBlock := false
 	for line := range strings.SplitSeq(content, "\n") {
-		fields := strings.Fields(stripLineComment(line))
+		line = strings.TrimSpace(stripLineComment(line))
+		if inBlock {
+			if line == ")" {
+				inBlock = false
+				continue
+			}
+			if fields := strings.Fields(line); len(fields) > 0 {
+				return unquoteModulePath(fields[0])
+			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "module"); ok && strings.TrimSpace(rest) == "(" {
+			inBlock = true
+			continue
+		}
+		fields := strings.Fields(line)
 		if len(fields) < 2 || fields[0] != "module" {
 			continue
 		}
-		path := fields[1]
-		if unquoted, err := strconv.Unquote(path); err == nil {
-			return unquoted
-		}
-		return path
+		return unquoteModulePath(fields[1])
 	}
 	return ""
+}
+
+// unquoteModulePath answers a module path as go.mod reads it, quoted or not.
+func unquoteModulePath(path string) string {
+	if unquoted, err := strconv.Unquote(path); err == nil {
+		return unquoted
+	}
+	return path
 }
 
 // stripLineComment cuts a // comment off a go.mod line, leaving a // inside
