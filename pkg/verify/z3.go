@@ -33,6 +33,12 @@ type Report struct {
 	Detail string
 	// Violates says which obligation the counterexample breaks.
 	Violates string
+	// InGo says, for a counterexample, where the Go functions the proof
+	// expanded returned on it: `calc.Add returned at calc/calc.go:4`.
+	InGo []string
+	// ReadsGo names the Go functions the proof expanded, as
+	// Verification.ReadsGo does.
+	ReadsGo []string
 }
 
 // DefaultTimeout is how long the solver is given for each obligation.
@@ -62,9 +68,19 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
+	rep, err := run(v, z3, timeout)
+	rep.ReadsGo = v.ReadsGo
+	return rep, err
+}
+
+func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 	rep := Report{Func: v.Func, Status: Proved}
 	for _, o := range v.Obligations {
-		verdict, model, err := solve(z3, o.Script, v.Params, timeout)
+		asked := v.Params
+		for _, tr := range o.traces {
+			asked = append(asked[:len(asked):len(asked)], Param{Sym: tr.sym, Sort: "Bool"})
+		}
+		verdict, model, err := solve(z3, o.Script, asked, timeout)
 		if err != nil {
 			return Report{}, err
 		}
@@ -100,7 +116,7 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 					Detail: fmt.Sprintf("the solver found %s, but it relies on the contract of %s and not on what it does, so this may not be a real counterexample",
 						formatModel(v.Params, model), strings.Join(reliesOn, ", "))}, nil
 			}
-			return Report{Func: v.Func, Status: Counterexample, Detail: formatModel(v.Params, model), Violates: o.Description}, nil
+			return Report{Func: v.Func, Status: Counterexample, Detail: formatModel(v.Params, model), Violates: o.Description, InGo: traced(o.traces, model)}, nil
 		default:
 			if rep.Status == Proved {
 				rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
@@ -175,4 +191,15 @@ func fixParams(params []Param, model map[string]sexp) string {
 		fmt.Fprintf(&fixed, "(assert (= %s %s))\n", p.Sym, render(valueOf(model, p)))
 	}
 	return fixed.String()
+}
+
+// traced lists the Go returns the model goes through.
+func traced(traces []goTrace, model map[string]sexp) []string {
+	var out []string
+	for _, tr := range traces {
+		if v, ok := model[tr.sym]; ok && v.isAtom() && v.atom == "true" && !contains(out, tr.text) {
+			out = append(out, tr.text)
+		}
+	}
+	return out
 }

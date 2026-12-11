@@ -37,7 +37,7 @@ func snapshot(t *testing.T, dir string) map[string]string {
 
 const pureCallsReadGo = "import go \"example.com/app/password\"\n\nfn twice(n Int) Int {\n  password.double(n)\n}\n\nprint(twice(21))\n"
 
-const pureCallsReadGoWithContract = "import go \"example.com/app/password\"\n\nfn twice(n Int) Int\n  ensures result == n * 2\n{\n  password.double(n)\n}\n"
+const pureCallsReadGoWithContract = "import go \"example.com/app/password\"\n\nfn twice(n Int) Int\n  requires n > -1000000 && n < 1000000\n  ensures result == n * 2\n{\n  password.double(n)\n}\n"
 
 // unchanged says nothing under dir was written, added or removed.
 func unchanged(t *testing.T, dir string, before map[string]string) {
@@ -78,9 +78,10 @@ func TestCheckPassesAPureFnPipingIntoAReadGoFunction(t *testing.T) {
 	}
 }
 
-// With a theorem about it, verify does not translate the Go call yet, and says
-// the function is skipped because the Go function is read but not yet proved.
-func TestVerifySkipsAPureFnCallingAReadGoFunction(t *testing.T) {
+// With a theorem about it, verify expands the Go function into what it does,
+// proves the theorem, and says which Go functions the proof read. Nothing in
+// the module is written.
+func TestVerifyProvesATheoremAboutAReadGoFunction(t *testing.T) {
 	needZ3(t)
 	offlineGo(t)
 	path := pureGoApp(t, pureCallsReadGoWithContract)
@@ -89,8 +90,8 @@ func TestVerifySkipsAPureFnCallingAReadGoFunction(t *testing.T) {
 	if code := runVerify([]string{path}, &out, &errs); code != 0 {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
 	}
-	if !strings.Contains(out.String(), "skipped: twice (a call of password.double is not supported: it is a Go function that is read as pure, but not yet proved)") {
-		t.Errorf("stdout:\n%s", out.String())
+	if want := "proved: twice\n  reads Go: password.Double (password/password.go:3)\n"; out.String() != want {
+		t.Errorf("stdout:\n%s\nwant:\n%s", out.String(), want)
 	}
 	unchanged(t, filepath.Dir(path), before)
 }

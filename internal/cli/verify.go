@@ -170,10 +170,17 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintf(stdout, "proved: %s\n", fn.Name)
 			case o.rep.Status == verify.Counterexample:
 				fmt.Fprintf(stdout, "counterexample: %s (%s)\n  breaks: %s\n", fn.Name, o.rep.Detail, o.rep.Violates)
+				for _, at := range o.rep.InGo {
+					fmt.Fprintf(stdout, "  in Go: %s\n", at)
+				}
 				status = 1
 			default:
 				fmt.Fprintf(stdout, "unknown: %s (%s)\n", fn.Name, o.rep.Detail)
 				status = 1
+			}
+			// What the proof rests on in Go is said whatever became of it.
+			if o.skipped == "" && o.err == nil && len(o.reads) > 0 {
+				fmt.Fprintf(stdout, "  reads Go: %s\n", strings.Join(o.reads, ", "))
 			}
 		}
 	}
@@ -200,6 +207,8 @@ type outcome struct {
 	rep     verify.Report
 	skipped string // the reason, when the function is out of scope
 	err     error
+	// reads names the Go functions the proof expanded (verify.ReadsGo).
+	reads []string
 }
 
 // verifyAll verifies each function of a file. A proof takes the `ensures` of the
@@ -229,7 +238,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 	resolveGroup := func(g *group) {
 		outs := make([]*outcome, len(g.vs))
 		for i, v := range g.vs {
-			outs[i] = &outcome{}
+			outs[i] = &outcome{reads: v.ReadsGo}
 			done[v.Func] = outs[i]
 			visiting[v.Func] = true
 		}
@@ -295,6 +304,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			o.err = err
 			return o
 		}
+		o.reads = v.ReadsGo
 		rep, err := verify.Run(v, z3, timeout)
 		if err != nil {
 			fatal = err
