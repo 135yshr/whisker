@@ -113,28 +113,3 @@ func TestGoModRefusesAReplaceWithEmptyPathElement(t *testing.T) {
 		t.Fatal("want an error")
 	}
 }
-
-// [S1] With no build directory, go list runs under the local toolchain: a
-// toolchain line in the go.mod of the working directory downloads nothing.
-func TestLenientGoListRunsWithLocalToolchain(t *testing.T) {
-	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{"go.mod": "module example.com/here\n\ngo 1.27\n\ntoolchain go1.99.1\n"})
-	t.Chdir(dir)
-	out, err := whiskerCompiler().CompileToGo("import go \"time\"\n\nlayout := time.rfc3339\n", "t.wsk")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "go_time.RFC3339") {
-		t.Errorf("the package was not read:\n%s", out)
-	}
-	env := whiskerCompiler().lenientGoEnv()
-	for _, want := range []string{"GOTOOLCHAIN=local", "GOWORK=off"} {
-		found := false
-		for _, kv := range env {
-			found = found || kv == want
-		}
-		if !found {
-			t.Errorf("env lacks %s", want)
-		}
-	}
-}

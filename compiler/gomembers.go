@@ -70,11 +70,9 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 	}
 	var src gopkg.Source
 	dir := ""
-	listEnv := c.goCommandEnv()
 	switch site {
 	case nil:
-		listEnv = c.lenientGoEnv()
-		src = gopkg.Lenient(gopkg.NewSource(gopkg.GoListEnv("", listEnv), paths...))
+		src = gopkg.Lenient(gopkg.NewSource(gopkg.GoList(""), paths...))
 	default:
 		if err := c.prepareBuildDir(site, paths); err != nil {
 			return goEnv{}, site.withGoWorkNote(err)
@@ -88,15 +86,7 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 		}
 	}
 	// The types are read when a member is asked for, from the same directory.
-	return goEnv{src: src, pkgs: newGoPackages(src, newTypesLoader(gopkg.GoListEnv(dir, listEnv)))}, nil
-}
-
-// lenientGoEnv is the environment of the go list that reads a package with no
-// build directory, in the directory the process is in: that directory's go.mod
-// must not make the go command fetch a toolchain, nor a go.work change what
-// is read.
-func (c *Compiler) lenientGoEnv() []string {
-	return append(c.goCommandEnv(), "GOTOOLCHAIN=local")
+	return goEnv{src: src, pkgs: newGoPackages(src, newTypesLoader(gopkg.GoListEnv(dir, c.goCommandEnv())))}, nil
 }
 
 // goEnv is what a program's Go imports are read through: the names for the
