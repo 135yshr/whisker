@@ -118,7 +118,7 @@ func TestAProgramMayTakeOverTheNamesOfThePrelude(t *testing.T) {
 	}
 }
 
-func TestStalkChecksItsPredicate(t *testing.T) {
+func TestFindChecksItsPredicate(t *testing.T) {
 	_, errs := check(t, `x := find([1, 2], fn(n) { n })`)
 	if len(errs) == 0 || !strings.Contains(errs[0].Message, "find needs a function that answers bool") {
 		t.Fatalf("got %v, want find to refuse a function that does not answer bool", errs)

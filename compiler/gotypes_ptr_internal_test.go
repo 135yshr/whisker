@@ -48,7 +48,7 @@ func TestMapPointerToNamedKindKeepsItsMethods(t *testing.T) {
 // A pointer to a record or a list is still read through.
 func TestMapPointerToOtherThingsIsStillReadThrough(t *testing.T) {
 	imports := "type S struct{ A int }\n"
-	for decl, want := range map[string]string{"*S": "p.S", "*[]int": "list[int]", "*[]string": "list[string]"} {
+	for decl, want := range map[string]string{"*S": "p.S", "*[]int": "List[int]", "*[]string": "List[string]"} {
 		if got := mapped(t, imports, decl); got.String() != want {
 			t.Errorf("%s maps to %s, want %s", decl, got, want)
 		}

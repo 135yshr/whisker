@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/types"
 )
@@ -104,11 +103,11 @@ func (v variantSort) field(name string) (fieldSort, bool) {
 	return fieldSort{}, false
 }
 
-// shown is a name as a counterexample writes it: the shared words of the
-// predeclared types in Whisker's own.
+// shown is a name as a counterexample writes it: the predeclared types by
+// their own words (Option, not __Option).
 func shown(name string) string {
 	if word, ok := strings.CutPrefix(name, prelude.Prefix); ok && prelude.IsInternal(name) {
-		return dialect.Whisker.Term(word)
+		return word
 	}
 	return name
 }

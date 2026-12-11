@@ -118,7 +118,7 @@ func TestMutationKillsMutantsAroundAReturnedErr(t *testing.T) {
 	}
 }
 
-// A list pattern's length is mutated in a peek a function returns, which is
+// A list pattern's length is mutated in a match a function returns, which is
 // generated as statements rather than as a value: a test that tells the lengths
 // apart kills the mutants.
 func TestMutationKillsListLengthSwaps(t *testing.T) {
@@ -142,7 +142,7 @@ func TestMutationKillsMutantsInPatternsAndTuples(t *testing.T) {
 	}
 }
 
-// A peek a function returns is generated as statements, each arm returning on
+// A match a function returns is generated as statements, each arm returning on
 // its own; replacing what is returned has to reach it all the same.
 func TestMutationReplacesAReturnedPeek(t *testing.T) {
 	out := runMutation(t,

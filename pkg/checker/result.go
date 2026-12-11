@@ -119,7 +119,7 @@ func (c *Checker) tryRules(e *ast.MatchExpr, t types.Type) (value types.Type, ok
 	switch {
 	case subject == tryResult && fn == tryOption:
 		c.addError(pos, "? passes the Err of %s on, but function %s returns an Option, which has no error to hold it: return a Result[T, E] from it, or take the Result apart with %s on %s and %s",
-			subjectText, name, c.term("peek"), "Ok", "Err")
+			subjectText, name, "match", "Ok", "Err")
 		return nil, false
 	case subject == tryOption && e.Try.Map == nil && fn == tryResult:
 		c.addError(pos, "an Option has no error to pass on: write %s ? f to give one (f is a function name, a constructor or a lambda that takes nothing and makes the error), since function %s returns a Result",

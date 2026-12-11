@@ -122,7 +122,7 @@ func TestAFuzzParameterIsOneOfTheFiveTypesGoFuzzes(t *testing.T) {
 		"list":        "fn fuzzA(xs List) {\n  seed([1])\n}\n",
 		"typed list":  "fn fuzzA(xs List[Int]) {\n  assert(true)\n}\n",
 		"a user type": "type Color Int\nfn fuzzA(c Color) {\n  assert(true)\n}\n",
-		"mystery":     "fn fuzzA(x Dynamic) {\n  assert(true)\n}\n",
+		"dynamic":     "fn fuzzA(x Dynamic) {\n  assert(true)\n}\n",
 	} {
 		_, errs := check(t, src)
 		got := messages(errs)

@@ -66,7 +66,7 @@ print(match strconv.atoi("y") { Ok(n) => "fine", Err(e) => "failed" })
 	}
 	// Unhandled and used as a value, it is a defect rather than a quiet wrong
 	// answer. Written straight, the checker refuses it now that it knows the
-	// call gives a landing, so it goes through a value of no known type (a
+	// call gives a Result, so it goes through a value of no known type (a
 	// dict's entry), which is what the runtime defect is still for.
 	got = runBinary(t, "import go \"strconv\"\nr := {\"v\": strconv.atoi(\"x\")}[\"v\"]\nprint(r + 1)\n")
 	if got.status != 3 {

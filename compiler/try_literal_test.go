@@ -25,7 +25,7 @@ func TestQuestionInsideALiteralFailsAtOnce(t *testing.T) {
 			"[0]\nafter\n", false,
 		},
 		{
-			"a basket in a function",
+			"a dict in a function",
 			"effect fn mk() Result[Dict, String] {\n  d := {\"a\": bad()?}\n  print(\"not reached\")\n  Ok(d)\n}\nprint(len(unwrapOr(mk(), {})))\nprint(\"after\")\n",
 			"0\nafter\n", false,
 		},
@@ -35,7 +35,7 @@ func TestQuestionInsideALiteralFailsAtOnce(t *testing.T) {
 			"before\n", true,
 		},
 		{
-			"a basket at the top level ends the program",
+			"a dict at the top level ends the program",
 			"print(\"before\")\nd := {\"a\": bad()?}\nprint(\"not reached\")\n",
 			"before\n", true,
 		},

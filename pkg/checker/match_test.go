@@ -34,7 +34,7 @@ f := Some
 	}
 }
 
-func TestPeekBindingsAreScopedToTheirArm(t *testing.T) {
+func TestMatchBindingsAreScopedToTheirArm(t *testing.T) {
 	_, errs := check(t, optionDecl+`
 fn f(o Option) Int {
   match o {
@@ -50,7 +50,7 @@ print(n)
 	}
 }
 
-func TestPeekBindsTheFieldType(t *testing.T) {
+func TestMatchBindsTheFieldType(t *testing.T) {
 	_, errs := check(t, `type Shape struct { Circle(r Float), Dot }
 fn f(s Shape) String {
   match s { Circle(r) => r, Dot => "dot" }
@@ -60,7 +60,7 @@ fn f(s Shape) String {
 	}
 }
 
-func TestPeekExhaustiveness(t *testing.T) {
+func TestMatchExhaustiveness(t *testing.T) {
 	tests := []struct {
 		name, src, want string
 	}{
@@ -83,7 +83,7 @@ func TestPeekExhaustiveness(t *testing.T) {
 	}
 }
 
-func TestPeekExhaustiveAccepted(t *testing.T) {
+func TestMatchExhaustiveAccepted(t *testing.T) {
 	for _, src := range []string{
 		`print(match Some(1) { Some(x) => x, None => 0 })`,
 		`print(match Some(1) { None => 0, _ => 1 })`,
@@ -154,16 +154,13 @@ fn get(o Option, d Int) Int {
 }
 
 // coversMissing reports whether msg says the match does not cover what want
-// names. A missing Bool arm is named false or true; the message still says it
-// in the words the checker keeps inside (hairball and yarn), so both are
-// accepted.
+// names. A missing Bool arm is named false or true.
 func coversMissing(msg, want string) bool {
-	canonical := strings.NewReplacer("false", "hairball", "true", "yarn").Replace(want)
-	return strings.Contains(msg, want) || strings.Contains(msg, canonical)
+	return strings.Contains(msg, want)
 }
 
 // Every match has to cover what it is given, whatever it takes apart.
-func TestEveryPeekIsExhaustive(t *testing.T) {
+func TestEveryMatchIsExhaustive(t *testing.T) {
 	tests := []struct {
 		name, src, want string
 	}{
@@ -202,7 +199,7 @@ func TestEveryPeekIsExhaustive(t *testing.T) {
 
 // A block arm is worth its last expression, and a function that ends in a match
 // returns what each arm gives.
-func TestPeekArmBlocksAndTailPeeks(t *testing.T) {
+func TestMatchArmBlocksAndTailMatches(t *testing.T) {
 	for _, src := range []string{
 		"x := match 3 { 3 => {\n y := 1\n y + 1\n }, _ => 0 }",
 		"fn f(n Int, acc Int) Int {\n  match n {\n    0 => acc,\n    _ => {\n      next := acc + 1\n      f(n - 1, next)\n    }\n  }\n}",
@@ -256,7 +253,7 @@ func TestConditionsAreBools(t *testing.T) {
 
 // An arm that answers () does not go with arms of another type: a match that
 // has no value for what it does not want answers None, an Option.
-func TestPeekArmOfUnitIsNotAnyType(t *testing.T) {
+func TestMatchArmOfUnitIsNotAnyType(t *testing.T) {
 	src := "x := match 9 { 1 => 5, _ => () }\nprint(x)"
 	if _, errs := check(t, src); len(errs) == 0 {
 		t.Error("an int arm and a unit arm are refused")

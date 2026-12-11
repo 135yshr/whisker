@@ -13,9 +13,9 @@ type TypeExpr interface {
 // pkg/whisker).
 type BasicType struct {
 	Token token.Token
-	Name  string // "int", "uint", "float", "string", "bool", "unit", "litter", "basket"
+	Name  string // "int", "uint", "float", "string", "bool", "unit", "List", "Dict"
 	// Args are the type arguments written in brackets after the name: only
-	// litter and basket take them, `litter[int]`. Empty for a bare name.
+	// List and Dict take them, `List[Int]`. Empty for a bare name.
 	Args []TypeExpr
 }
 
@@ -43,10 +43,10 @@ func (n *NamedType) nodeTag()            {}
 func (n *NamedType) typeExprTag()        {}
 
 // FuncTypeExpr represents a function type, written the way a lambda's head is:
-// paw(int, string) bool. The return type may be left out, as it may on a
+// fn(int, string) bool. The return type may be left out, as it may on a
 // lambda, and is then unknown.
 type FuncTypeExpr struct {
-	// Token is the paw keyword token.
+	// Token is the fn keyword token.
 	Token token.Token
 	// Params is the list of parameter types.
 	Params []TypeExpr

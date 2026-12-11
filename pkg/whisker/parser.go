@@ -1107,7 +1107,7 @@ func (p *Parser) skipBraces() {
 // --- types ---
 
 // basicTypes are the predeclared type names, by the internal name the AST
-// gives each: List and Dict are held as litter and basket.
+// gives each: Int is held as int, List and Dict under their own names.
 // There is one integer type and one floating-point type: int8, uint64, byte,
 // rune, float32, float64 and the like are not names of anything, and the
 // checker says what to write instead.
@@ -1117,8 +1117,8 @@ var basicTypes = map[string]string{
 	"UInt":   "uint",
 	"String": "string",
 	"Bool":   "bool",
-	"List":   "litter",
-	"Dict":   "basket",
+	"List":   "List",
+	"Dict":   "Dict",
 	"Unit":   "unit",
 }
 

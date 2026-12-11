@@ -8,28 +8,28 @@
 //
 //   - [Expr]    — nodes that produce a value
 //   - [Stmt]    — nodes that perform an action
-//   - [Pattern] — nodes used in peek (match) arms
+//   - [Pattern] — nodes used in match arms
 //
 // # Expressions
 //
 //   - [IntLit]      integer literal (42)
 //   - [FloatLit]    floating-point literal (3.14)
 //   - [StringLit]   string literal ("hello")
-//   - [BoolLit]     boolean literal (yarn / hairball)
-//   - [UnitLit]      nil literal (catnap)
+//   - [BoolLit]     boolean literal (true / false)
+//   - [UnitLit]      unit literal (())
 //   - [Ident]       identifier
 //   - [UnaryExpr]   unary operation (! -)
 //   - [BinaryExpr]  binary operation (+ - * / % == != < > <= >= && ||)
 //   - [CallExpr]    function call
-//   - [LambdaExpr]  lambda expression (paw)
+//   - [LambdaExpr]  lambda expression (fn(x) { x })
 //   - [ListLit]     list literal ([1, 2, 3])
 //   - [TupleLit]    tuple literal ((1, "a"))
 //   - [IndexExpr]   index access (list[0])
 //   - [PipeExpr]    pipe operation (|=|)
 //   - [UpdateExpr]  record update ({ u | age: 21 })
 //   - [TryExpr]     postfix ? that passes a failure on (f()?)
-//   - [MatchExpr]   pattern match (peek)
-//   - [BlockExpr]   braced block that is a value, as an arm of a peek
+//   - [MatchExpr]   pattern match
+//   - [BlockExpr]   braced block that is a value, as an arm of a match
 //
 // # Statements
 //
@@ -37,7 +37,7 @@
 //   - [DestructStmt] tuple-taking binding ((a, b) := ...)
 //   - [FuncStmt]    function definition (fn f(x) { ... })
 //   - [ReturnStmt]  return statement (the value a path ends in)
-//   - [IfStmt]      conditional (sniff / scratch)
+//   - [IfStmt]      conditional (if / else)
 //   - [ExprStmt]    expression used as a statement
 //
 // # Patterns

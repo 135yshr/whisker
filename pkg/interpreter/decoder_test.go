@@ -14,9 +14,9 @@ func TestADecoderConstantIsAValueInTheInterpreter(t *testing.T) {
 
 func TestTheInterpreterBuildsAndAppliesDecoders(t *testing.T) {
 	got := run(t, `type User struct { name String, age Int, email Option[String] }
-userPalate := decodeMap3(fn(n, a, e) { User(n, a, e) }, field("name", asString), field("age", asInt), optionalField("email", asString))
-print(decode(userPalate, {"name": "Tama", "age": 3}))
-print(decode(userPalate, {"name": "Tama", "age": "x"}))
+userDecoder := decodeMap3(fn(n, a, e) { User(n, a, e) }, field("name", asString), field("age", asInt), optionalField("email", asString))
+print(decode(userDecoder, {"name": "Tama", "age": 3}))
+print(decode(userDecoder, {"name": "Tama", "age": "x"}))
 print(decode(asList(asInt), [1, 2, 3]))
 print(decode(decodeOneOf([asInt, asString]), 2.5))
 `)

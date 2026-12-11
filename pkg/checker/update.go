@@ -20,7 +20,7 @@ func (c *Checker) inferUpdate(e *ast.UpdateExpr) types.Type {
 		kt, known = t, true
 	case types.SumType:
 		c.addError(e.Token.Pos, "cannot update a value of %s, a %s with variants: an update copies a %s whose fields are known, so take the value apart with %s and build the variant you want",
-			t.Name, "struct", "struct", c.term("peek"))
+			t.Name, "struct", "struct", "match")
 	case types.NewType:
 		c.addError(e.Token.Pos, "cannot update a value of %s: a %s wraps one value and has no fields to replace", t.Name, "new type")
 	default:

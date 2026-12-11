@@ -57,31 +57,6 @@ var Whisker = &Dialect{
 		"type":     token.TYPE,
 		"import":   token.IMPORT,
 	},
-	terms: map[string]string{
-		"beg":     "requires",
-		"vow":     "ensures",
-		"prey":    "result",
-		"sniff":   "if",
-		"scratch": "else",
-		"nab":     "import",
-		"peek":    "match",
-		"paw":     "fn",
-		"pounce":  "effect",
-		"litter":  "List",
-		"basket":  "Dict",
-		// The built-in types are PascalCase.
-		"list":   "List",
-		"int":    "Int",
-		"float":  "Float",
-		"uint":   "UInt",
-		"string": "String",
-		"bool":   "Bool",
-		"unit":   "Unit",
-		// The type of what is not known until it runs.
-		"mystery": "Dynamic",
-		// The type of a decoder.
-		"palate": "Decoder",
-	},
 	tokenNames: map[token.TokenType]string{
 		token.LET:      "let",
 		token.FUNC:     "fn",

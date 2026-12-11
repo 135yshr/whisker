@@ -23,14 +23,13 @@ func TestGoTypeIsWrittenAsPackageDotName(t *testing.T) {
 	if got := u.String(); got != "url.URL" {
 		t.Errorf("String = %q", got)
 	}
-	// The same in both dialects: the word of no built-in type is changed.
-	if got := Spell(u, func(w string) string { return "X" + w }); got != "url.URL" {
+	if got := Spell(u); got != "url.URL" {
 		t.Errorf("Spell = %q", got)
 	}
 	if got := (GoType{Pkg: "net/http", Name: "Request"}).String(); got != "http.Request" {
 		t.Errorf("without PkgName: %q", got)
 	}
-	if got := Spell(ListType{Elem: u}, func(w string) string { return "L" + w }); got != "Llist[url.URL]" {
+	if got := Spell(ListType{Elem: u}); got != "List[url.URL]" {
 		t.Errorf("nested Spell = %q", got)
 	}
 }

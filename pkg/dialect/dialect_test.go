@@ -45,7 +45,7 @@ func TestWhiskerWritesBuiltinsInPlainWords(t *testing.T) {
 			t.Errorf("%s is not a builtin, want it written as it is", name)
 		}
 	}
-	for _, name := range []string{"hiss", "fail", "try", "is_error", "gag", "is_furball",
+	for _, name := range []string{"fail", "try", "is_error", "is_ok",
 		// snake_case is not how Whisker spells a builtin, and a conversion that
 		// is not one of the five is not there at all.
 		"assert_eq", "unwrap_or", "flat_map", "index_of", "to_string", "to_int", "to_float", "to_bytes", "to_runes", "int", "float", "string"} {

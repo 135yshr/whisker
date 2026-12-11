@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/types"
 )
 
@@ -21,9 +20,9 @@ import (
 // A violation is a defect, not an error, so it is never a Failure: it is a
 // panic that carries a *rt.Violation, boxed and native alike, and nothing but
 // the program's end, the test runner and the playground stops it (see
-// runtime/rt/contract.go). A beg reports the call that broke it, which the
+// runtime/rt/contract.go). A requires clause reports the call that broke it, which the
 // caller notes with rt.Site just before the call and the function reads first
-// of all; a vow reports the function.
+// of all; an ensures clause reports the function.
 
 // resultVar is the Go variable that holds the value a function is about to
 // return while its postconditions are checked. It is not a name a program can
@@ -80,7 +79,7 @@ const takeSite = "\t__site := rt.TakeSite()\n\t_ = __site\n"
 
 // resultWord is how Whisker writes the returned value in a clause: `result`.
 func (g *Generator) resultWord() string {
-	return dialect.Whisker.Term("prey")
+	return "result"
 }
 
 // violated writes the statement that reports a clause that did not hold.
@@ -90,9 +89,9 @@ func (g *Generator) resultWord() string {
 // parameters, and for a postcondition the returned value too. Each is boxed
 // where it is read, which is only when the clause has already failed.
 func (g *Generator) violated(fn *ast.FuncStmt, e ast.Expr, ensures bool) string {
-	kind, pos := "rt.KindBeg", "__site"
+	kind, pos := "rt.KindRequires", "__site"
 	if ensures {
-		kind, pos = "rt.KindVow", fmt.Sprintf("%q", fn.Pos().String())
+		kind, pos = "rt.KindEnsures", fmt.Sprintf("%q", fn.Pos().String())
 	}
 	params := make(map[string]bool, len(fn.Params))
 	for _, p := range fn.Params {

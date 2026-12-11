@@ -50,8 +50,8 @@ func (UnitType) Equals(t Type) bool { _, ok := Peel(t).(UnitType); return ok }
 
 // AnyType is the type of a value whose type is not known until it runs: what
 // a built-in operation answers when it cannot say (e.g. head of an unknown
-// list), and what Go gives back for an `any`. A program writes it `mystery`
-// (Whisker: `Dynamic`); the checker treats it gradually, as it always has.
+// list), and what Go gives back for an `any`. A program writes it `Dynamic`;
+// the checker treats it gradually, as it always has.
 type AnyType struct{}
 
 func (AnyType) String() string     { return "any" }
@@ -67,13 +67,13 @@ func (TestType) Equals(t Type) bool { _, ok := Peel(t).(TestType); return ok }
 // ListType represents a list type with element type.
 type ListType struct{ Elem Type }
 
-func (l ListType) String() string { return "list[" + l.Elem.String() + "]" }
+func (l ListType) String() string { return "List[" + l.Elem.String() + "]" }
 func (l ListType) Equals(t Type) bool {
 	o, ok := Peel(t).(ListType)
 	if !ok {
 		return false
 	}
-	// list[any] matches any list type (covariant)
+	// List[any] matches any list type (covariant)
 	if IsAny(l.Elem) || IsAny(o.Elem) {
 		return true
 	}
@@ -85,7 +85,7 @@ func (l ListType) Equals(t Type) bool {
 // is a decoder of what is not known.
 type DecoderType struct{ Elem Type }
 
-func (d DecoderType) String() string { return "palate[" + d.Elem.String() + "]" }
+func (d DecoderType) String() string { return "Decoder[" + d.Elem.String() + "]" }
 func (d DecoderType) Equals(t Type) bool {
 	o, ok := Unwrap(t).(DecoderType)
 	return ok && gradualEquals(d.Elem, o.Elem)
@@ -125,13 +125,13 @@ func (t TupleType) Equals(o Type) bool {
 // value type varies.
 type MapType struct{ Val Type }
 
-func (m MapType) String() string { return "basket[" + m.Val.String() + "]" }
+func (m MapType) String() string { return "Dict[" + m.Val.String() + "]" }
 func (m MapType) Equals(t Type) bool {
 	o, ok := Peel(t).(MapType)
 	if !ok {
 		return false
 	}
-	// dict[any] matches any dict, as list[any] matches any list.
+	// Dict[any] matches any dict, as List[any] matches any list.
 	if IsAny(m.Val) || IsAny(o.Val) {
 		return true
 	}
@@ -161,14 +161,14 @@ func EffectFits(dst, src FuncType) bool {
 	return !src.Effect || dst.Effect
 }
 
-// String writes a function type the way a program writes one: paw(int) bool.
+// String writes a function type the way a program writes one: fn(int) bool.
 // An unknown return type is left out, as it is written.
 func (f FuncType) String() string {
 	var s strings.Builder
 	if f.Effect {
-		s.WriteString("pounce ")
+		s.WriteString("effect ")
 	}
-	s.WriteString("paw(")
+	s.WriteString("fn(")
 	for i, p := range f.Params {
 		if i > 0 {
 			s.WriteString(", ")
@@ -185,7 +185,7 @@ func (f FuncType) String() string {
 
 // Equals reports whether two function types agree. A parameter or return
 // type that is unknown on either side agrees with anything, as an unknown list
-// element does: `paw(x) { x * 2 }` is a fine `paw(int) int`.
+// element does: `fn(x) { x * 2 }` is a fine `fn(int) int`.
 func (f FuncType) Equals(t Type) bool {
 	o, ok := Peel(t).(FuncType)
 	if !ok || len(f.Params) != len(o.Params) {
@@ -328,82 +328,74 @@ func IsNumeric(t Type) bool {
 	return false
 }
 
-// Spell writes t as String does, except that the internal words built-in types
-// are held under — basket[…], paw(…), mystery — go through spell, so the
-// dialect can name them its own way. A type the program declared keeps its
-// own name, even when that name is one of those internal words.
-func Spell(t Type, spell func(string) string) string {
+// Spell writes t as a program writes it: String, except that the built-in
+// types take their PascalCase names (Int, UInt, Dynamic). A type the program
+// declared keeps its own name.
+func Spell(t Type) string {
 	switch t := t.(type) {
 	case IntType:
-		return spell("int")
+		return "Int"
 	case FloatType:
-		return spell("float")
+		return "Float"
 	case UIntType:
-		return spell("uint")
+		return "UInt"
 	case StringType:
-		return spell("string")
+		return "String"
 	case BoolType:
-		return spell("bool")
+		return "Bool"
 	case UnitType:
-		return spell("unit")
+		return "Unit"
 	case AnyType:
-		return spell("mystery")
+		return "Dynamic"
 	case ListType:
-		return spell("list") + "[" + Spell(t.Elem, spell) + "]"
+		return "List[" + Spell(t.Elem) + "]"
 	case MapType:
-		return spell("basket") + "[" + Spell(t.Val, spell) + "]"
+		return "Dict[" + Spell(t.Val) + "]"
 	case DecoderType:
-		return spell("palate") + "[" + Spell(t.Elem, spell) + "]"
+		return "Decoder[" + Spell(t.Elem) + "]"
 	case TupleType:
 		parts := make([]string, len(t.Elems))
 		for i, e := range t.Elems {
-			parts[i] = Spell(e, spell)
+			parts[i] = Spell(e)
 		}
 		return "(" + strings.Join(parts, ", ") + ")"
 	case SumType:
-		name := t.Name
-		if word, ok := strings.CutPrefix(name, "__"); ok {
-			// The predeclared sums are the dialect's own words (Option, Result); the spell function leaves a declared one as it is.
-			name = spell(word)
-		}
-		return spellWithArgs(name, t.Args, spell)
+		return spellWithArgs(strings.TrimPrefix(t.Name, "__"), t.Args)
 	case StructType:
-		return spellWithArgs(t.Name, t.Args, spell)
+		return spellWithArgs(t.Name, t.Args)
 	case GoType:
 		if t.Pointee != nil {
-			return "*" + Spell(t.Pointee, spell)
+			return "*" + Spell(t.Pointee)
 		}
 	case FuncType:
 		var s strings.Builder
 		if t.Effect {
-			s.WriteString(spell("pounce"))
-			s.WriteString(" ")
+			s.WriteString("effect ")
 		}
-		s.WriteString(spell("paw"))
-		s.WriteString("(")
+		s.WriteString("fn(")
 		for i, p := range t.Params {
 			if i > 0 {
 				s.WriteString(", ")
 			}
-			s.WriteString(Spell(p, spell))
+			s.WriteString(Spell(p))
 		}
 		s.WriteString(")")
 		if t.Return != nil && !IsAny(t.Return) {
 			s.WriteString(" ")
-			s.WriteString(Spell(t.Return, spell))
+			s.WriteString(Spell(t.Return))
 		}
 		return s.String()
 	}
 	return t.String()
 }
 
-func spellWithArgs(name string, args []Type, spell func(string) string) string {
+func spellWithArgs(name string, args []Type) string {
 	if len(args) == 0 {
 		return name
 	}
 	parts := make([]string, len(args))
 	for i, a := range args {
-		parts[i] = Spell(a, spell)
+		parts[i] = Spell(a)
 	}
 	return name + "[" + strings.Join(parts, ", ") + "]"
 }

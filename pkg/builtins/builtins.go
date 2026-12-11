@@ -98,7 +98,7 @@ var table = index(
 	variadic("exit", "rt.Exit", rt.Exit, Impure),
 	// seed marks one entry of a fuzz corpus. `whisker test -fuzz` reads the calls
 	// off the AST before a body is generated and everywhere else compiles one
-	// to catnap, so nothing here ever counts its arguments.
+	// to nil, so nothing here ever counts its arguments.
 	variadic("seed", "rt.Seed", rt.Seed, Impure),
 	// The assertions take a condition (or a pair of values) and an optional
 	// message, so the count is theirs to judge rather than ours.
@@ -136,7 +136,7 @@ var table = index(
 	unary("trim", "rt.Trim", rt.Trim, Pure),
 	unary("sort", "rt.Sort", rt.Sort, Pure),
 	unary("reverse", "rt.Reverse", rt.Reverse, Pure),
-	// keys lists a basket's keys in sorted order, the one way to walk a basket.
+	// keys lists a Dict's keys in sorted order, the one way to walk a Dict.
 	unary("keys", "rt.Keys", rt.Keys, Pure),
 
 	binary("append", "rt.Append", rt.Append, Pure),
@@ -145,7 +145,7 @@ var table = index(
 	binary("find", "rt.Find", rt.Find, Pure),
 	// unwrapOr takes the value out of an Option, or of a Result, or the default
 	// for None and for Err.
-	// get reads a basket by key as an Option: Some(value), or None when the
+	// get reads a Dict by key as an Option: Some(value), or None when the
 	// key is absent. Indexing an absent key is a defect.
 	binary("get", "rt.Get", rt.Get, Pure),
 	binary("unwrapOr", "rt.UnwrapOr", rt.UnwrapOr, Pure),
@@ -153,8 +153,8 @@ var table = index(
 	// each exists to run effects: a call of it is never dropped or reordered.
 	binary("each", "rt.Each", rt.Each, Impure),
 	binary("flatMap", "rt.FlatMap", rt.FlatMap, Pure),
-	// partition splits a litter of landing values into the values of the landed ones
-	// and the errors of the tumbled ones, in order: a tuple of two litters.
+	// partition splits a List of Result values into the values of the Ok ones
+	// and the errors of the Err ones, in order: a tuple of two Lists.
 	unary("partition", "rt.Partition", rt.Partition, Pure),
 	binary("map", "rt.MapList", rt.MapList, Pure),
 	// parMap is map on several goroutines. Compiled code calls ParMap; the

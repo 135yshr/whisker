@@ -8,10 +8,10 @@ import (
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
-// breaks is a function that breaks fn's beg, as a generated contract check does.
+// breaks is a function that breaks fn's requires clause, as a generated contract check does.
 func breaks(fn, clause string, kv ...any) *rt.Func {
 	return rt.NewFunc(fn, func(...rt.Value) rt.Value {
-		rt.Violated(rt.KindBeg, fn, clause, "t.wsk:1:1", kv...)
+		rt.Violated(rt.KindRequires, fn, clause, "t.wsk:1:1", kv...)
 		return rt.NewUnit()
 	})
 }
@@ -84,7 +84,7 @@ func TestContractPropDropsInputsThatBreakItsOwnRequires(t *testing.T) {
 	rttesting.ContractProp("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
 		n, _ := rt.TryAsInt(args[0])
 		if n <= 0 {
-			rt.Violated(rt.KindBeg, "f", "x > 0", "", "x", args[0])
+			rt.Violated(rt.KindRequires, "f", "x > 0", "", "x", args[0])
 		}
 		return args[0]
 	})
@@ -99,7 +99,7 @@ func TestContractPropFalsifiedByABrokenEnsures(t *testing.T) {
 	rttesting.ContractProp("g", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
 		n, _ := rt.TryAsInt(args[0])
 		if n >= 10 {
-			rt.Violated(rt.KindVow, "g", "result < 10", "t.wsk:1:1", "result", args[0])
+			rt.Violated(rt.KindEnsures, "g", "result < 10", "t.wsk:1:1", "result", args[0])
 		}
 		return args[0]
 	})
@@ -111,13 +111,13 @@ func TestContractPropFalsifiedByABrokenEnsures(t *testing.T) {
 	}
 }
 
-// Another function's broken beg inside the one being tried is a real defect, not
+// Another function's broken requires clause inside the one being tried is a real defect, not
 // the function refusing its input.
 func TestContractPropDoesNotDropAnotherFunctionsBeg(t *testing.T) {
 	out, _ := setup(t)
 	t.Setenv(rttesting.EnvPropSeed, "7")
 	rttesting.ContractProp("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
-		rt.Violated(rt.KindBeg, "helper", "x > 0", "t.wsk:2:2", "x", args[0])
+		rt.Violated(rt.KindRequires, "helper", "x > 0", "t.wsk:2:2", "x", args[0])
 		return args[0]
 	})
 	if got := out.String(); !strings.Contains(got, "FAIL: contract of f") {

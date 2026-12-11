@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // propFunc is a prop_ function found in a test file: its parameters, the
@@ -35,7 +34,7 @@ func (g *Generator) propTypeExpr(texpr ast.TypeExpr) (typeName, reason string) {
 		switch t.Name {
 		case "int", "uint", "float", "string", "bool":
 			return t.Name, ""
-		case "litter":
+		case "List":
 			if len(t.Args) != 1 {
 				return "list", ""
 			}
@@ -45,7 +44,7 @@ func (g *Generator) propTypeExpr(texpr ast.TypeExpr) (typeName, reason string) {
 			}
 			return "list[" + elem + "]", ""
 		}
-		return "", fmt.Sprintf("has a type (%s) that cannot be generated (use %s)", g.term(t.Name), g.propTypeList())
+		return "", fmt.Sprintf("has a type (%s) that cannot be generated (use %s)", basicWord(t.Name), g.propTypeList())
 	}
 	return "", fmt.Sprintf("has a type that cannot be generated (use %s)", g.propTypeList())
 }
@@ -133,14 +132,27 @@ func bodyNames(stmts []ast.Stmt, into map[string]bool) {
 	}
 }
 
-// term is Whisker's word for one of the internal words (see the dialect's
-// terms).
-func (g *Generator) term(word string) string {
-	return dialect.Whisker.Term(word)
+// basicWord is how a program writes the type the AST holds under name: Int for
+// int, UInt for uint, any other name (List, Dict) as it is.
+func basicWord(name string) string {
+	switch name {
+	case "int":
+		return "Int"
+	case "float":
+		return "Float"
+	case "uint":
+		return "UInt"
+	case "string":
+		return "String"
+	case "bool":
+		return "Bool"
+	case "unit":
+		return "Unit"
+	}
+	return name
 }
 
-// propTypeList names the types a property parameter may have, in the
-// dialect's own spelling.
+// propTypeList names the types a property parameter may have.
 func (g *Generator) propTypeList() string {
-	return fmt.Sprintf("%s, %s, %s, %s, %s or %s", g.term("int"), g.term("uint"), g.term("float"), g.term("string"), g.term("bool"), g.term("litter"))
+	return "Int, UInt, Float, String, Bool or List"
 }

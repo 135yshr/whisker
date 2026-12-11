@@ -125,7 +125,7 @@ fn greet(name) {
 	}
 }
 
-func TestMissingReturnTypeWithBring(t *testing.T) {
+func TestMissingReturnTypeWithTrailingValue(t *testing.T) {
 	_, errs := check(t, `
 fn greet(name String) {
   "Hello, " + name

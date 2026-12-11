@@ -64,10 +64,10 @@ func (t *translator) fnValue(e ast.Expr, env scope) (*fnVal, bool, error) {
 	switch e := e.(type) {
 	case *ast.LambdaExpr:
 		if e.Effect {
-			return nil, false, unsup("it uses a lambda (%s) with side effects", t.term("paw"))
+			return nil, false, unsup("it uses a lambda (%s) with side effects", "fn")
 		}
 		if e.Body == nil && e.Block == nil {
-			return nil, false, unsup("it uses a lambda (%s) with no body", t.term("paw"))
+			return nil, false, unsup("it uses a lambda (%s) with no body", "fn")
 		}
 		return &fnVal{lam: e, env: env}, true, nil
 	case *ast.Ident:

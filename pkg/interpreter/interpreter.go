@@ -9,7 +9,6 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/builtins"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/runtime/rt"
@@ -22,7 +21,7 @@ type tailCallSignal struct {
 	Args []rt.Value
 }
 
-// returnSignal is used to implement bring (return) via panic/recover.
+// returnSignal is used to implement a return via panic/recover.
 type returnSignal struct {
 	Value rt.Value
 }
@@ -379,7 +378,7 @@ func (interp *Interpreter) execIf(s *ast.IfStmt, env *Environment) {
 
 // evalIfValue is an if written where a value is wanted: the value of the
 // branch it takes, which is that branch's last expression. An if with no else
-// whose condition fails has none, which is unit, held as catnap.
+// whose condition fails has none, which is unit.
 func (interp *Interpreter) evalIfValue(s *ast.IfStmt, env *Environment) rt.Value {
 	if interp.condition(s.Condition, env) {
 		return interp.evalValueBlock(s.Body, env.Child())
@@ -537,7 +536,7 @@ const resultName = "\x00result"
 func (interp *Interpreter) checkRequires(fn *ast.FuncStmt, env *Environment, site string) {
 	for _, e := range fn.Requires {
 		interp.holds(e, env, func() {
-			interp.violated(rt.KindBeg, fn, e, site, env)
+			interp.violated(rt.KindRequires, fn, e, site, env)
 		})
 	}
 }
@@ -558,7 +557,7 @@ func (interp *Interpreter) checkEnsures(fn *ast.FuncStmt, closure *Environment, 
 	env.Define(resultName, result)
 	for _, e := range fn.Ensures {
 		interp.holds(e, env, func() {
-			interp.violated(rt.KindVow, fn, e, fn.Pos().String(), env)
+			interp.violated(rt.KindEnsures, fn, e, fn.Pos().String(), env)
 		})
 	}
 	return result
@@ -574,7 +573,7 @@ func (interp *Interpreter) holds(e ast.Expr, env *Environment, violated func()) 
 
 // resultWord is how Whisker writes the returned value in a clause.
 func (interp *Interpreter) resultWord() string {
-	return dialect.Whisker.Term("prey")
+	return "result"
 }
 
 // violated reports a clause of fn that did not hold, as the compiled program
@@ -588,7 +587,7 @@ func (interp *Interpreter) violated(kind string, fn *ast.FuncStmt, e ast.Expr, p
 	var kv []any
 	for _, name := range ast.ClauseNames(e) {
 		switch {
-		case name == "result" && kind == rt.KindVow:
+		case name == "result" && kind == rt.KindEnsures:
 			kv = append(kv, interp.resultWord(), env.Get(resultName))
 		case name == "self" && env.Has("self"):
 			kv = append(kv, name, env.Get("self"))
@@ -600,8 +599,8 @@ func (interp *Interpreter) violated(kind string, fn *ast.FuncStmt, e ast.Expr, p
 }
 
 // checkTypedReturn holds a fully native-typed function to its declared return
-// type, as the compiled program does when it unboxes the result: a `peek` with
-// no matching arm, say, answers catnap, which an `int` function cannot return.
+// type, as the compiled program does when it unboxes the result: a `match` with
+// no matching arm, say, answers unit, which an `int` function cannot return.
 // A value that is not of that type is a defect, as it is there.
 func (interp *Interpreter) checkTypedReturn(fn *ast.FuncStmt, result rt.Value) rt.Value {
 	if interp.typeInfo == nil {
@@ -844,7 +843,7 @@ func requireArgs(name string, args []rt.Value, count int) {
 // captured output — can reach it; the rest ignore it.
 type builtinFn func(interp *Interpreter, args []rt.Value) rt.Value
 
-// builtinTable is every function a program can use without a nab, keyed by the
+// builtinTable is every function a program can use without an import, keyed by the
 // name it is written under.
 //
 // It is read off the one table in pkg/builtins, which names the runtime
@@ -1074,7 +1073,7 @@ func (interp *Interpreter) evalLambdaExpr(body ast.Expr, env *Environment) (resu
 
 // evalLambdaBlock runs a block-bodied lambda. A trailing expression statement
 // is the result, mirroring the single-expression form; otherwise the value is
-// whatever `bring` returned, or catnap.
+// whatever `return` returned, or unit.
 func (interp *Interpreter) evalLambdaBlock(stmts []ast.Stmt, env *Environment) rt.Value {
 	var result rt.Value
 	var foreign any

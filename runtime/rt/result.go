@@ -123,7 +123,7 @@ func TryEnd(e Value) Value {
 	panic(AssertionFailure{Message: msg})
 }
 
-// withArticle puts "a" or "an" before a word: an Ok, a tumbled.
+// withArticle puts "a" or "an" before a word: an Ok, a Result.
 func withArticle(w string) string {
 	if w != "" && strings.ContainsRune("AEIOUaeiou", rune(w[0])) {
 		return "an " + w

@@ -9,8 +9,8 @@ import (
 // would be silently unchecked, so it is refused.
 func TestAPropertyOrFuzzTargetCannotCarryAContract(t *testing.T) {
 	cases := map[string]string{
-		"prop": "fn propA(x Int)\n  requires x > 0\n{\n  assert(true)\n}\n",
-		"vow":  "fn propB(x Int)\n  ensures x > 0\n{\n  assert(true)\n}\n",
+		"requires": "fn propA(x Int)\n  requires x > 0\n{\n  assert(true)\n}\n",
+		"ensures":  "fn propB(x Int)\n  ensures x > 0\n{\n  assert(true)\n}\n",
 	}
 	for name, src := range cases {
 		t.Run(name, func(t *testing.T) {

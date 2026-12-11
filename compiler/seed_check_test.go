@@ -39,7 +39,7 @@ func TestWhiskerSeedErrorsAreInWhiskersVoice(t *testing.T) {
 		"uint gets int":  {"fn fuzzA(x UInt) {\n  seed(7)\n}\n", "write 7u"},
 		"float gets int": {"fn fuzzA(x Float) {\n  seed(7)\n}\n", "write 7.0"},
 		"not a literal":  {"fn fuzzA(x Int) {\n  seed(1 + 2)\n}\n", "must be a literal"},
-		"litter":         {"fn fuzzA(xs List[Int]) {\n  assert(true)\n}\n", "cannot be fuzzed"},
+		"list":           {"fn fuzzA(xs List[Int]) {\n  assert(true)\n}\n", "cannot be fuzzed"},
 		"count":          {"fn propA(x Int) {\n  seed(1, 2)\n  assert(true)\n}\n", "seed 1 has 2 values"},
 	} {
 		t.Run(name, func(t *testing.T) {

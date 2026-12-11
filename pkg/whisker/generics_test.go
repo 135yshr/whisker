@@ -50,11 +50,11 @@ func TestNestedTypeArguments(t *testing.T) {
 	prog := parseWsk(t, "fn f(xs List[Option[Int]], d Dict[List[String]]) List[Int] { [] }\nys List[Int] := []\n")
 	fn := prog.Stmts[0].(*ast.FuncStmt)
 	xs := fn.Params[0].TypeAnn.(*ast.BasicType)
-	if xs.Name != "litter" || xs.Args[0].(*ast.NamedType).Args[0].(*ast.BasicType).Name != "int" {
+	if xs.Name != "List" || xs.Args[0].(*ast.NamedType).Args[0].(*ast.BasicType).Name != "int" {
 		t.Errorf("xs = %+v", xs)
 	}
 	d := fn.Params[1].TypeAnn.(*ast.BasicType)
-	if d.Name != "basket" || d.Args[0].(*ast.BasicType).Name != "litter" {
+	if d.Name != "Dict" || d.Args[0].(*ast.BasicType).Name != "List" {
 		t.Errorf("d = %+v", d)
 	}
 	if v := prog.Stmts[1].(*ast.VarStmt); v.TypeAnn.(*ast.BasicType).Args == nil {

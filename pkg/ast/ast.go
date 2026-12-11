@@ -89,11 +89,11 @@ func (n *StringLit) Pos() token.Position { return n.Token.Pos }
 func (n *StringLit) nodeTag()            {}
 func (n *StringLit) exprTag()            {}
 
-// BoolLit represents a boolean literal (yarn/hairball).
+// BoolLit represents a boolean literal (true / false).
 type BoolLit struct {
 	// Token is the source token.
 	Token token.Token
-	// Value is true for yarn, false for hairball.
+	// Value is true for `true`, false for `false`.
 	Value bool
 }
 
@@ -101,7 +101,7 @@ func (n *BoolLit) Pos() token.Position { return n.Token.Pos }
 func (n *BoolLit) nodeTag()            {}
 func (n *BoolLit) exprTag()            {}
 
-// UnitLit represents a nil literal (catnap).
+// UnitLit represents the unit literal `()`.
 type UnitLit struct {
 	// Token is the source token.
 	Token token.Token
@@ -175,12 +175,12 @@ func (n *CallExpr) Pos() token.Position {
 func (n *CallExpr) nodeTag() {}
 func (n *CallExpr) exprTag() {}
 
-// LambdaExpr represents a lambda expression (e.g. paw(x) { x * 2 }).
+// LambdaExpr represents a lambda expression (e.g. fn(x) { x * 2 }).
 //
 // A lambda body is either a single expression, whose value is the result, or a
 // block of statements. Exactly one of Body and Block is set.
 type LambdaExpr struct {
-	// Token is the paw keyword token.
+	// Token is the fn keyword token.
 	Token token.Token
 	// Params is the list of parameters with optional type annotations.
 	Params []Param
@@ -305,9 +305,9 @@ func (n *TryExpr) Pos() token.Position { return n.Token.Pos }
 func (n *TryExpr) nodeTag()            {}
 func (n *TryExpr) exprTag()            {}
 
-// MatchExpr represents a peek (pattern match) expression.
+// MatchExpr represents a pattern match expression.
 type MatchExpr struct {
-	// Token is the peek keyword token.
+	// Token is the match keyword token.
 	Token token.Token
 	// Subject is the expression being matched.
 	Subject Expr
@@ -363,11 +363,11 @@ type TryOrigin struct {
 	Option bool
 }
 
-// MatchArm represents a single arm in a peek expression.
+// MatchArm represents a single arm in a match expression.
 type MatchArm struct {
 	// Pattern is the pattern to match against.
 	Pattern Pattern
-	// Guard is the condition written after `sniff`, or nil when the arm has
+	// Guard is the condition written after `if`, or nil when the arm has
 	// none. It is tested once the pattern has matched, with the pattern's
 	// bindings in scope, and the arm is taken only when it holds.
 	Guard Expr
@@ -587,9 +587,9 @@ func (n *MemberExpr) exprTag()            {}
 
 // --- Statements ---
 
-// FetchStmt represents a package import (nab "clock" or nab "clock" tag c).
+// FetchStmt represents a package import (import go "os").
 type FetchStmt struct {
-	// Token is the nab keyword token.
+	// Token is the import keyword token.
 	Token token.Token
 	// Path is the package name, or the Go import path when Go is set.
 	Path string
@@ -756,7 +756,7 @@ func (n *FuncStmt) stmtTag()            {}
 
 // ReturnStmt is the return of a path: the parsers make one from the last
 // expression of a body (ImplicitReturn), and the desugaring makes others. No
-// program writes one, because bring / return were removed.
+// program writes one, because return was removed.
 type ReturnStmt struct {
 	// Token is the token of the expression the path ends in.
 	Token token.Token
@@ -770,7 +770,7 @@ func (n *ReturnStmt) Pos() token.Position { return n.Token.Pos }
 func (n *ReturnStmt) nodeTag()            {}
 func (n *ReturnStmt) stmtTag()            {}
 
-// IfStmt represents a conditional (sniff/scratch, whisker: if/else).
+// IfStmt represents a conditional (if / else).
 //
 // It is both a statement and an expression. Written where a statement is, it
 // runs for what it does; written where a value is wanted (a binding, an
@@ -779,7 +779,7 @@ func (n *ReturnStmt) stmtTag()            {}
 // expression. Parsers wrap an if that ends a block whose value is wanted in an
 // ExprStmt, so that the block's last statement is the expression it gives.
 type IfStmt struct {
-	// Token is the sniff keyword token.
+	// Token is the if keyword token.
 	Token token.Token
 	// Condition is the condition expression.
 	Condition Expr
@@ -902,7 +902,7 @@ func (n *NewTypeStmt) stmtTag()            {}
 // Ident named result, so that a binding the program calls result is never
 // mistaken for it.
 type ResultExpr struct {
-	// Token is the prey or result token.
+	// Token is the result token.
 	Token token.Token
 }
 

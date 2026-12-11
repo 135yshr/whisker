@@ -103,7 +103,7 @@ print(t.now() > 0)`},
 }
 
 // A dict is keyed by string literals. Anything else was accepted and then
-// dropped while generating code, so `{1: "a"}` built an empty basket rather
+// dropped while generating code, so `{1: "a"}` built an empty dict rather
 // than saying it could not be built.
 func TestDictKeysMustBeStringLiterals(t *testing.T) {
 	rejected := []struct {

@@ -105,8 +105,8 @@ func valueBlock(body []Stmt, always bool) []Stmt {
 	return replaceLast(body, &ExprStmt{Token: ife.Token, Expr: ife})
 }
 
-// ReturnOfIf reads `bring <if with an else>` as the if whose branches each
-// bring their own value, which is what it means: a branch that is a failure
+// ReturnOfIf reads `return <if with an else>` as the if whose branches each
+// return their own value, which is what it means: a branch that is a failure
 // is then a failure the function returns, as it is when written out.
 // Anything else is the return it was.
 func ReturnOfIf(ret *ReturnStmt) Stmt {
@@ -121,7 +121,7 @@ func ReturnOfIf(ret *ReturnStmt) Stmt {
 // its arms returns, so that what an arm ends in is in tail position: a call to
 // the function itself there is a loop, as it is at the end of an if branch.
 //
-// An arm written as a block may not contain a bring, as it may not where a
+// An arm written as a block may not contain a return, as it may not where a
 // match is a value; such a match is left as it is for the checker to refuse.
 func TailMatch(m *MatchExpr) *MatchExpr {
 	if m.Tail {

@@ -68,7 +68,7 @@ func kindOf(t types.Type, v rt.Value) string {
 		}
 	case types.MapType:
 		if _, ok := v.(*rt.Map); !ok && !isUnit {
-			return "basket, got " + v.Type()
+			return "a Dict, got " + v.Type()
 		}
 	case types.TupleType:
 		tup, ok := v.(*rt.Tuple)

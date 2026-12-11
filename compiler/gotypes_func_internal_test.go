@@ -86,7 +86,7 @@ func TestGoPackagesMemberCarriesTheSignatureOfAFunction(t *testing.T) {
 // A uint, uint64 or uintptr is a UInt, as a parameter, a result, and an
 // element of a collection; the narrower unsigned kinds stay Int.
 func TestSignatureReadsAWideUnsignedAsUInt(t *testing.T) {
-	for decl, want := range map[string]string{"uint64": "uint", "uint": "uint", "uintptr": "uint", "[]uint64": "list[uint]", "map[string]uint": "basket[uint]"} {
+	for decl, want := range map[string]string{"uint64": "uint", "uint": "uint", "uintptr": "uint", "[]uint64": "List[uint]", "map[string]uint": "Dict[uint]"} {
 		f, got, _ := signature(t, "", "func F(n uint64) "+decl+" { return "+zero(decl)+" }")
 		if got != want {
 			t.Errorf("a result of %s is %s, want %s", decl, got, want)
