@@ -38,7 +38,7 @@ fn fuzzHalfRoundTrip(x Int) {
 func TestFuzzBodyIsAFunctionOfItsOwn(t *testing.T) {
 	helpers, tests := generateFuzz(t, fuzzSource)
 
-	if !strings.Contains(helpers, "func fuzzHalfRoundTrip(x meow.Value) meow.Value {") {
+	if !strings.Contains(helpers, "func fuzzHalfRoundTrip(x rt.Value) rt.Value {") {
 		t.Errorf("expected a boxed body function, got:\n%s", helpers)
 	}
 	if strings.Contains(tests, "return __f") {
@@ -51,10 +51,10 @@ func TestFuzzBodyIsAFunctionOfItsOwn(t *testing.T) {
 func TestAFuzzFailureIsRaisedOnTheTestingT(t *testing.T) {
 	_, tests := generateFuzz(t, fuzzSource)
 
-	if !strings.Contains(tests, "meow.IsErr(__f)") {
+	if !strings.Contains(tests, "rt.IsErr(__f)") {
 		t.Errorf("expected the closure to call the body and inspect its answer, got:\n%s", tests)
 	}
-	if !strings.Contains(tests, `__t.Fatalf("Hiss! fuzzHalfRoundTrip(x=%#v) failed, nya~: %s", x_raw, meow.TryError(__f).String())`) {
+	if !strings.Contains(tests, `__t.Fatalf("Hiss! fuzzHalfRoundTrip(x=%#v) failed, nya~: %s", x_raw, rt.TryError(__f).String())`) {
 		t.Errorf("expected a failure naming the target, the input and the message, got:\n%s", tests)
 	}
 }
@@ -92,7 +92,7 @@ func TestAFuzzParameterMayBeCalledLikeTheHandle(t *testing.T) {
 	if !strings.Contains(tests, "__t_.Fatalf(") {
 		t.Errorf("expected the failure to be raised on the renamed handle, got:\n%s", tests)
 	}
-	if strings.Contains(tests, "__t := ") && !strings.Contains(tests, "__t := meow.") {
+	if strings.Contains(tests, "__t := ") && !strings.Contains(tests, "__t := rt.") {
 		t.Errorf("expected the parameter's own conversion to keep the name, got:\n%s", tests)
 	}
 }

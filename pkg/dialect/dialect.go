@@ -15,7 +15,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/token"
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // Dialect is one surface language.
@@ -199,11 +199,11 @@ func (d *Dialect) Term(word string) string {
 // Say is msg in the dialect's voice: the runtime's messages open with "Hiss!"
 // and close with "nya~", and the dialect has its own words for those two.
 func (d *Dialect) Say(msg string) string {
-	return meowrt.Revoice(msg, d.terms)
+	return rt.Revoice(msg, d.terms)
 }
 
 // RuntimeWords is the table a program of this dialect hands the runtime
-// (meowrt.UseWords), so that its messages say the dialect's words for types
+// (rt.UseWords), so that its messages say the dialect's words for types
 // and for the voice of a message: the dialect's terms. Nil for a dialect
 // with none.
 func (d *Dialect) RuntimeWords() map[string]string {

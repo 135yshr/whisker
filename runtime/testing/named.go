@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // Test is a test as a value: a name and a body to run, or a name and the
@@ -14,8 +14,8 @@ import (
 // a test file binds at its top level, after the top level has run.
 type Test struct {
 	Name     string
-	Body     *meowrt.Func // nil for a group
-	Children []*Test      // the tests of a group, in order
+	Body     *rt.Func // nil for a group
+	Children []*Test  // the tests of a group, in order
 	group    bool
 }
 
@@ -25,35 +25,35 @@ func (t *Test) String() string { return "test " + strconv.Quote(t.Name) }
 
 // NewTest is the builtin test(name, body): one test, named, whose body runs
 // when the test does.
-func NewTest(name, body meowrt.Value) meowrt.Value {
-	n, ok := name.(*meowrt.String)
+func NewTest(name, body rt.Value) rt.Value {
+	n, ok := name.(*rt.String)
 	if !ok {
-		return meowrt.Defect("Hiss! %s expects a String name, got %s, nya~", "test", name.Type())
+		return rt.Defect("Hiss! %s expects a String name, got %s, nya~", "test", name.Type())
 	}
-	fn, ok := body.(*meowrt.Func)
+	fn, ok := body.(*rt.Func)
 	if !ok {
-		return meowrt.Defect("Hiss! %s expects a function to run, got %s, nya~", "test", body.Type())
+		return rt.Defect("Hiss! %s expects a function to run, got %s, nya~", "test", body.Type())
 	}
 	return &Test{Name: n.Val, Body: fn}
 }
 
 // Describe is the builtin describe(name, tests): the tests of a list under one
 // name, which is shown before each of theirs.
-func Describe(name, tests meowrt.Value) meowrt.Value {
+func Describe(name, tests rt.Value) rt.Value {
 	word := "describe"
-	n, ok := name.(*meowrt.String)
+	n, ok := name.(*rt.String)
 	if !ok {
-		return meowrt.Defect("Hiss! %s expects a String name, got %s, nya~", word, name.Type())
+		return rt.Defect("Hiss! %s expects a String name, got %s, nya~", word, name.Type())
 	}
-	l, ok := tests.(*meowrt.List)
+	l, ok := tests.(*rt.List)
 	if !ok {
-		return meowrt.Defect("Hiss! %s expects a List of tests, got %s, nya~", word, tests.Type())
+		return rt.Defect("Hiss! %s expects a List of tests, got %s, nya~", word, tests.Type())
 	}
 	children := make([]*Test, 0, len(l.Items))
 	for _, item := range l.Items {
 		t, ok := item.(*Test)
 		if !ok {
-			return meowrt.Defect("Hiss! %s expects a List of tests, but it holds %s, nya~", word, item.Type())
+			return rt.Defect("Hiss! %s expects a List of tests, but it holds %s, nya~", word, item.Type())
 		}
 		children = append(children, t)
 	}
@@ -63,22 +63,22 @@ func Describe(name, tests meowrt.Value) meowrt.Value {
 // TestName builds a test's name from the pieces of a name literal with
 // {name} in it: a String piece is taken as it is, and any other value as
 // toString writes it.
-func TestName(parts ...meowrt.Value) meowrt.Value {
+func TestName(parts ...rt.Value) rt.Value {
 	var b strings.Builder
 	for _, p := range parts {
-		if s, ok := p.(*meowrt.String); ok {
+		if s, ok := p.(*rt.String); ok {
 			b.WriteString(s.Val)
 		} else {
 			b.WriteString(p.String())
 		}
 	}
-	return meowrt.NewString(b.String())
+	return rt.NewString(b.String())
 }
 
 // leaf is one test to run, under the name it is shown with.
 type leaf struct {
 	name  string
-	body  *meowrt.Func
+	body  *rt.Func
 	empty bool // the test, or a group it is in, has an empty name
 }
 
@@ -86,7 +86,7 @@ type leaf struct {
 // values of the top-level bindings of a test file. A value that is not a Test
 // is passed over. A group's tests are run in the order of its list, each shown
 // as "group / test".
-func RunTests(values ...meowrt.Value) meowrt.Value {
+func RunTests(values ...rt.Value) rt.Value {
 	var leaves []leaf
 	for _, v := range values {
 		if t, ok := v.(*Test); ok {
@@ -97,7 +97,7 @@ func RunTests(values ...meowrt.Value) meowrt.Value {
 	for i, l := range leaves {
 		runLeaf(names[i], l)
 	}
-	return meowrt.NewUnit()
+	return rt.NewUnit()
 }
 
 // flatten lists the tests t holds, each under its whole name; in is the

@@ -7,14 +7,14 @@ import (
 	"os"
 	"strings"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // assertionFailure ends the test (or the program) with the failure of an
 // assertion: it panics, and Run, Catwalk and the property runner are where it
 // is met.
-func assertionFailure(msg string) meowrt.Value {
-	return meowrt.AssertionFailed(msg)
+func assertionFailure(msg string) rt.Value {
+	return rt.AssertionFailed(msg)
 }
 
 // panicSaid is a panic that ended a test, in the program's voice. A broken
@@ -22,10 +22,10 @@ func assertionFailure(msg string) meowrt.Value {
 // sit on lines of their own under the test's — and the run goes on to the next
 // test, as it does for any other failure.
 func panicSaid(r any) string {
-	if v, ok := meowrt.AsViolation(r); ok {
+	if v, ok := rt.AsViolation(r); ok {
 		return strings.ReplaceAll(v.Report(), "\n", "\n    ")
 	}
-	return meowrt.SayPanic(r)
+	return rt.SayPanic(r)
 }
 
 type testResult struct {
@@ -58,24 +58,24 @@ func Reset(w io.Writer, exit func(int)) {
 
 // Judge asserts that a condition is truthy. On failure it panics with an
 // AssertionFailure, which Run/Catwalk meet. Returns NewUnit on success.
-func Judge(args ...meowrt.Value) meowrt.Value {
+func Judge(args ...rt.Value) rt.Value {
 	if len(args) < 1 {
-		return meowrt.Defect("%s", "Hiss! assert expects at least 1 argument, nya~")
+		return rt.Defect("%s", "Hiss! assert expects at least 1 argument, nya~")
 	}
-	if !meowrt.Cond(args[0]) {
+	if !rt.Cond(args[0]) {
 		msg := "assertion failed: expected true"
 		if len(args) >= 2 {
 			msg = args[1].String()
 		}
 		return assertionFailure(msg)
 	}
-	return meowrt.NewUnit()
+	return rt.NewUnit()
 }
 
 // Expect asserts that two values are equal (by String representation).
-func Expect(args ...meowrt.Value) meowrt.Value {
+func Expect(args ...rt.Value) rt.Value {
 	if len(args) < 2 {
-		return meowrt.Defect("%s", "Hiss! assertEq expects at least 2 arguments, nya~")
+		return rt.Defect("%s", "Hiss! assertEq expects at least 2 arguments, nya~")
 	}
 	actual := args[0]
 	expected := args[1]
@@ -86,7 +86,7 @@ func Expect(args ...meowrt.Value) meowrt.Value {
 		}
 		return assertionFailure(msg)
 	}
-	return meowrt.NewUnit()
+	return rt.NewUnit()
 }
 
 // Betray asserts that calling fn breaks a contract, and answers with the report
@@ -100,16 +100,16 @@ func Expect(args ...meowrt.Value) meowrt.Value {
 // Like the other assertions it fails with an AssertionFailure, which ends the test
 // that called it: when fn returns, so the contract held; and when fn fails with
 // an error, since an error is not what was being asked for.
-func Betray(fn meowrt.Value) (result meowrt.Value) {
+func Betray(fn rt.Value) (result rt.Value) {
 	name := "assertViolates"
-	f, ok := fn.(*meowrt.Func)
+	f, ok := fn.(*rt.Func)
 	if !ok {
 		return assertionFailure(fmt.Sprintf("Hiss! %s expects a function, got %s, nya~", name, fn.Type()))
 	}
 	// A violation is raised from inside the function that broke its contract,
 	// which leaves the program pointing there. Taken here, it goes back to
 	// where assertViolates was called, so what fails next is reported where it happens.
-	here := meowrt.Where()
+	here := rt.Where()
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -117,16 +117,16 @@ func Betray(fn meowrt.Value) (result meowrt.Value) {
 		}
 		// A defect is not a broken contract: it ends the program as it would
 		// anywhere else.
-		if v, ok := meowrt.AsViolation(r); ok && v.Kind != meowrt.KindDefect {
-			meowrt.Here(here)
+		if v, ok := rt.AsViolation(r); ok && v.Kind != rt.KindDefect {
+			rt.Here(here)
 			result = v.Value()
 			return
 		}
 		panic(r)
 	}()
 	ret := f.Call()
-	if fb, ok := meowrt.AsFurball(ret); ok {
-		meowrt.Here(here)
+	if fb, ok := rt.AsFurball(ret); ok {
+		rt.Here(here)
 		return notAViolation(name, fb.Msg())
 	}
 	return assertionFailure(fmt.Sprintf("Hiss! %s expected the function to break a contract, but it ran to the end, nya~", name))
@@ -134,7 +134,7 @@ func Betray(fn meowrt.Value) (result meowrt.Value) {
 
 // notAViolation is Betray's failure for a function that failed with an error,
 // which is a different thing from breaking a contract and is said to be.
-func notAViolation(name, msg string) meowrt.Value {
+func notAViolation(name, msg string) rt.Value {
 	return assertionFailure(fmt.Sprintf("Hiss! %s expected the function to break a contract, but it failed with an error: %s, nya~", name, bare(msg)))
 }
 
@@ -153,59 +153,59 @@ func bare(msg string) string {
 }
 
 // Refuse asserts that a condition is falsy.
-func Refuse(args ...meowrt.Value) meowrt.Value {
+func Refuse(args ...rt.Value) rt.Value {
 	if len(args) < 1 {
-		return meowrt.Defect("%s", "Hiss! assertNot expects at least 1 argument, nya~")
+		return rt.Defect("%s", "Hiss! assertNot expects at least 1 argument, nya~")
 	}
-	if meowrt.Cond(args[0]) {
+	if rt.Cond(args[0]) {
 		msg := "assertion failed: expected false"
 		if len(args) >= 2 {
 			msg = args[1].String()
 		}
 		return assertionFailure(msg)
 	}
-	return meowrt.NewUnit()
+	return rt.NewUnit()
 }
 
 // Run executes a named test function, recording the result.
 // A failed assertion (an AssertionFailure panic) or any other panic is treated
 // as a failure.
-func Run(args ...meowrt.Value) meowrt.Value {
+func Run(args ...rt.Value) rt.Value {
 	if len(args) < 2 {
-		return meowrt.Defect("%s", "Hiss! run expects 2 arguments (name, fn), nya~")
+		return rt.Defect("%s", "Hiss! run expects 2 arguments (name, fn), nya~")
 	}
-	name, ok := args[0].(*meowrt.String)
+	name, ok := args[0].(*rt.String)
 	if !ok {
-		return meowrt.Defect("%s", fmt.Sprintf("Hiss! run expects a String name, got %s, nya~", args[0].Type()))
+		return rt.Defect("%s", fmt.Sprintf("Hiss! run expects a String name, got %s, nya~", args[0].Type()))
 	}
-	fn, ok := args[1].(*meowrt.Func)
+	fn, ok := args[1].(*rt.Func)
 	if !ok {
-		return meowrt.Defect("%s", fmt.Sprintf("Hiss! run expects a Func, got %s, nya~", args[1].Type()))
+		return rt.Defect("%s", fmt.Sprintf("Hiss! run expects a Func, got %s, nya~", args[1].Type()))
 	}
 
 	passed, msg := runBody(fn)
 	record(name.Val, passed, msg)
-	return meowrt.NewBool(passed)
+	return rt.NewBool(passed)
 }
 
 // runBody runs the body of a test. A failed assertion (an AssertionFailure
 // panic), any other panic and an error it gives back are each a failure, and
 // msg says what it was.
-func runBody(fn *meowrt.Func) (passed bool, msg string) {
+func runBody(fn *rt.Func) (passed bool, msg string) {
 	passed = true
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
 				passed = false
-				if af, ok := r.(meowrt.AssertionFailure); ok {
-					msg = (&meowrt.Furball{Message: af.Message}).String()
+				if af, ok := r.(rt.AssertionFailure); ok {
+					msg = (&rt.Furball{Message: af.Message}).String()
 				} else {
 					msg = panicSaid(r)
 				}
 			}
 		}()
 		ret := fn.Call()
-		if f, ok := ret.(*meowrt.Furball); ok {
+		if f, ok := ret.(*rt.Furball); ok {
 			passed = false
 			msg = f.String()
 			return
@@ -214,17 +214,17 @@ func runBody(fn *meowrt.Func) (passed bool, msg string) {
 		// gives back the Err (or the None) rather than ending the test. It
 		// ends it here, with the same report.
 		if failedTry(ret) {
-			meowrt.TryEnd(meowrt.TryError(ret))
+			rt.TryEnd(rt.TryError(ret))
 		}
 	}()
 	return passed, msg
 }
 
 // failedTry reports whether a test's body gave back an Err or a None.
-func failedTry(v meowrt.Value) bool {
-	k, ok := v.(*meowrt.Kitty)
-	return ok && (k.Sum == meowrt.SumResult && k.TypeName == meowrt.VariantErr ||
-		k.Sum == meowrt.SumOption && k.TypeName == meowrt.VariantNone)
+func failedTry(v rt.Value) bool {
+	k, ok := v.(*rt.Kitty)
+	return ok && (k.Sum == rt.SumResult && k.TypeName == rt.VariantErr ||
+		k.Sum == rt.SumOption && k.TypeName == rt.VariantNone)
 }
 
 // record prints a test's line and keeps its result for Report.
@@ -240,28 +240,28 @@ func record(name string, passed bool, msg string) {
 // Catwalk executes a named function, captures stdout, and compares it with
 // the expected output. A failed assertion or a panic inside the function counts
 // as a failure.
-func Catwalk(args ...meowrt.Value) meowrt.Value {
+func Catwalk(args ...rt.Value) rt.Value {
 	if len(args) < 3 {
-		return meowrt.Defect("%s", "Hiss! catwalk expects 3 arguments (name, fn, expected), nya~")
+		return rt.Defect("%s", "Hiss! catwalk expects 3 arguments (name, fn, expected), nya~")
 	}
-	name, ok := args[0].(*meowrt.String)
+	name, ok := args[0].(*rt.String)
 	if !ok {
-		return meowrt.Defect("%s", fmt.Sprintf("Hiss! catwalk expects a String name, got %s, nya~", args[0].Type()))
+		return rt.Defect("%s", fmt.Sprintf("Hiss! catwalk expects a String name, got %s, nya~", args[0].Type()))
 	}
-	fn, ok := args[1].(*meowrt.Func)
+	fn, ok := args[1].(*rt.Func)
 	if !ok {
-		return meowrt.Defect("%s", fmt.Sprintf("Hiss! catwalk expects a Func, got %s, nya~", args[1].Type()))
+		return rt.Defect("%s", fmt.Sprintf("Hiss! catwalk expects a Func, got %s, nya~", args[1].Type()))
 	}
-	expected, ok := args[2].(*meowrt.String)
+	expected, ok := args[2].(*rt.String)
 	if !ok {
-		return meowrt.Defect("%s", fmt.Sprintf("Hiss! catwalk expects a String expected, got %s, nya~", args[2].Type()))
+		return rt.Defect("%s", fmt.Sprintf("Hiss! catwalk expects a String expected, got %s, nya~", args[2].Type()))
 	}
 
 	// Capture stdout using os.Pipe.
 	oldStdout := os.Stdout
 	r, w, err := os.Pipe()
 	if err != nil {
-		return &meowrt.Furball{Message: fmt.Sprintf("Hiss! cannot create pipe, nya~: %v", err)}
+		return &rt.Furball{Message: fmt.Sprintf("Hiss! cannot create pipe, nya~: %v", err)}
 	}
 	os.Stdout = w
 
@@ -279,17 +279,17 @@ func Catwalk(args ...meowrt.Value) meowrt.Value {
 		defer func() {
 			if rec := recover(); rec != nil {
 				passed = false
-				if af, ok := rec.(meowrt.AssertionFailure); ok {
-					msg = (&meowrt.Furball{Message: af.Message}).String()
-				} else if _, ok := meowrt.AsViolation(rec); ok {
+				if af, ok := rec.(rt.AssertionFailure); ok {
+					msg = (&rt.Furball{Message: af.Message}).String()
+				} else if _, ok := rt.AsViolation(rec); ok {
 					msg = panicSaid(rec)
 				} else {
-					msg = "panic: " + meowrt.SayPanic(rec)
+					msg = "panic: " + rt.SayPanic(rec)
 				}
 			}
 		}()
 		ret := fn.Call()
-		if f, ok := ret.(*meowrt.Furball); ok {
+		if f, ok := ret.(*rt.Furball); ok {
 			passed = false
 			msg = f.String()
 		}
@@ -314,11 +314,11 @@ func Catwalk(args ...meowrt.Value) meowrt.Value {
 	fmt.Fprintln(output)
 
 	results = append(results, testResult{name: name.Val, passed: passed, msg: msg})
-	return meowrt.NewBool(passed)
+	return rt.NewBool(passed)
 }
 
 // Report outputs the test summary. Calls os.Exit(1) if any test failed.
-func Report(args ...meowrt.Value) meowrt.Value {
+func Report(args ...rt.Value) rt.Value {
 	passed := 0
 	failed := 0
 	skipped := 0
@@ -339,13 +339,13 @@ func Report(args ...meowrt.Value) meowrt.Value {
 		skips = fmt.Sprintf(" (%d skipped)", skipped)
 	}
 	if failed == 0 {
-		fmt.Fprintln(output, paint(ansiGreen, meowrt.Say(fmt.Sprintf("All %d tests passed%s, nya~!", passed, skips))))
+		fmt.Fprintln(output, paint(ansiGreen, rt.Say(fmt.Sprintf("All %d tests passed%s, nya~!", passed, skips))))
 	} else {
-		fmt.Fprintln(output, paint(ansiRed, meowrt.Say(fmt.Sprintf("%d passed, %d failed%s, nya~", passed, failed, skips))))
+		fmt.Fprintln(output, paint(ansiRed, rt.Say(fmt.Sprintf("%d passed, %d failed%s, nya~", passed, failed, skips))))
 	}
 
 	if failed > 0 {
 		exitFn(1)
 	}
-	return meowrt.NewUnit()
+	return rt.NewUnit()
 }

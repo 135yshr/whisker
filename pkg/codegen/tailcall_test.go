@@ -24,13 +24,13 @@ func TestSelfTailCallBecomesALoop(t *testing.T) {
 			src: `fn drain(xs List, n Int) Int {
   if n == 0 { len(xs) } else { drain(xs, n - 1) }
 }`,
-			signature: "func drain(__tail_xs meow.Value, __tail_n meow.Value) meow.Value {",
+			signature: "func drain(__tail_xs rt.Value, __tail_n rt.Value) rt.Value {",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			code := generateTyped(t, tt.src)
-			for _, want := range []string{tt.signature, "__meow_tail:", "continue __meow_tail"} {
+			for _, want := range []string{tt.signature, "__tail:", "continue __tail"} {
 				if !strings.Contains(code, want) {
 					t.Errorf("expected %q in:\n%s", want, code)
 				}
@@ -47,7 +47,7 @@ func TestNonTailRecursionIsLeftAlone(t *testing.T) {
 	code := generateTyped(t, `fn fact(n Int) Int {
   if n <= 1 { 1 } else { n * fact(n - 1) }
 }`)
-	if strings.Contains(code, "__meow_tail") {
+	if strings.Contains(code, "__tail") {
 		t.Errorf("fact is not tail recursive:\n%s", code)
 	}
 	if !strings.Contains(code, "func fact(n int64) int64 {") {
@@ -74,7 +74,7 @@ func TestTypedBodyThatCanRunOffItsEndStaysAnError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(code, "break __meow_tail") {
+	if !strings.Contains(code, "break __tail") {
 		t.Errorf("expected the loop to be left at the end of the body:\n%s", code)
 	}
 }
@@ -86,7 +86,7 @@ func TestZeroArgumentTailCallOnlyContinues(t *testing.T) {
 	if strings.Contains(code, " = \ncontinue") || strings.Contains(code, "\t = ") {
 		t.Errorf("a tail call with no arguments assigns nothing:\n%s", code)
 	}
-	if !strings.Contains(code, "continue __meow_tail") {
+	if !strings.Contains(code, "continue __tail") {
 		t.Errorf("expected the loop to continue:\n%s", code)
 	}
 }

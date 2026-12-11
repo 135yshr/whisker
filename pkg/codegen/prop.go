@@ -15,7 +15,7 @@ type propFunc struct {
 	name      string
 	params    []string
 	typeNames []string
-	examples  []string // Go expressions: one []meow.Value literal per example
+	examples  []string // Go expressions: one []rt.Value literal per example
 }
 
 // propTypeName names the generator for a parameter's annotation. The bool is
@@ -115,7 +115,7 @@ func (g *Generator) emitPropCall(pf propFunc) string {
 	for i := range args {
 		args[i] = fmt.Sprintf("args[%d]", i)
 	}
-	fmt.Fprintf(&b, "\tmeow_testing.Prop(%q, %s, %s, [][]meow.Value{%s}, func(args ...meow.Value) meow.Value {\n",
+	fmt.Fprintf(&b, "\trt_testing.Prop(%q, %s, %s, [][]rt.Value{%s}, func(args ...rt.Value) rt.Value {\n",
 		pf.name, quote(pf.params), quote(pf.typeNames), strings.Join(pf.examples, ", "))
 	fmt.Fprintf(&b, "\t\treturn %s(%s)\n", pf.name, strings.Join(args, ", "))
 	b.WriteString("\t})\n")

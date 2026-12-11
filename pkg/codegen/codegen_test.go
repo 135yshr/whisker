@@ -34,11 +34,11 @@ func check(t *testing.T, input, filename string, opts ...checker.Option) (*ast.P
 func TestHelloWorld(t *testing.T) {
 	code := generateTyped(t, `name := "Nyantyu"
 print(name)`)
-	if !strings.Contains(code, `meow.NewString("Nyantyu")`) {
-		t.Error("expected meow.NewString")
+	if !strings.Contains(code, `rt.NewString("Nyantyu")`) {
+		t.Error("expected rt.NewString")
 	}
-	if !strings.Contains(code, `meow.Nya(name)`) {
-		t.Error("expected meow.Nya")
+	if !strings.Contains(code, `rt.Nya(name)`) {
+		t.Error("expected rt.Nya")
 	}
 }
 
@@ -48,21 +48,21 @@ func TestFuncGen(t *testing.T) {
 }
 name := "Nyantyu"
 print(greet(name))`)
-	if !strings.Contains(code, "func greet(who meow.Value) meow.Value") {
+	if !strings.Contains(code, "func greet(who rt.Value) rt.Value") {
 		t.Error("expected function declaration")
 	}
-	if !strings.Contains(code, "meow.Add(") {
-		t.Error("expected meow.Add")
+	if !strings.Contains(code, "rt.Add(") {
+		t.Error("expected rt.Add")
 	}
 }
 
 func TestArithmetic(t *testing.T) {
 	code := generateTyped(t, `x := 1 + 2 * 3`)
-	if !strings.Contains(code, "meow.Add(") {
-		t.Error("expected meow.Add")
+	if !strings.Contains(code, "rt.Add(") {
+		t.Error("expected rt.Add")
 	}
-	if !strings.Contains(code, "meow.Mul(") {
-		t.Error("expected meow.Mul")
+	if !strings.Contains(code, "rt.Mul(") {
+		t.Error("expected rt.Mul")
 	}
 }
 
@@ -76,15 +76,15 @@ print(content)`)
 	if !strings.Contains(code, `go_os.Getenv,`) {
 		t.Error("expected go_os.Getenv call")
 	}
-	if !strings.Contains(code, `meow.Nya(content)`) {
-		t.Error("expected meow.Nya")
+	if !strings.Contains(code, `rt.Nya(content)`) {
+		t.Error("expected rt.Nya")
 	}
 }
 
 func TestPipeToNya(t *testing.T) {
 	code := generateTyped(t, `lines := ["a", "b"]
 lines |> map(fn(line) { "=> " + line }) |> print()`)
-	if !strings.Contains(code, "meow.Nya(meow.Lick(") {
+	if !strings.Contains(code, "rt.Nya(rt.Lick(") {
 		t.Error("expected piped print call")
 	}
 }
@@ -92,7 +92,7 @@ lines |> map(fn(line) { "=> " + line }) |> print()`)
 func TestPipeToBareNya(t *testing.T) {
 	code := generateTyped(t, `lines := ["a", "b"]
 lines |> map(fn(line) { "=> " + line }) |> print`)
-	if !strings.Contains(code, "meow.Nya(meow.Lick(") {
+	if !strings.Contains(code, "rt.Nya(rt.Lick(") {
 		t.Error("expected piped bare print call")
 	}
 }
@@ -110,14 +110,14 @@ time.sleep(10)`)
 
 func TestMapLitGen(t *testing.T) {
 	code := generateTyped(t, `opts := {"maxBodyBytes": 2097152}`)
-	if !strings.Contains(code, `meow.NewMap(map[string]meow.Value{"maxBodyBytes": meow.NewInt(2097152)})`) {
+	if !strings.Contains(code, `rt.NewMap(map[string]rt.Value{"maxBodyBytes": rt.NewInt(2097152)})`) {
 		t.Errorf("expected Map codegen, got:\n%s", code)
 	}
 }
 
 func TestEmptyMapLitGen(t *testing.T) {
 	code := generateTyped(t, `m := {}`)
-	if !strings.Contains(code, `meow.NewMap(map[string]meow.Value{})`) {
+	if !strings.Contains(code, `rt.NewMap(map[string]rt.Value{})`) {
 		t.Errorf("expected empty Map codegen, got:\n%s", code)
 	}
 }
@@ -125,7 +125,7 @@ func TestEmptyMapLitGen(t *testing.T) {
 func TestMapAsArgGen(t *testing.T) {
 	code := generateTyped(t, `import go "os"
 res := os.getenv("HOME", {"maxBodyBytes": 2097152})`)
-	if !strings.Contains(code, `go_os.Getenv, meow.NewString("HOME"), meow.NewMap(map[string]meow.Value{"maxBodyBytes": meow.NewInt(2097152)}))`) {
+	if !strings.Contains(code, `go_os.Getenv, rt.NewString("HOME"), rt.NewMap(map[string]rt.Value{"maxBodyBytes": rt.NewInt(2097152)}))`) {
 		t.Errorf("expected Map arg codegen, got:\n%s", code)
 	}
 }
@@ -155,28 +155,28 @@ testBool := test("bool", fn() {
 fn helper() Int {
   42
 }`)
-	if !strings.Contains(code, `import meow_testing "github.com/135yshr/whisker/runtime/testing"`) {
-		t.Error("expected meow_testing import")
+	if !strings.Contains(code, `import rt_testing "github.com/135yshr/whisker/runtime/testing"`) {
+		t.Error("expected rt_testing import")
 	}
-	if !strings.Contains(code, `meow_testing.NewTest(meow.NewString("add")`) {
+	if !strings.Contains(code, `rt_testing.NewTest(rt.NewString("add")`) {
 		t.Error("expected a test named add")
 	}
-	if !strings.Contains(code, `meow_testing.NewTest(meow.NewString("bool")`) {
+	if !strings.Contains(code, `rt_testing.NewTest(rt.NewString("bool")`) {
 		t.Error("expected a test named bool")
 	}
-	if !strings.Contains(code, `meow_testing.RunTests(testAdd, testBool)`) {
+	if !strings.Contains(code, `rt_testing.RunTests(testAdd, testBool)`) {
 		t.Error("expected both tests to be run")
 	}
 	if strings.Contains(code, `NewString("helper")`) || strings.Contains(code, "RunTests(testAdd, testBool, helper") {
 		t.Error("helper should not be auto-run as test")
 	}
-	if !strings.Contains(code, `meow_testing.Report()`) {
+	if !strings.Contains(code, `rt_testing.Report()`) {
 		t.Error("expected Report call")
 	}
-	if !strings.Contains(code, `meow_testing.Expect(`) {
+	if !strings.Contains(code, `rt_testing.Expect(`) {
 		t.Error("expected Expect call in generated code")
 	}
-	if !strings.Contains(code, `meow_testing.Judge(`) {
+	if !strings.Contains(code, `rt_testing.Judge(`) {
 		t.Error("expected Judge call in generated code")
 	}
 }
@@ -185,7 +185,7 @@ func TestGenerateImplicitReturn(t *testing.T) {
 	code := generateTyped(t, `effect fn greet(who Dynamic) {
   print(who)
 }`)
-	if !strings.Contains(code, "return meow.NewUnit()") {
+	if !strings.Contains(code, "return rt.NewUnit()") {
 		t.Error("expected a unit return when the function declares no result")
 	}
 }
@@ -203,7 +203,7 @@ func TestGenerateTestRefuse(t *testing.T) {
 	code := generateTest(t, `testFalsy := test("falsy", fn() {
   assertNot(false)
 })`)
-	if !strings.Contains(code, `meow_testing.Refuse(`) {
+	if !strings.Contains(code, `rt_testing.Refuse(`) {
 		t.Error("expected Refuse call")
 	}
 }
@@ -215,7 +215,7 @@ if x > 0 {
 } else {
   print(0)
 }`)
-	if !strings.Contains(code, "if meow.Cond(") {
+	if !strings.Contains(code, "if rt.Cond(") {
 		t.Error("expected if statement")
 	}
 	if !strings.Contains(code, "} else {") {
@@ -241,8 +241,8 @@ func TestCoverageImports(t *testing.T) {
   result := 1 + 2
   assertEq(result, 3)
 })`, "basic_test.wsk")
-	if !strings.Contains(code, `import meow_coverage "github.com/135yshr/whisker/runtime/coverage"`) {
-		t.Errorf("expected meow_coverage import, got:\n%s", code)
+	if !strings.Contains(code, `import rt_coverage "github.com/135yshr/whisker/runtime/coverage"`) {
+		t.Errorf("expected rt_coverage import, got:\n%s", code)
 	}
 	if !strings.Contains(code, `import "os"`) {
 		t.Errorf("expected os import for coverage, got:\n%s", code)
@@ -254,10 +254,10 @@ func TestCoverageHitCalls(t *testing.T) {
   result := 1 + 2
   assertEq(result, 3)
 })`, "basic_test.wsk")
-	if !strings.Contains(code, "meow_coverage.Hit(0)") {
+	if !strings.Contains(code, "rt_coverage.Hit(0)") {
 		t.Errorf("expected Hit(0) call, got:\n%s", code)
 	}
-	if !strings.Contains(code, "meow_coverage.Hit(2)") {
+	if !strings.Contains(code, "rt_coverage.Hit(2)") {
 		t.Errorf("expected Hit(2) call, got:\n%s", code)
 	}
 }
@@ -270,7 +270,7 @@ func TestCoverageRegisterInInit(t *testing.T) {
 	if !strings.Contains(code, "func init()") {
 		t.Errorf("expected init function, got:\n%s", code)
 	}
-	if !strings.Contains(code, `meow_coverage.Register("basic_test.wsk"`) {
+	if !strings.Contains(code, `rt_coverage.Register("basic_test.wsk"`) {
 		t.Errorf("expected Register call with filename, got:\n%s", code)
 	}
 }
@@ -290,7 +290,7 @@ testProbe := test("probe", fn() {
   probe()
 })`, "probe_test.wsk")
 
-	if !strings.Contains(code, `meow_coverage.Register("probe_test.wsk", 2, 3, 5, 1, 1)`) {
+	if !strings.Contains(code, `rt_coverage.Register("probe_test.wsk", 2, 3, 5, 1, 1)`) {
 		t.Errorf("expected the if block to span lines 2 to 5, got:\n%s", code)
 	}
 }
@@ -300,15 +300,15 @@ func TestCoverageReportInMain(t *testing.T) {
   result := 1 + 2
   assertEq(result, 3)
 })`, "basic_test.wsk")
-	if !strings.Contains(code, "meow_coverage.Report(os.Stdout)") {
+	if !strings.Contains(code, "rt_coverage.Report(os.Stdout)") {
 		t.Errorf("expected coverage Report call, got:\n%s", code)
 	}
 	if !strings.Contains(code, `os.Getenv("MEOW_COVERPROFILE")`) {
 		t.Errorf("expected MEOW_COVERPROFILE env check, got:\n%s", code)
 	}
-	// Report should come before meow_testing.Report
-	reportIdx := strings.Index(code, "meow_coverage.Report(os.Stdout)")
-	testingReportIdx := strings.Index(code, "meow_testing.Report()")
+	// Report should come before rt_testing.Report
+	reportIdx := strings.Index(code, "rt_coverage.Report(os.Stdout)")
+	testingReportIdx := strings.Index(code, "rt_testing.Report()")
 	if reportIdx > testingReportIdx {
 		t.Error("coverage Report should appear before testing Report")
 	}
@@ -319,7 +319,7 @@ func TestCoverageDisabledByDefault(t *testing.T) {
   result := 1 + 2
   assertEq(result, 3)
 })`)
-	if strings.Contains(code, "meow_coverage") {
+	if strings.Contains(code, "rt_coverage") {
 		t.Error("coverage should not appear when not enabled")
 	}
 }
@@ -331,7 +331,7 @@ print(content)`)
 	if !strings.Contains(code, `import go_e "os"`) {
 		t.Error("expected the os import under its alias")
 	}
-	if !strings.Contains(code, `go_e.Getenv, meow.NewString("HOME"))`) {
+	if !strings.Contains(code, `go_e.Getenv, rt.NewString("HOME"))`) {
 		t.Error("expected go_e.Getenv call via alias")
 	}
 }
@@ -377,22 +377,22 @@ fn caller(n Int) Int {
 }
 
 print(caller(5))`)
-	if !strings.Contains(code, "meow.AsString(doubled(") {
+	if !strings.Contains(code, "rt.AsString(doubled(") {
 		t.Errorf("expected the native result to be unboxed, got:\n%s", code)
 	}
-	if strings.Contains(code, "meow.Propagate(meow.AsString(") {
+	if strings.Contains(code, "rt.Propagate(rt.AsString(") {
 		t.Error("an unboxed native result should not be wrapped again")
 	}
 }
 
 // A builtin named rather than called is the builtin itself. A runtime builtin
-// is a plain Go function of a fixed arity, which nothing taking a meow.Value
+// is a plain Go function of a fixed arity, which nothing taking a rt.Value
 // can be handed, so it is wrapped into the value it has to be.
 func TestABuiltinNamedRatherThanCalledIsWrapped(t *testing.T) {
 	code := generateTyped(t, `f := upper
 print(f("hi"))
 `)
-	if !strings.Contains(code, `meow.BuiltinFunc("upper", 1,`) {
+	if !strings.Contains(code, `rt.BuiltinFunc("upper", 1,`) {
 		t.Errorf("expected upper to be wrapped as a value, got:\n%s", code)
 	}
 }
@@ -401,10 +401,10 @@ print(f("hi"))
 // call still goes straight to the runtime function.
 func TestACalledBuiltinIsNotWrapped(t *testing.T) {
 	code := generateTyped(t, `print(upper("hi"))`)
-	if !strings.Contains(code, `meow.Upper(`) {
+	if !strings.Contains(code, `rt.Upper(`) {
 		t.Errorf("expected a direct call, got:\n%s", code)
 	}
-	if strings.Contains(code, `meow.BuiltinFunc(`) {
+	if strings.Contains(code, `rt.BuiltinFunc(`) {
 		t.Errorf("expected no wrapper for a call, got:\n%s", code)
 	}
 }
@@ -417,7 +417,7 @@ func TestABindingKeepsItsNameFromABuiltinInCodegen(t *testing.T) {
 }
 print(shadowed())
 `)
-	if strings.Contains(code, `meow.BuiltinFunc("upper"`) {
+	if strings.Contains(code, `rt.BuiltinFunc("upper"`) {
 		t.Errorf("expected the binding to keep the name, got:\n%s", code)
 	}
 }
@@ -450,10 +450,10 @@ func TestEveryAcceptedBuiltinCanBeNamedAsAValue(t *testing.T) {
 // scope and declares nothing.
 func TestDiscardIsTheBlankIdentifier(t *testing.T) {
 	code := generateTyped(t, "_ := 1 + 2\n_ := 3 + 4\n")
-	if strings.Count(code, "_ = meow.Add(") != 2 {
+	if strings.Count(code, "_ = rt.Add(") != 2 {
 		t.Errorf("expected two blank assignments, got:\n%s", code)
 	}
-	if strings.Contains(code, "meow_kw__") {
+	if strings.Contains(code, "rt_kw__") {
 		t.Errorf("_ was given a name, got:\n%s", code)
 	}
 }

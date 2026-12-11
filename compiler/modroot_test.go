@@ -10,7 +10,7 @@ import (
 // writeMeowModule lays out a directory that looks like the meow source tree.
 func writeMeowModule(t *testing.T, dir, modulePath string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(dir, "runtime", "meowrt"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "runtime", "rt"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	content := "module " + modulePath + "\n\ngo 1.26.0\n"
@@ -29,7 +29,7 @@ func TestIsMeowModuleRoot(t *testing.T) {
 	})
 
 	// A different module must be rejected: pointing a `replace` at it produces a
-	// go.mod that cannot resolve runtime/meowrt.
+	// go.mod that cannot resolve runtime/rt.
 	t.Run("unrelated go module", func(t *testing.T) {
 		dir := t.TempDir()
 		writeMeowModule(t, dir, "example.com/other")
@@ -38,7 +38,7 @@ func TestIsMeowModuleRoot(t *testing.T) {
 		}
 	})
 
-	// The module path alone is not enough — a checkout without runtime/meowrt
+	// The module path alone is not enough — a checkout without runtime/rt
 	// cannot satisfy the generated import either.
 	t.Run("meow module path without runtime", func(t *testing.T) {
 		dir := t.TempDir()
@@ -47,7 +47,7 @@ func TestIsMeowModuleRoot(t *testing.T) {
 			t.Fatal(err)
 		}
 		if isMeowModuleRoot(dir) {
-			t.Error("expected a checkout without runtime/meowrt to be rejected")
+			t.Error("expected a checkout without runtime/rt to be rejected")
 		}
 	})
 

@@ -5,24 +5,24 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
-func genN(t *testing.T, name string, seed uint64, n int) []meowrt.Value {
+func genN(t *testing.T, name string, seed uint64, n int) []rt.Value {
 	t.Helper()
 	g, ok := GenFor(name)
 	if !ok {
 		t.Fatalf("no generator for %s", name)
 	}
 	r := NewRand(seed)
-	out := make([]meowrt.Value, n)
+	out := make([]rt.Value, n)
 	for i := range out {
 		out[i] = g.Generate(r, i)
 	}
 	return out
 }
 
-func strs(vs []meowrt.Value) []string {
+func strs(vs []rt.Value) []string {
 	out := make([]string, len(vs))
 	for i, v := range vs {
 		out[i] = v.String()
@@ -44,7 +44,7 @@ func TestGenSameSeedSameSequence(t *testing.T) {
 func TestGenIntEdges(t *testing.T) {
 	seen := map[int64]bool{}
 	for _, v := range genN(t, "int", 7, 100) {
-		seen[v.(*meowrt.Int).Val] = true
+		seen[v.(*rt.Int).Val] = true
 	}
 	for _, e := range []int64{0, -1, 1, math.MinInt64, math.MaxInt64} {
 		if !seen[e] {
@@ -56,7 +56,7 @@ func TestGenIntEdges(t *testing.T) {
 func TestGenStringEdgesAndMultibyte(t *testing.T) {
 	var empty, multi bool
 	for _, v := range genN(t, "string", 7, 100) {
-		s := v.(*meowrt.String).Val
+		s := v.(*rt.String).Val
 		if n := utf8.RuneCountInString(s); n > MaxLen {
 			t.Fatalf("string too long: %d", n)
 		}
@@ -71,7 +71,7 @@ func TestGenStringEdgesAndMultibyte(t *testing.T) {
 func TestGenListEdgesAndLength(t *testing.T) {
 	var empty bool
 	for _, v := range genN(t, "list", 7, 100) {
-		n := len(v.(*meowrt.List).Items)
+		n := len(v.(*rt.List).Items)
 		if n > MaxLen {
 			t.Fatalf("list too long: %d", n)
 		}

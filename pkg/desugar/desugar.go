@@ -80,7 +80,7 @@ import (
 )
 
 // End names the runtime helper the Err arm of a `?` that has no function to
-// return from calls (meowrt.TryEnd). It is no builtin a program can write: the
+// return from calls (rt.TryEnd). It is no builtin a program can write: the
 // checker, the code generator and the interpreter know a match made from a `?`
 // by its Try mark, and end the program there themselves.
 const End = "__try_end"

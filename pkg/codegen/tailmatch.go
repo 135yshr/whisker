@@ -56,12 +56,12 @@ func (g *Generator) genTailMatch(m *ast.MatchExpr, typed bool) string {
 		restore()
 		fmt.Fprintf(&b, "\t{\n%s\t}\n", code)
 	}
-	b.WriteString("\tmeow.NoArm()\n\tpanic(\"unreachable\")\n}")
+	b.WriteString("\trt.NoArm()\n\tpanic(\"unreachable\")\n}")
 	return b.String()
 }
 
 // condition is a boxed expression read as the Go bool a condition is: a defect
 // at run time when it is not a bool.
 func (g *Generator) condition(e ast.Expr) string {
-	return fmt.Sprintf("meow.Cond(%s)", g.genExpr(e))
+	return fmt.Sprintf("rt.Cond(%s)", g.genExpr(e))
 }

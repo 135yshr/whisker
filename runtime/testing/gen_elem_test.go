@@ -3,14 +3,14 @@ package meowtest
 import (
 	"testing"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // A list generator named with its element type makes lists of that type.
 func TestGenForListOfString(t *testing.T) {
 	for _, v := range genN(t, "list[string]", 7, 60) {
-		for _, it := range v.(*meowrt.List).Items {
-			if _, ok := it.(*meowrt.String); !ok {
+		for _, it := range v.(*rt.List).Items {
+			if _, ok := it.(*rt.String); !ok {
 				t.Fatalf("list[string] made an element of %T", it)
 			}
 		}
@@ -19,13 +19,13 @@ func TestGenForListOfString(t *testing.T) {
 
 func TestGenForNestedListOfUInt(t *testing.T) {
 	for _, v := range genN(t, "list[list[uint]]", 7, 60) {
-		for _, inner := range v.(*meowrt.List).Items {
-			l, ok := inner.(*meowrt.List)
+		for _, inner := range v.(*rt.List).Items {
+			l, ok := inner.(*rt.List)
 			if !ok {
 				t.Fatalf("outer element is %T, not a list", inner)
 			}
 			for _, it := range l.Items {
-				if _, ok := it.(*meowrt.UInt); !ok {
+				if _, ok := it.(*rt.UInt); !ok {
 					t.Fatalf("inner element is %T, not a UInt", it)
 				}
 			}
@@ -44,8 +44,8 @@ func TestGenForListOfUnknown(t *testing.T) {
 // A bare "list" is still a list of ints.
 func TestGenForBareListIsInts(t *testing.T) {
 	for _, v := range genN(t, "list", 7, 30) {
-		for _, it := range v.(*meowrt.List).Items {
-			if _, ok := it.(*meowrt.Int); !ok {
+		for _, it := range v.(*rt.List).Items {
+			if _, ok := it.(*rt.Int); !ok {
 				t.Fatalf("list made an element of %T", it)
 			}
 		}
@@ -59,16 +59,16 @@ func TestShrinkListOfString(t *testing.T) {
 	if !ok {
 		t.Fatal("no generator for list[string]")
 	}
-	in := meowrt.NewList(meowrt.NewString("abc"), meowrt.NewString("de"))
+	in := rt.NewList(rt.NewString("abc"), rt.NewString("de"))
 	cands := g.Shrink(in)
 	if len(cands) == 0 {
 		t.Fatal("no candidates")
 	}
 	shorter := false
 	for _, c := range cands {
-		items := c.(*meowrt.List).Items
+		items := c.(*rt.List).Items
 		for _, it := range items {
-			s, ok := it.(*meowrt.String)
+			s, ok := it.(*rt.String)
 			if !ok {
 				t.Fatalf("candidate has element %T", it)
 			}

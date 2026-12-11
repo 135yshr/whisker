@@ -9,7 +9,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/dialect"
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // importPackage deals with one import. A Go package in the table is bound to the
@@ -28,7 +28,7 @@ func (interp *Interpreter) importPackage(s *ast.FetchStmt) {
 			return
 		}
 	}
-	meowrt.Here(s.Pos().String())
+	rt.Here(s.Pos().String())
 	spec := s.Path
 	if s.Version != "" {
 		// The pin was written inside the string, so it belongs back inside
@@ -39,7 +39,7 @@ func (interp *Interpreter) importPackage(s *ast.FetchStmt) {
 	if s.Go {
 		msg += "\n" + interp.availablePackages() + "\n" + interp.cliHint()
 	}
-	panic(meowrt.Defect("%s", msg))
+	panic(rt.Defect("%s", msg))
 }
 
 // availablePackages lists the Go packages a program here can reach.
@@ -89,7 +89,7 @@ func (interp *Interpreter) goPackageOfMember(m *ast.MemberExpr) (map[string]refl
 func (interp *Interpreter) goMember(wrote string, members map[string]reflect.Value, member string) reflect.Value {
 	v, problem := lookupGoMember(members, member)
 	if problem != "" {
-		panic(meowrt.Defect("Hiss! %s%s, nya~", wrote, problem))
+		panic(rt.Defect("Hiss! %s%s, nya~", wrote, problem))
 	}
 	return v
 }
@@ -162,20 +162,20 @@ func goTypeMember(v reflect.Value) (reflect.Type, bool) {
 // type is written as Go spells it, so that a Go type is written alike in both
 // dialects and the lowercase spelling of a function is refused with what to
 // write instead; the words are the checker's.
-func convertToGoType(what string, t reflect.Type, args []meowrt.Value) meowrt.Value {
+func convertToGoType(what string, t reflect.Type, args []rt.Value) rt.Value {
 	if _, member, _ := strings.Cut(what, "."); member != t.Name() {
 		shown := "..."
 		if len(args) == 1 {
 			shown = args[0].String()
-			if _, isText := args[0].(*meowrt.String); isText {
+			if _, isText := args[0].(*rt.String); isText {
 				shown = strconv.Quote(shown)
 			}
 		}
 		pkg, _, _ := strings.Cut(what, ".")
-		panic(meowrt.Defect("Hiss! %s is a Go type; write %s.%s(%s) to convert to it, nya~", what, pkg, t.Name(), shown))
+		panic(rt.Defect("Hiss! %s is a Go type; write %s.%s(%s) to convert to it, nya~", what, pkg, t.Name(), shown))
 	}
 	if len(args) != 1 {
-		panic(meowrt.Defect("Hiss! %s converts one value but got %d, nya~", what, len(args)))
+		panic(rt.Defect("Hiss! %s converts one value but got %d, nya~", what, len(args)))
 	}
-	return meowrt.Convert(what, args[0], t)
+	return rt.Convert(what, args[0], t)
 }

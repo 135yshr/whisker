@@ -11,7 +11,7 @@ func TestTailCallInTheBranchOfAnIfValueBecomesALoop(t *testing.T) {
 	code := generateTyped(t, `fn count(n Int, acc Int) Int {
   if n == 0 { acc } else { count(n - 1, acc + 1) }
 }`)
-	for _, want := range []string{"func count(__tail_n int64, __tail_acc int64) int64 {", "__meow_tail:", "continue __meow_tail"} {
+	for _, want := range []string{"func count(__tail_n int64, __tail_acc int64) int64 {", "__tail:", "continue __tail"} {
 		if !strings.Contains(code, want) {
 			t.Errorf("expected %q in:\n%s", want, code)
 		}
@@ -36,7 +36,7 @@ func TestAnIfValueOfANativeTypeIsANativeFunctionLiteral(t *testing.T) {
 func TestAnIfValueOfANonNativeTypeIsBoxed(t *testing.T) {
 	code := generateTyped(t, `x := if true { [1] } else { [2] }
 print(x)`)
-	if !strings.Contains(code, "func() meow.Value {") {
-		t.Errorf("expected a literal returning meow.Value in:\n%s", code)
+	if !strings.Contains(code, "func() rt.Value {") {
+		t.Errorf("expected a literal returning rt.Value in:\n%s", code)
 	}
 }

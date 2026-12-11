@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 	meowtest "github.com/135yshr/whisker/runtime/testing"
 )
 
@@ -20,16 +20,16 @@ func setup(t *testing.T) (out *bytes.Buffer, code *int) {
 
 func TestJudgePass(t *testing.T) {
 	setup(t)
-	result := meowtest.Judge(meowrt.NewBool(true))
-	if _, ok := result.(*meowrt.UnitValue); !ok {
+	result := meowtest.Judge(rt.NewBool(true))
+	if _, ok := result.(*rt.UnitValue); !ok {
 		t.Errorf("expected UnitValue, got %T", result)
 	}
 }
 
 func TestJudgeTrue(t *testing.T) {
 	setup(t)
-	result := meowtest.Judge(meowrt.NewBool(true))
-	if _, ok := result.(*meowrt.UnitValue); !ok {
+	result := meowtest.Judge(rt.NewBool(true))
+	if _, ok := result.(*rt.UnitValue); !ok {
 		t.Errorf("expected UnitValue, got %T", result)
 	}
 }
@@ -37,7 +37,7 @@ func TestJudgeTrue(t *testing.T) {
 // There is no truthiness: a condition that is not a bool is a defect.
 func TestJudgeAndRefuseWantABool(t *testing.T) {
 	setup(t)
-	for name, f := range map[string]func(...meowrt.Value) meowrt.Value{"assert": meowtest.Judge, "assertNot": meowtest.Refuse} {
+	for name, f := range map[string]func(...rt.Value) rt.Value{"assert": meowtest.Judge, "assertNot": meowtest.Refuse} {
 		func() {
 			defer func() {
 				r := recover()
@@ -45,23 +45,23 @@ func TestJudgeAndRefuseWantABool(t *testing.T) {
 					t.Errorf("%s(42): recovered %v", name, r)
 				}
 			}()
-			f(meowrt.NewInt(42))
+			f(rt.NewInt(42))
 		}()
 	}
 }
 
 func TestJudgeFail(t *testing.T) {
 	setup(t)
-	v := failing(func() meowrt.Value { return meowtest.Judge(meowrt.NewBool(false)) })
-	if _, ok := v.(*meowrt.Furball); !ok {
+	v := failing(func() rt.Value { return meowtest.Judge(rt.NewBool(false)) })
+	if _, ok := v.(*rt.Furball); !ok {
 		t.Fatalf("expected Furball, got %T", v)
 	}
 }
 
 func TestJudgeFailWithMessage(t *testing.T) {
 	setup(t)
-	v := failing(func() meowrt.Value { return meowtest.Judge(meowrt.NewBool(false), meowrt.NewString("custom message")) })
-	f, ok := v.(*meowrt.Furball)
+	v := failing(func() rt.Value { return meowtest.Judge(rt.NewBool(false), rt.NewString("custom message")) })
+	f, ok := v.(*rt.Furball)
 	if !ok {
 		t.Fatalf("expected Furball, got %T", v)
 	}
@@ -72,8 +72,8 @@ func TestJudgeFailWithMessage(t *testing.T) {
 
 func TestJudgeNoArgs(t *testing.T) {
 	setup(t)
-	v := failing(func() meowrt.Value { return meowtest.Judge() })
-	f, ok := v.(*meowrt.Furball)
+	v := failing(func() rt.Value { return meowtest.Judge() })
+	f, ok := v.(*rt.Furball)
 	if !ok {
 		t.Fatalf("expected Furball, got %T", v)
 	}
@@ -84,34 +84,34 @@ func TestJudgeNoArgs(t *testing.T) {
 
 func TestExpectPass(t *testing.T) {
 	setup(t)
-	result := meowtest.Expect(meowrt.NewInt(42), meowrt.NewInt(42))
-	if _, ok := result.(*meowrt.UnitValue); !ok {
+	result := meowtest.Expect(rt.NewInt(42), rt.NewInt(42))
+	if _, ok := result.(*rt.UnitValue); !ok {
 		t.Errorf("expected UnitValue, got %T", result)
 	}
 }
 
 func TestExpectPassString(t *testing.T) {
 	setup(t)
-	result := meowtest.Expect(meowrt.NewString("hello"), meowrt.NewString("hello"))
-	if _, ok := result.(*meowrt.UnitValue); !ok {
+	result := meowtest.Expect(rt.NewString("hello"), rt.NewString("hello"))
+	if _, ok := result.(*rt.UnitValue); !ok {
 		t.Errorf("expected UnitValue, got %T", result)
 	}
 }
 
 func TestExpectFail(t *testing.T) {
 	setup(t)
-	v := failing(func() meowrt.Value { return meowtest.Expect(meowrt.NewInt(1), meowrt.NewInt(2)) })
-	if _, ok := v.(*meowrt.Furball); !ok {
+	v := failing(func() rt.Value { return meowtest.Expect(rt.NewInt(1), rt.NewInt(2)) })
+	if _, ok := v.(*rt.Furball); !ok {
 		t.Fatalf("expected Furball, got %T", v)
 	}
 }
 
 func TestExpectFailWithMessage(t *testing.T) {
 	setup(t)
-	v := failing(func() meowrt.Value {
-		return meowtest.Expect(meowrt.NewInt(1), meowrt.NewInt(2), meowrt.NewString("values differ"))
+	v := failing(func() rt.Value {
+		return meowtest.Expect(rt.NewInt(1), rt.NewInt(2), rt.NewString("values differ"))
 	})
-	f, ok := v.(*meowrt.Furball)
+	f, ok := v.(*rt.Furball)
 	if !ok {
 		t.Fatalf("expected Furball, got %T", v)
 	}
@@ -122,8 +122,8 @@ func TestExpectFailWithMessage(t *testing.T) {
 
 func TestExpectNoArgs(t *testing.T) {
 	setup(t)
-	v := failing(func() meowrt.Value { return meowtest.Expect(meowrt.NewInt(1)) })
-	f, ok := v.(*meowrt.Furball)
+	v := failing(func() rt.Value { return meowtest.Expect(rt.NewInt(1)) })
+	f, ok := v.(*rt.Furball)
 	if !ok {
 		t.Fatalf("expected Furball, got %T", v)
 	}
@@ -134,27 +134,27 @@ func TestExpectNoArgs(t *testing.T) {
 
 func TestRefusePass(t *testing.T) {
 	setup(t)
-	result := meowtest.Refuse(meowrt.NewBool(false))
-	if _, ok := result.(*meowrt.UnitValue); !ok {
+	result := meowtest.Refuse(rt.NewBool(false))
+	if _, ok := result.(*rt.UnitValue); !ok {
 		t.Errorf("expected UnitValue, got %T", result)
 	}
 }
 
 func TestRefuseFail(t *testing.T) {
 	setup(t)
-	v := failing(func() meowrt.Value { return meowtest.Refuse(meowrt.NewBool(true)) })
-	if _, ok := v.(*meowrt.Furball); !ok {
+	v := failing(func() rt.Value { return meowtest.Refuse(rt.NewBool(true)) })
+	if _, ok := v.(*rt.Furball); !ok {
 		t.Fatalf("expected Furball, got %T", v)
 	}
 }
 
 func TestRunPass(t *testing.T) {
 	buf, _ := setup(t)
-	fn := meowrt.NewFunc("test", func(args ...meowrt.Value) meowrt.Value {
-		return meowrt.NewUnit()
+	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
+		return rt.NewUnit()
 	})
-	result := meowtest.Run(meowrt.NewString("test_example"), fn)
-	b, ok := result.(*meowrt.Bool)
+	result := meowtest.Run(rt.NewString("test_example"), fn)
+	b, ok := result.(*rt.Bool)
 	if !ok || !b.Val {
 		t.Errorf("expected true, got %v", result)
 	}
@@ -168,14 +168,14 @@ func TestRunFailAssertion(t *testing.T) {
 	// In the new model, an assertion returns a Furball that the surrounding
 	// (generated) function would short-circuit-return. The hand-written test
 	// fn mirrors that by returning the assertion's Furball directly.
-	fn := meowrt.NewFunc("test", func(args ...meowrt.Value) meowrt.Value {
-		if f, ok := meowtest.Judge(meowrt.NewBool(false)).(*meowrt.Furball); ok {
+	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
+		if f, ok := meowtest.Judge(rt.NewBool(false)).(*rt.Furball); ok {
 			return f
 		}
-		return meowrt.NewUnit()
+		return rt.NewUnit()
 	})
-	result := meowtest.Run(meowrt.NewString("test_fail"), fn)
-	b, ok := result.(*meowrt.Bool)
+	result := meowtest.Run(rt.NewString("test_fail"), fn)
+	b, ok := result.(*rt.Bool)
 	if !ok || b.Val {
 		t.Errorf("expected false, got %v", result)
 	}
@@ -186,11 +186,11 @@ func TestRunFailAssertion(t *testing.T) {
 
 func TestRunCatchesHiss(t *testing.T) {
 	buf, _ := setup(t)
-	fn := meowrt.NewFunc("test", func(args ...meowrt.Value) meowrt.Value {
+	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
 		panic("Hiss! something broke, nya~")
 	})
-	result := meowtest.Run(meowrt.NewString("test_hiss"), fn)
-	b, ok := result.(*meowrt.Bool)
+	result := meowtest.Run(rt.NewString("test_hiss"), fn)
+	b, ok := result.(*rt.Bool)
 	if !ok || b.Val {
 		t.Errorf("expected false, got %v", result)
 	}
@@ -206,10 +206,10 @@ func TestRunCatchesHiss(t *testing.T) {
 func TestRunMultipleAccumulates(t *testing.T) {
 	buf, _ := setup(t)
 	for i := range 3 {
-		fn := meowrt.NewFunc("test", func(args ...meowrt.Value) meowrt.Value {
-			return meowrt.NewUnit()
+		fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
+			return rt.NewUnit()
 		})
-		meowtest.Run(meowrt.NewString(fmt.Sprintf("test_%d", i)), fn)
+		meowtest.Run(rt.NewString(fmt.Sprintf("test_%d", i)), fn)
 	}
 	out := buf.String()
 	if strings.Count(out, "PASS") != 3 {
@@ -219,11 +219,11 @@ func TestRunMultipleAccumulates(t *testing.T) {
 
 func TestReportAllPass(t *testing.T) {
 	buf, exitCode := setup(t)
-	fn := meowrt.NewFunc("test", func(args ...meowrt.Value) meowrt.Value {
-		return meowrt.NewUnit()
+	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
+		return rt.NewUnit()
 	})
-	meowtest.Run(meowrt.NewString("test_a"), fn)
-	meowtest.Run(meowrt.NewString("test_b"), fn)
+	meowtest.Run(rt.NewString("test_a"), fn)
+	meowtest.Run(rt.NewString("test_b"), fn)
 	meowtest.Report()
 	if *exitCode != 0 {
 		t.Errorf("expected exit code 0, got %d", *exitCode)
@@ -236,17 +236,17 @@ func TestReportAllPass(t *testing.T) {
 
 func TestReportWithFailures(t *testing.T) {
 	buf, exitCode := setup(t)
-	passFn := meowrt.NewFunc("test", func(args ...meowrt.Value) meowrt.Value {
-		return meowrt.NewUnit()
+	passFn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
+		return rt.NewUnit()
 	})
-	failFn := meowrt.NewFunc("test", func(args ...meowrt.Value) meowrt.Value {
-		if f, ok := meowtest.Judge(meowrt.NewBool(false)).(*meowrt.Furball); ok {
+	failFn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
+		if f, ok := meowtest.Judge(rt.NewBool(false)).(*rt.Furball); ok {
 			return f
 		}
-		return meowrt.NewUnit()
+		return rt.NewUnit()
 	})
-	meowtest.Run(meowrt.NewString("test_pass"), passFn)
-	meowtest.Run(meowrt.NewString("test_fail"), failFn)
+	meowtest.Run(rt.NewString("test_pass"), passFn)
+	meowtest.Run(rt.NewString("test_fail"), failFn)
 	meowtest.Report()
 	if *exitCode != 1 {
 		t.Errorf("expected exit code 1, got %d", *exitCode)
@@ -259,8 +259,8 @@ func TestReportWithFailures(t *testing.T) {
 
 func TestRunBadArgs(t *testing.T) {
 	setup(t)
-	v := failing(func() meowrt.Value { return meowtest.Run(meowrt.NewInt(1), meowrt.NewInt(2)) })
-	f, ok := v.(*meowrt.Furball)
+	v := failing(func() rt.Value { return meowtest.Run(rt.NewInt(1), rt.NewInt(2)) })
+	f, ok := v.(*rt.Furball)
 	if !ok {
 		t.Fatalf("expected Furball, got %T", v)
 	}
@@ -271,16 +271,16 @@ func TestRunBadArgs(t *testing.T) {
 
 func TestCatwalkPass(t *testing.T) {
 	buf, _ := setup(t)
-	fn := meowrt.NewFunc("test", func(args ...meowrt.Value) meowrt.Value {
+	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
 		fmt.Print("Hello, Nyantyu!\n")
-		return meowrt.NewUnit()
+		return rt.NewUnit()
 	})
 	result := meowtest.Catwalk(
-		meowrt.NewString("catwalk_hello"),
+		rt.NewString("catwalk_hello"),
 		fn,
-		meowrt.NewString("Hello, Nyantyu!\n"),
+		rt.NewString("Hello, Nyantyu!\n"),
 	)
-	b, ok := result.(*meowrt.Bool)
+	b, ok := result.(*rt.Bool)
 	if !ok || !b.Val {
 		t.Errorf("expected true, got %v", result)
 	}
@@ -291,16 +291,16 @@ func TestCatwalkPass(t *testing.T) {
 
 func TestCatwalkFail(t *testing.T) {
 	buf, _ := setup(t)
-	fn := meowrt.NewFunc("test", func(args ...meowrt.Value) meowrt.Value {
+	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
 		fmt.Print("wrong output\n")
-		return meowrt.NewUnit()
+		return rt.NewUnit()
 	})
 	result := meowtest.Catwalk(
-		meowrt.NewString("catwalk_mismatch"),
+		rt.NewString("catwalk_mismatch"),
 		fn,
-		meowrt.NewString("expected output\n"),
+		rt.NewString("expected output\n"),
 	)
-	b, ok := result.(*meowrt.Bool)
+	b, ok := result.(*rt.Bool)
 	if !ok || b.Val {
 		t.Errorf("expected false, got %v", result)
 	}
@@ -315,15 +315,15 @@ func TestCatwalkFail(t *testing.T) {
 
 func TestCatwalkPanic(t *testing.T) {
 	buf, _ := setup(t)
-	fn := meowrt.NewFunc("test", func(args ...meowrt.Value) meowrt.Value {
+	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
 		panic("Hiss! something broke, nya~")
 	})
 	result := meowtest.Catwalk(
-		meowrt.NewString("catwalk_panic"),
+		rt.NewString("catwalk_panic"),
 		fn,
-		meowrt.NewString("anything\n"),
+		rt.NewString("anything\n"),
 	)
-	b, ok := result.(*meowrt.Bool)
+	b, ok := result.(*rt.Bool)
 	if !ok || b.Val {
 		t.Errorf("expected false, got %v", result)
 	}
@@ -336,10 +336,10 @@ func TestCatwalkPanic(t *testing.T) {
 // TestAssertionsNameThemselves: an assertion called wrongly names itself as a
 // program writes it.
 func TestAssertionsNameThemselves(t *testing.T) {
-	for name, got := range map[string]meowrt.Value{
-		"assert":    failing(func() meowrt.Value { return meowtest.Judge() }),
-		"assertEq":  failing(func() meowrt.Value { return meowtest.Expect() }),
-		"assertNot": failing(func() meowrt.Value { return meowtest.Refuse() }),
+	for name, got := range map[string]rt.Value{
+		"assert":    failing(func() rt.Value { return meowtest.Judge() }),
+		"assertEq":  failing(func() rt.Value { return meowtest.Expect() }),
+		"assertNot": failing(func() rt.Value { return meowtest.Refuse() }),
 	} {
 		if !strings.Contains(got.String(), "Hiss! "+name+" expects") {
 			t.Errorf("%s with no arguments: %q, want it to name %s", name, got, name)
@@ -349,15 +349,15 @@ func TestAssertionsNameThemselves(t *testing.T) {
 
 // failing runs an assertion and turns the failure it panics with into a
 // Furball, so a test can look at the message.
-func failing(fn func() meowrt.Value) (result meowrt.Value) {
+func failing(fn func() rt.Value) (result rt.Value) {
 	defer func() {
 		if r := recover(); r != nil {
-			if a, ok := r.(meowrt.AssertionFailure); ok {
-				result = &meowrt.Furball{Message: a.Message}
+			if a, ok := r.(rt.AssertionFailure); ok {
+				result = &rt.Furball{Message: a.Message}
 				return
 			}
-			if v, ok := meowrt.AsViolation(r); ok && v.Kind == meowrt.KindDefect {
-				result = &meowrt.Furball{Message: v.Message}
+			if v, ok := rt.AsViolation(r); ok && v.Kind == rt.KindDefect {
+				result = &rt.Furball{Message: v.Message}
 				return
 			}
 			panic(r)

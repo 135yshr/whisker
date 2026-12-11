@@ -44,7 +44,7 @@ func (g *Generator) genBuiltinValue(name string) (string, bool) {
 		return b.Go, true
 	}
 	call, arity := b.Go, b.Arity
-	if strings.HasPrefix(call, "meow_testing.") {
+	if strings.HasPrefix(call, "rt_testing.") {
 		g.ensureImport("testing")
 	}
 
@@ -59,6 +59,6 @@ func (g *Generator) genBuiltinValue(name string) (string, bool) {
 		}
 		body = fmt.Sprintf("%s(%s)", call, strings.Join(args, ", "))
 	}
-	return fmt.Sprintf("meow.BuiltinFunc(%q, %d, func(__a ...meow.Value) meow.Value { return %s })",
+	return fmt.Sprintf("rt.BuiltinFunc(%q, %d, func(__a ...rt.Value) rt.Value { return %s })",
 		builtins.Shown(name), arity, body), true
 }

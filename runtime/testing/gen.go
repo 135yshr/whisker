@@ -5,7 +5,7 @@ import (
 	"math/rand/v2"
 	"strings"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // MaxLen is the longest a generated string (in characters) or list can be.
@@ -28,10 +28,10 @@ type Gen struct {
 	// the type's edge values, so a run of a few dozen inputs always meets
 	// them; the rest are drawn from r. The same r state and i give the same
 	// value.
-	Generate func(r *rand.Rand, i int) meowrt.Value
+	Generate func(r *rand.Rand, i int) rt.Value
 	// Shrink lists values simpler than v, the simplest first. It is empty
 	// when v cannot be made simpler.
-	Shrink func(v meowrt.Value) []meowrt.Value
+	Shrink func(v rt.Value) []rt.Value
 }
 
 // NewRand makes the random source of a run from its seed: the same seed gives
@@ -88,23 +88,23 @@ func IntGen() Gen {
 	edges := []int64{0, -1, 1, math.MinInt64, math.MaxInt64}
 	return Gen{
 		Name: "int",
-		Generate: func(r *rand.Rand, i int) meowrt.Value {
+		Generate: func(r *rand.Rand, i int) rt.Value {
 			if v, ok := pick(edges, i); ok {
-				return meowrt.NewInt(v)
+				return rt.NewInt(v)
 			}
 			if r.IntN(2) == 0 {
-				return meowrt.NewInt(int64(r.IntN(201)) - 100)
+				return rt.NewInt(int64(r.IntN(201)) - 100)
 			}
-			return meowrt.NewInt(int64(r.Uint64()))
+			return rt.NewInt(int64(r.Uint64()))
 		},
-		Shrink: func(v meowrt.Value) []meowrt.Value {
-			n, ok := v.(*meowrt.Int)
+		Shrink: func(v rt.Value) []rt.Value {
+			n, ok := v.(*rt.Int)
 			if !ok {
 				return nil
 			}
-			var out []meowrt.Value
+			var out []rt.Value
 			for _, c := range shrinkInt64(n.Val) {
-				out = append(out, meowrt.NewInt(c))
+				out = append(out, rt.NewInt(c))
 			}
 			return out
 		},
@@ -118,23 +118,23 @@ func UIntGen() Gen {
 	edges := []uint64{0, 1, math.MaxUint64, math.MaxUint64 - 1, math.MaxInt64 + 1, math.MaxInt64}
 	return Gen{
 		Name: "uint",
-		Generate: func(r *rand.Rand, i int) meowrt.Value {
+		Generate: func(r *rand.Rand, i int) rt.Value {
 			if v, ok := pick(edges, i); ok {
-				return meowrt.NewUInt(v)
+				return rt.NewUInt(v)
 			}
 			if r.IntN(2) == 0 {
-				return meowrt.NewUInt(uint64(r.IntN(201)))
+				return rt.NewUInt(uint64(r.IntN(201)))
 			}
-			return meowrt.NewUInt(r.Uint64())
+			return rt.NewUInt(r.Uint64())
 		},
-		Shrink: func(v meowrt.Value) []meowrt.Value {
-			n, ok := v.(*meowrt.UInt)
+		Shrink: func(v rt.Value) []rt.Value {
+			n, ok := v.(*rt.UInt)
 			if !ok {
 				return nil
 			}
-			var out []meowrt.Value
+			var out []rt.Value
 			for _, c := range shrinkUint64(n.Val) {
-				out = append(out, meowrt.NewUInt(c))
+				out = append(out, rt.NewUInt(c))
 			}
 			return out
 		},
@@ -146,17 +146,17 @@ func FloatGen() Gen {
 	edges := []float64{0, 1, -1}
 	return Gen{
 		Name: "float",
-		Generate: func(r *rand.Rand, i int) meowrt.Value {
+		Generate: func(r *rand.Rand, i int) rt.Value {
 			if v, ok := pick(edges, i); ok {
-				return meowrt.NewFloat(v)
+				return rt.NewFloat(v)
 			}
 			if r.IntN(2) == 0 {
-				return meowrt.NewFloat(float64(r.IntN(2001)-1000) / 10)
+				return rt.NewFloat(float64(r.IntN(2001)-1000) / 10)
 			}
-			return meowrt.NewFloat((r.Float64()*2 - 1) * 1e9)
+			return rt.NewFloat((r.Float64()*2 - 1) * 1e9)
 		},
-		Shrink: func(v meowrt.Value) []meowrt.Value {
-			f, ok := v.(*meowrt.Float)
+		Shrink: func(v rt.Value) []rt.Value {
+			f, ok := v.(*rt.Float)
 			if !ok || f.Val == 0 || math.IsNaN(f.Val) || math.IsInf(f.Val, 0) {
 				return nil
 			}
@@ -168,9 +168,9 @@ func FloatGen() Gen {
 				cands = append(cands, -f.Val)
 			}
 			cands = append(cands, f.Val/2)
-			var out []meowrt.Value
+			var out []rt.Value
 			for _, c := range cands {
-				out = append(out, meowrt.NewFloat(c))
+				out = append(out, rt.NewFloat(c))
 			}
 			return out
 		},
@@ -181,15 +181,15 @@ func FloatGen() Gen {
 func BoolGen() Gen {
 	return Gen{
 		Name: "bool",
-		Generate: func(r *rand.Rand, i int) meowrt.Value {
+		Generate: func(r *rand.Rand, i int) rt.Value {
 			if i >= 0 && i < 2 {
-				return meowrt.NewBool(i == 1)
+				return rt.NewBool(i == 1)
 			}
-			return meowrt.NewBool(r.IntN(2) == 1)
+			return rt.NewBool(r.IntN(2) == 1)
 		},
-		Shrink: func(v meowrt.Value) []meowrt.Value {
-			if b, ok := v.(*meowrt.Bool); ok && b.Val {
-				return []meowrt.Value{meowrt.NewBool(false)}
+		Shrink: func(v rt.Value) []rt.Value {
+			if b, ok := v.(*rt.Bool); ok && b.Val {
+				return []rt.Value{rt.NewBool(false)}
 			}
 			return nil
 		},
@@ -204,9 +204,9 @@ func StringGen() Gen {
 	edges := []string{"", "猫", " ", "a"}
 	return Gen{
 		Name: "string",
-		Generate: func(r *rand.Rand, i int) meowrt.Value {
+		Generate: func(r *rand.Rand, i int) rt.Value {
 			if s, ok := pick(edges, i); ok {
-				return meowrt.NewString(s)
+				return rt.NewString(s)
 			}
 			rs := make([]rune, r.IntN(MaxLen+1))
 			for j := range rs {
@@ -216,21 +216,21 @@ func StringGen() Gen {
 					rs[j] = rune(0x20 + r.IntN(0x5f))
 				}
 			}
-			return meowrt.NewString(string(rs))
+			return rt.NewString(string(rs))
 		},
-		Shrink: func(v meowrt.Value) []meowrt.Value {
-			s, ok := v.(*meowrt.String)
+		Shrink: func(v rt.Value) []rt.Value {
+			s, ok := v.(*rt.String)
 			if !ok {
 				return nil
 			}
-			var out []meowrt.Value
+			var out []rt.Value
 			for _, c := range shrinkSlice([]rune(s.Val), func(r rune) []rune {
 				if r == 'a' {
 					return nil
 				}
 				return []rune{'a'}
 			}) {
-				out = append(out, meowrt.NewString(string(c)))
+				out = append(out, rt.NewString(string(c)))
 			}
 			return out
 		},
@@ -242,7 +242,7 @@ func StringGen() Gen {
 func ListGen(elem Gen) Gen {
 	return Gen{
 		Name: "list",
-		Generate: func(r *rand.Rand, i int) meowrt.Value {
+		Generate: func(r *rand.Rand, i int) rt.Value {
 			n := r.IntN(MaxLen + 1)
 			switch i {
 			case 0:
@@ -250,7 +250,7 @@ func ListGen(elem Gen) Gen {
 			case 1:
 				n = 1
 			}
-			items := make([]meowrt.Value, n)
+			items := make([]rt.Value, n)
 			for j := range items {
 				// The first lists after the two length edges walk through the
 				// element's edge values, so that a list meets them too.
@@ -260,16 +260,16 @@ func ListGen(elem Gen) Gen {
 				}
 				items[j] = elem.Generate(r, idx)
 			}
-			return meowrt.NewList(items...)
+			return rt.NewList(items...)
 		},
-		Shrink: func(v meowrt.Value) []meowrt.Value {
-			l, ok := v.(*meowrt.List)
+		Shrink: func(v rt.Value) []rt.Value {
+			l, ok := v.(*rt.List)
 			if !ok {
 				return nil
 			}
-			var out []meowrt.Value
+			var out []rt.Value
 			for _, c := range shrinkSlice(l.Items, elem.Shrink) {
-				out = append(out, meowrt.NewList(c...))
+				out = append(out, rt.NewList(c...))
 			}
 			return out
 		},

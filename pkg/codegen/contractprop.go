@@ -68,6 +68,6 @@ func (g *Generator) emitContractCall(cp contractProp) string {
 		}
 		return "[]string{" + strings.Join(q, ", ") + "}"
 	}
-	return fmt.Sprintf("\tmeow_testing.ContractProp(%q, %s, %s, func(args ...meow.Value) meow.Value {\n\t\treturn %s\n\t})\n",
+	return fmt.Sprintf("\trt_testing.ContractProp(%q, %s, %s, func(args ...rt.Value) rt.Value {\n\t\treturn %s\n\t})\n",
 		fn.Name, quote(cp.params), quote(cp.typeNames), call)
 }

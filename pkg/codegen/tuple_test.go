@@ -11,7 +11,7 @@ func TestTupleLiteralAndPatternGenerate(t *testing.T) {
 }
 (x, y) := swap((1, "a"))
 `)
-	for _, want := range []string{"meow.NewTuple(", "meow.MatchTuple(", "meow.TupleElem(", "meow.TupleOf("} {
+	for _, want := range []string{"rt.NewTuple(", "rt.MatchTuple(", "rt.TupleElem(", "rt.TupleOf("} {
 		if !strings.Contains(code, want) {
 			t.Errorf("expected %q in:\n%s", want, code)
 		}
@@ -26,7 +26,7 @@ func TestTailCallInATupleArmIsALoop(t *testing.T) {
     (n, acc) => count((n - 1, acc + 1))
   }
 }`)
-	for _, want := range []string{"__meow_tail:", "continue __meow_tail", "meow.MatchTuple("} {
+	for _, want := range []string{"__tail:", "continue __tail", "rt.MatchTuple("} {
 		if !strings.Contains(code, want) {
 			t.Errorf("expected %q in:\n%s", want, code)
 		}
@@ -35,7 +35,7 @@ func TestTailCallInATupleArmIsALoop(t *testing.T) {
 
 func TestPartitionCallsTheRuntime(t *testing.T) {
 	code := generateTyped(t, "(oks, errs) := partition([Ok(1), Err(\"x\")])\n")
-	if !strings.Contains(code, "meow.Sift(") {
-		t.Errorf("expected meow.Sift in:\n%s", code)
+	if !strings.Contains(code, "rt.Sift(") {
+		t.Errorf("expected rt.Sift in:\n%s", code)
 	}
 }

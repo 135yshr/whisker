@@ -5,7 +5,7 @@ import (
 	"github.com/135yshr/whisker/pkg/types"
 )
 
-// The decoder builtins (see runtime/meowrt/decoder.go) have types of their own:
+// The decoder builtins (see runtime/rt/decoder.go) have types of their own:
 // a decoder is a Decoder[T], and each builder says what it reads.
 
 // decoderConstants are the builtins that are decoders themselves, with the

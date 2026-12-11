@@ -17,13 +17,13 @@ import (
 //
 // A `?` in a branch is refused by the checker (the branch may not run).
 
-// genIfValue is the value of an if as a meow.Value.
+// genIfValue is the value of an if as a rt.Value.
 func (g *Generator) genIfValue(e *ast.IfStmt) string {
 	var b strings.Builder
-	b.WriteString("func() meow.Value {\n")
+	b.WriteString("func() rt.Value {\n")
 	g.writeIfValue(&b, e, false)
 	if len(e.ElseBody) == 0 {
-		b.WriteString("\treturn meow.NewUnit()\n")
+		b.WriteString("\treturn rt.NewUnit()\n")
 	}
 	b.WriteString("}()")
 	return b.String()
@@ -82,7 +82,7 @@ func (g *Generator) genValueBlock(stmts []ast.Stmt, typed bool) string {
 		b.WriteString("\n")
 	}
 	if !typed {
-		b.WriteString("\treturn meow.NewUnit()\n")
+		b.WriteString("\treturn rt.NewUnit()\n")
 	}
 	return b.String()
 }

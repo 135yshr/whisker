@@ -19,10 +19,10 @@ import (
 // return is checked at each of them without touching any of them.
 //
 // A violation is a defect, not an error, so it is never a Furball: it is a
-// panic that carries a *meow.Violation, boxed and native alike, and nothing but
+// panic that carries a *rt.Violation, boxed and native alike, and nothing but
 // the program's end, the test runner and the playground stops it (see
-// runtime/meowrt/contract.go). A beg reports the call that broke it, which the
-// caller notes with meow.Site just before the call and the function reads first
+// runtime/rt/contract.go). A beg reports the call that broke it, which the
+// caller notes with rt.Site just before the call and the function reads first
 // of all; a vow reports the function.
 
 // resultVar is the Go variable that holds the value a function is about to
@@ -31,7 +31,7 @@ import (
 const resultVar = "__result"
 
 // resultRef is how a postcondition refers to that value: boxed, whether the
-// variable holds a native Go value or a meow.Value.
+// variable holds a native Go value or a rt.Value.
 func (g *Generator) resultRef() string {
 	if t, ok := g.nativeVars[resultVar]; ok {
 		return g.boxNative(resultVar, t)
@@ -52,9 +52,9 @@ func (g *Generator) collectContracted(prog *ast.Program) {
 
 // siteCall writes the call of a top-level function with the arguments given.
 // When the function has a precondition, the program notes where the call is
-// (meow.Site) once every argument is worked out and just before the function is
+// (rt.Site) once every argument is worked out and just before the function is
 // entered: the last argument is wrapped, or, a call with no arguments having
-// none to wrap, the call itself (meow.CallAt). goType is the Go type of the last
+// none to wrap, the call itself (rt.CallAt). goType is the Go type of the last
 // argument.
 //
 // The position is that of the name the call is written with, in a pipe too. A
@@ -66,17 +66,17 @@ func (g *Generator) siteCall(ident *ast.Ident, args []string, goType string) str
 	if g.contracted[ident.Name] {
 		pos := ident.Pos().String()
 		if len(args) == 0 {
-			return fmt.Sprintf("meow.CallAt(%q, %s)", pos, name)
+			return fmt.Sprintf("rt.CallAt(%q, %s)", pos, name)
 		}
 		last := len(args) - 1
-		args = append(args[:last:last], fmt.Sprintf("meow.Site[%s](%q, %s)", goType, pos, args[last]))
+		args = append(args[:last:last], fmt.Sprintf("rt.Site[%s](%q, %s)", goType, pos, args[last]))
 	}
 	return fmt.Sprintf("%s(%s)", name, strings.Join(args, ", "))
 }
 
 // takeSite is the first thing a function with a precondition does: read where
 // it was called from, before anything it runs can move the program's position.
-const takeSite = "\t__site := meow.TakeSite()\n\t_ = __site\n"
+const takeSite = "\t__site := rt.TakeSite()\n\t_ = __site\n"
 
 // resultWord is how Whisker writes the returned value in a clause: `result`.
 func (g *Generator) resultWord() string {
@@ -90,9 +90,9 @@ func (g *Generator) resultWord() string {
 // parameters, and for a postcondition the returned value too. Each is boxed
 // where it is read, which is only when the clause has already failed.
 func (g *Generator) violated(fn *ast.FuncStmt, e ast.Expr, ensures bool) string {
-	kind, pos := "meow.KindBeg", "__site"
+	kind, pos := "rt.KindBeg", "__site"
 	if ensures {
-		kind, pos = "meow.KindVow", fmt.Sprintf("%q", fn.Pos().String())
+		kind, pos = "rt.KindVow", fmt.Sprintf("%q", fn.Pos().String())
 	}
 	params := make(map[string]bool, len(fn.Params))
 	for _, p := range fn.Params {
@@ -109,7 +109,7 @@ func (g *Generator) violated(fn *ast.FuncStmt, e ast.Expr, ensures bool) string 
 			fmt.Fprintf(&kv, ", %q, %s", name, g.genIdent(&ast.Ident{Name: name}))
 		}
 	}
-	return fmt.Sprintf("meow.Violated(%s, %q, %q, %s%s)", kind, fn.Name, ast.ExprStringSpelled(e), pos, kv.String())
+	return fmt.Sprintf("rt.Violated(%s, %q, %q, %s%s)", kind, fn.Name, ast.ExprStringSpelled(e), pos, kv.String())
 }
 
 // hasContract reports whether fn has any contract clause.
@@ -123,7 +123,7 @@ func hasContract(fn *ast.FuncStmt) bool {
 // checking one, so a recursive call is checked too.
 func (g *Generator) genContractedFunc(fn *ast.FuncStmt) string {
 	name := goIdent(fn.Name)
-	bodyName := "__meow_body_" + name
+	bodyName := "__body_" + name
 	impl := g.genPlainFuncDecl(fn)
 	impl = strings.Replace(impl, "func "+name+"(", "func "+bodyName+"(", 1)
 
@@ -131,7 +131,7 @@ func (g *Generator) genContractedFunc(fn *ast.FuncStmt) string {
 	args := make([]string, len(fn.Params))
 	for i, p := range fn.Params {
 		args[i] = goIdent(p.Name)
-		params[i] = args[i] + " meow.Value"
+		params[i] = args[i] + " rt.Value"
 	}
 
 	var b strings.Builder
@@ -166,7 +166,7 @@ func (g *Generator) genContractedFunc(fn *ast.FuncStmt) string {
 		names = append(names, p.Name)
 	}
 	defer g.enterBoxedScope(names...)()
-	fmt.Fprintf(&b, "func %s(%s) meow.Value {\n", name, strings.Join(params, ", "))
+	fmt.Fprintf(&b, "func %s(%s) rt.Value {\n", name, strings.Join(params, ", "))
 	b.WriteString(g.boxedRequires(fn))
 	g.bindNativeVar(resultVar, nil)
 	fmt.Fprintf(&b, "\t%s := %s(%s)\n", resultVar, bodyName, strings.Join(args, ", "))
@@ -181,7 +181,7 @@ func (g *Generator) typedCondition(e ast.Expr) string {
 	if t := g.getExprType(e); t != nil && !types.IsAny(t) {
 		return g.genTypedExpr(e)
 	}
-	return fmt.Sprintf("meow.Holds(%s)", g.genExpr(e))
+	return fmt.Sprintf("rt.Holds(%s)", g.genExpr(e))
 }
 
 // boxedRequires writes the precondition checks of a function whose values are
@@ -193,7 +193,7 @@ func (g *Generator) boxedRequires(fn *ast.FuncStmt) string {
 	}
 	for _, e := range fn.Requires {
 		fmt.Fprintf(&b, "\t{\n\t\t__c := %s\n", g.genExpr(e))
-		fmt.Fprintf(&b, "\t\tif !meow.Cond(__c) {\n\t\t\t%s\n\t\t}\n\t}\n", g.violated(fn, e, false))
+		fmt.Fprintf(&b, "\t\tif !rt.Cond(__c) {\n\t\t\t%s\n\t\t}\n\t}\n", g.violated(fn, e, false))
 	}
 	return b.String()
 }
@@ -208,7 +208,7 @@ func (g *Generator) boxedEnsures(fn *ast.FuncStmt) string {
 	}
 	for _, e := range fn.Ensures {
 		fmt.Fprintf(&b, "\t{\n\t\t__c := %s\n", g.genExpr(e))
-		fmt.Fprintf(&b, "\t\tif !meow.Cond(__c) {\n\t\t\t%s\n\t\t}\n\t}\n", g.violated(fn, e, true))
+		fmt.Fprintf(&b, "\t\tif !rt.Cond(__c) {\n\t\t\t%s\n\t\t}\n\t}\n", g.violated(fn, e, true))
 	}
 	return b.String()
 }
@@ -223,7 +223,7 @@ func (g *Generator) wrapBoxedBody(fn *ast.FuncStmt, body string) string {
 	var b strings.Builder
 	b.WriteString(g.boxedRequires(fn))
 	g.bindNativeVar(resultVar, nil)
-	fmt.Fprintf(&b, "\t%s := func() meow.Value {\n", resultVar)
+	fmt.Fprintf(&b, "\t%s := func() rt.Value {\n", resultVar)
 	b.WriteString(body)
 	b.WriteString("\t}()\n")
 	b.WriteString(g.boxedEnsures(fn))

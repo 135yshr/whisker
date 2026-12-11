@@ -7,7 +7,7 @@ import (
 
 // Calling a builtin with the wrong number of arguments used to be nobody's
 // error in Meow: the CLI spliced the arguments into a Go call and let the Go
-// compiler refuse it — naming `meow.Lower` at a line of generated code — while
+// compiler refuse it — naming `rt.Lower` at a line of generated code — while
 // the playground's interpreter counted them itself and answered with a
 // Furball. The same program was a build failure on one backend and a
 // recoverable value on the other (#155). The count is the checker's to report,
@@ -92,7 +92,7 @@ func TestAPipeSuppliesAnArgumentToTheCallOnItsRight(t *testing.T) {
 
 // And a pipe into a builtin that wants more than the one value it is handed is
 // still the wrong count. This is the form that used to reach `go build` as
-// "not enough arguments in call to meow.Replace".
+// "not enough arguments in call to rt.Replace".
 func TestAPipeIntoABuiltinWantingMoreIsStillWrong(t *testing.T) {
 	_, errs := check(t, `print("a-b" |> replace)`)
 	if len(errs) != 1 {

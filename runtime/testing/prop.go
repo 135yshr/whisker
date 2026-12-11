@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // The environment variables `meow test -seed` and `-prop-count` hand to the
@@ -30,14 +30,14 @@ func PropConfig() (seed uint64, count int, err error) {
 	if s := os.Getenv(EnvPropCount); s != "" {
 		n, perr := strconv.Atoi(s)
 		if perr != nil || n < 1 {
-			return 0, 0, fmt.Errorf(meowrt.Say("Hiss! the number of cases must be 1 or more, got %q, nya~"), s)
+			return 0, 0, fmt.Errorf(rt.Say("Hiss! the number of cases must be 1 or more, got %q, nya~"), s)
 		}
 		count = n
 	}
 	if s := os.Getenv(EnvPropSeed); s != "" {
 		n, perr := strconv.ParseUint(s, 10, 64)
 		if perr != nil {
-			return 0, 0, fmt.Errorf(meowrt.Say("Hiss! the seed must be a non-negative whole number, got %q, nya~"), s)
+			return 0, 0, fmt.Errorf(rt.Say("Hiss! the seed must be a non-negative whole number, got %q, nya~"), s)
 		}
 		return n, count, nil
 	}
@@ -50,12 +50,12 @@ func PropConfig() (seed uint64, count int, err error) {
 // and the seed.
 //
 // names and typeNames describe the parameters, one each; fn takes them boxed.
-func Prop(name string, names, typeNames []string, examples [][]meowrt.Value, fn func(args ...meowrt.Value) meowrt.Value) meowrt.Value {
+func Prop(name string, names, typeNames []string, examples [][]rt.Value, fn func(args ...rt.Value) rt.Value) rt.Value {
 	seed, count, err := PropConfig()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		exitFn(2)
-		return meowrt.NewUnit()
+		return rt.NewUnit()
 	}
 	return runProp(name, names, typeNames, examples, fn, seed, count, "")
 }
@@ -68,12 +68,12 @@ func Prop(name string, names, typeNames []string, examples [][]meowrt.Value, fn 
 // the function is skipped rather than passed or failed.
 //
 // fnName is the function's own name; the check reports as "contract of fnName".
-func ContractProp(fnName string, names, typeNames []string, fn func(args ...meowrt.Value) meowrt.Value) meowrt.Value {
+func ContractProp(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value) rt.Value {
 	seed, count, err := PropConfig()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		exitFn(2)
-		return meowrt.NewUnit()
+		return rt.NewUnit()
 	}
 	return runProp("contract of "+fnName, names, typeNames, nil, fn, seed, count, fnName)
 }
@@ -92,19 +92,19 @@ const (
 // message: the function's refusal is recognized by what it is, a violation of
 // that function's own precondition.
 func isPrecondition(fnName string, f *Failure) bool {
-	return f != nil && f.Violation != nil && f.Violation.Kind == meowrt.KindBeg && f.Violation.Function == fnName
+	return f != nil && f.Violation != nil && f.Violation.Kind == rt.KindBeg && f.Violation.Function == fnName
 }
 
-func runProp(name string, names, typeNames []string, examples [][]meowrt.Value, fn func(args ...meowrt.Value) meowrt.Value, seed uint64, count int, contractOf string) meowrt.Value {
+func runProp(name string, names, typeNames []string, examples [][]rt.Value, fn func(args ...rt.Value) rt.Value, seed uint64, count int, contractOf string) rt.Value {
 	gens := make([]Gen, len(typeNames))
 	for i, tn := range typeNames {
 		g, ok := GenFor(tn)
 		if !ok {
-			return recordProp(name, false, fmt.Sprintf(meowrt.Say("Hiss! cannot generate a value of type %s, nya~"), tn))
+			return recordProp(name, false, fmt.Sprintf(rt.Say("Hiss! cannot generate a value of type %s, nya~"), tn))
 		}
 		gens[i] = g
 	}
-	prop := func(args []meowrt.Value) *Failure {
+	prop := func(args []rt.Value) *Failure {
 		f := callProp(fn, args)
 		if contractOf != "" && isPrecondition(contractOf, f) {
 			// An input the function refuses is no counter-example. Treated as a
@@ -114,7 +114,7 @@ func runProp(name string, names, typeNames []string, examples [][]meowrt.Value, 
 		return f
 	}
 
-	fail := func(args []meowrt.Value, f *Failure, cases int, example bool) meowrt.Value {
+	fail := func(args []rt.Value, f *Failure, cases int, example bool) rt.Value {
 		small, sf, _ := Shrink(prop, gens, args, f)
 		var b strings.Builder
 		if example {
@@ -143,7 +143,7 @@ func runProp(name string, names, typeNames []string, examples [][]meowrt.Value, 
 		return runContract(name, contractOf, gens, fn, r, count, fail)
 	}
 	for i := range count {
-		args := make([]meowrt.Value, len(gens))
+		args := make([]rt.Value, len(gens))
 		for j, g := range gens {
 			// Each argument starts at its own edge, so the edge phase pairs
 			// different edge values rather than the same one with itself.
@@ -158,11 +158,11 @@ func runProp(name string, names, typeNames []string, examples [][]meowrt.Value, 
 
 // runContract draws inputs until count of them satisfy the function's
 // requires clauses. An input that does not is dropped without being counted.
-func runContract(name, fnName string, gens []Gen, fn func(args ...meowrt.Value) meowrt.Value, r *rand.Rand, count int,
-	fail func([]meowrt.Value, *Failure, int, bool) meowrt.Value) meowrt.Value {
+func runContract(name, fnName string, gens []Gen, fn func(args ...rt.Value) rt.Value, r *rand.Rand, count int,
+	fail func([]rt.Value, *Failure, int, bool) rt.Value) rt.Value {
 	valid, attempts := 0, 0
 	for valid < count && attempts < count*attemptsPerCase {
-		args := make([]meowrt.Value, len(gens))
+		args := make([]rt.Value, len(gens))
 		for j, g := range gens {
 			args[j] = g.Generate(r, attempts+j)
 		}
@@ -186,7 +186,7 @@ func runContract(name, fnName string, gens []Gen, fn func(args ...meowrt.Value) 
 // as it was raised, not as the program's dialect prints it, since a failure is
 // told apart by its words (isPrecondition) and voiced only when it is printed.
 func panicMessage(r any) string {
-	if f, ok := r.(*meowrt.Furball); ok {
+	if f, ok := r.(*rt.Furball); ok {
 		return f.Msg()
 	}
 	return fmt.Sprint(r)
@@ -202,28 +202,28 @@ func indentLines(s, indent string) string {
 // callProp runs the property once. A Furball it returns, unless it handled
 // it, and a panic are both failures — told apart, so that shrinking does not
 // wander from one into the other.
-func callProp(fn func(args ...meowrt.Value) meowrt.Value, args []meowrt.Value) (fail *Failure) {
+func callProp(fn func(args ...rt.Value) rt.Value, args []rt.Value) (fail *Failure) {
 	defer func() {
 		if r := recover(); r != nil {
-			if v, ok := meowrt.AsViolation(r); ok {
+			if v, ok := rt.AsViolation(r); ok {
 				fail = &Failure{Kind: FailViolation, Msg: v.Report(), Said: v.Report(), Violation: v}
 				return
 			}
-			if af, ok := r.(meowrt.AssertionFailure); ok {
-				f := &meowrt.Furball{Message: af.Message}
+			if af, ok := r.(rt.AssertionFailure); ok {
+				f := &rt.Furball{Message: af.Message}
 				fail = &Failure{Kind: FailAssert, Msg: f.Msg(), Said: f.String()}
 				return
 			}
-			fail = &Failure{Kind: FailPanic, Msg: "panic: " + panicMessage(r), Said: "panic: " + meowrt.SayPanic(r)}
+			fail = &Failure{Kind: FailPanic, Msg: "panic: " + panicMessage(r), Said: "panic: " + rt.SayPanic(r)}
 		}
 	}()
-	if f, ok := meowrt.AsFurball(fn(args...)); ok {
+	if f, ok := rt.AsFurball(fn(args...)); ok {
 		return &Failure{Kind: FailAssert, Msg: f.Msg(), Said: f.String()}
 	}
 	return nil
 }
 
-func formatArgs(names []string, args []meowrt.Value) string {
+func formatArgs(names []string, args []rt.Value) string {
 	parts := make([]string, len(args))
 	for i, a := range args {
 		name := fmt.Sprintf("arg%d", i+1)
@@ -235,8 +235,8 @@ func formatArgs(names []string, args []meowrt.Value) string {
 	return strings.Join(parts, ", ")
 }
 
-func formatValue(v meowrt.Value) string {
-	if s, ok := v.(*meowrt.String); ok {
+func formatValue(v rt.Value) string {
+	if s, ok := v.(*rt.String); ok {
 		return strconv.Quote(s.Val)
 	}
 	return v.String()
@@ -244,17 +244,17 @@ func formatValue(v meowrt.Value) string {
 
 // recordSkip prints the line for a check that could not be run, and records it
 // as neither passed nor failed.
-func recordSkip(name, detail string) meowrt.Value {
-	fmt.Fprintf(output, "  %s: %s - %s\n", paint(ansiYellow, "SKIP"), name, meowrt.Say(detail))
+func recordSkip(name, detail string) rt.Value {
+	fmt.Fprintf(output, "  %s: %s - %s\n", paint(ansiYellow, "SKIP"), name, rt.Say(detail))
 	results = append(results, testResult{name: name, skipped: true, msg: detail})
-	return meowrt.NewUnit()
+	return rt.NewUnit()
 }
 
 // recordProp prints the line for a prop_ function and records its result for
 // the summary, the way Run does for a test_ function. detail is already in the
 // program's voice: it quotes the inputs that failed, which are printed as they
 // were generated.
-func recordProp(name string, passed bool, detail string) meowrt.Value {
+func recordProp(name string, passed bool, detail string) rt.Value {
 	status := statusLabel(passed)
 	if passed {
 		fmt.Fprintf(output, "  %s: %s %s\n", status, name, detail)
@@ -263,5 +263,5 @@ func recordProp(name string, passed bool, detail string) meowrt.Value {
 		fmt.Fprintf(output, "  %s: %s - %s\n", status, name, detail)
 		results = append(results, testResult{name: name, passed: false, msg: detail})
 	}
-	return meowrt.NewBool(passed)
+	return rt.NewBool(passed)
 }

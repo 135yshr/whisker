@@ -383,7 +383,7 @@ func TestAPackageWhiskerDoesNotHaveSaysWhatThereIs(t *testing.T) {
 }
 
 // Calling a builtin with the wrong number of arguments used to reach the Go
-// compiler, which answered `not enough arguments in call to meow.Lower` — a
+// compiler, which answered `not enough arguments in call to rt.Lower` — a
 // function the program never wrote, at a line of a file it cannot see. The
 // playground meanwhile counted the arguments itself and answered with an
 // Err `?` could catch, so the same program was a build failure on one
@@ -401,7 +401,7 @@ func TestABuiltinCalledWithTheWrongNumberOfArgumentsIsRefused(t *testing.T) {
 	if !strings.Contains(said, "lower requires 1 argument(s), got 0") {
 		t.Errorf("says %q, want it to say what lower takes and what it got", said)
 	}
-	if strings.Contains(said, "meow.Lower") {
+	if strings.Contains(said, "rt.Lower") {
 		t.Errorf("says %q, want it to name lower rather than the Go function", said)
 	}
 	if !strings.Contains(said, "wrong.wsk:1:7") {
@@ -411,7 +411,7 @@ func TestABuiltinCalledWithTheWrongNumberOfArgumentsIsRefused(t *testing.T) {
 
 // A pipe hands the builtin on its right the value on its left, so that value
 // counts: `|> replace` reaches replace with one argument where it wants three.
-// This used to be `not enough arguments in call to meow.Replace` for the same
+// This used to be `not enough arguments in call to rt.Replace` for the same
 // reason.
 func TestAPipeIntoABuiltinWantingMoreIsRefused(t *testing.T) {
 	c := whiskerCompiler()

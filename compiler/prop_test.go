@@ -17,7 +17,7 @@ func TestPropFunctionIsRegisteredByItsName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `meow_testing.Prop("propA", []string{"x", "s"}, []string{"int", "string"}, [][]meow.Value{{meow.NewInt(1), meow.NewString("a")}}`
+	want := `rt_testing.Prop("propA", []string{"x", "s"}, []string{"int", "string"}, [][]rt.Value{{rt.NewInt(1), rt.NewString("a")}}`
 	if !strings.Contains(out, want) {
 		t.Errorf("generated Go lacks %q:\n%s", want, out)
 	}

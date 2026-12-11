@@ -567,7 +567,7 @@ print(result)
 	}
 }
 
-// Indexing is shared with the transpiler through meowrt.Index, so the
+// Indexing is shared with the transpiler through rt.Index, so the
 // interpreter that backs the WASM playground must agree with compiled output.
 func TestIndexLiteralSubscript(t *testing.T) {
 	got := run(t, `
@@ -1550,7 +1550,7 @@ print(f())
 // what `cmd/playground` does — so a builtin called with the wrong number of
 // arguments never reaches dispatch at all. It used to: the interpreter counted
 // them itself and answered with a failure, while the CLI handed the same
-// program to the Go compiler and got a build failure naming `meow.Lower`
+// program to the Go compiler and got a build failure naming `rt.Lower`
 // (#155). One count, reported in one place, is what makes the two agree.
 func TestABuiltinCalledWithTheWrongNumberOfArgumentsIsRefusedBeforeRunning(t *testing.T) {
 	prog := parseForTest(t, `print(lower())`)

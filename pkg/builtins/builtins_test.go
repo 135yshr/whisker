@@ -153,8 +153,8 @@ func TestEveryBuiltinNamesTheFunctionBothBackendsCall(t *testing.T) {
 			t.Errorf("%s has no Go function (%q) or no Run", name, b.Go)
 		}
 	}
-	if b, _ := builtins.Lookup("print"); b.Go != "meow.Nya" {
-		t.Errorf("print calls %q, want meow.Nya", b.Go)
+	if b, _ := builtins.Lookup("print"); b.Go != "rt.Nya" {
+		t.Errorf("print calls %q, want rt.Nya", b.Go)
 	}
 }
 

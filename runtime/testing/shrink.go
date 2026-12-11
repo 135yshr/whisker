@@ -1,6 +1,6 @@
 package meowtest
 
-import "github.com/135yshr/whisker/runtime/meowrt"
+import "github.com/135yshr/whisker/runtime/rt"
 
 // MaxShrinkSteps is how many candidates Shrink tries before it gives up and
 // returns the smallest failing input it has found so far.
@@ -28,7 +28,7 @@ type Failure struct {
 	// Said is Msg in the program's voice, for the report; empty means Msg.
 	Said string
 	// Violation is the broken contract, for a FailViolation.
-	Violation *meowrt.Violation
+	Violation *rt.Violation
 }
 
 // said is what the report shows for f.
@@ -36,12 +36,12 @@ func (f *Failure) said() string {
 	if f.Said != "" {
 		return f.Said
 	}
-	return meowrt.Say(f.Msg)
+	return rt.Say(f.Msg)
 }
 
 // Property runs the property on one input. It returns nil when the input
 // passes.
-type Property func(args []meowrt.Value) *Failure
+type Property func(args []rt.Value) *Failure
 
 // Shrink makes a failing input smaller. args failed prop with first; gens
 // shrink each argument on its own, in turn, and a candidate is kept only if
@@ -49,8 +49,8 @@ type Property func(args []meowrt.Value) *Failure
 // no argument can be made smaller, or after MaxShrinkSteps candidates, and
 // returns the smallest failing input, the failure it gave, and the number of
 // candidates tried.
-func Shrink(prop Property, gens []Gen, args []meowrt.Value, first *Failure) ([]meowrt.Value, *Failure, int) {
-	cur := append([]meowrt.Value(nil), args...)
+func Shrink(prop Property, gens []Gen, args []rt.Value, first *Failure) ([]rt.Value, *Failure, int) {
+	cur := append([]rt.Value(nil), args...)
 	curFail := first
 	steps := 0
 	for progress := true; progress; {
@@ -66,7 +66,7 @@ func Shrink(prop Property, gens []Gen, args []meowrt.Value, first *Failure) ([]m
 						continue // not simpler: a wrapped-around candidate
 					}
 					steps++
-					trial := append([]meowrt.Value(nil), cur...)
+					trial := append([]rt.Value(nil), cur...)
 					trial[i] = cand
 					if f := prop(trial); f != nil && f.Kind == first.Kind {
 						cur, curFail = trial, f

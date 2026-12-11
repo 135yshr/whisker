@@ -50,7 +50,7 @@ func TestWhiskerExampleFunctionIsAnOutputTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(code, `meow_testing.Catwalk(meow.NewString("exampleGreeting")`) {
+	if !strings.Contains(code, `rt_testing.Catwalk(rt.NewString("exampleGreeting")`) {
 		t.Errorf("exampleGreeting should be run as an output test:\n%s", code)
 	}
 }
