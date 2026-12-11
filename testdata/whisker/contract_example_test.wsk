@@ -9,7 +9,7 @@ testAbsOfANegative := test("test_abs_of_a_negative", fn() {
 
 // A broken contract is a defect that nothing can catch; assertViolates is how a test
 // looks at one.
-testABrokenBegIsReported := test("test_a_broken_beg_is_reported", fn() {
+testABrokenRequiresIsReported := test("test_a_broken_requires_is_reported", fn() {
   v := assertViolates(fn() { clamp(1, 5, 2) })
   assertEq(v.kind, "requires")
   assertEq(v.clause, "lo <= hi")

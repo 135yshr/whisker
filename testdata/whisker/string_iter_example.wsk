@@ -2,7 +2,7 @@
 // Use split(s, "") to split a string to a list of characters,
 // then walk it with each (or map, to build a new list).
 
-greeting := "Hello, Nyantyu!"
+greeting := "Hello, Hoottyu!"
 
 // Basic form: each(split(stringExpr, ""), fn(ch) { ... })
 // ch receives each character as a one-char String.
@@ -12,7 +12,7 @@ each(split(greeting, ""), fn(ch) { print(ch) })
 // With an index: walk range(0, len(chars)) and look the character up.
 // i receives the index (Int), chars[i] the character (String).
 print("=== With index ===")
-letters := split("meow", "")
+letters := split("oink", "")
 each(range(0, len(letters)), fn(i) { print(toString(i) + ": " + letters[i]) })
 
 // Works with multibyte characters (rune-based, not byte-based).

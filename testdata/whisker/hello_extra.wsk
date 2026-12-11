@@ -1,4 +1,4 @@
-name := "Nyantyu"
+name := "Hoottyu"
 fn greet(who String) String {
   "Hello, " + who + "!"
 }

@@ -16,8 +16,8 @@ testSingleElementList := test("test_single_element_list", fn() {
 })
 
 testStringList := test("test_string_list", fn() {
-  names := ["nyantyu", "tyako", "tyomusuke"]
-  assertEq(names, ["nyantyu", "tyako", "tyomusuke"])
+  names := ["hoottyu", "tyako", "tyomusuke"]
+  assertEq(names, ["hoottyu", "tyako", "tyomusuke"])
 })
 
 testMapOperation := test("test_map_operation", fn() {

@@ -55,7 +55,7 @@ effect fn countAll(words List[String]) Int {
   fold(words, 0, fn(acc, w) { acc + strings.count(w, "a") })
 }
 
-print(shout("meow"))
+print(shout("oink"))
 print(wholeMs("2s"))
 print(wholeMs("soon"))
 print(countAll(["banana", "cat"]))

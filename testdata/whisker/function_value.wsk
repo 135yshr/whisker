@@ -27,11 +27,11 @@ print(map([1, 2, 3], double))
 
 // Its arity is known, so it curries as a call with too few arguments does.
 greet := join("hi")
-print(greet("nyan"))
+print(greet("hoot"))
 
 // One with no answer of its own, and one that takes nothing.
 say := shout
-print(say("meow"))
+print(say("oink"))
 give := seven
 print(give())
 

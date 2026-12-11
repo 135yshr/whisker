@@ -21,5 +21,5 @@ print("sum " + toString(counts[0] + counts[1] + counts[2]))
 // Mixed kitties read the same way, which is where the behaviour came from.
 type Cat struct { name String }
 type Dog struct { name String }
-pets := [Cat("Nyantyu"), Dog("Tyomusuke")]
+pets := [Cat("Hoottyu"), Dog("Tyomusuke")]
 print("pets " + toString(len(pets)))

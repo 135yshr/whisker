@@ -5,7 +5,7 @@ type UserId Int
 type Email String
 
 id := UserId(42)
-email := Email("nyantyu@meow.cat")
+email := Email("hoottyu@oink.cat")
 
 print(id)
 print(email)

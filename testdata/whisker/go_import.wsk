@@ -8,13 +8,13 @@ import go j "encoding/json"
 import go t "time"
 
 // A package function. The Go name is spelled the way Whisker writes names.
-print(strings.toUpper("nyan"))
-print(strings.repeat("nya", 3))
-print(strings.contains("hairball", "air"))
+print(strings.toUpper("hoot"))
+print(strings.repeat("hoo", 3))
+print(strings.contains("airplane", "air"))
 
 // What comes back is read as Whisker's own shapes.
 print(strings.split("a,b,c", ","))
-print(strings.count("nyanyanya", "nya"))
+print(strings.count("hoohoohoo", "hoo"))
 
 // A record comes back as a Dict, under the names a Whisker program writes.
 parsed := u.parse("https://example.com/a/b?x=1")?
@@ -23,13 +23,13 @@ print(parsed.host)
 print(parsed.path)
 
 // A handle is held rather than read, so the next call can be made on it.
-swap := strings.newReplacer("cat", "nyan", "dog", "woof")
+swap := strings.newReplacer("cat", "hoot", "dog", "woof")
 print(swap.replace("the cat and the dog"))
 
 // A call taking an empty interface — which a great many Go functions do — gets
 // the plain Go value behind the Whisker one.
-print(fmt.sprintf("%s has %d", "nyan", 4))
-print(toString(j.marshal({"name": "nyan", "paws": 4})?))
+print(fmt.sprintf("%s has %d", "hoot", 4))
+print(toString(j.marshal({"name": "hoot", "legs": 4})?))
 
 // A member is named after a keyword when Go names it that way. Nothing but a
 // member can follow a dot, so `string` is a name there — and String is the most

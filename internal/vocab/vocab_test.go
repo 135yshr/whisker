@@ -86,11 +86,6 @@ var allowedFiles = map[string]string{
 	"pkg/formatter/retired_return_test.go":   "reads an old source that still has the retired word",
 }
 
-// allowedPrefixes are whole directories whose files may say the words.
-var allowedPrefixes = map[string]string{
-	"testdata/": "programs whose strings are cat names and cat noises, pinned by golden files",
-}
-
 // allowedWords are words that are also ordinary English, with where they are
 // used so.
 var allowedWords = []struct{ dir, word, why string }{
@@ -136,11 +131,6 @@ func repoRoot(t *testing.T) string {
 func allowed(rel, word string) bool {
 	if _, ok := allowedFiles[rel]; ok {
 		return true
-	}
-	for p := range allowedPrefixes {
-		if strings.HasPrefix(rel, p) {
-			return true
-		}
 	}
 	for _, a := range allowedWords {
 		if strings.HasPrefix(strings.ToLower(word), a.word) && (rel == a.dir || strings.HasPrefix(rel, a.dir)) {

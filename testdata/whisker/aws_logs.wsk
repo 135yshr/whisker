@@ -111,4 +111,4 @@ fn readPage(group String, pattern String, want Int, token String, found List, pa
   }
 }
 
-print(len(readPage("/aws/lambda/nyan", "ERROR", 50, "", [], 1000)?))
+print(len(readPage("/aws/lambda/hoot", "ERROR", 50, "", [], 1000)?))

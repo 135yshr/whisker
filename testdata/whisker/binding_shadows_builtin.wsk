@@ -28,7 +28,7 @@ type Point struct {
 }
 type Age Int
 point := fn(n) { "not the constructor" }
-age := fn(n) { "not the collar" }
+age := fn(n) { "not the bridle" }
 print(point(2))
 print(age(7))
 print(3 |> point)

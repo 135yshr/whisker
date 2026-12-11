@@ -49,7 +49,7 @@ print(map([1, 2, 3], adder(100)))
 // A struct field can hold a function, and is called like a method.
 type Handler struct { name String, run fn(String) String }
 h := Handler("shout", fn(s String) { upper(s) })
-print(h.name + ": " + h.run("meow"))
+print(h.name + ": " + h.run("oink"))
 
 // Where another language asks for an interface, a function takes the function
 // itself.

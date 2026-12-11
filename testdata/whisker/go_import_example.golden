@@ -1,9 +1,9 @@
-NYAN
-nyanyanya
+HOOT
+hoohoohoo
 https://example.com/a/b
 123
 a#b#c#
-nyan has 4 paws
-{"name":"nyan","paws":4}
+hoot has 4 legs
+{"legs":4,"name":"hoot"}
 not a url
-nyan
+hoot

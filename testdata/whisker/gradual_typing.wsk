@@ -8,7 +8,7 @@ fn greet(name String) String {
 
 x Int := 10
 y Int := 20
-message := greet("Nyantyu")
+message := greet("Hoottyu")
 
 print(add(x, y))
 print(message)

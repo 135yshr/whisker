@@ -5,7 +5,7 @@ type Cat struct {
   age Int
 }
 
-nyantyu := Cat("Nyantyu", 3)
-print(nyantyu.name)
-print(nyantyu.age)
-print(nyantyu)
+hoottyu := Cat("Hoottyu", 3)
+print(hoottyu.name)
+print(hoottyu.age)
+print(hoottyu)

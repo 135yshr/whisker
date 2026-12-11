@@ -1,12 +1,12 @@
 // Lambda expressions test
 
-testLambdaWithMap := test("test_lambda_with_lick", fn() {
+testLambdaWithMap := test("test_lambda_with_map", fn() {
   nums := [1, 2, 3, 4, 5]
   doubled := map(nums, fn(x Int) { x * 2 })
   assertEq(doubled, [2, 4, 6, 8, 10])
 })
 
-testLambdaWithFilter := test("test_lambda_with_picky", fn() {
+testLambdaWithFilter := test("test_lambda_with_filter", fn() {
   nums := [1, 2, 3, 4, 5, 6]
   odds := filter(nums, fn(x Int) { x % 2 != 0 })
   assertEq(odds, [1, 3, 5])

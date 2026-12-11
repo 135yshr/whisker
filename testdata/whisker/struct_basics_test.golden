@@ -1,9 +1,9 @@
-Nyantyu
+Hoottyu
 3
-Cat{name: Nyantyu, age: 3}
-  PASS: test_kitty_constructor
-  PASS: test_kitty_string
-  PASS: test_kitty_equality
-  PASS: test_kitty_point
+Cat{name: Hoottyu, age: 3}
+  PASS: test_struct_constructor
+  PASS: test_struct_string
+  PASS: test_struct_equality
+  PASS: test_struct_point
 
 All 4 tests passed!

@@ -1,6 +1,6 @@
-  PASS: test_peek_takes_the_error_apart
-  PASS: test_peek_returns_value_when_no_error
-  PASS: test_peek_is_given_the_error
+  PASS: test_match_takes_the_error_apart
+  PASS: test_match_returns_value_when_no_error
+  PASS: test_match_is_given_the_error
   PASS: test_error_recovery_with_literal
   PASS: test_error_recovery_no_error
   PASS: test_error_recovery_with_a_computed_value

@@ -1,4 +1,4 @@
-s := "hello,world,meow"
+s := "hello,world,oink"
 print(contains(s, "world"))
 print(contains(s, "dog"))
 print(indexOf(s, "world"))
