@@ -164,7 +164,7 @@ func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (um *userM
 	if found := findUserModuleDir(srcPath); found != "" && len(paths) > 0 {
 		// A go.mod that cannot be read is no user module: the build goes on as
 		// it did before, and fails by itself if the import really needed it.
-		if text, err := os.ReadFile(filepath.Join(found, "go.mod")); err == nil && importsModule(paths, modulePath(string(text))) {
+		if text, readErr := os.ReadFile(filepath.Join(found, "go.mod")); readErr == nil && importsModule(paths, modulePath(string(text))) {
 			userDir = found
 			if um, err = c.readUserModule(dir, userDir); err != nil {
 				return nil, userDir, err
