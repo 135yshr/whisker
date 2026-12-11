@@ -2244,6 +2244,31 @@ path names one with `@`: `import go "github.com/aws/aws-sdk-go-v2/aws/arn@v1.32.
 A package imported and never called is still imported, for what its `init`
 does, as Go's `import _` is: `import go "image/png"` registers the format.
 
+**Your own module.** A `.wsk` file that sits inside a Go module may import that
+module's own packages, by their full import path. Given `example.com/app` with a
+package `password` and a `main.wsk` beside its `go.mod`, `main.wsk` writes
+`import go "example.com/app/password"` and calls `password.double(21)`. The
+module is the first `go.mod` found going up from the directory of the `.wsk`
+file, so a file in a subdirectory finds the module above it. It is added to the
+build only when the program imports its path or a path below it; a program that
+does not is built exactly as it would be outside any module. The `replace`
+directives of that `go.mod` are used, a relative directory in one taken from the
+module's own directory, and so is its `go.sum`. Whisker reads the module and
+never writes to it: no `go.mod`, `go.sum` or other file appears in it, because
+the program is built in a temporary directory. A `go.work` file is not read, and
+neither is a `vendor/` directory; point at the modules this one needs with
+`replace` in its `go.mod`. When a build in the module fails and a `go.work`
+exists in the module's directory or above it, the error says so. The whisker
+source tree itself is not treated as a user's module.
+
+`whisker check` and `whisker verify` read the Go packages of a program that has
+`import go`, in the same way a build does, so a member a package lacks
+(`strings.nosuch("a")`) and an argument of the wrong type are errors for them
+too. When the packages cannot be read (no network for a module to fetch, a
+package that cannot be found, `go mod tidy` failing) they do not go on without
+them: the command fails and prints why. A program with no `import go` does not
+start the Go toolchain.
+
 Generics, channels, and functions taking functions are not reached this way.
 
 The playground has no Go toolchain, so it reaches only the Go packages built
