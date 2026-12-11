@@ -149,3 +149,17 @@ func TestCheckRefusesAPureFnCallingTheStandardLibrary(t *testing.T) {
 		t.Errorf("stderr:\n%s", errs)
 	}
 }
+
+// A pipe into a Go function that takes two arguments is the call with one,
+// and check refuses it as it refuses that call: the build would otherwise
+// call the function with one argument when the program runs.
+func TestCheckRefusesAPipeIntoAGoFunctionThatTakesTwo(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := pureGoApp(t, "import go \"example.com/app/pair\"\n\nfn f(n Int) Int {\n  n |> pair.add\n}\n\nprint(f(21))\n")
+	writeGuardFile(t, filepath.Dir(path), "pair/pair.go", "package pair\n\nfunc Add(a, b int) int {\n\treturn a + b\n}\n")
+	out, errs, code := checkIn(t, path)
+	if code == 0 || !strings.Contains(errs, "pair.add expects 2 arguments but got 1") {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}

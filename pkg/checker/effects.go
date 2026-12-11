@@ -151,7 +151,9 @@ func (c *Checker) effectfulMember(m *ast.MemberExpr) (what string, ok bool) {
 }
 
 // goReadAsPure reports whether m names a function of a Go package imported
-// with import go that is read completely, and so is pure.
+// with import go that is read completely, and so is pure. It answers purity
+// only: a pipe into it is checked as the call by checkPipedGoCall, arity and
+// argument type included.
 func (c *Checker) goReadAsPure(m *ast.MemberExpr) bool {
 	obj, isIdent := m.Object.(*ast.Ident)
 	if !isIdent || c.bound(obj.Name) || !c.goImports[obj.Name] {

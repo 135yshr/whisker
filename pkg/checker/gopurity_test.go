@@ -28,12 +28,18 @@ var userGo = purityGo{
 			Func: &types.GoFunc{Params: []types.GoParam{{Type: types.IntType{}, Go: "int"}}, Results: []types.Type{types.IntType{}}}},
 		"example.com/app/lib.sum": {Kind: types.GoFuncMember, Path: "example.com/app/lib", Name: "Sum",
 			Func: &types.GoFunc{Params: []types.GoParam{{Type: types.IntType{}, Go: "int"}}, Results: []types.Type{types.IntType{}}}},
+		"example.com/app/lib.add": {Kind: types.GoFuncMember, Path: "example.com/app/lib", Name: "Add",
+			Func: &types.GoFunc{Params: []types.GoParam{{Type: types.IntType{}, Go: "int"}, {Type: types.IntType{}, Go: "int"}}, Results: []types.Type{types.IntType{}}}},
+		"example.com/app/lib.not": {Kind: types.GoFuncMember, Path: "example.com/app/lib", Name: "Not",
+			Func: &types.GoFunc{Params: []types.GoParam{{Type: types.BoolType{}, Go: "bool"}}, Results: []types.Type{types.BoolType{}}}},
 		"strings.toUpper": {Kind: types.GoFuncMember, Path: "strings", Name: "ToUpper",
 			Func: &types.GoFunc{Params: []types.GoParam{{Type: types.StringType{}, Go: "string"}}, Results: []types.Type{types.StringType{}}}},
 	},
 	read: map[string]string{
 		"example.com/app/lib.Double": "",
 		"example.com/app/lib.Sum":    "lib/lib.go:5: a for loop is not read",
+		"example.com/app/lib.Add":    "",
+		"example.com/app/lib.Not":    "",
 	},
 }
 
@@ -103,5 +109,29 @@ func TestPureFnPipingIntoAGoFunctionThatIsNotReadFails(t *testing.T) {
 	}
 	if got := strictErrs(t, userImports+"fn f(n Int) Int { n |> lib.double }\n", true, userGo.fakeGo); !strings.Contains(got, "function f is pure, so it cannot call lib.double") {
 		t.Errorf("without purity information: %s", got)
+	}
+}
+
+// A Go function piped into is called with the value on the left as its one
+// argument, and is checked as that call is: `n |> lib.add` is `lib.add(n)`,
+// in a pure fn and in an effect fn alike.
+func TestAPipeIntoAGoFunctionIsCheckedAsTheCall(t *testing.T) {
+	for _, tc := range []struct{ pipe, call, want string }{
+		{"n |> lib.add", "lib.add(n)", "lib.add expects 2 arguments but got 1"},
+		{"n |> lib.not", "lib.not(n)", "Argument 1: expected Bool but got Int"},
+	} {
+		for _, fn := range []string{"fn", "effect fn"} {
+			for _, body := range []string{tc.call, tc.pipe} {
+				got := strictErrs(t, userImports+fn+" f(n Int) Int { "+body+" }\n", false, userGo)
+				if !strings.Contains(got, tc.want) {
+					t.Errorf("%s with %s: missing %q in %q", fn, body, tc.want, got)
+				}
+			}
+		}
+	}
+	for _, fn := range []string{"fn", "effect fn"} {
+		if got := strictErrs(t, userImports+fn+" f(n Int) Int { n |> lib.double }\n", false, userGo); got != "" {
+			t.Errorf("%s with n |> lib.double: %s", fn, got)
+		}
 	}
 }

@@ -1517,6 +1517,9 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			c.checkBuiltinArity(right, 1)
 		}
 		rightType := c.inferExpr(e.Right)
+		if m, isMember := e.Right.(*ast.MemberExpr); isMember {
+			c.checkPipedGoCall(e, m)
+		}
 		c.noteBareCall(e.Right, rightType)
 		if ft, ok := rightType.(types.FuncType); ok {
 			if id, isIdent := e.Right.(*ast.Ident); isIdent && !c.reachesBuiltin(id.Name) && len(ft.Params) > 0 {
