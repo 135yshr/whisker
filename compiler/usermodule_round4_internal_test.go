@@ -45,6 +45,10 @@ func TestBuildModulePathFollowsTheWskDirectory(t *testing.T) {
 		"vendor/v":  "example.com/app/whisker_build",
 		"lib/tool":  "example.com/app/whisker_build",
 		"Café":      "example.com/app/whisker_build",
+		"cmd/a+b":   "example.com/app/cmd/a+b/whisker_build",
+		"cmd/a~b":   "example.com/app/cmd/a~b/whisker_build",
+		"GIT~1":     "example.com/app/whisker_build",
+		"GIT~1.x":   "example.com/app/whisker_build",
 	} {
 		src := filepath.Join(app, filepath.FromSlash(dir), "main.wsk")
 		if got := um.buildModulePath(src); got != want {

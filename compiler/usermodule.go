@@ -295,19 +295,23 @@ func (um *userModule) freeBuildModulePath(dir, prefix string) (string, bool) {
 	return prefix + "/" + buildModuleName, false
 }
 
-var importPathElement = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.\-]*$`)
+var (
+	importPathElement = regexp.MustCompile(`^[A-Za-z0-9_+~][A-Za-z0-9_.+~\-]*$`)
+	windowsShortName  = regexp.MustCompile(`~[0-9]+$`)
+)
 
 // importPathElements reports whether each element of the slash-separated rel
-// is one Go takes in a module path, with nothing it treats specially: letters,
-// digits and -._ only, no leading or trailing dot, no name Windows reserves,
-// and no vendor or testdata directory.
+// is one Go takes in an import path, with nothing it treats specially: letters,
+// digits and -._~+ only, no leading or trailing dot, no name Windows reserves
+// or that looks like a Windows short name (a tilde and digits at the end), and
+// no vendor or testdata directory.
 func importPathElements(rel string) bool {
 	for elem := range strings.SplitSeq(rel, "/") {
 		if !importPathElement.MatchString(elem) || strings.HasSuffix(elem, ".") || elem == "vendor" || elem == "testdata" {
 			return false
 		}
 		short, _, _ := strings.Cut(elem, ".")
-		if slices.ContainsFunc(windowsReservedNames, func(bad string) bool { return strings.EqualFold(bad, short) }) {
+		if slices.ContainsFunc(windowsReservedNames, func(bad string) bool { return strings.EqualFold(bad, short) }) || windowsShortName.MatchString(short) {
 			return false
 		}
 	}

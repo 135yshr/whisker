@@ -46,6 +46,19 @@ func TestWskInASubdirectoryImportsTheInternalPackagesBesideIt(t *testing.T) {
 	if err != nil || out != "9\n" {
 		t.Fatalf("got %q, %v; want 9", out, err)
 	}
+	// A + or ~ in the directory's name is one Go takes in an import path.
+	writeModTree(t, app, map[string]string{
+		"cmd/a+b/internal/calc/calc.go": "package calc\n\nfunc Ten() int { return 10 }\n",
+		"cmd/a+b/main.wsk":              "import go \"example.com/app/cmd/a+b/internal/calc\"\n\nprint(calc.ten())\n",
+		"cmd/a~b/internal/calc/calc.go": "package calc\n\nfunc Ten() int { return 10 }\n",
+		"cmd/a~b/main.wsk":              "import go \"example.com/app/cmd/a~b/internal/calc\"\n\nprint(calc.ten())\n",
+	})
+	for _, dir := range []string{"a+b", "a~b"} {
+		out, err = buildAndRunFile(t, filepath.Join(app, "cmd", dir, "main.wsk"))
+		if err != nil || out != "10\n" {
+			t.Fatalf("%s: got %q, %v; want 10", dir, out, err)
+		}
+	}
 }
 
 // [R1] A nested module the user's go.mod requires and replaces is reached
