@@ -158,6 +158,24 @@ func TestGoPackageMemberOfAnUnreadablePackage(t *testing.T) {
 	}
 }
 
+// [F6] A Go type named from a package that could not be read is an error too
+// for a caller that asked for member errors, and is left to the build
+// otherwise.
+func TestGoTypeOfAnUnreadablePackage(t *testing.T) {
+	src := "import go \"net/url\"\n\nfn f(u url.URL) Int {\n  1\n}\n"
+	prog, perrs := whisker.Parse(src, "t.wsk")
+	if len(perrs) > 0 {
+		t.Fatal(perrs)
+	}
+	if _, errs := checker.New(checker.WithGoPackages(&noGoPackages{})).Check(prog); len(errs) > 0 {
+		t.Fatalf("without the option: %v", messages(errs))
+	}
+	_, errs := checker.New(checker.WithGoPackages(&noGoPackages{}), checker.WithGoMemberErrors()).Check(prog)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "could not be read") || !strings.Contains(errs[0].Error(), "url.URL") {
+		t.Fatalf("with the option: %v", messages(errs))
+	}
+}
+
 // Without the option the member stays undetermined, as the build has the last
 // word on it.
 func TestGoPackageMemberTheReadPackageLacksIsLeftToTheBuildByDefault(t *testing.T) {

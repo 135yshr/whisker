@@ -750,7 +750,20 @@ var semverLike = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.\-]+)?(\+[0-9A-
 // running outside it. With a source tree we point at it with a `replace` so the
 // working copy of runtime/* is used; without one we pin the published module by
 // version, which is what lets a .wsk file anywhere on disk compile.
+//
+// The build module is named buildModuleName; see buildModContentFor for one
+// named otherwise.
 func buildModContent(goVersion, modRoot string) (string, error) {
+	return buildModContentFor(buildModuleName, goVersion, modRoot)
+}
+
+// buildModuleName is the module path of the build module, unless the user's
+// own module is added to it (see userModule.buildModulePath).
+const buildModuleName = "whisker_build"
+
+// buildModContentFor is buildModContent for a build module whose path is
+// module.
+func buildModContentFor(module, goVersion, modRoot string) (string, error) {
 	if strings.ContainsAny(modRoot, "\n\r") {
 		return "", fmt.Errorf("error: module root path contains invalid characters")
 	}
@@ -761,15 +774,15 @@ func buildModContent(goVersion, modRoot string) (string, error) {
 			// "latest" is not a version and does not belong in a go.mod. Leave
 			// the requirement out entirely and let `go mod tidy` resolve the
 			// import it finds in the generated source.
-			return fmt.Sprintf("module whisker_build\n\ngo %s\n", goVersion), nil
+			return fmt.Sprintf("module %s\n\ngo %s\n", module, goVersion), nil
 		}
-		return fmt.Sprintf("module whisker_build\n\ngo %s\n\nrequire %s %s\n",
-			goVersion, whiskerModulePath, version), nil
+		return fmt.Sprintf("module %s\n\ngo %s\n\nrequire %s %s\n",
+			module, goVersion, whiskerModulePath, version), nil
 	}
 	// go.mod tokenises on whitespace, so a path containing a space has to be
 	// quoted to stay parseable.
-	return fmt.Sprintf("module whisker_build\n\ngo %s\n\nrequire %s v0.0.0\n\nreplace %s => %s\n",
-		goVersion, whiskerModulePath, whiskerModulePath, strconv.Quote(modRoot)), nil
+	return fmt.Sprintf("module %s\n\ngo %s\n\nrequire %s v0.0.0\n\nreplace %s => %s\n",
+		module, goVersion, whiskerModulePath, whiskerModulePath, strconv.Quote(modRoot)), nil
 }
 
 // companionSourcePath returns the inferred source file path for a test file.
@@ -844,20 +857,42 @@ func isWhiskerModuleRoot(dir string) bool {
 
 // modulePath extracts the module path from go.mod content, reading the module
 // line as go.mod does: fields split on any white space, a trailing // comment
-// left out, and the path quoted or not.
+// left out, and the path quoted or not. The line may also be written as a block,
+// `module (` with the path on a line of its own before the closing `)`; an empty
+// block names no module, and the next module line is read instead.
 func modulePath(content string) string {
+	inBlock := false
 	for line := range strings.SplitSeq(content, "\n") {
-		fields := strings.Fields(stripLineComment(line))
+		line = strings.TrimSpace(stripLineComment(line))
+		if inBlock {
+			if line == ")" {
+				inBlock = false
+				continue
+			}
+			if fields := strings.Fields(line); len(fields) > 0 {
+				return unquoteModulePath(fields[0])
+			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "module"); ok && strings.TrimSpace(rest) == "(" {
+			inBlock = true
+			continue
+		}
+		fields := strings.Fields(line)
 		if len(fields) < 2 || fields[0] != "module" {
 			continue
 		}
-		path := fields[1]
-		if unquoted, err := strconv.Unquote(path); err == nil {
-			return unquoted
-		}
-		return path
+		return unquoteModulePath(fields[1])
 	}
 	return ""
+}
+
+// unquoteModulePath answers a module path as go.mod reads it, quoted or not.
+func unquoteModulePath(path string) string {
+	if unquoted, err := strconv.Unquote(path); err == nil {
+		return unquoted
+	}
+	return path
 }
 
 // stripLineComment cuts a // comment off a go.mod line, leaving a // inside

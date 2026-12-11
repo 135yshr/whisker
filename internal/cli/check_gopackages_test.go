@@ -155,3 +155,58 @@ func TestCheckRefusesAnImportPathThatIsAFlag(t *testing.T) {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
+
+// [F7] check reads an internal package of the user's module, as a build does.
+func TestCheckReadsAnInternalPackageOfTheUsersModule(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/internal/calc\"\n\nprint(calc.double(21))\n")
+	writeGuardFile(t, filepath.Dir(path), "internal/calc/calc.go", "package calc\n\nfunc Double(n int) int { return n * 2 }\n")
+	out, errs, code := checkIn(t, path)
+	if code != 0 || !strings.Contains(out, "All checks passed") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// brokenGoApp is goApp with a package broken that does not compile.
+func brokenGoApp(t *testing.T, mainWsk string) string {
+	t.Helper()
+	path := goApp(t, mainWsk)
+	writeGuardFile(t, filepath.Dir(path), "broken/broken.go", "package broken\n\nvar X int = \"bad\"\n\ntype T struct{ N int }\n")
+	return path
+}
+
+// [F6] An imported package that does not compile fails check, even when the
+// program uses none of its members or only names one of its types.
+func TestCheckFailsWhenAnImportedPackageDoesNotCompile(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	for name, src := range map[string]string{
+		"no member used":  "import go \"example.com/app/broken\"\n\nprint(1)\n",
+		"only a type":     "import go \"example.com/app/broken\"\n\nfn f(t broken.T) Int {\n  1\n}\n\nprint(2)\n",
+		"stdlib and user": "import go \"strings\"\nimport go \"example.com/app/broken\"\n\nprint(strings.toUpper(\"a\"))\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := brokenGoApp(t, src)
+			out, errs, code := checkIn(t, path)
+			if code != 1 || strings.Contains(out, "All checks passed") || !strings.Contains(errs, "example.com/app/broken") {
+				t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+			}
+			// [R4] The package is named once, and the reason follows.
+			if !strings.Contains(errs, "error: Go package \"example.com/app/broken\" could not be read: # example.com/app/broken\n") ||
+				strings.Contains(errs, "cannot read the types of") {
+				t.Errorf("wording:\n%s", errs)
+			}
+		})
+	}
+}
+
+func TestVerifyFailsWhenAnImportedPackageDoesNotCompile(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := brokenGoApp(t, "import go \"example.com/app/broken\"\n\nprint(1)\n")
+	var out, errs strings.Builder
+	if code := runVerify([]string{path}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "example.com/app/broken") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
+	}
+}
