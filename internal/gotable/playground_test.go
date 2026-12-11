@@ -47,7 +47,7 @@ func TestRealTableAnswersForEachPackage(t *testing.T) {
 		{"math uint64 constant", `import go "math"`, `math.maxUint64`, "18446744073709551615"},
 		{"math uint64 constant arithmetic", `import go "math"`, `math.maxUint64 % 1024u`, "1023"},
 		{"unicode", `import go "unicode"`, `unicode.isUpper(65)`, "true"},
-		{"utf8", `import go "unicode/utf8"`, `utf8.runeCountInString("wisp猫")`, "5"},
+		{"utf8", `import go "unicode/utf8"`, `utf8.runeCountInString("wisp字")`, "5"},
 		{"regexp", `import go "regexp"`, `regexp.matchString("[0-9]+", "a1")?`, "true"},
 		{"json", `import go "encoding/json"`, `json.unmarshal("{\"a\": 1}", _)?["a"]`, "1"},
 		{"time", `import go "time"`, `time.parseDuration("1m30s")?`, "90000000000"},
