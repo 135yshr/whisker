@@ -65,16 +65,16 @@ func Stamp(args ...rt.Value) rt.Value {
 	return rt.NewString(now().UTC().Format(time.RFC3339))
 }
 
-// maxNapMillis is the largest delay that fits in a time.Duration, which counts
+// maxSleepMillis is the largest delay that fits in a time.Duration, which counts
 // nanoseconds. Beyond it the conversion silently wraps negative and the sleep
 // returns at once — the opposite of what was asked for.
-const maxNapMillis = int64(math.MaxInt64) / int64(time.Millisecond)
+const maxSleepMillis = int64(math.MaxInt64) / int64(time.Millisecond)
 
-// Nap pauses for the given number of milliseconds.
+// Sleep pauses for the given number of milliseconds.
 //
 // A negative duration is an error rather than a silent no-op, since it almost
 // always means the caller computed the delay wrongly.
-func Nap(args ...rt.Value) rt.Value {
+func Sleep(args ...rt.Value) rt.Value {
 	if len(args) != 1 {
 		return misuse("nap expects 1 argument, got %d", len(args))
 	}
@@ -85,8 +85,8 @@ func Nap(args ...rt.Value) rt.Value {
 	if ms < 0 {
 		return misuse("nap expects a non-negative number of milliseconds, got %d", ms)
 	}
-	if ms > maxNapMillis {
-		return misuse("nap expects at most %d milliseconds, got %d", maxNapMillis, ms)
+	if ms > maxSleepMillis {
+		return misuse("nap expects at most %d milliseconds, got %d", maxSleepMillis, ms)
 	}
 	sleep(time.Duration(ms) * time.Millisecond)
 	return rt.NewUnit()

@@ -39,13 +39,13 @@ func expectName(fn string, name rt.Value) (string, rt.Value) {
 	return n.Val, nil
 }
 
-// Hunt returns the value of the named environment variable.
+// Get returns the value of the named environment variable.
 //
 // An unset variable reads as (), so a caller can tell "not set" apart from
 // "set to the empty string" — which matters when the variable is the switch
 // that decides whether to run at all. An optional second argument is returned
 // in place of () when the variable is unset.
-func Hunt(args ...rt.Value) rt.Value {
+func Get(args ...rt.Value) rt.Value {
 	if len(args) == 0 || len(args) > 2 {
 		return misuse("hunt expects 1 or 2 arguments, got %d", len(args))
 	}
@@ -62,13 +62,13 @@ func Hunt(args ...rt.Value) rt.Value {
 	return rt.NewUnit()
 }
 
-// Sniffed reports whether the named environment variable is set, including when
+// IsSet reports whether the named environment variable is set, including when
 // it is set to the empty string.
 //
 // It is variadic so that a wrong argument count is reported as a defect, the
 // way every other mistake in this package is; a fixed arity would instead surface
 // as a Go compile error from generated code.
-func Sniffed(args ...rt.Value) rt.Value {
+func IsSet(args ...rt.Value) rt.Value {
 	if len(args) != 1 {
 		return misuse("sniffed expects 1 argument, got %d", len(args))
 	}
@@ -80,7 +80,7 @@ func Sniffed(args ...rt.Value) rt.Value {
 	return rt.NewBool(ok)
 }
 
-// Haul returns the arguments the program was started with, as a List of
+// Args returns the arguments the program was started with, as a List of
 // Strings.
 //
 // The program's own name is left out: a program wants what it was asked to do,
@@ -88,8 +88,8 @@ func Sniffed(args ...rt.Value) rt.Value {
 // started with no arguments gets an empty litter, so len tells a caller whether
 // it was given anything without a special case for "none".
 //
-// Variadic for the same reason as Sniffed.
-func Haul(args ...rt.Value) rt.Value {
+// Variadic for the same reason as IsSet.
+func Args(args ...rt.Value) rt.Value {
 	if len(args) != 0 {
 		return misuse("haul expects no arguments, got %d", len(args))
 	}
@@ -103,12 +103,12 @@ func Haul(args ...rt.Value) rt.Value {
 	return rt.NewList(values...)
 }
 
-// Prowl returns the names of every environment variable, sorted, as a List of
+// Names returns the names of every environment variable, sorted, as a List of
 // Strings. Only the names are returned: listing the values would make it far
 // too easy to print a secret by accident.
 //
-// Variadic for the same reason as Sniffed.
-func Prowl(args ...rt.Value) rt.Value {
+// Variadic for the same reason as IsSet.
+func Names(args ...rt.Value) rt.Value {
 	if len(args) != 0 {
 		return misuse("prowl expects no arguments, got %d", len(args))
 	}

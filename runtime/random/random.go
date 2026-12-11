@@ -1,7 +1,7 @@
 // Package random exposes random values to Meow programs.
 //
-// Roll, Drift and Pick draw from math/rand/v2, which is fine for sampling and
-// jitter. Tuft draws from crypto/rand instead, because it exists to label
+// Int, Float and Pick draw from math/rand/v2, which is fine for sampling and
+// jitter. Hex draws from crypto/rand instead, because it exists to label
 // things — a marker that collides, or that an observer can predict, defeats the
 // purpose of having one.
 package random
@@ -14,8 +14,8 @@ import (
 	"github.com/135yshr/whisker/runtime/rt"
 )
 
-// maxTuftBytes bounds Tuft so a mistyped length cannot ask for a huge string.
-const maxTuftBytes = 1024
+// maxHexBytes bounds Hex so a mistyped length cannot ask for a huge string.
+const maxHexBytes = 1024
 
 // misuse ends the program at a call made wrongly. A wrong number of arguments
 // or an argument of the wrong kind is the program's own mistake, so it is a
@@ -33,8 +33,8 @@ var randomFloat = rand.Float64
 // randomBytes is swapped out in tests to make the outcome predictable.
 var randomBytes = crand.Read
 
-// Roll returns a random integer in [0, n).
-func Roll(args ...rt.Value) rt.Value {
+// Int returns a random integer in [0, n).
+func Int(args ...rt.Value) rt.Value {
 	if len(args) != 1 {
 		return misuse("roll expects 1 argument, got %d", len(args))
 	}
@@ -48,8 +48,8 @@ func Roll(args ...rt.Value) rt.Value {
 	return rt.NewInt(randomInt(n))
 }
 
-// Drift returns a random float in [0, 1).
-func Drift(args ...rt.Value) rt.Value {
+// Float returns a random float in [0, 1).
+func Float(args ...rt.Value) rt.Value {
 	if len(args) != 0 {
 		return misuse("drift expects no arguments, got %d", len(args))
 	}
@@ -71,10 +71,10 @@ func Pick(args ...rt.Value) rt.Value {
 	return l.Get(int(randomInt(int64(l.Len()))))
 }
 
-// Tuft returns n random bytes as a lowercase hex string, so the result is
+// Hex returns n random bytes as a lowercase hex string, so the result is
 // 2n characters long. It is drawn from a cryptographic source, which makes it
 // suitable for the markers and correlation IDs it is meant for.
-func Tuft(args ...rt.Value) rt.Value {
+func Hex(args ...rt.Value) rt.Value {
 	if len(args) != 1 {
 		return misuse("tuft expects 1 argument, got %d", len(args))
 	}
@@ -85,8 +85,8 @@ func Tuft(args ...rt.Value) rt.Value {
 	if n <= 0 {
 		return misuse("tuft expects a positive length, got %d", n)
 	}
-	if n > maxTuftBytes {
-		return misuse("tuft expects at most %d bytes, got %d", maxTuftBytes, n)
+	if n > maxHexBytes {
+		return misuse("tuft expects at most %d bytes, got %d", maxHexBytes, n)
 	}
 	buf := make([]byte, n)
 	if _, err := randomBytes(buf); err != nil {

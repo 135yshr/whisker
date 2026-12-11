@@ -22,10 +22,10 @@ func stubInt(t *testing.T, value int64) *int64 {
 	return &bound
 }
 
-func TestRoll(t *testing.T) {
+func TestInt(t *testing.T) {
 	bound := stubInt(t, 7)
 
-	if got := Roll(rt.NewInt(10)); got.String() != "7" {
+	if got := Int(rt.NewInt(10)); got.String() != "7" {
 		t.Errorf("got %q, want %q", got.String(), "7")
 	}
 	if *bound != 10 {
@@ -34,18 +34,18 @@ func TestRoll(t *testing.T) {
 }
 
 // The bound is exclusive and must be positive: roll(0) has no valid answer.
-func TestRollRejectsNonPositiveBound(t *testing.T) {
+func TestIntRejectsNonPositiveBound(t *testing.T) {
 	for _, n := range []int64{0, -1} {
-		expectDefect(t, func() { Roll(rt.NewInt(n)) })
+		expectDefect(t, func() { Int(rt.NewInt(n)) })
 	}
 }
 
-func TestDrift(t *testing.T) {
+func TestFloat(t *testing.T) {
 	original := randomFloat
 	t.Cleanup(func() { randomFloat = original })
 	randomFloat = func() float64 { return 0.25 }
 
-	if got := Drift(); got.String() != "0.25" {
+	if got := Float(); got.String() != "0.25" {
 		t.Errorf("got %q, want %q", got.String(), "0.25")
 	}
 }
@@ -66,7 +66,7 @@ func TestPickRejectsEmptyList(t *testing.T) {
 	expectDefect(t, func() { Pick(rt.NewList()) })
 }
 
-func TestTuft(t *testing.T) {
+func TestHex(t *testing.T) {
 	original := randomBytes
 	t.Cleanup(func() { randomBytes = original })
 	randomBytes = func(b []byte) (int, error) {
@@ -76,27 +76,27 @@ func TestTuft(t *testing.T) {
 		return len(b), nil
 	}
 
-	got := Tuft(rt.NewInt(4))
+	got := Hex(rt.NewInt(4))
 	if got.String() != "abababab" {
 		t.Errorf("got %q, want %q", got.String(), "abababab")
 	}
 }
 
 // Hex doubles the length, which callers sizing an identifier need to know.
-func TestTuftLengthIsTwiceTheBytes(t *testing.T) {
-	got := Tuft(rt.NewInt(8))
+func TestHexLengthIsTwiceTheBytes(t *testing.T) {
+	got := Hex(rt.NewInt(8))
 	if len(got.String()) != 16 {
 		t.Errorf("got %d characters, want 16", len(got.String()))
 	}
 }
 
-func TestTuftBounds(t *testing.T) {
-	for _, n := range []int64{0, -1, maxTuftBytes + 1} {
-		expectDefect(t, func() { Tuft(rt.NewInt(n)) })
+func TestHexBounds(t *testing.T) {
+	for _, n := range []int64{0, -1, maxHexBytes + 1} {
+		expectDefect(t, func() { Hex(rt.NewInt(n)) })
 	}
 }
 
-func TestTuftReportsSourceFailure(t *testing.T) {
+func TestHexReportsSourceFailure(t *testing.T) {
 	original := randomBytes
 	t.Cleanup(func() { randomBytes = original })
 	randomBytes = func([]byte) (int, error) { return 0, errors.New("entropy exhausted") }
@@ -108,7 +108,7 @@ func TestTuftReportsSourceFailure(t *testing.T) {
 			t.Errorf("recovered %#v, want a defect naming the cause", r)
 		}
 	}()
-	Tuft(rt.NewInt(4))
+	Hex(rt.NewInt(4))
 	t.Error("did not end in a defect")
 }
 
@@ -117,13 +117,13 @@ func TestArityAndTypeErrorsAreDefects(t *testing.T) {
 		name string
 		got  func() rt.Value
 	}{
-		{"roll with no argument", func() rt.Value { return Roll() }},
-		{"roll with a non-int", func() rt.Value { return Roll(rt.NewString("ten")) }},
-		{"drift with an argument", func() rt.Value { return Drift(rt.NewInt(1)) }},
+		{"roll with no argument", func() rt.Value { return Int() }},
+		{"roll with a non-int", func() rt.Value { return Int(rt.NewString("ten")) }},
+		{"drift with an argument", func() rt.Value { return Float(rt.NewInt(1)) }},
 		{"pick with no argument", func() rt.Value { return Pick() }},
 		{"pick with a non-list", func() rt.Value { return Pick(rt.NewString("abc")) }},
-		{"tuft with no argument", func() rt.Value { return Tuft() }},
-		{"tuft with a non-int", func() rt.Value { return Tuft(rt.NewString("eight")) }},
+		{"tuft with no argument", func() rt.Value { return Hex() }},
+		{"tuft with a non-int", func() rt.Value { return Hex(rt.NewString("eight")) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
