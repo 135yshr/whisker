@@ -559,11 +559,10 @@ func BuiltinNames() []string {
 }
 
 func (c *Checker) addError(pos token.Position, format string, args ...any) {
-	// A type is named the way the program's dialect writes it.
+	// A type is named the way a program writes it.
 	for i, a := range args {
-		switch a := a.(type) {
-		case types.Type:
-			args[i] = c.typeName(a)
+		if t, ok := a.(types.Type); ok {
+			args[i] = c.typeName(t)
 		}
 	}
 	msg := builtinSumRE.ReplaceAllStringFunc(fmt.Sprintf(format, args...), func(m string) string {
