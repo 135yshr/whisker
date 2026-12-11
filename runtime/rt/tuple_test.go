@@ -67,7 +67,7 @@ func TestMatchTupleAndElements(t *testing.T) {
 func tupleOk(n int64) rt.Value   { return rt.Ok(rt.NewInt(n)) }
 func tupleErr(s string) rt.Value { return rt.Err(rt.NewString(s)) }
 
-func TestSiftSplitsAndKeepsOrder(t *testing.T) {
+func TestPartitionSplitsAndKeepsOrder(t *testing.T) {
 	got := rt.Partition(rt.NewList(tupleOk(1), tupleErr("a"), tupleOk(2), tupleErr("b"), tupleOk(3)))
 	if want := "([1, 2, 3], [a, b])"; got.String() != want {
 		t.Errorf("got %s, want %s", got, want)
@@ -77,7 +77,7 @@ func TestSiftSplitsAndKeepsOrder(t *testing.T) {
 	}
 }
 
-func TestSiftOfAnythingButResultsIsADefect(t *testing.T) {
+func TestPartitionOfAnythingButResultsIsADefect(t *testing.T) {
 	for name, v := range map[string]rt.Value{
 		"a list of ints": rt.NewList(rt.NewInt(1)),
 		"not a list":     rt.NewInt(1),

@@ -16,7 +16,7 @@ func breaks(fn, clause string, kv ...any) *rt.Func {
 	})
 }
 
-func TestBetrayPassesWhenAContractBreaksAndReturnsTheReport(t *testing.T) {
+func TestAssertViolatesPassesWhenAContractBreaksAndReturnsTheReport(t *testing.T) {
 	setup(t)
 	v := rttesting.AssertViolates(breaks("clamp", "lo <= hi", "lo", rt.NewInt(5), "hi", rt.NewInt(2)))
 	k, ok := v.(*rt.Struct)
@@ -28,7 +28,7 @@ func TestBetrayPassesWhenAContractBreaksAndReturnsTheReport(t *testing.T) {
 	}
 }
 
-func TestBetrayFailsWhenTheFunctionRunsToTheEnd(t *testing.T) {
+func TestAssertViolatesFailsWhenTheFunctionRunsToTheEnd(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value {
 		return rttesting.AssertViolates(rt.NewFunc("ok", func(...rt.Value) rt.Value { return rt.NewInt(1) }))
@@ -39,7 +39,7 @@ func TestBetrayFailsWhenTheFunctionRunsToTheEnd(t *testing.T) {
 	}
 }
 
-func TestBetrayFailsOnAnOrdinaryError(t *testing.T) {
+func TestAssertViolatesFailsOnAnOrdinaryError(t *testing.T) {
 	setup(t)
 	for name, fn := range map[string]*rt.Func{
 		"a returned furball": rt.NewFunc("e", func(...rt.Value) rt.Value { return &rt.Failure{Message: "Hiss! boom, nya~"} }),
@@ -127,7 +127,7 @@ func TestContractPropDoesNotDropAnotherFunctionsBeg(t *testing.T) {
 
 // The failure says its framing once: the error it quotes is given without its
 // own opener and closer, in each dialect's voice.
-func TestBetrayFailureReadsCleanlyOnceInEachVoice(t *testing.T) {
+func TestAssertViolatesFailureReadsCleanlyOnceInEachVoice(t *testing.T) {
 	setup(t)
 	fails := func(msg rt.Value) *rt.Func {
 		return rt.NewFunc("e", func(...rt.Value) rt.Value { return msg })

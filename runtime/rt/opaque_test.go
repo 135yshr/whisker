@@ -9,7 +9,7 @@ import (
 // A Go library hands back things Meow has no shape for — a client, a
 // connection, a handle. With nowhere to put one, every library had to be
 // wrapped by hand before Meow could reach it.
-func TestOpaqueCarriesWhatMeowHasNoShapeFor(t *testing.T) {
+func TestOpaqueCarriesWhatWhiskerHasNoShapeFor(t *testing.T) {
 	type client struct{ region string }
 	c := &client{region: "ap-northeast-1"}
 

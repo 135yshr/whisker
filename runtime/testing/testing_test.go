@@ -18,7 +18,7 @@ func setup(t *testing.T) (out *bytes.Buffer, code *int) {
 	return &buf, &exitCode
 }
 
-func TestJudgePass(t *testing.T) {
+func TestAssertPass(t *testing.T) {
 	setup(t)
 	result := rttesting.Assert(rt.NewBool(true))
 	if _, ok := result.(*rt.UnitValue); !ok {
@@ -26,7 +26,7 @@ func TestJudgePass(t *testing.T) {
 	}
 }
 
-func TestJudgeTrue(t *testing.T) {
+func TestAssertTrue(t *testing.T) {
 	setup(t)
 	result := rttesting.Assert(rt.NewBool(true))
 	if _, ok := result.(*rt.UnitValue); !ok {
@@ -35,7 +35,7 @@ func TestJudgeTrue(t *testing.T) {
 }
 
 // There is no truthiness: a condition that is not a bool is a defect.
-func TestJudgeAndRefuseWantABool(t *testing.T) {
+func TestAssertAndAssertNotWantABool(t *testing.T) {
 	setup(t)
 	for name, f := range map[string]func(...rt.Value) rt.Value{"assert": rttesting.Assert, "assertNot": rttesting.AssertNot} {
 		func() {
@@ -50,7 +50,7 @@ func TestJudgeAndRefuseWantABool(t *testing.T) {
 	}
 }
 
-func TestJudgeFail(t *testing.T) {
+func TestAssertFail(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return rttesting.Assert(rt.NewBool(false)) })
 	if _, ok := v.(*rt.Failure); !ok {
@@ -58,7 +58,7 @@ func TestJudgeFail(t *testing.T) {
 	}
 }
 
-func TestJudgeFailWithMessage(t *testing.T) {
+func TestAssertFailWithMessage(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return rttesting.Assert(rt.NewBool(false), rt.NewString("custom message")) })
 	f, ok := v.(*rt.Failure)
@@ -70,7 +70,7 @@ func TestJudgeFailWithMessage(t *testing.T) {
 	}
 }
 
-func TestJudgeNoArgs(t *testing.T) {
+func TestAssertNoArgs(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return rttesting.Assert() })
 	f, ok := v.(*rt.Failure)
@@ -82,7 +82,7 @@ func TestJudgeNoArgs(t *testing.T) {
 	}
 }
 
-func TestExpectPass(t *testing.T) {
+func TestAssertEqPass(t *testing.T) {
 	setup(t)
 	result := rttesting.AssertEq(rt.NewInt(42), rt.NewInt(42))
 	if _, ok := result.(*rt.UnitValue); !ok {
@@ -90,7 +90,7 @@ func TestExpectPass(t *testing.T) {
 	}
 }
 
-func TestExpectPassString(t *testing.T) {
+func TestAssertEqPassString(t *testing.T) {
 	setup(t)
 	result := rttesting.AssertEq(rt.NewString("hello"), rt.NewString("hello"))
 	if _, ok := result.(*rt.UnitValue); !ok {
@@ -98,7 +98,7 @@ func TestExpectPassString(t *testing.T) {
 	}
 }
 
-func TestExpectFail(t *testing.T) {
+func TestAssertEqFail(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return rttesting.AssertEq(rt.NewInt(1), rt.NewInt(2)) })
 	if _, ok := v.(*rt.Failure); !ok {
@@ -106,7 +106,7 @@ func TestExpectFail(t *testing.T) {
 	}
 }
 
-func TestExpectFailWithMessage(t *testing.T) {
+func TestAssertEqFailWithMessage(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value {
 		return rttesting.AssertEq(rt.NewInt(1), rt.NewInt(2), rt.NewString("values differ"))
@@ -120,7 +120,7 @@ func TestExpectFailWithMessage(t *testing.T) {
 	}
 }
 
-func TestExpectNoArgs(t *testing.T) {
+func TestAssertEqNoArgs(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return rttesting.AssertEq(rt.NewInt(1)) })
 	f, ok := v.(*rt.Failure)
@@ -132,7 +132,7 @@ func TestExpectNoArgs(t *testing.T) {
 	}
 }
 
-func TestRefusePass(t *testing.T) {
+func TestAssertNotPass(t *testing.T) {
 	setup(t)
 	result := rttesting.AssertNot(rt.NewBool(false))
 	if _, ok := result.(*rt.UnitValue); !ok {
@@ -140,7 +140,7 @@ func TestRefusePass(t *testing.T) {
 	}
 }
 
-func TestRefuseFail(t *testing.T) {
+func TestAssertNotFail(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return rttesting.AssertNot(rt.NewBool(true)) })
 	if _, ok := v.(*rt.Failure); !ok {
@@ -184,7 +184,7 @@ func TestRunFailAssertion(t *testing.T) {
 	}
 }
 
-func TestRunCatchesHiss(t *testing.T) {
+func TestRunCatchesAPanic(t *testing.T) {
 	buf, _ := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
 		panic("Hiss! something broke, nya~")
@@ -269,7 +269,7 @@ func TestRunBadArgs(t *testing.T) {
 	}
 }
 
-func TestCatwalkPass(t *testing.T) {
+func TestExamplePass(t *testing.T) {
 	buf, _ := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
 		fmt.Print("Hello, Nyantyu!\n")
@@ -289,7 +289,7 @@ func TestCatwalkPass(t *testing.T) {
 	}
 }
 
-func TestCatwalkFail(t *testing.T) {
+func TestExampleFail(t *testing.T) {
 	buf, _ := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
 		fmt.Print("wrong output\n")
@@ -313,7 +313,7 @@ func TestCatwalkFail(t *testing.T) {
 	}
 }
 
-func TestCatwalkPanic(t *testing.T) {
+func TestExamplePanic(t *testing.T) {
 	buf, _ := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
 		panic("Hiss! something broke, nya~")

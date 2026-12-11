@@ -81,7 +81,7 @@ print(content)`)
 	}
 }
 
-func TestPipeToNya(t *testing.T) {
+func TestPipeToPrint(t *testing.T) {
 	code := generateTyped(t, `lines := ["a", "b"]
 lines |> map(fn(line) { "=> " + line }) |> print()`)
 	if !strings.Contains(code, "rt.Print(rt.MapList(") {
@@ -89,7 +89,7 @@ lines |> map(fn(line) { "=> " + line }) |> print()`)
 	}
 }
 
-func TestPipeToBareNya(t *testing.T) {
+func TestPipeToBarePrint(t *testing.T) {
 	code := generateTyped(t, `lines := ["a", "b"]
 lines |> map(fn(line) { "=> " + line }) |> print`)
 	if !strings.Contains(code, "rt.Print(rt.MapList(") {

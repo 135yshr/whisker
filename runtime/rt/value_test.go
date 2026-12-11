@@ -168,7 +168,7 @@ func TestToJSONUnsupportedType(t *testing.T) {
 
 // A basket has no order of its own, so it is shown in one worked out from its
 // keys — the only order that is the same twice.
-func TestABasketIsShownTheSameWayTwice(t *testing.T) {
+func TestADictIsShownTheSameWayTwice(t *testing.T) {
 	made := func() string {
 		return rt.NewMap(map[string]rt.Value{
 			"e": rt.NewInt(5), "a": rt.NewInt(1), "d": rt.NewInt(4),

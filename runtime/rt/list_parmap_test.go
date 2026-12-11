@@ -37,7 +37,7 @@ func sameInts(t *testing.T, got, want Value) {
 	}
 }
 
-func TestParMapAnswersWhatLickAnswers(t *testing.T) {
+func TestParMapAnswersWhatMapListAnswers(t *testing.T) {
 	lst := parMapInts(10_000)
 	sameInts(t, ParMap(lst, squarePlusOne), MapList(lst, squarePlusOne))
 }
@@ -122,7 +122,7 @@ func TestParMapKeepsAFailureAsAnElement(t *testing.T) {
 
 // After ParMap the program is where it is after MapList: at the call, with the
 // functions it ran having returned through Returning as generated code does.
-func TestParMapLeavesThePositionAsLickDoes(t *testing.T) {
+func TestParMapLeavesThePositionAsMapListDoes(t *testing.T) {
 	defer Here(Where())
 	inner := NewFuncWithArity("inner", 1, func(args ...Value) Value {
 		caller := Where()

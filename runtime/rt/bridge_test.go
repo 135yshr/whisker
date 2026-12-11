@@ -312,7 +312,7 @@ func TestAClientComesBackAsSomethingToCallOn(t *testing.T) {
 
 // A record still comes back as a record: it has fields to read, so reading
 // them is the useful thing.
-func TestARecordStillComesBackAsABasket(t *testing.T) {
+func TestARecordStillComesBackAsADict(t *testing.T) {
 	got := rt.CallGo("describe", func() *probeOutput {
 		return &probeOutput{Arn: "arn:nyan", UserId: "AIDA"}
 	})
@@ -664,7 +664,7 @@ func TestARecordAskedForAsAPointerGetsOne(t *testing.T) {
 
 // A basket a program wrote itself came from nothing, so it is built into the
 // record as before.
-func TestABasketWrittenInMeowIsStillBuilt(t *testing.T) {
+func TestADictAProgramWroteIsStillBuilt(t *testing.T) {
 	got := rt.CallGo("use", func(in probeInput) string { return in.Name },
 		rt.NewMap(map[string]rt.Value{"name": rt.NewString("nyan")}))
 

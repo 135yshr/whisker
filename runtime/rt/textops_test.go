@@ -204,7 +204,7 @@ func TestHelpersRefuseAFailureAsTheirArgument(t *testing.T) {
 }
 
 // A function whose result may fail leaves its failures in a list as elements.
-func TestLickKeepsAFailureAsAnElement(t *testing.T) {
+func TestMapListKeepsAFailureAsAnElement(t *testing.T) {
 	half := NewFunc("half", func(args ...Value) Value {
 		n := args[0].(*Int).Val
 		if n%2 == 1 {

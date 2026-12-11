@@ -749,7 +749,7 @@ fn boom(a Int) Result[Int, String] {
 	}
 }
 
-func TestPureFuncCallsNyaAsAnExpressionStatement(t *testing.T) {
+func TestPureFuncCallsPrintAsAnExpressionStatement(t *testing.T) {
 	_, errs := check(t, `
 fn loud(a Int) Int {
   print(a)
@@ -804,7 +804,7 @@ fn f(x Int) Int {
 	}
 }
 
-func TestPureFuncPassesImpureLambdaToLick(t *testing.T) {
+func TestPureFuncPassesImpureLambdaToMap(t *testing.T) {
 	_, errs := check(t, `
 fn shout(xs List) List {
   map(xs, fn(x Int) { print(x) })

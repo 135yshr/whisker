@@ -42,7 +42,7 @@ func TestParseErrors(t *testing.T) {
 // A program's exit status is how it tells a shell, cron or a CI step what it
 // found, so it has to survive being compiled and run. The golden files cannot
 // cover this: their harness treats a non-zero status as a failed run.
-func TestScramSetsTheExitStatus(t *testing.T) {
+func TestExitSetsTheExitStatus(t *testing.T) {
 	tests := []struct {
 		name   string
 		source string
@@ -65,7 +65,7 @@ func TestScramSetsTheExitStatus(t *testing.T) {
 }
 
 // What follows exit must not run: a check that decided it is done has decided.
-func TestScramStopsTheProgram(t *testing.T) {
+func TestExitStopsTheProgram(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "prog.wsk")
 	source := "print(\"before\")\nexit(0)\nprint(\"after\")\n"
@@ -178,7 +178,7 @@ func TestRunReportsNoErrorWhenTheProgramSucceeds(t *testing.T) {
 // back, so a refused status is raised there rather than dropped. Emitting a
 // bare call left the program running as if nothing had been asked: this printed
 // 7 and succeeded.
-func TestScramRefusedInsideATypedFunction(t *testing.T) {
+func TestExitRefusedInsideATypedFunction(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "prog.wsk")
 	source := "effect fn f() Int {\n  exit(300)\n  7\n}\nprint(toString(f()))\n"

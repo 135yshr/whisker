@@ -39,7 +39,7 @@ func TestViolatedWhisker(t *testing.T) {
 	}
 }
 
-func TestViolatedMeow(t *testing.T) {
+func TestViolatedInTheDefaultWords(t *testing.T) {
 	tests := []struct {
 		name string
 		kind string

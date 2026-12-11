@@ -6,7 +6,7 @@ import (
 	"github.com/135yshr/whisker/runtime/rt"
 )
 
-func TestWhiff(t *testing.T) {
+func TestContains(t *testing.T) {
 	tests := []struct {
 		name string
 		s    string
@@ -28,7 +28,7 @@ func TestWhiff(t *testing.T) {
 	}
 }
 
-func TestTrack(t *testing.T) {
+func TestIndexOf(t *testing.T) {
 	tests := []struct {
 		name string
 		s    string
@@ -49,7 +49,7 @@ func TestTrack(t *testing.T) {
 	}
 }
 
-func TestShred(t *testing.T) {
+func TestSplit(t *testing.T) {
 	tests := []struct {
 		name string
 		s    string
@@ -74,7 +74,7 @@ func TestShred(t *testing.T) {
 // IndexOf and Slice must agree on their unit, so that the offset IndexOf reports
 // can be handed straight to Slice. Byte offsets would break that on
 // multi-byte text.
-func TestTrackAgreesWithNibble(t *testing.T) {
+func TestIndexOfAgreesWithSlice(t *testing.T) {
 	s := rt.NewString("にゃんこ meow")
 	sub := rt.NewString("meow")
 
@@ -88,7 +88,7 @@ func TestTrackAgreesWithNibble(t *testing.T) {
 	}
 }
 
-func TestTangleInvertsShred(t *testing.T) {
+func TestJoinInvertsSplit(t *testing.T) {
 	original := "a,b,c"
 	parts := rt.Split(rt.NewString(original), rt.NewString(","))
 	got := rt.Join(parts, rt.NewString(","))
@@ -97,14 +97,14 @@ func TestTangleInvertsShred(t *testing.T) {
 	}
 }
 
-func TestTangleRejectsNonStringElements(t *testing.T) {
+func TestJoinRejectsNonStringElements(t *testing.T) {
 	list := rt.NewList(rt.NewString("a"), rt.NewInt(1))
 	if _, ok := defectAsFailure(func() rt.Value { return rt.Join(list, rt.NewString(",")) }).(*rt.Failure); !ok {
 		t.Error("expected a Failure for a non-String element")
 	}
 }
 
-func TestNibble(t *testing.T) {
+func TestSlice(t *testing.T) {
 	tests := []struct {
 		name       string
 		s          string
