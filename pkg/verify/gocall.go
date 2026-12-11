@@ -149,7 +149,10 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 	// widened one bit past the wider of the two, each by its own sign.
 	w := max(v.sort.bits, gs.bits) + 1
 	fits := fmt.Sprintf("(= %s %s)", extend(v.term, v.sort, w), extend(g, gs, w))
-	if !(gs.bits >= v.sort.bits && (gs.signed == v.sort.signed || gs.bits > v.sort.bits && gs.signed)) {
+	// Every value fits when the parameter is at least as wide and of the same
+	// sign, or strictly wider and signed.
+	always := gs.bits >= v.sort.bits && (gs.signed == v.sort.signed || gs.bits > v.sort.bits && gs.signed)
+	if !always {
 		name := p.Name
 		if name == "_" {
 			name = "without a name"
