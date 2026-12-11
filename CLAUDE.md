@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Whisker is a plain-spoken, purely functional language whose `.wsk` files **transpile to Go**, then compile to native binaries via the Go toolchain. This repository holds the compiler (Go) and the website whisker.oreha.dev (Hugo). Standard library only — the runtime has no third-party dependencies, and none should be added. A program that needs one reaches it with `import go "path"`.
 
-Whisker began as a dialect of Meow (github.com/135yshr/meow) and was forked from it. The two are maintained separately: do not change Meow from here, and do not make Whisker depend on Meow. Only Whisker is offered to users.
+Whisker was forked from Meow (github.com/135yshr/meow). The two are maintained separately: do not change Meow from here, and do not make Whisker depend on Meow. Only Whisker is offered to users.
 
 **Requires Go 1.27+.** The module path is `github.com/135yshr/whisker`; use it in imports.
 
@@ -41,11 +41,11 @@ Releases are automatic: a push to `main` runs semantic-release, which reads the 
 
 Pipeline: `.wsk → lexer → parser (pkg/whisker) → checker → codegen → .go → go build → binary`, orchestrated by `compiler/compiler.go`. The playground (`cmd/playground`, built to `static/playground/whisker.wasm`) runs the same AST on `pkg/interpreter` instead. A language change that touches semantics generally must be reflected in **both** codegen and the interpreter.
 
-- `pkg/dialect/whisker.go` — Whisker's keywords, builtin names, comment syntax, pipe and wording.
+- `pkg/dialect/whisker.go` — Whisker's keywords, test prefixes, retired names, comment syntax, pipe and the words its messages use.
 - `pkg/whisker` — Whisker's parser.
 - `pkg/builtins` — the one builtin table (canonical name, arity, Go function, purity).
 - `pkg/checker`, `pkg/types` — gradual type checker and effect checking (`effect fn`).
-- `pkg/codegen` — AST → Go source. `runtime/` is linked into generated programs.
+- `pkg/codegen` — AST → Go source. `runtime/` (the core is `runtime/rt`) is linked into generated programs.
 - `cmd/whisker` is a thin entry point; the subcommands (`check`, `verify`, `export`, `fmt` writing, …) live in `internal/cli`.
 - `pkg/formatter`, `pkg/linter`, `pkg/mutation`, `pkg/verify`, `pkg/leanexport` — `whisker fmt`, `lint`, `test -mutate`, `verify`, `export lean`.
 
