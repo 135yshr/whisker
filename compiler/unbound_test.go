@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // runCompiled builds source and runs it, giving what it printed and the
@@ -41,7 +39,7 @@ func runCompiled(t *testing.T, source string) (output, failure string) {
 func runInterpreted(t *testing.T, source string) (output, failure string) {
 	t.Helper()
 	out := runInterp(t, source)
-	return out.stdout, dialect.Whisker.Say(out.stderr)
+	return out.stdout, out.stderr
 }
 
 // A function may read a top-level binding written below it, but calling the

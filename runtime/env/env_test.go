@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/runtime/env"
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // unset guarantees the variable is absent, and restores whatever the runner had
@@ -18,10 +18,10 @@ func unset(t *testing.T, name string) {
 	}
 }
 
-func TestHunt(t *testing.T) {
+func TestGet(t *testing.T) {
 	t.Setenv("MEOW_TOKEN", "s3cret")
 
-	got := env.Hunt(meowrt.NewString("MEOW_TOKEN"))
+	got := env.Get(rt.NewString("MEOW_TOKEN"))
 	if got.String() != "s3cret" {
 		t.Errorf("got %q, want %q", got.String(), "s3cret")
 	}
@@ -29,74 +29,74 @@ func TestHunt(t *testing.T) {
 
 // An unset variable reads as (), so a caller can tell it apart from one set
 // to the empty string.
-func TestHuntUnsetIsUnit(t *testing.T) {
+func TestGetUnsetIsUnit(t *testing.T) {
 	unset(t, "MEOW_DEFINITELY_UNSET")
 
-	got := env.Hunt(meowrt.NewString("MEOW_DEFINITELY_UNSET"))
-	if _, ok := got.(*meowrt.Furball); ok {
-		t.Fatalf("expected (), got a Furball: %s", got.String())
+	got := env.Get(rt.NewString("MEOW_DEFINITELY_UNSET"))
+	if _, ok := got.(*rt.Failure); ok {
+		t.Fatalf("expected (), got a Failure: %s", got.String())
 	}
 	if got.String() != "()" {
 		t.Errorf("got %q, want %q", got.String(), "()")
 	}
 }
 
-func TestHuntEmptyIsNotUnset(t *testing.T) {
+func TestGetEmptyIsNotUnset(t *testing.T) {
 	t.Setenv("MEOW_EMPTY", "")
 
-	if got := env.Hunt(meowrt.NewString("MEOW_EMPTY")); got.String() != "" {
+	if got := env.Get(rt.NewString("MEOW_EMPTY")); got.String() != "" {
 		t.Errorf("got %q, want an empty string", got.String())
 	}
-	if got := env.Hunt(meowrt.NewString("MEOW_EMPTY"), meowrt.NewString("fallback")); got.String() != "" {
+	if got := env.Get(rt.NewString("MEOW_EMPTY"), rt.NewString("fallback")); got.String() != "" {
 		t.Errorf("a set-but-empty variable must not use the fallback, got %q", got.String())
 	}
 }
 
-func TestHuntFallback(t *testing.T) {
+func TestGetFallback(t *testing.T) {
 	unset(t, "MEOW_DEFINITELY_UNSET")
 
-	got := env.Hunt(meowrt.NewString("MEOW_DEFINITELY_UNSET"), meowrt.NewString("fallback"))
+	got := env.Get(rt.NewString("MEOW_DEFINITELY_UNSET"), rt.NewString("fallback"))
 	if got.String() != "fallback" {
 		t.Errorf("got %q, want %q", got.String(), "fallback")
 	}
 }
 
-func TestHuntRejectsBadArguments(t *testing.T) {
+func TestGetRejectsBadArguments(t *testing.T) {
 	tests := []struct {
 		name string
-		args []meowrt.Value
+		args []rt.Value
 	}{
 		{"no arguments", nil},
-		{"too many arguments", []meowrt.Value{
-			meowrt.NewString("A"), meowrt.NewString("b"), meowrt.NewString("c"),
+		{"too many arguments", []rt.Value{
+			rt.NewString("A"), rt.NewString("b"), rt.NewString("c"),
 		}},
-		{"non-string name", []meowrt.Value{meowrt.NewInt(1)}},
-		{"empty name", []meowrt.Value{meowrt.NewString("")}},
+		{"non-string name", []rt.Value{rt.NewInt(1)}},
+		{"empty name", []rt.Value{rt.NewString("")}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			expectDefect(t, func() { env.Hunt(tt.args...) })
+			expectDefect(t, func() { env.Get(tt.args...) })
 		})
 	}
 }
 
-func TestSniffed(t *testing.T) {
+func TestIsSet(t *testing.T) {
 	t.Setenv("MEOW_EMPTY", "")
 
-	if got := env.Sniffed(meowrt.NewString("MEOW_EMPTY")); got.String() != "true" {
+	if got := env.IsSet(rt.NewString("MEOW_EMPTY")); got.String() != "true" {
 		t.Errorf("a set-but-empty variable is still set, got %q", got.String())
 	}
 	unset(t, "MEOW_DEFINITELY_UNSET")
-	if got := env.Sniffed(meowrt.NewString("MEOW_DEFINITELY_UNSET")); got.String() != "false" {
+	if got := env.IsSet(rt.NewString("MEOW_DEFINITELY_UNSET")); got.String() != "false" {
 		t.Errorf("got %q, want false", got.String())
 	}
 }
 
-func TestProwlListsNamesOnly(t *testing.T) {
+func TestNamesListsNamesOnly(t *testing.T) {
 	t.Setenv("MEOW_TOKEN", "s3cret")
 
-	got := env.Prowl()
-	l, ok := got.(*meowrt.List)
+	got := env.Names()
+	l, ok := got.(*rt.List)
 	if !ok {
 		t.Fatalf("expected a List, got %T", got)
 	}
@@ -115,8 +115,8 @@ func TestProwlListsNamesOnly(t *testing.T) {
 	}
 }
 
-func TestProwlIsSorted(t *testing.T) {
-	l, ok := env.Prowl().(*meowrt.List)
+func TestNamesIsSorted(t *testing.T) {
+	l, ok := env.Names().(*rt.List)
 	if !ok {
 		t.Fatal("expected a List")
 	}
@@ -134,12 +134,12 @@ func TestProwlIsSorted(t *testing.T) {
 func TestArityErrorsAreDefects(t *testing.T) {
 	tests := []struct {
 		name string
-		got  func() meowrt.Value
+		got  func() rt.Value
 	}{
-		{"sniffed with no arguments", func() meowrt.Value { return env.Sniffed() }},
-		{"sniffed with two arguments", func() meowrt.Value { return env.Sniffed(meowrt.NewString("A"), meowrt.NewString("B")) }},
-		{"prowl with an argument", func() meowrt.Value { return env.Prowl(meowrt.NewString("A")) }},
-		{"haul with an argument", func() meowrt.Value { return env.Haul(meowrt.NewString("A")) }},
+		{"sniffed with no arguments", func() rt.Value { return env.IsSet() }},
+		{"sniffed with two arguments", func() rt.Value { return env.IsSet(rt.NewString("A"), rt.NewString("B")) }},
+		{"prowl with an argument", func() rt.Value { return env.Names(rt.NewString("A")) }},
+		{"haul with an argument", func() rt.Value { return env.Args(rt.NewString("A")) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -150,11 +150,11 @@ func TestArityErrorsAreDefects(t *testing.T) {
 
 // The program's own name is left out: a program wants what it was asked to do,
 // and the path it happens to be installed at is not part of that.
-func TestHaulLeavesOutTheProgramName(t *testing.T) {
+func TestArgsLeavesOutTheProgramName(t *testing.T) {
 	withArgs(t, "/usr/local/bin/probe", "--target", "https://example.test")
 
-	got := env.Haul()
-	l, ok := got.(*meowrt.List)
+	got := env.Args()
+	l, ok := got.(*rt.List)
 	if !ok {
 		t.Fatalf("expected a List, got %s", got.String())
 	}
@@ -165,10 +165,10 @@ func TestHaulLeavesOutTheProgramName(t *testing.T) {
 
 // A program started with no arguments gets an empty litter, so len answers
 // without a special case for "none".
-func TestHaulWithNoArgumentsIsEmpty(t *testing.T) {
+func TestArgsWithNoArgumentsIsEmpty(t *testing.T) {
 	withArgs(t, "/usr/local/bin/probe")
 
-	if got := env.Haul(); got.String() != "[]" {
+	if got := env.Args(); got.String() != "[]" {
 		t.Errorf("got %s, want []", got.String())
 	}
 }
@@ -187,7 +187,7 @@ func expectDefect(t *testing.T, fn func()) {
 	t.Helper()
 	defer func() {
 		r := recover()
-		if v, ok := meowrt.AsViolation(r); !ok || v.Kind != meowrt.KindDefect {
+		if v, ok := rt.AsViolation(r); !ok || v.Kind != rt.KindDefect {
 			t.Fatalf("recovered %#v, want a defect", r)
 		}
 	}()

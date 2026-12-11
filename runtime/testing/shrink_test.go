@@ -1,15 +1,15 @@
-package meowtest
+package rttesting
 
 import (
 	"testing"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
-func ints(xs ...int64) []meowrt.Value {
-	out := make([]meowrt.Value, len(xs))
+func ints(xs ...int64) []rt.Value {
+	out := make([]rt.Value, len(xs))
 	for i, x := range xs {
-		out[i] = meowrt.NewInt(x)
+		out[i] = rt.NewInt(x)
 	}
 	return out
 }
@@ -22,7 +22,7 @@ func failIf(cond bool) *Failure {
 }
 
 func TestShrinkIntToBoundary(t *testing.T) {
-	prop := func(a []meowrt.Value) *Failure { return failIf(a[0].(*meowrt.Int).Val >= 10) }
+	prop := func(a []rt.Value) *Failure { return failIf(a[0].(*rt.Int).Val >= 10) }
 	got, _, _ := Shrink(prop, []Gen{IntGen()}, ints(98765), &Failure{Kind: FailAssert})
 	if got[0].String() != "10" {
 		t.Errorf("shrunk to %s, want 10", got[0])
@@ -30,13 +30,13 @@ func TestShrinkIntToBoundary(t *testing.T) {
 }
 
 func TestShrinkListToMinimalLength(t *testing.T) {
-	prop := func(a []meowrt.Value) *Failure { return failIf(len(a[0].(*meowrt.List).Items) >= 3) }
-	in := meowrt.NewList(ints(9, 8, 7, 6, 5, 4, 3, 2, 1, 100, 200, 300, 400, 500, 600)...)
-	got, _, _ := Shrink(prop, []Gen{ListGen(IntGen())}, []meowrt.Value{in}, &Failure{Kind: FailAssert})
-	if s := got[0].String(); len(got[0].(*meowrt.List).Items) != 3 {
+	prop := func(a []rt.Value) *Failure { return failIf(len(a[0].(*rt.List).Items) >= 3) }
+	in := rt.NewList(ints(9, 8, 7, 6, 5, 4, 3, 2, 1, 100, 200, 300, 400, 500, 600)...)
+	got, _, _ := Shrink(prop, []Gen{ListGen(IntGen())}, []rt.Value{in}, &Failure{Kind: FailAssert})
+	if s := got[0].String(); len(got[0].(*rt.List).Items) != 3 {
 		t.Fatalf("shrunk to %s, want 3 elements", s)
 	}
-	for _, e := range got[0].(*meowrt.List).Items {
+	for _, e := range got[0].(*rt.List).Items {
 		if e.String() != "0" {
 			t.Errorf("element %s did not shrink to 0", e)
 		}
@@ -44,8 +44,8 @@ func TestShrinkListToMinimalLength(t *testing.T) {
 }
 
 func TestShrinkArgsIndependently(t *testing.T) {
-	prop := func(a []meowrt.Value) *Failure {
-		return failIf(a[0].(*meowrt.Int).Val >= 5 && a[1].(*meowrt.Int).Val >= 7)
+	prop := func(a []rt.Value) *Failure {
+		return failIf(a[0].(*rt.Int).Val >= 5 && a[1].(*rt.Int).Val >= 7)
 	}
 	got, _, _ := Shrink(prop, []Gen{IntGen(), IntGen()}, ints(1000, 2000), &Failure{Kind: FailAssert})
 	if got[0].String() != "5" || got[1].String() != "7" {
@@ -55,10 +55,10 @@ func TestShrinkArgsIndependently(t *testing.T) {
 
 func TestShrinkStopsAtStepLimit(t *testing.T) {
 	// A shrinker that always offers a "simpler" value that still fails.
-	endless := Gen{Name: "endless", Shrink: func(v meowrt.Value) []meowrt.Value {
-		return []meowrt.Value{meowrt.NewInt(v.(*meowrt.Int).Val + 1)}
+	endless := Gen{Name: "endless", Shrink: func(v rt.Value) []rt.Value {
+		return []rt.Value{rt.NewInt(v.(*rt.Int).Val + 1)}
 	}}
-	prop := func([]meowrt.Value) *Failure { return failIf(true) }
+	prop := func([]rt.Value) *Failure { return failIf(true) }
 	got, _, steps := Shrink(prop, []Gen{endless}, ints(0), &Failure{Kind: FailAssert})
 	if steps != MaxShrinkSteps {
 		t.Errorf("steps = %d, want %d", steps, MaxShrinkSteps)
@@ -69,7 +69,7 @@ func TestShrinkStopsAtStepLimit(t *testing.T) {
 }
 
 func TestShrinkAlwaysFailingReachesMinimum(t *testing.T) {
-	prop := func([]meowrt.Value) *Failure { return failIf(true) }
+	prop := func([]rt.Value) *Failure { return failIf(true) }
 	got, _, steps := Shrink(prop, []Gen{IntGen()}, ints(98765), &Failure{Kind: FailAssert})
 	if got[0].String() != "0" || steps > MaxShrinkSteps {
 		t.Errorf("got %s in %d steps", got[0], steps)
@@ -78,8 +78,8 @@ func TestShrinkAlwaysFailingReachesMinimum(t *testing.T) {
 
 func TestShrinkKeepsFailureKind(t *testing.T) {
 	// Fails by assertion above 100, but panics for 0 <= x < 50.
-	prop := func(a []meowrt.Value) *Failure {
-		x := a[0].(*meowrt.Int).Val
+	prop := func(a []rt.Value) *Failure {
+		x := a[0].(*rt.Int).Val
 		switch {
 		case x >= 100:
 			return &Failure{Kind: FailAssert}
@@ -95,8 +95,8 @@ func TestShrinkKeepsFailureKind(t *testing.T) {
 }
 
 func TestShrinkString(t *testing.T) {
-	prop := func(a []meowrt.Value) *Failure { return failIf(len([]rune(a[0].(*meowrt.String).Val)) >= 2) }
-	got, _, _ := Shrink(prop, []Gen{StringGen()}, []meowrt.Value{meowrt.NewString("日本語猫")}, &Failure{Kind: FailAssert})
+	prop := func(a []rt.Value) *Failure { return failIf(len([]rune(a[0].(*rt.String).Val)) >= 2) }
+	got, _, _ := Shrink(prop, []Gen{StringGen()}, []rt.Value{rt.NewString("日本語猫")}, &Failure{Kind: FailAssert})
 	if got[0].String() != "aa" {
 		t.Errorf("string shrunk to %q, want aa", got[0])
 	}

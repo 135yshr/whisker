@@ -49,10 +49,10 @@ func TestOnlyAGoUIntConstantIsConvertedToUint64(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "meow.FromGo(uint64(go_u.Big))") {
+	if !strings.Contains(out, "rt.FromGo(uint64(go_u.Big))") {
 		t.Errorf("the constant is not converted:\n%s", out)
 	}
-	if !strings.Contains(out, "meow.FromGo(go_u.Ptr)") || strings.Contains(out, "uint64(go_u.Ptr)") {
+	if !strings.Contains(out, "rt.FromGo(go_u.Ptr)") || strings.Contains(out, "uint64(go_u.Ptr)") {
 		t.Errorf("the variable is converted:\n%s", out)
 	}
 }

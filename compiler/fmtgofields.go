@@ -43,7 +43,7 @@ func RewriteGoFieldIndexes(source, filename string) string {
 	if c.recordGoPins(prog) != nil {
 		return source
 	}
-	site, err := newBuildSite("meow-fmt-*")
+	site, err := newBuildSite("whisker-fmt-*")
 	if err != nil {
 		return source
 	}

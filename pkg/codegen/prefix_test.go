@@ -6,7 +6,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -50,7 +49,7 @@ func TestWhiskerExampleFunctionIsAnOutputTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(code, `meow_testing.Catwalk(meow.NewString("exampleGreeting")`) {
+	if !strings.Contains(code, `rt_testing.Example(rt.NewString("exampleGreeting")`) {
 		t.Errorf("exampleGreeting should be run as an output test:\n%s", code)
 	}
 }
@@ -64,7 +63,7 @@ func TestWhiskerRetiredOutputPrefixIsRefusedWithARename(t *testing.T) {
 	if err == nil {
 		t.Fatal("want an error for a catwalk_ function in Whisker")
 	}
-	msg := dialect.Whisker.Say(err.Error())
+	msg := err.Error()
 	for _, want := range []string{"catwalk_greeting", "exampleGreeting", "rename"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error %q should mention %q", msg, want)

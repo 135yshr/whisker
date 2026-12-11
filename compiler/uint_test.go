@@ -90,17 +90,17 @@ func TestUIntTranspilesToUint64(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"func f(a uint64, b uint64) uint64", "meow.AddUInt(meow.MulUInt(a, b), uint64(1))"} {
+	for _, want := range []string{"func f(a uint64, b uint64) uint64", "rt.AddUInt(rt.MulUInt(a, b), uint64(1))"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("generated Go lacks %q:\n%s", want, out)
 		}
 	}
-	// An untyped function is boxed: a literal is a meow.UInt.
+	// An untyped function is boxed: a literal is a rt.UInt.
 	out, err = c.CompileToGo("g := fn(a) { a + 1u }\nprint(g(2u))\n", "u.wsk")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "meow.NewUInt(1)") {
-		t.Errorf("boxed output lacks meow.NewUInt(1):\n%s", out)
+	if !strings.Contains(out, "rt.NewUInt(1)") {
+		t.Errorf("boxed output lacks rt.NewUInt(1):\n%s", out)
 	}
 }

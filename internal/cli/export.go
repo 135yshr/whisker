@@ -23,12 +23,12 @@ func runExportCommand(args []string) {
 // contracts state, in another language's syntax. It answers the exit status.
 func runExport(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintf(stderr, "Hiss! Please say which format to export to (%s), nya~\n", strings.Join(exportFormats, ", "))
+		fmt.Fprintf(stderr, "error: Please say which format to export to (%s)\n", strings.Join(exportFormats, ", "))
 		return 1
 	}
 	format := args[0]
 	if format != "lean" {
-		fmt.Fprintf(stderr, "Hiss! Cannot export to %q: the formats are %s, nya~\n", format, strings.Join(exportFormats, ", "))
+		fmt.Fprintf(stderr, "error: Cannot export to %q: the formats are %s\n", format, strings.Join(exportFormats, ", "))
 		return 1
 	}
 
@@ -37,7 +37,7 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 		switch {
 		case args[i] == "-o":
 			if i+1 >= len(args) {
-				fmt.Fprintln(stderr, "Hiss! -o needs a file name, nya~")
+				fmt.Fprintln(stderr, "error: -o needs a file name")
 				return 1
 			}
 			i++
@@ -45,17 +45,17 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 		case strings.HasPrefix(args[i], "-o="):
 			out = strings.TrimPrefix(args[i], "-o=")
 		case strings.HasPrefix(args[i], "-"):
-			fmt.Fprintf(stderr, "Hiss! Unknown flag for export: %s, nya~\n", args[i])
+			fmt.Fprintf(stderr, "error: Unknown flag for export: %s\n", args[i])
 			return 1
 		case file != "":
-			fmt.Fprintln(stderr, "Hiss! export takes one file, nya~")
+			fmt.Fprintln(stderr, "error: export takes one file")
 			return 1
 		default:
 			file = args[i]
 		}
 	}
 	if file == "" {
-		fmt.Fprintln(stderr, say("Hiss! Please specify a .wsk file, nya~"))
+		fmt.Fprintln(stderr, "error: Please specify a .wsk file")
 		return 1
 	}
 
@@ -88,12 +88,12 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "skipped: %s (%s)\n", s.Func, s.Reason)
 	}
 	if len(res.Exported) == 0 {
-		fmt.Fprintln(stderr, "Hiss! No functions to export: a function needs to be pure and to use only what Lean can say, nya~")
+		fmt.Fprintln(stderr, "error: No functions to export: a function needs to be pure and to use only what Lean can say")
 		return 1
 	}
 	if out != "" {
 		if err := os.WriteFile(out, []byte(res.Source), 0o644); err != nil {
-			fmt.Fprintf(stderr, "Hiss! Cannot write %s, nya~: %v\n", out, err)
+			fmt.Fprintf(stderr, "error: Cannot write %s: %v\n", out, err)
 			return 1
 		}
 		return 0
@@ -101,7 +101,7 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 	// A destination that cannot take the whole file leaves a partial one, which
 	// must not pass for an export that worked.
 	if _, err := fmt.Fprint(stdout, res.Source); err != nil {
-		fmt.Fprintf(stderr, "Hiss! Cannot write the Lean file, nya~: %v\n", err)
+		fmt.Fprintf(stderr, "error: Cannot write the Lean file: %v\n", err)
 		return 1
 	}
 	return 0

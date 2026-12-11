@@ -140,7 +140,7 @@ type Unsupported struct {
 }
 
 func (u *Unsupported) Error() string {
-	return fmt.Sprintf("Hiss! cannot verify %s: %s, nya~", u.Func, u.Reason)
+	return fmt.Sprintf("error: cannot verify %s: %s", u.Func, u.Reason)
 }
 
 // sort is the SMT-LIB sort of a value: Bool, a bit vector of some width that is

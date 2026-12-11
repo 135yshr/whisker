@@ -17,7 +17,7 @@ var (
 	goErrorLine = regexp.MustCompile(`^\./main\.go:(\d+):(\d+): (.*)$`)
 	notAValue   = regexp.MustCompile(`^go_(\w+)\.(\w+) \(type\) is not an expression`)
 	overflowing = regexp.MustCompile(`^cannot use go_(\w+)\.(\w+) \(untyped int constant (-?\d+)\) .*\(overflows\)`)
-	callGoName  = regexp.MustCompile(`meow\.CallGo\("([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)"`)
+	callGoName  = regexp.MustCompile(`rt\.CallGo\("([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)"`)
 )
 
 // explainBuildErrors rewrites the lines of a failed build that it understands.
@@ -68,7 +68,7 @@ func explainBuildErrors(output, goCode, nyanSource, nyanName string) string {
 		if !ok {
 			continue
 		}
-		lines[i] = fmt.Sprintf("%s:%d:%d: Hiss! %s.%s %s, nya~", nyanName, line, col, pkg, wrote(nyanSource, line, col, pkg), text)
+		lines[i] = fmt.Sprintf("%s:%d:%d: error: %s.%s %s", nyanName, line, col, pkg, wrote(nyanSource, line, col, pkg), text)
 	}
 	return strings.Join(lines, "\n")
 }

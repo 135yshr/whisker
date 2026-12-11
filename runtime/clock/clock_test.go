@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // freeze pins the clock so the assertions below are about the conversion, not
@@ -53,10 +53,10 @@ func TestStampIsUTC(t *testing.T) {
 	}
 }
 
-func TestNap(t *testing.T) {
+func TestSleep(t *testing.T) {
 	slept := captureSleep(t)
 
-	if got := Nap(meowrt.NewInt(250)); got.String() != "()" {
+	if got := Sleep(rt.NewInt(250)); got.String() != "()" {
 		t.Errorf("got %q, want %q", got.String(), "()")
 	}
 	if *slept != 250*time.Millisecond {
@@ -64,10 +64,10 @@ func TestNap(t *testing.T) {
 	}
 }
 
-func TestNapZeroIsAllowed(t *testing.T) {
+func TestSleepZeroIsAllowed(t *testing.T) {
 	slept := captureSleep(t)
 
-	if _, ok := Nap(meowrt.NewInt(0)).(*meowrt.Furball); ok {
+	if _, ok := Sleep(rt.NewInt(0)).(*rt.Failure); ok {
 		t.Error("expected zero to be allowed")
 	}
 	if *slept != 0 {
@@ -77,10 +77,10 @@ func TestNapZeroIsAllowed(t *testing.T) {
 
 // A negative delay almost always means the caller computed it wrongly, so it is
 // a defect rather than silently treated as zero.
-func TestNapRejectsNegative(t *testing.T) {
+func TestSleepRejectsNegative(t *testing.T) {
 	captureSleep(t)
 
-	expectDefect(t, func() { Nap(meowrt.NewInt(-1)) })
+	expectDefect(t, func() { Sleep(rt.NewInt(-1)) })
 }
 
 func TestArityAndTypeErrorsAreDefects(t *testing.T) {
@@ -88,14 +88,14 @@ func TestArityAndTypeErrorsAreDefects(t *testing.T) {
 
 	tests := []struct {
 		name string
-		got  func() meowrt.Value
+		got  func() rt.Value
 	}{
-		{"now with an argument", func() meowrt.Value { return Now(meowrt.NewInt(1)) }},
-		{"nanos with an argument", func() meowrt.Value { return Nanos(meowrt.NewInt(1)) }},
-		{"stamp with an argument", func() meowrt.Value { return Stamp(meowrt.NewInt(1)) }},
-		{"nap with no argument", func() meowrt.Value { return Nap() }},
-		{"nap with two arguments", func() meowrt.Value { return Nap(meowrt.NewInt(1), meowrt.NewInt(2)) }},
-		{"nap with a non-int", func() meowrt.Value { return Nap(meowrt.NewString("soon")) }},
+		{"now with an argument", func() rt.Value { return Now(rt.NewInt(1)) }},
+		{"nanos with an argument", func() rt.Value { return Nanos(rt.NewInt(1)) }},
+		{"stamp with an argument", func() rt.Value { return Stamp(rt.NewInt(1)) }},
+		{"nap with no argument", func() rt.Value { return Sleep() }},
+		{"nap with two arguments", func() rt.Value { return Sleep(rt.NewInt(1), rt.NewInt(2)) }},
+		{"nap with a non-int", func() rt.Value { return Sleep(rt.NewString("soon")) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,14 +107,14 @@ func TestArityAndTypeErrorsAreDefects(t *testing.T) {
 // Milliseconds are multiplied into a time.Duration, which counts nanoseconds.
 // Past the ceiling the product wraps negative and the sleep returns at once —
 // the opposite of what was asked for — so the bound is checked beforehand.
-func TestNapBoundary(t *testing.T) {
+func TestSleepBoundary(t *testing.T) {
 	slept := captureSleep(t)
 	// Computed here rather than read from the implementation, so the test
 	// states the contract independently of how it is enforced.
 	ceiling := int64(math.MaxInt64) / int64(time.Millisecond)
 
 	t.Run("largest accepted value", func(t *testing.T) {
-		if _, ok := Nap(meowrt.NewInt(ceiling)).(*meowrt.Furball); ok {
+		if _, ok := Sleep(rt.NewInt(ceiling)).(*rt.Failure); ok {
 			t.Fatal("expected the ceiling itself to be accepted")
 		}
 		if *slept <= 0 {
@@ -123,11 +123,11 @@ func TestNapBoundary(t *testing.T) {
 	})
 
 	t.Run("first rejected value", func(t *testing.T) {
-		expectDefect(t, func() { Nap(meowrt.NewInt(ceiling + 1)) })
+		expectDefect(t, func() { Sleep(rt.NewInt(ceiling + 1)) })
 	})
 
 	t.Run("maximum int", func(t *testing.T) {
-		expectDefect(t, func() { Nap(meowrt.NewInt(math.MaxInt64)) })
+		expectDefect(t, func() { Sleep(rt.NewInt(math.MaxInt64)) })
 	})
 }
 
@@ -137,7 +137,7 @@ func expectDefect(t *testing.T, fn func()) {
 	t.Helper()
 	defer func() {
 		r := recover()
-		if v, ok := meowrt.AsViolation(r); !ok || v.Kind != meowrt.KindDefect {
+		if v, ok := rt.AsViolation(r); !ok || v.Kind != rt.KindDefect {
 			t.Fatalf("recovered %#v, want a defect", r)
 		}
 	}()

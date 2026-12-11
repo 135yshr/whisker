@@ -6,17 +6,14 @@ import (
 	"github.com/135yshr/whisker/pkg/dialect"
 )
 
-// A broken contract is reported in the program's own words (#240): the runtime
-// reads them from the dialect's table.
+// A contract is named in a message in the program's own words (#240).
 func TestContractWords(t *testing.T) {
-	words := dialect.Whisker.RuntimeWords()
 	for word, want := range map[string]string{
-		"beg":   "requires",
-		"vow":   "ensures",
-		"prey":  "result",
-		"Yowl!": "contract violated:",
+		"beg":  "requires",
+		"vow":  "ensures",
+		"prey": "result",
 	} {
-		if got := words[word]; got != want {
+		if got := dialect.Whisker.Term(word); got != want {
 			t.Errorf("whisker word for %q = %q, want %q", word, got, want)
 		}
 	}

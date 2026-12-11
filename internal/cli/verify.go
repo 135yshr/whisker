@@ -27,7 +27,7 @@ func parseTimeout(s string) (time.Duration, error) {
 	}
 	dur, err := time.ParseDuration(s)
 	if err != nil || dur <= 0 {
-		return 0, fmt.Errorf("Hiss! -timeout must be a positive duration such as 10s, got %q, nya~", s)
+		return 0, fmt.Errorf("error: -timeout must be a positive duration such as 10s, got %q", s)
 	}
 	return dur, nil
 }
@@ -49,7 +49,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			strict = true
 		case args[i] == "-timeout":
 			if i+1 >= len(args) {
-				fmt.Fprintln(stderr, "Hiss! -timeout needs a value, nya~")
+				fmt.Fprintln(stderr, "error: -timeout needs a value")
 				return 1
 			}
 			i++
@@ -67,7 +67,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			}
 			timeout = t
 		case strings.HasPrefix(args[i], "-"):
-			fmt.Fprintf(stderr, "Hiss! Unknown flag for verify: %s, nya~\n", args[i])
+			fmt.Fprintf(stderr, "error: Unknown flag for verify: %s\n", args[i])
 			return 1
 		default:
 			patterns = append(patterns, args[i])
@@ -90,7 +90,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if len(files) == 0 {
-		fmt.Fprintln(stderr, say("Hiss! No .wsk files found, nya~"))
+		fmt.Fprintln(stderr, "error: No .wsk files found")
 		return 1
 	}
 
@@ -163,13 +163,13 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 	}
 	if verified == 0 {
 		if strict {
-			fmt.Fprintln(stdout, "No functions to verify: a function needs to be pure, nya~")
+			fmt.Fprintln(stdout, "No functions to verify: a function needs to be pure")
 		} else {
-			fmt.Fprintln(stdout, "No functions to verify: a function needs to be pure and to have a contract, nya~")
+			fmt.Fprintln(stdout, "No functions to verify: a function needs to be pure and to have a contract")
 		}
 	}
 	if refused {
-		fmt.Fprintln(stderr, say("Hiss! -strict refuses the skipped functions, they were not proved, nya~"))
+		fmt.Fprintln(stderr, "error: -strict refuses the skipped functions, they were not proved")
 	}
 	return status
 }

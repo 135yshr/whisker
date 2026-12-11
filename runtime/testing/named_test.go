@@ -1,29 +1,29 @@
-package meowtest_test
+package rttesting_test
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
-	meowtest "github.com/135yshr/whisker/runtime/testing"
+	"github.com/135yshr/whisker/runtime/rt"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
-func pass() *meowrt.Func {
-	return meowrt.NewFunc("body", func(...meowrt.Value) meowrt.Value { return meowrt.NewUnit() })
+func pass() *rt.Func {
+	return rt.NewFunc("body", func(...rt.Value) rt.Value { return rt.NewUnit() })
 }
 
-func failWith(msg string) *meowrt.Func {
-	return meowrt.NewFunc("body", func(...meowrt.Value) meowrt.Value {
-		return meowtest.Judge(meowrt.NewBool(false), meowrt.NewString(msg))
+func failWith(msg string) *rt.Func {
+	return rt.NewFunc("body", func(...rt.Value) rt.Value {
+		return rttesting.Assert(rt.NewBool(false), rt.NewString(msg))
 	})
 }
 
-func named(name string, body *meowrt.Func) meowrt.Value {
-	return meowtest.NewTest(meowrt.NewString(name), body)
+func named(name string, body *rt.Func) rt.Value {
+	return rttesting.NewTest(rt.NewString(name), body)
 }
 
-func group(name string, tests ...meowrt.Value) meowrt.Value {
-	return meowtest.Describe(meowrt.NewString(name), meowrt.NewList(tests...))
+func group(name string, tests ...rt.Value) rt.Value {
+	return rttesting.Describe(rt.NewString(name), rt.NewList(tests...))
 }
 
 // lines are the lines RunTests printed, without the color codes Reset leaves
@@ -34,16 +34,16 @@ func lines(out string) []string {
 
 func TestRunTestsRunsTheTestsInOrderAndPassesOverOtherValues(t *testing.T) {
 	out, _ := setup(t)
-	meowtest.RunTests(
+	rttesting.RunTests(
 		named("first", pass()),
-		meowrt.NewInt(1),
+		rt.NewInt(1),
 		group("group", named("inner", pass()), group("deeper", named("leaf", failWith("no")))),
 		named("last", pass()),
 	)
 	want := []string{
 		"  PASS: first",
 		"  PASS: group / inner",
-		"  FAIL: group / deeper / leaf - " + meowrt.Say("no"),
+		"  FAIL: group / deeper / leaf - no",
 		"  PASS: last",
 	}
 	if got := lines(out.String()); strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -55,7 +55,7 @@ func TestRunTestsRunsTheTestsInOrderAndPassesOverOtherValues(t *testing.T) {
 // test's name already has is skipped.
 func TestRunTestsNumbersAShownNameThatRepeats(t *testing.T) {
 	out, _ := setup(t)
-	meowtest.RunTests(
+	rttesting.RunTests(
 		named("foo", pass()),
 		named("foo #2", pass()),
 		named("foo", pass()),
@@ -70,7 +70,7 @@ func TestRunTestsNumbersAShownNameThatRepeats(t *testing.T) {
 // A name keeps to one line, and an empty one fails its test.
 func TestRunTestsWritesControlCharactersAndFailsAnEmptyName(t *testing.T) {
 	out, _ := setup(t)
-	meowtest.RunTests(named("a\nb\tc", pass()), named("", pass()), group("", named("x", pass())))
+	rttesting.RunTests(named("a\nb\tc", pass()), named("", pass()), group("", named("x", pass())))
 	want := []string{
 		`  PASS: a\nb\tc`,
 		"  FAIL:  - test name is empty",
@@ -84,16 +84,16 @@ func TestRunTestsWritesControlCharactersAndFailsAnEmptyName(t *testing.T) {
 // A body made as a lambda gives back the Err a ? met, which fails the test.
 func TestABodyThatGivesBackAnErrFails(t *testing.T) {
 	out, _ := setup(t)
-	body := meowrt.NewFunc("body", func(...meowrt.Value) meowrt.Value { return meowrt.Err(meowrt.NewString("bad")) })
-	meowtest.RunTests(named("t", body))
+	body := rt.NewFunc("body", func(...rt.Value) rt.Value { return rt.Err(rt.NewString("bad")) })
+	rttesting.RunTests(named("t", body))
 	if got := out.String(); !strings.Contains(got, "FAIL: t - ") || !strings.Contains(got, "bad") {
 		t.Errorf("got %q", got)
 	}
 }
 
 func TestTestNameJoinsItsPieces(t *testing.T) {
-	got := meowtest.TestName(meowrt.NewString("pin "), meowrt.NewInt(5), meowrt.NewString(" of "), meowrt.NewString("太郎"))
-	if s := got.(*meowrt.String).Val; s != "pin 5 of 太郎" {
+	got := rttesting.TestName(rt.NewString("pin "), rt.NewInt(5), rt.NewString(" of "), rt.NewString("太郎"))
+	if s := got.(*rt.String).Val; s != "pin 5 of 太郎" {
 		t.Errorf("got %q", s)
 	}
 }

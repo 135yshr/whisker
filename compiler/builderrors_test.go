@@ -14,29 +14,29 @@ func TestBuildErrorsAboutGoPackagesAreSaidInTheProgramsTerms(t *testing.T) {
 		{
 			"a type used as a value",
 			"import go u \"net/url\"\nprint(u.values({}).encode())\n",
-			`meow.CallGo("u.values", go_u.Values)`,
+			`rt.CallGo("u.values", go_u.Values)`,
 			"go_u.Values (type) is not an expression",
-			"p.wsk:2:7: Hiss! u.values is a Go type, not a value",
+			"p.wsk:2:7: error: u.values is a Go type, not a value",
 		},
 		{
 			"a constant too big",
 			"import go \"math\"\nprint(math.MaxUint64)\n",
-			`meow.FromGo(go_math.MaxUint64)`,
-			"cannot use go_math.MaxUint64 (untyped int constant 18446744073709551615) as int value in argument to meow.FromGo (overflows)",
-			"p.wsk:2:7: Hiss! math.MaxUint64 is 18446744073709551615, which does not fit in an Int",
+			`rt.FromGo(go_math.MaxUint64)`,
+			"cannot use go_math.MaxUint64 (untyped int constant 18446744073709551615) as int value in argument to rt.FromGo (overflows)",
+			"p.wsk:2:7: error: math.MaxUint64 is 18446744073709551615, which does not fit in an Int",
 		},
 		{
 			"a generic function",
 			"import go \"slices\"\nprint(slices.contains([1], 1))\n",
-			`meow.CallGo("slices.contains", go_slices.Contains)`,
-			"in call to meow.CallGo, cannot infer S (declared at $GOROOT/src/slices/slices.go:117:15)",
-			"p.wsk:2:7: Hiss! slices.contains is a generic function",
+			`rt.CallGo("slices.contains", go_slices.Contains)`,
+			"in call to rt.CallGo, cannot infer S (declared at $GOROOT/src/slices/slices.go:117:15)",
+			"p.wsk:2:7: error: slices.contains is a generic function",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			goCode := "package main\n" + tt.goLine + "\n"
-			out := "# meow_build\n./main.go:2:3: " + tt.goMsg + "\n"
+			out := "# whisker_build\n./main.go:2:3: " + tt.goMsg + "\n"
 			got := explainBuildErrors(out, goCode, tt.source, "p.wsk")
 			if !strings.Contains(got, tt.want) {
 				t.Errorf("got %q, want it to contain %q", got, tt.want)

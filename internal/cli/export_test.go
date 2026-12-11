@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,7 +60,7 @@ func TestExportWithNothingToWriteFails(t *testing.T) {
 
 func TestExportOfAnotherFormatListsTheFormats(t *testing.T) {
 	var out, errBuf bytes.Buffer
-	errOut := voiced{func() io.Writer { return &errBuf }}
+	errOut := &errBuf
 	if code := runExport([]string{"coq", "x.wsk"}, &out, errOut); code == 0 ||
 		!strings.Contains(errBuf.String(), "error:") || !strings.Contains(errBuf.String(), "lean") {
 		t.Errorf("code %d:\n%s", code, errBuf.String())

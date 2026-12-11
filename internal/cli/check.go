@@ -27,7 +27,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 			allowEmpty = true
 		case args[i] == "-since":
 			if i+1 >= len(args) {
-				sayf(stderr, "Hiss! -since needs a revision, nya~\n")
+				fmt.Fprintf(stderr, "error: -since needs a revision\n")
 				return 1
 			}
 			i++
@@ -36,7 +36,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 			since, hasSince = strings.TrimPrefix(args[i], "-since="), true
 		case args[i] == "-timeout":
 			if i+1 >= len(args) {
-				sayf(stderr, "Hiss! -timeout needs a value, nya~\n")
+				fmt.Fprintf(stderr, "error: -timeout needs a value\n")
 				return 1
 			}
 			i++
@@ -44,7 +44,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		case strings.HasPrefix(args[i], "-timeout="):
 			timeout, hasTimeout = strings.TrimPrefix(args[i], "-timeout="), true
 		case strings.HasPrefix(args[i], "-"):
-			sayf(stderr, "Hiss! Unknown flag for check: %s, nya~\n", args[i])
+			fmt.Fprintf(stderr, "error: Unknown flag for check: %s\n", args[i])
 			return 1
 		default:
 			patterns = append(patterns, args[i])
@@ -75,11 +75,11 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(files) == 0 {
 		if allowEmpty {
-			fmt.Fprintln(stdout, say("No .wsk files found; nothing to check, nya~"))
+			fmt.Fprintln(stdout, "No .wsk files found; nothing to check")
 			return 0
 		}
-		fmt.Fprintln(stderr, say("Hiss! No .wsk files found, nya~"))
-		sayf(stderr, "Hiss! check refused this change, nya~\n")
+		fmt.Fprintln(stderr, "error: No .wsk files found")
+		fmt.Fprintf(stderr, "error: check refused this change\n")
 		return 1
 	}
 
@@ -92,9 +92,9 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if status != 0 {
-		sayf(stderr, "Hiss! check refused this change, nya~\n")
+		fmt.Fprintf(stderr, "error: check refused this change\n")
 		return 1
 	}
-	sayf(stdout, "All checks passed, nya~\n")
+	fmt.Fprintf(stdout, "All checks passed\n")
 	return 0
 }

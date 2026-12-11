@@ -749,7 +749,7 @@ fn boom(a Int) Result[Int, String] {
 	}
 }
 
-func TestPureFuncCallsNyaAsAnExpressionStatement(t *testing.T) {
+func TestPureFuncCallsPrintAsAnExpressionStatement(t *testing.T) {
 	_, errs := check(t, `
 fn loud(a Int) Int {
   print(a)
@@ -804,7 +804,7 @@ fn f(x Int) Int {
 	}
 }
 
-func TestPureFuncPassesImpureLambdaToLick(t *testing.T) {
+func TestPureFuncPassesImpureLambdaToMap(t *testing.T) {
 	_, errs := check(t, `
 fn shout(xs List) List {
   map(xs, fn(x Int) { print(x) })
@@ -1286,7 +1286,7 @@ upper := fn(s) { s + "!" }
 
 func TestTypeErrorUsesPositionPrefix(t *testing.T) {
 	e := &checker.TypeError{Pos: token.Position{Line: 3, Column: 7}, Message: "boom"}
-	if got, want := e.Error(), e.Pos.String()+": Hiss! boom, nya~"; got != want {
+	if got, want := e.Error(), e.Pos.String()+": error: boom"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }

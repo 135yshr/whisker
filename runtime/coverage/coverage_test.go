@@ -49,8 +49,8 @@ func TestReportAllCovered(t *testing.T) {
 	if !strings.Contains(got, "100.0%") {
 		t.Errorf("expected 100.0%%, got %q", got)
 	}
-	if !strings.Contains(got, "nya~") {
-		t.Errorf("expected nya~ suffix, got %q", got)
+	if want := "coverage: 100.0% of statements\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

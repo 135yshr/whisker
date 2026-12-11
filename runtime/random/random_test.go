@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // stubInt pins the integer source so the assertions are about the conversion
@@ -22,10 +22,10 @@ func stubInt(t *testing.T, value int64) *int64 {
 	return &bound
 }
 
-func TestRoll(t *testing.T) {
+func TestInt(t *testing.T) {
 	bound := stubInt(t, 7)
 
-	if got := Roll(meowrt.NewInt(10)); got.String() != "7" {
+	if got := Int(rt.NewInt(10)); got.String() != "7" {
 		t.Errorf("got %q, want %q", got.String(), "7")
 	}
 	if *bound != 10 {
@@ -34,18 +34,18 @@ func TestRoll(t *testing.T) {
 }
 
 // The bound is exclusive and must be positive: roll(0) has no valid answer.
-func TestRollRejectsNonPositiveBound(t *testing.T) {
+func TestIntRejectsNonPositiveBound(t *testing.T) {
 	for _, n := range []int64{0, -1} {
-		expectDefect(t, func() { Roll(meowrt.NewInt(n)) })
+		expectDefect(t, func() { Int(rt.NewInt(n)) })
 	}
 }
 
-func TestDrift(t *testing.T) {
+func TestFloat(t *testing.T) {
 	original := randomFloat
 	t.Cleanup(func() { randomFloat = original })
 	randomFloat = func() float64 { return 0.25 }
 
-	if got := Drift(); got.String() != "0.25" {
+	if got := Float(); got.String() != "0.25" {
 		t.Errorf("got %q, want %q", got.String(), "0.25")
 	}
 }
@@ -53,7 +53,7 @@ func TestDrift(t *testing.T) {
 func TestPick(t *testing.T) {
 	bound := stubInt(t, 1)
 
-	list := meowrt.NewList(meowrt.NewString("a"), meowrt.NewString("b"), meowrt.NewString("c"))
+	list := rt.NewList(rt.NewString("a"), rt.NewString("b"), rt.NewString("c"))
 	if got := Pick(list); got.String() != "b" {
 		t.Errorf("got %q, want %q", got.String(), "b")
 	}
@@ -63,10 +63,10 @@ func TestPick(t *testing.T) {
 }
 
 func TestPickRejectsEmptyList(t *testing.T) {
-	expectDefect(t, func() { Pick(meowrt.NewList()) })
+	expectDefect(t, func() { Pick(rt.NewList()) })
 }
 
-func TestTuft(t *testing.T) {
+func TestHex(t *testing.T) {
 	original := randomBytes
 	t.Cleanup(func() { randomBytes = original })
 	randomBytes = func(b []byte) (int, error) {
@@ -76,54 +76,54 @@ func TestTuft(t *testing.T) {
 		return len(b), nil
 	}
 
-	got := Tuft(meowrt.NewInt(4))
+	got := Hex(rt.NewInt(4))
 	if got.String() != "abababab" {
 		t.Errorf("got %q, want %q", got.String(), "abababab")
 	}
 }
 
 // Hex doubles the length, which callers sizing an identifier need to know.
-func TestTuftLengthIsTwiceTheBytes(t *testing.T) {
-	got := Tuft(meowrt.NewInt(8))
+func TestHexLengthIsTwiceTheBytes(t *testing.T) {
+	got := Hex(rt.NewInt(8))
 	if len(got.String()) != 16 {
 		t.Errorf("got %d characters, want 16", len(got.String()))
 	}
 }
 
-func TestTuftBounds(t *testing.T) {
-	for _, n := range []int64{0, -1, maxTuftBytes + 1} {
-		expectDefect(t, func() { Tuft(meowrt.NewInt(n)) })
+func TestHexBounds(t *testing.T) {
+	for _, n := range []int64{0, -1, maxHexBytes + 1} {
+		expectDefect(t, func() { Hex(rt.NewInt(n)) })
 	}
 }
 
-func TestTuftReportsSourceFailure(t *testing.T) {
+func TestHexReportsSourceFailure(t *testing.T) {
 	original := randomBytes
 	t.Cleanup(func() { randomBytes = original })
 	randomBytes = func([]byte) (int, error) { return 0, errors.New("entropy exhausted") }
 
 	defer func() {
 		r := recover()
-		v, ok := meowrt.AsViolation(r)
-		if !ok || v.Kind != meowrt.KindDefect || !strings.Contains(v.Msg(), "entropy exhausted") {
+		v, ok := rt.AsViolation(r)
+		if !ok || v.Kind != rt.KindDefect || !strings.Contains(v.Msg(), "entropy exhausted") {
 			t.Errorf("recovered %#v, want a defect naming the cause", r)
 		}
 	}()
-	Tuft(meowrt.NewInt(4))
+	Hex(rt.NewInt(4))
 	t.Error("did not end in a defect")
 }
 
 func TestArityAndTypeErrorsAreDefects(t *testing.T) {
 	tests := []struct {
 		name string
-		got  func() meowrt.Value
+		got  func() rt.Value
 	}{
-		{"roll with no argument", func() meowrt.Value { return Roll() }},
-		{"roll with a non-int", func() meowrt.Value { return Roll(meowrt.NewString("ten")) }},
-		{"drift with an argument", func() meowrt.Value { return Drift(meowrt.NewInt(1)) }},
-		{"pick with no argument", func() meowrt.Value { return Pick() }},
-		{"pick with a non-list", func() meowrt.Value { return Pick(meowrt.NewString("abc")) }},
-		{"tuft with no argument", func() meowrt.Value { return Tuft() }},
-		{"tuft with a non-int", func() meowrt.Value { return Tuft(meowrt.NewString("eight")) }},
+		{"roll with no argument", func() rt.Value { return Int() }},
+		{"roll with a non-int", func() rt.Value { return Int(rt.NewString("ten")) }},
+		{"drift with an argument", func() rt.Value { return Float(rt.NewInt(1)) }},
+		{"pick with no argument", func() rt.Value { return Pick() }},
+		{"pick with a non-list", func() rt.Value { return Pick(rt.NewString("abc")) }},
+		{"tuft with no argument", func() rt.Value { return Hex() }},
+		{"tuft with a non-int", func() rt.Value { return Hex(rt.NewString("eight")) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -138,7 +138,7 @@ func expectDefect(t *testing.T, fn func()) {
 	t.Helper()
 	defer func() {
 		r := recover()
-		if v, ok := meowrt.AsViolation(r); !ok || v.Kind != meowrt.KindDefect {
+		if v, ok := rt.AsViolation(r); !ok || v.Kind != rt.KindDefect {
 			t.Fatalf("recovered %#v, want a defect", r)
 		}
 	}()

@@ -1,51 +1,51 @@
-package meowtest_test
+package rttesting_test
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
-	meowtest "github.com/135yshr/whisker/runtime/testing"
+	"github.com/135yshr/whisker/runtime/rt"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 // breaks is a function that breaks fn's beg, as a generated contract check does.
-func breaks(fn, clause string, kv ...any) *meowrt.Func {
-	return meowrt.NewFunc(fn, func(...meowrt.Value) meowrt.Value {
-		meowrt.Violated(meowrt.KindBeg, fn, clause, "t.wsk:1:1", kv...)
-		return meowrt.NewUnit()
+func breaks(fn, clause string, kv ...any) *rt.Func {
+	return rt.NewFunc(fn, func(...rt.Value) rt.Value {
+		rt.Violated(rt.KindBeg, fn, clause, "t.wsk:1:1", kv...)
+		return rt.NewUnit()
 	})
 }
 
-func TestBetrayPassesWhenAContractBreaksAndReturnsTheReport(t *testing.T) {
+func TestAssertViolatesPassesWhenAContractBreaksAndReturnsTheReport(t *testing.T) {
 	setup(t)
-	v := meowtest.Betray(breaks("clamp", "lo <= hi", "lo", meowrt.NewInt(5), "hi", meowrt.NewInt(2)))
-	k, ok := v.(*meowrt.Kitty)
+	v := rttesting.AssertViolates(breaks("clamp", "lo <= hi", "lo", rt.NewInt(5), "hi", rt.NewInt(2)))
+	k, ok := v.(*rt.Struct)
 	if !ok {
 		t.Fatalf("got %T (%v), want the report", v, v)
 	}
-	if got := k.Fields["clause"].(*meowrt.String).Val; got != "lo <= hi" {
+	if got := k.Fields["clause"].(*rt.String).Val; got != "lo <= hi" {
 		t.Errorf("clause = %q", got)
 	}
 }
 
-func TestBetrayFailsWhenTheFunctionRunsToTheEnd(t *testing.T) {
+func TestAssertViolatesFailsWhenTheFunctionRunsToTheEnd(t *testing.T) {
 	setup(t)
-	v := failing(func() meowrt.Value {
-		return meowtest.Betray(meowrt.NewFunc("ok", func(...meowrt.Value) meowrt.Value { return meowrt.NewInt(1) }))
+	v := failing(func() rt.Value {
+		return rttesting.AssertViolates(rt.NewFunc("ok", func(...rt.Value) rt.Value { return rt.NewInt(1) }))
 	})
-	f, ok := v.(*meowrt.Furball)
+	f, ok := v.(*rt.Failure)
 	if !ok || !strings.Contains(f.Msg(), "ran to the end") {
 		t.Errorf("got %v", v)
 	}
 }
 
-func TestBetrayFailsOnAnOrdinaryError(t *testing.T) {
+func TestAssertViolatesFailsOnAnOrdinaryError(t *testing.T) {
 	setup(t)
-	for name, fn := range map[string]*meowrt.Func{
-		"a returned furball": meowrt.NewFunc("e", func(...meowrt.Value) meowrt.Value { return &meowrt.Furball{Message: "Hiss! boom, nya~"} }),
+	for name, fn := range map[string]*rt.Func{
+		"a returned furball": rt.NewFunc("e", func(...rt.Value) rt.Value { return &rt.Failure{Message: "error: boom"} }),
 	} {
-		v := failing(func() meowrt.Value { return meowtest.Betray(fn) })
-		f, ok := v.(*meowrt.Furball)
+		v := failing(func() rt.Value { return rttesting.AssertViolates(fn) })
+		f, ok := v.(*rt.Failure)
 		if !ok || !strings.Contains(f.Msg(), "failed with an error") {
 			t.Errorf("%s: got %v", name, v)
 		}
@@ -56,13 +56,13 @@ func TestBetrayFailsOnAnOrdinaryError(t *testing.T) {
 // runs.
 func TestRunReportsAViolationAsAFailureAndGoesOn(t *testing.T) {
 	out, code := setup(t)
-	meowtest.Run(meowrt.NewString("test_a"), breaks("clamp", "lo <= hi", "lo", meowrt.NewInt(5)))
-	meowtest.Run(meowrt.NewString("test_b"), meowrt.NewFunc("b", func(...meowrt.Value) meowrt.Value { return meowrt.NewUnit() }))
-	meowtest.Report()
+	rttesting.Run(rt.NewString("test_a"), breaks("clamp", "lo <= hi", "lo", rt.NewInt(5)))
+	rttesting.Run(rt.NewString("test_b"), rt.NewFunc("b", func(...rt.Value) rt.Value { return rt.NewUnit() }))
+	rttesting.Report()
 
 	got := out.String()
 	for _, want := range []string{
-		"FAIL: test_a - t.wsk:1:1: Yowl! clamp's beg was ignored: lo <= hi, nya~\n      lo = 5\n",
+		"FAIL: test_a - t.wsk:1:1: contract violated: clamp requires lo <= hi\n      lo = 5\n",
 		"PASS: test_b",
 		"1 passed, 1 failed",
 	} {
@@ -80,11 +80,11 @@ func TestRunReportsAViolationAsAFailureAndGoesOn(t *testing.T) {
 // ensures that breaks falsifies the contract.
 func TestContractPropDropsInputsThatBreakItsOwnRequires(t *testing.T) {
 	out, _ := setup(t)
-	t.Setenv(meowtest.EnvPropSeed, "7")
-	meowtest.ContractProp("f", []string{"x"}, []string{"int"}, func(args ...meowrt.Value) meowrt.Value {
-		n, _ := meowrt.TryAsInt(args[0])
+	t.Setenv(rttesting.EnvPropSeed, "7")
+	rttesting.ContractProp("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
+		n, _ := rt.TryAsInt(args[0])
 		if n <= 0 {
-			meowrt.Violated(meowrt.KindBeg, "f", "x > 0", "", "x", args[0])
+			rt.Violated(rt.KindBeg, "f", "x > 0", "", "x", args[0])
 		}
 		return args[0]
 	})
@@ -95,16 +95,16 @@ func TestContractPropDropsInputsThatBreakItsOwnRequires(t *testing.T) {
 
 func TestContractPropFalsifiedByABrokenEnsures(t *testing.T) {
 	out, _ := setup(t)
-	t.Setenv(meowtest.EnvPropSeed, "7")
-	meowtest.ContractProp("g", []string{"x"}, []string{"int"}, func(args ...meowrt.Value) meowrt.Value {
-		n, _ := meowrt.TryAsInt(args[0])
+	t.Setenv(rttesting.EnvPropSeed, "7")
+	rttesting.ContractProp("g", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
+		n, _ := rt.TryAsInt(args[0])
 		if n >= 10 {
-			meowrt.Violated(meowrt.KindVow, "g", "prey < 10", "t.wsk:1:1", "prey", args[0])
+			rt.Violated(rt.KindVow, "g", "result < 10", "t.wsk:1:1", "result", args[0])
 		}
 		return args[0]
 	})
 	got := out.String()
-	for _, want := range []string{"FAIL: contract of g - falsified", "x = 10", "Yowl! g broke its vow: prey < 10"} {
+	for _, want := range []string{"FAIL: contract of g - falsified", "x = 10", "contract violated: g ensures result < 10"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
@@ -115,9 +115,9 @@ func TestContractPropFalsifiedByABrokenEnsures(t *testing.T) {
 // the function refusing its input.
 func TestContractPropDoesNotDropAnotherFunctionsBeg(t *testing.T) {
 	out, _ := setup(t)
-	t.Setenv(meowtest.EnvPropSeed, "7")
-	meowtest.ContractProp("f", []string{"x"}, []string{"int"}, func(args ...meowrt.Value) meowrt.Value {
-		meowrt.Violated(meowrt.KindBeg, "helper", "x > 0", "t.wsk:2:2", "x", args[0])
+	t.Setenv(rttesting.EnvPropSeed, "7")
+	rttesting.ContractProp("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
+		rt.Violated(rt.KindBeg, "helper", "x > 0", "t.wsk:2:2", "x", args[0])
 		return args[0]
 	})
 	if got := out.String(); !strings.Contains(got, "FAIL: contract of f") {
@@ -126,34 +126,25 @@ func TestContractPropDoesNotDropAnotherFunctionsBeg(t *testing.T) {
 }
 
 // The failure says its framing once: the error it quotes is given without its
-// own opener and closer, in each dialect's voice.
-func TestBetrayFailureReadsCleanlyOnceInEachVoice(t *testing.T) {
+// own "error:".
+func TestAssertViolatesFailureReadsCleanlyOnce(t *testing.T) {
 	setup(t)
-	fails := func(msg meowrt.Value) *meowrt.Func {
-		return meowrt.NewFunc("e", func(...meowrt.Value) meowrt.Value { return msg })
+	fails := func(msg rt.Value) *rt.Func {
+		return rt.NewFunc("e", func(...rt.Value) rt.Value { return msg })
 	}
 	for name, tt := range map[string]struct {
-		fn   *meowrt.Func
+		fn   *rt.Func
 		want string
 	}{
-		"a runtime error": {fails(&meowrt.Furball{Message: "Hiss! Division by zero, nya~"}),
-			"Hiss! assertViolates expected the function to break a contract, but it failed with an error: Division by zero, nya~"},
+		"a runtime error": {fails(&rt.Failure{Message: "error: Division by zero"}),
+			"error: assertViolates expected the function to break a contract, but it failed with an error: Division by zero"},
 	} {
-		f, ok := failing(func() meowrt.Value { return meowtest.Betray(tt.fn) }).(*meowrt.Furball)
+		f, ok := failing(func() rt.Value { return rttesting.AssertViolates(tt.fn) }).(*rt.Failure)
 		if !ok {
 			t.Fatalf("%s: not a failure", name)
 		}
 		if got := f.String(); got != tt.want {
-			t.Errorf("%s: meow says %q, want %q", name, got, tt.want)
+			t.Errorf("%s: says %q, want %q", name, got, tt.want)
 		}
-	}
-
-	meowrt.UseWords(map[string]string{"Hiss!": "error:", "nya~": ""})
-	t.Cleanup(func() { meowrt.UseWords(nil) })
-	f, _ := failing(func() meowrt.Value {
-		return meowtest.Betray(fails(&meowrt.Furball{Message: "Hiss! Division by zero, nya~"}))
-	}).(*meowrt.Furball)
-	if want := "error: assertViolates expected the function to break a contract, but it failed with an error: Division by zero"; f.String() != want {
-		t.Errorf("whisker says %q, want %q", f.String(), want)
 	}
 }

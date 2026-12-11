@@ -33,28 +33,28 @@ fn fuzzHalfRoundTrip(x Int) {
 `
 
 // The body of a fuzz target ends its statements with `return __f` for a
-// Furball, so it cannot be generated into the f.Fuzz closure, which returns
+// Failure, so it cannot be generated into the f.Fuzz closure, which returns
 // nothing. It gets a function of its own instead.
 func TestFuzzBodyIsAFunctionOfItsOwn(t *testing.T) {
 	helpers, tests := generateFuzz(t, fuzzSource)
 
-	if !strings.Contains(helpers, "func fuzzHalfRoundTrip(x meow.Value) meow.Value {") {
+	if !strings.Contains(helpers, "func fuzzHalfRoundTrip(x rt.Value) rt.Value {") {
 		t.Errorf("expected a boxed body function, got:\n%s", helpers)
 	}
 	if strings.Contains(tests, "return __f") {
-		t.Errorf("a Furball returned from inside the f.Fuzz closure would not compile, got:\n%s", tests)
+		t.Errorf("a Failure returned from inside the f.Fuzz closure would not compile, got:\n%s", tests)
 	}
 }
 
-// A Furball reaching the closure is what the fuzzer was run to find, so it
+// A Failure reaching the closure is what the fuzzer was run to find, so it
 // fails the case, naming both the assertion and the input that provoked it.
 func TestAFuzzFailureIsRaisedOnTheTestingT(t *testing.T) {
 	_, tests := generateFuzz(t, fuzzSource)
 
-	if !strings.Contains(tests, "meow.IsErr(__f)") {
+	if !strings.Contains(tests, "rt.IsErr(__f)") {
 		t.Errorf("expected the closure to call the body and inspect its answer, got:\n%s", tests)
 	}
-	if !strings.Contains(tests, `__t.Fatalf("Hiss! fuzzHalfRoundTrip(x=%#v) failed, nya~: %s", x_raw, meow.TryError(__f).String())`) {
+	if !strings.Contains(tests, `__t.Fatalf("error: fuzzHalfRoundTrip(x=%#v) failed: %s", x_raw, rt.TryError(__f).String())`) {
 		t.Errorf("expected a failure naming the target, the input and the message, got:\n%s", tests)
 	}
 }
@@ -92,7 +92,7 @@ func TestAFuzzParameterMayBeCalledLikeTheHandle(t *testing.T) {
 	if !strings.Contains(tests, "__t_.Fatalf(") {
 		t.Errorf("expected the failure to be raised on the renamed handle, got:\n%s", tests)
 	}
-	if strings.Contains(tests, "__t := ") && !strings.Contains(tests, "__t := meow.") {
+	if strings.Contains(tests, "__t := ") && !strings.Contains(tests, "__t := rt.") {
 		t.Errorf("expected the parameter's own conversion to keep the name, got:\n%s", tests)
 	}
 }

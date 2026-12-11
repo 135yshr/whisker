@@ -80,13 +80,13 @@ func Main(b BuildInfo) {
 		fmt.Printf("%s version %s (commit: %s, built: %s)\n", dialect.Whisker.Name, version, commit, date)
 	case "run":
 		if len(args) < 2 {
-			fmt.Fprintln(errOut, say("Hiss! Please specify a .wsk file, nya~"))
+			fmt.Fprintln(errOut, "error: Please specify a .wsk file")
 			os.Exit(1)
 		}
 		runProgram(c, args[1])
 	case "build":
 		if len(args) < 2 {
-			fmt.Fprintln(errOut, say("Hiss! Please specify a .wsk file, nya~"))
+			fmt.Fprintln(errOut, "error: Please specify a .wsk file")
 			os.Exit(1)
 		}
 		output := ""
@@ -97,10 +97,10 @@ func Main(b BuildInfo) {
 			report(errOut, err)
 			os.Exit(1)
 		}
-		fmt.Fprintln(outOut, "Build complete, nya~!")
+		fmt.Fprintln(outOut, "Build complete!")
 	case "transpile":
 		if len(args) < 2 {
-			fmt.Fprintln(errOut, say("Hiss! Please specify a .wsk file, nya~"))
+			fmt.Fprintln(errOut, "error: Please specify a .wsk file")
 			os.Exit(1)
 		}
 		source, err := os.ReadFile(args[1])
@@ -199,7 +199,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		switch {
 		case args[i] == "-seed" || args[i] == "-prop-count":
 			if i+1 >= len(args) {
-				fmt.Fprintf(errOut, "Hiss! %s needs a value, nya~\n", args[i])
+				fmt.Fprintf(errOut, "error: %s needs a value\n", args[i])
 				os.Exit(1)
 			}
 			i++
@@ -246,7 +246,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 	if countGiven {
 		n, err := strconv.Atoi(propCount)
 		if err != nil || n < 1 {
-			fmt.Fprintf(errOut, "Hiss! -prop-count must be 1 or more, got %q, nya~\n", propCount)
+			fmt.Fprintf(errOut, "error: -prop-count must be 1 or more, got %q\n", propCount)
 			os.Exit(1)
 		}
 		c.SetPropCount(n)
@@ -254,7 +254,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 	if seedGiven {
 		n, err := strconv.ParseUint(propSeed, 10, 64)
 		if err != nil {
-			fmt.Fprintf(errOut, "Hiss! -seed must be a non-negative whole number, got %q, nya~\n", propSeed)
+			fmt.Fprintf(errOut, "error: -seed must be a non-negative whole number, got %q\n", propSeed)
 			os.Exit(1)
 		}
 		c.SetPropSeed(n)
@@ -277,7 +277,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 			}
 		}
 		if len(files) == 0 {
-			fmt.Fprintln(errOut, "Hiss! No fuzz files found, nya~")
+			fmt.Fprintln(errOut, "error: No fuzz files found")
 			os.Exit(1)
 		}
 		for _, f := range files {
@@ -312,13 +312,13 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 	}
 
 	if len(files) == 0 {
-		fmt.Fprintln(errOut, "Hiss! No test files found, nya~")
+		fmt.Fprintln(errOut, "error: No test files found")
 		os.Exit(1)
 	}
 
 	if coverProfile != "" {
 		if err := os.WriteFile(coverProfile, []byte("mode: set\n"), 0o644); err != nil {
-			fmt.Fprintf(errOut, "Hiss! Cannot write coverage profile header, nya~: %v\n", err)
+			fmt.Fprintf(errOut, "error: Cannot write coverage profile header: %v\n", err)
 			os.Exit(1)
 		}
 	}
@@ -360,7 +360,7 @@ func reportTestError(stderr io.Writer, err error) {
 func discoverFiles(dir, pattern string) ([]string, error) {
 	matches, err := filepath.Glob(filepath.Join(dir, pattern))
 	if err != nil {
-		return nil, fmt.Errorf("Hiss! Cannot search for files, nya~: %w", err)
+		return nil, fmt.Errorf("error: Cannot search for files: %w", err)
 	}
 	return matches, nil
 }
@@ -377,7 +377,7 @@ func discoverFilesRecursive(root string, match func(string) bool) ([]string, err
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("Hiss! Cannot search for files, nya~: %w", err)
+		return nil, fmt.Errorf("error: Cannot search for files: %w", err)
 	}
 	return files, nil
 }
@@ -462,7 +462,7 @@ func runFmtCommand(args []string) {
 		case a == "-w":
 			write = true
 		case strings.HasPrefix(a, "-"):
-			fmt.Fprintf(errOut, "Hiss! Unknown flag for fmt: %s, nya~\n", a)
+			fmt.Fprintf(errOut, "error: Unknown flag for fmt: %s\n", a)
 			os.Exit(1)
 		default:
 			files = append(files, a)
@@ -470,7 +470,7 @@ func runFmtCommand(args []string) {
 	}
 
 	if len(files) == 0 {
-		fmt.Fprintln(errOut, say("Hiss! Please specify .wsk files to format, nya~"))
+		fmt.Fprintln(errOut, "error: Please specify .wsk files to format")
 		os.Exit(1)
 	}
 
@@ -485,7 +485,7 @@ func runFmtCommand(args []string) {
 		formatted := compiler.FormatWithGoFields(string(source), f)
 		if write {
 			if _, err := writeFormatted(f, string(source), formatted); err != nil {
-				fmt.Fprintf(errOut, "Hiss! Cannot write %s, nya~: %v\n", f, err)
+				fmt.Fprintf(errOut, "error: Cannot write %s: %v\n", f, err)
 				os.Exit(1)
 			}
 		} else {
@@ -498,7 +498,7 @@ func runLintCommand(args []string) {
 	var patterns []string
 	for _, a := range args {
 		if strings.HasPrefix(a, "-") {
-			fmt.Fprintf(errOut, "Hiss! Unknown flag for lint: %s, nya~\n", a)
+			fmt.Fprintf(errOut, "error: Unknown flag for lint: %s\n", a)
 			os.Exit(1)
 		}
 		patterns = append(patterns, a)
@@ -511,7 +511,7 @@ func runLintCommand(args []string) {
 	}
 
 	if len(files) == 0 {
-		fmt.Fprintln(errOut, say("Hiss! No .wsk files found, nya~"))
+		fmt.Fprintln(errOut, "error: No .wsk files found")
 		os.Exit(1)
 	}
 
@@ -591,7 +591,7 @@ func runMutateCommand(c *compiler.Compiler, files []string) {
 	}
 
 	if len(testFiles) == 0 {
-		fmt.Fprintln(errOut, "Hiss! No test files found, nya~")
+		fmt.Fprintln(errOut, "error: No test files found")
 		os.Exit(1)
 	}
 
@@ -619,8 +619,8 @@ func runMutateCommand(c *compiler.Compiler, files []string) {
 	}
 
 	if len(pairOrder) == 0 {
-		fmt.Fprintln(errOut, "Hiss! No source files found for mutation testing, nya~")
-		fmt.Fprintln(errOut, say("  Each foo_test.wsk needs a matching foo.wsk source file."))
+		fmt.Fprintln(errOut, "error: No source files found for mutation testing")
+		fmt.Fprintln(errOut, "  Each foo_test.wsk needs a matching foo.wsk source file.")
 		if len(skipped) > 0 {
 			fmt.Fprintf(errOut, "  Skipped %d test file(s) with no matching source.\n", len(skipped))
 		}
@@ -657,7 +657,7 @@ func isPattern(p string) bool {
 }
 
 func printUsage() {
-	fmt.Fprintln(errOut, say(`Whisker Language Compiler 🐱
+	fmt.Fprintln(errOut, `Whisker Language Compiler 🐱
 
 Usage:
   whisker <command> [arguments]
@@ -681,7 +681,7 @@ Commands:
 Flags:
   --verbose, -v                Enable debug logging
 
-Use "whisker help <command>" for more information about a command.`))
+Use "whisker help <command>" for more information about a command.`)
 }
 
 func printSubcommandHelp(cmd string) {
@@ -785,7 +785,7 @@ with no type) is reported on standard error as "skipped: f (reason)". So is
 a function with side effects ("skipped: f (has side effects)"), in the order they appear in the file. None of
 them changes the exit status; the command fails only when nothing can be written.
 
-Lean's fixed-width integers divide by zero to 0 where Whisker raises a Furball, and
+Lean's fixed-width integers divide by zero to 0 where Whisker raises a Failure, and
 wrap around as Whisker's do; the file says so where it matters.
 
 Formats:
@@ -930,23 +930,19 @@ Examples:
 
 	text, ok := helps[cmd]
 	if !ok {
-		fmt.Fprintf(errOut, "Hiss! Unknown command %q, nya~\n\n", cmd)
+		fmt.Fprintf(errOut, "error: Unknown command %q\n\n", cmd)
 		printUsage()
 		os.Exit(1)
 	}
-	fmt.Fprintln(errOut, say(text))
+	fmt.Fprintln(errOut, text)
 }
 
-// voiced is a writer that says what is written to it in Whisker's voice
-// (dialect.Say) before handing it to w. The tool's own messages go through it;
-// a program the tool runs writes to the real stderr and speaks for itself.
-type voiced struct{ w func() io.Writer }
+// stdWriter writes to the writer w gives at the time of writing, so that a
+// test that replaces os.Stderr or os.Stdout sees what the tool writes.
+type stdWriter struct{ w func() io.Writer }
 
-func (v voiced) Write(p []byte) (int, error) {
-	if _, err := io.WriteString(v.w(), dialect.Whisker.Say(string(p))); err != nil {
-		return 0, err
-	}
-	return len(p), nil
+func (s stdWriter) Write(p []byte) (int, error) {
+	return s.w().Write(p)
 }
 
 // cannotRead reports a file the tool could not read.
@@ -954,37 +950,15 @@ func cannotRead(w io.Writer, name string, err error) {
 	report(w, &compiler.ReadError{Path: name, Err: err})
 }
 
-// report writes err on a line of its own. A file that could not be read has
-// its message put in the dialect's voice before the path and the cause are
-// filled in, so neither is ever taken for one of meow's markers.
+// report writes err on a line of its own.
 func report(w io.Writer, err error) {
-	if re, ok := errors.AsType[*compiler.ReadError](err); ok && re.Error() == err.Error() {
-		sayf(w, re.Message()+"\n", re.Path, re.Err)
-		return
-	}
 	fmt.Fprintln(w, err)
 }
 
-// sayf writes a message whose format is in meow's voice and whose arguments
-// are names and values: the format is put in the dialect's voice first and the
-// arguments are filled in after, so none of them is ever taken for one of
-// meow's markers.
-func sayf(w io.Writer, format string, args ...any) {
-	if v, ok := w.(voiced); ok {
-		w = v.w()
-	}
-	fmt.Fprintf(w, dialect.Whisker.Say(format), args...)
-}
-
 // errOut is where the tool writes its messages: os.Stderr, as it is at the
-// time of writing, in the dialect's voice.
-var errOut io.Writer = voiced{func() io.Writer { return os.Stderr }}
+// time of writing.
+var errOut io.Writer = stdWriter{func() io.Writer { return os.Stderr }}
 
 // outOut is errOut for the few messages the tool writes to stdout. Data the
 // tool writes there (generated Go, formatted source, a Lean file) bypasses it.
-var outOut io.Writer = voiced{func() io.Writer { return os.Stdout }}
-
-// say writes a message in Whisker's voice.
-func say(s string) string {
-	return dialect.Whisker.Say(s)
-}
+var outOut io.Writer = stdWriter{func() io.Writer { return os.Stdout }}

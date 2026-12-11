@@ -326,7 +326,7 @@ func TestPinnedPackageTypesAreReadableBeforeTheCheck(t *testing.T) {
 	if err = c.recordGoPins(prog); err != nil {
 		t.Fatal(err)
 	}
-	site, err := newBuildSite("meow-order-*")
+	site, err := newBuildSite("whisker-order-*")
 	if err != nil {
 		t.Fatal(err)
 	}

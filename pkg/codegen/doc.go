@@ -1,20 +1,20 @@
 // Package codegen translates the Meow AST into Go source code.
-// The generated code depends on the meowrt runtime package for dynamic typing.
+// The generated code depends on the rt runtime package for dynamic typing.
 //
 // # Generated Code Structure
 //
 // The output is a self-contained Go main package with the following layout:
 //
 //	package main
-//	import meow "github.com/135yshr/whisker/runtime/meowrt"
+//	import rt "github.com/135yshr/whisker/runtime/rt"
 //	// user-defined functions
 //	func main() { /* top-level statements */ }
 //
-// All Meow values are represented as meow.Value at runtime.
+// All Meow values are represented as rt.Value at runtime.
 //
 // # Runtime Dependency
 //
-// Generated code calls functions from the meowrt package for arithmetic,
+// Generated code calls functions from the rt package for arithmetic,
 // comparisons, built-in operations (print, map, filter, fold), and
 // pattern matching.
 //

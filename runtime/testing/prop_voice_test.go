@@ -1,32 +1,29 @@
-package meowtest
+package rttesting
 
 import (
 	"bytes"
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // A property's failure report quotes the input that failed as it was, and
-// the program's own message as it was raised: only the runtime's words around
-// them are in the program's voice.
+// the program's own message as it was raised.
 func TestAPropertyReportQuotesTheInputAsItWas(t *testing.T) {
-	defer meowrt.UseWords(nil)
-	meowrt.UseWords(map[string]string{"Hiss!": "error:", "nya~": ""})
 	prevOut, prevResults := output, results
 	defer func() { output, results = prevOut, prevResults }()
 	var buf bytes.Buffer
 	output = &buf
 
-	examples := [][]meowrt.Value{{meowrt.NewString("a, nya~: b")}}
+	examples := [][]rt.Value{{rt.NewString("a: b")}}
 	runProp("prop_s", []string{"s"}, []string{"string"}, examples,
-		func(args ...meowrt.Value) meowrt.Value {
-			return &meowrt.Furball{Message: "Hiss! bad, nya~"}
+		func(args ...rt.Value) rt.Value {
+			return &rt.Failure{Message: "error: bad"}
 		}, 1, 1, "")
 
 	got := buf.String()
-	for _, want := range []string{`s = "a, nya~: b"`, "error: bad", "FAIL: prop_s - falsified by an example"} {
+	for _, want := range []string{`s = "a: b"`, "error: bad", "FAIL: prop_s - falsified by an example"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the report %q does not say %q", got, want)
 		}

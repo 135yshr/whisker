@@ -16,8 +16,8 @@ import (
 	"maps"
 	"slices"
 
-	meow "github.com/135yshr/whisker/runtime/meowrt"
-	meowtest "github.com/135yshr/whisker/runtime/testing"
+	rt "github.com/135yshr/whisker/runtime/rt"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 // Variadic is the arity of a builtin that takes what it is given and decides
@@ -47,7 +47,7 @@ type Builtin struct {
 	Go string
 	// Run is that same function, for the interpreter to call. It is the
 	// runtime's own function rather than a second reading of it.
-	Run func(args ...meow.Value) meow.Value
+	Run func(args ...rt.Value) rt.Value
 	// Purity says whether a pure function may call it.
 	Purity Purity
 	// Const marks a builtin that is a value and not a function: it is written
@@ -55,38 +55,38 @@ type Builtin struct {
 	// Go variable generated code reads, Value is what the interpreter reads,
 	// and Arity is 0. Run is nil.
 	Const bool
-	Value meow.Value
+	Value rt.Value
 }
 
 // constant is a builtin that is a value.
-func constant(name, goName string, v meow.Value, p Purity) Builtin {
+func constant(name, goName string, v rt.Value, p Purity) Builtin {
 	return Builtin{Name: name, Arity: 0, Go: goName, Purity: p, Const: true, Value: v}
 }
 
 // nary is a builtin of a fixed count too long for the helpers above; run is
 // handed exactly that many arguments.
-func nary(name, goName string, arity int, run func(a []meow.Value) meow.Value, p Purity) Builtin {
+func nary(name, goName string, arity int, run func(a []rt.Value) rt.Value, p Purity) Builtin {
 	return Builtin{Name: name, Arity: arity, Go: goName, Purity: p,
-		Run: func(a ...meow.Value) meow.Value { return run(a) }}
+		Run: func(a ...rt.Value) rt.Value { return run(a) }}
 }
 
-func variadic(name, goName string, fn func(...meow.Value) meow.Value, p Purity) Builtin {
+func variadic(name, goName string, fn func(...rt.Value) rt.Value, p Purity) Builtin {
 	return Builtin{Name: name, Arity: Variadic, Go: goName, Run: fn, Purity: p}
 }
 
-func unary(name, goName string, fn func(meow.Value) meow.Value, p Purity) Builtin {
+func unary(name, goName string, fn func(rt.Value) rt.Value, p Purity) Builtin {
 	return Builtin{Name: name, Arity: 1, Go: goName, Purity: p,
-		Run: func(a ...meow.Value) meow.Value { return fn(a[0]) }}
+		Run: func(a ...rt.Value) rt.Value { return fn(a[0]) }}
 }
 
-func binary(name, goName string, fn func(a, b meow.Value) meow.Value, p Purity) Builtin {
+func binary(name, goName string, fn func(a, b rt.Value) rt.Value, p Purity) Builtin {
 	return Builtin{Name: name, Arity: 2, Go: goName, Purity: p,
-		Run: func(a ...meow.Value) meow.Value { return fn(a[0], a[1]) }}
+		Run: func(a ...rt.Value) rt.Value { return fn(a[0], a[1]) }}
 }
 
-func ternary(name, goName string, fn func(a, b, c meow.Value) meow.Value, p Purity) Builtin {
+func ternary(name, goName string, fn func(a, b, c rt.Value) rt.Value, p Purity) Builtin {
 	return Builtin{Name: name, Arity: 3, Go: goName, Purity: p,
-		Run: func(a ...meow.Value) meow.Value { return fn(a[0], a[1], a[2]) }}
+		Run: func(a ...rt.Value) rt.Value { return fn(a[0], a[1], a[2]) }}
 }
 
 // table is the one table. Every count below is checked against the real Go
@@ -94,115 +94,115 @@ func ternary(name, goName string, fn func(a, b, c meow.Value) meow.Value, p Puri
 // value and lets `go build` disagree if a number here is wrong. Run is built
 // by the same helper as the count, so it cannot take a different number.
 var table = index(
-	variadic("print", "meow.Nya", meow.Nya, Impure),
-	variadic("exit", "meow.Scram", meow.Scram, Impure),
+	variadic("print", "rt.Print", rt.Print, Impure),
+	variadic("exit", "rt.Exit", rt.Exit, Impure),
 	// seed marks one entry of a fuzz corpus. `whisker test -fuzz` reads the calls
 	// off the AST before a body is generated and everywhere else compiles one
 	// to catnap, so nothing here ever counts its arguments.
-	variadic("seed", "meow.Seed", meow.Seed, Impure),
+	variadic("seed", "rt.Seed", rt.Seed, Impure),
 	// The assertions take a condition (or a pair of values) and an optional
 	// message, so the count is theirs to judge rather than ours.
-	variadic("assert", "meow_testing.Judge", meowtest.Judge, Impure),
-	variadic("assertEq", "meow_testing.Expect", meowtest.Expect, Impure),
-	variadic("assertNot", "meow_testing.Refuse", meowtest.Refuse, Impure),
+	variadic("assert", "rt_testing.Assert", rttesting.Assert, Impure),
+	variadic("assertEq", "rt_testing.AssertEq", rttesting.AssertEq, Impure),
+	variadic("assertNot", "rt_testing.AssertNot", rttesting.AssertNot, Impure),
 	// assertViolates runs a function and passes when it breaks a contract, answering
 	// with the report of the break. It is the one way a program looks at a
 	// defect, which nothing else can catch, so it belongs to tests; it is not
 	// refused elsewhere, the way assert is not.
-	unary("assertViolates", "meow_testing.Betray", meowtest.Betray, Impure),
+	unary("assertViolates", "rt_testing.AssertViolates", rttesting.AssertViolates, Impure),
 	// test and describe make a test as a value, and run nothing: the test
 	// runner runs the ones a test file binds at its top level. Making one is
 	// pure, so a test can be made in the function map is handed. The checker
 	// lets only a Whisker test file call them.
-	binary("test", "meow_testing.NewTest", meowtest.NewTest, Pure),
-	binary("describe", "meow_testing.Describe", meowtest.Describe, Pure),
+	binary("test", "rt_testing.NewTest", rttesting.NewTest, Pure),
+	binary("describe", "rt_testing.Describe", rttesting.Describe, Pure),
 
-	unary("len", "meow.Len", meow.Len, Pure),
-	unary("head", "meow.Head", meow.Head, Pure),
-	unary("tail", "meow.Tail", meow.Tail, Pure),
-	unary("toFloat", "meow.ToFloat", meow.ToFloat, Pure),
-	unary("toString", "meow.ToString", meow.ToString, Pure),
+	unary("len", "rt.Len", rt.Len, Pure),
+	unary("head", "rt.Head", rt.Head, Pure),
+	unary("tail", "rt.Tail", rt.Tail, Pure),
+	unary("toFloat", "rt.ToFloat", rt.ToFloat, Pure),
+	unary("toString", "rt.ToString", rt.ToString, Pure),
 	// The core has exactly seven conversions: toString, toFloat, parseInt,
 	// parseFloat, truncate, toUInt and toInt.
-	unary("parseInt", "meow.ParseInt", meow.ParseInt, Pure),
-	unary("parseFloat", "meow.ParseFloat", meow.ParseFloat, Pure),
-	unary("truncate", "meow.Truncate", meow.Truncate, Pure),
+	unary("parseInt", "rt.ParseInt", rt.ParseInt, Pure),
+	unary("parseFloat", "rt.ParseFloat", rt.ParseFloat, Pure),
+	unary("truncate", "rt.Truncate", rt.Truncate, Pure),
 	// toUInt and toInt turn an Int into a UInt and back; each answers
 	// with an Option, since the value may not fit.
-	unary("toUInt", "meow.ToUInt", meow.ToUInt, Pure),
-	unary("toInt", "meow.UIntToInt", meow.UIntToInt, Pure),
-	unary("upper", "meow.Upper", meow.Upper, Pure),
-	unary("lower", "meow.Lower", meow.Lower, Pure),
-	unary("trim", "meow.Trim", meow.Trim, Pure),
-	unary("sort", "meow.Sort", meow.Sort, Pure),
-	unary("reverse", "meow.Reverse", meow.Reverse, Pure),
+	unary("toUInt", "rt.ToUInt", rt.ToUInt, Pure),
+	unary("toInt", "rt.UIntToInt", rt.UIntToInt, Pure),
+	unary("upper", "rt.Upper", rt.Upper, Pure),
+	unary("lower", "rt.Lower", rt.Lower, Pure),
+	unary("trim", "rt.Trim", rt.Trim, Pure),
+	unary("sort", "rt.Sort", rt.Sort, Pure),
+	unary("reverse", "rt.Reverse", rt.Reverse, Pure),
 	// keys lists a basket's keys in sorted order, the one way to walk a basket.
-	unary("keys", "meow.Keys", meow.Keys, Pure),
+	unary("keys", "rt.Keys", rt.Keys, Pure),
 
-	binary("append", "meow.Append", meow.Append, Pure),
+	binary("append", "rt.Append", rt.Append, Pure),
 	// find is head with a condition: Some of the first element the function
 	// answers true for, or None.
-	binary("find", "meow.Find", meow.Find, Pure),
+	binary("find", "rt.Find", rt.Find, Pure),
 	// unwrapOr takes the value out of an Option, or of a Result, or the default
 	// for None and for Err.
 	// get reads a basket by key as an Option: Some(value), or None when the
 	// key is absent. Indexing an absent key is a defect.
-	binary("get", "meow.Get", meow.Get, Pure),
-	binary("unwrapOr", "meow.UnwrapOr", meow.UnwrapOr, Pure),
-	binary("range", "meow.Range", meow.Range, Pure),
+	binary("get", "rt.Get", rt.Get, Pure),
+	binary("unwrapOr", "rt.UnwrapOr", rt.UnwrapOr, Pure),
+	binary("range", "rt.Range", rt.Range, Pure),
 	// each exists to run effects: a call of it is never dropped or reordered.
-	binary("each", "meow.Each", meow.Each, Impure),
-	binary("flatMap", "meow.FlatMap", meow.FlatMap, Pure),
+	binary("each", "rt.Each", rt.Each, Impure),
+	binary("flatMap", "rt.FlatMap", rt.FlatMap, Pure),
 	// partition splits a litter of landing values into the values of the landed ones
 	// and the errors of the tumbled ones, in order: a tuple of two litters.
-	unary("partition", "meow.Sift", meow.Sift, Pure),
-	binary("map", "meow.Lick", meow.Lick, Pure),
+	unary("partition", "rt.Partition", rt.Partition, Pure),
+	binary("map", "rt.MapList", rt.MapList, Pure),
 	// parMap is map on several goroutines. Compiled code calls ParMap; the
 	// interpreter runs it in order, for the same answer and the same defect.
-	binary("parMap", "meow.ParMap", meow.ParMapInOrder, Pure),
-	binary("filter", "meow.Picky", meow.Picky, Pure),
-	binary("contains", "meow.Whiff", meow.Whiff, Pure),
-	binary("indexOf", "meow.Track", meow.Track, Pure),
-	binary("split", "meow.Shred", meow.Shred, Pure),
-	binary("join", "meow.Tangle", meow.Tangle, Pure),
-	binary("pad", "meow.Pad", meow.Pad, Pure),
+	binary("parMap", "rt.ParMap", rt.ParMapInOrder, Pure),
+	binary("filter", "rt.Filter", rt.Filter, Pure),
+	binary("contains", "rt.Contains", rt.Contains, Pure),
+	binary("indexOf", "rt.IndexOf", rt.IndexOf, Pure),
+	binary("split", "rt.Split", rt.Split, Pure),
+	binary("join", "rt.Join", rt.Join, Pure),
+	binary("pad", "rt.Pad", rt.Pad, Pure),
 
-	// The decoders (see runtime/meowrt/decoder.go): constants for the four
+	// The decoders (see runtime/rt/decoder.go): constants for the four
 	// scalar types, and functions that build, combine and apply them. All are
 	// pure: a decoder only reads what it is applied to.
-	constant("asInt", "meow.TasteInt", meow.TasteInt, Pure),
-	constant("asFloat", "meow.TasteFloat", meow.TasteFloat, Pure),
-	constant("asString", "meow.TasteString", meow.TasteString, Pure),
-	constant("asBool", "meow.TasteBool", meow.TasteBool, Pure),
-	unary("asList", "meow.TasteLitter", meow.TasteLitter, Pure),
-	unary("asDict", "meow.TasteBasket", meow.TasteBasket, Pure),
-	binary("field", "meow.SniffOut", meow.SniffOut, Pure),
-	binary("optionalField", "meow.SniffMaybe", meow.SniffMaybe, Pure),
-	binary("decode", "meow.Decode", meow.Decode, Pure),
-	binary("decodeMap", "meow.TasteMap", meow.TasteMap, Pure),
-	binary("decodeAndThen", "meow.TasteThen", meow.TasteThen, Pure),
-	unary("decodeSucceed", "meow.TasteServe", meow.TasteServe, Pure),
-	unary("decodeFail", "meow.TasteSpit", meow.TasteSpit, Pure),
-	unary("decodeOneOf", "meow.TasteAny", meow.TasteAny, Pure),
-	ternary("decodeMap2", "meow.TasteMap2", meow.TasteMap2, Pure),
-	nary("decodeMap3", "meow.TasteMap3", 4, func(a []meow.Value) meow.Value { return meow.TasteMap3(a[0], a[1], a[2], a[3]) }, Pure),
-	nary("decodeMap4", "meow.TasteMap4", 5, func(a []meow.Value) meow.Value { return meow.TasteMap4(a[0], a[1], a[2], a[3], a[4]) }, Pure),
-	nary("decodeMap5", "meow.TasteMap5", 6, func(a []meow.Value) meow.Value {
-		return meow.TasteMap5(a[0], a[1], a[2], a[3], a[4], a[5])
+	constant("asInt", "rt.DecodeInt", rt.DecodeInt, Pure),
+	constant("asFloat", "rt.DecodeFloat", rt.DecodeFloat, Pure),
+	constant("asString", "rt.DecodeString", rt.DecodeString, Pure),
+	constant("asBool", "rt.DecodeBool", rt.DecodeBool, Pure),
+	unary("asList", "rt.DecodeList", rt.DecodeList, Pure),
+	unary("asDict", "rt.DecodeDict", rt.DecodeDict, Pure),
+	binary("field", "rt.Field", rt.Field, Pure),
+	binary("optionalField", "rt.OptionalField", rt.OptionalField, Pure),
+	binary("decode", "rt.Decode", rt.Decode, Pure),
+	binary("decodeMap", "rt.DecodeMap", rt.DecodeMap, Pure),
+	binary("decodeAndThen", "rt.DecodeAndThen", rt.DecodeAndThen, Pure),
+	unary("decodeSucceed", "rt.DecodeSucceed", rt.DecodeSucceed, Pure),
+	unary("decodeFail", "rt.DecodeFail", rt.DecodeFail, Pure),
+	unary("decodeOneOf", "rt.DecodeOneOf", rt.DecodeOneOf, Pure),
+	ternary("decodeMap2", "rt.DecodeMap2", rt.DecodeMap2, Pure),
+	nary("decodeMap3", "rt.DecodeMap3", 4, func(a []rt.Value) rt.Value { return rt.DecodeMap3(a[0], a[1], a[2], a[3]) }, Pure),
+	nary("decodeMap4", "rt.DecodeMap4", 5, func(a []rt.Value) rt.Value { return rt.DecodeMap4(a[0], a[1], a[2], a[3], a[4]) }, Pure),
+	nary("decodeMap5", "rt.DecodeMap5", 6, func(a []rt.Value) rt.Value {
+		return rt.DecodeMap5(a[0], a[1], a[2], a[3], a[4], a[5])
 	}, Pure),
-	nary("decodeMap6", "meow.TasteMap6", 7, func(a []meow.Value) meow.Value {
-		return meow.TasteMap6(a[0], a[1], a[2], a[3], a[4], a[5], a[6])
+	nary("decodeMap6", "rt.DecodeMap6", 7, func(a []rt.Value) rt.Value {
+		return rt.DecodeMap6(a[0], a[1], a[2], a[3], a[4], a[5], a[6])
 	}, Pure),
-	nary("decodeMap7", "meow.TasteMap7", 8, func(a []meow.Value) meow.Value {
-		return meow.TasteMap7(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7])
+	nary("decodeMap7", "rt.DecodeMap7", 8, func(a []rt.Value) rt.Value {
+		return rt.DecodeMap7(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7])
 	}, Pure),
-	nary("decodeMap8", "meow.TasteMap8", 9, func(a []meow.Value) meow.Value {
-		return meow.TasteMap8(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
+	nary("decodeMap8", "rt.DecodeMap8", 9, func(a []rt.Value) rt.Value {
+		return rt.DecodeMap8(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
 	}, Pure),
 
-	ternary("fold", "meow.Curl", meow.Curl, Pure),
-	ternary("slice", "meow.Nibble", meow.Nibble, Pure),
-	ternary("replace", "meow.Replace", meow.Replace, Pure),
+	ternary("fold", "rt.Fold", rt.Fold, Pure),
+	ternary("slice", "rt.Slice", rt.Slice, Pure),
+	ternary("replace", "rt.Replace", rt.Replace, Pure),
 )
 
 func index(bs ...Builtin) map[string]Builtin {

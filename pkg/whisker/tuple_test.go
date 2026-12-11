@@ -103,7 +103,7 @@ func TestBindingPatternMustBeIrrefutable(t *testing.T) {
 		"(Ok(x), b) := p\n",
 	} {
 		got := parseErrs(src)
-		if want := "t.wsk:1:1: Hiss! the left of := must be a name, _ or a tuple of them, nya~\n"; got != want {
+		if want := "t.wsk:1:1: error: the left of := must be a name, _ or a tuple of them\n"; got != want {
 			t.Errorf("%q: got %q, want %q", src, got, want)
 		}
 	}

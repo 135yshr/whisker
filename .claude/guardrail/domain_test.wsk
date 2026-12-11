@@ -45,7 +45,7 @@ goldens := test("goldens", fn() {
   assertEq(rulesOf(["D\ttestdata/whisker/alias.golden"]), [], "a golden removed")
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tpkg/verify/verify.go"]), [GoldenByHand], "verify does not make a program's output")
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tinternal/cli/check.go"]), [GoldenByHand], "nor does the CLI")
-  assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\truntime/meowrt/value.go"]), [], "the runtime does")
+  assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\truntime/rt/value.go"]), [], "the runtime does")
   assertEq(rulesOf(["M\ttestdata/whisker/go_acronym.golden", "M\tpkg/gopkg/match.go"]), [], "so does the Go member lookup")
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tpkg/checker/check.go"]), [], "and so does the checker, with its messages")
 })

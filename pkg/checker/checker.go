@@ -117,7 +117,7 @@ type TypeError struct {
 }
 
 func (e *TypeError) Error() string {
-	return fmt.Sprintf("%s: Hiss! %s, nya~", e.Pos, e.Message)
+	return fmt.Sprintf("%s: error: %s", e.Pos, e.Message)
 }
 
 // Checker performs type checking on a Meow AST.
@@ -413,10 +413,10 @@ func (c *Checker) noteCallResolution(ident *ast.Ident) {
 // checkBuiltinArity reports a builtin called with the wrong number of
 // arguments.
 //
-// The wording is the one `meowrt.BuiltinFunc` uses for a builtin held as a
+// The wording is the one `rt.BuiltinFunc` uses for a builtin held as a
 // value, so a program is told the same thing wherever the count is noticed.
 // Said here it also carries a position in the .wsk file, where the CLI used
-// to let the Go compiler answer — `not enough arguments in call to meow.Lower`
+// to let the Go compiler answer — `not enough arguments in call to rt.Lower`
 // naming a line of generated code — and the playground answered with a value
 // a program could read. That was the same program being a build failure on one
 // backend and a recoverable value on the other (#155).

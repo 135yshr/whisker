@@ -1286,7 +1286,7 @@ Where effects are allowed:
 Calling a function with effects from a pure body is a compile error:
 
 ```text
-Hiss! function noisy is pure, so it cannot call print, which has side effects; declare it as effect fn to let it have side effects, nya~
+error: function noisy is pure, so it cannot call print, which has side effects; declare it as effect fn to let it have side effects
 ```
 
 A lambda is not marked: its effect is inferred from its body. A lambda that

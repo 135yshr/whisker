@@ -1,16 +1,16 @@
-package meowtest
+package rttesting
 
 import (
 	"math"
 	"testing"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
-func uints(xs ...uint64) []meowrt.Value {
-	out := make([]meowrt.Value, len(xs))
+func uints(xs ...uint64) []rt.Value {
+	out := make([]rt.Value, len(xs))
 	for i, x := range xs {
-		out[i] = meowrt.NewUInt(x)
+		out[i] = rt.NewUInt(x)
 	}
 	return out
 }
@@ -29,7 +29,7 @@ func TestUIntGenMeetsEdgesAndFullRange(t *testing.T) {
 	seen := map[uint64]bool{}
 	big := false
 	for _, v := range genN(t, "uint", 8, 200) {
-		u := v.(*meowrt.UInt).Val
+		u := v.(*rt.UInt).Val
 		seen[u] = true
 		if u > math.MaxInt64 {
 			big = true
@@ -46,7 +46,7 @@ func TestUIntGenMeetsEdgesAndFullRange(t *testing.T) {
 }
 
 func TestShrinkUIntToBoundary(t *testing.T) {
-	prop := func(a []meowrt.Value) *Failure { return failIf(a[0].(*meowrt.UInt).Val >= 10) }
+	prop := func(a []rt.Value) *Failure { return failIf(a[0].(*rt.UInt).Val >= 10) }
 	got, _, _ := Shrink(prop, []Gen{UIntGen()}, uints(math.MaxUint64), &Failure{Kind: FailAssert})
 	if got[0].String() != "10" {
 		t.Errorf("shrunk to %s, want 10", got[0])

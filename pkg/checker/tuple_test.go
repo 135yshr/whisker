@@ -171,7 +171,7 @@ func TestTuplePatternNeverMatches(t *testing.T) {
 	}
 }
 
-func TestSiftIsTypedFromTheResults(t *testing.T) {
+func TestPartitionIsTypedFromTheResults(t *testing.T) {
 	_, errs := check(t, `rs List[Result[Int, String]] := [Ok(1), Err("x")]
 (oks, errs) := partition(rs)
 print(len(oks) + 1, len(errs) + 1)
@@ -197,13 +197,13 @@ msg := match errs { [e, .._] => e + "!", _ => "" }
 	}
 }
 
-func TestSiftIsPartitionInWhisker(t *testing.T) {
+func TestPartitionTypeChecksUnderItsWhiskerName(t *testing.T) {
 	if errs := wskCheck(t, "rs List[Result[Int, String]] := [Ok(1), Err(\"x\")]\n(oks, errs) := partition(rs)\nprint(oks, errs)\n"); len(errs) > 0 {
 		t.Errorf("unexpected errors %v", errs)
 	}
 }
 
-func TestSiftIsPure(t *testing.T) {
+func TestPartitionIsPure(t *testing.T) {
 	_, errs := check(t, "fn f(rs List[Result[Int, String]]) Int {\n  (oks, errs) := partition(rs)\n  len(oks)\n}\nprint(f([]))\n")
 	if len(errs) > 0 {
 		t.Errorf("unexpected errors %v", errs)

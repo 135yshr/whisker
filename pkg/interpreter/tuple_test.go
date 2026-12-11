@@ -95,7 +95,7 @@ print(count((100000, 0)))
 	}
 }
 
-func TestSiftSplitsInOrder(t *testing.T) {
+func TestPartitionSplitsInOrder(t *testing.T) {
 	got := run(t, `(oks, errs) := partition([Ok(1), Err("a"), Ok(2), Err("b")])
 print(oks)
 print(errs)
@@ -109,7 +109,7 @@ print(allOk, none)
 	}
 }
 
-func TestSiftOfSomethingElseIsADefect(t *testing.T) {
+func TestPartitionOfSomethingElseIsADefect(t *testing.T) {
 	_, err := runErr(t, "print(partition([1, 2]))\n")
 	if err == nil || !strings.Contains(err.Error(), "partition") {
 		t.Errorf("got %v", err)

@@ -3,8 +3,6 @@ package compiler_test
 import (
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A seed of the wrong type used to reach the Go compiler as a build error
@@ -24,7 +22,7 @@ func TestASeedOfAnotherNumberTypeIsACompileErrorWithoutFuzz(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("CompileTestToGo: got %v, want %q", err, tc.want)
 			}
-			if said := dialect.Whisker.Say(err.Error()); !strings.Contains(said, "s_test.wsk:2:") || !strings.Contains(said, "error:") {
+			if said := err.Error(); !strings.Contains(said, "s_test.wsk:2:") || !strings.Contains(said, "error:") {
 				t.Errorf("error %q should carry its position and open with error:", said)
 			}
 			if strings.HasPrefix(tc.src, "fn fuzz") {
@@ -49,8 +47,8 @@ func TestWhiskerSeedErrorsAreInWhiskersVoice(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want %q", err, tc.want)
 			}
-			said := dialect.Whisker.Say(err.Error())
-			if !strings.Contains(said, "s_test.wsk:") || !strings.Contains(said, "error:") || strings.Contains(said, "Hiss!") {
+			said := err.Error()
+			if !strings.Contains(said, "s_test.wsk:") || !strings.Contains(said, "error:") {
 				t.Errorf("said %q, want Whisker's error: with a position", said)
 			}
 		})

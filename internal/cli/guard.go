@@ -42,7 +42,7 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 		switch {
 		case args[i] == "-since":
 			if i+1 >= len(args) {
-				fmt.Fprintln(stderr, say("Hiss! -since needs a revision, nya~"))
+				fmt.Fprintln(stderr, "error: -since needs a revision")
 				return 1
 			}
 			i++
@@ -50,14 +50,14 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 		case strings.HasPrefix(args[i], "-since="):
 			since = strings.TrimPrefix(args[i], "-since=")
 		case strings.HasPrefix(args[i], "-"):
-			sayf(stderr, "Hiss! Unknown flag for guard: %s, nya~\n", args[i])
+			fmt.Fprintf(stderr, "error: Unknown flag for guard: %s\n", args[i])
 			return 1
 		default:
 			patterns = append(patterns, args[i])
 		}
 	}
 	if since == "" {
-		fmt.Fprintln(stderr, say("Hiss! guard needs -since <rev>, the revision to compare with, nya~"))
+		fmt.Fprintln(stderr, "error: guard needs -since <rev>, the revision to compare with")
 		return 1
 	}
 
@@ -65,22 +65,22 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 	if len(patterns) == 0 {
 		top, err := gitOutput(".", "rev-parse", "--show-toplevel")
 		if err != nil {
-			sayf(stderr, "Hiss! guard needs a git repository: %v, nya~\n", err)
+			fmt.Fprintf(stderr, "error: guard needs a git repository: %v\n", err)
 			return 1
 		}
 		top = strings.TrimSpace(top)
 		if _, err = gitOutput(top, "rev-parse", "--verify", "--quiet", since+"^{commit}"); err != nil {
-			sayf(stderr, "Hiss! %s is not a revision of this repository, nya~\n", since)
+			fmt.Fprintf(stderr, "error: %s is not a revision of this repository\n", since)
 			return 1
 		}
 		changed, err := gitOutput(top, "diff", "--name-only", "--no-renames", since)
 		if err != nil {
-			sayf(stderr, "Hiss! git cannot compare with %s: %v, nya~\n", since, err)
+			fmt.Fprintf(stderr, "error: git cannot compare with %s: %v\n", since, err)
 			return 1
 		}
 		fresh, err := gitOutput(top, "ls-files", "--others", "--exclude-standard")
 		if err != nil {
-			sayf(stderr, "Hiss! git cannot list files: %v, nya~\n", err)
+			fmt.Fprintf(stderr, "error: git cannot list files: %v\n", err)
 			return 1
 		}
 		seen := map[string]bool{}
@@ -100,13 +100,13 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if len(files) == 0 {
-			fmt.Fprintln(stderr, say("Hiss! No .wsk files found, nya~"))
+			fmt.Fprintln(stderr, "error: No .wsk files found")
 			return 1
 		}
 		for _, f := range files {
 			dir := filepath.Dir(f)
 			if _, err := gitOutput(dir, "rev-parse", "--verify", "--quiet", since+"^{commit}"); err != nil {
-				sayf(stderr, "Hiss! %s is not a revision of the repository of %s, nya~\n", since, f)
+				fmt.Fprintf(stderr, "error: %s is not a revision of the repository of %s\n", since, f)
 				return 1
 			}
 			targets = append(targets, guardTarget{name: f, dir: dir, spec: "./" + filepath.Base(f), path: f})
@@ -117,7 +117,7 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 	for _, t := range targets {
 		oldSrc, err := gitFileAt(t.dir, since, t.spec)
 		if err != nil {
-			sayf(stderr, "Hiss! cannot read %s at %s: %v, nya~\n", t.name, since, err)
+			fmt.Fprintf(stderr, "error: cannot read %s at %s: %v\n", t.name, since, err)
 			return 1
 		}
 		newSrc := ""
@@ -129,7 +129,7 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 		}
 		oldProg, perrs := whisker.Parse(oldSrc, t.name)
 		if len(perrs) > 0 {
-			sayf(stderr, "Hiss! %s at %s does not parse, nya~\n", t.name, since)
+			fmt.Fprintf(stderr, "error: %s at %s does not parse\n", t.name, since)
 			for _, e := range perrs {
 				fmt.Fprintln(stderr, e)
 			}
@@ -154,10 +154,10 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if status != 0 {
-		sayf(stderr, "Hiss! guard found declarations that were loosened since %s, a person should review them, nya~\n", since)
+		fmt.Fprintf(stderr, "error: guard found declarations that were loosened since %s, a person should review them\n", since)
 		return 1
 	}
-	sayf(stdout, "No declarations loosened since %s, nya~\n", since)
+	fmt.Fprintf(stdout, "No declarations loosened since %s\n", since)
 	return 0
 }
 

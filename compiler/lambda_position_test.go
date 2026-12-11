@@ -4,7 +4,7 @@ import "testing"
 
 // A failure inside a lambda has to be reported at the line that failed, as it
 // is inside a named function. The compiled program handed a boxed result back
-// through meow.Returning, which put the program back at the caller's line
+// through rt.Returning, which put the program back at the caller's line
 // whatever came back — so an Err returned by a lambda, or by any function
 // whose result is boxed, was blamed on the line that called it, and a lambda
 // passed to map was blamed on the whole call (#163). The playground reported

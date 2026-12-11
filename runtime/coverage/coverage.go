@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-
-	"github.com/135yshr/whisker/runtime/meowrt"
 )
 
 // Block represents a single instrumented statement.
@@ -57,7 +55,7 @@ func Report(w io.Writer) {
 	if total > 0 {
 		pct = float64(covered) / float64(total) * 100
 	}
-	fmt.Fprintln(w, meowrt.Say(fmt.Sprintf("coverage: %.1f%% of statements, nya~", pct)))
+	fmt.Fprintf(w, "coverage: %.1f%% of statements\n", pct)
 }
 
 // WriteProfile writes block data in Go-compatible coverage profile format.

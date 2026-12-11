@@ -11,7 +11,6 @@ import (
 
 	"github.com/135yshr/whisker/internal/gotable"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/interpreter"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -43,7 +42,7 @@ func run(args []js.Value) any {
 	if len(parseErrs) > 0 {
 		msgs := make([]string, len(parseErrs))
 		for i, e := range parseErrs {
-			msgs[i] = dialect.Whisker.Say(e.Error())
+			msgs[i] = e.Error()
 		}
 		b, _ := json.Marshal(result{Error: fmt.Sprintf("Parse error:\n%s", strings.Join(msgs, "\n"))})
 		return string(b)
@@ -54,7 +53,7 @@ func run(args []js.Value) any {
 	if len(checkErrs) > 0 {
 		msgs := make([]string, len(checkErrs))
 		for i, e := range checkErrs {
-			msgs[i] = dialect.Whisker.Say(e.Error())
+			msgs[i] = e.Error()
 		}
 		b, _ := json.Marshal(result{Error: fmt.Sprintf("Type error:\n%s", strings.Join(msgs, "\n"))})
 		return string(b)

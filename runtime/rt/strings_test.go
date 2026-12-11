@@ -1,0 +1,157 @@
+package rt_test
+
+import (
+	"testing"
+
+	"github.com/135yshr/whisker/runtime/rt"
+)
+
+func TestContains(t *testing.T) {
+	tests := []struct {
+		name string
+		s    string
+		sub  string
+		want string
+	}{
+		{"present", "hello,world", "world", "true"},
+		{"absent", "hello,world", "dog", "false"},
+		{"empty needle", "hello", "", "true"},
+		{"empty haystack", "", "x", "false"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := rt.Contains(rt.NewString(tt.s), rt.NewString(tt.sub))
+			if got.String() != tt.want {
+				t.Errorf("got %q, want %q", got.String(), tt.want)
+			}
+		})
+	}
+}
+
+func TestIndexOf(t *testing.T) {
+	tests := []struct {
+		name string
+		s    string
+		sub  string
+		want string
+	}{
+		{"found", "hello,world", "world", "6"},
+		{"at start", "hello", "he", "0"},
+		{"absent reports -1", "hello", "dog", "-1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := rt.IndexOf(rt.NewString(tt.s), rt.NewString(tt.sub))
+			if got.String() != tt.want {
+				t.Errorf("got %q, want %q", got.String(), tt.want)
+			}
+		})
+	}
+}
+
+func TestSplit(t *testing.T) {
+	tests := []struct {
+		name string
+		s    string
+		sep  string
+		want string
+	}{
+		{"comma separated", "a,b,c", ",", "[a, b, c]"},
+		{"separator absent", "abc", ",", "[abc]"},
+		{"empty separator splits characters", "abc", "", "[a, b, c]"},
+		{"empty input", "", ",", "[]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := rt.Split(rt.NewString(tt.s), rt.NewString(tt.sep))
+			if got.String() != tt.want {
+				t.Errorf("got %q, want %q", got.String(), tt.want)
+			}
+		})
+	}
+}
+
+// IndexOf and Slice must agree on their unit, so that the offset IndexOf reports
+// can be handed straight to Slice. Byte offsets would break that on
+// multi-byte text.
+func TestIndexOfAgreesWithSlice(t *testing.T) {
+	s := rt.NewString("にゃんこ meow")
+	sub := rt.NewString("meow")
+
+	at := rt.IndexOf(s, sub)
+	if at.String() != "5" {
+		t.Fatalf("expected a character offset of 5, got %s", at.String())
+	}
+	got := rt.Slice(s, at, rt.NewInt(9))
+	if got.String() != "meow" {
+		t.Errorf("got %q, want %q", got.String(), "meow")
+	}
+}
+
+func TestJoinInvertsSplit(t *testing.T) {
+	original := "a,b,c"
+	parts := rt.Split(rt.NewString(original), rt.NewString(","))
+	got := rt.Join(parts, rt.NewString(","))
+	if got.String() != original {
+		t.Errorf("got %q, want %q", got.String(), original)
+	}
+}
+
+func TestJoinRejectsNonStringElements(t *testing.T) {
+	list := rt.NewList(rt.NewString("a"), rt.NewInt(1))
+	if _, ok := defectAsFailure(func() rt.Value { return rt.Join(list, rt.NewString(",")) }).(*rt.Failure); !ok {
+		t.Error("expected a Failure for a non-String element")
+	}
+}
+
+func TestSlice(t *testing.T) {
+	tests := []struct {
+		name       string
+		s          string
+		start, end int64
+		want       string
+	}{
+		{"prefix", "hello,world", 0, 5, "hello"},
+		{"middle", "hello,world", 6, 11, "world"},
+		{"negative start counts from the end", "hello,world", -5, 11, "world"},
+		{"end clamped past the length", "hello", 0, 99, "hello"},
+		{"start clamped before zero", "hello", -99, 2, "he"},
+		{"inverted range is empty", "hello", 4, 2, ""},
+		{"equal bounds are empty", "hello", 2, 2, ""},
+		// Counted in characters, so multi-byte text behaves the way it reads.
+		{"multibyte", "にゃんこ", 1, 3, "ゃん"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := rt.Slice(rt.NewString(tt.s), rt.NewInt(tt.start), rt.NewInt(tt.end))
+			if got.String() != tt.want {
+				t.Errorf("got %q, want %q", got.String(), tt.want)
+			}
+		})
+	}
+}
+
+func TestStringBuiltinsRejectNonStrings(t *testing.T) {
+	num := rt.NewInt(1)
+	str := rt.NewString("a")
+
+	tests := []struct {
+		name string
+		got  func() rt.Value
+	}{
+		{"contains haystack", func() rt.Value { return rt.Contains(num, str) }},
+		{"contains needle", func() rt.Value { return rt.Contains(str, num) }},
+		{"indexOf haystack", func() rt.Value { return rt.IndexOf(num, str) }},
+		{"split value", func() rt.Value { return rt.Split(num, str) }},
+		{"join list", func() rt.Value { return rt.Join(num, str) }},
+		{"slice value", func() rt.Value { return rt.Slice(num, rt.NewInt(0), rt.NewInt(1)) }},
+		{"slice bounds", func() rt.Value { return rt.Slice(str, str, rt.NewInt(1)) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, ok := defectAsFailure(tt.got).(*rt.Failure); !ok {
+				t.Errorf("expected a Failure, got %s", defectAsFailure(tt.got).String())
+			}
+		})
+	}
+}

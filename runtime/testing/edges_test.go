@@ -1,18 +1,18 @@
-package meowtest
+package rttesting
 
 import (
 	"math"
 	"testing"
 
-	"github.com/135yshr/whisker/runtime/meowrt"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // A list meets the element type's edge values too, not only by chance.
 func TestListElementsMeetEdgeValues(t *testing.T) {
 	seen := map[int64]bool{}
 	for _, v := range genN(t, "list", 3, 100) {
-		for _, e := range v.(*meowrt.List).Items {
-			seen[e.(*meowrt.Int).Val] = true
+		for _, e := range v.(*rt.List).Items {
+			seen[e.(*rt.Int).Val] = true
 		}
 	}
 	for _, edge := range []int64{math.MinInt64, math.MaxInt64} {
@@ -28,11 +28,11 @@ func TestListElementsMeetEdgeValues(t *testing.T) {
 func TestEdgeValuesAreNotPairedWithThemselves(t *testing.T) {
 	var first []string
 	runProp("p", []string{"a", "b"}, []string{"int", "int"}, nil,
-		func(args ...meowrt.Value) meowrt.Value {
+		func(args ...rt.Value) rt.Value {
 			if first == nil {
 				first = []string{args[0].String(), args[1].String()}
 			}
-			return meowrt.NewUnit()
+			return rt.NewUnit()
 		}, 1, 1, "")
 	if len(first) != 2 || first[0] == first[1] {
 		t.Errorf("the first case paired %v", first)

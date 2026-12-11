@@ -151,7 +151,7 @@ func TestCheckWithNoFilesRefusesOnce(t *testing.T) {
 func TestCheckAllowEmptyPassesWithNoFiles(t *testing.T) {
 	dir := t.TempDir()
 	out, errs, code := checkIn(t, "-allow-empty", dir+"/...")
-	if code != 0 || !strings.Contains(out, "No .wsk files found; nothing to check") || strings.Contains(out, "nya~") || errs != "" {
+	if code != 0 || !strings.Contains(out, "No .wsk files found; nothing to check") || errs != "" {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
