@@ -110,6 +110,7 @@ func (t *translator) readsGo(f *goreader.Func) {
 		name := fmt.Sprintf("%s (%s)", g.Qualified, g.At)
 		if !contains(t.goReads, name) {
 			t.goReads = append(t.goReads, name)
+			t.goFuncs = append(t.goFuncs, g)
 		}
 	}
 }

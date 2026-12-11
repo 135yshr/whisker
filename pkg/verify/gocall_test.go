@@ -69,6 +69,13 @@ func (g readGo) ReadGo(path, name string) (*goreader.Func, *goreader.Rejection) 
 // goModuleReader writes the Go files into a module and reads it for arch.
 func goModuleReader(t *testing.T, files map[string]string, arch string) *goreader.Reader {
 	t.Helper()
+	_, r := goModuleAt(t, files, arch)
+	return r
+}
+
+// goModuleAt is goModuleReader, and answers the module's directory too.
+func goModuleAt(t *testing.T, files map[string]string, arch string) (string, *goreader.Reader) {
+	t.Helper()
 	root := t.TempDir()
 	files["go.mod"] = "module " + goModule + "\n\ngo 1.27\n"
 	for name, text := range files {
@@ -81,7 +88,7 @@ func goModuleReader(t *testing.T, files map[string]string, arch string) *goreade
 		}
 	}
 	std := importer.ForCompiler(token.NewFileSet(), "source", nil)
-	return goreader.New(goreader.Config{
+	return root, goreader.New(goreader.Config{
 		Module: goModule,
 		GOARCH: arch,
 		Locate: func(importPath string) (goreader.Files, error) {
