@@ -125,6 +125,45 @@ func formatModel(params []Param, model map[string]sexp) string {
 	return strings.Join(parts, ", ")
 }
 
+// modelArgs writes a counterexample's parameters as the arguments of a call,
+// one Whisker expression each: a tuple put back together, and an unsigned
+// 64-bit number written as a UInt.
+func modelArgs(params []Param, model map[string]sexp) []string {
+	var args []string
+	for i := 0; i < len(params); {
+		p := params[i]
+		if p.Path == nil {
+			args = append(args, literal(valueOf(model, p), p))
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(params) && params[j].Name == p.Name && params[j].Path != nil {
+			j++
+		}
+		args = append(args, tuple(params[i:j], 0, model))
+		i = j
+	}
+	return args
+}
+
+// literal is decode, with a UInt written with its suffix, in a list too.
+func literal(v sexp, p Param) string {
+	switch {
+	case p.Data == nil && p.Dict == nil && p.Fields == nil && p.Elem == nil && p.Bits == 64 && !p.Signed && !p.Float:
+		return decode(v, p) + "u"
+	case p.Elem != nil && p.Data == nil && p.Dict == nil:
+		var items []string
+		v = unwrapAs(v)
+		for !v.isAtom() && len(v.list) == 3 && strings.HasPrefix(v.list[0].atom, "cons_") {
+			items = append(items, literal(v.list[1], *p.Elem))
+			v = unwrapAs(v.list[2])
+		}
+		return "[" + strings.Join(items, ", ") + "]"
+	}
+	return decode(v, p)
+}
+
 // valueOf is the value the model gives a parameter. z3 leaves out a value that
 // does not matter: any will do.
 func valueOf(model map[string]sexp, p Param) sexp {
