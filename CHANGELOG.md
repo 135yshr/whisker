@@ -1,3 +1,8 @@
+# [v0.89.0](https://github.com/135yshr/whisker/compare/v0.88.13...v0.89.0) (2026-12-11)
+
+## ✨ New Features
+- [`2fee255`](https://github.com/135yshr/whisker/commit/2fee255)  既存の Go モジュールの中の .wsk から、そのモジュールのパッケージを import go できるようにする (#145) (Issues: [`#145`](https://github.com/135yshr/whisker/issues/145) [`#144`](https://github.com/135yshr/whisker/issues/144))
+
 # [v0.88.13](https://github.com/135yshr/whisker/compare/v0.88.12...v0.88.13) (2026-12-11)
 
 # [v0.88.12](https://github.com/135yshr/whisker/compare/v0.88.11...v0.88.12) (2026-12-11)
