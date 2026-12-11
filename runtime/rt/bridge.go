@@ -522,7 +522,7 @@ func worthKeeping(rv reflect.Value, v Value) bool {
 	if rv.Type().Implements(valueType) {
 		return false
 	}
-	if _, isBasket := v.(*Map); isBasket {
+	if _, isDict := v.(*Map); isDict {
 		return true
 	}
 	// A pointer to a plain number or text is read through, and the pointer is

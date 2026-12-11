@@ -74,28 +74,28 @@ func SayPanic(r any) string {
 // "Hiss! Division by zero, nya~" can become "error: Division by zero". A table
 // with neither word, meow's included, leaves msg as it is.
 func Revoice(msg string, table map[string]string) string {
-	hiss, okH := table["Hiss!"]
-	okH = okH && hiss != "Hiss!"
-	nya, okN := table["nya~"]
-	okN = okN && nya != "nya~"
-	if !okH && !okN {
+	opening, hasOpening := table["Hiss!"]
+	hasOpening = hasOpening && opening != "Hiss!"
+	closing, hasClosing := table["nya~"]
+	hasClosing = hasClosing && closing != "nya~"
+	if !hasOpening && !hasClosing {
 		return msg
 	}
 	lines := strings.Split(msg, "\n")
 	for i, line := range lines {
-		if okH {
-			line = revoiceHiss(line, hiss)
+		if hasOpening {
+			line = revoiceOpening(line, opening)
 		}
-		if okN {
-			line = revoiceNya(line, nya)
+		if hasClosing {
+			line = revoiceClosing(line, closing)
 		}
 		lines[i] = line
 	}
 	return strings.Join(lines, "\n")
 }
 
-// revoiceHiss puts w in place of the line's opening "Hiss!".
-func revoiceHiss(line, w string) string {
+// revoiceOpening puts w in place of the line's opening "Hiss!".
+func revoiceOpening(line, w string) string {
 	for from := 0; ; {
 		i := strings.Index(line[from:], "Hiss!")
 		if i < 0 {
@@ -113,8 +113,8 @@ func revoiceHiss(line, w string) string {
 	}
 }
 
-// revoiceNya puts w in place of the line's closing "nya~".
-func revoiceNya(line, w string) string {
+// revoiceClosing puts w in place of the line's closing "nya~".
+func revoiceClosing(line, w string) string {
 	for from := 0; ; {
 		i := strings.Index(line[from:], "nya~")
 		if i < 0 {

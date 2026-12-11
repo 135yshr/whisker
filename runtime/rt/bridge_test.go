@@ -938,8 +938,8 @@ func TestAMemberReadRatherThanCalledIsAFunction(t *testing.T) {
 		}
 		// And it is the method, waiting for its arguments.
 		out := okOf(t, fn.Call(rt.NewMap(map[string]rt.Value{"name": rt.NewString("nyan")})))
-		m, isBasket := out.(*rt.Map)
-		if !isBasket {
+		m, isDict := out.(*rt.Map)
+		if !isDict {
 			t.Fatalf("calling it gave %s (%s), want a basket", out.String(), out.Type())
 		}
 		if m.Items["arn"].String() != "arn:nyan" {
