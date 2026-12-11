@@ -83,6 +83,8 @@ var Whisker = &Dialect{
 		"mystery": "Dynamic",
 		// The type of a decoder.
 		"palate": "Decoder",
+		// How a function is named in a message: effect fn.
+		"meow": "fn",
 	},
 	tokenNames: map[token.TokenType]string{
 		token.LET:      "let",
