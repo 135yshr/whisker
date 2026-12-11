@@ -113,13 +113,44 @@ func TestIntWidthFollowsTheTarget(t *testing.T) {
 	}
 }
 
-func TestAnUnknownTargetRefusesWhatDependsOnTheWidthOfInt(t *testing.T) {
-	r := newReaderArch(t, map[string]string{"lib/lib.go": "package lib\n\nfunc F(a int) int { return a }\n\nfunc G(a int64) int64 { return a }\n"}, "nosuch")
-	if _, rej := r.Read(libPath, "F"); rej == nil || !strings.Contains(rej.Error(), "the width of int is not known") {
+// With a target that is not known, go/types would fold constants with another
+// one's sizes, so nothing is read.
+func TestAnUnknownTargetRefusesEveryFunction(t *testing.T) {
+	r := newReaderArch(t, map[string]string{"lib/lib.go": "package lib\n\nfunc G(a int64) int64 { return a + int64(^uint(0)>>63) }\n\nfunc H(a int64) int64 { return a }\n"}, "nosuch")
+	for _, name := range []string{"G", "H"} {
+		if _, rej := r.Read(libPath, name); rej == nil || !strings.Contains(rej.Error(), "the target architecture is not known") {
+			t.Errorf("%s: got %v", name, rej)
+		}
+	}
+}
+
+// A dot import refuses the functions of the package that has it, and no other:
+// a package that only imports it can still use its constants.
+func TestADotImportDoesNotPoisonAPackageThatImportsIt(t *testing.T) {
+	r := newReader(t, map[string]string{
+		"b/b.go":     "package b\n\nimport . \"math/bits\"\n\nconst K = 7\n\nfunc N(a uint) int { return Len(a) }\n",
+		"lib/lib.go": "package lib\n\nimport \"example.com/m/b\"\n\nfunc F(a int) int { return a + b.K }\n",
+	})
+	if _, rej := r.Read(libPath, "F"); rej != nil {
+		t.Errorf("lib.F uses only a constant: %v", rej)
+	}
+	_, rej := r.Read(module+"/b", "N")
+	if rej == nil || !strings.HasPrefix(rej.Error(), "b/b.go:3: a dot import is not read") {
 		t.Errorf("got %v", rej)
 	}
-	if _, rej := r.Read(libPath, "G"); rej != nil {
-		t.Errorf("int64 does not depend on the target: %v", rej)
+}
+
+func TestAParseErrorUnderALineDirectiveKeepsTheRealFile(t *testing.T) {
+	_, rej := lib(t, "//line fake.go:100\nfunc F( {").Read(libPath, "F")
+	if rej == nil || !strings.Contains(rej.Error(), "lib/lib.go") || strings.Contains(rej.Error(), "fake.go") {
+		t.Errorf("got %v", rej)
+	}
+}
+
+func TestPanicWithAConstantOfAnAliasOfABasicTypeIsRead(t *testing.T) {
+	src := "type A = int\n\nconst C A = 1\n\nfunc F(a int) int { if a < 0 { panic(C) }; return a }"
+	if _, rej := lib(t, src).Read(libPath, "F"); rej != nil {
+		t.Error(rej)
 	}
 }
 

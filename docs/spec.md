@@ -2313,8 +2313,8 @@ structs, methods, pointers, slices, maps, functions that return an `error`,
 recursion, floating point, goroutines, channels, `select`, `defer` and
 `recover`, function values and closures, a type `switch`, `fallthrough`,
 `goto` and labels, calls through an interface, generics, package variables
-(a package with a dot import, `import . "path"`, is not read at all, since it
-would make a package variable look like a local), and a call of anything outside
+(a function of a package with a dot import, `import . "path"`, is not read,
+since it would make a package variable look like a local), and a call of anything outside
 the module, the standard library included.
 
 When a pure `fn` calls a Go function that is not read, the error names the Go
@@ -2330,7 +2330,8 @@ Whisker that calls it from a pure `fn` fail to compile, with that message.
 
 Go's meaning is kept for what is read: `int` and `uint` are as wide as the
 build's `GOARCH` says (64 bits on amd64 and arm64, 32 on 386 and arm; a
-function that uses them is not read when the architecture is not known), and
+no function is read when the architecture is not known, since Go would
+fold constants with another one's sizes), and
 arithmetic wraps at the width of the type, so `MinInt64 / -1` is `MinInt64`; dividing by zero, a negative shift count
 and reaching a `panic` are the faults. A function that is read is not proved by
 `whisker verify` yet: a pure `fn` that calls one is reported as skipped, with

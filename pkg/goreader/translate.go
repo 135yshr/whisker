@@ -37,12 +37,16 @@ func (t *fn) reject(pos token.Pos, format string, args ...any) {
 func (r *Reader) readFunc(importPath, name, key string) (res result) {
 	p := r.pkg(importPath)
 	qualified := path.Base(importPath) + "." + name
+	// go/types folds constants with the sizes of some target: with none known,
+	// a constant such as ^uint(0)>>63 would be another target's.
+	if r.sizes == nil {
+		return result{rej: &Rejection{At: Pos{File: importPath}, Reason: "the target architecture is not known", Via: []string{qualified}}}
+	}
 	if p.err != nil {
-		reason := "the package cannot be read: " + p.err.Error()
-		if r, ok := p.err.(refusal); ok {
-			reason = string(r)
-		}
-		return result{rej: &Rejection{At: p.at, Reason: reason, Via: []string{qualified}}}
+		return result{rej: &Rejection{At: p.at, Reason: "the package cannot be read: " + p.err.Error(), Via: []string{qualified}}}
+	}
+	if p.dot != nil {
+		return result{rej: &Rejection{At: *p.dot, Reason: "a dot import is not read", Via: []string{qualified}}}
 	}
 	decl := p.decls[name]
 	if decl == nil {
@@ -420,7 +424,7 @@ func (t *fn) exprStmt(s *ast.ExprStmt) Stmt {
 				}
 				// Printing a panic calls Error or String of a named type,
 				// which is code of the user's that is not read.
-				if _, basic := tv.Type.(*types.Basic); !basic {
+				if _, basic := types.Unalias(tv.Type).(*types.Basic); !basic {
 					t.reject(call.Pos(), "panic with a value of a named type is not read")
 				}
 				msg := tv.Value.ExactString()

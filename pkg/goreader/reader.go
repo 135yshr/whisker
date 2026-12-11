@@ -110,6 +110,9 @@ type pkgData struct {
 	// err is why the package could not be read at all, and at where.
 	err error
 	at  Pos
+	// dot is where a file of the package has a dot import, which refuses the
+	// package's own functions; a package that only imports it is not touched.
+	dot *Pos
 }
 
 // Import makes Reader an importer for go/types: a package of the module is
@@ -158,7 +161,12 @@ func (r *Reader) load(importPath string, p *pkgData) error {
 		f, err := parser.ParseFile(r.fs, file, nil, parser.SkipObjectResolution)
 		if err != nil {
 			if list, ok := err.(scanner.ErrorList); ok && len(list) > 0 {
-				p.at = Pos{File: r.shown[list[0].Pos.Filename], Line: list[0].Pos.Line}
+				// Under a //line directive the position names another file:
+				// the real one is the file being parsed, with no line.
+				p.at = Pos{File: r.shown[file]}
+				if shown, ok := r.shown[list[0].Pos.Filename]; ok {
+					p.at = Pos{File: shown, Line: list[0].Pos.Line}
+				}
 				return errors.New(list[0].Msg)
 			}
 			p.at = Pos{File: r.shown[file]}
@@ -167,9 +175,9 @@ func (r *Reader) load(importPath string, p *pkgData) error {
 		for _, imp := range f.Imports {
 			// A dot import makes the names of a package appear as if they were
 			// this one's, so a package variable would look like a local.
-			if imp.Name != nil && imp.Name.Name == "." {
-				p.at = r.display(imp.Pos())
-				return refusal("a dot import is not read")
+			if imp.Name != nil && imp.Name.Name == "." && p.dot == nil {
+				at := r.display(imp.Pos())
+				p.dot = &at
 			}
 		}
 		parsed = append(parsed, f)
@@ -233,9 +241,3 @@ func (r *Reader) read(importPath, name string) result {
 	r.funcs[key] = res
 	return res
 }
-
-// refusal is a package that is read but not accepted, as against one that
-// cannot be read.
-type refusal string
-
-func (r refusal) Error() string { return string(r) }
