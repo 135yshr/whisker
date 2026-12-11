@@ -236,7 +236,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 // The arguments are what os.args holds, so `whisker run prog.wsk --verbose` and
 // running the built binary the same way agree. The program's exit status comes
 // back as an *exec.ExitError, which the caller reports as its own — a program
-// that scrams with 3 is no use if the tool that ran it answers 1.
+// that exits with 3 is no use if the tool that ran it answers 1.
 func (c *Compiler) Run(srcPath string, args ...string) error {
 	tmpBin, err := os.CreateTemp("", "whisker-run-*")
 	if err != nil {

@@ -134,7 +134,7 @@ func TestSortRefusesWhatItCannotOrder(t *testing.T) {
 		in   Value
 	}{
 		{"numbers and strings", NewList(NewInt(1), NewString("a"))},
-		{"baskets", NewList(NewMap(map[string]Value{}), NewMap(map[string]Value{}))},
+		{"dicts", NewList(NewMap(map[string]Value{}), NewMap(map[string]Value{}))},
 		// Refused with nothing to compare it to as well, so that a program
 		// reading variable-length data does not start failing only once a
 		// second element turns up.

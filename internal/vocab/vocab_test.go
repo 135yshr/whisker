@@ -16,15 +16,49 @@ import (
 // keywords, the builtin names and the type names it used. Each one now has a
 // Whisker word (peek is match, basket is Dict, hairball is false) and a
 // program, a message or a comment has no reason to say the old one.
-var meowWords = regexp.MustCompile(`(?i)\b(` + strings.Join([]string{
+var legacyWords = []string{
 	"meow", "meowrt", "nyan", "nya", "bring", "sniff", "scratch", "paw", "lick", "picky",
 	"peek", "hiss", "nab", "flaunt", "catnap", "yarn", "hairball", "kitty", "breed",
 	"collar", "groom", "slink", "furball", "litter", "basket", "trill", "pounce", "beg",
 	"vow", "prey", "catwalk", "zoomies", "chew_int", "chew_float", "sheathe",
 	"unsheathe", "shred", "fluff", "scram", "whiff", "snag", "stalk", "knead", "prowl",
 	"nibble", "scent", "tangle", "sift", "haul", "sniffed", "yowl", "hunt", "landing",
-	"tumbled", "landed", "missed", "mystery", "palate", "purr",
-}, "|") + `)\b|\b(taste|chew)_`)
+	"tumbled", "landed", "missed", "mystery", "palate", "purr", "clip",
+}
+
+// meowWords finds a word on its own, in the plural too: baskets, scrams.
+var meowWords = regexp.MustCompile(`(?i)\b(` + strings.Join(legacyWords, "|") + `)(s|es)?\b|\b(taste|chew)_`)
+
+// A name written in camelCase or snake_case holds words that \b does not see:
+// builtinNya, TestReplacesAReturnedPeek, PeekValue, foo_peek. identifiers
+// finds the names and parts splits one into its words, each checked alone, so
+// that an allowed word does not hide the one after it.
+var (
+	identifiers = regexp.MustCompile(`[A-Za-z][A-Za-z0-9_]*`)
+	parts       = regexp.MustCompile(`[A-Z]?[a-z0-9]+`)
+	legacyPart  = regexp.MustCompile(`(?i)^(` + strings.Join(legacyWords, "|") + `)(s|es)?$`)
+)
+
+// embedded are the legacy words a name holds when it is made of more than one
+// word. A name that is one word is already read by meowWords.
+func embedded(line string) []string {
+	var out []string
+	for _, id := range identifiers.FindAllString(line, -1) {
+		var ps []string
+		for _, chunk := range strings.Split(id, "_") {
+			ps = append(ps, parts.FindAllString(chunk, -1)...)
+		}
+		if len(ps) < 2 {
+			continue
+		}
+		for _, w := range ps {
+			if legacyPart.MatchString(w) {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
+}
 
 // allowedFiles may say any of the words, for the reason each one gives.
 var allowedFiles = map[string]string{
@@ -64,8 +98,12 @@ var allowedWords = []struct{ dir, word, why string }{
 	{"pkg/whisker/", "peek", "looks at the next token"},
 	{"runtime/rt/", "landed", "a write landed on a copy"},
 	{"docs/functional-redesign.md", "missed", "a missed case"},
+	{"docs/functional-redesign.md", "slink", "SlinkStmt, the AST node of a loop that was removed"},
+	{"pkg/dialect/dialect_test.go", "catwalk", "tests the retired catwalk_ prefix"},
 	{"static/js/", "bring", "bring it into view"},
 	{".claude/", "scratch", "a scratch file"},
+	{"docs/spec.md", "bring", "brings in a Go package"},
+	{"static/css/", "clip", "background-clip"},
 	{"runtime/rt/bridge.go", "hairball", "explains why the string is not read as true"},
 }
 
@@ -97,7 +135,7 @@ func allowed(rel, word string) bool {
 		}
 	}
 	for _, a := range allowedWords {
-		if strings.EqualFold(a.word, word) && (rel == a.dir || strings.HasPrefix(rel, a.dir)) {
+		if strings.HasPrefix(strings.ToLower(word), a.word) && (rel == a.dir || strings.HasPrefix(rel, a.dir)) {
 			return true
 		}
 	}
@@ -127,7 +165,8 @@ func TestNoMeowWordRemains(t *testing.T) {
 			continue
 		}
 		for i, line := range strings.Split(string(data), "\n") {
-			for _, w := range meowWords.FindAllString(line, -1) {
+			words := append(meowWords.FindAllString(line, -1), embedded(line)...)
+			for _, w := range words {
 				if !allowed(rel, w) {
 					t.Errorf("%s:%d: %q is a word of the language Whisker was forked from; say its Whisker word", rel, i+1, w)
 				}

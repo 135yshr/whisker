@@ -323,7 +323,7 @@ print(a + b)
 	}
 }
 
-func TestClipFluffVoice(t *testing.T) {
+func TestConversions(t *testing.T) {
 	got := run(t, `
 print(truncate(3.14))
 print(toFloat(42))
