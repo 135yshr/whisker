@@ -61,7 +61,7 @@ func (g *Generator) addPropFunc(fn *ast.FuncStmt) error {
 	// precondition would turn some of them into failures and a postcondition
 	// would be checked by nothing. Say so, rather than ignore the clauses.
 	if hasContract(fn) {
-		return fmt.Errorf("error: property function %s cannot carry a contract (beg / vow, requires / ensures): state what it checks with judge", fn.Name)
+		return fmt.Errorf("error: property function %s cannot carry a contract (requires / ensures): state what it checks with assert", fn.Name)
 	}
 	pf := propFunc{name: fn.Name}
 	for _, p := range fn.Params {

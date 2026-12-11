@@ -27,7 +27,7 @@ func sortedKeys(m *Map) []string {
 func Keys(v Value) Value {
 	m, ok := v.(*Map)
 	if !ok {
-		return Defect("error: %s requires a Basket, got %s", "keys", v.Type())
+		return Defect("error: %s requires a Dict, got %s", "keys", v.Type())
 	}
 	keys := sortedKeys(m)
 	out := make([]Value, len(keys))
