@@ -118,3 +118,68 @@ func TestNamedBasicGoTypeTakesAndGivesItsRepr(t *testing.T) {
 		t.Errorf("a string is not a Duration: %q", messages(errs))
 	}
 }
+
+// A package that was read and lacks the member a program calls or reads is an
+// error of the checker, so a gate that does not build (check, verify) says so.
+func TestGoPackageMemberTheReadPackageLacksIsRefused(t *testing.T) {
+	for name, src := range map[string]string{
+		"call": "import go \"net/url\"\nx := url.nosuch(\"a\")\n",
+		"read": "import go \"net/url\"\nx := url.nosuch\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			prog, perrs := whisker.Parse(src, "t.wsk")
+			if len(perrs) > 0 {
+				t.Fatal(perrs)
+			}
+			_, errs := checker.New(checker.WithGoPackages(urlGo), checker.WithGoMemberErrors()).Check(prog)
+			if len(errs) != 1 || !strings.Contains(errs[0].Error(), `Go package "net/url" has no member for url.nosuch`) {
+				t.Errorf("got %v", messages(errs))
+			}
+		})
+	}
+}
+
+// A package that could not be read leaves the member undetermined, as before,
+// unless the caller asked for member errors: then it is an error that carries
+// the reason, since a gate that goes on without the package passes what it
+// could not look at.
+func TestGoPackageMemberOfAnUnreadablePackage(t *testing.T) {
+	src := "import go \"net/url\"\nx := url.nosuch(\"a\")\n"
+	prog, perrs := whisker.Parse(src, "t.wsk")
+	if len(perrs) > 0 {
+		t.Fatal(perrs)
+	}
+	if _, errs := checker.New(checker.WithGoPackages(&noGoPackages{})).Check(prog); len(errs) > 0 {
+		t.Fatalf("without the option: %v", messages(errs))
+	}
+	_, errs := checker.New(checker.WithGoPackages(&noGoPackages{}), checker.WithGoMemberErrors()).Check(prog)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "could not be read") {
+		t.Fatalf("with the option: %v", messages(errs))
+	}
+}
+
+// [F6] A Go type named from a package that could not be read is an error too
+// for a caller that asked for member errors, and is left to the build
+// otherwise.
+func TestGoTypeOfAnUnreadablePackage(t *testing.T) {
+	src := "import go \"net/url\"\n\nfn f(u url.URL) Int {\n  1\n}\n"
+	prog, perrs := whisker.Parse(src, "t.wsk")
+	if len(perrs) > 0 {
+		t.Fatal(perrs)
+	}
+	if _, errs := checker.New(checker.WithGoPackages(&noGoPackages{})).Check(prog); len(errs) > 0 {
+		t.Fatalf("without the option: %v", messages(errs))
+	}
+	_, errs := checker.New(checker.WithGoPackages(&noGoPackages{}), checker.WithGoMemberErrors()).Check(prog)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "could not be read") || !strings.Contains(errs[0].Error(), "url.URL") {
+		t.Fatalf("with the option: %v", messages(errs))
+	}
+}
+
+// Without the option the member stays undetermined, as the build has the last
+// word on it.
+func TestGoPackageMemberTheReadPackageLacksIsLeftToTheBuildByDefault(t *testing.T) {
+	if _, errs := goCheck(t, "import go \"net/url\"\nx := url.nosuch(\"a\")\n", urlGo); len(errs) > 0 {
+		t.Fatal(messages(errs))
+	}
+}

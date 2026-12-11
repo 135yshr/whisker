@@ -161,6 +161,8 @@ type Checker struct {
 	// nil when the checker was given none, in which case whatever comes from Go
 	// is dynamic.
 	goPackages types.GoPackages
+	// goMemberErrors is set by WithGoMemberErrors.
+	goMemberErrors bool
 	// goMembers remembers what goPackages answered, by path and name written.
 	goMembers map[string]goMemberResult
 	// typeCalls are the members a Whisker program wrote with a capital as the
@@ -245,6 +247,14 @@ func WithTestFile() Option {
 // that does either has to be declared as having effects. See effects.go.
 func WithStrict() Option {
 	return func(c *Checker) { c.strict = true }
+}
+
+// WithGoMemberErrors makes a member of a Go package that was read and does not
+// have it an error. Left off, such a member is left undetermined, since the
+// generator that builds the program says it: a caller that does not build
+// (check, verify) asks for it here.
+func WithGoMemberErrors() Option {
+	return func(c *Checker) { c.goMemberErrors = true }
 }
 
 // GoPackages answers the Go packages the checker was given, or nil.
@@ -1027,7 +1037,8 @@ func (c *Checker) resolveTypeExpr(te ast.TypeExpr) types.Type {
 // resolveGoType reads a type written as pkg.Type: a type a Go package
 // declares. The package must be one imported with `import go`. With no Go
 // packages to ask, or one that could not be read, the type is not known and
-// stays the any type; the build then reports what is wrong.
+// stays the any type; the build then reports what is wrong. A package that
+// could not be read is an error at once when member errors are asked for.
 func (c *Checker) resolveGoType(t *ast.NamedType) types.Type {
 	written := t.Pkg + "." + t.Name
 	if strings.Contains(t.Pkg, ".") {
@@ -1048,6 +1059,17 @@ func (c *Checker) resolveGoType(t *ast.NamedType) types.Type {
 	m, err := c.goPackages.Member(path, t.Name)
 	if err != nil {
 		var me *types.GoMemberError
+		// A caller that asks for member errors is a gate, and does not pass a
+		// type it could not look at (see goMemberMissing).
+		if c.goMemberErrors && errors.Is(err, types.ErrGoUnavailable) {
+			why := strings.TrimPrefix(strings.TrimPrefix(err.Error(), types.ErrGoUnavailable.Error()), ": ")
+			msg := "Go package %q could not be read, so the type %s cannot be checked"
+			if why != "" {
+				msg += ": " + strings.ReplaceAll(why, "%", "%%")
+			}
+			c.addError(t.Token.Pos, msg, path, written)
+			return types.AnyType{}
+		}
 		if errors.As(err, &me) {
 			if len(me.Candidates) > 0 {
 				c.addError(t.Token.Pos, "%s", me)

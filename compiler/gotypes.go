@@ -8,6 +8,7 @@ import (
 	gotypes "go/types"
 	"io"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/135yshr/whisker/pkg/gopkg"
@@ -91,6 +92,28 @@ func untypedUIntConst(c *gotypes.Const) bool {
 	}
 	_, exact := constant.Uint64Val(v)
 	return exact
+}
+
+// readAll reads the names and the types of each package in paths now, rather
+// than when a member is asked for, and answers the first that cannot be read.
+// The types are read from the export data go list compiles, so a package that
+// does not compile is an error here even when the program uses none of its
+// members.
+func (g *goPackages) readAll(paths []string) error {
+	for _, path := range paths {
+		if _, err := g.src.Package(path); err != nil {
+			return fmt.Errorf("error: Go package %q could not be read: %w", path, err)
+		}
+		if _, err := g.types(path); err != nil {
+			// The loader names the package too; it is named once here.
+			why := strings.TrimSpace(strings.TrimPrefix(err.Error(), "cannot read the types of "+path+":"))
+			if why == "" {
+				return fmt.Errorf("error: Go package %q could not be read", path)
+			}
+			return fmt.Errorf("error: Go package %q could not be read: %s", path, why)
+		}
+	}
+	return nil
 }
 
 // types reads the package's types once, failures included.

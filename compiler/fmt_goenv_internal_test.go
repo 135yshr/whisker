@@ -7,8 +7,8 @@ import (
 )
 
 // [1] The Go commands `whisker fmt` runs stay off the network: no module is
-// fetched, no toolchain is downloaded, and go.mod is settled from the module
-// cache. A GOFLAGS the user already set is kept, with -mod=mod added to it.
+// fetched, no checksum is looked up, no toolchain is downloaded, and go.mod
+// is settled from the module cache. A GOFLAGS the user already set is kept, with -mod=mod added to it.
 func TestFmtGoEnvStaysOffTheNetwork(t *testing.T) {
 	tests := []struct {
 		name string
@@ -16,11 +16,11 @@ func TestFmtGoEnvStaysOffTheNetwork(t *testing.T) {
 		want []string
 	}{
 		{"none set", []string{"PATH=/bin"},
-			[]string{"PATH=/bin", "GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=-mod=mod"}},
+			[]string{"PATH=/bin", "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOFLAGS=-mod=mod"}},
 		{"keeps the user's GOFLAGS", []string{"GOFLAGS=-modcacherw -count=1"},
-			[]string{"GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=-modcacherw -count=1 -mod=mod"}},
-		{"overrides the user's proxy and toolchain", []string{"GOPROXY=https://p.example", "GOTOOLCHAIN=auto"},
-			[]string{"GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=-mod=mod"}},
+			[]string{"GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOFLAGS=-modcacherw -count=1 -mod=mod"}},
+		{"overrides the user's proxy, checksum database and toolchain", []string{"GOPROXY=https://p.example", "GOSUMDB=sum.golang.org", "GOTOOLCHAIN=auto"},
+			[]string{"GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOFLAGS=-mod=mod"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

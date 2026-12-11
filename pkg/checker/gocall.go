@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 
@@ -25,20 +26,57 @@ func (c *Checker) goMember(m *ast.MemberExpr) (types.GoMember, bool) {
 	}
 	path := c.info.ImportNames[id.Name]
 	key := path + "\x00" + m.Member
-	if r, seen := c.goMembers[key]; seen {
-		return r.member, r.ok
+	r, seen := c.goMembers[key]
+	if !seen {
+		member, err := c.goPackages.Member(path, m.Member)
+		r = goMemberResult{member, err == nil, err}
+		if c.goMembers == nil {
+			c.goMembers = make(map[string]goMemberResult)
+		}
+		c.goMembers[key] = r
 	}
-	member, err := c.goPackages.Member(path, m.Member)
-	if c.goMembers == nil {
-		c.goMembers = make(map[string]goMemberResult)
-	}
-	c.goMembers[key] = goMemberResult{member, err == nil}
-	return member, err == nil
+	c.goMemberMissing(id.Name, m, r.err)
+	return r.member, r.ok
 }
 
 type goMemberResult struct {
 	member types.GoMember
 	ok     bool
+	err    error
+}
+
+// goMemberMissing refuses a member the package was read and does not have: a
+// call of it could not be built. It is only done when WithGoMemberErrors asked
+// for it, by a caller that does not generate code, which is where the missing
+// name would be told otherwise. A package that could not be read leaves it
+// undetermined, and the build reports why. The same mistake written twice at
+// one place is told once.
+func (c *Checker) goMemberMissing(pkg string, m *ast.MemberExpr, err error) {
+	if !c.goMemberErrors || err == nil {
+		return
+	}
+	// A package that could not be read is an error too: a caller that asks for
+	// member errors is a gate, and does not pass what it could not look at.
+	if errors.Is(err, types.ErrGoUnavailable) {
+		why := strings.TrimPrefix(err.Error(), types.ErrGoUnavailable.Error())
+		why = strings.TrimPrefix(why, ": ")
+		msg := "Go package %q could not be read, so %s.%s cannot be checked"
+		if why != "" {
+			msg += ": " + strings.ReplaceAll(why, "%", "%%")
+		}
+		c.addError(m.Token.Pos, msg, c.info.ImportNames[pkg], pkg, m.Member)
+		return
+	}
+	var miss *types.GoMemberError
+	if !errors.As(err, &miss) {
+		return
+	}
+	if len(miss.Candidates) > 0 {
+		c.addError(m.Token.Pos, "Go package %q has several names for %s.%s (%s); write the one you mean as Go spells it",
+			miss.Path, pkg, m.Member, strings.Join(miss.Candidates, ", "))
+		return
+	}
+	c.addError(m.Token.Pos, "Go package %q has no member for %s.%s", miss.Path, pkg, m.Member)
 }
 
 // goFuncOf is the signature of the Go function a call names, and what to call

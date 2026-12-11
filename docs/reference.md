@@ -542,8 +542,8 @@ type Go gives it. A Go `uint`, `uint64` or `uintptr` is a `UInt` (a parameter ta
 it. See [Go packages](spec.md#importing-a-go-package).
 
 In a file with `import go`, `whisker fmt` calls the Go toolchain to read those
-types. It does not go out to the network: it fetches no module and downloads no
-toolchain, so the types of a module that is not in the Go module cache are not
+types. It does not go out to the network: it fetches no module, looks up no
+checksum and downloads no toolchain, so the types of a module that is not in the Go module cache are not
 read, and `parsed["host"]` is then left as written instead of becoming
 `parsed.host` (build the program once and the module is in the cache). The
 toolchain's own messages are not shown. `whisker fmt -w` writes the result to a
@@ -633,7 +633,7 @@ fn exampleHello() {
 | `whisker test [files...]` | Run `_test.wsk` files |
 | `whisker fmt [-w] <files...>` | Format source |
 | `whisker lint [files/patterns...]` | Static analysis |
-| `whisker verify [-strict] [-timeout d] [files/patterns...]` | Prove the contracts of pure functions with z3 |
+| `whisker verify [-strict] [-timeout d] [files/patterns...]` | Prove the contracts of pure functions with z3. A file with `import go` also needs the Go toolchain: its Go packages are read, and the command fails when they cannot be. It fetches and compiles those packages as a build does |
 | `whisker guard -since <rev> [files/patterns...]` | Report declarations loosened since a git revision |
 | `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files/patterns...]` | Run `verify -strict`, and `guard` with `-since`: the CI gate. `-allow-empty` passes when there are no files |
 | `whisker export lean <file> [-o out.lean]` | Write pure functions and their contracts as Lean 4 |

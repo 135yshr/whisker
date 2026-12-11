@@ -49,6 +49,9 @@ type Compiler struct {
 	// list) out with no network, no toolchain download and no word on the
 	// screen. It is for `whisker fmt`; builds leave it off.
 	offline bool
+	// goStderr, when set, takes what the Go commands write to the error stream,
+	// so that the caller can say it as part of an error (see GoPackages).
+	goStderr *bytes.Buffer
 	// onCheck, when set, is told of each checker the compiler makes, so that a
 	// test can see what the checker was given.
 	onCheck func(*checker.Checker)
@@ -193,7 +196,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 
 	// The directory comes first: the names a Go package exports are read from
 	// it while the Go is being made.
-	site, err := newBuildSite("whisker-build-*")
+	site, err := newBuildSite("whisker-build-*", srcPath)
 	if err != nil {
 		return err
 	}
@@ -225,7 +228,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 		fmt.Fprint(os.Stderr, explainBuildErrors(buildOut.String(), goCode, string(source), filepath.Base(srcPath)))
 	}
 	if err != nil {
-		return fmt.Errorf("error: go build failed: %w", err)
+		return site.withGoWorkNote(fmt.Errorf("error: go build failed: %w", err))
 	}
 
 	return nil
@@ -362,7 +365,7 @@ func (c *Compiler) BuildTest(srcPath, outputPath string) error {
 		}
 	}
 
-	site, err := newBuildSite("whisker-test-build-*")
+	site, err := newBuildSite("whisker-test-build-*", srcPath)
 	if err != nil {
 		return err
 	}
@@ -388,7 +391,7 @@ func (c *Compiler) BuildTest(srcPath, outputPath string) error {
 	cmd := c.goCommand(tmpDir, "build", "-o", absOutput, ".")
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("error: go build failed: %w", err)
+		return site.withGoWorkNote(fmt.Errorf("error: go build failed: %w", err))
 	}
 
 	return nil
@@ -439,7 +442,7 @@ func (c *Compiler) RunFuzz(srcPath, fuzzTime string) error {
 		return &ReadError{Path: srcPath, Err: err}
 	}
 
-	site, err := newBuildSite("whisker-fuzz-*")
+	site, err := newBuildSite("whisker-fuzz-*", srcPath)
 	if err != nil {
 		return err
 	}
@@ -475,7 +478,7 @@ func (c *Compiler) RunFuzz(srcPath, fuzzTime string) error {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("error: fuzz %s failed: %w", name, err)
+			return site.withGoWorkNote(fmt.Errorf("error: fuzz %s failed: %w", name, err))
 		}
 	}
 	return nil
@@ -563,7 +566,7 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 	//
 	// The build directory is made first, because the checker reads the Go
 	// packages the program imports from it.
-	site, err := newBuildSite("whisker-mutate-*")
+	site, err := newBuildSite("whisker-mutate-*", sourcePath)
 	if err != nil {
 		return err
 	}
@@ -612,7 +615,7 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 	buildCmd := c.goCommand(tmpDir, "build", "-o", binPath, ".")
 	buildCmd.Stderr = os.Stderr
 	if err := buildCmd.Run(); err != nil {
-		return fmt.Errorf("error: go build failed: %w", err)
+		return site.withGoWorkNote(fmt.Errorf("error: go build failed: %w", err))
 	}
 
 	// Run mutation tests
@@ -735,7 +738,20 @@ var semverLike = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.\-]+)?(\+[0-9A-
 // running outside it. With a source tree we point at it with a `replace` so the
 // working copy of runtime/* is used; without one we pin the published module by
 // version, which is what lets a .wsk file anywhere on disk compile.
+//
+// The build module is named buildModuleName; see buildModContentFor for one
+// named otherwise.
 func buildModContent(goVersion, modRoot string) (string, error) {
+	return buildModContentFor(buildModuleName, goVersion, modRoot)
+}
+
+// buildModuleName is the module path of the build module, unless the user's
+// own module is added to it (see userModule.buildModulePath).
+const buildModuleName = "whisker_build"
+
+// buildModContentFor is buildModContent for a build module whose path is
+// module.
+func buildModContentFor(module, goVersion, modRoot string) (string, error) {
 	if strings.ContainsAny(modRoot, "\n\r") {
 		return "", fmt.Errorf("error: module root path contains invalid characters")
 	}
@@ -746,15 +762,15 @@ func buildModContent(goVersion, modRoot string) (string, error) {
 			// "latest" is not a version and does not belong in a go.mod. Leave
 			// the requirement out entirely and let `go mod tidy` resolve the
 			// import it finds in the generated source.
-			return fmt.Sprintf("module whisker_build\n\ngo %s\n", goVersion), nil
+			return fmt.Sprintf("module %s\n\ngo %s\n", module, goVersion), nil
 		}
-		return fmt.Sprintf("module whisker_build\n\ngo %s\n\nrequire %s %s\n",
-			goVersion, whiskerModulePath, version), nil
+		return fmt.Sprintf("module %s\n\ngo %s\n\nrequire %s %s\n",
+			module, goVersion, whiskerModulePath, version), nil
 	}
 	// go.mod tokenises on whitespace, so a path containing a space has to be
 	// quoted to stay parseable.
-	return fmt.Sprintf("module whisker_build\n\ngo %s\n\nrequire %s v0.0.0\n\nreplace %s => %s\n",
-		goVersion, whiskerModulePath, whiskerModulePath, strconv.Quote(modRoot)), nil
+	return fmt.Sprintf("module %s\n\ngo %s\n\nrequire %s v0.0.0\n\nreplace %s => %s\n",
+		module, goVersion, whiskerModulePath, whiskerModulePath, strconv.Quote(modRoot)), nil
 }
 
 // companionSourcePath returns the inferred source file path for a test file.
@@ -827,20 +843,65 @@ func isWhiskerModuleRoot(dir string) bool {
 	return err == nil && info.IsDir()
 }
 
-// modulePath extracts the module path from go.mod content.
+// modulePath extracts the module path from go.mod content, reading the module
+// line as go.mod does: fields split on any white space, a trailing // comment
+// left out, and the path quoted or not. The line may also be written as a block,
+// `module (` with the path on a line of its own before the closing `)`; an empty
+// block names no module, and the next module line is read instead.
 func modulePath(content string) string {
+	inBlock := false
 	for line := range strings.SplitSeq(content, "\n") {
-		line = strings.TrimSpace(line)
-		if after, ok := strings.CutPrefix(line, "module "); ok {
-			path := strings.TrimSpace(after)
-			// The module path may be quoted; go.mod allows either form.
-			if unquoted, err := strconv.Unquote(path); err == nil {
-				return unquoted
+		line = strings.TrimSpace(stripLineComment(line))
+		if inBlock {
+			if line == ")" {
+				inBlock = false
+				continue
 			}
-			return path
+			if fields := strings.Fields(line); len(fields) > 0 {
+				return unquoteModulePath(fields[0])
+			}
+			continue
 		}
+		if rest, ok := strings.CutPrefix(line, "module"); ok && strings.TrimSpace(rest) == "(" {
+			inBlock = true
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "module" {
+			continue
+		}
+		return unquoteModulePath(fields[1])
 	}
 	return ""
+}
+
+// unquoteModulePath answers a module path as go.mod reads it, quoted or not.
+func unquoteModulePath(path string) string {
+	if unquoted, err := strconv.Unquote(path); err == nil {
+		return unquoted
+	}
+	return path
+}
+
+// stripLineComment cuts a // comment off a go.mod line, leaving a // inside
+// a quoted string alone.
+func stripLineComment(line string) string {
+	quote := byte(0)
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case quote != 0:
+			if c == '\\' && quote == '"' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '`':
+			quote = c
+		case c == '/' && i+1 < len(line) && line[i+1] == '/':
+			return line[:i]
+		}
+	}
+	return line
 }
 
 // dropRepeatedTypeDecls removes from a test file the type declarations
