@@ -1271,7 +1271,9 @@ What counts as an effect:
 - the builtins `print`, `exit`, `each`, `seed`, and the assertions `assert`,
   `assertEq`, `assertNot` and `assertViolates`; every other builtin is pure,
   since a failure is a value;
-- every member of a Go package imported with `import go`;
+- every member of a Go package imported with `import go`, except a function of
+  your own module that Whisker reads completely (see
+  [Go functions that are pure](#go-functions-that-are-pure));
 - every member of the standard packages (`clock`, `random`, `env` and testing);
 - a call of a function or lambda whose type says it has effects.
 
@@ -2273,6 +2275,58 @@ them: the command fails and prints why. They fetch modules as a build does (thro
 network) and compile the imported packages, so running them on a `.wsk` file
 you do not trust does what a build does short of linking and running the
 program. A program with no `import go` does not start the Go toolchain.
+
+**Go functions that are pure.** A function of a package of your own module is
+pure when Whisker can read all of it, and a pure `fn` may call it. Whisker reads
+the Go source with `go/parser` and `go/types`, so names, integer widths and
+constants are the ones Go settled. It also reads every function of your module
+that the function calls, in the same package or another one of the module, and
+the function is pure only if all of them are. A function that is not read stays
+callable from an `effect fn` only, as every Go function is outside your module:
+the standard library and other modules are never read, so `strings.toUpper`
+cannot be called from a pure `fn`.
+
+What is read:
+
+- functions that are top-level, not generic, and have no receiver (methods are
+  not read yet), with one result or several, named results and a bare `return`
+  included;
+- the types `int`, `int8` to `int64`, `uint8` to `uint32` (a Whisker `Int`),
+  `uint` and `uint64` (a `UInt`), `bool`, and named types made from these;
+- `if` and `else` (with an init statement), `return`, a `switch` on a value
+  without `fallthrough`, a `switch` with no tag (a `default` and several values
+  in a `case` are fine), local variables with `:=`, `var` and `=`, `x += 1` and
+  the other operators that assign, `x++` and `x--`, and blocks;
+- `const` and `iota`, in a package or in a function;
+- integer and `bool` values, `+ - * / % & | ^ &^ << >>`, the unary `- ^ !`,
+  comparisons, `&&` and `||` (which stop as Go's do), and conversions between
+  integer types;
+- `panic` with a constant;
+- calls of functions of your module.
+
+What is not read, and the reason the error gives: loops (`for`), strings,
+structs, methods, pointers, slices, maps, functions that return an `error`,
+recursion, floating point, goroutines, channels, `select`, `defer` and
+`recover`, function values and closures, a type `switch`, `fallthrough`,
+`goto` and labels, calls through an interface, generics, package variables, and
+a call of anything outside the module, the standard library included.
+
+When a pure `fn` calls a Go function that is not read, the error names the Go
+file, the line and the reason, as well as the usual message. When the reason is
+in a function that the one you called calls, the error names both:
+
+```text
+error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a for loop is not read); declare it as effect fn to let it have side effects
+```
+
+A Go change that makes a function unreadable (a loop added to it) makes the
+Whisker that calls it from a pure `fn` fail to compile, with that message.
+
+Go's meaning is kept for what is read: arithmetic wraps at the width of the
+type, so `MinInt64 / -1` is `MinInt64`; dividing by zero, a negative shift count
+and reaching a `panic` are the faults. A function that is read is not proved by
+`whisker verify` yet: a pure `fn` that calls one is reported as skipped, with
+the reason that the Go function is read as pure but not yet proved.
 
 Generics, channels, and functions taking functions are not reached this way.
 

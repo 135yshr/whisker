@@ -106,6 +106,18 @@ For a change, a person reads:
    whether they are the promises wanted;
 4. the `import go` lines.
 
+A pure function may call a Go function of the program's own module when Whisker
+reads all of it (no loops, strings, structs, floating point or calls outside the
+module, among other things: the list is in the
+[language specification](spec.md#go-functions-that-are-pure)). That is a
+guardrail on the Go too: a change to the Go that makes a function unreadable,
+by adding a loop for example, makes the Whisker that calls it from a pure `fn`
+fail to compile, and the error shows the Go file, the line and the reason. Go
+functions outside the module, the standard library included, can only be called
+from an `effect fn`. `verify` does not prove a call of a Go function yet: a
+function that calls one is reported as skipped, and `-strict` and `check` refuse
+a skipped function that has a contract.
+
 ## Gating what an agent does
 
 An agent that talks to customers and writes to a database can be wrong about the
