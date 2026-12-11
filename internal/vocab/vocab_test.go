@@ -27,7 +27,7 @@ var legacyWords = []string{
 }
 
 // meowWords finds a word on its own, in the plural too: baskets, scrams.
-var meowWords = regexp.MustCompile(`(?i)\b(` + strings.Join(legacyWords, "|") + `)(s|es)?\b|\b(taste|chew)_`)
+var meowWords = regexp.MustCompile(`(?i)\b(` + strings.Join(legacyWords, "|") + `)(s|es)?\b|\b(taste|chew)_|\bcat[- ]themed\b`)
 
 // A name written in camelCase or snake_case holds words that \b does not see:
 // builtinNya, TestReplacesAReturnedPeek, PeekValue, foo_peek. identifiers
