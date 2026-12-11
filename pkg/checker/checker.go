@@ -161,6 +161,8 @@ type Checker struct {
 	// nil when the checker was given none, in which case whatever comes from Go
 	// is dynamic.
 	goPackages types.GoPackages
+	// goMemberErrors is set by WithGoMemberErrors.
+	goMemberErrors bool
 	// goMembers remembers what goPackages answered, by path and name written.
 	goMembers map[string]goMemberResult
 	// typeCalls are the members a Whisker program wrote with a capital as the
@@ -245,6 +247,14 @@ func WithTestFile() Option {
 // that does either has to be declared as having effects. See effects.go.
 func WithStrict() Option {
 	return func(c *Checker) { c.strict = true }
+}
+
+// WithGoMemberErrors makes a member of a Go package that was read and does not
+// have it an error. Left off, such a member is left undetermined, since the
+// generator that builds the program says it: a caller that does not build
+// (check, verify) asks for it here.
+func WithGoMemberErrors() Option {
+	return func(c *Checker) { c.goMemberErrors = true }
 }
 
 // GoPackages answers the Go packages the checker was given, or nil.

@@ -1,0 +1,113 @@
+package cli
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// offlineGo keeps the Go commands of a test off the network.
+func offlineGo(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed")
+	}
+	t.Setenv("GOPROXY", "off")
+}
+
+// goApp is a module example.com/app with one package and the given main.wsk.
+func goApp(t *testing.T, mainWsk string) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n")
+	writeGuardFile(t, dir, "password/password.go", "package password\n\nfunc Double(n int) int { return n * 2 }\n")
+	writeGuardFile(t, dir, "main.wsk", mainWsk)
+	return filepath.Join(dir, "main.wsk")
+}
+
+const (
+	goAppOK       = "import go \"example.com/app/password\"\n\nprint(password.double(21))\n"
+	goAppNoMember = "import go \"example.com/app/password\"\n\nprint(password.nosuch(21))\n"
+	goAppBadArg   = "import go \"example.com/app/password\"\n\nprint(password.double(\"x\"))\n"
+	stdNoMember   = "import go \"strings\"\n\nprint(strings.nosuch(\"a\"))\n"
+)
+
+func TestCheckReadsTheUsersOwnModule(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, goAppOK)
+	out, errs, code := checkIn(t, path)
+	if code != 0 || !strings.Contains(out, "All checks passed") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+func TestCheckRefusesWhatTheGoPackageLacks(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	for name, src := range map[string]string{
+		"missing member of the user's package":   goAppNoMember,
+		"wrong argument type":                    goAppBadArg,
+		"missing member of the standard library": stdNoMember,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := goApp(t, src)
+			out, errs, code := checkIn(t, path)
+			if code != 1 || !strings.Contains(errs, "check refused") {
+				t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+			}
+			if strings.Contains(out, "All checks passed") {
+				t.Errorf("must not pass:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestVerifyRefusesWhatTheGoPackageLacks(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, goAppNoMember)
+	var out, errs strings.Builder
+	if code := runVerify([]string{path}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "nosuch") {
+		t.Errorf("code %d\nstderr:\n%s", code, errs.String())
+	}
+}
+
+// [決定] When the Go packages cannot be read, check does not go on without
+// them: it fails and says why.
+func TestCheckFailsAndSaysWhyWhenGoPackagesCannotBeRead(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/nowhere/pkg\"\n\nprint(1)\n")
+	out, errs, code := checkIn(t, path)
+	if code != 1 {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	if !strings.Contains(errs, "example.com/nowhere/pkg") {
+		t.Errorf("stderr should say which package could not be read:\n%s", errs)
+	}
+}
+
+// A program with no `import go` does not start the Go toolchain: a go that
+// leaves a mark when it is run is never run.
+func TestCheckWithoutGoImportsRunsNoGoCommand(t *testing.T) {
+	needZ3(t)
+	bin := t.TempDir()
+	mark := filepath.Join(bin, "go-was-run")
+	writeGuardFile(t, bin, "go", "#!/bin/sh\ntouch "+mark+"\nexit 1\n")
+	if err := os.Chmod(filepath.Join(bin, "go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	path := filepath.Join(t.TempDir(), "f.wsk")
+	writeGuardFile(t, filepath.Dir(path), "f.wsk", absWhisker)
+	out, errs, code := checkIn(t, path)
+	if code != 0 || !strings.Contains(out, "All checks passed") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the go command was run")
+	}
+}

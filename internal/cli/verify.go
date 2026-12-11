@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/verify"
@@ -115,7 +116,20 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		if strict {
 			opts = append(opts, checker.WithStrict())
 		}
+		// A program that imports Go has the packages read as a build reads
+		// them, since what it calls cannot be checked without. When they
+		// cannot be read the file fails, and says why.
+		gp, release, gerr := compiler.New(nil).GoPackages(prog, f)
+		if gerr != nil {
+			report(stderr, gerr)
+			status = 1
+			continue
+		}
+		if gp != nil {
+			opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
+		}
 		info, terrs := checker.New(opts...).Check(prog)
+		release()
 		if len(terrs) > 0 {
 			for _, e := range terrs {
 				fmt.Fprintln(stderr, e)
