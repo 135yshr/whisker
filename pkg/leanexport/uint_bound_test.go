@@ -34,7 +34,7 @@ func TestTheBoundReachesIntoTuplesAndLists(t *testing.T) {
 	}
 }
 
-func TestTheBoundOfNestedLitters(t *testing.T) {
+func TestTheBoundOfNestedLists(t *testing.T) {
 	r := export(t, "fn f(e List[List[UInt]]) UInt\n  ensures result >= 0u\n{\n  0u\n}\n", withTheorems)
 	if !strings.Contains(r.Source, "(e_lt : ∀ e_ ∈ e, ∀ e_' ∈ e_, e_' < 2 ^ 64)") {
 		t.Errorf("nested:\n%s", r.Source)

@@ -105,7 +105,7 @@ print(t.now() > 0)`},
 // A basket is keyed by string literals. Anything else was accepted and then
 // dropped while generating code, so `{1: "a"}` built an empty basket rather
 // than saying it could not be built.
-func TestBasketKeysMustBeStringLiterals(t *testing.T) {
+func TestDictKeysMustBeStringLiterals(t *testing.T) {
 	rejected := []struct {
 		name string
 		src  string

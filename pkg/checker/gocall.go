@@ -148,8 +148,8 @@ func goFitsType(want, got types.Type) bool {
 			return goFitsType(w.Repr, got)
 		}
 		// A basket stands for a struct, as it does when the program runs.
-		_, isBasket := got.(types.MapType)
-		return isBasket
+		_, isDict := got.(types.MapType)
+		return isDict
 	}
 	if g, ok := got.(types.GoType); ok && g.Repr != nil {
 		return goFitsType(want, g.Repr)

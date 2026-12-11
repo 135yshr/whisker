@@ -335,7 +335,7 @@ func TestFormatRangeStaysTight(t *testing.T) {
 
 // A dict literal is a value, not a body. Broken open like a block, a one-line
 // `{"body": "hi"}` came back across three lines and an empty `{}` across two.
-func TestFormatBasketLiteralKeepsItsShape(t *testing.T) {
+func TestFormatDictLiteralKeepsItsShape(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string

@@ -203,7 +203,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 				closing = braces[n-1]
 				braces = braces[:n-1]
 			}
-			if closing == braceBasket {
+			if closing == braceDict {
 				// Closing a basket literal. It ends the line it sits on, or
 				// takes the indent of its own line where the source spread the
 				// basket out — either way it forces neither shape.
@@ -315,11 +315,11 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 				writeNewline()
 				indent++
 				afterBrace = true
-			case opensABasket(prevMeaningful):
+			case opensADict(prevMeaningful):
 				// A basket keeps whatever shape it was written in: no newline
 				// is forced after the brace, but the indent is there for one
 				// the source put in itself.
-				braces = append(braces, braceBasket)
+				braces = append(braces, braceDict)
 				indent++
 			case canInlineBlock(toks, i):
 				// A body written on one line stays on one line. Only a paw was
@@ -367,7 +367,7 @@ type braceKind int
 const (
 	braceBlock  braceKind = iota // a body, opened out over lines
 	braceInline                  // a body the source kept on one line
-	braceBasket                  // a basket literal
+	braceDict                    // a basket literal
 )
 
 // canInlineBlock reports whether the brace block at toks[idx] (LBRACE) was
@@ -454,7 +454,7 @@ func isBinaryOp(t token.TokenType) bool {
 	return false
 }
 
-// opensABasket reports whether a brace following prev opens a basket literal
+// opensADict reports whether a brace following prev opens a basket literal
 // rather than a block.
 //
 // A block's brace closes a header — `meow f() {`, `sniff (c) {`, `kitty Cat {`
@@ -462,7 +462,7 @@ func isBinaryOp(t token.TokenType) bool {
 // value does: after `=`, an open bracket, a comma, a colon, a `bring`, an
 // operator. Treated alike, `{"body": "hi"}` was broken open across three lines
 // as though it were a body, and `{}` across two.
-func opensABasket(prev token.TokenType) bool {
+func opensADict(prev token.TokenType) bool {
 	switch prev {
 	case token.LPAREN, token.LBRACKET, token.LBRACE,
 		token.COMMA, token.COLON, token.RETURN, token.NOT:
@@ -548,7 +548,7 @@ func needsSpaceBefore(toks []token.Token, idx int, prev token.TokenType) bool {
 		for brace >= 0 && (toks[brace].Type == token.NEWLINE || toks[brace].Type == token.COMMENT) {
 			brace--
 		}
-		return !opensABasket(previousNonTriviaType(toks, brace-1))
+		return !opensADict(previousNonTriviaType(toks, brace-1))
 	}
 	// LPAREN: part of an opening rather than a call — `sniff (c)` — or the
 	// start of an expression after `bring`, which is never called. Pulled tight

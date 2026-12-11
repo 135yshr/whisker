@@ -863,7 +863,7 @@ func TestAConditionThatIsNotABoolIsADefect(t *testing.T) {
 // keys lists a basket's keys in sorted order, and the value of each is one
 // lookup away. Both backends use the same runtime function, so they agree on
 // the order.
-func TestBasketKeys(t *testing.T) {
+func TestDictKeys(t *testing.T) {
 	tests := []struct {
 		name string
 		src  string
