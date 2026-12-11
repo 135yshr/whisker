@@ -93,6 +93,25 @@ func (c *Checker) goFuncOf(e *ast.CallExpr) (f *types.GoFunc, name string) {
 	return member.Func, ast.ExprStringSpelled(e.Fn)
 }
 
+// checkPipedGoCall checks a pipe into a function of a Go package, `n |>
+// lib.add`, as the call it is: the function is called with the value on the
+// left as its one argument, so its arity and the type of that argument are
+// checked as they are in `lib.add(n)`. A method of a Go value piped into is
+// checked where its type is known, and is not this.
+func (c *Checker) checkPipedGoCall(e *ast.PipeExpr, m *ast.MemberExpr) {
+	if _, isGoValue := goOwnerOf(c.typeOf(m.Object)); isGoValue {
+		return
+	}
+	member, ok := c.goMember(m)
+	if !ok || member.Kind != types.GoFuncMember || member.Func == nil {
+		return
+	}
+	call := &ast.CallExpr{Token: m.Token, Fn: m}
+	c.pipedInto[call] = e.Left
+	defer delete(c.pipedInto, call)
+	c.checkGoCall(call, member.Func, ast.ExprStringSpelled(m), nil)
+}
+
 // resultType is the type Result[value, String].
 func (c *Checker) resultType(value types.Type) types.Type {
 	st, ok := c.info.SumTypes[prelude.Result]

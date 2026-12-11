@@ -1517,6 +1517,9 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			c.checkBuiltinArity(right, 1)
 		}
 		rightType := c.inferExpr(e.Right)
+		if m, isMember := e.Right.(*ast.MemberExpr); isMember {
+			c.checkPipedGoCall(e, m)
+		}
 		c.noteBareCall(e.Right, rightType)
 		if ft, ok := rightType.(types.FuncType); ok {
 			if id, isIdent := e.Right.(*ast.Ident); isIdent && !c.reachesBuiltin(id.Name) && len(ft.Params) > 0 {
@@ -2068,8 +2071,8 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		if t, ok := c.checkGoConversion(e, member); ok {
 			return t
 		}
-		if name, ok := c.effectfulMember(member); ok {
-			c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s, which has side effects", name))
+		if what, ok := c.effectfulMember(member); ok {
+			c.noteEffect(e.Token.Pos, what)
 		}
 		objType := types.Unwrap(recv)
 		if owner, ok := goOwnerOf(objType); ok {

@@ -72,3 +72,18 @@ func (e *GoMemberError) Error() string {
 	}
 	return fmt.Sprintf("Go package %q has no member for %s", e.Path, e.Written)
 }
+
+// GoPurity is what a GoPackages may also offer: whether a Go function is read
+// completely, and so is pure. It is optional: a checker without it takes every
+// member of a Go package to have effects, as it always did.
+type GoPurity interface {
+	// Pure says whether the function name of the package path (name is how Go
+	// spells it) is read completely, everything it calls too, so that a pure
+	// function may call it.
+	//
+	// When it is not, why says where and why as `file:line: reason`, with the
+	// file named from the root of the user's module. why is empty when the
+	// function is not in a package that is read at all (the standard library,
+	// another module): nothing is known of what it does.
+	Pure(path, name string) (pure bool, why string)
+}

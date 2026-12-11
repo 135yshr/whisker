@@ -1271,7 +1271,9 @@ What counts as an effect:
 - the builtins `print`, `exit`, `each`, `seed`, and the assertions `assert`,
   `assertEq`, `assertNot` and `assertViolates`; every other builtin is pure,
   since a failure is a value;
-- every member of a Go package imported with `import go`;
+- every member of a Go package imported with `import go`, except a function of
+  your own module that Whisker reads completely (see
+  [Go functions that are pure](#go-functions-that-are-pure));
 - every member of the standard packages (`clock`, `random`, `env` and testing);
 - a call of a function or lambda whose type says it has effects.
 
@@ -2300,6 +2302,86 @@ go on without them: the command fails and prints why. They fetch modules as a bu
 network) and compile the imported packages, so running them on a `.wsk` file
 you do not trust does what a build does short of linking and running the
 program. A program with no `import go` does not start the Go toolchain.
+
+##### Go functions that are pure
+
+A function of a package of your own module is pure when Whisker can read all of
+it, and a pure `fn` may call it, or pipe into it with `|>`. Whisker reads
+the Go source with `go/parser` and `go/types`, so names, integer widths and
+constants are the ones Go settled. It also reads every function of your module
+that the function calls, in the same package or another one of the module, and
+the function is pure only if all of them are. A function that is not read stays
+callable from an `effect fn` only, as every Go function is outside your module:
+the standard library and other modules are never read, so `strings.toUpper`
+cannot be called from a pure `fn`.
+
+What is read:
+
+- functions that are top-level, not generic, and have no receiver (methods are
+  not read yet), with one result or several, named results and a bare `return`
+  included;
+- the types `int`, `int8` to `int64`, `uint8` to `uint32` (a Whisker `Int`),
+  `uint` and `uint64` (a `UInt`), `bool`, and named types made from these;
+- `if` and `else` (with an init statement), `return`, a `switch` on a value
+  without `fallthrough`, a `switch` with no tag (a `default` and several values
+  in a `case` are fine), local variables with `:=`, `var` and `=`, `x += 1` and
+  the other operators that assign, `x++` and `x--`, and blocks;
+- `const` and `iota`, in a package or in a function;
+- integer and `bool` values, `+ - * / % & | ^ &^ << >>`, the unary `- ^ !`,
+  comparisons, `&&` and `||` (which stop as Go's do), and conversions between
+  integer types;
+- `panic` with a constant of a basic type, or of an alias of one (an untyped
+  constant, a string, an integer or a bool; a named type is not read, since
+  printing a panic would run its `Error` or `String` method);
+- calls of functions of your module. Your module is the module the `.wsk` file
+  sits in: a package under a `go.mod` of its own, reached with `replace`, is
+  another module and is not read.
+
+What is not read, and the reason the error gives: loops (`for`), strings,
+structs, methods, pointers, slices, maps, functions that return an `error`,
+recursion, floating point, goroutines, channels, `select`, `defer` and
+`recover`, function values and closures, a type `switch`, `fallthrough`,
+`goto` and labels, calls through an interface, generics, package variables
+(a function of a package with a dot import, `import . "path"`, is not read,
+since it would make a package variable look like a local), cgo (no function
+of a package with a file that has `import "C"` is read, nor of a package that
+imports one: what `C` declares is known only to cgo, which even a constant
+such as `unsafe.Sizeof` of a struct with a `C` field depends on), and a call
+of anything outside the module, the standard library included.
+
+A package of your module is not read when Go would compile other files than
+the ones on disk: with `-overlay` in `GOFLAGS`, no function of the module is
+read, and the error says so. Nor is one that uses a named type of the module
+together with a package from outside the module that imports that type's
+package (a module replaced by a directory, say): that package's types come
+from what Go compiled, the module's from its source, and the two copies of the
+type are told apart, so the package does not type check and the error gives
+Go's reason, such as `cannot use ext.C (constant 3 of int type shared.N) as
+shared.N value`. A package of another module whose path is under your module's
+(a `go.mod` of its own, reached with `replace`) is read only for its types and
+constants; none of its functions is read.
+
+When a pure `fn` calls a Go function that is not read, the error names the Go
+file, the line and the reason, as well as the usual message. When the reason is
+in a function that the one you called calls, the error names both, as
+`(in loop.Sum, which viaLoop.Twice calls)`; through more calls it shows the
+path, as `(in loop.Sum, reached by top.K → viaLoop.Twice → loop.Sum)`:
+
+```text
+error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a for loop is not read); declare it as effect fn to let it have side effects
+```
+
+A Go change that makes a function unreadable (a loop added to it) makes the
+Whisker that calls it from a pure `fn` fail to compile, with that message.
+
+Go's meaning is kept for what is read: `int` and `uint` are as wide as the
+build's `GOARCH` says (64 bits on amd64 and arm64, 32 on 386 and arm; a
+no function is read when the architecture is not known, since Go would
+fold constants with another one's sizes), and
+arithmetic wraps at the width of the type, so `MinInt64 / -1` is `MinInt64`; dividing by zero, a negative shift count
+and reaching a `panic` are the faults. A function that is read is not proved by
+`whisker verify` yet: a pure `fn` that calls one is reported as skipped, with
+the reason that the Go function is read as pure but not yet proved.
 
 Generics, channels, and functions taking functions are not reached this way.
 
