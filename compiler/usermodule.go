@@ -233,6 +233,66 @@ func requiredVersion(path string) string {
 	return "v0.0.0"
 }
 
+// checkPackages refuses an import of the user's module that names no package
+// in it, before go mod tidy runs: tidy would ask the module proxy for a
+// module that provides it. A package of the module is a directory below the
+// module's own that holds a Go file other than a test, and is not inside a
+// nested module (a directory with a go.mod of its own is another module).
+func (um *userModule) checkPackages(paths []string) error {
+	for _, p := range paths {
+		if p != um.path && !strings.HasPrefix(p, um.path+"/") {
+			continue
+		}
+		rel := filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(p, um.path), "/"))
+		dir := filepath.Join(um.dir, rel)
+		if r, err := filepath.Rel(um.dir, dir); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("error: the Go package %q is not in the module %s at %s", p, um.path, um.dir)
+		}
+		if nested := nestedModuleDir(um.dir, dir); nested != "" {
+			return fmt.Errorf("error: the Go package %q is not in the module %s at %s: %s has a go.mod of its own, and only the module of the .wsk file is added to the build", p, um.path, um.dir, nested)
+		}
+		if !hasPackageFiles(dir) {
+			return fmt.Errorf("error: the Go package %q is not in the module %s at %s: %s holds no Go files", p, um.path, um.dir, dir)
+		}
+	}
+	return nil
+}
+
+// nestedModuleDir answers the directory from dir up to, but not including,
+// root that holds a go.mod, or "".
+func nestedModuleDir(root, dir string) string {
+	for dir != root {
+		if info, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil && !info.IsDir() {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+	return ""
+}
+
+// hasPackageFiles reports whether dir holds a Go file that a build reads: not a
+// test, and not one whose name starts with _ or ., which go ignores.
+func hasPackageFiles(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(dir, name)); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
 // checkGoImportPaths refuses an import path that the go command would take for
 // a flag.
 func checkGoImportPaths(paths []string) error {

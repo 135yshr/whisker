@@ -2253,7 +2253,12 @@ file, so a file in a subdirectory finds the module above it. Its path is read
 from the `module` directive, written on one line or as a block (`module (` and
 the path on a line of its own before `)`), as Go reads it. It is added to the
 build only when the program imports its path or a path below it; a program that
-does not is built exactly as it would be outside any module. The `replace`
+does not is built exactly as it would be outside any module. Each imported
+path under the module must be a package of it: a directory of the module that
+holds Go files, and not inside a subdirectory with a `go.mod` of its own, which
+is another module and is not added. A path that is not is an error before
+anything is fetched, saying the package is not in the module and where the
+module is. The `replace`
 directives of that `go.mod` are used, a relative directory in one taken from the
 module's own directory, and so is its `go.sum`. The `go.mod` is read by the Go
 toolchain only when the program imports that module: under any other `go.mod`

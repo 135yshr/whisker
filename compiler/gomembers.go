@@ -106,8 +106,14 @@ type goEnv struct {
 // them. The real main.go replaces the stub later.
 func (c *Compiler) prepareBuildDir(site *buildSite, paths []string) error {
 	dir := site.dir
-	if err := c.writeSiteGoMod(site, paths); err != nil {
+	um, err := c.writeSiteGoMod(site, paths)
+	if err != nil {
 		return err
+	}
+	if um != nil {
+		if err := um.checkPackages(paths); err != nil {
+			return err
+		}
 	}
 	if err := c.fetchGoPins(dir); err != nil {
 		return err
@@ -125,13 +131,14 @@ func (c *Compiler) prepareBuildDir(site *buildSite, paths []string) error {
 }
 
 // writeSiteGoMod writes the build module's go.mod for site, and records the
-// user's module in the site when the go.mod holds it.
-func (c *Compiler) writeSiteGoMod(site *buildSite, paths []string) error {
+// user's module in the site when the go.mod holds it. It answers that module,
+// or nil.
+func (c *Compiler) writeSiteGoMod(site *buildSite, paths []string) (*userModule, error) {
 	um, err := c.writeBuildMod(site.dir, site.srcPath, paths)
 	if um != nil {
 		site.userDir = um.dir
 	}
-	return err
+	return um, err
 }
 
 // writeGoMod writes the build module's go.mod into dir, for a program in
@@ -210,7 +217,7 @@ func (c *Compiler) finishBuildDir(site *buildSite, files ...buildFile) error {
 		}
 	}
 	if !site.prepared {
-		if err := c.writeSiteGoMod(site, nil); err != nil {
+		if _, err := c.writeSiteGoMod(site, nil); err != nil {
 			return err
 		}
 		if err := c.fetchGoPins(site.dir); err != nil {
