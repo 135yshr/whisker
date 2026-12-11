@@ -1,0 +1,297 @@
+package goreader_test
+
+import (
+	"fmt"
+	"go/importer"
+	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/135yshr/whisker/pkg/goreader"
+)
+
+const module = "example.com/m"
+
+// newReader makes a Reader over a module written into a temporary directory.
+// files are named from the module's root; go.mod is added.
+func newReader(t *testing.T, files map[string]string) *goreader.Reader {
+	t.Helper()
+	root := t.TempDir()
+	files["go.mod"] = "module " + module + "\n\ngo 1.27\n"
+	for name, text := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	std := importer.ForCompiler(token.NewFileSet(), "source", nil)
+	return goreader.New(goreader.Config{
+		Module: module,
+		Locate: func(importPath string) (goreader.Files, error) {
+			rel := strings.TrimPrefix(strings.TrimPrefix(importPath, module), "/")
+			dir := filepath.Join(root, filepath.FromSlash(rel))
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				return goreader.Files{}, err
+			}
+			var names []string
+			for _, e := range entries {
+				if strings.HasSuffix(e.Name(), ".go") && !strings.HasSuffix(e.Name(), "_test.go") {
+					names = append(names, e.Name())
+				}
+			}
+			sort.Strings(names)
+			return goreader.Files{Dir: dir, Names: names}, nil
+		},
+		Import: func(p string) (*types.Package, error) { return std.Import(p) },
+	})
+}
+
+// lib is one package, lib/lib.go, at the module's path plus /lib.
+func lib(t *testing.T, src string) *goreader.Reader {
+	t.Helper()
+	return newReader(t, map[string]string{"lib/lib.go": "package lib\n\n" + src})
+}
+
+const libPath = module + "/lib"
+
+func mustRead(t *testing.T, r *goreader.Reader, name string) *goreader.Func {
+	t.Helper()
+	f, rej := r.Read(libPath, name)
+	if rej != nil {
+		t.Fatalf("%s should be read, but: %v", name, rej)
+	}
+	return f
+}
+
+// Each accepted construct, in one small function.
+func TestAcceptedConstructsAreRead(t *testing.T) {
+	cases := map[string]string{
+		"integer widths":        "func F(a int8, b int16, c int32, d int64, e uint8, f uint16, g uint32) int { return int(a) }",
+		"unsigned":              "func F(a uint, b uint64) uint64 { return uint64(a) + b }",
+		"bool":                  "func F(a bool) bool { return !a }",
+		"named type":            "type Level int\n\nfunc F(l Level) Level { return l + 1 }",
+		"several results":       "func F(a int) (int, bool) { return a, a > 0 }",
+		"named results":         "func F(a int) (q, r int) { q = a / 2; r = a % 2; return }",
+		"if else":               "func F(a int) int { if a > 0 { return 1 } else if a < 0 { return -1 } else { return 0 } }",
+		"if with init":          "func F(a int) int { if b := a * 2; b > 3 { return b }; return 0 }",
+		"value switch":          "func F(a int) int { switch a { case 1, 2: return 10; case 3: return 30; default: return 0 } }",
+		"switch with init":      "func F(a int) int { switch b := a + 1; b { case 2: return 1 }; return 0 }",
+		"tagless switch":        "func F(a int) int { switch { case a < 0: return -1; case a > 0: return 1 }; return 0 }",
+		"short declaration":     "func F(a int) int { b := a + 1; c, d := b, b * 2; return c + d }",
+		"var declaration":       "func F(a int) int { var b int; var c, d = 1, 2; var e int64 = 5; b = a; return b + c + d + int(e) }",
+		"compound assignment":   "func F(a int) int { a += 1; a -= 2; a *= 3; a /= 1; a %= 100; a &= 255; a |= 1; a ^= 2; a <<= 1; a >>= 1; a &^= 4; return a }",
+		"increment":             "func F(a int) int { a++; a--; return a }",
+		"block":                 "func F(a int) int { { b := a; a = b + 1 }; return a }",
+		"shadowing":             "func F(a int) int { if a > 0 { a := a + 1; _ = a }; return a }",
+		"const and iota":        "const (\n\tA = iota\n\tB\n\tC\n)\n\nfunc F(a int) int { const k = C * 10; return a + k + B }",
+		"untyped constant":      "const Big = 1 << 40\n\nfunc F(a int64) int64 { return a + Big }",
+		"operators":             "func F(a, b int) int { return a + b - a*b/2%3&b | a ^ b &^ 1 << 2 >> 1 }",
+		"unary":                 "func F(a int) int { return -a + ^a }",
+		"comparisons":           "func F(a, b int) bool { return a == b || a != b && a < b || a <= b || a > b || a >= b }",
+		"conversion":            "func F(a int) uint8 { return uint8(a) }",
+		"shift by unsigned":     "func F(a int, n uint) int { return a << n }",
+		"panic with a constant": "func F(a int) int { if a < 0 { panic(\"negative\") }; return a }",
+		"blank assignment":      "func F(a int) int { _ = a; return a }",
+	}
+	for name, src := range cases {
+		t.Run(name, func(t *testing.T) {
+			f, rej := lib(t, src).Read(libPath, "F")
+			if rej != nil {
+				t.Fatalf("not read: %v", rej)
+			}
+			if f.At.File != "lib/lib.go" || f.At.Line == 0 {
+				t.Errorf("position %v", f.At)
+			}
+		})
+	}
+}
+
+// Each rejected construct, with the file, the line and the reason.
+func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
+	cases := []struct{ name, src, line, reason string }{
+		{"for loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t}\n\treturn a\n}", "4", "a for loop is not read"},
+		{"range loop", "func F(a int) int {\n\tfor range 3 {\n\t}\n\treturn a\n}", "4", "a for loop is not read"},
+		{"string parameter", "func F(s string) int { return 0 }", "3", "strings are not read"},
+		{"string result", "func F(a int) string { return \"\" }", "3", "strings are not read"},
+		{"struct", "type S struct{ X int }\n\nfunc F(s S) int { return 0 }", "5", "structs are not read"},
+		{"method", "type S int\n\nfunc (s S) M() int { return 0 }\n\nfunc F(a int) int { return a }\n\nfunc G(a S) int { return a.M() }", "9", "a method is not read"},
+		{"pointer", "func F(p *int) int { return 0 }", "3", "pointers are not read"},
+		{"slice", "func F(p []int) int { return 0 }", "3", "slices are not read"},
+		{"map", "func F(p map[int]int) int { return 0 }", "3", "maps are not read"},
+		{"error result", "func F(a int) (int, error) { return a, nil }", "3", "a function returning error is not read"},
+		{"recursion", "func F(a int) int {\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn F(a - 1)\n}", "7", "recursion is not read"},
+		{"floating point", "func F(a float64) int { return 0 }", "3", "floating point is not read"},
+		{"goroutine", "func F(a int) int {\n\tgo func() {}()\n\treturn a\n}", "4", "a go statement is not read"},
+		{"channel", "func F(c chan int) int { return 0 }", "3", "channels are not read"},
+		{"select", "func F(a int) int {\n\tselect {}\n}", "4", "select is not read"},
+		{"defer", "func F(a int) int {\n\tdefer func() {}()\n\treturn a\n}", "4", "defer is not read"},
+		{"recover", "func F(a int) int {\n\tx := recover()\n\t_ = x\n\treturn a\n}", "4", "recover is not read"},
+		{"closure", "func F(a int) int {\n\tf := func() int { return a }\n\treturn f()\n}", "4", "a function value (a closure) is not read"},
+		{"function value", "func F(f func() int) int { return 0 }", "3", "function values are not read"},
+		{"type switch", "func F(a any) int {\n\tswitch a.(type) {\n\t}\n\treturn 0\n}", "3", "interfaces are not read"},
+		{"fallthrough", "func F(a int) int {\n\tswitch a {\n\tcase 1:\n\t\tfallthrough\n\tdefault:\n\t}\n\treturn a\n}", "6", "fallthrough is not read"},
+		{"goto", "func F(a int) int {\n\tgoto end\nend:\n\treturn a\n}", "4", "goto is not read"},
+		{"label", "func F(a int) int {\nend:\n\ta++\n\tif a < 3 {\n\t\tgoto end\n\t}\n\treturn a\n}", "4", "a label is not read"},
+		{"interface call", "type I interface{ M() int }\n\nfunc F(i I) int { return i.M() }", "5", "interfaces are not read"},
+		{"generics", "func F[T any](a T) T { return a }", "3", "a generic function is not read"},
+		{"package variable", "var v = 1\n\nfunc F(a int) int { return a + v }", "5", "a package variable is not read"},
+		{"standard library call", "import \"math/bits\"\n\nfunc F(a uint) int { return bits.Len(a) }", "5", "a call of bits.Len, which is outside the module, is not read"},
+		{"no result", "func F(a int) {}", "3", "a function that returns nothing is not read"},
+		{"variadic", "func F(a ...int) int { return 0 }", "3", "a variadic function is not read"},
+		{"panic with a value", "func F(a int) int {\n\tpanic(a)\n}", "4", "panic with a value that is not a constant is not read"},
+		{"break", "func F(a int) int {\n\tswitch a {\n\tcase 1:\n\t\tbreak\n\t}\n\treturn a\n}", "6", "break is not read"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, rej := lib(t, c.src).Read(libPath, "F")
+			if c.name == "method" {
+				_, rej = lib(t, c.src).Read(libPath, "G")
+			}
+			if rej == nil {
+				t.Fatal("should be refused")
+			}
+			want := "lib/lib.go:" + c.line + ": " + c.reason
+			if !strings.HasPrefix(rej.Error(), want) {
+				t.Errorf("got %q, want it to start with %q", rej.Error(), want)
+			}
+		})
+	}
+}
+
+func TestConstantsAreFoldedToTheValueGoComputed(t *testing.T) {
+	f := mustRead(t, lib(t, "const (\n\tA = 1 << iota\n\tB\n\tC\n)\n\nfunc F() int { return C * 10 }"), "F")
+	ret := f.Body[0].(*goreader.Return)
+	lit, ok := ret.Values[0].(*goreader.Lit)
+	if !ok || lit.Int.Int64() != 40 {
+		t.Fatalf("got %#v", ret.Values[0])
+	}
+}
+
+func TestTypesKeepTheirWidthAndSignedness(t *testing.T) {
+	f := mustRead(t, lib(t, "type Level uint16\n\nfunc F(a int8, b Level, c uint, d bool) int64 { return 0 }"), "F")
+	var got []string
+	for _, p := range f.Params {
+		got = append(got, fmt.Sprintf("%s:%d:%d:%v", p.Name, p.Type.Kind, p.Type.Bits, p.Type.Signed))
+	}
+	want := []string{"a:1:8:true", "b:1:16:false", "c:2:64:false", "d:3:0:false"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if f.Results[0].Type.Bits != 64 || !f.Results[0].Type.Signed {
+		t.Errorf("result %v", f.Results[0].Type)
+	}
+}
+
+func TestShadowedVariablesGetDistinctNames(t *testing.T) {
+	f := mustRead(t, lib(t, "func F(a int) int { if a > 0 { a := a + 1; _ = a }; return a }"), "F")
+	var names []string
+	var walk func([]goreader.Stmt)
+	walk = func(list []goreader.Stmt) {
+		for _, s := range list {
+			switch s := s.(type) {
+			case *goreader.Assign:
+				names = append(names, s.Targets...)
+			case *goreader.If:
+				walk(s.Then)
+				walk(s.Else)
+			}
+		}
+	}
+	walk(f.Body)
+	if len(names) != 2 || names[0] != "a#2" || names[1] != "_" {
+		t.Errorf("got %v", names)
+	}
+}
+
+func TestSwitchBecomesAnIfChainWithTheDefaultLast(t *testing.T) {
+	f := mustRead(t, lib(t, "func F(a int) int { switch a { default: return 0; case 1, 2: return 1 } }"), "F")
+	if len(f.Body) != 2 {
+		t.Fatalf("body %d", len(f.Body))
+	}
+	if _, ok := f.Body[0].(*goreader.Assign); !ok {
+		t.Errorf("the tag is held in a variable first: %#v", f.Body[0])
+	}
+	st := f.Body[1].(*goreader.If)
+	if _, ok := st.Cond.(*goreader.Binary); !ok || len(st.Else) != 1 {
+		t.Errorf("got %#v", st)
+	}
+}
+
+func TestBareReturnNamesTheResultsAndNamedResultsStartAtZero(t *testing.T) {
+	f := mustRead(t, lib(t, "func F(a int) (q, r int) { q = a; return }"), "F")
+	if first, ok := f.Body[0].(*goreader.Assign); !ok || first.Targets[0] != "q" {
+		t.Errorf("first statement %#v", f.Body[0])
+	}
+	ret := f.Body[len(f.Body)-1].(*goreader.Return)
+	if len(ret.Values) != 2 || ret.Values[0].(*goreader.Var).Name != "q" || ret.Values[1].(*goreader.Var).Name != "r" {
+		t.Errorf("got %#v", ret.Values)
+	}
+}
+
+// [決定] A call is followed into another package of the same module.
+func TestCallsAreFollowedIntoOtherPackagesOfTheModule(t *testing.T) {
+	r := newReader(t, map[string]string{
+		"calc/calc.go":     "package calc\n\nfunc Double(n int) int { return n * 2 }\n",
+		"lib/lib.go":       "package lib\n\nimport \"example.com/m/calc\"\n\nfunc F(n int) int { return calc.Double(n) + 1 }\n",
+		"deep/deep.go":     "package deep\n\nimport \"example.com/m/lib\"\n\nfunc G(n int) int { return lib.F(n) }\n",
+		"bad/bad.go":       "package bad\n\nfunc Loop(n int) int {\n\tfor n > 0 {\n\t\tn--\n\t}\n\treturn n\n}\n",
+		"viabad/viabad.go": "package viabad\n\nimport \"example.com/m/bad\"\n\nfunc H(n int) int { return bad.Loop(n) }\n",
+		"viastd/viastd.go": "package viastd\n\nimport \"math/bits\"\n\nfunc S(n int) int { return bits.Len(7) }\n",
+	})
+	g, rej := r.Read(module+"/deep", "G")
+	if rej != nil {
+		t.Fatal(rej)
+	}
+	var reached []string
+	for _, f := range g.Reached() {
+		reached = append(reached, f.Qualified)
+	}
+	if strings.Join(reached, ",") != "lib.F,calc.Double" {
+		t.Errorf("reached %v", reached)
+	}
+
+	_, rej = r.Read(module+"/viabad", "H")
+	if rej == nil {
+		t.Fatal("a function calling a rejected one is rejected")
+	}
+	if !strings.HasPrefix(rej.Error(), "bad/bad.go:4: a for loop is not read") || !strings.Contains(rej.Error(), "bad.Loop") || !strings.Contains(rej.Error(), "viabad.H") {
+		t.Errorf("the reason points into the inner function: %q", rej.Error())
+	}
+
+	_, rej = r.Read(module+"/viastd", "S")
+	if rej == nil || !strings.Contains(rej.Error(), "bits.Len, which is outside the module") {
+		t.Errorf("got %v", rej)
+	}
+}
+
+func TestMutualRecursionIsRefused(t *testing.T) {
+	_, rej := lib(t, "func A(n int) int { return B(n) }\n\nfunc B(n int) int { return A(n) }").Read(libPath, "A")
+	if rej == nil || !strings.Contains(rej.Error(), "recursion is not read") {
+		t.Errorf("got %v", rej)
+	}
+}
+
+func TestOnlyTheModuleIsRead(t *testing.T) {
+	r := lib(t, "func F(a int) int { return a }")
+	if _, rej := r.Read("strings", "ToUpper"); rej == nil {
+		t.Error("the standard library is not read")
+	}
+	if _, rej := r.Read("example.com/other", "F"); rej == nil {
+		t.Error("another module is not read")
+	}
+}
+
+func TestAPackageThatDoesNotTypeCheckIsNotRead(t *testing.T) {
+	_, rej := lib(t, "func F(a int) int { return b }").Read(libPath, "F")
+	if rej == nil || !strings.Contains(rej.Error(), "cannot be read") {
+		t.Errorf("got %v", rej)
+	}
+}
