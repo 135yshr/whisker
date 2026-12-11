@@ -224,7 +224,7 @@ var (
 // at: one of the major version its path names (v2.0.0 for .../v2, v3.0.0 for
 // gopkg.in/x.v3), and v0.0.0 for a path that names none.
 func requiredVersion(path string) string {
-	if m := majorSuffix.FindStringSubmatch(path); m != nil && m[1] != "0" && m[1] != "1" {
+	if m := majorSuffix.FindStringSubmatch(path); len(m) == 2 && m[1] != "0" && m[1] != "1" {
 		return "v" + m[1] + ".0.0"
 	}
 	if m := gopkgInPath.FindStringSubmatch(path); m != nil {
