@@ -1918,6 +1918,17 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 			// what it is, not shown as `…`.
 			return val{}, notSupported(e.Fn)
 		}
+		if m, isMember := e.Fn.(*ast.MemberExpr); isMember {
+			if pkg, isIdent := m.Object.(*ast.Ident); isIdent {
+				if _, bound := env[pkg.Name]; !bound {
+					if _, imported := t.info.ImportNames[pkg.Name]; imported {
+						// A pure fn can only call a Go function that was read
+						// completely; reading is not proving yet.
+						return val{}, unsup("a call of %s is not supported: it is a Go function that is read as pure, but not yet proved", ast.ExprString(e.Fn))
+					}
+				}
+			}
+		}
 		return val{}, unsup("a call of %s is not supported", ast.ExprString(e.Fn))
 	}
 	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {

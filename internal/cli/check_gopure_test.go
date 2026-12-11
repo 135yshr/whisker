@@ -1,0 +1,125 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const loopGo = "package loop\n\nfunc Sum(n int) int {\n\ttotal := 0\n\tfor i := 1; i <= n; i++ {\n\t\ttotal += i\n\t}\n\treturn total\n}\n"
+
+// pureGoApp is goApp with a package that has a loop beside password.
+func pureGoApp(t *testing.T, mainWsk string) string {
+	t.Helper()
+	path := goApp(t, mainWsk)
+	writeGuardFile(t, filepath.Dir(path), "loop/loop.go", loopGo)
+	return path
+}
+
+// snapshot is every file under dir, by path, with its contents.
+func snapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	snap := map[string]string{}
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		snap[p] = string(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snap
+}
+
+const pureCallsReadGo = "import go \"example.com/app/password\"\n\nfn twice(n Int) Int {\n  password.double(n)\n}\n\nprint(twice(21))\n"
+
+const pureCallsReadGoWithContract = "import go \"example.com/app/password\"\n\nfn twice(n Int) Int\n  ensures result == n * 2\n{\n  password.double(n)\n}\n"
+
+// unchanged says nothing under dir was written, added or removed.
+func unchanged(t *testing.T, dir string, before map[string]string) {
+	t.Helper()
+	after := snapshot(t, dir)
+	if len(after) != len(before) {
+		t.Errorf("files changed:\nbefore %v\nafter  %v", before, after)
+	}
+	for name, text := range before {
+		if after[name] != text {
+			t.Errorf("%s changed", name)
+		}
+	}
+}
+
+// A pure fn that calls a Go function that is read completely passes check, and
+// nothing in the user's module is written.
+func TestCheckPassesAPureFnCallingAReadGoFunction(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := pureGoApp(t, pureCallsReadGo)
+	before := snapshot(t, filepath.Dir(path))
+	out, errs, code := checkIn(t, path)
+	if code != 0 || !strings.Contains(out, "All checks passed") {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	unchanged(t, filepath.Dir(path), before)
+}
+
+// With a theorem about it, verify does not translate the Go call yet, and says
+// the function is skipped because the Go function is read but not yet proved.
+func TestVerifySkipsAPureFnCallingAReadGoFunction(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := pureGoApp(t, pureCallsReadGoWithContract)
+	before := snapshot(t, filepath.Dir(path))
+	var out, errs strings.Builder
+	if code := runVerify([]string{path}, &out, &errs); code != 0 {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
+	}
+	if !strings.Contains(out.String(), "skipped: twice (a call of password.double is not supported: it is a Go function that is read as pure, but not yet proved)") {
+		t.Errorf("stdout:\n%s", out.String())
+	}
+	unchanged(t, filepath.Dir(path), before)
+}
+
+// A pure fn that calls a Go function with a loop is refused, with the Go file,
+// the line and the reason.
+func TestCheckRefusesAPureFnCallingAGoFunctionWithALoop(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := pureGoApp(t, "import go \"example.com/app/loop\"\n\nfn total(n Int) Int\n  ensures result >= 0\n{\n  loop.sum(n)\n}\n")
+	out, errs, code := checkIn(t, path)
+	if code != 1 || strings.Contains(out, "All checks passed") {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	if !strings.Contains(errs, "loop/loop.go:5: a for loop is not read") {
+		t.Errorf("stderr should name the Go file, line and reason:\n%s", errs)
+	}
+}
+
+// An effect fn may call either.
+func TestCheckPassesAnEffectFnCallingAnyGoFunction(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := pureGoApp(t, "import go \"example.com/app/password\"\nimport go \"example.com/app/loop\"\n\neffect fn a(n Int) Int { password.double(n) }\neffect fn b(n Int) Int { loop.sum(n) }\n")
+	out, errs, code := checkIn(t, path)
+	if code != 0 {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// The standard library is not read.
+func TestCheckRefusesAPureFnCallingTheStandardLibrary(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := pureGoApp(t, "import go \"strings\"\n\nfn up(s String) String\n  ensures len(result) >= 0\n{\n  strings.toUpper(s)\n}\n")
+	out, errs, code := checkIn(t, path)
+	if code != 1 || strings.Contains(out, "All checks passed") {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	if !strings.Contains(errs, "function up is pure, so it cannot call strings.toUpper, which has side effects; declare it as effect fn") {
+		t.Errorf("stderr:\n%s", errs)
+	}
+}

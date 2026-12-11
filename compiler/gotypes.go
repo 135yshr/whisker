@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/135yshr/whisker/pkg/gopkg"
+	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/types"
 )
 
@@ -21,6 +22,9 @@ import (
 type goPackages struct {
 	src  gopkg.Source
 	load func(importPath string) (*gotypes.Package, error)
+	// reader reads the functions of the user's own module. It is nil when the
+	// program has no such module, and then no Go function is pure.
+	reader *goreader.Reader
 
 	mu    sync.Mutex
 	cache map[string]typesResult
@@ -35,6 +39,19 @@ type typesResult struct {
 // load. Nothing is read until a member is asked for.
 func newGoPackages(src gopkg.Source, load func(importPath string) (*gotypes.Package, error)) types.GoPackages {
 	return &goPackages{src: src, load: load, cache: make(map[string]typesResult)}
+}
+
+// Pure implements types.GoPurity: a function of the user's own module that the
+// reader reads completely is pure. Anything else, the standard library and
+// other modules included, is not, and says nothing more.
+func (g *goPackages) Pure(path, name string) (bool, string) {
+	if g.reader == nil || !g.reader.InModule(path) {
+		return false, ""
+	}
+	if _, rej := g.reader.Read(path, name); rej != nil {
+		return false, rej.Error()
+	}
+	return true, ""
 }
 
 // Member implements types.GoPackages.

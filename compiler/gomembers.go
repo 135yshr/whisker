@@ -36,6 +36,8 @@ type buildSite struct {
 	// userDir is the directory of the user's own module once it is part of the
 	// build's go.mod, and "" while it is not.
 	userDir string
+	// userPath is the module path of the user's module, set with userDir.
+	userPath string
 	// prepared is set once go.mod is written and the pins are fetched, so that
 	// finishing the directory does not do it twice.
 	prepared bool
@@ -86,7 +88,13 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 		}
 	}
 	// The types are read when a member is asked for, from the same directory.
-	return goEnv{src: src, pkgs: newGoPackages(src, newTypesLoader(gopkg.GoListEnv(dir, c.goCommandEnv())))}, nil
+	lister := gopkg.GoListEnv(dir, c.goCommandEnv())
+	load := newTypesLoader(lister)
+	pkgs := newGoPackages(src, load)
+	if site != nil && site.userDir != "" {
+		pkgs.(*goPackages).reader = newModuleReader(site.userPath, site.userDir, lister, load)
+	}
+	return goEnv{src: src, pkgs: pkgs}, nil
 }
 
 // goEnv is what a program's Go imports are read through: the names for the
@@ -126,6 +134,7 @@ func (c *Compiler) writeSiteGoMod(site *buildSite, paths []string) error {
 	um, err := c.writeBuildMod(site.dir, site.srcPath, paths)
 	if um != nil {
 		site.userDir = um.dir
+		site.userPath = um.path
 	}
 	return err
 }

@@ -116,17 +116,38 @@ func (c *Checker) noteEffect(pos token.Position, what string) {
 	}
 }
 
-// effectfulMember answers the package a member expression reaches when
-// that package's members have effects.
-func (c *Checker) effectfulMember(m *ast.MemberExpr) (string, bool) {
-	obj, ok := m.Object.(*ast.Ident)
-	if !ok || c.bound(obj.Name) {
+// effectfulMember answers what to say about a call of a member of an
+// imported package when that call has effects. A Go function that is read
+// completely is pure and has none; one that is read and refused says where
+// and why.
+func (c *Checker) effectfulMember(m *ast.MemberExpr) (what string, ok bool) {
+	obj, isIdent := m.Object.(*ast.Ident)
+	if !isIdent || c.bound(obj.Name) {
 		return "", false
 	}
 	if _, ok := c.info.ImportNames[obj.Name]; !ok {
 		return "", false
 	}
-	return obj.Name + "." + m.Member, true
+	what = fmt.Sprintf("call %s.%s, which has side effects", obj.Name, m.Member)
+	if !c.goImports[obj.Name] {
+		return what, true
+	}
+	purity, ok := c.goPackages.(types.GoPurity)
+	if !ok {
+		return what, true
+	}
+	member, found := c.goMember(m)
+	if !found || member.Kind != types.GoFuncMember || member.Func == nil {
+		return what, true
+	}
+	pure, why := purity.Pure(member.Path, member.Name)
+	if pure {
+		return "", false
+	}
+	if why != "" {
+		what += " (" + why + ")"
+	}
+	return what, true
 }
 
 // noteCallEffects looks at the call of a function of type ft that has every
@@ -285,8 +306,8 @@ func (c *Checker) noteBareCall(e ast.Expr, t types.Type) {
 			c.noteUnknownCall(r.Token.Pos, r.Name)
 		}
 	case *ast.MemberExpr:
-		if name, ok := c.effectfulMember(r); ok {
-			c.noteEffect(r.Token.Pos, fmt.Sprintf("call %s, which has side effects", name))
+		if what, ok := c.effectfulMember(r); ok {
+			c.noteEffect(r.Token.Pos, what)
 		} else if _, ok := goOwnerOf(c.typeOf(r.Object)); ok {
 			c.noteGoMethodCall(r.Token.Pos, ast.ExprStringSpelled(r))
 		} else if t != nil && types.IsAny(types.Unwrap(t)) {

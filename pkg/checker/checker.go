@@ -2056,8 +2056,8 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		if t, ok := c.checkGoConversion(e, member); ok {
 			return t
 		}
-		if name, ok := c.effectfulMember(member); ok {
-			c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s, which has side effects", name))
+		if what, ok := c.effectfulMember(member); ok {
+			c.noteEffect(e.Token.Pos, what)
 		}
 		objType := types.Unwrap(recv)
 		if owner, ok := goOwnerOf(objType); ok {
