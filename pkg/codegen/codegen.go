@@ -31,8 +31,8 @@ type Generator struct {
 	// call of one can note where it is made from.
 	contracted        map[string]bool
 	contractProps     []contractProp
-	catwalkFuncs      []string // names of the output-comparing test functions
-	catwalkOutput     CatwalkOutput
+	exampleFuncs      []string // names of the output-comparing test functions
+	exampleOutput     ExampleOutput
 	mutations         map[ast.Expr][]mutation.MutationEntry
 	listMutations     map[*ast.ListPattern][]mutation.MutantID
 	coverEnabled      bool
@@ -297,10 +297,10 @@ func (g *Generator) lineComment() string {
 	return dialect.Whisker.LineComment
 }
 
-// SetCatwalkOutput sets the expected output map for the output-comparing test
+// SetExampleOutput sets the expected output map for the output-comparing test
 // functions (catwalk_ in meow, example_ in Whisker).
-func (g *Generator) SetCatwalkOutput(co CatwalkOutput) {
-	g.catwalkOutput = co
+func (g *Generator) SetExampleOutput(co ExampleOutput) {
+	g.exampleOutput = co
 }
 
 // SetMutations sets the mutation schema for schemata-based mutation testing.
@@ -454,12 +454,12 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 				if len(fn.Params) != 0 {
 					return "", fmt.Errorf("%s function %s must not take parameters", kind, fn.Name)
 				}
-				if g.catwalkOutput != nil {
-					if _, ok := g.catwalkOutput[fn.Name]; !ok {
+				if g.exampleOutput != nil {
+					if _, ok := g.exampleOutput[fn.Name]; !ok {
 						return "", fmt.Errorf("%s function %s has no %s Output: block", kind, fn.Name, g.lineComment())
 					}
 				}
-				g.catwalkFuncs = append(g.catwalkFuncs, fn.Name)
+				g.exampleFuncs = append(g.exampleFuncs, fn.Name)
 			}
 		} else {
 			hoisted := len(g.globalVars)
@@ -571,10 +571,10 @@ func (g *Generator) emitTest() string {
 	for _, cp := range g.contractProps {
 		b.WriteString(g.emitContractCall(cp))
 	}
-	for _, name := range g.catwalkFuncs {
+	for _, name := range g.exampleFuncs {
 		expected := ""
-		if g.catwalkOutput != nil {
-			expected = g.catwalkOutput[name]
+		if g.exampleOutput != nil {
+			expected = g.exampleOutput[name]
 		}
 		fmt.Fprintf(&b, "\tmeow_testing.Catwalk(meow.NewString(%q), meow.NewFunc(%q, func(args ...meow.Value) meow.Value {\n", name, name)
 		fmt.Fprintf(&b, "\t\treturn %s()\n", name)

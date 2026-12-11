@@ -124,7 +124,7 @@ func TestWhiskerExampleWithoutOutputBlock(t *testing.T) {
 
 // Whisker keeps no migration period: a catwalk_ function is an error that
 // says to rename it, not a function that silently goes unrun.
-func TestWhiskerCatwalkFunctionIsAnError(t *testing.T) {
+func TestWhiskerRetiredOutputPrefixIsAnError(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
 		"a_test.wsk": "effect fn catwalk_greeting() {\n  print(\"hi\")\n  // Output:\n  // hi\n}\n",
 	})

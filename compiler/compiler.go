@@ -292,9 +292,9 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 
 	// First pass: extract the Output: expectations of output-comparing tests from comments.
 	c.logger.Debug("extracting test outputs", "file", test.name)
-	catwalkOutputs := codegen.CatwalkOutput{}
+	exampleOutputs := codegen.ExampleOutput{}
 	for _, f := range files {
-		maps.Copy(catwalkOutputs, codegen.ExtractOutputs(c.lexer(f.text, f.name).Tokens()))
+		maps.Copy(exampleOutputs, codegen.ExtractOutputs(c.lexer(f.text, f.name).Tokens()))
 	}
 
 	// Second pass: normal lex + parse.
@@ -337,7 +337,7 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 	}
 	// Always set, even when empty: an output-comparing test function with no Output: block
 	// is an error, and the generator can only tell if it knows the (empty) set.
-	gen.SetCatwalkOutput(catwalkOutputs)
+	gen.SetExampleOutput(exampleOutputs)
 	raw, err := gen.GenerateTest(prog)
 	if err != nil {
 		return "", err
