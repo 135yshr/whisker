@@ -30,18 +30,24 @@ func goImportPaths(prog *ast.Program) []string {
 // has to be fetched is only reachable once the directory is a module.
 type buildSite struct {
 	dir string
+	// srcPath is the .wsk file being built. The Go module it sits in, if any,
+	// is looked for from its directory.
+	srcPath string
+	// userDir is the directory of the user's own module once it is part of the
+	// build's go.mod, and "" while it is not.
+	userDir string
 	// prepared is set once go.mod is written and the pins are fetched, so that
 	// finishing the directory does not do it twice.
 	prepared bool
 }
 
 // newBuildSite makes a temporary build directory.
-func newBuildSite(pattern string) (*buildSite, error) {
+func newBuildSite(pattern, srcPath string) (*buildSite, error) {
 	dir, err := os.MkdirTemp("", pattern)
 	if err != nil {
 		return nil, fmt.Errorf("error: Cannot create temp dir: %w", err)
 	}
-	return &buildSite{dir: dir}, nil
+	return &buildSite{dir: dir, srcPath: srcPath}, nil
 }
 
 // goEnv gives the generator a way to read the names of the Go packages the
@@ -65,8 +71,8 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 	case nil:
 		src = gopkg.Lenient(gopkg.NewSource(gopkg.GoList(""), paths...))
 	default:
-		if err := c.prepareBuildDir(site.dir, paths); err != nil {
-			return goEnv{}, err
+		if err := c.prepareBuildDir(site, paths); err != nil {
+			return goEnv{}, site.withGoWorkNote(err)
 		}
 		site.prepared = true
 		dir = site.dir
@@ -91,8 +97,9 @@ type goEnv struct {
 // prepareBuildDir makes dir a module that imports paths: go.mod, the pinned
 // versions, a main.go that only imports them, and a go mod tidy to resolve
 // them. The real main.go replaces the stub later.
-func (c *Compiler) prepareBuildDir(dir string, paths []string) error {
-	if err := c.writeGoMod(dir); err != nil {
+func (c *Compiler) prepareBuildDir(site *buildSite, paths []string) error {
+	dir := site.dir
+	if err := c.writeSiteGoMod(site, paths); err != nil {
 		return err
 	}
 	if err := c.fetchGoPins(dir); err != nil {
@@ -110,17 +117,64 @@ func (c *Compiler) prepareBuildDir(dir string, paths []string) error {
 	return c.tidy(dir)
 }
 
-// writeGoMod writes the build module's go.mod.
-func (c *Compiler) writeGoMod(dir string) error {
+// writeSiteGoMod writes the build module's go.mod for site, and records the
+// user's module in the site when the go.mod holds it.
+func (c *Compiler) writeSiteGoMod(site *buildSite, paths []string) error {
+	um, err := c.writeBuildMod(site.dir, site.srcPath, paths)
+	if um != nil {
+		site.userDir = um.dir
+	}
+	return err
+}
+
+// writeGoMod writes the build module's go.mod into dir, for a program in
+// srcPath that imports the Go packages paths.
+func (c *Compiler) writeGoMod(dir, srcPath string, paths []string) error {
+	_, err := c.writeBuildMod(dir, srcPath, paths)
+	return err
+}
+
+// writeBuildMod writes go.mod into dir. When the program imports packages of
+// the Go module its .wsk sits in, that module is added (see userModule), with
+// the user's go.sum beside it, so that go mod tidy does not have to fetch again
+// what the user already has. The user's module is read and never written. It
+// answers the module that was added, or nil.
+func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (*userModule, error) {
 	modRoot := c.findModuleRoot()
 	modContent, err := buildModContent(goVersionFor(modRoot), modRoot)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	var um *userModule
+	if userDir := findUserModuleDir(srcPath); userDir != "" && len(paths) > 0 {
+		read, err := c.readUserModule(userDir)
+		if err != nil {
+			return nil, err
+		}
+		if importsModule(paths, read.path) {
+			um = read
+		}
+	}
+	if um != nil {
+		var skip []string
+		if modRoot != "" {
+			skip = append(skip, whiskerModulePath)
+		}
+		add, err := um.goModAddition(skip...)
+		if err != nil {
+			return nil, err
+		}
+		modContent += add
+		if sum, err := os.ReadFile(filepath.Join(um.dir, "go.sum")); err == nil {
+			if err := os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o644); err != nil {
+				return nil, fmt.Errorf("error: Cannot write go.sum: %w", err)
+			}
+		}
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(modContent), 0o644); err != nil {
-		return fmt.Errorf("error: Cannot write go.mod: %w", err)
+		return nil, fmt.Errorf("error: Cannot write go.mod: %w", err)
 	}
-	return nil
+	return um, nil
 }
 
 // tidy runs go mod tidy in dir, which also writes go.sum.
@@ -147,12 +201,12 @@ func (c *Compiler) finishBuildDir(site *buildSite, files ...buildFile) error {
 		}
 	}
 	if !site.prepared {
-		if err := c.writeGoMod(site.dir); err != nil {
+		if err := c.writeSiteGoMod(site, nil); err != nil {
 			return err
 		}
 		if err := c.fetchGoPins(site.dir); err != nil {
-			return err
+			return site.withGoWorkNote(err)
 		}
 	}
-	return c.tidy(site.dir)
+	return site.withGoWorkNote(c.tidy(site.dir))
 }

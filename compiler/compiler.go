@@ -49,6 +49,9 @@ type Compiler struct {
 	// list) out with no network, no toolchain download and no word on the
 	// screen. It is for `whisker fmt`; builds leave it off.
 	offline bool
+	// goStderr, when set, takes what the Go commands write to the error stream,
+	// so that the caller can say it as part of an error (see GoPackages).
+	goStderr *bytes.Buffer
 	// onCheck, when set, is told of each checker the compiler makes, so that a
 	// test can see what the checker was given.
 	onCheck func(*checker.Checker)
@@ -193,7 +196,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 
 	// The directory comes first: the names a Go package exports are read from
 	// it while the Go is being made.
-	site, err := newBuildSite("whisker-build-*")
+	site, err := newBuildSite("whisker-build-*", srcPath)
 	if err != nil {
 		return err
 	}
@@ -225,7 +228,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 		fmt.Fprint(os.Stderr, explainBuildErrors(buildOut.String(), goCode, string(source), filepath.Base(srcPath)))
 	}
 	if err != nil {
-		return fmt.Errorf("error: go build failed: %w", err)
+		return site.withGoWorkNote(fmt.Errorf("error: go build failed: %w", err))
 	}
 
 	return nil
@@ -362,7 +365,7 @@ func (c *Compiler) BuildTest(srcPath, outputPath string) error {
 		}
 	}
 
-	site, err := newBuildSite("whisker-test-build-*")
+	site, err := newBuildSite("whisker-test-build-*", srcPath)
 	if err != nil {
 		return err
 	}
@@ -388,7 +391,7 @@ func (c *Compiler) BuildTest(srcPath, outputPath string) error {
 	cmd := c.goCommand(tmpDir, "build", "-o", absOutput, ".")
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("error: go build failed: %w", err)
+		return site.withGoWorkNote(fmt.Errorf("error: go build failed: %w", err))
 	}
 
 	return nil
@@ -439,7 +442,7 @@ func (c *Compiler) RunFuzz(srcPath, fuzzTime string) error {
 		return &ReadError{Path: srcPath, Err: err}
 	}
 
-	site, err := newBuildSite("whisker-fuzz-*")
+	site, err := newBuildSite("whisker-fuzz-*", srcPath)
 	if err != nil {
 		return err
 	}
@@ -563,7 +566,7 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 	//
 	// The build directory is made first, because the checker reads the Go
 	// packages the program imports from it.
-	site, err := newBuildSite("whisker-mutate-*")
+	site, err := newBuildSite("whisker-mutate-*", sourcePath)
 	if err != nil {
 		return err
 	}
@@ -612,7 +615,7 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 	buildCmd := c.goCommand(tmpDir, "build", "-o", binPath, ".")
 	buildCmd.Stderr = os.Stderr
 	if err := buildCmd.Run(); err != nil {
-		return fmt.Errorf("error: go build failed: %w", err)
+		return site.withGoWorkNote(fmt.Errorf("error: go build failed: %w", err))
 	}
 
 	// Run mutation tests

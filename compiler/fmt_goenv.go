@@ -34,12 +34,15 @@ func offlineGoEnv(environ []string) []string {
 
 // goCommandEnv is the environment for the Go commands the compiler starts: the
 // process's own without GOROOT (see package goenv), made offline while
-// formatting.
+// formatting. GOWORK=off keeps a go.work file from changing what the build
+// module resolves: the build directory is its own module, and the modules it
+// needs are named in its go.mod.
 func (c *Compiler) goCommandEnv() []string {
+	env := goenv.Current()
 	if c.offline {
-		return offlineGoEnv(goenv.Current())
+		env = offlineGoEnv(env)
 	}
-	return goenv.Current()
+	return append(env, "GOWORK=off")
 }
 
 // goCommand makes a go command to run in dir. A build lets the command say what
@@ -49,9 +52,12 @@ func (c *Compiler) goCommand(dir string, args ...string) *exec.Cmd {
 	cmd := exec.Command("go", args...)
 	cmd.Dir = dir
 	cmd.Env = c.goCommandEnv()
-	if c.offline {
+	switch {
+	case c.goStderr != nil:
+		cmd.Stderr = c.goStderr
+	case c.offline:
 		cmd.Stderr = io.Discard
-	} else {
+	default:
 		cmd.Stderr = os.Stderr
 	}
 	return cmd
