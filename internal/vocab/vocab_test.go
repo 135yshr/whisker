@@ -1,0 +1,141 @@
+// Package vocab holds one test: the repository no longer carries the words
+// Whisker's ancestor, Meow, wrote its keywords, builtins and types in.
+package vocab
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// meowWords are the cat words of the language Whisker was forked from: the
+// keywords, the builtin names and the type names it used. Each one now has a
+// Whisker word (peek is match, basket is Dict, hairball is false) and a
+// program, a message or a comment has no reason to say the old one.
+var meowWords = regexp.MustCompile(`(?i)\b(` + strings.Join([]string{
+	"meow", "meowrt", "nyan", "nya", "bring", "sniff", "scratch", "paw", "lick", "picky",
+	"peek", "hiss", "nab", "flaunt", "catnap", "yarn", "hairball", "kitty", "breed",
+	"collar", "groom", "slink", "furball", "litter", "basket", "trill", "pounce", "beg",
+	"vow", "prey", "catwalk", "zoomies", "chew_int", "chew_float", "sheathe",
+	"unsheathe", "shred", "fluff", "scram", "whiff", "snag", "stalk", "knead", "prowl",
+	"nibble", "scent", "tangle", "sift", "haul", "sniffed", "yowl", "hunt", "landing",
+	"tumbled", "landed", "missed", "mystery", "palate",
+}, "|") + `)\b`)
+
+// allowedFiles may say any of the words, for the reason each one gives.
+var allowedFiles = map[string]string{
+	"README.md":                    "says Whisker was forked from Meow",
+	"CLAUDE.md":                    "says Meow is maintained apart and is not to be changed",
+	"CHANGELOG.md":                 "is written by the release, and the past is the past",
+	"internal/vocab/vocab_test.go": "lists the words",
+	// A retired prefix still answers with the name to write instead.
+	"pkg/dialect/whisker.go":      "refuses the retired catwalk_ prefix",
+	"pkg/formatter/names.go":      "renames the retired catwalk_ prefix",
+	"pkg/formatter/names_test.go": "tests renaming the retired catwalk_ prefix",
+	"pkg/codegen/codegen.go":      "refuses the retired catwalk_ prefix",
+	// Tests that the old words never reach a user.
+	"internal/cli/check_test.go":             "checks no old word reaches a message",
+	"internal/cli/guard_test.go":             "checks no old word reaches a message",
+	"internal/cli/verify_test.go":            "checks no old word reaches a message",
+	"pkg/whisker/run_test.go":                "checks no old word reaches a message",
+	"pkg/codegen/gomembers_test.go":          "checks no old word reaches a message",
+	"pkg/codegen/prefix_test.go":             "checks no old word reaches a message",
+	"compiler/test_files_test.go":            "checks no old word reaches a message",
+	"compiler/prop_contract_wording_test.go": "checks no old word reaches a message",
+	"runtime/rt/keys_wording_test.go":        "checks no old word reaches a message",
+	"runtime/rt/option_wording_test.go":      "checks no old word reaches a message",
+	"pkg/leanexport/skipped_test.go":         "checks no old word reaches a message",
+	"pkg/formatter/retired_return_test.go":   "reads an old source that still has the retired word",
+	// Go values and programs the tests read: the words are data.
+	"runtime/rt/bridge_test.go": "reads Go values holding the string \"hairball\" and a method called purr",
+	"runtime/rt/bridge.go":      "explains why the string \"hairball\" is not read as true",
+	"runtime/rt/struct_test.go": "a struct with a dog's breed",
+}
+
+// allowedPrefixes are whole directories whose files may say the words.
+var allowedPrefixes = map[string]string{
+	"testdata/": "programs whose strings are cat names and cat noises, pinned by golden files",
+}
+
+// allowedWords are words that are also ordinary English, with where they are
+// used so.
+var allowedWords = []struct{ dir, word, why string }{
+	{"pkg/lexer/", "peek", "looks at the next rune"},
+	{"pkg/whisker/", "peek", "looks at the next token"},
+	{"runtime/rt/", "landed", "a write landed on a copy"},
+	{"docs/functional-redesign.md", "missed", "a missed case"},
+	{"static/js/", "bring", "bring it into view"},
+	{".claude/", "scratch", "a scratch file"},
+	{".claude/", "meow", "the guardrail's own tests name a path"},
+}
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("no go.mod above the test")
+		}
+		dir = parent
+	}
+}
+
+func allowed(rel, word string) bool {
+	if _, ok := allowedFiles[rel]; ok {
+		return true
+	}
+	for p := range allowedPrefixes {
+		if strings.HasPrefix(rel, p) {
+			return true
+		}
+	}
+	for _, a := range allowedWords {
+		if strings.EqualFold(a.word, word) && (rel == a.dir || strings.HasPrefix(rel, a.dir)) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestNoMeowWordRemains(t *testing.T) {
+	root := repoRoot(t)
+	// The files git knows about: what a checkout has, not what a person left
+	// lying around.
+	cmd := exec.Command("git", "ls-files", "-z")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		t.Skipf("git ls-files: %v", err)
+	}
+	for rel := range strings.SplitSeq(string(out), "\x00") {
+		if rel == "" || strings.HasPrefix(rel, "static/playground/") {
+			continue
+		}
+		// A file's name is a word too.
+		if w := meowWords.FindString(strings.ReplaceAll(filepath.Base(rel), "_", " ")); w != "" && !allowed(rel, w) {
+			t.Errorf("%s: the file name says %q", rel, w)
+		}
+		data, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil || !utf8.Valid(data) || strings.ContainsRune(string(data[:min(len(data), 512)]), 0) {
+			continue
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			for _, w := range meowWords.FindAllString(line, -1) {
+				if !allowed(rel, w) {
+					t.Errorf("%s:%d: %q is a word of the language Whisker was forked from; say its Whisker word", rel, i+1, w)
+				}
+			}
+		}
+	}
+}
