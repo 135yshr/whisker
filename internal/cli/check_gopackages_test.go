@@ -192,6 +192,11 @@ func TestCheckFailsWhenAnImportedPackageDoesNotCompile(t *testing.T) {
 			if code != 1 || strings.Contains(out, "All checks passed") || !strings.Contains(errs, "example.com/app/broken") {
 				t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 			}
+			// [R4] The package is named once, and the reason follows.
+			if !strings.Contains(errs, "error: Go package \"example.com/app/broken\" could not be read: # example.com/app/broken\n") ||
+				strings.Contains(errs, "cannot read the types of") {
+				t.Errorf("wording:\n%s", errs)
+			}
 		})
 	}
 }

@@ -8,6 +8,7 @@ import (
 	gotypes "go/types"
 	"io"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/135yshr/whisker/pkg/gopkg"
@@ -104,7 +105,12 @@ func (g *goPackages) readAll(paths []string) error {
 			return fmt.Errorf("error: Go package %q could not be read: %w", path, err)
 		}
 		if _, err := g.types(path); err != nil {
-			return fmt.Errorf("error: Go package %q could not be read: %w", path, err)
+			// The loader names the package too; it is named once here.
+			why := strings.TrimSpace(strings.TrimPrefix(err.Error(), "cannot read the types of "+path+":"))
+			if why == "" {
+				return fmt.Errorf("error: Go package %q could not be read", path)
+			}
+			return fmt.Errorf("error: Go package %q could not be read: %s", path, why)
 		}
 	}
 	return nil
