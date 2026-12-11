@@ -2301,15 +2301,21 @@ What is read:
 - integer and `bool` values, `+ - * / % & | ^ &^ << >>`, the unary `- ^ !`,
   comparisons, `&&` and `||` (which stop as Go's do), and conversions between
   integer types;
-- `panic` with a constant;
-- calls of functions of your module.
+- `panic` with a constant of a basic type (an untyped constant, a string, an
+  integer or a bool; a named type is not read, since printing a panic would run
+  its `Error` or `String` method);
+- calls of functions of your module. Your module is the module the `.wsk` file
+  sits in: a package under a `go.mod` of its own, reached with `replace`, is
+  another module and is not read.
 
 What is not read, and the reason the error gives: loops (`for`), strings,
 structs, methods, pointers, slices, maps, functions that return an `error`,
 recursion, floating point, goroutines, channels, `select`, `defer` and
 `recover`, function values and closures, a type `switch`, `fallthrough`,
-`goto` and labels, calls through an interface, generics, package variables, and
-a call of anything outside the module, the standard library included.
+`goto` and labels, calls through an interface, generics, package variables
+(a package with a dot import, `import . "path"`, is not read at all, since it
+would make a package variable look like a local), and a call of anything outside
+the module, the standard library included.
 
 When a pure `fn` calls a Go function that is not read, the error names the Go
 file, the line and the reason, as well as the usual message. When the reason is
@@ -2322,8 +2328,10 @@ error: function total is pure, so it cannot call loop.sum, which has side effect
 A Go change that makes a function unreadable (a loop added to it) makes the
 Whisker that calls it from a pure `fn` fail to compile, with that message.
 
-Go's meaning is kept for what is read: arithmetic wraps at the width of the
-type, so `MinInt64 / -1` is `MinInt64`; dividing by zero, a negative shift count
+Go's meaning is kept for what is read: `int` and `uint` are as wide as the
+build's `GOARCH` says (64 bits on amd64 and arm64, 32 on 386 and arm; a
+function that uses them is not read when the architecture is not known), and
+arithmetic wraps at the width of the type, so `MinInt64 / -1` is `MinInt64`; dividing by zero, a negative shift count
 and reaching a `panic` are the faults. A function that is read is not proved by
 `whisker verify` yet: a pure `fn` that calls one is reported as skipped, with
 the reason that the Go function is read as pure but not yet proved.
