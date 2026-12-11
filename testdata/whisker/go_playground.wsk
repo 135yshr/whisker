@@ -20,7 +20,7 @@ print(unwrapOr(strconv.atoi("42"), -1))
 print(math.sqrt(16.0))
 print(math.pi)
 
-print(utf8.runeCountInString("hoot猫"))
+print(utf8.runeCountInString("hoot字"))
 print(unicode.toUpper(97))
 print(unicode.isUpper(65))
 

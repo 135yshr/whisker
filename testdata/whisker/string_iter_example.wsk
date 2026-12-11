@@ -17,7 +17,7 @@ each(range(0, len(letters)), fn(i) { print(toString(i) + ": " + letters[i]) })
 
 // Works with multibyte characters (rune-based, not byte-based).
 print("=== Multibyte ===")
-kana := split("にゃん", "")
+kana := split("あいう", "")
 each(range(0, len(kana)), fn(i) { print(toString(i) + ": " + kana[i]) })
 
 // Iterating over a variable.

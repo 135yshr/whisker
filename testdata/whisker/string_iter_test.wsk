@@ -22,15 +22,15 @@ fn exampleStringIterWithIndex() {
 }
 
 fn exampleStringIterMultibyte() {
-  each(split("にゃん", ""), fn(ch) { print(ch) })
+  each(split("あいう", ""), fn(ch) { print(ch) })
   // Output:
-  // に
-  // ゃ
-  // ん
+  // あ
+  // い
+  // う
 }
 
 fn exampleStringIterMultibyteIndex() {
-  each(range(0, len(split("にゃん", ""))), fn(i) { print(i) })
+  each(range(0, len(split("あいう", ""))), fn(i) { print(i) })
   // Output:
   // 0
   // 1
