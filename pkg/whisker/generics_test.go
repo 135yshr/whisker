@@ -35,10 +35,10 @@ func TestGenericTypeDeclarations(t *testing.T) {
 type Pair[A, B] struct { first A, second B }
 type Pred[T] = fn(T) Bool
 `)
-	if k := prog.Stmts[0].(*ast.KittyStmt); len(k.TypeParams) != 1 || !k.IsSum() {
+	if k := prog.Stmts[0].(*ast.StructStmt); len(k.TypeParams) != 1 || !k.IsSum() {
 		t.Errorf("Option = %+v", k)
 	}
-	if k := prog.Stmts[1].(*ast.KittyStmt); len(k.TypeParams) != 2 || len(k.Fields) != 2 {
+	if k := prog.Stmts[1].(*ast.StructStmt); len(k.TypeParams) != 2 || len(k.Fields) != 2 {
 		t.Errorf("Pair = %+v", k)
 	}
 	if b := prog.Stmts[2].(*ast.BreedStmt); len(b.TypeParams) != 1 {

@@ -518,7 +518,7 @@ v := id.value
 	}
 }
 
-func TestBreedAliasToKittyMemberAccess(t *testing.T) {
+func TestBreedAliasToStructMemberAccess(t *testing.T) {
 	info, errs := check(t, `
 type Cat struct {
   name String,

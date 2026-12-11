@@ -75,34 +75,34 @@ func named(name string) ast.TypeExpr { return &ast.NamedType{Token: ident(name),
 
 func param(name string) ast.TypeParam { return ast.TypeParam{Name: name} }
 
-func variant(name string, fields ...ast.KittyField) ast.KittyVariant {
-	return ast.KittyVariant{Token: ident(name), Name: name, Fields: fields}
+func variant(name string, fields ...ast.StructField) ast.StructVariant {
+	return ast.StructVariant{Token: ident(name), Name: name, Fields: fields}
 }
 
-func field(name, typ string) ast.KittyField {
+func field(name, typ string) ast.StructField {
 	switch typ {
 	case "int", "string", "float", "bool":
-		return ast.KittyField{Name: name, TypeAnn: &ast.BasicType{Token: ident(typ), Name: typ}}
+		return ast.StructField{Name: name, TypeAnn: &ast.BasicType{Token: ident(typ), Name: typ}}
 	}
-	return ast.KittyField{Name: name, TypeAnn: named(typ)}
+	return ast.StructField{Name: name, TypeAnn: named(typ)}
 }
 
-func option() *ast.KittyStmt {
-	return &ast.KittyStmt{
+func option() *ast.StructStmt {
+	return &ast.StructStmt{
 		Token:      ident(Option),
 		Name:       Option,
 		TypeParams: []ast.TypeParam{param("T")},
-		Variants:   []ast.KittyVariant{variant(Some, field("value", "T")), variant(None)},
+		Variants:   []ast.StructVariant{variant(Some, field("value", "T")), variant(None)},
 		Prelude:    true,
 	}
 }
 
-func result() *ast.KittyStmt {
-	return &ast.KittyStmt{
+func result() *ast.StructStmt {
+	return &ast.StructStmt{
 		Token:      ident(Result),
 		Name:       Result,
 		TypeParams: []ast.TypeParam{param("T"), param("E")},
-		Variants:   []ast.KittyVariant{variant(Ok, field("value", "T")), variant(Err, field("error", "E"))},
+		Variants:   []ast.StructVariant{variant(Ok, field("value", "T")), variant(Err, field("error", "E"))},
 		Prelude:    true,
 	}
 }
@@ -115,7 +115,7 @@ func Inject(prog *ast.Program) {
 	}
 	decls := []ast.Stmt{option(), result()}
 	for _, stmt := range prog.Stmts {
-		if s, ok := stmt.(*ast.KittyStmt); ok && s.Prelude {
+		if s, ok := stmt.(*ast.StructStmt); ok && s.Prelude {
 			return
 		}
 	}
@@ -124,6 +124,6 @@ func Inject(prog *ast.Program) {
 
 // Declared reports whether a statement is one of the predeclared types.
 func Declared(stmt ast.Stmt) bool {
-	k, ok := stmt.(*ast.KittyStmt)
+	k, ok := stmt.(*ast.StructStmt)
 	return ok && k.Prelude
 }

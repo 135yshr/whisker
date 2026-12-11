@@ -875,7 +875,7 @@ func dropRepeatedTypeDecls(earlier, stmts []ast.Stmt) []ast.Stmt {
 // that two declarations written in different files can be compared.
 func typeDeclShape(st ast.Stmt) (name, shape string, ok bool) {
 	switch d := st.(type) {
-	case *ast.KittyStmt:
+	case *ast.StructStmt:
 		name = d.Name
 	case *ast.BreedStmt:
 		name = d.Name

@@ -421,7 +421,7 @@ func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
 			seen["collar "+tt.Name] = true
 			return c.containsPureFunc(tt.Underlying, seen)
 		}
-	case types.KittyType:
+	case types.StructType:
 		for _, a := range tt.Args {
 			if c.containsPureFunc(a, seen) {
 				return true
@@ -501,8 +501,8 @@ func (c *Checker) hides(want, got types.Type, depth int) bool {
 			}
 			return w.Return != nil && g.Return != nil && c.hides(w.Return, g.Return, depth+1)
 		}
-	case types.KittyType:
-		if g, ok := c.completeType(got).(types.KittyType); ok && g.Name == w.Name {
+	case types.StructType:
+		if g, ok := c.completeType(got).(types.StructType); ok && g.Name == w.Name {
 			return c.hidesAll(w.Args, g.Args, depth)
 		}
 	case types.SumType:

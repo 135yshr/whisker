@@ -798,22 +798,22 @@ func (n *IfStmt) nodeTag()            {}
 func (n *IfStmt) stmtTag()            {}
 func (n *IfStmt) exprTag()            {}
 
-// KittyField represents a field in a kitty (struct) definition.
-type KittyField struct {
+// StructField represents a field in a kitty (struct) definition.
+type StructField struct {
 	Name    string
 	TypeAnn TypeExpr
 }
 
-// KittyVariant is one alternative of a sum kitty: a constructor name and the
+// StructVariant is one alternative of a sum kitty: a constructor name and the
 // fields that alternative carries (none, for a variant like None).
-type KittyVariant struct {
+type StructVariant struct {
 	// Token is the variant name token.
 	Token token.Token
 	// Name is the variant (constructor) name.
 	Name string
 	// Fields is the list of fields this variant carries. A field written
 	// without a type has a nil TypeAnn.
-	Fields []KittyField
+	Fields []StructField
 	// Value is the value the variant stands for, an *IntLit or a *StringLit,
 	// or nil when the sum has none: `type Level struct { Debug = 1, Info }`.
 	// Either every variant of a sum has one or none does; the parser numbers
@@ -824,10 +824,10 @@ type KittyVariant struct {
 	Implicit bool
 }
 
-// KittyStmt represents a kitty definition: a struct (kitty Cat { name: string })
+// StructStmt represents a kitty definition: a struct (kitty Cat { name: string })
 // or, when it lists variants instead of fields, a sum type
 // (kitty Option { Some(value), None }).
-type KittyStmt struct {
+type StructStmt struct {
 	// Token is the kitty keyword token.
 	Token token.Token
 	// Name is the struct type name.
@@ -835,9 +835,9 @@ type KittyStmt struct {
 	// TypeParams are the type parameters of a generic type, `Option[T]`.
 	TypeParams []TypeParam
 	// Fields is the list of fields. Empty for a sum kitty.
-	Fields []KittyField
+	Fields []StructField
 	// Variants is the list of alternatives of a sum kitty, nil for a struct.
-	Variants []KittyVariant
+	Variants []StructVariant
 	// Prelude is set on the declarations the language predeclares (Option and
 	// Result, see pkg/prelude): the checker puts them before the program, and
 	// no one reads them back from source.
@@ -849,27 +849,27 @@ type KittyStmt struct {
 
 // HasValues reports whether the variants of a sum kitty stand for values, so
 // that it has a code and a from function (see desugar.Values).
-func (n *KittyStmt) HasValues() bool {
+func (n *StructStmt) HasValues() bool {
 	return len(n.Variants) > 0 && n.Variants[0].Value != nil
 }
 
 // IsSum reports whether the kitty is a sum type, one of several variants.
-func (n *KittyStmt) IsSum() bool { return len(n.Variants) > 0 }
+func (n *StructStmt) IsSum() bool { return len(n.Variants) > 0 }
 
 // VariantStmts answers each variant of a sum kitty as the struct kitty it
 // builds: its name and its fields. That is all a backend needs to construct
 // one, which is why the variants are kept in that shape.
-func (n *KittyStmt) VariantStmts() []*KittyStmt {
-	out := make([]*KittyStmt, len(n.Variants))
+func (n *StructStmt) VariantStmts() []*StructStmt {
+	out := make([]*StructStmt, len(n.Variants))
 	for i, v := range n.Variants {
-		out[i] = &KittyStmt{Token: v.Token, Name: v.Name, Fields: v.Fields}
+		out[i] = &StructStmt{Token: v.Token, Name: v.Name, Fields: v.Fields}
 	}
 	return out
 }
 
-func (n *KittyStmt) Pos() token.Position { return n.Token.Pos }
-func (n *KittyStmt) nodeTag()            {}
-func (n *KittyStmt) stmtTag()            {}
+func (n *StructStmt) Pos() token.Position { return n.Token.Pos }
+func (n *StructStmt) nodeTag()            {}
+func (n *StructStmt) stmtTag()            {}
 
 // BreedStmt represents a type alias declaration (breed Nickname = string).
 type BreedStmt struct {

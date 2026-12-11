@@ -97,7 +97,7 @@ func (m *migration) survey(prog *ast.Program) {
 				m.bound[b.Name] = true
 			}
 			visit(n.Value)
-		case *ast.KittyStmt:
+		case *ast.StructStmt:
 			m.bound[n.Name] = true
 			for _, v := range n.Variants {
 				m.bound[v.Name] = true

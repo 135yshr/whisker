@@ -40,7 +40,7 @@ type Generator struct {
 	coverBlocks       []coverBlock
 	typeInfo          *checker.TypeInfo
 	currentReturnType types.Type // return type of the function currently being generated
-	kittyDefs         map[string]*ast.KittyStmt
+	structDefs        map[string]*ast.StructStmt
 	collarDefs        map[string]*ast.CollarStmt
 	aliasToPackage    map[string]string // alias → real package name
 	packageToAlias    map[string]string // real package name → alias
@@ -48,7 +48,7 @@ type Generator struct {
 	// itself in tail position, and nil otherwise; see genTailLoop.
 	tailFn *ast.FuncStmt
 	// variantSum names the sum kitty each variant constructor belongs to.
-	// The variants themselves are in kittyDefs, as the kitties they build.
+	// The variants themselves are in structDefs, as the kitties they build.
 	variantSum map[string]string
 	// goImports holds the imports written as `nab go "path"`, by the name the
 	// program calls them: name → Go import path. They are kept apart from
@@ -347,11 +347,11 @@ func (g *Generator) Generate(prog *ast.Program) (string, error) {
 	if err := g.resolveGoMembers(prog); err != nil {
 		return "", err
 	}
-	g.collectKittyDefs(prog)
+	g.collectStructDefs(prog)
 	g.collectContracted(prog)
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
-		case *ast.KittyStmt, *ast.BreedStmt, *ast.CollarStmt:
+		case *ast.StructStmt, *ast.BreedStmt, *ast.CollarStmt:
 			continue
 		}
 		if fn, ok := stmt.(*ast.FuncStmt); ok {
@@ -425,11 +425,11 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 		return "", err
 	}
 	prefixes := g.prefixes()
-	g.collectKittyDefs(prog)
+	g.collectStructDefs(prog)
 	g.collectContracted(prog)
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
-		case *ast.KittyStmt, *ast.BreedStmt, *ast.CollarStmt:
+		case *ast.StructStmt, *ast.BreedStmt, *ast.CollarStmt:
 			continue
 		}
 		if fn, ok := stmt.(*ast.FuncStmt); ok {
@@ -1837,21 +1837,21 @@ func (g *Generator) estimateEndPos(stmt ast.Stmt) (line, col int) {
 	}
 }
 
-func (g *Generator) collectKittyDefs(prog *ast.Program) {
-	g.kittyDefs = make(map[string]*ast.KittyStmt)
+func (g *Generator) collectStructDefs(prog *ast.Program) {
+	g.structDefs = make(map[string]*ast.StructStmt)
 	g.collarDefs = make(map[string]*ast.CollarStmt)
 	g.variantSum = make(map[string]string)
 	for _, stmt := range prog.Stmts {
-		if ks, ok := stmt.(*ast.KittyStmt); ok {
+		if ks, ok := stmt.(*ast.StructStmt); ok {
 			if ks.IsSum() {
 				// A sum kitty has no constructor of its own; each variant is one.
 				for _, v := range ks.VariantStmts() {
-					g.kittyDefs[v.Name] = v
+					g.structDefs[v.Name] = v
 					g.variantSum[v.Name] = ks.Name
 				}
 				continue
 			}
-			g.kittyDefs[ks.Name] = ks
+			g.structDefs[ks.Name] = ks
 		}
 		if cs, ok := stmt.(*ast.CollarStmt); ok {
 			g.collarDefs[cs.Name] = cs
@@ -1861,7 +1861,7 @@ func (g *Generator) collectKittyDefs(prog *ast.Program) {
 
 func (g *Generator) genStmtOrError(stmt ast.Stmt) (string, error) {
 	switch stmt.(type) {
-	case *ast.KittyStmt, *ast.BreedStmt, *ast.CollarStmt:
+	case *ast.StructStmt, *ast.BreedStmt, *ast.CollarStmt:
 		return "", nil
 	}
 	if s, ok := stmt.(*ast.FetchStmt); ok {
@@ -2074,7 +2074,7 @@ func (g *Generator) isVariantRef(e *ast.Ident) bool {
 	if g.typeInfo == nil || !g.typeInfo.VariantRefs[e] {
 		return false
 	}
-	_, ok := g.kittyDefs[e.Name]
+	_, ok := g.structDefs[e.Name]
 	return ok
 }
 
@@ -2192,7 +2192,7 @@ func (g *Generator) genCall(e *ast.CallExpr) string {
 			}
 			return fmt.Sprintf("%s(%s)", b.Go, argStr)
 		}
-		if ks, ok := g.kittyDefs[ident.Name]; ok {
+		if ks, ok := g.structDefs[ident.Name]; ok {
 			return g.genConstruct(ks, argStr)
 		}
 		if _, ok := g.collarDefs[ident.Name]; ok {
@@ -2318,7 +2318,7 @@ func (g *Generator) genCallMember(objCode, member, argStr string) string {
 
 // genConstruct builds a kitty, or a variant of a sum kitty, from arguments
 // already generated as meow.Values.
-func (g *Generator) genConstruct(ks *ast.KittyStmt, argStr string) string {
+func (g *Generator) genConstruct(ks *ast.StructStmt, argStr string) string {
 	fieldNames := make([]string, len(ks.Fields))
 	for i, f := range ks.Fields {
 		fieldNames[i] = fmt.Sprintf("%q", f.Name)
@@ -2340,7 +2340,7 @@ func (g *Generator) genConstruct(ks *ast.KittyStmt, argStr string) string {
 // no fields is the value itself, and one with fields is the function that
 // builds it.
 func (g *Generator) genVariantValue(name string) string {
-	ks := g.kittyDefs[name]
+	ks := g.structDefs[name]
 	if len(ks.Fields) == 0 {
 		return g.genConstruct(ks, "")
 	}

@@ -11,7 +11,7 @@ import (
 
 func variantValues(t *testing.T, src string) (names []string, values []int64) {
 	t.Helper()
-	k := parseWsk(t, src).Stmts[0].(*ast.KittyStmt)
+	k := parseWsk(t, src).Stmts[0].(*ast.StructStmt)
 	for _, v := range k.Variants {
 		names = append(names, v.Name)
 		values = append(values, v.Value.(*ast.IntLit).Value)
@@ -77,7 +77,7 @@ print(levelFrom(2))
 }
 
 func TestPlainSumHasNoCodeFunctions(t *testing.T) {
-	k := parseWsk(t, "type S struct { A, B }\n").Stmts[0].(*ast.KittyStmt)
+	k := parseWsk(t, "type S struct { A, B }\n").Stmts[0].(*ast.StructStmt)
 	if k.HasValues() {
 		t.Error("a sum with no values reports having them")
 	}
@@ -94,7 +94,7 @@ func TestSumWithNoValueGetsNoFunctions(t *testing.T) {
 	// levelCode is not made for a list of names alone, so it is not defined.
 	src := "type Level struct { Debug, Info }\nprint(levelCode(Info))\n"
 	prog := parseWsk(t, src)
-	if prog.Stmts[0].(*ast.KittyStmt).HasValues() {
+	if prog.Stmts[0].(*ast.StructStmt).HasValues() {
 		t.Error("a list of names alone stands for values")
 	}
 }

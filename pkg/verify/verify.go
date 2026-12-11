@@ -372,7 +372,7 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 			elems[i] = el
 		}
 		return sort{elems: elems}, ""
-	case types.KittyType, types.SumType:
+	case types.StructType, types.SumType:
 		return r.data(t, path)
 	case types.MapType:
 		return r.dict(t, path)

@@ -30,7 +30,7 @@ func (r *ShadowsBuiltinRule) Check(prog *ast.Program, report func(Diagnostic)) {
 	// before anything is reported.
 	for _, stmt := range prog.Stmts {
 		switch d := stmt.(type) {
-		case *ast.KittyStmt:
+		case *ast.StructStmt:
 			if d.IsSum() {
 				for _, v := range d.Variants {
 					s.declared[v.Name] = "variant"

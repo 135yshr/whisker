@@ -150,7 +150,7 @@ func (c *Checker) checkListPattern(p *ast.ListPattern, want types.Type) {
 	case types.ListType:
 		elem = w.Elem
 	case types.IntType, types.UIntType, types.FloatType, types.StringType, types.BoolType, types.UnitType,
-		types.MapType, types.DecoderType, types.FuncType, types.KittyType, types.SumType, types.CollarType:
+		types.MapType, types.DecoderType, types.FuncType, types.StructType, types.SumType, types.CollarType:
 		c.addError(p.Token.Pos, "a list pattern can never match a value of type %s", c.typeName(w))
 	}
 	for _, e := range p.Elems {
@@ -162,12 +162,12 @@ func (c *Checker) checkListPattern(p *ast.ListPattern, want types.Type) {
 }
 
 func (c *Checker) checkConstructorPattern(p *ast.ConstructorPattern, want types.Type) {
-	var fields []types.KittyFieldType
-	if kt, ok := c.info.KittyTypes[p.Name]; ok {
+	var fields []types.StructFieldType
+	if kt, ok := c.info.StructTypes[p.Name]; ok {
 		fields = c.variantFields(kt, want)
 		c.checkVariantOf(p.Name, p.Token.Pos, want)
 	} else if ct, ok := c.info.CollarTypes[p.Name]; ok {
-		fields = []types.KittyFieldType{{Name: "value", Type: ct.Underlying}}
+		fields = []types.StructFieldType{{Name: "value", Type: ct.Underlying}}
 		c.checkVariantOf(p.Name, p.Token.Pos, want)
 	} else {
 		c.addError(p.Token.Pos, "%s in a pattern is not a %s, %s or variant", p.Name, c.term("kitty"), c.term("collar"))
@@ -221,7 +221,7 @@ func (c *Checker) checkConstructorFits(name string, pos token.Position, want typ
 	case c.info.CollarTypes[name].Name != "":
 		built = c.info.CollarTypes[name]
 	default:
-		if kt, ok := c.info.KittyTypes[name]; ok {
+		if kt, ok := c.info.StructTypes[name]; ok {
 			built = kt
 		}
 	}
@@ -334,7 +334,7 @@ func (c *Checker) columnConstructors(rows [][]ast.Pattern, t types.Type) []const
 		return sumConstructors(tt)
 	case types.BoolType:
 		return []constructor{{name: boolTrue}, {name: boolFalse}}
-	case types.KittyType:
+	case types.StructType:
 		if sum, isVariant := c.info.VariantSum[tt.Name]; isVariant {
 			return sumConstructors(c.info.SumTypes[sum])
 		}
@@ -382,7 +382,7 @@ func (c *Checker) fieldTypes(k constructor) []types.Type {
 		copy(out, k.fields)
 		return out
 	}
-	if kt, ok := c.info.KittyTypes[k.name]; ok {
+	if kt, ok := c.info.StructTypes[k.name]; ok {
 		for i, f := range kt.Fields {
 			if i < len(out) {
 				out[i] = f.Type
@@ -400,7 +400,7 @@ func (c *Checker) fieldTypes(k constructor) []types.Type {
 func (c *Checker) patternConstructor(p ast.Pattern) (string, []ast.Pattern, bool) {
 	switch q := p.(type) {
 	case *ast.ConstructorPattern:
-		if _, ok := c.info.KittyTypes[q.Name]; ok {
+		if _, ok := c.info.StructTypes[q.Name]; ok {
 			return q.Name, q.Args, true
 		}
 		if _, ok := c.info.CollarTypes[q.Name]; ok {
@@ -417,7 +417,7 @@ func (c *Checker) patternConstructor(p ast.Pattern) (string, []ast.Pattern, bool
 		if !ok || !c.info.VariantRefs[ident] {
 			return "", nil, false
 		}
-		if len(c.info.KittyTypes[ident.Name].Fields) == 0 {
+		if len(c.info.StructTypes[ident.Name].Fields) == 0 {
 			return ident.Name, nil, true
 		}
 	}

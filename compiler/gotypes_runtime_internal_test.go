@@ -147,7 +147,7 @@ func TestTheMappingMatchesWhatTheRuntimeBuilds(t *testing.T) {
 		}
 		value, fails := f.Outcome()
 		got := meow.CallGo(row.pkg+"."+row.name, row.fn, row.args...)
-		if k, isKitty := got.(*meow.Kitty); isKitty && fails {
+		if k, isStruct := got.(*meow.Kitty); isStruct && fails {
 			if meow.IsErr(got) {
 				if why := kindOf(types.StringType{}, k.Fields["error"]); why != "" {
 					t.Errorf("%s.%s: the failure should be a string: %s", row.pkg, row.name, why)

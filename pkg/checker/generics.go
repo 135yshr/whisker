@@ -155,14 +155,14 @@ func (c *Checker) applyAlias(t *ast.NamedType, at types.AliasType) types.Type {
 // instantiateDecl answers a kitty or sum with the types of its fields written
 // for its arguments (or, bare, for unknown ones), so that what reads a field
 // sees `int` where the declaration says `T`.
-func instantiateKitty(k types.KittyType) types.KittyType {
+func instantiateStruct(k types.StructType) types.StructType {
 	if len(k.Params) == 0 {
 		return k
 	}
 	m := bindParams(k.Params, k.Args)
-	fields := make([]types.KittyFieldType, len(k.Fields))
+	fields := make([]types.StructFieldType, len(k.Fields))
 	for i, f := range k.Fields {
-		fields[i] = types.KittyFieldType{Name: f.Name, Type: types.Instantiate(f.Type, k.Params, m)}
+		fields[i] = types.StructFieldType{Name: f.Name, Type: types.Instantiate(f.Type, k.Params, m)}
 	}
 	k.Fields = fields
 	return k
@@ -175,9 +175,9 @@ func instantiateSum(s types.SumType) types.SumType {
 	m := bindParams(s.Params, s.Args)
 	variants := make([]types.VariantType, len(s.Variants))
 	for i, v := range s.Variants {
-		fields := make([]types.KittyFieldType, len(v.Fields))
+		fields := make([]types.StructFieldType, len(v.Fields))
 		for j, f := range v.Fields {
-			fields[j] = types.KittyFieldType{Name: f.Name, Type: types.Instantiate(f.Type, s.Params, m)}
+			fields[j] = types.StructFieldType{Name: f.Name, Type: types.Instantiate(f.Type, s.Params, m)}
 		}
 		variants[i] = types.VariantType{Name: v.Name, Fields: fields}
 	}
@@ -187,17 +187,17 @@ func instantiateSum(s types.SumType) types.SumType {
 
 // variantFields answers the fields of a variant (or kitty) as they are for the
 // value being matched or built: `Some(x)` taken from an Option[int] has an int.
-func (c *Checker) variantFields(kt types.KittyType, want types.Type) []types.KittyFieldType {
+func (c *Checker) variantFields(kt types.StructType, want types.Type) []types.StructFieldType {
 	if len(kt.Params) == 0 {
 		return kt.Fields
 	}
 	switch w := types.Unwrap(want).(type) {
 	case types.SumType:
 		kt.Args = w.Args
-	case types.KittyType:
+	case types.StructType:
 		kt.Args = w.Args
 	}
-	return instantiateKitty(kt).Fields
+	return instantiateStruct(kt).Fields
 }
 
 // --- calls ---
@@ -228,7 +228,7 @@ func (c *Checker) genericCallee(e *ast.CallExpr) (types.FuncType, bool, bool) {
 		return sig, ok, true
 	}
 	if c.reachesConstructor(ident.Name) {
-		if kt, ok := c.info.KittyTypes[ident.Name]; ok && len(kt.Params) > 0 {
+		if kt, ok := c.info.StructTypes[ident.Name]; ok && len(kt.Params) > 0 {
 			return c.constructorSig(kt), true, false
 		}
 		return types.FuncType{}, false, false
@@ -241,12 +241,12 @@ func (c *Checker) genericCallee(e *ast.CallExpr) (types.FuncType, bool, bool) {
 
 // constructorSig is the signature of the constructor of a generic kitty or
 // variant: its fields in, the type instantiated at the parameters out.
-func (c *Checker) constructorSig(kt types.KittyType) types.FuncType {
+func (c *Checker) constructorSig(kt types.StructType) types.FuncType {
 	ps := make([]types.Type, len(kt.Fields))
 	for i, f := range kt.Fields {
 		ps[i] = f.Type
 	}
-	var ret types.Type = types.KittyType{Name: kt.Name, Fields: kt.Fields, Params: kt.Params, Args: asArgs(kt.Params)}
+	var ret types.Type = types.StructType{Name: kt.Name, Fields: kt.Fields, Params: kt.Params, Args: asArgs(kt.Params)}
 	if sum, ok := c.info.VariantSum[kt.Name]; ok {
 		st := c.info.SumTypes[sum]
 		st.Args = asArgs(st.Params)

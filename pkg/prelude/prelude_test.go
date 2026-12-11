@@ -12,17 +12,17 @@ import (
 func names(prog *ast.Program) []string {
 	var out []string
 	for _, s := range prog.Stmts {
-		if k, ok := s.(*ast.KittyStmt); ok {
+		if k, ok := s.(*ast.StructStmt); ok {
 			out = append(out, k.Name)
 		}
 	}
 	return out
 }
 
-func sum(name string, variants ...string) *ast.KittyStmt {
-	k := &ast.KittyStmt{Token: token.Token{Literal: name}, Name: name}
+func sum(name string, variants ...string) *ast.StructStmt {
+	k := &ast.StructStmt{Token: token.Token{Literal: name}, Name: name}
 	for _, v := range variants {
-		k.Variants = append(k.Variants, ast.KittyVariant{Name: v})
+		k.Variants = append(k.Variants, ast.StructVariant{Name: v})
 	}
 	return k
 }

@@ -59,7 +59,7 @@ func TestTupleTypes(t *testing.T) {
 	if _, ok := prog.Stmts[1].(*ast.VarStmt).TypeAnn.(*ast.TupleTypeExpr); !ok {
 		t.Errorf("binding type is %#v", prog.Stmts[1])
 	}
-	k, ok := prog.Stmts[2].(*ast.KittyStmt)
+	k, ok := prog.Stmts[2].(*ast.StructStmt)
 	if !ok || len(k.Fields) != 2 {
 		t.Fatalf("struct is %#v", prog.Stmts[2])
 	}

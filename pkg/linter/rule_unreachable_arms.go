@@ -22,7 +22,7 @@ func (r *UnreachableArmRule) Check(prog *ast.Program, report func(Diagnostic)) {
 	sumOf := map[string]string{}
 	variants := map[string][]string{}
 	for _, stmt := range prog.Stmts {
-		if k, ok := stmt.(*ast.KittyStmt); ok && k.IsSum() {
+		if k, ok := stmt.(*ast.StructStmt); ok && k.IsSum() {
 			for _, v := range k.Variants {
 				sumOf[v.Name] = k.Name
 				variants[k.Name] = append(variants[k.Name], v.Name)

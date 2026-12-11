@@ -884,7 +884,7 @@ func (p *Parser) parseTypeDecl() ast.Stmt {
 	case p.curWord("struct") && p.peekPastNewlines(1) == token.LBRACE:
 		p.advance()
 		stmt := p.parseStructBody(tok, nameTok.Literal)
-		if ks, ok := stmt.(*ast.KittyStmt); ok {
+		if ks, ok := stmt.(*ast.StructStmt); ok {
 			ks.TypeParams = typeParams
 			if ks.HasValues() {
 				p.checkValueNames(nameTok, ks.Name)
@@ -927,12 +927,12 @@ func (p *Parser) parseStructBody(tok token.Token, typeName string) ast.Stmt {
 	// variants are capitalised.
 	tupleField := p.peek().Type == token.LPAREN && !isCapitalised(p.cur.Literal)
 	if p.cur.Type == token.IDENT && !startsType(p.peek().Type) && p.peek().Type != token.STAR && !tupleField {
-		return &ast.KittyStmt{Token: tok, Name: typeName, Variants: p.parseVariants()}
+		return &ast.StructStmt{Token: tok, Name: typeName, Variants: p.parseVariants()}
 	}
-	var fields []ast.KittyField
+	var fields []ast.StructField
 	for p.cur.Type != token.RBRACE && p.cur.Type != token.EOF {
 		fieldName := p.expect(token.IDENT)
-		fields = append(fields, ast.KittyField{Name: fieldName.Literal, TypeAnn: p.parseValueType()})
+		fields = append(fields, ast.StructField{Name: fieldName.Literal, TypeAnn: p.parseValueType()})
 		p.skipNewlines()
 		if p.cur.Type == token.COMMA {
 			p.advance()
@@ -940,7 +940,7 @@ func (p *Parser) parseStructBody(tok token.Token, typeName string) ast.Stmt {
 		}
 	}
 	p.expect(token.RBRACE)
-	return &ast.KittyStmt{Token: tok, Name: typeName, Fields: fields}
+	return &ast.StructStmt{Token: tok, Name: typeName, Fields: fields}
 }
 
 // atPointerBinding reports whether `name *Type :=` is ahead: a binding whose
@@ -955,11 +955,11 @@ func startsType(t token.TokenType) bool {
 	return t == token.IDENT || t == token.FUNC
 }
 
-func (p *Parser) parseVariants() []ast.KittyVariant {
-	var variants []ast.KittyVariant
+func (p *Parser) parseVariants() []ast.StructVariant {
+	var variants []ast.StructVariant
 	for p.cur.Type != token.RBRACE && p.cur.Type != token.EOF {
 		vname := p.expect(token.IDENT)
-		v := ast.KittyVariant{Token: vname, Name: vname.Literal}
+		v := ast.StructVariant{Token: vname, Name: vname.Literal}
 		if p.cur.Type == token.ASSIGN {
 			p.advance()
 			v.Value = p.parseVariantValue()
@@ -973,7 +973,7 @@ func (p *Parser) parseVariants() []ast.KittyVariant {
 				if !p.curIs(token.COMMA, token.RPAREN, token.NEWLINE) {
 					typeAnn = p.parseValueType()
 				}
-				v.Fields = append(v.Fields, ast.KittyField{Name: fieldName.Literal, TypeAnn: typeAnn})
+				v.Fields = append(v.Fields, ast.StructField{Name: fieldName.Literal, TypeAnn: typeAnn})
 				p.skipNewlines()
 				if p.cur.Type != token.COMMA {
 					break
@@ -1040,7 +1040,7 @@ func (p *Parser) parseVariantValue() ast.Expr {
 // first is 0; a String has no next, so every variant of a sum of Strings says
 // its own. Two variants may not stand for the same value, or a value could not
 // be turned back into the variant it came from.
-func (p *Parser) numberVariants(vs []ast.KittyVariant) {
+func (p *Parser) numberVariants(vs []ast.StructVariant) {
 	written := false
 	for _, v := range vs {
 		written = written || v.Value != nil
@@ -1267,7 +1267,7 @@ func (p *Parser) resolveSurface(prog *ast.Program) {
 	declared := map[string]bool{}
 	for _, stmt := range prog.Stmts {
 		switch s := stmt.(type) {
-		case *ast.KittyStmt:
+		case *ast.StructStmt:
 			declared[s.Name] = true
 			for _, v := range s.Variants {
 				declared[v.Name] = true

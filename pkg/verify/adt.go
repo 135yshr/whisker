@@ -122,19 +122,19 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 		params []types.TypeVar
 		args   []types.Type
 		defs   []variantSort
-		fields [][]types.KittyFieldType
+		fields [][]types.StructFieldType
 		isStr  bool
 	)
 	switch t := t.(type) {
-	case types.KittyType:
+	case types.StructType:
 		if info != nil {
-			if k, ok := info.KittyTypes[t.Name]; ok {
+			if k, ok := info.StructTypes[t.Name]; ok {
 				t.Fields, t.Params = k.Fields, k.Params
 			}
 		}
 		name, params, args, isStr = t.Name, t.Params, t.Args, true
 		defs = []variantSort{{name: t.Name}}
-		fields = [][]types.KittyFieldType{t.Fields}
+		fields = [][]types.StructFieldType{t.Fields}
 	case types.SumType:
 		if info != nil {
 			if st, ok := info.SumTypes[t.Name]; ok {
@@ -260,7 +260,7 @@ func (t *translator) ident(e *ast.Ident, hint *sort) (v val, ok bool, err error)
 	if t.info.FuncRefs[e] || t.info.BuiltinRefs[e] {
 		return val{}, false, nil
 	}
-	if _, isKitty := t.info.KittyTypes[e.Name]; !isKitty {
+	if _, isStruct := t.info.StructTypes[e.Name]; !isStruct {
 		return val{}, false, nil
 	}
 	s, err := t.resolveData(e, e.Name, hint)
@@ -284,7 +284,7 @@ func (t *translator) construct(e *ast.CallExpr, id *ast.Ident, shown ast.Expr, e
 		v, err = t.unwrapOr(e, shown, env)
 		return v, true, err
 	}
-	if _, isKitty := t.info.KittyTypes[id.Name]; !isKitty {
+	if _, isStruct := t.info.StructTypes[id.Name]; !isStruct {
 		return val{}, false, nil
 	}
 	// A call a pipe stands for (`x |> Point()`) is built here and has no type
@@ -368,7 +368,7 @@ func (t *translator) isData(e ast.Expr) bool {
 		return false
 	}
 	switch types.Unwrap(t.info.ExprTypes[e]).(type) {
-	case types.KittyType, types.SumType:
+	case types.StructType, types.SumType:
 		return true
 	}
 	return false

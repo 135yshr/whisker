@@ -201,7 +201,7 @@ func (f FuncType) Equals(t Type) bool {
 }
 
 // gradualEquals compares two types inside a function type. A breed is the
-// type it names, on either side, so both are unwrapped first: KittyType's own
+// type it names, on either side, so both are unwrapped first: StructType's own
 // Equals does not see through an alias.
 func gradualEquals(a, b Type) bool {
 	if a == nil || b == nil {
@@ -214,25 +214,25 @@ func gradualEquals(a, b Type) bool {
 	return a.Equals(b)
 }
 
-// KittyFieldType represents a field in a kitty type.
-type KittyFieldType struct {
+// StructFieldType represents a field in a kitty type.
+type StructFieldType struct {
 	Name string
 	Type Type
 }
 
-// KittyType represents a user-defined struct type.
-type KittyType struct {
+// StructType represents a user-defined struct type.
+type StructType struct {
 	Name   string
-	Fields []KittyFieldType
+	Fields []StructFieldType
 	// Params are the type parameters of a generic kitty (or of the sum a
 	// variant belongs to); Args instantiate them. See the package comment.
 	Params []TypeVar
 	Args   []Type
 }
 
-func (k KittyType) String() string { return nameWithArgs(k.Name, k.Args) }
-func (k KittyType) Equals(t Type) bool {
-	o, ok := t.(KittyType)
+func (k StructType) String() string { return nameWithArgs(k.Name, k.Args) }
+func (k StructType) Equals(t Type) bool {
+	o, ok := t.(StructType)
 	return ok && k.Name == o.Name && argsEqual(k.Args, o.Args)
 }
 
@@ -240,7 +240,7 @@ func (k KittyType) Equals(t Type) bool {
 // the fields it carries.
 type VariantType struct {
 	Name   string
-	Fields []KittyFieldType
+	Fields []StructFieldType
 }
 
 // SumType represents a sum kitty: a value that is exactly one of several
@@ -369,7 +369,7 @@ func Spell(t Type, spell func(string) string) string {
 			name = spell(word)
 		}
 		return spellWithArgs(name, t.Args, spell)
-	case KittyType:
+	case StructType:
 		return spellWithArgs(t.Name, t.Args, spell)
 	case GoType:
 		if t.Pointee != nil {

@@ -23,7 +23,7 @@ type TypeInfo struct {
 	ExprTypes   map[ast.Expr]types.Type
 	VarTypes    map[string]types.Type
 	FuncTypes   map[string]types.FuncType
-	KittyTypes  map[string]types.KittyType
+	StructTypes map[string]types.StructType
 	AliasTypes  map[string]types.AliasType
 	CollarTypes map[string]types.CollarType
 	ImportNames map[string]string // effective name → package path
@@ -62,7 +62,7 @@ type TypeInfo struct {
 	// constant space however deep it goes.
 	TailCalls map[*ast.ReturnStmt]bool
 	// SumTypes holds the sum kitties by name. Each variant of one is also in
-	// KittyTypes, under its own name, as the struct kitty it constructs.
+	// StructTypes, under its own name, as the struct kitty it constructs.
 	SumTypes map[string]types.SumType
 	// VariantSum names the sum kitty each variant belongs to.
 	VariantSum map[string]string
@@ -93,7 +93,7 @@ func NewTypeInfo() *TypeInfo {
 		ExprTypes:      make(map[ast.Expr]types.Type),
 		VarTypes:       make(map[string]types.Type),
 		FuncTypes:      make(map[string]types.FuncType),
-		KittyTypes:     make(map[string]types.KittyType),
+		StructTypes:    make(map[string]types.StructType),
 		SumTypes:       make(map[string]types.SumType),
 		VariantSum:     make(map[string]string),
 		VariantRefs:    make(map[*ast.Ident]bool),
@@ -387,7 +387,7 @@ func (c *Checker) reachesBuiltin(name string) bool {
 // or collar statement — so the same rule a builtin gets applies: anything bound
 // under the name, at any depth or at the top level, has taken it over.
 func (c *Checker) reachesConstructor(name string) bool {
-	if _, ok := c.info.KittyTypes[name]; !ok {
+	if _, ok := c.info.StructTypes[name]; !ok {
 		if _, ok := c.info.CollarTypes[name]; !ok {
 			return false
 		}
@@ -401,9 +401,9 @@ func (c *Checker) reachesConstructor(name string) bool {
 func (c *Checker) noteCallResolution(ident *ast.Ident) {
 	shadowable := builtins.Known(ident.Name)
 	if !shadowable {
-		_, isKitty := c.info.KittyTypes[ident.Name]
+		_, isStruct := c.info.StructTypes[ident.Name]
 		_, isCollar := c.info.CollarTypes[ident.Name]
-		shadowable = isKitty || isCollar
+		shadowable = isStruct || isCollar
 	}
 	if shadowable && !c.reachesBuiltin(ident.Name) && !c.reachesConstructor(ident.Name) {
 		c.info.TakenByBinding[ident] = true
@@ -571,7 +571,7 @@ func (c *Checker) known(name string) bool {
 	if _, ok := c.info.FuncTypes[name]; ok {
 		return true
 	}
-	if _, ok := c.info.KittyTypes[name]; ok {
+	if _, ok := c.info.StructTypes[name]; ok {
 		return true
 	}
 	if _, ok := c.info.CollarTypes[name]; ok {
@@ -689,7 +689,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	for _, stmt := range prog.Stmts {
 		var typeName string
 		var typePos token.Position
-		if ks, ok := stmt.(*ast.KittyStmt); ok && ks.Prelude {
+		if ks, ok := stmt.(*ast.StructStmt); ok && ks.Prelude {
 			c.preludeNames[ks.Name] = ks.Name
 			for _, v := range ks.Variants {
 				c.preludeNames[v.Name] = ks.Name
@@ -700,11 +700,11 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 			typeName, typePos = s.Name, s.Token.Pos
 		case *ast.CollarStmt:
 			typeName, typePos = s.Name, s.Token.Pos
-		case *ast.KittyStmt:
+		case *ast.StructStmt:
 			typeName, typePos = s.Name, s.Token.Pos
 		}
 		if typeName != "" {
-			if ks, ok := stmt.(*ast.KittyStmt); !ok || !ks.Prelude {
+			if ks, ok := stmt.(*ast.StructStmt); !ok || !ks.Prelude {
 				c.userNames[typeName] = true
 				c.checkReservedName(typePos, typeName)
 			}
@@ -715,7 +715,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		}
 		// A variant's name is a constructor's name, and so shares the
 		// namespace types and their constructors live in.
-		if ks, ok := stmt.(*ast.KittyStmt); ok {
+		if ks, ok := stmt.(*ast.StructStmt); ok {
 			for _, v := range ks.Variants {
 				if !ks.Prelude {
 					c.userNames[v.Name] = true
@@ -733,16 +733,16 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		if cs, ok := stmt.(*ast.CollarStmt); ok {
 			c.info.CollarTypes[cs.Name] = types.CollarType{Name: cs.Name, Underlying: types.AnyType{}}
 		}
-		if ks, ok := stmt.(*ast.KittyStmt); ok {
+		if ks, ok := stmt.(*ast.StructStmt); ok {
 			tvars := c.typeVarsOf(ks, ks.TypeParams)
 			if ks.IsSum() {
 				c.info.SumTypes[ks.Name] = types.SumType{Name: ks.Name, Params: tvars}
 				for _, v := range ks.Variants {
-					c.info.KittyTypes[v.Name] = types.KittyType{Name: v.Name, Params: tvars}
+					c.info.StructTypes[v.Name] = types.StructType{Name: v.Name, Params: tvars}
 					c.info.VariantSum[v.Name] = ks.Name
 				}
 			} else {
-				c.info.KittyTypes[ks.Name] = types.KittyType{Name: ks.Name, Params: tvars}
+				c.info.StructTypes[ks.Name] = types.StructType{Name: ks.Name, Params: tvars}
 			}
 		}
 	}
@@ -764,7 +764,7 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		case *ast.FuncStmt:
 			defNames = []string{s.Name}
 			pos = s.Token.Pos
-		case *ast.KittyStmt:
+		case *ast.StructStmt:
 			defNames = []string{s.Name}
 			pos = s.Token.Pos
 		case *ast.BreedStmt:
@@ -800,30 +800,30 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 			ct.Underlying = c.resolveTypeExpr(cs.Wrapped)
 			c.info.CollarTypes[cs.Name] = ct
 		}
-		if ks, ok := stmt.(*ast.KittyStmt); ok && ks.IsSum() {
+		if ks, ok := stmt.(*ast.StructStmt); ok && ks.IsSum() {
 			st := c.info.SumTypes[ks.Name]
 			leave := c.withTypeVars(st.Params)
 			st.Variants = make([]types.VariantType, len(ks.Variants))
 			for i, v := range ks.Variants {
-				fields := make([]types.KittyFieldType, len(v.Fields))
+				fields := make([]types.StructFieldType, len(v.Fields))
 				for j, f := range v.Fields {
-					fields[j] = types.KittyFieldType{Name: f.Name, Type: c.resolveTypeExpr(f.TypeAnn)}
+					fields[j] = types.StructFieldType{Name: f.Name, Type: c.resolveTypeExpr(f.TypeAnn)}
 				}
 				st.Variants[i] = types.VariantType{Name: v.Name, Fields: fields}
-				c.info.KittyTypes[v.Name] = types.KittyType{Name: v.Name, Fields: fields, Params: st.Params}
+				c.info.StructTypes[v.Name] = types.StructType{Name: v.Name, Fields: fields, Params: st.Params}
 			}
 			leave()
 			c.info.SumTypes[ks.Name] = st
-		} else if ks, ok := stmt.(*ast.KittyStmt); ok {
-			kt := c.info.KittyTypes[ks.Name]
+		} else if ks, ok := stmt.(*ast.StructStmt); ok {
+			kt := c.info.StructTypes[ks.Name]
 			leave := c.withTypeVars(kt.Params)
-			fields := make([]types.KittyFieldType, len(ks.Fields))
+			fields := make([]types.StructFieldType, len(ks.Fields))
 			for i, f := range ks.Fields {
-				fields[i] = types.KittyFieldType{Name: f.Name, Type: c.resolveTypeExpr(f.TypeAnn)}
+				fields[i] = types.StructFieldType{Name: f.Name, Type: c.resolveTypeExpr(f.TypeAnn)}
 			}
 			leave()
 			kt.Fields = fields
-			c.info.KittyTypes[ks.Name] = kt
+			c.info.StructTypes[ks.Name] = kt
 		}
 	}
 
@@ -1037,7 +1037,7 @@ func (c *Checker) resolveTypeExpr(te ast.TypeExpr) types.Type {
 			c.addError(t.Token.Pos, "%s is a variant of %s, not a type; write %s", t.Name, c.info.VariantSum[t.Name], c.info.VariantSum[t.Name])
 			return types.AnyType{}
 		}
-		if kt, ok := c.info.KittyTypes[t.Name]; ok {
+		if kt, ok := c.info.StructTypes[t.Name]; ok {
 			kt.Args = c.argsFor(t.Name, t.Token.Pos, len(kt.Params), c.resolveTypeArgs(t.Args))
 			return kt
 		}
@@ -1136,10 +1136,10 @@ func (c *Checker) resolveGoType(t *ast.NamedType) types.Type {
 // time any expression is inferred, so it is asked again here.
 func (c *Checker) completeType(t types.Type) types.Type {
 	switch tt := t.(type) {
-	case types.KittyType:
-		if full, ok := c.info.KittyTypes[tt.Name]; ok {
+	case types.StructType:
+		if full, ok := c.info.StructTypes[tt.Name]; ok {
 			full.Args = tt.Args
-			return instantiateKitty(full)
+			return instantiateStruct(full)
 		}
 	case types.CollarType:
 		if full, ok := c.info.CollarTypes[tt.Name]; ok {
@@ -1170,7 +1170,7 @@ func (c *Checker) checkStmt(stmt ast.Stmt) {
 		c.rejectUnused(s.Expr, c.inferExpr(s.Expr))
 	case *ast.FetchStmt:
 		c.checkFetchStmt(s)
-	case *ast.KittyStmt:
+	case *ast.StructStmt:
 		// already registered in first pass
 	case *ast.BreedStmt:
 		// already registered in first pass
@@ -1498,7 +1498,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			// A generic sum named by itself, None or Some, has arguments that
 			// nothing here fixes: they are unknown, and fit what is wanted.
 			st.Args = anyArgs(len(st.Params))
-			fields := c.info.KittyTypes[e.Name].Fields
+			fields := c.info.StructTypes[e.Name].Fields
 			if len(fields) == 0 {
 				return st
 			}
@@ -1615,7 +1615,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		if st, ok := objType.(types.SumType); ok {
 			return c.inferSumMember(e, st)
 		}
-		if kt, ok := objType.(types.KittyType); ok {
+		if kt, ok := objType.(types.StructType); ok {
 			for _, f := range kt.Fields {
 				if f.Name == e.Member {
 					return f.Type
@@ -1842,7 +1842,7 @@ func (c *Checker) fieldOwner(m *ast.MemberExpr, recv types.Type) (string, bool) 
 		return "", false
 	}
 	switch t := c.completeType(types.Unwrap(recv)).(type) {
-	case types.KittyType:
+	case types.StructType:
 		for _, f := range t.Fields {
 			if f.Name == m.Member {
 				return t.Name, true
@@ -2038,7 +2038,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		}
 
 		// Check kitty constructors, when the name still reaches one.
-		if kt, ok := c.info.KittyTypes[ident.Name]; ok && c.reachesConstructor(ident.Name) {
+		if kt, ok := c.info.StructTypes[ident.Name]; ok && c.reachesConstructor(ident.Name) {
 			if len(args) != len(kt.Fields) {
 				c.addError(e.Token.Pos, "%s expects %d fields but got %d",
 					ident.Name, len(kt.Fields), len(args))
@@ -2116,7 +2116,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		}
 		typeName := ""
 		switch tt := objType.(type) {
-		case types.KittyType:
+		case types.StructType:
 			typeName = tt.Name
 		case types.SumType:
 			typeName = tt.Name
@@ -2162,7 +2162,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 					return types.AnyType{}
 				}
 			}
-			if kt, isKitty := c.completeType(objType).(types.KittyType); isKitty {
+			if kt, isStruct := c.completeType(objType).(types.StructType); isStruct {
 				for _, f := range kt.Fields {
 					if f.Name != member.Member {
 						continue

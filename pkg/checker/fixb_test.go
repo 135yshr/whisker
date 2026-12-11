@@ -22,7 +22,7 @@ c Num := dbl(a)
 	}
 }
 
-func TestKittyConstructorChecksArgumentTypes(t *testing.T) {
+func TestStructConstructorChecksArgumentTypes(t *testing.T) {
 	_, errs := check(t, `type Point struct { x Int, y Int }
 p := Point("a", 2)
 `)

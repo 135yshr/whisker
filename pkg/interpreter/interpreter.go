@@ -32,12 +32,12 @@ type stepLimitExceeded struct{}
 
 // Interpreter executes a Meow AST directly.
 type Interpreter struct {
-	globals   *Environment
-	typeInfo  *checker.TypeInfo
-	output    io.Writer
-	kittyDefs map[string]*ast.KittyStmt
+	globals    *Environment
+	typeInfo   *checker.TypeInfo
+	output     io.Writer
+	structDefs map[string]*ast.StructStmt
 	// variantSum names the sum kitty each variant constructor belongs to;
-	// the variants are in kittyDefs as the kitties they build.
+	// the variants are in structDefs as the kitties they build.
 	variantSum map[string]string
 	collarDefs map[string]*ast.CollarStmt
 	funcDefs   map[string]*ast.FuncStmt
@@ -82,7 +82,7 @@ func New(w io.Writer) *Interpreter {
 	return &Interpreter{
 		globals:          NewEnvironment(),
 		output:           w,
-		kittyDefs:        make(map[string]*ast.KittyStmt),
+		structDefs:       make(map[string]*ast.StructStmt),
 		variantSum:       make(map[string]string),
 		collarDefs:       make(map[string]*ast.CollarStmt),
 		funcDefs:         make(map[string]*ast.FuncStmt),
@@ -263,15 +263,15 @@ func (interp *Interpreter) Run(prog *ast.Program) {
 	// Pass 1: collect declarations
 	for _, stmt := range prog.Stmts {
 		switch s := stmt.(type) {
-		case *ast.KittyStmt:
+		case *ast.StructStmt:
 			if s.IsSum() {
 				for _, v := range s.VariantStmts() {
-					interp.kittyDefs[v.Name] = v
+					interp.structDefs[v.Name] = v
 					interp.variantSum[v.Name] = s.Name
 				}
 				continue
 			}
-			interp.kittyDefs[s.Name] = s
+			interp.structDefs[s.Name] = s
 		case *ast.CollarStmt:
 			interp.collarDefs[s.Name] = s
 		case *ast.FuncStmt:
@@ -292,7 +292,7 @@ func (interp *Interpreter) Run(prog *ast.Program) {
 	// Pass 2: execute top-level statements
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
-		case *ast.KittyStmt, *ast.CollarStmt, *ast.FuncStmt,
+		case *ast.StructStmt, *ast.CollarStmt, *ast.FuncStmt,
 			*ast.BreedStmt:
 			continue
 		}
@@ -364,7 +364,7 @@ func (interp *Interpreter) execStmt(stmt ast.Stmt, env *Environment) {
 		// the same way.
 		interp.importPackage(s)
 	default:
-		// KittyStmt, CollarStmt, etc. already handled in Pass 1
+		// StructStmt, CollarStmt, etc. already handled in Pass 1
 	}
 }
 
@@ -1268,7 +1268,7 @@ func (interp *Interpreter) evalCallByName(ident *ast.Ident, args []meowrt.Value,
 		}
 
 		// Kitty constructor
-		if ks, ok := interp.kittyDefs[name]; ok {
+		if ks, ok := interp.structDefs[name]; ok {
 			return interp.construct(ks, args)
 		}
 
@@ -1439,7 +1439,7 @@ func (interp *Interpreter) destruct(pat ast.Pattern, v meowrt.Value, env *Enviro
 }
 
 // construct builds a kitty, or a variant of a sum kitty, from its arguments.
-func (interp *Interpreter) construct(ks *ast.KittyStmt, args []meowrt.Value) meowrt.Value {
+func (interp *Interpreter) construct(ks *ast.StructStmt, args []meowrt.Value) meowrt.Value {
 	fieldNames := make([]string, len(ks.Fields))
 	for i, f := range ks.Fields {
 		fieldNames[i] = f.Name
@@ -1456,7 +1456,7 @@ func (interp *Interpreter) variantValue(name string) (meowrt.Value, bool) {
 	if _, ok := interp.variantSum[name]; !ok {
 		return nil, false
 	}
-	ks := interp.kittyDefs[name]
+	ks := interp.structDefs[name]
 	if len(ks.Fields) == 0 {
 		return interp.construct(ks, nil), true
 	}
