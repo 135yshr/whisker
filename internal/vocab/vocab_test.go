@@ -16,7 +16,7 @@ import (
 // keywords, the builtin names and the type names it used. Each one now has a
 // Whisker word (peek is match, basket is Dict, hairball is false) and a
 // program, a message or a comment has no reason to say the old one.
-var meowWords = regexp.MustCompile(`(?i)\b(` + strings.Join([]string{
+var legacyWords = []string{
 	"meow", "meowrt", "nyan", "nya", "bring", "sniff", "scratch", "paw", "lick", "picky",
 	"peek", "hiss", "nab", "flaunt", "catnap", "yarn", "hairball", "kitty", "breed",
 	"collar", "groom", "slink", "furball", "litter", "basket", "trill", "pounce", "beg",
@@ -24,12 +24,41 @@ var meowWords = regexp.MustCompile(`(?i)\b(` + strings.Join([]string{
 	"unsheathe", "shred", "fluff", "scram", "whiff", "snag", "stalk", "knead", "prowl",
 	"nibble", "scent", "tangle", "sift", "haul", "sniffed", "yowl", "hunt", "landing",
 	"tumbled", "landed", "missed", "mystery", "palate", "purr", "clip",
-}, "|") + `)(s|es)?\b|\b(taste|chew)_`)
+}
 
-// camelWords are the same words inside a Go identifier, where \b sees no
-// boundary: builtinNya, TestReplacesAReturnedPeek. Each is a capitalised word
-// after a lower-case letter, and the next letter does not continue it.
-var camelWords = regexp.MustCompile(`[a-z](Peek|Sniff|Scratch|Nab|Flaunt|Hiss|Paw|Lick|Picky|Bring|Nya|Beg|Vow|Prey|Kitty|Breed|Collar|Litter|Basket|Furball|Pounce|Catnap|Hairball|Yarn|Purr|Clip|Scram)(s|es)?([A-Z0-9_]|\b)`)
+// meowWords finds a word on its own, in the plural too: baskets, scrams.
+var meowWords = regexp.MustCompile(`(?i)\b(` + strings.Join(legacyWords, "|") + `)(s|es)?\b|\b(taste|chew)_`)
+
+// A name written in camelCase or snake_case holds words that \b does not see:
+// builtinNya, TestReplacesAReturnedPeek, PeekValue, foo_peek. identifiers
+// finds the names and parts splits one into its words, each checked alone, so
+// that an allowed word does not hide the one after it.
+var (
+	identifiers = regexp.MustCompile(`[A-Za-z][A-Za-z0-9_]*`)
+	parts       = regexp.MustCompile(`[A-Z]?[a-z0-9]+`)
+	legacyPart  = regexp.MustCompile(`(?i)^(` + strings.Join(legacyWords, "|") + `)(s|es)?$`)
+)
+
+// embedded are the legacy words a name holds when it is made of more than one
+// word. A name that is one word is already read by meowWords.
+func embedded(line string) []string {
+	var out []string
+	for _, id := range identifiers.FindAllString(line, -1) {
+		var ps []string
+		for _, chunk := range strings.Split(id, "_") {
+			ps = append(ps, parts.FindAllString(chunk, -1)...)
+		}
+		if len(ps) < 2 {
+			continue
+		}
+		for _, w := range ps {
+			if legacyPart.MatchString(w) {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
+}
 
 // allowedFiles may say any of the words, for the reason each one gives.
 var allowedFiles = map[string]string{
@@ -69,6 +98,8 @@ var allowedWords = []struct{ dir, word, why string }{
 	{"pkg/whisker/", "peek", "looks at the next token"},
 	{"runtime/rt/", "landed", "a write landed on a copy"},
 	{"docs/functional-redesign.md", "missed", "a missed case"},
+	{"docs/functional-redesign.md", "slink", "SlinkStmt, the AST node of a loop that was removed"},
+	{"pkg/dialect/dialect_test.go", "catwalk", "tests the retired catwalk_ prefix"},
 	{"static/js/", "bring", "bring it into view"},
 	{".claude/", "scratch", "a scratch file"},
 	{"docs/spec.md", "bring", "brings in a Go package"},
@@ -134,10 +165,7 @@ func TestNoMeowWordRemains(t *testing.T) {
 			continue
 		}
 		for i, line := range strings.Split(string(data), "\n") {
-			words := meowWords.FindAllString(line, -1)
-			for _, w := range camelWords.FindAllString(line, -1) {
-				words = append(words, w[1:]) // without the letter before it
-			}
+			words := append(meowWords.FindAllString(line, -1), embedded(line)...)
 			for _, w := range words {
 				if !allowed(rel, w) {
 					t.Errorf("%s:%d: %q is a word of the language Whisker was forked from; say its Whisker word", rel, i+1, w)
