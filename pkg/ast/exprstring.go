@@ -32,7 +32,7 @@ type exprCtx struct {
 // constructor. A contract violation quotes its clause in
 // the program's own words.
 func ExprStringSpelled(e Expr) string {
-	return exprString(e, 0, &exprCtx{res: dialect.Whisker.Term("prey"), d: dialect.Whisker})
+	return exprString(e, 0, &exprCtx{res: "result", d: dialect.Whisker})
 }
 
 // ClauseNames lists the names a contract clause mentions, once each in the order

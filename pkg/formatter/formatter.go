@@ -154,7 +154,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 			if firstToken || afterBrace || inside(braceInline) {
 				continue
 			}
-			// Skip newlines between } and scratch
+			// Skip newlines between } and else
 			// (but not after a branch written on one line, where the else
 			// that follows on a line of its own is how a chain of them reads).
 			if prevMeaningful == token.RBRACE && nextMeaningful(i+1) == token.ELSE && !closesInlineBlock(toks, i) {
@@ -241,7 +241,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 			continue
 		}
 
-		// Handle "} scratch {" pattern: scratch after RBRACE stays on the same line
+		// Handle "} else {" pattern: else after RBRACE stays on the same line
 		if tok.Type == token.ELSE && prevMeaningful == token.RBRACE && !lineStart {
 			buf.WriteString(" " + tok.Literal)
 			lineStart = false
@@ -322,8 +322,8 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 				braces = append(braces, braceDict)
 				indent++
 			case canInlineBlock(toks, i):
-				// A body written on one line stays on one line. Only a paw was
-				// allowed to, so `sniff (n > 0) { bring 1 }` was opened out into
+				// A body written on one line stays on one line. Only a fn was
+				// allowed to, so `if n > 0 { 1 }` was opened out into
 				// three lines — a house style nobody had asked for, applied to
 				// something already perfectly readable.
 				braces = append(braces, braceInline)
@@ -367,7 +367,7 @@ type braceKind int
 const (
 	braceBlock  braceKind = iota // a body, opened out over lines
 	braceInline                  // a body the source kept on one line
-	braceDict                    // a basket literal
+	braceDict                    // a Dict literal
 )
 
 // canInlineBlock reports whether the brace block at toks[idx] (LBRACE) was
@@ -375,7 +375,7 @@ const (
 //
 // What decides it is a newline or a comment before the matching brace — those
 // are the things a single line cannot hold. A block inside it is no obstacle:
-// `paw(n) { sniff (c) { bring 1 } scratch { bring 2 } }` is one line, and
+// `fn(n) { if c { 1 } else { 2 } }` is one line, and
 // counting braces rather than newlines opened it out into five.
 func canInlineBlock(toks []token.Token, idx int) bool {
 	depth := 0
@@ -540,7 +540,7 @@ func needsSpaceBefore(toks []token.Token, idx int, prev token.TokenType) bool {
 	if cur == token.LBRACE {
 		return true
 	}
-	// A basket literal packs its contents against its braces — `{"a": 1}`, the
+	// A Dict literal packs its contents against its braces — `{"a": 1}`, the
 	// way every source file here writes one. A block's brace is followed by a
 	// newline, so this only ever decides the literal case.
 	if prev == token.LBRACE {
@@ -561,9 +561,9 @@ func needsSpaceBefore(toks []token.Token, idx int, prev token.TokenType) bool {
 			(prev == token.MATCH && precededBy(toks, idx, "match"))
 	}
 	// LBRACKET: an index reaches back into whatever it follows, so it sits
-	// tight against it — `resp["body"]`, not `resp ["body"]`. Opening a litter
-	// it is a value like any other and takes the spacing of what came before.
-	// After litter or basket it opens the type argument, `litter[int]`, which
+	// tight against it — `resp["body"]`, not `resp ["body"]`. A bracket that
+	// opens a List is a value like any other and takes the spacing of what came before.
+	// After List or Dict it opens the type argument, `List[Int]`, which
 	// is as tight as the one after a name.
 	if cur == token.LBRACKET {
 		return !isExpressionEnd(prev)

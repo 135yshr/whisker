@@ -114,7 +114,7 @@ func TestSort(t *testing.T) {
 	}
 }
 
-// Sorting must not disturb the litter it was given, which a program may still
+// Sorting must not disturb the List it was given, which a program may still
 // be holding.
 func TestSortLeavesTheOriginalAlone(t *testing.T) {
 	original := NewList(NewInt(3), NewInt(1), NewInt(2))
@@ -138,8 +138,8 @@ func TestSortRefusesWhatItCannotOrder(t *testing.T) {
 		// Refused with nothing to compare it to as well, so that a program
 		// reading variable-length data does not start failing only once a
 		// second element turns up.
-		{"a single basket", NewList(NewMap(map[string]Value{}))},
-		{"not a litter", NewString("cat")},
+		{"a single Dict", NewList(NewMap(map[string]Value{}))},
+		{"not a List", NewString("cat")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -158,7 +158,7 @@ func TestReverse(t *testing.T) {
 		t.Errorf("got %q, want []", got.String())
 	}
 	if _, ok := defectAsFailure(func() Value { return Reverse(NewString("cat")) }).(*Failure); !ok {
-		t.Error("expected a Failure for a non-litter")
+		t.Error("expected a Failure for a non-List")
 	}
 }
 

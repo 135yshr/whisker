@@ -73,7 +73,7 @@ type Generator struct {
 	// testBindings are the Go names of the top-level bindings of a test file
 	// whose tests RunTests runs, in the order they are bound.
 	testBindings []string
-	// usedPackages records the `nab` packages a selector was actually emitted
+	// usedPackages records the `import go` packages a selector was actually emitted
 	// for, so an import nothing calls can be left out. It is recorded where the
 	// selector is written rather than read back out of the rendered source,
 	// which would also match a package name appearing inside a string literal.
@@ -585,7 +585,7 @@ func (g *Generator) emitTest() string {
 // an assertion, and nothing else so far.
 //
 // That is why the package is marked used here rather than where the selector is
-// written. A `nab` import is the opposite case: the program asks for the
+// written. An `import go` is the opposite case: the program asks for the
 // package and may never call into it, so usedImports keeps it out of the import
 // block until markPackageUsed says a selector was emitted. Registering without
 // marking is what left `assert` compiling to `rt_testing.Assert(...)` in a file
@@ -616,10 +616,10 @@ func (g *Generator) needsRuntimeImport() bool {
 	return false
 }
 
-// usedImports names the `nab` packages the generated code actually calls, in a
+// usedImports names the `import go` packages the generated code actually calls, in a
 // stable order.
 //
-// Go rejects an import nothing uses, so `nab "env"` left over from an edit
+// Go rejects an import nothing uses, so `import go "os"` left over from an edit
 // failed the build with a Go error naming a generated alias — the abstraction
 // leaking again, over something Whisker itself has no objection to. Importing only
 // what is called keeps that a non-event.
@@ -652,7 +652,7 @@ func (g *Generator) usedImports(alsoUsed ...string) []string {
 	return names
 }
 
-// markPackageUsed records that a selector into a `nab` package was emitted.
+// markPackageUsed records that a selector into an `import go` package was emitted.
 func (g *Generator) markPackageUsed(name string) {
 	if g.usedPackages == nil {
 		g.usedPackages = make(map[string]bool)
@@ -1307,7 +1307,7 @@ func (g *Generator) genTypedUnary(e *ast.UnaryExpr) string {
 	return g.genUnary(e)
 }
 
-// nilOperand reports whether an operand is catnap — the literal, or a value
+// nilOperand reports whether an operand is unit — the literal, or a value
 // the checker typed as nil.
 func (g *Generator) nilOperand(e ast.Expr) bool {
 	if _, ok := e.(*ast.UnitLit); ok {
@@ -1334,7 +1334,7 @@ func (g *Generator) operandKind(expr ast.Expr) (types.Type, bool) {
 // genTypedOperands generates both sides of a binary expression as native Go
 // values.
 //
-// A `nab` package call reports `any`, having no declared type, so asking the
+// An `import go` package call reports `any`, having no declared type, so asking the
 // typed generator for it yields a rt.Value — and `clock.nanos() > deadline`
 // reached Go as `rt.Value > int64`, which does not build. Where one side is
 // native the other is read as that same type; where neither is, the operator is
@@ -1367,10 +1367,10 @@ func (g *Generator) genTypedOperands(e *ast.BinaryExpr) (left, right string, nat
 }
 
 func (g *Generator) genTypedBinary(e *ast.BinaryExpr) string {
-	// catnap never compares natively. NewUnit allocates, so Go's == would weigh
-	// two pointers and always answer false; and reading catnap as the other
-	// side's Go type would demand a string of it. Either side being catnap goes
-	// to the runtime, which knows catnap equals only itself.
+	// unit never compares natively. NewUnit allocates, so Go's == would weigh
+	// two pointers and always answer false; and reading unit as the other
+	// side's Go type would demand a string of it. Either side being unit goes
+	// to the runtime, which knows unit equals only itself.
 	if e.Op == token.EQ || e.Op == token.NEQ {
 		if g.nilOperand(e.Left) || g.nilOperand(e.Right) {
 			fn := "Equal"
@@ -2169,7 +2169,7 @@ func (g *Generator) genCall(e *ast.CallExpr) string {
 
 		// A builtin is called by the Go function pkg/builtins names for it.
 		// seed's arguments are arguments there too: rt.Seed answers with
-		// catnap and evaluating them is what calling it does (#151).
+		// unit and evaluating them is what calling it does (#151).
 		if (ident.Name == "test" || ident.Name == "describe") && len(e.Args) == 2 {
 			if lit, ok := e.Args[0].(*ast.StringLit); ok {
 				args[0] = g.genTestName(lit)
@@ -2628,7 +2628,7 @@ func (g *Generator) genMutatedExpr(original ast.Expr, entries []mutation.Mutatio
 	return b.String()
 }
 
-// takesApart reports whether a peek binds names or has a guard, which an
+// takesApart reports whether a match binds names or has a guard, which an
 // if/else-if chain cannot express: a binding has to be made between the test
 // and the body, and a failed guard has to fall through to the next arm.
 func takesApart(e *ast.MatchExpr) bool {
@@ -2644,7 +2644,7 @@ func takesApart(e *ast.MatchExpr) bool {
 	return false
 }
 
-// genStructuredMatch generates a peek whose arms take their subject apart.
+// genStructuredMatch generates a match whose arms take their subject apart.
 // Each arm is tested on its own and falls through to the next when it does not
 // match. Within an arm the tests and the bindings nest in the order they are
 // written, so a value compared in a later field can use a name bound in an
@@ -2781,7 +2781,7 @@ func (g *Generator) genPatternCond(subject string, pattern ast.Pattern) string {
 // in it first.
 //
 // Every block gets its own pass, because a nested function is visible where it
-// was written and nowhere else — the interpreter gives a `sniff` body
+// was written and nowhere else — the interpreter gives an `if` body
 // its own scope too. Without one, a nested function inside such a block was
 // assigned to a variable that had never been declared and the build failed.
 // genBlockStmts emits the statements of one braced block.

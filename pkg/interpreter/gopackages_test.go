@@ -127,11 +127,11 @@ import go "strconv"
 print(unwrapOr(strconv.atoi("x"), -1))
 print(unwrapOr(strconv.atoi("5"), -1))
 match strconv.atoi("x") {
-  Ok(n) => print("landed"),
-  Err(e) => print("tumbled")
+  Ok(n) => print("ok"),
+  Err(e) => print("err")
 }
 `)
-	if got != "-1\n5\ntumbled\n" {
+	if got != "-1\n5\nerr\n" {
 		t.Errorf("got %q", got)
 	}
 }

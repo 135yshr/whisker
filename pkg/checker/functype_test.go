@@ -23,8 +23,8 @@ g := adder(3)`)
 			t.Errorf("%s: expected int, got %v", name, info.VarTypes[name])
 		}
 	}
-	if got := info.VarTypes["g"].String(); got != "paw(int) int" {
-		t.Errorf("g: expected paw(int) int, got %s", got)
+	if got := info.VarTypes["g"].String(); got != "fn(int) int" {
+		t.Errorf("g: expected fn(int) int, got %s", got)
 	}
 }
 
@@ -78,7 +78,7 @@ fn use(f fn(Cat) Int) Int { f(Cat(1)) }
 fn age(c CatId) Int { c.age }
 print(use(age))`)
 	if len(errs) > 0 {
-		t.Fatalf("a breed is the type it names inside a function type too: %v", errs)
+		t.Fatalf("an alias is the type it names inside a function type too: %v", errs)
 	}
 }
 

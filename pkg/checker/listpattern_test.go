@@ -8,8 +8,8 @@ import (
 	"github.com/135yshr/whisker/pkg/types"
 )
 
-// listPeek wraps arms in a function over a List[Int] and checks it.
-func listPeek(t *testing.T, arms string) []*checker.TypeError {
+// listMatch wraps arms in a function over a List[Int] and checks it.
+func listMatch(t *testing.T, arms string) []*checker.TypeError {
 	t.Helper()
 	_, errs := check(t, "fn f(xs List[Int]) Int {\n  match xs {\n"+arms+"\n  }\n}\n")
 	return errs
@@ -26,7 +26,7 @@ func TestListPatternsThatCoverEveryList(t *testing.T) {
 		"[] => 0, [_, ..r] => 1, _ => 2",
 		"[] => 0, [0, .._] => 1, [x, .._] => 2",
 	} {
-		if errs := listPeek(t, arms); len(errs) > 0 {
+		if errs := listMatch(t, arms); len(errs) > 0 {
 			t.Errorf("%s: unexpected errors %v", arms, errs)
 		}
 	}
@@ -43,7 +43,7 @@ func TestListPatternsThatMissAList(t *testing.T) {
 		"[] => 0, [x, ..r] if x > 0 => 1": "[_, .._]",
 		"[0] => 0, [x, .._] => 1":         "[]",
 	} {
-		errs := listPeek(t, arms)
+		errs := listMatch(t, arms)
 		if len(errs) != 1 || !strings.Contains(errs[0].Message, "does not cover "+missing+";") {
 			t.Errorf("%s: want an error naming %s, got %v", arms, missing, errs)
 		}
@@ -106,7 +106,7 @@ func TestAListPatternOnANonListIsAnError(t *testing.T) {
 }
 
 func TestAListPatternBindsEachNameOnce(t *testing.T) {
-	errs := listPeek(t, "[x, x] => 0, _ => 1")
+	errs := listMatch(t, "[x, x] => 0, _ => 1")
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, "x is bound twice") {
 		t.Errorf("got %v", errs)
 	}

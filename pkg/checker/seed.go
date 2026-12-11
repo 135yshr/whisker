@@ -68,8 +68,8 @@ func (c *Checker) checkFuzzParams(fn *ast.FuncStmt) {
 				continue
 			}
 		}
-		c.addError(p.Pos, "fuzz function %s: parameter %s has a type that cannot be fuzzed (use %s, %s, %s, %s or %s)",
-			fn.Name, p.Name, c.term("int"), c.term("uint"), c.term("float"), c.term("string"), c.term("bool"))
+		c.addError(p.Pos, "fuzz function %s: parameter %s has a type that cannot be fuzzed (use Int, UInt, Float, String or Bool)",
+			fn.Name, p.Name)
 	}
 }
 
@@ -119,7 +119,7 @@ func (c *Checker) beforeSeed(s *seedScope, call *ast.CallExpr) bool {
 		if s.kind == fuzzSeeds {
 			if !isSeedLiteral(arg) {
 				c.addError(arg.Pos(), "%s %s: seed %d must be a literal (a number, a string, %s or %s), because it is an entry of the fuzz corpus and its value has to be known before the fuzzer runs",
-					s.what(), s.fn.Name, s.n, c.term("yarn"), c.term("hairball"))
+					s.what(), s.fn.Name, s.n, "true", "false")
 			}
 			continue
 		}

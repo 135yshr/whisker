@@ -52,14 +52,14 @@ func TestCallGoReadsWhatComesBack(t *testing.T) {
 		})
 	}
 
-	// A record comes back as a basket, under the names a Whisker program writes.
+	// A record comes back as a Dict, under the names a Whisker program writes.
 	t.Run("a record", func(t *testing.T) {
 		got := rt.CallGo("point", func() point {
 			return point{X: 1, Y: 2, Label: "a", UserId: "u", Hidden: "h", internal: 9}
 		})
 		m, ok := got.(*rt.Map)
 		if !ok {
-			t.Fatalf("got %s, want a basket", got.Type())
+			t.Fatalf("got %s, want a Dict", got.Type())
 		}
 		if m.Items["user_id"].String() != "u" {
 			t.Errorf("UserId came through as %v, want it under user_id", m.Items)
@@ -179,7 +179,7 @@ func TestCallGoMethodOnAHeldClient(t *testing.T) {
 
 	m, ok := okOf(t, got).(*rt.Map)
 	if !ok {
-		t.Fatalf("got %s (%s), want a basket", got.String(), got.Type())
+		t.Fatalf("got %s (%s), want a Dict", got.String(), got.Type())
 	}
 	if s := m.Items["arn"].String(); s != "arn:tama@ap-northeast-1" {
 		t.Errorf("arn is %q, want it built from both the argument and the client", s)
@@ -246,7 +246,7 @@ func TestCallGoMethodNeedsSomethingToCallOn(t *testing.T) {
 	}
 }
 
-// A basket naming something the record has not is a mistake worth saying,
+// A Dict naming something the record has not is a mistake worth saying,
 // rather than a value quietly dropped.
 func TestCallGoRefusesAnUnknownField(t *testing.T) {
 	client := rt.NewOpaque("probe.Client", &probeClient{})
@@ -285,7 +285,7 @@ func TestCallGoNeedsAFunction(t *testing.T) {
 
 // The flow the bridge exists for: make the client, then call on what came
 // back. A client has its state to itself, so reading it as a record would give
-// an empty basket and nothing left to call.
+// an empty Dict and nothing left to call.
 func TestAClientComesBackAsSomethingToCallOn(t *testing.T) {
 	made := rt.CallGo("new_client", func() *probeClient {
 		return &probeClient{region: "eu-west-1"}
@@ -303,7 +303,7 @@ func TestAClientComesBackAsSomethingToCallOn(t *testing.T) {
 
 	m, ok := okOf(t, got).(*rt.Map)
 	if !ok {
-		t.Fatalf("got %s (%s), want a basket", got.String(), got.Type())
+		t.Fatalf("got %s (%s), want a Dict", got.String(), got.Type())
 	}
 	if s := m.Items["arn"].String(); s != "arn:tama@eu-west-1" {
 		t.Errorf("arn is %q, want the client the constructor made to have been used", s)
@@ -319,7 +319,7 @@ func TestARecordStillComesBackAsADict(t *testing.T) {
 
 	m, ok := got.(*rt.Map)
 	if !ok {
-		t.Fatalf("got %s (%s), want a basket", got.String(), got.Type())
+		t.Fatalf("got %s (%s), want a Dict", got.String(), got.Type())
 	}
 	if m.Items["arn"].String() != "arn:tama" {
 		t.Errorf("arn is %v, want it readable", m.Items["arn"])
@@ -493,7 +493,7 @@ func TestCallMemberTellsApartWhatItLandsOn(t *testing.T) {
 
 		m, ok := okOf(t, got).(*rt.Map)
 		if !ok {
-			t.Fatalf("got %s (%s), want a basket", got.String(), got.Type())
+			t.Fatalf("got %s (%s), want a Dict", got.String(), got.Type())
 		}
 		if m.Items["arn"].String() != "arn:tama" {
 			t.Errorf("arn is %v, want it built by the method", m.Items["arn"])
@@ -546,19 +546,19 @@ func TestAnEmptyInterfaceTakesThePlainValue(t *testing.T) {
 		}
 	})
 
-	t.Run("a basket becomes a map", func(t *testing.T) {
+	t.Run("a Dict becomes a map", func(t *testing.T) {
 		got := rt.CallGo("marshal", json.Marshal,
 			rt.NewMap(map[string]rt.Value{"name": rt.NewString("tama")}))
 		if s := rt.ToString(okOf(t, got)); s.String() != `{"name":"tama"}` {
-			t.Errorf("got %q, want the basket written out", s.String())
+			t.Errorf("got %q, want the Dict written out", s.String())
 		}
 	})
 
-	t.Run("a litter becomes a slice", func(t *testing.T) {
+	t.Run("a List becomes a slice", func(t *testing.T) {
 		got := rt.CallGo("marshal", json.Marshal,
 			rt.NewList(rt.NewInt(1), rt.NewString("a")))
 		if s := rt.ToString(okOf(t, got)); s.String() != `[1,"a"]` {
-			t.Errorf("got %q, want the litter written out", s.String())
+			t.Errorf("got %q, want the List written out", s.String())
 		}
 	})
 
@@ -591,7 +591,7 @@ func TestAnInterfaceWithMethodsNeedsSomethingThatHasThem(t *testing.T) {
 
 // A record whose fields cannot all be read back — an interface, a function —
 // is still worth reading and still worth passing on whole. aws.Config is the
-// case in point: a basket by its shape, a handle by its use.
+// case in point: a Dict by its shape, a handle by its use.
 type settings struct {
 	Region string
 	Log    interface{ Write([]byte) (int, error) }
@@ -604,7 +604,7 @@ func TestARecordGoesOnAsItselfAsWellAsBeingRead(t *testing.T) {
 
 	m, ok := made.(*rt.Map)
 	if !ok {
-		t.Fatalf("got %s (%s), want a basket", made.String(), made.Type())
+		t.Fatalf("got %s (%s), want a Dict", made.String(), made.Type())
 	}
 	// Its fields are readable, which is the point of reading it at all.
 	if m.Items["region"].String() != "eu-west-1" {
@@ -612,7 +612,7 @@ func TestARecordGoesOnAsItselfAsWellAsBeingRead(t *testing.T) {
 	}
 
 	// And it goes on to the next call as the record itself, which building one
-	// again out of the basket could not manage.
+	// again out of the Dict could not manage.
 	got := rt.CallGo("use", func(s settings) string { return s.Region }, made)
 	if got.String() != "eu-west-1" {
 		t.Errorf("got %q, want the record to have arrived whole", got.String())
@@ -662,7 +662,7 @@ func TestARecordAskedForAsAPointerGetsOne(t *testing.T) {
 	}
 }
 
-// A basket a program wrote itself came from nothing, so it is built into the
+// A Dict a program wrote itself came from nothing, so it is built into the
 // record as before.
 func TestADictAProgramWroteIsStillBuilt(t *testing.T) {
 	got := rt.CallGo("use", func(in probeInput) string { return in.Name },
@@ -837,7 +837,7 @@ func TestWhatWasReadSatisfiesAnInterfaceItImplements(t *testing.T) {
 
 // An empty interface asks for the value itself. What was read out of Go goes
 // on as the Go value it was, which is what a key handed to x509 or a record
-// handed to json.Marshal needs: the names are Go's, as they are in Go. A basket
+// handed to json.Marshal needs: the names are Go's, as they are in Go. A Dict
 // a program wrote itself has no Go value behind it and goes on as a plain map.
 func TestAnEmptyInterfaceTakesWhatWasReadAsItself(t *testing.T) {
 	made := rt.CallGo("load", func() dial { return dial{Region: "eu-west-1"} })
@@ -940,7 +940,7 @@ func TestAMemberReadRatherThanCalledIsAFunction(t *testing.T) {
 		out := okOf(t, fn.Call(rt.NewMap(map[string]rt.Value{"name": rt.NewString("tama")})))
 		m, isDict := out.(*rt.Map)
 		if !isDict {
-			t.Fatalf("calling it gave %s (%s), want a basket", out.String(), out.Type())
+			t.Fatalf("calling it gave %s (%s), want a Dict", out.String(), out.Type())
 		}
 		if m.Items["arn"].String() != "arn:tama" {
 			t.Errorf("arn is %v, want it built by the method", m.Items["arn"])
@@ -961,14 +961,14 @@ func TestAMemberReadRatherThanCalledIsAFunction(t *testing.T) {
 		}
 	})
 
-	// A record read from Go is a basket of its fields, and a field is reached
+	// A record read from Go is a Dict of its fields, and a field is reached
 	// with a dot as well as with the brackets it was put under: it is the
 	// field's value, not a function.
 	t.Run("a field is read with a dot as well as by key", func(t *testing.T) {
 		made := rt.CallGo("load", func() dial { return dial{Region: "eu-west-1"} })
 
 		if got := made.(*rt.Map).Items["region"]; got.String() != "eu-west-1" {
-			t.Errorf("the basket says %q, want the field readable as ever", got.String())
+			t.Errorf("the Dict says %q, want the field readable as ever", got.String())
 		}
 		if got := rt.GetMember(made, "region"); got.String() != "eu-west-1" {
 			t.Errorf("reading the field with a dot gave %s (%s), want its value", got.String(), got.Type())
@@ -987,7 +987,7 @@ func TestReadingAMemberThatIsNotThere(t *testing.T) {
 		{"on something held", rt.NewOpaque("probe.Client", &probeClient{}), "probe.Client"},
 		{"on something read out of Go",
 			rt.CallGo("load", func() dial { return dial{} }), "dial"},
-		{"on a basket a program wrote itself",
+		{"on a Dict a program wrote itself",
 			rt.NewMap(map[string]rt.Value{"a": rt.NewInt(1)}), "Cannot read"},
 	}
 	for _, tt := range tests {

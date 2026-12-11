@@ -38,7 +38,7 @@ func TestAValueThatPointsBackAtItselfIsRead(t *testing.T) {
 	got := rt.CallGo("parse", func() *tree { return root })
 	m, ok := got.(*rt.Map)
 	if !ok {
-		t.Fatalf("got %T, want a basket", got)
+		t.Fatalf("got %T, want a Dict", got)
 	}
 	if m.Items["name"].String() != "root" {
 		t.Errorf("name = %s, want root", m.Items["name"])
@@ -66,7 +66,7 @@ func TestAVeryLongChainIsHeldBeyondADepth(t *testing.T) {
 	}
 	got := rt.CallGo("chain", func() *link { return head })
 	if _, ok := got.(*rt.Map); !ok {
-		t.Fatalf("got %T, want a basket", got)
+		t.Fatalf("got %T, want a Dict", got)
 	}
 	_ = got.String()
 }
@@ -159,7 +159,7 @@ func TestUintptrAndArraysCanBePassed(t *testing.T) {
 }
 
 // What was read out of Go is handed to a call taking anything as the Go value
-// it was, not as the basket it read as.
+// it was, not as the Dict it read as.
 func TestWhatWasReadGoesIntoAnyAsItself(t *testing.T) {
 	u, _ := url.Parse("https://example.com/a")
 	made := rt.CallGo("parse", func() *url.URL { return u })
@@ -289,7 +289,7 @@ func TestPluralsAfterCapitalsStayWithTheirWord(t *testing.T) {
 			t.Errorf("no %q in %s", want, m)
 		}
 	}
-	// A basket written for it takes the new name, and the old one too.
+	// A Dict written for it takes the new name, and the old one too.
 	for _, key := range []string{"uris", "ur_is"} {
 		in := rt.NewMap(map[string]rt.Value{key: rt.NewList(rt.NewString("z"))})
 		got := rt.CallGo("take", func(c certish) string { return strings.Join(c.URIs, ",") }, in)

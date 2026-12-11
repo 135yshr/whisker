@@ -24,7 +24,7 @@ func TestMapIntegerKindsToInt(t *testing.T) {
 }
 
 func TestMapWideUnsignedKindsToUInt(t *testing.T) {
-	for k, want := range map[string]string{"uint": "uint", "uint64": "uint", "uintptr": "uint", "[]uint64": "list[uint]", "[3]uint": "list[uint]", "map[string]uintptr": "basket[uint]"} {
+	for k, want := range map[string]string{"uint": "uint", "uint64": "uint", "uintptr": "uint", "[]uint64": "List[uint]", "[3]uint": "List[uint]", "map[string]uintptr": "Dict[uint]"} {
 		if got := mapped(t, "", k); got.String() != want {
 			t.Errorf("%s maps to %s, want %s", k, got, want)
 		}
@@ -53,7 +53,7 @@ func TestMapStringAndBytesToString(t *testing.T) {
 func TestMapByteArrayToListOfInt(t *testing.T) {
 	for _, k := range []string{"[4]byte", "[32]uint8"} {
 		if got := mapped(t, "", k); !got.Equals(types.ListType{Elem: types.IntType{}}) {
-			t.Errorf("%s maps to %s, want list[int]", k, got)
+			t.Errorf("%s maps to %s, want List[int]", k, got)
 		}
 	}
 }
@@ -66,12 +66,12 @@ func TestMapBoolToBool(t *testing.T) {
 
 func TestMapSlicesAndArraysToList(t *testing.T) {
 	for decl, want := range map[string]string{
-		"[]string":      "list[string]",
-		"[3]int":        "list[int]",
-		"[][]string":    "list[list[string]]",
-		"[]float64":     "list[float]",
-		"[2][]bool":     "list[list[bool]]",
-		"[]interface{}": "list[any]",
+		"[]string":      "List[string]",
+		"[3]int":        "List[int]",
+		"[][]string":    "List[List[string]]",
+		"[]float64":     "List[float]",
+		"[2][]bool":     "List[List[bool]]",
+		"[]interface{}": "List[any]",
 	} {
 		if got := mapped(t, "", decl).String(); got != want {
 			t.Errorf("%s maps to %s, want %s", decl, got, want)
@@ -81,8 +81,8 @@ func TestMapSlicesAndArraysToList(t *testing.T) {
 
 func TestMapStringKeyedMapsToDict(t *testing.T) {
 	for decl, want := range map[string]string{
-		"map[string]int":      "basket[int]",
-		"map[string][]string": "basket[list[string]]",
+		"map[string]int":      "Dict[int]",
+		"map[string][]string": "Dict[List[string]]",
 	} {
 		if got := mapped(t, "", decl).String(); got != want {
 			t.Errorf("%s maps to %s, want %s", decl, got, want)
@@ -117,7 +117,7 @@ func TestMapWhatTheRuntimeCannotTypeToAny(t *testing.T) {
 
 func TestMapNamedTypesToGoType(t *testing.T) {
 	imports := "type S struct{ A int }\ntype I interface{ M() }\n"
-	for decl, want := range map[string]string{"S": "p.S", "*S": "p.S", "[]*S": "list[p.S]", "I": "p.I"} {
+	for decl, want := range map[string]string{"S": "p.S", "*S": "p.S", "[]*S": "List[p.S]", "I": "p.I"} {
 		got := mapped(t, imports, decl)
 		if got.String() != want {
 			t.Errorf("%s maps to %s, want %s", decl, got, want)

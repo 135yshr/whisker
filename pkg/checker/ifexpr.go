@@ -26,12 +26,12 @@ func (c *Checker) checkCondition(s *ast.IfStmt) {
 
 // noElseMessage is what is said of an if with no else where a value is wanted.
 func (c *Checker) noElseMessage() string {
-	other := c.term("scratch")
+	other := "else"
 	article := "a"
 	if strings.ContainsRune("aeiou", rune(other[0])) {
 		article = "an"
 	}
-	return c.term("sniff") + " without " + other + " has no value; add " + article + " " + other + " branch"
+	return "if" + " without " + other + " has no value; add " + article + " " + other + " branch"
 }
 
 // reportMissingReturn says that a function or method that declares a result
@@ -101,7 +101,7 @@ func (c *Checker) joinBranches(e *ast.IfStmt, a, b types.Type) types.Type {
 		return a
 	}
 	c.addError(e.Token.Pos, "Branches of the %s have inconsistent types: %s vs %s",
-		c.term("sniff"), c.typeName(ha), c.typeName(hb))
+		"if", c.typeName(ha), c.typeName(hb))
 	return types.AnyType{}
 }
 

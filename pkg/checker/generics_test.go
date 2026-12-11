@@ -50,8 +50,8 @@ o := Some(Some(1))
 	want := map[string]string{
 		"a": "int", "b": "string", "c": "Option[int]", "d": "Pair[int, string]",
 		"e": "Option[int]", "f": "Option[string]", "g": "float",
-		"h": "list[int]", "i": "list[string]", "j": "float", "k": "Option[string]",
-		"l": "list[int]", "m": "Option[any]", "n": "Option[any]", "o": "Option[Option[int]]",
+		"h": "List[int]", "i": "List[string]", "j": "float", "k": "Option[string]",
+		"l": "List[int]", "m": "Option[any]", "n": "Option[any]", "o": "Option[Option[int]]",
 	}
 	for name, w := range want {
 		if got := info.VarTypes[name].String(); got != w {
@@ -155,7 +155,7 @@ b Pred[Int] := fn(n) { n > 1 }
 	if len(errs) > 0 {
 		t.Fatalf("unexpected: %v", errs)
 	}
-	if got := info.VarTypes["a"].String(); got != "list[int]" {
+	if got := info.VarTypes["a"].String(); got != "List[int]" {
 		t.Errorf("a: %s", got)
 	}
 }

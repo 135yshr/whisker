@@ -729,7 +729,7 @@ func TestEachOverUntypedListExpressions(t *testing.T) {
 		{"map", `each(map(["a"], fn(x) { x + x }), fn(w) { print(w) })`, "aa\n"},
 		{"filter", `each(filter(["a", "bb"], fn(x) { len(x) > 1 }), fn(w) { print(w) })`, "bb\n"},
 		{"tail", `each(tail(["x", "y"]), fn(w) { print(w) })`, "y\n"},
-		{"litter inside a map", `c := {"h": ["p", "q"]}
+		{"a list inside a dict", `c := {"h": ["p", "q"]}
 each(c["h"], fn(w) { print(w) })`, "p\nq\n"},
 	}
 	for _, tt := range tests {
@@ -777,7 +777,7 @@ print(under(3))`, "true\n"},
 		{"parameter shadows the global", `limit := 5
 fn shadow(limit Int) Int { limit }
 print(shadow(99))`, "99\n"},
-		{"walk a global litter", `hosts := ["h1", "h2"]
+		{"walk a global list", `hosts := ["h1", "h2"]
 effect fn show() Int {
   each(hosts, fn(h) { print(h) })
   len(hosts)
@@ -874,11 +874,11 @@ each(keys(m), fn(k) { print(k) })`, "a\nb\n"},
 		{"key and value", `m := {"b": 2, "a": 1}
 each(keys(m), fn(k) { print(k + "=" + toString(m[k])) })`, "a=1\nb=2\n"},
 		{"length", `print(len({"a": 1, "b": 2}))`, "2\n"},
-		{"empty basket", `each(keys({}), fn(k) { print(k) })
+		{"empty dict", `each(keys({}), fn(k) { print(k) })
 print("done")`, "done\n"},
-		{"basket from a call", `fn settings() Dict { {"x": 1} }
+		{"dict from a call", `fn settings() Dict { {"x": 1} }
 each(keys(settings()), fn(k) { print(k) })`, "x\n"},
-		{"nested basket", `t := {"outer": {"inner": "leaf"}}
+		{"nested dict", `t := {"outer": {"inner": "leaf"}}
 each(keys(t["outer"]), fn(k) { print(k) })`, "inner\n"},
 	}
 	for _, tt := range tests {

@@ -35,7 +35,7 @@ func RetiredPureMessage(word, marker string) string {
 // RetiredNilMessage is what a dialect's parser says of the nil literal, which
 // no longer exists. word is how the program spelled it, and none and unit the
 // dialect's spellings of the Option with no value and of the unit value, and
-// option how the dialect says an Option ("an Option", "a hunt").
+// option how the dialect says an Option ("an Option").
 func RetiredNilMessage(word, none, unit, option string) string {
 	return fmt.Sprintf("%s is gone: use %s (%s) for a missing value, or %s for unit", word, none, option, unit)
 }

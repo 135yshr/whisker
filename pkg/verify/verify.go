@@ -16,10 +16,10 @@
 // bools,
 // tuples of them (one symbol per element) and lists (an algebraic datatype per
 // element type), arithmetic and comparison, `if` (also as a value, in an
-// operand, a binding, an argument or a `peek` arm, which may be a block),
+// operand, a binding, an argument or a `match` arm, which may be a block),
 // `len` of a list (a recursive function over the datatype, assumed to lie
 // between 0 and 2^62, since no list of more elements fits in memory), `map`,
-// `filter` and `fold` over a list (see builtins.go), `peek`
+// `filter` and `fold` over a list (see builtins.go), `match`
 // over literals, ranges,
 // lists and tuples, tuple bindings, and calls to other pure functions — which
 // are not expanded but replaced by their contracts: the callee's `requires`
@@ -54,7 +54,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
 )
@@ -381,10 +380,10 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 	}
 }
 
-// spellType writes t the way Whisker does: Dict[Int] for the shared dict[int],
-// a declared type under its own name.
+// spellType writes t the way Whisker does: Dict[Int] for what the types
+// package holds as Dict[int], a declared type under its own name.
 func spellType(t types.Type) string {
-	return types.Spell(t, dialect.Whisker.Term)
+	return types.Spell(t)
 }
 
 // val is a translated value: a term, or for a tuple its elements.
@@ -561,15 +560,9 @@ type translator struct {
 	inBody     bool
 }
 
-// term is Whisker's word for one of the internal words (see the dialect's
-// terms).
-func (t *translator) term(word string) string {
-	return dialect.Whisker.Term(word)
-}
-
 // dictWord names a dict in a reason: Whisker's Dict.
 func (t *translator) dictWord() string {
-	return "a " + t.term("basket")
+	return "a Dict"
 }
 
 // guard says that term holds wherever the path condition does.
@@ -1479,7 +1472,7 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.MapLit:
 		return t.dictLit(e, env, hint)
 	case *ast.LambdaExpr:
-		return val{}, unsup("it uses a lambda (%s) other than where it is applied: %s", t.term("paw"), onlyApplied)
+		return val{}, unsup("it uses a lambda (%s) other than where it is applied: %s", "fn", onlyApplied)
 	case *ast.IfStmt:
 		return t.ifValue(e, env, hint)
 	case *ast.BlockExpr:
@@ -2634,9 +2627,9 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 	return "", nil, unsup("a match pattern (%T) that is not a literal, a range, a list, a tuple or _ is not supported", p)
 }
 
-// match translates a peek. An arm is reached only when no earlier one was.
+// match translates a match. An arm is reached only when no earlier one was.
 //
-// A peek over a number or a bool has to end with an arm that matches
+// A match over a number or a bool has to end with an arm that matches
 // everything. One that takes a list or a tuple apart covers every value
 // without its guards, as the checker made sure, so its last arm is what is
 // left when no earlier one matches: of the arms that cover, the first to match

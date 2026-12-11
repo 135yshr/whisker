@@ -2,11 +2,11 @@ package compiler_test
 
 import "testing"
 
-// A peek has to cover what it is given, so it always takes an arm; the way to
+// A match has to cover what it is given, so it always takes an arm; the way to
 // answer nothing for the values that are not wanted is an arm that says None.
 // Where a value of the wrong type lands in a function whose result is a native
 // type, both backends refuse it the same way (2-D9), with a defect.
-func TestPeekAnsweringNoneAgreesAcrossBackends(t *testing.T) {
+func TestMatchAnsweringNoneAgreesAcrossBackends(t *testing.T) {
 	tests := []struct {
 		name    string
 		source  string

@@ -58,7 +58,7 @@ func UnwrapOr(opt, def Value) Value {
 		withArticle("Option"), "Some", "None", withArticle("Result"), "Ok", "Err", opt.Type())
 }
 
-// Get reads a basket by key as an Option: Some(value) when the key is there,
+// Get reads a dict by key as an Option: Some(value) when the key is there,
 // None when it is not. It is the way to ask whether a key is present, since
 // indexing an absent key is a defect.
 func Get(m, key Value) Value {

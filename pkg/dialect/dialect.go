@@ -54,11 +54,6 @@ type Dialect struct {
 	keywords map[string]token.TokenType
 	// tokenNames overrides how a token type is named in an error message.
 	tokenNames map[token.TokenType]string
-	// terms maps a word the checker's messages are written in — the internal
-	// vocabulary the AST and the types package name things by: a keyword such
-	// as sniff, a type name such as litter — to the dialect's own word for it. A word missing here is the dialect's
-	// word too.
-	terms map[string]string
 }
 
 // Prefixes are the name prefixes by which a test file marks its functions.
@@ -186,15 +181,6 @@ func (d *Dialect) TokenName(t token.TokenType) string {
 	return t.String()
 }
 
-// Term is the dialect's word for one of the internal words (see terms), for an
-// error message.
-func (d *Dialect) Term(word string) string {
-	if t, ok := d.terms[word]; ok {
-		return t
-	}
-	return word
-}
-
 // SumPrefix opens the internal name of a built-in sum type or constructor: the
 // AST holds Some as __Some, so that a program may declare a variant of its own
 // called Some (see pkg/prelude).
@@ -212,13 +198,8 @@ func SharedWord(name string) string {
 }
 
 // SpellSum is how the dialect writes a name the AST holds: the internal name
-// of a built-in sum type or constructor in the dialect's own word
-// (Some for __Some), any other name as it is. A nil dialect writes the shared
-// word.
+// of a built-in sum type or constructor in its shared word (Some for __Some),
+// any other name as it is. A nil dialect writes the same.
 func (d *Dialect) SpellSum(name string) string {
-	word := SharedWord(name)
-	if word == name || d == nil {
-		return word
-	}
-	return d.Term(word)
+	return SharedWord(name)
 }

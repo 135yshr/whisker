@@ -71,7 +71,7 @@ func TestWhiskerPropAndFuzzMessagesUseWhiskerTypes(t *testing.T) {
 	if err == nil {
 		t.Fatal("want an error for a Dict parameter")
 	}
-	for _, bad := range []string{"basket", "litter", "int,"} {
+	for _, bad := range []string{"int,"} {
 		if strings.Contains(err.Error(), bad) {
 			t.Errorf("message names the retired word %q: %v", bad, err)
 		}

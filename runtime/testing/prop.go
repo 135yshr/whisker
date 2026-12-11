@@ -87,12 +87,12 @@ const (
 )
 
 // isPrecondition reports whether a failure is the named function refusing its
-// input at a requires clause (a beg), as opposed to anything breaking inside it.
+// input at a requires clause, as opposed to anything breaking inside it.
 // A contract is a defect, and a defect is not an error to look for in a
 // message: the function's refusal is recognized by what it is, a violation of
 // that function's own precondition.
 func isPrecondition(fnName string, f *Failure) bool {
-	return f != nil && f.Violation != nil && f.Violation.Kind == rt.KindBeg && f.Violation.Function == fnName
+	return f != nil && f.Violation != nil && f.Violation.Kind == rt.KindRequires && f.Violation.Function == fnName
 }
 
 func runProp(name string, names, typeNames []string, examples [][]rt.Value, fn func(args ...rt.Value) rt.Value, seed uint64, count int, contractOf string) rt.Value {

@@ -20,7 +20,7 @@ func TestUIntType(t *testing.T) {
 	if !types.IsNumeric(u) {
 		t.Error("uint is numeric")
 	}
-	if got := types.Spell(u, func(s string) string { return s + "!" }); got != "uint!" {
+	if got := types.Spell(u); got != "UInt" {
 		t.Errorf("Spell = %q", got)
 	}
 }

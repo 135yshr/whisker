@@ -107,7 +107,7 @@ var (
 // elemPath is the path to the i-th element of a list at path.
 func elemPath(path string, i int) string { return path + "[" + strconv.Itoa(i) + "]" }
 
-// fieldPath is the path to the field of a basket at path.
+// fieldPath is the path to the field of a Dict at path.
 func fieldPath(path, name string) string { return path + "." + name }
 
 // DecodeList (asList) reads a list, each element with d.
@@ -130,7 +130,7 @@ func DecodeList(d Value) Value {
 	}}
 }
 
-// DecodeDict (asDict) reads a basket, each value with d. The keys are
+// DecodeDict (asDict) reads a Dict, each value with d. The keys are
 // visited in sorted order, so the failure reported is the same every run.
 func DecodeDict(d Value) Value {
 	elem := asDecoder("asDict", d)
@@ -160,7 +160,7 @@ func fieldName(builtin string, name Value) string {
 	return s
 }
 
-// Field (field) reads the field of a basket called name, with d. A
+// Field (field) reads the field of a Dict called name, with d. A
 // field that is not there is a failure.
 func Field(name, d Value) Value {
 	key := fieldName("field", name)
@@ -178,7 +178,7 @@ func Field(name, d Value) Value {
 	}}
 }
 
-// OptionalField (optionalField) reads the field of a basket called name, with d, as
+// OptionalField (optionalField) reads the field of a Dict called name, with d, as
 // an Option: None when the field is not there or is null, Some of what d read
 // when it is. A field that is there and is not what d wanted is a failure.
 func OptionalField(name, d Value) Value {

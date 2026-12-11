@@ -229,7 +229,7 @@ func solverProver(oldProg, newProg *ast.Program) tightenProver {
 // the changed clauses are not reported as lines but as notes, which are
 // information and not something to review.
 func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenProver) (out, notes []string) {
-	req, ens, eff := dialect.Whisker.Term("beg"), dialect.Whisker.Term("vow"), dialect.Whisker.Term("pounce")
+	req, ens, eff := "requires", "ensures", "effect"
 	oldFns, order := guardFuncs(oldProg)
 	newFns, newOrder := guardFuncs(newProg)
 	renames := guardRenames(oldFns, order, newFns, newOrder, prove)

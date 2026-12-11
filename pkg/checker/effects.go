@@ -75,7 +75,7 @@ var callbackBuiltins = map[string]bool{
 }
 
 // effectWord is Whisker's word for the marker: effect.
-func (c *Checker) effectWord() string { return c.term("pounce") }
+func (c *Checker) effectWord() string { return "effect" }
 
 // effectFn is how Whisker writes a function that has effects: effect fn.
 func (c *Checker) effectFn() string { return c.effectWord() + " fn" }

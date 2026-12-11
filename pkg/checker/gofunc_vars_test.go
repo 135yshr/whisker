@@ -18,7 +18,7 @@ func TestGoPackageVariablesAndConstantsAreTyped(t *testing.T) {
 	tests := []struct{ imports, expr, want string }{
 		{"import go \"math\"\n", "math.pi", "float"},
 		{"import go \"time\"\n", "time.utc", "time.Location"},
-		{"import go \"os\"\n", "os.args", "list[string]"},
+		{"import go \"os\"\n", "os.args", "List[string]"},
 		{"import go \"math\"\n", "math.pi * 2.0", "float"},
 	}
 	for _, tt := range tests {

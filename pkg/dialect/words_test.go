@@ -7,23 +7,6 @@ import (
 	"github.com/135yshr/whisker/pkg/token"
 )
 
-func TestTermGivesWhiskersWordForWhatTheRuntimeCallsIt(t *testing.T) {
-	cases := map[string]string{
-		"prey":    "result",
-		"beg":     "requires",
-		"vow":     "ensures",
-		"nobody":  "nobody", // a word with no entry is returned as it is
-		"Option":  "Option",
-		"__Some":  "__Some",
-		"unknown": "unknown",
-	}
-	for word, want := range cases {
-		if got := dialect.Whisker.Term(word); got != want {
-			t.Errorf("Term(%q) = %q, want %q", word, got, want)
-		}
-	}
-}
-
 func TestSharedWordStripsTheInternalPrefixOfBuiltInSums(t *testing.T) {
 	cases := map[string]string{
 		"__Some":   "Some",

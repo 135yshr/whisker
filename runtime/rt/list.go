@@ -8,9 +8,9 @@ import (
 	"sync/atomic"
 )
 
-// sortedKeys returns a basket's keys in order.
+// sortedKeys returns a Dict's keys in order.
 //
-// Go randomizes map iteration, so walking a basket in its own order would make
+// Go randomizes map iteration, so walking a Dict in its own order would make
 // a program's output differ run to run. Sorting costs a little and buys a
 // program that can be tested.
 func sortedKeys(m *Map) []string {
@@ -22,8 +22,8 @@ func sortedKeys(m *Map) []string {
 	return keys
 }
 
-// Keys lists a basket's keys as strings, in sorted order, so that a program
-// walks a basket the same way twice. The value of a key is one lookup away.
+// Keys lists a Dict's keys as strings, in sorted order, so that a program
+// walks a Dict the same way twice. The value of a key is one lookup away.
 func Keys(v Value) Value {
 	m, ok := v.(*Map)
 	if !ok {

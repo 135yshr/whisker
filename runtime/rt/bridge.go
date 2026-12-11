@@ -248,7 +248,7 @@ func CallMember(recv Value, name string, args ...Value) Value {
 	}
 	// What was read out of Go is still the Go value it was read out of, so what
 	// could be called on it there can be called on it here. Reading a url.URL
-	// into a basket is what makes its fields reachable; it should not be what
+	// into a Dict is what makes its fields reachable; it should not be what
 	// makes its methods unreachable.
 	if o, ok := recv.(Origin); ok && o.Origin() != nil {
 		// A pointer to a plain number or text, read through, is read again by
@@ -518,7 +518,7 @@ func worthKeeping(rv reflect.Value, v Value) bool {
 		return false
 	}
 	// A Whisker value that made the round trip was not read out of anything. It is
-	// what it always was, and a basket a program wrote itself remembers nothing.
+	// what it always was, and a Dict a program wrote itself remembers nothing.
 	if rv.Type().Implements(valueType) {
 		return false
 	}
@@ -624,7 +624,7 @@ func readGo(rv reflect.Value, w *walk) Value {
 		}
 		// A run of bytes comes back as the text it spells, not as a list of
 		// numbers: os.readFile gives the file's text, and a program that wants
-		// the bytes of it can still ask for them as a litter of ints.
+		// the bytes of it can still ask for them as a List of ints.
 		if rv.Type().Elem().Kind() == reflect.Uint8 && rv.Kind() == reflect.Slice {
 			return NewString(string(rv.Bytes()))
 		}
@@ -648,7 +648,7 @@ func readGo(rv reflect.Value, w *walk) Value {
 		}
 		// A record with nothing to read and something to call is a value that
 		// keeps its state to itself — a decimal, an address. Read, it would be
-		// an empty basket, every one equal to every other; held, it is itself.
+		// an empty Dict, every one equal to every other; held, it is itself.
 		if heldWhole(rv.Type()) {
 			return NewOpaque(opaqueName(rv), rv.Interface())
 		}
@@ -672,7 +672,7 @@ func isNothing(rv reflect.Value) bool {
 // something to read.
 //
 // A client keeps its state to itself and answers by method; a record hands its
-// fields over. Reading a client gives an empty basket and loses the very thing
+// fields over. Reading a client gives an empty Dict and loses the very thing
 // it was for, so what has nothing to read and something to call is held whole.
 func isHandle(t reflect.Type) bool {
 	if t.NumMethod() == 0 {
@@ -713,7 +713,7 @@ func opaqueName(rv reflect.Value) string {
 	return rv.Type().String()
 }
 
-// structToMap reads a record's exported fields as a basket, under the names a
+// structToMap reads a record's exported fields as a Dict, under the names a
 // Whisker program would write them with.
 func structToMap(rv reflect.Value, w *walk) *Map {
 	t := rv.Type()
@@ -761,7 +761,7 @@ func toGo(v Value, t reflect.Type) (reflect.Value, error) {
 		}
 		return reflect.Value{}, fmt.Errorf("cannot read nothing as a %s", t)
 	}
-	// A basket read out of a Go record goes back as that record.
+	// A Dict read out of a Go record goes back as that record.
 	if gv, ok := fromOrigin(v, t); ok {
 		return gv, nil
 	}
@@ -908,7 +908,7 @@ func toGo(v Value, t reflect.Type) (reflect.Value, error) {
 // call taking an empty interface is asking for.
 //
 // A list or a tuple becomes a []any, each element read the same way (so a tuple
-// inside a list is a slice too), and a basket a map[string]any, which is the
+// inside a list is a slice too), and a Dict a map[string]any, which is the
 // shape something like json.Marshal reads.
 func toAny(v Value) (any, error) {
 	// What was read out of Go is handed on as the Go value it was, not as the
@@ -1044,8 +1044,8 @@ func wholeNumber(n int64, t reflect.Type) (reflect.Value, error) {
 	return out, nil
 }
 
-// mapToStruct fills a record's exported fields from a basket, by the names a
-// Whisker program writes. A field the basket does not mention is left as it is.
+// mapToStruct fills a record's exported fields from a Dict, by the names a
+// Whisker program writes. A field the Dict does not mention is left as it is.
 func mapToStruct(v Value, t reflect.Type) (reflect.Value, error) {
 	m, ok := v.(*Map)
 	if !ok {
@@ -1157,7 +1157,7 @@ func GetMember(recv Value, name string) Value {
 	if !fromGo {
 		return Defect("error: Cannot read %s of a %s", name, recv.Type())
 	}
-	// A record read from Go is a basket of its fields, under the names a
+	// A record read from Go is a Dict of its fields, under the names a
 	// program writes (status_code), and a field is reached with a dot as well:
 	// by that name, or by the spelling Go gives it (StatusCode). Only a struct
 	// is a record: a map from Go that has methods (url.Values) holds keys the

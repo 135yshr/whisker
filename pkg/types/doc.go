@@ -21,7 +21,7 @@
 //     A generic alias is expanded where it is used, so AliasType never holds
 //     arguments.
 //   - ListType and MapType already carry their element type; an annotation
-//     `list[int]` now fills it in.
+//     `List[int]` now fills it in.
 //
 // Erase turns every TypeVar into AnyType. The checker hands that form to the
 // back ends, which see a generic function as one whose parameters and result

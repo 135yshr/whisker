@@ -107,7 +107,7 @@ func TestNamesListsNamesOnly(t *testing.T) {
 		}
 		// Listing values would make it far too easy to print a secret.
 		if v.String() == "s3cret" {
-			t.Fatal("prowl must not expose values")
+			t.Fatal("names must not expose values")
 		}
 	}
 	if !found {
@@ -136,10 +136,10 @@ func TestArityErrorsAreDefects(t *testing.T) {
 		name string
 		got  func() rt.Value
 	}{
-		{"sniffed with no arguments", func() rt.Value { return env.IsSet() }},
-		{"sniffed with two arguments", func() rt.Value { return env.IsSet(rt.NewString("A"), rt.NewString("B")) }},
-		{"prowl with an argument", func() rt.Value { return env.Names(rt.NewString("A")) }},
-		{"haul with an argument", func() rt.Value { return env.Args(rt.NewString("A")) }},
+		{"isSet with no arguments", func() rt.Value { return env.IsSet() }},
+		{"isSet with two arguments", func() rt.Value { return env.IsSet(rt.NewString("A"), rt.NewString("B")) }},
+		{"names with an argument", func() rt.Value { return env.Names(rt.NewString("A")) }},
+		{"args with an argument", func() rt.Value { return env.Args(rt.NewString("A")) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -163,7 +163,7 @@ func TestArgsLeavesOutTheProgramName(t *testing.T) {
 	}
 }
 
-// A program started with no arguments gets an empty litter, so len answers
+// A program started with no arguments gets an empty List, so len answers
 // without a special case for "none".
 func TestArgsWithNoArgumentsIsEmpty(t *testing.T) {
 	withArgs(t, "/usr/local/bin/probe")

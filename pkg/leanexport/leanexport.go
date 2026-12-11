@@ -2,7 +2,7 @@
 //
 // Only what has a plain meaning in Lean is translated: ints (as Int64), uints (as Nat), bools,
 // floats and strings, lists (as List) and tuples (as products), arithmetic and
-// comparison, `if`, `peek` (a list or a tuple taken apart included), `let`, a
+// comparison, `if`, `match` (a list or a tuple taken apart included), `let`, a
 // tuple binding, and calls of other pure functions. The result is a definition
 // per function, ordered so that each comes after those it calls, with mutually recursive ones in a `mutual` block. A function that
 // uses anything else (dicts, structs, a parameter with no type) is left out,
@@ -864,7 +864,7 @@ func boundNames(stmts []ast.Stmt, into map[string]bool) {
 // uintBound is the statement that every uint inside the value v of type t is
 // below 2^64, or "" when t holds none. A tuple is bounded part by part (a
 // tuple of Lean is a pair nested to the right, so the parts are v.1, v.2.1 and
-// so on), and a litter by `∀ e ∈ v`, where fresh names the bound variable.
+// so on), and a List by `∀ e ∈ v`, where fresh names the bound variable.
 // depth keeps the variables of lists inside lists apart.
 func uintBound(t types.Type, v string, fresh func() string, depth int) string {
 	switch tt := types.Unwrap(t).(type) {

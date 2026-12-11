@@ -126,6 +126,6 @@ func TestGoInterfaceParameterTakesWhatGoSaysIsAssignable(t *testing.T) {
 func TestGoStructParameterTakesADictLiteral(t *testing.T) {
 	imp := "import go \"aws\"\n"
 	if got := argErrs(t, imp, "aws.run({}, {\"limit\": 1})"); got != "" {
-		t.Errorf("a basket stands for a struct, as it does when the program runs: %s", got)
+		t.Errorf("a dict stands for a struct, as it does when the program runs: %s", got)
 	}
 }

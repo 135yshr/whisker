@@ -2,7 +2,7 @@
 
 fn findMax(nums List) Result[Int, String] {
   if len(nums) == 0 {
-    Err("find_max: empty litter")
+    Err("find_max: empty list")
   } else {
     first := unwrapOr(head(nums), 0)
     if len(nums) == 1 {

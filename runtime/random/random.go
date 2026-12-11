@@ -56,7 +56,7 @@ func Float(args ...rt.Value) rt.Value {
 	return rt.NewFloat(randomFloat())
 }
 
-// Pick returns a random element of a litter.
+// Pick returns a random element of a List.
 func Pick(args ...rt.Value) rt.Value {
 	if len(args) != 1 {
 		return misuse("pick expects 1 argument, got %d", len(args))

@@ -16,7 +16,7 @@ import (
 // An error is what the world outside the program does to it, and a correct
 // program meets errors: a missing file, text that is not a number. A contract
 // is the program's own promise about itself, so a clause that does not hold
-// means a function was called wrongly (beg) or answered wrongly (vow), and
+// means a function was called wrongly (requires) or answered wrongly (ensures), and
 // there is no correct program in which that happens. Handling it would turn a
 // bug into a default value, so nothing in the language handles it: it is not a
 // Failure, nothing that handles a failure (`?`, a match on a Result) lets it
@@ -27,11 +27,11 @@ import (
 // place that recovers a panic — the reflection bridge — passes it on, and
 // RunMain, the test runner and the playground are the places that end at it.
 
-// Violation kinds, by their internal names: a beg is a precondition (requires)
-// and a vow a postcondition (ensures); the dialect's word table spells them.
+// Violation kinds: a requires clause is a precondition and an ensures clause a
+// postcondition. A kind is the word a program writes it with.
 const (
-	KindBeg = "beg"
-	KindVow = "vow"
+	KindRequires = "requires"
+	KindEnsures  = "ensures"
 	// KindDefect is a defect that is not a contract: an operation that cannot
 	// be done (a division by zero, an index out of range) or a builtin that was
 	// misused. It is reported and ends the program the way a broken contract
@@ -49,20 +49,20 @@ const valueWidth = 80
 
 // Violation is a broken contract clause: the report of a defect.
 type Violation struct {
-	// Kind is KindBeg or KindVow.
+	// Kind is KindRequires or KindEnsures.
 	Kind string
 	// Function is the function whose contract it is.
 	Function string
-	// Clause is the clause as the program wrote it, in the program's own words:
-	// `result`, not its internal name.
+	// Clause is the clause as the program wrote it, with `result` for the
+	// returned value.
 	Clause string
 	// Names and Values are the names the clause mentions that have a value to
-	// show — the function's parameters, and the returned value for a vow — in
-	// the order the clause meets them, and what each held.
+	// show — the function's parameters, and the returned value for an ensures
+	// clause — in the order the clause meets them, and what each held.
 	Names  []string
 	Values []Value
 	// Position is who is answerable: where the function was called from for a
-	// beg, where the function is for a vow.
+	// requires clause, where the function is for an ensures clause.
 	Position string
 	// Message is the whole message of a KindDefect, which has no clause.
 	Message string
@@ -71,7 +71,7 @@ type Violation struct {
 func (v *Violation) Error() string { return v.Report() }
 
 // Violated panics with the Violation of a clause that did not hold. kv are the
-// names and values to report, alternating: "lo", lo, "hi", hi. For a beg the
+// names and values to report, alternating: "lo", lo, "hi", hi. For a requires clause the
 // position is the call site the callee was handed (see Site), or the statement
 // that was running when none was.
 func Violated(kind, fn, clause, pos string, kv ...any) {
@@ -109,7 +109,7 @@ func clearSite() {
 // so that it runs after every argument has been worked out and just before the
 // function is entered, and the function's checks read it with TakeSite.
 //
-// Without it a beg could only report the statement the call is in, which is the
+// Without it a requires clause could only report the statement the call is in, which is the
 // right line and the wrong column for `print(clamp(1, 5, 2))`.
 func Site[T any](pos string, v T) T {
 	NoteSite(pos)
@@ -139,12 +139,6 @@ func TakeSite() string {
 // KindWord is the word a program writes the kind with: requires or ensures,
 // and defect for a defect.
 func (v *Violation) KindWord() string {
-	switch v.Kind {
-	case KindBeg:
-		return "requires"
-	case KindVow:
-		return "ensures"
-	}
 	return v.Kind
 }
 
@@ -253,7 +247,7 @@ func (c *clipper) quoted(s string) {
 }
 
 // value writes v the way a program writes it: strings in quotes, a list, a
-// basket, a struct and a variant with their parts written the same way.
+// dict, a struct and a variant with their parts written the same way.
 func (c *clipper) value(v Value) {
 	if c.cut {
 		return
@@ -363,7 +357,7 @@ func escapeRune(r rune, inString bool) string {
 
 // Value is the report as a value a program can read, which `assertViolates` and
 // `assert_violates` hand back: a struct of the five fields, kind, function,
-// clause, position as strings and values as a basket from each name to what it
+// clause, position as strings and values as a dict from each name to what it
 // held, whole.
 func (v *Violation) Value() Value {
 	items := make(map[string]Value, len(v.Names))

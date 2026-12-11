@@ -4,7 +4,7 @@ package ast
 // depth of `if`. A function written inside is not looked into: its
 // returns are its own.
 //
-// No program writes a return any more (bring / return were removed), but the
+// No program writes a return any more (return was removed), but the
 // parsers still make one in two places, so this is not dead:
 //   - ImplicitReturn and the desugaring end each path in a ReturnStmt, so the
 //     verifier and the Lean export tell an `if` that returns (the end of its

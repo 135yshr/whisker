@@ -190,9 +190,6 @@ type Checker struct {
 	lambdaHint map[*ast.LambdaExpr]types.FuncType
 	// genInst holds the generic calls as they were worked out.
 	genInst map[*ast.CallExpr]*genericCall
-	// userNames are the names of the types and variants the program declares
-	// itself, as against the predeclared ones.
-	userNames map[string]bool
 	// preludeNames are the names of the types and variants declared before the
 	// program (the built-in sums and the failure types of the modules it
 	// imports), each with the type it belongs to.
@@ -253,52 +250,14 @@ func WithStrict() Option {
 // GoPackages answers the Go packages the checker was given, or nil.
 func (c *Checker) GoPackages() types.GoPackages { return c.goPackages }
 
-// term is Whisker's word for one of the checker's internal words, for an error
-// message: sniff is if (see the dialect's terms).
-func (c *Checker) term(word string) string {
-	return dialect.Whisker.Term(word)
-}
-
-// internalRE finds the internal name of a built-in sum type or constructor
-// (__Some) in a message, to be said in the dialect's word.
-var internalRE = regexp.MustCompile(`__(Option|Result|Some|None|Ok|Err)\b`)
-
-var sumWordRE = regexp.MustCompile(`\b(an? )?(Option|Result|Some|None|Ok|Err)\b`)
-
-// say writes the message text the checker wrote in the shared names — Result,
-// Ok, Err — in the dialect's own words, the way a type is spelled by typeName.
-// It is for the fixed text of a message, never for a name the program wrote.
-func (c *Checker) say(msg string) string {
-	if dialect.Whisker.Term("Result") == "Result" {
-		return msg
-	}
-	return sumWordRE.ReplaceAllStringFunc(msg, func(m string) string {
-		parts := sumWordRE.FindStringSubmatch(m)
-		if c.userNames[parts[2]] {
-			// A type or variant the program declared itself keeps its name.
-			return m
-		}
-		word := c.term(parts[2])
-		if parts[1] == "" {
-			return word
-		}
-		// "an Err" is "a tumbled": the article follows the new word.
-		return article(word) + " " + word
-	})
-}
-
-// article is "an" before a vowel and "a" before anything else.
-func article(word string) string {
-	if word != "" && strings.ContainsRune("aeiouAEIOU", rune(word[0])) {
-		return "an"
-	}
-	return "a"
-}
+// builtinSumRE finds the internal name of a built-in sum type or constructor
+// (__Some) in a message, to be said in its shared word (Some).
+var builtinSumRE = regexp.MustCompile(`__(Option|Result|Some|None|Ok|Err)\b`)
 
 // typeName names a type the way Whisker writes it: fn(Int) Int for what the
-// types package holds as paw(int) int. A declared type keeps its own name.
+// types package holds as fn(int) int. A declared type keeps its own name.
 func (c *Checker) typeName(t types.Type) string {
-	return types.Spell(t, c.term)
+	return types.Spell(t)
 }
 
 func newChecker() *Checker {
@@ -312,7 +271,6 @@ func newChecker() *Checker {
 		declVars:      make(map[any][]types.TypeVar),
 		lambdaHint:    make(map[*ast.LambdaExpr]types.FuncType),
 		genInst:       make(map[*ast.CallExpr]*genericCall),
-		userNames:     make(map[string]bool),
 		preludeNames:  make(map[string]string),
 	}
 	c.pushScope()
@@ -475,7 +433,7 @@ func (c *Checker) bound(name string) bool {
 // toString now. Empty for any other name.
 func (c *Checker) spelledHint(name string) string {
 	if hint := c.removedHint(name); hint != "" {
-		return c.say(hint)
+		return hint
 	}
 	if instead, gone := dialect.Whisker.Retired[name]; gone && instead != "" {
 		return fmt.Sprintf("; %s is not part of %s: %s", name, title(dialect.Whisker.Name), instead)
@@ -514,7 +472,7 @@ func (c *Checker) removedHint(name string) string {
 	case "recover":
 		return "; recover is gone: use unwrapOr(x, fallback), or match on Ok/Err"
 	case "try", "is_error":
-		return fmt.Sprintf("; %s is gone: a call that may fail gives a Result, so take it apart with ? or %s on Ok and Err", name, c.term("peek"))
+		return fmt.Sprintf("; %s is gone: a call that may fail gives a Result, so take it apart with ? or %s on Ok and Err", name, "match")
 	}
 	return ""
 }
@@ -585,8 +543,8 @@ func (c *Checker) known(name string) bool {
 	return builtins.Known(name)
 }
 
-// BuiltinNames reports, in order, every function a program may call without a
-// nab.
+// BuiltinNames reports, in order, every function a program may call without an
+// import.
 //
 // The names themselves live in `pkg/builtins` now, alongside the arity the
 // checker reports a call against. This stays because it is the question a
@@ -601,22 +559,14 @@ func BuiltinNames() []string {
 }
 
 func (c *Checker) addError(pos token.Position, format string, args ...any) {
-	// A type is named the way the program's dialect writes it.
+	// A type is named the way a program writes it.
 	for i, a := range args {
-		switch a := a.(type) {
-		case types.Type:
-			args[i] = c.typeName(a)
-		case string:
-			// A pattern or a name the checker wrote, such as Some(_), is said in
-			// the dialect's words like the rest of the message. A name the
-			// program declared, even one such as Option, is its own.
-			if !c.userNames[a] {
-				args[i] = c.say(a)
-			}
+		if t, ok := a.(types.Type); ok {
+			args[i] = c.typeName(t)
 		}
 	}
-	msg := internalRE.ReplaceAllStringFunc(fmt.Sprintf(c.say(format), args...), func(m string) string {
-		return c.term(strings.TrimPrefix(m, prelude.Prefix))
+	msg := builtinSumRE.ReplaceAllStringFunc(fmt.Sprintf(format, args...), func(m string) string {
+		return strings.TrimPrefix(m, prelude.Prefix)
 	})
 	// A signature is resolved once to record it and again to check its body, so
 	// the same mistake in it would be reported twice.
@@ -701,7 +651,6 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		}
 		if typeName != "" {
 			if ks, ok := stmt.(*ast.StructStmt); !ok || !ks.Prelude {
-				c.userNames[typeName] = true
 				c.checkReservedName(typePos, typeName)
 			}
 			if declaredTypes[typeName] {
@@ -714,7 +663,6 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		if ks, ok := stmt.(*ast.StructStmt); ok {
 			for _, v := range ks.Variants {
 				if !ks.Prelude {
-					c.userNames[v.Name] = true
 					c.checkReservedName(v.Token.Pos, v.Name)
 				}
 				if declaredTypes[v.Name] {
@@ -934,17 +882,16 @@ func (c *Checker) resolveDeclared(te ast.TypeExpr) types.Type {
 	return c.resolveTypeExpr(te)
 }
 
-// dynamicWord is the checker's internal word for the type of a value whose type
-// is not known until it runs: Whisker writes it Dynamic (see the dialect's terms). It is
-// read only where a type is expected, so a name of that spelling still binds a
-// value, and a type the program declares under it wins.
-const dynamicWord = "mystery"
+// dynamicWord is the name of the type of a value whose type is not known until
+// it runs: Dynamic. It is read only where a type is expected, so a name of that
+// spelling still binds a value, and a type the program declares under it wins.
+const dynamicWord = "Dynamic"
 
-// decoderWord is the checker's internal word for the type of a decoder,
-// `palate[T]`: Whisker writes it Decoder. It is read as a type name in the same way mystery is.
-const decoderWord = "palate"
+// decoderWord is the name of the type of a decoder, `Decoder[T]`. It is read as
+// a type name in the same way Dynamic is.
+const decoderWord = "Decoder"
 
-// decoderArg resolves the one type argument of palate[T]: the type of what the
+// decoderArg resolves the one type argument of Decoder[T]: the type of what the
 // decoder reads. Bare, it reads anything.
 func (c *Checker) decoderArg(t *ast.NamedType) types.Type {
 	switch len(t.Args) {
@@ -1001,9 +948,9 @@ func (c *Checker) resolveTypeExpr(te ast.TypeExpr) types.Type {
 		case "unit":
 			c.noTypeArgs(t)
 			return types.UnitType{}
-		case "litter":
+		case "List":
 			return types.ListType{Elem: c.elementArg(t)}
-		case "basket":
+		case "Dict":
 			return types.MapType{Val: c.elementArg(t)}
 		default:
 			return types.AnyType{}
@@ -1037,7 +984,7 @@ func (c *Checker) resolveTypeExpr(te ast.TypeExpr) types.Type {
 			kt.Args = c.argsFor(t.Name, t.Token.Pos, len(kt.Params), c.resolveTypeArgs(t.Args))
 			return kt
 		}
-		if t.Name == c.term(dynamicWord) {
+		if t.Name == dynamicWord {
 			// A type the program did not declare itself: the name of the type
 			// of what is not known until it runs (see types.AnyType).
 			if len(t.Args) > 0 {
@@ -1045,7 +992,7 @@ func (c *Checker) resolveTypeExpr(te ast.TypeExpr) types.Type {
 			}
 			return types.AnyType{}
 		}
-		if t.Name == c.term(decoderWord) {
+		if t.Name == decoderWord {
 			return types.DecoderType{Elem: c.decoderArg(t)}
 		}
 		if t.Name == "Test" && c.testValues() {
@@ -1350,7 +1297,7 @@ func (c *Checker) checkContracts(fn *ast.FuncStmt) {
 	}
 	for _, e := range fn.Requires {
 		c.contractResult = "requires"
-		c.checkContractExpr(fn, e, "beg")
+		c.checkContractExpr(fn, e, "requires")
 	}
 	if len(fn.Ensures) == 0 {
 		c.contractResult = ""
@@ -1358,7 +1305,7 @@ func (c *Checker) checkContracts(fn *ast.FuncStmt) {
 	}
 	for _, p := range fn.Params {
 		if p.Name == "result" {
-			c.addError(p.Pos, "parameter result clashes with %s in the %s clause of %s; rename the parameter", c.term("prey"), c.term("vow"), fn.Name)
+			c.addError(p.Pos, "parameter result clashes with %s in the %s clause of %s; rename the parameter", "result", "ensures", fn.Name)
 		}
 	}
 	c.pushScope()
@@ -1369,7 +1316,7 @@ func (c *Checker) checkContracts(fn *ast.FuncStmt) {
 		c.define(resultScopeName, c.currentReturnType)
 	}
 	for _, e := range fn.Ensures {
-		c.checkContractExpr(fn, e, "vow")
+		c.checkContractExpr(fn, e, "ensures")
 	}
 	c.contractResult = ""
 }
@@ -1381,7 +1328,7 @@ func (c *Checker) checkContractExpr(fn *ast.FuncStmt, e ast.Expr, kind string) {
 	t := types.Unwrap(c.inferExpr(e))
 	if !types.IsAny(t) {
 		if _, ok := t.(types.BoolType); !ok {
-			c.addError(e.Pos(), "A contract must be a bool, got %s in the %s clause of %s", t, c.term(kind), fn.Name)
+			c.addError(e.Pos(), "A contract must be a bool, got %s in the %s clause of %s", t, kind, fn.Name)
 		}
 	}
 }
@@ -1469,9 +1416,9 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			case e.Name == "_":
 				c.addError(e.Token.Pos, "%s", outParamOutsideGo)
 			case e.Name == "result" && c.contractResult == "requires":
-				c.addError(e.Token.Pos, "%s can only be used in an %s clause, where it is the value the function returns", c.term("prey"), c.term("vow"))
+				c.addError(e.Token.Pos, "%s can only be used in an %s clause, where it is the value the function returns", "result", "ensures")
 			case e.Name == "result" && c.contractResult == "void":
-				c.addError(e.Token.Pos, "%s cannot be used in the %s clause of a function that returns no value", c.term("prey"), c.term("vow"))
+				c.addError(e.Token.Pos, "%s cannot be used in the %s clause of a function that returns no value", "result", "ensures")
 			default:
 				c.addError(e.Token.Pos, "undefined variable %s%s", e.Name, c.spelledHint(e.Name))
 			}
@@ -1626,7 +1573,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		if c.bound(resultScopeName) {
 			return c.lookup(resultScopeName)
 		}
-		c.addError(e.Token.Pos, "%s cannot be used in the %s clause of a function that returns no value", c.term("prey"), c.term("vow"))
+		c.addError(e.Token.Pos, "%s cannot be used in the %s clause of a function that returns no value", "result", "ensures")
 		return types.AnyType{}
 	default:
 		return types.AnyType{}
@@ -2362,8 +2309,8 @@ func (c *Checker) methodsGone() string {
 // unit, the parser made that last expression the returned value
 // (ast.ImplicitReturn), so it is the value of a ReturnStmt.
 //
-// Only the body's own statements are looked at, through the branches of a
-// sniff and the arms of a peek that end it. A lambda or a nested fn is a
+// Only the body's own statements are looked at, through the branches of an
+// if and the arms of a match that end it. A lambda or a nested fn is a
 // function of its own, whose last expression is its own value rather than
 // fn's, so neither is entered.
 func (c *Checker) markTailCalls(fn *ast.FuncStmt, stmts []ast.Stmt) {

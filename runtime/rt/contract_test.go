@@ -25,7 +25,7 @@ func violation(t *testing.T, fn func()) (v *Violation) {
 
 func TestViolatedWhisker(t *testing.T) {
 	v := violation(t, func() {
-		Violated(KindBeg, "clamp", "lo <= hi", "main.wsk:20:7", "lo", NewInt(5), "hi", NewInt(2))
+		Violated(KindRequires, "clamp", "lo <= hi", "main.wsk:20:7", "lo", NewInt(5), "hi", NewInt(2))
 	})
 	want := "main.wsk:20:7: contract violated: clamp requires lo <= hi\n  lo = 5\n  hi = 2"
 	if got := v.Report(); got != want {
@@ -43,10 +43,10 @@ func TestViolatedNamesTheClause(t *testing.T) {
 		kv   []any
 		want string
 	}{
-		{"requires", KindBeg, "clamp", "lo <= hi", "main.wsk:20:7",
+		{"requires", KindRequires, "clamp", "lo <= hi", "main.wsk:20:7",
 			[]any{"lo", NewInt(5), "hi", NewInt(2)},
 			"main.wsk:20:7: contract violated: clamp requires lo <= hi\n  lo = 5\n  hi = 2"},
-		{"ensures", KindVow, "abs", "result >= 0", "math.wsk:3:1",
+		{"ensures", KindEnsures, "abs", "result >= 0", "math.wsk:3:1",
 			[]any{"result", NewInt(-3), "x", NewInt(-3)},
 			"math.wsk:3:1: contract violated: abs ensures result >= 0\n  result = -3\n  x = -3"},
 	}
@@ -62,7 +62,7 @@ func TestViolatedNamesTheClause(t *testing.T) {
 
 func TestViolationValueFields(t *testing.T) {
 	v := violation(t, func() {
-		Violated(KindBeg, "clamp", "lo <= hi", "main.wsk:1:1", "lo", NewInt(5), "hi", NewInt(2))
+		Violated(KindRequires, "clamp", "lo <= hi", "main.wsk:1:1", "lo", NewInt(5), "hi", NewInt(2))
 	})
 	k := v.Value().(*Struct)
 	for field, want := range map[string]string{
@@ -80,7 +80,7 @@ func TestViolationValueFields(t *testing.T) {
 
 func TestViolationShowsLongValuesCutButKeepsThemWhole(t *testing.T) {
 	long := strings.Repeat("x", 200)
-	v := violation(t, func() { Violated(KindBeg, "f", "c", "p:1:1", "s", NewString(long)) })
+	v := violation(t, func() { Violated(KindRequires, "f", "c", "p:1:1", "s", NewString(long)) })
 	line := strings.Split(v.Report(), "\n")[1]
 	// "  s = " then the quoted string cut at 80 characters and closed, then the
 	// ellipsis.
@@ -94,7 +94,7 @@ func TestViolationShowsLongValuesCutButKeepsThemWhole(t *testing.T) {
 }
 
 func TestViolationIsNotAFailure(t *testing.T) {
-	v := violation(t, func() { Violated(KindVow, "f", "c", "p:1:1") })
+	v := violation(t, func() { Violated(KindEnsures, "f", "c", "p:1:1") })
 	if _, ok := any(v).(Value); ok {
 		t.Error("a violation must not be a Value, or something would treat it as an error")
 	}
@@ -103,7 +103,7 @@ func TestViolationIsNotAFailure(t *testing.T) {
 func TestViolationPassesTheGoBridge(t *testing.T) {
 	// A Go package calling back into the program is the program's defect too.
 	_ = violation(t, func() {
-		callAndRecover("f", reflect.ValueOf(func() { Violated(KindBeg, "f", "c", "p:1:1") }), nil, nil)
+		callAndRecover("f", reflect.ValueOf(func() { Violated(KindRequires, "f", "c", "p:1:1") }), nil, nil)
 	})
 }
 
@@ -130,7 +130,7 @@ func TestRunMainEndsWithStatus3OnAViolation(t *testing.T) {
 	got := withFakeExit(t)
 	stderr := captureStderr(t, func() {
 		RunMain(func() Value {
-			Violated(KindBeg, "clamp", "lo <= hi", "main.wsk:20:7", "lo", NewInt(5), "hi", NewInt(2))
+			Violated(KindRequires, "clamp", "lo <= hi", "main.wsk:20:7", "lo", NewInt(5), "hi", NewInt(2))
 			return NewUnit()
 		})
 	})

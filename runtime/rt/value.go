@@ -17,7 +17,7 @@ type Value interface {
 
 // Origin is a value that remembers the Go value it was read out of.
 //
-// What the bridge reads, it also keeps. A record read into a basket, a
+// What the bridge reads, it also keeps. A record read into a Dict, a
 // time.Time read as its text, a time.Duration read as a count of nanoseconds:
 // the reading is what gives each of them a shape a Whisker program can use, and
 // the keeping is what leaves them still callable, and still passable as
@@ -28,7 +28,7 @@ type Value interface {
 // asked for its .string(), while a *strings.Replacer, having nothing to read at
 // all, could be called on freely.
 //
-// Only what the bridge read has an origin. A basket a program wrote itself
+// Only what the bridge read has an origin. A Dict a program wrote itself
 // remembers nothing, and a value cannot be changed once made, so what is
 // remembered cannot fall out of step with what was read out of it.
 type Origin interface {
@@ -358,7 +358,7 @@ func (k *Struct) GetField(name string) Value {
 // Map represents a map value with string keys.
 type Map struct {
 	Items map[string]Value
-	// A record like aws.Config is a basket by its shape and a handle by its
+	// A record like aws.Config is a Dict by its shape and a handle by its
 	// use: its fields are worth reading, and it is worth passing whole to the
 	// next call, which cannot be done by building it again out of what was read
 	// — an interface field is a thing, not a shape. Its origin is what lets it
@@ -374,11 +374,11 @@ func NewMap(items map[string]Value) *Map {
 func (m *Map) Type() string   { return "Map" }
 func (m *Map) IsTruthy() bool { return len(m.Items) > 0 }
 
-// String writes a basket by its keys in order.
+// String writes a Dict by its keys in order.
 //
-// A basket has no order of its own — nothing is written down about which key
+// A Dict has no order of its own — nothing is written down about which key
 // came first — so the only order it can be shown in that is the same twice is
-// one worked out from the keys themselves. Reading a basket over a Go map
+// one worked out from the keys themselves. Reading a Dict over a Go map
 // otherwise printed differently from one run to the next, which print cannot do
 // and a test that reads its output cannot live with. ToJSON has sorted for the
 // same reason.

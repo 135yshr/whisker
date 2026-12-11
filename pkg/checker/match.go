@@ -9,11 +9,11 @@ import (
 	"github.com/135yshr/whisker/pkg/types"
 )
 
-// inferMatch checks a peek expression and answers the type its arms agree on.
+// inferMatch checks a match expression and answers the type its arms agree on.
 //
 // Each arm gets a scope of its own, holding what its pattern binds, so that a
 // name bound by Some(x) is visible in that arm's guard and body and nowhere
-// else. When the arms take apart a sum type, the peek must cover every
+// else. When the arms take apart a sum type, the match must cover every
 // variant of it.
 func (c *Checker) inferMatch(e *ast.MatchExpr) types.Type {
 	if e.Try != nil && e.Try.Exit {
@@ -98,7 +98,7 @@ func (c *Checker) inferMatch(e *ast.MatchExpr) types.Type {
 	return types.AnyType{}
 }
 
-// checkArmStatements checks the statements of an arm of a peek that a function
+// checkArmStatements checks the statements of an arm of a match that a function
 // returns, in the scope the arm has.
 func (c *Checker) checkArmStatements(stmts []ast.Stmt) {
 	for _, stmt := range stmts {
@@ -232,7 +232,7 @@ func (c *Checker) checkConstructorFits(name string, pos token.Position, want typ
 
 // inferSumMember answers a field read off a value known only as a
 // sum type. A field that some variant lacks cannot be read safely, so only a
-// field every variant carries is one; peek is how the others are reached.
+// field every variant carries is one; a match is how the others are reached.
 func (c *Checker) inferSumMember(e *ast.MemberExpr, st types.SumType) types.Type {
 	var fieldType types.Type
 	for _, v := range st.Variants {
@@ -250,7 +250,7 @@ func (c *Checker) inferSumMember(e *ast.MemberExpr, st types.SumType) types.Type
 		}
 		if !found {
 			c.addError(e.Token.Pos, "%s has no field %s in every variant (%s lacks it); use %s to take it apart",
-				st.Name, e.Member, v.Name, c.term("peek"))
+				st.Name, e.Member, v.Name, "match")
 			return types.AnyType{}
 		}
 	}
@@ -263,17 +263,17 @@ func (c *Checker) inferSumMember(e *ast.MemberExpr, st types.SumType) types.Type
 
 // --- Exhaustiveness ---
 
-// checkExhaustive reports a peek that leaves a value out. Every peek has to
+// checkExhaustive reports a match that leaves a value out. Every match has to
 // cover what it is given, so that an arm is always taken.
 //
-// A sum type is covered by naming every variant, a bool by naming yarn and
-// hairball, and anything else (an int, a string, a list, a struct taken apart,
+// A sum type is covered by naming every variant, a bool by naming true and
+// false, and anything else (an int, a string, a list, a struct taken apart,
 // a value of no known type) only by an arm that matches whatever it is: a _ or
 // a name. A guard may fail, so an arm that has one covers nothing for certain.
 //
 // The sum is the subject's type when the checker knows it, and otherwise the
 // one the patterns name: Some(x) can only be taken apart from an Option, so a
-// peek written with it is a peek over an Option whatever the subject is known
+// a match written with it is a match over an Option whatever the subject is known
 // to be.
 func (c *Checker) checkExhaustive(e *ast.MatchExpr, subjectType types.Type) {
 	var rows [][]ast.Pattern
@@ -296,18 +296,18 @@ func (c *Checker) checkExhaustive(e *ast.MatchExpr, subjectType types.Type) {
 		if t := c.completeType(types.Unwrap(subjectType)); t != nil && !types.IsAny(t) {
 			what = c.typeName(t)
 		}
-		c.addError(e.Token.Pos, "%s does not cover every %s; add a _ arm", c.term("peek"), what)
+		c.addError(e.Token.Pos, "%s does not cover every %s; add a _ arm", "match", what)
 		return
 	}
-	c.addError(e.Token.Pos, "%s does not cover %s; add an arm for it or a _ arm", c.term("peek"), missing[0])
+	c.addError(e.Token.Pos, "%s does not cover %s; add an arm for it or a _ arm", "match", missing[0])
 }
 
 // boolTrue and boolFalse name the two values of bool where the coverage
 // analysis treats them as constructors. Neither can be a constructor's name, as
 // both are keywords.
 const (
-	boolTrue  = "yarn"
-	boolFalse = "hairball"
+	boolTrue  = "true"
+	boolFalse = "false"
 )
 
 // constructor is one way of building a value that a pattern can take apart.
@@ -323,7 +323,7 @@ type constructor struct {
 // a column, and nil when the column's values cannot be listed that way.
 //
 // What the column holds decides it when that is known: a sum is its variants,
-// a bool is yarn and hairball, and a struct or a newtype is its one
+// a bool is true and false, and a struct or a newtype is its one
 // constructor. Any other known type — an int, a string — has values no list
 // of constructors covers. When the type is unknown, a variant written there
 // stands for every variant of its sum; a struct, a newtype or a bool literal
@@ -362,7 +362,7 @@ func sumConstructors(st types.SumType) []constructor {
 	for i, v := range st.Variants {
 		k := constructor{name: v.Name, arity: len(v.Fields)}
 		// A generic sum's variants hold what the sum was given: the Err of a
-		// landing[int, P] holds a P, which is what a nested arm is checked against.
+		// Result[int, P] holds a P, which is what a nested arm is checked against.
 		for _, f := range v.Fields {
 			k.fields = append(k.fields, f.Type)
 		}

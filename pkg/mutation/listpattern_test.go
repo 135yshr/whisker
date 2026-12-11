@@ -151,7 +151,7 @@ func TestSchemaReachesListPatterns(t *testing.T) {
 
 // A length swap is not an expression to replace: the generated code tests the
 // pattern's length with or without a rest depending on the running mutant, so
-// that it works however the peek is generated, a peek a function returns
+// that it works however the match is generated, a match a function returns
 // included.
 func TestListSchemaNamesThePatternOfEachLengthSwap(t *testing.T) {
 	prog := parse(t, shapeSrc)

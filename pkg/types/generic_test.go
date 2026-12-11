@@ -10,7 +10,7 @@ func TestBindFromFunctionAndListTypes(t *testing.T) {
 	param := FuncType{Params: []Type{ListType{Elem: a}, FuncType{Params: []Type{a}, Return: b}}, Return: ListType{Elem: b}}
 	Bind(param.Params[0], ListType{Elem: IntType{}}, vars, m)
 	Bind(param.Params[1], FuncType{Params: []Type{IntType{}}, Return: StringType{}}, vars, m)
-	if got := Instantiate(param.Return, []TypeVar{a, b}, m).String(); got != "list[string]" {
+	if got := Instantiate(param.Return, []TypeVar{a, b}, m).String(); got != "List[string]" {
 		t.Errorf("result = %s", got)
 	}
 }
