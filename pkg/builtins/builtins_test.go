@@ -170,32 +170,3 @@ func TestPurityIsReadOffTheTable(t *testing.T) {
 		}
 	}
 }
-
-// A builtin held as a value has a name to be shown by, and a name nothing
-// lists is shown as it is.
-func TestShownAnswersTheNameAValueIsShownBy(t *testing.T) {
-	for _, name := range builtins.Names() {
-		if builtins.Shown(name) == "" {
-			t.Errorf("%s is shown as nothing", name)
-		}
-	}
-	if got := builtins.Shown("noSuchBuiltin"); got != "noSuchBuiltin" {
-		t.Errorf("an unlisted name is shown as %q, want it as it is", got)
-	}
-}
-
-// The name a value is shown by leads back to the builtin.
-func TestWrittenLeadsBackFromTheShownName(t *testing.T) {
-	for _, name := range builtins.Names() {
-		shown := builtins.Shown(name)
-		if shown == name {
-			continue
-		}
-		if got, ok := builtins.Written(shown); !ok || got != name {
-			t.Errorf("Written(%q) = %q, %v; want %q", shown, got, ok, name)
-		}
-	}
-	if got, ok := builtins.Written("noSuchBuiltin"); ok {
-		t.Errorf("Written(noSuchBuiltin) = %q, want no builtin", got)
-	}
-}

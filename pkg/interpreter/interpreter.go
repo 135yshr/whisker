@@ -828,7 +828,7 @@ func (interp *Interpreter) builtinValue(name string) (rt.Value, bool) {
 	if b, _ := builtins.Lookup(name); b.Const {
 		return b.Value, true
 	}
-	return rt.NewFunc(builtins.Shown(name), func(args ...rt.Value) rt.Value {
+	return rt.NewFunc(name, func(args ...rt.Value) rt.Value {
 		return fn(interp, args)
 	}), true
 }
@@ -890,7 +890,7 @@ func fromTable(b builtins.Builtin) builtinFn {
 			return b.Value
 		}
 		if b.Arity != builtins.Variadic {
-			requireArgs(builtins.Shown(b.Name), args, b.Arity)
+			requireArgs(b.Name, args, b.Arity)
 		}
 		return b.Run(args...)
 	}
