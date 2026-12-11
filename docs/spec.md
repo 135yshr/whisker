@@ -2261,9 +2261,13 @@ the module's own Go code reaches it. Every other imported path under the module
 must be a package of it: a directory of the module that holds Go files, and not
 inside a subdirectory with a `go.mod` of its own (another module, which has to
 be required and replaced to be imported). The same holds for the packages of
-the module that those packages import, their tests included. A path that is
+the module that those packages import, their tests included, directly or
+through a module the `go.mod` replaces with a local directory. A path that is
 not is an error before anything is fetched, saying the package is not in the
-module, which package imports it, and where the module is. The module's
+module, which package imports it, and where the module is. A package of the
+module reached only through a published module, one fetched into the module
+cache, is left to the Go toolchain, as `go mod tidy` in the module itself
+leaves it. The module's
 `internal` packages may be imported too
 (`import go "example.com/app/internal/calc"`), as a Go file in the `.wsk`
 file's directory may import them: the program is built as a package below that
