@@ -50,8 +50,8 @@ func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 		// a Go keyword is a fine name; a match range takes any bounds.
 		"short_circuit",
 		"go_keyword_idents",
-		"peek_patterns",
-		"breed_signatures",
+		"match_patterns",
+		"alias_signatures",
 		"typed_div_zero",
 		"ident_collisions",
 		// Function types: fn(Int) Int on parameters, returns and fields.

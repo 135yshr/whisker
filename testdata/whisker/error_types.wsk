@@ -1,5 +1,5 @@
 // Failures are values of types the program can name: types of its own, and the
-// ones a module hands back after nab. There is no
+// ones a module hands back after `import go`. There is no
 // built-in error type.
 // An error type of its own, and ? mapping a failure into it.
 type ParseError struct {
