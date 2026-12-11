@@ -53,32 +53,32 @@ func TestJudgeAndRefuseWantABool(t *testing.T) {
 func TestJudgeFail(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return meowtest.Judge(rt.NewBool(false)) })
-	if _, ok := v.(*rt.Furball); !ok {
-		t.Fatalf("expected Furball, got %T", v)
+	if _, ok := v.(*rt.Failure); !ok {
+		t.Fatalf("expected Failure, got %T", v)
 	}
 }
 
 func TestJudgeFailWithMessage(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return meowtest.Judge(rt.NewBool(false), rt.NewString("custom message")) })
-	f, ok := v.(*rt.Furball)
+	f, ok := v.(*rt.Failure)
 	if !ok {
-		t.Fatalf("expected Furball, got %T", v)
+		t.Fatalf("expected Failure, got %T", v)
 	}
 	if !strings.Contains(f.Message, "custom message") {
-		t.Errorf("expected custom message in Furball, got %q", f.Message)
+		t.Errorf("expected custom message in Failure, got %q", f.Message)
 	}
 }
 
 func TestJudgeNoArgs(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return meowtest.Judge() })
-	f, ok := v.(*rt.Furball)
+	f, ok := v.(*rt.Failure)
 	if !ok {
-		t.Fatalf("expected Furball, got %T", v)
+		t.Fatalf("expected Failure, got %T", v)
 	}
 	if !strings.Contains(f.Message, "Hiss!") {
-		t.Errorf("expected Hiss! in Furball, got: %s", f.Message)
+		t.Errorf("expected Hiss! in Failure, got: %s", f.Message)
 	}
 }
 
@@ -101,8 +101,8 @@ func TestExpectPassString(t *testing.T) {
 func TestExpectFail(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return meowtest.Expect(rt.NewInt(1), rt.NewInt(2)) })
-	if _, ok := v.(*rt.Furball); !ok {
-		t.Fatalf("expected Furball, got %T", v)
+	if _, ok := v.(*rt.Failure); !ok {
+		t.Fatalf("expected Failure, got %T", v)
 	}
 }
 
@@ -111,9 +111,9 @@ func TestExpectFailWithMessage(t *testing.T) {
 	v := failing(func() rt.Value {
 		return meowtest.Expect(rt.NewInt(1), rt.NewInt(2), rt.NewString("values differ"))
 	})
-	f, ok := v.(*rt.Furball)
+	f, ok := v.(*rt.Failure)
 	if !ok {
-		t.Fatalf("expected Furball, got %T", v)
+		t.Fatalf("expected Failure, got %T", v)
 	}
 	if !strings.Contains(f.Message, "values differ") {
 		t.Errorf("expected custom message, got %q", f.Message)
@@ -123,12 +123,12 @@ func TestExpectFailWithMessage(t *testing.T) {
 func TestExpectNoArgs(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return meowtest.Expect(rt.NewInt(1)) })
-	f, ok := v.(*rt.Furball)
+	f, ok := v.(*rt.Failure)
 	if !ok {
-		t.Fatalf("expected Furball, got %T", v)
+		t.Fatalf("expected Failure, got %T", v)
 	}
 	if !strings.Contains(f.Message, "Hiss!") {
-		t.Errorf("expected Hiss! in Furball, got: %s", f.Message)
+		t.Errorf("expected Hiss! in Failure, got: %s", f.Message)
 	}
 }
 
@@ -143,8 +143,8 @@ func TestRefusePass(t *testing.T) {
 func TestRefuseFail(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return meowtest.Refuse(rt.NewBool(true)) })
-	if _, ok := v.(*rt.Furball); !ok {
-		t.Fatalf("expected Furball, got %T", v)
+	if _, ok := v.(*rt.Failure); !ok {
+		t.Fatalf("expected Failure, got %T", v)
 	}
 }
 
@@ -165,11 +165,11 @@ func TestRunPass(t *testing.T) {
 
 func TestRunFailAssertion(t *testing.T) {
 	buf, _ := setup(t)
-	// In the new model, an assertion returns a Furball that the surrounding
+	// In the new model, an assertion returns a Failure that the surrounding
 	// (generated) function would short-circuit-return. The hand-written test
-	// fn mirrors that by returning the assertion's Furball directly.
+	// fn mirrors that by returning the assertion's Failure directly.
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
-		if f, ok := meowtest.Judge(rt.NewBool(false)).(*rt.Furball); ok {
+		if f, ok := meowtest.Judge(rt.NewBool(false)).(*rt.Failure); ok {
 			return f
 		}
 		return rt.NewUnit()
@@ -240,7 +240,7 @@ func TestReportWithFailures(t *testing.T) {
 		return rt.NewUnit()
 	})
 	failFn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
-		if f, ok := meowtest.Judge(rt.NewBool(false)).(*rt.Furball); ok {
+		if f, ok := meowtest.Judge(rt.NewBool(false)).(*rt.Failure); ok {
 			return f
 		}
 		return rt.NewUnit()
@@ -260,12 +260,12 @@ func TestReportWithFailures(t *testing.T) {
 func TestRunBadArgs(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return meowtest.Run(rt.NewInt(1), rt.NewInt(2)) })
-	f, ok := v.(*rt.Furball)
+	f, ok := v.(*rt.Failure)
 	if !ok {
-		t.Fatalf("expected Furball, got %T", v)
+		t.Fatalf("expected Failure, got %T", v)
 	}
 	if !strings.Contains(f.Message, "Hiss!") {
-		t.Errorf("expected Hiss! in Furball, got: %s", f.Message)
+		t.Errorf("expected Hiss! in Failure, got: %s", f.Message)
 	}
 }
 
@@ -348,16 +348,16 @@ func TestAssertionsNameThemselves(t *testing.T) {
 }
 
 // failing runs an assertion and turns the failure it panics with into a
-// Furball, so a test can look at the message.
+// Failure, so a test can look at the message.
 func failing(fn func() rt.Value) (result rt.Value) {
 	defer func() {
 		if r := recover(); r != nil {
 			if a, ok := r.(rt.AssertionFailure); ok {
-				result = &rt.Furball{Message: a.Message}
+				result = &rt.Failure{Message: a.Message}
 				return
 			}
 			if v, ok := rt.AsViolation(r); ok && v.Kind == rt.KindDefect {
-				result = &rt.Furball{Message: v.Message}
+				result = &rt.Failure{Message: v.Message}
 				return
 			}
 			panic(r)

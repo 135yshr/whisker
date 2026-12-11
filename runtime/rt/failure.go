@@ -5,10 +5,10 @@ import (
 	"os"
 )
 
-// AsFurball returns the value as *Furball, along with true, when it is an error
+// AsFailure returns the value as *Failure, along with true, when it is an error
 // value.
-func AsFurball(v Value) (*Furball, bool) {
-	f, ok := v.(*Furball)
+func AsFailure(v Value) (*Failure, bool) {
+	f, ok := v.(*Failure)
 	return f, ok
 }
 

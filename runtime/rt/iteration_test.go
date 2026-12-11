@@ -23,10 +23,10 @@ func TestRange(t *testing.T) {
 }
 
 func TestRangeNeedsInts(t *testing.T) {
-	if _, ok := defectAsFurball(func() Value { return Range(NewString("a"), NewInt(2)) }).(*Furball); !ok {
+	if _, ok := defectAsFailure(func() Value { return Range(NewString("a"), NewInt(2)) }).(*Failure); !ok {
 		t.Error("range(\"a\", 2) should be a defect")
 	}
-	if _, ok := defectAsFurball(func() Value { return Range(NewInt(0), NewFloat(2)) }).(*Furball); !ok {
+	if _, ok := defectAsFailure(func() Value { return Range(NewInt(0), NewFloat(2)) }).(*Failure); !ok {
 		t.Error("range(0, 2.0) should be a defect")
 	}
 }
@@ -39,7 +39,7 @@ func TestFlatMap(t *testing.T) {
 		t.Errorf("flat_map = %s", got)
 	}
 	notList := NewFuncWithArity("id", 1, func(a ...Value) Value { return a[0] })
-	if _, ok := defectAsFurball(func() Value { return FlatMap(ints(1), notList) }).(*Furball); !ok {
+	if _, ok := defectAsFailure(func() Value { return FlatMap(ints(1), notList) }).(*Failure); !ok {
 		t.Error("flat_map with a function that answers a non-list should be a defect")
 	}
 }
@@ -66,7 +66,7 @@ func TestKeys(t *testing.T) {
 	if l, ok := Keys(NewMap(nil)).(*List); !ok || l.Len() != 0 {
 		t.Errorf("keys of an empty basket = %v, want an empty list", l)
 	}
-	if _, ok := defectAsFurball(func() Value { return Keys(NewInt(1)) }).(*Furball); !ok {
+	if _, ok := defectAsFailure(func() Value { return Keys(NewInt(1)) }).(*Failure); !ok {
 		t.Error("keys(1) should be a defect")
 	}
 }

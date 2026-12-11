@@ -104,13 +104,13 @@ func TestParMapKeepsAFailureAsAnElement(t *testing.T) {
 	lst := parMapInts(100)
 	failAtSeven := NewFuncWithArity("failAtSeven", 1, func(args ...Value) Value {
 		if args[0].(*Int).Val == 7 {
-			return &Furball{Message: "Hiss! seven, nya~"}
+			return &Failure{Message: "Hiss! seven, nya~"}
 		}
 		return args[0]
 	})
 	got := ParMap(lst, failAtSeven).(*List)
 	for i, v := range got.Items {
-		if f, failed := AsFurball(v); i == 7 {
+		if f, failed := AsFailure(v); i == 7 {
 			if !failed || f.Message != "Hiss! seven, nya~" {
 				t.Errorf("element 7: got %v, want the failure", v)
 			}
@@ -143,10 +143,10 @@ func TestParMapLeavesThePositionAsLickDoes(t *testing.T) {
 }
 
 func TestParMapRefusesWhatIsNotAListOrAFunc(t *testing.T) {
-	if _, ok := defectAsFurball(func() Value { return ParMap(NewInt(1), squarePlusOne) }).(*Furball); !ok {
+	if _, ok := defectAsFailure(func() Value { return ParMap(NewInt(1), squarePlusOne) }).(*Failure); !ok {
 		t.Error("ParMap over an Int should be a defect")
 	}
-	if _, ok := defectAsFurball(func() Value { return ParMap(parMapInts(3), NewInt(1)) }).(*Furball); !ok {
+	if _, ok := defectAsFailure(func() Value { return ParMap(parMapInts(3), NewInt(1)) }).(*Failure); !ok {
 		t.Error("ParMap of an Int should be a defect")
 	}
 }

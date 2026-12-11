@@ -22,7 +22,7 @@ func TestAPropertyReportQuotesTheInputAsItWas(t *testing.T) {
 	examples := [][]rt.Value{{rt.NewString("a, nya~: b")}}
 	runProp("prop_s", []string{"s"}, []string{"string"}, examples,
 		func(args ...rt.Value) rt.Value {
-			return &rt.Furball{Message: "Hiss! bad, nya~"}
+			return &rt.Failure{Message: "Hiss! bad, nya~"}
 		}, 1, 1, "")
 
 	got := buf.String()

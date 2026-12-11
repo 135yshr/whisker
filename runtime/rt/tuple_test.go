@@ -89,7 +89,7 @@ func TestSiftOfAnythingButResultsIsADefect(t *testing.T) {
 					t.Errorf("%s: want a defect", name)
 				}
 			}()
-			if f, ok := rt.Sift(v).(*rt.Furball); ok {
+			if f, ok := rt.Sift(v).(*rt.Failure); ok {
 				panic(f.Msg())
 			}
 		}()

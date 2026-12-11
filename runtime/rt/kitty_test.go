@@ -28,10 +28,10 @@ func TestNewKitty(t *testing.T) {
 }
 
 func TestNewKittyArgCountMismatch(t *testing.T) {
-	v := defectAsFurball(func() Value { return NewKitty("Cat", []string{"name", "age"}, NewString("Nyantyu")) })
-	f, ok := v.(*Furball)
+	v := defectAsFailure(func() Value { return NewKitty("Cat", []string{"name", "age"}, NewString("Nyantyu")) })
+	f, ok := v.(*Failure)
 	if !ok {
-		t.Fatalf("expected *Furball, got %T", v)
+		t.Fatalf("expected *Failure, got %T", v)
 	}
 	if !strings.Contains(f.Message, "expects 2 fields but got 1") {
 		t.Errorf("unexpected message: %q", f.Message)
@@ -70,12 +70,12 @@ func TestKittyGetField(t *testing.T) {
 	}
 }
 
-func TestKittyGetFieldMissingReturnsFurball(t *testing.T) {
+func TestKittyGetFieldMissingReturnsFailure(t *testing.T) {
 	k := mustKitty(t, NewKitty("Cat", []string{"name"}, NewString("Nyantyu")))
-	v := defectAsFurball(func() Value { return k.GetField("unknown") })
-	f, ok := v.(*Furball)
+	v := defectAsFailure(func() Value { return k.GetField("unknown") })
+	f, ok := v.(*Failure)
 	if !ok {
-		t.Fatalf("expected *Furball, got %T", v)
+		t.Fatalf("expected *Failure, got %T", v)
 	}
 	if !strings.Contains(f.Message, "has no field unknown") {
 		t.Errorf("unexpected message: %q", f.Message)

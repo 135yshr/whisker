@@ -52,14 +52,14 @@ func TestScramRefusesAStatusAProcessCannotReport(t *testing.T) {
 		{"past the top", []Value{NewInt(maxExitCode + 1)}},
 		{"negative", []Value{NewInt(-1)}},
 		{"not a number", []Value{NewString("3")}},
-		{"a furball", []Value{&Furball{Message: "boom"}}},
+		{"a furball", []Value{&Failure{Message: "boom"}}},
 		{"too many arguments", []Value{NewInt(0), NewInt(1)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := withFakeExit(t)
 
-			if _, ok := defectAsFurball(func() Value { return Scram(tt.args...) }).(*Furball); !ok {
+			if _, ok := defectAsFailure(func() Value { return Scram(tt.args...) }).(*Failure); !ok {
 				t.Error("expected a defect")
 			}
 			if *got != -1 {

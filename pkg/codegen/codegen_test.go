@@ -364,7 +364,7 @@ func generateTyped(t *testing.T, input string) string {
 }
 
 // Where the checker knows the result is a native Go type there is nothing to
-// check: the unboxing raises a Furball on its way out, so wrapping it again
+// check: the unboxing raises a Failure on its way out, so wrapping it again
 // would say the same thing twice.
 func TestTypedNativeCallStatementIsNotWrapped(t *testing.T) {
 	code := generateTyped(t, `fn doubled(xs List) String {

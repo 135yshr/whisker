@@ -41,7 +41,7 @@ func Nya(args ...Value) Value {
 // If the function has a fixed arity and fewer arguments are supplied,
 // it returns a partially applied function. Calling a failure is a defect.
 func Call(fn Value, args ...Value) Value {
-	if e, ok := fn.(*Furball); ok {
+	if e, ok := fn.(*Failure); ok {
 		return Defect("Hiss! an error is not callable (it said: %s), nya~", e.Msg())
 	}
 	f, ok := fn.(*Func)
@@ -62,9 +62,9 @@ func Call(fn Value, args ...Value) Value {
 	caller := Where()
 	result := f.Call(args...)
 	// Only a call that succeeded goes back to where it was called from. One that
-	// answers with a Furball has failed, and the line it failed on is the one
+	// answers with a Failure has failed, and the line it failed on is the one
 	// worth reporting.
-	if _, failed := AsFurball(result); !failed {
+	if _, failed := AsFailure(result); !failed {
 		Here(caller)
 	}
 	return result
@@ -213,7 +213,7 @@ func ToString(v Value) Value {
 // refuseFailure ends the program when a builtin is handed a failure: the
 // failure was not handled where it arose, and a builtin cannot answer for it.
 func refuseFailure(v Value) {
-	if e, ok := v.(*Furball); ok {
+	if e, ok := v.(*Failure); ok {
 		Defect("Hiss! an error was handed to a builtin (it said: %s), nya~", e.Msg())
 	}
 }

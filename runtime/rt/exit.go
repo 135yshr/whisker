@@ -19,7 +19,7 @@ var exit = os.Exit
 // an endpoint down could only say so in words nothing downstream reads.
 //
 // Called with no argument it reports success. Variadic so that a wrong argument
-// count is a Furball, as every other error here is, rather than a Go compile
+// count is a Failure, as every other error here is, rather than a Go compile
 // error out of generated code.
 func Scram(args ...Value) Value {
 	code, fb := ScramCode(args...)
@@ -41,7 +41,7 @@ type ScramSignal struct {
 	Code int
 }
 
-// ScramCode reads the status Scram was given, reporting a Furball if it is not
+// ScramCode reads the status Scram was given, reporting a Failure if it is not
 // one a process can report.
 //
 // It is separate from Scram so that the playground interpreter, which has no

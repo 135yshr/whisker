@@ -7,7 +7,7 @@ import (
 
 // A division in a clause fails at run time like any other, so it is something
 // to prove: `ensures result / result == result / result` is reflexive, but
-// evaluating it when result is 0 is a Furball.
+// evaluating it when result is 0 is a Failure.
 func TestADivisionInAnEnsuresClauseIsAnObligation(t *testing.T) {
 	v, err := translate(t, "fn f(x Int) Int\n  ensures result / result == result / result\n{\n  0\n}\n", "f")
 	if err != nil {

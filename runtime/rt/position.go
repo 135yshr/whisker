@@ -13,8 +13,8 @@ import (
 // message a real program produces — and without a position, finding which of
 // two hundred lines asked for that number is the reader's problem.
 //
-// It is a single variable rather than something carried on each Furball because
-// a Furball is built in a hundred places, and because the answer wanted is the
+// It is a single variable rather than something carried on each Failure because
+// a Failure is built in a hundred places, and because the answer wanted is the
 // same either way: a failure ends the work that raised it, so the last
 // statement to start is the innermost one that was running.
 //
@@ -91,14 +91,14 @@ func Located(message string) string {
 //
 // It restores only on the way back from a call that succeeded, the rule Call
 // keeps too. A typed body that fails panics and never reaches it, but a boxed
-// body hands its failure back as a value — an unhandled Furball — and that
+// body hands its failure back as a value — an unhandled Failure — and that
 // comes through here like any result. Restoring then blamed a failure inside a
 // lambda, or inside any function whose result is boxed, on the line that
 // called it (#163), so the innermost position — where the failure actually
 // happened — is left to survive.
 func Returning[T any](pos string, v T) T {
 	if value, ok := any(v).(Value); ok {
-		if _, failed := AsFurball(value); failed {
+		if _, failed := AsFailure(value); failed {
 			return v
 		}
 	}

@@ -71,9 +71,9 @@ func TestReturningGoesBackToTheCaller(t *testing.T) {
 func TestReturningAFailureStaysWhereItFailed(t *testing.T) {
 	atPosition(t, "prog.wsk:3:3")
 
-	failure := &Furball{Message: "Hiss! boom, nya~"}
+	failure := &Failure{Message: "Hiss! boom, nya~"}
 	if got := Returning[Value]("prog.wsk:5:1", failure); got != failure {
-		t.Errorf("got %v, want the Furball handed back unchanged", got)
+		t.Errorf("got %v, want the Failure handed back unchanged", got)
 	}
 	if got := Where(); got != "prog.wsk:3:3" {
 		t.Errorf("after a failure the program is at %q, want where it failed, prog.wsk:3:3", got)

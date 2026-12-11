@@ -99,7 +99,7 @@ func TestViolationShowsLongValuesCutButKeepsThemWhole(t *testing.T) {
 	}
 }
 
-func TestViolationIsNotAFurball(t *testing.T) {
+func TestViolationIsNotAFailure(t *testing.T) {
 	v := violation(t, func() { Violated(KindVow, "f", "c", "p:1:1") })
 	if _, ok := any(v).(Value); ok {
 		t.Error("a violation must not be a Value, or something would treat it as an error")
@@ -151,7 +151,7 @@ func TestRunMainEndsWithStatus3OnAViolation(t *testing.T) {
 func TestRunMainKeepsStatus1ForAnUnhandledError(t *testing.T) {
 	got := withFakeExit(t)
 	captureStderr(t, func() {
-		RunMain(func() Value { return TryEnd(&Furball{Message: "Hiss! boom, nya~"}) })
+		RunMain(func() Value { return TryEnd(&Failure{Message: "Hiss! boom, nya~"}) })
 	})
 	if *got != 1 {
 		t.Errorf("exit status %d, want 1", *got)

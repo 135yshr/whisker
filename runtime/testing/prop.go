@@ -182,11 +182,11 @@ func runContract(name, fnName string, gens []Gen, fn func(args ...rt.Value) rt.V
 	return recordProp(name, true, fmt.Sprintf("(%d cases)", valid))
 }
 
-// panicMessage is what a panic says, in meow's own words: a Furball's message
+// panicMessage is what a panic says, in meow's own words: a Failure's message
 // as it was raised, not as the program's dialect prints it, since a failure is
 // told apart by its words (isPrecondition) and voiced only when it is printed.
 func panicMessage(r any) string {
-	if f, ok := r.(*rt.Furball); ok {
+	if f, ok := r.(*rt.Failure); ok {
 		return f.Msg()
 	}
 	return fmt.Sprint(r)
@@ -199,7 +199,7 @@ func indentLines(s, indent string) string {
 	return strings.ReplaceAll(s, "\n", "\n"+indent)
 }
 
-// callProp runs the property once. A Furball it returns, unless it handled
+// callProp runs the property once. A Failure it returns, unless it handled
 // it, and a panic are both failures — told apart, so that shrinking does not
 // wander from one into the other.
 func callProp(fn func(args ...rt.Value) rt.Value, args []rt.Value) (fail *Failure) {
@@ -210,14 +210,14 @@ func callProp(fn func(args ...rt.Value) rt.Value, args []rt.Value) (fail *Failur
 				return
 			}
 			if af, ok := r.(rt.AssertionFailure); ok {
-				f := &rt.Furball{Message: af.Message}
+				f := &rt.Failure{Message: af.Message}
 				fail = &Failure{Kind: FailAssert, Msg: f.Msg(), Said: f.String()}
 				return
 			}
 			fail = &Failure{Kind: FailPanic, Msg: "panic: " + panicMessage(r), Said: "panic: " + rt.SayPanic(r)}
 		}
 	}()
-	if f, ok := rt.AsFurball(fn(args...)); ok {
+	if f, ok := rt.AsFailure(fn(args...)); ok {
 		return &Failure{Kind: FailAssert, Msg: f.Msg(), Said: f.String()}
 	}
 	return nil

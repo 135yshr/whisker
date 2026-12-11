@@ -33,7 +33,7 @@ fn fuzzHalfRoundTrip(x Int) {
 `
 
 // The body of a fuzz target ends its statements with `return __f` for a
-// Furball, so it cannot be generated into the f.Fuzz closure, which returns
+// Failure, so it cannot be generated into the f.Fuzz closure, which returns
 // nothing. It gets a function of its own instead.
 func TestFuzzBodyIsAFunctionOfItsOwn(t *testing.T) {
 	helpers, tests := generateFuzz(t, fuzzSource)
@@ -42,11 +42,11 @@ func TestFuzzBodyIsAFunctionOfItsOwn(t *testing.T) {
 		t.Errorf("expected a boxed body function, got:\n%s", helpers)
 	}
 	if strings.Contains(tests, "return __f") {
-		t.Errorf("a Furball returned from inside the f.Fuzz closure would not compile, got:\n%s", tests)
+		t.Errorf("a Failure returned from inside the f.Fuzz closure would not compile, got:\n%s", tests)
 	}
 }
 
-// A Furball reaching the closure is what the fuzzer was run to find, so it
+// A Failure reaching the closure is what the fuzzer was run to find, so it
 // fails the case, naming both the assertion and the input that provoked it.
 func TestAFuzzFailureIsRaisedOnTheTestingT(t *testing.T) {
 	_, tests := generateFuzz(t, fuzzSource)

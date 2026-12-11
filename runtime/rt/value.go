@@ -173,27 +173,27 @@ func (f *Func) Call(args ...Value) Value {
 	return f.Fn(args...)
 }
 
-// Furball is the runtime's internal failure value: what a helper such as
+// Failure is the runtime's internal failure value: what a helper such as
 // TryAsInt answers with when an argument has the wrong type, and what the test
 // harness hands back for a failed assertion. It is not a type of the language:
 // a program cannot make one, and an error from Go reaches a program as the Err
-// of a Result, not as a Furball. A Furball that meets a builtin, a call or a
+// of a Result, not as a Failure. A Failure that meets a builtin, a call or a
 // condition is a defect. The interpreter and the runtime packages (env,
 // testing) still check for it.
-type Furball struct {
+type Failure struct {
 	Message string
 }
 
-func (e *Furball) Type() string   { return Word("Furball") }
-func (e *Furball) String() string { return Say(e.Message) }
+func (e *Failure) Type() string   { return Word("Furball") }
+func (e *Failure) String() string { return Say(e.Message) }
 
 // Msg is the message of e, which is what it prints and what an unhandled one
 // reports.
-func (e *Furball) Msg() string { return e.Message }
+func (e *Failure) Msg() string { return e.Message }
 
 // IsTruthy is a defect: an error is neither true nor false, so a program that
 // tests one has used it as something it is not.
-func (e *Furball) IsTruthy() bool {
+func (e *Failure) IsTruthy() bool {
 	Defect("Hiss! an error cannot be used as a condition (it said: %s), nya~", e.Msg())
 	return false
 }
@@ -265,8 +265,8 @@ func NewKitty(typeName string, fieldNames []string, args ...Value) Value {
 }
 
 // NewVariant creates a value of one variant of a sum kitty. Like NewKitty it
-// answers with a Furball when the argument count is wrong or an argument is
-// itself a Furball.
+// answers with a Failure when the argument count is wrong or an argument is
+// itself a Failure.
 func NewVariant(sum, variant string, fieldNames []string, args ...Value) Value {
 	v := NewKitty(variant, fieldNames, args...)
 	if k, ok := v.(*Kitty); ok {
@@ -280,7 +280,7 @@ func NewVariant(sum, variant string, fieldNames []string, args ...Value) Value {
 // value does not have is a defect, as is a base that is not a kitty. A failure
 // as the base is handed on, as a member read does.
 func UpdateKitty(base Value, names []string, vals ...Value) Value {
-	if f, failed := base.(*Furball); failed {
+	if f, failed := base.(*Failure); failed {
 		return f
 	}
 	k, ok := base.(*Kitty)
@@ -306,7 +306,7 @@ func UpdateKitty(base Value, names []string, vals ...Value) Value {
 // say otherwise.
 func Compose(first, second Value) Value {
 	for _, f := range []Value{first, second} {
-		if fail, failed := f.(*Furball); failed {
+		if fail, failed := f.(*Failure); failed {
 			return fail
 		}
 		if _, ok := f.(*Func); !ok {
@@ -315,7 +315,7 @@ func Compose(first, second Value) Value {
 	}
 	return NewFuncWithArity("composed", 1, func(args ...Value) Value {
 		mid := Call(first, args...)
-		if f, failed := mid.(*Furball); failed {
+		if f, failed := mid.(*Failure); failed {
 			return f
 		}
 		return Call(second, mid)
@@ -346,7 +346,7 @@ func (k *Kitty) String() string {
 	return displayName(k.TypeName) + "{" + strings.Join(parts, ", ") + "}"
 }
 
-// GetField returns the value of a field by name. Returns a Furball if the
+// GetField returns the value of a field by name. Returns a Failure if the
 // field does not exist.
 func (k *Kitty) GetField(name string) Value {
 	v, ok := k.Fields[name]
@@ -403,7 +403,7 @@ func (m *Map) Get(key string) (Value, bool) {
 }
 
 // ToJSON serializes a Value to its JSON string representation.
-// On failure (unsupported type or Furball input) it returns the JSON-encoded
+// On failure (unsupported type or Failure input) it returns the JSON-encoded
 // error message string, prefixed with the Hiss marker. Callers that need to
 // distinguish errors from valid JSON should use ToJSONValue.
 func ToJSON(v Value) string {
@@ -455,7 +455,7 @@ func ToJSON(v Value) string {
 			parts[i] = string(kb) + ":" + ToJSON(val.Fields[name])
 		}
 		return "{" + strings.Join(parts, ",") + "}"
-	case *Furball:
+	case *Failure:
 		b, _ := json.Marshal(val.Msg())
 		return string(b)
 	default:
@@ -464,91 +464,91 @@ func ToJSON(v Value) string {
 	}
 }
 
-// TryAsInt extracts an int64 from a Value, returning a Furball on type mismatch.
-func TryAsInt(v Value) (int64, *Furball) {
-	if f, ok := v.(*Furball); ok {
+// TryAsInt extracts an int64 from a Value, returning a Failure on type mismatch.
+func TryAsInt(v Value) (int64, *Failure) {
+	if f, ok := v.(*Failure); ok {
 		return 0, f
 	}
 	if i, ok := v.(*Int); ok {
 		return i.Val, nil
 	}
 	if v == nil {
-		return 0, &Furball{Message: "Hiss! expected int but got nil, nya~"}
+		return 0, &Failure{Message: "Hiss! expected int but got nil, nya~"}
 	}
-	return 0, &Furball{Message: fmt.Sprintf("Hiss! expected int but got %s, nya~", v.Type())}
+	return 0, &Failure{Message: fmt.Sprintf("Hiss! expected int but got %s, nya~", v.Type())}
 }
 
-// TryAsUInt extracts a uint64 from a Value, returning a Furball on type mismatch.
-func TryAsUInt(v Value) (uint64, *Furball) {
-	if f, ok := v.(*Furball); ok {
+// TryAsUInt extracts a uint64 from a Value, returning a Failure on type mismatch.
+func TryAsUInt(v Value) (uint64, *Failure) {
+	if f, ok := v.(*Failure); ok {
 		return 0, f
 	}
 	if u, ok := v.(*UInt); ok {
 		return u.Val, nil
 	}
 	if v == nil {
-		return 0, &Furball{Message: "Hiss! expected uint but got nil, nya~"}
+		return 0, &Failure{Message: "Hiss! expected uint but got nil, nya~"}
 	}
-	return 0, &Furball{Message: fmt.Sprintf("Hiss! expected uint but got %s, nya~", v.Type())}
+	return 0, &Failure{Message: fmt.Sprintf("Hiss! expected uint but got %s, nya~", v.Type())}
 }
 
-// TryAsFloat extracts a float64 from a Value, returning a Furball on type mismatch.
-func TryAsFloat(v Value) (float64, *Furball) {
-	if fb, ok := v.(*Furball); ok {
+// TryAsFloat extracts a float64 from a Value, returning a Failure on type mismatch.
+func TryAsFloat(v Value) (float64, *Failure) {
+	if fb, ok := v.(*Failure); ok {
 		return 0, fb
 	}
 	if f, ok := v.(*Float); ok {
 		return f.Val, nil
 	}
 	if v == nil {
-		return 0, &Furball{Message: "Hiss! expected float but got nil, nya~"}
+		return 0, &Failure{Message: "Hiss! expected float but got nil, nya~"}
 	}
-	return 0, &Furball{Message: fmt.Sprintf("Hiss! expected float but got %s, nya~", v.Type())}
+	return 0, &Failure{Message: fmt.Sprintf("Hiss! expected float but got %s, nya~", v.Type())}
 }
 
-// TryAsString extracts a string from a Value, returning a Furball on type mismatch.
-func TryAsString(v Value) (string, *Furball) {
-	if f, ok := v.(*Furball); ok {
+// TryAsString extracts a string from a Value, returning a Failure on type mismatch.
+func TryAsString(v Value) (string, *Failure) {
+	if f, ok := v.(*Failure); ok {
 		return "", f
 	}
 	if s, ok := v.(*String); ok {
 		return s.Val, nil
 	}
 	if v == nil {
-		return "", &Furball{Message: "Hiss! expected string but got nil, nya~"}
+		return "", &Failure{Message: "Hiss! expected string but got nil, nya~"}
 	}
-	return "", &Furball{Message: fmt.Sprintf("Hiss! expected string but got %s, nya~", v.Type())}
+	return "", &Failure{Message: fmt.Sprintf("Hiss! expected string but got %s, nya~", v.Type())}
 }
 
-// TryAsList extracts a *List from a Value, returning a Furball on type mismatch.
-func TryAsList(v Value) (*List, *Furball) {
-	if f, ok := v.(*Furball); ok {
+// TryAsList extracts a *List from a Value, returning a Failure on type mismatch.
+func TryAsList(v Value) (*List, *Failure) {
+	if f, ok := v.(*Failure); ok {
 		return nil, f
 	}
 	if l, ok := v.(*List); ok {
 		return l, nil
 	}
 	if v == nil {
-		return nil, &Furball{Message: "Hiss! expected list but got nil, nya~"}
+		return nil, &Failure{Message: "Hiss! expected list but got nil, nya~"}
 	}
-	return nil, &Furball{Message: fmt.Sprintf("Hiss! expected list but got %s, nya~", v.Type())}
+	return nil, &Failure{Message: fmt.Sprintf("Hiss! expected list but got %s, nya~", v.Type())}
 }
 
-// TryAsBool extracts a bool from a Value, returning a Furball on type mismatch.
-func TryAsBool(v Value) (bool, *Furball) {
-	if f, ok := v.(*Furball); ok {
+// TryAsBool extracts a bool from a Value, returning a Failure on type mismatch.
+func TryAsBool(v Value) (bool, *Failure) {
+	if f, ok := v.(*Failure); ok {
 		return false, f
 	}
 	if b, ok := v.(*Bool); ok {
 		return b.Val, nil
 	}
 	if v == nil {
-		return false, &Furball{Message: "Hiss! expected bool but got nil, nya~"}
+		return false, &Failure{Message: "Hiss! expected bool but got nil, nya~"}
 	}
-	return false, &Furball{Message: fmt.Sprintf("Hiss! expected bool but got %s, nya~", v.Type())}
+	return false, &Failure{Message: fmt.Sprintf("Hiss! expected bool but got %s, nya~", v.Type())}
 }
 
-// AsInt extracts an int64 from a Value. A Furball input or a type mismatch is
+// AsInt extracts an int64 from a Value. A Failure input or a type mismatch is
 // a defect, so callers that haven't handled a result can't silently receive a
 // zero value.
 func AsInt(v Value) int64 {
@@ -569,7 +569,7 @@ func AsUInt(v Value) uint64 {
 	return n
 }
 
-// AsFloat extracts a float64 from a Value. Panics on Furball input or
+// AsFloat extracts a float64 from a Value. Panics on Failure input or
 // type mismatch (see AsInt for the rationale).
 func AsFloat(v Value) float64 {
 	n, f := TryAsFloat(v)
@@ -579,7 +579,7 @@ func AsFloat(v Value) float64 {
 	return n
 }
 
-// AsString extracts a string from a Value. Panics on Furball input or
+// AsString extracts a string from a Value. Panics on Failure input or
 // type mismatch (see AsInt for the rationale).
 func AsString(v Value) string {
 	s, f := TryAsString(v)
@@ -589,7 +589,7 @@ func AsString(v Value) string {
 	return s
 }
 
-// AsBool extracts a bool from a Value. Panics on Furball input or type
+// AsBool extracts a bool from a Value. Panics on Failure input or type
 // mismatch (see AsInt for the rationale).
 func AsBool(v Value) bool {
 	b, f := TryAsBool(v)
@@ -620,6 +620,6 @@ func BuiltinFunc(name string, arity int, fn func(args ...Value) Value) *Func {
 // panicWith ends the program for a value that is not the type it was read as:
 // a result where a value was needed, or the wrong kind of value. It is a
 // defect, which no program can catch.
-func panicWith(f *Furball) {
+func panicWith(f *Failure) {
 	Defect("%s", f.Msg())
 }

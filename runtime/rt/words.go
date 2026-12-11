@@ -6,7 +6,7 @@ import (
 )
 
 // words maps a word the runtime's messages use — meow's: a type name such
-// as Furball, or the "Hiss!" that opens a message — to the word of
+// as Failure, or the "Hiss!" that opens a message — to the word of
 // the dialect the program was written in. Nil, the default, is meow.
 //
 // A compiled Whisker program installs Whisker's words from an init function

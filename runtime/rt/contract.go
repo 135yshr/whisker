@@ -19,11 +19,11 @@ import (
 // means a function was called wrongly (beg) or answered wrongly (vow), and
 // there is no correct program in which that happens. Handling it would turn a
 // bug into a default value, so nothing in the language handles it: it is not a
-// Furball, nothing that handles a failure (`?`, a match on a Result) lets it
+// Failure, nothing that handles a failure (`?`, a match on a Result) lets it
 // past, and the run ends with the report and exit status 3.
 //
 // It travels as a panic carrying a *Violation, in boxed and typed code alike,
-// because a panic is the one way out that no Furball-shaped check stops. The
+// because a panic is the one way out that no Failure-shaped check stops. The
 // place that recovers a panic — the reflection bridge — passes it on, and
 // RunMain, the test runner and the playground are the places that end at it.
 
@@ -397,7 +397,7 @@ func reportAndExit(v *Violation) {
 // lets a broken contract through lets this through, and RunMain, the test
 // runner and the playground end at it with status 3. It has a Value result so
 // that a helper can write `return Defect(...)` where it used to return a
-// Furball.
+// Failure.
 func Defect(format string, args ...any) Value {
 	panic(&Violation{Kind: KindDefect, Message: fmt.Sprintf(format, args...), Position: Where()})
 }
@@ -406,7 +406,7 @@ func Defect(format string, args ...any) Value {
 // like any condition it must be a bool.
 // A clause that is a failure cannot be read as either, which is a defect.
 func Holds(v Value) bool {
-	if f, ok := v.(*Furball); ok {
+	if f, ok := v.(*Failure); ok {
 		Defect("Hiss! a contract clause could not be worked out: %s", f.Msg())
 	}
 	return Cond(v)

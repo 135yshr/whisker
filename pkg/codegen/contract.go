@@ -18,7 +18,7 @@ import (
 // held against the postconditions, so a function whose branches each end in a
 // return is checked at each of them without touching any of them.
 //
-// A violation is a defect, not an error, so it is never a Furball: it is a
+// A violation is a defect, not an error, so it is never a Failure: it is a
 // panic that carries a *rt.Violation, boxed and native alike, and nothing but
 // the program's end, the test runner and the playground stops it (see
 // runtime/rt/contract.go). A beg reports the call that broke it, which the

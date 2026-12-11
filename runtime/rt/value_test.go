@@ -95,10 +95,10 @@ func TestAsIntSuccess(t *testing.T) {
 	}
 }
 
-func TestTryAsIntFurball(t *testing.T) {
+func TestTryAsIntFailure(t *testing.T) {
 	_, f := rt.TryAsInt(rt.NewString("hello"))
 	if f == nil {
-		t.Fatal("expected Furball, got nil")
+		t.Fatal("expected Failure, got nil")
 	}
 	if !strings.Contains(f.Message, "Hiss!") || !strings.Contains(f.Message, "expected int") {
 		t.Errorf("unexpected message: %q", f.Message)
@@ -106,7 +106,7 @@ func TestTryAsIntFurball(t *testing.T) {
 }
 
 func TestAsIntMismatchPanics(t *testing.T) {
-	// AsInt is a defect on a type mismatch (including Furball input) so failures
+	// AsInt is a defect on a type mismatch (including Failure input) so failures
 	// don't silently turn into zero values.
 	defer func() {
 		r := recover()
@@ -121,18 +121,18 @@ func TestAsIntMismatchPanics(t *testing.T) {
 	rt.AsInt(rt.NewString("hello"))
 }
 
-func TestAsIntFurballPanics(t *testing.T) {
+func TestAsIntFailurePanics(t *testing.T) {
 	defer func() {
 		r := recover()
 		if r == nil {
-			t.Fatal("expected panic on Furball input")
+			t.Fatal("expected panic on Failure input")
 		}
 		v, ok := rt.AsViolation(r)
 		if !ok || !strings.Contains(v.Message, "boom") {
-			t.Errorf("expected Furball message in panic, got %v", r)
+			t.Errorf("expected Failure message in panic, got %v", r)
 		}
 	}()
-	rt.AsInt(&rt.Furball{Message: "Hiss! boom, nya~"})
+	rt.AsInt(&rt.Failure{Message: "Hiss! boom, nya~"})
 }
 
 func TestAsFloatSuccess(t *testing.T) {

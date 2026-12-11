@@ -97,7 +97,7 @@ func Reverse(v Value) Value {
 
 // Sort returns a litter with its elements in ascending order.
 //
-// A litter holding more than one kind of value is a Furball rather than an
+// A litter holding more than one kind of value is a Failure rather than an
 // arbitrary order: there is no answer to "is 1 before "a"", and inventing one
 // would put a program's output at the mercy of which happened to come first.
 func Sort(v Value) Value {

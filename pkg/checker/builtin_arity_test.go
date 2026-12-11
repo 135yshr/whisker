@@ -9,7 +9,7 @@ import (
 // error in Meow: the CLI spliced the arguments into a Go call and let the Go
 // compiler refuse it — naming `rt.Lower` at a line of generated code — while
 // the playground's interpreter counted them itself and answered with a
-// Furball. The same program was a build failure on one backend and a
+// Failure. The same program was a build failure on one backend and a
 // recoverable value on the other (#155). The count is the checker's to report,
 // so that both backends are handed a program whose builtin calls already add
 // up.

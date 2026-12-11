@@ -19,7 +19,7 @@ func TestVariantStringsReadAsWritten(t *testing.T) {
 }
 
 func TestVariantArityIsChecked(t *testing.T) {
-	if _, ok := defectAsFurball(func() Value { return NewVariant(SumOption, VariantSome, []string{"value"}) }).(*Furball); !ok {
+	if _, ok := defectAsFailure(func() Value { return NewVariant(SumOption, VariantSome, []string{"value"}) }).(*Failure); !ok {
 		t.Error("a variant built with too few arguments should be a defect")
 	}
 }
@@ -32,17 +32,17 @@ func TestVariantsOfOneSumCompare(t *testing.T) {
 	}
 	if r := Equal(some1, none); r.IsTruthy() {
 		t.Errorf("Some(1) should not equal None, got %v", r)
-	} else if _, failed := r.(*Furball); failed {
+	} else if _, failed := r.(*Failure); failed {
 		t.Errorf("two variants of one sum are comparable, got %v", r)
 	}
 	// A one-field variant whose field is called value is not a collar, so two
 	// of different sums are not comparable either.
 	ok := NewVariant(SumResult, VariantOk, []string{"value"}, NewInt(1))
-	if _, failed := defectAsFurball(func() Value { return Equal(some1, ok) }).(*Furball); !failed {
+	if _, failed := defectAsFailure(func() Value { return Equal(some1, ok) }).(*Failure); !failed {
 		t.Error("Some(1) and Ok(1) belong to different sums and are not comparable")
 	}
 	red := NewVariant("Color", "Red", nil)
-	if _, failed := defectAsFurball(func() Value { return Equal(none, red) }).(*Furball); !failed {
+	if _, failed := defectAsFailure(func() Value { return Equal(none, red) }).(*Failure); !failed {
 		t.Error("variants of different sums are not comparable")
 	}
 }
@@ -58,7 +58,7 @@ func TestMatchConstructor(t *testing.T) {
 	if got := ConstructorField(v, 1); !Equal(got, NewInt(5)).IsTruthy() {
 		t.Errorf("field 1 of Rect(2, 5) is 5, got %v", got)
 	}
-	if _, failed := defectAsFurball(func() Value { return ConstructorField(v, 2) }).(*Furball); !failed {
-		t.Error("a field past the last one is a Furball")
+	if _, failed := defectAsFailure(func() Value { return ConstructorField(v, 2) }).(*Failure); !failed {
+		t.Error("a field past the last one is a Failure")
 	}
 }

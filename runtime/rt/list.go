@@ -169,7 +169,7 @@ func Picky(lst, fn Value) Value {
 	result := make([]Value, 0)
 	for v := range l.Iter() {
 		r := callWithArity("filter", f, v)
-		if rf, ok := r.(*Furball); ok {
+		if rf, ok := r.(*Failure); ok {
 			return Defect("Hiss! %s needs the function to answer true or false, but it failed with: %s", "filter", rf.Msg())
 		}
 		if Cond(r) {
@@ -267,7 +267,7 @@ func Find(lst, fn Value) Value {
 	f := requireFunc("find", fn)
 	for v := range l.Iter() {
 		r := callWithArity("find", f, v)
-		if rf, ok := r.(*Furball); ok {
+		if rf, ok := r.(*Failure); ok {
 			return Defect("Hiss! %s needs the function to answer true or false, but it failed with: %s", "find", rf.Msg())
 		}
 		if Cond(r) {

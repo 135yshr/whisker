@@ -45,15 +45,15 @@ func TestAddStringString(t *testing.T) {
 	}
 }
 
-func TestAddIntFloat_Furball(t *testing.T) {
+func TestAddIntFloat_Failure(t *testing.T) {
 	expectDefect(t, "Cannot add", func() Value { return Add(NewInt(1), NewFloat(2.0)) })
 }
 
-func TestAddIntString_Furball(t *testing.T) {
+func TestAddIntString_Failure(t *testing.T) {
 	expectDefect(t, "Cannot add", func() Value { return Add(NewInt(1), NewString("hello")) })
 }
 
-func TestAddStringInt_Furball(t *testing.T) {
+func TestAddStringInt_Failure(t *testing.T) {
 	expectDefect(t, "Cannot add", func() Value { return Add(NewString("hello"), NewInt(1)) })
 }
 
@@ -73,11 +73,11 @@ func TestSubFloatFloat(t *testing.T) {
 	}
 }
 
-func TestSubIntFloat_Furball(t *testing.T) {
+func TestSubIntFloat_Failure(t *testing.T) {
 	expectDefect(t, "Cannot subtract", func() Value { return Sub(NewInt(1), NewFloat(2.0)) })
 }
 
-func TestSubStringString_Furball(t *testing.T) {
+func TestSubStringString_Failure(t *testing.T) {
 	expectDefect(t, "Cannot subtract", func() Value { return Sub(NewString("a"), NewString("b")) })
 }
 
@@ -97,7 +97,7 @@ func TestMulFloatFloat(t *testing.T) {
 	}
 }
 
-func TestMulIntFloat_Furball(t *testing.T) {
+func TestMulIntFloat_Failure(t *testing.T) {
 	expectDefect(t, "Cannot multiply", func() Value { return Mul(NewInt(1), NewFloat(2.0)) })
 }
 
@@ -117,15 +117,15 @@ func TestDivFloatFloat(t *testing.T) {
 	}
 }
 
-func TestDivIntByZero_Furball(t *testing.T) {
+func TestDivIntByZero_Failure(t *testing.T) {
 	expectDefect(t, "Division by zero", func() Value { return Div(NewInt(1), NewInt(0)) })
 }
 
-func TestDivFloatByZero_Furball(t *testing.T) {
+func TestDivFloatByZero_Failure(t *testing.T) {
 	expectDefect(t, "Division by zero", func() Value { return Div(NewFloat(1.0), NewFloat(0.0)) })
 }
 
-func TestDivIntFloat_Furball(t *testing.T) {
+func TestDivIntFloat_Failure(t *testing.T) {
 	expectDefect(t, "Cannot divide", func() Value { return Div(NewInt(1), NewFloat(2.0)) })
 }
 
@@ -138,11 +138,11 @@ func TestModIntInt(t *testing.T) {
 	}
 }
 
-func TestModByZero_Furball(t *testing.T) {
+func TestModByZero_Failure(t *testing.T) {
 	expectDefect(t, "Division by zero", func() Value { return Mod(NewInt(10), NewInt(0)) })
 }
 
-func TestModFloat_Furball(t *testing.T) {
+func TestModFloat_Failure(t *testing.T) {
 	expectDefect(t, "Cannot modulo", func() Value { return Mod(NewFloat(10.0), NewFloat(3.0)) })
 }
 
@@ -180,11 +180,11 @@ func TestEqualNilNil(t *testing.T) {
 	}
 }
 
-func TestEqualIntString_Furball(t *testing.T) {
+func TestEqualIntString_Failure(t *testing.T) {
 	expectDefect(t, "Cannot compare", func() Value { return Equal(NewInt(1), NewString("1")) })
 }
 
-func TestEqualIntFloat_Furball(t *testing.T) {
+func TestEqualIntFloat_Failure(t *testing.T) {
 	expectDefect(t, "Cannot compare", func() Value { return Equal(NewInt(1), NewFloat(1.0)) })
 }
 
@@ -213,7 +213,7 @@ func TestLessThanFloatFloat(t *testing.T) {
 	}
 }
 
-func TestLessThanIntFloat_Furball(t *testing.T) {
+func TestLessThanIntFloat_Failure(t *testing.T) {
 	expectDefect(t, "Cannot compare", func() Value { return LessThan(NewInt(1), NewFloat(2.0)) })
 }
 
@@ -238,15 +238,15 @@ func TestGreaterEqualIntInt(t *testing.T) {
 	}
 }
 
-func TestGreaterThanIntFloat_Furball(t *testing.T) {
+func TestGreaterThanIntFloat_Failure(t *testing.T) {
 	expectDefect(t, "Cannot compare", func() Value { return GreaterThan(NewInt(1), NewFloat(2.0)) })
 }
 
-func TestLessEqualIntFloat_Furball(t *testing.T) {
+func TestLessEqualIntFloat_Failure(t *testing.T) {
 	expectDefect(t, "Cannot compare", func() Value { return LessEqual(NewInt(1), NewFloat(2.0)) })
 }
 
-func TestGreaterEqualIntFloat_Furball(t *testing.T) {
+func TestGreaterEqualIntFloat_Failure(t *testing.T) {
 	expectDefect(t, "Cannot compare", func() Value { return GreaterEqual(NewInt(1), NewFloat(2.0)) })
 }
 

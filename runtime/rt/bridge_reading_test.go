@@ -153,7 +153,7 @@ func TestUintptrAndArraysCanBePassed(t *testing.T) {
 	got = defectOf(t, func() rt.Value {
 		return rt.CallGo("addr", func(a [4]byte) string { return "" }, rt.NewList(rt.NewInt(1)))
 	})
-	if _, failed := got.(*rt.Furball); !failed {
+	if _, failed := got.(*rt.Failure); !failed {
 		t.Errorf("a list of the wrong length should be a defect, got %s", got)
 	}
 }
@@ -322,7 +322,7 @@ func TestAFieldOfAGoRecordIsReachedWithADot(t *testing.T) {
 	if got := rt.CallMember(made, "ok"); got.String() != "true" {
 		t.Errorf("ok(): got %s", got)
 	}
-	if _, failed := rt.AsFurball(defectOf(t, func() rt.Value { return rt.GetMember(made, "nope") })); !failed {
+	if _, failed := rt.AsFailure(defectOf(t, func() rt.Value { return rt.GetMember(made, "nope") })); !failed {
 		t.Error("a name that is neither a field nor a method should be a defect")
 	}
 }
@@ -420,7 +420,7 @@ func TestATupleElementThatCannotBeReadIsNamed(t *testing.T) {
 	got := defectOf(t, func() rt.Value {
 		return rt.CallGo("show", func(v any) string { return fmt.Sprint(v) }, pair)
 	})
-	f, ok := got.(*rt.Furball)
+	f, ok := got.(*rt.Failure)
 	if !ok || !strings.Contains(f.Message, "element 2:") {
 		t.Errorf("got %s, want a defect containing \"element 2:\"", got)
 	}
@@ -464,14 +464,14 @@ func TestATupleOfTheWrongLengthForAnArrayIsADefect(t *testing.T) {
 		return rt.CallGo("three", func(a [3]int) int { return 0 },
 			rt.NewTuple(rt.NewInt(1), rt.NewInt(2)))
 	})
-	if f, isDefect := short.(*rt.Furball); !isDefect || !strings.Contains(f.Message, "cannot read a tuple of 2 as a [3]int") {
+	if f, isDefect := short.(*rt.Failure); !isDefect || !strings.Contains(f.Message, "cannot read a tuple of 2 as a [3]int") {
 		t.Errorf("got %s, want the defect for a tuple of 2 as a [3]int", short)
 	}
 	long := defectOf(t, func() rt.Value {
 		return rt.CallGo("two", func(a [2]int) int { return 0 },
 			rt.NewTuple(rt.NewInt(1), rt.NewInt(2), rt.NewInt(3)))
 	})
-	if f, isDefect := long.(*rt.Furball); !isDefect || !strings.Contains(f.Message, "cannot read a tuple of 3 as a [2]int") {
+	if f, isDefect := long.(*rt.Failure); !isDefect || !strings.Contains(f.Message, "cannot read a tuple of 3 as a [2]int") {
 		t.Errorf("got %s, want the defect for a tuple of 3 as a [2]int", long)
 	}
 }
@@ -485,7 +485,7 @@ func TestATupleElementOfTheWrongTypeIsNamedForSliceAndArray(t *testing.T) {
 		"array": func() { rt.CallGo("a", func(a [2]int) int { return 0 }, bad) },
 	} {
 		got := defectOf(t, func() rt.Value { fn(); return rt.NewUnit() })
-		if f, isDefect := got.(*rt.Furball); !isDefect || !strings.Contains(f.Message, "element 2:") {
+		if f, isDefect := got.(*rt.Failure); !isDefect || !strings.Contains(f.Message, "element 2:") {
 			t.Errorf("%s: got %s, want a defect containing \"element 2:\"", name, got)
 		}
 	}
@@ -500,7 +500,7 @@ func TestATupleIsNotReadAsAStruct(t *testing.T) {
 		return rt.CallGo("pt", func(p pt) int { called = true; return p.X },
 			rt.NewTuple(rt.NewInt(1), rt.NewString("x")))
 	})
-	if _, isDefect := got.(*rt.Furball); !isDefect || called {
+	if _, isDefect := got.(*rt.Failure); !isDefect || called {
 		t.Errorf("got %s (called=%v), want a defect and the body not run", got, called)
 	}
 }
@@ -513,7 +513,7 @@ func TestATupleIsNotReadAsAMap(t *testing.T) {
 		return rt.CallGo("m", func(m map[string]int) int { called = true; return 0 },
 			rt.NewTuple(rt.NewInt(1), rt.NewInt(2)))
 	})
-	if _, isDefect := got.(*rt.Furball); !isDefect || called {
+	if _, isDefect := got.(*rt.Failure); !isDefect || called {
 		t.Errorf("got %s (called=%v), want a defect and the body not run", got, called)
 	}
 }

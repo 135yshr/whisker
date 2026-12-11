@@ -11,8 +11,8 @@ func TestWordsNameTheProgramsDialect(t *testing.T) {
 		if got := NewFunc("f", func(...Value) Value { return nil }).String(); got != "<"+want["meow"]+" f>" {
 			t.Errorf("a Func prints %q, want %q", got, "<"+want["meow"]+" f>")
 		}
-		if got := (&Furball{Message: "x"}).Type(); got != want["Furball"] {
-			t.Errorf("a Furball's type is %q, want %q", got, want["Furball"])
+		if got := (&Failure{Message: "x"}).Type(); got != want["Furball"] {
+			t.Errorf("a Failure's type is %q, want %q", got, want["Furball"])
 		}
 	}
 	check(map[string]string{"meow": "meow", "Furball": "Furball"})

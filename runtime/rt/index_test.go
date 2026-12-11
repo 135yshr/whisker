@@ -22,7 +22,7 @@ func TestIndexList(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := defectAsFurball(func() rt.Value { return rt.Index(lst, rt.NewInt(tt.index)) })
+			got := defectAsFailure(func() rt.Value { return rt.Index(lst, rt.NewInt(tt.index)) })
 			if got.String() != tt.want {
 				t.Errorf("expected %q, got %q", tt.want, got.String())
 			}
@@ -34,10 +34,10 @@ func TestIndexListOutOfRange(t *testing.T) {
 	lst := rt.NewList(rt.NewInt(10))
 
 	for _, index := range []int64{-1, 1, 99} {
-		got := defectAsFurball(func() rt.Value { return rt.Index(lst, rt.NewInt(index)) })
-		f, ok := got.(*rt.Furball)
+		got := defectAsFailure(func() rt.Value { return rt.Index(lst, rt.NewInt(index)) })
+		f, ok := got.(*rt.Failure)
 		if !ok {
-			t.Fatalf("index %d: expected a Furball, got %T", index, got)
+			t.Fatalf("index %d: expected a Failure, got %T", index, got)
 		}
 		if !strings.Contains(f.Message, "out of range") {
 			t.Errorf("index %d: expected an out-of-range message, got %q", index, f.Message)
@@ -51,9 +51,9 @@ func TestIndexListRejectsOutOfIntRange(t *testing.T) {
 	lst := rt.NewList(rt.NewInt(10), rt.NewInt(20))
 
 	for _, index := range []int64{math.MaxInt32 + 1, math.MaxInt64, math.MinInt64} {
-		got := defectAsFurball(func() rt.Value { return rt.Index(lst, rt.NewInt(index)) })
-		if _, ok := got.(*rt.Furball); !ok {
-			t.Errorf("index %d: expected a Furball, got %s", index, got.String())
+		got := defectAsFailure(func() rt.Value { return rt.Index(lst, rt.NewInt(index)) })
+		if _, ok := got.(*rt.Failure); !ok {
+			t.Errorf("index %d: expected a Failure, got %s", index, got.String())
 		}
 	}
 }
@@ -77,8 +77,8 @@ func TestIndexMap(t *testing.T) {
 func TestIndexMapMissingKeyIsADefect(t *testing.T) {
 	m := rt.NewMap(map[string]rt.Value{"name": rt.NewString("Nyantyu")})
 
-	got := defectAsFurball(func() rt.Value { return rt.Index(m, rt.NewString("collar")) })
-	if _, ok := got.(*rt.Furball); !ok {
+	got := defectAsFailure(func() rt.Value { return rt.Index(m, rt.NewString("collar")) })
+	if _, ok := got.(*rt.Failure); !ok {
 		t.Fatalf("expected a defect, got %s", got.String())
 	}
 }
@@ -94,9 +94,9 @@ func TestIndexWrongKeyType(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := defectAsFurball(func() rt.Value { return rt.Index(tt.container, tt.key) })
-			if _, ok := got.(*rt.Furball); !ok {
-				t.Errorf("expected a Furball, got %T (%s)", got, got.String())
+			got := defectAsFailure(func() rt.Value { return rt.Index(tt.container, tt.key) })
+			if _, ok := got.(*rt.Failure); !ok {
+				t.Errorf("expected a Failure, got %T (%s)", got, got.String())
 			}
 		})
 	}
@@ -114,10 +114,10 @@ func TestIndexUnindexable(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := defectAsFurball(func() rt.Value { return rt.Index(tt.container, rt.NewInt(0)) })
-			f, ok := got.(*rt.Furball)
+			got := defectAsFailure(func() rt.Value { return rt.Index(tt.container, rt.NewInt(0)) })
+			f, ok := got.(*rt.Failure)
 			if !ok {
-				t.Fatalf("expected a Furball, got %T", got)
+				t.Fatalf("expected a Failure, got %T", got)
 			}
 			if !strings.Contains(f.Message, "cannot index") {
 				t.Errorf("expected a 'cannot index' message, got %q", f.Message)

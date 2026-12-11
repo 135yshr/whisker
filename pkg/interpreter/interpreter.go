@@ -630,7 +630,7 @@ func (interp *Interpreter) checkTypedReturn(fn *ast.FuncStmt, result rt.Value) r
 	if !ok || !nativeSig(ft) {
 		return result
 	}
-	var f *rt.Furball
+	var f *rt.Failure
 	switch types.Unwrap(ft.Return).(type) {
 	case types.IntType:
 		_, f = rt.TryAsInt(result)
@@ -942,12 +942,12 @@ func (interp *Interpreter) evalCall(e *ast.CallExpr, env *Environment) rt.Value 
 
 	// First-class function call (e.g. variable holding a Func)
 	//
-	// A callee that evaluated to a Furball is handed on, as the compiled
+	// A callee that evaluated to a Failure is handed on, as the compiled
 	// program's rt.Call does, rather than refused as something that cannot
 	// be called: `[later][0]()` reached before `nyan later` has run has to say
 	// that later is not bound yet, on both backends (#161).
 	fnVal := interp.evalExpr(e.Fn, env)
-	if f, ok := fnVal.(*rt.Furball); ok {
+	if f, ok := fnVal.(*rt.Failure); ok {
 		return f
 	}
 	if fn, ok := fnVal.(*rt.Func); ok {
@@ -1213,9 +1213,9 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) rt.Value 
 			return interp.evalCallByName(ident, args, env)
 		}
 
-		// A Furball target is handed on, as evalCall does.
+		// A Failure target is handed on, as evalCall does.
 		fnVal := interp.evalExpr(call.Fn, env)
-		if f, ok := fnVal.(*rt.Furball); ok {
+		if f, ok := fnVal.(*rt.Failure); ok {
 			return f
 		}
 		if fn, ok := fnVal.(*rt.Func); ok {
@@ -1243,9 +1243,9 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) rt.Value 
 		}
 	}
 
-	// A Furball target is handed on, as evalCall does.
+	// A Failure target is handed on, as evalCall does.
 	fnVal := interp.evalExpr(e.Right, env)
-	if f, ok := fnVal.(*rt.Furball); ok {
+	if f, ok := fnVal.(*rt.Failure); ok {
 		return f
 	}
 	if fn, ok := fnVal.(*rt.Func); ok {

@@ -67,7 +67,7 @@ func TestNap(t *testing.T) {
 func TestNapZeroIsAllowed(t *testing.T) {
 	slept := captureSleep(t)
 
-	if _, ok := Nap(rt.NewInt(0)).(*rt.Furball); ok {
+	if _, ok := Nap(rt.NewInt(0)).(*rt.Failure); ok {
 		t.Error("expected zero to be allowed")
 	}
 	if *slept != 0 {
@@ -114,7 +114,7 @@ func TestNapBoundary(t *testing.T) {
 	ceiling := int64(math.MaxInt64) / int64(time.Millisecond)
 
 	t.Run("largest accepted value", func(t *testing.T) {
-		if _, ok := Nap(rt.NewInt(ceiling)).(*rt.Furball); ok {
+		if _, ok := Nap(rt.NewInt(ceiling)).(*rt.Failure); ok {
 			t.Fatal("expected the ceiling itself to be accepted")
 		}
 		if *slept <= 0 {

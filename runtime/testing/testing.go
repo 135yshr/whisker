@@ -125,7 +125,7 @@ func Betray(fn rt.Value) (result rt.Value) {
 		panic(r)
 	}()
 	ret := f.Call()
-	if fb, ok := rt.AsFurball(ret); ok {
+	if fb, ok := rt.AsFailure(ret); ok {
 		rt.Here(here)
 		return notAViolation(name, fb.Msg())
 	}
@@ -198,14 +198,14 @@ func runBody(fn *rt.Func) (passed bool, msg string) {
 			if r := recover(); r != nil {
 				passed = false
 				if af, ok := r.(rt.AssertionFailure); ok {
-					msg = (&rt.Furball{Message: af.Message}).String()
+					msg = (&rt.Failure{Message: af.Message}).String()
 				} else {
 					msg = panicSaid(r)
 				}
 			}
 		}()
 		ret := fn.Call()
-		if f, ok := ret.(*rt.Furball); ok {
+		if f, ok := ret.(*rt.Failure); ok {
 			passed = false
 			msg = f.String()
 			return
@@ -261,7 +261,7 @@ func Catwalk(args ...rt.Value) rt.Value {
 	oldStdout := os.Stdout
 	r, w, err := os.Pipe()
 	if err != nil {
-		return &rt.Furball{Message: fmt.Sprintf("Hiss! cannot create pipe, nya~: %v", err)}
+		return &rt.Failure{Message: fmt.Sprintf("Hiss! cannot create pipe, nya~: %v", err)}
 	}
 	os.Stdout = w
 
@@ -280,7 +280,7 @@ func Catwalk(args ...rt.Value) rt.Value {
 			if rec := recover(); rec != nil {
 				passed = false
 				if af, ok := rec.(rt.AssertionFailure); ok {
-					msg = (&rt.Furball{Message: af.Message}).String()
+					msg = (&rt.Failure{Message: af.Message}).String()
 				} else if _, ok := rt.AsViolation(rec); ok {
 					msg = panicSaid(rec)
 				} else {
@@ -289,7 +289,7 @@ func Catwalk(args ...rt.Value) rt.Value {
 			}
 		}()
 		ret := fn.Call()
-		if f, ok := ret.(*rt.Furball); ok {
+		if f, ok := ret.(*rt.Failure); ok {
 			passed = false
 			msg = f.String()
 		}

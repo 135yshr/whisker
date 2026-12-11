@@ -99,8 +99,8 @@ func TestTangleInvertsShred(t *testing.T) {
 
 func TestTangleRejectsNonStringElements(t *testing.T) {
 	list := rt.NewList(rt.NewString("a"), rt.NewInt(1))
-	if _, ok := defectAsFurball(func() rt.Value { return rt.Tangle(list, rt.NewString(",")) }).(*rt.Furball); !ok {
-		t.Error("expected a Furball for a non-String element")
+	if _, ok := defectAsFailure(func() rt.Value { return rt.Tangle(list, rt.NewString(",")) }).(*rt.Failure); !ok {
+		t.Error("expected a Failure for a non-String element")
 	}
 }
 
@@ -149,8 +149,8 @@ func TestStringBuiltinsRejectNonStrings(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, ok := defectAsFurball(tt.got).(*rt.Furball); !ok {
-				t.Errorf("expected a Furball, got %s", defectAsFurball(tt.got).String())
+			if _, ok := defectAsFailure(tt.got).(*rt.Failure); !ok {
+				t.Errorf("expected a Failure, got %s", defectAsFailure(tt.got).String())
 			}
 		})
 	}

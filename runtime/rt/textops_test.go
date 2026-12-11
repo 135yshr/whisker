@@ -39,8 +39,8 @@ func TestReplace(t *testing.T) {
 // An empty search string would have ReplaceAll insert the replacement between
 // every character, which is never what was meant.
 func TestReplaceRejectsAnEmptySearch(t *testing.T) {
-	if _, ok := defectAsFurball(func() Value { return Replace(NewString("cat"), NewString(""), NewString("x")) }).(*Furball); !ok {
-		t.Error("expected a Furball")
+	if _, ok := defectAsFailure(func() Value { return Replace(NewString("cat"), NewString(""), NewString("x")) }).(*Failure); !ok {
+		t.Error("expected a Failure")
 	}
 }
 
@@ -74,8 +74,8 @@ func TestPad(t *testing.T) {
 // int64 leaves it negative, so checking afterwards would let it through.
 func TestPadRejectsAnAbsurdWidth(t *testing.T) {
 	for _, width := range []int64{math.MaxInt64, math.MinInt64, maxPad + 1, -maxPad - 1} {
-		if _, ok := defectAsFurball(func() Value { return Pad(NewString("a"), NewInt(width)) }).(*Furball); !ok {
-			t.Errorf("expected a Furball for a width of %d", width)
+		if _, ok := defectAsFailure(func() Value { return Pad(NewString("a"), NewInt(width)) }).(*Failure); !ok {
+			t.Errorf("expected a Failure for a width of %d", width)
 		}
 	}
 }
@@ -143,8 +143,8 @@ func TestSortRefusesWhatItCannotOrder(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, ok := defectAsFurball(func() Value { return Sort(tt.in) }).(*Furball); !ok {
-				t.Error("expected a Furball")
+			if _, ok := defectAsFailure(func() Value { return Sort(tt.in) }).(*Failure); !ok {
+				t.Error("expected a Failure")
 			}
 		})
 	}
@@ -157,8 +157,8 @@ func TestReverse(t *testing.T) {
 	if got := Reverse(NewList()); got.String() != "[]" {
 		t.Errorf("got %q, want []", got.String())
 	}
-	if _, ok := defectAsFurball(func() Value { return Reverse(NewString("cat")) }).(*Furball); !ok {
-		t.Error("expected a Furball for a non-litter")
+	if _, ok := defectAsFailure(func() Value { return Reverse(NewString("cat")) }).(*Failure); !ok {
+		t.Error("expected a Failure for a non-litter")
 	}
 }
 
@@ -172,12 +172,12 @@ func TestReverseLeavesTheOriginalAlone(t *testing.T) {
 	}
 }
 
-// A Furball handed in comes back out, so a failure earlier in a chain is not
+// A Failure handed in comes back out, so a failure earlier in a chain is not
 // swallowed by the helper it flows into.
 // A failure is a value, not a string or a list: a helper handed one is misused,
 // which is a defect, not something it passes on.
-func TestHelpersRefuseAFurballAsTheirArgument(t *testing.T) {
-	boom := &Furball{Message: "boom"}
+func TestHelpersRefuseAFailureAsTheirArgument(t *testing.T) {
+	boom := &Failure{Message: "boom"}
 	tests := []struct {
 		name string
 		call func() Value
@@ -192,7 +192,7 @@ func TestHelpersRefuseAFurballAsTheirArgument(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f, ok := defectAsFurball(tt.call).(*Furball)
+			f, ok := defectAsFailure(tt.call).(*Failure)
 			if !ok {
 				t.Fatal("expected a defect")
 			}
@@ -208,7 +208,7 @@ func TestLickKeepsAFailureAsAnElement(t *testing.T) {
 	half := NewFunc("half", func(args ...Value) Value {
 		n := args[0].(*Int).Val
 		if n%2 == 1 {
-			return &Furball{Message: "Hiss! odd, nya~"}
+			return &Failure{Message: "Hiss! odd, nya~"}
 		}
 		return NewInt(n / 2)
 	})
@@ -216,7 +216,7 @@ func TestLickKeepsAFailureAsAnElement(t *testing.T) {
 	if len(got.Items) != 3 {
 		t.Fatalf("got %d elements, want 3", len(got.Items))
 	}
-	if _, failed := got.Items[1].(*Furball); !failed || got.Items[0].String() != "1" || got.Items[2].String() != "2" {
+	if _, failed := got.Items[1].(*Failure); !failed || got.Items[0].String() != "1" || got.Items[2].String() != "2" {
 		t.Errorf("got %s", got)
 	}
 }

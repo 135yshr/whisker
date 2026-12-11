@@ -785,7 +785,7 @@ with no type) is reported on standard error as "skipped: f (reason)". So is
 a function with side effects ("skipped: f (has side effects)"), in the order they appear in the file. None of
 them changes the exit status; the command fails only when nothing can be written.
 
-Lean's fixed-width integers divide by zero to 0 where Whisker raises a Furball, and
+Lean's fixed-width integers divide by zero to 0 where Whisker raises a Failure, and
 wrap around as Whisker's do; the file says so where it matters.
 
 Formats:

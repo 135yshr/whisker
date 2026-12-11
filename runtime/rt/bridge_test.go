@@ -120,7 +120,7 @@ func TestCallGoCountsTheArguments(t *testing.T) {
 		return rt.CallGo("twice", func(n int) int { return n }, rt.NewInt(1), rt.NewInt(2))
 	})
 
-	f, failed := rt.AsFurball(got)
+	f, failed := rt.AsFailure(got)
 	if !failed {
 		t.Fatalf("got %s, want an Err holding a string", got.String())
 	}
@@ -134,7 +134,7 @@ func TestCallGoSaysWhenAnArgumentIsTheWrongShape(t *testing.T) {
 		return rt.CallGo("twice", func(n int) int { return n }, rt.NewString("nyan"))
 	})
 
-	f, failed := rt.AsFurball(got)
+	f, failed := rt.AsFailure(got)
 	if !failed {
 		t.Fatalf("got %s, want an Err holding a string", got.String())
 	}
@@ -215,7 +215,7 @@ func defectOf(t *testing.T, fn func() rt.Value) rt.Value {
 			if !ok || v.Kind != rt.KindDefect {
 				t.Fatalf("recovered %#v, want a defect", r)
 			}
-			out = &rt.Furball{Message: v.Message}
+			out = &rt.Failure{Message: v.Message}
 		}()
 		out = fn()
 	}()
@@ -227,7 +227,7 @@ func TestCallGoMethodSaysWhenThereIsNoSuchMethod(t *testing.T) {
 
 	got := defectOf(t, func() rt.Value { return rt.CallGoMethod(context.Background(), client, "Nope") })
 
-	f, failed := rt.AsFurball(got)
+	f, failed := rt.AsFailure(got)
 	if !failed {
 		t.Fatalf("got %s, want an Err holding a string", got.String())
 	}
@@ -241,7 +241,7 @@ func TestCallGoMethodNeedsSomethingToCallOn(t *testing.T) {
 		return rt.CallGoMethod(context.Background(), rt.NewString("nyan"), "Describe")
 	})
 
-	if _, failed := rt.AsFurball(got); !failed {
+	if _, failed := rt.AsFailure(got); !failed {
 		t.Fatalf("got %s, want an Err holding a string", got.String())
 	}
 }
@@ -256,7 +256,7 @@ func TestCallGoRefusesAnUnknownField(t *testing.T) {
 			rt.NewMap(map[string]rt.Value{"nme": rt.NewString("nyan")}))
 	})
 
-	f, failed := rt.AsFurball(got)
+	f, failed := rt.AsFailure(got)
 	if !failed {
 		t.Fatalf("got %s, want an Err holding a string", got.String())
 	}
@@ -278,7 +278,7 @@ func TestAHeldThingGoesBackInUntouched(t *testing.T) {
 }
 
 func TestCallGoNeedsAFunction(t *testing.T) {
-	if _, failed := rt.AsFurball(defectOf(t, func() rt.Value { return rt.CallGo("nope", 42) })); !failed {
+	if _, failed := rt.AsFailure(defectOf(t, func() rt.Value { return rt.CallGo("nope", 42) })); !failed {
 		t.Error("calling a number should be a defect")
 	}
 }
@@ -349,7 +349,7 @@ func TestBytesCrossBothWaysAsText(t *testing.T) {
 			return rt.CallGo("count", func(p []byte) int { return len(p) },
 				rt.NewList(rt.NewInt(1), rt.NewInt(300)))
 		})
-		if f, ok := rt.AsFurball(got); !ok || !strings.Contains(f.Message, "300") {
+		if f, ok := rt.AsFailure(got); !ok || !strings.Contains(f.Message, "300") {
 			t.Errorf("got %v, want a defect naming 300", got)
 		}
 	})
@@ -369,7 +369,7 @@ func TestABoolParameterTakesOnlyABool(t *testing.T) {
 		return rt.CallGo("flag", func(b bool) bool { return b }, rt.NewString("hairball"))
 	})
 
-	if _, failed := rt.AsFurball(got); !failed {
+	if _, failed := rt.AsFailure(got); !failed {
 		t.Fatalf("got %s, want an Err holding a string rather than a flag turned the wrong way", got.String())
 	}
 }
@@ -381,7 +381,7 @@ func TestANumberThatWouldNotFitIsRefused(t *testing.T) {
 		return rt.CallGo("byte", func(b uint8) uint8 { return b }, rt.NewInt(300))
 	})
 
-	f, failed := rt.AsFurball(got)
+	f, failed := rt.AsFailure(got)
 	if !failed {
 		t.Fatalf("got %s, want an Err holding a string", got.String())
 	}
@@ -415,7 +415,7 @@ func TestAVariadicFunctionTakesWhatItIsGiven(t *testing.T) {
 
 	t.Run("not even the fixed one", func(t *testing.T) {
 		got := defectOf(t, func() rt.Value { return rt.CallGo("total", total) })
-		f, failed := rt.AsFurball(got)
+		f, failed := rt.AsFailure(got)
 		if !failed {
 			t.Fatalf("got %s, want an Err holding a string", got.String())
 		}
@@ -503,7 +503,7 @@ func TestCallMemberTellsApartWhatItLandsOn(t *testing.T) {
 	t.Run("something with no members at all", func(t *testing.T) {
 		got := defectOf(t, func() rt.Value { return rt.CallMember(rt.NewInt(1), "describe") })
 
-		f, failed := rt.AsFurball(got)
+		f, failed := rt.AsFailure(got)
 		if !failed {
 			t.Fatalf("got %s, want an Err holding a string", got.String())
 		}
@@ -584,7 +584,7 @@ func TestAnInterfaceWithMethodsNeedsSomethingThatHasThem(t *testing.T) {
 		return rt.CallGo("write", func(w io.Writer) int { return 0 }, rt.NewString("nyan"))
 	})
 
-	if _, failed := rt.AsFurball(got); !failed {
+	if _, failed := rt.AsFailure(got); !failed {
 		t.Fatalf("got %s, want an Err holding a string", got.String())
 	}
 }
@@ -685,7 +685,7 @@ func TestWhatItCameFromIsNotUsedForAnotherType(t *testing.T) {
 		return rt.CallGo("use", func(in probeInput) string { return in.Name }, made)
 	})
 
-	if _, failed := rt.AsFurball(got); !failed {
+	if _, failed := rt.AsFailure(got); !failed {
 		t.Fatalf("got %s, want an Err holding a string", got.String())
 	}
 }
@@ -786,7 +786,7 @@ func TestWhatIsAllThereRemembersNothing(t *testing.T) {
 
 			// And so there is nothing to call on it.
 			got := defectOf(t, func() rt.Value { return rt.CallMember(tt.of, "string") })
-			f, failed := rt.AsFurball(got)
+			f, failed := rt.AsFailure(got)
 			if !failed {
 				t.Fatalf("got %s, want an Err holding a string", got.String())
 			}
@@ -804,7 +804,7 @@ func TestWhatWasReadSaysWhatItIsWhenThereIsNoSuchMember(t *testing.T) {
 
 	got := defectOf(t, func() rt.Value { return rt.CallMember(made, "purr") })
 
-	f, failed := rt.AsFurball(got)
+	f, failed := rt.AsFailure(got)
 	if !failed {
 		t.Fatalf("got %s, want an Err holding a string", got.String())
 	}
@@ -994,7 +994,7 @@ func TestReadingAMemberThatIsNotThere(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := defectOf(t, func() rt.Value { return rt.GetMember(tt.of, "purr") })
 
-			f, failed := rt.AsFurball(got)
+			f, failed := rt.AsFailure(got)
 			if !failed {
 				t.Fatalf("got %s (%s), want an Err holding a string", got.String(), got.Type())
 			}

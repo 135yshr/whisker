@@ -33,8 +33,8 @@ func TestHuntUnsetIsUnit(t *testing.T) {
 	unset(t, "MEOW_DEFINITELY_UNSET")
 
 	got := env.Hunt(rt.NewString("MEOW_DEFINITELY_UNSET"))
-	if _, ok := got.(*rt.Furball); ok {
-		t.Fatalf("expected (), got a Furball: %s", got.String())
+	if _, ok := got.(*rt.Failure); ok {
+		t.Fatalf("expected (), got a Failure: %s", got.String())
 	}
 	if got.String() != "()" {
 		t.Errorf("got %q, want %q", got.String(), "()")

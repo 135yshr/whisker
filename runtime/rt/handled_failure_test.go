@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-func handledFurball(msg string) *Furball { return &Furball{Message: msg} }
+func handledFailure(msg string) *Failure { return &Failure{Message: msg} }
 
-func TestAFurballIsAnOrdinaryValue(t *testing.T) {
-	e := handledFurball("Hiss! x")
+func TestAFailureIsAnOrdinaryValue(t *testing.T) {
+	e := handledFailure("Hiss! x")
 	if s, ok := ToString(e).(*String); !ok || s.Val != "Hiss! x" {
 		t.Errorf("ToString = %v", ToString(e))
 	}
@@ -18,12 +18,12 @@ func TestAFurballIsAnOrdinaryValue(t *testing.T) {
 	if n, ok := Len(ToString(e)).(*Int); !ok || n.Val != 7 {
 		t.Errorf("Len = %v", Len(ToString(e)))
 	}
-	if b, ok := Equal(e, handledFurball("Hiss! x")).(*Bool); !ok || !b.Val {
-		t.Errorf("Equal = %v", Equal(e, handledFurball("Hiss! x")))
+	if b, ok := Equal(e, handledFailure("Hiss! x")).(*Bool); !ok || !b.Val {
+		t.Errorf("Equal = %v", Equal(e, handledFailure("Hiss! x")))
 	}
 	// Nothing passes a failure on by itself: an operator that is handed one
 	// has been misused, which is a defect.
-	raw := &Furball{Message: "Hiss! y"}
+	raw := &Failure{Message: "Hiss! y"}
 	_ = violation(t, func() { Add(raw, NewInt(1)) })
 	// Nor is a failure a condition: it is neither true nor false.
 	_ = violation(t, func() { Not(e) })

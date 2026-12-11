@@ -49,7 +49,7 @@ func TestRevoice(t *testing.T) {
 // one spelling, ().
 func TestValuesPrintInTheProgramsWords(t *testing.T) {
 	defer UseWords(nil)
-	f := &Furball{Message: "Hiss! Division by zero, nya~"}
+	f := &Failure{Message: "Hiss! Division by zero, nya~"}
 
 	UseWords(nil)
 	if got := f.String(); got != "Hiss! Division by zero, nya~" {

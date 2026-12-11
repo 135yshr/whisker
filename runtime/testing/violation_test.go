@@ -33,7 +33,7 @@ func TestBetrayFailsWhenTheFunctionRunsToTheEnd(t *testing.T) {
 	v := failing(func() rt.Value {
 		return meowtest.Betray(rt.NewFunc("ok", func(...rt.Value) rt.Value { return rt.NewInt(1) }))
 	})
-	f, ok := v.(*rt.Furball)
+	f, ok := v.(*rt.Failure)
 	if !ok || !strings.Contains(f.Msg(), "ran to the end") {
 		t.Errorf("got %v", v)
 	}
@@ -42,10 +42,10 @@ func TestBetrayFailsWhenTheFunctionRunsToTheEnd(t *testing.T) {
 func TestBetrayFailsOnAnOrdinaryError(t *testing.T) {
 	setup(t)
 	for name, fn := range map[string]*rt.Func{
-		"a returned furball": rt.NewFunc("e", func(...rt.Value) rt.Value { return &rt.Furball{Message: "Hiss! boom, nya~"} }),
+		"a returned furball": rt.NewFunc("e", func(...rt.Value) rt.Value { return &rt.Failure{Message: "Hiss! boom, nya~"} }),
 	} {
 		v := failing(func() rt.Value { return meowtest.Betray(fn) })
-		f, ok := v.(*rt.Furball)
+		f, ok := v.(*rt.Failure)
 		if !ok || !strings.Contains(f.Msg(), "failed with an error") {
 			t.Errorf("%s: got %v", name, v)
 		}
@@ -136,10 +136,10 @@ func TestBetrayFailureReadsCleanlyOnceInEachVoice(t *testing.T) {
 		fn   *rt.Func
 		want string
 	}{
-		"a runtime error": {fails(&rt.Furball{Message: "Hiss! Division by zero, nya~"}),
+		"a runtime error": {fails(&rt.Failure{Message: "Hiss! Division by zero, nya~"}),
 			"Hiss! assertViolates expected the function to break a contract, but it failed with an error: Division by zero, nya~"},
 	} {
-		f, ok := failing(func() rt.Value { return meowtest.Betray(tt.fn) }).(*rt.Furball)
+		f, ok := failing(func() rt.Value { return meowtest.Betray(tt.fn) }).(*rt.Failure)
 		if !ok {
 			t.Fatalf("%s: not a failure", name)
 		}
@@ -151,8 +151,8 @@ func TestBetrayFailureReadsCleanlyOnceInEachVoice(t *testing.T) {
 	rt.UseWords(map[string]string{"Hiss!": "error:", "nya~": ""})
 	t.Cleanup(func() { rt.UseWords(nil) })
 	f, _ := failing(func() rt.Value {
-		return meowtest.Betray(fails(&rt.Furball{Message: "Hiss! Division by zero, nya~"}))
-	}).(*rt.Furball)
+		return meowtest.Betray(fails(&rt.Failure{Message: "Hiss! Division by zero, nya~"}))
+	}).(*rt.Failure)
 	if want := "error: assertViolates expected the function to break a contract, but it failed with an error: Division by zero"; f.String() != want {
 		t.Errorf("whisker says %q, want %q", f.String(), want)
 	}

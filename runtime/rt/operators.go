@@ -160,9 +160,9 @@ func Equal(a, b Value) Value {
 		if b, ok := b.(*Tuple); ok {
 			return NewBool(tupleEqual(a, b))
 		}
-	case *Furball:
-		// Only a handled Furball reaches here: it is an ordinary value.
-		if b, ok := b.(*Furball); ok {
+	case *Failure:
+		// Only a handled Failure reaches here: it is an ordinary value.
+		if b, ok := b.(*Failure); ok {
 			return NewBool(a.Msg() == b.Msg())
 		}
 	case *Kitty:
@@ -216,7 +216,7 @@ func kittyEqual(a, b *Kitty) bool {
 // NotEqual checks inequality between same-type operands only.
 func NotEqual(a, b Value) Value {
 	r := Equal(a, b)
-	if f, ok := r.(*Furball); ok {
+	if f, ok := r.(*Failure); ok {
 		return f
 	}
 	return NewBool(!r.(*Bool).Val)
@@ -324,7 +324,7 @@ func Cond(v Value) bool {
 	if b, ok := v.(*Bool); ok {
 		return b.Val
 	}
-	if f, ok := v.(*Furball); ok {
+	if f, ok := v.(*Failure); ok {
 		f.IsTruthy() // a failure has its own report
 	}
 	Defect("Hiss! condition must be bool, got %s, nya~", v.Type())
