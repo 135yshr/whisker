@@ -306,16 +306,16 @@ func (c *clipper) value(v Value) {
 			c.value(v.Items[k])
 		}
 		c.plain("}")
-	case *Kitty:
-		c.kitty(v)
+	case *Struct:
+		c.structValue(v)
 	default:
 		c.plain(v.String())
 	}
 }
 
-func (c *clipper) kitty(k *Kitty) {
+func (c *clipper) structValue(k *Struct) {
 	switch {
-	case k.isCollar():
+	case k.isWrapper():
 		c.plain(displayName(k.TypeName) + "(")
 		c.value(k.Fields["value"])
 		c.plain(")")
@@ -372,7 +372,7 @@ func (v *Violation) Value() Value {
 	for i, name := range v.Names {
 		items[name] = v.Values[i]
 	}
-	return NewKitty(Word("ContractViolation"),
+	return NewStruct(Word("ContractViolation"),
 		[]string{"kind", "function", "clause", "values", "position"},
 		NewString(v.KindWord()), NewString(v.Function), NewString(v.Clause),
 		NewMap(items), NewString(v.Position))

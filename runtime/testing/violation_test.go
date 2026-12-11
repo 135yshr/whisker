@@ -19,7 +19,7 @@ func breaks(fn, clause string, kv ...any) *rt.Func {
 func TestBetrayPassesWhenAContractBreaksAndReturnsTheReport(t *testing.T) {
 	setup(t)
 	v := meowtest.Betray(breaks("clamp", "lo <= hi", "lo", rt.NewInt(5), "hi", rt.NewInt(2)))
-	k, ok := v.(*rt.Kitty)
+	k, ok := v.(*rt.Struct)
 	if !ok {
 		t.Fatalf("got %T (%v), want the report", v, v)
 	}

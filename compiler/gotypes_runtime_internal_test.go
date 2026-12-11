@@ -147,7 +147,7 @@ func TestTheMappingMatchesWhatTheRuntimeBuilds(t *testing.T) {
 		}
 		value, fails := f.Outcome()
 		got := rt.CallGo(row.pkg+"."+row.name, row.fn, row.args...)
-		if k, isStruct := got.(*rt.Kitty); isStruct && fails {
+		if k, isStruct := got.(*rt.Struct); isStruct && fails {
 			if rt.IsErr(got) {
 				if why := kindOf(types.StringType{}, k.Fields["error"]); why != "" {
 					t.Errorf("%s.%s: the failure should be a string: %s", row.pkg, row.name, why)

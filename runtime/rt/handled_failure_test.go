@@ -30,12 +30,12 @@ func TestAFailureIsAnOrdinaryValue(t *testing.T) {
 	_ = violation(t, func() { Or(e, NewString("alt")) })
 }
 
-func TestKittyEqualDifferentTypes(t *testing.T) {
-	a := NewKitty("A", []string{"x"}, NewInt(1))
-	b := NewKitty("B", []string{"x"}, NewInt(1))
+func TestStructEqualDifferentTypes(t *testing.T) {
+	a := NewStruct("A", []string{"x"}, NewInt(1))
+	b := NewStruct("B", []string{"x"}, NewInt(1))
 	_ = violation(t, func() { Equal(a, b) })
-	c1 := NewKitty("T", []string{"value"}, NewInt(1))
-	c2 := NewKitty("H", []string{"value"}, NewInt(1))
+	c1 := NewStruct("T", []string{"value"}, NewInt(1))
+	c2 := NewStruct("H", []string{"value"}, NewInt(1))
 	if r, ok := Equal(c1, c2).(*Bool); !ok || r.Val {
 		t.Error("different collars compare false")
 	}

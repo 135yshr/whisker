@@ -1594,7 +1594,7 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 		for i, a := range e.Args {
 			args[i] = g.boxValue(a)
 		}
-		return fmt.Sprintf("rt.NewKitty(%q, []string{\"value\"}, %s)",
+		return fmt.Sprintf("rt.NewStruct(%q, []string{\"value\"}, %s)",
 			ident.Name, strings.Join(args, ", "))
 	}
 
@@ -2196,7 +2196,7 @@ func (g *Generator) genCall(e *ast.CallExpr) string {
 			return g.genConstruct(ks, argStr)
 		}
 		if _, ok := g.newTypeDefs[ident.Name]; ok {
-			return fmt.Sprintf("rt.NewKitty(%q, []string{\"value\"}, %s)",
+			return fmt.Sprintf("rt.NewStruct(%q, []string{\"value\"}, %s)",
 				ident.Name, argStr)
 		}
 		return g.genCallOfBoundName(ident, e.Args, args, argStr)
@@ -2332,7 +2332,7 @@ func (g *Generator) genConstruct(ks *ast.StructStmt, argStr string) string {
 		return fmt.Sprintf("%s(%q, %q, []string{%s}, %s)",
 			ctor, sum, ks.Name, strings.Join(fieldNames, ", "), argStr)
 	}
-	return fmt.Sprintf("rt.NewKitty(%q, []string{%s}, %s)",
+	return fmt.Sprintf("rt.NewStruct(%q, []string{%s}, %s)",
 		ks.Name, strings.Join(fieldNames, ", "), argStr)
 }
 
@@ -2540,7 +2540,7 @@ func (g *Generator) genUpdate(e *ast.UpdateExpr) string {
 		names[i] = fmt.Sprintf("%q", f.Name)
 		vals[i] = g.genExpr(f.Value)
 	}
-	return fmt.Sprintf("rt.UpdateKitty(%s, []string{%s}, %s)", g.genExpr(e.Base), strings.Join(names, ", "), strings.Join(vals, ", "))
+	return fmt.Sprintf("rt.UpdateStruct(%s, []string{%s}, %s)", g.genExpr(e.Base), strings.Join(names, ", "), strings.Join(vals, ", "))
 }
 
 func (g *Generator) genIndex(e *ast.IndexExpr) string {

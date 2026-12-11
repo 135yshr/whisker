@@ -996,7 +996,7 @@ func (interp *Interpreter) evalMemberCall(member *ast.MemberExpr, rawArgs []ast.
 		return interp.callGoMember(member, pkg, args)
 	}
 
-	if k, ok := obj.(*rt.Kitty); ok {
+	if k, ok := obj.(*rt.Struct); ok {
 		// _ only goes in a call to Go, and a field of a struct is not one.
 		if sawOut {
 			panic(rt.Defect("Hiss! _ marks a Go out-parameter, so it only goes in a call to a Go function, nya~"))
@@ -1155,7 +1155,7 @@ func (interp *Interpreter) evalUpdate(e *ast.UpdateExpr, env *Environment) rt.Va
 		names[i] = f.Name
 		vals[i] = interp.evalExpr(f.Value, env)
 	}
-	return rt.UpdateKitty(base, names, vals...)
+	return rt.UpdateStruct(base, names, vals...)
 }
 
 func (interp *Interpreter) evalIndex(e *ast.IndexExpr, env *Environment) rt.Value {
@@ -1274,7 +1274,7 @@ func (interp *Interpreter) evalCallByName(ident *ast.Ident, args []rt.Value, env
 
 		// Newtype constructor
 		if _, ok := interp.newTypeDefs[name]; ok {
-			return rt.NewKitty(name, []string{"value"}, args...)
+			return rt.NewStruct(name, []string{"value"}, args...)
 		}
 	}
 
@@ -1447,7 +1447,7 @@ func (interp *Interpreter) construct(ks *ast.StructStmt, args []rt.Value) rt.Val
 	if sum, ok := interp.variantSum[ks.Name]; ok {
 		return rt.NewVariant(sum, ks.Name, fieldNames, args...)
 	}
-	return rt.NewKitty(ks.Name, fieldNames, args...)
+	return rt.NewStruct(ks.Name, fieldNames, args...)
 }
 
 // variantValue answers a variant named rather than called: one with no fields

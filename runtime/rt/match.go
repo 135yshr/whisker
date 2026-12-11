@@ -46,8 +46,8 @@ func MatchValue(v, pattern Value) bool {
 			}
 		}
 		return true
-	case *Kitty:
-		b, ok := pattern.(*Kitty)
+	case *Struct:
+		b, ok := pattern.(*Struct)
 		if !ok || a.TypeName != b.TypeName || len(a.FieldNames) != len(b.FieldNames) {
 			return false
 		}
@@ -68,14 +68,14 @@ func MatchValue(v, pattern Value) bool {
 // the given number of fields — a variant, a kitty or a collar. It is the test a
 // constructor pattern such as Some(x) makes before its fields are looked at.
 func MatchConstructor(v Value, name string, arity int) bool {
-	k, ok := v.(*Kitty)
+	k, ok := v.(*Struct)
 	return ok && k.TypeName == name && len(k.FieldNames) == arity
 }
 
 // ConstructorField returns the i-th field of a value MatchConstructor has
 // accepted, in declaration order.
 func ConstructorField(v Value, i int) Value {
-	k, ok := v.(*Kitty)
+	k, ok := v.(*Struct)
 	if !ok || i < 0 || i >= len(k.FieldNames) {
 		return Defect("Hiss! no field %d to match, nya~", i)
 	}
@@ -132,8 +132,8 @@ func showValue(v Value) string {
 			parts[i] = showValue(e)
 		}
 		return "(" + strings.Join(parts, ", ") + ")"
-	case *Kitty:
-		if v.isCollar() {
+	case *Struct:
+		if v.isWrapper() {
 			return displayName(v.TypeName) + "(" + showValue(v.Fields["value"]) + ")"
 		}
 		parts := make([]string, len(v.FieldNames))

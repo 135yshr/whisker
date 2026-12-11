@@ -233,8 +233,8 @@ func (l *List) Get(index int) Value {
 	return l.Items[index]
 }
 
-// Kitty represents a user-defined struct value.
-type Kitty struct {
+// Struct represents a user-defined struct value.
+type Struct struct {
 	TypeName   string
 	FieldNames []string
 	Fields     map[string]Value
@@ -243,17 +243,17 @@ type Kitty struct {
 	Sum string
 }
 
-// isCollar reports whether k is a collar: a one-field wrapper whose field is
+// isWrapper reports whether k is a collar: a one-field wrapper whose field is
 // named "value" (that is how generated code and the interpreter build one). A
 // variant of a sum kitty is never one, whatever its field is called.
-func (k *Kitty) isCollar() bool {
+func (k *Struct) isWrapper() bool {
 	return k.Sum == "" && len(k.FieldNames) == 1 && k.FieldNames[0] == "value"
 }
 
-// NewKitty creates a new Kitty value, returning a Value that is either
-// the constructed Kitty; an argument count that does not match the field count
+// NewStruct creates a new Struct value, returning a Value that is either
+// the constructed Struct; an argument count that does not match the field count
 // is a defect.
-func NewKitty(typeName string, fieldNames []string, args ...Value) Value {
+func NewStruct(typeName string, fieldNames []string, args ...Value) Value {
 	if len(args) != len(fieldNames) {
 		return Defect("Hiss! %s expects %d fields but got %d, nya~", typeName, len(fieldNames), len(args))
 	}
@@ -261,29 +261,29 @@ func NewKitty(typeName string, fieldNames []string, args ...Value) Value {
 	for i, name := range fieldNames {
 		fields[name] = args[i]
 	}
-	return &Kitty{TypeName: typeName, FieldNames: fieldNames, Fields: fields}
+	return &Struct{TypeName: typeName, FieldNames: fieldNames, Fields: fields}
 }
 
-// NewVariant creates a value of one variant of a sum kitty. Like NewKitty it
+// NewVariant creates a value of one variant of a sum kitty. Like NewStruct it
 // answers with a Failure when the argument count is wrong or an argument is
 // itself a Failure.
 func NewVariant(sum, variant string, fieldNames []string, args ...Value) Value {
-	v := NewKitty(variant, fieldNames, args...)
-	if k, ok := v.(*Kitty); ok {
+	v := NewStruct(variant, fieldNames, args...)
+	if k, ok := v.(*Struct); ok {
 		k.Sum = sum
 	}
 	return v
 }
 
-// UpdateKitty is the non-destructive update { base | name: value, ... }: a copy
+// UpdateStruct is the non-destructive update { base | name: value, ... }: a copy
 // of base with the named fields replaced. base is left as it was. A field the
 // value does not have is a defect, as is a base that is not a kitty. A failure
 // as the base is handed on, as a member read does.
-func UpdateKitty(base Value, names []string, vals ...Value) Value {
+func UpdateStruct(base Value, names []string, vals ...Value) Value {
 	if f, failed := base.(*Failure); failed {
 		return f
 	}
-	k, ok := base.(*Kitty)
+	k, ok := base.(*Struct)
 	if !ok {
 		return Defect("Hiss! Cannot update a field of a %s, nya~", base.Type())
 	}
@@ -297,7 +297,7 @@ func UpdateKitty(base Value, names []string, vals ...Value) Value {
 		}
 		fields[name] = vals[i]
 	}
-	return &Kitty{TypeName: k.TypeName, FieldNames: k.FieldNames, Fields: fields, Sum: k.Sum}
+	return &Struct{TypeName: k.TypeName, FieldNames: k.FieldNames, Fields: fields, Sum: k.Sum}
 }
 
 // Compose is `first >> second`: a function of one argument that gives
@@ -322,9 +322,9 @@ func Compose(first, second Value) Value {
 	})
 }
 
-func (k *Kitty) Type() string   { return displayName(k.TypeName) }
-func (k *Kitty) IsTruthy() bool { return true }
-func (k *Kitty) String() string {
+func (k *Struct) Type() string   { return displayName(k.TypeName) }
+func (k *Struct) IsTruthy() bool { return true }
+func (k *Struct) String() string {
 	if k.Sum != "" {
 		// A variant reads the way it is written: Some(3), None, and in meow
 		// caught(3), missed. The predeclared ones are spelled in the program's
@@ -348,7 +348,7 @@ func (k *Kitty) String() string {
 
 // GetField returns the value of a field by name. Returns a Failure if the
 // field does not exist.
-func (k *Kitty) GetField(name string) Value {
+func (k *Struct) GetField(name string) Value {
 	v, ok := k.Fields[name]
 	if !ok {
 		return Defect("Hiss! %s has no field %s, nya~", k.TypeName, name)
@@ -448,7 +448,7 @@ func ToJSON(v Value) string {
 			parts = append(parts, string(kb)+":"+ToJSON(val.Items[k]))
 		}
 		return "{" + strings.Join(parts, ",") + "}"
-	case *Kitty:
+	case *Struct:
 		parts := make([]string, len(val.FieldNames))
 		for i, name := range val.FieldNames {
 			kb, _ := json.Marshal(name)

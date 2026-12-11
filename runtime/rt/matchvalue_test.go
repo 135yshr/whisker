@@ -3,7 +3,7 @@ package rt
 import "testing"
 
 func TestMatchValueOfAnotherKindIsFalse(t *testing.T) {
-	some := NewKitty("Some", []string{"value"}, NewInt(1))
+	some := NewStruct("Some", []string{"value"}, NewInt(1))
 	for name, c := range map[string]struct {
 		v, lit Value
 		want   bool

@@ -76,7 +76,7 @@ func Sift(lst Value) Value {
 	oks := make([]Value, 0, l.Len())
 	errs := make([]Value, 0)
 	for _, v := range l.Items {
-		k, ok := v.(*Kitty)
+		k, ok := v.(*Struct)
 		switch {
 		case ok && k.Sum == SumResult && k.TypeName == VariantOk && len(k.FieldNames) == 1:
 			oks = append(oks, k.Fields[k.FieldNames[0]])

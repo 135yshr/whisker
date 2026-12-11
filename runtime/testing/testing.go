@@ -222,7 +222,7 @@ func runBody(fn *rt.Func) (passed bool, msg string) {
 
 // failedTry reports whether a test's body gave back an Err or a None.
 func failedTry(v rt.Value) bool {
-	k, ok := v.(*rt.Kitty)
+	k, ok := v.(*rt.Struct)
 	return ok && (k.Sum == rt.SumResult && k.TypeName == rt.VariantErr ||
 		k.Sum == rt.SumOption && k.TypeName == rt.VariantNone)
 }

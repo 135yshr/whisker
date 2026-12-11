@@ -28,10 +28,10 @@ func ErrOf(format string, args ...any) Value {
 	return Err(NewString(fmt.Sprintf(format, args...)))
 }
 
-// tryKitty reads v as a variant of the predeclared Result or Option: the two
+// tryStruct reads v as a variant of the predeclared Result or Option: the two
 // things `?` is applied to.
-func tryKitty(v Value) (*Kitty, bool) {
-	k, ok := v.(*Kitty)
+func tryStruct(v Value) (*Struct, bool) {
+	k, ok := v.(*Struct)
 	if !ok {
 		return nil, false
 	}
@@ -46,7 +46,7 @@ func tryKitty(v Value) (*Kitty, bool) {
 
 // IsErr reports whether v is an Err.
 func IsErr(v Value) bool {
-	k, ok := v.(*Kitty)
+	k, ok := v.(*Struct)
 	return ok && k.Sum == SumResult && k.TypeName == VariantErr && len(k.FieldNames) == 1
 }
 
@@ -54,7 +54,7 @@ func IsErr(v Value) bool {
 // a None, the failure to pass on. A value that is neither a Result nor an
 // Option is a defect, since `?` takes one of them.
 func TryIsErr(v Value) bool {
-	k, ok := tryKitty(v)
+	k, ok := tryStruct(v)
 	if !ok {
 		Defect("Hiss! %s needs %s or %s (%s, %s, %s or %s), got %s, nya~", "?", withArticle(Word("Result")), withArticle(Word("Option")),
 			Word("Ok"), Word("Err"), Word("Some"), Word("None"), v.Type())
@@ -65,7 +65,7 @@ func TryIsErr(v Value) bool {
 
 // TryValue is the value inside the Ok or the Some that `?` was applied to.
 func TryValue(v Value) Value {
-	k, ok := tryKitty(v)
+	k, ok := tryStruct(v)
 	if !ok || (k.TypeName != VariantOk && k.TypeName != VariantSome) {
 		return Defect("Hiss! %s needs %s or %s to take the value out of, got %s, nya~", "?", withArticle(Word("Ok")), withArticle(Word("Some")), v.Type())
 	}
@@ -75,7 +75,7 @@ func TryValue(v Value) Value {
 // TryError is the error inside the Err that `?` was applied to; a None has none
 // to give, and is handed on as it is.
 func TryError(v Value) Value {
-	k, ok := tryKitty(v)
+	k, ok := tryStruct(v)
 	if !ok || (k.TypeName != VariantErr && k.TypeName != VariantNone) {
 		return Defect("Hiss! %s needs %s or %s to take the error out of, got %s, nya~", "?", withArticle(Word("Err")), withArticle(Word("None")), v.Type())
 	}
@@ -89,7 +89,7 @@ func TryError(v Value) Value {
 // and, for a None, which has none, what f makes with no arguments. A value that
 // is not a function, such as a constructor with no fields, is the error itself.
 func TryMapped(v, f Value) Value {
-	k, ok := tryKitty(v)
+	k, ok := tryStruct(v)
 	if !ok {
 		return Defect("Hiss! %s needs %s or %s to take the error out of, got %s, nya~", "?", withArticle(Word("Err")), withArticle(Word("None")), v.Type())
 	}
@@ -111,7 +111,7 @@ func TryEnd(e Value) Value {
 	switch e := e.(type) {
 	case *String:
 		msg = "Hiss! " + e.Val
-	case *Kitty:
+	case *Struct:
 		if e.Sum == SumOption && e.TypeName == VariantNone {
 			msg = "Hiss! ? met " + Word("None") + ", with no reason to give, nya~"
 			break

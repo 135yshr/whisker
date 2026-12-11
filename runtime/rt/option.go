@@ -33,7 +33,7 @@ func None() Value {
 // UnwrapOr is the value an Option or a Result holds, or def when it is None or
 // an Err.
 func UnwrapOr(opt, def Value) Value {
-	k, ok := opt.(*Kitty)
+	k, ok := opt.(*Struct)
 	if ok {
 		switch {
 		case k.Sum == SumOption && k.TypeName == VariantSome, k.Sum == SumResult && k.TypeName == VariantOk:

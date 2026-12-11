@@ -165,9 +165,9 @@ func Equal(a, b Value) Value {
 		if b, ok := b.(*Failure); ok {
 			return NewBool(a.Msg() == b.Msg())
 		}
-	case *Kitty:
-		if b, ok := b.(*Kitty); ok {
-			return NewBool(kittyEqual(a, b))
+	case *Struct:
+		if b, ok := b.(*Struct); ok {
+			return NewBool(structEqual(a, b))
 		}
 	}
 	return Defect("Hiss! Cannot compare %s and %s, nya~", a.Type(), b.Type())
@@ -186,7 +186,7 @@ func listEqual(a, b *List) bool {
 	return true
 }
 
-func kittyEqual(a, b *Kitty) bool {
+func structEqual(a, b *Struct) bool {
 	if a.TypeName != b.TypeName {
 		// Two variants of one sum kitty are simply unequal: telling them apart
 		// is the question being asked.
@@ -195,7 +195,7 @@ func kittyEqual(a, b *Kitty) bool {
 		}
 		// Two different collars are simply unequal; two different kitties (or a
 		// kitty and a collar) are not comparable at all.
-		if a.isCollar() && b.isCollar() {
+		if a.isWrapper() && b.isWrapper() {
 			return false
 		}
 		Defect("Hiss! Cannot compare %s and %s, nya~", a.TypeName, b.TypeName)

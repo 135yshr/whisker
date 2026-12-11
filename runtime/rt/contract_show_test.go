@@ -21,7 +21,7 @@ func TestAReportShowsEachValueOnOneLine(t *testing.T) {
 		"a nested escape":   {NewList(NewString("\x1b[2J")), `["\x1b[2J"]`},
 		"a dict":            {NewMap(map[string]Value{"k": NewString("x\ny"), "a": NewInt(1)}), `{a: 1, k: "x\ny"}`},
 		"a dict key":        {NewMap(map[string]Value{"k\nz": NewInt(1)}), `{k\nz: 1}`},
-		"a struct":          {NewKitty("P", []string{"name"}, NewString("a\r\nb")), `P{name: "a\r\nb"}`},
+		"a struct":          {NewStruct("P", []string{"name"}, NewString("a\r\nb")), `P{name: "a\r\nb"}`},
 		"a variant":         {NewVariant("Opt", "Some", []string{"v"}, NewString("a\tb")), `Some("a\tb")`},
 		"a quote":           {NewList(NewString(`say "hi"`)), `["say \"hi\""]`},
 		"multi-byte":        {NewList(NewString("日本語\n")), `["日本語\n"]`},
@@ -48,7 +48,7 @@ func TestAReportWithAnAwkwardValueIsExactlyItsLines(t *testing.T) {
 	if lines := strings.Split(v.Report(), "\n"); len(lines) != 3 {
 		t.Errorf("report has %d lines, want 3:\n%s", len(lines), v.Report())
 	}
-	items := v.Value().(*Kitty).Fields["values"].(*Map).Items
+	items := v.Value().(*Struct).Fields["values"].(*Map).Items
 	if got := items["xs"].(*List).Items[0].(*String).Val; got != "one\nHiss! fake, nya~" {
 		t.Errorf("the values field holds %q, want the real value", got)
 	}

@@ -53,7 +53,7 @@ func TestTasteIntRefusesWhatNoIntHolds(t *testing.T) {
 func TestTasteFloatTakesAnIntAsAFloat(t *testing.T) {
 	decoderWords(t)
 	r := Decode(TasteFloat, NewInt(3))
-	k := r.(*Kitty)
+	k := r.(*Struct)
 	f, ok := k.Fields[k.FieldNames[0]].(*Float)
 	if !ok || f.Val != 3 {
 		t.Errorf("an int gave %v", r)

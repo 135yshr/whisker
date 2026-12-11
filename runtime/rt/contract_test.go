@@ -70,7 +70,7 @@ func TestViolationValueFields(t *testing.T) {
 	v := violation(t, func() {
 		Violated(KindBeg, "clamp", "lo <= hi", "main.wsk:1:1", "lo", NewInt(5), "hi", NewInt(2))
 	})
-	k := v.Value().(*Kitty)
+	k := v.Value().(*Struct)
 	for field, want := range map[string]string{
 		"kind": "beg", "function": "clamp", "clause": "lo <= hi", "position": "main.wsk:1:1",
 	} {
@@ -93,7 +93,7 @@ func TestViolationShowsLongValuesCutButKeepsThemWhole(t *testing.T) {
 	if want := "  s = " + `"` + strings.Repeat("x", 78) + `"` + "…"; line != want {
 		t.Errorf("line = %q, want %q", line, want)
 	}
-	whole := v.Value().(*Kitty).Fields["values"].(*Map).Items["s"].(*String).Val
+	whole := v.Value().(*Struct).Fields["values"].(*Map).Items["s"].(*String).Val
 	if whole != long {
 		t.Errorf("the values field was cut to %d characters", len(whole))
 	}

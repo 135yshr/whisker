@@ -237,7 +237,7 @@ func CallMember(recv Value, name string, args ...Value) Value {
 		}
 		ctx, cancel := callContext()
 		return callMethodOn(ctx, cancel, v, v.V, v.String(), goMethodName(name), args)
-	case *Kitty:
+	case *Struct:
 		if hasOut(args) {
 			return Defect("Hiss! _ marks a Go out-parameter, so it only goes in a call to a Go function, nya~")
 		}
@@ -1147,7 +1147,7 @@ func snakeBefore(name string) string {
 // A member that is not there fails here rather than when the function it would
 // have been is called, so the failure names the place it was written.
 func GetMember(recv Value, name string) Value {
-	if k, isKitty := recv.(*Kitty); isKitty {
+	if k, isStructValue := recv.(*Struct); isStructValue {
 		if held, has := k.Fields[name]; has {
 			return held
 		}
