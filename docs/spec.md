@@ -2260,13 +2260,20 @@ and `replace example.com/app/sub => ./sub`, is reached through that module, as
 the module's own Go code reaches it. Every other imported path under the module
 must be a package of it: a directory of the module that holds Go files, and not
 inside a subdirectory with a `go.mod` of its own (another module, which has to
-be required and replaced to be imported). A path that is not is an error
-before anything is fetched, saying the package is not in the module and where
-the module is. The module's `internal` packages may be imported too
+be required and replaced to be imported). The same holds for the packages of
+the module that those packages import, their tests included. A path that is
+not is an error before anything is fetched, saying the package is not in the
+module, which package imports it, and where the module is. The module's
+`internal` packages may be imported too
 (`import go "example.com/app/internal/calc"`), as a Go file in the `.wsk`
 file's directory may import them: the program is built as a package below that
-directory's import path. (When that path cannot be an import path, the program
-is built as a package at the module's root instead.) The `replace`
+directory's import path. (When that path cannot be an import path, or lies
+inside another module the `go.mod` requires or replaces, as `lib/tool` does
+when it has `require example.com/app/lib v1.0.0`, the program is built as a
+package at the module's root instead, and may import only the `internal`
+packages a Go file there may.) An import that Go would refuse to build, such
+as an `internal` package outside the directory's tree, is an error for
+`whisker check` as well as for the build. The `replace`
 directives of that `go.mod` are used, a relative directory in one taken from the
 module's own directory, and so is its `go.sum`. The `go.mod` is read by the Go
 toolchain only when the program imports that module: under any other `go.mod`
