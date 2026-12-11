@@ -117,7 +117,7 @@ type TypeError struct {
 }
 
 func (e *TypeError) Error() string {
-	return fmt.Sprintf("%s: Hiss! %s, nya~", e.Pos, e.Message)
+	return fmt.Sprintf("%s: error: %s", e.Pos, e.Message)
 }
 
 // Checker performs type checking on a Meow AST.

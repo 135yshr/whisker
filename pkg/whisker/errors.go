@@ -15,7 +15,7 @@ type ParseError struct {
 }
 
 func (e *ParseError) Error() string {
-	return fmt.Sprintf("%s: Hiss! %s, nya~", e.Pos, e.Message)
+	return fmt.Sprintf("%s: error: %s", e.Pos, e.Message)
 }
 
 func newError(pos token.Position, format string, args ...any) *ParseError {

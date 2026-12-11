@@ -35,7 +35,7 @@ func (interp *Interpreter) importPackage(s *ast.FetchStmt) {
 		// it — an import said back without it is a different import.
 		spec += "@" + s.Version
 	}
-	msg := fmt.Sprintf("Hiss! %s is not supported in the playground, nya~", interp.importAsWritten(s, spec))
+	msg := fmt.Sprintf("error: %s is not supported in the playground", interp.importAsWritten(s, spec))
 	if s.Go {
 		msg += "\n" + interp.availablePackages() + "\n" + interp.cliHint()
 	}
@@ -89,7 +89,7 @@ func (interp *Interpreter) goPackageOfMember(m *ast.MemberExpr) (map[string]refl
 func (interp *Interpreter) goMember(wrote string, members map[string]reflect.Value, member string) reflect.Value {
 	v, problem := lookupGoMember(members, member)
 	if problem != "" {
-		panic(rt.Defect("Hiss! %s%s, nya~", wrote, problem))
+		panic(rt.Defect("error: %s%s", wrote, problem))
 	}
 	return v
 }
@@ -172,10 +172,10 @@ func convertToGoType(what string, t reflect.Type, args []rt.Value) rt.Value {
 			}
 		}
 		pkg, _, _ := strings.Cut(what, ".")
-		panic(rt.Defect("Hiss! %s is a Go type; write %s.%s(%s) to convert to it, nya~", what, pkg, t.Name(), shown))
+		panic(rt.Defect("error: %s is a Go type; write %s.%s(%s) to convert to it", what, pkg, t.Name(), shown))
 	}
 	if len(args) != 1 {
-		panic(rt.Defect("Hiss! %s converts one value but got %d, nya~", what, len(args)))
+		panic(rt.Defect("error: %s converts one value but got %d", what, len(args)))
 	}
 	return rt.Convert(what, args[0], t)
 }

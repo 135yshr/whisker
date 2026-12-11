@@ -117,7 +117,7 @@ func (g *Generator) GenerateFuzz(prog *ast.Program) (helpers, fuzzTests string, 
 		// testing package answers one with a panic and a stack. Saying so here
 		// is the difference between a message and a crash.
 		if len(ff.params) == 0 {
-			return "", "", nil, fmt.Errorf("Hiss! fuzz function %s takes no parameters, so there is nothing to fuzz, nya~", ff.name)
+			return "", "", nil, fmt.Errorf("error: fuzz function %s takes no parameters, so there is nothing to fuzz", ff.name)
 		}
 		// The checker has refused a parameter Go's fuzzer cannot make, and a
 		// seed that is not a literal of the parameter's type; what is left
@@ -128,7 +128,7 @@ func (g *Generator) GenerateFuzz(prog *ast.Program) (helpers, fuzzTests string, 
 			}
 		}
 		if hasContract(ff.fn) {
-			return "", "", nil, fmt.Errorf("Hiss! fuzz function %s cannot carry a contract (beg / vow, requires / ensures): state what it checks with judge, nya~", ff.name)
+			return "", "", nil, fmt.Errorf("error: fuzz function %s cannot carry a contract (beg / vow, requires / ensures): state what it checks with judge", ff.name)
 		}
 		for i, seed := range ff.seeds {
 			if len(seed) != len(ff.params) {
@@ -193,22 +193,22 @@ func (g *Generator) GenerateFuzz(prog *ast.Program) (helpers, fuzzTests string, 
 		// A defect that is not a contract (an operation that cannot be done) is
 		// said as a failure of the case, not as a broken contract.
 		fmt.Fprintf(&fb, "\t\t\t\t\tif __v.Kind == rt.KindDefect {\n\t\t\t\t\t\t%s.Fatalf(%q, %s)\n\t\t\t\t\t}\n", tName,
-			fmt.Sprintf("Hiss! %s(%s) failed, nya~: %%s", ff.name, fuzzInputFormat(ff.params)),
+			fmt.Sprintf("error: %s(%s) failed: %%s", ff.name, fuzzInputFormat(ff.params)),
 			strings.Join(append(fuzzRawArgs(ff.params), "__v.Report()"), ", "))
 		fmt.Fprintf(&fb, "\t\t\t\t\t%s.Fatalf(%q, %s)\n", tName,
-			fmt.Sprintf("Hiss! %s(%s) broke a contract, nya~: %%s", ff.name, fuzzInputFormat(ff.params)),
+			fmt.Sprintf("error: %s(%s) broke a contract: %%s", ff.name, fuzzInputFormat(ff.params)),
 			strings.Join(append(fuzzRawArgs(ff.params), "__v.Report()"), ", "))
 		fb.WriteString("\t\t\t\t}\n")
 		// A failed assertion is raised, not returned: it fails the case the same
 		// way, with the input that provoked it.
 		fmt.Fprintf(&fb, "\t\t\t\tif __a, __ok := __r.(rt.AssertionFailure); __ok {\n")
 		fmt.Fprintf(&fb, "\t\t\t\t\t%s.Fatalf(%q, %s)\n", tName,
-			fmt.Sprintf("Hiss! %s(%s) failed, nya~: %%s", ff.name, fuzzInputFormat(ff.params)),
+			fmt.Sprintf("error: %s(%s) failed: %%s", ff.name, fuzzInputFormat(ff.params)),
 			strings.Join(append(fuzzRawArgs(ff.params), "__a.Message"), ", "))
 		fb.WriteString("\t\t\t\t}\n\t\t\t\tpanic(__r)\n\t\t\t}\n\t\t}()\n")
 		fmt.Fprintf(&fb, "\t\tif __f := %s(%s); rt.IsErr(__f) {\n", ff.name, strings.Join(argNames, ", "))
 		fmt.Fprintf(&fb, "\t\t\t%s.Fatalf(%q, %s)\n", tName,
-			fmt.Sprintf("Hiss! %s(%s) failed, nya~: %%s", ff.name, fuzzInputFormat(ff.params)),
+			fmt.Sprintf("error: %s(%s) failed: %%s", ff.name, fuzzInputFormat(ff.params)),
 			strings.Join(append(fuzzRawArgs(ff.params), "rt.TryError(__f).String()"), ", "))
 		fb.WriteString("\t\t}\n")
 
@@ -379,7 +379,7 @@ func fuzzableParam(p ast.Param) bool {
 
 // errFuzzNotChecked is the error for what the checker should have refused.
 func errFuzzNotChecked(format string, args ...any) error {
-	return fmt.Errorf("Hiss! internal error: "+format+", which the checker should have refused, nya~", args...)
+	return fmt.Errorf("error: internal error: "+format+", which the checker should have refused", args...)
 }
 
 // fuzzGoType returns the Go type string for a fuzz parameter based on its type annotation.

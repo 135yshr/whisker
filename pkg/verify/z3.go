@@ -39,7 +39,7 @@ type Report struct {
 const DefaultTimeout = 10 * time.Second
 
 // ErrNoSolver is returned when z3 cannot be found.
-var ErrNoSolver = errors.New("Hiss! z3 was not found on your PATH, nya~\n" +
+var ErrNoSolver = errors.New("error: z3 was not found on your PATH\n" +
 	"  verify needs the z3 solver. Install it, then try again:\n" +
 	"    macOS:           brew install z3\n" +
 	"    Debian, Ubuntu:  apt install z3\n" +
@@ -144,7 +144,7 @@ func solve(z3, script string, params []Param, timeout time.Duration) (verdict st
 		return "timeout", nil, nil
 	}
 	if runErr != nil || strings.Contains(text, "error") {
-		return "", nil, fmt.Errorf("Hiss! z3 could not read the script, nya~: %s", strings.TrimSpace(text))
+		return "", nil, fmt.Errorf("error: z3 could not read the script: %s", strings.TrimSpace(text))
 	}
 	return "unknown", nil, nil
 }

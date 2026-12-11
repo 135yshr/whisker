@@ -131,7 +131,7 @@ func (g *Generator) hoistNestedFuncs(body []ast.Stmt) string {
 		// "undefined function" there, where a nil rt.Value would be a bare Go
 		// nil dereference. _ = name because Go rejects a variable that is only
 		// ever assigned, and a nested function nothing calls is still valid.
-		fmt.Fprintf(&b, "\tvar %s rt.Value = rt.NewUnbound(\"Hiss! undefined function %s, nya~\")\n\t_ = %s\n",
+		fmt.Fprintf(&b, "\tvar %s rt.Value = rt.NewUnbound(\"error: undefined function %s\")\n\t_ = %s\n",
 			goIdent(fn.Name), fn.Name, goIdent(fn.Name))
 	}
 	return b.String()
@@ -483,7 +483,7 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 // what to rename it to.
 func (g *Generator) refuseRetiredPrefix(name string) error {
 	if renamed, ok := dialect.Whisker.RenamedPrefix(name); ok {
-		return fmt.Errorf("Hiss! %s is not run as a test: rename it to %s, nya~", name, renamed)
+		return fmt.Errorf("error: %s is not run as a test: rename it to %s", name, renamed)
 	}
 	return nil
 }
@@ -689,7 +689,7 @@ func (g *Generator) genGlobalDecls() string {
 		// undefined: the name is defined, further down, and a real undefined
 		// name never gets this far — the checker refuses it (#161).
 		fmt.Fprintf(&b,
-			"var %s rt.Value = rt.NewUnbound(\"Hiss! %s is used before it is bound, nya~\")\n",
+			"var %s rt.Value = rt.NewUnbound(\"error: %s is used before it is bound\")\n",
 			goIdent(name), name)
 	}
 	b.WriteString("\n")
@@ -1874,8 +1874,8 @@ func (g *Generator) genStmtOrError(stmt ast.Stmt) (string, error) {
 			// what `nab go` is for. Saying so beats saying only that this is
 			// not a name, since that is the next thing to try.
 			return "", fmt.Errorf(
-				"Hiss! Meow has no package %q — it has %s. A Go package is reached "+
-					"by its import path, as nab go \"net/url\", nya~",
+				"error: Meow has no package %q — it has %s. A Go package is reached "+
+					"by its import path, as nab go \"net/url\"",
 				s.Path, strings.Join(knownPackages(), ", "))
 		}
 		if g.imports == nil {

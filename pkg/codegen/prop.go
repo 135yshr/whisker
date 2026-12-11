@@ -55,19 +55,19 @@ func (g *Generator) propTypeExpr(texpr ast.TypeExpr) (typeName, reason string) {
 // examples run before the generated inputs; they are dropped from the body.
 func (g *Generator) addPropFunc(fn *ast.FuncStmt) error {
 	if len(fn.Params) == 0 {
-		return fmt.Errorf("Hiss! property function %s takes no parameters, so there is nothing to generate, nya~", fn.Name)
+		return fmt.Errorf("error: property function %s takes no parameters, so there is nothing to generate", fn.Name)
 	}
 	// A property is run on inputs the generator makes, whatever they are; a
 	// precondition would turn some of them into failures and a postcondition
 	// would be checked by nothing. Say so, rather than ignore the clauses.
 	if hasContract(fn) {
-		return fmt.Errorf("Hiss! property function %s cannot carry a contract (beg / vow, requires / ensures): state what it checks with judge, nya~", fn.Name)
+		return fmt.Errorf("error: property function %s cannot carry a contract (beg / vow, requires / ensures): state what it checks with judge", fn.Name)
 	}
 	pf := propFunc{name: fn.Name}
 	for _, p := range fn.Params {
 		tn, why := g.propTypeName(p)
 		if why != "" {
-			return fmt.Errorf("Hiss! property function %s: parameter %s %s, nya~", fn.Name, p.Name, why)
+			return fmt.Errorf("error: property function %s: parameter %s %s", fn.Name, p.Name, why)
 		}
 		pf.params = append(pf.params, p.Name)
 		pf.typeNames = append(pf.typeNames, tn)

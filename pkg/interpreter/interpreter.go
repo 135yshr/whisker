@@ -158,7 +158,7 @@ func (interp *Interpreter) RunSafe(prog *ast.Program) (err error) {
 				err = &ViolationError{Violation: rec}
 			case stepLimitExceeded:
 				err = fmt.Errorf("%s", rt.Located(
-					fmt.Sprintf("Hiss! step limit exceeded (%d steps), nya~", interp.stepLimit)))
+					fmt.Sprintf("error: step limit exceeded (%d steps)", interp.stepLimit)))
 			default:
 				// Prefixed with where the program was, the way a compiled one
 				// reports a failure, so the same program reads the same either
@@ -204,7 +204,7 @@ type Failure struct {
 // voice as a whole. A defect's report already is: its framing is written in
 // Whisker's words, and its values are the program's own, so it is left as it is
 // — passing it through the voice would rewrite a string value that happens to
-// hold "Hiss!" or "nya~".
+// hold the voice's words.
 func Describe(err error) Failure {
 	if _, defect := errors.AsType[*ViolationError](err); defect {
 		return Failure{Message: err.Error(), Defect: true, Heading: defectHeading()}
@@ -212,10 +212,9 @@ func Describe(err error) Failure {
 	return Failure{Message: dialect.Whisker.Say(err.Error())}
 }
 
-// defectHeading is the line a defect's report stands under, in Whisker's plain
-// words for a contract.
+// defectHeading is the line a defect's report stands under.
 func defectHeading() string {
-	return "--- " + dialect.Whisker.Term("Yowl!") + " the program stopped (status 3) ---"
+	return "--- contract violated: the program stopped (status 3) ---"
 }
 
 // ExitCode reports the status the last run asked to end with. A run that
@@ -757,7 +756,7 @@ func (interp *Interpreter) evalNode(expr ast.Expr, env *Environment) rt.Value {
 	case *ast.BlockExpr:
 		return interp.evalValueBlock(e.Stmts, env.Child())
 	default:
-		panic(rt.Defect("Hiss! unsupported expression: %T, nya~", expr))
+		panic(rt.Defect("error: unsupported expression: %T", expr))
 	}
 }
 
@@ -769,7 +768,7 @@ func (interp *Interpreter) evalUnary(e *ast.UnaryExpr, env *Environment) rt.Valu
 	case token.NOT:
 		return rt.Not(right)
 	default:
-		panic(rt.Defect("Hiss! unsupported unary operator: %v, nya~", e.Op))
+		panic(rt.Defect("error: unsupported unary operator: %v", e.Op))
 	}
 }
 
@@ -819,7 +818,7 @@ func (interp *Interpreter) evalBinary(e *ast.BinaryExpr, env *Environment) rt.Va
 	case token.GTE:
 		return rt.GreaterEqual(left, right)
 	default:
-		panic(rt.Defect("Hiss! unsupported binary operator: %v, nya~", e.Op))
+		panic(rt.Defect("error: unsupported binary operator: %v", e.Op))
 	}
 }
 
@@ -999,7 +998,7 @@ func (interp *Interpreter) evalMemberCall(member *ast.MemberExpr, rawArgs []ast.
 	if k, ok := obj.(*rt.Struct); ok {
 		// _ only goes in a call to Go, and a field of a struct is not one.
 		if sawOut {
-			panic(rt.Defect("Hiss! _ marks a Go out-parameter, so it only goes in a call to a Go function, nya~"))
+			panic(rt.Defect("error: _ marks a Go out-parameter, so it only goes in a call to a Go function"))
 		}
 		// Struct field that is a function
 		field := k.GetField(member.Member)
@@ -1174,7 +1173,7 @@ func (interp *Interpreter) evalMember(e *ast.MemberExpr, env *Environment) rt.Va
 		wrote := e.Object.(*ast.Ident).Name
 		member := interp.goMember(wrote, pkg, e.Member)
 		if _, isType := goTypeMember(member); isType {
-			panic(rt.Defect("Hiss! %s.%s is a Go type, not a value, so it cannot be used as one, nya~", wrote, e.Member))
+			panic(rt.Defect("error: %s.%s is a Go type, not a value, so it cannot be used as one", wrote, e.Member))
 		}
 		return rt.FromGo(member.Interface())
 	}
@@ -1221,7 +1220,7 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) rt.Value 
 		if fn, ok := fnVal.(*rt.Func); ok {
 			return rt.Call(fn, args...)
 		}
-		panic(rt.Defect("Hiss! pipe target is not callable, nya~"))
+		panic(rt.Defect("error: pipe target is not callable"))
 	}
 
 	// x |=| f → f(x).
@@ -1309,7 +1308,7 @@ func (interp *Interpreter) notYetBound(name string) (rt.Value, bool) {
 	if !interp.topLevelBindings[name] {
 		return nil, false
 	}
-	return rt.Defect("Hiss! %s is used before it is bound, nya~", name), true
+	return rt.Defect("error: %s is used before it is bound", name), true
 }
 
 // --- Try ---
@@ -1501,25 +1500,25 @@ func (interp *Interpreter) importAsWritten(s *ast.FetchStmt, spec string) string
 
 //go:noinline
 func failDepth(limit int) {
-	rt.Defect("Hiss! recursion depth exceeded (%d calls deep), nya~", limit)
+	rt.Defect("error: recursion depth exceeded (%d calls deep)", limit)
 }
 
 //go:noinline
 func failNotCallable(v rt.Value) rt.Value {
-	return rt.Defect("Hiss! %s is not callable, nya~", v.Type())
+	return rt.Defect("error: %s is not callable", v.Type())
 }
 
 //go:noinline
 func failMemberNotCallable(typeName, member string) rt.Value {
-	return rt.Defect("Hiss! %s.%s is not callable, nya~", typeName, member)
+	return rt.Defect("error: %s.%s is not callable", typeName, member)
 }
 
 //go:noinline
 func failUndefinedFunc(name string) rt.Value {
-	return rt.Defect("Hiss! undefined function %s, nya~", name)
+	return rt.Defect("error: undefined function %s", name)
 }
 
 //go:noinline
 func failArity(name string, want, got int) {
-	rt.Defect("Hiss! %s requires %d argument(s), got %d, nya~", name, want, got)
+	rt.Defect("error: %s requires %d argument(s), got %d", name, want, got)
 }
