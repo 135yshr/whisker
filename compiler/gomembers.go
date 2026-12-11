@@ -65,6 +65,9 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 	if len(paths) == 0 {
 		return goEnv{}, nil
 	}
+	if err := checkGoImportPaths(paths); err != nil {
+		return goEnv{}, err
+	}
 	var src gopkg.Source
 	dir := ""
 	switch site {
@@ -146,13 +149,17 @@ func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (*userModu
 		return nil, err
 	}
 	var um *userModule
+	// The user's go.mod is read by the Go toolchain only once the program is
+	// known to import the module: its path is taken from the text first.
 	if userDir := findUserModuleDir(srcPath); userDir != "" && len(paths) > 0 {
-		read, err := c.readUserModule(userDir)
+		text, err := os.ReadFile(filepath.Join(userDir, "go.mod"))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("error: Cannot read %s: %w", filepath.Join(userDir, "go.mod"), err)
 		}
-		if importsModule(paths, read.path) {
-			um = read
+		if importsModule(paths, modulePath(string(text))) {
+			if um, err = c.readUserModule(dir, userDir); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if um != nil {

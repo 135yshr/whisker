@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // userModule is the Go module a .wsk file sits in: the one a program may import
@@ -61,14 +62,19 @@ func importsModule(paths []string, module string) bool {
 	return false
 }
 
-// readUserModule reads the go.mod in dir with `go mod edit -json`, which only
-// reads.
-func (c *Compiler) readUserModule(dir string) (*userModule, error) {
-	cmd := c.goCommand(dir, "mod", "edit", "-json")
+// readUserModule reads the go.mod of the module in dir with `go mod edit
+// -json`, which only reads. The command is run in the build directory, not in
+// the user's, with the go.mod named by its absolute path and no toolchain
+// switch, so nothing is looked up for a go line the local toolchain does not
+// know.
+func (c *Compiler) readUserModule(buildDir, dir string) (*userModule, error) {
+	gomod := filepath.Join(dir, "go.mod")
+	cmd := c.goCommand(buildDir, "mod", "edit", "-json", gomod)
+	cmd.Env = append(cmd.Env, "GOTOOLCHAIN=local")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("error: Cannot read %s: %w", filepath.Join(dir, "go.mod"), err)
+		return nil, fmt.Errorf("error: Cannot read %s: %w", gomod, err)
 	}
 	var mod struct {
 		Module  struct{ Path string }
@@ -78,13 +84,90 @@ func (c *Compiler) readUserModule(dir string) (*userModule, error) {
 		}
 	}
 	if err := json.Unmarshal(out.Bytes(), &mod); err != nil {
-		return nil, fmt.Errorf("error: Cannot read %s: %w", filepath.Join(dir, "go.mod"), err)
+		return nil, fmt.Errorf("error: Cannot read %s: %w", gomod, err)
+	}
+	if !validModulePath(mod.Module.Path) {
+		return nil, fmt.Errorf("error: %s: the module path %q is not one that can be used", gomod, mod.Module.Path)
 	}
 	um := &userModule{path: mod.Module.Path, dir: dir}
 	for _, r := range mod.Replace {
-		um.replaces = append(um.replaces, userReplace{r.Old.Path, r.Old.Version, r.New.Path, r.New.Version})
+		rep := userReplace{r.Old.Path, r.Old.Version, r.New.Path, r.New.Version}
+		if err := rep.check(); err != nil {
+			return nil, fmt.Errorf("error: %s: replace %s: %w", gomod, rep, err)
+		}
+		um.replaces = append(um.replaces, rep)
 	}
 	return um, nil
+}
+
+// String writes a replace directive the way go.mod does, quoted for a message.
+func (r userReplace) String() string {
+	s := r.oldPath
+	if r.oldVersion != "" {
+		s += " " + r.oldVersion
+	}
+	s += " => " + r.newPath
+	if r.newVersion != "" {
+		s += " " + r.newVersion
+	}
+	return fmt.Sprintf("%q", s)
+}
+
+// validModulePath reports whether s is a module path as Go writes one: letters,
+// digits and -._~+ between slashes, and not a flag. The go.mod it came from is
+// the user's, and what is taken from it is written into another go.mod, so
+// nothing that could end a line or start another directive passes.
+func validModulePath(s string) bool {
+	if s == "" || strings.HasPrefix(s, "-") {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case strings.ContainsRune("-._~+/", r):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validDirectory reports whether s can be written as a directory in a
+// replace: it is quoted when written, so only what a quoted string cannot hold
+// is refused.
+func validDirectory(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// check refuses a replace whose parts could not be written safely.
+func (r userReplace) check() error {
+	if !validModulePath(r.oldPath) {
+		return fmt.Errorf("%q is not a module path", r.oldPath)
+	}
+	if r.oldVersion != "" && !semverLike.MatchString(r.oldVersion) {
+		return fmt.Errorf("%q is not a module version", r.oldVersion)
+	}
+	if r.newVersion == "" {
+		if !validDirectory(r.newPath) {
+			return fmt.Errorf("%q is not a directory that can be used", r.newPath)
+		}
+		return nil
+	}
+	if !validModulePath(r.newPath) {
+		return fmt.Errorf("%q is not a module path", r.newPath)
+	}
+	if !semverLike.MatchString(r.newVersion) {
+		return fmt.Errorf("%q is not a module version", r.newVersion)
+	}
+	return nil
 }
 
 // goModAddition is what is added to the build module's go.mod so that the
@@ -97,10 +180,8 @@ func (c *Compiler) readUserModule(dir string) (*userModule, error) {
 // is already replaced, would be a second replacement of one module, so it is
 // left out.
 func (um *userModule) goModAddition(skip ...string) (string, error) {
-	for _, s := range []string{um.path, um.dir} {
-		if strings.ContainsAny(s, "\n\r") {
-			return "", fmt.Errorf("error: module path contains invalid characters")
-		}
+	if !validModulePath(um.path) || !validDirectory(um.dir) {
+		return "", fmt.Errorf("error: %s: the module path %q is not one that can be used", filepath.Join(um.dir, "go.mod"), um.path)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nrequire %s v0.0.0\n\nreplace %s => %s\n", um.path, um.path, strconv.Quote(um.dir))
@@ -125,6 +206,17 @@ func (um *userModule) goModAddition(skip ...string) (string, error) {
 		fmt.Fprintf(&b, "replace %s => %s\n", old, target)
 	}
 	return b.String(), nil
+}
+
+// checkGoImportPaths refuses an import path that the go command would take for
+// a flag.
+func checkGoImportPaths(paths []string) error {
+	for _, p := range paths {
+		if strings.HasPrefix(p, "-") {
+			return fmt.Errorf("error: the Go import path %q starts with \"-\", which is not a package path", p)
+		}
+	}
+	return nil
 }
 
 // goWorkNear answers the go.work file found in dir or above it, or "".

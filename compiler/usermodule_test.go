@@ -218,3 +218,32 @@ func TestGoWorkAboveTheModuleIsIgnored(t *testing.T) {
 		t.Fatalf("got %q, %v; want 42", out, err)
 	}
 }
+
+// [A] Building a stdlib-only program under a go.mod that is not its own, even
+// one with a go line from the future, is what it is anywhere else.
+func TestBuildUnderAnUnrelatedGoModBuildsAsBefore(t *testing.T) {
+	offlineGo(t)
+	for name, gomod := range map[string]string{
+		"newer go":          "module example.com/other\n\ngo 1.99\n",
+		"unknown directive": "module example.com/other\n\ngarbage\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeModTree(t, dir, map[string]string{"go.mod": gomod, "main.wsk": "import go \"strings\"\n\nprint(strings.toUpper(\"a\"))\n"})
+			out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			if err != nil || out != "A\n" {
+				t.Fatalf("got %q, %v", out, err)
+			}
+		})
+	}
+}
+
+// [D] An import path that is a flag is refused by a build.
+func TestBuildRefusesAnImportPathThatIsAFlag(t *testing.T) {
+	offlineGo(t)
+	app := myapp(t, "import go m \"-modfile=/abs/y@z.mod\"\n\nprint(m.x)\n")
+	_, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
+	if err == nil || !strings.Contains(err.Error(), "-modfile=/abs/y") {
+		t.Fatalf("got %v", err)
+	}
+}

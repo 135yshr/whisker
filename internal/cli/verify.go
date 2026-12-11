@@ -128,8 +128,10 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		if gp != nil {
 			opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
 		}
-		info, terrs := checker.New(opts...).Check(prog)
-		release()
+		info, terrs := func() (*checker.TypeInfo, []*checker.TypeError) {
+			defer release()
+			return checker.New(opts...).Check(prog)
+		}()
 		if len(terrs) > 0 {
 			for _, e := range terrs {
 				fmt.Fprintln(stderr, e)

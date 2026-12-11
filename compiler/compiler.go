@@ -478,7 +478,7 @@ func (c *Compiler) RunFuzz(srcPath, fuzzTime string) error {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("error: fuzz %s failed: %w", name, err)
+			return site.withGoWorkNote(fmt.Errorf("error: fuzz %s failed: %w", name, err))
 		}
 	}
 	return nil

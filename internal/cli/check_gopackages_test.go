@@ -111,3 +111,47 @@ func TestCheckWithoutGoImportsRunsNoGoCommand(t *testing.T) {
 		t.Error("the go command was run")
 	}
 }
+
+// [C] A package that does not compile cannot be read, and check does not pass
+// what it could not look at.
+func TestCheckFailsWhenTheUsersPackageDoesNotCompile(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, goAppOK)
+	writeGuardFile(t, filepath.Dir(path), "password/password.go", "package password\n\nfunc Double(n int) int { return \"x\" }\n")
+	out, errs, code := checkIn(t, path)
+	if code != 1 || strings.Contains(out, "All checks passed") || !strings.Contains(errs, "could not be read") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// [A] A stdlib-only program under a go.mod that is not its own, with a go line
+// from the future, is checked as it is anywhere else.
+func TestCheckStdlibProgramUnderAnUnrelatedGoMod(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	for name, gomod := range map[string]string{
+		"newer go":          "module example.com/other\n\ngo 1.99\n",
+		"unknown directive": "module example.com/other\n\ngarbage\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := goApp(t, "import go \"strings\"\n\nprint(strings.toUpper(\"a\"))\n")
+			writeGuardFile(t, filepath.Dir(path), "go.mod", gomod)
+			out, errs, code := checkIn(t, path)
+			if code != 0 || !strings.Contains(out, "All checks passed") {
+				t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+			}
+		})
+	}
+}
+
+// [D] An import path that is a flag is refused before any go command runs.
+func TestCheckRefusesAnImportPathThatIsAFlag(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go m \"-modfile=/abs/y@z.mod\"\n\nprint(m.x)\n")
+	out, errs, code := checkIn(t, path)
+	if code != 1 || !strings.Contains(errs, "-modfile=/abs/y") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}

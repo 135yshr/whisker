@@ -139,15 +139,22 @@ func TestGoPackageMemberTheReadPackageLacksIsRefused(t *testing.T) {
 	}
 }
 
-// A package that could not be read leaves the member undetermined, as before.
-func TestGoPackageMemberOfAnUnreadablePackageIsNotRefused(t *testing.T) {
-	prog, perrs := whisker.Parse("import go \"net/url\"\nx := url.nosuch(\"a\")\n", "t.wsk")
+// A package that could not be read leaves the member undetermined, as before,
+// unless the caller asked for member errors: then it is an error that carries
+// the reason, since a gate that goes on without the package passes what it
+// could not look at.
+func TestGoPackageMemberOfAnUnreadablePackage(t *testing.T) {
+	src := "import go \"net/url\"\nx := url.nosuch(\"a\")\n"
+	prog, perrs := whisker.Parse(src, "t.wsk")
 	if len(perrs) > 0 {
 		t.Fatal(perrs)
 	}
+	if _, errs := checker.New(checker.WithGoPackages(&noGoPackages{})).Check(prog); len(errs) > 0 {
+		t.Fatalf("without the option: %v", messages(errs))
+	}
 	_, errs := checker.New(checker.WithGoPackages(&noGoPackages{}), checker.WithGoMemberErrors()).Check(prog)
-	if len(errs) > 0 {
-		t.Fatal(messages(errs))
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "could not be read") {
+		t.Fatalf("with the option: %v", messages(errs))
 	}
 }
 

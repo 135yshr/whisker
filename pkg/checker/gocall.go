@@ -52,8 +52,17 @@ type goMemberResult struct {
 // undetermined, and the build reports why. The same mistake written twice at
 // one place is told once.
 func (c *Checker) goMemberMissing(pkg string, m *ast.MemberExpr, err error) {
+	if !c.goMemberErrors || err == nil {
+		return
+	}
+	// A package that could not be read is an error too: a caller that asks for
+	// member errors is a gate, and does not pass what it could not look at.
+	if errors.Is(err, types.ErrGoUnavailable) {
+		c.addError(m.Token.Pos, "Go package %q could not be read, so %s.%s cannot be checked: %v", c.info.ImportNames[pkg], pkg, m.Member, err)
+		return
+	}
 	var miss *types.GoMemberError
-	if !c.goMemberErrors || !errors.As(err, &miss) {
+	if !errors.As(err, &miss) {
 		return
 	}
 	if len(miss.Candidates) > 0 {
