@@ -1,6 +1,6 @@
 {{- /* The documents come from docs/ in this repository, where they link to
-       each other as spec.md and to meow's documents as ../spec.md. Point
-       those links at the pages that serve them. */ -}}
+       each other as spec.md. Point those links at the pages that serve
+       them. */ -}}
 {{- $dest := .Destination -}}
 {{- /* The commit the pages were built from, so that a link to a document the
        site does not serve leads to the text they were made from. */ -}}
@@ -9,13 +9,7 @@
 {{- if and (not $u.Scheme) (strings.HasSuffix $u.Path ".md") -}}
   {{- $name := path.BaseName $u.Path -}}
   {{- $frag := cond (ne $u.Fragment "") (printf "#%s" $u.Fragment) "" -}}
-  {{- if strings.HasPrefix $u.Path "../" -}}
-    {{- if in (slice "spec" "stdlib" "reference" "internals") $name -}}
-      {{- $dest = printf "%sdoc/%s/%s" site.Params.meowSite $name $frag -}}
-    {{- else -}}
-      {{- $dest = printf "%s/blob/main/docs/%s.md%s" site.Params.meowRepo $name $frag -}}
-    {{- end -}}
-  {{- else if in (slice "spec" "stdlib" "reference" "guardrails") $name -}}
+  {{- if in (slice "spec" "stdlib" "reference" "guardrails") $name -}}
     {{- $dest = printf "%s%s" (printf "doc/%s/" $name | relURL) $frag -}}
   {{- else -}}
     {{- $dest = printf "%s/blob/%s/docs/%s.md%s" site.Params.githubRepo $ref $name $frag -}}

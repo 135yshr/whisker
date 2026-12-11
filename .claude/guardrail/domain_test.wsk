@@ -62,7 +62,7 @@ theLanguageAndItsDocuments := test("the language and its documents", fn() {
   assertEq(rulesOf(["M\tpkg/builtins/table.go"]), [SurfaceWithoutDocs], "a builtin")
   assertEq(rulesOf(["M\tpkg/builtins/table_test.go"]), [], "a test of the builtins")
   assertEq(rulesOf(["M\tpkg/dialect/whisker.go", "M\tdocs/reference.md"]), [], "with the reference")
-  assertEq(rulesOf(["M\tpkg/dialect/meow.go"]), [], "the Meow dialect is not offered")
+  assertEq(rulesOf(["M\tpkg/dialect/other.go"]), [], "only whisker.go is the offered dialect")
   assertEq(rulesOf(["M\tpkg/whisker/parser.go"]), [ParserWithoutDocs], "the parser")
   assertEq(rulesOf(["M\tpkg/whisker/parser.go", "M\tdocs/spec.md"]), [], "the parser with the spec")
   assertEq(rulesOf(["M\tpkg/dialect/whisker.go", "M\tdocs/stdlib.md", "=\tdocs/stdlib.md"]), [SurfaceWithoutDocs], "a blank line in the documents does not count")

@@ -23,7 +23,7 @@ async function main() {
   // Let main() register its functions.
   await new Promise((resolve) => setTimeout(resolve, 50));
   if (typeof runWhisker !== "function") {
-    throw new Error("whisker.wasm does not export runWhisker; is meow up to date?");
+    throw new Error("whisker.wasm does not export runWhisker; run scripts/build-wasm.sh first");
   }
 
   const dir = path.join(root, "examples");

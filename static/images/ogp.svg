@@ -13,9 +13,9 @@
   <g font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
     <text x="470" y="260" fill="#ffffff" font-size="96" font-weight="700">Whisker</text>
     <text x="474" y="320" fill="#7fd8cf" font-size="34">A plain-spoken language</text>
-    <text x="474" y="362" fill="#7fd8cf" font-size="34">on the Meow compiler</text>
-    <text x="474" y="440" fill="#b8cfd2" font-size="26" font-family="DejaVu Sans Mono, monospace">let x uint8 = 255</text>
-    <text x="474" y="476" fill="#b8cfd2" font-size="26" font-family="DejaVu Sans Mono, monospace">print(x + 1)  // 0</text>
+    <text x="474" y="362" fill="#7fd8cf" font-size="34">that builds native binaries</text>
+    <text x="474" y="440" fill="#b8cfd2" font-size="26" font-family="DejaVu Sans Mono, monospace">fn double(x Int) Int { x * 2 }</text>
+    <text x="474" y="476" fill="#b8cfd2" font-size="26" font-family="DejaVu Sans Mono, monospace">print(map([1, 2], double))  // [2, 4]</text>
     <text x="90" y="560" fill="#ffd479" font-size="26">whisker.oreha.dev</text>
   </g>
 </svg>
