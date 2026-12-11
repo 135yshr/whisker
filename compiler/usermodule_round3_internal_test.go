@@ -3,7 +3,6 @@ package compiler
 import (
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -49,6 +48,9 @@ func TestTranspileReadsTypesInTheCurrentWorkspace(t *testing.T) {
 		"lib/go.mod":       "module example.com/lib\n\ngo 1.27\n",
 		"lib/calc/calc.go": "package calc\n\nfunc Double(n int) int { return n * 2 }\n",
 	})
+	// The workspace is named, so that a GOWORK=off in the caller's
+	// environment does not turn it off.
+	t.Setenv("GOWORK", filepath.Join(root, "go.work"))
 	t.Chdir(root)
 	src := "import go \"example.com/lib/calc\"\n\nprint(calc.double(\"x\"))\n"
 	_, err := whiskerCompiler().CompileToGo(src, filepath.Join(t.TempDir(), "main.wsk"))
@@ -60,17 +62,30 @@ func TestTranspileReadsTypesInTheCurrentWorkspace(t *testing.T) {
 // [F2] GOWORK=off is for the temporary build directory only: with no build
 // site the Go commands run in the environment as it is.
 func TestGoWorkOffOnlyAtABuildSite(t *testing.T) {
+	work := filepath.Join(t.TempDir(), "go.work")
+	t.Setenv("GOWORK", work)
 	c := whiskerCompiler()
-	if slices.Contains(c.goCommandEnv(), "GOWORK=off") {
-		t.Errorf("the environment without a build site has GOWORK=off")
+	if got := lastEnv(c.goCommandEnv(), "GOWORK"); got != work {
+		t.Errorf("without a build site GOWORK is %q, want the caller's %q", got, work)
 	}
-	if !slices.Contains(c.buildSiteEnv(), "GOWORK=off") {
-		t.Errorf("the build site's environment lacks GOWORK=off")
+	if got := lastEnv(c.buildSiteEnv(), "GOWORK"); got != "off" {
+		t.Errorf("at the build site GOWORK is %q, want off", got)
 	}
-	cmd := c.goCommand(t.TempDir(), "version")
-	if !slices.Contains(cmd.Env, "GOWORK=off") {
-		t.Errorf("a go command in a build directory lacks GOWORK=off")
+	if got := lastEnv(c.goCommand(t.TempDir(), "version").Env, "GOWORK"); got != "off" {
+		t.Errorf("a go command in a build directory has GOWORK %q, want off", got)
 	}
+}
+
+// lastEnv answers the value of key in env as a command started with it sees
+// it: the last setting wins.
+func lastEnv(env []string, key string) string {
+	value := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, key+"="); ok {
+			value = v
+		}
+	}
+	return value
 }
 
 // [F7] With the user's module added, the build module is named below it, by
