@@ -633,7 +633,7 @@ fn exampleHello() {
 | `whisker test [files...]` | Run `_test.wsk` files |
 | `whisker fmt [-w] <files...>` | Format source |
 | `whisker lint [files/patterns...]` | Static analysis |
-| `whisker verify [-strict] [-timeout d] [files/patterns...]` | Prove the contracts of pure functions with z3 |
+| `whisker verify [-strict] [-timeout d] [files/patterns...]` | Prove the contracts of pure functions with z3. A file with `import go` also needs the Go toolchain: its Go packages are read, and the command fails when they cannot be |
 | `whisker guard -since <rev> [files/patterns...]` | Report declarations loosened since a git revision |
 | `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files/patterns...]` | Run `verify -strict`, and `guard` with `-since`: the CI gate. `-allow-empty` passes when there are no files |
 | `whisker export lean <file> [-o out.lean]` | Write pure functions and their contracts as Lean 4 |

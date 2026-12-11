@@ -39,6 +39,13 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 `verify` needs [z3](https://github.com/Z3Prover/z3) on the `PATH`. Without it,
 `verify` and `check` fail and say how to install it.
 
+A file with `import go` needs more: `verify` and `check` read the types of its Go
+packages as a build does, so they need the Go toolchain too, and may use the
+network to fetch the modules the program imports. When the packages cannot be
+read (no network, a module that is not found, a package that does not compile)
+the command fails and says why; it does not go on without them. A file with no
+`import go` does not start the Go toolchain.
+
 ### An example
 
 Save this as `abs.wsk` and commit it:

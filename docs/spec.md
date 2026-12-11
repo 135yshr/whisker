@@ -2253,12 +2253,15 @@ file, so a file in a subdirectory finds the module above it. It is added to the
 build only when the program imports its path or a path below it; a program that
 does not is built exactly as it would be outside any module. The `replace`
 directives of that `go.mod` are used, a relative directory in one taken from the
-module's own directory, and so is its `go.sum`. Whisker reads the module and
+module's own directory, and so is its `go.sum`. The `go.mod` is read by the Go
+toolchain only when the program imports that module: under any other `go.mod`
+the program is built as it would be outside it. Whisker reads the module and
 never writes to it: no `go.mod`, `go.sum` or other file appears in it, because
 the program is built in a temporary directory. A `go.work` file is not read, and
 neither is a `vendor/` directory; point at the modules this one needs with
-`replace` in its `go.mod`. When a build in the module fails and a `go.work`
-exists in the module's directory or above it, the error says so. The whisker
+`replace` in its `go.mod`. When a build that used the module (the program
+imports it) fails and a `go.work` exists in the module's directory or above it,
+the error says so. The whisker
 source tree itself is not treated as a user's module.
 
 `whisker check` and `whisker verify` read the Go packages of a program that has
