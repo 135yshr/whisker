@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
 )
 
@@ -43,11 +42,11 @@ func shape(v reflect.Value) string {
 	return fmt.Sprint(v.Interface())
 }
 
-func funcs(t *testing.T, d *dialect.Dialect, src string) []*ast.FuncStmt {
+func funcs(t *testing.T, src string) []*ast.FuncStmt {
 	t.Helper()
-	prog, errs := parse(d, src)
+	prog, errs := parse(src)
 	if len(errs) > 0 {
-		t.Fatalf("%s: parse errors: %v\n%s", d.Name, errs, src)
+		t.Fatalf("parse errors: %v\n%s", errs, src)
 	}
 	var out []*ast.FuncStmt
 	for _, s := range prog.Stmts {
@@ -67,14 +66,14 @@ const absWhisker = `fn abs(x Int) Int
 `
 
 func TestContractsAreKeptOnTheFunction(t *testing.T) {
-	fn := funcs(t, dialect.Whisker, absWhisker)[0]
+	fn := funcs(t, absWhisker)[0]
 	if len(fn.Requires) != 1 || len(fn.Ensures) != 1 {
 		t.Fatalf("requires=%d ensures=%d effect=%v", len(fn.Requires), len(fn.Ensures), fn.Effect)
 	}
 }
 
 func TestContractClausesKeepTheirOrder(t *testing.T) {
-	fn := funcs(t, dialect.Whisker, `fn f(x Int) Int
+	fn := funcs(t, `fn f(x Int) Int
   requires x > 1
   ensures result > 2
   requires x > 3
@@ -99,20 +98,20 @@ func TestContractClausesKeepTheirOrder(t *testing.T) {
 }
 
 func TestContractOnOneLineIsTheSameAsOnSeveral(t *testing.T) {
-	one := funcs(t, dialect.Whisker, "fn f(x Int) Int requires x > 0 ensures result > 0 {\n  x\n}\n")[0]
-	many := funcs(t, dialect.Whisker, "fn f(x Int) Int\n  requires x > 0\n  ensures result > 0\n{\n  x\n}\n")[0]
+	one := funcs(t, "fn f(x Int) Int requires x > 0 ensures result > 0 {\n  x\n}\n")[0]
+	many := funcs(t, "fn f(x Int) Int\n  requires x > 0\n  ensures result > 0\n{\n  x\n}\n")[0]
 	if a, b := shape(reflect.ValueOf(one)), shape(reflect.ValueOf(many)); a != b {
 		t.Errorf("differ:\n%s\n%s", a, b)
 	}
 	// And with no result type: the clause is not read as a type.
-	noRet := funcs(t, dialect.Whisker, "fn g(x Int) requires x > 0 {\n  print(x)\n}\n")[0]
+	noRet := funcs(t, "fn g(x Int) requires x > 0 {\n  print(x)\n}\n")[0]
 	if len(noRet.Requires) != 1 || noRet.ReturnType != nil {
 		t.Errorf("requires=%d returnType=%v", len(noRet.Requires), noRet.ReturnType)
 	}
 }
 
 func TestRequiresAndEnsuresAreNamesInWhisker(t *testing.T) {
-	prog, errs := parse(dialect.Whisker, "requires := 1\nensures := 2\nprint(requires + ensures)\n")
+	prog, errs := parse("requires := 1\nensures := 2\nprint(requires + ensures)\n")
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
@@ -124,7 +123,7 @@ func TestRequiresAndEnsuresAreNamesInWhisker(t *testing.T) {
 }
 
 func TestContractNeedsAnExpression(t *testing.T) {
-	_, errs := parse(dialect.Whisker, "fn f(x Int) Int\n  requires\n{\n  x\n}\n")
+	_, errs := parse("fn f(x Int) Int\n  requires\n{\n  x\n}\n")
 	if len(errs) == 0 {
 		t.Fatal("expected a syntax error")
 	}
@@ -134,7 +133,7 @@ func TestContractNeedsAnExpression(t *testing.T) {
 }
 
 func TestContractOnALambdaIsRefused(t *testing.T) {
-	_, errs := parse(dialect.Whisker, "f := fn(x Int) requires x > 0 { x }\n")
+	_, errs := parse("f := fn(x Int) requires x > 0 { x }\n")
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, "only be written on a named function") {
 		t.Errorf("errors = %v", errs)
 	}

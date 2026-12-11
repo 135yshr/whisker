@@ -137,7 +137,7 @@ func (t *translator) argHint(fv *fnVal, i int) *sort {
 	if ty == nil {
 		return nil
 	}
-	if s, why := sortIn(t.dialect, ty); why == "" {
+	if s, why := sortIn(ty); why == "" {
 		return &s
 	}
 	return nil
@@ -208,7 +208,7 @@ func (t *translator) applyFn(fv *fnVal, args []val, shown ast.Expr) (val, error)
 	}
 	var hint *sort
 	if ft, ok := types.Unwrap(t.info.ExprTypes[lam]).(types.FuncType); ok && ft.Return != nil {
-		if s, why := sortIn(t.dialect, ft.Return); why == "" {
+		if s, why := sortIn(ft.Return); why == "" {
 			hint = &s
 		}
 	}

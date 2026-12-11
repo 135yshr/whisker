@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/interpreter"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -19,19 +18,18 @@ func failureOf(t *testing.T, src string) interpreter.Failure {
 	if len(perrs) > 0 {
 		t.Fatalf("parse: %v", perrs)
 	}
-	ti, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, errs := checker.New().Check(prog)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs)
 	}
 	var out bytes.Buffer
 	in := interpreter.New(&out)
 	in.SetTypeInfo(ti)
-	in.SetDialect(dialect.Whisker)
 	err := in.RunSafe(prog)
 	if err == nil {
 		t.Fatal("the program ran to the end")
 	}
-	return interpreter.Describe(err, dialect.Whisker)
+	return interpreter.Describe(err)
 }
 
 // The framing of a report is in the dialect's voice and its values are the

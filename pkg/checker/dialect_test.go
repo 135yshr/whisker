@@ -6,7 +6,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
 )
 
@@ -22,7 +21,7 @@ func intLit(v int64) ast.Expr { return &ast.IntLit{Value: v} }
 
 func TestADialectsBuiltinNameReachesTheCanonicalBuiltin(t *testing.T) {
 	fn, stmt := call("print", intLit(1))
-	info, errs := checker.NewWithDialect(dialect.Whisker).Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
+	info, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
 	if len(errs) > 0 {
 		t.Fatalf("errors: %v", errs)
 	}
@@ -34,7 +33,7 @@ func TestADialectsBuiltinNameReachesTheCanonicalBuiltin(t *testing.T) {
 
 func TestADialectsBuiltinIsCheckedUnderItsCanonicalArity(t *testing.T) {
 	_, stmt := call("map", intLit(1))
-	_, errs := checker.NewWithDialect(dialect.Whisker).Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
+	_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
 	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "map requires 2 argument(s), got 1") {
 		t.Errorf("errors %v, want map's arity reported under its own name", errs)
 	}
@@ -42,19 +41,9 @@ func TestADialectsBuiltinIsCheckedUnderItsCanonicalArity(t *testing.T) {
 
 func TestACanonicalNameIsNotABuiltinInADialectThatRenamesIt(t *testing.T) {
 	_, stmt := call("nya", intLit(1))
-	_, errs := checker.NewWithDialect(dialect.Whisker).Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
+	_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
 	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "undefined variable nya") {
 		t.Errorf("errors %v, want nya undefined in Whisker", errs)
-	}
-}
-
-func TestMeowNamesAreLeftAsTheyAre(t *testing.T) {
-	fn, stmt := call("nya", intLit(1))
-	if _, errs := checker.NewWithDialect(dialect.Meow).Check(&ast.Program{Stmts: []ast.Stmt{stmt}}); len(errs) > 0 {
-		t.Fatalf("errors: %v", errs)
-	}
-	if fn.Name != "nya" {
-		t.Errorf("nya became %q", fn.Name)
 	}
 }
 
@@ -72,7 +61,7 @@ func TestWhiskerHasExactlyFiveConversionsAndSpellsThemCamelCase(t *testing.T) {
 		"string":    "string(v) is gone: write toString(v)",
 	} {
 		_, stmt := call(name, intLit(1))
-		_, errs := checker.NewWithDialect(dialect.Whisker).Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
+		_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
 		if len(errs) == 0 || !strings.Contains(errs[0].Error(), want) {
 			t.Errorf("%s: errors %v, want %q", name, errs, want)
 		}
@@ -89,7 +78,7 @@ func TestWhiskerHasExactlyFiveConversionsAndSpellsThemCamelCase(t *testing.T) {
 		}
 		fn, stmt := call(name, arg)
 		bound := &ast.VarStmt{Name: "n", Value: stmt.(*ast.ExprStmt).Expr}
-		if _, errs := checker.NewWithDialect(dialect.Whisker).Check(&ast.Program{Stmts: []ast.Stmt{bound}}); len(errs) > 0 {
+		if _, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{bound}}); len(errs) > 0 {
 			t.Fatalf("%s: %v", name, errs)
 		}
 		if fn.Name != canonical {
@@ -111,7 +100,7 @@ func TestTheSevenConversionsTakeWhatTheyAreFor(t *testing.T) {
 		{"truncate", intLit(1), "truncate takes a Float, but this is Int"},
 	} {
 		_, stmt := call(tc.name, tc.arg)
-		_, errs := checker.NewWithDialect(dialect.Whisker).Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
+		_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
 		if len(errs) == 0 || !strings.Contains(errs[0].Error(), tc.want) {
 			t.Errorf("%s: errors %v, want %q", tc.name, errs, tc.want)
 		}
@@ -122,7 +111,7 @@ func TestTheSevenConversionsTakeWhatTheyAreFor(t *testing.T) {
 	} {
 		_, stmt := call(name, arg)
 		stmt = &ast.VarStmt{Name: "n", Value: stmt.(*ast.ExprStmt).Expr}
-		if _, errs := checker.NewWithDialect(dialect.Whisker).Check(&ast.Program{Stmts: []ast.Stmt{stmt}}); len(errs) > 0 {
+		if _, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}}); len(errs) > 0 {
 			t.Errorf("%s: %v", name, errs)
 		}
 	}
@@ -131,14 +120,14 @@ func TestTheSevenConversionsTakeWhatTheyAreFor(t *testing.T) {
 func TestWhiskerSpellsCurlAsFoldAndPointsReduceAtIt(t *testing.T) {
 	fn, stmt := call("fold", intLit(1), intLit(2), intLit(3))
 	stmt = &ast.VarStmt{Name: "_", Value: stmt.(*ast.ExprStmt).Expr}
-	if _, errs := checker.NewWithDialect(dialect.Whisker).Check(&ast.Program{Stmts: []ast.Stmt{stmt}}); len(errs) > 0 {
+	if _, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}}); len(errs) > 0 {
 		t.Fatalf("fold: %v", errs)
 	}
 	if fn.Name != "curl" {
 		t.Errorf("fold reached %q, want the canonical curl", fn.Name)
 	}
 	_, stmt = call("reduce", intLit(1), intLit(2), intLit(3))
-	_, errs := checker.NewWithDialect(dialect.Whisker).Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
+	_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
 	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "reduce is now fold") {
 		t.Errorf("reduce: errors %v, want a pointer at fold", errs)
 	}

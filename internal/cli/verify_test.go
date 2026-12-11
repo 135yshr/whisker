@@ -16,10 +16,7 @@ import (
 // it, answering the output and the exit status.
 func verifyFile(t *testing.T, dl *dialect.Dialect, src string, flags ...string) (output string, code int) {
 	t.Helper()
-	prev := d
-	d = dl
-	defer func() { d = prev }()
-	path := filepath.Join(t.TempDir(), "f"+dl.Ext)
+	path := filepath.Join(t.TempDir(), "f"+dialect.Whisker.Ext)
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -187,9 +184,6 @@ func TestVerifyTimeoutFlag(t *testing.T) {
 
 func TestVerifyWithoutZ3TellsHowToInstallIt(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	prev := d
-	d = dialect.Whisker
-	defer func() { d = prev }()
 	var out, errBuf bytes.Buffer
 	errOut := voiced{func() io.Writer { return &errBuf }}
 	code := runVerify([]string{"anything.wsk"}, &out, errOut)
@@ -200,9 +194,6 @@ func TestVerifyWithoutZ3TellsHowToInstallIt(t *testing.T) {
 }
 
 func TestHelpVerify(t *testing.T) {
-	prev := d
-	d = dialect.Whisker
-	defer func() { d = prev }()
 	out, _ := os.CreateTemp(t.TempDir(), "help")
 	defer out.Close()
 	oldOut, oldErr := os.Stdout, os.Stderr
@@ -217,11 +208,8 @@ func TestHelpVerify(t *testing.T) {
 }
 
 // helpText answers what `help <cmd>` prints for a dialect.
-func helpText(t *testing.T, dl *dialect.Dialect, cmd string) string {
+func helpText(t *testing.T, cmd string) string {
 	t.Helper()
-	prev := d
-	d = dl
-	defer func() { d = prev }()
 	out, err := os.CreateTemp(t.TempDir(), "help")
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +227,7 @@ func helpText(t *testing.T, dl *dialect.Dialect, cmd string) string {
 // Whisker's help uses Whisker's words, not the ones Meow spells differently.
 func TestWhiskerHelpUsesWhiskersWords(t *testing.T) {
 	for _, cmd := range []string{"verify", "export"} {
-		got := helpText(t, dialect.Whisker, cmd)
+		got := helpText(t, cmd)
 		for _, word := range []string{"beg", "vow", "pounce", "litter", "basket", "nyan", "meow", "Meow"} {
 			if strings.Contains(got, word) {
 				t.Errorf("whisker help %s mentions %q:\n%s", cmd, word, got)
@@ -248,11 +236,6 @@ func TestWhiskerHelpUsesWhiskersWords(t *testing.T) {
 		if !strings.Contains(got, "requires / ensures") || !strings.Contains(got, "whisker "+cmd) {
 			t.Errorf("whisker help %s:\n%s", cmd, got)
 		}
-	}
-	// Meow's own help is left as it was written.
-	got := helpText(t, dialect.Meow, "export")
-	if !strings.Contains(got, "(those not marked pounce)") || !strings.Contains(got, "beg / vow") || !strings.Contains(got, "litter or a basket") {
-		t.Errorf("meow help export:\n%s", got)
 	}
 }
 
@@ -295,9 +278,6 @@ func inWorkingDir(t *testing.T, dir string, f func()) {
 // With no files, verify reads ./... : the subdirectory is read too.
 func TestVerifyWithoutArgumentsReadsSubdirectories(t *testing.T) {
 	needZ3(t)
-	prev := d
-	d = dialect.Whisker
-	defer func() { d = prev }()
 	dir := defaultScopeTree(t)
 	inWorkingDir(t, dir, func() {
 		var out, errOut bytes.Buffer
@@ -311,9 +291,6 @@ func TestVerifyWithoutArgumentsReadsSubdirectories(t *testing.T) {
 // An explicit "." still reads only the current directory.
 func TestVerifyDotReadsOnlyTheCurrentDirectory(t *testing.T) {
 	needZ3(t)
-	prev := d
-	d = dialect.Whisker
-	defer func() { d = prev }()
 	dir := defaultScopeTree(t)
 	inWorkingDir(t, dir, func() {
 		var out, errOut bytes.Buffer

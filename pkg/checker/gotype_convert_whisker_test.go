@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -34,7 +33,7 @@ func TestWhiskerCapitalMemberIsStillRefusedUnlessItIsAType(t *testing.T) {
 		if tc.pkgs != nil {
 			opts = append(opts, checker.WithGoPackages(tc.pkgs))
 		}
-		_, errs := checker.NewWithDialect(dialect.Whisker, opts...).Check(prog)
+		_, errs := checker.New(opts...).Check(prog)
 		got := messages(errs)
 		if (tc.want == "" && got != "") || !strings.Contains(got, tc.want) {
 			t.Errorf("%s: errors %q, want one containing %q", name, got, tc.want)

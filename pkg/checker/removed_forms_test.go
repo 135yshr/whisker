@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -17,7 +16,7 @@ func allWskErrors(src string) string {
 		b.WriteString(e.Error() + "\n")
 	}
 	if len(perrs) == 0 {
-		_, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+		_, errs := checker.New().Check(prog)
 		for _, e := range errs {
 			b.WriteString(e.Error() + "\n")
 		}

@@ -8,79 +8,12 @@ import (
 	"github.com/135yshr/whisker/pkg/token"
 )
 
-func TestMeowReservesItsCatWordsUnderNeutralTokens(t *testing.T) {
-	for word, want := range map[string]token.TokenType{
-		"nyan":   token.LET,
-		"meow":   token.FUNC,
-		"bring":  token.RETIRED,
-		"purr":   token.RETIRED,
-		"paw":    token.LAMBDA,
-		"trill":  token.RETIRED,
-		"pounce": token.EFFECT,
-		"int":    token.TYPE_INT,
-		// The built-in sum types and their constructors.
-		"hunt":    token.TYPE_OPTION,
-		"landing": token.TYPE_RESULT,
-		"caught":  token.SOME,
-		"missed":  token.NONE,
-		"landed":  token.OK,
-		"tumbled": token.ERR,
-	} {
-		if got := dialect.Meow.Lookup(word); got != want {
-			t.Errorf("Lookup(%q) = %v, want %v", word, got, want)
-		}
-	}
-}
-
-func TestMeowDoesNotReserveOtherDialectsWords(t *testing.T) {
-	for _, word := range []string{"let", "fn", "return", "type", "match"} {
-		if got := dialect.Meow.Lookup(word); got != token.IDENT {
-			t.Errorf("Lookup(%q) = %v, want IDENT", word, got)
-		}
-	}
-}
-
-func TestMeowHasFortyFiveKeywords(t *testing.T) {
-	if got := len(dialect.Meow.Keywords()); got != 45 {
-		t.Errorf("meow reserves %d words, want 45", got)
-	}
-}
-
-func TestMeowNamesTokensAsItsErrorsAlwaysHave(t *testing.T) {
-	for typ, want := range map[token.TokenType]string{
-		token.LET:        "NYAN",
-		token.FUNC:       "MEOW",
-		token.TYPE_ERROR: "TYPE_FURBALL",
-		token.IDENT:      "IDENT",
-		token.PIPE:       "PIPE",
-	} {
-		if got := dialect.Meow.TokenName(typ); got != want {
-			t.Errorf("TokenName(%v) = %q, want %q", typ, got, want)
-		}
-	}
-}
-
-func TestMeowReachesEveryBuiltinByItsOwnName(t *testing.T) {
-	for _, name := range builtins.Names() {
-		got, ok := dialect.Meow.Builtin(name)
-		if !ok || got != name {
-			t.Errorf("Builtin(%q) = %q, %v; want %q, true", name, got, ok, name)
-		}
-		if back, _ := dialect.Meow.BuiltinName(name); back != name {
-			t.Errorf("BuiltinName(%q) = %q, want %q", name, back, name)
-		}
-	}
-	if _, ok := dialect.Meow.Builtin("print"); ok {
-		t.Error("print reaches a builtin in meow, want it left to the program")
-	}
-}
-
 func TestSpellingAnswersTheWordForAToken(t *testing.T) {
-	if got, ok := dialect.Meow.Spelling(token.LET); !ok || got != "nyan" {
-		t.Errorf("Spelling(LET) = %q, %v; want nyan", got, ok)
+	if got, ok := dialect.Whisker.Spelling(token.LET); !ok || got != "let" {
+		t.Errorf("Spelling(LET) = %q, %v; want let", got, ok)
 	}
-	if _, ok := dialect.Meow.Spelling(token.TYPE); ok {
-		t.Error("meow spells TYPE, want no spelling")
+	if _, ok := dialect.Whisker.Spelling(token.TYPE_INT); ok {
+		t.Error("Whisker spells TYPE_INT, want no spelling")
 	}
 }
 
@@ -131,8 +64,8 @@ func TestWhiskerWritesCatNamedBuiltinsInPlainWords(t *testing.T) {
 	}
 }
 
-// The decoders have a Whisker spelling for every canonical (meow) name, and
-// neither dialect reaches the other's.
+// The decoders have a Whisker spelling for every canonical name, and Whisker
+// does not reach the canonical one.
 func TestWhiskerSpellsTheDecoderBuiltins(t *testing.T) {
 	spelled := map[string]string{
 		"asInt": "taste_int", "asFloat": "taste_float", "asString": "taste_string", "asBool": "taste_bool",
@@ -154,28 +87,14 @@ func TestWhiskerSpellsTheDecoderBuiltins(t *testing.T) {
 		if _, ok := dialect.Whisker.Builtin(canonical); ok {
 			t.Errorf("Whisker reaches %s by its meow name", canonical)
 		}
-		if got, ok := dialect.Meow.Builtin(canonical); !ok || got != canonical {
-			t.Errorf("meow: Builtin(%q) = %q, %v", canonical, got, ok)
-		}
-		if _, ok := dialect.Meow.Builtin(name); ok {
-			t.Errorf("meow reaches %s, Whisker's spelling", name)
-		}
 	}
 }
 
-// The prefixes that mark a test function are part of the dialect's table:
-// only the one that compares printed output is spelled differently.
+// The prefixes that mark a test function are part of the dialect's table.
 func TestTestFunctionPrefixes(t *testing.T) {
-	for _, tc := range []struct {
-		d    *dialect.Dialect
-		want dialect.Prefixes
-	}{
-		{dialect.Meow, dialect.Prefixes{Test: "test_", Prop: "prop_", Fuzz: "fuzz_", Output: "catwalk_"}},
-		{dialect.Whisker, dialect.Prefixes{Test: "test", Prop: "prop", Fuzz: "fuzz", Output: "example"}},
-	} {
-		if tc.d.Prefixes != tc.want {
-			t.Errorf("%s: Prefixes = %+v, want %+v", tc.d.Name, tc.d.Prefixes, tc.want)
-		}
+	want := dialect.Prefixes{Test: "test", Prop: "prop", Fuzz: "fuzz", Output: "example"}
+	if got := dialect.Whisker.Prefixes; got != want {
+		t.Errorf("Prefixes = %+v, want %+v", got, want)
 	}
 }
 
@@ -198,16 +117,10 @@ func TestRetiredPrefixes(t *testing.T) {
 			t.Errorf("Whisker.RenamedPrefix(%s) = %q, true; want false", name, got)
 		}
 	}
-	// meow has retired nothing; example_ is an ordinary name there.
-	for _, name := range []string{"catwalk_greeting", "example_greeting"} {
-		if got, ok := dialect.Meow.RenamedPrefix(name); ok {
-			t.Errorf("Meow.RenamedPrefix(%s) = %q, true; want false", name, got)
-		}
-	}
 }
 
 // A Whisker test is testXxx: the prefix is followed by a capital or a digit, so
-// that testimony is no test. meow's prefixes end in an underscore.
+// that testimony is no test.
 func TestHasPrefix(t *testing.T) {
 	for _, tc := range []struct {
 		name, prefix string
@@ -218,9 +131,6 @@ func TestHasPrefix(t *testing.T) {
 		{"test", "test", false},
 		{"testimony", "test", false},
 		{"attest", "test", false},
-		{"test_add", "test_", true},
-		{"test_", "test_", true},
-		{"testadd", "test_", false},
 	} {
 		if got := dialect.HasPrefix(tc.name, tc.prefix); got != tc.want {
 			t.Errorf("HasPrefix(%q, %q) = %v, want %v", tc.name, tc.prefix, got, tc.want)
@@ -239,11 +149,11 @@ func TestCamelAndPascal(t *testing.T) {
 	}
 }
 
-// [決定] bring / return were removed: the word stays reserved, as the loop
+// [決定] return was removed: the word stays reserved, as the loop
 // words do, and only a copy of the dialect for the formatter still reads it as
 // the return statement.
 func TestTheReturnWordIsRetiredAndOnlyWithReturnReadsIt(t *testing.T) {
-	for _, d := range []*dialect.Dialect{dialect.Meow, dialect.Whisker} {
+	for _, d := range []*dialect.Dialect{dialect.Whisker} {
 		if got := d.Lookup(d.ReturnWord); got != token.RETIRED {
 			t.Errorf("%s: Lookup(%q) = %v, want RETIRED", d.Name, d.ReturnWord, got)
 		}

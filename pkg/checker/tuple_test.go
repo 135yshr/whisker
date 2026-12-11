@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -16,7 +15,7 @@ func wskCheck(t *testing.T, src string) []*checker.TypeError {
 	if len(perrs) > 0 {
 		t.Fatal(perrs)
 	}
-	_, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	_, errs := checker.New().Check(prog)
 	return errs
 }
 

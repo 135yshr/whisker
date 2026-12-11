@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -38,7 +37,7 @@ func TestAClauseNamesBuiltinsInWhiskersSpelling(t *testing.T) {
 			"(xs |> len) > 0"},
 	}
 	for _, tt := range tests {
-		if got := ast.ExprStringIn(firstRequires(t, tt.src), dialect.Whisker); got != tt.want {
+		if got := ast.ExprStringSpelled(firstRequires(t, tt.src)); got != tt.want {
 			t.Errorf("clause = %q, want %q", got, tt.want)
 		}
 	}

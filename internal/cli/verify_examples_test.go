@@ -14,15 +14,12 @@ import (
 func TestVerifyProvesTheContractExamples(t *testing.T) {
 	needZ3(t)
 	for _, ex := range []struct {
-		d    *dialect.Dialect
+		name string
 		path string
 	}{
-		{dialect.Whisker, filepath.Join("..", "..", "testdata", "examples", "whisker", "contract.wsk")},
+		{dialect.Whisker.Name, filepath.Join("..", "..", "testdata", "examples", "whisker", "contract.wsk")},
 	} {
-		t.Run(ex.d.Name, func(t *testing.T) {
-			prev := d
-			d = ex.d
-			defer func() { d = prev }()
+		t.Run(ex.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
 			code := runVerify([]string{ex.path}, &out, &errOut)
 			got := out.String()

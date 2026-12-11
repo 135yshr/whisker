@@ -2,8 +2,6 @@ package formatter
 
 import (
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // `whisker fmt` moves a program written with let, or with a bare binding, over
@@ -22,11 +20,11 @@ func TestFormatWhiskerRewritesTheRetiredBindings(t *testing.T) {
 		"basket value":     {"let d = {\"a\": 1}\n", "d := {\"a\": 1}\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := plainIn(dialect.Whisker, tc.in, "t.wsk")
+			got := plain(tc.in, "t.wsk")
 			if got != tc.want {
 				t.Errorf("formatted\n%q\nwant\n%q", got, tc.want)
 			}
-			if again := plainIn(dialect.Whisker, got, "t.wsk"); again != got {
+			if again := plain(got, "t.wsk"); again != got {
 				t.Errorf("not idempotent: %q then %q", got, again)
 			}
 		})
@@ -37,7 +35,7 @@ func TestFormatWhiskerRewritesTheRetiredBindings(t *testing.T) {
 // hide the name rather than refuse the program.
 func TestFormatWhiskerLeavesAReassignmentAlone(t *testing.T) {
 	in := "xs := [1, 2]\ntotal := 0\nfor i in xs {\n  total = total + i\n}\nfn f(n Int) Int {\n  n = 3\n  return n\n}\n"
-	if got := plainIn(dialect.Whisker, in, "t.wsk"); got != in {
+	if got := plain(in, "t.wsk"); got != in {
 		t.Errorf("formatted\n%s\nwant it unchanged", got)
 	}
 }
@@ -47,7 +45,7 @@ func TestFormatWhiskerLeavesAReassignmentAlone(t *testing.T) {
 func TestFormatWhiskerScopesEndAtTheirBrace(t *testing.T) {
 	in := "if true {\n  a := 1\n}\na = 2\n"
 	want := "if true {\n  a := 1\n}\na := 2\n"
-	if got := plainIn(dialect.Whisker, in, "t.wsk"); got != want {
+	if got := plain(in, "t.wsk"); got != want {
 		t.Errorf("formatted\n%s\nwant\n%s", got, want)
 	}
 }
@@ -61,7 +59,7 @@ func TestFormatWhiskerLeavesAssignmentToMatchAndImportNamesAlone(t *testing.T) {
 		"alias":     "import go s \"strings\"\nfn f() {\n  s = 1\n}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := plainIn(dialect.Whisker, in, "t.wsk"); got != in {
+			if got := plain(in, "t.wsk"); got != in {
 				t.Errorf("formatted\n%s\nwant it unchanged", got)
 			}
 		})
@@ -72,7 +70,7 @@ func TestFormatWhiskerLeavesAssignmentToMatchAndImportNamesAlone(t *testing.T) {
 func TestFormatWhiskerBracelessLambdaParamsDoNotLeak(t *testing.T) {
 	in := "sq := fn(x) x * 2\nif true {\n  x = 1\n}\n"
 	want := "sq := fn(x) x * 2\nif true {\n  x := 1\n}\n"
-	if got := plainIn(dialect.Whisker, in, "t.wsk"); got != want {
+	if got := plain(in, "t.wsk"); got != want {
 		t.Errorf("formatted\n%s\nwant\n%s", got, want)
 	}
 }
@@ -104,7 +102,7 @@ func TestFormatWhiskerParamsStopAtTheResultType(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := plainIn(dialect.Whisker, tc.in, "t.wsk")
+			got := plain(tc.in, "t.wsk")
 			if got != tc.want {
 				t.Errorf("formatted\n%q\nwant\n%q", got, tc.want)
 			}

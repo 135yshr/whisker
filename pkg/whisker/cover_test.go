@@ -5,12 +5,11 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 func TestBindingsAcrossLinesRun(t *testing.T) {
 	src := "p (Int, Int) := (1, 2)\nprint(p)\n(a, b) := p\nprint(a + b)\nq (\n  Int,\n  Int\n) := (3, 4)\nprint(q)\n(\n  c,\n  d\n) := q\nprint(c + d)\n"
-	got := interpret(t, dialect.Whisker, src)
+	got := interpret(t, src)
 	if want := "(1, 2)\n3\n(3, 4)\n7\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

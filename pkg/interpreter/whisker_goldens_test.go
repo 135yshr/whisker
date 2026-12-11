@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/interpreter"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -75,14 +74,13 @@ func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 			if len(perrs) > 0 {
 				t.Fatalf("parse errors: %v", perrs)
 			}
-			ti, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+			ti, errs := checker.New().Check(prog)
 			if len(errs) > 0 {
 				t.Fatalf("checker errors: %v", errs)
 			}
 			var buf bytes.Buffer
 			in := interpreter.New(&buf)
 			in.SetTypeInfo(ti)
-			in.SetDialect(dialect.Whisker)
 			if err := in.RunSafe(prog); err != nil {
 				t.Fatalf("runtime error: %v", err)
 			}

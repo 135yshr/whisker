@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -26,7 +25,7 @@ func strictErrs(t *testing.T, src string, strict bool, gp types.GoPackages) stri
 	if len(perrs) > 0 {
 		t.Fatalf("parse: %v\n%s", perrs, src)
 	}
-	_, errs := checker.NewWithDialect(dialect.Whisker, opts...).Check(prog)
+	_, errs := checker.New(opts...).Check(prog)
 	var b strings.Builder
 	for _, e := range errs {
 		b.WriteString(e.Error() + "\n")

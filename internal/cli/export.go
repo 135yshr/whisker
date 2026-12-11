@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/leanexport"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 // exportFormats are the formats `export` can write.
@@ -53,7 +55,7 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if file == "" {
-		fmt.Fprintln(stderr, say("Hiss! Please specify a .nyan file, nya~"))
+		fmt.Fprintln(stderr, say("Hiss! Please specify a .wsk file, nya~"))
 		return 1
 	}
 
@@ -62,15 +64,14 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 		cannotRead(stderr, file, err)
 		return 1
 	}
-	checkSource(file)
-	prog, perrs := parseFile(string(source), file)
+	prog, perrs := whisker.Parse(string(source), file)
 	if len(perrs) > 0 {
 		for _, e := range perrs {
 			fmt.Fprintln(stderr, e)
 		}
 		return 1
 	}
-	info, terrs := checker.NewWithDialect(d).Check(prog)
+	info, terrs := checker.New().Check(prog)
 	if len(terrs) > 0 {
 		for _, e := range terrs {
 			fmt.Fprintln(stderr, e)
@@ -80,8 +81,8 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 
 	res := leanexport.Export(prog, info, leanexport.Options{
 		Theorems: true,
-		Language: strings.ToUpper(d.Name[:1]) + d.Name[1:],
-		Tool:     d.Name,
+		Language: strings.ToUpper(dialect.Whisker.Name[:1]) + dialect.Whisker.Name[1:],
+		Tool:     dialect.Whisker.Name,
 	})
 	for _, s := range res.Skipped {
 		fmt.Fprintf(stderr, "skipped: %s (%s)\n", s.Func, s.Reason)

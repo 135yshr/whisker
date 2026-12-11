@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/gopkg"
 )
 
@@ -47,7 +46,6 @@ func generateWhiskerWith(t *testing.T, src string, source gopkg.Source) (string,
 	t.Helper()
 	prog := parseWhisker(t, src)
 	g := codegen.New()
-	g.SetDialect(dialect.Whisker)
 	g.SetGoPackages(source)
 	return g.Generate(prog)
 }
@@ -195,7 +193,6 @@ r := t.format("x")
 // with an undefined go_time).
 func TestFuzzHelpersImportTheGoPackagesTheBodiesUse(t *testing.T) {
 	g := codegen.New()
-	g.SetDialect(dialect.Whisker)
 	helpers, _, _, err := g.GenerateFuzz(parseWhisker(t, "import go \"time\"\n\nfn fuzzA(x Int) {\n  assertEq(time.RFC3339, x)\n}\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +207,6 @@ func TestTestAndFuzzGeneratorsResolveMembersToo(t *testing.T) {
 	const src = "import go \"time\"\n\nfn helper() {\n  time.rfc3339\n}\ntestA := test(\"a\", fn() {\n  time.rfc3339\n})\nfn fuzzA(x Int) {\n  time.rfc3339\n}\n"
 	t.Run("GenerateTest", func(t *testing.T) {
 		g := codegen.NewTest()
-		g.SetDialect(dialect.Whisker)
 		g.SetGoPackages(newFakeGoSource())
 		out, err := g.GenerateTest(parseWhisker(t, src))
 		if err != nil {
@@ -222,7 +218,6 @@ func TestTestAndFuzzGeneratorsResolveMembersToo(t *testing.T) {
 	})
 	t.Run("GenerateFuzz", func(t *testing.T) {
 		g := codegen.New()
-		g.SetDialect(dialect.Whisker)
 		g.SetGoPackages(newFakeGoSource())
 		helpers, tests, _, err := g.GenerateFuzz(parseWhisker(t, src))
 		if err != nil {
@@ -235,13 +230,11 @@ func TestTestAndFuzzGeneratorsResolveMembersToo(t *testing.T) {
 	t.Run("a bad member is refused by each", func(t *testing.T) {
 		bad := "import go \"time\"\n\nfn fuzzA(x Int) {\n  time.nope\n}\n"
 		g := codegen.New()
-		g.SetDialect(dialect.Whisker)
 		g.SetGoPackages(newFakeGoSource())
 		if _, _, _, err := g.GenerateFuzz(parseWhisker(t, bad)); err == nil {
 			t.Error("GenerateFuzz accepted time.nope")
 		}
 		gt := codegen.NewTest()
-		gt.SetDialect(dialect.Whisker)
 		gt.SetGoPackages(newFakeGoSource())
 		if _, err := gt.GenerateTest(parseWhisker(t, bad)); err == nil {
 			t.Error("GenerateTest accepted time.nope")

@@ -6,7 +6,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // generateFuzz runs the fuzz generator the way the compiler does, with the
@@ -15,7 +14,6 @@ func generateFuzz(t *testing.T, input string) (helpers, tests string) {
 	t.Helper()
 	prog, ti := check(t, input, "test.wsk", checker.WithTestFile())
 	g := codegen.New()
-	g.SetDialect(dialect.Whisker)
 	g.SetTypeInfo(ti)
 	helpers, tests, _, err := g.GenerateFuzz(prog)
 	if err != nil {
@@ -107,7 +105,6 @@ func TestAFuzzTargetWithoutParametersIsRefused(t *testing.T) {
 }
 `)
 	g := codegen.New()
-	g.SetDialect(dialect.Whisker)
 	_, _, _, err := g.GenerateFuzz(prog)
 	if err == nil {
 		t.Fatal("expected a fuzz target with no parameters to be refused")

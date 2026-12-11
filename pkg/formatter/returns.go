@@ -2,6 +2,7 @@ package formatter
 
 import (
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
 )
 
@@ -354,7 +355,7 @@ func (u *unreturn) block(stmts []ast.Stmt, end int, md mode) (edits, bool) {
 			return e, false
 		}
 		e.add(re)
-		elseWord, ok := u.m.d.Spelling(token.ELSE)
+		elseWord, ok := dialect.Whisker.Spelling(token.ELSE)
 		if !ok {
 			return e, false
 		}

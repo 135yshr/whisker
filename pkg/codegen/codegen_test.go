@@ -7,7 +7,6 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -22,7 +21,7 @@ func check(t *testing.T, input, filename string, opts ...checker.Option) (*ast.P
 		}
 		t.FailNow()
 	}
-	ti, checkErrs := checker.NewWithDialect(dialect.Whisker, opts...).Check(prog)
+	ti, checkErrs := checker.New(opts...).Check(prog)
 	if len(checkErrs) > 0 {
 		for _, e := range checkErrs {
 			t.Errorf("checker error: %s", e)
@@ -135,7 +134,6 @@ func generateTest(t *testing.T, input string) string {
 	t.Helper()
 	prog, ti := check(t, input, "calc_test.wsk", checker.WithTestFile())
 	g := codegen.NewTest()
-	g.SetDialect(dialect.Whisker)
 	g.SetTypeInfo(ti)
 	code, err := g.GenerateTest(prog)
 	if err != nil {
@@ -229,7 +227,6 @@ func generateTestWithCoverage(t *testing.T, input, filename string) string {
 	t.Helper()
 	prog, ti := check(t, input, filename, checker.WithTestFile())
 	g := codegen.NewTest()
-	g.SetDialect(dialect.Whisker)
 	g.SetTypeInfo(ti)
 	g.EnableCoverage(filename)
 	code, err := g.GenerateTest(prog)
@@ -358,7 +355,6 @@ func generateTyped(t *testing.T, input string) string {
 	t.Helper()
 	prog, ti := check(t, input, "test.wsk")
 	g := codegen.New()
-	g.SetDialect(dialect.Whisker)
 	g.SetTypeInfo(ti)
 	code, err := g.Generate(prog)
 	if err != nil {

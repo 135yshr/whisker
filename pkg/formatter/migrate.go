@@ -2,24 +2,15 @@ package formatter
 
 import (
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
-// parseSource reads a source in a dialect, and is nil when it does not parse.
-func parseSource(d *dialect.Dialect, source, filename string) *ast.Program {
-	var prog *ast.Program
-	var errs []*parser.ParseError
-	// The dialect is the one that still reads a return, so that an old source
-	// parses; the compiler's own dialect refuses it.
-	if d.ShortBinding {
-		prog, errs = whisker.ParseIn(d, source, filename)
-	} else {
-		prog, errs = parser.New(lexer.NewWithDialect(source, filename, d).Tokens()).Parse()
-	}
+// parseSource reads a Whisker source, and is nil when it does not parse.
+func parseSource(source, filename string) *ast.Program {
+	// The tables are the ones that still read a return, so that an old source
+	// parses; the compiler's own refuse it.
+	prog, errs := whisker.ParseIn(readsReturn, source, filename)
 	if len(errs) > 0 {
 		return nil
 	}
@@ -29,18 +20,17 @@ func parseSource(d *dialect.Dialect, source, filename string) *ast.Program {
 // migrateStyle rewrites what the language has moved off but still reads: the
 // `return` that can go (see dropReturns), and Whisker's reduce, now fold. A
 // source that does not parse is left whole.
-func migrateStyle(d *dialect.Dialect, source, filename string, toks []token.Token) []token.Token {
-	prog := parseSource(d, source, filename)
+func migrateStyle(source, filename string, toks []token.Token) []token.Token {
+	prog := parseSource(source, filename)
 	if prog == nil {
 		return toks
 	}
-	m := &migration{d: d, toks: toks, at: map[token.Position]int{}, funcs: map[string]funcInfo{}}
+	m := &migration{toks: toks, at: map[token.Position]int{}, funcs: map[string]funcInfo{}}
 	for i, t := range toks {
 		m.at[pos(t.Pos)] = i
 	}
 	m.survey(prog)
 	renameReduce(m)
-	renameCatBuiltins(m)
 	dropReturns(m, prog)
 	return m.apply()
 }
@@ -58,7 +48,6 @@ type funcInfo struct {
 
 // migration is the rewrite of one source.
 type migration struct {
-	d    *dialect.Dialect
 	toks []token.Token
 	at   map[token.Position]int
 

@@ -6,7 +6,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 func TestSelfTailCallBecomesALoop(t *testing.T) {
@@ -68,9 +67,8 @@ func TestTypedBodyThatCanRunOffItsEndStaysAnError(t *testing.T) {
     done := 0
   }
 }`)
-	ti, _ := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, _ := checker.New().Check(prog)
 	g := codegen.New()
-	g.SetDialect(dialect.Whisker)
 	g.SetTypeInfo(ti)
 	code, err := g.Generate(prog)
 	if err != nil {

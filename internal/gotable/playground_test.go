@@ -10,7 +10,6 @@ import (
 	"github.com/135yshr/whisker/internal/gotable"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/interpreter"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -24,14 +23,13 @@ func run(t *testing.T, source string) (string, error) {
 	if len(perrs) > 0 {
 		t.Fatalf("parse errors: %v", perrs)
 	}
-	ti, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, errs := checker.New().Check(prog)
 	if len(errs) > 0 {
 		t.Fatalf("checker errors: %v", errs)
 	}
 	var buf bytes.Buffer
 	in := interpreter.New(&buf)
 	in.SetTypeInfo(ti)
-	in.SetDialect(dialect.Whisker)
 	in.SetGoPackages(gotable.Packages)
 	err := in.RunSafe(prog)
 	return buf.String(), err

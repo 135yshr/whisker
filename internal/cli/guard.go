@@ -14,6 +14,7 @@ import (
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/verify"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 func runGuardCommand(args []string) {
@@ -85,7 +86,7 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 		seen := map[string]bool{}
 		for _, name := range strings.Split(changed+fresh, "\n") {
 			name = strings.TrimSpace(name)
-			if name == "" || seen[name] || !strings.HasSuffix(name, d.Ext) {
+			if name == "" || seen[name] || !strings.HasSuffix(name, dialect.Whisker.Ext) {
 				continue
 			}
 			seen[name] = true
@@ -99,11 +100,10 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if len(files) == 0 {
-			fmt.Fprintln(stderr, say("Hiss! No .nyan files found, nya~"))
+			fmt.Fprintln(stderr, say("Hiss! No .wsk files found, nya~"))
 			return 1
 		}
 		for _, f := range files {
-			checkSource(f)
 			dir := filepath.Dir(f)
 			if _, err := gitOutput(dir, "rev-parse", "--verify", "--quiet", since+"^{commit}"); err != nil {
 				sayf(stderr, "Hiss! %s is not a revision of the repository of %s, nya~\n", since, f)
@@ -127,7 +127,7 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 			cannotRead(stderr, t.name, err)
 			return 1
 		}
-		oldProg, perrs := parseFile(oldSrc, t.name)
+		oldProg, perrs := whisker.Parse(oldSrc, t.name)
 		if len(perrs) > 0 {
 			sayf(stderr, "Hiss! %s at %s does not parse, nya~\n", t.name, since)
 			for _, e := range perrs {
@@ -136,7 +136,7 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 			status = 1
 			continue
 		}
-		newProg, perrs := parseFile(newSrc, t.name)
+		newProg, perrs := whisker.Parse(newSrc, t.name)
 		if len(perrs) > 0 {
 			for _, e := range perrs {
 				fmt.Fprintln(stderr, e)
@@ -144,7 +144,7 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 			status = 1
 			continue
 		}
-		lines, notes := guardCompareWith(d, t.name, oldProg, newProg, solverProver(oldProg, newProg))
+		lines, notes := guardCompareWith(t.name, oldProg, newProg, solverProver(oldProg, newProg))
 		for _, line := range lines {
 			fmt.Fprintln(stdout, line)
 			status = 1
@@ -191,8 +191,8 @@ func gitFileAt(dir, rev, spec string) (string, error) {
 // one's declarations; file is the name shown in front of each line. A contract
 // clause is compared as source text, so a rewritten clause counts as loosened:
 // whether it is weaker cannot be told, and the check fails closed.
-func guardCompare(dl *dialect.Dialect, file string, oldProg, newProg *ast.Program) []string {
-	lines, _ := guardCompareWith(dl, file, oldProg, newProg, nil)
+func guardCompare(file string, oldProg, newProg *ast.Program) []string {
+	lines, _ := guardCompareWith(file, oldProg, newProg, nil)
 	return lines
 }
 
@@ -208,11 +208,11 @@ func solverProver(oldProg, newProg *ast.Program) tightenProver {
 	if err != nil {
 		return nil
 	}
-	oldInfo, errs := checker.NewWithDialect(d).Check(oldProg)
+	oldInfo, errs := checker.New().Check(oldProg)
 	if len(errs) > 0 {
 		return nil
 	}
-	newInfo, errs := checker.NewWithDialect(d).Check(newProg)
+	newInfo, errs := checker.New().Check(newProg)
 	if len(errs) > 0 {
 		return nil
 	}
@@ -220,7 +220,7 @@ func solverProver(oldProg, newProg *ast.Program) tightenProver {
 		if strings.Contains(name, ".") {
 			return false // a nested function is not translated alone
 		}
-		return verify.Tightens(oldProg, oldInfo, oldFn, newProg, newInfo, newFn, z3, verify.DefaultTimeout, verify.WithDialect(d))
+		return verify.Tightens(oldProg, oldInfo, oldFn, newProg, newInfo, newFn, z3, verify.DefaultTimeout)
 	}
 }
 
@@ -228,11 +228,11 @@ func solverProver(oldProg, newProg *ast.Program) tightenProver {
 // function whose clauses changed: when its new contract is proved no looser,
 // the changed clauses are not reported as lines but as notes, which are
 // information and not something to review.
-func guardCompareWith(dl *dialect.Dialect, file string, oldProg, newProg *ast.Program, prove tightenProver) (out, notes []string) {
-	req, ens, eff := dl.Term("beg"), dl.Term("vow"), dl.Term("pounce")
+func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenProver) (out, notes []string) {
+	req, ens, eff := dialect.Whisker.Term("beg"), dialect.Whisker.Term("vow"), dialect.Whisker.Term("pounce")
 	oldFns, order := guardFuncs(oldProg)
 	newFns, newOrder := guardFuncs(newProg)
-	renames := guardRenames(dl, oldFns, order, newFns, newOrder, prove)
+	renames := guardRenames(oldFns, order, newFns, newOrder, prove)
 	for _, name := range order {
 		of := oldFns[name]
 		nf, ok := newFns[name]
@@ -249,8 +249,8 @@ func guardCompareWith(dl *dialect.Dialect, file string, oldProg, newProg *ast.Pr
 			}
 			continue
 		}
-		lostReq := lostClauses(dl, of.Requires, nf.Requires)
-		lostEns := lostClauses(dl, of.Ensures, nf.Ensures)
+		lostReq := lostClauses(of.Requires, nf.Requires)
+		lostEns := lostClauses(of.Ensures, nf.Ensures)
 		if len(lostReq)+len(lostEns) > 0 && prove != nil && prove(name, of, nf) {
 			notes = append(notes, fmt.Sprintf("%s: %s: contract tightened: the new %s and %s were proved to ask no more and promise no less",
 				file, name, req, ens))
@@ -281,14 +281,14 @@ func guardCompareWith(dl *dialect.Dialect, file string, oldProg, newProg *ast.Pr
 
 // lostClauses answers each old clause, as source text, that the new clauses do
 // not have (counting repeats).
-func lostClauses(dl *dialect.Dialect, old, now []ast.Expr) []string {
+func lostClauses(old, now []ast.Expr) []string {
 	left := map[string]int{}
 	for _, e := range now {
-		left[ast.ExprStringIn(e, dl)]++
+		left[ast.ExprStringSpelled(e)]++
 	}
 	var lost []string
 	for _, e := range old {
-		s := ast.ExprStringIn(e, dl)
+		s := ast.ExprStringSpelled(e)
 		if left[s] > 0 {
 			left[s]--
 			continue
@@ -348,7 +348,7 @@ type guardRename struct {
 // or, when none does, exactly one new function has the same signature, which is
 // then reported as loosened. A new function claimed by more than one old
 // function is not a rename of either.
-func guardRenames(dl *dialect.Dialect, oldFns map[string]*ast.FuncStmt, order []string, newFns map[string]*ast.FuncStmt, newOrder []string, prove tightenProver) map[string]guardRename {
+func guardRenames(oldFns map[string]*ast.FuncStmt, order []string, newFns map[string]*ast.FuncStmt, newOrder []string, prove tightenProver) map[string]guardRename {
 	found := map[string]guardRename{}
 	claims := map[string]int{}
 	for _, name := range order {
@@ -363,7 +363,7 @@ func guardRenames(dl *dialect.Dialect, oldFns map[string]*ast.FuncStmt, order []
 				continue
 			}
 			same = append(same, cand)
-			if sameClauses(dl, of, nf) || (prove != nil && prove(name, of, nf)) {
+			if sameClauses(of, nf) || (prove != nil && prove(name, of, nf)) {
 				kept = append(kept, cand)
 			}
 		}
@@ -386,9 +386,9 @@ func guardRenames(dl *dialect.Dialect, oldFns map[string]*ast.FuncStmt, order []
 
 // sameClauses reports whether both functions have the same clauses as source
 // text (in any order).
-func sameClauses(dl *dialect.Dialect, a, b *ast.FuncStmt) bool {
+func sameClauses(a, b *ast.FuncStmt) bool {
 	return len(a.Requires) == len(b.Requires) && len(a.Ensures) == len(b.Ensures) &&
-		len(lostClauses(dl, a.Requires, b.Requires)) == 0 && len(lostClauses(dl, a.Ensures, b.Ensures)) == 0
+		len(lostClauses(a.Requires, b.Requires)) == 0 && len(lostClauses(a.Ensures, b.Ensures)) == 0
 }
 
 // sameSignature reports whether two functions have the same type parameters,

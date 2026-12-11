@@ -13,8 +13,6 @@ import (
 type Config struct {
 	IndentWidth   int
 	MaxBlankLines int
-	// Dialect is the dialect whose comments are written back out; nil is meow.
-	Dialect *dialect.Dialect
 }
 
 // DefaultConfig returns sensible defaults.
@@ -25,27 +23,23 @@ func DefaultConfig() Config {
 	}
 }
 
-// FormatSource formats Meow source code.
+// readsReturn is Whisker's table with the retired return statement readable.
+// The formatter alone reads it, to migrate an old source; every other reader
+// refuses it.
+var readsReturn = dialect.Whisker.WithReturn()
+
+// FormatSource formats Whisker source code.
 func FormatSource(source, filename string) string {
-	return FormatSourceIn(dialect.Meow, source, filename)
+	return formatSource(source, filename, true)
 }
 
-// FormatSourceIn formats source code of the given dialect, in that dialect's
-// own syntax.
-func FormatSourceIn(d *dialect.Dialect, source, filename string) string {
-	return formatSource(d, source, filename, true)
-}
-
-// formatSource is FormatSourceIn; style says whether the rewrites of
-// deprecated style, such as dropping a `return`, are made.
-func formatSource(d *dialect.Dialect, source, filename string, style bool) string {
-	// The formatter alone reads the retired return statement, to migrate it.
-	d = d.WithReturn()
+// formatSource is FormatSource; style says whether the rewrites of deprecated
+// style, such as dropping a `return`, are made.
+func formatSource(source, filename string, style bool) string {
 	cfg := DefaultConfig()
-	cfg.Dialect = d
 	lex := func(src string) []token.Token {
 		var toks []token.Token
-		for tok := range lexer.NewWithDialect(src, filename, d).Tokens() {
+		for tok := range lexer.NewWithDialect(src, filename, readsReturn).Tokens() {
 			toks = append(toks, tok)
 			if tok.Type == token.EOF {
 				break
@@ -56,22 +50,22 @@ func formatSource(d *dialect.Dialect, source, filename string, style bool) strin
 	toks := lex(source)
 	// A marker that no longer means anything is a parse error, so it goes
 	// before anything reads the tree.
-	if dropped, ok := dropRetiredMarkers(d, toks); ok {
+	if dropped, ok := dropRetiredMarkers(toks); ok {
 		source = Format(slices.Values(dropped), cfg)
 		toks = lex(source)
 	}
-	formatted := Format(slices.Values(migrateNames(d, migrateSums(d, toks))), cfg)
+	formatted := Format(slices.Values(migrateNames(toks)), cfg)
 	if !style {
 		return formatted
 	}
 	// The rest reads the tree of what the first steps wrote.
 	toks = lex(formatted)
-	styled := migrateStyle(d, formatted, filename, toks)
+	styled := migrateStyle(formatted, filename, toks)
 	if same(styled, toks) {
 		return formatted
 	}
 	out := Format(slices.Values(styled), cfg)
-	if parseSource(d, out, filename) == nil {
+	if parseSource(out, filename) == nil {
 		// A rewrite that the parser cannot read is a rewrite that is wrong.
 		return formatted
 	}
@@ -98,11 +92,6 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 	if cfg.MaxBlankLines < 0 {
 		cfg.MaxBlankLines = 0
 	}
-	d := cfg.Dialect
-	if d == nil {
-		d = dialect.Meow
-	}
-
 	// Collect all tokens first
 	var toks []token.Token
 	for tok := range tokens {
@@ -112,9 +101,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 		}
 	}
 
-	if d.ShortBinding {
-		toks = rewriteBindings(toks)
-	}
+	toks = rewriteBindings(toks)
 
 	var buf strings.Builder
 	indent := 0
@@ -194,9 +181,9 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 			if tok.BlockComment {
 				// The lexer strips block-comment delimiters (-~ ... ~-) and stores
 				// only the inner content in tok.Literal, so we re-wrap here.
-				buf.WriteString(d.BlockOpen)
+				buf.WriteString(dialect.Whisker.BlockOpen)
 				buf.WriteString(tok.Literal)
-				buf.WriteString(d.BlockClose)
+				buf.WriteString(dialect.Whisker.BlockClose)
 			} else {
 				buf.WriteString(tok.Literal)
 			}
@@ -354,7 +341,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 		if prevForUnary == token.COMMENT {
 			prevForUnary = previousNonTriviaType(toks, i-1)
 		}
-		if tok.Type == token.MINUS && (prevClause || (!isExpressionEnd(prevForUnary) && !followsMemberName(toks, i))) {
+		if tok.Type == token.MINUS && (prevClause || !isExpressionEnd(prevForUnary)) {
 			afterUnaryMinus = true
 		} else {
 			afterUnaryMinus = false
@@ -442,36 +429,6 @@ func previousNonTriviaType(toks []token.Token, idx int) token.TokenType {
 		}
 	}
 	return token.EOF
-}
-
-// followsMemberName reports whether the token before toks[idx] is a type
-// keyword written straight after a dot. There it is a member's name (a Go
-// value's `int`, `uint`, ...), so what follows it is a binary operator; a
-// type keyword anywhere else is a type, and a `-` after it stays unary.
-func followsMemberName(toks []token.Token, idx int) bool {
-	prev := previousNonTriviaIndex(toks, idx-1)
-	if prev < 0 || !isTypeKeyword(toks[prev].Type) {
-		return false
-	}
-	dot := previousNonTriviaIndex(toks, prev-1)
-	return dot >= 0 && toks[dot].Type == token.DOT
-}
-
-func isTypeKeyword(t token.TokenType) bool {
-	switch t {
-	case token.TYPE_INT, token.TYPE_UINT, token.TYPE_FLOAT, token.TYPE_STRING, token.TYPE_BOOL:
-		return true
-	}
-	return false
-}
-
-func previousNonTriviaIndex(toks []token.Token, idx int) int {
-	for i := idx; i >= 0; i-- {
-		if toks[i].Type != token.NEWLINE && toks[i].Type != token.COMMENT {
-			return i
-		}
-	}
-	return -1
 }
 
 func isExpressionEnd(t token.TokenType) bool {
@@ -609,8 +566,7 @@ func needsSpaceBefore(toks []token.Token, idx int, prev token.TokenType) bool {
 	// After litter or basket it opens the type argument, `litter[int]`, which
 	// is as tight as the one after a name.
 	if cur == token.LBRACKET {
-		return !isExpressionEnd(prev) && prev != token.TYPE_LIST && prev != token.TYPE_MAP &&
-			prev != token.TYPE_OPTION && prev != token.TYPE_RESULT
+		return !isExpressionEnd(prev)
 	}
 	// NOT operator: no space after
 	if prev == token.NOT {

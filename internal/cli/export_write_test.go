@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // failingWriter refuses every write, as a full disk or a closed pipe does.
@@ -17,9 +15,6 @@ type failingWriter struct{}
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
 
 func TestExportFailsWhenTheOutputCannotBeWritten(t *testing.T) {
-	prev := d
-	d = dialect.Whisker
-	defer func() { d = prev }()
 	path := filepath.Join(t.TempDir(), "f.wsk")
 	if err := os.WriteFile(path, []byte(absWhisker), 0o644); err != nil {
 		t.Fatal(err)

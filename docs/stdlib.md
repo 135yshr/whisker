@@ -493,7 +493,7 @@ the call is checked when the program runs.
 
 ### Files, HTTP and JSON
 
-Files, HTTP and JSON are Go's, here and in meow: `os`, `net/http` and
+Files, HTTP and JSON are Go's: `os`, `net/http` and
 `encoding/json`, called in `effect` code. A `String` goes where Go wants a
 `[]byte`, as its bytes, and a `[]byte` that Go hands back is the `String` it
 spells.

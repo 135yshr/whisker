@@ -4,7 +4,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
 	"github.com/135yshr/whisker/pkg/token"
 )
@@ -19,14 +18,14 @@ func TestColonEqualsIsOneToken(t *testing.T) {
 		"x uint8 := 25": {token.IDENT, token.IDENT, token.DEFINE, token.INT, token.EOF},
 	} {
 		var got []token.TokenType
-		for _, tok := range collect(lexer.NewWithDialect(src, "t.wsk", dialect.Whisker)) {
+		for _, tok := range collect(lexer.New(src, "t.wsk")) {
 			got = append(got, tok.Type)
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%q lexes to %v, want %v", src, got, want)
 		}
 	}
-	if tok := collect(lexer.NewWithDialect("x := 1", "t.wsk", dialect.Whisker))[1]; tok.Literal != ":=" {
+	if tok := collect(lexer.New("x := 1", "t.wsk"))[1]; tok.Literal != ":=" {
 		t.Errorf("literal is %q, want :=", tok.Literal)
 	}
 }
@@ -34,20 +33,17 @@ func TestColonEqualsIsOneToken(t *testing.T) {
 // A lone | is the bar of `int | error`; || and the pipes keep their own tokens.
 func TestLoneBarIsOneToken(t *testing.T) {
 	type tc struct {
-		d    *dialect.Dialect
 		src  string
 		want []token.TokenType
 	}
 	for _, c := range []tc{
-		{dialect.Whisker, "int | error", []token.TokenType{token.IDENT, token.BAR, token.IDENT, token.EOF}},
-		{dialect.Whisker, "int|error", []token.TokenType{token.IDENT, token.BAR, token.IDENT, token.EOF}},
-		{dialect.Whisker, "a || b", []token.TokenType{token.IDENT, token.OR, token.IDENT, token.EOF}},
-		{dialect.Whisker, "a |> f", []token.TokenType{token.IDENT, token.PIPE, token.IDENT, token.EOF}},
-		{dialect.Meow, "a |=| f", []token.TokenType{token.IDENT, token.PIPE, token.IDENT, token.EOF}},
-		{dialect.Meow, "int | furball", []token.TokenType{token.TYPE_INT, token.BAR, token.TYPE_ERROR, token.EOF}},
+		{"int | error", []token.TokenType{token.IDENT, token.BAR, token.IDENT, token.EOF}},
+		{"int|error", []token.TokenType{token.IDENT, token.BAR, token.IDENT, token.EOF}},
+		{"a || b", []token.TokenType{token.IDENT, token.OR, token.IDENT, token.EOF}},
+		{"a |> f", []token.TokenType{token.IDENT, token.PIPE, token.IDENT, token.EOF}},
 	} {
 		var got []token.TokenType
-		for _, tok := range collect(lexer.NewWithDialect(c.src, "t", c.d)) {
+		for _, tok := range collect(lexer.New(c.src, "t")) {
 			got = append(got, tok.Type)
 		}
 		if !slices.Equal(got, c.want) {
@@ -56,16 +52,14 @@ func TestLoneBarIsOneToken(t *testing.T) {
 	}
 }
 
-// ? is one token, in both dialects (#254).
+// ? is one token (#254).
 func TestQuestionMarkIsOneToken(t *testing.T) {
-	for _, d := range []*dialect.Dialect{dialect.Meow, dialect.Whisker} {
-		var got []token.TokenType
-		for _, tok := range collect(lexer.NewWithDialect("f()?", "t", d)) {
-			got = append(got, tok.Type)
-		}
-		want := []token.TokenType{token.IDENT, token.LPAREN, token.RPAREN, token.QUESTION, token.EOF}
-		if !slices.Equal(got, want) {
-			t.Errorf("%s: f()? lexes to %v, want %v", d.Name, got, want)
-		}
+	var got []token.TokenType
+	for _, tok := range collect(lexer.New("f()?", "t")) {
+		got = append(got, tok.Type)
+	}
+	want := []token.TokenType{token.IDENT, token.LPAREN, token.RPAREN, token.QUESTION, token.EOF}
+	if !slices.Equal(got, want) {
+		t.Errorf("f()? lexes to %v, want %v", got, want)
 	}
 }

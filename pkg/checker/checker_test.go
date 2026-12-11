@@ -6,7 +6,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/whisker"
@@ -21,7 +20,7 @@ func check(t *testing.T, input string) (*checker.TypeInfo, []*checker.TypeError)
 		}
 		t.FailNow()
 	}
-	return checker.NewWithDialect(dialect.Whisker).Check(prog)
+	return checker.New().Check(prog)
 }
 
 func TestInferIntLiteral(t *testing.T) {

@@ -6,7 +6,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -19,7 +18,7 @@ func wskInfo(t *testing.T, src string) (typeInfo *checker.TypeInfo, messages str
 	if len(perrs) > 0 {
 		t.Fatalf("parse: %v\n%s", perrs, src)
 	}
-	info, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	info, errs := checker.New().Check(prog)
 	var b strings.Builder
 	for _, e := range errs {
 		b.WriteString(e.Error() + "\n")
@@ -92,7 +91,7 @@ fn f(n Int) Option[Int] {
 	if len(perrs) > 0 {
 		t.Fatalf("parse: %v", perrs)
 	}
-	if _, errs := checker.NewWithDialect(dialect.Whisker).Check(prog); len(errs) > 0 {
+	if _, errs := checker.New().Check(prog); len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
 	var some, unitSome int

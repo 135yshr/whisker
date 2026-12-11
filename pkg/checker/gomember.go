@@ -34,13 +34,10 @@ func selectGo(owner types.GoType, written string) (sel types.GoSelector, candida
 	return sel, nil, ok
 }
 
-// goSpelling is how a Go member's name is written in the program's dialect:
-// snake_case in meow, camelCase with an acronym lowered in Whisker.
+// goSpelling is how a Go member's name is written in the program: camelCase
+// with an acronym lowered.
 func (c *Checker) goSpelling(name string) string {
-	if c.dialect != nil && c.dialect.ShortBinding {
-		return lowerLeadingCapitals(name)
-	}
-	return snakeName(name)
+	return lowerLeadingCapitals(name)
 }
 
 // goMemberAbsent says that owner has no member of the name written, and which
@@ -141,7 +138,7 @@ func (c *Checker) checkGoMethodCall(e *ast.CallExpr, m *ast.MemberExpr, owner ty
 	if sel.Kind != types.GoMethodMember || sel.Func == nil {
 		return types.AnyType{}
 	}
-	return c.checkGoCall(e, sel.Func, ast.ExprStringIn(e.Fn, c.dialect), owner)
+	return c.checkGoCall(e, sel.Func, ast.ExprStringSpelled(e.Fn), owner)
 }
 
 // snakeName writes a Go name the way the runtime keys a record's fields:
@@ -177,7 +174,7 @@ func snakeName(name string) string {
 // of no known type. A string literal naming a field says how to write it; any
 // other index only says that a struct is not indexed.
 func (c *Checker) inferGoIndex(e *ast.IndexExpr, owner types.GoType) {
-	left := ast.ExprStringIn(e.Left, c.dialect)
+	left := ast.ExprStringSpelled(e.Left)
 	lit, isLit := e.Index.(*ast.StringLit)
 	if !isLit {
 		c.addError(e.Token.Pos, "%s is a Go struct, which is read with a dot, not with an index that is worked out at run time", owner)

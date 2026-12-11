@@ -121,7 +121,7 @@ The rest of this page is for people who change Whisker itself. This repository h
 | `editors` | editor support: syntax highlighting for Neovim (`editors/nvim`) |
 | `content`, `layouts`, `static`, `data`, `hugo.toml` | the website, built with [Hugo](https://gohugo.io/) |
 
-Whisker began as a dialect of [Meow](https://github.com/135yshr/meow) and shared its compiler. It is now maintained here on its own, so a change to Whisker no longer has to go through Meow, and the other way round. The compiler came over with its internals as they were: some packages and tests still contain the Meow dialect (`.nyan`), which the shared parts were tested through. Only Whisker is offered to users: there is no `meow` command here.
+Whisker began as a dialect of [Meow](https://github.com/135yshr/meow) and shared its compiler. It is now maintained here on its own, so a change to Whisker no longer has to go through Meow, and the other way round. Only Whisker is offered to users: there is no `meow` command here.
 
 ### Develop the compiler
 

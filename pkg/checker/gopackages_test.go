@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -21,11 +20,11 @@ func (n *noGoPackages) Member(path, written string) (types.GoMember, error) {
 
 func TestCheckerKeepsTheGoPackagesItIsGiven(t *testing.T) {
 	gp := &noGoPackages{}
-	ch := checker.NewWithDialect(dialect.Whisker, checker.WithGoPackages(gp))
+	ch := checker.New(checker.WithGoPackages(gp))
 	if ch.GoPackages() != types.GoPackages(gp) {
 		t.Errorf("GoPackages() = %v, want the one given", ch.GoPackages())
 	}
-	if checker.NewWithDialect(dialect.Whisker).GoPackages() != nil {
+	if checker.New().GoPackages() != nil {
 		t.Error("a checker given none should have none")
 	}
 }
@@ -44,7 +43,7 @@ func TestCheckerWithoutGoPackagesIsUnchangedOnGoPrograms(t *testing.T) {
 			if len(perrs) > 0 {
 				t.Fatal(perrs)
 			}
-			info, terrs := checker.NewWithDialect(dialect.Whisker, opts...).Check(prog)
+			info, terrs := checker.New(opts...).Check(prog)
 			for _, e := range terrs {
 				errs = append(errs, e.Error())
 			}
@@ -73,10 +72,10 @@ func TestGoPackagesDoNotChangeWhatIsInferred(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	plain, plainErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	plain, plainErrs := checker.New().Check(prog)
 	prog2, _ := whisker.Parse(src, "p.wsk")
 	gp := &noGoPackages{}
-	withGo, withErrs := checker.NewWithDialect(dialect.Whisker, checker.WithGoPackages(gp)).Check(prog2)
+	withGo, withErrs := checker.New(checker.WithGoPackages(gp)).Check(prog2)
 	if len(plainErrs) != len(withErrs) {
 		t.Fatalf("errors differ: %v vs %v", plainErrs, withErrs)
 	}

@@ -36,10 +36,7 @@ var oldTypes = map[string]string{
 // int(v) and float(v) are left as written: which of parseInt, truncate,
 // parseFloat and toFloat is meant depends on the type of v, and the compiler's
 // message for them says so. Strings and comments are never touched.
-func migrateNames(d *dialect.Dialect, toks []token.Token) []token.Token {
-	if !d.ShortBinding {
-		return toks
-	}
+func migrateNames(toks []token.Token) []token.Token {
 	// A type word a program binds for itself is that name, not the type.
 	bound := map[string]bool{}
 	for i, t := range toks {
@@ -134,21 +131,16 @@ func camelName(name string) string {
 // RewriteNames applies the name migration of migrateNames to source and
 // changes nothing else in it: no whitespace is reformatted and no comment
 // touched, which is what a caller that holds a source inside another text (an
-// example in a test, a code block in a document) needs. A dialect that has no
-// such migration gets its source back. For meow it is the move to the cat words
-// for the old builtin names and for Option, Result, Some, None, Ok and Err.
-func RewriteNames(d *dialect.Dialect, source, filename string) string {
-	if !d.ShortBinding {
-		return rewriteMeow(d, source, filename)
-	}
+// example in a test, a code block in a document) needs.
+func RewriteNames(source, filename string) string {
 	var toks []token.Token
-	for tok := range lexer.NewWithDialect(source, filename, d).Tokens() {
+	for tok := range lexer.NewWithDialect(source, filename, readsReturn).Tokens() {
 		toks = append(toks, tok)
 		if tok.Type == token.EOF {
 			break
 		}
 	}
-	moved := migrateNames(d, toks)
+	moved := migrateNames(toks)
 	lines := strings.Split(source, "\n")
 	// Edits go from the last token to the first, so an earlier column is still
 	// where it was read.

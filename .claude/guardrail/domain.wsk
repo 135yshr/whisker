@@ -208,7 +208,7 @@ fn findingsOf(d Diff) List[Finding] {
 
   compiler := len(filter(d.files, fn(f) { makesOutput(f.path) })) > 0
   goldens := kept
-    |> filter(fn(f) { endsWith(f.path, ".golden") && !compiler && !touched(d, stem(f.path) + ".wsk") && !touched(d, stem(f.path) + ".nyan") })
+    |> filter(fn(f) { endsWith(f.path, ".golden") && !compiler && !touched(d, stem(f.path) + ".wsk") })
     |> map(fn(f) { Finding(GoldenByHand, f.path) })
 
   required := d.goMod |> filter(requiresModule) |> map(fn(l) { Finding(DependencyAdded, "go.mod: " + trim(l)) })

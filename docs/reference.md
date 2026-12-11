@@ -115,7 +115,6 @@ suffix `u`. It is not an `Int` and is not a `Float`, and the three are never mix
 compile error too, since there is no negative `UInt`; use an `Int`. `+` `-` `*`
 `/` `%` and the comparisons work on `UInt`; a result outside the range is a
 defect, as an `Int` that overflows is, and division by zero is one as well.
-The `u` is written the same in meow.
 
 ### Conversions
 

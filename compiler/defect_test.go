@@ -11,7 +11,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/interpreter"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -49,7 +48,6 @@ func runBinary(t *testing.T, src string) defectOutcome {
 	}
 	bin := filepath.Join(dir, "prog")
 	c := whiskerCompiler()
-	c.SetDialect(dialect.Whisker)
 	if err := c.Build(path, bin); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
@@ -71,14 +69,13 @@ func runBinary(t *testing.T, src string) defectOutcome {
 func runInterp(t *testing.T, src string) defectOutcome {
 	t.Helper()
 	prog := parseFor(t, src)
-	ti, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, errs := checker.New().Check(prog)
 	if len(errs) > 0 {
 		t.Fatalf("checker errors: %v", errs)
 	}
 	var stdout bytes.Buffer
 	in := interpreter.New(&stdout)
 	in.SetTypeInfo(ti)
-	in.SetDialect(dialect.Whisker)
 	err := in.RunSafe(prog)
 	out := defectOutcome{stdout: stdout.String(), status: in.ExitCode()}
 	if err != nil {

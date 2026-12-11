@@ -2,7 +2,6 @@ package whisker
 
 import (
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/token"
 )
 
@@ -48,7 +47,7 @@ func (p *Parser) finishDestruct(start token.Token, expr ast.Expr) ast.Stmt {
 	switch {
 	case ok:
 	case isUnitOrGrouped(expr):
-		p.errorf(start.Pos, "%s", parser.TuplePatternSize)
+		p.errorf(start.Pos, "%s", TuplePatternSize)
 	default:
 		p.errorf(start.Pos, "%s", leftOfDefine)
 	}

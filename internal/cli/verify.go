@@ -12,6 +12,7 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/verify"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 func runVerifyCommand(args []string) {
@@ -89,7 +90,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if len(files) == 0 {
-		fmt.Fprintln(stderr, say("Hiss! No .nyan files found, nya~"))
+		fmt.Fprintln(stderr, say("Hiss! No .wsk files found, nya~"))
 		return 1
 	}
 
@@ -102,8 +103,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			cannotRead(stderr, f, err)
 			return 1
 		}
-		checkSource(f)
-		prog, perrs := parseFile(string(source), f)
+		prog, perrs := whisker.Parse(string(source), f)
 		if len(perrs) > 0 {
 			for _, e := range perrs {
 				fmt.Fprintln(stderr, e)
@@ -115,7 +115,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		if strict {
 			opts = append(opts, checker.WithStrict())
 		}
-		info, terrs := checker.NewWithDialect(d, opts...).Check(prog)
+		info, terrs := checker.New(opts...).Check(prog)
 		if len(terrs) > 0 {
 			for _, e := range terrs {
 				fmt.Fprintln(stderr, e)
@@ -269,7 +269,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		defer func() { visiting[fn.Name] = false }()
 		o := &outcome{}
 		done[fn.Name] = o
-		v, err := verify.Translate(prog, info, fn, verify.WithDialect(d))
+		v, err := verify.Translate(prog, info, fn)
 		var unsupported *verify.Unsupported
 		switch {
 		case errors.As(err, &unsupported):
@@ -332,7 +332,7 @@ func mutualGroups(prog *ast.Program, info *checker.TypeInfo, byName map[string]*
 	}
 	edges := map[string][]string{}
 	for _, name := range names {
-		v, err := verify.Translate(prog, info, byName[name], verify.WithDialect(d))
+		v, err := verify.Translate(prog, info, byName[name])
 		if err != nil {
 			continue
 		}
@@ -399,7 +399,7 @@ func mutualGroups(prog *ast.Program, info *checker.TypeInfo, byName map[string]*
 				fns = append(fns, byName[name])
 			}
 		}
-		vs, err := verify.TranslateGroup(prog, info, fns, verify.WithDialect(d))
+		vs, err := verify.TranslateGroup(prog, info, fns)
 		if err != nil {
 			continue
 		}

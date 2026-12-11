@@ -18,12 +18,7 @@ import (
 // of a value from Go, is written the same way (strings.toUpper), and codegen
 // gives it the exported name Go has for it. The first letter alone tells the
 // kind of a name: a capital is a type or a constructor.
-//
-// meow is not held to this: its names are snake_case.
 func (c *Checker) checkWhiskerNames(prog *ast.Program) {
-	if c.dialect == nil || !c.dialect.ShortBinding {
-		return
-	}
 	skip := map[*ast.MemberExpr]bool{}
 	for n := range ast.Preorder(prog) {
 		switch n := n.(type) {
@@ -96,7 +91,7 @@ func (c *Checker) checkTypeCalls() {
 // checkFuncName is checkValueName for a function, which may also be a test
 // written with a prefix the dialect retired: it is told the name that is run.
 func (c *Checker) checkFuncName(fn *ast.FuncStmt) {
-	if renamed, ok := c.dialect.RenamedPrefix(fn.Name); ok {
+	if renamed, ok := dialect.Whisker.RenamedPrefix(fn.Name); ok {
 		c.addError(fn.Token.Pos, "%s is not run as a test, and is not a name Whisker accepts: names are camelCase and a test is testXxx, so write %s", fn.Name, renamed)
 		return
 	}

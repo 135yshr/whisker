@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // playgroundDepthLimit is the limit the playground sets (cmd/playground).
@@ -18,14 +17,13 @@ const playgroundDepthLimit = 10_000
 func runWithDepthLimit(t *testing.T, source string, limit int) (string, error) {
 	t.Helper()
 	prog := parseForTest(t, source)
-	ti, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, checkErrs := checker.New().Check(prog)
 	if len(checkErrs) > 0 {
 		t.Fatalf("checker errors: %v", checkErrs)
 	}
 	var buf bytes.Buffer
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(dialect.Whisker)
 	interp.SetDepthLimit(limit)
 	interp.SetStepLimit(100_000_000)
 	err := interp.RunSafe(prog)
@@ -171,22 +169,20 @@ print(count(1000000, 0))
 // of the same interpreter must not start with their weight.
 func TestDepthStartsAtZeroEachRun(t *testing.T) {
 	prog := parseForTest(t, nestedRecursion(900, 9000))
-	ti, errs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	ti, errs := checker.New().Check(prog)
 	if len(errs) > 0 {
 		t.Fatalf("checker errors: %v", errs)
 	}
 	var buf bytes.Buffer
 	interp := New(&buf)
 	interp.SetTypeInfo(ti)
-	interp.SetDialect(dialect.Whisker)
 	interp.SetDepthLimit(playgroundDepthLimit)
 	if err := interp.RunSafe(prog); err == nil {
 		t.Fatal("the first run did not fail")
 	}
 	again := parseForTest(t, "fn f(n Int) Int { n + 1 }\nprint(f(1))\n")
-	ti2, _ := checker.NewWithDialect(dialect.Whisker).Check(again)
+	ti2, _ := checker.New().Check(again)
 	interp.SetTypeInfo(ti2)
-	interp.SetDialect(dialect.Whisker)
 	if err := interp.RunSafe(again); err != nil {
 		t.Fatalf("the second run: %v", err)
 	}

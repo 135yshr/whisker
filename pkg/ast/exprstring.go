@@ -10,8 +10,8 @@ import (
 )
 
 // ExprString writes an expression back as source, in one fixed spelling that
-// belongs to no dialect: the same condition gives the same text whether it was
-// read from meow or from Whisker. It is what a contract violation quotes, and
+// belongs to no dialect: the returned value is `result` and each builtin is
+// written under its canonical name. It is what a contract violation quotes, and
 // every backend builds that quotation from this one function, so that they
 // cannot disagree about it.
 //
@@ -30,8 +30,8 @@ type exprCtx struct {
 
 // callee writes the name of what a call or a pipe calls. A builtin is written
 // as the dialect spells it, which is not always the name the program was read
-// with: the AST holds meow's name for a builtin that is a keyword (Whisker's
-// filter is read as picky) and the written name for the rest.
+// with: the AST holds the canonical name for a builtin that is a keyword
+// (Whisker's filter is read as picky) and the written name for the rest.
 func (x *exprCtx) callee(e Expr, parent int) string {
 	if id, ok := e.(*Ident); ok && x.d != nil {
 		if canonical, isBuiltin := x.d.Builtin(id.Name); isBuiltin {
@@ -44,15 +44,12 @@ func (x *exprCtx) callee(e Expr, parent int) string {
 	return exprString(e, parent, x)
 }
 
-// ExprStringIn is ExprString in a dialect's words: the returned value is
-// written as the dialect has it (`result` in Whisker, `prey` in meow), and so is
-// each builtin called (Whisker's `filter` where meow says `picky`). A contract
-// violation quotes its clause in the program's own words. A nil dialect is meow.
-func ExprStringIn(e Expr, d *dialect.Dialect) string {
-	if d == nil {
-		d = dialect.Meow
-	}
-	return exprString(e, 0, &exprCtx{res: d.Term("prey"), d: d})
+// ExprStringSpelled is ExprString in Whisker's words: the returned value is
+// written as Whisker has it (`result`), and so is each builtin called
+// (`filter`, not its canonical name). A contract violation quotes its clause in
+// the program's own words.
+func ExprStringSpelled(e Expr) string {
+	return exprString(e, 0, &exprCtx{res: dialect.Whisker.Term("prey"), d: dialect.Whisker})
 }
 
 // ClauseNames lists the names a contract clause mentions, once each in the order

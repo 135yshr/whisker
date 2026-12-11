@@ -28,11 +28,11 @@ const (
 // seedKindOf says whether a function is a property or a fuzz target, by its
 // name in the program's dialect.
 func (c *Checker) seedKindOf(name string) seedKind {
-	d := c.dialectOrMeow()
+	p := dialect.Whisker.Prefixes
 	switch {
-	case dialect.HasPrefix(name, d.Prefixes.Fuzz):
+	case dialect.HasPrefix(name, p.Fuzz):
 		return fuzzSeeds
-	case dialect.HasPrefix(name, d.Prefixes.Prop):
+	case dialect.HasPrefix(name, p.Prop):
 		return propSeeds
 	}
 	return notSeeded

@@ -78,13 +78,9 @@ func (g *Generator) siteCall(ident *ast.Ident, args []string, goType string) str
 // it was called from, before anything it runs can move the program's position.
 const takeSite = "\t__site := meow.TakeSite()\n\t_ = __site\n"
 
-// resultWord is how the generator's dialect writes the returned value in a
-// clause: `prey` in meow, `result` in Whisker.
+// resultWord is how Whisker writes the returned value in a clause: `result`.
 func (g *Generator) resultWord() string {
-	if g.dialect == nil {
-		return dialect.Meow.Term("prey")
-	}
-	return g.dialect.Term("prey")
+	return dialect.Whisker.Term("prey")
 }
 
 // violated writes the statement that reports a clause that did not hold.
@@ -113,7 +109,7 @@ func (g *Generator) violated(fn *ast.FuncStmt, e ast.Expr, ensures bool) string 
 			fmt.Fprintf(&kv, ", %q, %s", name, g.genIdent(&ast.Ident{Name: name}))
 		}
 	}
-	return fmt.Sprintf("meow.Violated(%s, %q, %q, %s%s)", kind, fn.Name, ast.ExprStringIn(e, g.dialect), pos, kv.String())
+	return fmt.Sprintf("meow.Violated(%s, %q, %q, %s%s)", kind, fn.Name, ast.ExprStringSpelled(e), pos, kv.String())
 }
 
 // hasContract reports whether fn has any contract clause.

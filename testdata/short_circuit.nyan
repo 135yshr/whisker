@@ -1,8 +1,0 @@
-pounce meow boom() bool {
-  nya("evaluated")
-  yarn
-}
-nya(hairball && boom())
-nya(yarn || boom())
-nya(yarn && boom())
-nya(hairball || boom())

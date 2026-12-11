@@ -52,7 +52,7 @@ func (c *Checker) goFuncOf(e *ast.CallExpr) (f *types.GoFunc, name string) {
 	if !ok || member.Kind != types.GoFuncMember || member.Func == nil {
 		return nil, ""
 	}
-	return member.Func, ast.ExprStringIn(e.Fn, c.dialect)
+	return member.Func, ast.ExprStringSpelled(e.Fn)
 }
 
 // resultType is the type Result[value, String].
@@ -206,7 +206,7 @@ func (c *Checker) checkGoConversion(e *ast.CallExpr, m *ast.MemberExpr) (types.T
 	if !ok || member.Kind != types.GoTypeMember {
 		return nil, false
 	}
-	written := ast.ExprStringIn(e.Fn, c.dialect)
+	written := ast.ExprStringSpelled(e.Fn)
 	t := types.Unwrap(member.Type)
 	if member.Type == nil || types.IsAny(t) {
 		return types.AnyType{}, true
@@ -220,7 +220,7 @@ func (c *Checker) checkGoConversion(e *ast.CallExpr, m *ast.MemberExpr) (types.T
 	if m.Member != member.Name {
 		shown := make([]string, len(args))
 		for i, a := range args {
-			shown[i] = ast.ExprStringIn(a, c.dialect)
+			shown[i] = ast.ExprStringSpelled(a)
 		}
 		id, _ := m.Object.(*ast.Ident)
 		c.addError(e.Token.Pos, "%s is a Go type; write %s.%s(%s) to convert to it", written, id.Name, member.Name, strings.Join(shown, ", "))

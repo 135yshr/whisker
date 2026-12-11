@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // The checker refuses a fuzz seed that is not a literal of its parameter's
@@ -20,7 +19,6 @@ func TestAFuzzSeedTheCheckerWouldRefuseIsNeverTurnedIntoZero(t *testing.T) {
 	} {
 		prog := parseWhisker(t, src)
 		g := codegen.New()
-		g.SetDialect(dialect.Whisker)
 		_, _, _, err := g.GenerateFuzz(prog)
 		if err == nil || !strings.Contains(err.Error(), "internal error") {
 			t.Errorf("%s: got %v, want an internal error", name, err)

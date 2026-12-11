@@ -4,11 +4,10 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 func fmtWithGo(src string) string {
-	return compiler.FormatWithGoFields(src, "t.wsk", dialect.Whisker)
+	return compiler.FormatWithGoFields(src, "t.wsk")
 }
 
 // [54] A field read with an index on a Go struct is rewritten to a dot, in the
@@ -79,11 +78,11 @@ func TestFmtRewritesLongIndexChainInOneRun(t *testing.T) {
 	head := "import go \"net/http\"\nr := http.newRequest(\"GET\", \"http://h/\", None)?\n"
 	src := head + "print(r" + links + ")\n"
 	want := head + "print(r" + dots + ")\n"
-	got := compiler.RewriteGoFieldIndexes(src, "t.wsk", dialect.Whisker)
+	got := compiler.RewriteGoFieldIndexes(src, "t.wsk")
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	if again := compiler.RewriteGoFieldIndexes(got, "t.wsk", dialect.Whisker); again != got {
+	if again := compiler.RewriteGoFieldIndexes(got, "t.wsk"); again != got {
 		t.Errorf("second run changed it: %q", again)
 	}
 }
@@ -92,13 +91,13 @@ func TestFmtRewritesLongIndexChainInOneRun(t *testing.T) {
 // index on the first line is still replaced where it is, not a byte early.
 func TestFmtRewritesFirstLineOfBOMFile(t *testing.T) {
 	src := "\uFEFFimport go \"net/url\"\nu := url.parseRequestURI(\"/a\")?\nprint(u[\"path\"])\n"
-	if got, want := compiler.RewriteGoFieldIndexes(src, "t.wsk", dialect.Whisker), "\uFEFFimport go \"net/url\"\nu := url.parseRequestURI(\"/a\")?\nprint(u.path)\n"; got != want {
+	if got, want := compiler.RewriteGoFieldIndexes(src, "t.wsk"), "\uFEFFimport go \"net/url\"\nu := url.parseRequestURI(\"/a\")?\nprint(u.path)\n"; got != want {
 		t.Errorf("index on a later line: got %q, want %q", got, want)
 	}
 	// The first line holds the index, the import comes after it.
 	first := "\uFEFFfn f() { print(ast.newScope(())[\"outer\"]) }\nimport go \"go/ast\"\n"
 	want := "\uFEFFfn f() { print(ast.newScope(()).outer) }\nimport go \"go/ast\"\n"
-	if got := compiler.RewriteGoFieldIndexes(first, "t.wsk", dialect.Whisker); got != want {
+	if got := compiler.RewriteGoFieldIndexes(first, "t.wsk"); got != want {
 		t.Errorf("index on the first line: got %q, want %q", got, want)
 	}
 }
@@ -121,7 +120,7 @@ func TestFmtMigratesBeforeRewritingGoFieldIndexes(t *testing.T) {
 func TestFmtWithoutGoImportsDoesNotNeedGo(t *testing.T) {
 	t.Setenv("PATH", "")
 	src := "m := {\"a\": 1}\nprint(m[\"a\"])\n"
-	if got := compiler.RewriteGoFieldIndexes(src, "t.wsk", dialect.Whisker); got != src {
+	if got := compiler.RewriteGoFieldIndexes(src, "t.wsk"); got != src {
 		t.Errorf("got %q", got)
 	}
 }

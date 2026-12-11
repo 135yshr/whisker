@@ -61,7 +61,6 @@ import (
 
 // Verification is everything there is to ask a solver about one function.
 type Verification struct {
-	dialect *dialect.Dialect // nil is meow
 	// Func is the function's name.
 	Func string
 	// Params are its parameters, which a counterexample assigns. A tuple
@@ -303,21 +302,20 @@ func (s sort) same() string {
 }
 
 func sortOf(t types.Type) (s sort, reason string) {
-	return sortIn(nil, t)
+	return sortIn(t)
 }
 
-// sortIn is sortOf, naming a type in a reason the way the dialect writes it
-// (nil is meow).
-func sortIn(d *dialect.Dialect, t types.Type) (s sort, reason string) {
-	return sortPath(d, nil, t, nil)
+// sortIn is sortOf, naming a type in a reason the way Whisker writes it.
+func sortIn(t types.Type) (s sort, reason string) {
+	return sortPath(nil, t, nil)
 }
 
 // sortPath is sortIn, given the datatypes being read, so that a type that
 // contains itself is refused and not read for ever. With the checker's types
 // (info), a struct or a sum type is read as it is declared: a field names a
 // type declared later by what the checker held of it then, which may be empty.
-func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []string) (s sort, reason string) {
-	return newSortReader(d, info).of(t, path)
+func sortPath(info *checker.TypeInfo, t types.Type, path []string) (s sort, reason string) {
+	return newSortReader(info).of(t, path)
 }
 
 // sortReader reads the sorts of types. It builds a struct or a sum type once
@@ -326,19 +324,17 @@ func sortPath(d *dialect.Dialect, info *checker.TypeInfo, t types.Type, path []s
 // twice, and a chain of such types is read in time and memory linear in its
 // length, not exponential.
 type sortReader struct {
-	d     *dialect.Dialect
 	info  *checker.TypeInfo
 	built map[string]sort
 }
 
-func newSortReader(d *dialect.Dialect, info *checker.TypeInfo) *sortReader {
-	return &sortReader{d: d, info: info, built: map[string]sort{}}
+func newSortReader(info *checker.TypeInfo) *sortReader {
+	return &sortReader{info: info, built: map[string]sort{}}
 }
 
-// of is sortPath with the reader's dialect, checker types and the datatypes it
-// built already.
+// of is sortPath with the reader's checker types and the datatypes it built
+// already.
 func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
-	d := r.d
 	switch t := types.Unwrap(t).(type) {
 	case types.IntType:
 		return sort{bits: 64, signed: true}, ""
@@ -358,12 +354,12 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 			return sort{}, "a list whose elements are not supported: " + why
 		}
 		if hasDict(el) {
-			return sort{}, fmt.Sprintf("the type %s is not supported: a list of dicts (%s) is not something a contract can say yet", spellType(d, t), spellType(d, t.Elem))
+			return sort{}, fmt.Sprintf("the type %s is not supported: a list of dicts (%s) is not something a contract can say yet", spellType(t), spellType(t.Elem))
 		}
 		if hasFloat(el) {
 			// The solver's = on a list compares its elements as bit patterns,
 			// where a program's == on a NaN is false.
-			return sort{}, fmt.Sprintf("the type %s is not supported: a list of Floats is not something a contract can say yet", spellType(d, t))
+			return sort{}, fmt.Sprintf("the type %s is not supported: a list of Floats is not something a contract can say yet", spellType(t))
 		}
 		return sort{elem: &el}, ""
 	case types.TupleType:
@@ -371,7 +367,7 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 		for i, et := range t.Elems {
 			el, why := r.of(et, path)
 			if why != "" {
-				return sort{}, fmt.Sprintf("a tuple %s whose elements are not supported: %s", spellType(d, t), why)
+				return sort{}, fmt.Sprintf("a tuple %s whose elements are not supported: %s", spellType(t), why)
 			}
 			elems[i] = el
 		}
@@ -381,17 +377,14 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 	case types.MapType:
 		return r.dict(t, path)
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are)", spellType(d, t))
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are)", spellType(t))
 	}
 }
 
-// spellType writes t the way the dialect does (nil is meow): Whisker's
-// Dict[Int] for meow's basket[int], a declared type under its own name.
-func spellType(d *dialect.Dialect, t types.Type) string {
-	if d == nil {
-		d = dialect.Meow
-	}
-	return types.Spell(t, d.Term)
+// spellType writes t the way Whisker does: Dict[Int] for the shared basket[int],
+// a declared type under its own name.
+func spellType(t types.Type) string {
+	return types.Spell(t, dialect.Whisker.Term)
 }
 
 // val is a translated value: a term, or for a tuple its elements.
@@ -566,33 +559,23 @@ type translator struct {
 	group      map[string]bool
 	groupCalls []string
 	inBody     bool
-
-	dialect *dialect.Dialect // nil is meow; it words the reasons
 }
 
-// term is the dialect's word for what meow calls word.
+// term is Whisker's word for what meow calls word.
 func (t *translator) term(word string) string {
-	if t.dialect == nil {
-		return word
-	}
-	return t.dialect.Term(word)
+	return dialect.Whisker.Term(word)
 }
 
-// basketWord names a dict in a reason: meow's basket (dict), Whisker's Dict.
+// basketWord names a dict in a reason: Whisker's Dict.
 func (t *translator) basketWord() string {
-	if w := t.term("basket"); w != "basket" {
-		return "a " + w
-	}
-	return "a basket (dict)"
+	return "a " + t.term("basket")
 }
 
-// builtinName is the name the program's dialect writes a builtin under, given
-// the canonical name the checker left in the tree.
+// builtinName is the name Whisker writes a builtin under, given the canonical
+// name the checker left in the tree.
 func (t *translator) builtinName(name string) string {
-	if t.dialect != nil {
-		if n, ok := t.dialect.BuiltinName(name); ok {
-			return n
-		}
+	if n, ok := dialect.Whisker.BuiltinName(name); ok {
+		return n
 	}
 	return name
 }
@@ -608,12 +591,8 @@ func (t *translator) guard(term string) string {
 // Translate writes the verification conditions of fn, a function of prog that
 // the checker has accepted. It returns an *Unsupported for a function outside
 // what is translated.
-func Translate(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, opts ...Option) (*Verification, error) {
-	var o options
-	for _, opt := range opts {
-		opt(&o)
-	}
-	return translateFunc(prog, info, fn, false, o.dialect, nil, -1)
+func Translate(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (*Verification, error) {
+	return translateFunc(prog, info, fn, false, nil, -1)
 }
 
 // TranslateGroup translates the functions of a group of mutually recursive ones
@@ -626,11 +605,7 @@ func Translate(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, opts
 // rest a list pattern took an element off). The group is proved only when every
 // obligation of every member is; the caller must see to that. It returns an
 // *Unsupported when no position works for all the members.
-func TranslateGroup(prog *ast.Program, info *checker.TypeInfo, fns []*ast.FuncStmt, opts ...Option) ([]*Verification, error) {
-	var o options
-	for _, opt := range opts {
-		opt(&o)
-	}
+func TranslateGroup(prog *ast.Program, info *checker.TypeInfo, fns []*ast.FuncStmt) ([]*Verification, error) {
 	if len(fns) == 0 {
 		return nil, nil
 	}
@@ -643,7 +618,7 @@ func TranslateGroup(prog *ast.Program, info *checker.TypeInfo, fns []*ast.FuncSt
 		var out []*Verification
 		var failed error
 		for _, fn := range fns {
-			v, err := translateFunc(prog, info, fn, false, o.dialect, names, pos)
+			v, err := translateFunc(prog, info, fn, false, names, pos)
 			if err != nil {
 				failed = err
 				break
@@ -663,39 +638,27 @@ func TranslateGroup(prog *ast.Program, info *checker.TypeInfo, fns []*ast.FuncSt
 	return nil, firstErr
 }
 
-type options struct{ dialect *dialect.Dialect }
-
-// Option adjusts Translate.
-type Option func(*options)
-
-// WithDialect names the types and builtins in a reason the way the dialect of
-// the program writes them. Without it they are written in meow's names.
-func WithDialect(d *dialect.Dialect) Option {
-	return func(o *options) { o.dialect = d }
-}
-
 // translateFunc is Translate, optionally with every call of another function
 // replaced by that function's body.
-func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, d *dialect.Dialect, group map[string]bool, measure int) (*Verification, error) {
-	return translateUnfolding(prog, info, fn, expand, 0, d, group, measure)
+func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, group map[string]bool, measure int) (*Verification, error) {
+	return translateUnfolding(prog, info, fn, expand, 0, group, measure)
 }
 
 // translateUnfolding is translateFunc with a recursive callee opened inside
 // itself unfold times when callees are expanded.
-func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, d *dialect.Dialect, group map[string]bool, measure int) (*Verification, error) {
+func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, group map[string]bool, measure int) (*Verification, error) {
 	t := &translator{
 		unfold:    unfold,
 		bodies:    map[string]int{},
 		measure:   measure,
 		group:     group,
-		dialect:   d,
 		expand:    expand,
 		prog:      map[string]*ast.FuncStmt{},
 		consts:    map[string]*ast.VarStmt{},
 		constVals: map[string]*val{},
 		reading:   map[string]bool{},
 		info:      info,
-		sorts:     newSortReader(d, info),
+		sorts:     newSortReader(info),
 		fn:        fn,
 		pc:        "true",
 		assume:    -1,
@@ -724,7 +687,7 @@ func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncS
 		}
 		return nil, err
 	}
-	v.prog, v.info, v.fn, v.dialect = prog, info, fn, d
+	v.prog, v.info, v.fn = prog, info, fn
 	return v, nil
 }
 

@@ -24,10 +24,8 @@ func (c *Checker) checkTestFunc(fn *ast.FuncStmt) {
 	}
 	// The assertion is named the way the program's dialect spells it.
 	judge := "judge"
-	if c.dialect != nil {
-		if name, ok := c.dialect.BuiltinName("judge"); ok {
-			judge = name
-		}
+	if name, ok := dialect.Whisker.BuiltinName("judge"); ok {
+		judge = name
 	}
 	c.addError(fn.ReturnType.Pos(), "%s function %s returns nothing: state what it checks with %s", kind, fn.Name, judge)
 }
@@ -35,11 +33,7 @@ func (c *Checker) checkTestFunc(fn *ast.FuncStmt) {
 // testFuncKind says what kind of test function name is, in the words the
 // generator's own messages use, or false when it is not a test function.
 func (c *Checker) testFuncKind(name string) (string, bool) {
-	d := c.dialect
-	if d == nil {
-		d = dialect.Meow
-	}
-	p := d.Prefixes
+	p := dialect.Whisker.Prefixes
 	switch {
 	case dialect.HasPrefix(name, p.Prop):
 		return "property", true

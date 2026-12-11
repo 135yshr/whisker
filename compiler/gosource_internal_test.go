@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/gopkg"
 )
 
@@ -48,7 +47,6 @@ func inject(c *Compiler) *stubSource {
 // whiskerCompiler is a compiler that reads Whisker.
 func whiskerCompiler() *Compiler {
 	c := New(nil)
-	c.SetDialect(dialect.Whisker)
 	return c
 }
 

@@ -5,7 +5,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/desugar"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -17,7 +16,7 @@ func rewritten(t *testing.T, src string) *ast.Program {
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v\n%s", errs, src)
 	}
-	desugar.Program(prog, dialect.Whisker)
+	desugar.Program(prog)
 	return prog
 }
 
@@ -367,13 +366,9 @@ func TestTheRewriteIsIdempotent(t *testing.T) {
 	prog := rewritten(t, issue)
 	count := func() int { return len(matches(fn(t, prog, "f"))) }
 	n := count()
-	// A pass given no dialect, which reads the default test prefixes, leaves
-	// a rewritten program as it is too.
-	for _, d := range []*dialect.Dialect{dialect.Whisker, nil} {
-		desugar.Program(prog, d)
-		if got := count(); got != n || len(tries(prog)) != 0 {
-			t.Errorf("a second pass left %d matches of a ? (was %d) and %d ?", got, n, len(tries(prog)))
-		}
+	desugar.Program(prog)
+	if got := count(); got != n || len(tries(prog)) != 0 {
+		t.Errorf("a second pass left %d matches of a ? (was %d) and %d ?", got, n, len(tries(prog)))
 	}
 }
 
@@ -413,7 +408,7 @@ func TestATryThatMayNotRunOrStatesAFactIsNotWrapped(t *testing.T) {
 			t.Errorf("%s: parse: %v", name, errs)
 			continue
 		}
-		desugar.Program(prog, dialect.Whisker)
+		desugar.Program(prog)
 		f := fn(t, prog, "f")
 		left := len(tries(f))
 		for _, c := range append(append([]ast.Expr{}, f.Requires...), f.Ensures...) {

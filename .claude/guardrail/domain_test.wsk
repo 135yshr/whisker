@@ -40,7 +40,6 @@ examples := test("examples", fn() {
 goldens := test("goldens", fn() {
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden"]), [GoldenByHand], "a golden alone")
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\ttestdata/whisker/alias.wsk"]), [], "with its program")
-  assertEq(rulesOf(["M\ttestdata/binding.golden", "M\ttestdata/binding.nyan"]), [], "a Meow golden with its program")
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tpkg/codegen/gen.go", "M\tpkg/interpreter/eval.go"]), [], "with the compiler")
   assertEq(rulesOf(["M\ttestdata/whisker/alias.golden", "M\tpkg/codegen/gen_test.go"]), [GoldenByHand], "a test of the compiler does not make it")
   assertEq(rulesOf(["D\ttestdata/whisker/alias.golden"]), [], "a golden removed")

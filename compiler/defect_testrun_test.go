@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A defect inside a test fails that test, with the report of the broken
@@ -43,7 +41,6 @@ after := test("after", fn() {
 	}
 	bin := filepath.Join(dir, "prog.bin")
 	c := whiskerCompiler()
-	c.SetDialect(dialect.Whisker)
 	if err := c.BuildTest(path, bin); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}

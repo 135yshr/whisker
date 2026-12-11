@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -24,14 +23,7 @@ func parse(t *testing.T, input string) *ast.Program {
 func lint(t *testing.T, input string) []Diagnostic {
 	t.Helper()
 	prog := parse(t, input)
-	return NewWithDialect(dialect.Whisker).Lint(prog)
-}
-
-// lintAll runs every rule, the snake_case one among them, which NewWithDialect
-// leaves out for Whisker, whose names the checker already holds to camelCase.
-func lintAll(t *testing.T, input string) []Diagnostic {
-	t.Helper()
-	return New().Lint(parse(t, input))
+	return New().Lint(prog)
 }
 
 func findByRule(diags []Diagnostic, rule string) []Diagnostic {
@@ -42,53 +34,6 @@ func findByRule(diags []Diagnostic, rule string) []Diagnostic {
 		}
 	}
 	return result
-}
-
-// --- snake_case rule ---
-//
-// Whisker is camelCase and its linter does not run this rule, so these run the
-// rule on a parsed program directly, through lintAll.
-
-func TestSnakeCaseRule_BadVar(t *testing.T) {
-	diags := lintAll(t, `myVar := 1`)
-	found := findByRule(diags, "snake-case")
-	if len(found) == 0 {
-		t.Fatal("expected snake-case warning for myVar")
-	}
-}
-
-func TestSnakeCaseRule_GoodVar(t *testing.T) {
-	diags := lintAll(t, `my_var := 1`)
-	found := findByRule(diags, "snake-case")
-	if len(found) != 0 {
-		t.Fatalf("unexpected snake-case warning: %v", found)
-	}
-}
-
-func TestSnakeCaseRule_BadFunc(t *testing.T) {
-	diags := lintAll(t, `fn myFunc() { }`)
-	found := findByRule(diags, "snake-case")
-	if len(found) == 0 {
-		t.Fatal("expected snake-case warning for myFunc")
-	}
-}
-
-func TestSnakeCaseRule_GoodFunc(t *testing.T) {
-	diags := lintAll(t, `fn my_func() {
-  print(1)
-}`)
-	found := findByRule(diags, "snake-case")
-	if len(found) != 0 {
-		t.Fatalf("unexpected snake-case warning: %v", found)
-	}
-}
-
-func TestSnakeCaseRule_Underscore(t *testing.T) {
-	diags := lintAll(t, `_ := 1`)
-	found := findByRule(diags, "snake-case")
-	if len(found) != 0 {
-		t.Fatalf("unexpected snake-case warning for _: %v", found)
-	}
 }
 
 // --- unused-var rule ---
@@ -244,9 +189,6 @@ func TestTupleBindingsAreLinted(t *testing.T) {
 	}
 	if got := findByRule(lint(t, "fn f() Int {\n  (a, _) := (1, 2)\n  a\n}\n"), "unused-var"); len(got) != 0 {
 		t.Errorf("_ is for what is not wanted, got %v", got)
-	}
-	if got := findByRule(lintAll(t, "(oneThing, b) := (1, 2)\nprint(oneThing, b)\n"), "snake-case"); len(got) != 1 {
-		t.Errorf("want oneThing flagged, got %v", got)
 	}
 }
 

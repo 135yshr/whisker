@@ -5,7 +5,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -19,7 +18,7 @@ func TestMutualRecursionIsTranslatedAsAGroup(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	info, cerrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	info, cerrs := checker.New().Check(prog)
 	if len(cerrs) > 0 {
 		t.Fatal(cerrs)
 	}
@@ -29,7 +28,7 @@ func TestMutualRecursionIsTranslatedAsAGroup(t *testing.T) {
 			fns = append(fns, f)
 		}
 	}
-	vs, err := verify.TranslateGroup(prog, info, fns, verify.WithDialect(dialect.Whisker))
+	vs, err := verify.TranslateGroup(prog, info, fns)
 	if err != nil {
 		t.Fatal(err)
 	}

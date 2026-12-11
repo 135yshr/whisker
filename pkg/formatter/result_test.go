@@ -2,26 +2,23 @@ package formatter
 
 import (
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // A ? sits against what it follows, and the next thing keeps its space (#254).
 func TestFormatWritesQuestionAgainstItsOperand(t *testing.T) {
 	for name, tc := range map[string]struct {
-		d        *dialect.Dialect
 		in, want string
 	}{
-		"whisker spaced": {dialect.Whisker, "fn g() Result[Int, Error] {\n  n := parse(s) ?\n  return n ? * 2\n}\n", "fn g() Result[Int, Error] {\n  n := parse(s)?\n  return n? * 2\n}\n"},
-		"whisker bare":   {dialect.Whisker, "check( 5 )?\n", "check(5)?\n"},
-		"whisker minus":  {dialect.Whisker, "a := f()? - 1\n", "a := f()? - 1\n"},
+		"whisker spaced": {"fn g() Result[Int, Error] {\n  n := parse(s) ?\n  return n ? * 2\n}\n", "fn g() Result[Int, Error] {\n  n := parse(s)?\n  return n? * 2\n}\n"},
+		"whisker bare":   {"check( 5 )?\n", "check(5)?\n"},
+		"whisker minus":  {"a := f()? - 1\n", "a := f()? - 1\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := plainIn(tc.d, tc.in, "t")
+			got := plain(tc.in, "t")
 			if got != tc.want {
 				t.Errorf("formatted\n%q\nwant\n%q", got, tc.want)
 			}
-			if again := plainIn(tc.d, got, "t"); again != got {
+			if again := plain(got, "t"); again != got {
 				t.Errorf("not idempotent: %q then %q", got, again)
 			}
 		})

@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -14,13 +13,13 @@ func nestedParens(n int) string {
 
 // Expressions may be nested 1000 deep and no deeper.
 func TestParserAcceptsNestingUpToTheLimit(t *testing.T) {
-	if _, errs := whisker.Parse(nestedParens(parser.MaxNesting), "deep.wsk"); len(errs) != 0 {
-		t.Fatalf("%d levels of parentheses: %v", parser.MaxNesting, errs)
+	if _, errs := whisker.Parse(nestedParens(whisker.MaxNesting), "deep.wsk"); len(errs) != 0 {
+		t.Fatalf("%d levels of parentheses: %v", whisker.MaxNesting, errs)
 	}
 }
 
 func TestParserRefusesNestingPastTheLimit(t *testing.T) {
-	_, errs := whisker.Parse(nestedParens(parser.MaxNesting+1), "deep.wsk")
+	_, errs := whisker.Parse(nestedParens(whisker.MaxNesting+1), "deep.wsk")
 	if len(errs) != 1 {
 		t.Fatalf("got %d errors, want 1: %v", len(errs), errs)
 	}
@@ -66,12 +65,12 @@ func TestParserCountsChainsOfOperators(t *testing.T) {
 	}
 	for name, chain := range chains {
 		t.Run(name, func(t *testing.T) {
-			if _, errs := whisker.Parse(chain(parser.MaxNesting), "deep.wsk"); len(errs) != 0 {
-				t.Fatalf("%d terms: %v", parser.MaxNesting, errs)
+			if _, errs := whisker.Parse(chain(whisker.MaxNesting), "deep.wsk"); len(errs) != 0 {
+				t.Fatalf("%d terms: %v", whisker.MaxNesting, errs)
 			}
-			_, errs := whisker.Parse(chain(parser.MaxNesting+1), "deep.wsk")
+			_, errs := whisker.Parse(chain(whisker.MaxNesting+1), "deep.wsk")
 			if len(errs) != 1 || errs[0].Message != "expression nested too deeply (more than 1000 levels)" {
-				t.Fatalf("%d terms: errors = %v, want the one about nesting", parser.MaxNesting+1, errs)
+				t.Fatalf("%d terms: errors = %v, want the one about nesting", whisker.MaxNesting+1, errs)
 			}
 			if _, errs = whisker.Parse(chain(300_000), "deep.wsk"); len(errs) != 1 {
 				t.Fatalf("300000 terms: errors = %v, want one", errs)

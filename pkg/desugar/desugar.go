@@ -85,23 +85,18 @@ import (
 // by its Try mark, and end the program there themselves.
 const End = "__try_end"
 
-// Program rewrites every `?` in prog. d is the dialect the program is written
-// in, which says what a test function is called; nil is meow.
-func Program(prog *ast.Program, d *dialect.Dialect) {
+// Program rewrites every `?` in prog.
+func Program(prog *ast.Program) {
 	if prog == nil {
 		return
 	}
-	if d == nil {
-		d = dialect.Meow
-	}
-	r := &rewriter{dialect: d, memo: map[*ast.TryExpr]*ast.MatchExpr{}, done: map[ast.Node]bool{}}
+	r := &rewriter{memo: map[*ast.TryExpr]*ast.MatchExpr{}, done: map[ast.Node]bool{}}
 	for _, s := range prog.Stmts {
 		r.stmt(s)
 	}
 }
 
 type rewriter struct {
-	dialect *dialect.Dialect
 	// inFunc is true inside a function or lambda that has somewhere to return
 	// to; a test function and the top level are not.
 	inFunc bool
@@ -118,7 +113,7 @@ type rewriter struct {
 }
 
 func (r *rewriter) isTest(name string) bool {
-	p := r.dialect.Prefixes
+	p := dialect.Whisker.Prefixes
 	return dialect.HasPrefix(name, p.Test) || dialect.HasPrefix(name, p.Output)
 }
 

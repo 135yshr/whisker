@@ -2,7 +2,6 @@ package main
 
 import (
 	"github.com/135yshr/whisker/internal/cli"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // Stamped by the release build.
@@ -13,5 +12,5 @@ var (
 )
 
 func main() {
-	cli.Main(dialect.Whisker, cli.BuildInfo{Version: version, Commit: commit, Date: date})
+	cli.Main(cli.BuildInfo{Version: version, Commit: commit, Date: date})
 }

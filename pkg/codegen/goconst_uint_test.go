@@ -7,7 +7,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/gopkg"
 	"github.com/135yshr/whisker/pkg/types"
 )
@@ -36,7 +35,7 @@ func (u uintTypes) Member(path, written string) (types.GoMember, error) {
 // since uint64(ptr) would not compile.
 func TestOnlyAGoUIntConstantIsConvertedToUint64(t *testing.T) {
 	prog := parseWhisker(t, "import go u \"example.com/u\"\n\na := u.big\nb := u.ptr\nprint(a)\nprint(b)\n")
-	ti, errs := checker.NewWithDialect(dialect.Whisker, checker.WithGoPackages(uintTypes{
+	ti, errs := checker.New(checker.WithGoPackages(uintTypes{
 		"big": {Kind: types.GoConstMember, Path: "example.com/u", Name: "Big", Type: types.UIntType{}},
 		"ptr": {Kind: types.GoVarMember, Path: "example.com/u", Name: "Ptr", Type: types.UIntType{}},
 	})).Check(prog)
@@ -44,7 +43,6 @@ func TestOnlyAGoUIntConstantIsConvertedToUint64(t *testing.T) {
 		t.Fatal(errs)
 	}
 	g := codegen.New()
-	g.SetDialect(dialect.Whisker)
 	g.SetTypeInfo(ti)
 	g.SetGoPackages(uintSource{})
 	out, err := g.Generate(prog)

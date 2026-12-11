@@ -42,8 +42,6 @@ type Compiler struct {
 	// go.mod is written. An import with no pin is left for the toolchain to
 	// resolve like any other.
 	goPins map[string]string
-	// dialect is the surface language read; nil reads meow.
-	dialect *dialect.Dialect
 	// newGoSource, when set, replaces the go list reader of the build
 	// directory, so that a test can see when the directory is read from and
 	// answer without a toolchain.
@@ -92,7 +90,7 @@ func (c *Compiler) EnableCoverage(profile string) {
 	c.coverProfile = profile
 }
 
-// CompileToGo compiles a .nyan file to Go source code.
+// CompileToGo compiles a .wsk file to Go source code.
 func (c *Compiler) CompileToGo(source, filename string) (string, error) {
 	return c.compileToGo(source, filename, nil)
 }
@@ -112,8 +110,6 @@ func (c *Compiler) compileToGo(source, filename string, site *buildSite) (string
 
 	c.logger.Debug("generating Go code", "file", filename)
 	gen := codegen.New()
-	// The generator says a contract's clause in the program's own words.
-	gen.SetDialect(c.Dialect())
 	gen.SetTypeInfo(typeInfo)
 	gen.SetGoPackages(goSrc.src)
 	raw, err := gen.Generate(prog)
@@ -195,7 +191,7 @@ func (e *ReadError) Error() string { return fmt.Sprintf(e.Message(), e.Path, e.E
 
 func (e *ReadError) Unwrap() error { return e.Err }
 
-// Build compiles a .nyan file to an executable binary.
+// Build compiles a .wsk file to an executable binary.
 func (c *Compiler) Build(nyanPath, outputPath string) error {
 	source, err := os.ReadFile(nyanPath)
 	if err != nil {
@@ -221,7 +217,7 @@ func (c *Compiler) Build(nyanPath, outputPath string) error {
 	}
 
 	if outputPath == "" {
-		base := strings.TrimSuffix(filepath.Base(nyanPath), c.Dialect().Ext)
+		base := strings.TrimSuffix(filepath.Base(nyanPath), dialect.Whisker.Ext)
 		outputPath = base
 	}
 
@@ -233,7 +229,7 @@ func (c *Compiler) Build(nyanPath, outputPath string) error {
 	cmd.Stderr = &buildOut
 	err = cmd.Run()
 	if buildOut.Len() > 0 {
-		fmt.Fprint(os.Stderr, c.Dialect().Say(explainBuildErrors(buildOut.String(), goCode, string(source), filepath.Base(nyanPath))))
+		fmt.Fprint(os.Stderr, dialect.Whisker.Say(explainBuildErrors(buildOut.String(), goCode, string(source), filepath.Base(nyanPath))))
 	}
 	if err != nil {
 		return fmt.Errorf("Hiss! go build failed, nya~: %w", err)
@@ -242,9 +238,9 @@ func (c *Compiler) Build(nyanPath, outputPath string) error {
 	return nil
 }
 
-// Run compiles and runs a .nyan file, passing args on to the program.
+// Run compiles and runs a .wsk file, passing args on to the program.
 //
-// The arguments are what env.haul reads, so `meow run prog.nyan --verbose` and
+// The arguments are what env.haul reads, so `whisker run prog.wsk --verbose` and
 // running the built binary the same way agree. The program's exit status comes
 // back as an *exec.ExitError, which the caller reports as its own — a program
 // that scrams with 3 is no use if the tool that ran it answers 1.
@@ -273,12 +269,12 @@ func (c *Compiler) Run(nyanPath string, args ...string) error {
 	return cmd.Run()
 }
 
-// CompileTestToGo compiles a .nyan file to Go source in test mode.
+// CompileTestToGo compiles a .wsk file to Go source in test mode.
 func (c *Compiler) CompileTestToGo(source, filename string) (string, error) {
 	return c.compileTestFiles(nil, sourceFile{name: filename, text: source}, nil)
 }
 
-// sourceFile is one .nyan source together with the name its positions carry.
+// sourceFile is one .wsk source together with the name its positions carry.
 type sourceFile struct {
 	name string
 	text string
@@ -298,7 +294,7 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 	c.logger.Debug("extracting test outputs", "file", test.name)
 	catwalkOutputs := codegen.CatwalkOutput{}
 	for _, f := range files {
-		maps.Copy(catwalkOutputs, codegen.ExtractOutputs(c.lexer(f.text, f.name).Tokens(), c.Dialect().Prefixes.Output, c.Dialect().LineComment))
+		maps.Copy(catwalkOutputs, codegen.ExtractOutputs(c.lexer(f.text, f.name).Tokens()))
 	}
 
 	// Second pass: normal lex + parse.
@@ -333,7 +329,6 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 
 	c.logger.Debug("generating test Go code", "file", filename)
 	gen := codegen.NewTest()
-	gen.SetDialect(c.Dialect())
 	gen.SetTypeInfo(typeInfo)
 	gen.SetGoPackages(goSrc.src)
 	gen.SetContractTargets(contractTargets)
@@ -354,8 +349,8 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 	return string(formatted), nil
 }
 
-// BuildTest compiles a _test.nyan file to an executable binary.
-// If a companion source file exists (e.g. math.nyan for math_test.nyan),
+// BuildTest compiles a _test.wsk file to an executable binary.
+// If a companion source file exists (e.g. math.wsk for math_test.wsk),
 // it is automatically prepended so the test can call its functions.
 func (c *Compiler) BuildTest(nyanPath, outputPath string) error {
 	source, err := os.ReadFile(nyanPath)
@@ -364,7 +359,7 @@ func (c *Compiler) BuildTest(nyanPath, outputPath string) error {
 	}
 
 	var companion *sourceFile
-	if companionPath := companionSourcePath(nyanPath, c.Dialect().Ext); companionPath != "" {
+	if companionPath := companionSourcePath(nyanPath, dialect.Whisker.Ext); companionPath != "" {
 		companionData, readErr := os.ReadFile(companionPath)
 		if readErr == nil {
 			c.logger.Debug("including companion source", "file", companionPath)
@@ -390,7 +385,7 @@ func (c *Compiler) BuildTest(nyanPath, outputPath string) error {
 	}
 
 	if outputPath == "" {
-		base := strings.TrimSuffix(filepath.Base(nyanPath), c.Dialect().Ext)
+		base := strings.TrimSuffix(filepath.Base(nyanPath), dialect.Whisker.Ext)
 		outputPath = base
 	}
 
@@ -406,7 +401,7 @@ func (c *Compiler) BuildTest(nyanPath, outputPath string) error {
 	return nil
 }
 
-// CompileFuzzToGo compiles a .nyan file to fuzz test Go source.
+// CompileFuzzToGo compiles a .wsk file to fuzz test Go source.
 // Returns helper code and fuzz test code separately.
 func (c *Compiler) CompileFuzzToGo(source, filename string) (helpers, fuzzTests string, fuzzNames []string, err error) {
 	return c.compileFuzzToGo(source, filename, nil)
@@ -427,7 +422,6 @@ func (c *Compiler) compileFuzzToGo(source, filename string, site *buildSite) (he
 
 	c.logger.Debug("generating fuzz Go code", "file", filename)
 	gen := codegen.New()
-	gen.SetDialect(c.Dialect())
 	gen.SetTypeInfo(typeInfo)
 	gen.SetGoPackages(goSrc.src)
 	helpers, fuzzTests, fuzzNames, err = gen.GenerateFuzz(prog)
@@ -444,7 +438,7 @@ func (c *Compiler) compileFuzzToGo(source, filename string, site *buildSite) (he
 	return helpers, fuzzTests, fuzzNames, nil
 }
 
-// RunFuzz compiles a .nyan file and runs Go fuzz testing.
+// RunFuzz compiles a .wsk file and runs Go fuzz testing.
 // Each fuzz function in the file is executed individually.
 func (c *Compiler) RunFuzz(nyanPath, fuzzTime string) error {
 	source, err := os.ReadFile(nyanPath)
@@ -465,7 +459,7 @@ func (c *Compiler) RunFuzz(nyanPath, fuzzTime string) error {
 	}
 
 	if len(fuzzNames) == 0 {
-		return fmt.Errorf("Hiss! No %s functions found in %s, nya~", c.Dialect().Prefixes.Fuzz, nyanPath)
+		return fmt.Errorf("Hiss! No %s functions found in %s, nya~", dialect.Whisker.Prefixes.Fuzz, nyanPath)
 	}
 
 	if err := c.finishBuildDir(site, buildFile{"main.go", helpers}, buildFile{"main_test.go", fuzzTests}); err != nil {
@@ -509,7 +503,7 @@ type TestsFailed struct{ Err error }
 func (e *TestsFailed) Error() string { return e.Err.Error() }
 func (e *TestsFailed) Unwrap() error { return e.Err }
 
-// RunTest compiles and runs a _test.nyan file.
+// RunTest compiles and runs a _test.wsk file.
 func (c *Compiler) RunTest(nyanPath string) error {
 	tmpBin, err := os.CreateTemp("", "meow-test-run-*")
 	if err != nil {
@@ -592,17 +586,16 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 	// it saw, so it has to see the rewritten tree.
 	mutants := mutation.Enumerate(prog)
 	if len(mutants) == 0 {
-		fmt.Println(c.Dialect().Say("No mutations found, nya~"))
+		fmt.Println(dialect.Whisker.Say("No mutations found, nya~"))
 		return nil
 	}
-	fmt.Println(c.Dialect().Say(fmt.Sprintf("Found %d mutations, nya~", len(mutants))))
+	fmt.Println(dialect.Whisker.Say(fmt.Sprintf("Found %d mutations, nya~", len(mutants))))
 
 	// Build schema using source-only mutants to avoid mutating test code
 	schema := mutation.BuildSchema(combinedProg, mutants)
 
 	// Generate mutated test binary
 	gen := codegen.NewTest()
-	gen.SetDialect(c.Dialect())
 	gen.SetTypeInfo(typeInfo)
 	gen.SetGoPackages(goSrc.src)
 	gen.SetMutations(schema)
@@ -748,7 +741,7 @@ var semverLike = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.\-]+)?(\+[0-9A-
 // modRoot is the meow source tree to link against, or "" when the compiler is
 // running outside it. With a source tree we point at it with a `replace` so the
 // working copy of runtime/* is used; without one we pin the published module by
-// version, which is what lets a .nyan file anywhere on disk compile.
+// version, which is what lets a .wsk file anywhere on disk compile.
 func buildModContent(goVersion, modRoot string) (string, error) {
 	if strings.ContainsAny(modRoot, "\n\r") {
 		return "", fmt.Errorf("hiss! module root path contains invalid characters, nya~")
@@ -772,7 +765,7 @@ func buildModContent(goVersion, modRoot string) (string, error) {
 }
 
 // companionSourcePath returns the inferred source file path for a test file.
-// e.g. "testdata/math_test.nyan" → "testdata/math.nyan", for the extension
+// e.g. "testdata/math_test.wsk" → "testdata/math.wsk", for the extension
 // of the compiler's dialect.
 func companionSourcePath(testPath, ext string) string {
 	dir := filepath.Dir(testPath)
@@ -935,12 +928,12 @@ func writeShape(b *strings.Builder, v reflect.Value) {
 // of the generated code, so a Whisker program and its meow equivalent still
 // transpile to the same Go, and `whisker transpile` shows only the program.
 func (c *Compiler) writeDialectWords(dir string) error {
-	words := c.Dialect().RuntimeWords()
+	words := dialect.Whisker.RuntimeWords()
 	if len(words) == 0 {
 		return nil
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "// Code generated by %s. DO NOT EDIT.\n\n", c.Dialect().Name)
+	fmt.Fprintf(&b, "// Code generated by %s. DO NOT EDIT.\n\n", dialect.Whisker.Name)
 	b.WriteString("package main\n\n")
 	b.WriteString("import meow \"github.com/135yshr/whisker/runtime/meowrt\"\n\n")
 	b.WriteString("func init() {\n\tmeow.UseWords(map[string]string{\n")

@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // TestWhiskerGoldenFiles builds and runs each program in testdata/whisker
@@ -19,7 +17,6 @@ func TestWhiskerGoldenFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := whiskerCompiler()
-	c.SetDialect(dialect.Whisker)
 	ran := 0
 	for _, file := range files {
 		golden := strings.TrimSuffix(file, ".wsk") + ".golden"

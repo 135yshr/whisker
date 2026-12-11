@@ -3,14 +3,11 @@ package compiler_test
 import (
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 func transpile(t *testing.T, source string) string {
 	t.Helper()
 	c := whiskerCompiler()
-	c.SetDialect(dialect.Whisker)
 	out, err := c.CompileToGo(source, "prog.wsk")
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +45,6 @@ func TestWhiskerNamesThatCompile(t *testing.T) {
 		"x := fn(nil) { nil }\nprint(x(1))\n",
 	} {
 		c := whiskerCompiler()
-		c.SetDialect(dialect.Whisker)
 		if _, err := c.CompileToGo(src, "prog.wsk"); err != nil {
 			t.Errorf("%q: %v", src, err)
 		}
@@ -62,7 +58,6 @@ func TestWhiskerRefusesReservedWordsAndMeowBuiltins(t *testing.T) {
 		"lick([1], fn(x) { x })\n": `undefined variable lick`,
 	} {
 		c := whiskerCompiler()
-		c.SetDialect(dialect.Whisker)
 		_, err := c.CompileToGo(src, "prog.wsk")
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want an error containing %q", src, err, want)
@@ -74,7 +69,6 @@ func TestWhiskerRefusesReservedWordsAndMeowBuiltins(t *testing.T) {
 // parameter that cannot be generated or fuzzed to the dialect's own type names.
 func TestWhiskerPropAndFuzzMessagesUseWhiskerTypes(t *testing.T) {
 	c := whiskerCompiler()
-	c.SetDialect(dialect.Whisker)
 	_, err := c.CompileTestToGo("fn propX(x Dict[Int]) {\n  assert(true)\n}\n", "p_test.wsk")
 	if err == nil {
 		t.Fatal("want an error for a Dict parameter")

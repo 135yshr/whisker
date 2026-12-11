@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
@@ -38,7 +37,7 @@ func goCheck(t *testing.T, src string, gp types.GoPackages) (*checker.TypeInfo, 
 	if gp != nil {
 		opts = append(opts, checker.WithGoPackages(gp))
 	}
-	return checker.NewWithDialect(dialect.Whisker, opts...).Check(prog)
+	return checker.New(opts...).Check(prog)
 }
 
 func TestGoTypeWrittenAsATypeResolvesThroughTheGoPackages(t *testing.T) {
@@ -103,7 +102,7 @@ func TestWhiskerSaysImportGo(t *testing.T) {
 	if len(perrs) > 0 {
 		t.Fatal(perrs)
 	}
-	_, errs := checker.NewWithDialect(dialect.Whisker, checker.WithGoPackages(urlGo)).Check(prog)
+	_, errs := checker.New(checker.WithGoPackages(urlGo)).Check(prog)
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, "import go") {
 		t.Errorf("got %q", messages(errs))
 	}

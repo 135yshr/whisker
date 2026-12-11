@@ -15,7 +15,7 @@ import (
 func (c *Checker) Check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	prelude.Inject(prog)
 	desugar.Values(prog)
-	desugar.Program(prog, c.dialect)
+	desugar.Program(prog)
 	return c.check(prog)
 }
 
@@ -40,11 +40,7 @@ func (c *Checker) rejectUnused(e ast.Expr, t types.Type) {
 		c.addError(e.Pos(), "this Test is never used: bind it, as name := test(...)")
 		return
 	}
-	discard := "_ := …"
-	if c.dialect == nil || !c.dialect.ShortBinding {
-		discard = c.term("nyan") + " _ = …"
-	}
-	c.addError(e.Pos(), "this %s is never used: use it, or write %s to discard it", c.typeName(t), discard)
+	c.addError(e.Pos(), "this %s is never used: use it, or write _ := … to discard it", c.typeName(t))
 }
 
 // inferTryMatch checks the exit form of a `?` (see pkg/desugar): where there is
@@ -94,7 +90,7 @@ func (c *Checker) tryRules(e *ast.MatchExpr, t types.Type) (value types.Type, ok
 		} else if v, isOption := c.optionOf(u); isOption {
 			subject, value = tryOption, v
 		} else {
-			c.addError(pos, "? takes a Result[T, E] or an Option[T], but %s is %s: ? passes a failure on, and only those have one", ast.ExprStringIn(e.Subject, c.dialect), c.typeName(t))
+			c.addError(pos, "? takes a Result[T, E] or an Option[T], but %s is %s: ? passes a failure on, and only those have one", ast.ExprStringSpelled(e.Subject), c.typeName(t))
 			return nil, false
 		}
 	}
@@ -119,7 +115,7 @@ func (c *Checker) tryRules(e *ast.MatchExpr, t types.Type) (value types.Type, ok
 		}
 	}
 	name := c.fnName()
-	subjectText := ast.ExprStringIn(e.Subject, c.dialect)
+	subjectText := ast.ExprStringSpelled(e.Subject)
 	switch {
 	case subject == tryResult && fn == tryOption:
 		c.addError(pos, "? passes the Err of %s on, but function %s returns an Option, which has no error to hold it: return a Result[T, E] from it, or take the Result apart with %s on %s and %s",
@@ -167,7 +163,7 @@ func (c *Checker) checkExitMapper(e *ast.MatchExpr, t types.Type, subject tryKin
 	switch subject {
 	case tryOption:
 		if lam, isLambda := f.(*ast.LambdaExpr); isLambda && len(lam.Params) > 0 {
-			c.addError(e.Try.Token.Pos, "%s ? f calls f with nothing, because an Option holds no error: f takes no arguments, but this one takes %d", ast.ExprStringIn(e.Subject, c.dialect), len(lam.Params))
+			c.addError(e.Try.Token.Pos, "%s ? f calls f with nothing, because an Option holds no error: f takes no arguments, but this one takes %d", ast.ExprStringSpelled(e.Subject), len(lam.Params))
 			return false
 		}
 		c.requireWholeCall(e, f, c.inferExpr(&ast.CallExpr{Token: e.Try.Token, Fn: f}), "nothing")
@@ -192,7 +188,7 @@ func (c *Checker) checkExitMapper(e *ast.MatchExpr, t types.Type, subject tryKin
 func (c *Checker) requireWholeCall(e *ast.MatchExpr, f ast.Expr, made types.Type, given string) {
 	if _, partial := types.Unwrap(made).(types.FuncType); partial {
 		c.addError(e.Try.Token.Pos, "%s ? f calls f with %s, but %s takes more arguments than that, so the call gives a function and not an error",
-			ast.ExprStringIn(e.Subject, c.dialect), given, ast.ExprStringIn(f, c.dialect))
+			ast.ExprStringSpelled(e.Subject), given, ast.ExprStringSpelled(f))
 	}
 }
 
@@ -378,33 +374,23 @@ func (c *Checker) convertedFrom(e *ast.CallExpr, args []ast.Expr, target types.T
 		return target
 	}
 	argType := types.Unwrap(c.typeOf(args[0]))
-	if c.dialect != nil && c.dialect.ShortBinding {
-		switch argType.(type) {
-		case types.IntType, types.UIntType, types.AnyType, nil:
-		default:
-			hint := ""
-			if _, isText := argType.(types.StringType); isText {
-				hint = ": to read text, write parseFloat"
-			}
-			c.addError(args[0].Pos(), "toFloat takes an Int or a UInt, but this is %s%s", c.typeName(argType), hint)
-		}
-		return target
-	}
 	switch argType.(type) {
-	case types.StringType:
-		return c.optionType(target)
-	case types.AnyType, nil:
-		return types.AnyType{}
+	case types.IntType, types.UIntType, types.AnyType, nil:
 	default:
-		return target
+		hint := ""
+		if _, isText := argType.(types.StringType); isText {
+			hint = ": to read text, write parseFloat"
+		}
+		c.addError(args[0].Pos(), "toFloat takes an Int or a UInt, but this is %s%s", c.typeName(argType), hint)
 	}
+	return target
 }
 
 // parsedFrom is the type of chew_int or chew_float: they read text, and
 // text is the only thing they take. What they give is an Option of the number,
 // since text from outside the program may not be one: none says it was not.
 func (c *Checker) parsedFrom(e *ast.CallExpr, args []ast.Expr, target types.Type) types.Type {
-	name := ast.ExprStringIn(e.Fn, c.dialect)
+	name := ast.ExprStringSpelled(e.Fn)
 	if len(args) == 1 {
 		switch t := types.Unwrap(c.typeOf(args[0])).(type) {
 		case types.StringType, types.AnyType, nil:
@@ -419,7 +405,7 @@ func (c *Checker) parsedFrom(e *ast.CallExpr, args []ast.Expr, target types.Type
 // integer type (from) and answer an Option of the other (to), since the value
 // may not fit. article is how the error names what they take.
 func (c *Checker) reboundFrom(e *ast.CallExpr, args []ast.Expr, from, to types.Type, article string) types.Type {
-	name := ast.ExprStringIn(e.Fn, c.dialect)
+	name := ast.ExprStringSpelled(e.Fn)
 	if len(args) == 1 {
 		switch t := types.Unwrap(c.typeOf(args[0])).(type) {
 		case types.AnyType, nil:
@@ -434,7 +420,7 @@ func (c *Checker) reboundFrom(e *ast.CallExpr, args []ast.Expr, from, to types.T
 
 // truncatedFrom is the type of clip: a Float in, the Int nearest zero out.
 func (c *Checker) truncatedFrom(e *ast.CallExpr, args []ast.Expr) types.Type {
-	name := ast.ExprStringIn(e.Fn, c.dialect)
+	name := ast.ExprStringSpelled(e.Fn)
 	if len(args) == 1 {
 		switch t := types.Unwrap(c.typeOf(args[0])).(type) {
 		case types.FloatType, types.AnyType, nil:
@@ -503,13 +489,13 @@ func (c *Checker) unwrapOrResult(e *ast.CallExpr, args []ast.Expr) (types.Type, 
 	}
 	if v, _, ok := c.resultOf(t); ok {
 		if d := c.typeOf(args[1]); d != nil && !types.IsAny(v) && !types.IsAny(d) && !c.assignable(v, d) {
-			c.addError(e.Token.Pos, "%s: the default is %s, but the Result holds %s", ast.ExprStringIn(e.Fn, c.dialect), c.typeName(d), c.typeName(v))
+			c.addError(e.Token.Pos, "%s: the default is %s, but the Result holds %s", ast.ExprStringSpelled(e.Fn), c.typeName(d), c.typeName(v))
 		}
 		return v, true
 	}
 	if st, ok := t.(types.SumType); ok && st.Name == prelude.Option {
 		return nil, false
 	}
-	c.addError(args[0].Pos(), "%s needs an Option or a Result, but this is %s", ast.ExprStringIn(e.Fn, c.dialect), c.typeName(t))
+	c.addError(args[0].Pos(), "%s needs an Option or a Result, but this is %s", ast.ExprStringSpelled(e.Fn), c.typeName(t))
 	return types.AnyType{}, true
 }

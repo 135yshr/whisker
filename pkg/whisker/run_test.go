@@ -11,41 +11,34 @@ import (
 	"github.com/135yshr/whisker/internal/gotable"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/interpreter"
-	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 // interpret runs a program on the playground's backend and answers what it
 // printed, with the error it stopped on, if any.
-func interpret(t *testing.T, d *dialect.Dialect, source string) string {
+func interpret(t *testing.T, source string) string {
 	t.Helper()
-	return interpretIn(t, d, d, source)
-}
-
-// interpretIn runs source, written in d, with the runtime speaking in heard's
-// words.
-func interpretIn(t *testing.T, d, heard *dialect.Dialect, source string) string {
-	t.Helper()
-	prog, errs := parse(d, source)
+	prog, errs := parse(source)
 	if len(errs) > 0 {
-		t.Fatalf("%s: parse: %v", d.Name, errs)
+		t.Fatalf("parse: %v", errs)
 	}
-	ti, checkErrs := checker.NewWithDialect(d).Check(prog)
+	ti, checkErrs := checker.New().Check(prog)
 	if len(checkErrs) > 0 {
-		t.Fatalf("%s: check: %v", d.Name, checkErrs)
+		t.Fatalf("check: %v", checkErrs)
 	}
 	var buf bytes.Buffer
 	in := interpreter.New(&buf)
 	in.SetTypeInfo(ti)
-	in.SetDialect(heard)
 	in.SetGoPackages(gotable.Packages)
 	if err := in.RunSafe(prog); err != nil {
-		t.Fatalf("%s: stopped on an uncaught error after printing\n%s\n%v", d.Name, buf.String(), err)
+		t.Fatalf("stopped on an uncaught error after printing\n%s\n%v", buf.String(), err)
 	}
 	return buf.String()
+}
+
+func parse(source string) (*ast.Program, []*whisker.ParseError) {
+	return whisker.Parse(source, "prog.wsk")
 }
 
 var goImport = regexp.MustCompile(`(?m)^import go (?:\w+ )?"([^"]+)"`)
@@ -59,13 +52,6 @@ func unreachableGo(source string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func parse(d *dialect.Dialect, source string) (prog *ast.Program, errs []*parser.ParseError) {
-	if d == dialect.Whisker {
-		return whisker.Parse(source, "prog.wsk")
-	}
-	return parser.New(lexer.New(source, "prog.nyan").Tokens()).Parse()
 }
 
 // TestWhiskerProgramsRunOnTheInterpreter runs each program in testdata/whisker
@@ -93,7 +79,7 @@ func TestWhiskerProgramsRunOnTheInterpreter(t *testing.T) {
 			if strings.HasSuffix(file, "_test.wsk") {
 				t.Skip("a test file is run by whisker test")
 			}
-			got := interpret(t, dialect.Whisker, string(src))
+			got := interpret(t, string(src))
 			want, err := os.ReadFile(strings.TrimSuffix(file, ".wsk") + ".golden")
 			if err != nil {
 				return
@@ -114,7 +100,7 @@ func TestPredeclaredNamesCanBeBoundAgain(t *testing.T) {
 		"nyan := \"cat\"\nprint(nyan)\n":                          "cat\n",
 		"xs := [1, 2, 3]\nxs |> map(fn(x) { x * 10 }) |> print\n": "[10, 20, 30]\n",
 	} {
-		if got := interpret(t, dialect.Whisker, src); got != want {
+		if got := interpret(t, src); got != want {
 			t.Errorf("%q printed %q, want %q", src, got, want)
 		}
 	}
@@ -131,7 +117,7 @@ func TestABuiltinsMeowNameDoesNotTakeOverItsWhiskerName(t *testing.T) {
 		"lick := 0\nm := map\nprint(m([1], fn(x) { x + 1 }))\n": "[2]\n",
 		"nya := 7\nprint(nya)\n":                                "7\n",
 	} {
-		if got := interpret(t, dialect.Whisker, src); got != want {
+		if got := interpret(t, src); got != want {
 			t.Errorf("%q printed %q, want %q", src, got, want)
 		}
 	}
@@ -150,7 +136,7 @@ func TestABodyOfOneExpressionIsItsResult(t *testing.T) {
 		{"fn early(n Int) Int {\n  if n < 0 {\n    0\n  } else {\n    n\n  }\n}\nprint(early(-1), early(5))\n", "0 5\n"},
 	} {
 		src, want := tc.src, tc.want
-		if got := interpret(t, dialect.Whisker, src); got != want {
+		if got := interpret(t, src); got != want {
 			t.Errorf("%q printed %q, want %q", src, got, want)
 		}
 	}
@@ -164,7 +150,7 @@ func TestALongerBodyYieldsItsLastExpression(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	if _, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog); len(checkErrs) != 0 {
+	if _, checkErrs := checker.New().Check(prog); len(checkErrs) != 0 {
 		t.Errorf("checked with %v, want none", checkErrs)
 	}
 }
@@ -177,7 +163,7 @@ func TestABodyThatEndsInABindingStillNeedsReturn(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	_, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	_, checkErrs := checker.New().Check(prog)
 	if len(checkErrs) == 0 || !strings.Contains(checkErrs[0].Error(), "does not return on all paths") {
 		t.Errorf("checked with %v, want a missing-return error", checkErrs)
 	}
@@ -199,7 +185,7 @@ func TestWhiskerErrorsSpeakWhisker(t *testing.T) {
 		if len(errs) > 0 {
 			t.Fatalf("%q: parse: %v", src, errs)
 		}
-		_, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+		_, checkErrs := checker.New().Check(prog)
 		var msgs []string
 		for _, e := range checkErrs {
 			msgs = append(msgs, e.Error())
@@ -226,7 +212,7 @@ func TestAUserTypeKeepsItsNameInErrors(t *testing.T) {
 		if len(errs) > 0 {
 			t.Fatalf("%q: parse: %v", src, errs)
 		}
-		_, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+		_, checkErrs := checker.New().Check(prog)
 		var msgs []string
 		for _, e := range checkErrs {
 			msgs = append(msgs, e.Error())
@@ -234,40 +220,6 @@ func TestAUserTypeKeepsItsNameInErrors(t *testing.T) {
 		if all := strings.Join(msgs, "\n"); !strings.Contains(all, want) {
 			t.Errorf("%q: errors\n%s\nwant one containing %q", src, all, want)
 		}
-	}
-}
-
-// TestEachInterpreterRunsWithItsOwnWords: the runtime's word table is the
-// process's, so a meow interpreter made after a Whisker one must not inherit
-// Whisker's words — each run installs its own interpreter's.
-func TestEachInterpreterRunsWithItsOwnWords(t *testing.T) {
-	run := func(d *dialect.Dialect, src string) string {
-		t.Helper()
-		prog, errs := parse(d, src)
-		if len(errs) > 0 {
-			t.Fatalf("%s: parse: %v", d.Name, errs)
-		}
-		ti, checkErrs := checker.NewWithDialect(d).Check(prog)
-		if len(checkErrs) > 0 {
-			t.Fatalf("%s: check: %v", d.Name, checkErrs)
-		}
-		var buf bytes.Buffer
-		in := interpreter.New(&buf)
-		in.SetTypeInfo(ti)
-		if d == dialect.Whisker {
-			in.SetDialect(d)
-		}
-		// Misuse of a builtin is a defect, which ends the run with its message.
-		if err := in.RunSafe(prog); err != nil {
-			return err.Error()
-		}
-		return buf.String()
-	}
-	if got := run(dialect.Whisker, "d := {\"a\": 1}\nprint(map(d[\"a\"], fn(v) { v }))\n"); !strings.Contains(got, "map requires") {
-		t.Errorf("Whisker printed %q, want it to name map", got)
-	}
-	if got := run(dialect.Meow, "nyan d = {\"a\": 1}\nnya(lick(d[\"a\"], paw(v) { v }))\n"); !strings.Contains(got, "lick requires") {
-		t.Errorf("meow, after a Whisker run, printed %q, want it to name lick", got)
 	}
 }
 
@@ -283,11 +235,10 @@ func TestThePlaygroundNamesAnImportAsWhiskerWritesIt(t *testing.T) {
 		if len(errs) > 0 {
 			t.Fatalf("%q: parse: %v", src, errs)
 		}
-		ti, _ := checker.NewWithDialect(dialect.Whisker).Check(prog)
+		ti, _ := checker.New().Check(prog)
 		var buf bytes.Buffer
 		in := interpreter.New(&buf)
 		in.SetTypeInfo(ti)
-		in.SetDialect(dialect.Whisker)
 		err := in.RunSafe(prog)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: stopped with %v, want %q", src, err, want)
@@ -297,7 +248,7 @@ func TestThePlaygroundNamesAnImportAsWhiskerWritesIt(t *testing.T) {
 
 func TestABlockCommentIsWhitespaceInsideAnExpression(t *testing.T) {
 	src := "n := 1 /* note */ + 2\nprint(n /* end */)\n"
-	if got := interpret(t, dialect.Whisker, src); got != "3\n" {
+	if got := interpret(t, src); got != "3\n" {
 		t.Errorf("printed %q, want %q", got, "3\n")
 	}
 }
@@ -350,7 +301,7 @@ func TestTheInterpreterPrintsWhatTheCompiledProgramPrints(t *testing.T) {
 			if path, ok := unreachableGo(string(src)); ok {
 				t.Skip("calls Go's " + path + ", which the playground cannot reach")
 			}
-			if got := interpret(t, dialect.Whisker, string(src)); got != string(golden) {
+			if got := interpret(t, string(src)); got != string(golden) {
 				t.Errorf("the interpreter printed\n%s\nthe compiled program printed\n%s", got, golden)
 			}
 		})
@@ -367,7 +318,7 @@ func TestWhiskerParserFixes(t *testing.T) {
 		"type Box struct { n Int }\nfn get(true Box) Int { true.n }\nprint(get(Box(3)))\n": "3\n",
 		"type Int = String\nx Int := \"cat\"\nprint(x)\n":                                  "cat\n",
 	} {
-		if got := interpret(t, dialect.Whisker, src); got != want {
+		if got := interpret(t, src); got != want {
 			t.Errorf("%q printed %q, want %q", src, got, want)
 		}
 	}

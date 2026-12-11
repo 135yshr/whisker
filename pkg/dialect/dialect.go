@@ -5,8 +5,8 @@
 // message.
 //
 // Everything past the parser — the AST, the checker, codegen, the interpreter
-// and the runtime — is shared. A dialect only decides how a program is read.
-// meow is the cat-themed original; Whisker is the plain-spoken one.
+// and the runtime — reads Whisker's table: dialect.Whisker is the one language
+// offered.
 package dialect
 
 import (
@@ -34,17 +34,8 @@ type Dialect struct {
 	BlockOpen, BlockClose string
 	// Pipe is how the pipe operator is written.
 	Pipe string
-	// ShortBinding is true when a name is bound with `name := value`, and
-	// `name T := value` with a type, rather than with a keyword. The keyword
-	// that began a binding is then reserved and refused, so that the error can
-	// point at `:=`.
-	ShortBinding bool
 	// Prefixes are the name prefixes that mark a test function in a test file.
 	Prefixes Prefixes
-	// TestValues is true when a test file writes its tests as values, with
-	// test(name, body) and describe(name, tests), and a function named with
-	// the Test prefix is refused rather than run.
-	TestValues bool
 	// RetiredPrefixes maps a prefix the dialect no longer reads to the one that
 	// replaced it, so a function still written with the old one can be refused
 	// with a rename instead of being left unrun. Nil when nothing was retired.
@@ -53,10 +44,7 @@ type Dialect struct {
 	// (file, http, ...): each is mapped to what a program writes instead, a Go
 	// package to import or a sentence saying what to use.
 	GoInstead map[string]string
-	// RetiredPackages maps the path of one of meow's own packages that is gone
-	// to the sentence saying which Go package to use instead.
-	RetiredPackages map[string]string
-	// ReturnWord is the word that was the return statement (meow: bring). It
+	// ReturnWord is the word that was the return statement. It
 	// is reserved (token.RETIRED) and the parser refuses it; only the
 	// formatter, which migrates old sources, reads it as token.RETURN (see
 	// WithReturn).
@@ -93,7 +81,7 @@ type Prefixes struct {
 	Fuzz string
 	// Output marks a function whose printed output is compared with the
 	// comment block at the end of its body (`Output:`), as Go's Example
-	// functions are. It is the one prefix that differs between dialects.
+	// functions are.
 	Output string
 }
 
@@ -102,26 +90,19 @@ type Prefixes struct {
 func (d *Dialect) RenamedPrefix(name string) (renamed string, ok bool) {
 	for _, old := range slices.Sorted(maps.Keys(d.RetiredPrefixes)) {
 		if rest, found := strings.CutPrefix(name, old); found {
-			if d.ShortBinding {
-				return d.RetiredPrefixes[old] + Pascal(rest), true
-			}
-			return d.RetiredPrefixes[old] + rest, true
+			return d.RetiredPrefixes[old] + Pascal(rest), true
 		}
 	}
 	return "", false
 }
 
-// HasPrefix reports whether name carries the test prefix. A prefix that ends in
-// an underscore (meow's test_) is a plain prefix; one that does not (Whisker's
-// test) must be followed by a capital or a digit, so that testimony is not a
-// test and testParse is.
+// HasPrefix reports whether name carries the test prefix: the prefix must be
+// followed by a capital or a digit, so that testimony is not a test and
+// testParse is.
 func HasPrefix(name, prefix string) bool {
 	rest, ok := strings.CutPrefix(name, prefix)
 	if !ok || prefix == "" {
 		return ok
-	}
-	if strings.HasSuffix(prefix, "_") {
-		return true
 	}
 	if rest == "" {
 		return false
@@ -130,9 +111,8 @@ func HasPrefix(name, prefix string) bool {
 	return r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
 }
 
-// TrimPrefix is name without the prefix, whichever way the prefix is written
-// (see HasPrefix). For a prefix such as Whisker's, what is left starts with a
-// capital: testParse is Parse.
+// TrimPrefix is name without the prefix (see HasPrefix). What is left starts
+// with a capital: testParse is Parse.
 func TrimPrefix(name, prefix string) string {
 	return strings.TrimPrefix(name, prefix)
 }
@@ -241,9 +221,8 @@ func (d *Dialect) Term(word string) string {
 	return word
 }
 
-// Say is msg in the dialect's voice: meow's messages open with "Hiss!" and
-// close with "nya~", and a dialect with its own words for those two says them
-// instead. A meow message is returned as it is.
+// Say is msg in the dialect's voice: the runtime's messages open with "Hiss!"
+// and close with "nya~", and the dialect has its own words for those two.
 func (d *Dialect) Say(msg string) string {
 	return meowrt.Revoice(msg, d.terms)
 }
@@ -251,7 +230,7 @@ func (d *Dialect) Say(msg string) string {
 // RuntimeWords is the table a program of this dialect hands the runtime
 // (meowrt.UseWords), so that its messages name the dialect's builtins and
 // types: each builtin the dialect renames, under its canonical name, and the
-// dialect's terms. Nil for a dialect that renames nothing, such as meow.
+// dialect's terms. Nil for a dialect that renames nothing.
 func (d *Dialect) RuntimeWords() map[string]string {
 	m := make(map[string]string)
 	for canonical, name := range d.spelled {

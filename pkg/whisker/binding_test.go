@@ -6,7 +6,6 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -94,7 +93,7 @@ func TestAssigningABoundNameIsRefusedAndPointsAtColonEquals(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
 	}
-	_, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	_, checkErrs := checker.New().Check(prog)
 	if len(checkErrs) == 0 {
 		t.Fatal("accepted a reassignment")
 	}
@@ -111,7 +110,7 @@ func TestAssigningANameBoundInTheSameBlockPointsAtColonEquals(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
 	}
-	_, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	_, checkErrs := checker.New().Check(prog)
 	if len(checkErrs) != 1 {
 		t.Fatalf("got %v, want one error", checkErrs)
 	}
@@ -126,7 +125,7 @@ func TestBindingTwiceInOneScopeIsStillRefused(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
 	}
-	_, checkErrs := checker.NewWithDialect(dialect.Whisker).Check(prog)
+	_, checkErrs := checker.New().Check(prog)
 	if len(checkErrs) == 0 || !strings.Contains(checkErrs[0].Error(), "already declared in this scope") {
 		t.Errorf("got %v, want already declared", checkErrs)
 	}
@@ -135,7 +134,7 @@ func TestBindingTwiceInOneScopeIsStillRefused(t *testing.T) {
 // A function's own count hides the top-level one and leaves it alone, on the
 // interpreter as in the compiled program.
 func TestAColonEqualsInAFunctionHidesTheOuterName(t *testing.T) {
-	got := interpret(t, dialect.Whisker, `count := 0
+	got := interpret(t, `count := 0
 
 fn f() Int {
   count := 5
@@ -151,14 +150,14 @@ print(count)
 }
 
 func TestTypedColonEqualsRunsOnTheInterpreter(t *testing.T) {
-	got := interpret(t, dialect.Whisker, "size Int := 255\ndouble fn(Int) Int := fn(x) { x * 2 }\nprint(size)\nprint(double(4))\n")
+	got := interpret(t, "size Int := 255\ndouble fn(Int) Int := fn(x) { x * 2 }\nprint(size)\nprint(double(4))\n")
 	if got != "255\n8\n" {
 		t.Errorf("printed %q", got)
 	}
 }
 
 func TestADictLiteralIsUnaffected(t *testing.T) {
-	got := interpret(t, dialect.Whisker, "d := {\"a\": 1}\nprint(d[\"a\"])\n")
+	got := interpret(t, "d := {\"a\": 1}\nprint(d[\"a\"])\n")
 	if got != "1\n" {
 		t.Errorf("printed %q", got)
 	}

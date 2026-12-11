@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Whisker is a plain-spoken, purely functional language whose `.wsk` files **transpile to Go**, then compile to native binaries via the Go toolchain. This repository holds the compiler (Go) and the website whisker.oreha.dev (Hugo). Standard library only — the runtime has no third-party dependencies, and none should be added. A program that needs one reaches it with `import go "path"`.
 
-Whisker began as a dialect of Meow (github.com/135yshr/meow) and was forked from it. The two are maintained separately: do not change Meow from here, and do not make Whisker depend on Meow. The internals still carry the Meow dialect (`pkg/dialect/meow.go`, `pkg/parser`, `.nyan` files under `testdata/`) because the shared packages were tested through it; only Whisker is offered to users.
+Whisker began as a dialect of Meow (github.com/135yshr/meow) and was forked from it. The two are maintained separately: do not change Meow from here, and do not make Whisker depend on Meow. Only Whisker is offered to users.
 
 **Requires Go 1.27+.** The module path is `github.com/135yshr/whisker`; use it in imports.
 
@@ -57,4 +57,4 @@ Keywords are lowercase plain English (`fn`, `if`, `match`, `effect`). Builtin fu
 
 - `docs/spec.md`, `docs/reference.md`, `docs/stdlib.md` are the language documents; `scripts/sync-docs.sh` copies them into `content/doc` (not committed). Change the documents in the same pull request as the language.
 - `examples/*.wsk` are shown on the site; each has a `.out` file with what it prints. Change both together.
-- Golden tests are `testdata/whisker/*.wsk` + `.golden` (`TestWhiskerGoldenFiles`, one subtest per file basename); each `.golden` is what the compiled program prints (`_test.wsk` files are built as tests), not the generated Go. A `.wsk` without a `.golden` is skipped unless `-update` is given. The Meow-dialect `testdata/*.nyan` + `.golden` (`TestGoldenFiles`) still guard the shared compiler. `make test-update` rewrites both sets; review the whole diff.
+- Golden tests are `testdata/whisker/*.wsk` + `.golden` (`TestWhiskerGoldenFiles`, one subtest per file basename); each `.golden` is what the compiled program prints (`_test.wsk` files are built as tests), not the generated Go. A `.wsk` without a `.golden` is skipped unless `-update` is given. `make test-update` rewrites them; review the whole diff.

@@ -6,46 +6,24 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
-	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
-	"github.com/135yshr/whisker/pkg/parser"
 	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
-// SetDialect chooses the surface language the compiler reads. A compiler that
-// is never told reads meow.
-func (c *Compiler) SetDialect(d *dialect.Dialect) {
-	c.dialect = d
-}
-
-// Dialect answers the surface language the compiler reads.
-func (c *Compiler) Dialect() *dialect.Dialect {
-	if c.dialect == nil {
-		return dialect.Meow
-	}
-	return c.dialect
-}
-
-// lexer reads source as the compiler's dialect.
+// lexer reads source as Whisker.
 func (c *Compiler) lexer(source, filename string) *lexer.Lexer {
-	return lexer.NewWithDialect(source, filename, c.Dialect())
+	return lexer.New(source, filename)
 }
 
-// parse reads one file of the compiler's dialect into the shared AST. Every
-// syntax error is reported, one to a line.
+// parse reads one Whisker file into the AST. Every syntax error is reported,
+// one to a line.
 func (c *Compiler) parse(source, filename string) (*ast.Program, error) {
 	c.logger.Debug("lexing", "file", filename)
 	l := c.lexer(source, filename)
 
 	c.logger.Debug("parsing", "file", filename)
-	var prog *ast.Program
-	var errs []*parser.ParseError
-	if c.Dialect() == dialect.Whisker {
-		prog, errs = whisker.New(l.Tokens()).Parse()
-	} else {
-		prog, errs = parser.New(l.Tokens()).Parse()
-	}
+	prog, errs := whisker.New(l.Tokens()).Parse()
 	if len(errs) > 0 {
 		var msgs []string
 		for _, e := range errs {
@@ -56,10 +34,10 @@ func (c *Compiler) parse(source, filename string) (*ast.Program, error) {
 	return prog, nil
 }
 
-// newChecker makes a checker for the compiler's dialect, reading the Go
-// packages the program imports through gp (nil for none).
+// newChecker makes a checker, reading the Go packages the program imports
+// through gp (nil for none).
 func (c *Compiler) newChecker(gp types.GoPackages, opts ...checker.Option) *checker.Checker {
-	ch := checker.NewWithDialect(c.Dialect(), append([]checker.Option{checker.WithGoPackages(gp)}, opts...)...)
+	ch := checker.New(append([]checker.Option{checker.WithGoPackages(gp)}, opts...)...)
 	if c.onCheck != nil {
 		c.onCheck(ch)
 	}

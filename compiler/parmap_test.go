@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // parMap runs its elements on several goroutines, but the defect it reports is
@@ -23,7 +21,6 @@ func TestParMapReportsTheDefectOfTheLowestIndexOnEveryRun(t *testing.T) {
 	}
 	bin := filepath.Join(dir, "prog")
 	c := whiskerCompiler()
-	c.SetDialect(dialect.Whisker)
 	if err := c.Build(path, bin); err != nil {
 		t.Fatalf("build failed: %v", err)
 	}

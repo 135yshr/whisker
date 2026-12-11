@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // propFunc is a prop_ function found in a test file: its parameters, the
@@ -132,12 +133,9 @@ func bodyNames(stmts []ast.Stmt, into map[string]bool) {
 	}
 }
 
-// term is the generator's dialect's word for what meow calls word.
+// term is Whisker's word for what meow calls word.
 func (g *Generator) term(word string) string {
-	if g.dialect == nil {
-		return word
-	}
-	return g.dialect.Term(word)
+	return dialect.Whisker.Term(word)
 }
 
 // propTypeList names the types a property parameter may have, in the

@@ -8,16 +8,15 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/internal/cli"
-	"github.com/135yshr/whisker/pkg/dialect"
 )
 
 // The test binary doubles as the tool: with this variable set it runs the
-// command line of the dialect it names instead of the tests.
+// command line instead of the tests.
 const asToolEnv = "WHISKER_CLI_TEST_AS_TOOL"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(asToolEnv) == "whisker" {
-		cli.Main(dialect.Whisker, cli.BuildInfo{})
+		cli.Main(cli.BuildInfo{})
 		return
 	}
 	os.Exit(m.Run())
