@@ -416,7 +416,7 @@ func isGeneratedName(name string) bool {
 
 // GenerateTest produces Go source code from a Program AST in test mode.
 // It auto-imports the testing package and wraps test functions with Run/Report
-// and the output-comparing functions (catwalk_, example_) with Catwalk.
+// and the output-comparing functions (catwalk_, example_) with Example.
 func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 	if err := g.checkGoImportShadowing(prog); err != nil {
 		return "", err
@@ -576,7 +576,7 @@ func (g *Generator) emitTest() string {
 		if g.exampleOutput != nil {
 			expected = g.exampleOutput[name]
 		}
-		fmt.Fprintf(&b, "\trt_testing.Catwalk(rt.NewString(%q), rt.NewFunc(%q, func(args ...rt.Value) rt.Value {\n", name, name)
+		fmt.Fprintf(&b, "\trt_testing.Example(rt.NewString(%q), rt.NewFunc(%q, func(args ...rt.Value) rt.Value {\n", name, name)
 		fmt.Fprintf(&b, "\t\treturn %s()\n", name)
 		fmt.Fprintf(&b, "\t}), rt.NewString(%q))\n", expected)
 	}
@@ -599,7 +599,7 @@ func (g *Generator) emitTest() string {
 // written. A `nab` import is the opposite case: the program asks for the
 // package and may never call into it, so usedImports keeps it out of the import
 // block until markPackageUsed says a selector was emitted. Registering without
-// marking is what left `assert` compiling to `rt_testing.Judge(...)` in a file
+// marking is what left `assert` compiling to `rt_testing.Assert(...)` in a file
 // that imported nothing — raw Go, `undefined: rt_testing`, under `meow run`
 // while `meow test` worked (#151). Only the test wrapper named the package as
 // used, and it did so by hand.
@@ -1533,14 +1533,14 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 		for i, a := range e.Args {
 			args[i] = g.boxValue(a)
 		}
-		return fmt.Sprintf("rt.Nya(%s)", strings.Join(args, ", "))
-	// A status a process cannot report is a defect, raised by Scram itself.
+		return fmt.Sprintf("rt.Print(%s)", strings.Join(args, ", "))
+	// A status a process cannot report is a defect, raised by Exit itself.
 	case "exit":
 		args := make([]string, len(e.Args))
 		for i, a := range e.Args {
 			args[i] = g.boxValue(a)
 		}
-		return fmt.Sprintf("rt.Scram(%s)", strings.Join(args, ", "))
+		return fmt.Sprintf("rt.Exit(%s)", strings.Join(args, ", "))
 	case "assert", "assertEq", "assertNot", "assertViolates":
 		g.ensureImport("testing")
 		b, _ := builtins.Lookup(ident.Name)

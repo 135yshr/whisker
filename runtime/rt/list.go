@@ -67,8 +67,8 @@ func requireFunc(name string, v Value) *Func {
 	return fn
 }
 
-// Lick maps a function over a list (like map).
-func Lick(lst, fn Value) Value { return mapAs("map", lst, fn) }
+// MapList maps a function over a list (like map).
+func MapList(lst, fn Value) Value { return mapAs("map", lst, fn) }
 
 // ParMapInOrder is ParMap one element after another, on the calling goroutine:
 // the same answer, the same defect at the same position. The interpreter runs
@@ -91,8 +91,8 @@ func mapAs(word string, lst, fn Value) Value {
 // parMapWord is the name parMap's messages give.
 const parMapWord = "parMap"
 
-// ParMap maps a function over a list as Lick does, with the elements shared
-// among up to GOMAXPROCS goroutines. It answers exactly what Lick answers,
+// ParMap maps a function over a list as MapList does, with the elements shared
+// among up to GOMAXPROCS goroutines. It answers exactly what MapList answers,
 // element by element, in order: each result is written to its own index, and a
 // failure the function answers with is an element like any other.
 //
@@ -100,7 +100,7 @@ const parMapWord = "parMap"
 // worker recovers it and records the index, and when every worker is done the
 // function is called again here, on the calling goroutine, for the lowest index
 // that failed. The function is pure, so that call raises the same defect — the
-// one Lick would have raised first — with its position and the usual exit.
+// one MapList would have raised first — with its position and the usual exit.
 func ParMap(lst, fn Value) Value {
 	l := requireList(parMapWord, lst)
 	f := requireFunc(parMapWord, fn)
@@ -162,8 +162,8 @@ func ParMap(lst, fn Value) Value {
 	return NewList(result...)
 }
 
-// Picky filters a list (like filter).
-func Picky(lst, fn Value) Value {
+// Filter filters a list (like filter).
+func Filter(lst, fn Value) Value {
 	l := requireList("filter", lst)
 	f := requireFunc("filter", fn)
 	result := make([]Value, 0)
@@ -230,8 +230,8 @@ func Range(start, end Value) Value {
 	return NewList(result...)
 }
 
-// Curl reduces a list (like fold/reduce).
-func Curl(lst, init, fn Value) Value {
+// Fold reduces a list (like fold/reduce).
+func Fold(lst, init, fn Value) Value {
 	l := requireList("fold", lst)
 	f := requireFunc("fold", fn)
 	acc := init

@@ -12,7 +12,7 @@ const maxExitCode = 255
 // would take the test binary with it.
 var exit = os.Exit
 
-// Scram ends the program with the given status.
+// Exit ends the program with the given status.
 //
 // A status is how a program tells the thing that started it — a shell, cron, a
 // CI step — whether its answer was yes or no. Without one, a check that found
@@ -21,8 +21,8 @@ var exit = os.Exit
 // Called with no argument it reports success. Variadic so that a wrong argument
 // count is a Failure, as every other error here is, rather than a Go compile
 // error out of generated code.
-func Scram(args ...Value) Value {
-	code, fb := ScramCode(args...)
+func Exit(args ...Value) Value {
+	code, fb := ExitCode(args...)
 	if fb != nil {
 		return fb
 	}
@@ -31,23 +31,23 @@ func Scram(args ...Value) Value {
 	return NewUnit()
 }
 
-// ScramSignal is raised by the playground interpreter, which has no process to
+// ExitSignal is raised by the playground interpreter, which has no process to
 // end, to unwind to the top of the run.
 //
-// It lives here beside Scram so that what recovers a panic can tell it apart
+// It lives here beside Exit so that what recovers a panic can tell it apart
 // from a failure and let it past: a program that asked to end is not an error
 // to be caught, and a compiled program could not catch os.Exit either.
-type ScramSignal struct {
+type ExitSignal struct {
 	Code int
 }
 
-// ScramCode reads the status Scram was given, reporting a Failure if it is not
+// ExitCode reads the status Exit was given, reporting a Failure if it is not
 // one a process can report.
 //
-// It is separate from Scram so that the playground interpreter, which has no
+// It is separate from Exit so that the playground interpreter, which has no
 // process to end, refuses exactly the same arguments as a compiled program
 // rather than growing its own idea of what a status may be.
-func ScramCode(args ...Value) (int, Value) {
+func ExitCode(args ...Value) (int, Value) {
 	if len(args) > 1 {
 		return 0, Defect("Hiss! %s expects 0 or 1 arguments, got %d, nya~", "exit", len(args))
 	}

@@ -20,7 +20,7 @@ func TestWhiff(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := rt.Whiff(rt.NewString(tt.s), rt.NewString(tt.sub))
+			got := rt.Contains(rt.NewString(tt.s), rt.NewString(tt.sub))
 			if got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
 			}
@@ -41,7 +41,7 @@ func TestTrack(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := rt.Track(rt.NewString(tt.s), rt.NewString(tt.sub))
+			got := rt.IndexOf(rt.NewString(tt.s), rt.NewString(tt.sub))
 			if got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
 			}
@@ -63,7 +63,7 @@ func TestShred(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := rt.Shred(rt.NewString(tt.s), rt.NewString(tt.sep))
+			got := rt.Split(rt.NewString(tt.s), rt.NewString(tt.sep))
 			if got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
 			}
@@ -71,18 +71,18 @@ func TestShred(t *testing.T) {
 	}
 }
 
-// Track and Nibble must agree on their unit, so that the offset Track reports
-// can be handed straight to Nibble. Byte offsets would break that on
+// IndexOf and Slice must agree on their unit, so that the offset IndexOf reports
+// can be handed straight to Slice. Byte offsets would break that on
 // multi-byte text.
 func TestTrackAgreesWithNibble(t *testing.T) {
 	s := rt.NewString("にゃんこ meow")
 	sub := rt.NewString("meow")
 
-	at := rt.Track(s, sub)
+	at := rt.IndexOf(s, sub)
 	if at.String() != "5" {
 		t.Fatalf("expected a character offset of 5, got %s", at.String())
 	}
-	got := rt.Nibble(s, at, rt.NewInt(9))
+	got := rt.Slice(s, at, rt.NewInt(9))
 	if got.String() != "meow" {
 		t.Errorf("got %q, want %q", got.String(), "meow")
 	}
@@ -90,8 +90,8 @@ func TestTrackAgreesWithNibble(t *testing.T) {
 
 func TestTangleInvertsShred(t *testing.T) {
 	original := "a,b,c"
-	parts := rt.Shred(rt.NewString(original), rt.NewString(","))
-	got := rt.Tangle(parts, rt.NewString(","))
+	parts := rt.Split(rt.NewString(original), rt.NewString(","))
+	got := rt.Join(parts, rt.NewString(","))
 	if got.String() != original {
 		t.Errorf("got %q, want %q", got.String(), original)
 	}
@@ -99,7 +99,7 @@ func TestTangleInvertsShred(t *testing.T) {
 
 func TestTangleRejectsNonStringElements(t *testing.T) {
 	list := rt.NewList(rt.NewString("a"), rt.NewInt(1))
-	if _, ok := defectAsFailure(func() rt.Value { return rt.Tangle(list, rt.NewString(",")) }).(*rt.Failure); !ok {
+	if _, ok := defectAsFailure(func() rt.Value { return rt.Join(list, rt.NewString(",")) }).(*rt.Failure); !ok {
 		t.Error("expected a Failure for a non-String element")
 	}
 }
@@ -123,7 +123,7 @@ func TestNibble(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := rt.Nibble(rt.NewString(tt.s), rt.NewInt(tt.start), rt.NewInt(tt.end))
+			got := rt.Slice(rt.NewString(tt.s), rt.NewInt(tt.start), rt.NewInt(tt.end))
 			if got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
 			}
@@ -139,13 +139,13 @@ func TestStringBuiltinsRejectNonStrings(t *testing.T) {
 		name string
 		got  func() rt.Value
 	}{
-		{"contains haystack", func() rt.Value { return rt.Whiff(num, str) }},
-		{"contains needle", func() rt.Value { return rt.Whiff(str, num) }},
-		{"indexOf haystack", func() rt.Value { return rt.Track(num, str) }},
-		{"split value", func() rt.Value { return rt.Shred(num, str) }},
-		{"join list", func() rt.Value { return rt.Tangle(num, str) }},
-		{"slice value", func() rt.Value { return rt.Nibble(num, rt.NewInt(0), rt.NewInt(1)) }},
-		{"slice bounds", func() rt.Value { return rt.Nibble(str, str, rt.NewInt(1)) }},
+		{"contains haystack", func() rt.Value { return rt.Contains(num, str) }},
+		{"contains needle", func() rt.Value { return rt.Contains(str, num) }},
+		{"indexOf haystack", func() rt.Value { return rt.IndexOf(num, str) }},
+		{"split value", func() rt.Value { return rt.Split(num, str) }},
+		{"join list", func() rt.Value { return rt.Join(num, str) }},
+		{"slice value", func() rt.Value { return rt.Slice(num, rt.NewInt(0), rt.NewInt(1)) }},
+		{"slice bounds", func() rt.Value { return rt.Slice(str, str, rt.NewInt(1)) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

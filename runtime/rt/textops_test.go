@@ -212,7 +212,7 @@ func TestLickKeepsAFailureAsAnElement(t *testing.T) {
 		}
 		return NewInt(n / 2)
 	})
-	got := Lick(NewList(NewInt(2), NewInt(3), NewInt(4)), half).(*List)
+	got := MapList(NewList(NewInt(2), NewInt(3), NewInt(4)), half).(*List)
 	if len(got.Items) != 3 {
 		t.Fatalf("got %d elements, want 3", len(got.Items))
 	}

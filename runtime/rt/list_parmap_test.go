@@ -39,7 +39,7 @@ func sameInts(t *testing.T, got, want Value) {
 
 func TestParMapAnswersWhatLickAnswers(t *testing.T) {
 	lst := parMapInts(10_000)
-	sameInts(t, ParMap(lst, squarePlusOne), Lick(lst, squarePlusOne))
+	sameInts(t, ParMap(lst, squarePlusOne), MapList(lst, squarePlusOne))
 }
 
 func TestParMapOfAnEmptyListStartsNoGoroutine(t *testing.T) {
@@ -58,11 +58,11 @@ func TestParMapOfAnEmptyListStartsNoGoroutine(t *testing.T) {
 func TestParMapWithOneProcessorAnswersTheSame(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	lst := parMapInts(10_000)
-	sameInts(t, ParMap(lst, squarePlusOne), Lick(lst, squarePlusOne))
+	sameInts(t, ParMap(lst, squarePlusOne), MapList(lst, squarePlusOne))
 }
 
 // Over [1, 0, 2, 0] dividing by the element fails at indices 1 and 3; the
-// defect raised is always index 1's, as Lick's would be, and it is raised on the
+// defect raised is always index 1's, as MapList's would be, and it is raised on the
 // calling goroutine with the caller's position.
 func TestParMapRaisesTheLowestIndexDefect(t *testing.T) {
 	defer Here(Where())
@@ -120,7 +120,7 @@ func TestParMapKeepsAFailureAsAnElement(t *testing.T) {
 	}
 }
 
-// After ParMap the program is where it is after Lick: at the call, with the
+// After ParMap the program is where it is after MapList: at the call, with the
 // functions it ran having returned through Returning as generated code does.
 func TestParMapLeavesThePositionAsLickDoes(t *testing.T) {
 	defer Here(Where())
@@ -132,13 +132,13 @@ func TestParMapLeavesThePositionAsLickDoes(t *testing.T) {
 	lst := parMapInts(1_000)
 
 	Here("caller.wsk:4:7")
-	Lick(lst, inner)
-	afterLick := Where()
+	MapList(lst, inner)
+	afterMapList := Where()
 
 	Here("caller.wsk:4:7")
 	ParMap(lst, inner)
-	if got := Where(); got != afterLick {
-		t.Errorf("after ParMap the position is %q, after Lick %q", got, afterLick)
+	if got := Where(); got != afterMapList {
+		t.Errorf("after ParMap the position is %q, after MapList %q", got, afterMapList)
 	}
 }
 

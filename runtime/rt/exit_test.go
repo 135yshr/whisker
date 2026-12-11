@@ -32,7 +32,7 @@ func TestScram(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := withFakeExit(t)
 
-			Scram(tt.args...)
+			Exit(tt.args...)
 
 			if *got != tt.want {
 				t.Errorf("exited with %d, want %d", *got, tt.want)
@@ -59,7 +59,7 @@ func TestScramRefusesAStatusAProcessCannotReport(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := withFakeExit(t)
 
-			if _, ok := defectAsFailure(func() Value { return Scram(tt.args...) }).(*Failure); !ok {
+			if _, ok := defectAsFailure(func() Value { return Exit(tt.args...) }).(*Failure); !ok {
 				t.Error("expected a defect")
 			}
 			if *got != -1 {

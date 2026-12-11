@@ -25,9 +25,9 @@ func TestAPanickingTestReportsInTheProgramsVoice(t *testing.T) {
 	}
 
 	buf, _ = setup(t)
-	meowtest.Catwalk(rt.NewString("catwalk_divide"), panicking, rt.NewString(""))
+	meowtest.Example(rt.NewString("catwalk_divide"), panicking, rt.NewString(""))
 	if got := buf.String(); !strings.Contains(got, "FAIL: catwalk_divide - panic: error: Division by zero") || strings.Contains(got, "nya~") {
-		t.Errorf("Catwalk reported %q", got)
+		t.Errorf("Example reported %q", got)
 	}
 }
 

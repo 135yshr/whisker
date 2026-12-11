@@ -67,11 +67,11 @@ func TupleOf(v Value, n int) Value {
 	return v
 }
 
-// Sift splits a list of Results into the values of its Oks and the errors of
+// Partition splits a list of Results into the values of its Oks and the errors of
 // its Errs, each in the order they came: partition(xs) is (oks, errs). It looks at
 // a whole list of results; `?` stops at the first failure and a match on a
 // tuple looks at a fixed number of them.
-func Sift(lst Value) Value {
+func Partition(lst Value) Value {
 	l := requireList("partition", lst)
 	oks := make([]Value, 0, l.Len())
 	errs := make([]Value, 0)

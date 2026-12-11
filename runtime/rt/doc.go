@@ -26,7 +26,7 @@
 //
 // # Built-in Functions
 //
-//   - [Nya]       print values to stdout (like fmt.Println)
+//   - [Print]       print values to stdout (like fmt.Println)
 //   - [Call]      invoke a Func value
 //   - [Len]       return the length of a String or List
 //   - [ToInt]     convert to Int
@@ -35,9 +35,9 @@
 //
 // # List Higher-Order Functions
 //
-//   - [Lick]     map a function over a list
-//   - [Picky]    filter a list by predicate
-//   - [Curl]     reduce (fold) a list
+//   - [MapList]     map a function over a list
+//   - [Filter]    filter a list by predicate
+//   - [Fold]     reduce (fold) a list
 //   - [Append]   append a value to a list (returns new list)
 //   - [Head]     return the first element
 //   - [Tail]     return all elements except the first

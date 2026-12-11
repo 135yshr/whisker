@@ -14,7 +14,7 @@ func pass() *rt.Func {
 
 func failWith(msg string) *rt.Func {
 	return rt.NewFunc("body", func(...rt.Value) rt.Value {
-		return meowtest.Judge(rt.NewBool(false), rt.NewString(msg))
+		return meowtest.Assert(rt.NewBool(false), rt.NewString(msg))
 	})
 }
 

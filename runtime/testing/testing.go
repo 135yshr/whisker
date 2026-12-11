@@ -11,7 +11,7 @@ import (
 )
 
 // assertionFailure ends the test (or the program) with the failure of an
-// assertion: it panics, and Run, Catwalk and the property runner are where it
+// assertion: it panics, and Run, Example and the property runner are where it
 // is met.
 func assertionFailure(msg string) rt.Value {
 	return rt.AssertionFailed(msg)
@@ -56,9 +56,9 @@ func Reset(w io.Writer, exit func(int)) {
 	}
 }
 
-// Judge asserts that a condition is truthy. On failure it panics with an
-// AssertionFailure, which Run/Catwalk meet. Returns NewUnit on success.
-func Judge(args ...rt.Value) rt.Value {
+// Assert asserts that a condition is truthy. On failure it panics with an
+// AssertionFailure, which Run/Example meet. Returns NewUnit on success.
+func Assert(args ...rt.Value) rt.Value {
 	if len(args) < 1 {
 		return rt.Defect("%s", "Hiss! assert expects at least 1 argument, nya~")
 	}
@@ -72,8 +72,8 @@ func Judge(args ...rt.Value) rt.Value {
 	return rt.NewUnit()
 }
 
-// Expect asserts that two values are equal (by String representation).
-func Expect(args ...rt.Value) rt.Value {
+// AssertEq asserts that two values are equal (by String representation).
+func AssertEq(args ...rt.Value) rt.Value {
 	if len(args) < 2 {
 		return rt.Defect("%s", "Hiss! assertEq expects at least 2 arguments, nya~")
 	}
@@ -89,7 +89,7 @@ func Expect(args ...rt.Value) rt.Value {
 	return rt.NewUnit()
 }
 
-// Betray asserts that calling fn breaks a contract, and answers with the report
+// AssertViolates asserts that calling fn breaks a contract, and answers with the report
 // of the break: a value whose kind, function, clause, values and position can be
 // read. Whisker spells it assert_violates.
 //
@@ -100,7 +100,7 @@ func Expect(args ...rt.Value) rt.Value {
 // Like the other assertions it fails with an AssertionFailure, which ends the test
 // that called it: when fn returns, so the contract held; and when fn fails with
 // an error, since an error is not what was being asked for.
-func Betray(fn rt.Value) (result rt.Value) {
+func AssertViolates(fn rt.Value) (result rt.Value) {
 	name := "assertViolates"
 	f, ok := fn.(*rt.Func)
 	if !ok {
@@ -132,7 +132,7 @@ func Betray(fn rt.Value) (result rt.Value) {
 	return assertionFailure(fmt.Sprintf("Hiss! %s expected the function to break a contract, but it ran to the end, nya~", name))
 }
 
-// notAViolation is Betray's failure for a function that failed with an error,
+// notAViolation is AssertViolates's failure for a function that failed with an error,
 // which is a different thing from breaking a contract and is said to be.
 func notAViolation(name, msg string) rt.Value {
 	return assertionFailure(fmt.Sprintf("Hiss! %s expected the function to break a contract, but it failed with an error: %s, nya~", name, bare(msg)))
@@ -152,8 +152,8 @@ func bare(msg string) string {
 	return msg
 }
 
-// Refuse asserts that a condition is falsy.
-func Refuse(args ...rt.Value) rt.Value {
+// AssertNot asserts that a condition is falsy.
+func AssertNot(args ...rt.Value) rt.Value {
 	if len(args) < 1 {
 		return rt.Defect("%s", "Hiss! assertNot expects at least 1 argument, nya~")
 	}
@@ -237,10 +237,10 @@ func record(name string, passed bool, msg string) {
 	results = append(results, testResult{name: name, passed: passed, msg: msg})
 }
 
-// Catwalk executes a named function, captures stdout, and compares it with
+// Example executes a named function, captures stdout, and compares it with
 // the expected output. A failed assertion or a panic inside the function counts
 // as a failure.
-func Catwalk(args ...rt.Value) rt.Value {
+func Example(args ...rt.Value) rt.Value {
 	if len(args) < 3 {
 		return rt.Defect("%s", "Hiss! catwalk expects 3 arguments (name, fn, expected), nya~")
 	}

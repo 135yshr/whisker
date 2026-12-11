@@ -36,7 +36,7 @@ func TestHoldsReadsAClauseAndRefusesAFailure(t *testing.T) {
 func TestCallAndRecoverLetsTheProgramsOwnEndingsThrough(t *testing.T) {
 	for name, r := range map[string]any{
 		"assertion": AssertionFailure{Message: "Hiss! no, nya~"},
-		"exit":      ScramSignal{Code: 2},
+		"exit":      ExitSignal{Code: 2},
 	} {
 		func() {
 			defer func() {

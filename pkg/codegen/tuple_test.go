@@ -35,7 +35,7 @@ func TestTailCallInATupleArmIsALoop(t *testing.T) {
 
 func TestPartitionCallsTheRuntime(t *testing.T) {
 	code := generateTyped(t, "(oks, errs) := partition([Ok(1), Err(\"x\")])\n")
-	if !strings.Contains(code, "rt.Sift(") {
-		t.Errorf("expected rt.Sift in:\n%s", code)
+	if !strings.Contains(code, "rt.Partition(") {
+		t.Errorf("expected rt.Partition in:\n%s", code)
 	}
 }

@@ -366,7 +366,7 @@ func callAndRecover(what string, fn reflect.Value, in, targets []reflect.Value) 
 			// function whose contract broke; that is the program's defect and
 			// goes on to end it, not a failure of the library.
 			switch r.(type) {
-			case *Violation, AssertionFailure, ScramSignal:
+			case *Violation, AssertionFailure, ExitSignal:
 				panic(r)
 			}
 			if returnsError(fn.Type()) {

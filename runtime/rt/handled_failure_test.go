@@ -48,14 +48,14 @@ func TestHigherOrderBuiltinsCheckLambdaArity(t *testing.T) {
 	one := NewFuncWithArity("lambda", 1, func(args ...Value) Value { return args[0] })
 	l := NewList(NewInt(1), NewInt(2))
 	for name, call := range map[string]func(){
-		"map":    func() { Lick(l, two) },
-		"filter": func() { Picky(l, zero) },
-		"fold":   func() { Curl(l, NewInt(0), one) },
+		"map":    func() { MapList(l, two) },
+		"filter": func() { Filter(l, zero) },
+		"fold":   func() { Fold(l, NewInt(0), one) },
 	} {
 		// A callback of the wrong shape is a defect in the program.
 		t.Run(name, func(t *testing.T) { _ = violation(t, call) })
 	}
-	if _, ok := Lick(l, one).(*List); !ok {
+	if _, ok := MapList(l, one).(*List); !ok {
 		t.Error("matching arity must still work")
 	}
 }

@@ -94,22 +94,22 @@ func ternary(name, goName string, fn func(a, b, c rt.Value) rt.Value, p Purity) 
 // value and lets `go build` disagree if a number here is wrong. Run is built
 // by the same helper as the count, so it cannot take a different number.
 var table = index(
-	variadic("print", "rt.Nya", rt.Nya, Impure),
-	variadic("exit", "rt.Scram", rt.Scram, Impure),
+	variadic("print", "rt.Print", rt.Print, Impure),
+	variadic("exit", "rt.Exit", rt.Exit, Impure),
 	// seed marks one entry of a fuzz corpus. `whisker test -fuzz` reads the calls
 	// off the AST before a body is generated and everywhere else compiles one
 	// to catnap, so nothing here ever counts its arguments.
 	variadic("seed", "rt.Seed", rt.Seed, Impure),
 	// The assertions take a condition (or a pair of values) and an optional
 	// message, so the count is theirs to judge rather than ours.
-	variadic("assert", "rt_testing.Judge", meowtest.Judge, Impure),
-	variadic("assertEq", "rt_testing.Expect", meowtest.Expect, Impure),
-	variadic("assertNot", "rt_testing.Refuse", meowtest.Refuse, Impure),
+	variadic("assert", "rt_testing.Assert", meowtest.Assert, Impure),
+	variadic("assertEq", "rt_testing.AssertEq", meowtest.AssertEq, Impure),
+	variadic("assertNot", "rt_testing.AssertNot", meowtest.AssertNot, Impure),
 	// assertViolates runs a function and passes when it breaks a contract, answering
 	// with the report of the break. It is the one way a program looks at a
 	// defect, which nothing else can catch, so it belongs to tests; it is not
 	// refused elsewhere, the way assert is not.
-	unary("assertViolates", "rt_testing.Betray", meowtest.Betray, Impure),
+	unary("assertViolates", "rt_testing.AssertViolates", meowtest.AssertViolates, Impure),
 	// test and describe make a test as a value, and run nothing: the test
 	// runner runs the ones a test file binds at its top level. Making one is
 	// pure, so a test can be made in the function map is handed. The checker
@@ -155,16 +155,16 @@ var table = index(
 	binary("flatMap", "rt.FlatMap", rt.FlatMap, Pure),
 	// partition splits a litter of landing values into the values of the landed ones
 	// and the errors of the tumbled ones, in order: a tuple of two litters.
-	unary("partition", "rt.Sift", rt.Sift, Pure),
-	binary("map", "rt.Lick", rt.Lick, Pure),
+	unary("partition", "rt.Partition", rt.Partition, Pure),
+	binary("map", "rt.MapList", rt.MapList, Pure),
 	// parMap is map on several goroutines. Compiled code calls ParMap; the
 	// interpreter runs it in order, for the same answer and the same defect.
 	binary("parMap", "rt.ParMap", rt.ParMapInOrder, Pure),
-	binary("filter", "rt.Picky", rt.Picky, Pure),
-	binary("contains", "rt.Whiff", rt.Whiff, Pure),
-	binary("indexOf", "rt.Track", rt.Track, Pure),
-	binary("split", "rt.Shred", rt.Shred, Pure),
-	binary("join", "rt.Tangle", rt.Tangle, Pure),
+	binary("filter", "rt.Filter", rt.Filter, Pure),
+	binary("contains", "rt.Contains", rt.Contains, Pure),
+	binary("indexOf", "rt.IndexOf", rt.IndexOf, Pure),
+	binary("split", "rt.Split", rt.Split, Pure),
+	binary("join", "rt.Join", rt.Join, Pure),
 	binary("pad", "rt.Pad", rt.Pad, Pure),
 
 	// The decoders (see runtime/rt/decoder.go): constants for the four
@@ -200,8 +200,8 @@ var table = index(
 		return rt.TasteMap8(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
 	}, Pure),
 
-	ternary("fold", "rt.Curl", rt.Curl, Pure),
-	ternary("slice", "rt.Nibble", rt.Nibble, Pure),
+	ternary("fold", "rt.Fold", rt.Fold, Pure),
+	ternary("slice", "rt.Slice", rt.Slice, Pure),
 	ternary("replace", "rt.Replace", rt.Replace, Pure),
 )
 

@@ -37,8 +37,8 @@ print(name)`)
 	if !strings.Contains(code, `rt.NewString("Nyantyu")`) {
 		t.Error("expected rt.NewString")
 	}
-	if !strings.Contains(code, `rt.Nya(name)`) {
-		t.Error("expected rt.Nya")
+	if !strings.Contains(code, `rt.Print(name)`) {
+		t.Error("expected rt.Print")
 	}
 }
 
@@ -76,15 +76,15 @@ print(content)`)
 	if !strings.Contains(code, `go_os.Getenv,`) {
 		t.Error("expected go_os.Getenv call")
 	}
-	if !strings.Contains(code, `rt.Nya(content)`) {
-		t.Error("expected rt.Nya")
+	if !strings.Contains(code, `rt.Print(content)`) {
+		t.Error("expected rt.Print")
 	}
 }
 
 func TestPipeToNya(t *testing.T) {
 	code := generateTyped(t, `lines := ["a", "b"]
 lines |> map(fn(line) { "=> " + line }) |> print()`)
-	if !strings.Contains(code, "rt.Nya(rt.Lick(") {
+	if !strings.Contains(code, "rt.Print(rt.MapList(") {
 		t.Error("expected piped print call")
 	}
 }
@@ -92,7 +92,7 @@ lines |> map(fn(line) { "=> " + line }) |> print()`)
 func TestPipeToBareNya(t *testing.T) {
 	code := generateTyped(t, `lines := ["a", "b"]
 lines |> map(fn(line) { "=> " + line }) |> print`)
-	if !strings.Contains(code, "rt.Nya(rt.Lick(") {
+	if !strings.Contains(code, "rt.Print(rt.MapList(") {
 		t.Error("expected piped bare print call")
 	}
 }
@@ -173,11 +173,11 @@ fn helper() Int {
 	if !strings.Contains(code, `rt_testing.Report()`) {
 		t.Error("expected Report call")
 	}
-	if !strings.Contains(code, `rt_testing.Expect(`) {
-		t.Error("expected Expect call in generated code")
+	if !strings.Contains(code, `rt_testing.AssertEq(`) {
+		t.Error("expected AssertEq call in generated code")
 	}
-	if !strings.Contains(code, `rt_testing.Judge(`) {
-		t.Error("expected Judge call in generated code")
+	if !strings.Contains(code, `rt_testing.Assert(`) {
+		t.Error("expected Assert call in generated code")
 	}
 }
 
@@ -203,8 +203,8 @@ func TestGenerateTestRefuse(t *testing.T) {
 	code := generateTest(t, `testFalsy := test("falsy", fn() {
   assertNot(false)
 })`)
-	if !strings.Contains(code, `rt_testing.Refuse(`) {
-		t.Error("expected Refuse call")
+	if !strings.Contains(code, `rt_testing.AssertNot(`) {
+		t.Error("expected AssertNot call")
 	}
 }
 

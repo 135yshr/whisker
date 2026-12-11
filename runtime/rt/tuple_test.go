@@ -68,11 +68,11 @@ func tupleOk(n int64) rt.Value   { return rt.Ok(rt.NewInt(n)) }
 func tupleErr(s string) rt.Value { return rt.Err(rt.NewString(s)) }
 
 func TestSiftSplitsAndKeepsOrder(t *testing.T) {
-	got := rt.Sift(rt.NewList(tupleOk(1), tupleErr("a"), tupleOk(2), tupleErr("b"), tupleOk(3)))
+	got := rt.Partition(rt.NewList(tupleOk(1), tupleErr("a"), tupleOk(2), tupleErr("b"), tupleOk(3)))
 	if want := "([1, 2, 3], [a, b])"; got.String() != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
-	if got := rt.Sift(rt.NewList()); got.String() != "([], [])" {
+	if got := rt.Partition(rt.NewList()); got.String() != "([], [])" {
 		t.Errorf("partition of nothing is %s", got)
 	}
 }
@@ -89,7 +89,7 @@ func TestSiftOfAnythingButResultsIsADefect(t *testing.T) {
 					t.Errorf("%s: want a defect", name)
 				}
 			}()
-			if f, ok := rt.Sift(v).(*rt.Failure); ok {
+			if f, ok := rt.Partition(v).(*rt.Failure); ok {
 				panic(f.Msg())
 			}
 		}()

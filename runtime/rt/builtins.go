@@ -20,9 +20,9 @@ func Seed(args ...Value) Value {
 	return NewUnit()
 }
 
-// Nya prints its arguments (the Meow print function). An error value prints as
+// Print prints its arguments (the Meow print function). An error value prints as
 // its message, like any other value.
-func Nya(args ...Value) Value {
+func Print(args ...Value) Value {
 	parts := make([]string, len(args))
 	for i, v := range args {
 		parts[i] = v.String()

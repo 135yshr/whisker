@@ -16,19 +16,19 @@ func requireString(name, what string, v Value) string {
 	return s.Val
 }
 
-// Whiff reports whether s contains sub, as a Bool.
-func Whiff(s, sub Value) Value {
+// Contains reports whether s contains sub, as a Bool.
+func Contains(s, sub Value) Value {
 	str := requireString("contains", "haystack", s)
 	needle := requireString("contains", "needle", sub)
 	return NewBool(strings.Contains(str, needle))
 }
 
-// Track returns the position of the first occurrence of sub in s, or -1 when it
+// IndexOf returns the position of the first occurrence of sub in s, or -1 when it
 // does not occur.
 //
 // The position counts characters, not bytes, so that it can be handed straight
-// to Nibble — the two would otherwise disagree on multi-byte text.
-func Track(s, sub Value) Value {
+// to Slice — the two would otherwise disagree on multi-byte text.
+func IndexOf(s, sub Value) Value {
 	str := requireString("indexOf", "haystack", s)
 	needle := requireString("indexOf", "needle", sub)
 	before, _, ok := strings.Cut(str, needle)
@@ -38,9 +38,9 @@ func Track(s, sub Value) Value {
 	return NewInt(int64(len([]rune(before))))
 }
 
-// Shred splits s around each occurrence of sep, returning a List of the pieces.
+// Split splits s around each occurrence of sep, returning a List of the pieces.
 // An empty separator splits s into its individual characters.
-func Shred(s, sep Value) Value {
+func Split(s, sep Value) Value {
 	str := requireString("split", "value", s)
 	separator := requireString("split", "separator", sep)
 	parts := strings.Split(str, separator)
@@ -51,9 +51,9 @@ func Shred(s, sep Value) Value {
 	return NewList(elems...)
 }
 
-// Tangle concatenates the elements of a List into a single string, separated by
-// sep. It is the inverse of Shred.
-func Tangle(list, sep Value) Value {
+// Join concatenates the elements of a List into a single string, separated by
+// sep. It is the inverse of Split.
+func Join(list, sep Value) Value {
 	l := requireList("join", list)
 	separator := requireString("join", "separator", sep)
 	parts := make([]string, 0, l.Len())
@@ -64,11 +64,11 @@ func Tangle(list, sep Value) Value {
 	return NewString(strings.Join(parts, separator))
 }
 
-// Nibble returns the substring of s from start up to but not including end,
+// Slice returns the substring of s from start up to but not including end,
 // counted in characters rather than bytes so that multi-byte text behaves the
 // way it reads. A negative index counts back from the end; the range is
 // clamped to the bounds of s, and an inverted range yields "".
-func Nibble(s, start, end Value) Value {
+func Slice(s, start, end Value) Value {
 	str := requireString("slice", "value", s)
 	from, fb := TryAsInt(start)
 	if fb != nil {

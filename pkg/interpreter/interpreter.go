@@ -243,7 +243,7 @@ func (interp *Interpreter) Run(prog *ast.Program) {
 
 	defer func() {
 		if r := recover(); r != nil {
-			sig, ok := r.(rt.ScramSignal)
+			sig, ok := r.(rt.ExitSignal)
 			if !ok {
 				panic(r)
 			}
@@ -884,11 +884,11 @@ var builtinTable = func() map[string]builtinFn {
 		return interp.builtinNya(args)
 	}
 	table["exit"] = func(_ *Interpreter, args []rt.Value) rt.Value {
-		code, fb := rt.ScramCode(args...)
+		code, fb := rt.ExitCode(args...)
 		if fb != nil {
 			return fb
 		}
-		panic(rt.ScramSignal{Code: code})
+		panic(rt.ExitSignal{Code: code})
 	}
 	return table
 }()

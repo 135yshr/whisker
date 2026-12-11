@@ -384,7 +384,7 @@ func AsViolation(r any) (*Violation, bool) {
 	return v, ok
 }
 
-// reportAndExit ends the program with a report: through the same hook Scram
+// reportAndExit ends the program with a report: through the same hook Exit
 // uses, so that a test can stand in for the process.
 func reportAndExit(v *Violation) {
 	fmt.Fprintln(os.Stderr, v.Report())

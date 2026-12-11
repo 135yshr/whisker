@@ -92,7 +92,7 @@ func (g *Generator) GenerateFuzz(prog *ast.Program) (helpers, fuzzTests string, 
 	}
 	// suppress unused imports
 	hb.WriteString("var _ = rt.NewUnit\n")
-	hb.WriteString("var _ = rt_testing.Judge\n")
+	hb.WriteString("var _ = rt_testing.Assert\n")
 
 	// Generate fuzz tests (main_test.go)
 	//
