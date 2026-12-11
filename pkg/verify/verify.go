@@ -2545,22 +2545,22 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		return "true", []binding{{p.Name, b}}, nil
 	case *ast.LiteralPattern:
 		if !fits(p.Value, v.sort) {
-			return "", nil, unsup("a peek pattern %s does not fit the type of what is matched", ast.ExprString(p.Value))
+			return "", nil, unsup("a match pattern %s does not fit the type of what is matched", ast.ExprString(p.Value))
 		}
 		lit, err := t.expr(p.Value, env, &v.sort)
 		if err != nil {
 			return "", nil, err
 		}
 		if !lit.sort.equal(v.sort) {
-			return "", nil, unsup("a peek pattern %s is not of the type of what is matched", ast.ExprString(p.Value))
+			return "", nil, unsup("a match pattern %s is not of the type of what is matched", ast.ExprString(p.Value))
 		}
 		return eq(v, lit), nil, nil
 	case *ast.RangePattern:
 		if v.sort.isStr || v.sort.isBool || v.sort.isFloat || !v.sort.scalar() {
-			return "", nil, unsup("a peek range %s..%s over something that is not a number", ast.ExprString(p.Low), ast.ExprString(p.High))
+			return "", nil, unsup("a match range %s..%s over something that is not a number", ast.ExprString(p.Low), ast.ExprString(p.High))
 		}
 		if !fits(p.Low, v.sort) || !fits(p.High, v.sort) {
-			return "", nil, unsup("a peek range %s..%s has a bound that does not fit the type of what is matched", ast.ExprString(p.Low), ast.ExprString(p.High))
+			return "", nil, unsup("a match range %s..%s has a bound that does not fit the type of what is matched", ast.ExprString(p.Low), ast.ExprString(p.High))
 		}
 		lo, err := t.expr(p.Low, env, &v.sort)
 		if err != nil {
@@ -2631,7 +2631,7 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		}
 		return and(conds...), append(binds, bs...), nil
 	}
-	return "", nil, unsup("a peek pattern (%T) that is not a literal, a range, a list, a tuple or _ is not supported", p)
+	return "", nil, unsup("a match pattern (%T) that is not a literal, a range, a list, a tuple or _ is not supported", p)
 }
 
 // match translates a peek. An arm is reached only when no earlier one was.
@@ -2681,7 +2681,7 @@ func (t *translator) match(e *ast.MatchExpr, env scope, hint *sort) (val, error)
 		notBefore = and(notBefore, fmt.Sprintf("(not %s)", cond))
 	}
 	if len(arms) == 0 || (!structured && arms[len(arms)-1].cond != "true") {
-		return val{}, unsup("its peek must end with an arm that matches everything (_)")
+		return val{}, unsup("its match must end with an arm that matches everything (_)")
 	}
 	out := arms[len(arms)-1].body
 	for i := len(arms) - 2; i >= 0; i-- {

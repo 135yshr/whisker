@@ -1573,7 +1573,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			// here and then dropped while generating code, so `{1: "a"}` built
 			// an empty dict rather than saying it could not be built.
 			if _, ok := k.(*ast.StringLit); !ok {
-				c.addError(e.Token.Pos, "Basket keys must be string literals")
+				c.addError(e.Token.Pos, "Dict keys must be string literals")
 			}
 			c.inferExpr(k)
 		}

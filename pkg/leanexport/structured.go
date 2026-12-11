@@ -70,7 +70,7 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 		// A name in a pattern is compared with the value in Whisker, where Lean
 		// would bind it; only a literal is a Lean pattern.
 		if !isLeanLiteral(p.Value) {
-			return "", nil, unsup("a value compared in a peek that takes a list or a tuple apart (%s) is not supported", ast.ExprString(p.Value))
+			return "", nil, unsup("a value compared in a match that takes a list or a tuple apart (%s) is not supported", ast.ExprString(p.Value))
 		}
 		if ty != nil {
 			if lt, why := leanType(ty); why == "" && !fitsLean(p.Value, lt) {
@@ -133,7 +133,7 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 	return "", nil, unsup("a pattern (%T) inside a list or tuple pattern is not supported", p)
 }
 
-// takesApart reports whether a peek takes a list or a tuple apart, which is
+// takesApart reports whether a match takes a list or a tuple apart, which is
 // written as a Lean match on the structure.
 func takesApart(e *ast.MatchExpr) bool {
 	for _, a := range e.Arms {
@@ -145,7 +145,7 @@ func takesApart(e *ast.MatchExpr) bool {
 	return false
 }
 
-// structuredArm is one arm of a peek that takes its subject apart, written.
+// structuredArm is one arm of a match that takes its subject apart, written.
 type structuredArm struct {
 	pat   string
 	shape shape
@@ -153,7 +153,7 @@ type structuredArm struct {
 	body  string
 }
 
-// structuredMatch writes a peek that takes a list or a tuple apart as a Lean
+// structuredMatch writes a match that takes a list or a tuple apart as a Lean
 // match. A guard is not a Lean pattern: the arm tests it, and when it fails the
 // arms that could still match are tried in a match of their own. An arm that
 // an earlier one already covers is left out, as Lean refuses it as redundant;
@@ -274,7 +274,7 @@ func renderArms(subj string, arms []structuredArm, order []int) (string, *unsupp
 		fmt.Fprintf(&b, "\n| %s => %s", a.pat, indentAfterFirst(body))
 	}
 	if useful(seen, []shape{wild}) {
-		return "", unsup("its peek does not cover every value without its guards")
+		return "", unsup("its match does not cover every value without its guards")
 	}
 	return b.String(), nil
 }

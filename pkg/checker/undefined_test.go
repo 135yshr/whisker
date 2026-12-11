@@ -119,7 +119,7 @@ m := {k: 1}`},
 	for _, tt := range rejected {
 		t.Run(tt.name, func(t *testing.T) {
 			got := checkErrors(t, tt.src)
-			if !strings.Contains(got, "Basket keys must be string literals") {
+			if !strings.Contains(got, "Dict keys must be string literals") {
 				t.Errorf("got %q, want it to reject the key", got)
 			}
 		})
