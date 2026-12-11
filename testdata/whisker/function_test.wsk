@@ -14,7 +14,7 @@ testRecursion := test("test_recursion", fn() {
 })
 
 testStringReturn := test("test_string_return", fn() {
-  assertEq(greet("Nyantyu"), "Hello, Nyantyu!")
+  assertEq(greet("Hoottyu"), "Hello, Hoottyu!")
   assertEq(greet("Tyako"), "Hello, Tyako!")
 })
 
@@ -52,9 +52,9 @@ testFactorialSmall := test("test_factorial_small", fn() {
 testGreetVarious := test("test_greet_various", fn() {
   assertEq(greet(""), "Hello, !")
   assertEq(greet("X"), "Hello, X!")
-  assert(greet("Nyantyu") != "Nyantyu!")
-  assert(greet("Nyantyu") != "Hello, Nyantyu")
-  assert(greet("Nyantyu") != "Nyantyu")
+  assert(greet("Hoottyu") != "Hoottyu!")
+  assert(greet("Hoottyu") != "Hello, Hoottyu")
+  assert(greet("Hoottyu") != "Hoottyu")
 })
 
 testMaxValNegative := test("test_max_val_negative", fn() {

@@ -4,9 +4,9 @@
 
 // Basic output verification
 fn exampleHello() {
-  print("Hello, Nyantyu!")
+  print("Hello, Hoottyu!")
   // Output:
-  // Hello, Nyantyu!
+  // Hello, Hoottyu!
 }
 
 // Output and verify function return values

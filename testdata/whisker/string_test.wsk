@@ -2,20 +2,20 @@
 
 testStringConcatenation := test("test_string_concatenation", fn() {
   assertEq("Hello" + ", " + "World!", "Hello, World!")
-  assertEq("" + "meow", "meow")
+  assertEq("" + "oink", "oink")
   assertEq("cat" + "", "cat")
 })
 
 testStringEquality := test("test_string_equality", fn() {
-  assert("meow" == "meow")
-  assertNot("meow" == "woof")
+  assert("oink" == "oink")
+  assertNot("oink" == "woof")
   assert("" == "")
 })
 
 testStringInVariable := test("test_string_in_variable", fn() {
-  name := "Nyantyu"
+  name := "Hoottyu"
   greeting := "Hello, " + name + "!"
-  assertEq(greeting, "Hello, Nyantyu!")
+  assertEq(greeting, "Hello, Hoottyu!")
 })
 
 testStringWithNumbers := test("test_string_with_numbers", fn() {

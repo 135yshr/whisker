@@ -1,7 +1,7 @@
 // Type conversion test: truncate, parseInt, parseFloat, toFloat, toString
 
 // truncate: Float -> Int, dropping the fraction (towards zero)
-testTruncateFromFloat := test("test_clip_from_float", fn() {
+testTruncateFromFloat := test("test_truncate_from_float", fn() {
   assertEq(truncate(3.14), 3)
   assertEq(truncate(9.99), 9)
   assertEq(truncate(0.0), 0)
@@ -49,24 +49,24 @@ testToStringFromList := test("test_to_string_from_list", fn() {
 // parseInt and parseFloat read a number out of a string. Everything a program
 // takes from outside itself — the environment, a file, an HTTP body — arrives as
 // text, so this is the way a number gets in.
-testParseIntFromString := test("test_chew_int_from_string", fn() {
+testParseIntFromString := test("test_parse_int_from_string", fn() {
   assertEq(parseInt("42"), Some(42))
   assertEq(parseInt("-5"), Some(-5))
   assertEq(parseInt("  7  "), Some(7))
 })
 
-testParseFloatFromString := test("test_chew_float_from_string", fn() {
+testParseFloatFromString := test("test_parse_float_from_string", fn() {
   assertEq(parseFloat("3.14"), Some(3.14))
   assertEq(parseFloat("-0.5"), Some(-0.5))
 })
 
 // Text that does not spell a number is a None, not a wrong answer.
-testParseIntFromUnreadableString := test("test_chew_int_from_unreadable_string", fn() {
+testParseIntFromUnreadableString := test("test_parse_int_from_unreadable_string", fn() {
   result := match parseInt("forty two") { Some(n) => "read", None => "failed" }
   assertEq(result, "failed")
 })
 
-testParseFloatFromUnreadableString := test("test_chew_float_from_unreadable_string", fn() {
+testParseFloatFromUnreadableString := test("test_parse_float_from_unreadable_string", fn() {
   result := match parseFloat("") { Some(n) => "read", None => "failed" }
   assertEq(result, "failed")
 })

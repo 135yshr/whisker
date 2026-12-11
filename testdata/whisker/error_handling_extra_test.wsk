@@ -4,17 +4,17 @@ fn message(r Result[Int, String]) String {
   match r { Ok(v) => "ok", Err(e) => e }
 }
 
-testPeekTakesTheErrorApart := test("test_peek_takes_the_error_apart", fn() {
+testMatchTakesTheErrorApart := test("test_match_takes_the_error_apart", fn() {
   result := match divide(10, 0) { Ok(v) => "ok", Err(e) => "caught" }
   assertEq(result, "caught")
 })
 
-testPeekReturnsValueWhenNoError := test("test_peek_returns_value_when_no_error", fn() {
+testMatchReturnsValueWhenNoError := test("test_match_returns_value_when_no_error", fn() {
   result := match divide(10, 2) { Ok(v) => v, Err(e) => 0 }
   assertEq(result, 5)
 })
 
-testPeekIsGivenTheError := test("test_peek_is_given_the_error", fn() {
+testMatchIsGivenTheError := test("test_match_is_given_the_error", fn() {
   result := match divide(10, 0) { Ok(v) => "ok", Err(e) => e }
   assertEq(result, "division by zero")
 })

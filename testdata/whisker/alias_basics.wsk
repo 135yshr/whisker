@@ -3,7 +3,7 @@
 type Nickname = String
 type Score = Int
 
-name := "Nyantyu"
+name := "Hoottyu"
 score := 42
 print(name)
 print(score)

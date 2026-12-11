@@ -13,7 +13,7 @@ fn greet(name String) String { greeting + " " + name }
 
 print(under(3))
 print(under(9))
-print(greet("nyantyu"))
+print(greet("hoottyu"))
 
 // A parameter of the same name shadows the global, as it does everywhere else.
 fn shadow(limit Int) Int { limit }

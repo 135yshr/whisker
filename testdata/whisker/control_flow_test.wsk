@@ -53,13 +53,13 @@ testNestedIf := test("test_nested_if", fn() {
   assertEq(nestedIfResult(5), "single digit positive")
 })
 
-testPurrSum := test("test_purr_sum", fn() {
+testFoldSum := test("test_fold_sum", fn() {
   nums := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
   sum := fold(nums, 0, fn(acc Int, x Int) { acc + x })
   assertEq(sum, 55)
 })
 
-testPurrRange := test("test_purr_range", fn() {
+testFoldRange := test("test_fold_range", fn() {
   sum := fold([0, 1, 2, 3, 4], 0, fn(acc Int, x Int) { acc + x })
   assertEq(sum, 10)
 })

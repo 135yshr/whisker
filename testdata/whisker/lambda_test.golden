@@ -1,5 +1,5 @@
-  PASS: test_lambda_with_lick
-  PASS: test_lambda_with_picky
+  PASS: test_lambda_with_map
+  PASS: test_lambda_with_filter
   PASS: test_lambda_with_curl
   PASS: test_lambda_with_pipe
   PASS: test_lambda_with_error_recovery

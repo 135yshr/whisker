@@ -8,7 +8,7 @@ fn describe(s String) String {
   bytes := split(s, "")
   toString(len(bytes))
 }
-print(describe("meow"))
+print(describe("oink"))
 
 // each-lambda parameter arithmetic inside a typed function
 effect fn countUp(n Int) Int {

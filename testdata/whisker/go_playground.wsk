@@ -9,9 +9,9 @@ import go "regexp"
 import go "encoding/json"
 import go "time"
 
-print(strings.toUpper("nyan"))
+print(strings.toUpper("hoot"))
 print(strings.split("a,b,c", ","))
-print(strings.repeat("nya", 2))
+print(strings.repeat("hoo", 2))
 
 // A Go error is a Result.
 print(unwrapOr(strconv.atoi("x"), -1))
@@ -20,7 +20,7 @@ print(unwrapOr(strconv.atoi("42"), -1))
 print(math.sqrt(16.0))
 print(math.pi)
 
-print(utf8.runeCountInString("nyan猫"))
+print(utf8.runeCountInString("hoot字"))
 print(unicode.toUpper(97))
 print(unicode.isUpper(65))
 

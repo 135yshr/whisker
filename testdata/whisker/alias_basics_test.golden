@@ -1,7 +1,7 @@
-Nyantyu
+Hoottyu
 42
-  PASS: test_breed_alias
-  PASS: test_breed_in_condition
-  PASS: test_breed_unary
+  PASS: test_alias_alias
+  PASS: test_alias_in_condition
+  PASS: test_alias_unary
 
 All 3 tests passed!

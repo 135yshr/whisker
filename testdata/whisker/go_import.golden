@@ -1,14 +1,14 @@
-NYAN
-nyanyanya
+HOOT
+hoohoohoo
 true
 [a, b, c]
 3
 https
 example.com
 /a/b
-the nyan and the woof
-nyan has 4
-{"name":"nyan","paws":4}
+the hoot and the woof
+hoot has 4
+{"legs":4,"name":"hoot"}
 [0-9]+
 123
 https://example.com/a/b?x=1
@@ -19,7 +19,7 @@ example.com
 {x: [1], y: [2]}
 {x: [1], y: [2], z: [9]}
 {x: [1], y: [2]}
-the nyan
-[nyan, woof]
+the hoot
+[hoot, woof]
 example.com
 not a url

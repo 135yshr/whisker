@@ -2,7 +2,7 @@
 
 testMapCreation := test("test_map_creation", fn() {
   cat := {
-    "name": "Nyantyu", "age": 3
+    "name": "Hoottyu", "age": 3
   }
   assert(len(keys(cat)) > 0)
 })

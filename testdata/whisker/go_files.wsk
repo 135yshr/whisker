@@ -16,7 +16,7 @@ print(roundtrip(path, "Tama\nMochi\n"))
 print(strings.split(trim(unwrapOr(roundtrip(path, "a\nb\n"), "")), "\n"))
 
 // A file that is not there is an Err holding Go's own message.
-print(match os.readFile("/no/such/meow/file.txt") {
+print(match os.readFile("/no/such/oink/file.txt") {
   Ok(t) => "read",
   Err(e) => "failed"
 })

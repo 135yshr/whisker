@@ -16,7 +16,7 @@ lines |> map(fn(line String) { "=> " + line }) |> print
 
 // Write a file, then read back what was written. 420 is 0644, the permission
 // bits of a plain file.
-path := os.tempDir() + "/meow_file_io.txt"
+path := os.tempDir() + "/wsk_file_io.txt"
 os.writeFile(path, "Tama\nMochi\n", 420)?
 print(os.readFile(path)?)
 os.remove(path)?

@@ -56,7 +56,7 @@ fn bump(x Int) Int { id(x) + maxOf(x, 3) }
 fn firstPlus(x Int) Int { length([x, 2], 0) + 1 }
 
 print(id(42))
-print(id("meow"))
+print(id("oink"))
 print(id(3.5))
 
 p := Pair(1, "one")

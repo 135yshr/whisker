@@ -53,7 +53,7 @@ print(toString(unused(9)))
 // Inside an untyped enclosing function, and inside a lambda.
 fn untypedOuter(x Int) String {
   fn shout(s String) String { upper(s) + "!" }
-  shout("meow")
+  shout("oink")
 }
 print(untypedOuter(0))
 

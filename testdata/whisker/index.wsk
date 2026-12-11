@@ -14,7 +14,7 @@ print(nums[i])
 print(nums[i + 1])
 
 cat := {
-  "name": "Nyantyu", "age": 3
+  "name": "Hoottyu", "age": 3
 }
 
 // Map reads by literal and variable key
@@ -23,7 +23,7 @@ key := "age"
 print(cat[key])
 
 // A missing key is a defect, so presence is asked with get
-print(get(cat, "collar"))
+print(get(cat, "bridle"))
 print(unwrapOr(get(cat, "age"), 0))
 
 // Nested containers

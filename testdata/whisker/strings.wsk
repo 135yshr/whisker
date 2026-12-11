@@ -1,4 +1,4 @@
-s := "hello,world,meow"
+s := "hello,world,oink"
 print(contains(s, "world"))
 print(contains(s, "dog"))
 print(indexOf(s, "world"))
@@ -11,4 +11,4 @@ print(slice(s, 10, 3))
 // inverse conversions
 print(join(split("hello", ""), ""))
 // multibyte is counted in characters
-print(slice("にゃんこ", 1, 3))
+print(slice("あいうえ", 1, 3))

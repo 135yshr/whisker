@@ -21,7 +21,7 @@ testFullCallUnchanged := test("test_full_call_unchanged", fn() {
   assertEq(add3(1, 2, 3), 6)
 })
 
-testPartialWithLick := test("test_partial_with_lick", fn() {
+testPartialWithMap := test("test_partial_with_map", fn() {
   nums := [1, 2, 3]
   incremented := map(nums, add(1))
   assertEq(incremented, [2, 3, 4])

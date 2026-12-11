@@ -1,9 +1,9 @@
 UserId{value: 42}
-Email{value: nyantyu@meow.cat}
+Email{value: hoottyu@oink.cat}
 42
-nyantyu@meow.cat
-  PASS: test_collar_constructor
-  PASS: test_collar_string
-  PASS: test_collar_distinct
+hoottyu@oink.cat
+  PASS: test_newtype_constructor
+  PASS: test_newtype_string
+  PASS: test_newtype_distinct
 
 All 3 tests passed!

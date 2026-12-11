@@ -1,7 +1,7 @@
 fn exampleHello() {
-  print("Hello, Nyantyu!")
+  print("Hello, Hoottyu!")
   // Output:
-  // Hello, Nyantyu!
+  // Hello, Hoottyu!
 }
 
 fn exampleArithmetic() {

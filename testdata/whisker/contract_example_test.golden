@@ -4,7 +4,7 @@ report:  3
 10
 caught: lo is above hi
   PASS: test_abs_of_a_negative
-  PASS: test_a_broken_beg_is_reported
+  PASS: test_a_broken_requires_is_reported
   PASS: contract of abs (100 cases)
   PASS: contract of clamp (100 cases)
 

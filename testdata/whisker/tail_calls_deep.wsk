@@ -46,7 +46,7 @@ print(countBlock(10000000, 0))
 
 // And so is one in a branch of an if that is itself in tail position.
 fn countNested(n Int, acc Int) Int {
-  if n < 0 { catnapToZero() } else {
+  if n < 0 { toZero() } else {
     match n {
       0 => acc,
       _ => countNested(n - 1, acc + 1)
@@ -54,6 +54,6 @@ fn countNested(n Int, acc Int) Int {
   }
 }
 
-fn catnapToZero() Int { 0 }
+fn toZero() Int { 0 }
 
 print(countNested(10000000, 0))

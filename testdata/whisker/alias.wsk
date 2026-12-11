@@ -4,7 +4,7 @@
 type Nickname = String
 type Score = Int
 
-name Nickname := "Nyantyu"
+name Nickname := "Hoottyu"
 score Score := 42
 
 // aliases work just like their underlying types

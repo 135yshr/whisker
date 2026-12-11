@@ -14,8 +14,8 @@ import go j "encoding/json"
 
 // A package function. The Go name is spelled the way Whisker writes names, so
 // strings.to_upper is strings.ToUpper.
-print(strings.toUpper("nyan"))
-print(strings.repeat("nya", 3))
+print(strings.toUpper("hoot"))
+print(strings.repeat("hoo", 3))
 
 // A record comes back as a Dict, under the names a Whisker program writes.
 parsed := u.parse("https://example.com/a/b?q=1")?
@@ -30,12 +30,12 @@ print(digits.replaceAllString("a1b22c333", "#"))
 
 // A function taking an empty interface — which a great many do — gets the plain
 // Go value behind the Whisker one: a List arrives as a slice, a Dict as a map.
-print(fmt.sprintf("%s has %d paws", "nyan", 4))
-print(toString(j.marshal({"name": "nyan", "paws": 4})?))
+print(fmt.sprintf("%s has %d legs", "hoot", 4))
+print(toString(j.marshal({"name": "hoot", "legs": 4})?))
 
 // A call that can fail in Go gives a Result like any other.
 print(match u.parse("://nope") { Ok(p) => "parsed", Err(e) => "not a url" })
 
 // A name holding an initialism cannot be spelled Whisker's way — to_valid_utf8
 // would reach for ToValidUtf8 — so it is written the way Go writes it.
-print(strings.toValidUTF8("nyan", "?"))
+print(strings.toValidUTF8("hoot", "?"))
