@@ -2253,12 +2253,16 @@ file, so a file in a subdirectory finds the module above it. Its path is read
 from the `module` directive, written on one line or as a block (`module (` and
 the path on a line of its own before `)`), as Go reads it. It is added to the
 build only when the program imports its path or a path below it; a program that
-does not is built exactly as it would be outside any module. Each imported
-path under the module must be a package of it: a directory of the module that
-holds Go files, and not inside a subdirectory with a `go.mod` of its own, which
-is another module and is not added. A path that is not is an error before
-anything is fetched, saying the package is not in the module and where the
-module is. The module's `internal` packages may be imported too
+does not is built exactly as it would be outside any module. An imported path
+under the module that belongs to another module its `go.mod` requires or
+replaces, such as a nested module with `require example.com/app/sub v0.0.0`
+and `replace example.com/app/sub => ./sub`, is reached through that module, as
+the module's own Go code reaches it. Every other imported path under the module
+must be a package of it: a directory of the module that holds Go files, and not
+inside a subdirectory with a `go.mod` of its own (another module, which has to
+be required and replaced to be imported). A path that is not is an error
+before anything is fetched, saying the package is not in the module and where
+the module is. The module's `internal` packages may be imported too
 (`import go "example.com/app/internal/calc"`), as a Go file of the module may
 import them: the program is built as a package below the module's path. The `replace`
 directives of that `go.mod` are used, a relative directory in one taken from the

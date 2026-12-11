@@ -19,6 +19,7 @@ type userModule struct {
 	path     string // the module path, from its go.mod
 	dir      string // the directory holding its go.mod, absolute
 	replaces []userReplace
+	requires []string // the module paths of its require directives
 }
 
 // userReplace is one replace directive of the user's go.mod.
@@ -79,6 +80,7 @@ func (c *Compiler) readUserModule(buildDir, dir string) (*userModule, error) {
 	}
 	var mod struct {
 		Module  struct{ Path string }
+		Require []struct{ Path string }
 		Replace []struct {
 			Old struct{ Path, Version string }
 			New struct{ Path, Version string }
@@ -98,7 +100,40 @@ func (c *Compiler) readUserModule(buildDir, dir string) (*userModule, error) {
 		}
 		um.replaces = append(um.replaces, rep)
 	}
+	for _, r := range mod.Require {
+		um.requires = append(um.requires, r.Path)
+	}
 	return um, nil
+}
+
+// namedModules are the module paths the user's go.mod names in its require
+// and replace directives, its own excepted.
+func (um *userModule) namedModules() []string {
+	var named []string
+	for _, r := range um.requires {
+		if r != um.path {
+			named = append(named, r)
+		}
+	}
+	for _, r := range um.replaces {
+		if r.oldPath != um.path {
+			named = append(named, r.oldPath)
+		}
+	}
+	return named
+}
+
+// providedByNamedModule reports whether a module the user's go.mod names, one
+// with a longer path than the user's module, holds the import path p: such a
+// package is reached through that module, as the user's own Go code reaches
+// it, and not looked for in the user's directory.
+func (um *userModule) providedByNamedModule(p string) bool {
+	for _, m := range um.namedModules() {
+		if len(m) > len(um.path) && (p == m || strings.HasPrefix(p, m+"/")) {
+			return true
+		}
+	}
+	return false
 }
 
 // String writes a replace directive the way go.mod does, quoted for a message.
@@ -255,9 +290,14 @@ func requiredVersion(path string) string {
 // module that provides it. A package of the module is a directory below the
 // module's own that holds a Go file other than a test, and is not inside a
 // nested module (a directory with a go.mod of its own is another module).
+//
+// A path that a longer module named in the user's require or replace
+// directives holds, such as a nested module required and replaced in a
+// monorepo, belongs to that module: it is left to the copied replace
+// directives and to go mod tidy, and not looked for here.
 func (um *userModule) checkPackages(paths []string) error {
 	for _, p := range paths {
-		if p != um.path && !strings.HasPrefix(p, um.path+"/") {
+		if p != um.path && !strings.HasPrefix(p, um.path+"/") || um.providedByNamedModule(p) {
 			continue
 		}
 		rel := filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(p, um.path), "/"))
@@ -266,7 +306,7 @@ func (um *userModule) checkPackages(paths []string) error {
 			return fmt.Errorf("error: the Go package %q is not in the module %s at %s", p, um.path, um.dir)
 		}
 		if nested := nestedModuleDir(um.dir, dir); nested != "" {
-			return fmt.Errorf("error: the Go package %q is not in the module %s at %s: %s has a go.mod of its own, and only the module of the .wsk file is added to the build", p, um.path, um.dir, nested)
+			return fmt.Errorf("error: the Go package %q is not in the module %s at %s: %s has a go.mod of its own; to import it, require that module in %s, with a replace to its directory", p, um.path, um.dir, nested, filepath.Join(um.dir, "go.mod"))
 		}
 		if !hasPackageFiles(dir) {
 			return fmt.Errorf("error: the Go package %q is not in the module %s at %s: %s holds no Go files", p, um.path, um.dir, dir)
