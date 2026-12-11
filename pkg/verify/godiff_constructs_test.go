@@ -13,9 +13,8 @@ var goIntTypes = []string{"int", "int8", "int16", "int32", "int64", "uint8", "ui
 
 // constructsLib writes a package that uses every construct the reader reads,
 // at every integer type, and answers the names of its exported functions.
-func constructsLib() (string, []string) {
+func constructsLib() (src string, names []string) {
 	var b strings.Builder
-	var names []string
 	fn := func(name, format string, args ...any) {
 		names = append(names, name)
 		fmt.Fprintf(&b, format, args...)

@@ -76,7 +76,7 @@ func (g *goPackages) ReadGo(path, name string) (*goreader.Func, *goreader.Reject
 // a go command to run in a directory in its environment: verify builds the
 // Go functions it reads there, to compare them with their model. The directory
 // is there until the checker's caller releases the packages.
-func (g *goPackages) BuildDir() (string, func(dir string, args ...string) *exec.Cmd) {
+func (g *goPackages) BuildDir() (dir string, goCmd func(dir string, args ...string) *exec.Cmd) {
 	return g.buildDir, g.goCmd
 }
 

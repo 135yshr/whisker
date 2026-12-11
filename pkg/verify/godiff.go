@@ -122,14 +122,14 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 	// cannot be run, is not smaller.
 	var runErr error
 	differs := func(args []rt.Value) *rttesting.Failure {
-		g, err := run.Run(f, [][]rt.Value{args})
-		if err != nil {
-			runErr = err
+		g, gErr := run.Run(f, [][]rt.Value{args})
+		if gErr != nil {
+			runErr = gErr
 			return nil
 		}
-		w, err := m.eval(z3, [][]rt.Value{args})
-		if err != nil {
-			runErr = err
+		w, wErr := m.eval(z3, [][]rt.Value{args})
+		if wErr != nil {
+			runErr = wErr
 			return nil
 		}
 		if agree(g[0], w[0]) {

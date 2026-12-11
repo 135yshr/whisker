@@ -20,7 +20,7 @@ func goDiffModule(t *testing.T, files map[string]string, names ...string) (strin
 	if err != nil {
 		t.Skip("z3 is not installed")
 	}
-	if _, err := exec.LookPath("go"); err != nil {
+	if _, err = exec.LookPath("go"); err != nil {
 		t.Skip("go is not installed")
 	}
 	root, r := goModuleAt(t, files, runtime.GOARCH)

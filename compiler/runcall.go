@@ -54,7 +54,8 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 		}
 		kept = append(kept, s)
 	}
-	prog.Stmts = append(kept, call.Stmts...)
+	kept = append(kept, call.Stmts...)
+	prog.Stmts = kept
 
 	site, err := newBuildSite("whisker-confirm-*", srcPath)
 	if err != nil {
@@ -65,14 +66,16 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := c.finishBuildDir(site, buildFile{"main.go", goCode}); err != nil {
+	err = c.finishBuildDir(site, buildFile{"main.go", goCode})
+	if err != nil {
 		return "", err
 	}
 	bin := filepath.Join(site.dir, "confirm")
 	build := c.goCommand(site.dir, "build", "-o", bin, ".")
 	var buildOut bytes.Buffer
 	build.Stderr = &buildOut
-	if err := build.Run(); err != nil {
+	err = build.Run()
+	if err != nil {
 		return "", site.withGoWorkNote(fmt.Errorf("error: go build failed: %w\n%s", err, strings.TrimSpace(buildOut.String())))
 	}
 
