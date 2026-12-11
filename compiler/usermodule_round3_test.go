@@ -115,6 +115,43 @@ func TestBuildFailsWhenAnImportedPackageDoesNotCompile(t *testing.T) {
 	}
 }
 
+// [F7] A program beside the module's go.mod may import the module's internal
+// packages, as a Go file there may.
+func TestWskImportsAnInternalPackageOfItsModule(t *testing.T) {
+	offlineGo(t)
+	app := myapp(t, "import go \"example.com/app/internal/calc\"\n\nprint(calc.double(21))\n")
+	writeModTree(t, app, map[string]string{"internal/calc/calc.go": "package calc\n\nfunc Double(n int) int { return n * 2 }\n"})
+	out, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
+	if err != nil || out != "42\n" {
+		t.Fatalf("got %q, %v; want 42", out, err)
+	}
+}
+
+// [F7] The build module is named below the user's module, by a name the
+// module has no package at: a package whisker_build of the user's own does not
+// make the build ambiguous. Modules of a major version take internal packages
+// too.
+func TestInternalPackageWithAWhiskerBuildPackageBeside(t *testing.T) {
+	offlineGo(t)
+	for _, path := range []string{"example.com/app", "github.com/foo/bar/v2", "gopkg.in/app.v3"} {
+		t.Run(path, func(t *testing.T) {
+			dir := t.TempDir()
+			writeModTree(t, dir, map[string]string{
+				"go.mod":                "module " + path + "\n\ngo 1.27\n",
+				"internal/calc/calc.go": "package calc\n\nfunc Double(n int) int { return n * 2 }\n",
+				"whisker_build/w.go":    "package whisker_build\n\nfunc Seven() int { return 7 }\n",
+				"whisker_build2/w.go":   "package whisker_build2\n\nfunc Eight() int { return 8 }\n",
+				"main.wsk": "import go \"" + path + "/internal/calc\"\nimport go \"" + path + "/whisker_build\"\n\n" +
+					"print(calc.double(21) + whisker_build.seven())\n",
+			})
+			out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			if err != nil || out != "49\n" {
+				t.Fatalf("got %q, %v; want 49", out, err)
+			}
+		})
+	}
+}
+
 // [F5] A module the program does not import gets no word on go.work.
 func TestUnrelatedModuleGetsNoGoWorkNote(t *testing.T) {
 	offlineGo(t)

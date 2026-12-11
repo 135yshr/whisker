@@ -738,7 +738,20 @@ var semverLike = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.\-]+)?(\+[0-9A-
 // running outside it. With a source tree we point at it with a `replace` so the
 // working copy of runtime/* is used; without one we pin the published module by
 // version, which is what lets a .wsk file anywhere on disk compile.
+//
+// The build module is named buildModuleName; see buildModContentFor for one
+// named otherwise.
 func buildModContent(goVersion, modRoot string) (string, error) {
+	return buildModContentFor(buildModuleName, goVersion, modRoot)
+}
+
+// buildModuleName is the module path of the build module, unless the user's
+// own module is added to it (see userModule.buildModulePath).
+const buildModuleName = "whisker_build"
+
+// buildModContentFor is buildModContent for a build module whose path is
+// module.
+func buildModContentFor(module, goVersion, modRoot string) (string, error) {
 	if strings.ContainsAny(modRoot, "\n\r") {
 		return "", fmt.Errorf("error: module root path contains invalid characters")
 	}
@@ -749,15 +762,15 @@ func buildModContent(goVersion, modRoot string) (string, error) {
 			// "latest" is not a version and does not belong in a go.mod. Leave
 			// the requirement out entirely and let `go mod tidy` resolve the
 			// import it finds in the generated source.
-			return fmt.Sprintf("module whisker_build\n\ngo %s\n", goVersion), nil
+			return fmt.Sprintf("module %s\n\ngo %s\n", module, goVersion), nil
 		}
-		return fmt.Sprintf("module whisker_build\n\ngo %s\n\nrequire %s %s\n",
-			goVersion, whiskerModulePath, version), nil
+		return fmt.Sprintf("module %s\n\ngo %s\n\nrequire %s %s\n",
+			module, goVersion, whiskerModulePath, version), nil
 	}
 	// go.mod tokenises on whitespace, so a path containing a space has to be
 	// quoted to stay parseable.
-	return fmt.Sprintf("module whisker_build\n\ngo %s\n\nrequire %s v0.0.0\n\nreplace %s => %s\n",
-		goVersion, whiskerModulePath, whiskerModulePath, strconv.Quote(modRoot)), nil
+	return fmt.Sprintf("module %s\n\ngo %s\n\nrequire %s v0.0.0\n\nreplace %s => %s\n",
+		module, goVersion, whiskerModulePath, whiskerModulePath, strconv.Quote(modRoot)), nil
 }
 
 // companionSourcePath returns the inferred source file path for a test file.

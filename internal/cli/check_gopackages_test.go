@@ -156,6 +156,18 @@ func TestCheckRefusesAnImportPathThatIsAFlag(t *testing.T) {
 	}
 }
 
+// [F7] check reads an internal package of the user's module, as a build does.
+func TestCheckReadsAnInternalPackageOfTheUsersModule(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/internal/calc\"\n\nprint(calc.double(21))\n")
+	writeGuardFile(t, filepath.Dir(path), "internal/calc/calc.go", "package calc\n\nfunc Double(n int) int { return n * 2 }\n")
+	out, errs, code := checkIn(t, path)
+	if code != 0 || !strings.Contains(out, "All checks passed") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
 // brokenGoApp is goApp with a package broken that does not compile.
 func brokenGoApp(t *testing.T, mainWsk string) string {
 	t.Helper()

@@ -72,3 +72,22 @@ func TestGoWorkOffOnlyAtABuildSite(t *testing.T) {
 		t.Errorf("a go command in a build directory lacks GOWORK=off")
 	}
 }
+
+// [F7] With the user's module added, the build module is named below it, by
+// the first name the module has nothing at; without it, it is whisker_build as
+// it always was.
+func TestBuildModuleIsNamedBelowTheUsersModule(t *testing.T) {
+	app := userApp(t)
+	got := goModFor(t, filepath.Join(app, "main.wsk"), "example.com/app/password")
+	if !strings.HasPrefix(got, "module example.com/app/whisker_build\n") {
+		t.Errorf("go.mod:\n%s", got)
+	}
+	writeTree(t, app, map[string]string{"whisker_build": "a file", "whisker_build2/x.txt": ""})
+	got = goModFor(t, filepath.Join(app, "main.wsk"), "example.com/app/password")
+	if !strings.HasPrefix(got, "module example.com/app/whisker_build3\n") {
+		t.Errorf("go.mod:\n%s", got)
+	}
+	if got := goModFor(t, filepath.Join(app, "main.wsk"), "strings"); !strings.HasPrefix(got, "module whisker_build\n") {
+		t.Errorf("without the user's module, go.mod:\n%s", got)
+	}
+}

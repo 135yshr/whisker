@@ -2258,7 +2258,9 @@ path under the module must be a package of it: a directory of the module that
 holds Go files, and not inside a subdirectory with a `go.mod` of its own, which
 is another module and is not added. A path that is not is an error before
 anything is fetched, saying the package is not in the module and where the
-module is. The `replace`
+module is. The module's `internal` packages may be imported too
+(`import go "example.com/app/internal/calc"`), as a Go file of the module may
+import them: the program is built as a package below the module's path. The `replace`
 directives of that `go.mod` are used, a relative directory in one taken from the
 module's own directory, and so is its `go.sum`. The `go.mod` is read by the Go
 toolchain only when the program imports that module: under any other `go.mod`

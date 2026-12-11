@@ -215,6 +215,23 @@ func (um *userModule) goModAddition(skip ...string) (string, error) {
 	return b.String(), nil
 }
 
+// buildModulePath is the module path of the build module when the user's module
+// is added to it: a path below the user's, so that the program may import the
+// module's internal packages, as a Go file of the module may. Its last element
+// names no file or directory of the user's module: a package of the user's
+// module at that path would make the build module's own package ambiguous. The
+// first of whisker_build, whisker_build2, whisker_build3, ... that is free is
+// taken.
+func (um *userModule) buildModulePath() string {
+	name := buildModuleName
+	for i := 2; ; i++ {
+		if _, err := os.Lstat(filepath.Join(um.dir, name)); err != nil {
+			return um.path + "/" + name
+		}
+		name = buildModuleName + strconv.Itoa(i)
+	}
+}
+
 var (
 	majorSuffix = regexp.MustCompile(`/v(\d+)$`)
 	gopkgInPath = regexp.MustCompile(`^gopkg\.in/.*\.v(\d+)(-unstable)?$`)

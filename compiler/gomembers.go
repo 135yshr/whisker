@@ -159,10 +159,6 @@ func (c *Compiler) writeGoMod(dir, srcPath string, paths []string) error {
 // cannot be read or used.
 func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (um *userModule, userDir string, err error) {
 	modRoot := c.findModuleRoot()
-	modContent, err := buildModContent(goVersionFor(modRoot), modRoot)
-	if err != nil {
-		return nil, "", err
-	}
 	// The user's go.mod is read by the Go toolchain only once the program is
 	// known to import the module: its path is taken from the text first.
 	if found := findUserModuleDir(srcPath); found != "" && len(paths) > 0 {
@@ -174,6 +170,14 @@ func (c *Compiler) writeBuildMod(dir, srcPath string, paths []string) (um *userM
 				return nil, userDir, err
 			}
 		}
+	}
+	module := buildModuleName
+	if um != nil {
+		module = um.buildModulePath()
+	}
+	modContent, err := buildModContentFor(module, goVersionFor(modRoot), modRoot)
+	if err != nil {
+		return nil, userDir, err
 	}
 	if um != nil {
 		var skip []string
