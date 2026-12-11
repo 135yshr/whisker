@@ -27,6 +27,13 @@ type Files struct {
 // and none of its functions is read.
 var ErrOtherModule = errors.New("another module")
 
+// errCgo is why a package with a file that imports "C" is not read. What C
+// declares is known only to cgo, which the reader does not run: go/types told
+// to take C as known still folds constants, such as unsafe.Sizeof of a struct
+// with a C field, to values the build does not have. So no function of the
+// package is read, and a package that imports it does not type check.
+var errCgo = errors.New("the package uses cgo, which is not read")
+
 // Config tells a Reader where the user's module is and how to find what it
 // does not read itself.
 type Config struct {
@@ -191,6 +198,10 @@ func (r *Reader) load(importPath string, p *pkgData) error {
 			return err
 		}
 		for _, imp := range f.Imports {
+			if imp.Path.Value == `"C"` {
+				p.at = r.display(imp.Pos())
+				return errCgo
+			}
 			// A dot import makes the names of a package appear as if they were
 			// this one's, so a package variable would look like a local.
 			if imp.Name != nil && imp.Name.Name == "." && p.dot == nil {
@@ -218,9 +229,6 @@ func (r *Reader) load(importPath string, p *pkgData) error {
 	conf := types.Config{
 		Importer: importerFunc(r.importLocked),
 		Sizes:    r.sizes,
-		// A file of the package may use cgo, which is not read: the
-		// functions that touch C are refused, and the others are read.
-		FakeImportC: true,
 		Error: func(err error) {
 			if first != nil {
 				return

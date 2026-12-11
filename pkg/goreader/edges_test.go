@@ -151,34 +151,33 @@ func TestAPackageOfAnotherModuleUnderTheModulesPathIsOnlyImported(t *testing.T) 
 	}
 }
 
-// A file of the package that uses cgo does not stop the reader from reading a
-// function that does not; one that uses cgo, directly or through a call, is
-// refused.
-func TestCgoInAnotherFileOfThePackageDoesNotRefuseTheRest(t *testing.T) {
+// A package with a file that uses cgo is not read at all. go/types alone
+// cannot know what C declares, so even a constant may come out wrong: here N is
+// 4 with cgo, as C.int is, but go/types would give 8 if it took C as known. So
+// no function of the package is read, one that does not use cgo included.
+func TestAPackageThatUsesCgoIsNotRead(t *testing.T) {
 	r := newReader(t, map[string]string{
-		"lib/lib.go": "package lib\n\nfunc F(a int) int { return a + 1 }\n\nfunc H(a int) int { return G(a) }\n",
-		"lib/c.go":   "package lib\n\n// #include <stdlib.h>\nimport \"C\"\n\nfunc G(a int) int {\n\treturn int(C.abs(C.int(a)))\n}\n",
+		"lib/lib.go": "package lib\n\nfunc F(a int) int { return a + 1 }\n",
+		"lib/c.go":   "package lib\n\nimport \"C\"\nimport \"unsafe\"\n\ntype S struct{ x C.int }\n\nconst N = unsafe.Sizeof(S{})\n\nfunc G() uint64 { return uint64(N) }\n\nfunc H(a C.int) int { return 1 }\n",
 	})
-	if _, rej := r.Read(libPath, "F"); rej != nil {
-		t.Errorf("lib.F does not use cgo: %v", rej)
-	}
-	_, rej := r.Read(libPath, "G")
-	if rej == nil || !strings.HasPrefix(rej.Error(), "lib/c.go:7: cgo is not read") {
-		t.Errorf("lib.G uses cgo: %v", rej)
-	}
-	_, rej = r.Read(libPath, "H")
-	if rej == nil || !strings.HasPrefix(rej.Error(), "lib/c.go:7: cgo is not read") {
-		t.Errorf("lib.H calls a function that uses cgo: %v", rej)
+	for _, name := range []string{"F", "G", "H"} {
+		f, rej := r.Read(libPath, name)
+		if rej == nil || !strings.HasPrefix(rej.Error(), "lib/c.go:3: the package uses cgo, which is not read") {
+			t.Errorf("lib.%s: got %v, %v", name, f, rej)
+		}
 	}
 }
 
-// A type of cgo in the signature is refused as cgo too.
-func TestCgoInTheSignatureIsRefused(t *testing.T) {
+// A package of the module that imports one that uses cgo is not read either:
+// the constants and types it takes from there are not known.
+func TestAPackageThatImportsOneThatUsesCgoIsNotRead(t *testing.T) {
 	r := newReader(t, map[string]string{
-		"lib/c.go": "package lib\n\nimport \"C\"\n\nfunc G(a C.int) int {\n\treturn 1\n}\n",
+		"b/b.go":     "package b\n\n// #include <stdlib.h>\nimport \"C\"\n\nconst K = 7\n",
+		"lib/lib.go": "package lib\n\nimport \"example.com/m/b\"\n\nfunc F(a int) int { return a + b.K }\n",
 	})
-	if _, rej := r.Read(libPath, "G"); rej == nil || !strings.HasPrefix(rej.Error(), "lib/c.go:5: cgo is not read") {
-		t.Errorf("got %v", rej)
+	f, rej := r.Read(libPath, "F")
+	if rej == nil || !strings.Contains(rej.Error(), "the package uses cgo, which is not read") {
+		t.Errorf("got %v, %v", f, rej)
 	}
 }
 

@@ -2343,10 +2343,11 @@ recursion, floating point, goroutines, channels, `select`, `defer` and
 `recover`, function values and closures, a type `switch`, `fallthrough`,
 `goto` and labels, calls through an interface, generics, package variables
 (a function of a package with a dot import, `import . "path"`, is not read,
-since it would make a package variable look like a local), cgo (a function
-that names anything of `C`; the other functions of a package with a cgo file
-are read), and a call of anything outside
-the module, the standard library included.
+since it would make a package variable look like a local), cgo (no function
+of a package with a file that has `import "C"` is read, nor of a package that
+imports one: what `C` declares is known only to cgo, which even a constant
+such as `unsafe.Sizeof` of a struct with a `C` field depends on), and a call
+of anything outside the module, the standard library included.
 
 A package of your module is not read when Go would compile other files than
 the ones on disk: with `-overlay` in `GOFLAGS`, no function of the module is

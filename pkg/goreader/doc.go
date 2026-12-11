@@ -30,8 +30,9 @@
 // pointers, slices, maps, functions returning error, recursion, floating point,
 // goroutines, channels, select, defer, recover, function values and closures,
 // type switches, fallthrough, goto and labels, interface calls, generics,
-// package variables, cgo, and a call of anything outside the module (the
-// standard library included).
+// package variables, cgo (a package with a file that imports "C" is not read
+// at all, nor is a package that imports it), and a call of anything outside
+// the module (the standard library included).
 //
 // # The representation
 //

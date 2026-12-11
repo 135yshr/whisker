@@ -1,6 +1,7 @@
 package goreader
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/constant"
@@ -42,6 +43,9 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 	if r.sizes == nil {
 		return result{rej: &Rejection{At: Pos{File: importPath}, Reason: "the target architecture is not known", Via: []string{qualified}}}
 	}
+	if errors.Is(p.err, errCgo) {
+		return result{rej: &Rejection{At: p.at, Reason: p.err.Error(), Via: []string{qualified}}}
+	}
 	if p.err != nil {
 		return result{rej: &Rejection{At: p.at, Reason: "the package cannot be read: " + p.err.Error(), Via: []string{qualified}}}
 	}
@@ -65,7 +69,6 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 			res = result{rej: s.rej}
 		}
 	}()
-	t.noCgo()
 	t.signature()
 	// A named result starts at zero.
 	for _, v := range t.named {
@@ -73,19 +76,6 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 	}
 	f.Body = append(f.Body, t.block(decl.Body.List)...)
 	return result{f: f}
-}
-
-// noCgo refuses a function that names anything of C, in its signature or its
-// body: go/types was told to take C as known, so nothing else would stop it.
-func (t *fn) noCgo() {
-	ast.Inspect(t.decl, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok {
-			if pn, isPkg := t.p.info.Uses[id].(*types.PkgName); isPkg && pn.Imported().Path() == "C" {
-				t.reject(id.Pos(), "cgo is not read")
-			}
-		}
-		return true
-	})
 }
 
 // signature reads what the function takes and gives.
