@@ -26,12 +26,6 @@ type GoBuild struct {
 	Go  func(dir string, args ...string) *exec.Cmd
 }
 
-// GoBuilder is what the Go packages a program was checked with offer when the
-// functions they read can be compiled and run: the place to build them.
-type GoBuilder interface {
-	GoBuild() GoBuild
-}
-
 // GoRunner runs Go functions of the user's module compiled: one program, built
 // once, that calls any of the functions it was built for on the inputs it is
 // given.

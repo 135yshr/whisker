@@ -1,0 +1,144 @@
+package cli
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/verify"
+	"github.com/135yshr/whisker/runtime/rt"
+)
+
+// Each planted bug is a counterexample only once a run of the function, built
+// as `whisker run` builds it, breaks in Go on it too: the report says what
+// the run said.
+func TestAPlantedGoBugReproducesInARun(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	for _, c := range []struct {
+		name, wsk string
+		want      []string
+	}{
+		{"wrong comparison", "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  calc.badMax(a, b)\n}\n",
+			[]string{"counterexample: biggest (", "  confirmed by a run: ", "contract violated: biggest ensures result >= a && result >= b"}},
+		{"overflow", "fn next(n Int) Int\n  requires n >= 0 && n <= 127\n  ensures result > n\n{\n  calc.inc(n)\n}\n",
+			[]string{"counterexample: next (n = 127)\n", "  confirmed by a run: ", "contract violated: next ensures result > n"}},
+		{"division by zero", "fn ratio(a Int, b Int) Int\n  ensures true\n{\n  calc.ratio(a, b)\n}\n",
+			[]string{"counterexample: ratio (", "  confirmed by a run: ", "divide by zero"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			path := calcApp(t, c.wsk)
+			out, errs, code := verifyIn(t, path)
+			if code != 1 {
+				t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+			}
+			for _, w := range c.want {
+				if !strings.Contains(out, w) {
+					t.Errorf("missing %q in:\n%s", w, out)
+				}
+			}
+		})
+	}
+}
+
+// A counterexample that a run of the function does not break is not reported
+// as one: the solver's model and Go do not agree on it, so it is unknown.
+func TestACounterexampleARunDoesNotBreakIsUnknown(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	saved := runCall
+	t.Cleanup(func() { runCall = saved })
+	runCall = func(path, fn string, args []string) (string, error) { return "", nil }
+	path := calcApp(t, "fn next(n Int) Int\n  requires n >= 0 && n <= 127\n  ensures result > n\n{\n  calc.inc(n)\n}\n")
+	out, errs, code := verifyIn(t, path)
+	want := "unknown: next (the solver found n = 127, which breaks ensures result > n, but a run of next(127) in Go returns, so it is not reported as a counterexample)\n"
+	if code != 1 || !strings.Contains(out, want) || strings.Contains(out, "counterexample:") {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// plantedGo is Go with a bug planted: what calc.Max returns is one more when
+// a is past 10.
+type plantedGo struct{ run verify.GoRun }
+
+func (p plantedGo) Run(f *goreader.Func, cases [][]rt.Value) ([]verify.GoOutcome, error) {
+	out, err := p.run.Run(f, cases)
+	if err != nil || f.Name != "Max" {
+		return out, err
+	}
+	for i, c := range cases {
+		if c[0].(*rt.Int).Val > 10 {
+			out[i].Results[0] += "0"
+		}
+	}
+	return out, nil
+}
+
+// A proof rests on the model of each Go function it reads, so each is run
+// against Go compiled on generated inputs, edges first. One that differs
+// leaves the proof unknown, and the report shows the smallest input it
+// differs on and the seed.
+func TestAProofOnAModelThatDiffersFromGoIsUnknown(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	saved := newGoRun
+	t.Cleanup(func() { newGoRun = saved })
+	newGoRun = func(b verify.GoBuild, funcs []*goreader.Func) (verify.GoRun, error) {
+		run, err := saved(b, funcs)
+		if err != nil {
+			return nil, err
+		}
+		return plantedGo{run}, nil
+	}
+	path := calcApp(t, "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n  ensures result == a || result == b\n{\n  calc.max(a, b)\n}\n")
+	out, errs, code := verifyIn(t, "-seed", "5", path)
+	for _, w := range []string{
+		"unknown: biggest (its proof rests on the model of calc.Max, which differs from Go)\n",
+		"  reads Go: calc.Max (calc/calc.go:4)\n",
+		"  differs from Go: calc.Max (calc/calc.go:4) on a = 11, b = 0: Go returns 110, the model returns 11 (seed 5)\n",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing %q", w)
+		}
+	}
+	if code != 1 {
+		t.Errorf("code %d", code)
+	}
+	if t.Failed() {
+		t.Logf("stdout:\n%s\nstderr:\n%s", out, errs)
+	}
+}
+
+// With no bug planted, a Go function agrees with its model, and the proof
+// stands; the comparison writes nothing.
+func TestAProofOnAModelThatAgreesWithGoIsProved(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := calcApp(t, "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  calc.max(a, b)\n}\n")
+	out, errs, code := verifyIn(t, path)
+	if code != 0 || out != "proved: biggest\n  reads Go: calc.Max (calc/calc.go:4)\n" {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// Proofs in one file that read different Go functions are each compared: the
+// program that runs them is built again for a function it was not built for.
+func TestProofsThatReadDifferentGoFunctionsAreEachCompared(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := calcApp(t, "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  calc.max(a, b)\n}\n\n"+
+		"fn next(n Int) Int\n  requires n >= 0 && n <= 126\n  ensures result > n\n{\n  calc.inc(n)\n}\n")
+	out, errs, code := verifyIn(t, path)
+	want := "proved: biggest\n  reads Go: calc.Max (calc/calc.go:4)\nproved: next\n  reads Go: calc.Inc (calc/calc.go:20)\n"
+	if code != 0 || out != want {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// -seed must be a number.
+func TestVerifySeedMustBeANumber(t *testing.T) {
+	_, errs, code := verifyIn(t, "-seed", "x")
+	if code != 1 || !strings.Contains(errs, "-seed") {
+		t.Fatalf("code %d, stderr %s", code, errs)
+	}
+}

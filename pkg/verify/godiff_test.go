@@ -155,8 +155,8 @@ func TestAMismatchIsShrunkAndNamesTheSeed(t *testing.T) {
 	if m.Input != "a = 11, b = 1" || m.Seed != 42 || m.Go != "returns 111" || m.Model != "returns 11" {
 		t.Fatalf("%+v", m)
 	}
-	want := "lib.Div (lib/lib.go:14) differs from its model on a = 11, b = 1: Go returns 111, the model returns 11 (seed 42)"
-	if m.Error() != want {
-		t.Errorf("got  %s\nwant %s", m.Error(), want)
+	want := "lib.Div (lib/lib.go:14) on a = 11, b = 1: Go returns 111, the model returns 11 (seed 42)"
+	if m.String() != want {
+		t.Errorf("got  %s\nwant %s", m.String(), want)
 	}
 }

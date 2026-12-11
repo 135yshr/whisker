@@ -14,6 +14,7 @@ import (
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 func runVerifyCommand(args []string) {
@@ -43,6 +44,7 @@ func parseTimeout(s string) (time.Duration, error) {
 func runVerify(args []string, stdout, stderr io.Writer) int {
 	timeout := verify.DefaultTimeout
 	strict := false
+	var seed *uint64
 	var patterns []string
 	for i := 0; i < len(args); i++ {
 		switch {
@@ -60,6 +62,22 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 				return 1
 			}
 			timeout = t
+		case args[i] == "-seed" || strings.HasPrefix(args[i], "-seed="):
+			text, given := strings.CutPrefix(args[i], "-seed=")
+			if !given {
+				if i+1 >= len(args) {
+					fmt.Fprintln(stderr, "error: -seed needs a value")
+					return 1
+				}
+				i++
+				text = args[i]
+			}
+			n, err := strconv.ParseUint(text, 10, 64)
+			if err != nil {
+				fmt.Fprintf(stderr, "error: -seed must be a non-negative whole number, got %q\n", text)
+				return 1
+			}
+			seed = &n
 		case strings.HasPrefix(args[i], "-timeout="):
 			t, err := parseTimeout(strings.TrimPrefix(args[i], "-timeout="))
 			if err != nil {
@@ -79,6 +97,17 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		report(stderr, err)
 		return 1
+	}
+	// The Go functions a proof reads are compared with their model on inputs
+	// drawn from a seed, as a prop_ function's are: the same seed draws the
+	// same inputs.
+	drawn, count, err := rttesting.PropConfig()
+	if err != nil {
+		report(stderr, err)
+		return 1
+	}
+	if seed == nil {
+		seed = &drawn
 	}
 
 	// With no files, verify reads ./... : subdirectories are not left out of a gate.
@@ -128,11 +157,11 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		if gp != nil {
 			opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
 		}
-		info, terrs := func() (*checker.TypeInfo, []*checker.TypeError) {
-			defer release()
-			return checker.New(opts...).Check(prog)
-		}()
+		// The packages are kept until the proofs are done: the Go functions
+		// they read are built where they were read, to be compared.
+		info, terrs := checker.New(opts...).Check(prog)
 		if len(terrs) > 0 {
+			release()
 			for _, e := range terrs {
 				fmt.Fprintln(stderr, e)
 			}
@@ -147,11 +176,14 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		verified += len(order)
-		outcomes, fatal := verifyAll(prog, info, order, z3, timeout)
+		cmp := &goComparer{gp: gp, z3: z3, seed: *seed, count: count}
+		outcomes, fatal := verifyAll(prog, info, order, z3, timeout, cmp)
+		release()
 		if fatal != nil {
 			fmt.Fprintln(stderr, fatal)
 			return 1
 		}
+		confirmInGo(f, order, outcomes)
 		for _, fn := range order {
 			o := outcomes[fn.Name]
 			switch {
@@ -173,6 +205,9 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 				for _, at := range o.rep.InGo {
 					fmt.Fprintf(stdout, "  in Go: %s\n", at)
 				}
+				if o.run != "" {
+					fmt.Fprintf(stdout, "  confirmed by a run: %s\n", o.run)
+				}
 				status = 1
 			default:
 				fmt.Fprintf(stdout, "unknown: %s (%s)\n", fn.Name, o.rep.Detail)
@@ -181,6 +216,9 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			// What the proof rests on in Go is said whatever became of it.
 			if o.skipped == "" && o.err == nil && len(o.reads) > 0 {
 				fmt.Fprintf(stdout, "  reads Go: %s\n", strings.Join(o.reads, ", "))
+			}
+			for _, d := range o.differs {
+				fmt.Fprintf(stdout, "  differs from Go: %s\n", d)
 			}
 		}
 	}
@@ -209,6 +247,12 @@ type outcome struct {
 	err     error
 	// reads names the Go functions the proof expanded (verify.ReadsGo).
 	reads []string
+	// differs says, for each Go function read whose model differs from Go
+	// compiled, an input it differs on (see goComparer).
+	differs []string
+	// run is what a run of the function in Go said on a counterexample,
+	// which it broke on too (see confirmInGo).
+	run string
 }
 
 // verifyAll verifies each function of a file. A proof takes the `ensures` of the
@@ -216,7 +260,11 @@ type outcome struct {
 // callee was skipped, disproved, undecided, or is part of a cycle of such
 // assumptions is not reported as proved, but as unknown, saying which. The error
 // is one that stops the whole run.
-func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt, z3 string, timeout time.Duration) (map[string]*outcome, error) {
+//
+// A proof that reads Go rests on the model of each Go function it reads, so
+// each is compared with Go compiled (cmp): a proof on a model that differs
+// is not taken.
+func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt, z3 string, timeout time.Duration, cmp *goComparer) (map[string]*outcome, error) {
 	// A callee is looked up among every pure function, not only those with a
 	// contract: one with none is verified too, for what it divides by and the
 	// contracts it calls, before a caller may rely on it.
@@ -255,7 +303,8 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				return
 			}
 			outs[i].rep = rep
-			if rep.Status != verify.Proved && unproved == "" {
+			cmp.apply(outs[i], v.GoFuncs)
+			if outs[i].rep.Status != verify.Proved && unproved == "" {
 				unproved = v.Func
 			}
 		}
@@ -311,7 +360,8 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			return o
 		}
 		o.rep = rep
-		if rep.Status != verify.Proved {
+		cmp.apply(o, v.GoFuncs)
+		if o.rep.Status != verify.Proved {
 			return o
 		}
 		for _, callee := range v.Calls {

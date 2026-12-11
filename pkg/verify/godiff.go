@@ -67,8 +67,11 @@ type GoMismatch struct {
 	Cases int
 }
 
-func (m *GoMismatch) Error() string {
-	return fmt.Sprintf("%s (%s) differs from its model on %s: Go %s, the model %s (seed %d)",
+// String says where the function is, the input, what each did, and the
+// seed: `calc.Max (calc/calc.go:4) on a = 0, b = -1: Go returns 0, the model
+// returns -1 (seed 7)`.
+func (m *GoMismatch) String() string {
+	return fmt.Sprintf("%s (%s) on %s: Go %s, the model %s (seed %d)",
 		m.Func.Qualified, m.Func.At, m.Input, m.Go, m.Model, m.Seed)
 }
 
