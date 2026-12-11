@@ -150,6 +150,25 @@ func (c *Checker) effectfulMember(m *ast.MemberExpr) (what string, ok bool) {
 	return what, true
 }
 
+// goReadAsPure reports whether m names a function of a Go package imported
+// with import go that is read completely, and so is pure.
+func (c *Checker) goReadAsPure(m *ast.MemberExpr) bool {
+	obj, isIdent := m.Object.(*ast.Ident)
+	if !isIdent || c.bound(obj.Name) || !c.goImports[obj.Name] {
+		return false
+	}
+	purity, ok := c.goPackages.(types.GoPurity)
+	if !ok {
+		return false
+	}
+	member, found := c.goMember(m)
+	if !found || member.Kind != types.GoFuncMember || member.Func == nil {
+		return false
+	}
+	pure, _ := purity.Pure(member.Path, member.Name)
+	return pure
+}
+
 // noteCallEffects looks at the call of a function of type ft that has every
 // argument it needs, and notes its effects, if it has any.
 func (c *Checker) noteCallEffects(e *ast.CallExpr, ft types.FuncType, calleeName string) {
@@ -306,6 +325,10 @@ func (c *Checker) noteBareCall(e ast.Expr, t types.Type) {
 			c.noteUnknownCall(r.Token.Pos, r.Name)
 		}
 	case *ast.MemberExpr:
+		if c.goReadAsPure(r) {
+			// A Go function read completely is pure here as in a call.
+			return
+		}
 		if what, ok := c.effectfulMember(r); ok {
 			c.noteEffect(r.Token.Pos, what)
 		} else if _, ok := goOwnerOf(c.typeOf(r.Object)); ok {

@@ -67,6 +67,17 @@ func TestCheckPassesAPureFnCallingAReadGoFunction(t *testing.T) {
 	unchanged(t, filepath.Dir(path), before)
 }
 
+// A pipe into the Go function is the same call, and passes check too.
+func TestCheckPassesAPureFnPipingIntoAReadGoFunction(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := pureGoApp(t, "import go \"example.com/app/password\"\n\nfn twice(n Int) Int {\n  n |> password.double\n}\n\nprint(twice(21))\n")
+	out, errs, code := checkIn(t, path)
+	if code != 0 || !strings.Contains(out, "All checks passed") {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
 // With a theorem about it, verify does not translate the Go call yet, and says
 // the function is skipped because the Go function is read but not yet proved.
 func TestVerifySkipsAPureFnCallingAReadGoFunction(t *testing.T) {
@@ -82,6 +93,21 @@ func TestVerifySkipsAPureFnCallingAReadGoFunction(t *testing.T) {
 		t.Errorf("stdout:\n%s", out.String())
 	}
 	unchanged(t, filepath.Dir(path), before)
+}
+
+// A Go type written as a call is a conversion, not a Go function that was read:
+// verify still skips it, with the reason it always gave.
+func TestVerifySkipsAGoConversionWithoutCallingItRead(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := pureGoApp(t, "import go \"time\"\n\nfn nanos(n Int) Int\n  ensures result == n * 2\n{\n  time.Duration(n) * 2\n}\n")
+	var out, errs strings.Builder
+	if code := runVerify([]string{path}, &out, &errs); code != 0 {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
+	}
+	if strings.Contains(out.String(), "read as pure") || !strings.Contains(out.String(), "skipped: nanos (a call of time.Duration is not supported)") {
+		t.Errorf("stdout:\n%s", out.String())
+	}
 }
 
 // A pure fn that calls a Go function with a loop is refused, with the Go file,

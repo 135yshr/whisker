@@ -81,3 +81,27 @@ func TestEffectFnMayCallAnyGoFunction(t *testing.T) {
 		t.Fatal(messages(errs))
 	}
 }
+
+// A Go function that is read completely is pure as a pipe stage too, under
+// strict effects as well: `n |> lib.double` is `lib.double(n)`.
+func TestPureFnMayPipeIntoAGoFunctionThatIsRead(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		if got := strictErrs(t, userImports+"fn f(n Int) Int { n |> lib.double }\n", strict, userGo); got != "" {
+			t.Errorf("strict=%v: %s", strict, got)
+		}
+	}
+}
+
+// A Go function that is read and refused stays refused as a pipe stage, with
+// the reason; so is one of no known purity, under strict effects.
+func TestPureFnPipingIntoAGoFunctionThatIsNotReadFails(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		got := strictErrs(t, userImports+"fn f(n Int) Int { n |> lib.sum }\n", strict, userGo)
+		if !strings.Contains(got, "cannot call lib.sum, which has side effects (lib/lib.go:5: a for loop is not read)") {
+			t.Errorf("strict=%v: %s", strict, got)
+		}
+	}
+	if got := strictErrs(t, userImports+"fn f(n Int) Int { n |> lib.double }\n", true, userGo.fakeGo); !strings.Contains(got, "function f is pure, so it cannot call lib.double") {
+		t.Errorf("without purity information: %s", got)
+	}
+}
