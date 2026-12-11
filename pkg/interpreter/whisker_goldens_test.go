@@ -59,7 +59,7 @@ func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 		// A self tail call runs past the depth limit without growing it.
 		"tail_calls",
 		// Sum types taken apart by match, with guards and nested patterns.
-		"sum_kitty",
+		"sum_variants",
 	} {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile(filepath.Join("..", "..", "testdata", "whisker", name+".wsk"))
