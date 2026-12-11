@@ -101,11 +101,11 @@ func hasOverlay(goflags string) bool {
 // quotes, with nothing unescaped inside. ok is false for a quote left open.
 func splitQuoted(s string) (fields []string, ok bool) {
 	isSpace := func(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
-	for len(s) > 0 {
-		for len(s) > 0 && isSpace(s[0]) {
+	for s != "" {
+		for s != "" && isSpace(s[0]) {
 			s = s[1:]
 		}
-		if len(s) == 0 {
+		if s == "" {
 			break
 		}
 		if q := s[0]; q == '"' || q == '\'' {
