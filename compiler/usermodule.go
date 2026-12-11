@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/135yshr/whisker/pkg/ast"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -271,4 +272,16 @@ func (s *buildSite) withGoWorkNote(err error) error {
 		return err
 	}
 	return fmt.Errorf("%w\nnote: %s exists, but go.work is not read; point at the modules this one needs with replace in go.mod", err, work)
+}
+
+// importsUserModule reports whether prog, which came from srcPath, imports a
+// package of the Go module its file sits in.
+func (c *Compiler) importsUserModule(prog *ast.Program, srcPath string) bool {
+	paths := goImportPaths(prog)
+	dir := findUserModuleDir(srcPath)
+	if len(paths) == 0 || dir == "" {
+		return false
+	}
+	text, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	return err == nil && importsModule(paths, modulePath(string(text)))
 }

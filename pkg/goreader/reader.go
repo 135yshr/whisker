@@ -165,7 +165,7 @@ func (r *Reader) load(importPath string, p *pkgData) error {
 			return err
 		}
 		for _, imp := range f.Imports {
-			// A dot import brings the names of a package in as if they were
+			// A dot import makes the names of a package appear as if they were
 			// this one's, so a package variable would look like a local.
 			if imp.Name != nil && imp.Name.Name == "." {
 				p.at = r.display(imp.Pos())

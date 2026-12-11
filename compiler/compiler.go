@@ -104,6 +104,18 @@ func (c *Compiler) compileToGo(source, filename string, site *buildSite) (string
 	if err != nil {
 		return "", err
 	}
+	// A program that imports its own Go module is read the way a build reads
+	// it, in a build directory that is removed again, so that what is pure is
+	// the same for transpile as for run and check. Any other program is only
+	// shown, and keeps the lenient reading.
+	if site == nil && c.importsUserModule(prog, filename) {
+		own, err := newBuildSite("whisker-transpile-*", filename)
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(own.dir)
+		site = own
+	}
 
 	typeInfo, goSrc, err := c.check(prog, site)
 	if err != nil {

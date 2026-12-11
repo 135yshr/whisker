@@ -92,7 +92,7 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 	load := newTypesLoader(lister)
 	pkgs := newGoPackages(src, load)
 	if site != nil && site.userDir != "" {
-		pkgs.(*goPackages).reader = newModuleReader(site.userPath, site.userDir, lister, load)
+		pkgs.(*goPackages).reader = newModuleReader(site.userPath, site.userDir, c.goArch(dir), lister, load)
 	}
 	return goEnv{src: src, pkgs: pkgs}, nil
 }
