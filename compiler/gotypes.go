@@ -55,6 +55,17 @@ func (g *goPackages) Pure(path, name string) (pure bool, why string) {
 	return true, ""
 }
 
+// ReadGo answers the function name of the package path as the reader read it,
+// for verify to expand, or the reason it was not read. It is the same reader
+// Pure asks, so what a proof expands is what the checker let a pure function
+// call.
+func (g *goPackages) ReadGo(path, name string) (*goreader.Func, *goreader.Rejection) {
+	if g.reader == nil {
+		return nil, &goreader.Rejection{Reason: "no module is read", Via: []string{name}}
+	}
+	return g.reader.Read(path, name)
+}
+
 // Member implements types.GoPackages.
 func (g *goPackages) Member(path, written string) (types.GoMember, error) {
 	pkg, err := g.src.Package(path)

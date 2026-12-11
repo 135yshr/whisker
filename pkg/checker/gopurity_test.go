@@ -81,6 +81,27 @@ func TestPureFnCallingGoWithoutPurityInformationStillFails(t *testing.T) {
 	}
 }
 
+// The checker records each member that names a Go function read completely,
+// called or piped into, and the Go packages it asked: verify expands the call
+// through them.
+func TestTheGoFunctionsReadCompletelyAreRecorded(t *testing.T) {
+	info, errs := goCheck(t, userImports+"fn f(n Int) Int { lib.double(n) + (n |> lib.double) }\neffect fn g(n Int) Int { lib.sum(n) }\n", userGo)
+	if len(errs) > 0 {
+		t.Fatal(messages(errs))
+	}
+	if len(info.GoReadFuncs) != 2 {
+		t.Fatalf("recorded %v", info.GoReadFuncs)
+	}
+	for m, member := range info.GoReadFuncs {
+		if m.Member != "double" || member.Path != "example.com/app/lib" || member.Name != "Double" || member.Func == nil {
+			t.Errorf("%s recorded as %+v", m.Member, member)
+		}
+	}
+	if info.GoPackages == nil {
+		t.Error("the Go packages are not recorded")
+	}
+}
+
 func TestEffectFnMayCallAnyGoFunction(t *testing.T) {
 	_, errs := goCheck(t, userImports+"effect fn f(n Int) Int { lib.sum(n) + lib.double(n) }\n", userGo)
 	if len(errs) > 0 {
