@@ -41,7 +41,7 @@ func (t *fn) expr(e ast.Expr) Expr {
 		if !ok {
 			t.reject(e.OpPos, "the operator %s is not read", e.Op)
 		}
-		x, y := t.expr(e.X), t.expr(e.Y)
+		x, y := t.expr(e.X), t.operand(e.Op, e.Y)
 		return &Binary{Op: op, X: x, Y: y, T: t.typeOf(e), At: t.pos(e.OpPos)}
 	case *ast.CallExpr:
 		return t.callExpr(e)
@@ -66,6 +66,22 @@ func (t *fn) expr(e ast.Expr) Expr {
 	}
 	t.reject(e.Pos(), "this expression is not read")
 	return nil
+}
+
+// operand reads the right operand of op. A shift count that is an untyped
+// constant is a uint, as Go converts it: go/types leaves it untyped, and as an
+// int a count such as 1 << 63 would not fit.
+func (t *fn) operand(op token.Token, e ast.Expr) Expr {
+	switch op {
+	case token.SHL, token.SHR, token.SHL_ASSIGN, token.SHR_ASSIGN:
+		e = ast.Unparen(e)
+		if tv, ok := t.p.info.Types[e]; ok && tv.Value != nil {
+			if b, isBasic := tv.Type.(*types.Basic); isBasic && b.Info()&types.IsUntyped != 0 {
+				return t.lit(e, types.TypeAndValue{Type: types.Typ[types.Uint], Value: tv.Value})
+			}
+		}
+	}
+	return t.expr(e)
 }
 
 // lit reads a constant, whose value go/types has computed.

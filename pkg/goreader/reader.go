@@ -21,6 +21,12 @@ type Files struct {
 	Names []string
 }
 
+// ErrOtherModule is what Locate wraps when a package whose path is under the
+// module's belongs to another module, one with a go.mod of its own. Such a
+// package is type checked from Import, as any package outside the module is,
+// and none of its functions is read.
+var ErrOtherModule = errors.New("another module")
+
 // Config tells a Reader where the user's module is and how to find what it
 // does not read itself.
 type Config struct {
@@ -118,17 +124,29 @@ type pkgData struct {
 // Import makes Reader an importer for go/types: a package of the module is
 // checked from source, the others come from the configuration.
 func (r *Reader) Import(importPath string) (*types.Package, error) {
-	if !r.InModule(importPath) {
-		if r.cfg.Import == nil {
-			return nil, fmt.Errorf("cannot import %s", importPath)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.importLocked(importPath)
+}
+
+// importLocked is Import with r.mu held, which is how go/types calls it while
+// a package is checked.
+func (r *Reader) importLocked(importPath string) (*types.Package, error) {
+	if r.InModule(importPath) {
+		p := r.pkg(importPath)
+		// A package of another module under the module's path is imported
+		// as any package outside is.
+		if !errors.Is(p.err, ErrOtherModule) {
+			if p.err != nil {
+				return nil, p.err
+			}
+			return p.types, nil
 		}
-		return r.cfg.Import(importPath)
 	}
-	p := r.pkg(importPath)
-	if p.err != nil {
-		return nil, p.err
+	if r.cfg.Import == nil {
+		return nil, fmt.Errorf("cannot import %s", importPath)
 	}
-	return p.types, nil
+	return r.cfg.Import(importPath)
 }
 
 // pkg parses and checks a package of the module, once.
@@ -198,8 +216,11 @@ func (r *Reader) load(importPath string, p *pkgData) error {
 	}
 	var first error
 	conf := types.Config{
-		Importer: importerFunc(r.Import),
+		Importer: importerFunc(r.importLocked),
 		Sizes:    r.sizes,
+		// A file of the package may use cgo, which is not read: the
+		// functions that touch C are refused, and the others are read.
+		FakeImportC: true,
 		Error: func(err error) {
 			if first != nil {
 				return

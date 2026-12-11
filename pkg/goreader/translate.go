@@ -65,6 +65,7 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 			res = result{rej: s.rej}
 		}
 	}()
+	t.noCgo()
 	t.signature()
 	// A named result starts at zero.
 	for _, v := range t.named {
@@ -72,6 +73,19 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 	}
 	f.Body = append(f.Body, t.block(decl.Body.List)...)
 	return result{f: f}
+}
+
+// noCgo refuses a function that names anything of C, in its signature or its
+// body: go/types was told to take C as known, so nothing else would stop it.
+func (t *fn) noCgo() {
+	ast.Inspect(t.decl, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			if pn, isPkg := t.p.info.Uses[id].(*types.PkgName); isPkg && pn.Imported().Path() == "C" {
+				t.reject(id.Pos(), "cgo is not read")
+			}
+		}
+		return true
+	})
 }
 
 // signature reads what the function takes and gives.
@@ -173,8 +187,17 @@ func (t *fn) convert(pos token.Pos, ty types.Type) Type {
 // block reads statements, flattened: a variable has a name no other has, so a
 // block needs no scope of its own.
 func (t *fn) block(list []ast.Stmt) []Stmt {
-	var out []Stmt
+	return t.appendBlock(nil, list)
+}
+
+// appendBlock appends the statements of list to out. A block inside is
+// appended to the same out, so nested blocks are not copied at every level.
+func (t *fn) appendBlock(out []Stmt, list []ast.Stmt) []Stmt {
 	for _, s := range list {
+		if b, ok := s.(*ast.BlockStmt); ok {
+			out = t.appendBlock(out, b.List)
+			continue
+		}
 		out = append(out, t.stmt(s)...)
 	}
 	return out
@@ -277,7 +300,7 @@ func (t *fn) assign(s *ast.AssignStmt) []Stmt {
 	at := t.pos(s.Pos())
 	if op, ok := assignOps[s.Tok]; ok {
 		x := t.expr(s.Lhs[0])
-		y := t.expr(s.Rhs[0])
+		y := t.operand(s.Tok, s.Rhs[0])
 		return []Stmt{&Assign{Targets: []string{t.target(s.Lhs[0])}, Values: []Expr{&Binary{Op: op, X: x, Y: y, T: x.Type(), At: at}}, At: at}}
 	}
 	// The values are read before the targets are named: in x := x + 1 inside

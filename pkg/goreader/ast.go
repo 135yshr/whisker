@@ -28,9 +28,11 @@ type Kind int
 
 // The kinds of value that are read.
 const (
-	// Int is int, int8 ... int64 and uint8 ... uint32: Whisker's Int.
+	// Int is int, int8 ... int64 and uint8 ... uint32: Whisker's Int. It is
+	// uint too where uint is narrower than 64 bits: on a 32-bit target, uint
+	// is Kind Int, Bits 32, Signed false.
 	Int Kind = iota + 1
-	// UInt is uint and uint64: Whisker's UInt.
+	// UInt is uint64, and uint on a 64-bit target: Whisker's UInt.
 	UInt
 	// Bool is bool.
 	Bool
@@ -40,7 +42,8 @@ const (
 // width and signedness are those of the underlying type.
 type Type struct {
 	Kind Kind
-	// Bits is the width, 64 for int and uint. It is 0 for Bool.
+	// Bits is the width. For int and uint it is the target's, 32 or 64 (as
+	// GOARCH says). It is 0 for Bool.
 	Bits int
 	// Signed is true for the signed integer types.
 	Signed bool
@@ -104,14 +107,20 @@ type Rejection struct {
 }
 
 // Error writes a rejection as `file:line: reason`, and says which function the
-// reason is in when it is not the one asked about.
+// reason is in when it is not the one asked about, and through which calls when
+// the one asked about does not call it directly.
 func (r *Rejection) Error() string {
 	s := r.Reason
 	if p := r.At.String(); p != "" {
 		s = p + ": " + s
 	}
-	if len(r.Via) > 1 {
-		s += fmt.Sprintf(" (in %s, which %s calls)", r.Via[len(r.Via)-1], strings.Join(r.Via[:len(r.Via)-1], " and "))
+	switch len(r.Via) {
+	case 0, 1:
+	case 2:
+		s += fmt.Sprintf(" (in %s, which %s calls)", r.Via[1], r.Via[0])
+	default:
+		// Only the first call is direct: the path shows the others.
+		s += fmt.Sprintf(" (in %s, reached by %s)", r.Via[len(r.Via)-1], strings.Join(r.Via, " → "))
 	}
 	return s
 }
@@ -189,7 +198,8 @@ type Unary struct {
 // Binary is X Op Y. Op is one of + - * / % & | ^ &^ << >> == != < <= > >= &&
 // ||. && and || stop at X when it decides the result. T is the type of the
 // result: Bool for a comparison, and for a shift the type of X, while Y is the
-// count, of whatever integer type it was written.
+// count, of whatever integer type it was written; an untyped constant count is
+// a uint, as Go converts it.
 type Binary struct {
 	Op   string
 	X, Y Expr

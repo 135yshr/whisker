@@ -16,7 +16,9 @@
 //     named types whose underlying type is one of these
 //   - statements: if/else (with an init statement), return, a value switch
 //     without fallthrough, a tagless switch, :=, var and =, x op= y, x++ and
-//     x--, blocks, and panic with a constant argument
+//     x--, blocks, and panic with a constant argument of a basic type (an
+//     alias of one included; a constant of a named type is refused, since
+//     printing it would run its Error or String method)
 //   - expressions: integer and bool values, + - * / % & | ^ &^ << >>, unary - ^
 //     !, comparisons, && and || (short-circuit), conversions between integer
 //     types, and constants and iota, which are folded to the value go/types
@@ -28,8 +30,8 @@
 // pointers, slices, maps, functions returning error, recursion, floating point,
 // goroutines, channels, select, defer, recover, function values and closures,
 // type switches, fallthrough, goto and labels, interface calls, generics,
-// package variables, and a call of anything outside the module (the standard
-// library included).
+// package variables, cgo, and a call of anything outside the module (the
+// standard library included).
 //
 // # The representation
 //

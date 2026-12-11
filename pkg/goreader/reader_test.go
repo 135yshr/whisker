@@ -234,8 +234,21 @@ func TestSwitchBecomesAnIfChainWithTheDefaultLast(t *testing.T) {
 
 func TestBareReturnNamesTheResultsAndNamedResultsStartAtZero(t *testing.T) {
 	f := mustRead(t, lib(t, "func F(a int) (q, r int) { q = a; return }"), "F")
-	if first, ok := f.Body[0].(*goreader.Assign); !ok || first.Targets[0] != "q" {
-		t.Errorf("first statement %#v", f.Body[0])
+	if len(f.Body) != 4 {
+		t.Fatalf("body %d: %#v", len(f.Body), f.Body)
+	}
+	// Both results start at zero, before the body.
+	for i, name := range []string{"q", "r"} {
+		st, ok := f.Body[i].(*goreader.Assign)
+		if !ok || len(st.Targets) != 1 || st.Targets[0] != name || len(st.Values) != 1 {
+			t.Fatalf("statement %d: %#v", i, f.Body[i])
+		}
+		if lit, ok := st.Values[0].(*goreader.Lit); !ok || lit.Int == nil || lit.Int.Sign() != 0 || lit.T.Kind != goreader.Int {
+			t.Errorf("%s starts at %#v", name, st.Values[0])
+		}
+	}
+	if st, ok := f.Body[2].(*goreader.Assign); !ok || st.Targets[0] != "q" || st.Values[0].(*goreader.Var).Name != "a" {
+		t.Errorf("then q = a: %#v", f.Body[2])
 	}
 	ret := f.Body[len(f.Body)-1].(*goreader.Return)
 	if len(ret.Values) != 2 || ret.Values[0].(*goreader.Var).Name != "q" || ret.Values[1].(*goreader.Var).Name != "r" {

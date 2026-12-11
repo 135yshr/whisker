@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	gotypes "go/types"
 	"path/filepath"
@@ -16,11 +17,17 @@ import (
 // the build module, where the user's module is a replace; the packages it
 // imports from outside are read as types, from the same loader the checker
 // uses. Nothing is written.
-func newModuleReader(module, dir, goarch string, lister gopkg.Lister, load func(string) (*gotypes.Package, error)) *goreader.Reader {
+//
+// With an overlay, the build compiles files that are not the ones on disk, and
+// the reader reads the files on disk: then no package of the module is read.
+func newModuleReader(module, dir string, target goTarget, lister gopkg.Lister, load func(string) (*gotypes.Package, error)) *goreader.Reader {
 	return goreader.New(goreader.Config{
 		Module: module,
-		GOARCH: goarch,
+		GOARCH: target.arch,
 		Locate: func(importPath string) (goreader.Files, error) {
+			if target.overlay {
+				return goreader.Files{}, errors.New("the build uses an overlay (-overlay in GOFLAGS), so the files it compiles may not be the ones on disk, which are what is read")
+			}
 			infos, err := gopkg.Load(lister, importPath)
 			if err != nil {
 				return goreader.Files{}, err
@@ -30,9 +37,10 @@ func newModuleReader(module, dir, goarch string, lister gopkg.Lister, load func(
 				return goreader.Files{}, fmt.Errorf("cannot list %s: %s", importPath, info.Err)
 			}
 			// A package under a go.mod of its own is another module, whatever
-			// its path says.
+			// its path says: it is type checked from its export data, and
+			// none of its functions is read.
 			if info.Module != module {
-				return goreader.Files{}, fmt.Errorf("%s is in the module %q, not in %s", importPath, info.Module, module)
+				return goreader.Files{}, fmt.Errorf("%w: %s is in the module %q, not in %s", goreader.ErrOtherModule, importPath, info.Module, module)
 			}
 			// And a package outside the directory is not the module's.
 			if rel, err := filepath.Rel(dir, info.Dir); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -44,14 +52,40 @@ func newModuleReader(module, dir, goarch string, lister gopkg.Lister, load func(
 	})
 }
 
-// goArch is the architecture a build in dir targets, as the go command says.
-// "" when it cannot be told, which leaves the width of int unknown.
-func (c *Compiler) goArch(dir string) string {
-	cmd := c.goCommand(dir, "env", "GOARCH")
+// goTarget is what the reader needs to know of a build: the architecture it
+// targets, "" when it cannot be told, which leaves the width of int unknown;
+// and whether GOFLAGS gives it an overlay.
+type goTarget struct {
+	arch    string
+	overlay bool
+}
+
+// goTargetOf asks the go command about a build in dir, in the build's
+// environment, with GOFLAGS as go env settles it.
+func (c *Compiler) goTargetOf(dir string) goTarget {
+	cmd := c.goCommand(dir, "env", "GOARCH", "GOFLAGS")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
-		return ""
+		// The width of int is unknown, so nothing is read.
+		return goTarget{}
 	}
-	return strings.TrimSpace(out.String())
+	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+	t := goTarget{arch: strings.TrimSpace(lines[0])}
+	if len(lines) > 1 {
+		t.overlay = hasOverlay(lines[1])
+	}
+	return t
+}
+
+// hasOverlay reports whether a GOFLAGS value sets -overlay, with one dash or
+// two, and with or without a value.
+func hasOverlay(goflags string) bool {
+	for _, f := range strings.Fields(goflags) {
+		name, _, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
+		if strings.HasPrefix(f, "-") && name == "overlay" {
+			return true
+		}
+	}
+	return false
 }
