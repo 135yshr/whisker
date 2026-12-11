@@ -116,6 +116,7 @@ func TestAnOverlayInGOFLAGSStopsTheReader(t *testing.T) {
 		"-mod=mod -overlay=" + overlay,
 		`-mod=mod "-overlay=` + overlay + `"`,
 		`-mod=mod '--overlay=` + overlay + `'`,
+		"-mod=mod\n-overlay=" + overlay,
 	} {
 		t.Run(goflags, func(t *testing.T) {
 			t.Setenv("GOFLAGS", goflags)

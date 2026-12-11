@@ -7,6 +7,7 @@ func TestHasOverlayReadsGOFLAGSAsTheGoCommandDoes(t *testing.T) {
 		"":                            false,
 		"-mod=mod":                    false,
 		"-mod=mod -overlay=/x.json":   true,
+		"-mod=mod\n-overlay=/x.json":  true,
 		"--overlay=/x.json":           true,
 		"-overlay":                    true,
 		"-trimpath   -overlay=a.json": true,

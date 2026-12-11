@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	gotypes "go/types"
@@ -61,21 +62,18 @@ type goTarget struct {
 }
 
 // goTargetOf asks the go command about a build in dir, in the build's
-// environment, with GOFLAGS as go env settles it.
+// environment, with GOFLAGS as go env settles it. The values are read as JSON:
+// GOFLAGS may hold a newline, which the go command takes as a separator.
 func (c *Compiler) goTargetOf(dir string) goTarget {
-	cmd := c.goCommand(dir, "env", "GOARCH", "GOFLAGS")
+	cmd := c.goCommand(dir, "env", "-json", "GOARCH", "GOFLAGS")
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
+	var env struct{ GOARCH, GOFLAGS string }
+	if err := cmd.Run(); err != nil || json.Unmarshal(out.Bytes(), &env) != nil {
 		// The width of int is unknown, so nothing is read.
 		return goTarget{}
 	}
-	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
-	t := goTarget{arch: strings.TrimSpace(lines[0])}
-	if len(lines) > 1 {
-		t.overlay = hasOverlay(lines[1])
-	}
-	return t
+	return goTarget{arch: env.GOARCH, overlay: hasOverlay(env.GOFLAGS)}
 }
 
 // hasOverlay reports whether a GOFLAGS value sets -overlay, with one dash or
