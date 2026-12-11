@@ -6,8 +6,8 @@ import (
 	"github.com/135yshr/whisker/pkg/builtins"
 )
 
-// err and hiss are gone: a program writes Err(...) or its own function.
-func TestErrAndHissAreLeftToTheProgram(t *testing.T) {
+// err and fail are gone: a program writes Err(...) or its own function.
+func TestErrAndFailAreLeftToTheProgram(t *testing.T) {
 	if builtins.Known("err") {
 		t.Error("err reaches a builtin in Whisker, want it left to the program")
 	}

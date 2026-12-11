@@ -31,7 +31,7 @@ func ExtractOutputs(tokens iter.Seq[token.Token]) ExampleOutput {
 			continue
 		}
 		j := i + 1
-		// Skip newlines between MEOW and IDENT.
+		// Skip newlines between FUNC and IDENT.
 		for j < len(toks) && toks[j].Type == token.NEWLINE {
 			j++
 		}

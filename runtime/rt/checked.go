@@ -11,7 +11,7 @@ import (
 // every path says the same thing.
 
 // overflow ends the program: the result of op does not fit in an int. The
-// message names the type in the program's dialect: int in meow, Int in Whisker.
+// message names the type as Whisker writes it: Int.
 func overflow(a int64, op string, b int64) {
 	Defect("error: Integer overflow: %d %s %d does not fit in an %s", a, op, b, "Int")
 }

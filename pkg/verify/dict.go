@@ -11,7 +11,7 @@ import (
 	"github.com/135yshr/whisker/pkg/types"
 )
 
-// A Dict[V] (meow's basket[V]) is translated to an SMT-LIB array from String to
+// A Dict[V] is translated to an SMT-LIB array from String to
 // the Option of V: the key is not in the dict when the array holds None under
 // it, and Some(v) when it is. That is the datatype `get` answers with, so
 // get(d, k) is a select, and d[k] is the value inside the Some of a select

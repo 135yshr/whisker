@@ -9,10 +9,10 @@ import (
 
 // Seed states one entry of a fuzz corpus, and answers with ().
 //
-// Only `meow test -fuzz` has anything to do with a seed call: it reads the
+// Only `whisker test -fuzz` has anything to do with a seed call: it reads the
 // calls out of a fuzz target's body before that body is generated. Everywhere
 // else the call is this, which exists so that the arguments are arguments —
-// evaluated where they are written, the way Meow evaluates every other call's.
+// evaluated where they are written, the way Whisker evaluates every other call's.
 // Codegen used to answer a seed call with the () alone and splice the
 // argument expressions into nothing, so a side effect written in one never
 // happened, while the playground's interpreter ran it (#151).
@@ -20,7 +20,7 @@ func Seed(args ...Value) Value {
 	return NewUnit()
 }
 
-// Print prints its arguments (the Meow print function). An error value prints as
+// Print prints its arguments (the Whisker print function). An error value prints as
 // its message, like any other value.
 func Print(args ...Value) Value {
 	parts := make([]string, len(args))

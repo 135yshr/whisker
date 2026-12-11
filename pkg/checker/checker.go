@@ -73,7 +73,7 @@ type TypeInfo struct {
 	// GoConsts holds the members read off a Go package that are constants
 	// there, not variables. Both can have the same type (a big constant and a
 	// *uint64 variable are UInts), and a backend reads them differently: an
-	// untyped constant has to be converted to its Meow type, a variable already
+	// untyped constant has to be converted to its Whisker type, a variable already
 	// has it.
 	GoConsts map[*ast.MemberExpr]bool
 	// GoConversions holds the calls that write a Go named type as a function,
@@ -120,7 +120,7 @@ func (e *TypeError) Error() string {
 	return fmt.Sprintf("%s: error: %s", e.Pos, e.Message)
 }
 
-// Checker performs type checking on a Meow AST.
+// Checker performs type checking on a Whisker AST.
 type Checker struct {
 	// testFile is set for a test file (WithTestFile).
 	testFile bool
@@ -146,8 +146,8 @@ type Checker struct {
 	// They are nameable from a function written above them, because the binding
 	// still runs before the call does.
 	topLevelNames map[string]bool
-	// goImports are the names of the packages written as `nab go`, which are
-	// not Meow's own whatever their path says.
+	// goImports are the names of the packages written as `import go`, which are
+	// not Whisker's own whatever their path says.
 	goImports map[string]bool
 	// lazy is above zero while a part is checked that may not run (the right of
 	// and/or, an arm of a match); `?` is refused in it.
@@ -157,7 +157,7 @@ type Checker struct {
 	// or checking a call's arguments has to know about it: `xs |=| map(f)`
 	// reaches map with two, and `"x" |=| f(2)` hands f "x" before 2.
 	pipedInto map[*ast.CallExpr]ast.Expr
-	// goPackages answers for the Go packages the program imports with `nab go`;
+	// goPackages answers for the Go packages the program imports with `import go`;
 	// nil when the checker was given none, in which case whatever comes from Go
 	// is dynamic.
 	goPackages types.GoPackages
@@ -253,8 +253,8 @@ func WithStrict() Option {
 // GoPackages answers the Go packages the checker was given, or nil.
 func (c *Checker) GoPackages() types.GoPackages { return c.goPackages }
 
-// term is the program's dialect's word for what meow calls word, for an error
-// message: Whisker's for sniff is if.
+// term is Whisker's word for one of the checker's internal words, for an error
+// message: sniff is if (see the dialect's terms).
 func (c *Checker) term(word string) string {
 	return dialect.Whisker.Term(word)
 }
@@ -295,8 +295,8 @@ func article(word string) string {
 	return "a"
 }
 
-// typeName names a type the way the program's dialect writes it: Whisker's
-// fn(int) int for meow's paw(int) int. A declared type keeps its own name.
+// typeName names a type the way Whisker writes it: fn(Int) Int for what the
+// types package holds as paw(int) int. A declared type keeps its own name.
 func (c *Checker) typeName(t types.Type) string {
 	return types.Spell(t, c.term)
 }
@@ -347,7 +347,7 @@ func (c *Checker) declaredInOuterScope(name string) bool {
 //
 // Top-level declarations live in the outermost scope, so a name bound anywhere
 // deeper has been taken over by something written inside a body — a binding, a
-// parameter, a nested meow — and no longer means the function.
+// parameter, a nested fn — and no longer means the function.
 func (c *Checker) reachesTopLevelFunc(name string, ft types.FuncType) bool {
 	for i := len(c.scopes) - 1; i >= 1; i-- {
 		if _, shadowed := c.scopes[i][name]; shadowed {
@@ -374,7 +374,7 @@ func (c *Checker) reachesTopLevelFunc(name string, ft types.FuncType) bool {
 //
 // This answers for a name wherever it is written. A call used to reach the
 // builtin whatever was bound — both backends read their own tables first — so
-// `nyan upper = paw(s) { ... }` left the lambda unreachable while the spec said
+// `upper := fn(s) { ... }` left the lambda unreachable while the spec said
 // the binding won. One rule now covers the read and the call (#154).
 func (c *Checker) reachesBuiltin(name string) bool {
 	return builtins.Known(name) && !c.bound(name) && !c.topLevelNames[name]
@@ -492,8 +492,8 @@ func (c *Checker) spelledHint(name string) string {
 }
 
 // removedHint answers, for a name that stood for a builtin until #253 and is
-// now nothing, what to write instead, in the dialect's own words: Whisker's
-// fail, try and is_error, meow's gag and is_furball. Each is the name of
+// now nothing, what to write instead, in Whisker's own words: fail, try and
+// is_error. Each is the name of
 // nothing now, so a program that defines its own is unaffected; the hint is
 // only for the one that did not. Empty for any other name, and for a word
 // that never was a builtin (try, for one).
@@ -501,7 +501,6 @@ func (c *Checker) removedHint(name string) string {
 	if hint := removedNumericHint(name); hint != "" {
 		return hint
 	}
-	errWord := c.term("hiss")
 	switch name {
 	case "int":
 		return "; int(v) is gone: write parseInt(s) to read text (a Result[Int, Error]), or truncate(x) to turn a Float into an Int"
@@ -511,8 +510,8 @@ func (c *Checker) removedHint(name string) string {
 		return "; string(v) is gone: write toString(v)"
 	case "reduce":
 		return "; reduce is now fold: write fold(list, init, fn)"
-	case "hiss", "err":
-		return fmt.Sprintf("; %s is gone: write Err(\"...\") with Result[T, %s], or declare your own error type", errWord, c.typeName(types.StringType{}))
+	case "err":
+		return fmt.Sprintf("; err is gone: write Err(\"...\") with Result[T, %s], or declare your own error type", c.typeName(types.StringType{}))
 	case "fail":
 		return "; fail is gone: write `return Err(...)` with Result[T, E] to fail the function"
 	case "recover":
@@ -561,7 +560,7 @@ func removedNumericHint(name string) string {
 //
 // Names that are none of these used to reach the Go compiler untouched, so a
 // misspelled builtin surfaced as `undefined: keys` — generated Go leaking
-// through the abstraction, with no Meow source position. The playground
+// through the abstraction, with no Whisker source position. The playground
 // interpreter has always answered "undefined variable", which is what this
 // reports.
 func (c *Checker) known(name string) bool {
@@ -938,14 +937,14 @@ func (c *Checker) resolveDeclared(te ast.TypeExpr) types.Type {
 	return c.resolveTypeExpr(te)
 }
 
-// dynamicWord is meow's word for the type of a value whose type is not known
-// until it runs: Whisker writes it Dynamic (see the dialect's terms). It is
+// dynamicWord is the checker's internal word for the type of a value whose type
+// is not known until it runs: Whisker writes it Dynamic (see the dialect's terms). It is
 // read only where a type is expected, so a name of that spelling still binds a
 // value, and a type the program declares under it wins.
 const dynamicWord = "mystery"
 
-// decoderWord is meow's word for the type of a decoder, `palate[T]`: Whisker
-// writes it Decoder. It is read as a type name in the same way mystery is.
+// decoderWord is the checker's internal word for the type of a decoder,
+// `palate[T]`: Whisker writes it Decoder. It is read as a type name in the same way mystery is.
 const decoderWord = "palate"
 
 // decoderArg resolves the one type argument of palate[T]: the type of what the
@@ -1082,7 +1081,7 @@ func (c *Checker) resolveTypeExpr(te ast.TypeExpr) types.Type {
 }
 
 // resolveGoType reads a type written as pkg.Type: a type a Go package
-// declares. The package must be one imported with `nab go`. With no Go
+// declares. The package must be one imported with `import go`. With no Go
 // packages to ask, or one that could not be read, the type is not known and
 // stays the any type; the build then reports what is wrong.
 func (c *Checker) resolveGoType(t *ast.NamedType) types.Type {
@@ -1127,11 +1126,11 @@ func (c *Checker) resolveGoType(t *ast.NamedType) types.Type {
 // completeType answers a struct or newtype type with its full definition.
 //
 // A type written in a signature is resolved in the first pass, when a struct is
-// only a name: `meow make() Cat` records a Cat with no fields, because Cat's
+// only a name: `fn make() Cat` records a Cat with no fields, because Cat's
 // fields are filled in by the second pass, into the table rather than into the
 // copies already handed out. Reading a member off such a value then said `Cat
 // has no field or method name` about a Cat that plainly had one. It was there
-// for `nyan m = make()` followed by `m.name`, and #153 made it the first thing
+// for `m := make()` followed by `m.name`, and #153 made it the first thing
 // anyone would write: `make().name`. The table has the whole definition by the
 // time any expression is inferred, so it is asked again here.
 func (c *Checker) completeType(t types.Type) types.Type {
@@ -1179,8 +1178,9 @@ func (c *Checker) checkStmt(stmt ast.Stmt) {
 	}
 }
 
-// checkFetchStmt refuses one of meow's own packages in a dialect that has
-// none (Whisker), saying what to write instead.
+// checkFetchStmt refuses an import of a package by a bare name (file, http,
+// ...): Whisker reaches Go's packages with import go, and says what to write
+// instead.
 func (c *Checker) checkFetchStmt(s *ast.FetchStmt) {
 	if s.Go {
 		return
@@ -1222,10 +1222,9 @@ func (c *Checker) checkVarStmt(s *ast.VarStmt) {
 				c.addError(s.Token.Pos, "Variable %s already declared in this scope", s.Name)
 			}
 		} else if s.Implicit && c.declaredInOuterScope(s.Name) {
-			// `x = ...` looks like an assignment, but bindings in meow are
-			// immutable: it declares a new variable that shadows the outer one
-			// for the rest of the block, leaving the outer value untouched.
-			// Reporting it beats silently doing nothing useful.
+			// `x = ...` looks like an assignment, but bindings are
+			// immutable: it cannot change the outer one, so it is refused
+			// rather than silently doing nothing useful.
 			c.addError(s.Token.Pos,
 				"Variable %s is already bound and cannot be reassigned — bindings are immutable, so use %s := ... to declare a new one",
 				s.Name, s.Name)
@@ -1798,7 +1797,7 @@ func (c *Checker) inferBinary(e *ast.BinaryExpr) types.Type {
 //
 // A Go named type that is read as a number (time.Duration) stays that type
 // through the arithmetic, as it does in Go, so that its methods are still
-// there: time.second * 90 is a time.Duration. Meow has no untyped constants, so
+// there: time.second * 90 is a time.Duration. Whisker has no untyped constants, so
 // a plain number takes the place one has in Go, and 90 * time.second is a
 // time.Duration too. Two different named types do not meet (Duration and
 // Month), which is false here.
@@ -1836,7 +1835,7 @@ func isOutParam(arg ast.Expr) bool {
 
 // fieldOwner names the record or sum type that a member call takes its member
 // from, when the receiver's type is one the program declares and the member is
-// one of its fields. Nothing else says the member is a function of meow's.
+// one of its fields. Nothing else says the member is a function of Whisker's.
 func (c *Checker) fieldOwner(m *ast.MemberExpr, recv types.Type) (string, bool) {
 	if m == nil || recv == nil {
 		return "", false
@@ -1861,8 +1860,8 @@ func (c *Checker) fieldOwner(m *ast.MemberExpr, recv types.Type) (string, bool) 
 }
 
 // takesOutParam reports whether a call is one to Go: a function of a package
-// imported with `nab go`, or a member of a value, which is a Go value's method
-// or a field holding a function. A function of Meow's own packages is not, and
+// imported with `import go`, or a member of a value, which is a Go value's method
+// or a field holding a function. A function of the runtime's own packages is not, and
 // neither is a call of a name.
 func (c *Checker) takesOutParam(e *ast.CallExpr) bool {
 	m, ok := e.Fn.(*ast.MemberExpr)
@@ -1896,7 +1895,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			if !c.takesOutParam(e) {
 				c.addError(arg.Pos(), "%s", outParamOutsideGo)
 			} else if owner, ok := c.fieldOwner(callee, recv); ok && !fieldRefused {
-				// A field of a record the program declares holds a meow function.
+				// A field of a record the program declares holds a function.
 				// The call is refused once, however many _ it has.
 				c.addError(arg.Pos(), "%s: %s is a field of %s, not a Go function", outParamOutsideGo, callee.Member, owner)
 				fieldRefused = true
@@ -2087,8 +2086,8 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		}
 		// A binding whose type is known and is not a function cannot be
 		// called. This used to be left to the running program, which said
-		// "not callable" there — and a parameter written `f furball` or
-		// `f litter` to stand for a function went unremarked until then.
+		// "not callable" there — and a parameter written `f Int` or
+		// `f List` to stand for a function went unremarked until then.
 		if c.bound(ident.Name) {
 			if t := c.lookup(ident.Name); !types.IsAny(types.Unwrap(t)) {
 				c.addError(e.Token.Pos, "%s is %s, not a function, and cannot be called", ident.Name, t)
@@ -2367,7 +2366,7 @@ func (c *Checker) methodsGone() string {
 // (ast.ImplicitReturn), so it is the value of a ReturnStmt.
 //
 // Only the body's own statements are looked at, through the branches of a
-// sniff and the arms of a peek that end it. A lambda or a nested meow is a
+// sniff and the arms of a peek that end it. A lambda or a nested fn is a
 // function of its own, whose last expression is its own value rather than
 // fn's, so neither is entered.
 func (c *Checker) markTailCalls(fn *ast.FuncStmt, stmts []ast.Stmt) {

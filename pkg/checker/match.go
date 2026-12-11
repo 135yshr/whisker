@@ -170,7 +170,7 @@ func (c *Checker) checkConstructorPattern(p *ast.ConstructorPattern, want types.
 		fields = []types.StructFieldType{{Name: "value", Type: ct.Underlying}}
 		c.checkVariantOf(p.Name, p.Token.Pos, want)
 	} else {
-		c.addError(p.Token.Pos, "%s in a pattern is not a %s, %s or variant", p.Name, c.term("kitty"), c.term("collar"))
+		c.addError(p.Token.Pos, "%s in a pattern is not a %s, %s or variant", p.Name, "struct", "new type")
 		for _, a := range p.Args {
 			c.checkPattern(a, types.AnyType{})
 		}

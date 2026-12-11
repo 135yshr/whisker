@@ -1,4 +1,4 @@
-// Package random exposes random values to Meow programs.
+// Package random exposes random values to Whisker programs.
 //
 // Int, Float and Pick draw from math/rand/v2, which is fine for sampling and
 // jitter. Hex draws from crypto/rand instead, because it exists to label

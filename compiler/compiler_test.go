@@ -362,7 +362,7 @@ func TestAPathPinnedTheSameWayTwiceIsFine(t *testing.T) {
 	}
 }
 
-// The aws package was removed once `nab go` could reach the SDK directly. A
+// The aws package was removed once `import go` could reach the SDK directly. A
 // program that used it should be told where its package went rather than only
 // that the name means nothing.
 func TestAPackageWhiskerDoesNotHaveSaysWhatThereIs(t *testing.T) {

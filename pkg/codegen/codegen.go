@@ -16,11 +16,11 @@ import (
 	"github.com/135yshr/whisker/pkg/types"
 )
 
-// Generator produces Go source code from a Meow AST.
+// Generator produces Go source code from a Whisker AST.
 type Generator struct {
 	funcs     []string
 	topLevel  []string
-	imports   map[string]string // meow pkg name → Go import path
+	imports   map[string]string // runtime package name → Go import path
 	testMode  bool
 	testFuncs []string   // names of the assertion test functions
 	propFuncs []propFunc // property test functions, with their examples
@@ -50,9 +50,9 @@ type Generator struct {
 	// variantSum names the sum type each variant constructor belongs to.
 	// The variants themselves are in structDefs, as the structs they build.
 	variantSum map[string]string
-	// goImports holds the imports written as `nab go "path"`, by the name the
+	// goImports holds the imports written as `import go "path"`, by the name the
 	// program calls them: name → Go import path. They are kept apart from
-	// Meow's own imports and emitted under their own prefix, so a Go package
+	// Whisker's own imports and emitted under their own prefix, so a Go package
 	// called `testing` cannot take the place of the one the test wrapper
 	// needs.
 	goImports map[string]string
@@ -79,15 +79,15 @@ type Generator struct {
 	// which would also match a package name appearing inside a string literal.
 	usedPackages map[string]bool
 	// hoistedVar is the top-level binding currently being generated, if any.
-	// Holding the node itself rather than a depth counter keeps a `nyan` nested
-	// inside a top-level `sniff` block a local, which is what it is.
+	// Holding the node itself rather than a depth counter keeps a binding nested
+	// inside a top-level `if` block a local, which is what it is.
 	hoistedVar *ast.VarStmt
 	// hoistedDestruct is the top-level tuple binding being generated, whose
 	// names are declared at package level.
 	hoistedDestruct *ast.DestructStmt
 	// destructN numbers the temporaries a tuple binding makes.
 	destructN int
-	// nestedFuncs names the `meow`s declared inside the body being generated.
+	// nestedFuncs names the `fn`s declared inside the body being generated.
 	// They are emitted as closures held in rt.Value variables rather than as
 	// package-level Go functions, so that they can read the enclosing scope the
 	// way the playground interpreter lets them. A call therefore dispatches
@@ -105,13 +105,13 @@ func (g *Generator) enterNestedScope() func() {
 	return func() { g.nestedFuncs = prev }
 }
 
-// isNestedFunc reports whether name is a `meow` declared inside the body being
+// isNestedFunc reports whether name is a `fn` declared inside the body being
 // generated, and so held as a value rather than emitted as a Go function.
 func (g *Generator) isNestedFunc(name string) bool {
 	return g.nestedFuncs[name]
 }
 
-// hoistNestedFuncs declares every `meow` written in body up front, so that one
+// hoistNestedFuncs declares every `fn` written in body up front, so that one
 // can call another regardless of which comes first — which is what the
 // interpreter does, since it registers them all before running anything.
 //
@@ -137,7 +137,7 @@ func (g *Generator) hoistNestedFuncs(body []ast.Stmt) string {
 	return b.String()
 }
 
-// genNestedFunc emits a `meow` written inside another as a closure bound to the
+// genNestedFunc emits a `fn` written inside another as a closure bound to the
 // name hoisted for it. The body is generated boxed, like a lambda's, so it
 // reads an enclosing typed function's parameters through the same boxing an
 // ordinary runtime call gets.
@@ -227,17 +227,6 @@ var stdPackages = map[string]string{
 	"testing": "github.com/135yshr/whisker/runtime/testing",
 }
 
-// knownPackages names Meow's own packages, in order, for an error that has to
-// say what there is.
-func knownPackages() []string {
-	names := make([]string, 0, len(stdPackages))
-	for name := range stdPackages {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
-
 // resolveImportName resolves name to a real package name, considering aliases.
 // Returns (realPkg, true) if the name refers to an imported package,
 // or ("", false) if it does not.
@@ -298,7 +287,7 @@ func (g *Generator) lineComment() string {
 }
 
 // SetExampleOutput sets the expected output map for the output-comparing test
-// functions (catwalk_ in meow, example_ in Whisker).
+// functions (exampleXxx).
 func (g *Generator) SetExampleOutput(co ExampleOutput) {
 	g.exampleOutput = co
 }
@@ -403,7 +392,7 @@ func (g *Generator) genTopLevelStmt(stmt ast.Stmt) (string, error) {
 // isGeneratedName reports whether a name is one the generator emits itself.
 //
 // Hoisting such a binding to package scope would redeclare that identifier —
-// `nyan main = 5` against the program's own entry point — so it stays a local
+// `main := 5` against the program's own entry point — so it stays a local
 // of the wrapper, exactly where it was before hoisting existed. It is then
 // invisible to functions, but a binding named after the entry point always was.
 func isGeneratedName(name string) bool {
@@ -416,7 +405,7 @@ func isGeneratedName(name string) bool {
 
 // GenerateTest produces Go source code from a Program AST in test mode.
 // It auto-imports the testing package and wraps test functions with Run/Report
-// and the output-comparing functions (catwalk_, example_) with Example.
+// and the output-comparing functions (exampleXxx) with Example.
 func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 	if err := g.checkGoImportShadowing(prog); err != nil {
 		return "", err
@@ -517,7 +506,7 @@ func (g *Generator) emitTest() string {
 	if needsInit {
 		b.WriteString("func init() {\n")
 		if len(g.mutations) > 0 {
-			b.WriteString("\tif s := os.Getenv(\"MEOW_MUTANT\"); s != \"\" {\n")
+			b.WriteString("\tif s := os.Getenv(\"WHISKER_MUTANT\"); s != \"\" {\n")
 			b.WriteString("\t\tif v, err := strconv.Atoi(s); err == nil {\n")
 			b.WriteString("\t\t\t__mutant = v\n")
 			b.WriteString("\t\t}\n")
@@ -582,7 +571,7 @@ func (g *Generator) emitTest() string {
 	}
 	if g.coverEnabled {
 		b.WriteString("\trt_coverage.Report(os.Stdout)\n")
-		b.WriteString("\tif p := os.Getenv(\"MEOW_COVERPROFILE\"); p != \"\" {\n")
+		b.WriteString("\tif p := os.Getenv(\"WHISKER_COVERPROFILE\"); p != \"\" {\n")
 		b.WriteString("\t\trt_coverage.WriteProfile(p)\n")
 		b.WriteString("\t}\n")
 	}
@@ -591,7 +580,7 @@ func (g *Generator) emitTest() string {
 	return b.String()
 }
 
-// ensureImport records that the generator itself needs one of Meow's own
+// ensureImport records that the generator itself needs one of Whisker's own
 // packages, because it is about to emit a selector into it — `rt_testing` for
 // an assertion, and nothing else so far.
 //
@@ -600,8 +589,8 @@ func (g *Generator) emitTest() string {
 // package and may never call into it, so usedImports keeps it out of the import
 // block until markPackageUsed says a selector was emitted. Registering without
 // marking is what left `assert` compiling to `rt_testing.Assert(...)` in a file
-// that imported nothing — raw Go, `undefined: rt_testing`, under `meow run`
-// while `meow test` worked (#151). Only the test wrapper named the package as
+// that imported nothing — raw Go, `undefined: rt_testing`, under `whisker run`
+// while `whisker test` worked (#151). Only the test wrapper named the package as
 // used, and it did so by hand.
 func (g *Generator) ensureImport(name string) {
 	if g.imports == nil {
@@ -632,7 +621,7 @@ func (g *Generator) needsRuntimeImport() bool {
 //
 // Go rejects an import nothing uses, so `nab "env"` left over from an edit
 // failed the build with a Go error naming a generated alias — the abstraction
-// leaking again, over something Meow itself has no objection to. Importing only
+// leaking again, over something Whisker itself has no objection to. Importing only
 // what is called keeps that a non-event.
 // testWrapperImports names what the test wrapper always calls.
 func (g *Generator) testWrapperImports() []string {
@@ -716,7 +705,7 @@ func (g *Generator) emit() string {
 	if len(g.mutations) > 0 {
 		b.WriteString("var __mutant int = -1\n\n")
 		b.WriteString("func init() {\n")
-		b.WriteString("\tif s := os.Getenv(\"MEOW_MUTANT\"); s != \"\" {\n")
+		b.WriteString("\tif s := os.Getenv(\"WHISKER_MUTANT\"); s != \"\" {\n")
 		b.WriteString("\t\tif v, err := strconv.Atoi(s); err == nil {\n")
 		b.WriteString("\t\t\t__mutant = v\n")
 		b.WriteString("\t\t}\n")
@@ -849,7 +838,7 @@ func (g *Generator) enterTailFn(fn *ast.FuncStmt, loops bool) func() {
 }
 
 // tailParam names the Go parameter that carries an argument into a function
-// whose body is a tail loop. The Meow name is bound afresh from it on every
+// whose body is a tail loop. The Whisker name is bound afresh from it on every
 // turn, so a lambda made on one turn keeps the value it saw rather than the
 // one the next turn assigns.
 func tailParam(name string) string { return "__tail_" + goIdent(name) }
@@ -1003,7 +992,7 @@ func (g *Generator) genTypedVarStmt(s *ast.VarStmt) string {
 		return g.genDiscard(s)
 	}
 	if t != nil && !types.IsAny(t) {
-		// Generate the value before rebinding, so that `nyan x = x + 1` reads
+		// Generate the value before rebinding, so that `x := x + 1` reads
 		// the old binding.
 		value := g.genTypedExpr(s.Value)
 		// A Go named number is held boxed, which is what keeps its type (and its
@@ -1181,9 +1170,9 @@ func (g *Generator) genTypedExpr(expr ast.Expr) string {
 		// the caller wants that type and Go will take nothing else, so it is
 		// unboxed here, as a match expression is above.
 		//
-		// Handing the boxed value back was what made `bring c.name` off a local
-		// kitty, `bring xs[0]` off a local list, and `bring 3 |=| double` fail at `go build` inside any fully typed function —
-		// valid Meow answered with "cannot use rt.GetMember(...) as string".
+		// Handing the boxed value back was what made returning `c.name` off a
+		// local struct, `xs[0]` off a local list, or `3 |> double` fail at `go build` inside any fully typed function —
+		// valid Whisker answered with "cannot use rt.GetMember(...) as string".
 		// #153 let a member and a call follow any operand, which made
 		// `make().name` one more way to reach it.
 		//
@@ -1599,7 +1588,7 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 	}
 
 	// Typed user-defined functions (only for fully native signatures). The name
-	// has to still reach the top-level declaration here: a nested `meow` or a
+	// has to still reach the top-level declaration here: a nested `fn` or a
 	// binding holding a function shadows one of the same name, and FuncTypes
 	// knows only the top-level ones.
 	//
@@ -1627,7 +1616,7 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 }
 
 // genDispatchedCall emits a call that goes through rt.Call and answers with
-// a boxed value: a nested `meow`, a lambda, a partial application, or a name a
+// a boxed value: a nested `fn`, a lambda, a partial application, or a name a
 // binding has taken from a builtin. Where the checker knows what type that
 // value has, a typed context wants it unboxed — the same thing the builtin
 // table in genTypedCall does.
@@ -1809,7 +1798,7 @@ func (g *Generator) genStmtInner(stmt ast.Stmt) string {
 	case *ast.IfStmt:
 		return g.genIf(s)
 	case *ast.FuncStmt:
-		// A `meow` inside another. Left as an unsupported-statement comment,
+		// A `fn` inside another. Left as an unsupported-statement comment,
 		// every call to it referred to a name that was never emitted, so a whole
 		// construct the playground runs would not compile at all.
 		return g.genNestedFunc(s)
@@ -1870,13 +1859,14 @@ func (g *Generator) genStmtOrError(stmt ast.Stmt) (string, error) {
 		}
 		path, ok := stdPackages[s.Path]
 		if !ok {
-			// A name Meow has no package for may well be a Go one, which is
-			// what `nab go` is for. Saying so beats saying only that this is
-			// not a name, since that is the next thing to try.
+			// A name Whisker has no package for may well be a Go one, which is
+			// what `import go` is for. Saying so beats saying only that this is
+			// not a name, since that is the next thing to try. The checker
+			// refuses such an import first; this is for a caller that did not
+			// check.
 			return "", fmt.Errorf(
-				"error: Meow has no package %q — it has %s. A Go package is reached "+
-					"by its import path, as nab go \"net/url\"",
-				s.Path, strings.Join(knownPackages(), ", "))
+				"error: Whisker has no package %q. A Go package is reached "+
+					"by its import path, as import go \"net/url\"", s.Path)
 		}
 		if g.imports == nil {
 			g.imports = make(map[string]string)
@@ -1897,7 +1887,7 @@ func (g *Generator) genStmtOrError(stmt ast.Stmt) (string, error) {
 	return g.genStmt(stmt), nil
 }
 
-// fetchGoPackage records an import written as `nab go "path"`.
+// fetchGoPackage records an import written as `import go "path"`.
 //
 // There is no list to look the path up in, which is the point: any Go package
 // can be named, and what it hands back is read or held by the bridge rather
@@ -1917,13 +1907,13 @@ func (g *Generator) fetchGoPackage(s *ast.FetchStmt) error {
 	return nil
 }
 
-// resolveGoImport reads name as one of the program's `nab go` packages.
+// resolveGoImport reads name as one of the program's `import go` packages.
 func (g *Generator) resolveGoImport(name string) (string, bool) {
 	_, imported := g.goImports[name]
 	return name, imported
 }
 
-// writeGoImports writes the `nab go` imports. One a selector was emitted for is
+// writeGoImports writes the `import go` imports. One a selector was emitted for is
 // imported under its name; one nothing calls is imported for its side effects
 // alone, as Go's `import _` does, since a package's init may be the whole of
 // what it was named for (a SQL driver, an image format).
@@ -2010,7 +2000,7 @@ func (g *Generator) genExpr(expr ast.Expr) string {
 			if goPkg, ok := g.resolveGoImport(obj.Name); ok {
 				g.markPackageUsed(goPkg)
 				// Something a Go package holds rather than does: read it if
-				// Meow has a shape for it, hold it if not.
+				// Whisker has a shape for it, hold it if not.
 				ref := fmt.Sprintf("go_%s.%s", goPkg, g.goMemberName(goPkg, e.Member))
 				// A UInt constant is read as a uint64: an untyped one such as
 				// math.MaxUint64 would otherwise be converted to an int, which
@@ -2078,10 +2068,10 @@ func (g *Generator) isVariantRef(e *ast.Ident) bool {
 	return ok
 }
 
-// namedFunc reports whether an identifier names a top-level meow function
+// namedFunc reports whether an identifier names a top-level function
 // where it is written, and gives that function's type.
 //
-// A nested meow is already held in a rt.Value and needs no wrapping. A name a
+// A nested fn is already held in a rt.Value and needs no wrapping. A name a
 // local has taken over is the local's, which the checker settles by recording
 // the occurrences that reach the top-level declaration — the type cannot say,
 // since a local holding a function has the same type as the function it
@@ -2242,7 +2232,7 @@ func (g *Generator) genCallOfBoundName(ident *ast.Ident, rawArgs []ast.Expr, arg
 		} else {
 			// Not in FuncTypes → must be a variable holding a function value
 			// (e.g. partial application result or lambda). The checker
-			// populates FuncTypes for all `meow` function declarations, so any
+			// populates FuncTypes for all `fn` function declarations, so any
 			// identifier absent from FuncTypes is a runtime value that requires
 			// rt.Call for dispatch.
 			if argStr != "" {
@@ -2295,7 +2285,7 @@ func (g *Generator) genMemberCall(call *ast.CallExpr, member *ast.MemberExpr, ra
 
 // genGoCall emits a call on a Go package, made through the bridge.
 //
-// The Go name is spelled the way a Meow program writes names, and the call is
+// The Go name is spelled the way a Whisker program writes names, and the call is
 // named as the program wrote it so that anything going wrong says which call
 // it was.
 func (g *Generator) genGoCall(pkg, wrote, member, argStr string) string {
@@ -2307,7 +2297,7 @@ func (g *Generator) genGoCall(pkg, wrote, member, argStr string) string {
 }
 
 // genCallMember emits a call on a member of something that is not a package:
-// a method on a value held from Go, or a field holding a function on a Meow
+// a method on a value held from Go, or a field holding a function on a Whisker
 // object. Which it is, is known where the value is rather than here.
 func (g *Generator) genCallMember(objCode, member, argStr string) string {
 	if argStr == "" {
@@ -2530,9 +2520,9 @@ func (g *Generator) genMap(e *ast.MapLit) string {
 	return fmt.Sprintf("rt.NewMap(map[string]rt.Value{%s})", strings.Join(entries, ", "))
 }
 
-// genUpdate emits `{ base | f: v }`: a copy of the kitty with the fields
+// genUpdate emits `{ base | f: v }`: a copy of the struct with the fields
 // replaced, made by the runtime, which is also where an unknown field is a
-// defect. A kitty is always a rt.Value, so there is no typed form.
+// defect. A struct is always a rt.Value, so there is no typed form.
 func (g *Generator) genUpdate(e *ast.UpdateExpr) string {
 	names := make([]string, len(e.Fields))
 	vals := make([]string, len(e.Fields))
@@ -2787,7 +2777,7 @@ func (g *Generator) genPatternCond(subject string, pattern ast.Pattern) string {
 	}
 }
 
-// genBlockStmts emits the statements of a block, declaring any `meow` written
+// genBlockStmts emits the statements of a block, declaring any `fn` written
 // in it first.
 //
 // Every block gets its own pass, because a nested function is visible where it
@@ -2800,7 +2790,7 @@ func (g *Generator) genPatternCond(subject string, pattern ast.Pattern) string {
 // binding made inside it does not outlive the closing brace in Go, so the
 // generator must stop believing in it there too — otherwise a body that
 // shadowed an int64 parameter with a boxed value left the code after it
-// reaching for the shadow, and the Go compiler rejected what was valid Meow.
+// reaching for the shadow, and the Go compiler rejected what was valid Whisker.
 func (g *Generator) genBlockStmts(stmts []ast.Stmt, gen func(ast.Stmt) string) string {
 	defer g.enterNestedScope()()
 	defer g.enterNativeScope()()

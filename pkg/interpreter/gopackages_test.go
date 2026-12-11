@@ -61,9 +61,9 @@ func runHandTable(t *testing.T, source string) string {
 func TestGoPackageFunctionCall(t *testing.T) {
 	got := runHandTable(t, `
 import go "strings"
-print(strings.toUpper("nyan"))
+print(strings.toUpper("tama"))
 `)
-	if got != "NYAN\n" {
+	if got != "TAMA\n" {
 		t.Errorf("got %q", got)
 	}
 }
@@ -80,8 +80,8 @@ print(math.pi)
 
 // A name is found as Whisker spells it, in camelCase.
 func TestGoMemberSpellings(t *testing.T) {
-	out, err := runGo(t, handTable(), "import go \"strings\"\nprint(strings.toUpper(\"nyan\"))\n")
-	if err != nil || out != "NYAN\n" {
+	out, err := runGo(t, handTable(), "import go \"strings\"\nprint(strings.toUpper(\"tama\"))\n")
+	if err != nil || out != "TAMA\n" {
 		t.Errorf("got %q, %v", out, err)
 	}
 }
@@ -229,11 +229,6 @@ func TestRefusalSpeaksTheDialect(t *testing.T) {
 	for _, want := range []string{`import go "os"`, "whisker run file.wsk", "test.wsk:2:1"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("refusal %q lacks %q", msg, want)
-		}
-	}
-	for _, unwanted := range []string{"meow run", "nab "} {
-		if strings.Contains(msg, unwanted) {
-			t.Errorf("refusal %q speaks the old dialect: %q", msg, unwanted)
 		}
 	}
 }

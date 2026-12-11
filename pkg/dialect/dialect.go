@@ -19,8 +19,7 @@ import (
 
 // Dialect is one surface language.
 type Dialect struct {
-	// Name is the dialect's own name, as the CLI is called: "meow" or
-	// "whisker".
+	// Name is the dialect's own name, as the CLI is called: "whisker".
 	Name string
 	// Ext is the source file extension, dot included.
 	Ext string
@@ -38,8 +37,8 @@ type Dialect struct {
 	// replaced it, so a function still written with the old one can be refused
 	// with a rename instead of being left unrun. Nil when nothing was retired.
 	RetiredPrefixes map[string]string
-	// GoInstead, when set, means the dialect has none of meow's own packages
-	// (file, http, ...): each is mapped to what a program writes instead, a Go
+	// GoInstead, when set, means the dialect has no packages of its own
+	// (file, http, ...): each such name is mapped to what a program writes instead, a Go
 	// package to import or a sentence saying what to use.
 	GoInstead map[string]string
 	// ReturnWord is the word that was the return statement. It
@@ -55,9 +54,9 @@ type Dialect struct {
 	keywords map[string]token.TokenType
 	// tokenNames overrides how a token type is named in an error message.
 	tokenNames map[token.TokenType]string
-	// terms maps a word the checker's messages use — meow's: a keyword such
-	// as bring, a type name such as dict, a construct such as struct — to
-	// the dialect's own word for it. A word missing here is the dialect's
+	// terms maps a word the checker's messages are written in — the internal
+	// vocabulary the AST and the types package name things by: a keyword such
+	// as sniff, a type name such as litter — to the dialect's own word for it. A word missing here is the dialect's
 	// word too.
 	terms map[string]string
 }
@@ -187,7 +186,8 @@ func (d *Dialect) TokenName(t token.TokenType) string {
 	return t.String()
 }
 
-// Term is the dialect's word for what meow calls word, for an error message.
+// Term is the dialect's word for one of the internal words (see terms), for an
+// error message.
 func (d *Dialect) Term(word string) string {
 	if t, ok := d.terms[word]; ok {
 		return t

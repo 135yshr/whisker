@@ -8,14 +8,14 @@ import (
 // A List[String] parameter is given lists of strings, and a failing input
 // shrinks to a list of one empty string, not to a list of ints.
 func TestPropListOfStringIsRunOnStrings(t *testing.T) {
-	out, failed := runProps(t, "fn propA(xs List[String]) {\n  print(xs)\n  assert(true)\n}\n", "MEOW_PROP_SEED=3")
+	out, failed := runProps(t, "fn propA(xs List[String]) {\n  print(xs)\n  assert(true)\n}\n", "WHISKER_PROP_SEED=3")
 	if failed || !strings.Contains(out, `"`) {
 		t.Fatalf("should pass and print strings:\n%s", out)
 	}
 	if strings.Contains(out, "9223372036854775807") {
 		t.Fatalf("an Int was generated:\n%s", out)
 	}
-	out, failed = runProps(t, "fn propB(xs List[String]) {\n  assert(len(xs) == 0)\n}\n", "MEOW_PROP_SEED=3")
+	out, failed = runProps(t, "fn propB(xs List[String]) {\n  assert(len(xs) == 0)\n}\n", "WHISKER_PROP_SEED=3")
 	if !failed || !strings.Contains(out, "xs = []\n") {
 		t.Fatalf("should fail and shrink to one empty string (printed []):\n%s", out)
 	}
@@ -31,7 +31,7 @@ func TestPropListOfOtherElementTypes(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			out, failed := runProps(t, tc.src, "MEOW_PROP_SEED=1")
+			out, failed := runProps(t, tc.src, "WHISKER_PROP_SEED=1")
 			if failed || !strings.Contains(out, tc.want) {
 				t.Fatalf("want output containing %q:\n%s", tc.want, out)
 			}
@@ -41,7 +41,7 @@ func TestPropListOfOtherElementTypes(t *testing.T) {
 
 func TestPropWhiskerListOfUInt(t *testing.T) {
 	out, failed := runPropsWith(t, whiskerCompiler(), "p_test.wsk",
-		"fn propA(xs List[UInt]) {\n  print(xs)\n  assert(true)\n}\n", "MEOW_PROP_SEED=1")
+		"fn propA(xs List[UInt]) {\n  print(xs)\n  assert(true)\n}\n", "WHISKER_PROP_SEED=1")
 	if failed || !strings.Contains(out, "18446744073709551615") {
 		t.Fatalf("should reach the largest UInt in a list:\n%s", out)
 	}
@@ -55,7 +55,7 @@ fn same(xs List[String]) List[String]
 {
   xs
 }
-`, anyTest, "MEOW_PROP_SEED=3")
+`, anyTest, "WHISKER_PROP_SEED=3")
 	if !failed || !strings.Contains(out, "[]") {
 		t.Errorf("failed=%v, want a counter-example [\"\"]:\n%s", failed, out)
 	}

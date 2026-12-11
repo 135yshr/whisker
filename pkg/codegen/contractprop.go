@@ -16,7 +16,7 @@ type contractProp struct {
 }
 
 // SetContractTargets names the functions of the source under test whose
-// contracts `meow test` should try on generated inputs. Of those, only a pure
+// contracts `whisker test` should try on generated inputs. Of those, only a pure
 // function with an ensures clause and parameters that can all be generated is
 // tried; the rest are left alone, and that is not an error.
 func (g *Generator) SetContractTargets(names []string) {

@@ -1,10 +1,10 @@
-// Package linter reads a Meow program and reports what is legal but probably
+// Package linter reads a Whisker program and reports what is legal but probably
 // not meant: a name declared and never used, a body
 // with nothing in it, a binding that quietly takes a builtin's name, a
 // `:=` that hides a name from an outer block.
 //
 // Nothing here refuses a program. `pkg/checker` decides what a program may
-// say; this says what a reader of it would raise an eyebrow at, and `meow
+// say; this says what a reader of it would raise an eyebrow at, and `whisker
 // lint` prints the result. Each rule lives in its own file and implements
 // [Rule].
 package linter

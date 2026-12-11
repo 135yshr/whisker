@@ -14,7 +14,7 @@ import (
 // A binding takes the name for as long as it is in scope, wherever the name is
 // written — read, called, or piped into. That is the ordinary rule and it is
 // what the spec says, but it means an accident is possible that used not to be:
-// `nyan len = len(xs)` leaves the rest of that scope with no `len` to call, and
+// `len := len(xs)` leaves the rest of that scope with no `len` to call, and
 // a binding holding a function of the same shape changes what a call does with
 // no error anywhere. Nothing else can warn about that — the program is
 // correct — so it is said here, at the binding, where the reader can see both
@@ -37,9 +37,9 @@ func (r *ShadowsBuiltinRule) Check(prog *ast.Program, report func(Diagnostic)) {
 				}
 				continue
 			}
-			s.declared[d.Name] = "kitty"
+			s.declared[d.Name] = "struct"
 		case *ast.NewTypeStmt:
-			s.declared[d.Name] = "collar"
+			s.declared[d.Name] = "new type"
 		}
 	}
 	for _, stmt := range prog.Stmts {
@@ -50,7 +50,7 @@ func (r *ShadowsBuiltinRule) Check(prog *ast.Program, report func(Diagnostic)) {
 type shadowChecker struct {
 	rule     string
 	report   func(Diagnostic)
-	declared map[string]string // constructor name → "kitty" or "collar"
+	declared map[string]string // constructor name → "struct", "new type" or "variant"
 }
 
 // isBuiltin reports whether a name is a builtin's.

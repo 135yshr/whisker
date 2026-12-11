@@ -62,8 +62,8 @@ const (
 	//
 	// The names are neutral: they say what the token does, not how a dialect
 	// spells it. Which word lexes to which token is each dialect's own table, in
-	// pkg/dialect — meow spells LET `nyan` and Whisker spells it `let`, which
-	// it keeps reserved though a binding there is `:=` (DEFINE).
+	// pkg/dialect — Whisker spells LET `let`, which it keeps reserved though a
+	// binding is `:=` (DEFINE).
 	keywordsStart
 	LET     // binding (let, reserved only to refuse it)
 	FUNC    // function (fn)
@@ -98,10 +98,10 @@ const (
 	TYPE_MAP    // map type
 	TYPE_UNIT   // unit: the type of what has no value
 
-	// The built-in sum types and their constructors. Only meow reserves a word
-	// for each (hunt, landing, caught, missed, landed, tumbled); Whisker writes
-	// Option, Result, Some, None, Ok and Err as ordinary names. The parser
-	// reads each as the name the sum has in the shared AST.
+	// The built-in sum types and their constructors. Whisker reserves no word
+	// for them and lexes none of these: it writes Option, Result, Some, None,
+	// Ok and Err as ordinary names, and the parser reads each as the name the
+	// sum has in the AST.
 	TYPE_OPTION // Option[T]
 	TYPE_RESULT // Result[T, E]
 	SOME        // Some(x)
@@ -112,12 +112,12 @@ const (
 	// Function modifiers
 	// EFFECT marks a function, method, lambda or function type as one that may
 	// have side effects. Whisker reads `effect` as a contextual
-	// word before `fn`, so only meow's lexer makes this token.
+	// word before `fn`, so its lexer never makes this token.
 	EFFECT
 
 	// Contract clauses, written between a signature and its body. Whisker
-	// reads requires, ensures and result as contextual words, so only meow's
-	// lexer makes these tokens.
+	// reads requires, ensures and result as contextual words, so its lexer
+	// never makes these tokens.
 	REQUIRES // precondition clause (requires)
 	ENSURES  // postcondition clause (ensures)
 	RESULT   // the returned value, inside an ensures clause (result)

@@ -5,9 +5,9 @@ import (
 )
 
 // tupleSpaces finds the parentheses that open a tuple type where a call would
-// otherwise be read: the one after a parameter's name, `meow f(p (int, string))`,
-// the one that opens a result type, `meow f() (int, int)`, and the type of a
-// binding or a struct field, `nyan x (int, int) = v`, `at (Int, Int)`. A name
+// otherwise be read: the one after a parameter's name, `fn f(p (Int, String))`,
+// the one that opens a result type, `fn f() (Int, Int)`, and the type of a
+// binding or a struct field, `x (Int, Int) := v`, `at (Int, Int)`. A name
 // followed by parentheses is written tight, as a call is, so these are the
 // places a space has to be said. A tuple value or pattern needs no mark: it
 // follows an operator, a comma, an open bracket or a keyword, which the
@@ -51,7 +51,7 @@ func tupleSpaces(toks []token.Token) map[int]bool {
 			return false
 		}
 		if toks[q].Type == token.RBRACKET {
-			// Type parameters: meow f[A](...).
+			// Type parameters: fn f[A](...).
 			bo, ok := open[q]
 			if !ok {
 				return false

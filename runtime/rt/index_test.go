@@ -60,12 +60,12 @@ func TestIndexListRejectsOutOfIntRange(t *testing.T) {
 
 func TestIndexMap(t *testing.T) {
 	m := rt.NewMap(map[string]rt.Value{
-		"name": rt.NewString("Nyantyu"),
+		"name": rt.NewString("Tama"),
 		"age":  rt.NewInt(3),
 	})
 
-	if got := rt.Index(m, rt.NewString("name")); got.String() != "Nyantyu" {
-		t.Errorf("expected %q, got %q", "Nyantyu", got.String())
+	if got := rt.Index(m, rt.NewString("name")); got.String() != "Tama" {
+		t.Errorf("expected %q, got %q", "Tama", got.String())
 	}
 	if got := rt.Index(m, rt.NewString("age")); got.String() != "3" {
 		t.Errorf("expected %q, got %q", "3", got.String())
@@ -75,9 +75,9 @@ func TestIndexMap(t *testing.T) {
 // A missing key is a defect, as an index out of range is; get is how a program
 // asks whether a key is there.
 func TestIndexMapMissingKeyIsADefect(t *testing.T) {
-	m := rt.NewMap(map[string]rt.Value{"name": rt.NewString("Nyantyu")})
+	m := rt.NewMap(map[string]rt.Value{"name": rt.NewString("Tama")})
 
-	got := defectAsFailure(func() rt.Value { return rt.Index(m, rt.NewString("collar")) })
+	got := defectAsFailure(func() rt.Value { return rt.Index(m, rt.NewString("owner")) })
 	if _, ok := got.(*rt.Failure); !ok {
 		t.Fatalf("expected a defect, got %s", got.String())
 	}

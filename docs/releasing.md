@@ -21,7 +21,7 @@ A push that changes only the site (`content/`, `layouts/`, `static/`, `data/`, `
 
 ## Before the first release
 
-The version numbers continue from before the split from meow. Create v0.62.2 (the last Whisker that shipped with meow's releases) as this repository's baseline tag **before** merging the pull request that adds the release pipeline.
+The version numbers continue from the releases Whisker had before it got its own repository: v0.62.2 is the last of them. Create it as this repository's baseline tag **before** merging the pull request that adds the release pipeline.
 
 ```bash
 git fetch origin main
@@ -45,8 +45,6 @@ Register them under **Settings > Secrets and variables > Actions** in the reposi
 | `MACOS_NOTARY_ISSUER_ID` | Its Issuer ID | Same as above |
 
 `GITHUB_TOKEN` is provided by Actions. semantic-release uses it to push the release commit and the tag to `main`, so it fails if the branch protection on `main` rejects pushes from GitHub Actions.
-
-The same certificate, API key and tap token as meow's may be used (they are registered under the same names in 135yshr/meow).
 
 If semantic-release fails after it has pushed the tag (for example when the push of its own record, `refs/notes/semantic-release-vX.Y.Z`, is rejected), GoReleaser still runs as long as the tag is on GitHub. The workflow shows a warning. Auto Release fails only when the failure happens before the tag gets there.
 
@@ -77,7 +75,7 @@ To restore notarization, accept the expired or unsigned agreements at [Apple Dev
 
 ### Creating the certificate and the API key
 
-This section is not needed if you use the same ones as meow.
+This section is not needed if a Developer ID certificate and an API key you already have are registered under the names above.
 
 1. **Developer ID Application certificate**
    1. In Keychain Access.app, use "Certificate Assistant > Request a Certificate From a Certificate Authority..." to save a CSR to disk

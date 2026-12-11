@@ -1,4 +1,4 @@
-// Package codegen translates the Meow AST into Go source code.
+// Package codegen translates the Whisker AST into Go source code.
 // The generated code depends on the rt runtime package for dynamic typing.
 //
 // # Generated Code Structure
@@ -10,7 +10,7 @@
 //	// user-defined functions
 //	func main() { /* top-level statements */ }
 //
-// All Meow values are represented as rt.Value at runtime.
+// All Whisker values are represented as rt.Value at runtime.
 //
 // # Runtime Dependency
 //

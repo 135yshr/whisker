@@ -65,7 +65,7 @@ func MatchValue(v, pattern Value) bool {
 }
 
 // MatchConstructor reports whether v was built by the named constructor with
-// the given number of fields — a variant, a kitty or a collar. It is the test a
+// the given number of fields — a variant, a struct or a newtype. It is the test a
 // constructor pattern such as Some(x) makes before its fields are looked at.
 func MatchConstructor(v Value, name string, arity int) bool {
 	k, ok := v.(*Struct)

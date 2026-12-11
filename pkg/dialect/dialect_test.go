@@ -28,7 +28,7 @@ func TestWhiskerReservesElevenWords(t *testing.T) {
 			t.Fatalf("Whisker reserves %v, want %v", got, want)
 		}
 	}
-	for _, word := range []string{"nyan", "true", "print", "struct", "in", "pure", "int"} {
+	for _, word := range []string{"tama", "true", "print", "struct", "in", "pure", "int"} {
 		if dialect.Whisker.Lookup(word) != token.IDENT {
 			t.Errorf("Whisker reserves %q, want it left a name", word)
 		}

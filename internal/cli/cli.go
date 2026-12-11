@@ -35,7 +35,7 @@ func Main(b BuildInfo) {
 	version, commit, date = b.Version, b.Commit, b.Date
 
 	// Let the compiler pin the runtime module to this binary's version when it
-	// generates a go.mod outside the meow source tree.
+	// generates a go.mod outside the whisker source tree.
 	compiler.Version = version
 
 	if len(os.Args) < 2 {
@@ -43,9 +43,9 @@ func Main(b BuildInfo) {
 		os.Exit(1)
 	}
 
-	// Anything after the .wsk file of a run belongs to the program, so meow's
+	// Anything after the .wsk file of a run belongs to the program, so whisker's
 	// own flags are only looked for ahead of it. A program is entitled to its
-	// own -v, and reading it here would leave env.haul unable to see it.
+	// own -v, and reading it here would leave os.args unable to see it.
 	args := os.Args[1:]
 	ours, theirs := splitAtRunTarget(args)
 	programArguments = theirs
@@ -145,8 +145,8 @@ func Main(b BuildInfo) {
 // A program's status is how it tells a shell, cron or a CI step what it found,
 // so passing it through matters as much as running the program at all. A
 // failure to build reports 1, since nothing ran to have a status of its own.
-func runProgram(c *compiler.Compiler, nyanPath string) {
-	if err := c.Run(nyanPath, programArguments...); err != nil {
+func runProgram(c *compiler.Compiler, srcPath string) {
+	if err := c.Run(srcPath, programArguments...); err != nil {
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			// The program has already said whatever it had to say.
 			os.Exit(exit.ExitCode())
@@ -157,13 +157,13 @@ func runProgram(c *compiler.Compiler, nyanPath string) {
 }
 
 // programArguments holds what was typed after the .wsk file of a run, for the
-// program to read through env.haul.
+// program to read through os.args.
 var programArguments []string
 
-// splitAtRunTarget divides a command line into meow's own arguments and the
+// splitAtRunTarget divides a command line into whisker's own arguments and the
 // ones belonging to a program it is being asked to run.
 //
-// Only `meow run prog.wsk ...` and the bare `meow prog.wsk ...` form have a
+// Only `whisker run prog.wsk ...` and the bare `whisker prog.wsk ...` form have a
 // program to hand arguments to; every other subcommand takes .wsk paths as its
 // own arguments and is left whole.
 func splitAtRunTarget(args []string) (ours, theirs []string) {
@@ -481,7 +481,7 @@ func runFmtCommand(args []string) {
 			os.Exit(1)
 		}
 		// The syntax is migrated first, then Go struct fields written as
-		// indexes become dots. Files with no `nab go` never reach the toolchain.
+		// indexes become dots. Files with no `import go` never reach the toolchain.
 		formatted := compiler.FormatWithGoFields(string(source), f)
 		if write {
 			if _, err := writeFormatted(f, string(source), formatted); err != nil {
@@ -544,11 +544,11 @@ func runLintCommand(args []string) {
 	}
 }
 
-func discoverNyanFiles(dir string) ([]string, error) {
+func discoverSourceFiles(dir string) ([]string, error) {
 	return discoverFiles(dir, "*"+dialect.Whisker.Ext)
 }
 
-func discoverNyanFilesRecursive(root string) ([]string, error) {
+func discoverSourceFilesRecursive(root string) ([]string, error) {
 	return discoverFilesRecursive(root, func(name string) bool {
 		return strings.HasSuffix(name, dialect.Whisker.Ext)
 	})
@@ -556,9 +556,9 @@ func discoverNyanFilesRecursive(root string) ([]string, error) {
 
 func resolveLintPaths(patterns []string) ([]string, error) {
 	if len(patterns) == 0 {
-		return discoverNyanFiles(".")
+		return discoverSourceFiles(".")
 	}
-	return resolvePaths(patterns, discoverNyanFiles, discoverNyanFilesRecursive)
+	return resolvePaths(patterns, discoverSourceFiles, discoverSourceFilesRecursive)
 }
 
 func runMutateCommand(c *compiler.Compiler, files []string) {
@@ -690,8 +690,8 @@ func printSubcommandHelp(cmd string) {
 
 Run a .wsk program. The file is compiled to Go and executed immediately.
 
-Everything after the .wsk file is passed to the program, where env.haul reads
-it, so a program may use flags of its own spelling — including -v. whisker exits
+Everything after the .wsk file is passed to the program, where os.args (import go "os")
+holds it, so a program may use flags of its own spelling — including -v. whisker exits
 with whatever status the program ended on.
 
 Examples:
@@ -755,7 +755,7 @@ Examples:
 
 Format .wsk source files. By default, prints the formatted output to stdout.
 
-In a file with nab go, fmt calls the Go toolchain to read the types of the Go
+In a file with import go, fmt calls the Go toolchain to read the types of the Go
 packages, so that v["x"] on a Go struct becomes v.x. It stays off the network:
 it fetches no module and downloads no toolchain, so a module that is not in the
 Go module cache is not read, and v["x"] is left as written. The toolchain's own

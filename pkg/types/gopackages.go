@@ -37,7 +37,7 @@ type GoMember struct {
 }
 
 // GoPackages is what the checker can ask about the Go packages a program
-// imports with `nab go`. It is neutral on purpose: the checker does not know
+// imports with `import go`. It is neutral on purpose: the checker does not know
 // how the packages were read, so a program checked with no Go packages (the
 // playground, verify, export) needs none of it.
 type GoPackages interface {

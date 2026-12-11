@@ -1159,7 +1159,9 @@ A binding in an inner scope is a new one, and hides a name from outside it
 until the scope ends. Binding the same name twice in one scope is an error
 (`x already declared in this scope`). `whisker lint` reports a `:=` that hides a
 name bound by an outer block of the same function (`shadows-outer`); a name from
-the top level is not reported.
+the top level is not reported. It also reports a binding that takes the name of a
+builtin, or of a struct or new type the program declares (`shadows-builtin`): calls
+to that name then reach the binding.
 
 `let x = 1`, `let x Int = 1`, and a bare `x = 1` for a name that is not bound
 anywhere are not bindings: each is a compile error that says to write `:=`.

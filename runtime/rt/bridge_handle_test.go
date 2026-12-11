@@ -13,10 +13,10 @@ import (
 // landed on a copy and the hash stayed that of nothing.
 func TestAHashIsAHandleWhoseWritesTakeEffect(t *testing.T) {
 	h := rt.CallGo("new64a", func() any { return fnv.New64a() })
-	rt.CallMember(h, "write", rt.NewList(rt.NewInt(110), rt.NewInt(121), rt.NewInt(97), rt.NewInt(110)))
+	rt.CallMember(h, "write", rt.NewList(rt.NewInt(116), rt.NewInt(97), rt.NewInt(109), rt.NewInt(97)))
 
 	want := fnv.New64a()
-	want.Write([]byte("nyan"))
+	want.Write([]byte("tama"))
 	got := rt.CallMember(h, "sum64")
 	if u, ok := got.(*rt.UInt); !ok || u.Val != want.Sum64() {
 		t.Errorf("sum64 = %v, want %d", got, want.Sum64())

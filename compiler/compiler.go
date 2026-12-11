@@ -47,7 +47,7 @@ type Compiler struct {
 	newGoSource func(dir string) gopkg.Source
 	// offline sends the Go commands that read types (go get, go mod tidy, go
 	// list) out with no network, no toolchain download and no word on the
-	// screen. It is for `meow fmt`; builds leave it off.
+	// screen. It is for `whisker fmt`; builds leave it off.
 	offline bool
 	// onCheck, when set, is told of each checker the compiler makes, so that a
 	// test can see what the checker was given.
@@ -68,10 +68,10 @@ func New(logger *slog.Logger) *Compiler {
 func (c *Compiler) propEnv() []string {
 	var env []string
 	if c.propSeed != nil {
-		env = append(env, "MEOW_PROP_SEED="+strconv.FormatUint(*c.propSeed, 10))
+		env = append(env, "WHISKER_PROP_SEED="+strconv.FormatUint(*c.propSeed, 10))
 	}
 	if c.propCount > 0 {
-		env = append(env, "MEOW_PROP_COUNT="+strconv.Itoa(c.propCount))
+		env = append(env, "WHISKER_PROP_COUNT="+strconv.Itoa(c.propCount))
 	}
 	return env
 }
@@ -185,10 +185,10 @@ func (e *ReadError) Error() string {
 func (e *ReadError) Unwrap() error { return e.Err }
 
 // Build compiles a .wsk file to an executable binary.
-func (c *Compiler) Build(nyanPath, outputPath string) error {
-	source, err := os.ReadFile(nyanPath)
+func (c *Compiler) Build(srcPath, outputPath string) error {
+	source, err := os.ReadFile(srcPath)
 	if err != nil {
-		return &ReadError{Path: nyanPath, Err: err}
+		return &ReadError{Path: srcPath, Err: err}
 	}
 
 	// The directory comes first: the names a Go package exports are read from
@@ -200,7 +200,7 @@ func (c *Compiler) Build(nyanPath, outputPath string) error {
 	defer os.RemoveAll(site.dir)
 	tmpDir := site.dir
 
-	goCode, err := c.compileToGo(string(source), filepath.Base(nyanPath), site)
+	goCode, err := c.compileToGo(string(source), filepath.Base(srcPath), site)
 	if err != nil {
 		return err
 	}
@@ -210,7 +210,7 @@ func (c *Compiler) Build(nyanPath, outputPath string) error {
 	}
 
 	if outputPath == "" {
-		base := strings.TrimSuffix(filepath.Base(nyanPath), dialect.Whisker.Ext)
+		base := strings.TrimSuffix(filepath.Base(srcPath), dialect.Whisker.Ext)
 		outputPath = base
 	}
 
@@ -222,7 +222,7 @@ func (c *Compiler) Build(nyanPath, outputPath string) error {
 	cmd.Stderr = &buildOut
 	err = cmd.Run()
 	if buildOut.Len() > 0 {
-		fmt.Fprint(os.Stderr, explainBuildErrors(buildOut.String(), goCode, string(source), filepath.Base(nyanPath)))
+		fmt.Fprint(os.Stderr, explainBuildErrors(buildOut.String(), goCode, string(source), filepath.Base(srcPath)))
 	}
 	if err != nil {
 		return fmt.Errorf("error: go build failed: %w", err)
@@ -233,11 +233,11 @@ func (c *Compiler) Build(nyanPath, outputPath string) error {
 
 // Run compiles and runs a .wsk file, passing args on to the program.
 //
-// The arguments are what env.haul reads, so `whisker run prog.wsk --verbose` and
+// The arguments are what os.args holds, so `whisker run prog.wsk --verbose` and
 // running the built binary the same way agree. The program's exit status comes
 // back as an *exec.ExitError, which the caller reports as its own — a program
 // that scrams with 3 is no use if the tool that ran it answers 1.
-func (c *Compiler) Run(nyanPath string, args ...string) error {
+func (c *Compiler) Run(srcPath string, args ...string) error {
 	tmpBin, err := os.CreateTemp("", "whisker-run-*")
 	if err != nil {
 		return err
@@ -245,7 +245,7 @@ func (c *Compiler) Run(nyanPath string, args ...string) error {
 	tmpBin.Close()
 	defer os.Remove(tmpBin.Name())
 
-	if err := c.Build(nyanPath, tmpBin.Name()); err != nil {
+	if err := c.Build(srcPath, tmpBin.Name()); err != nil {
 		// A build that fails because `go` exited non-zero is still a failure to
 		// build. Handed up as it came, it would be taken for the program's own
 		// exit status, which the caller passes through without a word.
@@ -345,14 +345,14 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 // BuildTest compiles a _test.wsk file to an executable binary.
 // If a companion source file exists (e.g. math.wsk for math_test.wsk),
 // it is automatically prepended so the test can call its functions.
-func (c *Compiler) BuildTest(nyanPath, outputPath string) error {
-	source, err := os.ReadFile(nyanPath)
+func (c *Compiler) BuildTest(srcPath, outputPath string) error {
+	source, err := os.ReadFile(srcPath)
 	if err != nil {
-		return &ReadError{Path: nyanPath, Err: err}
+		return &ReadError{Path: srcPath, Err: err}
 	}
 
 	var companion *sourceFile
-	if companionPath := companionSourcePath(nyanPath, dialect.Whisker.Ext); companionPath != "" {
+	if companionPath := companionSourcePath(srcPath, dialect.Whisker.Ext); companionPath != "" {
 		companionData, readErr := os.ReadFile(companionPath)
 		if readErr == nil {
 			c.logger.Debug("including companion source", "file", companionPath)
@@ -369,7 +369,7 @@ func (c *Compiler) BuildTest(nyanPath, outputPath string) error {
 	defer os.RemoveAll(site.dir)
 	tmpDir := site.dir
 
-	goCode, err := c.compileTestFiles(companion, sourceFile{name: filepath.Base(nyanPath), text: string(source)}, site)
+	goCode, err := c.compileTestFiles(companion, sourceFile{name: filepath.Base(srcPath), text: string(source)}, site)
 	if err != nil {
 		return err
 	}
@@ -378,7 +378,7 @@ func (c *Compiler) BuildTest(nyanPath, outputPath string) error {
 	}
 
 	if outputPath == "" {
-		base := strings.TrimSuffix(filepath.Base(nyanPath), dialect.Whisker.Ext)
+		base := strings.TrimSuffix(filepath.Base(srcPath), dialect.Whisker.Ext)
 		outputPath = base
 	}
 
@@ -433,10 +433,10 @@ func (c *Compiler) compileFuzzToGo(source, filename string, site *buildSite) (he
 
 // RunFuzz compiles a .wsk file and runs Go fuzz testing.
 // Each fuzz function in the file is executed individually.
-func (c *Compiler) RunFuzz(nyanPath, fuzzTime string) error {
-	source, err := os.ReadFile(nyanPath)
+func (c *Compiler) RunFuzz(srcPath, fuzzTime string) error {
+	source, err := os.ReadFile(srcPath)
 	if err != nil {
-		return &ReadError{Path: nyanPath, Err: err}
+		return &ReadError{Path: srcPath, Err: err}
 	}
 
 	site, err := newBuildSite("whisker-fuzz-*")
@@ -446,13 +446,13 @@ func (c *Compiler) RunFuzz(nyanPath, fuzzTime string) error {
 	defer os.RemoveAll(site.dir)
 	tmpDir := site.dir
 
-	helpers, fuzzTests, fuzzNames, err := c.compileFuzzToGo(string(source), filepath.Base(nyanPath), site)
+	helpers, fuzzTests, fuzzNames, err := c.compileFuzzToGo(string(source), filepath.Base(srcPath), site)
 	if err != nil {
 		return err
 	}
 
 	if len(fuzzNames) == 0 {
-		return fmt.Errorf("error: No %s functions found in %s", dialect.Whisker.Prefixes.Fuzz, nyanPath)
+		return fmt.Errorf("error: No %s functions found in %s", dialect.Whisker.Prefixes.Fuzz, srcPath)
 	}
 
 	if err := c.finishBuildDir(site, buildFile{"main.go", helpers}, buildFile{"main_test.go", fuzzTests}); err != nil {
@@ -497,7 +497,7 @@ func (e *TestsFailed) Error() string { return e.Err.Error() }
 func (e *TestsFailed) Unwrap() error { return e.Err }
 
 // RunTest compiles and runs a _test.wsk file.
-func (c *Compiler) RunTest(nyanPath string) error {
+func (c *Compiler) RunTest(srcPath string) error {
 	tmpBin, err := os.CreateTemp("", "whisker-test-run-*")
 	if err != nil {
 		return err
@@ -505,7 +505,7 @@ func (c *Compiler) RunTest(nyanPath string) error {
 	tmpBin.Close()
 	defer os.Remove(tmpBin.Name())
 
-	if err := c.BuildTest(nyanPath, tmpBin.Name()); err != nil {
+	if err := c.BuildTest(srcPath, tmpBin.Name()); err != nil {
 		return err
 	}
 
@@ -515,7 +515,7 @@ func (c *Compiler) RunTest(nyanPath string) error {
 	cmd.Stdin = os.Stdin
 	cmd.Env = os.Environ()
 	if c.coverProfile != "" {
-		cmd.Env = append(cmd.Env, "MEOW_COVERPROFILE="+c.coverProfile)
+		cmd.Env = append(cmd.Env, "WHISKER_COVERPROFILE="+c.coverProfile)
 	}
 	cmd.Env = append(cmd.Env, c.propEnv()...)
 	if err := cmd.Run(); err != nil {
@@ -627,12 +627,12 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 
 var validGoVersion = regexp.MustCompile(`^\d+\.\d+(\.\d+)?$`)
 
-// defaultGoVersion is the go directive used when no meow source tree is in
+// defaultGoVersion is the go directive used when no whisker source tree is in
 // scope to read one from.
 const defaultGoVersion = "1.27"
 
 // goVersionFor returns the go directive for the generated module. Inside the
-// meow source tree it mirrors that tree's go.mod; outside it there is no go.mod
+// whisker source tree it mirrors that tree's go.mod; outside it there is no go.mod
 // to consult, so the compiler's own baseline is used.
 func goVersionFor(modRoot string) string {
 	if modRoot == "" {
@@ -665,8 +665,8 @@ func readGoVersion(path string) string {
 // generated programs link against.
 const whiskerModulePath = "github.com/135yshr/whisker"
 
-// Version is the version of the meow compiler, used to pin the runtime module
-// when compiling from outside the meow source tree. cmd/meow overwrites it with
+// Version is the version of the whisker compiler, used to pin the runtime module
+// when compiling from outside the whisker source tree. cmd/whisker overwrites it with
 // the value baked in at release time; when it is left at "dev" (a plain
 // `go build`) the version is recovered from the embedded build info instead.
 var Version = "dev"
@@ -731,7 +731,7 @@ var semverLike = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.\-]+)?(\+[0-9A-
 
 // buildModContent generates go.mod content for a temporary build directory.
 //
-// modRoot is the meow source tree to link against, or "" when the compiler is
+// modRoot is the whisker source tree to link against, or "" when the compiler is
 // running outside it. With a source tree we point at it with a `replace` so the
 // working copy of runtime/* is used; without one we pin the published module by
 // version, which is what lets a .wsk file anywhere on disk compile.
@@ -770,12 +770,12 @@ func companionSourcePath(testPath, ext string) string {
 	return filepath.Join(dir, name+ext)
 }
 
-// findModuleRoot locates the meow source tree to compile against, or returns ""
+// findModuleRoot locates the whisker source tree to compile against, or returns ""
 // when there is none in scope.
 //
 // It searches upward from the working directory and from the compiler binary's
-// own location, so both `meow run` inside a checkout and `go run ./cmd/meow`
-// are covered. Crucially it only accepts a directory that really is the meow
+// own location, so both `whisker run` inside a checkout and `go run ./cmd/whisker`
+// are covered. Crucially it only accepts a directory that really is the whisker
 // module: any other go.mod (the user's own project, or a parent directory that
 // merely happens to have one) is ignored, because pointing the generated
 // `replace` at it produces a go.mod that cannot resolve runtime/rt.
@@ -798,7 +798,7 @@ func (c *Compiler) findModuleRoot() string {
 	return ""
 }
 
-// findWhiskerModuleFrom walks up from dir looking for the root of the meow module.
+// findWhiskerModuleFrom walks up from dir looking for the root of the whisker module.
 func findWhiskerModuleFrom(dir string) string {
 	for {
 		if isWhiskerModuleRoot(dir) {
@@ -812,8 +812,8 @@ func findWhiskerModuleFrom(dir string) string {
 	}
 }
 
-// isWhiskerModuleRoot reports whether dir is the root of the meow module: its
-// go.mod must declare the meow module path, and it must actually carry the
+// isWhiskerModuleRoot reports whether dir is the root of the whisker module: its
+// go.mod must declare the whisker module path, and it must actually carry the
 // runtime package that generated code imports.
 func isWhiskerModuleRoot(dir string) bool {
 	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))

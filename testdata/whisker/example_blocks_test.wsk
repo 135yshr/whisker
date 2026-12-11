@@ -1,6 +1,6 @@
 // Example functions
 // Functions with an example prefix verify output using // Output: blocks.
-// Run: whisker test testdata/whisker/catwalk_example_test.wsk
+// Run: whisker test testdata/whisker/example_blocks_test.wsk
 
 // Basic output verification
 fn exampleHello() {

@@ -561,7 +561,8 @@ type translator struct {
 	inBody     bool
 }
 
-// term is Whisker's word for what meow calls word.
+// term is Whisker's word for one of the internal words (see the dialect's
+// terms).
 func (t *translator) term(word string) string {
 	return dialect.Whisker.Term(word)
 }

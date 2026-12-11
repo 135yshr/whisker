@@ -129,10 +129,10 @@ func TestTheMappingMatchesWhatTheRuntimeBuilds(t *testing.T) {
 		{"net/url", "Parse", url.Parse, []rt.Value{str("http://a/b")}},
 		{"net/url", "ParseQuery", url.ParseQuery, []rt.Value{str("a=1&b=2")}},
 		{"net", "SplitHostPort", net.SplitHostPort, []rt.Value{str("a:80")}},
-		{"os", "Setenv", os.Setenv, []rt.Value{str("MEOW_T"), str("1")}},
+		{"os", "Setenv", os.Setenv, []rt.Value{str("WHISKER_T"), str("1")}},
 		{"os", "Remove", os.Remove, []rt.Value{str("/no/such/file")}},
 		{"strings", "NewReader", strings.NewReader, []rt.Value{str("x")}},
-		{"flag", "Bool", flag.Bool, []rt.Value{str("meow_t"), rt.NewBool(false), str("u")}},
+		{"flag", "Bool", flag.Bool, []rt.Value{str("whisker_t"), rt.NewBool(false), str("u")}},
 	}
 	imp := importer.Default()
 	for _, row := range rows {

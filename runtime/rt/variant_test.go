@@ -35,7 +35,7 @@ func TestVariantsOfOneSumCompare(t *testing.T) {
 	} else if _, failed := r.(*Failure); failed {
 		t.Errorf("two variants of one sum are comparable, got %v", r)
 	}
-	// A one-field variant whose field is called value is not a collar, so two
+	// A one-field variant whose field is called value is not a newtype, so two
 	// of different sums are not comparable either.
 	ok := NewVariant(SumResult, VariantOk, []string{"value"}, NewInt(1))
 	if _, failed := defectAsFailure(func() Value { return Equal(some1, ok) }).(*Failure); !failed {

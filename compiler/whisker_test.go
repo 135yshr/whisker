@@ -40,7 +40,7 @@ func TestWhiskerNamesThatCompile(t *testing.T) {
 		"in := 1\n",                    // contextual keywords are names
 		"struct := 2\n",                //
 		"pure := 3\n",                  //
-		"nyan := 5\nprint(nyan)\n",     // meow's keywords are names
+		"tama := 5\nprint(tama)\n",     // a word that is not reserved is a name
 		"true := 0\ny := true + 1\n",   // so are the predeclared constants
 		"x := fn(nil) { nil }\nprint(x(1))\n",
 	} {
@@ -51,7 +51,7 @@ func TestWhiskerNamesThatCompile(t *testing.T) {
 	}
 }
 
-func TestWhiskerRefusesReservedWordsAndMeowBuiltins(t *testing.T) {
+func TestWhiskerRefusesReservedWords(t *testing.T) {
 	for src, want := range map[string]string{
 		"match := 1\n": `unexpected :=`,
 	} {
@@ -73,7 +73,7 @@ func TestWhiskerPropAndFuzzMessagesUseWhiskerTypes(t *testing.T) {
 	}
 	for _, bad := range []string{"basket", "litter", "int,"} {
 		if strings.Contains(err.Error(), bad) {
-			t.Errorf("message names meow's %q: %v", bad, err)
+			t.Errorf("message names the retired word %q: %v", bad, err)
 		}
 	}
 	if !strings.Contains(err.Error(), "Int, UInt, Float, String, Bool or List") {

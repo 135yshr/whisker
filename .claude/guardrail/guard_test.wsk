@@ -23,7 +23,7 @@ areas := test("areas", fn() {
   assertEq(areaOf("deploy/.env.production"), Secret, ".env.production")
   assertEq(areaOf("certs/server.pem"), Secret, "a certificate")
   assertEq(areaOf(""), Outside, "a path outside the root")
-  assertEq(areaOf("../meow/CLAUDE.md"), Outside, "a sibling repository")
+  assertEq(areaOf("../sibling/CLAUDE.md"), Outside, "a sibling repository")
 })
 
 aWorktreeIsTheRepository := test("a worktree is the repository", fn() {
@@ -78,7 +78,7 @@ pathsWrittenAnotherWay := test("paths written another way", fn() {
   assertEq(areaOf("./content/doc/spec.md"), Generated, "a leading ./")
   assertEq(areaOf("content//doc/spec.md"), Generated, "an empty part")
   assertEq(areaOf("docs/../content/doc/spec.md"), Generated, "a .. inside")
-  assertEq(areaOf("pkg/../../meow/CLAUDE.md"), Outside, "a .. that leaves the root")
+  assertEq(areaOf("pkg/../../sibling/CLAUDE.md"), Outside, "a .. that leaves the root")
   assertEq(areaOf("pkg/../go.mod"), Dependencies, "a .. back to the root")
   assertEq(areaOf(".claude/settings.local.json"), Guardrail, "local settings can turn hooks off")
   assertEq(areaOf(".claude/agents/reviewer.md"), Guardrail, "anything under .claude")

@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// A Go package reached with `nab go` is called through generated code, so a
+// A Go package reached with `import go` is called through generated code, so a
 // mistake in how it was used comes back from `go build` as an error in a file
 // nobody wrote, naming an alias nobody typed. explainBuildErrors says the few
-// that a program can cause in Meow's own terms, at the place the program wrote
+// that a program can cause in Whisker's own terms, at the place the program wrote
 // it, and leaves every other line as Go said it.
 
 var (
@@ -21,7 +21,7 @@ var (
 )
 
 // explainBuildErrors rewrites the lines of a failed build that it understands.
-func explainBuildErrors(output, goCode, nyanSource, nyanName string) string {
+func explainBuildErrors(output, goCode, srcText, srcName string) string {
 	goLines := strings.Split(goCode, "\n")
 	lines := strings.Split(output, "\n")
 	for i, line := range lines {
@@ -60,20 +60,20 @@ func explainBuildErrors(output, goCode, nyanSource, nyanName string) string {
 			}
 			l := goLines[gl-1]
 			pkg, member = l[pick[2]:pick[3]], l[pick[4]:pick[5]]
-			text = "is a generic function, which cannot be called through nab go"
+			text = "is a generic function, which cannot be called through import go"
 		default:
 			continue
 		}
-		line, col, ok := findMember(nyanSource, pkg, member)
+		line, col, ok := findMember(srcText, pkg, member)
 		if !ok {
 			continue
 		}
-		lines[i] = fmt.Sprintf("%s:%d:%d: error: %s.%s %s", nyanName, line, col, pkg, wrote(nyanSource, line, col, pkg), text)
+		lines[i] = fmt.Sprintf("%s:%d:%d: error: %s.%s %s", srcName, line, col, pkg, wrote(srcText, line, col, pkg), text)
 	}
 	return strings.Join(lines, "\n")
 }
 
-// squash makes a Meow member and a Go one comparable: to_upper and ToUpper.
+// squash makes a Whisker member and a Go one comparable: toUpper and ToUpper.
 func squash(s string) string { return strings.ToLower(strings.ReplaceAll(s, "_", "")) }
 
 // findMember finds where a program wrote pkg.member, in either spelling.

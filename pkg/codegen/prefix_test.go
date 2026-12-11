@@ -55,7 +55,7 @@ func TestWhiskerExampleFunctionIsAnOutputTest(t *testing.T) {
 }
 
 // Whisker keeps no migration period: a catwalk_ function must not be left
-// unrun, and the error says what to rename it to without a word of meow.
+// unrun, and the error says what to rename it to in Whisker's words.
 func TestWhiskerRetiredOutputPrefixIsRefusedWithARename(t *testing.T) {
 	prog := parseWhisker(t, "fn catwalk_greeting() {\n  print(\"hi\")\n  // Output:\n  // hi\n}\n")
 	g := codegen.NewTest()

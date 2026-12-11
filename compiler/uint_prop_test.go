@@ -50,7 +50,7 @@ func TestPropTakesUInt(t *testing.T) {
 			if failed || !strings.Contains(out, "(100 cases)") {
 				t.Fatalf("should pass:\n%s", out)
 			}
-			out, failed = runPropsWith(t, tc.c, tc.file, tc.fail, "MEOW_PROP_SEED=42")
+			out, failed = runPropsWith(t, tc.c, tc.file, tc.fail, "WHISKER_PROP_SEED=42")
 			if !failed || !regexp.MustCompile(`x = 10\b`).MatchString(out) {
 				t.Fatalf("should fail and shrink x to 10:\n%s", out)
 			}
@@ -61,7 +61,7 @@ func TestPropTakesUInt(t *testing.T) {
 // The edge phase reaches the largest UInt, which no Int can hold.
 func TestPropMeetsTheLargestUInt(t *testing.T) {
 	out, failed := runPropsWith(t, whiskerCompiler(), "p_test.wsk",
-		"fn propNotMax(x UInt) {\n  assert(x != 18446744073709551615u)\n}\n", "MEOW_PROP_SEED=1")
+		"fn propNotMax(x UInt) {\n  assert(x != 18446744073709551615u)\n}\n", "WHISKER_PROP_SEED=1")
 	if !failed || !strings.Contains(out, "x = 18446744073709551615") {
 		t.Fatalf("the largest UInt should be generated:\n%s", out)
 	}
@@ -70,7 +70,7 @@ func TestPropMeetsTheLargestUInt(t *testing.T) {
 // A seed example of a property may be a UInt literal.
 func TestPropSeedUInt(t *testing.T) {
 	out, failed := runPropsWith(t, whiskerCompiler(), "p_test.wsk",
-		"fn propSeeded(x UInt) {\n  seed(77u)\n  assert(x != 77u)\n}\n", "MEOW_PROP_SEED=1")
+		"fn propSeeded(x UInt) {\n  seed(77u)\n  assert(x != 77u)\n}\n", "WHISKER_PROP_SEED=1")
 	if !failed || !strings.Contains(out, "falsified by an example") {
 		t.Fatalf("the example 77u should fail first:\n%s", out)
 	}

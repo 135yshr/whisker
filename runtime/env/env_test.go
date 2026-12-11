@@ -19,9 +19,9 @@ func unset(t *testing.T, name string) {
 }
 
 func TestGet(t *testing.T) {
-	t.Setenv("MEOW_TOKEN", "s3cret")
+	t.Setenv("WHISKER_TOKEN", "s3cret")
 
-	got := env.Get(rt.NewString("MEOW_TOKEN"))
+	got := env.Get(rt.NewString("WHISKER_TOKEN"))
 	if got.String() != "s3cret" {
 		t.Errorf("got %q, want %q", got.String(), "s3cret")
 	}
@@ -30,9 +30,9 @@ func TestGet(t *testing.T) {
 // An unset variable reads as (), so a caller can tell it apart from one set
 // to the empty string.
 func TestGetUnsetIsUnit(t *testing.T) {
-	unset(t, "MEOW_DEFINITELY_UNSET")
+	unset(t, "WHISKER_DEFINITELY_UNSET")
 
-	got := env.Get(rt.NewString("MEOW_DEFINITELY_UNSET"))
+	got := env.Get(rt.NewString("WHISKER_DEFINITELY_UNSET"))
 	if _, ok := got.(*rt.Failure); ok {
 		t.Fatalf("expected (), got a Failure: %s", got.String())
 	}
@@ -42,20 +42,20 @@ func TestGetUnsetIsUnit(t *testing.T) {
 }
 
 func TestGetEmptyIsNotUnset(t *testing.T) {
-	t.Setenv("MEOW_EMPTY", "")
+	t.Setenv("WHISKER_EMPTY", "")
 
-	if got := env.Get(rt.NewString("MEOW_EMPTY")); got.String() != "" {
+	if got := env.Get(rt.NewString("WHISKER_EMPTY")); got.String() != "" {
 		t.Errorf("got %q, want an empty string", got.String())
 	}
-	if got := env.Get(rt.NewString("MEOW_EMPTY"), rt.NewString("fallback")); got.String() != "" {
+	if got := env.Get(rt.NewString("WHISKER_EMPTY"), rt.NewString("fallback")); got.String() != "" {
 		t.Errorf("a set-but-empty variable must not use the fallback, got %q", got.String())
 	}
 }
 
 func TestGetFallback(t *testing.T) {
-	unset(t, "MEOW_DEFINITELY_UNSET")
+	unset(t, "WHISKER_DEFINITELY_UNSET")
 
-	got := env.Get(rt.NewString("MEOW_DEFINITELY_UNSET"), rt.NewString("fallback"))
+	got := env.Get(rt.NewString("WHISKER_DEFINITELY_UNSET"), rt.NewString("fallback"))
 	if got.String() != "fallback" {
 		t.Errorf("got %q, want %q", got.String(), "fallback")
 	}
@@ -81,19 +81,19 @@ func TestGetRejectsBadArguments(t *testing.T) {
 }
 
 func TestIsSet(t *testing.T) {
-	t.Setenv("MEOW_EMPTY", "")
+	t.Setenv("WHISKER_EMPTY", "")
 
-	if got := env.IsSet(rt.NewString("MEOW_EMPTY")); got.String() != "true" {
+	if got := env.IsSet(rt.NewString("WHISKER_EMPTY")); got.String() != "true" {
 		t.Errorf("a set-but-empty variable is still set, got %q", got.String())
 	}
-	unset(t, "MEOW_DEFINITELY_UNSET")
-	if got := env.IsSet(rt.NewString("MEOW_DEFINITELY_UNSET")); got.String() != "false" {
+	unset(t, "WHISKER_DEFINITELY_UNSET")
+	if got := env.IsSet(rt.NewString("WHISKER_DEFINITELY_UNSET")); got.String() != "false" {
 		t.Errorf("got %q, want false", got.String())
 	}
 }
 
 func TestNamesListsNamesOnly(t *testing.T) {
-	t.Setenv("MEOW_TOKEN", "s3cret")
+	t.Setenv("WHISKER_TOKEN", "s3cret")
 
 	got := env.Names()
 	l, ok := got.(*rt.List)
@@ -102,7 +102,7 @@ func TestNamesListsNamesOnly(t *testing.T) {
 	}
 	var found bool
 	for v := range l.Iter() {
-		if v.String() == "MEOW_TOKEN" {
+		if v.String() == "WHISKER_TOKEN" {
 			found = true
 		}
 		// Listing values would make it far too easy to print a secret.
@@ -111,7 +111,7 @@ func TestNamesListsNamesOnly(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Error("expected MEOW_TOKEN to be listed")
+		t.Error("expected WHISKER_TOKEN to be listed")
 	}
 }
 

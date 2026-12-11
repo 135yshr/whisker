@@ -223,7 +223,7 @@ func helpText(t *testing.T, cmd string) string {
 	return string(data)
 }
 
-// Whisker's help uses Whisker's words, not the ones Meow spells differently.
+// Whisker's help uses Whisker's words, not the retired ones.
 func TestWhiskerHelpUsesWhiskersWords(t *testing.T) {
 	for _, cmd := range []string{"verify", "export"} {
 		got := helpText(t, cmd)

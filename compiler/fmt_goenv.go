@@ -9,7 +9,7 @@ import (
 	"github.com/135yshr/whisker/internal/goenv"
 )
 
-// offlineGoEnv is the environment the Go commands of `meow fmt` run in, taken
+// offlineGoEnv is the environment the Go commands of `whisker fmt` run in, taken
 // from environ. Formatting a file must not fetch modules or a toolchain, so
 // what the module cache holds is all that is read:
 //

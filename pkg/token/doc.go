@@ -1,12 +1,11 @@
 // Package token defines the lexical token types, keywords, and source positions
-// used throughout the Meow language compiler.
+// used throughout the Whisker language compiler.
 //
 // # Keywords
 //
 // The keyword token types have neutral names (LET, FUNC, RETURN, ...). The
-// words that spell them are a dialect's to choose and live in pkg/dialect:
-// meow writes LET as `nyan` and Whisker writes it as `let`, which it only
-// refuses; a Whisker binding is `:=`.
+// words that spell them live in pkg/dialect: Whisker writes LET as `let`,
+// which it only refuses; a binding is `:=`.
 //
 // # Operators
 //
@@ -14,8 +13,8 @@
 //     ==  !=                     equality
 //     <   >   <=  >=             comparison
 //     &&  ||  !                  logical
-//     |=|                        pipe (meow; Whisker writes |>)
-//     ..                         range (used in peek arms)
+//     |>                         pipe
+//     ..                         range (used in match arms)
 //     =>                         match arm separator
 //     =                          assignment
 //
@@ -28,8 +27,7 @@
 //
 // # Comments
 //
-// Comment syntax is a dialect's too: meow uses # and -~ ... ~-, Whisker uses
-// // and /* ... */.
+// Comment syntax is the dialect's too: Whisker uses // and /* ... */.
 //
 // # Literals
 //

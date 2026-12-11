@@ -23,15 +23,15 @@ func TestAPanickingTestReportsThePanicsMessage(t *testing.T) {
 	}
 
 	buf, _ = setup(t)
-	rttesting.Example(rt.NewString("catwalk_divide"), panicking, rt.NewString(""))
-	if got := buf.String(); !strings.Contains(got, "FAIL: catwalk_divide - panic: error: Division by zero") {
+	rttesting.Example(rt.NewString("exampleDivide"), panicking, rt.NewString(""))
+	if got := buf.String(); !strings.Contains(got, "FAIL: exampleDivide - panic: error: Division by zero") {
 		t.Errorf("Example reported %q", got)
 	}
 }
 
 // A value the program set is quoted in an error as it was set.
 func TestAPropertyConfigErrorQuotesTheValueAsSet(t *testing.T) {
-	t.Setenv("MEOW_PROP_COUNT", "a: b")
+	t.Setenv("WHISKER_PROP_COUNT", "a: b")
 	_, _, err := rttesting.PropConfig()
 	if err == nil || err.Error() != `error: the number of cases must be 1 or more, got "a: b"` {
 		t.Errorf("PropConfig: %v", err)

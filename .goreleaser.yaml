@@ -47,7 +47,7 @@ builds:
       - windows_amd64
 
 archives:
-  # The same names the archives had when they were released from meow.
+  # The same names the archives had in the releases before this repository.
   - id: whisker
     ids:
       - whisker

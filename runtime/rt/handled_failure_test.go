@@ -37,7 +37,7 @@ func TestStructEqualDifferentTypes(t *testing.T) {
 	c1 := NewStruct("T", []string{"value"}, NewInt(1))
 	c2 := NewStruct("H", []string{"value"}, NewInt(1))
 	if r, ok := Equal(c1, c2).(*Bool); !ok || r.Val {
-		t.Error("different collars compare false")
+		t.Error("different newtypes compare false")
 	}
 	_ = violation(t, func() { Equal(c1, a) })
 }

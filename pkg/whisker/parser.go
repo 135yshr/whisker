@@ -1,12 +1,8 @@
-// Package whisker reads Whisker source into the AST every dialect shares.
+// Package whisker reads Whisker source into the AST (docs/spec.md).
 //
-// Whisker is the plain-spoken dialect of Meow (docs/whisker/spec.md). It is
-// lexed by the shared lexer with the Whisker dialect's tables, and parsed here
-// into the same AST meow's parser produces, so the checker, codegen and the
-// interpreter need not know which dialect a program was written in. Two
-// programs that mean the same thing in the two dialects parse to the same AST.
+// It is lexed by pkg/lexer with the Whisker dialect's tables and parsed here.
 //
-// Two things are settled here that meow settles in its lexer:
+// Two things are settled here rather than in the lexer:
 //
 //   - true, false and nil are predeclared rather than reserved. Where nothing
 //     the program bound has taken one over, it is the literal.
@@ -859,8 +855,8 @@ func (p *Parser) parseImportStmt() ast.Stmt {
 	return fs
 }
 
-// splitModuleVersion separates a pinned version from a Go import path, as meow
-// does: "github.com/x/y@v1.2.3".
+// splitModuleVersion separates a pinned version from a Go import path:
+// "github.com/x/y@v1.2.3".
 func splitModuleVersion(spec string) (path, version string) {
 	at := strings.LastIndex(spec, "@")
 	if at <= 0 || at == len(spec)-1 {
@@ -1110,8 +1106,8 @@ func (p *Parser) skipBraces() {
 
 // --- types ---
 
-// basicTypes are the predeclared type names, by the name the shared AST gives
-// each: Whisker's List and Dict are meow's litter and basket.
+// basicTypes are the predeclared type names, by the internal name the AST
+// gives each: List and Dict are held as litter and basket.
 // There is one integer type and one floating-point type: int8, uint64, byte,
 // rune, float32, float64 and the like are not names of anything, and the
 // checker says what to write instead.

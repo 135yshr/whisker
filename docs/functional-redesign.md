@@ -1,7 +1,7 @@
 # Whisker functional redesign — Step 1 (analysis of the current state) / Step 2 (proposed new specification)
 
 > Status: **implemented** (confirmed with v0.59.2). Phases P1 to P8 and the later decisions are all implemented.
-> This document is a record of the design and the implementation; the authoritative specifications are `docs/spec.md` (meow) and `docs/whisker/spec.md` (Whisker).
+> This document is a record of the design and the implementation; the authoritative specification is `docs/spec.md`.
 > §0 to §2 keep the proposal as it stood at v0.42.0 (`baaffab`). Where they disagree with the current language, "Decisions after the first implementation" at the end takes precedence.
 > The limits that still remain are under "What was deferred" at the end. "Known limits and deferred items" is a record from the time P1 to P8 were implemented and contains items that no longer match the current specification.
 
@@ -9,11 +9,8 @@
 
 ## 0. Premises
 
-- The repository has **two dialects**: **meow** (cat-language keywords) and **Whisker** (`.wsk`, `fn` / `|>` / `match`).
-  The dialects differ only in the lexer and the parser (`pkg/whisker/parser.go`, `pkg/parser/parser.go`);
-  **the AST, checker, codegen, interpreter and runtime are shared** (`docs/dialects.md`).
-- The `fn`, `|>`, `import go` and `.wsk` of the request are Whisker syntax, so this proposal targets the **Whisker dialect**.
-  The same rules apply to the meow dialect (decision 1 in §2.10).
+- The proposal targets **Whisker** (`.wsk`, `fn` / `|>` / `match` / `import go`).
+  Whisker's own syntax is read by its parser (`pkg/whisker/parser.go`); past it, **the AST, checker, codegen, interpreter and runtime** carry the semantics.
 - The "`for` taken from Go" and the "bit-width integers" of the request exist only in Whisker (sized integers are Whisker-only).
 
 ---
@@ -27,15 +24,15 @@
 | Tokens | `pkg/token` | — | Neutral names (`FOR`, `BREAK`, `CONTINUE` …). Generated with stringer |
 | Dialect table | `pkg/dialect/whisker.go` | — | 11 reserved words, the builtin name mapping, terms |
 | Parser | `pkg/whisker/parser.go` | 1,427 lines | The Whisker-only parser |
-| AST | `pkg/ast` | 853 lines | Shared by both dialects |
+| AST | `pkg/ast` | 853 lines | — |
 | Types | `pkg/types` (+`sized.go`) | 421 lines | Gradual typing through `AnyType` |
 | checker | `pkg/checker` | 3,306 lines + `match.go` 451 lines | Purity, exhaustiveness, tail-call detection |
-| codegen | `pkg/codegen` | 2,912 lines | Two paths: typed (native Go) and boxed (`meow.Value`) |
+| codegen | `pkg/codegen` | 2,912 lines | Two paths: typed (native Go) and boxed (the runtime's `Value`) |
 | interpreter | `pkg/interpreter` | 1,520 lines | For the WASM playground. A change in semantics has to be reflected in both |
 | builtins | `pkg/builtins` | — | A single table that carries `Purity` |
 | Surrounding tools | formatter / linter / mutation / verify / leanexport | — | They refer to `RangeStmt` / `WhileStmt` |
 
-Source assets: 30 `.wsk` files (`examples/whisker`, `testdata/whisker`) and 126 meow files.
+Source assets: 30 `.wsk` files (`examples/whisker`, `testdata/whisker`).
 
 ## 1.2 Whisker's current reserved words and types
 
@@ -62,7 +59,6 @@ Legend — 🔴 conflicts head-on with the policy / 🟡 partly in place, needs 
 | 10 | `>>` composition and the standard HOFs | 🟡 | `\|>` exists. `>>`/`<<` do not even exist as tokens. `map` `filter` `reduce` exist, but `fold`/`flat_map` do not |
 | 11 | Tail-recursion optimization | 🟡 | **Turning a self tail call into a loop is already implemented** (checker `markTailCalls`, codegen `genTailLoop` :871, interpreter `tailCallSignal`). But only the statement `return f(...)` is covered. **A `match` arm or the tail position of an expression is not** (confirmed by transpiling that `count` written with `match` is not turned into a loop). Functions with contracts are excluded too. Mutual recursion is not supported |
 | 12 | (Related) `nil` and truthiness | 🔴 | `nil` exists as a value, `head([])` is `nil`, and a condition of unknown type is evaluated by truthiness. A functional language should replace these with `unit` / `Option` |
-| 13 | (Related) Sharing with the meow dialect | ⚠️ | Because the AST/checker/codegen/interpreter are shared, removing a node also reaches meow (26 of the 126 meow files use loops). meow moves to the same rules (decision 1 in §2.10). |
 
 ### Findings
 
@@ -76,8 +72,6 @@ Legend — 🔴 conflicts head-on with the policy / 🟡 partly in place, needs 
 
 ## 2.1 Reserved words
 
-The following are Whisker's spellings. meow follows the same rules and spells them with the matching cat-language keywords (`effect` is `pounce`).
-
 ```ebnf
 keyword = "fn" | "if" | "else" | "match" | "type" | "import" | "let" .
 ```
@@ -89,7 +83,6 @@ keyword = "fn" | "if" | "else" | "match" | "type" | "import" | "let" .
 | Kept | `let` | Reserved, as now, only to tell the user "write `x := ...`" |
 
 Contextual words: `struct` `interface` `catch` `requires` `ensures` `result` `go`, plus **`effect`** (it has meaning only directly before `fn`).
-**In the meow dialect, `effect` is spelled with the cat-language keyword `pounce`** (a reserved word: `pounce meow f() { ... }`). `purr`/`bolt`/`slink` and `trill` are removed from meow too (§2.10).
 `pure` and `in` are retired (`pure fn` becomes an error that says "remove `effect` / it is not needed", and `whisker fmt` removes it automatically).
 
 ## 2.2 Grammar (EBNF, centred on the changes)
@@ -170,7 +163,7 @@ The names of the built-in types stay lowercase (`int` `float` `bool` `string` `e
 | `unit` | Has exactly one value, `()`. The result of `print` and the like | (New. Replaces `nil`) |
 | `list[T]` / `dict[V]` | An immutable list / an immutable dict with string keys | The element type can now be written |
 | `error` | A failure value | None |
-| `fn(A) B` / `effect fn(A) B` | A pure function type / a function type with effects | Adds the distinction of effects (`pounce meow` in meow) |
+| `fn(A) B` / `effect fn(A) B` | A pure function type / a function type with effects | Adds the distinction of effects |
 
 - The type names and the conversion functions (`int(v)` `float(v)` `string(v)`) coexist under the same spelling (types and functions are in separate namespaces, as now).
 - `int` arithmetic: `+ - *` are checked (the equivalent of `math/bits`). For `/` and `%`, division by zero and `MinInt / -1` are defects. An integer literal that does not fit in the range of `int` is a compile error.
@@ -229,7 +222,7 @@ type Result[T, E] struct {
 | Subject | Rule |
 |---|---|
 | `fn` | **Pure by default**. It cannot call functions with effects, builtins with effects, or members of Go packages. It cannot refer to a function with effects as a value either |
-| `effect fn` (meow: `pounce meow`) | Can call anything |
+| `effect fn` | Can call anything |
 | Top-level statements | An implicit `effect` context (the program's `main`) |
 | Test functions (`test_` `example_` `prop_` `fuzz_`) | Implicitly `effect` (because they are the entry points the runner calls) |
 | Lambdas | Inferred from the body. If it contains a call with effects, its type is `effect fn(...)`. It can also be written explicitly as `effect fn(x) { ... }` |
@@ -352,27 +345,26 @@ The HOFs (`map` `filter` `fold` `flat_map` `any` `all`) accept **pure functions 
 
 The owner decided the former "items to decide" as follows.
 
-1. **The meow dialect changes too (former option B)** — the same rules as Whisker apply to meow. `purr`/`bolt`/`slink` (the loops) and `trill` are removed from meow, and the 126 meow files (26 of which use loops) are migrated. The shared AST's `RangeStmt` / `WhileStmt` and the like can eventually be removed too.
-   In meow, `effect` is spelled with the cat-language keyword **`pounce`** (a reserved word): `pounce meow f() { ... }`. In Whisker it is the contextual word `effect`, which has meaning only directly before `fn`.
+1. **`effect` is a contextual word** — it has meaning only directly before `fn`. With the loops gone, the AST's `RangeStmt` / `WhileStmt` and the like can eventually be removed too.
 2. **The type names stay lowercase, as now** — `int` `float` `bool` `string` `error` `list` `dict` and the new `unit`. The generic forms are `list[T]` / `dict[V]`. User-declared types and type parameters stay PascalCase (`Option[T]`, `Result[T, E]`). There is no move to capitalized names and no migration through deprecated aliases.
-3. **`return` is removed in stages** — Phase 1: deprecated (a lint warning, and `whisker fmt` / `meow fmt` migrate automatically whatever can be rewritten mechanically). Phase 2: removed (**done**). `return` / `bring` are compile errors, and the words stay reserved. `fmt` reads old sources and rewrites the `return`s that can be taken out without duplicating code. The lint rule `no-return` was removed.
+3. **`return` is removed in stages** — Phase 1: deprecated (a lint warning, and `whisker fmt` migrates automatically whatever can be rewritten mechanically). Phase 2: removed (**done**). `return` is a compile error, and the word stays reserved. `fmt` reads old sources and rewrites the `return`s that can be taken out without duplicating code. The lint rule `no-return` was removed.
 4. **`int` is 64-bit signed** — overflow is a defect (exit code 3). There is no wraparound. The sized integer types are removed. Arbitrary precision (`math/big`) is not adopted.
-5. **Side effects are written with `effect fn` (Whisker) / `pounce meow` (meow)** — an `IO[T]` type is not adopted.
+5. **Side effects are written with `effect fn`** — an `IO[T]` type is not adopted.
 
 ## 2.11 Proposed implementation phases (the outline of Step 3)
 
 | Phase | Contents |
 |---|---|
 | P1 | The iteration builtins (`range` `each` `flat_map`; Whisker's `reduce` renamed to `fold`) |
-| P2 | Removing the loops (both dialects: `for`/`break`/`continue`, `purr`/`bolt`/`slink`) |
+| P2 | Removing the loops (`for`/`break`/`continue`) |
 | P3 | Removing the sized integers + a checked `int` (overflow is a defect) |
-| P4 | Pure by default + `effect` (`pounce`), removing `pure`/`in`/`trill` |
+| P4 | Pure by default + `effect`, removing `pure`/`in` |
 | P5 | Becoming expression-oriented (the `if` expression, the value of a block, `unit`, exhaustive `match` everywhere) |
 | P6 | The record update syntax + `>>`/`<<` |
 | P7 | Generics (the `Option`/`Result` prelude, `T \| error` = `Result[T, error]`) |
 | P8 | TCO in the tail position of expressions + the lint that deprecates `return` (the removal is done, in Phase 2) |
 
-Each phase is committed in a state where `go test ./...` passes on its own. The migration of the `.wsk` / meow files, the goldens and the documents is done inside each phase, together with the change it belongs to.
+Each phase is committed in a state where `go test ./...` passes on its own. The migration of the `.wsk` files, the goldens and the documents is done inside each phase, together with the change it belongs to.
 
 ## Implementation status
 
@@ -381,13 +373,13 @@ P1 to P8 are implemented. Each item is written after confirming the implementati
 | Phase | What was implemented |
 |---|---|
 | P1 | Added `range` `each` `flat_map`. Whisker's `reduce` was renamed to `fold`, and the checker reports the old name with an error that points to the new one. `whisker fmt` rewrites `reduce` to `fold` (only when the program does not declare something of the same name). |
-| P2 | Removed `for`/`break`/`continue` and `purr`/`bolt`/`slink`. They stay reserved words, and the parser points to what replaces them. |
+| P2 | Removed `for`/`break`/`continue`. They stay reserved words, and the parser points to what replaces them. |
 | P3 | `int` is 64-bit signed and checked. Overflow is a defect. The sized integer types were removed. |
-| P4 | Functions are pure by default. Side effects are stated with `effect fn` (`pounce meow` in meow), and the checker (`pkg/checker/effects.go`) checks them. `pure`/`in`/`trill` were removed. `whisker fmt`/`meow fmt` take out `pure` (before `fn`) and `trill` automatically. |
-| P5 | The `if` expression, the value of a block, `unit`, and function bodies, `if`/`else` and `match` arms returning their last expression as the value. A condition is `bool` only. `judge`/`refuse` (`assert`/`assert_not` in Whisker) and the contract clauses (`requires`/`ensures`; `beg`/`vow` in meow) accept `bool` only as well: a checker error when the value is statically known not to be a bool, and otherwise the defect `condition must be bool, got X` at run time. |
+| P4 | Functions are pure by default. Side effects are stated with `effect fn`, and the checker (`pkg/checker/effects.go`) checks them. `pure`/`in` were removed. `whisker fmt` takes out `pure` (before `fn`) automatically. |
+| P5 | The `if` expression, the value of a block, `unit`, and function bodies, `if`/`else` and `match` arms returning their last expression as the value. A condition is `bool` only. `assert`/`assert_not` and the contract clauses (`requires`/`ensures`) accept `bool` only as well: a checker error when the value is statically known not to be a bool, and otherwise the defect `condition must be bool, got X` at run time. |
 | P6 | The record update syntax `{ r \| field: v }` and the composition operators `>>` / `<<`. |
 | P7 | Generics (by type erasure), the `Option`/`Result` prelude, `T \| error` = `Result[T, error]`, and the `ordered`/`comparable` constraints. |
-| P8 | TCO for self tail calls (through `if` and `match`), covering functions with contracts too. `return`/`bring` were deprecated and warned about by the lint rule `no-return` (later removed in Phase 2: they are compile errors, and `no-return` was removed too). `fmt` rewrites what can be taken out mechanically: (a) a `return e` at the end of the body, (b) each `return` in a trailing `if`/`else` (an else-if chain) or in `match` arms, (c) an early exit directly under the function body, `if c { return a }` + the rest → `if c { a } else { the rest }`, (d) a bare `return` at the end of a function that returns no value (`unit`/`error`/no result type). It does not touch functions with contracts, a return inside a lambda or a handler, or a function that cannot be rewritten safely as a whole. The sample and test programs were migrated, and the playground and the site's examples were fixed. |
+| P8 | TCO for self tail calls (through `if` and `match`), covering functions with contracts too. `return` was deprecated and warned about by the lint rule `no-return` (later removed in Phase 2: they are compile errors, and `no-return` was removed too). `fmt` rewrites what can be taken out mechanically: (a) a `return e` at the end of the body, (b) each `return` in a trailing `if`/`else` (an else-if chain) or in `match` arms, (c) an early exit directly under the function body, `if c { return a }` + the rest → `if c { a } else { the rest }`, (d) a bare `return` at the end of a function that returns no value (`unit`/`error`/no result type). It does not touch functions with contracts, a return inside a lambda or a handler, or a function that cannot be rewritten safely as a whole. The sample and test programs were migrated, and the playground and the site's examples were fixed. |
 
 ### Known limits and deferred items
 
@@ -401,53 +393,52 @@ P1 to P8 are implemented. Each item is written after confirming the implementati
 - Only `int` and `float` satisfy the **`ordered`** constraint (`string` is `comparable` only).
 - **There is no let-polymorphism**: only functions with declared type parameters are polymorphic. A bound lambda is not generalized.
 - **There is no TCO for mutual recursion** (self tail calls only). The `non-tail-recursion` lint planned in §2.9 is not implemented either.
-- **`return` / `bring` are removed**: they are compile errors (the lint rule `no-return` was removed too). The forms `fmt` does not rewrite (those where taking the `return` out would duplicate the rest of the block into several branches, for example `if a { if b { return 1 } } return 2`) are fixed by hand.
+- **`return` is removed**: it is a compile error (the lint rule `no-return` was removed too). The forms `fmt` does not rewrite (those where taking the `return` out would duplicate the rest of the block into several branches, for example `if a { if b { return 1 } } return 2`) are fixed by hand.
 - **No error for unused values**: discarding the value of an expression statement that is not last (such as a line with only `x + 1`) is not an error.
 
 ---
 
 ## Decisions after the first implementation
 
-After P1 to P8 were implemented, the design was settled as follows. §0 to §2 above and "Implementation status" are the proposal and the record of that time and have not been rewritten. Where they disagree (`T | error`, `catch`, `err`, `?` working only on `T | error`, no error for unused values, the handling of sized integers and so on), this section takes precedence. The authoritative specifications are `docs/spec.md` (meow) and `docs/whisker/spec.md` (Whisker).
+After P1 to P8 were implemented, the design was settled as follows. §0 to §2 above and "Implementation status" are the proposal and the record of that time and have not been rewritten. Where they disagree (`T | error`, `catch`, `err`, `?` working only on `T | error`, no error for unused values, the handling of sized integers and so on), this section takes precedence. The authoritative specification is `docs/spec.md`.
 
 ### What was removed
 
-- **Loops and reassignment**: `for`/`break`/`continue` (`purr`/`bolt`/`slink` in meow) and reassignment. Iteration is done by recursion and higher-order functions alone (`map` `filter` `fold` `each` `range`; `lick` `picky` `curl` `prowl` `pace` in meow).
-- **Sized integers**: `int8` … `uint64`, `byte`, `rune`, `float32`. `Int` is 64-bit signed, and overflow is a defect (exit code 3). There is just one unsigned type, the 64-bit `UInt` (`uint` in meow).
-- **The built-in error type and the forms around it**: `T | error` (`T | furball` in meow), `catch` (`~>` in meow), `err` / `hiss`, and the built-in `Error` / `furball` type.
-- **Methods and interfaces**: `groom` / `pose` (`fn (x T) m()` and `interface` in Whisker). Behaviour is written as an ordinary function that takes the value as its first argument. A closed set of cases is a sum type, and behaviour that the caller chooses is a function argument.
-- **The standard modules `file` / `http` / `json`**: files, HTTP and JSON use Go's `os`, `net/http` and `encoding/json` through `import go` (`nab go` in meow).
-- **The conversion functions**: `int()` / `float()` / `string()` and `to_int` / `to_bytes` / `to_runes` / `round`. There are only seven conversions (Whisker: `parseInt` `parseFloat` `toString` `toFloat` `truncate`, and `toUInt` `toInt` between `Int` and `UInt`. meow: `chew_int` `chew_float` `voice` `fluff` `clip` `sheathe` `unsheathe`). Any conversion beyond those is done from effect code with a Go package.
-- **`return` / `bring` are removed**. They are compile errors, and `fmt` rewrites what can be taken out mechanically. The lint rule `no-return` was removed.
+- **Loops and reassignment**: `for`/`break`/`continue` and reassignment. Iteration is done by recursion and higher-order functions alone (`map` `filter` `fold` `each` `range`).
+- **Sized integers**: `int8` … `uint64`, `byte`, `rune`, `float32`. `Int` is 64-bit signed, and overflow is a defect (exit code 3). There is just one unsigned type, the 64-bit `UInt`.
+- **The built-in error type and the forms around it**: `T | error`, `catch`, `err`, and the built-in `Error` type.
+- **Methods and interfaces**: `fn (x T) m()` and `interface`. Behaviour is written as an ordinary function that takes the value as its first argument. A closed set of cases is a sum type, and behaviour that the caller chooses is a function argument.
+- **The standard modules `file` / `http` / `json`**: files, HTTP and JSON use Go's `os`, `net/http` and `encoding/json` through `import go`.
+- **The conversion functions**: `int()` / `float()` / `string()` and `to_int` / `to_bytes` / `to_runes` / `round`. There are only seven conversions: `parseInt` `parseFloat` `toString` `toFloat` `truncate`, and `toUInt` `toInt` between `Int` and `UInt`. Any conversion beyond those is done from effect code with a Go package.
+- **`return` is removed**. It is a compile error, and `fmt` rewrites what can be taken out mechanically. The lint rule `no-return` was removed.
 
 ### Expressions and effects
 
 - Everything is an expression, and a function returns its last expression. `if`/`else`, `match` and blocks have values too.
-- Functions are pure by default. Side effects are stated with `effect fn` (`pounce meow` in meow).
-- `match` / `peek` have to be exhaustive. A condition is `Bool` only.
-- An unused non-unit value is a compile error. To discard one on purpose, write `_ := …` (`nyan _ = …` in meow).
+- Functions are pure by default. Side effects are stated with `effect fn`.
+- `match` has to be exhaustive. A condition is `Bool` only.
+- An unused non-unit value is a compile error. To discard one on purpose, write `_ := …`.
 
 ### Errors
 
-- `Result` is the only mechanism for failure. Whisker has `Result` / `Ok` / `Err` and `Option` / `Some` / `None`; meow has `landing` / `landed` / `tumbled` and `hunt` / `caught` / `missed`.
+- `Result` is the only mechanism for failure: `Result` / `Ok` / `Err`, and `Option` / `Some` / `None`.
 - The type of a failure is a sum type you declare yourself, `String`, or `Option` (when no reason is needed).
 - `?` has four forms: `r?`, `r ? f` (maps the error with `f` and passes it on), `o ? f` (turns an `Option` into an `Err`), and `o?` (inside a function that returns an `Option`). `?` can be used on any `Result[T, E]` (`E` has to be assignable to the error type the function declares).
-- `parseInt` / `parseFloat` (`chew_int` / `chew_float` in meow) return an `Option`. A Go call whose last result is an `error` returns a `Result[T, String]`.
+- `parseInt` / `parseFloat` return an `Option`. A Go call whose last result is an `error` returns a `Result[T, String]`.
 - A Go output argument is written as `_` in the call (for example `json.unmarshal(text, _)`). The bridge creates the target and returns it as the result.
-- A value of unknown type (`Dynamic`; `mystery` in meow) is read as a `T` with an Elm-style decoder, `Decoder[T]` (`palate[T]` in meow). `decode` (`taste` in meow) returns a `Result[T, String]`, and every decoder builtin is pure.
+- A value of unknown type (`Dynamic`) is read as a `T` with an Elm-style decoder, `Decoder[T]`. `decode` returns a `Result[T, String]`, and every decoder builtin is pure.
 
 ### Data and patterns
 
 - Record update `{u | f: v}`. Composition `>>` / `<<`. Generics. A self tail call runs as a loop.
 - List patterns `[]` `[x, ..rest]`. Tuples `(a, b)`, tuple patterns and destructuring bindings.
-- `sift` (`partition` in Whisker): splits a list of `Result`s into a list of the values and a list of the errors.
-- The contracts `requires` / `ensures` / `result` (`beg` / `vow` / `prey` in meow) are unchanged.
+- `partition`: splits a list of `Result`s into a list of the values and a list of the errors.
+- The contracts `requires` / `ensures` / `result` are unchanged.
 
 ### Names
 
-- meow's builtin functions are lowercase cat language (`pace` `prowl` `knead` `scent` `snag` `stalk` `settle` `chew_int` `chew_float` `voice` `fluff` `clip` `sift` `lick` `picky` `curl` …). The built-in sum types and constructors are keywords (`hunt` `landing` `caught` `missed` `landed` `tumbled`).
 - Whisker's builtin functions are camelCase (`map` `filter` `fold` `flatMap` `unwrapOr` `parseInt` `toString` …), and its built-in types are PascalCase (`Int` `Float` `Bool` `String` `List[T]` `Dict[V]` `Unit` `Option[T]` `Result[T, E]`). User-defined functions, bindings, parameters and fields are camelCase, and test functions are `testXxx` `propXxx` `fuzzXxx` `exampleXxx`. A Go member is written with its first letter in lowercase (`strings.toUpper`).
-- `fmt` does the migration automatically: `whisker fmt` rewrites old names to new ones (snake_case → camelCase, `int` → `Int`, `string(v)` → `toString(v)`, `reduce` → `fold`), and `meow fmt` rewrites `Option` `Result` `Some` `None` `Ok` `Err` and the old builtin names into cat language. Both take out `pure` / `trill` and the `return` / `bring` that can be removed mechanically.
+- `fmt` does the migration automatically: `whisker fmt` rewrites old names to new ones (snake_case → camelCase, `int` → `Int`, `string(v)` → `toString(v)`, `reduce` → `fold`), and takes out `pure` and the `return` that can be removed mechanically.
 
 ### Implementation status
 
@@ -455,26 +446,26 @@ After P1 to P8 were implemented, the design was settled as follows. §0 to §2 a
 |---|---|
 | Removing loops and reassignment | Implemented |
 | Removing sized integers | Implemented |
-| Removing `T \| error` / `catch` / `err` / `hiss` / the built-in error type | Implemented |
+| Removing `T \| error` / `catch` / `err` / the built-in error type | Implemented |
 | Removing methods and interfaces | Implemented |
 | Removing the `file` / `http` / `json` modules | Implemented |
 | Removing the conversion functions (`int()` `float()` `string()` `to_int` `to_bytes` `to_runes` `round`) | Implemented |
-| Everything is an expression, pure by default, `effect fn` / `pounce` | Implemented |
-| Exhaustiveness checking for `match` / `peek` | Implemented |
+| Everything is an expression, pure by default, `effect fn` | Implemented |
+| Exhaustiveness checking for `match` | Implemented |
 | The compile error for unused values, and discarding with `_` | Implemented |
 | `Result` / `Option` as the only mechanism for failure | Implemented |
 | The four forms of `?` (`r?` `r ? f` `o ? f` `o?`) | Implemented |
 | `parseInt` / `parseFloat` return an `Option`; a Go `error` is a `Result[T, String]` | Implemented |
 | The Go output argument `_` | Implemented |
-| The unsigned integer `UInt` (`uint` in meow) and the conversions `toUInt` / `toInt` | Implemented |
-| The Elm-style JSON decoder `Decoder[T]` (`palate[T]` in meow) | Implemented |
+| The unsigned integer `UInt` and the conversions `toUInt` / `toInt` | Implemented |
+| The Elm-style JSON decoder `Decoder[T]` | Implemented |
 | Record update, composition `>>` / `<<`, generics | Implemented |
 | Self tail calls run as loops | Implemented |
-| List patterns, tuples and tuple patterns, `sift` (`partition`) | Implemented |
+| List patterns, tuples and tuple patterns, `partition` | Implemented |
 | Keeping the contracts (`requires` / `ensures` / `result`) | Implemented |
-| The naming conventions (meow's cat language, Whisker's camelCase / PascalCase) | Implemented |
+| The naming conventions (camelCase / PascalCase) | Implemented |
 | Automatic migration by `fmt` | Implemented |
-| Removing `return` / `bring` (a compile error and the `fmt` rewrite; the `no-return` lint was removed) | Implemented |
+| Removing `return` (a compile error and the `fmt` rewrite; the `no-return` lint was removed) | Implemented |
 
 ### What was deferred
 

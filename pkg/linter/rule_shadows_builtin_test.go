@@ -80,11 +80,11 @@ print(Age(1))`), "shadows-builtin")
 	if len(diags) != 2 {
 		t.Fatalf("expected two diagnostics, got %d: %v", len(diags), diags)
 	}
-	if got := diags[0].Message; !strings.Contains(got, `shadows the kitty Point`) {
-		t.Errorf("says %q, want it to name the kitty", got)
+	if got := diags[0].Message; !strings.Contains(got, `shadows the struct Point`) {
+		t.Errorf("says %q, want it to name the struct", got)
 	}
-	if got := diags[1].Message; !strings.Contains(got, `shadows the collar Age`) {
-		t.Errorf("says %q, want it to name the collar", got)
+	if got := diags[1].Message; !strings.Contains(got, `shadows the new type Age`) {
+		t.Errorf("says %q, want it to name the new type", got)
 	}
 }
 

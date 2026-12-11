@@ -240,19 +240,19 @@ func TestAPointerToANumberIsReadAndKeptAndReadAgain(t *testing.T) {
 	if made.String() != "<*string>" {
 		t.Fatalf("got %q", made.String())
 	}
-	name = "nyan"
+	name = "tama"
 	// Handed back, it is the very pointer, and a call sees what is there now.
 	got := rt.CallGo("read", func(p *string) string { return *p }, made)
-	if got.String() != "nyan" {
+	if got.String() != "tama" {
 		t.Errorf("handed on: got %q", got.String())
 	}
-	if deref := rt.CallMember(made, "deref"); deref.String() != "nyan" {
+	if deref := rt.CallMember(made, "deref"); deref.String() != "tama" {
 		t.Errorf("deref: got %q", deref.String())
 	}
 	// And into a call taking anything it is the pointer, which Go reads through
 	// where it writes a value out (json.Marshal).
 	got = rt.CallGo("show", func(v any) string { b, _ := json.Marshal(v); return string(b) }, made)
-	if got.String() != `"nyan"` {
+	if got.String() != `"tama"` {
 		t.Errorf("into any: got %q", got.String())
 	}
 }

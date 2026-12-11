@@ -30,7 +30,7 @@ type returnSignal struct {
 // stepLimitExceeded signals that the step limit was reached.
 type stepLimitExceeded struct{}
 
-// Interpreter executes a Meow AST directly.
+// Interpreter executes a Whisker AST directly.
 type Interpreter struct {
 	globals    *Environment
 	typeInfo   *checker.TypeInfo
@@ -41,7 +41,7 @@ type Interpreter struct {
 	variantSum  map[string]string
 	newTypeDefs map[string]*ast.NewTypeStmt
 	funcDefs    map[string]*ast.FuncStmt
-	// topLevelBindings names what a `nyan` binds at the top level of the
+	// topLevelBindings names what a binding binds at the top level of the
 	// program, known before any of it runs; see notYetBound.
 	topLevelBindings map[string]bool
 	stepCount        int64
@@ -52,7 +52,7 @@ type Interpreter struct {
 	// evaluated, one inside another, adds 1. depthLimit is how many calls may
 	// be before the next one fails, so the budget is depthLimit calls' worth,
 	// depthLimit * depthCallWeight. Go's own stack limit is fatal and cannot be
-	// recovered from, so the interpreter has to stop first. Each Meow call
+	// recovered from, so the interpreter has to stop first. Each Whisker call
 	// takes about 2.7 KB of it (measured: a test binary survives about 260000
 	// deep, because Go grows a stack by doubling and 1 GB is not reachable), and
 	// the default budget is the playground's (10000 calls), well under it.
@@ -60,7 +60,7 @@ type Interpreter struct {
 	depthLimit int
 	// topLevelFuncs holds the declarations written at the top level.
 	topLevelFuncs map[*ast.FuncStmt]bool
-	// goPackages is what `nab go` can reach; see SetGoPackages.
+	// goPackages is what `import go` can reach; see SetGoPackages.
 	goPackages GoPackages
 	// goImports holds the Go packages the program has imported, by the name it
 	// calls them: the alias if it gave one, the package's own name if not.
@@ -71,7 +71,7 @@ type Interpreter struct {
 // package's exported names, by Go name, with their values.
 type GoPackages = map[string]map[string]reflect.Value
 
-// SetGoPackages says which Go packages `nab go` can reach. With none, which is
+// SetGoPackages says which Go packages `import go` can reach. With none, which is
 // how an interpreter starts, every Go import is refused.
 func (interp *Interpreter) SetGoPackages(p GoPackages) {
 	interp.goPackages = p
@@ -855,7 +855,7 @@ type builtinFn func(interp *Interpreter, args []rt.Value) rt.Value
 //
 // The assertions are the very functions the compiled path calls, rather than
 // a second reading of what they ought to mean: an assertion that fails panics
-// with the AssertionFailure `meow test` would print after FAIL. The
+// with the AssertionFailure `whisker test` would print after FAIL. The
 // playground has no test harness to report into, so it is left to end the
 // program like any other.
 //
@@ -931,7 +931,7 @@ func (interp *Interpreter) evalCall(e *ast.CallExpr, env *Environment) rt.Value 
 	//
 	// A callee that evaluated to a Failure is handed on, as the compiled
 	// program's rt.Call does, rather than refused as something that cannot
-	// be called: `[later][0]()` reached before `nyan later` has run has to say
+	// be called: `[later][0]()` reached before `later := ...` has run has to say
 	// that later is not bound yet, on both backends (#161).
 	fnVal := interp.evalExpr(e.Fn, env)
 	if f, ok := fnVal.(*rt.Failure); ok {
@@ -1156,7 +1156,7 @@ func (interp *Interpreter) evalIndex(e *ast.IndexExpr, env *Environment) rt.Valu
 
 func (interp *Interpreter) evalMember(e *ast.MemberExpr, env *Environment) rt.Value {
 	if pkg, ok := interp.goPackageOf(e.Object); ok {
-		// Something a Go package holds rather than does: read it if Meow has a
+		// Something a Go package holds rather than does: read it if Whisker has a
 		// shape for it, hold it if not.
 		wrote := e.Object.(*ast.Ident).Name
 		member := interp.goMember(wrote, pkg, e.Member)
@@ -1246,7 +1246,7 @@ func (interp *Interpreter) evalCallByName(ident *ast.Ident, args []rt.Value, env
 
 	// A name a binding has taken over reaches that binding, and neither the
 	// builtin nor the constructor it is named after. Both backends used to
-	// answer from their own tables first, leaving `nyan upper = paw(s) {...}`
+	// answer from their own tables first, leaving `upper := fn(s) {...}`
 	// unreachable (#154); the checker settles it once, in the scope the call
 	// was written in, and codegen reads the same answer.
 	if interp.typeInfo == nil || !interp.typeInfo.TakenByBinding[ident] {
@@ -1280,7 +1280,7 @@ func (interp *Interpreter) evalCallByName(ident *ast.Ident, args []rt.Value, env
 	return failUndefinedFunc(name)
 }
 
-// notYetBound answers a name that a top-level `nyan` binds but that has not
+// notYetBound answers a name that a top-level binding binds but that has not
 // been bound yet, because the program reached it before the binding's line
 // ran — from a function called too early, or from the top level above it.
 //
