@@ -3,7 +3,7 @@ package goreader
 import "go/types"
 
 // convertType gives the type that is read for t, or the reason it is not.
-func convertType(t types.Type, word int) (Type, string) {
+func convertType(t types.Type, word int) (typ Type, why string) {
 	if _, ok := t.(*types.TypeParam); ok {
 		return Type{}, "generics are not read"
 	}

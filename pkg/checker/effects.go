@@ -125,7 +125,7 @@ func (c *Checker) effectfulMember(m *ast.MemberExpr) (what string, ok bool) {
 	if !isIdent || c.bound(obj.Name) {
 		return "", false
 	}
-	if _, ok := c.info.ImportNames[obj.Name]; !ok {
+	if _, imported := c.info.ImportNames[obj.Name]; !imported {
 		return "", false
 	}
 	what = fmt.Sprintf("call %s.%s, which has side effects", obj.Name, m.Member)

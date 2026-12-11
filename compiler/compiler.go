@@ -109,9 +109,9 @@ func (c *Compiler) compileToGo(source, filename string, site *buildSite) (string
 	// the same for transpile as for run and check. Any other program is only
 	// shown, and keeps the lenient reading.
 	if site == nil && c.importsUserModule(prog, filename) {
-		own, err := newBuildSite("whisker-transpile-*", filename)
-		if err != nil {
-			return "", err
+		own, siteErr := newBuildSite("whisker-transpile-*", filename)
+		if siteErr != nil {
+			return "", siteErr
 		}
 		defer os.RemoveAll(own.dir)
 		site = own

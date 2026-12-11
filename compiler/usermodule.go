@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/135yshr/whisker/pkg/ast"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // userModule is the Go module a .wsk file sits in: the one a program may import

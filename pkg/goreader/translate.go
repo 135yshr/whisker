@@ -392,7 +392,7 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 		var cond Expr
 		for _, e := range cc.List {
 			v := t.expr(e)
-			var one Expr = v
+			one := v
 			if tag != nil {
 				one = &Binary{Op: "==", X: tag, Y: v, T: Type{Kind: Bool, Go: "bool"}, At: t.pos(e.Pos())}
 			}

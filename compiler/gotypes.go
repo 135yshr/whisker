@@ -45,7 +45,7 @@ func newGoPackages(src gopkg.Source, load func(importPath string) (*gotypes.Pack
 // Pure implements types.GoPurity: a function of the user's own module that the
 // reader reads completely is pure. Anything else, the standard library and
 // other modules included, is not, and says nothing more.
-func (g *goPackages) Pure(path, name string) (bool, string) {
+func (g *goPackages) Pure(path, name string) (pure bool, why string) {
 	if g.reader == nil || !g.reader.InModule(path) {
 		return false, ""
 	}

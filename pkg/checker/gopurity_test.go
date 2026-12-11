@@ -14,7 +14,7 @@ type purityGo struct {
 	read map[string]string // "" is pure, anything else is why not
 }
 
-func (p purityGo) Pure(path, name string) (bool, string) {
+func (p purityGo) Pure(path, name string) (pure bool, why string) {
 	why, ok := p.read[path+"."+name]
 	if !ok {
 		return false, ""
