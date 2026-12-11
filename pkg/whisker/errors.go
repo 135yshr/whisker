@@ -6,7 +6,7 @@ import (
 	"github.com/135yshr/whisker/pkg/token"
 )
 
-// ParseError represents a parser error with a cat-themed message.
+// ParseError is a parser error: where it was found and what is wrong.
 type ParseError struct {
 	// Pos is the source location where the error occurred.
 	Pos token.Position

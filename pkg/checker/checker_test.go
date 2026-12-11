@@ -186,7 +186,7 @@ result := double(5)
 	}
 }
 
-func TestClipReturnsInt(t *testing.T) {
+func TestTruncateReturnsInt(t *testing.T) {
 	info, errs := check(t, `x := truncate(3.14)`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
