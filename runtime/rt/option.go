@@ -64,7 +64,7 @@ func UnwrapOr(opt, def Value) Value {
 func Get(m, key Value) Value {
 	mp, ok := m.(*Map)
 	if !ok {
-		return Defect("error: %s needs a basket, got %s", "get", typeNameOf(m))
+		return Defect("error: %s needs a Dict, got %s", "get", typeNameOf(m))
 	}
 	k, f := TryAsString(key)
 	if f != nil {

@@ -27,7 +27,7 @@ func (r *EmptyBlockRule) Check(prog *ast.Program, report func(Diagnostic)) {
 					Pos:      n.Token.Pos,
 					Severity: Warning,
 					Rule:     r.Name(),
-					Message:  "sniff block has an empty body",
+					Message:  "if block has an empty body",
 				})
 			}
 			// ElseBody being empty is normal (else omitted)

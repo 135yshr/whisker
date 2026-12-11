@@ -692,7 +692,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 	return "", "", unsup("the expression %s is not supported", ast.ExprString(e))
 }
 
-// match writes a peek as a Lean `match` when its arms are literals and `_`,
+// match writes a match as a Lean `match` when its arms are literals and `_`,
 // and as a chain of `if`s when they are ranges or have guards, which a Lean
 // pattern cannot say.
 func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, bad *unsupported) {
@@ -723,19 +723,19 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 				simple = false
 			}
 			if st != "" && !fitsLean(p.Value, st) {
-				return "", "", unsup("a peek pattern %s does not fit the type %s of what is matched", ast.ExprString(p.Value), st)
+				return "", "", unsup("a match pattern %s does not fit the type %s of what is matched", ast.ExprString(p.Value), st)
 			}
 		case *ast.WildcardPattern:
 		case *ast.RangePattern:
 			simple = false
 			if st != "" && (!fitsLean(p.Low, st) || !fitsLean(p.High, st)) {
-				return "", "", unsup("a peek range %s..%s has a bound that does not fit the type %s of what is matched", ast.ExprString(p.Low), ast.ExprString(p.High), st)
+				return "", "", unsup("a match range %s..%s has a bound that does not fit the type %s of what is matched", ast.ExprString(p.Low), ast.ExprString(p.High), st)
 			}
 		default:
 			if _, ok := a.Pattern.(*ast.TuplePattern); ok {
 				return "", "", unsup("a tuple pattern is not supported: tuples are not something Lean export can say")
 			}
-			return "", "", unsup("a peek pattern (%T) that is not a literal, a range or _ is not supported", a.Pattern)
+			return "", "", unsup("a match pattern (%T) that is not a literal, a range or _ is not supported", a.Pattern)
 		}
 		if a.Guard != nil {
 			simple = false
@@ -818,7 +818,7 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 		bodies = append(bodies, body)
 	}
 	if len(conds) == 0 || conds[len(conds)-1] != "true" {
-		return "", "", unsup("its peek must end with an arm that matches everything (_)")
+		return "", "", unsup("its match must end with an arm that matches everything (_)")
 	}
 	out := bodies[len(bodies)-1]
 	for i := len(conds) - 2; i >= 0; i-- {
