@@ -115,9 +115,36 @@ by adding a loop for example, makes the Whisker that calls it from a pure `fn`
 fail to compile, and the error shows the Go file, the line and the reason. Go
 functions outside the module (a package under a `go.mod` of its own included),
 and the standard library, can only be called from an `effect fn`. `whisker
-transpile` reads the module the same way, so it agrees with `run` and `check`. `verify` does not prove a call of a Go function yet: a
-function that calls one is reported as skipped, and `-strict` and `check` refuse
-a skipped function that has a contract.
+transpile` reads the module the same way, so it agrees with `run` and `check`.
+
+So guardrails can be added to existing Go without touching it: write a `.wsk`
+file in the module that imports the package, and a pure `fn` with a contract
+that calls the Go function. `verify` and `check` expand the call into what the
+Go function does (everything it calls too, with Go's wrapping arithmetic), so
+the theorem is proved of the Go code itself, and no `.go` file is written:
+
+```whisker
+import go "example.com/app/calc"
+
+fn biggest(a Int, b Int) Int
+  ensures result >= a && result >= b
+{
+  calc.max(a, b)
+}
+```
+
+```text
+proved: biggest
+  reads Go: calc.Max (calc/calc.go:4)
+```
+
+Each report lists the Go functions the proof read, so a review sees which Go a
+theorem covers. A counterexample names the Go file and line: of a division by
+zero, a negative shift count or a reachable `panic`, of a Whisker number too big
+for a narrower Go parameter, or, for a broken `ensures`, of the Go `return` the
+input went through. A Go change that breaks the theorem then fails `check` with
+that line; one that makes the function unreadable fails it with the construct,
+as above.
 
 ## Gating what an agent does
 
