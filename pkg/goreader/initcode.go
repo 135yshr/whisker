@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -170,9 +171,27 @@ func declaredIn(file *ast.File, names map[string]bool) {
 }
 
 // initCodeIn finds a func init in file, or a package-level variable whose
-// value is not plain (see plainInit), and answers where it is. declared are
+// value is not plain (see initJudge.plain), and answers where it is. declared are
 // the names the package declares.
 func initCodeIn(file *ast.File, declared map[string]bool) (token.Pos, bool) {
+	// The name each import takes in the file, for the package it names.
+	// A package-level name cannot be one of them: Go refuses a name declared
+	// both in the file block and in the package block.
+	imports := map[string]string{}
+	for _, imp := range file.Imports {
+		path, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		name := path[strings.LastIndex(path, "/")+1:]
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		if name != "_" && name != "." {
+			imports[name] = path
+		}
+	}
+	plain := initJudge{declared: declared, imports: imports}
 	for _, d := range file.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
@@ -189,7 +208,7 @@ func initCodeIn(file *ast.File, declared map[string]bool) (token.Pos, bool) {
 					continue
 				}
 				for _, v := range vs.Values {
-					if !plainInit(v, declared) {
+					if !plain.plain(v) {
 						return v.Pos(), true
 					}
 				}
@@ -207,14 +226,51 @@ var basicTypes = []string{
 	"float32", "float64", "complex64", "complex128",
 }
 
-// plainInit reports whether the value of a package-level variable is computed
-// without running code: literals, names, operators, a conversion to a basic
-// type, and composite literals and function literals made of those. Any
-// other kind of expression, a call above all, is not plain. A conversion is
-// to a basic type only when the package declares no name of that type:
-// declared are the names it does.
-func plainInit(e ast.Expr, declared map[string]bool) bool {
-	plain := func(e ast.Expr) bool { return plainInit(e, declared) }
+// pureCalls are the functions of the standard library, by import path and
+// name, that a package-level variable may call: each touches nothing but the
+// value it makes, and calls no method of what it is given when its arguments
+// are as the function asks. A string argument runs no code however it is
+// computed, so a plain one is enough; Errorf calls the Error, String or Format
+// method of any other argument that has one, so those must be literals.
+var pureCalls = map[string]func(args []ast.Expr, plain func(ast.Expr) bool) bool{
+	"errors.New":              oneString,
+	"regexp.MustCompile":      oneString,
+	"regexp.MustCompilePOSIX": oneString,
+	"fmt.Errorf":              formatOfLiterals,
+}
+
+func oneString(args []ast.Expr, plain func(ast.Expr) bool) bool {
+	return len(args) == 1 && plain(args[0])
+}
+
+func formatOfLiterals(args []ast.Expr, plain func(ast.Expr) bool) bool {
+	if len(args) == 0 || !plain(args[0]) {
+		return false
+	}
+	for _, a := range args[1:] {
+		if _, ok := a.(*ast.BasicLit); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// initJudge judges the values of a file's package-level variables. declared
+// are the names the package declares, and imports the packages the file
+// imports, by the name each takes in the file.
+type initJudge struct {
+	declared map[string]bool
+	imports  map[string]string
+}
+
+// plain reports whether the value of a package-level variable is computed
+// without running code no one read: literals, names, operators, a conversion
+// to a basic type, a call of a function of pureCalls, and composite literals
+// and function literals made of those. Any other kind of expression, any
+// other call above all, is not plain. A conversion is to a basic type only
+// when the package declares no name of that type.
+func (j initJudge) plain(e ast.Expr) bool {
+	plain := j.plain
 	switch e := e.(type) {
 	case *ast.BasicLit, *ast.Ident, *ast.FuncLit:
 		return true
@@ -236,8 +292,24 @@ func plainInit(e ast.Expr, declared map[string]bool) bool {
 		}
 		return true
 	case *ast.CallExpr:
-		id, ok := e.Fun.(*ast.Ident)
-		return ok && slices.Contains(basicTypes, id.Name) && !declared[id.Name] && len(e.Args) == 1 && plain(e.Args[0])
+		if e.Ellipsis.IsValid() {
+			return false
+		}
+		switch fun := e.Fun.(type) {
+		case *ast.Ident:
+			return slices.Contains(basicTypes, fun.Name) && !j.declared[fun.Name] && len(e.Args) == 1 && plain(e.Args[0])
+		case *ast.SelectorExpr:
+			pkg, ok := fun.X.(*ast.Ident)
+			if !ok {
+				return false
+			}
+			path, ok := j.imports[pkg.Name]
+			if !ok {
+				return false
+			}
+			args, ok := pureCalls[path+"."+fun.Sel.Name]
+			return ok && args(e.Args, plain)
+		}
 	}
 	return false
 }

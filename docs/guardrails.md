@@ -165,7 +165,10 @@ counterexample is one a person can run.
 
 Neither run means to do more than call the functions. A package the run links,
 of the module or of a module it requires, whose `func init`, or a package-level
-variable computed by a call, would run when a program starts is not run at all:
+variable computed by a call, would run when a program starts is not run at all
+(an error value made by `errors.New` or by `fmt.Errorf` of literals, and a
+pattern made by `regexp.MustCompile`, are the calls it lets through, since they
+touch nothing but the value they make):
 the proof or the counterexample is `unknown`, naming the package, the file and
 the line, since verify never read that code. Only the standard library and the
 Whisker runtime the compiler chose are left to Go, not a runtime the module's
