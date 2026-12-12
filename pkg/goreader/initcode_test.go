@@ -157,3 +157,27 @@ func TestInitCodeOfARequiredModuleIsFound(t *testing.T) {
 		})
 	}
 }
+
+// A package whose directory has a tab in its name, in the module cache or in
+// a replacement, is looked in as any other.
+func TestInitCodeInADirectoryWithATabIsFound(t *testing.T) {
+	const calc = "package calc\n\nimport \"example.com/dep\"\n\nfunc Max(a, b int) int { return dep.Pick(a, b) }\n"
+	const dep = "package dep\n\nfunc init() {}\n\nfunc Pick(a, b int) int { return a }\n"
+	root := initModule(t, map[string]string{
+		"calc/calc.go":     calc,
+		"dep\tname/go.mod": "module example.com/dep\n\ngo 1.27\n",
+		"dep\tname/dep.go": dep,
+	})
+	gomod := "module " + module + "\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => \"./dep\\tname\"\n"
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(gomod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	found, err := goreader.FindInitCode(goIn, root, []string{module + "/calc"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "example.com/dep (dep.go:3) has initialization code, which verify does not run"
+	if found == nil || found.Error() != want {
+		t.Errorf("got %v\nwant %s", found, want)
+	}
+}

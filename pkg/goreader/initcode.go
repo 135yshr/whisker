@@ -2,10 +2,13 @@ package goreader
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,12 +54,24 @@ func (t Trusted) trusts(path, moduleDir string, replaced bool) bool {
 // program that links one would run its initialization code too. It answers
 // the first found, or nil.
 func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, roots []string, trusted []Trusted) (*InitCode, error) {
-	const format = "{{.ImportPath}}\t{{if .Module}}{{.Module.Path}}\t{{.Module.Dir}}\t{{if .Module.Replace}}replaced{{end}}{{else}}\t\t{{end}}\t{{.Dir}}\t{{join .GoFiles \",\"}}\t{{join .CgoFiles \",\"}}\t{{.Standard}}"
-	cmd := goCmd(dir, append([]string{"list", "-deps", "-f", format}, roots...)...)
+	// JSON, which holds any path as it is: a tab or a comma in the name of
+	// a directory or a file does not hide a package.
+	const fields = "ImportPath,Dir,Module,GoFiles,CgoFiles,Standard"
+	cmd := goCmd(dir, append([]string{"list", "-deps", "-json=" + fields}, roots...)...)
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("error: go list failed while looking for initialization code: %w\n%s", err, strings.TrimSpace(errs.String()))
+	}
+	type listedModule struct {
+		Path, Dir string
+		Replace   *struct{}
+	}
+	type listedPkg struct {
+		ImportPath, Dir   string
+		Module            *listedModule
+		GoFiles, CgoFiles []string
+		Standard          bool
 	}
 	type listed struct {
 		path, module, moduleDir, dir string
@@ -64,12 +79,17 @@ func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, 
 		replaced, standard           bool
 	}
 	var pkgs []listed
-	for line := range strings.SplitSeq(strings.TrimSpace(out.String()), "\n") {
-		f := strings.Split(line, "\t")
-		if len(f) != 8 {
-			continue
+	for dec := json.NewDecoder(&out); ; {
+		var lp listedPkg
+		if err := dec.Decode(&lp); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("error: go list gave what is not a package while looking for initialization code: %w", err)
 		}
-		p := listed{path: f[0], module: f[1], moduleDir: f[2], replaced: f[3] == "replaced", dir: f[4], goFiles: splitList(f[5]), cgoFiles: splitList(f[6]), standard: f[7] == "true"}
+		p := listed{path: lp.ImportPath, dir: lp.Dir, goFiles: lp.GoFiles, cgoFiles: lp.CgoFiles, standard: lp.Standard}
+		if lp.Module != nil {
+			p.module, p.moduleDir, p.replaced = lp.Module.Path, lp.Module.Dir, lp.Module.Replace != nil
+		}
 		pkgs = append(pkgs, p)
 	}
 	for _, p := range pkgs {
@@ -123,14 +143,6 @@ func RunEnv(home string) []string {
 		}
 	}
 	return env
-}
-
-// splitList splits what go list joined with commas.
-func splitList(s string) []string {
-	if s == "" {
-		return nil
-	}
-	return strings.Split(s, ",")
 }
 
 // declaredIn adds the names file declares at package level to names.
