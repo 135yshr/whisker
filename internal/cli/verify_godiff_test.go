@@ -217,6 +217,27 @@ func TestVerifySeedFlagLeavesTheSeedVariableAlone(t *testing.T) {
 	}
 }
 
+// WHISKER_PROP_COUNT and WHISKER_PROP_SEED are read when a Go function is first
+// compared, not before: a file that reads no Go does not fail on them.
+func TestVerifyReadsTheCaseVariablesOnlyToCompareGo(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	t.Setenv("WHISKER_PROP_COUNT", "0")
+	t.Setenv("WHISKER_PROP_SEED", "not a number")
+	path := filepath.Join(t.TempDir(), "main.wsk")
+	if err := os.WriteFile(path, []byte(absWhisker), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := verifyIn(t, path); code != 0 || out != "proved: abs\n" {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	t.Setenv("WHISKER_PROP_COUNT", "")
+	goPath := calcApp(t, "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  calc.max(a, b)\n}\n")
+	if _, errs, code := verifyIn(t, goPath); code != 1 || !strings.Contains(errs, "the seed must be") {
+		t.Errorf("code %d, stderr %s", code, errs)
+	}
+}
+
 // -seed must be a number.
 func TestVerifySeedMustBeANumber(t *testing.T) {
 	_, errs, code := verifyIn(t, "-seed", "x")

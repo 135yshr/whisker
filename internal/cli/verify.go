@@ -14,7 +14,6 @@ import (
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
-	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 func runVerifyCommand(args []string) {
@@ -99,22 +98,8 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	// The Go functions a proof reads are compared with their model on inputs
-	// drawn from a seed, as a prop_ function's are: the same seed draws the
-	// same inputs. A seed given with -seed is the one used, and the
-	// environment's is not read.
-	count, err := rttesting.PropCount()
-	if err != nil {
-		report(stderr, err)
-		return 1
-	}
-	if seed == nil {
-		drawn, _, cerr := rttesting.PropConfig()
-		if cerr != nil {
-			report(stderr, cerr)
-			return 1
-		}
-		seed = &drawn
-	}
+	// drawn from a seed, as a prop_ function's are (see propSettings).
+	settings := &propSettings{given: seed}
 
 	// With no files, verify reads ./... : subdirectories are not left out of a gate.
 	if len(patterns) == 0 {
@@ -182,7 +167,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		verified += len(order)
-		cmp := &goComparer{gp: gp, z3: z3, seed: *seed, count: count}
+		cmp := &goComparer{gp: gp, z3: z3, settings: settings}
 		outcomes, fatal := verifyAll(prog, info, order, z3, timeout, cmp)
 		release()
 		if fatal != nil {
@@ -309,7 +294,10 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				return
 			}
 			outs[i].rep = rep
-			cmp.apply(outs[i], v.GoFuncs)
+			if err = cmp.apply(outs[i], v.GoFuncs); err != nil {
+				fatal = err
+				return
+			}
 			if outs[i].rep.Status != verify.Proved && unproved == "" {
 				unproved = v.Func
 			}
@@ -366,7 +354,10 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			return o
 		}
 		o.rep = rep
-		cmp.apply(o, v.GoFuncs)
+		if err = cmp.apply(o, v.GoFuncs); err != nil {
+			fatal = err
+			return o
+		}
 		if o.rep.Status != verify.Proved {
 			return o
 		}
