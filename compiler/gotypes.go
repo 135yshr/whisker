@@ -115,8 +115,34 @@ func (g *goPackages) Member(path, written string) (types.GoMember, error) {
 	default:
 		m.Kind = types.GoVarMember
 		m.Type = convertGoType(obj.Type())
+		// A sentinel error of the module never changes, and is read as its
+		// message. Any other error variable is a value of Go's, as it was.
+		if g.reader != nil && g.reader.InModule(path) && implementsError(obj.Type()) {
+			if s, rej := g.reader.Sentinel(path, pick); rej == nil {
+				m.Type, m.Sentinel, m.Message = types.StringType{}, true, s.Message
+			}
+		}
 	}
 	return m, nil
+}
+
+// ReadGoType answers the type name of the package path, a type of the user's
+// module, as the reader reads a value of it, for verify; or the reason it is
+// not read.
+func (g *goPackages) ReadGoType(path, name string) (goreader.Type, *goreader.Rejection) {
+	if g.reader == nil {
+		return goreader.Type{}, &goreader.Rejection{Reason: "no module is read", Via: []string{name}}
+	}
+	return g.reader.Type(path, name)
+}
+
+// Sentinel answers the sentinel error name of the package path, for verify;
+// or the reason it is not one.
+func (g *goPackages) Sentinel(path, name string) (*goreader.Sentinel, *goreader.Rejection) {
+	if g.reader == nil {
+		return nil, &goreader.Rejection{Reason: "no module is read", Via: []string{name}}
+	}
+	return g.reader.Sentinel(path, name)
 }
 
 // untypedUIntConst says whether c is an untyped integer constant too big for

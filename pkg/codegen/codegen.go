@@ -2018,6 +2018,13 @@ func (g *Generator) genExpr(expr ast.Expr) string {
 				if isUInt && g.typeInfo != nil && g.typeInfo.GoConsts[e] {
 					ref = "uint64(" + ref + ")"
 				}
+				// A sentinel error of the module is the String of its
+				// message.
+				if g.typeInfo != nil {
+					if _, ok := g.typeInfo.GoSentinels[e]; ok {
+						ref += ".Error()"
+					}
+				}
 				return g.goRunes(fmt.Sprintf("rt.FromGo(%s)", ref), g.getExprType(e))
 			}
 			if realPkg, ok := g.resolveImportName(obj.Name); ok {

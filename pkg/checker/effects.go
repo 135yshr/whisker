@@ -175,6 +175,26 @@ func (c *Checker) goReadAsPure(m *ast.MemberExpr) bool {
 	return pure
 }
 
+// goMethodReadAsPure reports whether m, called on a value of the Go type
+// owner, names a method of a type of the user's module that is read
+// completely, and so is pure; it notes the method for verify if so.
+func (c *Checker) goMethodReadAsPure(m *ast.MemberExpr, owner types.GoType) bool {
+	purity, ok := c.goPackages.(types.GoPurity)
+	if !ok || owner.Pkg == "" || owner.Pointee != nil {
+		return false
+	}
+	sel, _, found := selectGo(owner, m.Member)
+	if !found || sel.Kind != types.GoMethodMember || sel.Func == nil {
+		return false
+	}
+	name := owner.Name + "." + sel.Name
+	if pure, _ := purity.Pure(owner.Pkg, name); !pure {
+		return false
+	}
+	c.info.GoReadMethods[m] = types.GoMember{Kind: types.GoMethodMember, Path: owner.Pkg, Name: name, Func: sel.Func}
+	return true
+}
+
 // noteCallEffects looks at the call of a function of type ft that has every
 // argument it needs, and notes its effects, if it has any.
 func (c *Checker) noteCallEffects(e *ast.CallExpr, ft types.FuncType, calleeName string) {

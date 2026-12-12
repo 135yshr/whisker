@@ -89,6 +89,15 @@ type TypeInfo struct {
 	// module that was read completely (types.GoPurity said it is pure), with
 	// what the member is. verify expands a call of one into what it does.
 	GoReadFuncs map[*ast.MemberExpr]types.GoMember
+	// GoReadMethods holds the members, in a call, that name a method of a Go
+	// value whose type is of the user's module, read completely: what the
+	// member is has Path the package and Name the type, a dot, and the method,
+	// as Go spells them. verify expands such a call too.
+	GoReadMethods map[*ast.MemberExpr]types.GoMember
+	// GoSentinels holds the members that name a sentinel error of the user's
+	// module, with what the member is: the String of its Message, which a backend
+	// reads with its Error method.
+	GoSentinels map[*ast.MemberExpr]types.GoMember
 	// GoPackages are the Go packages the program was checked with, or nil.
 	// verify asks them for the functions of GoReadFuncs as they were read.
 	GoPackages types.GoPackages
@@ -115,6 +124,8 @@ func NewTypeInfo() *TypeInfo {
 		TailCalls:      make(map[*ast.ReturnStmt]bool),
 		BindingTypes:   make(map[*ast.VarStmt]types.Type),
 		GoReadFuncs:    make(map[*ast.MemberExpr]types.GoMember),
+		GoReadMethods:  make(map[*ast.MemberExpr]types.GoMember),
+		GoSentinels:    make(map[*ast.MemberExpr]types.GoMember),
 	}
 }
 
@@ -1588,6 +1599,9 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			if m.Kind == types.GoConstMember {
 				c.info.GoConsts[e] = true
 			}
+			if m.Sentinel {
+				c.info.GoSentinels[e] = m
+			}
 			return m.Type
 		}
 		objType := c.completeType(types.Unwrap(c.inferValue(e.Object)))
@@ -2135,7 +2149,9 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		}
 		objType := types.Unwrap(recv)
 		if owner, ok := goOwnerOf(objType); ok {
-			c.noteGoMethodCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn))
+			if !c.goMethodReadAsPure(member, owner) {
+				c.noteGoMethodCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn))
+			}
 			return c.checkGoMethodCall(e, member, owner)
 		}
 		if gf, gname := c.goFuncOf(e); gf != nil {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	gotypes "go/types"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/gopkg"
@@ -48,6 +49,26 @@ func newModuleReader(module, dir string, target goTarget, lister gopkg.Lister, l
 				return goreader.Files{}, fmt.Errorf("%s is not in the module at %s", importPath, dir)
 			}
 			return goreader.Files{Dir: info.Dir, Names: info.GoFiles}, nil
+		},
+		Packages: func() ([]string, error) {
+			if target.overlay {
+				return nil, errors.New("the build uses an overlay (-overlay in GOFLAGS)")
+			}
+			infos, err := gopkg.Load(lister, module+"/...")
+			if err != nil {
+				return nil, err
+			}
+			var paths []string
+			for p, info := range infos {
+				if info.Err != "" && info.Dir == "" {
+					return nil, fmt.Errorf("cannot list %s: %s", p, info.Err)
+				}
+				if info.Module == module {
+					paths = append(paths, p)
+				}
+			}
+			slices.Sort(paths)
+			return paths, nil
 		},
 		Import: load,
 	})
