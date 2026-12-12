@@ -1,8 +1,10 @@
 package verify_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -34,16 +36,24 @@ func goDiffModule(t *testing.T, files map[string]string, names ...string) (strin
 		funcs = append(funcs, f)
 		funcs = append(funcs, f.Reached()...)
 	}
-	run, err := verify.BuildGoRunner(goBuildAt(root), funcs)
+	run, err := verify.BuildGoRunner(goBuildAt(t, root), funcs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return z3, funcs, run
 }
 
-// goBuildAt builds in the module at root, with no network.
-func goBuildAt(root string) verify.GoBuild {
-	return verify.GoBuild{Dir: root, Go: func(dir string, args ...string) *exec.Cmd {
+// goBuildAt is a build module of its own, as a check makes one, that requires
+// the module at root: the place the comparison program is built from, with
+// no network.
+func goBuildAt(t *testing.T, root string) verify.GoBuild {
+	t.Helper()
+	site := t.TempDir()
+	mod := fmt.Sprintf("module %s/whisker_build\n\ngo 1.27\n\nrequire %s v0.0.0\n\nreplace %s => %q\n", goModule, goModule, goModule, root)
+	if err := os.WriteFile(filepath.Join(site, "go.mod"), []byte(mod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return verify.GoBuild{Dir: site, Go: func(dir string, args ...string) *exec.Cmd {
 		cmd := exec.Command("go", args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off", "GOTOOLCHAIN=local")
@@ -139,6 +149,31 @@ func (l lyingRun) Run(f *goreader.Func, cases [][]rt.Value) ([]verify.GoOutcome,
 		}
 	}
 	return out, nil
+}
+
+// A function behind an internal boundary deeper than the module's root, and
+// one behind another boundary beside it, are run too: the comparison program
+// is built where Go lets it import them.
+func TestAGoFunctionBehindAnInternalBoundaryIsCompared(t *testing.T) {
+	files := map[string]string{
+		"calc/calc.go":                   "package calc\n\nimport \"" + goModule + "/calc/internal/helper\"\n\nfunc Twice(a int8) int8 { return helper.Double(a) }\n",
+		"calc/internal/helper/helper.go": "package helper\n\nfunc Double(a int8) int8 { return a + a }\n",
+		"other/internal/deep/deep.go":    "package deep\n\nfunc Neg(a int16) int16 { return -a }\n",
+		"plain/plain.go":                 "package plain\n\nfunc Inc(a uint8) uint8 { return a + 1 }\n",
+	}
+	z3, funcs, run := goDiffModule(t, files, "calc.Twice", "other/internal/deep.Neg", "plain.Inc")
+	if len(funcs) != 4 {
+		t.Fatalf("read %d functions", len(funcs))
+	}
+	for _, f := range funcs {
+		m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
+		if err != nil {
+			t.Fatalf("%s: %v", f.Qualified, err)
+		}
+		if m != nil {
+			t.Errorf("%v", m)
+		}
+	}
 }
 
 // A Go function that differs from its model is found, the input it differs on

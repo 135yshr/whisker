@@ -28,13 +28,16 @@ type GoBuild struct {
 	Go  func(dir string, args ...string) *exec.Cmd
 }
 
-// GoRunner runs Go functions of the user's module compiled: one program, built
+// GoRunner runs Go functions of the user's module compiled: a program, built
 // once, that calls any of the functions it was built for on the inputs it is
-// given.
+// given. Functions behind internal boundaries no one program may cross are
+// run by programs of their own.
 type GoRunner struct {
-	bin string
-	// timeout is how long one run of the program may take; GoRunTimeout
-	// when it is zero.
+	// bins is the program that runs the functions of each package, by its
+	// import path.
+	bins map[string]string
+	// timeout is how long one run of a program may take; GoRunTimeout when
+	// it is zero.
 	timeout time.Duration
 }
 
@@ -43,13 +46,19 @@ type GoRunner struct {
 // at once unless something is wrong.
 const GoRunTimeout = 30 * time.Second
 
-// goDiffDir is the directory of the comparison program under the build
-// directory, and goDiffVar the variable each package is given to hand its
-// functions over by.
+// goDiffDir names the directories of the comparison programs under the build
+// directory, and the last element of their import paths; goDiffVar is the
+// variable each package is given to hand its functions over by.
 const (
 	goDiffDir = "whiskergodiff"
 	goDiffVar = "WhiskerGoDiffFuncs"
 )
+
+// goDiffPkg is a package whose functions a comparison program runs.
+type goDiffPkg struct {
+	path, name, dir string
+	funcs           []string
+}
 
 // BuildGoRunner builds the comparison program for funcs.
 //
@@ -57,25 +66,28 @@ const (
 // program cannot name them: each package is given one more file, through an
 // overlay that leaves the package's own files as they are, holding a table of
 // its functions, which the program calls by reflection.
+//
+// A package behind an internal boundary, as calc/internal/helper is, may only
+// be imported from below the directory that holds the internal element, calc.
+// So the program is a module of its own in the build directory, its go.mod the
+// build module's under another path: one below every boundary of the packages
+// it runs. Packages behind boundaries that do not nest, as a/internal/x and
+// b/internal/y, are run by one program each.
 func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 	byPkg := map[string][]string{}
-	var pkgs []string
+	var paths []string
 	for _, f := range funcs {
 		if _, ok := byPkg[f.Pkg]; !ok {
-			pkgs = append(pkgs, f.Pkg)
+			paths = append(paths, f.Pkg)
 		}
 		if !slices.Contains(byPkg[f.Pkg], f.Name) {
 			byPkg[f.Pkg] = append(byPkg[f.Pkg], f.Name)
 		}
 	}
-	slices.Sort(pkgs)
-	dir := filepath.Join(b.Dir, goDiffDir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, fmt.Errorf("error: Cannot create the directory of the comparison program: %w", err)
-	}
+	slices.Sort(paths)
 
 	// Where each package is, and its name.
-	list := b.Go(b.Dir, append([]string{"list", "-f", "{{.ImportPath}}\t{{.Name}}\t{{.Dir}}"}, pkgs...)...)
+	list := b.Go(b.Dir, append([]string{"list", "-f", "{{.ImportPath}}\t{{.Name}}\t{{.Dir}}"}, paths...)...)
 	var listed bytes.Buffer
 	list.Stdout = &listed
 	var listErr bytes.Buffer
@@ -83,34 +95,166 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 	if err := list.Run(); err != nil {
 		return nil, fmt.Errorf("error: go list failed for the comparison program: %w\n%s", err, strings.TrimSpace(listErr.String()))
 	}
+	var pkgs []goDiffPkg
+	for line := range strings.SplitSeq(strings.TrimSpace(listed.String()), "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) == 3 {
+			pkgs = append(pkgs, goDiffPkg{path: fields[0], name: fields[1], dir: fields[2], funcs: byPkg[fields[0]]})
+		}
+	}
+	if len(pkgs) != len(paths) {
+		return nil, fmt.Errorf("error: go list did not find every package of %s", strings.Join(paths, ", "))
+	}
+
+	gomod, err := os.ReadFile(filepath.Join(b.Dir, "go.mod"))
+	if err != nil {
+		return nil, fmt.Errorf("error: Cannot read the build module: %w", err)
+	}
+	buildPath := modulePathOf(string(gomod))
+	if buildPath == "" {
+		return nil, errors.New("error: the build module names no module path")
+	}
+	r := &GoRunner{bins: map[string]string{}}
+	for i, g := range internalGroups(pkgs) {
+		bin, err := buildGoProgram(b, gomod, buildPath, g, i)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range g.pkgs {
+			r.bins[p.path] = bin
+		}
+	}
+	return r, nil
+}
+
+// goDiffGroup is packages one comparison program runs, and the import path it
+// has to be below to import them all: "" when none is behind a boundary.
+type goDiffGroup struct {
+	root string
+	pkgs []goDiffPkg
+}
+
+// internalGroups puts the packages in as few groups as their internal
+// boundaries allow: a package goes with those whose boundary is below its own
+// or the same. One behind no boundary goes with the first group.
+func internalGroups(pkgs []goDiffPkg) []goDiffGroup {
+	sorted := slices.Clone(pkgs)
+	// The deepest boundaries first, so each starts a group the shallower
+	// ones join.
+	slices.SortStableFunc(sorted, func(a, b goDiffPkg) int {
+		return strings.Count(internalRoot(b.path), "/") - strings.Count(internalRoot(a.path), "/")
+	})
+	var groups []goDiffGroup
+	var free []goDiffPkg
+	for _, p := range sorted {
+		root := internalRoot(p.path)
+		if root == "" {
+			free = append(free, p)
+			continue
+		}
+		joined := false
+		for i := range groups {
+			if pathWithin(groups[i].root, root) {
+				groups[i].pkgs = append(groups[i].pkgs, p)
+				joined = true
+				break
+			}
+		}
+		if !joined {
+			groups = append(groups, goDiffGroup{root: root, pkgs: []goDiffPkg{p}})
+		}
+	}
+	if len(groups) == 0 {
+		return []goDiffGroup{{pkgs: free}}
+	}
+	groups[0].pkgs = append(groups[0].pkgs, free...)
+	return groups
+}
+
+// internalRoot is the import path a package that imports path has to be at or
+// below: the path before its last internal element, "" when it has none.
+func internalRoot(path string) string {
+	elems := strings.Split(path, "/")
+	for i := len(elems) - 1; i > 0; i-- {
+		if elems[i] == "internal" {
+			return strings.Join(elems[:i], "/")
+		}
+	}
+	return ""
+}
+
+// pathWithin reports whether the import path p is root or below it.
+func pathWithin(p, root string) bool {
+	return p == root || strings.HasPrefix(p, root+"/")
+}
+
+// modulePathOf is the module path a go.mod declares, "" when it declares none.
+func modulePathOf(gomod string) string {
+	for line := range strings.SplitSeq(gomod, "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			path := strings.TrimSpace(rest)
+			if unquoted, err := strconv.Unquote(path); err == nil {
+				path = unquoted
+			}
+			return path
+		}
+	}
+	return ""
+}
+
+// buildGoProgram builds the comparison program for the packages of g, the
+// i-th, in a module of its own in the build directory, and answers its file.
+func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i int) (string, error) {
+	dir, err := os.MkdirTemp(b.Dir, goDiffDir+"-")
+	if err != nil {
+		return "", fmt.Errorf("error: Cannot create the directory of the comparison program: %w", err)
+	}
+	// Its import path is below the boundaries of its packages, or below the
+	// build module's when they have none; its last element names nothing in
+	// the user's module there, so no package of the module is ambiguous with
+	// it.
+	under, near := buildPath, ""
+	if g.root != "" {
+		under = g.root
+		for _, p := range g.pkgs {
+			if pathWithin(p.path, g.root) {
+				near = rootDir(p, g.root)
+				break
+			}
+		}
+	}
+	modPath := under + "/" + freeElem(near)
+	text := strings.Replace(string(gomod), "module "+buildPath, "module "+modPath, 1)
+	if quoted := "module " + strconv.Quote(buildPath); strings.Contains(string(gomod), quoted) {
+		text = strings.Replace(string(gomod), quoted, "module "+strconv.Quote(modPath), 1)
+	}
+	if werr := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(text), 0o644); werr != nil {
+		return "", fmt.Errorf("error: Cannot write the comparison program: %w", werr)
+	}
+	if sum, readErr := os.ReadFile(filepath.Join(b.Dir, "go.sum")); readErr == nil {
+		if werr := os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o644); werr != nil {
+			return "", fmt.Errorf("error: Cannot write the comparison program: %w", werr)
+		}
+	}
+
 	overlay := map[string]string{}
 	var main strings.Builder
 	main.WriteString("package main\n\nimport (\n")
 	var tables strings.Builder
-	n := 0
-	for line := range strings.SplitSeq(strings.TrimSpace(listed.String()), "\n") {
-		fields := strings.Split(line, "\t")
-		if len(fields) != 3 {
-			continue
-		}
-		path, name, pkgDir := fields[0], fields[1], fields[2]
+	for n, p := range g.pkgs {
 		var table strings.Builder
-		fmt.Fprintf(&table, "package %s\n\n// %s is the functions verify compares with their model.\nvar %s = map[string]any{\n", name, goDiffVar, goDiffVar)
-		for _, fn := range byPkg[path] {
+		fmt.Fprintf(&table, "package %s\n\n// %s is the functions verify compares with their model.\nvar %s = map[string]any{\n", p.name, goDiffVar, goDiffVar)
+		for _, fn := range p.funcs {
 			fmt.Fprintf(&table, "\t%q: %s,\n", fn, fn)
 		}
 		table.WriteString("}\n")
 		file := filepath.Join(dir, fmt.Sprintf("table%d.go.txt", n))
-		if err := os.WriteFile(file, []byte(table.String()), 0o644); err != nil {
-			return nil, fmt.Errorf("error: Cannot write the comparison program: %w", err)
+		if werr := os.WriteFile(file, []byte(table.String()), 0o644); werr != nil {
+			return "", fmt.Errorf("error: Cannot write the comparison program: %w", werr)
 		}
-		overlay[freeName(pkgDir)] = file
-		fmt.Fprintf(&main, "\tp%d %q\n", n, path)
-		fmt.Fprintf(&tables, "\tadd(%q, p%d.%s)\n", path, n, goDiffVar)
-		n++
-	}
-	if n != len(pkgs) {
-		return nil, fmt.Errorf("error: go list did not find every package of %s", strings.Join(pkgs, ", "))
+		overlay[freeName(p.dir)] = file
+		fmt.Fprintf(&main, "\tp%d %q\n", n, p.path)
+		fmt.Fprintf(&tables, "\tadd(%q, p%d.%s)\n", p.path, n, goDiffVar)
 	}
 	main.WriteString(")\n\nfunc init() {\n")
 	main.WriteString(tables.String())
@@ -118,26 +262,52 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 	// The driver is the same for every program: tables.go only lists the
 	// tables it calls into.
 	for name, text := range map[string]string{"tables.go": main.String(), "driver.go": goDriver} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
-			return nil, fmt.Errorf("error: Cannot write the comparison program: %w", err)
+		if werr := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); werr != nil {
+			return "", fmt.Errorf("error: Cannot write the comparison program: %w", werr)
 		}
 	}
 	data, err := json.Marshal(map[string]any{"Replace": overlay})
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	overlayFile := filepath.Join(dir, "overlay.json")
-	if err := os.WriteFile(overlayFile, data, 0o644); err != nil {
-		return nil, fmt.Errorf("error: Cannot write the comparison program: %w", err)
+	if werr := os.WriteFile(overlayFile, data, 0o644); werr != nil {
+		return "", fmt.Errorf("error: Cannot write the comparison program: %w", werr)
 	}
-	bin := filepath.Join(dir, "compare")
+	bin := filepath.Join(dir, fmt.Sprintf("compare%d", i))
 	build := b.Go(dir, "build", "-overlay="+overlayFile, "-o", bin, ".")
 	var buildErr bytes.Buffer
 	build.Stderr = &buildErr
 	if err := build.Run(); err != nil {
-		return nil, fmt.Errorf("error: the program that compares the Go functions with their model did not build: %w\n%s", err, strings.TrimSpace(buildErr.String()))
+		return "", fmt.Errorf("error: the program that compares the Go functions with their model did not build: %w\n%s", err, strings.TrimSpace(buildErr.String()))
 	}
-	return &GoRunner{bin: bin}, nil
+	return bin, nil
+}
+
+// rootDir is the directory of the import path root, which holds the package p.
+func rootDir(p goDiffPkg, root string) string {
+	dir := p.dir
+	for range strings.Count(strings.TrimPrefix(p.path, root), "/") {
+		dir = filepath.Dir(dir)
+	}
+	return dir
+}
+
+// freeElem is a name for the last element of a comparison program's import
+// path that nothing in dir has; dir "" has nothing.
+func freeElem(dir string) string {
+	for i := 0; ; i++ {
+		name := goDiffDir
+		if i > 0 {
+			name += strconv.Itoa(i)
+		}
+		if dir == "" {
+			return name
+		}
+		if _, err := os.Stat(filepath.Join(dir, name)); errors.Is(err, os.ErrNotExist) {
+			return name
+		}
+	}
 }
 
 // freeName is a file name in dir that no file has.
@@ -162,13 +332,17 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 		}
 		in.WriteString("\n")
 	}
+	bin, ok := r.bins[f.Pkg]
+	if !ok {
+		return nil, fmt.Errorf("error: the comparison program was not built for %s", f.Qualified)
+	}
 	timeout := r.timeout
 	if timeout == 0 {
 		timeout = GoRunTimeout
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, r.bin)
+	cmd := exec.CommandContext(ctx, bin)
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = strings.NewReader(in.String())
 	var out, errs bytes.Buffer

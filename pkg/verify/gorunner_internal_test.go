@@ -18,7 +18,7 @@ func TestAComparisonThatTakesTooLongIsStopped(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := &GoRunner{bin: bin, timeout: 200 * time.Millisecond}
+	r := &GoRunner{bins: map[string]string{"example.com/app/calc": bin}, timeout: 200 * time.Millisecond}
 	f := &goreader.Func{Pkg: "example.com/app/calc", Name: "Max", Qualified: "calc.Max"}
 	start := time.Now()
 	_, err := r.Run(f, [][]rt.Value{{rt.NewInt(1)}})
