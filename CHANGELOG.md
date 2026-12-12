@@ -1,3 +1,8 @@
+# [v0.92.0](https://github.com/135yshr/whisker/compare/v0.91.0...v0.92.0) (2026-12-12)
+
+## ✨ New Features
+- [`196f629`](https://github.com/135yshr/whisker/commit/196f629)  feat: hold the Go functions verify reads to Go compiled, and confirm counterexamples by a run (#148) (Issues: [`#148`](https://github.com/135yshr/whisker/issues/148) [`#116`](https://github.com/135yshr/whisker/issues/116))
+
 # [v0.91.0](https://github.com/135yshr/whisker/compare/v0.90.0...v0.91.0) (2026-12-12)
 
 ## ✨ New Features
