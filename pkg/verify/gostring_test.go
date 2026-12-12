@@ -72,6 +72,17 @@ func TestAByteOfADerivedStringIsCheckedInACounterexample(t *testing.T) {
 	}
 }
 
+// A byte Go reads in a loop of a string that changes with the index, named
+// by a local first, is no byte of a string that stays: no counterexample is
+// made of it that Go does not have.
+func TestAByteOfALoopsStringThroughALocalIsNoCounterexample(t *testing.T) {
+	const lib = "func F(s string) bool {\n\tfor i := 0; i < len(s); i++ {\n\t\ttail := s[i:]\n\t\tif tail[0] == 0x78 {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n"
+	rep := goRun(t, lib, "fn f(s String) Bool\n  requires s == \"abcx\"\n  ensures result\n{\n  lib.f(s)\n}\n", "f")
+	if rep.Status == verify.Counterexample {
+		t.Fatalf("a counterexample to a true theorem: %s, breaks %q", rep.Detail, rep.Violates)
+	}
+}
+
 // The comparison with Go states the bytes of a string made from a parameter,
 // as Go reads them, as well as those of the parameter. Twenty inputs are
 // enough to meet bytes past the first four, and a struct with a string is

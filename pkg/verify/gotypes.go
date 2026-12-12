@@ -2,7 +2,9 @@ package verify
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -193,23 +195,52 @@ func (t *translator) byteAt(x, i string) string {
 }
 
 // tieBytes says what the first bytes of the string x are, once for each x
-// that is the same in every iteration of a loop: x is not a loop's index.
+// that is the same in every iteration of a loop: x does not depend on a
+// loop's index (see loopDependent).
 func (t *translator) tieBytes(x string) {
 	key := "byte_at " + x
 	if t.declared[key] {
 		return
 	}
-	for _, v := range t.goLoopVars {
-		if strings.Contains(x, v) {
-			t.byteLoopRead = true
-			return
-		}
+	if t.loopDependent(x) {
+		t.byteLoopRead = true
+		return
 	}
 	t.declared[key] = true
 	t.byteRoots = append(t.byteRoots, x)
 	for j := 0; j < bytesUnrolled; j++ {
 		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> (> (str.len %s) %d) (= (byte_at %s (_ bv%d 64)) ((_ int2bv 8) (str.to_code (str.at %s %d)))))", x, j, x, j, x, j))
 	}
+}
+
+// loopDependent says whether the term x changes with the index of a Go loop
+// that is open: it names the index, or a symbol defined (see define) as a term
+// that does, as a local of the loop's body is (tail := s[i:]).
+func (t *translator) loopDependent(x string) bool {
+	if len(t.goLoopVars) == 0 {
+		return false
+	}
+	defs := make(map[string]string, len(t.defRecs))
+	for _, d := range t.defRecs {
+		defs[d.name] = d.term
+	}
+	seen := map[string]bool{}
+	var dep func(term string) bool
+	dep = func(term string) bool {
+		for _, sym := range strings.FieldsFunc(term, func(r rune) bool { return r == '(' || r == ')' || unicode.IsSpace(r) }) {
+			if slices.Contains(t.goLoopVars, sym) {
+				return true
+			}
+			if body, ok := defs[sym]; ok && !seen[sym] {
+				seen[sym] = true
+				if dep(body) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return dep(x)
 }
 
 // byteFilterLemma says of a filter of the bytes of the string x, res, by step,
