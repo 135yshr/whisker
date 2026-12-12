@@ -1,6 +1,7 @@
 package verify_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -66,6 +67,22 @@ func TestAStringOfBytesThatAreNotUTF8(t *testing.T) {
 }
 
 // A string that is valid UTF-8 is written as source and needs no placeholder.
+// A string of the model's that is valid UTF-8 never reads as a placeholder,
+// even one that is written as the placeholders are named.
+func TestAPlaceholderIsNoOtherArgument(t *testing.T) {
+	src := "fn f(a String, b String) Bool\n  requires a == \"whisker-raw-bytes-0\" && toBytes(b) == [255]\n  ensures result\n{\n  false\n}\n"
+	rep := verifyStringSrc(t, src, "f")
+	if rep.Status != verify.Counterexample || len(rep.Args) != 2 || len(rep.Raw) != 1 {
+		t.Fatalf("want a counterexample with one raw string, got %+v", rep)
+	}
+	all := strings.Join(rep.Args, " ")
+	for placeholder := range rep.Raw {
+		if n := strings.Count(all, strconv.Quote(placeholder)); n != 1 {
+			t.Errorf("the placeholder %s is in the arguments %d times: %q", placeholder, n, rep.Args)
+		}
+	}
+}
+
 func TestAStringOfUTF8NeedsNoPlaceholder(t *testing.T) {
 	rep := verifyStringSrc(t, "fn f(s String) Bool\n  ensures result == false\n{\n  s == \"é\"\n}\n", "f")
 	if rep.Status != verify.Counterexample || len(rep.Raw) != 0 || len(rep.Args) != 1 || rep.Args[0] != `"é"` {

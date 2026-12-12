@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"crypto/rand"
 	"fmt"
 	"strconv"
 	"strings"
@@ -135,6 +136,9 @@ func quote(s string, src *sourceOut) string {
 // counterexample (see compiler.RunCall) puts the bytes in its Go.
 type sourceOut struct {
 	raw map[string]string
+	// nonce is in every placeholder's name, so that a string of the model's
+	// that is valid UTF-8 does not read as one.
+	nonce string
 }
 
 // quoteSource writes s as a Whisker string literal, or, when s is not valid
@@ -146,8 +150,9 @@ func (o *sourceOut) quoteSource(s string) string {
 	if !utf8.ValidString(s) {
 		if o.raw == nil {
 			o.raw = map[string]string{}
+			o.nonce = rand.Text()
 		}
-		name := fmt.Sprintf("whisker-raw-bytes-%d", len(o.raw))
+		name := fmt.Sprintf("whisker-raw-bytes-%s-%d", o.nonce, len(o.raw))
 		o.raw[name] = s
 		return `"` + name + `"`
 	}
