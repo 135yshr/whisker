@@ -253,9 +253,11 @@ func leanType(t types.Type) (lean, reason string) {
 		// theorem.
 		return "Nat", ""
 	case types.RuneType:
-		// A Rune is a code point and never a surrogate, which is what Lean's
-		// Char is.
-		return "Char", ""
+		// A Rune holds any int32, as Go's rune does, and Lean's Char is a code
+		// point and nothing else: a theorem about Chars would leave out the
+		// values -1 and 0xD800 and would not be a theorem about the Rune. So a
+		// Rune is not exported.
+		return "", "a Rune holds any int32, and Lean's Char only a code point, so a Rune is not exported"
 	case types.BoolType:
 		return "Bool", ""
 	case types.FloatType:

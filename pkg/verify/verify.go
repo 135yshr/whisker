@@ -169,7 +169,7 @@ type sort struct {
 	isBool  bool
 	isFloat bool // a Float: (_ FloatingPoint 11 53), which has no bits of its own here
 	isStr   bool // a String
-	isRune  bool // a Rune: a code point, an unsigned 32-bit vector that is never a surrogate
+	isRune  bool // a Rune: a signed 32-bit vector, any int32 as Go's rune is
 	bits    int
 	signed  bool
 	elem    *sort     // the element of a list
@@ -182,9 +182,10 @@ type sort struct {
 
 var boolSort = sort{isBool: true}
 
-// runeSort is a Rune: 32 bits, unsigned, and held to the code points (see
-// runeValid).
-var runeSort = sort{isRune: true, bits: 32}
+// runeSort is a Rune: 32 bits, signed, with no more known of it than that. A
+// rune from Go may be -1 or a surrogate, so a Rune is not assumed to be a code
+// point; a proof that needs one says so in a requires.
+var runeSort = sort{isRune: true, bits: 32, signed: true}
 var stringSort = sort{isStr: true}
 
 func (s sort) isList() bool  { return s.elem != nil }
@@ -856,7 +857,6 @@ func (t *translator) declare(base string, s sort) val {
 	}
 	name := t.fresh(base)
 	t.decls = append(t.decls, fmt.Sprintf("(declare-const %s %s)", name, s.smt()))
-	t.holdsRune(name, s)
 	return val{term: name, sort: s}
 }
 
@@ -948,9 +948,6 @@ func (t *translator) translate() (*Verification, error) {
 	env := scope{}
 	for i, p := range fn.Params {
 		if fty, ok := types.Unwrap(ft.Params[i]).(types.FuncType); ok {
-			if mentionsRune(fty, 0) {
-				return nil, unsup("parameter %s: %s", p.Name, nestedRuneReason)
-			}
 			fv, err := t.declareFn(p.Name, fty)
 			if err != nil {
 				return nil, err
@@ -958,9 +955,6 @@ func (t *translator) translate() (*Verification, error) {
 			env[p.Name] = val{fn: fv}
 			t.params = append(t.params, val{})
 			continue
-		}
-		if hasNestedRune(ft.Params[i]) {
-			return nil, unsup("parameter %s: %s", p.Name, nestedRuneReason)
 		}
 		s, why := t.sortOf(ft.Params[i])
 		if why != "" {
@@ -1057,7 +1051,6 @@ func (t *translator) param(progName, name string, s sort, path []int, params *[]
 	}
 	t.used[name] = true
 	t.decls = append(t.decls, fmt.Sprintf("(declare-const %s %s)", name, s.smt()))
-	t.holdsRune(name, s)
 	p := readAs(s)
 	p.Name, p.Sym, p.Path = progName, name, path
 	*params = append(*params, p)
@@ -1422,7 +1415,7 @@ func bvLit(v int64, s sort) string {
 }
 
 func (t *translator) litSort(e ast.Expr, hint *sort) sort {
-	if hint != nil && !hint.isBool && !hint.isStr && !hint.isFloat && hint.scalar() {
+	if hint != nil && !hint.isBool && !hint.isStr && !hint.isFloat && !hint.isRune && hint.scalar() {
 		return *hint
 	}
 	if ty, ok := t.info.ExprTypes[e]; ok {

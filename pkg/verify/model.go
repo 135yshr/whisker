@@ -251,7 +251,13 @@ func write(v sexp, p Param, src *sourceOut) string {
 	if p.Rune {
 		// A code point is written as a rune literal, which is also how a
 		// program says it, so it serves as source as well.
-		return token.QuoteRune(rune(number(lit, p).Int64()))
+		n := number(lit, p).Int64()
+		if !token.ValidRune(n) {
+			// A rune from Go need not be a code point, and no literal
+			// writes one: it is shown as the number it is (runeToInt).
+			return strconv.FormatInt(n, 10)
+		}
+		return token.QuoteRune(rune(n))
 	}
 	if src != nil && p.Bits == 64 && !p.Signed {
 		return number(lit, p).String() + "u"

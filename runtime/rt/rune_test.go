@@ -21,13 +21,27 @@ func TestRuneValuePrintsAsTheCharacter(t *testing.T) {
 	}
 }
 
-func TestNewRuneRefusesWhatIsNoCodePoint(t *testing.T) {
-	for _, n := range []rune{-1, 0xD800, 0xDFFF, 0x110000} {
-		expectDefect(t, "is not a code point", func() Value { return NewRune(n) })
+// A Rune may hold any int32, as Go's rune does: what is no code point is
+// carried as it is, runeToInt gives it back, and as text it is U+FFFD.
+func TestARuneCarriesWhatIsNoCodePoint(t *testing.T) {
+	for _, n := range []rune{-1, -32, 0xD800, 0xDFFF, 0x110000, 0x7FFFFFFF, 0, 'a', 0x10FFFF} {
+		r := NewRune(n)
+		if r.Val != n {
+			t.Errorf("NewRune(%#x) holds %#x", n, r.Val)
+		}
+		if got := RuneToInt(r).(*Int).Val; got != int64(n) {
+			t.Errorf("runeToInt(%#x) = %d", n, got)
+		}
 	}
-	for _, n := range []rune{0, 'a', 0xD7FF, 0xE000, 0x10FFFF} {
-		if NewRune(n).Val != n {
-			t.Errorf("NewRune(%#x)", n)
+	for _, n := range []rune{-1, 0xD800, 0x110000} {
+		if got := NewRune(n).String(); got != "\uFFFD" {
+			t.Errorf("%#x as text is %q, want U+FFFD", n, got)
+		}
+		if got := RunesToString(NewList(NewRune('a'), NewRune(n))).(*String).Val; got != "a\uFFFD" {
+			t.Errorf("runesToString with %#x is %q", n, got)
+		}
+		if k, ok := IntToRune(NewInt(int64(n))).(*Struct); !ok || k.TypeName != VariantNone {
+			t.Errorf("intToRune(%#x) must stay None", n)
 		}
 	}
 }

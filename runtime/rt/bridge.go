@@ -542,6 +542,8 @@ func keep(v Value, from any) {
 		n.from = from
 	case *UInt:
 		n.from = from
+	case *Rune:
+		n.from = from
 	case *Float:
 		n.from = from
 	case *String:

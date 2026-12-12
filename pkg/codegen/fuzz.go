@@ -405,7 +405,7 @@ func (g *Generator) fuzzGoType(p ast.Param) string {
 			return "uint64"
 		case "rune":
 			// Go's fuzzer has no rune of its own: it makes an int32, and
-			// rt.FuzzRune turns what is no code point into one.
+			// rt.FuzzRune turns what is no code point into one: fuzzing keeps to code points by choice, as a Rune may hold any int32.
 			return "int32"
 		case "float":
 			return "float64"

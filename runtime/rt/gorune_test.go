@@ -1,7 +1,6 @@
 package rt_test
 
 import (
-	"strings"
 	"testing"
 	"unicode"
 	"unicode/utf8"
@@ -52,18 +51,37 @@ func TestRunesRetypesWhatTheShapeSaysIsARune(t *testing.T) {
 	}
 }
 
-// A Go rune that is no code point is a defect once it is a Rune.
-func TestRunesRefusesWhatIsNoCodePoint(t *testing.T) {
-	for _, n := range []int64{-1, 0xD800, 0x110000} {
-		func() {
-			defer func() {
-				v, _ := recover().(*rt.Violation)
-				if v == nil || !strings.Contains(v.Message, "not a code point") {
-					t.Errorf("%#x: got %v, want a defect that it is not a code point", n, v)
-				}
-			}()
-			rt.Runes(rt.NewInt(n), "r")
-		}()
+// A Go rune that is no code point is carried as it is, as Go carries it.
+func TestRunesCarriesWhatIsNoCodePoint(t *testing.T) {
+	for _, n := range []int64{-1, -32, 0xD800, 0x110000} {
+		r, ok := rt.Runes(rt.NewInt(n), "r").(*rt.Rune)
+		if !ok || int64(r.Val) != n {
+			t.Errorf("%#x: got %v", n, r)
+		}
+	}
+}
+
+// A function that answers a rune answers a Rune, as the function it came from
+// is called.
+func TestRunesRetypesWhatAFunctionAnswers(t *testing.T) {
+	f := rt.NewFunc("f", func(args ...rt.Value) rt.Value { return rt.Ok(rt.NewTuple(rt.NewInt('x'), rt.NewInt(1))) })
+	g := rt.Runes(f, "F(R((r,_)))").(*rt.Func)
+	res := rt.Call(g)
+	v := rt.UnwrapOr(res, rt.NewInt(0)).(*rt.Tuple)
+	if r, ok := v.Elems[0].(*rt.Rune); !ok || r.Val != 'x' {
+		t.Errorf("got %v (%T)", v.Elems[0], v.Elems[0])
+	}
+	if n, ok := v.Elems[1].(*rt.Int); !ok || n.Val != 1 {
+		t.Errorf("got %v", v.Elems[1])
+	}
+}
+
+// A Go map of runes is a Dict of Runes.
+func TestRunesRetypesTheValuesOfADict(t *testing.T) {
+	m := rt.NewMap(map[string]rt.Value{"a": rt.NewInt('A')})
+	got := rt.Runes(m, "{r}").(*rt.Map)
+	if r, ok := got.Items["a"].(*rt.Rune); !ok || r.Val != 'A' {
+		t.Errorf("got %v", got.Items["a"])
 	}
 }
 

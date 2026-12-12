@@ -143,9 +143,13 @@ func UIntGen() Gen {
 	}
 }
 
-// RuneGen generates code points: 0 to 0x10FFFF, never a surrogate. Edges: 0,
-// 'a', and the code points on either side of each change of encoding. A run
-// shrinks toward 'a'.
+// RuneGen generates code points: 0 to 0x10FFFF, never a surrogate. That is a
+// choice of the generator, not a rule of the type: a Rune from Go may hold any
+// int32, but a property is tried on the values a program makes. Edges: 0, 'a',
+// 0x7F and 0x80 (the last one-byte code point of UTF-8 and the first of two),
+// 0xD7FF and 0xE000 (either side of the surrogates), 0xFFFF and 0x10000 (the
+// last of the Basic Multilingual Plane and the first beyond it), and 0x10FFFF.
+// A run shrinks toward 'a'.
 func RuneGen() Gen {
 	edges := []rune{0, 'a', 0x7F, 0x80, 0xD7FF, 0xE000, 0xFFFF, 0x10000, 0x10FFFF}
 	return Gen{

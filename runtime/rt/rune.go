@@ -6,9 +6,10 @@ import (
 	"unicode"
 )
 
-// Rune represents a Unicode code point: 0 up to 0x10FFFF, never a surrogate.
-// A value of this type is never anything else, so what makes one (NewRune)
-// refuses the rest.
+// Rune represents a rune, an int32 as Go's rune is. A rune literal and intToRune
+// only make code points (0 up to 0x10FFFF, never a surrogate), but a rune from
+// Go is carried as it is, so a Rune may hold -1 or 0x110000 or a surrogate.
+// runeToInt gives the value back, and as text it is U+FFFD, as it is in Go.
 type Rune struct {
 	Val rune
 	origin
@@ -22,12 +23,9 @@ func ValidRune(n int64) bool {
 	return n < 0xD800 || n > 0xDFFF
 }
 
-// NewRune creates a Rune. A value that is not a code point has no Rune, so
-// asking for one is a defect.
+// NewRune creates a Rune of any int32, as Go's rune is. What a program writes
+// or intToRune makes is a code point; what Go hands over may not be.
 func NewRune(v rune) *Rune {
-	if !ValidRune(int64(v)) {
-		Defect("error: %#x is not a code point, so it is no Rune", int64(v))
-	}
 	return &Rune{Val: v}
 }
 
@@ -91,7 +89,8 @@ func ToRunes(s Value) Value {
 	return NewList(items...)
 }
 
-// RuneToInt returns the code point of a Rune as an Int.
+// RuneToInt returns the value of a Rune as an Int: its code point, or what Go
+// carried if that is none.
 func RuneToInt(c Value) Value {
 	refuseFailure(c)
 	r, ok := c.(*Rune)
