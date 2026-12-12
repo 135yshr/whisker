@@ -1907,7 +1907,40 @@ counterexample: abs (x = -9223372036854775808)
 
 since `-x` of the smallest `Int` is not an `Int`: the program stops with a
 defect. The `ensures` clause is not what breaks, for it assumes that `-x` did
-not overflow. A file with no function to verify says so and
+not overflow.
+
+A call of a Go function of your module that is read completely (see [Go
+functions that are pure](#go-functions-that-are-pure)) is expanded into what the
+Go function does, everything it calls included, with Go's meaning: arithmetic
+wraps at the width of its type, and a conversion keeps the low bits or extends
+the sign. Nothing is assumed of it, so there is no contract of its own to rely
+on. Each division or remainder by a value that may be zero, each shift by a
+count that may be negative, each `panic` that may be reached, and each Whisker
+number handed to a narrower Go parameter is a question of its own, asked where
+it is met and assumed answered after, as an overflow is. Such a question names
+the Go file and line, from the module's root; a broken `ensures` names the Go
+`return` the input went through; and every report lists the Go functions the
+proof read, after its line, whatever became of it:
+
+```text
+proved: biggest
+  reads Go: calc.Max (calc/calc.go:4)
+counterexample: ratio (a = 0, b = 0)
+  breaks: the divisor at calc/calc.go:26 is not zero (in calc.Ratio)
+  reads Go: calc.Ratio (calc/calc.go:25)
+counterexample: next (n = 127)
+  breaks: ensures result > n
+  in Go: calc.Inc returned at calc/calc.go:21
+  reads Go: calc.Inc (calc/calc.go:20)
+```
+
+A Go function that is not read cannot be called from a pure `fn` at all, so the
+file does not check, and `verify` fails on it with the Go file, the line and the
+construct, `-strict` or not. A theorem whose Go arithmetic multiplies and
+divides 64-bit numbers together can be beyond what z3 decides in time; it is
+then `unknown`, which fails as any `unknown` does.
+
+A file with no function to verify says so and
 exits 0. Without `-strict` the functions to verify are the pure ones that have a
 contract; with it, every pure function is one. With no files, `verify` reads `./...`: the `.wsk` files of the current directory and of every subdirectory. `verify .` reads only the current directory. Without `z3` on the `PATH` the
 command says how to install it and exits 1.
@@ -2379,9 +2412,18 @@ build's `GOARCH` says (64 bits on amd64 and arm64, 32 on 386 and arm; a
 no function is read when the architecture is not known, since Go would
 fold constants with another one's sizes), and
 arithmetic wraps at the width of the type, so `MinInt64 / -1` is `MinInt64`; dividing by zero, a negative shift count
-and reaching a `panic` are the faults. A function that is read is not proved by
-`whisker verify` yet: a pure `fn` that calls one is reported as skipped, with
-the reason that the Go function is read as pure but not yet proved.
+and reaching a `panic` are the faults.
+
+`whisker verify` proves things about a function that is read: a call of it is
+expanded into what it does, and what it calls too, so a theorem about the
+`fn` that calls it rests on the Go code itself, not on a contract. Each fault
+above is something to prove cannot happen, and a counterexample to one names
+the Go file and line. So is the boundary: a Whisker `Int` handed to a narrower
+Go parameter (an `int8`, a `uint32`, an `int` on a 32-bit target) has to fit
+it, since the bridge stops a program whose number does not. What a Go function
+returns is read back as the bridge reads it, and several results are a tuple.
+See [Verify](#verify) for how the report names the Go it read. Nothing in your
+module is written.
 
 Generics, channels, and functions taking functions are not reached this way.
 

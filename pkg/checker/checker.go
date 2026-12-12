@@ -85,6 +85,13 @@ type TypeInfo struct {
 	// binding (None alone does not say what it holds), and a backend that needs
 	// the type the program meant reads it here.
 	BindingTypes map[*ast.VarStmt]types.Type
+	// GoReadFuncs holds the members that name a Go function of the user's
+	// module that was read completely (types.GoPurity said it is pure), with
+	// what the member is. verify expands a call of one into what it does.
+	GoReadFuncs map[*ast.MemberExpr]types.GoMember
+	// GoPackages are the Go packages the program was checked with, or nil.
+	// verify asks them for the functions of GoReadFuncs as they were read.
+	GoPackages types.GoPackages
 }
 
 // NewTypeInfo creates an empty TypeInfo.
@@ -107,6 +114,7 @@ func NewTypeInfo() *TypeInfo {
 		TakenByBinding: make(map[*ast.Ident]bool),
 		TailCalls:      make(map[*ast.ReturnStmt]bool),
 		BindingTypes:   make(map[*ast.VarStmt]types.Type),
+		GoReadFuncs:    make(map[*ast.MemberExpr]types.GoMember),
 	}
 }
 
@@ -231,7 +239,7 @@ type Option func(*Checker)
 // WithGoPackages gives the checker a way to ask about the Go packages the
 // program imports. Without it, nothing that comes from Go is known.
 func WithGoPackages(p types.GoPackages) Option {
-	return func(c *Checker) { c.goPackages = p }
+	return func(c *Checker) { c.goPackages, c.info.GoPackages = p, p }
 }
 
 // WithTestFile tells the checker the program is a test file: its functions

@@ -82,6 +82,10 @@ type Verification struct {
 	// Obligations are the questions, each a complete SMT-LIB script. The
 	// function's contract holds when every one of them is unsatisfiable.
 	Obligations []Obligation
+	// ReadsGo names the Go functions the proof expanded (see gocall.go), each
+	// with where it is, `calc.Add (calc/calc.go:3)`, in the order met. The
+	// proof rests on what they do, not on a contract.
+	ReadsGo []string
 
 	// What it takes to translate the function again with its callees expanded:
 	// a counterexample that rests on the contracts of Calls is confirmed by
@@ -120,7 +124,9 @@ type Param struct {
 
 // Obligation is one thing to prove.
 type Obligation struct {
-	// Kind is "ensures", "divisor", "index", "overflow" or "call".
+	// Kind is "ensures", "divisor", "index", "overflow" or "call"; or, in a
+	// Go function that is expanded, "shift", "panic", or "argument" for a
+	// Whisker number handed to a narrower Go parameter.
 	Kind string
 	// Description says what is to be proved, in the program's own terms.
 	Description string
@@ -130,6 +136,9 @@ type Obligation struct {
 	// head is the script up to its goal, and goal what it asks for: Script is
 	// the two put together. Confirming a counterexample adds assertions between.
 	head, goal string
+	// traces are the returns of expanded Go functions the obligation may run
+	// through, which a counterexample names when it does.
+	traces []goTrace
 }
 
 // Unsupported is the answer for a function this package does not translate.
@@ -558,6 +567,13 @@ type translator struct {
 	group      map[string]bool
 	groupCalls []string
 	inBody     bool
+
+	// goReads names the Go functions expanded (see gocall.go), and goTraces
+	// the returns of them met in the function's own body.
+	goReads  []string
+	goTraces []goTrace
+	// goExpanded counts the Go calls expanded, which maxGoExpanded caps.
+	goExpanded int
 }
 
 // dictWord names a dict in a reason: Whisker's Dict.
@@ -898,7 +914,7 @@ func (t *translator) translate() (*Verification, error) {
 	t.retSort = ret
 
 	v := &Verification{Func: fn.Name}
-	defer func() { v.Calls, v.Group, v.dictKeys = t.calls, t.groupCalls, t.dictKeys }()
+	defer func() { v.Calls, v.Group, v.dictKeys, v.ReadsGo = t.calls, t.groupCalls, t.dictKeys, t.goReads }()
 	env := scope{}
 	for i, p := range fn.Params {
 		if fty, ok := types.Unwrap(ft.Params[i]).(types.FuncType); ok {
@@ -973,13 +989,21 @@ func (t *translator) translate() (*Verification, error) {
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: "ensures", Description: c.desc,
 			Script: finish(head, goal), head: head, goal: goal,
+			traces: t.goTraces,
 		})
 	}
-	for _, p := range t.pendings {
+	for i, p := range t.pendings {
 		head := t.head(fn.Name, p.desc, assumed(reqTerms, p.assume), t.reached[:p.reached])
+		var traces []goTrace
+		for _, tr := range t.goTraces {
+			if tr.after <= i {
+				traces = append(traces, tr)
+			}
+		}
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: p.kind, Description: p.desc,
 			Script: finish(head, p.goal), head: head, goal: p.goal,
+			traces: traces,
 		})
 	}
 	return v, nil
@@ -1924,9 +1948,11 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 					// A Go type written as a call is a conversion, which is
 					// not read: it keeps the reason any call has.
 					if _, imported := t.info.ImportNames[pkg.Name]; imported && !t.info.GoConversions[e] {
-						// A pure fn can only call a Go function that was read
-						// completely; reading is not proving yet.
-						return val{}, unsup("a call of %s is not supported: it is a Go function that is read as pure, but not yet proved", ast.ExprString(e.Fn))
+						// A Go function read completely is expanded into
+						// what it does (see gocall.go).
+						if member, read := t.info.GoReadFuncs[m]; read {
+							return t.goCall(e, m, member, shown, env)
+						}
 					}
 				}
 			}

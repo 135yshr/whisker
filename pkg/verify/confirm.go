@@ -22,18 +22,20 @@ import (
 // comes back to a function being expanded), nothing is confirmed.
 //
 // A clause of the function's own contract, a requires of a callee, and a
-// divisor or an overflow of the function's own are confirmed.
-func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, timeout time.Duration) bool {
-	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor" && o.Kind != "index" && o.Kind != "overflow") {
-		return false
+// divisor or an overflow of the function's own are confirmed. A confirmed
+// counterexample comes with the Go returns its run goes through.
+func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, timeout time.Duration) (inGo []string, ok bool) {
+	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor" && o.Kind != "index" && o.Kind != "overflow" &&
+		o.Kind != "shift" && o.Kind != "panic" && o.Kind != "argument") {
+		return nil, false
 	}
 	x, err := translateUnfolding(v.prog, v.info, v.fn, true, unfoldFor(model, v.Params), nil, -1)
 	if err != nil || len(x.Params) != len(v.Params) {
-		return false
+		return nil, false
 	}
 	for i, p := range x.Params {
 		if p.Sym != v.Params[i].Sym {
-			return false
+			return nil, false
 		}
 	}
 	fixed := fixParams(x.Params, model)
@@ -41,12 +43,12 @@ func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, t
 		if xo.Kind != o.Kind || xo.Description != o.Description {
 			continue
 		}
-		verdict, _, err := solve(z3, xo.head+fixed+finish("", xo.goal), nil, timeout)
+		verdict, run, err := solve(z3, xo.head+fixed+finish("", xo.goal), withTraces(nil, xo.traces), timeout)
 		if err == nil && verdict == "sat" {
-			return true
+			return traced(xo.traces, run), true
 		}
 	}
-	return false
+	return nil, false
 }
 
 // maxUnfold caps how many times a recursive callee is opened inside itself.

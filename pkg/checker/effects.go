@@ -142,6 +142,7 @@ func (c *Checker) effectfulMember(m *ast.MemberExpr) (what string, ok bool) {
 	}
 	pure, why := purity.Pure(member.Path, member.Name)
 	if pure {
+		c.info.GoReadFuncs[m] = member
 		return "", false
 	}
 	if why != "" {
@@ -168,6 +169,9 @@ func (c *Checker) goReadAsPure(m *ast.MemberExpr) bool {
 		return false
 	}
 	pure, _ := purity.Pure(member.Path, member.Name)
+	if pure {
+		c.info.GoReadFuncs[m] = member
+	}
 	return pure
 }
 

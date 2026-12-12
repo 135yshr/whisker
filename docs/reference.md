@@ -541,6 +541,12 @@ type Go gives it. A Go `uint`, `uint64` or `uintptr` is a `UInt` (a parameter ta
 `parsed.host`; `parsed["host"]` is a compile error, and `whisker fmt` rewrites
 it. See [Go packages](spec.md#importing-a-go-package).
 
+A pure `fn` may call a Go function of the program's own module that Whisker
+reads completely (no loops, strings, structs or calls outside the module, among
+other things); `whisker verify` expands such a call into what the Go function
+does, with Go's wrapping arithmetic, and names the Go file and line of a
+counterexample. See [Go functions that are pure](spec.md#go-functions-that-are-pure).
+
 In a file with `import go`, `whisker fmt` calls the Go toolchain to read those
 types. It does not go out to the network: it fetches no module, looks up no
 checksum and downloads no toolchain, so the types of a module that is not in the Go module cache are not
@@ -633,7 +639,7 @@ fn exampleHello() {
 | `whisker test [files...]` | Run `_test.wsk` files |
 | `whisker fmt [-w] <files...>` | Format source |
 | `whisker lint [files/patterns...]` | Static analysis |
-| `whisker verify [-strict] [-timeout d] [files/patterns...]` | Prove the contracts of pure functions with z3. A file with `import go` also needs the Go toolchain: its Go packages are read, and the command fails when they cannot be. It fetches and compiles those packages as a build does |
+| `whisker verify [-strict] [-timeout d] [files/patterns...]` | Prove the contracts of pure functions with z3. A file with `import go` also needs the Go toolchain: its Go packages are read, and the command fails when they cannot be. It fetches and compiles those packages as a build does. A call of a Go function of the module that is read completely is expanded into what it does, and the report lists the Go functions read (`reads Go: calc.Max (calc/calc.go:4)`) |
 | `whisker guard -since <rev> [files/patterns...]` | Report declarations loosened since a git revision |
 | `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files/patterns...]` | Run `verify -strict`, and `guard` with `-since`: the CI gate. `-allow-empty` passes when there are no files |
 | `whisker export lean <file> [-o out.lean]` | Write pure functions and their contracts as Lean 4 |
