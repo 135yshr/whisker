@@ -1774,7 +1774,7 @@ as `s`, each element 0 to 255: `filter(toBytes(s), fn(b) { b < 0 || b > 255 })
 == []` is proved. The solver is told what each of the first four bytes is, so a
 string of up to four bytes has its bytes known; for a longer one, a
 counterexample that rests on its bytes is not reported unless the bytes the
-solver gave are the string's, and is `unknown` when they are not. A counterexample that holds a string that is not valid UTF-8
+solver gave are the string's, and is `unknown` when they are not. `toBytes` in a function given to `map`, `filter` or `fold` is told to the solver where the function is translated, not for each element, so a counterexample of a function that has one is `unknown`. A counterexample that holds a string that is not valid UTF-8
 shows it with escapes, as `s = "\xff"`, and the run in Go that confirms it is
 given those bytes. The checker allows no ordering (`<`) on strings, so none is
 translated.
@@ -1812,7 +1812,7 @@ as `s`, each element 0 to 255: `filter(toBytes(s), fn(b) { b < 0 || b > 255 })
 == []` is proved. The solver is told what each of the first four bytes is, so a
 string of up to four bytes has its bytes known; for a longer one, a
 counterexample that rests on its bytes is not reported unless the bytes the
-solver gave are the string's, and is `unknown` when they are not. A counterexample that holds a string that is not valid UTF-8
+solver gave are the string's, and is `unknown` when they are not. `toBytes` in a function given to `map`, `filter` or `fold` is told to the solver where the function is translated, not for each element, so a counterexample of a function that has one is `unknown`. A counterexample that holds a string that is not valid UTF-8
 shows it with escapes, as `s = "\xff"`, and the run in Go that confirms it is
 given those bytes. The checker allows no ordering (`<`) on strings, so none is
 translated.

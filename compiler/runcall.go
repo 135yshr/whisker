@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -41,9 +42,10 @@ const RunCallTimeout = 30 * time.Second
 // A string that is not valid UTF-8 cannot be written in Whisker, which has no
 // escape for a byte. Such an argument is written as a placeholder, a string
 // literal of text that is not the string's, and raw maps each placeholder to
-// the bytes it stands for: they are put in the Go made of the program, in the
-// literal's place. A placeholder that is not in the Go exactly once is an
-// error.
+// the bytes it stands for: they are put in the literal's place in the call,
+// before it is made into Go, so a literal of the program's own that reads the
+// same is left as it is. A placeholder that is not in the call exactly once is
+// an error.
 func (c *Compiler) RunCall(srcPath, fn string, args []string, raw map[string]string) (string, error) {
 	source, err := os.ReadFile(srcPath)
 	if err != nil {
@@ -68,6 +70,10 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string, raw map[string]str
 	if err != nil {
 		return "", err
 	}
+	err = putRawBytes(call.Stmts, raw)
+	if err != nil {
+		return "", err
+	}
 	prog.Stmts = append(declarationsOf(prog), call.Stmts...)
 
 	site, err := newBuildSite("whisker-confirm-*", srcPath)
@@ -84,13 +90,6 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string, raw map[string]str
 		return "", errors.New("error: Cannot mark the call in the program built to run it")
 	}
 	goCode = strings.Replace(goCode, bound, fmt.Sprintf("rt.Print(rt.NewString(%q))", mark), 1)
-	for placeholder, value := range raw {
-		literal := strconv.Quote(placeholder)
-		if strings.Count(goCode, literal) != 1 {
-			return "", fmt.Errorf("error: Cannot put the bytes of an argument in the program built to run it: %s is not there once", literal)
-		}
-		goCode = strings.Replace(goCode, literal, strconv.Quote(value), 1)
-	}
 	err = c.finishBuildDir(site, buildFile{"main.go", goCode})
 	if err != nil {
 		return "", err
@@ -226,4 +225,54 @@ func allPlain(es []ast.Expr) bool {
 		}
 	}
 	return true
+}
+
+// putRawBytes puts, in each string literal of stmts that is a placeholder of
+// raw, the bytes it stands for (see RunCall). Each placeholder must be there
+// exactly once.
+func putRawBytes(stmts []ast.Stmt, raw map[string]string) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	found := map[string]int{}
+	seen := map[uintptr]bool{}
+	var walk func(v reflect.Value)
+	walk = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Interface:
+			if !v.IsNil() {
+				walk(v.Elem())
+			}
+		case reflect.Pointer:
+			if v.IsNil() || seen[v.Pointer()] {
+				return
+			}
+			seen[v.Pointer()] = true
+			if lit, ok := v.Interface().(*ast.StringLit); ok {
+				if value, ok := raw[lit.Value]; ok {
+					found[lit.Value]++
+					lit.Value = value
+				}
+				return
+			}
+			walk(v.Elem())
+		case reflect.Struct:
+			for i := range v.NumField() {
+				if v.Type().Field(i).IsExported() {
+					walk(v.Field(i))
+				}
+			}
+		case reflect.Slice, reflect.Array:
+			for i := range v.Len() {
+				walk(v.Index(i))
+			}
+		}
+	}
+	walk(reflect.ValueOf(stmts))
+	for placeholder := range raw {
+		if found[placeholder] != 1 {
+			return fmt.Errorf("error: Cannot put the bytes of an argument in the program built to run it: %s is not in the call once", strconv.Quote(placeholder))
+		}
+	}
+	return nil
 }

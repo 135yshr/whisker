@@ -150,6 +150,24 @@ func TestRunCallPutsTheBytesOfAStringInItsPlace(t *testing.T) {
 	}
 }
 
+// The bytes go in the call alone: a literal of the program's own that reads
+// as a placeholder does is left as it is, and the bytes inside a list are put
+// in too.
+func TestRunCallPutsTheBytesInTheCallAlone(t *testing.T) {
+	src := "fn one(xs List[String]) Int\n  ensures result != 1\n{\n  if \"whisker-raw-bytes-0\" == \"\" { 0 } else { len(fold(xs, \"\", fn(a, s) { a + s })) }\n}\n"
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	said, err := whiskerCompiler().RunCall(path, "one", []string{`["whisker-raw-bytes-0"]`}, map[string]string{"whisker-raw-bytes-0": "\xff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(said, "contract violated: one ensures result != 1") {
+		t.Errorf("the run did not have the bytes: %q", said)
+	}
+}
+
 func TestRunCallWithAPlaceholderThatIsNotThereIsAnError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	if err := os.WriteFile(path, []byte("fn id(s String) String {\n  s\n}\n"), 0o644); err != nil {

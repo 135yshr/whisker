@@ -83,7 +83,7 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 	rep := Report{Func: v.Func, Status: Proved}
 	for _, o := range v.Obligations {
-		verdict, model, err := solve(z3, o.Script, withTraces(v.Params, o.traces), timeout)
+		verdict, model, agree, err := solve(z3, o.Script, withTraces(v.Params, o.traces), v.bytesArgs, timeout)
 		if err != nil {
 			return Report{}, err
 		}
@@ -103,7 +103,7 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 				// or the answer is not known.
 				var again map[string]sexp
 				if ok {
-					again = v.finiteModel(z3, o, timeout)
+					again, agree = v.finiteModel(z3, o, timeout)
 				}
 				if again == nil {
 					return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
@@ -111,7 +111,12 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 				}
 				model = again
 			}
-			if !v.bytesAgree(z3, o, timeout) {
+			if v.bytesLoose {
+				return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
+					Detail: fmt.Sprintf("the solver found %s, but it takes the bytes of a string in a function given to map, filter or fold, which are not checked against the string, so this may not be a real counterexample",
+						formatModel(v.Params, model))}, nil
+			}
+			if !agree {
 				return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
 					Detail: fmt.Sprintf("the solver found %s, but its bytes of a string did not match the string, so this may not be a real counterexample",
 						formatModel(v.Params, model))}, nil
@@ -148,7 +153,11 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 	return rep, nil
 }
 
-func solve(z3, script string, params []Param, timeout time.Duration) (verdict string, model map[string]sexp, err error) {
+// solve puts script to the solver and answers its verdict and the model's
+// values of params. bytesArgs are the strings toBytes is taken of, as terms:
+// those the script uses are asked of the same model with their bytes, and
+// agree says whether each one's bytes are its own (see bytesAgree).
+func solve(z3, script string, params []Param, bytesArgs []string, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
 	var sb strings.Builder
 	sb.WriteString(script)
 	if len(params) > 0 {
@@ -158,11 +167,20 @@ func solve(z3, script string, params []Param, timeout time.Duration) (verdict st
 		}
 		fmt.Fprintf(&sb, "(get-value (%s))\n", strings.Join(syms, " "))
 	}
+	asked := bytesAsked(script, bytesArgs)
+	if len(asked) > 0 {
+		fmt.Fprintf(&sb, "(get-value (%s))\n", strings.Join(asked, " "))
+	}
 	verdict, rest, err := ask(z3, sb.String(), timeout)
 	if err != nil || verdict == "timeout" || verdict == "" {
-		return verdict, nil, err
+		return verdict, nil, false, err
 	}
-	return verdict, parseModel(rest), nil
+	agree = true
+	if len(asked) > 0 {
+		tops := readSexps(rest)
+		agree = len(tops) > 0 && bytesAgree(tops[len(tops)-1], len(asked))
+	}
+	return verdict, parseModel(rest), agree, nil
 }
 
 // ask puts a script to the solver and answers its verdict, `sat`, `unsat`,
@@ -195,21 +213,21 @@ func ask(z3, script string, timeout time.Duration) (verdict, rest string, err er
 
 // finiteModel asks again for an input that breaks the obligation with every
 // dict of finitely many keys, and answers its model, or nil when there is none
-// or it is not read.
-func (v *Verification) finiteModel(z3 string, o Obligation, timeout time.Duration) map[string]sexp {
-	verdict, model, err := solve(z3, o.head+finiteTemplate(v.Params, v.dictKeys)+finish("", o.goal), withTraces(v.Params, o.traces), timeout)
+// or it is not read, and whether its bytes of strings agree (see bytesAgree).
+func (v *Verification) finiteModel(z3 string, o Obligation, timeout time.Duration) (map[string]sexp, bool) {
+	verdict, model, agree, err := solve(z3, o.head+finiteTemplate(v.Params, v.dictKeys)+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, timeout)
 	if err != nil || verdict != "sat" {
-		return nil
+		return nil, false
 	}
 	for _, p := range v.Params {
 		if _, ok := model[p.Sym]; !ok {
-			return nil
+			return nil, false
 		}
 	}
 	if isFinite, ok := finite(v.Params, model); !ok || !isFinite {
-		return nil
+		return nil, false
 	}
-	return model
+	return model, agree
 }
 
 // fixParams asserts that each parameter is the value the model gives it.

@@ -145,6 +145,10 @@ func TestTheCallShownHasTheBytesNotThePlaceholder(t *testing.T) {
 	if want := `f("\xff", 1, "é")`; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
+	got = showCall("f", []string{`["a", "whisker-raw-bytes-0"]`}, map[string]string{"whisker-raw-bytes-0": "\xff"})
+	if want := `f(["a", "\xff"])`; got != want {
+		t.Errorf("inside a list: got %s, want %s", got, want)
+	}
 }
 
 // plantedGo is Go with a bug planted: what calc.Max returns is one more when

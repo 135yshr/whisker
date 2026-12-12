@@ -198,15 +198,16 @@ func confirmInGo(path string, order []*ast.FuncStmt, outcomes map[string]*outcom
 	}
 }
 
-// showCall writes a call of fn on args as the user is shown it: an argument that
-// is a placeholder for bytes (see verify.Report.Raw) is the bytes, quoted.
+// showCall writes a call of fn on args as the user is shown it: a placeholder
+// for bytes (see verify.Report.Raw), an argument or inside one, is the bytes,
+// quoted.
 func showCall(fn string, args []string, raw map[string]string) string {
 	shown := make([]string, len(args))
 	for i, a := range args {
-		shown[i] = a
-		if value, ok := raw[strings.Trim(a, `"`)]; ok {
-			shown[i] = strconv.Quote(value)
+		for placeholder, value := range raw {
+			a = strings.ReplaceAll(a, strconv.Quote(placeholder), strconv.Quote(value))
 		}
+		shown[i] = a
 	}
 	return fmt.Sprintf("%s(%s)", fn, strings.Join(shown, ", "))
 }

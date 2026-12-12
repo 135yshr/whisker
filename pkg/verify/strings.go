@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -284,37 +283,35 @@ func (t *translator) toBytes(e *ast.CallExpr, shown ast.Expr, env scope) (val, e
 				a.term, j, isCons(list, rest), hd(list, rest), a.term, j))
 		rest = tl(list, rest)
 	}
+	t.bytesTaken++
 	if !contains(t.bytesArgs, a.term) {
 		t.bytesArgs = append(t.bytesArgs, a.term)
 	}
 	return res, nil
 }
 
-// bytesAgree checks a model the solver gave for the obligation o against what
-// bytes_of is: the solver knows only some of what it is (see toBytes), so a
-// model may give a string and bytes that are not the string's. It asks the
-// solver, as the script stands, for every string toBytes was taken of in o and
-// for its bytes, and answers whether each pair is a string and its own bytes.
-// What cannot be read is not a match.
-func (v *Verification) bytesAgree(z3 string, o Obligation, timeout time.Duration) bool {
+// bytesAsked is what is asked of a model to check its bytes of strings: each
+// string of bytesArgs that script takes the bytes of, followed by its bytes.
+func bytesAsked(script string, bytesArgs []string) []string {
 	var asked []string
-	for _, arg := range v.bytesArgs {
-		if strings.Contains(o.Script, "(bytes_of "+arg+")") {
+	for _, arg := range bytesArgs {
+		if strings.Contains(script, "(bytes_of "+arg+")") {
 			asked = append(asked, arg, "(bytes_of "+arg+")")
 		}
 	}
-	if len(asked) == 0 {
-		return true
-	}
-	verdict, rest, err := ask(z3, o.Script+"(get-value ("+strings.Join(asked, " ")+"))\n", timeout)
-	if err != nil || verdict != "sat" {
+	return asked
+}
+
+// bytesAgree checks a model the solver gave against what bytes_of is: the
+// solver knows only some of what it is (see toBytes), so a model may give a
+// string and bytes that are not the string's. values is what the model gave
+// for the n terms of bytesAsked, and the answer is whether each pair is a
+// string and its own bytes. What cannot be read is not a match.
+func bytesAgree(values sexp, n int) bool {
+	if len(values.list) != n {
 		return false
 	}
-	tops := readSexps(rest)
-	if len(tops) != 1 || len(tops[0].list) != len(asked) {
-		return false
-	}
-	pairs := tops[0].list
+	pairs := values.list
 	for i := 0; i < len(pairs); i += 2 {
 		if len(pairs[i].list) != 2 || len(pairs[i+1].list) != 2 || !bytesMatch(pairs[i].list[1], pairs[i+1].list[1]) {
 			return false

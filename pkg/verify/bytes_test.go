@@ -102,6 +102,26 @@ func TestToBytesIsTiedToTheString(t *testing.T) {
 
 // A string longer than the solver is told the bytes of may be given bytes that
 // are not its own, and what it found is then not reported as a counterexample.
+// toBytes in a function given to filter is said of the element the function
+// is translated with, not of each element, so a model that rests on it is
+// not a counterexample.
+func TestBytesInAFunctionGivenToFilterAreNotAnAnswer(t *testing.T) {
+	rep := verifyStringSrc(t, "fn g(xs List[String]) Int\n  ensures result == 0\n{\n  len(filter(xs, fn(x) { x == \"aaaaaA\" && toBytes(x)[5] != 65 }))\n}\n", "g")
+	if rep.Status != verify.Unknown || !strings.Contains(rep.Detail, "function given to map, filter or fold") {
+		t.Fatalf("want unknown for the bytes, got %+v", rep)
+	}
+}
+
+// A callee opened to confirm a counterexample may take bytes the function
+// did not: they are checked in that model too.
+func TestBytesOfAnOpenedCalleeAreChecked(t *testing.T) {
+	src := "fn helper(s String) Bool\n  requires len(s) == 5\n  ensures true\n{\n  toBytes(s)[4] == 111\n}\n\nfn f(s String) Bool\n  requires s == \"hello\"\n  ensures result\n{\n  helper(s)\n}\n"
+	rep := verifyStringSrc(t, src, "f")
+	if rep.Status != verify.Unknown {
+		t.Fatalf("want unknown, got %+v", rep)
+	}
+}
+
 func TestBytesTheSolverDoesNotKnowAreNotAnAnswer(t *testing.T) {
 	rep := verifyStringSrc(t, "fn h(s String) Bool\n  requires s == \"hello\"\n  ensures toBytes(s) == [104, 101, 108, 108, 111]\n{\n  true\n}\n", "h")
 	if rep.Status != verify.Unknown || !strings.Contains(rep.Detail, "bytes of a string did not match the string") {

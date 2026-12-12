@@ -106,9 +106,16 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 	if fold {
 		applied.Args = []ast.Expr{&ast.Ident{Name: "acc"}, &ast.Ident{Name: "element"}}
 	}
+	bytesTaken := t.bytesTaken
 	out, err := t.applyFn(fv, args, applied)
 	if err != nil {
 		return val{}, err
+	}
+	// What toBytes says of a string in the function is said where the
+	// function is translated, not where it is applied to each element, so a
+	// model's bytes there are not the strings' (see bytesAgree).
+	if t.bytesTaken != bytesTaken {
+		t.bytesLoose = true
 	}
 	if out.fn != nil || out.sort.isTuple() {
 		return val{}, unsup("the function given to %s returns a function or a tuple, which is not supported", name)
