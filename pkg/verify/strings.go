@@ -57,8 +57,7 @@ func stringLit(v string) string {
 // stringOp translates a concatenation of two strings; == and != are the same
 // for every sort and are not here. The checker allows no other operator on
 // strings (< and its kin compare numbers only), so there is no ordering to
-// translate: that is also why the difference between a program's byte-wise
-// comparison and the solver's code point one never comes up.
+// translate.
 func (t *translator) stringOp(e *ast.BinaryExpr, l, r val) (val, error) {
 	if e.Op == token.PLUS {
 		term := fmt.Sprintf("(str.++ %s %s)", l.term, r.term)
