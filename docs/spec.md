@@ -2336,6 +2336,14 @@ A Go `rune` is a `Rune`, not an `Int`. A typed `int32` is still an `Int`, becaus
 Go itself does not tell the two apart at run time: what makes a Go value a
 `Rune` is the type Go declares for it, which the compiler reads.
 
+A value of a Go type that is held whole, a struct read as a record or a
+handle such as a `regexp.Regexp`, has no `==` or `!=`, and neither has a list
+or a tuple that holds one: comparing them is a compile error, `Cannot compare
+lib.S and lib.S: a Go struct or handle, or a value that holds one, cannot be
+compared with == or !=`, since the program would stop there. Compare its fields,
+or what its methods give. A Go type read as a number or text (`time.Duration`)
+is compared as that.
+
 A pointer and a value of a type are the same type. A named type whose underlying
 type is one of the first rows is read as that: `time.Duration` is an `Int`,
 `url.Values` a `Dict[List[String]]`, and `time.Time` a `String`. What the table does
@@ -2666,7 +2674,10 @@ with a loop of its own), a `range` over anything but an integer (over a
 string, which yields runes in Go: `for i := 0; i < len(s); i++` reads its
 bytes), joining strings with `+`, a conversion to or from a string, slices,
 arrays, maps, a pointer to anything but a struct, `nil` as anything but an
-`error`, an assignment to a field or through a pointer, comparing structs, a
+`error`, a pointer that may be nil (the zero value of a pointer, `var p *S`,
+or of a struct that holds one, a pointer field or an embedded `*E` left out of
+`T{...}`, a named result that is a pointer: a pointer is read only when it is
+made with `&T{...}`), an assignment to a field or through a pointer, comparing structs, a
 method of anything but a struct, a method as a value, a method of an embedded
 field, an `error` as a parameter or anywhere but the last result, an error made
 in a function (`errors.New` in a body, `fmt.Errorf`), a wrapped error, an error
@@ -2703,8 +2714,11 @@ fn rejected(s String) Bool {
 }
 ```
 
-A package variable of type `error` that is not a sentinel, or one of a package
-outside your module, is what it was before: a value of Go's type. Two
+Being a String, a sentinel cannot be passed where a Go function wants an
+`error` (`errors.is(e.errX, e.errX)`): that is a compile error, as passing any
+String there is, and it says that a sentinel is its message; compare messages
+with `==`. A package variable of type `error` that is not a sentinel, or one of
+a package outside your module, is what it was before: a value of Go's type. Two
 sentinels of one package with the same message cannot be told apart as
 Strings, so `verify` refuses a function that uses either one, in Whisker or in
 the Go it reads, with a reason that names both and the message:
@@ -2764,7 +2778,13 @@ index at which its body returns, or none, said once for every index rather
 than unrolled, so a theorem about every byte of a string of any length is
 proved; a broken `ensures` that went through a `return` in it names the loop,
 `in Go: password.NewPassword returned in the loop at
-password/password.go:13`. See [Verify](#verify) for how a proof that reads
+password/password.go:13`. The loop is said once, so it is not said for each
+element where a function is given to `map`, `filter` or `fold`: a Go loop
+reached there, through a lambda or a named function, is refused (`a loop of Go
+(in lib.HasA, lib/lib.go:4) in a function given to map, filter or fold is not
+supported`). A parameter of the function being proved that is, or holds, a Go
+struct is refused too, since what a caller passes may be a nil pointer from
+Go, which the model does not hold. See [Verify](#verify) for how a proof that reads
 bytes is decided.
 
 Generics, channels, and functions taking functions are not reached this way.
