@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/135yshr/whisker/runtime/rt"
 )
@@ -235,8 +236,15 @@ func formatArgs(names []string, args []rt.Value) string {
 }
 
 func formatValue(v rt.Value) string {
-	if s, ok := v.(*rt.String); ok {
-		return strconv.Quote(s.Val)
+	switch x := v.(type) {
+	case *rt.String:
+		return strconv.Quote(x.Val)
+	case *rt.Rune:
+		// One that cannot be seen, NUL or a space among them, is written as
+		// its literal is; the rest as they print.
+		if !unicode.IsPrint(x.Val) || x.Val == ' ' {
+			return rt.QuoteRune(x.Val)
+		}
 	}
 	return v.String()
 }

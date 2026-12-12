@@ -127,7 +127,7 @@ func showValue(v Value) string {
 	case *String:
 		return strconv.Quote(v.Val)
 	case *Rune:
-		return quoteRune(v.Val)
+		return QuoteRune(v.Val)
 	case *Tuple:
 		parts := make([]string, len(v.Elems))
 		for i, e := range v.Elems {

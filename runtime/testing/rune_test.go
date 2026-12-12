@@ -90,3 +90,26 @@ func TestShrinkRuneNeverASurrogateAndAlwaysNearer(t *testing.T) {
 		t.Error("a shrinks to nothing")
 	}
 }
+
+// A failure report shows a Rune that cannot be seen, NUL among the edges, as a
+// rune literal is written; one that can be seen is shown as it was.
+func TestAFailureShowsARuneThatCannotBeSeenEscaped(t *testing.T) {
+	for _, tc := range []struct {
+		r    rune
+		want string
+	}{
+		{0, `c = '\u{0}'`},
+		{'\n', `c = '\n'`},
+		{' ', `c = ' '`},
+		{0x200B, `c = '\u{200b}'`},
+		{'k', `c = k`},
+		{'字', `c = 字`},
+	} {
+		if got := formatArgs([]string{"c"}, runes(tc.r)); got != tc.want {
+			t.Errorf("%U: got %q, want %q", tc.r, got, tc.want)
+		}
+	}
+	if got := rt.NewRune(0).String(); got != "\x00" {
+		t.Errorf("String() of NUL = %q, want it unchanged", got)
+	}
+}

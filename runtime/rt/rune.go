@@ -33,8 +33,8 @@ func (r *Rune) Type() string   { return "Rune" }
 func (r *Rune) String() string { return string(r.Val) }
 func (r *Rune) IsTruthy() bool { return r.Val != 0 }
 
-// quoteRune writes r as a rune literal is written in a program.
-func quoteRune(r rune) string {
+// QuoteRune writes r as a rune literal is written in a program.
+func QuoteRune(r rune) string {
 	switch r {
 	case '\n':
 		return `'\n'`

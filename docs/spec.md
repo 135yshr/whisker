@@ -615,8 +615,10 @@ A property test or a fuzz test may take a `Rune`. The generated values are
 code points, never a surrogate (that is the generator's choice, not a limit of
 the type), with `0`, `'a'`, `0x7F`, `0x80`, `0xD7FF`,
 `0xE000`, `0xFFFF`, `0x10000` and `0x10FFFF` first, and a failing one is shrunk
-toward `'a'`. `whisker fmt` writes a rune as itself when it is printable, and
-otherwise as `\n`, `\t`, `\r`, `\\`, `\'` or `\u{...}`.
+toward `'a'`. A failure report shows a `Rune` as it prints, and one that cannot
+be seen (a space, `0`, a control character) as its literal, `c = '\u{0}'`.
+`whisker fmt` writes a rune as itself when it is printable, and otherwise as
+`\n`, `\t`, `\r`, `\\`, `\'` or `\u{...}`.
 
 ## Expressions
 
