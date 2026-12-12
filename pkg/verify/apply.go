@@ -45,6 +45,11 @@ func (t *translator) declareFn(name string, ft types.FuncType) (*fnVal, error) {
 	if ret.isTuple() {
 		return nil, unsup("parameter %s is a function that returns a tuple, which is not supported", name)
 	}
+	if ret.hasGoStruct() {
+		// As with a parameter that holds one (see translate): the function
+		// a caller passes may return a nil pointer from Go.
+		return nil, unsup("parameter %s is a function whose result holds a Go struct, which a caller's function may give as a nil pointer from Go, which is not read", name)
+	}
 	fv.ret = ret
 	fv.uf = sym(name)
 	if t.used[fv.uf] {
