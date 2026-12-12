@@ -1,9 +1,14 @@
 package goreader_test
 
 import (
+	"archive/zip"
+	"bytes"
+	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -163,6 +168,9 @@ func TestInitCodeOfARequiredModuleIsFound(t *testing.T) {
 // A package whose directory has a tab in its name, in the module cache or in
 // a replacement, is looked in as any other.
 func TestInitCodeInADirectoryWithATabIsFound(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not allow a tab in the name of a directory")
+	}
 	const calc = "package calc\n\nimport \"example.com/dep\"\n\nfunc Max(a, b int) int { return dep.Pick(a, b) }\n"
 	const dep = "package dep\n\nfunc init() {}\n\nfunc Pick(a, b int) int { return a }\n"
 	root := initModule(t, map[string]string{
@@ -182,4 +190,82 @@ func TestInitCodeInADirectoryWithATabIsFound(t *testing.T) {
 	if found == nil || found.Error() != want {
 		t.Errorf("got %v\nwant %s", found, want)
 	}
+}
+
+// A module fetched into a module cache whose path has a tab in it is looked in
+// as any other, and looking runs nothing of it.
+func TestInitCodeInAModuleCacheWithATabIsFound(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not allow a tab in the name of a directory")
+	}
+	made := filepath.Join(t.TempDir(), "made-by-dep")
+	dep := fmt.Sprintf("package dep\n\nimport \"os\"\n\nfunc init() { _ = os.Mkdir(%q, 0o755) }\n\n"+
+		"func Pick(a, b int) int { return a }\n", made)
+	proxy := moduleProxy(t, "example.com/dep", "v1.0.0", map[string]string{"dep.go": dep})
+	const calc = "package calc\n\nimport \"example.com/dep\"\n\nfunc Max(a, b int) int { return dep.Pick(a, b) }\n"
+	root := initModule(t, map[string]string{"calc/calc.go": calc})
+	gomod := "module " + module + "\n\ngo 1.27\n\nrequire example.com/dep v1.0.0\n"
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(gomod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(t.TempDir(), "mod\tcache")
+	goCmd := func(dir string, args ...string) *exec.Cmd {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GOPROXY="+proxy, "GOMODCACHE="+cache, "GONOSUMDB=example.com",
+			"GONOSUMCHECK=1", "GOFLAGS=-mod=mod -modcacherw", "GOSUMDB=off", "GOWORK=off", "GOTOOLCHAIN=local")
+		return cmd
+	}
+	found, err := goreader.FindInitCode(goCmd, root, []string{module + "/calc"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "example.com/dep (dep.go:5) has initialization code, which verify does not run"
+	if found == nil || found.Error() != want {
+		t.Errorf("got %v\nwant %s", found, want)
+	}
+	if _, err := os.Stat(made); err == nil {
+		t.Errorf("looking for initialization code made %s", made)
+	}
+}
+
+// moduleProxy writes a module proxy that serves the module path at version,
+// with a go.mod and files, and answers its file URL.
+func moduleProxy(t *testing.T, path, version string, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	v := filepath.Join(root, filepath.FromSlash(path), "@v")
+	if err := os.MkdirAll(v, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gomod := "module " + path + "\n\ngo 1.27\n"
+	var zbuf bytes.Buffer
+	zw := zip.NewWriter(&zbuf)
+	all := map[string]string{"go.mod": gomod}
+	for name, text := range files {
+		all[name] = text
+	}
+	for name, text := range all {
+		w, err := zw.Create(path + "@" + version + "/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string][]byte{
+		version + ".zip":  zbuf.Bytes(),
+		version + ".mod":  []byte(gomod),
+		version + ".info": []byte(`{"Version":"` + version + `","Time":"2024-01-01T00:00:00Z"}`),
+		"list":            []byte(version + "\n"),
+	} {
+		if err := os.WriteFile(filepath.Join(v, name), body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(root)}).String()
 }
