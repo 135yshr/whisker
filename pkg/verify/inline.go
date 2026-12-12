@@ -12,22 +12,33 @@ import (
 // itself: a function such as allUsable, written to be read in the clauses of
 // others, means what it does. A callee that calls itself, directly or not,
 // stays what its contract says, as before.
+//
+// Opening a body opens the bodies of the callees in it, so callees that each
+// call the next twice would open a tree of every path: past maxInlined bodies
+// in one translation, a call stays what its contract says, which is nothing,
+// and so it stays sound.
+
+// maxInlined caps the bodies of callees without a contract opened in one
+// translation.
+const maxInlined = 200
 
 // opensBody reports whether a call of callee is replaced by its body.
 func (t *translator) opensBody(callee *ast.FuncStmt) bool {
-	return len(callee.Requires) == 0 && len(callee.Ensures) == 0 && !callee.Effect && !t.recursive(callee.Name) && t.translates(callee)
+	return !t.standalone && t.inlined < maxInlined && len(callee.Requires) == 0 && len(callee.Ensures) == 0 && !callee.Effect && !t.recursive(callee.Name) && t.translates(callee)
 }
 
 // translates reports whether callee is translated on its own: one that is not
 // stays what its contract says, and its callers are skipped or not as they
-// were.
+// were. It is asked of the callee's body with the calls in it as they are, not
+// opened: each callee it opens is asked of in turn when it is opened, so each
+// is asked once, rather than once for every caller above it.
 func (t *translator) translates(callee *ast.FuncStmt) bool {
 	if ok, seen := t.alone[callee.Name]; seen {
 		return ok
 	}
 	ok := false
 	if t.program != nil {
-		_, err := translateFunc(t.program, t.info, callee, false, nil, -1)
+		_, err := translateIn(t.program, t.info, callee, false, 0, nil, -1, true)
 		ok = err == nil
 	}
 	if t.alone == nil {

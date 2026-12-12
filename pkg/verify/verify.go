@@ -630,6 +630,12 @@ type translator struct {
 	// without end.
 	unfold, opened int
 	bodies         map[string]int
+	// standalone is set where the translation only asks whether a function
+	// translates on its own: a callee without a contract is then not opened
+	// (see translates). inlined counts the bodies of callees without a
+	// contract opened, which maxInlined caps.
+	standalone bool
+	inlined    int
 
 	// params are the function's own parameters as translated, by position.
 	params []val
@@ -747,27 +753,34 @@ func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, 
 // translateUnfolding is translateFunc with a recursive callee opened inside
 // itself unfold times when callees are expanded.
 func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, group map[string]bool, measure int) (*Verification, error) {
+	return translateIn(prog, info, fn, expand, unfold, group, measure, false)
+}
+
+// translateIn is translateUnfolding; with standalone, a callee without a
+// contract is not opened (see translates).
+func translateIn(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, group map[string]bool, measure int, standalone bool) (*Verification, error) {
 	t := &translator{
-		program:   prog,
-		unfold:    unfold,
-		bodies:    map[string]int{},
-		measure:   measure,
-		group:     group,
-		expand:    expand,
-		prog:      map[string]*ast.FuncStmt{},
-		consts:    map[string]*ast.VarStmt{},
-		constVals: map[string]*val{},
-		reading:   map[string]bool{},
-		info:      info,
-		sorts:     newSortReader(info),
-		fn:        fn,
-		pc:        "true",
-		assume:    -1,
-		names:     map[string]int{},
-		applied:   map[string]string{},
-		used:      map[string]bool{"result": true},
-		active:    map[string]bool{},
-		declared:  map[string]bool{},
+		standalone: standalone,
+		program:    prog,
+		unfold:     unfold,
+		bodies:     map[string]int{},
+		measure:    measure,
+		group:      group,
+		expand:     expand,
+		prog:       map[string]*ast.FuncStmt{},
+		consts:     map[string]*ast.VarStmt{},
+		constVals:  map[string]*val{},
+		reading:    map[string]bool{},
+		info:       info,
+		sorts:      newSortReader(info),
+		fn:         fn,
+		pc:         "true",
+		assume:     -1,
+		names:      map[string]int{},
+		applied:    map[string]string{},
+		used:       map[string]bool{"result": true},
+		active:     map[string]bool{},
+		declared:   map[string]bool{},
 	}
 	for _, s := range prog.Stmts {
 		switch s := s.(type) {
@@ -2244,6 +2257,7 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 	}
 	if !self && !inGroup && t.opensBody(callee) {
 		// A callee with no contract is what it does (see inline.go).
+		t.inlined++
 		return t.expandCall(callee, cenv, ret)
 	}
 	retVal := t.apply(callee.Name+"_result", args, ret)
