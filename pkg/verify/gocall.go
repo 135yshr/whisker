@@ -130,7 +130,7 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 		}
 	}
 	if sig.Fails {
-		return t.goResult(e, f, out, got[len(got)-1], written)
+		return t.goResult(e, shown, f, out, got[len(got)-1], written)
 	}
 	if len(out) == 1 {
 		return out[0], nil
@@ -144,9 +144,14 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 
 // goResult is what the bridge makes of a call whose last result is an error:
 // Ok of the value where the error is nil, and Err of its message where it is
-// not, which is the message of the sentinel it is.
-func (t *translator) goResult(e *ast.CallExpr, f *goreader.Func, out []val, err val, written string) (val, error) {
-	rs, why := t.sortOf(t.info.ExprTypes[e])
+// not, which is the message of the sentinel it is. Its type is the one the
+// checker gave e, or, for a pipe, whose call e is made here, the pipe shown.
+func (t *translator) goResult(e *ast.CallExpr, shown ast.Expr, f *goreader.Func, out []val, err val, written string) (val, error) {
+	ty := t.info.ExprTypes[e]
+	if ty == nil {
+		ty = t.info.ExprTypes[shown]
+	}
+	rs, why := t.sortOf(ty)
 	if why != "" {
 		return val{}, unsup("the result of %s: %s", written, why)
 	}
