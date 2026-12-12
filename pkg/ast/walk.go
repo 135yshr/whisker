@@ -113,6 +113,15 @@ func walk(node Node, yield func(Node) bool) bool {
 				return false
 			}
 		}
+	case *MapLit:
+		for i, k := range n.Keys {
+			if !walk(k, yield) {
+				return false
+			}
+			if i < len(n.Vals) && !walk(n.Vals[i], yield) {
+				return false
+			}
+		}
 	case *IndexExpr:
 		if !walk(n.Left, yield) {
 			return false

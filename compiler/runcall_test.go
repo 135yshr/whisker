@@ -1,6 +1,7 @@
 package compiler_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,13 +47,20 @@ func TestRunCallRunsOneFunction(t *testing.T) {
 // nothing, are kept. The run is not in the program's directory either.
 func TestRunCallDoesNotRunTheTopLevel(t *testing.T) {
 	dir := t.TempDir()
+	// Each effect makes a directory named by its whole path, so it is seen
+	// wherever the run is.
+	mk := func(name string) string {
+		return fmt.Sprintf("os.mkdir(%q, 493)", filepath.Join(dir, name))
+	}
 	src := "import go \"os\"\n\n" +
 		"limit := 10\n\n" +
 		"fn capped(n Int) Int\n  ensures result < limit\n{\n  n + limit\n}\n\n" +
-		"made := os.mkdir(\"made-by-a-binding\", 493)\n" +
-		"(a, b) := (os.mkdir(\"made-by-a-tuple\", 493), 1)\n" +
-		"if true {\n  _ := os.mkdir(\"made-by-an-if\", 493)\n}\n" +
-		"print(made, a, b)\n"
+		"made := " + mk("made-by-a-binding") + "\n" +
+		"(a, b) := (" + mk("made-by-a-tuple") + ", 1)\n" +
+		"m := {\"k\": " + mk("made-by-a-dict") + "}\n" +
+		"(n, _) := ({\"k\": " + mk("made-by-a-dict-in-a-tuple") + "}, 1)\n" +
+		"if true {\n  _ := " + mk("made-by-an-if") + "\n}\n" +
+		"print(made, a, b, m, n)\n"
 	path := filepath.Join(dir, "a.wsk")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)

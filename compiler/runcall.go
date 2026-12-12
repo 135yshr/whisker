@@ -90,10 +90,11 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 }
 
 // declarationsOf is what a program declares, with nothing it does: imports,
-// functions and types, and the bindings of its top level whose value calls
-// nothing, so cannot have an effect. Every other statement of the top level
-// is left out, a binding with a call in it too, whether that call has effects
-// or not: a function that relies on one does not build, and is not run.
+// functions and types, and the bindings of its top level whose value is plain
+// (see plainValue), so cannot have an effect. Every other statement of the top
+// level is left out, a binding with a call in it too, whether that call has
+// effects or not: a function that relies on one does not build, and is not
+// run.
 func declarationsOf(prog *ast.Program) []ast.Stmt {
 	var kept []ast.Stmt
 	for _, s := range prog.Stmts {
@@ -101,11 +102,11 @@ func declarationsOf(prog *ast.Program) []ast.Stmt {
 		case *ast.FetchStmt, *ast.FuncStmt, *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
 			kept = append(kept, s)
 		case *ast.VarStmt:
-			if s.Name != "_" && callsNothing(s.Value) {
+			if s.Name != "_" && plainValue(s.Value) {
 				kept = append(kept, s)
 			}
 		case *ast.DestructStmt:
-			if callsNothing(s.Value) {
+			if plainValue(s.Value) {
 				kept = append(kept, s)
 			}
 		}
@@ -113,12 +114,42 @@ func declarationsOf(prog *ast.Program) []ast.Stmt {
 	return kept
 }
 
-// callsNothing reports whether e has no call or pipe anywhere in it, a
-// function it writes included.
-func callsNothing(e ast.Expr) bool {
-	for n := range ast.Preorder(e) {
-		switch n.(type) {
-		case *ast.CallExpr, *ast.PipeExpr:
+// plainValue reports whether e is made only of what cannot do anything:
+// literals, names, operators, indexing, a record update, and lists, tuples and
+// dicts of those. Each kind is named here and its parts looked at here, so a
+// kind of expression this does not know, a call, a pipe, a member, a lambda or
+// a match among them, is not plain, whatever it holds.
+func plainValue(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.IntLit, *ast.UIntLit, *ast.FloatLit, *ast.StringLit, *ast.BoolLit, *ast.UnitLit, *ast.Ident:
+		return true
+	case *ast.UnaryExpr:
+		return plainValue(e.Right)
+	case *ast.BinaryExpr:
+		return plainValue(e.Left) && plainValue(e.Right)
+	case *ast.IndexExpr:
+		return plainValue(e.Left) && plainValue(e.Index)
+	case *ast.ListLit:
+		return allPlain(e.Items)
+	case *ast.TupleLit:
+		return allPlain(e.Elems)
+	case *ast.MapLit:
+		return allPlain(e.Keys) && allPlain(e.Vals)
+	case *ast.UpdateExpr:
+		for _, f := range e.Fields {
+			if !plainValue(f.Value) {
+				return false
+			}
+		}
+		return plainValue(e.Base)
+	}
+	return false
+}
+
+// allPlain reports whether every one of es is a plain value.
+func allPlain(es []ast.Expr) bool {
+	for _, e := range es {
+		if !plainValue(e) {
 			return false
 		}
 	}
