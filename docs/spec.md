@@ -1457,7 +1457,9 @@ can reach an effect.
 
 `whisker verify -strict` closes that place, on the principle that what cannot
 be shown to hold is refused. There, calling a value whose type is not known, or
-a method of a Go value, counts as an effect: a pure function or a contract
+a method of a Go value (other than a method of your module that is read
+completely, see [Go functions that are pure](#go-functions-that-are-pure)),
+counts as an effect: a pure function or a contract
 clause that does it is an error, and a lambda that does it is a lambda with
 effects. A value of no known type, or a builtin that has effects, may not be
 passed, bound, returned or stored (as a field, or an element of a `List` or
@@ -1761,7 +1763,12 @@ same value, so a caller that calls `inWindow(d, today)` in its body and in its
 returns. What is known of a result that is not covered by the callee's
 `ensures`, or of a call with other arguments, is still nothing. A function
 whose proof relies on the contract of a callee that is not itself proved is
-reported as `unknown`. A callee with no `ensures` promises nothing to rely on:
+reported as `unknown`. A callee with no contract at all, no `requires`
+and no `ensures`, that is not an `effect fn` and does not call itself, directly
+or through others, is expanded into what it does instead, when its body is
+translated on its own: there is no contract to stand for it, so
+`requires allUsable(s)` is about what `allUsable` computes. A callee with no
+`ensures` that is not expanded promises nothing to rely on:
 when it is `skipped`, what it does is outside what `verify` reads, so its
 caller is `skipped` too, as it would be with that code in its own body. A
 callee that is not proved for any other reason still makes the caller
@@ -2071,7 +2078,15 @@ number handed to a narrower Go parameter is a question of its own, asked where
 it is met and assumed answered after, as an overflow is. Such a question names
 the Go file and line, from the module's root; a broken `ensures` names the Go
 `return` the input went through; and every report lists the Go functions the
-proof read, after its line, whatever became of it:
+proof read, after its line, whatever became of it. So is an index or a slice of
+a string out of range. What Go reads of a string with `s[i]` is a byte the
+solver is told of only for the first four indexes of each string, and only
+through its characters, which not every version of z3 sees past; so a question
+that reads bytes is put twice at once, whole and without what ties the bytes
+to the characters, and is proved when either cannot be broken. A model of
+either is read back as the strings its bytes say, and put again with every
+byte stated: it is a counterexample only if the question is still broken
+there, so the input shown is one whose bytes are the string's:
 
 ```text
 proved: biggest
@@ -2088,10 +2103,13 @@ counterexample: next (n = 127)
 What is proved is proved of the model of the Go, so the model is held to Go.
 Each Go function a proof reads, and each it calls, is run compiled and in its
 model on 100 inputs (`WHISKER_PROP_COUNT` changes the number), the edges of its
-types first (0, -1, 1, the smallest and the largest), then drawn from a seed, as
+types first (0, -1, 1, the smallest and the largest; for a string the empty
+one, single bytes and runs of lengths about the usual bounds), then drawn from
+a seed, as
 a `prop_` function's are, within the range of each Go type. The two must return
 the same results, and where Go panics, the model must break the question of the
-same kind: a division by zero, a negative shift count or a `panic`. A program
+same kind: a division by zero, a negative shift count, an index or a slice
+out of range, or a `panic`. A program
 that runs them is built for the file, in the build directory its Go
 packages are read in, so it reaches what the module keeps unexported, and
 under an import path that lets it import a package behind an `internal`
@@ -2310,6 +2328,7 @@ program runs. A Go type maps to a Whisker type like this:
 | `map[string]T` | `Dict[T]` |
 | `any`, `interface{}` | `Dynamic` |
 | a trailing `error` | `Result[…, String]` |
+| a sentinel error of your module (`var ErrX = errors.New("…")`) | `String`, its message (see [Go functions that are pure](#go-functions-that-are-pure)) |
 | several results | a tuple |
 | a struct, a pointer to one, an interface with methods | the Go type, written `pkg.Type` |
 
@@ -2603,39 +2622,94 @@ cannot be called from a pure `fn`.
 
 What is read:
 
-- functions that are top-level, not generic, and have no receiver (methods are
-  not read yet), with one result or several, named results and a bare `return`
-  included;
+- functions that are top-level and not generic, and methods of a struct type of
+  your module, with a value receiver or a pointer receiver, with one result or
+  several, named results and a bare `return` included. A method read
+  completely is pure as a function is, so a pure `fn` may call it on a value
+  of its type, as `p.string()`;
 - the types `int`, `int8` to `int64`, `uint8` to `uint32` (a Whisker `Int`),
-  `uint` and `uint64` (a `UInt`), `bool`, and named types made from these.
+  `uint` and `uint64` (a `UInt`), `bool`, `string`, and named types made from
+  these; a struct of your module whose fields are of types that are read, and
+  a pointer to one; and `error` as the last result of a function.
   A `rune` is not read yet: a function with one as a parameter, a result or a
   local, or a rune literal, is refused with the reason `a rune is not read yet`;
 - `if` and `else` (with an init statement), `return`, a `switch` on a value
   without `fallthrough`, a `switch` with no tag (a `default` and several values
   in a `case` are fine), local variables with `:=`, `var` and `=`, `x += 1` and
   the other operators that assign, `x++` and `x--`, and blocks;
+- a loop that searches: `for i := a; i < b; i++ { ... }` or `for i := range n`
+  over an integer `n`, whose bound does not read `i`, whose body assigns
+  nothing declared outside it (its own locals are fine) and may `return`. It
+  is read as what it is, the first `i` at which the body returns, or none, for
+  a bound of any size: it is not unrolled;
 - `const` and `iota`, in a package or in a function;
 - integer and `bool` values, `+ - * / % & | ^ &^ << >>`, the unary `- ^ !`,
   comparisons, `&&` and `||` (which stop as Go's do), and conversions between
   integer types;
+- strings: a constant, `len(s)` (the number of bytes), `s[i]` (the byte at
+  `i`), `s[i:j]`, `s[i:]` and `s[:j]`, and `==`, `!=`, `<`, `<=`, `>`, `>=`;
+- structs: `T{}` and `T{f: v}`, `&T{...}`, a field read `p.f`, through a
+  pointer too, and `*p`;
+- for an `error`, `nil` and a sentinel error of the module (below);
 - `panic` with a constant of a basic type, or of an alias of one (an untyped
   constant, a string, an integer or a bool; a named type is not read, since
   printing a panic would run its `Error` or `String` method);
-- calls of functions of your module. Your module is the module the `.wsk` file
-  sits in: a package under a `go.mod` of its own, reached with `replace`, is
-  another module and is not read.
+- calls of functions and methods of your module. Your module is the module the
+  `.wsk` file sits in: a package under a `go.mod` of its own, reached with
+  `replace`, is another module and is not read.
 
-What is not read, and the reason the error gives: loops (`for`), strings,
-structs, methods, pointers, slices, maps, functions that return an `error`,
-recursion, floating point, goroutines, channels, `select`, `defer` and
-`recover`, function values and closures, a type `switch`, `fallthrough`,
-`goto` and labels, calls through an interface, generics, package variables
-(a function of a package with a dot import, `import . "path"`, is not read,
-since it would make a package variable look like a local), cgo (no function
-of a package with a file that has `import "C"` is read, nor of a package that
-imports one: what `C` declares is known only to cgo, which even a constant
-such as `unsafe.Sizeof` of a struct with a `C` field depends on), and a call
-of anything outside the module, the standard library included.
+What is not read, and the reason the error gives: a loop that is not a search
+(a loop inside a loop, `for cond {}`, `for {}`, `break`, `continue`, a loop
+that assigns a variable declared outside it, a condition other than `i <` a
+bound, a post statement other than `i++`, and a call in a loop of a function
+with a loop of its own), a `range` over anything but an integer (over a
+string, which yields runes in Go: `for i := 0; i < len(s); i++` reads its
+bytes), joining strings with `+`, a conversion to or from a string, slices,
+arrays, maps, a pointer to anything but a struct, `nil` as anything but an
+`error`, an assignment to a field or through a pointer, comparing structs, a
+method of anything but a struct, a method as a value, a method of an embedded
+field, an `error` as a parameter or anywhere but the last result, an error made
+in a function (`errors.New` in a body, `fmt.Errorf`), a wrapped error, an error
+type of your own, recursion, floating point, goroutines, channels, `select`,
+`defer` and `recover`, function values and closures, a type `switch`,
+`fallthrough`, `goto` and labels, calls through an interface, generics,
+package variables other than sentinel errors (a function of a package with a
+dot import, `import . "path"`, is not read, since it would make a package
+variable look like a local), cgo (no function of a package with a file that
+has `import "C"` is read, nor of a package that imports one: what `C` declares
+is known only to cgo, which even a constant such as `unsafe.Sizeof` of a
+struct with a `C` field depends on), and a call of anything outside the
+module, the standard library included.
+
+A *sentinel error* is the one package variable that is read:
+`var ErrX = errors.New("message")` at the top level of a package of your
+module, with a constant string, that nothing in the module assigns, takes the
+address of, or ranges into. A Go function whose last result is an `error`
+crosses as a `Result[T, String]`, as every one does: `return v, nil` is
+`Ok(v)`, and `return T{}, ErrX` is `Err` of the message. The sentinel itself is
+written `pkg.errX` in Whisker, and is a `String`, its message: when the program
+runs (the compiler writes `ErrX.Error()`) and in `verify` alike. So a pure `fn`
+may read it, since it never changes, and compares the error of a `Result` with
+it:
+
+```whisker
+import go "example.com/app/password"
+
+fn rejected(s String) Bool {
+  match password.newPassword(s) {
+    Ok(p) => false
+    Err(e) => e == password.errInvalidCharacter
+  }
+}
+```
+
+A package variable of type `error` that is not a sentinel, or one of a package
+outside your module, is what it was before: a value of Go's type. Two
+sentinels of one package with the same message cannot be told apart as
+Strings, so `verify` refuses a function that uses either one, in Whisker or in
+the Go it reads, with a reason that names both and the message:
+`password.ErrA and password.ErrB (password/password.go:9) have the same
+message "a", so as Strings they cannot be told apart`.
 
 A package of your module is not read when Go would compile other files than
 the ones on disk: with `-overlay` in `GOFLAGS`, no function of the module is
@@ -2656,10 +2730,10 @@ in a function that the one you called calls, the error names both, as
 path, as `(in loop.Sum, reached by top.K → viaLoop.Twice → loop.Sum)`:
 
 ```text
-error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a for loop is not read); declare it as effect fn to let it have side effects
+error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as a search, for i := a; i < b; i++ { ... } or for i := range n, whose body assigns nothing declared outside it and may return); declare it as effect fn to let it have side effects
 ```
 
-A Go change that makes a function unreadable (a loop added to it) makes the
+A Go change that makes a function unreadable (a loop that sums added to it) makes the
 Whisker that calls it from a pure `fn` fail to compile, with that message.
 
 Go's meaning is kept for what is read: `int` and `uint` are as wide as the
@@ -2679,6 +2753,19 @@ it, since the bridge stops a program whose number does not. What a Go function
 returns is read back as the bridge reads it, and several results are a tuple.
 See [Verify](#verify) for how the report names the Go it read. Nothing in your
 module is written.
+
+A Go `string` is the solver's `String`, as a Whisker one is, so `len(s)`
+counts bytes on both sides, and `s[i]` in Go and `toBytes(s)` in Whisker are
+the same bytes. `s[i]` asks whether `0 <= i < len(s)` and `s[i:j]` whether
+`0 <= i <= j <= len(s)`, as Go panics otherwise. A struct is a value of its
+fields, and a pointer to one is the struct it points at, since nothing writes
+through it. An `error` is `nil` or a sentinel. A search loop is the first
+index at which its body returns, or none, said once for every index rather
+than unrolled, so a theorem about every byte of a string of any length is
+proved; a broken `ensures` that went through a `return` in it names the loop,
+`in Go: password.NewPassword returned in the loop at
+password/password.go:13`. See [Verify](#verify) for how a proof that reads
+bytes is decided.
 
 Generics, channels, and functions taking functions are not reached this way.
 
