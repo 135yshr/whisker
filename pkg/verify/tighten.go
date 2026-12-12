@@ -53,7 +53,7 @@ func Tightens(oldProg *ast.Program, oldInfo *checker.TypeInfo, oldFn *ast.FuncSt
 	}
 	for _, q := range questions {
 		head := nt.head(newFn.Name, "contract tightened: "+q.desc, []string{q.assumed}, nil)
-		verdict, _, err := solve(z3, finish(head, q.goal), nil, timeout)
+		verdict, _, _, err := solve(z3, finish(head, q.goal), nil, nil, timeout)
 		if err != nil || verdict != "unsat" {
 			return false
 		}

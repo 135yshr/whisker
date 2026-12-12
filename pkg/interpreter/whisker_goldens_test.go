@@ -20,6 +20,8 @@ import (
 // `import`, a file or a clock, and the playground has none of those.
 func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 	for _, name := range []string{
+		// toBytes gives the bytes of a String.
+		"to_bytes",
 		// A failure is a value of a type the program names, and ? takes the
 		// forms the function around it allows.
 		"error_types",

@@ -21,7 +21,6 @@ func TestVerifyNamesTypesAndBuiltinsInTheProgramsDialect(t *testing.T) {
 		{"dict keys", "fn f(d Dict[Int]) List[String]\n  ensures result == result\n{\n  keys(d)\n}\n", []string{"keys of a Dict is not supported"}, nil},
 		{"dict equality", "fn f(a Dict[Int], b Dict[Int]) Bool\n  ensures result || !result\n{\n  a == b\n}\n", []string{"comparing a Dict with a == b is not supported"}, nil},
 		{"list of dicts", "fn f(xs List[Dict[Int]]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"a list of dicts (Dict[Int]) is not something a contract can say yet"}, nil},
-		{"string", "fn g(s String) Int\n  ensures result >= 0\n{\n  len(s)\n}\n", []string{"the length of a string (len(s)) is not supported"}, []string{"the type string"}},
 		{"list of floats", "fn h(xs List[Float]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type List[Float] is not supported"}, []string{"list[float"}},
 		{"list of tuples of dicts", "fn k(xs List[(Int, Dict[Int])]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"is not something a contract can say yet"}, nil},
 		{"tuple", "fn p(t (Int, Dict[Float])) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"a tuple (Int, Dict[Float]) whose elements"}, nil},

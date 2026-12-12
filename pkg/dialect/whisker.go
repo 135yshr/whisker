@@ -23,11 +23,12 @@ var Whisker = &Dialect{
 	// function still written with one is refused with the name to write
 	// instead.
 	RetiredPrefixes: map[string]string{"catwalk_": "example", "test_": "test", "prop_": "prop", "fuzz_": "fuzz", "example_": "example"},
-	// to_int, to_bytes, to_runes and round are not in the core: the core has
-	// exactly seven conversions, and finer ones go through Go packages.
+	// to_int, to_runes and round are not in the core: the core has exactly
+	// seven conversions, and finer ones go through Go packages. to_bytes is
+	// the old spelling of toBytes, which gives the bytes of a String.
 	Retired: map[string]string{
 		"to_int":   "parseInt(s) reads text, truncate(x) drops the fraction of a Float",
-		"to_bytes": "a conversion that fine is Go's: import go \"unicode/utf8\", or write it with split",
+		"to_bytes": "write toBytes(s)",
 		"to_runes": "a conversion that fine is Go's: import go \"unicode/utf8\", or write it with split",
 		"round":    "rounding is Go's: import go \"math\" and write math.round(x)",
 	},

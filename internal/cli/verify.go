@@ -310,18 +310,28 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			if unproved != "" {
 				reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", unproved)
 			}
+			skip := ""
 			for _, callee := range v.Calls {
 				if reason != "" {
 					break
 				}
 				if cf, ok := byName[callee]; ok {
-					if c := resolve(cf); c.err != nil || c.skipped != "" || c.rep.Status != verify.Proved {
+					c := resolve(cf)
+					switch {
+					case c.skipped != "" && c.err == nil && !promises(cf):
+						if skip == "" {
+							skip = skippedCallee(callee)
+						}
+					case c.err != nil || c.skipped != "" || c.rep.Status != verify.Proved:
 						reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", callee)
 					}
 				}
 			}
-			if reason != "" {
+			switch {
+			case reason != "":
 				outs[i].rep = verify.Report{Func: v.Func, Status: verify.Unknown, Detail: reason}
+			case skip != "":
+				outs[i].skipped = skip
 			}
 		}
 	}
@@ -361,6 +371,10 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		if o.rep.Status != verify.Proved {
 			return o
 		}
+		// A callee in doubt makes the function unknown, whatever else it calls;
+		// only when none is, a skipped callee that promises nothing makes it
+		// skipped (see skippedCallee).
+		skip := ""
 		for _, callee := range v.Calls {
 			cf, ok := byName[callee]
 			var reason string
@@ -370,15 +384,22 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			case visiting[callee]:
 				reason = fmt.Sprintf("it and %s each rest on the other's contract", callee)
 			default:
-				if c := resolve(cf); c.err != nil || c.skipped != "" || c.rep.Status != verify.Proved {
+				c := resolve(cf)
+				switch {
+				case c.skipped != "" && c.err == nil && !promises(cf):
+					if skip == "" {
+						skip = skippedCallee(callee)
+					}
+				case c.err != nil || c.skipped != "" || c.rep.Status != verify.Proved:
 					reason = fmt.Sprintf("it relies on the contract of %s, which is not proved", callee)
 				}
 			}
 			if reason != "" {
 				o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown, Detail: reason}
-				break
+				return o
 			}
 		}
+		o.skipped = skip
 		return o
 	}
 	for _, fn := range order {
@@ -482,4 +503,17 @@ func mutualGroups(prog *ast.Program, info *checker.TypeInfo, byName map[string]*
 		}
 	}
 	return out
+}
+
+// promises reports whether a callee's contract says anything of what it
+// returns, which a caller's proof then assumes.
+func promises(fn *ast.FuncStmt) bool { return len(fn.Ensures) > 0 }
+
+// skippedCallee is why a function is skipped whose proof went through but
+// calls a function that is skipped and promises nothing: what that callee does
+// is outside what verify reads, as it would be written in the caller's own
+// body, so the caller is skipped as well rather than left in doubt. A callee
+// that promises something is relied on instead, and the caller is unknown.
+func skippedCallee(callee string) string {
+	return fmt.Sprintf("it calls %s, which is skipped", callee)
 }

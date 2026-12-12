@@ -111,12 +111,43 @@ func TestACounterexampleARunDoesNotBreakIsUnknown(t *testing.T) {
 	offlineGo(t)
 	saved := runCall
 	t.Cleanup(func() { runCall = saved })
-	runCall = func(path, fn string, args []string) (string, error) { return "", nil }
+	runCall = func(path, fn string, args []string, raw map[string]string) (string, error) { return "", nil }
 	path := calcApp(t, "fn next(n Int) Int\n  requires n >= 0 && n <= 127\n  ensures result > n\n{\n  calc.inc(n)\n}\n")
 	out, errs, code := verifyIn(t, path)
 	want := "unknown: next (the solver found n = 127, which breaks ensures result > n, but a run of next(127) in Go returns, so it is not reported as a counterexample)\n"
 	if code != 1 || !strings.Contains(out, want) || strings.Contains(out, "counterexample:") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A run that stops on the function's own requires does not confirm anything:
+// the input does not satisfy it there, so it is not one the function can be
+// given. It is unknown, as a run that returns is.
+func TestARunThatStopsOnTheRequiresIsNotAConfirmation(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	saved := runCall
+	t.Cleanup(func() { runCall = saved })
+	runCall = func(path, fn string, args []string, raw map[string]string) (string, error) {
+		return "f.wsk:1:1: contract violated: next requires n >= 0 && n <= 127", nil
+	}
+	path := calcApp(t, "fn next(n Int) Int\n  requires n >= 0 && n <= 127\n  ensures result > n\n{\n  calc.inc(n)\n}\n")
+	out, errs, code := verifyIn(t, path)
+	if code != 1 || !strings.Contains(out, "unknown: next (the solver found n = 127, which breaks ensures result > n, but a run of next(127) in Go stops on the requires of next, which the input does not satisfy there") || strings.Contains(out, "counterexample:") {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// The call a report shows has the string a placeholder stands for, as the
+// counterexample shows it, and not the placeholder.
+func TestTheCallShownHasTheBytesNotThePlaceholder(t *testing.T) {
+	got := showCall("f", []string{`"whisker-raw-bytes-0"`, "1", `"é"`}, map[string]string{"whisker-raw-bytes-0": "\xff"})
+	if want := `f("\xff", 1, "é")`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	got = showCall("f", []string{`["a", "whisker-raw-bytes-0"]`}, map[string]string{"whisker-raw-bytes-0": "\xff"})
+	if want := `f(["a", "\xff"])`; got != want {
+		t.Errorf("inside a list: got %s, want %s", got, want)
 	}
 }
 

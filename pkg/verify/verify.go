@@ -99,6 +99,12 @@ type Verification struct {
 	fn   *ast.FuncStmt
 	// dictKeys are the keys the function reads or writes a dict under, as terms.
 	dictKeys []string
+	// bytesArgs are the strings toBytes is taken of, as terms (see bytesAgree).
+	bytesArgs []string
+	// bytesLoose is set when toBytes is taken in a function given to map,
+	// filter or fold, of what it is given: a model's bytes of those are not
+	// checked, so no model of the script is a counterexample.
+	bytesLoose bool
 }
 
 // Param is a parameter, or one element of a tuple parameter, and its SMT-LIB
@@ -519,11 +525,15 @@ type translator struct {
 	// active holds the callees whose contracts are being read, to refuse a
 	// contract that comes back to itself.
 	active      map[string]bool
-	assume      int      // how many requires clauses may be assumed: all but -1 means that many
-	pc          string   // the path condition at the point being translated
-	usesStrings bool     // the script uses the theory of strings, which QF_BV does not have
-	dictKeys    []string // the keys the script reads or writes a dict under (see finiteTemplate)
-	inContract  bool     // a callee's clause is being translated: it adds no obligations
+	assume      int               // how many requires clauses may be assumed: all but -1 means that many
+	pc          string            // the path condition at the point being translated
+	usesStrings bool              // the script uses the theory of strings, which QF_BV does not have
+	concats     map[string][2]val // the two parts of each concatenation translated, by its term (see stringLength)
+	bytesArgs   []string          // the strings toBytes is taken of, as terms
+	bytesTaken  int               // how many times toBytes of a string not written out is translated
+	bytesLoose  bool              // toBytes is taken in a function given to map, filter or fold (see Verification.bytesLoose)
+	dictKeys    []string          // the keys the script reads or writes a dict under (see finiteTemplate)
+	inContract  bool              // a callee's clause is being translated: it adds no obligations
 	names       map[string]int
 	applied     map[string]string // the uninterpreted function of each callee result, by base
 	retSort     sort
@@ -921,6 +931,7 @@ func (t *translator) translate() (*Verification, error) {
 	v := &Verification{Func: fn.Name}
 	defer func() {
 		v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
+		v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
 	}()
 	env := scope{}
 	for i, p := range fn.Params {
@@ -1072,6 +1083,12 @@ func (r paramReader) as(s sort) Param {
 func (t *translator) head(fn, desc string, requires, reached []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "; %s: %s\n", fn, desc)
+	if t.hasStrings() {
+		// A string is a sequence of bytes: with the 8-bit alphabet each
+		// character the solver has is one (see strings.go). It is set before
+		// anything else.
+		b.WriteString("(set-option :encoding ascii)\n")
+	}
 	switch {
 	case len(t.datatypes) > 0 || t.hasStrings() || t.usesFloat || strings.Contains(strings.Join(t.decls, "\n"), "FloatingPoint"):
 		// Bit vectors with datatypes, strings or floats are in no logic
@@ -1494,12 +1511,8 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		t.usesFloat = true
 		return val{term: fpLit(e.Value), sort: sort{isFloat: true}}, nil
 	case *ast.StringLit:
-		term, err := stringLit(e.Value)
-		if err != nil {
-			return val{}, err
-		}
 		t.usesStrings = true
-		return val{term: term, sort: stringSort}, nil
+		return val{term: stringLit(e.Value), sort: stringSort}, nil
 	case *ast.MapLit:
 		return t.dictLit(e, env, hint)
 	case *ast.LambdaExpr:
@@ -1586,8 +1599,6 @@ func (t *translator) constValue(e ast.Expr) (any, bool) {
 	case *ast.BoolLit:
 		return e.Value, true
 	case *ast.StringLit:
-		// Whether the solver can say it (valid UTF-8, no character past
-		// U+2FFFF) is stringLit's to check, when the literal is translated.
 		return e.Value, true
 	case *ast.Ident:
 		decl := t.consts[e.Name]
@@ -1968,6 +1979,9 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	}
 	if id.Name == "len" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.length(e, shown, env)
+	}
+	if id.Name == "toBytes" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
+		return t.toBytes(e, shown, env)
 	}
 	if isListBuiltin(id.Name) && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.listBuiltin(id.Name, e, env)
@@ -2409,7 +2423,9 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 		return val{}, err
 	}
 	if a.sort.isStr {
-		return val{}, unsup("the length of a string (%s) is not supported: len counts bytes, and the solver counts characters", ast.ExprString(shown))
+		// A character of the solver's is a byte (see strings.go), so its
+		// length is the number of bytes.
+		return t.stringLength(a), nil
 	}
 	if a.sort.isDict() {
 		return val{}, unsup("the length of %s (%s) is not supported: an array has no count of its keys, and a proof about it would be a guess", t.dictWord(), ast.ExprString(shown))
@@ -2418,6 +2434,29 @@ func (t *translator) length(e *ast.CallExpr, shown ast.Expr, env scope) (val, er
 		return val{}, unsup("the length of something that is not a list (%s) is not supported", ast.ExprString(shown))
 	}
 	return t.lengthOf(a), nil
+}
+
+// stringLength is the length of a string already translated, in bytes. Like a
+// list's, it is assumed to lie between 0 and maxLen.
+func (t *translator) stringLength(a val) val {
+	n := sort{bits: 64, signed: true}
+	term := fmt.Sprintf("((_ int2bv 64) (str.len %s))", a.term)
+	// The conversion back to a number is stated as well: the solver does not
+	// find that a length this small survives it, and a proof about the length
+	// waits for it.
+	bound := fmt.Sprintf("(and (<= (str.len %s) %d) (= (bv2nat %s) (str.len %s)))", a.term, maxLen, term, a.term)
+	if !t.declared[bound] {
+		t.declared[bound] = true
+		t.assumptions = append(t.assumptions, bound)
+		if parts, ok := t.concats[a.term]; ok {
+			// The length of a concatenation is the sum of the lengths. The
+			// solver knows it of the numbers it counts in, but is slow to
+			// carry it over to bit vectors.
+			l, r := t.stringLength(parts[0]), t.stringLength(parts[1])
+			t.assumptions = append(t.assumptions, fmt.Sprintf("(= %s (bvadd %s %s))", term, l.term, r.term))
+		}
+	}
+	return val{term: term, sort: n}
 }
 
 // lengthOf is the length of a list already translated.

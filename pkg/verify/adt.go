@@ -500,7 +500,7 @@ type VariantParam struct {
 
 // decodeData writes a value of the solver's for a struct or a sum type as the
 // program prints it: Point{x: 1, y: 2}, Circle(3), None.
-func decodeData(v sexp, p Param, source bool) string {
+func decodeData(v sexp, p Param, src *sourceOut) string {
 	v = unwrapAs(v)
 	ctor, args := v.atom, []sexp(nil)
 	if !v.isAtom() && len(v.list) > 0 {
@@ -512,7 +512,7 @@ func decodeData(v sexp, p Param, source bool) string {
 		}
 		parts := make([]string, len(args))
 		for i, a := range args {
-			parts[i] = write(a, vp.Fields[i], source)
+			parts[i] = write(a, vp.Fields[i], src)
 			if p.Data.Struct {
 				parts[i] = vp.Fields[i].Name + ": " + parts[i]
 			}
