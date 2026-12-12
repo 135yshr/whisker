@@ -1,3 +1,8 @@
+# [v0.96.0](https://github.com/135yshr/whisker/compare/v0.95.1...v0.96.0) (2026-12-12)
+
+## ✨ New Features
+- [`3f1ad59`](https://github.com/135yshr/whisker/commit/3f1ad59)  feat: hexadecimal integer literals, 0x7e (#154) (Issues: [`#154`](https://github.com/135yshr/whisker/issues/154) [`#117`](https://github.com/135yshr/whisker/issues/117))
+
 # [v0.95.1](https://github.com/135yshr/whisker/compare/v0.95.0...v0.95.1) (2026-12-12)
 
 ## 🐛 Bug Fixes
