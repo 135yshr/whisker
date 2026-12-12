@@ -1647,7 +1647,11 @@ same value, so a caller that calls `inWindow(d, today)` in its body and in its
 returns. What is known of a result that is not covered by the callee's
 `ensures`, or of a call with other arguments, is still nothing. A function
 whose proof relies on the contract of a callee that is not itself proved is
-reported as `unknown`.
+reported as `unknown`. A callee with no `ensures` promises nothing to rely on:
+when it is `skipped`, what it does is outside what `verify` reads, so its
+caller is `skipped` too, as it would be with that code in its own body. A
+callee that is not proved for any other reason still makes the caller
+`unknown`.
 
 A counterexample that rests on the contract of a callee may not be a real one,
 since the solver was given what the callee promises and not what it does. So the

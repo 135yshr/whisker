@@ -30,6 +30,33 @@ fn caller(n Int) Int
 	}
 }
 
+// A callee with no ensures promises nothing, so a proof that calls it leans on
+// nothing of it; but what it does is outside what verify reads, so when it is
+// skipped its caller is skipped as well, not left unknown.
+func TestACallerOfASkippedCalleeWithNoEnsuresIsSkipped(t *testing.T) {
+	needZ3(t)
+	// `starts` is skipped: verify does not look through indexOf.
+	out, code := verifyFile(t, dialect.Whisker, `fn starts(s String, p String) Bool { indexOf(s, p) == 0 }
+fn force(w String) Bool { starts(w, "--force") || (starts(w, "+") && len(w) > 1) }
+`, "-strict")
+	if !strings.Contains(out, "skipped: starts") || !strings.Contains(out, "skipped: force (it calls starts, which is skipped)") || code != 0 {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
+// A callee that fails outweighs one that is skipped: the caller is unknown,
+// whichever it calls first.
+func TestACallerOfASkippedAndAFailingCalleeIsUnknown(t *testing.T) {
+	needZ3(t)
+	out, code := verifyFile(t, dialect.Whisker, `fn starts(s String, p String) Bool { indexOf(s, p) == 0 }
+fn tenth(x Int) Int { 10 / x }
+fn f(w String, x Int) Bool { starts(w, "a") && tenth(x) > 0 }
+`, "-strict")
+	if !strings.Contains(out, "unknown: f (it relies on the contract of tenth") || code == 0 {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
 func TestACallerOfAProvedCalleeIsProved(t *testing.T) {
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, `fn id(n Int) Int
