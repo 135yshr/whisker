@@ -40,6 +40,7 @@ syn match whiskerBuiltin '\<contains\>'
 
 " Literals
 syn match whiskerNumber '\<\d\+u\?\>'
+syn match whiskerNumber '\<0[xX]\x\+u\?\>'
 syn match whiskerFloat '\<\d\+\.\d\+\>'
 syn match whiskerEscape '\\["\\ntr]' contained
 syn region whiskerString start='"' skip='\\.' end='"' oneline contains=whiskerEscape

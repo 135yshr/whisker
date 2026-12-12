@@ -1020,7 +1020,11 @@ func (p *Parser) parseVariantValue() ast.Expr {
 		digits := p.advance()
 		// The sign and the digits are read together: -9223372036854775808 is
 		// an Int though 9223372036854775808 is not.
-		val, err := strconv.ParseInt("-"+digits.Literal, 10, 64)
+		body, base, ok := p.intDigits(digits)
+		if !ok {
+			return &ast.IntLit{Token: minus}
+		}
+		val, err := strconv.ParseInt("-"+body, base, 64)
 		if err != nil {
 			p.errorf(digits.Pos, "-%s overflows int", digits.Literal)
 		}
@@ -1452,7 +1456,11 @@ func (p *Parser) parsePrefix() ast.Expr {
 		return p.parseInt()
 	case token.UINT:
 		tok := p.advance()
-		val, err := strconv.ParseUint(strings.TrimSuffix(tok.Literal, "u"), 10, 64)
+		digits, base, ok := p.intDigits(tok)
+		if !ok {
+			return &ast.UIntLit{Token: tok}
+		}
+		val, err := strconv.ParseUint(digits, base, 64)
 		if err != nil {
 			p.errorf(tok.Pos, "%s overflows uint", tok.Literal)
 		}
@@ -1567,7 +1575,11 @@ func (p *Parser) parseName() ast.Expr {
 
 func (p *Parser) parseInt() ast.Expr {
 	tok := p.advance()
-	val, err := strconv.ParseInt(tok.Literal, 10, 64)
+	digits, base, ok := p.intDigits(tok)
+	if !ok {
+		return &ast.IntLit{Token: tok}
+	}
+	val, err := strconv.ParseInt(digits, base, 64)
 	if err == nil {
 		return &ast.IntLit{Token: tok, Value: val}
 	}
@@ -1575,6 +1587,37 @@ func (p *Parser) parseInt() ast.Expr {
 	// that wraps.
 	p.errorf(tok.Pos, "%s overflows int", tok.Literal)
 	return &ast.IntLit{Token: tok}
+}
+
+// intDigits gives the digits of an integer literal, without its u, and the
+// base they are in: 16 after 0x or 0X, 10 otherwise. A 0 that begins a decimal
+// literal is a digit like any other, so 0755 is seven hundred and fifty-five,
+// never octal. A 0x with no digits, or with a character that is not one, is
+// reported here, and ok is false.
+func (p *Parser) intDigits(tok token.Token) (digits string, base int, ok bool) {
+	lit := tok.Literal
+	if tok.Type == token.UINT {
+		lit = strings.TrimSuffix(lit, "u")
+	}
+	if len(lit) < 2 || lit[0] != '0' || (lit[1] != 'x' && lit[1] != 'X') {
+		return lit, 10, true
+	}
+	digits = lit[2:]
+	if digits == "" {
+		p.errorf(tok.Pos, "%s has no digits: a hexadecimal number is 0x and then the digits 0-9 and a-f, as in 0x7e", tok.Literal)
+		return "", 0, false
+	}
+	for _, r := range digits {
+		if !isHexDigit(r) {
+			p.errorf(tok.Pos, "%s is not a number: %q is not a hexadecimal digit, which is 0-9 or a-f", tok.Literal, r)
+			return "", 0, false
+		}
+	}
+	return digits, 16, true
+}
+
+func isHexDigit(r rune) bool {
+	return '0' <= r && r <= '9' || 'a' <= r && r <= 'f' || 'A' <= r && r <= 'F'
 }
 
 func (p *Parser) parseListLit() ast.Expr {

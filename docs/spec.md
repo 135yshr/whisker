@@ -119,23 +119,37 @@ convention, values and functions use `camelCase` (no underscore) and types use `
 ### Integer Literals
 
 ```ebnf
-int_lit = digit { digit } .
+int_lit   = decimal | hex .
+decimal   = digit { digit } .
+hex       = "0" ( "x" | "X" ) hex_digit { hex_digit } .
+hex_digit = digit | "a" ... "f" | "A" ... "F" .
 ```
 
-An integer literal is a sequence of decimal digits. Its value is exact; the
-type is always `Int` (see [Integers](#integers)). A literal larger than
-`9223372036854775807`, the largest `Int`, is a compile error.
+An integer literal is a sequence of decimal digits, or `0x` and a sequence of
+hexadecimal digits: `126`, `0x7e`. Its value is exact; the type is always `Int`
+(see [Integers](#integers)). A literal larger than `9223372036854775807`
+(`0x7fffffffffffffff`), the largest `Int`, is a compile error.
+
+The `x` and the digits `a` to `f` may be written in either case: `0x7e`, `0X7E`
+and `0x7E` are the same number, and `whisker fmt` keeps the spelling as written.
+A number is printed in decimal however it was written: `print(0x7e)` prints `126`.
+A hexadecimal literal ends where the word does, so `0x` with no digits, or with
+a letter that is not one (`0xg`, `0x1z`), is a compile error that says so. There
+is no `_` between digits, in either kind. A `0` that begins a decimal literal is
+a digit like any other: `0755` is seven hundred and fifty-five, not an octal
+number. There are no octal or binary literals.
 
 ### Unsigned Integer Literals
 
 ```ebnf
-uint_lit = digit { digit } "u" .
+uint_lit = int_lit "u" .
 ```
 
 An integer literal followed by `u` is a `UInt` (see [Integers](#integers)):
-`0u`, `1024u`, `18446744073709551615u`. A literal larger than
-`18446744073709551615` is a compile error. There is no negative one: `-1u` is a
-compile error, since an unsigned number has no negative.
+`0u`, `1024u`, `0xffu`, `18446744073709551615u`. A literal larger than
+`18446744073709551615` (`0xffffffffffffffff`) is a compile error. There is no
+negative one: `-1u` is a compile error, since an unsigned number has no
+negative.
 
 ### Float Literals
 
@@ -618,7 +632,9 @@ the type), with `0`, `'a'`, `0x7F`, `0x80`, `0xD7FF`,
 toward `'a'`. A property test's failure report shows a `Rune` as it prints,
 and one that cannot be seen (a space, `0`, a control character) as its literal,
 `c = '\u{0}'`, in a list too (`cs = [a, '\u{0}']`). A fuzz test's report gives
-each input as the fuzzer had it, a `Rune` as its code point: `c=U+0000`. A
+a `Rune` as the code point the test was given, `c=U+0000`: the fuzzer makes an
+`int32` that is no code point into one first, so that may differ from what it
+made. A
 `Rune` from Go that is no code point has no literal: in a property test's
 failure report and in a structured error, in a list too, it is the number
 `runeToInt` gives, such as `-1`.

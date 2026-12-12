@@ -150,6 +150,9 @@ func (l *Lexer) readRune() token.Token {
 }
 
 func (l *Lexer) readNumber() token.Token {
+	if l.peek() == '0' && (l.peekAt(1) == 'x' || l.peekAt(1) == 'X') {
+		return l.readHex()
+	}
 	pos := l.currentPos()
 	start := l.pos
 	isFloat := false
@@ -175,6 +178,24 @@ func (l *Lexer) readNumber() token.Token {
 	if l.peek() == 'u' && !isIdentRune(l.peekAt(1)) {
 		l.advance() // the suffix of an unsigned literal, kept in its text
 		return l.makeToken(token.UINT, l.input[start:l.pos], pos)
+	}
+	return l.makeToken(token.INT, lit, pos)
+}
+
+// readHex reads a hexadecimal integer, 0x or 0X and its digits, kept as
+// written; a u at the end makes it a UInt (0xffu). It runs to the end of the
+// word, so 0x with no digits, or with a letter that is not one (0xg), is one
+// token the parser refuses with what is wrong, not a number and then a name.
+func (l *Lexer) readHex() token.Token {
+	pos := l.currentPos()
+	start := l.pos
+	l.skip(2) // 0x
+	for isIdentRune(l.peek()) {
+		l.advance()
+	}
+	lit := l.input[start:l.pos]
+	if strings.HasSuffix(lit, "u") {
+		return l.makeToken(token.UINT, lit, pos)
 	}
 	return l.makeToken(token.INT, lit, pos)
 }
