@@ -267,12 +267,12 @@ func (r *Reader) writesElsewhere(p *pkgData, v *types.Var) (string, error) {
 	return "", nil
 }
 
-// importedAs is the name a file gives the import of path, "" when it does not
+// importedAs is the name a file gives the import of importPath, "" when it does not
 // import it; dot reports a dot import.
-func importedAs(f *ast.File, path, name string) (local string, dot bool) {
+func importedAs(f *ast.File, importPath, name string) (local string, dot bool) {
 	for _, imp := range f.Imports {
 		p, err := strconv.Unquote(imp.Path.Value)
-		if err != nil || p != path {
+		if err != nil || p != importPath {
 			continue
 		}
 		if imp.Name == nil {

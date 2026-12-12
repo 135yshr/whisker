@@ -159,8 +159,8 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 			script = withoutStrAt(script)
 		}
 		go func() {
-			verdict, model, ok := rebuild(ctx, z3, script, params, timeout)
-			answers <- tried{verdict, model, ok, full}
+			got, candidate, ok := rebuild(ctx, z3, script, params, timeout)
+			answers <- tried{got, candidate, ok, full}
 		}()
 	}
 	whole := "unknown"

@@ -56,7 +56,7 @@ func (r typeReader) of(t types.Type) (typ Type, why string) {
 	return Type{}, spell + " is not read"
 }
 
-func (r typeReader) basic(u *types.Basic, spell string) (Type, string) {
+func (r typeReader) basic(u *types.Basic, spell string) (ty Type, why string) {
 	word := r.word
 	switch u.Kind() {
 	case types.Bool, types.UntypedBool:
@@ -114,7 +114,7 @@ func (r typeReader) basic(u *types.Basic, spell string) (Type, string) {
 
 // structType reads a struct: each field is of a type that is read, and a
 // struct of no fields, or one that holds itself, is not read.
-func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (Type, string) {
+func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (ty Type, why string) {
 	if n, ok := t.(*types.Named); ok {
 		if r.open[n] {
 			return Type{}, "a struct that holds itself is not read"

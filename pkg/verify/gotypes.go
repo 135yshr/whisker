@@ -97,7 +97,7 @@ func symbolPart(s string) string {
 
 // goType is the sort of a value of the Go type g, a struct of the user's
 // module that the reader reads; why says why it is not one.
-func (r *sortReader) goType(g types.GoType) (sort, string) {
+func (r *sortReader) goType(g types.GoType) (s sort, why string) {
 	var src GoTypeSource
 	if r.info != nil {
 		src, _ = r.info.GoPackages.(GoTypeSource)

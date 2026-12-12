@@ -27,14 +27,14 @@ func passwordApp(t *testing.T, edit func(string) string) string {
 	return filepath.Join(dir, "main.wsk")
 }
 
-// replaceOnce is an edit that replaces old, which must be there, by new.
-func replaceOnce(t *testing.T, old, new string) func(string) string {
+// replaceOnce is an edit that replaces old, which must be there, by with.
+func replaceOnce(t *testing.T, old, with string) func(string) string {
 	t.Helper()
 	return func(src string) string {
 		if !strings.Contains(src, old) {
 			t.Fatalf("%q is not in password.go", old)
 		}
-		return strings.Replace(src, old, new, 1)
+		return strings.Replace(src, old, with, 1)
 	}
 }
 
