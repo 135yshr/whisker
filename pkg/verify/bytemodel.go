@@ -176,8 +176,10 @@ func tieRoots(roots, params []string, n int, bounded bool) string {
 // their bytes, or the solver's verdict on the whole script when it decides
 // nothing. The scripts are given timeout, as any other obligation is, and the
 // input put again what is left of it and half of timeout more: a model the
-// solver finds near the end of its time is still checked, and the whole takes
-// no more than one and a half times timeout. An error of the solver on either
+// solver finds near the end of its time is still checked, and the whole,
+// a solver that does not stop at its own time included, is stopped at one and
+// a half times timeout. One script that is unsat is the answer at once, an
+// input still being put again or not. An error of the solver on either
 // script is the answer, unless the other one is unsat.
 func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
 	type tried struct {
@@ -186,8 +188,14 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 		ok, full bool
 		err      error
 	}
+	type put struct {
+		verdict string
+		model   map[string]sexp
+		agree   bool
+		err     error
+	}
 	deadline := time.Now().Add(timeout + timeout/2)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	params := withTraces(v.Params, o.traces)
 	answers := make(chan tried, 2)
@@ -201,24 +209,36 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 			answers <- tried{got, candidate, ok, full, rerr}
 		}()
 	}
+	// Each model is put again beside the script still running, so that it
+	// being unsat ends both.
+	again := make(chan put, 2)
 	whole := "unknown"
 	var failed error
-	for range 2 {
-		a := <-answers
-		if a.full {
-			whole = a.verdict
-		}
-		if a.verdict == "unsat" {
-			return "unsat", nil, false, nil
-		}
-		if a.err != nil {
-			failed = cmp.Or(failed, a.err)
-			continue
-		}
-		if a.ok {
-			verdict, model, agree, err = v.grounded(ctx, z3, o, a.model, time.Until(deadline))
-			if err != nil || verdict == "sat" {
-				return verdict, model, agree, err
+	for racing, putting := 2, 0; racing > 0 || putting > 0; {
+		select {
+		case a := <-answers:
+			racing--
+			if a.full {
+				whole = a.verdict
+			}
+			if a.verdict == "unsat" {
+				return "unsat", nil, false, nil
+			}
+			if a.err != nil {
+				failed = cmp.Or(failed, a.err)
+				continue
+			}
+			if a.ok {
+				putting++
+				go func() {
+					gv, gm, ga, gerr := v.grounded(ctx, z3, o, a.model, time.Until(deadline))
+					again <- put{gv, gm, ga, gerr}
+				}()
+			}
+		case g := <-again:
+			putting--
+			if g.err != nil || g.verdict == "sat" {
+				return g.verdict, g.model, g.agree, g.err
 			}
 		}
 	}

@@ -74,6 +74,42 @@ func TestAnObligationThatReadsBytesKeepsToItsTime(t *testing.T) {
 	}
 }
 
+// A solver that does not stop at its time when the input is put again is
+// stopped at the end of the obligation's, one and a half times its time, and
+// not later.
+func TestAnInputPutAgainIsStoppedAtTheObligationsEnd(t *testing.T) {
+	z3 := fakeSolver(t, `case "$script" in
+*"(assert (= n "*) exec sleep 10 ;;
+esac
+echo sat
+echo '((n #x0000000000000001))'`)
+	start := time.Now()
+	rep, err := Run(intParam(), z3, 2*time.Second)
+	if took := time.Since(start); err != nil || took > 3500*time.Millisecond {
+		t.Fatalf("took %s for a time of 2s: %+v, %v", took, rep, err)
+	}
+}
+
+// One script that cannot be broken proves the obligation at once, while the
+// model of the other one is still being put again.
+func TestAnUnsatScriptStopsTheInputPutAgain(t *testing.T) {
+	z3 := fakeSolver(t, `ms=${1#-t:}
+case "$script" in
+*"(assert (= n "*) sleep $(awk "BEGIN{print $ms/1000}"); echo timeout; exit 0 ;;
+*"(str.at "*) sleep 0.3; echo unsat; exit 0 ;;
+esac
+echo sat
+echo '((n #x0000000000000001))'`)
+	v := intParam()
+	o := &v.Obligations[0]
+	o.Script = o.head + "(assert (= (str.at \"a\" 0) \"a\"))\n(assert true)\n(check-sat)\n"
+	start := time.Now()
+	rep, err := Run(v, z3, 2*time.Second)
+	if took := time.Since(start); err != nil || rep.Status != Proved || took > 1500*time.Millisecond {
+		t.Fatalf("took %s for a time of 2s: %+v, %v", took, rep, err)
+	}
+}
+
 // A model the solver finds near the end of the obligation's time is still
 // put again, and is the counterexample.
 func TestAModelFoundLateIsStillChecked(t *testing.T) {
