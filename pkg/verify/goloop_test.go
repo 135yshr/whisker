@@ -1,0 +1,42 @@
+package verify_test
+
+import (
+	"strings"
+	"testing"
+)
+
+// hasAGo is a search loop.
+const hasAGo = `func HasA(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] == 0x61 {
+			return true
+		}
+	}
+	return false
+}
+`
+
+// A Go loop is said once, at symbols of its own, so it is not said for each
+// element where a function is given to map, filter or fold: reached there,
+// through a lambda or a named function, it is refused. Said once, it would
+// make every element find what the first one finds.
+func TestAGoLoopInAFunctionGivenToMapFilterOrFoldIsRefused(t *testing.T) {
+	const has = "fn has(s String) Bool { lib.hasA(s) }\n\n"
+	for name, body := range map[string]string{
+		"map of a lambda":         "ys := map([a, b], fn(s) { lib.hasA(s) })\n  ys == [true, true] || ys == [false, false]",
+		"map of a named function": "ys := map([a, b], has)\n  ys == [true, true] || ys == [false, false]",
+		"filter":                  "len(filter([a, b], fn(s) { lib.hasA(s) })) != 1",
+		"fold":                    "fold([a, b], 0, fn(n, s) { if lib.hasA(s) { n + 1 } else { n } }) != 1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := has + "fn t(a String, b String) Bool\n  ensures result\n{\n  " + body + "\n}\n"
+			_, err := goTranslate(t, map[string]string{"lib/lib.go": "package lib\n\n" + hasAGo}, "amd64", src, "t")
+			want := "a loop of Go (in lib.HasA, lib/lib.go:4) in a function given to map, filter or fold is not supported"
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("got %v, want %q", err, want)
+			}
+		})
+	}
+	// Called once, outside such a function, the loop is read.
+	wantProved(t, goRun(t, hasAGo, "fn u(a String) Bool\n  ensures result == lib.hasA(a)\n{\n  lib.hasA(a)\n}\n", "u"))
+}

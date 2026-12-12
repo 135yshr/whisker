@@ -54,6 +54,12 @@ func (l goLoop) instance(k int) string {
 // goFor runs the loop s from env, and answers where it returns (or panics) and
 // what it returns there.
 func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (done string, results []val, err error) {
+	if t.perElement > 0 {
+		// found and first are symbols of their own, and what is assumed of
+		// them is said once: in a function given to map, filter or fold, every
+		// element would find what one of them finds.
+		return "", nil, unsup("a loop of Go (in %s, %s) in a function given to map, filter or fold is not supported: the loop is said once, not for each element", fr.f.Qualified, s.At)
+	}
 	pc0 := t.pc
 	lo, err := t.goExpr(fr, s.From, env)
 	if err != nil {

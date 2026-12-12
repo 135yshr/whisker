@@ -107,7 +107,9 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 		applied.Args = []ast.Expr{&ast.Ident{Name: "acc"}, &ast.Ident{Name: "element"}}
 	}
 	bytesTaken := t.bytesTaken
+	t.perElement++
 	out, err := t.applyFn(fv, args, applied)
+	t.perElement--
 	if err != nil {
 		return val{}, err
 	}

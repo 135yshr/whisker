@@ -115,7 +115,9 @@ func (r *sortReader) goType(g types.GoType) (s sort, why string) {
 	return r.goData(ty), ""
 }
 
-// goZero is the zero value of a Go type.
+// goZero is the zero value of a Go type. It stands only for the results of a
+// function every path of which panics, which no run reaches: a pointer that
+// may be nil is not read (see goreader), so a pointer here is never read.
 func (t *translator) goZero(ty goreader.Type) val {
 	s := t.goSort(ty)
 	switch ty.Kind {

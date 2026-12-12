@@ -212,6 +212,43 @@ func (s sort) hasDict() bool {
 	return false
 }
 
+// hasGoStruct reports whether a value of the sort holds a Go struct of the
+// module (see goData), which a program cannot compare: the runtime holds it
+// as a record of Go's, not as a Whisker value.
+func (s sort) hasGoStruct() bool {
+	return s.holdsGoStruct(map[*dataSort]bool{})
+}
+
+func (s sort) holdsGoStruct(seen map[*dataSort]bool) bool {
+	switch {
+	case s.elem != nil:
+		return s.elem.holdsGoStruct(seen)
+	case s.dict != nil:
+		return s.dict.holdsGoStruct(seen)
+	case s.data != nil:
+		if seen[s.data] {
+			return false
+		}
+		seen[s.data] = true
+		if strings.HasPrefix(s.data.same, "go:") {
+			return true
+		}
+		for _, v := range s.data.variants {
+			for _, f := range v.fields {
+				if f.sort.holdsGoStruct(seen) {
+					return true
+				}
+			}
+		}
+	}
+	for _, e := range s.elems {
+		if e.holdsGoStruct(seen) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s sort) equal(o sort) bool {
 	if s.isBool != o.isBool || s.isFloat != o.isFloat || s.isStr != o.isStr || s.isRune != o.isRune || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) || s.isDict() != o.isDict() {
 		return false
@@ -576,6 +613,10 @@ type translator struct {
 	// lamDepth is how many lambda bodies are open, to refuse one that applies
 	// itself.
 	lamDepth int
+	// perElement is how many functions given to map, filter or fold are being
+	// translated: their body is said once, for every element, so a Go loop,
+	// whose symbols are global, is refused there (see goFor).
+	perElement int
 	// unfold is how many times a callee that calls itself is opened inside
 	// itself when callees are expanded (0 allows none); bodies counts the
 	// bodies open of each callee, and opened every body opened so far, which
@@ -983,6 +1024,12 @@ func (t *translator) translate() (*Verification, error) {
 		s, why := t.sortOf(ft.Params[i])
 		if why != "" {
 			return nil, unsup("parameter %s: %s", p.Name, why)
+		}
+		if s.hasGoStruct() {
+			// What a caller passes may be a nil pointer from Go, which the
+			// datatype of a Go struct does not hold: Go would panic where the
+			// model reads a struct of zeros.
+			return nil, unsup("parameter %s: a value of a Go struct from a caller may be a nil pointer from Go, which is not read", p.Name)
 		}
 		// A parameter is given a symbol nothing else has, the returned
 		// value's `result` included; its own name stays in Param.Name.
@@ -1881,6 +1928,9 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 
 	if s.hasDict() && (e.Op == token.EQ || e.Op == token.NEQ) {
 		return val{}, unsup("comparing %s with %s is not supported: a program cannot compare dicts, it is a defect", t.dictWord(), ast.ExprString(e))
+	}
+	if s.hasGoStruct() && (e.Op == token.EQ || e.Op == token.NEQ) {
+		return val{}, unsup("comparing values of a Go struct with %s is not supported: a program cannot compare them, it is a defect", ast.ExprString(e))
 	}
 	switch e.Op {
 	case token.EQ:
