@@ -356,3 +356,35 @@ func decodeFloat(v sexp) string {
 	}
 	return out
 }
+
+// expandLets writes out the let bindings z3 shares subterms of a value with,
+// (let ((a!1 x)) (f a!1)), as the terms they stand for.
+func expandLets(v sexp) sexp {
+	return expandIn(v, nil)
+}
+
+func expandIn(v sexp, env map[string]sexp) sexp {
+	if v.isAtom() {
+		if b, ok := env[v.atom]; ok {
+			return b
+		}
+		return v
+	}
+	if len(v.list) == 3 && v.list[0].isAtom() && v.list[0].atom == "let" && !v.list[1].isAtom() {
+		inner := make(map[string]sexp, len(env)+len(v.list[1].list))
+		for k, b := range env {
+			inner[k] = b
+		}
+		for _, bind := range v.list[1].list {
+			if len(bind.list) == 2 && bind.list[0].isAtom() {
+				inner[bind.list[0].atom] = expandIn(bind.list[1], env)
+			}
+		}
+		return expandIn(v.list[2], inner)
+	}
+	out := sexp{list: make([]sexp, len(v.list))}
+	for i, e := range v.list {
+		out.list[i] = expandIn(e, env)
+	}
+	return out
+}

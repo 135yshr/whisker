@@ -64,6 +64,9 @@ type goDiffPkg struct {
 	// files are the names of the Go files the package is built from, in dir.
 	files []string
 	funcs []string
+	// exprs are how the package writes each of funcs, by name: a method
+	// with a pointer receiver as (*T).M.
+	exprs map[string]string
 }
 
 // BuildGoRunner builds the comparison program for funcs.
@@ -81,6 +84,7 @@ type goDiffPkg struct {
 // b/internal/y, are run by one program each.
 func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 	byPkg := map[string][]string{}
+	exprs := map[string]string{}
 	var paths []string
 	for _, f := range funcs {
 		if _, ok := byPkg[f.Pkg]; !ok {
@@ -88,6 +92,7 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 		}
 		if !slices.Contains(byPkg[f.Pkg], f.Name) {
 			byPkg[f.Pkg] = append(byPkg[f.Pkg], f.Name)
+			exprs[f.Pkg+"."+f.Name] = funcExpr(f)
 		}
 	}
 	slices.Sort(paths)
@@ -120,7 +125,7 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 			continue
 		}
 		files := slices.Concat(lp.GoFiles, lp.CgoFiles)
-		pkgs = append(pkgs, goDiffPkg{path: lp.ImportPath, name: lp.Name, dir: lp.Dir, files: files, funcs: byPkg[lp.ImportPath]})
+		pkgs = append(pkgs, goDiffPkg{path: lp.ImportPath, name: lp.Name, dir: lp.Dir, files: files, funcs: byPkg[lp.ImportPath], exprs: exprs})
 	}
 	if len(pkgs) != len(paths) {
 		return nil, fmt.Errorf("error: go list did not find every package of %s", strings.Join(paths, ", "))
@@ -333,7 +338,7 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 		var table strings.Builder
 		fmt.Fprintf(&table, "package %s\n\n// %s is the functions verify compares with their model.\nvar %s = []interface{}{\n", p.name, name, name)
 		for _, fn := range p.funcs {
-			fmt.Fprintf(&table, "\t%s,\n", fn)
+			fmt.Fprintf(&table, "\t%s,\n", p.exprs[p.path+"."+fn])
 		}
 		table.WriteString("}\n")
 		file := filepath.Join(dir, fmt.Sprintf("table%d.go.txt", n))
@@ -370,6 +375,16 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 		return "", fmt.Errorf("error: the program that compares the Go functions with their model did not build: %w\n%s", err, strings.TrimSpace(buildErr.String()))
 	}
 	return bin, nil
+}
+
+// funcExpr is how the package of f writes f as a value: a method as a method
+// expression, of the pointer type for a pointer receiver.
+func funcExpr(f *goreader.Func) string {
+	if f.Recv != nil && f.Recv.Type.Pointer {
+		typ, method, _ := strings.Cut(f.Name, ".")
+		return "(*" + typ + ")." + method
+	}
+	return f.Name
 }
 
 // rootDir is the directory of the import path root, which holds the package p.
@@ -473,8 +488,8 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 	key := f.Pkg + "." + f.Name
 	for _, c := range cases {
 		in.WriteString(key)
-		for _, v := range c {
-			in.WriteString(" " + goValue(v))
+		for i, v := range c {
+			in.WriteString(" " + argToken(f, i, v))
 		}
 		in.WriteString("\n")
 	}
@@ -540,12 +555,14 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
+	"unsafe"
 )
 
 var funcs = map[string]reflect.Value{}
@@ -578,6 +595,141 @@ func main() {
 	}
 }
 
+var errorType = reflect.TypeFor[error]()
+
+// parse sets v from the token s, and answers what is left of s: a number,
+// true or false, a string quoted as Go quotes it, or a struct as {its fields,
+// by commas}, which a pointer to a struct is too.
+func parse(v reflect.Value, s string) (string, error) {
+	switch v.Kind() {
+	case reflect.Bool:
+		switch {
+		case strings.HasPrefix(s, "true"):
+			v.SetBool(true)
+			return s[4:], nil
+		case strings.HasPrefix(s, "false"):
+			return s[5:], nil
+		}
+		return "", errors.New("not a bool: " + s)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		end := strings.IndexAny(s, ",}")
+		if end < 0 {
+			end = len(s)
+		}
+		if v.Kind() >= reflect.Uint && v.Kind() <= reflect.Uint64 {
+			n, err := strconv.ParseUint(s[:end], 10, 64)
+			if err != nil {
+				return "", err
+			}
+			v.SetUint(n)
+		} else {
+			n, err := strconv.ParseInt(s[:end], 10, 64)
+			if err != nil {
+				return "", err
+			}
+			v.SetInt(n)
+		}
+		return s[end:], nil
+	case reflect.String:
+		q, err := strconv.QuotedPrefix(s)
+		if err != nil {
+			return "", err
+		}
+		text, err := strconv.Unquote(q)
+		if err != nil {
+			return "", err
+		}
+		v.SetString(text)
+		return s[len(q):], nil
+	case reflect.Pointer:
+		p := reflect.New(v.Type().Elem())
+		rest, err := parse(p.Elem(), s)
+		if err != nil {
+			return "", err
+		}
+		v.Set(p)
+		return rest, nil
+	case reflect.Struct:
+		if !strings.HasPrefix(s, "{") {
+			return "", errors.New("not a struct: " + s)
+		}
+		s = s[1:]
+		for i := range v.NumField() {
+			if i > 0 {
+				if !strings.HasPrefix(s, ",") {
+					return "", errors.New("a struct ends early: " + s)
+				}
+				s = s[1:]
+			}
+			// A field need not be exported: it is set where it is.
+			f := v.Field(i)
+			f = reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem()
+			rest, err := parse(f, s)
+			if err != nil {
+				return "", err
+			}
+			s = rest
+		}
+		if !strings.HasPrefix(s, "}") {
+			return "", errors.New("a struct does not end: " + s)
+		}
+		return s[1:], nil
+	}
+	return "", errors.New("a value of kind " + v.Kind().String())
+}
+
+// quote writes a string as a token: no space is left in it.
+func quote(s string) string {
+	return strings.ReplaceAll(strconv.QuoteToASCII(s), " ", "\\x20")
+}
+
+// write writes v as a token, as parse reads one; an error is nil or
+// error(its message).
+func write(v reflect.Value) (string, error) {
+	if v.Type() == errorType {
+		if v.IsNil() {
+			return "nil", nil
+		}
+		return "error(" + quote(v.Interface().(error).Error()) + ")", nil
+	}
+	switch v.Kind() {
+	case reflect.Bool:
+		return strconv.FormatBool(v.Bool()), nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(v.Int(), 10), nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return strconv.FormatUint(v.Uint(), 10), nil
+	case reflect.String:
+		return quote(v.String()), nil
+	case reflect.Pointer:
+		if v.IsNil() {
+			return "", errors.New("a nil pointer")
+		}
+		return write(v.Elem())
+	case reflect.Struct:
+		parts := make([]string, v.NumField())
+		for i := range v.NumField() {
+			f := v.Field(i)
+			if !f.CanInterface() {
+				if !f.CanAddr() {
+					c := reflect.New(v.Type()).Elem()
+					c.Set(v)
+					f = c.Field(i)
+				}
+				f = reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem()
+			}
+			p, err := write(f)
+			if err != nil {
+				return "", err
+			}
+			parts[i] = p
+		}
+		return "{" + strings.Join(parts, ",") + "}", nil
+	}
+	return "", errors.New("a result of kind " + v.Kind().String())
+}
+
 func call(fn reflect.Value, args []string) (line string) {
 	t := fn.Type()
 	if len(args) != t.NumIn() {
@@ -586,23 +738,12 @@ func call(fn reflect.Value, args []string) (line string) {
 	in := make([]reflect.Value, len(args))
 	for i, a := range args {
 		v := reflect.New(t.In(i)).Elem()
-		switch v.Kind() {
-		case reflect.Bool:
-			v.SetBool(a == "true")
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			n, err := strconv.ParseInt(a, 10, 64)
-			if err != nil {
-				return "error " + err.Error()
-			}
-			v.SetInt(n)
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			n, err := strconv.ParseUint(a, 10, 64)
-			if err != nil {
-				return "error " + err.Error()
-			}
-			v.SetUint(n)
-		default:
-			return "error a parameter of kind " + v.Kind().String()
+		rest, err := parse(v, a)
+		if err != nil {
+			return "error " + err.Error()
+		}
+		if rest != "" {
+			return "error more than a value: " + a
 		}
 		in[i] = v
 	}
@@ -624,16 +765,11 @@ func call(fn reflect.Value, args []string) (line string) {
 	}()
 	parts := []string{"ok"}
 	for _, o := range fn.Call(in) {
-		switch o.Kind() {
-		case reflect.Bool:
-			parts = append(parts, strconv.FormatBool(o.Bool()))
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			parts = append(parts, strconv.FormatInt(o.Int(), 10))
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			parts = append(parts, strconv.FormatUint(o.Uint(), 10))
-		default:
-			return "error a result of kind " + o.Kind().String()
+		p, err := write(o)
+		if err != nil {
+			return "error " + err.Error()
 		}
+		parts = append(parts, p)
 	}
 	return strings.Join(parts, " ")
 }

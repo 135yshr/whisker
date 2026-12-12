@@ -7,6 +7,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/types"
 )
 
@@ -42,6 +43,23 @@ type goTrace struct {
 // goCall expands the call e of the Go function m names, which the checker
 // found read completely.
 func (t *translator) goCall(e *ast.CallExpr, m *ast.MemberExpr, member types.GoMember, shown ast.Expr, env scope) (val, error) {
+	return t.goInvoke(e, nil, member, shown, env)
+}
+
+// goMethodCall expands the call e of a method of a Go value of the user's
+// module, which the checker found read completely: the receiver is the
+// method's first parameter.
+func (t *translator) goMethodCall(e *ast.CallExpr, m *ast.MemberExpr, member types.GoMember, shown ast.Expr, env scope) (val, error) {
+	recv, err := t.expr(m.Object, env, nil)
+	if err != nil {
+		return val{}, err
+	}
+	return t.goInvoke(e, &recv, member, shown, env)
+}
+
+// goInvoke expands the call e of the Go function or method member names, its
+// receiver recv when it is a method.
+func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember, shown ast.Expr, env scope) (val, error) {
 	written := ast.ExprString(e.Fn)
 	src, ok := t.info.GoPackages.(GoSource)
 	if !ok || member.Func == nil {
@@ -52,7 +70,18 @@ func (t *translator) goCall(e *ast.CallExpr, m *ast.MemberExpr, member types.GoM
 		return val{}, unsup("a call of %s is not supported: %s", written, rej.Error())
 	}
 	sig := member.Func
-	if len(e.Args) != len(f.Params) || len(sig.Params) != len(f.Params) || len(sig.Results) != len(f.Results) {
+	first := 0
+	if recv != nil {
+		first = 1
+	}
+	results := f.Results
+	if sig.Fails {
+		if len(results) == 0 || results[len(results)-1].Type.Kind != goreader.Error {
+			return val{}, unsup("a call of %s is not supported: its last result is not an error the reader reads", written)
+		}
+		results = results[:len(results)-1]
+	}
+	if len(e.Args)+first != len(f.Params) || len(sig.Params)+first != len(f.Params) || len(sig.Results) != len(results) {
 		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
 	}
 	// A run evaluates every argument before the bridge narrows any to its Go
@@ -70,29 +99,38 @@ func (t *translator) goCall(e *ast.CallExpr, m *ast.MemberExpr, member types.GoM
 		}
 		evaluated[i] = v
 	}
-	args := make([]val, len(e.Args))
+	args := make([]val, len(f.Params))
+	if recv != nil {
+		if want := t.goSort(f.Params[0].Type); !recv.sort.equal(want) {
+			return val{}, unsup("the receiver of %s is not of the type %s", written, f.Params[0].Type)
+		}
+		args[0] = *recv
+	}
 	for i, a := range e.Args {
-		gv, err := t.toGo(evaluated[i], f.Params[i], f, a)
+		gv, err := t.toGo(evaluated[i], f.Params[i+first], f, a)
 		if err != nil {
 			return val{}, err
 		}
-		args[i] = gv
+		args[i+first] = gv
 	}
 	t.readsGo(f)
-	results, err := t.inlineGo(f, args)
+	got, err := t.inlineGo(f, args)
 	if err != nil {
 		return val{}, err
 	}
 	out := make([]val, len(results))
-	for i, r := range results {
+	for i := range results {
 		ws, why := t.sortOf(types.Peel(sig.Results[i]))
 		if why != "" {
 			return val{}, unsup("the result of %s: %s", written, why)
 		}
-		out[i], err = fromGo(r, ws, written)
+		out[i], err = fromGo(got[i], ws, written)
 		if err != nil {
 			return val{}, err
 		}
+	}
+	if sig.Fails {
+		return t.goResult(e, f, out, got[len(got)-1], written)
 	}
 	if len(out) == 1 {
 		return out[0], nil
@@ -104,6 +142,31 @@ func (t *translator) goCall(e *ast.CallExpr, m *ast.MemberExpr, member types.GoM
 	return tuple, nil
 }
 
+// goResult is what the bridge makes of a call whose last result is an error:
+// Ok of the value where the error is nil, and Err of its message where it is
+// not, which is the message of the sentinel it is.
+func (t *translator) goResult(e *ast.CallExpr, f *goreader.Func, out []val, err val, written string) (val, error) {
+	rs, why := t.sortOf(t.info.ExprTypes[e])
+	if why != "" {
+		return val{}, unsup("the result of %s: %s", written, why)
+	}
+	if rs.data == nil {
+		return val{}, unsup("the result of %s is not read as a Result", written)
+	}
+	okV, hasOk := rs.data.variant(prelude.Ok)
+	errV, hasErr := rs.data.variant(prelude.Err)
+	if !hasOk || !hasErr || len(okV.fields) != 1 || len(errV.fields) != 1 || !errV.fields[0].sort.isStr {
+		return val{}, unsup("the result of %s is not read as a Result of a value and a String", written)
+	}
+	if len(out) != 1 || !out[0].sort.equal(okV.fields[0].sort) {
+		return val{}, unsup("the result of %s: only a call that gives one value and an error is supported", written)
+	}
+	t.usesStrings = true
+	term := fmt.Sprintf("(ite (= %s %s) %s %s)", err.term, bvLit(0, errorSort),
+		okV.build([]string{out[0].term}), errV.build([]string{goMessage(err, sentinelsOf(f))}))
+	return val{term: term, sort: rs}, nil
+}
+
 // readsGo notes that the proof reads f and what it calls.
 func (t *translator) readsGo(f *goreader.Func) {
 	for _, g := range append([]*goreader.Func{f}, f.Reached()...) {
@@ -113,14 +176,6 @@ func (t *translator) readsGo(f *goreader.Func) {
 			t.goFuncs = append(t.goFuncs, g)
 		}
 	}
-}
-
-// goSort is the sort of a Go value of type ty.
-func goSort(ty goreader.Type) sort {
-	if ty.Kind == goreader.Bool {
-		return boolSort
-	}
-	return sort{bits: ty.Bits, signed: ty.Signed}
 }
 
 // extend widens or narrows the bit vector term of sort from to width bits: a
@@ -138,13 +193,14 @@ func extend(term string, from sort, bits int) string {
 	return term
 }
 
-// toGo hands the Whisker value v to the Go parameter p of f. A bool is a bool;
-// an integer is the same number in p's type, and an obligation that it fits,
-// as the bridge stops a program whose number does not.
+// toGo hands the Whisker value v to the Go parameter p of f. A bool is a bool,
+// and a string a string; an integer is the same number in p's type, and an
+// obligation that it fits, as the bridge stops a program whose number does
+// not.
 func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Expr) (val, error) {
-	gs := goSort(p.Type)
-	if gs.isBool || v.sort.isBool {
-		if gs.isBool != v.sort.isBool {
+	gs := t.goSort(p.Type)
+	if gs.isBool || v.sort.isBool || gs.isStr || v.sort.isStr || gs.data != nil || v.sort.data != nil {
+		if !gs.equal(v.sort) {
 			return val{}, unsup("parameter %s of %s is a %s, and the argument %s is not", p.Name, f.Qualified, p.Type, ast.ExprString(arg))
 		}
 		return v, nil
@@ -173,15 +229,15 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 
 // fromGo reads a Go result r back as the Whisker value of sort ws the bridge
 // makes of it: a Go integer becomes the same number as an Int or a UInt, which
-// it always fits.
+// it always fits; a bool, a string and a struct are what they are.
 func fromGo(r val, ws sort, written string) (val, error) {
-	if r.sort.isBool || ws.isBool {
-		if r.sort.isBool != ws.isBool {
+	if r.sort.isBool || ws.isBool || r.sort.isStr || ws.isStr || r.sort.data != nil || ws.data != nil {
+		if !r.sort.equal(ws) {
 			return val{}, unsup("the result of %s is not of the type it is read as", written)
 		}
 		return r, nil
 	}
-	if !ws.isInt() {
+	if !ws.isInt() || !r.sort.isInt() {
 		return val{}, unsup("the result of %s is not of the type it is read as", written)
 	}
 	return val{term: extend(r.term, r.sort, ws.bits), sort: ws}, nil
@@ -259,19 +315,11 @@ func (t *translator) inlineGo(f *goreader.Func, args []val) ([]val, error) {
 		// path a run reaches.
 		out := make([]val, len(f.Results))
 		for i, r := range f.Results {
-			out[i] = goZero(r.Type)
+			out[i] = t.goZero(r.Type)
 		}
 		return out, nil
 	}
 	return flow.results, nil
-}
-
-func goZero(ty goreader.Type) val {
-	if ty.Kind == goreader.Bool {
-		return val{term: "false", sort: boolSort}
-	}
-	s := goSort(ty)
-	return val{term: bvLit(0, s), sort: s}
 }
 
 func or(a, b string) string {
@@ -390,6 +438,16 @@ func (t *translator) goBlock(fr *goFrame, stmts []goreader.Stmt, env map[string]
 			if done == "true" {
 				return goFlow{done: "true", results: results}, nil
 			}
+		case *goreader.For:
+			ldone, lres, err := t.goFor(fr, s, cur)
+			if err != nil {
+				return goFlow{}, err
+			}
+			results = mergeResults(done, results, lres)
+			done = or(done, ldone)
+			if !isAtom(done) {
+				done = t.define("go_done", val{term: done, sort: boolSort}).term
+			}
 		default:
 			return goFlow{}, unsup("a Go statement of %s is not translated", fr.f.Qualified)
 		}
@@ -442,7 +500,9 @@ func (t *translator) mergeEnv(fr *goFrame, c string, a, b map[string]val) map[st
 // traceReturn notes, in the function being proved, a return met on the path:
 // a counterexample says which ones it went through.
 func (t *translator) traceReturn(f *goreader.Func, at goreader.Pos) {
-	if t.inContract || t.lamDepth > 0 {
+	if t.inContract || t.lamDepth > 0 || len(t.goLoopVars) > 0 {
+		// A return in a loop is said of the loop (see goFor): here it is
+		// one at an index of its own.
 		return
 	}
 	sym := t.define("go_ret", val{term: t.pc, sort: boolSort}).term
@@ -505,7 +565,7 @@ func (t *translator) goCallExpr(fr *goFrame, c *goreader.Call, env map[string]va
 		if err != nil {
 			return nil, err
 		}
-		if want := goSort(c.Func.Params[i].Type); !v.sort.equal(want) {
+		if want := t.goSort(c.Func.Params[i].Type); !v.sort.equal(want) {
 			return nil, unsup("%s: an argument of %s in %s is not of its parameter's type", c.At, c.Func.Qualified, fr.f.Qualified)
 		}
 		args[i] = v
@@ -519,13 +579,16 @@ func (t *translator) goCallExpr(fr *goFrame, c *goreader.Call, env map[string]va
 func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (val, error) {
 	switch e := e.(type) {
 	case *goreader.Lit:
-		if e.T.Kind == goreader.Bool {
+		switch e.T.Kind {
+		case goreader.Bool:
 			if e.Bool {
 				return val{term: "true", sort: boolSort}, nil
 			}
 			return val{term: "false", sort: boolSort}, nil
+		case goreader.String:
+			return val{term: stringLit(e.Str), sort: t.goSort(e.T)}, nil
 		}
-		s := goSort(e.T)
+		s := t.goSort(e.T)
 		return val{term: goLit(e.Int, s.bits), sort: s}, nil
 	case *goreader.Var:
 		v, ok := env[e.Name]
@@ -554,10 +617,12 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		if err != nil {
 			return val{}, err
 		}
-		to := goSort(e.T)
-		if to.isBool || x.sort.isBool {
-			if to.isBool != x.sort.isBool {
-				return val{}, unsup("%s: a Go conversion between a bool and a number", e.At)
+		to := t.goSort(e.T)
+		if to.isBool || x.sort.isBool || to.isStr || x.sort.isStr || to.data != nil || x.sort.data != nil || e.T.Kind == goreader.Error {
+			// A pointer to a struct is read as the struct, and a named
+			// string type as a string: such a conversion changes nothing.
+			if !to.equal(x.sort) {
+				return val{}, unsup("%s: a Go conversion from %s to %s is not translated", e.At, e.X.Type(), e.T)
 			}
 			return x, nil
 		}
@@ -568,8 +633,127 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return val{}, err
 		}
 		return rs[0], nil
+	case *goreader.Len:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		n := t.stringLength(x)
+		to := t.goSort(e.T)
+		return val{term: extend(n.term, n.sort, to.bits), sort: to}, nil
+	case *goreader.Index:
+		return t.goIndex(fr, e, env)
+	case *goreader.Slice:
+		return t.goSlice(fr, e, env)
+	case *goreader.Composite:
+		s := t.goSort(e.T)
+		fields := make([]string, len(e.Fields))
+		for i, fe := range e.Fields {
+			v, err := t.goExpr(fr, fe, env)
+			if err != nil {
+				return val{}, err
+			}
+			fields[i] = v.term
+		}
+		return val{term: s.data.variants[0].build(fields), sort: s}, nil
+	case *goreader.Select:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		if x.sort.data == nil || e.Field >= len(x.sort.data.variants[0].fields) {
+			return val{}, unsup("%s: a field of something that is not a struct in %s", e.At, fr.f.Qualified)
+		}
+		f := x.sort.data.variants[0].fields[e.Field]
+		return val{term: fmt.Sprintf("(%s %s)", f.sel, x.term), sort: f.sort}, nil
 	}
 	return val{}, unsup("a Go expression of %s is not translated", fr.f.Qualified)
+}
+
+// index65 widens an index of a string, an integer of any Go type, to 65 bits,
+// signed, where every index and every length compares as the number it is.
+func index65(v val) string {
+	return extend(v.term, v.sort, 65)
+}
+
+// goIndex translates s[i] of a string: the byte at i, which has to be in
+// range, as Go panics otherwise.
+func (t *translator) goIndex(fr *goFrame, e *goreader.Index, env map[string]val) (val, error) {
+	x, err := t.goExpr(fr, e.X, env)
+	if err != nil {
+		return val{}, err
+	}
+	i, err := t.goExpr(fr, e.I, env)
+	if err != nil {
+		return val{}, err
+	}
+	if !x.sort.isStr || !i.sort.isInt() {
+		return val{}, unsup("%s: an index of something that is not a string in %s", e.At, fr.f.Qualified)
+	}
+	n := t.stringLength(x)
+	at := i.term
+	bad := fmt.Sprintf("(or (bvslt %s (_ bv0 64)) (bvsge %s %s))", at, at, n.term)
+	if i.sort.bits != 64 || !i.sort.signed {
+		w := index65(i)
+		at = extend(w, sort{bits: 65, signed: true}, 64)
+		bad = fmt.Sprintf("(or (bvslt %s (_ bv0 65)) (bvsge %s %s))", w, w, extend(n.term, n.sort, 65))
+	}
+	t.goObligation("index", fmt.Sprintf("the index at %s is in range (in %s)", e.At, fr.f.Qualified), bad)
+	return val{term: t.byteAt(x.term, at), sort: t.goSort(e.T)}, nil
+}
+
+// goSlice translates s[lo:hi] of a string: the bytes from lo up to hi, where
+// 0 <= lo <= hi <= len(s), as Go panics otherwise.
+func (t *translator) goSlice(fr *goFrame, e *goreader.Slice, env map[string]val) (val, error) {
+	x, err := t.goExpr(fr, e.X, env)
+	if err != nil {
+		return val{}, err
+	}
+	if !x.sort.isStr {
+		return val{}, unsup("%s: a slice of something that is not a string in %s", e.At, fr.f.Qualified)
+	}
+	n := t.stringLength(x)
+	// The bounds compare as bit vectors of 65 bits, where every index and
+	// length is the number it is; they cut the string as numbers, which they
+	// are where the obligation holds: the length itself, a constant, or the
+	// bit vector read as a number.
+	lo, hi := "(_ bv0 65)", extend(n.term, n.sort, 65)
+	loNat, hiNat := "0", fmt.Sprintf("(str.len %s)", x.term)
+	if e.Lo != nil {
+		v, err := t.goExpr(fr, e.Lo, env)
+		if err != nil {
+			return val{}, err
+		}
+		lo, loNat = index65(v), natOf(v)
+	}
+	if e.Hi != nil {
+		v, err := t.goExpr(fr, e.Hi, env)
+		if err != nil {
+			return val{}, err
+		}
+		hi, hiNat = index65(v), natOf(v)
+	}
+	if e.Lo != nil || e.Hi != nil {
+		bad := fmt.Sprintf("(not (and (bvsle (_ bv0 65) %s) (bvsle %s %s) (bvsle %s %s)))", lo, lo, hi, hi, extend(n.term, n.sort, 65))
+		t.goObligation("slice", fmt.Sprintf("the bounds of the slice at %s are in range (in %s)", e.At, fr.f.Qualified), bad)
+	}
+	length := fmt.Sprintf("(- %s %s)", hiNat, loNat)
+	if loNat == "0" {
+		length = hiNat
+	}
+	term := fmt.Sprintf("(str.substr %s %s %s)", x.term, loNat, length)
+	return val{term: term, sort: stringSort}, nil
+}
+
+// natOf is an integer that is not negative as a number of the solver's: a
+// constant as it is written, anything else read from its bits.
+func natOf(v val) string {
+	if rest, ok := strings.CutPrefix(v.term, "(_ bv"); ok {
+		if digits, _, ok := strings.Cut(rest, " "); ok {
+			return digits
+		}
+	}
+	return fmt.Sprintf("(bv2nat %s)", extend(v.term, v.sort, 64))
 }
 
 // goLit is the integer n as a bit vector of the width, wrapped into it as the
@@ -623,6 +807,24 @@ func (t *translator) goBinary(fr *goFrame, e *goreader.Binary, env map[string]va
 	}
 	if x.sort.isBool {
 		return val{}, unsup("%s: the Go operator %s on bools is not translated", e.At, e.Op)
+	}
+	if x.sort.isStr {
+		// Go orders strings byte by byte, as the solver orders its strings
+		// of 8-bit characters.
+		switch e.Op {
+		case "<":
+			return val{term: fmt.Sprintf("(str.< %s %s)", x.term, y.term), sort: boolSort}, nil
+		case "<=":
+			return val{term: fmt.Sprintf("(str.<= %s %s)", x.term, y.term), sort: boolSort}, nil
+		case ">":
+			return val{term: fmt.Sprintf("(str.< %s %s)", y.term, x.term), sort: boolSort}, nil
+		case ">=":
+			return val{term: fmt.Sprintf("(str.<= %s %s)", y.term, x.term), sort: boolSort}, nil
+		}
+		return val{}, unsup("%s: the Go operator %s on strings is not translated", e.At, e.Op)
+	}
+	if x.sort.data != nil || e.X.Type().Kind == goreader.Error {
+		return val{}, unsup("%s: the Go operator %s is not translated on %s", e.At, e.Op, e.X.Type())
 	}
 	s := x.sort
 	pick := func(signed, unsigned string) string {

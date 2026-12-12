@@ -370,7 +370,7 @@ func bytesAgree(values sexp, n int) bool {
 	}
 	pairs := values.list
 	for i := 0; i < len(pairs); i += 2 {
-		if len(pairs[i].list) != 2 || len(pairs[i+1].list) != 2 || !bytesMatch(pairs[i].list[1], pairs[i+1].list[1]) {
+		if len(pairs[i].list) != 2 || len(pairs[i+1].list) != 2 || !bytesMatch(pairs[i].list[1], expandLets(pairs[i+1].list[1])) {
 			return false
 		}
 	}

@@ -1,0 +1,228 @@
+package verify
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/types"
+)
+
+// A Go string is a String of the solver's, as a Whisker one is: a sequence of
+// bytes (see strings.go), so a string handed from one to the other is the same
+// term. Its byte at an index is byte_at, a function the solver knows nothing
+// of but what is stated of it: for the first bytesUnrolled indexes, that it is
+// the character there (as toBytes says of its list), and, for each filter of
+// the bytes of a string that keeps none, that no byte at an index in range
+// passes (see byteFilterLemma). A fact about every index would tie each byte
+// to str.at, a quantifier over the string's characters that the solver does
+// not finish with.
+//
+// A struct of the module is a datatype of the solver's, one constructor of a
+// selector per field, the same for a pointer to it: a pointer is only read. A
+// Go error is nil or one of the module's sentinel errors (see goreader), a
+// number: 0 for nil, and the sentinel's ID otherwise.
+
+// errorSort is the sort of a Go error.
+var errorSort = sort{bits: 32}
+
+// GoTypeSource is what the Go packages may also offer verify: a type of the
+// user's module as the reader reads a value of it, and the module's sentinel
+// errors.
+type GoTypeSource interface {
+	ReadGoType(path, name string) (goreader.Type, *goreader.Rejection)
+	Sentinel(path, name string) (*goreader.Sentinel, *goreader.Rejection)
+}
+
+// goSort is the sort of a Go value of type ty.
+func (t *translator) goSort(ty goreader.Type) sort {
+	switch ty.Kind {
+	case goreader.Bool:
+		return boolSort
+	case goreader.String:
+		t.usesStrings = true
+		return stringSort
+	case goreader.Error:
+		return errorSort
+	case goreader.Struct:
+		if t.sorts == nil {
+			t.sorts = newSortReader(nil)
+		}
+		s := t.sorts.goData(ty)
+		t.need(s)
+		return s
+	}
+	return sort{bits: ty.Bits, signed: ty.Signed}
+}
+
+// goData is the datatype of a struct of the module, built once for its Key.
+func (r *sortReader) goData(ty goreader.Type) sort {
+	same := "go:" + ty.Key
+	if s, ok := r.built[same]; ok {
+		return s
+	}
+	r.goStructs++
+	show := strings.TrimPrefix(ty.Go, "*")
+	name := fmt.Sprintf("Go%d_%s", r.goStructs, symbolPart(show))
+	d := &dataSort{name: name, same: same, base: name, show: show, isStruct: true}
+	v := variantSort{name: show, show: show, ctor: name}
+	for _, f := range ty.Fields {
+		fs := sort{bits: f.Type.Bits, signed: f.Type.Signed}
+		switch f.Type.Kind {
+		case goreader.Bool:
+			fs = boolSort
+		case goreader.String:
+			fs = stringSort
+		case goreader.Struct:
+			fs = r.goData(f.Type)
+		}
+		v.fields = append(v.fields, fieldSort{name: f.Name, sel: name + "." + f.Name, sort: fs})
+	}
+	d.variants = []variantSort{v}
+	r.built[same] = sort{data: d}
+	return r.built[same]
+}
+
+// symbolPart keeps the letters and digits of s, for a part of a symbol.
+func symbolPart(s string) string {
+	var b strings.Builder
+	for _, c := range s {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+// goType is the sort of a value of the Go type g, a struct of the user's
+// module that the reader reads; why says why it is not one.
+func (r *sortReader) goType(g types.GoType) (sort, string) {
+	var src GoTypeSource
+	if r.info != nil {
+		src, _ = r.info.GoPackages.(GoTypeSource)
+	}
+	if src == nil || g.Pointee != nil || g.Pkg == "" {
+		return sort{}, fmt.Sprintf("the Go type %s is not supported", g)
+	}
+	ty, rej := src.ReadGoType(g.Pkg, g.Name)
+	if rej != nil {
+		return sort{}, fmt.Sprintf("the Go type %s is not supported: %s", g, rej.Error())
+	}
+	if ty.Kind != goreader.Struct {
+		return sort{}, fmt.Sprintf("the Go type %s is not supported: only a struct of the module is", g)
+	}
+	return r.goData(ty), ""
+}
+
+// goZero is the zero value of a Go type.
+func (t *translator) goZero(ty goreader.Type) val {
+	s := t.goSort(ty)
+	switch ty.Kind {
+	case goreader.Bool:
+		return val{term: "false", sort: s}
+	case goreader.String:
+		return val{term: `""`, sort: s}
+	case goreader.Struct:
+		fields := make([]string, len(ty.Fields))
+		for i, f := range ty.Fields {
+			fields[i] = t.goZero(f.Type).term
+		}
+		return val{term: s.data.variants[0].build(fields), sort: s}
+	}
+	return val{term: bvLit(0, s), sort: s}
+}
+
+// sentinel translates a member that names a sentinel error of the module: the
+// String of its message. Two of one package with the same message cannot be
+// told apart as Strings, so either is refused.
+func (t *translator) sentinel(e *ast.MemberExpr, m types.GoMember) (val, error) {
+	written := ast.ExprString(e)
+	src, ok := t.info.GoPackages.(GoTypeSource)
+	if !ok {
+		return val{}, unsup("%s is not supported: the Go packages it was checked with are not at hand", written)
+	}
+	s, rej := src.Sentinel(m.Path, m.Name)
+	if rej != nil {
+		return val{}, unsup("%s is not supported: %s", written, rej.Error())
+	}
+	if s.Twin != nil {
+		return val{}, unsup("%s is not supported: %s and %s (%s) have the same message %q, so as Strings they cannot be told apart",
+			written, s.Qualified, s.Twin.Qualified, s.Twin.At, s.Message)
+	}
+	t.usesStrings = true
+	return val{term: stringLit(s.Message), sort: stringSort}, nil
+}
+
+// goMessage is the message of the Go error err: the one of the sentinel it
+// is, of those named, and "" for nil.
+func goMessage(err val, named []*goreader.Sentinel) string {
+	term := `""`
+	for i := len(named) - 1; i >= 0; i-- {
+		s := named[i]
+		term = fmt.Sprintf("(ite (= %s %s) %s %s)", err.term, bvLit(int64(s.ID), errorSort), stringLit(s.Message), term)
+	}
+	return term
+}
+
+// sentinelsOf are the sentinels f and what it calls name, each once.
+func sentinelsOf(f *goreader.Func) []*goreader.Sentinel {
+	var out []*goreader.Sentinel
+	seen := map[*goreader.Sentinel]bool{}
+	for _, g := range append([]*goreader.Func{f}, f.Reached()...) {
+		for _, s := range g.Sentinels {
+			if !seen[s] {
+				seen[s] = true
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+// byteAt is the byte at index i, a 64-bit integer, of the string x.
+func (t *translator) byteAt(x, i string) string {
+	if !t.declared["byte_at"] {
+		t.declared["byte_at"] = true
+		t.funs = append(t.funs, "(declare-fun byte_at (String (_ BitVec 64)) (_ BitVec 8))")
+	}
+	t.tieBytes(x)
+	return fmt.Sprintf("(byte_at %s %s)", x, i)
+}
+
+// tieBytes says what the first bytes of the string x are, once for each x
+// that is the same in every iteration of a loop: x is not a loop's index.
+func (t *translator) tieBytes(x string) {
+	key := "byte_at " + x
+	if t.declared[key] {
+		return
+	}
+	for _, v := range t.goLoopVars {
+		if strings.Contains(x, v) {
+			return
+		}
+	}
+	t.declared[key] = true
+	t.byteRoots = append(t.byteRoots, x)
+	for j := 0; j < bytesUnrolled; j++ {
+		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> (> (str.len %s) %d) (= (byte_at %s (_ bv%d 64)) ((_ int2bv 8) (str.to_code (str.at %s %d)))))", x, j, x, j, x, j))
+	}
+}
+
+// byteFilterLemma says of a filter of the bytes of the string x, res, by step,
+// that it keeps none exactly when no byte of x at an index in range passes.
+// It is what ties a filter of toBytes to what Go reads of the string with
+// s[i] (byte_at), and is stated only when the script reads a byte that way.
+func byteFilterLemma(x, step, res, empty, length string) string {
+	return fmt.Sprintf("(= (= %s %s) (forall ((k (_ BitVec 64))) (=> (and (bvsge k (_ bv0 64)) (bvslt k %s)) (not (%s ((_ zero_extend 56) (byte_at %s k)))))))",
+		res, empty, length, step, x)
+}
+
+// goSentinel is the sentinel error the member e names, if it names one.
+func (t *translator) goSentinel(e *ast.MemberExpr) (types.GoMember, bool) {
+	if t.info == nil {
+		return types.GoMember{}, false
+	}
+	m, ok := t.info.GoSentinels[e]
+	return m, ok
+}

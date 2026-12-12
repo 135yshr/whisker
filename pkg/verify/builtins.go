@@ -240,6 +240,10 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 			t.assumptions = append(t.assumptions, fmt.Sprintf(
 				"(=> (forall ((b (_ BitVec 64))) (=> (and (bvsge b %s) (bvsle b %s)) (not (%s b)))) (= %s %s))",
 				bvLit(0, n), bvLit(255, n), step, res.term, nilOf(xs.sort)))
+			// And what Go reads of the string, a byte at an index, is tied to
+			// the same filter, should the script read one (see gotypes.go).
+			x := strings.TrimSuffix(strings.TrimPrefix(xs.term, "(bytes_of "), ")")
+			t.byteFilters = append(t.byteFilters, byteFilterLemma(x, step, res.term, nilOf(xs.sort), t.stringLength(val{term: x, sort: stringSort}).term))
 		}
 		return res, nil
 	}

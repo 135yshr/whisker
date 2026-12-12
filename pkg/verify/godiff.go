@@ -155,14 +155,6 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 	}, nil
 }
 
-// genFor is the generator of the values of a Go parameter's type.
-func genFor(ty goreader.Type) rttesting.Gen {
-	if ty.Kind == goreader.Bool {
-		return rttesting.BoolGen()
-	}
-	return rttesting.WidthGen(ty.Bits, ty.Signed)
-}
-
 // agree says whether a run and the model came to the same thing: the same
 // results, or a panic of the same kind.
 func agree(g, w GoOutcome) bool {
@@ -188,7 +180,7 @@ func goArgs(f *goreader.Func, args []rt.Value) string {
 		if name == "_" {
 			name = fmt.Sprintf("parameter %d", i+1)
 		}
-		parts[i] = name + " = " + a.String()
+		parts[i] = name + " = " + argToken(f, i, a)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -218,15 +210,23 @@ type goModelOf struct {
 	params  []val
 	results []val
 	fails   []goFail
+	// bytes is set when the model reads a byte of a string (byte_at), which
+	// an input then says of each of its strings.
+	bytes bool
+	// loops are the loops of the model (see goFor).
+	loops []goLoop
 }
 
 // goFail is an obligation of a Go function: a run that breaks it panics.
 type goFail struct {
 	kind, desc, sym string
+	// inLoop is set for an obligation in a loop, which a run breaks when it
+	// does at some index: it is asked of the solver on its own.
+	inLoop bool
 }
 
 // goPanicKind is the panic each kind of obligation stands for.
-var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic"}
+var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime"}
 
 // modelGo translates f on its own: what verify expands a call of f to, for
 // parameters that may be anything.
@@ -241,7 +241,7 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 	}
 	m := &goModelOf{f: f}
 	for i, p := range f.Params {
-		m.params = append(m.params, t.declare(fmt.Sprintf("arg%d", i+1), goSort(p.Type)))
+		m.params = append(m.params, t.declare(fmt.Sprintf("arg%d", i+1), t.goSort(p.Type)))
 	}
 	results, err := t.inlineGo(f, m.params)
 	if err != nil {
@@ -259,16 +259,35 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 			return nil, fmt.Errorf("error: %s has an obligation of kind %s, which a run of it alone does not meet", f.Qualified, p.kind)
 		}
 		sym := t.define("fails", val{term: p.goal, sort: boolSort}).term
-		m.fails = append(m.fails, goFail{kind: kind, desc: p.desc, sym: sym})
+		inLoop := false
+		for _, l := range t.goLoops {
+			inLoop = inLoop || strings.Contains(p.goal, l.at)
+		}
+		m.fails = append(m.fails, goFail{kind: kind, desc: p.desc, sym: sym, inLoop: inLoop})
 	}
+	m.bytes = t.declared["byte_at"]
+	m.loops = t.goLoops
 	m.head = t.head(f.Qualified, "its model", nil, nil)
 	return m, nil
 }
 
 // eval evaluates the model at each input with z3, in one script.
+//
+// An input fixes every parameter, so each check is a matter of evaluating
+// terms. What a loop is, is said with quantifiers over its index (see goFor),
+// so each input also has them instantiated at every index up to the longest
+// string it holds, which they then need not be to be evaluated; and an
+// obligation in a loop is broken when it is at some index, which is asked on
+// its own. The str.at ties of the first bytes of a string say nothing that the
+// bytes of an input, stated one by one, do not.
 func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	var asked []string
+	var inLoop []string
 	for _, fl := range m.fails {
+		if fl.inLoop {
+			inLoop = append(inLoop, fl.sym)
+			continue
+		}
 		asked = append(asked, fl.sym)
 	}
 	for _, r := range m.results {
@@ -278,17 +297,41 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 		asked = []string{"true"}
 	}
 	var b strings.Builder
-	b.WriteString(m.head)
+	head := m.head
+	if m.bytes {
+		var kept []string
+		for line := range strings.SplitSeq(head, "\n") {
+			if !strings.Contains(line, "(str.at ") {
+				kept = append(kept, line)
+			}
+		}
+		head = strings.Join(kept, "\n")
+	}
+	b.WriteString(head)
 	for _, c := range cases {
 		b.WriteString("(push 1)\n")
+		longest := 0
 		for i, p := range m.params {
-			fmt.Fprintf(&b, "(assert (= %s %s))\n", p.term, smtValue(c[i], p.sort))
+			fmt.Fprintf(&b, "(assert (= %s %s))\n", p.term, smtGoValue(c[i], m.f.Params[i].Type, p.sort))
+			if m.bytes && m.f.Params[i].Type.Kind == goreader.String {
+				b.WriteString(groundBytes(p.term, c[i]))
+			}
+			if s, ok := c[i].(*rt.String); ok {
+				longest = max(longest, len(s.Val))
+			}
 		}
-		fmt.Fprintf(&b, "(check-sat)\n(get-value (%s))\n(pop 1)\n", strings.Join(asked, " "))
+		for _, l := range m.loops {
+			for k := 0; k <= longest; k++ {
+				b.WriteString(l.instance(k))
+			}
+		}
+		fmt.Fprintf(&b, "(check-sat)\n(get-value (%s))\n", strings.Join(asked, " "))
+		for _, sym := range inLoop {
+			fmt.Fprintf(&b, "(check-sat-assuming (%s))\n", sym)
+		}
+		b.WriteString("(pop 1)\n")
 	}
-	// Every input fixes every parameter, so each check is a matter of
-	// evaluating terms; the bound is only for a solver that does not answer.
-	timeout := DefaultTimeout + time.Duration(len(cases))*100*time.Millisecond
+	timeout := DefaultTimeout + time.Duration(len(cases))*200*time.Millisecond
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, z3, "-in")
@@ -298,7 +341,7 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	runErr := cmd.Run()
 	answers := readSexps(out.String())
 	outcomes := make([]GoOutcome, 0, len(cases))
-	for i := 0; i+1 < len(answers) && len(outcomes) < len(cases); i += 2 {
+	for i := 0; i+1 < len(answers) && len(outcomes) < len(cases); i += 2 + len(inLoop) {
 		if !answers[i].isAtom() || answers[i].atom != "sat" {
 			break
 		}
@@ -308,34 +351,57 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 				values[pair.list[0].atom] = pair.list[1]
 			}
 		}
-		outcomes = append(outcomes, m.outcome(values))
+		broken := map[string]bool{}
+		decided := true
+		for j, sym := range inLoop {
+			if i+2+j >= len(answers) {
+				decided = false
+				break
+			}
+			switch a := answers[i+2+j]; {
+			case a.isAtom() && a.atom == "sat":
+				broken[sym] = true
+			case a.isAtom() && a.atom == "unsat":
+			default:
+				decided = false
+			}
+		}
+		if !decided {
+			break
+		}
+		outcomes = append(outcomes, m.outcome(values, broken))
 	}
 	if len(outcomes) != len(cases) {
 		if runErr == nil {
 			runErr = fmt.Errorf("it answered %d of %d inputs", len(outcomes), len(cases))
 		}
-		return nil, fmt.Errorf("error: z3 could not evaluate the model of %s: %v\n%s", m.f.Qualified, runErr, strings.TrimSpace(out.String()))
+		return nil, fmt.Errorf("error: z3 could not evaluate the model of %s: %v\n%s", m.f.Qualified, runErr, firstLines(strings.TrimSpace(out.String()), 5))
 	}
 	return outcomes, nil
+}
+
+// firstLines is the first n lines of s.
+func firstLines(s string, n int) string {
+	lines := strings.SplitN(s, "\n", n+1)
+	if len(lines) > n {
+		lines = lines[:n]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // outcome reads what the model does on one input from the values z3 gave its
 // symbols: the first obligation broken is the panic a run stops with;
 // otherwise it returns its results.
-func (m *goModelOf) outcome(values map[string]sexp) GoOutcome {
+func (m *goModelOf) outcome(values map[string]sexp, broken map[string]bool) GoOutcome {
 	for _, fl := range m.fails {
-		if v, ok := values[fl.sym]; ok && v.isAtom() && v.atom == "true" {
+		if v, ok := values[fl.sym]; broken[fl.sym] || ok && v.isAtom() && v.atom == "true" {
 			return GoOutcome{Panic: fl.kind, Message: "it breaks: " + fl.desc}
 		}
 	}
 	var o GoOutcome
-	for _, r := range m.results {
-		v := values[r.term]
-		if r.sort.isBool {
-			o.Results = append(o.Results, v.atom)
-			continue
-		}
-		o.Results = append(o.Results, number(v.atom, Param{Bits: r.sort.bits, Signed: r.sort.signed}).String())
+	named := sentinelsOf(m.f)
+	for i, r := range m.results {
+		o.Results = append(o.Results, modelToken(values[r.term], m.f.Results[i].Type, r.sort, named))
 	}
 	return o
 }

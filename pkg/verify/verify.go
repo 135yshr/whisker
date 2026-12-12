@@ -354,6 +354,8 @@ func sortPath(info *checker.TypeInfo, t types.Type, path []string) (s sort, reas
 type sortReader struct {
 	info  *checker.TypeInfo
 	built map[string]sort
+	// goStructs counts the datatypes of Go structs built, to name each.
+	goStructs int
 }
 
 func newSortReader(info *checker.TypeInfo) *sortReader {
@@ -404,6 +406,11 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 		return sort{elems: elems}, ""
 	case types.StructType, types.SumType:
 		return r.data(t, path)
+	case types.GoType:
+		if t.Repr == nil {
+			return r.goType(t)
+		}
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, runes, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are)", spellType(t))
 	case types.MapType:
 		return r.dict(t, path)
 	default:
@@ -504,6 +511,8 @@ func assumed(reqs []string, n int) []string {
 
 type translator struct {
 	prog map[string]*ast.FuncStmt
+	// program is the program prog is the functions of.
+	program *ast.Program
 	// consts are the program's top-level bindings, by name; a name bound twice
 	// is not a constant. constVals holds the ones read so far (a read that
 	// failed is kept as the nil it was), and reading marks the ones being read.
@@ -601,6 +610,20 @@ type translator struct {
 	goTraces []goTrace
 	// goExpanded counts the Go calls expanded, which maxGoExpanded caps.
 	goExpanded int
+	// goLoopVars are the symbols of the indexes of the Go loops open (see
+	// goloop.go). byteRoots are the strings Go reads a byte of, whose first
+	// bytes are tied to their characters (see tieBytes), and byteFilters the
+	// lemmas of filters of bytes, stated when a byte is read (see
+	// byteFilterLemma).
+	goLoopVars []string
+	goLoops    []goLoop
+	// recursion says, of each function asked about, whether it reaches
+	// itself (see inline.go).
+	recursion map[string]bool
+	// alone says, of each callee asked about, whether it translates on its own.
+	alone       map[string]bool
+	byteRoots   []string
+	byteFilters []string
 }
 
 // dictWord names a dict in a reason: Whisker's Dict.
@@ -676,6 +699,7 @@ func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, 
 // itself unfold times when callees are expanded.
 func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, group map[string]bool, measure int) (*Verification, error) {
 	t := &translator{
+		program:   prog,
 		unfold:    unfold,
 		bodies:    map[string]int{},
 		measure:   measure,
@@ -1130,6 +1154,11 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	}
 	for _, a := range t.assumptions {
 		fmt.Fprintf(&b, "(assert %s)\n", a)
+	}
+	if t.declared["byte_at"] {
+		for _, a := range t.byteFilters {
+			fmt.Fprintf(&b, "(assert %s)\n", a)
+		}
 	}
 	for _, a := range reached {
 		fmt.Fprintf(&b, "(assert %s)\n", a)
@@ -1975,6 +2004,11 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 			return val{}, notSupported(e.Fn)
 		}
 		if m, isMember := e.Fn.(*ast.MemberExpr); isMember {
+			// A method of a Go value of the module, read completely, is
+			// expanded as a function of its receiver.
+			if member, read := t.info.GoReadMethods[m]; read {
+				return t.goMethodCall(e, m, member, shown, env)
+			}
 			if pkg, isIdent := m.Object.(*ast.Ident); isIdent {
 				if _, bound := env[pkg.Name]; !bound {
 					// A Go type written as a call is a conversion, which is
@@ -2146,6 +2180,10 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 		}
 	}
 	if t.expand && !self {
+		return t.expandCall(callee, cenv, ret)
+	}
+	if !self && !inGroup && t.opensBody(callee) {
+		// A callee with no contract is what it does (see inline.go).
 		return t.expandCall(callee, cenv, ret)
 	}
 	retVal := t.apply(callee.Name+"_result", args, ret)

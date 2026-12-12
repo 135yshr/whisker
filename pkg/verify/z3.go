@@ -87,9 +87,25 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 	rep := Report{Func: v.Func, Status: Proved}
 	for _, o := range v.Obligations {
-		verdict, model, agree, err := solve(z3, o.Script, withTraces(v.Params, o.traces), v.bytesArgs, timeout)
+		byteWise := readsBytes(o.Script)
+		var (
+			verdict string
+			model   map[string]sexp
+			agree   bool
+			err     error
+		)
+		if byteWise {
+			// Go reads bytes of a string (see bytemodel.go).
+			verdict, model, agree, err = v.byteVerdict(z3, o, timeout)
+		} else {
+			verdict, model, agree, err = solve(z3, o.Script, withTraces(v.Params, o.traces), v.bytesArgs, timeout)
+		}
 		if err != nil {
 			return Report{}, err
+		}
+		if byteWise && verdict == "sat" && model == nil {
+			return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
+				Detail: "the solver found a violation, but not for strings whose bytes are what Go reads of them, so this may not be a real counterexample"}, nil
 		}
 		switch verdict {
 		case "unsat":
@@ -190,9 +206,14 @@ func solve(z3, script string, params []Param, bytesArgs []string, timeout time.D
 // ask puts a script to the solver and answers its verdict, `sat`, `unsat`,
 // `unknown` or `timeout`, and what it wrote after it.
 func ask(z3, script string, timeout time.Duration) (verdict, rest string, err error) {
+	return askIn(context.Background(), z3, script, timeout)
+}
+
+// askIn is ask, stopped when ctx is done too: it is then `timeout`.
+func askIn(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
 	// z3 stops itself at -t, in milliseconds; the context is the backstop for a
 	// solver that does not.
-	ctx, cancel := context.WithTimeout(context.Background(), timeout+2*time.Second)
+	ctx, cancel := context.WithTimeout(parent, timeout+2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, z3, fmt.Sprintf("-t:%d", timeout.Milliseconds()), "-in")
 	cmd.Stdin = strings.NewReader(script)

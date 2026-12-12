@@ -33,6 +33,8 @@ func whiskerOf(ty goreader.Type) types.Type {
 	switch {
 	case ty.Kind == goreader.Bool:
 		return types.BoolType{}
+	case ty.Kind == goreader.String:
+		return types.StringType{}
 	case ty.Kind == goreader.UInt, ty.Go == "uint":
 		return types.UIntType{}
 	}
