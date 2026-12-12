@@ -127,3 +127,40 @@ func TestASentinelAssignedThroughASecondImportIsNotOne(t *testing.T) {
 		})
 	}
 }
+
+// A local name that hides the import's name, or a name a dot import brings
+// in, is not the sentinel: assigning it leaves the sentinel one. A write to
+// the sentinel itself next to them still counts.
+func TestALocalNameThatHidesTheImportIsNotTheSentinel(t *testing.T) {
+	const e = "package e\n\nimport \"errors\"\n\nvar ErrX = errors.New(\"bad\")\n"
+	const hides = "package other\n\nimport (\n\tx \"example.com/m/e\"\n\t. \"example.com/m/e\"\n)\n\n" +
+		"func Local() error {\n\tx := struct{ ErrX error }{}\n\tx.ErrX = nil\n\treturn x.ErrX\n}\n\n" +
+		"func Param(x struct{ ErrX error }) error {\n\tx.ErrX = nil\n\treturn x.ErrX\n}\n\n" +
+		"func Dot() int {\n\tErrX := 1\n\tErrX++\n\treturn ErrX\n}\n\n" +
+		"func Uses() error { return x.ErrX }\n" +
+		"func DotUses() error { return ErrX }\n"
+	const at = "ErrX is assigned at other/other.go:28"
+	writes := hides + "\nfunc Set() { x.ErrX = nil }\n"
+	// The package that could assign it is only parsed when the sentinel is
+	// asked for, and is checked when a function of it is read first.
+	r := newReader(t, map[string]string{"e/e.go": e, "other/other.go": hides})
+	if _, rej := r.Sentinel(module+"/e", "ErrX"); rej != nil {
+		t.Errorf("hidden names, parsed: %v", rej)
+	}
+	r = newReader(t, map[string]string{"e/e.go": e, "other/other.go": writes})
+	if _, rej := r.Sentinel(module+"/e", "ErrX"); rej == nil || !strings.Contains(rej.Error(), at) {
+		t.Errorf("a write next to them, parsed: %v", rej)
+	}
+	// A package with a dot import is not read, so the checked one has none.
+	const checked = "package other\n\nimport x \"example.com/m/e\"\n\n" +
+		"func Local() error {\n\tx := struct{ ErrX error }{}\n\tx.ErrX = nil\n\treturn x.ErrX\n}\n\n" +
+		"func Uses(n int) error { return x.ErrX }\n"
+	r = newReader(t, map[string]string{"e/e.go": e, "other/other.go": checked})
+	if _, rej := r.Read(module+"/other", "Uses"); rej != nil {
+		t.Errorf("hidden names, checked: %v", rej)
+	}
+	r = newReader(t, map[string]string{"e/e.go": e, "other/other.go": checked + "\nfunc Set() { x.ErrX = nil }\n"})
+	if _, rej := r.Read(module+"/other", "Uses"); rej == nil || !strings.Contains(rej.Error(), "ErrX is assigned at other/other.go:13") {
+		t.Errorf("a write next to them, checked: %v", rej)
+	}
+}

@@ -239,9 +239,25 @@ func (r *Reader) writesElsewhere(p *pkgData, v *types.Var) (string, error) {
 		if other == p.types.Path() {
 			continue
 		}
-		files, err := r.parseOnly(other)
+		files, info, err := r.parseOnly(other)
 		if err != nil {
 			return "", fmt.Errorf("the package %s, which could assign %s, cannot be read: %w", other, v.Name(), err)
+		}
+		// imported reports whether id names the import, or what a dot import
+		// brings in, and not a local name that hides it.
+		imported := func(id *ast.Ident) bool {
+			if info == nil {
+				// Parsed with its names resolved: one declared in the file
+				// has an object, and an import has none.
+				return id.Obj == nil
+			}
+			switch o := info.Uses[id].(type) {
+			case *types.PkgName:
+				return o.Imported().Path() == p.types.Path()
+			case *types.Var:
+				return o.Pkg() != nil && o.Pkg().Path() == p.types.Path() && o.Name() == v.Name()
+			}
+			return false
 		}
 		for _, f := range files {
 			locals, dot := importedAs(f, p.types.Path(), p.types.Name())
@@ -251,10 +267,10 @@ func (r *Reader) writesElsewhere(p *pkgData, v *types.Var) (string, error) {
 			is := func(e ast.Expr) bool {
 				switch x := ast.Unparen(e).(type) {
 				case *ast.Ident:
-					return dot && x.Name == v.Name()
+					return dot && x.Name == v.Name() && imported(x)
 				case *ast.SelectorExpr:
 					id, ok := x.X.(*ast.Ident)
-					return ok && locals[id.Name] && x.Sel.Name == v.Name()
+					return ok && locals[id.Name] && x.Sel.Name == v.Name() && imported(id)
 				}
 				return false
 			}
@@ -290,20 +306,21 @@ func importedAs(f *ast.File, importPath, name string) (locals map[string]bool, d
 }
 
 // parseOnly parses the files of a package of the module, once, without
-// checking them.
-func (r *Reader) parseOnly(importPath string) ([]*ast.File, error) {
+// checking them, and with the names each file declares resolved. A package
+// that is already checked gives its files and what checking found, info.
+func (r *Reader) parseOnly(importPath string) (_ []*ast.File, info *types.Info, _ error) {
 	if fs, ok := r.parsed[importPath]; ok {
-		return fs, nil
+		return fs, nil, nil
 	}
-	if p, ok := r.pkgs[importPath]; ok && p.err == nil && p.files != nil {
-		return p.files, nil
+	if p, ok := r.pkgs[importPath]; ok && p.err == nil && p.files != nil && p.info != nil {
+		return p.files, p.info, nil
 	}
 	if r.cfg.Locate == nil {
-		return nil, fmt.Errorf("the files of %s are not known", importPath)
+		return nil, nil, fmt.Errorf("the files of %s are not known", importPath)
 	}
 	files, err := r.cfg.Locate(importPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rel := filepath.ToSlash(importPath)
 	if m := r.cfg.Module; len(rel) > len(m) {
@@ -315,14 +332,14 @@ func (r *Reader) parseOnly(importPath string) ([]*ast.File, error) {
 	for _, name := range files.Names {
 		file := filepath.Join(files.Dir, name)
 		r.shown[file] = filepath.ToSlash(filepath.Join(rel, name))
-		f, err := parser.ParseFile(r.fs, file, nil, parser.SkipObjectResolution)
+		f, err := parser.ParseFile(r.fs, file, nil, 0)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out = append(out, f)
 	}
 	r.parsed[importPath] = out
-	return out, nil
+	return out, nil, nil
 }
 
 // twin finds another package variable of p declared with errors.New of the
