@@ -156,6 +156,22 @@ func smtGoValue(v rt.Value, ty goreader.Type, s sort) string {
 	return smtValue(v, s)
 }
 
+// longestString is the length of the longest string in an input value: the
+// value itself, or a field of a struct, however deep.
+func longestString(v rt.Value) int {
+	switch v := v.(type) {
+	case *rt.String:
+		return len(v.Val)
+	case *rt.List:
+		n := 0
+		for _, it := range v.Items {
+			n = max(n, longestString(it))
+		}
+		return n
+	}
+	return 0
+}
+
 // groundBytes says what each byte of the string value v of the symbol x is,
 // for a script that reads bytes with byte_at.
 func groundBytes(x string, v rt.Value) string {

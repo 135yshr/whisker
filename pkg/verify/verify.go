@@ -105,6 +105,12 @@ type Verification struct {
 	// filter or fold, of what it is given: a model's bytes of those are not
 	// checked, so no model of the script is a counterexample.
 	bytesLoose bool
+	// byteRoots are the strings Go reads a byte of, as terms, and
+	// byteLoopRead says Go reads a byte of a string that changes with the
+	// index of a loop (see tieBytes): a counterexample states every byte of
+	// the first, and cannot of the second.
+	byteRoots    []string
+	byteLoopRead bool
 }
 
 // Param is a parameter, or one element of a tuple parameter, and its SMT-LIB
@@ -653,18 +659,20 @@ type translator struct {
 	goExpanded int
 	// goLoopVars are the symbols of the indexes of the Go loops open (see
 	// goloop.go). byteRoots are the strings Go reads a byte of, whose first
-	// bytes are tied to their characters (see tieBytes), and byteFilters the
-	// lemmas of filters of bytes, stated when a byte is read (see
-	// byteFilterLemma).
+	// bytes are tied to their characters (see tieBytes); byteLoopRead says
+	// Go reads a byte of one that changes with a loop's index, which is not
+	// tied; and byteFilters are the lemmas of filters of bytes, stated when a
+	// byte is read (see byteFilterLemma).
 	goLoopVars []string
 	goLoops    []goLoop
 	// recursion says, of each function asked about, whether it reaches
 	// itself (see inline.go).
 	recursion map[string]bool
 	// alone says, of each callee asked about, whether it translates on its own.
-	alone       map[string]bool
-	byteRoots   []string
-	byteFilters []string
+	alone        map[string]bool
+	byteRoots    []string
+	byteLoopRead bool
+	byteFilters  []string
 }
 
 // dictWord names a dict in a reason: Whisker's Dict.
@@ -1009,6 +1017,7 @@ func (t *translator) translate() (*Verification, error) {
 	defer func() {
 		v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
 		v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
+		v.byteRoots, v.byteLoopRead = t.byteRoots, t.byteLoopRead
 	}()
 	env := scope{}
 	for i, p := range fn.Params {

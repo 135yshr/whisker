@@ -3,6 +3,7 @@ package verify
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -109,9 +110,17 @@ func rebuild(ctx context.Context, z3, script string, params []Param, timeout tim
 
 // groundStrings states, for each string parameter fixed by the model, every
 // byte of it the script reads with byte_at, and the list of its bytes where the
-// script takes them with toBytes.
-func groundStrings(params []Param, model map[string]sexp, script string) string {
+// script takes them with toBytes; and of every other string Go reads a byte
+// of, roots, that each byte is its character (see tieRoots).
+func groundStrings(params []Param, model map[string]sexp, script string, roots []string) string {
 	var b strings.Builder
+	if readsBytes(script) {
+		syms := make([]string, len(params))
+		for i, p := range params {
+			syms[i] = p.Sym
+		}
+		b.WriteString(tieRoots(roots, syms, maxRebuilt, true))
+	}
 	n := sort{bits: 64, signed: true}
 	list := sort{elem: &n}
 	for _, p := range params {
@@ -133,6 +142,28 @@ func groundStrings(params []Param, model map[string]sexp, script string) string 
 				term = fmt.Sprintf("(cons_%s %s %s)", list.smt(), bvLit(int64(s[k]), n), term)
 			}
 			fmt.Fprintf(&b, "(assert (= (bytes_of %s) %s))\n", p.Sym, term)
+		}
+	}
+	return b.String()
+}
+
+// tieRoots states, of each string of roots that is not a parameter, named by
+// its symbol in params (a slice of one, a field of a struct, say), that its
+// byte at each index below n is its character there; with bounded, that it is
+// no longer than n either, so that no byte of it is left out. The script ties
+// only the first bytes (see tieBytes); with the parameters fixed, these are
+// facts about strings that are known, which the solver works out.
+func tieRoots(roots, params []string, n int, bounded bool) string {
+	var b strings.Builder
+	for _, x := range roots {
+		if slices.Contains(params, x) {
+			continue
+		}
+		if bounded {
+			fmt.Fprintf(&b, "(assert (<= (str.len %s) %d))\n", x, n)
+		}
+		for k := range n {
+			fmt.Fprintf(&b, "(assert (=> (> (str.len %s) %d) (= (byte_at %s (_ bv%d 64)) ((_ int2bv 8) (str.to_code (str.at %s %d))))))\n", x, k, x, k, x, k)
 		}
 	}
 	return b.String()
@@ -183,8 +214,12 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 }
 
 // grounded puts the obligation again with every parameter fixed to candidate
-// and every byte of its strings stated.
+// and every byte of its strings stated. A byte of a string that changes with
+// the index of a loop cannot be stated, so then nothing is decided.
 func (v *Verification) grounded(z3 string, o Obligation, candidate map[string]sexp, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
-	fixed := fixParams(v.Params, candidate) + groundStrings(v.Params, candidate, o.Script)
+	if v.byteLoopRead {
+		return "unknown", nil, false, nil
+	}
+	fixed := fixParams(v.Params, candidate) + groundStrings(v.Params, candidate, o.Script, v.byteRoots)
 	return solve(z3, o.head+fixed+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, timeout)
 }

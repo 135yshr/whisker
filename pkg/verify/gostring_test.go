@@ -53,3 +53,39 @@ func TestACalleeWithNoContractIsExpanded(t *testing.T) {
 	proves(t, src)
 	counter(t, "fn small(n Int) Bool { n >= 0 && n < 11 }\n\nfn f(n Int) Int\n  requires small(n)\n  ensures result < 20\n{\n  n * 2\n}\n", "n = 10")
 }
+
+// A byte Go reads of a string made from a parameter, a slice of it or a field
+// of a struct, is what the string holds there when a counterexample is checked
+// with every byte stated: a model that gives it another byte is no
+// counterexample.
+func TestAByteOfADerivedStringIsCheckedInACounterexample(t *testing.T) {
+	for name, c := range map[string]struct{ lib, fn string }{
+		"a slice": {"func F(s string) int { return int(s[1:][4]) }\n", "lib.f(s)"},
+		"a field": {"type W struct{ v string }\n\nfunc F(s string) int {\n\tw := &W{v: s}\n\treturn int(w.v[5])\n}\n", "lib.f(s)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rep := goRun(t, c.lib, "fn f(s String) Int\n  requires s == \"aaaaaa\"\n  ensures result == 97\n{\n  "+c.fn+"\n}\n", "f")
+			if rep.Status == verify.Counterexample {
+				t.Fatalf("a counterexample to a true theorem: %s, breaks %q", rep.Detail, rep.Violates)
+			}
+		})
+	}
+}
+
+// The comparison with Go states the bytes of a string made from a parameter,
+// as Go reads them, as well as those of the parameter. Twenty inputs are
+// enough to meet bytes past the first four, and a struct with a string is
+// slow to evaluate at each.
+func TestAByteOfADerivedStringAgreesWithGo(t *testing.T) {
+	const lib = "package lib\n\nfunc Second(s string) int {\n\tif len(s) < 2 {\n\t\treturn 0\n\t}\n\treturn int(s[1:][0])\n}\n\nfunc Fifth(s string) int {\n\tif len(s) < 7 {\n\t\treturn 0\n\t}\n\treturn int(s[2:][4])\n}\n\ntype W struct{ v string }\n\nfunc Field(w W) int {\n\tif len(w.v) < 6 {\n\t\treturn 0\n\t}\n\treturn int(w.v[5])\n}\n"
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": lib}, "lib.Second", "lib.Fifth", "lib.Field")
+	for _, f := range funcs {
+		m, err := verify.DiffGo(f, run, z3, 7, 20)
+		if err != nil {
+			t.Fatalf("%s: %v", f.Qualified, err)
+		}
+		if m != nil {
+			t.Errorf("%v", m)
+		}
+	}
+}

@@ -213,6 +213,9 @@ type goModelOf struct {
 	// bytes is set when the model reads a byte of a string (byte_at), which
 	// an input then says of each of its strings.
 	bytes bool
+	// roots are the strings it reads a byte of (see tieBytes), whose bytes
+	// an input states as well where they are not a parameter.
+	roots []string
 	// loops are the loops of the model (see goFor).
 	loops []goLoop
 }
@@ -266,6 +269,7 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 		m.fails = append(m.fails, goFail{kind: kind, desc: p.desc, sym: sym, inLoop: inLoop})
 	}
 	m.bytes = t.declared["byte_at"]
+	m.roots = t.byteRoots
 	m.loops = t.goLoops
 	m.head = t.head(f.Qualified, "its model", nil, nil)
 	return m, nil
@@ -279,7 +283,9 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 // string it holds, which they then need not be to be evaluated; and an
 // obligation in a loop is broken when it is at some index, which is asked on
 // its own. The str.at ties of the first bytes of a string say nothing that the
-// bytes of an input, stated one by one, do not.
+// bytes of an input, stated one by one, do not; a string made from an input,
+// a slice of one or a field of a struct, has every byte tied to its
+// character instead, which with the input fixed the solver works out.
 func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	var asked []string
 	var inLoop []string
@@ -308,6 +314,10 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 		head = strings.Join(kept, "\n")
 	}
 	b.WriteString(head)
+	syms := make([]string, len(m.params))
+	for i, p := range m.params {
+		syms[i] = p.term
+	}
 	for _, c := range cases {
 		b.WriteString("(push 1)\n")
 		longest := 0
@@ -316,9 +326,15 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 			if m.bytes && m.f.Params[i].Type.Kind == goreader.String {
 				b.WriteString(groundBytes(p.term, c[i]))
 			}
-			if s, ok := c[i].(*rt.String); ok {
-				longest = max(longest, len(s.Val))
-			}
+			longest = max(longest, longestString(c[i]))
+		}
+		if m.bytes {
+			// A string made from an input, a slice of one or a field of a
+			// struct, is as long as the longest string of the input at most.
+			// One written in the Go may be longer: its bytes past that are
+			// left to the solver, and a model that gets them wrong is found
+			// to differ from Go, which withdraws a proof, never makes one.
+			b.WriteString(tieRoots(m.roots, syms, longest, false))
 		}
 		for _, l := range m.loops {
 			for k := 0; k <= longest; k++ {

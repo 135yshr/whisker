@@ -201,6 +201,7 @@ func (t *translator) tieBytes(x string) {
 	}
 	for _, v := range t.goLoopVars {
 		if strings.Contains(x, v) {
+			t.byteLoopRead = true
 			return
 		}
 	}
