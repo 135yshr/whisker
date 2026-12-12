@@ -3,6 +3,7 @@ package verify
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/runtime/rt"
@@ -31,7 +33,15 @@ type GoBuild struct {
 // given.
 type GoRunner struct {
 	bin string
+	// timeout is how long one run of the program may take; GoRunTimeout
+	// when it is zero.
+	timeout time.Duration
 }
+
+// GoRunTimeout is how long the comparison program is given to answer every
+// input of one function. The functions it runs have no loops, so it answers
+// at once unless something is wrong.
+const GoRunTimeout = 30 * time.Second
 
 // goDiffDir is the directory of the comparison program under the build
 // directory, and goDiffVar the variable each package is given to hand its
@@ -152,11 +162,22 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 		}
 		in.WriteString("\n")
 	}
-	cmd := exec.Command(r.bin)
+	timeout := r.timeout
+	if timeout == 0 {
+		timeout = GoRunTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, r.bin)
+	cmd.WaitDelay = time.Second
 	cmd.Stdin = strings.NewReader(in.String())
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("error: the comparison program did not answer within %s on %s", timeout, f.Qualified)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("error: the comparison program stopped on %s: %w\n%s", f.Qualified, err, strings.TrimSpace(errs.String()))
 	}
 	var outcomes []GoOutcome
