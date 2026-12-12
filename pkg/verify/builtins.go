@@ -225,12 +225,14 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 			// What the solver knows of the bytes of a string is what each
 			// element is (see toBytes), so it cannot see that a filter of them
 			// keeps none, though no element passes: that takes induction over
-			// the list. A filter keeps nothing if no element passes, which is
-			// true of every list, and is said here for lists of bytes (see toBytes).
-			zero := bvLit(0, n)
+			// the list. Every element is a byte, so if no byte passes, the
+			// filter keeps nothing. It is said of this list alone, and the
+			// condition is over the bytes 0 to 255, not over the list: a
+			// solver can decide that, where a quantifier over lists inside one
+			// over indexes is beyond some versions of z3.
 			t.assumptions = append(t.assumptions, fmt.Sprintf(
-				"(forall ((l %s)) (! (=> (and (is_bytes l) (forall ((i (_ BitVec 64))) (=> (and (bvsge i %s) (bvslt i %s)) (not (%s (%s l i)))))) (= (%s l) %s)) :pattern ((%s l))))",
-				list, zero, fmt.Sprintf("(len_%s l)", list), step, t.nthFun(xs.sort), fun, nilOf(xs.sort), fun))
+				"(=> (forall ((b (_ BitVec 64))) (=> (and (bvsge b %s) (bvsle b %s)) (not (%s b)))) (= %s %s))",
+				bvLit(0, n), bvLit(255, n), step, res.term, nilOf(xs.sort)))
 		}
 		return res, nil
 	}
