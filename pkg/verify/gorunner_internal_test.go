@@ -3,6 +3,7 @@ package verify
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,9 @@ import (
 // A comparison program that does not answer in time is stopped, and the
 // comparison is an error, which leaves the proof unknown.
 func TestAComparisonThatTakesTooLongIsStopped(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the program that does not answer is a shell script")
+	}
 	bin := filepath.Join(t.TempDir(), "compare")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
