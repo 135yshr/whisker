@@ -114,12 +114,17 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 	if err != nil {
 		return "", nil, err
 	}
-	if flow.done == "false" {
-		// The body never stops the loop, which then does nothing.
-		return "false", nil, nil
-	}
 	param := fmt.Sprintf("((%s %s))", j.term, is.smt())
 	stop := t.fresh(goVar(fr.f, "loop.stops"))
+	if flow.done == "false" {
+		// The body never stops the loop, which then does nothing. What it
+		// asks at an index, a divisor that is not zero say, it still asks at
+		// every index in range, so the loop is kept for the comparison with
+		// Go to ask that of some index (see modelGo).
+		t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s Bool false)", stop, param))
+		t.goLoops = append(t.goLoops, goLoop{found: found.term, first: first.term, at: j.term, stop: stop, lo: lo.term, hi: hi.term, sort: is})
+		return "false", nil, nil
+	}
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s Bool %s)", stop, param, t.letIn(defMark, flow.done)))
 	for i, r := range flow.results {
 		name := t.fresh(goVar(fr.f, fmt.Sprintf("loop.result%d", i+1)))
