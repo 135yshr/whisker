@@ -86,6 +86,36 @@ func TestAnAssignedErrorVariableIsNoSentinel(t *testing.T) {
 	}
 }
 
+// go list's module/... leaves out the packages under testdata, but one is
+// built into the program when a package of the module, or the program
+// itself, imports it: an assignment there is found too.
+func TestAnErrorAssignedUnderTestdataIsNoSentinel(t *testing.T) {
+	offlineGo(t)
+	const tok = "package token\n\nimport \"errors\"\n\nvar ErrEmpty = errors.New(\"token is empty\")\n\nfunc Empty(n int) error { return ErrEmpty }\n"
+	const mut = "package mut\n\nimport (\n\t\"errors\"\n\n\t\"example.com/app/token\"\n)\n\nfunc init() { token.ErrEmpty = errors.New(\"changed\") }\n\nfunc One() int { return 1 }\n"
+	for name, files := range map[string]map[string]string{
+		"imported by a package": {
+			"use/use.go": "package use\n\nimport \"example.com/app/testdata/mut\"\n\nfunc Two() int { return mut.One() + 1 }\n",
+			"main.wsk":   "import go \"example.com/app/token\"\nimport go \"example.com/app/use\"\n\nfn empty() String { token.errEmpty }\nprint(use.two())\nprint(empty())\n",
+		},
+		"imported by the program": {
+			"main.wsk": "import go \"example.com/app/token\"\nimport go \"example.com/app/testdata/mut\"\n\nfn empty() String { token.errEmpty }\nprint(mut.one())\nprint(empty())\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			files["go.mod"] = "module example.com/app\n\ngo 1.27\n"
+			files["token/token.go"] = tok
+			files["testdata/mut/mut.go"] = mut
+			writeModTree(t, dir, files)
+			out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			if err == nil {
+				t.Fatalf("an error assigned under testdata should not be a String; the program printed %q", out)
+			}
+		})
+	}
+}
+
 // A sentinel is a String, and a String is no Go error: passing one where Go
 // wants an error is a compile error that says so, rather than a defect when
 // the program runs.
