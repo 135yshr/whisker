@@ -7,6 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,7 +61,9 @@ const (
 // goDiffPkg is a package whose functions a comparison program runs.
 type goDiffPkg struct {
 	path, name, dir string
-	funcs           []string
+	// files are the names of the Go files the package is built from, in dir.
+	files []string
+	funcs []string
 }
 
 // BuildGoRunner builds the comparison program for funcs.
@@ -86,8 +92,9 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 	}
 	slices.Sort(paths)
 
-	// Where each package is, and its name.
-	list := b.Go(b.Dir, append([]string{"list", "-f", "{{.ImportPath}}\t{{.Name}}\t{{.Dir}}"}, paths...)...)
+	// Where each package is, its name and its files, as JSON, which holds any
+	// path as it is: a tab in the name of a directory does not hide a package.
+	list := b.Go(b.Dir, append([]string{"list", "-json=ImportPath,Name,Dir,GoFiles,CgoFiles"}, paths...)...)
 	var listed bytes.Buffer
 	list.Stdout = &listed
 	var listErr bytes.Buffer
@@ -96,11 +103,18 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 		return nil, fmt.Errorf("error: go list failed for the comparison program: %w\n%s", err, strings.TrimSpace(listErr.String()))
 	}
 	var pkgs []goDiffPkg
-	for line := range strings.SplitSeq(strings.TrimSpace(listed.String()), "\n") {
-		fields := strings.Split(line, "\t")
-		if len(fields) == 3 {
-			pkgs = append(pkgs, goDiffPkg{path: fields[0], name: fields[1], dir: fields[2], funcs: byPkg[fields[0]]})
+	for dec := json.NewDecoder(&listed); ; {
+		var lp struct {
+			ImportPath, Name, Dir string
+			GoFiles, CgoFiles     []string
 		}
+		if err := dec.Decode(&lp); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("error: go list gave what is not a package for the comparison program: %w", err)
+		}
+		files := slices.Concat(lp.GoFiles, lp.CgoFiles)
+		pkgs = append(pkgs, goDiffPkg{path: lp.ImportPath, name: lp.Name, dir: lp.Dir, files: files, funcs: byPkg[lp.ImportPath]})
 	}
 	if len(pkgs) != len(paths) {
 		return nil, fmt.Errorf("error: go list did not find every package of %s", strings.Join(paths, ", "))
@@ -211,6 +225,56 @@ func modulePathOf(gomod string) string {
 	return ""
 }
 
+// namedModules is the module paths a go.mod names in its require and replace
+// lines, a block's included: what is required, what is replaced, and what
+// replaces it when that is a module rather than a directory.
+func namedModules(gomod string) []string {
+	var paths []string
+	block := ""
+	for line := range strings.SplitSeq(gomod, "\n") {
+		line, _, _ = strings.Cut(line, "//")
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		verb := block
+		switch {
+		case block != "" && fields[0] == ")":
+			block = ""
+			continue
+		case block == "" && (fields[0] == "require" || fields[0] == "replace"):
+			verb = fields[0]
+			if len(fields) == 2 && fields[1] == "(" {
+				block = verb
+				continue
+			}
+			fields = fields[1:]
+		case block == "":
+			continue
+		}
+		if len(fields) == 0 {
+			continue
+		}
+		named := []string{fields[0]}
+		if verb == "replace" {
+			if at := slices.Index(fields, "=>"); at >= 0 && at+1 < len(fields) {
+				named = append(named, fields[at+1])
+			}
+		}
+		for _, p := range named {
+			if unquoted, err := strconv.Unquote(p); err == nil {
+				p = unquoted
+			}
+			// A directory replaces a module with no path of its own.
+			if strings.HasPrefix(p, ".") || filepath.IsAbs(p) || strings.HasPrefix(p, "/") {
+				continue
+			}
+			paths = append(paths, p)
+		}
+	}
+	return paths
+}
+
 // buildGoProgram builds the comparison program for the packages of g, the
 // i-th, in a module of its own in the build directory, and answers its file.
 func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i int) (string, error) {
@@ -221,7 +285,8 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 	// Its import path is below the boundaries of its packages, or below the
 	// build module's when they have none; its last element names nothing in
 	// the user's module there, so no package of the module is ambiguous with
-	// it.
+	// it, and no module the go.mod requires or replaces is at it or below it,
+	// which the program would otherwise take for itself.
 	under, near := buildPath, ""
 	if g.root != "" {
 		under = g.root
@@ -232,7 +297,7 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 			}
 		}
 	}
-	modPath := under + "/" + freeElem(near)
+	modPath := under + "/" + freeElem(near, under, namedModules(string(gomod)))
 	text := strings.Replace(string(gomod), "module "+buildPath, "module "+modPath, 1)
 	if quoted := "module " + strconv.Quote(buildPath); strings.Contains(string(gomod), quoted) {
 		text = strings.Replace(string(gomod), quoted, "module "+strconv.Quote(modPath), 1)
@@ -251,8 +316,14 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 	main.WriteString("package main\n\nimport (\n")
 	var tables strings.Builder
 	for n, p := range g.pkgs {
+		// The table is named by nothing else of the package, and its type is
+		// written without any, which the package may declare for itself.
+		name, nerr := tableName(p)
+		if nerr != nil {
+			return "", nerr
+		}
 		var table strings.Builder
-		fmt.Fprintf(&table, "package %s\n\n// %s is the functions verify compares with their model.\nvar %s = map[string]any{\n", p.name, goDiffVar, goDiffVar)
+		fmt.Fprintf(&table, "package %s\n\n// %s is the functions verify compares with their model.\nvar %s = map[string]interface{}{\n", p.name, name, name)
 		for _, fn := range p.funcs {
 			fmt.Fprintf(&table, "\t%q: %s,\n", fn, fn)
 		}
@@ -263,7 +334,7 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 		}
 		overlay[freeName(p.dir)] = file
 		fmt.Fprintf(&main, "\tp%d %q\n", n, p.path)
-		fmt.Fprintf(&tables, "\tadd(%q, p%d.%s)\n", p.path, n, goDiffVar)
+		fmt.Fprintf(&tables, "\tadd(%q, p%d.%s)\n", p.path, n, name)
 	}
 	main.WriteString(")\n\nfunc init() {\n")
 	main.WriteString(tables.String())
@@ -303,18 +374,71 @@ func rootDir(p goDiffPkg, root string) string {
 }
 
 // freeElem is a name for the last element of a comparison program's import
-// path that nothing in dir has; dir "" has nothing.
-func freeElem(dir string) string {
+// path, below under, that nothing in dir has, and that no module of modules
+// is at or below; dir "" has nothing.
+func freeElem(dir, under string, modules []string) string {
 	for i := 0; ; i++ {
 		name := goDiffDir
 		if i > 0 {
 			name += strconv.Itoa(i)
+		}
+		if slices.ContainsFunc(modules, func(m string) bool { return pathWithin(m, under+"/"+name) }) {
+			continue
 		}
 		if dir == "" {
 			return name
 		}
 		if _, err := os.Stat(filepath.Join(dir, name)); errors.Is(err, os.ErrNotExist) {
 			return name
+		}
+	}
+}
+
+// tableName is a name for the table of p's functions that p does not declare
+// at its top level, nor take for an import in one of its files: goDiffVar, or
+// goDiffVar with a number after it.
+func tableName(p goDiffPkg) (string, error) {
+	taken := map[string]bool{}
+	fset := token.NewFileSet()
+	for _, name := range p.files {
+		file, err := parser.ParseFile(fset, filepath.Join(p.dir, name), nil, parser.SkipObjectResolution)
+		if err != nil {
+			return "", fmt.Errorf("error: %s: %w", filepath.Join(p.dir, name), err)
+		}
+		for _, imp := range file.Imports {
+			if imp.Name != nil {
+				taken[imp.Name.Name] = true
+			} else if path, uerr := strconv.Unquote(imp.Path.Value); uerr == nil {
+				taken[path[strings.LastIndex(path, "/")+1:]] = true
+			}
+		}
+		for _, d := range file.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				if d.Recv == nil {
+					taken[d.Name.Name] = true
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch spec := spec.(type) {
+					case *ast.ValueSpec:
+						for _, n := range spec.Names {
+							taken[n.Name] = true
+						}
+					case *ast.TypeSpec:
+						taken[spec.Name.Name] = true
+					}
+				}
+			}
+		}
+	}
+	for i := 0; ; i++ {
+		name := goDiffVar
+		if i > 0 {
+			name += strconv.Itoa(i)
+		}
+		if !taken[name] {
+			return name, nil
 		}
 	}
 }

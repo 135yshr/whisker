@@ -176,6 +176,116 @@ func TestAGoFunctionBehindAnInternalBoundaryIsCompared(t *testing.T) {
 	}
 }
 
+// The table the comparison program reads a package's functions from is given
+// a name the package does not declare, and does not rest on the name any,
+// which a package may declare for itself.
+func TestAPackageThatDeclaresTheTableNameIsCompared(t *testing.T) {
+	files := map[string]string{
+		"lib/lib.go":   diffLib,
+		"lib/names.go": "package lib\n\ntype any int\n\nvar WhiskerGoDiffFuncs any = 1\n\nconst WhiskerGoDiffFuncs1 = 2\n",
+	}
+	z3, funcs, run := goDiffModule(t, files, "lib.Max")
+	for _, f := range funcs {
+		m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
+		if err != nil {
+			t.Fatalf("%s: %v", f.Qualified, err)
+		}
+		if m != nil {
+			t.Errorf("%v", m)
+		}
+	}
+}
+
+// The comparison program's module path is one no module the build's go.mod
+// requires or replaces has, as it is one no directory has: a package the
+// program builds may import a package of that module.
+func TestTheComparisonProgramTakesAModulePathNoModuleHas(t *testing.T) {
+	z3, err := exec.LookPath("z3")
+	if err != nil {
+		t.Skip("z3 is not installed")
+	}
+	if _, err = exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed")
+	}
+	// The program for a package behind calc's boundary would take
+	// calc/whiskergodiff, then calc/whiskergodiff1: each is a module the
+	// build requires, kept elsewhere, and the package imports from both.
+	helper := "package helper\n\nimport (\n\t\"" + goModule + "/calc/whiskergodiff/util\"\n\tutil1 \"" + goModule + "/calc/whiskergodiff1/util\"\n)\n\n" +
+		"func Double(a int8) int8 { return a + a }\n\nfunc ones() int { return util.One() + util1.One() }\n"
+	const util = "package util\n\nfunc One() int { return 1 }\n"
+	elems := []string{"whiskergodiff", "whiskergodiff1"}
+	files := map[string]string{"calc/internal/helper/helper.go": helper}
+	for _, elem := range elems {
+		files["calc/"+elem+"/go.mod"] = "module " + goModule + "/calc/" + elem + "\n\ngo 1.27\n"
+		files["calc/"+elem+"/util/util.go"] = util
+	}
+	root, r := goModuleAt(t, files, runtime.GOARCH)
+	f, rej := r.Read(goModule+"/calc/internal/helper", "Double")
+	if rej != nil {
+		t.Fatal(rej)
+	}
+	b := goBuildAt(t, root)
+	gomod, err := os.ReadFile(filepath.Join(b.Dir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(gomod)
+	// Once the package is read, the modules are moved out of the module's
+	// directory: no directory there has their names.
+	for _, elem := range elems {
+		path := goModule + "/calc/" + elem
+		dir := filepath.Join(t.TempDir(), elem)
+		if err = os.Rename(filepath.Join(root, "calc", elem), dir); err != nil {
+			t.Fatal(err)
+		}
+		text += fmt.Sprintf("\nrequire %s v0.0.0\n\nreplace %s => %q\n", path, path, dir)
+	}
+	if err = os.WriteFile(filepath.Join(b.Dir, "go.mod"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run, err := verify.BuildGoRunner(b, []*goreader.Func{f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
+	if err != nil || m != nil {
+		t.Errorf("mismatch %v, error %v", m, err)
+	}
+}
+
+// A package whose directory has a tab in its name is compared as any other.
+func TestAGoFunctionInADirectoryWithATabIsCompared(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not allow a tab in the name of a directory")
+	}
+	z3, err := exec.LookPath("z3")
+	if err != nil {
+		t.Skip("z3 is not installed")
+	}
+	if _, err = exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed")
+	}
+	root, r := goModuleAt(t, map[string]string{"lib/lib.go": diffLib}, runtime.GOARCH)
+	f, rej := r.Read(goModule+"/lib", "Div")
+	if rej != nil {
+		t.Fatal(rej)
+	}
+	// The module is moved once the function is read: the build takes it from
+	// a directory with a tab in its name.
+	moved := filepath.Join(t.TempDir(), "with\ttab")
+	if err = os.Rename(root, moved); err != nil {
+		t.Fatal(err)
+	}
+	run, err := verify.BuildGoRunner(goBuildAt(t, moved), []*goreader.Func{f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
+	if err != nil || m != nil {
+		t.Errorf("mismatch %v, error %v", m, err)
+	}
+}
+
 // A Go function that differs from its model is found, the input it differs on
 // made as small as it still differs on, and the seed said.
 func TestAMismatchIsShrunkAndNamesTheSeed(t *testing.T) {
