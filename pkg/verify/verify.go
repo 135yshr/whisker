@@ -1173,9 +1173,10 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 		b.WriteString("(set-option :encoding ascii)\n")
 	}
 	switch {
-	case len(t.datatypes) > 0 || t.hasStrings() || t.usesFloat || strings.Contains(strings.Join(t.decls, "\n"), "FloatingPoint"):
+	case len(t.datatypes) > 0 || t.hasStrings() || t.usesFloat || strings.Contains(strings.Join(t.decls, "\n"), "FloatingPoint") || len(t.goLoops) > 0:
 		// Bit vectors with datatypes, strings or floats are in no logic
-		// narrower than ALL.
+		// narrower than ALL, and a Go loop is said with quantifiers (see
+		// goFor), which no QF_ logic has.
 		b.WriteString("(set-logic ALL)\n")
 	case len(t.applied) > 0 || t.ufs:
 		// A callee, or a parameter that is a function, is an uninterpreted

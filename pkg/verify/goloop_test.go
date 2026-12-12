@@ -40,3 +40,11 @@ func TestAGoLoopInAFunctionGivenToMapFilterOrFoldIsRefused(t *testing.T) {
 	// Called once, outside such a function, the loop is read.
 	wantProved(t, goRun(t, hasAGo, "fn u(a String) Bool\n  ensures result == lib.hasA(a)\n{\n  lib.hasA(a)\n}\n", "u"))
 }
+
+// A loop over integers alone is said with quantifiers too, so the script is
+// in a logic that has them, though it has no string, datatype or callee.
+func TestASearchLoopOverIntegersAloneIsProved(t *testing.T) {
+	const firstOver = "func FirstOver(n int) int {\n\tfor i := 0; i < n; i++ {\n\t\tif i*i > n {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn -1\n}\n"
+	wantProved(t, goRun(t, firstOver, "fn f(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result >= -1 && result < n\n{\n  lib.firstOver(n)\n}\n", "f"))
+	wantCounterexample(t, goRun(t, firstOver, "fn f(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result >= 0\n{\n  lib.firstOver(n)\n}\n", "f"), "", "ensures result >= 0")
+}
