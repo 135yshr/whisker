@@ -100,13 +100,19 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 	}
 	// The Go functions a proof reads are compared with their model on inputs
 	// drawn from a seed, as a prop_ function's are: the same seed draws the
-	// same inputs.
-	drawn, count, err := rttesting.PropConfig()
+	// same inputs. A seed given with -seed is the one used, and the
+	// environment's is not read.
+	count, err := rttesting.PropCount()
 	if err != nil {
 		report(stderr, err)
 		return 1
 	}
 	if seed == nil {
+		drawn, _, cerr := rttesting.PropConfig()
+		if cerr != nil {
+			report(stderr, cerr)
+			return 1
+		}
 		seed = &drawn
 	}
 

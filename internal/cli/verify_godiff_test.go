@@ -162,6 +162,25 @@ func TestProofsThatReadDifferentGoFunctionsAreEachCompared(t *testing.T) {
 	}
 }
 
+// A seed given with -seed is the one used, so a bad WHISKER_PROP_SEED does not
+// matter; WHISKER_PROP_COUNT is read either way.
+func TestVerifySeedFlagLeavesTheSeedVariableAlone(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := calcApp(t, "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  calc.max(a, b)\n}\n")
+	t.Setenv("WHISKER_PROP_SEED", "not a number")
+	out, errs, code := verifyIn(t, "-seed", "5", path)
+	if code != 0 || out != "proved: biggest\n  reads Go: calc.Max (calc/calc.go:4)\n" {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	t.Setenv("WHISKER_PROP_COUNT", "0")
+	for _, args := range [][]string{{"-seed", "5", path}, {path}} {
+		if _, errs, code := verifyIn(t, args...); code != 1 || !strings.Contains(errs, "the number of cases") {
+			t.Errorf("%v: code %d, stderr %s", args, code, errs)
+		}
+	}
+}
+
 // -seed must be a number.
 func TestVerifySeedMustBeANumber(t *testing.T) {
 	_, errs, code := verifyIn(t, "-seed", "x")
