@@ -102,7 +102,9 @@ func TestInitCodeOfTheModuleIsFound(t *testing.T) {
 }
 
 // A module the module requires runs its initialization code in a program that
-// links it as the module does, so it is looked in too, unless it is trusted.
+// links it as the module does, so it is looked in too, unless it is trusted
+// as the build takes it: from the directory that replaces it, or, with no
+// directory, as required and not replaced.
 func TestInitCodeOfARequiredModuleIsFound(t *testing.T) {
 	const calc = "package calc\n\nimport \"example.com/dep\"\n\nfunc Max(a, b int) int { return dep.Pick(a, b) }\n"
 	const dep = "package dep\n\nfunc Pick(a, b int) int {\n\tif a > b {\n\t\treturn a\n\t}\n\treturn b\n}\n"
@@ -110,13 +112,15 @@ func TestInitCodeOfARequiredModuleIsFound(t *testing.T) {
 	const want = "example.com/dep (setup.go:5) has initialization code, which verify does not run"
 	for name, c := range map[string]struct {
 		files   map[string]string
-		trusted []string
+		trusted []goreader.Trusted
 		want    string
 	}{
-		"none":                   {map[string]string{"dep/dep.go": dep}, nil, ""},
-		"a func init":            {map[string]string{"dep/dep.go": dep, "dep/setup.go": setup}, nil, want},
-		"trusted":                {map[string]string{"dep/dep.go": dep, "dep/setup.go": setup}, []string{"example.com/dep"}, ""},
-		"another module trusted": {map[string]string{"dep/dep.go": dep, "dep/setup.go": setup}, []string{module}, want},
+		"none":                     {map[string]string{"dep/dep.go": dep}, nil, ""},
+		"a func init":              {map[string]string{"dep/dep.go": dep, "dep/setup.go": setup}, nil, want},
+		"trusted from where it is": {map[string]string{"dep/dep.go": dep, "dep/setup.go": setup}, []goreader.Trusted{{Path: "example.com/dep", Dir: "DEP"}}, ""},
+		"trusted from elsewhere":   {map[string]string{"dep/dep.go": dep, "dep/setup.go": setup}, []goreader.Trusted{{Path: "example.com/dep", Dir: "ELSEWHERE"}}, want},
+		"trusted as required":      {map[string]string{"dep/dep.go": dep, "dep/setup.go": setup}, []goreader.Trusted{{Path: "example.com/dep"}}, want},
+		"another module trusted":   {map[string]string{"dep/dep.go": dep, "dep/setup.go": setup}, []goreader.Trusted{{Path: module}}, want},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{"calc/calc.go": calc, "dep/go.mod": "module example.com/dep\n\ngo 1.27\n"}
@@ -128,7 +132,18 @@ func TestInitCodeOfARequiredModuleIsFound(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(gomod), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			found, err := goreader.FindInitCode(goIn, root, []string{module + "/calc"}, c.trusted)
+			// DEP is where the build takes the module from, a replacement.
+			var trusted []goreader.Trusted
+			for _, tr := range c.trusted {
+				switch tr.Dir {
+				case "DEP":
+					tr.Dir = filepath.Join(root, "dep")
+				case "ELSEWHERE":
+					tr.Dir = t.TempDir()
+				}
+				trusted = append(trusted, tr)
+			}
+			found, err := goreader.FindInitCode(goIn, root, []string{module + "/calc"}, trusted)
 			if err != nil {
 				t.Fatal(err)
 			}

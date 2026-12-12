@@ -27,14 +27,31 @@ func (c *InitCode) Error() string {
 	return fmt.Sprintf("%s (%s) has initialization code, which verify does not run", c.Pkg, c.At)
 }
 
+// Trusted is a module FindInitCode does not look in: the module of Path,
+// where the build takes it from Dir, a replacement of it with that directory;
+// with no Dir, where the build takes it as required, replaced by nothing. The
+// same module from anywhere else is looked in.
+type Trusted struct {
+	Path, Dir string
+}
+
+// trusts reports whether t is the module of path, at moduleDir, replaced or
+// not as replaced says.
+func (t Trusted) trusts(path, moduleDir string, replaced bool) bool {
+	if path == "" || path != t.Path || replaced != (t.Dir != "") {
+		return false
+	}
+	return !replaced || filepath.Clean(moduleDir) == filepath.Clean(t.Dir)
+}
+
 // FindInitCode lists the packages roots import, themselves included, with a
 // go command made by goCmd to run in dir, and looks for initialization code
 // in each but those of the standard library and of the modules in trusted.
 // Published modules the module requires are looked in as the module is: a
 // program that links one would run its initialization code too. It answers
 // the first found, or nil.
-func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, roots, trusted []string) (*InitCode, error) {
-	const format = "{{.ImportPath}}\t{{if .Module}}{{.Module.Path}}\t{{.Module.Dir}}{{else}}\t{{end}}\t{{.Dir}}\t{{join .GoFiles \",\"}}\t{{join .CgoFiles \",\"}}\t{{.Standard}}"
+func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, roots []string, trusted []Trusted) (*InitCode, error) {
+	const format = "{{.ImportPath}}\t{{if .Module}}{{.Module.Path}}\t{{.Module.Dir}}\t{{if .Module.Replace}}replaced{{end}}{{else}}\t\t{{end}}\t{{.Dir}}\t{{join .GoFiles \",\"}}\t{{join .CgoFiles \",\"}}\t{{.Standard}}"
 	cmd := goCmd(dir, append([]string{"list", "-deps", "-f", format}, roots...)...)
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
@@ -44,19 +61,19 @@ func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, 
 	type listed struct {
 		path, module, moduleDir, dir string
 		goFiles, cgoFiles            []string
-		standard                     bool
+		replaced, standard           bool
 	}
 	var pkgs []listed
 	for line := range strings.SplitSeq(strings.TrimSpace(out.String()), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) != 7 {
+		if len(f) != 8 {
 			continue
 		}
-		p := listed{path: f[0], module: f[1], moduleDir: f[2], dir: f[3], goFiles: splitList(f[4]), cgoFiles: splitList(f[5]), standard: f[6] == "true"}
+		p := listed{path: f[0], module: f[1], moduleDir: f[2], replaced: f[3] == "replaced", dir: f[4], goFiles: splitList(f[5]), cgoFiles: splitList(f[6]), standard: f[7] == "true"}
 		pkgs = append(pkgs, p)
 	}
 	for _, p := range pkgs {
-		if p.standard || (p.module != "" && slices.Contains(trusted, p.module)) {
+		if p.standard || slices.ContainsFunc(trusted, func(t Trusted) bool { return t.trusts(p.module, p.moduleDir, p.replaced) }) {
 			continue
 		}
 		at := func(file string, line int) string {

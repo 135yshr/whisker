@@ -2,7 +2,9 @@ package compiler_test
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -106,5 +108,73 @@ func TestRunCallThatDoesNotBuildIsAnError(t *testing.T) {
 	}
 	if said, err := whiskerCompiler().RunCall(path, "id", []string{"\"x\""}); err == nil {
 		t.Fatalf("no error; the run said %q", said)
+	}
+}
+
+// An installed compiler, with no source tree of Whisker to point the build at,
+// keeps the user's go.mod replacing Whisker, and the program then links the
+// runtime that replacement holds. Only the runtime the compiler chose is left
+// out of the search for initialization code: a replaced one is looked in, so
+// the program is not run, and a func init added to it does not run.
+func TestRunCallRunsNoInitializationCodeOfAReplacedRuntime(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed")
+	}
+	runtimeDir, err := filepath.Abs(filepath.Join("..", "runtime"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	made := filepath.Join(t.TempDir(), "made-by-the-runtime")
+	// A copy of the runtime, with an init of its own.
+	replaced := filepath.Join(root, "whisker")
+	err = filepath.WalkDir(runtimeDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		rel, err := filepath.Rel(runtimeDir, path)
+		if err != nil {
+			return err
+		}
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(replaced, "runtime", rel)
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(to, text, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := filepath.Join(root, "app")
+	for name, text := range map[string]string{
+		filepath.Join(replaced, "go.mod"):                      "module github.com/135yshr/whisker\n\ngo 1.27\n",
+		filepath.Join(replaced, "runtime", "rt", "zz_init.go"): fmt.Sprintf("package rt\n\nimport \"os\"\n\nfunc init() {\n\t_ = os.Mkdir(%q, 0o755)\n}\n", made),
+		filepath.Join(app, "go.mod"):                           "module example.com/app\n\ngo 1.27\n\nrequire github.com/135yshr/whisker v0.0.0\n\nreplace github.com/135yshr/whisker => ../whisker\n",
+		filepath.Join(app, "calc", "calc.go"):                  "package calc\n\nfunc Inc(n int64) int64 { return n + 1 }\n",
+		filepath.Join(app, "a.wsk"):                            "import go \"example.com/app/calc\"\n\nfn next(n Int) Int {\n  calc.inc(n)\n}\n",
+	} {
+		if err = os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(name, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Nowhere above the working directory, nor above the test binary, is a
+	// source tree of Whisker: the compiler is as one installed.
+	t.Chdir(root)
+	said, err := whiskerCompiler().RunCall(filepath.Join(app, "a.wsk"), "next", []string{"1"})
+	// The runtime has package variables of its own that are not plain: the
+	// search stops on the first, wherever it is.
+	if err == nil || !strings.HasPrefix(err.Error(), "github.com/135yshr/whisker/runtime/") ||
+		!strings.HasSuffix(err.Error(), "has initialization code, which verify does not run") {
+		t.Errorf("said %q, error %v", said, err)
+	}
+	if _, err := os.Stat(made); err == nil {
+		t.Errorf("the run made %s", made)
 	}
 }

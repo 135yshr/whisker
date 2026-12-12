@@ -1990,9 +1990,11 @@ function named `int` say, is a call, not a conversion. The proof, or
 the counterexample, is then `unknown`, and the reason names the package, the
 file and the line:
 `example.com/app/calc (calc/setup.go:5) has initialization code, which verify
-does not run`. Only the standard library, and Whisker's own runtime, are left
-to Go. Both programs run in an empty temporary directory, with nothing of the
-environment but `PATH`, `TMPDIR` and a `HOME` of their own.
+does not run`. Only the standard library, and the runtime of Whisker that the
+compiler chose, its own source tree or the release it requires, are left to Go;
+a runtime the module's go.mod replaces is looked in like any other module. Both
+programs run in an empty temporary directory, with nothing of the environment
+but `PATH`, `TMPDIR` and a `HOME` of their own.
 
 A Go function that is not read cannot be called from a pure `fn` at all, so the
 file does not check, and `verify` fails on it with the Go file, the line and the

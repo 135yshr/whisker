@@ -167,8 +167,9 @@ Neither run does more than call the functions. A package the run links, of the
 module or of a module it requires, whose `func init`, or a package-level
 variable computed by a call, would run when a program starts is not run at all:
 the proof or the counterexample is `unknown`, naming the package, the file and
-the line, since verify never read that code. Only the standard library is left
-to Go. Both runs are in an empty temporary directory, with only `PATH`,
+the line, since verify never read that code. Only the standard library and the
+Whisker runtime the compiler chose are left to Go, not a runtime the module's
+`go.mod` replaces. Both runs are in an empty temporary directory, with only `PATH`,
 `TMPDIR` and a `HOME` of their own in the environment, so no secret held in a
 variable reaches them.
 

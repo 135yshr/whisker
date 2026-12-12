@@ -75,16 +75,17 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	}
 	// What a package the program links does when it starts was never read,
 	// so a program that would do it is not run. The program itself, whose
-	// top level keeps only plain values (see declarationsOf), and Whisker's
-	// runtime, which `whisker run` links as well, are left out; the runtime
-	// is not when the user's module is Whisker's.
+	// top level keeps only plain values (see declarationsOf), is left out,
+	// and so is Whisker's runtime, which `whisker run` links as well, but
+	// only the runtime the compiler chose: its own source tree, or the
+	// release it requires, not one the user's go.mod replaces it with.
 	gomod, err := os.ReadFile(filepath.Join(site.dir, "go.mod"))
 	if err != nil {
 		return "", fmt.Errorf("error: Cannot read the build module: %w", err)
 	}
-	trusted := []string{modulePath(string(gomod))}
+	trusted := []goreader.Trusted{{Path: modulePath(string(gomod))}}
 	if site.userPath != whiskerModulePath {
-		trusted = append(trusted, whiskerModulePath)
+		trusted = append(trusted, goreader.Trusted{Path: whiskerModulePath, Dir: c.findModuleRoot()})
 	}
 	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted)
 	if err != nil {
