@@ -238,7 +238,7 @@ func write(v sexp, p Param, source bool) string {
 		return decodeFloat(v)
 	}
 	if p.Sort == "String" {
-		return showString(v)
+		return showString(v, source)
 	}
 	lit := v.atom
 	if lit == "true" || lit == "false" {

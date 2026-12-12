@@ -3,7 +3,6 @@ package verify
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -269,7 +268,7 @@ func decodeDict(v sexp, p Param, source bool) string {
 	var parts []string
 	for _, key := range order {
 		if e := held[key]; e.there {
-			parts = append(parts, strconv.Quote(key)+": "+e.shown)
+			parts = append(parts, quote(key, source)+": "+e.shown)
 		}
 	}
 	text := "{" + strings.Join(parts, ", ") + "}"

@@ -2,9 +2,11 @@ package verify_test
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/verify"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 // A counterexample's input is also given as the arguments of a call, one
@@ -29,6 +31,31 @@ func TestACounterexampleIsGivenAsTheArgumentsOfACall(t *testing.T) {
 		if !regexp.MustCompile(want).MatchString(rep.Args[i]) {
 			t.Errorf("argument %d: %q does not match %s", i, rep.Args[i], want)
 		}
+	}
+}
+
+// A string, a dict's key among them, is given as Whisker reads it: a newline
+// with Whisker's escape, and a character Whisker has no escape for as it is,
+// not as Go would escape it.
+func TestAStringArgumentIsWhiskerSource(t *testing.T) {
+	v := mustTranslate(t, "fn f(s String, d Dict[Int], n Option[String]) Int\n  ensures result != 7\n{\n"+
+		"  note := match n { Some(x) => x, None => \"\" }\n"+
+		"  if s == \"\a\\n\" && note == \"\x01\" && unwrapOr(get(d, \"\v\"), 0) == 3 { 7 } else { 0 }\n}\n", "f")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample || len(rep.Args) != 3 {
+		t.Fatalf("got %+v", rep)
+	}
+	for i, want := range []string{"^\"\a\\\\n\"$", "^\\{(.*, )?\"\v\": 3(, .*)?\\}$", "^Some\\(\"\x01\"\\)$"} {
+		if !regexp.MustCompile(want).MatchString(rep.Args[i]) {
+			t.Errorf("argument %d: %q does not match %q", i, rep.Args[i], want)
+		}
+		if _, errs := whisker.Parse("_ := f("+rep.Args[i]+")\n", "a.wsk"); len(errs) > 0 {
+			t.Errorf("argument %d: %q does not parse: %v", i, rep.Args[i], errs)
+		}
+	}
+	// What is shown is as before.
+	if want := "s = \"\\a\\n\""; !strings.Contains(rep.Detail, want) {
+		t.Errorf("shown %q, want %q in it", rep.Detail, want)
 	}
 }
 
