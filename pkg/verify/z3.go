@@ -111,6 +111,11 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 				}
 				model = again
 			}
+			if !v.bytesAgree(z3, o, timeout) {
+				return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
+					Detail: fmt.Sprintf("the solver found %s, but its bytes of a string did not match the string, so this may not be a real counterexample",
+						formatModel(v.Params, model))}, nil
+			}
 			inGo := traced(o.traces, model)
 			if reliesOn := append(append([]string{}, v.Calls...), v.Group...); len(reliesOn) > 0 {
 				confirmed, ok := v.confirm(z3, o, model, timeout)
@@ -153,12 +158,22 @@ func solve(z3, script string, params []Param, timeout time.Duration) (verdict st
 		}
 		fmt.Fprintf(&sb, "(get-value (%s))\n", strings.Join(syms, " "))
 	}
+	verdict, rest, err := ask(z3, sb.String(), timeout)
+	if err != nil || verdict == "timeout" || verdict == "" {
+		return verdict, nil, err
+	}
+	return verdict, parseModel(rest), nil
+}
+
+// ask puts a script to the solver and answers its verdict, `sat`, `unsat`,
+// `unknown` or `timeout`, and what it wrote after it.
+func ask(z3, script string, timeout time.Duration) (verdict, rest string, err error) {
 	// z3 stops itself at -t, in milliseconds; the context is the backstop for a
 	// solver that does not.
 	ctx, cancel := context.WithTimeout(context.Background(), timeout+2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, z3, fmt.Sprintf("-t:%d", timeout.Milliseconds()), "-in")
-	cmd.Stdin = strings.NewReader(sb.String())
+	cmd.Stdin = strings.NewReader(script)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	runErr := cmd.Run()
@@ -167,15 +182,15 @@ func solve(z3, script string, params []Param, timeout time.Duration) (verdict st
 	first = strings.TrimSpace(first)
 	switch first {
 	case "sat", "unsat", "unknown", "timeout":
-		return first, parseModel(rest), nil
+		return first, rest, nil
 	}
 	if ctx.Err() != nil {
-		return "timeout", nil, nil
+		return "timeout", "", nil
 	}
 	if runErr != nil || strings.Contains(text, "error") {
-		return "", nil, fmt.Errorf("error: z3 could not read the script: %s", strings.TrimSpace(text))
+		return "", "", fmt.Errorf("error: z3 could not read the script: %s", strings.TrimSpace(text))
 	}
-	return "unknown", nil, nil
+	return "unknown", "", nil
 }
 
 // finiteModel asks again for an input that breaks the obligation with every

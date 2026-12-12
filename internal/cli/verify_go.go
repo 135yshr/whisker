@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/135yshr/whisker/compiler"
@@ -174,7 +175,7 @@ func confirmInGo(path string, order []*ast.FuncStmt, outcomes map[string]*outcom
 		if o == nil || o.err != nil || o.skipped != "" || o.rep.Status != verify.Counterexample || len(o.reads) == 0 {
 			continue
 		}
-		call := fmt.Sprintf("%s(%s)", fn.Name, strings.Join(o.rep.Args, ", "))
+		call := showCall(fn.Name, o.rep.Args, o.rep.Raw)
 		said, err := runCall(path, fn.Name, o.rep.Args, o.rep.Raw)
 		switch {
 		case err != nil:
@@ -185,10 +186,29 @@ func confirmInGo(path string, order []*ast.FuncStmt, outcomes map[string]*outcom
 			o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown,
 				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but a run of %s in Go returns, so it is not reported as a counterexample",
 					o.rep.Detail, o.rep.Violates, call)}
+		case strings.Contains(said, "contract violated: "+fn.Name+" requires "):
+			// The run never got to the function's body: the input is one the
+			// function is not given.
+			o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown,
+				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but a run of %s in Go stops on the requires of %s, which the input does not satisfy there, so it is not reported as a counterexample",
+					o.rep.Detail, o.rep.Violates, call, fn.Name)}
 		default:
 			o.run = firstLine(said)
 		}
 	}
+}
+
+// showCall writes a call of fn on args as the user is shown it: an argument that
+// is a placeholder for bytes (see verify.Report.Raw) is the bytes, quoted.
+func showCall(fn string, args []string, raw map[string]string) string {
+	shown := make([]string, len(args))
+	for i, a := range args {
+		shown[i] = a
+		if value, ok := raw[strings.Trim(a, `"`)]; ok {
+			shown[i] = strconv.Quote(value)
+		}
+	}
+	return fmt.Sprintf("%s(%s)", fn, strings.Join(shown, ", "))
 }
 
 // firstLine is the first line of s.

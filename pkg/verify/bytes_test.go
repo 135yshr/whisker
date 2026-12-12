@@ -49,7 +49,7 @@ func TestTheLengthOfAStringIsItsBytes(t *testing.T) {
 // for the confirming run as a placeholder that stands for the bytes: Whisker
 // has no escape for a byte.
 func TestAStringOfBytesThatAreNotUTF8(t *testing.T) {
-	rep := verifyStringSrc(t, "fn f(s String) Bool\n  ensures len(s) != 1 || len(filter(toBytes(s), fn(b) { b > 127 })) == 0\n{\n  true\n}\n", "f")
+	rep := verifyStringSrc(t, "fn f(s String) Bool\n  requires len(s) == 1\n  ensures toBytes(s)[0] < 128\n{\n  true\n}\n", "f")
 	if rep.Status != verify.Counterexample {
 		t.Fatalf("want a counterexample, got %+v", rep)
 	}
@@ -73,7 +73,41 @@ func TestAStringOfUTF8NeedsNoPlaceholder(t *testing.T) {
 	}
 }
 
-const toBytesPrelude = "fn allUsable(s String) Bool { filter(toBytes(s), fn(b) { b < 33 || b > 126 }) == [] }\n\n"
+// What toBytes gives is tied to the string: a string the solver knows is not
+// given other bytes, so the counterexamples are real ones.
+func TestToBytesIsTiedToTheString(t *testing.T) {
+	for name, tc := range map[string]struct {
+		src  string
+		want verify.Status
+	}{
+		"one byte":      {"fn h(s String) Bool\n  requires s == \"A\"\n  ensures toBytes(s) == [65]\n{\n  true\n}\n", verify.Proved},
+		"wrong byte":    {"fn h(s String) Bool\n  requires s == \"A\"\n  ensures toBytes(s) == [66]\n{\n  true\n}\n", verify.Counterexample},
+		"several bytes": {"fn h(s String) Bool\n  requires s == \"abc\"\n  ensures toBytes(s) == [97, 98, 99]\n{\n  true\n}\n", verify.Proved},
+		"printable":     {"fn allUsable(s String) Bool\n  requires s == \"abc\"\n  ensures result\n{\n  filter(toBytes(s), fn(b) { b < 33 || b > 126 }) == []\n}\n", verify.Proved},
+		"concatenated":  {"fn h(a String) Bool\n  requires a == \"x\"\n  ensures toBytes(a + \"y\") == [120, 121]\n{\n  true\n}\n", verify.Proved},
+	} {
+		fn := "h"
+		if name == "printable" {
+			fn = "allUsable"
+		}
+		rep := verifyStringSrc(t, tc.src, fn)
+		if rep.Status != tc.want {
+			t.Errorf("%s: want %s, got %+v", name, tc.want, rep)
+		}
+		if tc.want == verify.Counterexample && rep.Detail != `s = "A"` {
+			t.Errorf("%s: got %q", name, rep.Detail)
+		}
+	}
+}
+
+// A string longer than the solver is told the bytes of may be given bytes that
+// are not its own, and what it found is then not reported as a counterexample.
+func TestBytesTheSolverDoesNotKnowAreNotAnAnswer(t *testing.T) {
+	rep := verifyStringSrc(t, "fn h(s String) Bool\n  requires s == \"hello\"\n  ensures toBytes(s) == [104, 101, 108, 108, 111]\n{\n  true\n}\n", "h")
+	if rep.Status != verify.Unknown || !strings.Contains(rep.Detail, "bytes of a string did not match the string") {
+		t.Fatalf("want unknown for the bytes, got %+v", rep)
+	}
+}
 
 func TestToBytesIsVerified(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -88,8 +122,10 @@ func TestToBytesIsVerified(t *testing.T) {
 		"accent": {"fn f(s String) Bool\n  ensures result\n{\n  toBytes(\"é\") == [195, 169]\n}\n", verify.Proved},
 		"first":  {"fn f(s String) Bool\n  requires s != \"\"\n  ensures result\n{\n  toBytes(s)[0] < 256\n}\n", verify.Proved},
 	} {
-		if rep := verifyStringSrc(t, tc.src, "f"); rep.Status != tc.want {
-			t.Errorf("%s: want %s, got %+v", name, tc.want, rep)
-		}
+		t.Run(name, func(t *testing.T) {
+			if rep := verifyStringSrc(t, tc.src, "f"); rep.Status != tc.want {
+				t.Errorf("want %s, got %+v", tc.want, rep)
+			}
+		})
 	}
 }

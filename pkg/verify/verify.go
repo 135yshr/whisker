@@ -99,6 +99,8 @@ type Verification struct {
 	fn   *ast.FuncStmt
 	// dictKeys are the keys the function reads or writes a dict under, as terms.
 	dictKeys []string
+	// bytesArgs are the strings toBytes is taken of, as terms (see bytesAgree).
+	bytesArgs []string
 }
 
 // Param is a parameter, or one element of a tuple parameter, and its SMT-LIB
@@ -523,6 +525,7 @@ type translator struct {
 	pc          string            // the path condition at the point being translated
 	usesStrings bool              // the script uses the theory of strings, which QF_BV does not have
 	concats     map[string][2]val // the two parts of each concatenation translated, by its term (see stringLength)
+	bytesArgs   []string          // the strings toBytes is taken of, as terms
 	dictKeys    []string          // the keys the script reads or writes a dict under (see finiteTemplate)
 	inContract  bool              // a callee's clause is being translated: it adds no obligations
 	names       map[string]int
@@ -922,6 +925,7 @@ func (t *translator) translate() (*Verification, error) {
 	v := &Verification{Func: fn.Name}
 	defer func() {
 		v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
+		v.bytesArgs = t.bytesArgs
 	}()
 	env := scope{}
 	for i, p := range fn.Params {

@@ -322,7 +322,8 @@ person rather than merged.
   parameter, a literal, a top-level binding of one, `==`, `!=`, `+` and a
   `match` on string literals, so a rule such as `status == "active"` is proved.
   A string is a sequence of bytes there, as it is in the program, so `len` of a
-  string (its bytes) and `toBytes(s)` are translated too, and a proof holds for
+  string (its bytes) and `toBytes(s)` (the list of the bytes of `s`; the first
+  four are known one by one) are translated too, and a proof holds for
   every string, valid UTF-8 or not. The other string builtins are not. Turn a
   parsed value into a number where the facts are read.
 

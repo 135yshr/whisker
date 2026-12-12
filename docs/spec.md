@@ -1767,7 +1767,10 @@ string, valid UTF-8 or not. A string literal is its UTF-8 bytes, so `len("é")`
 is 2. `len(s)` is the number of bytes, and, as the length of a list is, it is
 taken to be at most 2^62. `toBytes(s)` is the list of the bytes of `s`, as long
 as `s`, each element 0 to 255: `filter(toBytes(s), fn(b) { b < 0 || b > 255 })
-== []` is proved. A counterexample that holds a string that is not valid UTF-8
+== []` is proved. The solver is told what each of the first four bytes is, so a
+string of up to four bytes has its bytes known; for a longer one, a
+counterexample that rests on its bytes is not reported unless the bytes the
+solver gave are the string's, and is `unknown` when they are not. A counterexample that holds a string that is not valid UTF-8
 shows it with escapes, as `s = "\xff"`, and the run in Go that confirms it is
 given those bytes. The checker allows no ordering (`<`) on strings, so none is
 translated.
@@ -1802,7 +1805,10 @@ string, valid UTF-8 or not. A string literal is its UTF-8 bytes, so `len("é")`
 is 2. `len(s)` is the number of bytes, and, as the length of a list is, it is
 taken to be at most 2^62. `toBytes(s)` is the list of the bytes of `s`, as long
 as `s`, each element 0 to 255: `filter(toBytes(s), fn(b) { b < 0 || b > 255 })
-== []` is proved. A counterexample that holds a string that is not valid UTF-8
+== []` is proved. The solver is told what each of the first four bytes is, so a
+string of up to four bytes has its bytes known; for a longer one, a
+counterexample that rests on its bytes is not reported unless the bytes the
+solver gave are the string's, and is `unknown` when they are not. A counterexample that holds a string that is not valid UTF-8
 shows it with escapes, as `s = "\xff"`, and the run in Go that confirms it is
 given those bytes. The checker allows no ordering (`<`) on strings, so none is
 translated.
@@ -2961,6 +2967,7 @@ rebound. The [standard library reference](stdlib.md) describes each one.
 | `sort(list)`, `reverse(list)` | a sorted copy; a reversed copy |
 | `partition(results)` | a list of `Result`s split into `(values, errors)`, each in order |
 | `upper(s)`, `lower(s)`, `trim(s)` | change case; strip whitespace |
+| `toBytes(s)` | the bytes of a string, each 0 to 255, as a `List[Int]` |
 | `replace(s, old, new)`, `pad(s, width)` | replace text; pad with spaces |
 | `contains(s, sub)` | whether `s` contains `sub` |
 | `indexOf(s, sub)` | character offset of `sub` in `s`, or `-1` |

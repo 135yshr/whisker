@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -212,6 +213,10 @@ func stringValue(v sexp) (string, bool) {
 	return "", false
 }
 
+// bytesUnrolled is how many of the first bytes of a string the solver is told
+// what they are (see toBytes).
+const bytesUnrolled = 4
+
 // toBytes translates toBytes(s), the bytes of a string as a list of Ints. The
 // bytes of a string written out are written out as a list. The bytes of any
 // other string are bytes_of(s), a function the solver knows nothing of but
@@ -265,5 +270,86 @@ func (t *translator) toBytes(e *ast.CallExpr, shown ast.Expr, env scope) (val, e
 			l, zero, l, nth, zero, nth, bvLit(255, n), nth))
 	}
 	t.assumptions = append(t.assumptions, fmt.Sprintf("(= %s %s)", size.term, t.stringLength(a).term), fmt.Sprintf("(is_bytes %s)", res.term))
+	// What the bytes are, for a string of up to bytesUnrolled of them: the
+	// list is nil where the string ends, and has the code of the character
+	// where it does not. They are facts about the first elements one by one,
+	// since a fact about each would need the solver to count, which it does
+	// not do for a list. A longer string has its first bytesUnrolled bytes
+	// tied, and the rest are only known to be bytes (see bytesAgree).
+	rest := res.term
+	for j := 0; j < bytesUnrolled; j++ {
+		t.assumptions = append(t.assumptions,
+			fmt.Sprintf("(=> (= (str.len %s) %d) (= %s %s))", a.term, j, rest, nilOf(list)),
+			fmt.Sprintf("(=> (> (str.len %s) %d) (and %s (= %s ((_ int2bv 64) (str.to_code (str.at %s %d))))))",
+				a.term, j, isCons(list, rest), hd(list, rest), a.term, j))
+		rest = tl(list, rest)
+	}
+	if !contains(t.bytesArgs, a.term) {
+		t.bytesArgs = append(t.bytesArgs, a.term)
+	}
 	return res, nil
+}
+
+// bytesAgree checks a model the solver gave for the obligation o against what
+// bytes_of is: the solver knows only some of what it is (see toBytes), so a
+// model may give a string and bytes that are not the string's. It asks the
+// solver, as the script stands, for every string toBytes was taken of in o and
+// for its bytes, and answers whether each pair is a string and its own bytes.
+// What cannot be read is not a match.
+func (v *Verification) bytesAgree(z3 string, o Obligation, timeout time.Duration) bool {
+	var asked []string
+	for _, arg := range v.bytesArgs {
+		if strings.Contains(o.Script, "(bytes_of "+arg+")") {
+			asked = append(asked, arg, "(bytes_of "+arg+")")
+		}
+	}
+	if len(asked) == 0 {
+		return true
+	}
+	verdict, rest, err := ask(z3, o.Script+"(get-value ("+strings.Join(asked, " ")+"))\n", timeout)
+	if err != nil || verdict != "sat" {
+		return false
+	}
+	tops := readSexps(rest)
+	if len(tops) != 1 || len(tops[0].list) != len(asked) {
+		return false
+	}
+	pairs := tops[0].list
+	for i := 0; i < len(pairs); i += 2 {
+		if len(pairs[i].list) != 2 || len(pairs[i+1].list) != 2 || !bytesMatch(pairs[i].list[1], pairs[i+1].list[1]) {
+			return false
+		}
+	}
+	return true
+}
+
+// bytesMatch reports whether list, a list of bit vectors as the solver wrote
+// it, is the bytes of str, a string as it wrote it.
+func bytesMatch(str, list sexp) bool {
+	want, ok := stringValue(str)
+	if !ok {
+		return false
+	}
+	var got []byte
+	for list = unwrapAs(list); !list.isAtom() && len(list.list) == 3 && strings.HasPrefix(list.list[0].atom, "cons_"); list = unwrapAs(list.list[2]) {
+		lit := list.list[1].atom
+		var n uint64
+		var err error
+		switch {
+		case strings.HasPrefix(lit, "#x"):
+			n, err = strconv.ParseUint(lit[2:], 16, 64)
+		case strings.HasPrefix(lit, "#b"):
+			n, err = strconv.ParseUint(lit[2:], 2, 64)
+		default:
+			return false
+		}
+		if err != nil || n > 0xFF {
+			return false
+		}
+		got = append(got, byte(n))
+	}
+	if !list.isAtom() || !strings.HasPrefix(list.atom, "nil_") {
+		return false
+	}
+	return string(got) == want
 }
