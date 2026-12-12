@@ -2717,7 +2717,9 @@ fn rejected(s String) Bool {
 Being a String, a sentinel cannot be passed where a Go function wants an
 `error` (`errors.is(e.errX, e.errX)`): that is a compile error, as passing any
 String there is, and it says that a sentinel is its message; compare messages
-with `==`. A package variable of type `error` that is not a sentinel, or one of
+with `==`. Where a Go function takes any value (`any`, `...any`), the String is
+what it gets, so `fmt.errorf("wrap: %w", e.errX)` has no error to wrap and gives
+`wrap: %!w(string=bad)`; write `%s`, or `%v`, for the message. A package variable of type `error` that is not a sentinel, or one of
 a package outside your module, is what it was before: a value of Go's type. Two
 sentinels of one package with the same message cannot be told apart as
 Strings, so `verify` refuses a function that uses either one, in Whisker or in
