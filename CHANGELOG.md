@@ -1,3 +1,8 @@
+# [v0.90.0](https://github.com/135yshr/whisker/compare/v0.89.0...v0.90.0) (2026-12-11)
+
+## ✨ New Features
+- [`2a76498`](https://github.com/135yshr/whisker/commit/2a76498)  feat: let a pure fn call a Go function of its own module that is read completely (#146) (Issues: [`#146`](https://github.com/135yshr/whisker/issues/146) [`#116`](https://github.com/135yshr/whisker/issues/116))
+
 # [v0.89.0](https://github.com/135yshr/whisker/compare/v0.88.13...v0.89.0) (2026-12-11)
 
 ## ✨ New Features
