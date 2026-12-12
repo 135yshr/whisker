@@ -196,6 +196,28 @@ func TestAPackageThatDeclaresTheTableNameIsCompared(t *testing.T) {
 	}
 }
 
+// An import a file takes without a name of its own is named for the package it
+// imports, which need not be the last element of its path: the table is not
+// named for it either.
+func TestAPackageThatImportsAPackageNamedForTheTableIsCompared(t *testing.T) {
+	files := map[string]string{
+		"lib/lib.go": diffLib,
+		"lib/uses.go": "package lib\n\nimport \"" + goModule + "/dep\"\n\n" +
+			"func one() int { return WhiskerGoDiffFuncs.One() }\n",
+		"dep/dep.go": "package WhiskerGoDiffFuncs\n\nfunc One() int { return 1 }\n",
+	}
+	z3, funcs, run := goDiffModule(t, files, "lib.Max")
+	for _, f := range funcs {
+		m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
+		if err != nil {
+			t.Fatalf("%s: %v", f.Qualified, err)
+		}
+		if m != nil {
+			t.Errorf("%v", m)
+		}
+	}
+}
+
 // The comparison program's module path is one no module the build's go.mod
 // requires or replaces has, as it is one no directory has: a package the
 // program builds may import a package of that module.

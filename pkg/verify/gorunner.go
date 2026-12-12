@@ -94,7 +94,8 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 
 	// Where each package is, its name and its files, as JSON, which holds any
 	// path as it is: a tab in the name of a directory does not hide a package.
-	list := b.Go(b.Dir, append([]string{"list", "-json=ImportPath,Name,Dir,GoFiles,CgoFiles"}, paths...)...)
+	// The packages they import are listed too, for the names they declare.
+	list := b.Go(b.Dir, append([]string{"list", "-deps", "-json=ImportPath,Name,Dir,GoFiles,CgoFiles"}, paths...)...)
 	var listed bytes.Buffer
 	list.Stdout = &listed
 	var listErr bytes.Buffer
@@ -103,6 +104,7 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 		return nil, fmt.Errorf("error: go list failed for the comparison program: %w\n%s", err, strings.TrimSpace(listErr.String()))
 	}
 	var pkgs []goDiffPkg
+	names := map[string]string{}
 	for dec := json.NewDecoder(&listed); ; {
 		var lp struct {
 			ImportPath, Name, Dir string
@@ -112,6 +114,10 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 			break
 		} else if err != nil {
 			return nil, fmt.Errorf("error: go list gave what is not a package for the comparison program: %w", err)
+		}
+		names[lp.ImportPath] = lp.Name
+		if _, ok := byPkg[lp.ImportPath]; !ok {
+			continue
 		}
 		files := slices.Concat(lp.GoFiles, lp.CgoFiles)
 		pkgs = append(pkgs, goDiffPkg{path: lp.ImportPath, name: lp.Name, dir: lp.Dir, files: files, funcs: byPkg[lp.ImportPath]})
@@ -139,7 +145,7 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 	}
 	r := &GoRunner{bins: map[string]string{}}
 	for i, g := range internalGroups(pkgs) {
-		bin, err := buildGoProgram(b, gomod, buildPath, g, i)
+		bin, err := buildGoProgram(b, gomod, buildPath, g, i, names)
 		if err != nil {
 			return nil, err
 		}
@@ -277,7 +283,8 @@ func namedModules(gomod string) []string {
 
 // buildGoProgram builds the comparison program for the packages of g, the
 // i-th, in a module of its own in the build directory, and answers its file.
-func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i int) (string, error) {
+// names are the names the packages they import declare, by import path.
+func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i int, names map[string]string) (string, error) {
 	dir, err := os.MkdirTemp(b.Dir, goDiffDir+"-")
 	if err != nil {
 		return "", fmt.Errorf("error: Cannot create the directory of the comparison program: %w", err)
@@ -318,7 +325,7 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 	for n, p := range g.pkgs {
 		// The table is named by nothing else of the package, and its type is
 		// written without any, which the package may declare for itself.
-		name, nerr := tableName(p)
+		name, nerr := tableName(p, names)
 		if nerr != nil {
 			return "", nerr
 		}
@@ -396,8 +403,10 @@ func freeElem(dir, under string, modules []string) string {
 
 // tableName is a name for the table of p's functions that p does not declare
 // at its top level, nor take for an import in one of its files: goDiffVar, or
-// goDiffVar with a number after it.
-func tableName(p goDiffPkg) (string, error) {
+// goDiffVar with a number after it. An import with no name of its own takes
+// the name its package declares, in names by import path, which need not be
+// the last element of the path; both are kept from.
+func tableName(p goDiffPkg, names map[string]string) (string, error) {
 	taken := map[string]bool{}
 	fset := token.NewFileSet()
 	for _, name := range p.files {
@@ -410,6 +419,9 @@ func tableName(p goDiffPkg) (string, error) {
 				taken[imp.Name.Name] = true
 			} else if path, uerr := strconv.Unquote(imp.Path.Value); uerr == nil {
 				taken[path[strings.LastIndex(path, "/")+1:]] = true
+				if name, ok := names[path]; ok {
+					taken[name] = true
+				}
 			}
 		}
 		for _, d := range file.Decls {
