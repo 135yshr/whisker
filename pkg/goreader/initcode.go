@@ -122,9 +122,10 @@ func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, 
 		for _, file := range files {
 			declaredIn(file, declared)
 		}
+		// The line is the one in the file, not one a //line directive names.
 		for i, file := range files {
 			if pos, ok := initCodeIn(file, declared); ok {
-				return &InitCode{Pkg: p.path, At: at(p.goFiles[i], fset.Position(pos).Line)}, nil
+				return &InitCode{Pkg: p.path, At: at(p.goFiles[i], fset.PositionFor(pos, false).Line)}, nil
 			}
 		}
 	}

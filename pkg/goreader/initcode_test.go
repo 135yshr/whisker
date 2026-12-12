@@ -73,6 +73,8 @@ func TestInitCodeOfTheModuleIsFound(t *testing.T) {
 		"a func init":     {map[string]string{"calc/inner/setup.go": "package inner\n\nfunc init() {}\n"}, module + "/calc/inner (calc/inner/setup.go:3) has initialization code, which verify does not run"},
 		"a computed var":  {map[string]string{"calc/setup.go": "package calc\n\nimport \"os\"\n\nvar home = os.Getenv(\"HOME\")\n"}, module + "/calc (calc/setup.go:5) has initialization code, which verify does not run"},
 		"a call in a lit": {map[string]string{"calc/inner/lit.go": "package inner\n\nvar xs = []int{1, Pick(1, 2)}\n"}, module + "/calc/inner (calc/inner/lit.go:3) has initialization code, which verify does not run"},
+		// The line is the one in the file, whatever a //line directive says.
+		"under a line directive": {map[string]string{"calc/made.go": "package calc\n\nimport \"os\"\n\n//line made.tmpl:100\nvar home = os.Getenv(\"HOME\")\n"}, module + "/calc (calc/made.go:6) has initialization code, which verify does not run"},
 		// A function the package names after a basic type is called, not
 		// converted to, even from another file of the package.
 		"a shadowed conversion": {map[string]string{
