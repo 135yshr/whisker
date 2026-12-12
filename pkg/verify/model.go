@@ -119,7 +119,7 @@ func formatModel(params []Param, model map[string]sexp) string {
 		for j < len(params) && params[j].Name == p.Name && params[j].Path != nil {
 			j++
 		}
-		parts = append(parts, fmt.Sprintf("%s = %s", p.Name, tuple(params[i:j], 0, model, false)))
+		parts = append(parts, fmt.Sprintf("%s = %s", p.Name, tuple(params[i:j], 0, model, nil)))
 		i = j
 	}
 	return strings.Join(parts, ", ")
@@ -128,13 +128,15 @@ func formatModel(params []Param, model map[string]sexp) string {
 // modelArgs writes a counterexample's parameters as the arguments of a call,
 // one Whisker expression each: a tuple put back together, and an unsigned
 // 64-bit number written as a UInt wherever it is, in a tuple, a list, a dict,
-// a struct or a variant too.
-func modelArgs(params []Param, model map[string]sexp) []string {
-	var args []string
+// a struct or a variant too. A string that is not valid UTF-8 cannot be written
+// in Whisker, which has no escape for a byte: it is a placeholder literal, and
+// raw says which bytes each placeholder stands for (see sourceOut).
+func modelArgs(params []Param, model map[string]sexp) (args []string, raw map[string]string) {
+	src := &sourceOut{}
 	for i := 0; i < len(params); {
 		p := params[i]
 		if p.Path == nil {
-			args = append(args, write(valueOf(model, p), p, true))
+			args = append(args, write(valueOf(model, p), p, src))
 			i++
 			continue
 		}
@@ -142,10 +144,10 @@ func modelArgs(params []Param, model map[string]sexp) []string {
 		for j < len(params) && params[j].Name == p.Name && params[j].Path != nil {
 			j++
 		}
-		args = append(args, tuple(params[i:j], 0, model, true))
+		args = append(args, tuple(params[i:j], 0, model, src))
 		i = j
 	}
-	return args
+	return args, src.raw
 }
 
 // valueOf is the value the model gives a parameter. z3 leaves out a value that
@@ -172,12 +174,12 @@ func valueOf(model map[string]sexp, p Param) sexp {
 }
 
 // tuple writes the elements of a tuple parameter, whose paths agree before
-// depth, as one tuple; as source when source is set (see write).
-func tuple(elems []Param, depth int, model map[string]sexp, source bool) string {
+// depth, as one tuple; as source when src is not nil (see write).
+func tuple(elems []Param, depth int, model map[string]sexp, src *sourceOut) string {
 	var parts []string
 	for i := 0; i < len(elems); {
 		if len(elems[i].Path) == depth+1 {
-			parts = append(parts, write(valueOf(model, elems[i]), elems[i], source))
+			parts = append(parts, write(valueOf(model, elems[i]), elems[i], src))
 			i++
 			continue
 		}
@@ -185,7 +187,7 @@ func tuple(elems []Param, depth int, model map[string]sexp, source bool) string 
 		for j < len(elems) && len(elems[j].Path) > depth+1 && elems[j].Path[depth] == elems[i].Path[depth] {
 			j++
 		}
-		parts = append(parts, tuple(elems[i:j], depth+1, model, source))
+		parts = append(parts, tuple(elems[i:j], depth+1, model, src))
 		i = j
 	}
 	return "(" + strings.Join(parts, ", ") + ")"
@@ -202,18 +204,18 @@ func unwrapAs(v sexp) sexp {
 
 // decode writes a value of the solver's as the program would.
 func decode(v sexp, p Param) string {
-	return write(v, p, false)
+	return write(v, p, nil)
 }
 
-// write is decode, or, when source is set, the value as Whisker source: a
+// write is decode, or, when src is not nil, the value as Whisker source: a
 // UInt has its suffix, at any depth, so that a call of the function on it
 // type-checks.
-func write(v sexp, p Param, source bool) string {
+func write(v sexp, p Param, src *sourceOut) string {
 	if p.Data != nil {
-		return decodeData(v, p, source)
+		return decodeData(v, p, src)
 	}
 	if p.Dict != nil {
-		return decodeDict(v, p, source)
+		return decodeDict(v, p, src)
 	}
 	v = unwrapAs(v)
 	if p.Fields != nil {
@@ -221,7 +223,7 @@ func write(v sexp, p Param, source bool) string {
 		var parts []string
 		if !v.isAtom() && len(v.list) == len(p.Fields)+1 {
 			for i, f := range p.Fields {
-				parts = append(parts, write(v.list[i+1], f, source))
+				parts = append(parts, write(v.list[i+1], f, src))
 			}
 		}
 		return "(" + strings.Join(parts, ", ") + ")"
@@ -229,7 +231,7 @@ func write(v sexp, p Param, source bool) string {
 	if p.Elem != nil {
 		var items []string
 		for !v.isAtom() && len(v.list) == 3 && strings.HasPrefix(v.list[0].atom, "cons_") {
-			items = append(items, write(v.list[1], *p.Elem, source))
+			items = append(items, write(v.list[1], *p.Elem, src))
 			v = unwrapAs(v.list[2])
 		}
 		return "[" + strings.Join(items, ", ") + "]"
@@ -238,13 +240,13 @@ func write(v sexp, p Param, source bool) string {
 		return decodeFloat(v)
 	}
 	if p.Sort == "String" {
-		return showString(v, source)
+		return showString(v, src)
 	}
 	lit := v.atom
 	if lit == "true" || lit == "false" {
 		return lit
 	}
-	if source && p.Bits == 64 && !p.Signed {
+	if src != nil && p.Bits == 64 && !p.Signed {
 		return number(lit, p).String() + "u"
 	}
 	return number(lit, p).String()

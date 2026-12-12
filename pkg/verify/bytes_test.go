@@ -1,0 +1,95 @@
+package verify_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/135yshr/whisker/pkg/verify"
+)
+
+// A string is a sequence of bytes: the script says so first, before the logic.
+func TestAScriptWithStringsSetsTheByteAlphabet(t *testing.T) {
+	v := mustTranslate(t, "fn f(s String) Bool\n  ensures result == (s == \"x\")\n{\n  s == \"x\"\n}\n", "f")
+	if s := script(v); !strings.Contains(s, "(set-option :encoding ascii)\n(set-logic ALL)") {
+		t.Errorf("the encoding option is not set before the logic:\n%s", s)
+	}
+	v = mustTranslate(t, "fn f(n Int) Bool\n  ensures result\n{\n  n == n\n}\n", "f")
+	if s := script(v); strings.Contains(s, "set-option") {
+		t.Errorf("a script without strings sets the encoding:\n%s", s)
+	}
+}
+
+// A literal is its UTF-8 bytes, each one character of the solver's.
+func TestAStringLiteralIsItsBytes(t *testing.T) {
+	v := mustTranslate(t, "fn f(s String) Bool\n  ensures result == (s == \"x\")\n{\n  s == \"é\"\n}\n", "f")
+	if s := script(v); !strings.Contains(s, `"\u{c3}\u{a9}"`) {
+		t.Errorf("literal is not its bytes:\n%s", s)
+	}
+}
+
+func TestTheLengthOfAStringIsItsBytes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		src  string
+		want verify.Status
+	}{
+		"literal":       {"fn f(s String) Bool\n  ensures result\n{\n  len(\"ab\") == 2\n}\n", verify.Proved},
+		"concatenation": {"fn f(a String, b String) Bool\n  ensures result\n{\n  len(a + b) == len(a) + len(b)\n}\n", verify.Proved},
+		"not negative":  {"fn f(s String) Int\n  ensures result >= 0\n{\n  len(s)\n}\n", verify.Proved},
+		"two bytes":     {"fn f(s String) Bool\n  ensures result\n{\n  len(\"é\") == 1\n}\n", verify.Counterexample},
+		"two bytes ok":  {"fn f(s String) Bool\n  ensures result\n{\n  len(\"é\") == 2\n}\n", verify.Proved},
+		"wrong length":  {"fn f(s String) Bool\n  ensures result\n{\n  len(s) == 3\n}\n", verify.Counterexample},
+	} {
+		if rep := verifyStringSrc(t, tc.src, "f"); rep.Status != tc.want {
+			t.Errorf("%s: want %s, got %+v", name, tc.want, rep)
+		}
+	}
+}
+
+// A string of bytes that are not UTF-8 is shown as Go shows it, and written
+// for the confirming run as a placeholder that stands for the bytes: Whisker
+// has no escape for a byte.
+func TestAStringOfBytesThatAreNotUTF8(t *testing.T) {
+	rep := verifyStringSrc(t, "fn f(s String) Bool\n  ensures len(s) != 1 || len(filter(toBytes(s), fn(b) { b > 127 })) == 0\n{\n  true\n}\n", "f")
+	if rep.Status != verify.Counterexample {
+		t.Fatalf("want a counterexample, got %+v", rep)
+	}
+	if !strings.HasPrefix(rep.Detail, `s = "\x`) {
+		t.Errorf("want the bytes shown as Go does, got %q", rep.Detail)
+	}
+	if len(rep.Args) != 1 || len(rep.Raw) != 1 {
+		t.Fatalf("want one argument standing for one raw string, got %q and %q", rep.Args, rep.Raw)
+	}
+	raw, ok := rep.Raw[strings.Trim(rep.Args[0], `"`)]
+	if !ok || len(raw) != 1 || raw[0] < 0x80 {
+		t.Errorf("the placeholder %s does not stand for the bytes: %q", rep.Args[0], rep.Raw)
+	}
+}
+
+// A string that is valid UTF-8 is written as source and needs no placeholder.
+func TestAStringOfUTF8NeedsNoPlaceholder(t *testing.T) {
+	rep := verifyStringSrc(t, "fn f(s String) Bool\n  ensures result == false\n{\n  s == \"é\"\n}\n", "f")
+	if rep.Status != verify.Counterexample || len(rep.Raw) != 0 || len(rep.Args) != 1 || rep.Args[0] != `"é"` {
+		t.Fatalf("got %+v", rep)
+	}
+}
+
+const toBytesPrelude = "fn allUsable(s String) Bool { filter(toBytes(s), fn(b) { b < 33 || b > 126 }) == [] }\n\n"
+
+func TestToBytesIsVerified(t *testing.T) {
+	for name, tc := range map[string]struct {
+		src  string
+		want verify.Status
+	}{
+		"length": {"fn f(s String) Bool\n  ensures result\n{\n  len(toBytes(s)) == len(s)\n}\n", verify.Proved},
+		"range":  {"fn f(s String) Bool\n  ensures result\n{\n  filter(toBytes(s), fn(b) { b < 0 || b > 255 }) == []\n}\n", verify.Proved},
+		"usable": {"fn f(s String) Bool\n  ensures result\n{\n  filter(toBytes(\"abc\"), fn(b) { b < 33 || b > 126 }) == []\n}\n", verify.Proved},
+		"space":  {"fn f(s String) Bool\n  ensures result\n{\n  filter(toBytes(\"a b\"), fn(b) { b < 33 || b > 126 }) != []\n}\n", verify.Proved},
+		"false":  {"fn f(s String) Bool\n  ensures result\n{\n  toBytes(s) == []\n}\n", verify.Counterexample},
+		"accent": {"fn f(s String) Bool\n  ensures result\n{\n  toBytes(\"é\") == [195, 169]\n}\n", verify.Proved},
+		"first":  {"fn f(s String) Bool\n  requires s != \"\"\n  ensures result\n{\n  toBytes(s)[0] < 256\n}\n", verify.Proved},
+	} {
+		if rep := verifyStringSrc(t, tc.src, "f"); rep.Status != tc.want {
+			t.Errorf("%s: want %s, got %+v", name, tc.want, rep)
+		}
+	}
+}

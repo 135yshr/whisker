@@ -484,7 +484,7 @@ The core has exactly seven conversions, and no others:
 | `toInt(u)` | `UInt -> Option[Int]`, `None` if `u` is more than the largest `Int` |
 
 `int(v)`, `float(v)`, `string(v)` and `int(true)` are compile errors that name
-the function to write instead. A finer conversion (bytes, runes, a width) goes
+the function to write instead. A finer conversion (runes, a width) goes
 through a Go package in effect code.
 
 A string is read as a number, ignoring space around it. Text that is not one,
@@ -1754,17 +1754,23 @@ either way, as an argument is. A counterexample shows a struct as
 `r = Err(true)`, `o = None`. A type that contains itself (a tree, a linked list)
 and a field of a type that is not translated are out of scope, and the reason
 names the type and the field. Besides `len`, only `map`, `filter` and `fold`
-over a list and `get` of a dict are translated (below); no other builtin is.
+over a list, `toBytes` of a string and `get` of a dict are translated (below);
+no other builtin is.
 
-A `String` is the solver's `String` sort, so a string parameter, result, local,
-literal, `==`, `!=`, `+` (concatenation) and a `match` on string literals are
-translated, and a counterexample shows a string quoted, as `status = "ab"`. A
-program's strings are bytes and the solver's are characters, which agree on
-text that is valid UTF-8: equality and concatenation mean the same, and a
-proof is about such text, with characters up to U+2FFFF. A string literal that
-is not valid UTF-8 or has a larger character is refused. `len` of a string is
-not translated, since it counts bytes and the solver counts characters. The
-checker allows no ordering (`<`) on strings, so none is translated.
+A `String` is the solver's `String` sort, set to its 8-bit alphabet, so a string
+parameter, result, local, literal, `==`, `!=`, `+` (concatenation), `len` and a
+`match` on string literals are translated, and a counterexample shows a string
+quoted, as `status = "ab"`. A program's strings are bytes, and so are the
+solver's: each character it has is one byte, 0 to 255. Equality, concatenation
+and length mean what they mean in the program, and a proof is about every
+string, valid UTF-8 or not. A string literal is its UTF-8 bytes, so `len("é")`
+is 2. `len(s)` is the number of bytes, and, as the length of a list is, it is
+taken to be at most 2^62. `toBytes(s)` is the list of the bytes of `s`, as long
+as `s`, each element 0 to 255: `filter(toBytes(s), fn(b) { b < 0 || b > 255 })
+== []` is proved. A counterexample that holds a string that is not valid UTF-8
+shows it with escapes, as `s = "\xff"`, and the run in Go that confirms it is
+given those bytes. The checker allows no ordering (`<`) on strings, so none is
+translated.
 
 A `Dict[V]` is an array of the solver's from `String` to the `Option` of `V`:
 `None` under a key that is not in the dict, `Some(v)` under one that is. A dict
@@ -1786,15 +1792,20 @@ parameter other than a tuple. An empty dict literal is translated where its type
 is written (as a result or an argument) and refused elsewhere, since the checker
 does not know what it holds.
 
-A `String` is the solver's `String` sort, so a string parameter, result, local,
-literal, `==`, `!=`, `+` (concatenation) and a `match` on string literals are
-translated, and a counterexample shows a string quoted, as `status = "ab"`. A
-program's strings are bytes and the solver's are characters, which agree on
-text that is valid UTF-8: equality and concatenation mean the same, and a
-proof is about such text, with characters up to U+2FFFF. A string literal that
-is not valid UTF-8 or has a larger character is refused. `len` of a string is
-not translated, since it counts bytes and the solver counts characters. The
-checker allows no ordering (`<`) on strings, so none is translated.
+A `String` is the solver's `String` sort, set to its 8-bit alphabet, so a string
+parameter, result, local, literal, `==`, `!=`, `+` (concatenation), `len` and a
+`match` on string literals are translated, and a counterexample shows a string
+quoted, as `status = "ab"`. A program's strings are bytes, and so are the
+solver's: each character it has is one byte, 0 to 255. Equality, concatenation
+and length mean what they mean in the program, and a proof is about every
+string, valid UTF-8 or not. A string literal is its UTF-8 bytes, so `len("é")`
+is 2. `len(s)` is the number of bytes, and, as the length of a list is, it is
+taken to be at most 2^62. `toBytes(s)` is the list of the bytes of `s`, as long
+as `s`, each element 0 to 255: `filter(toBytes(s), fn(b) { b < 0 || b > 255 })
+== []` is proved. A counterexample that holds a string that is not valid UTF-8
+shows it with escapes, as `s = "\xff"`, and the run in Go that confirms it is
+given those bytes. The checker allows no ordering (`<`) on strings, so none is
+translated.
 
 A list may hold tuples (`List[(Int, Int)]`): the tuple is a datatype of its
 own inside the list, one field per element, and a list pattern takes it apart

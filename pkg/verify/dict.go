@@ -235,7 +235,7 @@ func (p *DictParam) isNone(v sexp) bool {
 // "b": 2}, with the keys in order. A key stored twice is the last one, and one
 // that holds None is not there. A value that is not an array of stores is
 // written as the solver wrote it.
-func decodeDict(v sexp, p Param, source bool) string {
+func decodeDict(v sexp, p Param, src *sourceOut) string {
 	def, stores, ok := dictModel(v)
 	if !ok {
 		return render(v)
@@ -262,13 +262,13 @@ func decodeDict(v sexp, p Param, source bool) string {
 		if some.isAtom() || len(some.list) != 2 {
 			return render(v)
 		}
-		held[key] = entry{write(some.list[1], p.Dict.Value, source), true}
+		held[key] = entry{write(some.list[1], p.Dict.Value, src), true}
 	}
 	slices.Sort(order)
 	var parts []string
 	for _, key := range order {
 		if e := held[key]; e.there {
-			parts = append(parts, quote(key, source)+": "+e.shown)
+			parts = append(parts, quote(key, src)+": "+e.shown)
 		}
 	}
 	text := "{" + strings.Join(parts, ", ") + "}"

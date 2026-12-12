@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,7 +37,14 @@ const RunCallTimeout = 30 * time.Second
 // of the user's module or of a module it requires (see
 // goreader.FindInitCode), is not run: that is an error too. The run is in an empty directory of its own, with nothing of the
 // environment but PATH and the temporary directory (see goreader.RunEnv).
-func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
+//
+// A string that is not valid UTF-8 cannot be written in Whisker, which has no
+// escape for a byte. Such an argument is written as a placeholder, a string
+// literal of text that is not the string's, and raw maps each placeholder to
+// the bytes it stands for: they are put in the Go made of the program, in the
+// literal's place. A placeholder that is not in the Go exactly once is an
+// error.
+func (c *Compiler) RunCall(srcPath, fn string, args []string, raw map[string]string) (string, error) {
 	source, err := os.ReadFile(srcPath)
 	if err != nil {
 		return "", &ReadError{Path: srcPath, Err: err}
@@ -76,6 +84,13 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 		return "", errors.New("error: Cannot mark the call in the program built to run it")
 	}
 	goCode = strings.Replace(goCode, bound, fmt.Sprintf("rt.Print(rt.NewString(%q))", mark), 1)
+	for placeholder, value := range raw {
+		literal := strconv.Quote(placeholder)
+		if strings.Count(goCode, literal) != 1 {
+			return "", fmt.Errorf("error: Cannot put the bytes of an argument in the program built to run it: %s is not there once", literal)
+		}
+		goCode = strings.Replace(goCode, literal, strconv.Quote(value), 1)
+	}
 	err = c.finishBuildDir(site, buildFile{"main.go", goCode})
 	if err != nil {
 		return "", err

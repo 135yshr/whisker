@@ -42,6 +42,10 @@ type Report struct {
 	// Args is, for a counterexample, its input as the arguments of a call of
 	// the function, one Whisker expression per parameter, for a run to try.
 	Args []string
+	// Raw is, for a counterexample, the strings of Args that are not valid
+	// UTF-8, which Whisker cannot write: each is a placeholder literal in
+	// Args, mapped to the bytes it stands for. A run replaces them.
+	Raw map[string]string
 }
 
 // DefaultTimeout is how long the solver is given for each obligation.
@@ -123,8 +127,9 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 				// the one the run takes: the run's is the one named.
 				inGo = confirmed
 			}
+			args, raw := modelArgs(v.Params, model)
 			return Report{Func: v.Func, Status: Counterexample, Detail: formatModel(v.Params, model), Violates: o.Description, InGo: inGo,
-				Args: modelArgs(v.Params, model)}, nil
+				Args: args, Raw: raw}, nil
 		default:
 			if rep.Status == Proved {
 				rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,

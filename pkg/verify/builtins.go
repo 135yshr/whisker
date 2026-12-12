@@ -221,6 +221,17 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 		t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s (%s) %s %s)", fun, listParams, list, body))
 		res := val{term: onAll(fun), sort: xs.sort}
 		t.assumptions = append(t.assumptions, fmt.Sprintf("(bvsle %s %s)", t.lengthOf(res).term, t.lengthOf(xs).term))
+		if strings.HasPrefix(xs.term, "(bytes_of ") {
+			// What the solver knows of the bytes of a string is what each
+			// element is (see toBytes), so it cannot see that a filter of them
+			// keeps none, though no element passes: that takes induction over
+			// the list. A filter keeps nothing if no element passes, which is
+			// true of every list, and is said here for lists of bytes (see toBytes).
+			zero := bvLit(0, n)
+			t.assumptions = append(t.assumptions, fmt.Sprintf(
+				"(forall ((l %s)) (! (=> (and (is_bytes l) (forall ((i (_ BitVec 64))) (=> (and (bvsge i %s) (bvslt i %s)) (not (%s (%s l i)))))) (= (%s l) %s)) :pattern ((%s l))))",
+				list, zero, fmt.Sprintf("(len_%s l)", list), step, t.nthFun(xs.sort), fun, nilOf(xs.sort), fun))
+		}
 		return res, nil
 	}
 	body := fmt.Sprintf("(ite %s a %s)", isNil(xs.sort, l), onRest(fun))

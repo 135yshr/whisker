@@ -321,10 +321,10 @@ person rather than merged.
 - **Compare strings; count with numbers.** `verify` translates a string
   parameter, a literal, a top-level binding of one, `==`, `!=`, `+` and a
   `match` on string literals, so a rule such as `status == "active"` is proved.
-  It does not translate `len` of a string (a program counts bytes, the solver
-  characters) or the other string builtins, and a proof is about text that is
-  valid UTF-8. Turn a length or a parsed value into a number where the facts are
-  read.
+  A string is a sequence of bytes there, as it is in the program, so `len` of a
+  string (its bytes) and `toBytes(s)` are translated too, and a proof holds for
+  every string, valid UTF-8 or not. The other string builtins are not. Turn a
+  parsed value into a number where the facts are read.
 
 ### What the proof does not cover
 

@@ -9,8 +9,8 @@ func TestAStringTheSolverWritesAsAnExpressionIsShown(t *testing.T) {
 		`((s ""))`:                             `""`,
 		`((s "ab"))`:                           `"ab"`,
 		`((s (str.++ "x" (str.power "a" 3))))`: `"xaaa"`,
-		`((s (str.++ "\u{e9}" "b" (str.power "" 2))))`: `"éb"`,
-		`((s (str.power "ab" 0)))`:                     `""`,
+		`((s (str.++ "\u{c3}\u{a9}" "b" (str.power "" 2))))`: `"éb"`,
+		`((s (str.power "ab" 0)))`:                           `""`,
 	} {
 		m := parseModel(text)
 		if got := decode(m["s"], Param{Sort: "String"}); got != want {

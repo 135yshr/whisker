@@ -111,7 +111,7 @@ func TestACounterexampleARunDoesNotBreakIsUnknown(t *testing.T) {
 	offlineGo(t)
 	saved := runCall
 	t.Cleanup(func() { runCall = saved })
-	runCall = func(path, fn string, args []string) (string, error) { return "", nil }
+	runCall = func(path, fn string, args []string, raw map[string]string) (string, error) { return "", nil }
 	path := calcApp(t, "fn next(n Int) Int\n  requires n >= 0 && n <= 127\n  ensures result > n\n{\n  calc.inc(n)\n}\n")
 	out, errs, code := verifyIn(t, path)
 	want := "unknown: next (the solver found n = 127, which breaks ensures result > n, but a run of next(127) in Go returns, so it is not reported as a counterexample)\n"

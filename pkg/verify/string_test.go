@@ -69,14 +69,6 @@ func TestStringLiteralsAreEscaped(t *testing.T) {
 	}
 }
 
-// len counts bytes in a program and characters in the solver: not translated.
-func TestTheLengthOfAStringIsNotTranslated(t *testing.T) {
-	_, err := translate(t, "fn f(s String) Int\n  ensures result >= 0\n{\n  len(s)\n}\n", "f")
-	if err == nil || !strings.Contains(err.Error(), "bytes") {
-		t.Fatalf("want a refusal naming bytes, got %v", err)
-	}
-}
-
 // A top-level binding of a string is a constant, as one of a number is: the
 // name stands for its value, a concatenation of constants included.
 func TestAStringConstantIsRead(t *testing.T) {
@@ -95,8 +87,6 @@ func TestAStringConstantIsRead(t *testing.T) {
 			}
 		})
 	}
-	// A character past U+2FFFF is not something the solver's strings hold.
-	refused(t, "bad := \"\U000E0001\"\n\nfn f(s String) Bool\n  ensures result || !result\n{\n  s == bad\n}\n", "is not a parameter or a local")
 }
 
 // A string parameter is never the measure of a recursion: an integer that

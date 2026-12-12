@@ -25,10 +25,11 @@ var newGoRun = func(b verify.GoBuild, funcs []*goreader.Func) (verify.GoRun, err
 	return run, nil
 }
 
-// runCall runs the function fn of the program in path on args, built as
+// runCall runs the function fn of the program in path on args (see
+// verify.Report.Raw for raw), built as
 // `whisker run` builds it (see compiler.RunCall). A test stands in a run.
-var runCall = func(path, fn string, args []string) (string, error) {
-	return compiler.New(nil).RunCall(path, fn, args)
+var runCall = func(path, fn string, args []string, raw map[string]string) (string, error) {
+	return compiler.New(nil).RunCall(path, fn, args, raw)
 }
 
 // propSettings is the seed and the number of inputs that the Go functions of
@@ -174,7 +175,7 @@ func confirmInGo(path string, order []*ast.FuncStmt, outcomes map[string]*outcom
 			continue
 		}
 		call := fmt.Sprintf("%s(%s)", fn.Name, strings.Join(o.rep.Args, ", "))
-		said, err := runCall(path, fn.Name, o.rep.Args)
+		said, err := runCall(path, fn.Name, o.rep.Args, o.rep.Raw)
 		switch {
 		case err != nil:
 			o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown, InGo: o.rep.InGo,

@@ -34,7 +34,7 @@ func TestRunCallRunsOneFunction(t *testing.T) {
 		{"ratio", []string{"4", "2"}, ""},
 		{"total", []string{"[1u, 18446744073709551614u]"}, ""},
 	} {
-		said, err := c.RunCall(path, tc.fn, tc.args)
+		said, err := c.RunCall(path, tc.fn, tc.args, nil)
 		if err != nil {
 			t.Fatalf("%s%v: %v", tc.fn, tc.args, err)
 		}
@@ -67,7 +67,7 @@ func TestRunCallDoesNotRunTheTopLevel(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	said, err := whiskerCompiler().RunCall(path, "capped", []string{"1"})
+	said, err := whiskerCompiler().RunCall(path, "capped", []string{"1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestRunCallThatStopsBeforeTheCallIsAnError(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	said, err := whiskerCompiler().RunCall(path, "id", []string{"1"})
+	said, err := whiskerCompiler().RunCall(path, "id", []string{"1"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "the program stopped before id was called: ") ||
 		!strings.Contains(err.Error(), "Division by zero") {
 		t.Fatalf("said %q, error %v", said, err)
@@ -109,7 +109,7 @@ func TestRunCallMarksTheCallThoughTheProgramDeclaresPrint(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	said, err := whiskerCompiler().RunCall(path, "ratio", []string{"1", "0"})
+	said, err := whiskerCompiler().RunCall(path, "ratio", []string{"1", "0"}, nil)
 	if err != nil || !strings.Contains(said, "Division by zero") {
 		t.Fatalf("said %q, error %v", said, err)
 	}
@@ -121,8 +121,43 @@ func TestRunCallThatDoesNotBuildIsAnError(t *testing.T) {
 	if err := os.WriteFile(path, []byte("fn id(n Int) Int {\n  n\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if said, err := whiskerCompiler().RunCall(path, "id", []string{"\"x\""}); err == nil {
+	if said, err := whiskerCompiler().RunCall(path, "id", []string{"\"x\""}, nil); err == nil {
 		t.Fatalf("no error; the run said %q", said)
+	}
+}
+
+// A string that is not valid UTF-8 has no spelling in Whisker, so it is given
+// as a placeholder, and the run has the bytes in its place.
+func TestRunCallPutsTheBytesOfAStringInItsPlace(t *testing.T) {
+	src := "fn one(s String) Int\n  ensures result != 1\n{\n  len(s)\n}\n"
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := whiskerCompiler()
+	// One byte that is not UTF-8: with the bytes in, len is 1 and the
+	// contract breaks. The placeholder itself is longer, and would not.
+	said, err := c.RunCall(path, "one", []string{`"whisker-raw-bytes-0"`}, map[string]string{"whisker-raw-bytes-0": "\xff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(said, "contract violated: one ensures result != 1") {
+		t.Errorf("the run did not have the bytes: %q", said)
+	}
+	said, err = c.RunCall(path, "one", []string{`"whisker-raw-bytes-0"`}, nil)
+	if err != nil || said != "" {
+		t.Errorf("without them the placeholder is the string: %q, %v", said, err)
+	}
+}
+
+func TestRunCallWithAPlaceholderThatIsNotThereIsAnError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	if err := os.WriteFile(path, []byte("fn id(s String) String {\n  s\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := whiskerCompiler().RunCall(path, "id", []string{`"x"`}, map[string]string{"whisker-raw-bytes-0": "\xff"})
+	if err == nil || !strings.Contains(err.Error(), "whisker-raw-bytes-0") {
+		t.Fatalf("want an error naming the placeholder, got %v", err)
 	}
 }
 
@@ -187,7 +222,7 @@ func TestRunCallRunsNoInitializationCodeOfAReplacedRuntime(t *testing.T) {
 	// Nowhere above the working directory, nor above the test binary, is a
 	// source tree of Whisker: the compiler is as one installed.
 	t.Chdir(root)
-	said, err := whiskerCompiler().RunCall(filepath.Join(app, "a.wsk"), "next", []string{"1"})
+	said, err := whiskerCompiler().RunCall(filepath.Join(app, "a.wsk"), "next", []string{"1"}, nil)
 	// The runtime has package variables of its own that are not plain: the
 	// search stops on the first, wherever it is.
 	if err == nil || !strings.HasPrefix(err.Error(), "github.com/135yshr/whisker/runtime/") ||
