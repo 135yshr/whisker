@@ -64,6 +64,11 @@ type Interpreter struct {
 	// goImports holds the Go packages the program has imported, by the name it
 	// calls them: the alias if it gave one, the package's own name if not.
 	goImports map[string]map[string]reflect.Value
+	// goPaths is the import path of each name in goImports.
+	goPaths map[string]string
+	// goRuneShapes says where a Go rune sits in what a Go member answers, by
+	// import path and Go name; see SetGoRuneShapes.
+	goRuneShapes map[string]string
 }
 
 // GoPackages is the Go packages a program may reach, by import path: each
@@ -74,6 +79,16 @@ type GoPackages = map[string]map[string]reflect.Value
 // how an interpreter starts, every Go import is refused.
 func (interp *Interpreter) SetGoPackages(p GoPackages) {
 	interp.goPackages = p
+}
+
+// SetGoRuneShapes says where a Go rune sits in what a member of a Go package
+// answers, by import path and Go name ("unicode.ToUpper": "r"), in the words of
+// rt.Runes. Reflection cannot tell a rune from an int32, and the playground's
+// checker knows nothing of Go's types, so this is what makes a rune a Rune
+// there, as the checker's types do in a compiled program. A type the checker
+// does know wins over it.
+func (interp *Interpreter) SetGoRuneShapes(shapes map[string]string) {
+	interp.goRuneShapes = shapes
 }
 
 // New creates a new Interpreter that writes output to w.
@@ -226,6 +241,7 @@ func (interp *Interpreter) Run(prog *ast.Program) {
 	// position left over from the last one must not be reported against this.
 	rt.Here("")
 	interp.goImports = nil
+	interp.goPaths = nil
 
 	defer func() {
 		if r := recover(); r != nil {
@@ -910,7 +926,7 @@ func (interp *Interpreter) dispatchBuiltin(name string, args []rt.Value) (rt.Val
 func (interp *Interpreter) evalCall(e *ast.CallExpr, env *Environment) rt.Value {
 	// Handle member calls (method dispatch and stdlib)
 	if member, ok := e.Fn.(*ast.MemberExpr); ok {
-		return interp.evalMemberCall(member, e.Args, env)
+		return interp.evalMemberCall(e, member, e.Args, env)
 	}
 
 	// Evaluate arguments
@@ -957,7 +973,11 @@ func (interp *Interpreter) noteSite(ident *ast.Ident, nargs int) {
 	}
 }
 
-func (interp *Interpreter) evalMemberCall(member *ast.MemberExpr, rawArgs []ast.Expr, env *Environment) rt.Value {
+func (interp *Interpreter) evalMemberCall(call *ast.CallExpr, member *ast.MemberExpr, rawArgs []ast.Expr, env *Environment) rt.Value {
+	return interp.goRunes(interp.evalMemberCallPlain(member, rawArgs, env), call, member)
+}
+
+func (interp *Interpreter) evalMemberCallPlain(member *ast.MemberExpr, rawArgs []ast.Expr, env *Environment) rt.Value {
 	// A Go package is looked for before any binding, as the compiled program
 	// resolves the name.
 	pkg, goPkg := interp.goPackageOf(member.Object)
@@ -1164,12 +1184,12 @@ func (interp *Interpreter) evalMember(e *ast.MemberExpr, env *Environment) rt.Va
 		if _, isType := goTypeMember(member); isType {
 			panic(rt.Defect("error: %s.%s is a Go type, not a value, so it cannot be used as one", wrote, e.Member))
 		}
-		return rt.FromGo(member.Interface())
+		return interp.goRunes(rt.FromGo(member.Interface()), e, e)
 	}
 	obj := interp.evalExpr(e.Object, env)
 	// A member read rather than called is the same question in both backends,
 	// so it is the same answer: what a struct holds, or the method bound to it.
-	return rt.GetMember(obj, e.Member)
+	return interp.goRunes(rt.GetMember(obj, e.Member), e, e)
 }
 
 // --- Pipe ---
@@ -1192,7 +1212,7 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) rt.Value 
 			args = append(args, interp.evalExpr(a, env))
 		}
 		if goPkg {
-			return interp.callGoMember(member, pkg, args)
+			return interp.goRunes(interp.callGoMember(member, pkg, args), e, member)
 		}
 
 		// Handle ident call
@@ -1227,7 +1247,7 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) rt.Value 
 
 	if member, ok := e.Right.(*ast.MemberExpr); ok {
 		if pkg, goPkg := interp.goPackageOfMember(member); goPkg {
-			return interp.callGoMember(member, pkg, []rt.Value{left})
+			return interp.goRunes(interp.callGoMember(member, pkg, []rt.Value{left}), e, member)
 		}
 	}
 
@@ -1510,4 +1530,31 @@ func failUndefinedFunc(name string) rt.Value {
 //go:noinline
 func failArity(name string, want, got int) {
 	rt.Defect("error: %s requires %d argument(s), got %d", name, want, got)
+}
+
+// goRunes makes a Rune of what Go answered where a rune is. The checker's type
+// of the expression says so when it knows one (the same types.RuneShape the
+// generator uses); when it knows nothing of Go, as the playground's does not,
+// the table of Go's own declarations does.
+func (interp *Interpreter) goRunes(v rt.Value, at ast.Expr, member *ast.MemberExpr) rt.Value {
+	shape := ""
+	if interp.typeInfo != nil {
+		if t := interp.typeInfo.ExprTypes[at]; t != nil && !types.IsAny(t) {
+			shape = types.RuneShape(t)
+			if shape == "" {
+				return v
+			}
+		}
+	}
+	if shape == "" && member != nil {
+		if id, ok := member.Object.(*ast.Ident); ok {
+			if path, ok := interp.goPaths[id.Name]; ok {
+				shape = interp.goRuneShapes[path+"."+goName(member.Member)]
+			}
+		}
+	}
+	if shape == "" {
+		return v
+	}
+	return rt.Runes(v, shape)
 }

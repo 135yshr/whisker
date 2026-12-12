@@ -72,6 +72,7 @@ func Generate(paths []string) ([]byte, error) {
 	imp := importer.ForCompiler(token.NewFileSet(), "source", nil)
 	var body bytes.Buffer
 	var imports bytes.Buffer
+	var shapes []string
 	for _, path := range paths {
 		pkg, err := imp.Import(path)
 		if err != nil {
@@ -86,6 +87,11 @@ func Generate(paths []string) ([]byte, error) {
 				continue
 			}
 			obj := scope.Lookup(name)
+			if keep(obj) && !isConvertible(path, obj) {
+				if shape := runeShape(obj); shape != "" {
+					shapes = append(shapes, fmt.Sprintf("\t%q: %q,\n", path+"."+name, shape))
+				}
+			}
 			switch {
 			case isConvertible(path, obj):
 				// A type a program converts to, written as a call. It is held as
@@ -111,6 +117,15 @@ func Generate(paths []string) ([]byte, error) {
 	src.WriteString("// to by calling them, each as its reflect.Type.\n")
 	src.WriteString("var Packages = map[string]map[string]reflect.Value{\n")
 	src.Write(body.Bytes())
+	src.WriteString("}\n\n")
+	src.WriteString("// RuneShapes says where a Go rune sits in what a member answers, by import path\n")
+	src.WriteString("// and Go name: the words of rt.Runes. Reflection cannot tell a rune from an\n")
+	src.WriteString("// int32, and the playground has no checker types for Go, so this is how it\n")
+	src.WriteString("// reads a rune as a Rune, as a compiled program does.\n")
+	src.WriteString("var RuneShapes = map[string]string{\n")
+	for _, line := range shapes {
+		src.WriteString(line)
+	}
 	src.WriteString("}\n")
 	return format.Source(src.Bytes())
 }
@@ -199,4 +214,76 @@ func isUintConst(obj types.Object) bool {
 	}
 	_, exact := constant.Uint64Val(v)
 	return exact
+}
+
+// runeShape says where a rune sits in what a function answers, or in what a
+// constant or variable holds, in the words of rt.Runes; empty when nowhere. It
+// reads Go's types the way the compiler's loader does.
+func runeShape(obj types.Object) string {
+	sig, ok := obj.Type().(*types.Signature)
+	if !ok {
+		return keepRune(typeShape(obj.Type()))
+	}
+	res := sig.Results()
+	n := res.Len()
+	fails := n > 0 && isError(res.At(n-1).Type())
+	if fails {
+		n--
+	}
+	var parts []string
+	for i := 0; i < n; i++ {
+		parts = append(parts, typeShape(res.At(i).Type()))
+	}
+	var inner string
+	switch len(parts) {
+	case 0:
+		return ""
+	case 1:
+		inner = parts[0]
+	default:
+		inner = "(" + strings.Join(parts, ",") + ")"
+	}
+	if !strings.Contains(inner, "r") {
+		return ""
+	}
+	if fails {
+		return "R(" + inner + ")"
+	}
+	return inner
+}
+
+func keepRune(shape string) string {
+	if strings.Contains(shape, "r") {
+		return shape
+	}
+	return ""
+}
+
+func isError(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Pkg() == nil && n.Obj().Name() == "error"
+}
+
+// typeShape is the shape of a Go type: r for a rune, [s] for a slice or an
+// array of it, and _ for everything else.
+func typeShape(t types.Type) string {
+	switch t := types.Unalias(t).(type) {
+	case *types.Basic:
+		if t.Name() == "rune" || t.Kind() == types.UntypedRune {
+			return "r"
+		}
+	case *types.Named:
+		if b, ok := t.Underlying().(*types.Basic); ok && b.Name() == "rune" {
+			return "r"
+		}
+	case *types.Slice:
+		if e := typeShape(t.Elem()); e == "r" || strings.HasPrefix(e, "[") {
+			return "[" + e + "]"
+		}
+	case *types.Array:
+		if e := typeShape(t.Elem()); e == "r" || strings.HasPrefix(e, "[") {
+			return "[" + e + "]"
+		}
+	}
+	return "_"
 }

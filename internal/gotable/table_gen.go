@@ -647,3 +647,27 @@ var Packages = map[string]map[string]reflect.Value{
 		"ValidString":            reflect.ValueOf(p_unicode_utf8.ValidString),
 	},
 }
+
+// RuneShapes says where a Go rune sits in what a member answers, by import path
+// and Go name: the words of rt.Runes. Reflection cannot tell a rune from an
+// int32, and the playground has no checker types for Go, so this is how it
+// reads a rune as a Rune, as a compiled program does.
+var RuneShapes = map[string]string{
+	"strconv.UnquoteChar":                 "R((r,_,_))",
+	"unicode.MaxASCII":                    "r",
+	"unicode.MaxLatin1":                   "r",
+	"unicode.MaxRune":                     "r",
+	"unicode.ReplacementChar":             "r",
+	"unicode.SimpleFold":                  "r",
+	"unicode.To":                          "r",
+	"unicode.ToLower":                     "r",
+	"unicode.ToTitle":                     "r",
+	"unicode.ToUpper":                     "r",
+	"unicode.UpperLower":                  "r",
+	"unicode/utf8.DecodeLastRune":         "(r,_)",
+	"unicode/utf8.DecodeLastRuneInString": "(r,_)",
+	"unicode/utf8.DecodeRune":             "(r,_)",
+	"unicode/utf8.DecodeRuneInString":     "(r,_)",
+	"unicode/utf8.MaxRune":                "r",
+	"unicode/utf8.RuneError":              "r",
+}

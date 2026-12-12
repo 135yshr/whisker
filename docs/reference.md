@@ -556,7 +556,8 @@ import go yml "gopkg.in/yaml.v3"  // renamed
 The compiler reads the types of the Go packages a program imports, and checks a
 call against them: how many arguments, of which types, and what comes back has the
 type Go gives it. A Go `uint`, `uint64` or `uintptr` is a `UInt` (a parameter takes a `UInt` and nothing else:
-`strconv.formatUint(5u, 10)`). A field of a Go struct is read with a dot,
+`strconv.formatUint(5u, 10)`). Go's `rune` is a `Rune`, not an `Int`:
+`unicode.isUpper('A')`, and `runeToInt(c)` for the number. A field of a Go struct is read with a dot,
 `parsed.host`; `parsed["host"]` is a compile error, and `whisker fmt` rewrites
 it. See [Go packages](spec.md#importing-a-go-package).
 

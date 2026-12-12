@@ -31,6 +31,7 @@ func interpret(t *testing.T, source string) string {
 	in := interpreter.New(&buf)
 	in.SetTypeInfo(ti)
 	in.SetGoPackages(gotable.Packages)
+	in.SetGoRuneShapes(gotable.RuneShapes)
 	if err := in.RunSafe(prog); err != nil {
 		t.Fatalf("stopped on an uncaught error after printing\n%s\n%v", buf.String(), err)
 	}

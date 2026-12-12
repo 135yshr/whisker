@@ -24,6 +24,10 @@ func (interp *Interpreter) importPackage(s *ast.FetchStmt) {
 					interp.goImports = make(map[string]map[string]reflect.Value)
 				}
 				interp.goImports[name] = members
+				if interp.goPaths == nil {
+					interp.goPaths = make(map[string]string)
+				}
+				interp.goPaths[name] = s.Path
 			}
 			return
 		}

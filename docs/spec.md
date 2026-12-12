@@ -2262,6 +2262,7 @@ program runs. A Go type maps to a Whisker type like this:
 | Go | Whisker |
 |----|---------|
 | `int`, `int8` … `int64`, `uint8`, `uint16`, `uint32` | `Int` |
+| `rune` (and an untyped rune constant) | `Rune` |
 | `uint`, `uint64`, `uintptr` | `UInt` |
 | `float32`, `float64` | `Float` |
 | `string`, `[]byte` | `String` |
@@ -2272,6 +2273,10 @@ program runs. A Go type maps to a Whisker type like this:
 | a trailing `error` | `Result[…, String]` |
 | several results | a tuple |
 | a struct, a pointer to one, an interface with methods | the Go type, written `pkg.Type` |
+
+A Go `rune` is a `Rune`, not an `Int`. A typed `int32` is still an `Int`, because
+Go itself does not tell the two apart at run time: what makes a Go value a
+`Rune` is the type Go declares for it, which the compiler reads.
 
 A pointer and a value of a type are the same type. A named type whose underlying
 type is one of the first rows is read as that: `time.Duration` is an `Int`,
@@ -2284,6 +2289,14 @@ the program runs.
   goes where Go wants a slice, an array or an `any`, its elements converted to
   the element type.
 - A Go array is a `List`. Only a byte slice is a `String`.
+- Go's `rune` is a `Rune`, so an `Int` does not go where Go wants a rune, and a
+  rune from Go is not an `Int`. Write `unicode.isUpper('A')`, or make the `Rune`
+  from a number with `intToRune(n)` and match the `Option`. To calculate with a
+  rune from Go, take its code point with `runeToInt(c)`. `utf8.decodeRuneInString`
+  answers a `(Rune, Int)`, and a `[]rune` is a `List[Rune]`. A Go rune that is not
+  a code point (a surrogate, or past `0x10FFFF`) is a defect once it is read as a
+  `Rune`. A Whisker function handed to Go as a callback that takes a `rune` is
+  given an `Int`, as Go's reflection cannot tell the two apart there.
 - A parameter of Go's `uint`, `uint64` or `uintptr` takes a `UInt` and nothing
   else: an `Int` there is a compile error, so `strconv.formatUint(5, 10)` is
   written `strconv.formatUint(5u, 10)`. A parameter of `uint8` … `uint32` takes an
@@ -2545,7 +2558,9 @@ What is read:
   not read yet), with one result or several, named results and a bare `return`
   included;
 - the types `int`, `int8` to `int64`, `uint8` to `uint32` (a Whisker `Int`),
-  `uint` and `uint64` (a `UInt`), `bool`, and named types made from these;
+  `uint` and `uint64` (a `UInt`), `bool`, and named types made from these.
+  A `rune` is not read yet: a function with one as a parameter, a result or a
+  local, or a rune literal, is refused with the reason `a rune is not read yet`;
 - `if` and `else` (with an init statement), `return`, a `switch` on a value
   without `fallthrough`, a `switch` with no tag (a `default` and several values
   in a `case` are fine), local variables with `:=`, `var` and `=`, `x += 1` and

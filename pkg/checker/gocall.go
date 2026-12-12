@@ -299,7 +299,30 @@ func goArgNote(want, got types.Type) string {
 	if note := pointeeNote(want, got); note != "" {
 		return note
 	}
+	if note := goRuneNote(want, got); note != "" {
+		return note
+	}
 	return derefNote(got)
+}
+
+// goRuneNote says how to rewrite a call that passes an Int where Go wants a
+// rune, or a Rune where Go wants a number: Go's rune is a Rune here.
+func goRuneNote(want, got types.Type) string {
+	switch {
+	case isRune(want) && isNumber(got):
+		return "; Go's rune is a Rune here: write 'A', or intToRune(n) and match the Option"
+	case isRune(got) && isNumber(types.Unwrap(want)):
+		return "; runeToInt(c) gives the Int"
+	}
+	return ""
+}
+
+func isNumber(t types.Type) bool {
+	switch types.Unwrap(t).(type) {
+	case types.IntType, types.UIntType:
+		return true
+	}
+	return false
 }
 
 // pointeeNote names the Go types two pointers point at when they differ, which

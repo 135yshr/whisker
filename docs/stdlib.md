@@ -498,7 +498,11 @@ wrongly, with the wrong number or kind of arguments, or a method the value does
 not have, is a compile error rather than a defect (see
 [Types](spec.md#importing-a-go-package) in the specification). A Go `uint`,
 `uint64` or `uintptr` is a `UInt`: `strconv.formatUint(255u, 16)`, and a parameter of
-that type takes a `UInt` and nothing else. Where a package's types cannot be read,
+that type takes a `UInt` and nothing else. Go's `rune` is a `Rune`:
+`unicode.isUpper('A')`, and `unicode.toUpper('a')` answers a `Rune`. An `Int`
+does not go where Go wants a rune, so write `intToRune(n)` and match the
+`Option`; a rune from Go is taken as an `Int` with `runeToInt(c)`. A typed
+`int32` stays an `Int`. Where a package's types cannot be read,
 the call is checked when the program runs.
 
 ### Files, HTTP and JSON
