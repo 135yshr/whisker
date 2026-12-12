@@ -153,6 +153,21 @@ string_lit = '"' { char | escape } '"' .
 escape     = "\" ( '"' | "\" | "n" | "t" | "r" ) .
 ```
 
+### Rune Literals
+
+```ebnf
+rune_lit    = "'" ( char | rune_escape ) "'" .
+rune_escape = "\" ( "'" | "\" | "n" | "t" | "r" ) | "\u{" hex_digit { hex_digit } "}" .
+```
+
+A rune literal is one Unicode code point between single quotes, and its type is
+`Rune` (see [Runes](#runes)): `'a'`, `'あ'`, `'\n'`, `'\u{3042}'`. A character
+is written as itself; the escapes are `\n`, `\t`, `\r`, `\\`, `\'` and
+`\u{...}` with the code point in hex. A literal with no code point or with more than one,
+a surrogate (`'\u{D800}'` to `'\u{DFFF}'`) or a value above `0x10FFFF` is a
+compile error. `"` needs no escape in a rune literal, and `'` needs none in a
+string.
+
 ### Operators and Delimiters
 
 ```text
@@ -212,6 +227,7 @@ the parameters of a named function and on its result when it returns a value.
 |------|-------------|
 | `Int` | 64-bit signed integer |
 | `UInt` | 64-bit unsigned integer, 0 up to 18446744073709551615 |
+| `Rune` | a Unicode code point, 0 up to 0x10FFFF and never a surrogate; not an integer (see [Runes](#runes)) |
 | `Float` | IEEE 754 binary64; the only floating-point type |
 | `Bool` | `true` or `false` |
 | `String` | UTF-8 text |
@@ -220,9 +236,11 @@ the parameters of a named function and on its result when it returns a value.
 | `Dynamic` | the type of a value that is not known until the program runs, such as what Go hands back for an `any` (`json.unmarshal(text, _)`). It is checked gradually: a `Dynamic` goes where any type is wanted, and any value goes where a `Dynamic` is. It takes no type arguments. It is not reserved: a type the program declares as `Dynamic` wins |
 
 There are no other numeric types. `int8`, `int16`, `int32`, `int64`, `uint`,
-`uint8`, `uint16`, `uint32`, `uint64`, `byte`, `rune`, `float32` and `float64`
+`uint8`, `uint16`, `uint32`, `uint64`, `byte`, `float32` and `float64`
 are not names of anything: writing one is a compile error that says to write
-`Int` or `Float`, or `UInt` for `uint`, `uint64` and `uintptr`.
+`Int` or `Float`, or `UInt` for `uint`, `uint64` and `uintptr`. A code point is
+a `Rune`, which is not a number, and `rune` is not a type either: the
+built-in types are capitalised, and the error says to write `Rune`.
 
 ### Other Types
 
@@ -412,7 +430,7 @@ A function type may say that a function can fail like any other: `fn(String) Res
 An integer is an `Int`, a 64-bit signed number from `-9223372036854775808` to
 `9223372036854775807`, or a `UInt`, a 64-bit unsigned number from `0` to
 `18446744073709551615`. There are no sized integer types (`Int8`, `Int32`, ...),
-and no byte or rune type.
+and no byte type. A code point is a [`Rune`](#runes), which is not an integer.
 
 ```whisker
 n := 42          // int
@@ -484,8 +502,9 @@ The core has exactly seven conversions, and no others:
 | `toInt(u)` | `UInt -> Option[Int]`, `None` if `u` is more than the largest `Int` |
 
 `int(v)`, `float(v)`, `string(v)` and `int(true)` are compile errors that name
-the function to write instead. A finer conversion (runes, a width) goes
-through a Go package in effect code.
+the function to write instead. A finer conversion (a width) goes
+through a Go package in effect code. A `Rune` crosses to an `Int` and back with
+`runeToInt` and `intToRune` (see [Runes](#runes)).
 
 A string is read as a number, ignoring space around it. Text that is not one,
 or one outside the range of the type, is a `None`, to handle with `?`,
@@ -526,6 +545,66 @@ Check the divisor where it comes in:
 z := 0
 print(1 / z)              // ends here: error: Division by zero, status 3
 ```
+
+## Runes
+
+A `Rune` is one Unicode code point: a number from `0` to `0x10FFFF` that is not
+a surrogate (`0xD800` to `0xDFFF`). It is a type of its own, not an `Int` that
+happens to be small, and it never mixes with one. A literal is written between
+single quotes (see [Rune Literals](#rune-literals)).
+
+```whisker
+fn isLower(c Rune) Bool { c >= 'a' && c <= 'z' }
+
+fn kind(c Rune) String {
+  match c {
+    'a' => "the first"
+    'b'..'z' => "lower"
+    _ => "other"
+  }
+}
+
+print('a', ['a', 'b'], toString('c'))   // a [a, b] c
+print(isLower('q'), kind('m'))          // true lower
+```
+
+`==` and `!=` work on two `Rune`s, and so do `<` `<=` `>` `>=`, which order them
+by code point. A `Rune` is also a pattern: a literal, or a range
+`'a'..'z'` that includes both ends. It prints as the character, alone or in a
+list, and `toString('a')` is `"a"`. A `Rune` is not a `Dict` key, as an `Int`
+is not.
+
+There is no arithmetic on a `Rune`, and `+` does not join one to a `String` or
+add it to an `Int`: each is a compile error that says what to write instead.
+A `Rune` is not text, and it is not a number, so it crosses on purpose:
+
+| Function | Type |
+|---|---|
+| `toRunes(s)` | `String -> List[Rune]`, the code points of `s` in order |
+| `runeToInt(c)` | `Rune -> Int`, the code point |
+| `intToRune(n)` | `Int -> Option[Rune]`, `None` when `n` is not a code point: negative, a surrogate, or above `0x10FFFF` |
+| `runesToString(cs)` | `List[Rune] -> String`, the runes as UTF-8 |
+
+`toRunes` reads `s` as Go's `[]rune(s)` does: a byte that is not valid UTF-8
+is `U+FFFD`, and takes one byte of `s`. So `runesToString(toRunes(s))` is `s`
+for a `s` that is valid UTF-8, and is not for one that is not.
+
+```whisker
+print(len(toRunes("héllo")), len(toBytes("héllo")))   // 5 6
+print(runeToInt('a'), intToRune(97), intToRune(55296)) // 97 Some(a) None
+print(runesToString([ 'w', 'h', 'y' ]))               // why
+next := match intToRune(runeToInt('a') + 1) {
+  Some(c) => c
+  None => 'a'
+}
+print(next)                                           // b
+```
+
+A property test or a fuzz test may take a `Rune`. The generated values are
+code points, never a surrogate, with `0`, `'a'`, `0x7F`, `0x80`, `0xD7FF`,
+`0xE000`, `0xFFFF`, `0x10000` and `0x10FFFF` first, and a failing one is shrunk
+toward `'a'`. `whisker fmt` writes a rune as itself when it is printable, and
+otherwise as `\n`, `\t`, `\r`, `\\`, `\'` or `\u{...}`.
 
 ## Expressions
 
@@ -1758,8 +1837,8 @@ either way, as an argument is. A counterexample shows a struct as
 `r = Err(true)`, `o = None`. A type that contains itself (a tree, a linked list)
 and a field of a type that is not translated are out of scope, and the reason
 names the type and the field. Besides `len`, only `map`, `filter` and `fold`
-over a list, `toBytes` of a string and `get` of a dict are translated (below);
-no other builtin is.
+over a list, `toBytes` of a string, `runeToInt` and `intToRune`, and `get` of a
+dict are translated (below); no other builtin is.
 
 A `String` is the solver's `String` sort, set to its 8-bit alphabet, so a string
 parameter, result, local, literal, `==`, `!=`, `+` (concatenation), `len` and a
@@ -1778,6 +1857,18 @@ solver gave are the string's, and is `unknown` when they are not. `toBytes` in a
 shows it with escapes, as `s = "\xff"`, and the run in Go that confirms it is
 given those bytes. The checker allows no ordering (`<`) on strings, so none is
 translated.
+
+A `Rune` is a 32-bit vector the solver reads as unsigned, so a `Rune` parameter,
+result, local, literal, `==`, `!=`, `<`, `<=`, `>`, `>=` and a `match` on rune
+literals and ranges are translated. A parameter is held to the code points (at
+most `0x10FFFF`, and not a surrogate), so `runeToInt(c) < 55296 || runeToInt(c)
+> 57343` is proved of any `c`. `runeToInt(c)` is the code point as an `Int`;
+`intToRune(n)` is `Some` of the `Rune` for a code point and `None` for any
+other `n`. A counterexample shows a `Rune` as it is written, `c = 'b'`. A `Rune`
+as a parameter, or as an element of a tuple, is read; one inside a list, a
+struct, a type of your own or a function type is refused, and so are
+`toRunes` and `runesToString`, which take UTF-8 apart or put it together: that
+is a later stage.
 
 A `Dict[V]` is an array of the solver's from `String` to the `Option` of `V`:
 `None` under a key that is not in the dict, `Some(v)` under one that is. A dict
@@ -2972,6 +3063,8 @@ rebound. The [standard library reference](stdlib.md) describes each one.
 | `partition(results)` | a list of `Result`s split into `(values, errors)`, each in order |
 | `upper(s)`, `lower(s)`, `trim(s)` | change case; strip whitespace |
 | `toBytes(s)` | the bytes of a string, each 0 to 255, as a `List[Int]` |
+| `toRunes(s)`, `runesToString(cs)` | the code points of a string as a `List[Rune]`; the runes as a string |
+| `runeToInt(c)`, `intToRune(n)` | a `Rune` as an `Int`; an `Int` as an `Option[Rune]`, `None` when it is not a code point |
 | `replace(s, old, new)`, `pad(s, width)` | replace text; pad with spaces |
 | `contains(s, sub)` | whether `s` contains `sub` |
 | `indexOf(s, sub)` | character offset of `sub` in `s`, or `-1` |
@@ -3061,13 +3154,13 @@ In a `*_test.wsk` file, a function named `propXxx` is a property. `whisker test`
 runs it on generated inputs and reports the first that makes it fail.
 
 - Every parameter needs a type annotation, and there must be at least one. The
-  types that can be generated are `Int`, `Float`, `Bool`, `String`, `UInt` and
+  types that can be generated are `Int`, `Float`, `Bool`, `String`, `UInt`, `Rune` and
   `List`. A `List[T]` is made of elements of type `T`, which may be any of these
   types, a `List` included (`List[String]`, `List[List[UInt]]`), and a failing list is shrunk
   by shrinking its elements too; a `List` with no type argument is a list of
   Ints. A `List` of any other element type (`Dict`, a declared type, a tuple) is
   refused. A fuzz function takes the same except `List`. The generated ints include the smallest and the largest `Int`, so a
-  property that adds or multiplies them meets the overflow defect; the generated `UInt`s cover 0 to 2^64-1, with the largest as an edge.
+  property that adds or multiplies them meets the overflow defect; the generated `UInt`s cover 0 to 2^64-1, with the largest as an edge. The generated `Rune`s are code points, never a surrogate.
 - An input passes when the body returns with no failed assertion or error that
   `?` passed up to it. A defect and a panic fail it too.
 - It runs on 100 inputs, or `-prop-count <n>` (1 or more). Edge values come
@@ -3082,7 +3175,7 @@ runs it on generated inputs and reports the first that makes it fail.
 - A seed takes one value for each parameter, of exactly that parameter's
   type: `Int`, `UInt` and `Float` are never mixed, so `seed(7)` for a `UInt` is
   an error that says to write `7u`, and `seed(7.0)` for an `Int` says to
-  write `7`. These are checked when the program is checked, so `whisker test`
+  write `7`; a `Rune` takes a rune literal, `seed('a')`. These are checked when the program is checked, so `whisker test`
   finds them without `-fuzz`.
 
 ### Fuzz targets
@@ -3091,12 +3184,13 @@ A function named `fuzzXxx` is a target for `whisker test -fuzz`, which hands it
 to Go's fuzzer.
 
 - There must be at least one parameter, and each needs a type annotation of
-  `Int`, `UInt`, `Float`, `String` or `Bool`: the types Go's fuzzer makes. Any
-  other type, including `List`, is an error.
+  `Int`, `UInt`, `Rune`, `Float`, `String` or `Bool`: the types Go's fuzzer makes
+  (a `Rune` is made from an `int32`, and what is not a code point is mapped to
+  one). Any other type, including `List`, is an error.
 - `seed(values...)` as a statement of the body adds an entry to the corpus.
   The corpus is fixed before the fuzzer starts, so every value must be a
-  literal: a number (with a leading `-` where it has one), a string, `true` or
-  `false`. `seed(x)` and `seed(1 + 2)` are errors. Each value has exactly its
+  literal: a number (with a leading `-` where it has one), a rune, a string,
+  `true` or `false`. `seed(x)` and `seed(1 + 2)` are errors. Each value has exactly its
   parameter's type, as in a property.
 
 ## Error Model

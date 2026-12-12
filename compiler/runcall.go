@@ -192,7 +192,7 @@ func declarationsOf(prog *ast.Program) []ast.Stmt {
 // a match among them, is not plain, whatever it holds.
 func plainValue(e ast.Expr) bool {
 	switch e := e.(type) {
-	case *ast.IntLit, *ast.UIntLit, *ast.FloatLit, *ast.StringLit, *ast.BoolLit, *ast.UnitLit, *ast.Ident:
+	case *ast.IntLit, *ast.UIntLit, *ast.RuneLit, *ast.FloatLit, *ast.StringLit, *ast.BoolLit, *ast.UnitLit, *ast.Ident:
 		return true
 	case *ast.UnaryExpr:
 		return plainValue(e.Right)

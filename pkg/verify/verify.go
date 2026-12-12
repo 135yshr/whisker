@@ -116,6 +116,7 @@ type Param struct {
 	Bits   int  // the width of a bit vector; 0 for a bool or a list
 	Signed bool // whether a bit vector is read as a signed number
 	Float  bool // whether the value is a Float, an IEEE 754 binary64
+	Rune   bool // whether the value is a Rune, a code point written 'a'
 	// Path is where the element sits in a tuple parameter, outermost first,
 	// and nil for a parameter that is not a tuple.
 	Path []int
@@ -168,6 +169,7 @@ type sort struct {
 	isBool  bool
 	isFloat bool // a Float: (_ FloatingPoint 11 53), which has no bits of its own here
 	isStr   bool // a String
+	isRune  bool // a Rune: a code point, an unsigned 32-bit vector that is never a surrogate
 	bits    int
 	signed  bool
 	elem    *sort     // the element of a list
@@ -179,6 +181,10 @@ type sort struct {
 }
 
 var boolSort = sort{isBool: true}
+
+// runeSort is a Rune: 32 bits, unsigned, and held to the code points (see
+// runeValid).
+var runeSort = sort{isRune: true, bits: 32}
 var stringSort = sort{isStr: true}
 
 func (s sort) isList() bool  { return s.elem != nil }
@@ -190,7 +196,7 @@ func (s sort) scalar() bool { return !s.isList() && !s.isTuple() && s.data == ni
 
 // isInt reports whether the sort is an integer, signed or unsigned: a bit
 // vector, the only sort a lower bound and a decreasing measure are said of.
-func (s sort) isInt() bool { return s.scalar() && !s.isBool && !s.isStr && !s.isFloat }
+func (s sort) isInt() bool { return s.scalar() && !s.isBool && !s.isStr && !s.isFloat && !s.isRune }
 
 // hasDict reports whether the sort is a dict, or a tuple that holds one.
 func (s sort) hasDict() bool {
@@ -206,7 +212,7 @@ func (s sort) hasDict() bool {
 }
 
 func (s sort) equal(o sort) bool {
-	if s.isBool != o.isBool || s.isFloat != o.isFloat || s.isStr != o.isStr || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) || s.isDict() != o.isDict() {
+	if s.isBool != o.isBool || s.isFloat != o.isFloat || s.isStr != o.isStr || s.isRune != o.isRune || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) || s.isDict() != o.isDict() {
 		return false
 	}
 	if s.isDict() && !s.dict.equal(*o.dict) {
@@ -313,6 +319,9 @@ func (s sort) same() string {
 	case s.isDict():
 		return "Dict_" + s.dict.same()
 	}
+	if s.isRune {
+		return "Rune"
+	}
 	if s.signed {
 		return fmt.Sprintf("i%d", s.bits)
 	}
@@ -358,6 +367,8 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 		return sort{bits: 64, signed: true}, ""
 	case types.UIntType:
 		return sort{bits: 64}, ""
+	case types.RuneType:
+		return runeSort, ""
 	case types.BoolType:
 		return boolSort, ""
 	case types.FloatType:
@@ -395,7 +406,7 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 	case types.MapType:
 		return r.dict(t, path)
 	default:
-		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are)", spellType(t))
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, runes, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are)", spellType(t))
 	}
 }
 
@@ -845,6 +856,7 @@ func (t *translator) declare(base string, s sort) val {
 	}
 	name := t.fresh(base)
 	t.decls = append(t.decls, fmt.Sprintf("(declare-const %s %s)", name, s.smt()))
+	t.holdsRune(name, s)
 	return val{term: name, sort: s}
 }
 
@@ -936,6 +948,9 @@ func (t *translator) translate() (*Verification, error) {
 	env := scope{}
 	for i, p := range fn.Params {
 		if fty, ok := types.Unwrap(ft.Params[i]).(types.FuncType); ok {
+			if mentionsRune(fty, 0) {
+				return nil, unsup("parameter %s: %s", p.Name, nestedRuneReason)
+			}
 			fv, err := t.declareFn(p.Name, fty)
 			if err != nil {
 				return nil, err
@@ -943,6 +958,9 @@ func (t *translator) translate() (*Verification, error) {
 			env[p.Name] = val{fn: fv}
 			t.params = append(t.params, val{})
 			continue
+		}
+		if hasNestedRune(ft.Params[i]) {
+			return nil, unsup("parameter %s: %s", p.Name, nestedRuneReason)
 		}
 		s, why := t.sortOf(ft.Params[i])
 		if why != "" {
@@ -1039,6 +1057,7 @@ func (t *translator) param(progName, name string, s sort, path []int, params *[]
 	}
 	t.used[name] = true
 	t.decls = append(t.decls, fmt.Sprintf("(declare-const %s %s)", name, s.smt()))
+	t.holdsRune(name, s)
 	p := readAs(s)
 	p.Name, p.Sym, p.Path = progName, name, path
 	*params = append(*params, p)
@@ -1054,7 +1073,7 @@ func readAs(s sort) Param { return paramReader{}.as(s) }
 type paramReader map[*dataSort]*DataParam
 
 func (r paramReader) as(s sort) Param {
-	p := Param{Sort: s.smt(), Bits: s.bits, Signed: s.signed, Float: s.isFloat}
+	p := Param{Sort: s.smt(), Bits: s.bits, Signed: s.signed, Float: s.isFloat, Rune: s.isRune}
 	if s.isBool || s.isStr {
 		p.Bits = 0
 	}
@@ -1424,6 +1443,8 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 	case *ast.UIntLit:
 		s := t.litSort(e, hint)
 		return val{term: bvLit(int64(e.Value), s), sort: s}, nil
+	case *ast.RuneLit:
+		return val{term: bvLit(int64(e.Value), runeSort), sort: runeSort}, nil
 	case *ast.BoolLit:
 		return val{term: fmt.Sprintf("%t", e.Value), sort: boolSort}, nil
 	case *ast.ResultExpr:
@@ -1983,6 +2004,16 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	if id.Name == "toBytes" && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.toBytes(e, shown, env)
 	}
+	if !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
+		switch id.Name {
+		case "runeToInt":
+			return t.runeToInt(e, shown, env)
+		case "intToRune":
+			return t.intToRune(e, shown, env)
+		case "toRunes", "runesToString":
+			return val{}, unsup("%s is not supported: it takes UTF-8 apart or puts it together, and a String is bytes here (reading UTF-8 is a later stage)", id.Name)
+		}
+	}
 	if isListBuiltin(id.Name) && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.listBuiltin(id.Name, e, env)
 	}
@@ -1999,7 +2030,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
-		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, map, filter and fold are supported)", id.Name)
+		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, toBytes, runeToInt, intToRune, map, filter and fold are supported)", id.Name)
 	}
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)

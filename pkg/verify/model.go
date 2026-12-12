@@ -6,6 +6,8 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+
+	"github.com/135yshr/whisker/pkg/token"
 )
 
 // sexp is an S-expression of the solver's answer: an atom, or a list of them.
@@ -245,6 +247,11 @@ func write(v sexp, p Param, src *sourceOut) string {
 	lit := v.atom
 	if lit == "true" || lit == "false" {
 		return lit
+	}
+	if p.Rune {
+		// A code point is written as a rune literal, which is also how a
+		// program says it, so it serves as source as well.
+		return token.QuoteRune(rune(number(lit, p).Int64()))
 	}
 	if src != nil && p.Bits == 64 && !p.Signed {
 		return number(lit, p).String() + "u"

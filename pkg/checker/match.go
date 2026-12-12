@@ -149,7 +149,7 @@ func (c *Checker) checkListPattern(p *ast.ListPattern, want types.Type) {
 	switch w := c.completeType(types.Unwrap(want)).(type) {
 	case types.ListType:
 		elem = w.Elem
-	case types.IntType, types.UIntType, types.FloatType, types.StringType, types.BoolType, types.UnitType,
+	case types.IntType, types.UIntType, types.FloatType, types.RuneType, types.StringType, types.BoolType, types.UnitType,
 		types.MapType, types.DecoderType, types.FuncType, types.StructType, types.SumType, types.NewType:
 		c.addError(p.Token.Pos, "a list pattern can never match a value of type %s", c.typeName(w))
 	}

@@ -1953,6 +1953,10 @@ func (g *Generator) genExpr(expr ast.Expr) string {
 		return fmt.Sprintf("rt.NewInt(%d)", e.Value)
 	case *ast.UIntLit:
 		return fmt.Sprintf("rt.NewUInt(%d)", e.Value)
+	case *ast.RuneLit:
+		// A Rune is held as a rt.Value, never as a native Go value: Go's rune
+		// is an int32 and says nothing of being a code point.
+		return fmt.Sprintf("rt.NewRune(%d)", e.Value)
 	case *ast.FloatLit:
 		return fmt.Sprintf("rt.NewFloat(%g)", e.Value)
 	case *ast.StringLit:

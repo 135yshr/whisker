@@ -1,0 +1,27 @@
+// A Rune is one Unicode code point, written between single quotes. It is not
+// an Int: runeToInt and intToRune cross, and intToRune gives None for a number
+// that is not a code point.
+fn rotate(c Rune, n Int) Rune {
+  match c {
+    'a'..'z' => shift(c, 'a', n)
+    'A'..'Z' => shift(c, 'A', n)
+    _ => c
+  }
+}
+
+fn shift(c Rune, base Rune, n Int) Rune {
+  offset := (runeToInt(c) - runeToInt(base) + n) % 26
+  match intToRune(runeToInt(base) + offset) {
+    Some(r) => r
+    None => c
+  }
+}
+
+fn caesar(text String, n Int) String {
+  runesToString(map(toRunes(text), fn(c) { rotate(c, n) }))
+}
+
+secret := caesar("Hello, Whisker!", 3)
+print(secret)
+print(caesar(secret, 23))
+print(len(toRunes("こんにちは")), len(toBytes("こんにちは")))

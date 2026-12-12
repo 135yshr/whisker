@@ -252,6 +252,10 @@ func leanType(t types.Type) (lean, reason string) {
 		// uint is a defect: a Nat, with each parameter bounded by 2^64 in a
 		// theorem.
 		return "Nat", ""
+	case types.RuneType:
+		// A Rune is a code point and never a surrogate, which is what Lean's
+		// Char is.
+		return "Char", ""
 	case types.BoolType:
 		return "Bool", ""
 	case types.FloatType:
@@ -289,6 +293,28 @@ func leanType(t types.Type) (lean, reason string) {
 		return "", "it uses a struct or a type of its own"
 	}
 	return "", fmt.Sprintf("the type %s is not supported", t)
+}
+
+// leanRune writes a code point as a Lean Char: a printable ASCII character as
+// itself, \n, \t, \\ and \' as they are, and any other with \u, which takes
+// exactly four hex digits. Above 0xFFFF there is no such escape, so the
+// character is made with Char.ofNat.
+func leanRune(r rune) string {
+	switch {
+	case r == '\n':
+		return `'\n'`
+	case r == '\t':
+		return `'\t'`
+	case r == '\\':
+		return `'\\'`
+	case r == '\'':
+		return `'\''`
+	case r >= 0x20 && r < 0x7F:
+		return "'" + string(r) + "'"
+	case r <= 0xFFFF:
+		return fmt.Sprintf(`'\u%04X'`, r)
+	}
+	return fmt.Sprintf("(Char.ofNat %d)", r)
 }
 
 // leanString writes a string as a Lean literal: the escapes Lean has, and \x for
@@ -546,6 +572,8 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		return strconv.FormatInt(e.Value, 10), "", nil
 	case *ast.UIntLit:
 		return strconv.FormatUint(e.Value, 10), "", nil
+	case *ast.RuneLit:
+		return leanRune(e.Value), "Char", nil
 	case *ast.FloatLit:
 		s := strconv.FormatFloat(e.Value, 'f', -1, 64)
 		if !strings.Contains(s, ".") {
@@ -900,6 +928,9 @@ func isLeanLiteral(e ast.Expr) bool {
 	switch e := e.(type) {
 	case *ast.IntLit, *ast.UIntLit, *ast.BoolLit, *ast.StringLit:
 		return true
+	case *ast.RuneLit:
+		// Above 0xFFFF a Char is made with a function, which is no pattern.
+		return e.Value <= 0xFFFF
 	case *ast.UnaryExpr:
 		_, ok := e.Right.(*ast.IntLit)
 		return ok && e.Op == token.MINUS

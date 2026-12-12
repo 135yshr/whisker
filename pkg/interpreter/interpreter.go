@@ -674,6 +674,8 @@ func (interp *Interpreter) evalNode(expr ast.Expr, env *Environment) rt.Value {
 		return rt.NewInt(e.Value)
 	case *ast.UIntLit:
 		return rt.NewUInt(e.Value)
+	case *ast.RuneLit:
+		return rt.NewRune(e.Value)
 	case *ast.FloatLit:
 		return rt.NewFloat(e.Value)
 	case *ast.StringLit:
