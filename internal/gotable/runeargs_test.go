@@ -10,13 +10,13 @@ import (
 // signatures to check against, so it refuses them when the call is made, in the
 // same words.
 func TestPlaygroundRefusesAnIntWhereGoWantsARuneAndTheOtherWayAround(t *testing.T) {
-	const rune = "Argument 1: expected Rune but got Int; Go's rune is a Rune here: write 'A', or intToRune(n) and match the Option"
+	const wantRune = "Argument 1: expected Rune but got Int; Go's rune is a Rune here: write 'A', or intToRune(n) and match the Option"
 	tests := []struct{ imports, call, want string }{
-		{`import go "unicode"`, `unicode.isUpper(65)`, rune},
-		{`import go "unicode"`, `unicode.toUpper(97)`, rune},
-		{`import go "unicode"`, `unicode.toUpper(55296)`, rune},
-		{`import go "unicode"`, `65 |> unicode.isUpper`, rune},
-		{`import go "unicode/utf8"`, `utf8.runeLen(65)`, rune},
+		{`import go "unicode"`, `unicode.isUpper(65)`, wantRune},
+		{`import go "unicode"`, `unicode.toUpper(97)`, wantRune},
+		{`import go "unicode"`, `unicode.toUpper(55296)`, wantRune},
+		{`import go "unicode"`, `65 |> unicode.isUpper`, wantRune},
+		{`import go "unicode/utf8"`, `utf8.runeLen(65)`, wantRune},
 		{`import go "strconv"`, `strconv.unquoteChar("x", 'a')`, "Argument 2: expected Int but got Rune; runeToInt(c) gives the Int"},
 		{`import go "strconv"`, `strconv.itoa('a')`, "Argument 1: expected Int but got Rune; runeToInt(c) gives the Int"},
 	}
