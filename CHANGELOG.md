@@ -1,3 +1,8 @@
+# [v0.94.0](https://github.com/135yshr/whisker/compare/v0.93.0...v0.94.0) (2026-12-12)
+
+## ✨ New Features
+- [`fc2f7d8`](https://github.com/135yshr/whisker/commit/fc2f7d8)  feat: verify reads strings as bytes, and toBytes gives the bytes of a string (#151) (Issues: [`#151`](https://github.com/135yshr/whisker/issues/151) [`#117`](https://github.com/135yshr/whisker/issues/117))
+
 # [v0.93.0](https://github.com/135yshr/whisker/compare/v0.92.0...v0.93.0) (2026-12-12)
 
 ## ✨ New Features
