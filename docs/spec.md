@@ -1767,7 +1767,10 @@ reported as `unknown`. A callee with no contract at all, no `requires`
 and no `ensures`, that is not an `effect fn` and does not call itself, directly
 or through others, is expanded into what it does instead, when its body is
 translated on its own: there is no contract to stand for it, so
-`requires allUsable(s)` is about what `allUsable` computes. A callee with no
+`requires allUsable(s)` is about what `allUsable` computes. Past 200 bodies
+expanded so in one function, a call is left as it is and promises nothing,
+so that callees that each call the next twice do not grow into a tree of
+every path. A callee with no
 `ensures` that is not expanded promises nothing to rely on:
 when it is `skipped`, what it does is outside what `verify` reads, so its
 caller is `skipped` too, as it would be with that code in its own body. A
@@ -2667,7 +2670,7 @@ What is read:
   `replace`, is another module and is not read.
 
 What is not read, and the reason the error gives: a loop that is not a search
-(a loop inside a loop, `for cond {}`, `for {}`, `break`, `continue`, a loop
+(a loop inside a loop, `for cond {}`, `for {}`, `for i := 0; ; i++`, `break`, `continue`, a loop
 that assigns a variable declared outside it, a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
 with a loop of its own), a `range` over anything but an integer (over a
@@ -2677,7 +2680,9 @@ arrays, maps, a pointer to anything but a struct, `nil` as anything but an
 `error`, a pointer that may be nil (the zero value of a pointer, `var p *S`,
 or of a struct that holds one, a pointer field or an embedded `*E` left out of
 `T{...}`, a named result that is a pointer: a pointer is read only when it is
-made with `&T{...}`), an assignment to a field or through a pointer, comparing structs, a
+made with `&T{...}`), an assignment to a field or through a pointer, comparing structs,
+or pointers to them, with `==` or in a `switch` on one (Go compares a pointer
+by its address), a
 method of anything but a struct, a method as a value, a method of an embedded
 field, an `error` as a parameter or anywhere but the last result, an error made
 in a function (`errors.New` in a body, `fmt.Errorf`), a wrapped error, an error
@@ -2695,7 +2700,9 @@ module, the standard library included.
 A *sentinel error* is the one package variable that is read:
 `var ErrX = errors.New("message")` at the top level of a package of your
 module, with a constant string, that nothing in the module assigns, takes the
-address of, or ranges into. A Go function whose last result is an `error`
+address of, or ranges into: no package of the module, and none the program
+builds in, one under `testdata` that a package imports included. A local name
+that hides the package's name is not the sentinel. A Go function whose last result is an `error`
 crosses as a `Result[T, String]`, as every one does: `return v, nil` is
 `Ok(v)`, and `return T{}, ErrX` is `Err` of the message. The sentinel itself is
 written `pkg.errX` in Whisker, and is a `String`, its message: when the program
@@ -2717,7 +2724,9 @@ fn rejected(s String) Bool {
 Being a String, a sentinel cannot be passed where a Go function wants an
 `error` (`errors.is(e.errX, e.errX)`): that is a compile error, as passing any
 String there is, and it says that a sentinel is its message; compare messages
-with `==`. Where a Go function takes any value (`any`, `...any`), the String is
+with `==`. A Go method held as a value takes what a call of it takes, so
+`f := sink.has` then `f(e.errX)` is the same compile error, and `f(())` is
+fine. Where a Go function takes any value (`any`, `...any`), the String is
 what it gets, so `fmt.errorf("wrap: %w", e.errX)` has no error to wrap and gives
 `wrap: %!w(string=bad)`; write `%s`, or `%v`, for the message. A package variable of type `error` that is not a sentinel, or one of
 a package outside your module, is what it was before: a value of Go's type. Two
@@ -2786,7 +2795,9 @@ reached there, through a lambda or a named function, is refused (`a loop of Go
 (in lib.HasA, lib/lib.go:4) in a function given to map, filter or fold is not
 supported`). A parameter of the function being proved that is, or holds, a Go
 struct is refused too, since what a caller passes may be a nil pointer from
-Go, which the model does not hold. See [Verify](#verify) for how a proof that reads
+Go, which the model does not hold; so is a parameter that is a function whose
+result is, or holds, a Go struct (`make fn() lib.S`), for what that function
+returns. See [Verify](#verify) for how a proof that reads
 bytes is decided.
 
 Generics, channels, and functions taking functions are not reached this way.
