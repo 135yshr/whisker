@@ -16,7 +16,10 @@ type Rune struct {
 
 // ValidRune reports whether n is a code point: in range and not a surrogate.
 func ValidRune(n int64) bool {
-	return n >= 0 && n <= unicode.MaxRune && !(n >= 0xD800 && n <= 0xDFFF)
+	if n < 0 || n > unicode.MaxRune {
+		return false
+	}
+	return n < 0xD800 || n > 0xDFFF
 }
 
 // NewRune creates a Rune. A value that is not a code point has no Rune, so

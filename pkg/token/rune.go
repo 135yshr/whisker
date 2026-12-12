@@ -11,7 +11,10 @@ import (
 // ValidRune reports whether n is a Unicode code point: 0 up to 0x10FFFF and
 // not a surrogate. A Rune is never anything else.
 func ValidRune(n int64) bool {
-	return n >= 0 && n <= unicode.MaxRune && !(n >= 0xD800 && n <= 0xDFFF)
+	if n < 0 || n > unicode.MaxRune {
+		return false
+	}
+	return n < 0xD800 || n > 0xDFFF
 }
 
 // UnquoteRune reads the text between the quotes of a rune literal: one code
