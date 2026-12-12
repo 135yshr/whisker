@@ -1942,7 +1942,9 @@ a `prop_` function's are, within the range of each Go type. The two must return
 the same results, and where Go panics, the model must break the question of the
 same kind: a division by zero, a negative shift count or a `panic`. A program
 that runs them is built for the file, in the build directory its Go
-packages are read in, so it reaches what the module keeps unexported. When they
+packages are read in, so it reaches what the module keeps unexported, and
+under an import path that lets it import a package behind an `internal`
+directory. When they
 differ, the proof is `unknown`, and the smallest input they differ on, the Go
 function with its file and line, and the seed are shown; `-seed n` (or
 `WHISKER_PROP_SEED`) draws the same inputs again:
@@ -1974,7 +1976,22 @@ written as a literal, a struct or a dict for example, or a function that uses a
 top-level binding with a call in it), the function is `unknown`, and the reason
 says so:
 `unknown: next (the solver found n = 127, which breaks ensures result > n, but a
-run of next(127) in Go returns, so it is not reported as a counterexample)`.
+run of next(127) in Go returns, so it is not reported as a counterexample)`. A
+run that stops before the function is called, on a top-level binding that is
+kept, is `unknown` the same way.
+
+Verify reads what a Go function does, not what its package does when a program
+starts, so neither program is built when a package of the module that it links
+has initialization code: a `func init`, or a package-level variable whose value
+is anything but literals, constants, operators, conversions to a basic type and
+composite or function literals made of those (a call, above all). The proof, or
+the counterexample, is then `unknown`, and the reason names the package, the
+file and the line:
+`example.com/app/calc (calc/setup.go:5) has initialization code, which verify
+does not run`. Packages outside the module, the standard library and the
+modules it requires, are left to Go, as the reader leaves them. Both programs
+run in an empty temporary directory, with nothing of the environment but `PATH`,
+`TMPDIR` and a `HOME` of their own.
 
 A Go function that is not read cannot be called from a pure `fn` at all, so the
 file does not check, and `verify` fails on it with the Go file, the line and the

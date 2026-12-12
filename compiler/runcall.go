@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/goreader"
 )
 
 // RunCallTimeout is how long a run of RunCall may take.
@@ -31,7 +32,10 @@ const RunCallTimeout = 30 * time.Second
 // it wrote to its error stream is answered; when it returns, "". An error is a
 // program that could not be built or run, one that stopped before fn was
 // called (on a binding it keeps), or a run that took longer than
-// RunCallTimeout.
+// RunCallTimeout. A program that links a package of the user's module with
+// initialization code (see goreader.FindInitCode) is not run: that is an
+// error too. The run is in an empty directory of its own, with nothing of the
+// environment but PATH and the temporary directory (see goreader.RunEnv).
 func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	source, err := os.ReadFile(srcPath)
 	if err != nil {
@@ -69,6 +73,17 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// What a package of the user's module does when the program starts was
+	// never read, so a program that would do it is not run.
+	if site.userPath != "" {
+		found, ferr := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, []string{site.userPath})
+		if ferr != nil {
+			return "", ferr
+		}
+		if found != nil {
+			return "", found
+		}
+	}
 	bin := filepath.Join(site.dir, "confirm")
 	build := c.goCommand(site.dir, "build", "-o", bin, ".")
 	var buildOut bytes.Buffer
@@ -80,8 +95,15 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), RunCallTimeout)
 	defer cancel()
+	// It runs in a directory of its own, with nothing of the environment but
+	// what a program needs.
+	home, err := os.MkdirTemp("", "whisker-confirm-run-*")
+	if err != nil {
+		return "", fmt.Errorf("error: Cannot create a directory to run in: %w", err)
+	}
+	defer os.RemoveAll(home)
 	run := exec.CommandContext(ctx, bin)
-	run.Dir = site.dir
+	run.Dir, run.Env = home, goreader.RunEnv(home)
 	var stdout, stderr bytes.Buffer
 	run.Stdout, run.Stderr = &stdout, &stderr
 	err = run.Run()

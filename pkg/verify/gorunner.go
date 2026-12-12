@@ -105,6 +105,15 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 	if len(pkgs) != len(paths) {
 		return nil, fmt.Errorf("error: go list did not find every package of %s", strings.Join(paths, ", "))
 	}
+	// What a package of the module does when the program starts was never
+	// read, so a program that would do it is not built.
+	found, err := goreader.FindInitCode(b.Go, b.Dir, paths, nil)
+	if err != nil {
+		return nil, err
+	}
+	if found != nil {
+		return nil, found
+	}
 
 	gomod, err := os.ReadFile(filepath.Join(b.Dir, "go.mod"))
 	if err != nil {
@@ -342,12 +351,20 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	// It runs in a directory of its own, with nothing of the environment
+	// but what a program needs.
+	home, err := os.MkdirTemp("", "whisker-compare-*")
+	if err != nil {
+		return nil, fmt.Errorf("error: Cannot create a directory to run the comparison program in: %w", err)
+	}
+	defer os.RemoveAll(home)
 	cmd := exec.CommandContext(ctx, bin)
+	cmd.Dir, cmd.Env = home, goreader.RunEnv(home)
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = strings.NewReader(in.String())
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
-	err := cmd.Run()
+	err = cmd.Run()
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("error: the comparison program did not answer within %s on %s", timeout, f.Qualified)
 	}

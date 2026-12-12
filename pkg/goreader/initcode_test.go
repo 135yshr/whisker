@@ -1,0 +1,96 @@
+package goreader_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/135yshr/whisker/pkg/goreader"
+)
+
+// initModule writes files into a module and answers its root, skipping
+// without go.
+func initModule(t *testing.T, files map[string]string) string {
+	t.Helper()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed")
+	}
+	root := t.TempDir()
+	files["go.mod"] = "module " + module + "\n\ngo 1.27\n"
+	for name, text := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func goIn(dir string, args ...string) *exec.Cmd {
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off", "GOTOOLCHAIN=local")
+	return cmd
+}
+
+// A program of the module is run with the PATH, the temporary directory and
+// a HOME of its own, and nothing else of the environment.
+func TestRunEnvHandsOnNoSecret(t *testing.T) {
+	t.Setenv("WHISKER_TEST_SECRET", "hunter2")
+	t.Setenv("PATH", "/usr/bin")
+	env := goreader.RunEnv("/tmp/run")
+	got := map[string]bool{}
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		got[name] = true
+		if name != "PATH" && name != "TMPDIR" && name != "HOME" && name != "SYSTEMROOT" {
+			t.Errorf("handed on %s", kv)
+		}
+	}
+	if !got["PATH"] || !slices.Contains(env, "HOME=/tmp/run") {
+		t.Errorf("env %v", env)
+	}
+}
+
+// A package of the module that runs code when a program starts, in itself or
+// in a package it imports, is found, with the file and the line; one whose
+// variables are only literals, constants and conversions is not. The
+// standard library is left to Go.
+func TestInitCodeOfTheModuleIsFound(t *testing.T) {
+	const top = "package calc\n\nimport (\n\t\"strings\"\n\n\t\"" + module + "/calc/inner\"\n)\n\nfunc Max(a, b int) int { return inner.Pick(a, b) }\n\nvar _ = strings.ToUpper\n"
+	const plain = "package inner\n\nconst limit = 10\n\nvar (\n\tsmall      = int8(limit)\n\tnames      = []string{\"a\", \"b\"}\n\tby         = map[string]int{\"a\": 1 + limit}\n\tf          = func() int { return 1 }\n\tnothing    int\n)\n\nfunc Pick(a, b int) int {\n\tif a > b {\n\t\treturn a\n\t}\n\treturn b\n}\n"
+	for name, c := range map[string]struct {
+		extra map[string]string
+		want  string
+	}{
+		"none":            {nil, ""},
+		"a func init":     {map[string]string{"calc/inner/setup.go": "package inner\n\nfunc init() {}\n"}, module + "/calc/inner (calc/inner/setup.go:3) has initialization code, which verify does not run"},
+		"a computed var":  {map[string]string{"calc/setup.go": "package calc\n\nimport \"os\"\n\nvar home = os.Getenv(\"HOME\")\n"}, module + "/calc (calc/setup.go:5) has initialization code, which verify does not run"},
+		"a call in a lit": {map[string]string{"calc/inner/lit.go": "package inner\n\nvar xs = []int{1, Pick(1, 2)}\n"}, module + "/calc/inner (calc/inner/lit.go:3) has initialization code, which verify does not run"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{"calc/calc.go": top, "calc/inner/inner.go": plain}
+			for k, v := range c.extra {
+				files[k] = v
+			}
+			root := initModule(t, files)
+			found, err := goreader.FindInitCode(goIn, root, []string{module + "/calc"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			if found != nil {
+				got = found.Error()
+			}
+			if got != c.want {
+				t.Errorf("got  %q\nwant %q", got, c.want)
+			}
+		})
+	}
+}

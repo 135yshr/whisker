@@ -163,6 +163,15 @@ Go itself, twice:
 So a `proved` line does not rest on a model that is wrong about the Go, and a
 counterexample is one a person can run.
 
+Neither run does more than call the functions. A package of the module whose
+`func init`, or a package-level variable computed by a call, would run when a
+program starts is not run at all: the proof or the counterexample is `unknown`,
+naming the package, the file and the line, since verify never read that code.
+Packages outside the module, the standard library and published modules, are
+left to Go. Both runs are in an empty temporary directory, with only `PATH`,
+`TMPDIR` and a `HOME` of their own in the environment, so no secret held in a
+variable reaches them.
+
 ## Gating what an agent does
 
 An agent that talks to customers and writes to a database can be wrong about the

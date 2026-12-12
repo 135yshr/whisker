@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,6 +66,41 @@ func TestARunThatConfirmsHasNoEffect(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(filepath.Dir(path), made)); err == nil {
 			t.Errorf("the run made %s", made)
 		}
+	}
+}
+
+// initGo is a file of the calc package with a func init that makes the
+// directory made, so a program that links calc and starts shows it.
+func initGo(made string) string {
+	return fmt.Sprintf("package calc\n\nimport \"os\"\n\nfunc init() {\n\t_ = os.Mkdir(%q, 0o755)\n}\n", made)
+}
+
+// verify does not run the initialization code of a package of the module,
+// which it never read: a proof whose Go cannot be compared without it is
+// unknown, and so is a counterexample that cannot be run without it.
+func TestInitializationCodeIsNotRun(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	for _, c := range []struct {
+		name, wsk, want string
+	}{
+		{"comparison", "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  calc.max(a, b)\n}\n",
+			"unknown: biggest (the Go functions it reads could not be compared with Go: example.com/app/calc (calc/setup.go:5) has initialization code, which verify does not run)\n"},
+		{"confirmation", "fn next(n Int) Int\n  requires n >= 0 && n <= 127\n  ensures result > n\n{\n  calc.inc(n)\n}\n",
+			"unknown: next (the solver found n = 127, which breaks ensures result > n, but a run of next(127) in Go could not be made to confirm it: example.com/app/calc (calc/setup.go:5) has initialization code, which verify does not run)\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			path := calcApp(t, c.wsk)
+			made := filepath.Join(t.TempDir(), "made-by-init")
+			writeGuardFile(t, filepath.Dir(path), "calc/setup.go", initGo(made))
+			out, errs, code := verifyIn(t, path)
+			if code != 1 || !strings.Contains(out, c.want) {
+				t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+			}
+			if _, err := os.Stat(made); err == nil {
+				t.Errorf("the init of calc ran")
+			}
+		})
 	}
 }
 
