@@ -1,9 +1,11 @@
 package verify_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/verify"
 )
 
@@ -93,6 +95,16 @@ func TestARuneCounterexampleIsAnRuneLiteral(t *testing.T) {
 	rep = verifyRuneSrc(t, "fn f(c Rune) Bool\n  ensures runeToInt(c) >= 0\n{\n  true\n}\n", "f")
 	if rep.Status != verify.Counterexample || !strings.HasPrefix(rep.Detail, "c = -") {
 		t.Fatalf("want a negative number, got %+v", rep)
+	}
+	// As an argument it is not that number, an Int the function would not
+	// take, but a placeholder rune literal a run puts the Rune in place of.
+	if len(rep.Args) != 1 || len(rep.Runes) != 1 {
+		t.Fatalf("args = %q, runes = %v, want one placeholder", rep.Args, rep.Runes)
+	}
+	for placeholder, r := range rep.Runes {
+		if rep.Args[0] != token.QuoteRune(placeholder) || "c = "+strconv.Itoa(int(r)) != rep.Detail {
+			t.Errorf("args = %q, runes = %v, detail %q", rep.Args, rep.Runes, rep.Detail)
+		}
 	}
 }
 

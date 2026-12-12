@@ -1878,7 +1878,8 @@ proved: `runeToInt(c) < 55296 || runeToInt(c) > 57343` has the counterexample
 `c = -1` unless a `requires` says what `c` is. `runeToInt(c)` is the `int32` as
 an `Int`; `intToRune(n)` is `Some` of the `Rune` for a code point and `None` for
 any other `n`. A counterexample shows a `Rune` as it is written, `c = 'b'`, and
-one that is not a code point as a number, `c = -1`. A `Rune` is read as a
+one that is not a code point as a number, `c = -1`; the run in Go that confirms
+it is given that `Rune`, not the `Int` of the same number. A `Rune` is read as a
 parameter, a result, a local and an element of a tuple, an `Option`, a `Result`,
 a `Dict`, a list or a struct; `toRunes` and `runesToString`, which take UTF-8
 apart or put it together, are refused: that is a later stage. A function with

@@ -3,6 +3,7 @@ package verify
 import (
 	"crypto/rand"
 	"fmt"
+	mrand "math/rand/v2"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -134,11 +135,32 @@ func quote(s string, src *sourceOut) string {
 // string that is not valid UTF-8 is written as a placeholder literal, and raw
 // maps each placeholder to the bytes it stands for. The run that confirms the
 // counterexample (see compiler.RunCall) puts the bytes in its Go.
+//
+// A Rune that is no code point, -1 or a surrogate, which a rune from Go may
+// be, has no literal either: it is a placeholder rune literal, a code point of
+// the private use plane 16 picked at random, and runes says which Rune each
+// placeholder stands for.
 type sourceOut struct {
 	raw map[string]string
 	// nonce is in every placeholder's name, so that a string of the model's
 	// that is valid UTF-8 does not read as one.
 	nonce string
+	runes map[rune]rune
+	// runeBase is the first placeholder of runes, so that a code point of the
+	// model's is not likely to be one.
+	runeBase rune
+}
+
+// runeSource writes a Rune that is no code point as a placeholder (see
+// sourceOut).
+func (o *sourceOut) runeSource(r rune) string {
+	if o.runes == nil {
+		o.runes = map[rune]rune{}
+		o.runeBase = 0x100000 + mrand.N[rune](0xF000)
+	}
+	p := o.runeBase + rune(len(o.runes))
+	o.runes[p] = r
+	return token.QuoteRune(p)
 }
 
 // quoteSource writes s as a Whisker string literal, or, when s is not valid

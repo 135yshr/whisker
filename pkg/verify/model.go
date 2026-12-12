@@ -132,8 +132,10 @@ func formatModel(params []Param, model map[string]sexp) string {
 // 64-bit number written as a UInt wherever it is, in a tuple, a list, a dict,
 // a struct or a variant too. A string that is not valid UTF-8 cannot be written
 // in Whisker, which has no escape for a byte: it is a placeholder literal, and
-// raw says which bytes each placeholder stands for (see sourceOut).
-func modelArgs(params []Param, model map[string]sexp) (args []string, raw map[string]string) {
+// raw says which bytes each placeholder stands for (see sourceOut). A Rune that
+// is no code point is a placeholder too, and runes says which Rune each stands
+// for.
+func modelArgs(params []Param, model map[string]sexp) (args []string, raw map[string]string, runes map[rune]rune) {
 	src := &sourceOut{}
 	for i := 0; i < len(params); {
 		p := params[i]
@@ -149,7 +151,7 @@ func modelArgs(params []Param, model map[string]sexp) (args []string, raw map[st
 		args = append(args, tuple(params[i:j], 0, model, src))
 		i = j
 	}
-	return args, src.raw
+	return args, src.raw, src.runes
 }
 
 // valueOf is the value the model gives a parameter. z3 leaves out a value that
@@ -254,7 +256,11 @@ func write(v sexp, p Param, src *sourceOut) string {
 		n := number(lit, p).Int64()
 		if !token.ValidRune(n) {
 			// A rune from Go need not be a code point, and no literal
-			// writes one: it is shown as the number it is (runeToInt).
+			// writes one: it is shown as the number it is (runeToInt), and
+			// as source it is a placeholder a run puts the Rune in place of.
+			if src != nil {
+				return src.runeSource(rune(n))
+			}
 			return strconv.FormatInt(n, 10)
 		}
 		return token.QuoteRune(rune(n))
