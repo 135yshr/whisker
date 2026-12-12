@@ -208,7 +208,7 @@ func TestInitCodeInAModuleCacheWithATabIsFound(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(gomod), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cache := filepath.Join(t.TempDir(), "mod\tcache")
+	cache := filepath.Join(t.TempDir(), "mod"+"\t"+"cache")
 	goCmd := func(dir string, args ...string) *exec.Cmd {
 		cmd := exec.Command("go", args...)
 		cmd.Dir = dir

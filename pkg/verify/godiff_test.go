@@ -272,7 +272,7 @@ func TestAGoFunctionInADirectoryWithATabIsCompared(t *testing.T) {
 	}
 	// The module is moved once the function is read: the build takes it from
 	// a directory with a tab in its name.
-	moved := filepath.Join(t.TempDir(), "with\ttab")
+	moved := filepath.Join(t.TempDir(), "with"+"\t"+"tab")
 	if err = os.Rename(root, moved); err != nil {
 		t.Fatal(err)
 	}
