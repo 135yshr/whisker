@@ -42,7 +42,13 @@ func (l goLoop) instance(k int) string {
 	if l.sort.signed {
 		lt, le = "bvslt", "bvsle"
 	}
-	if k >= 1<<(l.sort.bits-1) {
+	// An index the type cannot hold is no index of the loop. The bound is a
+	// uint64, since 1<<63 is no int.
+	width := l.sort.bits
+	if l.sort.signed {
+		width--
+	}
+	if k < 0 || width < 64 && uint64(k) >= uint64(1)<<width {
 		return ""
 	}
 	K := bvLit(int64(k), l.sort)
