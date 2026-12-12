@@ -100,6 +100,21 @@ func TestRunCallThatStopsBeforeTheCallIsAnError(t *testing.T) {
 	}
 }
 
+// A program may declare a function named print of its own, and the mark the
+// run prints before the call is still printed: a function that stops is what
+// the run says, not a program that stopped before it.
+func TestRunCallMarksTheCallThoughTheProgramDeclaresPrint(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	src := "fn print(s String) Unit {\n  ()\n}\n\nfn ratio(a Int, b Int) Int {\n  a / b\n}\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	said, err := whiskerCompiler().RunCall(path, "ratio", []string{"1", "0"})
+	if err != nil || !strings.Contains(said, "Division by zero") {
+		t.Fatalf("said %q, error %v", said, err)
+	}
+}
+
 // A call that does not build is an error, not something the run said.
 func TestRunCallThatDoesNotBuildIsAnError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.wsk")

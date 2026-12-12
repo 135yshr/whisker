@@ -48,13 +48,15 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	}
 	// The program prints a mark right before the call, so that a run that
 	// stops before it, on a binding that is kept, is told from one the
-	// function stopped.
+	// function stopped. The mark is bound in Whisker, where it holds its place
+	// among the statements, and printed in the Go made of it, by the runtime
+	// itself: a print of the program's own cannot take it over.
 	var nonce [8]byte
 	if _, err = rand.Read(nonce[:]); err != nil {
 		return "", err
 	}
 	mark := "whisker-confirm-" + hex.EncodeToString(nonce[:])
-	call, err := c.parse(fmt.Sprintf("print(%q)\n_ := %s(%s)\n", mark, fn, strings.Join(args, ", ")), name)
+	call, err := c.parse(fmt.Sprintf("_ := %q\n_ := %s(%s)\n", mark, fn, strings.Join(args, ", ")), name)
 	if err != nil {
 		return "", err
 	}
@@ -69,6 +71,11 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	bound := fmt.Sprintf("_ = rt.NewString(%q)", mark)
+	if strings.Count(goCode, bound) != 1 {
+		return "", errors.New("error: Cannot mark the call in the program built to run it")
+	}
+	goCode = strings.Replace(goCode, bound, fmt.Sprintf("rt.Print(rt.NewString(%q))", mark), 1)
 	err = c.finishBuildDir(site, buildFile{"main.go", goCode})
 	if err != nil {
 		return "", err
