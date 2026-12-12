@@ -86,6 +86,29 @@ func TestInitCodeOfTheModuleIsFound(t *testing.T) {
 			"calc/inner/a.go": "package inner\n\nvar wide = uint16(3)\n",
 			"calc/inner/z.go": "package inner\n\nimport \"os\"\n\nfunc uint16(n int) int {\n\t_ = os.Mkdir(\"/tmp/whisker-init\", 0o755)\n\treturn n\n}\n",
 		}, module + "/calc/inner (calc/inner/a.go:3) has initialization code, which verify does not run"},
+		// A function of the standard library known to touch nothing but the
+		// value it makes is called as a value is computed.
+		"error values and a pattern": {map[string]string{"calc/inner/errs.go": "package inner\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n\t\"regexp\"\n)\n\n" +
+			"const what = \"big\"\n\nvar (\n\tErrEmpty = errors.New(\"empty\")\n\tErrBig   = errors.New(what + \": over\")\n\tErrWrap  = fmt.Errorf(\"wrap %d %q\", 1, \"x\")\n" +
+			"\tdigits   = regexp.MustCompile(\"[0-9]+\")\n\tword     = regexp.MustCompilePOSIX(what)\n)\n"}, ""},
+		"errors under a name of its own": {map[string]string{"calc/inner/errs.go": "package inner\n\nimport e \"errors\"\n\nvar ErrX = e.New(\"x\")\n"}, ""},
+		// Errorf calls the Error, String or Format method of a value that is
+		// not a literal: code no one read.
+		"Errorf with a value": {map[string]string{"calc/inner/errs.go": "package inner\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\nvar ErrBase = errors.New(\"base\")\n\nvar ErrWrap = fmt.Errorf(\"wrap: %w\", ErrBase)\n"},
+			module + "/calc/inner (calc/inner/errs.go:10) has initialization code, which verify does not run"},
+		"Errorf with a spread": {map[string]string{"calc/inner/errs.go": "package inner\n\nimport \"fmt\"\n\nvar args = []any{1}\n\nvar ErrX = fmt.Errorf(\"x %d\", args...)\n"},
+			module + "/calc/inner (calc/inner/errs.go:7) has initialization code, which verify does not run"},
+		"New of a call": {map[string]string{"calc/inner/errs.go": "package inner\n\nimport \"errors\"\n\nvar ErrX = errors.New(name())\n\nfunc name() string { return \"x\" }\n"},
+			module + "/calc/inner (calc/inner/errs.go:5) has initialization code, which verify does not run"},
+		"another package named errors": {map[string]string{
+			"calc/inner/errs.go": "package inner\n\nimport errors \"" + module + "/calc/fake\"\n\nvar ErrX = errors.New(\"x\")\n",
+			"calc/fake/fake.go":  "package fake\n\n// New is not errors.New.\nfunc New(s string) error { return nil }\n",
+		}, module + "/calc/inner (calc/inner/errs.go:5) has initialization code, which verify does not run"},
+		"a variable named errors": {map[string]string{"calc/inner/errs.go": "package inner\n\nimport \"os\"\n\ntype finder struct{}\n\n" +
+			"func (finder) New(s string) error { _ = os.Mkdir(\"/tmp/whisker-init\", 0o755); return nil }\n\nvar errors finder\n\nvar ErrX = errors.New(\"x\")\n"},
+			module + "/calc/inner (calc/inner/errs.go:11) has initialization code, which verify does not run"},
+		"another function of errors": {map[string]string{"calc/inner/errs.go": "package inner\n\nimport \"errors\"\n\nvar base = errors.New(\"base\")\n\nvar joined = errors.Join(base)\n"},
+			module + "/calc/inner (calc/inner/errs.go:7) has initialization code, which verify does not run"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{"calc/calc.go": top, "calc/inner/inner.go": plain}

@@ -1987,10 +1987,17 @@ Verify reads what a Go function does, not what its package does when a program
 starts, so neither program is built when a package that it links, of the module
 or of a module the module requires, has initialization code: a `func init`, or
 a package-level variable whose value is anything but literals, constants,
-operators, conversions to a basic type and composite or function literals made
-of those (a call, above all). A call of a name the package declares itself, a
-function named `int` say, is a call, not a conversion. The proof, or
-the counterexample, is then `unknown`, and the reason names the package, the
+operators, conversions to a basic type, a few calls of the standard library
+known to touch nothing but the value they make, and composite or function
+literals made of those (any other call, above all). Those calls are
+`errors.New`, `regexp.MustCompile` and `regexp.MustCompilePOSIX` of such a
+value, and `fmt.Errorf` of such a format and literal arguments only, since it
+calls a method of any other argument that has one: so
+`var ErrEmpty = errors.New("empty")` is run. The name before the dot must be
+the file's import of that package of the standard library. A call of a name the
+package declares itself, a function named `int` say, is a call, not a
+conversion. The proof, or the counterexample, is then `unknown`, and the
+reason names the package, the
 file and the line:
 `example.com/app/calc (calc/setup.go:5) has initialization code, which verify
 does not run`. Only the standard library, and the runtime of Whisker that the
