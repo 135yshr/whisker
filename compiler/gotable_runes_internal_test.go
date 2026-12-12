@@ -52,6 +52,28 @@ func TestPlaygroundRuneTableAgreesWithTheLoader(t *testing.T) {
 			default:
 				t0 = m.Type
 			}
+			if m.Func != nil && !m.Func.Variadic {
+				var kinds strings.Builder
+				has := false
+				for _, p := range m.Func.Params {
+					switch types.Peel(p.Type).(type) {
+					case types.RuneType:
+						kinds.WriteByte('r')
+						has = true
+					case types.IntType:
+						kinds.WriteByte('i')
+						has = true
+					default:
+						kinds.WriteByte('_')
+					}
+				}
+				if !has {
+					kinds.Reset()
+				}
+				if got := gotable.RuneParams[path+"."+name]; got != kinds.String() {
+					t.Errorf("%s.%s: the parameter table has %q, the loader says %q", path, name, got, kinds.String())
+				}
+			}
 			want := types.RuneShape(t0)
 			if got := gotable.RuneShapes[path+"."+name]; got != want {
 				t.Errorf("%s.%s: the table has %q, the loader says %q", path, name, got, want)

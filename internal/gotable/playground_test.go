@@ -32,6 +32,8 @@ func run(t *testing.T, source string) (string, error) {
 	in.SetTypeInfo(ti)
 	in.SetGoPackages(gotable.Packages)
 	in.SetGoRuneShapes(gotable.RuneShapes)
+	in.SetGoRuneMethods(gotable.RuneMethods)
+	in.SetGoRuneParams(gotable.RuneParams)
 	err := in.RunSafe(prog)
 	return buf.String(), err
 }
@@ -53,6 +55,9 @@ func TestRealTableAnswersForEachPackage(t *testing.T) {
 		{"utf8 rune constant", `import go "unicode/utf8"`, `utf8.maxRune`, "\U0010ffff"},
 		{"utf8 rune in a result", `import go "unicode/utf8"`, `utf8.runeLen('字')`, "3"},
 		{"utf8", `import go "unicode/utf8"`, `utf8.runeCountInString("wisp字")`, "5"},
+		{"a method answering a rune", `import go "strings"`, `strings.newReader("héllo").readRune()`, "Ok((h, 1))"},
+		{"a method of a named slice", `import go "unicode"`, `unicode.turkishCase.toUpper('i')`, "İ"},
+		{"a pipe into a rune function", `import go "unicode"`, `'a' |> unicode.toUpper`, "A"},
 		{"regexp", `import go "regexp"`, `regexp.matchString("[0-9]+", "a1")?`, "true"},
 		{"json", `import go "encoding/json"`, `json.unmarshal("{\"a\": 1}", _)?["a"]`, "1"},
 		{"time", `import go "time"`, `time.parseDuration("1m30s")?`, "90000000000"},

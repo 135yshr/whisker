@@ -1532,10 +1532,16 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			c.checkBuiltinArity(right, 1)
 		}
 		rightType := c.inferExpr(e.Right)
+		var goCall types.Type
 		if m, isMember := e.Right.(*ast.MemberExpr); isMember {
-			c.checkPipedGoCall(e, m)
+			// A pipe into a Go function is a call of it, so it has the type the
+			// call has: what Go answers, a Rune where Go gives a rune.
+			goCall = c.checkPipedGoCall(e, m)
 		}
 		c.noteBareCall(e.Right, rightType)
+		if goCall != nil {
+			return goCall
+		}
 		if ft, ok := rightType.(types.FuncType); ok {
 			if id, isIdent := e.Right.(*ast.Ident); isIdent && !c.reachesBuiltin(id.Name) && len(ft.Params) > 0 {
 				// A bare name piped into is called with the value on the left,

@@ -69,6 +69,11 @@ type Interpreter struct {
 	// goRuneShapes says where a Go rune sits in what a Go member answers, by
 	// import path and Go name; see SetGoRuneShapes.
 	goRuneShapes map[string]string
+	// goRuneMethods is the same for methods; see SetGoRuneMethods.
+	goRuneMethods map[string]string
+	// goRuneParams says what the parameters of a Go function or method are, a
+	// rune or an integer; see SetGoRuneParams.
+	goRuneParams map[string]string
 }
 
 // GoPackages is the Go packages a program may reach, by import path: each
@@ -89,6 +94,59 @@ func (interp *Interpreter) SetGoPackages(p GoPackages) {
 // does know wins over it.
 func (interp *Interpreter) SetGoRuneShapes(shapes map[string]string) {
 	interp.goRuneShapes = shapes
+}
+
+// SetGoRuneMethods is SetGoRuneShapes for the methods of Go's named types, by
+// the key rt.MethodKey makes of the value the method is called on.
+func (interp *Interpreter) SetGoRuneMethods(shapes map[string]string) {
+	interp.goRuneMethods = shapes
+}
+
+// SetGoRuneParams says, by the keys of SetGoRuneShapes and SetGoRuneMethods,
+// which parameters of a Go function or method are a rune (r) and which an
+// integer (i), the rest _. With it a call that gives an Int where Go wants a
+// rune, or a Rune where it wants an integer, is refused when it is made, in the
+// words the checker uses of a compiled program, which has the signatures to
+// refuse it before it runs.
+func (interp *Interpreter) SetGoRuneParams(kinds map[string]string) {
+	interp.goRuneParams = kinds
+}
+
+// checkRuneArgs refuses an Int where Go wants a rune, and a Rune where it wants
+// an integer.
+func (interp *Interpreter) checkRuneArgs(key string, args []rt.Value) {
+	kinds := interp.goRuneParams[key]
+	for i, a := range args {
+		if i >= len(kinds) {
+			return
+		}
+		switch _, isRune := a.(*rt.Rune); {
+		case kinds[i] == 'r' && !isRune && isInt(a):
+			panic(rt.Defect("error: Argument %d: expected Rune but got %s%s", i+1, a.Type(), types.RuneWantedNote))
+		case kinds[i] == 'i' && isRune:
+			panic(rt.Defect("error: Argument %d: expected Int but got Rune%s", i+1, types.IntWantedNote))
+		}
+	}
+}
+
+func isInt(v rt.Value) bool {
+	switch v.(type) {
+	case *rt.Int, *rt.UInt:
+		return true
+	}
+	return false
+}
+
+// goMethodRunes makes a Rune of what a method of a Go value answered where it
+// answers a rune, by the table: the playground has no types of Go's to read.
+func (interp *Interpreter) goMethodRunes(v, recv rt.Value, name string) rt.Value {
+	if len(interp.goRuneMethods) == 0 {
+		return v
+	}
+	if shape := interp.goRuneMethods[rt.MethodKey(recv, name)]; shape != "" {
+		return rt.Runes(v, shape)
+	}
+	return v
 }
 
 // New creates a new Interpreter that writes output to w.
@@ -1018,7 +1076,8 @@ func (interp *Interpreter) evalMemberCallPlain(member *ast.MemberExpr, rawArgs [
 	}
 
 	// A method on a value held from Go.
-	return rt.CallMember(obj, member.Member, args...)
+	interp.checkRuneArgs(rt.MethodKey(obj, member.Member), args)
+	return interp.goMethodRunes(rt.CallMember(obj, member.Member, args...), obj, member.Member)
 }
 
 // callGoMember calls a function of a Go package, which is how a call written
@@ -1028,6 +1087,9 @@ func (interp *Interpreter) callGoMember(member *ast.MemberExpr, pkg map[string]r
 	fn := interp.goMember(wrote, pkg, member.Member)
 	if t, isType := goTypeMember(fn); isType {
 		return convertToGoType(wrote+"."+member.Member, t, args)
+	}
+	if interp.goRuneParams != nil {
+		interp.checkRuneArgs(interp.goPaths[wrote]+"."+goName(member.Member), args)
 	}
 	return rt.CallGo(wrote+"."+member.Member, fn.Interface(), args...)
 }
@@ -1189,7 +1251,16 @@ func (interp *Interpreter) evalMember(e *ast.MemberExpr, env *Environment) rt.Va
 	obj := interp.evalExpr(e.Object, env)
 	// A member read rather than called is the same question in both backends,
 	// so it is the same answer: what a struct holds, or the method bound to it.
-	return interp.goRunes(rt.GetMember(obj, e.Member), e, e)
+	got := interp.goRunes(rt.GetMember(obj, e.Member), e, e)
+	if shape := interp.goRuneMethods[rt.MethodKey(obj, e.Member)]; shape != "" {
+		// A method held as a value answers what it answers when it is called;
+		// a field of a Go record holds what the table says it holds.
+		if f, ok := got.(*rt.Func); ok {
+			return rt.Runes(f, "F("+shape+")")
+		}
+		return rt.Runes(got, shape)
+	}
+	return got
 }
 
 // --- Pipe ---

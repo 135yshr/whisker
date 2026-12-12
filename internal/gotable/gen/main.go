@@ -72,7 +72,7 @@ func Generate(paths []string) ([]byte, error) {
 	imp := importer.ForCompiler(token.NewFileSet(), "source", nil)
 	var body bytes.Buffer
 	var imports bytes.Buffer
-	var shapes []string
+	var shapes, methods, params []string
 	for _, path := range paths {
 		pkg, err := imp.Import(path)
 		if err != nil {
@@ -87,6 +87,13 @@ func Generate(paths []string) ([]byte, error) {
 				continue
 			}
 			obj := scope.Lookup(name)
+			methods = append(methods, methodShapes(obj)...)
+			if fn, ok := obj.(*types.Func); ok && keep(obj) {
+				if kinds := paramKinds(fn); kinds != "" {
+					params = append(params, fmt.Sprintf("\t%q: %q,\n", path+"."+name, kinds))
+				}
+			}
+			params = append(params, methodParams(obj)...)
 			if keep(obj) && !isConvertible(path, obj) {
 				if shape := runeShape(obj); shape != "" {
 					shapes = append(shapes, fmt.Sprintf("\t%q: %q,\n", path+"."+name, shape))
@@ -124,7 +131,26 @@ func Generate(paths []string) ([]byte, error) {
 	src.WriteString("// reads a rune as a Rune, as a compiled program does.\n")
 	src.WriteString("var RuneShapes = map[string]string{\n")
 	for _, line := range shapes {
-		src.WriteString(line)
+		src.WriteString(line + "\n") // a blank line between, so every gofmt reads the same
+	}
+	src.WriteString("}\n\n")
+	src.WriteString("// RuneMethods is the same for the methods of the named types of these packages,\n")
+	src.WriteString("// by the type (with its import path, and no pointer), a dot, and the method's\n")
+	src.WriteString("// name in lower case: what rt.MethodKey makes of a value a Go call answered.\n")
+	src.WriteString("var RuneMethods = map[string]string{\n")
+	for _, line := range methods {
+		src.WriteString(line + "\n")
+	}
+	src.WriteString("}\n\n")
+	src.WriteString("// RuneParams says, for each function and method (keyed as RuneShapes and\n")
+	src.WriteString("// RuneMethods are) whose parameters include a rune or an integer, what each is:\n")
+	src.WriteString("// r for a rune, i for an integer, _ for anything else. The compiler refuses an\n")
+	src.WriteString("// Int where Go wants a rune, and a Rune where it wants an integer; the\n")
+	src.WriteString("// playground, with no types of Go's, does the same when the call is made.\n")
+	src.WriteString("var RuneParams = map[string]string{\n")
+	sort.Strings(params)
+	for _, line := range params {
+		src.WriteString(line + "\n")
 	}
 	src.WriteString("}\n")
 	return format.Source(src.Bytes())
@@ -273,17 +299,151 @@ func typeShape(t types.Type) string {
 			return "r"
 		}
 	case *types.Named:
-		if b, ok := t.Underlying().(*types.Basic); ok && b.Name() == "rune" {
-			return "r"
+		// A named type is read as what it is made of (see convertNamed).
+		switch t.Underlying().(type) {
+		case *types.Basic, *types.Slice, *types.Array, *types.Map:
+			return typeShape(t.Underlying())
+		}
+	case *types.Map:
+		if k, ok := t.Key().Underlying().(*types.Basic); ok && k.Info()&types.IsString != 0 {
+			if e := typeShape(t.Elem()); strings.Contains(e, "r") {
+				return "{" + e + "}"
+			}
 		}
 	case *types.Slice:
-		if e := typeShape(t.Elem()); e == "r" || strings.HasPrefix(e, "[") {
+		if e := typeShape(t.Elem()); strings.Contains(e, "r") {
 			return "[" + e + "]"
 		}
 	case *types.Array:
-		if e := typeShape(t.Elem()); e == "r" || strings.HasPrefix(e, "[") {
+		if e := typeShape(t.Elem()); strings.Contains(e, "r") {
 			return "[" + e + "]"
 		}
 	}
 	return "_"
+}
+
+// methodShapes lists, as lines of the table, the methods of a named type of a
+// package that answer a rune, and the fields of a record that hold one, and so
+// need the shape of what they answer. The
+// methods of a pointer to the type are the ones a program can call on a value
+// it holds, and a method of the value is among them.
+func methodShapes(obj types.Object) []string {
+	tn, ok := obj.(*types.TypeName)
+	if !ok || tn.IsAlias() {
+		return nil
+	}
+	named, ok := tn.Type().(*types.Named)
+	if !ok || named.TypeParams().Len() > 0 || named.TypeArgs().Len() > 0 {
+		return nil
+	}
+	if _, isInterface := named.Underlying().(*types.Interface); isInterface {
+		return nil
+	}
+	var lines []string
+	// A field of a record holds a rune as a method answers one.
+	if st, ok := named.Underlying().(*types.Struct); ok {
+		for f := range st.Fields() {
+			if f.Exported() {
+				if shape := typeShape(f.Type()); strings.Contains(shape, "r") {
+					key := types.TypeString(named, nil) + "." + strings.ToLower(f.Name())
+					lines = append(lines, fmt.Sprintf("\t%q: %q,\n", key, shape))
+				}
+			}
+		}
+	}
+	set := types.NewMethodSet(types.NewPointer(named))
+	for sel := range set.Methods() {
+		fn, ok := sel.Obj().(*types.Func)
+		if !ok || !fn.Exported() {
+			continue
+		}
+		if sig := fn.Type().(*types.Signature); sig.TypeParams().Len() > 0 {
+			continue
+		}
+		if shape := runeShape(fn); shape != "" {
+			key := types.TypeString(named, nil) + "." + strings.ToLower(fn.Name())
+			lines = append(lines, fmt.Sprintf("\t%q: %q,\n", key, shape))
+		}
+	}
+	sort.Strings(lines)
+	return lines
+}
+
+// paramKinds says what each parameter of a function is, in the words of
+// RuneParams, and is empty when none is a rune or an integer. A variadic
+// function says nothing: its last parameter is many.
+func paramKinds(fn *types.Func) string {
+	sig := fn.Type().(*types.Signature)
+	if sig.Variadic() || sig.TypeParams().Len() > 0 {
+		return ""
+	}
+	var b strings.Builder
+	has := false
+	for i := range sig.Params().Len() {
+		p := sig.Params().At(i)
+		// The bridge supplies a leading context.Context, which a program does
+		// not pass.
+		if i == 0 && isContext(p.Type()) {
+			continue
+		}
+		switch kind := paramKind(p.Type()); kind {
+		case 'r', 'i':
+			has = true
+			b.WriteByte(kind)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	if !has {
+		return ""
+	}
+	return b.String()
+}
+
+// paramKind is r for a rune, i for an integer a Whisker program reads as an
+// Int (a named type over one included), and _ for anything else.
+func paramKind(t types.Type) byte {
+	if typeShape(t) == "r" {
+		return 'r'
+	}
+	if b, ok := t.Underlying().(*types.Basic); ok && b.Info()&types.IsInteger != 0 {
+		switch b.Kind() {
+		case types.Uint, types.Uint64, types.Uintptr:
+			return '_'
+		}
+		return 'i'
+	}
+	return '_'
+}
+
+// methodParams is paramKinds for the methods of a named type.
+func methodParams(obj types.Object) []string {
+	tn, ok := obj.(*types.TypeName)
+	if !ok || tn.IsAlias() {
+		return nil
+	}
+	named, ok := tn.Type().(*types.Named)
+	if !ok || named.TypeParams().Len() > 0 || named.TypeArgs().Len() > 0 {
+		return nil
+	}
+	if _, isInterface := named.Underlying().(*types.Interface); isInterface {
+		return nil
+	}
+	var lines []string
+	for sel := range types.NewMethodSet(types.NewPointer(named)).Methods() {
+		fn, ok := sel.Obj().(*types.Func)
+		if !ok || !fn.Exported() {
+			continue
+		}
+		if kinds := paramKinds(fn); kinds != "" {
+			key := types.TypeString(named, nil) + "." + strings.ToLower(fn.Name())
+			lines = append(lines, fmt.Sprintf("\t%q: %q,\n", key, kinds))
+		}
+	}
+	return lines
+}
+
+func isContext(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "context" && n.Obj().Name() == "Context"
 }

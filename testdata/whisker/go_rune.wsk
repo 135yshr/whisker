@@ -31,3 +31,7 @@ match strconv.unquoteChar("\\u00e9x", 34) {
   Ok((r, multibyte, tail)) => print(r, multibyte, tail)
   Err(e) => print(e)
 }
+
+// A rune that is no code point is carried as it is.
+print(runeToInt(unicode.upperLower))
+print(runeToInt(unicode.caseRanges[1].delta[0]) == -32)

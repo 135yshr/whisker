@@ -98,18 +98,21 @@ func (c *Checker) goFuncOf(e *ast.CallExpr) (f *types.GoFunc, name string) {
 // left as its one argument, so its arity and the type of that argument are
 // checked as they are in `lib.add(n)`. A method of a Go value piped into is
 // checked where its type is known, and is not this.
-func (c *Checker) checkPipedGoCall(e *ast.PipeExpr, m *ast.MemberExpr) {
+//
+// It gives the type of the call, and nil when the piped function is not a Go
+// function that is known.
+func (c *Checker) checkPipedGoCall(e *ast.PipeExpr, m *ast.MemberExpr) types.Type {
 	if _, isGoValue := goOwnerOf(c.typeOf(m.Object)); isGoValue {
-		return
+		return nil
 	}
 	member, ok := c.goMember(m)
 	if !ok || member.Kind != types.GoFuncMember || member.Func == nil {
-		return
+		return nil
 	}
 	call := &ast.CallExpr{Token: m.Token, Fn: m}
 	c.pipedInto[call] = e.Left
 	defer delete(c.pipedInto, call)
-	c.checkGoCall(call, member.Func, ast.ExprStringSpelled(m), nil)
+	return c.checkGoCall(call, member.Func, ast.ExprStringSpelled(m), nil)
 }
 
 // resultType is the type Result[value, String].
@@ -310,9 +313,9 @@ func goArgNote(want, got types.Type) string {
 func goRuneNote(want, got types.Type) string {
 	switch {
 	case isRune(want) && isNumber(got):
-		return "; Go's rune is a Rune here: write 'A', or intToRune(n) and match the Option"
+		return types.RuneWantedNote
 	case isRune(got) && isNumber(types.Unwrap(want)):
-		return "; runeToInt(c) gives the Int"
+		return types.IntWantedNote
 	}
 	return ""
 }
