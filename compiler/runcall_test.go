@@ -83,6 +83,21 @@ func TestRunCallDoesNotRunTheTopLevel(t *testing.T) {
 	}
 }
 
+// A kept binding that stops the program stops it before the function is
+// called, so what the run says is not about the function: it is an error.
+func TestRunCallThatStopsBeforeTheCallIsAnError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	src := "zero := 0\nbad := 1 / zero\n\nfn id(n Int) Int {\n  n\n}\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	said, err := whiskerCompiler().RunCall(path, "id", []string{"1"})
+	if err == nil || !strings.Contains(err.Error(), "the program stopped before id was called: ") ||
+		!strings.Contains(err.Error(), "Division by zero") {
+		t.Fatalf("said %q, error %v", said, err)
+	}
+}
+
 // A call that does not build is an error, not something the run said.
 func TestRunCallThatDoesNotBuildIsAnError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.wsk")

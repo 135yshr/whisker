@@ -3,6 +3,8 @@ package compiler
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -27,7 +29,8 @@ const RunCallTimeout = 30 * time.Second
 // checked, in the build directory rather than the program's. When it stops on a defect,
 // a broken contract, a division by zero or a Go function that panicked, what
 // it wrote to its error stream is answered; when it returns, "". An error is a
-// program that could not be built or run, or a run that took longer than
+// program that could not be built or run, one that stopped before fn was
+// called (on a binding it keeps), or a run that took longer than
 // RunCallTimeout.
 func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	source, err := os.ReadFile(srcPath)
@@ -39,7 +42,15 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	call, err := c.parse(fmt.Sprintf("_ := %s(%s)\n", fn, strings.Join(args, ", ")), name)
+	// The program prints a mark right before the call, so that a run that
+	// stops before it, on a binding that is kept, is told from one the
+	// function stopped.
+	var nonce [8]byte
+	if _, err = rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	mark := "whisker-confirm-" + hex.EncodeToString(nonce[:])
+	call, err := c.parse(fmt.Sprintf("print(%q)\n_ := %s(%s)\n", mark, fn, strings.Join(args, ", ")), name)
 	if err != nil {
 		return "", err
 	}
@@ -71,11 +82,18 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	defer cancel()
 	run := exec.CommandContext(ctx, bin)
 	run.Dir = site.dir
-	var stderr bytes.Buffer
-	run.Stdout, run.Stderr = new(bytes.Buffer), &stderr
+	var stdout, stderr bytes.Buffer
+	run.Stdout, run.Stderr = &stdout, &stderr
 	err = run.Run()
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("error: the run did not end within %s", RunCallTimeout)
+	}
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && !strings.Contains(stdout.String(), mark) {
+		said := strings.TrimSpace(stderr.String())
+		if said == "" {
+			said = fmt.Sprintf("it exited with status %d", exit.ExitCode())
+		}
+		return "", fmt.Errorf("error: the program stopped before %s was called: %s", fn, said)
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		if text := strings.TrimSpace(stderr.String()); text != "" {
