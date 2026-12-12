@@ -1,3 +1,8 @@
+# [v0.95.1](https://github.com/135yshr/whisker/compare/v0.95.0...v0.95.1) (2026-12-12)
+
+## 🐛 Bug Fixes
+- [`44eb358`](https://github.com/135yshr/whisker/commit/44eb358)  fix: whisker fmt leaves a variant&#x27;s value alone (#153) (Issues: [`#153`](https://github.com/135yshr/whisker/issues/153))
+
 # [v0.95.0](https://github.com/135yshr/whisker/compare/v0.94.0...v0.95.0) (2026-12-12)
 
 ## ✨ New Features
