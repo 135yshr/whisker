@@ -91,12 +91,12 @@ func (interp *Interpreter) goPackageOfMember(m *ast.MemberExpr) (map[string]refl
 // goMember finds the Go name a program means by member in a package, written
 // as the program calls the package, and answers what it names and the name.
 // Failing to find one is a defect.
-func (interp *Interpreter) goMember(wrote string, members map[string]reflect.Value, member string) (reflect.Value, string) {
-	v, name, problem := lookupGoMember(members, member)
+func (interp *Interpreter) goMember(wrote string, members map[string]reflect.Value, member string) (found reflect.Value, name string) {
+	found, name, problem := lookupGoMember(members, member)
 	if problem != "" {
 		panic(rt.Defect("error: %s%s", wrote, problem))
 	}
-	return v, name
+	return found, name
 }
 
 // lookupGoMember finds the exported name a program means by member: the name
