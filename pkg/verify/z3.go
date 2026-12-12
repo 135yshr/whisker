@@ -178,6 +178,11 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 // those the script uses are asked of the same model with their bytes, and
 // agree says whether each one's bytes are its own (see bytesAgree).
 func solve(z3, script string, params []Param, bytesArgs []string, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
+	return solveIn(context.Background(), z3, script, params, bytesArgs, timeout)
+}
+
+// solveIn is solve, stopped when ctx is done too: it is then `timeout`.
+func solveIn(ctx context.Context, z3, script string, params []Param, bytesArgs []string, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
 	var sb strings.Builder
 	sb.WriteString(script)
 	if len(params) > 0 {
@@ -191,7 +196,7 @@ func solve(z3, script string, params []Param, bytesArgs []string, timeout time.D
 	if len(asked) > 0 {
 		fmt.Fprintf(&sb, "(get-value (%s))\n", strings.Join(asked, " "))
 	}
-	verdict, rest, err := ask(z3, sb.String(), timeout)
+	verdict, rest, err := askIn(ctx, z3, sb.String(), timeout)
 	if err != nil || verdict == "timeout" || verdict == "" {
 		return verdict, nil, false, err
 	}

@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -58,8 +59,8 @@ func byteParams(params []Param, script string) []Param {
 // rebuild asks the solver for a model of script, and reads each string
 // parameter it reads bytes of as the bytes the model gives it. verdict is the
 // solver's; ok is false when there is no model, or a string is longer than
-// maxRebuilt.
-func rebuild(ctx context.Context, z3, script string, params []Param, timeout time.Duration) (verdict string, model map[string]sexp, ok bool) {
+// maxRebuilt; err is set when the solver could not be run or read the script.
+func rebuild(ctx context.Context, z3, script string, params []Param, timeout time.Duration) (verdict string, model map[string]sexp, ok bool, err error) {
 	strs := byteParams(params, script)
 	var sb strings.Builder
 	sb.WriteString(script)
@@ -79,33 +80,33 @@ func rebuild(ctx context.Context, z3, script string, params []Param, timeout tim
 	}
 	verdict, rest, err := askIn(ctx, z3, sb.String(), timeout)
 	if err != nil || verdict != "sat" {
-		return verdict, nil, false
+		return verdict, nil, false, err
 	}
 	tops := readSexps(rest)
 	if len(tops) != len(strs)+1 {
-		return verdict, nil, false
+		return verdict, nil, false, nil
 	}
 	model = parseModel(rest)
 	for i, p := range strs {
 		pairs := tops[i+1].list
 		if len(pairs) != maxRebuilt+1 || len(pairs[0].list) != 2 {
-			return verdict, nil, false
+			return verdict, nil, false, nil
 		}
-		n, err := strconv.Atoi(pairs[0].list[1].atom)
-		if err != nil || n < 0 || n > maxRebuilt {
-			return verdict, nil, false
+		n, nerr := strconv.Atoi(pairs[0].list[1].atom)
+		if nerr != nil || n < 0 || n > maxRebuilt {
+			return verdict, nil, false, nil
 		}
 		b := make([]byte, n)
 		for k := range b {
 			v := pairs[k+1]
 			if len(v.list) != 2 {
-				return verdict, nil, false
+				return verdict, nil, false, nil
 			}
 			b[k] = byte(number(v.list[1].atom, Param{Bits: 8}).Int64())
 		}
 		model[p.Sym] = sexp{atom: stringLit(string(b))}
 	}
-	return verdict, model, true
+	return verdict, model, true, nil
 }
 
 // groundStrings states, for each string parameter fixed by the model, every
@@ -173,13 +174,17 @@ func tieRoots(roots, params []string, n int, bounded bool) string {
 // "unsat", "sat" with a model whose strings are their bytes, "sat" with no
 // model when the solver breaks the obligation only for strings that are not
 // their bytes, or the solver's verdict on the whole script when it decides
-// nothing.
+// nothing. The whole of it, the scripts and the input put again, is given
+// timeout, as any other obligation is. An error of the solver on either
+// script is the answer, unless the other one is unsat.
 func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
 	type tried struct {
 		verdict  string
 		model    map[string]sexp
 		ok, full bool
+		err      error
 	}
+	deadline := time.Now().Add(timeout)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	params := withTraces(v.Params, o.traces)
@@ -190,11 +195,12 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 			script = withoutStrAt(script)
 		}
 		go func() {
-			got, candidate, ok := rebuild(ctx, z3, script, params, timeout)
-			answers <- tried{got, candidate, ok, full}
+			got, candidate, ok, err := rebuild(ctx, z3, script, params, timeout)
+			answers <- tried{got, candidate, ok, full, err}
 		}()
 	}
 	whole := "unknown"
+	var failed error
 	for range 2 {
 		a := <-answers
 		if a.full {
@@ -203,23 +209,34 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 		if a.verdict == "unsat" {
 			return "unsat", nil, false, nil
 		}
+		if a.err != nil {
+			failed = cmp.Or(failed, a.err)
+			continue
+		}
 		if a.ok {
-			verdict, model, agree, err = v.grounded(z3, o, a.model, timeout)
+			verdict, model, agree, err = v.grounded(ctx, z3, o, a.model, time.Until(deadline))
 			if err != nil || verdict == "sat" {
 				return verdict, model, agree, err
 			}
 		}
 	}
+	if failed != nil {
+		return "", nil, false, failed
+	}
 	return whole, nil, false, nil
 }
 
 // grounded puts the obligation again with every parameter fixed to candidate
-// and every byte of its strings stated. A byte of a string that changes with
-// the index of a loop cannot be stated, so then nothing is decided.
-func (v *Verification) grounded(z3 string, o Obligation, candidate map[string]sexp, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
+// and every byte of its strings stated, in what is left of the time, left. A
+// byte of a string that changes with the index of a loop cannot be stated, so
+// then nothing is decided.
+func (v *Verification) grounded(ctx context.Context, z3 string, o Obligation, candidate map[string]sexp, left time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
 	if v.byteLoopRead {
 		return "unknown", nil, false, nil
 	}
+	if left <= 0 {
+		return "timeout", nil, false, nil
+	}
 	fixed := fixParams(v.Params, candidate) + groundStrings(v.Params, candidate, o.Script, v.byteRoots)
-	return solve(z3, o.head+fixed+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, timeout)
+	return solveIn(ctx, z3, o.head+fixed+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, left)
 }
