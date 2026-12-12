@@ -26,6 +26,11 @@ func (r typeReader) of(t types.Type) (typ Type, why string) {
 	case *types.Struct:
 		return r.structType(t, u, spell)
 	case *types.Pointer:
+		// Only a struct is followed: a pointer type may point to itself
+		// (type P *P), which would be read without end.
+		if _, ok := u.Elem().Underlying().(*types.Struct); !ok {
+			return Type{}, "a pointer to anything but a struct is not read"
+		}
 		el, why := r.of(u.Elem())
 		if why != "" {
 			return Type{}, why
@@ -131,7 +136,7 @@ func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (ty 
 	if u.NumFields() == 0 {
 		return Type{}, "a struct with no fields is not read"
 	}
-	out := Type{Kind: Struct, Go: spell, Key: types.TypeString(t, nil)}
+	out := Type{Kind: Struct, Go: spell, Key: types.TypeString(unaliased(t), nil)}
 	for f := range u.Fields() {
 		ft, why := r.of(f.Type())
 		if why != "" {
@@ -143,4 +148,32 @@ func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (ty 
 		out.Fields = append(out.Fields, Field{Name: f.Name(), Type: ft})
 	}
 	return out, ""
+}
+
+// unaliased is t with every alias in it, the fields of a struct with no name
+// too, the type it names, and every basic type spelled by its kind (byte is
+// uint8), so that one Go type has one spelling. A defined type is itself; an
+// embedded field keeps the type written, whose name is the field's.
+func unaliased(t types.Type) types.Type {
+	t = types.Unalias(t)
+	switch u := t.(type) {
+	case *types.Basic:
+		return types.Typ[u.Kind()]
+	case *types.Pointer:
+		return types.NewPointer(unaliased(u.Elem()))
+	case *types.Struct:
+		fields := make([]*types.Var, u.NumFields())
+		tags := make([]string, u.NumFields())
+		for i := range fields {
+			f := u.Field(i)
+			ft := f.Type()
+			if !f.Embedded() {
+				ft = unaliased(ft)
+			}
+			fields[i] = types.NewField(f.Pos(), f.Pkg(), f.Name(), ft, f.Embedded())
+			tags[i] = u.Tag(i)
+		}
+		return types.NewStruct(fields, tags)
+	}
+	return t
 }
