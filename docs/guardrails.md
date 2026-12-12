@@ -163,15 +163,21 @@ Go itself, twice:
 So a `proved` line does not rest on a model that is wrong about the Go, and a
 counterexample is one a person can run.
 
-Neither run does more than call the functions. A package the run links, of the
-module or of a module it requires, whose `func init`, or a package-level
+Neither run means to do more than call the functions. A package the run links,
+of the module or of a module it requires, whose `func init`, or a package-level
 variable computed by a call, would run when a program starts is not run at all:
 the proof or the counterexample is `unknown`, naming the package, the file and
 the line, since verify never read that code. Only the standard library and the
 Whisker runtime the compiler chose are left to Go, not a runtime the module's
 `go.mod` replaces. Both runs are in an empty temporary directory, with only `PATH`,
-`TMPDIR` and a `HOME` of their own in the environment, so no secret held in a
-variable reaches them.
+`TMPDIR`, `SYSTEMROOT` when it is set, and a `HOME` of their own in the
+environment, so no secret held in a variable reaches them.
+
+That is not a sandbox: the runs can read and write any file the user can. The
+runtime the compiler chose is the Whisker source tree it finds at or above the
+working directory or its own executable, or, with none, the release it requires,
+and that runtime's initialization code runs. Run `verify` and `check` only in a
+checkout you trust.
 
 ## Gating what an agent does
 

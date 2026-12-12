@@ -1959,8 +1959,11 @@ A counterexample through Go is reported only when Go breaks on it too: the
 function is built as `whisker run` builds it and run on the input, in a
 directory of its own. The program it is built in keeps only what the file
 declares: its imports, functions and types, and the top-level bindings whose
-value calls nothing. The rest of the top level, where a program has its
-effects, is left out, so verifying never runs them. The line after the
+value is plain: literals, names, operators, indexing, a record update, and
+lists, tuples and dicts of those. The rest of the top level, where a program
+has its effects, is left out, so verifying never runs them. A binding whose
+value is of any other kind, a pipe, a member, a lambda, an `if` or a `match`
+among them, is left out too, though it calls nothing. The line after the
 counterexample says what the run said:
 
 ```text
@@ -1973,7 +1976,7 @@ counterexample: next (n = 127)
 
 When the run returns, or cannot be built (an input the solver gives that is not
 written as a literal, a struct or a dict for example, or a function that uses a
-top-level binding with a call in it), the function is `unknown`, and the reason
+top-level binding that is left out), the function is `unknown`, and the reason
 says so:
 `unknown: next (the solver found n = 127, which breaks ensures result > n, but a
 run of next(127) in Go returns, so it is not reported as a counterexample)`. A
@@ -1994,7 +1997,14 @@ does not run`. Only the standard library, and the runtime of Whisker that the
 compiler chose, its own source tree or the release it requires, are left to Go;
 a runtime the module's go.mod replaces is looked in like any other module. Both
 programs run in an empty temporary directory, with nothing of the environment
-but `PATH`, `TMPDIR` and a `HOME` of their own.
+but `PATH`, `TMPDIR`, `SYSTEMROOT` when it is set, and a `HOME` of their own.
+
+That is all that keeps them in: they are not sandboxed, and can read and write
+any file the user can. The runtime the compiler chose is the Whisker source
+tree it finds at or above the working directory or its own executable, or,
+with none, the release it requires, and that runtime's initialization code
+runs. So run `verify`, and `check`, only in a checkout you trust: a source
+tree of Whisker at or above the working directory is linked as the runtime.
 
 A Go function that is not read cannot be called from a pure `fn` at all, so the
 file does not check, and `verify` fails on it with the Go file, the line and the
