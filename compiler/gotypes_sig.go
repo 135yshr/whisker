@@ -42,8 +42,9 @@ func convertSignature(sig *gotypes.Signature) *types.GoFunc {
 
 func convertParam(pt gotypes.Type) types.GoParam {
 	p := types.GoParam{
-		Type: convertGoType(pt),
-		Go:   gotypes.TypeString(pt, func(p *gotypes.Package) string { return p.Name() }),
+		Type:  convertGoType(pt),
+		Go:    gotypes.TypeString(pt, func(p *gotypes.Package) string { return p.Name() }),
+		Error: gotypes.Identical(pt, errorType),
 	}
 	switch u := pt.Underlying().(type) {
 	case *gotypes.Pointer:
@@ -65,7 +66,10 @@ func isContext(t gotypes.Type) bool {
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "context" && n.Obj().Name() == "Context"
 }
 
-var errorIface = gotypes.Universe.Lookup("error").Type().Underlying().(*gotypes.Interface)
+var (
+	errorType  = gotypes.Universe.Lookup("error").Type()
+	errorIface = errorType.Underlying().(*gotypes.Interface)
+)
 
 // implementsError mirrors the bridge, which reads a last result as the failure
 // when it implements error.

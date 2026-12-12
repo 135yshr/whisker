@@ -1674,6 +1674,25 @@ func (c *Checker) inferUnary(e *ast.UnaryExpr) types.Type {
 // nilFromGo reports whether a comparison is a Go value with () : a nil slice,
 // map or pointer comes back from Go as (), whatever type it has, so a list, a
 // dict or a Go value may be compared with it.
+// heldWhole reports whether a value of t is, or holds, a Go value the
+// runtime keeps whole, a record or a handle: a GoType that is not read as a
+// number, text or dict, and not a pointer to one of those.
+func heldWhole(t types.Type) bool {
+	switch x := types.Peel(t).(type) {
+	case types.GoType:
+		return x.Pointee == nil
+	case types.ListType:
+		return heldWhole(x.Elem)
+	case types.TupleType:
+		for _, e := range x.Elems {
+			if heldWhole(e) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func nilFromGo(a, b types.Type) bool {
 	nilable := func(t types.Type) bool {
 		switch t.(type) {
@@ -1769,6 +1788,12 @@ func (c *Checker) inferBinary(e *ast.BinaryExpr) types.Type {
 		if isPointer(uleft) && isPointer(uright) {
 			// The address of a pointer is not a value here: what it points at is.
 			c.addError(e.Token.Pos, "Cannot compare %s and %s; compare what they point at with .deref()", left, right)
+			return types.BoolType{}
+		}
+		if heldWhole(uleft) && heldWhole(uright) {
+			// The runtime keeps such a value as Go's record or handle, and
+			// has no == for it.
+			c.addError(e.Token.Pos, "Cannot compare %s and %s: a Go struct or handle, or a value that holds one, cannot be compared with == or !=; compare its fields or what its methods give", left, right)
 			return types.BoolType{}
 		}
 		canCompare := (leftIsNewType && rightIsNewType) || uleft.Equals(uright) || nilFromGo(uleft, uright)

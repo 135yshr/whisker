@@ -2,6 +2,7 @@ package compiler_test
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -82,5 +83,30 @@ func TestAnAssignedErrorVariableIsNoSentinel(t *testing.T) {
 	_, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
 	if err == nil {
 		t.Fatal("an assigned error variable should not be a String")
+	}
+}
+
+// A sentinel is a String, and a String is no Go error: passing one where Go
+// wants an error is a compile error that says so, rather than a defect when
+// the program runs.
+func TestASentinelPassedWhereGoWantsAnErrorIsACompileError(t *testing.T) {
+	offlineGo(t)
+	for name, src := range map[string]string{
+		"a sentinel": "import go \"errors\"\nimport go \"example.com/app/token\"\n\nprint(errors.is(token.errEmpty, token.errEmpty))\n",
+		"a String":   "import go \"errors\"\n\nprint(errors.is(\"a\", \"a\"))\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeModTree(t, dir, map[string]string{
+				"go.mod":         "module example.com/app\n\ngo 1.27\n",
+				"token/token.go": tokenGo,
+				"main.wsk":       src,
+			})
+			_, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			want := "errors.is argument 1: Go wants an error, and a String is not one"
+			if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "a sentinel error of your module") {
+				t.Fatalf("got %v, want %q", err, want)
+			}
+		})
 	}
 }

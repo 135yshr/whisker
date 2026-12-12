@@ -32,6 +32,9 @@ type GoParam struct {
 	// Nilable says () can be passed: the parameter is a pointer, an interface,
 	// a slice or a map.
 	Nilable bool
+	// Error says the parameter is Go's error, which only an error held from
+	// Go satisfies.
+	Error bool
 }
 
 // ParamAt is the parameter that argument position i (from zero) lands on.
