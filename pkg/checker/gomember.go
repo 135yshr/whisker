@@ -110,11 +110,27 @@ func (c *Checker) boundMethod(f *types.GoFunc, recv types.GoType) types.Type {
 	return types.FuncType{Params: params, Return: ret, Effect: c.strict}
 }
 
+// goErrorParam is the type a function value is held to for a Go parameter of
+// type error. A call of the function takes there what a call of the method
+// does: () for nil, or an error held from Go, but not a String, which is no
+// error, a sentinel's message included (see checkGoCall). It is read as (),
+// and checkFuncCall lets through what is not a String, as checkGoCall does.
+var goErrorParam types.Type = types.GoType{PkgName: "go", Name: "error", Repr: types.UnitType{}}
+
+// isGoErrorParam reports whether t is goErrorParam.
+func isGoErrorParam(t types.Type) bool {
+	g, ok := t.(types.GoType)
+	return ok && g.Pkg == "" && g.PkgName == "go" && g.Name == "error"
+}
+
 // bridgeParam is the type a function value is held to for a Go parameter. The
 // bridge takes more than the parameter's own type where a number goes for a
 // float, a dict for a struct, and () for a nil, and a function type cannot
 // say that, so those parameters are left open.
 func bridgeParam(p types.GoParam) types.Type {
+	if p.Error {
+		return goErrorParam
+	}
 	if p.Nilable {
 		return types.AnyType{}
 	}

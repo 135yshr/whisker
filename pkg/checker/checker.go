@@ -2287,6 +2287,17 @@ func (c *Checker) checkFuncCall(e *ast.CallExpr, ft types.FuncType, calleeName s
 	for i, arg := range args {
 		c.checkUnknownFuncArg(i, arg, ft.Params[i])
 		argType := c.typeOf(arg)
+		if isGoErrorParam(ft.Params[i]) {
+			// A Go method held as a value takes what a call of it takes.
+			if argType != nil && isString(argType) {
+				name := calleeName
+				if name == "" {
+					name = "the function"
+				}
+				c.addError(arg.Pos(), "%s argument %d: Go wants an error, and a String is not one%s", name, i+1, c.sentinelNote(arg))
+			}
+			continue
+		}
 		if argType != nil && !types.IsAny(argType) && !types.IsAny(ft.Params[i]) && !c.assignable(ft.Params[i], argType) {
 			c.addError(e.Token.Pos, "Argument %d: expected %s but got %s%s", i+1, ft.Params[i], argType, c.fitNote(ft.Params[i], argType))
 		}
