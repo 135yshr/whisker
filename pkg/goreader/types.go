@@ -4,65 +4,37 @@ import "go/types"
 
 // convertType gives the type that is read for t, or the reason it is not.
 func convertType(t types.Type, word int) (typ Type, why string) {
+	return typeReader{word: word, open: map[*types.Named]bool{}}.of(t)
+}
+
+// typeReader reads types. open holds the named structs being read, so that a
+// struct that holds itself (through a pointer) is refused rather than read for
+// ever.
+type typeReader struct {
+	word int
+	open map[*types.Named]bool
+}
+
+func (r typeReader) of(t types.Type) (typ Type, why string) {
 	if _, ok := t.(*types.TypeParam); ok {
 		return Type{}, "generics are not read"
 	}
 	spell := types.TypeString(t, func(p *types.Package) string { return p.Name() })
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		switch u.Kind() {
-		case types.Bool, types.UntypedBool:
-			return Type{Kind: Bool, Go: spell}, ""
-		case types.Int, types.UntypedInt:
-			if word == 0 {
-				return Type{}, "the width of int is not known for this target"
-			}
-			return Type{Kind: Int, Bits: word, Signed: true, Go: spell}, ""
-		case types.Int64:
-			return Type{Kind: Int, Bits: 64, Signed: true, Go: spell}, ""
-		case types.Int8:
-			return Type{Kind: Int, Bits: 8, Signed: true, Go: spell}, ""
-		case types.Int16:
-			return Type{Kind: Int, Bits: 16, Signed: true, Go: spell}, ""
-		case types.UntypedRune:
-			return Type{}, "a rune is not read yet"
-		case types.Int32:
-			if u.Name() == "rune" {
-				return Type{}, "a rune is not read yet"
-			}
-			return Type{Kind: Int, Bits: 32, Signed: true, Go: spell}, ""
-		case types.Uint8:
-			return Type{Kind: Int, Bits: 8, Go: spell}, ""
-		case types.Uint16:
-			return Type{Kind: Int, Bits: 16, Go: spell}, ""
-		case types.Uint32:
-			return Type{Kind: Int, Bits: 32, Go: spell}, ""
-		case types.Uint:
-			switch word {
-			case 0:
-				return Type{}, "the width of uint is not known for this target"
-			case 64:
-				return Type{Kind: UInt, Bits: 64, Go: spell}, ""
-			}
-			return Type{Kind: Int, Bits: word, Go: spell}, ""
-		case types.Uint64:
-			return Type{Kind: UInt, Bits: 64, Go: spell}, ""
-		case types.Uintptr:
-			return Type{}, "uintptr is not read"
-		case types.Float32, types.Float64, types.UntypedFloat:
-			return Type{}, "floating point is not read"
-		case types.Complex64, types.Complex128, types.UntypedComplex:
-			return Type{}, "complex numbers are not read"
-		case types.String, types.UntypedString:
-			return Type{}, "strings are not read"
-		case types.UntypedNil:
-			return Type{}, "nil is not read"
-		}
-		return Type{}, spell + " is not read"
+		return r.basic(u, spell)
 	case *types.Struct:
-		return Type{}, "structs are not read"
+		return r.structType(t, u, spell)
 	case *types.Pointer:
-		return Type{}, "pointers are not read"
+		el, why := r.of(u.Elem())
+		if why != "" {
+			return Type{}, why
+		}
+		if el.Kind != Struct || el.Pointer {
+			return Type{}, "a pointer to anything but a struct is not read"
+		}
+		el.Pointer, el.Go = true, spell
+		return el, ""
 	case *types.Slice:
 		return Type{}, "slices are not read"
 	case *types.Array:
@@ -75,11 +47,97 @@ func convertType(t types.Type, word int) (typ Type, why string) {
 		return Type{}, "function values are not read"
 	case *types.Interface:
 		if types.Identical(t, types.Universe.Lookup("error").Type()) {
-			return Type{}, "error values are not read"
+			return Type{Kind: Error, Go: spell}, ""
 		}
 		return Type{}, "interfaces are not read"
 	case *types.TypeParam:
 		return Type{}, "generics are not read"
 	}
 	return Type{}, spell + " is not read"
+}
+
+func (r typeReader) basic(u *types.Basic, spell string) (Type, string) {
+	word := r.word
+	switch u.Kind() {
+	case types.Bool, types.UntypedBool:
+		return Type{Kind: Bool, Go: spell}, ""
+	case types.Int, types.UntypedInt:
+		if word == 0 {
+			return Type{}, "the width of int is not known for this target"
+		}
+		return Type{Kind: Int, Bits: word, Signed: true, Go: spell}, ""
+	case types.Int64:
+		return Type{Kind: Int, Bits: 64, Signed: true, Go: spell}, ""
+	case types.Int8:
+		return Type{Kind: Int, Bits: 8, Signed: true, Go: spell}, ""
+	case types.Int16:
+		return Type{Kind: Int, Bits: 16, Signed: true, Go: spell}, ""
+	case types.UntypedRune:
+		return Type{}, "a rune is not read yet"
+	case types.Int32:
+		if u.Name() == "rune" {
+			return Type{}, "a rune is not read yet"
+		}
+		return Type{Kind: Int, Bits: 32, Signed: true, Go: spell}, ""
+	case types.Uint8:
+		return Type{Kind: Int, Bits: 8, Go: spell}, ""
+	case types.Uint16:
+		return Type{Kind: Int, Bits: 16, Go: spell}, ""
+	case types.Uint32:
+		return Type{Kind: Int, Bits: 32, Go: spell}, ""
+	case types.Uint:
+		switch word {
+		case 0:
+			return Type{}, "the width of uint is not known for this target"
+		case 64:
+			return Type{Kind: UInt, Bits: 64, Go: spell}, ""
+		}
+		return Type{Kind: Int, Bits: word, Go: spell}, ""
+	case types.Uint64:
+		return Type{Kind: UInt, Bits: 64, Go: spell}, ""
+	case types.Uintptr:
+		return Type{}, "uintptr is not read"
+	case types.Float32, types.Float64, types.UntypedFloat:
+		return Type{}, "floating point is not read"
+	case types.Complex64, types.Complex128, types.UntypedComplex:
+		return Type{}, "complex numbers are not read"
+	case types.String, types.UntypedString:
+		if word == 0 {
+			return Type{}, "the width of int, which the length of a string is, is not known for this target"
+		}
+		return Type{Kind: String, Go: spell}, ""
+	case types.UntypedNil:
+		return Type{}, "nil is not read"
+	}
+	return Type{}, spell + " is not read"
+}
+
+// structType reads a struct: each field is of a type that is read, and a
+// struct of no fields, or one that holds itself, is not read.
+func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (Type, string) {
+	if n, ok := t.(*types.Named); ok {
+		if r.open[n] {
+			return Type{}, "a struct that holds itself is not read"
+		}
+		r.open[n] = true
+		defer delete(r.open, n)
+		if n.TypeArgs().Len() > 0 {
+			return Type{}, "generics are not read"
+		}
+	}
+	if u.NumFields() == 0 {
+		return Type{}, "a struct with no fields is not read"
+	}
+	out := Type{Kind: Struct, Go: spell, Key: types.TypeString(t, nil)}
+	for f := range u.Fields() {
+		ft, why := r.of(f.Type())
+		if why != "" {
+			return Type{}, why
+		}
+		if ft.Kind == Error {
+			return Type{}, "a struct with a field of type error is not read"
+		}
+		out.Fields = append(out.Fields, Field{Name: f.Name(), Type: ft})
+	}
+	return out, ""
 }

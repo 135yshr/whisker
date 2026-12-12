@@ -7,32 +7,49 @@
 // as a Go file, a line and a reason.
 //
 // The reader works from source, with go/parser and go/types, so every name,
-// width and constant is the one Go settled. It reads the stage-1 subset of
-// Go:
+// width and constant is the one Go settled. It reads this subset of Go:
 //
-//   - functions: non-generic, top-level, with no receiver, returning one result
-//     or several (named results and a bare return included)
-//   - types: int, int8 ... int64, uint8 ... uint32, uint, uint64, bool, and the
-//     named types whose underlying type is one of these
+//   - functions: non-generic, top-level, returning one result or several
+//     (named results and a bare return included), and methods of a struct type
+//     of the module, with a value receiver or a pointer receiver
+//   - types: int, int8 ... int64, uint8 ... uint32, uint, uint64, bool, string,
+//     the named types whose underlying type is one of these, structs of the
+//     module whose fields are of types that are read, pointers to them, and
+//     error as the last result
 //   - statements: if/else (with an init statement), return, a value switch
 //     without fallthrough, a tagless switch, :=, var and =, x op= y, x++ and
-//     x--, blocks, and panic with a constant argument of a basic type (an
-//     alias of one included; a constant of a named type is refused, since
-//     printing it would run its Error or String method)
+//     x--, blocks, panic with a constant argument of a basic type (an alias of
+//     one included; a constant of a named type is refused, since printing it
+//     would run its Error or String method), and a search loop:
+//     for i := a; i < b; i++ { ... } or for i := range n over an integer,
+//     whose bound does not read i, whose body assigns nothing declared outside
+//     it, and which may return. Not a loop in a loop, nor break or continue.
 //   - expressions: integer and bool values, + - * / % & | ^ &^ << >>, unary - ^
 //     !, comparisons, && and || (short-circuit), conversions between integer
 //     types, and constants and iota, which are folded to the value go/types
-//     computed
-//   - calls: functions of the same module, in any of its packages, read in turn
-//     rather than assumed. A function is read only if everything it calls is.
+//     computed; for strings, len(s), s[i], s[i:j] and the comparisons; for
+//     structs, T{...}, &T{...}, p.f and *p; for errors, nil and sentinels
+//   - sentinels: a package variable declared var ErrX = errors.New("message"),
+//     with a constant message, that nothing in the module assigns, takes the
+//     address of or ranges into. It is the one package variable that is read.
+//     Two of one package with the same message are Twins, which a use refuses,
+//     since as messages they cannot be told apart.
+//   - calls: functions and methods of the same module, in any of its packages,
+//     read in turn rather than assumed. A function is read only if everything
+//     it calls is.
 //
-// Everything else is refused with a reason: loops, strings, structs, methods,
-// pointers, slices, maps, functions returning error, recursion, floating point,
-// goroutines, channels, select, defer, recover, function values and closures,
-// type switches, fallthrough, goto and labels, interface calls, generics,
-// package variables, cgo (a package with a file that imports "C" is not read
-// at all, nor is a package that imports it), and a call of anything outside
-// the module (the standard library included).
+// Everything else is refused with a reason: other loops, a range over a string
+// (it yields runes; an index loop reads the bytes), joining strings,
+// conversions to or from a string, slices, arrays, maps, pointers to anything
+// but a struct, assignments to fields or through pointers, comparing structs,
+// methods of anything but a struct, method values, errors made in a function
+// (errors.New in a body, fmt.Errorf), wrapping, error types of the module,
+// recursion, floating point, goroutines, channels, select, defer, recover,
+// function values and closures, type switches, fallthrough, goto and labels,
+// interface calls, generics, package variables other than sentinels, cgo (a
+// package with a file that imports "C" is not read at all, nor is a package
+// that imports it), and a call of anything outside the module (the standard
+// library included).
 //
 // # The representation
 //
@@ -47,10 +64,11 @@
 //     name (x, x#2, ...). A reassigned variable is still one name, assigned
 //     more than once; a consumer makes it SSA by versioning the Assign
 //     statements, in order, which is possible because scoping is gone.
-//   - Statements are Assign, If, Return and Panic. Blocks are flattened, an if's
-//     init statement is hoisted in front of it, x op= y, x++ and x-- are
-//     ordinary Assigns, a switch is an if chain over a temporary that holds the
-//     tag, and a bare return names the results.
+//   - Statements are Assign, If, Return, Panic and For. Blocks are flattened,
+//     an if's init statement is hoisted in front of it, x op= y, x++ and x--
+//     are ordinary Assigns, a switch is an if chain over a temporary that
+//     holds the tag, a range over n is a For from 0 to n, and a bare return
+//     names the results.
 //   - An Assign with several targets and several values is parallel (a, b = b,
 //     a); with several targets and one Call it unpacks that call's tuple. A
 //     target named "_" discards its value.
@@ -63,7 +81,12 @@
 //   - Arithmetic wraps at the width of the type, signed or not. It is no
 //     obligation: MinInt64 / -1 is MinInt64.
 //   - Obligations are: a division or remainder whose divisor is zero, a shift
-//     whose count is negative, and reaching a Panic.
+//     whose count is negative, an index or a slice of a string out of range,
+//     and reaching a Panic.
+//   - A string is its bytes: len is the number of bytes and s[i] a byte.
+//   - An error is nil or a sentinel; a function whose last result is an error
+//     crosses to Whisker as a Result, Err of the sentinel's message.
+//   - A For is the first index at which its body returns, or none.
 //   - At the boundary, an Int passed to a narrower integer parameter that does
 //     not hold it is a defect, as the bridge's OverflowInt says.
 package goreader
