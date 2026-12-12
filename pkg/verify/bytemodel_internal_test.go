@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,14 +11,14 @@ import (
 )
 
 // fakeSolver writes a shell script that stands for z3 and answers what the
-// body says.
+// body says; the body finds the script it is given in $script.
 func fakeSolver(t *testing.T, body string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the solver that stands in is a shell script")
 	}
 	bin := filepath.Join(t.TempDir(), "z3")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\ncat > /dev/null\n"+body+"\n"), 0o755); err != nil {
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nscript=$(cat)\n"+body+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return bin
@@ -39,17 +40,46 @@ func TestASolverErrorOnAScriptThatReadsBytesIsAnError(t *testing.T) {
 	}
 }
 
-// The scripts of an obligation that reads bytes, and the input put again,
-// share the obligation's time: putting the input again starts no new clock.
-func TestAnObligationThatReadsBytesKeepsToItsTime(t *testing.T) {
-	// It answers sat with a model after 1.4s, or, given less time than
-	// that, gives up when it is over.
-	z3 := fakeSolver(t, "ms=${1#-t:}\nif [ \"$ms\" -lt 1400 ]; then sleep $(awk \"BEGIN{print $ms/1000}\"); echo timeout; exit 0; fi\nsleep 1.4\necho sat\necho '((n #x0000000000000001))'")
+// slowSolver stands for z3 that answers sat with a model after 1.9s, and
+// after grounded ms when the input is put again (n fixed), or, given less
+// time than that, gives up when it is over.
+func slowSolver(t *testing.T, grounded int) string {
+	t.Helper()
+	return fakeSolver(t, fmt.Sprintf(`ms=${1#-t:}
+case "$script" in
+*"(assert (= n "*) need=%d ;;
+*) need=1900 ;;
+esac
+if [ "$ms" -lt "$need" ]; then sleep $(awk "BEGIN{print $ms/1000}"); echo timeout; exit 0; fi
+sleep $(awk "BEGIN{print $need/1000}")
+echo sat
+echo '((n #x0000000000000001))'`, grounded))
+}
+
+func intParam() *Verification {
 	v := byteScript()
 	v.Params = []Param{{Name: "n", Sym: "n", Sort: "(_ BitVec 64)", Bits: 64}}
+	return v
+}
+
+// The input put again has what is left of the obligation's time and half of
+// it more, not a clock of its own: the whole keeps to one and a half times
+// the time.
+func TestAnObligationThatReadsBytesKeepsToItsTime(t *testing.T) {
+	z3 := slowSolver(t, 1900)
 	start := time.Now()
-	rep, err := Run(v, z3, 2*time.Second)
-	if took := time.Since(start); err != nil || took > 2500*time.Millisecond {
+	rep, err := Run(intParam(), z3, 2*time.Second)
+	if took := time.Since(start); err != nil || took > 3500*time.Millisecond {
 		t.Fatalf("took %s for a time of 2s: %+v, %v", took, rep, err)
+	}
+}
+
+// A model the solver finds near the end of the obligation's time is still
+// put again, and is the counterexample.
+func TestAModelFoundLateIsStillChecked(t *testing.T) {
+	z3 := slowSolver(t, 300)
+	rep, err := Run(intParam(), z3, 2*time.Second)
+	if err != nil || rep.Status != Counterexample {
+		t.Fatalf("got %+v, %v", rep, err)
 	}
 }

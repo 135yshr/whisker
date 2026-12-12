@@ -2089,7 +2089,10 @@ that reads bytes is put twice at once, whole and without what ties the bytes
 to the characters, and is proved when either cannot be broken. A model of
 either is read back as the strings its bytes say, and put again with every
 byte stated: it is a counterexample only if the question is still broken
-there, so the input shown is one whose bytes are the string's:
+there, so the input shown is one whose bytes are the string's. The two are
+given the `-timeout`, and the input put again what is left of it and half the
+`-timeout` more, so that a model found late is still checked; such a question
+takes at most one and a half times the `-timeout`:
 
 ```text
 proved: biggest

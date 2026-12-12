@@ -174,8 +174,10 @@ func tieRoots(roots, params []string, n int, bounded bool) string {
 // "unsat", "sat" with a model whose strings are their bytes, "sat" with no
 // model when the solver breaks the obligation only for strings that are not
 // their bytes, or the solver's verdict on the whole script when it decides
-// nothing. The whole of it, the scripts and the input put again, is given
-// timeout, as any other obligation is. An error of the solver on either
+// nothing. The scripts are given timeout, as any other obligation is, and the
+// input put again what is left of it and half of timeout more: a model the
+// solver finds near the end of its time is still checked, and the whole takes
+// no more than one and a half times timeout. An error of the solver on either
 // script is the answer, unless the other one is unsat.
 func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
 	type tried struct {
@@ -184,7 +186,7 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 		ok, full bool
 		err      error
 	}
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(timeout + timeout/2)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	params := withTraces(v.Params, o.traces)
