@@ -2,8 +2,10 @@ package rt
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Rune represents a rune, an int32 as Go's rune is. A rune literal and intToRune
@@ -46,6 +48,11 @@ func QuoteRune(r rune) string {
 		return `'\\'`
 	case '\'':
 		return `'\''`
+	}
+	if !utf8.ValidRune(r) {
+		// A rune from Go need not be a code point, and no literal writes
+		// one: it is shown as the number it is, as runeToInt gives it.
+		return strconv.Itoa(int(r))
 	}
 	if unicode.IsPrint(r) {
 		return "'" + string(r) + "'"

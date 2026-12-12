@@ -80,7 +80,12 @@ func TestSortRunes(t *testing.T) {
 }
 
 func TestShowValueQuotesARune(t *testing.T) {
-	for r, want := range map[rune]string{'a': `'a'`, '\n': `'\n'`, '\'': `'\''`, 0: `'\u{0}'`, 'あ': `'あ'`} {
+	// A Rune from Go that is no code point has no literal; it is the number
+	// runeToInt gives, not a \u{...} that does not parse.
+	for r, want := range map[rune]string{
+		'a': `'a'`, '\n': `'\n'`, '\'': `'\''`, 0: `'\u{0}'`, 'あ': `'あ'`,
+		-1: `-1`, 0xD800: `55296`, 0x110000: `1114112`,
+	} {
 		if got := showValue(NewRune(r)); got != want {
 			t.Errorf("showValue(%U) = %s, want %s", r, got, want)
 		}

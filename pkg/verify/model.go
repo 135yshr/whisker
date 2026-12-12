@@ -136,6 +136,33 @@ func formatModel(params []Param, model map[string]sexp) string {
 // is no code point is a placeholder too, and runes says which Rune each stands
 // for.
 func modelArgs(params []Param, model map[string]sexp) (args []string, raw map[string]string, runes map[rune]rune) {
+	// A placeholder is picked at random, and a code point of the model's may
+	// be the same one; then the run could not tell them apart, so the
+	// arguments are written again with other placeholders. If no pick will
+	// do, the run refuses the call and the counterexample is unconfirmed,
+	// never wrong.
+	for range 16 {
+		args, raw, runes = modelArgsOnce(params, model)
+		if placeholdersAlone(args, runes) {
+			break
+		}
+	}
+	return args, raw, runes
+}
+
+// placeholdersAlone reports whether each placeholder rune is written once in
+// the arguments, so that nothing of the model's reads as one.
+func placeholdersAlone(args []string, runes map[rune]rune) bool {
+	all := strings.Join(args, "\n")
+	for p := range runes {
+		if strings.Count(all, token.QuoteRune(p)) != 1 {
+			return false
+		}
+	}
+	return true
+}
+
+func modelArgsOnce(params []Param, model map[string]sexp) (args []string, raw map[string]string, runes map[rune]rune) {
 	src := &sourceOut{}
 	for i := 0; i < len(params); {
 		p := params[i]

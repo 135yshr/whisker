@@ -75,6 +75,8 @@ func (l Letter) Upper() Letter { return l - 32 }
 
 func (l Letter) Name() string { return "letter " + string(l) }
 
+func (g Glyph) Has(l Letter) bool { return g.Ch == rune(l) }
+
 type Letters []rune
 
 func MakeLetters() Letters { return Letters{'a', 'b'} }

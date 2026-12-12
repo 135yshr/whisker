@@ -245,8 +245,28 @@ func formatValue(v rt.Value) string {
 		if !unicode.IsPrint(x.Val) || x.Val == ' ' {
 			return rt.QuoteRune(x.Val)
 		}
+	case *rt.List:
+		return formatList(x)
 	}
 	return v.String()
+}
+
+// formatList writes a list as it prints, except that a Rune in it, at any
+// depth of lists, is shown as formatValue shows one, so a NUL in a list is
+// seen.
+func formatList(l *rt.List) string {
+	parts := make([]string, len(l.Items))
+	for i, item := range l.Items {
+		switch x := item.(type) {
+		case *rt.Rune:
+			parts[i] = formatValue(x)
+		case *rt.List:
+			parts[i] = formatList(x)
+		default:
+			parts[i] = item.String()
+		}
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
 }
 
 // recordSkip prints the line for a check that could not be run, and records it

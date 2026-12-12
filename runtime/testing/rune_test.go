@@ -109,6 +109,11 @@ func TestAFailureShowsARuneThatCannotBeSeenEscaped(t *testing.T) {
 			t.Errorf("%U: got %q, want %q", tc.r, got, tc.want)
 		}
 	}
+	// In a list, and in a list in a list, too; other elements print as before.
+	nested := rt.NewList(rt.NewRune('a'), rt.NewRune(0), rt.NewList(rt.NewRune('\n')), rt.NewString("s"))
+	if got, want := formatArgs([]string{"cs"}, []rt.Value{nested}), `cs = [a, '\u{0}', ['\n'], s]`; got != want {
+		t.Errorf("a list: got %q, want %q", got, want)
+	}
 	if got := rt.NewRune(0).String(); got != "\x00" {
 		t.Errorf("String() of NUL = %q, want it unchanged", got)
 	}

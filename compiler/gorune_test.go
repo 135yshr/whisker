@@ -45,6 +45,11 @@ func TestGoRuneAndIntDoNotMeetAndTheErrorSaysHowToRewrite(t *testing.T) {
 			"import go \"unicode\"\nupper := unicode.turkishCase.toUpper\nprint(upper(97))\n",
 			"Argument 1: expected Rune but got Int",
 		},
+		{
+			"an Int for a held method's named rune",
+			"import go \"github.com/135yshr/whisker/testdata/gopkg/runepkg\"\ng := runepkg.makeGlyph()\nhas := g.has\nprint(has(103))\n",
+			"Argument 1: expected runepkg.Letter but got Int",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
