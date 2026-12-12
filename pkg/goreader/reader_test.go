@@ -151,6 +151,9 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 	cases := []struct{ name, src, line, reason string }{
 		{"for loop", "func F(a int) int {\n\ttotal := 0\n\tfor i := 0; i < a; i++ {\n\t\ttotal += i\n\t}\n\treturn total\n}", "6", "a loop that assigns total, which is declared outside it, is not read"},
 		{"range loop", "func F(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}", "4", "a range over a string is not read"},
+		{"loop without a condition", "func F(a int) int {\n\tfor i := 0; ; i++ {\n\t\tif i == a {\n\t\t\treturn i\n\t\t}\n\t}\n}", "4", "a loop without a condition is not read"},
+		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, or pointers to them, is not read"},
+		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, or pointers to them, is not read"},
 		{"loop in a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\tfor j := 0; j < a; j++ {\n\t\t}\n\t}\n\treturn a\n}", "5", "a loop inside a loop is not read"},
 		{"string concatenation", "func F(s string) string { return s + s }", "3", "joining strings with + is not read"},
 		{"struct with a slice", "type S struct{ X []int }\n\nfunc F(s S) int { return 0 }", "5", "slices are not read"},

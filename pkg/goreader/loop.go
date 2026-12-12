@@ -33,6 +33,9 @@ func (t *fn) forStmt(s *ast.ForStmt) *For {
 	if obj == nil {
 		t.reject(s.Pos(), "this loop is not read: %s", searchLoop)
 	}
+	if s.Cond == nil {
+		t.reject(s.Pos(), "a loop without a condition is not read: %s", searchLoop)
+	}
 	cond, ok := ast.Unparen(s.Cond).(*ast.BinaryExpr)
 	if !ok || cond.Op != token.LSS || !t.isVar(cond.X, obj) || t.reads(cond.Y, obj) {
 		t.reject(s.Cond.Pos(), "a loop whose condition is not %s < a bound that does not change is not read: %s", id.Name, searchLoop)

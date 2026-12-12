@@ -506,6 +506,11 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 	var tag Expr
 	if s.Tag != nil {
 		te := t.expr(s.Tag)
+		// A case compares with ==, which binary refuses for structs and
+		// pointers to them: Go compares a pointer by its address.
+		if te.Type().Kind == Struct {
+			t.reject(s.Tag.Pos(), "comparing structs, or pointers to them, is not read")
+		}
 		// The tag is evaluated once, whatever it is.
 		t.temps++
 		// switch is a keyword, so no variable has a name that starts so.
