@@ -98,9 +98,11 @@ print(x + 1)            // ends here: Integer overflow, status 3
 
 An integer is 64 bits and does not wrap around: a result that does not fit in
 an `Int` is a defect, like division by zero, and ends the program with status
-3. A literal that does not fit an `Int` is a compile error. There are no
-`int8`, `uint8`, `byte`, `float32` or the like: writing one says to
-write `Int` (or `Float`).
+3. A literal that does not fit an `Int` is a compile error. A literal is written
+in decimal, `126`, or in hexadecimal after `0x`, `0x7e` (digits `a` to `f` in
+either case); it prints in decimal either way, and `0755` is decimal, not
+octal. There are no `int8`, `uint8`, `byte`, `float32` or the like: writing one
+says to write `Int` (or `Float`).
 
 ### Unsigned integers
 
@@ -111,7 +113,7 @@ print(0u - 1u)           // ends here: Integer overflow, status 3
 ```
 
 A `UInt` is 64 bits and unsigned, 0 up to 18446744073709551615, written with the
-suffix `u`. It is not an `Int` and is not a `Float`, and the three are never mixed:
+suffix `u` (`0xffu` in hexadecimal). It is not an `Int` and is not a `Float`, and the three are never mixed:
 `h % 1024` is a compile error, and `h % 1024u` is what to write. `-1u` is a
 compile error too, since there is no negative `UInt`; use an `Int`. `+` `-` `*`
 `/` `%` and the comparisons work on `UInt`; a result outside the range is a

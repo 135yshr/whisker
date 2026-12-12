@@ -1,0 +1,40 @@
+// A hexadecimal literal is 0x and the digits 0-9 and a-f, in either case, and
+// is the Int, or with a u the UInt, those digits say. It prints in decimal.
+print(0x7e)
+print(0X7E == 126)
+print(0xAbC + 1)
+print(-0x10 * 2)
+print(0x7fffffffffffffff)
+print(0xffu)
+print(0xFFFFFFFFFFFFFFFFu / 0x10u)
+
+// A 0 before decimal digits is a digit like any other: 0755 is not octal.
+print(0755)
+
+// The bytes a name may use, as the check in #117 writes them.
+fn allUsable(s String) Bool {
+  filter(toBytes(s), fn(b) { b < 0x21 || b > 0x7e }) == []
+}
+
+print(allUsable("whisker"))
+print(allUsable("two words"))
+
+fn kind(b Int) String {
+  match b {
+    0x0..0x1f => "control",
+    0x20 => "space",
+    _ => "printable",
+  }
+}
+
+print(kind(0x0a))
+print(kind(32))
+print(kind(0x41))
+
+// A variant may stand for a hexadecimal value; the next one counts on from it.
+type Flag struct {
+  Read = 0x4,
+  Write,
+}
+
+print(flagCode(Write))
