@@ -1,3 +1,8 @@
+# [v0.93.0](https://github.com/135yshr/whisker/compare/v0.92.0...v0.93.0) (2026-12-12)
+
+## ✨ New Features
+- [`52bd2cd`](https://github.com/135yshr/whisker/commit/52bd2cd)  feat: verify runs a package that makes error values, reading that they touch nothing else (#150) (Issues: [`#150`](https://github.com/135yshr/whisker/issues/150) [`#149`](https://github.com/135yshr/whisker/issues/149))
+
 # [v0.92.0](https://github.com/135yshr/whisker/compare/v0.91.0...v0.92.0) (2026-12-12)
 
 ## ✨ New Features
