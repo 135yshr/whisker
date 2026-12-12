@@ -243,8 +243,8 @@ func (r *Reader) writesElsewhere(p *pkgData, v *types.Var) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("the package %s, which could assign %s, cannot be read: %w", other, v.Name(), err)
 		}
-		// imported reports whether id names the import, or what a dot import
-		// brings in, and not a local name that hides it.
+		// imported reports whether id names the import, or a name of the package
+		// a dot import makes visible, and not a local name that hides it.
 		imported := func(id *ast.Ident) bool {
 			if info == nil {
 				// Parsed with its names resolved: one declared in the file

@@ -208,13 +208,9 @@ func solveIn(ctx context.Context, z3, script string, params []Param, bytesArgs [
 	return verdict, parseModel(rest), agree, nil
 }
 
-// ask puts a script to the solver and answers its verdict, `sat`, `unsat`,
-// `unknown` or `timeout`, and what it wrote after it.
-func ask(z3, script string, timeout time.Duration) (verdict, rest string, err error) {
-	return askIn(context.Background(), z3, script, timeout)
-}
-
-// askIn is ask, stopped when ctx is done too: it is then `timeout`.
+// askIn puts a script to the solver and answers its verdict, `sat`, `unsat`,
+// `unknown` or `timeout`, and what it wrote after it. It is stopped when ctx
+// is done too: it is then `timeout`.
 func askIn(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
 	// z3 stops itself at -t, in milliseconds; the context is the backstop for a
 	// solver that does not.

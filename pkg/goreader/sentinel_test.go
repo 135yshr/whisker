@@ -128,9 +128,9 @@ func TestASentinelAssignedThroughASecondImportIsNotOne(t *testing.T) {
 	}
 }
 
-// A local name that hides the import's name, or a name a dot import brings
-// in, is not the sentinel: assigning it leaves the sentinel one. A write to
-// the sentinel itself next to them still counts.
+// A local name that hides the import's name, or a name of the package a dot
+// import makes visible, is not the sentinel: assigning it leaves the sentinel
+// one. A write to the sentinel itself next to them still counts.
 func TestALocalNameThatHidesTheImportIsNotTheSentinel(t *testing.T) {
 	const e = "package e\n\nimport \"errors\"\n\nvar ErrX = errors.New(\"bad\")\n"
 	const hides = "package other\n\nimport (\n\tx \"example.com/m/e\"\n\t. \"example.com/m/e\"\n)\n\n" +
