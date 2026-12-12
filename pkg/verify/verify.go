@@ -54,6 +54,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
 )
@@ -86,6 +87,9 @@ type Verification struct {
 	// with where it is, `calc.Add (calc/calc.go:3)`, in the order met. The
 	// proof rests on what they do, not on a contract.
 	ReadsGo []string
+	// GoFuncs are the functions ReadsGo names, as they were read: verify
+	// compares each with Go compiled (see DiffGo).
+	GoFuncs []*goreader.Func
 
 	// What it takes to translate the function again with its callees expanded:
 	// a counterexample that rests on the contracts of Calls is confirmed by
@@ -571,6 +575,7 @@ type translator struct {
 	// goReads names the Go functions expanded (see gocall.go), and goTraces
 	// the returns of them met in the function's own body.
 	goReads  []string
+	goFuncs  []*goreader.Func
 	goTraces []goTrace
 	// goExpanded counts the Go calls expanded, which maxGoExpanded caps.
 	goExpanded int
@@ -914,7 +919,9 @@ func (t *translator) translate() (*Verification, error) {
 	t.retSort = ret
 
 	v := &Verification{Func: fn.Name}
-	defer func() { v.Calls, v.Group, v.dictKeys, v.ReadsGo = t.calls, t.groupCalls, t.dictKeys, t.goReads }()
+	defer func() {
+		v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
+	}()
 	env := scope{}
 	for i, p := range fn.Params {
 		if fty, ok := types.Unwrap(ft.Params[i]).(types.FuncType); ok {

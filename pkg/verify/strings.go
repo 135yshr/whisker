@@ -114,12 +114,49 @@ func readString(lit string) (s string, ok bool) {
 }
 
 // showString writes a string of the solver's the way the program would write
-// it: quoted, with what is not printable escaped.
-func showString(v sexp) string {
+// it: quoted, with what is not printable escaped. When source is set it is
+// written as Whisker source instead (see quoteSource).
+func showString(v sexp, source bool) string {
 	if s, ok := stringValue(v); ok {
-		return strconv.Quote(s)
+		return quote(s, source)
 	}
 	return "(a string the solver did not write out)"
+}
+
+// quote writes s quoted: as Go escapes it to be shown, or, when source is
+// set, as Whisker source (see quoteSource).
+func quote(s string, source bool) string {
+	if source {
+		return quoteSource(s)
+	}
+	return strconv.Quote(s)
+}
+
+// quoteSource writes s as a Whisker string literal. Whisker has escapes for a
+// quote, a backslash, a newline, a tab and a carriage return only, so every
+// other character is written as it is: \a or \x01, as Go would write them, do
+// not parse.
+func quoteSource(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\t':
+			b.WriteString(`\t`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // maxShownString caps the text a counterexample's string is read to, since

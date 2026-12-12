@@ -56,6 +56,7 @@ func (c *Compiler) GoPackages(prog *ast.Program, srcPath string) (types.GoPackag
 			cleanup()
 			return nil, none, err
 		}
+		pkgs.buildDir, pkgs.goCmd = site.dir, c.goCommand
 	}
 	return env.pkgs, cleanup, nil
 }

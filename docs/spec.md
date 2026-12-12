@@ -1895,7 +1895,7 @@ builtin.
 |--------|---------|-------------|
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
-| `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract | 1 |
+| `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
 | `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts, a dict inside a list, a struct or another dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
@@ -1933,6 +1933,78 @@ counterexample: next (n = 127)
   in Go: calc.Inc returned at calc/calc.go:21
   reads Go: calc.Inc (calc/calc.go:20)
 ```
+
+What is proved is proved of the model of the Go, so the model is held to Go.
+Each Go function a proof reads, and each it calls, is run compiled and in its
+model on 100 inputs (`WHISKER_PROP_COUNT` changes the number), the edges of its
+types first (0, -1, 1, the smallest and the largest), then drawn from a seed, as
+a `prop_` function's are, within the range of each Go type. The two must return
+the same results, and where Go panics, the model must break the question of the
+same kind: a division by zero, a negative shift count or a `panic`. A program
+that runs them is built for the file, in the build directory its Go
+packages are read in, so it reaches what the module keeps unexported, and
+under an import path that lets it import a package behind an `internal`
+directory. When they
+differ, the proof is `unknown`, and the smallest input they differ on, the Go
+function with its file and line, and the seed are shown; `-seed n` (or
+`WHISKER_PROP_SEED`) draws the same inputs again:
+
+```text
+unknown: biggest (its proof rests on the model of calc.Max, which differs from Go)
+  reads Go: calc.Max (calc/calc.go:4)
+  differs from Go: calc.Max (calc/calc.go:4) on a = 11, b = 0: Go returns 110, the model returns 11 (seed 5)
+```
+
+A counterexample through Go is reported only when Go breaks on it too: the
+function is built as `whisker run` builds it and run on the input, in a
+directory of its own. The program it is built in keeps only what the file
+declares: its imports, functions and types, and the top-level bindings whose
+value is plain: literals, names, operators, indexing, a record update, and
+lists, tuples and dicts of those. The rest of the top level, where a program
+has its effects, is left out, so verifying never runs them. A binding whose
+value is of any other kind, a pipe, a member, a lambda, an `if` or a `match`
+among them, is left out too, though it calls nothing. The line after the
+counterexample says what the run said:
+
+```text
+counterexample: next (n = 127)
+  breaks: ensures result > n
+  in Go: calc.Inc returned at calc/calc.go:21
+  confirmed by a run: main.wsk:3:1: contract violated: next ensures result > n
+  reads Go: calc.Inc (calc/calc.go:20)
+```
+
+When the run returns, or cannot be built (an input the solver gives that is not
+written as a literal, a struct or a dict for example, or a function that uses a
+top-level binding that is left out), the function is `unknown`, and the reason
+says so:
+`unknown: next (the solver found n = 127, which breaks ensures result > n, but a
+run of next(127) in Go returns, so it is not reported as a counterexample)`. A
+run that stops before the function is called, on a top-level binding that is
+kept, is `unknown` the same way.
+
+Verify reads what a Go function does, not what its package does when a program
+starts, so neither program is built when a package that it links, of the module
+or of a module the module requires, has initialization code: a `func init`, or
+a package-level variable whose value is anything but literals, constants,
+operators, conversions to a basic type and composite or function literals made
+of those (a call, above all). A call of a name the package declares itself, a
+function named `int` say, is a call, not a conversion. The proof, or
+the counterexample, is then `unknown`, and the reason names the package, the
+file and the line:
+`example.com/app/calc (calc/setup.go:5) has initialization code, which verify
+does not run`. Only the standard library, and the runtime of Whisker that the
+compiler chose, its own source tree or the release it requires, are left to Go;
+a runtime the module's go.mod replaces is looked in like any other module. Both
+programs run in an empty temporary directory, with nothing of the environment
+but `PATH`, `TMPDIR`, `SYSTEMROOT` when it is set, and a `HOME` of their own.
+
+That is all that keeps them in: they are not sandboxed, and can read and write
+any file the user can. The runtime the compiler chose is the Whisker source
+tree it finds at or above the working directory or its own executable, or,
+with none, the release it requires, and that runtime's initialization code
+runs. So run `verify`, and `check`, only in a checkout you trust: a source
+tree of Whisker at or above the working directory is linked as the runtime.
 
 A Go function that is not read cannot be called from a pure `fn` at all, so the
 file does not check, and `verify` fails on it with the Go file, the line and the

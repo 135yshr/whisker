@@ -26,13 +26,9 @@ const DefaultPropCount = 100
 // seed given, one is drawn from the clock, so that a failure can still be
 // reproduced from the seed it reports.
 func PropConfig() (seed uint64, count int, err error) {
-	count = DefaultPropCount
-	if s := os.Getenv(EnvPropCount); s != "" {
-		n, perr := strconv.Atoi(s)
-		if perr != nil || n < 1 {
-			return 0, 0, fmt.Errorf("error: the number of cases must be 1 or more, got %q", s)
-		}
-		count = n
+	count, err = PropCount()
+	if err != nil {
+		return 0, 0, err
 	}
 	if s := os.Getenv(EnvPropSeed); s != "" {
 		n, perr := strconv.ParseUint(s, 10, 64)
@@ -42,6 +38,20 @@ func PropConfig() (seed uint64, count int, err error) {
 		return n, count, nil
 	}
 	return uint64(time.Now().UnixNano()), count, nil
+}
+
+// PropCount reads the case count from the environment, DefaultPropCount when
+// it is not set: for a run whose seed is given some other way.
+func PropCount() (int, error) {
+	s := os.Getenv(EnvPropCount)
+	if s == "" {
+		return DefaultPropCount, nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("error: the number of cases must be 1 or more, got %q", s)
+	}
+	return n, nil
 }
 
 // Prop runs a prop_ function: first on the examples its body listed with

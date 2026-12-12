@@ -8,6 +8,7 @@ import (
 	gotypes "go/types"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 
@@ -26,6 +27,11 @@ type goPackages struct {
 	// reader reads the functions of the user's own module. It is nil when the
 	// program has no such module, and then no Go function is pure.
 	reader *goreader.Reader
+	// buildDir is the build directory the packages are read in, and goCmd
+	// runs a go command there, for verify to build the functions read in
+	// (see BuildDir). buildDir is "" when they are not read in one.
+	buildDir string
+	goCmd    func(dir string, args ...string) *exec.Cmd
 
 	mu    sync.Mutex
 	cache map[string]typesResult
@@ -64,6 +70,14 @@ func (g *goPackages) ReadGo(path, name string) (*goreader.Func, *goreader.Reject
 		return nil, &goreader.Rejection{Reason: "no module is read", Via: []string{name}}
 	}
 	return g.reader.Read(path, name)
+}
+
+// BuildDir is the directory of the build module the packages are read in, and
+// a go command to run in a directory in its environment: verify builds the
+// Go functions it reads there, to compare them with their model. The directory
+// is there until the checker's caller releases the packages.
+func (g *goPackages) BuildDir() (dir string, goCmd func(dir string, args ...string) *exec.Cmd) {
+	return g.buildDir, g.goCmd
 }
 
 // Member implements types.GoPackages.
