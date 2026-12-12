@@ -31,3 +31,34 @@ func TestACounterexampleIsGivenAsTheArgumentsOfACall(t *testing.T) {
 		}
 	}
 }
+
+// A UInt keeps its suffix however deep it is: in a tuple, a tuple in a tuple,
+// a tuple in a list, and a struct.
+func TestAUIntArgumentKeepsItsSuffixAtAnyDepth(t *testing.T) {
+	v := mustTranslate(t, `type Box[T] struct { v T }
+
+fn f(p (UInt, Bool), q (Int, (UInt, Bool)), xs List[(UInt, Int)], b Box[UInt]) Int
+  ensures result != 7
+{
+  (n, flag) := p
+  (_, inner) := q
+  (m, _) := inner
+  match xs {
+    [] => 0,
+    [x, .._] => {
+      (k, _) := x
+      if flag && n == 3u && m == 5u && k == 6u && b.v == 8u { 7 } else { 0 }
+    }
+  }
+}
+`, "f")
+	rep := solveWith(t, v)
+	if rep.Status != verify.Counterexample || len(rep.Args) != 4 {
+		t.Fatalf("got %+v", rep)
+	}
+	for i, want := range []string{`^\(3u, true\)$`, `^\(-?\d+, \(5u, (true|false)\)\)$`, `^\[\(6u, -?\d+\)(, \(\d+u, -?\d+\))*\]$`, `^Box\{v: 8u\}$`} {
+		if !regexp.MustCompile(want).MatchString(rep.Args[i]) {
+			t.Errorf("argument %d: %q does not match %s", i, rep.Args[i], want)
+		}
+	}
+}
