@@ -132,6 +132,8 @@ var table = index(
 	unary("toUInt", "rt.ToUInt", rt.ToUInt, Pure),
 	unary("toInt", "rt.UIntToInt", rt.UIntToInt, Pure),
 	unary("upper", "rt.Upper", rt.Upper, Pure),
+	// toBytes is the bytes of a String, each 0 to 255, as a List of Ints.
+	unary("toBytes", "rt.ToBytes", rt.ToBytes, Pure),
 	unary("lower", "rt.Lower", rt.Lower, Pure),
 	unary("trim", "rt.Trim", rt.Trim, Pure),
 	unary("sort", "rt.Sort", rt.Sort, Pure),

@@ -155,3 +155,39 @@ func TestStringBuiltinsRejectNonStrings(t *testing.T) {
 		})
 	}
 }
+
+func TestToBytes(t *testing.T) {
+	tests := []struct {
+		name string
+		s    string
+		want []int64
+	}{
+		{"empty", "", []int64{}},
+		{"ascii", "ab", []int64{97, 98}},
+		{"two bytes", "é", []int64{195, 169}},
+		{"three bytes", "日", []int64{230, 151, 165}},
+		{"not utf-8", "\xff\x00\xc3", []int64{255, 0, 195}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			list, ok := rt.ToBytes(rt.NewString(tt.s)).(*rt.List)
+			if !ok || list.Len() != len(tt.want) {
+				t.Fatalf("got %v, want %v", rt.ToBytes(rt.NewString(tt.s)), tt.want)
+			}
+			for i, want := range tt.want {
+				if got := list.Items[i].(*rt.Int).Val; got != want {
+					t.Errorf("byte %d: got %d, want %d", i, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestToBytesOfANonStringIsADefect(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("toBytes(1) did not stop")
+		}
+	}()
+	rt.ToBytes(rt.NewInt(1))
+}

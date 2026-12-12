@@ -899,6 +899,8 @@ func TestTextAndListHelpers(t *testing.T) {
 		want string
 	}{
 		{"upper", `print(upper("cat"))`, "CAT\n"},
+		{"toBytes", `print(toBytes("aé"))`, "[97, 195, 169]\n"},
+		{"toBytes of empty", `print(toBytes(""))`, "[]\n"},
 		{"lower", `print(lower("CAT"))`, "cat\n"},
 		{"trim", `print("[" + trim("  cat  ") + "]")`, "[cat]\n"},
 		{"replace", `print(replace("a-b", "-", "+"))`, "a+b\n"},

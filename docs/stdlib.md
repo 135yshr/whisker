@@ -119,6 +119,7 @@ whether `1` comes before `"a"`, so `sort` refuses it, as a defect, rather than i
 | Function | Meaning |
 |----------|---------|
 | `upper(s)` / `lower(s)` | Change case |
+| `toBytes(s)` | The bytes of `s` as a `List[Int]`, each 0 to 255, in order; "é" is two of them. A string that is not valid UTF-8 is not changed: its bytes are what they are |
 | `trim(s)` | Strip leading and trailing whitespace |
 | `replace(s, old, new)` | Replace every `old` with `new`; an empty `old` is a defect |
 | `pad(s, width)` | Pad with spaces to `width` characters: on the right, or on the left when `width` is negative; a longer string is not cut |
@@ -164,7 +165,7 @@ The core has exactly seven conversions:
 | `toUInt(n)` | `Option[UInt]` from an `Int`: `None` when `n` is negative |
 | `toInt(u)` | `Option[Int]` from a `UInt`: `None` when `u` is more than the largest `Int`, 9223372036854775807 |
 
-`int(v)`, `float(v)`, `string(v)`, `int(true)`, `toBytes`, `toRunes` and `round`
+`int(v)`, `float(v)`, `string(v)`, `int(true)`, `toRunes` and `round`
 are not in Whisker, and each is a compile error that names what to write. A
 finer conversion goes through a Go package in effect code (`utf8`, `math`,
 `strconv`). Text that is not a number is `None`: pass it on with `?` (`parseInt(s) ? fn() { reason }`

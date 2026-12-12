@@ -1,0 +1,10 @@
+// toBytes gives the bytes of a String, each 0 to 255, in order.
+//
+// A String is a sequence of bytes. "é" is two of them, so its length is 2
+// and toBytes shows both.
+print(toBytes("aé"))
+print(len(toBytes("aé")))
+print(toBytes(""))
+print(toBytes("A b"))
+print(fold(toBytes("abc"), 0, fn(sum, b) { sum + b }))
+print(toBytes("日"))

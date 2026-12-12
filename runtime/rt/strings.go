@@ -16,6 +16,17 @@ func requireString(name, what string, v Value) string {
 	return s.Val
 }
 
+// ToBytes returns the bytes of s as a List of Ints, each 0 to 255, in order. A
+// String is a sequence of bytes, valid UTF-8 or not, and none is changed.
+func ToBytes(s Value) Value {
+	str := requireString("toBytes", "argument", s)
+	items := make([]Value, len(str))
+	for i := 0; i < len(str); i++ {
+		items[i] = NewInt(int64(str[i]))
+	}
+	return NewList(items...)
+}
+
 // Contains reports whether s contains sub, as a Bool.
 func Contains(s, sub Value) Value {
 	str := requireString("contains", "haystack", s)

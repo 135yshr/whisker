@@ -1944,6 +1944,8 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 				return types.IntType{}
 			case "split":
 				return types.ListType{Elem: types.StringType{}}
+			case "toBytes":
+				return types.ListType{Elem: types.IntType{}}
 			case "join", "slice":
 				return types.StringType{}
 			case "upper", "lower", "trim", "replace", "pad":
