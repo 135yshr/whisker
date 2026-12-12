@@ -414,7 +414,8 @@ func (c *Checker) takesArg(e *ast.CallExpr, args []ast.Expr, want types.Type, ar
 		return
 	}
 	if wl, ok := want.(types.ListType); ok {
-		if gl, ok := got.(types.ListType); ok && (types.IsAny(gl.Elem) || wl.Elem.Equals(gl.Elem)) {
+		// A named Go slice is the list it is made of, as Equals reads it.
+		if gl, ok := types.Peel(got).(types.ListType); ok && (types.IsAny(gl.Elem) || wl.Elem.Equals(gl.Elem)) {
 			return
 		}
 	} else if want.Equals(got) {

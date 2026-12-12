@@ -600,12 +600,12 @@ func (c *Checker) uncoveredList(rows [][]ast.Pattern, cols []types.Type) ([]stri
 
 // scalarKind is the name of a scalar type a literal pattern has, and whether
 // it is one a Rune can be mistaken for or mistaken by: an Int, a UInt, a Float,
-// a String, a Bool or a Rune.
+// a String, a Bool or a Rune. A named Go type is the scalar it is made of.
 func (c *Checker) scalarKind(t types.Type) (string, bool) {
 	if t == nil {
 		return "", false
 	}
-	switch c.completeType(types.Unwrap(t)).(type) {
+	switch types.Peel(c.completeType(types.Unwrap(t))).(type) {
 	case types.RuneType:
 		return "Rune", true
 	case types.IntType:
@@ -665,7 +665,15 @@ func (c *Checker) checkRuneRangePattern(p *ast.RangePattern, low, high, want typ
 		c.addError(p.Token.Pos, "The range %s mixes %s and %s", shown, withAn(l), withAn(h))
 		return
 	}
-	if lok && wok && l != w && (l == "Rune" || w == "Rune") {
-		c.addError(p.Token.Pos, "The range %s is of %s, but what is matched is %s%s", shown, l, withAn(w), runeHint(l, w))
+	// Each end is checked on its own: an end whose type is not known yet
+	// must not let the other through.
+	for _, end := range []struct {
+		kind  string
+		known bool
+	}{{l, lok}, {h, hok}} {
+		if end.known && wok && end.kind != w && (end.kind == "Rune" || w == "Rune") {
+			c.addError(p.Token.Pos, "The range %s is of %s, but what is matched is %s%s", shown, end.kind, withAn(w), runeHint(end.kind, w))
+			return
+		}
 	}
 }

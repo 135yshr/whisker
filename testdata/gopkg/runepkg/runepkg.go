@@ -74,3 +74,7 @@ func TakeGlyph(g Glyph) string { return string(g.Ch) }
 func (l Letter) Upper() Letter { return l - 32 }
 
 func (l Letter) Name() string { return "letter " + string(l) }
+
+type Letters []rune
+
+func MakeLetters() Letters { return Letters{'a', 'b'} }

@@ -309,12 +309,14 @@ func goArgNote(want, got types.Type) string {
 }
 
 // goRuneNote says how to rewrite a call that passes an Int where Go wants a
-// rune, or a Rune where Go wants a number: Go's rune is a Rune here.
+// rune, or a Rune where Go wants a number: Go's rune is a Rune here. A named
+// Go type is read as what it is made of, as the argument check reads it.
 func goRuneNote(want, got types.Type) string {
+	want, got = types.Peel(want), types.Peel(got)
 	switch {
 	case isRune(want) && isNumber(got):
 		return types.RuneWantedNote
-	case isRune(got) && isNumber(types.Unwrap(want)):
+	case isRune(got) && isNumber(want):
 		return types.IntWantedNote
 	}
 	return ""

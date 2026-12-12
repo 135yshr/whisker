@@ -14,6 +14,9 @@ func TestRunePatternsAreOfTheScrutineesType(t *testing.T) {
 		"mixed range":            {"fn f(c Rune) Int {\n  match c {\n    'a'..100 => 1\n    _ => 0\n  }\n}\n", "The range 'a'..100 mixes a Rune and an Int"},
 		"int range on a Rune":    {"fn f(c Rune) Int {\n  match c {\n    1..9 => 1\n    _ => 0\n  }\n}\n", "The range 1..9 is of Int, but what is matched is a Rune"},
 		"rune range on an Int":   {"fn f(n Int) Int {\n  match n {\n    'a'..'z' => 1\n    _ => 0\n  }\n}\n", "The range 'a'..'z' is of Rune, but what is matched is an Int"},
+		// The low end's type is not a scalar, so only the high end says
+		// what the range is of; it is checked all the same.
+		"rune high end on an Int": {"fn f(n Int, lo List[Int]) Int {\n  match n {\n    lo..'z' => 1\n    _ => 0\n  }\n}\n", "The range lo..'z' is of Rune, but what is matched is an Int"},
 	} {
 		errs := wskCheck(t, tc.src)
 		if !strings.Contains(messages(errs), tc.want) {

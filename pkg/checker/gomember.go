@@ -119,7 +119,7 @@ func bridgeParam(p types.GoParam) types.Type {
 		return types.AnyType{}
 	}
 	switch types.Unwrap(p.Type).(type) {
-	case types.IntType, types.StringType, types.BoolType:
+	case types.IntType, types.RuneType, types.StringType, types.BoolType:
 		return p.Type
 	}
 	return types.AnyType{}

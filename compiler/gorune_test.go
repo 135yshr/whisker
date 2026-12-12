@@ -25,6 +25,26 @@ func TestGoRuneAndIntDoNotMeetAndTheErrorSaysHowToRewrite(t *testing.T) {
 			"import go \"strconv\"\nprint(strconv.unquoteChar(\"x\", 'a'))\n",
 			"Argument 2: expected Int but got Rune; runeToInt(c) gives the Int",
 		},
+		{
+			"an Int for a named Go rune",
+			"import go \"github.com/135yshr/whisker/testdata/gopkg/runepkg\"\nprint(runepkg.takeLetter(1))\n",
+			"Argument 1: expected runepkg.Letter but got Int; Go's rune is a Rune here: write 'A', or intToRune(n) and match the Option",
+		},
+		{
+			"an Int pattern on a named Go rune",
+			"import go \"github.com/135yshr/whisker/testdata/gopkg/runepkg\"\nmatch runepkg.makeLetter() {\n  76 => print(1)\n  _ => print(0)\n}\n",
+			"The pattern 76 is an Int, but what is matched is a Rune",
+		},
+		{
+			"an Int range on a named Go rune",
+			"import go \"github.com/135yshr/whisker/testdata/gopkg/runepkg\"\nmatch runepkg.makeLetter() {\n  65..90 => print(1)\n  _ => print(0)\n}\n",
+			"The range 65..90 is of Int, but what is matched is a Rune",
+		},
+		{
+			"an Int for a held method's rune",
+			"import go \"unicode\"\nupper := unicode.turkishCase.toUpper\nprint(upper(97))\n",
+			"Argument 1: expected Rune but got Int",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
