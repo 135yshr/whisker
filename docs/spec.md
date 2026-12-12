@@ -1882,8 +1882,8 @@ one that is not a code point as a number, `c = -1`. A `Rune` is read as a
 parameter, a result, a local and an element of a tuple, an `Option`, a `Result`,
 a `Dict`, a list or a struct; `toRunes` and `runesToString`, which take UTF-8
 apart or put it together, are refused: that is a later stage. A function with
-a `Rune` is not exported to Lean, whose `Char` is a code point and so is
-narrower than a `Rune`.
+a `Rune` anywhere in it, in its signature or in a value its body makes, is not
+exported to Lean, whose `Char` is a code point and so is narrower than a `Rune`.
 
 A `Dict[V]` is an array of the solver's from `String` to the `Option` of `V`:
 `None` under a key that is not in the dict, `Some(v)` under one that is. A dict
