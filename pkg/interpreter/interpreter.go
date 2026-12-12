@@ -1084,12 +1084,12 @@ func (interp *Interpreter) evalMemberCallPlain(member *ast.MemberExpr, rawArgs [
 // as pkg.f(...) and a pipe into pkg.f both end.
 func (interp *Interpreter) callGoMember(member *ast.MemberExpr, pkg map[string]reflect.Value, args []rt.Value) rt.Value {
 	wrote := member.Object.(*ast.Ident).Name
-	fn := interp.goMember(wrote, pkg, member.Member)
+	fn, name := interp.goMember(wrote, pkg, member.Member)
 	if t, isType := goTypeMember(fn); isType {
 		return convertToGoType(wrote+"."+member.Member, t, args)
 	}
 	if interp.goRuneParams != nil {
-		interp.checkRuneArgs(interp.goPaths[wrote]+"."+goName(member.Member), args)
+		interp.checkRuneArgs(interp.goPaths[wrote]+"."+name, args)
 	}
 	return rt.CallGo(wrote+"."+member.Member, fn.Interface(), args...)
 }
@@ -1242,7 +1242,7 @@ func (interp *Interpreter) evalMember(e *ast.MemberExpr, env *Environment) rt.Va
 		// Something a Go package holds rather than does: read it if Whisker has a
 		// shape for it, hold it if not.
 		wrote := e.Object.(*ast.Ident).Name
-		member := interp.goMember(wrote, pkg, e.Member)
+		member, _ := interp.goMember(wrote, pkg, e.Member)
 		if _, isType := goTypeMember(member); isType {
 			panic(rt.Defect("error: %s.%s is a Go type, not a value, so it cannot be used as one", wrote, e.Member))
 		}
@@ -1252,13 +1252,23 @@ func (interp *Interpreter) evalMember(e *ast.MemberExpr, env *Environment) rt.Va
 	// A member read rather than called is the same question in both backends,
 	// so it is the same answer: what a struct holds, or the method bound to it.
 	got := interp.goRunes(rt.GetMember(obj, e.Member), e, e)
-	if shape := interp.goRuneMethods[rt.MethodKey(obj, e.Member)]; shape != "" {
+	key := rt.MethodKey(obj, e.Member)
+	if shape := interp.goRuneMethods[key]; shape != "" {
 		// A method held as a value answers what it answers when it is called;
 		// a field of a Go record holds what the table says it holds.
-		if f, ok := got.(*rt.Func); ok {
-			return rt.Runes(f, "F("+shape+")")
+		f, ok := got.(*rt.Func)
+		if !ok {
+			return rt.Runes(got, shape)
 		}
-		return rt.Runes(got, shape)
+		got = rt.Runes(f, "F("+shape+")")
+	}
+	// And it takes what it takes when it is called: its arguments are
+	// checked as those of a call written out are.
+	if f, ok := got.(*rt.Func); ok && interp.goRuneParams[key] != "" {
+		return rt.NewFuncWithArity(f.Name, f.Arity, func(args ...rt.Value) rt.Value {
+			interp.checkRuneArgs(key, args)
+			return f.Fn(args...)
+		})
 	}
 	return got
 }
@@ -1620,7 +1630,11 @@ func (interp *Interpreter) goRunes(v rt.Value, at ast.Expr, member *ast.MemberEx
 	if shape == "" && member != nil {
 		if id, ok := member.Object.(*ast.Ident); ok {
 			if path, ok := interp.goPaths[id.Name]; ok {
-				shape = interp.goRuneShapes[path+"."+goName(member.Member)]
+				// Keyed by the name the member finds, which a name written
+				// in another case is not spelled as.
+				if _, name, problem := lookupGoMember(interp.goImports[id.Name], member.Member); problem == "" {
+					shape = interp.goRuneShapes[path+"."+name]
+				}
 			}
 		}
 	}
