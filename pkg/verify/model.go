@@ -136,34 +136,23 @@ func formatModel(params []Param, model map[string]sexp) string {
 // is no code point is a placeholder too, and runes says which Rune each stands
 // for.
 func modelArgs(params []Param, model map[string]sexp) (args []string, raw map[string]string, runes map[rune]rune) {
-	// A placeholder is picked at random, and a code point of the model's may
-	// be the same one; then the run could not tell them apart, so the
-	// arguments are written again with other placeholders. If no pick will
-	// do, the run refuses the call and the counterexample is unconfirmed,
-	// never wrong.
-	for range 16 {
-		args, raw, runes = modelArgsOnce(params, model)
-		if placeholdersAlone(args, runes) {
-			break
-		}
+	// A placeholder must be no code point of the model's, or the run could
+	// not tell the two apart. Which code points the model's Runes are is known
+	// once the arguments are written, so they are written a second time with
+	// placeholders that are none of them. Only a model with a Rune at every
+	// code point of plane 16 leaves none: its placeholder is then written
+	// twice, and the run refuses the call (see compiler.RunCall), so the
+	// counterexample is unconfirmed, never wrong.
+	args, raw, runes, seen := modelArgsOnce(params, model, nil)
+	if len(runes) == 0 || len(seen) == 0 {
+		return args, raw, runes
 	}
+	args, raw, runes, _ = modelArgsOnce(params, model, seen)
 	return args, raw, runes
 }
 
-// placeholdersAlone reports whether each placeholder rune is written once in
-// the arguments, so that nothing of the model's reads as one.
-func placeholdersAlone(args []string, runes map[rune]rune) bool {
-	all := strings.Join(args, "\n")
-	for p := range runes {
-		if strings.Count(all, token.QuoteRune(p)) != 1 {
-			return false
-		}
-	}
-	return true
-}
-
-func modelArgsOnce(params []Param, model map[string]sexp) (args []string, raw map[string]string, runes map[rune]rune) {
-	src := &sourceOut{}
+func modelArgsOnce(params []Param, model map[string]sexp, taken map[rune]bool) (args []string, raw map[string]string, runes map[rune]rune, seen map[rune]bool) {
+	src := &sourceOut{taken: taken}
 	for i := 0; i < len(params); {
 		p := params[i]
 		if p.Path == nil {
@@ -178,7 +167,7 @@ func modelArgsOnce(params []Param, model map[string]sexp) (args []string, raw ma
 		args = append(args, tuple(params[i:j], 0, model, src))
 		i = j
 	}
-	return args, src.raw, src.runes
+	return args, src.raw, src.runes, src.seen
 }
 
 // valueOf is the value the model gives a parameter. z3 leaves out a value that
@@ -289,6 +278,9 @@ func write(v sexp, p Param, src *sourceOut) string {
 				return src.runeSource(rune(n))
 			}
 			return strconv.FormatInt(n, 10)
+		}
+		if src != nil {
+			src.sawRune(rune(n))
 		}
 		return token.QuoteRune(rune(n))
 	}

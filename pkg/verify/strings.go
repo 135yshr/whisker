@@ -3,7 +3,6 @@ package verify
 import (
 	"crypto/rand"
 	"fmt"
-	mrand "math/rand/v2"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -138,27 +137,58 @@ func quote(s string, src *sourceOut) string {
 //
 // A Rune that is no code point, -1 or a surrogate, which a rune from Go may
 // be, has no literal either: it is a placeholder rune literal, a code point of
-// the private use plane 16 picked at random, and runes says which Rune each
-// placeholder stands for.
+// the private use plane 16 that no Rune of the model's is (see modelArgs), and
+// runes says which Rune each placeholder stands for.
 type sourceOut struct {
 	raw map[string]string
 	// nonce is in every placeholder's name, so that a string of the model's
 	// that is valid UTF-8 does not read as one.
 	nonce string
 	runes map[rune]rune
-	// runeBase is the first placeholder of runes, so that a code point of the
-	// model's is not likely to be one.
-	runeBase rune
+	// taken are the code points of plane 16 the model's Runes are, which no
+	// placeholder may be; seen collects them as the arguments are written.
+	taken, seen map[rune]bool
+	// next is the code point the next placeholder is looked for from.
+	next rune
+}
+
+// The code points a placeholder for a Rune may be: the private use plane 16.
+const (
+	firstRunePlaceholder rune = 0x100000
+	lastRunePlaceholder  rune = 0x10FFFF
+)
+
+// sawRune notes a code point of the model's written as a rune literal.
+func (o *sourceOut) sawRune(r rune) {
+	if r < firstRunePlaceholder {
+		return
+	}
+	if o.seen == nil {
+		o.seen = map[rune]bool{}
+	}
+	o.seen[r] = true
 }
 
 // runeSource writes a Rune that is no code point as a placeholder (see
-// sourceOut).
+// sourceOut): the first code point of plane 16 that is neither taken nor a
+// placeholder already.
 func (o *sourceOut) runeSource(r rune) string {
 	if o.runes == nil {
 		o.runes = map[rune]rune{}
-		o.runeBase = 0x100000 + mrand.N[rune](0xF000)
+		o.next = firstRunePlaceholder
 	}
-	p := o.runeBase + rune(len(o.runes))
+	for o.next <= lastRunePlaceholder && o.taken[o.next] {
+		o.next++
+	}
+	if o.next > lastRunePlaceholder {
+		// Every code point of the plane is a Rune of the model's. The Rune is
+		// written as the last one all the same: the run finds it more than
+		// once and refuses the call (see modelArgs).
+		o.runes[lastRunePlaceholder] = r
+		return token.QuoteRune(lastRunePlaceholder)
+	}
+	p := o.next
+	o.next++
 	o.runes[p] = r
 	return token.QuoteRune(p)
 }
