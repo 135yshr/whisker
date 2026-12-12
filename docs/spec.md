@@ -632,7 +632,9 @@ the type), with `0`, `'a'`, `0x7F`, `0x80`, `0xD7FF`,
 toward `'a'`. A property test's failure report shows a `Rune` as it prints,
 and one that cannot be seen (a space, `0`, a control character) as its literal,
 `c = '\u{0}'`, in a list too (`cs = [a, '\u{0}']`). A fuzz test's report gives
-each input as the fuzzer had it, a `Rune` as its code point: `c=U+0000`. A
+a `Rune` as the code point the test was given, `c=U+0000`: the fuzzer makes an
+`int32` that is no code point into one first, so that may differ from what it
+made. A
 `Rune` from Go that is no code point has no literal: in a property test's
 failure report and in a structured error, in a list too, it is the number
 `runeToInt` gives, such as `-1`.
