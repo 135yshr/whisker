@@ -187,9 +187,10 @@ func groundBytes(x string, v rt.Value) string {
 }
 
 // modelToken writes a value the solver gave, of the Go type ty and sort s, as
-// a token; named are the sentinel errors an error may be.
+// a token; named are the sentinel errors an error may be. A value the solver
+// shares with let is read through it.
 func modelToken(v sexp, ty goreader.Type, s sort, named []*goreader.Sentinel) string {
-	v = unwrapAs(v)
+	v = unwrapAs(expandLets(v))
 	switch ty.Kind {
 	case goreader.Bool:
 		return v.atom
