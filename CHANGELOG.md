@@ -1,3 +1,8 @@
+# [v0.91.0](https://github.com/135yshr/whisker/compare/v0.90.0...v0.91.0) (2026-12-12)
+
+## ✨ New Features
+- [`1b8223d`](https://github.com/135yshr/whisker/commit/1b8223d)  feat: prove theorems about Go functions of the module that are read completely (#147) (Issues: [`#147`](https://github.com/135yshr/whisker/issues/147) [`#116`](https://github.com/135yshr/whisker/issues/116))
+
 # [v0.90.0](https://github.com/135yshr/whisker/compare/v0.89.0...v0.90.0) (2026-12-11)
 
 ## ✨ New Features
