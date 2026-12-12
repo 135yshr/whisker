@@ -115,6 +115,9 @@ func (r typeReader) basic(u *types.Basic, spell string) (ty Type, why string) {
 // structType reads a struct: each field is of a type that is read, and a
 // struct of no fields, or one that holds itself, is not read.
 func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (ty Type, why string) {
+	// An alias is the type it names: its fields would be read again without
+	// end, and its key is that type's.
+	t = types.Unalias(t)
 	if n, ok := t.(*types.Named); ok {
 		if r.open[n] {
 			return Type{}, "a struct that holds itself is not read"
