@@ -50,7 +50,7 @@ Bound before the program starts, and bindable again.
 |------|---------|---------|
 | `Int` | 64-bit signed integer | `x Int := 42` |
 | `UInt` | 64-bit unsigned integer, written with a `u` after the digits; never mixed with `Int` or `Float` | `mask UInt := 1024u` |
-| `Rune` | A Unicode code point, written between single quotes; never a surrogate, and not an integer | `c Rune := 'a'` |
+| `Rune` | A Unicode code point, written between single quotes; never a surrogate when made here (a Go `rune` is carried as it is), and not an integer | `c Rune := 'a'` |
 | `Float` | 64-bit floating point, the only floating-point type | `pi Float := 3.14` |
 | `String` | UTF-8 string | `name String := "Hoge"` |
 | `Bool` | Boolean | `ok Bool := true` |
@@ -126,12 +126,13 @@ print(runeToInt(c), intToRune(98))    // 97 Some(b)
 print(toRunes("hé"), runesToString(['o', 'k']))   // [h, é] ok
 ```
 
-A `Rune` is one Unicode code point, `0` to `0x10FFFF` and never a surrogate,
-written between single quotes: `'a'`, `'あ'`, `'\n'`, `'\t'`, `'\r'`, `'\\'`,
+A `Rune` is one Unicode code point, `0` to `0x10FFFF` and never a surrogate when
+made here (a Go `rune` that is not a code point is carried as it is, and is
+`U+FFFD` as text), written between single quotes: `'a'`, `'あ'`, `'\n'`, `'\t'`, `'\r'`, `'\\'`,
 `'\''` and `'\u{3042}'`. It is not an `Int`: there is no arithmetic on it, and
 `+` joins it to neither a `String` nor an `Int`. Two `Rune`s compare with `==`
 `!=` `<` `<=` `>` `>=`, and a `match` takes a literal or a range
-(`'a'..'z'`). `toRunes(s)` gives the code points of a `String`,
+(`'a'..'z'`) that is a `Rune` too, not an `Int`. `toRunes(s)` gives the code points of a `String`,
 `runesToString(cs)` joins them, `runeToInt(c)` is the code point as an `Int`, and
 `intToRune(n)` is an `Option[Rune]`: `None` when `n` is not a code point.
 

@@ -166,7 +166,7 @@ The core has exactly seven conversions:
 | `truncate(x)` | An `Int` from a `Float`, dropping the fraction toward zero |
 | `toUInt(n)` | `Option[UInt]` from an `Int`: `None` when `n` is negative |
 | `toInt(u)` | `Option[Int]` from a `UInt`: `None` when `u` is more than the largest `Int`, 9223372036854775807 |
-| `runeToInt(c)` | The code point of a `Rune`, as an `Int` |
+| `runeToInt(c)` | The value of a `Rune` as an `Int`: the code point, or for a Go rune that is not one, the `int32` as it was |
 | `intToRune(n)` | `Option[Rune]` from an `Int`: `None` when `n` is not a code point (negative, a surrogate, or above 0x10FFFF) |
 
 `int(v)`, `float(v)`, `string(v)`, `int(true)` and `round`
