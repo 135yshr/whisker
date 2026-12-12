@@ -244,8 +244,8 @@ func (r *Reader) writesElsewhere(p *pkgData, v *types.Var) (string, error) {
 			return "", fmt.Errorf("the package %s, which could assign %s, cannot be read: %w", other, v.Name(), err)
 		}
 		for _, f := range files {
-			local, dot := importedAs(f, p.types.Path(), p.types.Name())
-			if local == "" && !dot {
+			locals, dot := importedAs(f, p.types.Path(), p.types.Name())
+			if len(locals) == 0 && !dot {
 				continue
 			}
 			is := func(e ast.Expr) bool {
@@ -254,7 +254,7 @@ func (r *Reader) writesElsewhere(p *pkgData, v *types.Var) (string, error) {
 					return dot && x.Name == v.Name()
 				case *ast.SelectorExpr:
 					id, ok := x.X.(*ast.Ident)
-					return ok && local != "" && id.Name == local && x.Sel.Name == v.Name()
+					return ok && locals[id.Name] && x.Sel.Name == v.Name()
 				}
 				return false
 			}
@@ -267,26 +267,26 @@ func (r *Reader) writesElsewhere(p *pkgData, v *types.Var) (string, error) {
 	return "", nil
 }
 
-// importedAs is the name a file gives the import of importPath, "" when it does not
-// import it; dot reports a dot import.
-func importedAs(f *ast.File, importPath, name string) (local string, dot bool) {
+// importedAs is every name a file gives an import of importPath, none when
+// it does not import it; dot reports a dot import of it. A file may import a
+// package more than once, under several names and with a dot too.
+func importedAs(f *ast.File, importPath, name string) (locals map[string]bool, dot bool) {
+	locals = map[string]bool{}
 	for _, imp := range f.Imports {
 		p, err := strconv.Unquote(imp.Path.Value)
 		if err != nil || p != importPath {
 			continue
 		}
-		if imp.Name == nil {
-			return name, false
+		switch {
+		case imp.Name == nil:
+			locals[name] = true
+		case imp.Name.Name == ".":
+			dot = true
+		case imp.Name.Name != "_":
+			locals[imp.Name.Name] = true
 		}
-		switch imp.Name.Name {
-		case ".":
-			return "", true
-		case "_":
-			continue
-		}
-		return imp.Name.Name, false
 	}
-	return "", false
+	return locals, dot
 }
 
 // parseOnly parses the files of a package of the module, once, without

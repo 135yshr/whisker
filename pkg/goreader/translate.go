@@ -82,7 +82,7 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 	t.signature()
 	// A named result starts at zero.
 	for _, v := range t.named {
-		f.Body = append(f.Body, &Assign{Targets: []string{v.Name}, Values: []Expr{zero(v.T, f.At)}, At: f.At})
+		f.Body = append(f.Body, &Assign{Targets: []string{v.Name}, Values: []Expr{zeroOf(v.T, f.At)}, At: f.At})
 	}
 	f.Body = append(f.Body, t.block(decl.Body.List)...)
 	return result{f: f}
@@ -136,6 +136,9 @@ func (t *fn) signature() {
 			t.reject(v.Pos(), "a result named _ is not read")
 		}
 		if v.Name() != "" {
+			if holdsPointer(ty) {
+				t.reject(v.Pos(), "the zero value of %s holds a nil pointer, which is not read: a pointer is read only when it is made with &T{...}", ty.Go)
+			}
 			res.Name = t.name(v)
 			t.named = append(t.named, &Var{Name: res.Name, T: ty, At: t.f.At})
 		}
@@ -409,7 +412,7 @@ func (t *fn) decl1(s *ast.DeclStmt) []Stmt {
 				vals := make([]Expr, len(vs.Names))
 				for i, n := range vs.Names {
 					ty := t.convert(n.Pos(), t.p.info.ObjectOf(n).Type())
-					vals[i] = zero(ty, at)
+					vals[i] = t.zero(ty, n.Pos(), at)
 				}
 				out = append(out, &Assign{Targets: targets, Values: vals, At: at})
 				continue
@@ -439,19 +442,46 @@ func (t *fn) targets(names []*ast.Ident) []string {
 	return out
 }
 
-// zero is the zero value of ty: false, 0, "", nil, or a struct of zeros.
-func zero(ty Type, at Pos) Expr {
+// zero is the zero value of ty, which pos makes: false, 0, "", nil for an
+// error, or a struct of zeros. A pointer's zero value is nil, which is not
+// read: a pointer is read only as what it points at, so one that may be nil
+// is refused, as the zero value of a pointer or of a struct with a pointer
+// field (an embedded *E included).
+func (t *fn) zero(ty Type, pos token.Pos, at Pos) Expr {
+	if holdsPointer(ty) {
+		t.reject(pos, "the zero value of %s holds a nil pointer, which is not read: a pointer is read only when it is made with &T{...}", ty.Go)
+	}
+	return zeroOf(ty, at)
+}
+
+func zeroOf(ty Type, at Pos) Expr {
 	switch ty.Kind {
 	case Bool, String:
 		return &Lit{T: ty, At: at}
 	case Struct:
 		fields := make([]Expr, len(ty.Fields))
 		for i, f := range ty.Fields {
-			fields[i] = zero(f.Type, at)
+			fields[i] = zeroOf(f.Type, at)
 		}
 		return &Composite{Fields: fields, T: ty, At: at}
 	}
 	return &Lit{Int: new(big.Int), T: ty, At: at}
+}
+
+// holdsPointer reports whether ty is a pointer or a struct that holds one.
+func holdsPointer(ty Type) bool {
+	if ty.Kind != Struct {
+		return false
+	}
+	if ty.Pointer {
+		return true
+	}
+	for _, f := range ty.Fields {
+		if holdsPointer(f.Type) {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *fn) ifStmt(s *ast.IfStmt) []Stmt {

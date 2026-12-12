@@ -109,3 +109,21 @@ func TestASentinelIsAnErrorNothingAssigns(t *testing.T) {
 		t.Errorf("ErrB: %+v %v", s, rej)
 	}
 }
+
+// A package that imports the sentinel's package twice, under another name or
+// with a dot as well, may assign it through either: every name is looked at.
+func TestASentinelAssignedThroughASecondImportIsNotOne(t *testing.T) {
+	const e = "package e\n\nimport \"errors\"\n\nvar ErrX = errors.New(\"bad\")\n"
+	for name, other := range map[string]string{
+		"a second name": "package other\n\nimport (\n\t\"errors\"\n\n\tx \"example.com/m/e\"\n\ty \"example.com/m/e\"\n)\n\nfunc Set() error {\n\ty.ErrX = errors.New(\"changed\")\n\treturn x.ErrX\n}\n",
+		"a later dot":   "package other\n\nimport (\n\t\"errors\"\n\n\tx \"example.com/m/e\"\n\t. \"example.com/m/e\"\n)\n\nfunc Set() error {\n\tErrX = errors.New(\"changed\")\n\treturn x.ErrX\n}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newReader(t, map[string]string{"e/e.go": e, "other/other.go": other})
+			_, rej := r.Sentinel(module+"/e", "ErrX")
+			if rej == nil || !strings.Contains(rej.Error(), "ErrX is assigned at other/other.go:11") {
+				t.Errorf("got %v", rej)
+			}
+		})
+	}
+}

@@ -257,7 +257,10 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 	}
 	for i, f := range ty.Fields {
 		if fields[i] == nil {
-			fields[i] = zero(f.Type, at)
+			if holdsPointer(f.Type) {
+				t.reject(e.Pos(), "a struct written out without its field %s, whose zero value holds a nil pointer, is not read: a pointer is read only when it is made with &T{...}", f.Name)
+			}
+			fields[i] = zeroOf(f.Type, at)
 		}
 	}
 	return &Composite{Fields: fields, T: ty, At: at}

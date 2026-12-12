@@ -41,7 +41,8 @@
 // Everything else is refused with a reason: other loops, a range over a string
 // (it yields runes; an index loop reads the bytes), joining strings,
 // conversions to or from a string, slices, arrays, maps, pointers to anything
-// but a struct, assignments to fields or through pointers, comparing structs,
+// but a struct, a pointer that may be nil (the zero value of a pointer or of a
+// struct that holds one), assignments to fields or through pointers, comparing structs,
 // methods of anything but a struct, method values, errors made in a function
 // (errors.New in a body, fmt.Errorf), wrapping, error types of the module,
 // recursion, floating point, goroutines, channels, select, defer, recover,
