@@ -1981,17 +1981,18 @@ run that stops before the function is called, on a top-level binding that is
 kept, is `unknown` the same way.
 
 Verify reads what a Go function does, not what its package does when a program
-starts, so neither program is built when a package of the module that it links
-has initialization code: a `func init`, or a package-level variable whose value
-is anything but literals, constants, operators, conversions to a basic type and
-composite or function literals made of those (a call, above all). The proof, or
+starts, so neither program is built when a package that it links, of the module
+or of a module the module requires, has initialization code: a `func init`, or
+a package-level variable whose value is anything but literals, constants,
+operators, conversions to a basic type and composite or function literals made
+of those (a call, above all). A call of a name the package declares itself, a
+function named `int` say, is a call, not a conversion. The proof, or
 the counterexample, is then `unknown`, and the reason names the package, the
 file and the line:
 `example.com/app/calc (calc/setup.go:5) has initialization code, which verify
-does not run`. Packages outside the module, the standard library and the
-modules it requires, are left to Go, as the reader leaves them. Both programs
-run in an empty temporary directory, with nothing of the environment but `PATH`,
-`TMPDIR` and a `HOME` of their own.
+does not run`. Only the standard library, and Whisker's own runtime, are left
+to Go. Both programs run in an empty temporary directory, with nothing of the
+environment but `PATH`, `TMPDIR` and a `HOME` of their own.
 
 A Go function that is not read cannot be called from a pure `fn` at all, so the
 file does not check, and `verify` fails on it with the Go file, the line and the

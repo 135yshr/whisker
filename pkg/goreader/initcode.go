@@ -29,11 +29,12 @@ func (c *InitCode) Error() string {
 
 // FindInitCode lists the packages roots import, themselves included, with a
 // go command made by goCmd to run in dir, and looks for initialization code
-// in each that belongs to one of modules; with no modules, to the module of
-// one of roots. Packages of any other module, the standard library and
-// published modules, are left to Go. It answers the first found, or nil.
-func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, roots, modules []string) (*InitCode, error) {
-	const format = "{{.ImportPath}}\t{{if .Module}}{{.Module.Path}}\t{{.Module.Dir}}{{else}}\t{{end}}\t{{.Dir}}\t{{join .GoFiles \",\"}}\t{{join .CgoFiles \",\"}}\t{{.DepOnly}}"
+// in each but those of the standard library and of the modules in trusted.
+// Published modules the module requires are looked in as the module is: a
+// program that links one would run its initialization code too. It answers
+// the first found, or nil.
+func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, roots, trusted []string) (*InitCode, error) {
+	const format = "{{.ImportPath}}\t{{if .Module}}{{.Module.Path}}\t{{.Module.Dir}}{{else}}\t{{end}}\t{{.Dir}}\t{{join .GoFiles \",\"}}\t{{join .CgoFiles \",\"}}\t{{.Standard}}"
 	cmd := goCmd(dir, append([]string{"list", "-deps", "-f", format}, roots...)...)
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
@@ -43,22 +44,19 @@ func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, 
 	type listed struct {
 		path, module, moduleDir, dir string
 		goFiles, cgoFiles            []string
+		standard                     bool
 	}
 	var pkgs []listed
-	mods := slices.Clone(modules)
 	for line := range strings.SplitSeq(strings.TrimSpace(out.String()), "\n") {
 		f := strings.Split(line, "\t")
 		if len(f) != 7 {
 			continue
 		}
-		p := listed{path: f[0], module: f[1], moduleDir: f[2], dir: f[3], goFiles: splitList(f[4]), cgoFiles: splitList(f[5])}
+		p := listed{path: f[0], module: f[1], moduleDir: f[2], dir: f[3], goFiles: splitList(f[4]), cgoFiles: splitList(f[5]), standard: f[6] == "true"}
 		pkgs = append(pkgs, p)
-		if len(modules) == 0 && f[6] == "false" && p.module != "" && !slices.Contains(mods, p.module) {
-			mods = append(mods, p.module)
-		}
 	}
 	for _, p := range pkgs {
-		if p.module == "" || !slices.Contains(mods, p.module) {
+		if p.standard || (p.module != "" && slices.Contains(trusted, p.module)) {
 			continue
 		}
 		at := func(file string, line int) string {
@@ -72,14 +70,24 @@ func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, 
 			// C has initialization of its own, which is not read at all.
 			return &InitCode{Pkg: p.path, At: at(p.cgoFiles[0], 1)}, nil
 		}
-		for _, name := range p.goFiles {
-			fset := token.NewFileSet()
+		fset := token.NewFileSet()
+		files := make([]*ast.File, len(p.goFiles))
+		for i, name := range p.goFiles {
 			file, err := parser.ParseFile(fset, filepath.Join(p.dir, name), nil, parser.SkipObjectResolution)
 			if err != nil {
 				return nil, fmt.Errorf("error: %s: %w", at(name, 1), err)
 			}
-			if pos, ok := initCodeIn(file); ok {
-				return &InitCode{Pkg: p.path, At: at(name, fset.Position(pos).Line)}, nil
+			files[i] = file
+		}
+		// A name the package declares hides the basic type of that name in
+		// every file of the package: int(1) may then call a function.
+		declared := map[string]bool{}
+		for _, file := range files {
+			declaredIn(file, declared)
+		}
+		for i, file := range files {
+			if pos, ok := initCodeIn(file, declared); ok {
+				return &InitCode{Pkg: p.path, At: at(p.goFiles[i], fset.Position(pos).Line)}, nil
 			}
 		}
 	}
@@ -108,9 +116,33 @@ func splitList(s string) []string {
 	return strings.Split(s, ",")
 }
 
+// declaredIn adds the names file declares at package level to names.
+func declaredIn(file *ast.File, names map[string]bool) {
+	for _, d := range file.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil {
+				names[d.Name.Name] = true
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch spec := spec.(type) {
+				case *ast.ValueSpec:
+					for _, n := range spec.Names {
+						names[n.Name] = true
+					}
+				case *ast.TypeSpec:
+					names[spec.Name.Name] = true
+				}
+			}
+		}
+	}
+}
+
 // initCodeIn finds a func init in file, or a package-level variable whose
-// value is not plain (see plainInit), and answers where it is.
-func initCodeIn(file *ast.File) (token.Pos, bool) {
+// value is not plain (see plainInit), and answers where it is. declared are
+// the names the package declares.
+func initCodeIn(file *ast.File, declared map[string]bool) (token.Pos, bool) {
 	for _, d := range file.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
@@ -127,7 +159,7 @@ func initCodeIn(file *ast.File) (token.Pos, bool) {
 					continue
 				}
 				for _, v := range vs.Values {
-					if !plainInit(v) {
+					if !plainInit(v, declared) {
 						return v.Pos(), true
 					}
 				}
@@ -148,31 +180,34 @@ var basicTypes = []string{
 // plainInit reports whether the value of a package-level variable is computed
 // without running code: literals, names, operators, a conversion to a basic
 // type, and composite literals and function literals made of those. Any
-// other kind of expression, a call above all, is not plain.
-func plainInit(e ast.Expr) bool {
+// other kind of expression, a call above all, is not plain. A conversion is
+// to a basic type only when the package declares no name of that type:
+// declared are the names it does.
+func plainInit(e ast.Expr, declared map[string]bool) bool {
+	plain := func(e ast.Expr) bool { return plainInit(e, declared) }
 	switch e := e.(type) {
 	case *ast.BasicLit, *ast.Ident, *ast.FuncLit:
 		return true
 	case *ast.SelectorExpr:
-		return plainInit(e.X)
+		return plain(e.X)
 	case *ast.ParenExpr:
-		return plainInit(e.X)
+		return plain(e.X)
 	case *ast.UnaryExpr:
-		return e.Op != token.ARROW && plainInit(e.X)
+		return e.Op != token.ARROW && plain(e.X)
 	case *ast.BinaryExpr:
-		return plainInit(e.X) && plainInit(e.Y)
+		return plain(e.X) && plain(e.Y)
 	case *ast.KeyValueExpr:
-		return plainInit(e.Key) && plainInit(e.Value)
+		return plain(e.Key) && plain(e.Value)
 	case *ast.CompositeLit:
 		for _, el := range e.Elts {
-			if !plainInit(el) {
+			if !plain(el) {
 				return false
 			}
 		}
 		return true
 	case *ast.CallExpr:
 		id, ok := e.Fun.(*ast.Ident)
-		return ok && slices.Contains(basicTypes, id.Name) && len(e.Args) == 1 && plainInit(e.Args[0])
+		return ok && slices.Contains(basicTypes, id.Name) && !declared[id.Name] && len(e.Args) == 1 && plain(e.Args[0])
 	}
 	return false
 }

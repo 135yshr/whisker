@@ -73,6 +73,12 @@ func TestInitCodeOfTheModuleIsFound(t *testing.T) {
 		"a func init":     {map[string]string{"calc/inner/setup.go": "package inner\n\nfunc init() {}\n"}, module + "/calc/inner (calc/inner/setup.go:3) has initialization code, which verify does not run"},
 		"a computed var":  {map[string]string{"calc/setup.go": "package calc\n\nimport \"os\"\n\nvar home = os.Getenv(\"HOME\")\n"}, module + "/calc (calc/setup.go:5) has initialization code, which verify does not run"},
 		"a call in a lit": {map[string]string{"calc/inner/lit.go": "package inner\n\nvar xs = []int{1, Pick(1, 2)}\n"}, module + "/calc/inner (calc/inner/lit.go:3) has initialization code, which verify does not run"},
+		// A function the package names after a basic type is called, not
+		// converted to, even from another file of the package.
+		"a shadowed conversion": {map[string]string{
+			"calc/inner/a.go": "package inner\n\nvar wide = uint16(3)\n",
+			"calc/inner/z.go": "package inner\n\nimport \"os\"\n\nfunc uint16(n int) int {\n\t_ = os.Mkdir(\"/tmp/whisker-init\", 0o755)\n\treturn n\n}\n",
+		}, module + "/calc/inner (calc/inner/a.go:3) has initialization code, which verify does not run"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{"calc/calc.go": top, "calc/inner/inner.go": plain}
@@ -81,6 +87,48 @@ func TestInitCodeOfTheModuleIsFound(t *testing.T) {
 			}
 			root := initModule(t, files)
 			found, err := goreader.FindInitCode(goIn, root, []string{module + "/calc"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			if found != nil {
+				got = found.Error()
+			}
+			if got != c.want {
+				t.Errorf("got  %q\nwant %q", got, c.want)
+			}
+		})
+	}
+}
+
+// A module the module requires runs its initialization code in a program that
+// links it as the module does, so it is looked in too, unless it is trusted.
+func TestInitCodeOfARequiredModuleIsFound(t *testing.T) {
+	const calc = "package calc\n\nimport \"example.com/dep\"\n\nfunc Max(a, b int) int { return dep.Pick(a, b) }\n"
+	const dep = "package dep\n\nfunc Pick(a, b int) int {\n\tif a > b {\n\t\treturn a\n\t}\n\treturn b\n}\n"
+	const setup = "package dep\n\nimport \"os\"\n\nfunc init() { _ = os.Mkdir(\"/tmp/whisker-init\", 0o755) }\n"
+	const want = "example.com/dep (setup.go:5) has initialization code, which verify does not run"
+	for name, c := range map[string]struct {
+		files   map[string]string
+		trusted []string
+		want    string
+	}{
+		"none":                   {map[string]string{"dep/dep.go": dep}, nil, ""},
+		"a func init":            {map[string]string{"dep/dep.go": dep, "dep/setup.go": setup}, nil, want},
+		"trusted":                {map[string]string{"dep/dep.go": dep, "dep/setup.go": setup}, []string{"example.com/dep"}, ""},
+		"another module trusted": {map[string]string{"dep/dep.go": dep, "dep/setup.go": setup}, []string{module}, want},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{"calc/calc.go": calc, "dep/go.mod": "module example.com/dep\n\ngo 1.27\n"}
+			for k, v := range c.files {
+				files[k] = v
+			}
+			root := initModule(t, files)
+			gomod := "module " + module + "\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ./dep\n"
+			if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(gomod), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			found, err := goreader.FindInitCode(goIn, root, []string{module + "/calc"}, c.trusted)
 			if err != nil {
 				t.Fatal(err)
 			}

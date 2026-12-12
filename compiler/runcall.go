@@ -32,9 +32,9 @@ const RunCallTimeout = 30 * time.Second
 // it wrote to its error stream is answered; when it returns, "". An error is a
 // program that could not be built or run, one that stopped before fn was
 // called (on a binding it keeps), or a run that took longer than
-// RunCallTimeout. A program that links a package of the user's module with
-// initialization code (see goreader.FindInitCode) is not run: that is an
-// error too. The run is in an empty directory of its own, with nothing of the
+// RunCallTimeout. A program that links a package with initialization code,
+// of the user's module or of a module it requires (see
+// goreader.FindInitCode), is not run: that is an error too. The run is in an empty directory of its own, with nothing of the
 // environment but PATH and the temporary directory (see goreader.RunEnv).
 func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	source, err := os.ReadFile(srcPath)
@@ -73,16 +73,25 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// What a package of the user's module does when the program starts was
-	// never read, so a program that would do it is not run.
-	if site.userPath != "" {
-		found, ferr := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, []string{site.userPath})
-		if ferr != nil {
-			return "", ferr
-		}
-		if found != nil {
-			return "", found
-		}
+	// What a package the program links does when it starts was never read,
+	// so a program that would do it is not run. The program itself, whose
+	// top level keeps only plain values (see declarationsOf), and Whisker's
+	// runtime, which `whisker run` links as well, are left out; the runtime
+	// is not when the user's module is Whisker's.
+	gomod, err := os.ReadFile(filepath.Join(site.dir, "go.mod"))
+	if err != nil {
+		return "", fmt.Errorf("error: Cannot read the build module: %w", err)
+	}
+	trusted := []string{modulePath(string(gomod))}
+	if site.userPath != whiskerModulePath {
+		trusted = append(trusted, whiskerModulePath)
+	}
+	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted)
+	if err != nil {
+		return "", err
+	}
+	if found != nil {
+		return "", found
 	}
 	bin := filepath.Join(site.dir, "confirm")
 	build := c.goCommand(site.dir, "build", "-o", bin, ".")
