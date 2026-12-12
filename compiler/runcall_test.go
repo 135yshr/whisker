@@ -120,6 +120,11 @@ func TestRunCallRunsNoInitializationCodeOfAReplacedRuntime(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not installed")
 	}
+	// The compiler also looks for its source tree from the directory of the
+	// executable: a test binary built inside this checkout finds it there.
+	if executableInsideCheckout(t) {
+		t.Skip("the test binary is inside the Whisker checkout, where the compiler finds its source tree")
+	}
 	runtimeDir, err := filepath.Abs(filepath.Join("..", "runtime"))
 	if err != nil {
 		t.Fatal(err)
@@ -177,4 +182,27 @@ func TestRunCallRunsNoInitializationCodeOfAReplacedRuntime(t *testing.T) {
 	if _, err := os.Stat(made); err == nil {
 		t.Errorf("the run made %s", made)
 	}
+}
+
+// executableInsideCheckout reports whether the running test binary is in this
+// checkout of Whisker, its directory and the checkout's links resolved.
+func executableInsideCheckout(t *testing.T) bool {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(exe))
+	if err != nil {
+		return false
+	}
+	repo, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo, err = filepath.EvalSymlinks(repo); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(repo, dir)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
