@@ -174,3 +174,37 @@ func TestASentinelPassedToAGoMethodValueIsACompileError(t *testing.T) {
 		})
 	}
 }
+
+// A Go method held as a value and given to a generic function takes what it
+// takes when called: an error held from Go, a value of a Go type that is an
+// error, and (); a String is still a compile error.
+func TestAGoMethodValueGivenToAGenericFunctionTakesAnError(t *testing.T) {
+	offlineGo(t)
+	const sinkGo = "package sink\n\nimport \"errors\"\n\ntype Sink struct{ n int }\n\ntype Held struct{ n int }\n\nfunc (Held) Error() string { return \"held\" }\n\nvar HeldValue = Held{}\n\nvar ErrHeld = errors.New(\"held\")\n\nfunc Reset() { ErrHeld = nil }\n\nfunc NewSink() Sink { return Sink{} }\n\nfunc (s Sink) Has(err error) bool { return err != nil }\n"
+	const head = "import go \"example.com/app/sink\"\n\ns := sink.newSink()\n\nfn invoke[A](x A, f fn(A) Bool) Bool { f(x) }\n\n"
+	for name, c := range map[string]struct{ src, want string }{
+		"a held value": {head + "print(invoke(sink.heldValue, s.has))\n", "true\n"},
+		"a held error": {head + "print(invoke(sink.errHeld, s.has))\n", "true\n"},
+		"nil":          {head + "print(invoke((), s.has))\n", "false\n"},
+		"a String":     {head + "print(invoke(\"a\", s.has))\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeModTree(t, dir, map[string]string{
+				"go.mod":       "module example.com/app\n\ngo 1.27\n",
+				"sink/sink.go": sinkGo,
+				"main.wsk":     c.src,
+			})
+			out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			if c.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "expected fn(String) Bool but got fn(go.error) Bool") {
+					t.Fatalf("got %v (%q), want a compile error", err, out)
+				}
+				return
+			}
+			if err != nil || out != c.want {
+				t.Fatalf("got %v\n%q", err, out)
+			}
+		})
+	}
+}

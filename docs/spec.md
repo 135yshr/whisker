@@ -2729,7 +2729,8 @@ Being a String, a sentinel cannot be passed where a Go function wants an
 String there is, and it says that a sentinel is its message; compare messages
 with `==`. A Go method held as a value takes what a call of it takes, so
 `f := sink.has` then `f(e.errX)` is the same compile error, and `f(())` is
-fine. Where a Go function takes any value (`any`, `...any`), the String is
+fine; given to a generic function, it takes an error held from Go, or a value
+of a Go type that is one, and not a String. Where a Go function takes any value (`any`, `...any`), the String is
 what it gets, so `fmt.errorf("wrap: %w", e.errX)` has no error to wrap and gives
 `wrap: %!w(string=bad)`; write `%s`, or `%v`, for the message. A package variable of type `error` that is not a sentinel, or one of
 a package outside your module, is what it was before: a value of Go's type. Two
