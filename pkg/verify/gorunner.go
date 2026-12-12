@@ -324,15 +324,16 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 	var tables strings.Builder
 	for n, p := range g.pkgs {
 		// The table is named by nothing else of the package, and its type is
-		// written without any, which the package may declare for itself.
+		// written with no name the package may declare for itself, as any or
+		// string: it holds the functions in order, and the driver their names.
 		name, nerr := tableName(p, names)
 		if nerr != nil {
 			return "", nerr
 		}
 		var table strings.Builder
-		fmt.Fprintf(&table, "package %s\n\n// %s is the functions verify compares with their model.\nvar %s = map[string]interface{}{\n", p.name, name, name)
+		fmt.Fprintf(&table, "package %s\n\n// %s is the functions verify compares with their model.\nvar %s = []interface{}{\n", p.name, name, name)
 		for _, fn := range p.funcs {
-			fmt.Fprintf(&table, "\t%q: %s,\n", fn, fn)
+			fmt.Fprintf(&table, "\t%s,\n", fn)
 		}
 		table.WriteString("}\n")
 		file := filepath.Join(dir, fmt.Sprintf("table%d.go.txt", n))
@@ -341,7 +342,7 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 		}
 		overlay[freeName(p.dir)] = file
 		fmt.Fprintf(&main, "\tp%d %q\n", n, p.path)
-		fmt.Fprintf(&tables, "\tadd(%q, p%d.%s)\n", p.path, n, name)
+		fmt.Fprintf(&tables, "\tadd(%q, %#v, p%d.%s)\n", p.path, p.funcs, n, name)
 	}
 	main.WriteString(")\n\nfunc init() {\n")
 	main.WriteString(tables.String())
@@ -549,10 +550,11 @@ import (
 
 var funcs = map[string]reflect.Value{}
 
-// add makes the functions of the package path callable by path.name.
-func add(path string, table map[string]any) {
-	for name, f := range table {
-		funcs[path+"."+name] = reflect.ValueOf(f)
+// add makes the functions of the package path callable by path.name: the
+// table holds them in the order of names.
+func add(path string, names []string, table []any) {
+	for i, name := range names {
+		funcs[path+"."+name] = reflect.ValueOf(table[i])
 	}
 }
 

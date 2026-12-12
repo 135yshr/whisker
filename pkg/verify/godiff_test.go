@@ -177,12 +177,12 @@ func TestAGoFunctionBehindAnInternalBoundaryIsCompared(t *testing.T) {
 }
 
 // The table the comparison program reads a package's functions from is given
-// a name the package does not declare, and does not rest on the name any,
-// which a package may declare for itself.
+// a name the package does not declare, and does not rest on the names any or
+// string, which a package may declare for itself.
 func TestAPackageThatDeclaresTheTableNameIsCompared(t *testing.T) {
 	files := map[string]string{
 		"lib/lib.go":   diffLib,
-		"lib/names.go": "package lib\n\ntype any int\n\nvar WhiskerGoDiffFuncs any = 1\n\nconst WhiskerGoDiffFuncs1 = 2\n",
+		"lib/names.go": "package lib\n\ntype any int\n\ntype string int\n\nvar WhiskerGoDiffFuncs any = 1\n\nconst WhiskerGoDiffFuncs1 = 2\n",
 	}
 	z3, funcs, run := goDiffModule(t, files, "lib.Max")
 	for _, f := range funcs {
