@@ -1,3 +1,8 @@
+# [v0.97.1](https://github.com/135yshr/whisker/compare/v0.97.0...v0.97.1) (2026-12-13)
+
+## 🐛 Bug Fixes
+- [`1652e8a`](https://github.com/135yshr/whisker/commit/1652e8a)  fix: one key for embedded aliases, and a named Go string error goes where Go wants an error (#158) (Issues: [`#158`](https://github.com/135yshr/whisker/issues/158) [`#156`](https://github.com/135yshr/whisker/issues/156) [`#157`](https://github.com/135yshr/whisker/issues/157) [`#160`](https://github.com/135yshr/whisker/issues/160))
+
 # [v0.97.0](https://github.com/135yshr/whisker/compare/v0.96.0...v0.97.0) (2026-12-13)
 
 ## ✨ New Features
