@@ -8,6 +8,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
+	"math"
 	"path"
 	"path/filepath"
 	"strings"
@@ -70,8 +71,13 @@ type Reader struct {
 	mu    sync.Mutex
 	pkgs  map[string]*pkgData
 	funcs map[string]result
-	// active are the functions being read, to find recursion.
-	active map[string]bool
+	// active are the functions being read, by key, to find recursion, and
+	// stack the keys in the order they were begun. waiting are the functions
+	// read in full that call one still being read, which a rejection of that
+	// one takes back (see read).
+	active  map[string]*Func
+	stack   []string
+	waiting []waiter
 	// shown is the name a parsed file is shown by.
 	shown map[string]string
 	// sentinels are the package variables asked about as sentinel errors,
@@ -99,6 +105,17 @@ type listedPackages struct {
 type result struct {
 	f   *Func
 	rej *Rejection
+	// low is the lowest place on the stack of a function the read reached
+	// while that one was still being read: below the function's own place,
+	// it is in a cycle of calls with the functions from there up.
+	low int
+}
+
+// waiter is a function read in full, key, whose read reached the one at place
+// low on the stack while that one was still being read.
+type waiter struct {
+	key string
+	low int
 }
 
 // New makes a Reader.
@@ -115,7 +132,7 @@ func New(cfg Config) *Reader {
 		fs:     token.NewFileSet(),
 		pkgs:   make(map[string]*pkgData),
 		funcs:  make(map[string]result),
-		active: make(map[string]bool),
+		active: make(map[string]*Func),
 		shown:  make(map[string]string),
 
 		sentinels: make(map[*types.Var]sentinelResult),
@@ -324,16 +341,48 @@ func (r *Reader) display(pos token.Pos) Pos {
 	return Pos{File: r.shown[p.Filename], Line: p.Line}
 }
 
-// read reads one function, once. A function already being read is recursion.
+// read reads one function, once. A function already being read is recursion
+// (see fn.call): its partial Func, whose body is filled in once its read ends,
+// is what the call is of. A function read in full that reached one still being
+// read is a waiter until that one's read ends: when it is rejected, every
+// function that reached it is rejected too, as it calls what is not read.
 func (r *Reader) read(importPath, name string) result {
 	key := importPath + "\x00" + name
 	if res, ok := r.funcs[key]; ok {
 		return res
 	}
-	res := r.readFunc(importPath, name, key)
+	place := len(r.stack)
+	r.stack = append(r.stack, key)
+	res := r.readFunc(importPath, name, key, place)
+	r.stack = r.stack[:place]
+	kept := r.waiting[:0]
+	for _, w := range r.waiting {
+		switch {
+		case w.low < place && res.rej == nil:
+			kept = append(kept, w)
+		case res.rej != nil:
+			rej := *res.rej
+			rej.Via = append([]string{r.funcs[w.key].f.Qualified}, rej.Via...)
+			r.funcs[w.key] = result{rej: &rej, low: done}
+		default:
+			// What it reached is read, and none of it was rejected.
+			got := r.funcs[w.key]
+			got.low = done
+			r.funcs[w.key] = got
+		}
+	}
+	r.waiting = kept
+	if res.rej == nil && res.low < place {
+		r.waiting = append(r.waiting, waiter{key: key, low: res.low})
+	} else {
+		res.low = done
+	}
 	r.funcs[key] = res
 	return res
 }
+
+// done is the low of a read that reached no function still being read.
+const done = math.MaxInt
 
 // maxMake is the longest slice of elem make is asked to make: 2^32 elements,
 // or fewer where their bytes would pass what Go allocates on the target. Go

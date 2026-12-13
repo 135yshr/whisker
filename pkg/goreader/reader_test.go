@@ -209,7 +209,8 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"error first", "func F(a int) (error, int) { return nil, a }", "3", "an error is read only as the last result"},
 		{"error parameter", "func F(e error) int { return 0 }", "3", "a parameter of type error is not read"},
 		{"nil pointer", "type S struct{ X int }\n\nfunc F(a int) *S { return nil }", "5", "nil is not read, but as an error or a slice"},
-		{"recursion", "func F(a int) int {\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn F(a - 1)\n}", "7", "recursion is not read"},
+		{"recursion with a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t}\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn F(a - 1)\n}", "3", "a function that calls itself, directly or through others, is not read when it has a loop"},
+		{"recursion in a loop", "func G(a int) int {\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn G(a - 1)\n}\n\nfunc F(xs []int) int {\n\tt := 0\n\tfor _, x := range xs {\n\t\tt += G(x)\n\t}\n\treturn t\n}", "13", "a call, in a loop, of lib.G, which calls itself, is not read"},
 		{"floating point", "func F(a float64) int { return 0 }", "3", "floating point is not read"},
 		{"goroutine", "func F(a int) int {\n\tgo func() {}()\n\treturn a\n}", "4", "a go statement is not read"},
 		{"channel", "func F(c chan int) int { return 0 }", "3", "channels are not read"},
@@ -367,10 +368,44 @@ func TestCallsAreFollowedIntoOtherPackagesOfTheModule(t *testing.T) {
 	}
 }
 
-func TestMutualRecursionIsRefused(t *testing.T) {
-	_, rej := lib(t, "func A(n int) int { return B(n) }\n\nfunc B(n int) int { return A(n) }").Read(libPath, "A")
-	if rej == nil || !strings.Contains(rej.Error(), "recursion is not read") {
-		t.Errorf("got %v", rej)
+// A function that calls itself is read: the call is of the function itself,
+// and every function in the cycle is Recursive. One that only calls them is
+// not.
+func TestRecursionIsRead(t *testing.T) {
+	r := lib(t, "func F(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn F(n-1) + 1\n}\n\n"+
+		"func A(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn C(n)\n}\n\nfunc C(n int) int { return A(n-1) }\n\n"+
+		"func D(n int) int { return C(n) }\n\nfunc E(n int) int { return D(n) + F(n) }")
+	f, rej := r.Read(libPath, "F")
+	if rej != nil || !f.Recursive || len(f.Calls) != 1 || f.Calls[0] != f {
+		t.Fatalf("F: %v %+v", rej, f)
+	}
+	a, rej := r.Read(libPath, "A")
+	if rej != nil || !a.Recursive || len(a.Calls) != 1 || !a.Calls[0].Recursive || a.Calls[0].Calls[0] != a {
+		t.Fatalf("A: %v %+v", rej, a)
+	}
+	c, rej := r.Read(libPath, "C")
+	if rej != nil || c != a.Calls[0] {
+		t.Fatalf("C is read once: %v", rej)
+	}
+	// D and E come after A's read: what C reached was read then, and they
+	// are in no cycle.
+	e, rej := r.Read(libPath, "E")
+	if rej != nil || e.Recursive || e.Calls[0].Recursive {
+		t.Fatalf("E: %v %+v", rej, e)
+	}
+}
+
+// A function that was read while a function it calls back was still being
+// read is rejected with that one, which is not read.
+func TestACycleWithAFunctionNotReadIsNotRead(t *testing.T) {
+	r := lib(t, "func P(n int) int {\n\tm := Q(n)\n\tvar f float64\n\t_ = f\n\treturn m\n}\n\n"+
+		"func Q(n int) int {\n\tif n == 0 {\n\t\treturn 0\n\t}\n\treturn P(n - 1)\n}")
+	if _, rej := r.Read(libPath, "P"); rej == nil || !strings.Contains(rej.Error(), "floating point is not read") {
+		t.Fatalf("P: %v", rej)
+	}
+	_, rej := r.Read(libPath, "Q")
+	if rej == nil || !strings.Contains(rej.Error(), "floating point is not read") || len(rej.Via) != 2 || rej.Via[0] != "lib.Q" {
+		t.Fatalf("Q: %v", rej)
 	}
 }
 

@@ -47,7 +47,10 @@
 //     since as messages they cannot be told apart.
 //   - calls: functions and methods of the same module, in any of its packages,
 //     read in turn rather than assumed. A function is read only if everything
-//     it calls is.
+//     it calls is. A call of a function still being read is recursion: the
+//     call is of that function, whose body is filled in once its read ends,
+//     and every function of the cycle is Recursive. One read while a function
+//     it calls back was still being read is rejected with that function.
 //
 // Everything else is refused with a reason: other loops, a range over a string
 // (it yields runes; an index loop reads the bytes), joining strings,
@@ -58,7 +61,9 @@
 // struct that holds one), assignments to fields or through pointers, comparing structs,
 // methods of anything but a struct, method values, errors made in a function
 // (errors.New in a body, fmt.Errorf), wrapping, error types of the module,
-// recursion, floating point, goroutines, channels, select, defer, recover,
+// a function that calls itself and has a loop (Func.Recursive), a call in a
+// loop of one that calls itself, floating point, goroutines, channels, select,
+// defer, recover,
 // function values and closures, type switches, fallthrough, goto and labels,
 // interface calls, generics, package variables other than sentinels, cgo (a
 // package with a file that imports "C" is not read at all, nor is a package

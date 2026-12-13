@@ -2719,7 +2719,9 @@ by its address), a
 method of anything but a struct, a method as a value, a method of an embedded
 field, an `error` as a parameter or anywhere but the last result, an error made
 in a function (`errors.New` in a body, `fmt.Errorf`), a wrapped error, an error
-type of your own, recursion, floating point, goroutines, channels, `select`,
+type of your own, a function that calls itself (directly or through others)
+and has a loop or calls a function that has one, a call in a loop of a
+function that calls itself, floating point, goroutines, channels, `select`,
 `defer` and `recover`, function values and closures, a type `switch`,
 `fallthrough`, `goto` and labels, calls through an interface, generics,
 package variables other than sentinel errors (a function of a package with a
@@ -2888,6 +2890,68 @@ Go, which the model does not hold; so is a parameter that is a function whose
 result is, or holds, a Go struct (`make fn() lib.S`), for what that function
 returns. See [Verify](#verify) for how a proof that reads
 bytes is decided.
+
+A Go function that calls itself, directly or through others, is read, but a
+proof cannot expand it into what it does, since the expansion would not end.
+What it does is said by its **lemmas**: a lemma of `lib.Depth` is a pure `fn`
+whose body is a call of `lib.depth` alone, on the fn's own parameters in order.
+
+```whisker
+import go "example.com/app/lib"
+
+// func Depth(i int) int { if i <= 0 { return 0 }; return Depth((i-1)/2) + 1 }
+fn depth(i Int) Int
+  requires i >= 0
+  ensures result >= 0 && result <= i
+{
+  lib.depth(i)
+}
+
+fn twice(i Int) Int
+  requires i >= 0 && i < 1000
+  ensures result <= 2 * i
+{
+  lib.twice(i)    // func Twice(i int) int { return Depth(i) * 2 }
+}
+```
+
+```
+proved: depth
+  reads Go: lib.Depth (lib/lib.go:5)
+  a lemma of lib.Depth, by induction on i
+proved: twice
+  reads Go: lib.Twice (lib/lib.go:12), lib.Depth (lib/lib.go:5)
+  uses lemmas: depth (of lib.Depth)
+```
+
+A lemma is proved by induction. The Go function's body is expanded once, and
+each call of itself in it, met directly or through the functions of its cycle,
+is the step:
+
+- its arguments satisfy the lemma's `requires`, an obligation;
+- a measure falls, an obligation too: the measure is the first parameter, a
+  number, a slice or a string, whose argument at the first such call is not
+  what the function was given, and it falls when the number is smaller in
+  its type, or the slice or string is shorter. A number of a type has finitely
+  many below it, so the calls cannot go on for ever. A call on exactly what
+  the function was given never stops, and is an obligation that fails;
+- what it returns satisfies the lemma's `ensures`, which is assumed.
+
+A function of the cycle other than the one the lemma is of is expanded where
+it is called; one that calls itself again without going through that one is
+refused. Elsewhere, a call of the Go function asks that its arguments satisfy
+the `requires` of one of its lemmas, and what it returns is taken to satisfy
+the `ensures` of each lemma whose `requires` they satisfy: the proof rests on
+the lemmas, and is proved only when they are (`uses lemmas:` names them). A
+function with no lemma is expanded once, and a call of it met again inside
+that is refused (`lib.Depth calls itself, and no fn is a lemma of it`). A
+lemma speaks of a function with one result that is not an error. What the
+function returns is otherwise unknown, so a counterexample that rests on it
+is confirmed with the calls expanded up to 32 deep; otherwise it is
+`unknown`. How deep Go's stack lets the calls go is outside the model, as it
+is for a Whisker program. The comparison with Go expands the calls up to 32
+deep, fewer when they branch, and compares only the inputs within that,
+running Go on those alone.
 
 Generics, channels, and functions taking functions are not reached this way.
 

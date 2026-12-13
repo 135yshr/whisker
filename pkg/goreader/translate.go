@@ -39,6 +39,10 @@ type fn struct {
 	accVars []*types.Var
 	// sentinels are the sentinel errors the function names.
 	sentinels map[*Sentinel]bool
+	// place is the function's place on the reader's stack, and low the
+	// lowest place of a function being read that its read reached (see
+	// Reader.read).
+	place, low int
 }
 
 func (t *fn) reject(pos token.Pos, format string, args ...any) {
@@ -46,7 +50,7 @@ func (t *fn) reject(pos token.Pos, format string, args ...any) {
 }
 
 // readFunc reads the function name of the package importPath.
-func (r *Reader) readFunc(importPath, name, key string) (res result) {
+func (r *Reader) readFunc(importPath, name, key string, place int) (res result) {
 	p := r.pkg(importPath)
 	qualified := path.Base(importPath) + "." + name
 	// go/types folds constants with the sizes of some target: with none known,
@@ -72,8 +76,8 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 		return result{rej: &Rejection{At: Pos{File: importPath}, Reason: "there is no " + what + " " + name, Via: []string{qualified}}}
 	}
 	f := &Func{Pkg: importPath, Name: name, Qualified: p.types.Name() + "." + name, At: r.display(decl.Pos())}
-	t := &fn{r: r, p: p, f: f, decl: decl, names: make(map[*types.Var]string), taken: make(map[string]int), callees: make(map[*Func]bool), sentinels: make(map[*Sentinel]bool)}
-	r.active[key] = true
+	t := &fn{r: r, p: p, f: f, decl: decl, names: make(map[*types.Var]string), taken: make(map[string]int), callees: make(map[*Func]bool), sentinels: make(map[*Sentinel]bool), place: place, low: place}
+	r.active[key] = f
 	defer func() {
 		delete(r.active, key)
 		if v := recover(); v != nil {
@@ -91,7 +95,12 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 	}
 	t.checkWrites(decl)
 	f.Body = append(f.Body, t.block(decl.Body.List)...)
-	return result{f: f}
+	// A function that calls itself is read as its own definition by
+	// recursion (see Func.Recursive), which has no loop in it.
+	if f.Recursive && f.Loops {
+		t.reject(decl.Name.Pos(), "a function that calls itself, directly or through others, is not read when it has a loop or calls a function that has one")
+	}
+	return result{f: f, low: t.low}
 }
 
 // signature reads what the function takes and gives.

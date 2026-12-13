@@ -114,7 +114,7 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 		args[i+first] = gv
 	}
 	t.readsGo(f)
-	got, err := t.inlineGo(f, args)
+	got, err := t.callGo(f, args, "the call "+ast.ExprString(shown))
 	if err != nil {
 		return val{}, err
 	}
@@ -607,7 +607,7 @@ func (t *translator) goCallExpr(fr *goFrame, c *goreader.Call, env map[string]va
 	}
 	here := t.pc
 	defer func() { t.pc = here }()
-	return t.inlineGo(c.Func, args)
+	return t.callGo(c.Func, args, fmt.Sprintf("the call of %s at %s", c.Func.Qualified, c.At))
 }
 
 // goExpr translates a Go expression.

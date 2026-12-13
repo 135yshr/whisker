@@ -74,18 +74,19 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (t 
 		return nil, "", "", unsup("it is generic")
 	}
 	t = &translator{
-		measure:  -1,
-		prog:     map[string]*ast.FuncStmt{},
-		info:     info,
-		sorts:    newSortReader(info),
-		fn:       fn,
-		pc:       "true",
-		assume:   -1,
-		names:    map[string]int{},
-		applied:  map[string]string{},
-		used:     map[string]bool{"result": true},
-		active:   map[string]bool{},
-		declared: map[string]bool{},
+		measure:   -1,
+		goMeasure: -1,
+		prog:      map[string]*ast.FuncStmt{},
+		info:      info,
+		sorts:     newSortReader(info),
+		fn:        fn,
+		pc:        "true",
+		assume:    -1,
+		names:     map[string]int{},
+		applied:   map[string]string{},
+		used:      map[string]bool{"result": true},
+		active:    map[string]bool{},
+		declared:  map[string]bool{},
 	}
 	for _, s := range prog.Stmts {
 		if f, ok := s.(*ast.FuncStmt); ok {

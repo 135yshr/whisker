@@ -90,6 +90,13 @@ type Verification struct {
 	// GoFuncs are the functions ReadsGo names, as they were read: verify
 	// compares each with Go compiled (see DiffGo).
 	GoFuncs []*goreader.Func
+	// Lemmas names the lemmas whose requires and ensures stand in for calls
+	// of a Go function that calls itself, `depth (of lib.Depth)`: they are
+	// in Calls too (see gorec.go). Induction is set when the function is a
+	// lemma of one, proved by induction on Measure.
+	Lemmas    []string
+	Induction string
+	Measure   string
 
 	// What it takes to translate the function again with its callees expanded:
 	// a counterexample that rests on the contracts of Calls is confirmed by
@@ -156,6 +163,10 @@ type Obligation struct {
 	// traces are the returns of expanded Go functions the obligation may run
 	// through, which a counterexample names when it does.
 	traces []goTrace
+	// rests is set when what it asks reads what a Go function that calls
+	// itself returns, which only its lemmas say: a counterexample to it may
+	// not be a real one.
+	rests bool
 }
 
 // Unsupported is the answer for a function this package does not translate.
@@ -691,6 +702,26 @@ type translator struct {
 	byteRoots    []string
 	byteLoopRead bool
 	byteFilters  []string
+
+	// proving is the Go function that calls itself whose lemma fn is, being
+	// proved by induction (see gorec.go); provingOpen is set once its body is
+	// expanded, from measureFrom, and goMeasure is the parameter that falls
+	// at each call of it, -1 until one is chosen, named by measureName.
+	proving     *goreader.Func
+	provingOpen bool
+	measureFrom []val
+	goMeasure   int
+	measureName string
+	// goOpen counts the bodies open of each Go function that calls itself.
+	goOpen map[*goreader.Func]int
+	// goUnroll is, in a comparison with Go, how deep such a function is
+	// expanded, and goDeep the path condition of the paths cut there.
+	goUnroll int
+	goDeep   string
+	// goAbstract are the functions that stand for what such a function
+	// returns, and lemmasUsed the lemmas that say what that is.
+	goAbstract []string
+	lemmasUsed []string
 }
 
 // dictWord names a dict in a reason: Whisker's Dict.
@@ -793,6 +824,7 @@ func translateIn(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, ex
 		used:       map[string]bool{"result": true},
 		active:     map[string]bool{},
 		declared:   map[string]bool{},
+		goMeasure:  -1,
 	}
 	for _, s := range prog.Stmts {
 		switch s := s.(type) {
@@ -805,6 +837,9 @@ func translateIn(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, ex
 				t.consts[s.Name] = s
 			}
 		}
+	}
+	if !expand {
+		t.proving = t.lemmaTarget(fn)
 	}
 	v, err := t.translate()
 	if err != nil {
@@ -1049,6 +1084,10 @@ func (t *translator) translate() (*Verification, error) {
 	v := &Verification{Func: fn.Name}
 	defer func() {
 		v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
+		v.Lemmas = t.lemmasUsed
+		if t.proving != nil && t.provingOpen {
+			v.Induction, v.Measure = t.proving.Qualified, t.measureName
+		}
 		v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
 		v.byteRoots, v.byteLoopRead = t.byteRoots, t.byteLoopRead
 	}()
@@ -1132,7 +1171,7 @@ func (t *translator) translate() (*Verification, error) {
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: "ensures", Description: c.desc,
 			Script: finish(head, goal), head: head, goal: goal,
-			traces: t.goTraces,
+			traces: t.goTraces, rests: t.dependsOn(goal, t.goAbstract),
 		})
 	}
 	for i, p := range t.pendings {
@@ -1146,7 +1185,7 @@ func (t *translator) translate() (*Verification, error) {
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: p.kind, Description: p.desc,
 			Script: finish(head, p.goal), head: head, goal: p.goal,
-			traces: traces,
+			traces: traces, rests: t.dependsOn(p.goal, t.goAbstract),
 		})
 	}
 	return v, nil

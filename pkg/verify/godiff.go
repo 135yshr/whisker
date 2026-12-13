@@ -3,6 +3,7 @@ package verify
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
@@ -36,6 +37,9 @@ type GoOutcome struct {
 	Panic string
 	// Message is what the panic said.
 	Message string
+	// Deep is set, of the model, when the input calls a function that calls
+	// itself deeper than the model expands it: the input is not compared.
+	Deep bool
 }
 
 func (o GoOutcome) String() string {
@@ -84,7 +88,7 @@ func (m *GoMismatch) String() string {
 // a call of panic. An input on which they do not is made as small as it still
 // differs on, and answered; nil means they agreed on every input.
 func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*GoMismatch, error) {
-	m, err := modelGo(f)
+	m, err := modelGoUnrolled(f)
 	if err != nil {
 		return nil, err
 	}
@@ -101,13 +105,35 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 			cases[i][j] = g.Generate(r, i+j)
 		}
 	}
-	got, err := run.Run(f, cases)
-	if err != nil {
-		return nil, err
-	}
-	want, err := m.eval(z3, cases)
-	if err != nil {
-		return nil, err
+	var got, want []GoOutcome
+	if m.deep != "" {
+		// A function that calls itself may not stop on an input, or stop
+		// only after more calls than Go's stack holds: the model is asked
+		// first, and only the inputs it works out are run.
+		if want, err = m.eval(z3, cases); err != nil {
+			return nil, err
+		}
+		var kept [][]rt.Value
+		var shallow []GoOutcome
+		for i, w := range want {
+			if !w.Deep {
+				kept, shallow = append(kept, cases[i]), append(shallow, w)
+			}
+		}
+		if len(kept) == 0 {
+			return nil, fmt.Errorf("error: every input of %s calls a function that calls itself more than %d deep, so none was compared", f.Qualified, m.unroll)
+		}
+		cases, want = kept, shallow
+		if got, err = run.Run(f, cases); err != nil {
+			return nil, err
+		}
+	} else {
+		if got, err = run.Run(f, cases); err != nil {
+			return nil, err
+		}
+		if want, err = m.eval(z3, cases); err != nil {
+			return nil, err
+		}
 	}
 	first := -1
 	for i := range cases {
@@ -124,14 +150,17 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 	// cannot be run, is not smaller.
 	var runErr error
 	differs := func(args []rt.Value) *rttesting.Failure {
-		g, gErr := run.Run(f, [][]rt.Value{args})
-		if gErr != nil {
-			runErr = gErr
-			return nil
-		}
 		w, wErr := m.eval(z3, [][]rt.Value{args})
 		if wErr != nil {
 			runErr = wErr
+			return nil
+		}
+		if w[0].Deep {
+			return nil
+		}
+		g, gErr := run.Run(f, [][]rt.Value{args})
+		if gErr != nil {
+			runErr = gErr
 			return nil
 		}
 		if agree(g[0], w[0]) {
@@ -143,11 +172,11 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 	if runErr != nil {
 		small = cases[first]
 	}
-	g, err := run.Run(f, [][]rt.Value{small})
+	w, err := m.eval(z3, [][]rt.Value{small})
 	if err != nil {
 		return nil, err
 	}
-	w, err := m.eval(z3, [][]rt.Value{small})
+	g, err := run.Run(f, [][]rt.Value{small})
 	if err != nil {
 		return nil, err
 	}
@@ -220,6 +249,10 @@ type goModelOf struct {
 	roots []string
 	// loops are the loops of the model (see goFor).
 	loops []goLoop
+	// deep is true on an input that calls a function that calls itself
+	// deeper than unroll, "" when the model calls none.
+	deep   string
+	unroll int
 }
 
 // goFail is an obligation of a Go function: a run that breaks it panics.
@@ -237,11 +270,33 @@ type goFail struct {
 // goPanicKind is the panic each kind of obligation stands for.
 var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime", "make": "runtime"}
 
+// modelGoUnrolled is modelGo, with a function that calls itself expanded as
+// deep as goUnroll allows within maxGoExpanded: 32 calls, or fewer when they
+// branch.
+func modelGoUnrolled(f *goreader.Func) (*goModelOf, error) {
+	recursive := f.Recursive
+	for _, g := range f.Reached() {
+		recursive = recursive || g.Recursive
+	}
+	if !recursive {
+		return modelGo(f, 0)
+	}
+	for d := goUnfold; ; d /= 2 {
+		m, err := modelGo(f, d)
+		var u *Unsupported
+		if err == nil || d <= 2 || !errors.As(err, &u) || !strings.Contains(u.Reason, "more than") {
+			return m, err
+		}
+	}
+}
+
 // modelGo translates f on its own: what verify expands a call of f to, for
-// parameters that may be anything.
-func modelGo(f *goreader.Func) (*goModelOf, error) {
+// parameters that may be anything. A function that calls itself is expanded
+// unroll calls deep, past which an input is deep.
+func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	t := &translator{
-		bodies: map[string]int{}, measure: -1,
+		goUnroll: unroll,
+		bodies:   map[string]int{}, measure: -1, goMeasure: -1,
 		prog: map[string]*ast.FuncStmt{}, pc: "true", assume: -1,
 		names: map[string]int{}, applied: map[string]string{},
 		used: map[string]bool{"result": true}, active: map[string]bool{},
@@ -252,7 +307,7 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 	for i, p := range f.Params {
 		m.params = append(m.params, t.declare(fmt.Sprintf("arg%d", i+1), t.goSort(p.Type)))
 	}
-	results, err := t.inlineGo(f, m.params)
+	results, err := t.callGo(f, m.params, "")
 	if err != nil {
 		if u, ok := err.(*unsupported); ok {
 			return nil, &Unsupported{Func: f.Qualified, Reason: u.reason}
@@ -261,6 +316,9 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 	}
 	for i, r := range results {
 		m.results = append(m.results, t.define(fmt.Sprintf("res%d", i+1), r))
+	}
+	if t.goDeep != "" {
+		m.deep, m.unroll = t.define("deep", val{term: t.goDeep, sort: boolSort}).term, unroll
 	}
 	for _, p := range t.pendings {
 		kind, ok := goPanicKind[p.kind]
@@ -325,6 +383,9 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	}
 	for _, r := range m.results {
 		asked = append(asked, r.term)
+	}
+	if m.deep != "" {
+		asked = append(asked, m.deep)
 	}
 	if len(asked) == 0 {
 		asked = []string{"true"}
@@ -497,6 +558,9 @@ func firstLines(s string, n int) string {
 // symbols: the first obligation broken is the panic a run stops with;
 // otherwise it returns its results.
 func (m *goModelOf) outcome(values map[string]sexp, broken map[string]bool) GoOutcome {
+	if v, ok := values[m.deep]; m.deep != "" && (!ok || !v.isAtom() || v.atom != "false") {
+		return GoOutcome{Deep: true}
+	}
 	for _, fl := range m.fails {
 		if v, ok := values[fl.sym]; broken[fl.sym] || ok && v.isAtom() && v.atom == "true" {
 			return GoOutcome{Panic: fl.kind, Message: "it breaks: " + fl.desc}

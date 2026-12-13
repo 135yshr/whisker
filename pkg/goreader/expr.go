@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"math/big"
+	"slices"
 )
 
 var binaryOps = map[token.Token]string{
@@ -453,16 +454,27 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		args = append(args, t.expr(a))
 	}
 	key := fo.Pkg().Path() + "\x00" + name
-	if t.r.active[key] {
-		t.reject(e.Pos(), "recursion is not read")
+	var callee *Func
+	if partial := t.r.active[key]; partial != nil {
+		// A call of a function being read is recursion: the functions on the
+		// stack from it up call each other in a cycle.
+		callee = partial
+		t.cycle(slices.Index(t.r.stack, key))
+	} else {
+		res := t.r.read(fo.Pkg().Path(), name)
+		if res.rej != nil {
+			rej := *res.rej
+			rej.Via = append([]string{t.f.Qualified}, rej.Via...)
+			panic(stop{&rej})
+		}
+		callee = res.f
+		if res.low < len(t.r.stack) {
+			t.cycle(res.low)
+		}
 	}
-	res := t.r.read(fo.Pkg().Path(), name)
-	if res.rej != nil {
-		rej := *res.rej
-		rej.Via = append([]string{t.f.Qualified}, rej.Via...)
-		panic(stop{&rej})
+	if callee.Recursive && t.loop != nil {
+		t.reject(e.Pos(), "a call, in a loop, of %s, which calls itself, is not read", callee.Qualified)
 	}
-	callee := res.f
 	if callee.Loops {
 		if t.loop != nil {
 			t.reject(e.Pos(), "a call, in a loop, of %s, which has a loop of its own, is not read", callee.Qualified)
@@ -484,4 +496,14 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		results[i] = r.Type
 	}
 	return &Call{Func: callee, Args: args, Results: results, At: at}
+}
+
+// cycle notes that the function being read reached the one at place low on
+// the stack, which is still being read: they and every one between call each
+// other in a cycle, and are recursive.
+func (t *fn) cycle(low int) {
+	for _, key := range t.r.stack[low:] {
+		t.r.active[key].Recursive = true
+	}
+	t.low = min(t.low, low)
 }

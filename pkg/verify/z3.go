@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -37,8 +38,12 @@ type Report struct {
 	// expanded returned on it: `calc.Add returned at calc/calc.go:4`.
 	InGo []string
 	// ReadsGo names the Go functions the proof expanded, as
-	// Verification.ReadsGo does.
-	ReadsGo []string
+	// Verification.ReadsGo does, and Lemmas, Induction and Measure the
+	// lemmas it rests on and what it is a lemma of, as Verification does.
+	ReadsGo   []string
+	Lemmas    []string
+	Induction string
+	Measure   string
 	// Args is, for a counterexample, its input as the arguments of a call of
 	// the function, one Whisker expression per parameter, for a run to try.
 	Args []string
@@ -80,7 +85,7 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 		timeout = DefaultTimeout
 	}
 	rep, err := run(v, z3, timeout)
-	rep.ReadsGo = v.ReadsGo
+	rep.ReadsGo, rep.Lemmas, rep.Induction, rep.Measure = v.ReadsGo, v.Lemmas, v.Induction, v.Measure
 	return rep, err
 }
 
@@ -142,7 +147,20 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 						formatModel(v.Params, model))}, nil
 			}
 			inGo := traced(o.traces, model)
-			if reliesOn := append(append([]string{}, v.Calls...), v.Group...); len(reliesOn) > 0 {
+			// A lemma's ensures stands in for what a Go function that calls
+			// itself returns: a model that does not read it is a real input,
+			// whatever the lemmas say.
+			var reliesOn []string
+			for _, c := range v.Calls {
+				if o.rests || !slices.ContainsFunc(v.Lemmas, func(l string) bool { return strings.HasPrefix(l, c+" (") }) {
+					reliesOn = append(reliesOn, c)
+				}
+			}
+			reliesOn = append(reliesOn, v.Group...)
+			if o.rests && v.Induction != "" {
+				reliesOn = append(reliesOn, v.Func)
+			}
+			if len(reliesOn) > 0 {
 				confirmed, ok := v.confirm(z3, o, model, timeout)
 				if !ok {
 					// The solver was given what the callees promise, not what

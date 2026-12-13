@@ -128,6 +128,10 @@ type Func struct {
 	Sentinels []*Sentinel
 	// Loops reports whether the function, or one it calls, has a loop.
 	Loops bool
+	// Recursive reports whether the function calls itself, directly or
+	// through others: it is then in a cycle of Calls. A recursive function
+	// has no loop, and is not called in a loop.
+	Recursive bool
 }
 
 // Reached lists the functions f calls, directly or not, each once, in the
