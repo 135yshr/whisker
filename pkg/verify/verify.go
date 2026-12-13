@@ -2262,8 +2262,13 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 	if self && t.depth > 0 {
 		return val{}, unsup("it and %s call each other", callee.Name)
 	}
+	// falls is where the measure falls at this call, the only place the
+	// callee's contract is assumed of it when it is the function itself or
+	// one of its group: that is the induction.
+	falls := "true"
 	if inGroup {
-		if err := t.groupDecreasing(shown, callee, args); err != nil {
+		var err error
+		if falls, err = t.groupDecreasing(shown, callee, args); err != nil {
 			return val{}, err
 		}
 		if callee != t.fn && !contains(t.groupCalls, callee.Name) {
@@ -2275,8 +2280,11 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 				return val{}, unsup("it calls itself (recursion) on a list and on an integer, and a proof by induction has one measure")
 			}
 			t.listRec = true
-		} else if err := t.decreasing(shown, args); err != nil {
-			return val{}, err
+		} else {
+			var err error
+			if falls, err = t.decreasing(shown, args); err != nil {
+				return val{}, err
+			}
 		}
 	}
 
@@ -2347,7 +2355,7 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 		if err != nil {
 			return val{}, err
 		}
-		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc}, holds...)...), ev.term))
+		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc, falls}, holds...)...), ev.term))
 	}
 	return retVal, nil
 }
@@ -2518,11 +2526,12 @@ func literalBound(lit ast.Expr, s sort, strict bool) (string, bool) {
 //
 // The measure is one parameter for the whole function: the first one with a
 // bound whose argument at the first such call is not itself. Another call that
-// does not decrease it fails its obligation.
-func (t *translator) decreasing(shown ast.Expr, args []val) error {
+// does not decrease it fails its obligation. It answers where the measure
+// falls.
+func (t *translator) decreasing(shown ast.Expr, args []val) (string, error) {
 	refuse := unsup("it calls itself (recursion) on something other than the rest of a list it takes apart or an integer that decreases from a lower bound")
 	if t.inContract || t.listRec || len(t.params) != len(args) {
-		return refuse
+		return "", refuse
 	}
 	if t.measure < 0 {
 		for i, b := range bounds(t.fn, paramSorts(t.params)) {
@@ -2532,7 +2541,7 @@ func (t *translator) decreasing(shown ast.Expr, args []val) error {
 			}
 		}
 		if t.measure < 0 {
-			return refuse
+			return "", refuse
 		}
 	}
 	i := t.measure
@@ -2551,36 +2560,37 @@ func (t *translator) decreasing(shown ast.Expr, args []val) error {
 		goal:   and(t.pc, fmt.Sprintf("(not %s)", ok)),
 		assume: t.assume, reached: len(t.reached),
 	})
-	return nil
+	return ok, nil
 }
 
 // groupDecreasing accepts a call, in the body of a member of a group, of a
 // member of the group (itself included) when the argument at the group's
 // measure position falls. For an integer it is an obligation, as in decreasing,
 // with the caller's own bound; for a list it is the rest a list pattern took an
-// element off the caller's parameter at that position.
-func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args []val) error {
+// element off the caller's parameter at that position. It answers where the
+// measure falls.
+func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args []val) (string, error) {
 	refuse := unsup("it and %s call each other (recursion), and a call must be on the rest of a list or on an integer that decreases from a lower bound, in the same parameter of every function that calls the others", callee.Name)
 	i := t.measure
 	if !t.inBody || t.inContract || i < 0 || i >= len(args) || len(t.params) != len(args) {
-		return refuse
+		return "", refuse
 	}
 	s := t.params[i].sort
 	if !s.equal(args[i].sort) {
-		return refuse
+		return "", refuse
 	}
 	if s.isList() {
 		if args[i].suffixOf != t.fn.Params[i].Name {
-			return refuse
+			return "", refuse
 		}
-		return nil
+		return "true", nil
 	}
 	if !s.isInt() {
-		return refuse
+		return "", refuse
 	}
 	lo := bounds(t.fn, paramSorts(t.params))[i]
 	if lo.term == "" {
-		return refuse
+		return "", refuse
 	}
 	pick := func(signed, unsigned string) string {
 		if s.signed {
@@ -2595,7 +2605,7 @@ func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args 
 		goal:   and(t.pc, fmt.Sprintf("(not %s)", ok)),
 		assume: t.assume, reached: len(t.reached),
 	})
-	return nil
+	return ok, nil
 }
 
 func paramSorts(vs []val) []sort {

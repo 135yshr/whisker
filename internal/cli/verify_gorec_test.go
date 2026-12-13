@@ -126,7 +126,7 @@ func TestALemmaOfRecursionThatDoesNotFallFails(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	if code != 0 || strings.Contains(out, "proved: ") || t.Failed() {
+	if code != 1 || strings.Contains(out, "proved: ") || t.Failed() {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }

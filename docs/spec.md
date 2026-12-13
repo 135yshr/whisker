@@ -1836,7 +1836,9 @@ argument `a'` satisfies `bound <= a' < n`, as signed (or unsigned) bit vectors,
 which z3 proves rather than the source being read. That `n - bound` is a
 natural number that falls at every call is what makes it an induction, and the
 bound on the vector is what rules out a subtraction that wraps. The call is then
-replaced by the function's own contract, as for a list; what the function
+replaced by the function's own contract, as for a list, where the measure
+falls: a call where it does not is the failed obligation, and the contract is
+not assumed of it, so it cannot make the path to that call impossible. What the function
 requires is proved at the call as for any call. So `if n == 0 { true } else {
 f(n - 1) }` under `requires n >= 0` is proved. A call that does not decrease
 the measure, or can go below its bound, fails the obligation and the function is
