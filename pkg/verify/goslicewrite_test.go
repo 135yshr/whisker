@@ -1,0 +1,123 @@
+package verify_test
+
+import (
+	"testing"
+
+	"github.com/135yshr/whisker/pkg/verify"
+)
+
+// writeGo holds Go functions that make slices and write to them.
+const writeGo = `func Pair(a, b int) int {
+	xs := []int{0, 0}
+	xs[0] = a
+	xs[1] += b
+	return xs[0] - xs[1]
+}
+
+func Put(i, v int) int {
+	xs := []int{1, 2, 3}
+	xs[i] = v
+	return xs[0] + xs[1] + xs[2]
+}
+
+func Build(a, b int) int {
+	var xs []int
+	xs = append(xs, a)
+	xs = append(xs, b, a)
+	return len(xs)*100 + xs[1]
+}
+
+func Squares(n int8) []int {
+	var xs []int
+	for i := int8(0); i < n; i++ {
+		xs = append(xs, int(i)*int(i))
+	}
+	return xs
+}
+
+func ThirdSquare() int {
+	return Squares(4)[2]
+}
+
+func Positives(xs []int) int {
+	var out []int
+	for _, x := range xs {
+		if x > 0 {
+			out = append(out, x)
+		}
+	}
+	return len(out)
+}
+
+func Bump(n int8) int {
+	xs := []int{5, 5, 5}
+	for i := int8(0); i < n; i++ {
+		xs[i]++
+	}
+	return xs[0] + xs[2]
+}
+
+func Sum(xs []int) int {
+	s := 0
+	for _, x := range xs {
+		s += x
+	}
+	return s
+}
+
+func Allocate(stock []int, want int) []int {
+	var take []int
+	for _, s := range stock {
+		n := s
+		if n > want {
+			n = want
+		}
+		take = append(take, n)
+		want -= n
+	}
+	return take
+}
+
+func Allocated(a, b, want int) int {
+	return Sum(Allocate([]int{a, b}, want))
+}
+`
+
+// A slice made in the function may be written to and appended to: the
+// writes are what Go leaves in it.
+func TestASliceMadeInTheFunctionIsWritten(t *testing.T) {
+	wantProved(t, goRun(t, writeGo, "fn f(a Int, b Int) Int\n  requires a > -100 && a < 100 && b > -100 && b < 100\n  ensures result == a - b\n{\n  lib.pair(a, b)\n}\n", "f"))
+	wantProved(t, goRun(t, writeGo, "fn f(i Int, v Int) Int\n  requires i >= 0 && i < 3 && v > -100 && v < 100\n  ensures result == 6 - (i + 1) + v\n{\n  lib.put(i, v)\n}\n", "f"))
+	wantCounterexample(t, goRun(t, writeGo, "fn f(i Int, v Int) Int\n  requires i >= 0 && i <= 3 && v > -100 && v < 100\n  ensures true\n{\n  lib.put(i, v)\n}\n", "f"), "", "the index at lib/lib.go:12 is in range (in lib.Put)")
+	wantProved(t, goRun(t, writeGo, "fn f(a Int, b Int) Int\n  requires a > -100 && a < 100 && b > -100 && b < 100\n  ensures result == 300 + b\n{\n  lib.build(a, b)\n}\n", "f"))
+	wantProved(t, goRun(t, writeGo, "fn f() Int\n  ensures result == 4\n{\n  lib.thirdSquare()\n}\n", "f"))
+	wantProved(t, goRun(t, writeGo, "fn f(x Int) Int\n  ensures result == (if x > 0 { 2 } else { 1 })\n{\n  lib.positives([x, 1])\n}\n", "f"))
+}
+
+// A write in a loop is asked to be in range at every iteration.
+func TestAWriteInALoopIsInRange(t *testing.T) {
+	wantProved(t, goRun(t, writeGo, "fn f(n Int) Int\n  requires n >= 0 && n <= 3\n  ensures result == 10 + (if n == 3 { 2 } else if n >= 1 { 1 } else { 0 })\n{\n  lib.bump(n)\n}\n", "f"))
+	wantCounterexample(t, goRun(t, writeGo, "fn f(n Int) Int\n  requires n >= 0 && n <= 4\n  ensures true\n{\n  lib.bump(n)\n}\n", "f"), "n = 4", "the index at lib/lib.go:48 is in range (in lib.Bump)")
+}
+
+// Stock is allocated from each bin in turn: what is taken is what was
+// wanted, when the bins hold enough.
+func TestStockIsAllocated(t *testing.T) {
+	wantProved(t, goRun(t, writeGo, "fn f(a Int, b Int, want Int) Int\n  requires a >= 0 && a < 1000 && b >= 0 && b < 1000 && want >= 0 && want <= a + b\n  ensures result == want\n{\n  lib.allocated(a, b, want)\n}\n", "f"))
+	wantCounterexample(t, goRun(t, writeGo, "fn f(a Int, b Int, want Int) Int\n  requires a >= 0 && a < 1000 && b >= 0 && b < 1000 && want >= 0\n  ensures result == want\n{\n  lib.allocated(a, b, want)\n}\n", "f"), "", "ensures result == want")
+}
+
+// The model of each function that writes slices agrees with Go.
+func TestTheModelOfWritesAgreesWithGo(t *testing.T) {
+	names := []string{"lib.Pair", "lib.Put", "lib.Build", "lib.Squares", "lib.ThirdSquare", "lib.Positives", "lib.Bump", "lib.Allocate", "lib.Allocated"}
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + writeGo}, names...)
+	for i, f := range funcs {
+		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
+		if err != nil {
+			t.Fatalf("%s: %v", names[i], err)
+		}
+		if m != nil {
+			t.Errorf("%v", m)
+		}
+	}
+}

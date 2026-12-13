@@ -689,6 +689,48 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		return t.goIndex(fr, e, env)
 	case *goreader.Slice:
 		return t.goSlice(fr, e, env)
+	case *goreader.Append:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		if !x.sort.isList() {
+			return val{}, unsup("%s: append to something that is not a slice in %s", e.At, fr.f.Qualified)
+		}
+		// The elements are evaluated in the order they are written, after
+		// the slice, and added at its end one by one. See #164 for the calls.
+		term := x.term
+		for _, a := range e.Elems {
+			v, err := t.goExpr(fr, a, env)
+			if err != nil {
+				return val{}, err
+			}
+			if !v.sort.equal(*x.sort.elem) {
+				return val{}, unsup("%s: an element appended in %s is not of the slice's element type", e.At, fr.f.Qualified)
+			}
+			term = fmt.Sprintf("(%s %s %s)", t.snocFun(x.sort), term, v.term)
+		}
+		return val{term: term, sort: x.sort}, nil
+	case *goreader.Update:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		i, err := t.goExpr(fr, e.I, env)
+		if err != nil {
+			return val{}, err
+		}
+		v, err := t.goExpr(fr, e.V, env)
+		if err != nil {
+			return val{}, err
+		}
+		if !x.sort.isList() || !i.sort.isInt() || !v.sort.equal(*x.sort.elem) {
+			return val{}, unsup("%s: a write to an element of something that is not a slice in %s", e.At, fr.f.Qualified)
+		}
+		// Go evaluates the slice, the index and the value, and then panics
+		// if the index is out of range.
+		at := t.goInRange(fr, x, i, e.At)
+		return val{term: fmt.Sprintf("(%s %s %s %s)", t.setFun(x.sort), x.term, at, v.term), sort: x.sort}, nil
 	case *goreader.Composite:
 		s := t.goSort(e.T)
 		if e.T.Kind == goreader.SliceKind {
@@ -753,6 +795,17 @@ func (t *translator) goIndex(fr *goFrame, e *goreader.Index, env map[string]val)
 	if !x.sort.isStr && !x.sort.isList() || !i.sort.isInt() {
 		return val{}, unsup("%s: an index of something that is neither a string nor a slice in %s", e.At, fr.f.Qualified)
 	}
+	at := t.goInRange(fr, x, i, e.At)
+	if x.sort.isList() {
+		return val{term: fmt.Sprintf("(%s %s %s)", t.nthFun(x.sort), x.term, at), sort: *x.sort.elem}, nil
+	}
+	return val{term: t.byteAt(x.term, at), sort: t.goSort(e.T)}, nil
+}
+
+// goInRange is the obligation that the index i of the string or slice x, at
+// pos, is in range, as Go panics otherwise; it gives the index as a signed
+// 64-bit number, which it is where the obligation holds.
+func (t *translator) goInRange(fr *goFrame, x, i val, pos goreader.Pos) string {
 	var n val
 	if x.sort.isList() {
 		n = t.lengthOf(x)
@@ -766,11 +819,8 @@ func (t *translator) goIndex(fr *goFrame, e *goreader.Index, env map[string]val)
 		at = extend(w, sort{bits: 65, signed: true}, 64)
 		bad = fmt.Sprintf("(or (bvslt %s (_ bv0 65)) (bvsge %s %s))", w, w, extend(n.term, n.sort, 65))
 	}
-	t.goObligation("index", fmt.Sprintf("the index at %s is in range (in %s)", e.At, fr.f.Qualified), bad)
-	if x.sort.isList() {
-		return val{term: fmt.Sprintf("(%s %s %s)", t.nthFun(x.sort), x.term, at), sort: *x.sort.elem}, nil
-	}
-	return val{term: t.byteAt(x.term, at), sort: t.goSort(e.T)}, nil
+	t.goObligation("index", fmt.Sprintf("the index at %s is in range (in %s)", pos, fr.f.Qualified), bad)
+	return at
 }
 
 // goSlice translates s[lo:hi] of a string: the bytes from lo up to hi, where

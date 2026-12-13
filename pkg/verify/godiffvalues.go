@@ -223,6 +223,19 @@ func smtGoValue(v rt.Value, ty goreader.Type, s sort) string {
 // longestString is the length of the longest string or slice in an input
 // value: the value itself, a field of a struct or an element of a slice,
 // however deep. A loop over either runs no further.
+// smallInt is the integer v, when it is one no further from zero than
+// maxSmallInt, as a number of iterations: a loop it bounds is worked out at
+// each index below it (see DiffGo).
+func smallInt(v rt.Value) int {
+	if n, ok := v.(*rt.Int); ok && n.Val >= -maxSmallInt && n.Val <= maxSmallInt {
+		return int(max(n.Val, -n.Val))
+	}
+	return 0
+}
+
+// maxSmallInt is the largest integer smallInt takes.
+const maxSmallInt = 1024
+
 func longestString(v rt.Value) int {
 	switch v := v.(type) {
 	case *rt.String:

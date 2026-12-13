@@ -212,6 +212,71 @@ func solveIn(ctx context.Context, z3, script string, params []Param, bytesArgs [
 // `unknown` or `timeout`, and what it wrote after it. It is stopped when ctx
 // is done too: it is then `timeout`.
 func askIn(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
+	if !strings.Contains(script, lemmaMark+"\n") {
+		return askOnce(parent, z3, script, timeout)
+	}
+	// With lemmas, which are quantified, the solver proves what it could
+	// not without them, but seldom finds a model: it answers unknown, as it
+	// cannot tell that one satisfies them. The script is put to it with them
+	// and without them at once, and the first that answers sat or unsat is
+	// taken. Either answer holds: the lemmas are true of every list.
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	type answer struct {
+		verdict, rest string
+		err           error
+		lemmas        bool
+	}
+	answers := make(chan answer, 2)
+	for _, s := range []string{script, stripLemmas(script)} {
+		go func() {
+			v, r, e := askOnce(ctx, z3, s, timeout)
+			answers <- answer{v, r, e, s == script}
+		}()
+	}
+	var with answer
+	for range 2 {
+		a := <-answers
+		if a.err == nil && (a.verdict == "sat" || a.verdict == "unsat") {
+			return a.verdict, a.rest, nil
+		}
+		if a.lemmas {
+			with = a
+		}
+	}
+	return with.verdict, with.rest, with.err
+}
+
+// lemmaMark ends a line of a script that states a lemma (see translator.lemmas),
+// and boundMark one that bounds the length of a list (see lengthOf).
+const (
+	lemmaMark = " ; lemma"
+	boundMark = " ; length"
+)
+
+// stripLemmas is script without the lines that state lemmas.
+func stripLemmas(script string) string {
+	return stripMarked(script, lemmaMark)
+}
+
+// stripMarked is script without the lines that end with one of the marks.
+func stripMarked(script string, marks ...string) string {
+	lines := strings.SplitAfter(script, "\n")
+	kept := lines[:0]
+	for _, l := range lines {
+		drop := false
+		for _, m := range marks {
+			drop = drop || strings.HasSuffix(l, m+"\n")
+		}
+		if !drop {
+			kept = append(kept, l)
+		}
+	}
+	return strings.Join(kept, "")
+}
+
+// askOnce is askIn for one solver.
+func askOnce(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
 	// z3 stops itself at -t, in milliseconds; the context is the backstop for a
 	// solver that does not.
 	ctx, cancel := context.WithTimeout(parent, timeout+2*time.Second)

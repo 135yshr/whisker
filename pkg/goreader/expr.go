@@ -130,7 +130,7 @@ func (t *fn) ident(e *ast.Ident) Expr {
 		ty := t.convert(e.Pos(), obj.Type())
 		return &Var{Name: t.name(obj), T: ty, At: t.pos(e.Pos())}
 	case *types.Nil:
-		t.reject(e.Pos(), "nil is not read, but as an error")
+		t.reject(e.Pos(), "nil is not read, but as an error or a slice")
 	case *types.Func:
 		t.reject(e.Pos(), "a function value is not read")
 	}
@@ -383,6 +383,16 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 				return &Len{X: t.expr(e.Args[0]), T: t.typeOf(e), At: at}
 			}
 			t.reject(e.Pos(), "len of anything but a string or a slice is not read")
+		}
+		if obj.Name() == "append" {
+			// checkWrites has seen that it is xs = append(xs, a, ...).
+			ty := t.typeOf(e)
+			x := t.expr(e.Args[0])
+			elems := make([]Expr, len(e.Args)-1)
+			for i, a := range e.Args[1:] {
+				elems[i] = t.valueFor(a, *ty.Elem)
+			}
+			return &Append{X: x, Elems: elems, T: ty, At: at}
 		}
 		t.reject(e.Pos(), "the builtin %s is not read", obj.Name())
 	case *types.Func:

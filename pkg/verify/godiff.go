@@ -294,7 +294,11 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 	m.bytes = t.declared["byte_at"]
 	m.roots = t.byteRoots
 	m.loops = t.goLoops
-	m.head = t.head(f.Qualified, "its model", nil, nil)
+	// The model is evaluated on inputs it is given, where the recursive
+	// functions unfold to values, and every list is as long as it is: the
+	// lemmas and the bounds on the lengths of lists, true of those values,
+	// only slow the solver down, as it searches for how far to unfold.
+	m.head = stripMarked(t.head(f.Qualified, "its model", nil, nil), lemmaMark, boundMark)
 	return m, nil
 }
 
@@ -354,13 +358,14 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	checks := make([][]check, len(cases))
 	for ci, c := range cases {
 		b.WriteString("(push 1)\n")
-		longest := 0
+		longest, upto := 0, 0
 		for i, p := range m.params {
 			fmt.Fprintf(&b, "(assert (= %s %s))\n", p.term, smtGoValue(c[i], m.f.Params[i].Type, p.sort))
 			if m.bytes && m.f.Params[i].Type.Kind == goreader.String {
 				b.WriteString(groundBytes(p.term, c[i]))
 			}
 			longest = max(longest, longestString(c[i]))
+			upto = max(upto, smallInt(c[i]))
 		}
 		if m.bytes {
 			// A string made from an input, a slice of one or a field of a
@@ -383,18 +388,30 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 			}
 			// A fold is worked out at an index given far more readily than
 			// at one the solver picks: each index up to the longest string or
-			// slice of the input is evaluated, and the solver is asked of the
-			// rest.
-			rest := "false"
-			for k := 0; k <= longest; k++ {
+			// slice of the input, or up to a small integer of it, which may
+			// bound a loop, is evaluated, and the solver is asked of the rest.
+			// The indexes evaluated are 0 up to the last, which the solver is
+			// told as a range: a disjunction of every one, it would look for
+			// an index among them by unfolding the fold at each.
+			last := ""
+			for k := 0; k <= max(longest, upto); k++ {
 				if K, ok := fl.loop.index(k); ok {
 					term := fmt.Sprintf("(%s %s)", fl.at, K)
 					ats[ci] = append(ats[ci], atIndex{fl.sym, term})
 					terms = append(terms, term)
-					rest = or(rest, fmt.Sprintf("(= %s %s)", fl.loop.at, K))
+					last = K
 				}
 			}
-			checks[ci] = append(checks[ci], check{fl.sym, fl.sym + " " + not(rest)})
+			outside := "true"
+			if last != "" {
+				le := "bvule"
+				if fl.loop.sort.signed {
+					le = "bvsle"
+				}
+				zero, _ := fl.loop.index(0)
+				outside = not(fmt.Sprintf("(and (%s %s %s) (%s %s %s))", le, zero, fl.loop.at, le, fl.loop.at, last))
+			}
+			checks[ci] = append(checks[ci], check{fl.sym, fl.sym + " " + outside})
 		}
 		fmt.Fprintf(&b, "(check-sat)\n(get-value (%s))\n", strings.Join(terms, " "))
 		for _, ch := range checks[ci] {

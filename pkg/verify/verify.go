@@ -582,7 +582,13 @@ type translator struct {
 	// assumptions are what the contracts of the functions called say of what
 	// they returned.
 	assumptions []string
-	pendings    []pending
+	// lemmas are facts of every list that the recursive functions over them
+	// make true, which the solver finds only by induction: see lemmaMark.
+	lemmas []string
+	// lenBounds are the assumptions that bound the length of a list (see
+	// lengthOf), which hold of every list a run is given: see boundMark.
+	lenBounds map[string]bool
+	pendings  []pending
 	// used holds every symbol the script has declared or defined, so that a
 	// parameter called x_1 and a local called x do not both become x_1.
 	used map[string]bool
@@ -1223,7 +1229,14 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 		fmt.Fprintf(&b, "(assert %s)\n", r)
 	}
 	for _, a := range t.assumptions {
+		if t.lenBounds[a] {
+			fmt.Fprintf(&b, "(assert %s)%s\n", a, boundMark)
+			continue
+		}
 		fmt.Fprintf(&b, "(assert %s)\n", a)
+	}
+	for _, l := range t.lemmas {
+		fmt.Fprintf(&b, "(assert %s)%s\n", l, lemmaMark)
 	}
 	if t.declared["byte_at"] {
 		for _, a := range t.byteFilters {
@@ -2595,9 +2608,9 @@ func (t *translator) stringLength(a val) val {
 	return val{term: term, sort: n}
 }
 
-// lengthOf is the length of a list already translated.
-func (t *translator) lengthOf(a val) val {
-	s := a.sort
+// lenFun is the recursive function that counts the elements of a list of the
+// sort, defined once for each sort of list.
+func (t *translator) lenFun(s sort) string {
 	name := "len_" + s.smt()
 	if !t.declared[name] {
 		t.declared[name] = true
@@ -2605,11 +2618,21 @@ func (t *translator) lengthOf(a val) val {
 			"(define-fun-rec %s ((l %s)) (_ BitVec 64) (ite %s (_ bv0 64) (bvadd (_ bv1 64) (%s %s))))",
 			name, s.smt(), isNil(s, "l"), name, tl(s, "l")))
 	}
+	return name
+}
+
+// lengthOf is the length of a list already translated.
+func (t *translator) lengthOf(a val) val {
+	name := t.lenFun(a.sort)
 	n := sort{bits: 64, signed: true}
 	term := fmt.Sprintf("(%s %s)", name, a.term)
 	if bound := fmt.Sprintf("(and (bvsge %s %s) (bvsle %s %s))", term, bvLit(0, n), term, bvLit(maxLen, n)); !t.declared[bound] {
 		t.declared[bound] = true
 		t.assumptions = append(t.assumptions, bound)
+		if t.lenBounds == nil {
+			t.lenBounds = map[string]bool{}
+		}
+		t.lenBounds[bound] = true
 	}
 	return val{term: term, sort: n}
 }
@@ -2630,6 +2653,62 @@ func (t *translator) nthFun(s sort) string {
 			name, s.smt(), s.elem.smt(), isNil(s, "l"), hd(s, "l"), name, tl(s, "l")))
 	}
 	return name
+}
+
+// snocFun is the recursive function that adds an element at the end of a list
+// of the sort, what append does in Go, defined once for each sort of list.
+// What it gives is stated of every list as well, as lemmas, as the solver does
+// not find it by itself, which would take an induction: the list is one
+// longer, and has the element at the index that was its length and the list's
+// elements before.
+func (t *translator) snocFun(s sort) string {
+	name := "snoc_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.lenFun(s)
+
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s) (v %s)) %s (ite %s (cons_%s v l) (cons_%s %s (%s %s v))))",
+			name, s.smt(), s.elem.smt(), s.smt(), isNil(s, "l"), s.smt(), s.smt(), hd(s, "l"), name, tl(s, "l")))
+		nth := t.nthFun(s)
+		t.lemmas = append(t.lemmas,
+			fmt.Sprintf("(forall ((l %s) (v %s)) (! (= (len_%s (%s l v)) (bvadd (len_%s l) (_ bv1 64))) :pattern ((%s l v))))",
+				s.smt(), s.elem.smt(), s.smt(), name, s.smt(), name),
+			fmt.Sprintf("(forall ((l %s) (v %s) (i (_ BitVec 64))) (! (=> (and %s (bvsle (_ bv0 64) i) (bvsle i (len_%s l))) (= (%s (%s l v) i) (ite (= i (len_%s l)) v (%s l i)))) :pattern ((%s (%s l v) i))))",
+				s.smt(), s.elem.smt(), shortList(s), s.smt(), nth, name, s.smt(), nth, nth, name))
+	}
+	return name
+}
+
+// setFun is the recursive function that replaces the element at an index of a
+// list of the sort, what xs[i] = v leaves in xs in Go, defined once for each
+// sort of list. At an index outside the list it is the list unchanged, which
+// no run reads, as Go panics there. What it gives is stated of every list as
+// well, as lemmas: the list is as long, and has the element at the index and
+// the list's elements elsewhere.
+func (t *translator) setFun(s sort) string {
+	name := "set_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.lenFun(s)
+
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s) (i (_ BitVec 64)) (v %s)) %s (ite %s l (ite (= i (_ bv0 64)) (cons_%s v %s) (cons_%s %s (%s %s (bvsub i (_ bv1 64)) v)))))",
+			name, s.smt(), s.elem.smt(), s.smt(), isNil(s, "l"), s.smt(), tl(s, "l"), s.smt(), hd(s, "l"), name, tl(s, "l")))
+		nth := t.nthFun(s)
+		t.lemmas = append(t.lemmas,
+			fmt.Sprintf("(forall ((l %s) (i (_ BitVec 64)) (v %s)) (! (= (len_%s (%s l i v)) (len_%s l)) :pattern ((%s l i v))))",
+				s.smt(), s.elem.smt(), s.smt(), name, s.smt(), name),
+			fmt.Sprintf("(forall ((l %s) (i (_ BitVec 64)) (v %s) (j (_ BitVec 64))) (! (=> (and %s (bvsle (_ bv0 64) i) (bvslt i (len_%s l)) (bvsle (_ bv0 64) j) (bvslt j (len_%s l))) (= (%s (%s l i v) j) (ite (= j i) v (%s l j)))) :pattern ((%s (%s l i v) j))))",
+				s.smt(), s.elem.smt(), shortList(s), s.smt(), s.smt(), nth, name, nth, nth, name))
+	}
+	return name
+}
+
+// shortList says that the list l of the sort is no longer than maxLen, as
+// every list a program has is.
+func shortList(s sort) string {
+	return fmt.Sprintf("(bvsle (len_%s l) %s)", s.smt(), bvLit(maxLen, sort{bits: 64, signed: true}))
 }
 
 // index translates xs[i] of a list to a call of a recursive function over the

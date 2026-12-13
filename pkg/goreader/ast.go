@@ -336,6 +336,26 @@ type Composite struct {
 	At     Pos
 }
 
+// Append is append(X, Elems...): the slice X with Elems after its last
+// element. It is read only as xs = append(xs, ...) of a slice made in the
+// function that shares its elements with nothing (see checkWrites).
+type Append struct {
+	X     Expr
+	Elems []Expr
+	T     Type
+	At    Pos
+}
+
+// Update is the slice X with the element at I replaced by V: what xs[i] = v
+// leaves in xs, of a slice made in the function that shares its elements with
+// nothing (see checkWrites). I has to be in range; X, I and V are evaluated
+// before it is checked, as Go does.
+type Update struct {
+	X, I, V Expr
+	T       Type
+	At      Pos
+}
+
 // Select is the field at Field of X, a struct or a pointer to one.
 type Select struct {
 	X     Expr
@@ -356,12 +376,16 @@ func (e *Index) Type() Type     { return e.T }
 func (e *Slice) Type() Type     { return e.T }
 func (e *Composite) Type() Type { return e.T }
 func (e *Select) Type() Type    { return e.T }
+func (e *Append) Type() Type    { return e.T }
+func (e *Update) Type() Type    { return e.T }
 
 func (e *Len) Pos() Pos       { return e.At }
 func (e *Index) Pos() Pos     { return e.At }
 func (e *Slice) Pos() Pos     { return e.At }
 func (e *Composite) Pos() Pos { return e.At }
 func (e *Select) Pos() Pos    { return e.At }
+func (e *Append) Pos() Pos    { return e.At }
+func (e *Update) Pos() Pos    { return e.At }
 
 func (e *Lit) Pos() Pos     { return e.At }
 func (e *Var) Pos() Pos     { return e.At }

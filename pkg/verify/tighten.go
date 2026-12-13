@@ -133,7 +133,7 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (t 
 		}
 		enss = append(enss, r.term)
 	}
-	if len(t.pendings) > 0 || len(t.defs) > 0 || len(t.assumptions) > 0 || len(t.calls) > 0 || len(t.reached) > 0 {
+	if len(t.pendings) > 0 || len(t.defs) > 0 || len(t.assumptions) > 0 || len(t.lemmas) > 0 || len(t.calls) > 0 || len(t.reached) > 0 {
 		return nil, "", "", unsup("a clause needs more than its parameters and the returned value")
 	}
 	return t, and(reqs...), and(enss...), nil

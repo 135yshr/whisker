@@ -2674,9 +2674,15 @@ What is read:
   `i`), `s[i:j]`, `s[i:]` and `s[:j]`, and `==`, `!=`, `<`, `<=`, `>`, `>=`;
 - structs: `T{}` and `T{f: v}`, `&T{...}`, a field read `p.f`, through a
   pointer too, and `*p`;
-- slices, which are only read: `len(xs)`, `xs[i]` (the element at `i`), a
-  slice written out, `[]T{a, b}`, and the zero value, `var xs []T`, which is
-  empty;
+- slices: `len(xs)`, `xs[i]` (the element at `i`), a slice written out,
+  `[]T{a, b}`, and the zero value, `var xs []T`, or `nil`, which are empty. A
+  slice the function makes itself, from a slice written out or as `nil`, may be
+  written to, `xs[i] = v` (`xs[i] += v` and `xs[i]++` at an index that is a
+  variable or a constant), and appended to, `xs = append(xs, a, b)`, as long as
+  it shares its elements with nothing: it may otherwise only be indexed, given
+  to `len`, given to a call whose result holds no slice, ranged over by a loop
+  that does not write it, assigned a slice written out, `nil` or its own
+  `append`, and returned. A slice from outside, a parameter, is only read;
 - for an `error`, `nil` and a sentinel error of the module (below);
 - `panic` with a constant of a basic type, or of an alias of one (an untyped
   constant, a string, an integer or a bool; a named type is not read, since
@@ -2693,10 +2699,15 @@ bound, a post statement other than `i++`, and a call in a loop of a function
 with a loop of its own), a `range` over anything but an integer or a slice (over a
 string, which yields runes in Go: `for i := 0; i < len(s); i++` reads its
 bytes), joining strings with `+`, a conversion to or from a string, writing to
-a slice (`xs[i] = v`, `append`), slicing a slice (`xs[i:j]`), an element of a
+a slice that comes from outside or that could share its elements (`ys := xs`
+of a slice written to, `S{X: xs}`, passing it to a call that could hand it
+back, ranging over it in a loop that writes it), `append` in any other form
+than `xs = append(xs, a, ...)` (`ys = append(xs, a)`, `append(xs, ys...)`), an
+assignment of several values that writes an element (`xs[i], xs[j] = xs[j],
+xs[i]`), slicing a slice (`xs[i:j]`), an element of a
 slice written with its index, `xs == nil`, a range that assigns variables
 declared outside it (`for _, x = range xs`), arrays, maps, a pointer to anything but a struct, `nil` as anything but an
-`error`, a pointer that may be nil (the zero value of a pointer, `var p *S`,
+`error` or a slice, a pointer that may be nil (the zero value of a pointer, `var p *S`,
 or of a struct that holds one, a pointer field or an embedded `*E` left out of
 `T{...}`, a named result that is a pointer: a pointer is read only when it is
 made with `&T{...}`), an assignment to a field or through a pointer, comparing structs,
@@ -2814,8 +2825,14 @@ the same bytes. `s[i]` asks whether `0 <= i < len(s)` and `s[i:j]` whether
 `0 <= i <= j <= len(s)`, as Go panics otherwise. A struct is a value of its
 fields, and a pointer to one is the struct it points at, since nothing writes
 through it. A slice is a `List` of its elements, and a nil slice the empty
-one, since nothing writes to it: two slices that share an array cannot be told
-apart. `xs[i]` asks whether `0 <= i < len(xs)`. A `List[Int]` is handed to a
+one: a slice that is written to shares its array with no other, so two slices
+that do cannot be told apart. `xs[i]` asks whether `0 <= i < len(xs)`, and so
+does `xs[i] = v`, after it has evaluated `xs`, `i` and `v`; `append(xs, a)` is
+the list with `a` at its end. That the list is then as long, or one longer,
+with the same elements but the one written or added, is given to the solver
+as lemmas, which it would only find by induction; the script is asked with
+them and without them at once, since with them it proves more and without
+them it finds counterexamples more readily. A `List[Int]` is handed to a
 `[]int` or `[]int64` parameter as it is; one whose elements the bridge would
 have to narrow, `[]int32` say, is not supported. A Go result that holds a
 slice is not supported either: a nil slice comes back to Whisker as `()`, not
