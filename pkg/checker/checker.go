@@ -2406,7 +2406,7 @@ func (c *Checker) assignable(dst, src types.Type) bool {
 // function type: the effects it has.
 func (c *Checker) fitNote(dst, src types.Type) string {
 	if types.MakesGoError(dst, src) {
-		return ": a String is not a Go error, only a value held from Go is"
+		return ": a String is not a Go error, only a value held from Go is; convert it to make one"
 	}
 	if note := derefNote(src, dst); note != "" {
 		return note

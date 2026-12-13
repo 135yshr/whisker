@@ -227,11 +227,12 @@ func TestANamedGoStringTypeThatIsAnErrorGoesWhereGoWantsAnError(t *testing.T) {
 		"a String, generic":        {head + "print(invoke(\"a\", s.has))\n", "expected fn(String) Bool but got fn(go.error) Bool"},
 		"a named string, no error": {head + "print(s.has(sink.plain))\n", "Go wants an error, and a String is not one"},
 		"an error by its pointer":  {head + "print(s.has(sink.heldPtr))\n", "Go wants an error, and a String is not one"},
-		"a String annotated":       {head + "x sink.TextError := \"held\"\nprint(s.has(x))\n", "a String is not a Go error, only a value held from Go is"},
+		"a String annotated":       {head + "x sink.TextError := \"held\"\nprint(s.has(x))\n", "a String is not a Go error, only a value held from Go is; convert it to make one"},
+		"converted":                {head + "print(s.has(sink.TextError(\"held\")))\n", "true\n"},
 		"held, annotated":          {head + "x sink.TextError := sink.heldValue\nprint(s.has(x))\n", "true\n"},
-		"a String returned":        {head + "fn e(m String) sink.TextError { m }\nprint(s.has(e(\"a\")))\n", "a String is not a Go error, only a value held from Go is"},
-		"a list of Strings":        {head + "xs List[sink.TextError] := [\"a\"]\nprint(xs)\n", "a String is not a Go error, only a value held from Go is"},
-		"a String annotated, held": {head + "x sink.TextError := \"held\"\nprint(f(x))\n", "a String is not a Go error, only a value held from Go is"},
+		"a String returned":        {head + "fn e(m String) sink.TextError { m }\nprint(s.has(e(\"a\")))\n", "a String is not a Go error, only a value held from Go is; convert it to make one"},
+		"a list of Strings":        {head + "xs List[sink.TextError] := [\"a\"]\nprint(xs)\n", "a String is not a Go error, only a value held from Go is; convert it to make one"},
+		"a String annotated, held": {head + "x sink.TextError := \"held\"\nprint(f(x))\n", "a String is not a Go error, only a value held from Go is; convert it to make one"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
