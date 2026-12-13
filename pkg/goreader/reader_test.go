@@ -132,6 +132,8 @@ func TestAcceptedConstructsAreRead(t *testing.T) {
 		"slice written out":     "type S struct{ X int }\n\nfunc F(a int) int { p := []S{{X: a}, {X: 1}}; var q []int; return p[0].X + len(q) }",
 		"range over a slice":    "func F(p []int, want int) int {\n\tfor i, x := range p {\n\t\tif x == want {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn -1\n}",
 		"range for the index":   "func F(p []int) int {\n\tfor i := range p {\n\t\tif p[i] == 0 {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn -1\n}",
+		"loop that sums":        "func F(a int) int {\n\ttotal := 0\n\tfor i := 0; i < a; i++ {\n\t\ttotal += i\n\t}\n\treturn total\n}",
+		"range that sums":       "func F(p []int) int {\n\ttotal, n := 0, 0\n\tfor _, x := range p {\n\t\tif x > 0 {\n\t\t\ttotal += x\n\t\t\tn++\n\t\t}\n\t}\n\treturn total + n\n}",
 		"range for the element": "func F(p [][]int) bool {\n\tfor _, q := range p {\n\t\tif len(q) == 0 {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}",
 		"string":                "func F(s string) string { if len(s) > 2 && s[0] == 0x61 { return s[1:] }; return \"\" }",
 		"struct":                "type S struct{ X int; T string }\n\nfunc F(s S) S { return S{X: s.X + 1, T: s.T} }",
@@ -155,7 +157,11 @@ func TestAcceptedConstructsAreRead(t *testing.T) {
 // Each rejected construct, with the file, the line and the reason.
 func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 	cases := []struct{ name, src, line, reason string }{
-		{"for loop", "func F(a int) int {\n\ttotal := 0\n\tfor i := 0; i < a; i++ {\n\t\ttotal += i\n\t}\n\treturn total\n}", "6", "a loop that assigns total, which is declared outside it, is not read"},
+		{"loop whose body changes its bound", "func F(x int) int {\n\tc, lim := 0, 3\n\tfor i := 0; i < lim; i++ {\n\t\tc++\n\t\tif x == 5 {\n\t\t\tlim = 1\n\t\t}\n\t}\n\treturn c\n}", "5", "a loop whose bound reads lim, which its body assigns, is not read"},
+		{"loop whose body lowers its bound", "func F(n int) int {\n\tfor i := 0; i < n; i++ {\n\t\tn--\n\t}\n\treturn n\n}", "4", "a loop whose bound reads n, which its body assigns, is not read"},
+		{"loop assigning its index", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\ti = a\n\t}\n\treturn a\n}", "5", "a loop that assigns i, which the loop declares, is not read"},
+		{"range assigning its index", "func F(p []int) int {\n\tfor i := range p {\n\t\ti = p[i]\n\t}\n\treturn 0\n}", "5", "a loop that assigns i, which the loop declares, is not read"},
+		{"range assigning its element", "func F(p []int) int {\n\tfor _, x := range p {\n\t\tx = p[x]\n\t}\n\treturn 0\n}", "5", "a loop that assigns x, which the loop declares, is not read"},
 		{"range loop", "func F(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}", "4", "a range over a string is not read"},
 		{"loop without a condition", "func F(a int) int {\n\tfor i := 0; ; i++ {\n\t\tif i == a {\n\t\t\treturn i\n\t\t}\n\t}\n}", "4", "a loop without a condition is not read"},
 		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, or pointers to them, is not read"},
@@ -177,7 +183,6 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"write to an element", "func F(p []int) int {\n\tp[0] = 1\n\treturn p[0]\n}", "4", "an assignment to anything but a variable is not read"},
 		{"slicing a slice", "func F(p []int) int {\n\tq := p[1:]\n\treturn len(q)\n}", "4", "slicing a slice is not read yet"},
 		{"range assigning outside", "func F(p []int) int {\n\tvar x int\n\tfor _, x = range p {\n\t}\n\treturn x\n}", "5", "a range that assigns variables declared outside it is not read"},
-		{"range over a slice that sums", "func F(p []int) int {\n\ttotal := 0\n\tfor _, x := range p {\n\t\ttotal += x\n\t}\n\treturn total\n}", "6", "a loop that assigns total, which is declared outside it, is not read"},
 		{"method", "type S int\n\nfunc (s S) M() int { return 0 }\n\nfunc F(a int) int { return a }\n\nfunc G(a S) int { return a.M() }", "5", "a method of anything but a struct is not read"},
 		{"pointer", "func F(p *int) int { return 0 }", "3", "a pointer to anything but a struct is not read"},
 		{"map", "func F(p map[int]int) int { return 0 }", "3", "maps are not read"},

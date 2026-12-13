@@ -107,11 +107,11 @@ For a change, a person reads:
 4. the `import go` lines.
 
 A pure function may call a Go function of the program's own module when Whisker
-reads all of it (no writes to slices, no maps, floating point, loops other than a search, calls
+reads all of it (no writes to slices, no maps, floating point, loops other than a search or a fold, calls
 outside the module or a dot import, among other things: the list is in the
 [language specification](spec.md#go-functions-that-are-pure)). That is a
 guardrail on the Go too: a change to the Go that makes a function unreadable,
-by adding a loop that sums for example, makes the Whisker that calls it from a pure `fn`
+by adding a loop inside a loop for example, makes the Whisker that calls it from a pure `fn`
 fail to compile, and the error shows the Go file, the line and the reason. Go
 functions outside the module (a package under a `go.mod` of its own included),
 and the standard library, can only be called from an `effect fn`. `whisker

@@ -212,17 +212,23 @@ type Panic struct {
 	At      Pos
 }
 
-// For is a search loop: Body runs with Var (a name of its own, "_" when it has
-// none) at From, From+1, ... up to To, To left out, stopping at the first
-// iteration that returns or panics. To is worked out once, before the loop:
-// nothing in the body changes what it reads. The body assigns nothing that
-// lives on after an iteration, so a loop is the first index where its body
-// returns, or none.
+// For is a loop: Body runs with Var (a name of its own, "_" when it has none)
+// at From, From+1, ... up to To, To left out, stopping at the first iteration
+// that returns or panics. To is worked out once, before the loop: nothing in
+// the body changes what it reads (a bound that reads a variable the body
+// assigns is not read).
+//
+// Accs are the variables declared outside the loop that its body assigns, in
+// the order the body first assigns them. With none, nothing lives on after an
+// iteration, and the loop is a search: the first index where its body returns,
+// or none. With some, the loop is a fold: each iteration starts from what the
+// one before left in them.
 type For struct {
 	Var      string
 	VarType  Type
 	From, To Expr
 	Body     []Stmt
+	Accs     []string
 	At       Pos
 }
 

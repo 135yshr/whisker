@@ -10,11 +10,11 @@ import (
 )
 
 // searchLoop says what a loop that is read is.
-const searchLoop = "a loop is read only as a search, for i := a; i < b; i++ { ... }, for i := range n or for i, x := range xs, whose body assigns nothing declared outside it and may return"
+const searchLoop = "a loop is read only as for i := a; i < b; i++ { ... }, for i := range n or for i, x := range xs, whose body may return or assign variables declared outside it"
 
 // forStmt reads `for i := a; i < b; i++ { ... }`: i is declared by the loop
 // and assigned by nothing but its post statement, b does not read i, and the
-// body is read as a search (see For).
+// body is read as a search or a fold (see For).
 func (t *fn) forStmt(s *ast.ForStmt) *For {
 	if t.loop != nil {
 		t.reject(s.Pos(), "a loop inside a loop is not read")
@@ -51,7 +51,15 @@ func (t *fn) forStmt(s *ast.ForStmt) *For {
 	// The bounds are read before the loop's variable is named.
 	from := t.expr(init.Rhs[0])
 	to := t.expr(cond.Y)
-	return t.loopBody(s.Pos(), t.name(obj), vt, from, to, s.Body, nil)
+	loop, assigned := t.loopBody(s.Pos(), t.name(obj), vt, from, to, s.Body, nil)
+	// Go reads the bound again before each iteration, where it is read once:
+	// a body that assigns what it reads would change it.
+	for _, v := range assigned {
+		if t.reads(cond.Y, v) {
+			t.reject(s.Cond.Pos(), "a loop whose bound reads %s, which its body assigns, is not read: %s", v.Name(), searchLoop)
+		}
+	}
+	return loop
 }
 
 // rangeStmt reads `for i := range n` with n an integer, which is
@@ -88,7 +96,8 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 		name = t.name(obj)
 	}
 	at := t.pos(s.Pos())
-	return []Stmt{t.loopBody(s.Pos(), name, vt, &Lit{Int: new(big.Int), T: vt, At: at}, to, s.Body, nil)}
+	loop, _ := t.loopBody(s.Pos(), name, vt, &Lit{Int: new(big.Int), T: vt, At: at}, to, s.Body, nil)
+	return []Stmt{loop}
 }
 
 // rangeSlice reads `for i, x := range xs` over a slice. xs is evaluated once,
@@ -125,7 +134,9 @@ func (t *fn) rangeSlice(s *ast.RangeStmt) []Stmt {
 		}}
 	}
 	to := &Len{X: xv, T: intT, At: at}
-	loop := t.loopBody(s.Pos(), index, intT, &Lit{Int: new(big.Int), T: intT, At: at}, to, s.Body, head)
+	// range reads xs once, as it is read here (it is held), so a body that
+	// assigns it does not change the loop.
+	loop, _ := t.loopBody(s.Pos(), index, intT, &Lit{Int: new(big.Int), T: intT, At: at}, to, s.Body, head)
 	return []Stmt{hold, loop}
 }
 
@@ -147,14 +158,16 @@ func (t *fn) loopVar(s *ast.RangeStmt, id *ast.Ident) string {
 	return t.name(obj)
 }
 
-// loopBody reads the body of a loop as a search; head comes before it in
-// each iteration.
-func (t *fn) loopBody(pos token.Pos, name string, vt Type, from, to Expr, body *ast.BlockStmt, head []Stmt) *For {
-	t.loop = body
+// loopBody reads the body of a loop, a search or a fold (see For); head comes
+// before it in each iteration. It answers the loop and the variables declared
+// outside it that the body assigns.
+func (t *fn) loopBody(pos token.Pos, name string, vt Type, from, to Expr, body *ast.BlockStmt, head []Stmt) (*For, []*types.Var) {
+	t.loop, t.loopAt, t.accs, t.accVars = body, pos, nil, nil
 	stmts := t.appendBlock(head, body.List)
-	t.loop = nil
+	accs, vars := t.accs, t.accVars
+	t.loop, t.accs, t.accVars = nil, nil, nil
 	t.f.Loops = true
-	return &For{Var: name, VarType: vt, From: from, To: to, Body: stmts, At: t.pos(pos)}
+	return &For{Var: name, VarType: vt, From: from, To: to, Body: stmts, Accs: accs, At: t.pos(pos)}, vars
 }
 
 // isVar reports whether e is the variable v.

@@ -22,11 +22,14 @@
 //     without fallthrough, a tagless switch, :=, var and =, x op= y, x++ and
 //     x--, blocks, panic with a constant argument of a basic type (an alias of
 //     one included; a constant of a named type is refused, since printing it
-//     would run its Error or String method), and a search loop:
+//     would run its Error or String method), and a loop:
 //     for i := a; i < b; i++ { ... }, for i := range n over an integer or
 //     for i, x := range xs over a slice (xs is held once, before it),
-//     whose bound does not read i, whose body assigns nothing declared outside
-//     it, and which may return. Not a loop in a loop, nor break or continue.
+//     whose bound does not read i and whose body assigns neither i nor x. A
+//     body that assigns nothing declared outside it may return (a search); one
+//     that assigns variables declared outside it carries them from one
+//     iteration to the next (a fold, see For). Not a loop in a loop, nor break
+//     or continue.
 //   - expressions: integer and bool values, + - * / % & | ^ &^ << >>, unary - ^
 //     !, comparisons, && and || (short-circuit), conversions between integer
 //     types, and constants and iota, which are folded to the value go/types

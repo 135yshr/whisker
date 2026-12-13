@@ -473,10 +473,11 @@ func (t *translator) goBlock(fr *goFrame, stmts []goreader.Stmt, env map[string]
 				return goFlow{done: "true", results: results}, nil
 			}
 		case *goreader.For:
-			ldone, lres, err := t.goFor(fr, s, cur)
+			ldone, lres, lenv, err := t.goFor(fr, s, cur)
 			if err != nil {
 				return goFlow{}, err
 			}
+			cur = lenv
 			results = mergeResults(done, results, lres)
 			done = or(done, ldone)
 			if !isAtom(done) {
