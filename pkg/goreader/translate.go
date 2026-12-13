@@ -256,7 +256,7 @@ func (t *fn) stmt(s ast.Stmt) []Stmt {
 	case *ast.ForStmt:
 		return []Stmt{t.forStmt(s)}
 	case *ast.RangeStmt:
-		return []Stmt{t.rangeStmt(s)}
+		return t.rangeStmt(s)
 	case *ast.GoStmt:
 		t.reject(s.Pos(), "a go statement is not read")
 	case *ast.DeferStmt:
@@ -464,6 +464,9 @@ func zeroOf(ty Type, at Pos) Expr {
 			fields[i] = zeroOf(f.Type, at)
 		}
 		return &Composite{Fields: fields, T: ty, At: at}
+	case SliceKind:
+		// nil, which is read as the empty slice: nothing is written to it.
+		return &Composite{T: ty, At: at}
 	}
 	return &Lit{Int: new(big.Int), T: ty, At: at}
 }

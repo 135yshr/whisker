@@ -1,6 +1,7 @@
 package goreader
 
 import (
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
@@ -9,7 +10,7 @@ import (
 )
 
 // searchLoop says what a loop that is read is.
-const searchLoop = "a loop is read only as a search, for i := a; i < b; i++ { ... } or for i := range n, whose body assigns nothing declared outside it and may return"
+const searchLoop = "a loop is read only as a search, for i := a; i < b; i++ { ... }, for i := range n or for i, x := range xs, whose body assigns nothing declared outside it and may return"
 
 // forStmt reads `for i := a; i < b; i++ { ... }`: i is declared by the loop
 // and assigned by nothing but its post statement, b does not read i, and the
@@ -50,13 +51,15 @@ func (t *fn) forStmt(s *ast.ForStmt) *For {
 	// The bounds are read before the loop's variable is named.
 	from := t.expr(init.Rhs[0])
 	to := t.expr(cond.Y)
-	return t.loopBody(s.Pos(), t.name(obj), vt, from, to, s.Body)
+	return t.loopBody(s.Pos(), t.name(obj), vt, from, to, s.Body, nil)
 }
 
 // rangeStmt reads `for i := range n` with n an integer, which is
-// `for i := 0; i < n; i++`. A range over anything else is not read: over a
-// string it yields runes, which are not read.
-func (t *fn) rangeStmt(s *ast.RangeStmt) *For {
+// `for i := 0; i < n; i++`, and `for i, x := range xs` with xs a slice, which
+// is xs held once, then `for i := 0; i < len(xs); i++ { x := xs[i]; ... }`. A
+// range over anything else is not read: over a string it yields runes, which
+// are not read.
+func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 	if t.loop != nil {
 		t.reject(s.Pos(), "a loop inside a loop is not read")
 	}
@@ -64,8 +67,11 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) *For {
 	if b, ok := xt.Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 {
 		t.reject(s.Pos(), "a range over a string is not read: it yields runes; write for i := 0; i < len(s); i++ to read its bytes")
 	}
+	if _, ok := xt.Underlying().(*types.Slice); ok {
+		return t.rangeSlice(s)
+	}
 	if b, ok := xt.Underlying().(*types.Basic); !ok || b.Info()&types.IsInteger == 0 {
-		t.reject(s.Pos(), "a range over anything but an integer is not read: %s", searchLoop)
+		t.reject(s.Pos(), "a range over anything but an integer or a slice is not read: %s", searchLoop)
 	}
 	if s.Value != nil || (s.Key != nil && s.Tok != token.DEFINE) {
 		t.reject(s.Pos(), "this loop is not read: %s", searchLoop)
@@ -82,13 +88,70 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) *For {
 		name = t.name(obj)
 	}
 	at := t.pos(s.Pos())
-	return t.loopBody(s.Pos(), name, vt, &Lit{Int: new(big.Int), T: vt, At: at}, to, s.Body)
+	return []Stmt{t.loopBody(s.Pos(), name, vt, &Lit{Int: new(big.Int), T: vt, At: at}, to, s.Body, nil)}
 }
 
-// loopBody reads the body of a loop as a search.
-func (t *fn) loopBody(pos token.Pos, name string, vt Type, from, to Expr, body *ast.BlockStmt) *For {
+// rangeSlice reads `for i, x := range xs` over a slice. xs is evaluated once,
+// before the loop, into a variable of its own; the loop runs i from 0 up to
+// its length, and x is its element at i.
+func (t *fn) rangeSlice(s *ast.RangeStmt) []Stmt {
+	if s.Tok != token.DEFINE && (!blank(s.Key) || !blank(s.Value)) {
+		t.reject(s.Pos(), "a range that assigns variables declared outside it is not read: %s", searchLoop)
+	}
+	at := t.pos(s.Pos())
+	xs := t.expr(s.X)
+	t.temps++
+	// range is a keyword, so no variable has a name that starts so.
+	held := fmt.Sprintf("range#%d", t.temps)
+	hold := &Assign{Targets: []string{held}, Values: []Expr{xs}, At: at}
+	xv := &Var{Name: held, T: xs.Type(), At: at}
+	intT := t.convert(s.Pos(), types.Typ[types.Int])
+	index := held + ".i"
+	if !blank(s.Key) {
+		index = t.loopVar(s, s.Key.(*ast.Ident))
+	}
+	var head []Stmt
+	if !blank(s.Value) {
+		id := s.Value.(*ast.Ident)
+		obj, _ := t.p.info.Defs[id].(*types.Var)
+		if obj == nil {
+			t.reject(s.Pos(), "this loop is not read: %s", searchLoop)
+		}
+		et := t.convert(id.Pos(), obj.Type())
+		head = []Stmt{&Assign{
+			Targets: []string{t.name(obj)},
+			Values:  []Expr{&Index{X: xv, I: &Var{Name: index, T: intT, At: at}, T: et, At: at}},
+			At:      at,
+		}}
+	}
+	to := &Len{X: xv, T: intT, At: at}
+	loop := t.loopBody(s.Pos(), index, intT, &Lit{Int: new(big.Int), T: intT, At: at}, to, s.Body, head)
+	return []Stmt{hold, loop}
+}
+
+// blank reports whether e is left out or is _.
+func blank(e ast.Expr) bool {
+	if e == nil {
+		return true
+	}
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == "_"
+}
+
+// loopVar names the variable a range declares.
+func (t *fn) loopVar(s *ast.RangeStmt, id *ast.Ident) string {
+	obj, _ := t.p.info.Defs[id].(*types.Var)
+	if obj == nil {
+		t.reject(s.Pos(), "this loop is not read: %s", searchLoop)
+	}
+	return t.name(obj)
+}
+
+// loopBody reads the body of a loop as a search; head comes before it in
+// each iteration.
+func (t *fn) loopBody(pos token.Pos, name string, vt Type, from, to Expr, body *ast.BlockStmt, head []Stmt) *For {
 	t.loop = body
-	stmts := t.block(body.List)
+	stmts := t.appendBlock(head, body.List)
 	t.loop = nil
 	t.f.Loops = true
 	return &For{Var: name, VarType: vt, From: from, To: to, Body: stmts, At: t.pos(pos)}

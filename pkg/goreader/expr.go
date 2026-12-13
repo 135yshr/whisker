@@ -227,6 +227,9 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 // composite reads a struct written out, as ty: each field has what is written
 // for it or its zero value.
 func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
+	if ty.Kind == SliceKind {
+		return t.sliceLit(e, ty)
+	}
 	if ty.Kind != Struct {
 		t.reject(e.Pos(), "a composite literal of anything but a struct is not read")
 	}
@@ -266,12 +269,42 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 	return &Composite{Fields: fields, T: ty, At: at}
 }
 
-// index reads s[i] of a string: the byte at i.
+// sliceLit reads a slice written out, []T{a, b, c}: its elements in order. An
+// element written with its index is refused.
+func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
+	at := t.pos(e.Pos())
+	elems := make([]Expr, len(e.Elts))
+	for i, el := range e.Elts {
+		if _, isKV := el.(*ast.KeyValueExpr); isKV {
+			t.reject(el.Pos(), "an element of a slice written with its index is not read")
+		}
+		if _, nested := el.(*ast.CompositeLit); nested {
+			// []S{{...}} leaves the element's type out, which typeOf finds.
+			elems[i] = t.composite(el.(*ast.CompositeLit), *ty.Elem)
+			continue
+		}
+		elems[i] = t.valueFor(el, *ty.Elem)
+	}
+	return &Composite{Fields: elems, T: ty, At: at}
+}
+
+// isSlice reports whether go/types says e is a slice.
+func (t *fn) isSlice(e ast.Expr) bool {
+	tv, ok := t.p.info.Types[e]
+	if !ok || tv.Type == nil {
+		return false
+	}
+	_, ok = tv.Type.Underlying().(*types.Slice)
+	return ok
+}
+
+// index reads s[i] of a string, the byte at i, or xs[i] of a slice, the
+// element at i.
 func (t *fn) index(e *ast.IndexExpr) Expr {
 	if tv, ok := t.p.info.Types[e.X]; !ok || tv.Type == nil {
 		t.reject(e.Pos(), "indexing is not read")
-	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); !isBasic || b.Info()&types.IsString == 0 {
-		t.reject(e.Pos(), "indexing anything but a string is not read")
+	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); (!isBasic || b.Info()&types.IsString == 0) && !t.isSlice(e.X) {
+		t.reject(e.Pos(), "indexing anything but a string or a slice is not read")
 	}
 	x := t.expr(e.X)
 	i := t.expr(e.Index)
@@ -282,6 +315,8 @@ func (t *fn) index(e *ast.IndexExpr) Expr {
 func (t *fn) slice(e *ast.SliceExpr) Expr {
 	if tv, ok := t.p.info.Types[e.X]; !ok || tv.Type == nil {
 		t.reject(e.Pos(), "slices are not read")
+	} else if t.isSlice(e.X) {
+		t.reject(e.Pos(), "slicing a slice is not read yet")
 	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); !isBasic || b.Info()&types.IsString == 0 {
 		t.reject(e.Pos(), "slicing anything but a string is not read")
 	}
@@ -344,10 +379,10 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 			t.reject(e.Pos(), "recover is not read")
 		}
 		if obj.Name() == "len" && len(e.Args) == 1 {
-			if b, ok := t.p.info.TypeOf(e.Args[0]).Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 {
+			if b, ok := t.p.info.TypeOf(e.Args[0]).Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 || t.isSlice(e.Args[0]) {
 				return &Len{X: t.expr(e.Args[0]), T: t.typeOf(e), At: at}
 			}
-			t.reject(e.Pos(), "len of anything but a string is not read")
+			t.reject(e.Pos(), "len of anything but a string or a slice is not read")
 		}
 		t.reject(e.Pos(), "the builtin %s is not read", obj.Name())
 	case *types.Func:

@@ -2615,14 +2615,19 @@ func (t *translator) lengthOf(a val) val {
 }
 
 // nthFun is the recursive function that reads the i-th element of a list of
-// the sort, defined once for each sort of list.
+// the sort, defined once for each sort of list. It stops at the end of the
+// list, so that it is defined in finitely many steps at any index: past the
+// end, or at a negative index, it is the head of the empty list, a value of
+// the solver's choosing, which no run reads, as an index there is a defect
+// (or a panic in Go). Walking down the index alone, it would not stop on an
+// index past the end, and a model that names one could not be checked.
 func (t *translator) nthFun(s sort) string {
 	name := "nth_" + s.smt()
 	if !t.declared[name] {
 		t.declared[name] = true
 		t.funs = append(t.funs, fmt.Sprintf(
-			"(define-fun-rec %s ((l %s) (i (_ BitVec 64))) %s (ite (= i (_ bv0 64)) %s (%s %s (bvsub i (_ bv1 64)))))",
-			name, s.smt(), s.elem.smt(), hd(s, "l"), name, tl(s, "l")))
+			"(define-fun-rec %s ((l %s) (i (_ BitVec 64))) %s (ite (or %s (= i (_ bv0 64))) %s (%s %s (bvsub i (_ bv1 64)))))",
+			name, s.smt(), s.elem.smt(), isNil(s, "l"), hd(s, "l"), name, tl(s, "l")))
 	}
 	return name
 }

@@ -14,8 +14,9 @@ import (
 // The comparison program and the model write a value the same way, a token
 // with no space in it: a number, true or false, a string quoted as Go quotes
 // it in ASCII with a space written \x20, a struct as {its fields, by commas},
-// and an error as nil or error(its message). A struct handed to the program
-// is an *rt.List of its fields.
+// a slice as [its elements, by commas], and an error as nil or error(its
+// message). A struct handed to the program is an *rt.List of its fields, and
+// a slice an *rt.List of its elements.
 
 // quoteToken quotes s as a token.
 func quoteToken(s string) string {
@@ -37,6 +38,14 @@ func goToken(v rt.Value, ty goreader.Type) string {
 			}
 			return "{" + strings.Join(parts, ",") + "}"
 		}
+	case goreader.SliceKind:
+		if l, ok := v.(*rt.List); ok {
+			parts := make([]string, len(l.Items))
+			for i, it := range l.Items {
+				parts[i] = goToken(it, *ty.Elem)
+			}
+			return "[" + strings.Join(parts, ",") + "]"
+		}
 	}
 	return goValue(v)
 }
@@ -50,8 +59,55 @@ func genFor(ty goreader.Type) rttesting.Gen {
 		return goStringGen()
 	case goreader.Struct:
 		return goStructGen(ty)
+	case goreader.SliceKind:
+		return goSliceGen(ty)
 	}
 	return rttesting.WidthGen(ty.Bits, ty.Signed)
+}
+
+// goSliceLen is the longest slice goSliceGen draws.
+const goSliceLen = 8
+
+// goSliceGen generates slices of ty: up to goSliceLen elements, the empty one
+// first, then one element, then any length.
+func goSliceGen(ty goreader.Type) rttesting.Gen {
+	el := genFor(*ty.Elem)
+	return rttesting.Gen{
+		Name: ty.Go,
+		Generate: func(r *rand.Rand, i int) rt.Value {
+			n := r.IntN(goSliceLen + 1)
+			switch i {
+			case 0:
+				n = 0
+			case 1:
+				n = 1
+			}
+			items := make([]rt.Value, n)
+			for j := range items {
+				items[j] = el.Generate(r, i+j)
+			}
+			return rt.NewList(items...)
+		},
+		Shrink: func(v rt.Value) []rt.Value {
+			l, ok := v.(*rt.List)
+			if !ok || len(l.Items) == 0 {
+				return nil
+			}
+			out := []rt.Value{rt.NewList(), rt.NewList(l.Items[:len(l.Items)/2]...)}
+			for j := range l.Items {
+				items := append(append([]rt.Value(nil), l.Items[:j]...), l.Items[j+1:]...)
+				out = append(out, rt.NewList(items...))
+			}
+			for j := range l.Items {
+				for _, sh := range el.Shrink(l.Items[j]) {
+					items := append([]rt.Value(nil), l.Items...)
+					items[j] = sh
+					out = append(out, rt.NewList(items...))
+				}
+			}
+			return out
+		},
+	}
 }
 
 // goStringLen is the longest string goStringGen draws.
@@ -152,18 +208,27 @@ func smtGoValue(v rt.Value, ty goreader.Type, s sort) string {
 			}
 			return s.data.variants[0].build(parts)
 		}
+	case goreader.SliceKind:
+		if l, ok := v.(*rt.List); ok && s.isList() {
+			term := nilOf(s)
+			for i := len(l.Items) - 1; i >= 0; i-- {
+				term = fmt.Sprintf("(cons_%s %s %s)", s.smt(), smtGoValue(l.Items[i], *ty.Elem, *s.elem), term)
+			}
+			return term
+		}
 	}
 	return smtValue(v, s)
 }
 
-// longestString is the length of the longest string in an input value: the
-// value itself, or a field of a struct, however deep.
+// longestString is the length of the longest string or slice in an input
+// value: the value itself, a field of a struct or an element of a slice,
+// however deep. A loop over either runs no further.
 func longestString(v rt.Value) int {
 	switch v := v.(type) {
 	case *rt.String:
 		return len(v.Val)
 	case *rt.List:
-		n := 0
+		n := len(v.Items)
 		for _, it := range v.Items {
 			n = max(n, longestString(it))
 		}
@@ -228,6 +293,21 @@ func modelToken(v sexp, ty goreader.Type, s sort, named []*goreader.Sentinel) st
 			parts[i] = modelToken(args[i], ty.Fields[i].Type, f.sort, named)
 		}
 		return "{" + strings.Join(parts, ",") + "}"
+	case goreader.SliceKind:
+		if !s.isList() {
+			break
+		}
+		var parts []string
+		for {
+			if v.isAtom() && v.atom == nilOf(s) {
+				return "[" + strings.Join(parts, ",") + "]"
+			}
+			if v.isAtom() || len(v.list) != 3 || !v.list[0].isAtom() || v.list[0].atom != "cons_"+s.smt() {
+				return "(a slice the solver did not write out)"
+			}
+			parts = append(parts, modelToken(v.list[1], *ty.Elem, *s.elem, named))
+			v = unwrapAs(expandLets(v.list[2]))
+		}
 	}
 	return number(v.atom, Param{Bits: s.bits, Signed: s.signed}).String()
 }

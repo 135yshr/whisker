@@ -47,13 +47,30 @@ func (t *translator) goSort(ty goreader.Type) sort {
 		return stringSort
 	case goreader.Error:
 		return errorSort
-	case goreader.Struct:
+	case goreader.Struct, goreader.SliceKind:
 		if t.sorts == nil {
 			t.sorts = newSortReader(nil)
 		}
-		s := t.sorts.goData(ty)
+		s := t.sorts.goField(ty)
 		t.need(s)
 		return s
+	}
+	return sort{bits: ty.Bits, signed: ty.Signed}
+}
+
+// goField is the sort of a Go value of type ty held in a struct or a slice:
+// what goSort says, without declaring it.
+func (r *sortReader) goField(ty goreader.Type) sort {
+	switch ty.Kind {
+	case goreader.Bool:
+		return boolSort
+	case goreader.String:
+		return stringSort
+	case goreader.Struct:
+		return r.goData(ty)
+	case goreader.SliceKind:
+		el := r.goField(*ty.Elem)
+		return sort{elem: &el}
 	}
 	return sort{bits: ty.Bits, signed: ty.Signed}
 }
@@ -70,16 +87,7 @@ func (r *sortReader) goData(ty goreader.Type) sort {
 	d := &dataSort{name: name, same: same, base: name, show: show, isStruct: true}
 	v := variantSort{name: show, show: show, ctor: name}
 	for _, f := range ty.Fields {
-		fs := sort{bits: f.Type.Bits, signed: f.Type.Signed}
-		switch f.Type.Kind {
-		case goreader.Bool:
-			fs = boolSort
-		case goreader.String:
-			fs = stringSort
-		case goreader.Struct:
-			fs = r.goData(f.Type)
-		}
-		v.fields = append(v.fields, fieldSort{name: f.Name, sel: name + "." + f.Name, sort: fs})
+		v.fields = append(v.fields, fieldSort{name: f.Name, sel: name + "." + f.Name, sort: r.goField(f.Type)})
 	}
 	d.variants = []variantSort{v}
 	r.built[same] = sort{data: d}
@@ -133,6 +141,8 @@ func (t *translator) goZero(ty goreader.Type) val {
 			fields[i] = t.goZero(f.Type).term
 		}
 		return val{term: s.data.variants[0].build(fields), sort: s}
+	case goreader.SliceKind:
+		return val{term: nilOf(s), sort: s}
 	}
 	return val{term: bvLit(0, s), sort: s}
 }

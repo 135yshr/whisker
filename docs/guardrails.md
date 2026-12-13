@@ -107,7 +107,7 @@ For a change, a person reads:
 4. the `import go` lines.
 
 A pure function may call a Go function of the program's own module when Whisker
-reads all of it (no slices, maps, floating point, loops other than a search, calls
+reads all of it (no writes to slices, no maps, floating point, loops other than a search, calls
 outside the module or a dot import, among other things: the list is in the
 [language specification](spec.md#go-functions-that-are-pure)). That is a
 guardrail on the Go too: a change to the Go that makes a function unreadable,
