@@ -26,3 +26,19 @@ func TestWhiskerRecursionAssumesItsContractOnlyWhereTheMeasureFalls(t *testing.T
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
+
+// A fn that calls itself on the rest of one list and, elsewhere, on the rest
+// of another, passing the first back whole, need not stop: swap([1], [])
+// calls swap([], [1]), which calls swap([1], []). It is not proved.
+func TestListRecursionHasOneListAsItsMeasure(t *testing.T) {
+	needZ3(t)
+	path := filepath.Join(t.TempDir(), "swap.wsk")
+	src := "fn swap(xs List[Int], ys List[Int]) Int\n  requires len(xs) + len(ys) > 0\n  ensures false\n{\n  match xs {\n    [a, ..r] => swap(r, xs)\n    [] => match ys {\n      [b, ..s] => swap(ys, s)\n      [] => 0\n    }\n  }\n}\n\nprint(1)\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, errs, _ := verifyIn(t, path)
+	if strings.Contains(out, "proved: ") || !strings.Contains(out, "on the rest of xs and on the rest of ys, and a proof by induction has one measure") {
+		t.Fatalf("stdout:\n%s\nstderr:\n%s", out, errs)
+	}
+}

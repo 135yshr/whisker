@@ -666,11 +666,13 @@ type translator struct {
 	params []val
 	// measure is the integer parameter the function's self-calls decrease, once
 	// the first one chose it (-1 before); listRec is set once a self-call on the
-	// rest of a list was accepted. A function recurses on one kind of measure
-	// only: two measures that each decrease on their own calls do not make the
-	// pair terminate.
+	// rest of a list was accepted, and listAt is one more than the position of
+	// that list, which every such call has to make shorter. A function recurses
+	// on one measure only: two measures that each decrease on their own calls
+	// do not make the pair terminate (f(r, xs) and f(ys, s) take turns).
 	measure int
 	listRec bool
+	listAt  int
 
 	// group holds the names of the functions proved together with fn, fn
 	// included, when it is one of a group of mutually recursive functions; a
@@ -2275,9 +2277,15 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 			t.groupCalls = append(t.groupCalls, callee.Name)
 		}
 	} else if self {
-		if shorter(callee, args) {
+		if at := shorter(callee, args); at >= 0 {
 			if t.measure >= 0 {
 				return val{}, unsup("it calls itself (recursion) on a list and on an integer, and a proof by induction has one measure")
+			}
+			if t.listAt == 0 {
+				t.listAt = at + 1
+			}
+			if args[t.listAt-1].suffixOf != callee.Params[t.listAt-1].Name {
+				return val{}, unsup("it calls itself (recursion) on the rest of %s and on the rest of %s, and a proof by induction has one measure", callee.Params[t.listAt-1].Name, callee.Params[at].Name)
 			}
 			t.listRec = true
 		} else {
@@ -3007,15 +3015,16 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 	return result, nil
 }
 
-// shorter reports whether a call of fn with args is on a shorter list: some
-// argument is a strict suffix of the parameter it is passed for.
-func shorter(fn *ast.FuncStmt, args []val) bool {
+// shorter answers the first position at which a call of fn with args is on a
+// shorter list, an argument that is a strict suffix of the parameter it is
+// passed for, or -1.
+func shorter(fn *ast.FuncStmt, args []val) int {
 	for i, p := range fn.Params {
 		if args[i].suffixOf == p.Name {
-			return true
+			return i
 		}
 	}
-	return false
+	return -1
 }
 
 // fits reports whether an integer literal bound, written in a pattern, is a

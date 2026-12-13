@@ -1823,7 +1823,11 @@ as the checker made sure, and needs no `_` arm. A function may call itself on
 the rest a list pattern took at least one element off one of its parameters
 (`[x, ..rest] => larger(x, max0(rest))`), passed in that parameter's place: the
 call is replaced by the function's own contract, as a call of another function
-is, which is a proof by induction on the length of the list.
+is, which is a proof by induction on the length of the list. That list is the
+same parameter at every such call, the one the first took apart: a function
+that calls itself on the rest of one list and, at another call, on the rest of
+another (`swap(r, xs)` and `swap(ys, s)`, which take turns for ever) is not
+supported.
 
 A function may also call itself on a smaller integer. A `requires` clause (or a
 conjunct of one, joined by `&&`) of the form `n >= c`, `n > c`, `c <= n` or
