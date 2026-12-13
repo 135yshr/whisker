@@ -162,7 +162,66 @@ func (g GoType) Equals(t Type) bool {
 		}
 		return g.Pkg == o.Pkg && g.Name == o.Name
 	}
+	if stringForGoError(g, t) {
+		return false
+	}
 	return g.Repr != nil && Peel(g.Repr).Equals(t)
+}
+
+// Join is the type that values of a and of b both fit, or nil: the one that
+// the other goes into, and for tuples and lists, the join of each part. A
+// String and a named Go string type that is an error join as a String, so
+// that a list of both does not say its String is an error.
+func Join(a, b Type) Type {
+	switch {
+	case a == nil || IsAny(a):
+		return a
+	case b == nil || IsAny(b):
+		return b
+	case a.Equals(b):
+		return a
+	case b.Equals(a):
+		return b
+	}
+	switch x := Peel(a).(type) {
+	case TupleType:
+		y, ok := Peel(b).(TupleType)
+		if !ok || len(x.Elems) != len(y.Elems) {
+			return nil
+		}
+		elems := make([]Type, len(x.Elems))
+		for i := range x.Elems {
+			if elems[i] = Join(x.Elems[i], y.Elems[i]); elems[i] == nil {
+				return nil
+			}
+		}
+		return TupleType{Elems: elems}
+	case ListType:
+		y, ok := Peel(b).(ListType)
+		if !ok {
+			return nil
+		}
+		if el := Join(x.Elem, y.Elem); el != nil {
+			return ListType{Elem: el}
+		}
+	}
+	return nil
+}
+
+// stringForGoError reports whether t is a String, not a value of a Go type,
+// put where dst, a named Go string type that is an error, is wanted. The two
+// agree one way only: such a value is read as a String and goes where one is
+// wanted, but a String has no Go value behind it, so it is no error and Go
+// could not be handed it as one.
+func stringForGoError(dst, t Type) bool {
+	if !IsGoError(dst) {
+		return false
+	}
+	if _, held := Unwrap(t).(GoType); held {
+		return false
+	}
+	_, isString := Peel(t).(StringType)
+	return isString
 }
 
 // Peel is Unwrap, and also reads a GoType that has a Repr as the type it is
