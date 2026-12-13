@@ -65,6 +65,47 @@ type GoErrorer interface {
 	IsError() bool
 }
 
+// MakesGoError reports whether a value of type src, put where a dst is
+// wanted, would be a String that dst reads as a named Go string type that is
+// an error, there or in the elements of a list, tuple or dict, or in what a
+// function returns. A String and such a type agree, but only a value held
+// from Go is the error: a String in its place has no Go value behind it, and
+// Go could not be handed it where it wants an error.
+func MakesGoError(dst, src Type) bool {
+	dst, src = Unwrap(dst), Unwrap(src)
+	if src == nil || dst == nil {
+		return false
+	}
+	if IsGoError(dst) {
+		_, held := src.(GoType)
+		_, isString := Peel(src).(StringType)
+		return isString && !held
+	}
+	switch d := Peel(dst).(type) {
+	case ListType:
+		if s, ok := Peel(src).(ListType); ok {
+			return MakesGoError(d.Elem, s.Elem)
+		}
+	case MapType:
+		if s, ok := Peel(src).(MapType); ok {
+			return MakesGoError(d.Val, s.Val)
+		}
+	case TupleType:
+		if s, ok := Peel(src).(TupleType); ok && len(s.Elems) == len(d.Elems) {
+			for i := range d.Elems {
+				if MakesGoError(d.Elems[i], s.Elems[i]) {
+					return true
+				}
+			}
+		}
+	case FuncType:
+		if s, ok := Peel(src).(FuncType); ok {
+			return MakesGoError(d.Return, s.Return)
+		}
+	}
+	return false
+}
+
 // IsGoError reports whether t is a Go type whose values are Go errors.
 func IsGoError(t Type) bool {
 	g, ok := Unwrap(t).(GoType)

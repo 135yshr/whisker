@@ -87,11 +87,11 @@ func collectFields(t gotypes.Type, seen map[string]bool, visited map[*gotypes.Na
 	}
 }
 
-// IsError implements types.GoErrorer: a value or a pointer to one of the type
-// is what a program holds, so either may be the error.
+// IsError implements types.GoErrorer. Only the value counts: a type whose
+// Error has a pointer receiver is held, and handed to Go, as a value, which
+// is no error.
 func (m goMembers) IsError() bool {
-	e := gotypes.Universe.Lookup("error").Type()
-	return gotypes.AssignableTo(m.named, e) || gotypes.AssignableTo(gotypes.NewPointer(m.named), e)
+	return gotypes.AssignableTo(m.named, gotypes.Universe.Lookup("error").Type())
 }
 
 // AssignableTo implements types.GoAssigner by Go's own rule. A value or a

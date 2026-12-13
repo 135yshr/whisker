@@ -74,3 +74,32 @@ func TestAStructEmbeddingAnAliasFromEitherPackageHasOneKey(t *testing.T) {
 		t.Errorf("struct{ A base.S } shares the key %q with struct{ a.A }", w.Key)
 	}
 }
+
+func TestAStructOfUnexportedFieldsHasAKeyForItsPackage(t *testing.T) {
+	r := newReader(t, map[string]string{
+		"base/base.go": "package base\n\ntype S struct{ X int }\n",
+		"a/a.go":       "package a\n\nimport \"" + module + "/base\"\n\ntype hidden = base.S\n\ntype T = struct{ hidden }\n\ntype U = struct{ n int }\n",
+		"b/b.go":       "package b\n\nimport \"" + module + "/base\"\n\ntype hidden = base.S\n\ntype T = struct{ hidden }\n\ntype U = struct{ n int }\n",
+		"lib/lib.go": "package lib\n\nimport (\n\t\"" + module + "/a\"\n\t\"" + module + "/b\"\n)\n\n" +
+			"func F(x a.T, y b.T, u a.U, v b.U) int { return x.X + y.X }\n",
+	})
+	f := mustRead(t, r, "F")
+	if x, y := f.Params[0].Type, f.Params[1].Type; x.Key == y.Key {
+		t.Errorf("a.T and b.T share the key %q", x.Key)
+	}
+	if u, v := f.Params[2].Type, f.Params[3].Type; u.Key == v.Key {
+		t.Errorf("a.U and b.U share the key %q", u.Key)
+	}
+}
+
+func TestATagCannotSpellAnEmbeddedField(t *testing.T) {
+	r := newReader(t, map[string]string{
+		"base/base.go": "package base\n\ntype S struct{ X int }\n",
+		"lib/lib.go": "package lib\n\nimport \"" + module + "/base\"\n\n" +
+			"func F(x struct{ base.S }, y struct{ S base.S \"\\x00embedded\\x00\" }) int { return x.X + y.S.X }\n",
+	})
+	f := mustRead(t, r, "F")
+	if x, y := f.Params[0].Type, f.Params[1].Type; x.Key == y.Key {
+		t.Errorf("an embedded field and a tagged one share the key %q", x.Key)
+	}
+}
