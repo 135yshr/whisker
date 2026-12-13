@@ -1,3 +1,8 @@
+# [v0.99.0](https://github.com/135yshr/whisker/compare/v0.98.0...v0.99.0) (2026-12-13)
+
+## ✨ New Features
+- [`b6722e4`](https://github.com/135yshr/whisker/commit/b6722e4)  feat: verify reads Go loops that carry variables, as folds (#165) (Issues: [`#165`](https://github.com/135yshr/whisker/issues/165) [`#118`](https://github.com/135yshr/whisker/issues/118))
+
 # [v0.98.0](https://github.com/135yshr/whisker/compare/v0.97.2...v0.98.0) (2026-12-13)
 
 ## ✨ New Features
