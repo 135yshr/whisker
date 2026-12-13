@@ -7,8 +7,8 @@ func convertType(t types.Type, word int) (typ Type, why string) {
 	return typeReader{word: word, open: map[*types.Named]bool{}}.of(t)
 }
 
-// typeReader reads types. open holds the named structs being read, so that a
-// struct that holds itself (through a pointer) is refused rather than read for
+// typeReader reads types. open holds the named structs and slices being read,
+// so that one that holds itself is refused rather than read for
 // ever.
 type typeReader struct {
 	word int
@@ -41,7 +41,7 @@ func (r typeReader) of(t types.Type) (typ Type, why string) {
 		el.Pointer, el.Go = true, spell
 		return el, ""
 	case *types.Slice:
-		return Type{}, "slices are not read"
+		return r.slice(t, u, spell)
 	case *types.Array:
 		return Type{}, "arrays are not read"
 	case *types.Map:
@@ -117,6 +117,93 @@ func (r typeReader) basic(u *types.Basic, spell string) (ty Type, why string) {
 	return Type{}, spell + " is not read"
 }
 
+// slice reads a slice: its elements are of a type that is read, and hold no
+// pointer, which may be nil, nor an error. A slice of bytes is refused: at the
+// boundary it is a String, not a list. So is a slice that holds itself, and
+// one of a type with methods (see keepsSlice).
+func (r typeReader) slice(t types.Type, u *types.Slice, spell string) (ty Type, why string) {
+	if b, ok := u.Elem().Underlying().(*types.Basic); ok && b.Kind() == types.Uint8 {
+		return Type{}, "a slice of bytes is not read"
+	}
+	t = types.Unalias(t)
+	if n, ok := t.(*types.Named); ok {
+		if r.open[n] {
+			return Type{}, "a slice that holds itself is not read"
+		}
+		r.open[n] = true
+		defer delete(r.open, n)
+		if n.TypeArgs().Len() > 0 {
+			return Type{}, "generics are not read"
+		}
+	}
+	el, why := r.of(u.Elem())
+	if why != "" {
+		return Type{}, why
+	}
+	switch {
+	case el.Kind == Error:
+		return Type{}, "a slice of errors is not read"
+	case holdsPointer(el):
+		return Type{}, "a slice of pointers, or of structs that hold one, is not read: an element may be nil"
+	case holdsString(el):
+		// z3 answers unknown when a loop reads one: see #159.
+		return Type{}, "a slice of strings, or of structs that hold one, is not read yet"
+	case hasMethods(t):
+		return Type{}, keepsSlice(spell)
+	}
+	return Type{Kind: SliceKind, Go: spell, Elem: &el}, ""
+}
+
+// hasMethods reports whether a value of t, or a pointer to one, has methods.
+// The bridge keeps the Go value a Whisker one was read out of when its type
+// has methods, and hands that value back to Go, not one built from the
+// Whisker value.
+func hasMethods(t types.Type) bool {
+	return types.NewMethodSet(types.NewPointer(t)).Len() > 0
+}
+
+// keepsSlice is the reason a slice inside a type with methods is not read: the
+// Go value the bridge keeps shares the slice's elements with Go, which may
+// change them after Whisker read its copy, and verify reads a list as the
+// copy.
+func keepsSlice(spell string) string {
+	return spell + " has methods and holds a slice, which is not read: Go may change the elements Whisker read"
+}
+
+// holdsString reports whether a value of ty is a string or holds one: a
+// struct with a field that does, or a slice of one.
+func holdsString(ty Type) bool {
+	switch ty.Kind {
+	case String:
+		return true
+	case SliceKind:
+		return holdsString(*ty.Elem)
+	case Struct:
+		for _, f := range ty.Fields {
+			if holdsString(f.Type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// holdsSlice reports whether a value of ty is a slice or a struct that holds
+// one.
+func holdsSlice(ty Type) bool {
+	switch ty.Kind {
+	case SliceKind:
+		return true
+	case Struct:
+		for _, f := range ty.Fields {
+			if holdsSlice(f.Type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // structType reads a struct: each field is of a type that is read, and a
 // struct of no fields, or one that holds itself, is not read.
 func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (ty Type, why string) {
@@ -147,6 +234,9 @@ func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (ty 
 		}
 		out.Fields = append(out.Fields, Field{Name: f.Name(), Type: ft})
 	}
+	if hasMethods(t) && holdsSlice(out) {
+		return Type{}, keepsSlice(spell)
+	}
 	return out, ""
 }
 
@@ -176,6 +266,8 @@ func unaliased(t types.Type) types.Type {
 		return types.Typ[u.Kind()]
 	case *types.Pointer:
 		return types.NewPointer(unaliased(u.Elem()))
+	case *types.Slice:
+		return types.NewSlice(unaliased(u.Elem()))
 	case *types.Struct:
 		fields := make([]*types.Var, u.NumFields())
 		tags := make([]string, u.NumFields())

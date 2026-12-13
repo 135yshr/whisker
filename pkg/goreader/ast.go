@@ -44,6 +44,10 @@ const (
 	// Error is error: nil, or one of the module's sentinel errors (see
 	// Sentinel).
 	Error
+	// SliceKind is a slice, of the type Elem. It is only read: nothing in what is
+	// read writes to one, so a nil slice is the empty one, and two slices that
+	// share an array cannot be told apart from two that do not.
+	SliceKind
 )
 
 // Type is a type that is read. Named types are what they are made of: the
@@ -64,6 +68,8 @@ type Type struct {
 	// Key names a Struct apart from every other: its type with full import
 	// paths, the same for a pointer to it.
 	Key string
+	// Elem is the type of the elements of a SliceKind.
+	Elem *Type
 }
 
 // Field is a field of a struct.
@@ -291,14 +297,16 @@ type Call struct {
 	At      Pos
 }
 
-// Len is len(X) of a string: its length in bytes, an int.
+// Len is len(X) of a string, its length in bytes, or of a slice, its number of
+// elements: an int.
 type Len struct {
 	X  Expr
 	T  Type
 	At Pos
 }
 
-// Index is X[I] of a string: the byte at I. I has to be in range.
+// Index is X[I] of a string, the byte at I, or of a slice, the element at I.
+// I has to be in range.
 type Index struct {
 	X, I Expr
 	T    Type
@@ -313,7 +321,9 @@ type Slice struct {
 }
 
 // Composite is a struct written out, T{...} or &T{...}: Fields has a value for
-// each field, in order, the zero value where none is written.
+// each field, in order, the zero value where none is written. Of a SliceKind, it is
+// the slice written out, []T{...}, and Fields are its elements, in order: none
+// for the zero value, which is the empty slice.
 type Composite struct {
 	Fields []Expr
 	T      Type

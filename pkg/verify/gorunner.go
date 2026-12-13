@@ -598,8 +598,9 @@ func main() {
 var errorType = reflect.TypeFor[error]()
 
 // parse sets v from the token s, and answers what is left of s: a number,
-// true or false, a string quoted as Go quotes it, or a struct as {its fields,
-// by commas}, which a pointer to a struct is too.
+// true or false, a string quoted as Go quotes it, a struct as {its fields,
+// by commas}, which a pointer to a struct is too, or a slice as [its
+// elements, by commas].
 func parse(v reflect.Value, s string) (string, error) {
 	switch v.Kind() {
 	case reflect.Bool:
@@ -613,7 +614,7 @@ func parse(v reflect.Value, s string) (string, error) {
 		return "", errors.New("not a bool: " + s)
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		end := strings.IndexAny(s, ",}")
+		end := strings.IndexAny(s, ",}]")
 		if end < 0 {
 			end = len(s)
 		}
@@ -650,6 +651,28 @@ func parse(v reflect.Value, s string) (string, error) {
 		}
 		v.Set(p)
 		return rest, nil
+	case reflect.Slice:
+		if !strings.HasPrefix(s, "[") {
+			return "", errors.New("not a slice: " + s)
+		}
+		s = s[1:]
+		v.Set(reflect.MakeSlice(v.Type(), 0, 0))
+		for !strings.HasPrefix(s, "]") {
+			if v.Len() > 0 {
+				if !strings.HasPrefix(s, ",") {
+					return "", errors.New("a slice ends early: " + s)
+				}
+				s = s[1:]
+			}
+			e := reflect.New(v.Type().Elem()).Elem()
+			rest, err := parse(e, s)
+			if err != nil {
+				return "", err
+			}
+			v.Set(reflect.Append(v, e))
+			s = rest
+		}
+		return s[1:], nil
 	case reflect.Struct:
 		if !strings.HasPrefix(s, "{") {
 			return "", errors.New("not a struct: " + s)
@@ -685,7 +708,7 @@ func quote(s string) string {
 }
 
 // write writes v as a token, as parse reads one; an error is nil or
-// error(its message).
+// error(its message), and a slice, nil or not, [its elements, by commas].
 func write(v reflect.Value) (string, error) {
 	if v.Type() == errorType {
 		if v.IsNil() {
@@ -726,6 +749,16 @@ func write(v reflect.Value) (string, error) {
 			parts[i] = p
 		}
 		return "{" + strings.Join(parts, ",") + "}", nil
+	case reflect.Slice:
+		parts := make([]string, v.Len())
+		for i := range v.Len() {
+			p, err := write(v.Index(i))
+			if err != nil {
+				return "", err
+			}
+			parts[i] = p
+		}
+		return "[" + strings.Join(parts, ",") + "]", nil
 	}
 	return "", errors.New("a result of kind " + v.Kind().String())
 }

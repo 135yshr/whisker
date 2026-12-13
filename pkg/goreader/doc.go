@@ -14,21 +14,26 @@
 //     of the module, with a value receiver or a pointer receiver
 //   - types: int, int8 ... int64, uint8 ... uint32, uint, uint64, bool, string,
 //     the named types whose underlying type is one of these, structs of the
-//     module whose fields are of types that are read, pointers to them, and
-//     error as the last result
+//     module whose fields are of types that are read, pointers to them,
+//     slices of these but pointers, structs that hold one, errors, bytes and
+//     strings (not yet), outside a type with methods, and error as the last
+//     result
 //   - statements: if/else (with an init statement), return, a value switch
 //     without fallthrough, a tagless switch, :=, var and =, x op= y, x++ and
 //     x--, blocks, panic with a constant argument of a basic type (an alias of
 //     one included; a constant of a named type is refused, since printing it
 //     would run its Error or String method), and a search loop:
-//     for i := a; i < b; i++ { ... } or for i := range n over an integer,
+//     for i := a; i < b; i++ { ... }, for i := range n over an integer or
+//     for i, x := range xs over a slice (xs is held once, before it),
 //     whose bound does not read i, whose body assigns nothing declared outside
 //     it, and which may return. Not a loop in a loop, nor break or continue.
 //   - expressions: integer and bool values, + - * / % & | ^ &^ << >>, unary - ^
 //     !, comparisons, && and || (short-circuit), conversions between integer
 //     types, and constants and iota, which are folded to the value go/types
 //     computed; for strings, len(s), s[i], s[i:j] and the comparisons; for
-//     structs, T{...}, &T{...}, p.f and *p; for errors, nil and sentinels
+//     structs, T{...}, &T{...}, p.f and *p; for slices, which are only read,
+//     len(xs), xs[i], []T{...} and the zero value, which is empty; for errors,
+//     nil and sentinels
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
 //     with a constant message, that nothing in the module assigns, takes the
 //     address of or ranges into. It is the one package variable that is read.
@@ -40,7 +45,8 @@
 //
 // Everything else is refused with a reason: other loops, a range over a string
 // (it yields runes; an index loop reads the bytes), joining strings,
-// conversions to or from a string, slices, arrays, maps, pointers to anything
+// conversions to or from a string, writing to a slice (xs[i] = v, append),
+// slicing a slice, arrays, maps, pointers to anything
 // but a struct, a pointer that may be nil (the zero value of a pointer or of a
 // struct that holds one), assignments to fields or through pointers, comparing structs,
 // methods of anything but a struct, method values, errors made in a function

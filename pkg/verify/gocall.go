@@ -204,7 +204,9 @@ func extend(term string, from sort, bits int) string {
 // not.
 func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Expr) (val, error) {
 	gs := t.goSort(p.Type)
-	if gs.isBool || v.sort.isBool || gs.isStr || v.sort.isStr || gs.data != nil || v.sort.data != nil {
+	if gs.isBool || v.sort.isBool || gs.isStr || v.sort.isStr || gs.data != nil || v.sort.data != nil || gs.isList() || v.sort.isList() {
+		// A list is handed over element by element; one of elements the
+		// bridge would have to narrow is not modeled, and is refused.
 		if !gs.equal(v.sort) {
 			return val{}, unsup("parameter %s of %s is a %s, and the argument %s is not", p.Name, f.Qualified, p.Type, ast.ExprString(arg))
 		}
@@ -236,6 +238,10 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 // makes of it: a Go integer becomes the same number as an Int or a UInt, which
 // it always fits; a bool, a string and a struct are what they are.
 func fromGo(r val, ws sort, written string) (val, error) {
+	if hasList(r.sort) {
+		// A nil slice crosses to Whisker as (), not as an empty list.
+		return val{}, unsup("the result of %s holds a Go slice, which is not supported: a nil slice comes back as (), not as an empty list", written)
+	}
 	if r.sort.isBool || ws.isBool || r.sort.isStr || ws.isStr || r.sort.data != nil || ws.data != nil {
 		if !r.sort.equal(ws) {
 			return val{}, unsup("the result of %s is not of the type it is read as", written)
@@ -246,6 +252,29 @@ func fromGo(r val, ws sort, written string) (val, error) {
 		return val{}, unsup("the result of %s is not of the type it is read as", written)
 	}
 	return val{term: extend(r.term, r.sort, ws.bits), sort: ws}, nil
+}
+
+// hasList reports whether a list is anywhere in the sort.
+func hasList(s sort) bool {
+	switch {
+	case s.isList():
+		return true
+	case s.isTuple():
+		for _, e := range s.elems {
+			if hasList(e) {
+				return true
+			}
+		}
+	case s.data != nil:
+		for _, v := range s.data.variants {
+			for _, f := range v.fields {
+				if hasList(f.sort) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // goObligation records what makes a Go run panic where it is met: bad, under
@@ -623,9 +652,10 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return val{}, err
 		}
 		to := t.goSort(e.T)
-		if to.isBool || x.sort.isBool || to.isStr || x.sort.isStr || to.data != nil || x.sort.data != nil || e.T.Kind == goreader.Error {
-			// A pointer to a struct is read as the struct, and a named
-			// string type as a string: such a conversion changes nothing.
+		if to.isBool || x.sort.isBool || to.isStr || x.sort.isStr || to.data != nil || x.sort.data != nil || to.isList() || x.sort.isList() || e.T.Kind == goreader.Error {
+			// A pointer to a struct is read as the struct, a named string
+			// type as a string, and a named slice type as a list of its
+			// elements: such a conversion changes nothing.
 			if !to.equal(x.sort) {
 				return val{}, unsup("%s: a Go conversion from %s to %s is not translated", e.At, e.X.Type(), e.T)
 			}
@@ -643,7 +673,15 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		if err != nil {
 			return val{}, err
 		}
-		n := t.stringLength(x)
+		var n val
+		switch {
+		case x.sort.isStr:
+			n = t.stringLength(x)
+		case x.sort.isList():
+			n = t.lengthOf(x)
+		default:
+			return val{}, unsup("%s: len of something that is neither a string nor a slice in %s", e.At, fr.f.Qualified)
+		}
 		to := t.goSort(e.T)
 		return val{term: extend(n.term, n.sort, to.bits), sort: to}, nil
 	case *goreader.Index:
@@ -652,6 +690,25 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		return t.goSlice(fr, e, env)
 	case *goreader.Composite:
 		s := t.goSort(e.T)
+		if e.T.Kind == goreader.SliceKind {
+			// The elements are evaluated in the order they are written, as
+			// Go calls functions, and then put into the list from its end.
+			// Go evaluates the calls before the operands that are not
+			// calls, which is not followed here yet: see #164.
+			elems := make([]string, len(e.Fields))
+			for i, fe := range e.Fields {
+				v, err := t.goExpr(fr, fe, env)
+				if err != nil {
+					return val{}, err
+				}
+				elems[i] = v.term
+			}
+			term := nilOf(s)
+			for i := len(elems) - 1; i >= 0; i-- {
+				term = fmt.Sprintf("(cons_%s %s %s)", s.smt(), elems[i], term)
+			}
+			return val{term: term, sort: s}, nil
+		}
 		fields := make([]string, len(e.Fields))
 		for i, fe := range e.Fields {
 			v, err := t.goExpr(fr, fe, env)
@@ -692,10 +749,15 @@ func (t *translator) goIndex(fr *goFrame, e *goreader.Index, env map[string]val)
 	if err != nil {
 		return val{}, err
 	}
-	if !x.sort.isStr || !i.sort.isInt() {
-		return val{}, unsup("%s: an index of something that is not a string in %s", e.At, fr.f.Qualified)
+	if !x.sort.isStr && !x.sort.isList() || !i.sort.isInt() {
+		return val{}, unsup("%s: an index of something that is neither a string nor a slice in %s", e.At, fr.f.Qualified)
 	}
-	n := t.stringLength(x)
+	var n val
+	if x.sort.isList() {
+		n = t.lengthOf(x)
+	} else {
+		n = t.stringLength(x)
+	}
 	at := i.term
 	bad := fmt.Sprintf("(or (bvslt %s (_ bv0 64)) (bvsge %s %s))", at, at, n.term)
 	if i.sort.bits != 64 || !i.sort.signed {
@@ -704,6 +766,9 @@ func (t *translator) goIndex(fr *goFrame, e *goreader.Index, env map[string]val)
 		bad = fmt.Sprintf("(or (bvslt %s (_ bv0 65)) (bvsge %s %s))", w, w, extend(n.term, n.sort, 65))
 	}
 	t.goObligation("index", fmt.Sprintf("the index at %s is in range (in %s)", e.At, fr.f.Qualified), bad)
+	if x.sort.isList() {
+		return val{term: fmt.Sprintf("(%s %s %s)", t.nthFun(x.sort), x.term, at), sort: *x.sort.elem}, nil
+	}
 	return val{term: t.byteAt(x.term, at), sort: t.goSort(e.T)}, nil
 }
 

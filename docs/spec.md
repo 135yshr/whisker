@@ -2644,15 +2644,22 @@ What is read:
 - the types `int`, `int8` to `int64`, `uint8` to `uint32` (a Whisker `Int`),
   `uint` and `uint64` (a `UInt`), `bool`, `string`, and named types made from
   these; a struct of your module whose fields are of types that are read, and
-  a pointer to one; and `error` as the last result of a function.
+  a pointer to one; a slice of any of these, except a slice of pointers, of
+  errors, of bytes (a `[]byte` is a `String` at the boundary), and of strings
+  (not read yet), or of structs that hold any of these; and `error` as the last
+  result of a function. A slice is not read in a type with methods, its own or
+  those of a field it embeds, nor as one: the program keeps the Go value of
+  such a type and hands that back to Go, which may have changed its elements
+  since Whisker read them.
   A `rune` is not read yet: a function with one as a parameter, a result or a
   local, or a rune literal, is refused with the reason `a rune is not read yet`;
 - `if` and `else` (with an init statement), `return`, a `switch` on a value
   without `fallthrough`, a `switch` with no tag (a `default` and several values
   in a `case` are fine), local variables with `:=`, `var` and `=`, `x += 1` and
   the other operators that assign, `x++` and `x--`, and blocks;
-- a loop that searches: `for i := a; i < b; i++ { ... }` or `for i := range n`
-  over an integer `n`, whose bound does not read `i`, whose body assigns
+- a loop that searches: `for i := a; i < b; i++ { ... }`, `for i := range n`
+  over an integer `n`, or `for i, x := range xs` over a slice (either name may
+  be `_` or left out; `xs` is evaluated once), whose bound does not read `i`, whose body assigns
   nothing declared outside it (its own locals are fine) and may `return`. It
   is read as what it is, the first `i` at which the body returns, or none, for
   a bound of any size: it is not unrolled;
@@ -2664,6 +2671,9 @@ What is read:
   `i`), `s[i:j]`, `s[i:]` and `s[:j]`, and `==`, `!=`, `<`, `<=`, `>`, `>=`;
 - structs: `T{}` and `T{f: v}`, `&T{...}`, a field read `p.f`, through a
   pointer too, and `*p`;
+- slices, which are only read: `len(xs)`, `xs[i]` (the element at `i`), a
+  slice written out, `[]T{a, b}`, and the zero value, `var xs []T`, which is
+  empty;
 - for an `error`, `nil` and a sentinel error of the module (below);
 - `panic` with a constant of a basic type, or of an alias of one (an untyped
   constant, a string, an integer or a bool; a named type is not read, since
@@ -2676,10 +2686,12 @@ What is not read, and the reason the error gives: a loop that is not a search
 (a loop inside a loop, `for cond {}`, `for {}`, `for i := 0; ; i++`, `break`, `continue`, a loop
 that assigns a variable declared outside it, a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
-with a loop of its own), a `range` over anything but an integer (over a
+with a loop of its own), a `range` over anything but an integer or a slice (over a
 string, which yields runes in Go: `for i := 0; i < len(s); i++` reads its
-bytes), joining strings with `+`, a conversion to or from a string, slices,
-arrays, maps, a pointer to anything but a struct, `nil` as anything but an
+bytes), joining strings with `+`, a conversion to or from a string, writing to
+a slice (`xs[i] = v`, `append`), slicing a slice (`xs[i:j]`), an element of a
+slice written with its index, `xs == nil`, a range that assigns variables
+declared outside it (`for _, x = range xs`), arrays, maps, a pointer to anything but a struct, `nil` as anything but an
 `error`, a pointer that may be nil (the zero value of a pointer, `var p *S`,
 or of a struct that holds one, a pointer field or an embedded `*E` left out of
 `T{...}`, a named result that is a pointer: a pointer is read only when it is
@@ -2797,7 +2809,13 @@ counts bytes on both sides, and `s[i]` in Go and `toBytes(s)` in Whisker are
 the same bytes. `s[i]` asks whether `0 <= i < len(s)` and `s[i:j]` whether
 `0 <= i <= j <= len(s)`, as Go panics otherwise. A struct is a value of its
 fields, and a pointer to one is the struct it points at, since nothing writes
-through it. An `error` is `nil` or a sentinel. A search loop is the first
+through it. A slice is a `List` of its elements, and a nil slice the empty
+one, since nothing writes to it: two slices that share an array cannot be told
+apart. `xs[i]` asks whether `0 <= i < len(xs)`. A `List[Int]` is handed to a
+`[]int` or `[]int64` parameter as it is; one whose elements the bridge would
+have to narrow, `[]int32` say, is not supported. A Go result that holds a
+slice is not supported either: a nil slice comes back to Whisker as `()`, not
+as an empty list. An `error` is `nil` or a sentinel. A search loop is the first
 index at which its body returns, or none, said once for every index rather
 than unrolled, so a theorem about every byte of a string of any length is
 proved; a broken `ensures` that went through a `return` in it names the loop,
