@@ -7,7 +7,7 @@ import (
 )
 
 // writtenSlice says what a slice that is written to may be.
-const writtenSlice = "a slice that is written to (xs[i] = v) or appended to is read only when it is made in the function, from a slice literal or as nil, and shares its elements with nothing: it may only be indexed, given to len, given to a call whose result holds no slice, ranged over by a loop that does not write it, appended to as xs = append(xs, ...), assigned a slice literal, or returned"
+const writtenSlice = "a slice that is written to (xs[i] = v) or appended to is read only when it is made in the function, from a slice literal, as nil or with make, and shares its elements with nothing: it may only be indexed, given to len, given to a call whose result holds no slice, ranged over by a loop that does not write it, appended to as xs = append(xs, ...), assigned a slice literal, nil or make, or returned"
 
 // checkWrites finds the slices the function writes to or appends to, and
 // refuses a use of one that would share its elements with another value.
@@ -204,13 +204,13 @@ func goHoldsSlice(ty types.Type, seen map[types.Type]bool) bool {
 }
 
 // fresh reports whether e is a slice that shares its elements with nothing:
-// a slice literal, nil, or xs = append(xs, ...).
+// a slice literal, nil, make([]T, n), or xs = append(xs, ...).
 func (t *fn) fresh(e ast.Expr, appends map[*ast.CallExpr]bool) bool {
 	switch e := ast.Unparen(e).(type) {
 	case *ast.CompositeLit:
 		return true
 	case *ast.CallExpr:
-		return appends[e]
+		return appends[e] || t.isBuiltin(e, "make")
 	}
 	return isNil(t.p.info, e)
 }

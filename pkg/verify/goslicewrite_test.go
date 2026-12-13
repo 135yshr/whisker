@@ -111,10 +111,51 @@ func TestStockIsAllocated(t *testing.T) {
 func TestTheModelOfWritesAgreesWithGo(t *testing.T) {
 	names := []string{"lib.Pair", "lib.Put", "lib.Build", "lib.Squares", "lib.ThirdSquare", "lib.Positives", "lib.Bump", "lib.Allocate", "lib.Allocated"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + writeGo}, names...)
-	for i, f := range funcs {
+	for _, f := range funcs {
 		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
 		if err != nil {
-			t.Fatalf("%s: %v", names[i], err)
+			t.Fatalf("%s: %v", f.Qualified, err)
+		}
+		if m != nil {
+			t.Errorf("%v", m)
+		}
+	}
+}
+
+// makeGo holds Go functions that make slices of a length.
+const makeGo = `func Filled(n int8, i int8) int {
+	xs := make([]int, n)
+	xs[i] = 7
+	return xs[i] + xs[0] + len(xs)
+}
+
+func Huge(n int) int {
+	return len(make([]int, n))
+}
+
+func Counts(xs []int) int {
+	seen := make([]int, 3)
+	for _, x := range xs {
+		if x >= 0 && x < 3 {
+			seen[x]++
+		}
+	}
+	return seen[0]*100 + seen[1]*10 + seen[2]
+}
+`
+
+// make([]T, n) is n zero values: n has to be neither negative nor more than
+// Go can allocate.
+func TestMakeIsZeroValues(t *testing.T) {
+	wantProved(t, goRun(t, makeGo, "fn f(n Int, i Int) Int\n  requires n > 0 && n < 100 && i > 0 && i < n\n  ensures result == 7 + n\n{\n  lib.filled(n, i)\n}\n", "f"))
+	wantCounterexample(t, goRun(t, makeGo, "fn f(n Int, i Int) Int\n  requires n > -100 && n < 100 && i == 0\n  ensures true\n{\n  lib.filled(n, i)\n}\n", "f"), "", "the length made at lib/lib.go:4 is between 0 and 2^32 (in lib.Filled)")
+	wantProved(t, goRun(t, makeGo, "fn f(a Int, b Int) Int\n  requires a >= 0 && a < 3 && b >= 0 && b < 3 && a != b\n  ensures result == (if a == 0 || b == 0 { 100 } else { 0 }) + (if a == 1 || b == 1 { 10 } else { 0 }) + (if a == 2 || b == 2 { 1 } else { 0 })\n{\n  lib.counts([a, b])\n}\n", "f"))
+	wantCounterexample(t, goRun(t, makeGo, "fn f(n Int) Int\n  requires n >= 0\n  ensures true\n{\n  lib.huge(n)\n}\n", "f"), "", "the length made at lib/lib.go:10 is between 0 and 2^32 (in lib.Huge)")
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + makeGo}, "lib.Filled", "lib.Counts")
+	for _, f := range funcs {
+		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
+		if err != nil {
+			t.Fatalf("%s: %v", f.Qualified, err)
 		}
 		if m != nil {
 			t.Errorf("%v", m)

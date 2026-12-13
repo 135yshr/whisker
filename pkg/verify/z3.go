@@ -219,7 +219,11 @@ func askIn(parent context.Context, z3, script string, timeout time.Duration) (ve
 	// not without them, but seldom finds a model: it answers unknown, as it
 	// cannot tell that one satisfies them. The script is put to it with them
 	// and without them at once, and the first that answers sat or unsat is
-	// taken. Either answer holds: the lemmas are true of every list.
+	// taken. Either answer holds: the lemmas are true of every list. With
+	// them, a function whose definition only slows the solver down is left
+	// undefined, said only by the lemmas and their instances, which are true
+	// of it: unsat is then still a proof, but sat is no model, and only the
+	// script without them is taken at its sat.
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	type answer struct {
@@ -228,36 +232,43 @@ func askIn(parent context.Context, z3, script string, timeout time.Duration) (ve
 		lemmas        bool
 	}
 	answers := make(chan answer, 2)
-	for _, s := range []string{script, stripLemmas(script)} {
+	with := stripMarked(script, definitionMark)
+	opaque := with != script
+	for _, s := range []string{with, stripMarked(script, lemmaMark, opaqueMark)} {
 		go func() {
 			v, r, e := askOnce(ctx, z3, s, timeout)
-			answers <- answer{v, r, e, s == script}
+			answers <- answer{v, r, e, s == with}
 		}()
 	}
-	var with answer
+	var kept answer
 	for range 2 {
 		a := <-answers
-		if a.err == nil && (a.verdict == "sat" || a.verdict == "unsat") {
+		if a.err == nil && (a.verdict == "unsat" || a.verdict == "sat" && !(a.lemmas && opaque)) {
 			return a.verdict, a.rest, nil
 		}
 		if a.lemmas {
-			with = a
+			kept = a
+			if kept.verdict == "sat" {
+				kept.verdict, kept.rest = "unknown", ""
+			}
 		}
 	}
-	return with.verdict, with.rest, with.err
+	return kept.verdict, kept.rest, kept.err
 }
 
 // lemmaMark ends a line of a script that states a lemma (see translator.lemmas),
 // and boundMark one that bounds the length of a list (see lengthOf).
+// instanceMark ends one that states an instance of a lemma (see
+// translator.instances), which is kept when the lemmas are taken out: it has
+// no quantifier. definitionMark ends the definition of a function that is
+// left undefined with the lemmas, and opaqueMark its declaration then.
 const (
-	lemmaMark = " ; lemma"
-	boundMark = " ; length"
+	lemmaMark      = " ; lemma"
+	boundMark      = " ; length"
+	instanceMark   = " ; instance"
+	definitionMark = " ; definition"
+	opaqueMark     = " ; opaque"
 )
-
-// stripLemmas is script without the lines that state lemmas.
-func stripLemmas(script string) string {
-	return stripMarked(script, lemmaMark)
-}
 
 // stripMarked is script without the lines that end with one of the marks.
 func stripMarked(script string, marks ...string) string {

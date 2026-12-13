@@ -235,7 +235,7 @@ type goFail struct {
 }
 
 // goPanicKind is the panic each kind of obligation stands for.
-var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime"}
+var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime", "make": "runtime"}
 
 // modelGo translates f on its own: what verify expands a call of f to, for
 // parameters that may be anything.
@@ -298,7 +298,7 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 	// functions unfold to values, and every list is as long as it is: the
 	// lemmas and the bounds on the lengths of lists, true of those values,
 	// only slow the solver down, as it searches for how far to unfold.
-	m.head = stripMarked(t.head(f.Qualified, "its model", nil, nil), lemmaMark, boundMark)
+	m.head = stripMarked(t.head(f.Qualified, "its model", nil, nil), lemmaMark, boundMark, instanceMark, opaqueMark)
 	return m, nil
 }
 

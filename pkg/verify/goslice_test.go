@@ -61,6 +61,27 @@ func OverLimit(limit int) bool {
 func Twice(xs []int) []int {
 	return xs
 }
+
+func Rest(xs []int) int {
+	ys := xs[1:]
+	return len(ys)*100 + ys[0]
+}
+
+func Window(xs []int, i, j int) int {
+	return len(xs[i:j])
+}
+
+func SumFrom(xs []int, i int) int {
+	s := 0
+	for _, x := range xs[i:] {
+		s += x
+	}
+	return s
+}
+
+func Head(xs []int) int {
+	return xs[:1][0] + len(xs[:])
+}
 `
 
 // A search over a slice from outside is the first index where its body
@@ -108,12 +129,12 @@ func TestASliceAsAResultIsRefused(t *testing.T) {
 // The model of each function over slices agrees with Go on generated slices,
 // the empty one and a slice of structs included.
 func TestTheModelOfSlicesAgreesWithGo(t *testing.T) {
-	names := []string{"lib.Find", "lib.CanAllocate", "lib.First", "lib.Count", "lib.Small", "lib.Expensive", "lib.Find", "lib.CanAllocate", "lib.First", "lib.Count", "lib.Small", "lib.Expensive", "lib.OverLimit", "lib.Twice"}
+	names := []string{"lib.Find", "lib.CanAllocate", "lib.First", "lib.Count", "lib.Small", "lib.Expensive", "lib.Find", "lib.CanAllocate", "lib.First", "lib.Count", "lib.Small", "lib.Expensive", "lib.OverLimit", "lib.Twice", "lib.Rest", "lib.Window", "lib.SumFrom", "lib.Head"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + sliceGo}, names...)
-	for i, f := range funcs {
+	for _, f := range funcs {
 		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
 		if err != nil {
-			t.Fatalf("%s: %v", names[i], err)
+			t.Fatalf("%s: %v", f.Qualified, err)
 		}
 		if m != nil {
 			t.Errorf("%v", m)
@@ -148,4 +169,15 @@ func TestAConversionBetweenSlicesKeepsItsElements(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("got %v, want %q", err, want)
 	}
+}
+
+// A slice of a slice is its elements from one index up to another, which
+// have to be in range.
+func TestASliceOfASliceIsItsElements(t *testing.T) {
+	wantProved(t, goRun(t, sliceGo, "fn f(xs List[Int]) Int\n  requires len(xs) >= 2 && len(xs) < 100 && xs[1] >= 0 && xs[1] < 100\n  ensures result == (len(xs) - 1) * 100 + xs[1]\n{\n  lib.rest(xs)\n}\n", "f"))
+	wantCounterexample(t, goRun(t, sliceGo, "fn f(xs List[Int]) Int\n  requires len(xs) < 100 && len(xs) >= 1\n  ensures true\n{\n  lib.rest(xs)\n}\n", "f"), "", "the index at lib/lib.go:58 is in range (in lib.Rest)")
+	wantProved(t, goRun(t, sliceGo, "fn f(xs List[Int], i Int, j Int) Int\n  requires 0 <= i && i <= j && j <= len(xs)\n  ensures result == j - i\n{\n  lib.window(xs, i, j)\n}\n", "f"))
+	wantCounterexample(t, goRun(t, sliceGo, "fn f(xs List[Int], i Int, j Int) Int\n  requires 0 <= i && i <= j\n  ensures true\n{\n  lib.window(xs, i, j)\n}\n", "f"), "", "the bounds of the slice at lib/lib.go:62 are in range (in lib.Window)")
+	wantProved(t, goRun(t, sliceGo, "fn f(a Int, b Int, c Int) Int\n  requires a > -100 && a < 100 && b > -100 && b < 100 && c > -100 && c < 100\n  ensures result == b + c\n{\n  lib.sumFrom([a, b, c], 1)\n}\n", "f"))
+	wantProved(t, goRun(t, sliceGo, "fn f(xs List[Int]) Int\n  requires len(xs) >= 1 && len(xs) < 100 && xs[0] > -100 && xs[0] < 100\n  ensures result == xs[0] + len(xs)\n{\n  lib.head(xs)\n}\n", "f"))
 }

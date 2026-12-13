@@ -214,6 +214,10 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 		x, y = t.expr(e.X), t.operand(e.Op, e.Y)
 	}
 	switch x.Type().Kind {
+	case SliceKind:
+		// nil is read as the empty slice, which a slice written out empty
+		// is too, but only nil is == nil in Go.
+		t.reject(e.OpPos, "comparing a slice with nil is not read")
 	case Struct:
 		t.reject(e.OpPos, "comparing structs, or pointers to them, is not read")
 	case String:
@@ -311,12 +315,13 @@ func (t *fn) index(e *ast.IndexExpr) Expr {
 	return &Index{X: x, I: i, T: t.typeOf(e), At: t.pos(e.Lbrack)}
 }
 
-// slice reads s[lo:hi] of a string.
+// slice reads s[lo:hi] of a string, or xs[lo:hi] of a slice. A slice of a
+// slice shares its elements, so checkWrites refuses one of a slice written to.
 func (t *fn) slice(e *ast.SliceExpr) Expr {
 	if tv, ok := t.p.info.Types[e.X]; !ok || tv.Type == nil {
 		t.reject(e.Pos(), "slices are not read")
 	} else if t.isSlice(e.X) {
-		t.reject(e.Pos(), "slicing a slice is not read yet")
+		// A slice, which is read.
 	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); !isBasic || b.Info()&types.IsString == 0 {
 		t.reject(e.Pos(), "slicing anything but a string is not read")
 	}
@@ -383,6 +388,16 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 				return &Len{X: t.expr(e.Args[0]), T: t.typeOf(e), At: at}
 			}
 			t.reject(e.Pos(), "len of anything but a string or a slice is not read")
+		}
+		if obj.Name() == "make" {
+			ty := t.typeOf(e)
+			if ty.Kind != SliceKind || len(e.Args) != 2 {
+				t.reject(e.Pos(), "make is read only as make([]T, n), of a slice without a capacity")
+			}
+			if holdsPointer(*ty.Elem) {
+				t.reject(e.Pos(), "the zero value of %s holds a nil pointer, which is not read: a pointer is read only when it is made with &T{...}", ty.Elem.Go)
+			}
+			return &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, At: at}
 		}
 		if obj.Name() == "append" {
 			// checkWrites has seen that it is xs = append(xs, a, ...).

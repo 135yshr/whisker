@@ -319,7 +319,8 @@ type Index struct {
 	At   Pos
 }
 
-// Slice is X[Lo:Hi] of a string; Lo or Hi is nil when it is left out.
+// Slice is X[Lo:Hi] of a string or a slice; Lo or Hi is nil when it is left
+// out. Of a slice, Hi is at most len(X): see goreader's doc.
 type Slice struct {
 	X, Lo, Hi Expr
 	T         Type
@@ -345,6 +346,17 @@ type Append struct {
 	T     Type
 	At    Pos
 }
+
+// Make is make([]T, N): N copies of Zero, the zero value of the element type.
+// N has to be zero or more, as Go panics otherwise. A capacity is not read.
+type Make struct {
+	N, Zero Expr
+	T       Type
+	At      Pos
+}
+
+func (e *Make) Type() Type { return e.T }
+func (e *Make) Pos() Pos   { return e.At }
 
 // Update is the slice X with the element at I replaced by V: what xs[i] = v
 // leaves in xs, of a slice made in the function that shares its elements with

@@ -35,7 +35,8 @@
 //     types, and constants and iota, which are folded to the value go/types
 //     computed; for strings, len(s), s[i], s[i:j] and the comparisons; for
 //     structs, T{...}, &T{...}, p.f and *p; for slices, len(xs), xs[i],
-//     []T{...} and the zero value or nil, which is empty; xs[i] = v (Update)
+//     xs[i:j], []T{...}, make([]T, n) (Make) and the zero value or nil,
+//     which is empty, but not xs == nil; xs[i] = v (Update)
 //     and xs = append(xs, ...) (Append) of a slice made in the function that
 //     shares its elements with nothing (see checkWrites); for errors, nil and
 //     sentinels
@@ -51,7 +52,8 @@
 // Everything else is refused with a reason: other loops, a range over a string
 // (it yields runes; an index loop reads the bytes), joining strings,
 // conversions to or from a string, writing to a slice from outside or to one
-// that could share its elements, other forms of append, slicing a slice, arrays, maps, pointers to anything
+// that could share its elements, other forms of append, a slice with a
+// capacity (xs[i:j:k]), arrays, maps, pointers to anything
 // but a struct, a pointer that may be nil (the zero value of a pointer or of a
 // struct that holds one), assignments to fields or through pointers, comparing structs,
 // methods of anything but a struct, method values, errors made in a function

@@ -142,8 +142,8 @@ type Param struct {
 // Obligation is one thing to prove.
 type Obligation struct {
 	// Kind is "ensures", "divisor", "index", "overflow" or "call"; or, in a
-	// Go function that is expanded, "shift", "panic", or "argument" for a
-	// Whisker number handed to a narrower Go parameter.
+	// Go function that is expanded, "shift", "panic", "slice", "make", or
+	// "argument" for a Whisker number handed to a narrower Go parameter.
 	Kind string
 	// Description says what is to be proved, in the program's own terms.
 	Description string
@@ -585,6 +585,12 @@ type translator struct {
 	// lemmas are facts of every list that the recursive functions over them
 	// make true, which the solver finds only by induction: see lemmaMark.
 	lemmas []string
+	// instances are lemmas said of terms of the script, which the solver
+	// takes without searching for them: see instanceMark.
+	instances []string
+	// listOps are the list terms made by set, snoc, rep or sub, with what
+	// they were made of, for the instances of their lemmas (see nthFacts).
+	listOps map[string]listOp
 	// lenBounds are the assumptions that bound the length of a list (see
 	// lengthOf), which hold of every list a run is given: see boundMark.
 	lenBounds map[string]bool
@@ -965,6 +971,10 @@ func (t *translator) define(base string, v val) val {
 	name := t.fresh(base)
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s () %s %s)", name, v.sort.smt(), v.term))
 	t.defRecs = append(t.defRecs, defRec{name: name, sort: v.sort.smt(), term: v.term})
+	if op, ok := t.listOps[v.term]; ok {
+		// The name is the list, made as the term was (see nthFacts).
+		t.listOps[name] = op
+	}
 	return val{term: name, sort: v.sort}
 }
 
@@ -981,6 +991,10 @@ func (t *translator) defineAs(name string, v val) val {
 	t.used[name] = true
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s () %s %s)", name, v.sort.smt(), v.term))
 	t.defRecs = append(t.defRecs, defRec{name: name, sort: v.sort.smt(), term: v.term})
+	if op, ok := t.listOps[v.term]; ok {
+		// The name is the list, made as the term was (see nthFacts).
+		t.listOps[name] = op
+	}
 	return val{term: name, sort: v.sort}
 }
 
@@ -1237,6 +1251,9 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	}
 	for _, l := range t.lemmas {
 		fmt.Fprintf(&b, "(assert %s)%s\n", l, lemmaMark)
+	}
+	for _, l := range t.instances {
+		fmt.Fprintf(&b, "(assert %s)%s\n", l, instanceMark)
 	}
 	if t.declared["byte_at"] {
 		for _, a := range t.byteFilters {
@@ -2626,6 +2643,11 @@ func (t *translator) lengthOf(a val) val {
 	name := t.lenFun(a.sort)
 	n := sort{bits: 64, signed: true}
 	term := fmt.Sprintf("(%s %s)", name, a.term)
+	if _, made := t.listOps[a.term]; made {
+		// Its length is said exactly, of what it was made of (see
+		// lengthFact): a bound would only have the solver unfold it.
+		return val{term: term, sort: n}
+	}
 	if bound := fmt.Sprintf("(and (bvsge %s %s) (bvsle %s %s))", term, bvLit(0, n), term, bvLit(maxLen, n)); !t.declared[bound] {
 		t.declared[bound] = true
 		t.assumptions = append(t.assumptions, bound)
@@ -2675,7 +2697,7 @@ func (t *translator) snocFun(s sort) string {
 			fmt.Sprintf("(forall ((l %s) (v %s)) (! (= (len_%s (%s l v)) (bvadd (len_%s l) (_ bv1 64))) :pattern ((%s l v))))",
 				s.smt(), s.elem.smt(), s.smt(), name, s.smt(), name),
 			fmt.Sprintf("(forall ((l %s) (v %s) (i (_ BitVec 64))) (! (=> (and %s (bvsle (_ bv0 64) i) (bvsle i (len_%s l))) (= (%s (%s l v) i) (ite (= i (len_%s l)) v (%s l i)))) :pattern ((%s (%s l v) i))))",
-				s.smt(), s.elem.smt(), shortList(s), s.smt(), nth, name, s.smt(), nth, nth, name))
+				s.smt(), s.elem.smt(), t.shortList(s), s.smt(), nth, name, s.smt(), nth, nth, name))
 	}
 	return name
 }
@@ -2700,15 +2722,162 @@ func (t *translator) setFun(s sort) string {
 			fmt.Sprintf("(forall ((l %s) (i (_ BitVec 64)) (v %s)) (! (= (len_%s (%s l i v)) (len_%s l)) :pattern ((%s l i v))))",
 				s.smt(), s.elem.smt(), s.smt(), name, s.smt(), name),
 			fmt.Sprintf("(forall ((l %s) (i (_ BitVec 64)) (v %s) (j (_ BitVec 64))) (! (=> (and %s (bvsle (_ bv0 64) i) (bvslt i (len_%s l)) (bvsle (_ bv0 64) j) (bvslt j (len_%s l))) (= (%s (%s l i v) j) (ite (= j i) v (%s l j)))) :pattern ((%s (%s l i v) j))))",
-				s.smt(), s.elem.smt(), shortList(s), s.smt(), s.smt(), nth, name, nth, nth, name))
+				s.smt(), s.elem.smt(), t.shortList(s), s.smt(), s.smt(), nth, name, nth, nth, name))
 	}
 	return name
 }
 
-// shortList says that the list l of the sort is no longer than maxLen, as
-// every list a program has is.
-func shortList(s sort) string {
-	return fmt.Sprintf("(bvsle (len_%s l) %s)", s.smt(), bvLit(maxLen, sort{bits: 64, signed: true}))
+// repFun is the recursive function that makes a list of the sort of n copies
+// of a value, what make([]T, n) holds in Go, defined once for each sort of
+// list. Past maxMake it is empty, which no run reads, as make is asked not to
+// go so far (see goExpr): a model is then worked out quickly on any n. What it
+// gives is stated of every list as well, as lemmas, where 0 <= n <= maxMake:
+// the list is n long, and every element is the value.
+func (t *translator) repFun(s sort) string {
+	name := "rep_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.lenFun(s)
+		nth := t.nthFun(s)
+		// The solver unfolds it as far as n may go before it looks at what
+		// the lemmas say: with them, it is left undefined (see opaqueMark).
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((n (_ BitVec 64)) (v %s)) %s (ite (or (bvsle n (_ bv0 64)) (bvsgt n %s)) %s (cons_%s v (%s (bvsub n (_ bv1 64)) v))))%s",
+			name, s.elem.smt(), s.smt(), bvLit(maxMake, sort{bits: 64, signed: true}), nilOf(s), s.smt(), name, definitionMark),
+			fmt.Sprintf("(declare-fun %s ((_ BitVec 64) %s) %s)%s", name, s.elem.smt(), s.smt(), opaqueMark))
+		in := fmt.Sprintf("(bvsle (_ bv0 64) n) (bvsle n %s)", bvLit(maxMake, sort{bits: 64, signed: true}))
+		t.lemmas = append(t.lemmas,
+			fmt.Sprintf("(forall ((n (_ BitVec 64)) (v %s)) (! (=> (and %s) (= (len_%s (%s n v)) n)) :pattern ((%s n v))))",
+				s.elem.smt(), in, s.smt(), name, name),
+			fmt.Sprintf("(forall ((n (_ BitVec 64)) (v %s) (i (_ BitVec 64))) (! (=> (and %s (bvsle (_ bv0 64) i) (bvslt i n)) (= (%s (%s n v) i) v)) :pattern ((%s (%s n v) i))))",
+				s.elem.smt(), in, nth, name, nth, name))
+	}
+	return name
+}
+
+// maxMake is the longest slice make is asked to make: 2^32 elements of up to
+// 64 KiB each fit in what Go may allocate (2^48 bytes on amd64), and Go
+// panics on a length it cannot.
+const maxMake = 1 << 32
+
+// subFun is the recursive function that takes the elements of a list of the
+// sort from an index up to another, what xs[lo:hi] holds in Go, defined once
+// for each sort of list. Past the end it stops. What it gives is stated of
+// every list as well, as lemmas, where 0 <= lo <= hi <= len(l): the list is
+// hi - lo long, and its element at i is the list's at lo + i.
+func (t *translator) subFun(s sort) string {
+	name := "sub_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.lenFun(s)
+		nth := t.nthFun(s)
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s) (lo (_ BitVec 64)) (hi (_ BitVec 64))) %s (ite (or %s (bvsle hi (_ bv0 64))) %s (ite (bvsgt lo (_ bv0 64)) (%s %s (bvsub lo (_ bv1 64)) (bvsub hi (_ bv1 64))) (cons_%s %s (%s %s (_ bv0 64) (bvsub hi (_ bv1 64)))))))",
+			name, s.smt(), s.smt(), isNil(s, "l"), nilOf(s), name, tl(s, "l"), s.smt(), hd(s, "l"), name, tl(s, "l")))
+		in := fmt.Sprintf("%s (bvsle (_ bv0 64) lo) (bvsle lo hi) (bvsle hi (len_%s l))", t.shortList(s), s.smt())
+		t.lemmas = append(t.lemmas,
+			fmt.Sprintf("(forall ((l %s) (lo (_ BitVec 64)) (hi (_ BitVec 64))) (! (=> (and %s) (= (len_%s (%s l lo hi)) (bvsub hi lo))) :pattern ((%s l lo hi))))",
+				s.smt(), in, s.smt(), name, name),
+			fmt.Sprintf("(forall ((l %s) (lo (_ BitVec 64)) (hi (_ BitVec 64)) (i (_ BitVec 64))) (! (=> (and %s (bvsle (_ bv0 64) i) (bvslt i (bvsub hi lo))) (= (%s (%s l lo hi) i) (%s l (bvadd lo i)))) :pattern ((%s (%s l lo hi) i))))",
+				s.smt(), in, nth, name, nth, nth, name))
+	}
+	return name
+}
+
+// lengthFact says of the list term what length it has, where it holds, as
+// an instance of a lemma: true of every list, so of this one, which the
+// solver uses at once where it might not find the lemma's instance itself.
+// The symbols in it are those of the script: a term of a loop's body names
+// the symbols that stand for any iteration.
+func (t *translator) lengthFact(s sort, term, guard, length string) {
+	fact := fmt.Sprintf("(= (%s %s) %s)", t.lenFun(s), term, length)
+	if guard != "" {
+		fact = fmt.Sprintf("(=> %s %s)", guard, fact)
+	}
+	if !t.declared[fact] {
+		t.declared[fact] = true
+		t.instances = append(t.instances, fact)
+	}
+}
+
+// listOp is how a list term was made: by the function fun (set, snoc, rep or
+// sub) of the sort, from args.
+type listOp struct {
+	fun  string
+	s    sort
+	args []string
+}
+
+// madeBy records that term is fun of args.
+func (t *translator) madeBy(term, fun string, s sort, args ...string) {
+	if t.listOps == nil {
+		t.listOps = map[string]listOp{}
+	}
+	t.listOps[term] = listOp{fun, s, args}
+}
+
+// nthFacts says, as instances of the lemmas, what the element at j of the
+// list term is, when term was made by set, snoc, rep or sub, and so on down
+// what it was made of. The instances are of lists the program has, which are
+// shorter than maxLen as every one is (see lengthOf): they need not say so.
+func (t *translator) nthFacts(term, j string) {
+	for depth := 0; depth < 64; depth++ {
+		op, ok := t.listOps[term]
+		if !ok {
+			return
+		}
+		s := op.s
+		nth, length := t.nthFun(s), t.lenFun(s)
+		var guard, value, next, nextJ string
+		switch op.fun {
+		case "set":
+			l, i, v := op.args[0], op.args[1], op.args[2]
+			guard = fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvslt %s (%s %s)) (bvsle (_ bv0 64) %s) (bvslt %s (%s %s)))", i, i, length, l, j, j, length, l)
+			value = fmt.Sprintf("(ite (= %s %s) %s (%s %s %s))", j, i, v, nth, l, j)
+			next, nextJ = l, j
+		case "snoc":
+			l, v := op.args[0], op.args[1]
+			guard = fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s (%s %s)))", j, j, length, l)
+			value = fmt.Sprintf("(ite (= %s (%s %s)) %s (%s %s %s))", j, length, l, v, nth, l, j)
+			next, nextJ = l, j
+		case "rep":
+			n, v := op.args[0], op.args[1]
+			guard = fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s %s) (bvsle (_ bv0 64) %s) (bvslt %s %s))", n, n, bvLit(maxMake, sort{bits: 64, signed: true}), j, j, n)
+			value = v
+		case "sub":
+			l, lo, hi := op.args[0], op.args[1], op.args[2]
+			guard = fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s %s) (bvsle %s (%s %s)) (bvsle (_ bv0 64) %s) (bvslt %s (bvsub %s %s)))", lo, lo, hi, hi, length, l, j, j, hi, lo)
+			nextJ = fmt.Sprintf("(bvadd %s %s)", lo, j)
+			value = fmt.Sprintf("(%s %s %s)", nth, l, nextJ)
+			next = l
+		}
+		fact := fmt.Sprintf("(=> %s (= (%s %s %s) %s))", guard, nth, term, j, value)
+		if t.declared[fact] {
+			return
+		}
+		t.declared[fact] = true
+		t.instances = append(t.instances, fact)
+		if next == "" {
+			return
+		}
+		term, j = next, nextJ
+	}
+}
+
+// shortList says that the list l of the sort has no more than maxLen
+// elements, counted as a number of the solver's, which does not wrap: len_ is
+// a 64-bit count, which a list of 2^64 elements would wrap to 0, and a lemma
+// guarded by it would be false of such a list. Every list a program has is
+// that short; a lemma says so of every list, so it has to say it this way.
+func (t *translator) shortList(s sort) string {
+	name := "count_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s)) Int (ite %s 0 (+ 1 (%s %s))))",
+			name, s.smt(), isNil(s, "l"), name, tl(s, "l")))
+	}
+	return fmt.Sprintf("(<= (%s l) %d)", name, maxLen)
 }
 
 // index translates xs[i] of a list to a call of a recursive function over the

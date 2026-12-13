@@ -2674,15 +2674,18 @@ What is read:
   `i`), `s[i:j]`, `s[i:]` and `s[:j]`, and `==`, `!=`, `<`, `<=`, `>`, `>=`;
 - structs: `T{}` and `T{f: v}`, `&T{...}`, a field read `p.f`, through a
   pointer too, and `*p`;
-- slices: `len(xs)`, `xs[i]` (the element at `i`), a slice written out,
-  `[]T{a, b}`, and the zero value, `var xs []T`, or `nil`, which are empty. A
-  slice the function makes itself, from a slice written out or as `nil`, may be
+- slices: `len(xs)`, `xs[i]` (the element at `i`), `xs[i:j]`, `xs[i:]` and
+  `xs[:j]`, a slice written out,
+  `[]T{a, b}`, `make([]T, n)` (`n` zero values), and the zero value, `var xs
+  []T`, or `nil`, which are empty. A slice the function makes itself, from a
+  slice written out, with `make` or as `nil`, may be
   written to, `xs[i] = v` (`xs[i] += v` and `xs[i]++` at an index that is a
   variable or a constant), and appended to, `xs = append(xs, a, b)`, as long as
   it shares its elements with nothing: it may otherwise only be indexed, given
   to `len`, given to a call whose result holds no slice, ranged over by a loop
-  that does not write it, assigned a slice written out, `nil` or its own
-  `append`, and returned. A slice from outside, a parameter, is only read;
+  that does not write it, assigned a slice written out, `make`, `nil` or its
+  own `append`, and returned. A slice is not compared with `nil` (`[]T{}` and
+  `nil` are both the empty slice here, but only `nil` is `== nil` in Go); A slice from outside, a parameter, is only read;
 - for an `error`, `nil` and a sentinel error of the module (below);
 - `panic` with a constant of a basic type, or of an alias of one (an untyped
   constant, a string, an integer or a bool; a named type is not read, since
@@ -2704,7 +2707,7 @@ of a slice written to, `S{X: xs}`, passing it to a call that could hand it
 back, ranging over it in a loop that writes it), `append` in any other form
 than `xs = append(xs, a, ...)` (`ys = append(xs, a)`, `append(xs, ys...)`), an
 assignment of several values that writes an element (`xs[i], xs[j] = xs[j],
-xs[i]`), slicing a slice (`xs[i:j]`), an element of a
+xs[i]`), a slice with a capacity (`xs[i:j:k]`, `make([]T, n, c)`), an element of a
 slice written with its index, `xs == nil`, a range that assigns variables
 declared outside it (`for _, x = range xs`), arrays, maps, a pointer to anything but a struct, `nil` as anything but an
 `error` or a slice, a pointer that may be nil (the zero value of a pointer, `var p *S`,
@@ -2828,11 +2831,23 @@ through it. A slice is a `List` of its elements, and a nil slice the empty
 one: a slice that is written to shares its array with no other, so two slices
 that do cannot be told apart. `xs[i]` asks whether `0 <= i < len(xs)`, and so
 does `xs[i] = v`, after it has evaluated `xs`, `i` and `v`; `append(xs, a)` is
-the list with `a` at its end. That the list is then as long, or one longer,
+the list with `a` at its end. `xs[i:j]` asks whether `0 <= i <= j <= len(xs)`:
+Go allows `j` up to the capacity of `xs`, which may be more than its length,
+but a slice that comes from Whisker has no room past its elements, and asking
+more than Go does may only withhold a proof. That the list is then as long, or one longer,
 with the same elements but the one written or added, is given to the solver
 as lemmas, which it would only find by induction; the script is asked with
 them and without them at once, since with them it proves more and without
-them it finds counterexamples more readily. A `List[Int]` is handed to a
+them it finds counterexamples more readily. The facts are said as well of
+each slice the function makes, which the solver takes at once: of a slice the
+program has, which is far shorter than 2^62 elements, as every one is.
+`make([]T, n)` asks whether `0 <= n <= 2^32`: Go panics on a length it cannot
+allocate. With the lemmas, the list of `n` elements is left undefined but for
+what they say, since the solver would otherwise unfold it `n` times; so it
+proves, and the script without them finds the counterexamples. The
+comparison with Go works out the list on each input, which takes long for a
+long one: with a length that may be in the thousands, it may not finish, and
+the proof is then `unknown`. A `List[Int]` is handed to a
 `[]int` or `[]int64` parameter as it is; one whose elements the bridge would
 have to narrow, `[]int32` say, is not supported. A Go result that holds a
 slice is not supported either: a nil slice comes back to Whisker as `()`, not
