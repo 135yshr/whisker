@@ -349,16 +349,17 @@ func (c *Checker) unplacedTry(e *ast.TryExpr) types.Type {
 	return types.AnyType{}
 }
 
-// listOf is the type of a list of the types of its items: one type when they
-// agree, and a list of anything when they do not. A String and a named Go
-// string type that is an error agree, as a String: the String is no error.
+// listOf is the type of a list of the types of its items: the one they all
+// fit (see types.Join), and a list of anything when there is none.
 func (c *Checker) listOf(e *ast.ListLit, items []types.Type) types.Type {
 	elem := items[0]
 	for _, t := range items[1:] {
-		if types.MakesGoError(elem, t) {
-			elem = t
+		if types.IsAny(elem) || types.IsAny(t) {
+			continue
 		}
-		if !types.IsAny(elem) && !types.IsAny(t) && !elem.Equals(t) {
+		if j := types.Join(elem, t); j != nil {
+			elem = j
+		} else {
 			// A list of mixed things is a list of anything.
 			elem = types.AnyType{}
 		}

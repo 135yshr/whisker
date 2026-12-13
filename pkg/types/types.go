@@ -198,23 +198,30 @@ func (f FuncType) Equals(t Type) bool {
 	if !ok || len(f.Params) != len(o.Params) {
 		return false
 	}
+	// A parameter goes the other way: f stands for o when what o is given
+	// fits what f takes.
 	for i := range f.Params {
-		if !gradualEquals(f.Params[i], o.Params[i]) {
+		if !gradualEquals(o.Params[i], f.Params[i]) {
 			return false
 		}
 	}
 	return gradualEquals(f.Return, o.Return)
 }
 
-// gradualEquals compares two types inside a function type. A alias is the
-// type it names, on either side, so both are unwrapped first: StructType's own
-// Equals does not see through an alias.
+// gradualEquals compares two types inside a function type, a where b is put.
+// A alias is the type it names, on either side, so both are unwrapped first:
+// StructType's own Equals does not see through an alias. A named Go string
+// type that is an error is read as a String, but a String is no such error
+// (see GoType.Equals), so it is not peeled when b is a String.
 func gradualEquals(a, b Type) bool {
 	if a == nil || b == nil {
 		return true
 	}
 	if IsGoErrorParam(a) || IsGoErrorParam(b) {
 		return goErrorTakes(a) && goErrorTakes(b)
+	}
+	if stringForGoError(a, b) {
+		return false
 	}
 	a, b = Peel(a), Peel(b)
 	if IsAny(a) || IsAny(b) {
