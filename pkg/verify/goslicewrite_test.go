@@ -148,9 +148,9 @@ func Counts(xs []int) int {
 // Go can allocate.
 func TestMakeIsZeroValues(t *testing.T) {
 	wantProved(t, goRun(t, makeGo, "fn f(n Int, i Int) Int\n  requires n > 0 && n < 100 && i > 0 && i < n\n  ensures result == 7 + n\n{\n  lib.filled(n, i)\n}\n", "f"))
-	wantCounterexample(t, goRun(t, makeGo, "fn f(n Int, i Int) Int\n  requires n > -100 && n < 100 && i == 0\n  ensures true\n{\n  lib.filled(n, i)\n}\n", "f"), "", "the length made at lib/lib.go:4 is between 0 and 2^32 (in lib.Filled)")
+	wantCounterexample(t, goRun(t, makeGo, "fn f(n Int, i Int) Int\n  requires n > -100 && n < 100 && i == 0\n  ensures true\n{\n  lib.filled(n, i)\n}\n", "f"), "", "the length made at lib/lib.go:4 is between 0 and 4294967296 (in lib.Filled)")
 	wantProved(t, goRun(t, makeGo, "fn f(a Int, b Int) Int\n  requires a >= 0 && a < 3 && b >= 0 && b < 3 && a != b\n  ensures result == (if a == 0 || b == 0 { 100 } else { 0 }) + (if a == 1 || b == 1 { 10 } else { 0 }) + (if a == 2 || b == 2 { 1 } else { 0 })\n{\n  lib.counts([a, b])\n}\n", "f"))
-	wantCounterexample(t, goRun(t, makeGo, "fn f(n Int) Int\n  requires n >= 0\n  ensures true\n{\n  lib.huge(n)\n}\n", "f"), "", "the length made at lib/lib.go:10 is between 0 and 2^32 (in lib.Huge)")
+	wantCounterexample(t, goRun(t, makeGo, "fn f(n Int) Int\n  requires n >= 0\n  ensures true\n{\n  lib.huge(n)\n}\n", "f"), "", "the length made at lib/lib.go:10 is between 0 and 4294967296 (in lib.Huge)")
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + makeGo}, "lib.Filled", "lib.Counts")
 	for _, f := range funcs {
 		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
@@ -161,4 +161,18 @@ func TestMakeIsZeroValues(t *testing.T) {
 			t.Errorf("%v", m)
 		}
 	}
+}
+
+// Go panics on a slice whose bytes pass what it allocates, which is less on a
+// 32-bit target and for larger elements: make asks for no more than that.
+func TestMakeIsLimitedByWhatTheTargetAllocates(t *testing.T) {
+	files := func() map[string]string {
+		return map[string]string{"lib/lib.go": "package lib\n\ntype P struct{ A, B, C int64 }\n\nfunc Words(n int) int { return len(make([]int64, n)) }\n\nfunc Points(n int) int { return len(make([]P, n)) }\n"}
+	}
+	wantCounterexample(t, goRunFiles(t, files(), "386", "fn f(n Int) Int\n  requires n >= 0 && n < 2147483647\n  ensures true\n{\n  lib.words(n)\n}\n", "f"), "",
+		"the length made at lib/lib.go:5 is between 0 and 268435455 (in lib.Words)")
+	wantProved(t, goRunFiles(t, files(), "386", "fn f(n Int) Int\n  requires n >= 0 && n <= 268435455\n  ensures result == n\n{\n  lib.words(n)\n}\n", "f"))
+	wantCounterexample(t, goRunFiles(t, files(), "386", "fn f(n Int) Int\n  requires n >= 0 && n <= 268435455\n  ensures true\n{\n  lib.points(n)\n}\n", "f"), "",
+		"the length made at lib/lib.go:7 is between 0 and 89478485 (in lib.Points)")
+	wantProved(t, goRunFiles(t, files(), "amd64", "fn f(n Int) Int\n  requires n >= 0 && n <= 4294967296\n  ensures result == n\n{\n  lib.points(n)\n}\n", "f"))
 }

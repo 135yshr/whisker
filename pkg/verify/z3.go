@@ -223,7 +223,9 @@ func askIn(parent context.Context, z3, script string, timeout time.Duration) (ve
 	// them, a function whose definition only slows the solver down is left
 	// undefined, said only by the lemmas and their instances, which are true
 	// of it: unsat is then still a proof, but sat is no model, and only the
-	// script without them is taken at its sat.
+	// script without them is taken at its sat. That script leaves out their
+	// instances too: true as they are, one about a list made of a length the
+	// solver picks would have it work the list out to that length.
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	type answer struct {
@@ -234,7 +236,7 @@ func askIn(parent context.Context, z3, script string, timeout time.Duration) (ve
 	answers := make(chan answer, 2)
 	with := stripMarked(script, definitionMark)
 	opaque := with != script
-	for _, s := range []string{with, stripMarked(script, lemmaMark, opaqueMark)} {
+	for _, s := range []string{with, stripMarked(script, lemmaMark, opaqueMark, instanceMark)} {
 		go func() {
 			v, r, e := askOnce(ctx, z3, s, timeout)
 			answers <- answer{v, r, e, s == with}

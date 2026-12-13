@@ -397,7 +397,8 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 			if holdsPointer(*ty.Elem) {
 				t.reject(e.Pos(), "the zero value of %s holds a nil pointer, which is not read: a pointer is read only when it is made with &T{...}", ty.Elem.Go)
 			}
-			return &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, At: at}
+			elem := t.p.info.TypeOf(e).Underlying().(*types.Slice).Elem()
+			return &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, Max: t.r.maxMake(elem), At: at}
 		}
 		if obj.Name() == "append" {
 			// checkWrites has seen that it is xs = append(xs, a, ...).

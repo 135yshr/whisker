@@ -2755,9 +2755,8 @@ func (t *translator) repFun(s sort) string {
 	return name
 }
 
-// maxMake is the longest slice make is asked to make: 2^32 elements of up to
-// 64 KiB each fit in what Go may allocate (2^48 bytes on amd64), and Go
-// panics on a length it cannot.
+// maxMake is the longest slice make is ever asked to make: the reader asks
+// for no more than 2^32 elements, and fewer where Go could not allocate them.
 const maxMake = 1 << 32
 
 // subFun is the recursive function that takes the elements of a list of the

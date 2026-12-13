@@ -728,11 +728,11 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return val{}, unsup("%s: a make of something that is not a slice in %s", e.At, fr.f.Qualified)
 		}
 		// Go panics on a negative length, and on one whose elements do not fit
-		// in what it may allocate (2^48 bytes on amd64): 2^32 elements of up
-		// to 64 KiB each do, and a longer slice is asked not to be made.
+		// in what it may allocate: a longer slice than the reader found Go
+		// allocates on every target of the architecture is asked not to be made.
 		w := index65(n)
-		t.goObligation("make", fmt.Sprintf("the length made at %s is between 0 and 2^32 (in %s)", e.At, fr.f.Qualified),
-			fmt.Sprintf("(or (bvslt %s (_ bv0 65)) (bvsgt %s (_ bv%d 65)))", w, w, maxMake))
+		t.goObligation("make", fmt.Sprintf("the length made at %s is between 0 and %d (in %s)", e.At, e.Max, fr.f.Qualified),
+			fmt.Sprintf("(or (bvslt %s (_ bv0 65)) (bvsgt %s (_ bv%d 65)))", w, w, min(e.Max, maxMake)))
 		n64 := extend(w, sort{bits: 65, signed: true}, 64)
 		term := fmt.Sprintf("(%s %s %s)", t.repFun(s), n64, z.term)
 		t.lengthFact(s, term, fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s %s))", n64, n64, bvLit(maxMake, sort{bits: 64, signed: true})), n64)

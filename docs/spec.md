@@ -2841,8 +2841,14 @@ them and without them at once, since with them it proves more and without
 them it finds counterexamples more readily. The facts are said as well of
 each slice the function makes, which the solver takes at once: of a slice the
 program has, which is far shorter than 2^62 elements, as every one is.
-`make([]T, n)` asks whether `0 <= n <= 2^32`: Go panics on a length it cannot
-allocate. With the lemmas, the list of `n` elements is left undefined but for
+`make([]T, n)` asks whether `0 <= n` and `n` is at most the longest slice Go
+allocates on every target of the architecture: Go panics on a length whose
+bytes pass what it may allocate, which is 2^40 bytes or more on a 64-bit target
+and 2^31 - 1 or more on a 32-bit one and WebAssembly, depending on the
+operating system. The question is `n <= 2^32` or fewer, `n <= 268435455` for a
+`[]int64` on `386` say: a longer slice is asked not to be made, even where the
+target would make it. Running out of memory, as a slice that may be allocated
+can, is outside the model, as it is for a Whisker program. With the lemmas, the list of `n` elements is left undefined but for
 what they say, since the solver would otherwise unfold it `n` times; so it
 proves, and the script without them finds the counterexamples. The
 comparison with Go works out the list on each input, which takes long for a

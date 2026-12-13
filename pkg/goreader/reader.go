@@ -334,3 +334,21 @@ func (r *Reader) read(importPath, name string) result {
 	r.funcs[key] = res
 	return res
 }
+
+// maxMake is the longest slice of elem make is asked to make: 2^32 elements,
+// or fewer where their bytes would pass what Go allocates on the target. Go
+// panics on a slice whose bytes pass a limit that depends on the operating
+// system as well: on a 64-bit target the least is 2^40 bytes (iOS), and on a
+// 32-bit one or WebAssembly 2^31 - 1 (MIPS).
+func (r *Reader) maxMake(elem types.Type) uint64 {
+	const most = 1 << 32
+	limit := uint64(1<<31 - 1)
+	if r.word == 64 && r.cfg.GOARCH != "wasm" {
+		limit = 1 << 40
+	}
+	size := uint64(r.sizes.Sizeof(elem))
+	if size == 0 {
+		return most
+	}
+	return min(most, limit/size)
+}

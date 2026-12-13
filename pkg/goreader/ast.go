@@ -348,11 +348,15 @@ type Append struct {
 }
 
 // Make is make([]T, N): N copies of Zero, the zero value of the element type.
-// N has to be zero or more, as Go panics otherwise. A capacity is not read.
+// N has to be zero or more, as Go panics otherwise, and at most Max. A
+// capacity is not read.
 type Make struct {
 	N, Zero Expr
 	T       Type
-	At      Pos
+	// Max is the longest slice of these elements Go allocates on every
+	// target of the architecture: past what it may allocate, Go panics.
+	Max uint64
+	At  Pos
 }
 
 func (e *Make) Type() Type { return e.T }
