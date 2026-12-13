@@ -9,6 +9,7 @@ import (
 	"go/types"
 	"math/big"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -29,9 +30,13 @@ type fn struct {
 	named   []*Var
 	temps   int
 	callees map[*Func]bool
-	// loop is the body of the loop being read, nil outside one: a variable
-	// declared outside it is not assigned in it.
-	loop *ast.BlockStmt
+	// loop is the body of the loop being read, nil outside one, loopAt where
+	// the loop starts, and accs the variables declared outside it that it
+	// assigns.
+	loop    *ast.BlockStmt
+	loopAt  token.Pos
+	accs    []string
+	accVars []*types.Var
 	// sentinels are the sentinel errors the function names.
 	sentinels map[*Sentinel]bool
 }
@@ -340,12 +345,17 @@ func (t *fn) target(e ast.Expr) string {
 	if !t.local(obj) {
 		t.reject(e.Pos(), "a package variable is not read")
 	}
-	if t.loop != nil && (obj.Pos() < t.loop.Pos() || obj.Pos() >= t.loop.End()) {
-		t.reject(e.Pos(), "a loop that assigns %s, which is declared outside it, is not read: %s", id.Name, searchLoop)
-	}
 	// The type has to be one that is read, so that a later use is.
 	t.convert(e.Pos(), obj.Type())
-	return t.name(obj)
+	name := t.name(obj)
+	if t.loop != nil && obj.Pos() >= t.loopAt && obj.Pos() < t.loop.Pos() {
+		t.reject(e.Pos(), "a loop that assigns %s, which the loop declares, is not read: %s", id.Name, searchLoop)
+	}
+	if t.loop != nil && (obj.Pos() < t.loop.Pos() || obj.Pos() >= t.loop.End()) && !slices.Contains(t.accs, name) {
+		t.accs = append(t.accs, name)
+		t.accVars = append(t.accVars, obj)
+	}
+	return name
 }
 
 // typeOfTarget is the type of what an assignment writes, for reading nil.

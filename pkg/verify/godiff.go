@@ -5,9 +5,11 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -224,8 +226,12 @@ type goModelOf struct {
 type goFail struct {
 	kind, desc, sym string
 	// inLoop is set for an obligation in a loop, which a run breaks when it
-	// does at some index: it is asked of the solver on its own.
+	// does at some index: it is asked of the solver on its own. at is set for
+	// one in a fold, and is the function of the index that says it breaks
+	// there; loop is that fold.
 	inLoop bool
+	at     string
+	loop   goLoop
 }
 
 // goPanicKind is the panic each kind of obligation stands for.
@@ -261,12 +267,29 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 		if !ok {
 			return nil, fmt.Errorf("error: %s has an obligation of kind %s, which a run of it alone does not meet", f.Qualified, p.kind)
 		}
-		sym := t.define("fails", val{term: p.goal, sort: boolSort}).term
-		inLoop := false
+		fl := goFail{kind: kind, desc: p.desc}
 		for _, l := range t.goLoops {
-			inLoop = inLoop || strings.Contains(p.goal, l.at)
+			if !slices.Contains(strings.FieldsFunc(p.goal, func(r rune) bool { return r == '(' || r == ')' || unicode.IsSpace(r) }), l.at) {
+				continue
+			}
+			fl.inLoop = true
+			if l.fold {
+				// The goal with the index given and the variables of the fold
+				// as it leaves them there: the definitions of the body
+				// name the index and the variables, so they are written in
+				// its scope.
+				k := t.fresh("k")
+				binds := []string{fmt.Sprintf("(%s %s)", l.at, k)}
+				for i, a := range l.accs {
+					binds = append(binds, fmt.Sprintf("(%s (%s %s))", a, l.uptos[i], k))
+				}
+				fl.at = t.fresh("fails_at")
+				fl.loop = l
+				t.defs = append(t.defs, fmt.Sprintf("(define-fun %s ((%s %s)) Bool (let (%s) %s))", fl.at, k, l.sort.smt(), strings.Join(binds, " "), t.letIn(l.mark, p.goal)))
+			}
 		}
-		m.fails = append(m.fails, goFail{kind: kind, desc: p.desc, sym: sym, inLoop: inLoop})
+		fl.sym = t.define("fails", val{term: p.goal, sort: boolSort}).term
+		m.fails = append(m.fails, fl)
 	}
 	m.bytes = t.declared["byte_at"]
 	m.roots = t.byteRoots
@@ -288,10 +311,10 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 // character instead, which with the input fixed the solver works out.
 func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	var asked []string
-	var inLoop []string
+	var inLoop []goFail
 	for _, fl := range m.fails {
 		if fl.inLoop {
-			inLoop = append(inLoop, fl.sym)
+			inLoop = append(inLoop, fl)
 			continue
 		}
 		asked = append(asked, fl.sym)
@@ -318,7 +341,18 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	for i, p := range m.params {
 		syms[i] = p.term
 	}
-	for _, c := range cases {
+	// What each input asks besides: in a fold, an obligation at each index
+	// up to the longest string or slice of the input, evaluated in the
+	// model, since everything it rests on is fixed there; and the
+	// obligations in a loop, asked of the solver, each under what it is
+	// asked under.
+	type atIndex struct {
+		sym, term string
+	}
+	type check struct{ sym, assuming string }
+	ats := make([][]atIndex, len(cases))
+	checks := make([][]check, len(cases))
+	for ci, c := range cases {
 		b.WriteString("(push 1)\n")
 		longest := 0
 		for i, p := range m.params {
@@ -341,9 +375,30 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 				b.WriteString(l.instance(k))
 			}
 		}
-		fmt.Fprintf(&b, "(check-sat)\n(get-value (%s))\n", strings.Join(asked, " "))
-		for _, sym := range inLoop {
-			fmt.Fprintf(&b, "(check-sat-assuming (%s))\n", sym)
+		terms := slices.Clone(asked)
+		for _, fl := range inLoop {
+			if fl.at == "" {
+				checks[ci] = append(checks[ci], check{fl.sym, fl.sym})
+				continue
+			}
+			// A fold is worked out at an index given far more readily than
+			// at one the solver picks: each index up to the longest string or
+			// slice of the input is evaluated, and the solver is asked of the
+			// rest.
+			rest := "false"
+			for k := 0; k <= longest; k++ {
+				if K, ok := fl.loop.index(k); ok {
+					term := fmt.Sprintf("(%s %s)", fl.at, K)
+					ats[ci] = append(ats[ci], atIndex{fl.sym, term})
+					terms = append(terms, term)
+					rest = or(rest, fmt.Sprintf("(= %s %s)", fl.loop.at, K))
+				}
+			}
+			checks[ci] = append(checks[ci], check{fl.sym, fl.sym + " " + not(rest)})
+		}
+		fmt.Fprintf(&b, "(check-sat)\n(get-value (%s))\n", strings.Join(terms, " "))
+		for _, ch := range checks[ci] {
+			fmt.Fprintf(&b, "(check-sat-assuming (%s))\n", ch.assuming)
 		}
 		b.WriteString("(pop 1)\n")
 	}
@@ -357,7 +412,9 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	runErr := cmd.Run()
 	answers := readSexps(out.String())
 	outcomes := make([]GoOutcome, 0, len(cases))
-	for i := 0; i+1 < len(answers) && len(outcomes) < len(cases); i += 2 + len(inLoop) {
+	for i, step := 0, 0; i+1 < len(answers) && len(outcomes) < len(cases); i += step {
+		ci := len(outcomes)
+		step = 2 + len(checks[ci])
 		if !answers[i].isAtom() || answers[i].atom != "sat" {
 			break
 		}
@@ -369,14 +426,28 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 		}
 		broken := map[string]bool{}
 		decided := true
-		for j, sym := range inLoop {
+		// The values at an index follow those asked by name, in order.
+		if got := answers[i+1].list; len(got) != len(asked)+len(ats[ci]) {
+			decided = false
+		} else {
+			for j, a := range ats[ci] {
+				switch v := got[len(asked)+j]; {
+				case len(v.list) == 2 && v.list[1].isAtom() && v.list[1].atom == "true":
+					broken[a.sym] = true
+				case len(v.list) == 2 && v.list[1].isAtom() && v.list[1].atom == "false":
+				default:
+					decided = false
+				}
+			}
+		}
+		for j, ch := range checks[ci] {
 			if i+2+j >= len(answers) {
 				decided = false
 				break
 			}
 			switch a := answers[i+2+j]; {
 			case a.isAtom() && a.atom == "sat":
-				broken[sym] = true
+				broken[ch.sym] = true
 			case a.isAtom() && a.atom == "unsat":
 			default:
 				decided = false

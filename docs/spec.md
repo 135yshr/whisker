@@ -2657,12 +2657,15 @@ What is read:
   without `fallthrough`, a `switch` with no tag (a `default` and several values
   in a `case` are fine), local variables with `:=`, `var` and `=`, `x += 1` and
   the other operators that assign, `x++` and `x--`, and blocks;
-- a loop that searches: `for i := a; i < b; i++ { ... }`, `for i := range n`
-  over an integer `n`, or `for i, x := range xs` over a slice (either name may
-  be `_` or left out; `xs` is evaluated once), whose bound does not read `i`, whose body assigns
-  nothing declared outside it (its own locals are fine) and may `return`. It
-  is read as what it is, the first `i` at which the body returns, or none, for
-  a bound of any size: it is not unrolled;
+- a loop: `for i := a; i < b; i++ { ... }`, `for i := range n` over an
+  integer `n`, or `for i, x := range xs` over a slice (either name may be `_`
+  or left out; `xs` is evaluated once), whose bound does not read `i` and whose
+  body assigns neither `i` nor `x`. A body that assigns nothing declared
+  outside it (its own locals are fine) may `return`: the loop is a search, the
+  first `i` at which the body returns, or none. A body that assigns variables
+  declared outside it (`total += x`, under an `if` or not) makes the loop a
+  fold: each iteration starts from what the one before left in them. Either
+  is read for a bound of any size: it is not unrolled;
 - `const` and `iota`, in a package or in a function;
 - integer and `bool` values, `+ - * / % & | ^ &^ << >>`, the unary `- ^ !`,
   comparisons, `&&` and `||` (which stop as Go's do), and conversions between
@@ -2682,9 +2685,10 @@ What is read:
   `.wsk` file sits in: a package under a `go.mod` of its own, reached with
   `replace`, is another module and is not read.
 
-What is not read, and the reason the error gives: a loop that is not a search
+What is not read, and the reason the error gives: a loop of another form
 (a loop inside a loop, `for cond {}`, `for {}`, `for i := 0; ; i++`, `break`, `continue`, a loop
-that assigns a variable declared outside it, a condition other than `i <` a
+that assigns its own `i` or `x`, a bound that reads a variable the body
+assigns (Go reads it again before each iteration), a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
 with a loop of its own), a `range` over anything but an integer or a slice (over a
 string, which yields runes in Go: `for i := 0; i < len(s); i++` reads its
@@ -2780,10 +2784,10 @@ in a function that the one you called calls, the error names both, as
 path, as `(in loop.Sum, reached by top.K → viaLoop.Twice → loop.Sum)`:
 
 ```text
-error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as a search, for i := a; i < b; i++ { ... } or for i := range n, whose body assigns nothing declared outside it and may return); declare it as effect fn to let it have side effects
+error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as for i := a; i < b; i++ { ... }, for i := range n or for i, x := range xs, whose body may return or assign variables declared outside it); declare it as effect fn to let it have side effects
 ```
 
-A Go change that makes a function unreadable (a loop that sums added to it) makes the
+A Go change that makes a function unreadable (a loop inside a loop added to it) makes the
 Whisker that calls it from a pure `fn` fail to compile, with that message.
 
 Go's meaning is kept for what is read: `int` and `uint` are as wide as the
@@ -2820,7 +2824,20 @@ index at which its body returns, or none, said once for every index rather
 than unrolled, so a theorem about every byte of a string of any length is
 proved; a broken `ensures` that went through a `return` in it names the loop,
 `in Go: password.NewPassword returned in the loop at
-password/password.go:13`. The loop is said once, so it is not said for each
+password/password.go:13`. A loop that assigns variables declared outside it
+is a fold: each of them is a function of the index the loop has reached,
+defined by recursion from its value before the loop, and what the body asks
+(a divisor that is not zero, an index in range) is asked at every index in
+range, with the variables as the loop has left them there. The solver
+has no induction, so a fact about a fold over a slice it does not know
+(`total >= 0` over prices that are not negative) is `unknown`, as for
+`fold`; over a list written out, or up to an integer bound it can count to
+(`requires n <= 4`), it is proved. A
+fold whose body also returns or panics is not supported yet (`the loop in
+lib.F assigns s, declared outside it, and also returns or panics, which is not
+supported yet`). The comparison with Go runs the loop: one whose bound is far
+beyond what the inputs hold (`for i := 0; i < n; i++` with `n` near 2^63)
+runs as long in Go, and the proof is then `unknown`. The loop is said once, so it is not said for each
 element where a function is given to `map`, `filter` or `fold`: a Go loop
 reached there, through a lambda or a named function, is refused (`a loop of Go
 (in lib.HasA, lib/lib.go:4) in a function given to map, filter or fold is not

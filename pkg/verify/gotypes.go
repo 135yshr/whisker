@@ -227,7 +227,13 @@ func (t *translator) tieBytes(x string) {
 // that is open: it names the index, or a symbol defined (see define) as a term
 // that does, as a local of the loop's body is (tail := s[i:]).
 func (t *translator) loopDependent(x string) bool {
-	if len(t.goLoopVars) == 0 {
+	return t.dependsOn(x, t.goLoopVars)
+}
+
+// dependsOn says whether the term x names one of syms, or a symbol defined
+// (see define) as a term that does.
+func (t *translator) dependsOn(x string, syms []string) bool {
+	if len(syms) == 0 {
 		return false
 	}
 	defs := make(map[string]string, len(t.defRecs))
@@ -238,7 +244,7 @@ func (t *translator) loopDependent(x string) bool {
 	var dep func(term string) bool
 	dep = func(term string) bool {
 		for _, sym := range strings.FieldsFunc(term, func(r rune) bool { return r == '(' || r == ')' || unicode.IsSpace(r) }) {
-			if slices.Contains(t.goLoopVars, sym) {
+			if slices.Contains(syms, sym) {
 				return true
 			}
 			if body, ok := defs[sym]; ok && !seen[sym] {
