@@ -266,6 +266,8 @@ func unaliased(t types.Type) types.Type {
 		return types.Typ[u.Kind()]
 	case *types.Pointer:
 		return types.NewPointer(unaliased(u.Elem()))
+	case *types.Slice:
+		return types.NewSlice(unaliased(u.Elem()))
 	case *types.Struct:
 		fields := make([]*types.Var, u.NumFields())
 		tags := make([]string, u.NumFields())

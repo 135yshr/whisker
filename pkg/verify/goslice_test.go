@@ -120,3 +120,32 @@ func TestTheModelOfSlicesAgreesWithGo(t *testing.T) {
 		}
 	}
 }
+
+// The elements of a slice written out are evaluated in the order they are
+// written, as Go does: the first to panic is the first written.
+func TestTheElementsOfASliceAreEvaluatedInOrder(t *testing.T) {
+	lib := "func A(n int) int {\n\treturn 1 / n\n}\n\nfunc B(n int) int {\n\treturn 1 << (n - 1)\n}\n\nfunc Pair(n int) int {\n\txs := []int{A(n), B(n)}\n\treturn xs[0]\n}\n"
+	rep := goRun(t, lib, "fn f(n Int) Int\n  ensures true\n{\n  lib.pair(n)\n}\n", "f")
+	wantCounterexample(t, rep, "", "the divisor at lib/lib.go:4 is not zero (in lib.A)")
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + lib}, "lib.Pair")
+	m, err := verify.DiffGo(funcs[0], run, z3, 7, verify.DefaultGoCases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m != nil {
+		t.Errorf("%v", m)
+	}
+}
+
+// A conversion between two slice types is read when their elements are one
+// type to verify, and refused when they are not: two structs whose tags
+// differ are two types.
+func TestAConversionBetweenSlicesKeepsItsElements(t *testing.T) {
+	lib := "type A []struct {\n\tX int `a`\n}\n\ntype B []struct {\n\tX int `b`\n}\n\ntype C []int\n\nfunc Conv() int {\n\txs := A{{X: 1}}\n\tys := B(xs)\n\treturn len(ys)\n}\n\nfunc Same(xs []int) int {\n\treturn len(C(xs))\n}\n"
+	wantProved(t, goRun(t, lib, "fn f(xs List[Int]) Int\n  ensures result == len(xs)\n{\n  lib.same(xs)\n}\n", "f"))
+	_, err := goTranslate(t, map[string]string{"lib/lib.go": "package lib\n\n" + lib}, "amd64", "fn f() Int {\n  lib.conv()\n}\n", "f")
+	want := "a Go conversion from"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+}

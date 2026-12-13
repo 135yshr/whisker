@@ -103,3 +103,16 @@ func TestATagCannotSpellAnEmbeddedField(t *testing.T) {
 		t.Errorf("an embedded field and a tagged one share the key %q", x.Key)
 	}
 }
+
+// An alias inside a slice inside a struct with no name is the type it names:
+// struct{ X []I } and struct{ X []int } are one type when I = int.
+func TestAnAliasInsideASliceHasTheTypesKey(t *testing.T) {
+	f := mustRead(t, lib(t, "type I = int\n\ntype N int\n\nfunc F(a struct{ X []I }, b struct{ X []int }, c struct{ X []N }) int { return len(a.X) + len(b.X) + len(c.X) }"), "F")
+	a, b, c := f.Params[0].Type, f.Params[1].Type, f.Params[2].Type
+	if a.Key != b.Key {
+		t.Errorf("the struct with the alias has the key %q, the one with int %q", a.Key, b.Key)
+	}
+	if c.Key == b.Key {
+		t.Errorf("a slice of a defined type shares the key %q", c.Key)
+	}
+}

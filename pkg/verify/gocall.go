@@ -652,9 +652,10 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return val{}, err
 		}
 		to := t.goSort(e.T)
-		if to.isBool || x.sort.isBool || to.isStr || x.sort.isStr || to.data != nil || x.sort.data != nil || e.T.Kind == goreader.Error {
-			// A pointer to a struct is read as the struct, and a named
-			// string type as a string: such a conversion changes nothing.
+		if to.isBool || x.sort.isBool || to.isStr || x.sort.isStr || to.data != nil || x.sort.data != nil || to.isList() || x.sort.isList() || e.T.Kind == goreader.Error {
+			// A pointer to a struct is read as the struct, a named string
+			// type as a string, and a named slice type as a list of its
+			// elements: such a conversion changes nothing.
 			if !to.equal(x.sort) {
 				return val{}, unsup("%s: a Go conversion from %s to %s is not translated", e.At, e.X.Type(), e.T)
 			}
@@ -690,13 +691,21 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 	case *goreader.Composite:
 		s := t.goSort(e.T)
 		if e.T.Kind == goreader.SliceKind {
-			term := nilOf(s)
-			for i := len(e.Fields) - 1; i >= 0; i-- {
-				v, err := t.goExpr(fr, e.Fields[i], env)
+			// The elements are evaluated in the order they are written, as
+			// Go calls functions, and then put into the list from its end.
+			// Go evaluates the calls before the operands that are not
+			// calls, which is not followed here yet: see #164.
+			elems := make([]string, len(e.Fields))
+			for i, fe := range e.Fields {
+				v, err := t.goExpr(fr, fe, env)
 				if err != nil {
 					return val{}, err
 				}
-				term = fmt.Sprintf("(cons_%s %s %s)", s.smt(), v.term, term)
+				elems[i] = v.term
+			}
+			term := nilOf(s)
+			for i := len(elems) - 1; i >= 0; i-- {
+				term = fmt.Sprintf("(cons_%s %s %s)", s.smt(), elems[i], term)
 			}
 			return val{term: term, sort: s}, nil
 		}

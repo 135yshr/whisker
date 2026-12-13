@@ -2686,7 +2686,7 @@ What is not read, and the reason the error gives: a loop that is not a search
 (a loop inside a loop, `for cond {}`, `for {}`, `for i := 0; ; i++`, `break`, `continue`, a loop
 that assigns a variable declared outside it, a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
-with a loop of its own), a `range` over anything but an integer (over a
+with a loop of its own), a `range` over anything but an integer or a slice (over a
 string, which yields runes in Go: `for i := 0; i < len(s); i++` reads its
 bytes), joining strings with `+`, a conversion to or from a string, writing to
 a slice (`xs[i] = v`, `append`), slicing a slice (`xs[i:j]`), an element of a
