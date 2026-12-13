@@ -36,6 +36,14 @@ const (
 	UInt
 	// Bool is bool.
 	Bool
+	// String is string: a run of bytes, of a length that is an int.
+	String
+	// Struct is a struct of the module, or a pointer to one: Fields says what
+	// it holds. A pointer is read as what it points at, which is only read.
+	Struct
+	// Error is error: nil, or one of the module's sentinel errors (see
+	// Sentinel).
+	Error
 )
 
 // Type is a type that is read. Named types are what they are made of: the
@@ -49,6 +57,37 @@ type Type struct {
 	Signed bool
 	// Go is how Go spells the type, for messages.
 	Go string
+	// Fields are the fields of a Struct, in order.
+	Fields []Field
+	// Pointer is set for a pointer to a Struct.
+	Pointer bool
+	// Key names a Struct apart from every other: its type with full import
+	// paths, the same for a pointer to it.
+	Key string
+}
+
+// Field is a field of a struct.
+type Field struct {
+	Name string
+	Type Type
+}
+
+// Sentinel is a sentinel error of the module: a package variable declared
+// `var ErrX = errors.New("message")`, with a constant message, that nothing in
+// the module assigns. It is the one package variable that is read: it never
+// changes.
+type Sentinel struct {
+	// Pkg is the import path of its package, Name its name, and Qualified how
+	// a message names it.
+	Pkg, Name, Qualified string
+	Message              string
+	At                   Pos
+	// ID tells it apart from every other sentinel the reader read: a Go error
+	// is nil (0) or one of them. It is never 0.
+	ID int
+	// Twin is another sentinel of the same package with the same message, or
+	// nil: once an error is its message, the two cannot be told apart.
+	Twin *Sentinel
 }
 
 func (t Type) String() string { return t.Go }
@@ -75,6 +114,14 @@ type Func struct {
 	// Calls are the functions this one calls directly, once each, in the order
 	// they are first called.
 	Calls []*Func
+	// Recv is the receiver of a method, which is also its first parameter;
+	// it is nil for a function. Name is then the type's name, a dot, and the
+	// method's.
+	Recv *Param
+	// Sentinels are the sentinel errors the function names, once each.
+	Sentinels []*Sentinel
+	// Loops reports whether the function, or one it calls, has a loop.
+	Loops bool
 }
 
 // Reached lists the functions f calls, directly or not, each once, in the
@@ -125,7 +172,8 @@ func (r *Rejection) Error() string {
 	return s
 }
 
-// Stmt is a statement that is read: an Assign, an If, a Return or a Panic.
+// Stmt is a statement that is read: an Assign, an If, a Return, a Panic or a
+// For.
 type Stmt interface{ stmt() }
 
 // Assign sets Targets to Values. With as many values as targets the assignment
@@ -158,7 +206,22 @@ type Panic struct {
 	At      Pos
 }
 
+// For is a search loop: Body runs with Var (a name of its own, "_" when it has
+// none) at From, From+1, ... up to To, To left out, stopping at the first
+// iteration that returns or panics. To is worked out once, before the loop:
+// nothing in the body changes what it reads. The body assigns nothing that
+// lives on after an iteration, so a loop is the first index where its body
+// returns, or none.
+type For struct {
+	Var      string
+	VarType  Type
+	From, To Expr
+	Body     []Stmt
+	At       Pos
+}
+
 func (*Assign) stmt() {}
+func (*For) stmt()    {}
 func (*If) stmt()     {}
 func (*Return) stmt() {}
 func (*Panic) stmt()  {}
@@ -172,12 +235,16 @@ type Expr interface {
 	Pos() Pos
 }
 
-// Lit is a constant: an integer in Int, a boolean in Bool. go/types folded it.
+// Lit is a constant: an integer in Int, a boolean in Bool, a string in Str.
+// go/types folded it. An Error is nil, with Int 0, or a sentinel, with Int its
+// ID.
 type Lit struct {
-	Int  *big.Int
-	Bool bool
-	T    Type
-	At   Pos
+	Int      *big.Int
+	Bool     bool
+	Str      string
+	Sentinel *Sentinel
+	T        Type
+	At       Pos
 }
 
 // Var is a parameter or a local variable, by its unique name.
@@ -224,12 +291,61 @@ type Call struct {
 	At      Pos
 }
 
+// Len is len(X) of a string: its length in bytes, an int.
+type Len struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
+// Index is X[I] of a string: the byte at I. I has to be in range.
+type Index struct {
+	X, I Expr
+	T    Type
+	At   Pos
+}
+
+// Slice is X[Lo:Hi] of a string; Lo or Hi is nil when it is left out.
+type Slice struct {
+	X, Lo, Hi Expr
+	T         Type
+	At        Pos
+}
+
+// Composite is a struct written out, T{...} or &T{...}: Fields has a value for
+// each field, in order, the zero value where none is written.
+type Composite struct {
+	Fields []Expr
+	T      Type
+	At     Pos
+}
+
+// Select is the field at Field of X, a struct or a pointer to one.
+type Select struct {
+	X     Expr
+	Field int
+	T     Type
+	At    Pos
+}
+
 func (e *Lit) Type() Type     { return e.T }
 func (e *Var) Type() Type     { return e.T }
 func (e *Unary) Type() Type   { return e.T }
 func (e *Binary) Type() Type  { return e.T }
 func (e *Convert) Type() Type { return e.T }
 func (e *Call) Type() Type    { return e.Results[0] }
+
+func (e *Len) Type() Type       { return e.T }
+func (e *Index) Type() Type     { return e.T }
+func (e *Slice) Type() Type     { return e.T }
+func (e *Composite) Type() Type { return e.T }
+func (e *Select) Type() Type    { return e.T }
+
+func (e *Len) Pos() Pos       { return e.At }
+func (e *Index) Pos() Pos     { return e.At }
+func (e *Slice) Pos() Pos     { return e.At }
+func (e *Composite) Pos() Pos { return e.At }
+func (e *Select) Pos() Pos    { return e.At }
 
 func (e *Lit) Pos() Pos     { return e.At }
 func (e *Var) Pos() Pos     { return e.At }

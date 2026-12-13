@@ -66,7 +66,7 @@ func TestTranspileAcceptsAPureFnCallingAReadGoFunction(t *testing.T) {
 	bad := pureApp(t, pureImports+"fn total(n Int) Int { loop.sum(n) }\nprint(total(3))\n")
 	path = filepath.Join(bad, "main.wsk")
 	src, _ = os.ReadFile(path)
-	if _, err := whiskerCompiler().CompileToGo(string(src), path); err == nil || !strings.Contains(err.Error(), "loop/loop.go:5: a for loop is not read") {
+	if _, err := whiskerCompiler().CompileToGo(string(src), path); err == nil || !strings.Contains(err.Error(), "loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read") {
 		t.Errorf("got %v", err)
 	}
 }

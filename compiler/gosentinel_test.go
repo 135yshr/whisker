@@ -1,0 +1,210 @@
+package compiler_test
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// tokenGo is a package of the user's module with sentinel errors, a struct, a
+// method with a value receiver and one with a pointer receiver that only reads.
+const tokenGo = `package token
+
+import "errors"
+
+type Token struct{ word string }
+
+var (
+	ErrEmpty   = errors.New("token is empty")
+	ErrTooLong = errors.New("token is too long")
+)
+
+func NewToken(s string) (Token, error) {
+	if len(s) == 0 {
+		return Token{}, ErrEmpty
+	}
+	if len(s) > 8 {
+		return Token{}, ErrTooLong
+	}
+	return Token{word: s}, nil
+}
+
+func (t Token) Word() string { return t.word }
+
+func Short() *Token { return &Token{word: "hi"} }
+
+func (t *Token) Len() int { return len(t.word) }
+`
+
+// A sentinel error of the user's module is a String, its message, at run time
+// as in verify, so a pure fn compares the error of a Result with it; methods
+// read completely are pure.
+func TestASentinelOfTheUsersModuleIsItsMessage(t *testing.T) {
+	offlineGo(t)
+	dir := t.TempDir()
+	writeModTree(t, dir, map[string]string{
+		"go.mod":         "module example.com/app\n\ngo 1.27\n",
+		"token/token.go": tokenGo,
+		"main.wsk": `import go "example.com/app/token"
+
+fn describe(s String) String {
+  match token.newToken(s) {
+    Ok(t) => "token " + t.word()
+    Err(e) => if e == token.errEmpty { "empty" } else { "error: " + e }
+  }
+}
+
+fn shortLen() Int { token.short().len() }
+
+print(token.errTooLong)
+print(describe("cat"))
+print(describe(""))
+print(describe("caterpillar"))
+print(shortLen())
+`,
+	})
+	out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+	want := "token is too long\ntoken cat\nempty\nerror: token is too long\n2\n"
+	if err != nil || out != want {
+		t.Fatalf("got %q, %v\nwant %q", out, err, want)
+	}
+}
+
+// A package variable that is assigned in the module is no sentinel: it keeps
+// the type it had, and is not a String.
+func TestAnAssignedErrorVariableIsNoSentinel(t *testing.T) {
+	offlineGo(t)
+	dir := t.TempDir()
+	writeModTree(t, dir, map[string]string{
+		"go.mod":         "module example.com/app\n\ngo 1.27\n",
+		"token/token.go": "package token\n\nimport \"errors\"\n\nvar ErrEmpty = errors.New(\"token is empty\")\n\nfunc Reset() { ErrEmpty = errors.New(\"other\") }\n",
+		"main.wsk":       "import go \"example.com/app/token\"\n\nfn empty() String { token.errEmpty }\nprint(empty())\n",
+	})
+	_, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+	if err == nil {
+		t.Fatal("an assigned error variable should not be a String")
+	}
+}
+
+// go list's module/... leaves out the packages under testdata, but one is
+// built into the program when a package of the module, or the program
+// itself, imports it: an assignment there is found too.
+func TestAnErrorAssignedUnderTestdataIsNoSentinel(t *testing.T) {
+	offlineGo(t)
+	const tok = "package token\n\nimport \"errors\"\n\nvar ErrEmpty = errors.New(\"token is empty\")\n\nfunc Empty(n int) error { return ErrEmpty }\n"
+	const mut = "package mut\n\nimport (\n\t\"errors\"\n\n\t\"example.com/app/token\"\n)\n\nfunc init() { token.ErrEmpty = errors.New(\"changed\") }\n\nfunc One() int { return 1 }\n"
+	for name, files := range map[string]map[string]string{
+		"imported by a package": {
+			"use/use.go": "package use\n\nimport \"example.com/app/testdata/mut\"\n\nfunc Two() int { return mut.One() + 1 }\n",
+			"main.wsk":   "import go \"example.com/app/token\"\nimport go \"example.com/app/use\"\n\nfn empty() String { token.errEmpty }\nprint(use.two())\nprint(empty())\n",
+		},
+		"imported by the program": {
+			"main.wsk": "import go \"example.com/app/token\"\nimport go \"example.com/app/testdata/mut\"\n\nfn empty() String { token.errEmpty }\nprint(mut.one())\nprint(empty())\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			files["go.mod"] = "module example.com/app\n\ngo 1.27\n"
+			files["token/token.go"] = tok
+			files["testdata/mut/mut.go"] = mut
+			writeModTree(t, dir, files)
+			out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			if err == nil {
+				t.Fatalf("an error assigned under testdata should not be a String; the program printed %q", out)
+			}
+		})
+	}
+}
+
+// A sentinel is a String, and a String is no Go error: passing one where Go
+// wants an error is a compile error that says so, rather than a defect when
+// the program runs.
+func TestASentinelPassedWhereGoWantsAnErrorIsACompileError(t *testing.T) {
+	offlineGo(t)
+	for name, src := range map[string]string{
+		"a sentinel": "import go \"errors\"\nimport go \"example.com/app/token\"\n\nprint(errors.is(token.errEmpty, token.errEmpty))\n",
+		"a String":   "import go \"errors\"\n\nprint(errors.is(\"a\", \"a\"))\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeModTree(t, dir, map[string]string{
+				"go.mod":         "module example.com/app\n\ngo 1.27\n",
+				"token/token.go": tokenGo,
+				"main.wsk":       src,
+			})
+			_, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			want := "errors.is argument 1: Go wants an error, and a String is not one"
+			if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "a sentinel error of your module") {
+				t.Fatalf("got %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+// A Go method held as a value takes what a call of it takes: a String where
+// Go wants an error is a compile error there too. () and an error held from
+// Go are still passed.
+func TestASentinelPassedToAGoMethodValueIsACompileError(t *testing.T) {
+	offlineGo(t)
+	const sinkGo = "package sink\n\nimport \"errors\"\n\ntype Sink struct{ n int }\n\nvar ErrHeld = errors.New(\"held\")\n\nfunc Reset() { ErrHeld = nil }\n\nfunc NewSink() Sink { return Sink{} }\n\nfunc (s Sink) Has(err error) bool { return err != nil }\n"
+	const imports = "import go \"example.com/app/sink\"\nimport go \"example.com/app/token\"\n\ns := sink.newSink()\nf := s.has\n"
+	for name, c := range map[string]struct{ src, want string }{
+		"a sentinel":           {imports + "print(f(token.errEmpty))\n", "f argument 1: Go wants an error, and a String is not one (token.errEmpty is a sentinel error)"},
+		"a String":             {imports + "print(f(\"a\"))\n", "Go wants an error, and a String is not one"},
+		"nil and a held error": {imports + "print(f(()))\nprint(f(sink.errHeld))\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeModTree(t, dir, map[string]string{
+				"go.mod":         "module example.com/app\n\ngo 1.27\n",
+				"token/token.go": tokenGo,
+				"sink/sink.go":   sinkGo,
+				"main.wsk":       c.src,
+			})
+			out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			if c.want == "" {
+				if err != nil || out != "false\ntrue\n" {
+					t.Fatalf("got %v\n%s", err, out)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("got %v (%q), want %q", err, out, c.want)
+			}
+		})
+	}
+}
+
+// A Go method held as a value and given to a generic function takes what it
+// takes when called: an error held from Go, a value of a Go type that is an
+// error, and (); a String is still a compile error.
+func TestAGoMethodValueGivenToAGenericFunctionTakesAnError(t *testing.T) {
+	offlineGo(t)
+	const sinkGo = "package sink\n\nimport \"errors\"\n\ntype Sink struct{ n int }\n\ntype Held struct{ n int }\n\nfunc (Held) Error() string { return \"held\" }\n\nvar HeldValue = Held{}\n\nvar ErrHeld = errors.New(\"held\")\n\nfunc Reset() { ErrHeld = nil }\n\nfunc NewSink() Sink { return Sink{} }\n\nfunc (s Sink) Has(err error) bool { return err != nil }\n"
+	const head = "import go \"example.com/app/sink\"\n\ns := sink.newSink()\n\nfn invoke[A](x A, f fn(A) Bool) Bool { f(x) }\n\n"
+	for name, c := range map[string]struct{ src, want string }{
+		"a held value": {head + "print(invoke(sink.heldValue, s.has))\n", "true\n"},
+		"a held error": {head + "print(invoke(sink.errHeld, s.has))\n", "true\n"},
+		"nil":          {head + "print(invoke((), s.has))\n", "false\n"},
+		"a String":     {head + "print(invoke(\"a\", s.has))\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeModTree(t, dir, map[string]string{
+				"go.mod":       "module example.com/app\n\ngo 1.27\n",
+				"sink/sink.go": sinkGo,
+				"main.wsk":     c.src,
+			})
+			out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			if c.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "expected fn(String) Bool but got fn(go.error) Bool") {
+					t.Fatalf("got %v (%q), want a compile error", err, out)
+				}
+				return
+			}
+			if err != nil || out != c.want {
+				t.Fatalf("got %v\n%q", err, out)
+			}
+		})
+	}
+}

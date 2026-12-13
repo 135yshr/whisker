@@ -105,6 +105,12 @@ type Verification struct {
 	// filter or fold, of what it is given: a model's bytes of those are not
 	// checked, so no model of the script is a counterexample.
 	bytesLoose bool
+	// byteRoots are the strings Go reads a byte of, as terms, and
+	// byteLoopRead says Go reads a byte of a string that changes with the
+	// index of a loop (see tieBytes): a counterexample states every byte of
+	// the first, and cannot of the second.
+	byteRoots    []string
+	byteLoopRead bool
 }
 
 // Param is a parameter, or one element of a tuple parameter, and its SMT-LIB
@@ -206,6 +212,43 @@ func (s sort) hasDict() bool {
 	}
 	for _, e := range s.elems {
 		if e.hasDict() {
+			return true
+		}
+	}
+	return false
+}
+
+// hasGoStruct reports whether a value of the sort holds a Go struct of the
+// module (see goData), which a program cannot compare: the runtime holds it
+// as a record of Go's, not as a Whisker value.
+func (s sort) hasGoStruct() bool {
+	return s.holdsGoStruct(map[*dataSort]bool{})
+}
+
+func (s sort) holdsGoStruct(seen map[*dataSort]bool) bool {
+	switch {
+	case s.elem != nil:
+		return s.elem.holdsGoStruct(seen)
+	case s.dict != nil:
+		return s.dict.holdsGoStruct(seen)
+	case s.data != nil:
+		if seen[s.data] {
+			return false
+		}
+		seen[s.data] = true
+		if strings.HasPrefix(s.data.same, "go:") {
+			return true
+		}
+		for _, v := range s.data.variants {
+			for _, f := range v.fields {
+				if f.sort.holdsGoStruct(seen) {
+					return true
+				}
+			}
+		}
+	}
+	for _, e := range s.elems {
+		if e.holdsGoStruct(seen) {
 			return true
 		}
 	}
@@ -354,6 +397,8 @@ func sortPath(info *checker.TypeInfo, t types.Type, path []string) (s sort, reas
 type sortReader struct {
 	info  *checker.TypeInfo
 	built map[string]sort
+	// goStructs counts the datatypes of Go structs built, to name each.
+	goStructs int
 }
 
 func newSortReader(info *checker.TypeInfo) *sortReader {
@@ -404,6 +449,11 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 		return sort{elems: elems}, ""
 	case types.StructType, types.SumType:
 		return r.data(t, path)
+	case types.GoType:
+		if t.Repr == nil {
+			return r.goType(t)
+		}
+		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, runes, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are)", spellType(t))
 	case types.MapType:
 		return r.dict(t, path)
 	default:
@@ -504,6 +554,8 @@ func assumed(reqs []string, n int) []string {
 
 type translator struct {
 	prog map[string]*ast.FuncStmt
+	// program is the program prog is the functions of.
+	program *ast.Program
 	// consts are the program's top-level bindings, by name; a name bound twice
 	// is not a constant. constVals holds the ones read so far (a read that
 	// failed is kept as the nil it was), and reading marks the ones being read.
@@ -567,6 +619,10 @@ type translator struct {
 	// lamDepth is how many lambda bodies are open, to refuse one that applies
 	// itself.
 	lamDepth int
+	// perElement is how many functions given to map, filter or fold are being
+	// translated: their body is said once, for every element, so a Go loop,
+	// whose symbols are global, is refused there (see goFor).
+	perElement int
 	// unfold is how many times a callee that calls itself is opened inside
 	// itself when callees are expanded (0 allows none); bodies counts the
 	// bodies open of each callee, and opened every body opened so far, which
@@ -574,6 +630,12 @@ type translator struct {
 	// without end.
 	unfold, opened int
 	bodies         map[string]int
+	// standalone is set where the translation only asks whether a function
+	// translates on its own: a callee without a contract is then not opened
+	// (see translates). inlined counts the bodies of callees without a
+	// contract opened, which maxInlined caps.
+	standalone bool
+	inlined    int
 
 	// params are the function's own parameters as translated, by position.
 	params []val
@@ -601,6 +663,22 @@ type translator struct {
 	goTraces []goTrace
 	// goExpanded counts the Go calls expanded, which maxGoExpanded caps.
 	goExpanded int
+	// goLoopVars are the symbols of the indexes of the Go loops open (see
+	// goloop.go). byteRoots are the strings Go reads a byte of, whose first
+	// bytes are tied to their characters (see tieBytes); byteLoopRead says
+	// Go reads a byte of one that changes with a loop's index, which is not
+	// tied; and byteFilters are the lemmas of filters of bytes, stated when a
+	// byte is read (see byteFilterLemma).
+	goLoopVars []string
+	goLoops    []goLoop
+	// recursion says, of each function asked about, whether it reaches
+	// itself (see inline.go).
+	recursion map[string]bool
+	// alone says, of each callee asked about, whether it translates on its own.
+	alone        map[string]bool
+	byteRoots    []string
+	byteLoopRead bool
+	byteFilters  []string
 }
 
 // dictWord names a dict in a reason: Whisker's Dict.
@@ -675,26 +753,34 @@ func translateFunc(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, 
 // translateUnfolding is translateFunc with a recursive callee opened inside
 // itself unfold times when callees are expanded.
 func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, group map[string]bool, measure int) (*Verification, error) {
+	return translateIn(prog, info, fn, expand, unfold, group, measure, false)
+}
+
+// translateIn is translateUnfolding; with standalone, a callee without a
+// contract is not opened (see translates).
+func translateIn(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, group map[string]bool, measure int, standalone bool) (*Verification, error) {
 	t := &translator{
-		unfold:    unfold,
-		bodies:    map[string]int{},
-		measure:   measure,
-		group:     group,
-		expand:    expand,
-		prog:      map[string]*ast.FuncStmt{},
-		consts:    map[string]*ast.VarStmt{},
-		constVals: map[string]*val{},
-		reading:   map[string]bool{},
-		info:      info,
-		sorts:     newSortReader(info),
-		fn:        fn,
-		pc:        "true",
-		assume:    -1,
-		names:     map[string]int{},
-		applied:   map[string]string{},
-		used:      map[string]bool{"result": true},
-		active:    map[string]bool{},
-		declared:  map[string]bool{},
+		standalone: standalone,
+		program:    prog,
+		unfold:     unfold,
+		bodies:     map[string]int{},
+		measure:    measure,
+		group:      group,
+		expand:     expand,
+		prog:       map[string]*ast.FuncStmt{},
+		consts:     map[string]*ast.VarStmt{},
+		constVals:  map[string]*val{},
+		reading:    map[string]bool{},
+		info:       info,
+		sorts:      newSortReader(info),
+		fn:         fn,
+		pc:         "true",
+		assume:     -1,
+		names:      map[string]int{},
+		applied:    map[string]string{},
+		used:       map[string]bool{"result": true},
+		active:     map[string]bool{},
+		declared:   map[string]bool{},
 	}
 	for _, s := range prog.Stmts {
 		switch s := s.(type) {
@@ -944,6 +1030,7 @@ func (t *translator) translate() (*Verification, error) {
 	defer func() {
 		v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
 		v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
+		v.byteRoots, v.byteLoopRead = t.byteRoots, t.byteLoopRead
 	}()
 	env := scope{}
 	for i, p := range fn.Params {
@@ -959,6 +1046,12 @@ func (t *translator) translate() (*Verification, error) {
 		s, why := t.sortOf(ft.Params[i])
 		if why != "" {
 			return nil, unsup("parameter %s: %s", p.Name, why)
+		}
+		if s.hasGoStruct() {
+			// What a caller passes may be a nil pointer from Go, which the
+			// datatype of a Go struct does not hold: Go would panic where the
+			// model reads a struct of zeros.
+			return nil, unsup("parameter %s: a value of a Go struct from a caller may be a nil pointer from Go, which is not read", p.Name)
 		}
 		// A parameter is given a symbol nothing else has, the returned
 		// value's `result` included; its own name stays in Param.Name.
@@ -1102,9 +1195,10 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 		b.WriteString("(set-option :encoding ascii)\n")
 	}
 	switch {
-	case len(t.datatypes) > 0 || t.hasStrings() || t.usesFloat || strings.Contains(strings.Join(t.decls, "\n"), "FloatingPoint"):
+	case len(t.datatypes) > 0 || t.hasStrings() || t.usesFloat || strings.Contains(strings.Join(t.decls, "\n"), "FloatingPoint") || len(t.goLoops) > 0:
 		// Bit vectors with datatypes, strings or floats are in no logic
-		// narrower than ALL.
+		// narrower than ALL, and a Go loop is said with quantifiers (see
+		// goFor), which no QF_ logic has.
 		b.WriteString("(set-logic ALL)\n")
 	case len(t.applied) > 0 || t.ufs:
 		// A callee, or a parameter that is a function, is an uninterpreted
@@ -1130,6 +1224,11 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	}
 	for _, a := range t.assumptions {
 		fmt.Fprintf(&b, "(assert %s)\n", a)
+	}
+	if t.declared["byte_at"] {
+		for _, a := range t.byteFilters {
+			fmt.Fprintf(&b, "(assert %s)\n", a)
+		}
 	}
 	for _, a := range reached {
 		fmt.Fprintf(&b, "(assert %s)\n", a)
@@ -1853,6 +1952,9 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 	if s.hasDict() && (e.Op == token.EQ || e.Op == token.NEQ) {
 		return val{}, unsup("comparing %s with %s is not supported: a program cannot compare dicts, it is a defect", t.dictWord(), ast.ExprString(e))
 	}
+	if s.hasGoStruct() && (e.Op == token.EQ || e.Op == token.NEQ) {
+		return val{}, unsup("comparing values of a Go struct with %s is not supported: a program cannot compare them, it is a defect", ast.ExprString(e))
+	}
 	switch e.Op {
 	case token.EQ:
 		return val{term: eq(l, r), sort: boolSort}, nil
@@ -1975,6 +2077,11 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 			return val{}, notSupported(e.Fn)
 		}
 		if m, isMember := e.Fn.(*ast.MemberExpr); isMember {
+			// A method of a Go value of the module, read completely, is
+			// expanded as a function of its receiver.
+			if member, read := t.info.GoReadMethods[m]; read {
+				return t.goMethodCall(e, m, member, shown, env)
+			}
 			if pkg, isIdent := m.Object.(*ast.Ident); isIdent {
 				if _, bound := env[pkg.Name]; !bound {
 					// A Go type written as a call is a conversion, which is
@@ -2146,6 +2253,11 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 		}
 	}
 	if t.expand && !self {
+		return t.expandCall(callee, cenv, ret)
+	}
+	if !self && !inGroup && t.opensBody(callee) {
+		// A callee with no contract is what it does (see inline.go).
+		t.inlined++
 		return t.expandCall(callee, cenv, ret)
 	}
 	retVal := t.apply(callee.Name+"_result", args, ret)

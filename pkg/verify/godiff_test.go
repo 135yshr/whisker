@@ -327,3 +327,18 @@ func TestAMismatchIsShrunkAndNamesTheSeed(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", m.String(), want)
 	}
 }
+
+// A struct whose fields repeat a value is written by the solver with let, to
+// share it: the model's result is read through the let, and agrees with Go.
+func TestAStructTheSolverWritesWithLetAgreesWithGo(t *testing.T) {
+	const lib = "package lib\n\ntype A struct{ X, Y int }\n\ntype B struct{ L, R A }\n\ntype C struct{ L, R B }\n\ntype D struct{ L, R C }\n\n" +
+		"func Build(n int) D {\n\ta := A{X: n, Y: n + 1}\n\tb := B{L: a, R: a}\n\tc := C{L: b, R: b}\n\treturn D{L: c, R: c}\n}\n"
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": lib}, "lib.Build")
+	m, err := verify.DiffGo(funcs[0], run, z3, 7, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m != nil {
+		t.Errorf("%v", m)
+	}
+}

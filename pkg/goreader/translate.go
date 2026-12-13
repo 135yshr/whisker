@@ -9,6 +9,7 @@ import (
 	"go/types"
 	"math/big"
 	"path"
+	"strings"
 )
 
 // stop is what a translation panics with to end at the first thing it cannot
@@ -28,6 +29,11 @@ type fn struct {
 	named   []*Var
 	temps   int
 	callees map[*Func]bool
+	// loop is the body of the loop being read, nil outside one: a variable
+	// declared outside it is not assigned in it.
+	loop *ast.BlockStmt
+	// sentinels are the sentinel errors the function names.
+	sentinels map[*Sentinel]bool
 }
 
 func (t *fn) reject(pos token.Pos, format string, args ...any) {
@@ -54,10 +60,14 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 	}
 	decl := p.decls[name]
 	if decl == nil {
-		return result{rej: &Rejection{At: Pos{File: importPath}, Reason: "there is no function " + name, Via: []string{qualified}}}
+		what := "function"
+		if strings.Contains(name, ".") {
+			what = "method"
+		}
+		return result{rej: &Rejection{At: Pos{File: importPath}, Reason: "there is no " + what + " " + name, Via: []string{qualified}}}
 	}
 	f := &Func{Pkg: importPath, Name: name, Qualified: p.types.Name() + "." + name, At: r.display(decl.Pos())}
-	t := &fn{r: r, p: p, f: f, decl: decl, names: make(map[*types.Var]string), taken: make(map[string]int), callees: make(map[*Func]bool)}
+	t := &fn{r: r, p: p, f: f, decl: decl, names: make(map[*types.Var]string), taken: make(map[string]int), callees: make(map[*Func]bool), sentinels: make(map[*Sentinel]bool)}
 	r.active[key] = true
 	defer func() {
 		delete(r.active, key)
@@ -72,7 +82,7 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 	t.signature()
 	// A named result starts at zero.
 	for _, v := range t.named {
-		f.Body = append(f.Body, &Assign{Targets: []string{v.Name}, Values: []Expr{zero(v.T, f.At)}, At: f.At})
+		f.Body = append(f.Body, &Assign{Targets: []string{v.Name}, Values: []Expr{zeroOf(v.T, f.At)}, At: f.At})
 	}
 	f.Body = append(f.Body, t.block(decl.Body.List)...)
 	return result{f: f}
@@ -95,36 +105,60 @@ func (t *fn) signature() {
 	if sig.Results().Len() == 0 {
 		t.reject(d.Name.Pos(), "a function that returns nothing is not read")
 	}
-	for v := range sig.Params().Variables() {
-		ty, why := convertType(v.Type(), t.r.word)
-		if why != "" {
-			t.reject(v.Pos(), "%s", why)
+	if recv := sig.Recv(); recv != nil {
+		if d.Recv.List[0].Type != nil {
+			if _, generic := ast.Unparen(d.Recv.List[0].Type).(*ast.IndexExpr); generic {
+				t.reject(d.Name.Pos(), "a method of a generic type is not read")
+			}
 		}
-		name := v.Name()
-		if name == "" || name == "_" {
-			t.f.Params = append(t.f.Params, Param{Name: "_", Type: ty})
-			continue
+		ty := t.param(recv)
+		t.f.Recv = &t.f.Params[len(t.f.Params)-1]
+		if ty.Kind != Struct {
+			t.reject(recv.Pos(), "a method of anything but a struct is not read")
 		}
-		t.f.Params = append(t.f.Params, Param{Name: t.name(v), Type: ty})
 	}
-	for v := range sig.Results().Variables() {
-		ty, why := convertType(v.Type(), t.r.word)
-		if why == "error values are not read" {
-			t.reject(v.Pos(), "a function returning error is not read")
+	for v := range sig.Params().Variables() {
+		if ty := t.param(v); ty.Kind == Error {
+			t.reject(v.Pos(), "a parameter of type error is not read")
 		}
+	}
+	for i := range sig.Results().Len() {
+		v := sig.Results().At(i)
+		ty, why := convertType(v.Type(), t.r.word)
 		if why != "" {
 			t.reject(v.Pos(), "%s", why)
+		}
+		if ty.Kind == Error && i != sig.Results().Len()-1 {
+			t.reject(v.Pos(), "an error is read only as the last result")
 		}
 		res := Param{Type: ty}
 		if v.Name() == "_" {
 			t.reject(v.Pos(), "a result named _ is not read")
 		}
 		if v.Name() != "" {
+			if holdsPointer(ty) {
+				t.reject(v.Pos(), "the zero value of %s holds a nil pointer, which is not read: a pointer is read only when it is made with &T{...}", ty.Go)
+			}
 			res.Name = t.name(v)
 			t.named = append(t.named, &Var{Name: res.Name, T: ty, At: t.f.At})
 		}
 		t.f.Results = append(t.f.Results, res)
 	}
+}
+
+// param reads a parameter, or the receiver, into the function's parameters.
+func (t *fn) param(v *types.Var) Type {
+	ty, why := convertType(v.Type(), t.r.word)
+	if why != "" {
+		t.reject(v.Pos(), "%s", why)
+	}
+	name := v.Name()
+	if name == "" || name == "_" {
+		t.f.Params = append(t.f.Params, Param{Name: "_", Type: ty})
+		return ty
+	}
+	t.f.Params = append(t.f.Params, Param{Name: t.name(v), Type: ty})
+	return ty
 }
 
 // local reports whether v is declared inside the function being read, as
@@ -219,8 +253,10 @@ func (t *fn) stmt(s ast.Stmt) []Stmt {
 		return t.switchStmt(s)
 	case *ast.ExprStmt:
 		return []Stmt{t.exprStmt(s)}
-	case *ast.ForStmt, *ast.RangeStmt:
-		t.reject(s.Pos(), "a for loop is not read")
+	case *ast.ForStmt:
+		return []Stmt{t.forStmt(s)}
+	case *ast.RangeStmt:
+		return []Stmt{t.rangeStmt(s)}
 	case *ast.GoStmt:
 		t.reject(s.Pos(), "a go statement is not read")
 	case *ast.DeferStmt:
@@ -234,6 +270,9 @@ func (t *fn) stmt(s ast.Stmt) []Stmt {
 	case *ast.LabeledStmt:
 		t.reject(s.Pos(), "a label is not read")
 	case *ast.BranchStmt:
+		if t.loop != nil {
+			t.reject(s.Pos(), "%s is not read: %s", s.Tok, searchLoop)
+		}
 		t.reject(s.Pos(), "%s is not read", s.Tok)
 	}
 	t.reject(s.Pos(), "this statement is not read")
@@ -254,9 +293,35 @@ func (t *fn) ret(s *ast.ReturnStmt) Stmt {
 	}
 	vals := make([]Expr, len(s.Results))
 	for i, e := range s.Results {
+		if len(s.Results) == len(t.f.Results) {
+			vals[i] = t.valueFor(e, t.f.Results[i].Type)
+			continue
+		}
 		vals[i] = t.expr(e)
 	}
 	return &Return{Values: vals, At: at}
+}
+
+// valueFor reads e where a value of type want is expected: nil is read there
+// when want is error, and only then.
+func (t *fn) valueFor(e ast.Expr, want Type) Expr {
+	if isNil(t.p.info, e) {
+		if want.Kind != Error {
+			t.reject(e.Pos(), "nil is not read, but as an error")
+		}
+		return &Lit{Int: new(big.Int), T: want, At: t.pos(e.Pos())}
+	}
+	return t.expr(e)
+}
+
+// isNil reports whether e is the predeclared nil.
+func isNil(info *types.Info, e ast.Expr) bool {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	_, ok = info.Uses[id].(*types.Nil)
+	return ok
 }
 
 // target is the name an assignment writes: a variable, or _.
@@ -275,9 +340,26 @@ func (t *fn) target(e ast.Expr) string {
 	if !t.local(obj) {
 		t.reject(e.Pos(), "a package variable is not read")
 	}
+	if t.loop != nil && (obj.Pos() < t.loop.Pos() || obj.Pos() >= t.loop.End()) {
+		t.reject(e.Pos(), "a loop that assigns %s, which is declared outside it, is not read: %s", id.Name, searchLoop)
+	}
 	// The type has to be one that is read, so that a later use is.
 	t.convert(e.Pos(), obj.Type())
 	return t.name(obj)
+}
+
+// typeOfTarget is the type of what an assignment writes, for reading nil.
+func (t *fn) typeOfTarget(e ast.Expr) (Type, bool) {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	if !ok || id.Name == "_" {
+		return Type{}, false
+	}
+	obj, ok := t.p.info.ObjectOf(id).(*types.Var)
+	if !ok {
+		return Type{}, false
+	}
+	ty, why := convertType(obj.Type(), t.r.word)
+	return ty, why == ""
 }
 
 var assignOps = map[token.Token]string{
@@ -297,6 +379,10 @@ func (t *fn) assign(s *ast.AssignStmt) []Stmt {
 	// a new scope, the x on the right is the outer one.
 	vals := make([]Expr, len(s.Rhs))
 	for i, e := range s.Rhs {
+		if ty, ok := t.typeOfTarget(s.Lhs[i%len(s.Lhs)]); ok && len(s.Lhs) == len(s.Rhs) {
+			vals[i] = t.valueFor(e, ty)
+			continue
+		}
 		vals[i] = t.expr(e)
 	}
 	targets := make([]string, len(s.Lhs))
@@ -326,7 +412,7 @@ func (t *fn) decl1(s *ast.DeclStmt) []Stmt {
 				vals := make([]Expr, len(vs.Names))
 				for i, n := range vs.Names {
 					ty := t.convert(n.Pos(), t.p.info.ObjectOf(n).Type())
-					vals[i] = zero(ty, at)
+					vals[i] = t.zero(ty, n.Pos(), at)
 				}
 				out = append(out, &Assign{Targets: targets, Values: vals, At: at})
 				continue
@@ -334,6 +420,10 @@ func (t *fn) decl1(s *ast.DeclStmt) []Stmt {
 			// The values are read before the names are taken.
 			vals := make([]Expr, len(vs.Values))
 			for i, e := range vs.Values {
+				if ty, ok := t.typeOfTarget(vs.Names[i%len(vs.Names)]); ok && len(vs.Values) == len(vs.Names) {
+					vals[i] = t.valueFor(e, ty)
+					continue
+				}
 				vals[i] = t.expr(e)
 			}
 			out = append(out, &Assign{Targets: t.targets(vs.Names), Values: vals, At: at})
@@ -352,11 +442,46 @@ func (t *fn) targets(names []*ast.Ident) []string {
 	return out
 }
 
-func zero(ty Type, at Pos) *Lit {
-	if ty.Kind == Bool {
+// zero is the zero value of ty, which pos makes: false, 0, "", nil for an
+// error, or a struct of zeros. A pointer's zero value is nil, which is not
+// read: a pointer is read only as what it points at, so one that may be nil
+// is refused, as the zero value of a pointer or of a struct with a pointer
+// field (an embedded *E included).
+func (t *fn) zero(ty Type, pos token.Pos, at Pos) Expr {
+	if holdsPointer(ty) {
+		t.reject(pos, "the zero value of %s holds a nil pointer, which is not read: a pointer is read only when it is made with &T{...}", ty.Go)
+	}
+	return zeroOf(ty, at)
+}
+
+func zeroOf(ty Type, at Pos) Expr {
+	switch ty.Kind {
+	case Bool, String:
 		return &Lit{T: ty, At: at}
+	case Struct:
+		fields := make([]Expr, len(ty.Fields))
+		for i, f := range ty.Fields {
+			fields[i] = zeroOf(f.Type, at)
+		}
+		return &Composite{Fields: fields, T: ty, At: at}
 	}
 	return &Lit{Int: new(big.Int), T: ty, At: at}
+}
+
+// holdsPointer reports whether ty is a pointer or a struct that holds one.
+func holdsPointer(ty Type) bool {
+	if ty.Kind != Struct {
+		return false
+	}
+	if ty.Pointer {
+		return true
+	}
+	for _, f := range ty.Fields {
+		if holdsPointer(f.Type) {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *fn) ifStmt(s *ast.IfStmt) []Stmt {
@@ -381,6 +506,11 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 	var tag Expr
 	if s.Tag != nil {
 		te := t.expr(s.Tag)
+		// A case compares with ==, which binary refuses for structs and
+		// pointers to them: Go compares a pointer by its address.
+		if te.Type().Kind == Struct {
+			t.reject(s.Tag.Pos(), "comparing structs, or pointers to them, is not read")
+		}
 		// The tag is evaluated once, whatever it is.
 		t.temps++
 		// switch is a keyword, so no variable has a name that starts so.

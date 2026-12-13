@@ -121,7 +121,7 @@ func TestCheckRefusesAPureFnCallingAGoFunctionWithALoop(t *testing.T) {
 	if code != 1 || strings.Contains(out, "All checks passed") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
-	if !strings.Contains(errs, "loop/loop.go:5: a for loop is not read") {
+	if !strings.Contains(errs, "loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read") {
 		t.Errorf("stderr should name the Go file, line and reason:\n%s", errs)
 	}
 }

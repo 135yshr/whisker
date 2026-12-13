@@ -50,6 +50,11 @@ type Config struct {
 	// module's packages import, the standard library included. Nothing in
 	// such a package is read; it is only what type checking needs.
 	Import func(importPath string) (*types.Package, error)
+	// Packages lists the import paths of every package of the module, for
+	// what has to hold of all of them: that none assigns an exported
+	// sentinel error (see Sentinel). With none given, an exported variable
+	// is not taken for a sentinel.
+	Packages func() ([]string, error)
 }
 
 // Reader reads functions of the packages of one module. It reads and checks a
@@ -69,6 +74,26 @@ type Reader struct {
 	active map[string]bool
 	// shown is the name a parsed file is shown by.
 	shown map[string]string
+	// sentinels are the package variables asked about as sentinel errors,
+	// and ids how many have been numbered.
+	sentinels map[*types.Var]sentinelResult
+	ids       int
+	// parsed are the files of other packages of the module, parsed but not
+	// checked, to look for assignments to a sentinel; listed are the module's
+	// packages, once listed.
+	parsed map[string][]*ast.File
+	listed *listedPackages
+}
+
+type sentinelResult struct {
+	s   *Sentinel
+	why string
+	at  Pos
+}
+
+type listedPackages struct {
+	paths []string
+	err   error
 }
 
 type result struct {
@@ -92,6 +117,9 @@ func New(cfg Config) *Reader {
 		funcs:  make(map[string]result),
 		active: make(map[string]bool),
 		shown:  make(map[string]string),
+
+		sentinels: make(map[*types.Var]sentinelResult),
+		parsed:    make(map[string][]*ast.File),
 	}
 }
 
@@ -114,12 +142,21 @@ func (r *Reader) Read(importPath, name string) (*Func, *Rejection) {
 	return res.f, res.rej
 }
 
+// ReadMethod reads the method method of the type typeName of the package
+// importPath, as Read reads a function: its receiver is its first parameter.
+func (r *Reader) ReadMethod(importPath, typeName, method string) (*Func, *Rejection) {
+	return r.Read(importPath, typeName+"."+method)
+}
+
 // pkgData is a package of the module, parsed and type checked.
 type pkgData struct {
 	types *types.Package
 	info  *types.Info
-	// decls are the top-level functions by name.
+	// decls are the top-level functions by name, and the methods by the name
+	// of their type, a dot, and theirs.
 	decls map[string]*ast.FuncDecl
+	// files are the package's files, parsed and checked.
+	files []*ast.File
 	// err is why the package could not be read at all, and at where.
 	err error
 	at  Pos
@@ -211,8 +248,13 @@ func (r *Reader) load(importPath string, p *pkgData) error {
 		}
 		parsed = append(parsed, f)
 		for _, d := range f.Decls {
-			if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil {
+			fd, ok := d.(*ast.FuncDecl)
+			switch {
+			case !ok:
+			case fd.Recv == nil:
 				p.decls[fd.Name.Name] = fd
+			case len(fd.Recv.List) == 1 && recvName(fd) != "":
+				p.decls[recvName(fd)+"."+fd.Name.Name] = fd
 			}
 		}
 	}
@@ -244,8 +286,30 @@ func (r *Reader) load(importPath string, p *pkgData) error {
 	if first != nil {
 		return first
 	}
-	p.types = tp
+	p.types, p.files = tp, parsed
 	return nil
+}
+
+// recvName is the name of the type a method is declared on, "" when it is
+// written some way that is not a type's name.
+func recvName(fd *ast.FuncDecl) string {
+	t := fd.Recv.List[0].Type
+	if star, ok := t.(*ast.StarExpr); ok {
+		t = star.X
+	}
+	switch x := t.(type) {
+	case *ast.Ident:
+		return x.Name
+	case *ast.IndexExpr:
+		if id, ok := x.X.(*ast.Ident); ok {
+			return id.Name
+		}
+	case *ast.IndexListExpr:
+		if id, ok := x.X.(*ast.Ident); ok {
+			return id.Name
+		}
+	}
+	return ""
 }
 
 type importerFunc func(string) (*types.Package, error)

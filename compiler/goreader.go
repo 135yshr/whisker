@@ -7,6 +7,7 @@ import (
 	"fmt"
 	gotypes "go/types"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/gopkg"
@@ -14,14 +15,14 @@ import (
 )
 
 // newModuleReader makes the reader of the user's module, which is at dir and
-// has the module path module. The files of a package are found with go list in
-// the build module, where the user's module is a replace; the packages it
-// imports from outside are read as types, from the same loader the checker
-// uses. Nothing is written.
+// has the module path module, for a program with the Go imports imports. The
+// files of a package are found with go list in the build module, where the
+// user's module is a replace; the packages it imports from outside are read
+// as types, from the same loader the checker uses. Nothing is written.
 //
 // With an overlay, the build compiles files that are not the ones on disk, and
 // the reader reads the files on disk: then no package of the module is read.
-func newModuleReader(module, dir string, target goTarget, lister gopkg.Lister, load func(string) (*gotypes.Package, error)) *goreader.Reader {
+func newModuleReader(module, dir string, imports []string, target goTarget, lister gopkg.Lister, load func(string) (*gotypes.Package, error)) *goreader.Reader {
 	return goreader.New(goreader.Config{
 		Module: module,
 		GOARCH: target.arch,
@@ -48,6 +49,31 @@ func newModuleReader(module, dir string, target goTarget, lister gopkg.Lister, l
 				return goreader.Files{}, fmt.Errorf("%s is not in the module at %s", importPath, dir)
 			}
 			return goreader.Files{Dir: info.Dir, Names: info.GoFiles}, nil
+		},
+		Packages: func() ([]string, error) {
+			if target.overlay {
+				return nil, errors.New("the build uses an overlay (-overlay in GOFLAGS)")
+			}
+			// module/... leaves out the packages under testdata, and those
+			// whose path starts with _ or a dot, but such a package is built
+			// into the program when a package of the module, or the program,
+			// imports it: so what they import is listed too.
+			infos, err := gopkg.Load(lister, append([]string{"-deps", module + "/..."}, imports...)...)
+			if err != nil {
+				return nil, err
+			}
+			var paths []string
+			for p, info := range infos {
+				ours := info.Module == module || p == module || strings.HasPrefix(p, module+"/")
+				if info.Err != "" && info.Dir == "" && ours {
+					return nil, fmt.Errorf("cannot list %s: %s", p, info.Err)
+				}
+				if info.Module == module {
+					paths = append(paths, p)
+				}
+			}
+			slices.Sort(paths)
+			return paths, nil
 		},
 		Import: load,
 	})

@@ -1,0 +1,264 @@
+package verify
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// What Go reads of a string with s[i] is byte_at, of which the solver is told
+// only what the first bytes are (see gotypes.go). Those facts tie byte_at to
+// the characters of the string with str.at, which some versions of z3 do not
+// always see past, and a model may give a string whose bytes past the first
+// are not what byte_at says. So, for a script that reads bytes:
+//
+//   - the script is put twice at once, whole and without the facts that name
+//     str.at: a script with fewer facts that cannot be broken cannot be broken
+//     with them either, and of the two, one is often decided at once where
+//     the other takes the solver past its time;
+//   - a model of either is read back as the strings its bytes say (byte_at at
+//     each index up to the length), and that input is put again, every
+//     parameter fixed and every byte stated: the counterexample is the input
+//     only if the obligation is still broken there.
+
+// maxRebuilt is the longest string a model is read back as from its bytes.
+const maxRebuilt = 128
+
+// readsBytes reports whether the script reads bytes of strings with byte_at.
+func readsBytes(script string) bool {
+	return strings.Contains(script, "(declare-fun byte_at ")
+}
+
+// withoutStrAt is the script without the assertions that name str.at.
+func withoutStrAt(script string) string {
+	var kept []string
+	for line := range strings.SplitSeq(script, "\n") {
+		if strings.HasPrefix(line, "(assert ") && strings.Contains(line, "(str.at ") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
+// byteParams are the string parameters the script reads bytes of.
+func byteParams(params []Param, script string) []Param {
+	var out []Param
+	for _, p := range params {
+		if p.Sort == "String" && p.Path == nil && strings.Contains(script, "(byte_at "+p.Sym+" ") {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// rebuild asks the solver for a model of script, and reads each string
+// parameter it reads bytes of as the bytes the model gives it. verdict is the
+// solver's; ok is false when there is no model, or a string is longer than
+// maxRebuilt; err is set when the solver could not be run or read the script.
+func rebuild(ctx context.Context, z3, script string, params []Param, timeout time.Duration) (verdict string, model map[string]sexp, ok bool, err error) {
+	strs := byteParams(params, script)
+	var sb strings.Builder
+	sb.WriteString(script)
+	syms := make([]string, len(params))
+	for i, p := range params {
+		syms[i] = p.Sym
+	}
+	if len(syms) > 0 {
+		fmt.Fprintf(&sb, "(get-value (%s))\n", strings.Join(syms, " "))
+	}
+	for _, p := range strs {
+		asked := []string{fmt.Sprintf("(str.len %s)", p.Sym)}
+		for k := range maxRebuilt {
+			asked = append(asked, fmt.Sprintf("(byte_at %s (_ bv%d 64))", p.Sym, k))
+		}
+		fmt.Fprintf(&sb, "(get-value (%s))\n", strings.Join(asked, " "))
+	}
+	verdict, rest, err := askIn(ctx, z3, sb.String(), timeout)
+	if err != nil || verdict != "sat" {
+		return verdict, nil, false, err
+	}
+	tops := readSexps(rest)
+	if len(tops) != len(strs)+1 {
+		return verdict, nil, false, nil
+	}
+	model = parseModel(rest)
+	for i, p := range strs {
+		pairs := tops[i+1].list
+		if len(pairs) != maxRebuilt+1 || len(pairs[0].list) != 2 {
+			return verdict, nil, false, nil
+		}
+		n, nerr := strconv.Atoi(pairs[0].list[1].atom)
+		if nerr != nil || n < 0 || n > maxRebuilt {
+			return verdict, nil, false, nil
+		}
+		b := make([]byte, n)
+		for k := range b {
+			v := pairs[k+1]
+			if len(v.list) != 2 {
+				return verdict, nil, false, nil
+			}
+			b[k] = byte(number(v.list[1].atom, Param{Bits: 8}).Int64())
+		}
+		model[p.Sym] = sexp{atom: stringLit(string(b))}
+	}
+	return verdict, model, true, nil
+}
+
+// groundStrings states, for each string parameter fixed by the model, every
+// byte of it the script reads with byte_at, and the list of its bytes where the
+// script takes them with toBytes; and of every other string Go reads a byte
+// of, roots, that each byte is its character (see tieRoots).
+func groundStrings(params []Param, model map[string]sexp, script string, roots []string) string {
+	var b strings.Builder
+	if readsBytes(script) {
+		syms := make([]string, len(params))
+		for i, p := range params {
+			syms[i] = p.Sym
+		}
+		b.WriteString(tieRoots(roots, syms, maxRebuilt, true))
+	}
+	n := sort{bits: 64, signed: true}
+	list := sort{elem: &n}
+	for _, p := range params {
+		if p.Sort != "String" || p.Path != nil {
+			continue
+		}
+		s, ok := stringValue(valueOf(model, p))
+		if !ok {
+			continue
+		}
+		if readsBytes(script) {
+			for k := 0; k < len(s); k++ {
+				fmt.Fprintf(&b, "(assert (= (byte_at %s (_ bv%d 64)) (_ bv%d 8)))\n", p.Sym, k, s[k])
+			}
+		}
+		if strings.Contains(script, "(declare-fun bytes_of ") {
+			term := nilOf(list)
+			for k := len(s) - 1; k >= 0; k-- {
+				term = fmt.Sprintf("(cons_%s %s %s)", list.smt(), bvLit(int64(s[k]), n), term)
+			}
+			fmt.Fprintf(&b, "(assert (= (bytes_of %s) %s))\n", p.Sym, term)
+		}
+	}
+	return b.String()
+}
+
+// tieRoots states, of each string of roots that is not a parameter, named by
+// its symbol in params (a slice of one, a field of a struct, say), that its
+// byte at each index below n is its character there; with bounded, that it is
+// no longer than n either, so that no byte of it is left out. The script ties
+// only the first bytes (see tieBytes); with the parameters fixed, these are
+// facts about strings that are known, which the solver works out.
+func tieRoots(roots, params []string, n int, bounded bool) string {
+	var b strings.Builder
+	for _, x := range roots {
+		if slices.Contains(params, x) {
+			continue
+		}
+		if bounded {
+			fmt.Fprintf(&b, "(assert (<= (str.len %s) %d))\n", x, n)
+		}
+		for k := range n {
+			fmt.Fprintf(&b, "(assert (=> (> (str.len %s) %d) (= (byte_at %s (_ bv%d 64)) ((_ int2bv 8) (str.to_code (str.at %s %d))))))\n", x, k, x, k, x, k)
+		}
+	}
+	return b.String()
+}
+
+// byteVerdict decides an obligation whose script reads bytes (see above):
+// "unsat", "sat" with a model whose strings are their bytes, "sat" with no
+// model when the solver breaks the obligation only for strings that are not
+// their bytes, or the solver's verdict on the whole script when it decides
+// nothing. The scripts are given timeout, as any other obligation is, and the
+// input put again what is left of it and half of timeout more: a model the
+// solver finds near the end of its time is still checked, and the whole,
+// a solver that does not stop at its own time included, is stopped at one and
+// a half times timeout. One script that is unsat is the answer at once, an
+// input still being put again or not. An error of the solver on either
+// script is the answer, unless the other one is unsat.
+func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
+	type tried struct {
+		verdict  string
+		model    map[string]sexp
+		ok, full bool
+		err      error
+	}
+	type put struct {
+		verdict string
+		model   map[string]sexp
+		agree   bool
+		err     error
+	}
+	deadline := time.Now().Add(timeout + timeout/2)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	params := withTraces(v.Params, o.traces)
+	answers := make(chan tried, 2)
+	for _, full := range []bool{true, false} {
+		script := o.Script
+		if !full {
+			script = withoutStrAt(script)
+		}
+		go func() {
+			got, candidate, ok, rerr := rebuild(ctx, z3, script, params, timeout)
+			answers <- tried{got, candidate, ok, full, rerr}
+		}()
+	}
+	// Each model is put again beside the script still running, so that it
+	// being unsat ends both.
+	again := make(chan put, 2)
+	whole := "unknown"
+	var failed error
+	for racing, putting := 2, 0; racing > 0 || putting > 0; {
+		select {
+		case a := <-answers:
+			racing--
+			if a.full {
+				whole = a.verdict
+			}
+			if a.verdict == "unsat" {
+				return "unsat", nil, false, nil
+			}
+			if a.err != nil {
+				failed = cmp.Or(failed, a.err)
+				continue
+			}
+			if a.ok {
+				putting++
+				go func() {
+					gv, gm, ga, gerr := v.grounded(ctx, z3, o, a.model, time.Until(deadline))
+					again <- put{gv, gm, ga, gerr}
+				}()
+			}
+		case g := <-again:
+			putting--
+			if g.err != nil || g.verdict == "sat" {
+				return g.verdict, g.model, g.agree, g.err
+			}
+		}
+	}
+	if failed != nil {
+		return "", nil, false, failed
+	}
+	return whole, nil, false, nil
+}
+
+// grounded puts the obligation again with every parameter fixed to candidate
+// and every byte of its strings stated, in what is left of the time, left. A
+// byte of a string that changes with the index of a loop cannot be stated, so
+// then nothing is decided.
+func (v *Verification) grounded(ctx context.Context, z3 string, o Obligation, candidate map[string]sexp, left time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
+	if v.byteLoopRead {
+		return "unknown", nil, false, nil
+	}
+	if left <= 0 {
+		return "timeout", nil, false, nil
+	}
+	fixed := fixParams(v.Params, candidate) + groundStrings(v.Params, candidate, o.Script, v.byteRoots)
+	return solveIn(ctx, z3, o.head+fixed+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, left)
+}

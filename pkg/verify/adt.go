@@ -375,6 +375,13 @@ func (t *translator) isData(e ast.Expr) bool {
 
 // member translates a field of a struct to its selector.
 func (t *translator) member(e *ast.MemberExpr, env scope) (val, error) {
+	if m, ok := t.goSentinel(e); ok {
+		if pkg, isIdent := e.Object.(*ast.Ident); isIdent {
+			if _, bound := env[pkg.Name]; !bound {
+				return t.sentinel(e, m)
+			}
+		}
+	}
 	if !t.isData(e.Object) {
 		return val{}, notSupported(e)
 	}

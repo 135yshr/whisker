@@ -34,6 +34,11 @@ type GoMember struct {
 	// Func is the signature of a function. It is nil for anything else, and
 	// for a function that is not checked (a generic one).
 	Func *GoFunc
+	// Sentinel is set for a sentinel error of the user's module, a variable
+	// declared `var ErrX = errors.New("message")` that nothing assigns: its
+	// Type is String, and its value is Message, what its Error method says.
+	Sentinel bool
+	Message  string
 }
 
 // GoPackages is what the checker can ask about the Go packages a program

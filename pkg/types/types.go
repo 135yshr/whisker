@@ -213,11 +213,35 @@ func gradualEquals(a, b Type) bool {
 	if a == nil || b == nil {
 		return true
 	}
+	if IsGoErrorParam(a) || IsGoErrorParam(b) {
+		return goErrorTakes(a) && goErrorTakes(b)
+	}
 	a, b = Peel(a), Peel(b)
 	if IsAny(a) || IsAny(b) {
 		return true
 	}
 	return a.Equals(b)
+}
+
+// GoErrorParam is the type a function value is held to for a Go parameter
+// of type error. A call of the function takes there what a call of the
+// method does: () for nil, or a value held from Go, an error or of a type
+// that is one, but not a String, which is no error, a sentinel's message
+// included. It is read as (); in a function type it agrees with any type but
+// a String, so a generic function that is given the method takes it too.
+var GoErrorParam Type = GoType{PkgName: "go", Name: "error", Repr: UnitType{}}
+
+// IsGoErrorParam reports whether t is GoErrorParam.
+func IsGoErrorParam(t Type) bool {
+	g, ok := t.(GoType)
+	return ok && g.Pkg == "" && g.PkgName == "go" && g.Name == "error"
+}
+
+// goErrorTakes says whether a Go parameter of type error takes t, as far as
+// a type tells: anything but a String.
+func goErrorTakes(t Type) bool {
+	_, isString := Peel(t).(StringType)
+	return !isString
 }
 
 // StructFieldType represents a field in a struct type.

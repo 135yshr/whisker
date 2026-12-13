@@ -164,6 +164,10 @@ func (c *Checker) checkGoCall(e *ast.CallExpr, f *types.GoFunc, name string, rec
 		if !ok || isOutParam(a) {
 			continue
 		}
+		if got := c.typeOf(a); got != nil && p.Error && isString(got) {
+			c.addError(a.Pos(), "%s argument %d: Go wants an error, and a String is not one%s", name, i+1, c.sentinelNote(a))
+			continue
+		}
 		if got := c.typeOf(a); got != nil && !c.goFits(p, got) {
 			c.addError(e.Token.Pos, "Argument %d: expected %s but got %s%s", i+1, p.Type, got, goArgNote(p.Type, got))
 		}
@@ -339,4 +343,22 @@ func pointeeNote(want, got types.Type) string {
 		return "; the Go type pointed at is " + g.PointeeGo + ", not " + w.PointeeGo
 	}
 	return ""
+}
+
+// isString reports whether t is a String, read as one or not.
+func isString(t types.Type) bool {
+	_, ok := types.Peel(t).(types.StringType)
+	return ok
+}
+
+// sentinelNote says, of an argument that is a String where Go wants an
+// error, why a sentinel error of the module is one.
+func (c *Checker) sentinelNote(a ast.Expr) string {
+	const note = ": in Whisker a sentinel error of your module (var ErrX = errors.New(\"...\")) is its message, a String, which no Go parameter of type error takes; compare it with == instead"
+	if m, ok := a.(*ast.MemberExpr); ok {
+		if _, sentinel := c.info.GoSentinels[m]; sentinel {
+			return " (" + ast.ExprString(m) + " is a sentinel error)" + note
+		}
+	}
+	return note
 }

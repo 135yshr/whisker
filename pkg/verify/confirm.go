@@ -30,7 +30,7 @@ func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, t
 		return nil, false
 	}
 	x, err := translateUnfolding(v.prog, v.info, v.fn, true, unfoldFor(model, v.Params), nil, -1)
-	if err != nil || len(x.Params) != len(v.Params) || x.bytesLoose {
+	if err != nil || len(x.Params) != len(v.Params) || x.bytesLoose || x.byteLoopRead {
 		return nil, false
 	}
 	for i, p := range x.Params {
@@ -45,7 +45,7 @@ func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, t
 		}
 		// The callees' bodies may take the bytes of strings the function did
 		// not, so the bytes are checked in this model too.
-		verdict, run, agree, err := solve(z3, xo.head+fixed+finish("", xo.goal), withTraces(nil, xo.traces), x.bytesArgs, timeout)
+		verdict, run, agree, err := solve(z3, xo.head+fixed+groundStrings(x.Params, model, xo.Script, x.byteRoots)+finish("", xo.goal), withTraces(nil, xo.traces), x.bytesArgs, timeout)
 		if err == nil && verdict == "sat" && agree {
 			return traced(xo.traces, run), true
 		}

@@ -33,6 +33,8 @@ func whiskerOf(ty goreader.Type) types.Type {
 	switch {
 	case ty.Kind == goreader.Bool:
 		return types.BoolType{}
+	case ty.Kind == goreader.String:
+		return types.StringType{}
 	case ty.Kind == goreader.UInt, ty.Go == "uint":
 		return types.UIntType{}
 	}
@@ -49,7 +51,11 @@ func (g readGo) Member(path, written string) (types.GoMember, error) {
 	for _, p := range f.Params {
 		sig.Params = append(sig.Params, types.GoParam{Type: whiskerOf(p.Type), Go: p.Type.Go})
 	}
-	for _, r := range f.Results {
+	for i, r := range f.Results {
+		if i == len(f.Results)-1 && r.Type.Kind == goreader.Error {
+			sig.Fails = true
+			break
+		}
 		sig.Results = append(sig.Results, whiskerOf(r.Type))
 	}
 	return types.GoMember{Kind: types.GoFuncMember, Path: path, Name: name, Func: sig}, nil
@@ -184,6 +190,17 @@ func TestAGoFunctionIsExpandedAndProved(t *testing.T) {
 func TestAPipeIntoAGoFunctionIsExpanded(t *testing.T) {
 	rep := goRun(t, "func Inc(n int) int { return n + 1 }\n", "fn inc(n Int) Int\n  requires n < 100\n  ensures result > n\n{\n  n |> lib.inc\n}\n", "inc")
 	wantProved(t, rep)
+}
+
+// A pipe into a Go function whose last result is an error is the same call
+// too: its Result is the type the checker gave the pipe.
+func TestAPipeIntoAGoFunctionThatFailsIsExpanded(t *testing.T) {
+	const same = "func Same(n int) (int, error) { return n, nil }\n"
+	for _, pipe := range []string{"n |> lib.same", "n |> lib.same()", "lib.same(n)"} {
+		t.Run(pipe, func(t *testing.T) {
+			wantProved(t, goRun(t, same, "fn f(n Int) Int\n  ensures result == n\n{\n  match "+pipe+" {\n    Ok(v) => v\n    Err(e) => 0\n  }\n}\n", "f"))
+		})
+	}
 }
 
 // Go's arithmetic wraps at the type's width: an int8 at 127 plus one is -128,

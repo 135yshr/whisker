@@ -565,8 +565,10 @@ type Go gives it. A Go `uint`, `uint64` or `uintptr` is a `UInt` (a parameter ta
 it. See [Go packages](spec.md#importing-a-go-package).
 
 A pure `fn` may call a Go function of the program's own module that Whisker
-reads completely (no loops, strings, structs or calls outside the module, among
-other things); `whisker verify` expands such a call into what the Go function
+reads completely (strings, structs, methods and loops that search are read; slices,
+maps, floating point and calls outside the module are not, among other things);
+a sentinel error of the module, `var ErrX = errors.New("…")`, is the `String`
+`pkg.errX`, its message. `whisker verify` expands such a call into what the Go function
 does, with Go's wrapping arithmetic, and names the Go file and line of a
 counterexample. It also runs each Go function read, compiled, on 100 inputs
 against what the proof takes it to do (`differs from Go: …` and the seed when

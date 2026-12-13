@@ -58,6 +58,24 @@ func newReaderArch(t *testing.T, files map[string]string, arch string) *goreader
 			return goreader.Files{Dir: dir, Names: names}, nil
 		},
 		Import: func(p string) (*types.Package, error) { return std.Import(p) },
+		Packages: func() ([]string, error) {
+			var paths []string
+			err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+				if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") {
+					return err
+				}
+				rel, _ := filepath.Rel(root, filepath.Dir(p))
+				path := module
+				if rel != "." {
+					path += "/" + filepath.ToSlash(rel)
+				}
+				if len(paths) == 0 || paths[len(paths)-1] != path {
+					paths = append(paths, path)
+				}
+				return nil
+			})
+			return paths, err
+		},
 	})
 }
 
@@ -107,6 +125,13 @@ func TestAcceptedConstructsAreRead(t *testing.T) {
 		"shift by unsigned":     "func F(a int, n uint) int { return a << n }",
 		"panic with a constant": "func F(a int) int { if a < 0 { panic(\"negative\") }; return a }",
 		"blank assignment":      "func F(a int) int { _ = a; return a }",
+		"search loop":           "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\tif i*i > a {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn -1\n}",
+		"range over an integer": "func F(a int) int {\n\tfor i := range a {\n\t\tif i == 3 {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn 0\n}",
+		"string":                "func F(s string) string { if len(s) > 2 && s[0] == 0x61 { return s[1:] }; return \"\" }",
+		"struct":                "type S struct{ X int; T string }\n\nfunc F(s S) S { return S{X: s.X + 1, T: s.T} }",
+		"pointer to a struct":   "type S struct{ X int }\n\nfunc F(p *S) int { q := &S{X: 1}; return p.X + q.X + (*p).X }",
+		"method":                "type S struct{ X int }\n\nfunc (s S) M() int { return s.X }\n\nfunc (s *S) N() int { return s.M() }\n\nfunc F(s S) int { return s.N() }",
+		"error result":          "func F(a int) (int, error) { return a, nil }",
 	}
 	for name, src := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -124,16 +149,21 @@ func TestAcceptedConstructsAreRead(t *testing.T) {
 // Each rejected construct, with the file, the line and the reason.
 func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 	cases := []struct{ name, src, line, reason string }{
-		{"for loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t}\n\treturn a\n}", "4", "a for loop is not read"},
-		{"range loop", "func F(a int) int {\n\tfor range 3 {\n\t}\n\treturn a\n}", "4", "a for loop is not read"},
-		{"string parameter", "func F(s string) int { return 0 }", "3", "strings are not read"},
-		{"string result", "func F(a int) string { return \"\" }", "3", "strings are not read"},
-		{"struct", "type S struct{ X int }\n\nfunc F(s S) int { return 0 }", "5", "structs are not read"},
-		{"method", "type S int\n\nfunc (s S) M() int { return 0 }\n\nfunc F(a int) int { return a }\n\nfunc G(a S) int { return a.M() }", "9", "a method is not read"},
-		{"pointer", "func F(p *int) int { return 0 }", "3", "pointers are not read"},
+		{"for loop", "func F(a int) int {\n\ttotal := 0\n\tfor i := 0; i < a; i++ {\n\t\ttotal += i\n\t}\n\treturn total\n}", "6", "a loop that assigns total, which is declared outside it, is not read"},
+		{"range loop", "func F(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}", "4", "a range over a string is not read"},
+		{"loop without a condition", "func F(a int) int {\n\tfor i := 0; ; i++ {\n\t\tif i == a {\n\t\t\treturn i\n\t\t}\n\t}\n}", "4", "a loop without a condition is not read"},
+		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, or pointers to them, is not read"},
+		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, or pointers to them, is not read"},
+		{"loop in a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\tfor j := 0; j < a; j++ {\n\t\t}\n\t}\n\treturn a\n}", "5", "a loop inside a loop is not read"},
+		{"string concatenation", "func F(s string) string { return s + s }", "3", "joining strings with + is not read"},
+		{"struct with a slice", "type S struct{ X []int }\n\nfunc F(s S) int { return 0 }", "5", "slices are not read"},
+		{"method", "type S int\n\nfunc (s S) M() int { return 0 }\n\nfunc F(a int) int { return a }\n\nfunc G(a S) int { return a.M() }", "5", "a method of anything but a struct is not read"},
+		{"pointer", "func F(p *int) int { return 0 }", "3", "a pointer to anything but a struct is not read"},
 		{"slice", "func F(p []int) int { return 0 }", "3", "slices are not read"},
 		{"map", "func F(p map[int]int) int { return 0 }", "3", "maps are not read"},
-		{"error result", "func F(a int) (int, error) { return a, nil }", "3", "a function returning error is not read"},
+		{"error first", "func F(a int) (error, int) { return nil, a }", "3", "an error is read only as the last result"},
+		{"error parameter", "func F(e error) int { return 0 }", "3", "a parameter of type error is not read"},
+		{"nil pointer", "type S struct{ X int }\n\nfunc F(a int) *S { return nil }", "5", "nil is not read, but as an error"},
 		{"recursion", "func F(a int) int {\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn F(a - 1)\n}", "7", "recursion is not read"},
 		{"floating point", "func F(a float64) int { return 0 }", "3", "floating point is not read"},
 		{"goroutine", "func F(a int) int {\n\tgo func() {}()\n\treturn a\n}", "4", "a go statement is not read"},
@@ -282,7 +312,7 @@ func TestCallsAreFollowedIntoOtherPackagesOfTheModule(t *testing.T) {
 	if rej == nil {
 		t.Fatal("a function calling a rejected one is rejected")
 	}
-	if !strings.HasPrefix(rej.Error(), "bad/bad.go:4: a for loop is not read") || !strings.Contains(rej.Error(), "bad.Loop") || !strings.Contains(rej.Error(), "viabad.H") {
+	if !strings.HasPrefix(rej.Error(), "bad/bad.go:4: a loop with only a condition is not read") || !strings.Contains(rej.Error(), "bad.Loop") || !strings.Contains(rej.Error(), "viabad.H") {
 		t.Errorf("the reason points into the inner function: %q", rej.Error())
 	}
 

@@ -89,6 +89,15 @@ type TypeInfo struct {
 	// module that was read completely (types.GoPurity said it is pure), with
 	// what the member is. verify expands a call of one into what it does.
 	GoReadFuncs map[*ast.MemberExpr]types.GoMember
+	// GoReadMethods holds the members, in a call, that name a method of a Go
+	// value whose type is of the user's module, read completely: what the
+	// member is has Path the package and Name the type, a dot, and the method,
+	// as Go spells them. verify expands such a call too.
+	GoReadMethods map[*ast.MemberExpr]types.GoMember
+	// GoSentinels holds the members that name a sentinel error of the user's
+	// module, with what the member is: the String of its Message, which a backend
+	// reads with its Error method.
+	GoSentinels map[*ast.MemberExpr]types.GoMember
 	// GoPackages are the Go packages the program was checked with, or nil.
 	// verify asks them for the functions of GoReadFuncs as they were read.
 	GoPackages types.GoPackages
@@ -115,6 +124,8 @@ func NewTypeInfo() *TypeInfo {
 		TailCalls:      make(map[*ast.ReturnStmt]bool),
 		BindingTypes:   make(map[*ast.VarStmt]types.Type),
 		GoReadFuncs:    make(map[*ast.MemberExpr]types.GoMember),
+		GoReadMethods:  make(map[*ast.MemberExpr]types.GoMember),
+		GoSentinels:    make(map[*ast.MemberExpr]types.GoMember),
 	}
 }
 
@@ -1588,6 +1599,9 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 			if m.Kind == types.GoConstMember {
 				c.info.GoConsts[e] = true
 			}
+			if m.Sentinel {
+				c.info.GoSentinels[e] = m
+			}
 			return m.Type
 		}
 		objType := c.completeType(types.Unwrap(c.inferValue(e.Object)))
@@ -1660,6 +1674,25 @@ func (c *Checker) inferUnary(e *ast.UnaryExpr) types.Type {
 // nilFromGo reports whether a comparison is a Go value with () : a nil slice,
 // map or pointer comes back from Go as (), whatever type it has, so a list, a
 // dict or a Go value may be compared with it.
+// heldWhole reports whether a value of t is, or holds, a Go value the
+// runtime keeps whole, a record or a handle: a GoType that is not read as a
+// number, text or dict, and not a pointer to one of those.
+func heldWhole(t types.Type) bool {
+	switch x := types.Peel(t).(type) {
+	case types.GoType:
+		return x.Pointee == nil
+	case types.ListType:
+		return heldWhole(x.Elem)
+	case types.TupleType:
+		for _, e := range x.Elems {
+			if heldWhole(e) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func nilFromGo(a, b types.Type) bool {
 	nilable := func(t types.Type) bool {
 		switch t.(type) {
@@ -1755,6 +1788,12 @@ func (c *Checker) inferBinary(e *ast.BinaryExpr) types.Type {
 		if isPointer(uleft) && isPointer(uright) {
 			// The address of a pointer is not a value here: what it points at is.
 			c.addError(e.Token.Pos, "Cannot compare %s and %s; compare what they point at with .deref()", left, right)
+			return types.BoolType{}
+		}
+		if heldWhole(uleft) && heldWhole(uright) {
+			// The runtime keeps such a value as Go's record or handle, and
+			// has no == for it.
+			c.addError(e.Token.Pos, "Cannot compare %s and %s: a Go struct or handle, or a value that holds one, cannot be compared with == or !=; compare its fields or what its methods give", left, right)
 			return types.BoolType{}
 		}
 		canCompare := (leftIsNewType && rightIsNewType) || uleft.Equals(uright) || nilFromGo(uleft, uright)
@@ -2135,7 +2174,9 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		}
 		objType := types.Unwrap(recv)
 		if owner, ok := goOwnerOf(objType); ok {
-			c.noteGoMethodCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn))
+			if !c.goMethodReadAsPure(member, owner) {
+				c.noteGoMethodCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn))
+			}
 			return c.checkGoMethodCall(e, member, owner)
 		}
 		if gf, gname := c.goFuncOf(e); gf != nil {
@@ -2246,6 +2287,17 @@ func (c *Checker) checkFuncCall(e *ast.CallExpr, ft types.FuncType, calleeName s
 	for i, arg := range args {
 		c.checkUnknownFuncArg(i, arg, ft.Params[i])
 		argType := c.typeOf(arg)
+		if isGoErrorParam(ft.Params[i]) {
+			// A Go method held as a value takes what a call of it takes.
+			if argType != nil && isString(argType) {
+				name := calleeName
+				if name == "" {
+					name = "the function"
+				}
+				c.addError(arg.Pos(), "%s argument %d: Go wants an error, and a String is not one%s", name, i+1, c.sentinelNote(arg))
+			}
+			continue
+		}
 		if argType != nil && !types.IsAny(argType) && !types.IsAny(ft.Params[i]) && !c.assignable(ft.Params[i], argType) {
 			c.addError(e.Token.Pos, "Argument %d: expected %s but got %s%s", i+1, ft.Params[i], argType, c.fitNote(ft.Params[i], argType))
 		}

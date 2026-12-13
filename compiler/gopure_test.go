@@ -56,7 +56,7 @@ func TestPureFnCallingAGoFunctionWithALoopFails(t *testing.T) {
 	}
 	for _, want := range []string{
 		"function total is pure, so it cannot call loop.sum, which has side effects",
-		"loop/loop.go:5: a for loop is not read",
+		"loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read",
 		"declare it as effect fn",
 	} {
 		if !strings.Contains(err.Error(), want) {
@@ -71,7 +71,7 @@ func TestPureFnCallingAGoFunctionThatCallsALoopFails(t *testing.T) {
 	offlineGo(t)
 	app := pureApp(t, pureImports+"fn total(n Int) Int { viaLoop.twice(n) }\nprint(total(3))\n")
 	_, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
-	if err == nil || !strings.Contains(err.Error(), "loop/loop.go:5: a for loop is not read") {
+	if err == nil || !strings.Contains(err.Error(), "loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read") {
 		t.Fatalf("got %v", err)
 	}
 }

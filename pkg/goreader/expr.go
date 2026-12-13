@@ -36,7 +36,10 @@ func (t *fn) expr(e ast.Expr) Expr {
 			x := t.expr(e.X)
 			return &Unary{Op: e.Op.String(), X: x, T: t.typeOf(e), At: t.pos(e.OpPos)}
 		case token.AND:
-			t.reject(e.Pos(), "pointers are not read")
+			if lit, ok := ast.Unparen(e.X).(*ast.CompositeLit); ok {
+				return t.composite(lit, t.typeOf(e))
+			}
+			t.reject(e.Pos(), "taking the address of anything but a struct written out is not read")
 		case token.ARROW:
 			t.reject(e.Pos(), "channels are not read")
 		}
@@ -46,24 +49,27 @@ func (t *fn) expr(e ast.Expr) Expr {
 		if !ok {
 			t.reject(e.OpPos, "the operator %s is not read", e.Op)
 		}
-		x, y := t.expr(e.X), t.operand(e.Op, e.Y)
-		return &Binary{Op: op, X: x, Y: y, T: t.typeOf(e), At: t.pos(e.OpPos)}
+		return t.binary(e, op)
 	case *ast.CallExpr:
 		return t.callExpr(e)
 	case *ast.FuncLit:
 		t.reject(e.Pos(), "a function value (a closure) is not read")
 	case *ast.CompositeLit:
-		t.reject(e.Pos(), "a composite literal is not read")
-	case *ast.IndexExpr, *ast.IndexListExpr:
+		return t.composite(e, t.typeOf(e))
+	case *ast.IndexExpr:
+		return t.index(e)
+	case *ast.IndexListExpr:
 		t.reject(e.Pos(), "indexing is not read")
 	case *ast.SliceExpr:
-		t.reject(e.Pos(), "slices are not read")
+		return t.slice(e)
 	case *ast.StarExpr:
-		t.reject(e.Pos(), "pointers are not read")
+		x := t.expr(e.X)
+		// What a pointer points at is the struct it is read as.
+		return &Convert{X: x, T: t.typeOf(e), At: t.pos(e.Pos())}
 	case *ast.TypeAssertExpr:
 		t.reject(e.Pos(), "a type assertion is not read")
 	case *ast.SelectorExpr:
-		t.selector(e)
+		return t.selector(e)
 	case *ast.BasicLit:
 		// A literal that is not a constant is a string or a float, which its
 		// type says.
@@ -96,6 +102,8 @@ func (t *fn) lit(e ast.Expr, tv types.TypeAndValue) Expr {
 	switch ty.Kind {
 	case Bool:
 		return &Lit{Bool: constant.BoolVal(tv.Value), T: ty, At: at}
+	case String:
+		return &Lit{Str: constant.StringVal(tv.Value), T: ty, At: at}
 	default:
 		v := constant.ToInt(tv.Value)
 		if v.Kind() != constant.Int {
@@ -117,12 +125,12 @@ func (t *fn) ident(e *ast.Ident) Expr {
 	switch obj := t.p.info.Uses[e].(type) {
 	case *types.Var:
 		if !t.local(obj) {
-			t.reject(e.Pos(), "a package variable is not read")
+			return t.sentinelRef(e.Pos(), obj)
 		}
 		ty := t.convert(e.Pos(), obj.Type())
 		return &Var{Name: t.name(obj), T: ty, At: t.pos(e.Pos())}
 	case *types.Nil:
-		t.reject(e.Pos(), "nil is not read")
+		t.reject(e.Pos(), "nil is not read, but as an error")
 	case *types.Func:
 		t.reject(e.Pos(), "a function value is not read")
 	}
@@ -130,21 +138,165 @@ func (t *fn) ident(e *ast.Ident) Expr {
 	return nil
 }
 
-// selector refuses a selection that is not a constant, which was folded: a
-// package variable or function, or a field or method.
-func (t *fn) selector(e *ast.SelectorExpr) {
+// selector reads a selection that is not a constant, which was folded: a
+// sentinel error of another package, or a field. A package variable or
+// function, or a method, as a value is refused.
+func (t *fn) selector(e *ast.SelectorExpr) Expr {
 	if id, ok := e.X.(*ast.Ident); ok {
 		if _, isPkg := t.p.info.Uses[id].(*types.PkgName); isPkg {
-			switch t.p.info.Uses[e.Sel].(type) {
+			switch obj := t.p.info.Uses[e.Sel].(type) {
 			case *types.Var:
-				t.reject(e.Pos(), "a package variable is not read")
+				return t.sentinelRef(e.Pos(), obj)
 			case *types.Func:
 				t.reject(e.Pos(), "a function value is not read")
 			}
 			t.reject(e.Pos(), "this name is not read")
 		}
 	}
-	t.reject(e.Pos(), "a field or a method is not read")
+	sel, ok := t.p.info.Selections[e]
+	if !ok || sel.Kind() != types.FieldVal {
+		t.reject(e.Pos(), "a method as a value is not read")
+	}
+	x := t.expr(e.X)
+	at := t.pos(e.Sel.Pos())
+	// A field of an embedded struct is reached through it.
+	for _, i := range sel.Index() {
+		st := x.Type()
+		if st.Kind != Struct || i >= len(st.Fields) {
+			t.reject(e.Pos(), "this field is not read")
+		}
+		x = &Select{X: x, Field: i, T: st.Fields[i].Type, At: at}
+	}
+	return x
+}
+
+// sentinelRef reads a package variable, which is read only as a sentinel
+// error (see Sentinel).
+func (t *fn) sentinelRef(pos token.Pos, v *types.Var) Expr {
+	if v.Pkg() == nil || !t.r.InModule(v.Pkg().Path()) {
+		t.reject(pos, "a package variable is not read")
+	}
+	p := t.p
+	if v.Pkg() != t.p.types {
+		p = t.r.pkg(v.Pkg().Path())
+		if p.err != nil {
+			t.reject(pos, "a package variable is not read")
+		}
+	}
+	res := t.r.sentinel(p, v)
+	if res.s == nil {
+		t.reject(pos, "%s", res.why)
+	}
+	s := res.s
+	if s.Twin != nil {
+		t.reject(pos, "%s and %s (%s) have the same message %q, so as Strings they cannot be told apart", s.Qualified, s.Twin.Qualified, s.Twin.At, s.Message)
+	}
+	if !t.sentinels[s] {
+		t.sentinels[s] = true
+		t.f.Sentinels = append(t.f.Sentinels, s)
+	}
+	return &Lit{Int: big.NewInt(int64(s.ID)), Sentinel: s, T: Type{Kind: Error, Go: "error"}, At: t.pos(pos)}
+}
+
+// binary reads x op y. nil is read where the other operand is an error.
+// Strings are compared as Go compares them, byte by byte; structs, and
+// pointers to them, are not compared.
+func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
+	var x, y Expr
+	switch {
+	case isNil(t.p.info, e.X):
+		y = t.expr(e.Y)
+		x = t.valueFor(e.X, y.Type())
+	case isNil(t.p.info, e.Y):
+		x = t.expr(e.X)
+		y = t.valueFor(e.Y, x.Type())
+	default:
+		x, y = t.expr(e.X), t.operand(e.Op, e.Y)
+	}
+	switch x.Type().Kind {
+	case Struct:
+		t.reject(e.OpPos, "comparing structs, or pointers to them, is not read")
+	case String:
+		if op == "+" {
+			t.reject(e.OpPos, "joining strings with + is not read")
+		}
+	}
+	return &Binary{Op: op, X: x, Y: y, T: t.typeOf(e), At: t.pos(e.OpPos)}
+}
+
+// composite reads a struct written out, as ty: each field has what is written
+// for it or its zero value.
+func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
+	if ty.Kind != Struct {
+		t.reject(e.Pos(), "a composite literal of anything but a struct is not read")
+	}
+	under := t.p.info.TypeOf(e).Underlying()
+	st, ok := under.(*types.Struct)
+	if !ok {
+		t.reject(e.Pos(), "a composite literal of anything but a struct is not read")
+	}
+	at := t.pos(e.Pos())
+	fields := make([]Expr, len(ty.Fields))
+	for i, el := range e.Elts {
+		idx := i
+		val := el
+		if kv, isKV := el.(*ast.KeyValueExpr); isKV {
+			key, _ := kv.Key.(*ast.Ident)
+			idx = -1
+			for j := range st.NumFields() {
+				if key != nil && st.Field(j).Name() == key.Name {
+					idx = j
+				}
+			}
+			val = kv.Value
+		}
+		if idx < 0 || idx >= len(fields) {
+			t.reject(el.Pos(), "this field is not read")
+		}
+		fields[idx] = t.valueFor(val, ty.Fields[idx].Type)
+	}
+	for i, f := range ty.Fields {
+		if fields[i] == nil {
+			if holdsPointer(f.Type) {
+				t.reject(e.Pos(), "a struct written out without its field %s, whose zero value holds a nil pointer, is not read: a pointer is read only when it is made with &T{...}", f.Name)
+			}
+			fields[i] = zeroOf(f.Type, at)
+		}
+	}
+	return &Composite{Fields: fields, T: ty, At: at}
+}
+
+// index reads s[i] of a string: the byte at i.
+func (t *fn) index(e *ast.IndexExpr) Expr {
+	if tv, ok := t.p.info.Types[e.X]; !ok || tv.Type == nil {
+		t.reject(e.Pos(), "indexing is not read")
+	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); !isBasic || b.Info()&types.IsString == 0 {
+		t.reject(e.Pos(), "indexing anything but a string is not read")
+	}
+	x := t.expr(e.X)
+	i := t.expr(e.Index)
+	return &Index{X: x, I: i, T: t.typeOf(e), At: t.pos(e.Lbrack)}
+}
+
+// slice reads s[lo:hi] of a string.
+func (t *fn) slice(e *ast.SliceExpr) Expr {
+	if tv, ok := t.p.info.Types[e.X]; !ok || tv.Type == nil {
+		t.reject(e.Pos(), "slices are not read")
+	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); !isBasic || b.Info()&types.IsString == 0 {
+		t.reject(e.Pos(), "slicing anything but a string is not read")
+	}
+	if e.Slice3 {
+		t.reject(e.Pos(), "a slice with a capacity is not read")
+	}
+	x := t.expr(e.X)
+	out := &Slice{X: x, T: t.typeOf(e), At: t.pos(e.Lbrack)}
+	if e.Low != nil {
+		out.Lo = t.expr(e.Low)
+	}
+	if e.High != nil {
+		out.Hi = t.expr(e.High)
+	}
+	return out
 }
 
 // callExpr reads a conversion or a call of a function of the module.
@@ -153,7 +305,14 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 	fun := ast.Unparen(e.Fun)
 	if tv, ok := t.p.info.Types[fun]; ok && tv.IsType() {
 		to := t.convert(e.Pos(), tv.Type)
-		return &Convert{X: t.expr(e.Args[0]), T: to, At: at}
+		x := t.expr(e.Args[0])
+		if (to.Kind == String) != (x.Type().Kind == String) {
+			t.reject(e.Pos(), "a conversion to or from a string is not read")
+		}
+		if to.Kind == Struct || to.Kind == Error {
+			t.reject(e.Pos(), "a conversion of a struct or an error is not read")
+		}
+		return &Convert{X: x, T: to, At: at}
 	}
 	var obj types.Object
 	switch f := fun.(type) {
@@ -170,7 +329,10 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 			if _, isIface := sel.Recv().Underlying().(*types.Interface); isIface {
 				t.reject(e.Pos(), "a call through an interface is not read")
 			}
-			t.reject(e.Pos(), "a method is not read")
+			if len(sel.Index()) > 1 {
+				t.reject(e.Pos(), "a method of an embedded field is not read")
+			}
+			return t.call(e, sel.Obj().(*types.Func), f.X)
 		}
 		t.reject(e.Pos(), "a function value is not read")
 	default:
@@ -181,21 +343,36 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 		if obj.Name() == "recover" {
 			t.reject(e.Pos(), "recover is not read")
 		}
+		if obj.Name() == "len" && len(e.Args) == 1 {
+			if b, ok := t.p.info.TypeOf(e.Args[0]).Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 {
+				return &Len{X: t.expr(e.Args[0]), T: t.typeOf(e), At: at}
+			}
+			t.reject(e.Pos(), "len of anything but a string is not read")
+		}
 		t.reject(e.Pos(), "the builtin %s is not read", obj.Name())
 	case *types.Func:
-		return t.call(e, obj)
+		return t.call(e, obj, nil)
 	}
 	t.reject(e.Pos(), "a function value is not read")
 	return nil
 }
 
 // call reads a call of the function fo, which has to be in the module and read
-// completely itself.
-func (t *fn) call(e *ast.CallExpr, fo *types.Func) Expr {
+// completely itself; or, with recv, of the method fo on recv.
+func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 	at := t.pos(e.Pos())
 	sig := fo.Type().(*types.Signature)
-	if sig.Recv() != nil {
-		t.reject(e.Pos(), "a method is not read")
+	name := fo.Name()
+	if r := sig.Recv(); r != nil {
+		rt := r.Type()
+		if p, ok := rt.(*types.Pointer); ok {
+			rt = p.Elem()
+		}
+		named, ok := types.Unalias(rt).(*types.Named)
+		if !ok || recv == nil {
+			t.reject(e.Pos(), "a method as a value is not read")
+		}
+		name = named.Obj().Name() + "." + name
 	}
 	if fo.Pkg() == nil || !t.r.InModule(fo.Pkg().Path()) {
 		where := fo.Name()
@@ -207,21 +384,36 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func) Expr {
 	if len(e.Args) == 1 && sig.Params().Len() > 1 {
 		t.reject(e.Pos(), "passing the results of a call as arguments is not read")
 	}
-	args := make([]Expr, len(e.Args))
-	for i, a := range e.Args {
-		args[i] = t.expr(a)
+	var args []Expr
+	if recv != nil {
+		args = append(args, t.expr(recv))
 	}
-	key := fo.Pkg().Path() + "\x00" + fo.Name()
+	for _, a := range e.Args {
+		args = append(args, t.expr(a))
+	}
+	key := fo.Pkg().Path() + "\x00" + name
 	if t.r.active[key] {
 		t.reject(e.Pos(), "recursion is not read")
 	}
-	res := t.r.read(fo.Pkg().Path(), fo.Name())
+	res := t.r.read(fo.Pkg().Path(), name)
 	if res.rej != nil {
 		rej := *res.rej
 		rej.Via = append([]string{t.f.Qualified}, rej.Via...)
 		panic(stop{&rej})
 	}
 	callee := res.f
+	if callee.Loops {
+		if t.loop != nil {
+			t.reject(e.Pos(), "a call, in a loop, of %s, which has a loop of its own, is not read", callee.Qualified)
+		}
+		t.f.Loops = true
+	}
+	for _, s := range callee.Sentinels {
+		if !t.sentinels[s] {
+			t.sentinels[s] = true
+			t.f.Sentinels = append(t.f.Sentinels, s)
+		}
+	}
 	if !t.callees[callee] {
 		t.callees[callee] = true
 		t.f.Calls = append(t.f.Calls, callee)
