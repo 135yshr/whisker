@@ -1,3 +1,8 @@
+# [v0.97.0](https://github.com/135yshr/whisker/compare/v0.96.0...v0.97.0) (2026-12-13)
+
+## ✨ New Features
+- [`8eddcfb`](https://github.com/135yshr/whisker/commit/8eddcfb)  feat: verify reads Go strings, structs, sentinel errors and search loops (#155) (Issues: [`#155`](https://github.com/135yshr/whisker/issues/155) [`#117`](https://github.com/135yshr/whisker/issues/117))
+
 # [v0.96.0](https://github.com/135yshr/whisker/compare/v0.95.1...v0.96.0) (2026-12-12)
 
 ## ✨ New Features
