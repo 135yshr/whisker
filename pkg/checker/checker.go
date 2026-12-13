@@ -2289,7 +2289,7 @@ func (c *Checker) checkFuncCall(e *ast.CallExpr, ft types.FuncType, calleeName s
 		argType := c.typeOf(arg)
 		if isGoErrorParam(ft.Params[i]) {
 			// A Go method held as a value takes what a call of it takes.
-			if argType != nil && isString(argType) {
+			if argType != nil && isString(argType) && !types.IsGoError(argType) {
 				name := calleeName
 				if name == "" {
 					name = "the function"

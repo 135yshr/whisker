@@ -152,8 +152,14 @@ func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (ty 
 
 // unaliased is t with every alias in it, the fields of a struct with no name
 // too, the type it names, and every basic type spelled by its kind (byte is
-// uint8), so that one Go type has one spelling. A defined type is itself; an
-// embedded field keeps the type written, whose name is the field's.
+// uint8), so that one Go type has one spelling. A defined type is itself.
+//
+// An embedded field is spelled as its name and its type apart, as Go tells
+// two such fields apart: struct{ a.A } and struct{ b.A } are one type when
+// both aliases name base.S, and struct{ base.S } is another, whose field is
+// named S. Written as embedded, the field would be spelled by the alias, the
+// one name both have; so it is written as a field that is not, of the type
+// resolved, with a tag no Go source can write marking it embedded.
 func unaliased(t types.Type) types.Type {
 	t = types.Unalias(t)
 	switch u := t.(type) {
@@ -166,14 +172,17 @@ func unaliased(t types.Type) types.Type {
 		tags := make([]string, u.NumFields())
 		for i := range fields {
 			f := u.Field(i)
-			ft := f.Type()
-			if !f.Embedded() {
-				ft = unaliased(ft)
-			}
-			fields[i] = types.NewField(f.Pos(), f.Pkg(), f.Name(), ft, f.Embedded())
+			fields[i] = types.NewField(f.Pos(), f.Pkg(), f.Name(), unaliased(f.Type()), false)
 			tags[i] = u.Tag(i)
+			if f.Embedded() {
+				tags[i] = embeddedMark + tags[i]
+			}
 		}
 		return types.NewStruct(fields, tags)
 	}
 	return t
 }
+
+// embeddedMark starts the tag of a field that was embedded, in a spelling of
+// a struct's key: a NUL, which no tag in Go source holds.
+const embeddedMark = "\x00embedded\x00"

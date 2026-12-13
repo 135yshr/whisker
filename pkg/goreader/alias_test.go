@@ -48,3 +48,29 @@ func TestAnAliasInsideAStructWithNoNameHasTheStructsKey(t *testing.T) {
 		t.Errorf("two structs of defined types share the key %q", u.Key)
 	}
 }
+
+// Two packages that alias one struct and embed it give one Go type, as Go
+// says: the struct holding it has one key whichever package's alias it
+// embeds. A struct embedding the struct by its own name has a field of
+// another name, so it is another type, and so is one with a field of that
+// name that is not embedded.
+func TestAStructEmbeddingAnAliasFromEitherPackageHasOneKey(t *testing.T) {
+	r := newReader(t, map[string]string{
+		"base/base.go": "package base\n\ntype S struct{ X int }\n",
+		"a/a.go":       "package a\n\nimport \"" + module + "/base\"\n\ntype A = base.S\n",
+		"b/b.go":       "package b\n\nimport \"" + module + "/base\"\n\ntype A = base.S\n",
+		"lib/lib.go": "package lib\n\nimport (\n\t\"" + module + "/a\"\n\t\"" + module + "/b\"\n\t\"" + module + "/base\"\n)\n\n" +
+			"func F(x struct{ a.A }, y struct{ b.A }, z struct{ base.S }, w struct{ A base.S }) int { return x.X + y.X + z.X + w.A.X }\n",
+	})
+	f := mustRead(t, r, "F")
+	x, y, z, w := f.Params[0].Type, f.Params[1].Type, f.Params[2].Type, f.Params[3].Type
+	if x.Key != y.Key {
+		t.Errorf("struct{ a.A } has the key %q, struct{ b.A } %q", x.Key, y.Key)
+	}
+	if z.Key == x.Key {
+		t.Errorf("struct{ base.S } shares the key %q with struct{ a.A }", z.Key)
+	}
+	if w.Key == x.Key {
+		t.Errorf("struct{ A base.S } shares the key %q with struct{ a.A }", w.Key)
+	}
+}

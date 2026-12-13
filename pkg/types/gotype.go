@@ -57,6 +57,24 @@ type GoAssigner interface {
 	AssignableTo(dst GoType) bool
 }
 
+// GoErrorer is what a GoType's Members may also answer: whether a value of the
+// type is a Go error, by Go's own rule (it, or a pointer to it, has the method
+// Error() string). A named Go string type that is one is held as a String, but
+// it goes where Go wants an error, as the bridge passes the Go value it holds.
+type GoErrorer interface {
+	IsError() bool
+}
+
+// IsGoError reports whether t is a Go type whose values are Go errors.
+func IsGoError(t Type) bool {
+	g, ok := Unwrap(t).(GoType)
+	if !ok || g.Members == nil {
+		return false
+	}
+	e, ok := g.Members.(GoErrorer)
+	return ok && e.IsError()
+}
+
 // GoSelector is a field or a method of a GoType.
 type GoSelector struct {
 	// Kind is GoFieldMember or GoMethodMember.
