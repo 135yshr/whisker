@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 )
@@ -152,7 +151,7 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 			// whatever the lemmas say.
 			var reliesOn []string
 			for _, c := range v.Calls {
-				if o.rests || !slices.ContainsFunc(v.Lemmas, func(l string) bool { return strings.HasPrefix(l, c+" (") }) {
+				if o.rests || contains(v.direct, c) {
 					reliesOn = append(reliesOn, c)
 				}
 			}
@@ -167,9 +166,13 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 					// they do, so the input it found may make a callee do
 					// something it never does. Running the function on it did
 					// not show otherwise.
-					return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
-						Detail: fmt.Sprintf("the solver found %s, but it relies on the contract of %s and not on what it does, so this may not be a real counterexample",
-							formatModel(v.Params, model), strings.Join(reliesOn, ", "))}, nil
+					// Another obligation may still be broken by a real input.
+					if rep.Status == Proved {
+						rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
+							Detail: fmt.Sprintf("the solver found %s, but it relies on the contract of %s and not on what it does, so this may not be a real counterexample",
+								formatModel(v.Params, model), strings.Join(reliesOn, ", "))}
+					}
+					continue
 				}
 				// What a callee promises may lead Go down another path than
 				// the one the run takes: the run's is the one named.

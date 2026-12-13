@@ -94,7 +94,9 @@ type Verification struct {
 	// of a Go function that calls itself, `depth (of lib.Depth)`: they are
 	// in Calls too (see gorec.go). Induction is set when the function is a
 	// lemma of one, proved by induction on Measure.
-	Lemmas    []string
+	Lemmas []string
+	// direct are the Calls the function makes itself, not through a lemma.
+	direct    []string
 	Induction string
 	Measure   string
 
@@ -721,7 +723,13 @@ type translator struct {
 	// goAbstract are the functions that stand for what such a function
 	// returns, and lemmasUsed the lemmas that say what that is.
 	goAbstract []string
-	lemmasUsed []string
+	// direct are the calls of t.calls made directly, not through a lemma
+	// (see byLemmas).
+	direct []string
+	// lemmaClauses counts the lemma requires and ensures being translated
+	// (see clauses).
+	lemmaClauses int
+	lemmasUsed   []string
 }
 
 // dictWord names a dict in a reason: Whisker's Dict.
@@ -1084,7 +1092,7 @@ func (t *translator) translate() (*Verification, error) {
 	v := &Verification{Func: fn.Name}
 	defer func() {
 		v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
-		v.Lemmas = t.lemmasUsed
+		v.Lemmas, v.direct = t.lemmasUsed, t.direct
 		if t.proving != nil && t.provingOpen {
 			v.Induction, v.Measure = t.proving.Qualified, t.measureName
 		}
@@ -1171,7 +1179,7 @@ func (t *translator) translate() (*Verification, error) {
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: "ensures", Description: c.desc,
 			Script: finish(head, goal), head: head, goal: goal,
-			traces: t.goTraces, rests: t.dependsOn(goal, t.goAbstract),
+			traces: t.goTraces, rests: t.rests(goal),
 		})
 	}
 	for i, p := range t.pendings {
@@ -1185,7 +1193,7 @@ func (t *translator) translate() (*Verification, error) {
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: p.kind, Description: p.desc,
 			Script: finish(head, p.goal), head: head, goal: p.goal,
-			traces: traces, rests: t.dependsOn(p.goal, t.goAbstract),
+			traces: traces, rests: t.rests(p.goal),
 		})
 	}
 	return v, nil
@@ -2281,6 +2289,9 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 	t.inContract = true
 	defer func() { t.inContract = saved }()
 
+	if !self && !contains(t.direct, callee.Name) {
+		t.direct = append(t.direct, callee.Name)
+	}
 	if !self && !contains(t.calls, callee.Name) {
 		t.calls = append(t.calls, callee.Name)
 	}

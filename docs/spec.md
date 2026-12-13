@@ -2935,7 +2935,10 @@ is the step:
   its type, or the slice or string is shorter. A number of a type has finitely
   many below it, so the calls cannot go on for ever. A call on exactly what
   the function was given never stops, and is an obligation that fails;
-- what it returns satisfies the lemma's `ensures`, which is assumed.
+- what it returns satisfies the lemma's `ensures`, which is assumed where the
+  measure falls, and only there: that is the induction. A call where it does
+  not is the failed obligation above, and what the lemma would say of it is
+  not assumed, so it cannot make the path to that call one no run takes.
 
 A function of the cycle other than the one the lemma is of is expanded where
 it is called; one that calls itself again without going through that one is
@@ -2945,11 +2948,17 @@ the `ensures` of each lemma whose `requires` they satisfy: the proof rests on
 the lemmas, and is proved only when they are (`uses lemmas:` names them). A
 function with no lemma is expanded once, and a call of it met again inside
 that is refused (`lib.Depth calls itself, and no fn is a lemma of it`). A
-lemma speaks of a function with one result that is not an error. What the
+lemma speaks of a function with one result that is not an error, and its
+`requires` and `ensures` call no Go function that calls itself, its own
+included (such a lemma is skipped). A call of a function that calls itself,
+directly or through a function it calls, inside a loop is not supported
+either: what a lemma says of it would be said at one iteration only. What the
 function returns is otherwise unknown, so a counterexample that rests on it
 is confirmed with the calls expanded up to 32 deep; otherwise it is
 `unknown`. How deep Go's stack lets the calls go is outside the model, as it
-is for a Whisker program. The comparison with Go expands the calls up to 32
+is for a Whisker program: a lemma proved of a function that calls itself once
+per unit of its measure says what it returns, and a run on a large enough
+argument still stops with Go's stack overflow. The comparison with Go expands the calls up to 32
 deep, fewer when they branch, and compares only the inputs within that,
 running Go on those alone.
 

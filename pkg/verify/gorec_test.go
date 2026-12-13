@@ -135,3 +135,15 @@ func TestTheModelOfRecursionAgreesWithGo(t *testing.T) {
 		}
 	}
 }
+
+// A fn that is a lemma and is also called directly is a contract the
+// counterexample rests on, whatever it reads: its input is confirmed before
+// it is reported.
+func TestADirectCallOfALemmaIsConfirmed(t *testing.T) {
+	const countGo = "func Count(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn Count(n-1) + 1\n}\n"
+	src := "fn count(n Int) Int\n  requires n >= 0\n  ensures result >= 0\n{\n  lib.count(n)\n}\n\n" +
+		"fn t(n Int) Int\n  requires n >= 0 && n < 10\n  ensures result == n\n{\n  a := lib.count(n)\n  count(n)\n}\n"
+	if rep := goRun(t, countGo, src, "t"); rep.Status == verify.Counterexample {
+		t.Fatalf("a counterexample that rests on the contract of count was not confirmed: %+v", rep)
+	}
+}

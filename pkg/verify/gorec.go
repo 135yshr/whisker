@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -123,6 +124,15 @@ func (t *translator) callGo(f *goreader.Func, args []val, at string) ([]val, err
 	if !f.Recursive {
 		return t.inlineGo(f, args)
 	}
+	if t.lemmaClauses > 0 {
+		// Its lemma's clauses would ask for its lemmas again, without end.
+		return nil, unsup("%s, in the requires or ensures of a lemma, is of %s, which calls itself: a lemma says what it returns, and is not said with it", at, f.Qualified)
+	}
+	if len(t.goLoopVars) > 0 {
+		// What a lemma says of it would be said at one iteration, and how
+		// deep it goes would be asked at one: neither is said of each.
+		return nil, unsup("%s is of %s, which calls itself, and is in a loop", at, f.Qualified)
+	}
 	switch {
 	case t.goUnroll > 0 || t.expand:
 		return t.unrollGo(f, args)
@@ -200,7 +210,7 @@ func (t *translator) lemmaParams(lemma *ast.FuncStmt, f *goreader.Func, args []v
 		a := args[i]
 		switch {
 		case a.sort.equal(ws):
-		case a.sort.isInt() && ws.isInt():
+		case a.sort.isInt() && ws.isInt() && ws.bits >= a.sort.bits:
 			// The Whisker number the Go one came from: the bridge narrowed
 			// it, which it does only when it fits.
 			a = val{term: extend(a.term, a.sort, ws.bits), sort: ws}
@@ -237,7 +247,8 @@ func (t *translator) lemmaResult(lemma *ast.FuncStmt, f *goreader.Func, args []v
 func (t *translator) clauses(es []ast.Expr, env scope) ([]string, error) {
 	saved := t.inContract
 	t.inContract = true
-	defer func() { t.inContract = saved }()
+	t.lemmaClauses++
+	defer func() { t.inContract = saved; t.lemmaClauses-- }()
 	var out []string
 	for _, e := range es {
 		v, err := t.expr(e, env, &boolSort)
@@ -257,8 +268,9 @@ func (t *translator) stepGo(f *goreader.Func, args []val, at string) ([]val, err
 	if err != nil {
 		return nil, err
 	}
-	if fell := t.decreases(f, args, at); fell != nil {
-		return nil, fell
+	falls, err := t.decreases(f, args, at)
+	if err != nil {
+		return nil, err
 	}
 	reqs, err := t.clauses(lemma.Requires, env)
 	if err != nil {
@@ -279,8 +291,11 @@ func (t *translator) stepGo(f *goreader.Func, args []val, at string) ([]val, err
 	if err != nil {
 		return nil, err
 	}
+	// The lemma is assumed of the call only where the measure falls: that
+	// is the induction. Where it does not, the call is to fail, and nothing
+	// it would say can make the path that gets there impossible.
 	for _, e := range ens {
-		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc}, reqs...)...), e))
+		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc, falls}, reqs...)...), e))
 	}
 	// A run that gets past the call satisfied the requires, as asked.
 	if !t.inContract {
@@ -289,11 +304,12 @@ func (t *translator) stepGo(f *goreader.Func, args []val, at string) ([]val, err
 	return out, nil
 }
 
-// decreases asks that the measure fall from what F was given to args.
-func (t *translator) decreases(f *goreader.Func, args []val, at string) error {
+// decreases asks that the measure fall from what F was given to args, and
+// answers where it does: false where args are what F was given.
+func (t *translator) decreases(f *goreader.Func, args []val, at string) (string, error) {
 	from := t.measureFrom
 	if len(from) != len(args) {
-		return unsup("%s does not take the parameters of %s", at, f.Qualified)
+		return "", unsup("%s does not take the parameters of %s", at, f.Qualified)
 	}
 	if t.goMeasure < 0 {
 		for i, a := range args {
@@ -309,7 +325,7 @@ func (t *translator) decreases(f *goreader.Func, args []val, at string) error {
 				same = same && a.term == from[i].term
 			}
 			if !same {
-				return unsup("%s changes what %s was given, but no number, slice or string of it, which is all a measure is", at, f.Qualified)
+				return "", unsup("%s changes what %s was given, but no number, slice or string of it, which is all a measure is", at, f.Qualified)
 			}
 			// A run that gets to the call makes it again, on the same
 			// arguments, for ever.
@@ -318,7 +334,7 @@ func (t *translator) decreases(f *goreader.Func, args []val, at string) error {
 				goal:   t.pc,
 				assume: t.assume, reached: len(t.reached),
 			})
-			return nil
+			return "false", nil
 		}
 	}
 	i := t.goMeasure
@@ -343,7 +359,7 @@ func (t *translator) decreases(f *goreader.Func, args []val, at string) error {
 		goal:   and(t.pc, fmt.Sprintf("(not %s)", falls)),
 		assume: t.assume, reached: len(t.reached),
 	})
-	return nil
+	return falls, nil
 }
 
 // byLemmas is a call of f, which calls itself, elsewhere than in the proof of
@@ -404,4 +420,60 @@ func (t *translator) byLemmas(f *goreader.Func, lemmas []*ast.FuncStmt, args []v
 		t.reached = append(t.reached, t.guard(holds))
 	}
 	return out, nil
+}
+
+// rests reports whether the goal may read what a lemma says of a Go function
+// that calls itself: whether it names one of their results, through the
+// definitions of defRecs (as dependsOn follows them) and those of defs (a
+// function of a list, a loop's), which are followed whole.
+func (t *translator) rests(goal string) bool {
+	if len(t.goAbstract) == 0 {
+		return false
+	}
+	split := func(x string) []string {
+		return strings.FieldsFunc(x, func(r rune) bool { return r == '(' || r == ')' || unicode.IsSpace(r) })
+	}
+	defines := func(d, sym string) bool {
+		return strings.Contains(d, "(define-fun "+sym+" ") || strings.Contains(d, "(define-fun-rec "+sym+" ") ||
+			strings.HasPrefix(d, "(define-funs-rec ") && strings.Contains(d, "("+sym+" ((")
+	}
+	read := map[string]bool{}
+	var more []string
+	for _, sym := range split(goal) {
+		if !read[sym] {
+			read[sym] = true
+			more = append(more, sym)
+		}
+	}
+	bodies := make(map[string]string, len(t.defRecs))
+	for _, d := range t.defRecs {
+		bodies[d.name] = d.term
+	}
+	done := make([]bool, len(t.defs))
+	for len(more) > 0 {
+		sym := more[len(more)-1]
+		more = more[:len(more)-1]
+		if slices.Contains(t.goAbstract, sym) {
+			return true
+		}
+		var texts []string
+		if b, ok := bodies[sym]; ok {
+			texts = append(texts, b)
+		}
+		for i, d := range t.defs {
+			if !done[i] && defines(d, sym) {
+				done[i] = true
+				texts = append(texts, d)
+			}
+		}
+		for _, x := range texts {
+			for _, s := range split(x) {
+				if !read[s] {
+					read[s] = true
+					more = append(more, s)
+				}
+			}
+		}
+	}
+	return false
 }

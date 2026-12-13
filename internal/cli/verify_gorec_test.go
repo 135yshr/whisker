@@ -54,6 +54,31 @@ func IsOdd(n int) bool {
 	}
 	return IsEven(n - 1)
 }
+
+func Clamp(n int) int {
+	if n <= 10 {
+		return n
+	}
+	return Clamp(n)
+}
+
+func Count(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	return Count(n-1) + 1
+}
+
+func Via(n int) int { return Count(n) }
+
+func AnyCounted(xs []int) int {
+	for _, x := range xs {
+		if Via(x) != 0 {
+			return 1
+		}
+	}
+	return 0
+}
 `
 
 // check proves a lemma of a Go function that calls itself by induction, and a
@@ -101,7 +126,49 @@ func TestALemmaOfRecursionThatDoesNotFallFails(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	if code != 1 || strings.Contains(out, "proved") || t.Failed() {
+	if code != 0 || strings.Contains(out, "proved: ") || t.Failed() {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A call that does not make the measure fall is not one the lemma is assumed
+// of: Clamp(11) calls itself for ever, and neither its lemma, whose ensures
+// such a call could not satisfy, nor a theorem on it is proved.
+func TestTheInductionAssumesTheLemmaOnlyWhereTheMeasureFalls(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
+		"fn clamp(n Int) Int\n  requires n >= 0\n  ensures result <= 10 && n <= 10\n{\n  lib.clamp(n)\n}\n\n"+
+		"fn big(n Int) Int\n  requires n > 10\n  ensures result == 42\n{\n  lib.clamp(n) + 0\n}\n\n"+
+		"print(clamp(5))\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", recGo)
+	out, errs, code := verifyIn(t, path)
+	if code != 1 || strings.Contains(out, "proved: ") || !strings.Contains(out, "counterexample: clamp (n = ") || !strings.Contains(out, "unknown: big") {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A lemma whose ensures calls the function it is a lemma of is skipped, and
+// does not send verify round for ever; so is recursion under a loop, whose
+// lemma would be said at one iteration.
+func TestRecursionInALemmasContractOrInALoopIsRefused(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
+		"fn count(n Int) Int\n  requires n >= 0\n  ensures result == n && (n == 0 || result == lib.count(n - 1) + 1)\n{\n  lib.count(n)\n}\n\n"+
+		"fn any(xs List[Int]) Int\n  requires len(xs) == 0\n  ensures result == 0\n{\n  lib.anyCounted(xs)\n}\n\n"+
+		"print(count(5))\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", recGo)
+	out, errs, code := verifyIn(t, path)
+	for _, want := range []string{
+		"skipped: count (the call lib.count(n - 1), in the requires or ensures of a lemma, is of lib.Count, which calls itself: a lemma says what it returns, and is not said with it)",
+		"skipped: any (the call of lib.Count at lib/lib.go:63 is of lib.Count, which calls itself, and is in a loop)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if code != 0 || strings.Contains(out, "proved: ") || t.Failed() {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
