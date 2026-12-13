@@ -1,3 +1,8 @@
+# [v0.97.2](https://github.com/135yshr/whisker/compare/v0.97.1...v0.97.2) (2026-12-13)
+
+## 🐛 Bug Fixes
+- [`f3902d2`](https://github.com/135yshr/whisker/commit/f3902d2)  fix: a String and a named Go error string type agree one way only (#162) (Issues: [`#162`](https://github.com/135yshr/whisker/issues/162))
+
 # [v0.97.1](https://github.com/135yshr/whisker/compare/v0.97.0...v0.97.1) (2026-12-13)
 
 ## 🐛 Bug Fixes
