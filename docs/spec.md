@@ -1312,7 +1312,8 @@ Block     = "{" { Stmt } "}" .
 ```
 
 Every parameter of a named function needs a type, and a function that returns
-a value needs a result type. A function that can fail returns a
+a value needs a result type. No two parameters of a function, or of a lambda,
+have the same name. A function that can fail returns a
 `Result[T, E]` or an `Option[T]` (see [Result Types](#result-types)). Grouped parameters share the type that follows
 them: in `fn add(a, b Int)`, both are `Int`. A function without a result type
 returns `()`: its result type is `Unit`.

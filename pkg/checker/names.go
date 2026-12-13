@@ -98,9 +98,20 @@ func (c *Checker) checkFuncName(fn *ast.FuncStmt) {
 	c.checkValueName(fn.Token.Pos, fn.Name, "function")
 }
 
+// checkParamNames refuses a parameter name that is not camelCase, and one
+// that an earlier parameter of the same function has: the second would hide
+// the first, and the Go built from it does not compile.
 func (c *Checker) checkParamNames(params []ast.Param) {
+	seen := map[string]bool{}
 	for _, p := range params {
 		c.checkValueName(p.Pos, p.Name, "parameter")
+		if p.Name == "_" {
+			continue
+		}
+		if seen[p.Name] {
+			c.addError(p.Pos, "parameter %s is declared twice", p.Name)
+		}
+		seen[p.Name] = true
 	}
 }
 
