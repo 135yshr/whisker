@@ -68,7 +68,8 @@ type GoErrorer interface {
 // MakesGoError reports whether a value of type src, put where a dst is
 // wanted, would be a String that dst reads as a named Go string type that is
 // an error, there or in the elements of a list, tuple or dict, or in what a
-// function returns. A String and such a type agree, but only a value held
+// function returns; or would be a function that takes such a type where one
+// that takes a String is wanted, which a String would then be given. A String and such a type agree, but only a value held
 // from Go is the error: a String in its place has no Go value behind it, and
 // Go could not be handed it where it wants an error.
 func MakesGoError(dst, src Type) bool {
@@ -99,7 +100,16 @@ func MakesGoError(dst, src Type) bool {
 			}
 		}
 	case FuncType:
+		// A parameter goes the other way: a function that takes such a type
+		// must not stand where one that takes a String is wanted.
 		if s, ok := Peel(src).(FuncType); ok {
+			if len(s.Params) == len(d.Params) {
+				for i := range d.Params {
+					if MakesGoError(s.Params[i], d.Params[i]) {
+						return true
+					}
+				}
+			}
 			return MakesGoError(d.Return, s.Return)
 		}
 	}
