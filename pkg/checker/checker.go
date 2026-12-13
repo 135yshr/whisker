@@ -2289,7 +2289,7 @@ func (c *Checker) checkFuncCall(e *ast.CallExpr, ft types.FuncType, calleeName s
 		argType := c.typeOf(arg)
 		if isGoErrorParam(ft.Params[i]) {
 			// A Go method held as a value takes what a call of it takes.
-			if argType != nil && isString(argType) {
+			if argType != nil && isString(argType) && !types.IsGoError(argType) {
 				name := calleeName
 				if name == "" {
 					name = "the function"
@@ -2391,6 +2391,9 @@ func (c *Checker) inferList(e *ast.ListLit) types.Type {
 // wanted. It is Equals, except that a function with effects does not fit a
 // function type that has none.
 func (c *Checker) assignable(dst, src types.Type) bool {
+	if types.MakesGoError(dst, src) {
+		return false
+	}
 	if dst.Equals(src) {
 		df, dok := types.Unwrap(dst).(types.FuncType)
 		sf, sok := types.Unwrap(src).(types.FuncType)
@@ -2402,6 +2405,9 @@ func (c *Checker) assignable(dst, src types.Type) bool {
 // fitNote explains, for an error message, why a function does not fit a
 // function type: the effects it has.
 func (c *Checker) fitNote(dst, src types.Type) string {
+	if types.MakesGoError(dst, src) {
+		return ": a String is not a Go error, only a value held from Go is; convert it to make one"
+	}
 	if note := derefNote(src, dst); note != "" {
 		return note
 	}

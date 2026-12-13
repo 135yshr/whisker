@@ -152,8 +152,23 @@ func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (ty 
 
 // unaliased is t with every alias in it, the fields of a struct with no name
 // too, the type it names, and every basic type spelled by its kind (byte is
-// uint8), so that one Go type has one spelling. A defined type is itself; an
-// embedded field keeps the type written, whose name is the field's.
+// uint8), so that one Go type has one spelling. A defined type is itself.
+//
+// An embedded field is spelled as its name and its type apart, as Go tells
+// two such fields apart: struct{ a.A } and struct{ b.A } are one type when
+// both aliases name base.S, and struct{ base.S } is another, whose field is
+// named S. Written as embedded, the field would be spelled by the alias, the
+// one name both have; so it is written as a field that is not, of the type
+// resolved, and its tag says it was embedded.
+//
+// An unexported field's name belongs to its package, as Go has it:
+// struct{ n int } in package a and in package b are two types. Its tag holds
+// the package's path.
+//
+// The tag of every field is written over, so that no tag in the source can
+// spell what another field's is written as: a mark, embedded or not, then
+// the package's path for an unexported field, a NUL, which no path holds,
+// and the tag the source gave.
 func unaliased(t types.Type) types.Type {
 	t = types.Unalias(t)
 	switch u := t.(type) {
@@ -166,12 +181,15 @@ func unaliased(t types.Type) types.Type {
 		tags := make([]string, u.NumFields())
 		for i := range fields {
 			f := u.Field(i)
-			ft := f.Type()
-			if !f.Embedded() {
-				ft = unaliased(ft)
+			fields[i] = types.NewField(f.Pos(), f.Pkg(), f.Name(), unaliased(f.Type()), false)
+			mark, path := "f", ""
+			if f.Embedded() {
+				mark = "e"
 			}
-			fields[i] = types.NewField(f.Pos(), f.Pkg(), f.Name(), ft, f.Embedded())
-			tags[i] = u.Tag(i)
+			if !f.Exported() && f.Pkg() != nil {
+				path = f.Pkg().Path()
+			}
+			tags[i] = mark + path + "\x00" + u.Tag(i)
 		}
 		return types.NewStruct(fields, tags)
 	}

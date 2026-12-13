@@ -146,7 +146,7 @@ func TestASentinelPassedWhereGoWantsAnErrorIsACompileError(t *testing.T) {
 // Go are still passed.
 func TestASentinelPassedToAGoMethodValueIsACompileError(t *testing.T) {
 	offlineGo(t)
-	const sinkGo = "package sink\n\nimport \"errors\"\n\ntype Sink struct{ n int }\n\nvar ErrHeld = errors.New(\"held\")\n\nfunc Reset() { ErrHeld = nil }\n\nfunc NewSink() Sink { return Sink{} }\n\nfunc (s Sink) Has(err error) bool { return err != nil }\n"
+	const sinkGo = "package sink\n\nimport \"errors\"\n\ntype Sink struct{ n int }\n\nvar ErrHeld = errors.New(\"held\")\n\nfunc Reset() { ErrHeld = nil }\n\ntype PtrError string\n\nfunc (e *PtrError) Error() string { return string(*e) }\n\nvar HeldPtr PtrError = \"ptr\"\n\nfunc NewSink() Sink { return Sink{} }\n\nfunc (s Sink) Has(err error) bool { return err != nil }\n"
 	const imports = "import go \"example.com/app/sink\"\nimport go \"example.com/app/token\"\n\ns := sink.newSink()\nf := s.has\n"
 	for name, c := range map[string]struct{ src, want string }{
 		"a sentinel":           {imports + "print(f(token.errEmpty))\n", "f argument 1: Go wants an error, and a String is not one (token.errEmpty is a sentinel error)"},
@@ -180,7 +180,7 @@ func TestASentinelPassedToAGoMethodValueIsACompileError(t *testing.T) {
 // error, and (); a String is still a compile error.
 func TestAGoMethodValueGivenToAGenericFunctionTakesAnError(t *testing.T) {
 	offlineGo(t)
-	const sinkGo = "package sink\n\nimport \"errors\"\n\ntype Sink struct{ n int }\n\ntype Held struct{ n int }\n\nfunc (Held) Error() string { return \"held\" }\n\nvar HeldValue = Held{}\n\nvar ErrHeld = errors.New(\"held\")\n\nfunc Reset() { ErrHeld = nil }\n\nfunc NewSink() Sink { return Sink{} }\n\nfunc (s Sink) Has(err error) bool { return err != nil }\n"
+	const sinkGo = "package sink\n\nimport \"errors\"\n\ntype Sink struct{ n int }\n\ntype Held struct{ n int }\n\nfunc (Held) Error() string { return \"held\" }\n\nvar HeldValue = Held{}\n\nvar ErrHeld = errors.New(\"held\")\n\nfunc Reset() { ErrHeld = nil }\n\ntype PtrError string\n\nfunc (e *PtrError) Error() string { return string(*e) }\n\nvar HeldPtr PtrError = \"ptr\"\n\nfunc NewSink() Sink { return Sink{} }\n\nfunc (s Sink) Has(err error) bool { return err != nil }\n"
 	const head = "import go \"example.com/app/sink\"\n\ns := sink.newSink()\n\nfn invoke[A](x A, f fn(A) Bool) Bool { f(x) }\n\n"
 	for name, c := range map[string]struct{ src, want string }{
 		"a held value": {head + "print(invoke(sink.heldValue, s.has))\n", "true\n"},
@@ -204,6 +204,58 @@ func TestAGoMethodValueGivenToAGenericFunctionTakesAnError(t *testing.T) {
 			}
 			if err != nil || out != c.want {
 				t.Fatalf("got %v\n%q", err, out)
+			}
+		})
+	}
+}
+
+// A named Go string type that is an error is held as a String, but it is a Go
+// error: it goes where Go wants one, called directly, through a method value
+// and through a generic function. A plain String and a sentinel still do not,
+// and neither does a named string type that is no error.
+func TestANamedGoStringTypeThatIsAnErrorGoesWhereGoWantsAnError(t *testing.T) {
+	offlineGo(t)
+	const sinkGo = "package sink\n\nimport \"errors\"\n\ntype Sink struct{ n int }\n\ntype TextError string\n\nfunc (e TextError) Error() string { return string(e) }\n\nvar HeldValue TextError = \"held\"\n\ntype Label string\n\nvar Plain Label = \"plain\"\n\nvar ErrHeld = errors.New(\"held\")\n\ntype PtrError string\n\nfunc (e *PtrError) Error() string { return string(*e) }\n\nvar HeldPtr PtrError = \"ptr\"\n\nfunc NewSink() Sink { return Sink{} }\n\nfunc (s Sink) Has(err error) bool { return err != nil }\n"
+	const head = "import go \"example.com/app/sink\"\nimport go \"example.com/app/token\"\n\ns := sink.newSink()\nf := s.has\n\nfn invoke[A](x A, g fn(A) Bool) Bool { g(x) }\n\n"
+	for name, c := range map[string]struct{ src, want string }{
+		"called directly":            {head + "print(s.has(sink.heldValue))\n", "true\n"},
+		"through a method value":     {head + "print(f(sink.heldValue))\n", "true\n"},
+		"through a generic":          {head + "print(invoke(sink.heldValue, s.has))\n", "true\n"},
+		"a String":                   {head + "print(s.has(\"a\"))\n", "Go wants an error, and a String is not one"},
+		"a sentinel":                 {head + "print(s.has(token.errEmpty))\n", "Go wants an error, and a String is not one"},
+		"a sentinel, held":           {head + "print(f(token.errEmpty))\n", "Go wants an error, and a String is not one"},
+		"a String, generic":          {head + "print(invoke(\"a\", s.has))\n", "expected fn(String) Bool but got fn(go.error) Bool"},
+		"a named string, no error":   {head + "print(s.has(sink.plain))\n", "Go wants an error, and a String is not one"},
+		"an error by its pointer":    {head + "print(s.has(sink.heldPtr))\n", "Go wants an error, and a String is not one"},
+		"a String annotated":         {head + "x sink.TextError := \"held\"\nprint(s.has(x))\n", "a String is not a Go error, only a value held from Go is; convert it to make one"},
+		"a mixed list":               {head + "xs List[sink.TextError] := [sink.heldValue, \"a\"]\nprint(f(xs[1]))\n", "a String is not a Go error"},
+		"a mixed list, String first": {head + "xs List[sink.TextError] := [\"a\", sink.heldValue]\nprint(f(xs[0]))\n", "a String is not a Go error"},
+		"a mixed list, inferred":     {head + "xs := [sink.heldValue, \"a\"]\nprint(f(xs[1]))\n", "Go wants an error, and a String is not one"},
+		"a list of held values":      {head + "xs List[sink.TextError] := [sink.heldValue, sink.heldValue]\nprint(f(xs[1]))\n", "true\n"},
+		"widened":                    {head + "narrow fn(sink.TextError) Bool := s.has\nwide fn(String) Bool := narrow\nprint(wide(\"a\"))\n", "a String is not a Go error"},
+		"converted":                  {head + "print(s.has(sink.TextError(\"held\")))\n", "true\n"},
+		"held, annotated":            {head + "x sink.TextError := sink.heldValue\nprint(s.has(x))\n", "true\n"},
+		"a String returned":          {head + "fn e(m String) sink.TextError { m }\nprint(s.has(e(\"a\")))\n", "a String is not a Go error, only a value held from Go is; convert it to make one"},
+		"a list of Strings":          {head + "xs List[sink.TextError] := [\"a\"]\nprint(xs)\n", "a String is not a Go error, only a value held from Go is; convert it to make one"},
+		"a String annotated, held":   {head + "x sink.TextError := \"held\"\nprint(f(x))\n", "a String is not a Go error, only a value held from Go is; convert it to make one"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeModTree(t, dir, map[string]string{
+				"go.mod":         "module example.com/app\n\ngo 1.27\n",
+				"token/token.go": tokenGo,
+				"sink/sink.go":   sinkGo,
+				"main.wsk":       c.src,
+			})
+			out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			if strings.HasSuffix(c.want, "\n") {
+				if err != nil || out != c.want {
+					t.Fatalf("got %v\n%q", err, out)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("got %v (%q), want %q", err, out, c.want)
 			}
 		})
 	}

@@ -57,6 +57,75 @@ type GoAssigner interface {
 	AssignableTo(dst GoType) bool
 }
 
+// GoErrorer is what a GoType's Members may also answer: whether a value of the
+// type is a Go error, by Go's own rule (it, or a pointer to it, has the method
+// Error() string). A named Go string type that is one is held as a String, but
+// it goes where Go wants an error, as the bridge passes the Go value it holds.
+type GoErrorer interface {
+	IsError() bool
+}
+
+// MakesGoError reports whether a value of type src, put where a dst is
+// wanted, would be a String that dst reads as a named Go string type that is
+// an error, there or in the elements of a list, tuple or dict, or in what a
+// function returns; or would be a function that takes such a type where one
+// that takes a String is wanted, which a String would then be given. A String and such a type agree, but only a value held
+// from Go is the error: a String in its place has no Go value behind it, and
+// Go could not be handed it where it wants an error.
+func MakesGoError(dst, src Type) bool {
+	dst, src = Unwrap(dst), Unwrap(src)
+	if src == nil || dst == nil {
+		return false
+	}
+	if IsGoError(dst) {
+		_, held := src.(GoType)
+		_, isString := Peel(src).(StringType)
+		return isString && !held
+	}
+	switch d := Peel(dst).(type) {
+	case ListType:
+		if s, ok := Peel(src).(ListType); ok {
+			return MakesGoError(d.Elem, s.Elem)
+		}
+	case MapType:
+		if s, ok := Peel(src).(MapType); ok {
+			return MakesGoError(d.Val, s.Val)
+		}
+	case TupleType:
+		if s, ok := Peel(src).(TupleType); ok && len(s.Elems) == len(d.Elems) {
+			for i := range d.Elems {
+				if MakesGoError(d.Elems[i], s.Elems[i]) {
+					return true
+				}
+			}
+		}
+	case FuncType:
+		// A parameter goes the other way: a function that takes such a type
+		// must not stand where one that takes a String is wanted.
+		if s, ok := Peel(src).(FuncType); ok {
+			if len(s.Params) == len(d.Params) {
+				for i := range d.Params {
+					if MakesGoError(s.Params[i], d.Params[i]) {
+						return true
+					}
+				}
+			}
+			return MakesGoError(d.Return, s.Return)
+		}
+	}
+	return false
+}
+
+// IsGoError reports whether t is a Go type whose values are Go errors.
+func IsGoError(t Type) bool {
+	g, ok := Unwrap(t).(GoType)
+	if !ok || g.Members == nil {
+		return false
+	}
+	e, ok := g.Members.(GoErrorer)
+	return ok && e.IsError()
+}
+
 // GoSelector is a field or a method of a GoType.
 type GoSelector struct {
 	// Kind is GoFieldMember or GoMethodMember.

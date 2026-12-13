@@ -238,10 +238,11 @@ func IsGoErrorParam(t Type) bool {
 }
 
 // goErrorTakes says whether a Go parameter of type error takes t, as far as
-// a type tells: anything but a String.
+// a type tells: anything but a String, unless it is a named Go string type
+// that is an error.
 func goErrorTakes(t Type) bool {
 	_, isString := Peel(t).(StringType)
-	return !isString
+	return !isString || IsGoError(t)
 }
 
 // StructFieldType represents a field in a struct type.

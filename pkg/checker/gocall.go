@@ -164,7 +164,7 @@ func (c *Checker) checkGoCall(e *ast.CallExpr, f *types.GoFunc, name string, rec
 		if !ok || isOutParam(a) {
 			continue
 		}
-		if got := c.typeOf(a); got != nil && p.Error && isString(got) {
+		if got := c.typeOf(a); got != nil && p.Error && isString(got) && !types.IsGoError(got) {
 			c.addError(a.Pos(), "%s argument %d: Go wants an error, and a String is not one%s", name, i+1, c.sentinelNote(a))
 			continue
 		}
