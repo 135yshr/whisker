@@ -243,7 +243,7 @@ func askIn(parent context.Context, z3, script string, timeout time.Duration) (ve
 	var kept answer
 	for range 2 {
 		a := <-answers
-		if a.err == nil && (a.verdict == "unsat" || a.verdict == "sat" && !(a.lemmas && opaque)) {
+		if a.err == nil && (a.verdict == "unsat" || a.verdict == "sat" && (!a.lemmas || !opaque)) {
 			return a.verdict, a.rest, nil
 		}
 		if a.lemmas {
