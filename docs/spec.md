@@ -2854,7 +2854,10 @@ fold whose body also returns or panics is not supported yet (`the loop in
 lib.F assigns s, declared outside it, and also returns or panics, which is not
 supported yet`). The comparison with Go runs the loop: one whose bound is far
 beyond what the inputs hold (`for i := 0; i < n; i++` with `n` near 2^63)
-runs as long in Go, and the proof is then `unknown`. The loop is said once, so it is not said for each
+runs as long in Go, and the proof is then `unknown`. So is one whose
+model the solver cannot work out on an input in time, as for loops that write a
+slice one after another over a long range of indexes (a list filled and then
+reversed in place over a `uint8` count). The loop is said once, so it is not said for each
 element where a function is given to `map`, `filter` or `fold`: a Go loop
 reached there, through a lambda or a named function, is refused (`a loop of Go
 (in lib.HasA, lib/lib.go:4) in a function given to map, filter or fold is not
