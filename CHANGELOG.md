@@ -1,3 +1,8 @@
+# [v0.98.0](https://github.com/135yshr/whisker/compare/v0.97.2...v0.98.0) (2026-12-13)
+
+## ✨ New Features
+- [`0bb62ec`](https://github.com/135yshr/whisker/commit/0bb62ec)  feat: verify reads Go slices, read only (#163) (Issues: [`#163`](https://github.com/135yshr/whisker/issues/163) [`#159`](https://github.com/135yshr/whisker/issues/159) [`#164`](https://github.com/135yshr/whisker/issues/164) [`#118`](https://github.com/135yshr/whisker/issues/118))
+
 # [v0.97.2](https://github.com/135yshr/whisker/compare/v0.97.1...v0.97.2) (2026-12-13)
 
 ## 🐛 Bug Fixes
