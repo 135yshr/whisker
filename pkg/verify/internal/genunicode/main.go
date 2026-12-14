@@ -116,8 +116,19 @@ func tableNames() map[string]string {
 		log.Fatal(err)
 	}
 	names := map[string]string{}
+	version := ""
 	for _, d := range f.Decls {
 		g, ok := d.(*ast.GenDecl)
+		if ok && g.Tok == token.CONST {
+			for _, s := range g.Specs {
+				v := s.(*ast.ValueSpec)
+				if len(v.Names) == 1 && v.Names[0].Name == "Version" && len(v.Values) == 1 {
+					if l, isLit := v.Values[0].(*ast.BasicLit); isLit {
+						version = strings.Trim(l.Value, "\"")
+					}
+				}
+			}
+		}
 		if !ok || g.Tok != token.VAR {
 			continue
 		}
@@ -132,6 +143,11 @@ func tableNames() map[string]string {
 			}
 			names[v.Names[0].Name] = strings.TrimPrefix(id.Name, "_")
 		}
+	}
+	// The names come from the go on PATH and the tables from the toolchain
+	// this program was built with: they must be of one Unicode version.
+	if version != unicode.Version {
+		log.Fatalf("%s is of Unicode %q, and this program's unicode package of %q", src, version, unicode.Version)
 	}
 	return names
 }

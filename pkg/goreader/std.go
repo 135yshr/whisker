@@ -120,8 +120,17 @@ func (t *fn) stdCall(e *ast.CallExpr, fo *types.Func) Expr {
 		t.reject(e.Pos(), "a call of %s is not read: of %s, only the functions verify models are", q, path)
 	}
 	sig := fo.Type().(*types.Signature)
-	if len(e.Args) == 1 && sig.Params().Len() > 1 {
+	if len(e.Args) == 1 && sig.Params().Len() > 1 && (!sig.Variadic() || sig.Params().Len() != 2) {
+		// unicode.In(r), with no tables, is one argument for two
+		// parameters, and is read.
 		t.reject(e.Pos(), "passing the results of a call as arguments is not read")
+	}
+	if len(e.Args) == 1 && sig.Params().Len() > 1 {
+		if tv, ok := t.p.info.Types[e.Args[0]]; ok {
+			if tup, ok := tv.Type.(*types.Tuple); ok && tup.Len() > 1 {
+				t.reject(e.Pos(), "passing the results of a call as arguments is not read")
+			}
+		}
 	}
 	if sig.Variadic() && e.Ellipsis.IsValid() {
 		t.reject(e.Pos(), "passing a slice to %s with ... is not read", q)

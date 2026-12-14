@@ -8,8 +8,10 @@ import (
 	"github.com/135yshr/whisker/pkg/verify"
 )
 
-// upperOfA rests on the case tables of the unicode package; indexOfA on none.
-const upperOfA = "fn upperOfA(x Int) Bool\n  ensures result\n{\n  upper(\"\u00e9\") == \"\u00c9\"\n}\n\n" +
+// upperOfA and lowerOfA rest on the case tables of the unicode package;
+// indexOfA on none.
+const upperOfA = "fn upperOfA(s String) Bool\n  ensures result\n{\n  upper(upper(s)) == upper(s)\n}\n\n" +
+	"fn lowerOfA(s String) Bool\n  ensures result\n{\n  lower(lower(s)) == lower(s)\n}\n\n" +
 	"fn indexOfA(x Int) Bool\n  ensures result\n{\n  indexOf(\"\u00e9a\", \"a\") == 1\n}\n"
 
 // A proof that rests on the tables of the unicode package holds of a Go
@@ -27,6 +29,7 @@ func TestAProofOnTheUnicodeTablesNeedsTheToolchainsVersion(t *testing.T) {
 	}
 	for _, want := range []string{
 		"unknown: upperOfA (its proof rests on the tables of Unicode " + verify.UnicodeVersion + ", and the Go toolchain's are of Unicode 9.0.0",
+		"unknown: lowerOfA (its proof rests on the tables of Unicode " + verify.UnicodeVersion + ", and the Go toolchain's are of Unicode 9.0.0",
 		"proved: indexOfA\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -34,7 +37,7 @@ func TestAProofOnTheUnicodeTablesNeedsTheToolchainsVersion(t *testing.T) {
 		}
 	}
 	if read != 1 {
-		t.Errorf("the toolchain's version was read %d times", read)
+		t.Errorf("the toolchain's version was read %d times for two proofs, not once", read)
 	}
 
 	toolchainUnicode = func() (string, error) { return verify.UnicodeVersion, nil }

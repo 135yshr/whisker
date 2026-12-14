@@ -23,6 +23,11 @@ import (
 // s_int is an int of the solver as one of 64 bits; -1, which an index not
 // found is, is said apart, which is the same value, as the solver otherwise
 // cannot tell that an index found is not negative.
+// equalFold is EqualFold's, over SimpleFold, whose table is large: defined
+// only where EqualFold is called (see equalFoldFun).
+const equalFold = `(define-fun s_foldeq ((a (_ BitVec 32)) (b (_ BitVec 32))) Bool (let ((lo (ite (bvslt b a) b a)) (hi (ite (bvslt b a) a b))) (or (= a b) (ite (bvslt hi #x00000080) (and (bvsle #x00000041 lo) (bvsle lo #x0000005a) (= hi (bvadd lo #x00000020))) (let ((r1 (u_SimpleFold lo))) (let ((r2 (ite (and (distinct r1 lo) (bvslt r1 hi)) (u_SimpleFold r1) r1))) (let ((r3 (ite (and (distinct r2 lo) (bvslt r2 hi)) (u_SimpleFold r2) r2))) (let ((r4 (ite (and (distinct r3 lo) (bvslt r3 hi)) (u_SimpleFold r3) r3))) (let ((r5 (ite (and (distinct r4 lo) (bvslt r4 hi)) (u_SimpleFold r4) r4))) (= r5 hi))))))))))
+(define-fun-rec s_equalfold ((s String) (i (_ BitVec 64)) (t String) (j (_ BitVec 64))) Bool (ite (bvuge i (s_n s)) (bvuge j (s_n t)) (ite (bvuge j (s_n t)) false (and (s_foldeq (u8_r s i) (u8_r t j)) (s_equalfold s (bvadd i (u8_w s i)) t (bvadd j (u8_w t j)))))))`
+
 const stringsStd = `(define-fun s_n ((s String)) (_ BitVec 64) ((_ int2bv 64) (str.len s)))
 (define-fun s_from ((s String) (i (_ BitVec 64))) String (str.substr s (bv2nat i) (- (str.len s) (bv2nat i))))
 (define-fun s_sub ((s String) (i (_ BitVec 64)) (j (_ BitVec 64))) String (str.substr s (bv2nat i) (- (bv2nat j) (bv2nat i))))
@@ -49,8 +54,6 @@ const stringsStd = `(define-fun s_n ((s String)) (_ BitVec 64) ((_ int2bv 64) (s
 (define-fun s_replace ((s String) (o String) (w String) (n Int)) String (let ((m (s_countall s o))) (let ((k (ite (or (= o w) (= n 0) (= m 0)) 0 (ite (or (< n 0) (< m n)) m n)))) (ite (= k 0) s (s_rep s o w 0 k true)))))
 (define-fun-rec s_repeat ((s String) (k Int)) String (ite (<= k 0) "" (str.++ s (s_repeat s (- k 1)))))
 (define-fun-rec s_valid ((s String) (rep String) (i (_ BitVec 64)) (inv Bool)) String (ite (bvuge i (s_n s)) "" (let ((w (u8_w s i))) (ite (and (= w (_ bv1 64)) (= (u8_r s i) #x0000fffd)) (str.++ (ite inv "" rep) (s_valid s rep (bvadd i w) true)) (str.++ (s_sub s i (bvadd i w)) (s_valid s rep (bvadd i w) false))))))
-(define-fun s_foldeq ((a (_ BitVec 32)) (b (_ BitVec 32))) Bool (let ((lo (ite (bvslt b a) b a)) (hi (ite (bvslt b a) a b))) (or (= a b) (ite (bvslt hi #x00000080) (and (bvsle #x00000041 lo) (bvsle lo #x0000005a) (= hi (bvadd lo #x00000020))) (let ((r1 (u_SimpleFold lo))) (let ((r2 (ite (and (distinct r1 lo) (bvslt r1 hi)) (u_SimpleFold r1) r1))) (let ((r3 (ite (and (distinct r2 lo) (bvslt r2 hi)) (u_SimpleFold r2) r2))) (let ((r4 (ite (and (distinct r3 lo) (bvslt r3 hi)) (u_SimpleFold r3) r3))) (let ((r5 (ite (and (distinct r4 lo) (bvslt r4 hi)) (u_SimpleFold r4) r4))) (= r5 hi))))))))))
-(define-fun-rec s_equalfold ((s String) (i (_ BitVec 64)) (t String) (j (_ BitVec 64))) Bool (ite (bvuge i (s_n s)) (bvuge j (s_n t)) (ite (bvuge j (s_n t)) false (and (s_foldeq (u8_r s i) (u8_r t j)) (s_equalfold s (bvadd i (u8_w s i)) t (bvadd j (u8_w t j)))))))
 (define-fun-rec s_explode ((s String) (i (_ BitVec 64)) (k Int)) List_String (ite (bvuge i (s_n s)) nil_List_String (ite (= k 1) (cons_List_String (s_from s i) nil_List_String) (cons_List_String (s_sub s i (bvadd i (u8_w s i))) (s_explode s (bvadd i (u8_w s i)) (- k 1))))))
 (define-fun-rec s_split ((s String) (sep String) (save Int) (i Int) (k Int)) List_String (let ((rest (str.substr s i (- (str.len s) i))) (m (str.indexof s sep i))) (ite (or (= k 1) (< m 0)) (cons_List_String rest nil_List_String) (cons_List_String (str.substr s i (- (+ m save) i)) (s_split s sep save (+ m (str.len sep)) (- k 1))))))
 (define-fun s_splitn ((s String) (sep String) (save Int) (n Int)) List_String (ite (= n 0) nil_List_String (ite (= sep "") (s_explode s (_ bv0 64) n) (s_split s sep save 0 n))))
@@ -79,15 +82,22 @@ func (t *translator) stringsFun() {
 	t.utf8StdFun()
 	t.need(stringList)
 	if !t.declared["strings_std"] {
-		// EqualFold's SimpleFold is defined with the rest, but only a call
-		// of EqualFold rests on the tables (see Unicode).
-		uses := t.unicode
+		t.declared["strings_std"] = true
+		t.funs = append(t.funs, stringsStd)
+	}
+}
+
+// equalFoldFun defines EqualFold's functions and SimpleFold's table, once.
+// The table is large, and z3 takes seconds to read it, so it is defined only
+// in a script that calls EqualFold.
+func (t *translator) equalFoldFun() {
+	t.stringsFun()
+	if !t.declared["strings_equalfold"] {
 		if _, err := t.unicodeCaseFun("SimpleFold"); err != nil {
 			panic(err)
 		}
-		t.unicode = uses
-		t.declared["strings_std"] = true
-		t.funs = append(t.funs, stringsStd)
+		t.declared["strings_equalfold"] = true
+		t.funs = append(t.funs, equalFold)
 	}
 }
 
@@ -203,7 +213,7 @@ func (t *translator) stdStrings(fr *goFrame, e *goreader.Std, args []val, res []
 		if err := need(ss...); err != nil {
 			return nil, err
 		}
-		t.unicode = true
+		t.equalFoldFun()
 		return []string{fmt.Sprintf("(s_equalfold %s (_ bv0 64) %s (_ bv0 64))", str(0), str(1))}, nil
 	case "Cut":
 		if err := need(ss...); err != nil {
@@ -390,19 +400,28 @@ func (t *translator) stdFuncArg(fr *goFrame, e *goreader.Std, sf goreader.StdFun
 	if len(f.Params) != 1 || len(f.Results) != 1 {
 		return "", unsup("%s: the function given to strings.%s does not take one rune", e.At, e.Name)
 	}
-	key := "std_func " + f.Qualified
+	// Two packages of the module may have the same name: the function is
+	// known by its import path.
+	key := "std_func " + f.Pkg + " " + f.Qualified
 	if name, ok := t.stdFuncs[key]; ok {
 		return name, nil
 	}
 	name := t.fresh("fn_" + symbolPart(f.Qualified))
-	r := t.fresh("r")
+	// The rune is declared, as the element of a function given to map is:
+	// what the function defines on the way, a branch's condition say, is
+	// defined of it in the script too, where it is read in no obligation,
+	// and in the function as lets.
+	r := t.declare("r", goRune).term
 	t.boundRunes = append(t.boundRunes, r)
 	defer func() { t.boundRunes = t.boundRunes[:len(t.boundRunes)-1] }()
 	pendings, defs := len(t.pendings), len(t.defRecs)
-	savedPC, savedReached := t.pc, len(t.reached)
-	t.pc = "true"
+	savedPC, savedReached, savedContract := t.pc, len(t.reached), t.inContract
+	// What may go wrong in it is looked for even where it is first met in a
+	// contract, which notes nothing of the kind: the function is kept for
+	// every later call.
+	t.pc, t.inContract = "true", false
 	out, err := t.inlineGo(f, []val{{term: r, sort: goRune}})
-	t.pc = savedPC
+	t.pc, t.inContract = savedPC, savedContract
 	t.reached = t.reached[:savedReached]
 	if err != nil {
 		return "", err

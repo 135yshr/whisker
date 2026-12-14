@@ -2811,7 +2811,9 @@ expanded as the model. The functions modeled are:
   `ToTitle`, `ToValidUTF8`, `Clone`, and `ContainsFunc`, `IndexFunc`,
   `LastIndexFunc`, `TrimFunc`, `TrimLeftFunc`, `TrimRightFunc`, `FieldsFunc`
   and `Map` when the function they are given is one of the `unicode` functions
-  above or a function of your module that is read completely and cannot panic.
+  above, or a function of your module named by its name (not a function
+  literal or a method) that takes one rune, calls nothing, has no loop and
+  cannot panic.
 
 A negative count given to `strings.Repeat`, or one that makes the result longer
 than Go allows, is a panic, an obligation like an index out of range. Anything
@@ -2826,9 +2828,13 @@ the theorem, and so does `whisker check`.
 The tables of `unicode` are generated from Go's (`go generate ./pkg/verify`),
 and verify records the version of Unicode they are of. A proof that rests on
 them, through a `unicode` function or one of `strings` that classifies or maps
-runes (`TrimSpace`, `ToLower`, `EqualFold`, `Fields`, ...), holds of a Go whose
-`unicode.Version` is that one: when the Go toolchain on `PATH` has another,
-the proof is `unknown`, and says both versions:
+runes (`TrimSpace`, `ToLower`, `EqualFold`, `Fields`, ...), or through one of
+Whisker's builtins that does (`upper`, `lower`, `trim`), holds of a Go whose
+`unicode.Version` is that one. The version is read from the Go toolchain that
+builds the program, the one its module's `go` line selects, so such a proof
+needs Go installed, as a run does, even in a program that imports no Go: when
+that toolchain's version is another, or it cannot be read, the proof is
+`unknown`, and says both versions:
 
 ```
 unknown: normalize (its proof rests on the tables of Unicode 17.0.0, and the Go toolchain's are of Unicode 16.0.0, so what was proved may not hold of the program Go builds)

@@ -21,6 +21,18 @@ import (
 
 // goStd translates a call of a modeled function, and answers every result.
 func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]val, error) {
+	// The models give and take an int of 64 bits: on a target whose int is
+	// narrower, Go's results and the bounds it panics at are other ones.
+	for _, ty := range e.T {
+		if narrowInt(ty) {
+			return nil, unsup("%s: %s.%s is modeled for an int of 64 bits, and this target's int is of %d", e.At, e.Pkg, e.Name, ty.Bits)
+		}
+	}
+	for _, a := range e.Args {
+		if ty := a.Type(); narrowInt(ty) {
+			return nil, unsup("%s: %s.%s is modeled for an int of 64 bits, and this target's int is of %d", e.At, e.Pkg, e.Name, ty.Bits)
+		}
+	}
 	args := make([]val, len(e.Args))
 	for i, a := range e.Args {
 		v, err := t.goExpr(fr, a, env)
@@ -57,6 +69,12 @@ func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]
 		out[i] = val{term: term, sort: res[i]}
 	}
 	return out, nil
+}
+
+// narrowInt reports whether ty is Go's int on a target where it is narrower
+// than 64 bits.
+func narrowInt(ty goreader.Type) bool {
+	return ty.Kind == goreader.Int && ty.Go == "int" && ty.Bits != 64
 }
 
 // maxGoLen is the most bytes a Go string holds, the largest int.

@@ -142,13 +142,45 @@ func (r typeReader) slice(t types.Type, u *types.Slice, spell string) (ty Type, 
 		return Type{}, "a slice of errors is not read"
 	case holdsPointer(el):
 		return Type{}, "a slice of pointers, or of structs that hold one, is not read: an element may be nil"
-	case holdsString(el):
-		// z3 answers unknown when a loop reads one: see #159.
-		return Type{}, "a slice of strings, or of structs that hold one, is not read yet"
 	case hasMethods(t):
 		return Type{}, keepsSlice(spell)
 	}
 	return Type{Kind: SliceKind, Go: spell, Elem: &el}, ""
+}
+
+// stringsInLoop is why a loop does not read a slice of strings, or of
+// structs that hold one: z3 answers unknown on the assumptions a loop is
+// modeled with when an element of one is in them (see #159). Outside a loop
+// such a slice is read.
+const stringsInLoop = "a slice of strings, or of structs that hold one, is not read in a loop yet"
+
+// elemHoldsString reports whether t is a slice whose elements are strings or
+// hold one.
+func elemHoldsString(t types.Type) bool {
+	u, ok := t.Underlying().(*types.Slice)
+	return ok && typeHoldsString(u.Elem(), map[types.Type]bool{})
+}
+
+func typeHoldsString(t types.Type, seen map[types.Type]bool) bool {
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return u.Info()&types.IsString != 0
+	case *types.Struct:
+		for i := range u.NumFields() {
+			if typeHoldsString(u.Field(i).Type(), seen) {
+				return true
+			}
+		}
+	case *types.Slice:
+		return typeHoldsString(u.Elem(), seen)
+	case *types.Array:
+		return typeHoldsString(u.Elem(), seen)
+	}
+	return false
 }
 
 // hasMethods reports whether a value of t, or a pointer to one, has methods.
@@ -165,24 +197,6 @@ func hasMethods(t types.Type) bool {
 // copy.
 func keepsSlice(spell string) string {
 	return spell + " has methods and holds a slice, which is not read: Go may change the elements Whisker read"
-}
-
-// holdsString reports whether a value of ty is a string or holds one: a
-// struct with a field that does, or a slice of one.
-func holdsString(ty Type) bool {
-	switch ty.Kind {
-	case String:
-		return true
-	case SliceKind:
-		return holdsString(*ty.Elem)
-	case Struct:
-		for _, f := range ty.Fields {
-			if holdsString(f.Type) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // holdsSlice reports whether a value of ty is a slice or a struct that holds

@@ -27,7 +27,7 @@ import (
 // counterexample comes with the Go returns its run goes through.
 func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, timeout time.Duration) (inGo []string, ok bool) {
 	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor" && o.Kind != "index" && o.Kind != "overflow" &&
-		o.Kind != "shift" && o.Kind != "panic" && o.Kind != "argument" && o.Kind != "make" && o.Kind != "slice") {
+		o.Kind != "shift" && o.Kind != "panic" && o.Kind != "argument" && o.Kind != "make" && o.Kind != "slice" && o.Kind != "defect") {
 		return nil, false
 	}
 	x, err := translateUnfolding(v.prog, v.info, v.fn, true, unfoldFor(model, v.Params), nil, -1)

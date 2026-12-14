@@ -128,13 +128,6 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 		if err != nil {
 			return val{}, err
 		}
-		if ws.isRune {
-			// A rune of Go's that is no code point stops the program where
-			// the bridge reads it as a Rune.
-			r := out[i].term
-			valid := fmt.Sprintf("(or (and (bvsge %s #x00000000) (bvslt %s #x0000d800)) (and (bvsgt %s #x0000dfff) (bvsle %s #x0010ffff)))", r, r, r, r)
-			t.defect("rune", fmt.Sprintf("the rune %s returns is a code point", written), not(valid))
-		}
 	}
 	if sig.Fails {
 		return t.goResult(e, shown, f, out, got[len(got)-1], written)
@@ -565,9 +558,10 @@ func (t *translator) mergeEnv(fr *goFrame, c string, a, b map[string]val) map[st
 // traceReturn notes, in the function being proved, a return met on the path:
 // a counterexample says which ones it went through.
 func (t *translator) traceReturn(f *goreader.Func, at goreader.Pos) {
-	if t.inContract || t.lamDepth > 0 || len(t.goLoopVars) > 0 {
+	if t.inContract || t.lamDepth > 0 || len(t.goLoopVars) > 0 || len(t.boundRunes) > 0 {
 		// A return in a loop is said of the loop (see goFor): here it is
-		// one at an index of its own.
+		// one at an index of its own. One in a function given to strings
+		// is at a rune of the string, which is not asked.
 		return
 	}
 	if at.File == "" {

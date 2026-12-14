@@ -39,12 +39,30 @@ func readsBytes(script string) bool {
 func withoutStrAt(script string) string {
 	var kept []string
 	for line := range strings.SplitSeq(script, "\n") {
-		if strings.HasPrefix(line, "(assert ") && strings.Contains(line, "(str.at ") {
+		if strings.HasPrefix(line, "(assert ") && namesStrAt(line) {
 			continue
 		}
 		kept = append(kept, line)
 	}
 	return strings.Join(kept, "\n")
+}
+
+// namesStrAt says whether a line of a script names str.at outside its string
+// literals: a literal of the program may hold the same characters.
+func namesStrAt(line string) bool {
+	var b strings.Builder
+	in := false
+	for _, r := range line {
+		if r == '"' {
+			// A quote in a literal is two, which leave it and enter it again.
+			in = !in
+			continue
+		}
+		if !in {
+			b.WriteRune(r)
+		}
+	}
+	return strings.Contains(b.String(), "(str.at ")
 }
 
 // byteParams are the string parameters the script reads bytes of.
@@ -247,10 +265,10 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 	if failed != nil {
 		return "", nil, false, failed
 	}
-	if whole != "sat" {
-		if cv, cm, ca, cerr := v.tryCandidates(z3, o, timeout); cerr != nil || cv == "sat" {
-			return cv, cm, ca, cerr
-		}
+	// A sat of the whole script with no model of strings that are their
+	// bytes names no input either, so the short strings are tried then too.
+	if cv, cm, ca, cerr := v.tryCandidates(z3, o, timeout); cv == "sat" || cerr != nil && whole != "sat" {
+		return cv, cm, ca, cerr
 	}
 	return whole, nil, false, nil
 }
@@ -396,12 +414,16 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 			})
 		}
 		wg.Wait()
+		// An input that breaks the obligation is the answer though the
+		// solver failed on another of the batch.
+		for _, a := range answers {
+			if a.verdict == "sat" {
+				return a.verdict, a.model, a.agree, nil
+			}
+		}
 		for _, a := range answers {
 			if a.err != nil {
 				return "", nil, false, a.err
-			}
-			if a.verdict == "sat" {
-				return a.verdict, a.model, a.agree, nil
 			}
 		}
 	}

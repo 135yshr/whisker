@@ -439,7 +439,7 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 		// their characters then say again.
 		var kept []string
 		for line := range strings.SplitSeq(head, "\n") {
-			if strings.Contains(line, "(str.at ") {
+			if namesStrAt(line) {
 				continue
 			}
 			if line == byteAtDecl {
@@ -477,13 +477,14 @@ func byteAtOf(inputs map[string]bool) string {
 	if len(inputs) == 0 {
 		return byteAtDef
 	}
+	// One case for each byte of each string, and every other string and
+	// index left to the definition: as long as the input.
 	body := "((_ int2bv 8) (str.to_code (str.at s (bv2nat i))))"
 	for _, v := range slices.Backward(slices.Sorted(maps.Keys(inputs))) {
-		table := body
+		lit := stringLit(v)
 		for k := len(v) - 1; k >= 0; k-- {
-			table = fmt.Sprintf("(ite (= i (_ bv%d 64)) (_ bv%d 8) %s)", k, v[k], table)
+			body = fmt.Sprintf("(ite (and (= i (_ bv%d 64)) (= s %s)) (_ bv%d 8) %s)", k, lit, v[k], body)
 		}
-		body = fmt.Sprintf("(ite (= s %s) %s %s)", stringLit(v), table, body)
 	}
 	return "(define-fun byte_at ((s String) (i (_ BitVec 64))) (_ BitVec 8) " + body + ")"
 }
@@ -520,7 +521,9 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoo
 		longest = max(longest, longestString(c[i]))
 		upto = max(upto, smallInt(c[i]))
 	}
-	head = strings.Replace(head, byteAtDef+"\n", byteAtOf(inputs)+"\n", 1)
+	if strings.Contains(head, byteAtDef+"\n") {
+		head = strings.Replace(head, byteAtDef+"\n", byteAtOf(inputs)+"\n", 1)
+	}
 	b.WriteString(head)
 	for _, a := range asserted {
 		b.WriteString(a)

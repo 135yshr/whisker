@@ -305,6 +305,9 @@ func (t *fn) index(e *ast.IndexExpr) Expr {
 	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); (!isBasic || b.Info()&types.IsString == 0) && !t.isSlice(e.X) {
 		t.reject(e.Pos(), "indexing anything but a string or a slice is not read")
 	}
+	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
+		t.reject(e.Pos(), stringsInLoop)
+	}
 	x := t.expr(e.X)
 	i := t.expr(e.Index)
 	return &Index{X: x, I: i, T: t.typeOf(e), At: t.pos(e.Lbrack)}
@@ -322,6 +325,9 @@ func (t *fn) slice(e *ast.SliceExpr) Expr {
 	}
 	if e.Slice3 {
 		t.reject(e.Pos(), "a slice with a capacity is not read")
+	}
+	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
+		t.reject(e.Pos(), stringsInLoop)
 	}
 	x := t.expr(e.X)
 	out := &Slice{X: x, T: t.typeOf(e), At: t.pos(e.Lbrack)}
