@@ -387,7 +387,9 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 			for _, p := range v.Params {
 				candidate[p.Sym] = sexp{atom: stringLit(c)}
 			}
-			script := head + fixParams(v.Params, candidate) + finish("", o.goal)
+			// Only a model counts here, which the run with the lemmas does
+			// not give (see askIn): the script is put once, without them.
+			script := stripMarked(head+fixParams(v.Params, candidate)+finish("", o.goal), lemmaMark, opaqueMark, instanceMark)
 			wg.Go(func() {
 				cv, cm, ca, cerr := solveIn(ctx, z3, script, withTraces(v.Params, o.traces), v.bytesArgs, min(left, candidateTime))
 				answers[i] = answer{cv, cm, ca, cerr}
