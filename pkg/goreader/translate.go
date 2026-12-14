@@ -39,6 +39,10 @@ type fn struct {
 	accVars []*types.Var
 	// sentinels are the sentinel errors the function names.
 	sentinels map[*Sentinel]bool
+	// place is the function's place on the reader's stack, and low the
+	// lowest place of a function being read that its read reached (see
+	// Reader.read).
+	place, low int
 }
 
 func (t *fn) reject(pos token.Pos, format string, args ...any) {
@@ -46,7 +50,7 @@ func (t *fn) reject(pos token.Pos, format string, args ...any) {
 }
 
 // readFunc reads the function name of the package importPath.
-func (r *Reader) readFunc(importPath, name, key string) (res result) {
+func (r *Reader) readFunc(importPath, name, key string, place int) (res result) {
 	p := r.pkg(importPath)
 	qualified := path.Base(importPath) + "." + name
 	// go/types folds constants with the sizes of some target: with none known,
@@ -72,8 +76,8 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 		return result{rej: &Rejection{At: Pos{File: importPath}, Reason: "there is no " + what + " " + name, Via: []string{qualified}}}
 	}
 	f := &Func{Pkg: importPath, Name: name, Qualified: p.types.Name() + "." + name, At: r.display(decl.Pos())}
-	t := &fn{r: r, p: p, f: f, decl: decl, names: make(map[*types.Var]string), taken: make(map[string]int), callees: make(map[*Func]bool), sentinels: make(map[*Sentinel]bool)}
-	r.active[key] = true
+	t := &fn{r: r, p: p, f: f, decl: decl, names: make(map[*types.Var]string), taken: make(map[string]int), callees: make(map[*Func]bool), sentinels: make(map[*Sentinel]bool), place: place, low: place}
+	r.active[key] = f
 	defer func() {
 		delete(r.active, key)
 		if v := recover(); v != nil {
@@ -89,8 +93,14 @@ func (r *Reader) readFunc(importPath, name, key string) (res result) {
 	for _, v := range t.named {
 		f.Body = append(f.Body, &Assign{Targets: []string{v.Name}, Values: []Expr{zeroOf(v.T, f.At)}, At: f.At})
 	}
+	t.checkWrites(decl)
 	f.Body = append(f.Body, t.block(decl.Body.List)...)
-	return result{f: f}
+	// A function that calls itself is read as its own definition by
+	// recursion (see Func.Recursive), which has no loop in it.
+	if f.Recursive && f.Loops {
+		t.reject(decl.Name.Pos(), "a function that calls itself, directly or through others, is not read when it has a loop or calls a function that has one")
+	}
+	return result{f: f, low: t.low}
 }
 
 // signature reads what the function takes and gives.
@@ -249,7 +259,11 @@ func (t *fn) stmt(s ast.Stmt) []Stmt {
 		}
 		x := t.expr(s.X)
 		one := &Lit{Int: big.NewInt(1), T: x.Type(), At: t.pos(s.Pos())}
-		return []Stmt{&Assign{Targets: []string{t.target(s.X)}, Values: []Expr{&Binary{Op: op, X: x, Y: one, T: x.Type(), At: t.pos(s.Pos())}}, At: t.pos(s.Pos())}}
+		v := &Binary{Op: op, X: x, Y: one, T: x.Type(), At: t.pos(s.Pos())}
+		if ix, ok := ast.Unparen(s.X).(*ast.IndexExpr); ok {
+			return []Stmt{t.writeElement(ix, v, true, t.pos(s.Pos()))}
+		}
+		return []Stmt{&Assign{Targets: []string{t.target(s.X)}, Values: []Expr{v}, At: t.pos(s.Pos())}}
 	case *ast.DeclStmt:
 		return t.decl1(s)
 	case *ast.IfStmt:
@@ -308,11 +322,15 @@ func (t *fn) ret(s *ast.ReturnStmt) Stmt {
 }
 
 // valueFor reads e where a value of type want is expected: nil is read there
-// when want is error, and only then.
+// when want is error, as the error that is none, or a slice, as the empty
+// slice.
 func (t *fn) valueFor(e ast.Expr, want Type) Expr {
 	if isNil(t.p.info, e) {
+		if want.Kind == SliceKind {
+			return &Composite{T: want, At: t.pos(e.Pos())}
+		}
 		if want.Kind != Error {
-			t.reject(e.Pos(), "nil is not read, but as an error")
+			t.reject(e.Pos(), "nil is not read, but as an error or a slice")
 		}
 		return &Lit{Int: new(big.Int), T: want, At: t.pos(e.Pos())}
 	}
@@ -327,6 +345,23 @@ func isNil(info *types.Info, e ast.Expr) bool {
 	}
 	_, ok = info.Uses[id].(*types.Nil)
 	return ok
+}
+
+// writeElement reads xs[i] = v, which assigns xs the slice with the element
+// at i replaced by v. With again, v reads xs[i] itself, as xs[i] += 1 does:
+// the index is then read twice, so it has to be a variable or a constant,
+// which reads the same both times.
+func (t *fn) writeElement(ix *ast.IndexExpr, v Expr, again bool, at Pos) Stmt {
+	if again {
+		_, isVar := ast.Unparen(ix.Index).(*ast.Ident)
+		if tv, ok := t.p.info.Types[ix.Index]; !isVar && (!ok || tv.Value == nil) {
+			t.reject(ix.Index.Pos(), "an element of a slice written with an operator is read only at an index that is a variable or a constant")
+		}
+	}
+	x := t.expr(ix.X)
+	i := t.expr(ix.Index)
+	name := t.target(ix.X)
+	return &Assign{Targets: []string{name}, Values: []Expr{&Update{X: x, I: i, V: v, T: x.Type(), At: t.pos(ix.Lbrack)}}, At: at}
 }
 
 // target is the name an assignment writes: a variable, or _.
@@ -383,7 +418,22 @@ func (t *fn) assign(s *ast.AssignStmt) []Stmt {
 	if op, ok := assignOps[s.Tok]; ok {
 		x := t.expr(s.Lhs[0])
 		y := t.operand(s.Tok, s.Rhs[0])
-		return []Stmt{&Assign{Targets: []string{t.target(s.Lhs[0])}, Values: []Expr{&Binary{Op: op, X: x, Y: y, T: x.Type(), At: at}}, At: at}}
+		v := &Binary{Op: op, X: x, Y: y, T: x.Type(), At: at}
+		if ix, ok := ast.Unparen(s.Lhs[0]).(*ast.IndexExpr); ok {
+			return []Stmt{t.writeElement(ix, v, true, at)}
+		}
+		return []Stmt{&Assign{Targets: []string{t.target(s.Lhs[0])}, Values: []Expr{v}, At: at}}
+	}
+	if ix, ok := ast.Unparen(s.Lhs[0]).(*ast.IndexExpr); ok {
+		if len(s.Lhs) != 1 {
+			t.reject(s.Pos(), "an assignment of several values that writes an element of a slice is not read")
+		}
+		return []Stmt{t.writeElement(ix, t.valueFor(s.Rhs[0], t.typeOf(ix)), false, at)}
+	}
+	for _, e := range s.Lhs[1:] {
+		if _, ok := ast.Unparen(e).(*ast.IndexExpr); ok {
+			t.reject(s.Pos(), "an assignment of several values that writes an element of a slice is not read")
+		}
 	}
 	// The values are read before the targets are named: in x := x + 1 inside
 	// a new scope, the x on the right is the outer one.

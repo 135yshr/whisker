@@ -1312,7 +1312,8 @@ Block     = "{" { Stmt } "}" .
 ```
 
 Every parameter of a named function needs a type, and a function that returns
-a value needs a result type. A function that can fail returns a
+a value needs a result type. No two parameters of a function, or of a lambda,
+have the same name. A function that can fail returns a
 `Result[T, E]` or an `Option[T]` (see [Result Types](#result-types)). Grouped parameters share the type that follows
 them: in `fn add(a, b Int)`, both are `Int`. A function without a result type
 returns `()`: its result type is `Unit`.
@@ -1823,7 +1824,11 @@ as the checker made sure, and needs no `_` arm. A function may call itself on
 the rest a list pattern took at least one element off one of its parameters
 (`[x, ..rest] => larger(x, max0(rest))`), passed in that parameter's place: the
 call is replaced by the function's own contract, as a call of another function
-is, which is a proof by induction on the length of the list.
+is, which is a proof by induction on the length of the list. That list is the
+same parameter at every such call, the one the first took apart: a function
+that calls itself on the rest of one list and, at another call, on the rest of
+another (`swap(r, xs)` and `swap(ys, s)`, which take turns for ever) is not
+supported.
 
 A function may also call itself on a smaller integer. A `requires` clause (or a
 conjunct of one, joined by `&&`) of the form `n >= c`, `n > c`, `c <= n` or
@@ -1836,7 +1841,9 @@ argument `a'` satisfies `bound <= a' < n`, as signed (or unsigned) bit vectors,
 which z3 proves rather than the source being read. That `n - bound` is a
 natural number that falls at every call is what makes it an induction, and the
 bound on the vector is what rules out a subtraction that wraps. The call is then
-replaced by the function's own contract, as for a list; what the function
+replaced by the function's own contract, as for a list, where the measure
+falls: a call where it does not is the failed obligation, and the contract is
+not assumed of it, so it cannot make the path to that call impossible. What the function
 requires is proved at the call as for any call. So `if n == 0 { true } else {
 f(n - 1) }` under `requires n >= 0` is proved. A call that does not decrease
 the measure, or can go below its bound, fails the obligation and the function is
@@ -1914,8 +1921,23 @@ any other `n`. A counterexample shows a `Rune` as it is written, `c = 'b'`, and
 one that is not a code point as a number, `c = -1`; the run in Go that confirms
 it is given that `Rune`, not the `Int` of the same number. A `Rune` is read as a
 parameter, a result, a local and an element of a tuple, an `Option`, a `Result`,
-a `Dict`, a list or a struct; `toRunes` and `runesToString`, which take UTF-8
-apart or put it together, are refused: that is a later stage. A function with
+a `Dict`, a list or a struct. `toRunes(s)` decodes the bytes of `s` as Go's
+`[]rune(s)` does, valid UTF-8 or not: a byte that does not start a valid
+sequence is `U+FFFD` and takes one byte; and `runesToString(cs)` encodes as Go's
+`string(rs)` does, a `Rune` that is not a code point as `U+FFFD`. A string
+literal is decoded when the script is written. Another string is decoded by a
+function of the solver's over its bytes, which it knows for the first four
+bytes, as for `toBytes` (above): a theorem about the runes of every string, or
+of one a `requires` fixes to at most four bytes, is proved, and one that needs
+a longer string to be worked out is `unknown`. The solver is told that a string
+has no more runes than bytes. The solver's decoding and encoding are checked
+against Go's on edge cases and on random bytes, invalid UTF-8 among them.
+Known limits: the bytes of a string decoded in a function given to `map`,
+`filter` or `fold` are not tied to its characters, so a claim about its runes
+there is `unknown` rather than a counterexample; and the comparison with Go
+takes the decoding of each input string as Go's, but works out the decoding of
+any other string, a slice of one say, itself, which on a long string may not
+finish, and the proof is then `unknown`. A function with
 a `Rune` anywhere in it, in its signature or in a value its body makes, is not
 exported to Lean, whose `Char` is a code point and so is narrower than a `Rune`.
 
@@ -2651,15 +2673,18 @@ What is read:
   those of a field it embeds, nor as one: the program keeps the Go value of
   such a type and hands that back to Go, which may have changed its elements
   since Whisker read them.
-  A `rune` is not read yet: a function with one as a parameter, a result or a
-  local, or a rune literal, is refused with the reason `a rune is not read yet`;
+  A `rune` (an `int32`, which a Whisker `Rune` is) and a rune literal are read,
+  and so are `[]rune(s)`, the runes of a string decoded as `toRunes` does, and
+  `string(rs)` of a `[]rune`, encoded as `runesToString` does. A `[]rune` the
+  function makes with `[]rune(s)` is its own, and may be written to;
 - `if` and `else` (with an init statement), `return`, a `switch` on a value
   without `fallthrough`, a `switch` with no tag (a `default` and several values
   in a `case` are fine), local variables with `:=`, `var` and `=`, `x += 1` and
   the other operators that assign, `x++` and `x--`, and blocks;
 - a loop: `for i := a; i < b; i++ { ... }`, `for i := range n` over an
   integer `n`, or `for i, x := range xs` over a slice (either name may be `_`
-  or left out; `xs` is evaluated once), whose bound does not read `i` and whose
+  or left out; `xs` is evaluated once), or `for _, r := range s` over a
+  string, which is a range over `[]rune(s)`, whose bound does not read `i` and whose
   body assigns neither `i` nor `x`. A body that assigns nothing declared
   outside it (its own locals are fine) may `return`: the loop is a search, the
   first `i` at which the body returns, or none. A body that assigns variables
@@ -2674,9 +2699,18 @@ What is read:
   `i`), `s[i:j]`, `s[i:]` and `s[:j]`, and `==`, `!=`, `<`, `<=`, `>`, `>=`;
 - structs: `T{}` and `T{f: v}`, `&T{...}`, a field read `p.f`, through a
   pointer too, and `*p`;
-- slices, which are only read: `len(xs)`, `xs[i]` (the element at `i`), a
-  slice written out, `[]T{a, b}`, and the zero value, `var xs []T`, which is
-  empty;
+- slices: `len(xs)`, `xs[i]` (the element at `i`), `xs[i:j]`, `xs[i:]` and
+  `xs[:j]`, a slice written out,
+  `[]T{a, b}`, `make([]T, n)` (`n` zero values), and the zero value, `var xs
+  []T`, or `nil`, which are empty. A slice the function makes itself, from a
+  slice written out, with `make` or as `nil`, may be
+  written to, `xs[i] = v` (`xs[i] += v` and `xs[i]++` at an index that is a
+  variable or a constant), and appended to, `xs = append(xs, a, b)`, as long as
+  it shares its elements with nothing: it may otherwise only be indexed, given
+  to `len`, given to a call whose result holds no slice, ranged over by a loop
+  that does not write it, assigned a slice written out, `make`, `nil` or its
+  own `append`, and returned. A slice is not compared with `nil` (`[]T{}` and
+  `nil` are both the empty slice here, but only `nil` is `== nil` in Go); A slice from outside, a parameter, is only read;
 - for an `error`, `nil` and a sentinel error of the module (below);
 - `panic` with a constant of a basic type, or of an alias of one (an untyped
   constant, a string, an integer or a bool; a named type is not read, since
@@ -2690,13 +2724,19 @@ What is not read, and the reason the error gives: a loop of another form
 that assigns its own `i` or `x`, a bound that reads a variable the body
 assigns (Go reads it again before each iteration), a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
-with a loop of its own), a `range` over anything but an integer or a slice (over a
-string, which yields runes in Go: `for i := 0; i < len(s); i++` reads its
-bytes), joining strings with `+`, a conversion to or from a string, writing to
-a slice (`xs[i] = v`, `append`), slicing a slice (`xs[i:j]`), an element of a
+with a loop of its own), a `range` over anything but an integer, a slice or a string, a range over a
+string that names its index (`for i, r := range s`: the index is the offset of
+the rune in bytes, which is not read), joining strings with `+`, a conversion
+to or from a string but for `[]rune(s)` and `string(rs)`, writing to
+a slice that comes from outside or that could share its elements (`ys := xs`
+of a slice written to, `S{X: xs}`, passing it to a call that could hand it
+back, ranging over it in a loop that writes it), `append` in any other form
+than `xs = append(xs, a, ...)` (`ys = append(xs, a)`, `append(xs, ys...)`), an
+assignment of several values that writes an element (`xs[i], xs[j] = xs[j],
+xs[i]`), a slice with a capacity (`xs[i:j:k]`, `make([]T, n, c)`), an element of a
 slice written with its index, `xs == nil`, a range that assigns variables
 declared outside it (`for _, x = range xs`), arrays, maps, a pointer to anything but a struct, `nil` as anything but an
-`error`, a pointer that may be nil (the zero value of a pointer, `var p *S`,
+`error` or a slice, a pointer that may be nil (the zero value of a pointer, `var p *S`,
 or of a struct that holds one, a pointer field or an embedded `*E` left out of
 `T{...}`, a named result that is a pointer: a pointer is read only when it is
 made with `&T{...}`), an assignment to a field or through a pointer, comparing structs,
@@ -2705,7 +2745,9 @@ by its address), a
 method of anything but a struct, a method as a value, a method of an embedded
 field, an `error` as a parameter or anywhere but the last result, an error made
 in a function (`errors.New` in a body, `fmt.Errorf`), a wrapped error, an error
-type of your own, recursion, floating point, goroutines, channels, `select`,
+type of your own, a function that calls itself (directly or through others)
+and has a loop or calls a function that has one, a call in a loop of a
+function that calls itself, floating point, goroutines, channels, `select`,
 `defer` and `recover`, function values and closures, a type `switch`,
 `fallthrough`, `goto` and labels, calls through an interface, generics,
 package variables other than sentinel errors (a function of a package with a
@@ -2814,8 +2856,41 @@ the same bytes. `s[i]` asks whether `0 <= i < len(s)` and `s[i:j]` whether
 `0 <= i <= j <= len(s)`, as Go panics otherwise. A struct is a value of its
 fields, and a pointer to one is the struct it points at, since nothing writes
 through it. A slice is a `List` of its elements, and a nil slice the empty
-one, since nothing writes to it: two slices that share an array cannot be told
-apart. `xs[i]` asks whether `0 <= i < len(xs)`. A `List[Int]` is handed to a
+one: a slice that is written to shares its array with no other, so two slices
+that do cannot be told apart. `xs[i]` asks whether `0 <= i < len(xs)`, and so
+does `xs[i] = v`, after it has evaluated `xs`, `i` and `v`; `append(xs, a)` is
+the list with `a` at its end. `xs[i:j]` asks whether `0 <= i <= j <= len(xs)`:
+Go allows `j` up to the capacity of `xs`, which may be more than its length,
+but a slice that comes from Whisker has no room past its elements, and asking
+more than Go does may only withhold a proof. So these are two questions:
+whether the bounds are in order (`0 <= i <= j`), which Go panics on, and
+whether `j` is within the length, which it may not; an input that breaks the
+second is `unknown`, not a counterexample, and the other questions are still
+asked of it. The comparison with Go does not compare such an input, or one
+that asks a `make` for more than the model allows, since Go may not panic
+there. That the list is then as long, or one longer,
+with the same elements but the one written or added, is given to the solver
+as lemmas, which it would only find by induction; the script is asked with
+them and without them at once, since with them it proves more and without
+them it finds counterexamples more readily. The facts are said as well of
+each slice the function makes, which the solver takes at once: of a slice the
+program has, which is far shorter than 2^62 elements, as every one is.
+`make([]T, n)` asks whether `0 <= n` and `n` is at most the longest slice Go
+allocates on every target of the architecture: Go panics on a length whose
+bytes pass what it may allocate, which is 2^40 bytes or more on a 64-bit target
+and 2^31 - 1 or more on a 32-bit one and WebAssembly, depending on the
+operating system. The question is `n <= 2^32` or fewer, `n <= 268435455` for a
+`[]int64` on `386` say: a longer slice is asked not to be made, even where the
+target would make it. These are two questions as well: a negative length, on
+which Go panics, and a length past that bound, which Go may make,
+so an input that breaks it is `unknown`. Running
+out of memory, as a slice that may be allocated can, is outside the model, as
+it is for a Whisker program. With the lemmas, the list of `n` elements is left undefined but for
+what they say, since the solver would otherwise unfold it `n` times; so it
+proves, and the script without them finds the counterexamples. The
+comparison with Go works out the list on each input, which takes long for a
+long one: with a length that may be in the thousands, it may not finish, and
+the proof is then `unknown`. A `List[Int]` is handed to a
 `[]int` or `[]int64` parameter as it is; one whose elements the bridge would
 have to narrow, `[]int32` say, is not supported. A Go result that holds a
 slice is not supported either: a nil slice comes back to Whisker as `()`, not
@@ -2832,12 +2907,20 @@ range, with the variables as the loop has left them there. The solver
 has no induction, so a fact about a fold over a slice it does not know
 (`total >= 0` over prices that are not negative) is `unknown`, as for
 `fold`; over a list written out, or up to an integer bound it can count to
-(`requires n <= 4`), it is proved. A
+(`requires n <= 4`), it is proved. A variable of a fold that goes up by the
+same amount at each index, as a count does (`n++`, `n += 2`, the amount read
+neither from the index nor from a variable the loop changes), is said in closed
+form as well, its start plus the amount times the number of indexes, wrapping
+as Go's integer does: so `for range s { n++ }` is proved to be
+`len(toRunes(s))` for every string. A
 fold whose body also returns or panics is not supported yet (`the loop in
 lib.F assigns s, declared outside it, and also returns or panics, which is not
 supported yet`). The comparison with Go runs the loop: one whose bound is far
 beyond what the inputs hold (`for i := 0; i < n; i++` with `n` near 2^63)
-runs as long in Go, and the proof is then `unknown`. The loop is said once, so it is not said for each
+runs as long in Go, and the proof is then `unknown`. So is one whose
+model the solver cannot work out on an input in time, as for loops that write a
+slice one after another over a long range of indexes (a list filled and then
+reversed in place over a `uint8` count). The loop is said once, so it is not said for each
 element where a function is given to `map`, `filter` or `fold`: a Go loop
 reached there, through a lambda or a named function, is refused (`a loop of Go
 (in lib.HasA, lib/lib.go:4) in a function given to map, filter or fold is not
@@ -2847,6 +2930,77 @@ Go, which the model does not hold; so is a parameter that is a function whose
 result is, or holds, a Go struct (`make fn() lib.S`), for what that function
 returns. See [Verify](#verify) for how a proof that reads
 bytes is decided.
+
+A Go function that calls itself, directly or through others, is read, but a
+proof cannot expand it into what it does, since the expansion would not end.
+What it does is said by its **lemmas**: a lemma of `lib.Depth` is a pure `fn`
+whose body is a call of `lib.depth` alone, on the fn's own parameters in order.
+
+```whisker
+import go "example.com/app/lib"
+
+// func Depth(i int) int { if i <= 0 { return 0 }; return Depth((i-1)/2) + 1 }
+fn depth(i Int) Int
+  requires i >= 0
+  ensures result >= 0 && result <= i
+{
+  lib.depth(i)
+}
+
+fn twice(i Int) Int
+  requires i >= 0 && i < 1000
+  ensures result <= 2 * i
+{
+  lib.twice(i)    // func Twice(i int) int { return Depth(i) * 2 }
+}
+```
+
+```
+proved: depth
+  reads Go: lib.Depth (lib/lib.go:5)
+  a lemma of lib.Depth, by induction on i
+proved: twice
+  reads Go: lib.Twice (lib/lib.go:12), lib.Depth (lib/lib.go:5)
+  uses lemmas: depth (of lib.Depth)
+```
+
+A lemma is proved by induction. The Go function's body is expanded once, and
+each call of itself in it, met directly or through the functions of its cycle,
+is the step:
+
+- its arguments satisfy the lemma's `requires`, an obligation;
+- a measure falls, an obligation too: the measure is the first parameter, a
+  number, a slice or a string, whose argument at the first such call is not
+  what the function was given, and it falls when the number is smaller in
+  its type, or the slice or string is shorter. A number of a type has finitely
+  many below it, so the calls cannot go on for ever. A call on exactly what
+  the function was given never stops, and is an obligation that fails;
+- what it returns satisfies the lemma's `ensures`, which is assumed where the
+  measure falls, and only there: that is the induction. A call where it does
+  not is the failed obligation above, and what the lemma would say of it is
+  not assumed, so it cannot make the path to that call one no run takes.
+
+A function of the cycle other than the one the lemma is of is expanded where
+it is called; one that calls itself again without going through that one is
+refused. Elsewhere, a call of the Go function asks that its arguments satisfy
+the `requires` of one of its lemmas, and what it returns is taken to satisfy
+the `ensures` of each lemma whose `requires` they satisfy: the proof rests on
+the lemmas, and is proved only when they are (`uses lemmas:` names them). A
+function with no lemma is expanded once, and a call of it met again inside
+that is refused (`lib.Depth calls itself, and no fn is a lemma of it`). A
+lemma speaks of a function with one result that is not an error, and its
+`requires` and `ensures` call no Go function that calls itself, its own
+included (such a lemma is skipped). A call of a function that calls itself,
+directly or through a function it calls, inside a loop is not supported
+either: what a lemma says of it would be said at one iteration only. What the
+function returns is otherwise unknown, so a counterexample that rests on it
+is confirmed with the calls expanded up to 32 deep; otherwise it is
+`unknown`. How deep Go's stack lets the calls go is outside the model, as it
+is for a Whisker program: a lemma proved of a function that calls itself once
+per unit of its measure says what it returns, and a run on a large enough
+argument still stops with Go's stack overflow. The comparison with Go expands the calls up to 32
+deep, fewer when they branch, and compares only the inputs within that,
+running Go on those alone.
 
 Generics, channels, and functions taking functions are not reached this way.
 

@@ -22,11 +22,12 @@ import (
 // comes back to a function being expanded), nothing is confirmed.
 //
 // A clause of the function's own contract, a requires of a callee, and a
-// divisor or an overflow of the function's own are confirmed. A confirmed
+// panic of the function's own (a divisor, an overflow, an index, a make, a
+// slice, ...) are confirmed. A confirmed
 // counterexample comes with the Go returns its run goes through.
 func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, timeout time.Duration) (inGo []string, ok bool) {
 	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor" && o.Kind != "index" && o.Kind != "overflow" &&
-		o.Kind != "shift" && o.Kind != "panic" && o.Kind != "argument") {
+		o.Kind != "shift" && o.Kind != "panic" && o.Kind != "argument" && o.Kind != "make" && o.Kind != "slice") {
 		return nil, false
 	}
 	x, err := translateUnfolding(v.prog, v.info, v.fn, true, unfoldFor(model, v.Params), nil, -1)

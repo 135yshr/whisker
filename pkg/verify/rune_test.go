@@ -134,17 +134,3 @@ func TestARuneInsideOtherTypesIsRead(t *testing.T) {
 		t.Errorf("a struct's Rune is assumed to be a code point: %+v", rep)
 	}
 }
-
-// toRunes and runesToString take UTF-8 apart and put it together, which is a
-// later stage: they are refused with the reason.
-func TestToRunesAndRunesToStringAreRefused(t *testing.T) {
-	for name, src := range map[string]string{
-		"toRunes":       "fn f(s String) Bool\n  ensures result\n{\n  len(toRunes(s)) >= 0\n}\n",
-		"runesToString": "fn f(c Rune) Bool\n  ensures result\n{\n  len(runesToString([c])) >= 0\n}\n",
-	} {
-		_, err := translate(t, src, "f")
-		if err == nil || !strings.Contains(err.Error(), "UTF-8") || !strings.Contains(err.Error(), name) {
-			t.Errorf("%s: err = %v, want a refusal that names it and says UTF-8 is not read yet", name, err)
-		}
-	}
-}

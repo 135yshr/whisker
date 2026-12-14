@@ -196,12 +196,17 @@ func sentinelsOf(f *goreader.Func) []*goreader.Sentinel {
 
 // byteAt is the byte at index i, a 64-bit integer, of the string x.
 func (t *translator) byteAt(x, i string) string {
+	t.declareByteAt()
+	t.tieBytes(x)
+	return fmt.Sprintf("(byte_at %s %s)", x, i)
+}
+
+// declareByteAt declares byte_at, once.
+func (t *translator) declareByteAt() {
 	if !t.declared["byte_at"] {
 		t.declared["byte_at"] = true
 		t.funs = append(t.funs, "(declare-fun byte_at (String (_ BitVec 64)) (_ BitVec 8))")
 	}
-	t.tieBytes(x)
-	return fmt.Sprintf("(byte_at %s %s)", x, i)
 }
 
 // tieBytes says what the first bytes of the string x are, once for each x

@@ -140,6 +140,12 @@ func TestAcceptedConstructsAreRead(t *testing.T) {
 		"pointer to a struct":   "type S struct{ X int }\n\nfunc F(p *S) int { q := &S{X: 1}; return p.X + q.X + (*p).X }",
 		"method":                "type S struct{ X int }\n\nfunc (s S) M() int { return s.X }\n\nfunc (s *S) N() int { return s.M() }\n\nfunc F(s S) int { return s.N() }",
 		"error result":          "func F(a int) (int, error) { return a, nil }",
+		"slicing a slice":       "func F(p []int) int {\n\tq := p[1:]\n\treturn len(q) + len(p[:1]) + len(p[1:2])\n}",
+		"slice made":            "func F(n int) int {\n\txs := make([]int, n)\n\txs[0] = 1\n\treturn len(xs)\n}",
+		"slice written to":      "func F(a int) int {\n\txs := []int{1, 2}\n\txs[0] = a\n\txs[1] += a\n\txs[0]++\n\treturn xs[0] + len(xs)\n}",
+		"slice appended to":     "func F(p []int) int {\n\tvar out []int\n\tfor _, x := range p {\n\t\tout = append(out, x, x)\n\t}\n\tout = nil\n\treturn len(out)\n}",
+		"written slice passed":  "func Sum(p []int) int { return len(p) }\n\nfunc F(a int) int {\n\txs := []int{}\n\txs = append(xs, a)\n\treturn Sum(xs)\n}",
+		"written slice ranged":  "func F(a int) []int {\n\txs := []int{a}\n\tys := []int{}\n\tfor _, x := range xs {\n\t\tys = append(ys, x)\n\t}\n\txs[0] = 1\n\treturn ys\n}",
 	}
 	for name, src := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -162,7 +168,7 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"loop assigning its index", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\ti = a\n\t}\n\treturn a\n}", "5", "a loop that assigns i, which the loop declares, is not read"},
 		{"range assigning its index", "func F(p []int) int {\n\tfor i := range p {\n\t\ti = p[i]\n\t}\n\treturn 0\n}", "5", "a loop that assigns i, which the loop declares, is not read"},
 		{"range assigning its element", "func F(p []int) int {\n\tfor _, x := range p {\n\t\tx = p[x]\n\t}\n\treturn 0\n}", "5", "a loop that assigns x, which the loop declares, is not read"},
-		{"range loop", "func F(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}", "4", "a range over a string is not read"},
+		{"range loop", "func F(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}", "4", "the byte offset a range over a string gives is not read"},
 		{"loop without a condition", "func F(a int) int {\n\tfor i := 0; ; i++ {\n\t\tif i == a {\n\t\t\treturn i\n\t\t}\n\t}\n}", "4", "a loop without a condition is not read"},
 		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, or pointers to them, is not read"},
 		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, or pointers to them, is not read"},
@@ -179,17 +185,32 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"slice of strings", "func F(xs []string) int { return len(xs) }", "3", "a slice of strings, or of structs that hold one, is not read yet"},
 		{"slice of structs with a string", "type T struct{ Name string }\n\nfunc F(xs []T) int { return len(xs) }", "5", "a slice of strings, or of structs that hold one, is not read yet"},
 		{"slice that holds itself", "type L []L\n\nfunc F(x L) int { return len(x) }", "5", "a slice that holds itself is not read"},
-		{"append", "func F(p []int) int {\n\tp = append(p, 1)\n\treturn len(p)\n}", "4", "the builtin append is not read"},
-		{"write to an element", "func F(p []int) int {\n\tp[0] = 1\n\treturn p[0]\n}", "4", "an assignment to anything but a variable is not read"},
-		{"slicing a slice", "func F(p []int) int {\n\tq := p[1:]\n\treturn len(q)\n}", "4", "slicing a slice is not read yet"},
+		{"append to a parameter", "func F(p []int) int {\n\tp = append(p, 1)\n\treturn len(p)\n}", "4", "p is a parameter or a result, so it is only read: a slice that is written to"},
+		{"write to a parameter", "func F(p []int) int {\n\tp[0] = 1\n\treturn p[0]\n}", "4", "p is a parameter or a result, so it is only read"},
+		{"append to another slice", "func F(a int) int {\n\txs := []int{1}\n\tys := append(xs, a)\n\treturn len(ys)\n}", "5", "append is read only as xs = append(xs, a, ...)"},
+		{"append of a slice", "func F(a int) int {\n\txs := []int{1}\n\txs = append(xs, xs...)\n\treturn len(xs)\n}", "5", "append is read only as xs = append(xs, a, ...)"},
+		{"append as an argument", "func G(p []int) int { return len(p) }\n\nfunc F(a int) int {\n\txs := []int{1}\n\treturn G(append(xs, a))\n}", "7", "append is read only as xs = append(xs, a, ...)"},
+		{"written slice copied", "func F(a int) int {\n\txs := []int{1}\n\tys := xs\n\txs[0] = a\n\treturn ys[0]\n}", "5", "xs is written to, and here it could share its elements"},
+		{"written slice from a copy", "func F(a int) int {\n\txs := []int{1}\n\tys := xs\n\tys[0] = a\n\treturn xs[0]\n}", "5", "ys is written to, and here it could share its elements"},
+		{"written slice given back", "func Id(p []int) []int { return p }\n\nfunc F(a int) int {\n\txs := []int{1}\n\tys := Id(xs)\n\txs[0] = a\n\treturn ys[0]\n}", "7", "xs is written to, and here it could share its elements"},
+		{"written slice in a struct", "type S struct{ X []int }\n\nfunc F(a int) int {\n\txs := []int{1}\n\ts := S{X: xs}\n\txs[0] = a\n\treturn s.X[0]\n}", "7", "xs is written to, and here it could share its elements"},
+		{"written slice sliced", "func F(a int) int {\n\txs := []int{1, 2}\n\tys := xs[1:]\n\txs[1] = a\n\treturn ys[0]\n}", "5", "xs is written to, and here it could share its elements"},
+		{"written while ranged", "func F(a int) int {\n\txs := []int{1, 2}\n\tfor i, x := range xs {\n\t\txs[1] = x + i\n\t}\n\treturn xs[1]\n}", "5", "xs is written to, and here it could share its elements"},
+		{"slice compared with nil", "func F() bool {\n\treturn []int{} == nil\n}", "4", "comparing a slice with nil is not read"},
+		{"nil compared with a slice", "func F(p []int) bool {\n\treturn nil != p\n}", "4", "comparing a slice with nil is not read"},
+		{"make with a capacity", "func F(n int) int {\n\txs := make([]int, n, 2*n)\n\treturn len(xs)\n}", "4", "make is read only as make([]T, n), of a slice without a capacity"},
+		{"swap", "func F(a int) int {\n\txs := []int{1, 2}\n\txs[0], xs[1] = xs[1], xs[0]\n\treturn xs[0]\n}", "5", "an assignment of several values that writes an element of a slice is not read"},
+		{"element with an operator at a sum", "func F(i int) int {\n\txs := []int{1, 2}\n\txs[i+1] += 3\n\treturn xs[0]\n}", "5", "an element of a slice written with an operator is read only at an index that is a variable or a constant"},
+		{"write to a map", "func F(a int) int {\n\tvar m map[int]int\n\tm[a] = 1\n\treturn a\n}", "5", "an assignment to an element of anything but a slice is not read"},
 		{"range assigning outside", "func F(p []int) int {\n\tvar x int\n\tfor _, x = range p {\n\t}\n\treturn x\n}", "5", "a range that assigns variables declared outside it is not read"},
 		{"method", "type S int\n\nfunc (s S) M() int { return 0 }\n\nfunc F(a int) int { return a }\n\nfunc G(a S) int { return a.M() }", "5", "a method of anything but a struct is not read"},
 		{"pointer", "func F(p *int) int { return 0 }", "3", "a pointer to anything but a struct is not read"},
 		{"map", "func F(p map[int]int) int { return 0 }", "3", "maps are not read"},
 		{"error first", "func F(a int) (error, int) { return nil, a }", "3", "an error is read only as the last result"},
 		{"error parameter", "func F(e error) int { return 0 }", "3", "a parameter of type error is not read"},
-		{"nil pointer", "type S struct{ X int }\n\nfunc F(a int) *S { return nil }", "5", "nil is not read, but as an error"},
-		{"recursion", "func F(a int) int {\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn F(a - 1)\n}", "7", "recursion is not read"},
+		{"nil pointer", "type S struct{ X int }\n\nfunc F(a int) *S { return nil }", "5", "nil is not read, but as an error or a slice"},
+		{"recursion with a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t}\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn F(a - 1)\n}", "3", "a function that calls itself, directly or through others, is not read when it has a loop"},
+		{"recursion in a loop", "func G(a int) int {\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn G(a - 1)\n}\n\nfunc F(xs []int) int {\n\tt := 0\n\tfor _, x := range xs {\n\t\tt += G(x)\n\t}\n\treturn t\n}", "13", "a call, in a loop, of lib.G, which calls itself, is not read"},
 		{"floating point", "func F(a float64) int { return 0 }", "3", "floating point is not read"},
 		{"goroutine", "func F(a int) int {\n\tgo func() {}()\n\treturn a\n}", "4", "a go statement is not read"},
 		{"channel", "func F(c chan int) int { return 0 }", "3", "channels are not read"},
@@ -347,10 +368,44 @@ func TestCallsAreFollowedIntoOtherPackagesOfTheModule(t *testing.T) {
 	}
 }
 
-func TestMutualRecursionIsRefused(t *testing.T) {
-	_, rej := lib(t, "func A(n int) int { return B(n) }\n\nfunc B(n int) int { return A(n) }").Read(libPath, "A")
-	if rej == nil || !strings.Contains(rej.Error(), "recursion is not read") {
-		t.Errorf("got %v", rej)
+// A function that calls itself is read: the call is of the function itself,
+// and every function in the cycle is Recursive. One that only calls them is
+// not.
+func TestRecursionIsRead(t *testing.T) {
+	r := lib(t, "func F(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn F(n-1) + 1\n}\n\n"+
+		"func A(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn C(n)\n}\n\nfunc C(n int) int { return A(n-1) }\n\n"+
+		"func D(n int) int { return C(n) }\n\nfunc E(n int) int { return D(n) + F(n) }")
+	f, rej := r.Read(libPath, "F")
+	if rej != nil || !f.Recursive || len(f.Calls) != 1 || f.Calls[0] != f {
+		t.Fatalf("F: %v %+v", rej, f)
+	}
+	a, rej := r.Read(libPath, "A")
+	if rej != nil || !a.Recursive || len(a.Calls) != 1 || !a.Calls[0].Recursive || a.Calls[0].Calls[0] != a {
+		t.Fatalf("A: %v %+v", rej, a)
+	}
+	c, rej := r.Read(libPath, "C")
+	if rej != nil || c != a.Calls[0] {
+		t.Fatalf("C is read once: %v", rej)
+	}
+	// D and E come after A's read: what C reached was read then, and they
+	// are in no cycle.
+	e, rej := r.Read(libPath, "E")
+	if rej != nil || e.Recursive || e.Calls[0].Recursive {
+		t.Fatalf("E: %v %+v", rej, e)
+	}
+}
+
+// A function that was read while a function it calls back was still being
+// read is rejected with that one, which is not read.
+func TestACycleWithAFunctionNotReadIsNotRead(t *testing.T) {
+	r := lib(t, "func P(n int) int {\n\tm := Q(n)\n\tvar f float64\n\t_ = f\n\treturn m\n}\n\n"+
+		"func Q(n int) int {\n\tif n == 0 {\n\t\treturn 0\n\t}\n\treturn P(n - 1)\n}")
+	if _, rej := r.Read(libPath, "P"); rej == nil || !strings.Contains(rej.Error(), "floating point is not read") {
+		t.Fatalf("P: %v", rej)
+	}
+	_, rej := r.Read(libPath, "Q")
+	if rej == nil || !strings.Contains(rej.Error(), "floating point is not read") || len(rej.Via) != 2 || rej.Via[0] != "lib.Q" {
+		t.Fatalf("Q: %v", rej)
 	}
 }
 

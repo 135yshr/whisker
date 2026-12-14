@@ -128,6 +128,10 @@ type Func struct {
 	Sentinels []*Sentinel
 	// Loops reports whether the function, or one it calls, has a loop.
 	Loops bool
+	// Recursive reports whether the function calls itself, directly or
+	// through others: it is then in a cycle of Calls. A recursive function
+	// has no loop, and is not called in a loop.
+	Recursive bool
 }
 
 // Reached lists the functions f calls, directly or not, each once, in the
@@ -294,6 +298,26 @@ type Convert struct {
 	At Pos
 }
 
+// Runes is []rune(X) of a string X: its UTF-8 decoded as Go decodes it, a
+// slice of int32 of its own. A byte that does not start a valid encoding
+// (a stray continuation byte, an encoding cut short, an overlong one, a
+// surrogate or one above U+10FFFF) is U+FFFD, and takes one byte. A range over
+// a string is a range over Runes of it.
+type Runes struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
+// RunesString is string(X) of a slice X of int32: each rune's UTF-8, one after
+// another. A rune that is no code point (negative, a surrogate or above
+// U+10FFFF) is U+FFFD's.
+type RunesString struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
 // Call calls Func with Args, which are in the order of its parameters.
 type Call struct {
 	Func *Func
@@ -319,7 +343,8 @@ type Index struct {
 	At   Pos
 }
 
-// Slice is X[Lo:Hi] of a string; Lo or Hi is nil when it is left out.
+// Slice is X[Lo:Hi] of a string or a slice; Lo or Hi is nil when it is left
+// out. Of a slice, Hi is at most len(X): see goreader's doc.
 type Slice struct {
 	X, Lo, Hi Expr
 	T         Type
@@ -334,6 +359,41 @@ type Composite struct {
 	Fields []Expr
 	T      Type
 	At     Pos
+}
+
+// Append is append(X, Elems...): the slice X with Elems after its last
+// element. It is read only as xs = append(xs, ...) of a slice made in the
+// function that shares its elements with nothing (see checkWrites).
+type Append struct {
+	X     Expr
+	Elems []Expr
+	T     Type
+	At    Pos
+}
+
+// Make is make([]T, N): N copies of Zero, the zero value of the element type.
+// N has to be zero or more, as Go panics otherwise, and at most Max. A
+// capacity is not read.
+type Make struct {
+	N, Zero Expr
+	T       Type
+	// Max is the longest slice of these elements Go allocates on every
+	// target of the architecture: past what it may allocate, Go panics.
+	Max uint64
+	At  Pos
+}
+
+func (e *Make) Type() Type { return e.T }
+func (e *Make) Pos() Pos   { return e.At }
+
+// Update is the slice X with the element at I replaced by V: what xs[i] = v
+// leaves in xs, of a slice made in the function that shares its elements with
+// nothing (see checkWrites). I has to be in range; X, I and V are evaluated
+// before it is checked, as Go does.
+type Update struct {
+	X, I, V Expr
+	T       Type
+	At      Pos
 }
 
 // Select is the field at Field of X, a struct or a pointer to one.
@@ -351,17 +411,26 @@ func (e *Binary) Type() Type  { return e.T }
 func (e *Convert) Type() Type { return e.T }
 func (e *Call) Type() Type    { return e.Results[0] }
 
+func (e *Runes) Type() Type       { return e.T }
+func (e *RunesString) Type() Type { return e.T }
+func (e *Runes) Pos() Pos         { return e.At }
+func (e *RunesString) Pos() Pos   { return e.At }
+
 func (e *Len) Type() Type       { return e.T }
 func (e *Index) Type() Type     { return e.T }
 func (e *Slice) Type() Type     { return e.T }
 func (e *Composite) Type() Type { return e.T }
 func (e *Select) Type() Type    { return e.T }
+func (e *Append) Type() Type    { return e.T }
+func (e *Update) Type() Type    { return e.T }
 
 func (e *Len) Pos() Pos       { return e.At }
 func (e *Index) Pos() Pos     { return e.At }
 func (e *Slice) Pos() Pos     { return e.At }
 func (e *Composite) Pos() Pos { return e.At }
 func (e *Select) Pos() Pos    { return e.At }
+func (e *Append) Pos() Pos    { return e.At }
+func (e *Update) Pos() Pos    { return e.At }
 
 func (e *Lit) Pos() Pos     { return e.At }
 func (e *Var) Pos() Pos     { return e.At }

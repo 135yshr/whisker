@@ -90,6 +90,15 @@ type Verification struct {
 	// GoFuncs are the functions ReadsGo names, as they were read: verify
 	// compares each with Go compiled (see DiffGo).
 	GoFuncs []*goreader.Func
+	// Lemmas names the lemmas whose requires and ensures stand in for calls
+	// of a Go function that calls itself, `depth (of lib.Depth)`: they are
+	// in Calls too (see gorec.go). Induction is set when the function is a
+	// lemma of one, proved by induction on Measure.
+	Lemmas []string
+	// direct are the Calls the function makes itself, not through a lemma.
+	direct    []string
+	Induction string
+	Measure   string
 
 	// What it takes to translate the function again with its callees expanded:
 	// a counterexample that rests on the contracts of Calls is confirmed by
@@ -101,8 +110,8 @@ type Verification struct {
 	dictKeys []string
 	// bytesArgs are the strings toBytes is taken of, as terms (see bytesAgree).
 	bytesArgs []string
-	// bytesLoose is set when toBytes is taken in a function given to map,
-	// filter or fold, of what it is given: a model's bytes of those are not
+	// bytesLoose is set when toBytes or toRunes is taken in a function given
+	// to map, filter or fold, of what it is given: a model's bytes of those are not
 	// checked, so no model of the script is a counterexample.
 	bytesLoose bool
 	// byteRoots are the strings Go reads a byte of, as terms, and
@@ -142,8 +151,11 @@ type Param struct {
 // Obligation is one thing to prove.
 type Obligation struct {
 	// Kind is "ensures", "divisor", "index", "overflow" or "call"; or, in a
-	// Go function that is expanded, "shift", "panic", or "argument" for a
-	// Whisker number handed to a narrower Go parameter.
+	// Go function that is expanded, "shift", "panic", "slice", "make", or
+	// "argument" for a Whisker number handed to a narrower Go parameter; or
+	// "allocation" or "capacity", where the model asks more than Go does (a
+	// make longer than every target allocates, a slice past the length but
+	// perhaps not past the capacity), which no run of Go confirms.
 	Kind string
 	// Description says what is to be proved, in the program's own terms.
 	Description string
@@ -156,6 +168,10 @@ type Obligation struct {
 	// traces are the returns of expanded Go functions the obligation may run
 	// through, which a counterexample names when it does.
 	traces []goTrace
+	// rests is set when what it asks reads what a Go function that calls
+	// itself returns, which only its lemmas say: a counterexample to it may
+	// not be a real one.
+	rests bool
 }
 
 // Unsupported is the answer for a function this package does not translate.
@@ -582,7 +598,19 @@ type translator struct {
 	// assumptions are what the contracts of the functions called say of what
 	// they returned.
 	assumptions []string
-	pendings    []pending
+	// lemmas are facts of every list that the recursive functions over them
+	// make true, which the solver finds only by induction: see lemmaMark.
+	lemmas []string
+	// instances are lemmas said of terms of the script, which the solver
+	// takes without searching for them: see instanceMark.
+	instances []string
+	// listOps are the list terms made by set, snoc, rep or sub, with what
+	// they were made of, for the instances of their lemmas (see nthFacts).
+	listOps map[string]listOp
+	// lenBounds are the assumptions that bound the length of a list (see
+	// lengthOf), which hold of every list a run is given: see boundMark.
+	lenBounds map[string]bool
+	pendings  []pending
 	// used holds every symbol the script has declared or defined, so that a
 	// parameter called x_1 and a local called x do not both become x_1.
 	used map[string]bool
@@ -594,7 +622,7 @@ type translator struct {
 	usesStrings bool              // the script uses the theory of strings, which QF_BV does not have
 	concats     map[string][2]val // the two parts of each concatenation translated, by its term (see stringLength)
 	bytesArgs   []string          // the strings toBytes is taken of, as terms
-	bytesTaken  int               // how many times toBytes of a string not written out is translated
+	bytesTaken  int               // how many times toBytes or toRunes of a string not written out is translated
 	bytesLoose  bool              // toBytes is taken in a function given to map, filter or fold (see Verification.bytesLoose)
 	dictKeys    []string          // the keys the script reads or writes a dict under (see finiteTemplate)
 	inContract  bool              // a callee's clause is being translated: it adds no obligations
@@ -641,11 +669,13 @@ type translator struct {
 	params []val
 	// measure is the integer parameter the function's self-calls decrease, once
 	// the first one chose it (-1 before); listRec is set once a self-call on the
-	// rest of a list was accepted. A function recurses on one kind of measure
-	// only: two measures that each decrease on their own calls do not make the
-	// pair terminate.
+	// rest of a list was accepted, and listAt is one more than the position of
+	// that list, which every such call has to make shorter. A function recurses
+	// on one measure only: two measures that each decrease on their own calls
+	// do not make the pair terminate (f(r, xs) and f(ys, s) take turns).
 	measure int
 	listRec bool
+	listAt  int
 
 	// group holds the names of the functions proved together with fn, fn
 	// included, when it is one of a group of mutually recursive functions; a
@@ -671,6 +701,9 @@ type translator struct {
 	// byte is read (see byteFilterLemma).
 	goLoopVars []string
 	goLoops    []goLoop
+	// runeRoots are the strings whose runes are decoded, with the decoding
+	// (see utf8Decode): a comparison with Go states them of an input.
+	runeRoots []runeRoot
 	// recursion says, of each function asked about, whether it reaches
 	// itself (see inline.go).
 	recursion map[string]bool
@@ -679,6 +712,35 @@ type translator struct {
 	byteRoots    []string
 	byteLoopRead bool
 	byteFilters  []string
+
+	// proving is the Go function that calls itself whose lemma fn is, being
+	// proved by induction (see gorec.go); provingOpen is set once its body is
+	// expanded, from measureFrom, and goMeasure is the parameter that falls
+	// at each call of it, -1 until one is chosen, named by measureName.
+	proving     *goreader.Func
+	provingOpen bool
+	measureFrom []val
+	goMeasure   int
+	measureName string
+	// goOpen counts the bodies open of each Go function that calls itself.
+	goOpen map[*goreader.Func]int
+	// goUnroll is, in a comparison with Go, how deep such a function is
+	// expanded, and goDeep the path condition of the paths cut there.
+	goUnroll int
+	goDeep   string
+	// goPassed are the Go panics met outside a loop, each as the fact that
+	// it does not happen where it is met (see goObligation).
+	goPassed []string
+	// goAbstract are the functions that stand for what such a function
+	// returns, and lemmasUsed the lemmas that say what that is.
+	goAbstract []string
+	// direct are the calls of t.calls made directly, not through a lemma
+	// (see byLemmas).
+	direct []string
+	// lemmaClauses counts the lemma requires and ensures being translated
+	// (see clauses).
+	lemmaClauses int
+	lemmasUsed   []string
 }
 
 // dictWord names a dict in a reason: Whisker's Dict.
@@ -781,6 +843,7 @@ func translateIn(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, ex
 		used:       map[string]bool{"result": true},
 		active:     map[string]bool{},
 		declared:   map[string]bool{},
+		goMeasure:  -1,
 	}
 	for _, s := range prog.Stmts {
 		switch s := s.(type) {
@@ -793,6 +856,9 @@ func translateIn(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, ex
 				t.consts[s.Name] = s
 			}
 		}
+	}
+	if !expand {
+		t.proving = t.lemmaTarget(fn)
 	}
 	v, err := t.translate()
 	if err != nil {
@@ -959,6 +1025,10 @@ func (t *translator) define(base string, v val) val {
 	name := t.fresh(base)
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s () %s %s)", name, v.sort.smt(), v.term))
 	t.defRecs = append(t.defRecs, defRec{name: name, sort: v.sort.smt(), term: v.term})
+	if op, ok := t.listOps[v.term]; ok {
+		// The name is the list, made as the term was (see nthFacts).
+		t.listOps[name] = op
+	}
 	return val{term: name, sort: v.sort}
 }
 
@@ -975,6 +1045,10 @@ func (t *translator) defineAs(name string, v val) val {
 	t.used[name] = true
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s () %s %s)", name, v.sort.smt(), v.term))
 	t.defRecs = append(t.defRecs, defRec{name: name, sort: v.sort.smt(), term: v.term})
+	if op, ok := t.listOps[v.term]; ok {
+		// The name is the list, made as the term was (see nthFacts).
+		t.listOps[name] = op
+	}
 	return val{term: name, sort: v.sort}
 }
 
@@ -1029,6 +1103,10 @@ func (t *translator) translate() (*Verification, error) {
 	v := &Verification{Func: fn.Name}
 	defer func() {
 		v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
+		v.Lemmas, v.direct = t.lemmasUsed, t.direct
+		if t.proving != nil && t.provingOpen {
+			v.Induction, v.Measure = t.proving.Qualified, t.measureName
+		}
 		v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
 		v.byteRoots, v.byteLoopRead = t.byteRoots, t.byteLoopRead
 	}()
@@ -1112,7 +1190,7 @@ func (t *translator) translate() (*Verification, error) {
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: "ensures", Description: c.desc,
 			Script: finish(head, goal), head: head, goal: goal,
-			traces: t.goTraces,
+			traces: t.goTraces, rests: t.rests(goal),
 		})
 	}
 	for i, p := range t.pendings {
@@ -1126,7 +1204,7 @@ func (t *translator) translate() (*Verification, error) {
 		v.Obligations = append(v.Obligations, Obligation{
 			Kind: p.kind, Description: p.desc,
 			Script: finish(head, p.goal), head: head, goal: p.goal,
-			traces: traces,
+			traces: traces, rests: t.rests(p.goal),
 		})
 	}
 	return v, nil
@@ -1223,7 +1301,17 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 		fmt.Fprintf(&b, "(assert %s)\n", r)
 	}
 	for _, a := range t.assumptions {
+		if t.lenBounds[a] {
+			fmt.Fprintf(&b, "(assert %s)%s\n", a, boundMark)
+			continue
+		}
 		fmt.Fprintf(&b, "(assert %s)\n", a)
+	}
+	for _, l := range t.lemmas {
+		fmt.Fprintf(&b, "(assert %s)%s\n", l, lemmaMark)
+	}
+	for _, l := range t.instances {
+		fmt.Fprintf(&b, "(assert %s)%s\n", l, instanceMark)
 	}
 	if t.declared["byte_at"] {
 		for _, a := range t.byteFilters {
@@ -2110,8 +2198,10 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 			return t.runeToInt(e, shown, env)
 		case "intToRune":
 			return t.intToRune(e, shown, env)
-		case "toRunes", "runesToString":
-			return val{}, unsup("%s is not supported: it takes UTF-8 apart or puts it together, and a String is bytes here (reading UTF-8 is a later stage)", id.Name)
+		case "toRunes":
+			return t.toRunes(e, shown, env)
+		case "runesToString":
+			return t.runesToString(e, shown, env)
 		}
 	}
 	if isListBuiltin(id.Name) && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
@@ -2185,21 +2275,35 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 	if self && t.depth > 0 {
 		return val{}, unsup("it and %s call each other", callee.Name)
 	}
+	// falls is where the measure falls at this call, the only place the
+	// callee's contract is assumed of it when it is the function itself or
+	// one of its group: that is the induction.
+	falls := "true"
 	if inGroup {
-		if err := t.groupDecreasing(shown, callee, args); err != nil {
+		var err error
+		if falls, err = t.groupDecreasing(shown, callee, args); err != nil {
 			return val{}, err
 		}
 		if callee != t.fn && !contains(t.groupCalls, callee.Name) {
 			t.groupCalls = append(t.groupCalls, callee.Name)
 		}
 	} else if self {
-		if shorter(callee, args) {
+		if at := shorter(callee, args); at >= 0 {
 			if t.measure >= 0 {
 				return val{}, unsup("it calls itself (recursion) on a list and on an integer, and a proof by induction has one measure")
 			}
+			if t.listAt == 0 {
+				t.listAt = at + 1
+			}
+			if args[t.listAt-1].suffixOf != callee.Params[t.listAt-1].Name {
+				return val{}, unsup("it calls itself (recursion) on the rest of %s and on the rest of %s, and a proof by induction has one measure", callee.Params[t.listAt-1].Name, callee.Params[at].Name)
+			}
 			t.listRec = true
-		} else if err := t.decreasing(shown, args); err != nil {
-			return val{}, err
+		} else {
+			var err error
+			if falls, err = t.decreasing(shown, args); err != nil {
+				return val{}, err
+			}
 		}
 	}
 
@@ -2212,6 +2316,9 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 	t.inContract = true
 	defer func() { t.inContract = saved }()
 
+	if !self && !contains(t.direct, callee.Name) {
+		t.direct = append(t.direct, callee.Name)
+	}
 	if !self && !contains(t.calls, callee.Name) {
 		t.calls = append(t.calls, callee.Name)
 	}
@@ -2267,7 +2374,7 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 		if err != nil {
 			return val{}, err
 		}
-		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc}, holds...)...), ev.term))
+		t.assumptions = append(t.assumptions, fmt.Sprintf("(=> %s %s)", and(append([]string{t.pc, falls}, holds...)...), ev.term))
 	}
 	return retVal, nil
 }
@@ -2278,10 +2385,16 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 // therefore the same value, and what the callee's contract says of one is said
 // of the other.
 func (t *translator) apply(base string, args []val, ret sort) val {
+	return t.applyAs(base, base, args, ret)
+}
+
+// applyAs is apply with the function named key, which tells it from others,
+// and its symbol made from base.
+func (t *translator) applyAs(key, base string, args []val, ret sort) val {
 	if ret.isTuple() {
 		out := val{sort: ret, elems: make([]val, len(ret.elems))}
 		for i, e := range ret.elems {
-			out.elems[i] = t.apply(fmt.Sprintf("%s.%d", base, i), args, e)
+			out.elems[i] = t.applyAs(fmt.Sprintf("%s.%d", key, i), fmt.Sprintf("%s.%d", base, i), args, e)
 		}
 		return out
 	}
@@ -2299,14 +2412,14 @@ func (t *translator) apply(base string, args []val, ret sort) val {
 	for _, a := range args {
 		flatten(a)
 	}
-	name, ok := t.applied[base]
+	name, ok := t.applied[key]
 	if !ok {
 		sorts := make([]string, len(leaves))
 		for i, l := range leaves {
 			sorts[i] = l.sort.smt()
 		}
 		name = t.fresh(base)
-		t.applied[base] = name
+		t.applied[key] = name
 		t.decls = append(t.decls, fmt.Sprintf("(declare-fun %s (%s) %s)", name, strings.Join(sorts, " "), ret.smt()))
 	}
 	if len(leaves) == 0 {
@@ -2438,11 +2551,12 @@ func literalBound(lit ast.Expr, s sort, strict bool) (string, bool) {
 //
 // The measure is one parameter for the whole function: the first one with a
 // bound whose argument at the first such call is not itself. Another call that
-// does not decrease it fails its obligation.
-func (t *translator) decreasing(shown ast.Expr, args []val) error {
+// does not decrease it fails its obligation. It answers where the measure
+// falls.
+func (t *translator) decreasing(shown ast.Expr, args []val) (string, error) {
 	refuse := unsup("it calls itself (recursion) on something other than the rest of a list it takes apart or an integer that decreases from a lower bound")
 	if t.inContract || t.listRec || len(t.params) != len(args) {
-		return refuse
+		return "", refuse
 	}
 	if t.measure < 0 {
 		for i, b := range bounds(t.fn, paramSorts(t.params)) {
@@ -2452,7 +2566,7 @@ func (t *translator) decreasing(shown ast.Expr, args []val) error {
 			}
 		}
 		if t.measure < 0 {
-			return refuse
+			return "", refuse
 		}
 	}
 	i := t.measure
@@ -2471,36 +2585,37 @@ func (t *translator) decreasing(shown ast.Expr, args []val) error {
 		goal:   and(t.pc, fmt.Sprintf("(not %s)", ok)),
 		assume: t.assume, reached: len(t.reached),
 	})
-	return nil
+	return ok, nil
 }
 
 // groupDecreasing accepts a call, in the body of a member of a group, of a
 // member of the group (itself included) when the argument at the group's
 // measure position falls. For an integer it is an obligation, as in decreasing,
 // with the caller's own bound; for a list it is the rest a list pattern took an
-// element off the caller's parameter at that position.
-func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args []val) error {
+// element off the caller's parameter at that position. It answers where the
+// measure falls.
+func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args []val) (string, error) {
 	refuse := unsup("it and %s call each other (recursion), and a call must be on the rest of a list or on an integer that decreases from a lower bound, in the same parameter of every function that calls the others", callee.Name)
 	i := t.measure
 	if !t.inBody || t.inContract || i < 0 || i >= len(args) || len(t.params) != len(args) {
-		return refuse
+		return "", refuse
 	}
 	s := t.params[i].sort
 	if !s.equal(args[i].sort) {
-		return refuse
+		return "", refuse
 	}
 	if s.isList() {
 		if args[i].suffixOf != t.fn.Params[i].Name {
-			return refuse
+			return "", refuse
 		}
-		return nil
+		return "true", nil
 	}
 	if !s.isInt() {
-		return refuse
+		return "", refuse
 	}
 	lo := bounds(t.fn, paramSorts(t.params))[i]
 	if lo.term == "" {
-		return refuse
+		return "", refuse
 	}
 	pick := func(signed, unsigned string) string {
 		if s.signed {
@@ -2515,7 +2630,7 @@ func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args 
 		goal:   and(t.pc, fmt.Sprintf("(not %s)", ok)),
 		assume: t.assume, reached: len(t.reached),
 	})
-	return nil
+	return ok, nil
 }
 
 func paramSorts(vs []val) []sort {
@@ -2595,9 +2710,9 @@ func (t *translator) stringLength(a val) val {
 	return val{term: term, sort: n}
 }
 
-// lengthOf is the length of a list already translated.
-func (t *translator) lengthOf(a val) val {
-	s := a.sort
+// lenFun is the recursive function that counts the elements of a list of the
+// sort, defined once for each sort of list.
+func (t *translator) lenFun(s sort) string {
 	name := "len_" + s.smt()
 	if !t.declared[name] {
 		t.declared[name] = true
@@ -2605,11 +2720,26 @@ func (t *translator) lengthOf(a val) val {
 			"(define-fun-rec %s ((l %s)) (_ BitVec 64) (ite %s (_ bv0 64) (bvadd (_ bv1 64) (%s %s))))",
 			name, s.smt(), isNil(s, "l"), name, tl(s, "l")))
 	}
+	return name
+}
+
+// lengthOf is the length of a list already translated.
+func (t *translator) lengthOf(a val) val {
+	name := t.lenFun(a.sort)
 	n := sort{bits: 64, signed: true}
 	term := fmt.Sprintf("(%s %s)", name, a.term)
+	if _, made := t.listOps[a.term]; made {
+		// Its length is said exactly, of what it was made of (see
+		// lengthFact): a bound would only have the solver unfold it.
+		return val{term: term, sort: n}
+	}
 	if bound := fmt.Sprintf("(and (bvsge %s %s) (bvsle %s %s))", term, bvLit(0, n), term, bvLit(maxLen, n)); !t.declared[bound] {
 		t.declared[bound] = true
 		t.assumptions = append(t.assumptions, bound)
+		if t.lenBounds == nil {
+			t.lenBounds = map[string]bool{}
+		}
+		t.lenBounds[bound] = true
 	}
 	return val{term: term, sort: n}
 }
@@ -2630,6 +2760,208 @@ func (t *translator) nthFun(s sort) string {
 			name, s.smt(), s.elem.smt(), isNil(s, "l"), hd(s, "l"), name, tl(s, "l")))
 	}
 	return name
+}
+
+// snocFun is the recursive function that adds an element at the end of a list
+// of the sort, what append does in Go, defined once for each sort of list.
+// What it gives is stated of every list as well, as lemmas, as the solver does
+// not find it by itself, which would take an induction: the list is one
+// longer, and has the element at the index that was its length and the list's
+// elements before.
+func (t *translator) snocFun(s sort) string {
+	name := "snoc_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.lenFun(s)
+
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s) (v %s)) %s (ite %s (cons_%s v l) (cons_%s %s (%s %s v))))",
+			name, s.smt(), s.elem.smt(), s.smt(), isNil(s, "l"), s.smt(), s.smt(), hd(s, "l"), name, tl(s, "l")))
+		nth := t.nthFun(s)
+		t.lemmas = append(t.lemmas,
+			fmt.Sprintf("(forall ((l %s) (v %s)) (! (= (len_%s (%s l v)) (bvadd (len_%s l) (_ bv1 64))) :pattern ((%s l v))))",
+				s.smt(), s.elem.smt(), s.smt(), name, s.smt(), name),
+			fmt.Sprintf("(forall ((l %s) (v %s) (i (_ BitVec 64))) (! (=> (and %s (bvsle (_ bv0 64) i) (bvsle i (len_%s l))) (= (%s (%s l v) i) (ite (= i (len_%s l)) v (%s l i)))) :pattern ((%s (%s l v) i))))",
+				s.smt(), s.elem.smt(), t.shortList(s), s.smt(), nth, name, s.smt(), nth, nth, name))
+	}
+	return name
+}
+
+// setFun is the recursive function that replaces the element at an index of a
+// list of the sort, what xs[i] = v leaves in xs in Go, defined once for each
+// sort of list. At an index outside the list it is the list unchanged, which
+// no run reads, as Go panics there. What it gives is stated of every list as
+// well, as lemmas: the list is as long, and has the element at the index and
+// the list's elements elsewhere.
+func (t *translator) setFun(s sort) string {
+	name := "set_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.lenFun(s)
+
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s) (i (_ BitVec 64)) (v %s)) %s (ite %s l (ite (= i (_ bv0 64)) (cons_%s v %s) (cons_%s %s (%s %s (bvsub i (_ bv1 64)) v)))))",
+			name, s.smt(), s.elem.smt(), s.smt(), isNil(s, "l"), s.smt(), tl(s, "l"), s.smt(), hd(s, "l"), name, tl(s, "l")))
+		nth := t.nthFun(s)
+		t.lemmas = append(t.lemmas,
+			fmt.Sprintf("(forall ((l %s) (i (_ BitVec 64)) (v %s)) (! (= (len_%s (%s l i v)) (len_%s l)) :pattern ((%s l i v))))",
+				s.smt(), s.elem.smt(), s.smt(), name, s.smt(), name),
+			fmt.Sprintf("(forall ((l %s) (i (_ BitVec 64)) (v %s) (j (_ BitVec 64))) (! (=> (and %s (bvsle (_ bv0 64) i) (bvslt i (len_%s l)) (bvsle (_ bv0 64) j) (bvslt j (len_%s l))) (= (%s (%s l i v) j) (ite (= j i) v (%s l j)))) :pattern ((%s (%s l i v) j))))",
+				s.smt(), s.elem.smt(), t.shortList(s), s.smt(), s.smt(), nth, name, nth, nth, name))
+	}
+	return name
+}
+
+// repFun is the recursive function that makes a list of the sort of n copies
+// of a value, what make([]T, n) holds in Go, defined once for each sort of
+// list. Past maxMake it is empty, which no run reads, as make is asked not to
+// go so far (see goExpr): a model is then worked out quickly on any n. What it
+// gives is stated of every list as well, as lemmas, where 0 <= n <= maxMake:
+// the list is n long, and every element is the value.
+func (t *translator) repFun(s sort) string {
+	name := "rep_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.lenFun(s)
+		nth := t.nthFun(s)
+		// The solver unfolds it as far as n may go before it looks at what
+		// the lemmas say: with them, it is left undefined (see opaqueMark).
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((n (_ BitVec 64)) (v %s)) %s (ite (or (bvsle n (_ bv0 64)) (bvsgt n %s)) %s (cons_%s v (%s (bvsub n (_ bv1 64)) v))))%s",
+			name, s.elem.smt(), s.smt(), bvLit(maxMake, sort{bits: 64, signed: true}), nilOf(s), s.smt(), name, definitionMark),
+			fmt.Sprintf("(declare-fun %s ((_ BitVec 64) %s) %s)%s", name, s.elem.smt(), s.smt(), opaqueMark))
+		in := fmt.Sprintf("(bvsle (_ bv0 64) n) (bvsle n %s)", bvLit(maxMake, sort{bits: 64, signed: true}))
+		t.lemmas = append(t.lemmas,
+			fmt.Sprintf("(forall ((n (_ BitVec 64)) (v %s)) (! (=> (and %s) (= (len_%s (%s n v)) n)) :pattern ((%s n v))))",
+				s.elem.smt(), in, s.smt(), name, name),
+			fmt.Sprintf("(forall ((n (_ BitVec 64)) (v %s) (i (_ BitVec 64))) (! (=> (and %s (bvsle (_ bv0 64) i) (bvslt i n)) (= (%s (%s n v) i) v)) :pattern ((%s (%s n v) i))))",
+				s.elem.smt(), in, nth, name, nth, name))
+	}
+	return name
+}
+
+// maxMake is the longest slice make is ever asked to make: the reader asks
+// for no more than 2^32 elements, and fewer where Go could not allocate them.
+const maxMake = 1 << 32
+
+// subFun is the recursive function that takes the elements of a list of the
+// sort from an index up to another, what xs[lo:hi] holds in Go, defined once
+// for each sort of list. Past the end it stops. What it gives is stated of
+// every list as well, as lemmas, where 0 <= lo <= hi <= len(l): the list is
+// hi - lo long, and its element at i is the list's at lo + i.
+func (t *translator) subFun(s sort) string {
+	name := "sub_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.lenFun(s)
+		nth := t.nthFun(s)
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s) (lo (_ BitVec 64)) (hi (_ BitVec 64))) %s (ite (or %s (bvsle hi (_ bv0 64))) %s (ite (bvsgt lo (_ bv0 64)) (%s %s (bvsub lo (_ bv1 64)) (bvsub hi (_ bv1 64))) (cons_%s %s (%s %s (_ bv0 64) (bvsub hi (_ bv1 64)))))))",
+			name, s.smt(), s.smt(), isNil(s, "l"), nilOf(s), name, tl(s, "l"), s.smt(), hd(s, "l"), name, tl(s, "l")))
+		in := fmt.Sprintf("%s (bvsle (_ bv0 64) lo) (bvsle lo hi) (bvsle hi (len_%s l))", t.shortList(s), s.smt())
+		t.lemmas = append(t.lemmas,
+			fmt.Sprintf("(forall ((l %s) (lo (_ BitVec 64)) (hi (_ BitVec 64))) (! (=> (and %s) (= (len_%s (%s l lo hi)) (bvsub hi lo))) :pattern ((%s l lo hi))))",
+				s.smt(), in, s.smt(), name, name),
+			fmt.Sprintf("(forall ((l %s) (lo (_ BitVec 64)) (hi (_ BitVec 64)) (i (_ BitVec 64))) (! (=> (and %s (bvsle (_ bv0 64) i) (bvslt i (bvsub hi lo))) (= (%s (%s l lo hi) i) (%s l (bvadd lo i)))) :pattern ((%s (%s l lo hi) i))))",
+				s.smt(), in, nth, name, nth, nth, name))
+	}
+	return name
+}
+
+// lengthFact says of the list term what length it has, where it holds, as
+// an instance of a lemma: true of every list, so of this one, which the
+// solver uses at once where it might not find the lemma's instance itself.
+// The symbols in it are those of the script: a term of a loop's body names
+// the symbols that stand for any iteration.
+func (t *translator) lengthFact(s sort, term, guard, length string) {
+	fact := fmt.Sprintf("(= (%s %s) %s)", t.lenFun(s), term, length)
+	if guard != "" {
+		fact = fmt.Sprintf("(=> %s %s)", guard, fact)
+	}
+	if !t.declared[fact] {
+		t.declared[fact] = true
+		t.instances = append(t.instances, fact)
+	}
+}
+
+// listOp is how a list term was made: by the function fun (set, snoc, rep or
+// sub) of the sort, from args.
+type listOp struct {
+	fun  string
+	s    sort
+	args []string
+}
+
+// madeBy records that term is fun of args.
+func (t *translator) madeBy(term, fun string, s sort, args ...string) {
+	if t.listOps == nil {
+		t.listOps = map[string]listOp{}
+	}
+	t.listOps[term] = listOp{fun, s, args}
+}
+
+// nthFacts says, as instances of the lemmas, what the element at j of the
+// list term is, when term was made by set, snoc, rep or sub, and so on down
+// what it was made of. The instances are of lists the program has, which are
+// shorter than maxLen as every one is (see lengthOf): they need not say so.
+func (t *translator) nthFacts(term, j string) {
+	for depth := 0; depth < 64; depth++ {
+		op, ok := t.listOps[term]
+		if !ok {
+			return
+		}
+		s := op.s
+		nth, length := t.nthFun(s), t.lenFun(s)
+		var guard, value, next, nextJ string
+		switch op.fun {
+		case "set":
+			l, i, v := op.args[0], op.args[1], op.args[2]
+			guard = fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvslt %s (%s %s)) (bvsle (_ bv0 64) %s) (bvslt %s (%s %s)))", i, i, length, l, j, j, length, l)
+			value = fmt.Sprintf("(ite (= %s %s) %s (%s %s %s))", j, i, v, nth, l, j)
+			next, nextJ = l, j
+		case "snoc":
+			l, v := op.args[0], op.args[1]
+			guard = fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s (%s %s)))", j, j, length, l)
+			value = fmt.Sprintf("(ite (= %s (%s %s)) %s (%s %s %s))", j, length, l, v, nth, l, j)
+			next, nextJ = l, j
+		case "rep":
+			n, v := op.args[0], op.args[1]
+			guard = fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s %s) (bvsle (_ bv0 64) %s) (bvslt %s %s))", n, n, bvLit(maxMake, sort{bits: 64, signed: true}), j, j, n)
+			value = v
+		case "sub":
+			l, lo, hi := op.args[0], op.args[1], op.args[2]
+			guard = fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s %s) (bvsle %s (%s %s)) (bvsle (_ bv0 64) %s) (bvslt %s (bvsub %s %s)))", lo, lo, hi, hi, length, l, j, j, hi, lo)
+			nextJ = fmt.Sprintf("(bvadd %s %s)", lo, j)
+			value = fmt.Sprintf("(%s %s %s)", nth, l, nextJ)
+			next = l
+		}
+		fact := fmt.Sprintf("(=> %s (= (%s %s %s) %s))", guard, nth, term, j, value)
+		if t.declared[fact] {
+			return
+		}
+		t.declared[fact] = true
+		t.instances = append(t.instances, fact)
+		if next == "" {
+			return
+		}
+		term, j = next, nextJ
+	}
+}
+
+// shortList says that the list l of the sort has no more than maxLen
+// elements, counted as a number of the solver's, which does not wrap: len_ is
+// a 64-bit count, which a list of 2^64 elements would wrap to 0, and a lemma
+// guarded by it would be false of such a list. Every list a program has is
+// that short; a lemma says so of every list, so it has to say it this way.
+func (t *translator) shortList(s sort) string {
+	name := "count_" + s.smt()
+	if !t.declared[name] {
+		t.declared[name] = true
+		t.funs = append(t.funs, fmt.Sprintf(
+			"(define-fun-rec %s ((l %s)) Int (ite %s 0 (+ 1 (%s %s))))",
+			name, s.smt(), isNil(s, "l"), name, tl(s, "l")))
+	}
+	return fmt.Sprintf("(<= (%s l) %d)", name, maxLen)
 }
 
 // index translates xs[i] of a list to a call of a recursive function over the
@@ -2700,15 +3032,16 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 	return result, nil
 }
 
-// shorter reports whether a call of fn with args is on a shorter list: some
-// argument is a strict suffix of the parameter it is passed for.
-func shorter(fn *ast.FuncStmt, args []val) bool {
+// shorter answers the first position at which a call of fn with args is on a
+// shorter list, an argument that is a strict suffix of the parameter it is
+// passed for, or -1.
+func shorter(fn *ast.FuncStmt, args []val) int {
 	for i, p := range fn.Params {
 		if args[i].suffixOf == p.Name {
-			return true
+			return i
 		}
 	}
-	return false
+	return -1
 }
 
 // fits reports whether an integer literal bound, written in a pattern, is a

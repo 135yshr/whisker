@@ -114,7 +114,7 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 		args[i+first] = gv
 	}
 	t.readsGo(f)
-	got, err := t.inlineGo(f, args)
+	got, err := t.callGo(f, args, "the call "+ast.ExprString(shown))
 	if err != nil {
 		return val{}, err
 	}
@@ -293,6 +293,10 @@ func (t *translator) goObligation(kind, desc, bad string) {
 		t.reached = append(t.reached, fact)
 	} else if t.expand {
 		t.reached = append(t.reached, fact)
+	}
+	if t.goUnroll > 0 && len(t.goLoopVars) == 0 {
+		// Outside a loop it says only what the inputs are: see goDeep.
+		t.goPassed = append(t.goPassed, fact)
 	}
 }
 
@@ -607,7 +611,7 @@ func (t *translator) goCallExpr(fr *goFrame, c *goreader.Call, env map[string]va
 	}
 	here := t.pc
 	defer func() { t.pc = here }()
-	return t.inlineGo(c.Func, args)
+	return t.callGo(c.Func, args, fmt.Sprintf("the call of %s at %s", c.Func.Qualified, c.At))
 }
 
 // goExpr translates a Go expression.
@@ -663,6 +667,18 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return x, nil
 		}
 		return val{term: extend(x.term, x.sort, to.bits), sort: to}, nil
+	case *goreader.Runes:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		return t.utf8Decode(x, t.goSort(*e.T.Elem)), nil
+	case *goreader.RunesString:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		return t.utf8Encode(x), nil
 	case *goreader.Call:
 		rs, err := t.goCallExpr(fr, e, env)
 		if err != nil {
@@ -689,6 +705,81 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		return t.goIndex(fr, e, env)
 	case *goreader.Slice:
 		return t.goSlice(fr, e, env)
+	case *goreader.Append:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		if !x.sort.isList() {
+			return val{}, unsup("%s: append to something that is not a slice in %s", e.At, fr.f.Qualified)
+		}
+		// The elements are evaluated in the order they are written, after
+		// the slice, and added at its end one by one. See #164 for the calls.
+		term := x.term
+		for _, a := range e.Elems {
+			v, err := t.goExpr(fr, a, env)
+			if err != nil {
+				return val{}, err
+			}
+			if !v.sort.equal(*x.sort.elem) {
+				return val{}, unsup("%s: an element appended in %s is not of the slice's element type", e.At, fr.f.Qualified)
+			}
+			next := fmt.Sprintf("(%s %s %s)", t.snocFun(x.sort), term, v.term)
+			t.lengthFact(x.sort, next, "", fmt.Sprintf("(bvadd (%s %s) (_ bv1 64))", t.lenFun(x.sort), term))
+			t.madeBy(next, "snoc", x.sort, term, v.term)
+			term = next
+		}
+		return val{term: term, sort: x.sort}, nil
+	case *goreader.Make:
+		n, err := t.goExpr(fr, e.N, env)
+		if err != nil {
+			return val{}, err
+		}
+		z, err := t.goExpr(fr, e.Zero, env)
+		if err != nil {
+			return val{}, err
+		}
+		s := t.goSort(e.T)
+		if !n.sort.isInt() || !s.isList() || !z.sort.equal(*s.elem) {
+			return val{}, unsup("%s: a make of something that is not a slice in %s", e.At, fr.f.Qualified)
+		}
+		// Go panics on a negative length. A longer slice than the reader found
+		// Go allocates on every target of the architecture is asked not to be
+		// made as well, but Go may make one, or stop for want of memory: that
+		// is the model's limit (an "allocation"), which no run confirms.
+		w := index65(n)
+		t.goObligation("make", fmt.Sprintf("the length made at %s is not negative (in %s)", e.At, fr.f.Qualified),
+			fmt.Sprintf("(bvslt %s (_ bv0 65))", w))
+		t.goObligation("allocation", fmt.Sprintf("the length made at %s is at most %d, which every target allocates (in %s)", e.At, e.Max, fr.f.Qualified),
+			fmt.Sprintf("(bvsgt %s (_ bv%d 65))", w, min(e.Max, maxMake)))
+		n64 := extend(w, sort{bits: 65, signed: true}, 64)
+		term := fmt.Sprintf("(%s %s %s)", t.repFun(s), n64, z.term)
+		t.lengthFact(s, term, fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s %s))", n64, n64, bvLit(maxMake, sort{bits: 64, signed: true})), n64)
+		t.madeBy(term, "rep", s, n64, z.term)
+		return val{term: term, sort: s}, nil
+	case *goreader.Update:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		i, err := t.goExpr(fr, e.I, env)
+		if err != nil {
+			return val{}, err
+		}
+		v, err := t.goExpr(fr, e.V, env)
+		if err != nil {
+			return val{}, err
+		}
+		if !x.sort.isList() || !i.sort.isInt() || !v.sort.equal(*x.sort.elem) {
+			return val{}, unsup("%s: a write to an element of something that is not a slice in %s", e.At, fr.f.Qualified)
+		}
+		// Go evaluates the slice, the index and the value, and then panics
+		// if the index is out of range.
+		at := t.goInRange(fr, x, i, e.At)
+		term := fmt.Sprintf("(%s %s %s %s)", t.setFun(x.sort), x.term, at, v.term)
+		t.lengthFact(x.sort, term, "", fmt.Sprintf("(%s %s)", t.lenFun(x.sort), x.term))
+		t.madeBy(term, "set", x.sort, x.term, at, v.term)
+		return val{term: term, sort: x.sort}, nil
 	case *goreader.Composite:
 		s := t.goSort(e.T)
 		if e.T.Kind == goreader.SliceKind {
@@ -753,6 +844,18 @@ func (t *translator) goIndex(fr *goFrame, e *goreader.Index, env map[string]val)
 	if !x.sort.isStr && !x.sort.isList() || !i.sort.isInt() {
 		return val{}, unsup("%s: an index of something that is neither a string nor a slice in %s", e.At, fr.f.Qualified)
 	}
+	at := t.goInRange(fr, x, i, e.At)
+	if x.sort.isList() {
+		t.nthFacts(x.term, at)
+		return val{term: fmt.Sprintf("(%s %s %s)", t.nthFun(x.sort), x.term, at), sort: *x.sort.elem}, nil
+	}
+	return val{term: t.byteAt(x.term, at), sort: t.goSort(e.T)}, nil
+}
+
+// goInRange is the obligation that the index i of the string or slice x, at
+// pos, is in range, as Go panics otherwise; it gives the index as a signed
+// 64-bit number, which it is where the obligation holds.
+func (t *translator) goInRange(fr *goFrame, x, i val, pos goreader.Pos) string {
 	var n val
 	if x.sort.isList() {
 		n = t.lengthOf(x)
@@ -766,11 +869,8 @@ func (t *translator) goIndex(fr *goFrame, e *goreader.Index, env map[string]val)
 		at = extend(w, sort{bits: 65, signed: true}, 64)
 		bad = fmt.Sprintf("(or (bvslt %s (_ bv0 65)) (bvsge %s %s))", w, w, extend(n.term, n.sort, 65))
 	}
-	t.goObligation("index", fmt.Sprintf("the index at %s is in range (in %s)", e.At, fr.f.Qualified), bad)
-	if x.sort.isList() {
-		return val{term: fmt.Sprintf("(%s %s %s)", t.nthFun(x.sort), x.term, at), sort: *x.sort.elem}, nil
-	}
-	return val{term: t.byteAt(x.term, at), sort: t.goSort(e.T)}, nil
+	t.goObligation("index", fmt.Sprintf("the index at %s is in range (in %s)", pos, fr.f.Qualified), bad)
+	return at
 }
 
 // goSlice translates s[lo:hi] of a string: the bytes from lo up to hi, where
@@ -780,8 +880,11 @@ func (t *translator) goSlice(fr *goFrame, e *goreader.Slice, env map[string]val)
 	if err != nil {
 		return val{}, err
 	}
+	if x.sort.isList() {
+		return t.goSubList(fr, e, x, env)
+	}
 	if !x.sort.isStr {
-		return val{}, unsup("%s: a slice of something that is not a string in %s", e.At, fr.f.Qualified)
+		return val{}, unsup("%s: a slice of something that is neither a string nor a slice in %s", e.At, fr.f.Qualified)
 	}
 	n := t.stringLength(x)
 	// The bounds compare as bit vectors of 65 bits, where every index and
@@ -814,6 +917,50 @@ func (t *translator) goSlice(fr *goFrame, e *goreader.Slice, env map[string]val)
 	}
 	term := fmt.Sprintf("(str.substr %s %s %s)", x.term, loNat, length)
 	return val{term: term, sort: stringSort}, nil
+}
+
+// goSubList translates xs[lo:hi] of a slice: the elements from lo up to hi,
+// where 0 <= lo <= hi <= len(xs). Go panics only past the capacity of xs,
+// which a slice may have beyond its length; asking for the length instead
+// asks more than Go does, which may withhold a proof but never makes one, and
+// a slice that comes from Whisker has as much room as it has elements.
+func (t *translator) goSubList(fr *goFrame, e *goreader.Slice, x val, env map[string]val) (val, error) {
+	n := t.lengthOf(x)
+	lo, hi := "(_ bv0 65)", extend(n.term, n.sort, 65)
+	lo64, hi64 := "(_ bv0 64)", n.term
+	for _, b := range []struct {
+		e      goreader.Expr
+		w, n64 *string
+	}{{e.Lo, &lo, &lo64}, {e.Hi, &hi, &hi64}} {
+		if b.e == nil {
+			continue
+		}
+		v, err := t.goExpr(fr, b.e, env)
+		if err != nil {
+			return val{}, err
+		}
+		if !v.sort.isInt() {
+			return val{}, unsup("%s: a bound of a slice that is not an integer in %s", e.At, fr.f.Qualified)
+		}
+		*b.w = index65(v)
+		*b.n64 = extend(*b.w, sort{bits: 65, signed: true}, 64)
+	}
+	if e.Lo != nil || e.Hi != nil {
+		// Bounds out of order, or below 0, panic in Go. One past the length
+		// panics only past the capacity, which the model does not have: that
+		// is the model's limit (a "capacity"), which no run confirms.
+		t.goObligation("slice", fmt.Sprintf("the bounds of the slice at %s are in order (in %s)", e.At, fr.f.Qualified),
+			fmt.Sprintf("(not (and (bvsle (_ bv0 65) %s) (bvsle %s %s)))", lo, lo, hi))
+		t.goObligation("capacity", fmt.Sprintf("the slice at %s ends within the length of what it slices (in %s)", e.At, fr.f.Qualified),
+			fmt.Sprintf("(bvsgt %s %s)", hi, extend(n.term, n.sort, 65)))
+	}
+	if e.Lo == nil && e.Hi == nil {
+		return x, nil
+	}
+	term := fmt.Sprintf("(%s %s %s %s)", t.subFun(x.sort), x.term, lo64, hi64)
+	t.madeBy(term, "sub", x.sort, x.term, lo64, hi64)
+	t.lengthFact(x.sort, term, fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s %s) (bvsle %s %s))", lo64, lo64, hi64, hi64, n.term), fmt.Sprintf("(bvsub %s %s)", hi64, lo64))
+	return val{term: term, sort: x.sort}, nil
 }
 
 // natOf is an integer that is not negative as a number of the solver's: a

@@ -208,6 +208,17 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			if o.skipped == "" && o.err == nil && len(o.reads) > 0 {
 				fmt.Fprintf(stdout, "  reads Go: %s\n", strings.Join(o.reads, ", "))
 			}
+			// So is what it rests on of a Go function that calls itself.
+			switch {
+			case o.skipped != "" || o.err != nil || o.induction == "":
+			case o.measure == "":
+				fmt.Fprintf(stdout, "  a lemma of %s\n", o.induction)
+			default:
+				fmt.Fprintf(stdout, "  a lemma of %s, by induction on %s\n", o.induction, o.measure)
+			}
+			if o.skipped == "" && o.err == nil && len(o.lemmas) > 0 {
+				fmt.Fprintf(stdout, "  uses lemmas: %s\n", strings.Join(o.lemmas, ", "))
+			}
 			for _, d := range o.differs {
 				fmt.Fprintf(stdout, "  differs from Go: %s\n", d)
 			}
@@ -236,8 +247,12 @@ type outcome struct {
 	rep     verify.Report
 	skipped string // the reason, when the function is out of scope
 	err     error
-	// reads names the Go functions the proof expanded (verify.ReadsGo).
-	reads []string
+	// reads names the Go functions the proof expanded (verify.ReadsGo), and
+	// lemmas, induction and measure what it rests on of a Go function that
+	// calls itself (verify.Report), whatever becomes of the report.
+	reads              []string
+	lemmas             []string
+	induction, measure string
 	// differs says, for each Go function read whose model differs from Go
 	// compiled, an input it differs on (see goComparer).
 	differs []string
@@ -294,6 +309,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				return
 			}
 			outs[i].rep = rep
+			outs[i].lemmas, outs[i].induction, outs[i].measure = rep.Lemmas, rep.Induction, rep.Measure
 			if err = cmp.apply(outs[i], v.GoFuncs); err != nil {
 				fatal = err
 				return
@@ -364,6 +380,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			return o
 		}
 		o.rep = rep
+		o.lemmas, o.induction, o.measure = rep.Lemmas, rep.Induction, rep.Measure
 		if err = cmp.apply(o, v.GoFuncs); err != nil {
 			fatal = err
 			return o

@@ -37,8 +37,12 @@ type Report struct {
 	// expanded returned on it: `calc.Add returned at calc/calc.go:4`.
 	InGo []string
 	// ReadsGo names the Go functions the proof expanded, as
-	// Verification.ReadsGo does.
-	ReadsGo []string
+	// Verification.ReadsGo does, and Lemmas, Induction and Measure the
+	// lemmas it rests on and what it is a lemma of, as Verification does.
+	ReadsGo   []string
+	Lemmas    []string
+	Induction string
+	Measure   string
 	// Args is, for a counterexample, its input as the arguments of a call of
 	// the function, one Whisker expression per parameter, for a run to try.
 	Args []string
@@ -80,7 +84,7 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 		timeout = DefaultTimeout
 	}
 	rep, err := run(v, z3, timeout)
-	rep.ReadsGo = v.ReadsGo
+	rep.ReadsGo, rep.Lemmas, rep.Induction, rep.Measure = v.ReadsGo, v.Lemmas, v.Induction, v.Measure
 	return rep, err
 }
 
@@ -141,17 +145,45 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 					Detail: fmt.Sprintf("the solver found %s, but its bytes of a string did not match the string, so this may not be a real counterexample",
 						formatModel(v.Params, model))}, nil
 			}
+			// A limit of the model is not a panic of Go (see goModelLimit):
+			// Go may make the slice, or slice it within its capacity. Another
+			// obligation may still be broken by a real input.
+			if goModelLimit[o.Kind] {
+				if rep.Status == Proved {
+					rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
+						Detail: fmt.Sprintf("the solver found %s, which passes a limit of the model where Go may not panic, so this may not be a real counterexample",
+							formatModel(v.Params, model))}
+				}
+				continue
+			}
 			inGo := traced(o.traces, model)
-			if reliesOn := append(append([]string{}, v.Calls...), v.Group...); len(reliesOn) > 0 {
+			// A lemma's ensures stands in for what a Go function that calls
+			// itself returns: a model that does not read it is a real input,
+			// whatever the lemmas say.
+			var reliesOn []string
+			for _, c := range v.Calls {
+				if o.rests || contains(v.direct, c) {
+					reliesOn = append(reliesOn, c)
+				}
+			}
+			reliesOn = append(reliesOn, v.Group...)
+			if o.rests && v.Induction != "" {
+				reliesOn = append(reliesOn, v.Func)
+			}
+			if len(reliesOn) > 0 {
 				confirmed, ok := v.confirm(z3, o, model, timeout)
 				if !ok {
 					// The solver was given what the callees promise, not what
 					// they do, so the input it found may make a callee do
 					// something it never does. Running the function on it did
 					// not show otherwise.
-					return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
-						Detail: fmt.Sprintf("the solver found %s, but it relies on the contract of %s and not on what it does, so this may not be a real counterexample",
-							formatModel(v.Params, model), strings.Join(reliesOn, ", "))}, nil
+					// Another obligation may still be broken by a real input.
+					if rep.Status == Proved {
+						rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
+							Detail: fmt.Sprintf("the solver found %s, but it relies on the contract of %s and not on what it does, so this may not be a real counterexample",
+								formatModel(v.Params, model), strings.Join(reliesOn, ", "))}
+					}
+					continue
 				}
 				// What a callee promises may lead Go down another path than
 				// the one the run takes: the run's is the one named.
@@ -212,6 +244,84 @@ func solveIn(ctx context.Context, z3, script string, params []Param, bytesArgs [
 // `unknown` or `timeout`, and what it wrote after it. It is stopped when ctx
 // is done too: it is then `timeout`.
 func askIn(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
+	if !strings.Contains(script, lemmaMark+"\n") {
+		return askOnce(parent, z3, script, timeout)
+	}
+	// With lemmas, which are quantified, the solver proves what it could
+	// not without them, but seldom finds a model: it answers unknown, as it
+	// cannot tell that one satisfies them. The script is put to it with them
+	// and without them at once, and the first that answers sat or unsat is
+	// taken. Either answer holds: the lemmas are true of every list. With
+	// them, a function whose definition only slows the solver down is left
+	// undefined, said only by the lemmas and their instances, which are true
+	// of it: unsat is then still a proof, but sat is no model, and only the
+	// script without them is taken at its sat. That script leaves out their
+	// instances too: true as they are, one about a list made of a length the
+	// solver picks would have it work the list out to that length.
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	type answer struct {
+		verdict, rest string
+		err           error
+		lemmas        bool
+	}
+	answers := make(chan answer, 2)
+	with := stripMarked(script, definitionMark)
+	opaque := with != script
+	for _, s := range []string{with, stripMarked(script, lemmaMark, opaqueMark, instanceMark)} {
+		go func() {
+			v, r, e := askOnce(ctx, z3, s, timeout)
+			answers <- answer{v, r, e, s == with}
+		}()
+	}
+	var kept answer
+	for range 2 {
+		a := <-answers
+		if a.err == nil && (a.verdict == "unsat" || a.verdict == "sat" && (!a.lemmas || !opaque)) {
+			return a.verdict, a.rest, nil
+		}
+		if a.lemmas {
+			kept = a
+			if kept.verdict == "sat" {
+				kept.verdict, kept.rest = "unknown", ""
+			}
+		}
+	}
+	return kept.verdict, kept.rest, kept.err
+}
+
+// lemmaMark ends a line of a script that states a lemma (see translator.lemmas),
+// and boundMark one that bounds the length of a list (see lengthOf).
+// instanceMark ends one that states an instance of a lemma (see
+// translator.instances), which is kept when the lemmas are taken out: it has
+// no quantifier. definitionMark ends the definition of a function that is
+// left undefined with the lemmas, and opaqueMark its declaration then.
+const (
+	lemmaMark      = " ; lemma"
+	boundMark      = " ; length"
+	instanceMark   = " ; instance"
+	definitionMark = " ; definition"
+	opaqueMark     = " ; opaque"
+)
+
+// stripMarked is script without the lines that end with one of the marks.
+func stripMarked(script string, marks ...string) string {
+	lines := strings.SplitAfter(script, "\n")
+	kept := lines[:0]
+	for _, l := range lines {
+		drop := false
+		for _, m := range marks {
+			drop = drop || strings.HasSuffix(l, m+"\n")
+		}
+		if !drop {
+			kept = append(kept, l)
+		}
+	}
+	return strings.Join(kept, "")
+}
+
+// askOnce is askIn for one solver.
+func askOnce(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
 	// z3 stops itself at -t, in milliseconds; the context is the backstop for a
 	// solver that does not.
 	ctx, cancel := context.WithTimeout(parent, timeout+2*time.Second)

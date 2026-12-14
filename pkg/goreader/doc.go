@@ -24,7 +24,8 @@
 //     one included; a constant of a named type is refused, since printing it
 //     would run its Error or String method), and a loop:
 //     for i := a; i < b; i++ { ... }, for i := range n over an integer or
-//     for i, x := range xs over a slice (xs is held once, before it),
+//     for i, x := range xs over a slice (xs is held once, before it), or
+//     for _, r := range s over a string, read as a range over []rune(s),
 //     whose bound does not read i and whose body assigns neither i nor x. A
 //     body that assigns nothing declared outside it may return (a search); one
 //     that assigns variables declared outside it carries them from one
@@ -34,9 +35,13 @@
 //     !, comparisons, && and || (short-circuit), conversions between integer
 //     types, and constants and iota, which are folded to the value go/types
 //     computed; for strings, len(s), s[i], s[i:j] and the comparisons; for
-//     structs, T{...}, &T{...}, p.f and *p; for slices, which are only read,
-//     len(xs), xs[i], []T{...} and the zero value, which is empty; for errors,
-//     nil and sentinels
+//     structs, T{...}, &T{...}, p.f and *p; for slices, len(xs), xs[i],
+//     xs[i:j], []T{...}, make([]T, n) (Make) and the zero value or nil,
+//     which is empty, but not xs == nil; xs[i] = v (Update)
+//     and xs = append(xs, ...) (Append) of a slice made in the function that
+//     shares its elements with nothing (see checkWrites); for errors, nil and
+//     sentinels; a rune, an int32, a rune literal, []rune(s) (Runes) and
+//     string(rs) of a []rune (RunesString)
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
 //     with a constant message, that nothing in the module assigns, takes the
 //     address of or ranges into. It is the one package variable that is read.
@@ -44,17 +49,23 @@
 //     since as messages they cannot be told apart.
 //   - calls: functions and methods of the same module, in any of its packages,
 //     read in turn rather than assumed. A function is read only if everything
-//     it calls is.
+//     it calls is. A call of a function still being read is recursion: the
+//     call is of that function, whose body is filled in once its read ends,
+//     and every function of the cycle is Recursive. One read while a function
+//     it calls back was still being read is rejected with that function.
 //
 // Everything else is refused with a reason: other loops, a range over a string
-// (it yields runes; an index loop reads the bytes), joining strings,
-// conversions to or from a string, writing to a slice (xs[i] = v, append),
-// slicing a slice, arrays, maps, pointers to anything
+// that names its index (an offset in bytes), joining strings, conversions to
+// or from a string other than []rune(s) and string(rs), writing to a slice from outside or to one
+// that could share its elements, other forms of append, a slice with a
+// capacity (xs[i:j:k]), arrays, maps, pointers to anything
 // but a struct, a pointer that may be nil (the zero value of a pointer or of a
 // struct that holds one), assignments to fields or through pointers, comparing structs,
 // methods of anything but a struct, method values, errors made in a function
 // (errors.New in a body, fmt.Errorf), wrapping, error types of the module,
-// recursion, floating point, goroutines, channels, select, defer, recover,
+// a function that calls itself and has a loop (Func.Recursive), a call in a
+// loop of one that calls itself, floating point, goroutines, channels, select,
+// defer, recover,
 // function values and closures, type switches, fallthrough, goto and labels,
 // interface calls, generics, package variables other than sentinels, cgo (a
 // package with a file that imports "C" is not read at all, nor is a package

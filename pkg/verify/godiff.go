@@ -3,6 +3,7 @@ package verify
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
@@ -36,6 +37,13 @@ type GoOutcome struct {
 	Panic string
 	// Message is what the panic said.
 	Message string
+	// Deep is set, of the model, when the input calls a function that calls
+	// itself deeper than the model expands it: the input is not compared.
+	Deep bool
+	// Limit is set, of the model, when the input passes a limit of the
+	// model before it panics or returns (see goModelLimit): it is not
+	// compared either.
+	Limit bool
 }
 
 func (o GoOutcome) String() string {
@@ -84,7 +92,7 @@ func (m *GoMismatch) String() string {
 // a call of panic. An input on which they do not is made as small as it still
 // differs on, and answered; nil means they agreed on every input.
 func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*GoMismatch, error) {
-	m, err := modelGo(f)
+	m, err := modelGoUnrolled(f)
 	if err != nil {
 		return nil, err
 	}
@@ -101,20 +109,56 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 			cases[i][j] = g.Generate(r, i+j)
 		}
 	}
-	got, err := run.Run(f, cases)
-	if err != nil {
-		return nil, err
+	var got, want []GoOutcome
+	if m.deep != "" {
+		// A function that calls itself may not stop on an input, or stop
+		// only after more calls than Go's stack holds: the model is asked
+		// first, and only the inputs it works out are run.
+		if want, err = m.eval(z3, cases); err != nil {
+			return nil, err
+		}
+		var kept [][]rt.Value
+		var shallow []GoOutcome
+		deep := 0
+		for i, w := range want {
+			switch {
+			case w.Deep:
+				deep++
+			case !w.Limit:
+				kept, shallow = append(kept, cases[i]), append(shallow, w)
+			}
+		}
+		if len(kept) == 0 && deep == len(want) {
+			return nil, fmt.Errorf("error: every input of %s calls a function that calls itself more than %d deep, so none was compared", f.Qualified, m.unroll)
+		}
+		if len(kept) == 0 {
+			return nil, noneCompared(f, m.unroll)
+		}
+		cases, want = kept, shallow
+		if got, err = run.Run(f, cases); err != nil {
+			return nil, err
+		}
+	} else {
+		if got, err = run.Run(f, cases); err != nil {
+			return nil, err
+		}
+		if want, err = m.eval(z3, cases); err != nil {
+			return nil, err
+		}
 	}
-	want, err := m.eval(z3, cases)
-	if err != nil {
-		return nil, err
-	}
-	first := -1
+	first, compared := -1, 0
 	for i := range cases {
+		if want[i].Limit {
+			continue
+		}
+		compared++
 		if !agree(got[i], want[i]) {
 			first = i
 			break
 		}
+	}
+	if compared == 0 {
+		return nil, noneCompared(f, m.unroll)
 	}
 	if first < 0 {
 		return nil, nil
@@ -124,14 +168,17 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 	// cannot be run, is not smaller.
 	var runErr error
 	differs := func(args []rt.Value) *rttesting.Failure {
-		g, gErr := run.Run(f, [][]rt.Value{args})
-		if gErr != nil {
-			runErr = gErr
-			return nil
-		}
 		w, wErr := m.eval(z3, [][]rt.Value{args})
 		if wErr != nil {
 			runErr = wErr
+			return nil
+		}
+		if w[0].Deep || w[0].Limit {
+			return nil
+		}
+		g, gErr := run.Run(f, [][]rt.Value{args})
+		if gErr != nil {
+			runErr = gErr
 			return nil
 		}
 		if agree(g[0], w[0]) {
@@ -143,11 +190,11 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 	if runErr != nil {
 		small = cases[first]
 	}
-	g, err := run.Run(f, [][]rt.Value{small})
+	w, err := m.eval(z3, [][]rt.Value{small})
 	if err != nil {
 		return nil, err
 	}
-	w, err := m.eval(z3, [][]rt.Value{small})
+	g, err := run.Run(f, [][]rt.Value{small})
 	if err != nil {
 		return nil, err
 	}
@@ -218,13 +265,21 @@ type goModelOf struct {
 	// roots are the strings it reads a byte of (see tieBytes), whose bytes
 	// an input states as well where they are not a parameter.
 	roots []string
+	// runes are the strings whose runes it decodes (see groundRunes).
+	runes []runeRoot
 	// loops are the loops of the model (see goFor).
 	loops []goLoop
+	// deep is true on an input that calls a function that calls itself
+	// deeper than unroll, "" when the model calls none.
+	deep   string
+	unroll int
 }
 
 // goFail is an obligation of a Go function: a run that breaks it panics.
 type goFail struct {
 	kind, desc, sym string
+	// limit is set for a limit of the model (see goModelLimit).
+	limit bool
 	// inLoop is set for an obligation in a loop, which a run breaks when it
 	// does at some index: it is asked of the solver on its own. at is set for
 	// one in a fold, and is the function of the index that says it breaks
@@ -235,13 +290,51 @@ type goFail struct {
 }
 
 // goPanicKind is the panic each kind of obligation stands for.
-var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime"}
+var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime", "make": "runtime", "allocation": "runtime", "capacity": "runtime"}
+
+// noneCompared is the error of a comparison that left out every input, each
+// past a limit of the model or, for a function that calls itself, too deep.
+func noneCompared(f *goreader.Func, unroll int) error {
+	if unroll > 0 {
+		return fmt.Errorf("error: every input of %s passes a limit of the model (a make longer than it allows, or a slice past the length of what it slices) or calls a function that calls itself more than %d deep, so none was compared", f.Qualified, unroll)
+	}
+	return fmt.Errorf("error: every input of %s passes a limit of the model (a make longer than it allows, or a slice past the length of what it slices), so none was compared", f.Qualified)
+}
+
+// goModelLimit are the kinds of obligation that are a limit of the model, not
+// a panic of Go: Go may make a slice longer than the model allows, or stop
+// for want of memory, and slices past the length of a slice within its
+// capacity, which the model does not have. An input that breaks one is not
+// compared.
+var goModelLimit = map[string]bool{"allocation": true, "capacity": true}
+
+// modelGoUnrolled is modelGo, with a function that calls itself expanded as
+// deep as goUnroll allows within maxGoExpanded: 32 calls, or fewer when they
+// branch.
+func modelGoUnrolled(f *goreader.Func) (*goModelOf, error) {
+	recursive := f.Recursive
+	for _, g := range f.Reached() {
+		recursive = recursive || g.Recursive
+	}
+	if !recursive {
+		return modelGo(f, 0)
+	}
+	for d := goUnfold; ; d /= 2 {
+		m, err := modelGo(f, d)
+		var u *Unsupported
+		if err == nil || d <= 2 || !errors.As(err, &u) || !strings.Contains(u.Reason, "more than") {
+			return m, err
+		}
+	}
+}
 
 // modelGo translates f on its own: what verify expands a call of f to, for
-// parameters that may be anything.
-func modelGo(f *goreader.Func) (*goModelOf, error) {
+// parameters that may be anything. A function that calls itself is expanded
+// unroll calls deep, past which an input is deep.
+func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	t := &translator{
-		bodies: map[string]int{}, measure: -1,
+		goUnroll: unroll,
+		bodies:   map[string]int{}, measure: -1, goMeasure: -1,
 		prog: map[string]*ast.FuncStmt{}, pc: "true", assume: -1,
 		names: map[string]int{}, applied: map[string]string{},
 		used: map[string]bool{"result": true}, active: map[string]bool{},
@@ -252,7 +345,7 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 	for i, p := range f.Params {
 		m.params = append(m.params, t.declare(fmt.Sprintf("arg%d", i+1), t.goSort(p.Type)))
 	}
-	results, err := t.inlineGo(f, m.params)
+	results, err := t.callGo(f, m.params, "")
 	if err != nil {
 		if u, ok := err.(*unsupported); ok {
 			return nil, &Unsupported{Func: f.Qualified, Reason: u.reason}
@@ -262,12 +355,15 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 	for i, r := range results {
 		m.results = append(m.results, t.define(fmt.Sprintf("res%d", i+1), r))
 	}
+	if t.goDeep != "" {
+		m.deep, m.unroll = t.define("deep", val{term: t.goDeep, sort: boolSort}).term, unroll
+	}
 	for _, p := range t.pendings {
 		kind, ok := goPanicKind[p.kind]
 		if !ok {
 			return nil, fmt.Errorf("error: %s has an obligation of kind %s, which a run of it alone does not meet", f.Qualified, p.kind)
 		}
-		fl := goFail{kind: kind, desc: p.desc}
+		fl := goFail{kind: kind, desc: p.desc, limit: goModelLimit[p.kind]}
 		for _, l := range t.goLoops {
 			if !slices.Contains(strings.FieldsFunc(p.goal, func(r rune) bool { return r == '(' || r == ')' || unicode.IsSpace(r) }), l.at) {
 				continue
@@ -293,8 +389,13 @@ func modelGo(f *goreader.Func) (*goModelOf, error) {
 	}
 	m.bytes = t.declared["byte_at"]
 	m.roots = t.byteRoots
+	m.runes = t.runeRoots
 	m.loops = t.goLoops
-	m.head = t.head(f.Qualified, "its model", nil, nil)
+	// The model is evaluated on inputs it is given, where the recursive
+	// functions unfold to values, and every list is as long as it is: the
+	// lemmas and the bounds on the lengths of lists, true of those values,
+	// only slow the solver down, as it searches for how far to unfold.
+	m.head = stripMarked(t.head(f.Qualified, "its model", nil, nil), lemmaMark, boundMark, instanceMark, opaqueMark)
 	return m, nil
 }
 
@@ -322,6 +423,9 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	for _, r := range m.results {
 		asked = append(asked, r.term)
 	}
+	if m.deep != "" {
+		asked = append(asked, m.deep)
+	}
 	if len(asked) == 0 {
 		asked = []string{"true"}
 	}
@@ -336,11 +440,12 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 		}
 		head = strings.Join(kept, "\n")
 	}
-	b.WriteString(head)
 	syms := make([]string, len(m.params))
 	for i, p := range m.params {
 		syms[i] = p.term
 	}
+	head = opaqueDecoding(head, m.runes, syms)
+	b.WriteString(head)
 	// What each input asks besides: in a fold, an obligation at each index
 	// up to the longest string or slice of the input, evaluated in the
 	// model, since everything it rests on is fixed there; and the
@@ -354,13 +459,15 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	checks := make([][]check, len(cases))
 	for ci, c := range cases {
 		b.WriteString("(push 1)\n")
-		longest := 0
+		longest, upto := 0, 0
 		for i, p := range m.params {
 			fmt.Fprintf(&b, "(assert (= %s %s))\n", p.term, smtGoValue(c[i], m.f.Params[i].Type, p.sort))
 			if m.bytes && m.f.Params[i].Type.Kind == goreader.String {
 				b.WriteString(groundBytes(p.term, c[i]))
+				b.WriteString(groundRunes(m.runes, p.term, c[i]))
 			}
 			longest = max(longest, longestString(c[i]))
+			upto = max(upto, smallInt(c[i]))
 		}
 		if m.bytes {
 			// A string made from an input, a slice of one or a field of a
@@ -383,18 +490,30 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 			}
 			// A fold is worked out at an index given far more readily than
 			// at one the solver picks: each index up to the longest string or
-			// slice of the input is evaluated, and the solver is asked of the
-			// rest.
-			rest := "false"
-			for k := 0; k <= longest; k++ {
+			// slice of the input, or up to a small integer of it, which may
+			// bound a loop, is evaluated, and the solver is asked of the rest.
+			// The indexes evaluated are 0 up to the last, which the solver is
+			// told as a range: a disjunction of every one, it would look for
+			// an index among them by unfolding the fold at each.
+			last := ""
+			for k := 0; k <= max(longest, upto); k++ {
 				if K, ok := fl.loop.index(k); ok {
 					term := fmt.Sprintf("(%s %s)", fl.at, K)
 					ats[ci] = append(ats[ci], atIndex{fl.sym, term})
 					terms = append(terms, term)
-					rest = or(rest, fmt.Sprintf("(= %s %s)", fl.loop.at, K))
+					last = K
 				}
 			}
-			checks[ci] = append(checks[ci], check{fl.sym, fl.sym + " " + not(rest)})
+			outside := "true"
+			if last != "" {
+				le := "bvule"
+				if fl.loop.sort.signed {
+					le = "bvsle"
+				}
+				zero, _ := fl.loop.index(0)
+				outside = not(fmt.Sprintf("(and (%s %s %s) (%s %s %s))", le, zero, fl.loop.at, le, fl.loop.at, last))
+			}
+			checks[ci] = append(checks[ci], check{fl.sym, fl.sym + " " + outside})
 		}
 		fmt.Fprintf(&b, "(check-sat)\n(get-value (%s))\n", strings.Join(terms, " "))
 		for _, ch := range checks[ci] {
@@ -478,12 +597,31 @@ func firstLines(s string, n int) string {
 
 // outcome reads what the model does on one input from the values z3 gave its
 // symbols: the first obligation broken is the panic a run stops with;
-// otherwise it returns its results.
+// otherwise it returns its results. One in a loop is broken at some index,
+// not knowing which comes first, so a limit of the model broken in a loop
+// gives way to a panic broken in a loop, which Go may reach past the limit.
+// Where Go panics at the limit instead, or the panic is worked out from what
+// the model does not know past it, the comparison may report a difference
+// the model has by design: a false alarm, never a false agreement.
 func (m *goModelOf) outcome(values map[string]sexp, broken map[string]bool) GoOutcome {
+	if v, ok := values[m.deep]; m.deep != "" && (!ok || !v.isAtom() || v.atom != "false") {
+		return GoOutcome{Deep: true}
+	}
+	limited := false
 	for _, fl := range m.fails {
 		if v, ok := values[fl.sym]; broken[fl.sym] || ok && v.isAtom() && v.atom == "true" {
+			switch {
+			case fl.limit && fl.inLoop:
+				limited = true
+				continue
+			case fl.limit, limited && !fl.inLoop:
+				return GoOutcome{Limit: true}
+			}
 			return GoOutcome{Panic: fl.kind, Message: "it breaks: " + fl.desc}
 		}
+	}
+	if limited {
+		return GoOutcome{Limit: true}
 	}
 	var o GoOutcome
 	named := sentinelsOf(m.f)

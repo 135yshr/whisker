@@ -139,10 +139,10 @@ func TestALoopThatReturnsAndCarriesIsRefused(t *testing.T) {
 func TestTheModelOfFoldsAgreesWithGo(t *testing.T) {
 	names := []string{"lib.Total", "lib.Order", "lib.SumAll", "lib.SumBelow", "lib.CountPositive", "lib.SumMinusCount", "lib.Halve", "lib.Chain", "lib.Average"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + foldGo}, names...)
-	for i, f := range funcs {
+	for _, f := range funcs {
 		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
 		if err != nil {
-			t.Fatalf("%s: %v", names[i], err)
+			t.Fatalf("%s: %v", f.Qualified, err)
 		}
 		if m != nil {
 			t.Errorf("%v", m)

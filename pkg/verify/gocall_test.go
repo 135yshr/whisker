@@ -449,3 +449,13 @@ func TestARetriedCounterexampleNamesItsGoReturn(t *testing.T) {
 		t.Errorf("in Go: %q", rep.InGo)
 	}
 }
+
+// wantLimit wants the report unknown, for an input that passes a limit of the
+// model where Go may not panic: a make longer than it allows, or a slice past
+// the length within the capacity.
+func wantLimit(t *testing.T, rep verify.Report, violates string) {
+	t.Helper()
+	if rep.Status != verify.Unknown || rep.Violates != violates || !strings.Contains(rep.Detail, "passes a limit of the model") {
+		t.Errorf("got %s (%s), breaks %q", rep.Status, rep.Detail, rep.Violates)
+	}
+}

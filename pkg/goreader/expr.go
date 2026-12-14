@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"math/big"
+	"slices"
 )
 
 var binaryOps = map[token.Token]string{
@@ -19,11 +20,8 @@ var binaryOps = map[token.Token]string{
 // expr reads an expression. What go/types folded to a constant is its value.
 func (t *fn) expr(e ast.Expr) Expr {
 	e = ast.Unparen(e)
-	// go/types gives a rune literal the type of what it meets (an int in
-	// n == 'a'), so the literal is looked for as it was written.
-	if lit, ok := e.(*ast.BasicLit); ok && lit.Kind == token.CHAR {
-		t.reject(e.Pos(), "a rune is not read yet")
-	}
+	// A rune literal is a constant, of the type go/types gives it: rune where
+	// it stands alone, an int in n == 'a'.
 	if tv, ok := t.p.info.Types[e]; ok && tv.Value != nil {
 		return t.lit(e, tv)
 	}
@@ -130,7 +128,7 @@ func (t *fn) ident(e *ast.Ident) Expr {
 		ty := t.convert(e.Pos(), obj.Type())
 		return &Var{Name: t.name(obj), T: ty, At: t.pos(e.Pos())}
 	case *types.Nil:
-		t.reject(e.Pos(), "nil is not read, but as an error")
+		t.reject(e.Pos(), "nil is not read, but as an error or a slice")
 	case *types.Func:
 		t.reject(e.Pos(), "a function value is not read")
 	}
@@ -214,6 +212,10 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 		x, y = t.expr(e.X), t.operand(e.Op, e.Y)
 	}
 	switch x.Type().Kind {
+	case SliceKind:
+		// nil is read as the empty slice, which a slice written out empty
+		// is too, but only nil is == nil in Go.
+		t.reject(e.OpPos, "comparing a slice with nil is not read")
 	case Struct:
 		t.reject(e.OpPos, "comparing structs, or pointers to them, is not read")
 	case String:
@@ -311,12 +313,13 @@ func (t *fn) index(e *ast.IndexExpr) Expr {
 	return &Index{X: x, I: i, T: t.typeOf(e), At: t.pos(e.Lbrack)}
 }
 
-// slice reads s[lo:hi] of a string.
+// slice reads s[lo:hi] of a string, or xs[lo:hi] of a slice. A slice of a
+// slice shares its elements, so checkWrites refuses one of a slice written to.
 func (t *fn) slice(e *ast.SliceExpr) Expr {
 	if tv, ok := t.p.info.Types[e.X]; !ok || tv.Type == nil {
 		t.reject(e.Pos(), "slices are not read")
 	} else if t.isSlice(e.X) {
-		t.reject(e.Pos(), "slicing a slice is not read yet")
+		// A slice, which is read.
 	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); !isBasic || b.Info()&types.IsString == 0 {
 		t.reject(e.Pos(), "slicing anything but a string is not read")
 	}
@@ -342,7 +345,13 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 		to := t.convert(e.Pos(), tv.Type)
 		x := t.expr(e.Args[0])
 		if (to.Kind == String) != (x.Type().Kind == String) {
-			t.reject(e.Pos(), "a conversion to or from a string is not read")
+			switch {
+			case to.Kind == SliceKind && isRune(*to.Elem):
+				return &Runes{X: x, T: to, At: at}
+			case x.Type().Kind == SliceKind && isRune(*x.Type().Elem):
+				return &RunesString{X: x, T: to, At: at}
+			}
+			t.reject(e.Pos(), "a conversion to or from a string is not read, but for []rune(s) and string(rs)")
 		}
 		if to.Kind == Struct || to.Kind == Error {
 			t.reject(e.Pos(), "a conversion of a struct or an error is not read")
@@ -383,6 +392,27 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 				return &Len{X: t.expr(e.Args[0]), T: t.typeOf(e), At: at}
 			}
 			t.reject(e.Pos(), "len of anything but a string or a slice is not read")
+		}
+		if obj.Name() == "make" {
+			ty := t.typeOf(e)
+			if ty.Kind != SliceKind || len(e.Args) != 2 {
+				t.reject(e.Pos(), "make is read only as make([]T, n), of a slice without a capacity")
+			}
+			if holdsPointer(*ty.Elem) {
+				t.reject(e.Pos(), "the zero value of %s holds a nil pointer, which is not read: a pointer is read only when it is made with &T{...}", ty.Elem.Go)
+			}
+			elem := t.p.info.TypeOf(e).Underlying().(*types.Slice).Elem()
+			return &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, Max: t.r.maxMake(elem), At: at}
+		}
+		if obj.Name() == "append" {
+			// checkWrites has seen that it is xs = append(xs, a, ...).
+			ty := t.typeOf(e)
+			x := t.expr(e.Args[0])
+			elems := make([]Expr, len(e.Args)-1)
+			for i, a := range e.Args[1:] {
+				elems[i] = t.valueFor(a, *ty.Elem)
+			}
+			return &Append{X: x, Elems: elems, T: ty, At: at}
 		}
 		t.reject(e.Pos(), "the builtin %s is not read", obj.Name())
 	case *types.Func:
@@ -427,16 +457,27 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		args = append(args, t.expr(a))
 	}
 	key := fo.Pkg().Path() + "\x00" + name
-	if t.r.active[key] {
-		t.reject(e.Pos(), "recursion is not read")
+	var callee *Func
+	if partial := t.r.active[key]; partial != nil {
+		// A call of a function being read is recursion: the functions on the
+		// stack from it up call each other in a cycle.
+		callee = partial
+		t.cycle(slices.Index(t.r.stack, key))
+	} else {
+		res := t.r.read(fo.Pkg().Path(), name)
+		if res.rej != nil {
+			rej := *res.rej
+			rej.Via = append([]string{t.f.Qualified}, rej.Via...)
+			panic(stop{&rej})
+		}
+		callee = res.f
+		if res.low < len(t.r.stack) {
+			t.cycle(res.low)
+		}
 	}
-	res := t.r.read(fo.Pkg().Path(), name)
-	if res.rej != nil {
-		rej := *res.rej
-		rej.Via = append([]string{t.f.Qualified}, rej.Via...)
-		panic(stop{&rej})
+	if callee.Recursive && t.loop != nil {
+		t.reject(e.Pos(), "a call, in a loop, of %s, which calls itself, is not read", callee.Qualified)
 	}
-	callee := res.f
 	if callee.Loops {
 		if t.loop != nil {
 			t.reject(e.Pos(), "a call, in a loop, of %s, which has a loop of its own, is not read", callee.Qualified)
@@ -458,4 +499,19 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		results[i] = r.Type
 	}
 	return &Call{Func: callee, Args: args, Results: results, At: at}
+}
+
+// cycle notes that the function being read reached the one at place low on
+// the stack, which is still being read: they and every one between call each
+// other in a cycle, and are recursive.
+func (t *fn) cycle(low int) {
+	for _, key := range t.r.stack[low:] {
+		t.r.active[key].Recursive = true
+	}
+	t.low = min(t.low, low)
+}
+
+// isRune reports whether ty is int32, which rune is another name of.
+func isRune(ty Type) bool {
+	return ty.Kind == Int && ty.Bits == 32 && ty.Signed
 }

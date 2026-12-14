@@ -63,20 +63,26 @@ func (t *fn) forStmt(s *ast.ForStmt) *For {
 }
 
 // rangeStmt reads `for i := range n` with n an integer, which is
-// `for i := 0; i < n; i++`, and `for i, x := range xs` with xs a slice, which
-// is xs held once, then `for i := 0; i < len(xs); i++ { x := xs[i]; ... }`. A
-// range over anything else is not read: over a string it yields runes, which
-// are not read.
+// `for i := 0; i < n; i++`; `for i, x := range xs` with xs a slice, which is
+// xs held once, then `for i := 0; i < len(xs); i++ { x := xs[i]; ... }`; and
+// `for _, r := range s` with s a string, which is the same over []rune(s): Go
+// decodes s as []rune does. The byte offset such a range gives is not read. A
+// range over anything else is not read.
 func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 	if t.loop != nil {
 		t.reject(s.Pos(), "a loop inside a loop is not read")
 	}
 	xt := t.p.info.TypeOf(s.X)
 	if b, ok := xt.Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 {
-		t.reject(s.Pos(), "a range over a string is not read: it yields runes; write for i := 0; i < len(s); i++ to read its bytes")
+		if !blank(s.Key) {
+			t.reject(s.Pos(), "the byte offset a range over a string gives is not read: write for _, r := range s for its runes, or for i := 0; i < len(s); i++ for its bytes")
+		}
+		x := t.expr(s.X)
+		rs := t.convert(s.Pos(), types.NewSlice(types.Universe.Lookup("rune").Type()))
+		return t.rangeSlice(s, &Runes{X: x, T: rs, At: t.pos(s.Pos())})
 	}
 	if _, ok := xt.Underlying().(*types.Slice); ok {
-		return t.rangeSlice(s)
+		return t.rangeSlice(s, t.expr(s.X))
 	}
 	if b, ok := xt.Underlying().(*types.Basic); !ok || b.Info()&types.IsInteger == 0 {
 		t.reject(s.Pos(), "a range over anything but an integer or a slice is not read: %s", searchLoop)
@@ -100,15 +106,14 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 	return []Stmt{loop}
 }
 
-// rangeSlice reads `for i, x := range xs` over a slice. xs is evaluated once,
+// rangeSlice reads `for i, x := range xs` over a slice, xs as read. xs is evaluated once,
 // before the loop, into a variable of its own; the loop runs i from 0 up to
 // its length, and x is its element at i.
-func (t *fn) rangeSlice(s *ast.RangeStmt) []Stmt {
+func (t *fn) rangeSlice(s *ast.RangeStmt, xs Expr) []Stmt {
 	if s.Tok != token.DEFINE && (!blank(s.Key) || !blank(s.Value)) {
 		t.reject(s.Pos(), "a range that assigns variables declared outside it is not read: %s", searchLoop)
 	}
 	at := t.pos(s.Pos())
-	xs := t.expr(s.X)
 	t.temps++
 	// range is a keyword, so no variable has a name that starts so.
 	held := fmt.Sprintf("range#%d", t.temps)

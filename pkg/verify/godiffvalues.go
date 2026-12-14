@@ -118,7 +118,11 @@ const goStringLen = 80
 // bytes at the ends of ASCII and of a byte, and printable runs of lengths
 // around the ones a check of a length is likely to name.
 func goStringGen() rttesting.Gen {
-	edges := []string{"", "a", " ", "~", "\x00", "\x7f", "\x80", "\xff", "é"}
+	// UTF-8 of each width, and each way it is invalid: a stray continuation
+	// byte, an encoding cut short, an overlong one, a surrogate, one above
+	// U+10FFFF.
+	edges := []string{"", "a", " ", "~", "\x00", "\x7f", "\x80", "\xff", "é", "日本", "😀x",
+		"\xe6\x97", "a\xc3", "\xc0\xaf", "\xe0\x80\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xf0\x9f\x98"}
 	for _, n := range []int{8, 11, 12, 13, 16, 32, 63, 64, 65} {
 		edges = append(edges, strings.Repeat("a", n))
 	}
@@ -223,6 +227,19 @@ func smtGoValue(v rt.Value, ty goreader.Type, s sort) string {
 // longestString is the length of the longest string or slice in an input
 // value: the value itself, a field of a struct or an element of a slice,
 // however deep. A loop over either runs no further.
+// smallInt is the integer v, when it is one no further from zero than
+// maxSmallInt, as a number of iterations: a loop it bounds is worked out at
+// each index below it (see DiffGo).
+func smallInt(v rt.Value) int {
+	if n, ok := v.(*rt.Int); ok && n.Val >= -maxSmallInt && n.Val <= maxSmallInt {
+		return int(max(n.Val, -n.Val))
+	}
+	return 0
+}
+
+// maxSmallInt is the largest integer smallInt takes.
+const maxSmallInt = 1024
+
 func longestString(v rt.Value) int {
 	switch v := v.(type) {
 	case *rt.String:
