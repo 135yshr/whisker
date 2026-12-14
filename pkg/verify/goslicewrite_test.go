@@ -150,7 +150,7 @@ func TestMakeIsZeroValues(t *testing.T) {
 	wantProved(t, goRun(t, makeGo, "fn f(n Int, i Int) Int\n  requires n > 0 && n < 100 && i > 0 && i < n\n  ensures result == 7 + n\n{\n  lib.filled(n, i)\n}\n", "f"))
 	wantCounterexample(t, goRun(t, makeGo, "fn f(n Int, i Int) Int\n  requires n > -100 && n < 100 && i == 0\n  ensures true\n{\n  lib.filled(n, i)\n}\n", "f"), "", "the length made at lib/lib.go:4 is not negative (in lib.Filled)")
 	wantProved(t, goRun(t, makeGo, "fn f(a Int, b Int) Int\n  requires a >= 0 && a < 3 && b >= 0 && b < 3 && a != b\n  ensures result == (if a == 0 || b == 0 { 100 } else { 0 }) + (if a == 1 || b == 1 { 10 } else { 0 }) + (if a == 2 || b == 2 { 1 } else { 0 })\n{\n  lib.counts([a, b])\n}\n", "f"))
-	wantCounterexample(t, goRun(t, makeGo, "fn f(n Int) Int\n  requires n >= 0\n  ensures true\n{\n  lib.huge(n)\n}\n", "f"), "", "the length made at lib/lib.go:10 is at most 4294967296, which every target allocates (in lib.Huge)")
+	wantLimit(t, goRun(t, makeGo, "fn f(n Int) Int\n  requires n >= 0\n  ensures true\n{\n  lib.huge(n)\n}\n", "f"), "the length made at lib/lib.go:10 is at most 4294967296, which every target allocates (in lib.Huge)")
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + makeGo}, "lib.Filled", "lib.Counts")
 	for _, f := range funcs {
 		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
@@ -169,10 +169,10 @@ func TestMakeIsLimitedByWhatTheTargetAllocates(t *testing.T) {
 	files := func() map[string]string {
 		return map[string]string{"lib/lib.go": "package lib\n\ntype P struct{ A, B, C int64 }\n\nfunc Words(n int) int { return len(make([]int64, n)) }\n\nfunc Points(n int) int { return len(make([]P, n)) }\n"}
 	}
-	wantCounterexample(t, goRunFiles(t, files(), "386", "fn f(n Int) Int\n  requires n >= 0 && n < 2147483647\n  ensures true\n{\n  lib.words(n)\n}\n", "f"), "",
+	wantLimit(t, goRunFiles(t, files(), "386", "fn f(n Int) Int\n  requires n >= 0 && n < 2147483647\n  ensures true\n{\n  lib.words(n)\n}\n", "f"),
 		"the length made at lib/lib.go:5 is at most 268435455, which every target allocates (in lib.Words)")
 	wantProved(t, goRunFiles(t, files(), "386", "fn f(n Int) Int\n  requires n >= 0 && n <= 268435455\n  ensures result == n\n{\n  lib.words(n)\n}\n", "f"))
-	wantCounterexample(t, goRunFiles(t, files(), "386", "fn f(n Int) Int\n  requires n >= 0 && n <= 268435455\n  ensures true\n{\n  lib.points(n)\n}\n", "f"), "",
+	wantLimit(t, goRunFiles(t, files(), "386", "fn f(n Int) Int\n  requires n >= 0 && n <= 268435455\n  ensures true\n{\n  lib.points(n)\n}\n", "f"),
 		"the length made at lib/lib.go:7 is at most 89478485, which every target allocates (in lib.Points)")
 	wantProved(t, goRunFiles(t, files(), "amd64", "fn f(n Int) Int\n  requires n >= 0 && n <= 4294967296\n  ensures result == n\n{\n  lib.points(n)\n}\n", "f"))
 }
@@ -208,4 +208,11 @@ func TestASlicePastTheLengthIsNotCompared(t *testing.T) {
 	if m != nil {
 		t.Errorf("%v", m)
 	}
+}
+
+// An input past a limit of the model is unknown, and does not hide a real
+// panic further on: here a division by zero.
+func TestALimitOfTheModelHidesNoPanicAfterIt(t *testing.T) {
+	const bothGo = "func Both(n int) int {\n\txs := make([]int, n)\n\treturn 10 / (len(xs) - 1)\n}\n"
+	wantCounterexample(t, goRun(t, bothGo, "fn f(n Int) Int\n  requires n >= 0\n  ensures true\n{\n  lib.both(n)\n}\n", "f"), "n = 1", "the divisor at lib/lib.go:5 is not zero (in lib.Both)")
 }

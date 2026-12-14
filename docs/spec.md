@@ -2864,10 +2864,11 @@ Go allows `j` up to the capacity of `xs`, which may be more than its length,
 but a slice that comes from Whisker has no room past its elements, and asking
 more than Go does may only withhold a proof. So these are two questions:
 whether the bounds are in order (`0 <= i <= j`), which Go panics on, and
-whether `j` is within the length, which it may not; a counterexample to the
-second that rests on the contract of a fn is not confirmed, and is `unknown`.
-The comparison with Go does not compare an input that breaks the second, or
-asks a `make` for more than the model allows, since Go may not panic there. That the list is then as long, or one longer,
+whether `j` is within the length, which it may not; an input that breaks the
+second is `unknown`, not a counterexample, and the other questions are still
+asked of it. The comparison with Go does not compare such an input, or one
+that asks a `make` for more than the model allows, since Go may not panic
+there. That the list is then as long, or one longer,
 with the same elements but the one written or added, is given to the solver
 as lemmas, which it would only find by induction; the script is asked with
 them and without them at once, since with them it proves more and without
@@ -2881,8 +2882,8 @@ and 2^31 - 1 or more on a 32-bit one and WebAssembly, depending on the
 operating system. The question is `n <= 2^32` or fewer, `n <= 268435455` for a
 `[]int64` on `386` say: a longer slice is asked not to be made, even where the
 target would make it. These are two questions as well: a negative length, on
-which Go panics, and a length past that bound, which Go may make, so a
-counterexample to it that rests on the contract of a fn is `unknown`. Running
+which Go panics, and a length past that bound, which Go may make,
+so an input that breaks it is `unknown`. Running
 out of memory, as a slice that may be allocated can, is outside the model, as
 it is for a Whisker program. With the lemmas, the list of `n` elements is left undefined but for
 what they say, since the solver would otherwise unfold it `n` times; so it

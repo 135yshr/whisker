@@ -145,6 +145,17 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 					Detail: fmt.Sprintf("the solver found %s, but its bytes of a string did not match the string, so this may not be a real counterexample",
 						formatModel(v.Params, model))}, nil
 			}
+			// A limit of the model is not a panic of Go (see goModelLimit):
+			// Go may make the slice, or slice it within its capacity. Another
+			// obligation may still be broken by a real input.
+			if goModelLimit[o.Kind] {
+				if rep.Status == Proved {
+					rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
+						Detail: fmt.Sprintf("the solver found %s, which passes a limit of the model where Go may not panic, so this may not be a real counterexample",
+							formatModel(v.Params, model))}
+				}
+				continue
+			}
 			inGo := traced(o.traces, model)
 			// A lemma's ensures stands in for what a Go function that calls
 			// itself returns: a model that does not read it is a real input,
