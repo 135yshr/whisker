@@ -2674,8 +2674,11 @@ constants are the ones Go settled. It also reads every function of your module
 that the function calls, in the same package or another one of the module, and
 the function is pure only if all of them are. A function that is not read stays
 callable from an `effect fn` only, as every Go function is outside your module:
-the standard library and other modules are never read, so `strings.toUpper`
-cannot be called from a pure `fn`.
+the standard library and other modules are never read, so `strconv.itoa`
+cannot be called from a pure `fn`. `strings`, `unicode` and `unicode/utf8` are
+the exception: verify has a model of each of their functions (see below), so
+`strings.toUpper` may be called from a pure `fn`, in a program with no module
+of its own as well.
 
 What is read:
 

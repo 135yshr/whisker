@@ -410,7 +410,7 @@ func TestACycleWithAFunctionNotReadIsNotRead(t *testing.T) {
 
 func TestOnlyTheModuleIsRead(t *testing.T) {
 	r := lib(t, "func F(a int) int { return a }")
-	if _, rej := r.Read("strings", "ToUpper"); rej == nil {
+	if _, rej := r.Read("strconv", "Itoa"); rej == nil {
 		t.Error("the standard library is not read")
 	}
 	if _, rej := r.Read("example.com/other", "F"); rej == nil {

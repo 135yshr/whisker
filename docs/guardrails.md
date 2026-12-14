@@ -114,7 +114,8 @@ guardrail on the Go too: a change to the Go that makes a function unreadable,
 by adding a loop inside a loop for example, makes the Whisker that calls it from a pure `fn`
 fail to compile, and the error shows the Go file, the line and the reason. Go
 functions outside the module (a package under a `go.mod` of its own included),
-and the standard library, can only be called from an `effect fn`. `whisker
+and the standard library but for `strings`, `unicode` and `unicode/utf8`, which
+verify has models of, can only be called from an `effect fn`. `whisker
 transpile` reads the module the same way, so it agrees with `run` and `check`.
 
 So guardrails can be added to existing Go without touching it: write a `.wsk`

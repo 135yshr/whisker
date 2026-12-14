@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -468,6 +469,25 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	return outcomes, nil
 }
 
+// byteAtOf is byteAtDef with the bytes of each string of the input written
+// out: the same function, but one that a loop over an input's bytes reads as
+// bit vectors, where the solver would otherwise work out the characters of a
+// string at an index it picks, which is slow.
+func byteAtOf(inputs map[string]bool) string {
+	if len(inputs) == 0 {
+		return byteAtDef
+	}
+	body := "((_ int2bv 8) (str.to_code (str.at s (bv2nat i))))"
+	for _, v := range slices.Backward(slices.Sorted(maps.Keys(inputs))) {
+		table := body
+		for k := len(v) - 1; k >= 0; k-- {
+			table = fmt.Sprintf("(ite (= i (_ bv%d 64)) (_ bv%d 8) %s)", k, v[k], table)
+		}
+		body = fmt.Sprintf("(ite (= s %s) %s %s)", stringLit(v), table, body)
+	}
+	return "(define-fun byte_at ((s String) (i (_ BitVec 64))) (_ BitVec 8) " + body + ")"
+}
+
 // byteAtDecl declares byte_at, which a proof knows only some bytes of (see
 // tieBytes); byteAtDef defines it as what a string has at the index, for an
 // input known.
@@ -482,8 +502,15 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoo
 	var b strings.Builder
 	longest, upto := 0, 0
 	var asserted []string
+	var inputs map[string]bool
 	for i, p := range m.params {
 		v := smtGoValue(c[i], m.f.Params[i].Type, p.sort)
+		if str, ok := c[i].(*rt.String); ok && m.f.Params[i].Type.Kind == goreader.String {
+			if inputs == nil {
+				inputs = map[string]bool{}
+			}
+			inputs[str.Val] = true
+		}
 		decl := fmt.Sprintf("(declare-const %s %s)", p.term, p.sort.smt())
 		if strings.Contains(head, decl+"\n") {
 			head = strings.Replace(head, decl+"\n", fmt.Sprintf("(define-fun %s () %s %s)\n", p.term, p.sort.smt(), v), 1)
@@ -493,6 +520,7 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoo
 		longest = max(longest, longestString(c[i]))
 		upto = max(upto, smallInt(c[i]))
 	}
+	head = strings.Replace(head, byteAtDef+"\n", byteAtOf(inputs)+"\n", 1)
 	b.WriteString(head)
 	for _, a := range asserted {
 		b.WriteString(a)

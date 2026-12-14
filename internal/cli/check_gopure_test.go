@@ -141,12 +141,12 @@ func TestCheckPassesAnEffectFnCallingAnyGoFunction(t *testing.T) {
 func TestCheckRefusesAPureFnCallingTheStandardLibrary(t *testing.T) {
 	needZ3(t)
 	offlineGo(t)
-	path := pureGoApp(t, "import go \"strings\"\n\nfn up(s String) String\n  ensures len(result) >= 0\n{\n  strings.toUpper(s)\n}\n")
+	path := pureGoApp(t, "import go \"strconv\"\n\nfn up(n Int) String\n  ensures len(result) >= 0\n{\n  strconv.itoa(n)\n}\n")
 	out, errs, code := checkIn(t, path)
 	if code != 1 || strings.Contains(out, "All checks passed") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
-	if !strings.Contains(errs, "function up is pure, so it cannot call strings.toUpper, which has side effects; declare it as effect fn") {
+	if !strings.Contains(errs, "function up is pure, so it cannot call strconv.itoa, which has side effects; declare it as effect fn") {
 		t.Errorf("stderr:\n%s", errs)
 	}
 }
