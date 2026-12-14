@@ -580,7 +580,7 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoo
 	for _, ch := range checks {
 		fmt.Fprintf(&b, "(check-sat-assuming (%s))\n", ch.assuming)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), DefaultTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), evalTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, z3, "-in")
 	cmd.Stdin = strings.NewReader(b.String())
