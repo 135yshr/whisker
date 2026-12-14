@@ -67,7 +67,7 @@ func whiskerType(v rt.Value) string {
 var (
 	resultSort = regexp.MustCompile(`\(define-fun result \(\) (\S+)`)
 	paramDecl  = regexp.MustCompile(`(?m)^\(declare-const (a\d) (.+)\)$`)
-	negation   = regexp.MustCompile(`(?m)^\(assert \(not \(= result result\)\)\)$`)
+	negation   = regexp.MustCompile(`(?m)^\(assert \(not \(= result result\){3}$`)
 )
 
 // stringBuiltinCase is a call of a string builtin on args, and run, the
@@ -169,12 +169,14 @@ func TestTheStringBuiltinsAreTheRuntimes(t *testing.T) {
 			script = paramDecl.ReplaceAllStringFunc(script, func(d string) string {
 				p := paramDecl.FindStringSubmatch(d)
 				var k int
-				fmt.Sscanf(p[1], "a%d", &k)
+				if _, err := fmt.Sscanf(p[1], "a%d", &k); err != nil {
+					t.Fatalf("parameter %s: %v", p[1], err)
+				}
 				return fmt.Sprintf("(define-fun %s () %s %s)", p[1], p[2], smtValue(t, c.args[k], p[2]))
 			})
 			differs := negation.ReplaceAllString(script, fmt.Sprintf("(assert (not (= result %s)))", smtValue(t, want, m[1])))
 			if got := runZ3(t, z3, differs); got != "unsat" {
-				t.Errorf("the solver answered %s to a result other than %s", got, fmt.Sprint(want))
+				t.Errorf("the solver answered %s to a result other than %s", got, want.String())
 			}
 			if got := runZ3(t, z3, negation.ReplaceAllString(script, "")); got != "sat" {
 				t.Errorf("the solver answered %s to the script with the arguments", got)
