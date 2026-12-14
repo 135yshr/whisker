@@ -27,6 +27,18 @@ var newGoRun = func(b verify.GoBuild, funcs []*goreader.Func) (verify.GoRun, err
 	return run, nil
 }
 
+// toolchainUnicode answers the unicode.Version of the Go toolchain that
+// builds the program, which is not always the one on PATH (see
+// compiler.GoRoot).
+// A test stands in another version.
+var toolchainUnicode = func() (string, error) {
+	root, err := compiler.New(nil).GoRoot()
+	if err != nil {
+		return "", err
+	}
+	return verify.GoRootUnicode(root)
+}
+
 // runCall runs the function fn of the program in path on args (see
 // verify.Report.Raw for raw and verify.Report.Runes for runes), built as
 // `whisker run` builds it (see compiler.RunCall). A test stands in a run.
@@ -76,6 +88,12 @@ type goComparer struct {
 	run      verify.GoRun
 	builtFor []*goreader.Func
 	compared map[*goreader.Func]*verify.GoMismatch
+
+	// toolchain is the unicode.Version of the Go toolchain, read once (see
+	// unicodeOf).
+	toolchainRead bool
+	toolchain     string
+	toolchainErr  error
 }
 
 // buildDir is what the compiler's Go packages say of where they were read.
@@ -116,6 +134,29 @@ func (c *goComparer) apply(o *outcome, funcs []*goreader.Func) error {
 			Detail: fmt.Sprintf("its proof rests on the model of %s, which differs from Go", strings.Join(differ, ", "))}
 	}
 	return nil
+}
+
+// unicodeOf takes the proof back when it rests on the tables of the unicode
+// package (see verify.VC.Unicode) and the Go toolchain's are of another
+// version: what was proved holds of a Go that classifies and maps runes as the
+// tables do, and Go's tables change with each version of Unicode. The
+// toolchain's version is read once.
+func (c *goComparer) unicodeOf(o *outcome, version string) {
+	if version == "" || o.rep.Status != verify.Proved {
+		return
+	}
+	if !c.toolchainRead {
+		c.toolchainRead = true
+		c.toolchain, c.toolchainErr = toolchainUnicode()
+	}
+	switch {
+	case c.toolchainErr != nil:
+		o.rep = verify.Report{Func: o.rep.Func, Status: verify.Unknown,
+			Detail: fmt.Sprintf("its proof rests on the tables of Unicode %s, and the Go toolchain's version of Unicode could not be read: %s", version, firstLine(c.toolchainErr.Error()))}
+	case c.toolchain != version:
+		o.rep = verify.Report{Func: o.rep.Func, Status: verify.Unknown,
+			Detail: fmt.Sprintf("its proof rests on the tables of Unicode %s, and the Go toolchain's are of Unicode %s, so what was proved may not hold of the program Go builds", version, c.toolchain)}
+	}
 }
 
 // compare compares f, one of funcs, building the program for them first

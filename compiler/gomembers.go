@@ -10,6 +10,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/gopkg"
+	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/types"
 )
 
@@ -95,8 +96,14 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 	// and in the same environment as the names.
 	load := newTypesLoader(lister)
 	pkgs := newGoPackages(src, load)
-	if site != nil && site.userPath != "" {
+	switch {
+	case site != nil && site.userPath != "":
 		pkgs.(*goPackages).reader = newModuleReader(site.userPath, site.userDir, paths, c.goTargetOf(site.dir), lister, load)
+	case site != nil && slices.ContainsFunc(paths, goreader.IsStdPackage):
+		// No package of a module of the user's is imported, but one of
+		// the standard library whose functions verify models is: a reader
+		// of no module reads those.
+		pkgs.(*goPackages).reader = newModuleReader("", "", paths, c.goTargetOf(site.dir), lister, load)
 	}
 	return goEnv{src: src, pkgs: pkgs}, nil
 }

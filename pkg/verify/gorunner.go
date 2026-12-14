@@ -50,6 +50,12 @@ type GoRunner struct {
 // at once unless something is wrong.
 const GoRunTimeout = 30 * time.Second
 
+// evalTimeout is how long z3 is given to evaluate a model on one input. It
+// works out values, a search with one answer, which seldom takes a second
+// but can take many more on a machine that runs other solvers too; running
+// out of it is an error, never a proof, so it is as long as a run of Go.
+const evalTimeout = GoRunTimeout
+
 // goDiffDir names the directories of the comparison programs under the build
 // directory, and the last element of their import paths; goDiffVar is the
 // variable each package is given to hand its functions over by.

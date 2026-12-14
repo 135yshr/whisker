@@ -175,6 +175,11 @@ func (t *translator) goResult(e *ast.CallExpr, shown ast.Expr, f *goreader.Func,
 // readsGo notes that the proof reads f and what it calls.
 func (t *translator) readsGo(f *goreader.Func) {
 	for _, g := range append([]*goreader.Func{f}, f.Reached()...) {
+		if _, ok := goreader.Model(g); ok {
+			// A function of the standard library that is modeled is not
+			// read, and is compared with Go by the tests of its model.
+			continue
+		}
 		name := fmt.Sprintf("%s (%s)", g.Qualified, g.At)
 		if !contains(t.goReads, name) {
 			t.goReads = append(t.goReads, name)
@@ -204,6 +209,14 @@ func extend(term string, from sort, bits int) string {
 // not.
 func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Expr) (val, error) {
 	gs := t.goSort(p.Type)
+	if v.sort.isRune {
+		// A Rune is a code point, and a rune of Go's is any int32: it is
+		// handed over as it is.
+		if gs.bits != 32 || !gs.signed {
+			return val{}, unsup("parameter %s of %s is a %s, and the argument %s is a Rune", p.Name, f.Qualified, p.Type, ast.ExprString(arg))
+		}
+		return val{term: v.term, sort: gs}, nil
+	}
 	if gs.isBool || v.sort.isBool || gs.isStr || v.sort.isStr || gs.data != nil || v.sort.data != nil || gs.isList() || v.sort.isList() {
 		// A list is handed over element by element; one of elements the
 		// bridge would have to narrow is not modeled, and is refused.
@@ -241,6 +254,12 @@ func fromGo(r val, ws sort, written string) (val, error) {
 	if hasList(r.sort) {
 		// A nil slice crosses to Whisker as (), not as an empty list.
 		return val{}, unsup("the result of %s holds a Go slice, which is not supported: a nil slice comes back as (), not as an empty list", written)
+	}
+	if ws.isRune {
+		if r.sort.bits != 32 || !r.sort.signed {
+			return val{}, unsup("the result of %s is not a rune, and is read as a Rune", written)
+		}
+		return val{term: r.term, sort: ws}, nil
 	}
 	if r.sort.isBool || ws.isBool || r.sort.isStr || ws.isStr || r.sort.data != nil || ws.data != nil {
 		if !r.sort.equal(ws) {
@@ -539,9 +558,15 @@ func (t *translator) mergeEnv(fr *goFrame, c string, a, b map[string]val) map[st
 // traceReturn notes, in the function being proved, a return met on the path:
 // a counterexample says which ones it went through.
 func (t *translator) traceReturn(f *goreader.Func, at goreader.Pos) {
-	if t.inContract || t.lamDepth > 0 || len(t.goLoopVars) > 0 {
+	if t.inContract || t.lamDepth > 0 || len(t.goLoopVars) > 0 || len(t.boundRunes) > 0 {
 		// A return in a loop is said of the loop (see goFor): here it is
-		// one at an index of its own.
+		// one at an index of its own. One in a function given to strings
+		// is at a rune of the string, which is not asked.
+		return
+	}
+	if at.File == "" {
+		// A model of the standard library called from Whisker has no line
+		// of Go to point at.
 		return
 	}
 	sym := t.define("go_ret", val{term: t.pc, sort: boolSort}).term
@@ -580,6 +605,9 @@ func (t *translator) goValues(fr *goFrame, es []goreader.Expr, env map[string]va
 	if len(es) == 1 {
 		if c, ok := es[0].(*goreader.Call); ok && len(c.Results) > 1 {
 			return t.goCallExpr(fr, c, env)
+		}
+		if c, ok := es[0].(*goreader.Std); ok && len(c.T) > 1 {
+			return t.goStd(fr, c, env)
 		}
 	}
 	out := make([]val, len(es))
@@ -681,6 +709,12 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		return t.utf8Encode(x), nil
 	case *goreader.Call:
 		rs, err := t.goCallExpr(fr, e, env)
+		if err != nil {
+			return val{}, err
+		}
+		return rs[0], nil
+	case *goreader.Std:
+		rs, err := t.goStd(fr, e, env)
 		if err != nil {
 			return val{}, err
 		}
@@ -1030,6 +1064,10 @@ func (t *translator) goBinary(fr *goFrame, e *goreader.Binary, env map[string]va
 		// Go orders strings byte by byte, as the solver orders its strings
 		// of 8-bit characters.
 		switch e.Op {
+		case "+":
+			// Joined, byte after byte. No string is long enough for the
+			// two to be longer than Go allows (see lengthOf).
+			return val{term: fmt.Sprintf("(str.++ %s %s)", x.term, y.term), sort: stringSort}, nil
 		case "<":
 			return val{term: fmt.Sprintf("(str.< %s %s)", x.term, y.term), sort: boolSort}, nil
 		case "<=":

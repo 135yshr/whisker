@@ -35,8 +35,8 @@ fn caller(n Int) Int
 // skipped its caller is skipped as well, not left unknown.
 func TestACallerOfASkippedCalleeWithNoEnsuresIsSkipped(t *testing.T) {
 	needZ3(t)
-	// `starts` is skipped: verify does not look through indexOf.
-	out, code := verifyFile(t, dialect.Whisker, `fn starts(s String, p String) Bool { indexOf(s, p) == 0 }
+	// `starts` is skipped: verify does not look through toString.
+	out, code := verifyFile(t, dialect.Whisker, `fn starts(s String, p String) Bool { toString(len(s)) == p }
 fn force(w String) Bool { starts(w, "--force") || (starts(w, "+") && len(w) > 1) }
 `, "-strict")
 	if !strings.Contains(out, "skipped: starts") || !strings.Contains(out, "skipped: force (it calls starts, which is skipped)") || code != 0 {
@@ -48,7 +48,7 @@ fn force(w String) Bool { starts(w, "--force") || (starts(w, "+") && len(w) > 1)
 // whichever it calls first.
 func TestACallerOfASkippedAndAFailingCalleeIsUnknown(t *testing.T) {
 	needZ3(t)
-	out, code := verifyFile(t, dialect.Whisker, `fn starts(s String, p String) Bool { indexOf(s, p) == 0 }
+	out, code := verifyFile(t, dialect.Whisker, `fn starts(s String, p String) Bool { toString(len(s)) == p }
 fn tenth(x Int) Int { 10 / x }
 fn f(w String, x Int) Bool { starts(w, "a") && tenth(x) > 0 }
 `, "-strict")

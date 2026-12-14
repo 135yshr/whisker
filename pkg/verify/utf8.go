@@ -2,11 +2,8 @@ package verify
 
 import (
 	"fmt"
-	"slices"
-	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
-	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // UTF-8 is taken apart and put together by functions of the solver's, defined
@@ -71,65 +68,6 @@ func (t *translator) utf8Fun(l sort, decode bool) string {
 	return name
 }
 
-// runeRoot is a string str whose runes are term, a list of the sort list.
-type runeRoot struct {
-	str, term, fun string
-	list           sort
-}
-
-// opaqueDecoding is the head of a model with the decoding of UTF-8 declared
-// and not defined, when every string decoded is a parameter, x one of params,
-// whose runes groundRunes states as Go decodes them: the solver unfolds its
-// own decoding slowly, and over several inputs not at all (z3 5.5 gives up on
-// its strings). That the decoding is Go's is checked on its own (see
-// TestTheSolversUTF8IsGos); the comparison with Go checks the rest.
-func opaqueDecoding(head string, roots []runeRoot, params []string) string {
-	if len(roots) == 0 {
-		return head
-	}
-	for _, r := range roots {
-		if !slices.Contains(params, r.str) {
-			return head
-		}
-	}
-	lines := strings.SplitAfter(head, "\n")
-	for i, l := range lines {
-		for _, r := range roots {
-			if strings.HasPrefix(l, "(define-fun-rec "+r.fun+" ") {
-				lines[i] = fmt.Sprintf("(declare-fun %s (String (_ BitVec 64)) %s)\n", r.fun, r.list.smt())
-			}
-		}
-	}
-	return strings.Join(lines, "")
-}
-
-// groundRunes states the runes of each root that is x, a parameter of a
-// comparison with Go whose value is v, as Go decodes them: the solver would
-// otherwise decode them itself, which it does slowly once it is asked several
-// inputs. Where the decoding is still defined, one of the solver's that is not
-// Go's makes the input unsatisfiable, which is reported, never taken to agree;
-// where it is opaque (see opaqueDecoding), that it is Go's rests on
-// TestTheSolversUTF8IsGos.
-func groundRunes(roots []runeRoot, x string, v rt.Value) string {
-	str, ok := v.(*rt.String)
-	if !ok {
-		return ""
-	}
-	var b strings.Builder
-	for _, r := range roots {
-		if r.str != x {
-			continue
-		}
-		rs := []rune(str.Val)
-		term := nilOf(r.list)
-		for i := len(rs) - 1; i >= 0; i-- {
-			term = fmt.Sprintf("(cons_%s %s %s)", r.list.smt(), bvLit(int64(rs[i]), *r.list.elem), term)
-		}
-		fmt.Fprintf(&b, "(assert (= %s %s))\n", r.term, term)
-	}
-	return b.String()
-}
-
 // utf8Decode is the runes of the string x, a list of elem.
 func (t *translator) utf8Decode(x val, elem sort) val {
 	l := sort{elem: &elem}
@@ -145,7 +83,6 @@ func (t *translator) utf8Decode(x val, elem sort) val {
 	name := t.utf8Fun(l, true)
 	t.tieBytes(x.term)
 	term := fmt.Sprintf("(%s %s %s)", name, x.term, bvLit(0, sort{bits: 64}))
-	t.runeRoots = append(t.runeRoots, runeRoot{str: x.term, term: term, fun: name, list: l})
 	// The bytes are tied to the string where the function is translated, as
 	// toBytes's are: in a function given to map, filter or fold, that is not
 	// each element it is applied to, so a model there is not checked

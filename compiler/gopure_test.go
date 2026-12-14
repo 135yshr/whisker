@@ -86,29 +86,41 @@ func TestEffectFnCallsAnyGoFunction(t *testing.T) {
 	}
 }
 
-// The standard library is never read: a pure fn still cannot call it, with the
-// message it always had.
+// A package of the standard library that verify has no model of is never
+// read: a pure fn still cannot call it, with the message it always had.
 func TestPureFnCallingTheStandardLibraryStillFails(t *testing.T) {
 	offlineGo(t)
-	app := pureApp(t, pureImports+"import go \"strings\"\n\nfn up(s String) String { strings.toUpper(s) }\nprint(up(\"a\"))\n")
+	app := pureApp(t, pureImports+"import go \"strconv\"\n\nfn up(n Int) String { strconv.itoa(n) }\nprint(up(1))\n")
 	_, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
 	if err == nil {
 		t.Fatal("should not compile")
 	}
-	want := "function up is pure, so it cannot call strings.toUpper, which has side effects; declare it as effect fn to let it have side effects"
+	want := "function up is pure, so it cannot call strconv.itoa, which has side effects; declare it as effect fn to let it have side effects"
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("missing %q in:\n%v", want, err)
 	}
 }
 
-// With no go.mod of the user's around, every Go function has effects, as it
-// did.
+// With no go.mod of the user's around, every Go function that is not modeled
+// has effects, as it did.
 func TestPureFnCallingGoOutsideAModuleStillFails(t *testing.T) {
 	offlineGo(t)
 	dir := t.TempDir()
-	writeModTree(t, dir, map[string]string{"main.wsk": "import go \"strings\"\n\nfn up(s String) String { strings.toUpper(s) }\nprint(up(\"a\"))\n"})
+	writeModTree(t, dir, map[string]string{"main.wsk": "import go \"strconv\"\n\nfn up(n Int) String { strconv.itoa(n) }\nprint(up(1))\n"})
 	_, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
-	if err == nil || !strings.Contains(err.Error(), "function up is pure, so it cannot call strings.toUpper") {
+	if err == nil || !strings.Contains(err.Error(), "function up is pure, so it cannot call strconv.itoa") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// strings, unicode and unicode/utf8 are modeled for verify, so a pure fn calls
+// them, with no module of the user's around as well.
+func TestPureFnCallsAModeledPackageOfTheStandardLibrary(t *testing.T) {
+	offlineGo(t)
+	dir := t.TempDir()
+	writeModTree(t, dir, map[string]string{"main.wsk": "import go \"strings\"\n\nfn up(s String) String { strings.toUpper(s) }\nprint(up(\"a\"))\n"})
+	out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+	if err != nil || out != "A\n" {
+		t.Fatalf("got %q, %v", out, err)
 	}
 }

@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -37,12 +39,30 @@ func readsBytes(script string) bool {
 func withoutStrAt(script string) string {
 	var kept []string
 	for line := range strings.SplitSeq(script, "\n") {
-		if strings.HasPrefix(line, "(assert ") && strings.Contains(line, "(str.at ") {
+		if strings.HasPrefix(line, "(assert ") && namesStrAt(line) {
 			continue
 		}
 		kept = append(kept, line)
 	}
 	return strings.Join(kept, "\n")
+}
+
+// namesStrAt says whether a line of a script names str.at outside its string
+// literals: a literal of the program may hold the same characters.
+func namesStrAt(line string) bool {
+	var b strings.Builder
+	in := false
+	for _, r := range line {
+		if r == '"' {
+			// A quote in a literal is two, which leave it and enter it again.
+			in = !in
+			continue
+		}
+		if !in {
+			b.WriteRune(r)
+		}
+	}
+	return strings.Contains(b.String(), "(str.at ")
 }
 
 // byteParams are the string parameters the script reads bytes of.
@@ -245,7 +265,169 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 	if failed != nil {
 		return "", nil, false, failed
 	}
+	// A sat of the whole script with no model of strings that are their
+	// bytes names no input either, so the short strings are tried then too.
+	if cv, cm, ca, cerr := v.tryCandidates(z3, o, timeout); cv == "sat" || cerr != nil && whole != "sat" {
+		return cv, cm, ca, cerr
+	}
 	return whole, nil, false, nil
+}
+
+// The solver seldom builds a string that breaks an obligation through the
+// recursive models of strings (see strlemmas.go), and answers unknown where
+// a short string does break it. So, when an obligation of string parameters
+// is not decided, it is put again with the parameters fixed to each of a few
+// short strings in turn, the ones its script names among them, and byte_at
+// defined as the byte each character is: a definition of a function the
+// script leaves undeclared narrows its models, so an input that breaks the
+// obligation with it breaks it without it too, and the solver works out the
+// rest of a script whose inputs are known at once.
+
+// maxCandidates is how many inputs are tried, candidateTime the longest each
+// is given, and candidateWorkers how many are put at once.
+const (
+	maxCandidates    = 20
+	candidateTime    = 10 * time.Second
+	candidateWorkers = 3
+)
+
+// byteAtDefined is byte_at as the byte each character of a string is.
+const byteAtDefined = "(define-fun byte_at ((s String) (i (_ BitVec 64))) (_ BitVec 8) ((_ int2bv 8) (str.to_code (str.at s (bv2nat i)))))"
+
+// candidateStrings are the inputs tried: a few short strings; the short
+// strings the script names, alone and between two letters; and, for each
+// small number its assertions and values state, a string of that many letters
+// and one of one more, as a bound on a length is where a contract breaks.
+func candidateStrings(head, goal string) []string {
+	out := []string{"", "a", " ", "a ", " a", "A", "a b"}
+	for _, lit := range stringLiterals(head + goal) {
+		if lit == "" || len(lit) > 8 || strings.Contains(lit, `\`) {
+			continue
+		}
+		out = append(out, lit, "a"+lit+"b", "A"+lit+"B")
+	}
+	var lengths []int
+	for line := range strings.SplitSeq(head+"\n"+goal, "\n") {
+		if !strings.HasPrefix(line, "(assert ") && !valueDef.MatchString(line) && line != goal {
+			continue
+		}
+		for _, m := range smallNumbers.FindAllStringSubmatch(strings.ReplaceAll(line, "(_ BitVec 64)", ""), -1) {
+			n, err := strconv.Atoi(m[1] + m[2])
+			if err == nil && n >= 2 && n <= maxRebuilt/2 && !slices.Contains(lengths, n) {
+				lengths = append(lengths, n)
+			}
+		}
+	}
+	slices.Sort(lengths)
+	for _, n := range lengths {
+		out = append(out, strings.Repeat("a", n), strings.Repeat("a", n+1))
+	}
+	var kept []string
+	for _, c := range out {
+		if !slices.Contains(kept, c) {
+			kept = append(kept, c)
+		}
+	}
+	return kept[:min(len(kept), maxCandidates)]
+}
+
+// stringLiterals are the string literals of script, as SMT-LIB writes them
+// (a quote inside one is two), each with its quotes taken off.
+func stringLiterals(script string) []string {
+	var out []string
+	for i := 0; i < len(script); i++ {
+		if script[i] != '"' {
+			continue
+		}
+		var b strings.Builder
+		j := i + 1
+		for ; j < len(script); j++ {
+			if script[j] == '"' {
+				if j+1 < len(script) && script[j+1] == '"' {
+					b.WriteByte('"')
+					j++
+					continue
+				}
+				break
+			}
+			b.WriteByte(script[j])
+		}
+		out = append(out, b.String())
+		i = j
+	}
+	return out
+}
+
+var (
+	valueDef     = regexp.MustCompile(`^\(define-fun \S+ \(\) `)
+	smallNumbers = regexp.MustCompile(`\(_ bv(\d+) 64\)|[ (](\d+)\)`)
+)
+
+// tryCandidates puts o again for each candidate input, every parameter fixed
+// to it, and answers the first that breaks it: "sat" and its model, or
+// "unknown" when none does or the parameters are not all strings.
+func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
+	if len(v.Params) == 0 {
+		return "unknown", nil, false, nil
+	}
+	for _, p := range v.Params {
+		if p.Sort != "String" || p.Path != nil {
+			return "unknown", nil, false, nil
+		}
+	}
+	head := strings.Replace(o.head, byteAtDecl, byteAtDefined, 1)
+	if head == o.head {
+		return "unknown", nil, false, nil
+	}
+	// The inputs share one timeout, so an obligation left unknown costs at
+	// most twice what it did, and are put a few at a time. Of those that
+	// break it, the first in order is the counterexample, the same on each
+	// run.
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	type answer struct {
+		verdict string
+		model   map[string]sexp
+		agree   bool
+		err     error
+	}
+	inputs := candidateStrings(o.head, o.goal)
+	for start := 0; start < len(inputs); start += candidateWorkers {
+		left := time.Until(deadlineOf(ctx))
+		if left <= 0 {
+			break
+		}
+		batch := inputs[start:min(start+candidateWorkers, len(inputs))]
+		answers := make([]answer, len(batch))
+		var wg sync.WaitGroup
+		for i, c := range batch {
+			candidate := map[string]sexp{}
+			for _, p := range v.Params {
+				candidate[p.Sym] = sexp{atom: stringLit(c)}
+			}
+			// Only a model counts here, which the run with the lemmas does
+			// not give (see askIn): the script is put once, without them.
+			script := stripMarked(head+fixParams(v.Params, candidate)+finish("", o.goal), lemmaMark, opaqueMark, instanceMark)
+			wg.Go(func() {
+				cv, cm, ca, cerr := solveIn(ctx, z3, script, withTraces(v.Params, o.traces), v.bytesArgs, min(left, candidateTime))
+				answers[i] = answer{cv, cm, ca, cerr}
+			})
+		}
+		wg.Wait()
+		// An input that breaks the obligation is the answer though the
+		// solver failed on another of the batch.
+		for _, a := range answers {
+			if a.verdict == "sat" {
+				return a.verdict, a.model, a.agree, nil
+			}
+		}
+		for _, a := range answers {
+			if a.err != nil {
+				return "", nil, false, a.err
+			}
+		}
+	}
+	return "unknown", nil, false, nil
 }
 
 // grounded puts the obligation again with every parameter fixed to candidate
@@ -261,4 +443,10 @@ func (v *Verification) grounded(ctx context.Context, z3 string, o Obligation, ca
 	}
 	fixed := fixParams(v.Params, candidate) + groundStrings(v.Params, candidate, o.Script, v.byteRoots)
 	return solveIn(ctx, z3, o.head+fixed+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, left)
+}
+
+// deadlineOf is the deadline of ctx, which has one.
+func deadlineOf(ctx context.Context) time.Time {
+	d, _ := ctx.Deadline()
+	return d
 }

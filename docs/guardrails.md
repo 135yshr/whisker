@@ -114,7 +114,8 @@ guardrail on the Go too: a change to the Go that makes a function unreadable,
 by adding a loop inside a loop for example, makes the Whisker that calls it from a pure `fn`
 fail to compile, and the error shows the Go file, the line and the reason. Go
 functions outside the module (a package under a `go.mod` of its own included),
-and the standard library, can only be called from an `effect fn`. `whisker
+and the standard library but for `strings`, `unicode` and `unicode/utf8`, which
+verify has models of, can only be called from an `effect fn`. `whisker
 transpile` reads the module the same way, so it agrees with `run` and `check`.
 
 So guardrails can be added to existing Go without touching it: write a `.wsk`
@@ -324,8 +325,45 @@ person rather than merged.
   A string is a sequence of bytes there, as it is in the program, so `len` of a
   string (its bytes) and `toBytes(s)` (the list of the bytes of `s`; the first
   four are known one by one) are translated too, and a proof holds for
-  every string, valid UTF-8 or not. The other string builtins are not. Turn a
-  parsed value into a number where the facts are read.
+  every string, valid UTF-8 or not. So are `toRunes`, `upper`, `lower`,
+  `trim`, `replace`, `pad`, `contains`, `indexOf`, `split`, `join` and `slice`,
+  as the runtime runs them; `parseInt`, `parseFloat` and `toString` are not.
+  Turn a parsed value into a number where the facts are read.
+- **Count characters as Whisker does, bytes as Go does.** Go's
+  `strings.Index(s, sub)` is the offset of the match in bytes; Whisker's
+  `indexOf(s, sub)` is the number of characters (runes) before it, so that it
+  can be handed to `slice`. On ASCII the two agree, and they part on the first
+  character of more than one byte: `strings.Index("é!", "!")` is 2,
+  `indexOf("é!", "!")` is 1. A rule that compares a position Go found with one
+  Whisker found has to say which it counts, `len(toRunes(…))` of what comes
+  before for characters, `len(…)` for bytes. `verify` models Go's `strings`,
+  `unicode` and `unicode/utf8` itself, byte for byte (see the
+  [spec](spec.md#strings-unicode-and-unicodeutf8)), so a theorem that mixes the
+  two is proved or refuted as the programs run.
+
+### What a proof about strings rests on
+
+A proof that reads Go's `strings`, `unicode` or `unicode/utf8`, or uses a
+builtin of strings, rests on more than the Go you wrote:
+
+- **The models.** `verify` does not read these packages; it has a model of each
+  function, compared with Go's function on strings with invalid UTF-8, empty
+  strings and separators, overlapping matches and letters whose case changes
+  their length, and, for `unicode`, on every rune.
+- **The lemmas.** What the solver would find only by induction it is told:
+  trimming twice is trimming once, mapping case twice is mapping it once,
+  trimming spaces and mapping case can be done in either order, a string is
+  trimmed when neither end is a space, and joining what `split` gave gives the
+  string back. Each is checked of Go's functions, on many strings and on every
+  rune where it rests on one.
+- **The version of Unicode.** A proof that classifies or maps runes holds of a
+  Go whose `unicode.Version` is the one the models were made from; with another
+  Go toolchain, the proof is `unknown` and says both versions.
+
+Something these packages do that is not modeled (`strings.NewReplacer`,
+`strings.Lines`, `unicode.SpecialCase`, a `strings.Builder`) cannot be read,
+so the function that calls it is not pure, and `whisker check` refuses the
+theorem.
 
 ### What the proof does not cover
 

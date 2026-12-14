@@ -82,9 +82,13 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 		return t.rangeSlice(s, &Runes{X: x, T: rs, At: t.pos(s.Pos())})
 	}
 	if _, ok := xt.Underlying().(*types.Slice); ok {
+		if elemHoldsString(xt) {
+			t.reject(s.Pos(), stringsInLoop)
+		}
 		return t.rangeSlice(s, t.expr(s.X))
 	}
 	if b, ok := xt.Underlying().(*types.Basic); !ok || b.Info()&types.IsInteger == 0 {
+		t.refusedStd(s.X)
 		t.reject(s.Pos(), "a range over anything but an integer or a slice is not read: %s", searchLoop)
 	}
 	if s.Value != nil || (s.Key != nil && s.Tok != token.DEFINE) {

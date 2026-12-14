@@ -459,3 +459,21 @@ func wantLimit(t *testing.T, rep verify.Report, violates string) {
 		t.Errorf("got %s (%s), breaks %q", rep.Status, rep.Detail, rep.Violates)
 	}
 }
+
+// The models of strings are of a 64-bit int: on a 32-bit target a call that
+// gives or takes an int is not translated.
+func TestAStdModelOfIntIsNotTranslatedOnA32BitTarget(t *testing.T) {
+	files := map[string]string{"lib/lib.go": "package lib\n\nimport \"strings\"\n\nfunc Find(s string) int { return strings.Index(s, \"b\") }\n"}
+	_, err := goTranslate(t, files, "386", "fn find(s String) Int\n  requires s == \"ab\"\n  ensures result == 1\n{\n  lib.find(s)\n}\n", "find")
+	if err == nil || !strings.Contains(err.Error(), "strings.Index is modeled for an int of 64 bits, and this target's int is of 32") {
+		t.Fatalf("got %v", err)
+	}
+	// An int given to one is refused too.
+	files = map[string]string{"lib/lib.go": "package lib\n\nimport \"strings\"\n\nfunc Twice(s string, n int) string { return strings.Repeat(s, n) }\n"}
+	_, err = goTranslate(t, files, "386", "fn twice(s String, n Int) String\n  requires n == 2\n  ensures result == s + s\n{\n  lib.twice(s, n)\n}\n", "twice")
+	if err == nil || !strings.Contains(err.Error(), "strings.Repeat is modeled for an int of 64 bits, and this target's int is of 32") {
+		t.Fatalf("got %v", err)
+	}
+	files = map[string]string{"lib/lib.go": "package lib\n\nimport \"strings\"\n\nfunc Has(s string) bool { return strings.Contains(s, \"b\") }\n"}
+	wantProved(t, goRunFiles(t, files, "386", "fn has(s String) Bool\n  requires s == \"ab\"\n  ensures result\n{\n  lib.has(s)\n}\n", "has"))
+}

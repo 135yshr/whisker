@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
+	"sync"
 	"unicode"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -265,8 +267,6 @@ type goModelOf struct {
 	// roots are the strings it reads a byte of (see tieBytes), whose bytes
 	// an input states as well where they are not a parameter.
 	roots []string
-	// runes are the strings whose runes it decodes (see groundRunes).
-	runes []runeRoot
 	// loops are the loops of the model (see goFor).
 	loops []goLoop
 	// deep is true on an input that calls a function that calls itself
@@ -389,7 +389,6 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	}
 	m.bytes = t.declared["byte_at"]
 	m.roots = t.byteRoots
-	m.runes = t.runeRoots
 	m.loops = t.goLoops
 	// The model is evaluated on inputs it is given, where the recursive
 	// functions unfold to values, and every list is as long as it is: the
@@ -399,17 +398,22 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	return m, nil
 }
 
-// eval evaluates the model at each input with z3, in one script.
+// eval evaluates the model at each input with z3, a script for each, run a
+// few at once.
 //
 // An input fixes every parameter, so each check is a matter of evaluating
-// terms. What a loop is, is said with quantifiers over its index (see goFor),
-// so each input also has them instantiated at every index up to the longest
-// string it holds, which they then need not be to be evaluated; and an
-// obligation in a loop is broken when it is at some index, which is asked on
-// its own. The str.at ties of the first bytes of a string say nothing that the
-// bytes of an input, stated one by one, do not; a string made from an input,
-// a slice of one or a field of a struct, has every byte tied to its
-// character instead, which with the input fixed the solver works out.
+// terms: a parameter is defined as its value, not asserted equal to it, and
+// byte_at as the byte the string has there, so that what the model computes
+// of the input is worked out by the solver's simplifier, unfolding a recursive
+// function on values, not searched for. One script of every input, each in a
+// push and a pop, is far slower: the solver works incrementally there, and
+// unfolds a recursive function one level for each search, as many as a
+// string of the input is long for each element of it read.
+//
+// What a loop is, is said with quantifiers over its index (see goFor), so each
+// input also has them instantiated at every index up to the longest string it
+// holds, which they then need not be to be evaluated; and an obligation in a
+// loop is broken when it is at some index, which is asked on its own.
 func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	var asked []string
 	var inLoop []goFail
@@ -429,100 +433,154 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	if len(asked) == 0 {
 		asked = []string{"true"}
 	}
-	var b strings.Builder
 	head := m.head
 	if m.bytes {
+		// Every byte is the string's, which the ties of the first bytes to
+		// their characters then say again.
 		var kept []string
 		for line := range strings.SplitSeq(head, "\n") {
-			if !strings.Contains(line, "(str.at ") {
-				kept = append(kept, line)
+			if namesStrAt(line) {
+				continue
 			}
+			if line == byteAtDecl {
+				line = byteAtDef
+			}
+			kept = append(kept, line)
 		}
 		head = strings.Join(kept, "\n")
 	}
-	syms := make([]string, len(m.params))
-	for i, p := range m.params {
-		syms[i] = p.term
+	outcomes := make([]GoOutcome, len(cases))
+	errs := make([]error, len(cases))
+	sem := make(chan struct{}, max(runtime.NumCPU(), 2))
+	var wg sync.WaitGroup
+	for ci, c := range cases {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			outcomes[ci], errs[ci] = m.evalOne(z3, head, c, asked, inLoop)
+		})
 	}
-	head = opaqueDecoding(head, m.runes, syms)
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
+	return outcomes, nil
+}
+
+// byteAtOf is byteAtDef with the bytes of each string of the input written
+// out: the same function, but one that a loop over an input's bytes reads as
+// bit vectors, where the solver would otherwise work out the characters of a
+// string at an index it picks, which is slow.
+func byteAtOf(inputs map[string]bool) string {
+	if len(inputs) == 0 {
+		return byteAtDef
+	}
+	// One case for each byte of each string, and every other string and
+	// index left to the definition: as long as the input.
+	body := "((_ int2bv 8) (str.to_code (str.at s (bv2nat i))))"
+	for _, v := range slices.Backward(slices.Sorted(maps.Keys(inputs))) {
+		lit := stringLit(v)
+		for k := len(v) - 1; k >= 0; k-- {
+			body = fmt.Sprintf("(ite (and (= i (_ bv%d 64)) (= s %s)) (_ bv%d 8) %s)", k, lit, v[k], body)
+		}
+	}
+	return "(define-fun byte_at ((s String) (i (_ BitVec 64))) (_ BitVec 8) " + body + ")"
+}
+
+// byteAtDecl declares byte_at, which a proof knows only some bytes of (see
+// tieBytes); byteAtDef defines it as what a string has at the index, for an
+// input known.
+const (
+	byteAtDecl = "(declare-fun byte_at (String (_ BitVec 64)) (_ BitVec 8))"
+	byteAtDef  = "(define-fun byte_at ((s String) (i (_ BitVec 64))) (_ BitVec 8) ((_ int2bv 8) (str.to_code (str.at s (bv2nat i)))))"
+)
+
+// evalOne evaluates the model at the input c, which head, the model, is given
+// as definitions of its parameters.
+func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoop []goFail) (GoOutcome, error) {
+	var b strings.Builder
+	longest, upto := 0, 0
+	var asserted []string
+	var inputs map[string]bool
+	for i, p := range m.params {
+		v := smtGoValue(c[i], m.f.Params[i].Type, p.sort)
+		if str, ok := c[i].(*rt.String); ok && m.f.Params[i].Type.Kind == goreader.String {
+			if inputs == nil {
+				inputs = map[string]bool{}
+			}
+			inputs[str.Val] = true
+		}
+		decl := fmt.Sprintf("(declare-const %s %s)", p.term, p.sort.smt())
+		if strings.Contains(head, decl+"\n") {
+			head = strings.Replace(head, decl+"\n", fmt.Sprintf("(define-fun %s () %s %s)\n", p.term, p.sort.smt(), v), 1)
+		} else {
+			asserted = append(asserted, fmt.Sprintf("(assert (= %s %s))\n", p.term, v))
+		}
+		longest = max(longest, longestString(c[i]))
+		upto = max(upto, smallInt(c[i]))
+	}
+	if strings.Contains(head, byteAtDef+"\n") {
+		head = strings.Replace(head, byteAtDef+"\n", byteAtOf(inputs)+"\n", 1)
+	}
 	b.WriteString(head)
-	// What each input asks besides: in a fold, an obligation at each index
-	// up to the longest string or slice of the input, evaluated in the
-	// model, since everything it rests on is fixed there; and the
-	// obligations in a loop, asked of the solver, each under what it is
-	// asked under.
+	for _, a := range asserted {
+		b.WriteString(a)
+	}
+	for _, l := range m.loops {
+		for k := 0; k <= longest; k++ {
+			b.WriteString(l.instance(k))
+		}
+	}
+	// What the input asks besides: in a fold, an obligation at each index up
+	// to the longest string or slice of the input, evaluated in the model,
+	// since everything it rests on is fixed there; and the obligations in a
+	// loop, asked of the solver, each under what it is asked under.
 	type atIndex struct {
 		sym, term string
 	}
 	type check struct{ sym, assuming string }
-	ats := make([][]atIndex, len(cases))
-	checks := make([][]check, len(cases))
-	for ci, c := range cases {
-		b.WriteString("(push 1)\n")
-		longest, upto := 0, 0
-		for i, p := range m.params {
-			fmt.Fprintf(&b, "(assert (= %s %s))\n", p.term, smtGoValue(c[i], m.f.Params[i].Type, p.sort))
-			if m.bytes && m.f.Params[i].Type.Kind == goreader.String {
-				b.WriteString(groundBytes(p.term, c[i]))
-				b.WriteString(groundRunes(m.runes, p.term, c[i]))
-			}
-			longest = max(longest, longestString(c[i]))
-			upto = max(upto, smallInt(c[i]))
+	var ats []atIndex
+	var checks []check
+	terms := slices.Clone(asked)
+	for _, fl := range inLoop {
+		if fl.at == "" {
+			checks = append(checks, check{fl.sym, fl.sym})
+			continue
 		}
-		if m.bytes {
-			// A string made from an input, a slice of one or a field of a
-			// struct, is as long as the longest string of the input at most.
-			// One written in the Go may be longer: its bytes past that are
-			// left to the solver, and a model that gets them wrong is found
-			// to differ from Go, which withdraws a proof, never makes one.
-			b.WriteString(tieRoots(m.roots, syms, longest, false))
-		}
-		for _, l := range m.loops {
-			for k := 0; k <= longest; k++ {
-				b.WriteString(l.instance(k))
+		// A fold is worked out at an index given far more readily than at
+		// one the solver picks: each index up to the longest string or slice
+		// of the input, or up to a small integer of it, which may bound a
+		// loop, is evaluated, and the solver is asked of the rest. The
+		// indexes evaluated are 0 up to the last, which the solver is told as
+		// a range: a disjunction of every one, it would look for an index
+		// among them by unfolding the fold at each.
+		last := ""
+		for k := 0; k <= max(longest, upto); k++ {
+			if K, ok := fl.loop.index(k); ok {
+				term := fmt.Sprintf("(%s %s)", fl.at, K)
+				ats = append(ats, atIndex{fl.sym, term})
+				terms = append(terms, term)
+				last = K
 			}
 		}
-		terms := slices.Clone(asked)
-		for _, fl := range inLoop {
-			if fl.at == "" {
-				checks[ci] = append(checks[ci], check{fl.sym, fl.sym})
-				continue
+		outside := "true"
+		if last != "" {
+			le := "bvule"
+			if fl.loop.sort.signed {
+				le = "bvsle"
 			}
-			// A fold is worked out at an index given far more readily than
-			// at one the solver picks: each index up to the longest string or
-			// slice of the input, or up to a small integer of it, which may
-			// bound a loop, is evaluated, and the solver is asked of the rest.
-			// The indexes evaluated are 0 up to the last, which the solver is
-			// told as a range: a disjunction of every one, it would look for
-			// an index among them by unfolding the fold at each.
-			last := ""
-			for k := 0; k <= max(longest, upto); k++ {
-				if K, ok := fl.loop.index(k); ok {
-					term := fmt.Sprintf("(%s %s)", fl.at, K)
-					ats[ci] = append(ats[ci], atIndex{fl.sym, term})
-					terms = append(terms, term)
-					last = K
-				}
-			}
-			outside := "true"
-			if last != "" {
-				le := "bvule"
-				if fl.loop.sort.signed {
-					le = "bvsle"
-				}
-				zero, _ := fl.loop.index(0)
-				outside = not(fmt.Sprintf("(and (%s %s %s) (%s %s %s))", le, zero, fl.loop.at, le, fl.loop.at, last))
-			}
-			checks[ci] = append(checks[ci], check{fl.sym, fl.sym + " " + outside})
+			zero, _ := fl.loop.index(0)
+			outside = not(fmt.Sprintf("(and (%s %s %s) (%s %s %s))", le, zero, fl.loop.at, le, fl.loop.at, last))
 		}
-		fmt.Fprintf(&b, "(check-sat)\n(get-value (%s))\n", strings.Join(terms, " "))
-		for _, ch := range checks[ci] {
-			fmt.Fprintf(&b, "(check-sat-assuming (%s))\n", ch.assuming)
-		}
-		b.WriteString("(pop 1)\n")
+		checks = append(checks, check{fl.sym, fl.sym + " " + outside})
 	}
-	timeout := DefaultTimeout + time.Duration(len(cases))*200*time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	fmt.Fprintf(&b, "(check-sat)\n(get-value (%s))\n", strings.Join(terms, " "))
+	for _, ch := range checks {
+		fmt.Fprintf(&b, "(check-sat-assuming (%s))\n", ch.assuming)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), evalTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, z3, "-in")
 	cmd.Stdin = strings.NewReader(b.String())
@@ -530,60 +588,46 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	cmd.Stdout, cmd.Stderr = &out, &out
 	runErr := cmd.Run()
 	answers := readSexps(out.String())
-	outcomes := make([]GoOutcome, 0, len(cases))
-	for i, step := 0, 0; i+1 < len(answers) && len(outcomes) < len(cases); i += step {
-		ci := len(outcomes)
-		step = 2 + len(checks[ci])
-		if !answers[i].isAtom() || answers[i].atom != "sat" {
-			break
-		}
-		values := map[string]sexp{}
-		for _, pair := range answers[i+1].list {
-			if len(pair.list) == 2 && pair.list[0].isAtom() {
-				values[pair.list[0].atom] = pair.list[1]
-			}
-		}
-		broken := map[string]bool{}
-		decided := true
-		// The values at an index follow those asked by name, in order.
-		if got := answers[i+1].list; len(got) != len(asked)+len(ats[ci]) {
-			decided = false
-		} else {
-			for j, a := range ats[ci] {
-				switch v := got[len(asked)+j]; {
-				case len(v.list) == 2 && v.list[1].isAtom() && v.list[1].atom == "true":
-					broken[a.sym] = true
-				case len(v.list) == 2 && v.list[1].isAtom() && v.list[1].atom == "false":
-				default:
-					decided = false
-				}
-			}
-		}
-		for j, ch := range checks[ci] {
-			if i+2+j >= len(answers) {
-				decided = false
-				break
-			}
-			switch a := answers[i+2+j]; {
-			case a.isAtom() && a.atom == "sat":
-				broken[ch.sym] = true
-			case a.isAtom() && a.atom == "unsat":
-			default:
-				decided = false
-			}
-		}
-		if !decided {
-			break
-		}
-		outcomes = append(outcomes, m.outcome(values, broken))
-	}
-	if len(outcomes) != len(cases) {
+	fail := func() (GoOutcome, error) {
 		if runErr == nil {
-			runErr = fmt.Errorf("it answered %d of %d inputs", len(outcomes), len(cases))
+			runErr = fmt.Errorf("it answered %d of the %d questions of the input %s", len(answers), 2+len(checks), goArgs(m.f, c))
 		}
-		return nil, fmt.Errorf("error: z3 could not evaluate the model of %s: %v\n%s", m.f.Qualified, runErr, firstLines(strings.TrimSpace(out.String()), 5))
+		return GoOutcome{}, fmt.Errorf("error: z3 could not evaluate the model of %s: %v\n%s", m.f.Qualified, runErr, firstLines(strings.TrimSpace(out.String()), 5))
 	}
-	return outcomes, nil
+	if len(answers) < 2+len(checks) || !answers[0].isAtom() || answers[0].atom != "sat" {
+		return fail()
+	}
+	values := map[string]sexp{}
+	for _, pair := range answers[1].list {
+		if len(pair.list) == 2 && pair.list[0].isAtom() {
+			values[pair.list[0].atom] = pair.list[1]
+		}
+	}
+	broken := map[string]bool{}
+	// The values at an index follow those asked by name, in order.
+	got := answers[1].list
+	if len(got) != len(asked)+len(ats) {
+		return fail()
+	}
+	for j, a := range ats {
+		switch v := got[len(asked)+j]; {
+		case len(v.list) == 2 && v.list[1].isAtom() && v.list[1].atom == "true":
+			broken[a.sym] = true
+		case len(v.list) == 2 && v.list[1].isAtom() && v.list[1].atom == "false":
+		default:
+			return fail()
+		}
+	}
+	for j, ch := range checks {
+		switch a := answers[2+j]; {
+		case a.isAtom() && a.atom == "sat":
+			broken[ch.sym] = true
+		case a.isAtom() && a.atom == "unsat":
+		default:
+			return fail()
+		}
+	}
+	return m.outcome(values, broken), nil
 }
 
 // firstLines is the first n lines of s.

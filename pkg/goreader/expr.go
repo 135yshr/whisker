@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"math/big"
 	"slices"
+	"strings"
 )
 
 var binaryOps = map[token.Token]string{
@@ -218,10 +219,6 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 		t.reject(e.OpPos, "comparing a slice with nil is not read")
 	case Struct:
 		t.reject(e.OpPos, "comparing structs, or pointers to them, is not read")
-	case String:
-		if op == "+" {
-			t.reject(e.OpPos, "joining strings with + is not read")
-		}
 	}
 	return &Binary{Op: op, X: x, Y: y, T: t.typeOf(e), At: t.pos(e.OpPos)}
 }
@@ -308,6 +305,9 @@ func (t *fn) index(e *ast.IndexExpr) Expr {
 	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); (!isBasic || b.Info()&types.IsString == 0) && !t.isSlice(e.X) {
 		t.reject(e.Pos(), "indexing anything but a string or a slice is not read")
 	}
+	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
+		t.reject(e.Pos(), stringsInLoop)
+	}
 	x := t.expr(e.X)
 	i := t.expr(e.Index)
 	return &Index{X: x, I: i, T: t.typeOf(e), At: t.pos(e.Lbrack)}
@@ -325,6 +325,9 @@ func (t *fn) slice(e *ast.SliceExpr) Expr {
 	}
 	if e.Slice3 {
 		t.reject(e.Pos(), "a slice with a capacity is not read")
+	}
+	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
+		t.reject(e.Pos(), stringsInLoop)
 	}
 	x := t.expr(e.X)
 	out := &Slice{X: x, T: t.typeOf(e), At: t.pos(e.Lbrack)}
@@ -439,10 +442,22 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		}
 		name = named.Obj().Name() + "." + name
 	}
+	if fo.Pkg() != nil && stdPackage(fo.Pkg().Path()) && recv == nil {
+		return t.stdCall(e, fo)
+	}
 	if fo.Pkg() == nil || !t.r.InModule(fo.Pkg().Path()) {
 		where := fo.Name()
 		if fo.Pkg() != nil {
 			where = fo.Pkg().Name() + "." + fo.Name()
+		}
+		if fo.Pkg() != nil && stdPackage(fo.Pkg().Path()) && sig.Recv() != nil {
+			// A method of a type of a modeled package: Replacer.Replace,
+			// SpecialCase.ToUpper.
+			q := fo.Pkg().Name() + "." + name
+			if why, ok := stdRefused[fo.Pkg().Name()+"."+strings.Split(name, ".")[0]]; ok {
+				t.reject(e.Pos(), "a call of %s is not read: %s", q, why)
+			}
+			t.reject(e.Pos(), "a call of %s is not read: of %s, only the functions verify models are", q, fo.Pkg().Path())
 		}
 		t.reject(e.Pos(), "a call of %s, which is outside the module, is not read", where)
 	}

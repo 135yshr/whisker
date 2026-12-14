@@ -2174,8 +2174,8 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		}
 		objType := types.Unwrap(recv)
 		if owner, ok := goOwnerOf(objType); ok {
-			if !c.goMethodReadAsPure(member, owner) {
-				c.noteGoMethodCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn))
+			if pure, why := c.goMethodReadAsPure(member, owner); !pure {
+				c.noteGoMethodCall(e.Token.Pos, ast.ExprStringSpelled(e.Fn), why)
 			}
 			return c.checkGoMethodCall(e, member, owner)
 		}

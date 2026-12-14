@@ -173,7 +173,6 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, or pointers to them, is not read"},
 		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, or pointers to them, is not read"},
 		{"loop in a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\tfor j := 0; j < a; j++ {\n\t\t}\n\t}\n\treturn a\n}", "5", "a loop inside a loop is not read"},
-		{"string concatenation", "func F(s string) string { return s + s }", "3", "joining strings with + is not read"},
 		{"slice of bytes", "func F(p []byte) int { return 0 }", "3", "a slice of bytes is not read"},
 		{"slice of pointers", "type S struct{ X int }\n\nfunc F(p []*S) int { return 0 }", "5", "a slice of pointers, or of structs that hold one, is not read"},
 		{"slice of errors", "func F(p []error) int { return 0 }", "3", "a slice of errors is not read"},
@@ -182,8 +181,9 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"slice of slices with methods", "type Ints []int\n\nfunc (p Ints) Set(i, v int) { p[i] = v }\n\nfunc F(p []Ints) int { return 0 }", "7", "lib.Ints has methods and holds a slice, which is not read"},
 		{"struct with methods holding a slice", "type S struct{ X []int }\n\nfunc (s S) Set(v int) { s.X[0] = v }\n\nfunc F(s S) int { return 0 }", "7", "lib.S has methods and holds a slice, which is not read"},
 		{"promoted methods and a slice", "type M struct{ N int }\n\nfunc (m M) Get() int { return m.N }\n\nfunc F(s struct {\n\tM\n\tX []int\n}) int { return 0 }", "7", "struct{lib.M; X []int} has methods and holds a slice, which is not read"},
-		{"slice of strings", "func F(xs []string) int { return len(xs) }", "3", "a slice of strings, or of structs that hold one, is not read yet"},
-		{"slice of structs with a string", "type T struct{ Name string }\n\nfunc F(xs []T) int { return len(xs) }", "5", "a slice of strings, or of structs that hold one, is not read yet"},
+		{"range over a slice of strings", "func F(xs []string) int {\n\tfor _, x := range xs {\n\t\treturn len(x)\n\t}\n\treturn 0\n}", "4", "a slice of strings, or of structs that hold one, is not read in a loop yet"},
+		{"index of a slice of strings in a loop", "func F(xs []string) int {\n\tfor i := 0; i < len(xs); i++ {\n\t\tif xs[i] == \"\" {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn 0\n}", "5", "a slice of strings, or of structs that hold one, is not read in a loop yet"},
+		{"range over a slice of structs with a string", "type T struct{ Name string }\n\nfunc F(xs []T) int {\n\tfor _, x := range xs {\n\t\treturn len(x.Name)\n\t}\n\treturn 0\n}", "6", "a slice of strings, or of structs that hold one, is not read in a loop yet"},
 		{"slice that holds itself", "type L []L\n\nfunc F(x L) int { return len(x) }", "5", "a slice that holds itself is not read"},
 		{"append to a parameter", "func F(p []int) int {\n\tp = append(p, 1)\n\treturn len(p)\n}", "4", "p is a parameter or a result, so it is only read: a slice that is written to"},
 		{"write to a parameter", "func F(p []int) int {\n\tp[0] = 1\n\treturn p[0]\n}", "4", "p is a parameter or a result, so it is only read"},
@@ -409,9 +409,27 @@ func TestACycleWithAFunctionNotReadIsNotRead(t *testing.T) {
 	}
 }
 
+// The functions of strings that take or give a []string are read, called
+// from the module and from Whisker.
+func TestTheStringsFunctionsOfSlicesOfStringsAreRead(t *testing.T) {
+	r := lib(t, "import (\n\t\"strings\"\n\t\"unicode\"\n)\n\n"+
+		"func F(s string) string {\n"+
+		"\tparts := strings.Split(s, \",\")\n"+
+		"\tn := len(strings.SplitN(s, \",\", 2)) + len(strings.SplitAfter(s, \",\")) + len(strings.SplitAfterN(s, \",\", 2))\n"+
+		"\tn += len(strings.Fields(s)) + len(strings.FieldsFunc(s, unicode.IsSpace))\n"+
+		"\tif n > 0 {\n\t\treturn strings.Join(parts, \";\")\n\t}\n"+
+		"\treturn strings.Join([]string{s, s}, \"\")\n}\n")
+	mustRead(t, r, "F")
+	for _, name := range []string{"Split", "SplitN", "SplitAfter", "SplitAfterN", "Fields", "Join"} {
+		if _, rej := r.Read("strings", name); rej != nil {
+			t.Errorf("strings.%s from Whisker: %v", name, rej)
+		}
+	}
+}
+
 func TestOnlyTheModuleIsRead(t *testing.T) {
 	r := lib(t, "func F(a int) int { return a }")
-	if _, rej := r.Read("strings", "ToUpper"); rej == nil {
+	if _, rej := r.Read("strconv", "Itoa"); rej == nil {
 		t.Error("the standard library is not read")
 	}
 	if _, rej := r.Read("example.com/other", "F"); rej == nil {
