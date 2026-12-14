@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"math/big"
 	"slices"
+	"strings"
 )
 
 var binaryOps = map[token.Token]string{
@@ -218,10 +219,6 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 		t.reject(e.OpPos, "comparing a slice with nil is not read")
 	case Struct:
 		t.reject(e.OpPos, "comparing structs, or pointers to them, is not read")
-	case String:
-		if op == "+" {
-			t.reject(e.OpPos, "joining strings with + is not read")
-		}
 	}
 	return &Binary{Op: op, X: x, Y: y, T: t.typeOf(e), At: t.pos(e.OpPos)}
 }
@@ -446,6 +443,15 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		where := fo.Name()
 		if fo.Pkg() != nil {
 			where = fo.Pkg().Name() + "." + fo.Name()
+		}
+		if fo.Pkg() != nil && stdPackage(fo.Pkg().Path()) && sig.Recv() != nil {
+			// A method of a type of a modeled package: Replacer.Replace,
+			// SpecialCase.ToUpper.
+			q := fo.Pkg().Name() + "." + name
+			if why, ok := stdRefused[fo.Pkg().Name()+"."+strings.Split(name, ".")[0]]; ok {
+				t.reject(e.Pos(), "a call of %s is not read: %s", q, why)
+			}
+			t.reject(e.Pos(), "a call of %s is not read: of %s, only the functions verify models are", q, fo.Pkg().Path())
 		}
 		t.reject(e.Pos(), "a call of %s, which is outside the module, is not read", where)
 	}

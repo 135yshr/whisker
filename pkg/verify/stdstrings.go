@@ -76,9 +76,13 @@ func (t *translator) stringsFun() {
 	t.utf8StdFun()
 	t.need(stringList)
 	if !t.declared["strings_std"] {
+		// EqualFold's SimpleFold is defined with the rest, but only a call
+		// of EqualFold rests on the tables (see Unicode).
+		uses := t.unicode
 		if _, err := t.unicodeCaseFun("SimpleFold"); err != nil {
 			panic(err)
 		}
+		t.unicode = uses
 		t.declared["strings_std"] = true
 		t.funs = append(t.funs, stringsStd)
 	}
@@ -113,7 +117,9 @@ func (t *translator) stdStrings(fr *goFrame, e *goreader.Std, args []val, res []
 	str := func(i int) string { return args[i].term }
 	nat := func(i int) string { return fmt.Sprintf("(bv2nat %s)", args[i].term) }
 	// An int is a signed 64-bit vector, read as a number of the solver's.
-	sint := func(i int) string { return fmt.Sprintf("(ite (bvslt %s (_ bv0 64)) (- (bv2nat %s) %s) (bv2nat %s))", args[i].term, args[i].term, "18446744073709551616", args[i].term) }
+	sint := func(i int) string {
+		return fmt.Sprintf("(ite (bvslt %s (_ bv0 64)) (- (bv2nat %s) %s) (bv2nat %s))", args[i].term, args[i].term, "18446744073709551616", args[i].term)
+	}
 	_ = nat
 	idx := func(term string) string { return fmt.Sprintf("(s_int %s)", term) }
 	need := func(want ...sort) error { return stdArgs(e, args, want...) }
@@ -194,12 +200,23 @@ func (t *translator) stdStrings(fr *goFrame, e *goreader.Std, args []val, res []
 		if err := need(ss...); err != nil {
 			return nil, err
 		}
+		t.unicode = true
 		return []string{fmt.Sprintf("(s_equalfold %s (_ bv0 64) %s (_ bv0 64))", str(0), str(1))}, nil
 	case "Cut":
 		if err := need(ss...); err != nil {
 			return nil, err
 		}
 		i := fmt.Sprintf("(str.indexof %s %s 0)", str(0), str(1))
+		if t.lamDepth == 0 && !t.dependsOn(str(0), t.boundNow()) && !t.dependsOn(str(1), t.boundNow()) {
+			// What comes before the first sep and what after it, named: the
+			// solver puts the string back together from them at once, where
+			// from substrings at an index it may not.
+			before, after := t.declare("Cut.before", stringSort).term, t.declare("Cut.after", stringSort).term
+			found := fmt.Sprintf("(str.contains %s %s)", str(0), str(1))
+			t.assumptions = append(t.assumptions, fmt.Sprintf("(ite %s (and (= %s (str.++ %s %s %s)) (= %s (str.len %s))) (and (= %s %s) (= %s \"\")))",
+				found, str(0), before, str(1), after, i, before, before, str(0), after))
+			return []string{before, after, found}, nil
+		}
 		return []string{
 			fmt.Sprintf("(ite (>= %s 0) (str.substr %s 0 %s) %s)", i, str(0), i, str(0)),
 			fmt.Sprintf("(ite (>= %s 0) (str.substr %s (+ %s (str.len %s)) (str.len %s)) \"\")", i, str(0), i, str(1), str(0)),
@@ -235,7 +252,7 @@ func (t *translator) stdStrings(fr *goFrame, e *goreader.Std, args []val, res []
 		if err := need(stringSort); err != nil {
 			return nil, err
 		}
-		return []string{fmt.Sprintf("(s_trim_%s %s)", t.byF(t.unicodePred("IsSpace"), false), str(0))}, nil
+		return []string{t.trimTerm(t.unicodePred("IsSpace"), str(0))}, nil
 	case "Fields":
 		if err := need(stringSort); err != nil {
 			return nil, err
@@ -255,7 +272,7 @@ func (t *translator) stdStrings(fr *goFrame, e *goreader.Std, args []val, res []
 		if strings.HasPrefix(e.Name, "SplitAfter") {
 			save = fmt.Sprintf("(str.len %s)", str(1))
 		}
-		return []string{fmt.Sprintf("(s_splitn %s %s %s %s)", str(0), str(1), save, n)}, nil
+		return []string{t.splitTerm(str(0), str(1), save, n)}, nil
 	case "Join":
 		if err := need(stringList, stringSort); err != nil {
 			return nil, err
@@ -294,7 +311,7 @@ func (t *translator) stdStrings(fr *goFrame, e *goreader.Std, args []val, res []
 		if err != nil {
 			return nil, err
 		}
-		return []string{fmt.Sprintf("(s_map_%s %s (_ bv0 64))", t.byF(f, true), str(0))}, nil
+		return []string{t.mapTerm(f, str(0))}, nil
 	case "ToValidUTF8":
 		if err := need(ss...); err != nil {
 			return nil, err
@@ -319,7 +336,7 @@ func (t *translator) stdStrings(fr *goFrame, e *goreader.Std, args []val, res []
 		s := str(0)
 		switch e.Name {
 		case "Map":
-			return []string{fmt.Sprintf("(s_map_%s %s (_ bv0 64))", t.byF(f, true), s)}, nil
+			return []string{t.mapTerm(f, s)}, nil
 		case "ContainsFunc":
 			return []string{fmt.Sprintf("(bvsge (s_idx_%s %s (_ bv0 64)) (_ bv0 64))", t.byF(f, false), s)}, nil
 		case "IndexFunc":
@@ -327,7 +344,7 @@ func (t *translator) stdStrings(fr *goFrame, e *goreader.Std, args []val, res []
 		case "LastIndexFunc":
 			return []string{fmt.Sprintf("(s_last_%s %s (s_n %s))", t.byF(f, false), s, s)}, nil
 		case "TrimFunc":
-			return []string{fmt.Sprintf("(s_trim_%s %s)", t.byF(f, false), s)}, nil
+			return []string{t.trimTerm(f, s)}, nil
 		case "TrimLeftFunc":
 			return []string{fmt.Sprintf("(s_trimleft_%s %s)", t.byF(f, false), s)}, nil
 		case "TrimRightFunc":
@@ -376,6 +393,8 @@ func (t *translator) stdFuncArg(fr *goFrame, e *goreader.Std, sf goreader.StdFun
 	}
 	name := t.fresh("fn_" + symbolPart(f.Qualified))
 	r := t.fresh("r")
+	t.boundRunes = append(t.boundRunes, r)
+	defer func() { t.boundRunes = t.boundRunes[:len(t.boundRunes)-1] }()
 	pendings, defs := len(t.pendings), len(t.defRecs)
 	savedPC, savedReached := t.pc, len(t.reached)
 	t.pc = "true"
@@ -396,7 +415,7 @@ func (t *translator) stdFuncArg(fr *goFrame, e *goreader.Std, sf goreader.StdFun
 	if mapping {
 		want = goRune
 	}
-	if !result.sort.equal(want) && !(mapping && result.sort.bits == 32) {
+	if !result.sort.equal(want) && (!mapping || result.sort.bits != 32) {
 		return "", unsup("%s: the function %s given to strings.%s does not give what it is given for", e.At, f.Qualified, e.Name)
 	}
 	t.funs = append(t.funs, fmt.Sprintf("(define-fun %s ((%s (_ BitVec 32))) %s %s)", name, r, want.smt(), t.letIn(defs, result.term)))

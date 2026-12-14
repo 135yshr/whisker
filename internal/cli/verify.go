@@ -314,6 +314,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 				fatal = err
 				return
 			}
+			cmp.unicodeOf(outs[i], v.Unicode)
 			if outs[i].rep.Status != verify.Proved && unproved == "" {
 				unproved = v.Func
 			}
@@ -385,6 +386,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 			fatal = err
 			return o
 		}
+		cmp.unicodeOf(o, v.Unicode)
 		if o.rep.Status != verify.Proved {
 			return o
 		}

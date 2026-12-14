@@ -2,7 +2,6 @@ package verify
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -216,17 +215,12 @@ func compareStd(t *testing.T, z3, pkg, name string, cases []stdCase) {
 		terms = append(terms, got...)
 		results = append(results, res)
 	}
-	head := tr.head(name, "compared with Go", nil, nil)
+	head := stripMarked(tr.head(name, "compared with Go", nil, nil), lemmaMark, boundMark, instanceMark, opaqueMark)
 	head = strings.Replace(head, byteAtDecl, byteAtDef, 1)
 	script := head + "(check-sat)\n(get-value (" + strings.Join(terms, " ") + "))\n"
-	if dump := os.Getenv("STD_DUMP"); dump != "" && dump == name {
-		_ = os.WriteFile("/tmp/claude-0/s/181640467721/scratchpad/dbg/std_"+name+".smt2", []byte(script), 0o644)
-	}
-	out, err := exec.Command(z3, "-in", "-T:60").CombinedOutput()
-	_ = out
 	cmd := exec.Command(z3, "-in", "-T:60")
 	cmd.Stdin = strings.NewReader(script)
-	out, err = cmd.CombinedOutput()
+	out, err := cmd.CombinedOutput()
 	answers := readSexps(string(out))
 	if err != nil || len(answers) != 2 || answers[0].atom != "sat" || len(answers[1].list) != len(terms) {
 		t.Errorf("%s.%s: z3 answered %v:\n%s", pkg, name, err, firstLines(string(out), 5))
@@ -300,8 +294,7 @@ func bvValue(v sexp) (uint64, bool) {
 }
 
 func stdEqual(got, want any) bool {
-	switch w := want.(type) {
-	case []string:
+	if w, ok := want.([]string); ok {
 		g, ok := got.([]string)
 		return ok && slices.Equal(g, w)
 	}

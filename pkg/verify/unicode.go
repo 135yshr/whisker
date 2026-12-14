@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// The unicode package is modelled, not read: each classification is the
+// The unicode package is modeled, not read: each classification is the
 // runs of code points it holds of, and each case mapping the runs it moves by
 // a difference, worked out from the package itself over every code point by
 // genunicode (see unicode_tables.go). In the solver a classification is a
@@ -25,6 +25,7 @@ func (t *translator) unicodeClassFun(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	t.unicode = true
 	if !t.declared[fun] {
 		t.declared[fun] = true
 		t.funs = append(t.funs, fmt.Sprintf("(define-fun %s ((r (_ BitVec 32))) Bool %s)", fun, inRuns(runs)))
@@ -34,17 +35,17 @@ func (t *translator) unicodeClassFun(name string) (string, error) {
 
 // unicodeRuns are the runs of the classification name, or of the table
 // "table T", and the name of its function in the solver.
-func unicodeRuns(name string) ([]uint32, string, error) {
+func unicodeRuns(name string) (runs []uint32, fun string, err error) {
 	if t, ok := strings.CutPrefix(name, "table "); ok {
 		key, ok := unicodeTableOf[t]
 		if !ok {
-			return nil, "", fmt.Errorf("unicode.%s is not a table of the unicode package that is modelled", t)
+			return nil, "", fmt.Errorf("unicode.%s is not a table of the unicode package that is modeled", t)
 		}
 		return unicodeTables[key], "u_t_" + key, nil
 	}
 	runs, ok := unicodeClasses[name]
 	if !ok {
-		return nil, "", fmt.Errorf("unicode.%s is not modelled", name)
+		return nil, "", fmt.Errorf("unicode.%s is not modeled", name)
 	}
 	return runs, "u_" + name, nil
 }
@@ -120,9 +121,10 @@ func diagram(uniform func(base, size uint32) (int64, bool), leaf func(int64) str
 func (t *translator) unicodeCaseFun(name string) (string, error) {
 	segs, ok := unicodeCases[name]
 	if !ok {
-		return "", fmt.Errorf("unicode.%s is not modelled", name)
+		return "", fmt.Errorf("unicode.%s is not modeled", name)
 	}
 	fun := "u_" + name
+	t.unicode = true
 	if !t.declared[fun] {
 		t.declared[fun] = true
 		t.funs = append(t.funs, fmt.Sprintf("(define-fun %s ((r (_ BitVec 32))) (_ BitVec 32) %s)", fun, mapRuns(segs)))

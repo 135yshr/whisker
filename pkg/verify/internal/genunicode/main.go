@@ -15,6 +15,7 @@ import (
 	"go/token"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -105,7 +106,11 @@ func segments(f func(rune) rune) []int32 {
 // tableNames are the exported *RangeTable variables of the unicode package,
 // each with the name of the table it is: Letter is L, Han is Han.
 func tableNames() map[string]string {
-	src := filepath.Join(runtime.GOROOT(), "src", "unicode", "tables.go")
+	root, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		log.Fatal(err)
+	}
+	src := filepath.Join(strings.TrimSpace(string(root)), "src", "unicode", "tables.go")
 	f, err := parser.ParseFile(token.NewFileSet(), src, nil, 0)
 	if err != nil {
 		log.Fatal(err)

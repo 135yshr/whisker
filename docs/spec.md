@@ -1889,8 +1889,10 @@ either way, as an argument is. A counterexample shows a struct as
 `r = Err(true)`, `o = None`. A type that contains itself (a tree, a linked list)
 and a field of a type that is not translated are out of scope, and the reason
 names the type and the field. Besides `len`, only `map`, `filter` and `fold`
-over a list, `toBytes` of a string, `runeToInt` and `intToRune`, and `get` of a
-dict are translated (below); no other builtin is.
+over a list, `toBytes`, `toRunes` and `runesToString`, `runeToInt` and
+`intToRune`, the builtins of strings (`upper`, `lower`, `trim`, `replace`,
+`pad`, `contains`, `indexOf`, `split`, `join`, `slice`), and `get` of a dict are
+translated (below); no other builtin is.
 
 A `String` is the solver's `String` sort, set to its 8-bit alphabet, so a string
 parameter, result, local, literal, `==`, `!=`, `+` (concatenation), `len` and a
@@ -1934,12 +1936,31 @@ has no more runes than bytes. The solver's decoding and encoding are checked
 against Go's on edge cases and on random bytes, invalid UTF-8 among them.
 Known limits: the bytes of a string decoded in a function given to `map`,
 `filter` or `fold` are not tied to its characters, so a claim about its runes
-there is `unknown` rather than a counterexample; and the comparison with Go
-takes the decoding of each input string as Go's, but works out the decoding of
-any other string, a slice of one say, itself, which on a long string may not
-finish, and the proof is then `unknown`. A function with
-a `Rune` anywhere in it, in its signature or in a value its body makes, is not
-exported to Lean, whose `Char` is a code point and so is narrower than a `Rune`.
+there is `unknown` rather than a counterexample. The comparison with Go works
+the model out on each input on its own, every byte of each string known. A
+function with a `Rune` anywhere in it, in its signature or in a value its body
+makes, is not exported to Lean, whose `Char` is a code point and so is narrower
+than a `Rune`.
+
+The builtins of strings are translated as the runtime runs them, on the models
+of the functions of Go's `strings` it calls (see
+[`strings`, `unicode` and `unicode/utf8`](#strings-unicode-and-unicodeutf8)):
+`upper(s)` is `strings.ToUpper(s)`, `lower(s)` `strings.ToLower(s)`, `trim(s)`
+`strings.TrimSpace(s)`, `contains(s, sub)` `strings.Contains(s, sub)`,
+`split(s, sep)` `strings.Split(s, sep)`, `join(xs, sep)` `strings.Join(xs,
+sep)`, and `replace(s, old, new)` `strings.ReplaceAll(s, old, new)`. What the
+runtime counts in characters, it counts in the runes `toRunes` gives: `indexOf`
+is the number of runes before the first match, or `-1`; `slice(s, i, j)` takes
+the runes from `i` to `j`, a negative index counted from the end and each
+clamped to the string, as runes put back together (a byte that is not valid
+UTF-8 comes back as `U+FFFD`); `pad(s, n)` adds spaces after `s` (before it
+when `n` is negative) up to `n` runes. What stops the program is an obligation:
+`replace` with an empty string to search for, and `pad` to more than 2^20 runes
+either way. So `contains(s, sub) == strings.contains(s, sub)` and
+`join(split(s, sep), sep) == s` are proved for every string. Each builtin is
+compared with the runtime on strings with invalid UTF-8, empty strings and
+separators, and matches that overlap. Of the builtins that take or give a string,
+`toString`, `parseInt` and `parseFloat` are not translated.
 
 A `Dict[V]` is an array of the solver's from `String` to the `Option` of `V`:
 `None` under a key that is not in the dict, `Some(v)` under one that is. A dict
@@ -2696,7 +2717,9 @@ What is read:
   comparisons, `&&` and `||` (which stop as Go's do), and conversions between
   integer types;
 - strings: a constant, `len(s)` (the number of bytes), `s[i]` (the byte at
-  `i`), `s[i:j]`, `s[i:]` and `s[:j]`, and `==`, `!=`, `<`, `<=`, `>`, `>=`;
+  `i`), `s[i:j]`, `s[i:]` and `s[:j]`, `+`, and `==`, `!=`, `<`, `<=`, `>`,
+  `>=`; and calls of the functions of `strings`, `unicode` and `unicode/utf8`
+  that verify models (below);
 - structs: `T{}` and `T{f: v}`, `&T{...}`, a field read `p.f`, through a
   pointer too, and `*p`;
 - slices: `len(xs)`, `xs[i]` (the element at `i`), `xs[i:j]`, `xs[i:]` and
@@ -2726,7 +2749,7 @@ assigns (Go reads it again before each iteration), a condition other than `i <` 
 bound, a post statement other than `i++`, and a call in a loop of a function
 with a loop of its own), a `range` over anything but an integer, a slice or a string, a range over a
 string that names its index (`for i, r := range s`: the index is the offset of
-the rune in bytes, which is not read), joining strings with `+`, a conversion
+the rune in bytes, which is not read), a conversion
 to or from a string but for `[]rune(s)` and `string(rs)`, writing to
 a slice that comes from outside or that could share its elements (`ys := xs`
 of a slice written to, `S{X: xs}`, passing it to a call that could hand it
@@ -2756,7 +2779,73 @@ variable look like a local), cgo (no function of a package with a file that
 has `import "C"` is read, nor of a package that imports one: what `C` declares
 is known only to cgo, which even a constant such as `unsafe.Sizeof` of a
 struct with a `C` field depends on), and a call of anything outside the
-module, the standard library included.
+module, the standard library included, but for the functions of `strings`,
+`unicode` and `unicode/utf8` below.
+
+###### `strings`, `unicode` and `unicode/utf8`
+
+These three packages are not read from their source, which works by tables and
+loops over bytes: verify has a model of each function, made to do what Go's
+does, byte for byte, on every string, valid UTF-8 or not, and the call is
+expanded as the model. The functions modeled are:
+
+- `unicode`: `IsControl`, `IsDigit`, `IsGraphic`, `IsLetter`, `IsLower`,
+  `IsMark`, `IsNumber`, `IsPrint`, `IsPunct`, `IsSpace`, `IsSymbol`, `IsTitle`,
+  `IsUpper`, `ToLower`, `ToTitle`, `ToUpper`, `To`, `SimpleFold`, and `Is`,
+  `In` and `IsOneOf` with the package's own tables (`unicode.Han`,
+  `unicode.Latin`, ...);
+- `unicode/utf8`: `DecodeRuneInString`, `DecodeLastRuneInString`, `RuneLen`,
+  `RuneCountInString`, `ValidString`, `ValidRune`, `FullRuneInString` and
+  `RuneStart`; the forms over a `[]byte` (`DecodeRune`, `Valid`, ...),
+  `EncodeRune` and `AppendRune` are read but not translated, so a proof that
+  reaches one is `skipped`;
+- `strings`: `Contains`, `ContainsAny`, `ContainsRune`, `HasPrefix`,
+  `HasSuffix`, `Index`, `IndexByte`, `IndexRune`, `IndexAny`, `LastIndex`,
+  `LastIndexByte`, `LastIndexAny`, `Count`, `Compare`, `EqualFold`, `Cut`,
+  `CutPrefix`, `CutSuffix`, `TrimPrefix`, `TrimSuffix`, `Trim`, `TrimLeft`,
+  `TrimRight`, `TrimSpace`, `Split`, `SplitN`, `SplitAfter`, `SplitAfterN`,
+  `Fields`, `Join`, `Repeat`, `Replace`, `ReplaceAll`, `ToUpper`, `ToLower`,
+  `ToTitle`, `ToValidUTF8`, `Clone`, and `ContainsFunc`, `IndexFunc`,
+  `LastIndexFunc`, `TrimFunc`, `TrimLeftFunc`, `TrimRightFunc`, `FieldsFunc`
+  and `Map` when the function they are given is one of the `unicode` functions
+  above or a function of your module that is read completely and cannot panic.
+
+A negative count given to `strings.Repeat`, or one that makes the result longer
+than Go allows, is a panic, an obligation like an index out of range. Anything
+else of these packages is refused with its reason: `strings.NewReplacer`
+(a `Replacer` is not modeled), `strings.NewReader`, a `strings.Builder`,
+`strings.Lines` and the other functions that give an iterator,
+`strings.Title`, a `unicode.SpecialCase` (`unicode.TurkishCase.ToUpper`) and
+`strings.ToUpperSpecial` and its kind. As a proof cannot read them, the checker
+cannot show that a function that calls them is pure: `verify -strict` refuses
+the theorem, and so does `whisker check`.
+
+The tables of `unicode` are generated from Go's (`go generate ./pkg/verify`),
+and verify records the version of Unicode they are of. A proof that rests on
+them, through a `unicode` function or one of `strings` that classifies or maps
+runes (`TrimSpace`, `ToLower`, `EqualFold`, `Fields`, ...), holds of a Go whose
+`unicode.Version` is that one: when the Go toolchain on `PATH` has another,
+the proof is `unknown`, and says both versions:
+
+```
+unknown: normalize (its proof rests on the tables of Unicode 17.0.0, and the Go toolchain's are of Unicode 16.0.0, so what was proved may not hold of the program Go builds)
+```
+
+What a proof about these functions needs that the solver would find only by
+induction is told to it, as lemmas of every string, the way it is told of the
+functions over lists: trimming twice is trimming once; a string is trimmed
+exactly when it is empty or its first rune, and the last one Go decodes from its
+end, are not trimmed; `ToLower`, `ToUpper` and `ToTitle` give back what they
+are given the second time, and trimming the spaces of a string they mapped is
+mapping the trimmed string; `Join(Split(s, sep), sep)` is `s`. Each holds of
+Go's functions, not only of the models, and is checked so: on strings of every
+kind, invalid UTF-8 among them, and, where it rests on what a mapping does to
+each rune, on every rune.
+
+A model is compared with Go the way a function of your module is: each function
+above, on strings with invalid UTF-8, empty strings and separators, matches
+that overlap, spaces of more than one byte and letters whose case changes their
+length; each classification and case mapping of `unicode`, on every rune.
 
 A *sentinel error* is the one package variable that is read:
 `var ErrX = errors.New("message")` at the top level of a package of your

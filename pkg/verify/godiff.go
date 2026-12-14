@@ -266,8 +266,6 @@ type goModelOf struct {
 	// roots are the strings it reads a byte of (see tieBytes), whose bytes
 	// an input states as well where they are not a parameter.
 	roots []string
-	// runes are the strings whose runes it decodes (see groundRunes).
-	runes []runeRoot
 	// loops are the loops of the model (see goFor).
 	loops []goLoop
 	// deep is true on an input that calls a function that calls itself
@@ -390,7 +388,6 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	}
 	m.bytes = t.declared["byte_at"]
 	m.roots = t.byteRoots
-	m.runes = t.runeRoots
 	m.loops = t.goLoops
 	// The model is evaluated on inputs it is given, where the recursive
 	// functions unfold to values, and every list is as long as it is: the

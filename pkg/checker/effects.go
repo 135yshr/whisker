@@ -177,22 +177,23 @@ func (c *Checker) goReadAsPure(m *ast.MemberExpr) bool {
 
 // goMethodReadAsPure reports whether m, called on a value of the Go type
 // owner, names a method of a type of the user's module that is read
-// completely, and so is pure; it notes the method for verify if so.
-func (c *Checker) goMethodReadAsPure(m *ast.MemberExpr, owner types.GoType) bool {
+// completely, and so is pure; it notes the method for verify if so. Where it
+// was read and is not, why says why.
+func (c *Checker) goMethodReadAsPure(m *ast.MemberExpr, owner types.GoType) (pure bool, why string) {
 	purity, ok := c.goPackages.(types.GoPurity)
 	if !ok || owner.Pkg == "" || owner.Pointee != nil {
-		return false
+		return false, ""
 	}
 	sel, _, found := selectGo(owner, m.Member)
 	if !found || sel.Kind != types.GoMethodMember || sel.Func == nil {
-		return false
+		return false, ""
 	}
 	name := owner.Name + "." + sel.Name
-	if pure, _ := purity.Pure(owner.Pkg, name); !pure {
-		return false
+	if pure, why := purity.Pure(owner.Pkg, name); !pure {
+		return false, why
 	}
 	c.info.GoReadMethods[m] = types.GoMember{Kind: types.GoMethodMember, Path: owner.Pkg, Name: name, Func: sel.Func}
-	return true
+	return true, ""
 }
 
 // noteCallEffects looks at the call of a function of type ft that has every
@@ -218,8 +219,12 @@ func (c *Checker) noteUnknownCall(pos token.Position, name string) {
 
 // noteGoMethodCall notes, in strict mode, the call of a method of a Go value:
 // the checker cannot see what Go code does.
-func (c *Checker) noteGoMethodCall(pos token.Position, name string) {
+func (c *Checker) noteGoMethodCall(pos token.Position, name, why string) {
 	if !c.strict {
+		return
+	}
+	if why != "" {
+		c.noteEffect(pos, fmt.Sprintf("call %s, a method of a Go value, which has side effects (%s)", name, why))
 		return
 	}
 	c.noteEffect(pos, fmt.Sprintf("call %s, a method of a Go value, which cannot be shown to have no side effects", name))
@@ -358,7 +363,7 @@ func (c *Checker) noteBareCall(e ast.Expr, t types.Type) {
 		if what, ok := c.effectfulMember(r); ok {
 			c.noteEffect(r.Token.Pos, what)
 		} else if _, ok := goOwnerOf(c.typeOf(r.Object)); ok {
-			c.noteGoMethodCall(r.Token.Pos, ast.ExprStringSpelled(r))
+			c.noteGoMethodCall(r.Token.Pos, ast.ExprStringSpelled(r), "")
 		} else if t != nil && types.IsAny(types.Unwrap(t)) {
 			c.noteUnknownCall(r.Token.Pos, ast.ExprStringSpelled(r))
 		}

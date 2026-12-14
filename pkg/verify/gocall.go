@@ -183,7 +183,7 @@ func (t *translator) goResult(e *ast.CallExpr, shown ast.Expr, f *goreader.Func,
 func (t *translator) readsGo(f *goreader.Func) {
 	for _, g := range append([]*goreader.Func{f}, f.Reached()...) {
 		if _, ok := goreader.Model(g); ok {
-			// A function of the standard library that is modelled is not
+			// A function of the standard library that is modeled is not
 			// read, and is compared with Go by the tests of its model.
 			continue
 		}
@@ -1065,6 +1065,10 @@ func (t *translator) goBinary(fr *goFrame, e *goreader.Binary, env map[string]va
 		// Go orders strings byte by byte, as the solver orders its strings
 		// of 8-bit characters.
 		switch e.Op {
+		case "+":
+			// Joined, byte after byte. No string is long enough for the
+			// two to be longer than Go allows (see lengthOf).
+			return val{term: fmt.Sprintf("(str.++ %s %s)", x.term, y.term), sort: stringSort}, nil
 		case "<":
 			return val{term: fmt.Sprintf("(str.< %s %s)", x.term, y.term), sort: boolSort}, nil
 		case "<=":

@@ -24,7 +24,7 @@ func TestTheRunsAreTheUnicodePackages(t *testing.T) {
 		"SimpleFold": unicode.SimpleFold, "ToLower": unicode.ToLower, "ToTitle": unicode.ToTitle, "ToUpper": unicode.ToUpper,
 	}
 	if len(classes) != len(unicodeClasses) || len(mappings) != len(unicodeCases) {
-		t.Fatalf("%d classes and %d mappings are modelled, %d and %d are tested", len(unicodeClasses), len(unicodeCases), len(classes), len(mappings))
+		t.Fatalf("%d classes and %d mappings are modeled, %d and %d are tested", len(unicodeClasses), len(unicodeCases), len(classes), len(mappings))
 	}
 	odd := []rune{-1, -0x80000000, unicode.MaxRune + 1, 0x7fffffff, 0xD800, 0xDFFF}
 	for r := rune(0); r <= unicode.MaxRune+1; r++ {

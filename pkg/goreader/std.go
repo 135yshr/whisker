@@ -15,7 +15,7 @@ import (
 // package, or a function, given to it is part of the Func made, which is made
 // for each call.
 
-// stdFuncs are the functions that are modelled, by package.
+// stdFuncs are the functions that are modeled, by package.
 var stdFuncs = map[string][]string{
 	"unicode": {
 		"IsControl", "IsDigit", "IsGraphic", "IsLetter", "IsLower", "IsMark", "IsNumber", "IsPrint",
@@ -45,36 +45,45 @@ var unicodeFuncArgs = []string{
 	"IsPunct", "IsSpace", "IsSymbol", "IsTitle", "IsUpper", "ToLower", "ToTitle", "ToUpper", "SimpleFold",
 }
 
-// stdRefused says why a function of a modelled package that is not modelled
+// stdRefused says why a function of a modeled package that is not modeled
 // is refused, where there is more to say than that it is not.
 var stdRefused = map[string]string{
-	"strings.NewReplacer":    "a Replacer is not modelled",
-	"strings.NewReader":      "a Reader is not modelled",
-	"strings.Title":          "strings.Title is deprecated and not modelled",
-	"strings.ToUpperSpecial": "a SpecialCase is not modelled",
-	"strings.ToLowerSpecial": "a SpecialCase is not modelled",
-	"strings.ToTitleSpecial": "a SpecialCase is not modelled",
-	"strings.Lines":          "a function that gives an iterator is not modelled",
-	"strings.SplitSeq":       "a function that gives an iterator is not modelled",
-	"strings.SplitAfterSeq":  "a function that gives an iterator is not modelled",
-	"strings.FieldsSeq":      "a function that gives an iterator is not modelled",
-	"strings.FieldsFuncSeq":  "a function that gives an iterator is not modelled",
+	"strings.NewReplacer":    "a Replacer is not modeled",
+	"strings.Replacer":       "a Replacer is not modeled",
+	"strings.Reader":         "a Reader is not modeled",
+	"strings.Builder":        "a Builder is not modeled",
+	"unicode.SpecialCase":    "a SpecialCase is not modeled",
+	"strings.NewReader":      "a Reader is not modeled",
+	"strings.Title":          "strings.Title is deprecated and not modeled",
+	"strings.ToUpperSpecial": "a SpecialCase is not modeled",
+	"strings.ToLowerSpecial": "a SpecialCase is not modeled",
+	"strings.ToTitleSpecial": "a SpecialCase is not modeled",
+	"strings.Lines":          "a function that gives an iterator is not modeled",
+	"strings.SplitSeq":       "a function that gives an iterator is not modeled",
+	"strings.SplitAfterSeq":  "a function that gives an iterator is not modeled",
+	"strings.FieldsSeq":      "a function that gives an iterator is not modeled",
+	"strings.FieldsFuncSeq":  "a function that gives an iterator is not modeled",
 }
 
 // IsStd reports whether the function name of the package importPath is
-// modelled.
+// modeled.
 func IsStd(importPath, name string) bool {
 	return slices.Contains(stdFuncs[importPath], name)
 }
 
 // stdPackage reports whether importPath is a package some of whose functions
-// are modelled.
+// are modeled.
 func stdPackage(importPath string) bool {
 	_, ok := stdFuncs[importPath]
 	return ok
 }
 
-// Std is what a function of the standard library that is modelled gives:
+// IsStdPackage reports whether importPath is a package of the standard
+// library some of whose functions are modeled: strings, unicode and
+// unicode/utf8.
+func IsStdPackage(importPath string) bool { return stdPackage(importPath) }
+
+// Std is what a function of the standard library that is modeled gives:
 // Pkg is its import path and Name its name. Args are the values it is given,
 // in the order of its parameters, without the tables and the functions:
 // Tables are the names of the tables of the unicode package it is given
@@ -90,7 +99,7 @@ type Std struct {
 }
 
 // StdFunc is a function given to a function of strings: one of the unicode
-// package that is modelled, by its name, or a function of the module, read.
+// package that is modeled, by its name, or a function of the module, read.
 type StdFunc struct {
 	Unicode string
 	Func    *Func
@@ -99,7 +108,7 @@ type StdFunc struct {
 func (e *Std) Type() Type { return e.T[0] }
 func (e *Std) Pos() Pos   { return e.At }
 
-// stdCall reads the call e of fo, a function of a modelled package.
+// stdCall reads the call e of fo, a function of a modeled package.
 func (t *fn) stdCall(e *ast.CallExpr, fo *types.Func) Expr {
 	at := t.pos(e.Pos())
 	path, name := fo.Pkg().Path(), fo.Name()
@@ -187,7 +196,7 @@ func (t *fn) unicodeTable(e ast.Expr) string {
 }
 
 // stdFunc reads a function given to the function q of strings: a function of
-// the unicode package that is modelled, or one of the module, by its name,
+// the unicode package that is modeled, or one of the module, by its name,
 // that calls nothing and has no loop.
 func (t *fn) stdFunc(e ast.Expr, q string) StdFunc {
 	var obj types.Object
@@ -246,7 +255,7 @@ func isFunc(ty types.Type) bool {
 }
 
 // readStd makes the Func of a function of the standard library that is
-// modelled, for a call from Whisker: one that is given only values, no table
+// modeled, for a call from Whisker: one that is given only values, no table
 // and no function.
 func (r *Reader) readStd(importPath, name string) (*Func, *Rejection) {
 	p, err := r.importLocked(importPath)
@@ -264,7 +273,7 @@ func (r *Reader) readStd(importPath, name string) (*Func, *Rejection) {
 	for i := range sig.Params().Len() {
 		pt := sig.Params().At(i).Type()
 		if sig.Variadic() || isRangeTable(pt) || isRangeTables(pt) || isFunc(pt) {
-			return nil, &Rejection{Reason: fmt.Sprintf("%s is given a table or a function, and is modelled only when it is called from Go", q), Via: []string{q}}
+			return nil, &Rejection{Reason: fmt.Sprintf("%s is given a table or a function, and is modeled only when it is called from Go", q), Via: []string{q}}
 		}
 		ty, why := convertType(pt, r.word)
 		if why != "" {
@@ -287,7 +296,7 @@ func (r *Reader) readStd(importPath, name string) (*Func, *Rejection) {
 }
 
 // Model reports whether f is the Func made for a call of a function that is
-// modelled (see stdCall), and answers what it returns.
+// modeled (see stdCall), and answers what it returns.
 func Model(f *Func) (*Std, bool) {
 	if len(f.Body) != 1 {
 		return nil, false
@@ -300,7 +309,29 @@ func Model(f *Func) (*Std, bool) {
 	return s, ok
 }
 
-// StdNames are the functions of the package importPath that are modelled.
+// StdNames are the functions of the package importPath that are modeled.
 func StdNames(importPath string) []string {
 	return slices.Clone(stdFuncs[importPath])
+}
+
+// refusedStd rejects x when it is a call of a function of a modeled package
+// that is refused for a reason of its own (see stdRefused): the reason is
+// said where x is not read for another, as a range over strings.Lines is.
+func (t *fn) refusedStd(x ast.Expr) {
+	call, ok := ast.Unparen(x).(*ast.CallExpr)
+	if !ok {
+		return
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return
+	}
+	fo, ok := t.p.info.Uses[sel.Sel].(*types.Func)
+	if !ok || fo.Pkg() == nil || !stdPackage(fo.Pkg().Path()) {
+		return
+	}
+	q := fo.Pkg().Name() + "." + fo.Name()
+	if why, ok := stdRefused[q]; ok {
+		t.reject(call.Pos(), "a call of %s is not read: %s", q, why)
+	}
 }

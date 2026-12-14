@@ -90,6 +90,10 @@ type Verification struct {
 	// GoFuncs are the functions ReadsGo names, as they were read: verify
 	// compares each with Go compiled (see DiffGo).
 	GoFuncs []*goreader.Func
+	// Unicode is the unicode.Version of the tables the proof rests on, or ""
+	// when it rests on none: what it proved holds of a Go whose unicode
+	// package is of that version (see UnicodeVersionOf).
+	Unicode string
 	// Lemmas names the lemmas whose requires and ensures stand in for calls
 	// of a Go function that calls itself, `depth (of lib.Depth)`: they are
 	// in Calls too (see gorec.go). Induction is set when the function is a
@@ -688,9 +692,15 @@ type translator struct {
 
 	// goReads names the Go functions expanded (see gocall.go), and goTraces
 	// the returns of them met in the function's own body.
-	goReads  []string
-	goFuncs  []*goreader.Func
-	goTraces []goTrace
+	goReads []string
+	goFuncs []*goreader.Func
+	// unicode is set once the proof rests on the tables of the unicode
+	// package (see VC.Unicode).
+	unicode bool
+	// stringLemmas is set once lemmas of the functions of strings are said
+	// (see strlemmas.go).
+	stringLemmas bool
+	goTraces     []goTrace
 	// goExpanded counts the Go calls expanded, which maxGoExpanded caps.
 	goExpanded int
 	// goLoopVars are the symbols of the indexes of the Go loops open (see
@@ -700,10 +710,10 @@ type translator struct {
 	// tied; and byteFilters are the lemmas of filters of bytes, stated when a
 	// byte is read (see byteFilterLemma).
 	goLoopVars []string
+	// boundRunes are the runes a function given to a function of strings
+	// is expanded for (see stdFuncArg): what reads one is no constant.
+	boundRunes []string
 	goLoops    []goLoop
-	// runeRoots are the strings whose runes are decoded, with the decoding
-	// (see utf8Decode): a comparison with Go states them of an input.
-	runeRoots []runeRoot
 	// recursion says, of each function asked about, whether it reaches
 	// itself (see inline.go).
 	recursion map[string]bool
@@ -1108,6 +1118,9 @@ func (t *translator) translate() (*Verification, error) {
 	v := &Verification{Func: fn.Name}
 	defer func() {
 		v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
+		if t.unicode {
+			v.Unicode = unicodeVersion
+		}
 		v.Lemmas, v.direct = t.lemmasUsed, t.direct
 		if t.proving != nil && t.provingOpen {
 			v.Induction, v.Measure = t.proving.Qualified, t.measureName
@@ -1294,6 +1307,9 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 		b.WriteString(d + "\n")
 	}
 	for _, d := range t.funs {
+		if t.stringLemmas {
+			d = opaqueStrings(d)
+		}
 		b.WriteString(d + "\n")
 	}
 	for _, d := range t.decls {
@@ -2237,6 +2253,9 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		case "runesToString":
 			return t.runesToString(e, shown, env)
 		}
+		if isStringBuiltin(id.Name) {
+			return t.stringBuiltin(id.Name, e, shown, env)
+		}
 	}
 	if isListBuiltin(id.Name) && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
 		return t.listBuiltin(id.Name, e, env)
@@ -2254,7 +2273,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
-		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, toBytes, runeToInt, intToRune, map, filter and fold are supported)", id.Name)
+		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, map, filter and fold are supported)", id.Name)
 	}
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)

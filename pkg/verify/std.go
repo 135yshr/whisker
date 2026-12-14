@@ -19,7 +19,7 @@ import (
 // backwards is the one read forwards, which ends where it ends, or U+FFFD of
 // one byte where none does, so each is read forwards here.
 
-// goStd translates a call of a modelled function, and answers every result.
+// goStd translates a call of a modeled function, and answers every result.
 func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]val, error) {
 	args := make([]val, len(e.Args))
 	for i, a := range e.Args {
@@ -43,13 +43,13 @@ func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]
 	case "strings":
 		terms, err = t.stdStrings(fr, e, args, res)
 	default:
-		err = unsup("%s: %s.%s is not modelled", e.At, e.Pkg, e.Name)
+		err = unsup("%s: %s.%s is not modeled", e.At, e.Pkg, e.Name)
 	}
 	if err != nil {
 		return nil, err
 	}
 	if len(terms) != len(res) {
-		return nil, unsup("%s: %s.%s gives %d results, modelled as %d", e.At, e.Pkg, e.Name, len(res), len(terms))
+		return nil, unsup("%s: %s.%s gives %d results, modeled as %d", e.At, e.Pkg, e.Name, len(res), len(terms))
 	}
 	out := make([]val, len(terms))
 	for i, term := range terms {
@@ -62,11 +62,11 @@ func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]
 // the function name is written for.
 func stdArgs(e *goreader.Std, args []val, want ...sort) error {
 	if len(args) != len(want) {
-		return unsup("%s: %s.%s is given %d values, modelled with %d", e.At, e.Pkg, e.Name, len(args), len(want))
+		return unsup("%s: %s.%s is given %d values, modeled with %d", e.At, e.Pkg, e.Name, len(args), len(want))
 	}
 	for i, a := range args {
-		if !a.sort.equal(want[i]) && !(a.sort.bits == want[i].bits && a.sort.bits > 0 && !a.sort.isList()) {
-			return unsup("%s: a value given to %s.%s is not of the sort it is modelled with", e.At, e.Pkg, e.Name)
+		if !a.sort.equal(want[i]) && (a.sort.bits != want[i].bits || a.sort.bits <= 0 || a.sort.isList()) {
+			return unsup("%s: a value given to %s.%s is not of the sort it is modeled with", e.At, e.Pkg, e.Name)
 		}
 	}
 	return nil
@@ -135,7 +135,7 @@ func (t *translator) stdUnicode(e *goreader.Std, args []val) ([]string, error) {
 		}
 		return []string{"(or " + strings.Join(holds, " ") + ")"}, nil
 	}
-	return nil, unsup("%s: unicode.%s is not modelled", e.At, e.Name)
+	return nil, unsup("%s: unicode.%s is not modeled", e.At, e.Name)
 }
 
 // utf8Std are the functions of unicode/utf8 on strings, in the solver, defined
@@ -205,7 +205,7 @@ func (t *translator) stdUTF8(e *goreader.Std, args []val, res []sort) ([]string,
 		return []string{fmt.Sprintf("(not (= ((_ extract 7 6) %s) #b10))", args[0].term)}, nil
 	}
 	if err := stdArgs(e, args, stringSort); err != nil {
-		return nil, unsup("%s: of unicode/utf8, only the functions of a string or a rune are modelled, not %s", e.At, e.Name)
+		return nil, unsup("%s: of unicode/utf8, only the functions of a string or a rune are modeled, not %s", e.At, e.Name)
 	}
 	s := args[0].term
 	t.utf8StdFun()
@@ -228,5 +228,5 @@ func (t *translator) stdUTF8(e *goreader.Std, args []val, res []sort) ([]string,
 		n := fmt.Sprintf("((_ int2bv 64) (str.len %s))", s)
 		return []string{fmt.Sprintf("(u8_dl_r %s %s)", s, n), fmt.Sprintf("(u8_dl_w %s %s)", s, n)}, nil
 	}
-	return nil, unsup("%s: utf8.%s is not modelled", e.At, e.Name)
+	return nil, unsup("%s: utf8.%s is not modeled", e.At, e.Name)
 }

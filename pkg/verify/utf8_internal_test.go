@@ -29,8 +29,7 @@ func utf8Cases() []string {
 		}
 		cases = append(cases, string(b))
 	}
-	// Longer strings, as a comparison with Go gives, whose decoding it takes
-	// as Go's (see opaqueDecoding).
+	// Longer strings, as a comparison with Go gives.
 	for range 10 {
 		b := make([]byte, 20+r.IntN(21))
 		for i := range b {

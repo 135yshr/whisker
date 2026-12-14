@@ -254,20 +254,6 @@ func longestString(v rt.Value) int {
 	return 0
 }
 
-// groundBytes says what each byte of the string value v of the symbol x is,
-// for a script that reads bytes with byte_at.
-func groundBytes(x string, v rt.Value) string {
-	str, ok := v.(*rt.String)
-	if !ok {
-		return ""
-	}
-	var b strings.Builder
-	for k := 0; k < len(str.Val); k++ {
-		fmt.Fprintf(&b, "(assert (= (byte_at %s (_ bv%d 64)) (_ bv%d 8)))\n", x, k, str.Val[k])
-	}
-	return b.String()
-}
-
 // modelToken writes a value the solver gave, of the Go type ty and sort s, as
 // a token; named are the sentinel errors an error may be. A value the solver
 // shares with let is read through it.

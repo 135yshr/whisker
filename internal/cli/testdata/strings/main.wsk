@@ -1,0 +1,72 @@
+import go "example.com/app/name"
+import go "example.com/app/email"
+import go "strings"
+import go "unicode"
+import go "unicode/utf8"
+
+fn allowed(c Rune) Bool { unicode.isLetter(c) || unicode.isDigit(c) || unicode.isSpace(c) }
+
+// NAME-1: a string that is not valid UTF-8 is no display name.
+fn name1(s String) Bool
+  requires !utf8.validString(s)
+  ensures !result
+{
+  name.valid(s)
+}
+
+// NAME-2: nor is one of no characters, or more than 20.
+fn name2(s String) Bool
+  requires len(toRunes(s)) < 1 || len(toRunes(s)) > 20
+  ensures !result
+{
+  name.valid(s)
+}
+
+// NAME-3: nor is one with a character that is not a letter, a digit or a space.
+fn name3(s String) Bool
+  requires filter(toRunes(s), fn(c) { !allowed(c) }) != []
+  ensures !result
+{
+  name.valid(s)
+}
+
+// NAME-4: and the rest are names exactly when they neither begin nor end with a space.
+fn name4(s String) Bool
+  requires utf8.validString(s)
+  requires len(toRunes(s)) >= 1 && len(toRunes(s)) <= 20
+  requires filter(toRunes(s), fn(c) { !allowed(c) }) == []
+  ensures result == (trim(s) == s)
+{
+  name.valid(s)
+}
+
+// EMAIL-1: normalizing twice is normalizing once.
+fn email1(s String) Bool
+  ensures result
+{
+  email.normalize(email.normalize(s)) == email.normalize(s)
+}
+
+// EMAIL-2: the two parts joined by @ give back the normalized address.
+fn email2(s String) Bool
+  ensures result
+{
+  match email.parse(s) {
+    Ok(addr) => addr.string() == email.normalize(s)
+    Err(e) => e == email.errNoAt
+  }
+}
+
+// BUILTIN-1: contains is strings.Contains, for every string.
+fn builtin1(s String, sub String) Bool
+  ensures result
+{
+  contains(s, sub) == strings.contains(s, sub)
+}
+
+// BUILTIN-2: split, then join, gives back the string.
+fn builtin2(s String, sep String) Bool
+  ensures result
+{
+  join(split(s, sep), sep) == s
+}
