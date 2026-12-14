@@ -701,6 +701,9 @@ type translator struct {
 	// byte is read (see byteFilterLemma).
 	goLoopVars []string
 	goLoops    []goLoop
+	// runeRoots are the strings whose runes are decoded, with the decoding
+	// (see utf8Decode): a comparison with Go states them of an input.
+	runeRoots []runeRoot
 	// recursion says, of each function asked about, whether it reaches
 	// itself (see inline.go).
 	recursion map[string]bool
@@ -2195,8 +2198,10 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 			return t.runeToInt(e, shown, env)
 		case "intToRune":
 			return t.intToRune(e, shown, env)
-		case "toRunes", "runesToString":
-			return val{}, unsup("%s is not supported: it takes UTF-8 apart or puts it together, and a String is bytes here (reading UTF-8 is a later stage)", id.Name)
+		case "toRunes":
+			return t.toRunes(e, shown, env)
+		case "runesToString":
+			return t.runesToString(e, shown, env)
 		}
 	}
 	if isListBuiltin(id.Name) && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {

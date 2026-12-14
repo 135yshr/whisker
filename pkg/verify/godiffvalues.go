@@ -118,7 +118,11 @@ const goStringLen = 80
 // bytes at the ends of ASCII and of a byte, and printable runs of lengths
 // around the ones a check of a length is likely to name.
 func goStringGen() rttesting.Gen {
-	edges := []string{"", "a", " ", "~", "\x00", "\x7f", "\x80", "\xff", "é"}
+	// UTF-8 of each width, and each way it is invalid: a stray continuation
+	// byte, an encoding cut short, an overlong one, a surrogate, one above
+	// U+10FFFF.
+	edges := []string{"", "a", " ", "~", "\x00", "\x7f", "\x80", "\xff", "é", "日本", "😀x",
+		"\xe6\x97", "a\xc3", "\xc0\xaf", "\xe0\x80\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xf0\x9f\x98"}
 	for _, n := range []int{8, 11, 12, 13, 16, 32, 63, 64, 65} {
 		edges = append(edges, strings.Repeat("a", n))
 	}

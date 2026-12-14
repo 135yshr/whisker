@@ -24,7 +24,8 @@
 //     one included; a constant of a named type is refused, since printing it
 //     would run its Error or String method), and a loop:
 //     for i := a; i < b; i++ { ... }, for i := range n over an integer or
-//     for i, x := range xs over a slice (xs is held once, before it),
+//     for i, x := range xs over a slice (xs is held once, before it), or
+//     for _, r := range s over a string, read as a range over []rune(s),
 //     whose bound does not read i and whose body assigns neither i nor x. A
 //     body that assigns nothing declared outside it may return (a search); one
 //     that assigns variables declared outside it carries them from one
@@ -39,7 +40,8 @@
 //     which is empty, but not xs == nil; xs[i] = v (Update)
 //     and xs = append(xs, ...) (Append) of a slice made in the function that
 //     shares its elements with nothing (see checkWrites); for errors, nil and
-//     sentinels
+//     sentinels; a rune, an int32, a rune literal, []rune(s) (Runes) and
+//     string(rs) of a []rune (RunesString)
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
 //     with a constant message, that nothing in the module assigns, takes the
 //     address of or ranges into. It is the one package variable that is read.
@@ -53,8 +55,8 @@
 //     it calls back was still being read is rejected with that function.
 //
 // Everything else is refused with a reason: other loops, a range over a string
-// (it yields runes; an index loop reads the bytes), joining strings,
-// conversions to or from a string, writing to a slice from outside or to one
+// that names its index (an offset in bytes), joining strings, conversions to
+// or from a string other than []rune(s) and string(rs), writing to a slice from outside or to one
 // that could share its elements, other forms of append, a slice with a
 // capacity (xs[i:j:k]), arrays, maps, pointers to anything
 // but a struct, a pointer that may be nil (the zero value of a pointer or of a

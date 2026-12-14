@@ -1921,8 +1921,23 @@ any other `n`. A counterexample shows a `Rune` as it is written, `c = 'b'`, and
 one that is not a code point as a number, `c = -1`; the run in Go that confirms
 it is given that `Rune`, not the `Int` of the same number. A `Rune` is read as a
 parameter, a result, a local and an element of a tuple, an `Option`, a `Result`,
-a `Dict`, a list or a struct; `toRunes` and `runesToString`, which take UTF-8
-apart or put it together, are refused: that is a later stage. A function with
+a `Dict`, a list or a struct. `toRunes(s)` decodes the bytes of `s` as Go's
+`[]rune(s)` does, valid UTF-8 or not: a byte that does not start a valid
+sequence is `U+FFFD` and takes one byte; and `runesToString(cs)` encodes as Go's
+`string(rs)` does, a `Rune` that is not a code point as `U+FFFD`. A string
+literal is decoded when the script is written. Another string is decoded by a
+function of the solver's over its bytes, which it knows for the first four
+bytes, as for `toBytes` (above): a theorem about the runes of every string, or
+of one a `requires` fixes to at most four bytes, is proved, and one that needs
+a longer string to be worked out is `unknown`. The solver is told that a string
+has no more runes than bytes. The solver's decoding and encoding are checked
+against Go's on edge cases and on random bytes, invalid UTF-8 among them.
+Known limits: the bytes of a string decoded in a function given to `map`,
+`filter` or `fold` are not tied to its characters, so a claim about its runes
+there is `unknown` rather than a counterexample; and the comparison with Go
+takes the decoding of each input string as Go's, but works out the decoding of
+any other string, a slice of one say, itself, which on a long string may not
+finish, and the proof is then `unknown`. A function with
 a `Rune` anywhere in it, in its signature or in a value its body makes, is not
 exported to Lean, whose `Char` is a code point and so is narrower than a `Rune`.
 
@@ -2658,15 +2673,18 @@ What is read:
   those of a field it embeds, nor as one: the program keeps the Go value of
   such a type and hands that back to Go, which may have changed its elements
   since Whisker read them.
-  A `rune` is not read yet: a function with one as a parameter, a result or a
-  local, or a rune literal, is refused with the reason `a rune is not read yet`;
+  A `rune` (an `int32`, which a Whisker `Rune` is) and a rune literal are read,
+  and so are `[]rune(s)`, the runes of a string decoded as `toRunes` does, and
+  `string(rs)` of a `[]rune`, encoded as `runesToString` does. A `[]rune` the
+  function makes with `[]rune(s)` is its own, and may be written to;
 - `if` and `else` (with an init statement), `return`, a `switch` on a value
   without `fallthrough`, a `switch` with no tag (a `default` and several values
   in a `case` are fine), local variables with `:=`, `var` and `=`, `x += 1` and
   the other operators that assign, `x++` and `x--`, and blocks;
 - a loop: `for i := a; i < b; i++ { ... }`, `for i := range n` over an
   integer `n`, or `for i, x := range xs` over a slice (either name may be `_`
-  or left out; `xs` is evaluated once), whose bound does not read `i` and whose
+  or left out; `xs` is evaluated once), or `for _, r := range s` over a
+  string, which is a range over `[]rune(s)`, whose bound does not read `i` and whose
   body assigns neither `i` nor `x`. A body that assigns nothing declared
   outside it (its own locals are fine) may `return`: the loop is a search, the
   first `i` at which the body returns, or none. A body that assigns variables
@@ -2706,9 +2724,10 @@ What is not read, and the reason the error gives: a loop of another form
 that assigns its own `i` or `x`, a bound that reads a variable the body
 assigns (Go reads it again before each iteration), a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
-with a loop of its own), a `range` over anything but an integer or a slice (over a
-string, which yields runes in Go: `for i := 0; i < len(s); i++` reads its
-bytes), joining strings with `+`, a conversion to or from a string, writing to
+with a loop of its own), a `range` over anything but an integer, a slice or a string, a range over a
+string that names its index (`for i, r := range s`: the index is the offset of
+the rune in bytes, which is not read), joining strings with `+`, a conversion
+to or from a string but for `[]rune(s)` and `string(rs)`, writing to
 a slice that comes from outside or that could share its elements (`ys := xs`
 of a slice written to, `S{X: xs}`, passing it to a call that could hand it
 back, ranging over it in a loop that writes it), `append` in any other form
@@ -2885,7 +2904,12 @@ range, with the variables as the loop has left them there. The solver
 has no induction, so a fact about a fold over a slice it does not know
 (`total >= 0` over prices that are not negative) is `unknown`, as for
 `fold`; over a list written out, or up to an integer bound it can count to
-(`requires n <= 4`), it is proved. A
+(`requires n <= 4`), it is proved. A variable of a fold that goes up by the
+same amount at each index, as a count does (`n++`, `n += 2`, the amount read
+neither from the index nor from a variable the loop changes), is said in closed
+form as well, its start plus the amount times the number of indexes, wrapping
+as Go's integer does: so `for range s { n++ }` is proved to be
+`len(toRunes(s))` for every string. A
 fold whose body also returns or panics is not supported yet (`the loop in
 lib.F assigns s, declared outside it, and also returns or panics, which is not
 supported yet`). The comparison with Go runs the loop: one whose bound is far

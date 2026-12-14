@@ -2,6 +2,7 @@ package verify
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -248,6 +249,11 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 		bodies = append(bodies, fmt.Sprintf("(ite (%s %s %s) %s %s)", le, k, lo.term, inits[i].term, step))
 	}
 	t.defs = append(t.defs, fmt.Sprintf("(define-funs-rec (%s) (%s))", strings.Join(heads, " "), strings.Join(bodies, " ")))
+	for i, name := range s.Accs {
+		if x, ok := t.constantStep(defMark, flow.env[name].term, accs[i].term, open); ok {
+			t.lemmas = append(t.lemmas, closedForm(uptos[i], inits[i], t.letIn(defMark, x), lo.term, t.fresh("k"), is))
+		}
+	}
 
 	// An obligation of the body is asked at j with the variables it reads
 	// as the loop has left them. One it does not read is left free,
@@ -278,4 +284,97 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 		after[name] = val{term: fmt.Sprintf("(%s %s)", uptos[i], hi.term), sort: inits[i].sort}
 	}
 	return after, nil
+}
+
+// constantStep reports whether the body leaves in the variable acc what acc
+// was plus x, the same at every index: term, what the body leaves, is
+// (bvadd acc x) or (bvadd x acc), through the definitions of the body (from
+// mark on), and x names neither the index nor any variable the loop carries
+// (open). x is a term of the body, its definitions not let.
+func (t *translator) constantStep(mark int, term, acc string, open []string) (string, bool) {
+	for range len(t.defRecs) {
+		i := slices.IndexFunc(t.defRecs[mark:], func(d defRec) bool { return d.name == term })
+		if i < 0 {
+			break
+		}
+		term = t.defRecs[mark+i].term
+	}
+	args, ok := topArgs(term, "bvadd")
+	if !ok || len(args) != 2 {
+		return "", false
+	}
+	var x string
+	switch acc {
+	case args[0]:
+		x = args[1]
+	case args[1]:
+		x = args[0]
+	default:
+		return "", false
+	}
+	if t.dependsOn(x, open) {
+		return "", false
+	}
+	return x, true
+}
+
+// closedForm is the lemma of a fold whose step adds x to the variable upto
+// says (see goFold): from lo on, upto(k) is init plus x times k-lo, k a
+// symbol of its own. It holds by
+// induction on k, in the arithmetic of bit vectors, which wraps as Go does:
+// upto(lo) is init, and upto(k), for k above lo, is upto(k-1) plus x. k-lo is
+// not negative, so it is the number of steps however wide the variable is:
+// zero-extended to a wider one, and taken modulo a narrower one, which is
+// what adding x that many times is.
+func closedForm(upto string, init val, x, lo, k string, is sort) string {
+	le := "bvule"
+	if is.signed {
+		le = "bvsle"
+	}
+	steps := "(bvsub " + k + " " + lo + ")"
+	switch w := init.sort.bits; {
+	case is.bits < w:
+		steps = fmt.Sprintf("((_ zero_extend %d) %s)", w-is.bits, steps)
+	case is.bits > w:
+		steps = fmt.Sprintf("((_ extract %d 0) %s)", w-1, steps)
+	}
+	return fmt.Sprintf("(forall ((%s %s)) (! (=> (%s %s %s) (= (%s %s) (bvadd %s (bvmul %s %s)))) :pattern ((%s %s))))",
+		k, is.smt(), le, lo, k, upto, k, init.term, x, steps, upto, k)
+}
+
+// topArgs is the arguments of term when it is an application of op, each as
+// written.
+func topArgs(term, op string) ([]string, bool) {
+	if !strings.HasPrefix(term, "("+op+" ") || !strings.HasSuffix(term, ")") {
+		return nil, false
+	}
+	inner := term[len(op)+2 : len(term)-1]
+	var args []string
+	depth, start, quoted := 0, 0, false
+	for i := 0; i < len(inner); i++ {
+		switch c := inner[i]; {
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+			if depth < 0 {
+				return nil, false
+			}
+		case c == ' ' && depth == 0:
+			if i > start {
+				args = append(args, inner[start:i])
+			}
+			start = i + 1
+		}
+	}
+	if depth != 0 || quoted {
+		return nil, false
+	}
+	if start < len(inner) {
+		args = append(args, inner[start:])
+	}
+	return args, true
 }

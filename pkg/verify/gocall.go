@@ -667,6 +667,18 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return x, nil
 		}
 		return val{term: extend(x.term, x.sort, to.bits), sort: to}, nil
+	case *goreader.Runes:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		return t.utf8Decode(x, t.goSort(*e.T.Elem)), nil
+	case *goreader.RunesString:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		return t.utf8Encode(x), nil
 	case *goreader.Call:
 		rs, err := t.goCallExpr(fr, e, env)
 		if err != nil {

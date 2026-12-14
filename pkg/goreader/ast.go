@@ -298,6 +298,26 @@ type Convert struct {
 	At Pos
 }
 
+// Runes is []rune(X) of a string X: its UTF-8 decoded as Go decodes it, a
+// slice of int32 of its own. A byte that does not start a valid encoding
+// (a stray continuation byte, an encoding cut short, an overlong one, a
+// surrogate or one above U+10FFFF) is U+FFFD, and takes one byte. A range over
+// a string is a range over Runes of it.
+type Runes struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
+// RunesString is string(X) of a slice X of int32: each rune's UTF-8, one after
+// another. A rune that is no code point (negative, a surrogate or above
+// U+10FFFF) is U+FFFD's.
+type RunesString struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
 // Call calls Func with Args, which are in the order of its parameters.
 type Call struct {
 	Func *Func
@@ -390,6 +410,11 @@ func (e *Unary) Type() Type   { return e.T }
 func (e *Binary) Type() Type  { return e.T }
 func (e *Convert) Type() Type { return e.T }
 func (e *Call) Type() Type    { return e.Results[0] }
+
+func (e *Runes) Type() Type       { return e.T }
+func (e *RunesString) Type() Type { return e.T }
+func (e *Runes) Pos() Pos         { return e.At }
+func (e *RunesString) Pos() Pos   { return e.At }
 
 func (e *Len) Type() Type       { return e.T }
 func (e *Index) Type() Type     { return e.T }

@@ -247,6 +247,8 @@ type goModelOf struct {
 	// roots are the strings it reads a byte of (see tieBytes), whose bytes
 	// an input states as well where they are not a parameter.
 	roots []string
+	// runes are the strings whose runes it decodes (see groundRunes).
+	runes []runeRoot
 	// loops are the loops of the model (see goFor).
 	loops []goLoop
 	// deep is true on an input that calls a function that calls itself
@@ -351,6 +353,7 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	}
 	m.bytes = t.declared["byte_at"]
 	m.roots = t.byteRoots
+	m.runes = t.runeRoots
 	m.loops = t.goLoops
 	// The model is evaluated on inputs it is given, where the recursive
 	// functions unfold to values, and every list is as long as it is: the
@@ -401,11 +404,12 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 		}
 		head = strings.Join(kept, "\n")
 	}
-	b.WriteString(head)
 	syms := make([]string, len(m.params))
 	for i, p := range m.params {
 		syms[i] = p.term
 	}
+	head = opaqueDecoding(head, m.runes, syms)
+	b.WriteString(head)
 	// What each input asks besides: in a fold, an obligation at each index
 	// up to the longest string or slice of the input, evaluated in the
 	// model, since everything it rests on is fixed there; and the
@@ -424,6 +428,7 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 			fmt.Fprintf(&b, "(assert (= %s %s))\n", p.term, smtGoValue(c[i], m.f.Params[i].Type, p.sort))
 			if m.bytes && m.f.Params[i].Type.Kind == goreader.String {
 				b.WriteString(groundBytes(p.term, c[i]))
+				b.WriteString(groundRunes(m.runes, p.term, c[i]))
 			}
 			longest = max(longest, longestString(c[i]))
 			upto = max(upto, smallInt(c[i]))

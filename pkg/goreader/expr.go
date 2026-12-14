@@ -20,11 +20,8 @@ var binaryOps = map[token.Token]string{
 // expr reads an expression. What go/types folded to a constant is its value.
 func (t *fn) expr(e ast.Expr) Expr {
 	e = ast.Unparen(e)
-	// go/types gives a rune literal the type of what it meets (an int in
-	// n == 'a'), so the literal is looked for as it was written.
-	if lit, ok := e.(*ast.BasicLit); ok && lit.Kind == token.CHAR {
-		t.reject(e.Pos(), "a rune is not read yet")
-	}
+	// A rune literal is a constant, of the type go/types gives it: rune where
+	// it stands alone, an int in n == 'a'.
 	if tv, ok := t.p.info.Types[e]; ok && tv.Value != nil {
 		return t.lit(e, tv)
 	}
@@ -348,7 +345,13 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 		to := t.convert(e.Pos(), tv.Type)
 		x := t.expr(e.Args[0])
 		if (to.Kind == String) != (x.Type().Kind == String) {
-			t.reject(e.Pos(), "a conversion to or from a string is not read")
+			switch {
+			case to.Kind == SliceKind && isRune(*to.Elem):
+				return &Runes{X: x, T: to, At: at}
+			case x.Type().Kind == SliceKind && isRune(*x.Type().Elem):
+				return &RunesString{X: x, T: to, At: at}
+			}
+			t.reject(e.Pos(), "a conversion to or from a string is not read, but for []rune(s) and string(rs)")
 		}
 		if to.Kind == Struct || to.Kind == Error {
 			t.reject(e.Pos(), "a conversion of a struct or an error is not read")
@@ -506,4 +509,9 @@ func (t *fn) cycle(low int) {
 		t.r.active[key].Recursive = true
 	}
 	t.low = min(t.low, low)
+}
+
+// isRune reports whether ty is int32, which rune is another name of.
+func isRune(ty Type) bool {
+	return ty.Kind == Int && ty.Bits == 32 && ty.Signed
 }

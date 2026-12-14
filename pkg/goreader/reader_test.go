@@ -168,7 +168,7 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"loop assigning its index", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\ti = a\n\t}\n\treturn a\n}", "5", "a loop that assigns i, which the loop declares, is not read"},
 		{"range assigning its index", "func F(p []int) int {\n\tfor i := range p {\n\t\ti = p[i]\n\t}\n\treturn 0\n}", "5", "a loop that assigns i, which the loop declares, is not read"},
 		{"range assigning its element", "func F(p []int) int {\n\tfor _, x := range p {\n\t\tx = p[x]\n\t}\n\treturn 0\n}", "5", "a loop that assigns x, which the loop declares, is not read"},
-		{"range loop", "func F(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}", "4", "a range over a string is not read"},
+		{"range loop", "func F(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}", "4", "the byte offset a range over a string gives is not read"},
 		{"loop without a condition", "func F(a int) int {\n\tfor i := 0; ; i++ {\n\t\tif i == a {\n\t\t\treturn i\n\t\t}\n\t}\n}", "4", "a loop without a condition is not read"},
 		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, or pointers to them, is not read"},
 		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, or pointers to them, is not read"},
