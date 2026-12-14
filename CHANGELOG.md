@@ -1,3 +1,8 @@
+# [v0.101.0](https://github.com/135yshr/whisker/compare/v0.100.0...v0.101.0) (2026-12-14)
+
+## ✨ New Features
+- [`7a0ba1c`](https://github.com/135yshr/whisker/commit/7a0ba1c)  feat: verify reads strings, unicode and unicode/utf8, and the string builtins (#167) (Issues: [`#167`](https://github.com/135yshr/whisker/issues/167) [`#119`](https://github.com/135yshr/whisker/issues/119) [`#159`](https://github.com/135yshr/whisker/issues/159) [`#118`](https://github.com/135yshr/whisker/issues/118))
+
 # [v0.100.0](https://github.com/135yshr/whisker/compare/v0.99.0...v0.100.0) (2026-12-14)
 
 ## ✨ New Features
