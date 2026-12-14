@@ -148,9 +148,9 @@ func Counts(xs []int) int {
 // Go can allocate.
 func TestMakeIsZeroValues(t *testing.T) {
 	wantProved(t, goRun(t, makeGo, "fn f(n Int, i Int) Int\n  requires n > 0 && n < 100 && i > 0 && i < n\n  ensures result == 7 + n\n{\n  lib.filled(n, i)\n}\n", "f"))
-	wantCounterexample(t, goRun(t, makeGo, "fn f(n Int, i Int) Int\n  requires n > -100 && n < 100 && i == 0\n  ensures true\n{\n  lib.filled(n, i)\n}\n", "f"), "", "the length made at lib/lib.go:4 is between 0 and 4294967296 (in lib.Filled)")
+	wantCounterexample(t, goRun(t, makeGo, "fn f(n Int, i Int) Int\n  requires n > -100 && n < 100 && i == 0\n  ensures true\n{\n  lib.filled(n, i)\n}\n", "f"), "", "the length made at lib/lib.go:4 is not negative (in lib.Filled)")
 	wantProved(t, goRun(t, makeGo, "fn f(a Int, b Int) Int\n  requires a >= 0 && a < 3 && b >= 0 && b < 3 && a != b\n  ensures result == (if a == 0 || b == 0 { 100 } else { 0 }) + (if a == 1 || b == 1 { 10 } else { 0 }) + (if a == 2 || b == 2 { 1 } else { 0 })\n{\n  lib.counts([a, b])\n}\n", "f"))
-	wantCounterexample(t, goRun(t, makeGo, "fn f(n Int) Int\n  requires n >= 0\n  ensures true\n{\n  lib.huge(n)\n}\n", "f"), "", "the length made at lib/lib.go:10 is between 0 and 4294967296 (in lib.Huge)")
+	wantCounterexample(t, goRun(t, makeGo, "fn f(n Int) Int\n  requires n >= 0\n  ensures true\n{\n  lib.huge(n)\n}\n", "f"), "", "the length made at lib/lib.go:10 is at most 4294967296, which every target allocates (in lib.Huge)")
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + makeGo}, "lib.Filled", "lib.Counts")
 	for _, f := range funcs {
 		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
@@ -170,19 +170,27 @@ func TestMakeIsLimitedByWhatTheTargetAllocates(t *testing.T) {
 		return map[string]string{"lib/lib.go": "package lib\n\ntype P struct{ A, B, C int64 }\n\nfunc Words(n int) int { return len(make([]int64, n)) }\n\nfunc Points(n int) int { return len(make([]P, n)) }\n"}
 	}
 	wantCounterexample(t, goRunFiles(t, files(), "386", "fn f(n Int) Int\n  requires n >= 0 && n < 2147483647\n  ensures true\n{\n  lib.words(n)\n}\n", "f"), "",
-		"the length made at lib/lib.go:5 is between 0 and 268435455 (in lib.Words)")
+		"the length made at lib/lib.go:5 is at most 268435455, which every target allocates (in lib.Words)")
 	wantProved(t, goRunFiles(t, files(), "386", "fn f(n Int) Int\n  requires n >= 0 && n <= 268435455\n  ensures result == n\n{\n  lib.words(n)\n}\n", "f"))
 	wantCounterexample(t, goRunFiles(t, files(), "386", "fn f(n Int) Int\n  requires n >= 0 && n <= 268435455\n  ensures true\n{\n  lib.points(n)\n}\n", "f"), "",
-		"the length made at lib/lib.go:7 is between 0 and 89478485 (in lib.Points)")
+		"the length made at lib/lib.go:7 is at most 89478485, which every target allocates (in lib.Points)")
 	wantProved(t, goRunFiles(t, files(), "amd64", "fn f(n Int) Int\n  requires n >= 0 && n <= 4294967296\n  ensures result == n\n{\n  lib.points(n)\n}\n", "f"))
 }
 
-// A make past its bound, or a slice out of range, is confirmed and reported
-// when the function also calls a fn of its own, whose contract the
-// counterexample rests on.
+// A make of a negative length, and a slice whose bounds are out of order,
+// are confirmed and reported when the function also calls a fn of its own,
+// whose contract the counterexample rests on. A make longer than the model
+// allows, or a slice past the length, is not: Go may make the one, and the
+// other may be within the capacity, which the model does not have.
 func TestMakeAndSliceAreConfirmedPastAHelper(t *testing.T) {
 	const helper = "fn same(n Int) Int\n  ensures result == n\n{\n  n\n}\n\n"
-	wantCounterexample(t, goRun(t, makeGo, helper+"fn f(n Int) Int\n  requires n >= 0\n  ensures true\n{\n  lib.huge(same(n))\n}\n", "f"), "", "the length made at lib/lib.go:10 is between 0 and 4294967296 (in lib.Huge)")
-	const cutGo = "func Cut(xs []int, i int) int {\n\treturn len(xs[i:])\n}\n"
-	wantCounterexample(t, goRun(t, cutGo, helper+"fn f(xs List[Int], i Int) Int\n  requires i >= 0\n  ensures true\n{\n  lib.cut(xs, same(i))\n}\n", "f"), "", "the bounds of the slice at lib/lib.go:4 are in range (in lib.Cut)")
+	wantCounterexample(t, goRun(t, makeGo, helper+"fn f(n Int) Int\n  requires n < 0\n  ensures true\n{\n  lib.huge(same(n))\n}\n", "f"), "", "the length made at lib/lib.go:10 is not negative (in lib.Huge)")
+	if rep := goRun(t, makeGo, helper+"fn f(n Int) Int\n  requires n >= 0\n  ensures true\n{\n  lib.huge(same(n))\n}\n", "f"); rep.Status != verify.Unknown || rep.Violates != "the length made at lib/lib.go:10 is at most 4294967296, which every target allocates (in lib.Huge)" {
+		t.Errorf("got %s (%s), breaks %q", rep.Status, rep.Detail, rep.Violates)
+	}
+	const cutGo = "func Cut(xs []int, i int, j int) int {\n\treturn len(xs[i:j])\n}\n"
+	wantCounterexample(t, goRun(t, cutGo, helper+"fn f(xs List[Int], i Int, j Int) Int\n  requires 0 <= j && j < i\n  ensures true\n{\n  lib.cut(xs, same(i), j)\n}\n", "f"), "", "the bounds of the slice at lib/lib.go:4 are in order (in lib.Cut)")
+	if rep := goRun(t, cutGo, helper+"fn f(xs List[Int], i Int, j Int) Int\n  requires 0 <= i && i <= j\n  ensures true\n{\n  lib.cut(xs, i, same(j))\n}\n", "f"); rep.Status != verify.Unknown || rep.Violates != "the slice at lib/lib.go:4 ends within the length of what it slices (in lib.Cut)" {
+		t.Errorf("got %s (%s), breaks %q", rep.Status, rep.Detail, rep.Violates)
+	}
 }

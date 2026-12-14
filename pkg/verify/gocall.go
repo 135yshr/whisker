@@ -731,12 +731,15 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		if !n.sort.isInt() || !s.isList() || !z.sort.equal(*s.elem) {
 			return val{}, unsup("%s: a make of something that is not a slice in %s", e.At, fr.f.Qualified)
 		}
-		// Go panics on a negative length, and on one whose elements do not fit
-		// in what it may allocate: a longer slice than the reader found Go
-		// allocates on every target of the architecture is asked not to be made.
+		// Go panics on a negative length. A longer slice than the reader found
+		// Go allocates on every target of the architecture is asked not to be
+		// made as well, but Go may make one, or stop for want of memory: that
+		// is the model's limit (an "allocation"), which no run confirms.
 		w := index65(n)
-		t.goObligation("make", fmt.Sprintf("the length made at %s is between 0 and %d (in %s)", e.At, e.Max, fr.f.Qualified),
-			fmt.Sprintf("(or (bvslt %s (_ bv0 65)) (bvsgt %s (_ bv%d 65)))", w, w, min(e.Max, maxMake)))
+		t.goObligation("make", fmt.Sprintf("the length made at %s is not negative (in %s)", e.At, fr.f.Qualified),
+			fmt.Sprintf("(bvslt %s (_ bv0 65))", w))
+		t.goObligation("allocation", fmt.Sprintf("the length made at %s is at most %d, which every target allocates (in %s)", e.At, e.Max, fr.f.Qualified),
+			fmt.Sprintf("(bvsgt %s (_ bv%d 65))", w, min(e.Max, maxMake)))
 		n64 := extend(w, sort{bits: 65, signed: true}, 64)
 		term := fmt.Sprintf("(%s %s %s)", t.repFun(s), n64, z.term)
 		t.lengthFact(s, term, fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s %s))", n64, n64, bvLit(maxMake, sort{bits: 64, signed: true})), n64)
@@ -931,8 +934,13 @@ func (t *translator) goSubList(fr *goFrame, e *goreader.Slice, x val, env map[st
 		*b.n64 = extend(*b.w, sort{bits: 65, signed: true}, 64)
 	}
 	if e.Lo != nil || e.Hi != nil {
-		bad := fmt.Sprintf("(not (and (bvsle (_ bv0 65) %s) (bvsle %s %s) (bvsle %s %s)))", lo, lo, hi, hi, extend(n.term, n.sort, 65))
-		t.goObligation("slice", fmt.Sprintf("the bounds of the slice at %s are in range (in %s)", e.At, fr.f.Qualified), bad)
+		// Bounds out of order, or below 0, panic in Go. One past the length
+		// panics only past the capacity, which the model does not have: that
+		// is the model's limit (a "capacity"), which no run confirms.
+		t.goObligation("slice", fmt.Sprintf("the bounds of the slice at %s are in order (in %s)", e.At, fr.f.Qualified),
+			fmt.Sprintf("(not (and (bvsle (_ bv0 65) %s) (bvsle %s %s)))", lo, lo, hi))
+		t.goObligation("capacity", fmt.Sprintf("the slice at %s ends within the length of what it slices (in %s)", e.At, fr.f.Qualified),
+			fmt.Sprintf("(bvsgt %s %s)", hi, extend(n.term, n.sort, 65)))
 	}
 	if e.Lo == nil && e.Hi == nil {
 		return x, nil

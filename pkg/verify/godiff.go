@@ -268,7 +268,7 @@ type goFail struct {
 }
 
 // goPanicKind is the panic each kind of obligation stands for.
-var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime", "make": "runtime"}
+var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime", "make": "runtime", "allocation": "runtime", "capacity": "runtime"}
 
 // modelGoUnrolled is modelGo, with a function that calls itself expanded as
 // deep as goUnroll allows within maxGoExpanded: 32 calls, or fewer when they

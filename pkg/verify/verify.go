@@ -152,7 +152,10 @@ type Param struct {
 type Obligation struct {
 	// Kind is "ensures", "divisor", "index", "overflow" or "call"; or, in a
 	// Go function that is expanded, "shift", "panic", "slice", "make", or
-	// "argument" for a Whisker number handed to a narrower Go parameter.
+	// "argument" for a Whisker number handed to a narrower Go parameter; or
+	// "allocation" or "capacity", where the model asks more than Go does (a
+	// make longer than every target allocates, a slice past the length but
+	// perhaps not past the capacity), which no run of Go confirms.
 	Kind string
 	// Description says what is to be proved, in the program's own terms.
 	Description string

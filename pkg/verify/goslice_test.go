@@ -177,7 +177,8 @@ func TestASliceOfASliceIsItsElements(t *testing.T) {
 	wantProved(t, goRun(t, sliceGo, "fn f(xs List[Int]) Int\n  requires len(xs) >= 2 && len(xs) < 100 && xs[1] >= 0 && xs[1] < 100\n  ensures result == (len(xs) - 1) * 100 + xs[1]\n{\n  lib.rest(xs)\n}\n", "f"))
 	wantCounterexample(t, goRun(t, sliceGo, "fn f(xs List[Int]) Int\n  requires len(xs) < 100 && len(xs) >= 1\n  ensures true\n{\n  lib.rest(xs)\n}\n", "f"), "", "the index at lib/lib.go:58 is in range (in lib.Rest)")
 	wantProved(t, goRun(t, sliceGo, "fn f(xs List[Int], i Int, j Int) Int\n  requires 0 <= i && i <= j && j <= len(xs)\n  ensures result == j - i\n{\n  lib.window(xs, i, j)\n}\n", "f"))
-	wantCounterexample(t, goRun(t, sliceGo, "fn f(xs List[Int], i Int, j Int) Int\n  requires 0 <= i && i <= j\n  ensures true\n{\n  lib.window(xs, i, j)\n}\n", "f"), "", "the bounds of the slice at lib/lib.go:62 are in range (in lib.Window)")
+	wantCounterexample(t, goRun(t, sliceGo, "fn f(xs List[Int], i Int, j Int) Int\n  requires 0 <= i && i <= j\n  ensures true\n{\n  lib.window(xs, i, j)\n}\n", "f"), "", "the slice at lib/lib.go:62 ends within the length of what it slices (in lib.Window)")
+	wantCounterexample(t, goRun(t, sliceGo, "fn f(xs List[Int], i Int, j Int) Int\n  requires 0 <= j && j < i\n  ensures true\n{\n  lib.window(xs, i, j)\n}\n", "f"), "", "the bounds of the slice at lib/lib.go:62 are in order (in lib.Window)")
 	wantProved(t, goRun(t, sliceGo, "fn f(a Int, b Int, c Int) Int\n  requires a > -100 && a < 100 && b > -100 && b < 100 && c > -100 && c < 100\n  ensures result == b + c\n{\n  lib.sumFrom([a, b, c], 1)\n}\n", "f"))
 	wantProved(t, goRun(t, sliceGo, "fn f(xs List[Int]) Int\n  requires len(xs) >= 1 && len(xs) < 100 && xs[0] > -100 && xs[0] < 100\n  ensures result == xs[0] + len(xs)\n{\n  lib.head(xs)\n}\n", "f"))
 }
