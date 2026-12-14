@@ -468,6 +468,12 @@ func TestAStdModelOfIntIsNotTranslatedOnA32BitTarget(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "strings.Index is modeled for an int of 64 bits, and this target's int is of 32") {
 		t.Fatalf("got %v", err)
 	}
+	// An int given to one is refused too.
+	files = map[string]string{"lib/lib.go": "package lib\n\nimport \"strings\"\n\nfunc Twice(s string, n int) string { return strings.Repeat(s, n) }\n"}
+	_, err = goTranslate(t, files, "386", "fn twice(s String, n Int) String\n  requires n == 2\n  ensures result == s + s\n{\n  lib.twice(s, n)\n}\n", "twice")
+	if err == nil || !strings.Contains(err.Error(), "strings.Repeat is modeled for an int of 64 bits, and this target's int is of 32") {
+		t.Fatalf("got %v", err)
+	}
 	files = map[string]string{"lib/lib.go": "package lib\n\nimport \"strings\"\n\nfunc Has(s string) bool { return strings.Contains(s, \"b\") }\n"}
 	wantProved(t, goRunFiles(t, files, "386", "fn has(s String) Bool\n  requires s == \"ab\"\n  ensures result\n{\n  lib.has(s)\n}\n", "has"))
 }

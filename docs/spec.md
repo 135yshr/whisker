@@ -2861,8 +2861,10 @@ contract, and answers `unknown` where a short one would. So when a contract of
 a function whose parameters are all strings is not decided, verify tries a few
 inputs of its own: short strings (`""`, `"a"`, `" "`, `"a "`, ...) and the
 short strings the proof names, alone and between two letters. An input that
-breaks the contract is a counterexample, and, as any other, it is run in Go
-before it is reported. If none does, the answer stays `unknown`.
+breaks the contract is a counterexample. When the function reads Go, it is run
+in Go before it is reported, as any other counterexample of such a function; a
+function that reads no Go, string builtins alone, has nothing to run. If no
+input breaks the contract, the answer stays `unknown`.
 
 A *sentinel error* is the one package variable that is read:
 `var ErrX = errors.New("message")` at the top level of a package of your

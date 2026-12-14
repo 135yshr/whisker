@@ -409,6 +409,24 @@ func TestACycleWithAFunctionNotReadIsNotRead(t *testing.T) {
 	}
 }
 
+// The functions of strings that take or give a []string are read, called
+// from the module and from Whisker.
+func TestTheStringsFunctionsOfSlicesOfStringsAreRead(t *testing.T) {
+	r := lib(t, "import (\n\t\"strings\"\n\t\"unicode\"\n)\n\n"+
+		"func F(s string) string {\n"+
+		"\tparts := strings.Split(s, \",\")\n"+
+		"\tn := len(strings.SplitN(s, \",\", 2)) + len(strings.SplitAfter(s, \",\")) + len(strings.SplitAfterN(s, \",\", 2))\n"+
+		"\tn += len(strings.Fields(s)) + len(strings.FieldsFunc(s, unicode.IsSpace))\n"+
+		"\tif n > 0 {\n\t\treturn strings.Join(parts, \";\")\n\t}\n"+
+		"\treturn strings.Join([]string{s, s}, \"\")\n}\n")
+	mustRead(t, r, "F")
+	for _, name := range []string{"Split", "SplitN", "SplitAfter", "SplitAfterN", "Fields", "Join"} {
+		if _, rej := r.Read("strings", name); rej != nil {
+			t.Errorf("strings.%s from Whisker: %v", name, rej)
+		}
+	}
+}
+
 func TestOnlyTheModuleIsRead(t *testing.T) {
 	r := lib(t, "func F(a int) int { return a }")
 	if _, rej := r.Read("strconv", "Itoa"); rej == nil {
