@@ -176,3 +176,13 @@ func TestMakeIsLimitedByWhatTheTargetAllocates(t *testing.T) {
 		"the length made at lib/lib.go:7 is between 0 and 89478485 (in lib.Points)")
 	wantProved(t, goRunFiles(t, files(), "amd64", "fn f(n Int) Int\n  requires n >= 0 && n <= 4294967296\n  ensures result == n\n{\n  lib.points(n)\n}\n", "f"))
 }
+
+// A make past its bound, or a slice out of range, is confirmed and reported
+// when the function also calls a fn of its own, whose contract the
+// counterexample rests on.
+func TestMakeAndSliceAreConfirmedPastAHelper(t *testing.T) {
+	const helper = "fn same(n Int) Int\n  ensures result == n\n{\n  n\n}\n\n"
+	wantCounterexample(t, goRun(t, makeGo, helper+"fn f(n Int) Int\n  requires n >= 0\n  ensures true\n{\n  lib.huge(same(n))\n}\n", "f"), "", "the length made at lib/lib.go:10 is between 0 and 4294967296 (in lib.Huge)")
+	const cutGo = "func Cut(xs []int, i int) int {\n\treturn len(xs[i:])\n}\n"
+	wantCounterexample(t, goRun(t, cutGo, helper+"fn f(xs List[Int], i Int) Int\n  requires i >= 0\n  ensures true\n{\n  lib.cut(xs, same(i))\n}\n", "f"), "", "the bounds of the slice at lib/lib.go:4 are in range (in lib.Cut)")
+}

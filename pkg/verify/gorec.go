@@ -181,7 +181,12 @@ func (t *translator) unrollGo(f *goreader.Func, args []val) ([]val, error) {
 	}
 	if t.goOpen[f] >= limit {
 		if t.goUnroll > 0 {
-			t.goDeep = or(t.goDeep, t.pc)
+			// A run gets here only on the path, and past every panic met
+			// before it outside a loop: an input that panics first is
+			// compared. A panic in a loop is said of the loop's variables,
+			// which the model leaves free, so it is not taken to say where
+			// a run goes.
+			t.goDeep = or(t.goDeep, and(append([]string{t.pc}, t.goPassed...)...))
 		} else {
 			t.reached = append(t.reached, t.guard("false"))
 		}
@@ -229,7 +234,9 @@ func (t *translator) lemmaResult(lemma *ast.FuncStmt, f *goreader.Func, args []v
 		return nil, val{}, unsup("%s calls itself and gives more than one result, or an error, which a lemma does not speak of", f.Qualified)
 	}
 	gs := t.goSort(f.Results[0].Type)
-	r := t.apply(goVar(f, "result"), args, gs)
+	// The key holds the package's path: a function of one name in another
+	// package is another function, whose lemmas are not this one's.
+	r := t.applyAs(f.Pkg+"\x00"+goVar(f, "result"), goVar(f, "result"), args, gs)
 	t.goAbstract = append(t.goAbstract, strings.Fields(strings.Trim(r.term, "()"))[0])
 	ft := t.info.FuncTypes[lemma.Name]
 	ws, why := t.sortOf(ft.Return)

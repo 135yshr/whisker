@@ -172,3 +172,28 @@ func TestRecursionInALemmasContractOrInALoopIsRefused(t *testing.T) {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
+
+// Two Go functions of one name, in two packages, are two functions to the
+// solver: their lemmas, true of each, do not meet in one, and a false theorem
+// on both is not proved.
+func TestFunctionsOfOneNameInTwoPackagesAreTwo(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\nimport go \"example.com/app/other\"\n\n"+
+		"fn zero(n Int) Int\n  requires n >= 0\n  ensures result == 0\n{\n  lib.down(n)\n}\n\n"+
+		"fn one(n Int) Int\n  requires n >= 0\n  ensures result == 1\n{\n  other.down(n)\n}\n\n"+
+		"fn both(n Int) Int\n  requires n >= 0\n  ensures result == 42\n{\n  lib.down(n) + other.down(n)\n}\n\n"+
+		"print(both(5))\n")
+	dir := filepath.Dir(path)
+	writeGuardFile(t, dir, "lib/lib.go", "package lib\n\nfunc Down(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn Down(n - 1)\n}\n")
+	writeGuardFile(t, dir, "other/other.go", "package other\n\nfunc Down(n int) int {\n\tif n <= 0 {\n\t\treturn 1\n\t}\n\treturn Down(n - 1)\n}\n")
+	out, errs, code := verifyIn(t, path)
+	for _, want := range []string{"proved: zero\n", "proved: one\n", "counterexample: both (n = "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if code != 1 || strings.Contains(out, "proved: both") || t.Failed() {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}

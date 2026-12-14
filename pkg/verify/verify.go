@@ -722,6 +722,9 @@ type translator struct {
 	// expanded, and goDeep the path condition of the paths cut there.
 	goUnroll int
 	goDeep   string
+	// goPassed are the Go panics met outside a loop, each as the fact that
+	// it does not happen where it is met (see goObligation).
+	goPassed []string
 	// goAbstract are the functions that stand for what such a function
 	// returns, and lemmasUsed the lemmas that say what that is.
 	goAbstract []string
@@ -2374,10 +2377,16 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 // therefore the same value, and what the callee's contract says of one is said
 // of the other.
 func (t *translator) apply(base string, args []val, ret sort) val {
+	return t.applyAs(base, base, args, ret)
+}
+
+// applyAs is apply with the function named key, which tells it from others,
+// and its symbol made from base.
+func (t *translator) applyAs(key, base string, args []val, ret sort) val {
 	if ret.isTuple() {
 		out := val{sort: ret, elems: make([]val, len(ret.elems))}
 		for i, e := range ret.elems {
-			out.elems[i] = t.apply(fmt.Sprintf("%s.%d", base, i), args, e)
+			out.elems[i] = t.applyAs(fmt.Sprintf("%s.%d", key, i), fmt.Sprintf("%s.%d", base, i), args, e)
 		}
 		return out
 	}
@@ -2395,14 +2404,14 @@ func (t *translator) apply(base string, args []val, ret sort) val {
 	for _, a := range args {
 		flatten(a)
 	}
-	name, ok := t.applied[base]
+	name, ok := t.applied[key]
 	if !ok {
 		sorts := make([]string, len(leaves))
 		for i, l := range leaves {
 			sorts[i] = l.sort.smt()
 		}
 		name = t.fresh(base)
-		t.applied[base] = name
+		t.applied[key] = name
 		t.decls = append(t.decls, fmt.Sprintf("(declare-fun %s (%s) %s)", name, strings.Join(sorts, " "), ret.smt()))
 	}
 	if len(leaves) == 0 {

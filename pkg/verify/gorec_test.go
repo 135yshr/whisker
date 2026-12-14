@@ -147,3 +147,36 @@ func TestADirectCallOfALemmaIsConfirmed(t *testing.T) {
 		t.Fatalf("a counterexample that rests on the contract of count was not confirmed: %+v", rep)
 	}
 }
+
+// An input that panics before a call goes too deep is compared with Go: the
+// cut is only where a run gets to it (n = 0 divides by zero first).
+func TestAPanicBeforeTheCutIsCompared(t *testing.T) {
+	const invGo = "package lib\n\nfunc Inv(n int) int {\n\tx := 100 / n\n\treturn Inv(n) + x\n}\n"
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": invGo}, "lib.Inv")
+	for _, f := range funcs {
+		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
+		if err != nil {
+			t.Fatalf("%s: %v", f.Qualified, err)
+		}
+		if m != nil {
+			t.Errorf("%v", m)
+		}
+	}
+}
+
+// A panic in a loop before the cut is not taken to say where a run goes: the
+// loop's variables are free in the model, and an input that recurses past the
+// cut is not compared with a model cut there.
+func TestAPanicInALoopBeforeTheCutIsNotTakenToStopARun(t *testing.T) {
+	const src = "package lib\n\nfunc R(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn R(n-1) + 1\n}\n\nfunc F(k int, n int) int {\n\ts := 1\n\tfor i := 0; i < 3; i++ {\n\t\ts = s + 100/s\n\t}\n\tif n > 40 {\n\t\tn = 40\n\t}\n\treturn s + R(n)\n}\n"
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": src}, "lib.F")
+	for _, f := range funcs {
+		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
+		if err != nil {
+			t.Fatalf("%s: %v", f.Qualified, err)
+		}
+		if m != nil {
+			t.Errorf("%v", m)
+		}
+	}
+}

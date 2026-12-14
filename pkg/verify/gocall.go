@@ -294,6 +294,10 @@ func (t *translator) goObligation(kind, desc, bad string) {
 	} else if t.expand {
 		t.reached = append(t.reached, fact)
 	}
+	if t.goUnroll > 0 && len(t.goLoopVars) == 0 {
+		// Outside a loop it says only what the inputs are: see goDeep.
+		t.goPassed = append(t.goPassed, fact)
+	}
 }
 
 // goFlow is what a run of Go statements comes to. done holds on the inputs
