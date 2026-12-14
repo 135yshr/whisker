@@ -152,6 +152,9 @@ func (r *Reader) InModule(importPath string) bool {
 func (r *Reader) Read(importPath, name string) (*Func, *Rejection) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if IsStd(importPath, name) {
+		return r.readStd(importPath, name)
+	}
 	if !r.InModule(importPath) {
 		return nil, &Rejection{Reason: fmt.Sprintf("%s is outside the module, and only the module is read", importPath), Via: []string{path.Base(importPath) + "." + name}}
 	}

@@ -52,6 +52,12 @@ func newGoPackages(src gopkg.Source, load func(importPath string) (*gotypes.Pack
 // reader reads completely is pure. Anything else, the standard library and
 // other modules included, is not, and says nothing more.
 func (g *goPackages) Pure(path, name string) (pure bool, why string) {
+	if g.reader != nil && goreader.IsStd(path, name) {
+		if _, rej := g.reader.Read(path, name); rej != nil {
+			return false, rej.Error()
+		}
+		return true, ""
+	}
 	if g.reader == nil || !g.reader.InModule(path) {
 		return false, ""
 	}
