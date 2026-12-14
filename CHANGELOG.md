@@ -1,3 +1,8 @@
+# [v0.100.0](https://github.com/135yshr/whisker/compare/v0.99.0...v0.100.0) (2026-12-14)
+
+## ✨ New Features
+- [`869e71d`](https://github.com/135yshr/whisker/commit/869e71d)  feat: verify reads the rest of #118: slices written, slicing, recursion, UTF-8 (#166) (Issues: [`#118`](https://github.com/135yshr/whisker/issues/118) [`#166`](https://github.com/135yshr/whisker/issues/166) [`#118`](https://github.com/135yshr/whisker/issues/118))
+
 # [v0.99.0](https://github.com/135yshr/whisker/compare/v0.98.0...v0.99.0) (2026-12-13)
 
 ## ✨ New Features
