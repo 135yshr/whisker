@@ -1,6 +1,7 @@
 package verify_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/verify"
@@ -215,4 +216,18 @@ func TestASlicePastTheLengthIsNotCompared(t *testing.T) {
 func TestALimitOfTheModelHidesNoPanicAfterIt(t *testing.T) {
 	const bothGo = "func Both(n int) int {\n\txs := make([]int, n)\n\treturn 10 / (len(xs) - 1)\n}\n"
 	wantCounterexample(t, goRun(t, bothGo, "fn f(n Int) Int\n  requires n >= 0\n  ensures true\n{\n  lib.both(n)\n}\n", "f"), "n = 1", "the divisor at lib/lib.go:5 is not zero (in lib.Both)")
+}
+
+// A slice past the length in a loop gives way to a panic in the loop, which Go
+// stops at whichever index it passes the length; and a comparison that leaves
+// out every input says so rather than agree.
+func TestALimitInALoopGivesWayToAPanic(t *testing.T) {
+	src := "package lib\n\nfunc G(n int) int {\n\txs := []int{1, 2, 3, 4}\n\tys := xs[:1]\n\ts := 0\n\tfor i := 0; i < 3; i++ {\n\t\ts += len(ys[:i])\n\t\ts += 10 / (n - i)\n\t}\n\treturn s\n}\n\nfunc F(n uint8) int {\n\tvar xs []int\n\treturn len(xs[:int(n)+1])\n}\n"
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": src}, "lib.G", "lib.F")
+	if m, err := verify.DiffGo(funcs[0], run, z3, 7, verify.DefaultGoCases); err != nil || m != nil {
+		t.Errorf("lib.G: %v %v", m, err)
+	}
+	if _, err := verify.DiffGo(funcs[1], run, z3, 7, verify.DefaultGoCases); err == nil || !strings.Contains(err.Error(), "so none was compared") {
+		t.Errorf("lib.F: got %v", err)
+	}
 }

@@ -119,13 +119,20 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 		}
 		var kept [][]rt.Value
 		var shallow []GoOutcome
+		deep := 0
 		for i, w := range want {
-			if !w.Deep && !w.Limit {
+			switch {
+			case w.Deep:
+				deep++
+			case !w.Limit:
 				kept, shallow = append(kept, cases[i]), append(shallow, w)
 			}
 		}
-		if len(kept) == 0 {
+		if len(kept) == 0 && deep == len(want) {
 			return nil, fmt.Errorf("error: every input of %s calls a function that calls itself more than %d deep, so none was compared", f.Qualified, m.unroll)
+		}
+		if len(kept) == 0 {
+			return nil, noneCompared(f, m.unroll)
 		}
 		cases, want = kept, shallow
 		if got, err = run.Run(f, cases); err != nil {
@@ -139,12 +146,19 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 			return nil, err
 		}
 	}
-	first := -1
+	first, compared := -1, 0
 	for i := range cases {
-		if !want[i].Limit && !agree(got[i], want[i]) {
+		if want[i].Limit {
+			continue
+		}
+		compared++
+		if !agree(got[i], want[i]) {
 			first = i
 			break
 		}
+	}
+	if compared == 0 {
+		return nil, noneCompared(f, m.unroll)
 	}
 	if first < 0 {
 		return nil, nil
@@ -277,6 +291,15 @@ type goFail struct {
 
 // goPanicKind is the panic each kind of obligation stands for.
 var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime", "make": "runtime", "allocation": "runtime", "capacity": "runtime"}
+
+// noneCompared is the error of a comparison that left out every input, each
+// past a limit of the model or, for a function that calls itself, too deep.
+func noneCompared(f *goreader.Func, unroll int) error {
+	if unroll > 0 {
+		return fmt.Errorf("error: every input of %s passes a limit of the model (a make longer than it allows, or a slice past the length of what it slices) or calls a function that calls itself more than %d deep, so none was compared", f.Qualified, unroll)
+	}
+	return fmt.Errorf("error: every input of %s passes a limit of the model (a make longer than it allows, or a slice past the length of what it slices), so none was compared", f.Qualified)
+}
 
 // goModelLimit are the kinds of obligation that are a limit of the model, not
 // a panic of Go: Go may make a slice longer than the model allows, or stop
@@ -574,18 +597,31 @@ func firstLines(s string, n int) string {
 
 // outcome reads what the model does on one input from the values z3 gave its
 // symbols: the first obligation broken is the panic a run stops with;
-// otherwise it returns its results.
+// otherwise it returns its results. One in a loop is broken at some index,
+// not knowing which comes first, so a limit of the model broken in a loop
+// gives way to a panic broken in a loop, which Go may reach past the limit.
+// Where Go panics at the limit instead, or the panic is worked out from what
+// the model does not know past it, the comparison may report a difference
+// the model has by design: a false alarm, never a false agreement.
 func (m *goModelOf) outcome(values map[string]sexp, broken map[string]bool) GoOutcome {
 	if v, ok := values[m.deep]; m.deep != "" && (!ok || !v.isAtom() || v.atom != "false") {
 		return GoOutcome{Deep: true}
 	}
+	limited := false
 	for _, fl := range m.fails {
 		if v, ok := values[fl.sym]; broken[fl.sym] || ok && v.isAtom() && v.atom == "true" {
-			if fl.limit {
+			switch {
+			case fl.limit && fl.inLoop:
+				limited = true
+				continue
+			case fl.limit, limited && !fl.inLoop:
 				return GoOutcome{Limit: true}
 			}
 			return GoOutcome{Panic: fl.kind, Message: "it breaks: " + fl.desc}
 		}
+	}
+	if limited {
+		return GoOutcome{Limit: true}
 	}
 	var o GoOutcome
 	named := sentinelsOf(m.f)
