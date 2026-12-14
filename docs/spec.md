@@ -2847,6 +2847,14 @@ above, on strings with invalid UTF-8, empty strings and separators, matches
 that overlap, spaces of more than one byte and letters whose case changes their
 length; each classification and case mapping of `unicode`, on every rune.
 
+The solver seldom builds, through these models, a string that breaks a
+contract, and answers `unknown` where a short one would. So when a contract of
+a function whose parameters are all strings is not decided, verify tries a few
+inputs of its own: short strings (`""`, `"a"`, `" "`, `"a "`, ...) and the
+short strings the proof names, alone and between two letters. An input that
+breaks the contract is a counterexample, and, as any other, it is run in Go
+before it is reported. If none does, the answer stays `unknown`.
+
 A *sentinel error* is the one package variable that is read:
 `var ErrX = errors.New("message")` at the top level of a package of your
 module, with a constant string, that nothing in the module assigns, takes the

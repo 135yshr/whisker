@@ -570,6 +570,11 @@ func (t *translator) traceReturn(f *goreader.Func, at goreader.Pos) {
 		// one at an index of its own.
 		return
 	}
+	if at.File == "" {
+		// A model of the standard library called from Whisker has no line
+		// of Go to point at.
+		return
+	}
 	sym := t.define("go_ret", val{term: t.pc, sort: boolSort}).term
 	t.goTraces = append(t.goTraces, goTrace{sym: sym, text: fmt.Sprintf("%s returned at %s", f.Qualified, at), after: len(t.pendings)})
 }

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -245,7 +246,110 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 	if failed != nil {
 		return "", nil, false, failed
 	}
+	if whole != "sat" {
+		if cv, cm, ca, cerr := v.tryCandidates(z3, o, timeout); cerr != nil || cv == "sat" {
+			return cv, cm, ca, cerr
+		}
+	}
 	return whole, nil, false, nil
+}
+
+// The solver seldom builds a string that breaks an obligation through the
+// recursive models of strings (see strlemmas.go), and answers unknown where
+// a short string does break it. So, when an obligation of string parameters
+// is not decided, it is put again with the parameters fixed to each of a few
+// short strings in turn, the ones its script names among them, and byte_at
+// defined as the byte each character is: a definition of a function the
+// script leaves undeclared narrows its models, so an input that breaks the
+// obligation with it breaks it without it too, and the solver works out the
+// rest of a script whose inputs are known at once.
+
+// maxCandidates is how many inputs are tried; candidateTime the longest each
+// is given.
+const (
+	maxCandidates = 16
+	candidateTime = 10 * time.Second
+)
+
+// byteAtDefined is byte_at as the byte each character of a string is.
+const byteAtDefined = "(define-fun byte_at ((s String) (i (_ BitVec 64))) (_ BitVec 8) ((_ int2bv 8) (str.to_code (str.at s (bv2nat i)))))"
+
+// candidateStrings are the inputs tried: a few short strings; the short
+// strings the script names, alone and between two letters; and, for each
+// small number its assertions and values state, a string of that many letters
+// and one of one more, as a bound on a length is where a contract breaks.
+func candidateStrings(head, goal string) []string {
+	out := []string{"", "a", " ", "a ", " a", "A", "a b"}
+	for _, m := range stringLits.FindAllStringSubmatch(head+goal, -1) {
+		lit := strings.ReplaceAll(m[1], `""`, `"`)
+		if lit == "" || len(lit) > 8 || strings.Contains(lit, `\`) {
+			continue
+		}
+		out = append(out, lit, "a"+lit+"b", "A"+lit+"B")
+	}
+	var lengths []int
+	for line := range strings.SplitSeq(head+"\n"+goal, "\n") {
+		if !strings.HasPrefix(line, "(assert ") && !valueDef.MatchString(line) && line != goal {
+			continue
+		}
+		for _, m := range smallNumbers.FindAllStringSubmatch(line, -1) {
+			n, err := strconv.Atoi(m[1] + m[2])
+			if err == nil && n >= 2 && n <= maxRebuilt/2 && !slices.Contains(lengths, n) {
+				lengths = append(lengths, n)
+			}
+		}
+	}
+	slices.Sort(lengths)
+	for _, n := range lengths {
+		out = append(out, strings.Repeat("a", n), strings.Repeat("a", n+1))
+	}
+	var kept []string
+	for _, c := range out {
+		if !slices.Contains(kept, c) {
+			kept = append(kept, c)
+		}
+	}
+	return kept[:min(len(kept), maxCandidates)]
+}
+
+var (
+	valueDef     = regexp.MustCompile(`^\(define-fun \S+ \(\) `)
+	smallNumbers = regexp.MustCompile(`\(_ bv(\d+) 64\)|[ (](\d+)\)`)
+)
+
+var stringLits = regexp.MustCompile(`"((?:[^"]|"")*)"`)
+
+// tryCandidates puts o again for each candidate input, every parameter fixed
+// to it, and answers the first that breaks it: "sat" and its model, or
+// "unknown" when none does or the parameters are not all strings.
+func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Duration) (verdict string, model map[string]sexp, agree bool, err error) {
+	if len(v.Params) == 0 {
+		return "unknown", nil, false, nil
+	}
+	for _, p := range v.Params {
+		if p.Sort != "String" || p.Path != nil {
+			return "unknown", nil, false, nil
+		}
+	}
+	head := strings.Replace(o.head, byteAtDecl, byteAtDefined, 1)
+	if head == o.head {
+		return "unknown", nil, false, nil
+	}
+	for _, c := range candidateStrings(o.head, o.goal) {
+		candidate := map[string]sexp{}
+		for _, p := range v.Params {
+			candidate[p.Sym] = sexp{atom: stringLit(c)}
+		}
+		fixed := fixParams(v.Params, candidate)
+		cv, cm, ca, cerr := solveIn(context.Background(), z3, head+fixed+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, min(timeout, candidateTime))
+		if cerr != nil {
+			return "", nil, false, cerr
+		}
+		if cv == "sat" {
+			return cv, cm, ca, nil
+		}
+	}
+	return "unknown", nil, false, nil
 }
 
 // grounded puts the obligation again with every parameter fixed to candidate
