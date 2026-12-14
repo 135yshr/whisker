@@ -194,3 +194,18 @@ func TestMakeAndSliceAreConfirmedPastAHelper(t *testing.T) {
 		t.Errorf("got %s (%s), breaks %q", rep.Status, rep.Detail, rep.Violates)
 	}
 }
+
+// A slice of a slice may end past its length and within its capacity, which
+// Go allows and the model does not have: an input that does is not compared,
+// and the rest agree with Go.
+func TestASlicePastTheLengthIsNotCompared(t *testing.T) {
+	src := "package lib\n\nfunc Regrow(n int) int {\n\txs := []int{1, 2}\n\tys := xs[:0]\n\tzs := ys[:n]\n\treturn len(zs)\n}\n"
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": src}, "lib.Regrow")
+	m, err := verify.DiffGo(funcs[0], run, z3, 7, verify.DefaultGoCases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m != nil {
+		t.Errorf("%v", m)
+	}
+}

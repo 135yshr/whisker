@@ -40,6 +40,10 @@ type GoOutcome struct {
 	// Deep is set, of the model, when the input calls a function that calls
 	// itself deeper than the model expands it: the input is not compared.
 	Deep bool
+	// Limit is set, of the model, when the input passes a limit of the
+	// model before it panics or returns (see goModelLimit): it is not
+	// compared either.
+	Limit bool
 }
 
 func (o GoOutcome) String() string {
@@ -116,7 +120,7 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 		var kept [][]rt.Value
 		var shallow []GoOutcome
 		for i, w := range want {
-			if !w.Deep {
+			if !w.Deep && !w.Limit {
 				kept, shallow = append(kept, cases[i]), append(shallow, w)
 			}
 		}
@@ -137,7 +141,7 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 	}
 	first := -1
 	for i := range cases {
-		if !agree(got[i], want[i]) {
+		if !want[i].Limit && !agree(got[i], want[i]) {
 			first = i
 			break
 		}
@@ -155,7 +159,7 @@ func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*Go
 			runErr = wErr
 			return nil
 		}
-		if w[0].Deep {
+		if w[0].Deep || w[0].Limit {
 			return nil
 		}
 		g, gErr := run.Run(f, [][]rt.Value{args})
@@ -260,6 +264,8 @@ type goModelOf struct {
 // goFail is an obligation of a Go function: a run that breaks it panics.
 type goFail struct {
 	kind, desc, sym string
+	// limit is set for a limit of the model (see goModelLimit).
+	limit bool
 	// inLoop is set for an obligation in a loop, which a run breaks when it
 	// does at some index: it is asked of the solver on its own. at is set for
 	// one in a fold, and is the function of the index that says it breaks
@@ -271,6 +277,13 @@ type goFail struct {
 
 // goPanicKind is the panic each kind of obligation stands for.
 var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime", "make": "runtime", "allocation": "runtime", "capacity": "runtime"}
+
+// goModelLimit are the kinds of obligation that are a limit of the model, not
+// a panic of Go: Go may make a slice longer than the model allows, or stop
+// for want of memory, and slices past the length of a slice within its
+// capacity, which the model does not have. An input that breaks one is not
+// compared.
+var goModelLimit = map[string]bool{"allocation": true, "capacity": true}
 
 // modelGoUnrolled is modelGo, with a function that calls itself expanded as
 // deep as goUnroll allows within maxGoExpanded: 32 calls, or fewer when they
@@ -327,7 +340,7 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 		if !ok {
 			return nil, fmt.Errorf("error: %s has an obligation of kind %s, which a run of it alone does not meet", f.Qualified, p.kind)
 		}
-		fl := goFail{kind: kind, desc: p.desc}
+		fl := goFail{kind: kind, desc: p.desc, limit: goModelLimit[p.kind]}
 		for _, l := range t.goLoops {
 			if !slices.Contains(strings.FieldsFunc(p.goal, func(r rune) bool { return r == '(' || r == ')' || unicode.IsSpace(r) }), l.at) {
 				continue
@@ -568,6 +581,9 @@ func (m *goModelOf) outcome(values map[string]sexp, broken map[string]bool) GoOu
 	}
 	for _, fl := range m.fails {
 		if v, ok := values[fl.sym]; broken[fl.sym] || ok && v.isAtom() && v.atom == "true" {
+			if fl.limit {
+				return GoOutcome{Limit: true}
+			}
 			return GoOutcome{Panic: fl.kind, Message: "it breaks: " + fl.desc}
 		}
 	}

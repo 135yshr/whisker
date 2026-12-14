@@ -33,3 +33,14 @@ func TestAFalseClaimAboutRunesIsACounterexample(t *testing.T) {
 		t.Fatalf("got %s (%s)", rep.Status, rep.Detail)
 	}
 }
+
+// The runes of a string in a function given to map, filter or fold are
+// decoded from bytes tied to the function's own argument, not to each element
+// it is applied to, so a model there is not a counterexample: f always returns
+// [1], though a model may decode "é" from two ASCII bytes.
+func TestRunesInAFunctionGivenToMapAreNoCounterexample(t *testing.T) {
+	src := "fn f(xs List[String]) List[Int]\n  requires xs == [\"é\"]\n  ensures result == [1]\n{\n  map(xs, fn(s) { len(toRunes(s)) })\n}\n"
+	if rep := verifyRuneSrc(t, src, "f"); rep.Status == verify.Counterexample {
+		t.Fatalf("got %s (%s)", rep.Status, rep.Detail)
+	}
+}

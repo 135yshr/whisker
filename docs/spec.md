@@ -2865,7 +2865,9 @@ but a slice that comes from Whisker has no room past its elements, and asking
 more than Go does may only withhold a proof. So these are two questions:
 whether the bounds are in order (`0 <= i <= j`), which Go panics on, and
 whether `j` is within the length, which it may not; a counterexample to the
-second that rests on the contract of a fn is not confirmed, and is `unknown`. That the list is then as long, or one longer,
+second that rests on the contract of a fn is not confirmed, and is `unknown`.
+The comparison with Go does not compare an input that breaks the second, or
+asks a `make` for more than the model allows, since Go may not panic there. That the list is then as long, or one longer,
 with the same elements but the one written or added, is given to the solver
 as lemmas, which it would only find by induction; the script is asked with
 them and without them at once, since with them it proves more and without

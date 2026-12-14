@@ -110,8 +110,8 @@ type Verification struct {
 	dictKeys []string
 	// bytesArgs are the strings toBytes is taken of, as terms (see bytesAgree).
 	bytesArgs []string
-	// bytesLoose is set when toBytes is taken in a function given to map,
-	// filter or fold, of what it is given: a model's bytes of those are not
+	// bytesLoose is set when toBytes or toRunes is taken in a function given
+	// to map, filter or fold, of what it is given: a model's bytes of those are not
 	// checked, so no model of the script is a counterexample.
 	bytesLoose bool
 	// byteRoots are the strings Go reads a byte of, as terms, and
@@ -622,7 +622,7 @@ type translator struct {
 	usesStrings bool              // the script uses the theory of strings, which QF_BV does not have
 	concats     map[string][2]val // the two parts of each concatenation translated, by its term (see stringLength)
 	bytesArgs   []string          // the strings toBytes is taken of, as terms
-	bytesTaken  int               // how many times toBytes of a string not written out is translated
+	bytesTaken  int               // how many times toBytes or toRunes of a string not written out is translated
 	bytesLoose  bool              // toBytes is taken in a function given to map, filter or fold (see Verification.bytesLoose)
 	dictKeys    []string          // the keys the script reads or writes a dict under (see finiteTemplate)
 	inContract  bool              // a callee's clause is being translated: it adds no obligations

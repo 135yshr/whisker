@@ -146,6 +146,11 @@ func (t *translator) utf8Decode(x val, elem sort) val {
 	t.tieBytes(x.term)
 	term := fmt.Sprintf("(%s %s %s)", name, x.term, bvLit(0, sort{bits: 64}))
 	t.runeRoots = append(t.runeRoots, runeRoot{str: x.term, term: term, fun: name, list: l})
+	// The bytes are tied to the string where the function is translated, as
+	// toBytes's are: in a function given to map, filter or fold, that is not
+	// each element it is applied to, so a model there is not checked
+	// (bytesLoose).
+	t.bytesTaken++
 	// A rune takes at least one byte, so there are no more runes than bytes:
 	// true of every string, by induction, which the solver does not do. It
 	// bounds a length, and holds of the strings a run is given (boundMark).
