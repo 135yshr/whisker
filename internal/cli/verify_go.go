@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/compiler"
-	"github.com/135yshr/whisker/internal/goenv"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/token"
@@ -28,10 +27,16 @@ var newGoRun = func(b verify.GoBuild, funcs []*goreader.Func) (verify.GoRun, err
 	return run, nil
 }
 
-// toolchainUnicode answers the unicode.Version of the Go toolchain on PATH.
+// toolchainUnicode answers the unicode.Version of the Go toolchain that
+// builds the program, which is not always the one on PATH (see
+// compiler.GoRoot).
 // A test stands in another version.
 var toolchainUnicode = func() (string, error) {
-	return verify.ToolchainUnicode(goenv.Current())
+	root, err := compiler.New(nil).GoRoot()
+	if err != nil {
+		return "", err
+	}
+	return verify.GoRootUnicode(root)
 }
 
 // runCall runs the function fn of the program in path on args (see

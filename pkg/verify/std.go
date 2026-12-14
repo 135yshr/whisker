@@ -28,6 +28,7 @@ func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]
 			return nil, err
 		}
 		args[i] = v
+		t.paramLength(v)
 	}
 	res := make([]sort, len(e.T))
 	for i, ty := range e.T {
@@ -56,6 +57,37 @@ func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]
 		out[i] = val{term: term, sort: res[i]}
 	}
 	return out, nil
+}
+
+// maxGoLen is the most bytes a Go string holds, the largest int.
+const maxGoLen = "9223372036854775807"
+
+// paramLength assumes, of a string parameter given to a model, that it is
+// shorter than any Go string can be: the models give an index as an int of
+// 64 bits, and without the bound the solver cannot tell that one found is not
+// negative. Only of a parameter: it is a string Go has, where a string the
+// function makes may be one on a path not taken, or one too long that Go
+// panics on before, and assuming its length there would assume the path or
+// the panic away.
+func (t *translator) paramLength(v val) {
+	if !v.sort.isStr {
+		return
+	}
+	for _, p := range t.params {
+		if p.param == "" || p.term != v.term {
+			continue
+		}
+		bound := fmt.Sprintf("(< (str.len %s) %s)", v.term, maxGoLen)
+		if t.lenBounds[bound] {
+			return
+		}
+		if t.lenBounds == nil {
+			t.lenBounds = map[string]bool{}
+		}
+		t.lenBounds[bound] = true
+		t.assumptions = append(t.assumptions, bound)
+		return
+	}
 }
 
 // stdArgs checks that args are of the sorts want, which are what the model of

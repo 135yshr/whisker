@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -264,11 +265,12 @@ func (v *Verification) byteVerdict(z3 string, o Obligation, timeout time.Duratio
 // obligation with it breaks it without it too, and the solver works out the
 // rest of a script whose inputs are known at once.
 
-// maxCandidates is how many inputs are tried; candidateTime the longest each
-// is given.
+// maxCandidates is how many inputs are tried, candidateTime the longest each
+// is given, and candidateWorkers how many are put at once.
 const (
-	maxCandidates = 16
-	candidateTime = 10 * time.Second
+	maxCandidates    = 20
+	candidateTime    = 10 * time.Second
+	candidateWorkers = 3
 )
 
 // byteAtDefined is byte_at as the byte each character of a string is.
@@ -280,8 +282,7 @@ const byteAtDefined = "(define-fun byte_at ((s String) (i (_ BitVec 64))) (_ Bit
 // and one of one more, as a bound on a length is where a contract breaks.
 func candidateStrings(head, goal string) []string {
 	out := []string{"", "a", " ", "a ", " a", "A", "a b"}
-	for _, m := range stringLits.FindAllStringSubmatch(head+goal, -1) {
-		lit := strings.ReplaceAll(m[1], `""`, `"`)
+	for _, lit := range stringLiterals(head + goal) {
 		if lit == "" || len(lit) > 8 || strings.Contains(lit, `\`) {
 			continue
 		}
@@ -292,7 +293,7 @@ func candidateStrings(head, goal string) []string {
 		if !strings.HasPrefix(line, "(assert ") && !valueDef.MatchString(line) && line != goal {
 			continue
 		}
-		for _, m := range smallNumbers.FindAllStringSubmatch(line, -1) {
+		for _, m := range smallNumbers.FindAllStringSubmatch(strings.ReplaceAll(line, "(_ BitVec 64)", ""), -1) {
 			n, err := strconv.Atoi(m[1] + m[2])
 			if err == nil && n >= 2 && n <= maxRebuilt/2 && !slices.Contains(lengths, n) {
 				lengths = append(lengths, n)
@@ -312,12 +313,37 @@ func candidateStrings(head, goal string) []string {
 	return kept[:min(len(kept), maxCandidates)]
 }
 
+// stringLiterals are the string literals of script, as SMT-LIB writes them
+// (a quote inside one is two), each with its quotes taken off.
+func stringLiterals(script string) []string {
+	var out []string
+	for i := 0; i < len(script); i++ {
+		if script[i] != '"' {
+			continue
+		}
+		var b strings.Builder
+		j := i + 1
+		for ; j < len(script); j++ {
+			if script[j] == '"' {
+				if j+1 < len(script) && script[j+1] == '"' {
+					b.WriteByte('"')
+					j++
+					continue
+				}
+				break
+			}
+			b.WriteByte(script[j])
+		}
+		out = append(out, b.String())
+		i = j
+	}
+	return out
+}
+
 var (
 	valueDef     = regexp.MustCompile(`^\(define-fun \S+ \(\) `)
 	smallNumbers = regexp.MustCompile(`\(_ bv(\d+) 64\)|[ (](\d+)\)`)
 )
-
-var stringLits = regexp.MustCompile(`"((?:[^"]|"")*)"`)
 
 // tryCandidates puts o again for each candidate input, every parameter fixed
 // to it, and answers the first that breaks it: "sat" and its model, or
@@ -335,18 +361,46 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 	if head == o.head {
 		return "unknown", nil, false, nil
 	}
-	for _, c := range candidateStrings(o.head, o.goal) {
-		candidate := map[string]sexp{}
-		for _, p := range v.Params {
-			candidate[p.Sym] = sexp{atom: stringLit(c)}
+	// The inputs share one timeout, so an obligation left unknown costs at
+	// most twice what it did, and are put a few at a time. Of those that
+	// break it, the first in order is the counterexample, the same on each
+	// run.
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	type answer struct {
+		verdict string
+		model   map[string]sexp
+		agree   bool
+		err     error
+	}
+	inputs := candidateStrings(o.head, o.goal)
+	for start := 0; start < len(inputs); start += candidateWorkers {
+		left := time.Until(deadlineOf(ctx))
+		if left <= 0 {
+			break
 		}
-		fixed := fixParams(v.Params, candidate)
-		cv, cm, ca, cerr := solveIn(context.Background(), z3, head+fixed+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, min(timeout, candidateTime))
-		if cerr != nil {
-			return "", nil, false, cerr
+		batch := inputs[start:min(start+candidateWorkers, len(inputs))]
+		answers := make([]answer, len(batch))
+		var wg sync.WaitGroup
+		for i, c := range batch {
+			candidate := map[string]sexp{}
+			for _, p := range v.Params {
+				candidate[p.Sym] = sexp{atom: stringLit(c)}
+			}
+			script := head + fixParams(v.Params, candidate) + finish("", o.goal)
+			wg.Go(func() {
+				cv, cm, ca, cerr := solveIn(ctx, z3, script, withTraces(v.Params, o.traces), v.bytesArgs, min(left, candidateTime))
+				answers[i] = answer{cv, cm, ca, cerr}
+			})
 		}
-		if cv == "sat" {
-			return cv, cm, ca, nil
+		wg.Wait()
+		for _, a := range answers {
+			if a.err != nil {
+				return "", nil, false, a.err
+			}
+			if a.verdict == "sat" {
+				return a.verdict, a.model, a.agree, nil
+			}
 		}
 	}
 	return "unknown", nil, false, nil
@@ -365,4 +419,10 @@ func (v *Verification) grounded(ctx context.Context, z3 string, o Obligation, ca
 	}
 	fixed := fixParams(v.Params, candidate) + groundStrings(v.Params, candidate, o.Script, v.byteRoots)
 	return solveIn(ctx, z3, o.head+fixed+finish("", o.goal), withTraces(v.Params, o.traces), v.bytesArgs, left)
+}
+
+// deadlineOf is the deadline of ctx, which has one.
+func deadlineOf(ctx context.Context) time.Time {
+	d, _ := ctx.Deadline()
+	return d
 }

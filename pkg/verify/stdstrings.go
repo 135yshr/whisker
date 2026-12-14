@@ -20,10 +20,13 @@ import (
 // strings.Index finds.
 
 // stringsStd are the functions on strings, in the solver, defined once.
+// s_int is an int of the solver as one of 64 bits; -1, which an index not
+// found is, is said apart, which is the same value, as the solver otherwise
+// cannot tell that an index found is not negative.
 const stringsStd = `(define-fun s_n ((s String)) (_ BitVec 64) ((_ int2bv 64) (str.len s)))
 (define-fun s_from ((s String) (i (_ BitVec 64))) String (str.substr s (bv2nat i) (- (str.len s) (bv2nat i))))
 (define-fun s_sub ((s String) (i (_ BitVec 64)) (j (_ BitVec 64))) String (str.substr s (bv2nat i) (- (bv2nat j) (bv2nat i))))
-(define-fun s_int ((n Int)) (_ BitVec 64) ((_ int2bv 64) n))
+(define-fun s_int ((n Int)) (_ BitVec 64) (ite (= n (- 1)) #xffffffffffffffff ((_ int2bv 64) n)))
 (define-fun s_byte ((c (_ BitVec 32))) String (str.from_code (bv2nat c)))
 (define-fun-rec s_runeerr ((s String) (i (_ BitVec 64))) (_ BitVec 64) (ite (bvuge i (s_n s)) #xffffffffffffffff (ite (= (u8_r s i) #x0000fffd) i (s_runeerr s (bvadd i (u8_w s i))))))
 (define-fun s_rightend ((s String) (j (_ BitVec 64))) (_ BitVec 64) (ite (bvslt j (_ bv0 64)) (_ bv0 64) (bvadd j (ite (bvult (byte_at s j) #x80) (_ bv1 64) (u8_w s j)))))
