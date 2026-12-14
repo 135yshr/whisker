@@ -712,6 +712,11 @@ type translator struct {
 	byteRoots    []string
 	byteLoopRead bool
 	byteFilters  []string
+	runeFilters  []runeFilter
+	// stdFuncs are the functions of the module given to functions of
+	// strings, by their name, defined as functions of a rune (see
+	// stdFuncArg).
+	stdFuncs map[string]string
 
 	// proving is the Go function that calls itself whose lemma fn is, being
 	// proved by induction (see gorec.go); provingOpen is set once its body is
@@ -1318,10 +1323,23 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 			fmt.Fprintf(&b, "(assert %s)\n", a)
 		}
 	}
+	for _, a := range t.runeFilters {
+		// Stated only where the script reads an element at an index.
+		if t.declared["nth_"+a.sort.smt()] {
+			fmt.Fprintf(&b, "(assert %s)\n", a.lemma)
+		}
+	}
 	for _, a := range reached {
 		fmt.Fprintf(&b, "(assert %s)\n", a)
 	}
 	return b.String()
+}
+
+// runeFilter is the lemma of a filter of the runes of a string, of the list
+// sort (see listBuiltin).
+type runeFilter struct {
+	sort  sort
+	lemma string
 }
 
 // finish puts the goal whose satisfiability would break the obligation at the
@@ -2125,6 +2143,22 @@ func (t *translator) noOverflow(e ast.Expr, over string) {
 		t.pendings = append(t.pendings, pending{
 			kind: "overflow", desc: ast.ExprString(e) + " does not overflow",
 			goal:   and(t.pc, over),
+			assume: t.assume, reached: len(t.reached),
+		})
+		t.reached = append(t.reached, fact)
+	} else if t.expand {
+		t.reached = append(t.reached, fact)
+	}
+}
+
+// defect records, as noOverflow does, that the condition bad must not hold:
+// it stops a program with a defect, of kind, which desc says.
+func (t *translator) defect(kind, desc, bad string) {
+	fact := t.guard(fmt.Sprintf("(not %s)", bad))
+	if !t.inContract {
+		t.pendings = append(t.pendings, pending{
+			kind: kind, desc: desc,
+			goal:   and(t.pc, bad),
 			assume: t.assume, reached: len(t.reached),
 		})
 		t.reached = append(t.reached, fact)

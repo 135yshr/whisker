@@ -247,6 +247,15 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 			x := strings.TrimSuffix(strings.TrimPrefix(xs.term, "(bytes_of "), ")")
 			t.byteFilters = append(t.byteFilters, byteFilterLemma(x, step, res.term, nilOf(xs.sort), t.stringLength(val{term: x, sort: stringSort}).term))
 		}
+		if strings.HasPrefix(xs.term, "(utf8_from_") {
+			// The same of the runes of a string, which Go reads with a range
+			// over it, the element at an index (see goloop.go): the filter
+			// keeps none exactly when no element at an index in range passes,
+			// true of every list by induction on it.
+			t.runeFilters = append(t.runeFilters, runeFilter{sort: xs.sort, lemma: fmt.Sprintf(
+				"(= (= %s %s) (forall ((k (_ BitVec 64))) (=> (and (bvsge k (_ bv0 64)) (bvslt k %s)) (not (%s (%s %s k))))))",
+				res.term, nilOf(xs.sort), t.lengthOf(xs).term, step, "nth_"+xs.sort.smt(), xs.term)})
+		}
 		return res, nil
 	}
 	body := fmt.Sprintf("(ite %s a %s)", isNil(xs.sort, l), onRest(fun))

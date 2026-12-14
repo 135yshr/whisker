@@ -49,14 +49,70 @@ func unicodeRuns(name string) ([]uint32, string, error) {
 	return runs, "u_" + name, nil
 }
 
-// inRuns is whether r is in one of runs, as a binary search.
+// inRuns is whether r is in one of runs, as a decision diagram over its
+// bits (see diagram).
 func inRuns(runs []uint32) string {
-	if len(runs) == 0 {
+	uniform := func(base, size uint32) (int64, bool) {
+		// The first run that ends at base or after.
+		i := firstTrue(len(runs)/2, func(i int) bool { return runs[2*i+1] >= base })
+		if i == len(runs)/2 || runs[2*i] > base+size-1 {
+			return 0, true
+		}
+		if runs[2*i] <= base && runs[2*i+1] >= base+size-1 {
+			return 1, true
+		}
+		return 0, false
+	}
+	leaf := func(v int64) string {
+		if v == 1 {
+			return "true"
+		}
 		return "false"
 	}
-	m := len(runs) / 4 * 2
-	lo, hi := runeLit(int32(runs[m])), runeLit(int32(runs[m+1]))
-	return fmt.Sprintf("(ite (bvslt r %s) %s (or (bvsle r %s) %s))", lo, inRuns(runs[:m]), hi, inRuns(runs[m+2:]))
+	return fmt.Sprintf("(and (= ((_ extract 31 21) r) #b00000000000) %s)", diagram(uniform, leaf))
+}
+
+// diagram is a function of the 21 low bits of the rune r, given by uniform: a
+// decision diagram over them, each node a test of one bit, a node written
+// once however many lead to it. uniform answers the value the function has
+// over the runes base to base+size-1, a power of two that starts at a
+// multiple of it, if it has one there, and leaf writes a value.
+//
+// A classification of hundreds of runs is a few hundred nodes so, which the
+// solver turns into a few clauses each: asked as comparisons of r with the
+// edges of the runs, it is a comparison of 32 bits for each, hundreds of
+// thousands of clauses for each rune it is asked of, which the solver takes
+// seconds over even where r is known.
+func diagram(uniform func(base, size uint32) (int64, bool), leaf func(int64) string) string {
+	type node struct {
+		bit    int
+		lo, hi string
+	}
+	names := map[node]string{}
+	var b strings.Builder
+	open := 0
+	var build func(bit int, base uint32) string
+	build = func(bit int, base uint32) string {
+		if v, ok := uniform(base, 1<<(bit+1)); ok {
+			return leaf(v)
+		}
+		lo := build(bit-1, base)
+		hi := build(bit-1, base|1<<bit)
+		if lo == hi {
+			return lo
+		}
+		n := node{bit, lo, hi}
+		if name, ok := names[n]; ok {
+			return name
+		}
+		name := fmt.Sprintf("n%d", len(names))
+		names[n] = name
+		fmt.Fprintf(&b, "(let ((%s (ite (= ((_ extract %d %d) r) #b1) %s %s))) ", name, bit, bit, hi, lo)
+		open++
+		return name
+	}
+	root := build(20, 0)
+	return b.String() + root + strings.Repeat(")", open)
 }
 
 // unicodeCaseFun defines the case mapping name of the unicode package, once,
@@ -74,18 +130,30 @@ func (t *translator) unicodeCaseFun(name string) (string, error) {
 	return fun, nil
 }
 
-// mapRuns is r mapped by segs, as a binary search.
+// mapRuns is r mapped by segs: r and what is added to it, a decision diagram
+// over its bits (see diagram). A rune past the 21 bits is left as it is.
 func mapRuns(segs []int32) string {
-	if len(segs) == 0 {
-		return "r"
+	uniform := func(base, size uint32) (int64, bool) {
+		last := base + size - 1
+		// The first segment that ends at base or after.
+		i := firstTrue(len(segs)/4, func(i int) bool { return uint32(segs[4*i+1]) >= base })
+		if i == len(segs)/4 || uint32(segs[4*i]) > last {
+			return 0, true
+		}
+		lo, hi, d0, d1 := uint32(segs[4*i]), uint32(segs[4*i+1]), segs[4*i+2], segs[4*i+3]
+		if size == 1 {
+			if (base-lo)%2 == 0 {
+				return int64(d0), true
+			}
+			return int64(d1), true
+		}
+		if lo <= base && hi >= last && d0 == d1 {
+			return int64(d0), true
+		}
+		return 0, false
 	}
-	m := len(segs) / 8 * 4
-	lo, hi, d0, d1 := segs[m], segs[m+1], segs[m+2], segs[m+3]
-	moved := fmt.Sprintf("(bvadd r %s)", runeLit(d0))
-	if d0 != d1 {
-		moved = fmt.Sprintf("(ite (= ((_ extract 0 0) (bvsub r %s)) #b0) (bvadd r %s) (bvadd r %s))", runeLit(lo), runeLit(d0), runeLit(d1))
-	}
-	return fmt.Sprintf("(ite (bvslt r %s) %s (ite (bvsle r %s) %s %s))", runeLit(lo), mapRuns(segs[:m]), runeLit(hi), moved, mapRuns(segs[m+4:]))
+	leaf := func(v int64) string { return runeLit(int32(v)) }
+	return fmt.Sprintf("(ite (= ((_ extract 31 21) r) #b00000000000) (bvadd r %s) r)", diagram(uniform, leaf))
 }
 
 // runeLit is n as a rune in the solver.
@@ -133,4 +201,19 @@ func unicodeMaps(name string, r rune) rune {
 		}
 	}
 	return r
+}
+
+// firstTrue is the least i in [0, n) at which f, false and then true, is
+// true, or n.
+func firstTrue(n int, f func(int) bool) int {
+	lo, hi := 0, n
+	for lo < hi {
+		m := int(uint(lo+hi) >> 1)
+		if f(m) {
+			hi = m
+		} else {
+			lo = m + 1
+		}
+	}
+	return lo
 }

@@ -128,6 +128,13 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 		if err != nil {
 			return val{}, err
 		}
+		if ws.isRune {
+			// A rune of Go's that is no code point stops the program where
+			// the bridge reads it as a Rune.
+			r := out[i].term
+			valid := fmt.Sprintf("(or (and (bvsge %s #x00000000) (bvslt %s #x0000d800)) (and (bvsgt %s #x0000dfff) (bvsle %s #x0010ffff)))", r, r, r, r)
+			t.defect("rune", fmt.Sprintf("the rune %s returns is a code point", written), not(valid))
+		}
 	}
 	if sig.Fails {
 		return t.goResult(e, shown, f, out, got[len(got)-1], written)
@@ -175,6 +182,11 @@ func (t *translator) goResult(e *ast.CallExpr, shown ast.Expr, f *goreader.Func,
 // readsGo notes that the proof reads f and what it calls.
 func (t *translator) readsGo(f *goreader.Func) {
 	for _, g := range append([]*goreader.Func{f}, f.Reached()...) {
+		if _, ok := goreader.Model(g); ok {
+			// A function of the standard library that is modelled is not
+			// read, and is compared with Go by the tests of its model.
+			continue
+		}
 		name := fmt.Sprintf("%s (%s)", g.Qualified, g.At)
 		if !contains(t.goReads, name) {
 			t.goReads = append(t.goReads, name)
@@ -204,6 +216,14 @@ func extend(term string, from sort, bits int) string {
 // not.
 func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Expr) (val, error) {
 	gs := t.goSort(p.Type)
+	if v.sort.isRune {
+		// A Rune is a code point, and a rune of Go's is any int32: it is
+		// handed over as it is.
+		if gs.bits != 32 || !gs.signed {
+			return val{}, unsup("parameter %s of %s is a %s, and the argument %s is a Rune", p.Name, f.Qualified, p.Type, ast.ExprString(arg))
+		}
+		return val{term: v.term, sort: gs}, nil
+	}
 	if gs.isBool || v.sort.isBool || gs.isStr || v.sort.isStr || gs.data != nil || v.sort.data != nil || gs.isList() || v.sort.isList() {
 		// A list is handed over element by element; one of elements the
 		// bridge would have to narrow is not modeled, and is refused.
@@ -241,6 +261,12 @@ func fromGo(r val, ws sort, written string) (val, error) {
 	if hasList(r.sort) {
 		// A nil slice crosses to Whisker as (), not as an empty list.
 		return val{}, unsup("the result of %s holds a Go slice, which is not supported: a nil slice comes back as (), not as an empty list", written)
+	}
+	if ws.isRune {
+		if r.sort.bits != 32 || !r.sort.signed {
+			return val{}, unsup("the result of %s is not a rune, and is read as a Rune", written)
+		}
+		return val{term: r.term, sort: ws}, nil
 	}
 	if r.sort.isBool || ws.isBool || r.sort.isStr || ws.isStr || r.sort.data != nil || ws.data != nil {
 		if !r.sort.equal(ws) {
@@ -581,6 +607,9 @@ func (t *translator) goValues(fr *goFrame, es []goreader.Expr, env map[string]va
 		if c, ok := es[0].(*goreader.Call); ok && len(c.Results) > 1 {
 			return t.goCallExpr(fr, c, env)
 		}
+		if c, ok := es[0].(*goreader.Std); ok && len(c.T) > 1 {
+			return t.goStd(fr, c, env)
+		}
 	}
 	out := make([]val, len(es))
 	for i, e := range es {
@@ -681,6 +710,12 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		return t.utf8Encode(x), nil
 	case *goreader.Call:
 		rs, err := t.goCallExpr(fr, e, env)
+		if err != nil {
+			return val{}, err
+		}
+		return rs[0], nil
+	case *goreader.Std:
+		rs, err := t.goStd(fr, e, env)
 		if err != nil {
 			return val{}, err
 		}

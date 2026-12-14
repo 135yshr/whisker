@@ -285,3 +285,22 @@ func (r *Reader) readStd(importPath, name string) (*Func, *Rejection) {
 	g.Body = []Stmt{&Return{Values: []Expr{std}}}
 	return g, nil
 }
+
+// Model reports whether f is the Func made for a call of a function that is
+// modelled (see stdCall), and answers what it returns.
+func Model(f *Func) (*Std, bool) {
+	if len(f.Body) != 1 {
+		return nil, false
+	}
+	r, ok := f.Body[0].(*Return)
+	if !ok || len(r.Values) != 1 {
+		return nil, false
+	}
+	s, ok := r.Values[0].(*Std)
+	return s, ok
+}
+
+// StdNames are the functions of the package importPath that are modelled.
+func StdNames(importPath string) []string {
+	return slices.Clone(stdFuncs[importPath])
+}
