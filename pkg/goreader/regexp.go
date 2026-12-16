@@ -120,14 +120,14 @@ func (t *fn) regexpMatch(e *ast.CallExpr, fo *types.Func, pattern string, args [
 	g := &Func{Pkg: "regexp", Name: fo.Name() + "." + strconv.Quote(pattern), Qualified: q, At: at}
 	var vals []Expr
 	for i, a := range args {
-		ty := t.convert(a.Pos(), params.At(i).Type())
+		ty := t.noBytes(a.Pos(), params.At(i).Type())
 		p := Param{Name: fmt.Sprintf("a%d", i), Type: ty}
 		g.Params = append(g.Params, p)
 		std.Args = append(std.Args, &Var{Name: p.Name, T: ty, At: at})
 		vals = append(vals, t.valueFor(a, ty))
 	}
 	for i := range sig.Results().Len() {
-		ty := t.convert(e.Pos(), sig.Results().At(i).Type())
+		ty := t.noBytes(e.Pos(), sig.Results().At(i).Type())
 		std.T = append(std.T, ty)
 		g.Results = append(g.Results, Param{Type: ty})
 	}

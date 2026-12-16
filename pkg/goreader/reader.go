@@ -11,6 +11,7 @@ import (
 	"math"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -159,7 +160,30 @@ func (r *Reader) Read(importPath, name string) (*Func, *Rejection) {
 		return nil, &Rejection{Reason: fmt.Sprintf("%s is outside the module, and only the module is read", importPath), Via: []string{path.Base(importPath) + "." + name}}
 	}
 	res := r.read(importPath, name)
+	if res.f != nil {
+		for _, p := range append(slices.Clone(res.f.Params), res.f.Results...) {
+			if holdsBytes(p.Type) {
+				return nil, &Rejection{At: res.f.At, Reason: "a slice of bytes is not read where Whisker hands one to Go or Go one to Whisker, which reads a nil one as no value", Via: []string{res.f.Qualified}}
+			}
+		}
+	}
 	return res.f, res.rej
+}
+
+// holdsBytes reports whether a value of ty is a slice of bytes or holds one.
+func holdsBytes(ty Type) bool {
+	switch {
+	case ty.Kind == String:
+		return ty.Bytes
+	case ty.Elem != nil:
+		return holdsBytes(*ty.Elem)
+	}
+	for _, f := range ty.Fields {
+		if holdsBytes(f.Type) {
+			return true
+		}
+	}
+	return false
 }
 
 // ReadMethod reads the method method of the type typeName of the package

@@ -118,12 +118,17 @@ func (r typeReader) basic(u *types.Basic, spell string) (ty Type, why string) {
 }
 
 // slice reads a slice: its elements are of a type that is read, and hold no
-// pointer, which may be nil, nor an error. A slice of bytes is refused: at the
-// boundary it is a String, not a list. So is a slice that holds itself, and
+// pointer, which may be nil, nor an error. A slice of bytes is read as a
+// String (see Type.Bytes). A slice that holds itself is refused, and so is
 // one of a type with methods (see keepsSlice).
 func (r typeReader) slice(t types.Type, u *types.Slice, spell string) (ty Type, why string) {
 	if b, ok := u.Elem().Underlying().(*types.Basic); ok && b.Kind() == types.Uint8 {
-		return Type{}, "a slice of bytes is not read"
+		if r.word == 0 {
+			return Type{}, "the width of int, which the length of a slice is, is not known for this target"
+		}
+		// A slice of bytes is read as a string is: the bytes it holds.
+		// Nothing that is read writes to one (see Type.Bytes).
+		return Type{Kind: String, Bytes: true, Go: spell}, ""
 	}
 	t = types.Unalias(t)
 	if n, ok := t.(*types.Named); ok {
@@ -246,7 +251,7 @@ func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (ty 
 		if ft.Kind == Error {
 			return Type{}, "a struct with a field of type error is not read"
 		}
-		out.Fields = append(out.Fields, Field{Name: f.Name(), Type: ft})
+		out.Fields = append(out.Fields, Field{Name: f.Name(), Type: ft, Tag: u.Tag(len(out.Fields)), Embedded: f.Embedded(), Exported: f.Exported()})
 	}
 	if hasMethods(t) && holdsSlice(out) {
 		return Type{}, keepsSlice(spell)

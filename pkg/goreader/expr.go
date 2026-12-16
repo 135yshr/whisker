@@ -410,6 +410,9 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 		if obj.Name() == "append" {
 			// checkWrites has seen that it is xs = append(xs, a, ...).
 			ty := t.typeOf(e)
+			if ty.Bytes {
+				t.reject(e.Pos(), "append to a slice of bytes is not read")
+			}
 			x := t.expr(e.Args[0])
 			elems := make([]Expr, len(e.Args)-1)
 			for i, a := range e.Args[1:] {
@@ -444,6 +447,9 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 	}
 	if fo.Pkg() != nil && fo.Pkg().Path() == "regexp" {
 		return t.regexpCall(e, fo, recv)
+	}
+	if fo.Pkg() != nil && fo.Pkg().Path() == "encoding/json" {
+		return t.jsonCall(e, fo, recv)
 	}
 	if fo.Pkg() != nil && stdPackage(fo.Pkg().Path()) && recv == nil {
 		return t.stdCall(e, fo)

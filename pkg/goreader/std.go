@@ -3,6 +3,7 @@ package goreader
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 )
@@ -94,11 +95,14 @@ type Std struct {
 	// Pattern is, of the package regexp, the pattern matched with, a
 	// constant (see regexp.go).
 	Pattern string
-	Args    []Expr
-	Tables  []string
-	Funcs   []StdFunc
-	T       []Type
-	At      Pos
+	// JSON is, of encoding/json's Marshal, MarshalIndent and Unmarshal, how
+	// the type of the value is encoded and decoded (see json.go).
+	JSON   *JSONType
+	Args   []Expr
+	Tables []string
+	Funcs  []StdFunc
+	T      []Type
+	At     Pos
 }
 
 // StdFunc is a function given to a function of strings: one of the unicode
@@ -161,7 +165,7 @@ func (t *fn) stdCall(e *ast.CallExpr, fo *types.Func) Expr {
 		case isFunc(pt):
 			std.Funcs = append(std.Funcs, t.stdFunc(a, q))
 		default:
-			ty := t.convert(a.Pos(), pt)
+			ty := t.noBytes(a.Pos(), pt)
 			p := Param{Name: fmt.Sprintf("a%d", len(g.Params)), Type: ty}
 			g.Params = append(g.Params, p)
 			std.Args = append(std.Args, &Var{Name: p.Name, T: ty, At: at})
@@ -169,7 +173,7 @@ func (t *fn) stdCall(e *ast.CallExpr, fo *types.Func) Expr {
 		}
 	}
 	for i := range sig.Results().Len() {
-		ty := t.convert(e.Pos(), sig.Results().At(i).Type())
+		ty := t.noBytes(e.Pos(), sig.Results().At(i).Type())
 		std.T = append(std.T, ty)
 		g.Results = append(g.Results, Param{Type: ty})
 	}
@@ -346,4 +350,15 @@ func (t *fn) refusedStd(x ast.Expr) {
 	if why, ok := stdRefused[q]; ok {
 		t.reject(call.Pos(), "a call of %s is not read: %s", q, why)
 	}
+}
+
+// noBytes reads the type ty of what a modeled function of strings, unicode,
+// unicode/utf8 or regexp is given or gives: a slice of bytes is refused, as
+// only encoding/json's functions are modeled with one.
+func (t *fn) noBytes(pos token.Pos, ty types.Type) Type {
+	out := t.convert(pos, ty)
+	if out.Kind == String && out.Bytes {
+		t.reject(pos, "a slice of bytes is not read here: of the standard library, only encoding/json's functions are modeled with one")
+	}
+	return out
 }

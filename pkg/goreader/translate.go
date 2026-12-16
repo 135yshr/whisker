@@ -362,6 +362,9 @@ func (t *fn) writeElement(ix *ast.IndexExpr, v Expr, again bool, at Pos) Stmt {
 		}
 	}
 	x := t.expr(ix.X)
+	if x.Type().Bytes {
+		t.reject(ix.Pos(), "writing to a slice of bytes is not read")
+	}
 	i := t.expr(ix.Index)
 	name := t.target(ix.X)
 	return &Assign{Targets: []string{name}, Values: []Expr{&Update{X: x, I: i, V: v, T: x.Type(), At: t.pos(ix.Lbrack)}}, At: at}
@@ -433,6 +436,11 @@ func (t *fn) assign(s *ast.AssignStmt) []Stmt {
 		}
 		return []Stmt{t.writeElement(ix, t.valueFor(s.Rhs[0], t.typeOf(ix)), false, at)}
 	}
+	if len(s.Lhs) == 1 && len(s.Rhs) == 1 {
+		if call, ok := t.unmarshalCall(s.Rhs[0]); ok {
+			return []Stmt{t.unmarshal(call, t.target(s.Lhs[0]), at)}
+		}
+	}
 	if names, ok := idents(s.Lhs); ok {
 		if out, ok := t.regexpDef(s.Pos(), names, s.Rhs); ok {
 			return out
@@ -484,6 +492,12 @@ func (t *fn) decl1(s *ast.DeclStmt) []Stmt {
 				}
 				out = append(out, &Assign{Targets: targets, Values: vals, At: at})
 				continue
+			}
+			if len(vs.Names) == 1 && len(vs.Values) == 1 {
+				if call, ok := t.unmarshalCall(vs.Values[0]); ok {
+					out = append(out, t.unmarshal(call, t.target(vs.Names[0]), at))
+					continue
+				}
 			}
 			if stmts, ok := t.regexpDef(vs.Pos(), vs.Names, vs.Values); ok {
 				out = append(out, stmts...)
@@ -645,6 +659,9 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 // exprStmt reads the one expression that stands as a statement: panic with a
 // constant.
 func (t *fn) exprStmt(s *ast.ExprStmt) Stmt {
+	if call, ok := t.unmarshalCall(s.X); ok {
+		return t.unmarshal(call, "_", t.pos(s.Pos()))
+	}
 	call, ok := ast.Unparen(s.X).(*ast.CallExpr)
 	if ok {
 		if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {

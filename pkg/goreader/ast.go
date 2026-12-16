@@ -70,12 +70,24 @@ type Type struct {
 	Key string
 	// Elem is the type of the elements of a SliceKind.
 	Elem *Type
+	// Bytes is set, of a String, for a slice of bytes ([]byte, or a type
+	// whose underlying type it is): it is read as the string of the bytes it
+	// holds. It is only read: nothing that is read writes to one, appends to
+	// one, makes one or compares one with nil, so a nil slice of bytes is the
+	// empty one, as for a SliceKind. It is not read where Whisker hands one to
+	// Go or Go one to Whisker, which reads a nil one as no value.
+	Bytes bool
 }
 
-// Field is a field of a struct.
+// Field is a field of a struct. Tag is its tag, as the source wrote it;
+// Embedded is set for an embedded field, and Exported for one whose name is
+// exported.
 type Field struct {
-	Name string
-	Type Type
+	Name     string
+	Type     Type
+	Tag      string
+	Embedded bool
+	Exported bool
 }
 
 // Sentinel is a sentinel error of the module: a package variable declared
