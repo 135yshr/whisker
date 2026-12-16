@@ -1,3 +1,8 @@
+# [v0.102.0](https://github.com/135yshr/whisker/compare/v0.101.0...v0.102.0) (2026-12-16)
+
+## ✨ New Features
+- [`b3a249d`](https://github.com/135yshr/whisker/commit/b3a249d)  feat: verify reads regexp matching with a constant pattern (#168) (Issues: [`#168`](https://github.com/135yshr/whisker/issues/168) [`#115`](https://github.com/135yshr/whisker/issues/115) [`#120`](https://github.com/135yshr/whisker/issues/120))
+
 # [v0.101.0](https://github.com/135yshr/whisker/compare/v0.100.0...v0.101.0) (2026-12-14)
 
 ## ✨ New Features
