@@ -182,11 +182,12 @@ func (t *translator) jsonPlain(fns jsonFns, params, w string) {
 		fmt.Sprintf("(define-fun %s %s) String \"\")", fns.err, params))
 }
 
-// jsonField is the value of the field f of the struct x of the sort s, and
-// for a slice whether it is nil, as the arguments a field's functions take.
+// jsonFieldArgs is the value of the field f of the struct x of the sort s,
+// its depth, and for a slice whether it is nil: the arguments, but the text
+// after, that the field's functions take.
 func jsonFieldArgs(s sort, f goreader.JSONField, x string) (string, error) {
 	sel := s.data.variants[0].fields[f.Index].sel
-	v := fmt.Sprintf("(%s %s)", sel, x)
+	v := fmt.Sprintf("(%s %s) (+ d 1)", sel, x)
 	if f.T.Kind == goreader.JSONSlice {
 		n := hiddenSel(s, f.Index, "nil")
 		if n == "" {
@@ -236,7 +237,7 @@ func (t *translator) jsonStruct(at string, jt *goreader.JSONType, s sort, fns js
 		if !first {
 			lead = "," + lead
 		}
-		w := jbBefore(lead, fmt.Sprintf("(%s %s (+ d 1) %s)", fs[i].write, fs[i].args, from(i+1, false)))
+		w := jbBefore(lead, fmt.Sprintf("(%s %s %s)", fs[i].write, fs[i].args, from(i+1, false)))
 		if f.OmitEmpty {
 			sel := s.data.variants[0].fields[f.Index].sel
 			w = fmt.Sprintf("(ite %s %s %s)", jsonEmpty(f.T, fmt.Sprintf("(%s x)", sel), t.goSort(f.T.T)), from(i+1, first), w)
@@ -250,7 +251,7 @@ func (t *translator) jsonStruct(at string, jt *goreader.JSONType, s sort, fns js
 	errs := `""`
 	for i := n - 1; i >= 0; i-- {
 		f := jt.Fields[i]
-		e := fmt.Sprintf("(%s %s (+ d 1))", fs[i].err, fs[i].args)
+		e := fmt.Sprintf("(%s %s)", fs[i].err, fs[i].args)
 		if f.OmitEmpty {
 			sel := s.data.variants[0].fields[f.Index].sel
 			e = fmt.Sprintf(`(ite %s "" %s)`, jsonEmpty(f.T, fmt.Sprintf("(%s x)", sel), t.goSort(f.T.T)), e)
@@ -282,7 +283,7 @@ func (t *translator) jsonMethod(at string, jt *goreader.JSONType, s sort) (out, 
 	if err != nil {
 		return "", "", err
 	}
-	if len(t.pendings) != pendings || len(t.decls) != decls+1 || len(t.assumptions) != assumptions {
+	if len(t.pendings) != pendings || len(t.decls) != decls || len(t.assumptions) != assumptions {
 		t.pendings = t.pendings[:pendings]
 		return "", "", unsup("%s: %s, which encoding/json calls, may panic or holds what the model does not know of every value: it is not modeled", at, m.Qualified)
 	}
@@ -335,4 +336,46 @@ func renameSym(term, from, to string) string {
 		i++
 	}
 	return b.String()
+}
+
+// stdJSON is a call of Marshal, MarshalIndent, Valid or Unmarshal, as the
+// reader reads it: the bytes of JSON are a string of the solver's.
+func (t *translator) stdJSON(e *goreader.Std, args []val, res []sort) ([]string, error) {
+	t.useJSON()
+	switch e.Name {
+	case "Valid":
+		if len(args) != 1 || !args[0].sort.isStr {
+			return nil, unsup("%s: json.Valid is given a value of an unexpected sort", e.At)
+		}
+		return []string{fmt.Sprintf(`(= (j_check (j_of %s)) "")`, args[0].term)}, nil
+	case "Marshal", "MarshalIndent":
+		if e.JSON == nil || len(res) != 2 || !res[0].isStr || !res[1].equal(errorSort) {
+			return nil, unsup("%s: json.%s is not modeled here", e.At, e.Name)
+		}
+		fns, err := t.jsonEncoder(e.At.String(), e.JSON, false)
+		if err != nil {
+			return nil, err
+		}
+		x := args[0]
+		a := x.term
+		if e.JSON.Kind == goreader.JSONSlice {
+			a += " " + t.nilOf(x)
+		}
+		out := fmt.Sprintf("(%s %s 1 jnil)", fns.write, a)
+		if e.Name == "MarshalIndent" {
+			if len(args) != 3 || !args[1].sort.isStr || !args[2].sort.isStr {
+				return nil, unsup("%s: json.MarshalIndent is given a value of an unexpected sort", e.At)
+			}
+			out = fmt.Sprintf("(j_indent %s (j_of %s) (j_of %s))", out, args[1].term, args[2].term)
+		}
+		msg := t.define("json_err", val{term: fmt.Sprintf("(%s %s 1)", fns.err, a), sort: stringSort}).term
+		t.need(errorSort)
+		return []string{
+			fmt.Sprintf(`(ite (= %s "") (j_str %s) "")`, msg, out),
+			fmt.Sprintf(`(ite (= %s "") %s (goerr %s %s))`, msg, nilError, bvLit(errorMade, sort{bits: 32}), msg),
+		}, nil
+	case "Unmarshal":
+		return t.stdUnmarshal(e, args, res)
+	}
+	return nil, unsup("%s: json.%s is not modeled", e.At, e.Name)
 }

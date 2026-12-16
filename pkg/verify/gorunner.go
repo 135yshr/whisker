@@ -658,6 +658,19 @@ func parse(v reflect.Value, s string) (string, error) {
 		v.Set(p)
 		return rest, nil
 	case reflect.Slice:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			// A slice of bytes is a string to the model, and is written as one.
+			q, err := strconv.QuotedPrefix(s)
+			if err != nil {
+				return "", err
+			}
+			text, err := strconv.Unquote(q)
+			if err != nil {
+				return "", err
+			}
+			v.SetBytes([]byte(text))
+			return s[len(q):], nil
+		}
 		if !strings.HasPrefix(s, "[") {
 			return "", errors.New("not a slice: " + s)
 		}
@@ -714,7 +727,8 @@ func quote(s string) string {
 }
 
 // write writes v as a token, as parse reads one; an error is nil or
-// error(its message), and a slice, nil or not, [its elements, by commas].
+// error(its message), a slice of bytes a string, and any other slice, nil or
+// not, [its elements, by commas].
 func write(v reflect.Value) (string, error) {
 	if v.Type() == errorType {
 		if v.IsNil() {
@@ -756,6 +770,9 @@ func write(v reflect.Value) (string, error) {
 		}
 		return "{" + strings.Join(parts, ",") + "}", nil
 	case reflect.Slice:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			return quote(string(v.Bytes())), nil
+		}
 		parts := make([]string, v.Len())
 		for i := range v.Len() {
 			p, err := write(v.Index(i))

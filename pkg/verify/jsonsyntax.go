@@ -27,12 +27,18 @@ func jsonSyntaxDefs() []string {
 	var out []string
 	def := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
 	eof := fmt.Sprintf("(jv jnil %s)", q(jsonEOF))
-	// unicode.IsPrint and unicode.IsSpace of a rune.
-	def("(define-fun j_print ((r Int)) Bool %s)", rangeTerm("r", unicodeClasses["IsPrint"]))
-	def("(define-fun j_space ((r Int)) Bool %s)", rangeTerm("r", unicodeClasses["IsSpace"]))
+	// unicode.IsPrint and unicode.IsSpace of a rune. These, the folding table
+	// and the functions that write an error's text are defined as recursive,
+	// though none calls itself: z3 expands a function that is not into every
+	// body that calls it, and these tables, copied into each branch of the
+	// scanner, made a check with no assertion at all take minutes. A
+	// recursive function is unfolded only where it is evaluated; each has an
+	// ite on its argument at the top, which is what z3's evaluator unfolds.
+	def("(define-fun-rec j_print ((r Int)) Bool %s)", rangeTerm("r", unicodeClasses["IsPrint"]))
+	def("(define-fun-rec j_space ((r Int)) Bool %s)", rangeTerm("r", unicodeClasses["IsSpace"]))
 	def("(define-fun j_hx ((n Int)) String (str.from_code (j_hexd n)))")
 	// strconv's appendEscapedRune of r, a valid rune, within quotes q.
-	def(`(define-fun j_esr ((r Int) (q Int)) String
+	def(`(define-fun-rec j_esr ((r Int) (q Int)) String
  (ite (or (= r q) (= r 92)) (str.++ %s (str.from_code r))
  (ite (j_print r) (j_str (j_enc r jnil))
  (ite (= r 7) %s (ite (= r 8) %s (ite (= r 12) %s (ite (= r 10) %s (ite (= r 13) %s (ite (= r 9) %s (ite (= r 11) %s
@@ -42,7 +48,7 @@ func jsonSyntaxDefs() []string {
   (j_hx (mod (div r 4096) 16)) (j_hx (mod (div r 256) 16)) (j_hx (mod (div r 16) 16)) (j_hx (mod r 16)))))))))))))))`,
 		q(`\`), q(`\a`), q(`\b`), q(`\f`), q(`\n`), q(`\r`), q(`\t`), q(`\v`), q(`\x`), q(`\u`), q(`\U`))
 	// jsonwire.QuoteRune of the first rune of l.
-	def(`(define-fun j_qr ((l JB)) String
+	def(`(define-fun-rec j_qr ((l JB)) String
  (ite (and (= (j_dsize l) 1) (>= (jhd l) 128)) (str.++ %s (j_hx (div (jhd l) 16)) (j_hx (mod (jhd l) 16)) "'")
  (str.++ "'" (j_esr (j_drune l) 39) "'")))`, q(`'\x`))
 	// strconv.Quote of l, without the quotes.
@@ -59,10 +65,12 @@ func jsonSyntaxDefs() []string {
 	def("(define-fun-rec j_take ((l JB) (n Int)) JB (ite (or (<= n 0) ((_ is jnil) l)) jnil (jcons (jhd l) (j_take (jtl l) (- n 1)))))")
 	// The errors: of the character at the head of l, and of the escape
 	// sequence l.
-	def(`(define-fun j_ec ((l JB) (where String)) String (str.++ %s (j_qr l) " " where))`, q("invalid character "))
-	def(`(define-fun j_ee ((l JB)) String (str.++ %s (ite (j_needq l) (str.++ """" (j_quote l) """") (str.++ "%s" (j_str l) "%s")) " in string"))`,
+	ec := fmt.Sprintf(`(str.++ %s (j_qr l) " " where)`, q("invalid character "))
+	def(`(define-fun-rec j_ec ((l JB) (where String)) String (ite ((_ is jnil) l) %s %s))`, ec, ec)
+	ee := fmt.Sprintf(`(str.++ %s (ite (j_needq l) (str.++ """" (j_quote l) """") (str.++ "%s" (j_str l) "%s")) " in string")`,
 		q("invalid escape sequence "), "`", "`")
-	def("(define-fun j_err ((l JB) (where String)) JV (jv jnil (j_ec l where)))")
+	def(`(define-fun-rec j_ee ((l JB)) String (ite ((_ is jnil) l) %s %s))`, ee, ee)
+	def("(define-fun-rec j_err ((l JB) (where String)) JV (ite ((_ is jnil) l) (jv jnil (j_ec l where)) (jv jnil (j_ec l where))))")
 	// utf8.FullRune of l, whose first byte starts no valid encoding.
 	def(`(define-fun j_full ((l JB)) Bool (let ((b0 (jhd l)) (b1 (j_b1 l)) (b2 (j_b2 l)) (b3 (j_b3 l)))
  (let ((acc (ite (= b0 224) (and (<= 160 b1) (<= b1 191)) (ite (= b0 237) (and (<= 128 b1) (<= b1 159))
@@ -277,9 +285,58 @@ func jsonReformatDefs() []string {
  %s
  %s))`, rv, wo, wom, wa, wae)
 	// WriteValue of l at the depth d.
+	out = append(out, jsonIndentDefs()...)
 	def(`(define-fun j_wv ((l JB) (d Int)) JW (let ((v (j_rv (j_ws l) d)))
  (ite (not (= (jw_err v) "")) v
  (let ((e (j_ws (jw_rest v))))
  (ite ((_ is jnil) e) v (j_wec e %s))))))`, q("after top-level value"))
+	return out
+}
+
+// What MarshalIndent does with what Marshal writes: appendIndent, which is
+// jsontext's AppendFormat with Multiline, reformatValue as above writing a
+// new line, the prefix and the indent as many times as the depth less one
+// before each member and element, and before the closing brace or bracket
+// of what is not empty, and a space after each colon. Strings are kept as
+// they are. (appendIndent writes a prefix or indent that is not spaces and
+// tabs as spaces and puts it back after; what it gives is the same.) Marshal
+// writes JSON, so nothing here meets an error, and none is said.
+func jsonIndentDefs() []string {
+	var out []string
+	def := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
+	def("(define-fun-rec j_rep ((n Int) (x JB) (k JB)) JB (ite (<= n 0) k (j_app x (j_rep (- n 1) x k))))")
+	// AppendIndent(n): a new line, the prefix, and the indent n-1 times.
+	def("(define-fun j_nli ((p JB) (i JB) (n Int) (k JB)) JB (jcons 10 (j_app p (j_rep (- n 1) i k))))")
+	iv := `(ite ((_ is jnil) l) (jw jnil jnil "") (let ((c (jhd l)))
+ (ite (= c 34) (j_wkeep l (j_cs (jtl l)))
+ (ite (= c 123) (j_io (j_ws (jtl l)) (+ d 1) p i)
+ (ite (= c 91) (j_ia (j_ws (jtl l)) (+ d 1) p i)
+ (ite (= c 110) (j_wkeep l (j_lit l ` + jbConst("null") + ` "null"))
+ (ite (= c 116) (j_wkeep l (j_lit l ` + jbConst("true") + ` "true"))
+ (ite (= c 102) (j_wkeep l (j_lit l ` + jbConst("false") + ` "false"))
+ (j_wkeep l (j_cn l))))))))))`
+	io := `(ite (and ((_ is jcons) l) (= (jhd l) 125)) (jw (jcons 123 (jcons 125 jnil)) (jtl l) "") (let ((m (j_iom l d p i))) (jw (jcons 123 (jw_out m)) (jw_rest m) "")))`
+	iom := `(ite ((_ is jnil) l) (jw jnil jnil "") (let ((s (j_wkeep l (j_cs (jtl l)))))
+ (let ((v (j_iv (j_ws (jtl (j_ws (jw_rest s)))) d p i)))
+ (let ((e (j_ws (jw_rest v))))
+ (let ((head (j_nli p i d (j_app (jw_out s) (jcons 58 (jcons 32 (jw_out v)))))))
+ (ite (and ((_ is jcons) e) (= (jhd e) 44))
+  (let ((r (j_iom (j_ws (jtl e)) d p i))) (jw (j_app head (jcons 44 (jw_out r))) (jw_rest r) ""))
+  (jw (j_app head (j_nli p i (- d 1) (jcons 125 jnil))) (ite ((_ is jcons) e) (jtl e) jnil) "")))))))`
+	ia := `(ite (and ((_ is jcons) l) (= (jhd l) 93)) (jw (jcons 91 (jcons 93 jnil)) (jtl l) "") (let ((m (j_iae l d p i))) (jw (jcons 91 (jw_out m)) (jw_rest m) "")))`
+	iae := `(ite ((_ is jnil) l) (jw jnil jnil "") (let ((v (j_iv l d p i)))
+ (let ((e (j_ws (jw_rest v))))
+ (let ((head (j_nli p i d (jw_out v))))
+ (ite (and ((_ is jcons) e) (= (jhd e) 44))
+  (let ((r (j_iae (j_ws (jtl e)) d p i))) (jw (j_app head (jcons 44 (jw_out r))) (jw_rest r) ""))
+  (jw (j_app head (j_nli p i (- d 1) (jcons 93 jnil))) (ite ((_ is jcons) e) (jtl e) jnil) ""))))))`
+	sig := "((l JB) (d Int) (p JB) (i JB))"
+	def(`(define-funs-rec ((j_iv %[1]s JW) (j_io %[1]s JW) (j_iom %[1]s JW) (j_ia %[1]s JW) (j_iae %[1]s JW))
+ (%[2]s
+ %[3]s
+ %[4]s
+ %[5]s
+ %[6]s))`, sig, iv, io, iom, ia, iae)
+	def("(define-fun j_indent ((l JB) (p JB) (i JB)) JB (jw_out (j_iv (j_ws l) 1 p i)))")
 	return out
 }

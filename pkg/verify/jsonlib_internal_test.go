@@ -289,3 +289,29 @@ func TestTheJSONFoldIsGos(t *testing.T) {
 		}
 	}
 }
+
+// What MarshalIndent writes is what Marshal writes, indented.
+func TestTheJSONIndentIsGos(t *testing.T) {
+	values := []string{`1`, `"a"`, `[]`, `{}`, `[1,2]`, `{"a":1}`, `{"a":[1,{"b":[]},{}],"c":{"d":"e"}}`, `[[[]],[{}],"x<"]`, ` { "a" : [ 1 ] } `}
+	indents := [][2]string{{"", "\t"}, {">", "  "}, {"", ""}, {"-", "ab"}, {" \t", "\t"}}
+	var terms []string
+	for _, v := range values {
+		for _, in := range indents {
+			terms = append(terms, fmt.Sprintf("(j_str (j_indent (jw_out (j_wv %s 1)) (j_of %s) (j_of %s)))", jbLit(v), stringLit(in[0]), stringLit(in[1])))
+		}
+	}
+	got := evalJSON(t, terms)
+	i := 0
+	for _, v := range values {
+		for _, in := range indents {
+			b, err := json.MarshalIndent(rawJSON(v), in[0], in[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got[i] != string(b) {
+				t.Errorf("%q with %q: Go %q, the model %q", v, in, b, got[i])
+			}
+			i++
+		}
+	}
+}

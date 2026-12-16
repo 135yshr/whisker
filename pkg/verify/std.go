@@ -57,6 +57,8 @@ func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]
 		terms, err = t.stdStrings(fr, e, args, res)
 	case "regexp":
 		terms, err = t.stdRegexp(e, args, res)
+	case "encoding/json":
+		terms, err = t.stdJSON(e, args, res)
 	default:
 		err = unsup("%s: %s.%s is not modeled", e.At, e.Pkg, e.Name)
 	}
