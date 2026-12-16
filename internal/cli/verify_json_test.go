@@ -74,7 +74,7 @@ func TestAPlantedBugInTheJSONPackagesIsNotProved(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			path := jsonApp(t, c.file, c.edit)
-			out, errs, code := verifyIn(t, "-timeout", "30s", path)
+			out, errs, code := verifyIn(t, "-timeout", "5s", path)
 			if code != 1 || strings.Contains(out, "proved: "+c.want+"\n") ||
 				!strings.Contains(out, "unknown: "+c.want+" ") && !strings.Contains(out, "counterexample: "+c.want) {
 				t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)

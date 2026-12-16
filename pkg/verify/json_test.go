@@ -41,7 +41,16 @@ func Enc(o Order) (string, error) {
 	return string(b), err
 }
 
-func Ind(o Order, p, i string) string {
+// Small is what Ind writes: the model of indenting is compared with Go on
+// many texts in TestTheJSONIndentIsGos, and here only through MarshalIndent,
+// on a value z3 works out quickly.
+type Small struct {
+	A string ` + "`json:\"a\"`" + `
+	B []int  ` + "`json:\"b,omitempty\"`" + `
+	C bool
+}
+
+func Ind(o Small, p, i string) string {
 	b, _ := json.MarshalIndent(o, p, i)
 	return string(b)
 }
