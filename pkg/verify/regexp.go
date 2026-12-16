@@ -94,7 +94,8 @@ func (t *translator) stdRegexp(e *goreader.Std, args []val, res []sort) ([]strin
 		if !res[1].equal(errorSort) {
 			return nil, unsup("%s: regexp.%s gives an unexpected result", e.At, e.Name)
 		}
-		terms = append(terms, bvLit(0, errorSort))
+		t.need(errorSort)
+		terms = append(terms, nilError)
 	}
 	return terms, nil
 }

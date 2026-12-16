@@ -268,16 +268,16 @@ func modelToken(v sexp, ty goreader.Type, s sort, named []*goreader.Sentinel) st
 		}
 		return "(a string the solver did not write out)"
 	case goreader.Error:
-		n := number(v.atom, Param{Bits: 32})
-		if n.Sign() == 0 {
+		if v.isAtom() || len(v.list) != 3 || v.list[0].atom != "goerr" {
+			return "(an error the solver did not write out)"
+		}
+		if n := number(v.list[1].atom, Param{Bits: 32}); n.Sign() == 0 {
 			return "nil"
 		}
-		for _, sn := range named {
-			if n.Int64() == int64(sn.ID) {
-				return "error(" + quoteToken(sn.Message) + ")"
-			}
+		if msg, ok := stringValue(v.list[2]); ok {
+			return "error(" + quoteToken(msg) + ")"
 		}
-		return "error(" + n.String() + ")"
+		return "(an error the solver did not write out)"
 	case goreader.Struct:
 		if s.data == nil {
 			break

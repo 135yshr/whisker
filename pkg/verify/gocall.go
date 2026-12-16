@@ -167,8 +167,8 @@ func (t *translator) goResult(e *ast.CallExpr, shown ast.Expr, f *goreader.Func,
 		return val{}, unsup("the result of %s: only a call that gives one value and an error is supported", written)
 	}
 	t.usesStrings = true
-	term := fmt.Sprintf("(ite (= %s %s) %s %s)", err.term, bvLit(0, errorSort),
-		okV.build([]string{out[0].term}), errV.build([]string{goMessage(err, sentinelsOf(f))}))
+	term := fmt.Sprintf("(ite %s %s %s)", isNilError(err.term),
+		okV.build([]string{out[0].term}), errV.build([]string{errorMessage(err.term)}))
 	return val{term: term, sort: rs}, nil
 }
 
@@ -656,6 +656,12 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return val{term: stringLit(e.Str), sort: t.goSort(e.T)}, nil
 		}
 		s := t.goSort(e.T)
+		if e.T.Kind == goreader.Error {
+			if e.Sentinel != nil {
+				return val{term: errorLit(int64(e.Sentinel.ID), e.Sentinel.Message), sort: s}, nil
+			}
+			return val{term: nilError, sort: s}, nil
+		}
 		return val{term: goLit(e.Int, s.bits), sort: s}, nil
 	case *goreader.Var:
 		v, ok := env[e.Name]

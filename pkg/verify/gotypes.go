@@ -23,11 +23,37 @@ import (
 //
 // A struct of the module is a datatype of the solver's, one constructor of a
 // selector per field, the same for a pointer to it: a pointer is only read. A
-// Go error is nil or one of the module's sentinel errors (see goreader), a
-// number: 0 for nil, and the sentinel's ID otherwise.
+// Go error is a GoError: a number and a message. nil is 0 and "", one of the
+// module's sentinel errors (see goreader) its ID and message, and an error a
+// modeled function of the standard library makes, as encoding/json does,
+// errorMade and its message: a value no comparison the reader reads (with nil
+// or a sentinel) finds equal to anything else.
 
 // errorSort is the sort of a Go error.
-var errorSort = sort{bits: 32}
+var errorSort = sort{data: &dataSort{name: "GoError", same: "go:error", base: "GoError", show: "error", isStruct: true,
+	variants: []variantSort{{name: "error", show: "error", ctor: "goerr", fields: []fieldSort{
+		{name: "id", sel: "goerr_id", sort: sort{bits: 32}},
+		{name: "msg", sel: "goerr_msg", sort: stringSort},
+	}}}}}
+
+// errorMade is the number of an error a modeled function makes.
+const errorMade = 0xffffffff
+
+// errorLit is the GoError of the number id and the message msg.
+func errorLit(id int64, msg string) string {
+	return fmt.Sprintf("(goerr %s %s)", bvLit(id, sort{bits: 32}), stringLit(msg))
+}
+
+// nilError is the GoError nil is.
+var nilError = errorLit(0, "")
+
+// errorMessage is the message of the GoError term err: "" for nil.
+func errorMessage(err string) string { return "(goerr_msg " + err + ")" }
+
+// isNilError is whether the GoError term err is nil.
+func isNilError(err string) string {
+	return fmt.Sprintf("(= (goerr_id %s) %s)", err, bvLit(0, sort{bits: 32}))
+}
 
 // GoTypeSource is what the Go packages may also offer verify: a type of the
 // user's module as the reader reads a value of it, and the module's sentinel
@@ -46,6 +72,8 @@ func (t *translator) goSort(ty goreader.Type) sort {
 		t.usesStrings = true
 		return stringSort
 	case goreader.Error:
+		t.usesStrings = true
+		t.need(errorSort)
 		return errorSort
 	case goreader.Struct, goreader.SliceKind:
 		if t.sorts == nil {
@@ -143,6 +171,8 @@ func (t *translator) goZero(ty goreader.Type) val {
 		return val{term: s.data.variants[0].build(fields), sort: s}
 	case goreader.SliceKind:
 		return val{term: nilOf(s), sort: s}
+	case goreader.Error:
+		return val{term: nilError, sort: s}
 	}
 	return val{term: bvLit(0, s), sort: s}
 }
@@ -166,17 +196,6 @@ func (t *translator) sentinel(e *ast.MemberExpr, m types.GoMember) (val, error) 
 	}
 	t.usesStrings = true
 	return val{term: stringLit(s.Message), sort: stringSort}, nil
-}
-
-// goMessage is the message of the Go error err: the one of the sentinel it
-// is, of those named, and "" for nil.
-func goMessage(err val, named []*goreader.Sentinel) string {
-	term := `""`
-	for i := len(named) - 1; i >= 0; i-- {
-		s := named[i]
-		term = fmt.Sprintf("(ite (= %s %s) %s %s)", err.term, bvLit(int64(s.ID), errorSort), stringLit(s.Message), term)
-	}
-	return term
 }
 
 // sentinelsOf are the sentinels f and what it calls name, each once.
