@@ -255,8 +255,10 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 // makes of it: a Go integer becomes the same number as an Int or a UInt, which
 // it always fits; a bool, a string and a struct are what they are.
 func fromGo(r val, ws sort, written string) (val, error) {
-	if hasList(r.sort) {
-		// A nil slice crosses to Whisker as (), not as an empty list.
+	if hasList(r.sort) && !isGoStruct(r.sort) {
+		// A nil slice crosses to Whisker as (), not as an empty list. A Go
+		// struct that holds one crosses whole; reading the slice from it is
+		// an obligation that it is not nil (see translator.member).
 		return val{}, unsup("the result of %s holds a Go slice, which is not supported: a nil slice comes back as (), not as an empty list", written)
 	}
 	if ws.isRune {
@@ -275,6 +277,12 @@ func fromGo(r val, ws sort, written string) (val, error) {
 		return val{}, unsup("the result of %s is not of the type it is read as", written)
 	}
 	return val{term: extend(r.term, r.sort, ws.bits), sort: ws}, nil
+}
+
+// isGoStruct reports whether the sort is of a struct of Go's, which keeps
+// whether each of its slices is nil.
+func isGoStruct(s sort) bool {
+	return s.data != nil && s.data.isStruct && strings.HasPrefix(s.data.same, "go:")
 }
 
 // hasList reports whether a list is anywhere in the sort.

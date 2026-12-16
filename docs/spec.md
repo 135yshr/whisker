@@ -2785,7 +2785,8 @@ has `import "C"` is read, nor of a package that imports one: what `C` declares
 is known only to cgo, which even a constant such as `unsafe.Sizeof` of a
 struct with a `C` field depends on), and a call of anything outside the
 module, the standard library included, but for the functions of `strings`,
-`unicode` and `unicode/utf8`, and matching with `regexp`, below.
+`unicode` and `unicode/utf8`, matching with `regexp`, and `Marshal`,
+`MarshalIndent`, `Unmarshal` and `Valid` of `encoding/json`, below.
 
 ###### `strings`, `unicode` and `unicode/utf8`
 
@@ -2926,6 +2927,64 @@ or split (`FindString`, `FindStringSubmatch`, `ReplaceAllString`, `Split`,
 (leftmost-longest is not modeled), `QuoteMeta`, and a `Regexp` given to a
 function or kept in a field. `Match` takes a `[]byte`, which is not read
 yet, so it is refused with that reason.
+
+###### `encoding/json`
+
+Of `encoding/json`, `json.Marshal`, `json.MarshalIndent`, `json.Unmarshal` and
+`json.Valid` are read. Go 1.27 builds `encoding/json` on `encoding/json/v2`
+(the experiment `jsonv2` is on by default): the model is what that does with
+the options `encoding/json` gives it, byte for byte and error message for
+error message, compared with Go on each type of the tests and on JSON texts
+valid and not, broken a little and at random. A program built with
+`GOEXPERIMENT=nojsonv2` runs the encoder of Go 1.24, whose error messages
+differ; the proofs are of the default. The API of `encoding/json/v2` and
+`encoding/json/jsontext` themselves is not read.
+
+The types read are `bool`, the integer types, `string`, the structs of your
+module, slices of these, and the types of your module whose underlying type is
+one of them. Of a struct, the exported fields are read in the order they are
+declared, with their tags: a name, which must need no escaping, `-`, and the
+options `omitempty` and `string` (of a `bool` or an integer). A type of your
+module with a `MarshalJSON` or `MarshalText` method of a value receiver is
+written by the method, read as any function is, when it has no loop and does
+not call itself; the bytes it gives are checked and written as Go does. The
+rest is refused with its reason: `any` and the other interfaces, a pointer
+(which may be nil), a map, an array, floating point, a `[]byte` (which is
+written in base64), a slice of slices, a type of another package
+(`time.Time`, `json.Number`, `json.RawMessage`, ...) and so its `MarshalJSON`,
+a method of a pointer receiver or of an embedded field, `UnmarshalJSON` and
+`UnmarshalText`, an embedded field, two fields of one name, the option
+`string` of a string, any other option, and `Encoder`, `Decoder`, `Compact`,
+`Indent`, `HTMLEscape` and the methods of the package's types.
+
+`json.Unmarshal(data, &x)` is read where `x` is a local variable declared with
+no value (`var x T`) or as `T{}`, which nothing names between its declaration
+and the call: it decodes into the zero value, as Go does, so that a field the
+JSON does not name keeps it. `data` is checked whole first, and a syntax error
+is the error; then each value is decoded, `null` leaving what it is decoded
+into (and making a slice nil), a value of another kind than the field's an
+error that is kept if it is the first, and members matched to fields by name,
+then by case folding. A string that is not valid UTF-8 is written with each
+invalid byte as U+FFFD, as Go does, so it is not read back as it was.
+
+A slice that is a field of a Go struct read in Whisker crosses as a list. A
+nil slice would cross as `()`, so where Whisker reads such a field, that it is
+not nil is an obligation, which `Unmarshal` of an array or `[]` meets and of
+`null` does not.
+
+What a proof needs of JSON written and read back, the solver would find only
+by induction over the bytes. So for each type, verify states and proves
+lemmas before the obligations: what a value written starts with, that it is
+bytes, that it is scanned as one JSON value, and that it is read back as it
+was, its strings valid UTF-8, with what JSON does not write (a field tagged
+`-` or unexported, whether an empty slice was nil where `omitempty` leaves it
+out) zero. Each is proved from the lemmas of the types it is made of, and of a
+slice's elements by induction on the list; a lemma not proved is left out.
+They rest on lemmas of the model, of escaping, unquoting and the digits of a
+number, each proved by induction in verify's tests. Types have lemmas when
+their names are plain ASCII, their slices of `bool` or integers, and they have
+no method and no option `string`; others are proved, if at all, from the model
+alone.
 
 A *sentinel error* is the one package variable that is read:
 `var ErrX = errors.New("message")` at the top level of a package of your

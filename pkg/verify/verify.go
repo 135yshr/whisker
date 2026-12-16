@@ -124,6 +124,9 @@ type Verification struct {
 	// the first, and cannot of the second.
 	byteRoots    []string
 	byteLoopRead bool
+	// jsonSide are the proofs of the lemmas of encoding/json the
+	// obligations say (see jsonlemma.go).
+	jsonSide []jsonSideProof
 	// regexpSamples are strings the patterns matched with match, tried as
 	// inputs for a counterexample (see candidateStrings).
 	regexpSamples []string
@@ -1151,6 +1154,9 @@ func (t *translator) translate() (*Verification, error) {
 		v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
 		v.byteRoots, v.byteLoopRead = t.byteRoots, t.byteLoopRead
 		v.regexpSamples = t.regexpSamples
+		if set := t.jsonLemmas(); set != nil {
+			v.jsonSide = set.proofs
+		}
 	}()
 	env := scope{}
 	for i, p := range fn.Params {
@@ -1330,11 +1336,28 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	for _, d := range t.datatypes {
 		b.WriteString(d + "\n")
 	}
+	jsonSet := t.jsonLemmas()
+	if jsonSet != nil && len(jsonSet.lines) == 0 {
+		jsonSet = nil
+	}
 	for _, d := range t.funs {
+		if jsonSet != nil {
+			if o, ok := jsonSet.jsonOpaque(d); ok {
+				b.WriteString(o)
+				continue
+			}
+		}
 		if t.stringLemmas {
 			d = opaqueStrings(d)
 		}
 		b.WriteString(d + "\n")
+	}
+	if jsonSet != nil {
+		// The lemmas of encoding/json (see jsonlemma.go).
+		b.WriteString(jsonStop + lemmaMark + "\n")
+		for _, l := range jsonSet.lines {
+			b.WriteString(l + "\n")
+		}
 	}
 	for _, d := range t.decls {
 		b.WriteString(d + "\n")

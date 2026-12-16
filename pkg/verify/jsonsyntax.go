@@ -67,8 +67,9 @@ func jsonSyntaxDefs() []string {
 	// sequence l.
 	ec := fmt.Sprintf(`(str.++ %s (j_qr l) " " where)`, q("invalid character "))
 	def(`(define-fun-rec j_ec ((l JB) (where String)) String (ite ((_ is jnil) l) %s %s))`, ec, ec)
-	ee := fmt.Sprintf(`(str.++ %s (ite (j_needq l) (str.++ """" (j_quote l) """") (str.++ "%s" (j_str l) "%s")) " in string")`,
-		q("invalid escape sequence "), "`", "`")
+	// The sequence is quoted with backquotes, but where it holds one.
+	ee := fmt.Sprintf("(str.++ %s (ite (j_needq l) (str.++ \"\"\"\" (j_quote l) \"\"\"\") (str.++ \"`\" (j_str l) \"`\")) \" in string\")",
+		q("invalid escape sequence "))
 	def(`(define-fun-rec j_ee ((l JB)) String (ite ((_ is jnil) l) %s %s))`, ee, ee)
 	def("(define-fun-rec j_err ((l JB) (where String)) JV (ite ((_ is jnil) l) (jv jnil (j_ec l where)) (jv jnil (j_ec l where))))")
 	// utf8.FullRune of l, whose first byte starts no valid encoding.

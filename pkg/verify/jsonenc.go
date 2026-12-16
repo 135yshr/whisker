@@ -47,9 +47,21 @@ type jsonState struct {
 	enc, dec map[string]jsonFns
 	// bytesOf are the functions from a list of bytes to a JB, by the sort.
 	bytesOf map[string]string
+	// plans are the plans by their keys, in the order they were made, each
+	// after those it is made of, and lemmas what they say (see
+	// jsonlemma.go).
+	plans     map[string]*jsonPlan
+	planOrder []string
+	lemmas    *jsonLemmaSet
 }
 
-type jsonFns struct{ write, err string }
+type jsonFns struct {
+	write, err string
+	// noErr is whether the plan gives no error for any value: then its err
+	// is "" by its definition, and not by what the solver would have to
+	// show of each element of a list by induction.
+	noErr bool
+}
 
 // useJSON puts the model's datatypes and library in the script, once.
 func (t *translator) useJSON() *jsonState {
@@ -118,6 +130,10 @@ func (t *translator) jsonEncoder(at string, jt *goreader.JSONType, quoted bool) 
 	base := symbolPart(key)
 	fns := jsonFns{write: t.fresh("jm_" + base), err: t.fresh("je_" + base)}
 	params := fmt.Sprintf("((x %s) (d Int)", s.smt())
+	var (
+		elemsW string
+		parts  []string
+	)
 	if jt.Kind == goreader.JSONSlice {
 		params += " (n Bool)"
 	}
@@ -135,18 +151,18 @@ func (t *translator) jsonEncoder(at string, jt *goreader.JSONType, quoted bool) 
 		if quoted {
 			w = `(jcons 34 (ite x (jcons 116 (jcons 114 (jcons 117 (jcons 101 (jcons 34 k))))) (jcons 102 (jcons 97 (jcons 108 (jcons 115 (jcons 101 (jcons 34 k))))))))`
 		}
-		t.jsonPlain(fns, params, w)
+		t.jsonPlain(&fns, params, w)
 	case jt.Kind == goreader.JSONInt || jt.Kind == goreader.JSONUint:
 		w := fmt.Sprintf("(j_itoa %s k)", intOf("x", s))
 		if quoted {
 			w = fmt.Sprintf("(jcons 34 (j_itoa %s (jcons 34 k)))", intOf("x", s))
 		}
-		t.jsonPlain(fns, params, w)
+		t.jsonPlain(&fns, params, w)
 	case jt.Kind == goreader.JSONString:
 		if quoted {
 			return jsonFns{}, unsup("%s: the json tag option string on a string is not modeled", at)
 		}
-		t.jsonPlain(fns, params, "(jcons 34 (j_esc (j_of x) true (jcons 34 k)))")
+		t.jsonPlain(&fns, params, "(jcons 34 (j_esc (j_of x) true (jcons 34 k)))")
 	case jt.Kind == goreader.JSONSlice:
 		el, err := t.jsonEncoder(at, jt.Elem, false)
 		if err != nil {
@@ -155,28 +171,44 @@ func (t *translator) jsonEncoder(at string, jt *goreader.JSONType, quoted bool) 
 		if jt.Elem.Kind == goreader.JSONSlice {
 			return jsonFns{}, unsup("%s: encoding/json of a slice of slices is not modeled", at)
 		}
-		elems, elemErrs := t.fresh("jm_elems_"+base), t.fresh("je_elems_"+base)
+		elems := t.fresh("jm_elems_" + base)
+		elemsW = elems
 		t.funs = append(t.funs,
-			fmt.Sprintf("(define-fun-rec %s ((x %s) (d Int) (k JB)) JB (%s %s d (ite %s k (jcons 44 (%s %s d k)))))",
-				elems, s.smt(), el.write, hd(s, "x"), isNil(s, tl(s, "x")), elems, tl(s, "x")),
+			// The list is never empty where it is written, but its
+			// definition answers k for one, so that it starts with an ite
+			// on its argument: without, the solver unfolds it with no end.
+			fmt.Sprintf("(define-fun-rec %s ((x %s) (d Int) (k JB)) JB (ite %s k (%s %s d (ite %s k (jcons 44 (%s %s d k))))))",
+				elems, s.smt(), isNil(s, "x"), el.write, hd(s, "x"), isNil(s, tl(s, "x")), elems, tl(s, "x")),
+			fmt.Sprintf("(define-fun %s %s (k JB)) JB (ite %s (ite n (jcons 110 (jcons 117 (jcons 108 (jcons 108 k)))) (jcons 91 (jcons 93 k))) (jcons 91 (%s x (+ d 1) (jcons 93 k)))))",
+				fns.write, params, isNil(s, "x"), elems))
+		if el.noErr {
+			fns.noErr = true
+			t.funs = append(t.funs, fmt.Sprintf("(define-fun %s %s) String \"\")", fns.err, params))
+			break
+		}
+		elemErrs := t.fresh("je_elems_" + base)
+		t.funs = append(t.funs,
 			fmt.Sprintf("(define-fun-rec %s ((x %s) (d Int)) String (ite %s \"\" (let ((e (%s %s d))) (ite (= e \"\") (%s %s d) e))))",
 				elemErrs, s.smt(), isNil(s, "x"), el.err, hd(s, "x"), elemErrs, tl(s, "x")),
-			fmt.Sprintf("(define-fun %s %s (k JB)) JB (ite %s (ite n (jcons 110 (jcons 117 (jcons 108 (jcons 108 k)))) (jcons 91 (jcons 93 k))) (jcons 91 (%s x (+ d 1) (jcons 93 k)))))",
-				fns.write, params, isNil(s, "x"), elems),
 			fmt.Sprintf("(define-fun %s %s) String (%s x (+ d 1)))", fns.err, params, elemErrs))
 	case jt.Kind == goreader.JSONStruct:
-		if err := t.jsonStruct(at, jt, s, fns, base); err != nil {
+		noErr, names, err := t.jsonStruct(at, jt, s, fns, base)
+		if err != nil {
 			return jsonFns{}, err
 		}
+		fns.noErr, parts = noErr, names
 	default:
 		return jsonFns{}, unsup("%s: encoding/json of %s is not modeled", at, jt.Reflect)
 	}
 	st.enc[key] = fns
+	p := st.plan(key, jt, quoted, s)
+	p.jm, p.elemsW, p.parts = fns.write, elemsW, parts
 	return fns, nil
 }
 
 // jsonPlain defines the functions of a plan that writes w and gives no error.
-func (t *translator) jsonPlain(fns jsonFns, params, w string) {
+func (t *translator) jsonPlain(fns *jsonFns, params, w string) {
+	fns.noErr = true
 	t.funs = append(t.funs,
 		fmt.Sprintf("(define-fun %s %s (k JB)) JB %s)", fns.write, params, w),
 		fmt.Sprintf("(define-fun %s %s) String \"\")", fns.err, params))
@@ -199,8 +231,10 @@ func jsonFieldArgs(s sort, f goreader.JSONField, x string) (string, error) {
 }
 
 // jsonStruct defines the functions of a struct's plan: a function for each
-// field, from it on, written first in the object or after another.
-func (t *translator) jsonStruct(at string, jt *goreader.JSONType, s sort, fns jsonFns, base string) error {
+// field, from it on, written first in the object or after another. It
+// answers whether the plan gives no error for any value, and the functions'
+// names.
+func (t *translator) jsonStruct(at string, jt *goreader.JSONType, s sort, fns jsonFns, base string) (noErr bool, made []string, err error) {
 	n := len(jt.Fields)
 	type fieldFns struct {
 		jsonFns
@@ -210,11 +244,11 @@ func (t *translator) jsonStruct(at string, jt *goreader.JSONType, s sort, fns js
 	for i, f := range jt.Fields {
 		ff, err := t.jsonEncoder(at, f.T, f.Quoted)
 		if err != nil {
-			return err
+			return false, nil, err
 		}
 		args, err := jsonFieldArgs(s, f, "x")
 		if err != nil {
-			return unsup("%s: %v", at, err)
+			return false, nil, unsup("%s: %v", at, err)
 		}
 		fs[i] = fieldFns{ff, args}
 	}
@@ -245,12 +279,18 @@ func (t *translator) jsonStruct(at string, jt *goreader.JSONType, s sort, fns js
 		name := t.fresh(fmt.Sprintf("jm_%s_%d", base, i))
 		t.funs = append(t.funs, fmt.Sprintf("(define-fun %s ((x %s) (d Int) (k JB)) JB %s)", name, s.smt(), w))
 		names[[2]int{i, fb}] = name
+		made = append(made, name)
 		return fmt.Sprintf("(%s x d k)", name)
 	}
 	body := from(0, true)
 	errs := `""`
+	noErr = true
 	for i := n - 1; i >= 0; i-- {
 		f := jt.Fields[i]
+		if fs[i].noErr {
+			continue
+		}
+		noErr = false
 		e := fmt.Sprintf("(%s %s)", fs[i].err, fs[i].args)
 		if f.OmitEmpty {
 			sel := s.data.variants[0].fields[f.Index].sel
@@ -261,7 +301,7 @@ func (t *translator) jsonStruct(at string, jt *goreader.JSONType, s sort, fns js
 	t.funs = append(t.funs,
 		fmt.Sprintf("(define-fun %s ((x %s) (d Int) (k JB)) JB (jcons 123 %s))", fns.write, s.smt(), body),
 		fmt.Sprintf("(define-fun %s ((x %s) (d Int)) String %s)", fns.err, s.smt(), errs))
-	return nil
+	return noErr, made, nil
 }
 
 // jsonMethod is what a value x of the plan jt, whose type has a MarshalJSON

@@ -348,7 +348,7 @@ func (t *fn) zeroAt(v *types.Var, call *ast.CallExpr) {
 			for _, p := range path {
 				switch p.(type) {
 				case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit:
-					if !(p.Pos() <= v.Pos() && v.Pos() < p.End()) {
+					if v.Pos() < p.Pos() || v.Pos() >= p.End() {
 						outside = true
 					}
 				}
@@ -399,10 +399,11 @@ func (pl *jsonPlanner) plan(ty types.Type) *JSONType {
 		defer delete(pl.open, spell)
 	}
 	out := &JSONType{Reflect: spell}
-	if n, ok := ty.(*types.Named); ok {
+	switch n := ty.(type) {
+	case *types.Named:
 		out.Name = n.Obj().Name()
-	} else if b, ok := ty.(*types.Basic); ok {
-		out.Name = types.Typ[b.Kind()].Name()
+	case *types.Basic:
+		out.Name = types.Typ[n.Kind()].Name()
 	}
 	pl.methods(ty, out)
 	switch u := ty.Underlying().(type) {

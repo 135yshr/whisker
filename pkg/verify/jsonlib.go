@@ -135,7 +135,7 @@ func buildJSONLibrary() []string {
 	// The decimal digits of n, which is not negative, then k; and of any
 	// integer, with a minus sign.
 	def("(define-fun-rec j_utoa ((n Int) (k JB)) JB (ite (< n 10) (jcons (+ 48 n) k) (j_utoa (div n 10) (jcons (+ 48 (mod n 10)) k))))")
-	def("(define-fun j_itoa ((n Int) (k JB)) JB (ite (< n 0) (jcons 45 (j_utoa (- n) k)) (j_utoa n k)))")
+	def("(define-fun-rec j_itoa ((n Int) (k JB)) JB (ite (< n 0) (jcons 45 (j_utoa (- n) k)) (j_utoa n k)))")
 	// Skipping JSON's white space.
 	def("(define-fun-rec j_ws ((l JB)) JB (ite (and ((_ is jcons) l) (j_isspace (jhd l))) (j_ws (jtl l)) l))")
 	// getu4 of the four bytes after \u at the head of l (l is past the u),

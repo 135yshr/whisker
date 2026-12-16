@@ -196,7 +196,7 @@ func TestTheJSONUnquoteIsGos(t *testing.T) {
 		if err != nil {
 			want = "bad (" + err.Error() + ")"
 		}
-		if got[i] != want && !(err != nil && got[i] == "bad") {
+		if got[i] != want && (err == nil || got[i] != "bad") {
 			t.Errorf("%q: Go %q, the model %q", s, want, got[i])
 		}
 	}
@@ -259,7 +259,7 @@ func TestTheJSONWriteValueIsGos(t *testing.T) {
 			}
 			want = "|" + strings.TrimPrefix(err.Error(), prefix)
 		}
-		if g := got[i]; g != want && !(err != nil && strings.HasSuffix(g, want)) {
+		if g := got[i]; g != want && (err == nil || !strings.HasSuffix(g, want)) {
 			t.Errorf("%.40q: Go %q, the model %q", s, want, g)
 		}
 	}
