@@ -142,20 +142,20 @@ func TestStrictRefusesWhatIsNotModeledOfJSON(t *testing.T) {
 	}
 }
 
-// basketGo returns structs that hold a slice, nil or not.
-const basketGo = `package lib
+// cartGo returns structs that hold a slice, nil or not.
+const cartGo = `package lib
 
-// Basket is a few items.
-type Basket struct {
+// Cart is a few items.
+type Cart struct {
 	Items []int
 	N     int
 }
 
-// Full is a basket of two items.
-func Full(n int) Basket { return Basket{Items: []int{n, n}, N: n} }
+// Full is a cart of two items.
+func Full(n int) Cart { return Cart{Items: []int{n, n}, N: n} }
 
-// Empty is a basket with no items, its slice nil.
-func Empty(n int) Basket { return Basket{N: n} }
+// Empty is a cart with no items, its slice nil.
+func Empty(n int) Cart { return Cart{N: n} }
 `
 
 // A Go struct that holds a slice crosses to Whisker whole: a field read from
@@ -167,7 +167,7 @@ func TestASliceInAGoStructIsReadWhenItIsNotNil(t *testing.T) {
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
 		"fn full1(n Int) Bool\n  ensures result\n{\n  b := lib.full(n)\n  len(b.items) == 2 && b.n == n\n}\n\n"+
 		"fn empty1(n Int) Int\n  ensures true\n{\n  len(lib.empty(n).items)\n}\n")
-	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", basketGo)
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", cartGo)
 	out, errs, _ := verifyIn(t, path)
 	for _, want := range []string{
 		"proved: full1",
