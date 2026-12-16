@@ -43,6 +43,11 @@ type fieldSort struct {
 	name string
 	sel  string // the SMT-LIB selector
 	sort sort
+	// hidden is set for a field of a Go struct's datatype that is no field
+	// of the struct: what the model keeps of a slice field beside its
+	// elements (see goData), of the field at the index of.
+	hidden bool
+	of     int
 }
 
 // equal says that two datatypes are the same: the one declaration, with fields

@@ -206,9 +206,18 @@ func smtGoValue(v rt.Value, ty goreader.Type, s sort) string {
 	case goreader.Struct:
 		if l, ok := v.(*rt.List); ok && s.data != nil && len(l.Items) == len(ty.Fields) {
 			fields := s.data.variants[0].fields
-			parts := make([]string, len(l.Items))
-			for i, it := range l.Items {
-				parts[i] = smtGoValue(it, ty.Fields[i].Type, fields[i].sort)
+			parts := make([]string, len(fields))
+			for i, f := range fields {
+				switch {
+				case !f.hidden:
+					parts[i] = smtGoValue(l.Items[i], ty.Fields[i].Type, f.sort)
+				case f.sort.isBool:
+					// The runner makes a slice of what it is given, never
+					// nil, with no elements past its length.
+					parts[i] = "false"
+				default:
+					parts[i] = nilOf(f.sort)
+				}
 			}
 			return s.data.variants[0].build(parts)
 		}
@@ -291,9 +300,9 @@ func modelToken(v sexp, ty goreader.Type, s sort, named []*goreader.Sentinel) st
 		default:
 			return "(a struct the solver did not write out)"
 		}
-		parts := make([]string, len(fields))
-		for i, f := range fields {
-			parts[i] = modelToken(args[i], ty.Fields[i].Type, f.sort, named)
+		parts := make([]string, len(ty.Fields))
+		for i := range ty.Fields {
+			parts[i] = modelToken(args[i], ty.Fields[i].Type, fields[i].sort, named)
 		}
 		return "{" + strings.Join(parts, ",") + "}"
 	case goreader.SliceKind:

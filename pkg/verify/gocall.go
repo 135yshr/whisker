@@ -223,6 +223,10 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 		if !gs.equal(v.sort) {
 			return val{}, unsup("parameter %s of %s is a %s, and the argument %s is not", p.Name, f.Qualified, p.Type, ast.ExprString(arg))
 		}
+		if gs.isList() {
+			// The bridge makes a slice of a list, never nil.
+			v.isNil = "false"
+		}
 		return v, nil
 	}
 	if !v.sort.isInt() {
@@ -541,7 +545,7 @@ func (t *translator) mergeEnv(fr *goFrame, c string, a, b map[string]val) map[st
 	for name, av := range a {
 		bv, ok := b[name]
 		switch {
-		case !ok || av.term == bv.term:
+		case !ok || av.term == bv.term && av.isNil == bv.isNil:
 			out[name] = av
 		default:
 			out[name] = t.define(goVar(fr.f, name), ite(c, av, bv))
@@ -769,7 +773,11 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			t.madeBy(next, "snoc", x.sort, term, v.term)
 			term = next
 		}
-		return val{term: term, sort: x.sort}, nil
+		isNil := x.isNil
+		if len(e.Elems) > 0 {
+			isNil = "false"
+		}
+		return val{term: term, sort: x.sort, isNil: isNil}, nil
 	case *goreader.Make:
 		n, err := t.goExpr(fr, e.N, env)
 		if err != nil {
@@ -796,7 +804,7 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		term := fmt.Sprintf("(%s %s %s)", t.repFun(s), n64, z.term)
 		t.lengthFact(s, term, fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s %s))", n64, n64, bvLit(maxMake, sort{bits: 64, signed: true})), n64)
 		t.madeBy(term, "rep", s, n64, z.term)
-		return val{term: term, sort: s}, nil
+		return val{term: term, sort: s, isNil: "false"}, nil
 	case *goreader.Update:
 		x, err := t.goExpr(fr, e.X, env)
 		if err != nil {
@@ -819,7 +827,7 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		term := fmt.Sprintf("(%s %s %s %s)", t.setFun(x.sort), x.term, at, v.term)
 		t.lengthFact(x.sort, term, "", fmt.Sprintf("(%s %s)", t.lenFun(x.sort), x.term))
 		t.madeBy(term, "set", x.sort, x.term, at, v.term)
-		return val{term: term, sort: x.sort}, nil
+		return val{term: term, sort: x.sort, isNil: x.isNil}, nil
 	case *goreader.Composite:
 		s := t.goSort(e.T)
 		if e.T.Kind == goreader.SliceKind {
@@ -839,17 +847,24 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			for i := len(elems) - 1; i >= 0; i-- {
 				term = fmt.Sprintf("(cons_%s %s %s)", s.smt(), elems[i], term)
 			}
-			return val{term: term, sort: s}, nil
+			// A slice written out is not nil, even with no elements; the
+			// zero value of a slice type is read as a Composite of none
+			// too, and is nil.
+			isNil := "false"
+			if e.Zero {
+				isNil = "true"
+			}
+			return val{term: term, sort: s, isNil: isNil}, nil
 		}
-		fields := make([]string, len(e.Fields))
+		fields := make([]val, len(e.Fields))
 		for i, fe := range e.Fields {
 			v, err := t.goExpr(fr, fe, env)
 			if err != nil {
 				return val{}, err
 			}
-			fields[i] = v.term
+			fields[i] = v
 		}
-		return val{term: s.data.variants[0].build(fields), sort: s}, nil
+		return val{term: t.goBuild(s, fields), sort: s}, nil
 	case *goreader.Select:
 		x, err := t.goExpr(fr, e.X, env)
 		if err != nil {
@@ -859,7 +874,11 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return val{}, unsup("%s: a field of something that is not a struct in %s", e.At, fr.f.Qualified)
 		}
 		f := x.sort.data.variants[0].fields[e.Field]
-		return val{term: fmt.Sprintf("(%s %s)", f.sel, x.term), sort: f.sort}, nil
+		out := val{term: fmt.Sprintf("(%s %s)", f.sel, x.term), sort: f.sort}
+		if sel := hiddenSel(x.sort, e.Field, "nil"); sel != "" {
+			out.isNil = fmt.Sprintf("(%s %s)", sel, x.term)
+		}
+		return out, nil
 	}
 	return val{}, unsup("a Go expression of %s is not translated", fr.f.Qualified)
 }
@@ -1000,7 +1019,8 @@ func (t *translator) goSubList(fr *goFrame, e *goreader.Slice, x val, env map[st
 	term := fmt.Sprintf("(%s %s %s %s)", t.subFun(x.sort), x.term, lo64, hi64)
 	t.madeBy(term, "sub", x.sort, x.term, lo64, hi64)
 	t.lengthFact(x.sort, term, fmt.Sprintf("(and (bvsle (_ bv0 64) %s) (bvsle %s %s) (bvsle %s %s))", lo64, lo64, hi64, hi64, n.term), fmt.Sprintf("(bvsub %s %s)", hi64, lo64))
-	return val{term: term, sort: x.sort}, nil
+	// A slice of a nil slice is nil; of one that is not, it is not.
+	return val{term: term, sort: x.sort, isNil: x.isNil}, nil
 }
 
 // natOf is an integer that is not negative as a number of the solver's: a

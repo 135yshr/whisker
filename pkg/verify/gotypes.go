@@ -117,6 +117,16 @@ func (r *sortReader) goData(ty goreader.Type) sort {
 	for _, f := range ty.Fields {
 		v.fields = append(v.fields, fieldSort{name: f.Name, sel: name + "." + f.Name, sort: r.goField(f.Type)})
 	}
+	// Of a slice field, the model keeps two more: whether it is nil, and
+	// the elements past its length that its array holds and encoding/json
+	// would decode into (see jsondec.go). Nothing else reads them.
+	for i, f := range ty.Fields {
+		if f.Type.Kind == goreader.SliceKind {
+			v.fields = append(v.fields,
+				fieldSort{name: f.Name + "$nil", sel: name + "." + f.Name + "$nil", sort: boolSort, hidden: true, of: i},
+				fieldSort{name: f.Name + "$tail", sel: name + "." + f.Name + "$tail", sort: v.fields[i].sort, hidden: true, of: i})
+		}
+	}
 	d.variants = []variantSort{v}
 	r.built[same] = sort{data: d}
 	return r.built[same]
@@ -164,13 +174,13 @@ func (t *translator) goZero(ty goreader.Type) val {
 	case goreader.String:
 		return val{term: `""`, sort: s}
 	case goreader.Struct:
-		fields := make([]string, len(ty.Fields))
+		fields := make([]val, len(ty.Fields))
 		for i, f := range ty.Fields {
-			fields[i] = t.goZero(f.Type).term
+			fields[i] = t.goZero(f.Type)
 		}
-		return val{term: s.data.variants[0].build(fields), sort: s}
+		return val{term: t.goBuild(s, fields), sort: s}
 	case goreader.SliceKind:
-		return val{term: nilOf(s), sort: s}
+		return val{term: nilOf(s), sort: s, isNil: "true"}
 	case goreader.Error:
 		return val{term: nilError, sort: s}
 	}
@@ -299,4 +309,47 @@ func (t *translator) goSentinel(e *ast.MemberExpr) (types.GoMember, bool) {
 	}
 	m, ok := t.info.GoSentinels[e]
 	return m, ok
+}
+
+// goBuild is the struct of the datatype s with the fields fields: what the
+// model keeps beside a slice field is whether it is nil, as the field's value
+// says (a choice of the solver's where it does not), and no elements past its
+// length.
+func (t *translator) goBuild(s sort, fields []val) string {
+	v := s.data.variants[0]
+	terms := make([]string, len(v.fields))
+	for i, f := range v.fields {
+		switch {
+		case !f.hidden:
+			terms[i] = fields[i].term
+		case f.sort.isBool:
+			terms[i] = t.nilOf(fields[f.of])
+		default:
+			terms[i] = nilOf(f.sort)
+		}
+	}
+	return v.build(terms)
+}
+
+// nilOf is whether the Go slice v is nil: a choice of the solver's where the
+// model does not know.
+func (t *translator) nilOf(v val) string {
+	if v.isNil != "" {
+		return v.isNil
+	}
+	return t.declare("go_nil", boolSort).term
+}
+
+// hiddenSel is the selector of the hidden field of s that keeps what of
+// (nil or tail) of the field at index i, or "".
+func hiddenSel(s sort, i int, what string) string {
+	if s.data == nil {
+		return ""
+	}
+	for _, f := range s.data.variants[0].fields {
+		if f.hidden && f.of == i && strings.HasSuffix(f.name, "$"+what) {
+			return f.sel
+		}
+	}
+	return ""
 }

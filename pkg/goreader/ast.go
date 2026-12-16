@@ -366,10 +366,13 @@ type Slice struct {
 // Composite is a struct written out, T{...} or &T{...}: Fields has a value for
 // each field, in order, the zero value where none is written. Of a SliceKind, it is
 // the slice written out, []T{...}, and Fields are its elements, in order: none
-// for the zero value, which is the empty slice.
+// for the zero value, which is the empty slice. Zero is set, of a SliceKind,
+// for the zero value, nil, which encoding/json tells from a slice written out
+// with no elements.
 type Composite struct {
 	Fields []Expr
 	T      Type
+	Zero   bool
 	At     Pos
 }
 

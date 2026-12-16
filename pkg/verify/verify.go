@@ -503,6 +503,9 @@ type val struct {
 	suffixOf string
 	// fn is set when the value is a function, not a term: see fnVal.
 	fn *fnVal
+	// isNil is, of a Go slice, a Bool term that holds when the slice is nil,
+	// "" when that is not known (see goData).
+	isNil string
 }
 
 // fnVal is a function used as a value, which is known where it is applied: a
@@ -1047,13 +1050,17 @@ func (t *translator) define(base string, v val) val {
 		return out
 	}
 	name := t.fresh(base)
+	isNil := v.isNil
+	if !isAtom(isNil) {
+		isNil = t.define(base+".nil", val{term: isNil, sort: boolSort}).term
+	}
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s () %s %s)", name, v.sort.smt(), v.term))
 	t.defRecs = append(t.defRecs, defRec{name: name, sort: v.sort.smt(), term: v.term})
 	if op, ok := t.listOps[v.term]; ok {
 		// The name is the list, made as the term was (see nthFacts).
 		t.listOps[name] = op
 	}
-	return val{term: name, sort: v.sort}
+	return val{term: name, sort: v.sort, isNil: isNil}
 }
 
 // defineAs defines a value under the symbol given, or for a tuple under the
@@ -1085,7 +1092,11 @@ func ite(cond string, a, b val) val {
 		}
 		return out
 	}
-	return val{term: fmt.Sprintf("(ite %s %s %s)", cond, a.term, b.term), sort: a.sort}
+	out := val{term: fmt.Sprintf("(ite %s %s %s)", cond, a.term, b.term), sort: a.sort}
+	if a.isNil != "" && b.isNil != "" {
+		out.isNil = iteTerm(cond, a.isNil, b.isNil)
+	}
+	return out
 }
 
 // eq says that two values of one sort are equal: for a tuple, that every

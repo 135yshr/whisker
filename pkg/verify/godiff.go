@@ -343,7 +343,12 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	}
 	m := &goModelOf{f: f}
 	for i, p := range f.Params {
-		m.params = append(m.params, t.declare(fmt.Sprintf("arg%d", i+1), t.goSort(p.Type)))
+		a := t.declare(fmt.Sprintf("arg%d", i+1), t.goSort(p.Type))
+		if a.sort.isList() {
+			// The runner makes a slice of what it is given, never nil.
+			a.isNil = "false"
+		}
+		m.params = append(m.params, a)
 	}
 	results, err := t.callGo(f, m.params, "")
 	if err != nil {

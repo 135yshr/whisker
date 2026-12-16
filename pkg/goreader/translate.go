@@ -330,7 +330,7 @@ func (t *fn) ret(s *ast.ReturnStmt) Stmt {
 func (t *fn) valueFor(e ast.Expr, want Type) Expr {
 	if isNil(t.p.info, e) {
 		if want.Kind == SliceKind {
-			return &Composite{T: want, At: t.pos(e.Pos())}
+			return &Composite{T: want, Zero: true, At: t.pos(e.Pos())}
 		}
 		if want.Kind != Error {
 			t.reject(e.Pos(), "nil is not read, but as an error or a slice")
@@ -564,8 +564,8 @@ func zeroOf(ty Type, at Pos) Expr {
 		}
 		return &Composite{Fields: fields, T: ty, At: at}
 	case SliceKind:
-		// nil, which is read as the empty slice: nothing is written to it.
-		return &Composite{T: ty, At: at}
+		// nil: the empty slice, and nil (see Composite.Zero).
+		return &Composite{T: ty, Zero: true, At: at}
 	}
 	return &Lit{Int: new(big.Int), T: ty, At: at}
 }
