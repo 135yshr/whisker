@@ -459,7 +459,13 @@ func (t *translator) jsonPlanProofs(set *jsonLemmaSet, info *jsonInfo, infos map
 		var elems []jsonLemmaParts
 		ekeys := []string{}
 		eprove := func(what string, goal jsonLemmaParts, l jsonLemmaParts, lemmas, copies []string, ihl jsonLemmaParts) {
-			prove("elems "+what, withX(goal), lemmas, copies, el.keys, ih(ihl))
+			// Scanning and reading the elements rest on the lemma of their
+			// head, proved first.
+			on := el.keys
+			if what != "head" && what != "bytes" {
+				on = append(append([]string{}, el.keys...), key("elems head"))
+			}
+			prove("elems "+what, withX(goal), lemmas, copies, on, ih(ihl))
 			ekeys = append(ekeys, key("elems "+what))
 			elems = append(elems, withX(l))
 		}

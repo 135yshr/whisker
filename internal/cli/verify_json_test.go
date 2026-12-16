@@ -179,3 +179,30 @@ func TestASliceInAGoStructIsReadWhenItIsNotNil(t *testing.T) {
 		}
 	}
 }
+
+// gridGo returns a struct that holds a slice of slices, one of them nil.
+const gridGo = `package lib
+
+// Grid is rows of numbers.
+type Grid struct {
+	Rows [][]int
+	N    int
+}
+
+// M is a grid of one nil row.
+func M(n int) Grid { return Grid{Rows: [][]int{nil}, N: n} }
+`
+
+// A Go struct that holds a slice of slices is refused as a result: a nil
+// slice in it would be read as an empty list, not as ().
+func TestAGoStructWithASliceOfSlicesIsRefused(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
+		"fn g1(n Int) Bool\n  ensures result\n{\n  lib.m(n).rows == [[]]\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", gridGo)
+	out, errs, _ := verifyIn(t, path)
+	if strings.Contains(out, "proved: g1") || !strings.Contains(out+errs, "holds a Go slice, which is not supported") {
+		t.Errorf("not refused:\n%s%s", out, errs)
+	}
+}

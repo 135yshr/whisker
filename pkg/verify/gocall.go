@@ -255,7 +255,7 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 // makes of it: a Go integer becomes the same number as an Int or a UInt, which
 // it always fits; a bool, a string and a struct are what they are.
 func fromGo(r val, ws sort, written string) (val, error) {
-	if hasList(r.sort) && !isGoStruct(r.sort) {
+	if hasList(r.sort) && !nilTracked(r.sort) {
 		// A nil slice crosses to Whisker as (), not as an empty list. A Go
 		// struct that holds one crosses whole; reading the slice from it is
 		// an obligation that it is not nil (see translator.member).
@@ -283,6 +283,28 @@ func fromGo(r val, ws sort, written string) (val, error) {
 // whether each of its slices is nil.
 func isGoStruct(s sort) bool {
 	return s.data != nil && s.data.isStruct && strings.HasPrefix(s.data.same, "go:")
+}
+
+// nilTracked reports whether s is a Go struct whose every slice the model
+// knows the nil of: a field that is a slice, of what holds no slice or of
+// such structs, or a struct such as s. A slice of slices is not one: a nil
+// slice in it would cross as an empty list.
+func nilTracked(s sort) bool {
+	if !isGoStruct(s) {
+		return false
+	}
+	for _, f := range s.data.variants[0].fields {
+		switch {
+		case f.hidden || !hasList(f.sort):
+		case f.sort.isList():
+			if hasList(*f.sort.elem) && !nilTracked(*f.sort.elem) {
+				return false
+			}
+		case !nilTracked(f.sort):
+			return false
+		}
+	}
+	return true
 }
 
 // hasList reports whether a list is anywhere in the sort.
