@@ -2721,8 +2721,9 @@ What is read:
   integer types;
 - strings: a constant, `len(s)` (the number of bytes), `s[i]` (the byte at
   `i`), `s[i:j]`, `s[i:]` and `s[:j]`, `+`, and `==`, `!=`, `<`, `<=`, `>`,
-  `>=`; and calls of the functions of `strings`, `unicode` and `unicode/utf8`
-  that verify models (below);
+  `>=`; calls of the functions of `strings`, `unicode` and `unicode/utf8`
+  that verify models, and matching with a `regexp` pattern that is a constant
+  (below);
 - structs: `T{}` and `T{f: v}`, `&T{...}`, a field read `p.f`, through a
   pointer too, and `*p`;
 - slices: `len(xs)`, `xs[i]` (the element at `i`), `xs[i:j]`, `xs[i:]` and
@@ -2776,14 +2777,15 @@ and has a loop or calls a function that has one, a call in a loop of a
 function that calls itself, floating point, goroutines, channels, `select`,
 `defer` and `recover`, function values and closures, a type `switch`,
 `fallthrough`, `goto` and labels, calls through an interface, generics,
-package variables other than sentinel errors (a function of a package with a
+package variables other than sentinel errors and a `Regexp` compiled from a
+constant pattern (a function of a package with a
 dot import, `import . "path"`, is not read, since it would make a package
 variable look like a local), cgo (no function of a package with a file that
 has `import "C"` is read, nor of a package that imports one: what `C` declares
 is known only to cgo, which even a constant such as `unsafe.Sizeof` of a
 struct with a `C` field depends on), and a call of anything outside the
 module, the standard library included, but for the functions of `strings`,
-`unicode` and `unicode/utf8` below.
+`unicode` and `unicode/utf8`, and matching with `regexp`, below.
 
 ###### `strings`, `unicode` and `unicode/utf8`
 
@@ -2859,12 +2861,71 @@ length; each classification and case mapping of `unicode`, on every rune.
 The solver seldom builds, through these models, a string that breaks a
 contract, and answers `unknown` where a short one would. So when a contract of
 a function whose parameters are all strings is not decided, verify tries a few
-inputs of its own: short strings (`""`, `"a"`, `" "`, `"a "`, ...) and the
-short strings the proof names, alone and between two letters. An input that
+inputs of its own: short strings (`""`, `"a"`, `" "`, `"a "`, ...), strings
+the patterns of `regexp` it matches with match (below), and the short strings
+the proof names, alone and between two letters. An input that
 breaks the contract is a counterexample. When the function reads Go, it is run
 in Go before it is reported, as any other counterexample of such a function; a
 function that reads no Go, string builtins alone, has nothing to run. If no
 input breaks the contract, the answer stays `unknown`.
+
+###### `regexp`
+
+Of `regexp`, matching is read, with a pattern that is a constant: `MatchString`
+and `Match` of a `Regexp`, and the functions `regexp.MatchString` and
+`regexp.Match`. A `Regexp` is not a value that is read: where one is matched
+with, it is traced back to the pattern it was compiled from, which is one of
+
+- ``regexp.MustCompile(`...`)`` itself, as ``regexp.MustCompile(`^a+$`).MatchString(s)``;
+- a variable set once in the function, by ``re := regexp.MustCompile(`...`)``,
+  ``var re = regexp.MustCompile(`...`)`` or ``re, err := regexp.Compile(`...`)``,
+  and never assigned again;
+- a package variable of your module declared ``var re =
+  regexp.MustCompile(`...`)``, which nothing in the module assigns, as a
+  sentinel error is read (below).
+
+The pattern is parsed with `regexp/syntax` when the Go is read, as
+`regexp.Compile` parses it, so the match is Go's: a partial match unless the
+pattern is anchored; a class matched against each rune Go decodes, a byte that
+is not UTF-8 being `U+FFFD` of one byte; `\pL` and `(?i)` by the Unicode
+tables; and `^`, `$`, `\A`, `\z`, `(?m)`, `(?s)`, `\b` and `\B` as Go reads
+them. A pattern that does not compile is read only in ``re :=
+regexp.MustCompile(`...`)`` in a function, as the panic it is, with Go's
+message; anywhere else it is refused, since the error `regexp.Compile` gives
+is no sentinel error. `regexp.Compile` of a pattern that compiles gives a nil
+error. The match is translated in one of three ways, each what Go does:
+
+- a pattern whose classes and literals are ASCII, asserting only `^` (`\A`)
+  at the start of an alternative and `$` (`\z`) at its end, is a regular
+  expression of the solver's over the bytes of the string, which it decides
+  quickly: an ASCII byte is always a rune of its own, and no other byte
+  decodes to an ASCII rune. What a string it matches is besides (its length,
+  and the class of each byte up to the first part of the pattern that repeats)
+  is told to the solver as numbers, which it reasons about faster;
+- `^C+$` and `^C*$`, of one class `C`, are said of the runes of the string:
+  each is in `C`, and with `+` there is one. A class that is one of the
+  `unicode` package's, `\pL` say, is that function's model, so such a pattern
+  is compared directly with a loop over `unicode.IsLetter`;
+- any other pattern is its program, as `syntax.Compile` makes it, run over the
+  runes of the string as a set of states, the assertions checked at each
+  position as Go checks them. It is exact, and the solver is slower on it.
+
+A string a pattern anchored at both ends matches is valid UTF-8, each of its
+runes in a class of the pattern, when no class holds `U+FFFD`; so where
+`strings.ToUpper` (or `ToLower`, `ToTitle`) leaves each rune of the classes
+as it is, the solver is told that it leaves each string the pattern matches as
+it is. A proof whose pattern has a class beyond ASCII, or folds case, rests on
+the tables of Unicode, as one through `unicode` does (above). Each way is
+compared with `regexp` on strings made from each pattern of the tests, the
+same broken a little, invalid UTF-8 and random bytes.
+
+Everything else of `regexp` is refused with its reason: a pattern made as the
+program runs, the methods that find, take submatches, give an index, replace
+or split (`FindString`, `FindStringSubmatch`, `ReplaceAllString`, `Split`,
+...), `Longest`, `MatchReader`, `CompilePOSIX` and `MustCompilePOSIX`
+(leftmost-longest is not modeled), `QuoteMeta`, and a `Regexp` given to a
+function or kept in a field. `Match` takes a `[]byte`, which is not read
+yet, so it is refused with that reason.
 
 A *sentinel error* is the one package variable that is read:
 `var ErrX = errors.New("message")` at the top level of a package of your

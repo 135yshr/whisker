@@ -39,6 +39,9 @@ type fn struct {
 	accVars []*types.Var
 	// sentinels are the sentinel errors the function names.
 	sentinels map[*Sentinel]bool
+	// regexps are the local variables set to a Regexp, and its pattern (see
+	// regexp.go).
+	regexps map[*types.Var]string
 	// place is the function's place on the reader's stack, and low the
 	// lowest place of a function being read that its read reached (see
 	// Reader.read).
@@ -430,6 +433,11 @@ func (t *fn) assign(s *ast.AssignStmt) []Stmt {
 		}
 		return []Stmt{t.writeElement(ix, t.valueFor(s.Rhs[0], t.typeOf(ix)), false, at)}
 	}
+	if names, ok := idents(s.Lhs); ok {
+		if out, ok := t.regexpDef(s.Pos(), names, s.Rhs); ok {
+			return out
+		}
+	}
 	for _, e := range s.Lhs[1:] {
 		if _, ok := ast.Unparen(e).(*ast.IndexExpr); ok {
 			t.reject(s.Pos(), "an assignment of several values that writes an element of a slice is not read")
@@ -477,6 +485,10 @@ func (t *fn) decl1(s *ast.DeclStmt) []Stmt {
 				out = append(out, &Assign{Targets: targets, Values: vals, At: at})
 				continue
 			}
+			if stmts, ok := t.regexpDef(vs.Pos(), vs.Names, vs.Values); ok {
+				out = append(out, stmts...)
+				continue
+			}
 			// The values are read before the names are taken.
 			vals := make([]Expr, len(vs.Values))
 			for i, e := range vs.Values {
@@ -492,6 +504,19 @@ func (t *fn) decl1(s *ast.DeclStmt) []Stmt {
 	}
 	t.reject(s.Pos(), "a type declaration inside a function is not read")
 	return nil
+}
+
+// idents are es, when each is a name.
+func idents(es []ast.Expr) ([]*ast.Ident, bool) {
+	out := make([]*ast.Ident, len(es))
+	for i, e := range es {
+		id, ok := e.(*ast.Ident)
+		if !ok {
+			return nil, false
+		}
+		out[i] = id
+	}
+	return out, true
 }
 
 func (t *fn) targets(names []*ast.Ident) []string {

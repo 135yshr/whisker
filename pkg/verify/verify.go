@@ -124,6 +124,9 @@ type Verification struct {
 	// the first, and cannot of the second.
 	byteRoots    []string
 	byteLoopRead bool
+	// regexpSamples are strings the patterns matched with match, tried as
+	// inputs for a counterexample (see candidateStrings).
+	regexpSamples []string
 }
 
 // Param is a parameter, or one element of a tuple parameter, and its SMT-LIB
@@ -721,8 +724,14 @@ type translator struct {
 	alone        map[string]bool
 	byteRoots    []string
 	byteLoopRead bool
-	byteFilters  []string
-	runeFilters  []runeFilter
+	// regexpSamples are strings the patterns matched with match, tried as
+	// inputs for a counterexample (see candidateStrings).
+	regexpSamples []string
+	byteFilters   []string
+	runeFilters   []runeFilter
+	// regexpMatched are the strings matched with a pattern anchored at both
+	// ends (see regexp.go).
+	regexpMatched []regexpMatched
 	// stdFuncs are the functions of the module given to functions of
 	// strings, by their name, defined as functions of a rune (see
 	// stdFuncArg).
@@ -1127,6 +1136,7 @@ func (t *translator) translate() (*Verification, error) {
 		}
 		v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
 		v.byteRoots, v.byteLoopRead = t.byteRoots, t.byteLoopRead
+		v.regexpSamples = t.regexpSamples
 	}()
 	env := scope{}
 	for i, p := range fn.Params {
@@ -1344,6 +1354,9 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 		if t.declared["nth_"+a.sort.smt()] {
 			fmt.Fprintf(&b, "(assert %s)\n", a.lemma)
 		}
+	}
+	for _, a := range t.regexpMapInstances() {
+		fmt.Fprintf(&b, "(assert %s)%s\n", a, instanceMark)
 	}
 	for _, a := range reached {
 		fmt.Fprintf(&b, "(assert %s)\n", a)

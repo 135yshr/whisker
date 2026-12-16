@@ -294,12 +294,14 @@ const (
 // byteAtDefined is byte_at as the byte each character of a string is.
 const byteAtDefined = "(define-fun byte_at ((s String) (i (_ BitVec 64))) (_ BitVec 8) ((_ int2bv 8) (str.to_code (str.at s (bv2nat i)))))"
 
-// candidateStrings are the inputs tried: a few short strings; the short
-// strings the script names, alone and between two letters; and, for each
+// candidateStrings are the inputs tried: a few short strings; strings the
+// patterns of regexp matched with match (samples); the short strings the
+// script names, alone and between two letters; and, for each
 // small number its assertions and values state, a string of that many letters
 // and one of one more, as a bound on a length is where a contract breaks.
-func candidateStrings(head, goal string) []string {
+func candidateStrings(head, goal string, samples []string) []string {
 	out := []string{"", "a", " ", "a ", " a", "A", "a b"}
+	out = append(out, samples...)
 	for _, lit := range stringLiterals(head + goal) {
 		if lit == "" || len(lit) > 8 || strings.Contains(lit, `\`) {
 			continue
@@ -376,7 +378,9 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 		}
 	}
 	head := strings.Replace(o.head, byteAtDecl, byteAtDefined, 1)
-	if head == o.head {
+	if head == o.head && len(v.regexpSamples) == 0 {
+		// Neither the bytes of a string nor a pattern are read: the solver
+		// has had what the inputs would give it.
 		return "unknown", nil, false, nil
 	}
 	// The inputs share one timeout, so an obligation left unknown costs at
@@ -391,7 +395,8 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 		agree   bool
 		err     error
 	}
-	inputs := candidateStrings(o.head, o.goal)
+	inputs := candidateStrings(o.head, o.goal, v.regexpSamples)
+	var fallback *answer
 	for start := 0; start < len(inputs); start += candidateWorkers {
 		left := time.Until(deadlineOf(ctx))
 		if left <= 0 {
@@ -407,7 +412,9 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 			}
 			// Only a model counts here, which the run with the lemmas does
 			// not give (see askIn): the script is put once, without them.
-			script := stripMarked(head+fixParams(v.Params, candidate)+finish("", o.goal), lemmaMark, opaqueMark, instanceMark)
+			// The list of its bytes too, where the script takes them with
+			// toBytes, which the solver does not work out of a string.
+			script := stripMarked(head+fixParams(v.Params, candidate)+groundStrings(v.Params, candidate, head, nil)+finish("", o.goal), lemmaMark, opaqueMark, instanceMark)
 			wg.Go(func() {
 				cv, cm, ca, cerr := solveIn(ctx, z3, script, withTraces(v.Params, o.traces), v.bytesArgs, min(left, candidateTime))
 				answers[i] = answer{cv, cm, ca, cerr}
@@ -415,17 +422,30 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 		}
 		wg.Wait()
 		// An input that breaks the obligation is the answer though the
-		// solver failed on another of the batch.
+		// solver failed on another of the batch: one whose model agrees with
+		// its strings, or else, once every input is tried, the first that
+		// broke it at all (which run then reports as it does any model that
+		// does not agree).
 		for _, a := range answers {
-			if a.verdict == "sat" {
+			if a.verdict == "sat" && a.agree {
 				return a.verdict, a.model, a.agree, nil
 			}
 		}
 		for _, a := range answers {
-			if a.err != nil {
-				return "", nil, false, a.err
+			if a.verdict == "sat" && fallback == nil {
+				fallback = &a
 			}
 		}
+		if fallback == nil {
+			for _, a := range answers {
+				if a.err != nil {
+					return "", nil, false, a.err
+				}
+			}
+		}
+	}
+	if fallback != nil {
+		return fallback.verdict, fallback.model, fallback.agree, nil
 	}
 	return "unknown", nil, false, nil
 }

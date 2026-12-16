@@ -7,7 +7,7 @@ import (
 )
 
 func TestTheCandidatesAreShortStringsAndTheScriptsOwn(t *testing.T) {
-	got := candidateStrings("(define-fun-rec f ((i Int)) Int (ite (> i 99) 99 (f (+ i 1))))\n(assert (= (str.indexof s \"@\" 0) 1))\n(assert (= x \"a\"\"b\"))\n(assert (= z \"\"))\n(define-fun w () (_ BitVec 64) (_ bv3 64))\n", "(and (= y \"far too long a string\") (> (str.len s) (_ bv20 64)))")
+	got := candidateStrings("(define-fun-rec f ((i Int)) Int (ite (> i 99) 99 (f (+ i 1))))\n(assert (= (str.indexof s \"@\" 0) 1))\n(assert (= x \"a\"\"b\"))\n(assert (= z \"\"))\n(define-fun w () (_ BitVec 64) (_ bv3 64))\n", "(and (= y \"far too long a string\") (> (str.len s) (_ bv20 64)))", nil)
 	for _, want := range []string{"", "a", " ", "a ", "@", "a@b", "A@B", `a"b`} {
 		if !slices.Contains(got, want) {
 			t.Errorf("%q is not tried, in %q", want, got)

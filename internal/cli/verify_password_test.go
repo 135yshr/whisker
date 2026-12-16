@@ -71,7 +71,8 @@ func TestCheckProvesThePasswordTheoremsAgainstTheGoCode(t *testing.T) {
 //
 // The model is compared with Go on one input only: the test above compares it
 // on the default number, and a counterexample is confirmed by a run either way.
-// A string of 64 bytes takes z3 5.5 close to the default time, so the test
+// A string of 64 bytes takes z3 5.5 close to the default time, and z3 4.13
+// past 30 seconds when CI runs the packages that call z3 at once, so the test
 // gives it more.
 func TestAPlantedBugInThePasswordPackageIsACounterexampleGoConfirms(t *testing.T) {
 	needZ3(t)
@@ -90,7 +91,7 @@ func TestAPlantedBugInThePasswordPackageIsACounterexampleGoConfirms(t *testing.T
 		t.Run(c.name, func(t *testing.T) {
 			path := passwordApp(t, c.edit)
 			before := snapshot(t, filepath.Dir(path))
-			out, errs, code := verifyIn(t, "-timeout", "30s", path)
+			out, errs, code := verifyIn(t, "-timeout", "120s", path)
 			if code != 1 || !strings.Contains(out, c.want) || !strings.Contains(out, "confirmed by a run") {
 				t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 			}
