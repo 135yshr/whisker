@@ -103,6 +103,15 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 			verdict, model, agree, err = v.byteVerdict(z3, o, timeout)
 		} else {
 			verdict, model, agree, err = solve(z3, o.Script, withTraces(v.Params, o.traces), v.bytesArgs, timeout)
+			if err == nil && verdict != "unsat" && (verdict != "sat" || !agree) && len(v.regexpSamples) > 0 {
+				// A string a pattern matches is one the solver seldom
+				// builds, or builds with bytes that are not its own: the
+				// strings made from the patterns are tried. One that fails
+				// leaves the verdict as it was.
+				if cv, cm, ca, cerr := v.tryCandidates(z3, o, timeout); cerr == nil && cv == "sat" {
+					verdict, model, agree = cv, cm, ca
+				}
+			}
 		}
 		if err != nil {
 			return Report{}, err

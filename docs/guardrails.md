@@ -115,7 +115,9 @@ by adding a loop inside a loop for example, makes the Whisker that calls it from
 fail to compile, and the error shows the Go file, the line and the reason. Go
 functions outside the module (a package under a `go.mod` of its own included),
 and the standard library but for `strings`, `unicode` and `unicode/utf8`, which
-verify has models of, can only be called from an `effect fn`. `whisker
+verify has models of, can only be called from an `effect fn`; of `regexp`, Go
+that matches with a constant pattern is read too (see the
+[spec](spec.md#regexp)). `whisker
 transpile` reads the module the same way, so it agrees with `run` and `check`.
 
 So guardrails can be added to existing Go without touching it: write a `.wsk`
@@ -343,25 +345,31 @@ person rather than merged.
 
 ### What a proof about strings rests on
 
-A proof that reads Go's `strings`, `unicode` or `unicode/utf8`, or uses a
-builtin of strings, rests on more than the Go you wrote:
+A proof that reads Go's `strings`, `unicode` or `unicode/utf8`, matches with
+`regexp`, or uses a builtin of strings, rests on more than the Go you wrote:
 
 - **The models.** `verify` does not read these packages; it has a model of each
   function, compared with Go's function on strings with invalid UTF-8, empty
   strings and separators, overlapping matches and letters whose case changes
-  their length, and, for `unicode`, on every rune.
+  their length, and, for `unicode`, on every rune. A `regexp` pattern is
+  parsed as Go parses it, and each way a match is translated is compared with
+  `regexp` on strings made from patterns, those strings broken, and invalid
+  UTF-8.
 - **The lemmas.** What the solver would find only by induction it is told:
   trimming twice is trimming once, mapping case twice is mapping it once,
   trimming spaces and mapping case can be done in either order, a string is
   trimmed when neither end is a space, and joining what `split` gave gives the
-  string back. Each is checked of Go's functions, on many strings and on every
-  rune where it rests on one.
+  string back; a string a pattern anchored at both ends matches is left as it
+  is by a case mapping that leaves each rune of the pattern's classes. Each is
+  checked of Go's functions, on many strings and on every rune where it rests
+  on one.
 - **The version of Unicode.** A proof that classifies or maps runes holds of a
   Go whose `unicode.Version` is the one the models were made from; with another
   Go toolchain, the proof is `unknown` and says both versions.
 
 Something these packages do that is not modeled (`strings.NewReplacer`,
-`strings.Lines`, `unicode.SpecialCase`, a `strings.Builder`) cannot be read,
+`strings.Lines`, `unicode.SpecialCase`, a `strings.Builder`, a pattern made as
+the program runs, `FindString`) cannot be read,
 so the function that calls it is not pure, and `whisker check` refuses the
 theorem.
 

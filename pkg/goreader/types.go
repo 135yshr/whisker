@@ -20,6 +20,9 @@ func (r typeReader) of(t types.Type) (typ Type, why string) {
 		return Type{}, "generics are not read"
 	}
 	spell := types.TypeString(t, func(p *types.Package) string { return p.Name() })
+	if regexpType(t) {
+		return Type{}, "a Regexp is not a value that is read: it is read only where MatchString or Match is called on regexp.MustCompile or regexp.Compile of a constant pattern, set once to a new variable or to a package variable"
+	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
 		return r.basic(u, spell)
@@ -297,4 +300,14 @@ func unaliased(t types.Type) types.Type {
 		return types.NewStruct(fields, tags)
 	}
 	return t
+}
+
+// regexpType reports whether t is a type of the package regexp, or a pointer
+// to one.
+func regexpType(t types.Type) bool {
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "regexp"
 }

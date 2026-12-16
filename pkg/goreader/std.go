@@ -91,11 +91,14 @@ func IsStdPackage(importPath string) bool { return stdPackage(importPath) }
 // the like). T are the types of its results.
 type Std struct {
 	Pkg, Name string
-	Args      []Expr
-	Tables    []string
-	Funcs     []StdFunc
-	T         []Type
-	At        Pos
+	// Pattern is, of the package regexp, the pattern matched with, a
+	// constant (see regexp.go).
+	Pattern string
+	Args    []Expr
+	Tables  []string
+	Funcs   []StdFunc
+	T       []Type
+	At      Pos
 }
 
 // StdFunc is a function given to a function of strings: one of the unicode

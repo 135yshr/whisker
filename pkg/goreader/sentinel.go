@@ -224,6 +224,12 @@ func findWrite(files []*ast.File, is func(ast.Expr) bool) (token.Pos, bool) {
 // v as p's name, or the name it gives the import, a dot and v's name; a dot
 // import makes v's own name enough.
 func (r *Reader) writesElsewhere(p *pkgData, v *types.Var) (string, error) {
+	return r.foundElsewhere(p, v, findWrite)
+}
+
+// foundElsewhere looks in every other package of the module for what find
+// finds of v, an exported variable of p, as writesElsewhere does.
+func (r *Reader) foundElsewhere(p *pkgData, v *types.Var, find func([]*ast.File, func(ast.Expr) bool) (token.Pos, bool)) (string, error) {
 	if r.listed == nil {
 		r.listed = &listedPackages{}
 		if r.cfg.Packages == nil {
@@ -274,7 +280,7 @@ func (r *Reader) writesElsewhere(p *pkgData, v *types.Var) (string, error) {
 				}
 				return false
 			}
-			if at, found := findWrite([]*ast.File{f}, is); found {
+			if at, found := find([]*ast.File{f}, is); found {
 				pos := r.fs.PositionFor(at, false)
 				return Pos{File: r.shown[pos.Filename], Line: pos.Line}.String(), nil
 			}

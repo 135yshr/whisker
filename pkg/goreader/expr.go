@@ -442,6 +442,9 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		}
 		name = named.Obj().Name() + "." + name
 	}
+	if fo.Pkg() != nil && fo.Pkg().Path() == "regexp" {
+		return t.regexpCall(e, fo, recv)
+	}
 	if fo.Pkg() != nil && stdPackage(fo.Pkg().Path()) && recv == nil {
 		return t.stdCall(e, fo)
 	}

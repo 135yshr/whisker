@@ -1,0 +1,27 @@
+import go "example.com/app/product"
+import go "example.com/app/letters"
+import go "strings"
+
+// CODE-1: a product code is 8 bytes, the fourth of them a hyphen.
+fn code1(s String) Bool
+  requires product.valid(s)
+  ensures result
+{
+  len(toBytes(s)) == 8 && toBytes(s)[3] == 45
+}
+
+// CODE-2: an accepted code is its own upper case, so it is still accepted
+// upper-cased.
+fn code2(s String) Bool
+  requires product.valid(s)
+  ensures result
+{
+  strings.toUpper(s) == s && product.valid(strings.toUpper(s))
+}
+
+// LETTERS-1: the pattern ^\pL+$ and the loop over unicode.IsLetter agree.
+fn letters1(s String) Bool
+  ensures result
+{
+  letters.byPattern(s) == letters.byLoop(s)
+}
