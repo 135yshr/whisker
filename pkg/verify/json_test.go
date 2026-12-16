@@ -1,9 +1,14 @@
 package verify_test
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/verify"
+	"github.com/135yshr/whisker/runtime/rt"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 const jsonLib = `package lib
@@ -91,4 +96,162 @@ func TestTheJSONModelsAgreeWithGo(t *testing.T) {
 			t.Errorf("%v", m)
 		}
 	}
+}
+
+// jsonInputs are texts Unmarshal is given: of every kind of value into every
+// kind of field, with keys in other cases, keys twice, slices decoded into
+// twice, errors of type, range and syntax, and invalid UTF-8.
+var jsonInputs = []string{
+	`{"id":"a","amount":5,"items":[{"name":"x","qty":2}],"memo":"m","Flag":"true","N":7,"k":"-3","Tags":["p","q"]}`,
+	`{"ID":"case","AMOUNT":1,"Items":[{"NAME":"y"}],"fLaG":"false","n":3,"K":"4","tags":[]}`,
+	`{"id":"a","id":"b"}`,
+	`{"items":[{"name":"a","qty":1},{"name":"b","qty":2}],"items":[{"qty":9}]}`,
+	`{"items":[{"name":"a","qty":1},{"name":"b","qty":2}],"items":[{"qty":9}],"items":[{},{},{}]}`,
+	`{"items":[{"name":"a"},{"name":"b"}],"items":[],"items":[{"qty":1},{}]}`,
+	`{"items":[{"name":"a"},{"name":"b"}],"items":null,"items":[{"qty":1},{}]}`,
+	`{"Tags":["a","b"],"Tags":[null]}`,
+	`{"Tags":["a","b"],"Tags":[null,null,null]}`,
+	`{"Tags":["a"],"Tags":null}`,
+	`{"amount":1.5}`, `{"amount":1e2}`, `{"amount":-0}`, `{"amount":"5"}`, `{"amount":true}`,
+	`{"amount":99999999999999999999}`, `{"amount":-9223372036854775808}`, `{"amount":9223372036854775808}`,
+	`{"N":255}`, `{"N":256}`, `{"N":-1}`, `{"N":"7"}`, `{"N":null}`,
+	`{"k":5}`, `{"k":"abc"}`, `{"k":"null"}`, `{"k":"+0012"}`, `{"k":"40000"}`, `{"k":"-32768"}`, `{"k":"-32769"}`, `{"k":""}`, `{"k":"1"}`, `{"k":[1]}`,
+	`{"Flag":true}`, `{"Flag":"maybe"}`, `{"Flag":"null"}`, `{"Flag":"true"}`, `{"Flag":"trüe"}`, `{"Flag":null}`, `{"Flag":{}}`,
+	`{"id":5}`, `{"id":"x","id":null}`, `{"id":[1,2]}`, `{"id":{"a":1}}`, `{"id":false}`,
+	`{"items":{"name":"a"}}`, `{"items":[1,{"name":"z"}]}`, `{"items":[{"qty":"1"}]}`, `{"items":[{"qty":1},{"qty":[]}]}`, `{"items":"x"}`,
+	`{"unknown":{"a":[1,2,{"b":null}]},"id":"after"}`,
+	`{"amount":"x","id":5}`,
+	` { "id" : "w" , "amount" : -0 , "Tags" : [ "a" , "b" ] } `,
+	`[1,2]`, `"str"`, `null`, `5`, `true`, `{}`, `[]`,
+	`{"id":}`, `{"id":"a",}`, ``, `{"id":"a"} x`, `{"id":"a"`, `{"id" "a"}`, `{"id":"\x"}`, `{"id":tru}`, `{"amount":01}`,
+	"{\"id\":\"\xff\"}", "{\"\xff\":1,\"id\":\"v\"}", "{\"items\":[{\"\xffname\":\"q\"}],\"Tags\":[\"\xc3\"]}",
+	`{"K":"7"}`, `{"ſd":"long s"}`, `{"Ⅰd":"no"}`, `{"i_d":"no"}`,
+	`{"memo":"\ud800"}`, `{"memo":"é\n<>😀"}`, `{"memo":"\ud800A"}`,
+	`{"x":[[[[[[]]]]]],"id":"d"}`,
+	`{"Tags":"a"}`, `{"Tags":[1]}`, `{"Tags":["a",2,"c",{}]}`,
+	`{"items":[{"name":"a"}],"items":[{"name":"b","qty":3},{"name":"c"}]}`,
+	`{"hidden":5,"Internal":"x","-":"y"}`,
+}
+
+// jsonDecLib is a module that decodes jsonInputs, cut short and with a text
+// put in.
+func jsonDecLib() string {
+	var b strings.Builder
+	b.WriteString(jsonLib)
+	b.WriteString("\nfunc pick(i uint8) string {\n\tin := []string{\n")
+	for _, s := range jsonInputs {
+		fmt.Fprintf(&b, "\t\t%s,\n", strconv.Quote(s))
+	}
+	b.WriteString(`	}
+	return in[int(i)%len(in)]
+}
+
+func Dec(i uint8) (Order, error) {
+	var o Order
+	err := json.Unmarshal([]byte(pick(i)), &o)
+	return o, err
+}
+
+func DecCut(i, j uint8) (Order, error) {
+	s := pick(i)
+	n := int(j) % (len(s) + 1)
+	var o Order
+	err := json.Unmarshal([]byte(s[:n]), &o)
+	return o, err
+}
+
+func DecIns(i, j uint8, r string) (Order, error) {
+	s := pick(i)
+	n := int(j) % (len(s) + 1)
+	var o Order
+	err := json.Unmarshal([]byte(s[:n]+r+s[n:]), &o)
+	return o, err
+}
+
+func DecItems(i uint8) ([]Item, error) {
+	in := []string{"[{\"name\":\"a\"}]", "[]", "null", "[1]", "[{\"qty\":\"2\"}]", "{}", "[{},{}]"}
+	var xs []Item
+	err := json.Unmarshal([]byte(in[int(i)%len(in)]), &xs)
+	return xs, err
+}
+
+func DecInt(i uint8) (int8, error) {
+	in := []string{"5", "-129", "\"5\"", "null", "[1]", "127", "-128", "1.0", " 3 "}
+	var n int8
+	err := json.Unmarshal([]byte(in[int(i)%len(in)]), &n)
+	return n, err
+}
+
+func RT(o Order) (Order, error) {
+	b, err := json.Marshal(o)
+	if err != nil {
+		return Order{}, err
+	}
+	var p Order
+	err = json.Unmarshal(b, &p)
+	return p, err
+}
+
+type P struct {
+	A int   ` + "`json:\"a/b~c\"`" + `
+	B []int ` + "`json:\"x.1\"`" + `
+}
+
+func DecP(i uint8) (P, error) {
+	in := []string{"{\"a/b~c\":\"s\"}", "{\"A/B~C\":true}", "{\"x.1\":[\"q\"]}", "{\"x.1\":\"q\"}", "{\"X.1\":[1,2],\"x.1\":[3]}", "{\"a/b~c\":7}"}
+	var p P
+	err := json.Unmarshal([]byte(in[int(i)%len(in)]), &p)
+	return p, err
+}
+
+func EncTags(xs []string) (string, error) {
+	b, err := json.Marshal(xs)
+	return string(b), err
+}
+`)
+	return b.String()
+}
+
+// Unmarshal agrees with Go 1.27's encoding/json: values written, partly on
+// an error, and messages.
+func TestTheJSONDecoderAgreesWithGo(t *testing.T) {
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonDecLib()}, "lib.Dec", "lib.DecP", "lib.DecItems", "lib.DecInt", "lib.EncTags", "lib.RT", "lib.DecCut", "lib.DecIns")
+	for _, f := range funcs {
+		if f.Pkg == "encoding/json" || f.Name == "pick" {
+			continue
+		}
+		count := verify.DefaultGoCases
+		if f.Name == "Dec" {
+			count = casesPickingAll(t, 121, len(jsonInputs))
+		}
+		m, err := verify.DiffGo(f, run, z3, 121, count)
+		if err != nil {
+			t.Fatalf("%s: %v", f.Qualified, err)
+		}
+		if m != nil {
+			t.Errorf("%v", m)
+		}
+	}
+}
+
+// casesPickingAll is how many cases DiffGo, with the seed, draws of a function
+// of one uint8 before every index modulo n has been drawn: the cases it
+// draws are the same, each argument from its own edge.
+func casesPickingAll(t *testing.T, seed uint64, n int) int {
+	t.Helper()
+	g := rttesting.WidthGen(8, false)
+	r := rttesting.NewRand(seed)
+	seen := map[int64]bool{}
+	for i := 0; i < 10000; i++ {
+		v, ok := g.Generate(r, i).(*rt.Int)
+		if !ok {
+			t.Fatalf("a uint8 generated as %T", g.Generate(r, i))
+		}
+		seen[v.Val%int64(n)] = true
+		if len(seen) == n {
+			return max(i+1, verify.DefaultGoCases)
+		}
+	}
+	t.Fatalf("10000 cases do not pick each of %d inputs", n)
+	return 0
 }

@@ -357,18 +357,18 @@ func (t *translator) stdJSON(e *goreader.Std, args []val, res []sort) ([]string,
 			return nil, err
 		}
 		x := args[0]
-		a := x.term
+		a := x.term + " 1"
 		if e.JSON.Kind == goreader.JSONSlice {
 			a += " " + t.nilOf(x)
 		}
-		out := fmt.Sprintf("(%s %s 1 jnil)", fns.write, a)
+		out := fmt.Sprintf("(%s %s jnil)", fns.write, a)
 		if e.Name == "MarshalIndent" {
 			if len(args) != 3 || !args[1].sort.isStr || !args[2].sort.isStr {
 				return nil, unsup("%s: json.MarshalIndent is given a value of an unexpected sort", e.At)
 			}
 			out = fmt.Sprintf("(j_indent %s (j_of %s) (j_of %s))", out, args[1].term, args[2].term)
 		}
-		msg := t.define("json_err", val{term: fmt.Sprintf("(%s %s 1)", fns.err, a), sort: stringSort}).term
+		msg := t.define("json_err", val{term: fmt.Sprintf("(%s %s)", fns.err, a), sort: stringSort}).term
 		t.need(errorSort)
 		return []string{
 			fmt.Sprintf(`(ite (= %s "") (j_str %s) "")`, msg, out),

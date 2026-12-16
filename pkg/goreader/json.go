@@ -270,7 +270,15 @@ func (t *fn) unmarshal(call *ast.CallExpr, errTarget string, at Pos) Stmt {
 	x := &Var{Name: t.name(obj), T: plan.T, At: at}
 	errT := t.convert(call.Pos(), types.Universe.Lookup("error").Type())
 	std := &Std{Pkg: "encoding/json", Name: "Unmarshal", JSON: plan, T: []Type{plan.T, errT}, At: at}
-	g := &Func{Pkg: "encoding/json", Name: "Unmarshal." + plan.Reflect, Qualified: "json.Unmarshal", At: at}
+	// Its name is part of the symbols the model makes of it: only letters,
+	// digits and dots.
+	name := strings.Map(func(r rune) rune {
+		if r == '.' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return '_'
+	}, plan.Reflect)
+	g := &Func{Pkg: "encoding/json", Name: "Unmarshal." + name, Qualified: "json.Unmarshal", At: at}
 	for i, a := range []Expr{data, x} {
 		p := Param{Name: fmt.Sprintf("a%d", i), Type: a.Type()}
 		g.Params = append(g.Params, p)
