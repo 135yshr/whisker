@@ -1,0 +1,206 @@
+package verify
+
+import (
+	"fmt"
+	"strings"
+)
+
+// What Valid says of bytes, and what Unmarshal says of them before it writes
+// anything, is what Go's jsontext says, which reads a value by descent:
+// consumeValue, consumeObject, consumeArray and the functions of jsonwire they
+// call, with duplicate names and invalid UTF-8 allowed, as encoding/json
+// allows them. Each function here is one of them over the bytes from where
+// it starts: it answers the bytes after what it read, and the message of the
+// error it stops on, "" when there is none.
+//
+// The message is the one encoding/json gives, which is jsontext's turned into
+// the words of the encoding/json before Go 1.25 (transformSyntacticError):
+// what is in parentheses after "expecting" is dropped, unless it is of a
+// literal, and some words are replaced. Every message is written here as it
+// ends up.
+
+// jsonEOF is the message when the bytes end too soon.
+const jsonEOF = "unexpected end of JSON input"
+
+func jsonSyntaxDefs() []string {
+	q := stringLit
+	var out []string
+	def := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
+	eof := fmt.Sprintf("(jv jnil %s)", q(jsonEOF))
+	// unicode.IsPrint and unicode.IsSpace of a rune.
+	def("(define-fun j_print ((r Int)) Bool %s)", rangeTerm("r", unicodeClasses["IsPrint"]))
+	def("(define-fun j_space ((r Int)) Bool %s)", rangeTerm("r", unicodeClasses["IsSpace"]))
+	def("(define-fun j_hx ((n Int)) String (str.from_code (j_hexd n)))")
+	// strconv's appendEscapedRune of r, a valid rune, within quotes q.
+	def(`(define-fun j_esr ((r Int) (q Int)) String
+ (ite (or (= r q) (= r 92)) (str.++ %s (str.from_code r))
+ (ite (j_print r) (j_str (j_enc r jnil))
+ (ite (= r 7) %s (ite (= r 8) %s (ite (= r 12) %s (ite (= r 10) %s (ite (= r 13) %s (ite (= r 9) %s (ite (= r 11) %s
+ (ite (or (< r 32) (= r 127)) (str.++ %s (j_hx (div r 16)) (j_hx (mod r 16)))
+ (ite (< r 65536) (str.++ %s (j_hx (div r 4096)) (j_hx (mod (div r 256) 16)) (j_hx (mod (div r 16) 16)) (j_hx (mod r 16)))
+ (str.++ %s (j_hx (div r 268435456)) (j_hx (mod (div r 16777216) 16)) (j_hx (mod (div r 1048576) 16)) (j_hx (mod (div r 65536) 16))
+  (j_hx (mod (div r 4096) 16)) (j_hx (mod (div r 256) 16)) (j_hx (mod (div r 16) 16)) (j_hx (mod r 16)))))))))))))))`,
+		q(`\`), q(`\a`), q(`\b`), q(`\f`), q(`\n`), q(`\r`), q(`\t`), q(`\v`), q(`\x`), q(`\u`), q(`\U`))
+	// jsonwire.QuoteRune of the first rune of l.
+	def(`(define-fun j_qr ((l JB)) String
+ (ite (and (= (j_dsize l) 1) (>= (jhd l) 128)) (str.++ %s (j_hx (div (jhd l) 16)) (j_hx (mod (jhd l) 16)) "'")
+ (str.++ "'" (j_esr (j_drune l) 39) "'")))`, q(`'\x`))
+	// strconv.Quote of l, without the quotes.
+	def(`(define-fun-rec j_quote ((l JB)) String
+ (ite ((_ is jnil) l) ""
+ (ite (< (jhd l) 128) (str.++ (j_esr (jhd l) 34) (j_quote (jtl l)))
+ (ite (= (j_dsize l) 1) (str.++ %s (j_hx (div (jhd l) 16)) (j_hx (mod (jhd l) 16)) (j_quote (jtl l)))
+ (str.++ (j_esr (j_drune l) 34) (j_quote (j_drop l (j_dsize l))))))))`, q(`\x`))
+	// Whether InvalidTextError quotes l rather than put it in backquotes.
+	def(`(define-fun-rec j_needq ((l JB)) Bool
+ (ite ((_ is jnil) l) false
+ (let ((r (ite (and (= (j_dsize l) 1) (>= (jhd l) 128)) 65533 (j_drune l))))
+ (or (= r 96) (= r 65533) (j_space r) (not (j_print r)) (j_needq (j_drop l (j_dsize l)))))))`)
+	def("(define-fun-rec j_take ((l JB) (n Int)) JB (ite (or (<= n 0) ((_ is jnil) l)) jnil (jcons (jhd l) (j_take (jtl l) (- n 1)))))")
+	// The errors: of the character at the head of l, and of the escape
+	// sequence l.
+	def(`(define-fun j_ec ((l JB) (where String)) String (str.++ %s (j_qr l) " " where))`, q("invalid character "))
+	def(`(define-fun j_ee ((l JB)) String (str.++ %s (ite (j_needq l) (str.++ """" (j_quote l) """") (str.++ "%s" (j_str l) "%s")) " in string"))`,
+		q("invalid escape sequence "), "`", "`")
+	def("(define-fun j_err ((l JB) (where String)) JV (jv jnil (j_ec l where)))")
+	// utf8.FullRune of l, whose first byte starts no valid encoding.
+	def(`(define-fun j_full ((l JB)) Bool (let ((b0 (jhd l)) (b1 (j_b1 l)) (b2 (j_b2 l)) (b3 (j_b3 l)))
+ (let ((acc (ite (= b0 224) (and (<= 160 b1) (<= b1 191)) (ite (= b0 237) (and (<= 128 b1) (<= b1 159))
+   (ite (= b0 240) (and (<= 144 b1) (<= b1 191)) (ite (= b0 244) (and (<= 128 b1) (<= b1 143)) (j_cont b1)))))))
+ (ite (and (<= 194 b0) (<= b0 223)) (not (= b1 (- 1)))
+ (ite (and (<= 224 b0) (<= b0 239)) (or (not (= b2 (- 1))) (and (not (= b1 (- 1))) (not acc)))
+ (ite (and (<= 240 b0) (<= b0 244)) (or (not (= b3 (- 1))) (and (not (= b1 (- 1))) (not acc)) (and (not (= b2 (- 1))) (not (j_cont b2))))
+ true))))))`)
+	// Whether fewer than n bytes are left.
+	def("(define-fun-rec j_short ((l JB) (n Int)) Bool (ite (<= n 0) false (ite ((_ is jnil) l) true (j_short (jtl l) (- n 1)))))")
+	// hasEscapedUTF16Prefix(l, false), l starting with \u.
+	def(`(define-fun j_u16p ((l JB)) Bool (let ((c (j_b2 l)) (d (j_b3 l)) (e (j_b1 (jtl (jtl (jtl l))))))
+ (and (or (= c (- 1)) (j_ishex c)) (or (= d (- 1)) (j_ishex d)) (or (= e (- 1)) (j_ishex e)))))`)
+	def("(define-fun j_hex4 ((l JB)) Bool (and (j_ishex (jhd l)) (j_ishex (j_b1 l)) (j_ishex (j_b2 l)) (j_ishex (j_b3 l))))")
+	// ConsumeString, after the opening quote.
+	def(`(define-fun-rec j_cs ((l JB)) JV
+ (ite ((_ is jnil) l) %[1]s
+ (let ((c (jhd l)))
+ (ite (= c 34) (jv (jtl l) "")
+ (ite (= c 92)
+  (let ((t (jtl l)))
+  (ite ((_ is jnil) t) %[1]s
+  (let ((d (jhd t)))
+  (ite (or (= d 47) (= d 34) (= d 92) (= d 98) (= d 102) (= d 110) (= d 114) (= d 116)) (j_cs (jtl t))
+  (ite (= d 117)
+   (ite (j_short l 6) (ite (j_u16p l) %[1]s (jv jnil (j_ee l)))
+   (ite (j_hex4 (jtl t)) (j_cs (j_tl4 (jtl t))) (jv jnil (j_ee (j_take l 6)))))
+  (jv jnil (j_ee (j_take l 2))))))))
+ (ite (< c 32) (j_err l %[2]s)
+ (ite (< c 128) (j_cs (jtl l))
+ (ite (> (j_dsize l) 1) (j_cs (j_drop l (j_dsize l)))
+ (ite (j_full l) (j_cs (jtl l)) %[1]s)))))))))`, eof, q("in string"))
+	// ConsumeNumber.
+	def("(define-fun-rec j_digs ((l JB)) JB (ite (and ((_ is jcons) l) (j_isdigit (jhd l))) (j_digs (jtl l)) l))")
+	num := q("in numeric literal")
+	def(`(define-fun j_nexp ((l JB)) JV
+ (ite (and ((_ is jcons) l) (or (= (jhd l) 101) (= (jhd l) 69)))
+  (let ((t (jtl l)))
+  (let ((u (ite (and ((_ is jcons) t) (or (= (jhd t) 43) (= (jhd t) 45))) (jtl t) t)))
+  (ite ((_ is jnil) u) %[1]s (ite (j_isdigit (jhd u)) (jv (j_digs (jtl u)) "") (j_err u %[2]s)))))
+ (jv l "")))`, eof, num)
+	def(`(define-fun j_nfrac ((l JB)) JV
+ (ite (and ((_ is jcons) l) (= (jhd l) 46))
+  (let ((t (jtl l)))
+  (ite ((_ is jnil) t) %[1]s (ite (j_isdigit (jhd t)) (j_nexp (j_digs (jtl t))) (j_err t %[2]s))))
+ (j_nexp l)))`, eof, num)
+	def(`(define-fun j_cn ((l JB)) JV
+ (let ((m (ite (= (jhd l) 45) (jtl l) l)))
+ (ite ((_ is jnil) m) %[1]s
+ (ite (= (jhd m) 48) (j_nfrac (jtl m))
+ (ite (j_isdigit (jhd m)) (j_nfrac (j_digs (jtl m)))
+ (j_err m %[2]s))))))`, eof, num)
+	// ConsumeLiteral: l against the bytes k of the literal named name.
+	def(`(define-fun-rec j_lit ((l JB) (k JB) (name String)) JV
+ (ite ((_ is jnil) k) (jv l "")
+ (ite ((_ is jnil) l) %s
+ (ite (= (jhd l) (jhd k)) (j_lit (jtl l) (jtl k) name)
+ (j_err l (str.++ "in literal " name " (expecting '" (str.from_code (jhd k)) "')"))))))`, eof)
+	// consumeValue, consumeObject and consumeArray. d is the depth of what
+	// is read: the top-level value's is 1.
+	cv := fmt.Sprintf(`(ite ((_ is jnil) l) %[1]s (let ((c (jhd l)))
+ (ite (= c 110) (j_lit l %[2]s "null")
+ (ite (= c 116) (j_lit l %[3]s "true")
+ (ite (= c 102) (j_lit l %[4]s "false")
+ (ite (= c 34) (j_cs (jtl l))
+ (ite (or (= c 45) (j_isdigit c)) (j_cn l)
+ (ite (= c 123) (ite (= d %[5]d) (jv jnil %[6]s) (j_co (j_ws (jtl l)) (+ d 1)))
+ (ite (= c 91) (ite (= d %[5]d) (jv jnil %[6]s) (j_ca (j_ws (jtl l)) (+ d 1)))
+ (j_err l %[7]s))))))))))`, eof, jbConst("null"), jbConst("true"), jbConst("false"), jsonMaxDepth+1, q("exceeded max depth"), q("looking for beginning of value"))
+	co := fmt.Sprintf(`(ite ((_ is jnil) l) %[1]s (ite (= (jhd l) 125) (jv (jtl l) "") (j_com l d)))`, eof)
+	com := fmt.Sprintf(`(ite ((_ is jnil) l) %[1]s
+ (ite (not (= (jhd l) 34)) (j_err l %[2]s)
+ (let ((s (j_cs (jtl l))))
+ (ite (not (= (jv_err s) "")) s
+ (let ((a (j_ws (jv_rest s))))
+ (ite ((_ is jnil) a) %[1]s
+ (ite (not (= (jhd a) 58)) (j_err a %[3]s)
+ (let ((b (j_ws (jtl a))))
+ (ite ((_ is jnil) b) %[1]s
+ (let ((v (j_cv b d)))
+ (ite (not (= (jv_err v) "")) v
+ (let ((e (j_ws (jv_rest v))))
+ (ite ((_ is jnil) e) %[1]s
+ (ite (= (jhd e) 44) (j_com (j_ws (jtl e)) d)
+ (ite (= (jhd e) 125) (jv (jtl e) "")
+ (j_err e %[4]s))))))))))))))))`, eof, q("looking for beginning of object key string"), q("after object key"), q("after object key:value pair"))
+	ca := fmt.Sprintf(`(ite ((_ is jnil) l) %[1]s (ite (= (jhd l) 93) (jv (jtl l) "") (j_cae l d)))`, eof)
+	cae := fmt.Sprintf(`(ite ((_ is jnil) l) %[1]s
+ (let ((v (j_cv l d)))
+ (ite (not (= (jv_err v) "")) v
+ (let ((e (j_ws (jv_rest v))))
+ (ite ((_ is jnil) e) %[1]s
+ (ite (= (jhd e) 44) (j_cae (j_ws (jtl e)) d)
+ (ite (= (jhd e) 93) (jv (jtl e) "")
+ (j_err e %[2]s))))))))`, eof, q("after array element"))
+	def(`(define-funs-rec ((j_cv ((l JB) (d Int)) JV) (j_co ((l JB) (d Int)) JV) (j_com ((l JB) (d Int)) JV) (j_ca ((l JB) (d Int)) JV) (j_cae ((l JB) (d Int)) JV))
+ (%s
+ %s
+ %s
+ %s
+ %s))`, cv, co, com, ca, cae)
+	// checkValid: "" when l is one value, with white space around it.
+	def(`(define-fun j_checkd ((l JB) (d Int)) String (let ((a (j_ws l)))
+ (ite ((_ is jnil) a) %[1]s
+ (let ((v (j_cv a d)))
+ (ite (not (= (jv_err v) "")) (jv_err v)
+ (let ((e (j_ws (jv_rest v))))
+ (ite ((_ is jnil) e) "" (j_ec e %[2]s))))))))`, q(jsonEOF), q("after top-level value"))
+	def("(define-fun j_check ((l JB)) String (j_checkd l 1))")
+	return out
+}
+
+// jsonMaxDepth is jsontext's maxNestingDepth.
+const jsonMaxDepth = 10000
+
+// jbConst is the bytes of s as a JB.
+func jbConst(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		fmt.Fprintf(&b, "(jcons %d ", s[i])
+	}
+	b.WriteString("jnil")
+	b.WriteString(strings.Repeat(")", len(s)))
+	return b.String()
+}
+
+// rangeTerm says of the Int v that it is in one of the runs, given as the
+// first and the last of each: a search over them, as a tree of ites.
+func rangeTerm(v string, runs []uint32) string {
+	if len(runs) == 0 {
+		return "false"
+	}
+	if len(runs) == 2 {
+		if runs[0] == runs[1] {
+			return fmt.Sprintf("(= %s %d)", v, runs[0])
+		}
+		return fmt.Sprintf("(and (<= %d %s) (<= %s %d))", runs[0], v, v, runs[1])
+	}
+	mid := len(runs) / 4 * 2
+	return fmt.Sprintf("(ite (< %s %d) %s %s)", v, runs[mid], rangeTerm(v, runs[:mid]), rangeTerm(v, runs[mid:]))
+}
