@@ -235,37 +235,32 @@ type rawJSON string
 
 func (r rawJSON) MarshalJSON() ([]byte, error) { return []byte(r), nil }
 
-func TestTheJSONCompactAndIndentAreGos(t *testing.T) {
+// What WriteValue makes of what a MarshalJSON method gives is what Marshal
+// writes, or the message of the error it gives.
+func TestTheJSONWriteValueIsGos(t *testing.T) {
 	inputs := append([]string{}, jsonSamples...)
-	inputs = append(inputs, `{"a" : [ 1 , 2 ] , "b<>&" : "\u2028` + "\xe2\x80\xa8" + `" }`, "[ ]", "{ }", `[[],{},[{}]]`, `{"a":{}}`)
+	inputs = append(inputs, `{"a" : [ 1 , 2 ] , "b<>&" : "\u2028`+"\xe2\x80\xa8 \xff\xe2\xe2\x80\xa9"+`" }`, "[ ]", "{ }", `[[],{},[{}]]`, `{"a":{}}`, `["x",]`, `[1 2]`, `{"a" 1}`, `{"a":1 "b"}`, `{1:2}`)
+	rng := rand.New(rand.NewSource(5))
+	for range 200 {
+		inputs = append(inputs, mutate(inputs[rng.Intn(len(inputs))], rng))
+	}
 	var terms []string
 	for _, s := range inputs {
-		terms = append(terms,
-			fmt.Sprintf("(let ((r (j_compact %s))) (str.++ (j_str (jc_v r)) \"|\" (jc_err r)))", jbLit(s)),
-			fmt.Sprintf("(let ((r (j_indent %s (j_of \">\") (j_of \"\t \")))) (str.++ (j_str (jc_v r)) \"|\" (jc_err r)))", jbLit(s)))
+		terms = append(terms, fmt.Sprintf("(let ((r (j_wv %s 1))) (str.++ (j_str (jw_out r)) \"|\" (jw_err r)))", jbLit(s)))
 	}
 	got := evalJSON(t, terms)
+	const prefix = "json: error calling MarshalJSON for type *verify.rawJSON: "
 	for i, s := range inputs {
 		b, err := json.Marshal(rawJSON(s))
 		want := string(b) + "|"
-		var me *json.MarshalerError
-		if errors.As(err, &me) {
-			want = "|" + me.Unwrap().Error()
+		if err != nil {
+			if !strings.HasPrefix(err.Error(), prefix) {
+				t.Fatalf("%q: Go says %v", s, err)
+			}
+			want = "|" + strings.TrimPrefix(err.Error(), prefix)
 		}
-		if s == "" {
-			want = "|unexpected end of JSON input"
-		}
-		if ok := got[2*i] == want || (err != nil && strings.HasPrefix(got[2*i], "|") && got[2*i] == "|"+strings.TrimPrefix(err.Error(), "json: error calling MarshalJSON for type verify.rawJSON: ")); !ok {
-			t.Errorf("compact %.40q: Go %q, the model %q", s, want, got[2*i])
-		}
-		var ind bytes.Buffer
-		ierr := json.Indent(&ind, []byte(s), ">", "\t ")
-		want = ind.String() + "|"
-		if ierr != nil {
-			want = "|" + ierr.Error()
-		}
-		if ierr == nil && got[2*i+1] != want || ierr != nil && !strings.HasSuffix(got[2*i+1], "|"+ierr.Error()) {
-			t.Errorf("indent %.40q: Go %q, the model %q", s, want, got[2*i+1])
+		if g := got[i]; g != want && !(err != nil && strings.HasSuffix(g, want)) {
+			t.Errorf("%.40q: Go %q, the model %q", s, want, g)
 		}
 	}
 }

@@ -53,6 +53,9 @@ var jsonDatatypes = []string{
 	"(declare-datatypes ((JN 0)) (((jn (jn_ok Bool) (jn_v Int)))))",
 	// A value consumed: the bytes after it, and the message of the error, "" when there is none.
 	"(declare-datatypes ((JV 0)) (((jv (jv_rest JB) (jv_err String)))))",
+	// A value read again by WriteValue: what it is written as, the bytes
+	// after it, and the message of the error, "" when there is none.
+	"(declare-datatypes ((JW 0)) (((jw (jw_out JB) (jw_rest JB) (jw_err String)))))",
 	// A value decoded into: the value, the bytes after it, the error saved
 	// (the first type error; "" while there is none) and the error that
 	// stopped decoding ("" when nothing did).
@@ -125,7 +128,7 @@ func buildJSONLibrary() []string {
   (ite (or (< b 32) (and html (or (= b 60) (= b 62) (= b 38)))) (j_u00 b (j_esc t html k))
   (jcons b (j_esc t html k)))))))))
  (let ((n (j_dsize l)) (r (j_drune l)))
- (ite (= n 1) (jcons 92 (jcons 117 (jcons 102 (jcons 102 (jcons 102 (jcons 100 (j_esc t html k)))))))
+ (ite (= n 1) (jcons 239 (jcons 191 (jcons 189 (j_esc t html k))))
  (ite (or (= r 8232) (= r 8233)) (jcons 92 (jcons 117 (jcons 50 (jcons 48 (jcons 50 (jcons (j_hexd (- r 8224)) (j_esc (j_drop l 3) html k)))))))
  (ite (= n 2) (jcons b (jcons (jhd t) (j_esc (jtl t) html k)))
  (ite (= n 3) (jcons b (jcons (jhd t) (jcons (jhd (jtl t)) (j_esc (jtl (jtl t)) html k))))
@@ -153,7 +156,7 @@ func buildJSONLibrary() []string {
  (ite (= c 92)
   (ite ((_ is jnil) t) (jp false jnil jnil)
   (let ((d (jhd t)) (u (jtl t)))
-  (ite (or (= d 34) (= d 92) (= d 47) (= d 39)) (jp_cons d (j_uq u))
+  (ite (or (= d 34) (= d 92) (= d 47)) (jp_cons d (j_uq u))
   (ite (= d 98) (jp_cons 8 (j_uq u))
   (ite (= d 102) (jp_cons 12 (j_uq u))
   (ite (= d 110) (jp_cons 10 (j_uq u))

@@ -739,6 +739,9 @@ type translator struct {
 	// strings, by their name, defined as functions of a rune (see
 	// stdFuncArg).
 	stdFuncs map[string]string
+	// json keeps what the model of encoding/json has put in the script (see
+	// jsonenc.go).
+	json *jsonState
 
 	// proving is the Go function that calls itself whose lemma fn is, being
 	// proved by induction (see gorec.go); provingOpen is set once its body is

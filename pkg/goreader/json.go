@@ -1,12 +1,10 @@
 package goreader
 
 import (
-	"cmp"
 	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -20,10 +18,13 @@ import (
 // here into a JSONType: how encoding/json encodes a value of it, and decodes
 // into one.
 //
+// Go 1.27 builds encoding/json on encoding/json/v2 (GOEXPERIMENT=jsonv2 is
+// on by default): what is modeled is what that does, with the options
+// encoding/json gives it.
+//
 // The types read are bool, the integer types, string, the structs of the
 // module, slices of these, and the types of the module whose underlying type
-// is one of them. A struct's fields are those encoding/json's typeFields
-// finds, with their tags: a name, omitempty, string and "-". A type of the
+// is one of them. A struct's fields are read as fields says. A type of the
 // module with a MarshalJSON or MarshalText method declared on it, with a value
 // receiver, is encoded by that method, read as any function is. Everything
 // else is refused: a map, an array, a pointer that may be nil, an interface,
@@ -84,14 +85,10 @@ type JSONType struct {
 
 // JSONField is a field of a struct as encoding/json encodes it.
 type JSONField struct {
-	// Name is the key it is written with, and Folded the key folded as
-	// encoding/json folds a key it decodes that names no field exactly.
-	Name, Folded string
-	// Index are the indexes of the Go fields from the struct to the field:
-	// one, or more for a field of an embedded struct. Through are the Go names
-	// of the embedded fields on the way, which encoding/json's errors name.
-	Index   []int
-	Through []string
+	// Name is the key it is written with.
+	Name string
+	// Index is the index of the Go field in the struct.
+	Index int
 	// OmitEmpty and Quoted say whether the tag says omitempty, and string
 	// (of a bool, an integer or a string).
 	OmitEmpty, Quoted bool
@@ -455,6 +452,11 @@ func (pl *jsonPlanner) plan(ty types.Type) *JSONType {
 func (pl *jsonPlanner) methods(ty types.Type, out *JSONType) {
 	vals := types.NewMethodSet(ty)
 	ptrs := types.NewMethodSet(types.NewPointer(ty))
+	for _, m := range []string{"MarshalJSONTo", "UnmarshalJSONFrom", "AppendText"} {
+		if ptrs.Lookup(nil, m) != nil {
+			pl.reject("encoding/json of %s, which has the method %s, is not read", out.Reflect, m)
+		}
+	}
 	for _, m := range []string{"MarshalJSON", "MarshalText", "UnmarshalJSON", "UnmarshalText"} {
 		sel := ptrs.Lookup(nil, m)
 		if sel == nil {
@@ -527,137 +529,88 @@ func (t *fn) readMethod(pos token.Pos, fo *types.Func, of string) *Func {
 	return res.f
 }
 
-// fields ports encoding/json's typeFields: the fields of the struct ty,
-// those of embedded structs promoted as Go promotes them, and of two with
-// one name, the one Go's rules (and the tags) make dominant, or neither.
+// fields reads the fields of the struct ty as encoding/json/v2's
+// makeStructFields finds them under the options of encoding/json: the exported
+// fields, in the order they are declared, but those tagged "-". Of a tag, a
+// name is read that needs no escaping, and the options omitempty and string,
+// the latter of a bool, an integer or a string with no method encoding/json
+// calls; anything else in a tag is refused, as is an embedded field, a field
+// whose name another field has, and a struct with no field encoding/json
+// writes but which has fields (encoding/json/v2 has more to say of those).
 func (pl *jsonPlanner) fields(ty types.Type, st *types.Struct) []JSONField {
-	type field struct {
-		JSONField
-		tag bool
-		typ types.Type
-	}
-	type level struct {
-		typ     types.Type
-		st      *types.Struct
-		index   []int
-		through []string
-	}
-	key := func(t types.Type) string { return types.TypeString(unaliased(t), nil) }
-	var current []level
-	next := []level{{typ: ty, st: st}}
-	var count, nextCount map[string]int
-	visited := map[string]bool{}
-	var fields []field
-	for len(next) > 0 {
-		current, next = next, nil
-		count, nextCount = nextCount, map[string]int{}
-		for _, f := range current {
-			if visited[key(f.typ)] {
-				continue
-			}
-			visited[key(f.typ)] = true
-			for i := range f.st.NumFields() {
-				sf := f.st.Field(i)
-				ft := sf.Type()
-				_, isPtr := ft.Underlying().(*types.Pointer)
-				if sf.Embedded() {
-					if isPtr {
-						pl.reject("encoding/json of %s, which embeds a pointer, is not read: it may be nil", reflectString(f.typ))
-					}
-					if _, isStruct := ft.Underlying().(*types.Struct); !sf.Exported() && !isStruct {
-						continue
-					}
-				} else if !sf.Exported() {
-					continue
-				}
-				tag := reflectTagGet(f.st.Tag(i), "json")
-				if tag == "-" {
-					continue
-				}
-				name, opts, _ := strings.Cut(tag, ",")
-				if !isValidJSONTag(name) {
-					name = ""
-				}
-				if tagHas(opts, "omitzero") {
-					pl.reject("the json tag omitzero is not read (on %s.%s)", reflectString(f.typ), sf.Name())
-				}
-				if isPtr {
-					pl.reject("encoding/json of %s, whose field %s is a pointer, is not read: it may be nil", reflectString(f.typ), sf.Name())
-				}
-				index := append(slices.Clone(f.index), i)
-				fst, ftIsStruct := ft.Underlying().(*types.Struct)
-				if name != "" || !sf.Embedded() || !ftIsStruct {
-					tagged := name != ""
-					if name == "" {
-						name = sf.Name()
-					}
-					quoted := false
-					if tagHas(opts, "string") {
-						if b, ok := ft.Underlying().(*types.Basic); ok && b.Info()&(types.IsBoolean|types.IsInteger|types.IsString|types.IsFloat) != 0 {
-							quoted = true
-						}
-					}
-					fields = append(fields, field{JSONField: JSONField{
-						Name:      name,
-						Folded:    foldJSONName(name),
-						Index:     index,
-						Through:   slices.Clone(f.through),
-						OmitEmpty: tagHas(opts, "omitempty"),
-						Quoted:    quoted,
-					}, tag: tagged, typ: ft})
-					if count[key(f.typ)] > 1 {
-						// Two embedded structs of one type at one depth
-						// give each field twice, and the two annihilate.
-						fields = append(fields, fields[len(fields)-1])
-					}
-					continue
-				}
-				nextCount[key(ft)]++
-				if nextCount[key(ft)] == 1 {
-					next = append(next, level{typ: ft, st: fst, index: index, through: append(slices.Clone(f.through), sf.Name())})
-				}
-			}
-		}
-	}
-	slices.SortFunc(fields, func(a, b field) int {
-		if c := strings.Compare(a.Name, b.Name); c != 0 {
-			return c
-		}
-		if c := cmp.Compare(len(a.Index), len(b.Index)); c != 0 {
-			return c
-		}
-		if a.tag != b.tag {
-			if a.tag {
-				return -1
-			}
-			return +1
-		}
-		return slices.Compare(a.Index, b.Index)
-	})
-	var out []field
-	for advance, i := 0, 0; i < len(fields); i += advance {
-		for advance = 1; i+advance < len(fields) && fields[i+advance].Name == fields[i].Name; advance++ {
-		}
-		fs := fields[i : i+advance]
-		if len(fs) > 1 && len(fs[0].Index) == len(fs[1].Index) && fs[0].tag == fs[1].tag {
+	var out []JSONField
+	seen := map[string]string{}
+	of := reflectString(ty)
+	for i := range st.NumFields() {
+		sf := st.Field(i)
+		tag, hasTag := reflectTagLookup(st.Tag(i), "json")
+		if tag == "-" {
 			continue
 		}
-		out = append(out, fs[0])
-	}
-	slices.SortFunc(out, func(a, b field) int { return slices.Compare(a.Index, b.Index) })
-	res := make([]JSONField, len(out))
-	for i, f := range out {
-		f.T = pl.plan(f.typ)
-		if f.Quoted && (f.T.MarshalJSON != nil || f.T.MarshalText != nil) {
-			pl.reject("the json tag string on a field of %s, which has a method MarshalJSON or MarshalText, is not read", f.T.Reflect)
+		if sf.Embedded() {
+			pl.reject("encoding/json of %s, which embeds %s, is not read", of, sf.Name())
 		}
-		res[i] = f.JSONField
+		if !sf.Exported() {
+			continue
+		}
+		name := sf.Name()
+		var omitEmpty, quoted bool
+		if hasTag && tag != "" {
+			opts := tag
+			if !strings.HasPrefix(tag, ",") {
+				n := strings.IndexAny(tag, ",\\'\"`")
+				if n < 0 {
+					n = len(tag)
+				}
+				if n < len(tag) && tag[n] != ',' {
+					pl.reject("the json tag %q of %s.%s, which quotes the name, is not read", tag, of, sf.Name())
+				}
+				name, opts = tag[:n], tag[n:]
+			}
+			for opts != "" {
+				var o string
+				o, opts, _ = strings.Cut(opts[1:], ",")
+				if opts != "" {
+					opts = "," + opts
+				}
+				switch o {
+				case "omitempty":
+					omitEmpty = true
+				case "string":
+					quoted = true
+				default:
+					pl.reject("the option %q of the json tag of %s.%s is not read: only omitempty and string are", o, of, sf.Name())
+				}
+			}
+		}
+		if !utf8.ValidString(name) || strings.ContainsFunc(name, func(r rune) bool {
+			return r < ' ' || strings.ContainsRune("\"\\<>&\u2028\u2029", r)
+		}) {
+			pl.reject("the JSON name %q of %s.%s, which encoding/json escapes, is not read", name, of, sf.Name())
+		}
+		if other, ok := seen[name]; ok {
+			pl.reject("the fields %s and %s of %s have one JSON name, %q, which is not read", other, sf.Name(), of, name)
+		}
+		seen[name] = sf.Name()
+		f := JSONField{Name: name, Index: i, OmitEmpty: omitEmpty, Quoted: quoted, T: pl.plan(sf.Type())}
+		if quoted {
+			if k := f.T.Kind; k != JSONBool && k != JSONInt && k != JSONUint && k != JSONString {
+				pl.reject("the json tag string on %s.%s, of %s, is not read: only of a bool, an integer or a string", of, sf.Name(), f.T.Reflect)
+			}
+			if f.T.MarshalJSON != nil || f.T.MarshalText != nil {
+				pl.reject("the json tag string on %s.%s, whose type %s has a method MarshalJSON or MarshalText, is not read", of, sf.Name(), f.T.Reflect)
+			}
+		}
+		out = append(out, f)
 	}
-	return res
+	if len(out) == 0 && st.NumFields() > 0 {
+		pl.reject("encoding/json of %s, which has no field it writes, is not read", of)
+	}
+	return out
 }
 
-// reflectTagGet is reflect.StructTag.Get.
-func reflectTagGet(tag, key string) string {
+// reflectTagLookup is reflect.StructTag.Lookup.
+func reflectTagLookup(tag, key string) (string, bool) {
 	for tag != "" {
 		i := 0
 		for i < len(tag) && tag[i] == ' ' {
@@ -693,56 +646,10 @@ func reflectTagGet(tag, key string) string {
 			if err != nil {
 				break
 			}
-			return value
+			return value, true
 		}
 	}
-	return ""
-}
-
-// tagHas is encoding/json's tagOptions.Contains.
-func tagHas(opts, name string) bool {
-	for opts != "" {
-		var o string
-		o, opts, _ = strings.Cut(opts, ",")
-		if o == name {
-			return true
-		}
-	}
-	return false
-}
-
-// isValidJSONTag is encoding/json's isValidTag.
-func isValidJSONTag(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, c := range s {
-		switch {
-		case strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", c):
-		case !unicode.IsLetter(c) && !unicode.IsDigit(c):
-			return false
-		}
-	}
-	return true
-}
-
-// foldJSONName is encoding/json's foldName.
-func foldJSONName(s string) string {
-	var out []byte
-	for i := 0; i < len(s); {
-		if c := s[i]; c < utf8.RuneSelf {
-			if 'a' <= c && c <= 'z' {
-				c -= 'a' - 'A'
-			}
-			out = append(out, c)
-			i++
-			continue
-		}
-		r, n := utf8.DecodeRuneInString(s[i:])
-		out = utf8.AppendRune(out, FoldRune(r))
-		i += n
-	}
-	return string(out)
+	return "", false
 }
 
 // FoldRune is encoding/json's foldRune: the least of the runes

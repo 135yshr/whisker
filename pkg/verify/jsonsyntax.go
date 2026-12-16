@@ -172,6 +172,7 @@ func jsonSyntaxDefs() []string {
  (let ((e (j_ws (jv_rest v))))
  (ite ((_ is jnil) e) "" (j_ec e %[2]s))))))))`, q(jsonEOF), q("after top-level value"))
 	def("(define-fun j_check ((l JB)) String (j_checkd l 1))")
+	out = append(out, jsonReformatDefs()...)
 	return out
 }
 
@@ -203,4 +204,82 @@ func rangeTerm(v string, runs []uint32) string {
 	}
 	mid := len(runs) / 4 * 2
 	return fmt.Sprintf("(ite (< %s %d) %s %s)", v, runs[mid], rangeTerm(v, runs[:mid]), rangeTerm(v, runs[mid:]))
+}
+
+// What WriteValue does with what a MarshalJSON method gives: reformatValue,
+// reformatObject and reformatArray of jsontext, with the options of
+// encoding/json, which read a value as consumeValue does, leave out white
+// space, and escape <, > and & and U+2028 and U+2029 in strings
+// (ReformatString with PreserveRawStrings); the rest of a string, and a
+// number, is kept as it is. Each answers what it writes, the bytes after what
+// it read, and the message of the error, as the functions above do; the
+// messages differ only after an element of an array.
+func jsonReformatDefs() []string {
+	q := stringLit
+	var out []string
+	def := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
+	eof := fmt.Sprintf("(jw jnil jnil %s)", q(jsonEOF))
+	def("(define-fun j_werr ((v JV)) JW (jw jnil jnil (jv_err v)))")
+	def("(define-fun j_wec ((l JB) (where String)) JW (jw jnil jnil (j_ec l where)))")
+	// The bytes of l before its tail r, which l ends with.
+	def("(define-fun-rec j_upto ((l JB) (r JB)) JB (ite (or ((_ is jnil) l) (= l r)) jnil (jcons (jhd l) (j_upto (jtl l) r))))")
+	// A string as ReformatString writes it, from its opening quote to its
+	// closing one.
+	def(`(define-fun-rec j_hraw ((l JB)) JB
+ (ite ((_ is jnil) l) jnil
+ (let ((b (jhd l)))
+ (ite (or (= b 60) (= b 62) (= b 38)) (j_u00 b (j_hraw (jtl l)))
+ (ite (and (= b 226) (= (j_b1 l) 128) (or (= (j_b2 l) 168) (= (j_b2 l) 169)))
+  (jcons 92 (jcons 117 (jcons 50 (jcons 48 (jcons 50 (jcons (j_hexd (- (j_b2 l) 160)) (j_hraw (jtl (jtl (jtl l))))))))))
+ (jcons b (j_hraw (jtl l))))))))`)
+	// A value read and written as it is, or for a string escaped.
+	def("(define-fun j_wkeep ((l JB) (v JV)) JW (ite (= (jv_err v) \"\") (jw (j_upto l (jv_rest v)) (jv_rest v) \"\") (j_werr v)))")
+	def("(define-fun j_wstr ((l JB) (v JV)) JW (ite (= (jv_err v) \"\") (jw (j_hraw (j_upto l (jv_rest v))) (jv_rest v) \"\") (j_werr v)))")
+	rv := fmt.Sprintf(`(ite ((_ is jnil) l) %[1]s (let ((c (jhd l)))
+ (ite (= c 110) (j_wkeep l (j_lit l %[2]s "null"))
+ (ite (= c 116) (j_wkeep l (j_lit l %[3]s "true"))
+ (ite (= c 102) (j_wkeep l (j_lit l %[4]s "false"))
+ (ite (= c 34) (j_wstr l (j_cs (jtl l)))
+ (ite (or (= c 45) (j_isdigit c)) (j_wkeep l (j_cn l))
+ (ite (= c 123) (ite (= d %[5]d) (jw jnil jnil %[6]s) (j_wo (j_ws (jtl l)) (+ d 1)))
+ (ite (= c 91) (ite (= d %[5]d) (jw jnil jnil %[6]s) (j_wa (j_ws (jtl l)) (+ d 1)))
+ (j_wec l %[7]s))))))))))`, eof, jbConst("null"), jbConst("true"), jbConst("false"), jsonMaxDepth+1, q("exceeded max depth"), q("looking for beginning of value"))
+	wo := fmt.Sprintf(`(ite ((_ is jnil) l) %[1]s (ite (= (jhd l) 125) (jw (jcons 123 (jcons 125 jnil)) (jtl l) "") (let ((m (j_wom l d))) (jw (jcons 123 (jw_out m)) (jw_rest m) (jw_err m)))))`, eof)
+	wom := fmt.Sprintf(`(ite ((_ is jnil) l) %[1]s
+ (ite (not (= (jhd l) 34)) (j_wec l %[2]s)
+ (let ((s (j_wstr l (j_cs (jtl l)))))
+ (ite (not (= (jw_err s) "")) s
+ (let ((a (j_ws (jw_rest s))))
+ (ite ((_ is jnil) a) %[1]s
+ (ite (not (= (jhd a) 58)) (j_wec a %[3]s)
+ (let ((b (j_ws (jtl a))))
+ (ite ((_ is jnil) b) %[1]s
+ (let ((v (j_rv b d)))
+ (ite (not (= (jw_err v) "")) v
+ (let ((e (j_ws (jw_rest v))))
+ (ite ((_ is jnil) e) %[1]s
+ (ite (= (jhd e) 44) (let ((r (j_wom (j_ws (jtl e)) d))) (jw (j_app (jw_out s) (jcons 58 (j_app (jw_out v) (jcons 44 (jw_out r))))) (jw_rest r) (jw_err r)))
+ (ite (= (jhd e) 125) (jw (j_app (jw_out s) (jcons 58 (j_app (jw_out v) (jcons 125 jnil)))) (jtl e) "")
+ (j_wec e %[4]s))))))))))))))))`, eof, q("looking for beginning of object key string"), q("after object key"), q("after object key:value pair"))
+	wa := fmt.Sprintf(`(ite ((_ is jnil) l) %[1]s (ite (= (jhd l) 93) (jw (jcons 91 (jcons 93 jnil)) (jtl l) "") (let ((m (j_wae l d))) (jw (jcons 91 (jw_out m)) (jw_rest m) (jw_err m)))))`, eof)
+	wae := fmt.Sprintf(`(ite ((_ is jnil) l) %[1]s
+ (let ((v (j_rv l d)))
+ (ite (not (= (jw_err v) "")) v
+ (let ((e (j_ws (jw_rest v))))
+ (ite ((_ is jnil) e) %[1]s
+ (ite (= (jhd e) 44) (let ((r (j_wae (j_ws (jtl e)) d))) (jw (j_app (jw_out v) (jcons 44 (jw_out r))) (jw_rest r) (jw_err r)))
+ (ite (= (jhd e) 93) (jw (j_app (jw_out v) (jcons 93 jnil)) (jtl e) "")
+ (j_wec e %[2]s))))))))`, eof, q("after array value"))
+	def(`(define-funs-rec ((j_rv ((l JB) (d Int)) JW) (j_wo ((l JB) (d Int)) JW) (j_wom ((l JB) (d Int)) JW) (j_wa ((l JB) (d Int)) JW) (j_wae ((l JB) (d Int)) JW))
+ (%s
+ %s
+ %s
+ %s
+ %s))`, rv, wo, wom, wa, wae)
+	// WriteValue of l at the depth d.
+	def(`(define-fun j_wv ((l JB) (d Int)) JW (let ((v (j_rv (j_ws l) d)))
+ (ite (not (= (jw_err v) "")) v
+ (let ((e (j_ws (jw_rest v))))
+ (ite ((_ is jnil) e) v (j_wec e %s))))))`, q("after top-level value"))
+	return out
 }
