@@ -2,7 +2,7 @@ package verify
 
 import (
 	"fmt"
-		"strings"
+	"strings"
 	"sync"
 
 	"github.com/135yshr/whisker/pkg/goreader"
