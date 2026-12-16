@@ -360,7 +360,9 @@ A proof that reads Go's `strings`, `unicode` or `unicode/utf8`, matches with
   trimming spaces and mapping case can be done in either order, a string is
   trimmed when neither end is a space, and joining what `split` gave gives the
   string back; a string a pattern anchored at both ends matches is left as it
-  is by a case mapping that leaves each rune of the pattern's classes. Each is
+  is by a case mapping that leaves each rune of the pattern's classes, when no
+  class holds U+FFFD (an invalid byte matches U+FFFD, and a case mapping
+  writes it as the three bytes of U+FFFD). Each is
   checked of Go's functions, on many strings and on every rune where it rests
   on one.
 - **The version of Unicode.** A proof that classifies or maps runes holds of a

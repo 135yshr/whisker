@@ -396,6 +396,7 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 		err     error
 	}
 	inputs := candidateStrings(o.head, o.goal, v.regexpSamples)
+	var fallback *answer
 	for start := 0; start < len(inputs); start += candidateWorkers {
 		left := time.Until(deadlineOf(ctx))
 		if left <= 0 {
@@ -421,17 +422,30 @@ func (v *Verification) tryCandidates(z3 string, o Obligation, timeout time.Durat
 		}
 		wg.Wait()
 		// An input that breaks the obligation is the answer though the
-		// solver failed on another of the batch.
+		// solver failed on another of the batch: one whose model agrees with
+		// its strings, or else, once every input is tried, the first that
+		// broke it at all (which run then reports as it does any model that
+		// does not agree).
 		for _, a := range answers {
-			if a.verdict == "sat" {
+			if a.verdict == "sat" && a.agree {
 				return a.verdict, a.model, a.agree, nil
 			}
 		}
 		for _, a := range answers {
-			if a.err != nil {
-				return "", nil, false, a.err
+			if a.verdict == "sat" && fallback == nil {
+				fallback = &a
 			}
 		}
+		if fallback == nil {
+			for _, a := range answers {
+				if a.err != nil {
+					return "", nil, false, a.err
+				}
+			}
+		}
+	}
+	if fallback != nil {
+		return fallback.verdict, fallback.model, fallback.agree, nil
 	}
 	return "unknown", nil, false, nil
 }

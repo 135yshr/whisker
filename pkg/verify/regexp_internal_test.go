@@ -46,7 +46,10 @@ func regexpInputs(pattern string, rng *rand.Rand) []string {
 		panic(err)
 	}
 	for range 30 {
-		s := regexpSample(re, rng)
+		s, ok := regexpSample(re, rng)
+		if !ok {
+			continue
+		}
 		in = append(in, s, regexpBreak(s, rng))
 	}
 	for range 10 {
@@ -137,7 +140,7 @@ func compareRegexp(t *testing.T, z3, pattern string, inputs []string) {
 		t.Errorf("%s: %v", pattern, err)
 		return
 	}
-	terms = append(terms, got[0])
+	terms = append(terms, got[0], got[1])
 	head := stripMarked(tr.head(pattern, "compared with Go", nil, nil), lemmaMark, boundMark, instanceMark, opaqueMark)
 	head = strings.Replace(head, byteAtDecl, byteAtDef, 1)
 	script := head + "(check-sat)\n(get-value (" + strings.Join(terms, " ") + "))\n"
@@ -158,6 +161,13 @@ func compareRegexp(t *testing.T, z3, pattern string, inputs []string) {
 		if g, w := v.atom == "true", want.MatchString(s); g != w {
 			t.Errorf("%s on %q: Go matches %v, the model %v", pattern, s, w, g)
 		}
+	}
+	// Match of a pattern that compiles gives a nil error, as Go's does.
+	if _, goErr := regexp.Match(pattern, []byte(last)); goErr != nil {
+		t.Errorf("%s: Go's Match fails: %v", pattern, goErr)
+	}
+	if v := answers[1].list[len(terms)-1].list[1]; v.atom != "#x00000000" {
+		t.Errorf("%s: the error of Match is %v, not nil", pattern, v)
 	}
 }
 
@@ -271,5 +281,32 @@ func TestTheRegexpTablesAreTheModels(t *testing.T) {
 	}
 	if !utf8.ValidRune(unicode.MaxRune) {
 		t.Fatal("unicode.MaxRune is no rune")
+	}
+}
+
+// A repetition nested in repetitions would make a sample of gigabytes: it is
+// dropped, and the match is translated all the same.
+func TestASampleOfNestedRepetitionsIsDropped(t *testing.T) {
+	pattern := "^" + strings.Repeat("(?:a", 18) + strings.Repeat(")*", 18) + "$"
+	re, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rng := rand.New(rand.NewPCG(1, 2))
+	if s, ok := regexpSampleOf(re, rng, 1); ok || s != "" {
+		t.Errorf("a sample of %d bytes was made", len(s))
+	}
+	if s, ok := regexpSampleOf(re, rng, 0); !ok || s != "" {
+		t.Errorf("the shortest sample is %q, %v", s, ok)
+	}
+	tr := newTestTranslator()
+	e := &goreader.Std{Pkg: "regexp", Name: "MatchString", Pattern: pattern}
+	if _, err := tr.stdRegexp(e, []val{{term: "s", sort: stringSort}}, []sort{boolSort}); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range tr.regexpSamples {
+		if len(s) > regexpSampleBudget {
+			t.Errorf("a sample of %d bytes is tried", len(s))
+		}
 	}
 }

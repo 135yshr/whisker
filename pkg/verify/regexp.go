@@ -150,7 +150,7 @@ func (t *translator) regexpMatch(e *goreader.Std, x val) (string, error) {
 	seed := sha256.Sum256([]byte(e.Pattern))
 	rng := rand.New(rand.NewPCG(binary.LittleEndian.Uint64(seed[:8]), 120))
 	for i := range regexpSamplesTried {
-		if c := regexpSampleOf(re, rng, i-2); !slices.Contains(t.regexpSamples, c) {
+		if c, ok := regexpSampleOf(re, rng, i-2); ok && !slices.Contains(t.regexpSamples, c) {
 			t.regexpSamples = append(t.regexpSamples, c)
 		}
 	}
@@ -1001,15 +1001,24 @@ func regexpProgFun(name string, prog *syntax.Prog, l sort, pred func(runeSet, st
 // regexpSample is a string made from re, which it matches unless an
 // assertion of re does not hold of it: each repetition taken up to three
 // times, each rune of a class one of its first thousand.
-func regexpSample(re *syntax.Regexp, rng *rand.Rand) string {
+func regexpSample(re *syntax.Regexp, rng *rand.Rand) (string, bool) {
 	return regexpSampleOf(re, rng, -1)
 }
 
+// regexpSampleBudget bounds the bytes a sample is made of, and the steps
+// taken to make it: a repetition inside a repetition multiplies the length,
+// so a few nested stars would make one of gigabytes. A sample past it is
+// dropped; it is only an input tried, and the match is translated all the
+// same.
+const regexpSampleBudget = 1 << 12
+
 // regexpSampleOf is regexpSample with each repetition taken as few times as
 // it may be, with reps 0, or as many, up to three more, with reps 1, where a
-// bound is most often got wrong; at random with -1.
-func regexpSampleOf(re *syntax.Regexp, rng *rand.Rand, reps int) string {
+// bound is most often got wrong; at random with -1. It is false when the
+// sample would pass regexpSampleBudget.
+func regexpSampleOf(re *syntax.Regexp, rng *rand.Rand, reps int) (string, bool) {
 	var b strings.Builder
+	steps := 0
 	var gen func(re *syntax.Regexp)
 	pick := func(set runeSet) {
 		if len(set) == 0 {
@@ -1020,6 +1029,10 @@ func regexpSampleOf(re *syntax.Regexp, rng *rand.Rand, reps int) string {
 		b.WriteRune(lo + rune(rng.IntN(int(min(hi-lo, 1000))+1)))
 	}
 	gen = func(re *syntax.Regexp) {
+		steps++
+		if steps > regexpSampleBudget || b.Len() > regexpSampleBudget {
+			return
+		}
 		switch re.Op {
 		case syntax.OpLiteral:
 			for _, r := range re.Rune {
@@ -1061,5 +1074,8 @@ func regexpSampleOf(re *syntax.Regexp, rng *rand.Rand, reps int) string {
 		}
 	}
 	gen(re)
-	return b.String()
+	if steps > regexpSampleBudget || b.Len() > regexpSampleBudget {
+		return "", false
+	}
+	return b.String(), true
 }
