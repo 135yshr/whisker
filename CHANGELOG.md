@@ -1,3 +1,8 @@
+# [v0.104.0](https://github.com/135yshr/whisker/compare/v0.103.0...v0.104.0) (2026-12-17)
+
+## ✨ New Features
+- [`3f1e123`](https://github.com/135yshr/whisker/commit/3f1e123)  feat: read the calendar of Go&#x27;s time in verify (#170) (Issues: [`#170`](https://github.com/135yshr/whisker/issues/170) [`#122`](https://github.com/135yshr/whisker/issues/122))
+
 # [v0.103.0](https://github.com/135yshr/whisker/compare/v0.102.0...v0.103.0) (2026-12-17)
 
 ## ✨ New Features
