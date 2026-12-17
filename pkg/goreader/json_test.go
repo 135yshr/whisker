@@ -3,6 +3,8 @@ package goreader_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/pkg/goreader"
 )
 
 // What encoding/json does beyond Marshal, MarshalIndent, Unmarshal and Valid
@@ -18,6 +20,11 @@ func TestWhatJSONDoesBeyondItsModelIsRefused(t *testing.T) {
 		{"RawMessage", "type S struct {\n\tR json.RawMessage `json:\"r\"`\n}\n\nfunc F(n int) bool {\n\t_, err := json.Marshal(S{})\n\treturn err == nil\n}", "not read"},
 		{"a float", "type S struct {\n\tX float64 `json:\"x\"`\n}\n\nfunc F(n int) bool {\n\t_, err := json.Marshal(S{})\n\treturn err == nil\n}", "encoding/json of floating point is not read"},
 		{"a map", "type S struct {\n\tM map[string]int `json:\"m\"`\n}\n\nfunc F(n int) bool {\n\t_, err := json.Marshal(S{})\n\treturn err == nil\n}", "encoding/json of a map is not read"},
+		{"a method of an int", "type Code int\n\nfunc (c Code) MarshalText() ([]byte, error) { return []byte(\"ok\"), nil }\n\nfunc F(n int) bool {\n\t_, err := json.Marshal(Code(n))\n\treturn err == nil\n}", "lib.Code.MarshalText is a method of a type that is not a struct, which is not read"},
+		{"packed arguments", "type S struct{ A int }\n\nfunc args() ([]byte, *S) { return nil, &S{} }\n\nfunc F(n int) bool {\n\terr := json.Unmarshal(args())\n\treturn err == nil\n}", "json.Unmarshal is read only with its two arguments written out"},
+		{"two errors compared", "func F(s string) bool {\n\tvar x, y int\n\te1 := json.Unmarshal([]byte(s), &x)\n\te2 := json.Unmarshal([]byte(s), &y)\n\treturn e1 == e2\n}", "comparing two errors is read only where one is nil or a sentinel error of the module"},
+		{"an error switched on", "func F(s string) bool {\n\tvar x, y int\n\te1 := json.Unmarshal([]byte(s), &x)\n\te2 := json.Unmarshal([]byte(s), &y)\n\tswitch e1 {\n\tcase e2:\n\t\treturn true\n\t}\n\treturn false\n}", "comparing two errors is read only where one is nil or a sentinel error of the module"},
+		{"into a slice written out", "func F(s string) bool {\n\tx := []int{}\n\terr := json.Unmarshal([]byte(s), &x)\n\treturn err == nil\n}", "is read only when x is declared with no value"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			files := map[string]string{"lib/lib.go": "package lib\n\nimport (\n\t\"encoding/json\"\n\t\"time\"\n)\n\nvar _ time.Duration\n\n" + c.src}
@@ -29,5 +36,36 @@ func TestWhatJSONDoesBeyondItsModelIsRefused(t *testing.T) {
 				t.Errorf("got %q, want it to say %q", rej.Error(), c.reason)
 			}
 		})
+	}
+}
+
+// A fresh variable of a struct is decoded into however it is declared, and
+// two types of one name in two packages are two plans.
+func TestJSONIsReadOfAFreshStructAndOfTypesByTheirPackage(t *testing.T) {
+	files := map[string]string{
+		"a/model/model.go": "package model\n\ntype N int8\n",
+		"b/model/model.go": "package model\n\ntype N uint8\n",
+		"lib/lib.go": "package lib\n\nimport (\n\t\"encoding/json\"\n\n\ta \"" + module + "/a/model\"\n\tb \"" + module + "/b/model\"\n)\n\n" +
+			"type S struct{ A int }\n\nfunc F(s string) int {\n\tvar x = S{}\n\tif err := json.Unmarshal([]byte(s), &x); err != nil {\n\t\treturn 0\n\t}\n\treturn x.A\n}\n\n" +
+			"func G() string {\n\tx, _ := json.Marshal(a.N(-1))\n\ty, _ := json.Marshal(b.N(255))\n\treturn string(x) + string(y)\n}\n",
+	}
+	r := newReader(t, files)
+	if _, rej := r.Read(libPath, "F"); rej != nil {
+		t.Errorf("F: %v", rej)
+	}
+	g, rej := r.Read(libPath, "G")
+	if rej != nil {
+		t.Fatalf("G: %v", rej)
+	}
+	keys := map[string]bool{}
+	for _, st := range g.Body {
+		if as, ok := st.(*goreader.Assign); ok {
+			if c, ok := as.Values[0].(*goreader.Call); ok && c.Func.Pkg == "encoding/json" {
+				keys[c.Func.Name] = true
+			}
+		}
+	}
+	if len(keys) != 2 {
+		t.Errorf("G calls %v, want two encoders", keys)
 	}
 }

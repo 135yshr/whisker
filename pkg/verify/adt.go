@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/gopkg"
@@ -406,7 +407,7 @@ func (t *translator) member(e *ast.MemberExpr, env scope) (val, error) {
 		// gopkg.Match among its exported fields.
 		var names []string
 		for _, g := range obj.sort.data.variants[0].fields {
-			if !g.hidden && g.name != "" && unicode.IsUpper(rune(g.name[0])) {
+			if !g.hidden && exported(g.name) {
 				names = append(names, g.name)
 			}
 		}
@@ -612,4 +613,11 @@ func defaultData(p Param) sexp {
 		list = append(list, valueOf(nil, f))
 	}
 	return sexp{list: list}
+}
+
+// exported answers whether the Go name is exported: its first letter, not
+// its first byte, is upper case.
+func exported(name string) bool {
+	r, _ := utf8.DecodeRuneInString(name)
+	return unicode.IsUpper(r)
 }

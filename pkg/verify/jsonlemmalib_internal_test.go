@@ -115,11 +115,20 @@ func asserted(ls []jsonLemma) string {
 	return b.String()
 }
 
-// tailInduction proves the lemma P of every list l from P of each of its
-// first four tails, which is what a step of escaping takes at most, and of
-// the empty list.
-func tailInduction(name string, unfold []string, uses []jsonLemma, consts, p, pl string) []lemmaProof {
-	head := lemmaHead(unfold, false) + asserted(uses) + consts + fmt.Sprintf("(define-fun P ((m JB)) Bool %s)\n", p)
+// tailInduction proves the lemma l, of every list l, from l of each of the
+// first four tails of l, which is what a step of escaping takes at most, and
+// of the empty list. Each function of unfold is unfolded once where it is
+// applied to l; the lemma's other variables are constants.
+func tailInduction(l jsonLemma, unfold []string, uses []jsonLemma) []lemmaProof {
+	p := lemmaParts(l)
+	decls, _, _ := strings.Cut(p.goal(), "(assert (not")
+	consts := strings.Replace(decls, "(declare-const l JB)\n", "", 1)
+	head := lemmaHead(unfold, false) + asserted(uses) + consts + fmt.Sprintf("(define-fun P ((m JB)) Bool %s)\n", substVars(p.body, map[string]string{"l": "m"}))
+	pl := p.body
+	for _, f := range unfold {
+		pl = strings.ReplaceAll(pl, "("+f+" l ", "("+f+"__1 l ")
+		pl = strings.ReplaceAll(pl, "("+f+" l)", "("+f+"__1 l)")
+	}
 	var step strings.Builder
 	step.WriteString("(declare-const l JB)\n(assert ((_ is jcons) l))\n")
 	tail := "l"
@@ -129,8 +138,8 @@ func tailInduction(name string, unfold []string, uses []jsonLemma, consts, p, pl
 	}
 	fmt.Fprintf(&step, "(assert (not %s))\n(check-sat)\n", pl)
 	return []lemmaProof{
-		{name + ", of the empty list", name, head + fmt.Sprintf("(assert (not %s))\n(check-sat)\n", substVars(pl, map[string]string{"l": "jnil"}))},
-		{name, name, head + step.String()},
+		{l.name + ", of the empty list", l.name, head + fmt.Sprintf("(assert (not %s))\n(check-sat)\n", substVars(pl, map[string]string{"l": "jnil"}))},
+		{l.name, l.name, head + step.String()},
 	}
 }
 
@@ -202,20 +211,17 @@ func jsonLemmaProofs() []lemmaProof {
 			"(assert (not (and (j_bytes (j_of__1 s)) (= (j_str (j_of__1 s)) s))))\n(check-sat)\n"},
 		lemmaProof{lemOf.name + ", of the empty string", lemOf.name, ofHead + "(declare-const s String)\n(assert (= (str.len s) 0))\n" +
 			"(assert (not (and (j_bytes (j_of__1 s)) (= (j_str (j_of__1 s)) s))))\n(check-sat)\n"},
-		lemmaProof{lemStr.name, lemStr.name, ofHead + "(declare-const l JB)\n(assert (=> ((_ is jcons) l) (=> (j_bytes (jtl l)) (= (j_of (j_str (jtl l))) (jtl l)))))\n" +
-			"(assert (j_bytes l))\n(assert (not (= (j_of__1 (j_str l)) l)))\n(check-sat)\n"})
+		// Of a cons l, its head c and tail r, with t the string of r named:
+		// the solver finds the proof quickly only so.
+		lemmaProof{lemStr.name, lemStr.name, ofHead + "(declare-const c Int)\n(declare-const r JB)\n(declare-const t String)\n(define-fun l () JB (jcons c r))\n" +
+			"(assert (= t (j_str r)))\n(assert (=> (j_bytes r) (= (j_of t) r)))\n" +
+			"(assert (j_bytes l))\n(assert (not (= (j_of__1 (j_str l)) l)))\n(check-sat)\n"},
+		lemmaProof{lemStr.name + ", of the empty list", lemStr.name, ofHead + "(assert (not (= (j_of__1 (j_str jnil)) jnil)))\n(check-sat)\n"})
 
 	// Escaping, by induction on the bytes.
-	k := "(declare-const k JB)\n(declare-const h Bool)\n"
-	out = append(out, tailInduction(lemEscBytes.name, []string{"j_esc"}, []jsonLemma{lemBytesCons}, k,
-		"(=> (and (j_bytes m) (j_bytes k)) (j_bytes (j_esc m h k)))",
-		"(=> (and (j_bytes l) (j_bytes k)) (j_bytes (j_esc__1 l h k)))")...)
-	out = append(out, tailInduction(lemEscScan.name, []string{"j_esc"}, append([]jsonLemma{lemBytesCons}, lemScanSteps...), k,
-		`(=> (j_bytes m) (= (j_cs (j_esc m true (jcons 34 k))) (jv k "")))`,
-		`(=> (j_bytes l) (= (j_cs (j_esc__1 l true (jcons 34 k))) (jv k "")))`)...)
-	out = append(out, tailInduction(lemEscRead.name, []string{"j_esc", "j_utf8"}, append([]jsonLemma{lemBytesCons}, lemReadSteps...), k,
-		"(=> (and (j_bytes m) (j_utf8 m)) (= (j_uq (j_esc m true (jcons 34 k))) (jp true m k)))",
-		"(=> (and (j_bytes l) (j_utf8__1 l)) (= (j_uq (j_esc__1 l true (jcons 34 k))) (jp true l k)))")...)
+	out = append(out, tailInduction(lemEscBytes, []string{"j_esc"}, []jsonLemma{lemBytesCons})...)
+	out = append(out, tailInduction(lemEscScan, []string{"j_esc"}, append([]jsonLemma{lemBytesCons}, lemScanSteps...))...)
+	out = append(out, tailInduction(lemEscRead, []string{"j_esc", "j_utf8"}, append([]jsonLemma{lemBytesCons}, lemReadSteps...))...)
 
 	// A number's digits, by induction on it.
 	p10 := "(assert (=> (< n 10) (= (j_p10 n) 10)))\n(assert (=> (>= n 10) (= (j_p10 n) (* 10 (j_p10 (div n 10))))))\n" +

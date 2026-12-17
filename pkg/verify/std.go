@@ -58,6 +58,7 @@ func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]
 	case "regexp":
 		terms, err = t.stdRegexp(e, args, res)
 	case "encoding/json":
+		t.unmarshalNil = ""
 		terms, err = t.stdJSON(e, args, res)
 	default:
 		err = unsup("%s: %s.%s is not modeled", e.At, e.Pkg, e.Name)
@@ -71,6 +72,9 @@ func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]
 	out := make([]val, len(terms))
 	for i, term := range terms {
 		out[i] = val{term: term, sort: res[i]}
+	}
+	if t.unmarshalNil != "" {
+		out[0].isNil, t.unmarshalNil = t.unmarshalNil, ""
 	}
 	return out, nil
 }

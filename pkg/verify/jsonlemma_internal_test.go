@@ -47,3 +47,16 @@ func TestAJSONLemmaNotProvedIsLeftOut(t *testing.T) {
 		t.Errorf("a lemma's line does not end with the mark of a lemma: %s", line("a.head"))
 	}
 }
+
+// An entry of a library that holds more than one command is not split, so a
+// side script keeps it whole and every function it defines.
+func TestAnEntryOfSeveralCommandsIsKeptWhole(t *testing.T) {
+	two := "(define-fun-rec s_a ((x Int)) Int (s_a x))\n(define-fun s_b ((x Int)) Int (s_a x))"
+	if got := splitDefs(two); got != nil {
+		t.Errorf("split into %v", got)
+	}
+	group := "(define-funs-rec ((f ((x Int)) Int) (g ((x Int)) Int)) ((g x) (f x)))"
+	if got := splitDefs(group); len(got) != 2 {
+		t.Errorf("a define-funs-rec split into %v", got)
+	}
+}

@@ -2,6 +2,7 @@ package verify
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -312,6 +314,30 @@ func TestTheJSONIndentIsGos(t *testing.T) {
 				t.Errorf("%q with %q: Go %q, the model %q", v, in, b, got[i])
 			}
 			i++
+		}
+	}
+}
+
+// The scanner's message on a text that ends in an escape is Go's whatever
+// the solver makes of the tail of the empty list, which the datatype leaves
+// open: the model looks at no byte past the end.
+func TestTheJSONScannerReadsNoBytePastTheEnd(t *testing.T) {
+	z3, err := exec.LookPath("z3")
+	if err != nil {
+		t.Skip("z3 is not installed")
+	}
+	var head strings.Builder
+	for _, d := range jsonDatatypes {
+		head.WriteString(d + "\n")
+	}
+	for _, d := range jsonLibrary() {
+		head.WriteString(d + "\n")
+	}
+	for _, s := range []string{`"\`, `"\u`, `"\u1`, `"\u12`, `"\u123`, `"\u1234`, `["\u`} {
+		script := head.String() + fmt.Sprintf("(assert (not (= (j_check %s) %s)))\n(check-sat)\n", jbLit(s), stringLit(checkValidMessage([]byte(s))))
+		verdict, rest, err := askOnce(context.Background(), z3, script, 60*time.Second)
+		if err != nil || verdict != "unsat" {
+			t.Errorf("%q: z3 answered %s %v %.300s", s, verdict, err, rest)
 		}
 	}
 }

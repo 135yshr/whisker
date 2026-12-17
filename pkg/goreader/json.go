@@ -71,6 +71,9 @@ type JSONType struct {
 	// its Name method: the name of a defined or a basic type, "" for any
 	// other.
 	Reflect, Name string
+	// Key is the type's identity: the type written with the path of each
+	// package, as two packages of one name hold two types of one Reflect.
+	Key string
 	// Fields are the fields of a struct that encoding/json encodes, in the
 	// order it encodes them.
 	Fields []JSONField
@@ -168,7 +171,7 @@ func (t *fn) jsonCall(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 			param(t.expr(e.Args[2]))
 		}
 		std.T = []Type{t.bytesType(e.Pos()), t.convert(e.Pos(), types.Universe.Lookup("error").Type())}
-		g.Name = name + "." + plan.Reflect
+		g.Name = name + "." + jsonSymbol(plan.Key)
 		t.jsonCalls(g, plan)
 	}
 	for _, ty := range std.T {
@@ -225,6 +228,21 @@ func (t *fn) jsonCalls(g *Func, plan *JSONType) {
 	walk(plan)
 }
 
+// jsonSymbol is key written with letters, digits and dots only, as it is part
+// of the symbols the model makes: every other character is _ and its code, so
+// two keys are two symbols.
+func jsonSymbol(key string) string {
+	var b strings.Builder
+	for _, r := range key {
+		if r == '.' || r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
+			b.WriteRune(r)
+		} else {
+			fmt.Fprintf(&b, "_%x_", r)
+		}
+	}
+	return b.String()
+}
+
 // unmarshalCall answers e when it is a call of json.Unmarshal.
 func (t *fn) unmarshalCall(e ast.Expr) (*ast.CallExpr, bool) {
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
@@ -248,6 +266,9 @@ func (t *fn) unmarshal(call *ast.CallExpr, errTarget string, at Pos) Stmt {
 	if call.Ellipsis.IsValid() {
 		t.reject(call.Pos(), "a call with ... is not read")
 	}
+	if len(call.Args) != 2 {
+		t.reject(call.Pos(), "json.Unmarshal is read only with its two arguments written out")
+	}
 	data := t.bytesArg(call.Args[0], "json.Unmarshal")
 	var obj *types.Var
 	if u, ok := ast.Unparen(call.Args[1]).(*ast.UnaryExpr); ok && u.Op == token.AND {
@@ -270,15 +291,7 @@ func (t *fn) unmarshal(call *ast.CallExpr, errTarget string, at Pos) Stmt {
 	x := &Var{Name: t.name(obj), T: plan.T, At: at}
 	errT := t.convert(call.Pos(), types.Universe.Lookup("error").Type())
 	std := &Std{Pkg: "encoding/json", Name: "Unmarshal", JSON: plan, T: []Type{plan.T, errT}, At: at}
-	// Its name is part of the symbols the model makes of it: only letters,
-	// digits and dots.
-	name := strings.Map(func(r rune) rune {
-		if r == '.' || unicode.IsLetter(r) || unicode.IsDigit(r) {
-			return r
-		}
-		return '_'
-	}, plan.Reflect)
-	g := &Func{Pkg: "encoding/json", Name: "Unmarshal." + name, Qualified: "json.Unmarshal", At: at}
+	g := &Func{Pkg: "encoding/json", Name: "Unmarshal." + jsonSymbol(plan.Key), Qualified: "json.Unmarshal", At: at}
 	for i, a := range []Expr{data, x} {
 		p := Param{Name: fmt.Sprintf("a%d", i), Type: a.Type()}
 		g.Params = append(g.Params, p)
@@ -292,6 +305,17 @@ func (t *fn) unmarshal(call *ast.CallExpr, errTarget string, at Pos) Stmt {
 	return &Assign{Targets: []string{x.Name, errTarget}, Values: []Expr{c}, At: at}
 }
 
+// emptyStruct answers whether e is T{} of a struct type T: its zero value. A
+// slice or a map written out empty is not nil, so it is not its zero value.
+func (t *fn) emptyStruct(e ast.Expr) bool {
+	lit, ok := ast.Unparen(e).(*ast.CompositeLit)
+	if !ok || len(lit.Elts) != 0 {
+		return false
+	}
+	_, isStruct := t.p.info.TypeOf(lit).Underlying().(*types.Struct)
+	return isStruct
+}
+
 // zeroAt rejects the call of json.Unmarshal into &v unless v holds its zero
 // value there: v is declared with no value, or as T{}, nothing names it
 // between its declaration and the call, and every loop the call is in holds
@@ -301,8 +325,8 @@ func (t *fn) zeroAt(v *types.Var, call *ast.CallExpr) {
 	ast.Inspect(t.decl.Body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.ValueSpec:
-			for _, id := range n.Names {
-				if t.p.info.Defs[id] == v && len(n.Values) == 0 {
+			for i, id := range n.Names {
+				if t.p.info.Defs[id] == v && (len(n.Values) == 0 || len(n.Values) == len(n.Names) && t.emptyStruct(n.Values[i])) {
 					declEnd = n.End()
 				}
 			}
@@ -312,7 +336,7 @@ func (t *fn) zeroAt(v *types.Var, call *ast.CallExpr) {
 			}
 			for i, l := range n.Lhs {
 				if id, ok := l.(*ast.Ident); ok && t.p.info.Defs[id] == v {
-					if lit, ok := ast.Unparen(n.Rhs[i]).(*ast.CompositeLit); ok && len(lit.Elts) == 0 {
+					if t.emptyStruct(n.Rhs[i]) {
 						declEnd = n.End()
 					}
 				}
@@ -381,7 +405,7 @@ func (pl *jsonPlanner) reject(format string, args ...any) {
 
 func (pl *jsonPlanner) plan(ty types.Type) *JSONType {
 	ty = types.Unalias(ty)
-	spell := reflectString(ty)
+	spell, key := reflectString(ty), types.TypeString(ty, nil)
 	if n, ok := ty.(*types.Named); ok {
 		if n.Obj().Pkg() == nil {
 			pl.reject("encoding/json of %s is not read", spell)
@@ -392,13 +416,13 @@ func (pl *jsonPlanner) plan(ty types.Type) *JSONType {
 		if n.TypeArgs().Len() > 0 {
 			pl.reject("generics are not read")
 		}
-		if pl.open[spell] {
+		if pl.open[key] {
 			pl.reject("encoding/json of %s, which holds itself, is not read", spell)
 		}
-		pl.open[spell] = true
-		defer delete(pl.open, spell)
+		pl.open[key] = true
+		defer delete(pl.open, key)
 	}
-	out := &JSONType{Reflect: spell}
+	out := &JSONType{Reflect: spell, Key: key}
 	switch n := ty.(type) {
 	case *types.Named:
 		out.Name = n.Obj().Name()
@@ -491,6 +515,9 @@ func (pl *jsonPlanner) methods(ty types.Type, out *JSONType) {
 		}
 		if vals.Lookup(nil, m) == nil {
 			pl.reject("%s.%s has a pointer receiver, which is not read: encoding/json calls it only where the value can be addressed", out.Reflect, m)
+		}
+		if _, isStruct := fo.Signature().Recv().Type().Underlying().(*types.Struct); !isStruct {
+			pl.reject("%s.%s is a method of a type that is not a struct, which is not read", out.Reflect, m)
 		}
 		f := pl.t.readMethod(pl.pos, fo, out.Reflect)
 		if m == "MarshalJSON" {

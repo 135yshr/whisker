@@ -90,6 +90,9 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 
 func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 	rep := Report{Func: v.Func, Status: Proved}
+	if len(v.Obligations) == 0 {
+		return rep, nil
+	}
 	failed, err := v.jsonFailed(z3, timeout)
 	if err != nil {
 		return Report{}, err

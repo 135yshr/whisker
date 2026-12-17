@@ -55,10 +55,12 @@ func smtTops(text string) []string {
 
 var defHead = regexp.MustCompile(`^\((define-fun-rec|define-fun|define-funs-rec) `)
 
-// splitDefs is each function the definition d defines.
+// splitDefs is each function the definition d defines; nothing when d is
+// not one definition, as an entry of a library that holds several commands,
+// which is then kept whole.
 func splitDefs(d string) []smtDef {
 	m := defHead.FindStringSubmatch(d)
-	if m == nil {
+	if m == nil || len(smtTops(d)) != 1 {
 		return nil
 	}
 	if m[1] != "define-funs-rec" {

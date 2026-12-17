@@ -83,7 +83,7 @@ func jsonSyntaxDefs() []string {
 	// Whether fewer than n bytes are left.
 	def("(define-fun-rec j_short ((l JB) (n Int)) Bool (ite (<= n 0) false (ite ((_ is jnil) l) true (j_short (jtl l) (- n 1)))))")
 	// hasEscapedUTF16Prefix(l, false), l starting with \u.
-	def(`(define-fun j_u16p ((l JB)) Bool (let ((c (j_b2 l)) (d (j_b3 l)) (e (j_b1 (jtl (jtl (jtl l))))))
+	def(`(define-fun j_u16p ((l JB)) Bool (let ((c (j_b2 l)) (d (j_b3 l)) (e (j_b3 (jtl l))))
  (and (or (= c (- 1)) (j_ishex c)) (or (= d (- 1)) (j_ishex d)) (or (= e (- 1)) (j_ishex e)))))`)
 	def("(define-fun j_hex4 ((l JB)) Bool (and (j_ishex (jhd l)) (j_ishex (j_b1 l)) (j_ishex (j_b2 l)) (j_ishex (j_b3 l))))")
 	// ConsumeString, after the opening quote.

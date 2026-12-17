@@ -76,10 +76,14 @@ func (t *translator) useJSON() *jsonState {
 
 // jsonKey is how a plan is known: its type, and the tag option string.
 func jsonKey(jt *goreader.JSONType, quoted bool) string {
-	if quoted {
-		return jt.Reflect + ",string"
+	key := jt.Key
+	if key == "" {
+		key = jt.Reflect
 	}
-	return jt.Reflect
+	if quoted {
+		return key + ",string"
+	}
+	return key
 }
 
 // intOf is the integer a bit-vector of the sort s stands for.

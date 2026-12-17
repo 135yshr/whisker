@@ -2944,16 +2944,16 @@ The types read are `bool`, the integer types, `string`, the structs of your
 module, slices of these, and the types of your module whose underlying type is
 one of them. Of a struct, the exported fields are read in the order they are
 declared, with their tags: a name, which must need no escaping, `-`, and the
-options `omitempty` and `string` (of a `bool` or an integer). A type of your
-module with a `MarshalJSON` or `MarshalText` method of a value receiver is
+options `omitempty` and `string` (of a `bool` or an integer). A struct type of
+your module with a `MarshalJSON` or `MarshalText` method of a value receiver is
 written by the method, read as any function is, when it has no loop and does
 not call itself; the bytes it gives are checked and written as Go does. The
 rest is refused with its reason: `any` and the other interfaces, a pointer
 (which may be nil), a map, an array, floating point, a `[]byte` (which is
 written in base64), a slice of slices, a type of another package
 (`time.Time`, `json.Number`, `json.RawMessage`, ...) and so its `MarshalJSON`,
-a method of a pointer receiver or of an embedded field, `UnmarshalJSON` and
-`UnmarshalText`, an embedded field, two fields of one name, the option
+such a method of a type that is not a struct, of a pointer receiver or of an
+embedded field, `UnmarshalJSON` and `UnmarshalText`, an embedded field, two fields of one name, the option
 `string` of a string, any other option, and `Encoder`, `Decoder`, `Compact`,
 `Indent`, `HTMLEscape` and the methods of the package's types.
 
@@ -2981,7 +2981,9 @@ was, its strings valid UTF-8, with what JSON does not write (a field tagged
 out) zero. Each is proved from the lemmas of the types it is made of, and of a
 slice's elements by induction on the list; a lemma not proved is left out.
 They rest on lemmas of the model, of escaping, unquoting and the digits of a
-number, each proved by induction in verify's tests. Types have lemmas when
+number, each proved by induction in verify's tests, but one, which is
+assumed: that `utf8.ValidString` of a string is the model's validity of its
+bytes, which a test checks on sample strings, valid and not. Types have lemmas when
 their names are plain ASCII, their slices of `bool` or integers, and they have
 no method and no option `string`; others are proved, if at all, from the model
 alone.

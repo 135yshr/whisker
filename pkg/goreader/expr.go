@@ -212,6 +212,12 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 	default:
 		x, y = t.expr(e.X), t.operand(e.Op, e.Y)
 	}
+	if x.Type().Kind == Error && (op == "==" || op == "!=") && !isNil(t.p.info, e.X) && !isNil(t.p.info, e.Y) && !isSentinel(x) && !isSentinel(y) {
+		// An error a function of the standard library makes is the same
+		// only as itself, which the model, holding its message, does not
+		// tell.
+		t.reject(e.OpPos, "comparing two errors is read only where one is nil or a sentinel error of the module")
+	}
 	switch x.Type().Kind {
 	case SliceKind:
 		// nil is read as the empty slice, which a slice written out empty
@@ -221,6 +227,12 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 		t.reject(e.OpPos, "comparing structs, or pointers to them, is not read")
 	}
 	return &Binary{Op: op, X: x, Y: y, T: t.typeOf(e), At: t.pos(e.OpPos)}
+}
+
+// isSentinel answers whether x is one of the module's sentinel errors.
+func isSentinel(x Expr) bool {
+	l, ok := x.(*Lit)
+	return ok && l.Sentinel != nil
 }
 
 // composite reads a struct written out, as ty: each field has what is written

@@ -638,6 +638,9 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 		for _, e := range cc.List {
 			v := t.expr(e)
 			one := v
+			if tag != nil && tag.Type().Kind == Error && !isNil(t.p.info, e) && !isSentinel(v) {
+				t.reject(e.Pos(), "comparing two errors is read only where one is nil or a sentinel error of the module")
+			}
 			if tag != nil {
 				one = &Binary{Op: "==", X: tag, Y: v, T: Type{Kind: Bool, Go: "bool"}, At: t.pos(e.Pos())}
 			}

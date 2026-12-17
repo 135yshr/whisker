@@ -240,7 +240,12 @@ func (t *translator) jsonLemmas() *jsonLemmaSet {
 	st.lemmas = set
 	defs := map[string]smtDef{}
 	for _, d := range t.funs {
-		for _, f := range splitDefs(d) {
+		// An entry may hold several commands: each definition of each.
+		var fs []smtDef
+		for _, c := range smtTops(d) {
+			fs = append(fs, splitDefs(c)...)
+		}
+		for _, f := range fs {
 			defs[f.name] = f
 			if f.rec && strings.HasPrefix(f.name, "j_") && !jsonKeepRec[f.name] {
 				set.opaque[f.name] = true

@@ -184,6 +184,18 @@ func DecItems(i uint8) ([]Item, error) {
 	return xs, err
 }
 
+// DecBack writes again the slice it reads: Go keeps whether it is nil.
+func DecBack(i uint8) string {
+	in := []string{"[]", "null", "[1,2]", "[", "x", "{}"}
+	var xs []int
+	err := json.Unmarshal([]byte(in[int(i)%len(in)]), &xs)
+	b, _ := json.Marshal(xs)
+	if err != nil {
+		return "error " + string(b)
+	}
+	return string(b)
+}
+
 func DecInt(i uint8) (int8, error) {
 	in := []string{"5", "-129", "\"5\"", "null", "[1]", "127", "-128", "1.0", " 3 "}
 	var n int8
@@ -224,7 +236,7 @@ func EncTags(xs []string) (string, error) {
 // Unmarshal agrees with Go 1.27's encoding/json: values written, partly on
 // an error, and messages.
 func TestTheJSONDecoderAgreesWithGo(t *testing.T) {
-	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonDecLib()}, "lib.Dec", "lib.DecP", "lib.DecItems", "lib.DecInt", "lib.EncTags", "lib.RT", "lib.DecCut", "lib.DecIns")
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonDecLib()}, "lib.Dec", "lib.DecP", "lib.DecItems", "lib.DecBack", "lib.DecInt", "lib.EncTags", "lib.RT", "lib.DecCut", "lib.DecIns")
 	for _, f := range funcs {
 		if f.Pkg == "encoding/json" || f.Name == "pick" {
 			continue

@@ -373,7 +373,9 @@ strings, rests on more than the Go you wrote:
   built with `GOEXPERIMENT=nojsonv2`, Go's error messages differ. The model
   is compared with Go on JSON texts valid and broken and on each type of the
   tests, and the lemmas a round trip rests on are proved, each type's before
-  the obligations and the model's by induction in verify's tests.
+  the obligations and the model's by induction in verify's tests, but one:
+  that `utf8.ValidString` of a string is the model's validity of its bytes is
+  assumed, and checked by a test on sample strings.
 - **The version of Unicode.** A proof that classifies or maps runes holds of a
   Go whose `unicode.Version` is the one the models were made from; with another
   Go toolchain, the proof is `unknown` and says both versions.

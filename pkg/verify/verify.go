@@ -745,6 +745,9 @@ type translator struct {
 	// json keeps what the model of encoding/json has put in the script (see
 	// jsonenc.go).
 	json *jsonState
+	// unmarshalNil is whether the slice the last json.Unmarshal read
+	// into is nil, "" when it reads into no slice; goStd hands it on.
+	unmarshalNil string
 
 	// proving is the Go function that calls itself whose lemma fn is, being
 	// proved by induction (see gorec.go); provingOpen is set once its body is

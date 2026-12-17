@@ -304,6 +304,9 @@ func (t *translator) stdUnmarshal(e *goreader.Std, args []val, res []sort) ([]st
 	r := fmt.Sprintf("(%s (j_ws (j_of %s)) %s jnil %s \"\")", dec, args[0].term, cur, stringLit(jt.Name))
 	out := fmt.Sprintf("(jr_v %s)", r)
 	if jt.Kind == goreader.JSONSlice {
+		// Go sets the slice to nil on null, and to one not nil on [...];
+		// on a syntax error it is left as it was.
+		t.unmarshalNil = fmt.Sprintf(`(ite (= %s "") (jl_nil %s) %s)`, syn, out, t.nilOf(x))
 		out = fmt.Sprintf("(jl_v %s)", out)
 	}
 	msg := t.define("json_err", val{term: fmt.Sprintf(`(ite (= %s "") (jr_sv %s) %s)`, syn, r, syn), sort: stringSort}).term
