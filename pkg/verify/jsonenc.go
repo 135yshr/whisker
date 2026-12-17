@@ -163,10 +163,12 @@ func (t *translator) jsonEncoder(at string, jt *goreader.JSONType, quoted bool) 
 		}
 		t.jsonPlain(&fns, params, w)
 	case jt.Kind == goreader.JSONString:
+		w := "(jcons 34 (j_esc (j_of x) true (jcons 34 k)))"
 		if quoted {
-			return jsonFns{}, unsup("%s: the json tag option string on a string is not modeled", at)
+			// The string written as JSON, written again as a string.
+			w = "(jcons 34 (j_esc (jcons 34 (j_esc (j_of x) true (jcons 34 jnil))) true (jcons 34 k)))"
 		}
-		t.jsonPlain(&fns, params, "(jcons 34 (j_esc (j_of x) true (jcons 34 k)))")
+		t.jsonPlain(&fns, params, w)
 	case jt.Kind == goreader.JSONSlice:
 		el, err := t.jsonEncoder(at, jt.Elem, false)
 		if err != nil {

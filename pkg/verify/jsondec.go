@@ -167,10 +167,16 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted bool) 
 		}
 		body = fmt.Sprintf("(ite (= c 110) %s (ite (or (= c 45) (j_isdigit c)) %s (ite (= c 34) %s %s)))", keep, num, str, other)
 	case goreader.JSONString:
+		str := "(let ((u (j_uq (jtl l)))) (jr (j_str (jp_v u)) (jp_rest u) sv))"
 		if quoted {
-			return "", unsup("%s: the json tag option string on a string is not modeled", at)
+			// The string's bytes, read again as a string: what they say
+			// is null leaves x as it is.
+			str = fmt.Sprintf(`(let ((u (j_uq (jtl l)))) (let ((w (jp_v u)) (r (jp_rest u)))
+ (let ((e (ite ((_ is jnil) w) %s (ite (= (jhd w) 34) (j_auq (jtl w) "") (j_ec w %s)))))
+ (ite (= e "") (let ((v (jp_v (j_uq (jtl w))))) (jr (ite (= v %s) x (j_str v)) r sv))
+ %s))))`, stringLit(jsonEOF), stringLit("looking for beginning of object key string"), null, fail(`"string"`, "r", `(str.++ ": " e)`))
 		}
-		body = fmt.Sprintf("(ite (= c 110) %s (ite (= c 34) (let ((u (j_uq (jtl l)))) (jr (j_str (jp_v u)) (jp_rest u) sv)) %s))", keep, other)
+		body = fmt.Sprintf("(ite (= c 110) %s (ite (= c 34) %s %s))", keep, str, other)
 	case goreader.JSONSlice:
 		if jt.Elem.Kind == goreader.JSONSlice {
 			return "", unsup("%s: encoding/json of a slice of slices is not modeled", at)

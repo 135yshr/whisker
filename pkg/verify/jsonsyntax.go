@@ -104,6 +104,38 @@ func jsonSyntaxDefs() []string {
  (ite (< c 128) (j_cs (jtl l))
  (ite (> (j_dsize l) 1) (j_cs (j_drop l (j_dsize l)))
  (ite (j_full l) (j_cs (jtl l)) %[1]s)))))))))`, eof, q("in string"))
+	// AppendUnquote of the string whose opening quote is just before l, as
+	// the tag option string reads one inside a string: the message of its
+	// error, "" when there is none. An error of a surrogate is kept in e and
+	// the reading goes on; a later one replaces it.
+	def(`(define-fun j_u16pl ((l JB)) Bool (or ((_ is jnil) l)
+ (let ((a (jhd l)) (b (j_b1 l)) (c (j_b2 l)) (d (j_b3 l)) (e (j_b3 (jtl l))))
+ (and (= a 92) (or (= b (- 1)) (= b 117)) (or (= c (- 1)) (= c 100) (= c 68))
+  (or (= d (- 1)) (and (<= 99 d) (<= d 102)) (and (<= 67 d) (<= d 70))) (or (= e (- 1)) (j_ishex e))))))`)
+	def(`(define-fun-rec j_esp ((l JB)) String (ite ((_ is jnil) l) "" (str.++ %s (ite (j_needq l) (str.++ """" (j_quote l) """") (str.++ "`+"`"+`" (j_str l) "`+"`"+`")) " in string")))`, q("invalid surrogate pair "))
+	def(`(define-fun-rec j_auq ((l JB) (e String)) String
+ (ite ((_ is jnil) l) %[1]s
+ (let ((c (jhd l)))
+ (ite (= c 34) (ite ((_ is jnil) (jtl l)) e (j_ec (jtl l) %[2]s))
+ (ite (= c 92)
+  (let ((t (jtl l)))
+  (ite ((_ is jnil) t) %[1]s
+  (let ((d (jhd t)))
+  (ite (or (= d 47) (= d 34) (= d 92) (= d 98) (= d 102) (= d 110) (= d 114) (= d 116)) (j_auq (jtl t) e)
+  (ite (= d 117)
+   (ite (j_short l 6) (ite (j_u16p l) %[1]s (j_ee l))
+   (ite (not (j_hex4 (jtl t))) (j_ee (j_take l 6))
+   (let ((v (j_u4 (jtl t))) (m (j_tl4 (jtl t))))
+   (ite (or (< v 55296) (> v 57343)) (j_auq m e)
+   (ite (j_short m 6) (ite (j_u16pl m) %[1]s (j_auq m (j_esp l)))
+   (let ((w (ite (and (= (jhd m) 92) (= (j_b1 m) 117)) (j_u4 (jtl (jtl m))) (- 1))))
+   (ite (and (< v 56320) (<= 56320 w) (< w 57344)) (j_auq (j_tl4 (jtl (jtl m))) e)
+   (j_auq m (j_esp (j_take l 12))))))))))
+  (j_ee (j_take l 2)))))))
+ (ite (< c 32) (j_ec l %[3]s)
+ (ite (< c 128) (j_auq (jtl l) e)
+ (ite (> (j_dsize l) 1) (j_auq (j_drop l (j_dsize l)) e)
+ (ite (j_full l) (j_auq (jtl l) %[4]s) %[1]s)))))))))`, q(jsonEOF), q("after string value"), q("in string"), q("invalid UTF-8"))
 	// ConsumeNumber.
 	def("(define-fun-rec j_digs ((l JB)) JB (ite (and ((_ is jcons) l) (j_isdigit (jhd l))) (j_digs (jtl l)) l))")
 	num := q("in numeric literal")

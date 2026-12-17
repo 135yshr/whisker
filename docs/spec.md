@@ -2944,7 +2944,12 @@ The types read are `bool`, the integer types, `string`, the structs of your
 module, slices of these, and the types of your module whose underlying type is
 one of them. Of a struct, the exported fields are read in the order they are
 declared, with their tags: a name, which must need no escaping, `-`, and the
-options `omitempty` and `string` (of a `bool` or an integer). A struct type of
+options `omitempty` and `string`. The option `string` writes a `bool` or an
+integer inside a JSON string, and a `string` as a JSON string written again as
+one (`"\"a\""`); read back, the text inside has to be that and no more,
+checked strictly as Go does (a surrogate escape not in a pair is an error), and
+`null`, or a string inside whose text is `null` (`"\"null\""`), keeps the
+field. A struct type of
 your module with a `MarshalJSON` or `MarshalText` method of a value receiver is
 written by the method, read as any function is, when it has no loop and does
 not call itself; the bytes it gives are checked and written as Go does. The
@@ -2953,8 +2958,7 @@ rest is refused with its reason: `any` and the other interfaces, a pointer
 written in base64), a slice of slices, a type of another package
 (`time.Time`, `json.Number`, `json.RawMessage`, ...) and so its `MarshalJSON`,
 such a method of a type that is not a struct, of a pointer receiver or of an
-embedded field, `UnmarshalJSON` and `UnmarshalText`, an embedded field, two fields of one name, the option
-`string` of a string, any other option, and `Encoder`, `Decoder`, `Compact`,
+embedded field, `UnmarshalJSON` and `UnmarshalText`, an embedded field, two fields of one name, any other option, and `Encoder`, `Decoder`, `Compact`,
 `Indent`, `HTMLEscape` and the methods of the package's types.
 
 `json.Unmarshal(data, &x)` is read where `x` is a local variable declared with
