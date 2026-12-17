@@ -39,8 +39,10 @@ jobs:
       - name: Install z3
         run: sudo apt-get update && sudo apt-get install -y z3
 
+      # verify's and the CLI's packages prove and run many programs: on a
+      # loaded runner each takes close to the default of ten minutes.
       - name: Test
-        run: go test ./...
+        run: go test -timeout 30m ./...
 
       - name: Test the playground as WASM
         run: make test-wasm

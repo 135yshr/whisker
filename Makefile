@@ -12,7 +12,7 @@ install:
 
 ## test: Run all tests
 test:
-	go test ./...
+	go test -timeout 30m ./...
 
 ## test-update: Update golden files
 test-update:
