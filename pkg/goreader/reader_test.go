@@ -182,7 +182,6 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, arrays or pointers is not read"},
 		{"loop in a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\tfor j := 0; j < a; j++ {\n\t\t}\n\t}\n\treturn a\n}", "5", "a loop inside a loop is not read"},
 		{"slice of bytes", "func F(p []byte) int { return 0 }", "3", "a slice of bytes is not read"},
-		{"slice of pointers", "type S struct{ X int }\n\nfunc F(p []*S) int { return 0 }", "5", "a slice of pointers, or of structs that hold one, is not read"},
 		{"slice of errors", "func F(p []error) int { return 0 }", "3", "a slice of errors is not read"},
 		{"slice with methods", "type Ints []int\n\nfunc (p Ints) Set(i, v int) { p[i] = v }\n\nfunc F(p Ints) int { return 0 }", "7", "lib.Ints has methods and holds a slice, which is not read"},
 		{"slice with pointer methods", "type Ints []int\n\nfunc (p *Ints) Grow() { *p = append(*p, 0) }\n\nfunc F(p Ints) int { return 0 }", "7", "lib.Ints has methods and holds a slice, which is not read"},

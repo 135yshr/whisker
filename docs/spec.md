@@ -2690,7 +2690,8 @@ What is read:
 - the types `int`, `int8` to `int64`, `uint8` to `uint32` (a Whisker `Int`),
   `uint` and `uint64` (a `UInt`), `bool`, `string`, and named types made from
   these; a struct of your module whose fields are of types that are read, and
-  a pointer to one; a slice of any of these, except a slice of pointers, of
+  a pointer to one, to an integer, to a `bool` or to a `string`, which may be
+  nil; a slice of any of these, except a slice of
   errors, of bytes (a `[]byte` is a `String` at the boundary), and of strings
   (not read yet), or of structs that hold any of these; and `error` as the last
   result of a function. A slice is not read in a type with methods, its own or
@@ -2724,8 +2725,14 @@ What is read:
   `>=`; calls of the functions of `strings`, `unicode` and `unicode/utf8`
   that verify models, and matching with a `regexp` pattern that is a constant
   (below);
-- structs: `T{}` and `T{f: v}`, `&T{...}`, a field read `p.f`, through a
-  pointer too, and `*p`;
+- structs: `T{}` and `T{f: v}`, and a field read `p.f`;
+- pointers: `&T{...}`, `new(T)`, the zero value and `nil`, `p == nil` and
+  `p != nil`, and what a pointer points at, `*p` and `p.f`, which Go panics on
+  when `p` is nil, so that it is not is asked (the obligation `nil`). A method
+  of a pointer receiver is called on a value as Go calls it, on its address,
+  and one of a value receiver on what a pointer points at. Nothing writes
+  through a pointer and nothing takes the address of a variable, so a pointer
+  shares nothing: it is nil or the value it points at;
 - slices: `len(xs)`, `xs[i]` (the element at `i`), `xs[i:j]`, `xs[i:]` and
   `xs[:j]`, a slice written out,
   `[]T{a, b}`, `make([]T, n)` (`n` zero values), and the zero value, `var xs
@@ -2776,13 +2783,12 @@ declared outside it (`for _, x = range xs`), slicing an array (`a[i:j]`,
 which shares it), comparing arrays, an element of an array written with its
 index, a conversion of a slice to an array (`[2]int(xs)`: Go panics on a
 shorter slice and keeps the first elements of a longer one), an array that
-holds itself (`type A [1][]A`), maps, a pointer to anything but a struct, `nil` as anything but an
-`error` or a slice, a pointer that may be nil (the zero value of a pointer, `var p *S`,
-or of a struct that holds one, a pointer field or an embedded `*E` left out of
-`T{...}`, a named result that is a pointer: a pointer is read only when it is
-made with `&T{...}`), an assignment to a field or through a pointer, comparing structs,
-or pointers to them, with `==` or in a `switch` on one (Go compares a pointer
-by its address), a
+holds itself (`type A [1][]A`), maps, a pointer to anything but a struct, an
+integer, a `bool` or a `string`, `nil` as anything but an `error`, a slice or a
+pointer, the address of a variable (`&x`, which would share it), a conversion
+of a pointer, an assignment to a field or through a pointer, comparing
+structs or arrays, with `==` or in a `switch` on one, and comparing two
+pointers but with `nil` (Go compares a pointer by its address), a
 method of anything but a struct, a method as a value, a method of an embedded
 field, an `error` as a parameter or anywhere but the last result, an error made
 in a function (`errors.New` in a body, `fmt.Errorf`), a wrapped error, an error
@@ -2955,8 +2961,13 @@ differ; the proofs are of the default. The API of `encoding/json/v2` and
 `encoding/json/jsontext` themselves is not read.
 
 The types read are `bool`, the integer types, `string`, the structs of your
-module, slices and arrays of these, and the types of your module whose underlying type is
-one of them. Of a struct, the exported fields are read in the order they are
+module, slices and arrays of these, pointers to them as the reader reads
+pointers, and the types of your module whose underlying type is one of them.
+A nil pointer is written `null`, and `omitempty` leaves out only a nil one;
+read back, `null` makes a pointer nil, and anything else is read into what it
+points at, made first, from a zero value, where it is nil (so a value of the
+wrong kind still leaves one made). `json.Unmarshal(data, &p)` of a pointer `p`
+is read as of any other variable. Of a struct, the exported fields are read in the order they are
 declared, with their tags: a name, which must need no escaping, `-`, and the
 options `omitempty` and `string`. The option `string` writes a `bool` or an
 integer inside a JSON string, and a `string` as a JSON string written again as
@@ -2971,8 +2982,7 @@ option `string` on a `string` field that is read back is refused. A struct type 
 your module with a `MarshalJSON` or `MarshalText` method of a value receiver is
 written by the method, read as any function is, when it has no loop and does
 not call itself; the bytes it gives are checked and written as Go does. The
-rest is refused with its reason: `any` and the other interfaces, a pointer
-(which may be nil), a map, floating point, a `[]byte` (which is
+rest is refused with its reason: `any` and the other interfaces, a map, floating point, a `[]byte` (which is
 written in base64; an array of bytes is written as numbers, and is read), a
 slice or an array of slices or of arrays, a type of another package
 (`time.Time`, `json.Number`, `json.RawMessage`, ...) and so its `MarshalJSON`,
@@ -3109,8 +3119,11 @@ A Go `string` is the solver's `String`, as a Whisker one is, so `len(s)`
 counts bytes on both sides, and `s[i]` in Go and `toBytes(s)` in Whisker are
 the same bytes. `s[i]` asks whether `0 <= i < len(s)` and `s[i:j]` whether
 `0 <= i <= j <= len(s)`, as Go panics otherwise. A struct is a value of its
-fields, and a pointer to one is the struct it points at, since nothing writes
-through it. A slice is a `List` of its elements, and a nil slice the empty
+fields, and a pointer nil or the value it points at, since nothing writes
+through it and nothing compares two. A Go pointer to a struct that Whisker is
+given is the struct, the same Go type, so that it is not nil is asked
+(`lib.make gives a Go pointer that is not nil`), and a struct Whisker hands
+to a pointer parameter is a pointer to it. A slice is a `List` of its elements, and a nil slice the empty
 one: a slice that is written to shares its array with no other, so two slices
 that do cannot be told apart. `xs[i]` asks whether `0 <= i < len(xs)`, and so
 does `xs[i] = v`, after it has evaluated `xs`, `i` and `v`; `append(xs, a)` is

@@ -128,8 +128,8 @@ func (r typeReader) basic(u *types.Basic, spell string) (ty Type, why string) {
 	return Type{}, spell + " is not read"
 }
 
-// slice reads a slice: its elements are of a type that is read, and hold no
-// pointer, which may be nil, nor an error. A slice of bytes is read as a
+// slice reads a slice: its elements are of a type that is read, and are not
+// errors. A slice of bytes is read as a
 // String (see Type.Bytes). A slice that holds itself is refused, and so is
 // one of a type with methods (see keepsSlice).
 func (r typeReader) slice(t types.Type, u *types.Slice, spell string) (ty Type, why string) {
@@ -159,8 +159,6 @@ func (r typeReader) slice(t types.Type, u *types.Slice, spell string) (ty Type, 
 	switch {
 	case el.Kind == Error:
 		return Type{}, "a slice of errors is not read"
-	case holdsPointer(el):
-		return Type{}, "a slice of pointers, or of structs that hold one, is not read: an element may be nil"
 	case hasMethods(t):
 		return Type{}, keepsSlice(spell)
 	}
@@ -179,8 +177,8 @@ const maxArray = 64
 // them.
 const maxCells = 4096
 
-// array reads an array: its elements are of a type that is read, and hold no
-// pointer nor error, as of a slice; it is not one of slices of bytes; it has
+// array reads an array: its elements are of a type that is read, and are not
+// errors, as of a slice; it is not one of slices of bytes; it has
 // at most maxArray elements, and at most maxCells in all. An array that holds
 // itself is refused.
 func (r typeReader) array(t types.Type, u *types.Array, spell string) (ty Type, why string) {
@@ -204,8 +202,6 @@ func (r typeReader) array(t types.Type, u *types.Array, spell string) (ty Type, 
 	switch {
 	case el.Kind == Error:
 		return Type{}, "an array of errors is not read"
-	case holdsPointer(el):
-		return Type{}, "an array of pointers, or of structs that hold one, is not read: an element may be nil"
 	case el.Bytes:
 		return Type{}, "an array of slices of bytes is not read"
 	}

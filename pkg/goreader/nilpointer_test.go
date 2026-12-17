@@ -22,6 +22,7 @@ func TestAPointerThatMayBeNilIsRead(t *testing.T) {
 		{"compared with nil", "func F(p *S) int {\n\tif p != nil && nil != p {\n\t\treturn (*p).X\n\t}\n\treturn 0\n}"},
 		{"pointer to an int", "func F(p *int) int {\n\tif p == nil {\n\t\treturn 0\n\t}\n\treturn *p\n}"},
 		{"pointer passed nil", "func G(p *S) bool { return p == nil }\n\nfunc F(n int) bool { return G(nil) }"},
+		{"slices and arrays of pointers", "func F(n int) int {\n\txs := make([]*S, n)\n\tvar a [2]*S\n\tys := []*S{&S{X: n}, nil}\n\tif xs[0] == nil && a[1] == nil {\n\t\treturn ys[0].X\n\t}\n\treturn 0\n}"},
 		{"fields", "func F(n int) int {\n\tq := Q{B: &S{X: n}, N: n}\n\te := E{S: &S{X: 1}}\n\treturn q.B.X + e.N + e.X\n}"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

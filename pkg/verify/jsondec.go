@@ -250,6 +250,16 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
  (ite (= c 91) (let ((a (j_ws (jtl l))))
   (ite (and ((_ is jcons) a) (= (jhd a) 93)) (jr (%s x) (jtl a) sv) (%s a x 0 p rt sv)))
  %s))`, keep, zr, elemsA, other)
+	case goreader.JSONPointer:
+		// null makes it nil; anything else is decoded into what it
+		// points at, a zero value made where it is nil.
+		ed, err := t.jsonDecoder(at, jt.Elem, false, false)
+		if err != nil {
+			return "", err
+		}
+		into := fmt.Sprintf("(ite %s %s %s)", isNilPtr(s, "x"), t.goZero(jt.Elem.T).term, deref(s, "x").term)
+		body = fmt.Sprintf("(ite (= c 110) (jr %s %s sv) (let ((r (%s l %s p rt sv))) (jr %s (jr_rest r) (jr_sv r))))",
+			ptrNil(s), skip, ed, into, ptrTo(s, "(jr_v r)"))
 	case goreader.JSONStruct:
 		m, err := t.jsonMembers(at, jt, s, base)
 		if err != nil {

@@ -119,6 +119,8 @@ func jsonEmpty(jt *goreader.JSONType, x string, s sort) string {
 		return isNil(s, x)
 	case goreader.JSONArray:
 		return fmt.Sprint(jt.T.Len == 0)
+	case goreader.JSONPointer:
+		return isNilPtr(s, x)
 	}
 	return "false"
 }
@@ -221,6 +223,21 @@ func (t *translator) jsonEncoder(at string, jt *goreader.JSONType, quoted bool) 
 			fmt.Sprintf("(define-fun-rec %s ((x %s) (d Int)) String (ite %s \"\" (let ((e (%s %s d))) (ite (= e \"\") (%s %s d) e))))",
 				elemErrs, s.smt(), isNil(s, "x"), el.err, hd(s, "x"), elemErrs, tl(s, "x")),
 			fmt.Sprintf("(define-fun %s %s) String (%s x (+ d 1)))", fns.err, params, elemErrs))
+	case jt.Kind == goreader.JSONPointer:
+		// null, or what it points at, at the same depth.
+		el, err := t.jsonEncoder(at, jt.Elem, false)
+		if err != nil {
+			return jsonFns{}, err
+		}
+		d := deref(s, "x").term
+		t.funs = append(t.funs, fmt.Sprintf("(define-fun %s %s (k JB)) JB (ite %s %s (%s %s d k)))",
+			fns.write, params, isNilPtr(s, "x"), jbBefore("null", "k"), el.write, d))
+		if el.noErr {
+			fns.noErr = true
+			t.funs = append(t.funs, fmt.Sprintf("(define-fun %s %s) String \"\")", fns.err, params))
+			break
+		}
+		t.funs = append(t.funs, fmt.Sprintf("(define-fun %s %s) String (ite %s \"\" (%s %s d)))", fns.err, params, isNilPtr(s, "x"), el.err, d))
 	case jt.Kind == goreader.JSONStruct:
 		noErr, names, err := t.jsonStruct(at, jt, s, fns, base)
 		if err != nil {

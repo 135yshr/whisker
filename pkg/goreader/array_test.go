@@ -16,7 +16,6 @@ func TestArraysAreReadAsValues(t *testing.T) {
 		{"a long one", "func F(a [65]int) int {\n\treturn a[0]\n}", "an array of more than 64 elements is not read"},
 		{"an index written", "func F() int {\n\ta := [3]int{2: 1}\n\treturn a[2]\n}", "an element of a slice or an array written with its index is not read"},
 		{"of errors", "func F(a [2]error) bool {\n\treturn a[0] == nil\n}", "an array of errors is not read"},
-		{"of pointers", "type S struct{ X int }\n\nfunc F(a [2]*S) int {\n\treturn a[0].X\n}", "an array of pointers, or of structs that hold one, is not read"},
 		{"a pointer to one", "func F(a *[2]int) int {\n\treturn a[0]\n}", "a pointer to anything but a struct, an integer, a bool or a string is not read"},
 		{"converted from a slice", "func F(xs []int) int {\n\ta := [2]int(xs)\n\treturn a[0]\n}", "a conversion of a slice to an array is not read"},
 		{"one that holds itself", "type A [1][]A\n\nfunc F(a A) int {\n\treturn len(a)\n}", "an array that holds itself is not read"},

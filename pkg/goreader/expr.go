@@ -473,9 +473,6 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 			if ty.Kind != SliceKind || len(e.Args) != 2 {
 				t.reject(e.Pos(), "make is read only as make([]T, n), of a slice without a capacity")
 			}
-			if holdsPointer(*ty.Elem) {
-				t.reject(e.Pos(), "the zero value of %s holds a nil pointer, which is not read: a pointer is read only when it is made with &T{...}", ty.Elem.Go)
-			}
 			elem := t.p.info.TypeOf(e).Underlying().(*types.Slice).Elem()
 			return &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, Max: t.r.maxMake(elem), At: at}
 		}

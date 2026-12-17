@@ -17,9 +17,9 @@
 //     module whose fields are of types that are read, pointers to them and
 //     to integers, bools and strings (nil, or the value they point at, which
 //     nothing writes through), slices and arrays (of at most 64 elements,
-//     and 4096 in all) of these but pointers, structs that hold one, errors,
-//     bytes and strings (not yet) and, in an array, slices of bytes, outside
-//     a type with methods, and error as the last result
+//     and 4096 in all) of these but errors, bytes and strings (not yet)
+//     and, in an array, slices of bytes, outside a type with methods, and
+//     error as the last result
 //   - statements: if/else (with an init statement), return, a value switch
 //     without fallthrough, a tagless switch, :=, var and =, x op= y, x++ and
 //     x--, blocks, panic with a constant argument of a basic type (an alias of
@@ -63,8 +63,9 @@
 // or from a string other than []rune(s) and string(rs), writing to a slice from outside or to one
 // that could share its elements, other forms of append, a slice with a
 // capacity (xs[i:j:k]), slicing or comparing an array, maps, pointers to anything
-// but a struct, a pointer that may be nil (the zero value of a pointer or of a
-// struct that holds one), assignments to fields or through pointers, comparing structs,
+// but a struct, an integer, a bool or a string, the address of a variable,
+// comparing two pointers but with nil, assignments to fields or through
+// pointers, comparing structs,
 // methods of anything but a struct, method values, errors made in a function
 // (errors.New in a body, fmt.Errorf), wrapping, error types of the module,
 // a function that calls itself and has a loop (Func.Recursive), a call in a

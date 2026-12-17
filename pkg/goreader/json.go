@@ -24,11 +24,12 @@ import (
 // encoding/json gives it.
 //
 // The types read are bool, the integer types, string, the structs of the
-// module, slices of these, and the types of the module whose underlying type
-// is one of them. A struct's fields are read as fields says. A type of the
+// module, slices and arrays of these, pointers to them (as the reader reads
+// pointers), and the types of the module whose underlying type is one of
+// them. A struct's fields are read as fields says. A type of the
 // module with a MarshalJSON or MarshalText method declared on it, with a value
 // receiver, is encoded by that method, read as any function is. Everything
-// else is refused: a map, an array, a pointer that may be nil, an interface,
+// else is refused: a map, an interface,
 // a float, a slice of bytes (which encoding/json writes in base64), a slice
 // of slices, a type of another package (time.Time, json.Number, ...), a method
 // with a pointer receiver or one an embedded field gives, and UnmarshalJSON
@@ -61,6 +62,10 @@ const (
 	JSONSlice
 	// JSONArray is an array: T.Len elements of Elem.
 	JSONArray
+	// JSONPointer is a pointer to an Elem: null when it is nil. Decoding
+	// null makes it nil, and anything else is decoded into what it points
+	// at, made first when it is nil.
+	JSONPointer
 )
 
 // JSONType is how encoding/json encodes a value of a type, and decodes into
@@ -80,7 +85,8 @@ type JSONType struct {
 	// Fields are the fields of a struct that encoding/json encodes, in the
 	// order it encodes them.
 	Fields []JSONField
-	// Elem is the type of the elements of a slice or an array.
+	// Elem is the type of the elements of a slice or an array, or what a
+	// pointer points at.
 	Elem *JSONType
 	// MarshalJSON is the method MarshalJSON of a type of the module that
 	// declares one with a value receiver, read; MarshalText the method
@@ -310,9 +316,6 @@ func (t *fn) unmarshal(call *ast.CallExpr, errTarget string, at Pos) Stmt {
 	if _, isIface := vt.Underlying().(*types.Interface); isIface {
 		t.reject(call.Args[1].Pos(), "json.Unmarshal into an interface is not read")
 	}
-	if _, isPtr := vt.Underlying().(*types.Pointer); isPtr {
-		t.reject(call.Args[1].Pos(), "json.Unmarshal into a pointer is not read: it may be nil")
-	}
 	plan := t.jsonPlan(call.Args[1].Pos(), vt, true)
 	x := &Var{Name: t.name(obj), T: plan.T, At: at}
 	errT := t.convert(call.Pos(), types.Universe.Lookup("error").Type())
@@ -449,6 +452,14 @@ func (pl *jsonPlanner) plan(ty types.Type) *JSONType {
 		defer delete(pl.open, key)
 	}
 	out := &JSONType{Reflect: spell, Key: key}
+	if u, ok := ty.Underlying().(*types.Pointer); ok {
+		// A pointer is encoded as null or as what it points at, whose
+		// methods are what encoding/json calls.
+		out.Kind = JSONPointer
+		out.Elem = pl.plan(u.Elem())
+		out.T = pl.t.convert(pl.pos, ty)
+		return out
+	}
 	switch n := ty.(type) {
 	case *types.Named:
 		out.Name = n.Obj().Name()
@@ -500,8 +511,6 @@ func (pl *jsonPlanner) plan(ty types.Type) *JSONType {
 		}
 		out.Kind = JSONArray
 		out.Elem = pl.plan(u.Elem())
-	case *types.Pointer:
-		pl.reject("encoding/json of a pointer is not read: it may be nil")
 	case *types.Interface:
 		pl.reject("encoding/json of an interface is not read: the value it holds is not known")
 	default:

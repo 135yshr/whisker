@@ -124,6 +124,23 @@ func FilledN(n int) int {
 	return Fill(n).I.N
 }
 
+func Firsts(ps []*Item) int {
+	n := 0
+	for _, p := range ps {
+		if p != nil {
+			n += p.N
+		}
+	}
+	return n
+}
+
+func Holes(n int) int {
+	ps := make([]*Item, 3)
+	ps[1] = &Item{N: n}
+	a := [2]*Item{nil, ps[1]}
+	return Get(ps[0]) + Get(a[1])
+}
+
 func StrP(p *string) string {
 	if nil == p {
 		return "none"
@@ -142,6 +159,7 @@ func TestPointersMayBeNil(t *testing.T) {
 	wantProved(t, goRun(t, ptrGo, "fn f() Int\n  ensures result == 0\n{\n  lib.countZero()\n}\n", "f"))
 	wantProved(t, goRun(t, ptrGo, "fn f(n Int) Bool\n  ensures result == false\n{\n  lib.bothFilled(n)\n}\n", "f"))
 	wantProved(t, goRun(t, ptrGo, "fn f(n Int) Int\n  ensures result == n\n{\n  lib.filledN(n)\n}\n", "f"))
+	wantProved(t, goRun(t, ptrGo, "fn f(n Int) Int\n  requires n > -1000 && n < 1000\n  ensures result == n - 1\n{\n  lib.holes(n)\n}\n", "f"))
 }
 
 // Go panics on a nil pointer it reads through: that it is not nil is an
@@ -159,7 +177,7 @@ func TestANilPointerIsAnObligation(t *testing.T) {
 // The model of each function over pointers agrees with Go, nil pointers
 // included.
 func TestTheModelOfPointersAgreesWithGo(t *testing.T) {
-	names := []string{"lib.Get", "lib.Must", "lib.Make", "lib.New", "lib.Bad", "lib.Count", "lib.Both", "lib.Zero", "lib.Fill", "lib.UseMethods", "lib.Through", "lib.IntP", "lib.StrP", "lib.FilledN"}
+	names := []string{"lib.Get", "lib.Must", "lib.Make", "lib.New", "lib.Bad", "lib.Count", "lib.Both", "lib.Zero", "lib.Fill", "lib.UseMethods", "lib.Through", "lib.IntP", "lib.StrP", "lib.FilledN", "lib.Firsts", "lib.Holes"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + ptrGo}, names...)
 	for _, f := range funcs {
 		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)

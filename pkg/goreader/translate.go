@@ -572,21 +572,6 @@ func zeroOf(ty Type, at Pos) Expr {
 	return &Lit{Int: new(big.Int), T: ty, At: at}
 }
 
-// holdsPointer reports whether ty is a pointer or a struct that holds one.
-func holdsPointer(ty Type) bool {
-	switch ty.Kind {
-	case PointerKind:
-		return true
-	case Struct:
-		for _, f := range ty.Fields {
-			if holdsPointer(f.Type) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (t *fn) ifStmt(s *ast.IfStmt) []Stmt {
 	var out []Stmt
 	if s.Init != nil {
