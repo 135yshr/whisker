@@ -519,6 +519,11 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 		}
 		if obj.Name() == "new" && len(e.Args) == 1 {
 			ty := t.typeOf(e)
+			if t.p.info.Types[e.Args[0]].IsValue() {
+				// new(v), of Go 1.26 on, points at a new variable that
+				// holds v.
+				return &Ref{X: t.expr(e.Args[0]), T: ty, At: at}
+			}
 			return &Ref{X: zeroOf(*ty.Elem, at), T: ty, At: at}
 		}
 		if obj.Name() == "make" {

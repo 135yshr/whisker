@@ -144,6 +144,30 @@ func quotedNullOf(v string) (go1270, ok bool) {
 	return rest[:n] == "0", true
 }
 
+// jsonV2 reports whether a build with the GOEXPERIMENT value x has
+// encoding/json written on encoding/json/v2, as Go 1.27, which the build's
+// go.mod asks for, has it by default: the items are read in order, none turns
+// every experiment off, and nojsonv2 this one.
+func jsonV2(x string) bool {
+	on := true
+	for item := range strings.SplitSeq(x, ",") {
+		switch strings.TrimSpace(item) {
+		case "none", "nojsonv2":
+			on = false
+		case "jsonv2":
+			on = true
+		}
+	}
+	return on
+}
+
+// rejectJSONv1 refuses encoding/json when the build turns jsonv2 off.
+func (t *fn) rejectJSONv1(pos token.Pos) {
+	if x := t.r.cfg.GOEXPERIMENT; !jsonV2(x) {
+		t.reject(pos, "encoding/json is not read when the module is built with GOEXPERIMENT=%s: it is then the encoding/json of Go 1.24, which is not modeled", x)
+	}
+}
+
 // jsonRefused says why a function of encoding/json that is not modeled is
 // refused, where there is more to say than that it is not.
 var jsonRefused = map[string]string{
@@ -159,6 +183,7 @@ var jsonRefused = map[string]string{
 func (t *fn) jsonCall(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 	at := t.pos(e.Pos())
 	name := fo.Name()
+	t.rejectJSONv1(e.Pos())
 	if recv != nil || fo.Type().(*types.Signature).Recv() != nil {
 		t.reject(e.Pos(), "a call of a method of encoding/json is not read: only Marshal, MarshalIndent, Unmarshal and Valid are modeled")
 	}
@@ -309,6 +334,7 @@ func (t *fn) unmarshalCall(e ast.Expr) (*ast.CallExpr, bool) {
 // unmarshal reads err = json.Unmarshal(data, &x), with errTarget the target
 // of the error, "_" when it is not kept, as x, err = <Unmarshal>(data, x).
 func (t *fn) unmarshal(call *ast.CallExpr, errTarget string, at Pos) Stmt {
+	t.rejectJSONv1(call.Pos())
 	if call.Ellipsis.IsValid() {
 		t.reject(call.Pos(), "a call with ... is not read")
 	}

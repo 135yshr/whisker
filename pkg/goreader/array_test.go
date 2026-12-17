@@ -21,6 +21,7 @@ func TestArraysAreReadAsValues(t *testing.T) {
 		{"of slices of bytes", "func F(a [2][]byte) int {\n\treturn len(a[0])\n}", "an array of slices of bytes is not read"},
 		{"one that holds itself", "type A [1][]A\n\nfunc F(a A) int {\n\treturn len(a)\n}", "an array that holds itself is not read"},
 		{"too many in all", "func F() bool {\n\tvar a [64][64][64][64]bool\n\treturn a[0][0][0][0]\n}", "an array of more than 4096 elements in all"},
+		{"empty ones, many in all", "func F() int {\n\tvar a [64][64][64][64][0]bool\n\treturn len(a)\n}", "an array of more than 4096 elements in all"},
 		{"too many in a struct", "type S struct {\n\tA [64]int\n\tB [64]int\n}\n\nfunc F(a [64]S) int {\n\treturn a[0].A[0]\n}", "an array of more than 4096 elements in all"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

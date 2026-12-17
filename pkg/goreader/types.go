@@ -256,7 +256,8 @@ func (r typeReader) array(t types.Type, u *types.Array, spell string) (ty Type, 
 func cells(ty Type) int {
 	switch ty.Kind {
 	case ArrayKind:
-		return ty.Len * cells(*ty.Elem)
+		// An empty array is still a value written out.
+		return max(ty.Len*cells(*ty.Elem), 1)
 	case Struct:
 		n := 0
 		for _, f := range ty.Fields {

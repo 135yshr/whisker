@@ -51,6 +51,10 @@ type Config struct {
 	// the tag option string on a string changed in Go 1.27.1: with no
 	// version, or one before 1.27 or past it, that is not read.
 	GoVersion string
+	// GOEXPERIMENT is the build's, as go env GOEXPERIMENT says it. With
+	// nojsonv2 (or none), encoding/json is the one of Go 1.24, whose errors
+	// and edge cases the model does not follow: then no call of it is read.
+	GOEXPERIMENT string
 	// Locate finds the files of a package of the module by its import path.
 	Locate func(importPath string) (Files, error)
 	// Import gives the types of a package outside the module, which the

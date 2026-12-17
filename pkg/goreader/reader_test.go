@@ -33,6 +33,12 @@ func newReaderArch(t *testing.T, files map[string]string, arch string) *goreader
 // newReaderAt is newReader for a target architecture and a Go version.
 func newReaderAt(t *testing.T, files map[string]string, arch, version string) *goreader.Reader {
 	t.Helper()
+	return newReaderEnv(t, files, arch, version, "")
+}
+
+// newReaderEnv is newReaderAt for a build with the GOEXPERIMENT experiment.
+func newReaderEnv(t *testing.T, files map[string]string, arch, version, experiment string) *goreader.Reader {
+	t.Helper()
 	root := t.TempDir()
 	files["go.mod"] = "module " + module + "\n\ngo 1.27\n"
 	for name, text := range files {
@@ -46,9 +52,10 @@ func newReaderAt(t *testing.T, files map[string]string, arch, version string) *g
 	}
 	std := importer.ForCompiler(token.NewFileSet(), "source", nil)
 	return goreader.New(goreader.Config{
-		Module:    module,
-		GOARCH:    arch,
-		GoVersion: version,
+		Module:       module,
+		GOARCH:       arch,
+		GoVersion:    version,
+		GOEXPERIMENT: experiment,
 		Locate: func(importPath string) (goreader.Files, error) {
 			rel := strings.TrimPrefix(strings.TrimPrefix(importPath, module), "/")
 			dir := filepath.Join(root, filepath.FromSlash(rel))

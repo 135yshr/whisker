@@ -441,7 +441,7 @@ type Update struct {
 	At      Pos
 }
 
-// Ref is a pointer to X, a value of its own: &T{...} or new(T). It is not
+// Ref is a pointer to X, a value of its own: &T{...}, new(T) or new(v). It is not
 // nil.
 type Ref struct {
 	X  Expr

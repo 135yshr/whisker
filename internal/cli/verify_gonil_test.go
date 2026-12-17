@@ -160,3 +160,35 @@ func TestAGoMapCrossesAsADict(t *testing.T) {
 		}
 	}
 }
+
+// failPtrGo gives a pointer that is nil together with an error.
+const failPtrGo = `package lib
+
+import "errors"
+
+var ErrNeg = errors.New("negative")
+
+type S struct{ X int }
+
+func Open(n int) (*S, error) {
+	if n < 0 {
+		return nil, ErrNeg
+	}
+	return &S{X: n}, nil
+}
+`
+
+// The bridge gives Err of the error and never reads the pointer beside a
+// error that is not nil: a nil pointer there is no fault.
+func TestAGoPointerBesideAnErrorIsAskedNothingOf(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
+		"fn open(n Int) Int\n  requires n < 1000\n  ensures (n < 0) == (result == -1)\n{\n  match lib.open(n) {\n    Ok(s) => s.x\n    Err(e) => -1\n  }\n}\n\n"+
+		"print(open(1))\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", failPtrGo)
+	out, errs, code := verifyIn(t, path)
+	if code != 0 || !strings.Contains(out, "proved: open") {
+		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}

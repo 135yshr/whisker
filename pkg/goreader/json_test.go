@@ -116,3 +116,25 @@ func TestTheTagOptionStringOnAStringNeedsTheGoVersion(t *testing.T) {
 		}
 	}
 }
+
+// With the experiment jsonv2 turned off, encoding/json is the one of Go 1.24,
+// which is not modeled: no call of it is read. Turned back on, or with other
+// experiments, it is.
+func TestEncodingJSONIsNotReadWithoutJSONv2(t *testing.T) {
+	src := "package lib\n\nimport \"encoding/json\"\n\ntype Q struct {\n\tS string\n}\n\nfunc F(s string) (Q, error) {\n\tvar q Q\n\terr := json.Unmarshal([]byte(s), &q)\n\treturn q, err\n}\n\nfunc G(q Q) (string, error) {\n\tb, err := json.Marshal(q)\n\treturn string(b), err\n}\n"
+	for _, x := range []string{"", "jsonv2", "nojsonv2,jsonv2", "none,jsonv2", "greenteagc"} {
+		for _, name := range []string{"F", "G"} {
+			if _, rej := newReaderEnv(t, map[string]string{"lib/lib.go": src}, "amd64", "go1.27.4", x).Read(libPath, name); rej != nil {
+				t.Errorf("%q %s: %v", x, name, rej)
+			}
+		}
+	}
+	for _, x := range []string{"nojsonv2", "none", "jsonv2,nojsonv2", "greenteagc,none"} {
+		for _, name := range []string{"F", "G"} {
+			_, rej := newReaderEnv(t, map[string]string{"lib/lib.go": src}, "amd64", "go1.27.4", x).Read(libPath, name)
+			if rej == nil || !strings.Contains(rej.Error(), "GOEXPERIMENT="+x) {
+				t.Errorf("%q %s: got %v", x, name, rej)
+			}
+		}
+	}
+}

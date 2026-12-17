@@ -152,6 +152,11 @@ func (t *translator) mapHas(m, k val) string {
 // mapPut is the map m with v under k; m is not nil.
 func (t *translator) mapPut(m, k, v val) val {
 	f := t.mapFuns(m.sort)
+	if !isAtom(m.term) {
+		// m is written twice: named, a literal of n keys stays of a size
+		// linear in n.
+		m = t.define("go_map", m)
+	}
 	return val{term: fmt.Sprintf("(%s (%s %s) (%s %s) %s %s)", f.put, f.keys, m.term, f.vals, m.term, k.term, v.term), sort: m.sort}
 }
 

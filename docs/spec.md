@@ -2726,7 +2726,7 @@ What is read:
   that verify models, and matching with a `regexp` pattern that is a constant
   (below);
 - structs: `T{}` and `T{f: v}`, and a field read `p.f`;
-- pointers: `&T{...}`, `new(T)`, the zero value and `nil`, `p == nil` and
+- pointers: `&T{...}`, `new(T)`, `new(v)` (a new variable that holds `v`), the zero value and `nil`, `p == nil` and
   `p != nil`, and what a pointer points at, `*p` and `p.f`, which Go panics on
   when `p` is nil, so that it is not is asked (the obligation `nil`). A method
   of a pointer receiver is called on a value as Go calls it, on its address,
@@ -2770,7 +2770,7 @@ What is read:
   own `append`, and returned. A slice is not compared with `nil` (`[]T{}` and
   `nil` are both the empty slice here, but only `nil` is `== nil` in Go); A slice from outside, a parameter, is only read;
 - arrays of at most 64 elements, and of at most 4096 in all counting those of
-  the arrays they hold, of what a slice may hold but a slice of bytes
+  the arrays they hold (an empty array counts as one), of what a slice may hold but a slice of bytes
   (`[][]byte` is read, `[2][]byte` is not): `len(a)`, `a[i]`,
   an array written out, `[3]T{a, b}` (the elements left out are zero values),
   `[...]T{a, b}`, the zero value, `for i, x := range a`, and `a[i] = v`. An
@@ -2986,8 +2986,9 @@ Of `encoding/json`, `json.Marshal`, `json.MarshalIndent`, `json.Unmarshal` and
 the options `encoding/json` gives it, byte for byte and error message for
 error message, compared with Go on each type of the tests and on JSON texts
 valid and not, broken a little and at random. A program built with
-`GOEXPERIMENT=nojsonv2` runs the encoder of Go 1.24, whose error messages
-differ; the proofs are of the default. The API of `encoding/json/v2` and
+`GOEXPERIMENT=nojsonv2` (or `none`) runs the `encoding/json` of Go 1.24, whose
+error messages differ, so then no call of it is read (`go env GOEXPERIMENT`
+says what the build has). The API of `encoding/json/v2` and
 `encoding/json/jsontext` themselves is not read.
 
 The types read are `bool`, the integer types, `string`, the structs of your
@@ -3033,8 +3034,9 @@ bytes or takes their length, is refused. `UnmarshalJSON` is given the bytes of
 the value as they are in the text, `null` included, and called on what the
 field holds, so a member named twice calls it twice; `UnmarshalText` is given
 the bytes a JSON string says, `null` leaves the value, and anything else is the
-error `json: cannot unmarshal number into Go struct field S.x of type T: JSON
-value must be string type`. The error a method gives is the error
+error `json: cannot unmarshal K into Go struct field S.x of type T: JSON value
+must be string type`, where `K` is the kind of the value: `number`, `bool`,
+`array` or `object`. The error a method gives is the error
 `json.Unmarshal` gives, as it is (a sentinel error stays one), when it is the
 first; decoding goes on past it, and what the method wrote before it returned
 the error is kept. The rest is refused with its reason: `any` and the other interfaces, floating point, a `[]byte` (which is

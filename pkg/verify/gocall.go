@@ -124,16 +124,25 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 		return val{}, err
 	}
 	out := make([]val, len(results))
+	here := t.pc
+	if sig.Fails {
+		// The bridge reads the values only where the error is nil (see
+		// rt.resultOf): what they must be is asked only there.
+		t.pc = and(here, isNilError(got[len(got)-1].term))
+	}
 	for i := range results {
 		ws, why := t.sortOf(types.Peel(sig.Results[i]))
 		if why != "" {
+			t.pc = here
 			return val{}, unsup("the result of %s: %s", written, why)
 		}
 		out[i], err = t.fromGo(got[i], ws, written, &f.Results[i].Type)
 		if err != nil {
+			t.pc = here
 			return val{}, err
 		}
 	}
+	t.pc = here
 	if sig.Fails {
 		return t.goResult(e, shown, f, out, got[len(got)-1], written)
 	}
