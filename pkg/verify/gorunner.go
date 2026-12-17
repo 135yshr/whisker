@@ -386,7 +386,7 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 // funcExpr is how the package of f writes f as a value: a method as a method
 // expression, of the pointer type for a pointer receiver.
 func funcExpr(f *goreader.Func) string {
-	if f.Recv != nil && f.Recv.Type.Pointer {
+	if f.Recv != nil && f.Recv.Type.Kind == goreader.PointerKind {
 		typ, method, _ := strings.Cut(f.Name, ".")
 		return "(*" + typ + ")." + method
 	}
@@ -605,8 +605,8 @@ var errorType = reflect.TypeFor[error]()
 
 // parse sets v from the token s, and answers what is left of s: a number,
 // true or false, a string quoted as Go quotes it, a struct as {its fields,
-// by commas}, which a pointer to a struct is too, or a slice as [its
-// elements, by commas].
+// by commas}, a pointer as nil or & and what it points at, or a slice as
+// [its elements, by commas].
 func parse(v reflect.Value, s string) (string, error) {
 	switch v.Kind() {
 	case reflect.Bool:
@@ -650,8 +650,14 @@ func parse(v reflect.Value, s string) (string, error) {
 		v.SetString(text)
 		return s[len(q):], nil
 	case reflect.Pointer:
+		if strings.HasPrefix(s, "nil") {
+			return s[3:], nil
+		}
+		if !strings.HasPrefix(s, "&") {
+			return "", errors.New("not a pointer: " + s)
+		}
 		p := reflect.New(v.Type().Elem())
-		rest, err := parse(p.Elem(), s)
+		rest, err := parse(p.Elem(), s[1:])
 		if err != nil {
 			return "", err
 		}
@@ -769,9 +775,13 @@ func write(v reflect.Value) (string, error) {
 		return quote(v.String()), nil
 	case reflect.Pointer:
 		if v.IsNil() {
-			return "", errors.New("a nil pointer")
+			return "nil", nil
 		}
-		return write(v.Elem())
+		p, err := write(v.Elem())
+		if err != nil {
+			return "", err
+		}
+		return "&" + p, nil
 	case reflect.Struct:
 		parts := make([]string, v.NumField())
 		for i := range v.NumField() {

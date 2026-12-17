@@ -62,6 +62,11 @@ func MakeBox(n int) Box {
 	return Box{Name: "box", Dims: [3]int{n, 2, 3}}
 }
 
+func Empty() [0][2]int {
+	var a [0][2]int
+	return a
+}
+
 func Grid() [2][2]int {
 	g := [2][2]int{{1, 2}}
 	g[1] = [2]int{3, 4}
@@ -94,7 +99,7 @@ func TestAnArrayParameterTakesAListOfItsLength(t *testing.T) {
 
 // The model of each function over arrays agrees with Go on generated arrays.
 func TestTheModelOfArraysAgreesWithGo(t *testing.T) {
-	names := []string{"lib.Sum", "lib.At", "lib.Len", "lib.Made", "lib.Set", "lib.Copied", "lib.Zero", "lib.Volume", "lib.MakeBox", "lib.Grid"}
+	names := []string{"lib.Sum", "lib.At", "lib.Len", "lib.Made", "lib.Set", "lib.Copied", "lib.Zero", "lib.Volume", "lib.MakeBox", "lib.Grid", "lib.Empty"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + arrayGo}, names...)
 	for _, f := range funcs {
 		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)

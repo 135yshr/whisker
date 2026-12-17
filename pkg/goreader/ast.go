@@ -38,8 +38,7 @@ const (
 	Bool
 	// String is string: a run of bytes, of a length that is an int.
 	String
-	// Struct is a struct of the module, or a pointer to one: Fields says what
-	// it holds. A pointer is read as what it points at, which is only read.
+	// Struct is a struct of the module: Fields says what it holds.
 	Struct
 	// Error is error: nil, or one of the module's sentinel errors (see
 	// Sentinel).
@@ -52,6 +51,11 @@ const (
 	// as in Go: assigning one copies it, so writing to an element of one
 	// changes no other. Slicing one, which would share it, is not read.
 	ArrayKind
+	// PointerKind is a pointer to an Elem, a struct, an integer, a bool or a
+	// string: nil, or what it points at. What it points at is only read, and
+	// a pointer is made only to a value of its own (&T{...}, new(T)), so a
+	// pointer is the value it points at, or nil.
+	PointerKind
 )
 
 // Type is a type that is read. Named types are what they are made of: the
@@ -67,12 +71,11 @@ type Type struct {
 	Go string
 	// Fields are the fields of a Struct, in order.
 	Fields []Field
-	// Pointer is set for a pointer to a Struct.
-	Pointer bool
 	// Key names a Struct apart from every other: its type with full import
-	// paths, the same for a pointer to it.
+	// paths.
 	Key string
-	// Elem is the type of the elements of a SliceKind or an ArrayKind.
+	// Elem is the type of the elements of a SliceKind or an ArrayKind, and
+	// what a PointerKind points at.
 	Elem *Type
 	// Len is the number of elements of an ArrayKind.
 	Len int
@@ -418,7 +421,45 @@ type Update struct {
 	At      Pos
 }
 
-// Select is the field at Field of X, a struct or a pointer to one.
+// Ref is a pointer to X, a value of its own: &T{...} or new(T). It is not
+// nil.
+type Ref struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
+// Deref is what the pointer X points at: *p, or p in p.f. X has to be not
+// nil, as Go panics on a nil one.
+type Deref struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
+// Nil is the nil pointer of the type T.
+type Nil struct {
+	T  Type
+	At Pos
+}
+
+// IsNil is X == nil of a pointer X: a Bool.
+type IsNil struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
+func (e *Ref) Type() Type   { return e.T }
+func (e *Deref) Type() Type { return e.T }
+func (e *Nil) Type() Type   { return e.T }
+func (e *IsNil) Type() Type { return e.T }
+func (e *Ref) Pos() Pos     { return e.At }
+func (e *Deref) Pos() Pos   { return e.At }
+func (e *Nil) Pos() Pos     { return e.At }
+func (e *IsNil) Pos() Pos   { return e.At }
+
+// Select is the field at Field of X, a struct.
 type Select struct {
 	X     Expr
 	Field int

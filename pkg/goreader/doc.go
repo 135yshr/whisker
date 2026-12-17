@@ -14,11 +14,12 @@
 //     of the module, with a value receiver or a pointer receiver
 //   - types: int, int8 ... int64, uint8 ... uint32, uint, uint64, bool, string,
 //     the named types whose underlying type is one of these, structs of the
-//     module whose fields are of types that are read, pointers to them,
-//     slices and arrays (of at most 64 elements) of these but pointers,
-//     structs that hold one, errors, bytes and
-//     strings (not yet), outside a type with methods, and error as the last
-//     result
+//     module whose fields are of types that are read, pointers to them and
+//     to integers, bools and strings (nil, or the value they point at, which
+//     nothing writes through), slices and arrays (of at most 64 elements,
+//     and 4096 in all) of these but pointers, structs that hold one, errors,
+//     bytes and strings (not yet) and, in an array, slices of bytes, outside
+//     a type with methods, and error as the last result
 //   - statements: if/else (with an init statement), return, a value switch
 //     without fallthrough, a tagless switch, :=, var and =, x op= y, x++ and
 //     x--, blocks, panic with a constant argument of a basic type (an alias of

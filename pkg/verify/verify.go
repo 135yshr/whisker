@@ -161,7 +161,8 @@ type Param struct {
 // Obligation is one thing to prove.
 type Obligation struct {
 	// Kind is "ensures", "divisor", "index", "overflow" or "call"; or, in a
-	// Go function that is expanded, "shift", "panic", "slice", "make", or
+	// Go function that is expanded, "shift", "panic", "slice", "make", "nil"
+	// for a pointer Go reads what it points at, or
 	// "argument" for a Whisker number handed to a narrower Go parameter; or
 	// "allocation" or "capacity", where the model asks more than Go does (a
 	// make longer than every target allocates, a slice past the length but

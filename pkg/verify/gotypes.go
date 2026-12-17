@@ -22,7 +22,9 @@ import (
 // not finish with.
 //
 // A struct of the module is a datatype of the solver's, one constructor of a
-// selector per field, the same for a pointer to it: a pointer is only read. A
+// selector per field. A pointer is one too, nil or a pointer to the value it
+// points at: the reader reads no write through a pointer, no address of a
+// variable and no comparison of two pointers, so a pointer is that value. A
 // Go error is a GoError: a number and a message. nil is 0 and "", one of the
 // module's sentinel errors (see goreader) its ID and message, and an error a
 // modeled function of the standard library makes, as encoding/json does,
@@ -75,7 +77,7 @@ func (t *translator) goSort(ty goreader.Type) sort {
 		t.usesStrings = true
 		t.need(errorSort)
 		return errorSort
-	case goreader.Struct, goreader.SliceKind, goreader.ArrayKind:
+	case goreader.Struct, goreader.SliceKind, goreader.ArrayKind, goreader.PointerKind:
 		if t.sorts == nil {
 			t.sorts = newSortReader(nil)
 		}
@@ -99,8 +101,51 @@ func (r *sortReader) goField(ty goreader.Type) sort {
 	case goreader.SliceKind, goreader.ArrayKind:
 		el := r.goField(*ty.Elem)
 		return sort{elem: &el}
+	case goreader.PointerKind:
+		return r.goPtr(ty)
 	}
 	return sort{bits: ty.Bits, signed: ty.Signed}
+}
+
+// goPtr is the datatype of a pointer: nil, or a pointer to the value it
+// points at, which nothing writes through (see goreader), built once for
+// what it points at.
+func (r *sortReader) goPtr(ty goreader.Type) sort {
+	el := r.goField(*ty.Elem)
+	same := "goptr:" + el.same()
+	if s, ok := r.built[same]; ok {
+		return s
+	}
+	name := "GoPtr_" + symbolPart(el.tag())
+	show := "*" + ty.Elem.Go
+	d := &dataSort{name: name, same: same, base: name, show: show, variants: []variantSort{
+		{name: "nil", show: "nil", ctor: name + "_nil"},
+		{name: "ptr", show: "&", ctor: name + "_ptr", fields: []fieldSort{{name: "deref", sel: name + "_deref", sort: el}}},
+	}}
+	r.built[same] = sort{data: d}
+	return r.built[same]
+}
+
+// isGoPtr reports whether the sort is of a Go pointer.
+func isGoPtr(s sort) bool {
+	return s.data != nil && strings.HasPrefix(s.data.same, "goptr:")
+}
+
+// ptrNil is the nil pointer of the pointer sort s.
+func ptrNil(s sort) string { return s.data.variants[0].ctor }
+
+// ptrTo is the pointer of the sort s to the value x.
+func ptrTo(s sort, x string) string { return s.data.variants[1].build([]string{x}) }
+
+// isNilPtr is whether the pointer x of the sort s is nil.
+func isNilPtr(s sort, x string) string {
+	return fmt.Sprintf("((_ is %s) %s)", ptrNil(s), x)
+}
+
+// deref is what the pointer x of the sort s points at, where it is not nil.
+func deref(s sort, x string) val {
+	f := s.data.variants[1].fields[0]
+	return val{term: fmt.Sprintf("(%s %s)", f.sel, x), sort: f.sort}
 }
 
 // goData is the datatype of a struct of the module, built once for its Key.
@@ -164,9 +209,8 @@ func (r *sortReader) goType(g types.GoType) (s sort, why string) {
 }
 
 // goZero is the zero value of a Go type: of an array, its elements' zero
-// values. It also stands for the results of a function every path of which
-// panics, which no run reaches: a pointer that may be nil is not read (see
-// goreader), so a pointer here is never read.
+// values, and of a pointer, nil. It also stands for the results of a
+// function every path of which panics, which no run reaches.
 func (t *translator) goZero(ty goreader.Type) val {
 	s := t.goSort(ty)
 	switch ty.Kind {
@@ -183,6 +227,9 @@ func (t *translator) goZero(ty goreader.Type) val {
 	case goreader.SliceKind:
 		return val{term: nilOf(s), sort: s, isNil: "true"}
 	case goreader.ArrayKind:
+		if ty.Len == 0 {
+			return val{term: nilOf(s), sort: s, isNil: "false"}
+		}
 		el := t.goZero(*ty.Elem)
 		term := nilOf(s)
 		for range ty.Len {
@@ -191,6 +238,8 @@ func (t *translator) goZero(ty goreader.Type) val {
 		return val{term: term, sort: s, isNil: "false"}
 	case goreader.Error:
 		return val{term: nilError, sort: s}
+	case goreader.PointerKind:
+		return val{term: ptrNil(s), sort: s}
 	}
 	return val{term: bvLit(0, s), sort: s}
 }

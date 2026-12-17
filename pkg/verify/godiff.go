@@ -290,7 +290,7 @@ type goFail struct {
 }
 
 // goPanicKind is the panic each kind of obligation stands for.
-var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime", "make": "runtime", "allocation": "runtime", "capacity": "runtime"}
+var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime", "make": "runtime", "nil": "runtime", "allocation": "runtime", "capacity": "runtime"}
 
 // noneCompared is the error of a comparison that left out every input, each
 // past a limit of the model or, for a function that calls itself, too deep.

@@ -131,7 +131,7 @@ func (t *fn) signature() {
 		}
 		ty := t.param(recv)
 		t.f.Recv = &t.f.Params[len(t.f.Params)-1]
-		if ty.Kind != Struct {
+		if ty.Kind != Struct && (ty.Kind != PointerKind || ty.Elem.Kind != Struct) {
 			t.reject(recv.Pos(), "a method of anything but a struct is not read")
 		}
 	}
@@ -154,9 +154,6 @@ func (t *fn) signature() {
 			t.reject(v.Pos(), "a result named _ is not read")
 		}
 		if v.Name() != "" {
-			if holdsPointer(ty) {
-				t.reject(v.Pos(), "the zero value of %s holds a nil pointer, which is not read: a pointer is read only when it is made with &T{...}", ty.Go)
-			}
 			res.Name = t.name(v)
 			t.named = append(t.named, &Var{Name: res.Name, T: ty, At: t.f.At})
 		}
@@ -332,8 +329,11 @@ func (t *fn) valueFor(e ast.Expr, want Type) Expr {
 		if want.Kind == SliceKind {
 			return &Composite{T: want, Zero: true, At: t.pos(e.Pos())}
 		}
+		if want.Kind == PointerKind {
+			return &Nil{T: want, At: t.pos(e.Pos())}
+		}
 		if want.Kind != Error {
-			t.reject(e.Pos(), "nil is not read, but as an error or a slice")
+			t.reject(e.Pos(), "nil is not read, but as an error, a slice or a pointer")
 		}
 		return &Lit{Int: new(big.Int), T: want, At: t.pos(e.Pos())}
 	}
@@ -542,14 +542,8 @@ func (t *fn) targets(names []*ast.Ident) []string {
 }
 
 // zero is the zero value of ty, which pos makes: false, 0, "", nil for an
-// error, or a struct of zeros. A pointer's zero value is nil, which is not
-// read: a pointer is read only as what it points at, so one that may be nil
-// is refused, as the zero value of a pointer or of a struct with a pointer
-// field (an embedded *E included).
+// error or a pointer, or a struct of zeros.
 func (t *fn) zero(ty Type, pos token.Pos, at Pos) Expr {
-	if holdsPointer(ty) {
-		t.reject(pos, "the zero value of %s holds a nil pointer, which is not read: a pointer is read only when it is made with &T{...}", ty.Go)
-	}
 	return zeroOf(ty, at)
 }
 
@@ -566,6 +560,8 @@ func zeroOf(ty Type, at Pos) Expr {
 	case SliceKind:
 		// nil: the empty slice, and nil (see Composite.Zero).
 		return &Composite{T: ty, Zero: true, At: at}
+	case PointerKind:
+		return &Nil{T: ty, At: at}
 	case ArrayKind:
 		elems := make([]Expr, ty.Len)
 		for i := range elems {
@@ -578,15 +574,14 @@ func zeroOf(ty Type, at Pos) Expr {
 
 // holdsPointer reports whether ty is a pointer or a struct that holds one.
 func holdsPointer(ty Type) bool {
-	if ty.Kind != Struct {
-		return false
-	}
-	if ty.Pointer {
+	switch ty.Kind {
+	case PointerKind:
 		return true
-	}
-	for _, f := range ty.Fields {
-		if holdsPointer(f.Type) {
-			return true
+	case Struct:
+		for _, f := range ty.Fields {
+			if holdsPointer(f.Type) {
+				return true
+			}
 		}
 	}
 	return false
@@ -619,8 +614,8 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 		tagSentinel = isSentinel(te)
 		// A case compares with ==, which binary refuses for structs and
 		// pointers to them: Go compares a pointer by its address.
-		if te.Type().Kind == Struct {
-			t.reject(s.Tag.Pos(), "comparing structs, or pointers to them, is not read")
+		if k := te.Type().Kind; k == Struct || k == PointerKind || k == ArrayKind {
+			t.reject(s.Tag.Pos(), "comparing structs, arrays or pointers is not read")
 		}
 		// The tag is evaluated once, whatever it is.
 		t.temps++

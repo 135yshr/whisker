@@ -79,3 +79,21 @@ func TestJSONIsReadOfAFreshStructAndOfTypesByTheirPackage(t *testing.T) {
 		t.Errorf("G calls %v, want two encoders", keys)
 	}
 }
+
+// What encoding/json does with the tag option string on a string changed in
+// Go 1.27.1: it is read only when the Go that builds the module is a Go 1.27
+// of a known patch.
+func TestTheTagOptionStringOnAStringNeedsTheGoVersion(t *testing.T) {
+	src := "package lib\n\nimport \"encoding/json\"\n\ntype Q struct {\n\tS string `json:\"s,string\"`\n}\n\nfunc F(s string) (Q, error) {\n\tvar q Q\n\terr := json.Unmarshal([]byte(s), &q)\n\treturn q, err\n}\n"
+	for _, v := range []string{"go1.27.0", "go1.27.4"} {
+		if _, rej := newReaderAt(t, map[string]string{"lib/lib.go": src}, "amd64", v).Read(libPath, "F"); rej != nil {
+			t.Errorf("%s: %v", v, rej)
+		}
+	}
+	for _, v := range []string{"", "go1.28.0"} {
+		_, rej := newReaderAt(t, map[string]string{"lib/lib.go": src}, "amd64", v).Read(libPath, "F")
+		if rej == nil || !strings.Contains(rej.Error(), "changed in Go 1.27.1") {
+			t.Errorf("%q: got %v", v, rej)
+		}
+	}
+}

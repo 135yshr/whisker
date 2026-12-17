@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -97,8 +98,9 @@ func goModuleAt(t *testing.T, files map[string]string, arch string) (string, *go
 	}
 	std := importer.ForCompiler(token.NewFileSet(), "source", nil)
 	return root, goreader.New(goreader.Config{
-		Module: goModule,
-		GOARCH: arch,
+		Module:    goModule,
+		GOARCH:    arch,
+		GoVersion: runtime.Version(),
 		Locate: func(importPath string) (goreader.Files, error) {
 			rel := strings.TrimPrefix(strings.TrimPrefix(importPath, goModule), "/")
 			dir := filepath.Join(root, filepath.FromSlash(rel))

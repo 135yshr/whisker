@@ -2738,7 +2738,9 @@ What is read:
   that does not write it, assigned a slice written out, `make`, `nil` or its
   own `append`, and returned. A slice is not compared with `nil` (`[]T{}` and
   `nil` are both the empty slice here, but only `nil` is `== nil` in Go); A slice from outside, a parameter, is only read;
-- arrays of at most 64 elements, of what a slice may hold: `len(a)`, `a[i]`,
+- arrays of at most 64 elements, and of at most 4096 in all counting those of
+  the arrays they hold, of what a slice may hold but a slice of bytes
+  (`[][]byte` is read, `[2][]byte` is not): `len(a)`, `a[i]`,
   an array written out, `[3]T{a, b}` (the elements left out are zero values),
   `[...]T{a, b}`, the zero value, `for i, x := range a`, and `a[i] = v`. An
   array is a value, as in Go: `b := a` copies it, so writing to `b` leaves `a`
@@ -2772,7 +2774,9 @@ xs[i]`), a slice with a capacity (`xs[i:j:k]`, `make([]T, n, c)`), an element of
 slice written with its index, `xs == nil`, a range that assigns variables
 declared outside it (`for _, x = range xs`), slicing an array (`a[i:j]`,
 which shares it), comparing arrays, an element of an array written with its
-index, maps, a pointer to anything but a struct, `nil` as anything but an
+index, a conversion of a slice to an array (`[2]int(xs)`: Go panics on a
+shorter slice and keeps the first elements of a longer one), an array that
+holds itself (`type A [1][]A`), maps, a pointer to anything but a struct, `nil` as anything but an
 `error` or a slice, a pointer that may be nil (the zero value of a pointer, `var p *S`,
 or of a struct that holds one, a pointer field or an embedded `*E` left out of
 `T{...}`, a named result that is a pointer: a pointer is read only when it is
@@ -2958,8 +2962,12 @@ options `omitempty` and `string`. The option `string` writes a `bool` or an
 integer inside a JSON string, and a `string` as a JSON string written again as
 one (`"\"a\""`); read back, the text inside has to be that and no more,
 checked strictly as Go does (a surrogate escape not in a pair is an error), and
-`null`, or a string inside whose text is `null` (`"\"null\""`), keeps the
-field. A struct type of
+`null` keeps the field. Inside the string, what keeps it changed in Go 1.27.1,
+and the model follows the Go that builds the module (`go env GOVERSION`): with
+Go 1.27.0, a string inside whose text is `null` (`"\"null\""`) keeps it and the
+bare text `null` (`"null"`) is an error; from Go 1.27.1, the bare text keeps
+it and `"\"null\""` is the string `null`. With a Go that is not 1.27, the
+option `string` on a `string` field that is read back is refused. A struct type of
 your module with a `MarshalJSON` or `MarshalText` method of a value receiver is
 written by the method, read as any function is, when it has no loop and does
 not call itself; the bytes it gives are checked and written as Go does. The

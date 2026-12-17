@@ -32,24 +32,32 @@ func (r typeReader) of(t types.Type) (typ Type, why string) {
 	case *types.Struct:
 		return r.structType(t, u, spell)
 	case *types.Pointer:
-		// Only a struct is followed: a pointer type may point to itself
-		// (type P *P), which would be read without end.
-		if _, ok := u.Elem().Underlying().(*types.Struct); !ok {
-			return Type{}, "a pointer to anything but a struct is not read"
+		// Only a struct, an integer, a bool or a string is followed: a
+		// pointer type may point to itself (type P *P), which would be read
+		// without end.
+		switch e := u.Elem().Underlying().(type) {
+		case *types.Struct:
+		case *types.Basic:
+			if e.Info()&(types.IsInteger|types.IsBoolean|types.IsString) == 0 {
+				return Type{}, pointerTo
+			}
+		default:
+			return Type{}, pointerTo
 		}
 		el, why := r.of(u.Elem())
 		if why != "" {
 			return Type{}, why
 		}
-		if el.Kind != Struct || el.Pointer {
-			return Type{}, "a pointer to anything but a struct is not read"
+		switch el.Kind {
+		case Struct, Int, UInt, Bool, String:
+		default:
+			return Type{}, pointerTo
 		}
-		el.Pointer, el.Go = true, spell
-		return el, ""
+		return Type{Kind: PointerKind, Go: spell, Elem: &el}, ""
 	case *types.Slice:
 		return r.slice(t, u, spell)
 	case *types.Array:
-		return r.array(u, spell)
+		return r.array(t, u, spell)
 	case *types.Map:
 		return Type{}, "maps are not read"
 	case *types.Chan:
@@ -159,21 +167,39 @@ func (r typeReader) slice(t types.Type, u *types.Slice, spell string) (ty Type, 
 	return Type{Kind: SliceKind, Go: spell, Elem: &el}, ""
 }
 
+// pointerTo is why a pointer to what is not read is not.
+const pointerTo = "a pointer to anything but a struct, an integer, a bool or a string is not read"
+
 // maxArray is the longest array that is read: its zero value is written out
 // element by element.
 const maxArray = 64
 
+// maxCells is the most elements an array holds in all, counting those of the
+// arrays its elements hold: its zero value is written out to the last of
+// them.
+const maxCells = 4096
+
 // array reads an array: its elements are of a type that is read, and hold no
-// pointer nor error, as of a slice; it is not one of bytes, which Go
-// converts to and from a string only as a slice; and it has at most maxArray
-// elements.
-func (r typeReader) array(u *types.Array, spell string) (ty Type, why string) {
+// pointer nor error, as of a slice; it is not one of slices of bytes; it has
+// at most maxArray elements, and at most maxCells in all. An array that holds
+// itself is refused.
+func (r typeReader) array(t types.Type, u *types.Array, spell string) (ty Type, why string) {
 	if u.Len() > maxArray {
 		return Type{}, fmt.Sprintf("an array of more than %d elements is not read", maxArray)
+	}
+	if n, ok := types.Unalias(t).(*types.Named); ok {
+		if r.open[n] {
+			return Type{}, "an array that holds itself is not read"
+		}
+		r.open[n] = true
+		defer delete(r.open, n)
 	}
 	el, why := r.of(u.Elem())
 	if why != "" {
 		return Type{}, why
+	}
+	if int(u.Len())*cells(el) > maxCells {
+		return Type{}, fmt.Sprintf("an array of more than %d elements in all, counting those of the arrays it holds, is not read", maxCells)
 	}
 	switch {
 	case el.Kind == Error:
@@ -184,6 +210,22 @@ func (r typeReader) array(u *types.Array, spell string) (ty Type, why string) {
 		return Type{}, "an array of slices of bytes is not read"
 	}
 	return Type{Kind: ArrayKind, Go: spell, Elem: &el, Len: int(u.Len())}, ""
+}
+
+// cells is how many values a value of ty is written out as: of an array, its
+// length times those of its element, and of a struct, those of its fields.
+func cells(ty Type) int {
+	switch ty.Kind {
+	case ArrayKind:
+		return ty.Len * cells(*ty.Elem)
+	case Struct:
+		n := 0
+		for _, f := range ty.Fields {
+			n += cells(f.Type)
+		}
+		return max(n, 1)
+	}
+	return 1
 }
 
 // stringsInLoop is why a loop does not read a slice of strings, or of
@@ -248,7 +290,7 @@ func holdsSlice(ty Type) bool {
 	switch ty.Kind {
 	case SliceKind:
 		return true
-	case ArrayKind:
+	case ArrayKind, PointerKind:
 		return holdsSlice(*ty.Elem)
 	case Struct:
 		for _, f := range ty.Fields {

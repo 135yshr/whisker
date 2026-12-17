@@ -30,7 +30,7 @@ func TestAnAliasOfAStructHasTheStructsKey(t *testing.T) {
 // refused, not followed without end.
 func TestAPointerToItselfIsNotRead(t *testing.T) {
 	_, rej := lib(t, "type P *P\n\nfunc F(p P) int { return 0 }").Read(libPath, "F")
-	if rej == nil || !strings.Contains(rej.Error(), "a pointer to anything but a struct is not read") {
+	if rej == nil || !strings.Contains(rej.Error(), "a pointer to anything but a struct, an integer, a bool or a string is not read") {
 		t.Fatalf("got %v", rej)
 	}
 }

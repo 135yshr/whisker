@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// nilGo hands out a nil pointer, which the reader does not read, and reads
-// what a pointer it is given points at.
+// nilGo hands out a nil pointer, and reads what a pointer it is given points
+// at.
 const nilGo = `package lib
 
 type S struct{ X int }
@@ -47,5 +47,39 @@ func TestAFunctionParameterThatReturnsAGoStructIsNotProved(t *testing.T) {
 	want := "skipped: getX (parameter make is a function whose result holds a Go struct, which a caller's function may give as a nil pointer from Go, which is not read)"
 	if code != 0 || !strings.Contains(out, want) || !strings.Contains(out, "proved: getN") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// ptrGo hands out a pointer that is nil for a negative number.
+const ptrGo = `package lib
+
+type S struct{ X int }
+
+func Make(n int) *S {
+	if n < 0 {
+		return nil
+	}
+	return &S{X: n}
+}
+
+func GetX(p *S) int { return p.X }
+`
+
+// A Go pointer to a struct that Whisker is given is held as the struct: that
+// it is not nil is an obligation, and the struct is handed back as a pointer.
+func TestAGoPointerResultHasToBeNotNil(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
+		"fn good(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == n\n{\n  lib.getX(lib.make(n))\n}\n\n"+
+		"fn field(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == n\n{\n  lib.make(n).x\n}\n\n"+
+		"fn bad(n Int) Int\n  ensures true\n{\n  lib.getX(lib.make(n))\n}\n\n"+
+		"print(good(1))\nprint(field(1))\nprint(bad(1))\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", ptrGo)
+	out, errs, _ := verifyIn(t, path)
+	for _, want := range []string{"proved: good", "proved: field", "lib.make gives a Go pointer that is not nil"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\nstdout:\n%s\nstderr:\n%s", want, out, errs)
+		}
 	}
 }

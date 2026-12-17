@@ -46,6 +46,11 @@ type Config struct {
 	// int and uint are. When it is not one Go knows, what depends on that
 	// width is not read.
 	GOARCH string
+	// GoVersion is the version of the Go toolchain that builds the module,
+	// as go env GOVERSION says it (go1.27.5). What encoding/json does with
+	// the tag option string on a string changed in Go 1.27.1: with no
+	// version, or one before 1.27 or past it, that is not read.
+	GoVersion string
 	// Locate finds the files of a package of the module by its import path.
 	Locate func(importPath string) (Files, error)
 	// Import gives the types of a package outside the module, which the

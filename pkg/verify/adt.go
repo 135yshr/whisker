@@ -427,7 +427,7 @@ func (t *translator) member(e *ast.MemberExpr, env scope) (val, error) {
 			return val{}, unsup("the field %s: %s", ast.ExprString(e), why)
 		}
 		if !f.sort.isList() {
-			return fromGo(val{term: fmt.Sprintf("(%s %s)", f.sel, obj.term), sort: f.sort}, ws, ast.ExprString(e), nil)
+			return t.fromGo(val{term: fmt.Sprintf("(%s %s)", f.sel, obj.term), sort: f.sort}, ws, ast.ExprString(e), nil)
 		}
 		if !f.sort.equal(ws) {
 			return val{}, unsup("the field %s is a Go slice of elements that are not read as the list's", ast.ExprString(e))

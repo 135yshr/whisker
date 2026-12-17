@@ -1,6 +1,7 @@
 package goreader
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -97,7 +98,30 @@ type JSONField struct {
 	// OmitEmpty and Quoted say whether the tag says omitempty, and string
 	// (of a bool, an integer or a string).
 	OmitEmpty, Quoted bool
-	T                 *JSONType
+	// QuotedNull0 is set for a string with the tag option string, built
+	// with Go 1.27.0: a quoted string whose value is null leaves the field
+	// as it is, and the bare text null is an error. From Go 1.27.1 on, only
+	// the bare text null leaves it, and a quoted "null" is the string.
+	QuotedNull0 bool
+	T           *JSONType
+}
+
+// quotedNullOf says how the Go toolchain of the version v reads the tag
+// option string on a string (see JSONField.QuotedNull0), and whether that is
+// known: of Go 1.27 only.
+func quotedNullOf(v string) (go1270, ok bool) {
+	rest, found := strings.CutPrefix(v, "go1.27.")
+	if !found {
+		return false, false
+	}
+	n := 0
+	for n < len(rest) && rest[n] >= '0' && rest[n] <= '9' {
+		n++
+	}
+	if n == 0 || n < len(rest) && rest[n] != ' ' {
+		return false, false
+	}
+	return rest[:n] == "0", true
 }
 
 // jsonRefused says why a function of encoding/json that is not modeled is
@@ -642,6 +666,14 @@ func (pl *jsonPlanner) fields(ty types.Type, st *types.Struct) []JSONField {
 			}
 			if f.T.MarshalJSON != nil || f.T.MarshalText != nil {
 				pl.reject("the json tag string on %s.%s, whose type %s has a method MarshalJSON or MarshalText, is not read", of, sf.Name(), f.T.Reflect)
+			}
+			if f.T.Kind == JSONString && pl.decode {
+				v := pl.t.r.cfg.GoVersion
+				go1270, ok := quotedNullOf(v)
+				if !ok {
+					pl.reject("the json tag string on %s.%s, a string, is not read when the module is built with %s: what encoding/json does with it changed in Go 1.27.1, and is modeled for Go 1.27", of, sf.Name(), cmp.Or(v, "a Go of a version not known"))
+				}
+				f.QuotedNull0 = go1270
 			}
 		}
 		out = append(out, f)

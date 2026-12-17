@@ -172,8 +172,9 @@ var jsonInputs = []string{
 
 // jsonQuotedInputs are texts DecQ reads: a string's bytes that are, or are
 // not, a JSON string, with escapes and surrogates good and bad, cut short,
-// with bytes after, and null outside and inside, after a value that null
-// leaves as it is.
+// with bytes after, and null outside and inside, bare and quoted, after a
+// value that null leaves as it is: Go 1.27.0 and Go 1.27.1 differ there (see
+// goreader.JSONField), and the comparison is with the Go that runs it.
 var jsonQuotedInputs = []string{
 	`{"s":"\"x\""}`, `{"s":"null"}`, `{"s":"\"y\"","s":"\"null\""}`, `{"s":"\"y\"","s":"\"nul\\u006c\""}`, `{"s":"\"y\"","s":null,"o":"\"\""}`, `{"o":""}`,
 	`{"s":"\"y\"","s":"\"\\ud800\""}`, `{"s":"\"y\"","s":"x","o":"\"z\""}`,
@@ -186,6 +187,7 @@ var jsonQuotedInputs = []string{
 	`{"s":"\"\\u12\""}`, `{"s":"\"\\u12g4\""}`, `{"s":"\"\\q\""}`, `{"s":"\"\u0001\""}`, `{"s":"\"é\"x"}`, `{"s":"\"x\"é"}`, `{"s":"é"}`, `{"s":"\u2028"}`,
 	`{"s":"\"x\"\"y\""}`, `{"s":"\\u0022x\\u0022"}`, "{\"s\":\"\\\"\xff\\\"\"}", "{\"s\":\"\\\"\xe2\x82\\\"\"}", `{"s":"\"\ud800\""}`,
 	`{"s":5}`, `{"s":true}`, `{"s":["x"]}`, `{"s":{}}`, `{"s":"x","o":"y"}`, `{"o":"\"a<\\u003e\"","s":"\"b\""}`,
+	`{"s":"\"y\"","s":"null"}`, `{"s":"\"y\"","s":"nul\\u006c"}`, `{"s":" null"}`, `{"s":"null "}`, `{"s":"nullx"}`, `{"o":"\"z\"","o":"null"}`,
 }
 
 // jsonArrayInputs are texts DecA reads: arrays shorter and longer than the

@@ -113,10 +113,14 @@ func (t *translator) jsonValSort(jt *goreader.JSONType) string {
 }
 
 // jsonDecoder defines the function that decodes into a value of the plan jt,
-// with the tag option string if quoted, and answers its name.
-func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted bool) (string, error) {
+// with the tag option string if quoted, as Go 1.27.0 reads it of a string if
+// go1270 (see goreader.JSONField), and answers its name.
+func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go1270 bool) (string, error) {
 	st := t.useJSON()
 	key := jsonKey(jt, quoted)
+	if go1270 && quoted && jt.Kind == goreader.JSONString {
+		key += "0"
+	}
 	if fns, ok := st.dec[key]; ok {
 		return fns.write, nil
 	}
@@ -168,20 +172,29 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted bool) 
 		body = fmt.Sprintf("(ite (= c 110) %s (ite (or (= c 45) (j_isdigit c)) %s (ite (= c 34) %s %s)))", keep, num, str, other)
 	case goreader.JSONString:
 		str := "(let ((u (j_uq (jtl l)))) (jr (j_str (jp_v u)) (jp_rest u) sv))"
-		if quoted {
-			// The string's bytes, read again as a string: what they say
-			// is null leaves x as it is.
+		switch {
+		case quoted && go1270:
+			// The string's bytes, read again as a string: with Go
+			// 1.27.0, what they say is null leaves x as it is.
 			str = fmt.Sprintf(`(let ((u (j_uq (jtl l)))) (let ((w (jp_v u)) (r (jp_rest u)))
  (let ((e (ite ((_ is jnil) w) %s (ite (= (jhd w) 34) (j_auq (jtl w) "") (j_ec w %s)))))
  (ite (= e "") (let ((v (jp_v (j_uq (jtl w))))) (jr (ite (= v %s) x (j_str v)) r sv))
  %s))))`, stringLit(jsonEOF), stringLit("looking for beginning of object key string"), null, fail(`"string"`, "r", `(str.++ ": " e)`))
+		case quoted:
+			// From Go 1.27.1, the bytes null leave x as it is, and
+			// otherwise they are read again as a string.
+			str = fmt.Sprintf(`(let ((u (j_uq (jtl l)))) (let ((w (jp_v u)) (r (jp_rest u)))
+ (ite (= w %s) (jr x r sv)
+ (let ((e (ite ((_ is jnil) w) %s (ite (= (jhd w) 34) (j_auq (jtl w) "") (j_ec w %s)))))
+ (ite (= e "") (jr (j_str (jp_v (j_uq (jtl w)))) r sv)
+ %s)))))`, null, stringLit(jsonEOF), stringLit("looking for beginning of object key string"), fail(`"string"`, "r", `(str.++ ": " e)`))
 		}
 		body = fmt.Sprintf("(ite (= c 110) %s (ite (= c 34) %s %s))", keep, str, other)
 	case goreader.JSONSlice:
 		if jt.Elem.Kind == goreader.JSONSlice {
 			return "", unsup("%s: encoding/json of a slice of slices is not modeled", at)
 		}
-		ed, err := t.jsonDecoder(at, jt.Elem, false)
+		ed, err := t.jsonDecoder(at, jt.Elem, false, false)
 		if err != nil {
 			return "", err
 		}
@@ -212,7 +225,7 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted bool) 
 		// Each element is decoded into the one it holds, as Go merges; a
 		// JSON array shorter leaves the rest zero, and one longer has the
 		// values past the last element skipped.
-		ed, err := t.jsonDecoder(at, jt.Elem, false)
+		ed, err := t.jsonDecoder(at, jt.Elem, false, false)
 		if err != nil {
 			return "", err
 		}
@@ -280,7 +293,7 @@ func (t *translator) jsonMembers(at string, jt *goreader.JSONType, s sort, base 
 	}
 	field := make([]string, len(jt.Fields))
 	for k, f := range jt.Fields {
-		dec, err := t.jsonDecoder(at, f.T, f.Quoted)
+		dec, err := t.jsonDecoder(at, f.T, f.Quoted, f.QuotedNull0)
 		if err != nil {
 			return "", err
 		}
@@ -326,7 +339,7 @@ func (t *translator) stdUnmarshal(e *goreader.Std, args []val, res []sort) ([]st
 	if jt == nil || len(args) != 2 || !args[0].sort.isStr || len(res) != 2 || !res[1].equal(errorSort) {
 		return nil, unsup("%s: json.Unmarshal is not modeled here", e.At)
 	}
-	dec, err := t.jsonDecoder(e.At.String(), jt, false)
+	dec, err := t.jsonDecoder(e.At.String(), jt, false, false)
 	if err != nil {
 		return nil, err
 	}

@@ -101,10 +101,15 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 	}
 	args := make([]val, len(f.Params))
 	if recv != nil {
-		if want := t.goSort(f.Params[0].Type); !recv.sort.equal(want) {
+		want := t.goSort(f.Params[0].Type)
+		r := *recv
+		if isGoPtr(want) && deref(want, "").sort.equal(r.sort) {
+			r = val{term: ptrTo(want, r.term), sort: want}
+		}
+		if !r.sort.equal(want) {
 			return val{}, unsup("the receiver of %s is not of the type %s", written, f.Params[0].Type)
 		}
-		args[0] = *recv
+		args[0] = r
 	}
 	for i, a := range e.Args {
 		gv, err := t.toGo(evaluated[i], f.Params[i+first], f, a)
@@ -124,7 +129,7 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 		if why != "" {
 			return val{}, unsup("the result of %s: %s", written, why)
 		}
-		out[i], err = fromGo(got[i], ws, written, &f.Results[i].Type)
+		out[i], err = t.fromGo(got[i], ws, written, &f.Results[i].Type)
 		if err != nil {
 			return val{}, err
 		}
@@ -217,6 +222,11 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 		}
 		return val{term: v.term, sort: gs}, nil
 	}
+	if isGoPtr(gs) && isGoStruct(v.sort) && deref(gs, "").sort.equal(v.sort) {
+		// Whisker holds a pointer to a struct as the struct, the same Go
+		// type; it came from Go not nil (see fromGo).
+		return val{term: ptrTo(gs, v.term), sort: gs}, nil
+	}
 	if gs.isBool || v.sort.isBool || gs.isStr || v.sort.isStr || gs.data != nil || v.sort.data != nil || gs.isList() || v.sort.isList() {
 		// A list is handed over element by element; one of elements the
 		// bridge would have to narrow is not modeled, and is refused.
@@ -262,8 +272,22 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 // fromGo reads a Go result r, of the Go type gt where it is known, back as
 // the Whisker value of sort ws the bridge makes of it: a Go integer becomes
 // the same number as an Int or a UInt, which it always fits; a bool, a
-// string, a struct and an array are what they are.
-func fromGo(r val, ws sort, written string, gt *goreader.Type) (val, error) {
+// string, a struct and an array are what they are. A pointer to a struct is
+// the struct, which Whisker holds as the same Go type: that it is not nil is
+// an obligation, as a program that reads it would stop.
+func (t *translator) fromGo(r val, ws sort, written string, gt *goreader.Type) (val, error) {
+	if isGoPtr(r.sort) {
+		d := deref(r.sort, r.term)
+		if !isGoStruct(d.sort) || !d.sort.equal(ws) {
+			return val{}, unsup("%s is a Go pointer to something but a struct, which is not supported", written)
+		}
+		t.goObligation("result", fmt.Sprintf("%s gives a Go pointer that is not nil", written), isNilPtr(r.sort, r.term))
+		var inner *goreader.Type
+		if gt != nil && gt.Kind == goreader.PointerKind {
+			inner = gt.Elem
+		}
+		return t.fromGo(d, ws, written, inner)
+	}
 	if hasList(r.sort) && !crossesWhole(r.sort, gt) {
 		// A nil slice crosses to Whisker as (), not as an empty list. A Go
 		// struct that holds one crosses whole; reading the slice from it is
@@ -325,13 +349,17 @@ func isGoStruct(s sort) bool {
 
 // nilTracked reports whether s is a Go struct whose every slice the model
 // knows the nil of: a field that is a slice, of what holds no slice or of
-// such structs, or a struct such as s. A slice of slices is not one: a nil
+// such structs, or a struct such as s, or a pointer to one. A slice of slices is not one: a nil
 // slice in it would cross as an empty list.
 func nilTracked(s sort) bool {
 	if !isGoStruct(s) {
 		return false
 	}
 	for _, f := range s.data.variants[0].fields {
+		if isGoPtr(f.sort) {
+			// What a pointer points at crosses with it.
+			f.sort = deref(f.sort, "").sort
+		}
 		switch {
 		case f.hidden || !hasList(f.sort):
 		case f.sort.isList():
@@ -764,9 +792,9 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		}
 		to := t.goSort(e.T)
 		if to.isBool || x.sort.isBool || to.isStr || x.sort.isStr || to.data != nil || x.sort.data != nil || to.isList() || x.sort.isList() || e.T.Kind == goreader.Error {
-			// A pointer to a struct is read as the struct, a named string
-			// type as a string, and a named slice type as a list of its
-			// elements: such a conversion changes nothing.
+			// A named string type is read as a string, and a named slice
+			// type as a list of its elements: such a conversion changes
+			// nothing.
 			if !to.equal(x.sort) {
 				return val{}, unsup("%s: a Go conversion from %s to %s is not translated", e.At, e.X.Type(), e.T)
 			}
@@ -933,6 +961,35 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			fields[i] = v
 		}
 		return val{term: t.goBuild(s, fields), sort: s}, nil
+	case *goreader.Ref:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		return val{term: ptrTo(t.goSort(e.T), x.term), sort: t.goSort(e.T)}, nil
+	case *goreader.Nil:
+		s := t.goSort(e.T)
+		return val{term: ptrNil(s), sort: s}, nil
+	case *goreader.IsNil:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		if !isGoPtr(x.sort) {
+			return val{}, unsup("%s: a comparison with nil of something that is not a pointer in %s", e.At, fr.f.Qualified)
+		}
+		return val{term: isNilPtr(x.sort, x.term), sort: boolSort}, nil
+	case *goreader.Deref:
+		x, err := t.goExpr(fr, e.X, env)
+		if err != nil {
+			return val{}, err
+		}
+		if !isGoPtr(x.sort) {
+			return val{}, unsup("%s: what something that is not a pointer points at in %s", e.At, fr.f.Qualified)
+		}
+		// Go panics on a nil pointer.
+		t.goObligation("nil", fmt.Sprintf("the pointer at %s is not nil (in %s)", e.At, fr.f.Qualified), isNilPtr(x.sort, x.term))
+		return deref(x.sort, x.term), nil
 	case *goreader.Select:
 		x, err := t.goExpr(fr, e.X, env)
 		if err != nil {

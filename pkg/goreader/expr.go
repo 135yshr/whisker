@@ -36,9 +36,10 @@ func (t *fn) expr(e ast.Expr) Expr {
 			return &Unary{Op: e.Op.String(), X: x, T: t.typeOf(e), At: t.pos(e.OpPos)}
 		case token.AND:
 			if lit, ok := ast.Unparen(e.X).(*ast.CompositeLit); ok {
-				return t.composite(lit, t.typeOf(e))
+				ty := t.typeOf(e)
+				return &Ref{X: t.composite(lit, *ty.Elem), T: ty, At: t.pos(e.OpPos)}
 			}
-			t.reject(e.Pos(), "taking the address of anything but a struct written out is not read")
+			t.reject(e.Pos(), "taking the address of anything but a struct written out is not read: the pointer would share the variable")
 		case token.ARROW:
 			t.reject(e.Pos(), "channels are not read")
 		}
@@ -62,9 +63,7 @@ func (t *fn) expr(e ast.Expr) Expr {
 	case *ast.SliceExpr:
 		return t.slice(e)
 	case *ast.StarExpr:
-		x := t.expr(e.X)
-		// What a pointer points at is the struct it is read as.
-		return &Convert{X: x, T: t.typeOf(e), At: t.pos(e.Pos())}
+		return &Deref{X: t.expr(e.X), T: t.typeOf(e), At: t.pos(e.Pos())}
 	case *ast.TypeAssertExpr:
 		t.reject(e.Pos(), "a type assertion is not read")
 	case *ast.SelectorExpr:
@@ -158,9 +157,14 @@ func (t *fn) selector(e *ast.SelectorExpr) Expr {
 	}
 	x := t.expr(e.X)
 	at := t.pos(e.Sel.Pos())
-	// A field of an embedded struct is reached through it.
+	// A field of an embedded struct is reached through it, and a field of
+	// what a pointer points at through the pointer.
 	for _, i := range sel.Index() {
 		st := x.Type()
+		if st.Kind == PointerKind {
+			x = &Deref{X: x, T: *st.Elem, At: at}
+			st = *st.Elem
+		}
 		if st.Kind != Struct || i >= len(st.Fields) {
 			t.reject(e.Pos(), "this field is not read")
 		}
@@ -197,10 +201,18 @@ func (t *fn) sentinelRef(pos token.Pos, v *types.Var) Expr {
 	return &Lit{Int: big.NewInt(int64(s.ID)), Sentinel: s, T: Type{Kind: Error, Go: "error"}, At: t.pos(pos)}
 }
 
-// binary reads x op y. nil is read where the other operand is an error.
-// Strings are compared as Go compares them, byte by byte; structs, and
-// pointers to them, are not compared.
+// binary reads x op y. nil is read where the other operand is an error, and a
+// pointer is compared only with nil. Strings are compared as Go compares
+// them, byte by byte; structs and arrays are not compared.
 func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
+	if p, ok := t.nilPointerTest(e); ok {
+		at := t.pos(e.OpPos)
+		var out Expr = &IsNil{X: p, T: t.typeOf(e), At: at}
+		if e.Op == token.NEQ {
+			out = &Unary{Op: "!", X: out, T: out.Type(), At: at}
+		}
+		return out
+	}
 	var x, y Expr
 	switch {
 	case isNil(t.p.info, e.X):
@@ -227,8 +239,32 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 		t.reject(e.OpPos, "comparing structs, or pointers to them, is not read")
 	case ArrayKind:
 		t.reject(e.OpPos, "comparing arrays is not read")
+	case PointerKind:
+		// Go compares two pointers by their addresses, which a pointer
+		// read as what it points at does not have.
+		t.reject(e.OpPos, "comparing pointers is read only with nil")
 	}
 	return &Binary{Op: op, X: x, Y: y, T: t.typeOf(e), At: t.pos(e.OpPos)}
+}
+
+// nilPointerTest reads p == nil, p != nil and nil == p of a pointer p: the
+// pointer.
+func (t *fn) nilPointerTest(e *ast.BinaryExpr) (Expr, bool) {
+	if e.Op != token.EQL && e.Op != token.NEQ {
+		return nil, false
+	}
+	other := e.X
+	switch {
+	case isNil(t.p.info, e.Y):
+	case isNil(t.p.info, e.X):
+		other = e.Y
+	default:
+		return nil, false
+	}
+	if _, ok := t.p.info.TypeOf(other).Underlying().(*types.Pointer); !ok {
+		return nil, false
+	}
+	return t.expr(other), true
 }
 
 // isSentinel answers whether x is one of the module's sentinel errors.
@@ -273,9 +309,6 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 	}
 	for i, f := range ty.Fields {
 		if fields[i] == nil {
-			if holdsPointer(f.Type) {
-				t.reject(e.Pos(), "a struct written out without its field %s, whose zero value holds a nil pointer, is not read: a pointer is read only when it is made with &T{...}", f.Name)
-			}
 			fields[i] = zeroOf(f.Type, at)
 		}
 	}
@@ -386,8 +419,13 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 			}
 			t.reject(e.Pos(), "a conversion to or from a string is not read, but for []rune(s) and string(rs)")
 		}
-		if to.Kind == Struct || to.Kind == Error {
-			t.reject(e.Pos(), "a conversion of a struct or an error is not read")
+		if to.Kind == Struct || to.Kind == Error || to.Kind == PointerKind {
+			t.reject(e.Pos(), "a conversion of a struct, a pointer or an error is not read")
+		}
+		if to.Kind == ArrayKind && t.isSlice(e.Args[0]) {
+			// Go panics on a slice shorter than the array, and keeps its
+			// first elements of a longer one: the model has neither.
+			t.reject(e.Pos(), "a conversion of a slice to an array is not read")
 		}
 		return &Convert{X: x, T: to, At: at}
 	}
@@ -425,6 +463,10 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 				return &Len{X: t.expr(e.Args[0]), T: t.typeOf(e), At: at}
 			}
 			t.reject(e.Pos(), "len of anything but a string, a slice or an array is not read")
+		}
+		if obj.Name() == "new" && len(e.Args) == 1 {
+			ty := t.typeOf(e)
+			return &Ref{X: zeroOf(*ty.Elem, at), T: ty, At: at}
 		}
 		if obj.Name() == "make" {
 			ty := t.typeOf(e)
@@ -505,9 +547,25 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 	}
 	var args []Expr
 	if recv != nil {
-		args = append(args, t.expr(recv))
+		// Go takes the address of the receiver for a method of a pointer
+		// receiver, and reads what a pointer points at for one of a value
+		// receiver.
+		x := t.expr(recv)
+		_, wantPtr := sig.Recv().Type().(*types.Pointer)
+		switch isPtr := x.Type().Kind == PointerKind; {
+		case wantPtr && !isPtr:
+			x = &Ref{X: x, T: t.convert(recv.Pos(), sig.Recv().Type()), At: at}
+		case !wantPtr && isPtr:
+			x = &Deref{X: x, T: *x.Type().Elem, At: at}
+		}
+		args = append(args, x)
 	}
-	for _, a := range e.Args {
+	for i, a := range e.Args {
+		if isNil(t.p.info, a) && i < sig.Params().Len() && (!sig.Variadic() || i != sig.Params().Len()-1) {
+			// nil is read as the parameter's type says.
+			args = append(args, t.valueFor(a, t.convert(a.Pos(), sig.Params().At(i).Type())))
+			continue
+		}
 		args = append(args, t.expr(a))
 	}
 	key := fo.Pkg().Path() + "\x00" + name

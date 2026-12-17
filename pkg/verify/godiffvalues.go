@@ -14,9 +14,10 @@ import (
 // The comparison program and the model write a value the same way, a token
 // with no space in it: a number, true or false, a string quoted as Go quotes
 // it in ASCII with a space written \x20, a struct as {its fields, by commas},
-// a slice as [its elements, by commas], and an error as nil or error(its
-// message). A struct handed to the program is an *rt.List of its fields, and
-// a slice an *rt.List of its elements.
+// a slice as [its elements, by commas], a pointer as nil or & and what it
+// points at, and an error as nil or error(its message). A struct handed to
+// the program is an *rt.List of its fields, a slice an *rt.List of its
+// elements, and a pointer an *rt.List of none (nil) or of what it points at.
 
 // quoteToken quotes s as a token.
 func quoteToken(s string) string {
@@ -46,6 +47,12 @@ func goToken(v rt.Value, ty goreader.Type) string {
 			}
 			return "[" + strings.Join(parts, ",") + "]"
 		}
+	case goreader.PointerKind:
+		if l, ok := v.(*rt.List); ok && len(l.Items) == 0 {
+			return "nil"
+		} else if ok && len(l.Items) == 1 {
+			return "&" + goToken(l.Items[0], *ty.Elem)
+		}
 	}
 	return goValue(v)
 }
@@ -63,8 +70,36 @@ func genFor(ty goreader.Type) rttesting.Gen {
 		return goSliceGen(ty)
 	case goreader.ArrayKind:
 		return goArrayGen(ty)
+	case goreader.PointerKind:
+		return goPointerGen(ty)
 	}
 	return rttesting.WidthGen(ty.Bits, ty.Signed)
+}
+
+// goPointerGen generates pointers of ty: nil first and then one in four
+// times, and otherwise a pointer to a value drawn.
+func goPointerGen(ty goreader.Type) rttesting.Gen {
+	el := genFor(*ty.Elem)
+	return rttesting.Gen{
+		Name: ty.Go,
+		Generate: func(r *rand.Rand, i int) rt.Value {
+			if i == 0 || r.IntN(4) == 0 {
+				return rt.NewList()
+			}
+			return rt.NewList(el.Generate(r, i))
+		},
+		Shrink: func(v rt.Value) []rt.Value {
+			l, ok := v.(*rt.List)
+			if !ok || len(l.Items) == 0 {
+				return nil
+			}
+			out := []rt.Value{rt.NewList()}
+			for _, sh := range el.Shrink(l.Items[0]) {
+				out = append(out, rt.NewList(sh))
+			}
+			return out
+		},
+	}
 }
 
 // goArrayGen generates arrays of ty: each of its elements drawn.
@@ -261,6 +296,13 @@ func smtGoValue(v rt.Value, ty goreader.Type, s sort) string {
 			}
 			return term
 		}
+	case goreader.PointerKind:
+		if l, ok := v.(*rt.List); ok && isGoPtr(s) {
+			if len(l.Items) == 0 {
+				return ptrNil(s)
+			}
+			return ptrTo(s, smtGoValue(l.Items[0], *ty.Elem, deref(s, "").sort))
+		}
 	}
 	return smtValue(v, s)
 }
@@ -352,6 +394,17 @@ func modelToken(v sexp, ty goreader.Type, s sort, named []*goreader.Sentinel) st
 			parts = append(parts, modelToken(v.list[1], *ty.Elem, *s.elem, named))
 			v = unwrapAs(expandLets(v.list[2]))
 		}
+	case goreader.PointerKind:
+		if !isGoPtr(s) {
+			break
+		}
+		if v.isAtom() && v.atom == ptrNil(s) {
+			return "nil"
+		}
+		if v.isAtom() || len(v.list) != 2 || !v.list[0].isAtom() || v.list[0].atom != s.data.variants[1].ctor {
+			return "(a pointer the solver did not write out)"
+		}
+		return "&" + modelToken(v.list[1], *ty.Elem, deref(s, "").sort, named)
 	}
 	return number(v.atom, Param{Bits: s.bits, Signed: s.signed}).String()
 }

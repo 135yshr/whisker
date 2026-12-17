@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -26,6 +27,12 @@ func newReader(t *testing.T, files map[string]string) *goreader.Reader {
 // newReaderArch is newReader for a target architecture.
 func newReaderArch(t *testing.T, files map[string]string, arch string) *goreader.Reader {
 	t.Helper()
+	return newReaderAt(t, files, arch, runtime.Version())
+}
+
+// newReaderAt is newReader for a target architecture and a Go version.
+func newReaderAt(t *testing.T, files map[string]string, arch, version string) *goreader.Reader {
+	t.Helper()
 	root := t.TempDir()
 	files["go.mod"] = "module " + module + "\n\ngo 1.27\n"
 	for name, text := range files {
@@ -39,8 +46,9 @@ func newReaderArch(t *testing.T, files map[string]string, arch string) *goreader
 	}
 	std := importer.ForCompiler(token.NewFileSet(), "source", nil)
 	return goreader.New(goreader.Config{
-		Module: module,
-		GOARCH: arch,
+		Module:    module,
+		GOARCH:    arch,
+		GoVersion: version,
 		Locate: func(importPath string) (goreader.Files, error) {
 			rel := strings.TrimPrefix(strings.TrimPrefix(importPath, module), "/")
 			dir := filepath.Join(root, filepath.FromSlash(rel))
@@ -170,8 +178,8 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"range assigning its element", "func F(p []int) int {\n\tfor _, x := range p {\n\t\tx = p[x]\n\t}\n\treturn 0\n}", "5", "a loop that assigns x, which the loop declares, is not read"},
 		{"range loop", "func F(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}", "4", "the byte offset a range over a string gives is not read"},
 		{"loop without a condition", "func F(a int) int {\n\tfor i := 0; ; i++ {\n\t\tif i == a {\n\t\t\treturn i\n\t\t}\n\t}\n}", "4", "a loop without a condition is not read"},
-		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, or pointers to them, is not read"},
-		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, or pointers to them, is not read"},
+		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, arrays or pointers is not read"},
+		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, arrays or pointers is not read"},
 		{"loop in a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\tfor j := 0; j < a; j++ {\n\t\t}\n\t}\n\treturn a\n}", "5", "a loop inside a loop is not read"},
 		{"slice of bytes", "func F(p []byte) int { return 0 }", "3", "a slice of bytes is not read"},
 		{"slice of pointers", "type S struct{ X int }\n\nfunc F(p []*S) int { return 0 }", "5", "a slice of pointers, or of structs that hold one, is not read"},
@@ -204,11 +212,13 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"write to a map", "func F(a int) int {\n\tvar m map[int]int\n\tm[a] = 1\n\treturn a\n}", "5", "an assignment to an element of anything but a slice is not read"},
 		{"range assigning outside", "func F(p []int) int {\n\tvar x int\n\tfor _, x = range p {\n\t}\n\treturn x\n}", "5", "a range that assigns variables declared outside it is not read"},
 		{"method", "type S int\n\nfunc (s S) M() int { return 0 }\n\nfunc F(a int) int { return a }\n\nfunc G(a S) int { return a.M() }", "5", "a method of anything but a struct is not read"},
-		{"pointer", "func F(p *int) int { return 0 }", "3", "a pointer to anything but a struct is not read"},
+		{"pointer to a slice", "func F(p *[]int) int { return 0 }", "3", "a pointer to anything but a struct, an integer, a bool or a string is not read"},
+		{"address of a variable", "func F(a int) int {\n\tp := &a\n\treturn *p\n}", "4", "taking the address of anything but a struct written out is not read: the pointer would share the variable"},
+		{"pointers compared", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\treturn p == &S{X: n}\n}", "7", "comparing pointers is read only with nil"},
+		{"write through a pointer", "type S struct{ X int }\n\nfunc F(p *S) int {\n\tp.X = 1\n\treturn 0\n}", "6", "an assignment to anything but a variable is not read"},
 		{"map", "func F(p map[int]int) int { return 0 }", "3", "maps are not read"},
 		{"error first", "func F(a int) (error, int) { return nil, a }", "3", "an error is read only as the last result"},
 		{"error parameter", "func F(e error) int { return 0 }", "3", "a parameter of type error is not read"},
-		{"nil pointer", "type S struct{ X int }\n\nfunc F(a int) *S { return nil }", "5", "nil is not read, but as an error or a slice"},
 		{"recursion with a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t}\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn F(a - 1)\n}", "3", "a function that calls itself, directly or through others, is not read when it has a loop"},
 		{"recursion in a loop", "func G(a int) int {\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn G(a - 1)\n}\n\nfunc F(xs []int) int {\n\tt := 0\n\tfor _, x := range xs {\n\t\tt += G(x)\n\t}\n\treturn t\n}", "13", "a call, in a loop, of lib.G, which calls itself, is not read"},
 		{"floating point", "func F(a float64) int { return 0 }", "3", "floating point is not read"},

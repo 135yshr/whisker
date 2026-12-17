@@ -24,8 +24,9 @@ import (
 // the reader reads the files on disk: then no package of the module is read.
 func newModuleReader(module, dir string, imports []string, target goTarget, lister gopkg.Lister, load func(string) (*gotypes.Package, error)) *goreader.Reader {
 	return goreader.New(goreader.Config{
-		Module: module,
-		GOARCH: target.arch,
+		Module:    module,
+		GOARCH:    target.arch,
+		GoVersion: target.version,
 		Locate: func(importPath string) (goreader.Files, error) {
 			if target.overlay {
 				return goreader.Files{}, errors.New("the build uses an overlay (-overlay in GOFLAGS), so the files it compiles may not be the ones on disk, which are what is read")
@@ -85,21 +86,23 @@ func newModuleReader(module, dir string, imports []string, target goTarget, list
 type goTarget struct {
 	arch    string
 	overlay bool
+	// version is the Go toolchain's, as go env GOVERSION says it.
+	version string
 }
 
 // goTargetOf asks the go command about a build in dir, in the build's
 // environment, with GOFLAGS as go env settles it. The values are read as JSON:
 // GOFLAGS may hold a newline, which the go command takes as a separator.
 func (c *Compiler) goTargetOf(dir string) goTarget {
-	cmd := c.goCommand(dir, "env", "-json", "GOARCH", "GOFLAGS")
+	cmd := c.goCommand(dir, "env", "-json", "GOARCH", "GOFLAGS", "GOVERSION")
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	var env struct{ GOARCH, GOFLAGS string }
+	var env struct{ GOARCH, GOFLAGS, GOVERSION string }
 	if err := cmd.Run(); err != nil || json.Unmarshal(out.Bytes(), &env) != nil {
 		// The width of int is unknown, so nothing is read.
 		return goTarget{}
 	}
-	return goTarget{arch: env.GOARCH, overlay: hasOverlay(env.GOFLAGS)}
+	return goTarget{arch: env.GOARCH, overlay: hasOverlay(env.GOFLAGS), version: env.GOVERSION}
 }
 
 // hasOverlay reports whether a GOFLAGS value sets -overlay, with one dash or
