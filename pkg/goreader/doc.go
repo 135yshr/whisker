@@ -11,13 +11,18 @@
 //
 //   - functions: non-generic, top-level, returning one result or several
 //     (named results and a bare return included), and methods of a struct type
-//     of the module, with a value receiver or a pointer receiver
+//     of the module, with a value receiver or a pointer receiver; an
+//     UnmarshalJSON or UnmarshalText that encoding/json calls is read as
+//     writing what its receiver points at (see Func.WritesRecv)
 //   - types: int, int8 ... int64, uint8 ... uint32, uint, uint64, bool, string,
 //     the named types whose underlying type is one of these, structs of the
-//     module whose fields are of types that are read, pointers to them,
-//     slices of these but pointers, structs that hold one, errors, bytes and
-//     strings (not yet), outside a type with methods, and error as the last
-//     result
+//     module whose fields are of types that are read, pointers to them and
+//     to integers, bools and strings (nil, or the value they point at, which
+//     nothing writes through), slices and arrays (of at most 64 elements,
+//     and 4096 in all) of these but errors, bytes and strings (not yet)
+//     and, in an array, slices of bytes, outside a type with methods, maps
+//     from strings (of a type without methods) to any of these but slices
+//     and errors, outside a type with methods, and error as the last result
 //   - statements: if/else (with an init statement), return, a value switch
 //     without fallthrough, a tagless switch, :=, var and =, x op= y, x++ and
 //     x--, blocks, panic with a constant argument of a basic type (an alias of
@@ -39,7 +44,14 @@
 //     xs[i:j], []T{...}, make([]T, n) (Make) and the zero value or nil,
 //     which is empty, but not xs == nil; xs[i] = v (Update)
 //     and xs = append(xs, ...) (Append) of a slice made in the function that
-//     shares its elements with nothing (see checkWrites); for errors, nil and
+//     shares its elements with nothing (see checkWrites); for arrays, len(a),
+//     a[i], [n]T{...}, the zero value, a range and a[i] = v (Update), an
+//     array being a value that assigning copies; for maps, map[string]T{...}
+//     with no constant key after one that is not a constant, and make
+//     (Composite), the zero value and nil (Nil), m[k] (Index), v, ok
+//     := m[k] (Lookup), len(m), m == nil (IsNil), and m[k] = v (Update) and
+//     delete(m, k) (Delete) of a map made in the function that is shared with
+//     nothing (see checkWrites); for errors, nil and
 //     sentinels; a rune, an int32, a rune literal, []rune(s) (Runes) and
 //     string(rs) of a []rune (RunesString)
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
@@ -58,9 +70,11 @@
 // that names its index (an offset in bytes), joining strings, conversions to
 // or from a string other than []rune(s) and string(rs), writing to a slice from outside or to one
 // that could share its elements, other forms of append, a slice with a
-// capacity (xs[i:j:k]), arrays, maps, pointers to anything
-// but a struct, a pointer that may be nil (the zero value of a pointer or of a
-// struct that holds one), assignments to fields or through pointers, comparing structs,
+// capacity (xs[i:j:k]), slicing or comparing an array, a range over a map,
+// writing to a map from outside or one that could be shared, clear, pointers to anything
+// but a struct, an integer, a bool or a string, the address of a variable,
+// comparing two pointers but with nil, assignments to fields or through
+// pointers, comparing structs,
 // methods of anything but a struct, method values, errors made in a function
 // (errors.New in a body, fmt.Errorf), wrapping, error types of the module,
 // a function that calls itself and has a loop (Func.Recursive), a call in a

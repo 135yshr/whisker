@@ -22,12 +22,40 @@ import (
 // not finish with.
 //
 // A struct of the module is a datatype of the solver's, one constructor of a
-// selector per field, the same for a pointer to it: a pointer is only read. A
-// Go error is nil or one of the module's sentinel errors (see goreader), a
-// number: 0 for nil, and the sentinel's ID otherwise.
+// selector per field. A pointer is one too, nil or a pointer to the value it
+// points at: the reader reads no write through a pointer, no address of a
+// variable and no comparison of two pointers, so a pointer is that value. A
+// Go error is a GoError: a number and a message. nil is 0 and "", one of the
+// module's sentinel errors (see goreader) its ID and message, and an error a
+// modeled function of the standard library makes, as encoding/json does,
+// errorMade and its message: a value no comparison the reader reads (with nil
+// or a sentinel) finds equal to anything else.
 
 // errorSort is the sort of a Go error.
-var errorSort = sort{bits: 32}
+var errorSort = sort{data: &dataSort{name: "GoError", same: "go:error", base: "GoError", show: "error", isStruct: true,
+	variants: []variantSort{{name: "error", show: "error", ctor: "goerr", fields: []fieldSort{
+		{name: "id", sel: "goerr_id", sort: sort{bits: 32}},
+		{name: "msg", sel: "goerr_msg", sort: stringSort},
+	}}}}}
+
+// errorMade is the number of an error a modeled function makes.
+const errorMade = 0xffffffff
+
+// errorLit is the GoError of the number id and the message msg.
+func errorLit(id int64, msg string) string {
+	return fmt.Sprintf("(goerr %s %s)", bvLit(id, sort{bits: 32}), stringLit(msg))
+}
+
+// nilError is the GoError nil is.
+var nilError = errorLit(0, "")
+
+// errorMessage is the message of the GoError term err: "" for nil.
+func errorMessage(err string) string { return "(goerr_msg " + err + ")" }
+
+// isNilError is whether the GoError term err is nil.
+func isNilError(err string) string {
+	return fmt.Sprintf("(= (goerr_id %s) %s)", err, bvLit(0, sort{bits: 32}))
+}
 
 // GoTypeSource is what the Go packages may also offer verify: a type of the
 // user's module as the reader reads a value of it, and the module's sentinel
@@ -46,8 +74,10 @@ func (t *translator) goSort(ty goreader.Type) sort {
 		t.usesStrings = true
 		return stringSort
 	case goreader.Error:
+		t.usesStrings = true
+		t.need(errorSort)
 		return errorSort
-	case goreader.Struct, goreader.SliceKind:
+	case goreader.Struct, goreader.SliceKind, goreader.ArrayKind, goreader.PointerKind, goreader.MapKind:
 		if t.sorts == nil {
 			t.sorts = newSortReader(nil)
 		}
@@ -68,11 +98,56 @@ func (r *sortReader) goField(ty goreader.Type) sort {
 		return stringSort
 	case goreader.Struct:
 		return r.goData(ty)
-	case goreader.SliceKind:
+	case goreader.SliceKind, goreader.ArrayKind:
 		el := r.goField(*ty.Elem)
 		return sort{elem: &el}
+	case goreader.PointerKind:
+		return r.goPtr(ty)
+	case goreader.MapKind:
+		return r.goMap(ty)
 	}
 	return sort{bits: ty.Bits, signed: ty.Signed}
+}
+
+// goPtr is the datatype of a pointer: nil, or a pointer to the value it
+// points at, which nothing writes through (see goreader), built once for
+// what it points at.
+func (r *sortReader) goPtr(ty goreader.Type) sort {
+	el := r.goField(*ty.Elem)
+	same := "goptr:" + el.same()
+	if s, ok := r.built[same]; ok {
+		return s
+	}
+	name := "GoPtr_" + symbolPart(el.tag())
+	show := "*" + ty.Elem.Go
+	d := &dataSort{name: name, same: same, base: name, show: show, variants: []variantSort{
+		{name: "nil", show: "nil", ctor: name + "_nil"},
+		{name: "ptr", show: "&", ctor: name + "_ptr", fields: []fieldSort{{name: "deref", sel: name + "_deref", sort: el}}},
+	}}
+	r.built[same] = sort{data: d}
+	return r.built[same]
+}
+
+// isGoPtr reports whether the sort is of a Go pointer.
+func isGoPtr(s sort) bool {
+	return s.data != nil && strings.HasPrefix(s.data.same, "goptr:")
+}
+
+// ptrNil is the nil pointer of the pointer sort s.
+func ptrNil(s sort) string { return s.data.variants[0].ctor }
+
+// ptrTo is the pointer of the sort s to the value x.
+func ptrTo(s sort, x string) string { return s.data.variants[1].build([]string{x}) }
+
+// isNilPtr is whether the pointer x of the sort s is nil.
+func isNilPtr(s sort, x string) string {
+	return fmt.Sprintf("((_ is %s) %s)", ptrNil(s), x)
+}
+
+// deref is what the pointer x of the sort s points at, where it is not nil.
+func deref(s sort, x string) val {
+	f := s.data.variants[1].fields[0]
+	return val{term: fmt.Sprintf("(%s %s)", f.sel, x), sort: f.sort}
 }
 
 // goData is the datatype of a struct of the module, built once for its Key.
@@ -88,6 +163,16 @@ func (r *sortReader) goData(ty goreader.Type) sort {
 	v := variantSort{name: show, show: show, ctor: name}
 	for _, f := range ty.Fields {
 		v.fields = append(v.fields, fieldSort{name: f.Name, sel: name + "." + f.Name, sort: r.goField(f.Type)})
+	}
+	// Of a slice field, the model keeps two more: whether it is nil, and
+	// the elements past its length that its array holds and encoding/json
+	// would decode into (see jsondec.go). Nothing else reads them.
+	for i, f := range ty.Fields {
+		if f.Type.Kind == goreader.SliceKind {
+			v.fields = append(v.fields,
+				fieldSort{name: f.Name + "$nil", sel: name + "." + f.Name + "$nil", sort: boolSort, hidden: true, of: i},
+				fieldSort{name: f.Name + "$tail", sel: name + "." + f.Name + "$tail", sort: v.fields[i].sort, hidden: true, of: i})
+		}
 	}
 	d.variants = []variantSort{v}
 	r.built[same] = sort{data: d}
@@ -125,9 +210,9 @@ func (r *sortReader) goType(g types.GoType) (s sort, why string) {
 	return r.goData(ty), ""
 }
 
-// goZero is the zero value of a Go type. It stands only for the results of a
-// function every path of which panics, which no run reaches: a pointer that
-// may be nil is not read (see goreader), so a pointer here is never read.
+// goZero is the zero value of a Go type: of an array, its elements' zero
+// values, and of a pointer, nil. It also stands for the results of a
+// function every path of which panics, which no run reaches.
 func (t *translator) goZero(ty goreader.Type) val {
 	s := t.goSort(ty)
 	switch ty.Kind {
@@ -136,13 +221,29 @@ func (t *translator) goZero(ty goreader.Type) val {
 	case goreader.String:
 		return val{term: `""`, sort: s}
 	case goreader.Struct:
-		fields := make([]string, len(ty.Fields))
+		fields := make([]val, len(ty.Fields))
 		for i, f := range ty.Fields {
-			fields[i] = t.goZero(f.Type).term
+			fields[i] = t.goZero(f.Type)
 		}
-		return val{term: s.data.variants[0].build(fields), sort: s}
+		return val{term: t.goBuild(s, fields), sort: s}
 	case goreader.SliceKind:
-		return val{term: nilOf(s), sort: s}
+		return val{term: nilOf(s), sort: s, isNil: "true"}
+	case goreader.ArrayKind:
+		if ty.Len == 0 {
+			return val{term: nilOf(s), sort: s, isNil: "false"}
+		}
+		el := t.goZero(*ty.Elem)
+		term := nilOf(s)
+		for range ty.Len {
+			term = fmt.Sprintf("(cons_%s %s %s)", s.smt(), el.term, term)
+		}
+		return val{term: term, sort: s, isNil: "false"}
+	case goreader.Error:
+		return val{term: nilError, sort: s}
+	case goreader.PointerKind:
+		return val{term: ptrNil(s), sort: s}
+	case goreader.MapKind:
+		return val{term: mapNil(s), sort: s}
 	}
 	return val{term: bvLit(0, s), sort: s}
 }
@@ -166,17 +267,6 @@ func (t *translator) sentinel(e *ast.MemberExpr, m types.GoMember) (val, error) 
 	}
 	t.usesStrings = true
 	return val{term: stringLit(s.Message), sort: stringSort}, nil
-}
-
-// goMessage is the message of the Go error err: the one of the sentinel it
-// is, of those named, and "" for nil.
-func goMessage(err val, named []*goreader.Sentinel) string {
-	term := `""`
-	for i := len(named) - 1; i >= 0; i-- {
-		s := named[i]
-		term = fmt.Sprintf("(ite (= %s %s) %s %s)", err.term, bvLit(int64(s.ID), errorSort), stringLit(s.Message), term)
-	}
-	return term
 }
 
 // sentinelsOf are the sentinels f and what it calls name, each once.
@@ -280,4 +370,47 @@ func (t *translator) goSentinel(e *ast.MemberExpr) (types.GoMember, bool) {
 	}
 	m, ok := t.info.GoSentinels[e]
 	return m, ok
+}
+
+// goBuild is the struct of the datatype s with the fields fields: what the
+// model keeps beside a slice field is whether it is nil, as the field's value
+// says (a choice of the solver's where it does not), and no elements past its
+// length.
+func (t *translator) goBuild(s sort, fields []val) string {
+	v := s.data.variants[0]
+	terms := make([]string, len(v.fields))
+	for i, f := range v.fields {
+		switch {
+		case !f.hidden:
+			terms[i] = fields[i].term
+		case f.sort.isBool:
+			terms[i] = t.nilOf(fields[f.of])
+		default:
+			terms[i] = nilOf(f.sort)
+		}
+	}
+	return v.build(terms)
+}
+
+// nilOf is whether the Go slice v is nil: a choice of the solver's where the
+// model does not know.
+func (t *translator) nilOf(v val) string {
+	if v.isNil != "" {
+		return v.isNil
+	}
+	return t.declare("go_nil", boolSort).term
+}
+
+// hiddenSel is the selector of the hidden field of s that keeps what of
+// (nil or tail) of the field at index i, or "".
+func hiddenSel(s sort, i int, what string) string {
+	if s.data == nil {
+		return ""
+	}
+	for _, f := range s.data.variants[0].fields {
+		if f.hidden && f.of == i && strings.HasSuffix(f.name, "$"+what) {
+			return f.sel
+		}
+	}
+	return ""
 }

@@ -118,7 +118,7 @@ func TestWhatRegexpDoesBesidesMatchingIsRefused(t *testing.T) {
 		{"MatchString of a pattern that does not compile", "func F(s string) bool {\n\tok, _ := regexp.MatchString(`a(`, s)\n\treturn ok\n}", "the pattern \"a(\" does not compile"},
 		{"a Regexp passed on", "func g(re *regexp.Regexp) bool { return true }\n\nfunc F(s string) bool { return g(regexp.MustCompile(`a`)) }", "regexp.MustCompile is read only where a new variable is set to it once"},
 		{"a Regexp as a parameter", "func F(re *regexp.Regexp, s string) bool { return re.MatchString(s) }", "a Regexp is not a value that is read"},
-		{"Match of bytes", "func F(b []byte) bool { return regexp.MustCompile(`a`).Match(b) }", "a slice of bytes is not read"},
+		{"Match of bytes", "func F(b []byte) bool { return regexp.MustCompile(`a`).Match(b) }", "a slice of bytes is not read here"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			files := map[string]string{"lib/lib.go": "package lib\n\nimport \"regexp\"\n\n" + c.src}

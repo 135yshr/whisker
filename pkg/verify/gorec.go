@@ -230,8 +230,8 @@ func (t *translator) lemmaParams(lemma *ast.FuncStmt, f *goreader.Func, args []v
 // lemmaResult is what a Go call of f returns, an uninterpreted function of its
 // arguments: as Go results, and as the lemma's result.
 func (t *translator) lemmaResult(lemma *ast.FuncStmt, f *goreader.Func, args []val) (goResults []val, result val, err error) {
-	if len(f.Results) != 1 || f.Results[0].Type.Kind == goreader.Error {
-		return nil, val{}, unsup("%s calls itself and gives more than one result, or an error, which a lemma does not speak of", f.Qualified)
+	if len(f.Results) != 1 || f.Results[0].Type.Kind == goreader.Error || f.Results[0].Type.Kind == goreader.PointerKind {
+		return nil, val{}, unsup("%s calls itself and gives more than one result, an error or a pointer, which a lemma does not speak of", f.Qualified)
 	}
 	gs := t.goSort(f.Results[0].Type)
 	// The key holds the package's path: a function of one name in another
@@ -243,7 +243,7 @@ func (t *translator) lemmaResult(lemma *ast.FuncStmt, f *goreader.Func, args []v
 	if why != "" {
 		return nil, val{}, unsup("the result of the lemma %s: %s", lemma.Name, why)
 	}
-	w, err := fromGo(r, ws, f.Qualified)
+	w, err := t.fromGo(r, ws, f.Qualified, &f.Results[0].Type)
 	if err != nil {
 		return nil, val{}, err
 	}

@@ -290,7 +290,7 @@ type goFail struct {
 }
 
 // goPanicKind is the panic each kind of obligation stands for.
-var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime", "make": "runtime", "allocation": "runtime", "capacity": "runtime"}
+var goPanicKind = map[string]string{"divisor": "divide", "shift": "shift", "panic": "panic", "index": "runtime", "slice": "runtime", "make": "runtime", "nil": "runtime", "allocation": "runtime", "capacity": "runtime"}
 
 // noneCompared is the error of a comparison that left out every input, each
 // past a limit of the model or, for a function that calls itself, too deep.
@@ -343,7 +343,12 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	}
 	m := &goModelOf{f: f}
 	for i, p := range f.Params {
-		m.params = append(m.params, t.declare(fmt.Sprintf("arg%d", i+1), t.goSort(p.Type)))
+		a := t.declare(fmt.Sprintf("arg%d", i+1), t.goSort(p.Type))
+		if a.sort.isList() {
+			// The runner makes a slice of what it is given, never nil.
+			a.isNil = "false"
+		}
+		m.params = append(m.params, a)
 	}
 	results, err := t.callGo(f, m.params, "")
 	if err != nil {

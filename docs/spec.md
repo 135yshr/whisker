@@ -2690,7 +2690,8 @@ What is read:
 - the types `int`, `int8` to `int64`, `uint8` to `uint32` (a Whisker `Int`),
   `uint` and `uint64` (a `UInt`), `bool`, `string`, and named types made from
   these; a struct of your module whose fields are of types that are read, and
-  a pointer to one; a slice of any of these, except a slice of pointers, of
+  a pointer to one, to an integer, to a `bool` or to a `string`, which may be
+  nil; a slice of any of these, except a slice of
   errors, of bytes (a `[]byte` is a `String` at the boundary), and of strings
   (not read yet), or of structs that hold any of these; and `error` as the last
   result of a function. A slice is not read in a type with methods, its own or
@@ -2724,8 +2725,38 @@ What is read:
   `>=`; calls of the functions of `strings`, `unicode` and `unicode/utf8`
   that verify models, and matching with a `regexp` pattern that is a constant
   (below);
-- structs: `T{}` and `T{f: v}`, `&T{...}`, a field read `p.f`, through a
-  pointer too, and `*p`;
+- structs: `T{}` and `T{f: v}`, and a field read `p.f`;
+- pointers: `&T{...}`, `new(T)`, `new(v)` (a new variable that holds `v`), the zero value and `nil`, `p == nil` and
+  `p != nil`, and what a pointer points at, `*p` and `p.f`, which Go panics on
+  when `p` is nil, so that it is not is asked (the obligation `nil`). A method
+  of a pointer receiver is called on a value as Go calls it, on its address,
+  when what it gives holds no pointer (one could be that address, which sees
+  what the variable is given later), and one of a value receiver on what a
+  pointer points at. Nothing writes
+  through a pointer and nothing takes the address of a variable, so a pointer
+  shares nothing: it is nil or the value it points at. A result that crosses
+  to Whisker holds at most one pointer to a struct: two may be one
+  (`p := &S{}; return T{A: p, B: p}`), and the bridge reads a pointer it meets
+  a second time as a handle, whose fields Whisker cannot read;
+- maps from strings, `map[string]T`, of what a slice may hold but a slice,
+  a slice of bytes or an error, and maps too: a map written out
+  (`map[string]T{k: v}`, where no constant key follows one that is not a
+  constant: Go puts the entries whose keys and values are constants in
+  first, so `map[string]int{a: 1, "z": 3}` holds 1 under `"z"` when `a` is
+  `"z"`), `make(map[string]T)` (a size, if given, is a
+  constant), the zero value and `nil`, `m[k]` (the zero value where `m` does
+  not hold `k`), `v, ok := m[k]`, `len(m)`, `m == nil` and `m != nil`. A map
+  the function makes itself, written out, with `make` or as `nil`, may be
+  written to, `m[k] = v` (`m[k] += v`, `m[k]++`), which Go panics on when `m`
+  is nil, so that it is not is asked (the obligation `nil`), and deleted from,
+  `delete(m, k)`, as long as it is shared with nothing: it may otherwise only
+  be indexed, given to `len`, compared with `nil`, given to a call whose
+  result holds no slice or map, assigned a map written out, `make` or `nil`,
+  and returned. A map from outside is only read. A map is the keys it holds,
+  each with its value, or nil; a map crosses to Whisker as a `Dict` of its
+  values, the same type or an integer that an `Int` holds, and that it is not
+  nil is asked (the bridge reads nil as `()`); a map held in what crosses, and
+  a `Dict` handed to Go, are not read;
 - slices: `len(xs)`, `xs[i]` (the element at `i`), `xs[i:j]`, `xs[i:]` and
   `xs[:j]`, a slice written out,
   `[]T{a, b}`, `make([]T, n)` (`n` zero values), and the zero value, `var xs
@@ -2738,6 +2769,16 @@ What is read:
   that does not write it, assigned a slice written out, `make`, `nil` or its
   own `append`, and returned. A slice is not compared with `nil` (`[]T{}` and
   `nil` are both the empty slice here, but only `nil` is `== nil` in Go); A slice from outside, a parameter, is only read;
+- arrays of at most 64 elements, and of at most 4096 in all counting those of
+  the arrays they hold (an empty array counts as one), of what a slice may hold but a slice of bytes
+  (`[][]byte` is read, `[2][]byte` is not): `len(a)`, `a[i]`,
+  an array written out, `[3]T{a, b}` (the elements left out are zero values),
+  `[...]T{a, b}`, the zero value, `for i, x := range a`, and `a[i] = v`. An
+  array is a value, as in Go: `b := a` copies it, so writing to `b` leaves `a`
+  as it was, and a parameter may be written to. An array crosses to Whisker as
+  a list of its length; a list handed to an array parameter has to be of that
+  length, which is an obligation, as the bridge refuses any other, and a
+  struct or a list that holds an array is not handed to Go;
 - for an `error`, `nil` and a sentinel error of the module (below);
 - `panic` with a constant of a basic type, or of an alias of one (an untyped
   constant, a string, an integer or a bool; a named type is not read, since
@@ -2751,7 +2792,7 @@ What is not read, and the reason the error gives: a loop of another form
 that assigns its own `i` or `x`, a bound that reads a variable the body
 assigns (Go reads it again before each iteration), a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
-with a loop of its own), a `range` over anything but an integer, a slice or a string, a range over a
+with a loop of its own), a `range` over anything but an integer, a slice, an array or a string, a range over a
 string that names its index (`for i, r := range s`: the index is the offset of
 the rune in bytes, which is not read), a conversion
 to or from a string but for `[]rune(s)` and `string(rs)`, writing to
@@ -2762,13 +2803,22 @@ than `xs = append(xs, a, ...)` (`ys = append(xs, a)`, `append(xs, ys...)`), an
 assignment of several values that writes an element (`xs[i], xs[j] = xs[j],
 xs[i]`), a slice with a capacity (`xs[i:j:k]`, `make([]T, n, c)`), an element of a
 slice written with its index, `xs == nil`, a range that assigns variables
-declared outside it (`for _, x = range xs`), arrays, maps, a pointer to anything but a struct, `nil` as anything but an
-`error` or a slice, a pointer that may be nil (the zero value of a pointer, `var p *S`,
-or of a struct that holds one, a pointer field or an embedded `*E` left out of
-`T{...}`, a named result that is a pointer: a pointer is read only when it is
-made with `&T{...}`), an assignment to a field or through a pointer, comparing structs,
-or pointers to them, with `==` or in a `switch` on one (Go compares a pointer
-by its address), a
+declared outside it (`for _, x = range xs`), slicing an array (`a[i:j]`,
+which shares it), comparing arrays, an element of an array written with its
+index, a conversion of a slice to an array (`[2]int(xs)`: Go panics on a
+shorter slice and keeps the first elements of a longer one), an array that
+holds itself (`type A [1][]A`), a map whose keys are not strings or are of a
+type with methods (`encoding/json` writes a key with its `MarshalText`), a map
+of slices or of errors, a map of a type with methods or in a struct that has
+them, a range over a map (Go visits its keys in an order of its own), writing
+to a map from outside or one that could be shared (`k := m`, `S{M: m}`, a map
+read from another), `clear`, `make` of a map with a size that is not a
+constant, a pointer to anything but a struct, an
+integer, a `bool` or a `string`, `nil` as anything but an `error`, a slice, a
+pointer or a map, the address of a variable (`&x`, which would share it), a conversion
+of a pointer, an assignment to a field or through a pointer, comparing
+structs or arrays, with `==` or in a `switch` on one, and comparing two
+pointers but with `nil` (Go compares a pointer by its address), a
 method of anything but a struct, a method as a value, a method of an embedded
 field, an `error` as a parameter or anywhere but the last result, an error made
 in a function (`errors.New` in a body, `fmt.Errorf`), a wrapped error, an error
@@ -2785,7 +2835,8 @@ has `import "C"` is read, nor of a package that imports one: what `C` declares
 is known only to cgo, which even a constant such as `unsafe.Sizeof` of a
 struct with a `C` field depends on), and a call of anything outside the
 module, the standard library included, but for the functions of `strings`,
-`unicode` and `unicode/utf8`, and matching with `regexp`, below.
+`unicode` and `unicode/utf8`, matching with `regexp`, and `Marshal`,
+`MarshalIndent`, `Unmarshal` and `Valid` of `encoding/json`, below.
 
 ###### `strings`, `unicode` and `unicode/utf8`
 
@@ -2927,6 +2978,109 @@ or split (`FindString`, `FindStringSubmatch`, `ReplaceAllString`, `Split`,
 function or kept in a field. `Match` takes a `[]byte`, which is not read
 yet, so it is refused with that reason.
 
+###### `encoding/json`
+
+Of `encoding/json`, `json.Marshal`, `json.MarshalIndent`, `json.Unmarshal` and
+`json.Valid` are read. Go 1.27 builds `encoding/json` on `encoding/json/v2`
+(the experiment `jsonv2` is on by default): the model is what that does with
+the options `encoding/json` gives it, byte for byte and error message for
+error message, compared with Go on each type of the tests and on JSON texts
+valid and not, broken a little and at random. A program built with
+`GOEXPERIMENT=nojsonv2` (or `none`) runs the `encoding/json` of Go 1.24, whose
+error messages differ, so then no call of it is read (`go env GOEXPERIMENT`
+says what the build has). The API of `encoding/json/v2` and
+`encoding/json/jsontext` themselves is not read.
+
+The types read are `bool`, the integer types, `string`, the structs of your
+module, slices and arrays of these, pointers to them as the reader reads
+pointers, maps from strings to them as the reader reads maps, and the types of
+your module whose underlying type is one of them.
+A nil map is written `null`, and any other as an object of its keys in the
+order of their bytes, each written as a string is (a key that is not valid
+UTF-8 has U+FFFD in its place, so two keys may be written alike), and
+`omitempty` leaves out a map with no keys, nil or not. Read back, `null` makes
+a map nil, and an object puts each member's value, read into a zero value,
+under its key, in the map it holds or in one made where it is nil: a key read
+twice holds the second value, and a map read twice keeps the keys of the
+first. A nil pointer is written `null`, and `omitempty` leaves out only a nil one;
+read back, `null` makes a pointer nil, and anything else is read into what it
+points at, made first, from a zero value, where it is nil (so a value of the
+wrong kind still leaves one made). `json.Unmarshal(data, &p)` of a pointer `p`
+is read as of any other variable. Of a struct, the exported fields are read in the order they are
+declared, with their tags: a name, which must need no escaping, `-`, and the
+options `omitempty` and `string`. The option `string` writes a `bool` or an
+integer inside a JSON string, and a `string` as a JSON string written again as
+one (`"\"a\""`); read back, the text inside has to be that and no more,
+checked strictly as Go does (a surrogate escape not in a pair is an error), and
+`null` keeps the field. Inside the string, what keeps it changed in Go 1.27.1,
+and the model follows the Go that builds the module (`go env GOVERSION`): with
+Go 1.27.0, a string inside whose text is `null` (`"\"null\""`) keeps it and the
+bare text `null` (`"null"`) is an error; from Go 1.27.1, the bare text keeps
+it and `"\"null\""` is the string `null`. With a Go that is not 1.27, the
+option `string` on a `string` field that is read back is refused. A struct type of
+your module with a `MarshalJSON` or `MarshalText` method of a value receiver is
+written by the method, read as any function is, when it has no loop and does
+not call itself; the bytes it gives are checked and written as Go does. A
+struct type of your module with an `UnmarshalJSON` or `UnmarshalText` method of
+a pointer receiver is read back by the method (`UnmarshalJSON` where it has
+both), under the same conditions, which `json.Unmarshal` alone calls: the
+method is read as a function of what its receiver points at, which gives what
+that is when it returns, so it may write `*r = v`, `r.F = v` and `r.F.G = v`
+(no field reached through a pointer or of an embedded struct, and one field
+in an assignment), and uses the receiver `r` only so, as `*r` or `r.F`. The
+model is the method's, for every receiver and every bytes, so a method that may
+panic, or whose model holds of each value only, such as one that indexes the
+bytes or takes their length, is refused. `UnmarshalJSON` is given the bytes of
+the value as they are in the text, `null` included, and called on what the
+field holds, so a member named twice calls it twice; `UnmarshalText` is given
+the bytes a JSON string says, `null` leaves the value, and anything else is the
+error `json: cannot unmarshal K into Go struct field S.x of type T: JSON value
+must be string type`, where `K` is the kind of the value: `number`, `bool`,
+`array` or `object`. The error a method gives is the error
+`json.Unmarshal` gives, as it is (a sentinel error stays one), when it is the
+first; decoding goes on past it, and what the method wrote before it returned
+the error is kept. The rest is refused with its reason: `any` and the other interfaces, floating point, a `[]byte` (which is
+written in base64; an array of bytes is written as numbers, and is read), a
+slice or an array of slices or of arrays, a type of another package
+(`time.Time`, `json.Number`, `json.RawMessage`, ...) and so its `MarshalJSON`,
+such a method of a type that is not a struct or of an embedded field,
+`MarshalJSON` or `MarshalText` of a pointer receiver and `UnmarshalJSON` or
+`UnmarshalText` of a value receiver, an embedded field, two fields of one name, any other option, and `Encoder`, `Decoder`, `Compact`,
+`Indent`, `HTMLEscape` and the methods of the package's types.
+
+`json.Unmarshal(data, &x)` is read where `x` is a local variable declared with
+no value (`var x T`) or as `T{}`, which nothing names between its declaration
+and the call: it decodes into the zero value, as Go does, so that a field the
+JSON does not name keeps it. `data` is checked whole first, and a syntax error
+is the error; then each value is decoded, `null` leaving what it is decoded
+into (and making a slice nil), an array decoded element by element into the
+elements it holds, the ones past the end of the JSON array set to zero and the
+values past its last element skipped, a value of another kind than the field's an
+error that is kept if it is the first, and members matched to fields by name,
+then by case folding. A string that is not valid UTF-8 is written with each
+invalid byte as U+FFFD, as Go does, so it is not read back as it was.
+
+A slice that is a field of a Go struct read in Whisker crosses as a list. A
+nil slice would cross as `()`, so where Whisker reads such a field, that it is
+not nil is an obligation, which `Unmarshal` of an array or `[]` meets and of
+`null` does not.
+
+What a proof needs of JSON written and read back, the solver would find only
+by induction over the bytes. So for each type, verify states and proves
+lemmas before the obligations: what a value written starts with, that it is
+bytes, that it is scanned as one JSON value, and that it is read back as it
+was, its strings valid UTF-8, with what JSON does not write (a field tagged
+`-` or unexported, whether an empty slice was nil where `omitempty` leaves it
+out) zero. Each is proved from the lemmas of the types it is made of, and of a
+slice's elements by induction on the list; a lemma not proved is left out.
+They rest on lemmas of the model, of escaping, unquoting and the digits of a
+number, each proved by induction in verify's tests, but one, which is
+assumed: that `utf8.ValidString` of a string is the model's validity of its
+bytes, which a test checks on sample strings, valid and not. Types have lemmas when
+their names are plain ASCII, their slices of `bool` or integers, and they have
+no method and no option `string`; others are proved, if at all, from the model
+alone.
+
 A *sentinel error* is the one package variable that is read:
 `var ErrX = errors.New("message")` at the top level of a package of your
 module, with a constant string, that nothing in the module assigns, takes the
@@ -3023,8 +3177,11 @@ A Go `string` is the solver's `String`, as a Whisker one is, so `len(s)`
 counts bytes on both sides, and `s[i]` in Go and `toBytes(s)` in Whisker are
 the same bytes. `s[i]` asks whether `0 <= i < len(s)` and `s[i:j]` whether
 `0 <= i <= j <= len(s)`, as Go panics otherwise. A struct is a value of its
-fields, and a pointer to one is the struct it points at, since nothing writes
-through it. A slice is a `List` of its elements, and a nil slice the empty
+fields, and a pointer nil or the value it points at, since nothing writes
+through it and nothing compares two. A Go pointer to a struct that Whisker is
+given is the struct, the same Go type, so that it is not nil is asked
+(`lib.make gives a Go pointer that is not nil`), and a struct Whisker hands
+to a pointer parameter is a pointer to it. A slice is a `List` of its elements, and a nil slice the empty
 one: a slice that is written to shares its array with no other, so two slices
 that do cannot be told apart. `xs[i]` asks whether `0 <= i < len(xs)`, and so
 does `xs[i] = v`, after it has evaluated `xs`, `i` and `v`; `append(xs, a)` is

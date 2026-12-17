@@ -38,8 +38,7 @@ const (
 	Bool
 	// String is string: a run of bytes, of a length that is an int.
 	String
-	// Struct is a struct of the module, or a pointer to one: Fields says what
-	// it holds. A pointer is read as what it points at, which is only read.
+	// Struct is a struct of the module: Fields says what it holds.
 	Struct
 	// Error is error: nil, or one of the module's sentinel errors (see
 	// Sentinel).
@@ -48,6 +47,21 @@ const (
 	// read writes to one, so a nil slice is the empty one, and two slices that
 	// share an array cannot be told apart from two that do not.
 	SliceKind
+	// ArrayKind is an array, of Len elements of the type Elem. It is a value,
+	// as in Go: assigning one copies it, so writing to an element of one
+	// changes no other. Slicing one, which would share it, is not read.
+	ArrayKind
+	// PointerKind is a pointer to an Elem, a struct, an integer, a bool or a
+	// string: nil, or what it points at. What it points at is only read, and
+	// a pointer is made only to a value of its own (&T{...}, new(T)), so a
+	// pointer is the value it points at, or nil.
+	PointerKind
+	// MapKind is a map from strings to Elem: nil, or the keys it holds, each
+	// with its value. Its keys are of a string type without methods; its
+	// values are not slices or errors. A map that is written to (m[k] = v,
+	// delete) is one the function made and shares with nothing (see
+	// checkWrites), so a map is the value it holds, and nil.
+	MapKind
 )
 
 // Type is a type that is read. Named types are what they are made of: the
@@ -63,19 +77,32 @@ type Type struct {
 	Go string
 	// Fields are the fields of a Struct, in order.
 	Fields []Field
-	// Pointer is set for a pointer to a Struct.
-	Pointer bool
 	// Key names a Struct apart from every other: its type with full import
-	// paths, the same for a pointer to it.
+	// paths.
 	Key string
-	// Elem is the type of the elements of a SliceKind.
+	// Elem is the type of the elements of a SliceKind or an ArrayKind, what
+	// a PointerKind points at, and the values of a MapKind.
 	Elem *Type
+	// Len is the number of elements of an ArrayKind.
+	Len int
+	// Bytes is set, of a String, for a slice of bytes ([]byte, or a type
+	// whose underlying type it is): it is read as the string of the bytes it
+	// holds. It is only read: nothing that is read writes to one, appends to
+	// one, makes one or compares one with nil, so a nil slice of bytes is the
+	// empty one, as for a SliceKind. It is not read where Whisker hands one to
+	// Go or Go one to Whisker, which reads a nil one as no value.
+	Bytes bool
 }
 
-// Field is a field of a struct.
+// Field is a field of a struct. Tag is its tag, as the source wrote it;
+// Embedded is set for an embedded field, and Exported for one whose name is
+// exported.
 type Field struct {
-	Name string
-	Type Type
+	Name     string
+	Type     Type
+	Tag      string
+	Embedded bool
+	Exported bool
 }
 
 // Sentinel is a sentinel error of the module: a package variable declared
@@ -124,6 +151,13 @@ type Func struct {
 	// it is nil for a function. Name is then the type's name, a dot, and the
 	// method's.
 	Recv *Param
+	// WritesRecv reports that the method, an UnmarshalJSON or UnmarshalText
+	// of a pointer receiver that encoding/json calls, is read as writing
+	// what its receiver points at: Recv is then of the type the receiver
+	// points at, holding what it points at when the method is called, and
+	// the first result is what it points at when the method returns. Nothing
+	// but encoding/json calls a method read so.
+	WritesRecv bool
 	// Sentinels are the sentinel errors the function names, once each.
 	Sentinels []*Sentinel
 	// Loops reports whether the function, or one it calls, has a loop.
@@ -327,16 +361,17 @@ type Call struct {
 	At      Pos
 }
 
-// Len is len(X) of a string, its length in bytes, or of a slice, its number of
-// elements: an int.
+// Len is len(X) of a string, its length in bytes, of a slice or an array,
+// its number of elements, or of a map, its number of keys: an int.
 type Len struct {
 	X  Expr
 	T  Type
 	At Pos
 }
 
-// Index is X[I] of a string, the byte at I, or of a slice, the element at I.
-// I has to be in range.
+// Index is X[I] of a string, the byte at I, or of a slice or an array, the
+// element at I: I has to be in range. Of a map, it is the value under the
+// key I, or the zero value of the map's values where it holds none.
 type Index struct {
 	X, I Expr
 	T    Type
@@ -354,10 +389,18 @@ type Slice struct {
 // Composite is a struct written out, T{...} or &T{...}: Fields has a value for
 // each field, in order, the zero value where none is written. Of a SliceKind, it is
 // the slice written out, []T{...}, and Fields are its elements, in order: none
-// for the zero value, which is the empty slice.
+// for the zero value, which is the empty slice. Zero is set, of a SliceKind,
+// for the zero value, nil, which encoding/json tells from a slice written out
+// with no elements. Of an ArrayKind, Fields are its Len elements, the zero
+// value where none is written. Of a MapKind, it is the map written out,
+// map[string]T{k: v, ...}, or made with make, which is empty and not nil:
+// Keys are its keys and Fields their values, in order, each entry
+// replacing one of the same key before it; Zero is set for nil.
 type Composite struct {
 	Fields []Expr
+	Keys   []Expr
 	T      Type
+	Zero   bool
 	At     Pos
 }
 
@@ -388,15 +431,77 @@ func (e *Make) Pos() Pos   { return e.At }
 
 // Update is the slice X with the element at I replaced by V: what xs[i] = v
 // leaves in xs, of a slice made in the function that shares its elements with
-// nothing (see checkWrites). I has to be in range; X, I and V are evaluated
-// before it is checked, as Go does.
+// nothing (see checkWrites), or of an array. I has to be in range; X, I and V are evaluated
+// before it is checked, as Go does. Of a map, made in the function and shared
+// with nothing, it is the map with V under the key I: X has to be not nil, as
+// Go panics on a write to a nil map.
 type Update struct {
 	X, I, V Expr
 	T       Type
 	At      Pos
 }
 
-// Select is the field at Field of X, a struct or a pointer to one.
+// Ref is a pointer to X, a value of its own: &T{...}, new(T) or new(v). It is not
+// nil.
+type Ref struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
+// Deref is what the pointer X points at: *p, or p in p.f. X has to be not
+// nil, as Go panics on a nil one.
+type Deref struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
+// Lookup is v, ok := X[K] of a map X: the value under the key K, or the zero
+// value, and whether the map holds the key. It is read only as the value of
+// an assignment to two targets.
+type Lookup struct {
+	X, K Expr
+	T    Type
+	At   Pos
+}
+
+// Delete is delete(X, K) of a map X: the map without the key K. It is nil
+// where X is.
+type Delete struct {
+	X, K Expr
+	T    Type
+	At   Pos
+}
+
+func (e *Lookup) Type() Type { return e.T }
+func (e *Delete) Type() Type { return e.T }
+func (e *Lookup) Pos() Pos   { return e.At }
+func (e *Delete) Pos() Pos   { return e.At }
+
+// Nil is the nil pointer, or the nil map, of the type T.
+type Nil struct {
+	T  Type
+	At Pos
+}
+
+// IsNil is X == nil of a pointer or a map X: a Bool.
+type IsNil struct {
+	X  Expr
+	T  Type
+	At Pos
+}
+
+func (e *Ref) Type() Type   { return e.T }
+func (e *Deref) Type() Type { return e.T }
+func (e *Nil) Type() Type   { return e.T }
+func (e *IsNil) Type() Type { return e.T }
+func (e *Ref) Pos() Pos     { return e.At }
+func (e *Deref) Pos() Pos   { return e.At }
+func (e *Nil) Pos() Pos     { return e.At }
+func (e *IsNil) Pos() Pos   { return e.At }
+
+// Select is the field at Field of X, a struct.
 type Select struct {
 	X     Expr
 	Field int

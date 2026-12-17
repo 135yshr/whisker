@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/gopkg"
 	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/types"
 )
@@ -43,6 +46,11 @@ type fieldSort struct {
 	name string
 	sel  string // the SMT-LIB selector
 	sort sort
+	// hidden is set for a field of a Go struct's datatype that is no field
+	// of the struct: what the model keeps of a slice field beside its
+	// elements (see goData), of the field at the index of.
+	hidden bool
+	of     int
 }
 
 // equal says that two datatypes are the same: the one declaration, with fields
@@ -367,7 +375,7 @@ func (t *translator) isData(e ast.Expr) bool {
 		return false
 	}
 	switch types.Unwrap(t.info.ExprTypes[e]).(type) {
-	case types.StructType, types.SumType:
+	case types.StructType, types.SumType, types.GoType:
 		return true
 	}
 	return false
@@ -392,11 +400,69 @@ func (t *translator) member(e *ast.MemberExpr, env scope) (val, error) {
 	if obj.sort.data == nil || !obj.sort.data.isStruct {
 		return val{}, notSupported(e)
 	}
-	f, ok := obj.sort.data.variants[0].field(e.Member)
+	member := e.Member
+	goStruct := isGoStruct(obj.sort)
+	if goStruct {
+		// A field of a Go struct is found as the checker found it, by
+		// gopkg.Match among its exported fields.
+		var names []string
+		for _, g := range obj.sort.data.variants[0].fields {
+			if !g.hidden && exported(g.name) {
+				names = append(names, g.name)
+			}
+		}
+		pick, _ := gopkg.Match(e.Member, names)
+		if pick == "" {
+			return val{}, unsup("the Go struct %s has no field %s that is read", obj.sort.data.show, e.Member)
+		}
+		member = pick
+	}
+	f, ok := obj.sort.data.variants[0].field(member)
 	if !ok {
 		return val{}, unsup("the struct %s has no field %s", obj.sort.data.show, e.Member)
 	}
+	if goStruct {
+		ws, why := t.sortOf(types.Peel(t.info.ExprTypes[e]))
+		if why != "" {
+			return val{}, unsup("the field %s: %s", ast.ExprString(e), why)
+		}
+		if !f.sort.isList() {
+			return t.fromGo(val{term: fmt.Sprintf("(%s %s)", f.sel, obj.term), sort: f.sort}, ws, ast.ExprString(e), nil)
+		}
+		if !f.sort.equal(ws) {
+			return val{}, unsup("the field %s is a Go slice of elements that are not read as the list's", ast.ExprString(e))
+		}
+	}
+	if f.sort.isList() {
+		for i, g := range obj.sort.data.variants[0].fields {
+			if g.name != f.name || g.hidden {
+				continue
+			}
+			if n := hiddenSel(obj.sort, i, "nil"); n != "" {
+				// A nil slice of a Go struct crosses to Whisker as (), not
+				// as an empty list: that it is not one is an obligation.
+				t.requireNotNilSlice(fmt.Sprintf("(%s %s)", n, obj.term),
+					fmt.Sprintf("%s is not a nil slice, which Whisker reads as (), not as an empty list", ast.ExprString(e)))
+			}
+		}
+	}
 	return val{term: fmt.Sprintf("(%s %s)", f.sel, obj.term), sort: f.sort}, nil
+}
+
+// requireNotNilSlice says that the Go slice of which isNil says whether it is
+// nil is not, as requireIndex says an index is in range.
+func (t *translator) requireNotNilSlice(isNil, desc string) {
+	fact := t.guard(fmt.Sprintf("(not %s)", isNil))
+	if !t.inContract {
+		t.pendings = append(t.pendings, pending{
+			kind: "nil slice", desc: desc,
+			goal:   and(t.pc, isNil),
+			assume: t.assume, reached: len(t.reached),
+		})
+		t.reached = append(t.reached, fact)
+	} else if t.expand {
+		t.reached = append(t.reached, fact)
+	}
 }
 
 // update translates { base | field: value } to the constructor applied to the
@@ -547,4 +613,11 @@ func defaultData(p Param) sexp {
 		list = append(list, valueOf(nil, f))
 	}
 	return sexp{list: list}
+}
+
+// exported answers whether the Go name is exported: its first letter, not
+// its first byte, is upper case.
+func exported(name string) bool {
+	r, _ := utf8.DecodeRuneInString(name)
+	return unicode.IsUpper(r)
 }

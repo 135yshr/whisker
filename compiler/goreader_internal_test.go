@@ -31,3 +31,17 @@ func TestHasOverlayReadsGOFLAGSAsTheGoCommandDoes(t *testing.T) {
 		}
 	}
 }
+
+// The build's GOEXPERIMENT is read as the go command settles it, so that the
+// reader can refuse encoding/json when it is not the one the model follows.
+func TestGoTargetReadsGOEXPERIMENT(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GOEXPERIMENT", "nojsonv2")
+	if got := (&Compiler{}).goTargetOf(dir).experiment; got != "nojsonv2" {
+		t.Errorf("got %q", got)
+	}
+	t.Setenv("GOEXPERIMENT", "")
+	if got := (&Compiler{}).goTargetOf(dir); got.experiment != "" || got.version == "" {
+		t.Errorf("got %+v", got)
+	}
+}

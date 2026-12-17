@@ -36,9 +36,10 @@ func (t *fn) expr(e ast.Expr) Expr {
 			return &Unary{Op: e.Op.String(), X: x, T: t.typeOf(e), At: t.pos(e.OpPos)}
 		case token.AND:
 			if lit, ok := ast.Unparen(e.X).(*ast.CompositeLit); ok {
-				return t.composite(lit, t.typeOf(e))
+				ty := t.typeOf(e)
+				return &Ref{X: t.composite(lit, *ty.Elem), T: ty, At: t.pos(e.OpPos)}
 			}
-			t.reject(e.Pos(), "taking the address of anything but a struct written out is not read")
+			t.reject(e.Pos(), "taking the address of anything but a struct written out is not read: the pointer would share the variable")
 		case token.ARROW:
 			t.reject(e.Pos(), "channels are not read")
 		}
@@ -62,9 +63,10 @@ func (t *fn) expr(e ast.Expr) Expr {
 	case *ast.SliceExpr:
 		return t.slice(e)
 	case *ast.StarExpr:
-		x := t.expr(e.X)
-		// What a pointer points at is the struct it is read as.
-		return &Convert{X: x, T: t.typeOf(e), At: t.pos(e.Pos())}
+		if t.isRecv(e.X) {
+			return t.expr(e.X)
+		}
+		return &Deref{X: t.expr(e.X), T: t.typeOf(e), At: t.pos(e.Pos())}
 	case *ast.TypeAssertExpr:
 		t.reject(e.Pos(), "a type assertion is not read")
 	case *ast.SelectorExpr:
@@ -123,6 +125,10 @@ func (t *fn) lit(e ast.Expr, tv types.TypeAndValue) Expr {
 func (t *fn) ident(e *ast.Ident) Expr {
 	switch obj := t.p.info.Uses[e].(type) {
 	case *types.Var:
+		if t.writes && obj == t.recv {
+			// What the receiver points at (see recvUses).
+			return &Var{Name: t.recvName, T: t.f.Recv.Type, At: t.pos(e.Pos())}
+		}
 		if !t.local(obj) {
 			return t.sentinelRef(e.Pos(), obj)
 		}
@@ -158,9 +164,14 @@ func (t *fn) selector(e *ast.SelectorExpr) Expr {
 	}
 	x := t.expr(e.X)
 	at := t.pos(e.Sel.Pos())
-	// A field of an embedded struct is reached through it.
+	// A field of an embedded struct is reached through it, and a field of
+	// what a pointer points at through the pointer.
 	for _, i := range sel.Index() {
 		st := x.Type()
+		if st.Kind == PointerKind {
+			x = &Deref{X: x, T: *st.Elem, At: at}
+			st = *st.Elem
+		}
 		if st.Kind != Struct || i >= len(st.Fields) {
 			t.reject(e.Pos(), "this field is not read")
 		}
@@ -197,10 +208,18 @@ func (t *fn) sentinelRef(pos token.Pos, v *types.Var) Expr {
 	return &Lit{Int: big.NewInt(int64(s.ID)), Sentinel: s, T: Type{Kind: Error, Go: "error"}, At: t.pos(pos)}
 }
 
-// binary reads x op y. nil is read where the other operand is an error.
-// Strings are compared as Go compares them, byte by byte; structs, and
-// pointers to them, are not compared.
+// binary reads x op y. nil is read where the other operand is an error, and a
+// pointer is compared only with nil. Strings are compared as Go compares
+// them, byte by byte; structs and arrays are not compared.
 func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
+	if p, ok := t.nilPointerTest(e); ok {
+		at := t.pos(e.OpPos)
+		var out Expr = &IsNil{X: p, T: t.typeOf(e), At: at}
+		if e.Op == token.NEQ {
+			out = &Unary{Op: "!", X: out, T: out.Type(), At: at}
+		}
+		return out
+	}
 	var x, y Expr
 	switch {
 	case isNil(t.p.info, e.X):
@@ -212,6 +231,12 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 	default:
 		x, y = t.expr(e.X), t.operand(e.Op, e.Y)
 	}
+	if x.Type().Kind == Error && (op == "==" || op == "!=") && !isNil(t.p.info, e.X) && !isNil(t.p.info, e.Y) && !isSentinel(x) && !isSentinel(y) {
+		// An error a function of the standard library makes is the same
+		// only as itself, which the model, holding its message, does not
+		// tell.
+		t.reject(e.OpPos, "comparing two errors is read only where one is nil or a sentinel error of the module")
+	}
 	switch x.Type().Kind {
 	case SliceKind:
 		// nil is read as the empty slice, which a slice written out empty
@@ -219,15 +244,52 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 		t.reject(e.OpPos, "comparing a slice with nil is not read")
 	case Struct:
 		t.reject(e.OpPos, "comparing structs, or pointers to them, is not read")
+	case ArrayKind:
+		t.reject(e.OpPos, "comparing arrays is not read")
+	case PointerKind:
+		// Go compares two pointers by their addresses, which a pointer
+		// read as what it points at does not have.
+		t.reject(e.OpPos, "comparing pointers is read only with nil")
 	}
 	return &Binary{Op: op, X: x, Y: y, T: t.typeOf(e), At: t.pos(e.OpPos)}
+}
+
+// nilPointerTest reads p == nil, p != nil and nil == p of a pointer or a map
+// p: p.
+func (t *fn) nilPointerTest(e *ast.BinaryExpr) (Expr, bool) {
+	if e.Op != token.EQL && e.Op != token.NEQ {
+		return nil, false
+	}
+	other := e.X
+	switch {
+	case isNil(t.p.info, e.Y):
+	case isNil(t.p.info, e.X):
+		other = e.Y
+	default:
+		return nil, false
+	}
+	switch t.p.info.TypeOf(other).Underlying().(type) {
+	case *types.Pointer, *types.Map:
+	default:
+		return nil, false
+	}
+	return t.expr(other), true
+}
+
+// isSentinel answers whether x is one of the module's sentinel errors.
+func isSentinel(x Expr) bool {
+	l, ok := x.(*Lit)
+	return ok && l.Sentinel != nil
 }
 
 // composite reads a struct written out, as ty: each field has what is written
 // for it or its zero value.
 func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
-	if ty.Kind == SliceKind {
+	if ty.Kind == SliceKind || ty.Kind == ArrayKind {
 		return t.sliceLit(e, ty)
+	}
+	if ty.Kind == MapKind {
+		return t.mapLit(e, ty)
 	}
 	if ty.Kind != Struct {
 		t.reject(e.Pos(), "a composite literal of anything but a struct is not read")
@@ -259,23 +321,21 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 	}
 	for i, f := range ty.Fields {
 		if fields[i] == nil {
-			if holdsPointer(f.Type) {
-				t.reject(e.Pos(), "a struct written out without its field %s, whose zero value holds a nil pointer, is not read: a pointer is read only when it is made with &T{...}", f.Name)
-			}
 			fields[i] = zeroOf(f.Type, at)
 		}
 	}
 	return &Composite{Fields: fields, T: ty, At: at}
 }
 
-// sliceLit reads a slice written out, []T{a, b, c}: its elements in order. An
-// element written with its index is refused.
+// sliceLit reads a slice written out, []T{a, b, c}, or an array, [n]T{a, b}:
+// its elements in order, and of an array the zero value for each that is not
+// written. An element written with its index is refused.
 func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
 	at := t.pos(e.Pos())
 	elems := make([]Expr, len(e.Elts))
 	for i, el := range e.Elts {
 		if _, isKV := el.(*ast.KeyValueExpr); isKV {
-			t.reject(el.Pos(), "an element of a slice written with its index is not read")
+			t.reject(el.Pos(), "an element of a slice or an array written with its index is not read")
 		}
 		if _, nested := el.(*ast.CompositeLit); nested {
 			// []S{{...}} leaves the element's type out, which typeOf finds.
@@ -284,7 +344,51 @@ func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
 		}
 		elems[i] = t.valueFor(el, *ty.Elem)
 	}
+	for len(elems) < ty.Len {
+		elems = append(elems, zeroOf(*ty.Elem, at))
+	}
 	return &Composite{Fields: elems, T: ty, At: at}
+}
+
+// mapLit reads a map written out, map[string]T{k: v, ...}: its keys and
+// values, in order.
+func (t *fn) mapLit(e *ast.CompositeLit, ty Type) Expr {
+	at := t.pos(e.Pos())
+	keyType := Type{Kind: String, Go: "string"}
+	out := &Composite{T: ty, At: at, Keys: []Expr{}, Fields: []Expr{}}
+	dynamic := false
+	for _, el := range e.Elts {
+		kv := el.(*ast.KeyValueExpr)
+		// The compiler puts the entries that are constants in the map before
+		// the others, so a key that is not a constant and is the same as a
+		// constant one after it keeps its own value: the order the literal
+		// is read in is then not Go's.
+		if tv, ok := t.p.info.Types[kv.Key]; ok && tv.Value != nil {
+			if dynamic {
+				t.reject(kv.Key.Pos(), "a map literal with a constant key after one that is not a constant is not read: Go puts the constant entries in first")
+			}
+		} else {
+			dynamic = true
+		}
+		out.Keys = append(out.Keys, t.valueFor(kv.Key, keyType))
+		if c, nested := kv.Value.(*ast.CompositeLit); nested && c.Type == nil {
+			// map[string]S{"a": {...}} leaves the value's type out.
+			out.Fields = append(out.Fields, t.composite(c, *ty.Elem))
+			continue
+		}
+		out.Fields = append(out.Fields, t.valueFor(kv.Value, *ty.Elem))
+	}
+	return out
+}
+
+// isMap reports whether go/types says e is a map.
+func (t *fn) isMap(e ast.Expr) bool {
+	tv, ok := t.p.info.Types[e]
+	if !ok || tv.Type == nil {
+		return false
+	}
+	_, ok = tv.Type.Underlying().(*types.Map)
+	return ok
 }
 
 // isSlice reports whether go/types says e is a slice.
@@ -297,13 +401,23 @@ func (t *fn) isSlice(e ast.Expr) bool {
 	return ok
 }
 
+// isArray reports whether go/types says e is an array.
+func (t *fn) isArray(e ast.Expr) bool {
+	tv, ok := t.p.info.Types[e]
+	if !ok || tv.Type == nil {
+		return false
+	}
+	_, ok = tv.Type.Underlying().(*types.Array)
+	return ok
+}
+
 // index reads s[i] of a string, the byte at i, or xs[i] of a slice, the
 // element at i.
 func (t *fn) index(e *ast.IndexExpr) Expr {
 	if tv, ok := t.p.info.Types[e.X]; !ok || tv.Type == nil {
 		t.reject(e.Pos(), "indexing is not read")
-	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); (!isBasic || b.Info()&types.IsString == 0) && !t.isSlice(e.X) {
-		t.reject(e.Pos(), "indexing anything but a string or a slice is not read")
+	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); (!isBasic || b.Info()&types.IsString == 0) && !t.isSlice(e.X) && !t.isArray(e.X) && !t.isMap(e.X) {
+		t.reject(e.Pos(), "indexing anything but a string, a slice, an array or a map is not read")
 	}
 	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
 		t.reject(e.Pos(), stringsInLoop)
@@ -320,6 +434,8 @@ func (t *fn) slice(e *ast.SliceExpr) Expr {
 		t.reject(e.Pos(), "slices are not read")
 	} else if t.isSlice(e.X) {
 		// A slice, which is read.
+	} else if t.isArray(e.X) {
+		t.reject(e.Pos(), "slicing an array is not read: the slice would share it")
 	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); !isBasic || b.Info()&types.IsString == 0 {
 		t.reject(e.Pos(), "slicing anything but a string is not read")
 	}
@@ -356,8 +472,13 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 			}
 			t.reject(e.Pos(), "a conversion to or from a string is not read, but for []rune(s) and string(rs)")
 		}
-		if to.Kind == Struct || to.Kind == Error {
-			t.reject(e.Pos(), "a conversion of a struct or an error is not read")
+		if to.Kind == Struct || to.Kind == Error || to.Kind == PointerKind {
+			t.reject(e.Pos(), "a conversion of a struct, a pointer or an error is not read")
+		}
+		if to.Kind == ArrayKind && t.isSlice(e.Args[0]) {
+			// Go panics on a slice shorter than the array, and keeps its
+			// first elements of a longer one: the model has neither.
+			t.reject(e.Pos(), "a conversion of a slice to an array is not read")
 		}
 		return &Convert{X: x, T: to, At: at}
 	}
@@ -391,18 +512,32 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 			t.reject(e.Pos(), "recover is not read")
 		}
 		if obj.Name() == "len" && len(e.Args) == 1 {
-			if b, ok := t.p.info.TypeOf(e.Args[0]).Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 || t.isSlice(e.Args[0]) {
+			if b, ok := t.p.info.TypeOf(e.Args[0]).Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 || t.isSlice(e.Args[0]) || t.isArray(e.Args[0]) || t.isMap(e.Args[0]) {
 				return &Len{X: t.expr(e.Args[0]), T: t.typeOf(e), At: at}
 			}
-			t.reject(e.Pos(), "len of anything but a string or a slice is not read")
+			t.reject(e.Pos(), "len of anything but a string, a slice, an array or a map is not read")
+		}
+		if obj.Name() == "new" && len(e.Args) == 1 {
+			ty := t.typeOf(e)
+			if t.p.info.Types[e.Args[0]].IsValue() {
+				// new(v), of Go 1.26 on, points at a new variable that
+				// holds v.
+				return &Ref{X: t.expr(e.Args[0]), T: ty, At: at}
+			}
+			return &Ref{X: zeroOf(*ty.Elem, at), T: ty, At: at}
 		}
 		if obj.Name() == "make" {
 			ty := t.typeOf(e)
-			if ty.Kind != SliceKind || len(e.Args) != 2 {
-				t.reject(e.Pos(), "make is read only as make([]T, n), of a slice without a capacity")
+			if ty.Kind == MapKind {
+				// A size Go panics on when it is negative is a constant
+				// here, which go/types has seen is not.
+				if len(e.Args) == 2 && t.p.info.Types[e.Args[1]].Value == nil {
+					t.reject(e.Pos(), "make of a map is read only as make(map[string]T) or with a constant size")
+				}
+				return &Composite{T: ty, At: at, Keys: []Expr{}, Fields: []Expr{}}
 			}
-			if holdsPointer(*ty.Elem) {
-				t.reject(e.Pos(), "the zero value of %s holds a nil pointer, which is not read: a pointer is read only when it is made with &T{...}", ty.Elem.Go)
+			if ty.Kind != SliceKind || len(e.Args) != 2 {
+				t.reject(e.Pos(), "make is read only as make([]T, n), of a slice without a capacity, or as make(map[string]T)")
 			}
 			elem := t.p.info.TypeOf(e).Underlying().(*types.Slice).Elem()
 			return &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, Max: t.r.maxMake(elem), At: at}
@@ -410,6 +545,9 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 		if obj.Name() == "append" {
 			// checkWrites has seen that it is xs = append(xs, a, ...).
 			ty := t.typeOf(e)
+			if ty.Bytes {
+				t.reject(e.Pos(), "append to a slice of bytes is not read")
+			}
 			x := t.expr(e.Args[0])
 			elems := make([]Expr, len(e.Args)-1)
 			for i, a := range e.Args[1:] {
@@ -445,6 +583,9 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 	if fo.Pkg() != nil && fo.Pkg().Path() == "regexp" {
 		return t.regexpCall(e, fo, recv)
 	}
+	if fo.Pkg() != nil && fo.Pkg().Path() == "encoding/json" {
+		return t.jsonCall(e, fo, recv)
+	}
 	if fo.Pkg() != nil && stdPackage(fo.Pkg().Path()) && recv == nil {
 		return t.stdCall(e, fo)
 	}
@@ -469,9 +610,34 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 	}
 	var args []Expr
 	if recv != nil {
-		args = append(args, t.expr(recv))
+		// Go takes the address of the receiver for a method of a pointer
+		// receiver, and reads what a pointer points at for one of a value
+		// receiver.
+		x := t.expr(recv)
+		_, wantPtr := sig.Recv().Type().(*types.Pointer)
+		switch isPtr := x.Type().Kind == PointerKind; {
+		case wantPtr && !isPtr:
+			// The pointer Go passes is the variable's address, read as a
+			// pointer to a copy of it: the same while the method cannot give
+			// the pointer back, so that what is written to the variable later
+			// is seen through it.
+			for v := range sig.Results().Variables() {
+				if holdsPointer(t.convert(recv.Pos(), v.Type())) {
+					t.reject(e.Pos(), "a call of %s, whose receiver is a pointer, on a variable or a field is not read when it gives a pointer: the pointer could be the variable's address", fo.Pkg().Name()+"."+name)
+				}
+			}
+			x = &Ref{X: x, T: t.convert(recv.Pos(), sig.Recv().Type()), At: at}
+		case !wantPtr && isPtr:
+			x = &Deref{X: x, T: *x.Type().Elem, At: at}
+		}
+		args = append(args, x)
 	}
-	for _, a := range e.Args {
+	for i, a := range e.Args {
+		if isNil(t.p.info, a) && i < sig.Params().Len() && (!sig.Variadic() || i != sig.Params().Len()-1) {
+			// nil is read as the parameter's type says.
+			args = append(args, t.valueFor(a, t.convert(a.Pos(), sig.Params().At(i).Type())))
+			continue
+		}
 		args = append(args, t.expr(a))
 	}
 	key := fo.Pkg().Path() + "\x00" + name

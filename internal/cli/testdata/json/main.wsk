@@ -1,0 +1,67 @@
+import go "example.com/app/order"
+import go "example.com/app/token"
+import go "unicode/utf8"
+
+// JSON-4: an order Parse reads never has a negative amount.
+fn json4(s String) Bool
+  ensures result
+{
+  match order.parse(s) {
+    Ok(o) => o.amount >= 0
+    Err(e) => true
+  }
+}
+
+// JSON-3: the field tagged "-" is not written.
+fn json3(id String, amount Int, items List[Int], memo String, a String, b String) Bool
+  ensures result
+{
+  order.encode(order.new(id, amount, items, memo, a)) == order.encode(order.new(id, amount, items, memo, b))
+}
+
+// JSON-5: the secret of a token is not written.
+fn json5(user String, a String, b String) Bool
+  ensures result
+{
+  token.encode(user, a) == token.encode(user, b)
+}
+
+// JSON-6: the login of ann written out is not read back, whatever the
+// secret: its token is masked, and the error UnmarshalJSON gives is kept.
+fn json6(user String, secret String) Bool
+  requires user == "ann"
+  ensures result
+{
+  match token.encode(user, secret) {
+    Ok(s) => match token.decode(s) {
+      Ok(u) => false
+      Err(e) => e == "the token is masked"
+    }
+    Err(e) => false
+  }
+}
+
+// JSON-1: an order written as JSON is read back as it was, but for the
+// field tagged "-", when its text is valid UTF-8.
+fn json1(id String, amount Int, items List[Int], memo String, internal String) Bool
+  requires utf8.validString(id) && utf8.validString(memo)
+  ensures result
+{
+  match order.encode(order.new(id, amount, items, memo, internal)) {
+    Ok(s) => match order.decode(s) {
+      Ok(o) => o.id == id && o.amount == amount && o.items == items && o.memo == memo && o.internal == ""
+      Err(e) => false
+    }
+    Err(e) => false
+  }
+}
+
+// JSON-2: what Encode writes is valid JSON.
+fn json2(id String, amount Int, items List[Int], memo String, internal String) Bool
+  ensures result
+{
+  match order.encode(order.new(id, amount, items, memo, internal)) {
+    Ok(s) => order.valid(s)
+    Err(e) => false
+  }
+}

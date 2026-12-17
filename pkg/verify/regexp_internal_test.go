@@ -166,7 +166,7 @@ func compareRegexp(t *testing.T, z3, pattern string, inputs []string) {
 	if _, goErr := regexp.Match(pattern, []byte(last)); goErr != nil {
 		t.Errorf("%s: Go's Match fails: %v", pattern, goErr)
 	}
-	if v := answers[1].list[len(terms)-1].list[1]; v.atom != "#x00000000" {
+	if v := answers[1].list[len(terms)-1].list[1]; modelToken(v, goreader.Type{Kind: goreader.Error}, errorSort, nil) != "nil" {
 		t.Errorf("%s: the error of Match is %v, not nil", pattern, v)
 	}
 }

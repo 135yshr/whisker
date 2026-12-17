@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -37,8 +39,10 @@ func whiskerOf(ty goreader.Type) types.Type {
 		return types.StringType{}
 	case ty.Kind == goreader.UInt, ty.Go == "uint":
 		return types.UIntType{}
-	case ty.Kind == goreader.SliceKind:
+	case ty.Kind == goreader.SliceKind, ty.Kind == goreader.ArrayKind:
 		return types.ListType{Elem: whiskerOf(*ty.Elem)}
+	case ty.Kind == goreader.MapKind:
+		return types.MapType{Val: whiskerOf(*ty.Elem)}
 	}
 	return types.IntType{}
 }
@@ -97,8 +101,9 @@ func goModuleAt(t *testing.T, files map[string]string, arch string) (string, *go
 	}
 	std := importer.ForCompiler(token.NewFileSet(), "source", nil)
 	return root, goreader.New(goreader.Config{
-		Module: goModule,
-		GOARCH: arch,
+		Module:    goModule,
+		GOARCH:    arch,
+		GoVersion: runtime.Version(),
 		Locate: func(importPath string) (goreader.Files, error) {
 			rel := strings.TrimPrefix(strings.TrimPrefix(importPath, goModule), "/")
 			dir := filepath.Join(root, filepath.FromSlash(rel))
@@ -116,6 +121,24 @@ func goModuleAt(t *testing.T, files map[string]string, arch string) (string, *go
 			return goreader.Files{Dir: dir, Names: names}, nil
 		},
 		Import: func(p string) (*gotypes.Package, error) { return std.Import(p) },
+		// Every directory that holds Go files, which the test wrote.
+		Packages: func() ([]string, error) {
+			var out []string
+			for name := range files {
+				if !strings.HasSuffix(name, ".go") {
+					continue
+				}
+				dir := goModule
+				if d := filepath.ToSlash(filepath.Dir(name)); d != "." {
+					dir += "/" + d
+				}
+				if !slices.Contains(out, dir) {
+					out = append(out, dir)
+				}
+			}
+			sort.Strings(out)
+			return out, nil
+		},
 	})
 }
 

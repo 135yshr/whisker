@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -26,6 +27,18 @@ func newReader(t *testing.T, files map[string]string) *goreader.Reader {
 // newReaderArch is newReader for a target architecture.
 func newReaderArch(t *testing.T, files map[string]string, arch string) *goreader.Reader {
 	t.Helper()
+	return newReaderAt(t, files, arch, runtime.Version())
+}
+
+// newReaderAt is newReader for a target architecture and a Go version.
+func newReaderAt(t *testing.T, files map[string]string, arch, version string) *goreader.Reader {
+	t.Helper()
+	return newReaderEnv(t, files, arch, version, "")
+}
+
+// newReaderEnv is newReaderAt for a build with the GOEXPERIMENT experiment.
+func newReaderEnv(t *testing.T, files map[string]string, arch, version, experiment string) *goreader.Reader {
+	t.Helper()
 	root := t.TempDir()
 	files["go.mod"] = "module " + module + "\n\ngo 1.27\n"
 	for name, text := range files {
@@ -39,8 +52,10 @@ func newReaderArch(t *testing.T, files map[string]string, arch string) *goreader
 	}
 	std := importer.ForCompiler(token.NewFileSet(), "source", nil)
 	return goreader.New(goreader.Config{
-		Module: module,
-		GOARCH: arch,
+		Module:       module,
+		GOARCH:       arch,
+		GoVersion:    version,
+		GOEXPERIMENT: experiment,
 		Locate: func(importPath string) (goreader.Files, error) {
 			rel := strings.TrimPrefix(strings.TrimPrefix(importPath, module), "/")
 			dir := filepath.Join(root, filepath.FromSlash(rel))
@@ -102,6 +117,7 @@ func TestAcceptedConstructsAreRead(t *testing.T) {
 		"integer widths":        "func F(a int8, b int16, c int32, d int64, e uint8, f uint16, g uint32) int { return int(a) }",
 		"unsigned":              "func F(a uint, b uint64) uint64 { return uint64(a) + b }",
 		"bool":                  "func F(a bool) bool { return !a }",
+		"maps":                  "type M map[string]int\n\nfunc F(m map[string]int, k string) (int, bool) {\n\tn := make(map[string]int)\n\tn[k] = len(m)\n\tn[k] += 2\n\tn[\"x\"]++\n\tdelete(n, \"y\")\n\tif m == nil || n != nil {\n\t\tn = map[string]int{\"a\": 1, k: 2}\n\t}\n\tvar o M\n\tv, ok := m[k]\n\treturn v + n[k] + len(o), ok\n}",
 		"named type":            "type Level int\n\nfunc F(l Level) Level { return l + 1 }",
 		"several results":       "func F(a int) (int, bool) { return a, a > 0 }",
 		"named results":         "func F(a int) (q, r int) { q = a / 2; r = a % 2; return }",
@@ -170,11 +186,10 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"range assigning its element", "func F(p []int) int {\n\tfor _, x := range p {\n\t\tx = p[x]\n\t}\n\treturn 0\n}", "5", "a loop that assigns x, which the loop declares, is not read"},
 		{"range loop", "func F(s string) int {\n\tfor i := range s {\n\t\treturn i\n\t}\n\treturn 0\n}", "4", "the byte offset a range over a string gives is not read"},
 		{"loop without a condition", "func F(a int) int {\n\tfor i := 0; ; i++ {\n\t\tif i == a {\n\t\t\treturn i\n\t\t}\n\t}\n}", "4", "a loop without a condition is not read"},
-		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, or pointers to them, is not read"},
-		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, or pointers to them, is not read"},
+		{"switch on a pointer", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\tq := &S{X: n}\n\tswitch p {\n\tcase q:\n\t\treturn true\n\t}\n\treturn false\n}", "8", "comparing structs, arrays or pointers is not read"},
+		{"switch on a struct", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tswitch (S{X: n}) {\n\tcase S{X: 1}:\n\t\treturn true\n\t}\n\treturn false\n}", "6", "comparing structs, arrays or pointers is not read"},
 		{"loop in a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\tfor j := 0; j < a; j++ {\n\t\t}\n\t}\n\treturn a\n}", "5", "a loop inside a loop is not read"},
 		{"slice of bytes", "func F(p []byte) int { return 0 }", "3", "a slice of bytes is not read"},
-		{"slice of pointers", "type S struct{ X int }\n\nfunc F(p []*S) int { return 0 }", "5", "a slice of pointers, or of structs that hold one, is not read"},
 		{"slice of errors", "func F(p []error) int { return 0 }", "3", "a slice of errors is not read"},
 		{"slice with methods", "type Ints []int\n\nfunc (p Ints) Set(i, v int) { p[i] = v }\n\nfunc F(p Ints) int { return 0 }", "7", "lib.Ints has methods and holds a slice, which is not read"},
 		{"slice with pointer methods", "type Ints []int\n\nfunc (p *Ints) Grow() { *p = append(*p, 0) }\n\nfunc F(p Ints) int { return 0 }", "7", "lib.Ints has methods and holds a slice, which is not read"},
@@ -201,14 +216,33 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"make with a capacity", "func F(n int) int {\n\txs := make([]int, n, 2*n)\n\treturn len(xs)\n}", "4", "make is read only as make([]T, n), of a slice without a capacity"},
 		{"swap", "func F(a int) int {\n\txs := []int{1, 2}\n\txs[0], xs[1] = xs[1], xs[0]\n\treturn xs[0]\n}", "5", "an assignment of several values that writes an element of a slice is not read"},
 		{"element with an operator at a sum", "func F(i int) int {\n\txs := []int{1, 2}\n\txs[i+1] += 3\n\treturn xs[0]\n}", "5", "an element of a slice written with an operator is read only at an index that is a variable or a constant"},
-		{"write to a map", "func F(a int) int {\n\tvar m map[int]int\n\tm[a] = 1\n\treturn a\n}", "5", "an assignment to an element of anything but a slice is not read"},
+		{"write to a map of int keys", "func F(a int) int {\n\tvar m map[int]int\n\tm[a] = 1\n\treturn a\n}", "4", "a map whose keys are not strings is not read"},
 		{"range assigning outside", "func F(p []int) int {\n\tvar x int\n\tfor _, x = range p {\n\t}\n\treturn x\n}", "5", "a range that assigns variables declared outside it is not read"},
 		{"method", "type S int\n\nfunc (s S) M() int { return 0 }\n\nfunc F(a int) int { return a }\n\nfunc G(a S) int { return a.M() }", "5", "a method of anything but a struct is not read"},
-		{"pointer", "func F(p *int) int { return 0 }", "3", "a pointer to anything but a struct is not read"},
-		{"map", "func F(p map[int]int) int { return 0 }", "3", "maps are not read"},
+		{"pointer to a slice", "func F(p *[]int) int { return 0 }", "3", "a pointer to anything but a struct, an integer, a bool or a string is not read"},
+		{"address of a variable", "func F(a int) int {\n\tp := &a\n\treturn *p\n}", "4", "taking the address of anything but a struct written out is not read: the pointer would share the variable"},
+		{"pointers compared", "type S struct{ X int }\n\nfunc F(n int) bool {\n\tp := &S{X: n}\n\treturn p == &S{X: n}\n}", "7", "comparing pointers is read only with nil"},
+		{"write through a pointer", "type S struct{ X int }\n\nfunc F(p *S) int {\n\tp.X = 1\n\treturn 0\n}", "6", "an assignment to anything but a variable is not read"},
+		{"map with int keys", "func F(p map[int]int) int { return 0 }", "3", "a map whose keys are not strings is not read"},
+		{"map of slices", "func F(p map[string][]int) int { return 0 }", "3", "a map of slices is not read"},
+		{"map of errors", "func F(p map[string]error) int { return 0 }", "3", "a map of errors is not read"},
+		{"map key with methods", "type K string\n\nfunc (k K) MarshalText() ([]byte, error) { return nil, nil }\n\nfunc F(p map[K]int) int { return 0 }", "7", "a map whose key type has methods is not read"},
+		{"map with methods", "type M map[string]int\n\nfunc (m M) Get() int { return m[\"a\"] }\n\nfunc F(p M) int { return 0 }", "7", "lib.M has methods, and a map of a type with methods is not read"},
+		{"struct with methods holding a map", "type S struct{ M map[string]int }\n\nfunc (s S) Get() int { return s.M[\"a\"] }\n\nfunc F(s S) int { return 0 }", "7", "lib.S has methods and holds a map, which is not read"},
+		{"a constant map key after one that is not", "func F(a string) int {\n\tm := map[string]int{a: 1, \"z\": 3}\n\treturn m[\"z\"]\n}", "4", "a map literal with a constant key after one that is not a constant is not read: Go puts the constant entries in first"},
+		{"the address of a variable given back", "type In struct{ X int }\n\nfunc (i *In) Self() *In { return i }\n\nfunc F(n int) int {\n\tvar v In\n\tp := v.Self()\n\tv = In{X: n}\n\treturn p.X\n}", "9", "a call of lib.In.Self, whose receiver is a pointer, on a variable or a field is not read when it gives a pointer: the pointer could be the variable's address"},
+		{"range over a map", "func F(m map[string]int) int {\n\tn := 0\n\tfor _, v := range m {\n\t\tn += v\n\t}\n\treturn n\n}", "5", "a range over a map is not read: Go visits its keys in an order of its own"},
+		{"write to a map parameter", "func F(m map[string]int) int {\n\tm[\"a\"] = 1\n\treturn 0\n}", "4", "m is a parameter or a result, so it is only read: a map that is written to"},
+		{"delete from a map parameter", "func F(m map[string]int) int {\n\tdelete(m, \"a\")\n\treturn 0\n}", "4", "m is a parameter or a result, so it is only read: a map that is written to"},
+		{"write to a map shared", "func F(n int) int {\n\tm := map[string]int{}\n\tk := m\n\tm[\"a\"] = n\n\treturn k[\"a\"]\n}", "5", "m is written to, and here it could be shared"},
+		{"write to a map read from another", "func F(n int) int {\n\tm := map[string]map[string]int{\"a\": {}}\n\tk := m[\"a\"]\n\tk[\"b\"] = n\n\treturn m[\"a\"][\"b\"]\n}", "5", "k is written to, and here it could be shared"},
+		{"write to a map in a struct", "type S struct{ M map[string]int }\n\nfunc F(n int) int {\n\tm := map[string]int{}\n\ts := S{M: m}\n\tm[\"a\"] = n\n\treturn s.M[\"a\"]\n}", "7", "m is written to, and here it could be shared"},
+		{"write to a field's map", "type S struct{ M map[string]int }\n\nfunc F(s S) int {\n\ts.M[\"a\"] = 1\n\treturn 0\n}", "6", "an assignment to an element of anything but a slice or a map variable of the function is not read"},
+		{"make of a map with a size", "func F(n int) int {\n\tm := make(map[string]int, n)\n\treturn len(m)\n}", "4", "make of a map is read only as make(map[string]T) or with a constant size"},
+		{"clear", "func F(n int) int {\n\tm := map[string]int{\"a\": n}\n\tclear(m)\n\treturn len(m)\n}", "5", "clear is not read"},
+		{"pointer to a map", "func F(p *map[string]int) int { return 0 }", "3", "a pointer to anything but a struct"},
 		{"error first", "func F(a int) (error, int) { return nil, a }", "3", "an error is read only as the last result"},
 		{"error parameter", "func F(e error) int { return 0 }", "3", "a parameter of type error is not read"},
-		{"nil pointer", "type S struct{ X int }\n\nfunc F(a int) *S { return nil }", "5", "nil is not read, but as an error or a slice"},
 		{"recursion with a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t}\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn F(a - 1)\n}", "3", "a function that calls itself, directly or through others, is not read when it has a loop"},
 		{"recursion in a loop", "func G(a int) int {\n\tif a == 0 {\n\t\treturn 0\n\t}\n\treturn G(a - 1)\n}\n\nfunc F(xs []int) int {\n\tt := 0\n\tfor _, x := range xs {\n\t\tt += G(x)\n\t}\n\treturn t\n}", "13", "a call, in a loop, of lib.G, which calls itself, is not read"},
 		{"floating point", "func F(a float64) int { return 0 }", "3", "floating point is not read"},

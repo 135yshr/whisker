@@ -117,7 +117,9 @@ functions outside the module (a package under a `go.mod` of its own included),
 and the standard library but for `strings`, `unicode` and `unicode/utf8`, which
 verify has models of, can only be called from an `effect fn`; of `regexp`, Go
 that matches with a constant pattern is read too (see the
-[spec](spec.md#regexp)). `whisker
+[spec](spec.md#regexp)), and of `encoding/json`, `Marshal`, `MarshalIndent`,
+`Unmarshal` and `Valid` of the types the spec lists (see
+[`encoding/json`](spec.md#encodingjson)). `whisker
 transpile` reads the module the same way, so it agrees with `run` and `check`.
 
 So guardrails can be added to existing Go without touching it: write a `.wsk`
@@ -346,7 +348,8 @@ person rather than merged.
 ### What a proof about strings rests on
 
 A proof that reads Go's `strings`, `unicode` or `unicode/utf8`, matches with
-`regexp`, or uses a builtin of strings, rests on more than the Go you wrote:
+`regexp`, writes or reads JSON with `encoding/json`, or uses a builtin of
+strings, rests on more than the Go you wrote:
 
 - **The models.** `verify` does not read these packages; it has a model of each
   function, compared with Go's function on strings with invalid UTF-8, empty
@@ -365,6 +368,14 @@ A proof that reads Go's `strings`, `unicode` or `unicode/utf8`, matches with
   writes it as the three bytes of U+FFFD). Each is
   checked of Go's functions, on many strings and on every rune where it rests
   on one.
+- **JSON.** A proof through `encoding/json` rests on its model, which is
+  Go 1.27's `encoding/json` as it runs by default, on `encoding/json/v2`;
+  built with `GOEXPERIMENT=nojsonv2`, Go's error messages differ. The model
+  is compared with Go on JSON texts valid and broken and on each type of the
+  tests, and the lemmas a round trip rests on are proved, each type's before
+  the obligations and the model's by induction in verify's tests, but one:
+  that `utf8.ValidString` of a string is the model's validity of its bytes is
+  assumed, and checked by a test on sample strings.
 - **The version of Unicode.** A proof that classifies or maps runes holds of a
   Go whose `unicode.Version` is the one the models were made from; with another
   Go toolchain, the proof is `unknown` and says both versions.

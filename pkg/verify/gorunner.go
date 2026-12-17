@@ -96,9 +96,9 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 		if _, ok := byPkg[f.Pkg]; !ok {
 			paths = append(paths, f.Pkg)
 		}
-		if !slices.Contains(byPkg[f.Pkg], f.Name) {
-			byPkg[f.Pkg] = append(byPkg[f.Pkg], f.Name)
-			exprs[f.Pkg+"."+f.Name] = funcExpr(f)
+		if n := runnerName(f); !slices.Contains(byPkg[f.Pkg], n) {
+			byPkg[f.Pkg] = append(byPkg[f.Pkg], n)
+			exprs[f.Pkg+"."+n] = funcExpr(f)
 		}
 	}
 	slices.Sort(paths)
@@ -383,10 +383,27 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 	return bin, nil
 }
 
+// runnerName is the name the program that compares f with its model knows f
+// by: its name, but for a method read as writing what its receiver points
+// at, which is another function than the method read as any is.
+func runnerName(f *goreader.Func) string {
+	if f.WritesRecv {
+		return f.Name + "#writes"
+	}
+	return f.Name
+}
+
 // funcExpr is how the package of f writes f as a value: a method as a method
-// expression, of the pointer type for a pointer receiver.
+// expression, of the pointer type for a pointer receiver; a method read as
+// writing what its receiver points at, as a function of that and of what the
+// method takes, which gives what its receiver points at when it returns and
+// what it gives (see goreader.Func.WritesRecv).
 func funcExpr(f *goreader.Func) string {
-	if f.Recv != nil && f.Recv.Type.Pointer {
+	if f.WritesRecv {
+		typ, method, _ := strings.Cut(f.Name, ".")
+		return fmt.Sprintf("func(x %s, b []byte) (%s, error) { err := x.%s(b); return x, err }", typ, typ, method)
+	}
+	if f.Recv != nil && f.Recv.Type.Kind == goreader.PointerKind {
 		typ, method, _ := strings.Cut(f.Name, ".")
 		return "(*" + typ + ")." + method
 	}
@@ -491,7 +508,7 @@ func freeName(dir string) string {
 // every outcome a line of what it writes.
 func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error) {
 	var in strings.Builder
-	key := f.Pkg + "." + f.Name
+	key := f.Pkg + "." + runnerName(f)
 	for _, c := range cases {
 		in.WriteString(key)
 		for i, v := range c {
@@ -566,6 +583,7 @@ import (
 	"os"
 	"reflect"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -605,8 +623,9 @@ var errorType = reflect.TypeFor[error]()
 
 // parse sets v from the token s, and answers what is left of s: a number,
 // true or false, a string quoted as Go quotes it, a struct as {its fields,
-// by commas}, which a pointer to a struct is too, or a slice as [its
-// elements, by commas].
+// by commas}, a pointer as nil or & and what it points at, a map as nil or
+// {its keys, each a string, a colon and its value, by commas}, or a slice as
+// [its elements, by commas].
 func parse(v reflect.Value, s string) (string, error) {
 	switch v.Kind() {
 	case reflect.Bool:
@@ -650,14 +669,66 @@ func parse(v reflect.Value, s string) (string, error) {
 		v.SetString(text)
 		return s[len(q):], nil
 	case reflect.Pointer:
+		if strings.HasPrefix(s, "nil") {
+			return s[3:], nil
+		}
+		if !strings.HasPrefix(s, "&") {
+			return "", errors.New("not a pointer: " + s)
+		}
 		p := reflect.New(v.Type().Elem())
-		rest, err := parse(p.Elem(), s)
+		rest, err := parse(p.Elem(), s[1:])
 		if err != nil {
 			return "", err
 		}
 		v.Set(p)
 		return rest, nil
+	case reflect.Map:
+		if strings.HasPrefix(s, "nil") {
+			return s[3:], nil
+		}
+		if !strings.HasPrefix(s, "{") {
+			return "", errors.New("not a map: " + s)
+		}
+		s = s[1:]
+		v.Set(reflect.MakeMap(v.Type()))
+		for !strings.HasPrefix(s, "}") {
+			if v.Len() > 0 {
+				if !strings.HasPrefix(s, ",") {
+					return "", errors.New("a map ends early: " + s)
+				}
+				s = s[1:]
+			}
+			k := reflect.New(v.Type().Key()).Elem()
+			rest, err := parse(k, s)
+			if err != nil {
+				return "", err
+			}
+			if !strings.HasPrefix(rest, ":") {
+				return "", errors.New("a key with no value: " + rest)
+			}
+			e := reflect.New(v.Type().Elem()).Elem()
+			rest, err = parse(e, rest[1:])
+			if err != nil {
+				return "", err
+			}
+			v.SetMapIndex(k, e)
+			s = rest
+		}
+		return s[1:], nil
 	case reflect.Slice:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			// A slice of bytes is a string to the model, and is written as one.
+			q, err := strconv.QuotedPrefix(s)
+			if err != nil {
+				return "", err
+			}
+			text, err := strconv.Unquote(q)
+			if err != nil {
+				return "", err
+			}
+			v.SetBytes([]byte(text))
+			return s[len(q):], nil
+		}
 		if !strings.HasPrefix(s, "[") {
 			return "", errors.New("not a slice: " + s)
 		}
@@ -677,6 +748,28 @@ func parse(v reflect.Value, s string) (string, error) {
 			}
 			v.Set(reflect.Append(v, e))
 			s = rest
+		}
+		return s[1:], nil
+	case reflect.Array:
+		if !strings.HasPrefix(s, "[") {
+			return "", errors.New("not an array: " + s)
+		}
+		s = s[1:]
+		for i := range v.Len() {
+			if i > 0 {
+				if !strings.HasPrefix(s, ",") {
+					return "", errors.New("an array ends early: " + s)
+				}
+				s = s[1:]
+			}
+			rest, err := parse(v.Index(i), s)
+			if err != nil {
+				return "", err
+			}
+			s = rest
+		}
+		if !strings.HasPrefix(s, "]") {
+			return "", errors.New("an array is too long: " + s)
 		}
 		return s[1:], nil
 	case reflect.Struct:
@@ -714,7 +807,8 @@ func quote(s string) string {
 }
 
 // write writes v as a token, as parse reads one; an error is nil or
-// error(its message), and a slice, nil or not, [its elements, by commas].
+// error(its message), a slice of bytes a string, and any other slice, nil or
+// not, [its elements, by commas].
 func write(v reflect.Value) (string, error) {
 	if v.Type() == errorType {
 		if v.IsNil() {
@@ -733,9 +827,13 @@ func write(v reflect.Value) (string, error) {
 		return quote(v.String()), nil
 	case reflect.Pointer:
 		if v.IsNil() {
-			return "", errors.New("a nil pointer")
+			return "nil", nil
 		}
-		return write(v.Elem())
+		p, err := write(v.Elem())
+		if err != nil {
+			return "", err
+		}
+		return "&" + p, nil
 	case reflect.Struct:
 		parts := make([]string, v.NumField())
 		for i := range v.NumField() {
@@ -755,7 +853,25 @@ func write(v reflect.Value) (string, error) {
 			parts[i] = p
 		}
 		return "{" + strings.Join(parts, ",") + "}", nil
-	case reflect.Slice:
+	case reflect.Map:
+		if v.IsNil() {
+			return "nil", nil
+		}
+		keys := v.MapKeys()
+		sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
+		parts := make([]string, len(keys))
+		for i, k := range keys {
+			p, err := write(v.MapIndex(k))
+			if err != nil {
+				return "", err
+			}
+			parts[i] = quote(k.String()) + ":" + p
+		}
+		return "{" + strings.Join(parts, ",") + "}", nil
+	case reflect.Slice, reflect.Array:
+		if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 {
+			return quote(string(v.Bytes())), nil
+		}
 		parts := make([]string, v.Len())
 		for i := range v.Len() {
 			p, err := write(v.Index(i))

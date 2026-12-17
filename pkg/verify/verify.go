@@ -124,6 +124,9 @@ type Verification struct {
 	// the first, and cannot of the second.
 	byteRoots    []string
 	byteLoopRead bool
+	// jsonSide are the proofs of the lemmas of encoding/json the
+	// obligations say (see jsonlemma.go).
+	jsonSide []jsonSideProof
 	// regexpSamples are strings the patterns matched with match, tried as
 	// inputs for a counterexample (see candidateStrings).
 	regexpSamples []string
@@ -158,7 +161,8 @@ type Param struct {
 // Obligation is one thing to prove.
 type Obligation struct {
 	// Kind is "ensures", "divisor", "index", "overflow" or "call"; or, in a
-	// Go function that is expanded, "shift", "panic", "slice", "make", or
+	// Go function that is expanded, "shift", "panic", "slice", "make", "nil"
+	// for a pointer Go reads what it points at, or
 	// "argument" for a Whisker number handed to a narrower Go parameter; or
 	// "allocation" or "capacity", where the model asks more than Go does (a
 	// make longer than every target allocates, a slice past the length but
@@ -503,6 +507,9 @@ type val struct {
 	suffixOf string
 	// fn is set when the value is a function, not a term: see fnVal.
 	fn *fnVal
+	// isNil is, of a Go slice, a Bool term that holds when the slice is nil,
+	// "" when that is not known (see goData).
+	isNil string
 }
 
 // fnVal is a function used as a value, which is known where it is applied: a
@@ -736,6 +743,12 @@ type translator struct {
 	// strings, by their name, defined as functions of a rune (see
 	// stdFuncArg).
 	stdFuncs map[string]string
+	// json keeps what the model of encoding/json has put in the script (see
+	// jsonenc.go).
+	json *jsonState
+	// unmarshalNil is whether the slice the last json.Unmarshal read
+	// into is nil, "" when it reads into no slice; goStd hands it on.
+	unmarshalNil string
 
 	// proving is the Go function that calls itself whose lemma fn is, being
 	// proved by induction (see gorec.go); provingOpen is set once its body is
@@ -1047,13 +1060,17 @@ func (t *translator) define(base string, v val) val {
 		return out
 	}
 	name := t.fresh(base)
+	isNil := v.isNil
+	if !isAtom(isNil) {
+		isNil = t.define(base+".nil", val{term: isNil, sort: boolSort}).term
+	}
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s () %s %s)", name, v.sort.smt(), v.term))
 	t.defRecs = append(t.defRecs, defRec{name: name, sort: v.sort.smt(), term: v.term})
 	if op, ok := t.listOps[v.term]; ok {
 		// The name is the list, made as the term was (see nthFacts).
 		t.listOps[name] = op
 	}
-	return val{term: name, sort: v.sort}
+	return val{term: name, sort: v.sort, isNil: isNil}
 }
 
 // defineAs defines a value under the symbol given, or for a tuple under the
@@ -1085,7 +1102,11 @@ func ite(cond string, a, b val) val {
 		}
 		return out
 	}
-	return val{term: fmt.Sprintf("(ite %s %s %s)", cond, a.term, b.term), sort: a.sort}
+	out := val{term: fmt.Sprintf("(ite %s %s %s)", cond, a.term, b.term), sort: a.sort}
+	if a.isNil != "" && b.isNil != "" {
+		out.isNil = iteTerm(cond, a.isNil, b.isNil)
+	}
+	return out
 }
 
 // eq says that two values of one sort are equal: for a tuple, that every
@@ -1137,6 +1158,9 @@ func (t *translator) translate() (*Verification, error) {
 		v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
 		v.byteRoots, v.byteLoopRead = t.byteRoots, t.byteLoopRead
 		v.regexpSamples = t.regexpSamples
+		if set := t.jsonLemmas(); set != nil {
+			v.jsonSide = set.proofs
+		}
 	}()
 	env := scope{}
 	for i, p := range fn.Params {
@@ -1316,11 +1340,28 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	for _, d := range t.datatypes {
 		b.WriteString(d + "\n")
 	}
+	jsonSet := t.jsonLemmas()
+	if jsonSet != nil && len(jsonSet.lines) == 0 {
+		jsonSet = nil
+	}
 	for _, d := range t.funs {
+		if jsonSet != nil {
+			if o, ok := jsonSet.jsonOpaque(d); ok {
+				b.WriteString(o)
+				continue
+			}
+		}
 		if t.stringLemmas {
 			d = opaqueStrings(d)
 		}
 		b.WriteString(d + "\n")
+	}
+	if jsonSet != nil {
+		// The lemmas of encoding/json (see jsonlemma.go).
+		b.WriteString(jsonStop + lemmaMark + "\n")
+		for _, l := range jsonSet.lines {
+			b.WriteString(l + "\n")
+		}
 	}
 	for _, d := range t.decls {
 		b.WriteString(d + "\n")

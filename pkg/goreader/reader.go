@@ -11,6 +11,7 @@ import (
 	"math"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -45,6 +46,15 @@ type Config struct {
 	// int and uint are. When it is not one Go knows, what depends on that
 	// width is not read.
 	GOARCH string
+	// GoVersion is the version of the Go toolchain that builds the module,
+	// as go env GOVERSION says it (go1.27.5). What encoding/json does with
+	// the tag option string on a string changed in Go 1.27.1: with no
+	// version, or one before 1.27 or past it, that is not read.
+	GoVersion string
+	// GOEXPERIMENT is the build's, as go env GOEXPERIMENT says it. With
+	// nojsonv2 (or none), encoding/json is the one of Go 1.24, whose errors
+	// and edge cases the model does not follow: then no call of it is read.
+	GOEXPERIMENT string
 	// Locate finds the files of a package of the module by its import path.
 	Locate func(importPath string) (Files, error)
 	// Import gives the types of a package outside the module, which the
@@ -159,7 +169,30 @@ func (r *Reader) Read(importPath, name string) (*Func, *Rejection) {
 		return nil, &Rejection{Reason: fmt.Sprintf("%s is outside the module, and only the module is read", importPath), Via: []string{path.Base(importPath) + "." + name}}
 	}
 	res := r.read(importPath, name)
+	if res.f != nil {
+		for _, p := range append(slices.Clone(res.f.Params), res.f.Results...) {
+			if holdsBytes(p.Type) {
+				return nil, &Rejection{At: res.f.At, Reason: "a slice of bytes is not read where Whisker hands one to Go or Go one to Whisker, which reads a nil one as no value", Via: []string{res.f.Qualified}}
+			}
+		}
+	}
 	return res.f, res.rej
+}
+
+// holdsBytes reports whether a value of ty is a slice of bytes or holds one.
+func holdsBytes(ty Type) bool {
+	switch {
+	case ty.Kind == String:
+		return ty.Bytes
+	case ty.Elem != nil:
+		return holdsBytes(*ty.Elem)
+	}
+	for _, f := range ty.Fields {
+		if holdsBytes(f.Type) {
+			return true
+		}
+	}
+	return false
 }
 
 // ReadMethod reads the method method of the type typeName of the package

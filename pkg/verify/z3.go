@@ -90,7 +90,15 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 
 func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 	rep := Report{Func: v.Func, Status: Proved}
+	if len(v.Obligations) == 0 {
+		return rep, nil
+	}
+	failed, err := v.jsonFailed(z3, timeout)
+	if err != nil {
+		return Report{}, err
+	}
 	for _, o := range v.Obligations {
+		o.Script, o.head = dropJSONLemmas(o.Script, failed), dropJSONLemmas(o.head, failed)
 		byteWise := readsBytes(o.Script)
 		var (
 			verdict string
