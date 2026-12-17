@@ -276,6 +276,14 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 // the struct, which Whisker holds as the same Go type: that it is not nil is
 // an obligation, as a program that reads it would stop.
 func (t *translator) fromGo(r val, ws sort, written string, gt *goreader.Type) (val, error) {
+	if structPointers(r.sort) > 1 {
+		// The bridge reads a pointer to a struct the first time it meets
+		// it, and holds it whole when it meets it again, where Whisker
+		// cannot read its fields; two pointers may be one (p := &S{};
+		// T{A: p, B: p}), which the model, holding what each points at,
+		// does not tell.
+		return val{}, unsup("the result of %s holds more than one Go pointer to a struct, which is not supported: the bridge reads a pointer it meets twice as a value it cannot read", written)
+	}
 	if isGoPtr(r.sort) {
 		d := deref(r.sort, r.term)
 		if !isGoStruct(d.sort) || !d.sort.equal(ws) {
@@ -312,6 +320,33 @@ func (t *translator) fromGo(r val, ws sort, written string, gt *goreader.Type) (
 		return val{}, unsup("the result of %s is not of the type it is read as", written)
 	}
 	return val{term: extend(r.term, r.sort, ws.bits), sort: ws}, nil
+}
+
+// structPointers is how many pointers to a struct a Go value of the sort s
+// may hold: 2 for a list of what holds one, which may hold any number.
+func structPointers(s sort) int {
+	switch {
+	case isGoPtr(s):
+		d := deref(s, "").sort
+		n := structPointers(d)
+		if isGoStruct(d) {
+			n++
+		}
+		return n
+	case s.isList():
+		if structPointers(*s.elem) > 0 {
+			return 2
+		}
+	case isGoStruct(s):
+		n := 0
+		for _, f := range s.data.variants[0].fields {
+			if !f.hidden {
+				n += structPointers(f.sort)
+			}
+		}
+		return n
+	}
+	return 0
 }
 
 // crossesWhole reports whether a Go value of the sort s, of the Go type gt

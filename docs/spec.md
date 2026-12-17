@@ -2732,7 +2732,10 @@ What is read:
   of a pointer receiver is called on a value as Go calls it, on its address,
   and one of a value receiver on what a pointer points at. Nothing writes
   through a pointer and nothing takes the address of a variable, so a pointer
-  shares nothing: it is nil or the value it points at;
+  shares nothing: it is nil or the value it points at. A result that crosses
+  to Whisker holds at most one pointer to a struct: two may be one
+  (`p := &S{}; return T{A: p, B: p}`), and the bridge reads a pointer it meets
+  a second time as a handle, whose fields Whisker cannot read;
 - slices: `len(xs)`, `xs[i]` (the element at `i`), `xs[i:j]`, `xs[i:]` and
   `xs[:j]`, a slice written out,
   `[]T{a, b}`, `make([]T, n)` (`n` zero values), and the zero value, `var xs

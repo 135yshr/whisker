@@ -83,3 +83,44 @@ func TestAGoPointerResultHasToBeNotNil(t *testing.T) {
 		}
 	}
 }
+
+// aliasGo hands out two pointers that are one, and a pointer to an int.
+const aliasGo = `package lib
+
+type S struct{ X int }
+
+type T struct{ A, B *S }
+
+type N struct{ P *int }
+
+func Two(n int) T {
+	p := &S{X: n}
+	return T{A: p, B: p}
+}
+
+func IntP(n int) N {
+	p := new(int)
+	return N{P: p}
+}
+`
+
+// TestTwoGoPointersThatMayBeOneAreRefused: the bridge reads a pointer to a
+// struct once, and holds it whole the second time, so a result holding two
+// is refused rather than read as two values.
+func TestTwoGoPointersThatMayBeOneAreRefused(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
+		"fn two(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == n\n{\n  lib.two(n).b.x\n}\n\n"+
+		"fn intp(n Int) Int\n  ensures result == 0\n{\n  lib.intP(n).p.deref()\n}\n\n"+
+		"print(two(1))\nprint(intp(1))\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", aliasGo)
+	out, errs, _ := verifyIn(t, path)
+	t.Logf("stdout:\n%s\nstderr:\n%s", out, errs)
+	if strings.Contains(out, "proved: two") || !strings.Contains(out+errs, "more than one Go pointer to a struct") {
+		t.Errorf("two pointers were not refused")
+	}
+	if strings.Contains(out, "proved: intp") {
+		t.Errorf("a pointer to an int was read")
+	}
+}
