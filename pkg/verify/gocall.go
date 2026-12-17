@@ -234,6 +234,18 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 	if holdsGoMap(gs) {
 		return val{}, unsup("parameter %s of %s is a %s, which is or holds a Go map: a Dict is not handed to Go as a map", p.Name, f.Qualified, p.Type)
 	}
+	if gs.equal(timeSort) {
+		// The bridge hands on the time a String was read from; one that
+		// was not read from one it parses, which is not modeled.
+		g, ok := t.timeOrigin(v.term)
+		if !v.sort.isStr || !ok {
+			return val{}, unsup("parameter %s of %s is a time.Time, and the argument %s is not known to be a String read from a Go time.Time: the bridge would parse it with time.Parse, which is not modeled", p.Name, f.Qualified, ast.ExprString(arg))
+		}
+		return val{term: g, sort: gs}, nil
+	}
+	if holdsTime(gs) {
+		return val{}, unsup("parameter %s of %s is a %s, which is or holds a time or a location: only a time.Time itself is handed to Go", p.Name, f.Qualified, p.Type)
+	}
 	if isGoPtr(gs) && isGoStruct(v.sort) && deref(gs, "").sort.equal(v.sort) {
 		// Whisker holds a pointer to a struct as the struct, the same Go
 		// type; it came from Go not nil (see fromGo).
@@ -295,6 +307,19 @@ func (t *translator) fromGo(r val, ws sort, written string, gt *goreader.Type) (
 		// T{A: p, B: p}), which the model, holding what each points at,
 		// does not tell.
 		return val{}, unsup("the result of %s holds more than one Go pointer to a struct, which is not supported: the bridge reads a pointer it meets twice as a value it cannot read", written)
+	}
+	if r.sort.equal(timeSort) {
+		if !ws.isStr {
+			return val{}, unsup("the result of %s is a time.Time, which the bridge reads as a String", written)
+		}
+		return t.timeToWhisker(r), nil
+	}
+	// What Go gives back is a new value to the bridge, read without the
+	// time a String it was given came from: a Go string that is such a
+	// String, handed back, reaches a time.Time later through time.Parse.
+	r = t.withoutOrigin(r)
+	if holdsTime(r.sort) {
+		return val{}, unsup("the result of %s is or holds a time or a location, which is not supported: only a time.Time itself crosses to Whisker", written)
 	}
 	if isGoMap(r.sort) {
 		return t.mapToDict(r, ws, written)

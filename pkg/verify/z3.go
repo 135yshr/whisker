@@ -261,6 +261,52 @@ func solveIn(ctx context.Context, z3, script string, params []Param, bytesArgs [
 // `unknown` or `timeout`, and what it wrote after it. It is stopped when ctx
 // is done too: it is then `timeout`.
 func askIn(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
+	if !intImageWanted(script) {
+		return askLemmas(parent, z3, script, timeout)
+	}
+	image := intImageOf(script)
+	if image == "" {
+		return askLemmas(parent, z3, script, timeout)
+	}
+	if folded := foldImage(image); folded != "" {
+		image = folded
+	}
+	// The script and its integer image (intimage.go) are put to the solver
+	// at once. The script's answer is taken; the image's only when it is
+	// unsat, which is the script's too, and is then taken first.
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	type answer struct {
+		verdict, rest string
+		err           error
+		image         bool
+	}
+	answers := make(chan answer, 2)
+	for _, s := range []string{script, image} {
+		go func() {
+			v, r, e := askLemmas(ctx, z3, s, timeout)
+			answers <- answer{v, r, e, s == image}
+		}()
+	}
+	var kept answer
+	for range 2 {
+		a := <-answers
+		if a.image {
+			if a.err == nil && a.verdict == "unsat" {
+				return "unsat", "", nil
+			}
+			continue
+		}
+		if a.err != nil || a.verdict == "sat" || a.verdict == "unsat" {
+			return a.verdict, a.rest, a.err
+		}
+		kept = a
+	}
+	return kept.verdict, kept.rest, kept.err
+}
+
+// askLemmas is askIn for a script and not its integer image.
+func askLemmas(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
 	if !strings.Contains(script, lemmaMark+"\n") {
 		return askOnce(parent, z3, script, timeout)
 	}

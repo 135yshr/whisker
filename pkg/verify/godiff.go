@@ -438,7 +438,7 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 	if len(asked) == 0 {
 		asked = []string{"true"}
 	}
-	head := m.head
+	head := localAsUTC(m.head)
 	if m.bytes {
 		// Every byte is the string's, which the ties of the first bytes to
 		// their characters then say again.

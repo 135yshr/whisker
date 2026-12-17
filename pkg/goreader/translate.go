@@ -658,6 +658,8 @@ func zeroOf(ty Type, at Pos) Expr {
 		return &Composite{T: ty, Zero: true, At: at}
 	case PointerKind, MapKind:
 		return &Nil{T: ty, At: at}
+	case TimeKind, LocationKind:
+		return timeZero(ty, at)
 	case ArrayKind:
 		elems := make([]Expr, ty.Len)
 		for i := range elems {
@@ -695,7 +697,7 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 		tagSentinel = isSentinel(te)
 		// A case compares with ==, which binary refuses for structs and
 		// pointers to them: Go compares a pointer by its address.
-		if k := te.Type().Kind; k == Struct || k == PointerKind || k == ArrayKind {
+		if k := te.Type().Kind; k == Struct || k == PointerKind || k == ArrayKind || k == TimeKind || k == LocationKind {
 			t.reject(s.Tag.Pos(), "comparing structs, arrays or pointers is not read")
 		}
 		// The tag is evaluated once, whatever it is.
@@ -760,8 +762,8 @@ func (t *fn) exprStmt(s *ast.ExprStmt) Stmt {
 		return &Assign{Targets: []string{t.target(call.Args[0])}, Values: []Expr{&Delete{X: m, K: k, T: m.Type(), At: at}}, At: at}
 	}
 	if ok {
-		if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
-			if b, ok := t.p.info.Uses[id].(*types.Builtin); ok && b.Name() == "panic" {
+		if id, isID := ast.Unparen(call.Fun).(*ast.Ident); isID {
+			if b, isB := t.p.info.Uses[id].(*types.Builtin); isB && b.Name() == "panic" {
 				tv := t.p.info.Types[call.Args[0]]
 				if tv.Value == nil {
 					t.reject(call.Pos(), "panic with a value that is not a constant is not read")
@@ -778,6 +780,10 @@ func (t *fn) exprStmt(s *ast.ExprStmt) Stmt {
 				return &Panic{Message: msg, At: t.pos(s.Pos())}
 			}
 		}
+	}
+	if ok {
+		// time.Sleep and the like are called for what they do: say so.
+		t.timeEffect(call)
 	}
 	t.reject(s.Pos(), "a statement that is only an expression is not read")
 	return nil

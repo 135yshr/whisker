@@ -219,6 +219,10 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 // needData declares the datatype of a sort, after the ones its fields are
 // built from.
 func (t *translator) needData(s sort) {
+	if isTimeSort(s) {
+		t.useTime()
+		return
+	}
 	// A datatype that is declared had its fields' datatypes declared first.
 	if t.declared[s.data.name] {
 		return

@@ -386,6 +386,41 @@ the program runs, `FindString`) cannot be read,
 so the function that calls it is not pure, and `whisker check` refuses the
 theorem.
 
+### Rules about dates and times
+
+A rule about dates is proved against Go's `time`, modeled as Go computes it
+(see the [spec](spec.md#time)): adding a year, a month or a duration,
+comparing two times, the year, month, day and weekday of a time, in UTC or in
+a fixed zone. What reads the clock, `time.Now` and `time.Since` among them,
+gives an answer that changes from one run to the next, so it is an effect: a Go
+function that calls it is not pure, a pure `fn` cannot call it, and nothing is
+proved about it. Write the function to take the current time as a parameter
+instead, and call it with `time.Now()` from an `effect fn`:
+
+```go
+// IsActive reports whether a membership that expires at expiresAt is
+// active at now.
+func IsActive(expiresAt, now time.Time) bool { return now.Before(expiresAt) }
+```
+
+```whisker
+fn activeUntilItExpires(sec Int, nsec Int, d Int) Bool
+  requires sec >= -62135596800 && sec < 253402300800 && nsec >= 0 && nsec < 1000000000
+  requires d > -1000000000000000000 && d < 1000000000000000000
+  ensures result
+{
+  expires := member.expiresAt(member.at(sec, nsec))
+  member.isActive(expires, member.shift(expires, d)) == (d < 0)
+}
+```
+
+Such a function is read and proved for every `now`. A `time.Time` reaches
+Whisker as a `String`; the theorem makes its times with Go (`member.at`, a
+`time.Unix(sec, nsec).UTC()`), since a String Whisker wrote itself would reach
+Go through `time.Parse`, which is not modeled. A time in a named zone
+(`time.LoadLocation`), formatting and parsing are not modeled, and are refused
+with their reason, as other unread Go is.
+
 ### What the proof does not cover
 
 - **Reading the facts.** That the database query returns the two newest

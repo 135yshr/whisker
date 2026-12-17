@@ -746,6 +746,9 @@ type translator struct {
 	// json keeps what the model of encoding/json has put in the script (see
 	// jsonenc.go).
 	json *jsonState
+	// timeOrigins are the Strings read from Go times, by their terms, each
+	// with the term of the time (see time.go).
+	timeOrigins map[string]string
 	// unmarshalNil is whether the slice the last json.Unmarshal read
 	// into is nil, "" when it reads into no slice; goStd hands it on.
 	unmarshalNil string
@@ -1070,6 +1073,10 @@ func (t *translator) define(base string, v val) val {
 		// The name is the list, made as the term was (see nthFacts).
 		t.listOps[name] = op
 	}
+	if g, ok := t.timeOrigins[v.term]; ok {
+		// The name is the String, read from the time the term was.
+		t.timeOrigins[name] = g
+	}
 	return val{term: name, sort: v.sort, isNil: isNil}
 }
 
@@ -1089,6 +1096,9 @@ func (t *translator) defineAs(name string, v val) val {
 	if op, ok := t.listOps[v.term]; ok {
 		// The name is the list, made as the term was (see nthFacts).
 		t.listOps[name] = op
+	}
+	if g, ok := t.timeOrigins[v.term]; ok {
+		t.timeOrigins[name] = g
 	}
 	return val{term: name, sort: v.sort}
 }

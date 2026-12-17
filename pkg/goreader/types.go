@@ -23,6 +23,12 @@ func (r typeReader) of(t types.Type) (typ Type, why string) {
 		return Type{}, "generics are not read"
 	}
 	spell := types.TypeString(t, func(p *types.Package) string { return p.Name() })
+	if k, why := timeType(t); k != 0 || why != "" {
+		if why != "" {
+			return Type{}, why
+		}
+		return Type{Kind: k, Go: spell}, ""
+	}
 	if regexpType(t) {
 		return Type{}, "a Regexp is not a value that is read: it is read only where MatchString or Match is called on regexp.MustCompile or regexp.Compile of a constant pattern, set once to a new variable or to a package variable"
 	}

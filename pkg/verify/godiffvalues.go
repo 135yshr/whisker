@@ -31,6 +31,10 @@ func quoteToken(s string) string {
 // goToken writes v, a value of the Go type ty, as a token.
 func goToken(v rt.Value, ty goreader.Type) string {
 	switch ty.Kind {
+	case goreader.TimeKind:
+		return timeToken(v)
+	case goreader.LocationKind:
+		return locToken(v)
 	case goreader.String:
 		if s, ok := v.(*rt.String); ok {
 			return quoteToken(s.Val)
@@ -90,6 +94,10 @@ func genFor(ty goreader.Type) rttesting.Gen {
 		return goPointerGen(ty)
 	case goreader.MapKind:
 		return goMapGen(ty)
+	case goreader.TimeKind:
+		return timeGen()
+	case goreader.LocationKind:
+		return locGen()
 	}
 	return rttesting.WidthGen(ty.Bits, ty.Signed)
 }
@@ -331,6 +339,10 @@ func goStructGen(ty goreader.Type) rttesting.Gen {
 // smtGoValue writes an input value of the Go type ty as a term of sort s.
 func smtGoValue(v rt.Value, ty goreader.Type, s sort) string {
 	switch ty.Kind {
+	case goreader.TimeKind:
+		return smtTimeValue(v)
+	case goreader.LocationKind:
+		return smtLocValue(v)
 	case goreader.String:
 		if str, ok := v.(*rt.String); ok {
 			return stringLit(str.Val)
@@ -425,6 +437,10 @@ func longestString(v rt.Value) int {
 func modelToken(v sexp, ty goreader.Type, s sort, named []*goreader.Sentinel) string {
 	v = unwrapAs(expandLets(v))
 	switch ty.Kind {
+	case goreader.TimeKind:
+		return modelTimeToken(v)
+	case goreader.LocationKind:
+		return modelLocToken(v)
 	case goreader.Bool:
 		return v.atom
 	case goreader.String:
