@@ -36,6 +36,8 @@ func TestHasOverlayReadsGOFLAGSAsTheGoCommandDoes(t *testing.T) {
 // reader can refuse encoding/json when it is not the one the model follows.
 func TestGoTargetReadsGOEXPERIMENT(t *testing.T) {
 	dir := t.TempDir()
+	// A value saved with go env -w would stand in for the empty one.
+	t.Setenv("GOENV", "off")
 	t.Setenv("GOEXPERIMENT", "nojsonv2")
 	if got := (&Compiler{}).goTargetOf(dir).experiment; got != "nojsonv2" {
 		t.Errorf("got %q", got)
