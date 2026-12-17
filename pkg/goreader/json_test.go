@@ -39,6 +39,14 @@ func TestWhatJSONDoesBeyondItsModelIsRefused(t *testing.T) {
 	}
 }
 
+// An error is compared with a sentinel switched on, as with one in a case.
+func TestAnErrorIsComparedWithASentinelSwitchedOn(t *testing.T) {
+	r := lib(t, "import (\n\t\"encoding/json\"\n\t\"errors\"\n)\n\nvar ErrX = errors.New(\"x\")\n\nfunc F(s string) bool {\n\tvar x int\n\te := json.Unmarshal([]byte(s), &x)\n\tswitch ErrX {\n\tcase e:\n\t\treturn true\n\t}\n\treturn false\n}\n")
+	if _, rej := r.Read(libPath, "F"); rej != nil {
+		t.Error(rej)
+	}
+}
+
 // A fresh variable of a struct is decoded into however it is declared, and
 // two types of one name in two packages are two plans.
 func TestJSONIsReadOfAFreshStructAndOfTypesByTheirPackage(t *testing.T) {

@@ -606,8 +606,11 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 		out = append(out, t.stmt(s.Init)...)
 	}
 	var tag Expr
+	// A sentinel switched on may be compared with any error.
+	tagSentinel := false
 	if s.Tag != nil {
 		te := t.expr(s.Tag)
+		tagSentinel = isSentinel(te)
 		// A case compares with ==, which binary refuses for structs and
 		// pointers to them: Go compares a pointer by its address.
 		if te.Type().Kind == Struct {
@@ -638,7 +641,7 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 		for _, e := range cc.List {
 			v := t.expr(e)
 			one := v
-			if tag != nil && tag.Type().Kind == Error && !isNil(t.p.info, e) && !isSentinel(v) {
+			if tag != nil && tag.Type().Kind == Error && !tagSentinel && !isNil(t.p.info, e) && !isSentinel(v) {
 				t.reject(e.Pos(), "comparing two errors is read only where one is nil or a sentinel error of the module")
 			}
 			if tag != nil {
