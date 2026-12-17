@@ -132,6 +132,36 @@ func EncPtr(p *Item) (string, error) {
 	return string(b), err
 }
 
+// Maps has maps: null when nil, left out by omitempty when empty, written
+// in the order of their keys' bytes, and read into member by member.
+type Maps struct {
+	M map[string]int              ` + "`json:\"m\"`" + `
+	E map[string]bool             ` + "`json:\"e,omitempty\"`" + `
+	I map[string]Item             ` + "`json:\"i\"`" + `
+	P map[string]*Item            ` + "`json:\"p,omitempty\"`" + `
+	N map[string]map[string]uint8 ` + "`json:\"n\"`" + `
+}
+
+func EncM(m Maps) (string, error) {
+	b, err := json.Marshal(m)
+	return string(b), err
+}
+
+func IndM(m Maps) (string, error) {
+	b, err := json.MarshalIndent(m, ">", "  ")
+	return string(b), err
+}
+
+func EncMap(m map[string]string) (string, error) {
+	b, err := json.Marshal(m)
+	return string(b), err
+}
+
+func EncMR(m map[string]Raw) (string, error) {
+	b, err := json.Marshal(m)
+	return string(b), err
+}
+
 func EncW(w W) (string, error) {
 	b, err := json.Marshal(w)
 	return string(b), err
@@ -141,7 +171,7 @@ func EncW(w W) (string, error) {
 // Marshal, MarshalIndent and Valid agree with Go 1.27's encoding/json on
 // values and texts of every kind.
 func TestTheJSONModelsAgreeWithGo(t *testing.T) {
-	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonLib}, "lib.Val", "lib.Enc", "lib.Ind", "lib.EncW", "lib.EncQ", "lib.EncA", "lib.EncP", "lib.EncPtr")
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonLib}, "lib.Val", "lib.Enc", "lib.Ind", "lib.EncW", "lib.EncQ", "lib.EncA", "lib.EncP", "lib.EncPtr", "lib.EncM", "lib.IndM", "lib.EncMap", "lib.EncMR")
 	for _, f := range funcs {
 		if f.Pkg == "encoding/json" {
 			continue
@@ -230,6 +260,17 @@ var jsonPointerInputs = []string{
 	`{"n":"x"}`, `{"i":{"qty":"x"}}`, `{"s":"q","b":true}`, `{"i":5}`, `{"n":1.5}`, `{"U":300}`, `{"U":7,"s":null}`, `{"i":[]}`,
 	`{"b":"true"}`, `{}`, `null`, `{"s":"\u00e9","n":-0}`, `{"i":{"name":"x","qty":1},"i":{"name":null}}`,
 	`{"l":[{"name":"a"},null]}`, `{"l":[null,{"qty":3}],"l":[{"name":"b"}]}`, `{"l":[{"name":"a"},{"name":"b"}],"l":[{"qty":1}]}`, `{"l":[5]}`, `{"l":null}`,
+}
+
+// jsonMapInputs are texts DecM reads: members put into maps, nil and not,
+// read twice (a key again replaces its value, decoded from a zero value),
+// keys that escape or are not valid UTF-8, of the wrong kind, and null.
+var jsonMapInputs = []string{
+	`{"m":{"a":1,"b":2}}`, `{"m":{}}`, `{"m":null}`, `{"m":{"a":1},"m":{"b":2}}`, `{"m":{"a":1},"m":null}`, `{"m":{"a":1,"a":2}}`,
+	`{"m":{"a":"x","b":2}}`, `{"m":[1]}`, `{"m":5}`, `{"m":{"a":1.5}}`, `{"m":{"a":null}}`, `{"m":{"a":1},"m":{"a":null}}`,
+	`{"i":{"k":{"name":"x"},"k":{"qty":2}}}`, `{"i":{"k":{"qty":"s"}}}`, `{"i":{"7":{"qty":"s"}}}`, `{"i":{"a/b~c":{"qty":"s"}}}`,
+	`{"p":{"k":null,"j":{"qty":3}}}`, `{"p":{"k":{"name":"a"}},"p":{"k":{"qty":1}}}`, `{"n":{"a":{"b":1},"a":{"c":2}}}`, `{"n":{"a":{"b":300}}}`,
+	"{\"m\":{\"\xff\":1,\"\\u00e9\":2,\"\":3}}", `{"m":{"\ud800":1}}`, `{"e":{"t":true,"f":"x"}}`, `{"M":{"a":1}}`, `null`, `{}`, `{"m":{"a" : 1 , "b":2 }}`,
 }
 
 // jsonDecLib is a module that decodes jsonInputs, cut short and with a text
@@ -357,6 +398,27 @@ func DecPt(i uint8) (Ptrs, error) {
 	return p, err
 }
 
+func RTM(m Maps) (Maps, error) {
+	b, _ := json.Marshal(m)
+	var q Maps
+	err := json.Unmarshal(b, &q)
+	return q, err
+}
+
+func DecM(i uint8) (Maps, error) {
+	in := []string{` + "`" + `MINPUTS` + "`" + `}
+	var m Maps
+	err := json.Unmarshal([]byte(in[int(i)%len(in)]), &m)
+	return m, err
+}
+
+func DecMap(i uint8) (map[string]int, error) {
+	in := []string{"null", "{\"a\":1}", "5", "{\"7\":\"x\"}", "{\"b\":2,\"a\":1} ", "{}", "[]"}
+	var m map[string]int
+	err := json.Unmarshal([]byte(in[int(i)%len(in)]), &m)
+	return m, err
+}
+
 func DecPtr(i uint8) (*Item, error) {
 	in := []string{"null", "{\"name\":\"a\"}", "5", "{\"qty\":\"x\"}", "{\"name\":\"a\"} ", "{}"}
 	var p *Item
@@ -390,13 +452,18 @@ func EncTags(xs []string) (string, error) {
 	}
 	out := strings.Replace(b.String(), "`QINPUTS`", strings.Join(qs, ", "), 1)
 	out = strings.Replace(out, "`PINPUTS`", strings.Join(ps, ", "), 1)
+	ms := make([]string, len(jsonMapInputs))
+	for i, a := range jsonMapInputs {
+		ms[i] = strconv.Quote(a)
+	}
+	out = strings.Replace(out, "`MINPUTS`", strings.Join(ms, ", "), 1)
 	return strings.Replace(out, "`AINPUTS`", strings.Join(as, ", "), 1)
 }
 
 // Unmarshal agrees with Go 1.27's encoding/json: values written, partly on
 // an error, and messages.
 func TestTheJSONDecoderAgreesWithGo(t *testing.T) {
-	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonDecLib()}, "lib.Dec", "lib.DecP", "lib.DecItems", "lib.DecBack", "lib.DecInt", "lib.EncTags", "lib.RT", "lib.DecCut", "lib.DecIns", "lib.DecQ", "lib.RTQ", "lib.DecA", "lib.RTA", "lib.DecArr", "lib.RTP", "lib.DecPt", "lib.DecPtr")
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonDecLib()}, "lib.Dec", "lib.DecP", "lib.DecItems", "lib.DecBack", "lib.DecInt", "lib.EncTags", "lib.RT", "lib.DecCut", "lib.DecIns", "lib.DecQ", "lib.RTQ", "lib.DecA", "lib.RTA", "lib.DecArr", "lib.RTP", "lib.DecPt", "lib.DecPtr", "lib.RTM", "lib.DecM", "lib.DecMap")
 	for _, f := range funcs {
 		if f.Pkg == "encoding/json" || f.Name == "pick" {
 			continue
@@ -411,6 +478,8 @@ func TestTheJSONDecoderAgreesWithGo(t *testing.T) {
 			count = casesPickingAll(t, 121, len(jsonArrayInputs))
 		case "DecPt":
 			count = casesPickingAll(t, 121, len(jsonPointerInputs))
+		case "DecM":
+			count = casesPickingAll(t, 121, len(jsonMapInputs))
 		}
 		m, err := verify.DiffGo(f, run, z3, 121, count)
 		if err != nil {

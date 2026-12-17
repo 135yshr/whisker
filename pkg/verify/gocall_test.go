@@ -40,6 +40,8 @@ func whiskerOf(ty goreader.Type) types.Type {
 		return types.UIntType{}
 	case ty.Kind == goreader.SliceKind, ty.Kind == goreader.ArrayKind:
 		return types.ListType{Elem: whiskerOf(*ty.Elem)}
+	case ty.Kind == goreader.MapKind:
+		return types.MapType{Val: whiskerOf(*ty.Elem)}
 	}
 	return types.IntType{}
 }

@@ -77,7 +77,7 @@ func (t *translator) goSort(ty goreader.Type) sort {
 		t.usesStrings = true
 		t.need(errorSort)
 		return errorSort
-	case goreader.Struct, goreader.SliceKind, goreader.ArrayKind, goreader.PointerKind:
+	case goreader.Struct, goreader.SliceKind, goreader.ArrayKind, goreader.PointerKind, goreader.MapKind:
 		if t.sorts == nil {
 			t.sorts = newSortReader(nil)
 		}
@@ -103,6 +103,8 @@ func (r *sortReader) goField(ty goreader.Type) sort {
 		return sort{elem: &el}
 	case goreader.PointerKind:
 		return r.goPtr(ty)
+	case goreader.MapKind:
+		return r.goMap(ty)
 	}
 	return sort{bits: ty.Bits, signed: ty.Signed}
 }
@@ -240,6 +242,8 @@ func (t *translator) goZero(ty goreader.Type) val {
 		return val{term: nilError, sort: s}
 	case goreader.PointerKind:
 		return val{term: ptrNil(s), sort: s}
+	case goreader.MapKind:
+		return val{term: mapNil(s), sort: s}
 	}
 	return val{term: bvLit(0, s), sort: s}
 }

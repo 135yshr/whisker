@@ -56,6 +56,12 @@ const (
 	// a pointer is made only to a value of its own (&T{...}, new(T)), so a
 	// pointer is the value it points at, or nil.
 	PointerKind
+	// MapKind is a map from strings to Elem: nil, or the keys it holds, each
+	// with its value. Its keys are of a string type without methods; its
+	// values are not slices or errors. A map that is written to (m[k] = v,
+	// delete) is one the function made and shares with nothing (see
+	// checkWrites), so a map is the value it holds, and nil.
+	MapKind
 )
 
 // Type is a type that is read. Named types are what they are made of: the
@@ -74,8 +80,8 @@ type Type struct {
 	// Key names a Struct apart from every other: its type with full import
 	// paths.
 	Key string
-	// Elem is the type of the elements of a SliceKind or an ArrayKind, and
-	// what a PointerKind points at.
+	// Elem is the type of the elements of a SliceKind or an ArrayKind, what
+	// a PointerKind points at, and the values of a MapKind.
 	Elem *Type
 	// Len is the number of elements of an ArrayKind.
 	Len int
@@ -348,8 +354,8 @@ type Call struct {
 	At      Pos
 }
 
-// Len is len(X) of a string, its length in bytes, or of a slice or an array,
-// its number of elements: an int.
+// Len is len(X) of a string, its length in bytes, of a slice or an array,
+// its number of elements, or of a map, its number of keys: an int.
 type Len struct {
 	X  Expr
 	T  Type
@@ -357,7 +363,8 @@ type Len struct {
 }
 
 // Index is X[I] of a string, the byte at I, or of a slice or an array, the
-// element at I. I has to be in range.
+// element at I: I has to be in range. Of a map, it is the value under the
+// key I, or the zero value of the map's values where it holds none.
 type Index struct {
 	X, I Expr
 	T    Type
@@ -378,9 +385,13 @@ type Slice struct {
 // for the zero value, which is the empty slice. Zero is set, of a SliceKind,
 // for the zero value, nil, which encoding/json tells from a slice written out
 // with no elements. Of an ArrayKind, Fields are its Len elements, the zero
-// value where none is written.
+// value where none is written. Of a MapKind, it is the map written out,
+// map[string]T{k: v, ...}, or made with make, which is empty and not nil:
+// Keys are its keys and Fields their values, in order, each entry
+// replacing one of the same key before it; Zero is set for nil.
 type Composite struct {
 	Fields []Expr
+	Keys   []Expr
 	T      Type
 	Zero   bool
 	At     Pos
@@ -414,7 +425,9 @@ func (e *Make) Pos() Pos   { return e.At }
 // Update is the slice X with the element at I replaced by V: what xs[i] = v
 // leaves in xs, of a slice made in the function that shares its elements with
 // nothing (see checkWrites), or of an array. I has to be in range; X, I and V are evaluated
-// before it is checked, as Go does.
+// before it is checked, as Go does. Of a map, made in the function and shared
+// with nothing, it is the map with V under the key I: X has to be not nil, as
+// Go panics on a write to a nil map.
 type Update struct {
 	X, I, V Expr
 	T       Type
@@ -437,13 +450,35 @@ type Deref struct {
 	At Pos
 }
 
-// Nil is the nil pointer of the type T.
+// Lookup is v, ok := X[K] of a map X: the value under the key K, or the zero
+// value, and whether the map holds the key. It is read only as the value of
+// an assignment to two targets.
+type Lookup struct {
+	X, K Expr
+	T    Type
+	At   Pos
+}
+
+// Delete is delete(X, K) of a map X: the map without the key K. It is nil
+// where X is.
+type Delete struct {
+	X, K Expr
+	T    Type
+	At   Pos
+}
+
+func (e *Lookup) Type() Type { return e.T }
+func (e *Delete) Type() Type { return e.T }
+func (e *Lookup) Pos() Pos   { return e.At }
+func (e *Delete) Pos() Pos   { return e.At }
+
+// Nil is the nil pointer, or the nil map, of the type T.
 type Nil struct {
 	T  Type
 	At Pos
 }
 
-// IsNil is X == nil of a pointer X: a Bool.
+// IsNil is X == nil of a pointer or a map X: a Bool.
 type IsNil struct {
 	X  Expr
 	T  Type

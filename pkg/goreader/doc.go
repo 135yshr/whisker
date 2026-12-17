@@ -18,8 +18,9 @@
 //     to integers, bools and strings (nil, or the value they point at, which
 //     nothing writes through), slices and arrays (of at most 64 elements,
 //     and 4096 in all) of these but errors, bytes and strings (not yet)
-//     and, in an array, slices of bytes, outside a type with methods, and
-//     error as the last result
+//     and, in an array, slices of bytes, outside a type with methods, maps
+//     from strings (of a type without methods) to any of these but slices
+//     and errors, outside a type with methods, and error as the last result
 //   - statements: if/else (with an init statement), return, a value switch
 //     without fallthrough, a tagless switch, :=, var and =, x op= y, x++ and
 //     x--, blocks, panic with a constant argument of a basic type (an alias of
@@ -43,7 +44,11 @@
 //     and xs = append(xs, ...) (Append) of a slice made in the function that
 //     shares its elements with nothing (see checkWrites); for arrays, len(a),
 //     a[i], [n]T{...}, the zero value, a range and a[i] = v (Update), an
-//     array being a value that assigning copies; for errors, nil and
+//     array being a value that assigning copies; for maps, map[string]T{...}
+//     and make (Composite), the zero value and nil (Nil), m[k] (Index), v, ok
+//     := m[k] (Lookup), len(m), m == nil (IsNil), and m[k] = v (Update) and
+//     delete(m, k) (Delete) of a map made in the function that is shared with
+//     nothing (see checkWrites); for errors, nil and
 //     sentinels; a rune, an int32, a rune literal, []rune(s) (Runes) and
 //     string(rs) of a []rune (RunesString)
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
@@ -62,7 +67,8 @@
 // that names its index (an offset in bytes), joining strings, conversions to
 // or from a string other than []rune(s) and string(rs), writing to a slice from outside or to one
 // that could share its elements, other forms of append, a slice with a
-// capacity (xs[i:j:k]), slicing or comparing an array, maps, pointers to anything
+// capacity (xs[i:j:k]), slicing or comparing an array, a range over a map,
+// writing to a map from outside or one that could be shared, clear, pointers to anything
 // but a struct, an integer, a bool or a string, the address of a variable,
 // comparing two pointers but with nil, assignments to fields or through
 // pointers, comparing structs,

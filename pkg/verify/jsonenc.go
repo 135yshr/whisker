@@ -31,6 +31,8 @@ import (
 //     within quotes;
 //   - a slice, null if it is nil, [] if it is empty, else its elements;
 //   - a struct, its fields that omitempty does not leave out, in order;
+//   - a map, null if it is nil, and otherwise an object of its keys, written
+//     as strings are, in the order of their bytes, each with its value;
 //   - a value whose type has a MarshalJSON method, what the method gives,
 //     read again by WriteValue (j_rv), which leaves out white space and
 //     escapes <, >, & and U+2028 and U+2029 in strings; one with a
@@ -121,6 +123,9 @@ func jsonEmpty(jt *goreader.JSONType, x string, s sort) string {
 		return fmt.Sprint(jt.T.Len == 0)
 	case goreader.JSONPointer:
 		return isNilPtr(s, x)
+	case goreader.JSONMap:
+		ks, _, _ := mapParts(s)
+		return fmt.Sprintf("(or %s %s)", isNilMap(s, x), isNil(ks, fmt.Sprintf("(%s %s)", s.data.variants[1].fields[0].sel, x)))
 	}
 	return "false"
 }
@@ -238,6 +243,33 @@ func (t *translator) jsonEncoder(at string, jt *goreader.JSONType, quoted bool) 
 			break
 		}
 		t.funs = append(t.funs, fmt.Sprintf("(define-fun %s %s) String (ite %s \"\" (%s %s d)))", fns.err, params, isNilPtr(s, "x"), el.err, d))
+	case jt.Kind == goreader.JSONMap:
+		// null, {}, or each key as a string and its value, in the order of
+		// the keys, which is the order of their bytes.
+		el, err := t.jsonEncoder(at, jt.Elem, false)
+		if err != nil {
+			return jsonFns{}, err
+		}
+		mf := t.mapFuns(s)
+		ks, vs, _ := mapParts(s)
+		elems := t.fresh("jm_entries_" + base)
+		elemsW = elems
+		t.funs = append(t.funs,
+			fmt.Sprintf(`(define-fun-rec %s ((ks %s) (vs %s) (d Int) (k JB)) JB (ite %s k
+ (jcons 34 (j_esc (j_of %s) true (jcons 34 (jcons 58 (%s %s d (ite %s k (jcons 44 (%s %s %s d k))))))))))`,
+				elems, ks.smt(), vs.smt(), isNil(ks, "ks"), hd(ks, "ks"), el.write, hd(vs, "vs"), isNil(ks, tl(ks, "ks")), elems, tl(ks, "ks"), tl(vs, "vs")),
+			fmt.Sprintf("(define-fun %s %s (k JB)) JB (ite %s %s (ite %s (jcons 123 (jcons 125 k)) (jcons 123 (%s (%s x) (%s x) (+ d 1) (jcons 125 k))))))",
+				fns.write, params, isNilMap(s, "x"), jbBefore("null", "k"), isNil(ks, fmt.Sprintf("(%s x)", mf.keys)), elems, mf.keys, mf.vals))
+		if el.noErr {
+			fns.noErr = true
+			t.funs = append(t.funs, fmt.Sprintf("(define-fun %s %s) String \"\")", fns.err, params))
+			break
+		}
+		elemErrs := t.fresh("je_entries_" + base)
+		t.funs = append(t.funs,
+			fmt.Sprintf("(define-fun-rec %s ((vs %s) (d Int)) String (ite %s \"\" (let ((e (%s %s d))) (ite (= e \"\") (%s %s d) e))))",
+				elemErrs, vs.smt(), isNil(vs, "vs"), el.err, hd(vs, "vs"), elemErrs, tl(vs, "vs")),
+			fmt.Sprintf("(define-fun %s %s) String (%s (%s x) (+ d 1)))", fns.err, params, elemErrs, mf.vals))
 	case jt.Kind == goreader.JSONStruct:
 		noErr, names, err := t.jsonStruct(at, jt, s, fns, base)
 		if err != nil {

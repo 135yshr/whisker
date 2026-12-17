@@ -59,7 +59,7 @@ func (r typeReader) of(t types.Type) (typ Type, why string) {
 	case *types.Array:
 		return r.array(t, u, spell)
 	case *types.Map:
-		return Type{}, "maps are not read"
+		return r.mapType(t, u, spell)
 	case *types.Chan:
 		return Type{}, "channels are not read"
 	case *types.Signature:
@@ -163,6 +163,49 @@ func (r typeReader) slice(t types.Type, u *types.Slice, spell string) (ty Type, 
 		return Type{}, keepsSlice(spell)
 	}
 	return Type{Kind: SliceKind, Go: spell, Elem: &el}, ""
+}
+
+// mapType reads a map: its keys are of a string type without methods, and its
+// values of a type that is read and is not a slice, a slice of bytes or an
+// error. A map that holds itself is refused, and so is one of a type with
+// methods.
+func (r typeReader) mapType(t types.Type, u *types.Map, spell string) (ty Type, why string) {
+	if r.word == 0 {
+		return Type{}, "the width of int, which the length of a map is, is not known for this target"
+	}
+	if b, ok := u.Key().Underlying().(*types.Basic); !ok || b.Info()&types.IsString == 0 {
+		return Type{}, "a map whose keys are not strings is not read"
+	}
+	if hasMethods(u.Key()) {
+		// encoding/json writes a key with its MarshalText.
+		return Type{}, "a map whose key type has methods is not read"
+	}
+	t = types.Unalias(t)
+	if n, ok := t.(*types.Named); ok {
+		if r.open[n] {
+			return Type{}, "a map that holds itself is not read"
+		}
+		r.open[n] = true
+		defer delete(r.open, n)
+		if n.TypeArgs().Len() > 0 {
+			return Type{}, "generics are not read"
+		}
+	}
+	if hasMethods(t) {
+		return Type{}, spell + " has methods, and a map of a type with methods is not read"
+	}
+	el, why := r.of(u.Elem())
+	switch {
+	case why != "":
+		return Type{}, why
+	case el.Kind == Error:
+		return Type{}, "a map of errors is not read"
+	case el.Kind == SliceKind || el.Bytes:
+		// A nil slice and an empty one are two values, which a value in a
+		// map does not keep apart.
+		return Type{}, "a map of slices is not read"
+	}
+	return Type{Kind: MapKind, Go: spell, Elem: &el}, ""
 }
 
 // pointerTo is why a pointer to what is not read is not.
@@ -280,6 +323,24 @@ func keepsSlice(spell string) string {
 	return spell + " has methods and holds a slice, which is not read: Go may change the elements Whisker read"
 }
 
+// holdsMap reports whether a value of ty is a map, or a struct, an array or
+// a pointer that holds one.
+func holdsMap(ty Type) bool {
+	switch ty.Kind {
+	case MapKind:
+		return true
+	case ArrayKind, PointerKind, SliceKind:
+		return holdsMap(*ty.Elem)
+	case Struct:
+		for _, f := range ty.Fields {
+			if holdsMap(f.Type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // holdsSlice reports whether a value of ty is a slice or a struct or an
 // array that holds one.
 func holdsSlice(ty Type) bool {
@@ -331,6 +392,10 @@ func (r typeReader) structType(t types.Type, u *types.Struct, spell string) (ty 
 	if hasMethods(t) && holdsSlice(out) {
 		return Type{}, keepsSlice(spell)
 	}
+	if hasMethods(t) && holdsMap(out) {
+		// The bridge keeps the Go value, and the map in it is Go's too.
+		return Type{}, spell + " has methods and holds a map, which is not read: Go may change the map Whisker read"
+	}
 	return out, ""
 }
 
@@ -364,6 +429,8 @@ func unaliased(t types.Type) types.Type {
 		return types.NewSlice(unaliased(u.Elem()))
 	case *types.Array:
 		return types.NewArray(unaliased(u.Elem()), u.Len())
+	case *types.Map:
+		return types.NewMap(unaliased(u.Key()), unaliased(u.Elem()))
 	case *types.Struct:
 		fields := make([]*types.Var, u.NumFields())
 		tags := make([]string, u.NumFields())

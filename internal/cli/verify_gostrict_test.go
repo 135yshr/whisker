@@ -52,7 +52,7 @@ func TestStrictRefusesGoTheReaderDoesNotRead(t *testing.T) {
 	out, errs, code := verifyIn(t, "-strict", path)
 	for _, want := range []string{
 		"lib.everyOther, which has side effects (lib/lib.go:5: a loop whose post statement is not i++ is not read",
-		"lib.values, which has side effects (lib/lib.go:12: maps are not read)",
+		"lib.values, which has side effects (lib/lib.go:14: a range over a map is not read",
 		"lib.push, which has side effects (lib/lib.go:20: append is read only as xs = append(xs, a, ...)",
 		"lib.grow, which has side effects (lib/lib.go:23: xs is a parameter or a result, so it is only read",
 	} {

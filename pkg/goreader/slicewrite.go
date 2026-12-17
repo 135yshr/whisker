@@ -6,6 +6,9 @@ import (
 	"go/types"
 )
 
+// writtenMap says what a map that is written to may be.
+const writtenMap = "a map that is written to (m[k] = v) or deleted from is read only when it is made in the function, from a map literal, with make or as nil, and shares itself with nothing: it may only be indexed, given to len, compared with nil, given to a call whose result holds no slice or map, deleted from, assigned a map literal, make or nil, or returned"
+
 // writtenSlice says what a slice that is written to may be.
 const writtenSlice = "a slice that is written to (xs[i] = v) or appended to is read only when it is made in the function, from a slice literal, as nil, with make or as []rune(s), and shares its elements with nothing: it may only be indexed, given to len, given to a call whose result holds no slice, ranged over by a loop that does not write it, appended to as xs = append(xs, ...), assigned a slice literal, nil, make or []rune(s), or returned"
 
@@ -41,7 +44,7 @@ func (t *fn) checkWrites(decl *ast.FuncDecl) {
 	appends := map[*ast.CallExpr]bool{}
 	written := func(v *types.Var, at ast.Node) {
 		if params[v] {
-			t.reject(at.Pos(), "%s is a parameter or a result, so it is only read: %s", v.Name(), writtenSlice)
+			t.reject(at.Pos(), "%s is a parameter or a result, so it is only read: %s", v.Name(), whyWritten(v.Type()))
 		}
 		writes[v] = append(writes[v], at)
 	}
@@ -74,7 +77,18 @@ func (t *fn) checkWrites(decl *ast.FuncDecl) {
 			if ix, ok := ast.Unparen(n.X).(*ast.IndexExpr); ok && !t.isArray(ix.X) {
 				written(t.elementOf(ix), n)
 			}
+		case *ast.ExprStmt:
+			if call, ok := ast.Unparen(n.X).(*ast.CallExpr); ok && t.isBuiltin(call, "delete") {
+				v := t.usedVar(call.Args[0])
+				if v == nil || !t.local(v) {
+					t.reject(call.Pos(), "delete is read only of a map variable of the function: %s", writtenMap)
+				}
+				written(v, n)
+			}
 		case *ast.CallExpr:
+			if t.isBuiltin(n, "clear") {
+				t.reject(n.Pos(), "clear is not read")
+			}
 			if t.isBuiltin(n, "append") && !appends[n] {
 				t.reject(n.Pos(), "append is read only as xs = append(xs, a, ...), its result assigned to the slice it appends to: %s", writtenSlice)
 			}
@@ -104,6 +118,9 @@ func (t *fn) checkWrites(decl *ast.FuncDecl) {
 			return true
 		}
 		if !t.unshared(id, stack[len(stack)-2], writes[v], appends) {
+			if _, isMap := v.Type().Underlying().(*types.Map); isMap {
+				t.reject(id.Pos(), "%s is written to, and here it could be shared: %s", id.Name, writtenMap)
+			}
 			t.reject(id.Pos(), "%s is written to, and here it could share its elements: %s", id.Name, writtenSlice)
 		}
 		return true
@@ -119,6 +136,9 @@ func (t *fn) unshared(id *ast.Ident, parent ast.Node, writes []ast.Node, appends
 	case *ast.CallExpr:
 		if t.isBuiltin(p, "len") {
 			return true
+		}
+		if t.isBuiltin(p, "delete") {
+			return p.Args[0] == id
 		}
 		if appends[p] {
 			return p.Args[0] == id
@@ -137,6 +157,9 @@ func (t *fn) unshared(id *ast.Ident, parent ast.Node, writes []ast.Node, appends
 		return !goHoldsSlice(tv.Type, map[types.Type]bool{})
 	case *ast.ReturnStmt:
 		return true
+	case *ast.BinaryExpr:
+		// m == nil of a map.
+		return (p.Op == token.EQL || p.Op == token.NEQ) && (isNil(t.p.info, p.X) || isNil(t.p.info, p.Y))
 	case *ast.AssignStmt:
 		for i, l := range p.Lhs {
 			if l == id {
@@ -225,16 +248,25 @@ func (t *fn) fresh(e ast.Expr, appends map[*ast.CallExpr]bool) bool {
 	return isNil(t.p.info, e)
 }
 
-// elementOf is the slice variable an element of which ix writes.
+// elementOf is the slice or map variable an element of which ix writes.
 func (t *fn) elementOf(ix *ast.IndexExpr) *types.Var {
-	if !t.isSlice(ix.X) {
-		t.reject(ix.Pos(), "an assignment to an element of anything but a slice is not read")
+	if !t.isSlice(ix.X) && !t.isMap(ix.X) {
+		t.reject(ix.Pos(), "an assignment to an element of anything but a slice or a map is not read")
 	}
 	v := t.usedVar(ix.X)
 	if v == nil || !t.local(v) {
-		t.reject(ix.Pos(), "an assignment to an element of anything but a slice variable of the function is not read")
+		t.reject(ix.Pos(), "an assignment to an element of anything but a slice or a map variable of the function is not read")
 	}
 	return v
+}
+
+// whyWritten is what a slice or a map of the type ty that is written to may
+// be.
+func whyWritten(ty types.Type) string {
+	if _, ok := ty.Underlying().(*types.Map); ok {
+		return writtenMap
+	}
+	return writtenSlice
 }
 
 // usedVar is the variable e names, if it is an identifier that names one.

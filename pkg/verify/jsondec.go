@@ -37,6 +37,9 @@ import (
 //   - a struct's members are matched to its fields by name, then by the
 //     first field whose name it equals under case folding; members of no
 //     field are skipped, and a field named twice is decoded into twice;
+//   - a map decoded from an object has each member's value, decoded into a
+//     zero value, put under its key, in the map it held or in a new one
+//     where it was nil; null makes it nil;
 //   - a slice decoded from an array of n values is the n values, each
 //     decoded into the element its array held at that index, which may be
 //     past the slice's length (the tail the model keeps), or else into a
@@ -260,6 +263,33 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
 		into := fmt.Sprintf("(ite %s %s %s)", isNilPtr(s, "x"), t.goZero(jt.Elem.T).term, deref(s, "x").term)
 		body = fmt.Sprintf("(ite (= c 110) (jr %s %s sv) (let ((r (%s l %s p rt sv))) (jr %s (jr_rest r) (jr_sv r))))",
 			ptrNil(s), skip, ed, into, ptrTo(s, "(jr_v r)"))
+	case goreader.JSONMap:
+		// null makes it nil; an object puts each member's value, decoded
+		// into a zero value, under its key, into the map, made first where
+		// it is nil.
+		ed, err := t.jsonDecoder(at, jt.Elem, false, false)
+		if err != nil {
+			return "", err
+		}
+		mf := t.mapFuns(s)
+		zero := t.goZero(jt.Elem.T).term
+		entries := t.fresh("jd_entries_" + base)
+		members = entries
+		t.funs = append(t.funs, fmt.Sprintf(`(define-fun-rec %s ((l JB) (x %s) (p JB) (rt String) (sv String)) (JR %s)
+ (ite ((_ is jnil) l) (jr x jnil sv)
+ (ite (= (jhd l) 125) (jr x (jtl l) sv)
+ (let ((u (j_uq (jtl l))))
+ (let ((k (jp_v u)))
+ (let ((v0 (j_ws (jtl (j_ws (jp_rest u))))) (q (j_app p (jcons 46 (j_pesc k)))))
+ (let ((r (%s v0 %s q rt sv)))
+ (let ((m (%s (%s x) (%s x) (j_str k) (jr_v r))))
+ (let ((nx (j_ws (jr_rest r))))
+ (ite (and ((_ is jcons) nx) (= (jhd nx) 44))
+  (%s (j_ws (jtl nx)) m p rt (jr_sv r))
+  (jr m (ite ((_ is jcons) nx) (jtl nx) jnil) (jr_sv r))))))))))))`,
+			entries, s.smt(), s.smt(), ed, zero, mf.put, mf.keys, mf.vals, entries))
+		body = fmt.Sprintf("(ite (= c 110) (jr %s %s sv) (ite (= c 123) (%s (j_ws (jtl l)) (ite %s %s x) p rt sv) %s))",
+			mapNil(s), skip, entries, isNilMap(s, "x"), mapEmpty(s), other)
 	case goreader.JSONStruct:
 		m, err := t.jsonMembers(at, jt, s, base)
 		if err != nil {

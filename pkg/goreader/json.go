@@ -25,12 +25,12 @@ import (
 //
 // The types read are bool, the integer types, string, the structs of the
 // module, slices and arrays of these, pointers to them (as the reader reads
-// pointers), and the types of the module whose underlying type is one of
-// them. A struct's fields are read as fields says. A type of the
-// module with a MarshalJSON or MarshalText method declared on it, with a value
-// receiver, is encoded by that method, read as any function is. Everything
-// else is refused: a map, an interface,
-// a float, a slice of bytes (which encoding/json writes in base64), a slice
+// pointers), maps from strings to them (as the reader reads maps), and the
+// types of the module whose underlying type is one of them. A struct's
+// fields are read as fields says. A type of the module with a MarshalJSON or
+// MarshalText method declared on it, with a value receiver, is encoded by
+// that method, read as any function is. Everything else is refused: an
+// interface, a float, a slice of bytes (which encoding/json writes in base64), a slice
 // of slices, a type of another package (time.Time, json.Number, ...), a method
 // with a pointer receiver or one an embedded field gives, and UnmarshalJSON
 // and UnmarshalText, which write through their receiver.
@@ -66,6 +66,11 @@ const (
 	// null makes it nil, and anything else is decoded into what it points
 	// at, made first when it is nil.
 	JSONPointer
+	// JSONMap is a map from strings to Elem: null when it is nil, and an
+	// object of its keys, sorted by their bytes, otherwise. Decoding null
+	// makes it nil; an object adds its members to the map, made first when
+	// it is nil, each decoded into a zero value.
+	JSONMap
 )
 
 // JSONType is how encoding/json encodes a value of a type, and decodes into
@@ -85,8 +90,8 @@ type JSONType struct {
 	// Fields are the fields of a struct that encoding/json encodes, in the
 	// order it encodes them.
 	Fields []JSONField
-	// Elem is the type of the elements of a slice or an array, or what a
-	// pointer points at.
+	// Elem is the type of the elements of a slice or an array, what a
+	// pointer points at, or the values of a map.
 	Elem *JSONType
 	// MarshalJSON is the method MarshalJSON of a type of the module that
 	// declares one with a value receiver, read; MarshalText the method
@@ -503,7 +508,9 @@ func (pl *jsonPlanner) plan(ty types.Type) *JSONType {
 		out.Kind = JSONSlice
 		out.Elem = pl.plan(u.Elem())
 	case *types.Map:
-		pl.reject("encoding/json of a map is not read")
+		// The keys are strings without methods, as the reader reads a map.
+		out.Kind = JSONMap
+		out.Elem = pl.plan(u.Elem())
 	case *types.Array:
 		// An array of bytes is written as numbers, as any other is.
 		if isSeq(u.Elem()) {

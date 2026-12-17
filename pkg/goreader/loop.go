@@ -94,6 +94,9 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 		}
 		return t.rangeSlice(s, t.expr(s.X))
 	}
+	if _, ok := xt.Underlying().(*types.Map); ok {
+		t.reject(s.Pos(), "a range over a map is not read: Go visits its keys in an order of its own")
+	}
 	if b, ok := xt.Underlying().(*types.Basic); !ok || b.Info()&types.IsInteger == 0 {
 		t.refusedStd(s.X)
 		t.reject(s.Pos(), "a range over anything but an integer or a slice is not read: %s", searchLoop)

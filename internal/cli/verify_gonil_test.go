@@ -124,3 +124,39 @@ func TestTwoGoPointersThatMayBeOneAreRefused(t *testing.T) {
 		t.Errorf("a pointer to an int was read")
 	}
 }
+
+// mapGo hands out maps, nil for a negative number.
+const mapGo = `package lib
+
+func Counts(a, b string) map[string]int {
+	m := map[string]int{}
+	m[a]++
+	m[b]++
+	return m
+}
+
+func Maybe(n int) map[string]uint8 {
+	if n < 0 {
+		return nil
+	}
+	return map[string]uint8{"n": uint8(n)}
+}
+`
+
+// A Go map crosses to Whisker as a Dict, which is asked not to be nil.
+func TestAGoMapCrossesAsADict(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
+		"fn twice(a String) Int\n  ensures result == 2\n{\n  unwrapOr(get(lib.counts(a, a), a), 0)\n}\n\n"+
+		"fn maybe(n Int) Int\n  requires n >= 0 && n < 256\n  ensures result == n\n{\n  unwrapOr(get(lib.maybe(n), \"n\"), -1)\n}\n\n"+
+		"fn any(n Int) Int\n  ensures true\n{\n  unwrapOr(get(lib.maybe(n), \"n\"), -1)\n}\n\n"+
+		"print(twice(\"x\"))\nprint(maybe(7))\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", mapGo)
+	out, errs, _ := verifyIn(t, path)
+	for _, want := range []string{"proved: twice", "proved: maybe", "lib.maybe gives a Go map that is not nil"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\nstdout:\n%s\nstderr:\n%s", want, out, errs)
+		}
+	}
+}

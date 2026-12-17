@@ -2736,6 +2736,22 @@ What is read:
   to Whisker holds at most one pointer to a struct: two may be one
   (`p := &S{}; return T{A: p, B: p}`), and the bridge reads a pointer it meets
   a second time as a handle, whose fields Whisker cannot read;
+- maps from strings, `map[string]T`, of what a slice may hold but a slice,
+  a slice of bytes or an error, and maps too: a map written out
+  (`map[string]T{k: v}`), `make(map[string]T)` (a size, if given, is a
+  constant), the zero value and `nil`, `m[k]` (the zero value where `m` does
+  not hold `k`), `v, ok := m[k]`, `len(m)`, `m == nil` and `m != nil`. A map
+  the function makes itself, written out, with `make` or as `nil`, may be
+  written to, `m[k] = v` (`m[k] += v`, `m[k]++`), which Go panics on when `m`
+  is nil, so that it is not is asked (the obligation `nil`), and deleted from,
+  `delete(m, k)`, as long as it is shared with nothing: it may otherwise only
+  be indexed, given to `len`, compared with `nil`, given to a call whose
+  result holds no slice or map, assigned a map written out, `make` or `nil`,
+  and returned. A map from outside is only read. A map is the keys it holds,
+  each with its value, or nil; a map crosses to Whisker as a `Dict` of its
+  values, the same type or an integer that an `Int` holds, and that it is not
+  nil is asked (the bridge reads nil as `()`); a map held in what crosses, and
+  a `Dict` handed to Go, are not read;
 - slices: `len(xs)`, `xs[i]` (the element at `i`), `xs[i:j]`, `xs[i:]` and
   `xs[:j]`, a slice written out,
   `[]T{a, b}`, `make([]T, n)` (`n` zero values), and the zero value, `var xs
@@ -2786,9 +2802,15 @@ declared outside it (`for _, x = range xs`), slicing an array (`a[i:j]`,
 which shares it), comparing arrays, an element of an array written with its
 index, a conversion of a slice to an array (`[2]int(xs)`: Go panics on a
 shorter slice and keeps the first elements of a longer one), an array that
-holds itself (`type A [1][]A`), maps, a pointer to anything but a struct, an
-integer, a `bool` or a `string`, `nil` as anything but an `error`, a slice or a
-pointer, the address of a variable (`&x`, which would share it), a conversion
+holds itself (`type A [1][]A`), a map whose keys are not strings or are of a
+type with methods (`encoding/json` writes a key with its `MarshalText`), a map
+of slices or of errors, a map of a type with methods or in a struct that has
+them, a range over a map (Go visits its keys in an order of its own), writing
+to a map from outside or one that could be shared (`k := m`, `S{M: m}`, a map
+read from another), `clear`, `make` of a map with a size that is not a
+constant, a pointer to anything but a struct, an
+integer, a `bool` or a `string`, `nil` as anything but an `error`, a slice, a
+pointer or a map, the address of a variable (`&x`, which would share it), a conversion
 of a pointer, an assignment to a field or through a pointer, comparing
 structs or arrays, with `==` or in a `switch` on one, and comparing two
 pointers but with `nil` (Go compares a pointer by its address), a
@@ -2965,8 +2987,16 @@ differ; the proofs are of the default. The API of `encoding/json/v2` and
 
 The types read are `bool`, the integer types, `string`, the structs of your
 module, slices and arrays of these, pointers to them as the reader reads
-pointers, and the types of your module whose underlying type is one of them.
-A nil pointer is written `null`, and `omitempty` leaves out only a nil one;
+pointers, maps from strings to them as the reader reads maps, and the types of
+your module whose underlying type is one of them.
+A nil map is written `null`, and any other as an object of its keys in the
+order of their bytes, each written as a string is (a key that is not valid
+UTF-8 has U+FFFD in its place, so two keys may be written alike), and
+`omitempty` leaves out a map with no keys, nil or not. Read back, `null` makes
+a map nil, and an object puts each member's value, read into a zero value,
+under its key, in the map it holds or in one made where it is nil: a key read
+twice holds the second value, and a map read twice keeps the keys of the
+first. A nil pointer is written `null`, and `omitempty` leaves out only a nil one;
 read back, `null` makes a pointer nil, and anything else is read into what it
 points at, made first, from a zero value, where it is nil (so a value of the
 wrong kind still leaves one made). `json.Unmarshal(data, &p)` of a pointer `p`
@@ -2985,7 +3015,7 @@ option `string` on a `string` field that is read back is refused. A struct type 
 your module with a `MarshalJSON` or `MarshalText` method of a value receiver is
 written by the method, read as any function is, when it has no loop and does
 not call itself; the bytes it gives are checked and written as Go does. The
-rest is refused with its reason: `any` and the other interfaces, a map, floating point, a `[]byte` (which is
+rest is refused with its reason: `any` and the other interfaces, floating point, a `[]byte` (which is
 written in base64; an array of bytes is written as numbers, and is read), a
 slice or an array of slices or of arrays, a type of another package
 (`time.Time`, `json.Number`, `json.RawMessage`, ...) and so its `MarshalJSON`,

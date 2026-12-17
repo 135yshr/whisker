@@ -322,18 +322,18 @@ func (t *fn) ret(s *ast.ReturnStmt) Stmt {
 }
 
 // valueFor reads e where a value of type want is expected: nil is read there
-// when want is error, as the error that is none, or a slice, as the empty
-// slice.
+// when want is error, as the error that is none, a slice, as the empty
+// slice, or a pointer or a map, as nil.
 func (t *fn) valueFor(e ast.Expr, want Type) Expr {
 	if isNil(t.p.info, e) {
 		if want.Kind == SliceKind {
 			return &Composite{T: want, Zero: true, At: t.pos(e.Pos())}
 		}
-		if want.Kind == PointerKind {
+		if want.Kind == PointerKind || want.Kind == MapKind {
 			return &Nil{T: want, At: t.pos(e.Pos())}
 		}
 		if want.Kind != Error {
-			t.reject(e.Pos(), "nil is not read, but as an error, a slice or a pointer")
+			t.reject(e.Pos(), "nil is not read, but as an error, a slice, a pointer or a map")
 		}
 		return &Lit{Int: new(big.Int), T: want, At: t.pos(e.Pos())}
 	}
@@ -451,6 +451,11 @@ func (t *fn) assign(s *ast.AssignStmt) []Stmt {
 			t.reject(s.Pos(), "an assignment of several values that writes an element of a slice is not read")
 		}
 	}
+	if len(s.Lhs) == 2 && len(s.Rhs) == 1 {
+		if l, ok := t.lookup(s.Rhs[0]); ok {
+			return []Stmt{&Assign{Targets: []string{t.target(s.Lhs[0]), t.target(s.Lhs[1])}, Values: []Expr{l}, At: at}}
+		}
+	}
 	// The values are read before the targets are named: in x := x + 1 inside
 	// a new scope, the x on the right is the outer one.
 	vals := make([]Expr, len(s.Rhs))
@@ -503,6 +508,12 @@ func (t *fn) decl1(s *ast.DeclStmt) []Stmt {
 				out = append(out, stmts...)
 				continue
 			}
+			if len(vs.Names) == 2 && len(vs.Values) == 1 {
+				if l, ok := t.lookup(vs.Values[0]); ok {
+					out = append(out, &Assign{Targets: t.targets(vs.Names), Values: []Expr{l}, At: at})
+					continue
+				}
+			}
 			// The values are read before the names are taken.
 			vals := make([]Expr, len(vs.Values))
 			for i, e := range vs.Values {
@@ -518,6 +529,17 @@ func (t *fn) decl1(s *ast.DeclStmt) []Stmt {
 	}
 	t.reject(s.Pos(), "a type declaration inside a function is not read")
 	return nil
+}
+
+// lookup reads v, ok := m[k] of a map m, where e is m[k].
+func (t *fn) lookup(e ast.Expr) (Expr, bool) {
+	ix, ok := ast.Unparen(e).(*ast.IndexExpr)
+	if !ok || !t.isMap(ix.X) {
+		return nil, false
+	}
+	x := t.expr(ix.X)
+	k := t.expr(ix.Index)
+	return &Lookup{X: x, K: k, T: *x.Type().Elem, At: t.pos(ix.Lbrack)}, true
 }
 
 // idents are es, when each is a name.
@@ -542,7 +564,7 @@ func (t *fn) targets(names []*ast.Ident) []string {
 }
 
 // zero is the zero value of ty, which pos makes: false, 0, "", nil for an
-// error or a pointer, or a struct of zeros.
+// error, a pointer or a map, or a struct of zeros.
 func (t *fn) zero(ty Type, pos token.Pos, at Pos) Expr {
 	return zeroOf(ty, at)
 }
@@ -560,7 +582,7 @@ func zeroOf(ty Type, at Pos) Expr {
 	case SliceKind:
 		// nil: the empty slice, and nil (see Composite.Zero).
 		return &Composite{T: ty, Zero: true, At: at}
-	case PointerKind:
+	case PointerKind, MapKind:
 		return &Nil{T: ty, At: at}
 	case ArrayKind:
 		elems := make([]Expr, ty.Len)
@@ -648,13 +670,21 @@ func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
 	return append(out, chain...)
 }
 
-// exprStmt reads the one expression that stands as a statement: panic with a
-// constant.
+// exprStmt reads the expressions that stand as a statement: panic with a
+// constant, and delete(m, k).
 func (t *fn) exprStmt(s *ast.ExprStmt) Stmt {
 	if call, ok := t.unmarshalCall(s.X); ok {
 		return t.unmarshal(call, "_", t.pos(s.Pos()))
 	}
 	call, ok := ast.Unparen(s.X).(*ast.CallExpr)
+	if ok && t.isBuiltin(call, "delete") {
+		// checkWrites has seen that it deletes from a map of the
+		// function's own.
+		at := t.pos(s.Pos())
+		m := t.expr(call.Args[0])
+		k := t.expr(call.Args[1])
+		return &Assign{Targets: []string{t.target(call.Args[0])}, Values: []Expr{&Delete{X: m, K: k, T: m.Type(), At: at}}, At: at}
+	}
 	if ok {
 		if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
 			if b, ok := t.p.info.Uses[id].(*types.Builtin); ok && b.Name() == "panic" {

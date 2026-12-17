@@ -222,6 +222,9 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 		}
 		return val{term: v.term, sort: gs}, nil
 	}
+	if holdsGoMap(gs) {
+		return val{}, unsup("parameter %s of %s is a %s, which is or holds a Go map: a Dict is not handed to Go as a map", p.Name, f.Qualified, p.Type)
+	}
 	if isGoPtr(gs) && isGoStruct(v.sort) && deref(gs, "").sort.equal(v.sort) {
 		// Whisker holds a pointer to a struct as the struct, the same Go
 		// type; it came from Go not nil (see fromGo).
@@ -283,6 +286,14 @@ func (t *translator) fromGo(r val, ws sort, written string, gt *goreader.Type) (
 		// T{A: p, B: p}), which the model, holding what each points at,
 		// does not tell.
 		return val{}, unsup("the result of %s holds more than one Go pointer to a struct, which is not supported: the bridge reads a pointer it meets twice as a value it cannot read", written)
+	}
+	if isGoMap(r.sort) {
+		return t.mapToDict(r, ws, written)
+	}
+	if holdsGoMap(r.sort) {
+		// The bridge reads a nil map in it as (), and the model would
+		// read the map as a Go map, not a Dict.
+		return val{}, unsup("the result of %s holds a Go map not at its top, which is not supported", written)
 	}
 	if isGoPtr(r.sort) {
 		d := deref(r.sort, r.term)
@@ -744,6 +755,9 @@ func (t *translator) goValues(fr *goFrame, es []goreader.Expr, env map[string]va
 		if c, ok := es[0].(*goreader.Std); ok && len(c.T) > 1 {
 			return t.goStd(fr, c, env)
 		}
+		if l, ok := es[0].(*goreader.Lookup); ok {
+			return t.goLookup(fr, l, env)
+		}
 	}
 	out := make([]val, len(es))
 	for i, e := range es {
@@ -779,6 +793,9 @@ func (t *translator) goCallExpr(fr *goFrame, c *goreader.Call, env map[string]va
 
 // goExpr translates a Go expression.
 func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (val, error) {
+	if v, ok, err := t.goMapExpr(fr, e, env); ok || err != nil {
+		return v, err
+	}
 	switch e := e.(type) {
 	case *goreader.Lit:
 		switch e.T.Kind {

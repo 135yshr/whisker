@@ -247,8 +247,8 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 	return &Binary{Op: op, X: x, Y: y, T: t.typeOf(e), At: t.pos(e.OpPos)}
 }
 
-// nilPointerTest reads p == nil, p != nil and nil == p of a pointer p: the
-// pointer.
+// nilPointerTest reads p == nil, p != nil and nil == p of a pointer or a map
+// p: p.
 func (t *fn) nilPointerTest(e *ast.BinaryExpr) (Expr, bool) {
 	if e.Op != token.EQL && e.Op != token.NEQ {
 		return nil, false
@@ -261,7 +261,9 @@ func (t *fn) nilPointerTest(e *ast.BinaryExpr) (Expr, bool) {
 	default:
 		return nil, false
 	}
-	if _, ok := t.p.info.TypeOf(other).Underlying().(*types.Pointer); !ok {
+	switch t.p.info.TypeOf(other).Underlying().(type) {
+	case *types.Pointer, *types.Map:
+	default:
 		return nil, false
 	}
 	return t.expr(other), true
@@ -278,6 +280,9 @@ func isSentinel(x Expr) bool {
 func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 	if ty.Kind == SliceKind || ty.Kind == ArrayKind {
 		return t.sliceLit(e, ty)
+	}
+	if ty.Kind == MapKind {
+		return t.mapLit(e, ty)
 	}
 	if ty.Kind != Struct {
 		t.reject(e.Pos(), "a composite literal of anything but a struct is not read")
@@ -338,6 +343,35 @@ func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
 	return &Composite{Fields: elems, T: ty, At: at}
 }
 
+// mapLit reads a map written out, map[string]T{k: v, ...}: its keys and
+// values, in order.
+func (t *fn) mapLit(e *ast.CompositeLit, ty Type) Expr {
+	at := t.pos(e.Pos())
+	keyType := Type{Kind: String, Go: "string"}
+	out := &Composite{T: ty, At: at, Keys: []Expr{}, Fields: []Expr{}}
+	for _, el := range e.Elts {
+		kv := el.(*ast.KeyValueExpr)
+		out.Keys = append(out.Keys, t.valueFor(kv.Key, keyType))
+		if c, nested := kv.Value.(*ast.CompositeLit); nested && c.Type == nil {
+			// map[string]S{"a": {...}} leaves the value's type out.
+			out.Fields = append(out.Fields, t.composite(c, *ty.Elem))
+			continue
+		}
+		out.Fields = append(out.Fields, t.valueFor(kv.Value, *ty.Elem))
+	}
+	return out
+}
+
+// isMap reports whether go/types says e is a map.
+func (t *fn) isMap(e ast.Expr) bool {
+	tv, ok := t.p.info.Types[e]
+	if !ok || tv.Type == nil {
+		return false
+	}
+	_, ok = tv.Type.Underlying().(*types.Map)
+	return ok
+}
+
 // isSlice reports whether go/types says e is a slice.
 func (t *fn) isSlice(e ast.Expr) bool {
 	tv, ok := t.p.info.Types[e]
@@ -363,8 +397,8 @@ func (t *fn) isArray(e ast.Expr) bool {
 func (t *fn) index(e *ast.IndexExpr) Expr {
 	if tv, ok := t.p.info.Types[e.X]; !ok || tv.Type == nil {
 		t.reject(e.Pos(), "indexing is not read")
-	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); (!isBasic || b.Info()&types.IsString == 0) && !t.isSlice(e.X) && !t.isArray(e.X) {
-		t.reject(e.Pos(), "indexing anything but a string, a slice or an array is not read")
+	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); (!isBasic || b.Info()&types.IsString == 0) && !t.isSlice(e.X) && !t.isArray(e.X) && !t.isMap(e.X) {
+		t.reject(e.Pos(), "indexing anything but a string, a slice, an array or a map is not read")
 	}
 	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
 		t.reject(e.Pos(), stringsInLoop)
@@ -459,10 +493,10 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 			t.reject(e.Pos(), "recover is not read")
 		}
 		if obj.Name() == "len" && len(e.Args) == 1 {
-			if b, ok := t.p.info.TypeOf(e.Args[0]).Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 || t.isSlice(e.Args[0]) || t.isArray(e.Args[0]) {
+			if b, ok := t.p.info.TypeOf(e.Args[0]).Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 || t.isSlice(e.Args[0]) || t.isArray(e.Args[0]) || t.isMap(e.Args[0]) {
 				return &Len{X: t.expr(e.Args[0]), T: t.typeOf(e), At: at}
 			}
-			t.reject(e.Pos(), "len of anything but a string, a slice or an array is not read")
+			t.reject(e.Pos(), "len of anything but a string, a slice, an array or a map is not read")
 		}
 		if obj.Name() == "new" && len(e.Args) == 1 {
 			ty := t.typeOf(e)
@@ -470,8 +504,16 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 		}
 		if obj.Name() == "make" {
 			ty := t.typeOf(e)
+			if ty.Kind == MapKind {
+				// A size Go panics on when it is negative is a constant
+				// here, which go/types has seen is not.
+				if len(e.Args) == 2 && t.p.info.Types[e.Args[1]].Value == nil {
+					t.reject(e.Pos(), "make of a map is read only as make(map[string]T) or with a constant size")
+				}
+				return &Composite{T: ty, At: at, Keys: []Expr{}, Fields: []Expr{}}
+			}
 			if ty.Kind != SliceKind || len(e.Args) != 2 {
-				t.reject(e.Pos(), "make is read only as make([]T, n), of a slice without a capacity")
+				t.reject(e.Pos(), "make is read only as make([]T, n), of a slice without a capacity, or as make(map[string]T)")
 			}
 			elem := t.p.info.TypeOf(e).Underlying().(*types.Slice).Elem()
 			return &Make{N: t.expr(e.Args[1]), Zero: zeroOf(*ty.Elem, at), T: ty, Max: t.r.maxMake(elem), At: at}

@@ -566,6 +566,7 @@ import (
 	"os"
 	"reflect"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -605,7 +606,8 @@ var errorType = reflect.TypeFor[error]()
 
 // parse sets v from the token s, and answers what is left of s: a number,
 // true or false, a string quoted as Go quotes it, a struct as {its fields,
-// by commas}, a pointer as nil or & and what it points at, or a slice as
+// by commas}, a pointer as nil or & and what it points at, a map as nil or
+// {its keys, each a string, a colon and its value, by commas}, or a slice as
 // [its elements, by commas].
 func parse(v reflect.Value, s string) (string, error) {
 	switch v.Kind() {
@@ -663,6 +665,39 @@ func parse(v reflect.Value, s string) (string, error) {
 		}
 		v.Set(p)
 		return rest, nil
+	case reflect.Map:
+		if strings.HasPrefix(s, "nil") {
+			return s[3:], nil
+		}
+		if !strings.HasPrefix(s, "{") {
+			return "", errors.New("not a map: " + s)
+		}
+		s = s[1:]
+		v.Set(reflect.MakeMap(v.Type()))
+		for !strings.HasPrefix(s, "}") {
+			if v.Len() > 0 {
+				if !strings.HasPrefix(s, ",") {
+					return "", errors.New("a map ends early: " + s)
+				}
+				s = s[1:]
+			}
+			k := reflect.New(v.Type().Key()).Elem()
+			rest, err := parse(k, s)
+			if err != nil {
+				return "", err
+			}
+			if !strings.HasPrefix(rest, ":") {
+				return "", errors.New("a key with no value: " + rest)
+			}
+			e := reflect.New(v.Type().Elem()).Elem()
+			rest, err = parse(e, rest[1:])
+			if err != nil {
+				return "", err
+			}
+			v.SetMapIndex(k, e)
+			s = rest
+		}
+		return s[1:], nil
 	case reflect.Slice:
 		if v.Type().Elem().Kind() == reflect.Uint8 {
 			// A slice of bytes is a string to the model, and is written as one.
@@ -799,6 +834,21 @@ func write(v reflect.Value) (string, error) {
 				return "", err
 			}
 			parts[i] = p
+		}
+		return "{" + strings.Join(parts, ",") + "}", nil
+	case reflect.Map:
+		if v.IsNil() {
+			return "nil", nil
+		}
+		keys := v.MapKeys()
+		sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
+		parts := make([]string, len(keys))
+		for i, k := range keys {
+			p, err := write(v.MapIndex(k))
+			if err != nil {
+				return "", err
+			}
+			parts[i] = quote(k.String()) + ":" + p
 		}
 		return "{" + strings.Join(parts, ",") + "}", nil
 	case reflect.Slice, reflect.Array:

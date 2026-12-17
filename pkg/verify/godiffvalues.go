@@ -3,6 +3,7 @@ package verify
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,9 +16,12 @@ import (
 // with no space in it: a number, true or false, a string quoted as Go quotes
 // it in ASCII with a space written \x20, a struct as {its fields, by commas},
 // a slice as [its elements, by commas], a pointer as nil or & and what it
-// points at, and an error as nil or error(its message). A struct handed to
+// points at, a map as nil or {its keys in the order of their bytes, each a
+// string, a colon and its value, by commas}, and an error as nil or
+// error(its message). A struct handed to
 // the program is an *rt.List of its fields, a slice an *rt.List of its
-// elements, and a pointer an *rt.List of none (nil) or of what it points at.
+// elements, a pointer an *rt.List of none (nil) or of what it points at, and
+// a map the unit (nil) or an *rt.List of [key, value] lists.
 
 // quoteToken quotes s as a token.
 func quoteToken(s string) string {
@@ -53,6 +57,18 @@ func goToken(v rt.Value, ty goreader.Type) string {
 		} else if ok && len(l.Items) == 1 {
 			return "&" + goToken(l.Items[0], *ty.Elem)
 		}
+	case goreader.MapKind:
+		if _, ok := v.(*rt.UnitValue); ok {
+			return "nil"
+		}
+		if l, ok := v.(*rt.List); ok {
+			parts := make([]string, len(l.Items))
+			for i, it := range l.Items {
+				kv := it.(*rt.List)
+				parts[i] = goToken(kv.Items[0], goreader.Type{Kind: goreader.String}) + ":" + goToken(kv.Items[1], *ty.Elem)
+			}
+			return "{" + strings.Join(parts, ",") + "}"
+		}
 	}
 	return goValue(v)
 }
@@ -72,6 +88,8 @@ func genFor(ty goreader.Type) rttesting.Gen {
 		return goArrayGen(ty)
 	case goreader.PointerKind:
 		return goPointerGen(ty)
+	case goreader.MapKind:
+		return goMapGen(ty)
 	}
 	return rttesting.WidthGen(ty.Bits, ty.Signed)
 }
@@ -96,6 +114,53 @@ func goPointerGen(ty goreader.Type) rttesting.Gen {
 			out := []rt.Value{rt.NewList()}
 			for _, sh := range el.Shrink(l.Items[0]) {
 				out = append(out, rt.NewList(sh))
+			}
+			return out
+		},
+	}
+}
+
+// goMapGen generates maps of ty: nil first and then one in eight times, and
+// otherwise up to three keys drawn as strings are, each with a value drawn,
+// held as an *rt.List of [key, value] lists in the order of the keys' bytes.
+// nil is the unit.
+func goMapGen(ty goreader.Type) rttesting.Gen {
+	keys := goStringGen()
+	el := genFor(*ty.Elem)
+	build := func(m map[string]rt.Value) rt.Value {
+		ks := make([]string, 0, len(m))
+		for k := range m {
+			ks = append(ks, k)
+		}
+		slices.Sort(ks)
+		items := make([]rt.Value, len(ks))
+		for i, k := range ks {
+			items[i] = rt.NewList(rt.NewString(k), m[k])
+		}
+		return rt.NewList(items...)
+	}
+	return rttesting.Gen{
+		Name: ty.Go,
+		Generate: func(r *rand.Rand, i int) rt.Value {
+			if i == 0 || r.IntN(8) == 0 {
+				return rt.NewUnit()
+			}
+			m := map[string]rt.Value{}
+			for j := range r.IntN(4) {
+				k := keys.Generate(r, r.IntN(i+j+1)).(*rt.String).Val
+				m[k] = el.Generate(r, i+j)
+			}
+			return build(m)
+		},
+		Shrink: func(v rt.Value) []rt.Value {
+			l, ok := v.(*rt.List)
+			if !ok {
+				return nil
+			}
+			out := []rt.Value{rt.NewUnit()}
+			for j := range l.Items {
+				items := append(append([]rt.Value(nil), l.Items[:j]...), l.Items[j+1:]...)
+				out = append(out, rt.NewList(items...))
 			}
 			return out
 		},
@@ -303,6 +368,23 @@ func smtGoValue(v rt.Value, ty goreader.Type, s sort) string {
 			}
 			return ptrTo(s, smtGoValue(l.Items[0], *ty.Elem, deref(s, "").sort))
 		}
+	case goreader.MapKind:
+		if !isGoMap(s) {
+			break
+		}
+		if _, ok := v.(*rt.UnitValue); ok {
+			return mapNil(s)
+		}
+		if l, ok := v.(*rt.List); ok {
+			ks, vs, el := mapParts(s)
+			kt, vt := nilOf(ks), nilOf(vs)
+			for i := len(l.Items) - 1; i >= 0; i-- {
+				kv := l.Items[i].(*rt.List)
+				kt = fmt.Sprintf("(cons_%s %s %s)", ks.smt(), smtGoValue(kv.Items[0], goreader.Type{Kind: goreader.String}, stringSort), kt)
+				vt = fmt.Sprintf("(cons_%s %s %s)", vs.smt(), smtGoValue(kv.Items[1], *ty.Elem, el), vt)
+			}
+			return fmt.Sprintf("(%s %s %s)", s.data.variants[1].ctor, kt, vt)
+		}
 	}
 	return smtValue(v, s)
 }
@@ -405,6 +487,27 @@ func modelToken(v sexp, ty goreader.Type, s sort, named []*goreader.Sentinel) st
 			return "(a pointer the solver did not write out)"
 		}
 		return "&" + modelToken(v.list[1], *ty.Elem, deref(s, "").sort, named)
+	}
+	if ty.Kind == goreader.MapKind && isGoMap(s) {
+		if v.isAtom() && v.atom == mapNil(s) {
+			return "nil"
+		}
+		if v.isAtom() || len(v.list) != 3 || !v.list[0].isAtom() || v.list[0].atom != s.data.variants[1].ctor {
+			return "(a map the solver did not write out)"
+		}
+		ks, vs, el := mapParts(s)
+		k, w := unwrapAs(expandLets(v.list[1])), unwrapAs(expandLets(v.list[2]))
+		var parts []string
+		for {
+			if k.isAtom() && k.atom == nilOf(ks) {
+				return "{" + strings.Join(parts, ",") + "}"
+			}
+			if k.isAtom() || w.isAtom() || len(k.list) != 3 || len(w.list) != 3 || k.list[0].atom != "cons_"+ks.smt() || w.list[0].atom != "cons_"+vs.smt() {
+				return "(a map the solver did not write out)"
+			}
+			parts = append(parts, modelToken(k.list[1], goreader.Type{Kind: goreader.String}, stringSort, named)+":"+modelToken(w.list[1], *ty.Elem, el, named))
+			k, w = unwrapAs(expandLets(k.list[2])), unwrapAs(expandLets(w.list[2]))
+		}
 	}
 	return number(v.atom, Param{Bits: s.bits, Signed: s.signed}).String()
 }
