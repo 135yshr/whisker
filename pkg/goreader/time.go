@@ -84,7 +84,7 @@ var timeSerial = []string{
 // integers they are, and answered as neither.
 func timeType(t types.Type) (kind Kind, why string) {
 	ptr := false
-	if p, ok := t.(*types.Pointer); ok {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
 		t, ptr = p.Elem(), true
 	}
 	n, ok := types.Unalias(t).(*types.Named)

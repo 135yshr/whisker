@@ -2426,7 +2426,7 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 
 	cenv := scope{}
 	for i, p := range callee.Params {
-		cenv[p.Name] = t.define(callee.Name+"_"+p.Name, args[i])
+		cenv[p.Name] = t.forgetOrigin(t.define(callee.Name+"_"+p.Name, args[i]))
 	}
 
 	saved := t.inContract
@@ -3137,7 +3137,7 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 	if err != nil {
 		return val{}, err
 	}
-	result := t.define(callee.Name+"_result", body)
+	result := t.forgetOrigin(t.define(callee.Name+"_result", body))
 	cenv = cenv.with(resultKey, result)
 	for _, en := range callee.Ensures {
 		ev, err := t.expr(en, cenv, &boolSort)

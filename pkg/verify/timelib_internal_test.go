@@ -154,7 +154,6 @@ var (
 		{10000, 1, 1, 0, 0, 0, 0}, {2024, 13, 1, 0, 0, 0, 0}, {2024, 0, 0, 0, 0, 0, 0},
 		{2024, -1, -1, -1, -1, -1, -1}, {2024, 1, 1, 25, 61, 61, 1500000000}, {2024, 25, 400, 0, 0, 0, 0},
 		{2021, 1, 3, 0, 0, 0, 0}, {2020, 12, 31, 0, 0, 0, 0}, {2026, 12, 28, 0, 0, 0, 0}, {2027, 1, 1, 0, 0, 0, 0},
-		{292277026596, 12, 4, 15, 30, 7, 0}, {-292277022399, 1, 1, 0, 0, 0, 0}, {292277026597, 1, 1, 0, 0, 0, 0},
 		{2024, 2, 29, 0, 0, 0, -1}, {1, 1, 1, 0, 0, 0, -1},
 	}
 	timeDurations = []time.Duration{
@@ -168,6 +167,25 @@ var (
 		90 * time.Minute, time.Hour, 24 * time.Hour, 7*24*time.Hour + 1, 3, 1000000007, math.MaxInt64,
 	}
 )
+
+// timeBigDates are the years at the ends of an int64's range: an int holds
+// them only where it is of 64 bits, so they are dates only there.
+var timeBigDates = [][7]int64{
+	{292277026596, 12, 4, 15, 30, 7, 0}, {-292277022399, 1, 1, 0, 0, 0, 0}, {292277026597, 1, 1, 0, 0, 0, 0},
+}
+
+func init() {
+	if strconv.IntSize != 64 {
+		return
+	}
+	for _, b := range timeBigDates {
+		var d [7]int
+		for i, v := range b {
+			d[i] = int(v)
+		}
+		timeDates = append(timeDates, d)
+	}
+}
 
 func dateOf(d [7]int, loc *time.Location) time.Time {
 	return time.Date(d[0], time.Month(d[1]), d[2], d[3], d[4], d[5], d[6], loc)

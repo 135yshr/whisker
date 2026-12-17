@@ -264,16 +264,12 @@ func askIn(parent context.Context, z3, script string, timeout time.Duration) (ve
 	if !intImageWanted(script) {
 		return askLemmas(parent, z3, script, timeout)
 	}
-	image := intImageOf(script)
-	if image == "" {
-		return askLemmas(parent, z3, script, timeout)
-	}
-	if folded := foldImage(image); folded != "" {
-		image = folded
-	}
 	// The script and its integer image (intimage.go) are put to the solver
 	// at once. The script's answer is taken; the image's only when it is
-	// unsat, which is the script's too, and is then taken first.
+	// unsat, which is the script's too, and is then taken first. The image
+	// is made while the script is asked, and is asked only in what is left
+	// of the script's time.
+	deadline := time.Now().Add(timeout)
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	type answer struct {
@@ -282,12 +278,25 @@ func askIn(parent context.Context, z3, script string, timeout time.Duration) (ve
 		image         bool
 	}
 	answers := make(chan answer, 2)
-	for _, s := range []string{script, image} {
-		go func() {
-			v, r, e := askLemmas(ctx, z3, s, timeout)
-			answers <- answer{v, r, e, s == image}
-		}()
-	}
+	go func() {
+		v, r, e := askLemmas(ctx, z3, script, timeout)
+		answers <- answer{v, r, e, false}
+	}()
+	go func() {
+		image := intImageOf(script)
+		if image != "" {
+			if folded := foldImage(image); folded != "" {
+				image = folded
+			}
+		}
+		left := time.Until(deadline)
+		if image == "" || ctx.Err() != nil || left <= 0 {
+			answers <- answer{image: true}
+			return
+		}
+		v, r, e := askLemmas(ctx, z3, image, left)
+		answers <- answer{v, r, e, true}
+	}()
 	var kept answer
 	for range 2 {
 		a := <-answers

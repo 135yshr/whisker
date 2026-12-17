@@ -109,9 +109,9 @@ func TestTheFoldIsTheScript(t *testing.T) {
 			fmt.Fprintf(&script, "(assert %s)\n", a)
 		}
 		script.WriteString("(check-sat)\n")
-		folded := foldImage(script.String())
+		folded, why := foldImageWhy(script.String())
 		if folded == "" {
-			t.Fatalf("script %d is not folded (%s):\n%s", i, foldFailure, script.String())
+			t.Fatalf("script %d is not folded (%s):\n%s", i, why, script.String())
 		}
 		var got []string
 		for _, l := range strings.Split(folded, "\n") {

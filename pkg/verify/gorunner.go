@@ -604,6 +604,12 @@ func add(path string, names []string, table []any) {
 
 // main answers every line of its input.
 func main() {
+	// The comparison reads Local as UTC (see timeLocalAsUTC): so does the run, on
+	// every system, Windows included, whose Go ignores TZ. Local stays a
+	// location of its own, as with TZ empty; it is loaded first, so the load
+	// does not undo this.
+	_ = time.Local.String()
+	*time.Local = *time.UTC
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	out := bufio.NewWriter(os.Stdout)

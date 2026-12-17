@@ -65,3 +65,24 @@ func TestWhatOfTimeIsNotTheCalendarIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// The calendar is modeled for an int of 64 bits: on a target whose int is
+// narrower, a year or a day that Go counts in it wraps where the model's
+// does not, so nothing of time is read there, an alias of int included.
+func TestTimeIsNotReadWhereIntIsNarrow(t *testing.T) {
+	src := "package lib\n\nimport \"time\"\n\ntype I = int\n\n" +
+		"func F() int64 {\n\tvar n I = 2147483647\n\tvar z I\n\treturn time.Time{}.AddDate(n, z, z).Unix()\n}\n\n" +
+		"func G() time.Time { return time.Unix(9223371974719179008, 0).UTC() }\n"
+	r := newReaderArch(t, map[string]string{"lib/lib.go": src}, "386")
+	for _, name := range []string{"F", "G"} {
+		_, rej := r.Read(libPath, name)
+		if rej == nil || !strings.Contains(rej.Error(), "modeled for an int of 64 bits, and this target's int is of 32") {
+			t.Errorf("%s on 386: %v", name, rej)
+		}
+	}
+}
+
+// An alias of *time.Location is the type it names.
+func TestAnAliasOfALocationIsRead(t *testing.T) {
+	mustRead(t, lib(t, "import \"time\"\n\ntype Z = *time.Location\n\nfunc F(sec int64) int {\n\tvar z Z = time.UTC\n\treturn time.Unix(sec, 0).In(z).Hour()\n}\n"), "F")
+}

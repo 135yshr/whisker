@@ -179,3 +179,31 @@ func TestATimeHandedThroughAGoStringIsNotTheTime(t *testing.T) {
 		t.Errorf("stdout:\n%s\nstderr:\n%s", out, errs)
 	}
 }
+
+// A String read from a Go time keeps it only as the value Go gave, held in
+// a binding. An if between two Strings and a Whisker function's result are Go
+// strings in the compiled program (rt.AsString), so the time is parsed again
+// and Nano is 0 when run; verify does not carry the time through a function's
+// parameters or a lambda either. None of them is proved.
+func TestATimeThroughAWhiskerStringIsNotTheTime(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
+		"fn mkS() String {\n  lib.mk()\n}\n\n"+
+		"fn nanoOf(s String) Int {\n  lib.nano(s)\n}\n\n"+
+		"fn bound() Bool\n  ensures result\n{\n  a String := lib.mk()\n  lib.nano(a) == 5\n}\n\n"+
+		"fn chosen(flag Bool) Bool\n  ensures result\n{\n  a String := lib.mk()\n  b String := lib.mk()\n  at := if flag { a } else { b }\n  lib.nano(at) == 5\n}\n\n"+
+		"fn returned() Bool\n  ensures result\n{\n  lib.nano(mkS()) == 5\n}\n\n"+
+		"fn passed() Bool\n  ensures result\n{\n  nanoOf(lib.mk()) == 5\n}\n\n"+
+		"fn lambda() Bool\n  ensures result\n{\n  f := fn(s String) { s }\n  lib.nano(f(lib.mk())) == 5\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", echoGo)
+	out, errs, _ := verifyIn(t, path)
+	if !strings.Contains(out, "proved: bound\n") {
+		t.Errorf("bound is not proved\nstdout:\n%s\nstderr:\n%s", out, errs)
+	}
+	for _, name := range []string{"chosen", "returned", "passed", "lambda"} {
+		if strings.Contains(out, "proved: "+name+"\n") {
+			t.Errorf("%s is proved\nstdout:\n%s\nstderr:\n%s", name, out, errs)
+		}
+	}
+}

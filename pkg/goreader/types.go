@@ -27,6 +27,15 @@ func (r typeReader) of(t types.Type) (typ Type, why string) {
 		if why != "" {
 			return Type{}, why
 		}
+		if r.word != 64 {
+			// The calendar counts years, days and the bridge's text in
+			// Go's int: on a narrower one they wrap where the model's do
+			// not.
+			if r.word == 0 {
+				return Type{}, fmt.Sprintf("%s is modeled for an int of 64 bits, and this target's int is of a width not known", spell)
+			}
+			return Type{}, fmt.Sprintf("%s is modeled for an int of 64 bits, and this target's int is of %d", spell, r.word)
+		}
 		return Type{Kind: k, Go: spell}, ""
 	}
 	if regexpType(t) {

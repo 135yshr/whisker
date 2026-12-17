@@ -298,6 +298,23 @@ func (t *translator) withoutOrigin(v val) val {
 	return d
 }
 
+// forgetOrigin is v, a value under a name of its own (or a tuple of such),
+// no longer known to be read from a Go time. A Whisker function's String
+// result is a Go string in the compiled program (rt.AsString), which drops
+// the time it was read from: handed on to Go, it is parsed again. The model
+// hands the time on through none of a function's or a lambda's parameters
+// and results, which is the safe side of that.
+func (t *translator) forgetOrigin(v val) val {
+	if v.sort.isTuple() {
+		for _, e := range v.elems {
+			t.forgetOrigin(e)
+		}
+		return v
+	}
+	delete(t.timeOrigins, v.term)
+	return v
+}
+
 // timeOrigin is the Go time a Whisker String was read from, when it is
 // known to have been read from one.
 func (t *translator) timeOrigin(term string) (string, bool) {

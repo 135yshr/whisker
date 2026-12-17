@@ -63,9 +63,6 @@ type folder struct {
 	steps      int
 }
 
-// foldFailure is why the last fold was given up: for tests.
-var foldFailure string
-
 // errFold gives up the fold of a script.
 type errFold struct{ why string }
 
@@ -78,14 +75,20 @@ func newFolder() *folder {
 }
 
 // foldImage is image folded, or "" where it could not be.
-func foldImage(image string) (folded string) {
+func foldImage(image string) string {
+	folded, _ := foldImageWhy(image)
+	return folded
+}
+
+// foldImageWhy is image folded, or "" and why it could not be.
+func foldImageWhy(image string) (folded, why string) {
 	defer func() {
 		if r := recover(); r != nil {
-			if _, ok := r.(errFold); !ok {
+			e, ok := r.(errFold)
+			if !ok {
 				panic(r)
 			}
-			foldFailure = r.(errFold).why
-			folded = ""
+			folded, why = "", e.why
 		}
 	}()
 	f := newFolder()
@@ -179,7 +182,7 @@ func foldImage(image string) (folded string) {
 		if out.Len() > 8<<20 {
 			panic(errFold{"too large"})
 		}
-		return out.String()
+		return out.String(), ""
 	}
 	for i, l := range lines {
 		if l.assert == nil || source[i] {
@@ -196,7 +199,7 @@ func foldImage(image string) (folded string) {
 		}
 		fmt.Fprintf(&out, "(assert %s)%s\n", text, mark)
 	}
-	return out.String()
+	return out.String(), ""
 }
 
 func (f *folder) datatypes(c sexp) {
@@ -923,20 +926,50 @@ func (f *folder) ctorOf(n *fnode) string {
 	return ""
 }
 
-func (f *folder) and(parts []*fnode) *fnode {
-	var kept []*fnode
-	for _, p := range parts {
+// flatten is the operands of an n-ary op over parts, flattened and each once,
+// with unit dropped; nil where one of them is absorb. Each operand counts
+// against the fold's steps, since flattening can make long operand lists.
+func (f *folder) flatten(op, absorb, unit string, parts []*fnode) []*fnode {
+	kept := []*fnode{}
+	seen := map[int]bool{}
+	var add func(p *fnode) bool
+	add = func(p *fnode) bool {
+		f.steps++
+		if f.steps > foldSteps {
+			panic(errFold{"too long"})
+		}
 		switch p.op {
-		case "false":
-			return p
-		case "true":
-			continue
+		case absorb:
+			return false
+		case unit:
+			return true
 		}
-		if p.op == "app" && p.head == "and" {
-			kept = append(kept, p.args...)
-			continue
+		if p.op == "app" && p.head == op {
+			for _, a := range p.args {
+				if !add(a) {
+					return false
+				}
+			}
+			return true
 		}
-		kept = append(kept, p)
+		if !seen[p.id] {
+			seen[p.id] = true
+			kept = append(kept, p)
+		}
+		return true
+	}
+	for _, p := range parts {
+		if !add(p) {
+			return nil
+		}
+	}
+	return kept
+}
+
+func (f *folder) and(parts []*fnode) *fnode {
+	kept := f.flatten("and", "false", "true", parts)
+	if kept == nil {
+		return f.boolean(false)
 	}
 	switch len(kept) {
 	case 0:
@@ -948,19 +981,9 @@ func (f *folder) and(parts []*fnode) *fnode {
 }
 
 func (f *folder) or(parts []*fnode) *fnode {
-	var kept []*fnode
-	for _, p := range parts {
-		switch p.op {
-		case "true":
-			return p
-		case "false":
-			continue
-		}
-		if p.op == "app" && p.head == "or" {
-			kept = append(kept, p.args...)
-			continue
-		}
-		kept = append(kept, p)
+	kept := f.flatten("or", "true", "false", parts)
+	if kept == nil {
+		return f.boolean(true)
 	}
 	switch len(kept) {
 	case 0:
