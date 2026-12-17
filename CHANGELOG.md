@@ -1,3 +1,8 @@
+# [v0.103.0](https://github.com/135yshr/whisker/compare/v0.102.0...v0.103.0) (2026-12-17)
+
+## ✨ New Features
+- [`658b017`](https://github.com/135yshr/whisker/commit/658b017)  feat: verify reads encoding/json&#x27;s Marshal, Unmarshal and Valid, and proves round trips (#169) (Issues: [`#169`](https://github.com/135yshr/whisker/issues/169) [`#121`](https://github.com/135yshr/whisker/issues/121) [`#123`](https://github.com/135yshr/whisker/issues/123))
+
 # [v0.102.0](https://github.com/135yshr/whisker/compare/v0.101.0...v0.102.0) (2026-12-16)
 
 ## ✨ New Features
