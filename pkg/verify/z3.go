@@ -261,6 +261,85 @@ func solveIn(ctx context.Context, z3, script string, params []Param, bytesArgs [
 // `unknown` or `timeout`, and what it wrote after it. It is stopped when ctx
 // is done too: it is then `timeout`.
 func askIn(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
+	if !intImageWanted(script) {
+		return askLemmas(parent, z3, script, timeout)
+	}
+	// The script and its integer image (intimage.go) are put to the solver
+	// at once. The script's answer is taken; the image's only when it is
+	// unsat, which is the script's too, and is then taken first. The image
+	// is made while the script is asked, and is asked only in what is left
+	// of the script's time.
+	deadline := time.Now().Add(timeout)
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	type answer struct {
+		verdict, rest string
+		err           error
+		image         bool
+	}
+	answers := make(chan answer, 2)
+	go func() {
+		v, r, e := askLemmas(ctx, z3, script, timeout)
+		answers <- answer{v, r, e, false}
+	}()
+	go func() {
+		image := prepareImage(script)
+		left := time.Until(deadline)
+		if image == "" || ctx.Err() != nil || left <= 0 {
+			answers <- answer{image: true}
+			return
+		}
+		v, r, e := askLemmas(ctx, z3, image, left)
+		answers <- answer{v, r, e, true}
+	}()
+	// The answers are waited for until the deadline: past it, the script's
+	// answer is taken as soon as there is one, and an image still being
+	// made or asked is not waited for.
+	var kept *answer
+	expired := time.After(time.Until(deadline))
+	late := false
+	for pending := 2; pending > 0; {
+		select {
+		case a := <-answers:
+			pending--
+			if a.image {
+				if a.err == nil && a.verdict == "unsat" {
+					return "unsat", "", nil
+				}
+				continue
+			}
+			if a.err != nil || a.verdict == "sat" || a.verdict == "unsat" {
+				return a.verdict, a.rest, a.err
+			}
+			kept = &a
+		case <-expired:
+			expired, late = nil, true
+		case <-parent.Done():
+			late = true
+		}
+		if late && kept != nil {
+			return kept.verdict, kept.rest, kept.err
+		}
+	}
+	return kept.verdict, kept.rest, kept.err
+}
+
+// prepareImage is the integer image of a script (intimage.go), folded
+// (intfold.go) where it can be, or "" where there is none. A variable, so
+// that a test can hold it up.
+var prepareImage = func(script string) string {
+	image := intImageOf(script)
+	if image == "" {
+		return ""
+	}
+	if folded := foldImage(image); folded != "" {
+		return folded
+	}
+	return image
+}
+
+// askLemmas is askIn for a script and not its integer image.
+func askLemmas(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
 	if !strings.Contains(script, lemmaMark+"\n") {
 		return askOnce(parent, z3, script, timeout)
 	}

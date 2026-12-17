@@ -57,6 +57,8 @@ func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]
 		terms, err = t.stdStrings(fr, e, args, res)
 	case "regexp":
 		terms, err = t.stdRegexp(e, args, res)
+	case "time":
+		terms, err = t.stdTime(fr, e, args, res)
 	case "encoding/json":
 		t.unmarshalNil = ""
 		terms, err = t.stdJSON(e, args, res)

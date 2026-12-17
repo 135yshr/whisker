@@ -1,0 +1,48 @@
+import go "example.com/app/member"
+import go "example.com/app/workday"
+
+// TIME-1: a membership expires after it starts, whenever it starts in the
+// years 1 to 9999.
+fn time1(sec Int, nsec Int) Bool
+  requires sec >= -62135596800 && sec < 253402300800 && nsec >= 0 && nsec < 1000000000
+  ensures result
+{
+  start := member.at(sec, nsec)
+  member.isActive(member.expiresAt(start), start)
+}
+
+// TIME-2: a membership that starts at any moment of February 29, in any
+// zone, expires on March 1 of the next year there, as time.AddDate counts a
+// year.
+fn time2(y Int, h Int, mi Int, sec Int, ns Int, off Int) Bool
+  requires y == 1600 || y == 2000 || y == 2024 || y == 2028 || y == 2400
+  requires h >= 0 && h < 24 && mi >= 0 && mi < 60 && sec >= 0 && sec < 60 && ns >= 0 && ns < 1000000000
+  requires off >= -43200 && off <= 50400
+  ensures result
+{
+  member.ymd(member.expiresAt(member.moment(y, 2, 29, h, mi, sec, ns, off))) == (y + 1) * 10000 + 301
+}
+
+// TIME-3: a membership is active before it expires, and not from then on:
+// the boundary is the instant it expires, to the nanosecond.
+fn time3(sec Int, nsec Int, d Int) Bool
+  requires sec >= -62135596800 && sec < 253402300800 && nsec >= 0 && nsec < 1000000000
+  requires d > -1000000000000000000 && d < 1000000000000000000
+  ensures result
+{
+  expires := member.expiresAt(member.at(sec, nsec))
+  member.isActive(expires, member.shift(expires, d)) == (d < 0)
+}
+
+// TIME-4: n business days after any day is a weekday.
+fn time4(sec Int, n Int) Bool
+  requires sec >= -62135596800 && sec < 253402300800 && n >= 1 && n <= 50000
+  ensures result
+{
+  workday.isWeekday(workday.add(member.at(sec, 0), n))
+}
+
+print(time1(0, 0))
+print(time2(2024, 23, 59, 59, 999999999, 32400))
+print(time3(0, 0, -1))
+print(time4(0, 5))

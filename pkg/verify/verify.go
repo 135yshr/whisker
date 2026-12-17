@@ -746,6 +746,9 @@ type translator struct {
 	// json keeps what the model of encoding/json has put in the script (see
 	// jsonenc.go).
 	json *jsonState
+	// timeOrigins are the Strings read from Go times, by their terms, each
+	// with the term of the time (see time.go).
+	timeOrigins map[string]string
 	// unmarshalNil is whether the slice the last json.Unmarshal read
 	// into is nil, "" when it reads into no slice; goStd hands it on.
 	unmarshalNil string
@@ -1070,6 +1073,7 @@ func (t *translator) define(base string, v val) val {
 		// The name is the list, made as the term was (see nthFacts).
 		t.listOps[name] = op
 	}
+	t.bindOrigin(name, v.term)
 	return val{term: name, sort: v.sort, isNil: isNil}
 }
 
@@ -1090,6 +1094,7 @@ func (t *translator) defineAs(name string, v val) val {
 		// The name is the list, made as the term was (see nthFacts).
 		t.listOps[name] = op
 	}
+	t.bindOrigin(name, v.term)
 	return val{term: name, sort: v.sort}
 }
 
@@ -1216,7 +1221,7 @@ func (t *translator) translate() (*Verification, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := t.defineAs("result", body)
+	result := t.forgetOrigin(t.defineAs("result", body))
 
 	envR := env.with(resultKey, result)
 	type clause struct {
@@ -2416,7 +2421,7 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 
 	cenv := scope{}
 	for i, p := range callee.Params {
-		cenv[p.Name] = t.define(callee.Name+"_"+p.Name, args[i])
+		cenv[p.Name] = t.forgetOrigin(t.define(callee.Name+"_"+p.Name, args[i]))
 	}
 
 	saved := t.inContract
@@ -3127,7 +3132,7 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 	if err != nil {
 		return val{}, err
 	}
-	result := t.define(callee.Name+"_result", body)
+	result := t.forgetOrigin(t.define(callee.Name+"_result", body))
 	cenv = cenv.with(resultKey, result)
 	for _, en := range callee.Ensures {
 		ev, err := t.expr(en, cenv, &boolSort)

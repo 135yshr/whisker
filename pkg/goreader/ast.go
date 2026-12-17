@@ -62,6 +62,13 @@ const (
 	// delete) is one the function made and shares with nothing (see
 	// checkWrites), so a map is the value it holds, and nil.
 	MapKind
+	// TimeKind is time.Time: an instant, to the nanosecond, and a location
+	// (see time.go). Two are not compared with == or !=, which compare the
+	// location's address.
+	TimeKind
+	// LocationKind is *time.Location: time.UTC, a zone FixedZone makes, the
+	// location of a time, or nil. It is only passed on.
+	LocationKind
 )
 
 // Type is a type that is read. Named types are what they are made of: the

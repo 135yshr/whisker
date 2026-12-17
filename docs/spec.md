@@ -2835,8 +2835,9 @@ has `import "C"` is read, nor of a package that imports one: what `C` declares
 is known only to cgo, which even a constant such as `unsafe.Sizeof` of a
 struct with a `C` field depends on), and a call of anything outside the
 module, the standard library included, but for the functions of `strings`,
-`unicode` and `unicode/utf8`, matching with `regexp`, and `Marshal`,
-`MarshalIndent`, `Unmarshal` and `Valid` of `encoding/json`, below.
+`unicode` and `unicode/utf8`, matching with `regexp`, `Marshal`,
+`MarshalIndent`, `Unmarshal` and `Valid` of `encoding/json`, and the calendar
+of `time`, below.
 
 ###### `strings`, `unicode` and `unicode/utf8`
 
@@ -3080,6 +3081,81 @@ bytes, which a test checks on sample strings, valid and not. Types have lemmas w
 their names are plain ASCII, their slices of `bool` or integers, and they have
 no method and no option `string`; others are proved, if at all, from the model
 alone.
+
+###### `time`
+
+Of `time`, the calendar is read: the instant a `time.Time` stands for, the
+location it is read in, and the arithmetic on both. A time is a number of
+seconds and of nanoseconds, as Go keeps it, and a location that is `nil`,
+`time.UTC`, a zone made by `time.FixedZone`, or `time.Local`; every step of the
+calendar is Go's own, on integers: a date is split into a year, month and day
+as Go splits it, a date out of range (`February 30`, month 13, day 0) is
+normalized as `time.Date` normalizes it, and where Go wraps around or saturates,
+so does the model. What is read:
+
+- the functions `time.Date`, `time.Unix`, `time.UnixMilli`, `time.UnixMicro` and
+  `time.FixedZone`, the variable `time.UTC`, the zero `time.Time{}`, and the
+  constants of `Duration`, `Month` and `Weekday`;
+- the methods of `Time`: `Add`, `AddDate`, `Sub`, `Truncate`, `Round`, `Before`,
+  `After`, `Equal`, `Compare`, `IsZero`, `Year`, `Month`, `Day`, `Hour`,
+  `Minute`, `Second`, `Nanosecond`, `Weekday`, `YearDay`, `Date`, `Clock`,
+  `ISOWeek`, `Unix`, `UnixMilli`, `UnixMicro`, `UnixNano`, `In`, `UTC`,
+  `Location` and `Zone`;
+- the methods of `Duration` that give an integer: `Milliseconds`,
+  `Microseconds`, `Nanoseconds`, `Truncate`, `Round` and `Abs`; a `Duration` is
+  an `int64`, and its arithmetic is that of one.
+
+`time.Date` with a `nil` location panics in Go, and is an obligation, as is
+`In(nil)`. Of `time.Local`, nothing is known: its offset at each instant, and the
+name of its zone, are a function the solver does not know, so a proof about a
+time in `Local` holds whatever zone the program runs in. `time.Local` itself is
+not read, as a value: a time comes to be in `Local` only through `time.Unix` and
+its kind.
+
+A Go `time.Time` reaches Whisker as a `String`, the text the bridge writes,
+`t.Format(time.RFC3339)`, and that formatting is part of the model: the year
+in four digits (and a year out of range as Go writes it), the offset as `Z` or
+`±hh:mm`, and no fraction of a second. A String that came from a Go time keeps
+that time: passed back to Go, it is the time itself, with its nanoseconds and
+its location, as the bridge does at run time. It keeps it through a binding
+of the call itself (`at := member.at(sec, 0)`), and through nothing else: a
+copy of a typed binding, an `if` that chooses between two of them, or a
+Whisker function that returns one, gives a Go `string` in the compiled
+program, which loses the time; and verify carries the time through no copy of
+a binding, no function's or lambda's parameter or result (its `ensures`
+included), and out of no list. A String that came from anywhere else, a literal, one Whisker built, or the same text given back by a Go
+function that takes and returns a `string`, is passed to Go by `time.Parse`,
+which the model does not read, so the proof is refused there.
+
+What reads the clock or waits is an effect: `time.Now`, `Since`, `Until`,
+`Sleep`, `After`, `Tick`, `NewTimer`, `NewTicker` and `AfterFunc`. A Go function
+that calls one is not pure, and a pure `fn` that calls it does not compile:
+
+```text
+main.wsk:5:10: error: function age is pure, so it cannot call lib.age, which has side effects (lib/lib.go:7: a call of time.Now is not read: it reads the clock, which is an effect: a Go function that calls it is not pure, and is called only from an effect fn); declare it as effect fn to let it have side effects
+```
+
+A function that takes the current time as a parameter instead is read, and can
+be proved (see the [guardrails guide](guardrails.md)). Refused, each with its
+reason: formatting and parsing (`Format`, `AppendFormat`, `String`, `Parse`,
+`ParseInLocation`, `ParseDuration`), named zones (`LoadLocation`,
+`LoadLocationFromTZData`) and `Time.Local`, `ZoneBounds`, the methods of
+`Duration` that give a float (`Hours`, `Minutes`, `Seconds`) or text, the
+methods that serialize a time (`MarshalJSON`, `MarshalText`, `MarshalBinary`,
+`GobEncode` and their kind), and comparing two `time.Time` with `==` or `!=`,
+or in a `switch`: Go compares their locations by address, where `Equal`
+compares the instants.
+
+The model is compared with Go's `time`, function by function, on dates that
+include February 29, January 31 plus a month, the turn of a year, year 0 and
+negative years, times near the ends of what an `int64` of seconds holds, and
+durations near the ends of a `Duration`. A theorem that counts with dates
+fixes what it can: the solver decides a date it can work out quickly, and one
+it must find among all dates slowly, if at all. `February 29` of a year the
+theorem names, at any time of day and in any fixed zone, is decided; of every
+leap year at once, it is not.
+
+###### Sentinel errors and what else is read
 
 A *sentinel error* is the one package variable that is read:
 `var ErrX = errors.New("message")` at the top level of a package of your

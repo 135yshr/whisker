@@ -206,7 +206,7 @@ func (t *translator) applyFn(fv *fnVal, args []val, shown ast.Expr) (val, error)
 		a := args[i]
 		if a.fn == nil {
 			s := a.suffixOf
-			a = t.define(p.Name, a)
+			a = t.forgetOrigin(t.define(p.Name, a))
 			a.suffixOf = s
 		}
 		env = env.with(p.Name, a)
@@ -227,5 +227,8 @@ func (t *translator) applyFn(fv *fnVal, args []val, shown ast.Expr) (val, error)
 	if err != nil {
 		return val{}, err
 	}
-	return out, nil
+	if out.fn != nil {
+		return out, nil
+	}
+	return t.withoutOrigin(out), nil
 }

@@ -151,6 +151,9 @@ func (t *fn) selector(e *ast.SelectorExpr) Expr {
 		if _, isPkg := t.p.info.Uses[id].(*types.PkgName); isPkg {
 			switch obj := t.p.info.Uses[e.Sel].(type) {
 			case *types.Var:
+				if obj.Pkg() != nil && obj.Pkg().Path() == "time" {
+					return t.timeVar(e.Pos(), obj)
+				}
 				return t.sentinelRef(e.Pos(), obj)
 			case *types.Func:
 				t.reject(e.Pos(), "a function value is not read")
@@ -250,6 +253,12 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 		// Go compares two pointers by their addresses, which a pointer
 		// read as what it points at does not have.
 		t.reject(e.OpPos, "comparing pointers is read only with nil")
+	case TimeKind:
+		// == compares the location's address too: Equal is what compares
+		// two instants.
+		t.reject(e.OpPos, "comparing two time.Time with == or != is not read: Go compares their locations by address; Equal compares the instants")
+	case LocationKind:
+		t.reject(e.OpPos, "comparing two *time.Location is not read: Go compares them by address")
 	}
 	return &Binary{Op: op, X: x, Y: y, T: t.typeOf(e), At: t.pos(e.OpPos)}
 }
@@ -267,6 +276,9 @@ func (t *fn) nilPointerTest(e *ast.BinaryExpr) (Expr, bool) {
 		other = e.Y
 	default:
 		return nil, false
+	}
+	if k, _ := timeType(t.p.info.TypeOf(other)); k == LocationKind {
+		t.reject(e.OpPos, "comparing a *time.Location with nil is not read")
 	}
 	switch t.p.info.TypeOf(other).Underlying().(type) {
 	case *types.Pointer, *types.Map:
@@ -290,6 +302,9 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 	}
 	if ty.Kind == MapKind {
 		return t.mapLit(e, ty)
+	}
+	if ty.Kind == TimeKind && len(e.Elts) == 0 {
+		return timeZero(ty, t.pos(e.Pos()))
 	}
 	if ty.Kind != Struct {
 		t.reject(e.Pos(), "a composite literal of anything but a struct is not read")
@@ -585,6 +600,9 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 	}
 	if fo.Pkg() != nil && fo.Pkg().Path() == "encoding/json" {
 		return t.jsonCall(e, fo, recv)
+	}
+	if fo.Pkg() != nil && fo.Pkg().Path() == "time" {
+		return t.timeCall(e, fo, recv)
 	}
 	if fo.Pkg() != nil && stdPackage(fo.Pkg().Path()) && recv == nil {
 		return t.stdCall(e, fo)

@@ -534,7 +534,9 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 	}
 	defer os.RemoveAll(home)
 	cmd := exec.CommandContext(ctx, bin)
-	cmd.Dir, cmd.Env = home, goreader.RunEnv(home)
+	// TZ is empty, so Local is UTC: the model's Local is any zone, and is
+	// compared with Go's as UTC (see timeLocalAsUTC).
+	cmd.Dir, cmd.Env = home, append(goreader.RunEnv(home), "TZ=")
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = strings.NewReader(in.String())
 	var out, errs bytes.Buffer
@@ -586,6 +588,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 )
 
@@ -601,6 +604,12 @@ func add(path string, names []string, table []any) {
 
 // main answers every line of its input.
 func main() {
+	// The comparison reads Local as UTC (see timeLocalAsUTC): so does the run, on
+	// every system, Windows included, whose Go ignores TZ. Local stays a
+	// location of its own, as with TZ empty; it is loaded first, so the load
+	// does not undo this.
+	_ = time.Local.String()
+	*time.Local = *time.UTC
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	out := bufio.NewWriter(os.Stdout)
@@ -619,7 +628,103 @@ func main() {
 	}
 }
 
-var errorType = reflect.TypeFor[error]()
+var (
+	errorType = reflect.TypeFor[error]()
+	timeType  = reflect.TypeFor[time.Time]()
+	locType   = reflect.TypeFor[*time.Location]()
+)
+
+// unixToInternal is the seconds from January 1 of year 1 to the Unix epoch:
+// a time is written with the seconds since year 1, as Go holds it.
+const unixToInternal int64 = (1969*365 + 1969/4 - 1969/100 + 1969/400) * 86400
+
+// parseLoc reads a location: U (UTC), L (Local), N (nil), or F, the name
+// quoted, a colon and the offset (FixedZone).
+func parseLoc(s string) (*time.Location, string, error) {
+	switch {
+	case strings.HasPrefix(s, "U"):
+		return time.UTC, s[1:], nil
+	case strings.HasPrefix(s, "L"):
+		return time.Local, s[1:], nil
+	case strings.HasPrefix(s, "N"):
+		return nil, s[1:], nil
+	case strings.HasPrefix(s, "F"):
+		q, err := strconv.QuotedPrefix(s[1:])
+		if err != nil {
+			return nil, "", err
+		}
+		name, err := strconv.Unquote(q)
+		if err != nil {
+			return nil, "", err
+		}
+		rest := s[1+len(q):]
+		if !strings.HasPrefix(rest, ":") {
+			return nil, "", errors.New("a zone with no offset: " + s)
+		}
+		rest = rest[1:]
+		end := strings.IndexAny(rest, ",)}]")
+		if end < 0 {
+			end = len(rest)
+		}
+		off, err := strconv.Atoi(rest[:end])
+		if err != nil {
+			return nil, "", err
+		}
+		return time.FixedZone(name, off), rest[end:], nil
+	}
+	return nil, "", errors.New("not a location: " + s)
+}
+
+// parseTime reads a time: T(the seconds since year 1,the nanoseconds,the
+// location).
+func parseTime(s string) (time.Time, string, error) {
+	if !strings.HasPrefix(s, "T(") {
+		return time.Time{}, "", errors.New("not a time: " + s)
+	}
+	parts := strings.SplitN(s[2:], ",", 3)
+	if len(parts) != 3 {
+		return time.Time{}, "", errors.New("not a time: " + s)
+	}
+	sec, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return time.Time{}, "", err
+	}
+	nsec, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return time.Time{}, "", err
+	}
+	loc, rest, err := parseLoc(parts[2])
+	if err != nil {
+		return time.Time{}, "", err
+	}
+	if !strings.HasPrefix(rest, ")") {
+		return time.Time{}, "", errors.New("a time does not end: " + s)
+	}
+	// Unix adds unixToInternal back, wrapping as it was taken off.
+	t := time.Unix(int64(uint64(sec)-uint64(unixToInternal)), nsec)
+	switch loc {
+	case time.UTC:
+		t = t.UTC()
+	case time.Local, nil:
+	default:
+		t = t.In(loc)
+	}
+	return t, rest[1:], nil
+}
+
+// writeLoc writes a location as parseLoc reads one.
+func writeLoc(l *time.Location) string {
+	switch l {
+	case nil:
+		return "N"
+	case time.UTC:
+		return "U"
+	case time.Local:
+		return "L"
+	}
+	name, off := time.Unix(0, 0).In(l).Zone()
+	return "F" + quote(name) + ":" + strconv.Itoa(off)
+}
 
 // parse sets v from the token s, and answers what is left of s: a number,
 // true or false, a string quoted as Go quotes it, a struct as {its fields,
@@ -627,6 +732,22 @@ var errorType = reflect.TypeFor[error]()
 // {its keys, each a string, a colon and its value, by commas}, or a slice as
 // [its elements, by commas].
 func parse(v reflect.Value, s string) (string, error) {
+	switch v.Type() {
+	case timeType:
+		t, rest, err := parseTime(s)
+		if err != nil {
+			return "", err
+		}
+		v.Set(reflect.ValueOf(t))
+		return rest, nil
+	case locType:
+		l, rest, err := parseLoc(s)
+		if err != nil {
+			return "", err
+		}
+		v.Set(reflect.ValueOf(l))
+		return rest, nil
+	}
 	switch v.Kind() {
 	case reflect.Bool:
 		switch {
@@ -815,6 +936,14 @@ func write(v reflect.Value) (string, error) {
 			return "nil", nil
 		}
 		return "error(" + quote(v.Interface().(error).Error()) + ")", nil
+	}
+	switch v.Type() {
+	case timeType:
+		t := v.Interface().(time.Time)
+		sec := int64(uint64(t.Unix()) + uint64(unixToInternal))
+		return "T(" + strconv.FormatInt(sec, 10) + "," + strconv.Itoa(t.Nanosecond()) + "," + writeLoc(t.Location()) + ")", nil
+	case locType:
+		return writeLoc(v.Interface().(*time.Location)), nil
 	}
 	switch v.Kind() {
 	case reflect.Bool:
