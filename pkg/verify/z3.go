@@ -283,12 +283,7 @@ func askIn(parent context.Context, z3, script string, timeout time.Duration) (ve
 		answers <- answer{v, r, e, false}
 	}()
 	go func() {
-		image := intImageOf(script)
-		if image != "" {
-			if folded := foldImage(image); folded != "" {
-				image = folded
-			}
-		}
+		image := prepareImage(script)
 		left := time.Until(deadline)
 		if image == "" || ctx.Err() != nil || left <= 0 {
 			answers <- answer{image: true}
@@ -297,21 +292,50 @@ func askIn(parent context.Context, z3, script string, timeout time.Duration) (ve
 		v, r, e := askLemmas(ctx, z3, image, left)
 		answers <- answer{v, r, e, true}
 	}()
-	var kept answer
-	for range 2 {
-		a := <-answers
-		if a.image {
-			if a.err == nil && a.verdict == "unsat" {
-				return "unsat", "", nil
+	// The answers are waited for until the deadline: past it, the script's
+	// answer is taken as soon as there is one, and an image still being
+	// made or asked is not waited for.
+	var kept *answer
+	expired := time.After(time.Until(deadline))
+	late := false
+	for pending := 2; pending > 0; {
+		select {
+		case a := <-answers:
+			pending--
+			if a.image {
+				if a.err == nil && a.verdict == "unsat" {
+					return "unsat", "", nil
+				}
+				continue
 			}
-			continue
+			if a.err != nil || a.verdict == "sat" || a.verdict == "unsat" {
+				return a.verdict, a.rest, a.err
+			}
+			kept = &a
+		case <-expired:
+			expired, late = nil, true
+		case <-parent.Done():
+			late = true
 		}
-		if a.err != nil || a.verdict == "sat" || a.verdict == "unsat" {
-			return a.verdict, a.rest, a.err
+		if late && kept != nil {
+			return kept.verdict, kept.rest, kept.err
 		}
-		kept = a
 	}
 	return kept.verdict, kept.rest, kept.err
+}
+
+// prepareImage is the integer image of a script (intimage.go), folded
+// (intfold.go) where it can be, or "" where there is none. A variable, so
+// that a test can hold it up.
+var prepareImage = func(script string) string {
+	image := intImageOf(script)
+	if image == "" {
+		return ""
+	}
+	if folded := foldImage(image); folded != "" {
+		return folded
+	}
+	return image
 }
 
 // askLemmas is askIn for a script and not its integer image.

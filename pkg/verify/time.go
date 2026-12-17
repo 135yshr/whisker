@@ -2,6 +2,7 @@ package verify
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/135yshr/whisker/pkg/goreader"
 )
@@ -296,6 +297,20 @@ func (t *translator) withoutOrigin(v val) val {
 	d := t.define("go_str", v)
 	delete(t.timeOrigins, d.term)
 	return d
+}
+
+// bindOrigin notes that name, bound to term, is the String read from the
+// Go time term was read from, where the compiled binding keeps that time: a
+// binding of the String a Go call gave holds the value the bridge made,
+// origin and all. A binding of a name is not followed: the compiled copy of a
+// typed String is a Go string, which has lost the time.
+func (t *translator) bindOrigin(name, term string) {
+	if !strings.HasPrefix(term, "(t_rfc3339 ") {
+		return
+	}
+	if g, ok := t.timeOrigins[term]; ok {
+		t.timeOrigins[name] = g
+	}
 }
 
 // forgetOrigin is v, a value under a name of its own (or a tuple of such),

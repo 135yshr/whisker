@@ -3118,11 +3118,12 @@ in four digits (and a year out of range as Go writes it), the offset as `Z` or
 `±hh:mm`, and no fraction of a second. A String that came from a Go time keeps
 that time: passed back to Go, it is the time itself, with its nanoseconds and
 its location, as the bridge does at run time. It keeps it through a binding
-(`at := member.at(sec, 0)`), and through nothing else: an `if` that chooses
-between two of them, or a Whisker function that returns one, gives a Go
-`string` in the compiled program, which loses the time, and verify carries the
-time through no function's or lambda's parameter or result, and out of no
-list. A String that came from anywhere else, a literal, one Whisker built, or the same text given back by a Go
+of the call itself (`at := member.at(sec, 0)`), and through nothing else: a
+copy of a typed binding, an `if` that chooses between two of them, or a
+Whisker function that returns one, gives a Go `string` in the compiled
+program, which loses the time; and verify carries the time through no copy of
+a binding, no function's or lambda's parameter or result (its `ensures`
+included), and out of no list. A String that came from anywhere else, a literal, one Whisker built, or the same text given back by a Go
 function that takes and returns a `string`, is passed to Go by `time.Parse`,
 which the model does not read, so the proof is refused there.
 

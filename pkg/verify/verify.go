@@ -1073,10 +1073,7 @@ func (t *translator) define(base string, v val) val {
 		// The name is the list, made as the term was (see nthFacts).
 		t.listOps[name] = op
 	}
-	if g, ok := t.timeOrigins[v.term]; ok {
-		// The name is the String, read from the time the term was.
-		t.timeOrigins[name] = g
-	}
+	t.bindOrigin(name, v.term)
 	return val{term: name, sort: v.sort, isNil: isNil}
 }
 
@@ -1097,9 +1094,7 @@ func (t *translator) defineAs(name string, v val) val {
 		// The name is the list, made as the term was (see nthFacts).
 		t.listOps[name] = op
 	}
-	if g, ok := t.timeOrigins[v.term]; ok {
-		t.timeOrigins[name] = g
-	}
+	t.bindOrigin(name, v.term)
 	return val{term: name, sort: v.sort}
 }
 
@@ -1226,7 +1221,7 @@ func (t *translator) translate() (*Verification, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := t.defineAs("result", body)
+	result := t.forgetOrigin(t.defineAs("result", body))
 
 	envR := env.with(resultKey, result)
 	type clause struct {

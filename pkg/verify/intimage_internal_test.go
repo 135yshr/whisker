@@ -1,12 +1,14 @@
 package verify
 
 import (
+	"context"
 	"fmt"
 	"math/big"
 	"math/rand/v2"
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 // randomBV is a random term of w bits over x and y, of w bits too, and of
@@ -133,5 +135,34 @@ func TestTheIntegerImageKeepsWhatItCannotRead(t *testing.T) {
 	}
 	if strings.Contains(image, "get-value") {
 		t.Errorf("the image asks for values:\n%s", image)
+	}
+}
+
+// An image that takes longer to make than the script's time is not waited
+// for: the script's own answer is given at its deadline.
+func TestAnImageStillBeingMadeIsNotWaitedFor(t *testing.T) {
+	z3, err := exec.LookPath("z3")
+	if err != nil {
+		t.Skip("z3 is not installed")
+	}
+	release := make(chan struct{})
+	defer close(release)
+	saved := prepareImage
+	prepareImage = func(string) string {
+		<-release
+		return ""
+	}
+	defer func() { prepareImage = saved }()
+	script := "(declare-datatypes ((GoTime 0)) (((gt (gt_sec Int)))))\n" +
+		"(declare-const x Int)\n(declare-const y Int)\n(declare-const z Int)\n" +
+		"(assert (and (> x 0) (> y 0) (> z 0)))\n" +
+		"(assert (= (+ (* x x x) (* y y y)) (* z z z)))\n(check-sat)\n"
+	start := time.Now()
+	verdict, _, err := askIn(context.Background(), z3, script, time.Second)
+	if took := time.Since(start); took > 4*time.Second {
+		t.Fatalf("askIn took %s, with a time of 1s (verdict %q, %v)", took, verdict, err)
+	}
+	if verdict == "unsat" {
+		t.Errorf("verdict %q", verdict)
 	}
 }

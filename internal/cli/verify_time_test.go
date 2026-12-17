@@ -184,7 +184,9 @@ func TestATimeHandedThroughAGoStringIsNotTheTime(t *testing.T) {
 // a binding. An if between two Strings and a Whisker function's result are Go
 // strings in the compiled program (rt.AsString), so the time is parsed again
 // and Nano is 0 when run; verify does not carry the time through a function's
-// parameters or a lambda either. None of them is proved.
+// parameters or a lambda either, nor through a copy of a binding, which is a
+// Go string when typed String (Nano is 0 when run), nor into the ensures of a
+// function that returns it. None of them is proved.
 func TestATimeThroughAWhiskerStringIsNotTheTime(t *testing.T) {
 	needZ3(t)
 	offlineGo(t)
@@ -195,13 +197,15 @@ func TestATimeThroughAWhiskerStringIsNotTheTime(t *testing.T) {
 		"fn chosen(flag Bool) Bool\n  ensures result\n{\n  a String := lib.mk()\n  b String := lib.mk()\n  at := if flag { a } else { b }\n  lib.nano(at) == 5\n}\n\n"+
 		"fn returned() Bool\n  ensures result\n{\n  lib.nano(mkS()) == 5\n}\n\n"+
 		"fn passed() Bool\n  ensures result\n{\n  nanoOf(lib.mk()) == 5\n}\n\n"+
-		"fn lambda() Bool\n  ensures result\n{\n  f := fn(s String) { s }\n  lib.nano(f(lib.mk())) == 5\n}\n")
+		"fn lambda() Bool\n  ensures result\n{\n  f := fn(s String) { s }\n  lib.nano(f(lib.mk())) == 5\n}\n\n"+
+		"fn copied() Bool\n  ensures result\n{\n  a String := lib.mk()\n  b String := a\n  lib.nano(b) == 5\n}\n\n"+
+		"fn mkE() String\n  ensures lib.nano(result) == 5\n{\n  lib.mk()\n}\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", echoGo)
 	out, errs, _ := verifyIn(t, path)
 	if !strings.Contains(out, "proved: bound\n") {
 		t.Errorf("bound is not proved\nstdout:\n%s\nstderr:\n%s", out, errs)
 	}
-	for _, name := range []string{"chosen", "returned", "passed", "lambda"} {
+	for _, name := range []string{"chosen", "returned", "passed", "lambda", "copied", "mkE"} {
 		if strings.Contains(out, "proved: "+name+"\n") {
 			t.Errorf("%s is proved\nstdout:\n%s\nstderr:\n%s", name, out, errs)
 		}
