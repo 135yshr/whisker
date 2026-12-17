@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -120,6 +121,24 @@ func goModuleAt(t *testing.T, files map[string]string, arch string) (string, *go
 			return goreader.Files{Dir: dir, Names: names}, nil
 		},
 		Import: func(p string) (*gotypes.Package, error) { return std.Import(p) },
+		// Every directory that holds Go files, which the test wrote.
+		Packages: func() ([]string, error) {
+			var out []string
+			for name := range files {
+				if !strings.HasSuffix(name, ".go") {
+					continue
+				}
+				dir := goModule
+				if d := filepath.ToSlash(filepath.Dir(name)); d != "." {
+					dir += "/" + d
+				}
+				if !slices.Contains(out, dir) {
+					out = append(out, dir)
+				}
+			}
+			sort.Strings(out)
+			return out, nil
+		},
 	})
 }
 

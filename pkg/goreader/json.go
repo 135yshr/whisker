@@ -29,11 +29,14 @@ import (
 // types of the module whose underlying type is one of them. A struct's
 // fields are read as fields says. A type of the module with a MarshalJSON or
 // MarshalText method declared on it, with a value receiver, is encoded by
-// that method, read as any function is. Everything else is refused: an
-// interface, a float, a slice of bytes (which encoding/json writes in base64), a slice
-// of slices, a type of another package (time.Time, json.Number, ...), a method
-// with a pointer receiver or one an embedded field gives, and UnmarshalJSON
-// and UnmarshalText, which write through their receiver.
+// that method, read as any function is; one with an UnmarshalJSON or
+// UnmarshalText method declared on it, with a pointer receiver, is decoded by
+// that method, read as writing what its receiver points at (see
+// Func.WritesRecv). Everything else is refused: an interface, a float, a
+// slice of bytes (which encoding/json writes in base64), a slice of slices, a
+// type of another package (time.Time, json.Number, ...), MarshalJSON or
+// MarshalText with a pointer receiver, UnmarshalJSON or UnmarshalText with a
+// value receiver, and a method an embedded field gives.
 //
 // Unmarshal decodes into a variable: it is read only as
 //
@@ -98,6 +101,12 @@ type JSONType struct {
 	// MarshalText of one that declares no MarshalJSON. A value of the type is
 	// encoded by the method. Neither is read for a plan of decoding.
 	MarshalJSON, MarshalText *Func
+	// UnmarshalJSON is the method UnmarshalJSON of a struct type that
+	// declares one with a pointer receiver, read as writing what its
+	// receiver points at (see Func.WritesRecv); UnmarshalText the method
+	// UnmarshalText of one that declares no UnmarshalJSON. A value of the
+	// type is decoded by the method. Neither is read for a plan of encoding.
+	UnmarshalJSON, UnmarshalText *Func
 }
 
 // JSONField is a field of a struct as encoding/json encodes it.
@@ -238,7 +247,7 @@ func (t *fn) jsonCalls(g *Func, plan *JSONType) {
 	seen := map[*Func]bool{}
 	var walk func(*JSONType)
 	walk = func(p *JSONType) {
-		for _, m := range []*Func{p.MarshalJSON, p.MarshalText} {
+		for _, m := range []*Func{p.MarshalJSON, p.MarshalText, p.UnmarshalJSON, p.UnmarshalText} {
 			if m == nil || seen[m] {
 				continue
 			}
@@ -335,6 +344,7 @@ func (t *fn) unmarshal(call *ast.CallExpr, errTarget string, at Pos) Stmt {
 		g.Results = append(g.Results, Param{Type: ty})
 	}
 	g.Body = []Stmt{&Return{Values: []Expr{std}, At: at}}
+	t.jsonCalls(g, plan)
 	c := &Call{Func: g, Args: []Expr{data, x}, Results: std.T, At: at}
 	return &Assign{Targets: []string{x.Name, errTarget}, Values: []Expr{c}, At: at}
 }
@@ -495,7 +505,7 @@ func (pl *jsonPlanner) plan(ty types.Type) *JSONType {
 			pl.reject("encoding/json of a struct with no name is not read")
 		}
 		out.Kind = JSONStruct
-		if pl.decode || out.MarshalJSON == nil && out.MarshalText == nil {
+		if pl.decode && out.UnmarshalJSON == nil && out.UnmarshalText == nil || !pl.decode && out.MarshalJSON == nil && out.MarshalText == nil {
 			out.Fields = pl.fields(ty, u)
 		}
 	case *types.Slice:
@@ -524,7 +534,33 @@ func (pl *jsonPlanner) plan(ty types.Type) *JSONType {
 		pl.reject("encoding/json of %s is not read", spell)
 	}
 	out.T = pl.t.convert(pl.pos, ty)
+	if pl.decode && decodedByMethod(out) {
+		// Not how the type is encoded, which has the key alone.
+		out.Key += unmarshalMark
+	}
 	return out
+}
+
+// unmarshalMark ends the key of a plan of decoding where a method decodes a
+// value, of the type or of one it holds: the plan is not the type's plan of
+// encoding read backwards.
+const unmarshalMark = " (with UnmarshalJSON or UnmarshalText)"
+
+// decodedByMethod reports whether a method decodes a value of the plan jt, or
+// one it holds.
+func decodedByMethod(jt *JSONType) bool {
+	if jt.UnmarshalJSON != nil || jt.UnmarshalText != nil || strings.HasSuffix(jt.Key, unmarshalMark) {
+		return true
+	}
+	if jt.Elem != nil && decodedByMethod(jt.Elem) {
+		return true
+	}
+	for _, f := range jt.Fields {
+		if decodedByMethod(f.T) {
+			return true
+		}
+	}
+	return false
 }
 
 // methods reads the methods of ty that encoding/json calls: MarshalJSON or
@@ -548,8 +584,24 @@ func (pl *jsonPlanner) methods(ty types.Type, out *JSONType) {
 			continue
 		}
 		if strings.HasPrefix(m, "Unmarshal") {
-			if pl.decode {
-				pl.reject("json.Unmarshal into %s, which has the method %s, is not read: it writes through its receiver", out.Reflect, m)
+			if !pl.decode || m == "UnmarshalText" && out.UnmarshalJSON != nil {
+				// Encoding does not call it; UnmarshalJSON comes first.
+				continue
+			}
+			if len(sel.Index()) > 1 {
+				pl.reject("%s has the method %s of an embedded field, which is not read", out.Reflect, m)
+			}
+			if _, isPtr := fo.Signature().Recv().Type().(*types.Pointer); !isPtr {
+				pl.reject("%s.%s has a value receiver, which is not read: what json.Unmarshal decodes into is not written", out.Reflect, m)
+			}
+			if _, isStruct := ty.Underlying().(*types.Struct); !isStruct {
+				pl.reject("%s.%s is a method of a type that is not a struct, which is not read", out.Reflect, m)
+			}
+			f := pl.t.readMethod(pl.pos, fo, out.Reflect, true)
+			if m == "UnmarshalJSON" {
+				out.UnmarshalJSON = f
+			} else {
+				out.UnmarshalText = f
 			}
 			continue
 		}
@@ -566,7 +618,7 @@ func (pl *jsonPlanner) methods(ty types.Type, out *JSONType) {
 		if _, isStruct := fo.Signature().Recv().Type().Underlying().(*types.Struct); !isStruct {
 			pl.reject("%s.%s is a method of a type that is not a struct, which is not read", out.Reflect, m)
 		}
-		f := pl.t.readMethod(pl.pos, fo, out.Reflect)
+		f := pl.t.readMethod(pl.pos, fo, out.Reflect, false)
 		if m == "MarshalJSON" {
 			out.MarshalJSON = f
 		} else {
@@ -588,17 +640,24 @@ func jsonMethodSig(m string, sig *types.Signature) bool {
 }
 
 // readMethod reads the method fo of a type of the module, which encoding/json
-// calls: it has no loop and does not call itself.
-func (t *fn) readMethod(pos token.Pos, fo *types.Func, of string) *Func {
-	recv := fo.Type().(*types.Signature).Recv().Type()
-	named, ok := types.Unalias(recv).(*types.Named)
+// calls: it has no loop and does not call itself. With writes, it is read as
+// writing what its receiver points at (see Func.WritesRecv).
+func (t *fn) readMethod(pos token.Pos, fo *types.Func, of string, writes bool) *Func {
+	recv := types.Unalias(fo.Type().(*types.Signature).Recv().Type())
+	if p, isPtr := recv.(*types.Pointer); isPtr {
+		recv = types.Unalias(p.Elem())
+	}
+	named, ok := recv.(*types.Named)
 	if !ok {
 		t.reject(pos, "%s.%s is not read", of, fo.Name())
 	}
 	name := named.Obj().Name() + "." + fo.Name()
+	if writes {
+		name += writesRecv
+	}
 	key := fo.Pkg().Path() + "\x00" + name
 	if t.r.active[key] != nil {
-		t.reject(pos, "%s.%s encodes a value of its own type, which is not read", of, fo.Name())
+		t.reject(pos, "%s.%s encodes or decodes a value of its own type, which is not read", of, fo.Name())
 	}
 	res := t.r.read(fo.Pkg().Path(), name)
 	if res.rej != nil {

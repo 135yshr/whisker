@@ -151,6 +151,13 @@ type Func struct {
 	// it is nil for a function. Name is then the type's name, a dot, and the
 	// method's.
 	Recv *Param
+	// WritesRecv reports that the method, an UnmarshalJSON or UnmarshalText
+	// of a pointer receiver that encoding/json calls, is read as writing
+	// what its receiver points at: Recv is then of the type the receiver
+	// points at, holding what it points at when the method is called, and
+	// the first result is what it points at when the method returns. Nothing
+	// but encoding/json calls a method read so.
+	WritesRecv bool
 	// Sentinels are the sentinel errors the function names, once each.
 	Sentinels []*Sentinel
 	// Loops reports whether the function, or one it calls, has a loop.

@@ -189,14 +189,14 @@ func (i *jsonInfo) zeroOf(z string) string {
 }
 
 func (t *translator) jsonReadLemma(i *jsonInfo, jm, jd string) jsonLemmaParts {
-	c := fmt.Sprintf(`(%s %s z p rt "")`, jd, i.write(jm, "k"))
+	c := fmt.Sprintf(`(%s %s z p rt %s)`, jd, i.write(jm, "k"), nilError)
 	pre := []string{"(j_stop k)", i.zeroOf("z")}
 	if w := i.wf("x"); w != "true" {
 		pre = append(pre, w)
 	}
 	return jsonLemmaParts{
 		fmt.Sprintf("%s (k JB) (z %s) (p JB) (rt String)", i.binders(), t.jsonValSort(i.p.jt)),
-		fmt.Sprintf(`(=> (and %s) (= %s (jr %s k "")))`, strings.Join(pre, " "), c, i.norm("x", "n")),
+		fmt.Sprintf(`(=> (and %s) (= %s (jr %s k %s)))`, strings.Join(pre, " "), c, i.norm("x", "n"), nilError),
 		c,
 	}
 }
@@ -222,8 +222,8 @@ func (i *jsonInfo) elemsScan(w, cae, x string) jsonLemmaParts {
 }
 
 func (i *jsonInfo) elemsRead(w, dec, x, at string) jsonLemmaParts {
-	c := fmt.Sprintf(`(%s %s %s %s p rt "")`, dec, i.elemsWrite(w, x, "(jcons 93 k)"), nilOf(i.p.s), at)
-	return jsonLemmaParts{"(d Int) (k JB) (i Int) (p JB) (rt String)", fmt.Sprintf(`(=> (not %s) (= %s (jr %s k "")))`, isNil(i.p.s, x), c, x), c}
+	c := fmt.Sprintf(`(%s %s %s %s p rt %s)`, dec, i.elemsWrite(w, x, "(jcons 93 k)"), nilOf(i.p.s), at, nilError)
+	return jsonLemmaParts{"(d Int) (k JB) (i Int) (p JB) (rt String)", fmt.Sprintf(`(=> (not %s) (= %s (jr %s k %s)))`, isNil(i.p.s, x), c, x, nilError), c}
 }
 
 // jsonLemmas are the lemmas of the plans the script has and their proofs.

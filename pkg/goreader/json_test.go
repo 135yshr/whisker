@@ -26,6 +26,14 @@ func TestWhatJSONDoesBeyondItsModelIsRefused(t *testing.T) {
 		{"packed arguments", "type S struct{ A int }\n\nfunc args() ([]byte, *S) { return nil, &S{} }\n\nfunc F(n int) bool {\n\terr := json.Unmarshal(args())\n\treturn err == nil\n}", "json.Unmarshal is read only with its two arguments written out"},
 		{"two errors compared", "func F(s string) bool {\n\tvar x, y int\n\te1 := json.Unmarshal([]byte(s), &x)\n\te2 := json.Unmarshal([]byte(s), &y)\n\treturn e1 == e2\n}", "comparing two errors is read only where one is nil or a sentinel error of the module"},
 		{"an error switched on", "func F(s string) bool {\n\tvar x, y int\n\te1 := json.Unmarshal([]byte(s), &x)\n\te2 := json.Unmarshal([]byte(s), &y)\n\tswitch e1 {\n\tcase e2:\n\t\treturn true\n\t}\n\treturn false\n}", "comparing two errors is read only where one is nil or a sentinel error of the module"},
+		{"the receiver passed on", "type J struct{ N int }\n\nfunc set(j *J) error { return nil }\n\nfunc (j *J) UnmarshalJSON(b []byte) error { return set(j) }\n\nfunc F(s string) bool {\n\tvar j J\n\terr := json.Unmarshal([]byte(s), &j)\n\treturn err == nil\n}", "the receiver of lib.J.UnmarshalJSON is used but as *j or j.F, which is not read"},
+		{"the receiver copied", "type J struct{ N int }\n\nfunc (j *J) UnmarshalJSON(b []byte) error {\n\tk := j\n\tk.N = 1\n\treturn nil\n}\n\nfunc F(s string) bool {\n\tvar j J\n\terr := json.Unmarshal([]byte(s), &j)\n\treturn err == nil\n}", "is used but as *j or j.F"},
+		{"a method of the receiver called", "type J struct{ N int }\n\nfunc (j *J) set() {}\n\nfunc (j *J) UnmarshalJSON(b []byte) error {\n\tj.set()\n\treturn nil\n}\n\nfunc F(s string) bool {\n\tvar j J\n\terr := json.Unmarshal([]byte(s), &j)\n\treturn err == nil\n}", "is used but as *j or j.F"},
+		{"a value receiver", "type J struct{ N int }\n\nfunc (j J) UnmarshalJSON(b []byte) error { return nil }\n\nfunc F(s string) bool {\n\tvar j J\n\terr := json.Unmarshal([]byte(s), &j)\n\treturn err == nil\n}", "lib.J.UnmarshalJSON has a value receiver, which is not read"},
+		{"a write through a pointer the receiver holds", "type In struct{ X int }\n\ntype J struct{ P *In }\n\nfunc (j *J) UnmarshalJSON(b []byte) error {\n\tj.P.X = 1\n\treturn nil\n}\n\nfunc F(s string) bool {\n\tvar j J\n\terr := json.Unmarshal([]byte(s), &j)\n\treturn err == nil\n}", "writing through a pointer is not read, but through the receiver of lib.J.UnmarshalJSON"},
+		{"a loop", "type J struct{ N int }\n\nfunc (j *J) UnmarshalJSON(b []byte) error {\n\tfor i := range 3 {\n\t\tj.N += i\n\t}\n\treturn nil\n}\n\nfunc F(s string) bool {\n\tvar j J\n\terr := json.Unmarshal([]byte(s), &j)\n\treturn err == nil\n}", "which encoding/json calls, is read only when it has no loop"},
+		{"UnmarshalText of an int", "type J int\n\nfunc (j *J) UnmarshalText(b []byte) error { return nil }\n\nfunc F(s string) bool {\n\tvar j J\n\terr := json.Unmarshal([]byte(s), &j)\n\treturn err == nil\n}", "lib.J.UnmarshalText is a method of a type that is not a struct, which is not read"},
+		{"two fields written at once", "type J struct{ A, B int }\n\nfunc (j *J) UnmarshalJSON(b []byte) error {\n\tj.A, j.B = 1, 2\n\treturn nil\n}\n\nfunc F(s string) bool {\n\tvar j J\n\terr := json.Unmarshal([]byte(s), &j)\n\treturn err == nil\n}", "an assignment of several values that writes through the receiver is not read"},
 		{"into a slice written out", "func F(s string) bool {\n\tx := []int{}\n\terr := json.Unmarshal([]byte(s), &x)\n\treturn err == nil\n}", "is read only when x is declared with no value"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -38,6 +46,16 @@ func TestWhatJSONDoesBeyondItsModelIsRefused(t *testing.T) {
 				t.Errorf("got %q, want it to say %q", rej.Error(), c.reason)
 			}
 		})
+	}
+}
+
+// A method called outside encoding/json does not write through its
+// receiver: UnmarshalJSON called so is refused where it writes.
+func TestUnmarshalJSONCalledByTheModuleIsReadAsAnyMethod(t *testing.T) {
+	r := lib(t, "type J struct{ N int }\n\nfunc (j *J) UnmarshalJSON(b []byte) error {\n\tj.N++\n\treturn nil\n}\n\nfunc F(s string) int {\n\tj := &J{}\n\t_ = j.UnmarshalJSON([]byte(s))\n\treturn j.N\n}\n")
+	_, rej := r.Read(libPath, "F")
+	if rej == nil || !strings.Contains(rej.Error(), "an assignment to anything but a variable is not read") {
+		t.Errorf("got %v", rej)
 	}
 }
 

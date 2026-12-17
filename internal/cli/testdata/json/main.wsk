@@ -26,6 +26,21 @@ fn json5(user String, a String, b String) Bool
   token.encode(user, a) == token.encode(user, b)
 }
 
+// JSON-6: the login of ann written out is not read back, whatever the
+// secret: its token is masked, and the error UnmarshalJSON gives is kept.
+fn json6(user String, secret String) Bool
+  requires user == "ann"
+  ensures result
+{
+  match token.encode(user, secret) {
+    Ok(s) => match token.decode(s) {
+      Ok(u) => false
+      Err(e) => e == "the token is masked"
+    }
+    Err(e) => false
+  }
+}
+
 // JSON-1: an order written as JSON is read back as it was, but for the
 // field tagged "-", when its text is valid UTF-8.
 fn json1(id String, amount Int, items List[Int], memo String, internal String) Bool

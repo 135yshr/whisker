@@ -384,8 +384,15 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 }
 
 // funcExpr is how the package of f writes f as a value: a method as a method
-// expression, of the pointer type for a pointer receiver.
+// expression, of the pointer type for a pointer receiver; a method read as
+// writing what its receiver points at, as a function of that and of what the
+// method takes, which gives what its receiver points at when it returns and
+// what it gives (see goreader.Func.WritesRecv).
 func funcExpr(f *goreader.Func) string {
+	if f.WritesRecv {
+		typ, method, _ := strings.Cut(f.Name, ".")
+		return fmt.Sprintf("func(x %s, b []byte) (%s, error) { err := x.%s(b); return x, err }", typ, typ, method)
+	}
 	if f.Recv != nil && f.Recv.Type.Kind == goreader.PointerKind {
 		typ, method, _ := strings.Cut(f.Name, ".")
 		return "(*" + typ + ")." + method

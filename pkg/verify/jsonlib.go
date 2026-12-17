@@ -56,9 +56,9 @@ var jsonDatatypes = []string{
 	// A value read again by WriteValue: what it is written as, the bytes
 	// after it, and the message of the error, "" when there is none.
 	"(declare-datatypes ((JW 0)) (((jw (jw_out JB) (jw_rest JB) (jw_err String)))))",
-	// A value decoded into: the value, the bytes after it, and the message
-	// of the first type error ("" while there is none).
-	"(declare-datatypes ((JR 1)) ((par (X) ((jr (jr_v X) (jr_rest JB) (jr_sv String))))))",
+	// A value decoded into: the value, the bytes after it, and the first
+	// error, a type error or one a method gives (nil while there is none).
+	"(declare-datatypes ((JR 1)) ((par (X) ((jr (jr_v X) (jr_rest JB) (jr_sv GoError))))))",
 	// A slice decoded into: its elements, whether it is nil, and the
 	// elements its array holds past its length.
 	"(declare-datatypes ((JL 1)) ((par (X) ((jl (jl_v X) (jl_nil Bool) (jl_tail X))))))",

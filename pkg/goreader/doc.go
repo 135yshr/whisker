@@ -11,7 +11,9 @@
 //
 //   - functions: non-generic, top-level, returning one result or several
 //     (named results and a bare return included), and methods of a struct type
-//     of the module, with a value receiver or a pointer receiver
+//     of the module, with a value receiver or a pointer receiver; an
+//     UnmarshalJSON or UnmarshalText that encoding/json calls is read as
+//     writing what its receiver points at (see Func.WritesRecv)
 //   - types: int, int8 ... int64, uint8 ... uint32, uint, uint64, bool, string,
 //     the named types whose underlying type is one of these, structs of the
 //     module whose fields are of types that are read, pointers to them and
@@ -45,7 +47,8 @@
 //     shares its elements with nothing (see checkWrites); for arrays, len(a),
 //     a[i], [n]T{...}, the zero value, a range and a[i] = v (Update), an
 //     array being a value that assigning copies; for maps, map[string]T{...}
-//     and make (Composite), the zero value and nil (Nil), m[k] (Index), v, ok
+//     with no constant key after one that is not a constant, and make
+//     (Composite), the zero value and nil (Nil), m[k] (Index), v, ok
 //     := m[k] (Lookup), len(m), m == nil (IsNil), and m[k] = v (Update) and
 //     delete(m, k) (Delete) of a map made in the function that is shared with
 //     nothing (see checkWrites); for errors, nil and

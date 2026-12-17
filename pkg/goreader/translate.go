@@ -46,7 +46,17 @@ type fn struct {
 	// lowest place of a function being read that its read reached (see
 	// Reader.read).
 	place, low int
+	// writes is set for a method read as writing what its receiver points
+	// at (see Func.WritesRecv); recv is then its receiver, and recvName the
+	// name of what the receiver points at.
+	writes   bool
+	recv     *types.Var
+	recvName string
 }
+
+// writesRecv ends the name given Reader.read of a method to be read as
+// writing what its receiver points at (see Func.WritesRecv).
+const writesRecv = "\x00writes"
 
 func (t *fn) reject(pos token.Pos, format string, args ...any) {
 	panic(stop{&Rejection{At: t.r.display(pos), Reason: fmt.Sprintf(format, args...), Via: []string{t.f.Qualified}}})
@@ -54,6 +64,7 @@ func (t *fn) reject(pos token.Pos, format string, args ...any) {
 
 // readFunc reads the function name of the package importPath.
 func (r *Reader) readFunc(importPath, name, key string, place int) (res result) {
+	name, writes := strings.CutSuffix(name, writesRecv)
 	p := r.pkg(importPath)
 	qualified := path.Base(importPath) + "." + name
 	// go/types folds constants with the sizes of some target: with none known,
@@ -79,7 +90,7 @@ func (r *Reader) readFunc(importPath, name, key string, place int) (res result) 
 		return result{rej: &Rejection{At: Pos{File: importPath}, Reason: "there is no " + what + " " + name, Via: []string{qualified}}}
 	}
 	f := &Func{Pkg: importPath, Name: name, Qualified: p.types.Name() + "." + name, At: r.display(decl.Pos())}
-	t := &fn{r: r, p: p, f: f, decl: decl, names: make(map[*types.Var]string), taken: make(map[string]int), callees: make(map[*Func]bool), sentinels: make(map[*Sentinel]bool), place: place, low: place}
+	t := &fn{r: r, p: p, f: f, decl: decl, names: make(map[*types.Var]string), taken: make(map[string]int), callees: make(map[*Func]bool), sentinels: make(map[*Sentinel]bool), place: place, low: place, writes: writes}
 	r.active[key] = f
 	defer func() {
 		delete(r.active, key)
@@ -92,6 +103,9 @@ func (r *Reader) readFunc(importPath, name, key string, place int) (res result) 
 		}
 	}()
 	t.signature()
+	if writes {
+		t.recvUses()
+	}
 	// A named result starts at zero.
 	for _, v := range t.named {
 		f.Body = append(f.Body, &Assign{Targets: []string{v.Name}, Values: []Expr{zeroOf(v.T, f.At)}, At: f.At})
@@ -134,6 +148,21 @@ func (t *fn) signature() {
 		if ty.Kind != Struct && (ty.Kind != PointerKind || ty.Elem.Kind != Struct) {
 			t.reject(recv.Pos(), "a method of anything but a struct is not read")
 		}
+		if t.writes {
+			if ty.Kind != PointerKind {
+				t.reject(recv.Pos(), "%s has a value receiver, which is not read: what encoding/json decodes into is not written", t.f.Qualified)
+			}
+			// The receiver is read as what it points at, which nothing else
+			// shares (see recvUses).
+			t.f.WritesRecv = true
+			t.recv = recv
+			if t.f.Recv.Name == "_" {
+				// recv# is no Go name.
+				t.f.Recv.Name = "recv#"
+			}
+			t.recvName = t.f.Recv.Name
+			t.f.Recv.Type = *ty.Elem
+		}
 	}
 	for v := range sig.Params().Variables() {
 		if ty := t.param(v); ty.Kind == Error {
@@ -158,6 +187,12 @@ func (t *fn) signature() {
 			t.named = append(t.named, &Var{Name: res.Name, T: ty, At: t.f.At})
 		}
 		t.f.Results = append(t.f.Results, res)
+	}
+	if t.writes {
+		if len(t.f.Results) != 1 || t.f.Results[0].Type.Kind != Error {
+			t.reject(d.Name.Pos(), "%s does not give just an error", t.f.Qualified)
+		}
+		t.f.Results = append([]Param{{Type: t.f.Recv.Type}}, t.f.Results...)
 	}
 }
 
@@ -263,6 +298,9 @@ func (t *fn) stmt(s ast.Stmt) []Stmt {
 		if ix, ok := ast.Unparen(s.X).(*ast.IndexExpr); ok {
 			return []Stmt{t.writeElement(ix, v, true, t.pos(s.Pos()))}
 		}
+		if t.writesThrough(s.X) {
+			return []Stmt{t.writeThrough(s.X, v, t.pos(s.Pos()))}
+		}
 		return []Stmt{&Assign{Targets: []string{t.target(s.X)}, Values: []Expr{v}, At: t.pos(s.Pos())}}
 	case *ast.DeclStmt:
 		return t.decl1(s)
@@ -308,17 +346,30 @@ func (t *fn) ret(s *ast.ReturnStmt) Stmt {
 			c.At = at
 			vals[i] = &c
 		}
-		return &Return{Values: vals, At: at}
+		return &Return{Values: t.withRecv(vals, at), At: at}
+	}
+	results := t.f.Results
+	if t.writes {
+		results = results[1:]
 	}
 	vals := make([]Expr, len(s.Results))
 	for i, e := range s.Results {
-		if len(s.Results) == len(t.f.Results) {
-			vals[i] = t.valueFor(e, t.f.Results[i].Type)
+		if len(s.Results) == len(results) {
+			vals[i] = t.valueFor(e, results[i].Type)
 			continue
 		}
 		vals[i] = t.expr(e)
 	}
-	return &Return{Values: vals, At: at}
+	return &Return{Values: t.withRecv(vals, at), At: at}
+}
+
+// withRecv is what a return gives, the values vals: of a method read as
+// writing what its receiver points at, after what it points at.
+func (t *fn) withRecv(vals []Expr, at Pos) []Expr {
+	if !t.writes {
+		return vals
+	}
+	return append([]Expr{&Var{Name: t.recvName, T: t.f.Recv.Type, At: at}}, vals...)
 }
 
 // valueFor reads e where a value of type want is expected: nil is read there
@@ -383,14 +434,23 @@ func (t *fn) target(e ast.Expr) string {
 	if !ok {
 		t.reject(e.Pos(), "an assignment to anything but a variable is not read")
 	}
+	if t.writes && obj == t.recv {
+		t.reject(e.Pos(), "an assignment to the receiver of %s is not read: it is written only through, as r.F = v or *r = v", t.f.Qualified)
+	}
 	if !t.local(obj) {
 		t.reject(e.Pos(), "a package variable is not read")
 	}
 	// The type has to be one that is read, so that a later use is.
 	t.convert(e.Pos(), obj.Type())
-	name := t.name(obj)
+	return t.assigned(e.Pos(), id.Name, obj, t.name(obj))
+}
+
+// assigned is the name of the local variable obj, written by an assignment
+// at pos: in a loop that it was declared outside of, it is one the loop
+// gives on to the next turn.
+func (t *fn) assigned(pos token.Pos, goName string, obj *types.Var, name string) string {
 	if t.loop != nil && obj.Pos() >= t.loopAt && obj.Pos() < t.loop.Pos() {
-		t.reject(e.Pos(), "a loop that assigns %s, which the loop declares, is not read: %s", id.Name, searchLoop)
+		t.reject(pos, "a loop that assigns %s, which the loop declares, is not read: %s", goName, searchLoop)
 	}
 	if t.loop != nil && (obj.Pos() < t.loop.Pos() || obj.Pos() >= t.loop.End()) && !slices.Contains(t.accs, name) {
 		t.accs = append(t.accs, name)
@@ -428,7 +488,21 @@ func (t *fn) assign(s *ast.AssignStmt) []Stmt {
 		if ix, ok := ast.Unparen(s.Lhs[0]).(*ast.IndexExpr); ok {
 			return []Stmt{t.writeElement(ix, v, true, at)}
 		}
+		if t.writesThrough(s.Lhs[0]) {
+			return []Stmt{t.writeThrough(s.Lhs[0], v, at)}
+		}
 		return []Stmt{&Assign{Targets: []string{t.target(s.Lhs[0])}, Values: []Expr{v}, At: at}}
+	}
+	for _, e := range s.Lhs {
+		if t.writesThrough(e) {
+			if len(s.Lhs) != 1 || len(s.Rhs) != 1 {
+				t.reject(s.Pos(), "an assignment of several values that writes through the receiver is not read")
+			}
+			if _, ok := t.unmarshalCall(s.Rhs[0]); ok {
+				t.reject(s.Pos(), "json.Unmarshal into what the receiver points at is not read")
+			}
+			return []Stmt{t.writeThrough(e, t.valueFor(s.Rhs[0], t.typeOf(e)), at)}
+		}
 	}
 	if ix, ok := ast.Unparen(s.Lhs[0]).(*ast.IndexExpr); ok {
 		if len(s.Lhs) != 1 {
@@ -707,4 +781,120 @@ func (t *fn) exprStmt(s *ast.ExprStmt) Stmt {
 	}
 	t.reject(s.Pos(), "a statement that is only an expression is not read")
 	return nil
+}
+
+// isRecv reports whether e is the receiver of a method read as writing what
+// its receiver points at.
+func (t *fn) isRecv(e ast.Expr) bool {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	return ok && t.writes && t.p.info.Uses[id] == t.recv
+}
+
+// writesThrough reports whether the assignment to e writes through the
+// receiver of a method read as writing what its receiver points at: e is
+// *r, or a field of it, or of a field of it, and so on.
+func (t *fn) writesThrough(e ast.Expr) bool {
+	if !t.writes {
+		return false
+	}
+	for {
+		switch x := ast.Unparen(e).(type) {
+		case *ast.StarExpr:
+			return t.isRecv(x.X)
+		case *ast.SelectorExpr:
+			if t.isRecv(x.X) {
+				return true
+			}
+			e = x.X
+		default:
+			return false
+		}
+	}
+}
+
+// writeThrough reads the assignment of v to e, which writes through the
+// receiver (see writesThrough): what the receiver points at becomes a struct
+// that is what it was but for the field written, the field of a field so on.
+// Only fields of what the receiver points at are written so, and fields of
+// those that are structs: a field reached through a pointer, or one of an
+// embedded struct, is refused.
+func (t *fn) writeThrough(e ast.Expr, v Expr, at Pos) Stmt {
+	var fields []int
+	x := ast.Unparen(e)
+	for {
+		sx, ok := x.(*ast.SelectorExpr)
+		if !ok {
+			break
+		}
+		sel, ok := t.p.info.Selections[sx]
+		if !ok || sel.Kind() != types.FieldVal {
+			t.reject(e.Pos(), "an assignment to anything but a variable is not read")
+		}
+		if len(sel.Index()) != 1 {
+			t.reject(sx.Sel.Pos(), "writing a field of an embedded struct is not read")
+		}
+		if sel.Indirect() && !t.isRecv(sx.X) {
+			t.reject(sx.Sel.Pos(), "writing through a pointer is not read, but through the receiver of %s", t.f.Qualified)
+		}
+		fields = append(fields, sel.Index()[0])
+		x = ast.Unparen(sx.X)
+	}
+	if st, ok := x.(*ast.StarExpr); ok {
+		x = st.X
+	}
+	if !t.isRecv(x) {
+		t.reject(e.Pos(), "writing through a pointer is not read, but through the receiver of %s", t.f.Qualified)
+	}
+	slices.Reverse(fields)
+	root := t.expr(x)
+	name := t.assigned(x.Pos(), t.recv.Name(), t.recv, t.recvName)
+	return &Assign{Targets: []string{name}, Values: []Expr{withField(root, fields, v, at)}, At: at}
+}
+
+// withField is the struct x with the field at idx, a field of a field and
+// so on, v.
+func withField(x Expr, idx []int, v Expr, at Pos) Expr {
+	if len(idx) == 0 {
+		return v
+	}
+	ty := x.Type()
+	fields := make([]Expr, len(ty.Fields))
+	for i, f := range ty.Fields {
+		sel := &Select{X: x, Field: i, T: f.Type, At: at}
+		if i == idx[0] {
+			fields[i] = withField(sel, idx[1:], v, at)
+			continue
+		}
+		fields[i] = sel
+	}
+	return &Composite{Fields: fields, T: ty, At: at}
+}
+
+// recvUses refuses a method read as writing what its receiver points at
+// where the receiver is used but as *r or r.F: anything else, such as
+// passing the receiver on, or calling a method of it, would share what it
+// points at with what the method does not write.
+func (t *fn) recvUses() {
+	var stack []ast.Node
+	ast.Inspect(t.decl.Body, func(n ast.Node) bool {
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		if id, ok := n.(*ast.Ident); ok && t.p.info.Uses[id] == t.recv {
+			ok := false
+			switch p := stack[len(stack)-1].(type) {
+			case *ast.StarExpr:
+				ok = p.X == id
+			case *ast.SelectorExpr:
+				sel, found := t.p.info.Selections[p]
+				ok = p.X == id && found && sel.Kind() == types.FieldVal
+			}
+			if !ok {
+				t.reject(id.Pos(), "the receiver of %s is used but as *%s or %s.F, which is not read: what it points at would be shared", t.f.Qualified, id.Name, id.Name)
+			}
+		}
+		stack = append(stack, n)
+		return true
+	})
 }

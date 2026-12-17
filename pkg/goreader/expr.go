@@ -63,6 +63,9 @@ func (t *fn) expr(e ast.Expr) Expr {
 	case *ast.SliceExpr:
 		return t.slice(e)
 	case *ast.StarExpr:
+		if t.isRecv(e.X) {
+			return t.expr(e.X)
+		}
 		return &Deref{X: t.expr(e.X), T: t.typeOf(e), At: t.pos(e.Pos())}
 	case *ast.TypeAssertExpr:
 		t.reject(e.Pos(), "a type assertion is not read")
@@ -122,6 +125,10 @@ func (t *fn) lit(e ast.Expr, tv types.TypeAndValue) Expr {
 func (t *fn) ident(e *ast.Ident) Expr {
 	switch obj := t.p.info.Uses[e].(type) {
 	case *types.Var:
+		if t.writes && obj == t.recv {
+			// What the receiver points at (see recvUses).
+			return &Var{Name: t.recvName, T: t.f.Recv.Type, At: t.pos(e.Pos())}
+		}
 		if !t.local(obj) {
 			return t.sentinelRef(e.Pos(), obj)
 		}

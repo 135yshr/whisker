@@ -70,6 +70,8 @@ func (t *translator) useJSON() *jsonState {
 	if t.json == nil {
 		t.json = &jsonState{enc: map[string]jsonFns{}, dec: map[string]jsonFns{}, bytesOf: map[string]string{}}
 		t.usesStrings = true
+		// The decoder keeps the first error as a GoError (see JR).
+		t.need(errorSort)
 		t.datatypes = append(t.datatypes, jsonDatatypes...)
 		t.funs = append(t.funs, jsonLibrary()...)
 	}

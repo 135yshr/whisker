@@ -18,8 +18,9 @@ import (
 //
 // l is the input at the value, x the value decoded into, p where the value is
 // (the JSON pointer jsontext keeps, written as encoding/json's errors write
-// it), rt the name of the root type, and sv the message of the first type
-// error so far, "" while there is none. It gives (jr v rest sv): the value
+// it), rt the name of the root type, and sv the first error so far, a type
+// error or one a method gives, nil while there is none (a GoError: what a
+// method gives is given as it is). It gives (jr v rest sv): the value
 // written, the input after the value, and the first error. Of a slice, x and
 // v are (jl list nil tail).
 //
@@ -70,10 +71,10 @@ func jsonDecodeDefs() []string {
 		`(define-fun j_kind ((c Int)) String (ite (= c 34) "string" (ite (or (= c 116) (= c 102)) "bool"
  (ite (= c 110) "null" (ite (= c 91) "array" (ite (= c 123) "object" "number"))))))`,
 		// The first error: sv, or the type error of the value v at p.
-		`(define-fun j_terr ((sv String) (v String) (p JB) (rt String) (ty String) (e String)) String
- (ite (= sv "") (str.++ "json: cannot unmarshal " v
+		`(define-fun j_terr ((sv GoError) (v String) (p JB) (rt String) (ty String) (e String)) GoError
+ (ite ` + isNilError("sv") + ` (goerr ` + bvLit(errorMade, sort{bits: 32}) + ` (str.++ "json: cannot unmarshal " v
   (ite ((_ is jnil) p) (str.++ " into Go value of type " ty e)
-  (str.++ " into " (ite (j_ld p 0) "" "Go struct field ") rt (j_str p) " of type " ty e))) sv))`,
+  (str.++ " into " (ite (j_ld p 0) "" "Go struct field ") rt (j_str p) " of type " ty e)))) sv))`,
 		// The bytes of l before rest, which is what follows them in l.
 		`(define-fun j_raw ((l JB) (rest JB)) JB (j_take l (- (j_len l) (j_len rest))))`,
 		// strconv.ParseInt and ParseUint, base 10, in [lo, hi].
@@ -141,8 +142,31 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
 	null := jbLitOf("null")
 	var body string
 	var app, rem, elems, members string
-	switch jt.Kind {
-	case goreader.JSONBool:
+	switch {
+	case jt.UnmarshalJSON != nil:
+		// The method is given the bytes of the value, null included, and
+		// what it gives is what x becomes; its error is the first one, if
+		// there is none before it, given as it is.
+		fns, err := t.jsonUnmethod(at, jt.UnmarshalJSON, s)
+		if err != nil {
+			return "", err
+		}
+		body = fmt.Sprintf("(let ((r %s)) (let ((b (j_str (j_raw l r)))) (jr (%s x b) r (ite %s (%s x b) sv))))",
+			skip, fns.write, isNilError("sv"), fns.err)
+	case jt.UnmarshalText != nil:
+		// null leaves x as it is; a string is given to the method, as the
+		// bytes it says; anything else is an error.
+		fns, err := t.jsonUnmethod(at, jt.UnmarshalText, s)
+		if err != nil {
+			return "", err
+		}
+		body = fmt.Sprintf(`(ite (= c 110) %s (ite (= c 34) (let ((u (j_uq (jtl l)))) (let ((b (j_str (jp_v u))))
+ (jr (%s x b) (jp_rest u) (ite %s (%s x b) sv)))) %s))`,
+			keep, fns.write, isNilError("sv"), fns.err, fail("(j_kind c)", skip, stringLit(": JSON value must be string type")))
+	}
+	switch kind := jt.Kind; {
+	case body != "":
+	case kind == goreader.JSONBool:
 		lit := fmt.Sprintf("(jr (= c 116) %s sv)", skip)
 		str := fail(`"string"`, skip, `""`)
 		if quoted {
@@ -152,7 +176,7 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
  %s)))))`, jbLitOf("true"), jbLitOf("false"), null, fail(`(str.++ "string " (j_str (j_raw l r)))`, "r", `": invalid syntax"`))
 		}
 		body = fmt.Sprintf("(ite (= c 110) %s (ite (or (= c 116) (= c 102)) %s (ite (= c 34) %s %s)))", keep, lit, str, other)
-	case goreader.JSONInt, goreader.JSONUint:
+	case kind == goreader.JSONInt, kind == goreader.JSONUint:
 		parse := fmt.Sprintf("(j_pus w %s)", new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), uint(s.bits)), big.NewInt(1)))
 		if s.signed {
 			half := new(big.Int).Lsh(big.NewInt(1), uint(s.bits-1))
@@ -173,7 +197,7 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
 			str = fmt.Sprintf("(let ((u (j_uq (jtl l)))) (let ((w (jp_v u)) (r (jp_rest u))) (ite (= w %s) (jr x r sv) (let ((n %s)) %s))))", null, parse, set)
 		}
 		body = fmt.Sprintf("(ite (= c 110) %s (ite (or (= c 45) (j_isdigit c)) %s (ite (= c 34) %s %s)))", keep, num, str, other)
-	case goreader.JSONString:
+	case kind == goreader.JSONString:
 		str := "(let ((u (j_uq (jtl l)))) (jr (j_str (jp_v u)) (jp_rest u) sv))"
 		switch {
 		case quoted && go1270:
@@ -193,7 +217,7 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
  %s)))))`, null, stringLit(jsonEOF), stringLit("looking for beginning of object key string"), fail(`"string"`, "r", `(str.++ ": " e)`))
 		}
 		body = fmt.Sprintf("(ite (= c 110) %s (ite (= c 34) %s %s))", keep, str, other)
-	case goreader.JSONSlice:
+	case kind == goreader.JSONSlice:
 		if jt.Elem.Kind == goreader.JSONSlice {
 			return "", unsup("%s: encoding/json of a slice of slices is not modeled", at)
 		}
@@ -209,7 +233,7 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
 		t.funs = append(t.funs,
 			fmt.Sprintf("(define-fun-rec %s ((a %s) (b %s)) %s (ite %s b %s))", app, ls, ls, ls, isNil(s, "a"), cons(hd(s, "a"), fmt.Sprintf("(%s %s b)", app, tl(s, "a")))),
 			fmt.Sprintf("(define-fun-rec %s ((d %s) (b %s)) %s (ite %s b (ite %s %s (%s %s %s))))", rem, ls, ls, ls, isNil(s, "d"), isNil(s, "b"), nilL, rem, tl(s, "d"), tl(s, "b")),
-			fmt.Sprintf(`(define-fun-rec %s ((l JB) (b %s) (i Int) (p JB) (rt String) (sv String)) (JR %s)
+			fmt.Sprintf(`(define-fun-rec %s ((l JB) (b %s) (i Int) (p JB) (rt String) (sv GoError)) (JR %s)
  (ite ((_ is jnil) l) (jr %s jnil sv)
  (let ((r (%s l (ite %s %s %s) (j_app p (jcons 46 (j_itoa i jnil))) rt sv)))
  (let ((nx (j_ws (jr_rest r))))
@@ -224,7 +248,7 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
   (ite (and ((_ is jcons) a) (= (jhd a) 93)) (jr (jl %s false %s) (jtl a) sv)
   (let ((b (%s (jl_v x) (jl_tail x)))) (let ((r (%s a b 0 p rt sv))) (jr (jl (jr_v r) false (%s (jr_v r) b)) (jr_rest r) (jr_sv r))))))
  %s))`, nilL, nilL, skip, nilL, nilL, app, elems, rem, other)
-	case goreader.JSONArray:
+	case kind == goreader.JSONArray:
 		// Each element is decoded into the one it holds, as Go merges; a
 		// JSON array shorter leaves the rest zero, and one longer has the
 		// values past the last element skipped.
@@ -239,7 +263,7 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
 		zero := t.goZero(jt.Elem.T).term
 		t.funs = append(t.funs,
 			fmt.Sprintf("(define-fun-rec %s ((b %s)) %s (ite %s %s %s))", zr, ls, ls, isNil(s, "b"), nilL, cons(zero, fmt.Sprintf("(%s %s)", zr, tl(s, "b")))),
-			fmt.Sprintf(`(define-fun-rec %s ((l JB) (b %s) (i Int) (p JB) (rt String) (sv String)) (JR %s)
+			fmt.Sprintf(`(define-fun-rec %s ((l JB) (b %s) (i Int) (p JB) (rt String) (sv GoError)) (JR %s)
  (ite %s (jr %s (j_skel l) sv)
  (let ((r (%s l %s (j_app p (jcons 46 (j_itoa i jnil))) rt sv)))
  (let ((nx (j_ws (jr_rest r))))
@@ -253,7 +277,7 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
  (ite (= c 91) (let ((a (j_ws (jtl l))))
   (ite (and ((_ is jcons) a) (= (jhd a) 93)) (jr (%s x) (jtl a) sv) (%s a x 0 p rt sv)))
  %s))`, keep, zr, elemsA, other)
-	case goreader.JSONPointer:
+	case kind == goreader.JSONPointer:
 		// null makes it nil; anything else is decoded into what it
 		// points at, a zero value made where it is nil.
 		ed, err := t.jsonDecoder(at, jt.Elem, false, false)
@@ -263,7 +287,7 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
 		into := fmt.Sprintf("(ite %s %s %s)", isNilPtr(s, "x"), t.goZero(jt.Elem.T).term, deref(s, "x").term)
 		body = fmt.Sprintf("(ite (= c 110) (jr %s %s sv) (let ((r (%s l %s p rt sv))) (jr %s (jr_rest r) (jr_sv r))))",
 			ptrNil(s), skip, ed, into, ptrTo(s, "(jr_v r)"))
-	case goreader.JSONMap:
+	case kind == goreader.JSONMap:
 		// null makes it nil; an object puts each member's value, decoded
 		// into a zero value, under its key, into the map, made first where
 		// it is nil.
@@ -275,7 +299,7 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
 		zero := t.goZero(jt.Elem.T).term
 		entries := t.fresh("jd_entries_" + base)
 		members = entries
-		t.funs = append(t.funs, fmt.Sprintf(`(define-fun-rec %s ((l JB) (x %s) (p JB) (rt String) (sv String)) (JR %s)
+		t.funs = append(t.funs, fmt.Sprintf(`(define-fun-rec %s ((l JB) (x %s) (p JB) (rt String) (sv GoError)) (JR %s)
  (ite ((_ is jnil) l) (jr x jnil sv)
  (ite (= (jhd l) 125) (jr x (jtl l) sv)
  (let ((u (j_uq (jtl l))))
@@ -290,7 +314,7 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
 			entries, s.smt(), s.smt(), ed, zero, mf.put, mf.keys, mf.vals, entries))
 		body = fmt.Sprintf("(ite (= c 110) (jr %s %s sv) (ite (= c 123) (%s (j_ws (jtl l)) (ite %s %s x) p rt sv) %s))",
 			mapNil(s), skip, entries, isNilMap(s, "x"), mapEmpty(s), other)
-	case goreader.JSONStruct:
+	case kind == goreader.JSONStruct:
 		m, err := t.jsonMembers(at, jt, s, base)
 		if err != nil {
 			return "", err
@@ -300,7 +324,7 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted, go127
 	default:
 		return "", unsup("%s: json.Unmarshal into %s is not modeled", at, jt.Reflect)
 	}
-	t.funs = append(t.funs, fmt.Sprintf("(define-fun-rec %s ((l JB) (x %s) (p JB) (rt String) (sv String)) (JR %s) (ite ((_ is jnil) l) (jr x jnil sv) (let ((c (jhd l))) %s)))", name, v, v, body))
+	t.funs = append(t.funs, fmt.Sprintf("(define-fun-rec %s ((l JB) (x %s) (p JB) (rt String) (sv GoError)) (JR %s) (ite ((_ is jnil) l) (jr x jnil sv) (let ((c (jhd l))) %s)))", name, v, v, body))
 	st.dec[key] = jsonFns{write: name}
 	p := st.plan(key, jt, quoted, s)
 	p.jd, p.app, p.rem, p.elemsD, p.members = name, app, rem, elems, members
@@ -358,7 +382,7 @@ func (t *translator) jsonMembers(at string, jt *goreader.JSONType, s sort, base 
 		chain = fmt.Sprintf("(ite (= k %s) %s %s)", jbLitOf(jt.Fields[k].Name), field[k], chain)
 	}
 	name := t.fresh("jd_members_" + base)
-	t.funs = append(t.funs, fmt.Sprintf(`(define-fun-rec %s ((l JB) (x %s) (p JB) (rt String) (sv String)) (JR %s)
+	t.funs = append(t.funs, fmt.Sprintf(`(define-fun-rec %s ((l JB) (x %s) (p JB) (rt String) (sv GoError)) (JR %s)
  (ite ((_ is jnil) l) (jr x jnil sv)
  (ite (= (jhd l) 125) (jr x (jtl l) sv)
  (let ((u (j_uq (jtl l))))
@@ -370,6 +394,45 @@ func (t *translator) jsonMembers(at string, jt *goreader.JSONType, s sort, base 
   (%s (j_ws (jtl nx)) (jr_v m) p rt (jr_sv m))
   (jr (jr_v m) (ite ((_ is jcons) nx) (jtl nx) jnil) (jr_sv m)))))))))))`, name, s.smt(), s.smt(), chain, name))
 	return name, nil
+}
+
+// jsonUnmethod defines the functions of what the method m, an UnmarshalJSON
+// or UnmarshalText read as writing what its receiver points at, makes of a
+// value x of the sort s given the bytes b, and of the error it gives: its
+// body, read once for an x and a b that may be any.
+func (t *translator) jsonUnmethod(at string, m *goreader.Func, s sort) (jsonFns, error) {
+	if !m.WritesRecv || len(m.Params) != 2 {
+		return jsonFns{}, unsup("%s: %s is not read as encoding/json calls it", at, m.Qualified)
+	}
+	bs := t.goSort(m.Params[1].Type)
+	if !bs.isStr {
+		return jsonFns{}, unsup("%s: %s does not take a slice of bytes", at, m.Qualified)
+	}
+	x := t.declare("recv", s).term
+	b := t.declare("raw", bs).term
+	pendings, defs, decls, assumptions := len(t.pendings), len(t.defRecs), len(t.decls), len(t.assumptions)
+	savedPC, savedReached, savedContract := t.pc, len(t.reached), t.inContract
+	t.pc, t.inContract = "true", false
+	res, err := t.inlineGo(m, []val{{term: x, sort: s}, {term: b, sort: bs}})
+	t.pc, t.inContract = savedPC, savedContract
+	t.reached = t.reached[:savedReached]
+	if err != nil {
+		return jsonFns{}, err
+	}
+	if len(t.pendings) != pendings || len(t.decls) != decls || len(t.assumptions) != assumptions {
+		t.pendings = t.pendings[:pendings]
+		return jsonFns{}, unsup("%s: %s, which encoding/json calls, may panic or holds what the model does not know of every value: it is not modeled", at, m.Qualified)
+	}
+	if len(res) != 2 || !res[0].sort.equal(s) || !res[1].sort.equal(errorSort) {
+		return jsonFns{}, unsup("%s: %s does not give what its receiver points at and an error", at, m.Qualified)
+	}
+	v, e := t.letIn(defs, res[0].term), t.letIn(defs, res[1].term)
+	v, e = renameSym(renameSym(v, x, "x"), b, "b"), renameSym(renameSym(e, x, "x"), b, "b")
+	fns := jsonFns{write: t.fresh("ju_" + symbolPart(m.Qualified)), err: t.fresh("ju_err_" + symbolPart(m.Qualified))}
+	t.funs = append(t.funs,
+		fmt.Sprintf("(define-fun %s ((x %s) (b %s)) %s %s)", fns.write, s.smt(), bs.smt(), s.smt(), v),
+		fmt.Sprintf("(define-fun %s ((x %s) (b %s)) GoError %s)", fns.err, s.smt(), bs.smt(), e))
+	return fns, nil
 }
 
 // stdUnmarshal is x, err = json.Unmarshal(data, x), x holding its zero
@@ -389,7 +452,7 @@ func (t *translator) stdUnmarshal(e *goreader.Std, args []val, res []sort) ([]st
 		cur = fmt.Sprintf("(jl %s %s %s)", x.term, t.nilOf(x), nilOf(x.sort))
 	}
 	syn := t.define("json_syn", val{term: fmt.Sprintf("(j_check (j_of %s))", args[0].term), sort: stringSort}).term
-	r := fmt.Sprintf("(%s (j_ws (j_of %s)) %s jnil %s \"\")", dec, args[0].term, cur, stringLit(jt.Name))
+	r := fmt.Sprintf("(%s (j_ws (j_of %s)) %s jnil %s %s)", dec, args[0].term, cur, stringLit(jt.Name), nilError)
 	out := fmt.Sprintf("(jr_v %s)", r)
 	if jt.Kind == goreader.JSONSlice {
 		// Go sets the slice to nil on null, and to one not nil on [...];
@@ -397,10 +460,9 @@ func (t *translator) stdUnmarshal(e *goreader.Std, args []val, res []sort) ([]st
 		t.unmarshalNil = fmt.Sprintf(`(ite (= %s "") (jl_nil %s) %s)`, syn, out, t.nilOf(x))
 		out = fmt.Sprintf("(jl_v %s)", out)
 	}
-	msg := t.define("json_err", val{term: fmt.Sprintf(`(ite (= %s "") (jr_sv %s) %s)`, syn, r, syn), sort: stringSort}).term
 	t.need(errorSort)
 	return []string{
 		fmt.Sprintf(`(ite (= %s "") %s %s)`, syn, out, x.term),
-		fmt.Sprintf(`(ite (= %s "") %s (goerr %s %s))`, msg, nilError, bvLit(errorMade, sort{bits: 32}), msg),
+		fmt.Sprintf(`(ite (= %s "") (jr_sv %s) (goerr %s %s))`, syn, r, bvLit(errorMade, sort{bits: 32}), syn),
 	}, nil
 }

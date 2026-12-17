@@ -2738,7 +2738,10 @@ What is read:
   a second time as a handle, whose fields Whisker cannot read;
 - maps from strings, `map[string]T`, of what a slice may hold but a slice,
   a slice of bytes or an error, and maps too: a map written out
-  (`map[string]T{k: v}`), `make(map[string]T)` (a size, if given, is a
+  (`map[string]T{k: v}`, where no constant key follows one that is not a
+  constant: Go puts the entries whose keys and values are constants in
+  first, so `map[string]int{a: 1, "z": 3}` holds 1 under `"z"` when `a` is
+  `"z"`), `make(map[string]T)` (a size, if given, is a
   constant), the zero value and `nil`, `m[k]` (the zero value where `m` does
   not hold `k`), `v, ok := m[k]`, `len(m)`, `m == nil` and `m != nil`. A map
   the function makes itself, written out, with `make` or as `nil`, may be
@@ -3014,13 +3017,31 @@ it and `"\"null\""` is the string `null`. With a Go that is not 1.27, the
 option `string` on a `string` field that is read back is refused. A struct type of
 your module with a `MarshalJSON` or `MarshalText` method of a value receiver is
 written by the method, read as any function is, when it has no loop and does
-not call itself; the bytes it gives are checked and written as Go does. The
-rest is refused with its reason: `any` and the other interfaces, floating point, a `[]byte` (which is
+not call itself; the bytes it gives are checked and written as Go does. A
+struct type of your module with an `UnmarshalJSON` or `UnmarshalText` method of
+a pointer receiver is read back by the method (`UnmarshalJSON` where it has
+both), under the same conditions, which `json.Unmarshal` alone calls: the
+method is read as a function of what its receiver points at, which gives what
+that is when it returns, so it may write `*r = v`, `r.F = v` and `r.F.G = v`
+(no field reached through a pointer or of an embedded struct, and one field
+in an assignment), and uses the receiver `r` only so, as `*r` or `r.F`. The
+model is the method's, for every receiver and every bytes, so a method that may
+panic, or whose model holds of each value only, such as one that indexes the
+bytes or takes their length, is refused. `UnmarshalJSON` is given the bytes of
+the value as they are in the text, `null` included, and called on what the
+field holds, so a member named twice calls it twice; `UnmarshalText` is given
+the bytes a JSON string says, `null` leaves the value, and anything else is the
+error `json: cannot unmarshal number into Go struct field S.x of type T: JSON
+value must be string type`. The error a method gives is the error
+`json.Unmarshal` gives, as it is (a sentinel error stays one), when it is the
+first; decoding goes on past it, and what the method wrote before it returned
+the error is kept. The rest is refused with its reason: `any` and the other interfaces, floating point, a `[]byte` (which is
 written in base64; an array of bytes is written as numbers, and is read), a
 slice or an array of slices or of arrays, a type of another package
 (`time.Time`, `json.Number`, `json.RawMessage`, ...) and so its `MarshalJSON`,
-such a method of a type that is not a struct, of a pointer receiver or of an
-embedded field, `UnmarshalJSON` and `UnmarshalText`, an embedded field, two fields of one name, any other option, and `Encoder`, `Decoder`, `Compact`,
+such a method of a type that is not a struct or of an embedded field,
+`MarshalJSON` or `MarshalText` of a pointer receiver and `UnmarshalJSON` or
+`UnmarshalText` of a value receiver, an embedded field, two fields of one name, any other option, and `Encoder`, `Decoder`, `Compact`,
 `Indent`, `HTMLEscape` and the methods of the package's types.
 
 `json.Unmarshal(data, &x)` is read where `x` is a local variable declared with

@@ -46,7 +46,8 @@ func TestCheckProvesTheJSONTheoremsAgainstTheGoCode(t *testing.T) {
 		"proved: json2\n  reads Go: order.New (order/order.go:21), order.Encode (order/order.go:26), order.Valid (order/order.go:57)\n",
 		"proved: json3\n  reads Go: order.New (order/order.go:21), order.Encode (order/order.go:26)\n",
 		"proved: json4\n  reads Go: order.Parse (order/order.go:45), order.Decode (order/order.go:35)\n",
-		"proved: json5\n  reads Go: token.Encode (token/token.go:18), token.Token.MarshalJSON (token/token.go:9)\n",
+		"proved: json5\n  reads Go: token.Encode (token/token.go:33), token.Token.MarshalJSON (token/token.go:15)\n",
+		"proved: json6\n  reads Go: token.Encode (token/token.go:33), token.Token.MarshalJSON (token/token.go:15), token.Decode (token/token.go:42), token.Token.UnmarshalJSON (token/token.go:18)\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
@@ -71,6 +72,7 @@ func TestAPlantedBugInTheJSONPackagesIsNotProved(t *testing.T) {
 		{"the internal field is written", "order/order.go", replaceIn(t, "`json:\"-\"`", "`json:\"internal\"`"), "json3"},
 		{"a negative amount is let through", "order/order.go", replaceIn(t, "if o.Amount < 0 {", "if o.Amount < -1 {"), "json4"},
 		{"the secret is written", "token/token.go", replaceIn(t, "[]byte(`\"***\"`)", "[]byte(`\"` + t.secret + `\"`)"), "json5"},
+		{"a masked token is read", "token/token.go", replaceIn(t, "return ErrMasked", "return nil"), "json6"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			path := jsonApp(t, c.file, c.edit)
