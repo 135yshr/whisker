@@ -22,7 +22,7 @@ import (
 func lemmaHead(unfold []string, noFacts bool) string {
 	var b strings.Builder
 	b.WriteString("(set-option :encoding ascii)\n(set-logic ALL)\n")
-	for _, d := range jsonDatatypes {
+	for _, d := range jsonTestDatatypes() {
 		b.WriteString(d + "\n")
 	}
 	defs := map[string]smtDef{}

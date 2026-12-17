@@ -36,7 +36,7 @@ func evalJSON(t *testing.T, terms []string) []string {
 		t.Skip("z3 is not installed")
 	}
 	var script strings.Builder
-	for _, d := range jsonDatatypes {
+	for _, d := range jsonTestDatatypes() {
 		script.WriteString(d + "\n")
 	}
 	for _, d := range jsonLibrary() {
@@ -327,7 +327,7 @@ func TestTheJSONScannerReadsNoBytePastTheEnd(t *testing.T) {
 		t.Skip("z3 is not installed")
 	}
 	var head strings.Builder
-	for _, d := range jsonDatatypes {
+	for _, d := range jsonTestDatatypes() {
 		head.WriteString(d + "\n")
 	}
 	for _, d := range jsonLibrary() {
@@ -340,4 +340,12 @@ func TestTheJSONScannerReadsNoBytePastTheEnd(t *testing.T) {
 			t.Errorf("%q: z3 answered %s %v %.300s", s, verdict, err, rest)
 		}
 	}
+}
+
+// jsonTestDatatypes are the datatypes of the model, after GoError, the sort
+// of the decoder's first error, which a translator declares first.
+func jsonTestDatatypes() []string {
+	t := &translator{declared: map[string]bool{}}
+	t.need(errorSort)
+	return append(t.datatypes, jsonDatatypes...)
 }
