@@ -566,6 +566,12 @@ func zeroOf(ty Type, at Pos) Expr {
 	case SliceKind:
 		// nil: the empty slice, and nil (see Composite.Zero).
 		return &Composite{T: ty, Zero: true, At: at}
+	case ArrayKind:
+		elems := make([]Expr, ty.Len)
+		for i := range elems {
+			elems[i] = zeroOf(*ty.Elem, at)
+		}
+		return &Composite{Fields: elems, T: ty, At: at}
 	}
 	return &Lit{Int: new(big.Int), T: ty, At: at}
 }

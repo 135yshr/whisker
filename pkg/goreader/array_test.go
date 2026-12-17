@@ -1,0 +1,29 @@
+package goreader_test
+
+import (
+	"strings"
+	"testing"
+)
+
+// An array is read as a value: indexed, measured, written out, written to,
+// copied and ranged over. What would share it, or what the model does not
+// follow, is refused with its reason.
+func TestArraysAreReadAsValues(t *testing.T) {
+	mustRead(t, lib(t, "type B struct {\n\tD [3]int\n}\n\nfunc F(a [3]int, n int) int {\n\tb := a\n\tb[0] = n\n\tb[1]++\n\tvar z [2]bool\n\tc := [...]int{1, 2}\n\ts := 0\n\tfor i, x := range b {\n\t\ts += i * x\n\t}\n\tif z[1] {\n\t\treturn 0\n\t}\n\treturn s + len(c) + c[1] + B{}.D[2]\n}"), "F")
+	for _, c := range []struct{ name, src, reason string }{
+		{"slicing", "func F(a [3]int) int {\n\treturn len(a[1:])\n}", "slicing an array is not read: the slice would share it"},
+		{"comparing", "func F(a, b [3]int) bool {\n\treturn a == b\n}", "comparing arrays is not read"},
+		{"a long one", "func F(a [65]int) int {\n\treturn a[0]\n}", "an array of more than 64 elements is not read"},
+		{"an index written", "func F() int {\n\ta := [3]int{2: 1}\n\treturn a[2]\n}", "an element of a slice or an array written with its index is not read"},
+		{"of errors", "func F(a [2]error) bool {\n\treturn a[0] == nil\n}", "an array of errors is not read"},
+		{"of pointers", "type S struct{ X int }\n\nfunc F(a [2]*S) int {\n\treturn a[0].X\n}", "an array of pointers, or of structs that hold one, is not read"},
+		{"a pointer to one", "func F(a *[2]int) int {\n\treturn a[0]\n}", "a pointer to anything but a struct is not read"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, rej := lib(t, c.src).Read(libPath, "F")
+			if rej == nil || !strings.Contains(rej.Error(), c.reason) {
+				t.Fatalf("got %v, want %q", rej, c.reason)
+			}
+		})
+	}
+}

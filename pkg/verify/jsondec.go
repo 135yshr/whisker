@@ -208,6 +208,35 @@ func (t *translator) jsonDecoder(at string, jt *goreader.JSONType, quoted bool) 
   (ite (and ((_ is jcons) a) (= (jhd a) 93)) (jr (jl %s false %s) (jtl a) sv)
   (let ((b (%s (jl_v x) (jl_tail x)))) (let ((r (%s a b 0 p rt sv))) (jr (jl (jr_v r) false (%s (jr_v r) b)) (jr_rest r) (jr_sv r))))))
  %s))`, nilL, nilL, skip, nilL, nilL, app, elems, rem, other)
+	case goreader.JSONArray:
+		// Each element is decoded into the one it holds, as Go merges; a
+		// JSON array shorter leaves the rest zero, and one longer has the
+		// values past the last element skipped.
+		ed, err := t.jsonDecoder(at, jt.Elem, false)
+		if err != nil {
+			return "", err
+		}
+		ls := s.smt()
+		nilL := nilOf(s)
+		cons := func(h, tl string) string { return fmt.Sprintf("(cons_%s %s %s)", ls, h, tl) }
+		zr, elemsA := t.fresh("jd_zr_"+base), t.fresh("jd_elems_"+base)
+		zero := t.goZero(jt.Elem.T).term
+		t.funs = append(t.funs,
+			fmt.Sprintf("(define-fun-rec %s ((b %s)) %s (ite %s %s %s))", zr, ls, ls, isNil(s, "b"), nilL, cons(zero, fmt.Sprintf("(%s %s)", zr, tl(s, "b")))),
+			fmt.Sprintf(`(define-fun-rec %s ((l JB) (b %s) (i Int) (p JB) (rt String) (sv String)) (JR %s)
+ (ite %s (jr %s (j_skel l) sv)
+ (let ((r (%s l %s (j_app p (jcons 46 (j_itoa i jnil))) rt sv)))
+ (let ((nx (j_ws (jr_rest r))))
+ (ite (and ((_ is jcons) nx) (= (jhd nx) 44))
+  (let ((rs (%s (j_ws (jtl nx)) %s (+ i 1) p rt (jr_sv r)))) (jr %s (jr_rest rs) (jr_sv rs)))
+  (jr %s (ite ((_ is jcons) nx) (jtl nx) jnil) (jr_sv r)))))))`,
+				elemsA, ls, ls, isNil(s, "b"), nilL, ed, hd(s, "b"),
+				elemsA, tl(s, "b"), cons("(jr_v r)", "(jr_v rs)"),
+				cons("(jr_v r)", fmt.Sprintf("(%s %s)", zr, tl(s, "b")))))
+		body = fmt.Sprintf(`(ite (= c 110) %s
+ (ite (= c 91) (let ((a (j_ws (jtl l))))
+  (ite (and ((_ is jcons) a) (= (jhd a) 93)) (jr (%s x) (jtl a) sv) (%s a x 0 p rt sv)))
+ %s))`, keep, zr, elemsA, other)
 	case goreader.JSONStruct:
 		m, err := t.jsonMembers(at, jt, s, base)
 		if err != nil {

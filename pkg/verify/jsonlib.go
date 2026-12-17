@@ -199,6 +199,10 @@ func buildJSONLibrary() []string {
  (j_skn (jtl l) d)))))))`)
 	def(`(define-fun j_skip ((l JB)) JB (ite ((_ is jnil) l) jnil (let ((c (jhd l)))
  (ite (= c 34) (jp_rest (j_uq (jtl l))) (ite (or (= c 123) (= c 91)) (j_skn (jtl l) 1) (jp_rest (j_tok l)))))))`)
+	// The values of an array from l, at one, skipped up to its ], and what
+	// follows that.
+	def(`(define-fun-rec j_skel ((l JB)) JB (ite ((_ is jnil) l) jnil (let ((nx (j_ws (j_skip l))))
+ (ite (and ((_ is jcons) nx) (= (jhd nx) 44)) (j_skel (j_ws (jtl nx))) (ite ((_ is jcons) nx) (jtl nx) jnil)))))`)
 	// foldName.
 	def("(define-fun-rec j_foldr ((r Int)) Int %s)", foldRuneTerm()) // recursive: see jsonSyntaxDefs
 	def(`(define-fun-rec j_fold ((l JB)) JB (ite ((_ is jnil) l) jnil

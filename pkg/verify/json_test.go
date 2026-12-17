@@ -95,6 +95,22 @@ func EncQ(q Q) (string, error) {
 	return string(b), err
 }
 
+// A has arrays: written as JSON arrays, never null, and read element by
+// element into what each holds.
+type A struct {
+	X [3]int   ` + "`json:\"x\"`" + `
+	E [0]int   ` + "`json:\"e,omitempty\"`" + `
+	Z [2]bool  ` + "`json:\"z,omitempty\"`" + `
+	I [2]Item  ` + "`json:\"i\"`" + `
+	B [2]uint8 ` + "`json:\"b\"`" + `
+	S [1]string
+}
+
+func EncA(a A) (string, error) {
+	b, err := json.Marshal(a)
+	return string(b), err
+}
+
 func EncW(w W) (string, error) {
 	b, err := json.Marshal(w)
 	return string(b), err
@@ -104,7 +120,7 @@ func EncW(w W) (string, error) {
 // Marshal, MarshalIndent and Valid agree with Go 1.27's encoding/json on
 // values and texts of every kind.
 func TestTheJSONModelsAgreeWithGo(t *testing.T) {
-	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonLib}, "lib.Val", "lib.Enc", "lib.Ind", "lib.EncW", "lib.EncQ")
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonLib}, "lib.Val", "lib.Enc", "lib.Ind", "lib.EncW", "lib.EncQ", "lib.EncA")
 	for _, f := range funcs {
 		if f.Pkg == "encoding/json" {
 			continue
@@ -170,6 +186,17 @@ var jsonQuotedInputs = []string{
 	`{"s":"\"\\u12\""}`, `{"s":"\"\\u12g4\""}`, `{"s":"\"\\q\""}`, `{"s":"\"\u0001\""}`, `{"s":"\"é\"x"}`, `{"s":"\"x\"é"}`, `{"s":"é"}`, `{"s":"\u2028"}`,
 	`{"s":"\"x\"\"y\""}`, `{"s":"\\u0022x\\u0022"}`, "{\"s\":\"\\\"\xff\\\"\"}", "{\"s\":\"\\\"\xe2\x82\\\"\"}", `{"s":"\"\ud800\""}`,
 	`{"s":5}`, `{"s":true}`, `{"s":["x"]}`, `{"s":{}}`, `{"s":"x","o":"y"}`, `{"o":"\"a<\\u003e\"","s":"\"b\""}`,
+}
+
+// jsonArrayInputs are texts DecA reads: arrays shorter and longer than the
+// field, null, elements of the wrong kind past the end and within, and an
+// array read twice, which Go merges into the one it holds.
+var jsonArrayInputs = []string{
+	`{"x":[1,2]}`, `{"x":[1,2,3,4]}`, `{"x":null}`, `{"x":[1,"a",3]}`, `{"x":[1,2,3,"q"]}`, `{"x":{}}`, `{"x":"s"}`, `{"x":[]}`,
+	`{"i":[{"name":"a"}]}`, `{"i":[{"name":"a"},{"qty":2},{"name":"c"}]}`, `{"i":[{"name":"p"}],"i":[{"qty":6}]}`,
+	`{"i":[{"name":"p"},{"name":"q"}],"i":[{"qty":6}]}`, `{"x":[1,2,3],"x":[9]}`, `{"x":[1,2,3],"x":null}`, `{"i":[{"qty":5},{"qty":7}],"i":[null]}`,
+	`{"x":[1,2,3],"x":[null,8]}`, `{"x":[1,2,3,[1,{"a":[]}]]}`, `{"x":[1,2,3,4x]}`, `{"e":[1]}`, `{"e":[]}`, `{"i":[1]}`,
+	`{"x":[999999999999999999999]}`, `{"b":[255,256]}`, `{"b":[1,-1]}`, `{"S":["é"],"z":[true]}`, `{"z":[false,true,"x"],"x":[ 4 , 5 ]}`,
 }
 
 // jsonDecLib is a module that decodes jsonInputs, cut short and with a text
@@ -269,6 +296,27 @@ func DecQ(i uint8) (Q, error) {
 	return p, err
 }
 
+func RTA(a A) (A, error) {
+	b, _ := json.Marshal(a)
+	var p A
+	err := json.Unmarshal(b, &p)
+	return p, err
+}
+
+func DecA(i uint8) (A, error) {
+	in := []string{` + "`" + `AINPUTS` + "`" + `}
+	var p A
+	err := json.Unmarshal([]byte(in[int(i)%len(in)]), &p)
+	return p, err
+}
+
+func DecArr(i uint8) ([2]int, error) {
+	in := []string{"[1,\"x\",3]", "null", "[5]", "[1,2,3]", "{}", "[]", "[ 7 , 8 ]", "[1,[2],{\"a\":3}]"}
+	var a [2]int
+	err := json.Unmarshal([]byte(in[int(i)%len(in)]), &a)
+	return a, err
+}
+
 func EncTags(xs []string) (string, error) {
 	b, err := json.Marshal(xs)
 	return string(b), err
@@ -278,13 +326,18 @@ func EncTags(xs []string) (string, error) {
 	for i, q := range jsonQuotedInputs {
 		qs[i] = strconv.Quote(q)
 	}
-	return strings.Replace(b.String(), "`QINPUTS`", strings.Join(qs, ", "), 1)
+	as := make([]string, len(jsonArrayInputs))
+	for i, a := range jsonArrayInputs {
+		as[i] = strconv.Quote(a)
+	}
+	out := strings.Replace(b.String(), "`QINPUTS`", strings.Join(qs, ", "), 1)
+	return strings.Replace(out, "`AINPUTS`", strings.Join(as, ", "), 1)
 }
 
 // Unmarshal agrees with Go 1.27's encoding/json: values written, partly on
 // an error, and messages.
 func TestTheJSONDecoderAgreesWithGo(t *testing.T) {
-	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonDecLib()}, "lib.Dec", "lib.DecP", "lib.DecItems", "lib.DecBack", "lib.DecInt", "lib.EncTags", "lib.RT", "lib.DecCut", "lib.DecIns", "lib.DecQ", "lib.RTQ")
+	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonDecLib()}, "lib.Dec", "lib.DecP", "lib.DecItems", "lib.DecBack", "lib.DecInt", "lib.EncTags", "lib.RT", "lib.DecCut", "lib.DecIns", "lib.DecQ", "lib.RTQ", "lib.DecA", "lib.RTA", "lib.DecArr")
 	for _, f := range funcs {
 		if f.Pkg == "encoding/json" || f.Name == "pick" {
 			continue
@@ -295,6 +348,8 @@ func TestTheJSONDecoderAgreesWithGo(t *testing.T) {
 			count = casesPickingAll(t, 121, len(jsonInputs))
 		case "DecQ":
 			count = casesPickingAll(t, 121, len(jsonQuotedInputs))
+		case "DecA":
+			count = casesPickingAll(t, 121, len(jsonArrayInputs))
 		}
 		m, err := verify.DiffGo(f, run, z3, 121, count)
 		if err != nil {

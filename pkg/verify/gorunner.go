@@ -692,6 +692,28 @@ func parse(v reflect.Value, s string) (string, error) {
 			s = rest
 		}
 		return s[1:], nil
+	case reflect.Array:
+		if !strings.HasPrefix(s, "[") {
+			return "", errors.New("not an array: " + s)
+		}
+		s = s[1:]
+		for i := range v.Len() {
+			if i > 0 {
+				if !strings.HasPrefix(s, ",") {
+					return "", errors.New("an array ends early: " + s)
+				}
+				s = s[1:]
+			}
+			rest, err := parse(v.Index(i), s)
+			if err != nil {
+				return "", err
+			}
+			s = rest
+		}
+		if !strings.HasPrefix(s, "]") {
+			return "", errors.New("an array is too long: " + s)
+		}
+		return s[1:], nil
 	case reflect.Struct:
 		if !strings.HasPrefix(s, "{") {
 			return "", errors.New("not a struct: " + s)
@@ -769,8 +791,8 @@ func write(v reflect.Value) (string, error) {
 			parts[i] = p
 		}
 		return "{" + strings.Join(parts, ",") + "}", nil
-	case reflect.Slice:
-		if v.Type().Elem().Kind() == reflect.Uint8 {
+	case reflect.Slice, reflect.Array:
+		if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 {
 			return quote(string(v.Bytes())), nil
 		}
 		parts := make([]string, v.Len())

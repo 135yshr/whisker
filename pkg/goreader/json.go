@@ -58,6 +58,8 @@ const (
 	JSONString
 	JSONStruct
 	JSONSlice
+	// JSONArray is an array: T.Len elements of Elem.
+	JSONArray
 )
 
 // JSONType is how encoding/json encodes a value of a type, and decodes into
@@ -77,7 +79,7 @@ type JSONType struct {
 	// Fields are the fields of a struct that encoding/json encodes, in the
 	// order it encodes them.
 	Fields []JSONField
-	// Elem is the type of the elements of a slice.
+	// Elem is the type of the elements of a slice or an array.
 	Elem *JSONType
 	// MarshalJSON is the method MarshalJSON of a type of the module that
 	// declares one with a value receiver, read; MarshalText the method
@@ -460,15 +462,20 @@ func (pl *jsonPlanner) plan(ty types.Type) *JSONType {
 		if b, ok := u.Elem().Underlying().(*types.Basic); ok && b.Kind() == types.Uint8 {
 			pl.reject("encoding/json of a []byte, which it writes in base64, is not read")
 		}
-		if _, ok := u.Elem().Underlying().(*types.Slice); ok {
-			pl.reject("encoding/json of a slice of slices is not read")
+		if isSeq(u.Elem()) {
+			pl.reject("encoding/json of a slice of slices or of arrays is not read")
 		}
 		out.Kind = JSONSlice
 		out.Elem = pl.plan(u.Elem())
 	case *types.Map:
 		pl.reject("encoding/json of a map is not read")
 	case *types.Array:
-		pl.reject("encoding/json of an array is not read")
+		// An array of bytes is written as numbers, as any other is.
+		if isSeq(u.Elem()) {
+			pl.reject("encoding/json of an array of slices or of arrays is not read")
+		}
+		out.Kind = JSONArray
+		out.Elem = pl.plan(u.Elem())
 	case *types.Pointer:
 		pl.reject("encoding/json of a pointer is not read: it may be nil")
 	case *types.Interface:
@@ -698,6 +705,15 @@ func FoldRune(r rune) rune {
 		}
 		r = r2
 	}
+}
+
+// isSeq reports whether t is a slice or an array.
+func isSeq(t types.Type) bool {
+	switch t.Underlying().(type) {
+	case *types.Slice, *types.Array:
+		return true
+	}
+	return false
 }
 
 // reflectString is how reflect writes the type t.

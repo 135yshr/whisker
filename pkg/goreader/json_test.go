@@ -19,6 +19,8 @@ func TestWhatJSONDoesBeyondItsModelIsRefused(t *testing.T) {
 		{"json.Number", "type S struct {\n\tN json.Number `json:\"n\"`\n}\n\nfunc F(n int) bool {\n\t_, err := json.Marshal(S{})\n\treturn err == nil\n}", "encoding/json of json.Number is not read"},
 		{"RawMessage", "type S struct {\n\tR json.RawMessage `json:\"r\"`\n}\n\nfunc F(n int) bool {\n\t_, err := json.Marshal(S{})\n\treturn err == nil\n}", "not read"},
 		{"a float", "type S struct {\n\tX float64 `json:\"x\"`\n}\n\nfunc F(n int) bool {\n\t_, err := json.Marshal(S{})\n\treturn err == nil\n}", "encoding/json of floating point is not read"},
+		{"an array of slices", "type S struct {\n\tA [2][]int `json:\"a\"`\n}\n\nfunc F(n int) bool {\n\t_, err := json.Marshal(S{})\n\treturn err == nil\n}", "encoding/json of an array of slices or of arrays is not read"},
+		{"a slice of arrays", "type S struct {\n\tA [][2]int `json:\"a\"`\n}\n\nfunc F(n int) bool {\n\t_, err := json.Marshal(S{})\n\treturn err == nil\n}", "encoding/json of a slice of slices or of arrays is not read"},
 		{"a map", "type S struct {\n\tM map[string]int `json:\"m\"`\n}\n\nfunc F(n int) bool {\n\t_, err := json.Marshal(S{})\n\treturn err == nil\n}", "encoding/json of a map is not read"},
 		{"a method of an int", "type Code int\n\nfunc (c Code) MarshalText() ([]byte, error) { return []byte(\"ok\"), nil }\n\nfunc F(n int) bool {\n\t_, err := json.Marshal(Code(n))\n\treturn err == nil\n}", "lib.Code.MarshalText is a method of a type that is not a struct, which is not read"},
 		{"packed arguments", "type S struct{ A int }\n\nfunc args() ([]byte, *S) { return nil, &S{} }\n\nfunc F(n int) bool {\n\terr := json.Unmarshal(args())\n\treturn err == nil\n}", "json.Unmarshal is read only with its two arguments written out"},

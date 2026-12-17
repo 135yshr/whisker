@@ -48,6 +48,10 @@ const (
 	// read writes to one, so a nil slice is the empty one, and two slices that
 	// share an array cannot be told apart from two that do not.
 	SliceKind
+	// ArrayKind is an array, of Len elements of the type Elem. It is a value,
+	// as in Go: assigning one copies it, so writing to an element of one
+	// changes no other. Slicing one, which would share it, is not read.
+	ArrayKind
 )
 
 // Type is a type that is read. Named types are what they are made of: the
@@ -68,8 +72,10 @@ type Type struct {
 	// Key names a Struct apart from every other: its type with full import
 	// paths, the same for a pointer to it.
 	Key string
-	// Elem is the type of the elements of a SliceKind.
+	// Elem is the type of the elements of a SliceKind or an ArrayKind.
 	Elem *Type
+	// Len is the number of elements of an ArrayKind.
+	Len int
 	// Bytes is set, of a String, for a slice of bytes ([]byte, or a type
 	// whose underlying type it is): it is read as the string of the bytes it
 	// holds. It is only read: nothing that is read writes to one, appends to
@@ -339,16 +345,16 @@ type Call struct {
 	At      Pos
 }
 
-// Len is len(X) of a string, its length in bytes, or of a slice, its number of
-// elements: an int.
+// Len is len(X) of a string, its length in bytes, or of a slice or an array,
+// its number of elements: an int.
 type Len struct {
 	X  Expr
 	T  Type
 	At Pos
 }
 
-// Index is X[I] of a string, the byte at I, or of a slice, the element at I.
-// I has to be in range.
+// Index is X[I] of a string, the byte at I, or of a slice or an array, the
+// element at I. I has to be in range.
 type Index struct {
 	X, I Expr
 	T    Type
@@ -368,7 +374,8 @@ type Slice struct {
 // the slice written out, []T{...}, and Fields are its elements, in order: none
 // for the zero value, which is the empty slice. Zero is set, of a SliceKind,
 // for the zero value, nil, which encoding/json tells from a slice written out
-// with no elements.
+// with no elements. Of an ArrayKind, Fields are its Len elements, the zero
+// value where none is written.
 type Composite struct {
 	Fields []Expr
 	T      Type
@@ -403,7 +410,7 @@ func (e *Make) Pos() Pos   { return e.At }
 
 // Update is the slice X with the element at I replaced by V: what xs[i] = v
 // leaves in xs, of a slice made in the function that shares its elements with
-// nothing (see checkWrites). I has to be in range; X, I and V are evaluated
+// nothing (see checkWrites), or of an array. I has to be in range; X, I and V are evaluated
 // before it is checked, as Go does.
 type Update struct {
 	X, I, V Expr

@@ -225,6 +225,8 @@ func (t *fn) binary(e *ast.BinaryExpr, op string) Expr {
 		t.reject(e.OpPos, "comparing a slice with nil is not read")
 	case Struct:
 		t.reject(e.OpPos, "comparing structs, or pointers to them, is not read")
+	case ArrayKind:
+		t.reject(e.OpPos, "comparing arrays is not read")
 	}
 	return &Binary{Op: op, X: x, Y: y, T: t.typeOf(e), At: t.pos(e.OpPos)}
 }
@@ -238,7 +240,7 @@ func isSentinel(x Expr) bool {
 // composite reads a struct written out, as ty: each field has what is written
 // for it or its zero value.
 func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
-	if ty.Kind == SliceKind {
+	if ty.Kind == SliceKind || ty.Kind == ArrayKind {
 		return t.sliceLit(e, ty)
 	}
 	if ty.Kind != Struct {
@@ -280,14 +282,15 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 	return &Composite{Fields: fields, T: ty, At: at}
 }
 
-// sliceLit reads a slice written out, []T{a, b, c}: its elements in order. An
-// element written with its index is refused.
+// sliceLit reads a slice written out, []T{a, b, c}, or an array, [n]T{a, b}:
+// its elements in order, and of an array the zero value for each that is not
+// written. An element written with its index is refused.
 func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
 	at := t.pos(e.Pos())
 	elems := make([]Expr, len(e.Elts))
 	for i, el := range e.Elts {
 		if _, isKV := el.(*ast.KeyValueExpr); isKV {
-			t.reject(el.Pos(), "an element of a slice written with its index is not read")
+			t.reject(el.Pos(), "an element of a slice or an array written with its index is not read")
 		}
 		if _, nested := el.(*ast.CompositeLit); nested {
 			// []S{{...}} leaves the element's type out, which typeOf finds.
@@ -295,6 +298,9 @@ func (t *fn) sliceLit(e *ast.CompositeLit, ty Type) Expr {
 			continue
 		}
 		elems[i] = t.valueFor(el, *ty.Elem)
+	}
+	for len(elems) < ty.Len {
+		elems = append(elems, zeroOf(*ty.Elem, at))
 	}
 	return &Composite{Fields: elems, T: ty, At: at}
 }
@@ -309,13 +315,23 @@ func (t *fn) isSlice(e ast.Expr) bool {
 	return ok
 }
 
+// isArray reports whether go/types says e is an array.
+func (t *fn) isArray(e ast.Expr) bool {
+	tv, ok := t.p.info.Types[e]
+	if !ok || tv.Type == nil {
+		return false
+	}
+	_, ok = tv.Type.Underlying().(*types.Array)
+	return ok
+}
+
 // index reads s[i] of a string, the byte at i, or xs[i] of a slice, the
 // element at i.
 func (t *fn) index(e *ast.IndexExpr) Expr {
 	if tv, ok := t.p.info.Types[e.X]; !ok || tv.Type == nil {
 		t.reject(e.Pos(), "indexing is not read")
-	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); (!isBasic || b.Info()&types.IsString == 0) && !t.isSlice(e.X) {
-		t.reject(e.Pos(), "indexing anything but a string or a slice is not read")
+	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); (!isBasic || b.Info()&types.IsString == 0) && !t.isSlice(e.X) && !t.isArray(e.X) {
+		t.reject(e.Pos(), "indexing anything but a string, a slice or an array is not read")
 	}
 	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
 		t.reject(e.Pos(), stringsInLoop)
@@ -332,6 +348,8 @@ func (t *fn) slice(e *ast.SliceExpr) Expr {
 		t.reject(e.Pos(), "slices are not read")
 	} else if t.isSlice(e.X) {
 		// A slice, which is read.
+	} else if t.isArray(e.X) {
+		t.reject(e.Pos(), "slicing an array is not read: the slice would share it")
 	} else if b, isBasic := tv.Type.Underlying().(*types.Basic); !isBasic || b.Info()&types.IsString == 0 {
 		t.reject(e.Pos(), "slicing anything but a string is not read")
 	}
@@ -403,10 +421,10 @@ func (t *fn) callExpr(e *ast.CallExpr) Expr {
 			t.reject(e.Pos(), "recover is not read")
 		}
 		if obj.Name() == "len" && len(e.Args) == 1 {
-			if b, ok := t.p.info.TypeOf(e.Args[0]).Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 || t.isSlice(e.Args[0]) {
+			if b, ok := t.p.info.TypeOf(e.Args[0]).Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 || t.isSlice(e.Args[0]) || t.isArray(e.Args[0]) {
 				return &Len{X: t.expr(e.Args[0]), T: t.typeOf(e), At: at}
 			}
-			t.reject(e.Pos(), "len of anything but a string or a slice is not read")
+			t.reject(e.Pos(), "len of anything but a string, a slice or an array is not read")
 		}
 		if obj.Name() == "make" {
 			ty := t.typeOf(e)

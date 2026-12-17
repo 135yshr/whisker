@@ -75,7 +75,7 @@ func (t *translator) goSort(ty goreader.Type) sort {
 		t.usesStrings = true
 		t.need(errorSort)
 		return errorSort
-	case goreader.Struct, goreader.SliceKind:
+	case goreader.Struct, goreader.SliceKind, goreader.ArrayKind:
 		if t.sorts == nil {
 			t.sorts = newSortReader(nil)
 		}
@@ -96,7 +96,7 @@ func (r *sortReader) goField(ty goreader.Type) sort {
 		return stringSort
 	case goreader.Struct:
 		return r.goData(ty)
-	case goreader.SliceKind:
+	case goreader.SliceKind, goreader.ArrayKind:
 		el := r.goField(*ty.Elem)
 		return sort{elem: &el}
 	}
@@ -163,9 +163,10 @@ func (r *sortReader) goType(g types.GoType) (s sort, why string) {
 	return r.goData(ty), ""
 }
 
-// goZero is the zero value of a Go type. It stands only for the results of a
-// function every path of which panics, which no run reaches: a pointer that
-// may be nil is not read (see goreader), so a pointer here is never read.
+// goZero is the zero value of a Go type: of an array, its elements' zero
+// values. It also stands for the results of a function every path of which
+// panics, which no run reaches: a pointer that may be nil is not read (see
+// goreader), so a pointer here is never read.
 func (t *translator) goZero(ty goreader.Type) val {
 	s := t.goSort(ty)
 	switch ty.Kind {
@@ -181,6 +182,13 @@ func (t *translator) goZero(ty goreader.Type) val {
 		return val{term: t.goBuild(s, fields), sort: s}
 	case goreader.SliceKind:
 		return val{term: nilOf(s), sort: s, isNil: "true"}
+	case goreader.ArrayKind:
+		el := t.goZero(*ty.Elem)
+		term := nilOf(s)
+		for range ty.Len {
+			term = fmt.Sprintf("(cons_%s %s %s)", s.smt(), el.term, term)
+		}
+		return val{term: term, sort: s, isNil: "false"}
 	case goreader.Error:
 		return val{term: nilError, sort: s}
 	}

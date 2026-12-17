@@ -37,7 +37,7 @@ func whiskerOf(ty goreader.Type) types.Type {
 		return types.StringType{}
 	case ty.Kind == goreader.UInt, ty.Go == "uint":
 		return types.UIntType{}
-	case ty.Kind == goreader.SliceKind:
+	case ty.Kind == goreader.SliceKind, ty.Kind == goreader.ArrayKind:
 		return types.ListType{Elem: whiskerOf(*ty.Elem)}
 	}
 	return types.IntType{}

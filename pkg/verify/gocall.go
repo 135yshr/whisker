@@ -124,7 +124,7 @@ func (t *translator) goInvoke(e *ast.CallExpr, recv *val, member types.GoMember,
 		if why != "" {
 			return val{}, unsup("the result of %s: %s", written, why)
 		}
-		out[i], err = fromGo(got[i], ws, written)
+		out[i], err = fromGo(got[i], ws, written, &f.Results[i].Type)
 		if err != nil {
 			return val{}, err
 		}
@@ -227,6 +227,14 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 			// The bridge makes a slice of a list, never nil.
 			v.isNil = "false"
 		}
+		if holdsArray(p.Type) {
+			// The bridge makes an array only of a list of its length.
+			if p.Type.Kind != goreader.ArrayKind || holdsArray(*p.Type.Elem) {
+				return val{}, unsup("parameter %s of %s is a %s, which holds an array not at its top: the length of each list Whisker hands over is not followed", p.Name, f.Qualified, p.Type)
+			}
+			t.goObligation("argument", fmt.Sprintf("the argument %s has %d elements, the length of %s, the type of parameter %s of %s (%s)", ast.ExprString(arg), p.Type.Len, p.Type, p.Name, f.Qualified, f.At),
+				fmt.Sprintf("(not (= (%s %s) %s))", t.lenFun(v.sort), v.term, bvLit(int64(p.Type.Len), sort{bits: 64, signed: true})))
+		}
 		return v, nil
 	}
 	if !v.sort.isInt() {
@@ -251,11 +259,12 @@ func (t *translator) toGo(v val, p goreader.Param, f *goreader.Func, arg ast.Exp
 	return val{term: g, sort: gs}, nil
 }
 
-// fromGo reads a Go result r back as the Whisker value of sort ws the bridge
-// makes of it: a Go integer becomes the same number as an Int or a UInt, which
-// it always fits; a bool, a string and a struct are what they are.
-func fromGo(r val, ws sort, written string) (val, error) {
-	if hasList(r.sort) && !nilTracked(r.sort) {
+// fromGo reads a Go result r, of the Go type gt where it is known, back as
+// the Whisker value of sort ws the bridge makes of it: a Go integer becomes
+// the same number as an Int or a UInt, which it always fits; a bool, a
+// string, a struct and an array are what they are.
+func fromGo(r val, ws sort, written string, gt *goreader.Type) (val, error) {
+	if hasList(r.sort) && !crossesWhole(r.sort, gt) {
 		// A nil slice crosses to Whisker as (), not as an empty list. A Go
 		// struct that holds one crosses whole; reading the slice from it is
 		// an obligation that it is not nil (see translator.member).
@@ -267,7 +276,9 @@ func fromGo(r val, ws sort, written string) (val, error) {
 		}
 		return val{term: r.term, sort: ws}, nil
 	}
-	if r.sort.isBool || ws.isBool || r.sort.isStr || ws.isStr || r.sort.data != nil || ws.data != nil {
+	if r.sort.isBool || ws.isBool || r.sort.isStr || ws.isStr || r.sort.data != nil || ws.data != nil || r.sort.isList() || ws.isList() {
+		// A list of elements the bridge would have to widen is not
+		// modeled, and is refused.
 		if !r.sort.equal(ws) {
 			return val{}, unsup("the result of %s is not of the type it is read as", written)
 		}
@@ -277,6 +288,33 @@ func fromGo(r val, ws sort, written string) (val, error) {
 		return val{}, unsup("the result of %s is not of the type it is read as", written)
 	}
 	return val{term: extend(r.term, r.sort, ws.bits), sort: ws}, nil
+}
+
+// crossesWhole reports whether a Go value of the sort s, of the Go type gt
+// where it is known, holds no slice that may be nil without the model knowing
+// it: an array is never nil, and a struct keeps whether each slice is.
+func crossesWhole(s sort, gt *goreader.Type) bool {
+	if gt != nil && gt.Kind == goreader.ArrayKind {
+		return !hasList(*s.elem) || crossesWhole(*s.elem, gt.Elem)
+	}
+	return nilTracked(s)
+}
+
+// holdsArray reports whether a value of ty is an array or holds one.
+func holdsArray(ty goreader.Type) bool {
+	switch ty.Kind {
+	case goreader.ArrayKind:
+		return true
+	case goreader.SliceKind:
+		return holdsArray(*ty.Elem)
+	case goreader.Struct:
+		for _, f := range ty.Fields {
+			if holdsArray(f.Type) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // isGoStruct reports whether the sort is of a struct of Go's, which keeps
@@ -860,7 +898,7 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		return val{term: term, sort: x.sort, isNil: x.isNil}, nil
 	case *goreader.Composite:
 		s := t.goSort(e.T)
-		if e.T.Kind == goreader.SliceKind {
+		if e.T.Kind == goreader.SliceKind || e.T.Kind == goreader.ArrayKind {
 			// The elements are evaluated in the order they are written, as
 			// Go calls functions, and then put into the list from its end.
 			// Go evaluates the calls before the operands that are not

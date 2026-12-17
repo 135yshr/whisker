@@ -243,7 +243,7 @@ func (t *translator) lemmaResult(lemma *ast.FuncStmt, f *goreader.Func, args []v
 	if why != "" {
 		return nil, val{}, unsup("the result of the lemma %s: %s", lemma.Name, why)
 	}
-	w, err := fromGo(r, ws, f.Qualified)
+	w, err := fromGo(r, ws, f.Qualified, &f.Results[0].Type)
 	if err != nil {
 		return nil, val{}, err
 	}

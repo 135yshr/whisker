@@ -38,7 +38,7 @@ func goToken(v rt.Value, ty goreader.Type) string {
 			}
 			return "{" + strings.Join(parts, ",") + "}"
 		}
-	case goreader.SliceKind:
+	case goreader.SliceKind, goreader.ArrayKind:
 		if l, ok := v.(*rt.List); ok {
 			parts := make([]string, len(l.Items))
 			for i, it := range l.Items {
@@ -61,8 +61,40 @@ func genFor(ty goreader.Type) rttesting.Gen {
 		return goStructGen(ty)
 	case goreader.SliceKind:
 		return goSliceGen(ty)
+	case goreader.ArrayKind:
+		return goArrayGen(ty)
 	}
 	return rttesting.WidthGen(ty.Bits, ty.Signed)
+}
+
+// goArrayGen generates arrays of ty: each of its elements drawn.
+func goArrayGen(ty goreader.Type) rttesting.Gen {
+	el := genFor(*ty.Elem)
+	return rttesting.Gen{
+		Name: ty.Go,
+		Generate: func(r *rand.Rand, i int) rt.Value {
+			items := make([]rt.Value, ty.Len)
+			for j := range items {
+				items[j] = el.Generate(r, i+j)
+			}
+			return rt.NewList(items...)
+		},
+		Shrink: func(v rt.Value) []rt.Value {
+			l, ok := v.(*rt.List)
+			if !ok {
+				return nil
+			}
+			var out []rt.Value
+			for j := range l.Items {
+				for _, sh := range el.Shrink(l.Items[j]) {
+					items := append([]rt.Value(nil), l.Items...)
+					items[j] = sh
+					out = append(out, rt.NewList(items...))
+				}
+			}
+			return out
+		},
+	}
 }
 
 // goSliceLen is the longest slice goSliceGen draws.
@@ -221,7 +253,7 @@ func smtGoValue(v rt.Value, ty goreader.Type, s sort) string {
 			}
 			return s.data.variants[0].build(parts)
 		}
-	case goreader.SliceKind:
+	case goreader.SliceKind, goreader.ArrayKind:
 		if l, ok := v.(*rt.List); ok && s.isList() {
 			term := nilOf(s)
 			for i := len(l.Items) - 1; i >= 0; i-- {
@@ -305,7 +337,7 @@ func modelToken(v sexp, ty goreader.Type, s sort, named []*goreader.Sentinel) st
 			parts[i] = modelToken(args[i], ty.Fields[i].Type, fields[i].sort, named)
 		}
 		return "{" + strings.Join(parts, ",") + "}"
-	case goreader.SliceKind:
+	case goreader.SliceKind, goreader.ArrayKind:
 		if !s.isList() {
 			break
 		}

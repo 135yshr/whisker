@@ -81,6 +81,13 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 		rs := t.convert(s.Pos(), types.NewSlice(types.Universe.Lookup("rune").Type()))
 		return t.rangeSlice(s, &Runes{X: x, T: rs, At: t.pos(s.Pos())})
 	}
+	if _, ok := xt.Underlying().(*types.Array); ok {
+		if elemHoldsString(xt) {
+			t.reject(s.Pos(), stringsInLoop)
+		}
+		// Go ranges over a copy of the array, as over the value read here.
+		return t.rangeSlice(s, t.expr(s.X))
+	}
 	if _, ok := xt.Underlying().(*types.Slice); ok {
 		if elemHoldsString(xt) {
 			t.reject(s.Pos(), stringsInLoop)

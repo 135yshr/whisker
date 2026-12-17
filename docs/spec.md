@@ -2738,6 +2738,14 @@ What is read:
   that does not write it, assigned a slice written out, `make`, `nil` or its
   own `append`, and returned. A slice is not compared with `nil` (`[]T{}` and
   `nil` are both the empty slice here, but only `nil` is `== nil` in Go); A slice from outside, a parameter, is only read;
+- arrays of at most 64 elements, of what a slice may hold: `len(a)`, `a[i]`,
+  an array written out, `[3]T{a, b}` (the elements left out are zero values),
+  `[...]T{a, b}`, the zero value, `for i, x := range a`, and `a[i] = v`. An
+  array is a value, as in Go: `b := a` copies it, so writing to `b` leaves `a`
+  as it was, and a parameter may be written to. An array crosses to Whisker as
+  a list of its length; a list handed to an array parameter has to be of that
+  length, which is an obligation, as the bridge refuses any other, and a
+  struct or a list that holds an array is not handed to Go;
 - for an `error`, `nil` and a sentinel error of the module (below);
 - `panic` with a constant of a basic type, or of an alias of one (an untyped
   constant, a string, an integer or a bool; a named type is not read, since
@@ -2751,7 +2759,7 @@ What is not read, and the reason the error gives: a loop of another form
 that assigns its own `i` or `x`, a bound that reads a variable the body
 assigns (Go reads it again before each iteration), a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
-with a loop of its own), a `range` over anything but an integer, a slice or a string, a range over a
+with a loop of its own), a `range` over anything but an integer, a slice, an array or a string, a range over a
 string that names its index (`for i, r := range s`: the index is the offset of
 the rune in bytes, which is not read), a conversion
 to or from a string but for `[]rune(s)` and `string(rs)`, writing to
@@ -2762,7 +2770,9 @@ than `xs = append(xs, a, ...)` (`ys = append(xs, a)`, `append(xs, ys...)`), an
 assignment of several values that writes an element (`xs[i], xs[j] = xs[j],
 xs[i]`), a slice with a capacity (`xs[i:j:k]`, `make([]T, n, c)`), an element of a
 slice written with its index, `xs == nil`, a range that assigns variables
-declared outside it (`for _, x = range xs`), arrays, maps, a pointer to anything but a struct, `nil` as anything but an
+declared outside it (`for _, x = range xs`), slicing an array (`a[i:j]`,
+which shares it), comparing arrays, an element of an array written with its
+index, maps, a pointer to anything but a struct, `nil` as anything but an
 `error` or a slice, a pointer that may be nil (the zero value of a pointer, `var p *S`,
 or of a struct that holds one, a pointer field or an embedded `*E` left out of
 `T{...}`, a named result that is a pointer: a pointer is read only when it is
@@ -2941,7 +2951,7 @@ differ; the proofs are of the default. The API of `encoding/json/v2` and
 `encoding/json/jsontext` themselves is not read.
 
 The types read are `bool`, the integer types, `string`, the structs of your
-module, slices of these, and the types of your module whose underlying type is
+module, slices and arrays of these, and the types of your module whose underlying type is
 one of them. Of a struct, the exported fields are read in the order they are
 declared, with their tags: a name, which must need no escaping, `-`, and the
 options `omitempty` and `string`. The option `string` writes a `bool` or an
@@ -2954,8 +2964,9 @@ your module with a `MarshalJSON` or `MarshalText` method of a value receiver is
 written by the method, read as any function is, when it has no loop and does
 not call itself; the bytes it gives are checked and written as Go does. The
 rest is refused with its reason: `any` and the other interfaces, a pointer
-(which may be nil), a map, an array, floating point, a `[]byte` (which is
-written in base64), a slice of slices, a type of another package
+(which may be nil), a map, floating point, a `[]byte` (which is
+written in base64; an array of bytes is written as numbers, and is read), a
+slice or an array of slices or of arrays, a type of another package
 (`time.Time`, `json.Number`, `json.RawMessage`, ...) and so its `MarshalJSON`,
 such a method of a type that is not a struct, of a pointer receiver or of an
 embedded field, `UnmarshalJSON` and `UnmarshalText`, an embedded field, two fields of one name, any other option, and `Encoder`, `Decoder`, `Compact`,
@@ -2966,7 +2977,9 @@ no value (`var x T`) or as `T{}`, which nothing names between its declaration
 and the call: it decodes into the zero value, as Go does, so that a field the
 JSON does not name keeps it. `data` is checked whole first, and a syntax error
 is the error; then each value is decoded, `null` leaving what it is decoded
-into (and making a slice nil), a value of another kind than the field's an
+into (and making a slice nil), an array decoded element by element into the
+elements it holds, the ones past the end of the JSON array set to zero and the
+values past its last element skipped, a value of another kind than the field's an
 error that is kept if it is the first, and members matched to fields by name,
 then by case folding. A string that is not valid UTF-8 is written with each
 invalid byte as U+FFFD, as Go does, so it is not read back as it was.

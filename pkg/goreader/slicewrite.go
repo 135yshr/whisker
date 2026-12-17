@@ -49,7 +49,7 @@ func (t *fn) checkWrites(decl *ast.FuncDecl) {
 		switch n := n.(type) {
 		case *ast.AssignStmt:
 			for _, l := range n.Lhs {
-				if ix, ok := ast.Unparen(l).(*ast.IndexExpr); ok {
+				if ix, ok := ast.Unparen(l).(*ast.IndexExpr); ok && !t.isArray(ix.X) {
 					written(t.elementOf(ix), n)
 				}
 			}
@@ -71,7 +71,7 @@ func (t *fn) checkWrites(decl *ast.FuncDecl) {
 				written(v, n)
 			}
 		case *ast.IncDecStmt:
-			if ix, ok := ast.Unparen(n.X).(*ast.IndexExpr); ok {
+			if ix, ok := ast.Unparen(n.X).(*ast.IndexExpr); ok && !t.isArray(ix.X) {
 				written(t.elementOf(ix), n)
 			}
 		case *ast.CallExpr:
@@ -190,6 +190,8 @@ func goHoldsSlice(ty types.Type, seen map[types.Type]bool) bool {
 		}
 		return false
 	case *types.Pointer:
+		return goHoldsSlice(u.Elem(), seen)
+	case *types.Array:
 		return goHoldsSlice(u.Elem(), seen)
 	case *types.Tuple:
 		for v := range u.Variables() {

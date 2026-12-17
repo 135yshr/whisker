@@ -15,7 +15,8 @@
 //   - types: int, int8 ... int64, uint8 ... uint32, uint, uint64, bool, string,
 //     the named types whose underlying type is one of these, structs of the
 //     module whose fields are of types that are read, pointers to them,
-//     slices of these but pointers, structs that hold one, errors, bytes and
+//     slices and arrays (of at most 64 elements) of these but pointers,
+//     structs that hold one, errors, bytes and
 //     strings (not yet), outside a type with methods, and error as the last
 //     result
 //   - statements: if/else (with an init statement), return, a value switch
@@ -39,7 +40,9 @@
 //     xs[i:j], []T{...}, make([]T, n) (Make) and the zero value or nil,
 //     which is empty, but not xs == nil; xs[i] = v (Update)
 //     and xs = append(xs, ...) (Append) of a slice made in the function that
-//     shares its elements with nothing (see checkWrites); for errors, nil and
+//     shares its elements with nothing (see checkWrites); for arrays, len(a),
+//     a[i], [n]T{...}, the zero value, a range and a[i] = v (Update), an
+//     array being a value that assigning copies; for errors, nil and
 //     sentinels; a rune, an int32, a rune literal, []rune(s) (Runes) and
 //     string(rs) of a []rune (RunesString)
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
@@ -58,7 +61,7 @@
 // that names its index (an offset in bytes), joining strings, conversions to
 // or from a string other than []rune(s) and string(rs), writing to a slice from outside or to one
 // that could share its elements, other forms of append, a slice with a
-// capacity (xs[i:j:k]), arrays, maps, pointers to anything
+// capacity (xs[i:j:k]), slicing or comparing an array, maps, pointers to anything
 // but a struct, a pointer that may be nil (the zero value of a pointer or of a
 // struct that holds one), assignments to fields or through pointers, comparing structs,
 // methods of anything but a struct, method values, errors made in a function

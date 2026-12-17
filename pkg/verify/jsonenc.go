@@ -117,6 +117,8 @@ func jsonEmpty(jt *goreader.JSONType, x string, s sort) string {
 		return fmt.Sprintf(`(= %s "")`, x)
 	case goreader.JSONSlice:
 		return isNil(s, x)
+	case goreader.JSONArray:
+		return fmt.Sprint(jt.T.Len == 0)
 	}
 	return "false"
 }
@@ -186,6 +188,28 @@ func (t *translator) jsonEncoder(at string, jt *goreader.JSONType, quoted bool) 
 			fmt.Sprintf("(define-fun-rec %s ((x %s) (d Int) (k JB)) JB (ite %s k (%s %s d (ite %s k (jcons 44 (%s %s d k))))))",
 				elems, s.smt(), isNil(s, "x"), el.write, hd(s, "x"), isNil(s, tl(s, "x")), elems, tl(s, "x")),
 			fmt.Sprintf("(define-fun %s %s (k JB)) JB (ite %s (ite n (jcons 110 (jcons 117 (jcons 108 (jcons 108 k)))) (jcons 91 (jcons 93 k))) (jcons 91 (%s x (+ d 1) (jcons 93 k)))))",
+				fns.write, params, isNil(s, "x"), elems))
+		if el.noErr {
+			fns.noErr = true
+			t.funs = append(t.funs, fmt.Sprintf("(define-fun %s %s) String \"\")", fns.err, params))
+			break
+		}
+		elemErrs := t.fresh("je_elems_" + base)
+		t.funs = append(t.funs,
+			fmt.Sprintf("(define-fun-rec %s ((x %s) (d Int)) String (ite %s \"\" (let ((e (%s %s d))) (ite (= e \"\") (%s %s d) e))))",
+				elemErrs, s.smt(), isNil(s, "x"), el.err, hd(s, "x"), elemErrs, tl(s, "x")),
+			fmt.Sprintf("(define-fun %s %s) String (%s x (+ d 1)))", fns.err, params, elemErrs))
+	case jt.Kind == goreader.JSONArray:
+		// As a slice's, but never null.
+		el, err := t.jsonEncoder(at, jt.Elem, false)
+		if err != nil {
+			return jsonFns{}, err
+		}
+		elems := t.fresh("jm_elems_" + base)
+		t.funs = append(t.funs,
+			fmt.Sprintf("(define-fun-rec %s ((x %s) (d Int) (k JB)) JB (ite %s k (%s %s d (ite %s k (jcons 44 (%s %s d k))))))",
+				elems, s.smt(), isNil(s, "x"), el.write, hd(s, "x"), isNil(s, tl(s, "x")), elems, tl(s, "x")),
+			fmt.Sprintf("(define-fun %s %s (k JB)) JB (ite %s (jcons 91 (jcons 93 k)) (jcons 91 (%s x (+ d 1) (jcons 93 k)))))",
 				fns.write, params, isNil(s, "x"), elems))
 		if el.noErr {
 			fns.noErr = true
