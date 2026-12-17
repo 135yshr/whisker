@@ -341,6 +341,24 @@ func holdsMap(ty Type) bool {
 	return false
 }
 
+// holdsPointer reports whether a value of ty is a pointer, or a struct, an
+// array, a slice or a map that holds one.
+func holdsPointer(ty Type) bool {
+	switch ty.Kind {
+	case PointerKind:
+		return true
+	case ArrayKind, SliceKind, MapKind:
+		return holdsPointer(*ty.Elem)
+	case Struct:
+		for _, f := range ty.Fields {
+			if holdsPointer(f.Type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // holdsSlice reports whether a value of ty is a slice or a struct or an
 // array that holds one.
 func holdsSlice(ty Type) bool {

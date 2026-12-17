@@ -96,9 +96,9 @@ func BuildGoRunner(b GoBuild, funcs []*goreader.Func) (*GoRunner, error) {
 		if _, ok := byPkg[f.Pkg]; !ok {
 			paths = append(paths, f.Pkg)
 		}
-		if !slices.Contains(byPkg[f.Pkg], f.Name) {
-			byPkg[f.Pkg] = append(byPkg[f.Pkg], f.Name)
-			exprs[f.Pkg+"."+f.Name] = funcExpr(f)
+		if n := runnerName(f); !slices.Contains(byPkg[f.Pkg], n) {
+			byPkg[f.Pkg] = append(byPkg[f.Pkg], n)
+			exprs[f.Pkg+"."+n] = funcExpr(f)
 		}
 	}
 	slices.Sort(paths)
@@ -383,6 +383,16 @@ func buildGoProgram(b GoBuild, gomod []byte, buildPath string, g goDiffGroup, i 
 	return bin, nil
 }
 
+// runnerName is the name the program that compares f with its model knows f
+// by: its name, but for a method read as writing what its receiver points
+// at, which is another function than the method read as any is.
+func runnerName(f *goreader.Func) string {
+	if f.WritesRecv {
+		return f.Name + "#writes"
+	}
+	return f.Name
+}
+
 // funcExpr is how the package of f writes f as a value: a method as a method
 // expression, of the pointer type for a pointer receiver; a method read as
 // writing what its receiver points at, as a function of that and of what the
@@ -498,7 +508,7 @@ func freeName(dir string) string {
 // every outcome a line of what it writes.
 func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error) {
 	var in strings.Builder
-	key := f.Pkg + "." + f.Name
+	key := f.Pkg + "." + runnerName(f)
 	for _, c := range cases {
 		in.WriteString(key)
 		for i, v := range c {

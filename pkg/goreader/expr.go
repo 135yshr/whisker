@@ -612,6 +612,15 @@ func (t *fn) call(e *ast.CallExpr, fo *types.Func, recv ast.Expr) Expr {
 		_, wantPtr := sig.Recv().Type().(*types.Pointer)
 		switch isPtr := x.Type().Kind == PointerKind; {
 		case wantPtr && !isPtr:
+			// The pointer Go passes is the variable's address, read as a
+			// pointer to a copy of it: the same while the method cannot give
+			// the pointer back, so that what is written to the variable later
+			// is seen through it.
+			for v := range sig.Results().Variables() {
+				if holdsPointer(t.convert(recv.Pos(), v.Type())) {
+					t.reject(e.Pos(), "a call of %s, whose receiver is a pointer, on a variable or a field is not read when it gives a pointer: the pointer could be the variable's address", fo.Pkg().Name()+"."+name)
+				}
+			}
 			x = &Ref{X: x, T: t.convert(recv.Pos(), sig.Recv().Type()), At: at}
 		case !wantPtr && isPtr:
 			x = &Deref{X: x, T: *x.Type().Elem, At: at}

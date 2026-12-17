@@ -2730,7 +2730,9 @@ What is read:
   `p != nil`, and what a pointer points at, `*p` and `p.f`, which Go panics on
   when `p` is nil, so that it is not is asked (the obligation `nil`). A method
   of a pointer receiver is called on a value as Go calls it, on its address,
-  and one of a value receiver on what a pointer points at. Nothing writes
+  when what it gives holds no pointer (one could be that address, which sees
+  what the variable is given later), and one of a value receiver on what a
+  pointer points at. Nothing writes
   through a pointer and nothing takes the address of a variable, so a pointer
   shares nothing: it is nil or the value it points at. A result that crosses
   to Whisker holds at most one pointer to a struct: two may be one
