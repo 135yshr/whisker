@@ -32,7 +32,7 @@ func IsNil(m map[string]bool) bool {
 }
 
 func Lit(a, b string) map[string]int {
-	return map[string]int{a: 1, b: 2, "z": 3}
+	return map[string]int{"z": 3, a: 1, b: 2}
 }
 
 func Count(a, b, c string) map[string]int {

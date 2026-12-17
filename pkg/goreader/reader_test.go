@@ -222,6 +222,7 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"map key with methods", "type K string\n\nfunc (k K) MarshalText() ([]byte, error) { return nil, nil }\n\nfunc F(p map[K]int) int { return 0 }", "7", "a map whose key type has methods is not read"},
 		{"map with methods", "type M map[string]int\n\nfunc (m M) Get() int { return m[\"a\"] }\n\nfunc F(p M) int { return 0 }", "7", "lib.M has methods, and a map of a type with methods is not read"},
 		{"struct with methods holding a map", "type S struct{ M map[string]int }\n\nfunc (s S) Get() int { return s.M[\"a\"] }\n\nfunc F(s S) int { return 0 }", "7", "lib.S has methods and holds a map, which is not read"},
+		{"a constant map key after one that is not", "func F(a string) int {\n\tm := map[string]int{a: 1, \"z\": 3}\n\treturn m[\"z\"]\n}", "4", "a map literal with a constant key after one that is not a constant is not read: Go puts the constant entries in first"},
 		{"range over a map", "func F(m map[string]int) int {\n\tn := 0\n\tfor _, v := range m {\n\t\tn += v\n\t}\n\treturn n\n}", "5", "a range over a map is not read: Go visits its keys in an order of its own"},
 		{"write to a map parameter", "func F(m map[string]int) int {\n\tm[\"a\"] = 1\n\treturn 0\n}", "4", "m is a parameter or a result, so it is only read: a map that is written to"},
 		{"delete from a map parameter", "func F(m map[string]int) int {\n\tdelete(m, \"a\")\n\treturn 0\n}", "4", "m is a parameter or a result, so it is only read: a map that is written to"},

@@ -349,8 +349,20 @@ func (t *fn) mapLit(e *ast.CompositeLit, ty Type) Expr {
 	at := t.pos(e.Pos())
 	keyType := Type{Kind: String, Go: "string"}
 	out := &Composite{T: ty, At: at, Keys: []Expr{}, Fields: []Expr{}}
+	dynamic := false
 	for _, el := range e.Elts {
 		kv := el.(*ast.KeyValueExpr)
+		// The compiler puts the entries that are constants in the map before
+		// the others, so a key that is not a constant and is the same as a
+		// constant one after it keeps its own value: the order the literal
+		// is read in is then not Go's.
+		if tv, ok := t.p.info.Types[kv.Key]; ok && tv.Value != nil {
+			if dynamic {
+				t.reject(kv.Key.Pos(), "a map literal with a constant key after one that is not a constant is not read: Go puts the constant entries in first")
+			}
+		} else {
+			dynamic = true
+		}
 		out.Keys = append(out.Keys, t.valueFor(kv.Key, keyType))
 		if c, nested := kv.Value.(*ast.CompositeLit); nested && c.Type == nil {
 			// map[string]S{"a": {...}} leaves the value's type out.
