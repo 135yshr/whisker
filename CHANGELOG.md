@@ -1,3 +1,8 @@
+# [v0.105.0](https://github.com/135yshr/whisker/compare/v0.104.0...v0.105.0) (2026-12-18)
+
+## ✨ New Features
+- [`7873ffb`](https://github.com/135yshr/whisker/commit/7873ffb)  feat: compare Go errors by identity, and guard the Go that proofs read (#171) (Issues: [`#171`](https://github.com/135yshr/whisker/issues/171) [`#123`](https://github.com/135yshr/whisker/issues/123) [`#123`](https://github.com/135yshr/whisker/issues/123))
+
 # [v0.104.0](https://github.com/135yshr/whisker/compare/v0.103.0...v0.104.0) (2026-12-17)
 
 ## ✨ New Features
