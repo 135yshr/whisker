@@ -1,3 +1,8 @@
+# [v0.106.1](https://github.com/135yshr/whisker/compare/v0.106.0...v0.106.1) (2026-12-18)
+
+## 🐛 Bug Fixes
+- [`54ef449`](https://github.com/135yshr/whisker/commit/54ef449)  fix: verify evaluates Go&#x27;s calls before the other operands, as gc does (#175) (Issues: [`#175`](https://github.com/135yshr/whisker/issues/175) [`#164`](https://github.com/135yshr/whisker/issues/164))
+
 # [v0.106.0](https://github.com/135yshr/whisker/compare/v0.105.0...v0.106.0) (2026-12-18)
 
 ## ✨ New Features
