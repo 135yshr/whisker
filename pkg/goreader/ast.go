@@ -404,9 +404,14 @@ type Slice struct {
 // map[string]T{k: v, ...}, or made with make, which is empty and not nil:
 // Keys are its keys and Fields their values, in order, each entry
 // replacing one of the same key before it; Zero is set for nil.
+//
+// Of a struct, Order is the indexes of Fields in the order they are written,
+// which Go evaluates them in; the fields not written come last, as their zero
+// values. It is nil where the order is that of the fields.
 type Composite struct {
 	Fields []Expr
 	Keys   []Expr
+	Order  []int
 	T      Type
 	Zero   bool
 	At     Pos

@@ -34,20 +34,25 @@ func (t *translator) goStd(fr *goFrame, e *goreader.Std, env map[string]val) ([]
 		}
 	}
 	args := make([]val, len(e.Args))
-	for i, a := range e.Args {
-		v, err := t.goExpr(fr, a, env)
-		if err != nil {
-			return nil, err
+	err := t.goGroup(fr, env, e.Args, func() error {
+		for i, a := range e.Args {
+			v, err := t.goExpr(fr, a, env)
+			if err != nil {
+				return err
+			}
+			args[i] = v
+			t.paramLength(v)
 		}
-		args[i] = v
-		t.paramLength(v)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	res := make([]sort, len(e.T))
 	for i, ty := range e.T {
 		res[i] = t.goSort(ty)
 	}
 	var terms []string
-	var err error
 	switch e.Pkg {
 	case "unicode":
 		terms, err = t.stdUnicode(e, args)
