@@ -374,6 +374,20 @@ var genericBuiltins = func() map[string]types.FuncType {
 		"reverse":   sig(listA, listA),
 		"sort":      sig(listA, listA),
 	}
+	// par2(f, g) .. par8: each function of no arguments answers its own
+	// type, and the tuple holds them in order.
+	names := []string{"A", "B", "C", "D", "E", "F", "G", "H"}
+	for n := 2; n <= 8; n++ {
+		tp := make([]types.TypeVar, n)
+		ps := make([]types.Type, n)
+		elems := make([]types.Type, n)
+		for i := range n {
+			tp[i] = types.TypeVar{Name: names[i], ID: -(i + 1)}
+			ps[i] = fn(tp[i])
+			elems[i] = tp[i]
+		}
+		m[fmt.Sprintf("par%d", n)] = types.FuncType{TypeParams: tp, Params: ps, Return: types.TupleType{Elems: elems}}
+	}
 	maps.Copy(m, decoderBuiltins)
 	return m
 }()

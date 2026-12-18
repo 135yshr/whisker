@@ -1,0 +1,39 @@
+package compiler_test
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// par3 runs its functions on several goroutines, but the defect it reports is
+// the leftmost function's, at the same position, on every run: the second
+// divides by zero, and the third breaks inv's contract.
+func TestParNReportsTheDefectOfTheLeftmostFunctionOnEveryRun(t *testing.T) {
+	const src = "fn inv(x Int) Int\n  requires x != 0\n{\n  10 / x\n}\nzero := len([])\nprint(par3(fn() { 1 }, fn() { 1 / zero }, fn() { inv(0) }))\n"
+	dir := t.TempDir()
+	path := filepath.Join(dir, "prog.wsk")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "prog")
+	c := whiskerCompiler()
+	if err := c.Build(path, bin); err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+	const want = "prog.wsk:7:33: error: Division by zero"
+	for range 20 {
+		var stderr bytes.Buffer
+		cmd := exec.Command(bin)
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err == nil {
+			t.Fatal("expected the program to fail")
+		}
+		if got := strings.TrimSpace(stderr.String()); !strings.HasSuffix(got, want) {
+			t.Fatalf("got %q, want it to end with %q", got, want)
+		}
+	}
+}

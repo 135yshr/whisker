@@ -19,3 +19,8 @@ print(counts == map(limits, primesBelow)) // true
 //     n })
 //   parMap takes only a pure function, and this one can call print,
 //   which has side effects; use map for a function that has side effects
+
+// par2 .. par8 call functions of no arguments at once, and answer their
+// results as a tuple, each with its own type.
+(small, label) := par2(fn() { primesBelow(50) }, fn() { "primes below 50" })
+print(label, small) // primes below 50 15

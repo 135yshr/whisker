@@ -199,6 +199,10 @@ type Checker struct {
 	// first thing in its body that gave it them, for the message about where
 	// it flows.
 	lambdaEffects map[*ast.LambdaExpr]string
+	// lambdaUnshown holds, for each lambda that calls something not shown to
+	// have no side effects, that call, for parMap and par2 .. par8, which
+	// take only functions shown to be pure.
+	lambdaUnshown map[*ast.LambdaExpr]string
 	// exprTypes are the types of the expressions with their type variables,
 	// as the checker reasons with them; info.ExprTypes has them erased.
 	exprTypes map[ast.Expr]types.Type
@@ -300,6 +304,7 @@ func newChecker() *Checker {
 		topLevelNames: make(map[string]bool),
 		pipedInto:     make(map[*ast.CallExpr]ast.Expr),
 		lambdaEffects: make(map[*ast.LambdaExpr]string),
+		lambdaUnshown: make(map[*ast.LambdaExpr]string),
 		exprTypes:     make(map[ast.Expr]types.Type),
 		wrapped:       make(map[ast.Node]bool),
 		declVars:      make(map[any][]types.TypeVar),
@@ -2361,6 +2366,9 @@ func (c *Checker) inferLambda(e *ast.LambdaExpr) types.Type {
 		ft.Effect = true
 		c.lambdaEffects[e] = lam.effectReason
 	}
+	if lam.unshown != "" {
+		c.lambdaUnshown[e] = lam.unshown
+	}
 	return ft
 }
 
@@ -2546,6 +2554,10 @@ type fnContext struct {
 	effect bool
 	// effectReason is the first such thing, for messages.
 	effectReason string
+	// unshown is, for a lambda, the first call in its body of something not
+	// shown to have no side effects (a value whose type is not known, a
+	// method of a Go value), noted whether or not effects are strict.
+	unshown string
 }
 
 // enterFunc starts checking a function body, returning a function that

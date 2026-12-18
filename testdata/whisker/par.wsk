@@ -1,0 +1,19 @@
+// par2 .. par8 call functions of no arguments on several goroutines, and
+// answer their results as a tuple, in argument order.
+fn loadName(id Int) String { "tama" }
+fn countOrders(id Int) Int { id * 3 }
+
+(name, orders) := par2(fn() { loadName(7) }, fn() { countOrders(7) })
+print(name)
+print(orders + 1)
+print(par2(fn() { "tama" }, fn() { 3 }))
+print(par3(fn() { 1 }, fn() { "two" }, fn() { [3] }))
+print(par8(fn() { 1 }, fn() { 2 }, fn() { 3 }, fn() { 4 }, fn() { 5 }, fn() { 6 }, fn() { 7 }, fn() { 8 }))
+
+// A Result is an element of the tuple, not a defect.
+fn half(n Int) Result[Int, String] {
+  if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
+}
+(a, b) := par2(fn() { half(3) }, fn() { half(4) })
+print(a)
+print(b)

@@ -61,6 +61,7 @@ called and keeps whatever it printed.
 | `append(list, value)` | A new list with `value` added at the end |
 | `map(list, fn)` | A new list of `fn` applied to each element |
 | `parMap(list, fn)` | What `map` answers, worked out on several cores; `fn` must be a pure function (see below) |
+| `par2(f, g)` … `par8(f, …)` | Call two to eight functions of no arguments on several cores, and answer their results as a tuple, in order; each must be a pure function (see below) |
 | `filter(list, fn)` | The elements for which `fn` answers `true`; `fn` answers a `Bool`, and any other answer is a defect |
 | `fold(list, init, fn)` | Fold the list into one value, from `init`; `fn` takes the accumulator and the element |
 | `range(start, end)` | The integers from `start` up to, but not including, `end`; `[]` when `end` is not above `start`; a defect when either is not an `Int` |
@@ -110,6 +111,28 @@ is a compile error, and so is a function whose type is not known (see
 raises a defect for several elements, the one reported is the defect of the
 first of them in the list, at the same position on every run: the one `map`
 would have reported.
+
+`par2(f, g)` … `par8(f, …)` call functions of no arguments at once, and answer
+what they answer as a tuple, in the order they are given. Each result keeps its
+own type, which `parMap` cannot give when the results differ; take the tuple
+apart with a binding or a pattern:
+
+```whisker
+fn loadName(id Int) String { "tama" }
+fn countOrders(id Int) Int { id * 3 }
+
+(name, orders) := par2(fn() { loadName(7) }, fn() { countOrders(7) })
+print(name, orders)   // tama 21
+```
+
+A compiled program runs at most `GOMAXPROCS` of them at once; the playground
+calls them left to right. As with `parMap`, every function must be one the
+checker can show is pure, in any position, and a `Result` one answers is an
+element of the tuple. When several raise a defect, the one reported is the
+leftmost's, at the same position on every run. A function to the right of
+one that has failed is not started, but one already running is waited for:
+should it never finish, the program does not either. More than eight of one type is
+`parMap(fs, fn(f) { f() })`; more of mixed types nests `par8`.
 
 A list holding more than one kind of value has no order: there is no answer to
 whether `1` comes before `"a"`, so `sort` refuses it, as a defect, rather than invent one.

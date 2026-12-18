@@ -168,6 +168,16 @@ var table = index(
 	// parMap is map on several goroutines. Compiled code calls ParMap; the
 	// interpreter runs it in order, for the same answer and the same defect.
 	binary("parMap", "rt.ParMap", rt.ParMapInOrder, Pure),
+	// par2 .. par8 call functions of no arguments on several goroutines and
+	// answer their results as a tuple. Compiled code calls Par2 .. Par8; the
+	// interpreter calls them one after another.
+	nary("par2", "rt.Par2", 2, func(a []rt.Value) rt.Value { return rt.ParNInOrder(a...) }, Pure),
+	nary("par3", "rt.Par3", 3, func(a []rt.Value) rt.Value { return rt.ParNInOrder(a...) }, Pure),
+	nary("par4", "rt.Par4", 4, func(a []rt.Value) rt.Value { return rt.ParNInOrder(a...) }, Pure),
+	nary("par5", "rt.Par5", 5, func(a []rt.Value) rt.Value { return rt.ParNInOrder(a...) }, Pure),
+	nary("par6", "rt.Par6", 6, func(a []rt.Value) rt.Value { return rt.ParNInOrder(a...) }, Pure),
+	nary("par7", "rt.Par7", 7, func(a []rt.Value) rt.Value { return rt.ParNInOrder(a...) }, Pure),
+	nary("par8", "rt.Par8", 8, func(a []rt.Value) rt.Value { return rt.ParNInOrder(a...) }, Pure),
 	binary("filter", "rt.Filter", rt.Filter, Pure),
 	binary("contains", "rt.Contains", rt.Contains, Pure),
 	binary("indexOf", "rt.IndexOf", rt.IndexOf, Pure),
