@@ -98,6 +98,10 @@ type TypeInfo struct {
 	// module, with what the member is: the String of its Message, which a backend
 	// reads with its Error method.
 	GoSentinels map[*ast.MemberExpr]types.GoMember
+	// GoErrorIs holds the comparisons, == and !=, of a Go error held from Go
+	// with a sentinel error of the module: they compare the Go errors with
+	// errors.Is, not their messages.
+	GoErrorIs map[*ast.BinaryExpr]bool
 	// GoPackages are the Go packages the program was checked with, or nil.
 	// verify asks them for the functions of GoReadFuncs as they were read.
 	GoPackages types.GoPackages
@@ -126,6 +130,7 @@ func NewTypeInfo() *TypeInfo {
 		GoReadFuncs:    make(map[*ast.MemberExpr]types.GoMember),
 		GoReadMethods:  make(map[*ast.MemberExpr]types.GoMember),
 		GoSentinels:    make(map[*ast.MemberExpr]types.GoMember),
+		GoErrorIs:      make(map[*ast.BinaryExpr]bool),
 	}
 }
 
@@ -1718,6 +1723,11 @@ func (c *Checker) inferBinary(e *ast.BinaryExpr) types.Type {
 		right = c.inferValue(e.Right)
 	}
 
+	if e.Op == token.EQ || e.Op == token.NEQ {
+		if t, ok := c.sentinelComparison(e, left, right); ok {
+			return t
+		}
+	}
 	if t, ok := c.typeVarOperand(e, left, right); ok {
 		return t
 	}
@@ -2294,7 +2304,7 @@ func (c *Checker) checkFuncCall(e *ast.CallExpr, ft types.FuncType, calleeName s
 				if name == "" {
 					name = "the function"
 				}
-				c.addError(arg.Pos(), "%s argument %d: Go wants an error, and a String is not one%s", name, i+1, c.sentinelNote(arg))
+				c.addError(arg.Pos(), "%s argument %d: Go wants an error, and a String is not one%s", name, i+1, goErrorNote)
 			}
 			continue
 		}

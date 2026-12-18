@@ -410,7 +410,7 @@ fn describe(r Result[Int, ParseError]) String {
 }
 ```
 
-**What reads text and the outside world.** `parseInt` and `parseFloat` give an `Option`: text either spells a number or it does not, and there is no more to say about it. A call into a Go package whose last result is an `error` gives a `Result[T, String]` that holds `err.Error()`; a function that returns only an `error` gives a `Result[Unit, String]`, and a method that returns only an `error` gives `Ok(receiver)` when it does not fail. Whisker has no `file`, `http` or `json` modules: files, HTTP and JSON are Go's, reached with `import go "os"`, `"net/http"` and `"encoding/json"` (see [Files, HTTP and JSON](stdlib.md#files-http-and-json)). A `String` goes where Go wants a `[]byte`, as its bytes, and a `[]byte` that Go hands back is the `String` it spells.
+**What reads text and the outside world.** `parseInt` and `parseFloat` give an `Option`: text either spells a number or it does not, and there is no more to say about it. A call into a Go package whose last result is an `error` gives a `Result[T, error]`: its `Err` holds the Go error, which reads as its text, `err.Error()`, wherever a `String` goes (see [Errors held from Go](#errors-held-from-go)); a function that returns only an `error` gives a `Result[Unit, error]`, and a method that returns only an `error` gives `Ok(receiver)` when it does not fail. Whisker has no `file`, `http` or `json` modules: files, HTTP and JSON are Go's, reached with `import go "os"`, `"net/http"` and `"encoding/json"` (see [Files, HTTP and JSON](stdlib.md#files-http-and-json)). A `String` goes where Go wants a `[]byte`, as its bytes, and a `[]byte` that Go hands back is the `String` it spells.
 
 **The `?` forms.** `?` takes the value out of a success and ends the function on a failure (see [Try](#try)). What it may be applied to depends on what the enclosing function returns:
 
@@ -2244,7 +2244,7 @@ command says how to install it and exits 1.
 
 `-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing, so a file that cannot be translated still exits 0, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
 
-`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` runs `verify -strict` and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
+`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses, which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` runs `verify -strict` and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), so a commit that changes only the Go a theorem reads is guarded and proved again. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ### Returning a Value
 
@@ -2376,8 +2376,8 @@ program runs. A Go type maps to a Whisker type like this:
 | `[]T`, `[N]T` (but not a byte slice) | `List[T]` |
 | `map[string]T` | `Dict[T]` |
 | `any`, `interface{}` | `Dynamic` |
-| a trailing `error` | `Result[…, String]` |
-| a sentinel error of your module (`var ErrX = errors.New("…")`) | `String`, its message (see [Go functions that are pure](#go-functions-that-are-pure)) |
+| a trailing `error` | `Result[…, error]`, the Go error read as its message (see [Errors held from Go](#errors-held-from-go)) |
+| a sentinel error of your module (`var ErrX = errors.New("…")`) | `error`, the sentinel, read as its message |
 | several results | a tuple |
 | a struct, a pointer to one, an interface with methods | the Go type, written `pkg.Type` |
 
@@ -2481,7 +2481,7 @@ of reading a field would be one too many. (A `Dynamic` — what
 `json.unmarshal(text, _)` gives back — is a `Dict`, and is read by key as ever.)
 A method the name spells exactly is the method even when a field has the same
 name in lower case. A `time.Time` becomes its text; a trailing `error` becomes the
-`Err` of a `Result[T, String]` that holds its text. A client, a connection, a handle — anything with methods and
+`Err` of a `Result[T, error]` that holds the Go error, read as its text. A client, a connection, a handle — anything with methods and
 nothing to read — is held whole, and the next call is made on it:
 
 ```whisker
@@ -2664,6 +2664,47 @@ go on without them: the command fails and prints why. They fetch modules as a bu
 network) and compile the imported packages, so running them on a `.wsk` file
 you do not trust does what a build does short of linking and running the
 program. A program with no `import go` does not start the Go toolchain.
+
+##### Errors held from Go
+
+A Go function whose last result is an `error` gives a `Result[T, error]`. Its
+`Err` holds the Go error itself, of the type written `error`, which is read as
+its message, `err.Error()`: it goes wherever a `String` goes, so `"failed: " +
+e`, `print(e)` and a function that takes a `String` all take it as its text.
+A sentinel error of your module, `pkg.errX` (see [Sentinel errors and what
+else is read](#sentinel-errors-and-what-else-is-read)), is such an error too.
+The type cannot be written; it is what a Go call and a sentinel give.
+
+Being the Go error, it goes where a Go function wants an `error` as itself:
+`errors.is(e, pkg.errX)` and `sink.has(pkg.errX)` hand Go the error, not its
+text. A `String` has no Go error behind it, so passing one there is a compile
+error (`Go wants an error, and a String is not one`), as is binding the error
+to a `String` and passing that. Where Go takes any value (`any`, `...any`) the
+error is its text, as the program reads it: `json.marshal([e])` gives
+`["bad"]`, and `fmt.errorf("wrap: %w", e)` has no error to wrap and gives
+`wrap: %!w(string=bad)`; write `%s`, or `%v`, for the message.
+
+`e == pkg.errX` and `e != pkg.errX`, where one side is a sentinel error, compare
+the two Go errors with `errors.Is`, not their messages: two sentinels with the
+same message are two errors, and an error that wraps `ErrX` is `pkg.errX`,
+whichever side the sentinel is written on. The other side must be an error
+held from Go; a `String`, which has no Go error, is a compile error that says
+so: `Cannot compare String and error: password.errX is a sentinel error,
+compared by identity with errors.Is, and s is a String`. To compare messages,
+bind the sentinel to a `String` first, `m String := pkg.errX`, and compare `m`.
+Every other `==` of an error, with another error or a `String`, compares
+messages, as `==` of two `String`s does.
+
+```whisker
+import go "example.com/app/password"
+
+fn rejected(s String) Bool {
+  match password.newPassword(s) {
+    Ok(p) => false
+    Err(e) => e == password.errInvalidCharacter
+  }
+}
+```
 
 ##### Go functions that are pure
 
@@ -3162,32 +3203,31 @@ A *sentinel error* is the one package variable that is read:
 module, with a constant string, that nothing in the module assigns, takes the
 address of, or ranges into: no package of the module, and none the program
 builds in, one under `testdata` that a package imports included. A local name
-that hides the package's name is not the sentinel. A Go function whose last result is an `error`
-crosses as a `Result[T, String]`, as every one does: `return v, nil` is
-`Ok(v)`, and `return T{}, ErrX` is `Err` of the message. The sentinel itself is
-written `pkg.errX` in Whisker, and is a `String`, its message: when the program
-runs (the compiler writes `ErrX.Error()`) and in `verify` alike. So a pure `fn`
-may read it, since it never changes, and compares the error of a `Result` with
-it:
+that hides the package's name is not the sentinel. A Go function whose last
+result is an `error` crosses as a `Result[T, error]`, as every one does:
+`return v, nil` is `Ok(v)`, and `return T{}, ErrX` is `Err` of the error
+`ErrX`. The sentinel itself is written `pkg.errX` in Whisker, and is the Go
+error it names, read as its message (see [Errors held from
+Go](#errors-held-from-go)). So a pure `fn` may read it, since it never
+changes, and compares the error of a `Result` with it by identity, as the
+example there does.
 
-```whisker
-import go "example.com/app/password"
+In `verify` a Go error is a number and a message: nil is 0, each sentinel has a
+number of its own, and an error a modeled function of the standard library
+makes has one that is no sentinel's. The Go the reader reads wraps no error,
+so `errors.Is` of a sentinel is whether the error is that sentinel, which its
+number says, and two sentinels of one package with the same message are told
+apart. An error the standard library made may wrap one (`json.Marshal` wraps
+what a `MarshalJSON` returned), so whether it is a sentinel is left open: no
+theorem is proved that rests on it either way. Which error a value holds is known where it is bound straight from a
+Go call's `Result`: a `match` of its `Err`, and a binding of the call, or of
+that `Err`, by name. Elsewhere, such as through an `if` that chooses between
+two calls or a function the error was handed to, `verify` refuses the
+comparison rather than compare messages: `e == twin.errA is not supported:
+which Go error e holds is known only where it is bound straight from a Go
+call's Result`.
 
-fn rejected(s String) Bool {
-  match password.newPassword(s) {
-    Ok(p) => false
-    Err(e) => e == password.errInvalidCharacter
-  }
-}
-```
-
-Being a String, a sentinel cannot be passed where a Go function wants an
-`error` (`errors.is(e.errX, e.errX)`): that is a compile error, as passing any
-String there is, and it says that a sentinel is its message; compare messages
-with `==`. A Go method held as a value takes what a call of it takes, so
-`f := sink.has` then `f(e.errX)` is the same compile error, and `f(())` is
-fine; given to a generic function, it takes an error held from Go, or a value
-of a Go type that is one, and not a String. A value of a named Go string type
+A value of a named Go string type
 that is an error (`type TextError string` with an `Error() string` method) is
 read as a String, but it is a Go error: it goes where Go wants one, called
 directly, as a method value or through a generic function. Its `Error` must be
@@ -3196,15 +3236,13 @@ a String is not one even where the type is written: `x sink.TextError := "held"`
 is a compile error, as is a String returned as one, or put as one in a list, a
 tuple, an `Option` or any other value, and a list of such a value and a String
 is a list of String;
-`sink.TextError("held")` converts it, and the value it gives is one. Where a Go function takes any value (`any`, `...any`), the String is
-what it gets, so `fmt.errorf("wrap: %w", e.errX)` has no error to wrap and gives
-`wrap: %!w(string=bad)`; write `%s`, or `%v`, for the message. A package variable of type `error` that is not a sentinel, or one of
-a package outside your module, is what it was before: a value of Go's type. Two
-sentinels of one package with the same message cannot be told apart as
-Strings, so `verify` refuses a function that uses either one, in Whisker or in
-the Go it reads, with a reason that names both and the message:
-`password.ErrA and password.ErrB (password/password.go:9) have the same
-message "a", so as Strings they cannot be told apart`.
+`sink.TextError("held")` converts it, and the value it gives is one. A Go
+method held as a value takes what a call of it takes, so `f := sink.has` then
+`f("a")` is the same compile error, and `f(())` and `f(pkg.errX)` are fine;
+given to a generic function, it takes an error held from Go, or a value of a Go
+type that is one, and not a String. A package variable of type `error` that is
+not a sentinel, or one of a package outside your module, is what it was
+before: a value of Go's type.
 
 A package of your module is not read when Go would compile other files than
 the ones on disk: with `-overlay` in `GOFLAGS`, no function of the module is
@@ -3406,6 +3444,48 @@ running Go on those alone.
 
 Generics, channels, and functions taking functions are not reached this way.
 
+##### What a proof rests on
+
+A proof is about the program as Go builds it, and it is only as good as what
+stands between the two. `verify` trusts, and does not prove:
+
+- **`go/types`.** The Go a theorem reads is type checked by Go's own
+  `go/types`, with the build's `GOARCH`, Go version and `GOEXPERIMENT`, so
+  names, integer widths, constants and which method is called are what Go
+  settled. A package that does not type check is an error, not a guess.
+- **The Go reader.** Whisker's reader turns each Go function it reads into
+  what the solver is asked about, and refuses what it does not model (see [Go
+  functions that are pure](#go-functions-that-are-pure)). It is checked, not
+  trusted blindly: each function a proof reads is built and run against its
+  model on the same inputs, and a difference makes the proof `unknown` (see
+  [Verify](#verify)).
+- **z3.** A `proved` is z3's answer that no input breaks the contract.
+  `unknown` and a time-out fail. A counterexample through Go is reported only
+  when a run of the built program breaks on it too.
+- **The Go compiler.** The program that runs is what `go build` makes of the
+  generated Go and of your module's Go. The proof is about the Go source; that
+  the compiler compiles it as Go's specification says is assumed.
+- **The bridge.** What crosses between Whisker and Go is read as the runtime's
+  bridge converts it: an `Int` handed to a narrower Go integer has to fit (an
+  obligation), a `[]byte` is a `String`, a struct a value of its fields, a
+  trailing `error` a `Result[T, error]`, and a Go error is its message and, to
+  `==` with a sentinel, its identity (see [Errors held from
+  Go](#errors-held-from-go)).
+- **The models of the standard library.** The standard library is not read;
+  what a proof says of a call into it rests on a model written for verify, each
+  compared with Go by Whisker's own tests: `strings`, `unicode` and
+  `unicode/utf8` (on strings of every kind and on every rune; the Unicode
+  tables are checked against the toolchain's version), `regexp` (the patterns
+  it supports, against Go's matcher), `encoding/json` (`Marshal`, `Unmarshal`
+  and `Valid` of the types it supports, on the tests' types and texts), and
+  `time` (dates, durations and zones it supports, function by function, on
+  dates that cross the edges of months, years and leap years). What a model
+  leaves out is refused, never assumed.
+
+Two things are outside every proof: what the solver is not asked (a function
+skipped, under `-strict` a failure), and whether the contract is the rule that
+was wanted, which a person decides.
+
 The playground has no Go toolchain, so it reaches only the Go packages built
 into it: `strings`, `strconv`, `math`, `unicode`, `unicode/utf8`, `regexp`,
 `encoding/json` and `time`. They are called as above, through the same bridge
@@ -3452,9 +3532,9 @@ returns itself:
 | The Go function returns | The call answers |
 |-------------------------|------------------|
 | nothing | the out-value |
-| only an `error` | `Result[out, String]`: `Ok` of the out-value, or `Err` of Go's error text |
+| only an `error` | `Result[out, error]`: `Ok` of the out-value, or `Err` of Go's error |
 | results `R...` | the tuple `(out, R...)` |
-| results `R...` and an `error` | `Result[(out, R...), String]` |
+| results `R...` and an `error` | `Result[(out, R...), error]` |
 
 With more than one `_` in a call, the out-values come back as a tuple in the
 order they are written, ahead of the function's own results. The type of an
@@ -3995,7 +4075,7 @@ There is no built-in type of error. An error is a value of a type the program, o
 
 A type of the program's own is the usual `e`: a type with a variant for each way the call can fail, each carrying what a handler needs to know. A message is a `String`.
 
-What comes from outside the program is a `Result` or an `Option` as well: `parseInt` and `parseFloat` give an `Option`, and a Go function whose last result is an `error` gives a `Result[T, String]` that holds `err.Error()` (a function that returns only an `error` gives a `Result[Unit, String]`, and a method that returns only an `error` gives `Ok(receiver)` on success). A conversion of something known to be a number, `truncate(3.7)`, cannot fail and is not an `Option`.
+What comes from outside the program is a `Result` or an `Option` as well: `parseInt` and `parseFloat` give an `Option`, and a Go function whose last result is an `error` gives a `Result[T, error]` whose `Err` is the Go error, read as `err.Error()` (a function that returns only an `error` gives a `Result[Unit, error]`, and a method that returns only an `error` gives `Ok(receiver)` on success). A conversion of something known to be a number, `truncate(3.7)`, cannot fail and is not an `Option`.
 
 ### Declaring errors
 

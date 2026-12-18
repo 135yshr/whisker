@@ -8,6 +8,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
 )
 
@@ -262,9 +263,9 @@ func (t *translator) goZero(ty goreader.Type) val {
 	return val{term: bvLit(0, s), sort: s}
 }
 
-// sentinel translates a member that names a sentinel error of the module: the
-// String of its message. Two of one package with the same message cannot be
-// told apart as Strings, so either is refused.
+// sentinel translates a member that names a sentinel error of the module:
+// the String of its message, which is also the Go error it is, its ID and
+// message, for == with a Go error (errorIs).
 func (t *translator) sentinel(e *ast.MemberExpr, m types.GoMember) (val, error) {
 	written := ast.ExprString(e)
 	src, ok := t.info.GoPackages.(GoTypeSource)
@@ -275,12 +276,44 @@ func (t *translator) sentinel(e *ast.MemberExpr, m types.GoMember) (val, error) 
 	if rej != nil {
 		return val{}, unsup("%s is not supported: %s", written, rej.Error())
 	}
-	if s.Twin != nil {
-		return val{}, unsup("%s is not supported: %s and %s (%s) have the same message %q, so as Strings they cannot be told apart",
-			written, s.Qualified, s.Twin.Qualified, s.Twin.At, s.Message)
-	}
 	t.usesStrings = true
-	return val{term: stringLit(s.Message), sort: stringSort}, nil
+	t.need(errorSort)
+	return val{term: stringLit(s.Message), sort: stringSort, goErr: errorLit(int64(s.ID), s.Message)}, nil
+}
+
+// errorIs translates x == pkg.errX and x != pkg.errX, which compare two Go
+// errors held from Go with errors.Is (see checker.TypeInfo.GoErrorIs). The
+// Go the reader reads wraps no error, so one is another exactly when it is
+// that sentinel, which its ID says; an error the standard library made may
+// wrap one, and whether it does is left open. Where the Go error a value holds is not
+// known (it came through something other than a binding or a match of the
+// Go call's Result), the comparison is refused.
+func (t *translator) errorIs(e *ast.BinaryExpr, env scope) (val, error) {
+	var errs [2]string
+	for i, side := range []ast.Expr{e.Left, e.Right} {
+		v, err := t.expr(side, env, nil)
+		if err != nil {
+			return val{}, err
+		}
+		if v.goErr == "" {
+			return val{}, unsup("%s is not supported: which Go error %s holds is known only where it is bound straight from a Go call's Result (a match of Err, or a binding of the call or of such a value)", ast.ExprString(e), ast.ExprString(side))
+		}
+		errs[i] = v.goErr
+	}
+	// An error the standard library made (errorMade) may wrap a sentinel at
+	// run time, as json.Marshal wraps what a MarshalJSON returned in a
+	// *json.MarshalerError: whether it is the sentinel is then not known,
+	// and is left to the solver as any Bool.
+	open := t.declare("error_is", boolSort).term
+	made := bvLit(errorMade, sort{bits: 32})
+	same := func(a, b string) string {
+		return fmt.Sprintf("(ite (or (= (goerr_id %s) %s) (= (goerr_id %s) %s)) %s (= (goerr_id %s) (goerr_id %s)))", a, made, b, made, open, a, b)
+	}
+	term := same(errs[0], errs[1])
+	if e.Op == token.NEQ {
+		term = "(not " + term + ")"
+	}
+	return val{term: term, sort: boolSort}, nil
 }
 
 // sentinelsOf are the sentinels f and what it calls name, each once.

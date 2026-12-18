@@ -67,13 +67,13 @@ func TestGoCallResultsAreTyped(t *testing.T) {
 		{"import go \"strings\"\n", "strings.count(\"a\", \"b\")", "int"},
 		{"import go \"strings\"\n", "strings.toUpper(\"a\")", "string"},
 		{"import go \"strings\"\n", "strings.cut(\"a\", \"b\")", "(string, string, bool)"},
-		{"import go \"strconv\"\n", "strconv.atoi(\"5\")", "Result[int, string]"},
-		{"import go \"os\"\n", "os.remove(\"f\")", "Result[unit, string]"},
+		{"import go \"strconv\"\n", "strconv.atoi(\"5\")", "Result[int, error]"},
+		{"import go \"os\"\n", "os.remove(\"f\")", "Result[unit, error]"},
 		{"import go \"os\"\n", "os.getpid()", "int"},
 		{"import go \"time\"\n", "time.sleep(5)", "unit"},
-		{"import go \"strconv\"\n", "strconv.parseInt(\"1\", 10, 64)", "Result[int, string]"},
-		{"import go \"net/url\"\n", "url.parse(\"x\")", "Result[url.URL, string]"},
-		{"import go \"encoding/json\"\n", "json.unmarshal(\"{}\", _)", "Result[any, string]"},
+		{"import go \"strconv\"\n", "strconv.parseInt(\"1\", 10, 64)", "Result[int, error]"},
+		{"import go \"net/url\"\n", "url.parse(\"x\")", "Result[url.URL, error]"},
+		{"import go \"encoding/json\"\n", "json.unmarshal(\"{}\", _)", "Result[any, error]"},
 	}
 	for _, tt := range tests {
 		got, errs := varOf(t, tt.imports, tt.expr)

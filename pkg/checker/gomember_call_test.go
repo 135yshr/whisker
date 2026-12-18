@@ -44,9 +44,9 @@ func callVar(t *testing.T, expr string) (typ, errs string) {
 func TestGoMethodCallResultsAreTyped(t *testing.T) {
 	tests := []struct{ expr, want string }{
 		{"b.len()", "int"},
-		{"b.writeString(\"a\")", "Result[int, string]"},
+		{"b.writeString(\"a\")", "Result[int, error]"},
 		{"b.replace(\"a\")", "string"},
-		{"b.scan(\"a\", _)", "Result[int, string]"},
+		{"b.scan(\"a\", _)", "Result[int, error]"},
 		{"b.generic(1, 2)", "any"},
 	}
 	for _, tt := range tests {
@@ -64,12 +64,12 @@ func TestGoMethodCallResultsAreTyped(t *testing.T) {
 func TestGoMethodWithNoResultAnswersItsReceiver(t *testing.T) {
 	tests := []struct{ expr, want string }{
 		{"b.grow(1)", "strings.Builder"},
-		{"b.close()", "Result[strings.Builder, string]"},
+		{"b.close()", "Result[strings.Builder, error]"},
 		{"b.fill(_)", "int"},
 		{"b.grow(1).len()", "int"},
 		{"h.body.len()", "int"},
 		{"h.body.grow(2)", "strings.Builder"},
-		{"h.body.close()", "Result[strings.Builder, string]"},
+		{"h.body.close()", "Result[strings.Builder, error]"},
 	}
 	for _, tt := range tests {
 		got, errs := callVar(t, tt.expr)

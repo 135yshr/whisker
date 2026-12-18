@@ -147,6 +147,9 @@ func (g GoType) pkgName() string {
 }
 
 func (g GoType) String() string {
+	if IsHeldError(g) {
+		return "error"
+	}
 	if g.Pointee != nil {
 		return "*" + g.Pointee.String()
 	}
@@ -237,3 +240,25 @@ func Peel(t Type) Type {
 		t = g.Repr
 	}
 }
+
+// HeldError is the type of a Go error held from Go: the Err of a call whose
+// last result is an error, and a sentinel error of the module (pkg.errX). It
+// is read as a String, its message, and goes wherever a String goes; but it
+// keeps the Go error it was read out of, so it goes where Go wants an error
+// as that error, and == with a sentinel compares the two with errors.Is.
+// A String is not one: it has no Go error behind it.
+var HeldError Type = GoType{Pkg: "error", PkgName: "go", Name: "error", Repr: StringType{}, Members: heldErrorMembers{}}
+
+// IsHeldError reports whether t is HeldError.
+func IsHeldError(t Type) bool {
+	g, ok := Unwrap(t).(GoType)
+	return ok && g.Pointee == nil && g.Pkg == "error" && g.PkgName == "go" && g.Name == "error"
+}
+
+// heldErrorMembers are the members of HeldError: none that a program reads,
+// and it is a Go error.
+type heldErrorMembers struct{}
+
+func (heldErrorMembers) Lookup(string) (GoSelector, bool) { return GoSelector{}, false }
+func (heldErrorMembers) Names() []string                  { return nil }
+func (heldErrorMembers) IsError() bool                    { return true }

@@ -397,7 +397,7 @@ kind := match parse("x") {
 print(kind) // 1
 ```
 
-An error of a type of your own is taken apart by kind with `match`, which checks that every kind is handled. Reading text as a number (`parseInt`, `parseFloat`) gives an `Option`, and a Go function that returns an `error` gives a `Result[T, String]` that holds its text.
+An error of a type of your own is taken apart by kind with `match`, which checks that every kind is handled. Reading text as a number (`parseInt`, `parseFloat`) gives an `Option`, and a Go function that returns an `error` gives a `Result[T, error]`: its `Err` is the Go error, read as its text, and `e == pkg.errX` compares it with a sentinel error by identity, as `errors.Is` does.
 
 A mistake in the program itself is not an error: a division by zero, an index out of range, a builtin used wrongly. It is a defect, which nothing takes; the program ends with exit status 3 (see the [spec](spec.md#defects)).
 
@@ -669,7 +669,7 @@ fn exampleHello() {
 | `whisker fmt [-w] <files...>` | Format source |
 | `whisker lint [files/patterns...]` | Static analysis |
 | `whisker verify [-strict] [-timeout d] [-seed n] [files/patterns...]` | Prove the contracts of pure functions with z3. A file with `import go` also needs the Go toolchain: its Go packages are read, and the command fails when they cannot be. It fetches and compiles those packages as a build does. A call of a Go function of the module that is read completely is expanded into what it does, and the report lists the Go functions read (`reads Go: calc.Max (calc/calc.go:4)`). Each such Go function is run compiled on 100 inputs (`WHISKER_PROP_COUNT`), drawn from `-seed` or `WHISKER_PROP_SEED`, and compared with its model; a counterexample through Go is reported only when a run in Go breaks on it |
-| `whisker guard -since <rev> [files/patterns...]` | Report declarations loosened since a git revision |
+| `whisker guard -since <rev> [files/patterns...]` | Report declarations loosened since a git revision, and Go the proofs read that is no longer pure or depends on a new Go package |
 | `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files/patterns...]` | Run `verify -strict`, and `guard` with `-since`: the CI gate. `-allow-empty` passes when there are no files |
 | `whisker export lean <file> [-o out.lean]` | Write pure functions and their contracts as Lean 4 |
 | `whisker version` | Version |

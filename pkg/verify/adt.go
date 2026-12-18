@@ -528,7 +528,12 @@ func (t *translator) ctorPattern(p *ast.ConstructorPattern, v val, env scope) (s
 	var binds []binding
 	for i, a := range p.Args {
 		f := vr.fields[i]
-		c, bs, err := t.pattern(a, val{term: fmt.Sprintf("(%s %s)", f.sel, v.term), sort: f.sort}, env)
+		fv := val{term: fmt.Sprintf("(%s %s)", f.sel, v.term), sort: f.sort}
+		if p.Name == prelude.Err && v.goErr != "" {
+			// The Err of a Go call's Result is the error it returned.
+			fv.goErr = v.goErr
+		}
+		c, bs, err := t.pattern(a, fv, env)
 		if err != nil {
 			return "", nil, err
 		}

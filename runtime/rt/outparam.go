@@ -63,7 +63,7 @@ func withOuts(what string, t reflect.Type, out, targets []reflect.Value) Value {
 	if returnsError(t) {
 		last := out[len(out)-1]
 		if !isNothing(last) {
-			return ErrOf("%s", last.Interface().(error).Error())
+			return Err(HeldError(last.Interface().(error)))
 		}
 		own = out[:len(out)-1]
 	}

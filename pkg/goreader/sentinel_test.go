@@ -59,13 +59,13 @@ func TestThePasswordPackageIsRead(t *testing.T) {
 		t.Errorf("method read as %+v", m)
 	}
 	s, rej := r.Sentinel(module+"/password", "ErrInvalidLength")
-	if rej != nil || s.Message != "password length is out of range" || s.Twin != nil {
+	if rej != nil || s.Message != "password length is out of range" {
 		t.Errorf("sentinel %+v, %v", s, rej)
 	}
 }
 
 // Only errors.New of a constant, never assigned in the module, is a sentinel;
-// two of a package with one message are twins, which a use refuses.
+// two of a package with one message are two sentinels, told apart by ID.
 func TestASentinelIsAnErrorNothingAssigns(t *testing.T) {
 	r := newReader(t, map[string]string{
 		"e/e.go": "package e\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\n" +
@@ -86,7 +86,6 @@ func TestASentinelIsAnErrorNothingAssigns(t *testing.T) {
 	})
 	path := module + "/e"
 	for name, want := range map[string]string{
-		"UsesA": "e.ErrA and e.ErrB (e/e.go:9) have the same message \"a\", so as Strings they cannot be told apart",
 		"UsesD": "ErrD is not declared so",
 		"UsesE": "errE is assigned at e/e.go:16",
 		"Inner": "a call of errors.New, which is outside the module, is not read",
@@ -96,8 +95,10 @@ func TestASentinelIsAnErrorNothingAssigns(t *testing.T) {
 			t.Errorf("%s: got %v, want %q", name, rej, want)
 		}
 	}
-	if _, rej := r.Read(path, "UsesC"); rej != nil {
-		t.Errorf("UsesC: %v", rej)
+	for _, name := range []string{"UsesA", "UsesC"} {
+		if _, rej := r.Read(path, name); rej != nil {
+			t.Errorf("%s: %v", name, rej)
+		}
 	}
 	if _, rej := r.Sentinel(path, "ErrG"); rej == nil || !strings.Contains(rej.Error(), "ErrG is assigned at other/other.go:5") {
 		t.Errorf("ErrG: %v", rej)
@@ -105,8 +106,10 @@ func TestASentinelIsAnErrorNothingAssigns(t *testing.T) {
 	if _, rej := r.Sentinel(path, "ErrF"); rej == nil {
 		t.Error("ErrF is not a sentinel")
 	}
-	if s, rej := r.Sentinel(path, "ErrB"); rej != nil || s.Twin == nil || s.Twin.Name != "ErrA" {
-		t.Errorf("ErrB: %+v %v", s, rej)
+	a, rejA := r.Sentinel(path, "ErrA")
+	b, rejB := r.Sentinel(path, "ErrB")
+	if rejA != nil || rejB != nil || a.Message != b.Message || a.ID == b.ID {
+		t.Errorf("ErrA %+v %v, ErrB %+v %v: two sentinels with one message have IDs of their own", a, rejA, b, rejB)
 	}
 }
 

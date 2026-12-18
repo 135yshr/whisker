@@ -125,9 +125,6 @@ type Sentinel struct {
 	// ID tells it apart from every other sentinel the reader read: a Go error
 	// is nil (0) or one of them. It is never 0.
 	ID int
-	// Twin is another sentinel of the same package with the same message, or
-	// nil: once an error is its message, the two cannot be told apart.
-	Twin *Sentinel
 }
 
 func (t Type) String() string { return t.Go }
@@ -167,6 +164,10 @@ type Func struct {
 	WritesRecv bool
 	// Sentinels are the sentinel errors the function names, once each.
 	Sentinels []*Sentinel
+	// Imports are the import paths of the packages other than its own whose
+	// names the function uses, in its signature or its body: a function, a
+	// type, a constant or a variable. Sorted.
+	Imports []string
 	// Loops reports whether the function, or one it calls, has a loop.
 	Loops bool
 	// Recursive reports whether the function calls itself, directly or

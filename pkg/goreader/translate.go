@@ -117,6 +117,7 @@ func (r *Reader) readFunc(importPath, name, key string, place int) (res result) 
 	if f.Recursive && f.Loops {
 		t.reject(decl.Name.Pos(), "a function that calls itself, directly or through others, is not read when it has a loop or calls a function that has one")
 	}
+	f.Imports = importsOf(p, decl)
 	return result{f: f, low: t.low}
 }
 
@@ -903,4 +904,26 @@ func (t *fn) recvUses() {
 		stack = append(stack, n)
 		return true
 	})
+}
+
+// importsOf lists the import paths of the packages other than p whose names
+// decl uses, in its signature or its body, sorted.
+func importsOf(p *pkgData, decl *ast.FuncDecl) []string {
+	var out []string
+	ast.Inspect(decl, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		obj := p.info.Uses[id]
+		if obj == nil || obj.Pkg() == nil || obj.Pkg() == p.types {
+			return true
+		}
+		if p := obj.Pkg().Path(); !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+		return true
+	})
+	slices.Sort(out)
+	return out
 }

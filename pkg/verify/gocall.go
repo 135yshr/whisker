@@ -183,7 +183,7 @@ func (t *translator) goResult(e *ast.CallExpr, shown ast.Expr, f *goreader.Func,
 	t.usesStrings = true
 	term := fmt.Sprintf("(ite %s %s %s)", isNilError(err.term),
 		okV.build([]string{out[0].term}), errV.build([]string{errorMessage(err.term)}))
-	return val{term: term, sort: rs}, nil
+	return val{term: term, sort: rs, goErr: err.term}, nil
 }
 
 // readsGo notes that the proof reads f and what it calls.

@@ -1,7 +1,9 @@
 package rt
 
 import (
+	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 )
 
@@ -21,9 +23,44 @@ func Err(e Value) Value {
 	return NewVariant(SumResult, VariantErr, []string{"error"}, e)
 }
 
+// HeldError is the Go error err held as a Whisker value: a String, its
+// message, that keeps err, so that Go is handed err where it wants an error
+// and ErrorIs compares err itself.
+func HeldError(err error) Value {
+	return &String{Val: err.Error(), origin: origin{err}}
+}
+
+// ErrorIs reports whether the Go error v holds is the one target holds, or
+// wraps it, by errors.Is: == of a Go error and a sentinel error. A value that
+// holds no Go error is no error at all, and is not.
+func ErrorIs(v, target Value) Value {
+	err, ok := heldError(v)
+	want, wok := heldError(target)
+	return NewBool(ok && wok && errors.Is(err, want))
+}
+
+// isHeldError reports whether s is a Go error HeldError made, rather than a
+// value of a named Go string type that is an error, which is held as itself.
+func isHeldError(s *String) bool {
+	if _, ok := s.from.(error); !ok {
+		return false
+	}
+	return reflect.TypeOf(s.from).Kind() != reflect.String
+}
+
+// heldError is the Go error v holds, if it holds one.
+func heldError(v Value) (error, bool) {
+	o, ok := v.(Origin)
+	if !ok {
+		return nil, false
+	}
+	err, ok := o.Origin().(error)
+	return err, ok
+}
+
 // ErrOf is the Result of a failure that came from outside the program and has
-// no type of its own, such as the error a Go function returned: an Err that
-// holds the text of the failure as a string.
+// no type of its own: an Err that holds the text of the failure as a string.
+// The error a Go function returned is held whole instead (HeldError).
 func ErrOf(format string, args ...any) Value {
 	return Err(NewString(fmt.Sprintf(format, args...)))
 }

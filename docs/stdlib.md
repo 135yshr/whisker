@@ -491,8 +491,10 @@ print(rand.intN(1) == 0)           // true
 
 Go's own capitalised spelling, `strings.ToUpper`, is a compile error that names
 `strings.toUpper`. A Go function whose last result is an `error` gives a
-`Result[T, String]` that holds `err.Error()`, to handle with `?` or `match` like any other;
-a function that returns only an `error` gives a `Result[Unit, String]`.
+`Result[T, error]`, to handle with `?` or `match` like any other: its `Err` is the
+Go error, which reads as its text, `err.Error()`, wherever a `String` goes, and
+is compared with a sentinel error by identity (`e == pkg.errX` is `errors.Is`);
+a function that returns only an `error` gives a `Result[Unit, error]`.
 The compiler reads the types of the packages a program imports, so a call made
 wrongly, with the wrong number or kind of arguments, or a method the value does
 not have, is a compile error rather than a defect (see

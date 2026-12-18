@@ -282,8 +282,11 @@ func askIn(parent context.Context, z3, script string, timeout time.Duration) (ve
 		v, r, e := askLemmas(ctx, z3, script, timeout)
 		answers <- answer{v, r, e, false}
 	}()
+	// The image is made by what prepareImage is now: a test that holds it
+	// puts it back while this goroutine may still be making one.
+	prepare := prepareImage
 	go func() {
-		image := prepareImage(script)
+		image := prepare(script)
 		left := time.Until(deadline)
 		if image == "" || ctx.Err() != nil || left <= 0 {
 			answers <- answer{image: true}

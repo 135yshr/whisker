@@ -24,8 +24,8 @@ import (
 // (see Config.Packages); an unexported one only from its own.
 
 // Sentinel answers the package variable name of the package importPath as a
-// sentinel error, or why it is not one. A sentinel with a Twin is answered
-// too: a consumer that tells errors apart by their message refuses it.
+// sentinel error, or why it is not one. Two with the same message are two
+// sentinels: an error is told apart from another by its ID, not its message.
 func (r *Reader) Sentinel(importPath, name string) (*Sentinel, *Rejection) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -83,11 +83,6 @@ func (r *Reader) sentinel(p *pkgData, v *types.Var) sentinelResult {
 		res.s.ID = r.ids
 	}
 	r.sentinels[v] = res
-	if res.s != nil {
-		// The twin is found once the sentinel is known, so that two that
-		// share a message name each other.
-		res.s.Twin = r.twin(p, v, res.s)
-	}
 	return res
 }
 
@@ -346,25 +341,4 @@ func (r *Reader) parseOnly(importPath string) (_ []*ast.File, info *types.Info, 
 	}
 	r.parsed[importPath] = out
 	return out, nil, nil
-}
-
-// twin finds another package variable of p declared with errors.New of the
-// same message as s.
-func (r *Reader) twin(p *pkgData, v *types.Var, s *Sentinel) *Sentinel {
-	scope := p.types.Scope()
-	for _, name := range scope.Names() {
-		w, ok := scope.Lookup(name).(*types.Var)
-		if !ok || w == v {
-			continue
-		}
-		msg, ok := sentinelMessage(p, w)
-		if !ok || msg != s.Message {
-			continue
-		}
-		if res := r.sentinel(p, w); res.s != nil {
-			return res.s
-		}
-		return &Sentinel{Pkg: s.Pkg, Name: w.Name(), Qualified: p.types.Name() + "." + w.Name(), Message: msg, At: r.display(w.Pos())}
-	}
-	return nil
 }

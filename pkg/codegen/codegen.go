@@ -1051,6 +1051,12 @@ func (g *Generator) genTypedReturnStmt(s *ast.ReturnStmt) string {
 		return "rt.Here(__caller)\nreturn"
 	}
 	t := g.getExprType(s.Value)
+	// A Go named type read as a number or text (time.Duration, a Go error
+	// held as its message) is held boxed, and a function that returns the
+	// number or text returns what it is read as.
+	if t != nil && numberOf(t) != nil && !isNativeType(types.Unwrap(t)) && g.currentReturnType != nil && isNativeType(g.currentReturnType) {
+		return fmt.Sprintf("return rt.Returning(__caller, %s)", unboxToNative(g.genExpr(s.Value), g.currentReturnType))
+	}
 	if t != nil && !types.IsAny(t) {
 		return fmt.Sprintf("return rt.Returning(__caller, %s)", g.genTypedExpr(s.Value))
 	}
@@ -1370,6 +1376,9 @@ func (g *Generator) genTypedOperands(e *ast.BinaryExpr) (left, right string, nat
 }
 
 func (g *Generator) genTypedBinary(e *ast.BinaryExpr) string {
+	if g.isErrorIs(e) {
+		return g.genErrorIs(e) + ".(*rt.Bool).Val"
+	}
 	// unit never compares natively. NewUnit allocates, so Go's == would weigh
 	// two pointers and always answer false; and reading unit as the other
 	// side's Go type would demand a string of it. Either side being unit goes
@@ -2018,11 +2027,11 @@ func (g *Generator) genExpr(expr ast.Expr) string {
 				if isUInt && g.typeInfo != nil && g.typeInfo.GoConsts[e] {
 					ref = "uint64(" + ref + ")"
 				}
-				// A sentinel error of the module is the String of its
-				// message.
+				// A sentinel error of the module is held as the Go error it
+				// is, read as its message.
 				if g.typeInfo != nil {
 					if _, ok := g.typeInfo.GoSentinels[e]; ok {
-						ref += ".Error()"
+						return fmt.Sprintf("rt.HeldError(%s)", ref)
 					}
 				}
 				return g.goRunes(fmt.Sprintf("rt.FromGo(%s)", ref), g.getExprType(e))
@@ -2109,7 +2118,47 @@ func (g *Generator) genUnary(e *ast.UnaryExpr) string {
 	}
 }
 
+// isErrorIs reports whether e compares a Go error with a sentinel error,
+// which is errors.Is (see checker.TypeInfo.GoErrorIs). A mutant of such a
+// comparison (== made !=) is a node the checker did not see, and compares
+// the same operands, so a sentinel operand says it too.
+func (g *Generator) isErrorIs(e *ast.BinaryExpr) bool {
+	if g.typeInfo == nil || (e.Op != token.EQ && e.Op != token.NEQ) {
+		return false
+	}
+	return g.typeInfo.GoErrorIs[e] || g.isSentinel(e.Left) || g.isSentinel(e.Right)
+}
+
+// isSentinel reports whether e names a sentinel error of the module.
+func (g *Generator) isSentinel(e ast.Expr) bool {
+	m, ok := e.(*ast.MemberExpr)
+	if !ok {
+		return false
+	}
+	_, sentinel := g.typeInfo.GoSentinels[m]
+	return sentinel
+}
+
+// genErrorIs is e, a comparison of a Go error with a sentinel error, as a
+// rt.Value: errors.Is of the Go errors the two hold.
+func (g *Generator) genErrorIs(e *ast.BinaryExpr) string {
+	// The sentinel is the target, on whichever side it is written, so that
+	// an error that wraps it is it both ways round.
+	err, target := e.Left, e.Right
+	if g.isSentinel(err) {
+		err, target = target, err
+	}
+	is := fmt.Sprintf("rt.ErrorIs(%s, %s)", g.boxValue(err), g.boxValue(target))
+	if e.Op == token.NEQ {
+		return "rt.Not(" + is + ")"
+	}
+	return is
+}
+
 func (g *Generator) genBinary(e *ast.BinaryExpr) string {
+	if g.isErrorIs(e) {
+		return g.genErrorIs(e)
+	}
 	l := g.genExpr(e.Left)
 	r := g.genExpr(e.Right)
 	switch e.Op {

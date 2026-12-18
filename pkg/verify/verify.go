@@ -480,6 +480,11 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 		if t.Repr == nil {
 			return r.goType(t)
 		}
+		if types.IsHeldError(t) {
+			// A Go error held from Go is the String of its message; which
+			// error it is goes with the value (val.goErr).
+			return stringSort, ""
+		}
 		return sort{}, fmt.Sprintf("the type %s is not supported (only integers, unsigned integers, runes, floats, bools, strings, lists, tuples, structs, sum types and dicts of them are)", spellType(t))
 	case types.MapType:
 		return r.dict(t, path)
@@ -510,6 +515,11 @@ type val struct {
 	// isNil is, of a Go slice, a Bool term that holds when the slice is nil,
 	// "" when that is not known (see goData).
 	isNil string
+	// goErr is, of a String that is a Go error held from Go (types.HeldError),
+	// the GoError term of that error, and of the Result of a Go call that
+	// fails, the GoError of its Err; "" when it is not known. Only where it
+	// is known can == with a sentinel, errors.Is, be translated.
+	goErr string
 }
 
 // fnVal is a function used as a value, which is known where it is applied: a
@@ -1074,7 +1084,7 @@ func (t *translator) define(base string, v val) val {
 		t.listOps[name] = op
 	}
 	t.bindOrigin(name, v.term)
-	return val{term: name, sort: v.sort, isNil: isNil}
+	return val{term: name, sort: v.sort, isNil: isNil, goErr: v.goErr}
 }
 
 // defineAs defines a value under the symbol given, or for a tuple under the
@@ -1095,7 +1105,7 @@ func (t *translator) defineAs(name string, v val) val {
 		t.listOps[name] = op
 	}
 	t.bindOrigin(name, v.term)
-	return val{term: name, sort: v.sort}
+	return val{term: name, sort: v.sort, goErr: v.goErr}
 }
 
 // ite chooses between two values of one sort, element by element for a tuple.
@@ -1769,6 +1779,9 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 		}
 		return val{term: fmt.Sprintf("(not %s)", r.term), sort: boolSort}, nil
 	case *ast.BinaryExpr:
+		if t.info.GoErrorIs[e] {
+			return t.errorIs(e, env)
+		}
 		return t.binary(e, env, hint)
 	case *ast.CallExpr:
 		return t.call(e, e, env, hint)

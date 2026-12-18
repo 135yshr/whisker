@@ -201,9 +201,6 @@ func (t *fn) sentinelRef(pos token.Pos, v *types.Var) Expr {
 		t.reject(pos, "%s", res.why)
 	}
 	s := res.s
-	if s.Twin != nil {
-		t.reject(pos, "%s and %s (%s) have the same message %q, so as Strings they cannot be told apart", s.Qualified, s.Twin.Qualified, s.Twin.At, s.Message)
-	}
 	if !t.sentinels[s] {
 		t.sentinels[s] = true
 		t.f.Sentinels = append(t.f.Sentinels, s)
