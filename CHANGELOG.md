@@ -1,3 +1,8 @@
+# [v0.106.0](https://github.com/135yshr/whisker/compare/v0.105.0...v0.106.0) (2026-12-18)
+
+## ✨ New Features
+- [`8b309d7`](https://github.com/135yshr/whisker/commit/8b309d7)  feat: verify reads parMap as it reads map (#172) (Issues: [`#172`](https://github.com/135yshr/whisker/issues/172) [`#103`](https://github.com/135yshr/whisker/issues/103))
+
 # [v0.105.0](https://github.com/135yshr/whisker/compare/v0.104.0...v0.105.0) (2026-12-18)
 
 ## ✨ New Features
