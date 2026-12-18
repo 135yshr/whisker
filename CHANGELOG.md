@@ -1,3 +1,8 @@
+# [v0.107.0](https://github.com/135yshr/whisker/compare/v0.106.1...v0.107.0) (2026-12-18)
+
+## ✨ New Features
+- [`5d6b29b`](https://github.com/135yshr/whisker/commit/5d6b29b)  feat: add par2 to par8, which run functions at once and answer a tuple (#177) (Issues: [`#177`](https://github.com/135yshr/whisker/issues/177) [`#104`](https://github.com/135yshr/whisker/issues/104))
+
 # [v0.106.1](https://github.com/135yshr/whisker/compare/v0.106.0...v0.106.1) (2026-12-18)
 
 ## 🐛 Bug Fixes
