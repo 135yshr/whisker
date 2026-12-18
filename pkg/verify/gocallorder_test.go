@@ -55,6 +55,10 @@ func MakeFirst(n int) []int { return []int{len(make([]int, n)), B(n)} }
 
 func MakeBefore(n int) []int { return []int{1 / (n + 1), len(make([]int, n))} }
 
+// An && whose only call is a make is ordered with the calls too, and still
+// only runs its right side where the left side lets it.
+func MakeInAnd(n int) (int, bool) { return 1 / (n + 1), n < 0 && len(make([]int, n)) > 0 }
+
 // A map literal is evaluated key, value, key, value.
 func MapLit(xs []string, n int) int {
 	m := map[string]int{xs[n]: B(n)}
@@ -88,7 +92,7 @@ func Loop(n int) int {
 	return s
 }
 `
-	names := []string{"lib.Sum", "lib.List", "lib.Pair", "lib.Assign", "lib.Cond", "lib.Inside", "lib.Short", "lib.Loop", "lib.AndLeft", "lib.AndRight", "lib.MapLit", "lib.MapPairs", "lib.Struct", "lib.AndInside", "lib.OrInside", "lib.MakeFirst", "lib.MakeBefore"}
+	names := []string{"lib.Sum", "lib.List", "lib.Pair", "lib.Assign", "lib.Cond", "lib.Inside", "lib.Short", "lib.Loop", "lib.AndLeft", "lib.AndRight", "lib.MapLit", "lib.MapPairs", "lib.Struct", "lib.AndInside", "lib.OrInside", "lib.MakeFirst", "lib.MakeBefore", "lib.MakeInAnd"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": lib}, names...)
 	for _, f := range funcs {
 		if f.Qualified == "lib.B" || f.Qualified == "lib.K" || f.Qualified == "lib.Q" {

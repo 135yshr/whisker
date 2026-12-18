@@ -244,12 +244,17 @@ func (h *hoister) expr(e Expr) Expr {
 // isLogic reports whether e is && or ||.
 func isLogic(e *Binary) bool { return e.Op == "&&" || e.Op == "||" }
 
-// weighs reports whether evaluating e calls a function or may panic.
+// weighs reports whether evaluating e calls a function (make among them) or
+// may panic.
 func weighs(e Expr) bool {
 	if e == nil || reflect.ValueOf(e).IsNil() {
 		return false
 	}
-	if _, ok := e.(*Call); ok || mayPanic(e) {
+	switch e.(type) {
+	case *Call, *Make:
+		return true
+	}
+	if mayPanic(e) {
 		return true
 	}
 	found := false
