@@ -407,9 +407,13 @@ type Slice struct {
 type Composite struct {
 	Fields []Expr
 	Keys   []Expr
-	T      Type
-	Zero   bool
-	At     Pos
+	// Order is the indexes of Fields of a struct in the order the literal
+	// writes them, which Go evaluates them in, where that is not the order
+	// of the fields; nil otherwise.
+	Order []int
+	T     Type
+	Zero  bool
+	At    Pos
 }
 
 // Append is append(X, Elems...): the slice X with Elems after its last

@@ -111,7 +111,8 @@ func (r *Reader) readFunc(importPath, name, key string, place int) (res result) 
 		f.Body = append(f.Body, &Assign{Targets: []string{v.Name}, Values: []Expr{zeroOf(v.T, f.At)}, At: f.At})
 	}
 	t.checkWrites(decl)
-	f.Body = append(f.Body, t.block(decl.Body.List)...)
+	// Calls are hoisted where gc would evaluate them before other operands.
+	f.Body = append(f.Body, t.hoistCalls(t.block(decl.Body.List))...)
 	// A function that calls itself is read as its own definition by
 	// recursion (see Func.Recursive), which has no loop in it.
 	if f.Recursive && f.Loops {

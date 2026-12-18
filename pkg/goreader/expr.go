@@ -313,6 +313,8 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 	}
 	at := t.pos(e.Pos())
 	fields := make([]Expr, len(ty.Fields))
+	var order []int
+	inOrder := true
 	for i, el := range e.Elts {
 		idx := i
 		val := el
@@ -330,13 +332,20 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 			t.reject(el.Pos(), "this field is not read")
 		}
 		fields[idx] = t.valueFor(val, ty.Fields[idx].Type)
+		if len(order) > 0 && idx < order[len(order)-1] {
+			inOrder = false
+		}
+		order = append(order, idx)
 	}
 	for i, f := range ty.Fields {
 		if fields[i] == nil {
 			fields[i] = zeroOf(f.Type, at)
 		}
 	}
-	return &Composite{Fields: fields, T: ty, At: at}
+	if inOrder {
+		order = nil
+	}
+	return &Composite{Fields: fields, Order: order, T: ty, At: at}
 }
 
 // sliceLit reads a slice written out, []T{a, b, c}, or an array, [n]T{a, b}:
