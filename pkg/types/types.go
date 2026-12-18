@@ -159,6 +159,13 @@ type FuncType struct {
 	// Effect is set for a function that may have side effects (effect fn). Equals does not look at it: whether one
 	// function may stand for another is not symmetric, see EffectFits.
 	Effect bool
+	// Unshown is, for the type of a lambda, the first call in its body of
+	// something not shown to have no side effects (a value whose type is not
+	// known, a method of a Go value). It is not an effect: it is noted
+	// whatever the mode, for parMap and par2 .. par8, which take only
+	// functions shown to be pure, and a binding of the lambda keeps it.
+	// Equals does not look at it.
+	Unshown string
 }
 
 // EffectFits reports whether a function of type src, as far as its effect goes,

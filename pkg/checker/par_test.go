@@ -25,6 +25,9 @@ func TestParNTakesOnlyPureFunctions(t *testing.T) {
 		{name: "a lambda that calls a function of unknown type",
 			wsk:  "g := fn(f) { par2(fn() { f() }, fn() { 1 }) }\nprint(g(fn() { 1 }))\n",
 			want: "par2 takes only a pure function, and this one calls f, whose type is not known, so it cannot be shown to have no side effects"},
+		{name: "a lambda bound to a name that calls a function of unknown type",
+			wsk:  "g := fn(u) {\n  f := fn() { u() }\n  par2(f, fn() { 1 })\n}\nprint(g(fn() { 1 }))\n",
+			want: "par2 takes only a pure function, and f calls u, whose type is not known, so it cannot be shown to have no side effects"},
 	})
 }
 

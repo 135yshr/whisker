@@ -468,8 +468,13 @@ func (c *Checker) checkParMapArg(e *ast.CallExpr, name string) {
 			c.addError(pos, "%s takes only a pure function, and %s; %s", name, what, instead)
 			continue
 		}
-		if lam, isLambda := fn.(*ast.LambdaExpr); isLambda && c.lambdaUnshown[lam] != "" {
-			c.addError(pos, "%s takes only a pure function, and this one %s, so it cannot be shown to have no side effects", name, c.lambdaUnshown[lam])
+		if ft, isFunc := types.Unwrap(c.typeOf(fn)).(types.FuncType); isFunc && ft.Unshown != "" {
+			// A lambda, given here or bound to a name first.
+			who := c.argText(fn)
+			if _, isLambda := fn.(*ast.LambdaExpr); isLambda {
+				who = "this one"
+			}
+			c.addError(pos, "%s takes only a pure function, and %s %s, so it cannot be shown to have no side effects", name, who, ft.Unshown)
 			continue
 		}
 		if c.isUnknownValue(fn) {
