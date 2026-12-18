@@ -112,6 +112,11 @@ func Append(n int) int {
 	return len(xs)
 }
 
+func Operand(n int) int {
+	xs := []int{1}
+	return 1/n + map[string]int{"a": xs[5]}["a"]
+}
+
 func Mixed(n int) int { return add(1/n, 2) + B(n) }
 
 func Cond(n int) int {
@@ -146,7 +151,7 @@ func EntryFirst(n int, p *named) int {
 
 var orderFuncs = []string{
 	"Sum", "Diff", "Unary", "Slice", "Array", "Struct", "Written", "Args", "Nested", "Return", "Assign",
-	"Len", "Cut", "Make", "Index", "Left", "Right", "Or", "Short", "Map", "Write", "Append", "Mixed", "Cond", "Key", "KeyFirst", "Entry", "EntryFirst",
+	"Len", "Cut", "Make", "Index", "Left", "Right", "Or", "Short", "Map", "Write", "Append", "Operand", "Mixed", "Cond", "Key", "KeyFirst", "Entry", "EntryFirst",
 }
 
 func TestTheModelEvaluatesCallsBeforeTheOtherOperandsAsGoDoes(t *testing.T) {
