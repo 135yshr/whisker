@@ -22,6 +22,11 @@ func goNamed(v Value) reflect.Type {
 	if !ok || o.Origin() == nil {
 		return nil
 	}
+	if s, isString := v.(*String); isString && s.held {
+		// A Go error held from Go is read as its message: text, which
+		// keeps no type of the error's through the operators.
+		return nil
+	}
 	t := reflect.TypeOf(o.Origin())
 	if t.PkgPath() == "" {
 		return nil

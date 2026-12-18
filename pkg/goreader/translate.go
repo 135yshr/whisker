@@ -907,7 +907,8 @@ func (t *fn) recvUses() {
 }
 
 // importsOf lists the import paths of the packages other than p whose names
-// decl uses, in its signature or its body, sorted. A constant is not one: it
+// decl uses, in its signature or its body, and of the types the aliases it
+// uses stand for, sorted. A constant is not one: it
 // is read as its value, whether it is named where it is declared or through a
 // constant of p, and nothing of its package is run.
 func importsOf(p *pkgData, decl *ast.FuncDecl) []string {
@@ -918,14 +919,24 @@ func importsOf(p *pkgData, decl *ast.FuncDecl) []string {
 			return true
 		}
 		obj := p.info.Uses[id]
-		if obj == nil || obj.Pkg() == nil || obj.Pkg() == p.types {
+		if obj == nil || obj.Pkg() == nil {
 			return true
 		}
 		if _, isConst := obj.(*types.Const); isConst {
 			return true
 		}
-		if p := obj.Pkg().Path(); !slices.Contains(out, p) {
-			out = append(out, p)
+		add := func(pkg *types.Package) {
+			if pkg != nil && pkg != p.types && !slices.Contains(out, pkg.Path()) {
+				out = append(out, pkg.Path())
+			}
+		}
+		add(obj.Pkg())
+		// An alias, of p's or another package's, names the type it stands
+		// for, which may be of a package that is named nowhere else.
+		if tn, isType := obj.(*types.TypeName); isType && tn.IsAlias() {
+			if named, isNamed := types.Unalias(tn.Type()).(*types.Named); isNamed {
+				add(named.Obj().Pkg())
+			}
 		}
 		return true
 	})

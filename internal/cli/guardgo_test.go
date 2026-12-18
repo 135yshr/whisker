@@ -209,3 +209,79 @@ func TestGuardReadsAReplaceOutsideTheRepository(t *testing.T) {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
+
+// guardRepoWithReplace is a repository in root/app whose go.mod replaces a
+// module outside it, with extra written before the first commit, and the
+// Go of the second commit changed but no looser.
+func guardRepoWithReplace(t *testing.T, root string, extra func(dir string)) string {
+	t.Helper()
+	writeGuardFile(t, root, "lib/go.mod", "module example.com/lib\n\ngo 1.27\n")
+	writeGuardFile(t, root, "lib/lib.go", "package lib\n\n// Twice is twice n.\nfunc Twice(n int) int { return n * 2 }\n")
+	dir := filepath.Join(root, "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	needGit(t)
+	gitRun(t, dir, "init", "-q")
+	gitRun(t, dir, "config", "user.email", "guard@example.com")
+	gitRun(t, dir, "config", "user.name", "guard")
+	gitRun(t, dir, "config", "commit.gpgsign", "false")
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n")
+	writeGuardFile(t, dir, "calc/calc.go", "package calc\n\nimport \"example.com/lib\"\n\n// Double is twice n.\nfunc Double(n int) int { return lib.Twice(n) }\n")
+	writeGuardFile(t, dir, "main.wsk", "import go \"example.com/app/calc\"\n\nfn twice(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == n * 2\n{\n  calc.double(n)\n}\n")
+	extra(dir)
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "first")
+	commitGo(t, dir, "package calc\n\nimport \"example.com/lib\"\n\n// Double is twice n.\nfunc Double(n int) int { return lib.Twice(n) + 0 }\n")
+	return dir
+}
+
+func TestGuardIgnoresAGoModThatBuildsNothing(t *testing.T) {
+	offlineGo(t)
+	dir := guardRepoWithReplace(t, t.TempDir(), func(dir string) {
+		writeGuardFile(t, dir, "calc/testdata/broken/go.mod", "this is not a go.mod\n")
+		writeGuardFile(t, dir, "_old/go.mod", "module\n")
+	})
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 0 || !strings.Contains(out, "No declarations loosened since HEAD~1") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+func TestGuardDoesNotEditAGoModThroughALink(t *testing.T) {
+	offlineGo(t)
+	root := t.TempDir()
+	shared := "module example.com/tools\n\ngo 1.27\n\nreplace example.com/x => ../../../x\n"
+	writeGuardFile(t, root, "shared/go.mod", shared)
+	dir := guardRepoWithReplace(t, root, func(dir string) {
+		if err := os.MkdirAll(filepath.Join(dir, "tools"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(root, "shared", "go.mod"), filepath.Join(dir, "tools", "go.mod")); err != nil {
+			t.Skip("no symbolic links here:", err)
+		}
+	})
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 0 || !strings.Contains(out, "No declarations loosened since HEAD~1") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "shared", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != shared {
+		t.Errorf("the go.mod a link names was changed:\n%s", got)
+	}
+}
+
+// A type alias names the package of the type it stands for: a function that
+// comes to use one depends on that package, though it names it nowhere.
+func TestGuardCountsThePackageAnAliasStandsFor(t *testing.T) {
+	offlineGo(t)
+	dir := goGuardRepo(t)
+	commitGo(t, dir, "package calc\n\nimport \"time\"\n\ntype span = time.Duration\n\n// Double is twice n.\nfunc Double(n int) int {\n\tvar s span = span(n)\n\treturn int(s) * 2\n}\n")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 1 || !strings.Contains(out, `depends on the Go package "time" now`) {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}

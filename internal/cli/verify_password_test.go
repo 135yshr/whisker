@@ -231,6 +231,20 @@ func TestAnErrorComparedForEachElementIsNotProved(t *testing.T) {
 	}
 }
 
+// Two sentinels named in a function given to map are known for every
+// element, with nothing left open: their comparison is not refused there.
+func TestTwoSentinelsComparedForEachElementAreProved(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/twin\"\n\n"+
+		"fn none(xs List[Int]) List[Bool]\n  ensures len(result) == len(xs)\n{\n  map(xs, fn(x) { twin.errA != twin.errB })\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "twin/twin.go", twinGo)
+	out, errs, _ := verifyIn(t, "-strict", path)
+	if !strings.Contains(out, "proved: none") {
+		t.Errorf("not proved:\nstdout:\n%s\nstderr:\n%s", out, errs)
+	}
+}
+
 // Which Go error a String holds is not carried through a function's result
 // or parameter, nor into a binding written String: a run holds plain text
 // there, at least where the function's types are known, and a sentinel is

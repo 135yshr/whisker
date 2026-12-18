@@ -278,7 +278,18 @@ func (t *translator) sentinel(e *ast.MemberExpr, m types.GoMember) (val, error) 
 	}
 	t.usesStrings = true
 	t.need(errorSort)
-	return val{term: stringLit(s.Message), sort: stringSort, goErr: errorLit(int64(s.ID), s.Message)}, nil
+	return val{term: stringLit(s.Message), sort: stringSort, goErr: sentinelErr(s)}, nil
+}
+
+// sentinelErr is the GoError term of a sentinel. A goErr that is one is known
+// to be that sentinel, and no error the standard library made.
+func sentinelErr(s *goreader.Sentinel) string {
+	return errorLit(int64(s.ID), s.Message)
+}
+
+// isSentinelErr reports whether the GoError term e is a sentinel's.
+func isSentinelErr(e string) bool {
+	return strings.HasPrefix(e, "(goerr ") && !strings.HasPrefix(e, "(goerr "+bvLit(errorMade, sort{bits: 32})+" ") && e != nilError
 }
 
 // errorIs translates x == pkg.errX and x != pkg.errX, which compare two Go
@@ -306,6 +317,14 @@ func (t *translator) errorIs(e *ast.BinaryExpr, env scope) (val, error) {
 	// and is left to the solver as any Bool. That Bool is one symbol: in a
 	// function given to map, filter or fold, said once for every element, it
 	// would make every element's answer the same, which Go's need not be.
+	if isSentinelErr(errs[0]) && isSentinelErr(errs[1]) {
+		// Two sentinels are one exactly when they are the same one.
+		term := fmt.Sprintf("(= (goerr_id %s) (goerr_id %s))", errs[0], errs[1])
+		if e.Op == token.NEQ {
+			term = "(not " + term + ")"
+		}
+		return val{term: term, sort: boolSort}, nil
+	}
 	if t.perElement > 0 {
 		return val{}, unsup("%s in a function given to map, filter or fold is not supported: whether an error the standard library made wraps a sentinel is left open once, not for each element", ast.ExprString(e))
 	}

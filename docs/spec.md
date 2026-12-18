@@ -2690,13 +2690,22 @@ the two Go errors with `errors.Is`, not their messages: two sentinels with the
 same message are two errors, and an error that wraps `ErrX` is `pkg.errX`,
 whichever side the sentinel is written on. The other side must be a Go error:
 one held from Go, or a value of a Go type that is an error (a named string
-type with an `Error` method, say, read as the field of a struct). A `String`,
+type with an `Error` method, say, read as the field of a struct). The wrapping
+followed is the standard library's: an error of a type of the standard
+library's, such as what `fmt.Errorf` with `%w` or `errors.Join` makes, is
+followed through its `Is` and `Unwrap` as `errors.Is` follows it, but an `Is` or
+`Unwrap` method of a type of the program's own module, or of a module it
+depends on, is not called, since a pure `fn` may compare and such a method may
+do anything. An error of such a type is a sentinel only when it is the
+sentinel itself (`==` in Go). A `String`,
 which has no Go error, is a compile error that says
 so: `Cannot compare String and error: password.errX is a sentinel error,
 compared by identity with errors.Is, and s is a String`. To compare messages,
 bind the sentinel to a `String` first, `m String := pkg.errX`, and compare `m`:
 a binding written `String` holds the message as text, with no Go error behind
-it, so `m` is no sentinel even where it reaches code whose types are not known.
+it, so `m` is no sentinel even where it reaches code whose types are not known,
+and the same is so where the value bound is of a type not known
+(`m String := id(pkg.errX)`).
 Every other `==` of an error, with another error or a `String`, compares
 messages, as `==` of two `String`s does.
 
@@ -3227,7 +3236,9 @@ what a `MarshalJSON` returned), so whether it is a sentinel is left open: no
 theorem is proved that rests on it either way. In a function given to `map`,
 `filter` or `fold`, which `verify` says once for every element, what is left
 open would be the same for every element, so such a comparison is refused
-there. Which error a value holds is known where it is bound straight from a
+there, unless both sides are sentinels named in the code, which leave nothing
+open. As the program does not call the `Is` or `Unwrap` of the module's own
+types, an error of such a type is no sentinel unless it is that sentinel. Which error a value holds is known where it is bound straight from a
 Go call's `Result`: a `match` of its `Err`, and a binding of the call, or of
 that `Err`, by name. Elsewhere, such as through a function's parameter or result, a binding
 written `String`, an `if` that chooses between

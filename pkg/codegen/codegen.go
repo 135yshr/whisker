@@ -888,6 +888,22 @@ func (g *Generator) genTailCall(s *ast.ReturnStmt, genArg func(ast.Expr) string)
 	return fmt.Sprintf("%s = %s\ncontinue __tail", strings.Join(targets, ", "), strings.Join(values, ", "))
 }
 
+// genTypedTailCall is genTailCall in a function whose types are known: each
+// argument is what the parameter it is passed for takes natively.
+func (g *Generator) genTypedTailCall(s *ast.ReturnStmt) string {
+	ft, ok := g.typeInfo.FuncTypes[g.tailFn.Name]
+	call := s.Value.(*ast.CallExpr)
+	if !ok || len(ft.Params) != len(call.Args) {
+		return g.genTailCall(s, g.genTypedExpr)
+	}
+	i := 0
+	return g.genTailCall(s, func(a ast.Expr) string {
+		v := g.nativeArg(a, ft.Params[i])
+		i++
+		return v
+	})
+}
+
 func (g *Generator) isFullyTypedFunc(fn *ast.FuncStmt) bool {
 	if g.typeInfo == nil {
 		return false
@@ -994,7 +1010,7 @@ func (g *Generator) genTypedVarStmt(s *ast.VarStmt) string {
 		}
 		return g.genDiscard(s)
 	}
-	if g.toText(s) {
+	if g.toText(s) && types.IsHeldError(t) {
 		code := fmt.Sprintf("var %s string = %s\n_ = %s", goIdent(s.Name), unboxToNative(g.genExpr(s.Value), types.StringType{}), goIdent(s.Name))
 		g.bindNativeVar(s.Name, types.StringType{})
 		return code
@@ -1014,14 +1030,15 @@ func (g *Generator) genTypedVarStmt(s *ast.VarStmt) string {
 	}
 	// A boxed value may be a result. It is a value like any other: only `?`
 	// passes a failure on.
-	code := fmt.Sprintf("var %s rt.Value = %s\n_ = %s", goIdent(s.Name), g.genExpr(s.Value), goIdent(s.Name))
+	code := fmt.Sprintf("var %s rt.Value = %s\n_ = %s", goIdent(s.Name), g.boundValue(s), goIdent(s.Name))
 	code += g.readSpilled(s)
 	g.bindNativeVar(s.Name, nil)
 	return code
 }
 
-// toText reports whether s binds a Go error held from Go to a name written
-// String: the name holds its message as text, with no Go error behind it.
+// toText reports whether s binds a Go error held from Go, or a value that may
+// be one, to a name written String: the name holds its message as text, with
+// no Go error behind it.
 func (g *Generator) toText(s *ast.VarStmt) bool {
 	if g.typeInfo == nil {
 		return false
@@ -1031,7 +1048,10 @@ func (g *Generator) toText(s *ast.VarStmt) bool {
 		return false
 	}
 	_, isString := types.Unwrap(ann).(types.StringType)
-	return isString && types.IsHeldError(g.getExprType(s.Value))
+	t := g.getExprType(s.Value)
+	// A value whose type is not known may be such an error too: rt.Text
+	// leaves any other value as it is.
+	return isString && (types.IsHeldError(t) || t == nil || types.IsAny(t))
 }
 
 // boundValue is the value s binds, as a rt.Value.
@@ -1069,7 +1089,7 @@ func (g *Generator) genDiscard(s *ast.VarStmt) string {
 
 func (g *Generator) genTypedReturnStmt(s *ast.ReturnStmt) string {
 	if g.isTailCall(s) {
-		return g.genTailCall(s, g.genTypedExpr)
+		return g.genTypedTailCall(s)
 	}
 	if m := g.tailMatchOf(s); m != nil {
 		return g.genTailMatch(m, true)

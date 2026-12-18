@@ -212,20 +212,34 @@ func (g *goSince) oldTree() (string, error) {
 // itself: the tree is written elsewhere, and what is outside it is not.
 func (g *goSince) keepOutsideReplaces(tree string) error {
 	return filepath.WalkDir(tree, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || d.Name() != "go.mod" {
+		if err != nil {
 			return err
+		}
+		if d.IsDir() {
+			// The go command builds no module under these, so their go.mod
+			// files (a test's fixtures, perhaps not valid) are left alone.
+			if n := d.Name(); p != tree && (n == "testdata" || n == "vendor" || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		// A go.mod that is a link is not edited: what it names may be
+		// outside the tree.
+		if d.Name() != "go.mod" || d.Type()&fs.ModeSymlink != 0 {
+			return nil
 		}
 		out, err := exec.Command("go", "mod", "edit", "-json", p).Output()
 		if err != nil {
-			return fmt.Errorf("cannot read %s: %v", p, err)
+			// One the go command cannot read builds nothing either.
+			return nil
 		}
 		var mod struct {
 			Replace []struct {
 				Old, New struct{ Path, Version string }
 			}
 		}
-		if jerr := json.Unmarshal(out, &mod); jerr != nil {
-			return fmt.Errorf("cannot read %s: %v", p, jerr)
+		if json.Unmarshal(out, &mod) != nil {
+			return nil
 		}
 		rel, err := filepath.Rel(tree, filepath.Dir(p))
 		if err != nil {

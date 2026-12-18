@@ -46,3 +46,36 @@ func TestAHeldErrorOfANamedStringTypeIsItsMessage(t *testing.T) {
 		t.Errorf("toAny of a value read as itself: %#v, %v; want codeErr(\"bad\")", got, err)
 	}
 }
+
+// wrapErr is an error of the program's own module with Is and Unwrap.
+type wrapErr struct{ inner error }
+
+func (w *wrapErr) Error() string        { return "wrap" }
+func (w *wrapErr) Is(target error) bool { panic("Is ran") }
+func (w *wrapErr) Unwrap() error        { panic("Unwrap ran") }
+
+// ErrorIs follows the wrapping of the standard library's errors, but runs no
+// Is or Unwrap of a type of the program's own modules, which may do anything:
+// such an error is a sentinel only by ==, through the standard library's
+// wrapping or not.
+func TestErrorIsRunsNoMethodOfTheModule(t *testing.T) {
+	a := errors.New("a")
+	w := &wrapErr{inner: a}
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{w, false},
+		{fmt.Errorf("ctx: %w", w), false},
+		{errors.Join(errors.New("b"), w), false},
+		{errors.Join(w, a), true},
+		{fmt.Errorf("ctx: %w", fmt.Errorf("more: %w", a)), true},
+	} {
+		if got := ErrorIs(HeldError(c.err), HeldError(a)).(*Bool).Val; got != c.want {
+			t.Errorf("ErrorIs(%v, a) = %v, want %v", c.err, got, c.want)
+		}
+	}
+	if got := ErrorIs(HeldError(w), HeldError(w)).(*Bool).Val; !got {
+		t.Errorf("an error is itself")
+	}
+}

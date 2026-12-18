@@ -1,9 +1,11 @@
 package rt
 
 import (
-	"errors"
 	"fmt"
+	"reflect"
+	"runtime/debug"
 	"strings"
+	"sync"
 )
 
 // The Result the language predeclares: Ok(value) and Err(error), an ordinary
@@ -30,12 +32,85 @@ func HeldError(err error) Value {
 }
 
 // ErrorIs reports whether the Go error v holds is the one target holds, or
-// wraps it, by errors.Is: == of a Go error and a sentinel error. A value that
-// holds no Go error is no error at all, and is not.
+// wraps it: == of a Go error and a sentinel error. A value that holds no Go
+// error is no error at all, and is not.
 func ErrorIs(v, target Value) Value {
 	err, ok := heldError(v)
 	want, wok := heldError(target)
-	return NewBool(ok && wok && errors.Is(err, want))
+	return NewBool(ok && wok && errorIs(err, want))
+}
+
+// errorIs is errors.Is, but it calls the Is and Unwrap methods of the
+// standard library's errors only (fmt.Errorf's %w, errors.Join, json's
+// MarshalerError): an error of any other type, the program's own module
+// included, is the target only when it is the target. A pure function runs
+// no Go that was not read, and such a method was not; and verify reads the
+// module's Go as wrapping no error.
+func errorIs(err, target error) bool {
+	for err != nil {
+		if t := reflect.TypeOf(err); t.Comparable() && err == target {
+			return true
+		}
+		if !fromStd(err) {
+			return false
+		}
+		if x, ok := err.(interface{ Is(error) bool }); ok && x.Is(target) {
+			return true
+		}
+		switch u := err.(type) {
+		case interface{ Unwrap() error }:
+			err = u.Unwrap()
+		case interface{ Unwrap() []error }:
+			for _, e := range u.Unwrap() {
+				if errorIs(e, target) {
+					return true
+				}
+			}
+			return false
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// modules are the module paths the program was built from, its own first.
+var modules = sync.OnceValue(func() []string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return nil
+	}
+	out := []string{info.Main.Path}
+	for _, d := range info.Deps {
+		out = append(out, d.Path)
+	}
+	return out
+})
+
+// fromStd reports whether err is of a type of the standard library: a named
+// type of a package that is in no module the program was built from.
+func fromStd(err error) bool {
+	t := reflect.TypeOf(err)
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	pkg := t.PkgPath()
+	if pkg == "" || pkg == "main" {
+		return false
+	}
+	mods := modules()
+	if mods == nil {
+		// Without build information, the standard library's paths are the
+		// ones whose first element has no dot.
+		first, _, _ := strings.Cut(pkg, "/")
+		return !strings.Contains(first, ".")
+	}
+	for _, m := range mods {
+		if m != "" && (pkg == m || strings.HasPrefix(pkg, m+"/")) {
+			return false
+		}
+	}
+	return true
 }
 
 // Text is v as text: a Go error held from Go becomes its message, with no Go
