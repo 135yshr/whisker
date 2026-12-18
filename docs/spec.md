@@ -2159,7 +2159,11 @@ a seed, as
 a `prop_` function's are, within the range of each Go type. The two must return
 the same results, and where Go panics, the model must break the question of the
 same kind: a division by zero, a negative shift count, an index or a slice
-out of range, or a `panic`. A program
+out of range, or a `panic`. Go evaluates the function calls of an
+expression (and `len`, `make`, `append`, a slice expression, `[]rune(s)`, and
+`&&` and `||`) before its other operands, in the order they are written, and
+the model does the same: in `1/n + b(n)` a panic in `b` is the first, and it
+is the one named. A program
 that runs them is built for the file, in the build directory its Go
 packages are read in, so it reaches what the module keeps unexported, and
 under an import path that lets it import a package behind an `internal`
