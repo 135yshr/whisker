@@ -1889,7 +1889,8 @@ either way, as an argument is. A counterexample shows a struct as
 `r = Err(true)`, `o = None`. A type that contains itself (a tree, a linked list)
 and a field of a type that is not translated are out of scope, and the reason
 names the type and the field. Besides `len`, only `map`, `filter` and `fold`
-over a list, `toBytes`, `toRunes` and `runesToString`, `runeToInt` and
+over a list (and `parMap`, which answers what `map` answers and is read as
+`map`, without reasoning about the goroutines), `toBytes`, `toRunes` and `runesToString`, `runeToInt` and
 `intToRune`, the builtins of strings (`upper`, `lower`, `trim`, `replace`,
 `pad`, `contains`, `indexOf`, `split`, `join`, `slice`), and `get` of a dict are
 translated (below); no other builtin is.
@@ -2010,7 +2011,7 @@ A pipe is another spelling of a call and is translated as one: `x |> f` is
 `f(x)` and `a |> f(b, c)` is `f(a, b, c)`, the value on the left taking the first
 place, so a callee's contract, `len` and a call of the function itself on the
 rest of a list are read the same way, and a chain (`x |> inc |> inc`) is two
-calls. A pipe into `map`, `filter` or `fold` is translated as the call; a pipe
+calls. A pipe into `map`, `parMap`, `filter` or `fold` is translated as the call; a pipe
 into another builtin is refused as a call of one is.
 
 A function used as a value is translated where it is applied. A lambda that is
