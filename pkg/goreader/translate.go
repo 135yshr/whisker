@@ -117,6 +117,7 @@ func (r *Reader) readFunc(importPath, name, key string, place int) (res result) 
 	if f.Recursive && f.Loops {
 		t.reject(decl.Name.Pos(), "a function that calls itself, directly or through others, is not read when it has a loop or calls a function that has one")
 	}
+	f.Imports = importsOf(p, decl)
 	return result{f: f, low: t.low}
 }
 
@@ -903,4 +904,77 @@ func (t *fn) recvUses() {
 		stack = append(stack, n)
 		return true
 	})
+}
+
+// typePackages adds to out the packages of the named types t is built from:
+// t itself, and what it is a pointer, slice, array, map or channel of, or a
+// function or struct made of.
+func typePackages(t types.Type, out []*types.Package) []*types.Package {
+	switch t := types.Unalias(t).(type) {
+	case *types.Named:
+		out = append(out, t.Obj().Pkg())
+		for arg := range t.TypeArgs().Types() {
+			out = typePackages(arg, out)
+		}
+	case *types.Pointer:
+		out = typePackages(t.Elem(), out)
+	case *types.Slice:
+		out = typePackages(t.Elem(), out)
+	case *types.Array:
+		out = typePackages(t.Elem(), out)
+	case *types.Chan:
+		out = typePackages(t.Elem(), out)
+	case *types.Map:
+		out = typePackages(t.Elem(), typePackages(t.Key(), out))
+	case *types.Signature:
+		for v := range t.Params().Variables() {
+			out = typePackages(v.Type(), out)
+		}
+		for v := range t.Results().Variables() {
+			out = typePackages(v.Type(), out)
+		}
+	case *types.Struct:
+		for f := range t.Fields() {
+			out = typePackages(f.Type(), out)
+		}
+	}
+	return out
+}
+
+// importsOf lists the import paths of the packages other than p whose names
+// decl uses, in its signature or its body, and of the types the aliases it
+// uses stand for, sorted. A constant is not one: it
+// is read as its value, whether it is named where it is declared or through a
+// constant of p, and nothing of its package is run.
+func importsOf(p *pkgData, decl *ast.FuncDecl) []string {
+	var out []string
+	ast.Inspect(decl, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		obj := p.info.Uses[id]
+		if obj == nil || obj.Pkg() == nil {
+			return true
+		}
+		if _, isConst := obj.(*types.Const); isConst {
+			return true
+		}
+		add := func(pkg *types.Package) {
+			if pkg != nil && pkg != p.types && !slices.Contains(out, pkg.Path()) {
+				out = append(out, pkg.Path())
+			}
+		}
+		add(obj.Pkg())
+		// An alias, of p's or another package's, names the types it stands
+		// for, which may be of packages that are named nowhere else.
+		if tn, isType := obj.(*types.TypeName); isType && tn.IsAlias() {
+			for _, pkg := range typePackages(tn.Type(), nil) {
+				add(pkg)
+			}
+		}
+		return true
+	})
+	slices.Sort(out)
+	return out
 }

@@ -888,6 +888,22 @@ func (g *Generator) genTailCall(s *ast.ReturnStmt, genArg func(ast.Expr) string)
 	return fmt.Sprintf("%s = %s\ncontinue __tail", strings.Join(targets, ", "), strings.Join(values, ", "))
 }
 
+// genTypedTailCall is genTailCall in a function whose types are known: each
+// argument is what the parameter it is passed for takes natively.
+func (g *Generator) genTypedTailCall(s *ast.ReturnStmt) string {
+	ft, ok := g.typeInfo.FuncTypes[g.tailFn.Name]
+	call := s.Value.(*ast.CallExpr)
+	if !ok || len(ft.Params) != len(call.Args) {
+		return g.genTailCall(s, g.genTypedExpr)
+	}
+	i := 0
+	return g.genTailCall(s, func(a ast.Expr) string {
+		v := g.nativeArg(a, ft.Params[i])
+		i++
+		return v
+	})
+}
+
 func (g *Generator) isFullyTypedFunc(fn *ast.FuncStmt) bool {
 	if g.typeInfo == nil {
 		return false
@@ -994,6 +1010,11 @@ func (g *Generator) genTypedVarStmt(s *ast.VarStmt) string {
 		}
 		return g.genDiscard(s)
 	}
+	if g.toText(s) && types.IsHeldError(t) {
+		code := fmt.Sprintf("var %s string = %s\n_ = %s", goIdent(s.Name), unboxToNative(g.genExpr(s.Value), types.StringType{}), goIdent(s.Name))
+		g.bindNativeVar(s.Name, types.StringType{})
+		return code
+	}
 	if t != nil && !types.IsAny(t) {
 		// Generate the value before rebinding, so that `x := x + 1` reads
 		// the old binding.
@@ -1009,10 +1030,36 @@ func (g *Generator) genTypedVarStmt(s *ast.VarStmt) string {
 	}
 	// A boxed value may be a result. It is a value like any other: only `?`
 	// passes a failure on.
-	code := fmt.Sprintf("var %s rt.Value = %s\n_ = %s", goIdent(s.Name), g.genExpr(s.Value), goIdent(s.Name))
+	code := fmt.Sprintf("var %s rt.Value = %s\n_ = %s", goIdent(s.Name), g.boundValue(s), goIdent(s.Name))
 	code += g.readSpilled(s)
 	g.bindNativeVar(s.Name, nil)
 	return code
+}
+
+// toText reports whether s binds a Go error held from Go, or a value that may
+// be one, to a name written String: the name holds its message as text, with
+// no Go error behind it.
+func (g *Generator) toText(s *ast.VarStmt) bool {
+	if g.typeInfo == nil {
+		return false
+	}
+	ann, ok := g.typeInfo.BindingTypes[s]
+	if !ok {
+		return false
+	}
+	_, isString := types.Unwrap(ann).(types.StringType)
+	t := g.getExprType(s.Value)
+	// A value whose type is not known may be such an error too: rt.Text
+	// leaves any other value as it is.
+	return isString && (types.IsHeldError(t) || t == nil || types.IsAny(t))
+}
+
+// boundValue is the value s binds, as a rt.Value.
+func (g *Generator) boundValue(s *ast.VarStmt) string {
+	if g.toText(s) {
+		return fmt.Sprintf("rt.Text(%s)", g.genExpr(s.Value))
+	}
+	return g.genExpr(s.Value)
 }
 
 // readSpilled is the line that makes a name copied into another be read
@@ -1042,7 +1089,7 @@ func (g *Generator) genDiscard(s *ast.VarStmt) string {
 
 func (g *Generator) genTypedReturnStmt(s *ast.ReturnStmt) string {
 	if g.isTailCall(s) {
-		return g.genTailCall(s, g.genTypedExpr)
+		return g.genTypedTailCall(s)
 	}
 	if m := g.tailMatchOf(s); m != nil {
 		return g.genTailMatch(m, true)
@@ -1051,6 +1098,12 @@ func (g *Generator) genTypedReturnStmt(s *ast.ReturnStmt) string {
 		return "rt.Here(__caller)\nreturn"
 	}
 	t := g.getExprType(s.Value)
+	// A Go named type read as a number or text (time.Duration, a Go error
+	// held as its message) is held boxed, and a function that returns the
+	// number or text returns what it is read as.
+	if t != nil && numberOf(t) != nil && !isNativeType(types.Unwrap(t)) && g.currentReturnType != nil && isNativeType(g.currentReturnType) {
+		return fmt.Sprintf("return rt.Returning(__caller, %s)", unboxToNative(g.genExpr(s.Value), g.currentReturnType))
+	}
 	if t != nil && !types.IsAny(t) {
 		return fmt.Sprintf("return rt.Returning(__caller, %s)", g.genTypedExpr(s.Value))
 	}
@@ -1370,6 +1423,9 @@ func (g *Generator) genTypedOperands(e *ast.BinaryExpr) (left, right string, nat
 }
 
 func (g *Generator) genTypedBinary(e *ast.BinaryExpr) string {
+	if g.isErrorIs(e) {
+		return g.genErrorIs(e) + ".(*rt.Bool).Val"
+	}
 	// unit never compares natively. NewUnit allocates, so Go's == would weigh
 	// two pointers and always answer false; and reading unit as the other
 	// side's Go type would demand a string of it. Either side being unit goes
@@ -1605,7 +1661,7 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 		if isFullyTypedFuncType(ft) {
 			args := make([]string, len(e.Args))
 			for i, a := range e.Args {
-				args[i] = g.genTypedExpr(a)
+				args[i] = g.nativeArg(a, ft.Params[i])
 			}
 			goType := ""
 			if n := len(args); n > 0 && n <= len(ft.Params) {
@@ -1629,6 +1685,16 @@ func (g *Generator) genDispatchedCall(e *ast.CallExpr) string {
 		return unboxToNative(boxed, t)
 	}
 	return boxed
+}
+
+// nativeArg is a, an argument of a function that takes want as a native Go
+// value. A Go named type read as a number or text (time.Duration, a Go error
+// held as its message) is held boxed, and is handed on as what it is read as.
+func (g *Generator) nativeArg(a ast.Expr, want types.Type) string {
+	if t := g.getExprType(a); t != nil && numberOf(t) != nil && !isNativeType(types.Unwrap(t)) {
+		return unboxToNative(g.boxValue(a), want)
+	}
+	return g.genTypedExpr(a)
 }
 
 func (g *Generator) boxValue(expr ast.Expr) string {
@@ -1775,9 +1841,9 @@ func (g *Generator) genStmtInner(stmt ast.Stmt) string {
 		// A top-level binding is declared at package level instead, so that
 		// functions can read it; only the assignment stays here, keeping
 		// the source order of the program.
-		code := fmt.Sprintf("var %s rt.Value = %s\n_ = %s", goIdent(s.Name), g.genExpr(s.Value), goIdent(s.Name))
+		code := fmt.Sprintf("var %s rt.Value = %s\n_ = %s", goIdent(s.Name), g.boundValue(s), goIdent(s.Name))
 		if s == g.hoistedVar {
-			code = fmt.Sprintf("%s = %s", goIdent(s.Name), g.genExpr(s.Value))
+			code = fmt.Sprintf("%s = %s", goIdent(s.Name), g.boundValue(s))
 		}
 		code += g.readSpilled(s)
 		g.bindNativeVar(s.Name, nil)
@@ -2018,11 +2084,11 @@ func (g *Generator) genExpr(expr ast.Expr) string {
 				if isUInt && g.typeInfo != nil && g.typeInfo.GoConsts[e] {
 					ref = "uint64(" + ref + ")"
 				}
-				// A sentinel error of the module is the String of its
-				// message.
+				// A sentinel error of the module is held as the Go error it
+				// is, read as its message.
 				if g.typeInfo != nil {
 					if _, ok := g.typeInfo.GoSentinels[e]; ok {
-						ref += ".Error()"
+						return fmt.Sprintf("rt.HeldError(%s)", ref)
 					}
 				}
 				return g.goRunes(fmt.Sprintf("rt.FromGo(%s)", ref), g.getExprType(e))
@@ -2109,7 +2175,47 @@ func (g *Generator) genUnary(e *ast.UnaryExpr) string {
 	}
 }
 
+// isErrorIs reports whether e compares a Go error with a sentinel error,
+// which is errors.Is (see checker.TypeInfo.GoErrorIs). A mutant of such a
+// comparison (== made !=) is a node the checker did not see, and compares
+// the same operands, so a sentinel operand says it too.
+func (g *Generator) isErrorIs(e *ast.BinaryExpr) bool {
+	if g.typeInfo == nil || (e.Op != token.EQ && e.Op != token.NEQ) {
+		return false
+	}
+	return g.typeInfo.GoErrorIs[e] || g.isSentinel(e.Left) || g.isSentinel(e.Right)
+}
+
+// isSentinel reports whether e names a sentinel error of the module.
+func (g *Generator) isSentinel(e ast.Expr) bool {
+	m, ok := e.(*ast.MemberExpr)
+	if !ok {
+		return false
+	}
+	_, sentinel := g.typeInfo.GoSentinels[m]
+	return sentinel
+}
+
+// genErrorIs is e, a comparison of a Go error with a sentinel error, as a
+// rt.Value: errors.Is of the Go errors the two hold.
+func (g *Generator) genErrorIs(e *ast.BinaryExpr) string {
+	// The sentinel is the target, on whichever side it is written, so that
+	// an error that wraps it is it both ways round.
+	err, target := e.Left, e.Right
+	if g.isSentinel(err) {
+		err, target = target, err
+	}
+	is := fmt.Sprintf("rt.ErrorIs(%s, %s)", g.boxValue(err), g.boxValue(target))
+	if e.Op == token.NEQ {
+		return "rt.Not(" + is + ")"
+	}
+	return is
+}
+
 func (g *Generator) genBinary(e *ast.BinaryExpr) string {
+	if g.isErrorIs(e) {
+		return g.genErrorIs(e)
+	}
 	l := g.genExpr(e.Left)
 	r := g.genExpr(e.Right)
 	switch e.Op {
@@ -2364,7 +2470,7 @@ func (g *Generator) genPartialCall(fnName string, ft types.FuncType, suppliedArg
 		var captureLines []string
 		for i, a := range suppliedArgs {
 			captureLines = append(captureLines,
-				fmt.Sprintf("__c%d := %s", i, g.genTypedExpr(a)))
+				fmt.Sprintf("__c%d := %s", i, g.nativeArg(a, ft.Params[i])))
 		}
 		var callArgs []string
 		for i := range suppliedArgs {

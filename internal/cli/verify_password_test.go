@@ -114,28 +114,155 @@ var (
 	ErrC = errors.New("other")
 )
 
-func Pick(n int) error {
+func Pick(n int) (int, error) {
 	if n > 0 {
-		return ErrA
+		return 0, ErrA
 	}
-	return ErrC
+	return 0, ErrC
 }
 `
 
-// A theorem that uses a sentinel whose message another sentinel shares is
-// refused, naming both and the message; one that uses only a sentinel with a
-// message of its own is proved.
-func TestASentinelWithATwinIsRefused(t *testing.T) {
+// Two sentinels with the same message are told apart: == with a sentinel is
+// errors.Is, which the proof reads as the identity of the Go error. Pick
+// returns ErrA, which has ErrB's message too, so a theorem that it is ErrA is
+// proved, one that it is ErrB is refuted with the input, and comparing its
+// message still finds the message.
+func TestTwoSentinelsWithOneMessageAreToldApart(t *testing.T) {
 	needZ3(t)
 	offlineGo(t)
-	path := goApp(t, "import go \"example.com/app/twin\"\n\nfn usesTwin(n Int) Bool\n  requires n > 0\n  ensures result\n{\n  twin.errA != \"\"\n}\n\nfn usesOther(n Int) Bool\n  ensures result\n{\n  twin.errC == \"other\"\n}\n")
+	head := "import go \"example.com/app/twin\"\n\n"
+	theorem := func(name, cond string) string {
+		return "fn " + name + "(n Int) Bool\n  requires n > 0\n  ensures result\n{\n  match twin.pick(n) {\n    Ok(u) => false\n    Err(e) => " + cond + "\n  }\n}\n\n"
+	}
+	path := goApp(t, head+
+		theorem("isA", "e == twin.errA")+
+		theorem("isB", "e == twin.errB")+
+		theorem("notB", "e != twin.errB")+
+		theorem("bound", "{\n      x := e\n      x == twin.errA && twin.errB != x\n    }")+
+		theorem("message", "e == \"same\""))
 	writeGuardFile(t, filepath.Dir(path), "twin/twin.go", twinGo)
 	out, errs, code := verifyIn(t, "-strict", path)
-	if code != 1 || strings.Contains(out, "proved: usesTwin") || !strings.Contains(out, "proved: usesOther") {
-		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	for _, w := range []string{"proved: isA\n", "proved: notB\n", "proved: bound\n", "proved: message\n", "counterexample: isB (n = "} {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing %q in:\nstdout:\n%s\nstderr:\n%s", w, out, errs)
+		}
 	}
-	want := "skipped: usesTwin (twin.errA is not supported: twin.ErrA and twin.ErrB (twin/twin.go:7) have the same message \"same\""
-	if !strings.Contains(out+errs, want) {
+	if code != 1 || strings.Contains(out, "proved: isB") || strings.Contains(out, "unknown:") || strings.Contains(out, "skipped:") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// Where the proof does not know which Go error a value holds, == with a
+// sentinel is refused, not read as a comparison of messages.
+func TestAnErrorOfUnknownIdentityIsNotComparedWithASentinel(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/twin\"\n\nfn isA(n Int) Bool\n  requires n > 0\n  ensures result\n{\n  r := if n > 5 { twin.pick(n) } else { twin.pick(n + 1) }\n  match r {\n    Ok(u) => false\n    Err(e) => e == twin.errA\n  }\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "twin/twin.go", twinGo)
+	out, errs, _ := verifyIn(t, "-strict", path)
+	want := "skipped: isA (e == twin.errA is not supported: which Go error e holds is known only where"
+	if !strings.Contains(out+errs, want) || strings.Contains(out, "proved: isA") {
 		t.Errorf("missing %q in:\nstdout:\n%s\nstderr:\n%s", want, out, errs)
+	}
+}
+
+// marshalGo has a MarshalJSON that fails with a sentinel, which json.Marshal
+// wraps in a *json.MarshalerError: errors.Is finds the sentinel through it.
+const marshalGo = `package js
+
+import (
+	"encoding/json"
+	"errors"
+)
+
+var ErrNeg = errors.New("negative")
+
+type T struct{ N int }
+
+func (t T) MarshalJSON() ([]byte, error) {
+	if t.N < 0 {
+		return []byte("x"), ErrNeg
+	}
+	return []byte("1"), nil
+}
+
+func Enc(n int) (string, error) {
+	b, err := json.Marshal(T{N: n})
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+`
+
+// An error the standard library made may wrap a sentinel, so whether it is
+// one is not proved either way; and a lambda's parameter compared with a
+// sentinel is compared as a Go error, as the program does, never by its
+// message.
+func TestAnErrorThatMayWrapASentinelIsNotProved(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/js\"\nimport go \"example.com/app/twin\"\n\n"+
+		"fn encNotNeg(n Int) Bool\n  requires n < 0 && n > -100\n  ensures result\n{\n  match js.enc(n) {\n    Ok(u) => false\n    Err(e) => e != js.errNeg\n  }\n}\n\n"+
+		"fn lam(n Int) Bool\n  ensures result\n{\n  g := fn(x) { x == twin.errA }\n  g(\"same\")\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "js/js.go", marshalGo)
+	writeGuardFile(t, filepath.Dir(path), "twin/twin.go", twinGo)
+	out, errs, _ := verifyIn(t, "-strict", path)
+	if strings.Contains(out, "proved: encNotNeg") || strings.Contains(out, "proved: lam") {
+		t.Errorf("proved what a run breaks:\nstdout:\n%s\nstderr:\n%s", out, errs)
+	}
+	if !strings.Contains(out, "skipped: lam (x == twin.errA is not supported") {
+		t.Errorf("lam not refused:\nstdout:\n%s\nstderr:\n%s", out, errs)
+	}
+}
+
+// In a function given to map, what is left open of an error the standard
+// library made would be one symbol for every element, where Go's answers may
+// differ: the comparison is refused there.
+func TestAnErrorComparedForEachElementIsNotProved(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/js\"\n\n"+
+		"fn allNeg(xs List[Int]) Bool\n  ensures result\n{\n  ys := map(xs, fn(x) {\n    match js.enc(x) {\n      Ok(u) => true\n      Err(e) => e == js.errNeg\n    }\n  })\n  len(ys) >= 0\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "js/js.go", marshalGo)
+	out, errs, _ := verifyIn(t, "-strict", path)
+	if strings.Contains(out, "proved: allNeg") || !strings.Contains(out, "in a function given to map, filter or fold is not supported: whether an error the standard library made wraps a sentinel") {
+		t.Errorf("not refused:\nstdout:\n%s\nstderr:\n%s", out, errs)
+	}
+}
+
+// Two sentinels named in a function given to map are known for every
+// element, with nothing left open: their comparison is not refused there.
+func TestTwoSentinelsComparedForEachElementAreProved(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/twin\"\n\n"+
+		"fn none(xs List[Int]) List[Bool]\n  ensures len(result) == len(xs)\n{\n  map(xs, fn(x) { twin.errA != twin.errB })\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "twin/twin.go", twinGo)
+	out, errs, _ := verifyIn(t, "-strict", path)
+	if !strings.Contains(out, "proved: none") {
+		t.Errorf("not proved:\nstdout:\n%s\nstderr:\n%s", out, errs)
+	}
+}
+
+// Which Go error a String holds is not carried through a function's result
+// or parameter, nor into a binding written String: a run holds plain text
+// there, at least where the function's types are known, and a sentinel is
+// not it. Such a comparison is refused, not proved by identity.
+func TestAnErrorIsNotKnownThroughAStringBoundary(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/twin\"\n\n"+
+		"fn message() String { twin.errA }\n\n"+
+		"fn viaCall() Bool\n  ensures result\n{\n  g := fn(x) { x == twin.errA }\n  g(message())\n}\n\n"+
+		"fn viaBinding() Bool\n  ensures result\n{\n  m String := twin.errA\n  g := fn(x) { x == twin.errA }\n  g(m)\n}\n\n"+
+		"fn same(s String) Bool { g := fn(x) { x == twin.errA }\n  g(s) }\n\n"+
+		"fn viaParam() Bool\n  ensures result\n{\n  same(twin.errA)\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "twin/twin.go", twinGo)
+	out, errs, _ := verifyIn(t, "-strict", path)
+	for _, name := range []string{"viaCall", "viaBinding", "viaParam"} {
+		if strings.Contains(out, "proved: "+name) {
+			t.Errorf("proved %s, which a run breaks:\nstdout:\n%s\nstderr:\n%s", name, out, errs)
+		}
 	}
 }

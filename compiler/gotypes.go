@@ -125,7 +125,7 @@ func (g *goPackages) Member(path, written string) (types.GoMember, error) {
 		// message. Any other error variable is a value of Go's, as it was.
 		if g.reader != nil && g.reader.InModule(path) && implementsError(obj.Type()) {
 			if s, rej := g.reader.Sentinel(path, pick); rej == nil {
-				m.Type, m.Sentinel, m.Message = types.StringType{}, true, s.Message
+				m.Type, m.Sentinel, m.Message = types.HeldError, true, s.Message
 			}
 		}
 	}

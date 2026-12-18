@@ -1,0 +1,330 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// goGuardRepo is a repository with a module whose Go a theorem reads, the
+// first version committed: Double is pure and reaches no other package.
+func goGuardRepo(t *testing.T) string {
+	t.Helper()
+	return guardRepo(t, map[string]string{
+		"go.mod":       "module example.com/app\n\ngo 1.27\n",
+		"calc/calc.go": "package calc\n\n// Double is twice n.\nfunc Double(n int) int { return n * 2 }\n",
+		"main.wsk":     "import go \"example.com/app/calc\"\n\nfn twice(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == n * 2\n{\n  calc.double(n)\n}\n",
+	})
+}
+
+// commitGo writes the Go file and commits it.
+func commitGo(t *testing.T, dir, src string) {
+	t.Helper()
+	writeGuardFile(t, dir, "calc/calc.go", src)
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "change the Go")
+}
+
+// A commit that makes a Go function a theorem reads impure is reported, with
+// why, though no .wsk file changed: the file is compared because its module's
+// Go did.
+func TestGuardReportsAGoFunctionThatIsNoLongerPure(t *testing.T) {
+	offlineGo(t)
+	dir := goGuardRepo(t)
+	commitGo(t, dir, "package calc\n\nvar calls int\n\n// Double is twice n, and counts its calls.\nfunc Double(n int) int {\n\tcalls++\n\treturn n * 2\n}\n")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	for _, w := range []string{
+		"main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: ",
+		"main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing %q in:\nstdout:\n%s\nstderr:\n%s", w, out, errs)
+		}
+	}
+	if code != 1 || !strings.Contains(errs, "loosened since HEAD~1") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	// Named, the file is compared the same way.
+	if out, errs, code := guardIn(t, dir, "-since", "HEAD~1", "main.wsk"); code != 1 || !strings.Contains(out, "was pure at HEAD~1 and is not now") {
+		t.Errorf("named: code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A commit after which a Go function a theorem reads depends on a Go package
+// it did not is reported as an import go added would be.
+func TestGuardReportsAGoFunctionThatDependsOnANewPackage(t *testing.T) {
+	offlineGo(t)
+	dir := goGuardRepo(t)
+	commitGo(t, dir, "package calc\n\nimport \"strings\"\n\n// Double is twice n.\nfunc Double(n int) int { return n*2 + strings.Count(\"\", \"x\") }\n")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	want := "main.wsk: Go calc.Double, which the proofs read, depends on the Go package \"strings\" now, and did not at HEAD~1 (as a Go import added)"
+	if code != 1 || !strings.Contains(out, want) {
+		t.Errorf("missing %q; code %d\nstdout:\n%s\nstderr:\n%s", want, code, out, errs)
+	}
+}
+
+// A change of the Go that keeps it pure, and reaching no other package, is
+// left to verify: guard passes.
+func TestGuardPassesAGoChangeThatKeepsItPure(t *testing.T) {
+	offlineGo(t)
+	dir := goGuardRepo(t)
+	commitGo(t, dir, "package calc\n\n// Double is twice n.\nfunc Double(n int) int { return n + n }\n")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 0 || !strings.Contains(out, "No declarations loosened since HEAD~1") || strings.Contains(out, "is not now") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A commit that changes only a .go file a theorem reads makes check -since
+// prove the theorem again, against the Go as it is: here it no longer holds.
+func TestCheckSinceProvesATheoremAgainWhenOnlyItsGoChanged(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	dir := goGuardRepo(t)
+	main := filepath.Join(dir, "main.wsk")
+	if out, errs, code := checkIn(t, "-since", "HEAD", main); code != 0 || !strings.Contains(out, "proved: twice") {
+		t.Fatalf("before: code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	commitGo(t, dir, "package calc\n\n// Double is three times n.\nfunc Double(n int) int { return n * 3 }\n")
+	out, errs, code := checkIn(t, "-since", "HEAD~1", main)
+	for _, w := range []string{"counterexample: twice", "  confirmed by a run: "} {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing %q in:\nstdout:\n%s\nstderr:\n%s", w, out, errs)
+		}
+	}
+	if code != 1 || strings.Contains(out, "proved: twice") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A Go file whose name is not plain ASCII, which git prints quoted unless
+// asked not to, is a change of the module's Go like any other.
+func TestGuardReadsAGoFileWhoseNameIsNotASCII(t *testing.T) {
+	offlineGo(t)
+	dir := guardRepo(t, map[string]string{
+		"go.mod":       "module example.com/app\n\ngo 1.27\n",
+		"calc/calc.go": "package calc\n\n// Double is twice n.\nfunc Double(n int) int { return twice(n) }\n",
+		"calc/日本.go":   "package calc\n\nfunc twice(n int) int { return n * 2 }\n",
+		"main.wsk":     "import go \"example.com/app/calc\"\n\nfn twice(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == n * 2\n{\n  calc.double(n)\n}\n",
+	})
+	writeGuardFile(t, dir, "calc/日本.go", "package calc\n\nvar calls int\n\nfunc twice(n int) int {\n\tcalls++\n\treturn n * 2\n}\n")
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "change the Go")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	want := "main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: "
+	if code != 1 || !strings.Contains(out, want) || !strings.Contains(out, "(calc/日本.go)") {
+		t.Errorf("missing %q; code %d\nstdout:\n%s\nstderr:\n%s", want, code, out, errs)
+	}
+}
+
+// The revision's Go is read whole: a file an export-ignore attribute names,
+// which git archive would leave out, is read all the same.
+func TestGuardReadsGoThatIsExportIgnored(t *testing.T) {
+	offlineGo(t)
+	dir := guardRepo(t, map[string]string{
+		".gitattributes": "calc/calc.go export-ignore\n",
+		"go.mod":         "module example.com/app\n\ngo 1.27\n",
+		"calc/calc.go":   "package calc\n\n// Double is twice n.\nfunc Double(n int) int { return n * 2 }\n",
+		"main.wsk":       "import go \"example.com/app/calc\"\n\nfn twice(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == n * 2\n{\n  calc.double(n)\n}\n",
+	})
+	commitGo(t, dir, "package calc\n\n// Double is twice n.\nfunc Double(n int) int { return n + n }\n")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 0 || !strings.Contains(out, "No declarations loosened since HEAD~1") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A constant of another package is read as its value, named directly or
+// through a constant of the function's own package: nothing of that package
+// runs, so it is no dependency.
+func TestGuardDoesNotCountAConstantAsADependency(t *testing.T) {
+	offlineGo(t)
+	for _, src := range []string{
+		"package calc\n\nimport \"unicode/utf8\"\n\nconst limit = utf8.RuneSelf\n\n// Double is twice n.\nfunc Double(n int) int { return n*2 + limit - 128 }\n",
+		"package calc\n\nimport \"unicode/utf8\"\n\n// Double is twice n.\nfunc Double(n int) int { return n*2 + utf8.RuneSelf - 128 }\n",
+	} {
+		dir := goGuardRepo(t)
+		commitGo(t, dir, src)
+		out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+		if code != 0 || strings.Contains(out, "depends on the Go package") {
+			t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+		}
+	}
+}
+
+// A program named through a symbolic link to the repository is in the module
+// git names by the link's target: its Go is compared all the same.
+func TestGuardComparesTheGoOfAProgramNamedThroughALink(t *testing.T) {
+	offlineGo(t)
+	dir := goGuardRepo(t)
+	commitGo(t, dir, "package calc\n\nvar calls int\n\n// Double is twice n, and counts its calls.\nfunc Double(n int) int {\n\tcalls++\n\treturn n * 2\n}\n")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip("no symbolic links:", err)
+	}
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1", filepath.Join(link, "main.wsk"))
+	if code != 1 || !strings.Contains(out, "was pure at HEAD~1 and is not now") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A go.mod that is gone since the revision leaves the Go the proofs read
+// then unread now: that is no comparison, and fails rather than passes.
+func TestGuardFailsWhereTheModuleIsGone(t *testing.T) {
+	offlineGo(t)
+	dir := goGuardRepo(t)
+	gitRun(t, dir, "rm", "-q", "go.mod")
+	gitRun(t, dir, "commit", "-q", "-m", "drop the module")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code == 0 || !strings.Contains(out+errs, "cannot read the Go of main.wsk") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A replace by a path that leaves the repository is read where that path is
+// from the repository, though the revision's tree is written elsewhere.
+func TestGuardReadsAReplaceOutsideTheRepository(t *testing.T) {
+	offlineGo(t)
+	root := t.TempDir()
+	writeGuardFile(t, root, "lib/go.mod", "module example.com/lib\n\ngo 1.27\n")
+	writeGuardFile(t, root, "lib/lib.go", "package lib\n\n// Twice is twice n.\nfunc Twice(n int) int { return n * 2 }\n")
+	dir := filepath.Join(root, "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	needGit(t)
+	gitRun(t, dir, "init", "-q")
+	gitRun(t, dir, "config", "user.email", "guard@example.com")
+	gitRun(t, dir, "config", "user.name", "guard")
+	gitRun(t, dir, "config", "commit.gpgsign", "false")
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n")
+	writeGuardFile(t, dir, "calc/calc.go", "package calc\n\nimport \"example.com/lib\"\n\n// Double is twice n.\nfunc Double(n int) int { return lib.Twice(n) }\n")
+	writeGuardFile(t, dir, "main.wsk", "import go \"example.com/app/calc\"\n\nfn twice(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == n * 2\n{\n  calc.double(n)\n}\n")
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "first")
+	commitGo(t, dir, "package calc\n\nimport \"example.com/lib\"\n\n// Double is twice n.\nfunc Double(n int) int { return lib.Twice(n) + 0 }\n")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 0 || !strings.Contains(out, "No declarations loosened since HEAD~1") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// guardRepoWithReplace is a repository in root/app whose go.mod replaces a
+// module outside it, with extra written before the first commit, and the
+// Go of the second commit changed but no looser.
+func guardRepoWithReplace(t *testing.T, root string, extra func(dir string)) string {
+	t.Helper()
+	writeGuardFile(t, root, "lib/go.mod", "module example.com/lib\n\ngo 1.27\n")
+	writeGuardFile(t, root, "lib/lib.go", "package lib\n\n// Twice is twice n.\nfunc Twice(n int) int { return n * 2 }\n")
+	dir := filepath.Join(root, "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	needGit(t)
+	gitRun(t, dir, "init", "-q")
+	gitRun(t, dir, "config", "user.email", "guard@example.com")
+	gitRun(t, dir, "config", "user.name", "guard")
+	gitRun(t, dir, "config", "commit.gpgsign", "false")
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n")
+	writeGuardFile(t, dir, "calc/calc.go", "package calc\n\nimport \"example.com/lib\"\n\n// Double is twice n.\nfunc Double(n int) int { return lib.Twice(n) }\n")
+	writeGuardFile(t, dir, "main.wsk", "import go \"example.com/app/calc\"\n\nfn twice(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == n * 2\n{\n  calc.double(n)\n}\n")
+	extra(dir)
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "first")
+	commitGo(t, dir, "package calc\n\nimport \"example.com/lib\"\n\n// Double is twice n.\nfunc Double(n int) int { return lib.Twice(n) + 0 }\n")
+	return dir
+}
+
+func TestGuardIgnoresAGoModThatBuildsNothing(t *testing.T) {
+	offlineGo(t)
+	dir := guardRepoWithReplace(t, t.TempDir(), func(dir string) {
+		writeGuardFile(t, dir, "calc/testdata/broken/go.mod", "this is not a go.mod\n")
+		writeGuardFile(t, dir, "_old/go.mod", "module\n")
+	})
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 0 || !strings.Contains(out, "No declarations loosened since HEAD~1") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+func TestGuardDoesNotEditAGoModThroughALink(t *testing.T) {
+	offlineGo(t)
+	root := t.TempDir()
+	shared := "module example.com/tools\n\ngo 1.27\n\nreplace example.com/x => ../../../x\n"
+	writeGuardFile(t, root, "shared/go.mod", shared)
+	dir := guardRepoWithReplace(t, root, func(dir string) {
+		if err := os.MkdirAll(filepath.Join(dir, "tools"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(root, "shared", "go.mod"), filepath.Join(dir, "tools", "go.mod")); err != nil {
+			t.Skip("no symbolic links here:", err)
+		}
+	})
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 0 || !strings.Contains(out, "No declarations loosened since HEAD~1") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "shared", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != shared {
+		t.Errorf("the go.mod a link names was changed:\n%s", got)
+	}
+}
+
+// A type alias names the package of the type it stands for: a function that
+// comes to use one depends on that package, though it names it nowhere.
+func TestGuardCountsThePackageAnAliasStandsFor(t *testing.T) {
+	offlineGo(t)
+	dir := goGuardRepo(t)
+	commitGo(t, dir, "package calc\n\nimport \"time\"\n\ntype span = time.Duration\n\n// Double is twice n.\nfunc Double(n int) int {\n\tvar s span = span(n)\n\treturn int(s) * 2\n}\n")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 1 || !strings.Contains(out, `depends on the Go package "time" now`) {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// An alias of a type built from another package's, a slice of it here,
+// names that package too.
+func TestGuardCountsThePackageOfACompositeAlias(t *testing.T) {
+	offlineGo(t)
+	dir := goGuardRepo(t)
+	commitGo(t, dir, "package calc\n\nimport \"time\"\n\ntype spans = []time.Duration\n\n// Double is twice n.\nfunc Double(n int) int {\n\tvar s spans\n\treturn n*2 + len(s)\n}\n")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 1 || !strings.Contains(out, `depends on the Go package "time" now`) {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A program's module may be in a directory the go command's patterns skip,
+// such as _app: a replace of its go.mod that leaves the repository is read
+// from where it is all the same.
+func TestGuardReadsAReplaceOfAModuleInAnUnderscoreDirectory(t *testing.T) {
+	offlineGo(t)
+	root := t.TempDir()
+	writeGuardFile(t, root, "lib/go.mod", "module example.com/lib\n\ngo 1.27\n")
+	writeGuardFile(t, root, "lib/lib.go", "package lib\n\n// Twice is twice n.\nfunc Twice(n int) int { return n * 2 }\n")
+	repo := filepath.Join(root, "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	needGit(t)
+	gitRun(t, repo, "init", "-q")
+	gitRun(t, repo, "config", "user.email", "guard@example.com")
+	gitRun(t, repo, "config", "user.name", "guard")
+	gitRun(t, repo, "config", "commit.gpgsign", "false")
+	dir := filepath.Join(repo, "_app")
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../../lib\n")
+	writeGuardFile(t, dir, "calc/calc.go", "package calc\n\nimport \"example.com/lib\"\n\n// Double is twice n.\nfunc Double(n int) int { return lib.Twice(n) }\n")
+	writeGuardFile(t, dir, "main.wsk", "import go \"example.com/app/calc\"\n\nfn twice(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == n * 2\n{\n  calc.double(n)\n}\n")
+	gitRun(t, repo, "add", "-A")
+	gitRun(t, repo, "commit", "-q", "-m", "first")
+	writeGuardFile(t, dir, "calc/calc.go", "package calc\n\nimport \"example.com/lib\"\n\n// Double is twice n.\nfunc Double(n int) int { return lib.Twice(n) + 0 }\n")
+	gitRun(t, repo, "commit", "-q", "-am", "second")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 0 || !strings.Contains(out, "No declarations loosened since HEAD~1") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}

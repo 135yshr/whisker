@@ -2,7 +2,10 @@ package rt
 
 import (
 	"fmt"
+	"reflect"
+	"runtime/debug"
 	"strings"
+	"sync"
 )
 
 // The Result the language predeclares: Ok(value) and Err(error), an ordinary
@@ -21,9 +24,126 @@ func Err(e Value) Value {
 	return NewVariant(SumResult, VariantErr, []string{"error"}, e)
 }
 
+// HeldError is the Go error err held as a Whisker value: a String, its
+// message, that keeps err, so that Go is handed err where it wants an error
+// and ErrorIs compares err itself.
+func HeldError(err error) Value {
+	return &String{Val: err.Error(), origin: origin{err}, held: true}
+}
+
+// ErrorIs reports whether the Go error v holds is the one target holds, or
+// wraps it: == of a Go error and a sentinel error. A value that holds no Go
+// error is no error at all, and is not.
+func ErrorIs(v, target Value) Value {
+	err, ok := heldError(v)
+	want, wok := heldError(target)
+	return NewBool(ok && wok && errorIs(err, want))
+}
+
+// errorIs is errors.Is, but it calls the Is and Unwrap methods of the
+// standard library's errors only (fmt.Errorf's %w, errors.Join, json's
+// MarshalerError): an error of any other type, the program's own module
+// included, is the target only when it is the target. A pure function runs
+// no Go that was not read, and such a method was not; and verify reads the
+// module's Go as wrapping no error.
+func errorIs(err, target error) bool {
+	for err != nil {
+		if t := reflect.TypeOf(err); t.Comparable() && err == target {
+			return true
+		}
+		if !fromStd(err) {
+			return false
+		}
+		if x, ok := err.(interface{ Is(error) bool }); ok && x.Is(target) {
+			return true
+		}
+		switch u := err.(type) {
+		case interface{ Unwrap() error }:
+			err = u.Unwrap()
+		case interface{ Unwrap() []error }:
+			for _, e := range u.Unwrap() {
+				if errorIs(e, target) {
+					return true
+				}
+			}
+			return false
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// modules are the module paths the program was built from, its own first.
+var modules = sync.OnceValue(func() []string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return nil
+	}
+	out := []string{info.Main.Path}
+	for _, d := range info.Deps {
+		out = append(out, d.Path)
+	}
+	return out
+})
+
+// fromStd reports whether err is of a type of the standard library: a named
+// type of a package that is in no module the program was built from.
+func fromStd(err error) bool {
+	t := reflect.TypeOf(err)
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	pkg := t.PkgPath()
+	if pkg == "" || pkg == "main" {
+		return false
+	}
+	mods := modules()
+	if mods == nil {
+		// Without build information, the standard library's paths are the
+		// ones whose first element has no dot.
+		first, _, _ := strings.Cut(pkg, "/")
+		return !strings.Contains(first, ".")
+	}
+	for _, m := range mods {
+		if m != "" && (pkg == m || strings.HasPrefix(pkg, m+"/")) {
+			return false
+		}
+	}
+	return true
+}
+
+// Text is v as text: a Go error held from Go becomes its message, with no Go
+// error behind it, as a binding written String holds it.
+func Text(v Value) Value {
+	if s, ok := v.(*String); ok && s.held {
+		return NewString(s.Val)
+	}
+	return v
+}
+
+// isHeldError reports whether s is a Go error HeldError made, rather than a
+// value of a named Go string type that is an error, which is held as itself.
+// It is marked where it is made: a Go error of a named string type returned
+// as an error is held by HeldError, and its message need not be its text.
+func isHeldError(s *String) bool {
+	_, ok := s.from.(error)
+	return ok && s.held
+}
+
+// heldError is the Go error v holds, if it holds one.
+func heldError(v Value) (error, bool) {
+	o, ok := v.(Origin)
+	if !ok {
+		return nil, false
+	}
+	err, ok := o.Origin().(error)
+	return err, ok
+}
+
 // ErrOf is the Result of a failure that came from outside the program and has
-// no type of its own, such as the error a Go function returned: an Err that
-// holds the text of the failure as a string.
+// no type of its own: an Err that holds the text of the failure as a string.
+// The error a Go function returned is held whole instead (HeldError).
 func ErrOf(format string, args ...any) Value {
 	return Err(NewString(fmt.Sprintf(format, args...)))
 }

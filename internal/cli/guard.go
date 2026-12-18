@@ -27,14 +27,23 @@ type guardTarget struct {
 	dir  string // where git runs
 	spec string // the path git reads the old version by, relative to dir
 	path string // the current file, which may no longer exist
+	top  string // the top of its repository
+	rel  string // its path relative to top, slash separated
+	// forGo is set when the file is compared only because the Go of its
+	// module changed (see guardgo.go).
+	forGo bool
 }
 
 // runGuard compares the declarations of each file with the ones it had at a git
 // revision, and reports each that was loosened: a contract clause removed or
 // changed, a pure function made effectful, a function with a contract removed,
-// a Go import added. Those are what a person reviews; everything else is left
-// to the checks. It answers the exit status: 1 when something was loosened or a
-// file could not be compared.
+// a Go import added; and, where the Go of the file's module changed, a Go
+// function its proofs read that is no longer pure or depends on a Go package
+// it did not (see guardgo.go). With no files named, the files compared are the
+// .wsk files changed since the revision and those whose module's Go changed.
+// Those are what a person reviews; everything else is left to the checks. It
+// answers the exit status: 1 when something was loosened or a file could not
+// be compared.
 func runGuard(args []string, stdout, stderr io.Writer) int {
 	since := ""
 	var patterns []string
@@ -61,6 +70,25 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	// What changed, and the revision's tree, are read once per repository.
+	sinces := map[string]*goSince{}
+	sinceAt := func(top string) (*goSince, error) {
+		if g, ok := sinces[top]; ok {
+			return g, nil
+		}
+		g, err := newGoSince(top, since)
+		if err != nil {
+			return nil, err
+		}
+		sinces[top] = g
+		return g, nil
+	}
+	defer func() {
+		for _, g := range sinces {
+			g.release()
+		}
+	}()
+
 	var targets []guardTarget
 	if len(patterns) == 0 {
 		top, err := gitOutput(".", "rev-parse", "--show-toplevel")
@@ -73,24 +101,35 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "error: %s is not a revision of this repository\n", since)
 			return 1
 		}
-		changed, err := gitOutput(top, "diff", "--name-only", "--no-renames", since)
+		gs, err := sinceAt(top)
 		if err != nil {
-			fmt.Fprintf(stderr, "error: git cannot compare with %s: %v\n", since, err)
+			fmt.Fprintf(stderr, "error: %v\n", err)
 			return 1
 		}
-		fresh, err := gitOutput(top, "ls-files", "--others", "--exclude-standard")
+		seen := map[string]bool{}
+		for _, name := range gs.changed {
+			if !strings.HasSuffix(name, dialect.Whisker.Ext) {
+				continue
+			}
+			seen[name] = true
+			targets = append(targets, guardTarget{name: name, dir: top, spec: name, path: filepath.Join(top, filepath.FromSlash(name)), top: top, rel: name})
+		}
+		// A program whose module's Go changed is compared too, though it did
+		// not change itself: what its proofs read of Go may have.
+		tracked, err := gitOutput(top, "ls-files", "-z", "--", "*"+dialect.Whisker.Ext)
 		if err != nil {
 			fmt.Fprintf(stderr, "error: git cannot list files: %v\n", err)
 			return 1
 		}
-		seen := map[string]bool{}
-		for _, name := range strings.Split(changed+fresh, "\n") {
-			name = strings.TrimSpace(name)
-			if name == "" || seen[name] || !strings.HasSuffix(name, dialect.Whisker.Ext) {
+		for _, name := range append(gitPaths(tracked), gs.changed...) {
+			if seen[name] || !strings.HasSuffix(name, dialect.Whisker.Ext) {
 				continue
 			}
 			seen[name] = true
-			targets = append(targets, guardTarget{name: name, dir: top, spec: name, path: filepath.Join(top, filepath.FromSlash(name))})
+			path := filepath.Join(top, filepath.FromSlash(name))
+			if len(gs.goChanged(path)) > 0 && importsGo(path) {
+				targets = append(targets, guardTarget{name: name, dir: top, spec: name, path: path, top: top, rel: name, forGo: true})
+			}
 		}
 		slices.SortFunc(targets, func(a, b guardTarget) int { return strings.Compare(a.name, b.name) })
 	} else {
@@ -109,7 +148,18 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintf(stderr, "error: %s is not a revision of the repository of %s\n", since, f)
 				return 1
 			}
-			targets = append(targets, guardTarget{name: f, dir: dir, spec: "./" + filepath.Base(f), path: f})
+			top, err := gitOutput(dir, "rev-parse", "--show-toplevel")
+			if err != nil {
+				fmt.Fprintf(stderr, "error: guard needs a git repository: %v\n", err)
+				return 1
+			}
+			prefix, err := gitOutput(dir, "rev-parse", "--show-prefix")
+			if err != nil {
+				fmt.Fprintf(stderr, "error: guard needs a git repository: %v\n", err)
+				return 1
+			}
+			rel := strings.TrimSpace(prefix) + filepath.Base(f)
+			targets = append(targets, guardTarget{name: f, dir: dir, spec: "./" + filepath.Base(f), path: f, top: strings.TrimSpace(top), rel: rel})
 		}
 	}
 
@@ -145,6 +195,24 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		lines, notes := guardCompareWith(t.name, oldProg, newProg, solverProver(oldProg, newProg))
+		if newSrc != "" {
+			gs, err := sinceAt(t.top)
+			if err != nil {
+				fmt.Fprintf(stderr, "error: %v\n", err)
+				return 1
+			}
+			if changed := gs.goChanged(t.path); len(changed) > 0 {
+				if t.forGo {
+					notes = append(notes, fmt.Sprintf("%s: compared because the Go of its module changed since %s (%s)", t.name, since, shortList(changed)))
+				}
+				goLines, err := gs.guardGo(t.name, t.rel, t.path, oldProg)
+				if err != nil {
+					fmt.Fprintf(stderr, "error: %v\n", err)
+					status = 1
+				}
+				lines = append(lines, goLines...)
+			}
+		}
 		for _, line := range lines {
 			fmt.Fprintln(stdout, line)
 			status = 1

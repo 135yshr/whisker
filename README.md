@@ -88,7 +88,7 @@ whisker run hello.wsk
 | `whisker fmt [-w] <files...>` | Format source files |
 | `whisker lint [files...]` | Run static analysis |
 | `whisker verify [files...]` | Prove the contracts of pure functions with z3 |
-| `whisker guard -since <rev>` | Report contracts and effects loosened since a git revision |
+| `whisker guard -since <rev>` | Report contracts, effects and the Go the proofs read loosened since a git revision |
 | `whisker check [-since <rev>]` | `verify -strict`, and with `-since` also `guard`: the one command for CI or an agent hook |
 | `whisker export lean <file.wsk>` | Write pure functions and their contracts as Lean 4 |
 

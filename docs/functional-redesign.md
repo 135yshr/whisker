@@ -424,7 +424,7 @@ After P1 to P8 were implemented, the design was settled as follows. §0 to §2 a
 - `Result` is the only mechanism for failure: `Result` / `Ok` / `Err`, and `Option` / `Some` / `None`.
 - The type of a failure is a sum type you declare yourself, `String`, or `Option` (when no reason is needed).
 - `?` has four forms: `r?`, `r ? f` (maps the error with `f` and passes it on), `o ? f` (turns an `Option` into an `Err`), and `o?` (inside a function that returns an `Option`). `?` can be used on any `Result[T, E]` (`E` has to be assignable to the error type the function declares).
-- `parseInt` / `parseFloat` return an `Option`. A Go call whose last result is an `error` returns a `Result[T, String]`.
+- `parseInt` / `parseFloat` return an `Option`. A Go call whose last result is an `error` returns a `Result[T, error]`, whose `Err` is the Go error read as its text.
 - A Go output argument is written as `_` in the call (for example `json.unmarshal(text, _)`). The bridge creates the target and returns it as the result.
 - A value of unknown type (`Dynamic`) is read as a `T` with an Elm-style decoder, `Decoder[T]`. `decode` returns a `Result[T, String]`, and every decoder builtin is pure.
 
@@ -455,7 +455,7 @@ After P1 to P8 were implemented, the design was settled as follows. §0 to §2 a
 | The compile error for unused values, and discarding with `_` | Implemented |
 | `Result` / `Option` as the only mechanism for failure | Implemented |
 | The four forms of `?` (`r?` `r ? f` `o ? f` `o?`) | Implemented |
-| `parseInt` / `parseFloat` return an `Option`; a Go `error` is a `Result[T, String]` | Implemented |
+| `parseInt` / `parseFloat` return an `Option`; a Go `error` is a `Result[T, error]` | Implemented |
 | The Go output argument `_` | Implemented |
 | The unsigned integer `UInt` and the conversions `toUInt` / `toInt` | Implemented |
 | The Elm-style JSON decoder `Decoder[T]` | Implemented |

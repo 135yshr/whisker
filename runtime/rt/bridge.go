@@ -351,7 +351,7 @@ func callReflected(ctx context.Context, what string, fn reflect.Value, args []Va
 }
 
 // callAndRecover makes the call. A function whose last result is an error
-// answers a Result: Ok of what it returned, or Err of the text of the error. A panic is the
+// answers a Result: Ok of what it returned, or Err of the error. A panic is the
 // library's failure: an Err for such a function, and a defect for any other.
 //
 // What is being called is someone else's code, reached by reflection. A
@@ -370,7 +370,9 @@ func callAndRecover(what string, fn reflect.Value, in, targets []reflect.Value) 
 				panic(r)
 			}
 			if returnsError(fn.Type()) {
-				v = ErrOf("%s came apart: %v", what, r)
+				// The Err of a Go call holds a Go error, so one Go wants
+				// as an error takes it.
+				v = Err(HeldError(fmt.Errorf("%s came apart: %v", what, r)))
 				return
 			}
 			v = Defect("error: %s came apart: %v", what, r)
@@ -394,7 +396,7 @@ func resultOf(what string, t reflect.Type, out []reflect.Value) Value {
 	}
 	last := out[len(out)-1]
 	if !isNothing(last) {
-		return ErrOf("%s", last.Interface().(error).Error())
+		return Err(HeldError(last.Interface().(error)))
 	}
 	return Ok(valuesOf(out[:len(out)-1]))
 }
@@ -922,6 +924,13 @@ func toAny(v Value) (any, error) {
 	// key, and a url.URL marshals under Go's names for it. A pointer to a plain
 	// number or text is the exception, read through rather than handed on, since
 	// what is asked of a call taking anything is the thing and not the way to it.
+	// A Go error held from Go (HeldError) is handed on as the message it is
+	// read as: where Go takes any value it is text, as the program reads it,
+	// and json.Marshal of it is that text and not {}. Where Go wants an error,
+	// it is the error.
+	if s, ok := v.(*String); ok && isHeldError(s) {
+		return s.Val, nil
+	}
 	if o, ok := v.(Origin); ok && o.Origin() != nil {
 		from := o.Origin()
 		if rv := reflect.ValueOf(from); rv.Kind() == reflect.Pointer && rv.Elem().Kind() != reflect.Struct {

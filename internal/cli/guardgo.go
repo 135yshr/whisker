@@ -1,0 +1,378 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/types"
+	"github.com/135yshr/whisker/pkg/verify"
+	"github.com/135yshr/whisker/pkg/whisker"
+)
+
+// What a proof reads of Go is part of what it proves: a theorem about a pure
+// Go function holds of that function as it was read. So guard also reads the
+// Go of the revision, where a program's own Go changed since, and reports what
+// a person reviews as they review a contract loosened:
+//
+//   - a Go function the proofs read as pure at the revision that is not pure
+//     now, with why;
+//   - a Go package that such a function, or one it calls, depends on now and
+//     did not then, which is as an `import go` added.
+//
+// Whatever else changed in the Go is left to verify, which proves the theorems
+// again against the Go as it is.
+
+// goSince is what changed in the repository at top since a revision, and the
+// revision's tree, read once, when it is needed.
+type goSince struct {
+	top, since string
+	changed    []string // paths relative to top, slash separated
+	tree       string   // the revision's tree, extracted; "" until read
+	release    func()
+}
+
+// newGoSince lists the files changed at top since rev: in the work tree, the
+// index or a commit, and those git does not track yet.
+func newGoSince(top, since string) (*goSince, error) {
+	changed, err := gitOutput(top, "diff", "-z", "--name-only", "--no-renames", since)
+	if err != nil {
+		return nil, fmt.Errorf("git cannot compare with %s: %v", since, err)
+	}
+	fresh, err := gitOutput(top, "ls-files", "-z", "--others", "--exclude-standard")
+	if err != nil {
+		return nil, fmt.Errorf("git cannot list files: %v", err)
+	}
+	g := &goSince{top: top, since: since, release: func() {}}
+	seen := map[string]bool{}
+	for _, name := range gitPaths(changed + fresh) {
+		if !seen[name] {
+			seen[name] = true
+			g.changed = append(g.changed, name)
+		}
+	}
+	slices.Sort(g.changed)
+	return g, nil
+}
+
+// gitPaths splits what git printed with -z: the paths as they are, which
+// without -z it quotes when they are not plain ASCII.
+func gitPaths(out string) []string {
+	var paths []string
+	for _, name := range strings.Split(out, "\x00") {
+		if name != "" {
+			paths = append(paths, name)
+		}
+	}
+	return paths
+}
+
+// goChanged lists the files of Go changed under the module of the program at
+// path (the nearest directory above it with a go.mod): .go files, go.mod and
+// go.sum. A program outside a module, or in one whose Go did not change, has
+// none. A program whose go.mod is gone since has the module it was in at the
+// revision: the nearest directory above it whose go.mod changed.
+func (g *goSince) goChanged(path string) []string {
+	top := g.top
+	if resolved, err := filepath.EvalSymlinks(top); err == nil {
+		top = resolved
+	}
+	at := path
+	if abs, err := filepath.Abs(path); err == nil {
+		at = abs
+	}
+	if resolved, err := filepath.EvalSymlinks(filepath.Dir(at)); err == nil {
+		at = filepath.Join(resolved, filepath.Base(at))
+	}
+	mod := moduleRoot(at)
+	if mod == "" {
+		mod = g.goneModule(top, at)
+	}
+	if mod == "" {
+		return nil
+	}
+	rel, err := filepath.Rel(top, mod)
+	if err != nil || !filepath.IsLocal(rel) && rel != "." {
+		return nil
+	}
+	prefix := filepath.ToSlash(rel) + "/"
+	if rel == "." {
+		prefix = ""
+	}
+	var out []string
+	for _, name := range g.changed {
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		base := filepath.Base(name)
+		if strings.HasSuffix(name, ".go") || base == "go.mod" || base == "go.sum" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// goneModule is the nearest directory above the program at path, under top,
+// whose go.mod changed since the revision, or "".
+func (g *goSince) goneModule(top, path string) string {
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		rel, err := filepath.Rel(top, dir)
+		if err != nil || !filepath.IsLocal(rel) && rel != "." {
+			return ""
+		}
+		mod := "go.mod"
+		if rel != "." {
+			mod = filepath.ToSlash(rel) + "/go.mod"
+		}
+		if slices.Contains(g.changed, mod) {
+			return dir
+		}
+		if rel == "." {
+			return ""
+		}
+	}
+}
+
+// moduleRoot is the nearest directory above path, its own included, that has
+// a go.mod, or "".
+func moduleRoot(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return ""
+	}
+	for dir := filepath.Dir(abs); ; {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return ""
+		}
+		dir = up
+	}
+}
+
+// oldTree writes the revision's tree into a directory of its own, once, and
+// answers it. It is checked out through an index of its own, not archived:
+// git archive leaves out what an export-ignore attribute names, and the
+// revision's Go is read whole.
+func (g *goSince) oldTree() (string, error) {
+	if g.tree != "" {
+		return g.tree, nil
+	}
+	dir, err := os.MkdirTemp("", "whisker-guard-*")
+	if err != nil {
+		return "", err
+	}
+	index := filepath.Join(dir, "index")
+	tree := filepath.Join(dir, "tree")
+	git := func(args ...string) error {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = g.top
+		cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+index)
+		var errb bytes.Buffer
+		cmd.Stderr = &errb
+		if runErr := cmd.Run(); runErr != nil {
+			if msg := strings.TrimSpace(errb.String()); msg != "" {
+				return errors.New(msg)
+			}
+			return runErr
+		}
+		return nil
+	}
+	err = git("read-tree", g.since)
+	if err == nil {
+		err = git("checkout-index", "--all", "--prefix="+tree+string(filepath.Separator))
+	}
+	if err == nil {
+		err = g.keepOutsideReplaces(tree)
+	}
+	if err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	g.tree = tree
+	g.release = func() { os.RemoveAll(dir) }
+	return tree, nil
+}
+
+// keepOutsideReplaces points each replace of a go.mod in tree by a relative
+// path that leaves the repository at where that path is from the repository
+// itself: the tree is written elsewhere, and what is outside it is not.
+func (g *goSince) keepOutsideReplaces(tree string) error {
+	return filepath.WalkDir(tree, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		// A go.mod that is a link is not edited: what it names may be
+		// outside the tree. Every other go.mod is, wherever it is: a
+		// program's module may be in a directory the go command's patterns
+		// skip, such as _app.
+		if d.IsDir() || d.Name() != "go.mod" || d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		out, err := exec.Command("go", "mod", "edit", "-json", p).Output()
+		if err != nil {
+			// One the go command cannot read, such as a test's fixture,
+			// builds nothing either.
+			return nil
+		}
+		var mod struct {
+			Replace []struct {
+				Old, New struct{ Path, Version string }
+			}
+		}
+		if json.Unmarshal(out, &mod) != nil {
+			return nil
+		}
+		rel, err := filepath.Rel(tree, filepath.Dir(p))
+		if err != nil {
+			return err
+		}
+		for _, r := range mod.Replace {
+			to := filepath.FromSlash(r.New.Path)
+			local := strings.HasPrefix(r.New.Path, "./") || strings.HasPrefix(r.New.Path, "../")
+			if r.New.Version != "" || !local {
+				continue
+			}
+			inTree := filepath.Join(rel, to)
+			if filepath.IsLocal(inTree) {
+				continue
+			}
+			from := r.Old.Path
+			if r.Old.Version != "" {
+				from += "@" + r.Old.Version
+			}
+			abs := filepath.Join(g.top, inTree)
+			if out, err := exec.Command("go", "mod", "edit", "-replace", from+"="+abs, p).CombinedOutput(); err != nil {
+				return fmt.Errorf("cannot point %s at %s: %v: %s", from, abs, err, strings.TrimSpace(string(out)))
+			}
+		}
+		return nil
+	})
+}
+
+// goRead is a Go function or method a program's proofs read: the package's
+// import path, and the name as Go spells it (Type.Method for a method).
+type goRead struct{ path, name string }
+
+// goReads lists the Go functions and methods of its module that prog reads
+// as pure, checked against gp.
+func goReads(prog *ast.Program, gp types.GoPackages) []goRead {
+	info, _ := checker.New(checker.WithGoPackages(gp)).Check(prog)
+	seen := map[goRead]bool{}
+	var out []goRead
+	for _, ms := range []map[*ast.MemberExpr]types.GoMember{info.GoReadFuncs, info.GoReadMethods} {
+		for _, m := range ms {
+			r := goRead{m.Path, m.Name}
+			if !seen[r] {
+				seen[r] = true
+				out = append(out, r)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b goRead) int {
+		if c := strings.Compare(a.path, b.path); c != 0 {
+			return c
+		}
+		return strings.Compare(a.name, b.name)
+	})
+	return out
+}
+
+// guardGo compares the Go that the program at rel (relative to the
+// repository's top), as it was at the revision, read with oldProg, with the
+// Go as it is now, at path. It answers the lines to report, each a loosening,
+// or an error when either cannot be read: that is no comparison, and fails.
+func (g *goSince) guardGo(name, rel, path string, oldProg *ast.Program) ([]string, error) {
+	if len(guardGoImports(oldProg)) == 0 {
+		return nil, nil
+	}
+	tree, err := g.oldTree()
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the tree at %s: %v", g.since, err)
+	}
+	oldGP, releaseOld, err := compiler.New(nil).GoPackages(oldProg, filepath.Join(tree, filepath.FromSlash(rel)))
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the Go of %s at %s: %v", name, g.since, err)
+	}
+	defer releaseOld()
+	reads := goReads(oldProg, oldGP)
+	if len(reads) == 0 {
+		return nil, nil
+	}
+	newGP, releaseNew, err := compiler.New(nil).GoPackages(oldProg, path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the Go of %s: %v", name, err)
+	}
+	defer releaseNew()
+	oldSrc, ok1 := oldGP.(verify.GoSource)
+	newSrc, ok2 := newGP.(verify.GoSource)
+	if !ok1 || !ok2 {
+		return nil, fmt.Errorf("cannot read the Go of %s: the packages are not read", name)
+	}
+	var lines []string
+	for _, r := range reads {
+		was, rej := oldSrc.ReadGo(r.path, r.name)
+		if rej != nil {
+			continue
+		}
+		now, rej := newSrc.ReadGo(r.path, r.name)
+		if rej != nil {
+			lines = append(lines, fmt.Sprintf("%s: Go %s, which the proofs read, was pure at %s and is not now: %s", name, was.Qualified, g.since, rej.Error()))
+			continue
+		}
+		before := goPackagesOf(was)
+		for _, p := range goPackagesOf(now) {
+			if !slices.Contains(before, p) {
+				lines = append(lines, fmt.Sprintf("%s: Go %s, which the proofs read, depends on the Go package %q now, and did not at %s (as a Go import added)", name, now.Qualified, p, g.since))
+			}
+		}
+	}
+	return lines, nil
+}
+
+// goPackagesOf lists the import paths of the packages of f and every
+// function it reaches, and of those they use, sorted.
+func goPackagesOf(f *goreader.Func) []string {
+	var out []string
+	for _, h := range append([]*goreader.Func{f}, f.Reached()...) {
+		for _, p := range append([]string{h.Pkg}, h.Imports...) {
+			if !slices.Contains(out, p) {
+				out = append(out, p)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// importsGo reports whether the program at path parses and imports Go.
+func importsGo(path string) bool {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	prog, errs := whisker.Parse(string(src), path)
+	return len(errs) == 0 && len(guardGoImports(prog)) > 0
+}
+
+// shortList is names joined with commas, the first few of them.
+func shortList(names []string) string {
+	const most = 3
+	if len(names) <= most {
+		return strings.Join(names, ", ")
+	}
+	return strings.Join(names[:most], ", ") + fmt.Sprintf(" and %d more", len(names)-most)
+}

@@ -57,8 +57,7 @@
 //   - sentinels: a package variable declared var ErrX = errors.New("message"),
 //     with a constant message, that nothing in the module assigns, takes the
 //     address of or ranges into. It is the one package variable that is read.
-//     Two of one package with the same message are Twins, which a use refuses,
-//     since as messages they cannot be told apart.
+//     Each has an ID of its own, so two with the same message are told apart.
 //   - calls: functions and methods of the same module, in any of its packages,
 //     read in turn rather than assumed. A function is read only if everything
 //     it calls is. A call of a function still being read is recursion: the

@@ -33,7 +33,7 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 | Command | What it checks | Refuses |
 |---|---|---|
 | `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample (confirmed by a run in Go when it goes through Go); a function z3 could not decide; a Go function read whose model differs from Go on one of 100 inputs; a function with a contract that cannot be translated, so it is not proved; a pure function that calls a value of unknown type or a method of a Go value that is not read |
-| `whisker guard -since <rev> [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a pure function made `effect fn`; a function with a contract removed (a rename that keeps the contract is information, see below); a Go import added |
+| `whisker guard -since <rev> [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a pure function made `effect fn`; a function with a contract removed (a rename that keeps the contract is information, see below); a Go import added; where the module's Go changed, a Go function the proofs read that is no longer pure, or that depends on a Go package it did not |
 | `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files. Both always run, so every problem is shown. With no files, it refuses once, or passes with `-allow-empty`. | whatever either of the two refuses; no files (unless `-allow-empty`); the exit status is 1 |
 
 `verify` needs [z3](https://github.com/Z3Prover/z3) on the `PATH`. Without it,
@@ -98,7 +98,9 @@ added (`abs.wsk: go import added: "os"`).
 
 For a change, a person reads:
 
-1. the `guard` lines. Each one is a loosening and needs a reason. A `contract
+1. the `guard` lines. Each one is a loosening and needs a reason, a Go
+   function the proofs read that is no longer pure, or depends on a new Go
+   package, included. A `contract
    tightened` line is information: it was proved that the new contract asks no
    more and promises no less. So is a `renamed to` line;
 2. the `fn` lines of new or changed functions, to see whether they are `effect fn`;
@@ -186,6 +188,64 @@ runtime the compiler chose is the Whisker source tree it finds at or above the
 working directory or its own executable, or, with none, the release it requires,
 and that runtime's initialization code runs. Run `verify` and `check` only in a
 checkout you trust.
+
+### Adding guardrails to existing Go
+
+The whole of it, for a Go module that has no Whisker yet:
+
+1. **Write the theorems next to the Go.** Put a `.wsk` file anywhere under the
+   directory of the module's `go.mod`, `import go` the package, and write a
+   pure `fn` with a contract for each rule, calling the Go function. Nothing in
+   the module changes, and no `.go` file is written.
+
+   ```whisker
+   import go "example.com/app/password"
+
+   fn allUsable(s String) Bool { filter(toBytes(s), fn(b) { b < 0x21 || b > 0x7e }) == [] }
+
+   fn rejectsUnusable(s String) Bool
+     requires !allUsable(s)
+     ensures result
+   {
+     match password.newPassword(s) {
+       Ok(p) => false
+       Err(e) => e == password.errInvalidCharacter
+     }
+   }
+   ```
+
+   A Go function whose last result is an `error` gives a `Result`; its `Err` is
+   the Go error, and `e == pkg.errX` asks whether it is that sentinel error, as
+   `errors.Is` does, so two sentinels with the same message are told apart.
+2. **Prove them.** `whisker verify -strict file.wsk` proves each one of the Go
+   code itself, and lists under each the Go functions it read (`reads Go:
+   password.NewPassword (password/password.go:12)`). A Go function that cannot be
+   read is a compile error with the Go file, the line and the reason: change
+   the Go so that it can be, or leave that rule to tests. A counterexample is
+   confirmed by a run of the Go before it is reported.
+3. **Review what is promised.** A person reads the contracts and the `reads
+   Go` lines: what is promised, and of which Go.
+4. **Gate every change.** Run `whisker check -since origin/main ./...` in CI,
+   and `whisker check -allow-empty -since HEAD ./...` as an agent hook (see
+   [Setting it up](#setting-it-up)). Every theorem is proved again on each
+   run, against the Go as it is, so a change to the Go alone is checked: one
+   that breaks a theorem is a counterexample at the Go line, and one that makes
+   a function unreadable a compile error. `guard` compares the `.wsk` files
+   with the revision, and also those whose module's Go changed, reading the
+   Go of the revision too: a Go function the proofs read that is no longer
+   pure, or that depends on a Go package it did not, is a line to review, as
+   an `import go` added is:
+
+   ```text
+   main.wsk: compared because the Go of its module changed since origin/main (password/password.go)
+   main.wsk: Go password.NewPassword, which the proofs read, depends on the Go package "strings" now, and did not at origin/main (as a Go import added)
+   ```
+5. **Know what a proof rests on.** `go/types`, Whisker's Go reader, z3, the Go
+   compiler, the bridge between Whisker and Go, and the models of `strings`,
+   `unicode`, `unicode/utf8`, `regexp`, `encoding/json` and `time` are
+   trusted. The reader and the models are compared with Go, the reader on each
+   run and the models by Whisker's tests; the
+   [specification](spec.md#what-a-proof-rests-on) lists what each covers.
 
 ## Gating what an agent does
 

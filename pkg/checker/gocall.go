@@ -115,13 +115,14 @@ func (c *Checker) checkPipedGoCall(e *ast.PipeExpr, m *ast.MemberExpr) types.Typ
 	return c.checkGoCall(call, member.Func, ast.ExprStringSpelled(m), nil)
 }
 
-// resultType is the type Result[value, String].
+// resultType is the type Result[value, error]: its Err is the Go error,
+// read as its message (see types.HeldError).
 func (c *Checker) resultType(value types.Type) types.Type {
 	st, ok := c.info.SumTypes[prelude.Result]
 	if !ok {
 		return types.AnyType{}
 	}
-	st.Args = []types.Type{value, types.StringType{}}
+	st.Args = []types.Type{value, types.HeldError}
 	return st
 }
 
@@ -165,7 +166,7 @@ func (c *Checker) checkGoCall(e *ast.CallExpr, f *types.GoFunc, name string, rec
 			continue
 		}
 		if got := c.typeOf(a); got != nil && p.Error && isString(got) && !types.IsGoError(got) {
-			c.addError(a.Pos(), "%s argument %d: Go wants an error, and a String is not one%s", name, i+1, c.sentinelNote(a))
+			c.addError(a.Pos(), "%s argument %d: Go wants an error, and a String is not one%s", name, i+1, goErrorNote)
 			continue
 		}
 		if got := c.typeOf(a); got != nil && !c.goFits(p, got) {
@@ -351,14 +352,47 @@ func isString(t types.Type) bool {
 	return ok
 }
 
-// sentinelNote says, of an argument that is a String where Go wants an
-// error, why a sentinel error of the module is one.
-func (c *Checker) sentinelNote(a ast.Expr) string {
-	const note = ": in Whisker a sentinel error of your module (var ErrX = errors.New(\"...\")) is its message, a String, which no Go parameter of type error takes; compare it with == instead"
-	if m, ok := a.(*ast.MemberExpr); ok {
-		if _, sentinel := c.info.GoSentinels[m]; sentinel {
-			return " (" + ast.ExprString(m) + " is a sentinel error)" + note
-		}
+// goErrorNote says, of an argument that is a String where Go wants an error,
+// what is a Go error in Whisker.
+const goErrorNote = ": a String has no Go error behind it; a Go error is one held from Go, the Err of a Go call or a sentinel error of your module (var ErrX = errors.New(\"...\"))"
+
+// sentinelComparison checks x == pkg.errX and x != pkg.errX, where one side
+// names a sentinel error of the module: the two are compared as Go errors,
+// with errors.Is, so the other side must be a Go error: the Err of a Go call,
+// a sentinel, or a value of a Go type that is an error. A String has no Go error behind it, and
+// comparing its text instead would give == two meanings; it is a compile
+// error that says how to compare messages. ok is false when neither side is
+// a sentinel.
+func (c *Checker) sentinelComparison(e *ast.BinaryExpr, left, right types.Type) (types.Type, bool) {
+	ls, rs := c.isSentinel(e.Left), c.isSentinel(e.Right)
+	if !ls && !rs {
+		return nil, false
 	}
-	return note
+	other, otherType, sentinel := e.Right, right, e.Left
+	if !ls {
+		other, otherType, sentinel = e.Left, left, e.Right
+	}
+	if types.IsAny(otherType) {
+		// What it holds is known only when the program runs, where it is
+		// compared as a Go error all the same.
+		c.info.GoErrorIs[e] = true
+		return types.BoolType{}, true
+	}
+	if !types.IsHeldError(otherType) && !types.IsGoError(otherType) {
+		c.addError(e.Token.Pos, "Cannot compare %s and %s: %s is a sentinel error, compared by identity with errors.Is, and %s is a %s, not a Go error (the Err of a Go call, a sentinel, or a value of a Go type that is an error); to compare messages, bind the sentinel to a String first (m String := %s)",
+			left, right, ast.ExprString(sentinel), ast.ExprString(other), otherType, ast.ExprString(sentinel))
+		return types.BoolType{}, true
+	}
+	c.info.GoErrorIs[e] = true
+	return types.BoolType{}, true
+}
+
+// isSentinel reports whether e names a sentinel error of the module.
+func (c *Checker) isSentinel(e ast.Expr) bool {
+	m, ok := e.(*ast.MemberExpr)
+	if !ok {
+		return false
+	}
+	_, sentinel := c.info.GoSentinels[m]
+	return sentinel
 }
