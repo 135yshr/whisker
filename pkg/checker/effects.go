@@ -423,30 +423,52 @@ func (c *Checker) noteCallbackEffects(e *ast.CallExpr, name string) {
 	}
 }
 
-// checkParMapArg refuses a function given to parMap that is not shown to be
-// pure. parMap runs it on several goroutines, where an effect would happen in
-// no fixed order, so the refusal is an error wherever the call is, and a
-// function of unknown type is refused always, not only under strict.
+// parWords are the builtins that run functions on several goroutines: parMap,
+// whose function is the last argument, and par2 to par8, whose arguments are
+// all functions.
+var parWords = map[string]bool{
+	"parMap": true, "par2": true, "par3": true, "par4": true,
+	"par5": true, "par6": true, "par7": true, "par8": true,
+}
+
+// checkParMapArg refuses a function given to parMap, or to par2 .. par8, that
+// is not shown to be pure. They run it on several goroutines, where an effect
+// would happen in no fixed order, so the refusal is an error wherever the call
+// is, and a function of unknown type is refused always, not only under strict.
+// parMap's function is its last argument; every argument of par2 .. par8 is
+// one, and each is checked.
 func (c *Checker) checkParMapArg(e *ast.CallExpr, name string) {
-	if name != "parMap" {
+	if !parWords[name] {
 		return
 	}
 	args := c.callArgs(e)
 	if len(args) == 0 {
 		return
 	}
-	fn := args[len(args)-1]
-	if reason, ok := c.isEffectValue(fn); ok {
-		what := c.argText(fn) + " has side effects"
-		if _, isLambda := fn.(*ast.LambdaExpr); isLambda {
-			what = "this one " + strings.TrimPrefix(reason, "it ")
+	if name == "parMap" {
+		args = args[len(args)-1:]
+	}
+	for _, fn := range args {
+		if reason, ok := c.isEffectValue(fn); ok {
+			what := c.argText(fn) + " has side effects"
+			if _, isLambda := fn.(*ast.LambdaExpr); isLambda {
+				what = "this one " + strings.TrimPrefix(reason, "it ")
+			}
+			c.addError(e.Token.Pos, "%s takes only a pure function, and %s; %s", name, what, parAlternative(name))
+			continue
 		}
-		c.addError(e.Token.Pos, "%s takes only a pure function, and %s; use map for a function that has side effects", name, what)
-		return
+		if c.isUnknownValue(fn) {
+			c.addError(e.Token.Pos, "%s takes only a pure function, and the type of %s is not known, so it cannot be shown to have no side effects; give it a function type", name, c.argText(fn))
+		}
 	}
-	if c.isUnknownValue(fn) {
-		c.addError(e.Token.Pos, "%s takes only a pure function, and the type of %s is not known, so it cannot be shown to have no side effects; give it a function type", name, c.argText(fn))
+}
+
+// parAlternative is what a par message points to instead.
+func parAlternative(name string) string {
+	if name == "parMap" {
+		return "use map for a function that has side effects"
 	}
+	return "call the functions one after another for ones that have side effects"
 }
 
 // effectNote explains, for a message, why a function type does not fit another

@@ -2,10 +2,7 @@ package rt
 
 import (
 	"iter"
-	"runtime"
 	"sort"
-	"sync"
-	"sync/atomic"
 )
 
 // sortedKeys returns a Dict's keys in order.
@@ -109,57 +106,7 @@ func ParMap(lst, fn Value) Value {
 		return NewList()
 	}
 	items := l.Items
-	from := Where()
-	result := make([]Value, n)
-
-	var (
-		next    atomic.Int64 // the next index to hand out
-		mu      sync.Mutex
-		failed  = n // the lowest index that failed; n while none has
-		problem any // what that index's panic carried
-		wg      sync.WaitGroup
-	)
-	run := func(i int) {
-		defer func() {
-			if r := recover(); r != nil {
-				mu.Lock()
-				if i < failed {
-					failed, problem = i, r
-				}
-				mu.Unlock()
-			}
-		}()
-		result[i] = callWithArity(parMapWord, f, items[i])
-	}
-	for range min(runtime.GOMAXPROCS(0), n) {
-		wg.Go(func() {
-			for {
-				i := int(next.Add(1) - 1)
-				if i >= n {
-					return
-				}
-				mu.Lock()
-				// Indices are handed out in order, so once one has failed
-				// every index after it is past the defect that will be raised.
-				skip := i > failed
-				mu.Unlock()
-				if skip {
-					return
-				}
-				run(i)
-			}
-		})
-	}
-	wg.Wait()
-
-	Here(from)
-	if failed < n {
-		callWithArity(parMapWord, f, items[failed])
-		// The function is pure, so the call above panics as the worker's did.
-		// Should it not, the worker's own panic is still the answer.
-		panic(problem)
-	}
-	return NewList(result...)
+	return NewList(parRun(n, func(i int) Value { return callWithArity(parMapWord, f, items[i]) })...)
 }
 
 // Filter filters a list (like filter).

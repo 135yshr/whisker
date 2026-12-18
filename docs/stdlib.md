@@ -61,6 +61,7 @@ called and keeps whatever it printed.
 | `append(list, value)` | A new list with `value` added at the end |
 | `map(list, fn)` | A new list of `fn` applied to each element |
 | `parMap(list, fn)` | What `map` answers, worked out on several cores; `fn` must be a pure function (see below) |
+| `par2(f1, f2)` … `par8(f1, …, f8)` | Run two to eight functions of no arguments at once and answer a tuple of their results, in the order given; each must be a pure function (see below) |
 | `filter(list, fn)` | The elements for which `fn` answers `true`; `fn` answers a `Bool`, and any other answer is a defect |
 | `fold(list, init, fn)` | Fold the list into one value, from `init`; `fn` takes the accumulator and the element |
 | `range(start, end)` | The integers from `start` up to, but not including, `end`; `[]` when `end` is not above `start`; a defect when either is not an `Int` |
@@ -110,6 +111,26 @@ is a compile error, and so is a function whose type is not known (see
 raises a defect for several elements, the one reported is the defect of the
 first of them in the list, at the same position on every run: the one `map`
 would have reported.
+
+`par2(f1, f2)` to `par8(f1, …, f8)` run a few different jobs at once, where
+`parMap` runs one job over many elements. Each argument is a function of no
+arguments; the answer is a tuple of what they answer, in the order the functions
+are given, and each element has the type its own function answers:
+
+```whisker
+(name, age) := par2(fn() { "tama" }, fn() { 3 })
+print(name, age + 1)   // tama 4
+```
+
+A compiled program runs them on goroutines, at most `GOMAXPROCS` at a time; the
+playground runs them one after another, left to right, and answers the same. As
+with `parMap`, every argument must be a function the checker can show is pure:
+one with side effects, an `effect fn` given by name, or a function whose type is
+not known is a compile error that names the builtin and the argument, wherever
+the call is. A `Result` that a function answers is an element of the tuple, not
+a defect. When several functions raise a defect, the one reported is the
+leftmost function's, at its own position, on every run: the one the functions
+would have reported if they were called one after another.
 
 A list holding more than one kind of value has no order: there is no answer to
 whether `1` comes before `"a"`, so `sort` refuses it, as a defect, rather than invent one.
