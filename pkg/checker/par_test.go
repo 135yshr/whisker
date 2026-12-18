@@ -1,6 +1,9 @@
 package checker_test
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // par2 to par8 run functions of no arguments on several goroutines, so every
 // argument is a function the checker can show is pure: always, not only under
@@ -53,4 +56,36 @@ func TestParAnswersATupleOfWhatTheFunctionsAnswer(t *testing.T) {
 		{name: "a Result is an element, not a defect",
 			wsk: "(a, b) := par2(fn() { Ok(1) }, fn() { Err(\"no\") })\nprint(a)\nprint(b)\n"},
 	})
+}
+
+// parSource is a call of parN whose functions answer 1, except the last, which
+// is last; and the declared type of the tuple it is bound to, Int for each
+// element except the last, which is lastType.
+func parSource(n int, last, lastType string) string {
+	fs := make([]string, n)
+	ts := make([]string, n)
+	for i := range fs {
+		fs[i], ts[i] = "fn() { 1 }", "Int"
+	}
+	fs[n-1], ts[n-1] = last, lastType
+	call := "par" + string(rune('0'+n)) + "(" + strings.Join(fs, ", ") + ")"
+	return "x (" + strings.Join(ts, ", ") + ") := " + call + "\nprint(x)\n"
+}
+
+// Every one of par2 to par8 gives its tuple the types its functions answer, and
+// takes only pure functions, in the last position as in the first.
+func TestEveryParChecksItsTypesAndItsPurity(t *testing.T) {
+	for n := 2; n <= 8; n++ {
+		word := "par" + string(rune('0'+n))
+		runEffectCases(t, []effectCase{
+			{name: word + " with the declared types",
+				wsk: parSource(n, "fn() { \"a\" }", "String")},
+			{name: word + " with the last declared type wrong",
+				wsk:  parSource(n, "fn() { \"a\" }", "Int"),
+				want: "String"},
+			{name: word + " with a lambda that prints, last",
+				wsk:  parSource(n, "fn() { print(1)\n 1 }", "Int"),
+				want: word + " takes only a pure function, and this one can call print"},
+		})
+	}
 }
