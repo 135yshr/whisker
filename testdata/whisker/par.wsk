@@ -1,0 +1,31 @@
+// par2 to par8 run functions of no arguments at once and answer a tuple of
+// their results, in the order the functions are given.
+
+fn slow(n Int) Int { fold(range(0, n), 0, fn(acc, x) { acc + x }) }
+
+fn half(x Int) Result[Int, String] {
+  if x % 2 == 0 {
+    Ok(x / 2)
+  } else {
+    Err("odd: " + toString(x))
+  }
+}
+
+fn one() Int { 1 }
+fn two() String { "two" }
+
+(name, age) := par2(fn() { "tama" }, fn() { 3 })
+print(name)
+print(age + 1)
+print(par2(fn() { "tama" }, fn() { 3 }))
+print(par3(fn() { slow(10) }, fn() { slow(100) }, fn() { slow(1000) }))
+print(par4(fn() { 1 }, fn() { "b" }, fn() { true }, fn() { 2.5 }))
+print(par5(fn() { 1 }, fn() { 2 }, fn() { 3 }, fn() { 4 }, fn() { 5 }))
+print(par6(fn() { 1 }, fn() { 2 }, fn() { 3 }, fn() { 4 }, fn() { 5 }, fn() { 6 }))
+print(par7(fn() { 1 }, fn() { 2 }, fn() { 3 }, fn() { 4 }, fn() { 5 }, fn() { 6 }, fn() { 7 }))
+print(par8(fn() { 1 }, fn() { 2 }, fn() { 3 }, fn() { 4 }, fn() { 5 }, fn() { 6 }, fn() { 7 }, fn() { 8 }))
+// A Result a function answers is an element of the tuple, not a defect.
+print(par2(fn() { half(4) }, fn() { half(3) }))
+// Functions by name.
+print(par2(one, two))
+print(par2(fn() { 1 }, fn() { 2 }) == par2(fn() { 1 }, fn() { 2 }))
