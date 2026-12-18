@@ -1451,7 +1451,9 @@ call is, the top level included (`parMap takes only a pure function, and show
 has side effects; use map for a function that has side effects`; a `par2` …
 `par8` points at the argument and to calling them one after another), and
 so is a function whose type is not known, or a lambda that calls one, even
-without `-strict`.
+without `-strict`. Since this is checked where they are called, they can only
+be called: bound to a name or handed to a function, they are an error
+(`par2 can only be called, not used as a value`).
 
 Calling a value whose type is not known (the gradual `any`) is not checked:
 nothing can be said about it, and refusing it would make every program that

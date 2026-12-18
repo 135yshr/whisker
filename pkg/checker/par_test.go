@@ -28,6 +28,17 @@ func TestParNTakesOnlyPureFunctions(t *testing.T) {
 		{name: "a lambda bound to a name that calls a function of unknown type",
 			wsk:  "g := fn(u) {\n  f := fn() { u() }\n  par2(f, fn() { 1 })\n}\nprint(g(fn() { 1 }))\n",
 			want: "par2 takes only a pure function, and f calls u, whose type is not known, so it cannot be shown to have no side effects"},
+		{name: "par2 bound to a name and called through it",
+			wsk:  "p := par2\nprint(p(fn() { print(1)\n 1 }, fn() { 2 }))\n",
+			want: "par2 can only be called, not used as a value"},
+		{name: "parMap bound to a name and called through it",
+			wsk:  "m := parMap\nprint(m([1, 2], fn(x) { print(x) }))\n",
+			want: "parMap can only be called, not used as a value"},
+		{name: "par3 handed to a function",
+			wsk:  "fn run(f) { f(fn() { 1 }, fn() { 2 }, fn() { 3 }) }\nprint(run(par3))\n",
+			want: "par3 can only be called, not used as a value"},
+		{name: "parMap piped into",
+			wsk: "print([1, 2] |> parMap(fn(x) { x + 1 }))\n"},
 	})
 }
 

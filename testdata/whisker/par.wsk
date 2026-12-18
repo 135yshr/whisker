@@ -8,6 +8,10 @@ print(name)
 print(orders + 1)
 print(par2(fn() { "tama" }, fn() { 3 }))
 print(par3(fn() { 1 }, fn() { "two" }, fn() { [3] }))
+print(par4(fn() { 1 }, fn() { 2 }, fn() { 3 }, fn() { 4 }))
+print(par5(fn() { 1 }, fn() { 2 }, fn() { 3 }, fn() { 4 }, fn() { 5 }))
+print(par6(fn() { 1 }, fn() { 2 }, fn() { 3 }, fn() { 4 }, fn() { 5 }, fn() { 6 }))
+print(par7(fn() { 1 }, fn() { 2 }, fn() { 3 }, fn() { 4 }, fn() { 5 }, fn() { 6 }, fn() { 7 }))
 print(par8(fn() { 1 }, fn() { 2 }, fn() { 3 }, fn() { 4 }, fn() { 5 }, fn() { 6 }, fn() { 7 }, fn() { 8 }))
 
 // A Result is an element of the tuple, not a defect.

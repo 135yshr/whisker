@@ -483,6 +483,17 @@ func (c *Checker) checkParMapArg(e *ast.CallExpr, name string) {
 	}
 }
 
+// checkParallelRef refuses parMap and par2 .. par8 named other than where they
+// are called. Each takes only pure functions, and that is checked at the call
+// that hands them over; held as a value and called through a binding or a
+// parameter, the function would reach it unchecked.
+func (c *Checker) checkParallelRef(e *ast.Ident) {
+	if c.called[e] || (e.Name != "parMap" && !isParN(e.Name)) {
+		return
+	}
+	c.addError(e.Token.Pos, "%s can only be called, not used as a value: it takes only pure functions, and that is checked where it is called", e.Name)
+}
+
 // isParN reports whether name is par2 .. par8.
 func isParN(name string) bool {
 	return len(name) == 4 && strings.HasPrefix(name, "par") && name[3] >= '2' && name[3] <= '8'
