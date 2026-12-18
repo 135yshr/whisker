@@ -906,6 +906,41 @@ func (t *fn) recvUses() {
 	})
 }
 
+// typePackages adds to out the packages of the named types t is built from:
+// t itself, and what it is a pointer, slice, array, map or channel of, or a
+// function or struct made of.
+func typePackages(t types.Type, out []*types.Package) []*types.Package {
+	switch t := types.Unalias(t).(type) {
+	case *types.Named:
+		out = append(out, t.Obj().Pkg())
+		for arg := range t.TypeArgs().Types() {
+			out = typePackages(arg, out)
+		}
+	case *types.Pointer:
+		out = typePackages(t.Elem(), out)
+	case *types.Slice:
+		out = typePackages(t.Elem(), out)
+	case *types.Array:
+		out = typePackages(t.Elem(), out)
+	case *types.Chan:
+		out = typePackages(t.Elem(), out)
+	case *types.Map:
+		out = typePackages(t.Elem(), typePackages(t.Key(), out))
+	case *types.Signature:
+		for v := range t.Params().Variables() {
+			out = typePackages(v.Type(), out)
+		}
+		for v := range t.Results().Variables() {
+			out = typePackages(v.Type(), out)
+		}
+	case *types.Struct:
+		for f := range t.Fields() {
+			out = typePackages(f.Type(), out)
+		}
+	}
+	return out
+}
+
 // importsOf lists the import paths of the packages other than p whose names
 // decl uses, in its signature or its body, and of the types the aliases it
 // uses stand for, sorted. A constant is not one: it
@@ -931,11 +966,11 @@ func importsOf(p *pkgData, decl *ast.FuncDecl) []string {
 			}
 		}
 		add(obj.Pkg())
-		// An alias, of p's or another package's, names the type it stands
-		// for, which may be of a package that is named nowhere else.
+		// An alias, of p's or another package's, names the types it stands
+		// for, which may be of packages that are named nowhere else.
 		if tn, isType := obj.(*types.TypeName); isType && tn.IsAlias() {
-			if named, isNamed := types.Unalias(tn.Type()).(*types.Named); isNamed {
-				add(named.Obj().Pkg())
+			for _, pkg := range typePackages(tn.Type(), nil) {
+				add(pkg)
 			}
 		}
 		return true

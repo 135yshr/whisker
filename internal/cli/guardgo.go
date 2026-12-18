@@ -215,22 +215,17 @@ func (g *goSince) keepOutsideReplaces(tree string) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			// The go command builds no module under these, so their go.mod
-			// files (a test's fixtures, perhaps not valid) are left alone.
-			if n := d.Name(); p != tree && (n == "testdata" || n == "vendor" || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_")) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
 		// A go.mod that is a link is not edited: what it names may be
-		// outside the tree.
-		if d.Name() != "go.mod" || d.Type()&fs.ModeSymlink != 0 {
+		// outside the tree. Every other go.mod is, wherever it is: a
+		// program's module may be in a directory the go command's patterns
+		// skip, such as _app.
+		if d.IsDir() || d.Name() != "go.mod" || d.Type()&fs.ModeSymlink != 0 {
 			return nil
 		}
 		out, err := exec.Command("go", "mod", "edit", "-json", p).Output()
 		if err != nil {
-			// One the go command cannot read builds nothing either.
+			// One the go command cannot read, such as a test's fixture,
+			// builds nothing either.
 			return nil
 		}
 		var mod struct {

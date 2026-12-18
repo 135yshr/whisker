@@ -285,3 +285,46 @@ func TestGuardCountsThePackageAnAliasStandsFor(t *testing.T) {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
+
+// An alias of a type built from another package's, a slice of it here,
+// names that package too.
+func TestGuardCountsThePackageOfACompositeAlias(t *testing.T) {
+	offlineGo(t)
+	dir := goGuardRepo(t)
+	commitGo(t, dir, "package calc\n\nimport \"time\"\n\ntype spans = []time.Duration\n\n// Double is twice n.\nfunc Double(n int) int {\n\tvar s spans\n\treturn n*2 + len(s)\n}\n")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 1 || !strings.Contains(out, `depends on the Go package "time" now`) {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
+// A program's module may be in a directory the go command's patterns skip,
+// such as _app: a replace of its go.mod that leaves the repository is read
+// from where it is all the same.
+func TestGuardReadsAReplaceOfAModuleInAnUnderscoreDirectory(t *testing.T) {
+	offlineGo(t)
+	root := t.TempDir()
+	writeGuardFile(t, root, "lib/go.mod", "module example.com/lib\n\ngo 1.27\n")
+	writeGuardFile(t, root, "lib/lib.go", "package lib\n\n// Twice is twice n.\nfunc Twice(n int) int { return n * 2 }\n")
+	repo := filepath.Join(root, "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	needGit(t)
+	gitRun(t, repo, "init", "-q")
+	gitRun(t, repo, "config", "user.email", "guard@example.com")
+	gitRun(t, repo, "config", "user.name", "guard")
+	gitRun(t, repo, "config", "commit.gpgsign", "false")
+	dir := filepath.Join(repo, "_app")
+	writeGuardFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../../lib\n")
+	writeGuardFile(t, dir, "calc/calc.go", "package calc\n\nimport \"example.com/lib\"\n\n// Double is twice n.\nfunc Double(n int) int { return lib.Twice(n) }\n")
+	writeGuardFile(t, dir, "main.wsk", "import go \"example.com/app/calc\"\n\nfn twice(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == n * 2\n{\n  calc.double(n)\n}\n")
+	gitRun(t, repo, "add", "-A")
+	gitRun(t, repo, "commit", "-q", "-m", "first")
+	writeGuardFile(t, dir, "calc/calc.go", "package calc\n\nimport \"example.com/lib\"\n\n// Double is twice n.\nfunc Double(n int) int { return lib.Twice(n) + 0 }\n")
+	gitRun(t, repo, "commit", "-q", "-am", "second")
+	out, errs, code := guardIn(t, dir, "-since", "HEAD~1")
+	if code != 0 || !strings.Contains(out, "No declarations loosened since HEAD~1") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
