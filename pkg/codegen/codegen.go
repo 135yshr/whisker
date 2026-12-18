@@ -994,6 +994,11 @@ func (g *Generator) genTypedVarStmt(s *ast.VarStmt) string {
 		}
 		return g.genDiscard(s)
 	}
+	if g.toText(s) {
+		code := fmt.Sprintf("var %s string = %s\n_ = %s", goIdent(s.Name), unboxToNative(g.genExpr(s.Value), types.StringType{}), goIdent(s.Name))
+		g.bindNativeVar(s.Name, types.StringType{})
+		return code
+	}
 	if t != nil && !types.IsAny(t) {
 		// Generate the value before rebinding, so that `x := x + 1` reads
 		// the old binding.
@@ -1013,6 +1018,28 @@ func (g *Generator) genTypedVarStmt(s *ast.VarStmt) string {
 	code += g.readSpilled(s)
 	g.bindNativeVar(s.Name, nil)
 	return code
+}
+
+// toText reports whether s binds a Go error held from Go to a name written
+// String: the name holds its message as text, with no Go error behind it.
+func (g *Generator) toText(s *ast.VarStmt) bool {
+	if g.typeInfo == nil {
+		return false
+	}
+	ann, ok := g.typeInfo.BindingTypes[s]
+	if !ok {
+		return false
+	}
+	_, isString := types.Unwrap(ann).(types.StringType)
+	return isString && types.IsHeldError(g.getExprType(s.Value))
+}
+
+// boundValue is the value s binds, as a rt.Value.
+func (g *Generator) boundValue(s *ast.VarStmt) string {
+	if g.toText(s) {
+		return fmt.Sprintf("rt.Text(%s)", g.genExpr(s.Value))
+	}
+	return g.genExpr(s.Value)
 }
 
 // readSpilled is the line that makes a name copied into another be read
@@ -1614,7 +1641,7 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 		if isFullyTypedFuncType(ft) {
 			args := make([]string, len(e.Args))
 			for i, a := range e.Args {
-				args[i] = g.genTypedExpr(a)
+				args[i] = g.nativeArg(a, ft.Params[i])
 			}
 			goType := ""
 			if n := len(args); n > 0 && n <= len(ft.Params) {
@@ -1638,6 +1665,16 @@ func (g *Generator) genDispatchedCall(e *ast.CallExpr) string {
 		return unboxToNative(boxed, t)
 	}
 	return boxed
+}
+
+// nativeArg is a, an argument of a function that takes want as a native Go
+// value. A Go named type read as a number or text (time.Duration, a Go error
+// held as its message) is held boxed, and is handed on as what it is read as.
+func (g *Generator) nativeArg(a ast.Expr, want types.Type) string {
+	if t := g.getExprType(a); t != nil && numberOf(t) != nil && !isNativeType(types.Unwrap(t)) {
+		return unboxToNative(g.boxValue(a), want)
+	}
+	return g.genTypedExpr(a)
 }
 
 func (g *Generator) boxValue(expr ast.Expr) string {
@@ -1784,9 +1821,9 @@ func (g *Generator) genStmtInner(stmt ast.Stmt) string {
 		// A top-level binding is declared at package level instead, so that
 		// functions can read it; only the assignment stays here, keeping
 		// the source order of the program.
-		code := fmt.Sprintf("var %s rt.Value = %s\n_ = %s", goIdent(s.Name), g.genExpr(s.Value), goIdent(s.Name))
+		code := fmt.Sprintf("var %s rt.Value = %s\n_ = %s", goIdent(s.Name), g.boundValue(s), goIdent(s.Name))
 		if s == g.hoistedVar {
-			code = fmt.Sprintf("%s = %s", goIdent(s.Name), g.genExpr(s.Value))
+			code = fmt.Sprintf("%s = %s", goIdent(s.Name), g.boundValue(s))
 		}
 		code += g.readSpilled(s)
 		g.bindNativeVar(s.Name, nil)
@@ -2413,7 +2450,7 @@ func (g *Generator) genPartialCall(fnName string, ft types.FuncType, suppliedArg
 		var captureLines []string
 		for i, a := range suppliedArgs {
 			captureLines = append(captureLines,
-				fmt.Sprintf("__c%d := %s", i, g.genTypedExpr(a)))
+				fmt.Sprintf("__c%d := %s", i, g.nativeArg(a, ft.Params[i])))
 		}
 		var callArgs []string
 		for i := range suppliedArgs {

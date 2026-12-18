@@ -1,11 +1,11 @@
 package cli
 
 import (
-	"archive/tar"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,19 +46,18 @@ type goSince struct {
 // newGoSince lists the files changed at top since rev: in the work tree, the
 // index or a commit, and those git does not track yet.
 func newGoSince(top, since string) (*goSince, error) {
-	changed, err := gitOutput(top, "diff", "--name-only", "--no-renames", since)
+	changed, err := gitOutput(top, "diff", "-z", "--name-only", "--no-renames", since)
 	if err != nil {
 		return nil, fmt.Errorf("git cannot compare with %s: %v", since, err)
 	}
-	fresh, err := gitOutput(top, "ls-files", "--others", "--exclude-standard")
+	fresh, err := gitOutput(top, "ls-files", "-z", "--others", "--exclude-standard")
 	if err != nil {
 		return nil, fmt.Errorf("git cannot list files: %v", err)
 	}
 	g := &goSince{top: top, since: since, release: func() {}}
 	seen := map[string]bool{}
-	for _, name := range strings.Split(changed+fresh, "\n") {
-		name = strings.TrimSpace(name)
-		if name != "" && !seen[name] {
+	for _, name := range gitPaths(changed + fresh) {
+		if !seen[name] {
 			seen[name] = true
 			g.changed = append(g.changed, name)
 		}
@@ -67,17 +66,44 @@ func newGoSince(top, since string) (*goSince, error) {
 	return g, nil
 }
 
+// gitPaths splits what git printed with -z: the paths as they are, which
+// without -z it quotes when they are not plain ASCII.
+func gitPaths(out string) []string {
+	var paths []string
+	for _, name := range strings.Split(out, "\x00") {
+		if name != "" {
+			paths = append(paths, name)
+		}
+	}
+	return paths
+}
+
 // goChanged lists the files of Go changed under the module of the program at
 // path (the nearest directory above it with a go.mod): .go files, go.mod and
 // go.sum. A program outside a module, or in one whose Go did not change, has
-// none.
+// none. A program whose go.mod is gone since has the module it was in at the
+// revision: the nearest directory above it whose go.mod changed.
 func (g *goSince) goChanged(path string) []string {
-	mod := moduleRoot(path)
+	top := g.top
+	if resolved, err := filepath.EvalSymlinks(top); err == nil {
+		top = resolved
+	}
+	at := path
+	if abs, err := filepath.Abs(path); err == nil {
+		at = abs
+	}
+	if resolved, err := filepath.EvalSymlinks(filepath.Dir(at)); err == nil {
+		at = filepath.Join(resolved, filepath.Base(at))
+	}
+	mod := moduleRoot(at)
+	if mod == "" {
+		mod = g.goneModule(top, at)
+	}
 	if mod == "" {
 		return nil
 	}
-	rel, err := filepath.Rel(g.top, mod)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	rel, err := filepath.Rel(top, mod)
+	if err != nil || !filepath.IsLocal(rel) && rel != "." {
 		return nil
 	}
 	prefix := filepath.ToSlash(rel) + "/"
@@ -95,6 +121,27 @@ func (g *goSince) goChanged(path string) []string {
 		}
 	}
 	return out
+}
+
+// goneModule is the nearest directory above the program at path, under top,
+// whose go.mod changed since the revision, or "".
+func (g *goSince) goneModule(top, path string) string {
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		rel, err := filepath.Rel(top, dir)
+		if err != nil || !filepath.IsLocal(rel) && rel != "." {
+			return ""
+		}
+		mod := "go.mod"
+		if rel != "." {
+			mod = filepath.ToSlash(rel) + "/go.mod"
+		}
+		if slices.Contains(g.changed, mod) {
+			return dir
+		}
+		if rel == "." {
+			return ""
+		}
+	}
 }
 
 // moduleRoot is the nearest directory above path, its own included, that has
@@ -116,8 +163,10 @@ func moduleRoot(path string) string {
 	}
 }
 
-// oldTree extracts the revision's tree into a directory of its own, once, and
-// answers it.
+// oldTree writes the revision's tree into a directory of its own, once, and
+// answers it. It is checked out through an index of its own, not archived:
+// git archive leaves out what an export-ignore attribute names, and the
+// revision's Go is read whole.
 func (g *goSince) oldTree() (string, error) {
 	if g.tree != "" {
 		return g.tree, nil
@@ -126,72 +175,83 @@ func (g *goSince) oldTree() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.Command("git", "archive", "--format=tar", g.since)
-	cmd.Dir = g.top
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
-		os.RemoveAll(dir)
-		if msg := strings.TrimSpace(errb.String()); msg != "" {
-			return "", errors.New(msg)
+	index := filepath.Join(dir, "index")
+	tree := filepath.Join(dir, "tree")
+	git := func(args ...string) error {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = g.top
+		cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+index)
+		var errb bytes.Buffer
+		cmd.Stderr = &errb
+		if runErr := cmd.Run(); runErr != nil {
+			if msg := strings.TrimSpace(errb.String()); msg != "" {
+				return errors.New(msg)
+			}
+			return runErr
 		}
-		return "", err
+		return nil
 	}
-	if err := untar(&out, dir); err != nil {
+	err = git("read-tree", g.since)
+	if err == nil {
+		err = git("checkout-index", "--all", "--prefix="+tree+string(filepath.Separator))
+	}
+	if err == nil {
+		err = g.keepOutsideReplaces(tree)
+	}
+	if err != nil {
 		os.RemoveAll(dir)
 		return "", err
 	}
-	g.tree = dir
+	g.tree = tree
 	g.release = func() { os.RemoveAll(dir) }
-	return dir, nil
+	return tree, nil
 }
 
-// untar writes the files and links of the tar stream r under dir. A name that
-// would leave dir is an error.
-func untar(r io.Reader, dir string) error {
-	tr := tar.NewReader(r)
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			return nil
+// keepOutsideReplaces points each replace of a go.mod in tree by a relative
+// path that leaves the repository at where that path is from the repository
+// itself: the tree is written elsewhere, and what is outside it is not.
+func (g *goSince) keepOutsideReplaces(tree string) error {
+	return filepath.WalkDir(tree, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != "go.mod" {
+			return err
 		}
+		out, err := exec.Command("go", "mod", "edit", "-json", p).Output()
+		if err != nil {
+			return fmt.Errorf("cannot read %s: %v", p, err)
+		}
+		var mod struct {
+			Replace []struct {
+				Old, New struct{ Path, Version string }
+			}
+		}
+		if jerr := json.Unmarshal(out, &mod); jerr != nil {
+			return fmt.Errorf("cannot read %s: %v", p, jerr)
+		}
+		rel, err := filepath.Rel(tree, filepath.Dir(p))
 		if err != nil {
 			return err
 		}
-		name := filepath.FromSlash(h.Name)
-		if !filepath.IsLocal(name) {
-			return fmt.Errorf("the archive has a path outside it: %s", h.Name)
-		}
-		target := filepath.Join(dir, name)
-		switch h.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return err
+		for _, r := range mod.Replace {
+			to := filepath.FromSlash(r.New.Path)
+			local := strings.HasPrefix(r.New.Path, "./") || strings.HasPrefix(r.New.Path, "../")
+			if r.New.Version != "" || !local {
+				continue
 			}
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
+			inTree := filepath.Join(rel, to)
+			if filepath.IsLocal(inTree) {
+				continue
 			}
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-			if err != nil {
-				return err
+			from := r.Old.Path
+			if r.Old.Version != "" {
+				from += "@" + r.Old.Version
 			}
-			_, err = io.Copy(f, tr)
-			if cerr := f.Close(); err == nil {
-				err = cerr
-			}
-			if err != nil {
-				return err
-			}
-		case tar.TypeSymlink:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
-			}
-			if err := os.Symlink(h.Linkname, target); err != nil {
-				return err
+			abs := filepath.Join(g.top, inTree)
+			if out, err := exec.Command("go", "mod", "edit", "-replace", from+"="+abs, p).CombinedOutput(); err != nil {
+				return fmt.Errorf("cannot point %s at %s: %v: %s", from, abs, err, strings.TrimSpace(string(out)))
 			}
 		}
-	}
+		return nil
+	})
 }
 
 // goRead is a Go function or method a program's proofs read: the package's

@@ -28,3 +28,21 @@ func TestAHeldErrorIsItsMessageAndItsError(t *testing.T) {
 		t.Errorf("toAny of a held error: %#v, %v; want its message", got, err)
 	}
 }
+
+// codeErr is an error of a named string type whose message is not its text.
+type codeErr string
+
+func (c codeErr) Error() string { return "error: " + string(c) }
+
+// A Go error of a named string type returned as an error is held by
+// HeldError like any other, and is its message where Go takes any value; a
+// value of that type read as itself is handed on as itself.
+func TestAHeldErrorOfANamedStringTypeIsItsMessage(t *testing.T) {
+	if got, err := toAny(HeldError(codeErr("bad"))); err != nil || got != "error: bad" {
+		t.Errorf("toAny of a held error: %#v, %v; want its message", got, err)
+	}
+	read := &String{Val: "bad", origin: origin{codeErr("bad")}}
+	if got, err := toAny(read); err != nil || got != codeErr("bad") {
+		t.Errorf("toAny of a value read as itself: %#v, %v; want codeErr(\"bad\")", got, err)
+	}
+}

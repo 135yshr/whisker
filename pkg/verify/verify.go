@@ -1563,6 +1563,11 @@ func (t *translator) bind(stmt ast.Stmt, env scope) (scope, error) {
 		d := t.define(s.Name, v)
 		// A local that stands for a shorter list is still a shorter list.
 		d.suffixOf = v.suffixOf
+		if ty, ok := t.info.BindingTypes[s]; ok && !types.IsHeldError(ty) {
+			// A name written String holds a Go error's message as text,
+			// with no Go error behind it.
+			d = withoutGoErr(d)
+		}
 		return env.with(s.Name, d), nil
 	case *ast.DestructStmt:
 		v, err := t.expr(s.Value, env, nil)
@@ -3141,11 +3146,20 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 	t.opened++
 	t.bodies[callee.Name]++
 	defer func() { t.retSort = savedRet; t.depth--; t.bodies[callee.Name]-- }()
+	// Which Go error a value holds is not carried into a callee nor out of
+	// it: a function whose types are known holds a String as plain text, and
+	// one that is not holds the Go error, so a run may answer either way.
+	cenv = maps.Clone(cenv)
+	for _, p := range callee.Params {
+		if v, ok := cenv[p.Name]; ok {
+			cenv[p.Name] = withoutGoErr(v)
+		}
+	}
 	body, err := t.block(callee.Body, cenv, nil)
 	if err != nil {
 		return val{}, err
 	}
-	result := t.forgetOrigin(t.define(callee.Name+"_result", body))
+	result := withoutGoErr(t.forgetOrigin(t.define(callee.Name+"_result", body)))
 	cenv = cenv.with(resultKey, result)
 	for _, en := range callee.Ensures {
 		ev, err := t.expr(en, cenv, &boolSort)
@@ -3155,6 +3169,19 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 		t.reached = append(t.reached, t.guard(ev.term))
 	}
 	return result, nil
+}
+
+// withoutGoErr is v with no Go error known to be behind it (see val.goErr).
+func withoutGoErr(v val) val {
+	v.goErr = ""
+	if len(v.elems) > 0 {
+		elems := make([]val, len(v.elems))
+		for i, e := range v.elems {
+			elems[i] = withoutGoErr(e)
+		}
+		v.elems = elems
+	}
+	return v
 }
 
 // shorter answers the first position at which a call of fn with args is on a

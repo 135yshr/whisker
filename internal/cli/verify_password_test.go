@@ -215,3 +215,40 @@ func TestAnErrorThatMayWrapASentinelIsNotProved(t *testing.T) {
 		t.Errorf("lam not refused:\nstdout:\n%s\nstderr:\n%s", out, errs)
 	}
 }
+
+// In a function given to map, what is left open of an error the standard
+// library made would be one symbol for every element, where Go's answers may
+// differ: the comparison is refused there.
+func TestAnErrorComparedForEachElementIsNotProved(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/js\"\n\n"+
+		"fn allNeg(xs List[Int]) Bool\n  ensures result\n{\n  ys := map(xs, fn(x) {\n    match js.enc(x) {\n      Ok(u) => true\n      Err(e) => e == js.errNeg\n    }\n  })\n  len(ys) >= 0\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "js/js.go", marshalGo)
+	out, errs, _ := verifyIn(t, "-strict", path)
+	if strings.Contains(out, "proved: allNeg") || !strings.Contains(out, "in a function given to map, filter or fold is not supported: whether an error the standard library made wraps a sentinel") {
+		t.Errorf("not refused:\nstdout:\n%s\nstderr:\n%s", out, errs)
+	}
+}
+
+// Which Go error a String holds is not carried through a function's result
+// or parameter, nor into a binding written String: a run holds plain text
+// there, at least where the function's types are known, and a sentinel is
+// not it. Such a comparison is refused, not proved by identity.
+func TestAnErrorIsNotKnownThroughAStringBoundary(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/twin\"\n\n"+
+		"fn message() String { twin.errA }\n\n"+
+		"fn viaCall() Bool\n  ensures result\n{\n  g := fn(x) { x == twin.errA }\n  g(message())\n}\n\n"+
+		"fn viaBinding() Bool\n  ensures result\n{\n  m String := twin.errA\n  g := fn(x) { x == twin.errA }\n  g(m)\n}\n\n"+
+		"fn same(s String) Bool { g := fn(x) { x == twin.errA }\n  g(s) }\n\n"+
+		"fn viaParam() Bool\n  ensures result\n{\n  same(twin.errA)\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "twin/twin.go", twinGo)
+	out, errs, _ := verifyIn(t, "-strict", path)
+	for _, name := range []string{"viaCall", "viaBinding", "viaParam"} {
+		if strings.Contains(out, "proved: "+name) {
+			t.Errorf("proved %s, which a run breaks:\nstdout:\n%s\nstderr:\n%s", name, out, errs)
+		}
+	}
+}

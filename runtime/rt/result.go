@@ -3,7 +3,6 @@ package rt
 import (
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 )
 
@@ -27,7 +26,7 @@ func Err(e Value) Value {
 // message, that keeps err, so that Go is handed err where it wants an error
 // and ErrorIs compares err itself.
 func HeldError(err error) Value {
-	return &String{Val: err.Error(), origin: origin{err}}
+	return &String{Val: err.Error(), origin: origin{err}, held: true}
 }
 
 // ErrorIs reports whether the Go error v holds is the one target holds, or
@@ -39,13 +38,22 @@ func ErrorIs(v, target Value) Value {
 	return NewBool(ok && wok && errors.Is(err, want))
 }
 
+// Text is v as text: a Go error held from Go becomes its message, with no Go
+// error behind it, as a binding written String holds it.
+func Text(v Value) Value {
+	if s, ok := v.(*String); ok && s.held {
+		return NewString(s.Val)
+	}
+	return v
+}
+
 // isHeldError reports whether s is a Go error HeldError made, rather than a
 // value of a named Go string type that is an error, which is held as itself.
+// It is marked where it is made: a Go error of a named string type returned
+// as an error is held by HeldError, and its message need not be its text.
 func isHeldError(s *String) bool {
-	if _, ok := s.from.(error); !ok {
-		return false
-	}
-	return reflect.TypeOf(s.from).Kind() != reflect.String
+	_, ok := s.from.(error)
+	return ok && s.held
 }
 
 // heldError is the Go error v holds, if it holds one.

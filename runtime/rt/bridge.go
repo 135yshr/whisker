@@ -351,7 +351,7 @@ func callReflected(ctx context.Context, what string, fn reflect.Value, args []Va
 }
 
 // callAndRecover makes the call. A function whose last result is an error
-// answers a Result: Ok of what it returned, or Err of the text of the error. A panic is the
+// answers a Result: Ok of what it returned, or Err of the error. A panic is the
 // library's failure: an Err for such a function, and a defect for any other.
 //
 // What is being called is someone else's code, reached by reflection. A
@@ -370,7 +370,9 @@ func callAndRecover(what string, fn reflect.Value, in, targets []reflect.Value) 
 				panic(r)
 			}
 			if returnsError(fn.Type()) {
-				v = ErrOf("%s came apart: %v", what, r)
+				// The Err of a Go call holds a Go error, so one Go wants
+				// as an error takes it.
+				v = Err(HeldError(fmt.Errorf("%s came apart: %v", what, r)))
 				return
 			}
 			v = Defect("error: %s came apart: %v", what, r)

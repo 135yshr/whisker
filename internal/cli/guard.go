@@ -116,14 +116,13 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 		}
 		// A program whose module's Go changed is compared too, though it did
 		// not change itself: what its proofs read of Go may have.
-		tracked, err := gitOutput(top, "ls-files", "--", "*"+dialect.Whisker.Ext)
+		tracked, err := gitOutput(top, "ls-files", "-z", "--", "*"+dialect.Whisker.Ext)
 		if err != nil {
 			fmt.Fprintf(stderr, "error: git cannot list files: %v\n", err)
 			return 1
 		}
-		for _, name := range append(strings.Split(tracked, "\n"), gs.changed...) {
-			name = strings.TrimSpace(name)
-			if name == "" || seen[name] || !strings.HasSuffix(name, dialect.Whisker.Ext) {
+		for _, name := range append(gitPaths(tracked), gs.changed...) {
+			if seen[name] || !strings.HasSuffix(name, dialect.Whisker.Ext) {
 				continue
 			}
 			seen[name] = true

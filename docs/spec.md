@@ -2244,7 +2244,7 @@ command says how to install it and exits 1.
 
 `-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing, so a file that cannot be translated still exits 0, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
 
-`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses, which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` runs `verify -strict` and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), so a commit that changes only the Go a theorem reads is guarded and proved again. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
+`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` runs `verify -strict` and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), so a commit that changes only the Go a theorem reads is guarded and proved again. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ### Returning a Value
 
@@ -2671,6 +2671,7 @@ A Go function whose last result is an `error` gives a `Result[T, error]`. Its
 `Err` holds the Go error itself, of the type written `error`, which is read as
 its message, `err.Error()`: it goes wherever a `String` goes, so `"failed: " +
 e`, `print(e)` and a function that takes a `String` all take it as its text.
+What `+` makes of it is a `String`, text with no Go error behind it.
 A sentinel error of your module, `pkg.errX` (see [Sentinel errors and what
 else is read](#sentinel-errors-and-what-else-is-read)), is such an error too.
 The type cannot be written; it is what a Go call and a sentinel give.
@@ -2687,11 +2688,15 @@ error is its text, as the program reads it: `json.marshal([e])` gives
 `e == pkg.errX` and `e != pkg.errX`, where one side is a sentinel error, compare
 the two Go errors with `errors.Is`, not their messages: two sentinels with the
 same message are two errors, and an error that wraps `ErrX` is `pkg.errX`,
-whichever side the sentinel is written on. The other side must be an error
-held from Go; a `String`, which has no Go error, is a compile error that says
+whichever side the sentinel is written on. The other side must be a Go error:
+one held from Go, or a value of a Go type that is an error (a named string
+type with an `Error` method, say, read as the field of a struct). A `String`,
+which has no Go error, is a compile error that says
 so: `Cannot compare String and error: password.errX is a sentinel error,
 compared by identity with errors.Is, and s is a String`. To compare messages,
-bind the sentinel to a `String` first, `m String := pkg.errX`, and compare `m`.
+bind the sentinel to a `String` first, `m String := pkg.errX`, and compare `m`:
+a binding written `String` holds the message as text, with no Go error behind
+it, so `m` is no sentinel even where it reaches code whose types are not known.
 Every other `==` of an error, with another error or a `String`, compares
 messages, as `==` of two `String`s does.
 
@@ -3219,9 +3224,13 @@ so `errors.Is` of a sentinel is whether the error is that sentinel, which its
 number says, and two sentinels of one package with the same message are told
 apart. An error the standard library made may wrap one (`json.Marshal` wraps
 what a `MarshalJSON` returned), so whether it is a sentinel is left open: no
-theorem is proved that rests on it either way. Which error a value holds is known where it is bound straight from a
+theorem is proved that rests on it either way. In a function given to `map`,
+`filter` or `fold`, which `verify` says once for every element, what is left
+open would be the same for every element, so such a comparison is refused
+there. Which error a value holds is known where it is bound straight from a
 Go call's `Result`: a `match` of its `Err`, and a binding of the call, or of
-that `Err`, by name. Elsewhere, such as through an `if` that chooses between
+that `Err`, by name. Elsewhere, such as through a function's parameter or result, a binding
+written `String`, an `if` that chooses between
 two calls or a function the error was handed to, `verify` refuses the
 comparison rather than compare messages: `e == twin.errA is not supported:
 which Go error e holds is known only where it is bound straight from a Go

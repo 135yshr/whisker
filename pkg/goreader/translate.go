@@ -907,7 +907,9 @@ func (t *fn) recvUses() {
 }
 
 // importsOf lists the import paths of the packages other than p whose names
-// decl uses, in its signature or its body, sorted.
+// decl uses, in its signature or its body, sorted. A constant is not one: it
+// is read as its value, whether it is named where it is declared or through a
+// constant of p, and nothing of its package is run.
 func importsOf(p *pkgData, decl *ast.FuncDecl) []string {
 	var out []string
 	ast.Inspect(decl, func(n ast.Node) bool {
@@ -917,6 +919,9 @@ func importsOf(p *pkgData, decl *ast.FuncDecl) []string {
 		}
 		obj := p.info.Uses[id]
 		if obj == nil || obj.Pkg() == nil || obj.Pkg() == p.types {
+			return true
+		}
+		if _, isConst := obj.(*types.Const); isConst {
 			return true
 		}
 		if p := obj.Pkg().Path(); !slices.Contains(out, p) {

@@ -1866,6 +1866,10 @@ func runeNote(left, right types.Type) string {
 // time.Duration too. Two different named types do not meet (Duration and
 // Month), which is false here.
 func arithResult(left, right types.Type) (types.Type, bool) {
+	if types.IsHeldError(left) || types.IsHeldError(right) {
+		// Text made from a Go error's message is text: no Go error is behind it.
+		return types.StringType{}, true
+	}
 	l, lok := goRepr(left)
 	r, rok := goRepr(right)
 	switch {

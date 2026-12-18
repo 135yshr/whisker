@@ -303,7 +303,12 @@ func (t *translator) errorIs(e *ast.BinaryExpr, env scope) (val, error) {
 	// An error the standard library made (errorMade) may wrap a sentinel at
 	// run time, as json.Marshal wraps what a MarshalJSON returned in a
 	// *json.MarshalerError: whether it is the sentinel is then not known,
-	// and is left to the solver as any Bool.
+	// and is left to the solver as any Bool. That Bool is one symbol: in a
+	// function given to map, filter or fold, said once for every element, it
+	// would make every element's answer the same, which Go's need not be.
+	if t.perElement > 0 {
+		return val{}, unsup("%s in a function given to map, filter or fold is not supported: whether an error the standard library made wraps a sentinel is left open once, not for each element", ast.ExprString(e))
+	}
 	open := t.declare("error_is", boolSort).term
 	made := bvLit(errorMade, sort{bits: 32})
 	same := func(a, b string) string {

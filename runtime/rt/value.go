@@ -84,6 +84,8 @@ func (f *Float) IsTruthy() bool { return f.Val != 0 }
 type String struct {
 	Val string
 	origin
+	// held marks a Go error HeldError made, which is read as its message.
+	held bool
 }
 
 // NewString creates a new String value.

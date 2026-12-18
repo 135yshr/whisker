@@ -358,8 +358,8 @@ const goErrorNote = ": a String has no Go error behind it; a Go error is one hel
 
 // sentinelComparison checks x == pkg.errX and x != pkg.errX, where one side
 // names a sentinel error of the module: the two are compared as Go errors,
-// with errors.Is, so the other side must be a Go error held from Go (the Err
-// of a Go call, or a sentinel). A String has no Go error behind it, and
+// with errors.Is, so the other side must be a Go error: the Err of a Go call,
+// a sentinel, or a value of a Go type that is an error. A String has no Go error behind it, and
 // comparing its text instead would give == two meanings; it is a compile
 // error that says how to compare messages. ok is false when neither side is
 // a sentinel.
@@ -378,8 +378,8 @@ func (c *Checker) sentinelComparison(e *ast.BinaryExpr, left, right types.Type) 
 		c.info.GoErrorIs[e] = true
 		return types.BoolType{}, true
 	}
-	if !types.IsHeldError(otherType) {
-		c.addError(e.Token.Pos, "Cannot compare %s and %s: %s is a sentinel error, compared by identity with errors.Is, and %s is a %s, not a Go error held from Go (the Err of a Go call, or a sentinel); to compare messages, bind the sentinel to a String first (m String := %s)",
+	if !types.IsHeldError(otherType) && !types.IsGoError(otherType) {
+		c.addError(e.Token.Pos, "Cannot compare %s and %s: %s is a sentinel error, compared by identity with errors.Is, and %s is a %s, not a Go error (the Err of a Go call, a sentinel, or a value of a Go type that is an error); to compare messages, bind the sentinel to a String first (m String := %s)",
 			left, right, ast.ExprString(sentinel), ast.ExprString(other), otherType, ast.ExprString(sentinel))
 		return types.BoolType{}, true
 	}

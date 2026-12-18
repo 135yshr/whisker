@@ -92,3 +92,114 @@ func TestAStringComparedWithASentinelIsACompileError(t *testing.T) {
 		t.Fatalf("got %v, want %q", err, want)
 	}
 }
+
+// codeGo has a Go type that is an error, a named string type whose Is says
+// it is ErrA, as the field of a struct.
+const codeGo = `package code
+
+import "errors"
+
+var (
+	ErrA = errors.New("bad")
+	ErrB = errors.New("bad")
+)
+
+type Code string
+
+func (c Code) Error() string        { return "code " + string(c) }
+func (c Code) Is(target error) bool { return target == ErrA }
+
+type Box struct{ C Code }
+
+func Get() Box { return Box{C: Code("x")} }
+`
+
+// A value of a Go type that is an error is compared with a sentinel as a Go
+// error too, by errors.Is.
+func TestAGoValueThatIsAnErrorIsComparedWithASentinelByIdentity(t *testing.T) {
+	offlineGo(t)
+	dir := t.TempDir()
+	writeModTree(t, dir, map[string]string{
+		"go.mod":       "module example.com/app\n\ngo 1.27\n",
+		"code/code.go": codeGo,
+		"main.wsk": `import go "example.com/app/code"
+
+b := code.get()
+print(b.c == code.errA)
+print(b.c == code.errB)
+print(b.c != code.errA)
+print(b.c)
+`,
+	})
+	out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+	want := "true\nfalse\nfalse\nx\n"
+	if err != nil || out != want {
+		t.Fatalf("got %q, %v\nwant %q", out, err, want)
+	}
+}
+
+// Text made from a Go error's message is a String: it has no Go error behind
+// it, so it does not go where Go wants an error.
+func TestTextMadeFromAGoErrorIsAString(t *testing.T) {
+	offlineGo(t)
+	dir := t.TempDir()
+	writeModTree(t, dir, map[string]string{
+		"go.mod":       "module example.com/app\n\ngo 1.27\n",
+		"twin/twin.go": twinGo,
+		"main.wsk":     "import go \"errors\"\nimport go \"example.com/app/twin\"\n\nfn f(n Int) Bool {\n  match twin.pick(n) {\n    Ok(v) => false\n    Err(e) => errors.is(\"ctx: \" + e, twin.errA)\n  }\n}\nprint(f(-1))\n",
+	})
+	_, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+	if err == nil || !strings.Contains(err.Error(), "a String has no Go error behind it") {
+		t.Fatalf("got %v, want a compile error about a String where Go wants an error", err)
+	}
+}
+
+// A Go function that returns an error and panics gives an Err that holds a
+// Go error, as one that returns its error does: Go takes it as an error.
+func TestThePanicOfAGoCallIsAGoError(t *testing.T) {
+	offlineGo(t)
+	dir := t.TempDir()
+	writeModTree(t, dir, map[string]string{
+		"go.mod":       "module example.com/app\n\ngo 1.27\n",
+		"boom/boom.go": "package boom\n\nimport \"errors\"\n\nvar ErrA = errors.New(\"a\")\n\nfunc Boom() error { panic(\"no\") }\n",
+		"main.wsk":     "import go \"errors\"\nimport go \"example.com/app/boom\"\n\neffect fn f() Bool {\n  match boom.boom() {\n    Ok(u) => true\n    Err(e) => errors.is(e, boom.errA) || e == boom.errA\n  }\n}\nprint(f())\n",
+	})
+	out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+	if err != nil || out != "false\n" {
+		t.Fatalf("got %q, %v; want \"false\\n\"", out, err)
+	}
+}
+
+// A Go error goes where a function wants a String as its text, in a function
+// whose types are known too; and a binding annotated String holds text, with
+// no Go error behind it, so it is no sentinel even where its type is not known.
+func TestAGoErrorBecomesTextWhereAStringIsWanted(t *testing.T) {
+	offlineGo(t)
+	dir := t.TempDir()
+	writeModTree(t, dir, map[string]string{
+		"go.mod":       "module example.com/app\n\ngo 1.27\n",
+		"twin/twin.go": twinGo,
+		"main.wsk": `import go "example.com/app/twin"
+
+fn size(s String) Int { len(s) }
+
+fn sized(n Int) Int {
+  e := twin.errA
+  size(e) + n
+}
+
+fn plain() Bool {
+  m String := twin.errA
+  g := fn(x) { x == twin.errA }
+  g(m)
+}
+
+print(sized(1))
+print(plain())
+`,
+	})
+	out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+	if err != nil || out != "4\nfalse\n" {
+		t.Fatalf("got %q, %v; want \"4\\nfalse\\n\"", out, err)
+	}
+}
