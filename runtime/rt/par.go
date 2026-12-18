@@ -6,6 +6,14 @@ import (
 	"sync/atomic"
 )
 
+// replaying counts the replays in progress (see parRun). While one is, a
+// parallel call anywhere runs its functions in order on its own goroutine: the
+// same answer and the same defect, only not at the same time. Without it, a
+// pure function that calls par at every level of a recursion would run the
+// failing path twice at each level, once in a worker and once in the replay,
+// and so 2^depth times in all.
+var replaying atomic.Int32
+
 // parRun is what parMap and par2 to par8 share: it answers call(0) to
 // call(n-1), in that order, worked out by up to GOMAXPROCS goroutines, each
 // result written to its own index. The calls are pure.
@@ -18,6 +26,16 @@ import (
 func parRun(n int, call func(i int) Value) []Value {
 	from := Where()
 	result := make([]Value, n)
+	if replaying.Load() > 0 {
+		// A defect is being replayed (below), and a replay runs in order: the
+		// first call that fails is the leftmost, so nothing needs sorting out
+		// afterwards, and a nested par does not replay itself again.
+		for i := range result {
+			result[i] = call(i)
+		}
+		Here(from)
+		return result
+	}
 
 	var (
 		next    atomic.Int64 // the next index to hand out
@@ -61,6 +79,8 @@ func parRun(n int, call func(i int) Value) []Value {
 
 	Here(from)
 	if failed < n {
+		replaying.Add(1)
+		defer replaying.Add(-1)
 		call(failed)
 		// The function is pure, so the call above panics as the worker's did.
 		// Should it not, the worker's own panic is still the answer.

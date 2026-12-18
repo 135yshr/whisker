@@ -129,3 +129,32 @@ func TestParRaisesTheDefectOfTheLeftmostFunctionThatFails(t *testing.T) {
 		}()
 	}
 }
+
+// A pure function that calls par at every level of a recursion reaches the
+// failing path once per level, not twice per level: the replay of a defect runs
+// the par calls inside it in order.
+func TestParDoesNotReplayANestedDefectOncePerPath(t *testing.T) {
+	const depth = 12
+	var base atomic.Int64
+	var nest func(d int) Value
+	nest = func(d int) Value {
+		if d == 0 {
+			base.Add(1)
+			panic("base")
+		}
+		return Par2(
+			NewFuncWithArity("down", 0, func(args ...Value) Value { return nest(d - 1) }),
+			constant(NewInt(0)))
+	}
+	func() {
+		defer func() {
+			if r := recover(); r != "base" {
+				t.Errorf("recovered %v, want the base defect", r)
+			}
+		}()
+		nest(depth)
+	}()
+	if got := base.Load(); got > 2*depth {
+		t.Errorf("the base defect ran %d times at depth %d, want about one per level (%d without the fix)", got, depth, 1<<depth)
+	}
+}
