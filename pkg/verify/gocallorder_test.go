@@ -45,6 +45,16 @@ func AndLeft(xs []int, i int, c bool) bool { return (xs[i] > 0 && c) == (B(i) > 
 
 func AndRight(xs []int, i int, c bool) bool { return (xs[i] > 0) == (c && B(i) > 0) }
 
+// The right side, where it runs, is ordered as any expression is.
+func AndInside(n int) bool { return n < 5 && (1/n+B(n) > 0) }
+
+func OrInside(n int) bool { return n > 5 || (1/n+B(n) > 0) }
+
+// make is ordered with the calls, before an operand that is not one.
+func MakeFirst(n int) []int { return []int{len(make([]int, n)), B(n)} }
+
+func MakeBefore(n int) []int { return []int{1 / (n + 1), len(make([]int, n))} }
+
 // A map literal is evaluated key, value, key, value.
 func MapLit(xs []string, n int) int {
 	m := map[string]int{xs[n]: B(n)}
@@ -78,7 +88,7 @@ func Loop(n int) int {
 	return s
 }
 `
-	names := []string{"lib.Sum", "lib.List", "lib.Pair", "lib.Assign", "lib.Cond", "lib.Inside", "lib.Short", "lib.Loop", "lib.AndLeft", "lib.AndRight", "lib.MapLit", "lib.MapPairs", "lib.Struct"}
+	names := []string{"lib.Sum", "lib.List", "lib.Pair", "lib.Assign", "lib.Cond", "lib.Inside", "lib.Short", "lib.Loop", "lib.AndLeft", "lib.AndRight", "lib.MapLit", "lib.MapPairs", "lib.Struct", "lib.AndInside", "lib.OrInside", "lib.MakeFirst", "lib.MakeBefore"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": lib}, names...)
 	for _, f := range funcs {
 		if f.Qualified == "lib.B" || f.Qualified == "lib.K" || f.Qualified == "lib.Q" {

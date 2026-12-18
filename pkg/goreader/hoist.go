@@ -11,9 +11,11 @@ import (
 // before n is divided by, so where both would panic it is b's panic that
 // happens. The model evaluates an expression left to right, so a statement
 // in which an operand that may panic comes before a call has its calls
-// hoisted into assignments of their own in front of it, in their order. What
-// only one side of && or || evaluates is not hoisted: it runs only when the
-// left side says so.
+// hoisted into assignments of their own in front of it, in their order. make
+// is a call of the runtime to gc, and is ordered with the calls. An && or ||
+// that calls or may panic is held as a unit at its place among the calls;
+// the calls of its right side are hoisted into a branch that runs only where
+// the left side lets the right side run.
 
 // hoistCalls hoists the calls of the statements of body, and of the blocks
 // in them, where an operand that may panic comes before a call.
@@ -112,6 +114,15 @@ func scan(e Expr, panicky, need *bool) {
 			*need = true
 		}
 		return
+	case *Make:
+		// make is a call of the runtime to gc, evaluated in order with
+		// the calls: before an operand that is not a call.
+		before := *panicky
+		children(e, func(c Expr) { scan(c, panicky, need) })
+		if before {
+			*need = true
+		}
+		return
 	case *Binary:
 		if isLogic(e) {
 			// gc evaluates && and || where they are among the calls: the
@@ -127,6 +138,9 @@ func scan(e Expr, panicky, need *bool) {
 			}
 			inner := false
 			scan(e.X, &inner, need)
+			// The right side, where it runs, is ordered on its own too.
+			inner = false
+			scan(e.Y, &inner, need)
 			*panicky = true
 			return
 		}
@@ -153,7 +167,7 @@ func mayPanic(e Expr) bool {
 		case "/", "%", "<<", ">>":
 			return true
 		}
-	case *Index, *Slice, *Deref, *Update, *Make:
+	case *Index, *Slice, *Deref, *Update:
 		return true
 	}
 	return false
@@ -194,9 +208,33 @@ func (h *hoister) expr(e Expr) Expr {
 			c := *x
 			c.X = h.expr(x.X)
 			name := h.t.hoistName()
-			h.pre = append(h.pre, &Assign{Targets: []string{name}, Values: []Expr{&c}, At: h.at})
-			return &Var{Name: name, T: x.T, At: x.At}
+			// The right side's calls, where they need hoisting, are
+			// hoisted into a branch that runs only where the left side
+			// lets the right side run: #call := x; if #call { #call = y }
+			// for &&, and if !#call for ||.
+			need, inner := false, false
+			scan(x.Y, &inner, &need)
+			if !need {
+				h.pre = append(h.pre, &Assign{Targets: []string{name}, Values: []Expr{&c}, At: h.at})
+				return &Var{Name: name, T: x.T, At: x.At}
+			}
+			v := &Var{Name: name, T: x.T, At: x.At}
+			h.pre = append(h.pre, &Assign{Targets: []string{name}, Values: []Expr{c.X}, At: h.at})
+			right := &hoister{t: h.t, at: h.at}
+			y := right.expr(x.Y)
+			right.pre = append(right.pre, &Assign{Targets: []string{name}, Values: []Expr{y}, At: h.at})
+			var cond Expr = v
+			if x.Op == "||" {
+				cond = &Unary{Op: "!", X: v, T: x.T, At: x.At}
+			}
+			h.pre = append(h.pre, &If{Cond: cond, Then: right.pre, At: h.at})
+			return v
 		}
+	case *Make:
+		m := mapChildren(x, h.expr)
+		name := h.t.hoistName()
+		h.pre = append(h.pre, &Assign{Targets: []string{name}, Values: []Expr{m}, At: h.at})
+		return &Var{Name: name, T: x.T, At: x.At}
 	case *Composite:
 		return h.composite(x)
 	}
