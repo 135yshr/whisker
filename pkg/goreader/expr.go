@@ -435,7 +435,7 @@ func (t *fn) index(e *ast.IndexExpr) Expr {
 		t.reject(e.Pos(), "indexing anything but a string, a slice, an array or a map is not read")
 	}
 	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
-		t.reject(e.Pos(), stringsInLoop)
+		t.stringsRead = true
 	}
 	x := t.expr(e.X)
 	i := t.expr(e.Index)
@@ -458,7 +458,7 @@ func (t *fn) slice(e *ast.SliceExpr) Expr {
 		t.reject(e.Pos(), "a slice with a capacity is not read")
 	}
 	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
-		t.reject(e.Pos(), stringsInLoop)
+		t.stringsRead = true
 	}
 	x := t.expr(e.X)
 	out := &Slice{X: x, T: t.typeOf(e), At: t.pos(e.Lbrack)}

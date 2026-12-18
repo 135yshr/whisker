@@ -3388,7 +3388,13 @@ beyond what the inputs hold (`for i := 0; i < n; i++` with `n` near 2^63)
 runs as long in Go, and the proof is then `unknown`. So is one whose
 model the solver cannot work out on an input in time, as for loops that write a
 slice one after another over a long range of indexes (a list filled and then
-reversed in place over a `uint8` count). The loop is said once, so it is not said for each
+reversed in place over a `uint8` count). A loop may read a slice of strings, or of
+structs that hold one (`for _, s := range xs { if len(s) == 0 { ... } }`): the
+solver gives up on the quantifiers that say what such a loop is when a string
+is in them, so the comparison with Go, which has the input in hand, says the
+loop at each index of the input instead, and a proof that holds is made as for
+any loop, while a broken one, whose counterexample the solver cannot build, is
+`unknown`. The loop is said once, so it is not said for each
 element where a function is given to `map`, `filter` or `fold`: a Go loop
 reached there, through a lambda or a named function, is refused (`a loop of Go
 (in lib.HasA, lib/lib.go:4) in a function given to map, filter or fold is not

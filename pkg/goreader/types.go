@@ -283,12 +283,6 @@ func cells(ty Type) int {
 	return 1
 }
 
-// stringsInLoop is why a loop does not read a slice of strings, or of
-// structs that hold one: z3 answers unknown on the assumptions a loop is
-// modeled with when an element of one is in them (see #159). Outside a loop
-// such a slice is read.
-const stringsInLoop = "a slice of strings, or of structs that hold one, is not read in a loop yet"
-
 // elemHoldsString reports whether t is a slice whose elements are strings or
 // hold one.
 func elemHoldsString(t types.Type) bool {
