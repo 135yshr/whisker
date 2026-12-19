@@ -2,7 +2,9 @@ package verify
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -35,6 +37,12 @@ import (
 type goLoop struct {
 	found, first, at, stop, lo, hi string
 	sort                           sort
+	// strs says the loop reads the elements of a slice of strings: its
+	// quantified assumptions are left out of the model that is evaluated, and
+	// the loop is said at every index of the input instead (see evalOne).
+	strs bool
+	// pc is where the loop is reached.
+	pc string
 	// fold says the loop is a fold (see goFold), which no quantifier says;
 	// mark is where its body's definitions start, and accs and uptos are the
 	// symbols of the variables it carries and the functions that say where
@@ -58,6 +66,72 @@ func (l goLoop) instance(k int) string {
 	return fmt.Sprintf("(assert (=> (and %s (%s %s %s) (%s %s %s)) (not (%s %s))))\n(assert (=> (and (not %s) (%s %s %s) (%s %s %s)) (not (%s %s))))\n",
 		l.found, le, l.lo, K, lt, K, l.first, l.stop, K,
 		l.found, le, l.lo, K, lt, K, l.hi, l.stop, K)
+}
+
+// instances says what the quantifiers of the loop say, at every index from 0
+// up to cover, for a loop whose quantifiers are left out of the model (see
+// loopMark): the input is known, so the indexes the loop runs over are known
+// too, and the loop is said at each of them. That is all of them only when the
+// loop is within them, which is asserted: from 0 up to the one past cover, or
+// to the end of the index's type if that comes first. A loop that goes past is
+// then unsatisfiable, and the model is not evaluated rather than evaluated
+// as though the loop stopped where the instances do.
+func (l goLoop) instances(cover int) string {
+	if l.fold {
+		return ""
+	}
+	// A bound written as a number is the loop's own, whatever the input is.
+	if m := bitVecLit.FindStringSubmatch(l.hi); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil && n <= maxSmallInt {
+			cover = max(cover, n)
+		}
+	}
+	var b strings.Builder
+	for k := 0; k <= cover; k++ {
+		b.WriteString(l.instance(k))
+	}
+	// found => first is in range and stops: first is then one of the indexes
+	// said above, which is said as a choice among them, not as the loop
+	// stopping at an index the solver picks.
+	lt, le := "bvult", "bvule"
+	if l.sort.signed {
+		lt, le = "bvslt", "bvsle"
+	}
+	var at []string
+	for k := 0; k <= cover; k++ {
+		if K, ok := l.index(k); ok {
+			at = append(at, fmt.Sprintf("(and (= %s %s) (%s %s))", l.first, K, l.stop, K))
+		}
+	}
+	fmt.Fprintf(&b, "(assert (=> %s (and (%s %s %s) (%s %s %s) %s)))\n", l.found,
+		le, l.lo, l.first, lt, l.first, l.hi, orOf(at))
+	// The loop is within the indexes said above: from 0, which is asserted
+	// whatever the type of the index, and to the one past cover, if the index's
+	// type holds it (else every index of the type is said). It is asserted where
+	// the loop is reached only: a loop in a branch the input does not take is
+	// not the input's.
+	zero, _ := l.index(0)
+	within := []string{fmt.Sprintf("(%s %s %s)", le, zero, l.lo)}
+	if past, ok := l.index(cover + 1); ok {
+		within = append(within, fmt.Sprintf("(%s %s %s)", le, l.hi, past))
+	}
+	pc := l.pc
+	if pc == "" {
+		pc = "true"
+	}
+	fmt.Fprintf(&b, "(assert (=> %s (and %s)))\n", pc, strings.Join(within, " "))
+	return b.String()
+}
+
+// bitVecLit matches a bit vector literal, (_ bv12 64).
+var bitVecLit = regexp.MustCompile(`^\(_ bv(\d+) \d+\)$`)
+
+// orOf is the disjunction of the terms, false for none.
+func orOf(ts []string) string {
+	if len(ts) == 0 {
+		return "false"
+	}
+	return "(or " + strings.Join(ts, " ") + ")"
 }
 
 // index is k as an index of the loop, if its type can hold it: one it cannot
@@ -128,7 +202,13 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 	// before it stopped.
 	reached := and(inRange(j.term), or(not(found.term), fmt.Sprintf("(%s %s %s)", le, j.term, first.term)))
 	t.goLoopVars = append(t.goLoopVars, j.term)
+	if s.Strings {
+		t.goStrLoop++
+	}
 	flow, err := t.goBlock(fr, s.Body, body, and(pc0, reached))
+	if s.Strings {
+		t.goStrLoop--
+	}
 	t.goLoopVars = t.goLoopVars[:len(t.goLoopVars)-1]
 	t.pc = pc0
 	if err != nil {
@@ -142,7 +222,7 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 		// every index in range, so the loop is kept for the comparison with
 		// Go to ask that of some index (see modelGo).
 		t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s Bool false)", stop, param))
-		t.goLoops = append(t.goLoops, goLoop{found: found.term, first: first.term, at: j.term, stop: stop, lo: lo.term, hi: hi.term, sort: is})
+		t.goLoops = append(t.goLoops, goLoop{found: found.term, first: first.term, at: j.term, stop: stop, lo: lo.term, hi: hi.term, sort: is, strs: s.Strings, pc: pc0})
 		return "false", nil, env, nil
 	}
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s Bool %s)", stop, param, t.letIn(defMark, flow.done)))
@@ -151,13 +231,19 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 		t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s %s %s)", name, param, r.sort.smt(), t.letIn(defMark, r.term)))
 		results = append(results, val{term: fmt.Sprintf("(%s %s)", name, first.term), sort: r.sort})
 	}
-	t.goLoops = append(t.goLoops, goLoop{found: found.term, first: first.term, at: j.term, stop: stop, lo: lo.term, hi: hi.term, sort: is})
+	t.goLoops = append(t.goLoops, goLoop{found: found.term, first: first.term, at: j.term, stop: stop, lo: lo.term, hi: hi.term, sort: is, strs: s.Strings, pc: pc0})
 	m := t.fresh("m")
-	t.assumptions = append(t.assumptions,
-		fmt.Sprintf("(=> %s (and %s (%s %s)))", found.term, inRange(first.term), stop, first.term),
-		fmt.Sprintf("(=> %s (forall ((%s %s)) (=> (and (%s %s %s) (%s %s %s)) (not (%s %s)))))",
-			found.term, m, is.smt(), le, lo.term, m, lt, m, first.term, stop, m),
-		fmt.Sprintf("(=> (not %s) (forall ((%s %s)) (=> %s (not (%s %s)))))", found.term, m, is.smt(), inRange(m), stop, m))
+	before := fmt.Sprintf("(=> %s (forall ((%s %s)) (=> (and (%s %s %s) (%s %s %s)) (not (%s %s)))))",
+		found.term, m, is.smt(), le, lo.term, m, lt, m, first.term, stop, m)
+	none := fmt.Sprintf("(=> (not %s) (forall ((%s %s)) (=> %s (not (%s %s)))))", found.term, m, is.smt(), inRange(m), stop, m)
+	stops := fmt.Sprintf("(=> %s (and %s (%s %s)))", found.term, inRange(first.term), stop, first.term)
+	t.assumptions = append(t.assumptions, stops, before, none)
+	if s.Strings {
+		if t.loopForalls == nil {
+			t.loopForalls = map[string]bool{}
+		}
+		t.loopForalls[stops], t.loopForalls[before], t.loopForalls[none] = true, true, true
+	}
 	if results != nil && !t.inContract && t.lamDepth == 0 {
 		sym := t.define("go_ret", val{term: and(pc0, found.term), sort: boolSort}).term
 		t.goTraces = append(t.goTraces, goTrace{sym: sym, text: fmt.Sprintf("%s returned in the loop at %s", fr.f.Qualified, s.At), after: len(t.pendings)})

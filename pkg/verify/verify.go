@@ -634,6 +634,13 @@ type translator struct {
 	// lenBounds are the assumptions that bound the length of a list (see
 	// lengthOf), which hold of every list a run is given: see boundMark.
 	lenBounds map[string]bool
+	// loopForalls are the assumptions that say, with a quantifier, what the
+	// search loop over a slice of strings is (see goFor and loopMark).
+	loopForalls map[string]bool
+	// goStrLoop counts the loops over a slice of strings being translated (see
+	// goFor): the bound on the length of a string made in one is a length
+	// bound (lenBounds), which the evaluation of the model leaves out.
+	goStrLoop int
 	pendings  []pending
 	// used holds every symbol the script has declared or defined, so that a
 	// parameter called x_1 and a local called x do not both become x_1.
@@ -1393,6 +1400,10 @@ func (t *translator) head(fn, desc string, requires, reached []string) string {
 	for _, a := range t.assumptions {
 		if t.lenBounds[a] {
 			fmt.Fprintf(&b, "(assert %s)%s\n", a, boundMark)
+			continue
+		}
+		if t.loopForalls[a] {
+			fmt.Fprintf(&b, "(assert %s)%s\n", a, loopMark)
 			continue
 		}
 		fmt.Fprintf(&b, "(assert %s)\n", a)
@@ -2832,6 +2843,12 @@ func (t *translator) stringLength(a val) val {
 	if !t.declared[bound] {
 		t.declared[bound] = true
 		t.assumptions = append(t.assumptions, bound)
+		if t.goStrLoop > 0 {
+			if t.lenBounds == nil {
+				t.lenBounds = map[string]bool{}
+			}
+			t.lenBounds[bound] = true
+		}
 		if parts, ok := t.concats[a.term]; ok {
 			// The length of a concatenation is the sum of the lengths. The
 			// solver knows it of the numbers it counts in, but is slow to

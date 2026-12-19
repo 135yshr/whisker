@@ -275,7 +275,11 @@ type For struct {
 	From, To Expr
 	Body     []Stmt
 	Accs     []string
-	At       Pos
+	// Strings is set when the loop reads an element of a slice that is a
+	// string, or holds one: a loop the solver is not given quantifiers for when
+	// it evaluates the model (see #159).
+	Strings bool
+	At      Pos
 }
 
 func (*Assign) stmt() {}

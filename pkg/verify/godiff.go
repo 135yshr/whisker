@@ -399,7 +399,7 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	// functions unfold to values, and every list is as long as it is: the
 	// lemmas and the bounds on the lengths of lists, true of those values,
 	// only slow the solver down, as it searches for how far to unfold.
-	m.head = stripMarked(t.head(f.Qualified, "its model", nil, nil), lemmaMark, boundMark, instanceMark, opaqueMark)
+	m.head = stripMarked(t.head(f.Qualified, "its model", nil, nil), lemmaMark, boundMark, instanceMark, opaqueMark, loopMark)
 	return m, nil
 }
 
@@ -506,7 +506,7 @@ const (
 // as definitions of its parameters.
 func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoop []goFail) (GoOutcome, error) {
 	var b strings.Builder
-	longest, upto := 0, 0
+	longest, upto, listLen := 0, 0, 0
 	var asserted []string
 	var inputs map[string]bool
 	for i, p := range m.params {
@@ -524,6 +524,7 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoo
 			asserted = append(asserted, fmt.Sprintf("(assert (= %s %s))\n", p.term, v))
 		}
 		longest = max(longest, longestString(c[i]))
+		listLen = max(listLen, longestList(c[i]))
 		upto = max(upto, smallInt(c[i]))
 	}
 	if strings.Contains(head, byteAtDef+"\n") {
@@ -534,6 +535,10 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoo
 		b.WriteString(a)
 	}
 	for _, l := range m.loops {
+		if l.strs {
+			b.WriteString(l.instances(max(listLen, upto)))
+			continue
+		}
 		for k := 0; k <= longest; k++ {
 			b.WriteString(l.instance(k))
 		}

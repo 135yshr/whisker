@@ -37,6 +37,9 @@ type fn struct {
 	loopAt  token.Pos
 	accs    []string
 	accVars []*types.Var
+	// stringsRead is set where a loop reads an element of a slice that is a
+	// string or holds one (see For.Strings); loopBody takes it.
+	stringsRead bool
 	// sentinels are the sentinel errors the function names.
 	sentinels map[*Sentinel]bool
 	// regexps are the local variables set to a Regexp, and its pattern (see
