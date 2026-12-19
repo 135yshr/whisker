@@ -1,3 +1,8 @@
+# [v0.108.0](https://github.com/135yshr/whisker/compare/v0.107.0...v0.108.0) (2026-12-19)
+
+## ✨ New Features
+- [`287c88b`](https://github.com/135yshr/whisker/commit/287c88b)  feat: verify reads loops over slices of strings (#178) (Issues: [`#178`](https://github.com/135yshr/whisker/issues/178) [`#159`](https://github.com/135yshr/whisker/issues/159))
+
 # [v0.107.0](https://github.com/135yshr/whisker/compare/v0.106.1...v0.107.0) (2026-12-18)
 
 ## ✨ New Features
