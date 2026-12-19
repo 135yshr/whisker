@@ -317,6 +317,9 @@ func TestCheckDoesNotLetMarksHideACommand(t *testing.T) {
 		`/-«-/#eval(IO.println"hi")/-»-/`,
 		"'«'axiom cheat : False'»'",
 		"«a b» axiom cheat : False «c»",
+		"axiom«cheat»:False",
+		"«x»axiom cheat : False",
+		"x.«y».axiom",
 	} {
 		lemmas := Proofs{Lemmas: text}
 		if err := lemmas.Check(); err == nil {
@@ -403,6 +406,33 @@ func TestProveKeepsWhatLeanSaidWhenTheFileIsLong(t *testing.T) {
 	}
 	if !strings.Contains(prompts[1], fmt.Sprintf("%4d    omega", at)) || !strings.Contains(prompts[1], "   ...\n") {
 		t.Errorf("the second prompt does not show the line of the error, %d:\n%s", at, prompts[1])
+	}
+}
+
+// TestExcerptShowsTheLastErrorWhenTheWindowsDoNotFit gives up the lines
+// around the errors before the lines of the errors.
+func TestExcerptShowsTheLastErrorWhenTheWindowsDoNotFit(t *testing.T) {
+	src := strings.Repeat("-- padding padding padding\n", 3000)
+	var output strings.Builder
+	for at := 10; at <= 2990; at += 10 {
+		fmt.Fprintf(&output, "Proof.lean:%d:2: error: no\n", at)
+	}
+	got := excerpt(src, output.String(), maxSource)
+	if len(got) > maxSource {
+		t.Errorf("the excerpt is %d bytes, more than %d", len(got), maxSource)
+	}
+	if !strings.Contains(got, "2990  -- padding") {
+		t.Errorf("the last error's line is left out:\n%s", got)
+	}
+}
+
+// TestExcerptShortensALongLineBesideAnError keeps the line of an error even
+// beside a line longer than the room for the file.
+func TestExcerptShortensALongLineBesideAnError(t *testing.T) {
+	src := "a\n" + strings.Repeat("x", 500) + "\nomega\n"
+	got := excerpt(src, "Proof.lean:3:0: error: no\n", 300)
+	if !strings.Contains(got, "   3  omega") || !strings.Contains(got, " ... (cut)") {
+		t.Errorf("excerpt:\n%s", got)
 	}
 }
 

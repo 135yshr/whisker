@@ -183,36 +183,55 @@ func numbered(src string) string {
 	return strings.Join(lines, "\n")
 }
 
-// around is how many lines on each side of a line Lean found an error on are
-// shown when the whole file is too long to show.
-const around = 10
+// arounds are how many lines on each side of a line Lean found an error on
+// are shown when the whole file is too long to show: the most that fit.
+var arounds = []int{10, 3, 0}
+
+// maxLine is how much of one line an excerpt shows, so that no long line
+// crowds out the line of an error.
+const maxLine = 200
 
 // errorAt is the line number in an error of Lean's.
 var errorAt = regexp.MustCompile(`:(\d+):\d+: error`)
 
 // excerpt is the file, numbered, in at most n bytes. A file too long to show
 // whole is shown around the lines Lean found errors on, so that an error past
-// the first n bytes still has its lines beside it.
+// the first n bytes still has its lines beside it. The lines of the errors
+// come first: the lines around them are fewer, or none, where all of them
+// would not fit.
 func excerpt(src, output string, n int) string {
 	whole := numbered(src)
 	if len(whole) <= n {
 		return whole
 	}
 	lines := strings.Split(src, "\n")
-	show := make([]bool, len(lines))
-	found := false
+	var errs []int
 	for _, m := range errorAt.FindAllStringSubmatch(output, -1) {
 		at, err := strconv.Atoi(m[1])
-		if err != nil || at < 1 || at > len(lines) {
-			continue
-		}
-		found = true
-		for i := max(at-1-around, 0); i < min(at+around, len(lines)); i++ {
-			show[i] = true
+		if err == nil && at >= 1 && at <= len(lines) {
+			errs = append(errs, at-1)
 		}
 	}
-	if !found {
+	if len(errs) == 0 {
 		return cut(whole, n)
+	}
+	var text string
+	for _, around := range arounds {
+		text = window(lines, errs, around)
+		if len(text) <= n {
+			return text
+		}
+	}
+	return cut(text, n)
+}
+
+// window numbers the lines within around of each of errs, the rest left out.
+func window(lines []string, errs []int, around int) string {
+	show := make([]bool, len(lines))
+	for _, at := range errs {
+		for i := max(at-around, 0); i <= min(at+around, len(lines)-1); i++ {
+			show[i] = true
+		}
 	}
 	var b strings.Builder
 	skipped := false
@@ -225,10 +244,13 @@ func excerpt(src, output string, n int) string {
 			b.WriteString("   ...\n")
 			skipped = false
 		}
+		if len(l) > maxLine {
+			l = strings.ToValidUTF8(l[:maxLine], "") + " ... (cut)"
+		}
 		fmt.Fprintf(&b, "%4d  %s\n", i+1, l)
 	}
 	if skipped {
 		b.WriteString("   ...\n")
 	}
-	return cut(strings.TrimSuffix(b.String(), "\n"), n)
+	return strings.TrimSuffix(b.String(), "\n")
 }

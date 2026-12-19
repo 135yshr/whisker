@@ -105,7 +105,9 @@ var (
 // Lean would make of it.
 func (p Proofs) Check() error {
 	check := func(where, text string, theorems bool) error {
-		text = quoted.ReplaceAllString(text, "name")
+		// The spaces keep the words on each side apart, as Lean reads them:
+		// axiom«x» is axiom and then a name, not one word.
+		text = quoted.ReplaceAllString(text, " name ")
 		if hashCmd.MatchString(text) {
 			return fmt.Errorf("%s runs a # command", where)
 		}
