@@ -1,3 +1,8 @@
+# [v0.108.1](https://github.com/135yshr/whisker/compare/v0.108.0...v0.108.1) (2026-12-19)
+
+## 🔒 Security Issues
+- [`a3bdff7`](https://github.com/135yshr/whisker/commit/a3bdff7)  security: ask a person before the agent changes the pre-push hook or the Makefile (#179) (Issues: [`#179`](https://github.com/135yshr/whisker/issues/179) [`#173`](https://github.com/135yshr/whisker/issues/173))
+
 # [v0.108.0](https://github.com/135yshr/whisker/compare/v0.107.0...v0.108.0) (2026-12-19)
 
 ## ✨ New Features
