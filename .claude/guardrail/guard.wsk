@@ -576,6 +576,31 @@ fn into(dir String, path String) String {
   }
 }
 
+// The first word, or other when there is none.
+fn firstOr(words List[String], other String) String {
+  match words {
+    [first, ..rest] => first,
+    [] => other,
+  }
+}
+
+// A directory written one way: pkg/./a/ and pkg/a are one.
+fn dirKey(d String) String { if startsWith(d, "/") { absolute(d) } else { normalize(d) } }
+
+// The words, each once.
+fn distinct(words List[String]) List[String] {
+  fold(words, [], fn(seen, w) { if anyIs(seen, w) { seen } else { flatMap([seen, [w]], fn(l) { l }) } })
+}
+
+// The directories a command line may be in after cd where, from those it may
+// have been in before: each of them, and each moved by where. Past 16, which
+// ones they are is not followed: a later path is read from where the command
+// started and as the pattern */path, which a person decides.
+fn movedTo(ds List[String], where String) List[String] {
+  all := distinct(map(flatMap([ds, map(ds, fn(d) { into(d, where) })], fn(l) { l }), dirKey))
+  if len(all) > 16 { ["", "*"] } else { all }
+}
+
 // The files each simple command of a command line names, by of. A cd earlier
 // in the command line moves where the later ones are read from: cd pkg &&
 // echo x > ../go.mod writes go.mod. A cd may also not take effect, when it
@@ -587,8 +612,7 @@ fn targetsOf(cmd String, of fn(List[String]) List[String]) List[String] {
   (dirs, found) := fold(segmentsOf(cmd), ([""], []), fn(state, ws) {
     (ds, acc) := state
     match ws {
-      ["cd"] => (flatMap([ds, ["/~"]], fn(l) { l }), acc),
-      ["cd", where, ..rest] => (flatMap([ds, map(ds, fn(d) { into(d, where) })], fn(l) { l }), acc),
+      ["cd", ..args] => (movedTo(ds, firstOr(operands(args, []), "~")), acc),
       _ => (ds, flatMap([acc, flatMap(of(ws), fn(t) { map(ds, fn(d) { into(d, t) }) })], fn(l) { l })),
     }
   })
