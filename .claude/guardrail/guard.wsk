@@ -127,7 +127,7 @@ fn reasonOf(a Action) String {
       Guardrail => "the guardrail, Claude Code's settings, git's own files, or the tests run before a push (.githooks, Makefile): a person decides",
       Secret => "a file that holds keys or tokens is not written",
       Outside => "outside the repository",
-      Unresolved => "a file named by a shell pattern (*, ?, [, {): which files it reaches is known only when it runs, so a person decides",
+      Unresolved => "a file named by a shell pattern (*, ?, [, {), or every file under a directory: which files it reaches is known only when it runs, so a person decides",
     },
     Run(command) => match command {
       Plain => "",
@@ -520,8 +520,17 @@ fn writesOf(ws List[String]) List[String] {
   byTruncate := match argsOf(ws, "truncate") { Some(a) => operands(a, ["-s", "--size", "-r", "--reference"]), None => [] }
   // chmod -x turns a hook off as surely as removing it. The mode (+x, 755)
   // is read as a path too; it names no protected file.
+  // -R reaches every file under a directory, which cannot be listed here: each
+  // operand is read as the pattern dir/*, so chmod -R . is asked about.
   byMode := flatMap(["chmod", "chown", "chgrp"], fn(prog) {
-    match argsOf(ws, prog) { Some(a) => operands(a, ["--reference"]), None => [] }
+    match argsOf(ws, prog) {
+      Some(a) => {
+        ops := operands(a, ["--reference"])
+        recursive := len(filter(a, fn(w) { w == "--recursive" || hasShortFlag(w, "R") })) > 0
+        if recursive { flatMap([ops, map(ops, fn(o) { o + "/*" })], fn(l) { l }) } else { ops }
+      },
+      None => [],
+    }
   })
   flatMap([byRedirect, byTee, bySed, byCopy, byTruncate, byMode], fn(l) { l })
 }

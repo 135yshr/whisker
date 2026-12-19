@@ -192,6 +192,9 @@ shellWrites := test("shell writes", fn() {
   assertEq(judge(actionsOf("Bash", "", "cp -S.tmp x .githooks/pre-push", root, root)), (Ask, reasonOf(Write(Guardrail))), "-S with its value in the word")
   assertEq(judge(actionsOf("Bash", "", "cp --suffix -t /tmp/r Makefile", root, root)), (Ask, reasonOf(Write(Guardrail))), "-t as the value of --suffix")
   assertEq(judge(actionsOf("Bash", "", "cp -- -t /tmp/r Makefile", root, root)), (Ask, reasonOf(Write(Guardrail))), "-t after --")
+  assertEq(judge(actionsOf("Bash", "", "chmod -R a-x+X .", root, root)), (Ask, reasonOf(Write(Unresolved))), "a recursive chmod of the root")
+  assertEq(judge(actionsOf("Bash", "", "chown --recursive me .githooks", root, root)), (Ask, reasonOf(Write(Guardrail))), "a recursive chown of .githooks")
+  assertEq(judge(actionsOf("Bash", "", "chmod -R u+w /tmp/build", root, root)), (Ask, reasonOf(Write(Unresolved))), "a recursive chmod reads its mode as a directory too, on the safe side")
   assertEq(judge(actionsOf("Bash", "", "git push -f > .env", root, root)), (Deny, reasonOf(Run(ForcePush))), "the first refusal gives the reason")
 })
 
