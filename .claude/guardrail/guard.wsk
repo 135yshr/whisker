@@ -412,7 +412,10 @@ fn rest1(words List[String]) List[String] {
 // redirections.
 fn operands(args List[String], valued List[String]) List[String] {
   match args {
-    [w, ..rest] => if anyIs(valued, w) {
+    [w, ..rest] => if w == "--" {
+      // Every word after -- is an operand, even one that starts with -.
+      rest
+    } else if anyIs(valued, w) {
       operands(rest1(rest), valued)
     } else if indexOf(w, ">") >= 0 {
       if endsWith(w, ">") || endsWith(w, ">>") { operands(rest1(rest), valued) } else { operands(rest, valued) }
@@ -433,23 +436,48 @@ fn sedFiles(args List[String]) List[String] {
   if scripted { ops } else { rest1(ops) }
 }
 
-// The directory cp, mv or install is told to write into with -t DIR, -tDIR,
-// a group of short flags ending in t (-rt DIR), --target-directory DIR or
-// --target-directory=DIR, if any.
+// The directory cp, mv or install is told to write into, if any: -t DIR,
+// -tDIR, -t at any place in a group of short flags (-vt DIR, -vtDIR),
+// --target-directory DIR or --target-directory=DIR. The value of another
+// option (-S -t, --suffix -t) is not one, and nothing after -- is.
 fn targetDirOf(args List[String]) Option[String] {
   match args {
-    [w, ..rest] => if w == "--target-directory" {
+    [w, ..rest] => if w == "--" {
+      None
+    } else if w == "--target-directory" {
       Some(firstOf(rest))
     } else if startsWith(w, "--target-directory=") {
       Some(slice(w, len("--target-directory="), len(w)))
-    } else if startsWith(w, "-") && !startsWith(w, "--") && len(w) <= 6 && endsWith(w, "t") && !contains(w, ".") && !contains(w, "/") {
-      Some(firstOf(rest))
-    } else if startsWith(w, "-t") && len(w) > 2 {
-      Some(slice(w, 2, len(w)))
+    } else if w == "--suffix" || w == "--mode" || w == "--owner" || w == "--group" {
+      targetDirOf(rest1(rest))
+    } else if startsWith(w, "--") {
+      targetDirOf(rest)
+    } else if startsWith(w, "-") && len(w) > 1 {
+      clusterDir(slice(w, 1, len(w)), rest)
     } else {
       targetDirOf(rest)
     },
     [] => None,
+  }
+}
+
+// The target directory in a group of short flags, read letter by letter, and
+// then in the words after it. At t the rest of the word is the directory, or
+// the next word when nothing follows t. -S, -m, -o and -g take a value too:
+// the rest of the word, or the next word.
+fn clusterDir(letters String, rest List[String]) Option[String] {
+  if letters == "" {
+    targetDirOf(rest)
+  } else {
+    c := slice(letters, 0, 1)
+    tail := slice(letters, 1, len(letters))
+    if c == "t" {
+      if tail == "" { Some(firstOf(rest)) } else { Some(tail) }
+    } else if anyIs(["S", "m", "o", "g"], c) {
+      if tail == "" { targetDirOf(rest1(rest)) } else { targetDirOf(rest) }
+    } else {
+      clusterDir(tail, rest)
+    }
   }
 }
 

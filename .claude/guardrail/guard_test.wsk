@@ -185,6 +185,13 @@ shellWrites := test("shell writes", fn() {
   assertEq(judge(actionsOf("Bash", "", "cp -t /tmp/out pkg/a.go", root, root)), (Allow, ""), "cp -t out of the repository")
   assertEq(judge(actionsOf("Bash", "", "cp -r /tmp/.githooks/ .", root, root)), (Ask, reasonOf(Write(Guardrail))), "a source with a trailing /")
   assertEq(judge(actionsOf("Bash", "", "cp -r -t . /tmp/.githooks/", root, root)), (Ask, reasonOf(Write(Guardrail))), "a source with a trailing /, with -t")
+  assertEq(judge(actionsOf("Bash", "", "cp -vt.githooks /tmp/pre-push", root, root)), (Ask, reasonOf(Write(Guardrail))), "-t inside a group, with its directory")
+  assertEq(judge(actionsOf("Bash", "", "cp -vt .githooks /tmp/pre-push", root, root)), (Ask, reasonOf(Write(Guardrail))), "-t ending a group")
+  assertEq(judge(actionsOf("Bash", "", "cp -tdist a.go", root, root)), (Deny, reasonOf(Write(Generated))), "-tDIR is a directory, not a group")
+  assertEq(judge(actionsOf("Bash", "", "cp -S -t /tmp/replacement Makefile", root, root)), (Ask, reasonOf(Write(Guardrail))), "-t as the value of -S")
+  assertEq(judge(actionsOf("Bash", "", "cp -S.tmp x .githooks/pre-push", root, root)), (Ask, reasonOf(Write(Guardrail))), "-S with its value in the word")
+  assertEq(judge(actionsOf("Bash", "", "cp --suffix -t /tmp/r Makefile", root, root)), (Ask, reasonOf(Write(Guardrail))), "-t as the value of --suffix")
+  assertEq(judge(actionsOf("Bash", "", "cp -- -t /tmp/r Makefile", root, root)), (Ask, reasonOf(Write(Guardrail))), "-t after --")
   assertEq(judge(actionsOf("Bash", "", "git push -f > .env", root, root)), (Deny, reasonOf(Run(ForcePush))), "the first refusal gives the reason")
 })
 
