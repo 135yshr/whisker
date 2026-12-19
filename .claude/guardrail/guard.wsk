@@ -642,10 +642,29 @@ fn removeTargets(cmd String) List[String] { targetsOf(cmd, removesOf) }
 
 // ---- Tool calls
 
+// Whether a path is the pattern dir/* for a directory that holds the
+// repository: chmod -R .. reaches every file in it, though .. is outside.
+fn holdsRepo(path String, cwd String, root String) Bool {
+  if endsWith(path, "/*") {
+    dir := slice(path, 0, len(path) - 2)
+    full := absolute(if startsWith(dir, "/") { dir } else { cwd + "/" + dir })
+    top := absolute(root)
+    root != "" && top != "/" && (full == "/" || startsWith(top + "/", full + "/"))
+  } else {
+    false
+  }
+}
+
+// A path the command names, relative to the repository root ("" when it is
+// outside). A directory pattern that holds the repository is read as *.
+fn repoPathOf(path String, cwd String, root String) String {
+  if holdsRepo(path, cwd, root) { "*" } else { fromRoot(path, cwd, root) }
+}
+
 // The areas of the paths a command names that are in the repository.
 fn areasIn(paths List[String], cwd String, root String) List[Area] {
   paths
-    |> map(fn(t) { fromRoot(t, cwd, root) })
+    |> map(fn(t) { repoPathOf(t, cwd, root) })
     |> filter(fn(rel) { rel != "" })
     |> map(fn(rel) { areaOf(rel) })
 }

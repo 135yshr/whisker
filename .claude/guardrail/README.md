@@ -44,8 +44,9 @@ so `./content//doc/spec.md` is the generated file it names. A path written as
 a shell pattern (`Make*`, `.githooks*/pre-push`, `{a,b}`) or with an expansion
 (`$DIR/Makefile`, `$(...)`, backquotes) names its files only when the shell
 expands it; `chmod -R`, `chown -R` and `chgrp -R` reach every file under a
-directory, and `cp -r dir/. .` writes whatever is in `dir`; so for all of these
-a person decides. `install -d` writes each directory it names. A `cd` moves
+directory, the repository's own files when it holds them (`..`, `/`), and
+`cp -r dir/. .` writes whatever is in `dir`; so for all of these a person
+decides. `install -d` writes each directory it names. A `cd` moves
 where later paths are read from, but it may fail (`cd x || rm Makefile`) or be
 in a subshell (`(cd /tmp); rm Makefile`), so a later path is read both from
 where the `cd` went and from where the command started. Past 16 such
