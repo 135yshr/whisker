@@ -162,6 +162,7 @@ func TestCheckTurnsAwayWhatCouldChangeAStatementOrSkipAProof(t *testing.T) {
 		"open":                       {Theorems: map[string]string{"t": "open Classical in simp"}},
 		"a theorem in a proof":       {Theorems: map[string]string{"t": "simp\ntheorem other : True := trivial"}},
 		"termination with no clause": {Termination: map[string]string{"f": "omega"}},
+		"an example":                 {Lemmas: "example : True := trivial"},
 	}
 	for name, p := range cases {
 		if err := p.Check(); err == nil {
@@ -187,7 +188,7 @@ func TestCheckTakesAnOrdinaryProof(t *testing.T) {
 
 // fakeLean answers with output for every file.
 func fakeLean(output string) Lean {
-	return func(context.Context, string) (string, error) { return output, nil }
+	return func(context.Context, string) (Run, error) { return Run{Output: output}, nil }
 }
 
 const cleanAxioms = `'Whisker.sumTo' does not depend on any axioms
@@ -223,9 +224,9 @@ func TestFileCheckTakesOnlyLeansOwnAxioms(t *testing.T) {
 func TestFileCheckAsksForTheAxiomsOfEveryDeclaration(t *testing.T) {
 	f := readSumTo(t)
 	var seen string
-	lean := func(_ context.Context, src string) (string, error) {
+	lean := func(_ context.Context, src string) (Run, error) {
 		seen = src
-		return cleanAxioms, nil
+		return Run{Output: cleanAxioms}, nil
 	}
 	if _, err := f.Check(context.Background(), f.Source, lean); err != nil {
 		t.Fatal(err)
@@ -249,11 +250,11 @@ func TestProveShowsTheAIWhatWentWrongAndTriesAgain(t *testing.T) {
 		prompts = append(prompts, prompt)
 		return replies[len(prompts)-1], nil
 	}
-	lean := func(_ context.Context, src string) (string, error) {
+	lean := func(_ context.Context, src string) (Run, error) {
 		if strings.Contains(src, "sumTo_mul_two") {
-			return cleanAxioms, nil
+			return Run{Output: cleanAxioms}, nil
 		}
-		return "Proof.lean:17:2: error: omega could not prove the goal\n" + cleanAxioms, nil
+		return Run{Output: "Proof.lean:17:2: error: omega could not prove the goal\n" + cleanAxioms, Status: 1}, nil
 	}
 	out, err := Prove(context.Background(), f, ai, lean, Options{Tries: 5, LeanVersion: "Lean (version 4.22.0)"})
 	if err != nil {
@@ -292,6 +293,103 @@ func TestProveStopsWhenTheTriesRunOut(t *testing.T) {
 	}
 }
 
+func TestCheckLetsAQuotedNameThrough(t *testing.T) {
+	// A function called axiom is exported as «axiom»: a name, not a command.
+	p := Proofs{Theorems: map[string]string{"t": "simp [«axiom», «end»]"}}
+	if err := p.Check(); err != nil {
+		t.Error(err)
+	}
+	p = Proofs{Theorems: map[string]string{"t": "simp [«axiom»]\naxiom cheat : False"}}
+	if err := p.Check(); err == nil {
+		t.Error("an axiom after a quoted name was taken")
+	}
+}
+
+func TestAssembleKeepsTheLayoutOfAnIndentedProof(t *testing.T) {
+	f := readSumTo(t)
+	got := f.Assemble(Proofs{
+		Theorems:    map[string]string{"sumTo_ensures_1": "\n    skip\n    omega\n"},
+		Termination: map[string]string{"sumTo": "  decreasing_by\n    omega\n"},
+	})
+	if !strings.Contains(got, ":= by\n  skip\n  omega\n") {
+		t.Errorf("the tactics are not lined up:\n%s", got)
+	}
+	if !strings.Contains(got, "    n + sumTo (n - 1)\ndecreasing_by\n  omega\n") {
+		t.Errorf("the termination clause is not lined up:\n%s", got)
+	}
+}
+
+func TestFileCheckDoesNotTakeALeanThatFailed(t *testing.T) {
+	f := readSumTo(t)
+	lean := func(context.Context, string) (Run, error) { return Run{Output: cleanAxioms, Status: 1}, nil }
+	v, err := f.Check(context.Background(), f.Source, lean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Proved || !slices.Contains(v.Problems, "Lean ended with status 1") {
+		t.Errorf("proved %v: %v", v.Proved, v.Problems)
+	}
+}
+
+func TestProveSaysWhatWentWrongAfterAnEmptyAnswer(t *testing.T) {
+	f := readSumTo(t)
+	var prompts []string
+	ai := func(_ context.Context, prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		return "", nil
+	}
+	lean := func(context.Context, string) (Run, error) {
+		return Run{Output: "Proof.lean:17:8: warning: declaration uses 'sorry'\n" + cleanAxioms}, nil
+	}
+	if _, err := Prove(context.Background(), f, ai, lean, Options{Tries: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if len(prompts) != 2 || !strings.Contains(prompts[1], "It was empty") || !strings.Contains(prompts[1], "declaration uses 'sorry'") {
+		t.Errorf("the second prompt:\n%s", prompts[len(prompts)-1])
+	}
+}
+
+func TestProveKeepsWhatLeanSaidWhenTheFileIsLong(t *testing.T) {
+	f := readSumTo(t)
+	var prompts []string
+	ai := func(_ context.Context, prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		// A long lemma makes the checked file longer than the room for it.
+		return "### lemmas\n" + strings.Repeat("-- padding padding padding\n", 2000) + "### proof sumTo_ensures_1\nomega\n", nil
+	}
+	lean := func(context.Context, string) (Run, error) {
+		return Run{Output: "Proof.lean:4100:2: error: omega could not prove the goal\n" + cleanAxioms, Status: 1}, nil
+	}
+	if _, err := Prove(context.Background(), f, ai, lean, Options{Tries: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompts[1], "4100:2: error: omega could not prove the goal") || !strings.Contains(prompts[1], "... (cut)") {
+		t.Errorf("the second prompt lost what Lean said:\n%s", prompts[1])
+	}
+}
+
+func TestRunCommandSendsThePromptAndReadsTheReply(t *testing.T) {
+	if _, err := exec.LookPath("cat"); err != nil {
+		t.Skip("no cat here")
+	}
+	ai, err := RunCommand("cat", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := ai(context.Background(), "### proof t\nsimp\n")
+	if err != nil || reply != "### proof t\nsimp\n" {
+		t.Errorf("reply %q, %v", reply, err)
+	}
+}
+
+func TestRunCommandSaysWhenTheProgramIsMissing(t *testing.T) {
+	for _, command := range []string{"", "./no-such-ai --flag"} {
+		if _, err := RunCommand(command, t.TempDir()); err == nil {
+			t.Errorf("%q was taken", command)
+		}
+	}
+}
+
 func TestProveReportsAnAIThatCannotBeAsked(t *testing.T) {
 	f := readSumTo(t)
 	ai := func(context.Context, string) (string, error) { return "", errors.New("not found") }
@@ -306,6 +404,11 @@ func TestRealLeanTakesTheAssembledProof(t *testing.T) {
 	bin, err := exec.LookPath("lean")
 	if err != nil {
 		t.Skip("lean is not installed")
+	}
+	// Under elan, lean is a proxy; the toolchain's own lean is what runs.
+	bin = ResolveLean(context.Background(), bin)
+	if _, err := os.Stat(bin); err != nil {
+		t.Fatalf("ResolveLean answered %s: %v", bin, err)
 	}
 	f := readSumTo(t)
 	p, err := f.ParseReply(sumToReply)

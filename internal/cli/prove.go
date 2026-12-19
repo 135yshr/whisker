@@ -24,12 +24,16 @@ const (
 	// Lean's, so that a command that hangs does not hold prove for ever.
 	aiTimeout   = 15 * time.Minute
 	leanTimeout = 10 * time.Minute
+	// askTimeout bounds asking Lean which toolchain and version it is.
+	askTimeout = time.Minute
 )
 
 // The AI and Lean that prove uses; a test puts its own in their place.
 var (
-	proveAI = func(command string) (leanprove.AI, error) {
-		ai, err := leanprove.RunCommand(command)
+	// proveAI runs the AI command in dir, a temporary folder, so that what it
+	// does with files of its own is done there and not among the user's.
+	proveAI = func(command, dir string) (leanprove.AI, error) {
+		ai, err := leanprove.RunCommand(command, dir)
 		if err != nil {
 			return nil, err
 		}
@@ -44,16 +48,22 @@ var (
 		if err != nil {
 			return nil, "", fmt.Errorf("lean is not installed (%s was not found): install Lean 4, or give its path with -lean", bin)
 		}
-		// Lean runs in dir, where a path relative to here would lead nowhere.
+		// Lean runs in dir, where a path relative to here would lead nowhere,
+		// and where elan would not find the project's lean-toolchain: the
+		// toolchain is settled here.
 		if path, err = filepath.Abs(path); err != nil {
 			return nil, "", err
 		}
+		ask, cancel := context.WithTimeout(context.Background(), askTimeout)
+		defer cancel()
+		path = leanprove.ResolveLean(ask, path)
+		version := leanprove.LeanVersion(ask, path)
 		lean := leanprove.RunLean(path, dir)
-		return func(ctx context.Context, src string) (string, error) {
+		return func(ctx context.Context, src string) (leanprove.Run, error) {
 			ctx, cancel := context.WithTimeout(ctx, leanTimeout)
 			defer cancel()
 			return lean(ctx, src)
-		}, leanprove.LeanVersion(context.Background(), path), nil
+		}, version, nil
 	}
 )
 
@@ -132,12 +142,21 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer os.RemoveAll(dir)
-	lean, version, err := proveLean(leanBin, dir)
+	// The AI and Lean each have a folder of their own: nothing the AI leaves
+	// in its folder is where Lean reads.
+	aiDir, leanDir := filepath.Join(dir, "ai"), filepath.Join(dir, "lean")
+	for _, d := range []string{aiDir, leanDir} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			fmt.Fprintf(stderr, "error: Cannot make a folder for Lean: %v\n", err)
+			return 1
+		}
+	}
+	lean, version, err := proveLean(leanBin, leanDir)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
-	ai, err := proveAI(aiCommand)
+	ai, err := proveAI(aiCommand, aiDir)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
@@ -164,17 +183,41 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 		}
 		return 1
 	}
-	fmt.Fprintf(stderr, "proved: %s\n", strings.Join(f.Theorems, ", "))
 	if out != "" {
-		if err := os.WriteFile(out, []byte(outcome.Source), 0o644); err != nil {
+		if err := writeWhole(out, outcome.Source); err != nil {
 			fmt.Fprintf(stderr, "error: Cannot write %s: %v\n", out, err)
 			return 1
 		}
-		return 0
-	}
-	if _, err := fmt.Fprint(stdout, outcome.Source); err != nil {
+	} else if _, err := fmt.Fprint(stdout, outcome.Source); err != nil {
 		fmt.Fprintf(stderr, "error: Cannot write the Lean file: %v\n", err)
 		return 1
 	}
+	fmt.Fprintf(stderr, "proved: %s\n", strings.Join(f.Theorems, ", "))
 	return 0
+}
+
+// writeWhole writes text to path through a temporary file beside it and a
+// rename, so that a write that fails half way leaves what was at path whole:
+// a proof written before is not lost to one that could not be written.
+func writeWhole(path, text string) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			tmp.Close()
+			os.Remove(tmp.Name())
+		}
+	}()
+	if _, err = tmp.WriteString(text); err != nil {
+		return err
+	}
+	if err = tmp.Chmod(0o644); err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	return renameFile(tmp.Name(), path)
 }

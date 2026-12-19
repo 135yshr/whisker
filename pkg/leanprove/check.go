@@ -8,10 +8,17 @@ import (
 	"strings"
 )
 
-// Lean checks a Lean file and answers what Lean printed about it. An error in
-// the file is something Lean printed, not an error of the call: the call fails
-// only when Lean could not be run.
-type Lean func(ctx context.Context, source string) (output string, err error)
+// Lean checks a Lean file and answers what Lean did with it. An error in the
+// file is something Lean printed, not an error of the call: the call fails
+// only when Lean could not be run or did not finish.
+type Lean func(ctx context.Context, source string) (Run, error)
+
+// Run is what Lean did with a file: what it printed, and the status it ended
+// with.
+type Run struct {
+	Output string
+	Status int
+}
 
 // standardAxioms are the axioms of Lean's own logic. A proof that rests on
 // another, sorryAx (sorry) or Lean.ofReduceBool (native_decide) among them,
@@ -50,11 +57,17 @@ func (f *File) Check(ctx context.Context, src string, lean Lean) (Verdict, error
 	for _, n := range names {
 		fmt.Fprintf(&b, "#print axioms %s\n", n)
 	}
-	out, err := lean(ctx, b.String())
+	run, err := lean(ctx, b.String())
 	if err != nil {
 		return Verdict{}, err
 	}
+	out := run.Output
 	v := Verdict{Output: out}
+	// Lean ends with 0 only when it took the file; another status is a check
+	// that did not pass, whatever was printed.
+	if run.Status != 0 {
+		v.Problems = append(v.Problems, fmt.Sprintf("Lean ended with status %d", run.Status))
+	}
 	seen := map[string]bool{}
 	// Lean breaks a long list of axioms over several lines.
 	for _, line := range strings.Split(wrapped.ReplaceAllString(out, ", "), "\n") {

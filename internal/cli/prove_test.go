@@ -29,7 +29,7 @@ func withProvers(t *testing.T, ai leanprove.AI, lean leanprove.Lean) (aiCommand 
 	savedAI, savedLean := proveAI, proveLean
 	t.Cleanup(func() { proveAI, proveLean = savedAI, savedLean })
 	var cmd string
-	proveAI = func(command string) (leanprove.AI, error) {
+	proveAI = func(command, _ string) (leanprove.AI, error) {
 		cmd = command
 		return ai, nil
 	}
@@ -51,14 +51,14 @@ func proveFile(t *testing.T, src string, extra ...string) (stdout, stderr string
 }
 
 // leanTaking answers as Lean does when it takes every declaration.
-func leanTaking(_ context.Context, src string) (string, error) {
+func leanTaking(_ context.Context, src string) (leanprove.Run, error) {
 	var b strings.Builder
 	for line := range strings.SplitSeq(src, "\n") {
 		if name, ok := strings.CutPrefix(line, "#print axioms "); ok {
 			b.WriteString("'" + name + "' does not depend on any axioms\n")
 		}
 	}
-	return b.String(), nil
+	return leanprove.Run{Output: b.String()}, nil
 }
 
 func TestProveWritesTheFileOnceLeanTakesIt(t *testing.T) {
@@ -114,6 +114,29 @@ func TestProveFailsAndWritesNothingWhenTheTriesRunOut(t *testing.T) {
 	}
 	if _, err := os.Stat(dest); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a file was written: %v", err)
+	}
+}
+
+func TestProveKeepsTheFileOfMinusOWhenTheWriteFails(t *testing.T) {
+	ai := func(context.Context, string) (string, error) { return "### proof sumTo_ensures_1\nsimp\n", nil }
+	withProvers(t, ai, leanTaking)
+	saved := renameFile
+	t.Cleanup(func() { renameFile = saved })
+	renameFile = func(string, string) error { return errors.New("disk full") }
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "SumTo.lean")
+	if err := os.WriteFile(dest, []byte("the proof from before\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errOut, code := proveFile(t, sumToWhisker, "-o", dest)
+	if code != 1 || !strings.Contains(errOut, "Cannot write") || strings.Contains(errOut, "proved:") {
+		t.Errorf("code %d:\n%s", code, errOut)
+	}
+	if data, _ := os.ReadFile(dest); string(data) != "the proof from before\n" {
+		t.Errorf("the file from before was lost: %q", data)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("a temporary file was left: %v", entries)
 	}
 }
 

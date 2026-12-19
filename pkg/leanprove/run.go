@@ -8,26 +8,70 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 )
 
+// waitDelay bounds how long a command's output is waited for once the
+// command has ended or been stopped: a child it left behind holding the
+// output open must not hold prove with it.
+const waitDelay = 10 * time.Second
+
 // RunLean checks a file with the lean program at bin, writing it into dir.
+// Each call has a file of its own there, removed once Lean is done with it.
 func RunLean(bin, dir string) Lean {
-	return func(ctx context.Context, source string) (string, error) {
-		path := filepath.Join(dir, "Proof.lean")
-		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
-			return "", err
+	return func(ctx context.Context, source string) (Run, error) {
+		f, err := os.CreateTemp(dir, "Proof*.lean")
+		if err != nil {
+			return Run{}, err
 		}
-		cmd := exec.CommandContext(ctx, bin, "Proof.lean")
+		defer os.Remove(f.Name())
+		if _, err := f.WriteString(source); err != nil {
+			f.Close()
+			return Run{}, err
+		}
+		if err := f.Close(); err != nil {
+			return Run{}, err
+		}
+		cmd := exec.CommandContext(ctx, bin, filepath.Base(f.Name()))
 		cmd.Dir = dir
+		cmd.WaitDelay = waitDelay
 		out, err := cmd.CombinedOutput()
-		// Lean ends with a status other than 0 when the file has an error;
-		// that is an answer, which the output holds.
-		if _, ok := errors.AsType[*exec.ExitError](err); ok {
-			return string(out), nil
+		// A Lean that was stopped did not finish its check, whatever it printed.
+		if ctx.Err() != nil {
+			return Run{}, fmt.Errorf("lean did not finish: %w", ctx.Err())
 		}
-		return string(out), err
+		// A status other than 0 is an answer, which the output explains.
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+			return Run{Output: string(out), Status: exit.ExitCode()}, nil
+		}
+		if err != nil {
+			return Run{}, err
+		}
+		return Run{Output: string(out)}, nil
 	}
+}
+
+// ResolveLean answers the lean program that bin stands for here. Under elan,
+// bin is a proxy that picks a toolchain by the folder it runs in, and Lean is
+// run in a temporary folder, where the project's lean-toolchain file is not:
+// the toolchain is asked for its own lean here, first. When it cannot say,
+// bin is answered as it is.
+func ResolveLean(ctx context.Context, bin string) string {
+	out, err := exec.CommandContext(ctx, bin, "--print-prefix").Output()
+	if err != nil {
+		return bin
+	}
+	name := "lean"
+	if runtime.GOOS == "windows" {
+		name = "lean.exe"
+	}
+	path := filepath.Join(strings.TrimSpace(string(out)), "bin", name)
+	if info, err := os.Stat(path); err != nil || info.IsDir() {
+		return bin
+	}
+	return path
 }
 
 // LeanVersion answers what `lean --version` says, or "" when it says nothing.
@@ -39,16 +83,27 @@ func LeanVersion(ctx context.Context, bin string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// RunCommand asks an AI through a command: the prompt goes to its standard
-// input, and its standard output is the reply. The command line is split at
-// spaces; the first word is the program.
-func RunCommand(command string) (AI, error) {
+// RunCommand asks an AI through a command, run in dir: the prompt goes to its
+// standard input, and its standard output is the reply. The command line is
+// split at spaces; the first word is the program.
+func RunCommand(command, dir string) (AI, error) {
 	words := strings.Fields(command)
 	if len(words) == 0 {
 		return nil, fmt.Errorf("the AI command is empty")
 	}
+	// The program is found from here, before the command is moved to dir,
+	// where a path relative to here would lead nowhere.
+	prog, err := exec.LookPath(words[0])
+	if err != nil {
+		return nil, fmt.Errorf("the AI command %s was not found: install it, or name another with -ai", words[0])
+	}
+	if prog, err = filepath.Abs(prog); err != nil {
+		return nil, err
+	}
 	return func(ctx context.Context, prompt string) (string, error) {
-		cmd := exec.CommandContext(ctx, words[0], words[1:]...)
+		cmd := exec.CommandContext(ctx, prog, words[1:]...)
+		cmd.Dir = dir
+		cmd.WaitDelay = waitDelay
 		cmd.Stdin = strings.NewReader(prompt)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr

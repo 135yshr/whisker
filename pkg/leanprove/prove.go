@@ -34,8 +34,30 @@ type Outcome struct {
 	Last []string
 }
 
-// maxFeedback bounds how much of Lean's output goes back to the AI.
-const maxFeedback = 12000
+// maxOutput and maxSource bound, each on its own, how much of what Lean said
+// and of the file it checked go back to the AI, so that a long file does not
+// crowd out the errors.
+const (
+	maxOutput = 12000
+	maxSource = 24000
+)
+
+// attempt is an answer of the AI's that was not taken, and why.
+type attempt struct {
+	reply    string
+	problems []string
+	// source and output are the file Lean checked and what it said, when the
+	// answer got as far as Lean.
+	source, output string
+}
+
+// cut shortens s to at most n bytes, saying so.
+func cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "\n... (cut)"
+}
 
 // Prove asks the AI for the proofs of an exported file, has Lean check each
 // answer, and shows the AI what Lean said until Lean takes every proof or the
@@ -50,23 +72,20 @@ func Prove(ctx context.Context, f *File, ai AI, lean Lean, opts Options) (Outcom
 			fmt.Fprintf(opts.Log, format+"\n", args...)
 		}
 	}
-	var prevReply string
-	var prevProblems []string
-	var prevOutput string
+	var prev *attempt
 	for try := 1; try <= tries; try++ {
 		logf("try %d of %d: asking the AI", try, tries)
-		reply, err := ai(ctx, f.prompt(opts.LeanVersion, prevReply, prevProblems, prevOutput))
+		reply, err := ai(ctx, f.prompt(opts.LeanVersion, prev))
 		if err != nil {
 			return Outcome{Tries: try}, fmt.Errorf("the AI could not be asked: %w", err)
 		}
-		prevReply = reply
 		proofs, err := f.ParseReply(reply)
 		if err == nil {
 			err = proofs.Check()
 		}
 		if err != nil {
 			logf("try %d of %d: not taken: %v", try, tries, err)
-			prevProblems, prevOutput = []string{err.Error()}, ""
+			prev = &attempt{reply: reply, problems: []string{err.Error()}}
 			continue
 		}
 		src := f.Assemble(proofs)
@@ -79,14 +98,14 @@ func Prove(ctx context.Context, f *File, ai AI, lean Lean, opts Options) (Outcom
 			return Outcome{Proved: true, Source: src, Tries: try}, nil
 		}
 		logf("try %d of %d: Lean did not take it (%d problems)", try, tries, len(v.Problems))
-		prevProblems, prevOutput = v.Problems, numbered(src)+"\n\nLean said:\n"+v.Output
+		prev = &attempt{reply: reply, problems: v.Problems, source: src, output: v.Output}
 	}
-	return Outcome{Tries: tries, Last: prevProblems}, nil
+	return Outcome{Tries: tries, Last: prev.problems}, nil
 }
 
 // prompt is what the AI is asked: the file, what it may write and where, and
 // what went wrong with its last answer.
-func (f *File) prompt(leanVersion, prevReply string, prevProblems []string, prevOutput string) string {
+func (f *File) prompt(leanVersion string, prev *attempt) string {
 	var b strings.Builder
 	b.WriteString(`You are proving theorems in Lean 4. Below is a Lean file in which each theorem's proof is ` + "`sorry`" + `.
 Write the proofs. The definitions and the theorem statements are fixed: you cannot change them, only supply proofs.
@@ -127,20 +146,24 @@ and none at all in the other sections: no def, instance, notation, macro, open, 
 (except @[simp] on a lemma), namespace or # commands. An answer that breaks a rule is turned away
 before Lean sees it. Write nothing but the sections.
 `)
-	if prevReply != "" {
-		b.WriteString("\nYour last answer was:\n\n")
-		b.WriteString(prevReply)
-		b.WriteString("\n\nIt was not taken:\n")
-		for _, p := range prevProblems {
+	if prev != nil {
+		b.WriteString("\nYour last answer was not taken.\n")
+		if strings.TrimSpace(prev.reply) != "" {
+			b.WriteString("\nIt was:\n\n")
+			b.WriteString(prev.reply)
+			b.WriteString("\n")
+		} else {
+			b.WriteString("It was empty.\n")
+		}
+		b.WriteString("\nWhat was wrong with it:\n")
+		for _, p := range prev.problems {
 			b.WriteString("- " + p + "\n")
 		}
-		if prevOutput != "" {
-			out := prevOutput
-			if len(out) > maxFeedback {
-				out = out[:maxFeedback] + "\n... (cut)"
-			}
-			b.WriteString("\nThe file as it was checked, with line numbers, and what Lean said:\n\n")
-			b.WriteString(out)
+		if prev.output != "" {
+			b.WriteString("\nWhat Lean said:\n\n")
+			b.WriteString(cut(prev.output, maxOutput))
+			b.WriteString("\n\nThe file as it was checked, with line numbers:\n\n")
+			b.WriteString(cut(numbered(prev.source), maxSource))
 			b.WriteString("\n")
 		}
 		b.WriteString("\nAnswer again with every section, corrected.\n")

@@ -807,14 +807,16 @@ written, with the proofs in place, to standard output or to the file given with 
 The AI is not trusted: Lean decides. The AI writes only the proofs, never the
 statements, which stay as export lean wrote them. An answer that uses sorry, admit,
 axiom or native_decide, or that adds a notation, an instance, an option or a
-command, is turned away before Lean sees it. A proof is taken only when Lean reports
-no error and no sorry, and every theorem and definition rests on Lean's own axioms
+command, is turned away before Lean sees it. A proof is taken only when Lean ends
+with status 0, reports no error and no sorry, and every theorem and definition
+rests on Lean's own axioms
 (propext, Classical.choice, Quot.sound) alone. When Lean turns an answer away, what
 it said goes back to the AI, which tries again.
 
 The AI is a command: the prompt goes to its standard input, and what it writes to
-standard output is its answer. The command is split at spaces. Lean 4 must be
-installed; the proofs use Lean's core only, not Mathlib.
+standard output is its answer. The command is split at spaces, and runs in a
+temporary folder with your permissions. Lean 4 must be installed (under elan, the
+toolchain this folder selects); the proofs use Lean's core only, not Mathlib.
 
 Flags:
   -o <file>        Write the proved file here instead of to standard output

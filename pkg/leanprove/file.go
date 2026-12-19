@@ -89,7 +89,9 @@ func (f *File) Assemble(p Proofs) string {
 				j++
 			}
 			out = append(out, lines[i:j]...)
-			if t := strings.TrimSpace(p.Termination[m[1]]); t != "" {
+			// Only blank lines are trimmed: the first line's indentation is
+			// as much a part of the layout as the others'.
+			if t := p.Termination[m[1]]; strings.TrimSpace(t) != "" {
 				out = append(out, strings.Split(dedent(t), "\n")...)
 			}
 			i = j - 1
@@ -100,7 +102,7 @@ func (f *File) Assemble(p Proofs) string {
 		}
 		if m := theoremLine.FindStringSubmatch(line); m != nil {
 			placeLemmas()
-			if proof := strings.TrimSpace(p.Theorems[m[1]]); proof != "" {
+			if proof := p.Theorems[m[1]]; strings.TrimSpace(proof) != "" {
 				out = append(out, strings.TrimSuffix(line, " sorry"))
 				out = append(out, indent(dedent(proof)))
 				continue
@@ -116,8 +118,15 @@ func (f *File) Assemble(p Proofs) string {
 
 // dedent takes off the indentation that every line of s shares.
 func dedent(s string) string {
-	s = strings.Trim(s, "\n")
 	lines := strings.Split(s, "\n")
+	// Blank lines ahead of the text and after it go; the indentation of the
+	// first line stays, for the common part to be found.
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
 	common := -1
 	for _, l := range lines {
 		if strings.TrimSpace(l) == "" {

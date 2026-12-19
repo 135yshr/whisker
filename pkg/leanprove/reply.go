@@ -84,19 +84,23 @@ var forbidden = []string{
 	"def", "abbrev", "structure", "inductive", "class", "opaque", "unsafe", "partial",
 	"implemented_by", "extern", "local", "scoped",
 	"run_cmd", "run_tac", "run_elab", "run_meta", "initialize", "builtin_initialize",
-	"deriving", "debug",
+	"deriving", "debug", "example",
 }
 
 var (
 	word       = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_'!?.]*`)
 	hashCmd    = regexp.MustCompile(`#[A-Za-z]`)
 	attributes = regexp.MustCompile(`@\[([^\]]*)\]`)
+	// quoted is a name in «»: an identifier whatever its letters spell, so
+	// «axiom», the name of a function called axiom, is no axiom command.
+	quoted = regexp.MustCompile(`«[^»\n]*»`)
 )
 
 // Check reports the first thing in the proofs that cannot be taken, whatever
 // Lean would make of it.
 func (p Proofs) Check() error {
 	check := func(where, text string, theorems bool) error {
+		text = quoted.ReplaceAllString(text, "name")
 		if hashCmd.MatchString(text) {
 			return fmt.Errorf("%s runs a # command", where)
 		}
