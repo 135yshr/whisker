@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -137,6 +138,30 @@ func TestProveKeepsTheFileOfMinusOWhenTheWriteFails(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("a temporary file was left: %v", entries)
+	}
+}
+
+// TestProveKeepsThePermissionsOfTheFileOfMinusO replaces a private file with
+// one as private.
+func TestProveKeepsThePermissionsOfTheFileOfMinusO(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows keeps no Unix permissions")
+	}
+	ai := func(context.Context, string) (string, error) { return "### proof sumTo_ensures_1\nsimp\n", nil }
+	withProvers(t, ai, leanTaking)
+	dest := filepath.Join(t.TempDir(), "SumTo.lean")
+	if err := os.WriteFile(dest, []byte("the proof from before\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, errOut, code := proveFile(t, sumToWhisker, "-o", dest); code != 0 {
+		t.Fatalf("code %d:\n%s", code, errOut)
+	}
+	info, err := os.Stat(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("the file is %v, not -rw-------", info.Mode().Perm())
 	}
 }
 

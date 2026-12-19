@@ -61,7 +61,7 @@ func RunLean(bin, dir string) Lean {
 // the toolchain is asked for its own lean here, first. When it cannot say,
 // bin is answered as it is.
 func ResolveLean(ctx context.Context, bin string) string {
-	out, err := exec.CommandContext(ctx, bin, "--print-prefix").Output()
+	out, err := ask(ctx, bin, "--print-prefix")
 	if err != nil {
 		return bin
 	}
@@ -76,9 +76,18 @@ func ResolveLean(ctx context.Context, bin string) string {
 	return path
 }
 
+// ask runs bin with one argument and answers what it printed. Like every
+// command here, it does not wait long for a child that keeps the output open
+// once ctx is done.
+func ask(ctx context.Context, bin, arg string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, bin, arg)
+	cmd.WaitDelay = waitDelay
+	return cmd.Output()
+}
+
 // LeanVersion answers what `lean --version` says, or "" when it says nothing.
 func LeanVersion(ctx context.Context, bin string) string {
-	out, err := exec.CommandContext(ctx, bin, "--version").Output()
+	out, err := ask(ctx, bin, "--version")
 	if err != nil {
 		return ""
 	}

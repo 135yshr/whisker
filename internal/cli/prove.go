@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -197,11 +199,25 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// writeWhole writes text to path through a temporary file beside it and a
-// rename, so that a write that fails half way leaves what was at path whole:
-// a proof written before is not lost to one that could not be written.
+// writeWhole writes text to path. A file already there is replaced in one
+// rename, by a temporary file beside it with its permissions, so that a write
+// that fails half way leaves it whole: a proof written before is not lost to
+// one that could not be written. A symbolic link is followed, so the file it
+// points to is replaced and the link stays a link. A new file is made as
+// os.WriteFile makes one, with what the umask leaves of 0644.
 func writeWhole(path, text string) (err error) {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	target, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return writeNew(path, text)
+	}
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".*.tmp")
 	if err != nil {
 		return err
 	}
@@ -211,10 +227,11 @@ func writeWhole(path, text string) (err error) {
 			os.Remove(tmp.Name())
 		}
 	}()
-	if _, err = tmp.WriteString(text); err != nil {
+	_, err = tmp.WriteString(text)
+	if err != nil {
 		return err
 	}
-	err = tmp.Chmod(0o644)
+	err = tmp.Chmod(info.Mode().Perm())
 	if err != nil {
 		return err
 	}
@@ -222,5 +239,25 @@ func writeWhole(path, text string) (err error) {
 	if err != nil {
 		return err
 	}
-	return renameFile(tmp.Name(), path)
+	return renameFile(tmp.Name(), target)
+}
+
+// writeNew makes the file at path, which is not there yet, and writes text to
+// it. A file that could not be written whole is removed.
+func writeNew(path, text string) (err error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			f.Close()
+			os.Remove(path)
+		}
+	}()
+	_, err = f.WriteString(text)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }

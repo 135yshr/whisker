@@ -93,7 +93,12 @@ var (
 	attributes = regexp.MustCompile(`@\[([^\]]*)\]`)
 	// quoted is a name in «»: an identifier whatever its letters spell, so
 	// «axiom», the name of a function called axiom, is no axiom command.
-	quoted = regexp.MustCompile(`«[^»\n]*»`)
+	// Only letters, digits and _ may stand between the marks. Wherever Lean
+	// reads such a span, in a comment, a string or as a name, it holds no
+	// command; a span with anything else in it, a space, a comment mark, a
+	// quote or a #, is scanned as it is, so /- « -/ axiom x : False /- » -/,
+	// which Lean reads as an axiom between two comments, is turned away.
+	quoted = regexp.MustCompile(`«[\p{L}\p{N}_]+»`)
 )
 
 // Check reports the first thing in the proofs that cannot be taken, whatever

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -163,7 +165,7 @@ before Lean sees it. Write nothing but the sections.
 			b.WriteString("\nWhat Lean said:\n\n")
 			b.WriteString(cut(prev.output, maxOutput))
 			b.WriteString("\n\nThe file as it was checked, with line numbers:\n\n")
-			b.WriteString(cut(numbered(prev.source), maxSource))
+			b.WriteString(excerpt(prev.source, prev.output, maxSource))
 			b.WriteString("\n")
 		}
 		b.WriteString("\nAnswer again with every section, corrected.\n")
@@ -179,4 +181,54 @@ func numbered(src string) string {
 		lines[i] = fmt.Sprintf("%4d  %s", i+1, l)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// around is how many lines on each side of a line Lean found an error on are
+// shown when the whole file is too long to show.
+const around = 10
+
+// errorAt is the line number in an error of Lean's.
+var errorAt = regexp.MustCompile(`:(\d+):\d+: error`)
+
+// excerpt is the file, numbered, in at most n bytes. A file too long to show
+// whole is shown around the lines Lean found errors on, so that an error past
+// the first n bytes still has its lines beside it.
+func excerpt(src, output string, n int) string {
+	whole := numbered(src)
+	if len(whole) <= n {
+		return whole
+	}
+	lines := strings.Split(src, "\n")
+	show := make([]bool, len(lines))
+	found := false
+	for _, m := range errorAt.FindAllStringSubmatch(output, -1) {
+		at, err := strconv.Atoi(m[1])
+		if err != nil || at < 1 || at > len(lines) {
+			continue
+		}
+		found = true
+		for i := max(at-1-around, 0); i < min(at+around, len(lines)); i++ {
+			show[i] = true
+		}
+	}
+	if !found {
+		return cut(whole, n)
+	}
+	var b strings.Builder
+	skipped := false
+	for i, l := range lines {
+		if !show[i] {
+			skipped = true
+			continue
+		}
+		if skipped {
+			b.WriteString("   ...\n")
+			skipped = false
+		}
+		fmt.Fprintf(&b, "%4d  %s\n", i+1, l)
+	}
+	if skipped {
+		b.WriteString("   ...\n")
+	}
+	return cut(strings.TrimSuffix(b.String(), "\n"), n)
 }

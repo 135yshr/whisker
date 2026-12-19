@@ -3,6 +3,7 @@ package leanprove
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -305,6 +306,29 @@ func TestCheckLetsAQuotedNameThrough(t *testing.T) {
 	}
 }
 
+// TestCheckDoesNotLetMarksHideACommand turns away commands that a «» pair
+// seems to hold but Lean reads outside it: between two comments, or between
+// two character literals.
+func TestCheckDoesNotLetMarksHideACommand(t *testing.T) {
+	for _, text := range []string{
+		"/- « -/ axiom cheat : False /- » -/",
+		"/-«-/axiom cheat : False/-»-/",
+		`/-«-/#eval IO.println "hi"/-»-/`,
+		`/-«-/#eval(IO.println"hi")/-»-/`,
+		"'«'axiom cheat : False'»'",
+		"«a b» axiom cheat : False «c»",
+	} {
+		lemmas := Proofs{Lemmas: text}
+		if err := lemmas.Check(); err == nil {
+			t.Errorf("the lemmas section %q was taken", text)
+		}
+		proof := Proofs{Theorems: map[string]string{"t": text}}
+		if err := proof.Check(); err == nil {
+			t.Errorf("the proof %q was taken", text)
+		}
+	}
+}
+
 func TestAssembleKeepsTheLayoutOfAnIndentedProof(t *testing.T) {
 	f := readSumTo(t)
 	got := f.Assemble(Proofs{
@@ -357,14 +381,40 @@ func TestProveKeepsWhatLeanSaidWhenTheFileIsLong(t *testing.T) {
 		// A long lemma makes the checked file longer than the room for it.
 		return "### lemmas\n" + strings.Repeat("-- padding padding padding\n", 2000) + "### proof sumTo_ensures_1\nomega\n", nil
 	}
-	lean := func(context.Context, string) (Run, error) {
-		return Run{Output: "Proof.lean:4100:2: error: omega could not prove the goal\n" + cleanAxioms, Status: 1}, nil
+	// Lean finds the error on the line of the proof, far past the room for
+	// the file.
+	var at int
+	lean := func(_ context.Context, source string) (Run, error) {
+		for i, l := range strings.Split(source, "\n") {
+			if l == "  omega" {
+				at = i + 1
+			}
+		}
+		return Run{Output: fmt.Sprintf("Proof.lean:%d:2: error: omega could not prove the goal\n%s", at, cleanAxioms), Status: 1}, nil
 	}
 	if _, err := Prove(context.Background(), f, ai, lean, Options{Tries: 2}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(prompts[1], "4100:2: error: omega could not prove the goal") || !strings.Contains(prompts[1], "... (cut)") {
+	if len(numbered(strings.Repeat("-- padding padding padding\n", 2000))) <= maxSource {
+		t.Fatal("the file is not long enough to be cut")
+	}
+	if !strings.Contains(prompts[1], fmt.Sprintf("%d:2: error: omega could not prove the goal", at)) {
 		t.Errorf("the second prompt lost what Lean said:\n%s", prompts[1])
+	}
+	if !strings.Contains(prompts[1], fmt.Sprintf("%4d    omega", at)) || !strings.Contains(prompts[1], "   ...\n") {
+		t.Errorf("the second prompt does not show the line of the error, %d:\n%s", at, prompts[1])
+	}
+}
+
+// TestExcerptCutsAFileWithNoErrorLine shows the start of a long file when
+// Lean named no line.
+func TestExcerptCutsAFileWithNoErrorLine(t *testing.T) {
+	src := strings.Repeat("-- padding\n", 100)
+	if got := excerpt(src, "", 50); !strings.HasSuffix(got, "... (cut)") || !strings.HasPrefix(got, "   1  -- padding") {
+		t.Errorf("excerpt:\n%s", got)
+	}
+	if got := excerpt("a\nb", "", 1000); got != "   1  a\n   2  b" {
+		t.Errorf("a short file is not shown whole: %q", got)
 	}
 }
 

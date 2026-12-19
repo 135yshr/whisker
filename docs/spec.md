@@ -1751,7 +1751,9 @@ one, but with the user's own permissions: what else it can do is up to the
 command and its settings. The proofs may use only Lean's core, not Mathlib.
 Under elan, the toolchain is the one the current folder selects. The file of
 `-o` is replaced through a temporary file and a rename, so a write that fails
-leaves what was there before.
+leaves what was there before; it keeps its permissions, and a symbolic link is
+followed to the file it points to. A new file is made with the permissions the
+umask leaves of `0644`.
 
 The AI is not trusted; Lean decides. The AI supplies only the text of proofs, in
 sections: `### proof <theorem>` for the tactics of a theorem, `### termination
@@ -1763,8 +1765,9 @@ uses `sorry`, `admit`, `axiom` or `native_decide`, that declares anything other
 than a theorem among the lemmas, or that could change what a statement means
 or what Lean checks: a notation, macro or syntax, an instance, an `open`, a
 `set_option`, an attribute other than `@[simp]`, or a `#` command. A name in
-`«»`, such as `«axiom»` for a function called `axiom`, is a name and may be
-used. The answer is taken only when Lean ends with status 0 and reports no error
+`«»` made of letters, digits and `_` only, such as `«axiom»` for a function
+called `axiom`, is a name and may be used; a `«»` with anything else in it is
+read as if the marks were not there. The answer is taken only when Lean ends with status 0 and reports no error
 and no `sorry`, and `#print axioms` shows
 that every theorem and definition rests on Lean's own axioms (`propext`,
 `Classical.choice`, `Quot.sound`) alone.
