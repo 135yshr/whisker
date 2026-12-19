@@ -146,7 +146,8 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	// in its folder is where Lean reads.
 	aiDir, leanDir := filepath.Join(dir, "ai"), filepath.Join(dir, "lean")
 	for _, d := range []string{aiDir, leanDir} {
-		if err := os.Mkdir(d, 0o700); err != nil {
+		err = os.Mkdir(d, 0o700)
+		if err != nil {
 			fmt.Fprintf(stderr, "error: Cannot make a folder for Lean: %v\n", err)
 			return 1
 		}
@@ -213,10 +214,12 @@ func writeWhole(path, text string) (err error) {
 	if _, err = tmp.WriteString(text); err != nil {
 		return err
 	}
-	if err = tmp.Chmod(0o644); err != nil {
+	err = tmp.Chmod(0o644)
+	if err != nil {
 		return err
 	}
-	if err = tmp.Close(); err != nil {
+	err = tmp.Close()
+	if err != nil {
 		return err
 	}
 	return renameFile(tmp.Name(), path)

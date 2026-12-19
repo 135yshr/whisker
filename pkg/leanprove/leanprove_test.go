@@ -407,7 +407,8 @@ func TestRealLeanTakesTheAssembledProof(t *testing.T) {
 	}
 	// Under elan, lean is a proxy; the toolchain's own lean is what runs.
 	bin = ResolveLean(context.Background(), bin)
-	if _, err := os.Stat(bin); err != nil {
+	_, err = os.Stat(bin)
+	if err != nil {
 		t.Fatalf("ResolveLean answered %s: %v", bin, err)
 	}
 	f := readSumTo(t)

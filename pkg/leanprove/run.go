@@ -27,11 +27,13 @@ func RunLean(bin, dir string) Lean {
 			return Run{}, err
 		}
 		defer os.Remove(f.Name())
-		if _, err := f.WriteString(source); err != nil {
+		_, err = f.WriteString(source)
+		if err != nil {
 			f.Close()
 			return Run{}, err
 		}
-		if err := f.Close(); err != nil {
+		err = f.Close()
+		if err != nil {
 			return Run{}, err
 		}
 		cmd := exec.CommandContext(ctx, bin, filepath.Base(f.Name()))
