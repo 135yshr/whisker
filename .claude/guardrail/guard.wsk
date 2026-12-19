@@ -558,14 +558,18 @@ fn into(dir String, path String) String {
 
 // The files each simple command of a command line names, by of. A cd earlier
 // in the command line moves where the later ones are read from: cd pkg &&
-// echo x > ../go.mod writes go.mod.
+// echo x > ../go.mod writes go.mod. A cd may also not take effect, when it
+// fails before || or ;, or when it is in a subshell, (cd /tmp); rm Makefile,
+// and the words do not say which. So a later path is read from every
+// directory the command line may be in: each cd adds one, and none is
+// dropped.
 fn targetsOf(cmd String, of fn(List[String]) List[String]) List[String] {
-  (dir, found) := fold(segmentsOf(cmd), ("", []), fn(state, ws) {
-    (d, acc) := state
+  (dirs, found) := fold(segmentsOf(cmd), ([""], []), fn(state, ws) {
+    (ds, acc) := state
     match ws {
-      ["cd"] => ("/~", acc),
-      ["cd", where, ..rest] => (into(d, where), acc),
-      _ => (d, flatMap([acc, map(of(ws), fn(t) { into(d, t) })], fn(l) { l })),
+      ["cd"] => (flatMap([ds, ["/~"]], fn(l) { l }), acc),
+      ["cd", where, ..rest] => (flatMap([ds, map(ds, fn(d) { into(d, where) })], fn(l) { l }), acc),
+      _ => (ds, flatMap([acc, flatMap(of(ws), fn(t) { map(ds, fn(d) { into(d, t) }) })], fn(l) { l })),
     }
   })
   found |> filter(fn(t) { t != "" && !startsWith(t, "-") })

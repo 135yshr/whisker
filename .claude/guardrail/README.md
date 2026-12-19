@@ -42,7 +42,11 @@ repository, so `echo x > content/doc/spec.md` is refused like writing it and
 not: it is made again. A path is read with `.`, `..` and empty parts resolved,
 so `./content//doc/spec.md` is the generated file it names. A path written as
 a shell pattern (`Make*`, `.githooks*/pre-push`, `{a,b}`) names its files only
-when the shell expands it, so a person decides.
+when the shell expands it, and `chmod -R`, `chown -R` and `chgrp -R` reach every
+file under a directory, so for both a person decides. A `cd` moves where later
+paths are read from, but it may fail (`cd x || rm Makefile`) or be in a
+subshell (`(cd /tmp); rm Makefile`), so a later path is read both from where
+the `cd` went and from where the command started.
 
 ## The domain policy
 
