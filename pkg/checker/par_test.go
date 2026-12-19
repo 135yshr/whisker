@@ -109,3 +109,93 @@ func TestEveryParChecksItsTypesAndItsPurity(t *testing.T) {
 		})
 	}
 }
+
+// What par2 .. par8 and parMap take is checked as verify -strict checks it,
+// with or without -strict: a function is pure only when everything it calls can
+// be shown to be, through the names, the parameters, the bindings and the
+// branches it reaches the call by.
+func TestParFollowsWhatAFunctionCalls(t *testing.T) {
+	run := func(body string) string {
+		return "run := fn(u) {\n" + body + "\n}\nprint(run(fn() { 1 }))\n"
+	}
+	runStrictCases(t, []strictCase{
+		{name: "a lambda that calls a value of unknown type",
+			wsk:      run("par2(fn() { u() }, fn() { 1 })"),
+			wantWsk:  "par2 takes only a pure function, and this one can call u, whose type is not known",
+			looseWsk: "par2 takes only a pure function, and this one can call u, whose type is not known"},
+		{name: "a lambda that calls a function that calls one",
+			wsk:      run("f := fn() { u() }\npar2(fn() { f() }, fn() { 1 })"),
+			wantWsk:  "par2 takes only a pure function, and this one can call f, which has side effects",
+			looseWsk: "par2 takes only a pure function, and this one can call f, which has side effects"},
+		{name: "a binding of such a function",
+			wsk:      run("f := fn() { u() }\npar2(f, fn() { 1 })"),
+			wantWsk:  "par2 takes only a pure function, and f has side effects",
+			looseWsk: "par2 takes only a pure function, and f has side effects"},
+		{name: "a pipe into a value of unknown type",
+			wsk:      run("par2(fn() { 1 |> u }, fn() { 1 })"),
+			wantWsk:  "par2 takes only a pure function, and this one can call u",
+			looseWsk: "par2 takes only a pure function, and this one can call u"},
+		{name: "a value of unknown type handed to map",
+			wsk:      run("parMap([1], fn(x) { map([x], u) })"),
+			wantWsk:  "parMap takes only a pure function, and this one can call map with u",
+			looseWsk: "parMap takes only a pure function, and this one can call map with u"},
+		{name: "a function applied in part",
+			wsk:      run("g := fn(a, b) { u() }\nparMap([1], g(1))"),
+			wantWsk:  "parMap takes only a pure function, and g(1) has side effects",
+			looseWsk: "parMap takes only a pure function, and g(1) has side effects"},
+		{name: "a binding that writes a pure function type",
+			wsk:      run("f fn() Int := fn() { u() }\npar2(f, fn() { 1 })"),
+			wantWsk:  "has side effects",
+			looseWsk: "par2 takes only a pure function, and f has side effects"},
+		{name: "a parameter that writes a pure function type",
+			wsk:      "fn both(g fn() Int) (Int, Int) { par2(g, fn() { 1 }) }\nrun := fn(u) { both(fn() { u() }) }\nprint(run(fn() { 1 }))\n",
+			wantWsk:  "has side effects",
+			looseWsk: "par2 takes only a pure function, and g has side effects"},
+		{name: "a field that writes a pure function type",
+			wsk:      "type Job struct { work fn() Int }\nrun := fn(u) {\n  j := Job(fn() { u() })\n  par2(j.work, fn() { 1 })\n}\nprint(run(fn() { 1 }))\n",
+			wantWsk:  "has side effects",
+			looseWsk: "par2 takes only a pure function, and j.work has side effects"},
+		{name: "an if whose second branch has side effects",
+			wsk:      run("f := if true { fn() { 1 } } else { fn() { u() } }\npar2(f, fn() { 2 })"),
+			wantWsk:  "par2 takes only a pure function, and f has side effects",
+			looseWsk: "par2 takes only a pure function, and f has side effects"},
+		{name: "an if whose second branch prints",
+			wsk:      "f := if true { fn() { 1 } } else { fn() { print(2)\n 2 } }\nprint(par2(f, fn() { 2 }))\n",
+			wantWsk:  "par2 takes only a pure function, and f has side effects",
+			looseWsk: "par2 takes only a pure function, and f has side effects"},
+		{name: "a match whose last arm prints",
+			wsk:      "f := match 1 {\n  1 => fn() { 1 },\n  _ => fn() { print(2)\n 2 }\n}\nprint(par2(f, fn() { 2 }))\n",
+			wantWsk:  "par2 takes only a pure function, and f has side effects",
+			looseWsk: "par2 takes only a pure function, and f has side effects"},
+		{name: "a function that reads a value of unknown type",
+			wsk:      "import go \"strings\"\nr := strings.newReader(\"ab\")\nfn next() Int {\n  _ := r.readRune()\n  1\n}\nfn twice() Int { next() + next() }\nprint(par2(twice, fn() { 1 }))\n",
+			wantWsk:  "function next is pure, so it cannot call r.readRune",
+			looseWsk: "par2 takes only a pure function, and twice has side effects"},
+		{name: "a method of a Go value",
+			wsk:      "import go \"strings\"\nb := strings.builder()\nprint(par2(b.len, b.len))\n",
+			gp:       callGo,
+			wantWsk:  "par2 takes only a pure function, and b.len has side effects",
+			looseWsk: "par2 takes only a pure function, and b.len has side effects"},
+		{name: "a function that calls a method of a Go value",
+			wsk:      "import go \"strings\"\nb := strings.builder()\nfn size() Int { b.len() }\nprint(par2(size, fn() { 1 }))\n",
+			gp:       callGo,
+			wantWsk:  "function size is pure, so it cannot call b.len",
+			looseWsk: "par2 takes only a pure function, and size has side effects"},
+	})
+}
+
+// What can be shown pure stays accepted, the same ways round.
+func TestParStillTakesWhatIsShownPure(t *testing.T) {
+	runStrictCases(t, []strictCase{
+		{name: "a function that calls a pure one",
+			wsk: "fn one() Int { 1 }\nfn two() Int { one() + 1 }\nprint(par2(one, two))\n"},
+		{name: "a parameter of a pure function type given a pure lambda",
+			wsk: "fn both(g fn() Int) (Int, Int) { par2(g, g) }\nprint(both(fn() { 1 }))\n"},
+		{name: "a binding that writes a pure function type",
+			wsk: "f fn() Int := fn() { 1 }\nprint(par2(f, f))\n"},
+		{name: "an if of pure functions",
+			wsk: "f := if true { fn() { 1 } } else { fn() { 2 } }\nprint(par2(f, f))\n"},
+		{name: "a field given a pure lambda",
+			wsk: "type Job struct { work fn() Int }\nj := Job(fn() { 1 })\nprint(par2(j.work, j.work))\n"},
+	})
+}

@@ -112,6 +112,7 @@ func (c *Checker) noteEffect(pos token.Position, what string) {
 	case c.inContractClause:
 		c.addError(pos, "a contract clause must be pure, so it cannot %s", what)
 	case f != nil && f.pure:
+		c.doubt(f)
 		c.addError(pos, "%s %s is pure, so it cannot %s; declare it as %s to let it have side effects", f.kind, f.name, what, c.effectFn())
 	}
 }
@@ -320,6 +321,7 @@ func (c *Checker) checkUnknownFuncSlot(slot, noun string, arg ast.Expr, want typ
 	// A builtin that has effects has no function type to compare, so it is
 	// not caught by the check of the arguments' types.
 	if id, isIdent := arg.(*ast.Ident); isIdent && c.info.BuiltinRefs[id] && effectBuiltin(id.Name) {
+		c.taint(ft)
 		c.addError(arg.Pos(), "%s: expected %s but got %s, which has side effects%s",
 			slot, c.typeName(ft), id.Name, c.effectNote(ft, types.FuncType{Effect: true}))
 		return
@@ -335,6 +337,7 @@ func (c *Checker) checkUnknownFuncSlot(slot, noun string, arg ast.Expr, want typ
 		}
 		return
 	}
+	c.taint(ft)
 	c.addError(arg.Pos(), "%s: %s has no known type, so it cannot be shown to be a pure function of type %s; give it a type, for instance by reading it with decode, or declare the %s as %s",
 		slot, c.argText(arg), c.typeName(want), noun, c.typeName(types.FuncType{Params: ft.Params, Return: ft.Return, Effect: true}))
 }
@@ -436,9 +439,16 @@ var parWords = map[string]bool{
 // would happen in no fixed order, so the refusal is an error wherever the call
 // is, and a function of unknown type is refused always, not only under strict.
 // parMap's function is its last argument; every argument of par2 .. par8 is
-// one, and each is checked.
+// one, and each is checked. It is checked as -strict checks it: without
+// -strict the call is only noted, and checked once the program is, strictly
+// (see parpass.go).
 func (c *Checker) checkParMapArg(e *ast.CallExpr, name string) {
 	if !parWords[name] {
+		return
+	}
+	if !c.strict {
+		// Checked once the program is, strictly (see parpass.go).
+		c.parCalled = true
 		return
 	}
 	args := c.callArgs(e)
@@ -454,11 +464,11 @@ func (c *Checker) checkParMapArg(e *ast.CallExpr, name string) {
 			if _, isLambda := fn.(*ast.LambdaExpr); isLambda {
 				what = "this one " + strings.TrimPrefix(reason, "it ")
 			}
-			c.addError(e.Token.Pos, "%s takes only a pure function, and %s; %s", name, what, parAlternative(name))
+			c.parError(e.Token.Pos, "%s takes only a pure function, and %s; %s", name, what, parAlternative(name))
 			continue
 		}
 		if c.isUnknownValue(fn) {
-			c.addError(e.Token.Pos, "%s takes only a pure function, and the type of %s is not known, so it cannot be shown to have no side effects; give it a function type", name, c.argText(fn))
+			c.parError(e.Token.Pos, "%s takes only a pure function, and the type of %s is not known, so it cannot be shown to have no side effects; give it a function type", name, c.argText(fn))
 		}
 	}
 }

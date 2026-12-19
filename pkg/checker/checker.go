@@ -184,6 +184,11 @@ type Checker struct {
 	// called holds the names that stand where a function is called: the
 	// function of a call, or a bare name a pipe hands its value to.
 	called map[*ast.Ident]bool
+	// parCalled is set, without -strict, once a call of parMap or par2 ..
+	// par8 is met: what they take is then checked strictly (see parpass.go).
+	parCalled bool
+	// par is set in that strict check, and holds what it has found.
+	par *parPass
 	// goPackages answers for the Go packages the program imports with `import go`;
 	// nil when the checker was given none, in which case whatever comes from Go
 	// is dynamic.
@@ -866,6 +871,10 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		}
 	}
 
+	if c.parCalled {
+		c.checkParStrictly(prog)
+	}
+
 	if len(c.errors) > 0 {
 		return c.info, c.errors
 	}
@@ -899,7 +908,7 @@ func (c *Checker) funcSignatureType(fn *ast.FuncStmt) types.FuncType {
 	ft := c.signatureOf(fn.Params, fn.ReturnType)
 	leave()
 	ft.TypeParams = vars
-	ft.Effect = c.declEffect(fn)
+	ft.Effect = c.declEffect(fn) || c.doubted(fn)
 	return ft
 }
 
@@ -1052,7 +1061,7 @@ func (c *Checker) resolveTypeExpr(te ast.TypeExpr) types.Type {
 		for i, p := range t.Params {
 			params[i] = c.resolveTypeExpr(p)
 		}
-		return types.FuncType{Params: params, Return: c.resolveTypeExpr(t.Return), Effect: t.Effect}
+		return types.FuncType{Params: params, Return: c.resolveTypeExpr(t.Return), Effect: t.Effect || c.tainted(t), Written: t}
 	case *ast.TupleTypeExpr:
 		elems := make([]types.Type, len(t.Elems))
 		for i, e := range t.Elems {
@@ -2420,7 +2429,11 @@ func (c *Checker) assignable(dst, src types.Type) bool {
 	if dst.Equals(src) {
 		df, dok := types.Unwrap(dst).(types.FuncType)
 		sf, sok := types.Unwrap(src).(types.FuncType)
-		return !dok || !sok || types.EffectFits(df, sf)
+		if dok && sok && !types.EffectFits(df, sf) {
+			c.taint(df)
+			return false
+		}
+		return true
 	}
 	return false
 }

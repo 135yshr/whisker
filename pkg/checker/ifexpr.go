@@ -98,7 +98,7 @@ func (c *Checker) joinBranches(e *ast.IfStmt, a, b types.Type) types.Type {
 		ha, hb = c.heldType(a), c.heldType(b)
 	}
 	if ha.Equals(hb) {
-		return a
+		return joinEffects(a, b)
 	}
 	c.addError(e.Token.Pos, "Branches of the %s have inconsistent types: %s vs %s",
 		"if", c.typeName(ha), c.typeName(hb))

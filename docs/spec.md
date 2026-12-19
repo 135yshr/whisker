@@ -1452,9 +1452,17 @@ effects is an error wherever the call is, the top level included (`parMap takes
 only a pure function, and show has side effects; use map for a function that has
 side effects`; for `par2` to `par8` the message names the builtin and says to
 call the functions one after another instead), and so is a function whose type
-is not known, even without `-strict`. Since this is checked where they are
-called, they can only be called: bound to a name or handed to a function, they
-are an error (`par2 can only be called, not used as a value`).
+is not known, even without `-strict`. What they take is checked as `-strict`
+checks it, with or without the flag: a function that calls a value whose type is
+not known, or a method of a Go value, has side effects, and so does whatever
+calls it or holds it. That reaches through a binding, an `if` or a `match` that
+picks one of two functions, a function applied in part, and a named function
+declared pure. A function type written without `effect` that is given such a
+function (a parameter, a binding, a field) has side effects too, so what is read
+back from it is refused (`par2 takes only a pure function, and g has side
+effects`). Since this is checked where they are called, they can only be called:
+bound to a name or handed to a function, they are an error (`par2 can only be
+called, not used as a value`).
 
 Calling a value whose type is not known (the gradual `any`) is not checked:
 nothing can be said about it, and refusing it would make every program that
