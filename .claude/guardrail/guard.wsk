@@ -585,6 +585,10 @@ fn into(dir String, path String) String {
     "/" + path
   } else if dir == "" {
     path
+  } else if dir == "?" {
+    // A directory no longer followed: a relative path there may be any file,
+    // ../../go.mod included, so it is read as the pattern *.
+    "*"
   } else {
     dir + "/" + path
   }
@@ -608,11 +612,12 @@ fn distinct(words List[String]) List[String] {
 
 // The directories a command line may be in after cd where, from those it may
 // have been in before: each of them, and each moved by where. Past 16, which
-// ones they are is not followed: a later path is read from where the command
-// started and as the pattern */path, which a person decides.
+// ones they are is not followed from then on: they are the start and "?",
+// from which every relative path is read as the pattern *, which a person
+// decides (into).
 fn movedTo(ds List[String], where String) List[String] {
   all := distinct(map(flatMap([ds, map(ds, fn(d) { into(d, where) })], fn(l) { l }), dirKey))
-  if len(all) > 16 { ["", "*"] } else { all }
+  if anyIs(ds, "?") || len(all) > 16 { ["", "?"] } else { all }
 }
 
 // The files each simple command of a command line names, by of. A cd earlier
@@ -626,7 +631,8 @@ fn targetsOf(cmd String, of fn(List[String]) List[String]) List[String] {
   (_, found) := fold(segmentsOf(markSubstitutions(cmd)), ([""], []), fn(state, ws) {
     (ds, acc) := state
     match ws {
-      ["cd", ..args] => (movedTo(ds, firstOr(operands(args, []), "~")), acc),
+      // cd . > Makefile writes the Makefile before it moves, from where it is.
+      ["cd", ..args] => (movedTo(ds, firstOr(operands(args, []), "~")), flatMap([acc, flatMap(of(ws), fn(t) { map(ds, fn(d) { into(d, t) }) })], fn(l) { l })),
       _ => (ds, flatMap([acc, flatMap(of(ws), fn(t) { map(ds, fn(d) { into(d, t) }) })], fn(l) { l })),
     }
   })
@@ -642,21 +648,35 @@ fn removeTargets(cmd String) List[String] { targetsOf(cmd, removesOf) }
 
 // ---- Tool calls
 
-// Whether a path is the pattern dir/* for a directory that holds the
-// repository: chmod -R .. reaches every file in it, though .. is outside.
+// Whether a pattern may name a file in the repository though it starts
+// outside: chmod -R .. reads .. as ../*, which reaches every file in the
+// repository, and ../rep*/Makefile names the Makefile once the shell expands
+// it. The pattern's fixed part, the directory before its first pattern
+// character, is the repository or a directory that holds it.
 fn holdsRepo(path String, cwd String, root String) Bool {
-  if endsWith(path, "/*") {
-    dir := slice(path, 0, len(path) - 2)
-    full := absolute(if startsWith(dir, "/") { dir } else { cwd + "/" + dir })
+  at := patternAt(path)
+  if at < 0 {
+    false
+  } else {
+    dir := join(reverse(rest1(reverse(split(slice(path, 0, at), "/")))), "/")
+    base := if startsWith(path, "/") { dir } else if dir == "" { cwd } else { cwd + "/" + dir }
+    full := absolute(if base == "" { "/" } else { base })
     top := absolute(root)
     root != "" && top != "/" && (full == "/" || startsWith(top + "/", full + "/"))
-  } else {
-    false
   }
 }
 
+// Where the first shell pattern character in a path is, or -1.
+fn patternAt(path String) Int {
+  fold(["*", "?", "[", "{", "$", "`"], -1, fn(at, c) {
+    i := indexOf(path, c)
+    if i < 0 { at } else if at < 0 || i < at { i } else { at }
+  })
+}
+
 // A path the command names, relative to the repository root ("" when it is
-// outside). A directory pattern that holds the repository is read as *.
+// outside). A pattern that may reach into the repository from where it is
+// fixed is read as *.
 fn repoPathOf(path String, cwd String, root String) String {
   if holdsRepo(path, cwd, root) { "*" } else { fromRoot(path, cwd, root) }
 }
@@ -674,7 +694,7 @@ fn areasIn(paths List[String], cwd String, root String) List[Area] {
 // Makefile once the shell expands it.
 fn removedAreasIn(paths List[String], cwd String, root String) List[Area] {
   paths
-    |> map(fn(t) { fromRoot(t, cwd, root) })
+    |> map(fn(t) { repoPathOf(t, cwd, root) })
     |> filter(fn(rel) { rel != "" })
     |> map(fn(rel) {
       area := areaOf(rel)

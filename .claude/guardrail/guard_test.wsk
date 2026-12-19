@@ -159,7 +159,8 @@ shellWrites := test("shell writes", fn() {
   assertEq(removeTargets("cd -- .githooks && rm pre-push"), ["pre-push", ".githooks/pre-push"], "the directory after cd --")
   assertEq(removeTargets("cd -P a 2>/dev/null && rm x"), ["x", "a/x"], "the directory after an option and with a redirection")
   assertEq(removeTargets("cd . && cd . && cd ./ && cd a/.. && rm x"), ["x"], "a cd that stays is one directory")
-  assertEq(removeTargets("cd a && cd b && cd c && cd d && cd e && rm x"), ["x", "*/x"], "past 16 directories, a pattern")
+  assertEq(removeTargets("cd a && cd b && cd c && cd d && cd e && rm x"), ["x", "*"], "past 16 directories, a pattern")
+  assertEq(writeTargets("cd . > Makefile"), ["Makefile"], "a redirection on a cd")
   assertEq(writeTargets("echo x &>go.mod"), ["go.mod"], "&> writes a file")
   assertEq(writeTargets("git status"), [], "nothing")
 
@@ -222,6 +223,12 @@ shellWrites := test("shell writes", fn() {
   assertEq(judge(actionsOf("Bash", "", "cp x `echo Makefile`", root, root)), (Ask, reasonOf(Write(Unresolved))), "a path from backquotes")
   assertEq(judge(actionsOf("Bash", "", "echo `date` > out.txt", root, root)), (Allow, ""), "backquotes elsewhere")
   assertEq(judge(actionsOf("Bash", "", "cd a && cd b && cd c && cd d && cd e && rm x", root, root)), (Ask, reasonOf(Write(Unresolved))), "too many directories to follow")
+  assertEq(judge(actionsOf("Bash", "", "cd a && cd b && cd c && cd d && cd e && echo x > ../../../../../go.mod", root, root)), (Ask, reasonOf(Write(Unresolved))), "a path that climbs out of directories no longer followed")
+  assertEq(judge(actionsOf("Bash", "", "cd a && cd b && cd c && cd d && cd e && cd f && echo x > /tmp/out", root, root)), (Allow, ""), "an absolute path outside, after them")
+  assertEq(judge(actionsOf("Bash", "", "cd . > Makefile", root, root)), (Ask, reasonOf(Write(Guardrail))), "a redirection on a cd")
+  assertEq(judge(actionsOf("Bash", "", "sed -i s/a/b/ ../re*/Makefile", root, root)), (Ask, reasonOf(Write(Unresolved))), "a pattern that comes back into the repository")
+  assertEq(judge(actionsOf("Bash", "", "rm -f ../re*/Makefile", root, root)), (Ask, reasonOf(Write(Unresolved))), "removing by such a pattern")
+  assertEq(judge(actionsOf("Bash", "", "rm -f /tmp/build/*.o", root, root)), (Allow, ""), "a pattern elsewhere")
   assertEq(judge(actionsOf("Bash", "", "git push -f > .env", root, root)), (Deny, reasonOf(Run(ForcePush))), "the first refusal gives the reason")
 })
 
