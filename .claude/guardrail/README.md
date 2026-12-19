@@ -41,16 +41,30 @@ repository, so `echo x > content/doc/spec.md` is refused like writing it and
 `chmod -x .githooks/pre-push` is asked about. Removing a generated file is
 not: it is made again. A path is read with `.`, `..` and empty parts resolved,
 so `./content//doc/spec.md` is the generated file it names. A path written as
-a shell pattern (`Make*`, `.githooks*/pre-push`, `{a,b}`) or with an expansion
-(`$DIR/Makefile`, `$(...)`, backquotes) names its files only when the shell
-expands it; `chmod -R`, `chown -R` and `chgrp -R` reach every file under a
-directory, the repository's own files when it holds them (`..`, `/`), and
-`cp -r dir/. .` writes whatever is in `dir`; so for all of these a person
-decides. `install -d` writes each directory it names. A `cd` moves
-where later paths are read from, but it may fail (`cd x || rm Makefile`) or be
-in a subshell (`(cd /tmp); rm Makefile`), so a later path is read both from
-where the `cd` went and from where the command started. Past 16 such
-directories a later path is read as a pattern, and a person decides.
+a shell pattern (`Make*`, `.githooks*/pre-push`, `{a,b}`, and `../rep*/Makefile`,
+which comes back into the repository) or with an expansion (`$DIR/Makefile`,
+`$(...)`, backquotes) names its files only when the shell expands it;
+`chmod -R`, `chown -R` and `chgrp -R` reach every file under a directory, the
+repository's own files when it holds them (`..`, `/`), and `cp -r dir/. .`
+writes whatever is in `dir`; so for all of these a person decides.
+`install -d` writes each directory it names. A `cd` moves where later paths
+are read from, but it may fail (`cd x || rm Makefile`) or be in a subshell
+(`(cd /tmp); rm Makefile`), so a later path is read both from where the `cd`
+went and from where the command started; a redirection on the `cd` itself is
+read from where it was. Past 16 such directories, every relative path after
+them is read as a pattern, and a person decides.
+
+This reading is of the command's words, not of what the shell will do, so it
+cannot see everything. A command can still reach a protected file by a way the
+words do not show: a `cp` whose source is a command substitution and whose
+destination comes after it (`` cp `...` Makefile ``), a symbolic link the
+command makes and then writes through, a script it writes and then runs, or a
+program that writes files itself. The guardrail catches the common ways and
+asks when it cannot tell; for the rest, Claude Code's own permissions and the
+person who approves a command are the safeguard. The pre-push hook refuses a
+push from a working tree with uncommitted changes, so a changed Makefile or
+hook has to be committed to take effect there, and then shows in the pull
+request's diff.
 
 ## The domain policy
 
