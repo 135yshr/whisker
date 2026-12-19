@@ -114,7 +114,11 @@ end Whisker
 	if !strings.HasSuffix(got, want) {
 		t.Errorf("assembled:\n%s\nwant it to end with:\n%s", got, want)
 	}
-	if !strings.HasPrefix(got, f.Source[:strings.Index(f.Source, "def sumTo")]) {
+	head, _, found := strings.Cut(f.Source, "def sumTo")
+	if !found {
+		t.Fatal("the export has no def sumTo")
+	}
+	if !strings.HasPrefix(got, head) {
 		t.Error("the head of the file changed")
 	}
 }

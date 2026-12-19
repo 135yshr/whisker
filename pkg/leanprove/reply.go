@@ -22,7 +22,7 @@ const (
 )
 
 // ParseReply reads the proofs out of the AI's reply. A section for a theorem or
-// a definition the file does not have is an error, so that a misspelt name
+// a definition the file does not have is an error, so that a misspelled name
 // does not pass for a proof that was left out.
 func (f *File) ParseReply(reply string) (Proofs, error) {
 	p := Proofs{Termination: map[string]string{}, Theorems: map[string]string{}}
