@@ -127,7 +127,7 @@ fn reasonOf(a Action) String {
       Guardrail => "the guardrail, Claude Code's settings, git's own files, or the tests run before a push (.githooks, Makefile): a person decides",
       Secret => "a file that holds keys or tokens is not written",
       Outside => "outside the repository",
-      Unresolved => "a file named by a shell pattern (*, ?, [, {), or every file under a directory: which files it reaches is known only when it runs, so a person decides",
+      Unresolved => "a file named by a shell pattern or expansion (*, ?, [, {, $, backquotes), or every file under a directory: which files it reaches is known only when it runs, so a person decides",
     },
     Run(command) => match command {
       Plain => "",
@@ -238,8 +238,22 @@ fn areaOf(rel String) Area {
 
 // Whether a path is a shell pattern, which the shell expands to the files it
 // matches.
+// $DIR/Makefile and $(echo Makefile) name a file only once the shell expands
+// them too.
 fn isPattern(p String) Bool {
-  contains(p, "*") || contains(p, "?") || contains(p, "[") || contains(p, "{")
+  contains(p, "*") || contains(p, "?") || contains(p, "[") || contains(p, "{") || contains(p, "$") || contains(p, "`")
+}
+
+// The command line with a $ before each opening backquote: segmentsOf ends a
+// command at a backquote, and cp x `echo Makefile` then reads as cp x $, a
+// path the shell expands, as cp x $(echo Makefile) does.
+fn markSubstitutions(cmd String) String {
+  (_, out) := fold(split(cmd, "`"), (0, ""), fn(state, part) {
+    (i, acc) := state
+    quote := if i == 0 { "" } else if i % 2 == 1 { " $`" } else { "`" }
+    (i + 1, acc + quote + part)
+  })
+  out
 }
 
 // An absolute path with ".", ".." and empty parts resolved: /a/../b is /b,
@@ -472,13 +486,13 @@ fn clusterDir(letters String, rest List[String]) Option[String] {
     targetDirOf(rest)
   } else {
     c := slice(letters, 0, 1)
-    tail := slice(letters, 1, len(letters))
+    after := slice(letters, 1, len(letters))
     if c == "t" {
-      if tail == "" { Some(firstOf(rest)) } else { Some(tail) }
+      if after == "" { Some(firstOf(rest)) } else { Some(after) }
     } else if anyIs(["S", "m", "o", "g"], c) {
-      if tail == "" { targetDirOf(rest1(rest)) } else { targetDirOf(rest) }
+      if after == "" { targetDirOf(rest1(rest)) } else { targetDirOf(rest) }
     } else {
-      clusterDir(tail, rest)
+      clusterDir(after, rest)
     }
   }
 }
@@ -609,7 +623,7 @@ fn movedTo(ds List[String], where String) List[String] {
 // directory the command line may be in: each cd adds one, and none is
 // dropped.
 fn targetsOf(cmd String, of fn(List[String]) List[String]) List[String] {
-  (dirs, found) := fold(segmentsOf(cmd), ([""], []), fn(state, ws) {
+  (_, found) := fold(segmentsOf(markSubstitutions(cmd)), ([""], []), fn(state, ws) {
     (ds, acc) := state
     match ws {
       ["cd", ..args] => (movedTo(ds, firstOr(operands(args, []), "~")), acc),

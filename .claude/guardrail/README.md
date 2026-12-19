@@ -22,7 +22,7 @@ Each has three parts:
 
 | | Allow | Ask a person | Deny |
 |---|---|---|---|
-| Edit | source, docs, tests, the site | everything under `.claude/` (the guardrails, `settings.json` and `settings.local.json`, which can turn hooks off), `.git/`, `.githooks/` and the `Makefile` (the pre-push hook runs `make test`, the rest of the tests CI leaves out), `go.mod`/`go.sum`, release and workflow files, a path written as a shell pattern (`*`, `?`, `[`, `{`) | generated files (`content/doc/*.md`, `*_string.go`, `*.golden`, `static/playground/`, `public/`, `dist/`), secrets (`.env*`, `*.pem`, `*.key`, `*.p12`, `id_rsa` and other SSH keys, `.netrc`, credentials), anything outside the repository |
+| Edit | source, docs, tests, the site | everything under `.claude/` (the guardrails, `settings.json` and `settings.local.json`, which can turn hooks off), `.git/`, `.githooks/` and the `Makefile` (with `GNUmakefile` and `makefile`, which make reads first; the pre-push hook runs `make test`, the rest of the tests CI leaves out), `go.mod`/`go.sum`, release and workflow files, a path written as a shell pattern or expansion (`*`, `?`, `[`, `{`, `$`, backquotes) | generated files (`content/doc/*.md`, `*_string.go`, `*.golden`, `static/playground/`, `public/`, `dist/`), secrets (`.env*`, `*.pem`, `*.key`, `*.p12`, `id_rsa` and other SSH keys, `.netrc`, credentials), anything outside the repository |
 | Command | everything else | `go get`, `go mod edit -require`/`-replace`, history rewrites (`git rebase`, `reset --hard`, `commit --amend`, `branch -f`, `update-ref`), recursive deletes (`rm -r` in any flag order, `git clean -f`, `find -delete`), merging (`gh pr merge`, the merge and auto-merge APIs, GraphQL `mergePullRequest`), releases, pushing tags | force pushes (`-f`, `--force*`, `--mirror`, `+refspec`), pushes to `main`, skipping hooks (`--no-verify`, `commit -n`, `core.hooksPath`) |
 
 "Allow" only means the guardrail has no objection: Claude Code's own
@@ -41,12 +41,15 @@ repository, so `echo x > content/doc/spec.md` is refused like writing it and
 `chmod -x .githooks/pre-push` is asked about. Removing a generated file is
 not: it is made again. A path is read with `.`, `..` and empty parts resolved,
 so `./content//doc/spec.md` is the generated file it names. A path written as
-a shell pattern (`Make*`, `.githooks*/pre-push`, `{a,b}`) names its files only
-when the shell expands it, and `chmod -R`, `chown -R` and `chgrp -R` reach every
-file under a directory, so for both a person decides. A `cd` moves where later
-paths are read from, but it may fail (`cd x || rm Makefile`) or be in a
-subshell (`(cd /tmp); rm Makefile`), so a later path is read both from where
-the `cd` went and from where the command started.
+a shell pattern (`Make*`, `.githooks*/pre-push`, `{a,b}`) or with an expansion
+(`$DIR/Makefile`, `$(...)`, backquotes) names its files only when the shell
+expands it; `chmod -R`, `chown -R` and `chgrp -R` reach every file under a
+directory, and `cp -r dir/. .` writes whatever is in `dir`; so for all of these
+a person decides. `install -d` writes each directory it names. A `cd` moves
+where later paths are read from, but it may fail (`cd x || rm Makefile`) or be
+in a subshell (`(cd /tmp); rm Makefile`), so a later path is read both from
+where the `cd` went and from where the command started. Past 16 such
+directories a later path is read as a pattern, and a person decides.
 
 ## The domain policy
 
