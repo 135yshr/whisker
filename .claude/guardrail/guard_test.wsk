@@ -204,6 +204,9 @@ shellWrites := test("shell writes", fn() {
   assertEq(judge(actionsOf("Bash", "", "(cd /tmp); rm Makefile", root, root)), (Ask, reasonOf(Write(Guardrail))), "a cd in a subshell")
   assertEq(judge(actionsOf("Bash", "", "(cd /tmp); chmod -x .githooks/pre-push", root, root)), (Ask, reasonOf(Write(Guardrail))), "a mode change after a cd in a subshell")
   assertEq(judge(actionsOf("Bash", "", "cd /tmp && rm scratch.txt", root, root)), (Allow, ""), "an ordinary file after a cd")
+  assertEq(judge(actionsOf("Bash", "", "cp -r /tmp/template/. .", root, root)), (Ask, reasonOf(Write(Unresolved))), "copying what is in a directory into the root")
+  assertEq(judge(actionsOf("Bash", "", "cp -r -t . /tmp/template/.", root, root)), (Ask, reasonOf(Write(Unresolved))), "the same with -t")
+  assertEq(judge(actionsOf("Bash", "", "cp -r /tmp/template/ pkg", root, root)), (Allow, ""), "a directory with a trailing / is copied as itself")
   assertEq(judge(actionsOf("Bash", "", "git push -f > .env", root, root)), (Deny, reasonOf(Run(ForcePush))), "the first refusal gives the reason")
 })
 
