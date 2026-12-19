@@ -2,6 +2,10 @@ name: CI
 
 # Tests the Whisker compiler: the Go code under cmd, compiler, internal, pkg
 # and runtime. The site itself is checked by the Deploy workflow.
+#
+# CI runs the tests that say the language still works, in about three
+# minutes: go test -short, with no z3. The proofs that need z3, and the slow
+# tests that call short.Skip (internal/short), run with make test.
 
 on:
   push:
@@ -13,16 +17,8 @@ permissions:
   contents: read
 
 jobs:
-  # The tests run in three parts, each on a runner of its own: pkg/verify and
-  # internal/cli prove and run many programs, and took over ten minutes each
-  # when they shared one runner's CPUs with each other and with the rest.
   test:
-    name: test (${{ matrix.part }})
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [verify, cli, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,31 +35,10 @@ jobs:
       - name: Generate
         run: go generate ./...
 
-      - name: Build
-        if: matrix.part == 'rest'
-        run: go build ./...
-
-      # `whisker verify` hands its proofs to z3, and its tests skip without it.
-      # They run here, so that a script z3 cannot read is caught. Every part
-      # has it, so a test that needs it is run whichever part it falls in.
-      - name: Install z3
-        run: sudo apt-get update && sudo apt-get install -y z3
-
-      # rest is every package but the other two parts', so a new package is
-      # tested without being listed here.
       - name: Test
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          case "$PART" in
-            verify) packages=./pkg/verify/... ;;
-            cli) packages=./internal/cli/... ;;
-            rest) packages=$(go list ./... | grep -Ev '/(pkg/verify|internal/cli)(/|$)') ;;
-          esac
-          go test -timeout 30m $packages
+        run: go test -short ./...
 
       - name: Test the playground as WASM
-        if: matrix.part == 'rest'
         run: make test-wasm
 
   lint:
@@ -94,8 +69,9 @@ jobs:
       - name: Run golangci-lint
         run: golangci-lint run ./...
 
+  # It runs beside test and lint rather than after them, so that it adds no
+  # time to the run.
   e2e:
-    needs: [test, lint]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

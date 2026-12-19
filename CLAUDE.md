@@ -14,7 +14,8 @@ Whisker was forked from Meow (github.com/135yshr/meow). The two are maintained s
 
 ```bash
 make build            # go build -o whisker ./cmd/whisker
-make test             # go test ./...
+make test             # go test ./...  — everything: run it before a push (needs z3)
+go test -short ./...  # what CI runs: no z3 proofs, no tests that call short.Skip (internal/short)
 make test-update      # go test ./compiler/ -update    — regenerate golden files
 make lint             # golangci-lint run ./...  (v2, config in .golangci.yml)
 make generate         # go install stringer, then go generate ./...  — after changing token types
