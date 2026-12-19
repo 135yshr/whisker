@@ -91,6 +91,7 @@ whisker run hello.wsk
 | `whisker guard -since <rev>` | Report contracts, effects and the Go the proofs read loosened since a git revision |
 | `whisker check [-since <rev>]` | `verify -strict`, and with `-since` also `guard`: the one command for CI or an agent hook |
 | `whisker export lean <file.wsk>` | Write pure functions and their contracts as Lean 4 |
+| `whisker prove <file.wsk>` | Have an AI prove those contracts in Lean 4, every proof checked by Lean |
 
 `whisker help <command>` describes each one.
 

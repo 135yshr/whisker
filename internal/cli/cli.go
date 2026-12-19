@@ -128,6 +128,8 @@ func Main(b BuildInfo) {
 		runCheckCommand(args[1:])
 	case "export":
 		runExportCommand(args[1:])
+	case "prove":
+		runProveCommand(args[1:])
 	default:
 		// Treat as "run" if the argument looks like a file
 		if len(args) >= 1 && args[0] != "" && args[0][0] != '-' {
@@ -673,6 +675,7 @@ Commands:
   guard -since <rev> [files]   Report declarations loosened since a git revision
   check [-since <rev>] [files] Run verify -strict and guard together, the CI gate
   export lean <file> [-o out]  Write pure functions and contracts as Lean 4
+  prove <file> [-o out]        Have an AI prove the contracts in Lean, checked by Lean
   version                      Show version info
   help [command]               Show help for a command
 
@@ -794,6 +797,38 @@ Formats:
 Examples:
   whisker export lean abs.wsk
   whisker export lean abs.wsk -o Abs.lean`,
+
+		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n]
+
+Write the file as export lean does, then have an AI fill in each sorry, and check
+every answer with Lean. When Lean takes a proof of every theorem, the file is
+written, with the proofs in place, to standard output or to the file given with -o.
+
+The AI is not trusted: Lean decides. The AI writes only the proofs, never the
+statements, which stay as export lean wrote them. An answer that uses sorry, admit,
+axiom or native_decide, or that adds a notation, an instance, an option or a
+command, is turned away before Lean sees it. A proof is taken only when Lean reports
+no error and no sorry, and every theorem and definition rests on Lean's own axioms
+(propext, Classical.choice, Quot.sound) alone. When Lean turns an answer away, what
+it said goes back to the AI, which tries again.
+
+The AI is a command: the prompt goes to its standard input, and what it writes to
+standard output is its answer. The command is split at spaces. Lean 4 must be
+installed; the proofs use Lean's core only, not Mathlib.
+
+Flags:
+  -o <file>        Write the proved file here instead of to standard output
+  -ai <command>    The command that answers (default: claude -p, Claude Code)
+  -lean <path>     The lean program (default: lean, found on the PATH)
+  -tries <n>       How many times to ask the AI (default: 5)
+
+The exit status is 0 when every theorem is proved, and 1 when the tries run out
+or something could not be run; nothing is written then.
+
+Examples:
+  whisker prove sumto.wsk
+  whisker prove sumto.wsk -o SumTo.lean
+  whisker prove sumto.wsk -ai "my-llm --model big" -tries 10`,
 
 		"verify": `Usage: whisker verify [-strict] [-timeout <duration>] [-seed <n>] [files/patterns...]
 

@@ -1,0 +1,151 @@
+// Package leanprove fills the `sorry` of a file that `export lean` wrote, with
+// proofs that an AI writes and Lean checks.
+//
+// The AI is never trusted. It supplies only the text of proofs: the tactics of
+// each theorem, a termination proof for a recursive definition, and theorems
+// of its own to help. The statements stay as the export wrote them, since the
+// file is put together here, and a proof is taken only when Lean accepts the
+// whole file, nothing in it says sorry, and every theorem and definition
+// rests on Lean's own axioms alone.
+package leanprove
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// File is an exported Lean file, with the places a proof goes found in it.
+type File struct {
+	// Source is the file as the export wrote it.
+	Source string
+	// Namespace is the namespace the file's declarations are in.
+	Namespace string
+	// Theorems are the theorems to prove, in the order of the file.
+	Theorems []string
+	// Defs are the definitions, in the order of the file. Lean may need to be
+	// shown that a recursive one terminates.
+	Defs []string
+}
+
+var (
+	theoremLine   = regexp.MustCompile(`^theorem (\S+) .* := by sorry$`)
+	defLine       = regexp.MustCompile(`^def (\S+)`)
+	namespaceLine = regexp.MustCompile(`^namespace (\S+)$`)
+)
+
+// Read finds the theorems and definitions of an exported file.
+func Read(source string) (*File, error) {
+	f := &File{Source: source}
+	for _, line := range strings.Split(source, "\n") {
+		if m := namespaceLine.FindStringSubmatch(line); m != nil && f.Namespace == "" {
+			f.Namespace = m[1]
+		}
+		if m := theoremLine.FindStringSubmatch(line); m != nil {
+			f.Theorems = append(f.Theorems, m[1])
+		}
+		if m := defLine.FindStringSubmatch(line); m != nil {
+			f.Defs = append(f.Defs, m[1])
+		}
+	}
+	if f.Namespace == "" {
+		return nil, fmt.Errorf("the file has no namespace: it was not written by export lean")
+	}
+	return f, nil
+}
+
+// Proofs are what the AI supplies: the text that goes in each place.
+type Proofs struct {
+	// Lemmas are theorems of the AI's own, put ahead of the theorems to prove.
+	Lemmas string
+	// Termination holds, for a definition, the termination_by or decreasing_by
+	// clause that goes after its body.
+	Termination map[string]string
+	// Theorems holds, for a theorem, the tactics of its proof.
+	Theorems map[string]string
+}
+
+// Assemble writes the file with the proofs in place. A theorem with no proof
+// keeps its sorry.
+func (f *File) Assemble(p Proofs) string {
+	lines := strings.Split(f.Source, "\n")
+	var out []string
+	lemmasPlaced := strings.TrimSpace(p.Lemmas) == ""
+	placeLemmas := func() {
+		if lemmasPlaced {
+			return
+		}
+		lemmasPlaced = true
+		out = append(out, strings.Split(dedent(p.Lemmas), "\n")...)
+		out = append(out, "")
+	}
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		if m := defLine.FindStringSubmatch(line); m != nil {
+			// The body runs to the first line that is blank or starts a new
+			// declaration; the clause goes under it.
+			j := i + 1
+			for j < len(lines) && lines[j] != "" && strings.HasPrefix(lines[j], " ") {
+				j++
+			}
+			out = append(out, lines[i:j]...)
+			if t := strings.TrimSpace(p.Termination[m[1]]); t != "" {
+				out = append(out, strings.Split(dedent(t), "\n")...)
+			}
+			i = j - 1
+			continue
+		}
+		if strings.HasPrefix(line, "-- Each theorem states a contract") {
+			placeLemmas()
+		}
+		if m := theoremLine.FindStringSubmatch(line); m != nil {
+			placeLemmas()
+			if proof := strings.TrimSpace(p.Theorems[m[1]]); proof != "" {
+				out = append(out, strings.TrimSuffix(line, " sorry"))
+				out = append(out, indent(dedent(proof)))
+				continue
+			}
+		}
+		if line == "end "+f.Namespace {
+			placeLemmas()
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
+
+// dedent takes off the indentation that every line of s shares.
+func dedent(s string) string {
+	s = strings.Trim(s, "\n")
+	lines := strings.Split(s, "\n")
+	common := -1
+	for _, l := range lines {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		n := len(l) - len(strings.TrimLeft(l, " \t"))
+		if common < 0 || n < common {
+			common = n
+		}
+	}
+	for i, l := range lines {
+		switch {
+		case strings.TrimSpace(l) == "":
+			lines[i] = ""
+		case common > 0:
+			lines[i] = l[common:]
+		}
+		lines[i] = strings.TrimRight(lines[i], " \t")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func indent(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		if l != "" {
+			lines[i] = "  " + l
+		}
+	}
+	return strings.Join(lines, "\n")
+}

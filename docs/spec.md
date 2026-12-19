@@ -1729,6 +1729,38 @@ Three tools use contracts:
   for its proof, to be proved in Lean. A function it cannot translate is left
   out and named on standard error as `skipped: name (reason)`; the reason names
   a type in lower case, such as `fn(int) int` and `List[int]`.
+- `whisker prove <file>` exports the file as `export lean` does and has an AI
+  fill in each `sorry`; see [Prove](#prove).
+
+#### Prove
+
+`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n]`
+writes the file as `export lean` does, asks an AI for the proofs, and checks
+each answer with Lean, which must be installed (`-lean`, by default `lean` on
+the `PATH`). When Lean takes a proof of every theorem, the file is written with
+the proofs in place, to standard output or to `-o`, and the exit status is 0.
+When Lean turns an answer away, what it said, with the file's line numbers,
+goes back to the AI, which answers again, up to `-tries` times (5 by default).
+When the tries run out, the problems with the last answer are reported, nothing
+is written, and the exit status is 1.
+
+The AI is a command (`-ai`, by default `claude -p`): the prompt goes to its
+standard input, and its standard output is the answer. The command line is
+split at spaces. The proofs may use only Lean's core, not Mathlib.
+
+The AI is not trusted; Lean decides. The AI supplies only the text of proofs, in
+sections: `### proof <theorem>` for the tactics of a theorem, `### termination
+<definition>` for a `termination_by` or `decreasing_by` clause under a
+recursive definition, and `### lemmas` for theorems of its own, put ahead of
+the theorems to prove. The definitions and the statements are written by
+`whisker`, not by the AI. Before Lean sees an answer, one is turned away that
+uses `sorry`, `admit`, `axiom` or `native_decide`, that declares anything other
+than a theorem among the lemmas, or that could change what a statement means
+or what Lean checks: a notation, macro or syntax, an instance, an `open`, a
+`set_option`, an attribute other than `@[simp]`, or a `#` command. The answer is
+taken only when Lean reports no error and no `sorry`, and `#print axioms` shows
+that every theorem and definition rests on Lean's own axioms (`propext`,
+`Classical.choice`, `Quot.sound`) alone.
 
 #### Verify
 

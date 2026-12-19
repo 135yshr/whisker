@@ -59,36 +59,8 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	source, err := os.ReadFile(file)
-	if err != nil {
-		cannotRead(stderr, file, err)
-		return 1
-	}
-	prog, perrs := whisker.Parse(string(source), file)
-	if len(perrs) > 0 {
-		for _, e := range perrs {
-			fmt.Fprintln(stderr, e)
-		}
-		return 1
-	}
-	info, terrs := checker.New().Check(prog)
-	if len(terrs) > 0 {
-		for _, e := range terrs {
-			fmt.Fprintln(stderr, e)
-		}
-		return 1
-	}
-
-	res := leanexport.Export(prog, info, leanexport.Options{
-		Theorems: true,
-		Language: strings.ToUpper(dialect.Whisker.Name[:1]) + dialect.Whisker.Name[1:],
-		Tool:     dialect.Whisker.Name,
-	})
-	for _, s := range res.Skipped {
-		fmt.Fprintf(stderr, "skipped: %s (%s)\n", s.Func, s.Reason)
-	}
-	if len(res.Exported) == 0 {
-		fmt.Fprintln(stderr, "error: No functions to export: a function needs to be pure and to use only what Lean can say")
+	res, ok := exportLean(file, stderr)
+	if !ok {
 		return 1
 	}
 	if out != "" {
@@ -105,4 +77,43 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// exportLean writes a file's pure functions and their contracts as Lean,
+// telling stderr what was skipped and why nothing could be written. ok is
+// false when there is nothing to show for it.
+func exportLean(file string, stderr io.Writer) (res *leanexport.Result, ok bool) {
+	source, err := os.ReadFile(file)
+	if err != nil {
+		cannotRead(stderr, file, err)
+		return res, false
+	}
+	prog, perrs := whisker.Parse(string(source), file)
+	if len(perrs) > 0 {
+		for _, e := range perrs {
+			fmt.Fprintln(stderr, e)
+		}
+		return res, false
+	}
+	info, terrs := checker.New().Check(prog)
+	if len(terrs) > 0 {
+		for _, e := range terrs {
+			fmt.Fprintln(stderr, e)
+		}
+		return res, false
+	}
+
+	res = leanexport.Export(prog, info, leanexport.Options{
+		Theorems: true,
+		Language: strings.ToUpper(dialect.Whisker.Name[:1]) + dialect.Whisker.Name[1:],
+		Tool:     dialect.Whisker.Name,
+	})
+	for _, s := range res.Skipped {
+		fmt.Fprintf(stderr, "skipped: %s (%s)\n", s.Func, s.Reason)
+	}
+	if len(res.Exported) == 0 {
+		fmt.Fprintln(stderr, "error: No functions to export: a function needs to be pure and to use only what Lean can say")
+		return res, false
+	}
+	return res, true
 }

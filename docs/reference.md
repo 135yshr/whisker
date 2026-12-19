@@ -672,5 +672,6 @@ fn exampleHello() {
 | `whisker guard -since <rev> [files/patterns...]` | Report declarations loosened since a git revision, and Go the proofs read that is no longer pure or depends on a new Go package |
 | `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files/patterns...]` | Run `verify -strict`, and `guard` with `-since`: the CI gate. `-allow-empty` passes when there are no files |
 | `whisker export lean <file> [-o out.lean]` | Write pure functions and their contracts as Lean 4 |
+| `whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n]` | Export as Lean 4 and have an AI (by default `claude -p`) fill in each `sorry`, retrying with what Lean said; the file is written only when Lean takes every proof, with no `sorry` and no axiom outside Lean's own |
 | `whisker version` | Version |
 | `whisker <file.wsk>` | Same as `whisker run` |
