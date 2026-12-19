@@ -24,7 +24,7 @@ type Area struct {
   Generated     // what a tool writes: regenerate it instead
   Dependencies  // go.mod and go.sum: the runtime takes no third-party module
   Release       // CI, release and deploy configuration
-  Guardrail     // the guardrail, Claude Code's settings and git's own files
+  Guardrail     // the guardrail, Claude Code's settings, git's own files, .githooks and the Makefile
   Secret        // keys, tokens and .env files
   Outside       // anywhere outside the repository
 }
@@ -121,7 +121,7 @@ fn reasonOf(a Action) String {
       Generated => "this file is generated: change its source and regenerate it (make generate, make test-update, scripts/sync-docs.sh)",
       Dependencies => "go.mod and go.sum: the runtime takes no third-party module, so a person decides",
       Release => "CI and release configuration: a person decides",
-      Guardrail => "the guardrail, Claude Code's settings or git's own files: a person decides",
+      Guardrail => "the guardrail, Claude Code's settings, git's own files, or the tests run before a push (.githooks, Makefile): a person decides",
       Secret => "a file that holds keys or tokens is not written",
       Outside => "outside the repository",
     },
@@ -209,9 +209,11 @@ fn areaOf(rel String) Area {
     Outside
   } else if isSecret(name) {
     Secret
-  } else if startsWith(p, ".claude/") || p == ".git" || startsWith(p, ".git/") || p == ".github/workflows/guardrail.yml" {
+  } else if startsWith(p, ".claude/") || p == ".git" || startsWith(p, ".git/") || p == ".github/workflows/guardrail.yml" || p == ".githooks" || startsWith(p, ".githooks/") || p == "Makefile" {
     // .claude holds the settings that turn hooks on and off; .git holds git's
-    // own hooks and refs.
+    // own hooks and refs. .githooks/pre-push runs make test before every push
+    // (make hooks turns it on), and the Makefile says what make test runs: CI
+    // runs only go test -short, so this is where the rest is run.
     Guardrail
   } else if p == "go.mod" || p == "go.sum" {
     Dependencies

@@ -22,7 +22,7 @@ Each has three parts:
 
 | | Allow | Ask a person | Deny |
 |---|---|---|---|
-| Edit | source, docs, tests, the site | everything under `.claude/` (the guardrails, `settings.json` and `settings.local.json`, which can turn hooks off), `.git/`, `go.mod`/`go.sum`, release and workflow files | generated files (`content/doc/*.md`, `*_string.go`, `*.golden`, `static/playground/`, `public/`, `dist/`), secrets (`.env*`, `*.pem`, `*.key`, `*.p12`, `id_rsa` and other SSH keys, `.netrc`, credentials), anything outside the repository |
+| Edit | source, docs, tests, the site | everything under `.claude/` (the guardrails, `settings.json` and `settings.local.json`, which can turn hooks off), `.git/`, `.githooks/` and the `Makefile` (the pre-push hook runs `make test`, the rest of the tests CI leaves out), `go.mod`/`go.sum`, release and workflow files | generated files (`content/doc/*.md`, `*_string.go`, `*.golden`, `static/playground/`, `public/`, `dist/`), secrets (`.env*`, `*.pem`, `*.key`, `*.p12`, `id_rsa` and other SSH keys, `.netrc`, credentials), anything outside the repository |
 | Command | everything else | `go get`, `go mod edit -require`/`-replace`, history rewrites (`git rebase`, `reset --hard`, `commit --amend`, `branch -f`, `update-ref`), recursive deletes (`rm -r` in any flag order, `git clean -f`, `find -delete`), merging (`gh pr merge`, the merge and auto-merge APIs, GraphQL `mergePullRequest`), releases, pushing tags | force pushes (`-f`, `--force*`, `--mirror`, `+refspec`), pushes to `main`, skipping hooks (`--no-verify`, `commit -n`, `core.hooksPath`) |
 
 "Allow" only means the guardrail has no objection: Claude Code's own
