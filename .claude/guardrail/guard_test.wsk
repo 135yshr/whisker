@@ -225,6 +225,7 @@ shellWrites := test("shell writes", fn() {
   assertEq(judge(actionsOf("Bash", "", "cd a && cd b && cd c && cd d && cd e && rm x", root, root)), (Ask, reasonOf(Write(Unresolved))), "too many directories to follow")
   assertEq(judge(actionsOf("Bash", "", "cd a && cd b && cd c && cd d && cd e && echo x > ../../../../../go.mod", root, root)), (Ask, reasonOf(Write(Unresolved))), "a path that climbs out of directories no longer followed")
   assertEq(judge(actionsOf("Bash", "", "cd a && cd b && cd c && cd d && cd e && cd f && echo x > /tmp/out", root, root)), (Allow, ""), "an absolute path outside, after them")
+  assertEq(judge(actionsOf("Bash", "", "cd .githooks && cd a && cd b && cd c && cd d && rm ../../../../pre-push", root, root)), (Ask, reasonOf(Write(Unresolved))), "a removal that climbs back to the hook")
   assertEq(judge(actionsOf("Bash", "", "cd . > Makefile", root, root)), (Ask, reasonOf(Write(Guardrail))), "a redirection on a cd")
   assertEq(judge(actionsOf("Bash", "", "sed -i s/a/b/ ../re*/Makefile", root, root)), (Ask, reasonOf(Write(Unresolved))), "a pattern that comes back into the repository")
   assertEq(judge(actionsOf("Bash", "", "rm -f ../re*/Makefile", root, root)), (Ask, reasonOf(Write(Unresolved))), "removing by such a pattern")
