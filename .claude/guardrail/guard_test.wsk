@@ -230,6 +230,9 @@ shellWrites := test("shell writes", fn() {
   assertEq(judge(actionsOf("Bash", "", "sed -i s/a/b/ ../re*/Makefile", root, root)), (Ask, reasonOf(Write(Unresolved))), "a pattern that comes back into the repository")
   assertEq(judge(actionsOf("Bash", "", "rm -f ../re*/Makefile", root, root)), (Ask, reasonOf(Write(Unresolved))), "removing by such a pattern")
   assertEq(judge(actionsOf("Bash", "", "rm -f /tmp/build/*.o", root, root)), (Allow, ""), "a pattern elsewhere")
+  assertEq(judge(actionsOf("Bash", "", "sed -i s/a/b/ /tmp/scratch/{../repo,x}/Makefile", root, root)), (Ask, reasonOf(Write(Unresolved))), "a pattern that climbs with .. inside it")
+  assertEq(judge(actionsOf("Bash", "", "rm -f /tmp/scratch/{../repo,x}/Makefile", root, root)), (Ask, reasonOf(Write(Unresolved))), "removing by such a pattern")
+  assertEq(judge(actionsOf("Bash", "", "rm -f /tmp/scratch/out.txt", root, root)), (Allow, ""), "a literal scratch path")
   assertEq(judge(actionsOf("Bash", "", "git push -f > .env", root, root)), (Deny, reasonOf(Run(ForcePush))), "the first refusal gives the reason")
 })
 

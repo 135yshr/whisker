@@ -62,9 +62,10 @@ command makes and then writes through, a script it writes and then runs, or a
 program that writes files itself. The guardrail catches the common ways and
 asks when it cannot tell; for the rest, Claude Code's own permissions and the
 person who approves a command are the safeguard. The pre-push hook refuses a
-push from a working tree with uncommitted changes, so a changed Makefile or
-hook has to be committed to take effect there, and then shows in the pull
-request's diff.
+push from a working tree with uncommitted changes, so a changed Makefile has to
+be committed to take effect there, and then shows in the pull request's diff.
+The hook itself runs from the working tree, so a change to it takes effect at
+once: that is why every way of writing it named above asks.
 
 ## The domain policy
 

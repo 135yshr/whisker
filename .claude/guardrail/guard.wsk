@@ -662,7 +662,10 @@ fn holdsRepo(path String, cwd String, root String) Bool {
     base := if startsWith(path, "/") { dir } else if dir == "" { cwd } else { cwd + "/" + dir }
     full := absolute(if base == "" { "/" } else { base })
     top := absolute(root)
-    root != "" && top != "/" && (full == "/" || startsWith(top + "/", full + "/"))
+    // A .. after the pattern starts (scratch/{../repo,x}/Makefile) may climb
+    // anywhere once the shell expands it.
+    climbs := contains(slice(path, at, len(path)), "..")
+    root != "" && top != "/" && (climbs || full == "/" || startsWith(top + "/", full + "/"))
   }
 }
 
