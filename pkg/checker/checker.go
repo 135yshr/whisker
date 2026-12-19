@@ -2421,19 +2421,13 @@ func (c *Checker) inferList(e *ast.ListLit) types.Type {
 
 // assignable reports whether a value of type src may be used where dst is
 // wanted. It is Equals, except that a function with effects does not fit a
-// function type that has none.
+// function type that has none, wherever in the type it is (see effectsFit).
 func (c *Checker) assignable(dst, src types.Type) bool {
 	if types.MakesGoError(dst, src) {
 		return false
 	}
 	if dst.Equals(src) {
-		df, dok := types.Unwrap(dst).(types.FuncType)
-		sf, sok := types.Unwrap(src).(types.FuncType)
-		if dok && sok && !types.EffectFits(df, sf) {
-			c.taint(df)
-			return false
-		}
-		return true
+		return c.effectsFit(dst, src)
 	}
 	return false
 }

@@ -114,14 +114,205 @@ func (c *Checker) tainted(t *ast.FuncTypeExpr) bool {
 	return c.par != nil && c.par.tainted[t]
 }
 
-// joinEffects is the type of a value that is either of two of the same type: a
-// function that has effects in either has them.
-func joinEffects(a, b types.Type) types.Type {
-	fa, aok := types.Unwrap(a).(types.FuncType)
-	fb, bok := types.Unwrap(b).(types.FuncType)
-	if !aok || !bok || fa.Effect || !fb.Effect {
-		return a
+// taintAll is taint for every function type written without the effect marker
+// that want holds: the function it is, the one it returns, the elements of a
+// list or a tuple, the values of a dict, the arguments of a generic type and
+// the fields of a struct. A value of no known type put there could hold a
+// function that has effects in any of them.
+func (c *Checker) taintAll(want types.Type) {
+	if c.par == nil {
+		return
 	}
-	fa.Effect = true
-	return fa
+	c.taintIn(want, map[string]bool{})
+}
+
+func (c *Checker) taintIn(t types.Type, seen map[string]bool) {
+	switch x := types.Unwrap(t).(type) {
+	case types.FuncType:
+		c.taint(x)
+		c.taintIn(x.Return, seen)
+	case types.ListType:
+		c.taintIn(x.Elem, seen)
+	case types.MapType:
+		c.taintIn(x.Val, seen)
+	case types.TupleType:
+		for _, e := range x.Elems {
+			c.taintIn(e, seen)
+		}
+	case types.StructType:
+		c.taintArgs(x.Name, x.Args, seen)
+		if st, ok := c.info.StructTypes[x.Name]; ok {
+			for _, f := range st.Fields {
+				c.taintIn(f.Type, seen)
+			}
+		}
+	case types.SumType:
+		c.taintArgs(x.Name, x.Args, seen)
+		if st, ok := c.info.SumTypes[x.Name]; ok {
+			for _, v := range st.Variants {
+				for _, f := range v.Fields {
+					c.taintIn(f.Type, seen)
+				}
+			}
+		}
+	}
+}
+
+// taintArgs is taintIn for the arguments of a generic type, once a type: a
+// type that holds itself is not gone into again.
+func (c *Checker) taintArgs(name string, args []types.Type, seen map[string]bool) {
+	if seen[name] {
+		return
+	}
+	seen[name] = true
+	for _, a := range args {
+		c.taintIn(a, seen)
+	}
+}
+
+// effectsFit reports whether a value of type src, which Equals already lets
+// stand where dst is wanted, fits it as far as effects go: every function in
+// src that has effects is in a place dst says has them. Equals does not look
+// at effects at any depth, so this goes into what a function returns, the
+// elements of a list or a tuple, the values of a dict and the arguments of a
+// generic type. A parameter is not looked at: what a function is given is the
+// caller's to know. Each written function type that does not fit is tainted
+// (see taint).
+func (c *Checker) effectsFit(dst, src types.Type) bool {
+	if dst == nil || src == nil {
+		return true
+	}
+	fits := true
+	switch d := types.Unwrap(dst).(type) {
+	case types.FuncType:
+		s, ok := types.Unwrap(src).(types.FuncType)
+		if !ok {
+			return true
+		}
+		if !types.EffectFits(d, s) {
+			c.taint(d)
+			fits = false
+		}
+		if !c.effectsFit(d.Return, s.Return) {
+			fits = false
+		}
+	case types.ListType:
+		if s, ok := types.Unwrap(src).(types.ListType); ok {
+			fits = c.effectsFit(d.Elem, s.Elem)
+		}
+	case types.MapType:
+		if s, ok := types.Unwrap(src).(types.MapType); ok {
+			fits = c.effectsFit(d.Val, s.Val)
+		}
+	case types.TupleType:
+		if s, ok := types.Unwrap(src).(types.TupleType); ok && len(s.Elems) == len(d.Elems) {
+			for i := range d.Elems {
+				if !c.effectsFit(d.Elems[i], s.Elems[i]) {
+					fits = false
+				}
+			}
+		}
+	case types.StructType:
+		if s, ok := types.Unwrap(src).(types.StructType); ok {
+			fits = c.argsFit(d.Args, s.Args)
+		}
+	case types.SumType:
+		if s, ok := types.Unwrap(src).(types.SumType); ok {
+			fits = c.argsFit(d.Args, s.Args)
+		}
+	}
+	return fits
+}
+
+// argsFit is effectsFit for the arguments of a generic type.
+func (c *Checker) argsFit(dst, src []types.Type) bool {
+	if len(dst) != len(src) {
+		return true
+	}
+	fits := true
+	for i := range dst {
+		if !c.effectsFit(dst[i], src[i]) {
+			fits = false
+		}
+	}
+	return fits
+}
+
+// joinEffects is the type of a value that is either of a or of b, two types
+// Equals takes as the same: every function in it has effects where it has
+// them in either, in what a function returns, the elements of a list or a
+// tuple, the values of a dict and the arguments of a generic type as well.
+func joinEffects(a, b types.Type) types.Type {
+	if j, changed := joinEffectsIn(a, b); changed {
+		return j
+	}
+	return a
+}
+
+// joinEffectsIn is joinEffects, and whether b gave a any effect it did not
+// have.
+func joinEffectsIn(a, b types.Type) (types.Type, bool) {
+	if a == nil || b == nil {
+		return a, false
+	}
+	switch x := types.Unwrap(a).(type) {
+	case types.FuncType:
+		y, ok := types.Unwrap(b).(types.FuncType)
+		if !ok {
+			return a, false
+		}
+		changed := false
+		if y.Effect && !x.Effect {
+			x.Effect, changed = true, true
+		}
+		if r, ch := joinEffectsIn(x.Return, y.Return); ch {
+			x.Return, changed = r, true
+		}
+		return x, changed
+	case types.ListType:
+		if y, ok := types.Unwrap(b).(types.ListType); ok {
+			if e, ch := joinEffectsIn(x.Elem, y.Elem); ch {
+				return types.ListType{Elem: e}, true
+			}
+		}
+	case types.MapType:
+		if y, ok := types.Unwrap(b).(types.MapType); ok {
+			if v, ch := joinEffectsIn(x.Val, y.Val); ch {
+				return types.MapType{Val: v}, true
+			}
+		}
+	case types.TupleType:
+		if y, ok := types.Unwrap(b).(types.TupleType); ok && len(x.Elems) == len(y.Elems) {
+			if elems, ch := joinAll(x.Elems, y.Elems); ch {
+				return types.TupleType{Elems: elems}, true
+			}
+		}
+	case types.StructType:
+		if y, ok := types.Unwrap(b).(types.StructType); ok && len(x.Args) == len(y.Args) {
+			if args, ch := joinAll(x.Args, y.Args); ch {
+				x.Args = args
+				return x, true
+			}
+		}
+	case types.SumType:
+		if y, ok := types.Unwrap(b).(types.SumType); ok && len(x.Args) == len(y.Args) {
+			if args, ch := joinAll(x.Args, y.Args); ch {
+				x.Args = args
+				return x, true
+			}
+		}
+	}
+	return a, false
+}
+
+// joinAll is joinEffectsIn for two lists of types of the same length.
+func joinAll(a, b []types.Type) ([]types.Type, bool) {
+	out := make([]types.Type, len(a))
+	changed := false
+	for i := range a {
+		var ch bool
+		out[i], ch = joinEffectsIn(a[i], b[i])
+		changed = changed || ch
+	}
+	return out, changed
 }

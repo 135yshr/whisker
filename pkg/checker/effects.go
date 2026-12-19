@@ -309,10 +309,12 @@ func (c *Checker) checkUnknownFuncSlot(slot, noun string, arg ast.Expr, want typ
 		// so is one whose type is only partly known.
 		if c.isUnknownValue(arg) {
 			if c.containsPureFunc(want, map[string]bool{}) {
+				c.taintAll(want)
 				c.addError(arg.Pos(), "%s: %s has no known type, so it cannot be shown to hold only pure functions of type %s; give it a type, for instance by reading it with decode",
 					slot, c.argText(arg), c.typeName(want))
 			}
 		} else if c.hidesPureFunc(want, c.typeOf(arg)) {
+			c.taintAll(want)
 			c.addError(arg.Pos(), "%s: %s holds values of no known type, so it cannot be shown to hold only pure functions of type %s; give it a type, for instance by reading it with decode",
 				slot, c.argText(arg), c.typeName(want))
 		}
@@ -332,12 +334,13 @@ func (c *Checker) checkUnknownFuncSlot(slot, noun string, arg ast.Expr, want typ
 		// are not looked at: what it is given is the caller's to know.
 		if got, isFunc := types.Unwrap(c.typeOf(arg)).(types.FuncType); isFunc && ft.Return != nil && got.Return != nil &&
 			c.hidesPureFunc(ft.Return, got.Return) {
+			c.taintAll(ft.Return)
 			c.addError(arg.Pos(), "%s: %s gives back a value of no known type, so it cannot be shown to be a pure function of type %s; give its result a type",
 				slot, c.argText(arg), c.typeName(want))
 		}
 		return
 	}
-	c.taint(ft)
+	c.taintAll(ft)
 	c.addError(arg.Pos(), "%s: %s has no known type, so it cannot be shown to be a pure function of type %s; give it a type, for instance by reading it with decode, or declare the %s as %s",
 		slot, c.argText(arg), c.typeName(want), noun, c.typeName(types.FuncType{Params: ft.Params, Return: ft.Return, Effect: true}))
 }

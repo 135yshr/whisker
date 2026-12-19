@@ -66,6 +66,10 @@ func (c *Checker) inferMatch(e *ast.MatchExpr) types.Type {
 		if !types.IsAny(armType) && !types.IsAny(t) && !held.Equals(heldNow) {
 			c.addError(e.Token.Pos, "Match arms have inconsistent types: %s vs %s", held, heldNow)
 			armType = types.AnyType{}
+		} else if types.IsAny(t) {
+			// As with an if: an arm of no known type makes the match of none,
+			// whichever arm it is.
+			armType = types.AnyType{}
 		} else if !types.IsAny(armType) {
 			armType = joinEffects(armType, t)
 		}
