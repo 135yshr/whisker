@@ -1452,7 +1452,9 @@ effects is an error wherever the call is, the top level included (`parMap takes
 only a pure function, and show has side effects; use map for a function that has
 side effects`; for `par2` to `par8` the message names the builtin and says to
 call the functions one after another instead), and so is a function whose type
-is not known, even without `-strict`.
+is not known, even without `-strict`. Since this is checked where they are
+called, they can only be called: bound to a name or handed to a function, they
+are an error (`par2 can only be called, not used as a value`).
 
 Calling a value whose type is not known (the gradual `any`) is not checked:
 nothing can be said about it, and refusing it would make every program that

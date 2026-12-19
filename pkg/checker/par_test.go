@@ -40,6 +40,26 @@ func TestParTakesOnlyPureFunctions(t *testing.T) {
 	})
 }
 
+// The functions are checked where par2 .. par8 and parMap are called, so they
+// can only be called: held as a value, a function would reach them unchecked.
+func TestParCanOnlyBeCalled(t *testing.T) {
+	runEffectCases(t, []effectCase{
+		{name: "par2 bound to a name and called through it",
+			wsk:  "p := par2\nprint(p(fn() { print(1)\n 1 }, fn() { 2 }))\n",
+			want: "par2 can only be called, not used as a value"},
+		{name: "parMap bound to a name and called through it",
+			wsk:  "m := parMap\nprint(m([1, 2], fn(x) { print(x) }))\n",
+			want: "parMap can only be called, not used as a value"},
+		{name: "par3 handed to a function",
+			wsk:  "fn run(f) { f(fn() { 1 }, fn() { 2 }, fn() { 3 }) }\nprint(run(par3))\n",
+			want: "par3 can only be called, not used as a value"},
+		{name: "parMap piped into",
+			wsk: "print([1, 2] |> parMap(fn(x) { x + 1 }))\n"},
+		{name: "a name of its own called par2",
+			wsk: "par2 := fn(a, b) { a + b }\nf := par2\nprint(f(1, 2))\n"},
+	})
+}
+
 // Each element of the answer has the type its function answers.
 func TestParAnswersATupleOfWhatTheFunctionsAnswer(t *testing.T) {
 	runEffectCases(t, []effectCase{
