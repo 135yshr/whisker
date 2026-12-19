@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // tokenGo is a package of the user's module with sentinel errors, a struct, a
@@ -90,6 +92,7 @@ func TestAnAssignedErrorVariableIsNoSentinel(t *testing.T) {
 // built into the program when a package of the module, or the program
 // itself, imports it: an assignment there is found too.
 func TestAnErrorAssignedUnderTestdataIsNoSentinel(t *testing.T) {
+	short.Skip(t)
 	offlineGo(t)
 	const tok = "package token\n\nimport \"errors\"\n\nvar ErrEmpty = errors.New(\"token is empty\")\n\nfunc Empty(n int) error { return ErrEmpty }\n"
 	const mut = "package mut\n\nimport (\n\t\"errors\"\n\n\t\"example.com/app/token\"\n)\n\nfunc init() { token.ErrEmpty = errors.New(\"changed\") }\n\nfunc One() int { return 1 }\n"
@@ -121,6 +124,7 @@ func TestAnErrorAssignedUnderTestdataIsNoSentinel(t *testing.T) {
 // there is a compile error that says so, rather than a defect when the
 // program runs.
 func TestASentinelGoesWhereGoWantsAnError(t *testing.T) {
+	short.Skip(t)
 	offlineGo(t)
 	for name, c := range map[string]struct{ src, want string }{
 		"a sentinel":  {"import go \"errors\"\nimport go \"example.com/app/token\"\n\nprint(errors.is(token.errEmpty, token.errEmpty))\nprint(errors.is(token.errEmpty, token.errTooLong))\n", "true\nfalse\n"},
@@ -153,6 +157,7 @@ func TestASentinelGoesWhereGoWantsAnError(t *testing.T) {
 // Go wants an error is a compile error there too. (), an error held from Go
 // and a sentinel are passed.
 func TestAGoMethodValueTakesWhatACallTakes(t *testing.T) {
+	short.Skip(t)
 	offlineGo(t)
 	const sinkGo = "package sink\n\nimport \"errors\"\n\ntype Sink struct{ n int }\n\nvar ErrHeld = errors.New(\"held\")\n\nfunc Reset() { ErrHeld = nil }\n\ntype PtrError string\n\nfunc (e *PtrError) Error() string { return string(*e) }\n\nvar HeldPtr PtrError = \"ptr\"\n\nfunc NewSink() Sink { return Sink{} }\n\nfunc (s Sink) Has(err error) bool { return err != nil }\n"
 	const imports = "import go \"example.com/app/sink\"\nimport go \"example.com/app/token\"\n\ns := sink.newSink()\nf := s.has\n"
@@ -191,6 +196,7 @@ func TestAGoMethodValueTakesWhatACallTakes(t *testing.T) {
 // takes when called: an error held from Go, a value of a Go type that is an
 // error, and (); a String is still a compile error.
 func TestAGoMethodValueGivenToAGenericFunctionTakesAnError(t *testing.T) {
+	short.Skip(t)
 	offlineGo(t)
 	const sinkGo = "package sink\n\nimport \"errors\"\n\ntype Sink struct{ n int }\n\ntype Held struct{ n int }\n\nfunc (Held) Error() string { return \"held\" }\n\nvar HeldValue = Held{}\n\nvar ErrHeld = errors.New(\"held\")\n\nfunc Reset() { ErrHeld = nil }\n\ntype PtrError string\n\nfunc (e *PtrError) Error() string { return string(*e) }\n\nvar HeldPtr PtrError = \"ptr\"\n\nfunc NewSink() Sink { return Sink{} }\n\nfunc (s Sink) Has(err error) bool { return err != nil }\n"
 	const head = "import go \"example.com/app/sink\"\n\ns := sink.newSink()\n\nfn invoke[A](x A, f fn(A) Bool) Bool { f(x) }\n\n"
@@ -226,6 +232,7 @@ func TestAGoMethodValueGivenToAGenericFunctionTakesAnError(t *testing.T) {
 // and through a generic function. A plain String and a sentinel still do not,
 // and neither does a named string type that is no error.
 func TestANamedGoStringTypeThatIsAnErrorGoesWhereGoWantsAnError(t *testing.T) {
+	short.Skip(t)
 	offlineGo(t)
 	const sinkGo = "package sink\n\nimport \"errors\"\n\ntype Sink struct{ n int }\n\ntype TextError string\n\nfunc (e TextError) Error() string { return string(e) }\n\nvar HeldValue TextError = \"held\"\n\ntype Label string\n\nvar Plain Label = \"plain\"\n\nvar ErrHeld = errors.New(\"held\")\n\ntype PtrError string\n\nfunc (e *PtrError) Error() string { return string(*e) }\n\nvar HeldPtr PtrError = \"ptr\"\n\nfunc NewSink() Sink { return Sink{} }\n\nfunc (s Sink) Has(err error) bool { return err != nil }\n"
 	const head = "import go \"example.com/app/sink\"\nimport go \"example.com/app/token\"\n\ns := sink.newSink()\nf := s.has\n\nfn invoke[A](x A, g fn(A) Bool) Bool { g(x) }\n\n"

@@ -3,6 +3,8 @@ package goreader_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 func TestTheCalendarOfTimeIsRead(t *testing.T) {
@@ -38,6 +40,7 @@ func Zero() time.Time {
 }
 
 func TestWhatOfTimeIsNotTheCalendarIsRefused(t *testing.T) {
+	short.Skip(t)
 	for _, c := range []struct{ body, want string }{
 		{"func F() time.Time { return time.Now() }", "a call of time.Now is not read: it reads the clock, which is an effect"},
 		{"func F(t time.Time) time.Duration { return time.Since(t) }", "a call of time.Since is not read: it reads the clock"},

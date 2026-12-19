@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 func writeSrc(t *testing.T, name, src string) string {
@@ -23,6 +25,7 @@ func writeSrc(t *testing.T, name, src string) string {
 // with the wrong number of arguments: it is the program's mistake, at its
 // position, before anything is built.
 func TestEveryEntryPointRefusesAGoCallWithTheWrongArgumentCount(t *testing.T) {
+	short.Skip(t)
 	const want = "strings.toUpper expects 1 argument but got 2"
 	bad := "import go \"strings\"\nx := strings.toUpper(\"a\", \"b\")\n"
 	badTest := bad + "testA := test(\"test_a\", fn() {\n  assertEq(1, 1)\n})\n"

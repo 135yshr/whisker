@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // captureStdio runs fn with os.Stdout and os.Stderr replaced by a pipe, and
@@ -54,6 +56,7 @@ const fuzzTime = "10x"
 // This drives the whole path: generate, build, and run the targets in
 // testdata/whisker/fuzz_arithmetic.wsk.
 func TestFuzzTargetsBuildAndRun(t *testing.T) {
+	short.Skip(t)
 	c := whiskerCompiler()
 
 	var err error

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // recordingProxy is a module proxy on the loopback that knows no module and
@@ -132,6 +134,7 @@ func TestWskImportsAnInternalPackageOfItsModule(t *testing.T) {
 // make the build ambiguous. Modules of a major version take internal packages
 // too.
 func TestInternalPackageWithAWhiskerBuildPackageBeside(t *testing.T) {
+	short.Skip(t)
 	offlineGo(t)
 	for _, path := range []string{"example.com/app", "github.com/foo/bar/v2", "gopkg.in/app.v3"} {
 		t.Run(path, func(t *testing.T) {

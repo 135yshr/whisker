@@ -14,7 +14,9 @@ Whisker was forked from Meow (github.com/135yshr/meow). The two are maintained s
 
 ```bash
 make build            # go build -o whisker ./cmd/whisker
-make test             # go test ./...
+make test             # go test ./...  — everything (needs z3 4.12+); git push runs it, see below
+go test -short ./...  # what CI runs, on a runner with no z3: -short skips the tests that call short.Skip (internal/short), and the missing z3 the proofs (with z3 on the PATH they run)
+make hooks            # git config core.hooksPath .githooks — git push then runs make test first
 make test-update      # go test ./compiler/ -update    — regenerate golden files
 make lint             # golangci-lint run ./...  (v2, config in .golangci.yml)
 make generate         # go install stringer, then go generate ./...  — after changing token types
@@ -32,6 +34,8 @@ go run ./cmd/whisker transpile examples/hello.wsk
 scripts/sync-docs.sh && scripts/build-wasm.sh && hugo server
 node scripts/check-examples.js    # examples/*.wsk against their .out files
 ```
+
+CI runs only `go test -short` with no z3, so every push runs `make test` first: `.githooks/pre-push` stops the push when it fails, or when z3 is missing or older than 4.12. A cloud session turns the hook on and puts z3 on the PATH as it starts (`.claude/hooks/session-start.sh`). `make test` takes over ten minutes, longer than a foreground command may run, so run `git push` in the background.
 
 Commit messages use gitmoji prefixes (e.g. `✨ feat: ...`, `📝 docs: ...`). Open pull requests ready for review, not as drafts.
 

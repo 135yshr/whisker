@@ -3,6 +3,8 @@ package compiler_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 func compileSrc(t *testing.T, src string) (string, error) {
@@ -15,6 +17,7 @@ const flagHead = "import go \"flag\"\n\nn := flag.int(\"n\", 3, \"count\")\n"
 // A pointer to a number is not a number: it is compared with (), read with
 // .deref(), and refused where a number is wanted.
 func TestPointerToANumberIsCheckedAsAPointer(t *testing.T) {
+	short.Skip(t)
 	tests := []struct {
 		name string
 		src  string
@@ -47,6 +50,7 @@ func TestPointerToANumberIsCheckedAsAPointer(t *testing.T) {
 // wanted (*time.Duration is an expvar.Var), and two pointers are the same type
 // only when the Go type pointed at is the same.
 func TestPointerIdentityAndInterfaces(t *testing.T) {
+	short.Skip(t)
 	tests := []struct {
 		name string
 		src  string

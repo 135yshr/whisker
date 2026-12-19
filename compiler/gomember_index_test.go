@@ -3,11 +3,14 @@ package compiler_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // End to end, against the real net/url: a field of a struct is typed, a method
 // is checked, and an index by field name is refused with the dot to write.
 func TestGoStructMembersAreCheckedAgainstTheRealPackage(t *testing.T) {
+	short.Skip(t)
 	const head = "import go \"net/url\"\n\nu := url.parseRequestURI(\"/a?b=1\")?\n"
 	tests := []struct {
 		name string

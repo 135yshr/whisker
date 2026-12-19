@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/internal/short"
 )
 
 func fmtWithGo(src string) string {
@@ -13,6 +14,7 @@ func fmtWithGo(src string) string {
 // [54] A field read with an index on a Go struct is rewritten to a dot, in the
 // dialect's own spelling, and a chain of them is rewritten whole.
 func TestFmtRewritesGoFieldIndexes(t *testing.T) {
+	short.Skip(t)
 	tests := []struct {
 		name string
 		src  string
@@ -73,6 +75,7 @@ func TestFmtWithoutToolchainRewritesNothing(t *testing.T) {
 // A chain of indexes longer than any fixed number of passes is rewritten whole
 // in one run, and a second run changes nothing.
 func TestFmtRewritesLongIndexChainInOneRun(t *testing.T) {
+	short.Skip(t)
 	const links = `["response"]["request"]["response"]["request"]["response"]["request"]["response"]["request"]["response"]["request"]["url"]["host"]`
 	const dots = `.response.request.response.request.response.request.response.request.response.request.url.host`
 	head := "import go \"net/http\"\nr := http.newRequest(\"GET\", \"http://h/\", None)?\n"

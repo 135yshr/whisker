@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // writeModTree writes files (slash separated paths) under root.
@@ -222,6 +224,7 @@ func TestGoWorkAboveTheModuleIsIgnored(t *testing.T) {
 // [A] Building a stdlib-only program under a go.mod that is not its own, even
 // one with a go line from the future, is what it is anywhere else.
 func TestBuildUnderAnUnrelatedGoModBuildsAsBefore(t *testing.T) {
+	short.Skip(t)
 	offlineGo(t)
 	for name, gomod := range map[string]string{
 		"newer go":          "module example.com/other\n\ngo 1.99\n",
