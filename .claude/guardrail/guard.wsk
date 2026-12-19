@@ -213,11 +213,13 @@ fn areaOf(rel String) Area {
     Outside
   } else if isSecret(name) {
     Secret
-  } else if startsWith(p, ".claude/") || p == ".git" || startsWith(p, ".git/") || p == ".github/workflows/guardrail.yml" || p == ".githooks" || startsWith(p, ".githooks/") || p == "Makefile" {
+  } else if startsWith(p, ".claude/") || p == ".git" || startsWith(p, ".git/") || p == ".github/workflows/guardrail.yml" || p == ".githooks" || startsWith(p, ".githooks/") || p == "Makefile" || p == "makefile" || p == "GNUmakefile" {
     // .claude holds the settings that turn hooks on and off; .git holds git's
     // own hooks and refs. .githooks/pre-push runs make test before every push
     // (make hooks turns it on), and the Makefile says what make test runs: CI
-    // runs only go test -short, so this is where the rest is run.
+    // runs only go test -short, so this is where the rest is run. GNU make
+    // reads GNUmakefile and makefile before Makefile, so a new one of those
+    // would decide what make test runs instead.
     Guardrail
   } else if p == "go.mod" || p == "go.sum" {
     Dependencies

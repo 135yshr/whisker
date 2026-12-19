@@ -21,6 +21,8 @@ areas := test("areas", fn() {
   assertEq(areaOf(".github/workflows/guardrail.yml"), Guardrail, "the guardrail's CI")
   assertEq(areaOf(".githooks/pre-push"), Guardrail, "the hook that runs make test before a push")
   assertEq(areaOf("Makefile"), Guardrail, "make test and make hooks")
+  assertEq(areaOf("GNUmakefile"), Guardrail, "GNU make reads it before Makefile")
+  assertEq(areaOf("makefile"), Guardrail, "GNU make reads it before Makefile")
   assertEq(areaOf("docs/Makefile"), Source, "another Makefile is ordinary")
   assertEq(areaOf(".githooks-old/pre-push"), Source, "a directory that only starts like .githooks")
   assertEq(areaOf("Make*"), Unresolved, "a shell pattern")
