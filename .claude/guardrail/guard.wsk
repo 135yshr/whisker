@@ -524,8 +524,18 @@ fn writesOf(ws List[String]) List[String] {
     Some(a) => if len(filter(a, fn(w) { startsWith(w, "-i") || startsWith(w, "--in-place") })) > 0 { sedFiles(a) } else { [] },
     None => [],
   }
+  copyValued := ["-t", "--target-directory", "-S", "--suffix", "-m", "--mode", "-o", "--owner", "-g", "--group"]
   byCopy := flatMap(["cp", "mv", "install"], fn(prog) {
-    match argsOf(ws, prog) { Some(a) => copyTargets(operands(a, ["-t", "--target-directory", "-S", "--suffix", "-m", "--mode", "-o", "--owner", "-g", "--group"]), prog == "mv", targetDirOf(a)), None => [] }
+    match argsOf(ws, prog) {
+      // install -d makes each operand a directory, and sets the mode of one
+      // that is there already: install -d -m 000 .githooks.
+      Some(a) => if prog == "install" && len(filter(a, fn(w) { w == "--directory" || hasShortFlag(w, "d") })) > 0 {
+        operands(a, copyValued)
+      } else {
+        copyTargets(operands(a, copyValued), prog == "mv", targetDirOf(a))
+      },
+      None => [],
+    }
   })
   byTruncate := match argsOf(ws, "truncate") { Some(a) => operands(a, ["-s", "--size", "-r", "--reference"]), None => [] }
   // chmod -x turns a hook off as surely as removing it. The mode (+x, 755)

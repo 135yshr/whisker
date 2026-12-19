@@ -207,6 +207,8 @@ shellWrites := test("shell writes", fn() {
   assertEq(judge(actionsOf("Bash", "", "cp -r /tmp/template/. .", root, root)), (Ask, reasonOf(Write(Unresolved))), "copying what is in a directory into the root")
   assertEq(judge(actionsOf("Bash", "", "cp -r -t . /tmp/template/.", root, root)), (Ask, reasonOf(Write(Unresolved))), "the same with -t")
   assertEq(judge(actionsOf("Bash", "", "cp -r /tmp/template/ pkg", root, root)), (Allow, ""), "a directory with a trailing / is copied as itself")
+  assertEq(judge(actionsOf("Bash", "", "install -d -m 000 .githooks", root, root)), (Ask, reasonOf(Write(Guardrail))), "install -d sets the mode of a directory")
+  assertEq(judge(actionsOf("Bash", "", "install --directory build/out", root, root)), (Allow, ""), "install -d of an ordinary directory")
   assertEq(judge(actionsOf("Bash", "", "git push -f > .env", root, root)), (Deny, reasonOf(Run(ForcePush))), "the first refusal gives the reason")
 })
 
