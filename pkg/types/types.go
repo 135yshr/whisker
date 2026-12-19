@@ -159,6 +159,10 @@ type FuncType struct {
 	// Effect is set for a function that may have side effects (effect fn). Equals does not look at it: whether one
 	// function may stand for another is not symmetric, see EffectFits.
 	Effect bool
+	// Written is the type expression the function type was written as in the
+	// program, or nil: the checker notes what it learns about that written
+	// type on it. Equals does not look at it.
+	Written any
 }
 
 // EffectFits reports whether a function of type src, as far as its effect goes,

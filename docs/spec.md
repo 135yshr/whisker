@@ -1415,7 +1415,11 @@ prints has effects, and the error shows up where it flows into something pure.
 The marker is part of a function's type: `fn(Int) Int` is a pure function type
 and `effect fn(Int) Int` one with effects. A pure function fits an `effect fn`
 type, because nothing is lost by calling it where effects are allowed; a
-function with effects does not fit a pure type.
+function with effects does not fit a pure type. That holds inside a type too:
+a `List[effect fn() Int]` does not fit `List[fn() Int]`, nor a function that
+returns a function with effects `fn() fn() Int`. A list written out, and an `if`
+or a `match` that picks one of several values, has effects wherever any of its
+elements or branches has them.
 
 ```whisker
 effect fn run(f effect fn(Int) Int, x Int) { print(f(x)) }
@@ -1452,7 +1456,19 @@ effects is an error wherever the call is, the top level included (`parMap takes
 only a pure function, and show has side effects; use map for a function that has
 side effects`; for `par2` to `par8` the message names the builtin and says to
 call the functions one after another instead), and so is a function whose type
-is not known, even without `-strict`.
+is not known, even without `-strict`. What they take is checked as `-strict`
+checks it, with or without the flag: a function that calls a value whose type is
+not known, or a method of a Go value, has side effects, and so does whatever
+calls it or holds it. That reaches through a binding, an `if` or a `match` that
+picks one of two functions, a function applied in part, and a named function
+declared pure, and through what a function returns and the elements of a list.
+A function type written without `effect` that is given such a function, or a
+value of unknown type that could be one (a parameter, a binding, a field, the
+element type of a `List`, a function's result), has side effects too, so what is
+read back from it is refused (`par2 takes only a pure function, and g has side
+effects`). Since this is checked where they are called, they can only be called:
+bound to a name or handed to a function, they are an error (`par2 can only be
+called, not used as a value`).
 
 Calling a value whose type is not known (the gradual `any`) is not checked:
 nothing can be said about it, and refusing it would make every program that

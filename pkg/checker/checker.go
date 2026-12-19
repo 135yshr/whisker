@@ -181,6 +181,14 @@ type Checker struct {
 	// or checking a call's arguments has to know about it: `xs |=| map(f)`
 	// reaches map with two, and `"x" |=| f(2)` hands f "x" before 2.
 	pipedInto map[*ast.CallExpr]ast.Expr
+	// called holds the names that stand where a function is called: the
+	// function of a call, or a bare name a pipe hands its value to.
+	called map[*ast.Ident]bool
+	// parCalled is set, without -strict, once a call of parMap or par2 ..
+	// par8 is met: what they take is then checked strictly (see parpass.go).
+	parCalled bool
+	// par is set in that strict check, and holds what it has found.
+	par *parPass
 	// goPackages answers for the Go packages the program imports with `import go`;
 	// nil when the checker was given none, in which case whatever comes from Go
 	// is dynamic.
@@ -299,6 +307,7 @@ func newChecker() *Checker {
 		info:          NewTypeInfo(),
 		topLevelNames: make(map[string]bool),
 		pipedInto:     make(map[*ast.CallExpr]ast.Expr),
+		called:        make(map[*ast.Ident]bool),
 		lambdaEffects: make(map[*ast.LambdaExpr]string),
 		exprTypes:     make(map[ast.Expr]types.Type),
 		wrapped:       make(map[ast.Node]bool),
@@ -862,6 +871,10 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 		}
 	}
 
+	if c.parCalled {
+		c.checkParStrictly(prog)
+	}
+
 	if len(c.errors) > 0 {
 		return c.info, c.errors
 	}
@@ -895,7 +908,7 @@ func (c *Checker) funcSignatureType(fn *ast.FuncStmt) types.FuncType {
 	ft := c.signatureOf(fn.Params, fn.ReturnType)
 	leave()
 	ft.TypeParams = vars
-	ft.Effect = c.declEffect(fn)
+	ft.Effect = c.declEffect(fn) || c.doubted(fn)
 	return ft
 }
 
@@ -1048,7 +1061,7 @@ func (c *Checker) resolveTypeExpr(te ast.TypeExpr) types.Type {
 		for i, p := range t.Params {
 			params[i] = c.resolveTypeExpr(p)
 		}
-		return types.FuncType{Params: params, Return: c.resolveTypeExpr(t.Return), Effect: t.Effect}
+		return types.FuncType{Params: params, Return: c.resolveTypeExpr(t.Return), Effect: t.Effect || c.tainted(t), Written: t}
 	case *ast.TupleTypeExpr:
 		elems := make([]types.Type, len(t.Elems))
 		for i, e := range t.Elems {
@@ -1482,6 +1495,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		if c.reachesBuiltin(e.Name) {
 			c.info.BuiltinRefs[e] = true
 			c.checkTestBuiltinRef(e)
+			c.checkParallelRef(e)
 			if read, ok := decoderConstants[e.Name]; ok {
 				return types.DecoderType{Elem: read}
 			}
@@ -1544,6 +1558,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		case *ast.Ident:
 			// A bare name piped into is called, so it resolves the way a call
 			// does — the binding wins if it has taken the name.
+			c.called[right] = true
 			c.noteCallResolution(right)
 			c.checkBuiltinArity(right, 1)
 		}
@@ -1945,6 +1960,9 @@ func (c *Checker) takesOutParam(e *ast.CallExpr) bool {
 }
 
 func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
+	if id, ok := e.Fn.(*ast.Ident); ok {
+		c.called[id] = true
+	}
 	builtin := c.builtinCallee(e)
 	gc := c.beginGenericCall(e)
 	// The receiver of a member call is inferred once, here: the out-parameter
@@ -2403,15 +2421,13 @@ func (c *Checker) inferList(e *ast.ListLit) types.Type {
 
 // assignable reports whether a value of type src may be used where dst is
 // wanted. It is Equals, except that a function with effects does not fit a
-// function type that has none.
+// function type that has none, wherever in the type it is (see effectsFit).
 func (c *Checker) assignable(dst, src types.Type) bool {
 	if types.MakesGoError(dst, src) {
 		return false
 	}
 	if dst.Equals(src) {
-		df, dok := types.Unwrap(dst).(types.FuncType)
-		sf, sok := types.Unwrap(src).(types.FuncType)
-		return !dok || !sok || types.EffectFits(df, sf)
+		return c.effectsFit(dst, src)
 	}
 	return false
 }

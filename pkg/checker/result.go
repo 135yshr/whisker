@@ -355,10 +355,16 @@ func (c *Checker) listOf(e *ast.ListLit, items []types.Type) types.Type {
 	elem := items[0]
 	for _, t := range items[1:] {
 		if types.IsAny(elem) || types.IsAny(t) {
+			if types.IsAny(t) && c.containsPureFunc(elem, map[string]bool{}) {
+				// An element of no known type next to pure functions could be
+				// a function that has effects: the list is of no known type.
+				elem = types.AnyType{}
+			}
 			continue
 		}
 		if j := types.Join(elem, t); j != nil {
-			elem = j
+			// An element that has effects gives the list them.
+			elem = joinEffects(joinEffects(j, elem), t)
 		} else {
 			// A list of mixed things is a list of anything.
 			elem = types.AnyType{}

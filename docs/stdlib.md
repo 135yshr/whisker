@@ -127,8 +127,13 @@ playground runs them one after another, left to right, and answers the same. As
 with `parMap`, every argument must be a function the checker can show is pure:
 one with side effects, an `effect fn` given by name, or a function whose type is
 not known is a compile error that names the builtin and the argument, wherever
-the call is. A `Result` that a function answers is an element of the tuple, not
-a defect. When several functions raise a defect, the one reported is the
+the call is. They are checked as `whisker verify -strict` checks them, with or
+without the flag: a function that calls a value whose type is not known or a
+method of a Go value is refused too, whether it does so itself or through the
+functions, bindings, parameters, fields and branches it reaches it by. They are
+checked where they are called, so `parMap` and `par2` to `par8` can only be
+called: bound to a name or handed to a function, they are a compile error. A
+`Result` that a function answers is an element of the tuple, not a defect. When several functions raise a defect, the one reported is the
 leftmost function's, at its own position, on every run: the one the functions
 would have reported if they were called one after another.
 
