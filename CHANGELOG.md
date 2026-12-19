@@ -1,3 +1,8 @@
+# [v0.108.2](https://github.com/135yshr/whisker/compare/v0.108.1...v0.108.2) (2026-12-19)
+
+## 🐛 Bug Fixes
+- [`2d74f15`](https://github.com/135yshr/whisker/commit/2d74f15)  fix: parMap and par2 .. par8 take only functions shown pure, and only where called (#176) (Issues: [`#176`](https://github.com/135yshr/whisker/issues/176) [`#104`](https://github.com/135yshr/whisker/issues/104) [`#177`](https://github.com/135yshr/whisker/issues/177))
+
 # [v0.108.1](https://github.com/135yshr/whisker/compare/v0.108.0...v0.108.1) (2026-12-19)
 
 ## 🔒 Security Issues
