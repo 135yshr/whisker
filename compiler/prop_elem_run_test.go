@@ -3,6 +3,8 @@ package compiler_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // A List[String] parameter is given lists of strings, and a failing input
@@ -22,6 +24,7 @@ func TestPropListOfStringIsRunOnStrings(t *testing.T) {
 }
 
 func TestPropListOfOtherElementTypes(t *testing.T) {
+	short.Skip(t)
 	cases := map[string]struct{ src, want string }{
 		"uint":  {"fn propA(xs List[UInt]) {\n  print(xs)\n  assert(true)\n}\n", "18446744073709551615"},
 		"float": {"fn propA(xs List[Float]) {\n  print(xs)\n  assert(true)\n}\n", "."},

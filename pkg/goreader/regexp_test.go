@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/goreader"
 )
 
@@ -58,6 +59,7 @@ func regexpStd(t *testing.T, f *goreader.Func) *goreader.Std {
 // that the issue names: compiled where it is used, a local variable set once,
 // a package variable nothing assigns, and the functions of the package.
 func TestARegexpOfAConstantPatternIsRead(t *testing.T) {
+	short.Skip(t)
 	for _, c := range []struct{ name, src, pattern, std string }{
 		{"compiled where it is used", "func F(s string) bool { return regexp.MustCompile(`^a+$`).MatchString(s) }", "^a+$", "MatchString"},
 		{"a local variable", "func F(s string) bool {\n\tre := regexp.MustCompile(`b`)\n\treturn re.MatchString(s)\n}", "b", "MatchString"},
@@ -94,6 +96,7 @@ func TestMustCompileOfAPatternThatDoesNotCompileIsAPanic(t *testing.T) {
 
 // What is not matching with a constant pattern is refused, and says why.
 func TestWhatRegexpDoesBesidesMatchingIsRefused(t *testing.T) {
+	short.Skip(t)
 	for _, c := range []struct{ name, src, reason string }{
 		{"a pattern made at run time", "func F(p, s string) bool { return regexp.MustCompile(p).MatchString(s) }", "the pattern given to regexp.MustCompile is read only as a constant"},
 		{"a pattern made at run time, given to MatchString", "func F(p, s string) bool {\n\tok, _ := regexp.MatchString(p, s)\n\treturn ok\n}", "the pattern given to regexp.MatchString is read only as a constant"},

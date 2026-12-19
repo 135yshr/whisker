@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/gopkg"
 	"github.com/135yshr/whisker/pkg/types"
@@ -370,6 +371,7 @@ const goProgFuzz = "import go \"time\"\nfn fuzzA(x Int) {\n  assertEq(x, x)\n}\n
 // Every way of compiling a program with `import go` gives the checker the Go
 // packages, read through the build directory where there is one.
 func TestEveryEntryPointGivesTheCheckerGoPackages(t *testing.T) {
+	short.Skip(t)
 	t.Run("CompileToGo", func(t *testing.T) {
 		c := whiskerCompiler()
 		got := seen(c)

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // A Go named number keeps its Go type through arithmetic (#324), also in a
@@ -12,6 +14,7 @@ import (
 // native Go numbers: the result has to be a Duration there too, and a number
 // where an int is wanted.
 func TestAGoNamedNumberKeepsItsTypeInATypedFunction(t *testing.T) {
+	short.Skip(t)
 	tests := []struct {
 		name string
 		src  string

@@ -3,6 +3,8 @@ package compiler_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // Text read as a number is a result: handled where it is used, kept as an
@@ -55,6 +57,7 @@ func TestBuiltinMisuseIsADefect(t *testing.T) {
 // failure, handled like any other. The playground cannot reach Go, so this is
 // the compiled program only.
 func TestAGoFunctionThatReturnsAnErrorGivesAResult(t *testing.T) {
+	short.Skip(t)
 	src := `import go "strconv"
 print(unwrapOr(strconv.atoi("x"), -1))
 print(unwrapOr(strconv.atoi("5"), -1))
@@ -138,6 +141,7 @@ func TestAWronglyMadeLibraryCallIsADefect(t *testing.T) {
 // A tuple reaches a Go function as the slice or array it asks for, and an
 // element that does not fit says so.
 func TestATupleReachesAGoSliceOrArray(t *testing.T) {
+	short.Skip(t)
 	got := runBinary(t, "import go \"encoding/json\"\nprint(unwrapOr(json.marshal((1, \"a\")), \"x\"))\n")
 	if got.status != 0 || got.stdout != "[1,\"a\"]\n" {
 		t.Errorf("json: status %d, stdout %q, stderr %q", got.status, got.stdout, got.stderr)

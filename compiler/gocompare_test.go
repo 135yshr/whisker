@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // A Go struct or handle is held whole, as a record or a handle of Go's, and
@@ -11,6 +13,7 @@ import (
 // a tuple of them is, rather than a defect when the program runs. A Go type
 // read as a number or text (time.Duration) is still compared.
 func TestComparingGoStructsOrHandlesIsACompileError(t *testing.T) {
+	short.Skip(t)
 	offlineGo(t)
 	for name, src := range map[string]string{
 		"a struct of the module":  "import go \"example.com/app/lib\"\n\nprint(lib.mk(1) == lib.mk(1))\n",

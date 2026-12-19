@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/135yshr/whisker/internal/gotable"
+	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/types"
 )
 
@@ -17,6 +18,7 @@ import (
 // loader the compiler's checker reads must agree for every member, or the
 // playground and a compiled program would read the same Go value differently.
 func TestPlaygroundRuneTableAgreesWithTheLoader(t *testing.T) {
+	short.Skip(t)
 	imp := importer.ForCompiler(token.NewFileSet(), "source", nil)
 	src := memSource{}
 	for path := range gotable.Packages {

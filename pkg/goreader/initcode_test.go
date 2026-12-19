@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/goreader"
 )
 
@@ -68,6 +69,7 @@ func TestRunEnvHandsOnNoSecret(t *testing.T) {
 // variables are only literals, constants and conversions is not. The
 // standard library is left to Go.
 func TestInitCodeOfTheModuleIsFound(t *testing.T) {
+	short.Skip(t)
 	const top = "package calc\n\nimport (\n\t\"strings\"\n\n\t\"" + module + "/calc/inner\"\n)\n\nfunc Max(a, b int) int { return inner.Pick(a, b) }\n\nvar _ = strings.ToUpper\n"
 	const plain = "package inner\n\nconst limit = 10\n\nvar (\n\tsmall      = int8(limit)\n\tnames      = []string{\"a\", \"b\"}\n\tby         = map[string]int{\"a\": 1 + limit}\n\tf          = func() int { return 1 }\n\tnothing    int\n)\n\nfunc Pick(a, b int) int {\n\tif a > b {\n\t\treturn a\n\t}\n\treturn b\n}\n"
 	for name, c := range map[string]struct {

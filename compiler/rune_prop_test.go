@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // A property may take a Rune: it is run on code points, edges first, never on a
@@ -41,6 +43,7 @@ func TestPropSeedRune(t *testing.T) {
 // A fuzz target may take a Rune, and a seed 'x' is a corpus entry reported by
 // its code point.
 func TestFuzzTakesRune(t *testing.T) {
+	short.Skip(t)
 	path := fuzzUIntFile(t, "fuzz_r.wsk", "fn fuzzRune(c Rune) {\n  seed('x')\n  assert(c != 'x')\n}\n")
 	var err error
 	out := captureStdio(t, func() { err = whiskerCompiler().RunFuzz(path, fuzzTime) })

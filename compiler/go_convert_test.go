@@ -5,11 +5,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // A Go type written as a call converts to it (#325): time.Duration(5) is a
 // Duration, and has the methods of one.
 func TestAGoTypeIsConvertedToWhenCalled(t *testing.T) {
+	short.Skip(t)
 	tests := []struct {
 		name string
 		src  string
@@ -48,6 +51,7 @@ func TestConvertingOutOfRangeIsADefect(t *testing.T) {
 
 // What is wrong with a conversion is said before the program is built.
 func TestAWrongGoTypeConversionIsRefusedBeforeTheBuild(t *testing.T) {
+	short.Skip(t)
 	tests := []struct{ name, src, want string }{
 		{"lowercase", "import go \"time\"\nprint(time.duration(5))\n", "time.duration is a Go type; write time.Duration(5)"},
 		{"a float", "import go \"time\"\nprint(time.Duration(1.5))\n", "Cannot convert Float to time.Duration"},

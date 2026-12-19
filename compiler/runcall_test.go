@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // RunCall runs one function of a program on the arguments it is given, built
@@ -15,6 +17,7 @@ import (
 // a broken contract or a division by zero is what the run says, and a run
 // that returns says nothing.
 func TestRunCallRunsOneFunction(t *testing.T) {
+	short.Skip(t)
 	src := "fn next(n Int) Int\n  ensures result > n + 1\n{\n  n + 1\n}\n\n" +
 		"fn ratio(a Int, b Int) Int {\n  a / b\n}\n\n" +
 		"fn total(xs List[UInt]) UInt {\n  fold(xs, 0u, fn(acc, x) { acc + x })\n}\n\n" +
