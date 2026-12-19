@@ -1,4 +1,4 @@
-.PHONY: all build test test-update lint vet generate clean install wasm test-wasm docs examples site cover help
+.PHONY: all build test test-update lint vet generate clean install wasm test-wasm docs examples site cover hooks help
 
 all: build
 
@@ -59,6 +59,10 @@ cover:
 ## clean: Remove build artifacts
 clean:
 	rm -f whisker coverage.out coverage.html
+
+## hooks: Run make test before every git push (needs z3 4.12 or later)
+hooks:
+	git config core.hooksPath .githooks
 
 ## help: Show this help
 help:

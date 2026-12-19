@@ -1,0 +1,31 @@
+#!/bin/sh
+# Runs make test before a push, and stops the push when it fails.
+#
+# CI runs only go test -short with no z3 (see .github/workflows/ci.yml), so the
+# proofs and the slow tests are run here. make hooks turns this hook on; a
+# Claude Code cloud session turns it on as it starts
+# (.claude/hooks/session-start.sh).
+
+set -e
+
+cd "$(git rev-parse --show-toplevel)"
+
+# Without z3 the proofs skip themselves, and make test would pass without
+# them: so the push stops instead. 4.12 is the first z3 that reads the
+# overflow checks verify writes (bvsaddo and the like).
+if ! command -v z3 >/dev/null 2>&1; then
+  echo "pre-push: z3 is not on your PATH, so make test would skip the proofs." >&2
+  echo "  Install z3 4.12 or later (brew install z3, or pip install z3-solver), then push again." >&2
+  exit 1
+fi
+version=$(z3 --version | awk '{print $3}')
+major=${version%%.*}
+rest=${version#*.}
+minor=${rest%%.*}
+if [ "$major" -lt 4 ] || { [ "$major" -eq 4 ] && [ "$minor" -lt 12 ]; }; then
+  echo "pre-push: z3 $version is too old for the proofs: install z3 4.12 or later, then push again." >&2
+  exit 1
+fi
+
+echo "pre-push: running make test before the push..." >&2
+make test
