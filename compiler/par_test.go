@@ -10,10 +10,10 @@ import (
 )
 
 // par3 runs its functions on several goroutines, but the defect it reports is
-// the leftmost function's, at the same position, on every run: the second
-// divides by zero, and the third breaks inv's contract.
-func TestParNReportsTheDefectOfTheLeftmostFunctionOnEveryRun(t *testing.T) {
-	const src = "fn inv(x Int) Int\n  requires x != 0\n{\n  10 / x\n}\nzero := len([])\nprint(par3(fn() { 1 }, fn() { 1 / zero }, fn() { inv(0) }))\n"
+// the leftmost one's, at its own position, on every run: the second function
+// divides by zero and the third breaks a contract; only the second may be named.
+func TestParReportsTheDefectOfTheLeftmostFunctionOnEveryRun(t *testing.T) {
+	const src = "fn inv(x Int) Int\n  requires x != 0\n{\n  10 / x\n}\nzero := 0\nprint(par3(fn() { 1 }, fn() { 1 / zero }, fn() { inv(0) }))\n"
 	dir := t.TempDir()
 	path := filepath.Join(dir, "prog.wsk")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {

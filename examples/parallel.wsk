@@ -12,6 +12,11 @@ counts := parMap(limits, primesBelow)
 print(counts) // [25, 46, 62, 78]
 print(counts == map(limits, primesBelow)) // true
 
+// par2 to par8 run a few different jobs at once and answer a tuple of their
+// results, in the order given, each with its own type.
+(small, name) := par2(fn() { primesBelow(100) }, fn() { upper("tama") })
+print(small, name) // 25 TAMA
+
 // The function must be pure: the elements run in no fixed order.
 // A function that prints is refused before the program runs:
 //
@@ -19,8 +24,3 @@ print(counts == map(limits, primesBelow)) // true
 //     n })
 //   parMap takes only a pure function, and this one can call print,
 //   which has side effects; use map for a function that has side effects
-
-// par2 .. par8 call functions of no arguments at once, and answer their
-// results as a tuple, each with its own type.
-(small, label) := par2(fn() { primesBelow(50) }, fn() { "primes below 50" })
-print(label, small) // primes below 50 15

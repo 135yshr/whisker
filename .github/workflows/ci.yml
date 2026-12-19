@@ -2,6 +2,10 @@ name: CI
 
 # Tests the Whisker compiler: the Go code under cmd, compiler, internal, pkg
 # and runtime. The site itself is checked by the Deploy workflow.
+#
+# CI runs the tests that say the language still works, in about three
+# minutes: go test -short, with no z3. The proofs that need z3, and the slow
+# tests that call short.Skip (internal/short), run with make test.
 
 on:
   push:
@@ -25,24 +29,22 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Install stringer
-        run: go install golang.org/x/tools/cmd/stringer@v0.53.0
-
-      - name: Generate
-        run: go generate ./...
-
-      - name: Build
-        run: go build ./...
-
-      # `whisker verify` hands its proofs to z3, and its tests skip without it.
-      # They run here, so that a script z3 cannot read is caught.
-      - name: Install z3
-        run: sudo apt-get update && sudo apt-get install -y z3
-
-      # verify's and the CLI's packages prove and run many programs: on a
-      # loaded runner each takes close to the default of ten minutes.
+      # The generated files are committed, so the tests need no go generate:
+      # lint runs it.
       - name: Test
-        run: go test -timeout 30m ./...
+        run: go test -short ./...
+
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
 
       - name: Test the playground as WASM
         run: make test-wasm
@@ -75,8 +77,9 @@ jobs:
       - name: Run golangci-lint
         run: golangci-lint run ./...
 
+  # It runs beside test and lint rather than after them, so that it adds no
+  # time to the run.
   e2e:
-    needs: [test, lint]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

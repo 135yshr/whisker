@@ -3,8 +3,7 @@
 // failure, not a quiet error for whoever first names that builtin.
 //
 // assert, assertEq and assertNot are left out. They need the testing package,
-// which is only imported under `whisker test` (#151). parMap and par2 .. par8
-// are left out too: they can only be called, and par.wsk and parmap.wsk call each of them.
+// which is only imported under `whisker test` (#151).
 print(print)
 print(exit)
 print(seed)
@@ -14,6 +13,7 @@ print(tail)
 print(append)
 print(partition)
 print(map)
+print(parMap)
 print(filter)
 print(fold)
 print(toFloat)
@@ -59,3 +59,10 @@ print(decodeMap5)
 print(decodeMap6)
 print(decodeMap7)
 print(decodeMap8)
+print(par2)
+print(par3)
+print(par4)
+print(par5)
+print(par6)
+print(par7)
+print(par8)

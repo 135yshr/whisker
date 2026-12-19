@@ -28,8 +28,5 @@ func TestParMapTakesOnlyPureFunctions(t *testing.T) {
 		{name: "a function of unknown type",
 			wsk:  "g := fn(f) { parMap([1], f) }\nprint(g(fn(x Int) { x }))\n",
 			want: "parMap takes only a pure function, and the type of f is not known, so it cannot be shown to have no side effects"},
-		{name: "a lambda that calls a function of unknown type",
-			wsk:  "g := fn(f) { parMap([1], fn(x) { f(x) }) }\nprint(g(fn(x Int) { x }))\n",
-			want: "parMap takes only a pure function, and this one calls f, whose type is not known, so it cannot be shown to have no side effects"},
 	})
 }

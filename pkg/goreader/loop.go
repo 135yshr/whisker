@@ -83,14 +83,14 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 	}
 	if _, ok := xt.Underlying().(*types.Array); ok {
 		if elemHoldsString(xt) {
-			t.reject(s.Pos(), stringsInLoop)
+			t.stringsRead = true
 		}
 		// Go ranges over a copy of the array, as over the value read here.
 		return t.rangeSlice(s, t.expr(s.X))
 	}
 	if _, ok := xt.Underlying().(*types.Slice); ok {
 		if elemHoldsString(xt) {
-			t.reject(s.Pos(), stringsInLoop)
+			t.stringsRead = true
 		}
 		return t.rangeSlice(s, t.expr(s.X))
 	}
@@ -186,7 +186,9 @@ func (t *fn) loopBody(pos token.Pos, name string, vt Type, from, to Expr, body *
 	accs, vars := t.accs, t.accVars
 	t.loop, t.accs, t.accVars = nil, nil, nil
 	t.f.Loops = true
-	return &For{Var: name, VarType: vt, From: from, To: to, Body: stmts, Accs: accs, At: t.pos(pos)}, vars
+	strs := t.stringsRead
+	t.stringsRead = false
+	return &For{Var: name, VarType: vt, From: from, To: to, Body: stmts, Accs: accs, Strings: strs, At: t.pos(pos)}, vars
 }
 
 // isVar reports whether e is the variable v.

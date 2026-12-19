@@ -1,0 +1,54 @@
+#!/bin/sh
+# Runs make test before a push, and stops the push when it fails.
+#
+# CI runs only go test -short with no z3 (see .github/workflows/ci.yml), so the
+# proofs and the slow tests are run here. make hooks turns this hook on; a
+# Claude Code cloud session turns it on as it starts
+# (.claude/hooks/session-start.sh).
+
+set -e
+
+cd "$(git rev-parse --show-toplevel)"
+
+# Git hands a hook the repository's variables (GIT_DIR and the like). The
+# tests make Git repositories of their own, and with those variables set they
+# would commit into this one instead.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
+# make test tests the checkout, so the checkout has to be what is pushed:
+# every commit pushed is HEAD, and nothing is left uncommitted.
+head=$(git rev-parse HEAD)
+zero=0000000000000000000000000000000000000000
+while read -r localRef localSha remoteRef remoteSha; do
+  if [ "$localSha" != "$zero" ] && [ "$localSha" != "$head" ]; then
+    echo "pre-push: $localRef is not what is checked out, so make test would not test it." >&2
+    echo "  Check it out, then push again." >&2
+    exit 1
+  fi
+done
+if [ -n "$(git status --porcelain)" ]; then
+  echo "pre-push: there are changes that are not committed, and make test would test them with the push." >&2
+  echo "  Commit or stash them, then push again." >&2
+  exit 1
+fi
+
+# Without z3 the proofs skip themselves, and make test would pass without
+# them: so the push stops instead. 4.12 is the first z3 that reads the
+# overflow checks verify writes (bvsaddo and the like).
+if ! command -v z3 >/dev/null 2>&1; then
+  echo "pre-push: z3 is not on your PATH, so make test would skip the proofs." >&2
+  echo "  Install z3 4.12 or later (brew install z3, or pip install z3-solver), then push again." >&2
+  exit 1
+fi
+version=$(z3 --version | awk '{print $3}')
+major=${version%%.*}
+rest=${version#*.}
+minor=${rest%%.*}
+if [ "$major" -lt 4 ] || { [ "$major" -eq 4 ] && [ "$minor" -lt 12 ]; }; then
+  echo "pre-push: z3 $version is too old for the proofs: install z3 4.12 or later, then push again." >&2
+  exit 1
+fi
+
+echo "pre-push: running make test before the push..." >&2
+make test

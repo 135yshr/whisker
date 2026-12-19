@@ -401,6 +401,12 @@ const (
 	instanceMark   = " ; instance"
 	definitionMark = " ; definition"
 	opaqueMark     = " ; opaque"
+	// loopMark ends an assumption that says what a search loop over a slice of
+	// strings is, with a quantifier over its index: the solver answers unknown
+	// on it when an element of the slice is in it, so the model of a function
+	// is evaluated without it, at every index the input has instead (see
+	// goModelOf.evalOne and goLoop.strs).
+	loopMark = " ; loop"
 )
 
 // stripMarked is script without the lines that end with one of the marks.

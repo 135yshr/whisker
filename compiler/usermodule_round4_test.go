@@ -3,6 +3,8 @@ package compiler_test
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // [R2] A module the user's go.mod requires at the path the build module would
@@ -27,6 +29,7 @@ func TestBuildModuleNameIsNotADependencyOfTheUsersModule(t *testing.T) {
 // [R3] A .wsk in a subdirectory may import the internal packages a Go file in
 // that directory may, and not only those at the module's root.
 func TestWskInASubdirectoryImportsTheInternalPackagesBesideIt(t *testing.T) {
+	short.Skip(t)
 	offlineGo(t)
 	app := myapp(t, "")
 	writeModTree(t, app, map[string]string{
@@ -65,6 +68,7 @@ func TestWskInASubdirectoryImportsTheInternalPackagesBesideIt(t *testing.T) {
 // through that replace, whether its directory is inside the module or beside
 // it: it is not refused as a package the module lacks.
 func TestNestedModuleTheUsersGoModProvides(t *testing.T) {
+	short.Skip(t)
 	offlineGo(t)
 	for name, files := range map[string]map[string]string{
 		"inside": {

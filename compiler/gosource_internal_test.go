@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/gopkg"
 )
 
@@ -88,6 +89,7 @@ func TestBuildTestReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
 }
 
 func TestRunFuzzReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
+	short.Skip(t)
 	c := whiskerCompiler()
 	stub := inject(c)
 	path := writeProgram(t, "p.wsk", "import go \"time\"\nfn fuzzA(x Int) {\n  assertEq(time.rfc3339, \"2006-01-02T15:04:05Z07:00\")\n}\n")
@@ -98,6 +100,7 @@ func TestRunFuzzReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
 }
 
 func TestRunMutationTestReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
+	short.Skip(t)
 	c := whiskerCompiler()
 	stub := inject(c)
 	src := writeProgram(t, "m.wsk", "import go \"time\"\nfn layout() String {\n  time.rfc3339\n}\nfn twice(x Int) Int {\n  x * 2\n}\n")

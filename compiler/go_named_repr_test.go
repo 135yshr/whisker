@@ -2,12 +2,15 @@ package compiler_test
 
 import (
 	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // A Go named type the checker reads as a number (time.Duration as an int,
 // reflect.Kind as a uint) is that number where a typed function returns it:
 // the generated Go must unbox the value the bridge gave, not return it boxed.
 func TestAGoNamedNumberIsReturnedFromATypedFunction(t *testing.T) {
+	short.Skip(t)
 	tests := []struct {
 		name string
 		src  string

@@ -181,9 +181,6 @@ type Checker struct {
 	// or checking a call's arguments has to know about it: `xs |=| map(f)`
 	// reaches map with two, and `"x" |=| f(2)` hands f "x" before 2.
 	pipedInto map[*ast.CallExpr]ast.Expr
-	// called holds the names that stand where a function is called: the
-	// function of a call, or a bare name a pipe hands its value to.
-	called map[*ast.Ident]bool
 	// goPackages answers for the Go packages the program imports with `import go`;
 	// nil when the checker was given none, in which case whatever comes from Go
 	// is dynamic.
@@ -302,7 +299,6 @@ func newChecker() *Checker {
 		info:          NewTypeInfo(),
 		topLevelNames: make(map[string]bool),
 		pipedInto:     make(map[*ast.CallExpr]ast.Expr),
-		called:        make(map[*ast.Ident]bool),
 		lambdaEffects: make(map[*ast.LambdaExpr]string),
 		exprTypes:     make(map[ast.Expr]types.Type),
 		wrapped:       make(map[ast.Node]bool),
@@ -1486,7 +1482,6 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		if c.reachesBuiltin(e.Name) {
 			c.info.BuiltinRefs[e] = true
 			c.checkTestBuiltinRef(e)
-			c.checkParallelRef(e)
 			if read, ok := decoderConstants[e.Name]; ok {
 				return types.DecoderType{Elem: read}
 			}
@@ -1549,7 +1544,6 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 		case *ast.Ident:
 			// A bare name piped into is called, so it resolves the way a call
 			// does — the binding wins if it has taken the name.
-			c.called[right] = true
 			c.noteCallResolution(right)
 			c.checkBuiltinArity(right, 1)
 		}
@@ -1951,9 +1945,6 @@ func (c *Checker) takesOutParam(e *ast.CallExpr) bool {
 }
 
 func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
-	if id, ok := e.Fn.(*ast.Ident); ok {
-		c.called[id] = true
-	}
 	builtin := c.builtinCallee(e)
 	gc := c.beginGenericCall(e)
 	// The receiver of a member call is inferred once, here: the out-parameter
@@ -2370,7 +2361,6 @@ func (c *Checker) inferLambda(e *ast.LambdaExpr) types.Type {
 		ft.Effect = true
 		c.lambdaEffects[e] = lam.effectReason
 	}
-	ft.Unshown = lam.unshown
 	return ft
 }
 
@@ -2556,10 +2546,6 @@ type fnContext struct {
 	effect bool
 	// effectReason is the first such thing, for messages.
 	effectReason string
-	// unshown is, for a lambda, the first call in its body of something not
-	// shown to have no side effects (a value whose type is not known, a
-	// method of a Go value), noted whether or not effects are strict.
-	unshown string
 }
 
 // enterFunc starts checking a function body, returning a function that

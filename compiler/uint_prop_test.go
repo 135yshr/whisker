@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/internal/short"
 )
 
 // runPropsWith is runProps for a compiler of any dialect; file is the test
@@ -87,6 +88,7 @@ func fuzzUIntFile(t *testing.T, name, src string) string {
 
 // A fuzz target may take a UInt, and a seed 5u is a corpus entry.
 func TestFuzzTakesUInt(t *testing.T) {
+	short.Skip(t)
 	cases := []struct {
 		name, file string
 		c          *compiler.Compiler

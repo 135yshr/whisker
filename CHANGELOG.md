@@ -1,3 +1,23 @@
+# [v0.108.0](https://github.com/135yshr/whisker/compare/v0.107.0...v0.108.0) (2026-12-19)
+
+## ✨ New Features
+- [`287c88b`](https://github.com/135yshr/whisker/commit/287c88b)  feat: verify reads loops over slices of strings (#178) (Issues: [`#178`](https://github.com/135yshr/whisker/issues/178) [`#159`](https://github.com/135yshr/whisker/issues/159))
+
+# [v0.107.0](https://github.com/135yshr/whisker/compare/v0.106.1...v0.107.0) (2026-12-18)
+
+## ✨ New Features
+- [`5d6b29b`](https://github.com/135yshr/whisker/commit/5d6b29b)  feat: add par2 to par8, which run functions at once and answer a tuple (#177) (Issues: [`#177`](https://github.com/135yshr/whisker/issues/177) [`#104`](https://github.com/135yshr/whisker/issues/104))
+
+# [v0.106.1](https://github.com/135yshr/whisker/compare/v0.106.0...v0.106.1) (2026-12-18)
+
+## 🐛 Bug Fixes
+- [`54ef449`](https://github.com/135yshr/whisker/commit/54ef449)  fix: verify evaluates Go&#x27;s calls before the other operands, as gc does (#175) (Issues: [`#175`](https://github.com/135yshr/whisker/issues/175) [`#164`](https://github.com/135yshr/whisker/issues/164))
+
+# [v0.106.0](https://github.com/135yshr/whisker/compare/v0.105.0...v0.106.0) (2026-12-18)
+
+## ✨ New Features
+- [`8b309d7`](https://github.com/135yshr/whisker/commit/8b309d7)  feat: verify reads parMap as it reads map (#172) (Issues: [`#172`](https://github.com/135yshr/whisker/issues/172) [`#103`](https://github.com/135yshr/whisker/issues/103))
+
 # [v0.105.0](https://github.com/135yshr/whisker/compare/v0.104.0...v0.105.0) (2026-12-18)
 
 ## ✨ New Features

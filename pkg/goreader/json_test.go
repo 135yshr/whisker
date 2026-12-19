@@ -4,12 +4,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/goreader"
 )
 
 // What encoding/json does beyond Marshal, MarshalIndent, Unmarshal and Valid
 // of the types the model reads is refused, with its reason (#121).
 func TestWhatJSONDoesBeyondItsModelIsRefused(t *testing.T) {
+	short.Skip(t)
 	for _, c := range []struct{ name, src, reason string }{
 		{"an interface", "func F(v any) bool {\n\t_, err := json.Marshal(v)\n\treturn err == nil\n}", "not read"},
 		{"a Decoder", "func F(s string) bool {\n\t_ = json.NewDecoder(nil)\n\treturn true\n}", "a call of json.NewDecoder is not read: a Decoder is not modeled"},
@@ -62,6 +64,7 @@ func TestUnmarshalJSONCalledByTheModuleIsReadAsAnyMethod(t *testing.T) {
 
 // An error is compared with a sentinel switched on, as with one in a case.
 func TestAnErrorIsComparedWithASentinelSwitchedOn(t *testing.T) {
+	short.Skip(t)
 	r := lib(t, "import (\n\t\"encoding/json\"\n\t\"errors\"\n)\n\nvar ErrX = errors.New(\"x\")\n\nfunc F(s string) bool {\n\tvar x int\n\te := json.Unmarshal([]byte(s), &x)\n\tswitch ErrX {\n\tcase e:\n\t\treturn true\n\t}\n\treturn false\n}\n")
 	if _, rej := r.Read(libPath, "F"); rej != nil {
 		t.Error(rej)
@@ -103,6 +106,7 @@ func TestJSONIsReadOfAFreshStructAndOfTypesByTheirPackage(t *testing.T) {
 // Go 1.27.1: it is read only when the Go that builds the module is a Go 1.27
 // of a known patch.
 func TestTheTagOptionStringOnAStringNeedsTheGoVersion(t *testing.T) {
+	short.Skip(t)
 	src := "package lib\n\nimport \"encoding/json\"\n\ntype Q struct {\n\tS string `json:\"s,string\"`\n}\n\nfunc F(s string) (Q, error) {\n\tvar q Q\n\terr := json.Unmarshal([]byte(s), &q)\n\treturn q, err\n}\n"
 	for _, v := range []string{"go1.27.0", "go1.27.4"} {
 		if _, rej := newReaderAt(t, map[string]string{"lib/lib.go": src}, "amd64", v).Read(libPath, "F"); rej != nil {
@@ -121,6 +125,7 @@ func TestTheTagOptionStringOnAStringNeedsTheGoVersion(t *testing.T) {
 // which is not modeled: no call of it is read. Turned back on, or with other
 // experiments, it is.
 func TestEncodingJSONIsNotReadWithoutJSONv2(t *testing.T) {
+	short.Skip(t)
 	src := "package lib\n\nimport \"encoding/json\"\n\ntype Q struct {\n\tS string\n}\n\nfunc F(s string) (Q, error) {\n\tvar q Q\n\terr := json.Unmarshal([]byte(s), &q)\n\treturn q, err\n}\n\nfunc G(q Q) (string, error) {\n\tb, err := json.Marshal(q)\n\treturn string(b), err\n}\n"
 	for _, x := range []string{"", "jsonv2", "nojsonv2,jsonv2", "none,jsonv2", "greenteagc"} {
 		for _, name := range []string{"F", "G"} {

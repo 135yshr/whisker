@@ -313,6 +313,7 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 	}
 	at := t.pos(e.Pos())
 	fields := make([]Expr, len(ty.Fields))
+	var order []int
 	for i, el := range e.Elts {
 		idx := i
 		val := el
@@ -330,13 +331,15 @@ func (t *fn) composite(e *ast.CompositeLit, ty Type) Expr {
 			t.reject(el.Pos(), "this field is not read")
 		}
 		fields[idx] = t.valueFor(val, ty.Fields[idx].Type)
+		order = append(order, idx)
 	}
 	for i, f := range ty.Fields {
 		if fields[i] == nil {
 			fields[i] = zeroOf(f.Type, at)
+			order = append(order, i)
 		}
 	}
-	return &Composite{Fields: fields, T: ty, At: at}
+	return &Composite{Fields: fields, Order: order, T: ty, At: at}
 }
 
 // sliceLit reads a slice written out, []T{a, b, c}, or an array, [n]T{a, b}:
@@ -432,7 +435,7 @@ func (t *fn) index(e *ast.IndexExpr) Expr {
 		t.reject(e.Pos(), "indexing anything but a string, a slice, an array or a map is not read")
 	}
 	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
-		t.reject(e.Pos(), stringsInLoop)
+		t.stringsRead = true
 	}
 	x := t.expr(e.X)
 	i := t.expr(e.Index)
@@ -455,7 +458,7 @@ func (t *fn) slice(e *ast.SliceExpr) Expr {
 		t.reject(e.Pos(), "a slice with a capacity is not read")
 	}
 	if t.loop != nil && elemHoldsString(t.p.info.TypeOf(e.X)) {
-		t.reject(e.Pos(), stringsInLoop)
+		t.stringsRead = true
 	}
 	x := t.expr(e.X)
 	out := &Slice{X: x, T: t.typeOf(e), At: t.pos(e.Lbrack)}

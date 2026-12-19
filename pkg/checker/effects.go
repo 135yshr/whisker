@@ -208,18 +208,9 @@ func (c *Checker) noteCallEffects(e *ast.CallExpr, ft types.FuncType, calleeName
 	c.noteEffect(e.Token.Pos, fmt.Sprintf("call %s, which has side effects", calleeName))
 }
 
-// noteUnshown notes, in a lambda, a call of something not shown to have no
-// side effects, whatever the mode: parMap and par2 .. par8 refuse the lambda.
-func (c *Checker) noteUnshown(what string) {
-	if f := c.fn; f != nil && f.lambda && f.unshown == "" {
-		f.unshown = what
-	}
-}
-
 // noteUnknownCall notes, in strict mode, the call of name, a value whose type
 // is not known: nothing says it has no side effects.
 func (c *Checker) noteUnknownCall(pos token.Position, name string) {
-	c.noteUnshown(fmt.Sprintf("calls %s, whose type is not known", name))
 	if !c.strict {
 		return
 	}
@@ -229,7 +220,6 @@ func (c *Checker) noteUnknownCall(pos token.Position, name string) {
 // noteGoMethodCall notes, in strict mode, the call of a method of a Go value:
 // the checker cannot see what Go code does.
 func (c *Checker) noteGoMethodCall(pos token.Position, name, why string) {
-	c.noteUnshown(fmt.Sprintf("calls %s, a method of a Go value", name))
 	if !c.strict {
 		return
 	}
@@ -433,70 +423,52 @@ func (c *Checker) noteCallbackEffects(e *ast.CallExpr, name string) {
 	}
 }
 
+// parWords are the builtins that run functions on several goroutines: parMap,
+// whose function is the last argument, and par2 to par8, whose arguments are
+// all functions.
+var parWords = map[string]bool{
+	"parMap": true, "par2": true, "par3": true, "par4": true,
+	"par5": true, "par6": true, "par7": true, "par8": true,
+}
+
 // checkParMapArg refuses a function given to parMap, or to par2 .. par8, that
 // is not shown to be pure. They run it on several goroutines, where an effect
 // would happen in no fixed order, so the refusal is an error wherever the call
 // is, and a function of unknown type is refused always, not only under strict.
+// parMap's function is its last argument; every argument of par2 .. par8 is
+// one, and each is checked.
 func (c *Checker) checkParMapArg(e *ast.CallExpr, name string) {
+	if !parWords[name] {
+		return
+	}
 	args := c.callArgs(e)
 	if len(args) == 0 {
 		return
 	}
-	var fns []ast.Expr
-	instead := "use map for a function that has side effects"
-	switch {
-	case name == "parMap":
-		fns = args[len(args)-1:]
-	case isParN(name):
-		fns = args
-		instead = "call functions that have side effects one after another"
-	default:
-		return
+	if name == "parMap" {
+		args = args[len(args)-1:]
 	}
-	for _, fn := range fns {
-		// parMap has one function, and the call is where it is reported;
-		// a parN's message points at the argument it is about.
-		pos := e.Token.Pos
-		if name != "parMap" {
-			pos = fn.Pos()
-		}
+	for _, fn := range args {
 		if reason, ok := c.isEffectValue(fn); ok {
 			what := c.argText(fn) + " has side effects"
 			if _, isLambda := fn.(*ast.LambdaExpr); isLambda {
 				what = "this one " + strings.TrimPrefix(reason, "it ")
 			}
-			c.addError(pos, "%s takes only a pure function, and %s; %s", name, what, instead)
-			continue
-		}
-		if ft, isFunc := types.Unwrap(c.typeOf(fn)).(types.FuncType); isFunc && ft.Unshown != "" {
-			// A lambda, given here or bound to a name first.
-			who := c.argText(fn)
-			if _, isLambda := fn.(*ast.LambdaExpr); isLambda {
-				who = "this one"
-			}
-			c.addError(pos, "%s takes only a pure function, and %s %s, so it cannot be shown to have no side effects", name, who, ft.Unshown)
+			c.addError(e.Token.Pos, "%s takes only a pure function, and %s; %s", name, what, parAlternative(name))
 			continue
 		}
 		if c.isUnknownValue(fn) {
-			c.addError(pos, "%s takes only a pure function, and the type of %s is not known, so it cannot be shown to have no side effects; give it a function type", name, c.argText(fn))
+			c.addError(e.Token.Pos, "%s takes only a pure function, and the type of %s is not known, so it cannot be shown to have no side effects; give it a function type", name, c.argText(fn))
 		}
 	}
 }
 
-// checkParallelRef refuses parMap and par2 .. par8 named other than where they
-// are called. Each takes only pure functions, and that is checked at the call
-// that hands them over; held as a value and called through a binding or a
-// parameter, the function would reach it unchecked.
-func (c *Checker) checkParallelRef(e *ast.Ident) {
-	if c.called[e] || (e.Name != "parMap" && !isParN(e.Name)) {
-		return
+// parAlternative is what a par message points to instead.
+func parAlternative(name string) string {
+	if name == "parMap" {
+		return "use map for a function that has side effects"
 	}
-	c.addError(e.Token.Pos, "%s can only be called, not used as a value: it takes only pure functions, and that is checked where it is called", e.Name)
-}
-
-// isParN reports whether name is par2 .. par8.
-func isParN(name string) bool {
-	return len(name) == 4 && strings.HasPrefix(name, "par") && name[3] >= '2' && name[3] <= '8'
+	return "call the functions one after another for ones that have side effects"
 }
 
 // effectNote explains, for a message, why a function type does not fit another

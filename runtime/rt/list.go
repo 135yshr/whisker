@@ -89,16 +89,24 @@ func mapAs(word string, lst, fn Value) Value {
 const parMapWord = "parMap"
 
 // ParMap maps a function over a list as MapList does, with the elements shared
-// among up to GOMAXPROCS goroutines (see parallel). It answers exactly what
-// MapList answers, element by element, in order, and raises the defect MapList
-// would have raised first.
+// among up to GOMAXPROCS goroutines. It answers exactly what MapList answers,
+// element by element, in order: each result is written to its own index, and a
+// failure the function answers with is an element like any other.
+//
+// A defect in a worker does not end the program from that goroutine. The
+// worker recovers it and records the index, and when every worker is done the
+// function is called again here, on the calling goroutine, for the lowest index
+// that failed. The function is pure, so that call raises the same defect — the
+// one MapList would have raised first — with its position and the usual exit.
 func ParMap(lst, fn Value) Value {
 	l := requireList(parMapWord, lst)
 	f := requireFunc(parMapWord, fn)
+	n := l.Len()
+	if n == 0 {
+		return NewList()
+	}
 	items := l.Items
-	return NewList(parallel(len(items), func(i int) Value {
-		return callWithArity(parMapWord, f, items[i])
-	})...)
+	return NewList(parRun(n, func(i int) Value { return callWithArity(parMapWord, f, items[i]) })...)
 }
 
 // Filter filters a list (like filter).

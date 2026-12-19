@@ -1,29 +1,41 @@
 package rt
 
 import (
-	"fmt"
 	"runtime"
 	"sync"
 	"sync/atomic"
 )
 
-// parallel answers call(0) .. call(n-1), worked out on up to GOMAXPROCS
-// goroutines, each written to its own index: what calling them one after
-// another, in order, answers. call must be pure.
+// replaying counts the replays in progress (see parRun). While one is, a
+// parallel call anywhere runs its functions in order on its own goroutine: the
+// same answer and the same defect, only not at the same time. Without it, a
+// pure function that calls par at every level of a recursion would run the
+// failing path twice at each level, once in a worker and once in the replay,
+// and so 2^depth times in all.
+var replaying atomic.Int32
+
+// parRun is what parMap and par2 to par8 share: it answers call(0) to
+// call(n-1), in that order, worked out by up to GOMAXPROCS goroutines, each
+// result written to its own index. The calls are pure.
 //
 // A defect in a worker does not end the program from that goroutine. The
-// worker recovers it and records the index, and when every worker is done
-// call is made again here, on the calling goroutine, for the lowest index
-// that failed. call is pure, so that raises the same defect — the one calling
-// them in order would have raised first — with its position and the usual
-// exit. An index after one that has failed is not started: its answer would
-// never be seen.
-func parallel(n int, call func(i int) Value) []Value {
+// worker recovers it and records the index, and when every worker is done the
+// call is made again here, on the calling goroutine, for the lowest index that
+// failed: the one a run in order would have raised first, with its position
+// and the usual exit.
+func parRun(n int, call func(i int) Value) []Value {
+	from := Where()
 	result := make([]Value, n)
-	if n == 0 {
+	if replaying.Load() > 0 {
+		// A defect is being replayed (below), and a replay runs in order: the
+		// first call that fails is the leftmost, so nothing needs sorting out
+		// afterwards, and a nested par does not replay itself again.
+		for i := range result {
+			result[i] = call(i)
+		}
+		Here(from)
 		return result
 	}
-	from := Where()
 
 	var (
 		next    atomic.Int64 // the next index to hand out
@@ -67,60 +79,61 @@ func parallel(n int, call func(i int) Value) []Value {
 
 	Here(from)
 	if failed < n {
+		replaying.Add(1)
+		defer replaying.Add(-1)
 		call(failed)
-		// call is pure, so the call above panics as the worker's did.
+		// The function is pure, so the call above panics as the worker's did.
 		// Should it not, the worker's own panic is still the answer.
 		panic(problem)
 	}
 	return result
 }
 
-// parWord is the name a parN's messages give: par2 .. par8.
-func parWord(n int) string { return fmt.Sprintf("par%d", n) }
+// Par2 to Par8 (par2 .. par8) run up to eight functions of no arguments at
+// once, each on a goroutine of its own, at most GOMAXPROCS at a time, and
+// answer their results as a tuple, in the order the functions are given. Each
+// result keeps its own type; a Result a function answers is an element of the
+// tuple like any other. A defect in one is the leftmost one's, at its own
+// position, on every run (see parRun). The functions are pure: the checker
+// accepts nothing else.
+func Par2(a, b Value) Value { return par("par2", a, b) }
 
-// parFuncs checks that each of fs is a function, left to right.
-func parFuncs(word string, fs []Value) []*Func {
-	out := make([]*Func, len(fs))
+func Par3(a, b, c Value) Value { return par("par3", a, b, c) }
+
+func Par4(a, b, c, d Value) Value { return par("par4", a, b, c, d) }
+
+func Par5(a, b, c, d, e Value) Value { return par("par5", a, b, c, d, e) }
+
+func Par6(a, b, c, d, e, f Value) Value { return par("par6", a, b, c, d, e, f) }
+
+func Par7(a, b, c, d, e, f, g Value) Value { return par("par7", a, b, c, d, e, f, g) }
+
+func Par8(a, b, c, d, e, f, g, h Value) Value { return par("par8", a, b, c, d, e, f, g, h) }
+
+func par(word string, fs ...Value) Value {
+	fns := requireFuncs(word, fs)
+	return NewTuple(parRun(len(fns), func(i int) Value { return callWithArity(word, fns[i]) })...)
+}
+
+// ParInOrder is par2 to par8 one function after another, on the calling
+// goroutine, left to right: the same answer, and the same defect at the same
+// position. The interpreter runs the par builtins with it; word names the
+// builtin in a message.
+func ParInOrder(word string, fs ...Value) Value {
+	fns := requireFuncs(word, fs)
+	result := make([]Value, len(fns))
+	for i, f := range fns {
+		result[i] = callWithArity(word, f)
+	}
+	return NewTuple(result...)
+}
+
+// requireFuncs checks every argument before any function runs, so that a call
+// that is wrong at its last argument does not run the first.
+func requireFuncs(word string, fs []Value) []*Func {
+	fns := make([]*Func, len(fs))
 	for i, v := range fs {
-		out[i] = requireFunc(word, v)
+		fns[i] = requireFunc(word, v)
 	}
-	return out
-}
-
-// ParN calls each of fs, functions of no arguments, on up to GOMAXPROCS
-// goroutines (see parallel), and answers their results as a tuple, in the
-// order of fs. A failure a function answers with is an element like any
-// other; a defect is the one of the leftmost function that raises one.
-func ParN(fs ...Value) Value {
-	word := parWord(len(fs))
-	f := parFuncs(word, fs)
-	return NewTuple(parallel(len(f), func(i int) Value {
-		return callWithArity(word, f[i])
-	})...)
-}
-
-// ParNInOrder is ParN one function after another, on the calling goroutine:
-// the same answer, the same defect at the same position. The interpreter
-// runs par2 .. par8 with it, since what it walks is not shared between
-// goroutines.
-func ParNInOrder(fs ...Value) Value {
-	word := parWord(len(fs))
-	f := parFuncs(word, fs)
-	out := make([]Value, len(f))
-	for i := range f {
-		out[i] = callWithArity(word, f[i])
-	}
-	return NewTuple(out...)
-}
-
-// Par2 .. Par8 are ParN of two to eight functions, as compiled code calls
-// them.
-func Par2(a, b Value) Value                { return ParN(a, b) }
-func Par3(a, b, c Value) Value             { return ParN(a, b, c) }
-func Par4(a, b, c, d Value) Value          { return ParN(a, b, c, d) }
-func Par5(a, b, c, d, e Value) Value       { return ParN(a, b, c, d, e) }
-func Par6(a, b, c, d, e, f Value) Value    { return ParN(a, b, c, d, e, f) }
-func Par7(a, b, c, d, e, f, g Value) Value { return ParN(a, b, c, d, e, f, g) }
-func Par8(a, b, c, d, e, f, g, h Value) Value {
-	return ParN(a, b, c, d, e, f, g, h)
+	return fns
 }

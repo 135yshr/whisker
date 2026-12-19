@@ -417,6 +417,20 @@ func smallInt(v rt.Value) int {
 // maxSmallInt is the largest integer smallInt takes.
 const maxSmallInt = 1024
 
+// longestList is the length of the longest list v is, or holds: the number of
+// iterations of a loop over a slice of it.
+func longestList(v rt.Value) int {
+	l, ok := v.(*rt.List)
+	if !ok {
+		return 0
+	}
+	n := len(l.Items)
+	for _, it := range l.Items {
+		n = max(n, longestList(it))
+	}
+	return n
+}
+
 func longestString(v rt.Value) int {
 	switch v := v.(type) {
 	case *rt.String:
