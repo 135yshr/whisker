@@ -70,6 +70,15 @@ func nary(name, goName string, arity int, run func(a []rt.Value) rt.Value, p Pur
 		Run: func(a ...rt.Value) rt.Value { return run(a) }}
 }
 
+// parN is par2 to par8: n functions of no arguments, answered as a tuple. The
+// interpreter runs them in order; the count is checked against the real Go
+// signature of rt.ParN by testdata/builtin_value_arity, like every other.
+func parN(n int) Builtin {
+	name := "par" + string(rune('0'+n))
+	return Builtin{Name: name, Arity: n, Go: "rt.Par" + string(rune('0'+n)), Purity: Pure,
+		Run: func(a ...rt.Value) rt.Value { return rt.ParInOrder(name, a...) }}
+}
+
 func variadic(name, goName string, fn func(...rt.Value) rt.Value, p Purity) Builtin {
 	return Builtin{Name: name, Arity: Variadic, Go: goName, Run: fn, Purity: p}
 }
@@ -168,6 +177,10 @@ var table = index(
 	// parMap is map on several goroutines. Compiled code calls ParMap; the
 	// interpreter runs it in order, for the same answer and the same defect.
 	binary("parMap", "rt.ParMap", rt.ParMapInOrder, Pure),
+	// par2 to par8 run that many functions of no arguments at once and answer
+	// their results as a tuple. Compiled code calls Par2 to Par8; the
+	// interpreter runs them left to right (ParInOrder).
+	parN(2), parN(3), parN(4), parN(5), parN(6), parN(7), parN(8),
 	binary("filter", "rt.Filter", rt.Filter, Pure),
 	binary("contains", "rt.Contains", rt.Contains, Pure),
 	binary("indexOf", "rt.IndexOf", rt.IndexOf, Pure),

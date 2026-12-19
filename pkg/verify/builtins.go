@@ -37,7 +37,7 @@ type defRec struct{ name, sort, term string }
 // isListBuiltin reports whether name is a builtin translated here.
 func isListBuiltin(name string) bool {
 	switch name {
-	case "map", "filter", "fold":
+	case "map", "parMap", "filter", "fold":
 		return true
 	}
 	return false
@@ -54,7 +54,13 @@ func (t *translator) letIn(mark int, term string) string {
 }
 
 func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, error) {
-	fold := name == "fold"
+	// parMap answers exactly what map answers, on several goroutines, so it
+	// is translated as map; a reason names it as the program wrote it.
+	kind := name
+	if name == "parMap" {
+		kind = "map"
+	}
+	fold := kind == "fold"
 	want := 2
 	if fold {
 		want = 3
@@ -123,12 +129,12 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 		return val{}, unsup("the function given to %s returns a function or a tuple, which is not supported", name)
 	}
 	switch {
-	case name == "map" && (hasFloat(out.sort) || hasDict(out.sort)):
+	case kind == "map" && (hasFloat(out.sort) || hasDict(out.sort)):
 		// A list of these is refused as a type (see sortPath): the solver's =
 		// on it would compare Floats as bit patterns, or dicts, which a
 		// program cannot.
 		return val{}, unsup("the function given to %s returns a Float or a dict, and a list of them is not supported", name)
-	case name == "filter" && !out.sort.isBool:
+	case kind == "filter" && !out.sort.isBool:
 		return val{}, unsup("the function given to %s does not return a bool", name)
 	case fold && !out.sort.equal(init.sort):
 		return val{}, unsup("the function given to %s returns something of another sort than what it starts from", name)
@@ -214,8 +220,8 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 	}
 	t.reached = t.reached[:reachedMark]
 
-	fun := t.fresh(name + "_of")
-	switch name {
+	fun := t.fresh(kind + "_of")
+	switch kind {
 	case "map":
 		rs := sort{elem: &out.sort}
 		t.need(rs)

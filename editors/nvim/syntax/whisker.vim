@@ -35,6 +35,7 @@ syn keyword whiskerBuiltin asInt asFloat asString asBool asList asDict field opt
 syn keyword whiskerBuiltin decode decodeMap decodeMap2 decodeMap3 decodeMap4 decodeMap5
 syn keyword whiskerBuiltin decodeMap6 decodeMap7 decodeMap8 decodeAndThen decodeSucceed
 syn keyword whiskerBuiltin decodeFail decodeOneOf
+syn keyword whiskerBuiltin parMap par2 par3 par4 par5 par6 par7 par8
 " Not in the lists above: `contains` is an argument of :syn keyword itself
 syn match whiskerBuiltin '\<contains\>'
 

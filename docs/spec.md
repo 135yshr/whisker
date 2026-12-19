@@ -1444,12 +1444,15 @@ print(map(names, fn(n) { print(n)
   n }))                                          // allowed at the top level
 ```
 
-`parMap` is the exception: it runs the function it is given on several
-goroutines, where effects would happen in no fixed order, so it takes only a
-function shown to be pure. A function with effects is an error wherever the
-call is, the top level included (`parMap takes only a pure function, and show
-has side effects; use map for a function that has side effects`), and so is a
-function whose type is not known, even without `-strict`.
+`parMap`, `par2`, `par3`, `par4`, `par5`, `par6`, `par7` and `par8` are the
+exception: they run the functions they are given on several goroutines, where
+effects would happen in no fixed order, so they take only functions shown to be
+pure (`parMap` its last argument, the others every argument). A function with
+effects is an error wherever the call is, the top level included (`parMap takes
+only a pure function, and show has side effects; use map for a function that has
+side effects`; for `par2` to `par8` the message names the builtin and says to
+call the functions one after another instead), and so is a function whose type
+is not known, even without `-strict`.
 
 Calling a value whose type is not known (the gradual `any`) is not checked:
 nothing can be said about it, and refusing it would make every program that
@@ -1889,7 +1892,8 @@ either way, as an argument is. A counterexample shows a struct as
 `r = Err(true)`, `o = None`. A type that contains itself (a tree, a linked list)
 and a field of a type that is not translated are out of scope, and the reason
 names the type and the field. Besides `len`, only `map`, `filter` and `fold`
-over a list, `toBytes`, `toRunes` and `runesToString`, `runeToInt` and
+over a list (and `parMap`, which answers what `map` answers and is read as
+`map`, without reasoning about the goroutines), `toBytes`, `toRunes` and `runesToString`, `runeToInt` and
 `intToRune`, the builtins of strings (`upper`, `lower`, `trim`, `replace`,
 `pad`, `contains`, `indexOf`, `split`, `join`, `slice`), and `get` of a dict are
 translated (below); no other builtin is.
@@ -2010,7 +2014,7 @@ A pipe is another spelling of a call and is translated as one: `x |> f` is
 `f(x)` and `a |> f(b, c)` is `f(a, b, c)`, the value on the left taking the first
 place, so a callee's contract, `len` and a call of the function itself on the
 rest of a list are read the same way, and a chain (`x |> inc |> inc`) is two
-calls. A pipe into `map`, `filter` or `fold` is translated as the call; a pipe
+calls. A pipe into `map`, `parMap`, `filter` or `fold` is translated as the call; a pipe
 into another builtin is refused as a call of one is.
 
 A function used as a value is translated where it is applied. A lambda that is
@@ -2158,7 +2162,11 @@ a seed, as
 a `prop_` function's are, within the range of each Go type. The two must return
 the same results, and where Go panics, the model must break the question of the
 same kind: a division by zero, a negative shift count, an index or a slice
-out of range, or a `panic`. A program
+out of range, or a `panic`. Go evaluates the function calls of an
+expression (and `len`, `make`, `append`, a slice expression, `[]rune(s)`, and
+`&&` and `||`) before its other operands, in the order they are written, and
+the model does the same: in `1/n + b(n)` a panic in `b` is the first, and it
+is the one named. A program
 that runs them is built for the file, in the build directory its Go
 packages are read in, so it reaches what the module keeps unexported, and
 under an import path that lets it import a package behind an `internal`

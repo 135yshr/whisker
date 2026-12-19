@@ -794,14 +794,17 @@ func (t *translator) goValues(fr *goFrame, es []goreader.Expr, env map[string]va
 		}
 	}
 	out := make([]val, len(es))
-	for i, e := range es {
-		v, err := t.goExpr(fr, e, env)
-		if err != nil {
-			return nil, err
+	err := t.goGroup(fr, env, es, func() error {
+		for i, e := range es {
+			v, err := t.goExpr(fr, e, env)
+			if err != nil {
+				return err
+			}
+			out[i] = v
 		}
-		out[i] = v
-	}
-	return out, nil
+		return nil
+	})
+	return out, err
 }
 
 // goCallExpr expands a call of a Go function from Go, and answers every result.
@@ -810,23 +813,30 @@ func (t *translator) goCallExpr(fr *goFrame, c *goreader.Call, env map[string]va
 		return nil, unsup("%s: the call of %s in %s has %d arguments for %d parameters", c.At, c.Func.Qualified, fr.f.Qualified, len(c.Args), len(c.Func.Params))
 	}
 	args := make([]val, len(c.Args))
-	for i, a := range c.Args {
-		v, err := t.goExpr(fr, a, env)
-		if err != nil {
-			return nil, err
+	err := t.goGroup(fr, env, c.Args, func() error {
+		for i, a := range c.Args {
+			v, err := t.goExpr(fr, a, env)
+			if err != nil {
+				return err
+			}
+			if want := t.goSort(c.Func.Params[i].Type); !v.sort.equal(want) {
+				return unsup("%s: an argument of %s in %s is not of its parameter's type", c.At, c.Func.Qualified, fr.f.Qualified)
+			}
+			args[i] = v
 		}
-		if want := t.goSort(c.Func.Params[i].Type); !v.sort.equal(want) {
-			return nil, unsup("%s: an argument of %s in %s is not of its parameter's type", c.At, c.Func.Qualified, fr.f.Qualified)
-		}
-		args[i] = v
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	here := t.pc
 	defer func() { t.pc = here }()
 	return t.callGo(c.Func, args, fmt.Sprintf("the call of %s at %s", c.Func.Qualified, c.At))
 }
 
-// goExpr translates a Go expression.
-func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (val, error) {
+// goNode translates a Go expression whose operands are translated by goExpr,
+// which orders them (see goorder.go).
+func (t *translator) goNode(fr *goFrame, e goreader.Expr, env map[string]val) (val, error) {
 	if v, ok, err := t.goMapExpr(fr, e, env); ok || err != nil {
 		return v, err
 	}
@@ -940,7 +950,7 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return val{}, unsup("%s: append to something that is not a slice in %s", e.At, fr.f.Qualified)
 		}
 		// The elements are evaluated in the order they are written, after
-		// the slice, and added at its end one by one. See #164 for the calls.
+		// the slice, and added at its end one by one.
 		term := x.term
 		for _, a := range e.Elems {
 			v, err := t.goExpr(fr, a, env)
@@ -1013,10 +1023,8 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 	case *goreader.Composite:
 		s := t.goSort(e.T)
 		if e.T.Kind == goreader.SliceKind || e.T.Kind == goreader.ArrayKind {
-			// The elements are evaluated in the order they are written, as
-			// Go calls functions, and then put into the list from its end.
-			// Go evaluates the calls before the operands that are not
-			// calls, which is not followed here yet: see #164.
+			// The elements are evaluated in the order Go does (see
+			// goorder.go), and then put into the list from its end.
 			elems := make([]string, len(e.Fields))
 			for i, fe := range e.Fields {
 				v, err := t.goExpr(fr, fe, env)
@@ -1039,8 +1047,15 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 			return val{term: term, sort: s, isNil: isNil}, nil
 		}
 		fields := make([]val, len(e.Fields))
-		for i, fe := range e.Fields {
-			v, err := t.goExpr(fr, fe, env)
+		idxs := e.Order
+		if idxs == nil {
+			idxs = make([]int, len(e.Fields))
+			for i := range idxs {
+				idxs[i] = i
+			}
+		}
+		for _, i := range idxs {
+			v, err := t.goExpr(fr, e.Fields[i], env)
 			if err != nil {
 				return val{}, err
 			}

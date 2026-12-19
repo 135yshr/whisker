@@ -185,21 +185,29 @@ func (t *translator) goMapExpr(fr *goFrame, e goreader.Expr, env map[string]val)
 		if e.Zero {
 			return val{term: mapNil(s), sort: s}, true, nil
 		}
-		// The keys and the values are evaluated in the order they are
-		// written, and then put in that order: a key written twice holds
-		// the last value.
+		// Each entry is put as a statement of its own, in the order they are
+		// written, and a key written twice holds the last value. Within one,
+		// Go calls the functions of the key and of the value first, and what
+		// is left of the value before what is left of the key (see
+		// goorder.go).
 		ks := make([]val, len(e.Keys))
 		vs := make([]val, len(e.Keys))
 		for i := range e.Keys {
-			k, err := ev(e.Keys[i])
+			err := t.goGroup(fr, env, []goreader.Expr{e.Keys[i], e.Fields[i]}, func() error {
+				v, err := ev(e.Fields[i])
+				if err != nil {
+					return err
+				}
+				k, err := ev(e.Keys[i])
+				if err != nil {
+					return err
+				}
+				ks[i], vs[i] = k, v
+				return nil
+			})
 			if err != nil {
 				return val{}, true, err
 			}
-			v, err := ev(e.Fields[i])
-			if err != nil {
-				return val{}, true, err
-			}
-			ks[i], vs[i] = k, v
 		}
 		m := val{term: mapEmpty(s), sort: s}
 		for i := range ks {
@@ -227,11 +235,12 @@ func (t *translator) goMapExpr(fr *goFrame, e goreader.Expr, env map[string]val)
 		if err != nil {
 			return val{}, true, err
 		}
-		k, err := ev(e.I)
+		// What is left of the value comes before what is left of the key.
+		v, err := ev(e.V)
 		if err != nil {
 			return val{}, true, err
 		}
-		v, err := ev(e.V)
+		k, err := ev(e.I)
 		if err != nil {
 			return val{}, true, err
 		}

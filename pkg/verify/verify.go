@@ -781,6 +781,9 @@ type translator struct {
 	// goPassed are the Go panics met outside a loop, each as the fact that
 	// it does not happen where it is met (see goObligation).
 	goPassed []string
+	// goHoisted are the values of the nodes of the Go expression being
+	// translated that Go evaluates first (see goGroup).
+	goHoisted map[goOrdKey]val
 	// goAbstract are the functions that stand for what such a function
 	// returns, and lemmasUsed the lemmas that say what that is.
 	goAbstract []string
@@ -2350,7 +2353,7 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 	}
 	callee, ok := t.prog[id.Name]
 	if !ok || !t.info.FuncRefs[id] {
-		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, map, filter and fold are supported)", id.Name)
+		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, map, parMap, filter and fold are supported)", id.Name)
 	}
 	if callee.Effect {
 		return val{}, unsup("it calls %s, which has side effects", id.Name)
