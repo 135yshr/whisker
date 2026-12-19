@@ -15,7 +15,7 @@ Whisker was forked from Meow (github.com/135yshr/meow). The two are maintained s
 ```bash
 make build            # go build -o whisker ./cmd/whisker
 make test             # go test ./...  — everything (needs z3 4.12+); git push runs it, see below
-go test -short ./...  # what CI runs: no z3 proofs, no tests that call short.Skip (internal/short)
+go test -short ./...  # what CI runs, on a runner with no z3: -short skips the tests that call short.Skip (internal/short), and the missing z3 the proofs (with z3 on the PATH they run)
 make hooks            # git config core.hooksPath .githooks — git push then runs make test first
 make test-update      # go test ./compiler/ -update    — regenerate golden files
 make lint             # golangci-lint run ./...  (v2, config in .golangci.yml)

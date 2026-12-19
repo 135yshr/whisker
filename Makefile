@@ -61,8 +61,20 @@ clean:
 	rm -f whisker coverage.out coverage.html
 
 ## hooks: Run make test before every git push (needs z3 4.12 or later)
+# Git then reads its hooks from .githooks alone. It stops rather than leave
+# hooks of your own unrun: those in another hooks directory, or in .git/hooks.
 hooks:
-	git config core.hooksPath .githooks
+	@set -e; \
+	current=$$(git config core.hooksPath || true); \
+	if [ -n "$$current" ] && [ "$$current" != .githooks ]; then \
+	  echo "make hooks: Git reads its hooks from $$current. Move them to .githooks first." >&2; exit 1; \
+	fi; \
+	own=$$(ls "$$(git rev-parse --git-common-dir)/hooks" 2>/dev/null | grep -v '\.sample$$' || true); \
+	if [ -n "$$own" ]; then \
+	  echo "make hooks: .git/hooks has hooks of your own ($$own), which Git would stop running. Move them to .githooks first." >&2; exit 1; \
+	fi; \
+	git config core.hooksPath .githooks; \
+	echo "make hooks: git push now runs make test first."
 
 ## help: Show this help
 help:
