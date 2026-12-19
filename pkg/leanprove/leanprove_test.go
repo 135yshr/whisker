@@ -320,6 +320,7 @@ func TestCheckDoesNotLetMarksHideACommand(t *testing.T) {
 		"axiom«cheat»:False",
 		"«x»axiom cheat : False",
 		"x.«y».axiom",
+		"set_option«debug».«skipKernelTC» true",
 	} {
 		lemmas := Proofs{Lemmas: text}
 		if err := lemmas.Check(); err == nil {
