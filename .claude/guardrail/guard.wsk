@@ -588,6 +588,19 @@ fn areasIn(paths List[String], cwd String, root String) List[Area] {
     |> map(fn(rel) { areaOf(rel) })
 }
 
+// The areas of the paths a command removes. A pattern under a generated
+// directory is not a generated file: dist/{../Makefile,x} removes the
+// Makefile once the shell expands it.
+fn removedAreasIn(paths List[String], cwd String, root String) List[Area] {
+  paths
+    |> map(fn(t) { fromRoot(t, cwd, root) })
+    |> filter(fn(rel) { rel != "" })
+    |> map(fn(rel) {
+      area := areaOf(rel)
+      if area == Generated && isPattern(rel) { Unresolved } else { area }
+    })
+}
+
 // The actions a tool call takes. A shell command runs, and writes or removes
 // the files it names; a file outside the repository is not judged here (a
 // scratch file under /tmp is ordinary), but one inside is judged like an edit.
@@ -597,7 +610,7 @@ fn actionsOf(tool String, path String, command String, cwd String, root String) 
     writes := areasIn(writeTargets(command), cwd, root)
       |> filter(fn(area) { area != Source && area != Outside })
       |> map(fn(area) { Write(area) })
-    removes := areasIn(removeTargets(command), cwd, root)
+    removes := removedAreasIn(removeTargets(command), cwd, root)
       |> filter(fn(area) { area != Source && area != Outside && area != Generated })
       |> map(fn(area) { Write(area) })
     flatMap([[Run(commandOf(command))], writes, removes], fn(l) { l })

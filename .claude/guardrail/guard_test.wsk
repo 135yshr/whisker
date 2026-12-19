@@ -195,6 +195,8 @@ shellWrites := test("shell writes", fn() {
   assertEq(judge(actionsOf("Bash", "", "chmod -R a-x+X .", root, root)), (Ask, reasonOf(Write(Unresolved))), "a recursive chmod of the root")
   assertEq(judge(actionsOf("Bash", "", "chown --recursive me .githooks", root, root)), (Ask, reasonOf(Write(Guardrail))), "a recursive chown of .githooks")
   assertEq(judge(actionsOf("Bash", "", "chmod -R u+w /tmp/build", root, root)), (Ask, reasonOf(Write(Unresolved))), "a recursive chmod reads its mode as a directory too, on the safe side")
+  assertEq(judge(actionsOf("Bash", "", "rm -f dist/{../Makefile,nonexistent}", root, root)), (Ask, reasonOf(Write(Unresolved))), "a pattern under a generated directory")
+  assertEq(judge(actionsOf("Bash", "", "rm dist/whisker_linux.tar.gz", root, root)), (Allow, ""), "removing a generated file by name")
   assertEq(judge(actionsOf("Bash", "", "git push -f > .env", root, root)), (Deny, reasonOf(Run(ForcePush))), "the first refusal gives the reason")
 })
 
