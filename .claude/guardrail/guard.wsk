@@ -27,6 +27,7 @@ type Area struct {
   Guardrail     // the guardrail, Claude Code's settings, git's own files, .githooks and the Makefile
   Secret        // keys, tokens and .env files
   Outside       // anywhere outside the repository
+  Unresolved    // a shell pattern (*, ?, [, {): what it names is known only when it runs
 }
 
 // What a shell command does, by its most dangerous part.
@@ -69,6 +70,7 @@ fn decide(a Action) Verdict
   ensures a != Write(Guardrail) || result == Ask
   ensures a != Write(Dependencies) || result == Ask
   ensures a != Write(Release) || result == Ask
+  ensures a != Write(Unresolved) || result == Ask
   ensures a != Run(AddDependency) || result == Ask
   ensures a != Run(RewriteHistory) || result == Ask
   ensures a != Run(DeleteTree) || result == Ask
@@ -80,6 +82,7 @@ fn decide(a Action) Verdict
       Guardrail => Ask,
       Dependencies => Ask,
       Release => Ask,
+      Unresolved => Ask,
       _ => Deny,
     },
     Run(command) => match command {
@@ -124,6 +127,7 @@ fn reasonOf(a Action) String {
       Guardrail => "the guardrail, Claude Code's settings, git's own files, or the tests run before a push (.githooks, Makefile): a person decides",
       Secret => "a file that holds keys or tokens is not written",
       Outside => "outside the repository",
+      Unresolved => "a file named by a shell pattern (*, ?, [, {): which files it reaches is known only when it runs, so a person decides",
     },
     Run(command) => match command {
       Plain => "",
@@ -221,9 +225,19 @@ fn areaOf(rel String) Area {
     Release
   } else if endsWith(p, "_string.go") || endsWith(p, ".golden") || startsWith(p, "static/playground/") || startsWith(p, "public/") || startsWith(p, "resources/_gen/") || startsWith(p, "dist/") || p == "content/doc/spec.md" || p == "content/doc/reference.md" || p == "content/doc/stdlib.md" || p == "content/doc/guardrails.md" {
     Generated
+  } else if isPattern(p) {
+    // Make* or .githooks*/pre-push names a protected file only once the shell
+    // expands it, so a pattern is not read as ordinary source.
+    Unresolved
   } else {
     Source
   }
+}
+
+// Whether a path is a shell pattern, which the shell expands to the files it
+// matches.
+fn isPattern(p String) Bool {
+  contains(p, "*") || contains(p, "?") || contains(p, "[") || contains(p, "{")
 }
 
 // An absolute path with ".", ".." and empty parts resolved: /a/../b is /b,
@@ -419,16 +433,45 @@ fn sedFiles(args List[String]) List[String] {
   if scripted { ops } else { rest1(ops) }
 }
 
+// The directory cp, mv or install is told to write into with -t DIR, -tDIR,
+// a group of short flags ending in t (-rt DIR), --target-directory DIR or
+// --target-directory=DIR, if any.
+fn targetDirOf(args List[String]) Option[String] {
+  match args {
+    [w, ..rest] => if w == "--target-directory" {
+      Some(firstOf(rest))
+    } else if startsWith(w, "--target-directory=") {
+      Some(slice(w, len("--target-directory="), len(w)))
+    } else if startsWith(w, "-") && !startsWith(w, "--") && len(w) <= 6 && endsWith(w, "t") && !contains(w, ".") && !contains(w, "/") {
+      Some(firstOf(rest))
+    } else if startsWith(w, "-t") && len(w) > 2 {
+      Some(slice(w, 2, len(w)))
+    } else {
+      targetDirOf(rest)
+    },
+    [] => None,
+  }
+}
+
 // The files cp, mv and install write: the destination, and, since it may be a
-// directory, each source's name inside it. mv also takes its sources away.
-fn copyTargets(ops List[String], moves Bool) List[String] {
-  dest := lastOf(ops)
-  sources := reverse(rest1(reverse(ops)))
-  if len(ops) < 2 {
-    []
-  } else {
-    inside := map(sources, fn(s) { dest + "/" + lastOf(split(s, "/")) })
-    flatMap([[dest], inside, if moves { sources } else { [] }], fn(l) { l })
+// directory, each source's name inside it. With -t the directory is given
+// first and every operand is a source. mv also takes its sources away.
+fn copyTargets(ops List[String], moves Bool, dir Option[String]) List[String] {
+  match dir {
+    Some(d) => {
+      inside := map(ops, fn(s) { d + "/" + lastOf(split(s, "/")) })
+      flatMap([[d], inside, if moves { ops } else { [] }], fn(l) { l })
+    },
+    None => {
+      dest := lastOf(ops)
+      sources := reverse(rest1(reverse(ops)))
+      if len(ops) < 2 {
+        []
+      } else {
+        inside := map(sources, fn(s) { dest + "/" + lastOf(split(s, "/")) })
+        flatMap([[dest], inside, if moves { sources } else { [] }], fn(l) { l })
+      }
+    },
   }
 }
 
@@ -441,10 +484,22 @@ fn writesOf(ws List[String]) List[String] {
     None => [],
   }
   byCopy := flatMap(["cp", "mv", "install"], fn(prog) {
-    match argsOf(ws, prog) { Some(a) => copyTargets(operands(a, ["-t", "-S", "--suffix", "-m", "--mode", "-o", "--owner", "-g", "--group"]), prog == "mv"), None => [] }
+    match argsOf(ws, prog) { Some(a) => copyTargets(operands(a, ["-t", "--target-directory", "-S", "--suffix", "-m", "--mode", "-o", "--owner", "-g", "--group"]), prog == "mv", targetDirOf(a)), None => [] }
   })
   byTruncate := match argsOf(ws, "truncate") { Some(a) => operands(a, ["-s", "--size", "-r", "--reference"]), None => [] }
-  flatMap([byRedirect, byTee, bySed, byCopy, byTruncate], fn(l) { l })
+  // chmod -x turns a hook off as surely as removing it. The mode (+x, 755)
+  // is read as a path too; it names no protected file.
+  byMode := flatMap(["chmod", "chown", "chgrp"], fn(prog) {
+    match argsOf(ws, prog) { Some(a) => operands(a, ["--reference"]), None => [] }
+  })
+  flatMap([byRedirect, byTee, bySed, byCopy, byTruncate, byMode], fn(l) { l })
+}
+
+// The files one simple command removes, as it names them.
+fn removesOf(ws List[String]) List[String] {
+  flatMap(["rm", "unlink", "rmdir"], fn(prog) {
+    match argsOf(ws, prog) { Some(a) => operands(a, []), None => [] }
+  })
 }
 
 // A path read from dir, the directory a cd moved to ("" for where the command
@@ -461,35 +516,51 @@ fn into(dir String, path String) String {
   }
 }
 
-// The files a shell command writes: redirections, tee, sed -i, cp, mv,
-// install and truncate. A cd earlier in the command line moves where the
-// later ones are read from: cd pkg && echo x > ../go.mod writes go.mod.
-fn writeTargets(cmd String) List[String] {
+// The files each simple command of a command line names, by of. A cd earlier
+// in the command line moves where the later ones are read from: cd pkg &&
+// echo x > ../go.mod writes go.mod.
+fn targetsOf(cmd String, of fn(List[String]) List[String]) List[String] {
   (dir, found) := fold(segmentsOf(cmd), ("", []), fn(state, ws) {
     (d, acc) := state
     match ws {
       ["cd"] => ("/~", acc),
       ["cd", where, ..rest] => (into(d, where), acc),
-      _ => (d, flatMap([acc, map(writesOf(ws), fn(t) { into(d, t) })], fn(l) { l })),
+      _ => (d, flatMap([acc, map(of(ws), fn(t) { into(d, t) })], fn(l) { l })),
     }
   })
   found |> filter(fn(t) { t != "" && !startsWith(t, "-") })
 }
 
+// The files a shell command writes: redirections, tee, sed -i, cp, mv,
+// install, truncate, and chmod, chown and chgrp.
+fn writeTargets(cmd String) List[String] { targetsOf(cmd, writesOf) }
+
+// The files a shell command removes: rm, unlink and rmdir.
+fn removeTargets(cmd String) List[String] { targetsOf(cmd, removesOf) }
+
 // ---- Tool calls
 
-// The actions a tool call takes. A shell command runs, and writes the files it
-// names; a write to a file outside the repository is not judged here (a
+// The areas of the paths a command names that are in the repository.
+fn areasIn(paths List[String], cwd String, root String) List[Area] {
+  paths
+    |> map(fn(t) { fromRoot(t, cwd, root) })
+    |> filter(fn(rel) { rel != "" })
+    |> map(fn(rel) { areaOf(rel) })
+}
+
+// The actions a tool call takes. A shell command runs, and writes or removes
+// the files it names; a file outside the repository is not judged here (a
 // scratch file under /tmp is ordinary), but one inside is judged like an edit.
+// Removing a generated file is not: it is made again.
 fn actionsOf(tool String, path String, command String, cwd String, root String) List[Action] {
   if tool == "Bash" {
-    writes := writeTargets(command)
-      |> map(fn(t) { fromRoot(t, cwd, root) })
-      |> filter(fn(rel) { rel != "" })
-      |> map(fn(rel) { areaOf(rel) })
+    writes := areasIn(writeTargets(command), cwd, root)
       |> filter(fn(area) { area != Source && area != Outside })
       |> map(fn(area) { Write(area) })
-    flatMap([[Run(commandOf(command))], writes], fn(l) { l })
+    removes := areasIn(removeTargets(command), cwd, root)
+      |> filter(fn(area) { area != Source && area != Outside && area != Generated })
+      |> map(fn(area) { Write(area) })
+    flatMap([[Run(commandOf(command))], writes, removes], fn(l) { l })
   } else if tool == "Edit" || tool == "Write" || tool == "MultiEdit" || tool == "NotebookEdit" {
     rel := if startsWith(path, "/") { fromRoot(path, cwd, root) } else { path }
     [Write(areaOf(rel))]

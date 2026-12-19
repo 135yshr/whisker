@@ -22,7 +22,7 @@ Each has three parts:
 
 | | Allow | Ask a person | Deny |
 |---|---|---|---|
-| Edit | source, docs, tests, the site | everything under `.claude/` (the guardrails, `settings.json` and `settings.local.json`, which can turn hooks off), `.git/`, `.githooks/` and the `Makefile` (the pre-push hook runs `make test`, the rest of the tests CI leaves out), `go.mod`/`go.sum`, release and workflow files | generated files (`content/doc/*.md`, `*_string.go`, `*.golden`, `static/playground/`, `public/`, `dist/`), secrets (`.env*`, `*.pem`, `*.key`, `*.p12`, `id_rsa` and other SSH keys, `.netrc`, credentials), anything outside the repository |
+| Edit | source, docs, tests, the site | everything under `.claude/` (the guardrails, `settings.json` and `settings.local.json`, which can turn hooks off), `.git/`, `.githooks/` and the `Makefile` (the pre-push hook runs `make test`, the rest of the tests CI leaves out), `go.mod`/`go.sum`, release and workflow files, a path written as a shell pattern (`*`, `?`, `[`, `{`) | generated files (`content/doc/*.md`, `*_string.go`, `*.golden`, `static/playground/`, `public/`, `dist/`), secrets (`.env*`, `*.pem`, `*.key`, `*.p12`, `id_rsa` and other SSH keys, `.netrc`, credentials), anything outside the repository |
 | Command | everything else | `go get`, `go mod edit -require`/`-replace`, history rewrites (`git rebase`, `reset --hard`, `commit --amend`, `branch -f`, `update-ref`), recursive deletes (`rm -r` in any flag order, `git clean -f`, `find -delete`), merging (`gh pr merge`, the merge and auto-merge APIs, GraphQL `mergePullRequest`), releases, pushing tags | force pushes (`-f`, `--force*`, `--mirror`, `+refspec`), pushes to `main`, skipping hooks (`--no-verify`, `commit -n`, `core.hooksPath`) |
 
 "Allow" only means the guardrail has no objection: Claude Code's own
@@ -34,11 +34,15 @@ A golden file (`*.golden`) counts as generated: rebuild it with
 A command is read part by part (`;`, `&&`, `||`, `|`, `$(...)`), without its
 quotes, and wherever `git` starts in it: after `sh -c`, `sudo` or a path
 (`/usr/bin/git`), and past git's own options (`-C dir`, `-c key=value`). The
-files a command writes (`> file`, `tee`, `sed -i`, `cp`, `mv`, `install`,
-`truncate`) are judged like an edit when they are in the repository, so
-`echo x > content/doc/spec.md` is refused like writing it. A path is read with
-`.`, `..` and empty parts resolved, so `./content//doc/spec.md` is the
-generated file it names.
+files a command writes (`> file`, `tee`, `sed -i`, `cp`, `mv` and `install`,
+with `-t DIR` too, `truncate`, `chmod`, `chown`, `chgrp`) and the files it
+removes (`rm`, `unlink`, `rmdir`) are judged like an edit when they are in the
+repository, so `echo x > content/doc/spec.md` is refused like writing it and
+`chmod -x .githooks/pre-push` is asked about. Removing a generated file is
+not: it is made again. A path is read with `.`, `..` and empty parts resolved,
+so `./content//doc/spec.md` is the generated file it names. A path written as
+a shell pattern (`Make*`, `.githooks*/pre-push`, `{a,b}`) names its files only
+when the shell expands it, so a person decides.
 
 ## The domain policy
 
