@@ -453,13 +453,16 @@ fn targetDirOf(args List[String]) Option[String] {
   }
 }
 
+// The last name in a path, a trailing / or not: /tmp/.githooks/ is .githooks.
+fn baseOf(s String) String { lastOf(filter(split(s, "/"), fn(p) { p != "" })) }
+
 // The files cp, mv and install write: the destination, and, since it may be a
 // directory, each source's name inside it. With -t the directory is given
 // first and every operand is a source. mv also takes its sources away.
 fn copyTargets(ops List[String], moves Bool, dir Option[String]) List[String] {
   match dir {
     Some(d) => {
-      inside := map(ops, fn(s) { d + "/" + lastOf(split(s, "/")) })
+      inside := map(ops, fn(s) { d + "/" + baseOf(s) })
       flatMap([[d], inside, if moves { ops } else { [] }], fn(l) { l })
     },
     None => {
@@ -468,7 +471,7 @@ fn copyTargets(ops List[String], moves Bool, dir Option[String]) List[String] {
       if len(ops) < 2 {
         []
       } else {
-        inside := map(sources, fn(s) { dest + "/" + lastOf(split(s, "/")) })
+        inside := map(sources, fn(s) { dest + "/" + baseOf(s) })
         flatMap([[dest], inside, if moves { sources } else { [] }], fn(l) { l })
       }
     },

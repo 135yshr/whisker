@@ -183,6 +183,8 @@ shellWrites := test("shell writes", fn() {
   assertEq(judge(actionsOf("Bash", "", "install --target-directory .githooks /tmp/pre-push", root, root)), (Ask, reasonOf(Write(Guardrail))), "install --target-directory DIR")
   assertEq(judge(actionsOf("Bash", "", "cp -rt .githooks /tmp/pre-push", root, root)), (Ask, reasonOf(Write(Guardrail))), "-t in a group of flags")
   assertEq(judge(actionsOf("Bash", "", "cp -t /tmp/out pkg/a.go", root, root)), (Allow, ""), "cp -t out of the repository")
+  assertEq(judge(actionsOf("Bash", "", "cp -r /tmp/.githooks/ .", root, root)), (Ask, reasonOf(Write(Guardrail))), "a source with a trailing /")
+  assertEq(judge(actionsOf("Bash", "", "cp -r -t . /tmp/.githooks/", root, root)), (Ask, reasonOf(Write(Guardrail))), "a source with a trailing /, with -t")
   assertEq(judge(actionsOf("Bash", "", "git push -f > .env", root, root)), (Deny, reasonOf(Run(ForcePush))), "the first refusal gives the reason")
 })
 
