@@ -140,14 +140,18 @@ func (c *Checker) taintIn(t types.Type, seen map[string]bool) {
 			c.taintIn(e, seen)
 		}
 	case types.StructType:
-		c.taintArgs(x.Name, x.Args, seen)
+		if !c.enterType(x.Name, x.Args, seen) {
+			return
+		}
 		if st, ok := c.info.StructTypes[x.Name]; ok {
 			for _, f := range st.Fields {
 				c.taintIn(f.Type, seen)
 			}
 		}
 	case types.SumType:
-		c.taintArgs(x.Name, x.Args, seen)
+		if !c.enterType(x.Name, x.Args, seen) {
+			return
+		}
 		if st, ok := c.info.SumTypes[x.Name]; ok {
 			for _, v := range st.Variants {
 				for _, f := range v.Fields {
@@ -158,16 +162,19 @@ func (c *Checker) taintIn(t types.Type, seen map[string]bool) {
 	}
 }
 
-// taintArgs is taintIn for the arguments of a generic type, once a type: a
-// type that holds itself is not gone into again.
-func (c *Checker) taintArgs(name string, args []types.Type, seen map[string]bool) {
-	if seen[name] {
-		return
-	}
-	seen[name] = true
+// enterType is taintIn for the arguments of a struct or a sum, and reports
+// whether its fields are still to be gone into. Each is gone into once: a type
+// that holds itself, even with ever larger arguments, is not gone into again,
+// and its fields are those of its declaration, whatever its arguments.
+func (c *Checker) enterType(name string, args []types.Type, seen map[string]bool) bool {
 	for _, a := range args {
 		c.taintIn(a, seen)
 	}
+	if seen[name] {
+		return false
+	}
+	seen[name] = true
+	return true
 }
 
 // effectsFit reports whether a value of type src, which Equals already lets

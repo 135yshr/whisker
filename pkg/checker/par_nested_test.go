@@ -1,6 +1,26 @@
 package checker_test
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
+
+// A generic type that holds itself, given a value of unknown type in a program
+// that calls par2, is looked into once: the strict check of what par2 takes
+// ends.
+func TestParCheckEndsOnATypeThatHoldsItself(t *testing.T) {
+	const wsk = "type Nest[T] struct { next List[Nest[List[T]]] }\nrun := fn(g) {\n  x Nest[fn(Int) Int] := g\n  par2(fn() { 1 }, fn() { 2 })\n}\nprint(run(1))\n"
+	done := make(chan string, 1)
+	go func() { done <- strictErrs(t, wsk, false, nil) }()
+	select {
+	case got := <-done:
+		if got != "" {
+			t.Errorf("unexpected errors:\n%s", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the check did not finish in 5s")
+	}
+}
 
 // A function that has effects is followed wherever in a type it is: what a
 // function returns, an element of a list, an arm of a match. par2 .. par8 and
