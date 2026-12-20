@@ -203,6 +203,23 @@ func TestSolvedInputsRunFirst(t *testing.T) {
 	}
 }
 
+// Solved inputs the function refuses do not use up the attempts the generated
+// ones are given: with a count of 1, ten refused solved inputs still leave the
+// generated inputs their ten tries.
+func TestRefusedSolvedInputsLeaveTheGeneratedTheirAttempts(t *testing.T) {
+	setup(t)
+	var took [][]rt.Value
+	f := requiring("a >= 0", func(args []rt.Value) bool { return intOf(args[0]) >= 0 }, &took)
+	var solved []rttesting.Hint
+	for i := range 10 {
+		solved = append(solved, rttesting.Solved(rt.NewInt(int64(-1-i))))
+	}
+	got := rttesting.TrialContract("f", []string{"a"}, []string{"int"}, f, 7, 1, solved...)
+	if got.Outcome != rttesting.TrialPassed || got.Cases != 1 || got.Solved != 0 {
+		t.Errorf("got %+v", got)
+	}
+}
+
 // A solved input that breaks the contract is shrunk, within the requires, as
 // a generated one is.
 func TestASolvedInputThatBreaksTheContractIsShrunk(t *testing.T) {
@@ -230,7 +247,7 @@ func TestASkipSaysHowManyInputsCameFromTheSolver(t *testing.T) {
 	if got.Outcome != rttesting.TrialSkipped || got.Solved != 2 {
 		t.Fatalf("got %+v", got)
 	}
-	if !strings.Contains(got.Message, "of 1000 inputs, 2 of them from z3, satisfied requires") {
+	if !strings.Contains(got.Message, "of 1002 inputs, 2 of them from z3, satisfied requires") {
 		t.Errorf("message %q", got.Message)
 	}
 }

@@ -122,9 +122,11 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	// name the one that refused the most.
 	refusedBy := map[string]int{}
 	r := NewRand(seed)
-	// The inputs the solver found are run first, then generated ones.
+	// The inputs the solver found are run first, then generated ones. Those
+	// the solver found are tried on top of the attempts the generated ones are
+	// given, so that refused ones do not leave the generated none.
 	solved, generated := 0, 0
-	for trial.Cases < count && trial.Attempts < count*attemptsPerCase {
+	for trial.Cases < count && generated < count*attemptsPerCase {
 		var args []rt.Value
 		fromSolver := solved < len(plan.solved)
 		if fromSolver {

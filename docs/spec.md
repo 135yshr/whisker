@@ -1734,7 +1734,10 @@ Three tools use contracts:
     (see [Verify](#verify)), z3 is asked, as the test is built, for up to 10
     different inputs that satisfy it, some pinned to the edges (0 and the
     limits of an integer, 0.0, the empty list and the empty string), and they
-    are run before the generated ones. A function the `requires` calls is
+    are run before the generated ones, on top of the attempts those are given,
+    so that ones the function refuses leave the generated inputs all of
+    theirs. A function with a parameter that is a function gets none. A
+    function the `requires` calls is
     read as it is, opened up to four times inside itself when it calls
     itself, so `requires isSorted(xs)` is satisfied by sorted lists of a few
     elements. The report says how many came from z3:
