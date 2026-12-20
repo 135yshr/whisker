@@ -222,6 +222,19 @@ func TestASolvedInputThatBreaksTheContractIsShrunk(t *testing.T) {
 	}
 }
 
+// A skip says how many of the inputs that were left the solver found.
+func TestASkipSaysHowManyInputsCameFromTheSolver(t *testing.T) {
+	setup(t)
+	got := rttesting.TrialContract("f", []string{"x"}, []string{"int"}, twoClauses, 7, 100,
+		rttesting.Solved(rt.NewInt(7)), rttesting.Solved(rt.NewInt(1007)))
+	if got.Outcome != rttesting.TrialSkipped || got.Solved != 2 {
+		t.Fatalf("got %+v", got)
+	}
+	if !strings.Contains(got.Message, "of 1000 inputs, 2 of them from z3, satisfied requires") {
+		t.Errorf("message %q", got.Message)
+	}
+}
+
 // A contract check says how many of its cases the solver found.
 func TestContractPropSaysHowManyCasesCameFromTheSolver(t *testing.T) {
 	out, _ := setup(t)

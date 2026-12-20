@@ -166,7 +166,11 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		if trustCallees {
 			kept = "satisfied requires and kept the ensures of the functions it calls"
 		}
-		trial.Message = fmt.Sprintf("too few valid inputs: only %d of %d generated %s, so the contract was not tried", trial.Cases, trial.Attempts, kept)
+		made := "generated"
+		if trial.Solved > 0 {
+			made = fmt.Sprintf("inputs, %d of them from z3,", trial.Solved)
+		}
+		trial.Message = fmt.Sprintf("too few valid inputs: only %d of %d %s %s, so the contract was not tried", trial.Cases, trial.Attempts, made, kept)
 		if clause := mostRefusing(refusedBy); clause != "" {
 			trial.Message += "; most were refused by requires " + clause
 		}
