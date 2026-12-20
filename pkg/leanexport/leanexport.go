@@ -125,8 +125,11 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	}
 
 	res := &Result{}
+	// Two Go packages of one name give two functions one name.
+	said := map[string]bool{}
 	for _, g := range e.goOrder {
-		if why, ok := reasons[g.name]; ok {
+		if why, ok := reasons[g.name]; ok && !said[g.name] {
+			said[g.name] = true
 			res.Skipped = append(res.Skipped, Skipped{g.name, why})
 		}
 	}
@@ -154,7 +157,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	// calls is defined before the statement that uses it. They are worked out
 	// first, because a clause that divides changes what the header says.
 	var thms []string
-	theoremsDivide := false
+	var theoremNotes clauseNotes
 	if opts.Theorems {
 		taken := map[string]bool{}
 		for n := range bodies {
@@ -164,13 +167,14 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			if _, ok := bodies[f.Name]; !ok {
 				continue
 			}
-			ts, divides, why := e.theorems(f, bodies, taken)
+			ts, tn, why := e.theorems(f, bodies, taken)
 			if why != "" {
 				res.Skipped = append(res.Skipped, Skipped{f.Name + "'s contract", why})
 				continue
 			}
 			thms = append(thms, ts...)
-			theoremsDivide = theoremsDivide || divides
+			theoremNotes.divides = theoremNotes.divides || tn.divides
+			theoremNotes.goNil = theoremNotes.goNil || tn.goNil
 		}
 	}
 
@@ -203,8 +207,11 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			}
 		}
 	}
-	if theoremsDivide && !contains(notes, noteDivision) {
+	if theoremNotes.divides && !contains(notes, noteDivision) {
 		notes = append(notes, noteDivision)
+	}
+	if theoremNotes.goNil && !contains(notes, noteGoNil) {
+		notes = append(notes, noteGoNil)
 	}
 	for _, n := range notes {
 		b.WriteString(strings.ReplaceAll(n, "Whisker", lang) + "\n")
@@ -261,11 +268,13 @@ type exporter struct {
 	// The Go functions of the user's module the program calls, and those
 	// they call: by the member a call names, by what was read, and in the
 	// order they were met; goPkgNames holds the import path of each package
-	// name, which names its functions in Lean.
+	// name, which names its functions in Lean, and goPkgClash why a name two
+	// packages have cannot be written.
 	goByMember map[*ast.MemberExpr]*goFunc
 	goByFunc   map[*goreader.Func]*goFunc
 	goOrder    []*goFunc
 	goPkgNames map[string]string
+	goPkgClash map[string]string
 	// The Go structs those functions were read with, by their key (their type
 	// with full import paths), and in the order each is first met after the
 	// structs it holds.
@@ -760,7 +769,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		return wrap(l+" "+op+" "+r, p), typ, nil
 	case *ast.MemberExpr:
-		if field, fieldType, why, ok := t.goField(e); ok {
+		if field, fieldType, why, ok := t.goField(e, parent); ok {
 			return field, fieldType, why
 		}
 	case *ast.CallExpr:
@@ -1123,18 +1132,22 @@ func (e *exporter) def(n string, b *body) string {
 	return head.String() + "\n" + indent(b.term) + "\n"
 }
 
+// clauseNotes is what a contract's clauses do that the header warns of: divide,
+// and take a Go pointer not to be nil.
+type clauseNotes struct{ divides, goNil bool }
+
 // theorems writes the contract of fn as theorems: one per ensures clause, with
 // every requires clause a hypothesis and the clause's `result` the application
 // of the function to its parameters. The reason comes back instead when a
-// clause cannot be written, or calls a function that was not exported. divides
-// says whether a clause divides, which the file has to warn of as it does of a
-// definition that does.
+// clause cannot be written, or calls a function that was not exported. notes
+// says what the clauses do that the file has to warn of as it does of a
+// definition that does it.
 //
 // taken holds the names a theorem or a hypothesis must not have: the
 // definitions, and the theorems written so far.
-func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map[string]bool) (thms []string, divides bool, reason string) {
+func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map[string]bool) (thms []string, notes clauseNotes, reason string) {
 	if len(fn.Ensures) == 0 {
-		return nil, false, ""
+		return nil, clauseNotes{}, ""
 	}
 	b := bodies[fn.Name]
 	var binders strings.Builder
@@ -1160,7 +1173,8 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 				return "", fmt.Sprintf("its contract calls %s, which cannot be exported", c)
 			}
 		}
-		divides = divides || t.b.divides
+		notes.divides = notes.divides || t.b.divides
+		notes.goNil = notes.goNil || t.b.goNil
 		return s, ""
 	}
 
@@ -1197,7 +1211,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 	for i, r := range fn.Requires {
 		s, why := clause(r, "")
 		if why != "" {
-			return nil, false, why
+			return nil, clauseNotes{}, why
 		}
 		fmt.Fprintf(&hyps, " (%s : %s)", hyp(i+1), s)
 	}
@@ -1205,7 +1219,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 	for i, en := range fn.Ensures {
 		s, why := clause(en, call)
 		if why != "" {
-			return nil, false, why
+			return nil, clauseNotes{}, why
 		}
 		tn := fmt.Sprintf("%s_ensures_%d", fn.Name, i+1)
 		for taken[tn] {
@@ -1214,7 +1228,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		taken[tn] = true
 		out = append(out, fmt.Sprintf("theorem %s%s%s : %s := by sorry\n", tn, binders.String(), hyps.String(), s))
 	}
-	return out, divides, ""
+	return out, notes, ""
 }
 
 // groups orders the exported functions so that each comes after those it

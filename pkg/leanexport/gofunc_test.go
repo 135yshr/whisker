@@ -248,6 +248,44 @@ func TestAGoStructIsNamedByItsPackagesName(t *testing.T) {
 	)
 }
 
+// A Go function a contract calls, and the body does not, is written too.
+func TestAContractCallsAGoFunction(t *testing.T) {
+	r := exportGo(t,
+		"func Double(n int) int { return n + n }\n",
+		"fn twice(n Int) Int\n  ensures result == lib.double(n)\n{\n  n * 2\n}\n")
+	wants(t, r, "def lib.Double (n : Int64) : Int64 := n + n\n", "theorem twice_ensures_1", "lib.Double n")
+}
+
+// A contract that reads a Go pointer takes it not to be nil, and the file says
+// so though no definition reads one.
+func TestAContractReadingAGoPointerIsNoted(t *testing.T) {
+	r := exportGo(t,
+		"type Cell struct {\n\tVal int\n}\n\ntype Box struct {\n\tPtr *Cell\n}\n\nfunc MakeBox(v int) Box { return Box{Ptr: &Cell{Val: v}} }\n",
+		"fn mk(v Int) lib.Box { lib.makeBox(v) }\n\nfn k(b lib.Box) Int\n  ensures result == b.ptr.val\n{\n  0\n}\n")
+	wants(t, r, "theorem k_ensures_1", "-- A Go pointer handed to Whisker is taken not to be nil")
+}
+
+// A Go field widened to Whisker's Int is an application, which an argument
+// holds in brackets.
+func TestAWidenedGoFieldIsAnArgumentInBrackets(t *testing.T) {
+	r := exportGo(t,
+		"type Cell struct {\n\tVal uint8\n}\n\nfunc Mk(v uint8) Cell { return Cell{Val: v} }\n",
+		"fn id(x Int) Int { x }\n\nfn g(c lib.Cell) Int { id(c.val) }\n\nfn mk(v Int) lib.Cell { lib.mk(v) }\n")
+	wants(t, r, "def g (c : lib.Cell) : Int64 := id (")
+}
+
+// Two Go packages of one name are not told apart in Lean: a call of either is
+// left out, so that it cannot be written as a call of the other.
+func TestTwoGoPackagesOfOneNameAreLeftOut(t *testing.T) {
+	r := exportGoFiles(t, map[string]string{
+		"lib/lib.go":       "package lib\n\nimport olib \"example.com/app/other/lib\"\n\nfunc F() int { return 1 }\n\nfunc G() int { return olib.F() }\n",
+		"other/lib/lib.go": "package lib\n\nfunc F() int { return 2 }\n",
+	}, "fn f() Int { lib.f() }\n\nfn g() Int { lib.g() }\n")
+	if slices.Contains(r.Exported, "g") || strings.Contains(r.Source, "def lib.G") {
+		t.Errorf("lib.G calls the other lib.F, and was written:\n%s", r.Source)
+	}
+}
+
 // [11] A Go pointer is an Option: nil is none, &T{...} is some, and what it
 // points at is read with get!, which Go panics on where it is nil. A pointer
 // Go hands to Whisker is the struct it points at, as the bridge holds it.

@@ -59,6 +59,7 @@ func (e *exporter) goPackages(prog *ast.Program) {
 	e.goByMember = map[*ast.MemberExpr]*goFunc{}
 	e.goByFunc = map[*goreader.Func]*goFunc{}
 	e.goPkgNames = map[string]string{}
+	e.goPkgClash = map[string]string{}
 	e.goStructs = map[string]*goStruct{}
 	src, _ := e.info.GoPackages.(goSource)
 	for _, s := range prog.Stmts {
@@ -66,39 +67,50 @@ func (e *exporter) goPackages(prog *ast.Program) {
 		if !ok || fn.Effect || len(fn.TypeParams) > 0 {
 			continue
 		}
-		for n := range ast.Preorder(fn) {
-			m, ok := n.(*ast.MemberExpr)
-			if !ok {
-				continue
-			}
-			member, ok := e.info.GoReadFuncs[m]
-			if !ok {
-				continue
-			}
-			if src == nil || member.Func == nil {
-				e.goByMember[m] = &goFunc{why: "the Go function was read, but what was read is not at hand"}
-				continue
-			}
-			f, rej := src.ReadGo(member.Path, member.Name)
-			if rej != nil {
-				e.goByMember[m] = &goFunc{why: rej.Error()}
-				continue
-			}
-			e.goByMember[m] = e.goRegister(f)
-			for _, c := range f.Reached() {
-				e.goRegister(c)
-			}
+		// The contracts are not in what Preorder walks of a function.
+		e.goReadMembers(src, fn)
+		for _, c := range slices.Concat(fn.Requires, fn.Ensures) {
+			e.goReadMembers(src, c)
+		}
+	}
+}
+
+// goReadMembers registers each Go function a member of the node calls.
+func (e *exporter) goReadMembers(src goSource, root ast.Node) {
+	for n := range ast.Preorder(root) {
+		m, ok := n.(*ast.MemberExpr)
+		if !ok {
+			continue
+		}
+		member, ok := e.info.GoReadFuncs[m]
+		if !ok {
+			continue
+		}
+		if src == nil || member.Func == nil {
+			e.goByMember[m] = &goFunc{why: "the Go function was read, but what was read is not at hand"}
+			continue
+		}
+		f, rej := src.ReadGo(member.Path, member.Name)
+		if rej != nil {
+			e.goByMember[m] = &goFunc{why: rej.Error()}
+			continue
+		}
+		e.goByMember[m] = e.goRegister(f)
+		for _, c := range f.Reached() {
+			e.goRegister(c)
 		}
 	}
 }
 
 // goName names something a Go package declares in Lean: the package's name, a
 // dot, and its own. Two packages of one name, which Lean would not tell
-// apart, are refused.
+// apart, are refused: both, as goTranslate leaves out what the first gave.
 func (e *exporter) goName(pkgName, path, n string) (full, why string) {
 	full = goIdent(pkgName) + "." + goIdent(n)
 	if other, ok := e.goPkgNames[pkgName]; ok && other != path {
-		return full, fmt.Sprintf("the Go packages %s and %s are both named %s", other, path, pkgName)
+		why = fmt.Sprintf("the Go packages %s and %s are both named %s", other, path, pkgName)
+		e.goPkgClash[pkgName] = why
+		return full, why
 	}
 	e.goPkgNames[pkgName] = path
 	return full, ""
@@ -291,6 +303,15 @@ func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]strin
 			continue
 		}
 		bodies[g.name] = b
+	}
+	// A function of a package whose name another has too was written under
+	// a name a call of the other's would take for it.
+	for _, g := range e.goOrder {
+		pkg, _, _ := strings.Cut(g.f.Qualified, ".")
+		if why, clash := e.goPkgClash[pkg]; clash {
+			delete(bodies, g.name)
+			reasons[g.name] = why
+		}
 	}
 }
 
@@ -782,7 +803,7 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, parent int) (t
 // goField writes a Whisker program's read of a field of a Go struct, under
 // the name it writes, as the checker found the field: the Whisker value the
 // bridge makes of it.
-func (t *fnTranslator) goField(e *ast.MemberExpr) (term, typ string, bad *unsupported, ok bool) {
+func (t *fnTranslator) goField(e *ast.MemberExpr, parent int) (term, typ string, bad *unsupported, ok bool) {
 	gt, isGo := types.Peel(t.e.info.ExprTypes[e.Object]).(types.GoType)
 	if !isGo {
 		return "", "", nil, false
@@ -816,6 +837,10 @@ func (t *fnTranslator) goField(e *ast.MemberExpr) (term, typ string, bad *unsupp
 		return "", "", unsup("the field %s: %s", ast.ExprString(e), err.reason), true
 	}
 	rt, _ := t.e.leanType(t.e.info.ExprTypes[e])
+	// Widened, the field is an application.
+	if parent > precApp && topLevelSpace(out) {
+		out = "(" + out + ")"
+	}
 	return out, rt, nil, true
 }
 
