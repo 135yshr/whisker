@@ -36,6 +36,9 @@ type Compiler struct {
 	// prop_ functions.
 	propSeed  *uint64
 	propCount int
+	// solver is the path of z3, when the trials of contracts run the inputs
+	// it finds first (see SetSolver).
+	solver string
 	// goPins holds the versions the program pinned its Go imports to, by
 	// import path. It is read where the program is, and used where the build's
 	// go.mod is written. An import with no pin is left for the toolchain to
@@ -351,6 +354,7 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 	gen.SetTypeInfo(typeInfo)
 	gen.SetGoPackages(goSrc.src)
 	gen.SetContractTargets(contractTargets)
+	gen.SetInputSolver(c.inputSolver(prog))
 	if c.coverEnabled {
 		gen.EnableCoverage(filename)
 	}
