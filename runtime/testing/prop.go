@@ -2,7 +2,9 @@ package rttesting
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -218,27 +220,51 @@ func formatValue(v rt.Value) string {
 			return rt.QuoteRune(x.Val)
 		}
 	case *rt.List:
-		return formatList(x)
+		return "[" + formatValues(x.Items) + "]"
+	case *rt.Tuple:
+		return "(" + formatValues(x.Elems) + ")"
+	case *rt.Struct:
+		return formatStruct(x)
+	case *rt.Map:
+		return formatDict(x)
 	}
 	return v.String()
 }
 
-// formatList writes a list as it prints, except that a Rune in it, at any
-// depth of lists, is shown as formatValue shows one, so a NUL in a list is
-// seen.
-func formatList(l *rt.List) string {
-	parts := make([]string, len(l.Items))
-	for i, item := range l.Items {
-		switch x := item.(type) {
-		case *rt.Rune:
-			parts[i] = formatValue(x)
-		case *rt.List:
-			parts[i] = formatList(x)
-		default:
-			parts[i] = item.String()
-		}
+// formatValues writes values one after another, each as formatValue does, so
+// a value in a list, a tuple, a field or a Dict is written as it is on its own:
+// a string quoted, a Rune that cannot be seen escaped.
+func formatValues(vs []rt.Value) string {
+	parts := make([]string, len(vs))
+	for i, v := range vs {
+		parts[i] = formatValue(v)
 	}
-	return "[" + strings.Join(parts, ", ") + "]"
+	return strings.Join(parts, ", ")
+}
+
+// formatStruct writes a record or a variant as a program writes one, its
+// constructor called with its values: Order(0, []), Some(3), and a variant
+// with no values by its name alone, None.
+func formatStruct(k *rt.Struct) string {
+	if k.Sum != "" && len(k.FieldNames) == 0 {
+		return k.Type()
+	}
+	vals := make([]rt.Value, len(k.FieldNames))
+	for i, name := range k.FieldNames {
+		vals[i] = k.Fields[name]
+	}
+	return k.Type() + "(" + formatValues(vals) + ")"
+}
+
+// formatDict writes a Dict as a program writes one, its keys quoted and in
+// order: {"a": 1, "b": 2}.
+func formatDict(m *rt.Map) string {
+	keys := slices.Sorted(maps.Keys(m.Items))
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = strconv.Quote(k) + ": " + formatValue(m.Items[k])
+	}
+	return "{" + strings.Join(parts, ", ") + "}"
 }
 
 // recordSkip prints the line for a check that could not be run, and records it
@@ -263,4 +289,11 @@ func recordProp(name string, passed bool, detail string) rt.Value {
 		results = append(results, testResult{name: name, passed: false, msg: detail})
 	}
 	return rt.NewBool(passed)
+}
+
+// SkipContract reports the contract of a function that cannot be tried on
+// generated inputs, a parameter of a type no value can be generated for, as
+// skipped, with why: the check is not left out without a word.
+func SkipContract(fnName, why string) rt.Value {
+	return recordSkip("contract of "+fnName, why)
 }

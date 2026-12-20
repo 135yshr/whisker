@@ -40,10 +40,12 @@ func NewRand(seed uint64) *rand.Rand {
 	return rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
 }
 
-// GenFor returns the generator of a type by name: int, uint, float, bool, string,
-// list (of int), or list[T] for a list whose elements are T, which may itself
-// be a list: "list[string]", "list[list[uint]]". The bool result is false for
-// a type it does not know.
+// GenFor returns the generator of a type by name: int, uint, rune, float, bool,
+// string, unit, list (of int), or list[T] for a list whose elements are T,
+// which may itself be a list: "list[string]", "list[list[uint]]"; dict[T] for
+// a Dict of string keys holding T; (A, B) for a tuple; and the Name of a type
+// given to Declare, "Order", "__Option[int]". The bool result is false for a
+// type it does not know, and for a declared one that has no value that ends.
 func GenFor(typeName string) (Gen, bool) {
 	if elem, ok := strings.CutPrefix(typeName, "list["); ok {
 		inner, ok := strings.CutSuffix(elem, "]")
@@ -72,7 +74,7 @@ func GenFor(typeName string) (Gen, bool) {
 	case "list":
 		return ListGen(IntGen()), true
 	}
-	return Gen{}, false
+	return declaredGen(typeName)
 }
 
 // pick returns the i-th edge value while there are some left, and reports
