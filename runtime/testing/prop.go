@@ -86,7 +86,17 @@ func ContractProp(fnName string, names, typeNames []string, fn func(args ...rt.V
 		exitFn(2)
 		return rt.NewUnit()
 	}
-	return runProp("contract of "+fnName, names, typeNames, nil, fn, seed, count, fnName)
+	name := "contract of " + fnName
+	switch trial := TrialContract(fnName, names, typeNames, fn, seed, count); trial.Outcome {
+	case TrialPassed:
+		return recordProp(name, true, fmt.Sprintf("(%d cases)", trial.Cases))
+	case TrialSkipped:
+		return recordSkip(name, trial.Message)
+	case TrialFailed:
+		return recordProp(name, false, trial.report())
+	default:
+		return recordProp(name, false, trial.Message)
+	}
 }
 
 // A contract run is skipped when discardNum/discardDen of the inputs tried did

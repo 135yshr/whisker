@@ -1,0 +1,89 @@
+package rttesting_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/135yshr/whisker/runtime/rt"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
+)
+
+// underTen breaks its ensures (result < 10) on every input from 10 up.
+func underTen(args ...rt.Value) rt.Value {
+	n, _ := rt.TryAsInt(args[0])
+	if n >= 10 {
+		rt.Violated(rt.KindEnsures, "g", "result < 10", "t.wsk:1:1", "result", args[0])
+	}
+	return args[0]
+}
+
+// A contract that breaks is reported with the smallest input found, which
+// clause it broke, the whole message and the seed, for verify to show.
+func TestTrialContractFailsWithTheShrunkInput(t *testing.T) {
+	setup(t)
+	got := rttesting.TrialContract("g", []string{"x"}, []string{"int"}, underTen, 7, 100)
+	if got.Outcome != rttesting.TrialFailed || got.Args != "x = 10" || got.Breaks != "ensures result < 10" || got.Seed != 7 {
+		t.Errorf("got %+v", got)
+	}
+	if !strings.Contains(got.Message, "contract violated: g ensures result < 10") {
+		t.Errorf("message %q", got.Message)
+	}
+}
+
+// A contract no input broke passes, with the number of inputs it was run on.
+func TestTrialContractPassesWithTheCasesRun(t *testing.T) {
+	setup(t)
+	got := rttesting.TrialContract("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value { return args[0] }, 7, 30)
+	if got.Outcome != rttesting.TrialPassed || got.Cases != 30 || got.Args != "" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// When nearly every input breaks the function's own requires, the contract
+// was not tried: it is skipped, saying how few inputs were left.
+func TestTrialContractIsSkippedWhenTheRequiresRefusesNearlyAll(t *testing.T) {
+	setup(t)
+	got := rttesting.TrialContract("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
+		if n, _ := rt.TryAsInt(args[0]); n != 12345 {
+			rt.Violated(rt.KindRequires, "f", "x == 12345", "", "x", args[0])
+		}
+		return args[0]
+	}, 7, 100)
+	if got.Outcome != rttesting.TrialSkipped || got.Cases != 0 || got.Attempts != 1000 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// What breaks in a function it calls is named with the whole message: it is
+// not a clause of the function tried.
+func TestTrialContractNamesAnotherFunctionsRequires(t *testing.T) {
+	setup(t)
+	got := rttesting.TrialContract("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
+		rt.Violated(rt.KindRequires, "helper", "x > 0", "t.wsk:2:2", "x", args[0])
+		return args[0]
+	}, 7, 100)
+	if got.Outcome != rttesting.TrialFailed || got.Breaks != "contract violated: helper requires x > 0" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// TryContract prints the trial as one line, the mark and then JSON, with the
+// seed and the number of inputs read from the environment as a prop_ does.
+func TestTryContractPrintsOneMarkedLine(t *testing.T) {
+	out, _ := setup(t)
+	t.Setenv(rttesting.EnvPropSeed, "7")
+	t.Setenv(rttesting.EnvPropCount, "40")
+	rttesting.TryContract("g", []string{"x"}, []string{"int"}, underTen)
+	line, ok := strings.CutPrefix(strings.TrimSuffix(out.String(), "\n"), rttesting.TrialMark)
+	if !ok || strings.Contains(line, "\n") {
+		t.Fatalf("output %q", out.String())
+	}
+	var got rttesting.ContractTrial
+	if err := json.Unmarshal([]byte(line), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Func != "g" || got.Outcome != rttesting.TrialFailed || got.Args != "x = 10" || got.Seed != 7 {
+		t.Errorf("got %+v", got)
+	}
+}
