@@ -20,7 +20,7 @@ func TestAPropertyReportQuotesTheInputAsItWas(t *testing.T) {
 	runProp("prop_s", []string{"s"}, []string{"string"}, examples,
 		func(args ...rt.Value) rt.Value {
 			return &rt.Failure{Message: "error: bad"}
-		}, 1, 1, "")
+		}, 1, 1)
 
 	got := buf.String()
 	for _, want := range []string{`s = "a: b"`, "error: bad", "FAIL: prop_s - falsified by an example"} {

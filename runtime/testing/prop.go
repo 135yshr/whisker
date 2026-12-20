@@ -2,7 +2,6 @@ package rttesting
 
 import (
 	"fmt"
-	"math/rand/v2"
 	"os"
 	"strconv"
 	"strings"
@@ -68,7 +67,7 @@ func Prop(name string, names, typeNames []string, examples [][]rt.Value, fn func
 		exitFn(2)
 		return rt.NewUnit()
 	}
-	return runProp(name, names, typeNames, examples, fn, seed, count, "")
+	return runProp(name, names, typeNames, examples, fn, seed, count)
 }
 
 // ContractProp tries the contract of a function the test file did not write a
@@ -116,7 +115,7 @@ func isPrecondition(fnName string, f *Failure) bool {
 	return f != nil && f.Violation != nil && f.Violation.Kind == rt.KindRequires && f.Violation.Function == fnName
 }
 
-func runProp(name string, names, typeNames []string, examples [][]rt.Value, fn func(args ...rt.Value) rt.Value, seed uint64, count int, contractOf string) rt.Value {
+func runProp(name string, names, typeNames []string, examples [][]rt.Value, fn func(args ...rt.Value) rt.Value, seed uint64, count int) rt.Value {
 	gens := make([]Gen, len(typeNames))
 	for i, tn := range typeNames {
 		g, ok := GenFor(tn)
@@ -125,15 +124,7 @@ func runProp(name string, names, typeNames []string, examples [][]rt.Value, fn f
 		}
 		gens[i] = g
 	}
-	prop := func(args []rt.Value) *Failure {
-		f := callProp(fn, args)
-		if contractOf != "" && isPrecondition(contractOf, f) {
-			// An input the function refuses is no counter-example. Treated as a
-			// pass, shrinking will not be led onto one either.
-			return nil
-		}
-		return f
-	}
+	prop := func(args []rt.Value) *Failure { return callProp(fn, args) }
 
 	fail := func(args []rt.Value, f *Failure, cases int, example bool) rt.Value {
 		small, sf, _ := Shrink(prop, gens, args, f)
@@ -160,9 +151,6 @@ func runProp(name string, names, typeNames []string, examples [][]rt.Value, fn f
 		}
 	}
 	r := NewRand(seed)
-	if contractOf != "" {
-		return runContract(name, contractOf, gens, fn, r, count, fail)
-	}
 	for i := range count {
 		args := make([]rt.Value, len(gens))
 		for j, g := range gens {
@@ -175,32 +163,6 @@ func runProp(name string, names, typeNames []string, examples [][]rt.Value, fn f
 		}
 	}
 	return recordProp(name, true, fmt.Sprintf("(%d cases)", count))
-}
-
-// runContract draws inputs until count of them satisfy the function's
-// requires clauses. An input that does not is dropped without being counted.
-func runContract(name, fnName string, gens []Gen, fn func(args ...rt.Value) rt.Value, r *rand.Rand, count int,
-	fail func([]rt.Value, *Failure, int, bool) rt.Value) rt.Value {
-	valid, attempts := 0, 0
-	for valid < count && attempts < count*attemptsPerCase {
-		args := make([]rt.Value, len(gens))
-		for j, g := range gens {
-			args[j] = g.Generate(r, attempts+j)
-		}
-		attempts++
-		f := callProp(fn, args)
-		if isPrecondition(fnName, f) {
-			continue
-		}
-		valid++
-		if f != nil {
-			return fail(args, f, valid, false)
-		}
-	}
-	if valid < count && (attempts-valid)*discardDen >= attempts*discardNum {
-		return recordSkip(name, fmt.Sprintf("too few valid inputs: only %d of %d generated satisfied requires, so the contract was not tried", valid, attempts))
-	}
-	return recordProp(name, true, fmt.Sprintf("(%d cases)", valid))
 }
 
 // indentLines puts indent at the start of every line of s but the first, which
