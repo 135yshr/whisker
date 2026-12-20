@@ -266,7 +266,7 @@ type genBuilder struct {
 // gen is the generator of n at depth d: a declared type's fields are made at
 // d-1, and at 0 or below every value is one that ends.
 func (b *genBuilder) gen(n *typeNode, d int) (Gen, bool) {
-	if _, ok := nodeRank(n, b.ranks); !ok && n.kind != "list" && n.kind != "dict" {
+	if _, ok := nodeRank(n, b.ranks); !ok {
 		return Gen{}, false
 	}
 	switch n.kind {
@@ -341,12 +341,7 @@ func (b *genBuilder) valid(n *typeNode, seen map[string]bool) bool {
 			return true
 		}
 		seen[n.name] = true
-		d := declared[n.name]
-		fields := slices.Clone(d.Fields)
-		for _, v := range d.Variants {
-			fields = append(fields, v.Fields...)
-		}
-		for _, f := range fields {
+		for _, f := range allFields(declared[n.name]) {
 			fn, ok := parseType(f.Type)
 			if !ok || !b.valid(fn, seen) {
 				return false
@@ -485,7 +480,7 @@ func (b *genBuilder) sum(g *Gen, decl TypeDecl, d int) bool {
 		if !ok {
 			return false
 		}
-		all = append(all, &variantGen{Variant: v, names: fieldNames(v.Fields), gens: gens, recurs: b.recurs(v, decl.Name)})
+		all = append(all, &variantGen{Variant: v, names: fieldNames(v.Fields), gens: gens, recurs: recurs(v, decl.Name)})
 	}
 	if len(all) == 0 {
 		return false
@@ -569,41 +564,39 @@ func sumEdge(all []*variantGen, i int) (v *variantGen, round int, ok bool) {
 }
 
 // recurs reports whether one of v's fields reaches the type named sum.
-func (b *genBuilder) recurs(v Variant, sum string) bool {
+func recurs(v Variant, sum string) bool {
 	seen := map[string]bool{}
-	var reaches func(typeName string) bool
-	reaches = func(typeName string) bool {
-		n, ok := parseType(typeName)
-		if !ok {
-			return false
-		}
-		var walk func(n *typeNode) bool
-		walk = func(n *typeNode) bool {
-			if n.kind == "named" {
-				if n.name == sum {
-					return true
-				}
-				if seen[n.name] {
-					return false
-				}
-				seen[n.name] = true
-				d := declared[n.name]
-				fields := slices.Clone(d.Fields)
-				for _, dv := range d.Variants {
-					fields = append(fields, dv.Fields...)
-				}
-				for _, f := range fields {
-					if reaches(f.Type) {
-						return true
-					}
-				}
-				return false
-			}
-			return slices.ContainsFunc(n.elems, walk)
-		}
-		return walk(n)
+	return slices.ContainsFunc(v.Fields, func(f Field) bool { return reaches(f.Type, sum, seen) })
+}
+
+// reaches reports whether the type named typeName is, or holds, the declared
+// type target. seen holds the declared types already looked into.
+func reaches(typeName, target string, seen map[string]bool) bool {
+	n, ok := parseType(typeName)
+	return ok && nodeReaches(n, target, seen)
+}
+
+func nodeReaches(n *typeNode, target string, seen map[string]bool) bool {
+	if n.kind != "named" {
+		return slices.ContainsFunc(n.elems, func(e *typeNode) bool { return nodeReaches(e, target, seen) })
 	}
-	return slices.ContainsFunc(v.Fields, func(f Field) bool { return reaches(f.Type) })
+	if n.name == target {
+		return true
+	}
+	if seen[n.name] {
+		return false
+	}
+	seen[n.name] = true
+	return slices.ContainsFunc(allFields(declared[n.name]), func(f Field) bool { return reaches(f.Type, target, seen) })
+}
+
+// allFields are the fields of a record, or of every variant of a sum.
+func allFields(d TypeDecl) []Field {
+	fields := slices.Clone(d.Fields)
+	for _, v := range d.Variants {
+		fields = append(fields, v.Fields...)
+	}
+	return fields
 }
 
 // TupleGen generates tuples, each element by its own generator, element j of
