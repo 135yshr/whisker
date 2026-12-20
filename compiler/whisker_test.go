@@ -67,7 +67,7 @@ func TestWhiskerRefusesReservedWords(t *testing.T) {
 // parameter that cannot be generated or fuzzed to the dialect's own type names.
 func TestWhiskerPropAndFuzzMessagesUseWhiskerTypes(t *testing.T) {
 	c := whiskerCompiler()
-	_, err := c.CompileTestToGo("fn propX(x Dict[Int]) {\n  assert(true)\n}\n", "p_test.wsk")
+	_, err := c.CompileTestToGo("fn propX(x Dict) {\n  assert(true)\n}\n", "p_test.wsk")
 	if err == nil {
 		t.Fatal("want an error for a Dict parameter")
 	}
@@ -76,7 +76,7 @@ func TestWhiskerPropAndFuzzMessagesUseWhiskerTypes(t *testing.T) {
 			t.Errorf("message names the retired word %q: %v", bad, err)
 		}
 	}
-	if !strings.Contains(err.Error(), "Int, UInt, Rune, Float, String, Bool or List") {
+	if !strings.Contains(err.Error(), "Int, UInt, Rune, Float, String, Bool, Unit, List, Dict, Option, Result, a tuple, or a type declared from these") {
 		t.Errorf("message does not list Whisker's types: %v", err)
 	}
 }

@@ -28,25 +28,15 @@ func (g *Generator) propTypeName(p ast.Param) (typeName, reason string) {
 }
 
 // propTypeExpr names the generator for a type: a scalar by its name, a list
-// by "list" (of ints) or "list[T]" with the name of its element's generator.
+// by "list" (of ints) or "list[T]" with the name of its element's generator,
+// and the other kinds as rttesting.GenFor reads them, with the declared types
+// they reach recorded for the program to describe (see genTypeName).
 func (g *Generator) propTypeExpr(texpr ast.TypeExpr) (typeName, reason string) {
-	if t, ok := texpr.(*ast.BasicType); ok {
-		switch t.Name {
-		case "int", "uint", "rune", "float", "string", "bool":
-			return t.Name, ""
-		case "List":
-			if len(t.Args) != 1 {
-				return "list", ""
-			}
-			elem, why := g.propTypeExpr(t.Args[0])
-			if why != "" {
-				return "", why
-			}
-			return "list[" + elem + "]", ""
-		}
-		return "", fmt.Sprintf("has a type (%s) that cannot be generated (use %s)", basicWord(t.Name), g.propTypeList())
+	name, culprit := g.genTypeName(texpr)
+	if culprit != "" {
+		return "", fmt.Sprintf("has a type (%s) that cannot be generated (use %s)", cannotGenerate(texpr, culprit), g.propTypeList())
 	}
-	return "", fmt.Sprintf("has a type that cannot be generated (use %s)", g.propTypeList())
+	return name, ""
 }
 
 // addPropFunc checks a prop_ function and records it, with its body as an
@@ -156,5 +146,5 @@ func basicWord(name string) string {
 
 // propTypeList names the types a property parameter may have.
 func (g *Generator) propTypeList() string {
-	return "Int, UInt, Rune, Float, String, Bool or List"
+	return "Int, UInt, Rune, Float, String, Bool, Unit, List, Dict, Option, Result, a tuple, or a type declared from these"
 }

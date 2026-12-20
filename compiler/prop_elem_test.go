@@ -42,9 +42,9 @@ func TestPropWhiskerListGeneratorName(t *testing.T) {
 // that can, not a silent list of ints.
 func TestPropRejectsListOfUngeneratable(t *testing.T) {
 	for _, src := range []string{
-		"fn propA(xs List[Dict[Int]]) {\n assert(true)\n}\n",
-		"fn propA(xs List[List[Dict[Int]]]) {\n assert(true)\n}\n",
-		"fn propA(xs List[(Int, Int)]) {\n assert(true)\n}\n",
+		"fn propA(xs List[Dict]) {\n assert(true)\n}\n",
+		"fn propA(xs List[List[fn(Int) Int]]) {\n assert(true)\n}\n",
+		"fn propA(xs List[(Int, Dynamic)]) {\n assert(true)\n}\n",
 	} {
 		_, err := whiskerCompiler().CompileTestToGo(src, "p_test.wsk")
 		if err == nil || !strings.Contains(err.Error(), "cannot be generated") || !strings.Contains(err.Error(), "UInt") {

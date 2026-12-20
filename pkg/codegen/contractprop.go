@@ -13,12 +13,16 @@ type contractProp struct {
 	fn        *ast.FuncStmt
 	params    []string
 	typeNames []string
+	// skip is, for a function whose contract cannot be tried because a
+	// parameter cannot be generated, what the run reports instead.
+	skip string
 }
 
 // SetContractTargets names the functions of the source under test whose
 // contracts `whisker test` should try on generated inputs. Of those, only a pure
 // function with an ensures clause and parameters that can all be generated is
-// tried; the rest are left alone, and that is not an error.
+// tried, one whose parameters cannot all be generated is reported as skipped,
+// and the rest are left alone, and that is not an error.
 func (g *Generator) SetContractTargets(names []string) {
 	g.contractTargets = make(map[string]bool, len(names))
 	for _, n := range names {
@@ -26,14 +30,35 @@ func (g *Generator) SetContractTargets(names []string) {
 	}
 }
 
-// addContractProp records fn when it is one of the targets and can be tried.
+// addContractProp records fn when it is one of the targets and can be tried,
+// and when what keeps it from being tried is a parameter that cannot be
+// generated, so that the run says so.
 func (g *Generator) addContractProp(fn *ast.FuncStmt) {
 	if !g.contractTargets[fn.Name] || fn.Effect {
 		return
 	}
 	if cp, why := g.trialOf(fn); why == "" {
 		g.contractProps = append(g.contractProps, cp)
+	} else if skip := g.cannotTry(fn); skip != "" {
+		g.contractProps = append(g.contractProps, contractProp{fn: fn, skip: skip})
 	}
+}
+
+// cannotTry says which type keeps fn's contract from being tried, when fn has
+// one to try and a parameter of a type no value can be generated for.
+func (g *Generator) cannotTry(fn *ast.FuncStmt) string {
+	if len(fn.Ensures) == 0 {
+		return ""
+	}
+	for _, p := range fn.Params {
+		if p.TypeAnn == nil {
+			continue
+		}
+		if _, culprit := g.genTypeName(p.TypeAnn); culprit != "" {
+			return "cannot generate a value of type " + cannotGenerate(p.TypeAnn, culprit)
+		}
+	}
+	return ""
 }
 
 // trialOf is how fn's contract is tried on generated inputs, or why it cannot
@@ -72,6 +97,7 @@ func (g *Generator) GenerateTrial(prog *ast.Program, targets []string) (code str
 		return "", nil, err
 	}
 	notTried = map[string]string{}
+	var trials []string
 	for _, stmt := range prog.Stmts {
 		fn, ok := stmt.(*ast.FuncStmt)
 		if !ok || !want[fn.Name] {
@@ -83,14 +109,21 @@ func (g *Generator) GenerateTrial(prog *ast.Program, targets []string) (code str
 			continue
 		}
 		g.ensureImport("testing")
-		g.topLevel = append(g.topLevel, g.trialCall(cp, "TryContract"))
+		trials = append(trials, g.trialCall(cp, "TryContract"))
 	}
+	if call := g.declareCall(); call != "" && len(trials) > 0 {
+		g.topLevel = append(g.topLevel, call)
+	}
+	g.topLevel = append(g.topLevel, trials...)
 	return g.emit(), notTried, nil
 }
 
 // emitContractCall writes the call that tries one function's contract, with
 // the function reached through the boxed values the runner passes it.
 func (g *Generator) emitContractCall(cp contractProp) string {
+	if cp.skip != "" {
+		return fmt.Sprintf("\trt_testing.SkipContract(%q, %q)\n", cp.fn.Name, cp.skip)
+	}
 	return "\t" + g.trialCall(cp, "ContractProp") + "\n"
 }
 
