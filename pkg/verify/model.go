@@ -311,6 +311,25 @@ func number(lit string, p Param) *big.Int {
 // `(_ NaN 11 53)`, the way Go writes a float64, with a point or an exponent so
 // that it reads as a Float.
 func decodeFloat(v sexp) string {
+	f := floatOf(v)
+	switch {
+	case math.IsNaN(f):
+		return "NaN"
+	case math.IsInf(f, 1):
+		return "+Inf"
+	case math.IsInf(f, -1):
+		return "-Inf"
+	}
+	out := strconv.FormatFloat(f, 'g', -1, 64)
+	if !strings.ContainsAny(out, ".e") {
+		out += ".0"
+	}
+	return out
+}
+
+// floatOf is the float64 a Float the solver wrote is (see decodeFloat); NaN
+// for what it cannot read.
+func floatOf(v sexp) float64 {
 	var f float64
 	switch {
 	case len(v.list) == 4 && v.list[0].atom == "_":
@@ -342,19 +361,7 @@ func decodeFloat(v sexp) string {
 	default:
 		f = math.NaN()
 	}
-	switch {
-	case math.IsNaN(f):
-		return "NaN"
-	case math.IsInf(f, 1):
-		return "+Inf"
-	case math.IsInf(f, -1):
-		return "-Inf"
-	}
-	out := strconv.FormatFloat(f, 'g', -1, 64)
-	if !strings.ContainsAny(out, ".e") {
-		out += ".0"
-	}
-	return out
+	return f
 }
 
 // expandLets writes out the let bindings z3 shares subterms of a value with,

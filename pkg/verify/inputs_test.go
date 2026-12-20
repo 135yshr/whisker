@@ -1,0 +1,152 @@
+package verify_test
+
+import (
+	"errors"
+	"math"
+	"os/exec"
+	"testing"
+	"time"
+
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/verify"
+	"github.com/135yshr/whisker/pkg/whisker"
+	"github.com/135yshr/whisker/runtime/rt"
+)
+
+// inputsOf asks the solver for up to n inputs of fn, a function of src, that
+// satisfy its requires.
+func inputsOf(t *testing.T, src, fn string, n int) ([][]rt.Value, error) {
+	t.Helper()
+	z3, err := exec.LookPath("z3")
+	if err != nil {
+		t.Skip("z3 is not installed")
+	}
+	prog, errs := whisker.Parse(src, "p.wsk")
+	if len(errs) > 0 {
+		t.Fatalf("parse: %v", errs)
+	}
+	info, cerrs := checker.New().Check(prog)
+	if len(cerrs) > 0 {
+		t.Fatalf("check: %v", cerrs)
+	}
+	for _, s := range prog.Stmts {
+		if f, ok := s.(*ast.FuncStmt); ok && f.Name == fn {
+			return verify.Inputs(prog, info, f, z3, n, 5*time.Second)
+		}
+	}
+	t.Fatalf("no function %s", fn)
+	return nil, nil
+}
+
+func intOf(v rt.Value) int64 {
+	n, _ := rt.TryAsInt(v)
+	return n
+}
+
+// Each input the solver finds satisfies the requires, and no two are the
+// same.
+func TestInputsSatisfyTheRequires(t *testing.T) {
+	got, err := inputsOf(t, `fn f(n Int, xs List[Int]) Int
+  requires n % 1000 == 7 && len(xs) > 2
+  requires n > 0
+  ensures result > 0
+{
+  n
+}
+`, "f", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 10 {
+		t.Fatalf("got %d inputs: %v", len(got), got)
+	}
+	seen := map[string]bool{}
+	for _, args := range got {
+		n, xs := intOf(args[0]), args[1].(*rt.List)
+		if n%1000 != 7 || n <= 0 || len(xs.Items) <= 2 {
+			t.Errorf("n = %d, xs = %s does not satisfy the requires", n, xs)
+		}
+		key := args[0].String() + " " + args[1].String()
+		if seen[key] {
+			t.Errorf("%s twice", key)
+		}
+		seen[key] = true
+	}
+}
+
+// Some of the inputs are pinned to the edges: 0, the limits, the empty list.
+func TestInputsArePinnedToTheEdges(t *testing.T) {
+	got, err := inputsOf(t, `fn g(n Int, xs List[Int]) Int
+  requires n >= 0
+  requires len(xs) < 3
+  ensures result >= 0
+{
+  n
+}
+`, "g", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var zero, top, empty bool
+	for _, args := range got {
+		zero = zero || intOf(args[0]) == 0
+		top = top || intOf(args[0]) == math.MaxInt64
+		empty = empty || len(args[1].(*rt.List).Items) == 0
+		if intOf(args[0]) < 0 || len(args[1].(*rt.List).Items) >= 3 {
+			t.Errorf("%v does not satisfy the requires", args)
+		}
+	}
+	if !zero || !top || !empty {
+		t.Errorf("no 0 (%v), largest Int (%v) or empty list (%v) in %v", zero, top, empty, got)
+	}
+}
+
+// A requires that calls another function is satisfied as that function is,
+// and floats are finite.
+func TestInputsFollowTheFunctionsTheRequiresCalls(t *testing.T) {
+	got, err := inputsOf(t, `fn isEven(n Int) Bool {
+  n % 2 == 0
+}
+
+fn h(n Int, x Float, u UInt, s String) Int
+  requires isEven(n) && n > 1000
+  requires x > 0.5 && x < 0.75
+  requires u >= 3u
+  requires s == "abc"
+  ensures result > 0
+{
+  n
+}
+`, "h", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) == 0 {
+		t.Fatal("no inputs")
+	}
+	for _, args := range got {
+		n, x := intOf(args[0]), args[1].(*rt.Float).Val
+		u, s := args[2].(*rt.UInt).Val, args[3].(*rt.String).Val
+		if n%2 != 0 || n <= 1000 || !(x > 0.5 && x < 0.75) || u < 3 || s != "abc" {
+			t.Errorf("%v does not satisfy the requires", args)
+		}
+	}
+}
+
+// No input satisfies a requires that contradicts itself.
+func TestNoInputsSatisfyAContradiction(t *testing.T) {
+	got, err := inputsOf(t, "fn f(n Int) Int\n  requires n > 0 && n < 0\n  ensures result > 0\n{\n  n\n}\n", "f", 5)
+	if err != nil || len(got) != 0 {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
+
+// A requires verify does not translate gives no inputs, and says why.
+func TestInputsOfARequiresThatIsNotTranslated(t *testing.T) {
+	got, err := inputsOf(t, "fn f(n Int) Int\n  requires len(toString(n)) == 12\n  ensures result == n\n{\n  n\n}\n", "f", 5)
+	var unsupported *verify.Unsupported
+	if len(got) != 0 || !errors.As(err, &unsupported) {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
