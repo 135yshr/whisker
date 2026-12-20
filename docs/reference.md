@@ -620,7 +620,9 @@ call breaks a contract and returns the report.
 generated inputs, and `whisker verify` proves it with z3. `whisker export lean`
 writes the pure functions as Lean definitions and each `ensures` as a theorem
 with `sorry` for its proof, to be proved there (see the
-[specification](spec.md#contracts)).
+[specification](spec.md#contracts)). A pure Go function of your own module that
+one of them calls is written as well, named as Go names it (`lib.Clamp`) and of
+Go's own integer widths, so that it wraps around as Go's does.
 A function marked `effect` is reported on standard error as
 `skipped: f (has side effects)`, along with
 any pure function that cannot be written, in the order they appear in the file; none

@@ -1,0 +1,903 @@
+package leanexport
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/gopkg"
+	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/types"
+)
+
+// A Go function of the user's module that the checker found read whole
+// (goreader) is written as a definition too, named as Go names it (lib.Clamp),
+// of Go's own types: its integers are Lean's of the same width and sign, which
+// wrap around as Go's do, a string is a String, a struct of the module a
+// structure, and a pointer an Option. What Go panics on (a division by zero, a
+// panic, a nil pointer) has a value in Lean, so a proof speaks of what a Go
+// function returns when it returns.
+
+const noteGo = "-- The Go functions are written as Go runs them: each integer has its Go width and wraps around as Go's does.\n" +
+	"-- Where Go panics (a division by zero, a panic, a nil pointer), Lean gives a value (0, or the type's default)\n" +
+	"-- instead: a proof here speaks of what a Go function returns when it returns. A Whisker integer handed to a\n" +
+	"-- narrower Go one is cut to its width here, where the program stops because it does not fit."
+
+const noteGoNil = "-- A Go pointer handed to Whisker is taken not to be nil, as Whisker holds it as the struct it points at: Lean\n" +
+	"-- reads it with get!, and a proof here does not cover a nil one."
+
+// goSource is what the Go packages a program was checked with offer when they
+// read the module's functions: each as it was read.
+type goSource interface {
+	ReadGo(path, name string) (*goreader.Func, *goreader.Rejection)
+}
+
+// goFunc is a Go function the file may define: what was read, its name in
+// Lean, and why it cannot be written when it cannot.
+type goFunc struct {
+	f    *goreader.Func
+	name string
+	why  string
+}
+
+// goStruct is a struct of the module a Go function was read with: its name
+// in Lean, the type that was read, and why it cannot be written when it
+// cannot.
+type goStruct struct {
+	name string
+	t    goreader.Type
+	why  string
+}
+
+// goPackages registers, before anything is translated, every Go function a
+// pure function of the program calls or its contract does, and every one
+// those reach, so that each is translated once and in the order it is met.
+func (e *exporter) goPackages(prog *ast.Program) {
+	e.goByMember = map[*ast.MemberExpr]*goFunc{}
+	e.goByFunc = map[*goreader.Func]*goFunc{}
+	e.goPkgNames = map[string]string{}
+	e.goPkgClash = map[string]string{}
+	e.goStructs = map[string]*goStruct{}
+	src, _ := e.info.GoPackages.(goSource)
+	for _, s := range prog.Stmts {
+		fn, ok := s.(*ast.FuncStmt)
+		if !ok || fn.Effect || len(fn.TypeParams) > 0 {
+			continue
+		}
+		// The contracts are not in what Preorder walks of a function.
+		e.goReadMembers(src, fn)
+		for _, c := range slices.Concat(fn.Requires, fn.Ensures) {
+			e.goReadMembers(src, c)
+		}
+	}
+}
+
+// goReadMembers registers each Go function a member of the node calls.
+func (e *exporter) goReadMembers(src goSource, root ast.Node) {
+	for n := range ast.Preorder(root) {
+		m, ok := n.(*ast.MemberExpr)
+		if !ok {
+			continue
+		}
+		member, ok := e.info.GoReadFuncs[m]
+		if !ok {
+			continue
+		}
+		if src == nil || member.Func == nil {
+			e.goByMember[m] = &goFunc{why: "the Go function was read, but what was read is not at hand"}
+			continue
+		}
+		f, rej := src.ReadGo(member.Path, member.Name)
+		if rej != nil {
+			e.goByMember[m] = &goFunc{why: rej.Error()}
+			continue
+		}
+		e.goByMember[m] = e.goRegister(f)
+		for _, c := range f.Reached() {
+			e.goRegister(c)
+		}
+	}
+}
+
+// goName names something a Go package declares in Lean: the package's name, a
+// dot, and its own. Two packages of one name, which Lean would not tell
+// apart, are refused: both, as goTranslate leaves out what the first gave.
+func (e *exporter) goName(pkgName, path, n string) (full, why string) {
+	full = goIdent(pkgName) + "." + goIdent(n)
+	if other, ok := e.goPkgNames[pkgName]; ok && other != path {
+		why = fmt.Sprintf("the Go packages %s and %s are both named %s", other, path, pkgName)
+		e.goPkgClash[pkgName] = why
+		return full, why
+	}
+	e.goPkgNames[pkgName] = path
+	return full, ""
+}
+
+// goRegister gives a Go function its Lean name, once.
+func (e *exporter) goRegister(f *goreader.Func) *goFunc {
+	if g, ok := e.goByFunc[f]; ok {
+		return g
+	}
+	pkg, _, _ := strings.Cut(f.Qualified, ".")
+	g := &goFunc{f: f}
+	g.name, g.why = e.goName(pkg, f.Pkg, f.Name)
+	if f.Recv != nil && g.why == "" {
+		g.why = "it is a method, which is not supported"
+	}
+	e.goByFunc[f] = g
+	e.goOrder = append(e.goOrder, g)
+	return g
+}
+
+// goStructOf registers a struct of the module, after the structs it holds, and
+// answers it.
+func (e *exporter) goStructOf(t goreader.Type) *goStruct {
+	if s, ok := e.goStructs[t.Key]; ok {
+		return s
+	}
+	s := &goStruct{t: t}
+	e.goStructs[t.Key] = s
+	// The key is the type with its full import path, example.com/app/lib.Point,
+	// and Go spells it with the name its package declares, geom.Point, which
+	// names its functions too; a struct with no name has neither.
+	dot := strings.LastIndex(t.Key, ".")
+	slash := strings.LastIndex(t.Key, "/")
+	pkgName, _, named := strings.Cut(t.Go, ".")
+	if strings.HasPrefix(t.Key, "struct{") || dot < slash || dot < 0 || !named {
+		s.why = fmt.Sprintf("the Go type %s is a struct with no name", t.Go)
+		return s
+	}
+	s.name, s.why = e.goName(pkgName, t.Key[:dot], t.Key[dot+1:])
+	for _, f := range t.Fields {
+		if _, err := e.goType(f.Type); err != nil && s.why == "" {
+			s.why = fmt.Sprintf("its field %s: %s", f.Name, err.reason)
+		}
+	}
+	e.goStructOrder = append(e.goStructOrder, s)
+	return s
+}
+
+// structure writes a struct as a Lean structure. It derives what a proof needs
+// of one: equality to decide, a default, which get! and panic! give, and a
+// way to show it.
+func (e *exporter) structure(s *goStruct) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "structure %s where\n", s.name)
+	for _, f := range s.t.Fields {
+		ty, _ := e.goType(f.Type)
+		fmt.Fprintf(&b, "  %s : %s\n", goIdent(f.Name), ty)
+	}
+	b.WriteString("  deriving Repr, Inhabited, DecidableEq\n")
+	return b.String()
+}
+
+// goIdent writes a Go name as a Lean identifier: in «guillemets» when Lean
+// reserves it or it has a character Lean's names do not (x#2, the name the
+// reader gives a second x).
+func goIdent(n string) string {
+	for _, r := range n {
+		if r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			return "«" + n + "»"
+		}
+	}
+	return name(n)
+}
+
+// goType writes a Go type as Lean's.
+func (e *exporter) goType(t goreader.Type) (string, *unsupported) {
+	switch t.Kind {
+	case goreader.Int:
+		if t.Signed {
+			return fmt.Sprintf("Int%d", t.Bits), nil
+		}
+		return fmt.Sprintf("UInt%d", t.Bits), nil
+	case goreader.UInt:
+		return "UInt64", nil
+	case goreader.Bool:
+		return "Bool", nil
+	case goreader.String:
+		if t.Bytes {
+			return "", unsup("the Go type %s, a slice of bytes, is not supported", t.Go)
+		}
+		// Lean's String, as Whisker's is: what Lean cannot say of one, a byte
+		// or a part cut at a byte, is not translated.
+		return "String", nil
+	case goreader.Struct:
+		s := e.goStructOf(t)
+		if s.why != "" {
+			return "", unsup("%s", s.why)
+		}
+		return s.name, nil
+	case goreader.PointerKind:
+		// nil is none; what a pointer points at is a value of its own, as
+		// the reader reads it, so the pointer is the value or nothing.
+		el, err := e.goType(*t.Elem)
+		if err != nil {
+			return "", err
+		}
+		return "Option " + atom(el), nil
+	}
+	return "", unsup("the Go type %s is not supported", t.Go)
+}
+
+func isGoInt(t goreader.Type) bool { return t.Kind == goreader.Int || t.Kind == goreader.UInt }
+
+func isGoSigned(t goreader.Type) bool { return t.Kind == goreader.Int && t.Signed }
+
+// goBits is the width of an integer type.
+func goBits(t goreader.Type) int {
+	if t.Kind == goreader.UInt {
+		return 64
+	}
+	return t.Bits
+}
+
+// convertInt writes x, of the Lean integer type from (signed or not), as one
+// of the type to, keeping the low bits or extending the sign, as Go converts.
+// x is an atom.
+func convertInt(x, from string, fromSigned bool, to string) string {
+	if from == to {
+		return x
+	}
+	// Through Int from a signed type and Nat from an unsigned one; ofInt and
+	// ofNat keep the low bits.
+	if fromSigned {
+		return fmt.Sprintf("%s.ofInt %s.toInt", to, x)
+	}
+	return fmt.Sprintf("%s.ofNat %s.toNat", to, x)
+}
+
+// atom parenthesizes a term that is not one: that has a space outside its
+// brackets.
+func atom(s string) string {
+	if !topLevelSpace(s) {
+		return s
+	}
+	return "(" + s + ")"
+}
+
+// topLevelSpace reports whether s has a space or a line break outside its
+// brackets and its string and character literals.
+func topLevelSpace(s string) bool {
+	depth := 0
+	var quote rune
+	escaped := false
+	for _, r := range s {
+		switch {
+		case escaped:
+			escaped = false
+		case quote != 0 && r == '\\':
+			escaped = true
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			}
+		case r == '"' || r == '\'':
+			quote = r
+		case r == '(' || r == '[' || r == '{':
+			depth++
+		case r == ')' || r == ']' || r == '}':
+			depth--
+		case (r == ' ' || r == '\n') && depth == 0:
+			return true
+		}
+	}
+	return false
+}
+
+// goTranslate writes every registered Go function, or says why it cannot be.
+func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]string) {
+	// A call registers what it calls, which goPackages registered already.
+	for i := 0; i < len(e.goOrder); i++ {
+		g := e.goOrder[i]
+		if g.why != "" {
+			reasons[g.name] = g.why
+			continue
+		}
+		b, err := e.goBody(g)
+		if err != nil {
+			reasons[g.name] = err.reason
+			continue
+		}
+		bodies[g.name] = b
+	}
+	// A function of a package whose name another has too was written under
+	// a name a call of the other's would take for it.
+	for _, g := range e.goOrder {
+		pkg, _, _ := strings.Cut(g.f.Qualified, ".")
+		if why, clash := e.goPkgClash[pkg]; clash {
+			delete(bodies, g.name)
+			reasons[g.name] = why
+		}
+	}
+}
+
+// goTranslator writes one Go function.
+type goTranslator struct {
+	e *exporter
+	g *goFunc
+	b *body
+}
+
+func (e *exporter) goBody(g *goFunc) (*body, *unsupported) {
+	t := &goTranslator{e: e, g: g, b: &body{calls: map[string]bool{}, goDef: true}}
+	for _, p := range g.f.Params {
+		lt, err := e.goType(p.Type)
+		if err != nil {
+			return nil, unsup("parameter %s: %s", p.Name, err.reason)
+		}
+		t.b.params = append(t.b.params, param{name: goIdent(p.Name), typ: lt})
+	}
+	if len(g.f.Results) != 1 {
+		return nil, unsup("it has %d results, and only one is supported", len(g.f.Results))
+	}
+	ret, err := e.goType(g.f.Results[0].Type)
+	if err != nil {
+		return nil, unsup("its result: %s", err.reason)
+	}
+	t.b.ret = ret
+	term, err := t.stmts(g.f.Body)
+	if err != nil {
+		return nil, err
+	}
+	t.b.term = term
+	return t.b, nil
+}
+
+// maxGoTerm bounds a definition: an if whose branches run on is written with
+// what follows it in each, which doubles that much.
+const maxGoTerm = 1 << 20
+
+// stmts writes a run of statements as one term. An if is written with the
+// statements after it in each branch, as a branch that does not return runs on
+// into them.
+func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
+	for i, s := range list {
+		rest := list[i+1:]
+		switch s := s.(type) {
+		case *goreader.Return:
+			if len(s.Values) != 1 {
+				return "", unsup("%s: it returns %d results, and only one is supported", s.At, len(s.Values))
+			}
+			x, _, err := t.expr(s.Values[0], 0)
+			return x, err
+		case *goreader.Panic:
+			return "panic! " + leanString(s.Message), nil
+		case *goreader.Assign:
+			if len(s.Targets) != len(s.Values) {
+				return "", unsup("%s: it takes apart the results of a call, and a Go function of several results is not supported", s.At)
+			}
+			var names, typs, vals []string
+			for j, target := range s.Targets {
+				v, _, err := t.expr(s.Values[j], 0)
+				if err != nil {
+					return "", err
+				}
+				ty, err := t.e.goType(s.Values[j].Type())
+				if err != nil {
+					return "", unsup("%s: %s", s.At, err.reason)
+				}
+				if target == "_" {
+					// A discarded value binds nothing, and changes nothing a
+					// Go function returns when it returns.
+					continue
+				}
+				names = append(names, goIdent(target))
+				typs = append(typs, ty)
+				vals = append(vals, v)
+			}
+			after, err := t.stmts(rest)
+			if err != nil {
+				return "", err
+			}
+			switch len(names) {
+			case 0:
+				return after, nil
+			case 1:
+				return fmt.Sprintf("let %s : %s := %s\n%s", names[0], typs[0], vals[0], after), nil
+			}
+			return fmt.Sprintf("let (%s) : %s := (%s)\n%s", strings.Join(names, ", "), strings.Join(typs, " × "), strings.Join(vals, ", "), after), nil
+		case *goreader.If:
+			cond, _, err := t.expr(s.Cond, 0)
+			if err != nil {
+				return "", err
+			}
+			then, err := t.stmts(slices.Concat(s.Then, rest))
+			if err != nil {
+				return "", err
+			}
+			other, err := t.stmts(slices.Concat(s.Else, rest))
+			if err != nil {
+				return "", err
+			}
+			out := fmt.Sprintf("if %s then\n%s\nelse\n%s", cond, indent(then), indent(other))
+			if len(out) > maxGoTerm {
+				return "", unsup("%s: it has too many branches that run on to be written out", s.At)
+			}
+			return out, nil
+		case *goreader.For:
+			return "", unsup("%s: it has a loop, which is not supported", s.At)
+		default:
+			return "", unsup("it has a statement (%T) that is not supported", s)
+		}
+	}
+	return "", unsup("a path through it ends without returning")
+}
+
+// Lean's precedences, for the operators written here. A bitwise operator is
+// given one just above the comparisons, below Lean's own for it, and its
+// operands are parenthesized whenever they are operators, as Go's and Lean's
+// precedences of them differ.
+var goBinOps = map[string]struct {
+	lean string
+	prec int
+}{
+	"||": {"||", 30}, "&&": {"&&", 35},
+	"==": {"==", 50}, "!=": {"!=", 50}, "<": {"<", 50}, "<=": {"<=", 50}, ">": {">", 50}, ">=": {">=", 50},
+	"+": {"+", 65}, "-": {"-", 65}, "*": {"*", 70}, "/": {"/", 70}, "%": {"%", 70},
+	"&": {"&&&", precBits}, "|": {"|||", precBits}, "^": {"^^^", precBits}, "&^": {"&&&", precBits},
+}
+
+const precBits = 51
+
+// selectable writes x so that a field can be read off it with a dot: a name,
+// or a field or what a pointer points at read off one, as it is, and
+// anything else in parentheses.
+func selectable(x goreader.Expr, term string) string {
+	_, isVar := x.(*goreader.Var)
+	_, isSelect := x.(*goreader.Select)
+	_, isDeref := x.(*goreader.Deref)
+	if isVar || isSelect || isDeref {
+		return term
+	}
+	return "(" + term + ")"
+}
+
+// expr writes an expression; parent is the precedence of where it stands.
+func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err *unsupported) {
+	wrap := func(s string, prec int) string {
+		if parent > prec {
+			return "(" + s + ")"
+		}
+		return s
+	}
+	ty, terr := t.e.goType(x.Type())
+	switch x := x.(type) {
+	case *goreader.Lit:
+		switch {
+		case x.T.Kind == goreader.Bool:
+			return fmt.Sprint(x.Bool), "Bool", nil
+		case x.T.Kind == goreader.String && !x.T.Bytes:
+			if !utf8.ValidString(x.Str) {
+				return "", "", unsup("%s: the string %q is not valid UTF-8: Lean's String holds characters, not bytes", x.At, x.Str)
+			}
+			return leanString(x.Str), "String", nil
+		case isGoInt(x.T) && x.Int != nil:
+			s := x.Int.String()
+			if x.Int.Sign() < 0 {
+				s = "(" + s + ")"
+			}
+			return s, ty, nil
+		}
+		return "", "", unsup("%s: the constant %s is not supported", x.At, x.T.Go)
+	case *goreader.Var:
+		if terr != nil {
+			return "", "", unsup("%s: %s", x.At, terr.reason)
+		}
+		return goIdent(x.Name), ty, nil
+	case *goreader.Unary:
+		if terr != nil {
+			return "", "", unsup("%s: %s", x.At, terr.reason)
+		}
+		op := map[string]string{"-": "-", "^": "~~~", "!": "!"}[x.Op]
+		if op == "" {
+			return "", "", unsup("%s: the operator %s is not supported", x.At, x.Op)
+		}
+		v, _, err := t.expr(x.X, precAtom)
+		if err != nil {
+			return "", "", err
+		}
+		if strings.HasPrefix(v, "-") {
+			v = "(" + v + ")"
+		}
+		return wrap(op+v, 1000), ty, nil
+	case *goreader.Binary:
+		return t.binary(x, parent)
+	case *goreader.Convert:
+		from, err := t.e.goType(x.X.Type())
+		if err != nil {
+			return "", "", unsup("%s: %s", x.At, err.reason)
+		}
+		if terr != nil {
+			return "", "", unsup("%s: %s", x.At, terr.reason)
+		}
+		v, _, err := t.expr(x.X, precAtom)
+		if err != nil {
+			return "", "", err
+		}
+		if from == ty || !isGoInt(x.T) {
+			return v, ty, nil
+		}
+		return wrap(convertInt(v, from, isGoSigned(x.X.Type()), ty), precApp), ty, nil
+	case *goreader.Call:
+		if len(x.Results) != 1 {
+			return "", "", unsup("%s: a call of %s, which has %d results, is not supported", x.At, x.Func.Qualified, len(x.Results))
+		}
+		callee := t.e.goRegister(x.Func)
+		t.b.calls[callee.name] = true
+		if callee == t.g {
+			t.b.recursive = true
+		}
+		parts := []string{callee.name}
+		for _, a := range x.Args {
+			s, _, err := t.expr(a, precAtom)
+			if err != nil {
+				return "", "", err
+			}
+			parts = append(parts, s)
+		}
+		rt, err := t.e.goType(x.Results[0])
+		if err != nil {
+			return "", "", unsup("%s: %s", x.At, err.reason)
+		}
+		return wrap(strings.Join(parts, " "), precApp), rt, nil
+	case *goreader.Len:
+		v, vt, err := t.expr(x.X, precAtom)
+		if err != nil {
+			return "", "", err
+		}
+		if vt != "String" {
+			return "", "", unsup("%s: the length of a %s is not supported", x.At, x.X.Type().Go)
+		}
+		if terr != nil {
+			return "", "", unsup("%s: %s", x.At, terr.reason)
+		}
+		// Go's len of a string is its length in bytes, its UTF-8's.
+		return wrap(fmt.Sprintf("%s.ofNat %s.utf8ByteSize", ty, v), precApp), ty, nil
+	case *goreader.Index:
+		if x.X.Type().Kind == goreader.String {
+			return "", "", unsup("%s: a byte of a string is not supported: Lean's String holds characters, not bytes", x.At)
+		}
+	case *goreader.Slice:
+		if x.X.Type().Kind == goreader.String {
+			return "", "", unsup("%s: a part of a string is not supported: Go cuts it at a byte, which may be inside a character", x.At)
+		}
+	case *goreader.Runes:
+		return "", "", unsup("%s: the runes of a string are not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
+	case *goreader.RunesString:
+		return "", "", unsup("%s: a string of runes is not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
+	case *goreader.Composite:
+		if x.T.Kind != goreader.Struct {
+			break
+		}
+		if terr != nil {
+			return "", "", unsup("%s: %s", x.At, terr.reason)
+		}
+		parts := make([]string, len(x.Fields))
+		for i, f := range x.Fields {
+			v, _, err := t.expr(f, 0)
+			if err != nil {
+				return "", "", err
+			}
+			parts[i] = goIdent(x.T.Fields[i].Name) + " := " + v
+		}
+		return "{ " + strings.Join(parts, ", ") + " : " + ty + " }", ty, nil
+	case *goreader.Select:
+		v, _, err := t.expr(x.X, precAtom)
+		if err != nil {
+			return "", "", err
+		}
+		if terr != nil {
+			return "", "", unsup("%s: %s", x.At, terr.reason)
+		}
+		return selectable(x.X, v) + "." + goIdent(x.X.Type().Fields[x.Field].Name), ty, nil
+	case *goreader.Ref:
+		v, _, err := t.expr(x.X, precAtom)
+		if err != nil {
+			return "", "", err
+		}
+		if terr != nil {
+			return "", "", unsup("%s: %s", x.At, terr.reason)
+		}
+		return wrap("some "+v, precApp), ty, nil
+	case *goreader.Deref:
+		v, _, err := t.expr(x.X, precAtom)
+		if err != nil {
+			return "", "", err
+		}
+		if terr != nil {
+			return "", "", unsup("%s: %s", x.At, terr.reason)
+		}
+		// Go panics on a nil pointer; get! gives the default there.
+		return selectable(x.X, v) + ".get!", ty, nil
+	case *goreader.Nil:
+		if x.T.Kind != goreader.PointerKind {
+			break
+		}
+		if terr != nil {
+			return "", "", unsup("%s: %s", x.At, terr.reason)
+		}
+		return "none", ty, nil
+	case *goreader.IsNil:
+		if x.X.Type().Kind != goreader.PointerKind {
+			break
+		}
+		v, _, err := t.expr(x.X, precAtom)
+		if err != nil {
+			return "", "", err
+		}
+		return selectable(x.X, v) + ".isNone", "Bool", nil
+	}
+	return "", "", unsup("%s: the Go expression %s is not supported", x.Pos(), goExprKind(x))
+}
+
+// goExprKind says what an expression that is not written is.
+func goExprKind(x goreader.Expr) string {
+	switch x := x.(type) {
+	case *goreader.Composite:
+		return "of a " + x.T.Go + " written out"
+	case *goreader.Index:
+		return "indexing a " + x.X.Type().Go
+	case *goreader.Slice:
+		return "slicing a " + x.X.Type().Go
+	case *goreader.Append:
+		return "append"
+	case *goreader.Make:
+		return "make"
+	case *goreader.Update:
+		return "writing an element of a " + x.X.Type().Go
+	case *goreader.Lookup, *goreader.Delete:
+		return "on a map"
+	case *goreader.Nil, *goreader.IsNil:
+		return "nil of a " + x.Type().Go
+	}
+	return fmt.Sprintf("(%T)", x)
+}
+
+// binary writes x op y. A shift is written as Go makes it: by a count of the
+// width or more, a left shift and an unsigned right shift are 0, and a signed
+// right shift is -1 or 0 by the sign, where Lean takes the count modulo the
+// width.
+func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string, bad *unsupported) {
+	wrap := func(s string, prec int) string {
+		if parent > prec {
+			return "(" + s + ")"
+		}
+		return s
+	}
+	ty, err := t.e.goType(x.T)
+	if err != nil {
+		return "", "", unsup("%s: %s", x.At, err.reason)
+	}
+	if x.Op == "<<" || x.Op == ">>" {
+		return t.shift(x, ty, parent)
+	}
+	op, ok := goBinOps[x.Op]
+	if !ok {
+		return "", "", unsup("%s: the operator %s is not supported", x.At, x.Op)
+	}
+	lp, rp := op.prec, op.prec+1
+	if op.prec == precBits {
+		lp, rp = precAtom, precAtom
+	}
+	l, _, err := t.expr(x.X, lp)
+	if err != nil {
+		return "", "", err
+	}
+	r, _, err := t.expr(x.Y, rp)
+	if err != nil {
+		return "", "", err
+	}
+	if x.Op == "/" || x.Op == "%" {
+		t.b.divides = true
+	}
+	if x.Op == "&^" {
+		r = "~~~" + r
+	}
+	if x.Op == "+" && x.T.Kind == goreader.String {
+		return wrap(l+" ++ "+r, op.prec), ty, nil
+	}
+	return wrap(l+" "+op.lean+" "+r, op.prec), ty, nil
+}
+
+func (t *goTranslator) shift(x *goreader.Binary, ty string, parent int) (term, typ string, bad *unsupported) {
+	wrap := func(s string, prec int) string {
+		if parent > prec {
+			return "(" + s + ")"
+		}
+		return s
+	}
+	op := "<<<"
+	if x.Op == ">>" {
+		op = ">>>"
+	}
+	v, _, err := t.expr(x.X, precAtom)
+	if err != nil {
+		return "", "", err
+	}
+	w := goBits(x.T)
+	// What a count of the width or more makes.
+	over := "0"
+	if x.Op == ">>" && isGoSigned(x.T) {
+		over = fmt.Sprintf("if %s < 0 then -1 else 0", v)
+	}
+	if lit, ok := x.Y.(*goreader.Lit); ok && lit.Int != nil {
+		if lit.Int.Sign() < 0 {
+			return "", "", unsup("%s: a shift by a negative count", x.At)
+		}
+		if lit.Int.IsInt64() && lit.Int.Int64() < int64(w) {
+			return wrap(v+" "+op+" "+lit.Int.String(), precBits), ty, nil
+		}
+		return wrap(over, 0), ty, nil
+	}
+	if !isGoInt(x.Y.Type()) {
+		return "", "", unsup("%s: a shift by a count of the type %s", x.At, x.Y.Type().Go)
+	}
+	c, _, err := t.expr(x.Y, precAtom)
+	if err != nil {
+		return "", "", err
+	}
+	n := c + ".toNat"
+	if isGoSigned(x.Y.Type()) {
+		// A negative count panics in Go.
+		n = c + ".toInt.toNat"
+	}
+	return wrap(fmt.Sprintf("if %s < %d then %s %s %s.ofNat %s else %s", n, w, v, op, ty, n, over), 0), ty, nil
+}
+
+// goCall writes a call, in a Whisker function, of the Go function the member
+// m names: each argument as the Go parameter's type, as the bridge hands it
+// over, and the result as the Whisker type it comes back as.
+func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, parent int) (term, typ string, bad *unsupported) {
+	written := ast.ExprString(e.Fn)
+	g := t.e.goByMember[m]
+	if g == nil || g.f == nil {
+		why := "it was not read"
+		if g != nil {
+			why = g.why
+		}
+		return "", "", unsup("a call of %s is not supported: %s", written, why)
+	}
+	f := g.f
+	if len(e.Args) != len(f.Params) || len(f.Results) != 1 {
+		return "", "", unsup("the call %s is not fully applied, or gives several results", ast.ExprString(e))
+	}
+	t.b.calls[g.name] = true
+	parts := []string{g.name}
+	for i, a := range e.Args {
+		s, at, err := t.expr(a, precAtom)
+		if err != nil {
+			return "", "", err
+		}
+		wt := at
+		if ty, ok := t.e.info.ExprTypes[a]; ok {
+			if lt, why := t.e.leanType(ty); why == "" {
+				wt = lt
+			}
+		}
+		if at == "" && wt != "" {
+			// A literal has no type Lean sees until it is told.
+			s = fmt.Sprintf("(%s : %s)", s, wt)
+		}
+		gs, err := t.e.toGo(s, wt, f.Params[i].Type)
+		if err != nil {
+			return "", "", unsup("parameter %s of %s: %s", f.Params[i].Name, written, err.reason)
+		}
+		parts = append(parts, atom(gs))
+	}
+	call := strings.Join(parts, " ")
+	out, err := t.fromGo(call, f.Results[0].Type, t.e.info.ExprTypes[e])
+	if err != nil {
+		return "", "", unsup("the result of %s: %s", written, err.reason)
+	}
+	rt, _ := t.e.leanType(t.e.info.ExprTypes[e])
+	if parent > precApp && topLevelSpace(out) {
+		return "(" + out + ")", rt, nil
+	}
+	return out, rt, nil
+}
+
+// goField writes a Whisker program's read of a field of a Go struct, under
+// the name it writes, as the checker found the field: the Whisker value the
+// bridge makes of it.
+func (t *fnTranslator) goField(e *ast.MemberExpr, parent int) (term, typ string, bad *unsupported, ok bool) {
+	gt, isGo := types.Peel(t.e.info.ExprTypes[e.Object]).(types.GoType)
+	if !isGo {
+		return "", "", nil, false
+	}
+	s, known := t.e.goStructs[gt.Pkg+"."+gt.Name]
+	if !known || s.why != "" {
+		return "", "", unsup("the field %s of the Go type %s, which is not a struct a Go function written here was read with", ast.ExprString(e), gt.Name), true
+	}
+	var names []string
+	for _, f := range s.t.Fields {
+		if f.Exported {
+			names = append(names, f.Name)
+		}
+	}
+	pick, _ := gopkg.Match(e.Member, names)
+	i := slices.IndexFunc(s.t.Fields, func(f goreader.Field) bool { return f.Name == pick })
+	if pick == "" || i < 0 {
+		return "", "", unsup("the Go struct %s has no field %s", s.name, e.Member), true
+	}
+	obj, _, err := t.expr(e.Object, precAtom)
+	if err != nil {
+		return "", "", err, true
+	}
+	if c, isCall := e.Object.(*ast.CallExpr); isCall && len(c.Args) == 0 {
+		// A definition with no parameters is a name, which a dot would go
+		// on with.
+		obj = "(" + obj + ")"
+	}
+	out, err := t.fromGo(obj+"."+goIdent(pick), s.t.Fields[i].Type, t.e.info.ExprTypes[e])
+	if err != nil {
+		return "", "", unsup("the field %s: %s", ast.ExprString(e), err.reason), true
+	}
+	rt, _ := t.e.leanType(t.e.info.ExprTypes[e])
+	// Widened, the field is an application.
+	if parent > precApp && topLevelSpace(out) {
+		out = "(" + out + ")"
+	}
+	return out, rt, nil, true
+}
+
+// toGo writes the Whisker value s, of the Lean type wt, as the bridge hands
+// it to a Go parameter of the type gt: a struct a pointer is wanted for is
+// handed over as one.
+func (e *exporter) toGo(s, wt string, gt goreader.Type) (string, *unsupported) {
+	lt, err := e.goType(gt)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case wt == lt:
+		return s, nil
+	case wt == "Int64" && isGoInt(gt):
+		return convertInt(atom(s), "Int64", true, lt), nil
+	case wt == "Nat" && lt == "UInt64":
+		return "UInt64.ofNat " + atom(s), nil
+	case gt.Kind == goreader.PointerKind && gt.Elem.Kind == goreader.Struct && lt == "Option "+atom(wt):
+		return "some " + atom(s), nil
+	}
+	return "", unsup("a %s is handed to a Go %s", wt, gt.Go)
+}
+
+// fromGo writes the Go value x, of the Go type gt, as the Whisker value of
+// the type wt the bridge makes of it: an integer is the same number, and a
+// pointer to a struct the struct, taken not to be nil.
+func (t *fnTranslator) fromGo(x string, gt goreader.Type, w types.Type) (string, *unsupported) {
+	wt, why := t.e.leanType(w)
+	if why != "" {
+		return "", unsup("%s", why)
+	}
+	lt, err := t.e.goType(gt)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case wt == lt:
+		return x, nil
+	case wt == "Int64" && isGoInt(gt):
+		return convertInt(atom(x), lt, isGoSigned(gt), "Int64"), nil
+	case wt == "Nat" && isGoInt(gt) && !isGoSigned(gt):
+		return atom(x) + ".toNat", nil
+	case gt.Kind == goreader.PointerKind && gt.Elem.Kind == goreader.Struct && lt == "Option "+atom(wt):
+		t.b.goNil = true
+		return atom(x) + ".get!", nil
+	}
+	return "", unsup("a Go %s comes back as a %s", gt.Go, wt)
+}
+
+// goMember answers the member a call names when it is a Go function of the
+// user's module that was read.
+func (t *fnTranslator) goMember(e *ast.CallExpr) (*ast.MemberExpr, bool) {
+	m, ok := e.Fn.(*ast.MemberExpr)
+	if !ok {
+		return nil, false
+	}
+	_, ok = t.e.info.GoReadFuncs[m]
+	return m, ok
+}

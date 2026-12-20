@@ -1729,6 +1729,29 @@ Three tools use contracts:
   for its proof, to be proved in Lean. A function it cannot translate is left
   out and named on standard error as `skipped: name (reason)`; the reason names
   a type in lower case, such as `fn(int) int` and `List[int]`.
+
+  A pure Go function of your own module that such a function calls (see [Go
+  functions that are pure](#go-functions-that-are-pure)) is written too, with
+  those it calls, named as Go names it (`lib.Clamp`) and of Go's own types: an
+  `int32` is Lean's `Int32`, which wraps around as Go's does, a `uint64` a
+  `UInt64`, a `bool` a `Bool`, a `string` a `String`, a struct of the module a
+  `structure` written ahead of the definitions, and a pointer an `Option`, with
+  nil as `none`. A Whisker value handed to it is converted as the bridge
+  converts it, and what comes back is widened. `if`, `return`, a `switch`,
+  local variables, calls and recursion are written; an `if` that does not
+  return is written with what follows it in each branch. A shift by the width
+  or more gives what Go gives, not Lean's count taken modulo the width. Where Go
+  panics (a division by zero, a `panic`, a nil pointer), Lean gives a value, 0
+  or the type's default, so a proof speaks of what the Go function returns when
+  it returns; a Whisker integer handed to a narrower Go one is cut to its width,
+  where the program stops instead; and a pointer Go hands to Whisker is taken
+  not to be nil. The file says so at its top. A loop, a slice, a map, an
+  `error`, several results, a method, a byte, a part or the runes of a string,
+  and a string literal that is not valid UTF-8 are not written: the Go function
+  is skipped with the reason, and so is
+  a function that calls it. A recursive Go function needs its termination shown
+  in Lean, as a Whisker one does; `prove` names it as the file does,
+  `### termination lib.Depth`.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
   fill in each `sorry`; see [Prove](#prove).
 
