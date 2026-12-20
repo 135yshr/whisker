@@ -1,3 +1,8 @@
+# [v0.111.0](https://github.com/135yshr/whisker/compare/v0.110.0...v0.111.0) (2026-12-20)
+
+## ✨ New Features
+- [`d097f67`](https://github.com/135yshr/whisker/commit/d097f67)  feat: verify tries the contract of a function it does not prove (#185) (Issues: [`#185`](https://github.com/135yshr/whisker/issues/185) [`#181`](https://github.com/135yshr/whisker/issues/181))
+
 # [v0.110.0](https://github.com/135yshr/whisker/compare/v0.109.0...v0.110.0) (2026-12-20)
 
 ## ✨ New Features
