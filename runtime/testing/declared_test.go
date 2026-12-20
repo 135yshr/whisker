@@ -375,6 +375,26 @@ func TestPropOverARecordShrinks(t *testing.T) {
 	}
 }
 
+// A candidate that only prints as the value shrunk is still tried: Box([""])
+// and Box([]) print alike, yet the second is smaller.
+func TestShrinkTriesACandidateThatPrintsAlike(t *testing.T) {
+	Declare(TypeDecl{Name: "Box", Type: "Box", Fields: []Field{{Name: "items", Type: "list[string]"}}})
+	g, ok := GenFor("Box")
+	if !ok {
+		t.Fatal("no generator of Box")
+	}
+	box := func(items ...rt.Value) rt.Value { return rt.NewStruct("Box", []string{"items"}, rt.NewList(items...)) }
+	start, want := box(rt.NewString("")), box()
+	if start.String() != want.String() {
+		t.Fatalf("%s and %s no longer print alike; the test needs two that do", start, want)
+	}
+	prop := func([]rt.Value) *Failure { return failIf(true) }
+	got, _, _ := Shrink(prop, []Gen{g}, []rt.Value{start}, &Failure{Kind: FailAssert})
+	if !sameValue(got[0], want) {
+		t.Errorf("shrunk to %s, want %s", formatValue(got[0]), formatValue(want))
+	}
+}
+
 // A contract that cannot be tried is reported as skipped, saying why, rather
 // than left out without a word.
 func TestSkipContractSaysWhy(t *testing.T) {
