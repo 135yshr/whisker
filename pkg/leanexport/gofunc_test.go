@@ -286,7 +286,8 @@ func TestWhatGoCannotBeWrittenSaysWhy(t *testing.T) {
 					got = append(got, s.Func+": "+s.Reason)
 				}
 				all := strings.Join(got, "\n")
-				if tc.goWhy != "" && !strings.Contains(all, "lib.F: ") || !strings.Contains(all, tc.goWhy) || !strings.Contains(all, "f: ") || !strings.Contains(all, tc.fWhy) {
+				goLeftOut := tc.goWhy == "" || (strings.Contains(all, "lib.F: ") && strings.Contains(all, tc.goWhy))
+				if !goLeftOut || !strings.Contains(all, "f: ") || !strings.Contains(all, tc.fWhy) {
 					t.Errorf("skipped:\n%s", all)
 				}
 				return

@@ -94,8 +94,8 @@ func (e *exporter) goPackages(prog *ast.Program) {
 // goName names something a Go package declares in Lean: the package's name, a
 // dot, and its own. Two packages of one name, which Lean would not tell
 // apart, are refused.
-func (e *exporter) goName(pkgName, path, n string) (string, string) {
-	full := goIdent(pkgName) + "." + goIdent(n)
+func (e *exporter) goName(pkgName, path, n string) (full, why string) {
+	full = goIdent(pkgName) + "." + goIdent(n)
 	if other, ok := e.goPkgNames[pkgName]; ok && other != path {
 		return full, fmt.Sprintf("the Go packages %s and %s are both named %s", other, path, pkgName)
 	}
@@ -424,8 +424,10 @@ const precBits = 51
 // or a field or what a pointer points at read off one, as it is, and
 // anything else in parentheses.
 func selectable(x goreader.Expr, term string) string {
-	switch x.(type) {
-	case *goreader.Var, *goreader.Select, *goreader.Deref:
+	_, isVar := x.(*goreader.Var)
+	_, isSelect := x.(*goreader.Select)
+	_, isDeref := x.(*goreader.Deref)
+	if isVar || isSelect || isDeref {
 		return term
 	}
 	return "(" + term + ")"
