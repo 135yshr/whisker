@@ -78,12 +78,34 @@ func TestInputsThatBreakRequiresAreDroppedNotCounted(t *testing.T) {
 }
 
 func TestAContractThatAlmostNothingSatisfiesIsSkipped(t *testing.T) {
-	out, failed := runWithCompanion(t, "fn f(x Int) Int\n  requires x == 123456789\n  ensures result > 0\n{\n  x\n}\n", anyTest)
+	// x % 1000 == 7 is no shape a trial reads, so nearly every input is
+	// dropped; the skip names the clause that dropped them.
+	out, failed := runWithCompanion(t, "fn f(x Int) Int\n  requires x % 1000 == 7\n  ensures result > 0\n{\n  x\n}\n", anyTest)
 	if failed {
 		t.Errorf("a skip is not a failure:\n%s", out)
 	}
-	if !strings.Contains(out, "SKIP: contract of f") || !strings.Contains(out, "(1 skipped)") {
+	if !strings.Contains(out, "SKIP: contract of f") || !strings.Contains(out, "(1 skipped)") ||
+		!strings.Contains(out, "most were refused by requires x % 1000 == 7") {
 		t.Errorf("want a SKIP:\n%s", out)
+	}
+}
+
+// The bounds and orders a requires states narrow the generators, so a
+// contract that almost no random input satisfies is still tried in full.
+func TestTheShapesOfTheRequiresNarrowTheInputs(t *testing.T) {
+	out, failed := runWithCompanion(t, `
+fn f(n Int, lo Int, hi Int, xs List[Int], x Float) Int
+  requires n == 123456789
+  requires 0 <= lo && lo < hi && hi < 10
+  requires len(xs) > 15
+  requires x > 1000000.0
+  ensures result == n
+{
+  n
+}
+`, anyTest)
+	if failed || !strings.Contains(out, "PASS: contract of f (100 cases)") {
+		t.Errorf("failed=%v:\n%s", failed, out)
 	}
 }
 

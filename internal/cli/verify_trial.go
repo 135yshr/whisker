@@ -11,9 +11,12 @@ import (
 )
 
 // tryContracts tries the contracts of fns, functions of the program in path,
-// on generated inputs (see compiler.TryContracts). A test stands in a trial.
+// on generated inputs (see compiler.TryContracts), with the inputs z3 finds
+// to satisfy their requires run first. A test stands in a trial.
 var tryContracts = func(path string, fns []string, seed uint64, count int) (*compiler.ContractTrials, error) {
-	return compiler.New(nil).TryContracts(path, fns, seed, count)
+	c := compiler.New(nil)
+	useSolver(c)
+	return c.TryContracts(path, fns, seed, count)
 }
 
 // runCandidates runs each function of the file that is unknown with an input
@@ -126,6 +129,9 @@ func tryUnproved(path string, order []*ast.FuncStmt, outcomes map[string]*outcom
 			o.trial = fmt.Sprintf("found by a run on generated inputs, seed %d", t.Seed)
 		case rttesting.TrialPassed:
 			o.trial = fmt.Sprintf("tried: %d generated inputs did not break it, seed %d", t.Cases, t.Seed)
+			if t.Solved > 0 {
+				o.trial = fmt.Sprintf("tried: %d inputs did not break it, %d of them from z3, seed %d", t.Cases, t.Solved, t.Seed)
+			}
 		default:
 			o.trial = "not tried: " + t.Message
 		}

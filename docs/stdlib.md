@@ -347,7 +347,8 @@ alongside it and runs the file's top level. Then it runs:
   below);
 - each pure function in `foo.wsk` with an `ensures` contract that takes
   parameters of types inputs can be generated for (those of a property, below),
-  tried on generated inputs and reported as `contract of <name>`, and reported as
+  tried on generated inputs, made to satisfy its `requires` where it can be
+  read, and reported as `contract of <name>`, and reported as
   `SKIP: contract of <name> - cannot generate a value of type <type>` when a
   parameter's type cannot be generated; see [Contracts](spec.md#contracts);
 - every function named `exampleXxx`, which takes no parameters and compares

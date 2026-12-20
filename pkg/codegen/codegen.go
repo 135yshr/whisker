@@ -30,6 +30,9 @@ type Generator struct {
 	// contractTargets are the functions whose contracts are tried on generated
 	// inputs, and contractProps those of them that can be.
 	contractTargets map[string]bool
+	// solveInputs, when set, finds inputs that satisfy a function's requires,
+	// which its trial runs first (see SetInputSolver).
+	solveInputs InputSolver
 	// contracted names the top-level functions that have a precondition, so a
 	// call of one can note where it is made from.
 	contracted        map[string]bool

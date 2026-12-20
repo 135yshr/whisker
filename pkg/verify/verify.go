@@ -593,7 +593,10 @@ func assumed(reqs []string, n int) []string {
 }
 
 type translator struct {
-	prog map[string]*ast.FuncStmt
+	// requiresOnly translates the requires clauses alone, into one obligation
+	// whose models are the inputs that satisfy them (see Inputs).
+	requiresOnly bool
+	prog         map[string]*ast.FuncStmt
 	// program is the program prog is the functions of.
 	program *ast.Program
 	// consts are the program's top-level bindings, by name; a name bound twice
@@ -881,6 +884,16 @@ func translateUnfolding(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncS
 // translateIn is translateUnfolding; with standalone, a callee without a
 // contract is not opened (see translates).
 func translateIn(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, group map[string]bool, measure int, standalone bool) (*Verification, error) {
+	t := newTranslator(prog, info, fn, expand, unfold, group, measure, standalone)
+	if !expand {
+		t.proving = t.lemmaTarget(fn)
+	}
+	return t.run()
+}
+
+// newTranslator is the translator of fn, a function of prog, as translateIn
+// makes it.
+func newTranslator(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, expand bool, unfold int, group map[string]bool, measure int, standalone bool) *translator {
 	t := &translator{
 		standalone: standalone,
 		program:    prog,
@@ -917,17 +930,19 @@ func translateIn(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, ex
 			}
 		}
 	}
-	if !expand {
-		t.proving = t.lemmaTarget(fn)
-	}
+	return t
+}
+
+// run translates the translator's function.
+func (t *translator) run() (*Verification, error) {
 	v, err := t.translate()
 	if err != nil {
 		if u, ok := err.(*unsupported); ok {
-			return nil, &Unsupported{Func: fn.Name, Reason: u.reason}
+			return nil, &Unsupported{Func: t.fn.Name, Reason: u.reason}
 		}
 		return nil, err
 	}
-	v.prog, v.info, v.fn = prog, info, fn
+	v.prog, v.info, v.fn = t.program, t.info, t.fn
 	return v, nil
 }
 
@@ -1165,7 +1180,7 @@ func (t *translator) translate() (*Verification, error) {
 		return nil, unsup("its type is unknown")
 	}
 	ret, why := t.sortOf(ft.Return)
-	if why != "" {
+	if why != "" && !t.requiresOnly {
 		return nil, unsup("its result: %s", why)
 	}
 	t.retSort = ret
@@ -1234,6 +1249,15 @@ func (t *translator) translate() (*Verification, error) {
 		requires = append(requires, r)
 	}
 	t.assume = -1
+	if t.requiresOnly {
+		terms := make([]string, len(requires))
+		for i, r := range requires {
+			terms[i] = r.term
+		}
+		head := t.head(fn.Name, "requires", terms, t.reached)
+		v.Obligations = []Obligation{{Kind: "requires", Description: "requires", Script: finish(head, "true"), head: head, goal: "true"}}
+		return v, nil
+	}
 
 	t.inBody = true
 	body, err := t.block(fn.Body, env, nil)

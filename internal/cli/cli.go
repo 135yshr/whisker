@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/linter"
+	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -325,6 +327,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		}
 	}
 
+	useSolver(c)
 	hasFailure := false
 	for _, f := range files {
 		fmt.Fprintf(os.Stdout, "=== Testing %s ===\n", f)
@@ -337,6 +340,22 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		os.Exit(1)
 	}
 }
+
+// useSolver has the contracts c tries run first the inputs z3 finds to
+// satisfy each function's requires, when z3 is on the PATH. Without it they
+// run generated inputs alone, as they do on a machine with no z3.
+func useSolver(c *compiler.Compiler) {
+	if z3, err := verify.FindSolver(); err == nil {
+		c.SetSolver(z3)
+		c.SetSolveTimeout(solveTimeout)
+	}
+}
+
+// solveTimeout is how long useSolver gives the solver for one function's
+// inputs; zero keeps the compiler's own (see compiler.SetSolveTimeout). A test
+// that counts the inputs found sets it, so that a busy machine does not
+// change the count.
+var solveTimeout time.Duration
 
 // reportTestError says what went wrong with a test file, unless the file's own
 // test binary has already said it.

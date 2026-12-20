@@ -39,9 +39,12 @@ type ContractTrial struct {
 	Func    string `json:"func"`
 	Outcome string `json:"outcome"`
 	// Cases is how many inputs satisfied the requires and were run, and
-	// Attempts how many were generated.
+	// Attempts how many were tried, those the solver found included.
 	Cases    int `json:"cases"`
 	Attempts int `json:"attempts"`
+	// Solved is how many of the Cases were inputs the solver found (see
+	// Solved), run before the generated ones.
+	Solved int `json:"solved,omitempty"`
 	// Args is, for a failure, the smallest input found that breaks the
 	// contract, as `x = 1, y = 2`, and Original the input first found, when
 	// shrinking changed it.
@@ -63,7 +66,7 @@ type ContractTrial struct {
 // calls promise on trust, as verify's proof does: an input on which one of them
 // breaks its ensures is dropped, as one fnName refuses is, and that function
 // answers for it. With EnvTrialFunc set to another function, it does nothing.
-func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value) rt.Value {
+func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, hints ...Hint) rt.Value {
 	if only := os.Getenv(EnvTrialFunc); only != "" && only != fnName {
 		return rt.NewUnit()
 	}
@@ -72,7 +75,7 @@ func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Va
 	if err != nil {
 		trial.Message = err.Error()
 	} else {
-		trial = trialContract(fnName, names, typeNames, fn, seed, count, true)
+		trial = trialContract(fnName, names, typeNames, fn, seed, count, true, hints)
 	}
 	line, err := json.Marshal(trial)
 	if err != nil {
@@ -87,27 +90,25 @@ func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Va
 // being counted: one the function refuses is no counterexample. A result that
 // breaks an ensures clause, or any other failure, falsifies the contract, and
 // the input is shrunk. When nearly every input is dropped the contract was not
-// really tried, and the trial is skipped.
-func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int) ContractTrial {
-	return trialContract(fnName, names, typeNames, fn, seed, count, false)
+// really tried, and the trial is skipped. hints, what the requires says of
+// the inputs, narrow the generators and give inputs to run first (see Hint).
+func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, hints ...Hint) ContractTrial {
+	return trialContract(fnName, names, typeNames, fn, seed, count, false, hints)
 }
 
 // trialContract is TrialContract, dropping as well, when trustCallees is set,
 // an input on which another function breaks its ensures.
-func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, trustCallees bool) ContractTrial {
+func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, trustCallees bool, hints []Hint) ContractTrial {
 	trial := ContractTrial{Func: fnName, Seed: seed}
 	dropped := func(args []rt.Value, f *Failure) bool {
 		return isRefusal(fnName, names, args, f) || trustCallees && isCalleePromise(fnName, f)
 	}
-	gens := make([]Gen, len(typeNames))
-	for i, tn := range typeNames {
-		g, ok := GenFor(tn)
-		if !ok {
-			trial.Outcome, trial.Message = TrialError, fmt.Sprintf("error: cannot generate a value of type %s", tn)
-			return trial
-		}
-		gens[i] = g
+	plan, why := planInputs(typeNames, hints)
+	if why != "" {
+		trial.Outcome, trial.Message = TrialError, why
+		return trial
 	}
+	gens := plan.gens
 	prop := func(args []rt.Value) *Failure {
 		f := callProp(fn, args)
 		if dropped(args, f) {
@@ -117,18 +118,36 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		}
 		return f
 	}
+	// refusedBy counts the inputs each requires clause refused, for a skip to
+	// name the one that refused the most.
+	refusedBy := map[string]int{}
 	r := NewRand(seed)
-	for trial.Cases < count && trial.Attempts < count*attemptsPerCase {
-		args := make([]rt.Value, len(gens))
-		for j, g := range gens {
-			args[j] = g.Generate(r, trial.Attempts+j)
+	// The inputs the solver found are run first, then generated ones. Those
+	// the solver found are tried on top of the attempts the generated ones are
+	// given, so that refused ones do not leave the generated none.
+	solved, generated := 0, 0
+	for trial.Cases < count && generated < count*attemptsPerCase {
+		var args []rt.Value
+		fromSolver := solved < len(plan.solved)
+		if fromSolver {
+			args = plan.solved[solved]
+			solved++
+		} else {
+			args = plan.generate(r, generated)
+			generated++
 		}
 		trial.Attempts++
 		f := callProp(fn, args)
 		if dropped(args, f) {
+			if isPrecondition(fnName, f) {
+				refusedBy[f.Violation.Clause]++
+			}
 			continue
 		}
 		trial.Cases++
+		if fromSolver {
+			trial.Solved++
+		}
 		if f != nil {
 			small, sf, _ := Shrink(prop, gens, args, f)
 			if sf == nil {
@@ -149,11 +168,30 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		if trustCallees {
 			kept = "satisfied requires and kept the ensures of the functions it calls"
 		}
-		trial.Message = fmt.Sprintf("too few valid inputs: only %d of %d generated %s, so the contract was not tried", trial.Cases, trial.Attempts, kept)
+		made := "generated"
+		if trial.Solved > 0 {
+			made = fmt.Sprintf("inputs, %d of them from z3,", trial.Solved)
+		}
+		trial.Message = fmt.Sprintf("too few valid inputs: only %d of %d %s %s, so the contract was not tried", trial.Cases, trial.Attempts, made, kept)
+		if clause := mostRefusing(refusedBy); clause != "" {
+			trial.Message += "; most were refused by requires " + clause
+		}
 		return trial
 	}
 	trial.Outcome = TrialPassed
 	return trial
+}
+
+// mostRefusing is the clause that refused the most inputs, the first in the
+// order of their text among those that refused as many; "" when none did.
+func mostRefusing(refusedBy map[string]int) string {
+	most := ""
+	for clause, n := range refusedBy {
+		if most == "" || n > refusedBy[most] || n == refusedBy[most] && clause < most {
+			most = clause
+		}
+	}
+	return most
 }
 
 // isRefusal reports whether a failure is fnName refusing args, the input it
@@ -249,6 +287,15 @@ func breaksOf(fnName string, f *Failure) string {
 	}
 	line, _, _ := strings.Cut(f.Msg, "\n")
 	return line
+}
+
+// cases is how many inputs a trial that passed was run on, and how many of
+// them the solver found, as `whisker test` prints it: "(100 cases, 12 from z3)".
+func (t ContractTrial) cases() string {
+	if t.Solved > 0 {
+		return fmt.Sprintf("(%d cases, %d from z3)", t.Cases, t.Solved)
+	}
+	return fmt.Sprintf("(%d cases)", t.Cases)
 }
 
 // report is a failed trial as `whisker test` prints it.

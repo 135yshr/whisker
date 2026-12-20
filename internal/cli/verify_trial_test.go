@@ -174,13 +174,42 @@ func TestVerifyRunsTheSolversCandidateOfAnUnknownFunction(t *testing.T) {
 }
 
 // When nearly every input breaks the requires, the contract was not tried,
-// and the line says so; the status is what it was.
+// and the line says so, naming the clause; the status is what it was. The
+// requires is no shape the trial reads, and verify does not translate it, so
+// no input is made to satisfy it.
 func TestVerifySaysWhenTheRequiresLeftNothingToTry(t *testing.T) {
 	needTrial(t)
+	src := "fn f(n Int) Int\n  requires len(toString(n)) == 12\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
+	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
+	if code != 0 || !strings.Contains(out, "skipped: f (") ||
+		!strings.Contains(out, "  not tried: too few valid inputs: only 0 of 1000 generated satisfied requires") ||
+		!strings.Contains(out, "most were refused by requires len(toString(n)) == 12") {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
+// A requires whose shape the trial reads narrows the inputs of verify's
+// trial too: a function verify skips is still tried in full.
+func TestVerifyTriesAFunctionWhoseRequiresIsStrict(t *testing.T) {
+	needTrial(t)
+	enoughTimeToSolve(t)
 	src := "fn f(n Int) Int\n  requires n == 123456789\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
 	if code != 0 || !strings.Contains(out, "skipped: f (") ||
-		!strings.Contains(out, "  not tried: too few valid inputs: only 0 of 1000 generated satisfied requires") {
+		!strings.Contains(out, "  tried: 100 inputs did not break it, 1 of them from z3, seed 7") {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
+// verify's trial runs first the inputs z3 finds to satisfy the requires, and
+// says how many of the inputs tried it found.
+func TestVerifyTriesTheInputsTheSolverFound(t *testing.T) {
+	needTrial(t)
+	enoughTimeToSolve(t)
+	t.Setenv("WHISKER_PROP_COUNT", "10")
+	src := "fn f(n Int) Int\n  requires n % 1000 == 7\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
+	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
+	if code != 0 || !strings.Contains(out, "  tried: 10 inputs did not break it, 10 of them from z3, seed 7") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
