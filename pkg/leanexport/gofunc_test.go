@@ -212,6 +212,48 @@ func TestGoStringBytesAreLeftOut(t *testing.T) {
 	}
 }
 
+// [10] A Go struct of the module is a Lean structure of its fields, built and
+// read as Go builds and reads it; Whisker reads its fields under the names it
+// writes.
+func TestGoStructs(t *testing.T) {
+	r := exportGo(t,
+		"type Point struct {\n\tX, Y int\n}\n\ntype Box struct {\n\tMin, Max Point\n\tName     string\n}\n\nfunc Origin() Point { return Point{} }\n\nfunc Shift(p Point, d int) Point { return Point{X: p.X + d, Y: p.Y} }\n\nfunc Width(b Box) int { return b.Max.X - b.Min.X }\n",
+		"fn shift(p lib.Point, d Int) lib.Point { lib.shift(p, d) }\n\nfn width(b lib.Box) Int { lib.width(b) }\n\nfn sumOf(p lib.Point) Int { p.x + p.y }\n\nfn originX() Int { lib.origin().x }\n")
+	wants(t, r,
+		"structure lib.Point where\n  X : Int64\n  Y : Int64\n  deriving Repr, Inhabited, DecidableEq\n",
+		"structure lib.Box where\n  Min : lib.Point\n  Max : lib.Point\n  Name : String\n  deriving Repr, Inhabited, DecidableEq\n",
+		"def lib.Origin : lib.Point := { X := 0, Y := 0 : lib.Point }\n",
+		"def lib.Shift (p : lib.Point) (d : Int64) : lib.Point := { X := p.X + d, Y := p.Y : lib.Point }\n",
+		"def lib.Width (b : lib.Box) : Int64 := b.Max.X - b.Min.X\n",
+		"def shift (p : lib.Point) (d : Int64) : lib.Point := lib.Shift p d\n",
+		"def width (b : lib.Box) : Int64 := lib.Width b\n",
+		"def sumOf (p : lib.Point) : Int64 := p.X + p.Y\n",
+		"def originX : Int64 := (lib.Origin).X\n",
+	)
+	if strings.Index(r.Source, "structure lib.Box") > strings.Index(r.Source, "def lib.Origin") ||
+		strings.Index(r.Source, "structure lib.Point") > strings.Index(r.Source, "structure lib.Box") {
+		t.Errorf("each structure should come before what uses it:\n%s", r.Source)
+	}
+}
+
+// [11] A Go pointer is an Option: nil is none, &T{...} is some, and what it
+// points at is read with get!, which Go panics on where it is nil. A pointer
+// Go hands to Whisker is the struct it points at, as the bridge holds it.
+func TestGoPointers(t *testing.T) {
+	r := exportGo(t,
+		"type Cell struct {\n\tVal int\n}\n\nfunc NewCell(v int) *Cell {\n\tif v < 0 {\n\t\treturn nil\n\t}\n\treturn &Cell{Val: v}\n}\n\nfunc ValOr(c *Cell, d int) int {\n\tif c == nil {\n\t\treturn d\n\t}\n\treturn c.Val\n}\n\nfunc Get(c *Cell) int { return c.Val }\n",
+		"fn valOr(v Int, d Int) Int { lib.valOr(lib.newCell(v), d) }\n\nfn get(c lib.Cell) Int { lib.get(c) }\n\nfn made(v Int) Int { lib.newCell(v).val }\n")
+	wants(t, r,
+		"def lib.NewCell (v : Int64) : Option lib.Cell :=\n  if v < 0 then\n    none\n  else\n    some { Val := v : lib.Cell }\n",
+		"def lib.ValOr (c : Option lib.Cell) (d : Int64) : Int64 :=\n  if c.isNone then\n    d\n  else\n    c.get!.Val\n",
+		"def lib.Get (c : Option lib.Cell) : Int64 := c.get!.Val\n",
+		"def valOr (v : Int64) (d : Int64) : Int64 := lib.ValOr (some (lib.NewCell v).get!) d\n",
+		"def get (c : lib.Cell) : Int64 := lib.Get (some c)\n",
+		"def made (v : Int64) : Int64 := (lib.NewCell v).get!.Val\n",
+		"-- A Go pointer handed to Whisker is taken not to be nil",
+	)
+}
+
 // [7] Go's bitwise operators and bools.
 func TestGoBitwiseAndBools(t *testing.T) {
 	r := exportGo(t,

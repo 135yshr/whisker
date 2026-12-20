@@ -198,6 +198,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			if bd.goDef && !contains(notes, noteGo) {
 				notes = append(notes, noteGo)
 			}
+			if bd.goNil && !contains(notes, noteGoNil) {
+				notes = append(notes, noteGoNil)
+			}
 		}
 	}
 	if theoremsDivide && !contains(notes, noteDivision) {
@@ -207,6 +210,13 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		b.WriteString(strings.ReplaceAll(n, "Whisker", lang) + "\n")
 	}
 	b.WriteString("\nnamespace " + lang + "\n")
+	// The structs of the Go functions written come first, each after those
+	// it holds.
+	for _, s := range e.goStructOrder {
+		if s.why == "" {
+			b.WriteString("\n" + e.structure(s))
+		}
+	}
 	for _, g := range groups {
 		b.WriteString("\n")
 		if len(g) > 1 {
@@ -256,6 +266,11 @@ type exporter struct {
 	goByFunc   map[*goreader.Func]*goFunc
 	goOrder    []*goFunc
 	goPkgNames map[string]string
+	// The Go structs those functions were read with, by their key (their type
+	// with full import paths), and in the order each is first met after the
+	// structs it holds.
+	goStructs     map[string]*goStruct
+	goStructOrder []*goStruct
 }
 
 // body is a translated function: its term, and what it calls.
@@ -269,6 +284,9 @@ type body struct {
 	// goDef is set for a Go function's, whose name and parameters are
 	// written already.
 	goDef bool
+	// goNil is set where a Go pointer is handed to Whisker, which holds it as
+	// the struct it points at.
+	goNil bool
 }
 
 type param struct {
@@ -280,7 +298,7 @@ type param struct {
 const reasonRune = "a Rune holds any int32, and Lean's Char only a code point, so a Rune is not exported"
 
 // leanType writes a type as Lean's: a list is a List, a tuple a product.
-func leanType(t types.Type) (lean, reason string) {
+func (e *exporter) leanType(t types.Type) (lean, reason string) {
 	switch tt := types.Unwrap(t).(type) {
 	case types.IntType:
 		return "Int64", ""
@@ -304,7 +322,7 @@ func leanType(t types.Type) (lean, reason string) {
 	case nil:
 		return "", "a type is unknown"
 	case types.ListType:
-		el, why := leanType(tt.Elem)
+		el, why := e.leanType(tt.Elem)
 		if why != "" {
 			return "", "it uses a list whose elements Lean cannot say: " + why
 		}
@@ -315,7 +333,7 @@ func leanType(t types.Type) (lean, reason string) {
 	case types.TupleType:
 		parts := make([]string, len(tt.Elems))
 		for i, et := range tt.Elems {
-			el, why := leanType(et)
+			el, why := e.leanType(et)
 			if why != "" {
 				return "", fmt.Sprintf("it uses a tuple %s whose elements Lean cannot say: %s", t, why)
 			}
@@ -330,6 +348,13 @@ func leanType(t types.Type) (lean, reason string) {
 		return "", "it uses a dict (Dict)"
 	case types.StructType, types.SumType, types.NewType:
 		return "", "it uses a struct or a type of its own"
+	case types.GoType:
+		// A struct of the module that a Go function written here was read
+		// with: its structure. A pointer to one is held as the struct.
+		if s, ok := e.goStructs[tt.Pkg+"."+tt.Name]; ok && s.why == "" && tt.Pointee == nil {
+			return s.name, ""
+		}
+		return "", fmt.Sprintf("it uses the Go type %s, which is not a struct a Go function written here was read with", t)
 	}
 	return "", fmt.Sprintf("the type %s is not supported", t)
 }
@@ -436,14 +461,14 @@ func (e *exporter) translate(fn *ast.FuncStmt) (b *body, why string) {
 		if p.TypeAnn == nil {
 			return nil, fmt.Sprintf("parameter %s has no type", p.Name)
 		}
-		lt, reason := leanType(ft.Params[i])
+		lt, reason := e.leanType(ft.Params[i])
 		if reason != "" {
 			return nil, fmt.Sprintf("parameter %s: %s", p.Name, reason)
 		}
 		t.b.params = append(t.b.params, param{p.Name, lt, ft.Params[i]})
 		t.vars[p.Name] = lt
 	}
-	ret, why := leanType(ft.Return)
+	ret, why := e.leanType(ft.Return)
 	if why != "" {
 		return nil, "its result: " + why
 	}
@@ -540,7 +565,7 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 			// infer for the expression: `1 - 2` is a Nat to Lean unless it is
 			// told.
 			if ty, ok := t.e.info.ExprTypes[s.Value]; ok {
-				if lt, why := leanType(ty); why == "" {
+				if lt, why := t.e.leanType(ty); why == "" {
 					vt = lt
 				}
 			}
@@ -670,7 +695,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		if t.result == "" {
 			return "", "", unsup("the returned value is used where there is none")
 		}
-		rt, _ := leanType(t.e.info.FuncTypes[t.fn.Name].Return)
+		rt, _ := t.e.leanType(t.e.info.FuncTypes[t.fn.Name].Return)
 		if parent > precApp && strings.Contains(t.result, " ") {
 			return "(" + t.result + ")", rt, nil
 		}
@@ -734,6 +759,10 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			typ = "Bool"
 		}
 		return wrap(l+" "+op+" "+r, p), typ, nil
+	case *ast.MemberExpr:
+		if field, fieldType, why, ok := t.goField(e); ok {
+			return field, fieldType, why
+		}
 	case *ast.CallExpr:
 		if m, ok := t.goMember(e); ok {
 			return t.goCall(e, m, parent)
@@ -765,7 +794,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			parts = append(parts, s)
 		}
 		ft := t.e.info.FuncTypes[id.Name]
-		rt, _ := leanType(ft.Return)
+		rt, _ := t.e.leanType(ft.Return)
 		return wrap(strings.Join(parts, " "), precApp), rt, nil
 	case *ast.MatchExpr:
 		return t.match(e, parent)
@@ -820,7 +849,7 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 		// Built from literals alone, the subject has no type Lean can see and
 		// would be a Nat, where `1 - 2` is 0; it is given the checker's type.
 		if ty, ok := t.e.info.ExprTypes[e.Subject]; ok {
-			if lt, why := leanType(ty); why == "" {
+			if lt, why := t.e.leanType(ty); why == "" {
 				subj = fmt.Sprintf("(%s : %s)", subj, lt)
 				st = lt
 			}

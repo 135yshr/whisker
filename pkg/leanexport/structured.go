@@ -19,7 +19,7 @@ func (t *fnTranslator) typeOf(e ast.Expr) string {
 	if !ok {
 		return ""
 	}
-	lt, why := leanType(ty)
+	lt, why := t.e.leanType(ty)
 	if why != "" {
 		return ""
 	}
@@ -63,7 +63,7 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 	case *ast.BindPattern:
 		lt := ""
 		if ty != nil {
-			lt, _ = leanType(ty)
+			lt, _ = t.e.leanType(ty)
 		}
 		return name(p.Name), []boundVar{{p.Name, lt}}, nil
 	case *ast.LiteralPattern:
@@ -73,7 +73,7 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 			return "", nil, unsup("a value compared in a match that takes a list or a tuple apart (%s) is not supported", ast.ExprString(p.Value))
 		}
 		if ty != nil {
-			if lt, why := leanType(ty); why == "" && !fitsLean(p.Value, lt) {
+			if lt, why := t.e.leanType(ty); why == "" && !fitsLean(p.Value, lt) {
 				return "", nil, unsup("a pattern %s does not fit the type %s of what is matched", ast.ExprString(p.Value), lt)
 			}
 		}
