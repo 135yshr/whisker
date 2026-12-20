@@ -41,10 +41,16 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 
 A file with `import go` needs more: `verify` and `check` read the types of its Go
 packages as a build does, so they need the Go toolchain too, and may use the
-network to fetch the modules the program imports. They fetch modules the way a build does (through the module proxy, so over the network) and compile the packages the program imports, so running them on a `.wsk` file you do not trust does what a build does short of linking and running the program. When the packages cannot be
+network to fetch the modules the program imports. They fetch modules the way a build does (through the module proxy, so over the network) and compile the packages the program imports, so running them on a `.wsk` file you do not trust does what a build does. When the packages cannot be
 read (no network, a module that is not found, a package that does not compile,
-even one the program uses nothing of) the command fails and says why; it does not go on without them. A file with no
-`import go` does not start the Go toolchain.
+even one the program uses nothing of) the command fails and says why; it does not go on without them.
+
+`verify` and `check` also build and run a function they do not prove, with
+none of the top level's effects, to try its contract on generated inputs, so
+they need the Go toolchain for that too, and running them on a file you do not
+trust runs its functions. `-no-try` leaves those runs out; then a file with no
+`import go` does not start the Go toolchain, and one with it is built short of
+linking and running.
 
 ### An example
 

@@ -55,6 +55,29 @@ func TestTrialContractIsSkippedWhenTheRequiresRefusesNearlyAll(t *testing.T) {
 	}
 }
 
+// recur requires x >= 0 and, given 0, calls itself on -1: what breaks is not
+// its refusal of the input it was given but a call it made.
+func recur(args ...rt.Value) rt.Value {
+	n, _ := rt.TryAsInt(args[0])
+	if n < 0 {
+		rt.Violated(rt.KindRequires, "f", "x >= 0", "t.wsk:1:1", "x", args[0])
+	}
+	if n == 0 {
+		return recur(rt.NewInt(-1))
+	}
+	return args[0]
+}
+
+// Only the function refusing the input it was given drops the input: its own
+// requires broken by a call it makes, on itself, is a counterexample.
+func TestTrialContractKeepsARequiresBrokenByARecursiveCall(t *testing.T) {
+	setup(t)
+	got := rttesting.TrialContract("f", []string{"x"}, []string{"int"}, recur, 7, 100)
+	if got.Outcome != rttesting.TrialFailed || got.Args != "x = 0" || got.Breaks != "contract violated: f requires x >= 0" {
+		t.Errorf("got %+v", got)
+	}
+}
+
 // What breaks in a function it calls is named with the whole message: it is
 // not a clause of the function tried.
 func TestTrialContractNamesAnotherFunctionsRequires(t *testing.T) {

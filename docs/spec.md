@@ -2300,8 +2300,9 @@ run`, as above, unless what it breaks is the `ensures` of a callee, which is
 left to that callee. Then its contract is tried as `whisker test` tries one (see
 [Contracts](#contracts)): on 100 generated inputs, edges first
 (`WHISKER_PROP_COUNT` sets how many), drawn from the seed `-seed` gives (or
-`WHISKER_PROP_SEED`, or one drawn), an input that breaks the function's own
-`requires` dropped and not counted. A run takes what a function it calls
+`WHISKER_PROP_SEED`, or one drawn), an input the function's own `requires`
+refuses dropped and not counted (the same `requires` broken by a call the
+function makes on itself, on other values, is a counterexample). A run takes what a function it calls
 promises on trust, as the proof does: an input on which a callee breaks its
 `ensures` is that callee's to answer for, and is dropped too. An input that
 breaks the contract, or makes the function break the `requires` of a function
@@ -2789,9 +2790,13 @@ too. When the packages cannot be read (no network for a module to fetch, a
 package that cannot be found, `go mod tidy` failing, an imported package that
 does not compile, even one whose members the program does not use) they do not
 go on without them: the command fails and prints why. They fetch modules as a build does (through the module proxy, over the
-network) and compile the imported packages, so running them on a `.wsk` file
-you do not trust does what a build does short of linking and running the
-program. A program with no `import go` does not start the Go toolchain.
+network) and compile the imported packages. They also build and run the
+functions they do not prove, with none of the top level's effects, to try
+their contracts (see [Verify](#verify)), and a Go function those call runs as
+it does in a build. Running them on a `.wsk` file you do not trust is running
+its functions; with `-no-try`, it does what a build does short of linking and
+running the program. A program with no `import go`, and no function to try,
+does not start the Go toolchain.
 
 ##### Errors held from Go
 

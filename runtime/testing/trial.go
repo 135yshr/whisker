@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/runtime/rt"
@@ -95,8 +96,8 @@ func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 // an input on which another function breaks its ensures.
 func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, trustCallees bool) ContractTrial {
 	trial := ContractTrial{Func: fnName, Seed: seed}
-	dropped := func(f *Failure) bool {
-		return isPrecondition(fnName, f) || trustCallees && isCalleePromise(fnName, f)
+	dropped := func(args []rt.Value, f *Failure) bool {
+		return isRefusal(fnName, names, args, f) || trustCallees && isCalleePromise(fnName, f)
 	}
 	gens := make([]Gen, len(typeNames))
 	for i, tn := range typeNames {
@@ -109,7 +110,7 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	}
 	prop := func(args []rt.Value) *Failure {
 		f := callProp(fn, args)
-		if dropped(f) {
+		if dropped(args, f) {
 			// Treated as a pass, shrinking is not led onto an input that is
 			// dropped.
 			return nil
@@ -124,7 +125,7 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		}
 		trial.Attempts++
 		f := callProp(fn, args)
-		if dropped(f) {
+		if dropped(args, f) {
 			continue
 		}
 		trial.Cases++
@@ -153,6 +154,30 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	}
 	trial.Outcome = TrialPassed
 	return trial
+}
+
+// isRefusal reports whether a failure is fnName refusing args, the input it
+// was given, at a requires clause: its own precondition, with the values the
+// clause names those of args. The same requires broken by a call fnName makes
+// on itself, on other values, is a defect of fnName, not a refusal.
+func isRefusal(fnName string, names []string, args []rt.Value, f *Failure) bool {
+	if !isPrecondition(fnName, f) {
+		return false
+	}
+	v := f.Violation
+	for i, name := range v.Names {
+		j := slices.Index(names, name)
+		if j < 0 || i >= len(v.Values) || j >= len(args) || !sameValue(v.Values[i], args[j]) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameValue reports whether a and b are one value, as shown: a float that is
+// not a number is the same as itself here.
+func sameValue(a, b rt.Value) bool {
+	return a.Type() == b.Type() && a.String() == b.String()
 }
 
 // isCalleePromise reports whether a failure is the ensures of a function other
