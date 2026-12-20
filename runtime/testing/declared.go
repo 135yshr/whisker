@@ -264,7 +264,7 @@ func buildGen(decls map[string]TypeDecl, ranks map[string]int, typeName string) 
 	if !ok {
 		return Gen{}, false
 	}
-	b := &genBuilder{decls: decls, ranks: ranks, memo: map[genKey]*Gen{}}
+	b := &genBuilder{decls: decls, ranks: ranks, memo: map[genKey]*Gen{}, finished: map[genKey]bool{}}
 	return b.gen(n, MaxDepth)
 }
 
@@ -279,6 +279,9 @@ type genBuilder struct {
 	decls map[string]TypeDecl
 	ranks map[string]int
 	memo  map[genKey]*Gen
+	// finished holds the generators of memo that are made, as against those
+	// still being made.
+	finished map[genKey]bool
 }
 
 // gen is the generator of n at depth d: a declared type's fields are made at
@@ -374,8 +377,12 @@ func (b *genBuilder) named(name string, d int) (Gen, bool) {
 	d = max(d, 0)
 	key := genKey{name, d}
 	if g, ok := b.memo[key]; ok {
+		if b.finished[key] {
+			return *g, true
+		}
 		// Met again while it is being made: reached through the pointer, it
-		// is the finished one by the time a value is wanted.
+		// is the finished one by the time a value is wanted. How many edges
+		// it has is not known yet.
 		return Gen{
 			Name:     name,
 			Generate: func(r *rand.Rand, i int) rt.Value { return g.Generate(r, i) },
@@ -395,6 +402,7 @@ func (b *genBuilder) named(name string, d int) (Gen, bool) {
 		delete(b.memo, key)
 		return Gen{}, false
 	}
+	b.finished[key] = true
 	return *g, true
 }
 

@@ -2,6 +2,7 @@ package rttesting
 
 import (
 	"bytes"
+	"math"
 	"strings"
 	"testing"
 
@@ -165,6 +166,38 @@ func TestGenSumMeetsEveryEdgeFirst(t *testing.T) {
 	for _, e := range []float64{0, 1, -1} {
 		if !w[e] || !h[e] {
 			t.Errorf("Rect does not meet %v in both w %v and h %v", e, w, h)
+		}
+	}
+}
+
+// A record made once and met again keeps its edges: in a sum whose variants
+// both hold it, each variant walks through every edge of its Int.
+func TestGenSumMeetsTheEdgesOfARecordMetTwice(t *testing.T) {
+	Declare(
+		TypeDecl{Name: "IntBox", Type: "IntBox", Fields: []Field{{Name: "value", Type: "int"}}},
+		TypeDecl{Name: "Choice", Type: "Choice", Variants: []Variant{
+			{Name: "Left", Fields: []Field{{Name: "box", Type: "IntBox"}}},
+			{Name: "Right", Fields: []Field{{Name: "box", Type: "IntBox"}}},
+		}},
+	)
+	g, ok := GenFor("Choice")
+	if !ok {
+		t.Fatal("no generator of Choice")
+	}
+	if g.Edges != 10 {
+		t.Errorf("Choice has %d edges, want 10", g.Edges)
+	}
+	met := map[string]map[int64]bool{"Left": {}, "Right": {}}
+	for _, v := range genN(t, "Choice", 7, 10) {
+		k := asStruct(t, v)
+		box := asStruct(t, k.Fields["box"])
+		met[k.TypeName][box.Fields["value"].(*rt.Int).Val] = true
+	}
+	for variant, seen := range met {
+		for _, e := range []int64{0, -1, 1, math.MinInt64, math.MaxInt64} {
+			if !seen[e] {
+				t.Errorf("%s never holds IntBox(%d): %v", variant, e, seen)
+			}
 		}
 	}
 }
