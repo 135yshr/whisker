@@ -212,3 +212,26 @@ func TestInputsOfARequiresThatIsNotTranslated(t *testing.T) {
 		t.Errorf("got %v, %v", got, err)
 	}
 }
+
+// A long list the solver gives shares its tails with let, and is read through
+// them: an input of thirty items is one input like any other.
+func TestInputsReadALongListThroughItsLets(t *testing.T) {
+	got, err := inputsOf(t, `fn f(xs List[Int]) Int
+  requires len(xs) == 30
+  ensures result >= 0
+{
+  0
+}
+`, "f", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) == 0 {
+		t.Fatal("no inputs")
+	}
+	for _, in := range got {
+		if n := intOf(rt.Len(in[0])); n != 30 {
+			t.Errorf("an input of %d items: %v", n, in)
+		}
+	}
+}

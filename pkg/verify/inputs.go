@@ -159,9 +159,10 @@ func modelValues(params []Param, model map[string]sexp) ([]rt.Value, bool) {
 	return args, true
 }
 
-// runValue is a value of the solver's as a run has it.
+// runValue is a value of the solver's as a run has it. A value the solver
+// shares with let, as it does the tails of a long list, is read through it.
 func runValue(v sexp, p Param) (rt.Value, bool) {
-	v = unwrapAs(v)
+	v = unwrapAs(expandLets(v))
 	switch {
 	case p.Elem != nil:
 		var items []rt.Value
