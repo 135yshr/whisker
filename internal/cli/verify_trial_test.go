@@ -99,6 +99,31 @@ func TestVerifyLeavesWhatACalleeBreaksToTheCallee(t *testing.T) {
 	}
 }
 
+// The requires of a callee is the caller's to satisfy, not a promise taken on
+// trust: a run on the solver's input that breaks one is a counterexample.
+func TestVerifyCountsACalleesRequiresTheCallerBreaks(t *testing.T) {
+	needTrial(t)
+	src := "fn f(n Int) Int\n  ensures result >= n\n{\n  t := toString(n)\n  n\n}\n\n" +
+		"fn h(x Int, n Int) Int\n  requires x > n\n  ensures result == x\n{\n  x\n}\n\n" +
+		"fn g(n Int) Int\n  requires n == 5\n{\n  h(f(n), n)\n}\n"
+	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7", "-strict")
+	if code != 1 || !strings.Contains(out, "counterexample: g (n = 5)\n  breaks: contract violated: h requires x > n\n  confirmed by a run: ") {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
+// What breaks is the clause the run broke, which is not always the one the
+// solver named.
+func TestVerifyNamesTheClauseTheRunBroke(t *testing.T) {
+	needTrial(t)
+	src := "fn h(n Int) Int\n  ensures true\n{\n  t := toString(n)\n  n\n}\n\n" +
+		"fn f(n Int) Int\n  requires n == 1\n  ensures result > 0\n  ensures result == 0\n{\n  h(n)\n}\n"
+	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
+	if code != 1 || !strings.Contains(out, "counterexample: f (n = 1)\n  breaks: ensures result == 0\n") {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
 // A run on the solver's input that stops on a defect, not on the clause the
 // solver named, is a counterexample all the same, and says what stopped it.
 func TestVerifyNamesWhatStoppedARunOnTheSolversCandidate(t *testing.T) {

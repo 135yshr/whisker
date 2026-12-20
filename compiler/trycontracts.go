@@ -82,11 +82,15 @@ func (c *Compiler) TryContracts(srcPath string, fns []string, seed uint64, count
 	}
 	// Each function is tried in a run of its own, so that one whose run ends
 	// the process, as a stack that overflows does, leaves the others alone.
-	for _, fn := range tried {
+	for i, fn := range tried {
 		trial, why, err := runTrial(bin, fn, seed, count)
 		switch {
 		case err != nil:
-			return nil, err
+			// The trials made so far stand; the rest are not tried.
+			for _, rest := range tried[i:] {
+				out.NotTried[rest] = "the run could not be made: " + firstLineOf(err.Error())
+			}
+			return out, nil
 		case why != "":
 			out.NotTried[fn] = why
 		default:

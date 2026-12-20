@@ -21,9 +21,10 @@ var tryContracts = func(path string, fns []string, seed uint64, count int) (*com
 // input, built as confirmInGo builds it. A run that breaks is a counterexample,
 // confirmed by the run; one that returns, stops on the function's own requires
 // or on the ensures of a function it calls, which it takes on trust as the
-// proof does, or could not be made leaves the function unknown. A run that
-// stops on something other than a contract, a defect such as a division by
-// zero, names that as what breaks, not the clause the solver named.
+// proof does, or could not be made leaves the function unknown. The requires
+// of a callee is the function's to satisfy, so a run that breaks one is a
+// counterexample. What breaks is what the run broke, which is not always the
+// clause the solver named.
 func runCandidates(path string, order []*ast.FuncStmt, outcomes map[string]*outcome) {
 	for _, fn := range order {
 		o := outcomes[fn.Name]
@@ -35,11 +36,18 @@ func runCandidates(path string, order []*ast.FuncStmt, outcomes map[string]*outc
 			continue
 		}
 		broken, clause := violatedIn(said)
-		if broken != "" && (broken != fn.Name || strings.HasPrefix(clause, "requires ")) {
+		own := broken == fn.Name
+		if own && strings.HasPrefix(clause, "requires ") || !own && broken != "" && strings.HasPrefix(clause, "ensures ") {
 			continue
 		}
+		// What breaks is what the run broke: the function's own clause, the
+		// requires of a callee it did not satisfy, or a defect where the
+		// solver named an ensures.
 		violates := o.rep.Violates
-		if broken == "" && strings.HasPrefix(violates, "ensures ") {
+		switch {
+		case own:
+			violates = clause
+		case broken != "" || strings.HasPrefix(violates, "ensures "):
 			violates = withoutPosition(firstLine(said))
 		}
 		shown := shownArgs(o.rep.Args, o.rep.Raw, o.rep.Runes)
