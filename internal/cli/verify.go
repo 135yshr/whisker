@@ -169,7 +169,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		verified += len(order)
-		cmp := &goComparer{gp: gp, z3: z3, settings: settings}
+		cmp := &goComparer{gp: gp, z3: z3, settings: settings, timeout: timeout}
 		outcomes, fatal := verifyAll(prog, info, order, z3, timeout, cmp)
 		release()
 		if fatal != nil {

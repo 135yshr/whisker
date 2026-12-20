@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -94,10 +95,17 @@ func (m *GoMismatch) String() string {
 // a call of panic. An input on which they do not is made as small as it still
 // differs on, and answered; nil means they agreed on every input.
 func DiffGo(f *goreader.Func, run GoRun, z3 string, seed uint64, count int) (*GoMismatch, error) {
+	return DiffGoWithin(f, run, z3, seed, count, DefaultTimeout)
+}
+
+// DiffGoWithin is DiffGo for a solver given timeout for a proof: the model is
+// evaluated on each input in EvalTimeout(timeout).
+func DiffGoWithin(f *goreader.Func, run GoRun, z3 string, seed uint64, count int, timeout time.Duration) (*GoMismatch, error) {
 	m, err := modelGoUnrolled(f)
 	if err != nil {
 		return nil, err
 	}
+	m.evalLimit = EvalTimeout(timeout)
 	gens := make([]rttesting.Gen, len(f.Params))
 	for i, p := range f.Params {
 		gens[i] = genFor(p.Type)
@@ -255,6 +263,9 @@ func goValue(v rt.Value) string {
 type goModelOf struct {
 	f    *goreader.Func
 	head string
+	// evalLimit is how long z3 is given to evaluate the model on one input;
+	// evalTimeout when it is zero.
+	evalLimit time.Duration
 	// params, results and fails are symbols of the script: one per
 	// parameter, one per result, and one per obligation in the order a run
 	// meets them, true where it is broken.
@@ -590,7 +601,11 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoo
 	for _, ch := range checks {
 		fmt.Fprintf(&b, "(check-sat-assuming (%s))\n", ch.assuming)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), evalTimeout)
+	limit := m.evalLimit
+	if limit == 0 {
+		limit = evalTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, z3, "-in")
 	cmd.Stdin = strings.NewReader(b.String())

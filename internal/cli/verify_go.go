@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
@@ -84,6 +85,10 @@ type goComparer struct {
 	gp       types.GoPackages
 	z3       string
 	settings *propSettings
+	// timeout is the time the solver is given for a proof (-timeout): the
+	// models are evaluated in it too when it is the longer (see
+	// verify.EvalTimeout).
+	timeout time.Duration
 
 	run      verify.GoRun
 	builtFor []*goreader.Func
@@ -182,7 +187,7 @@ func (c *goComparer) compare(funcs []*goreader.Func, f *goreader.Func) (*verify.
 	if err != nil {
 		return nil, err
 	}
-	m, err := verify.DiffGo(f, c.run, c.z3, seed, count)
+	m, err := verify.DiffGoWithin(f, c.run, c.z3, seed, count, c.timeout)
 	if err != nil {
 		return nil, err
 	}

@@ -2294,7 +2294,9 @@ under an import path that lets it import a package behind an `internal`
 directory. When they
 differ, the proof is `unknown`, and the smallest input they differ on, the Go
 function with its file and line, and the seed are shown; `-seed n` (or
-`WHISKER_PROP_SEED`) draws the same inputs again:
+`WHISKER_PROP_SEED`) draws the same inputs again. z3 works out the model on
+each input in 30 seconds, or in the `-timeout` when that is longer; one it
+does not work out in time leaves the proof `unknown`, and never proves it:
 
 ```text
 unknown: biggest (its proof rests on the model of calc.Max, which differs from Go)
