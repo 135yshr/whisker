@@ -56,6 +56,14 @@ const GoRunTimeout = 30 * time.Second
 // out of it is an error, never a proof, so it is as long as a run of Go.
 const evalTimeout = GoRunTimeout
 
+// EvalTimeout is how long z3 is given to evaluate a model on one input when
+// the solver is given timeout for a proof: its own 30 seconds, or timeout
+// when that is longer, so that a -timeout given for a busy machine reaches
+// the comparison with Go too. A shorter one leaves it the 30 seconds.
+func EvalTimeout(timeout time.Duration) time.Duration {
+	return max(evalTimeout, timeout)
+}
+
 // goDiffDir names the directories of the comparison programs under the build
 // directory, and the last element of their import paths; goDiffVar is the
 // variable each package is given to hand its functions over by.
