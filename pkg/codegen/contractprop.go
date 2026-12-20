@@ -28,24 +28,75 @@ func (g *Generator) SetContractTargets(names []string) {
 
 // addContractProp records fn when it is one of the targets and can be tried.
 func (g *Generator) addContractProp(fn *ast.FuncStmt) {
-	if !g.contractTargets[fn.Name] || fn.Effect || len(fn.Ensures) == 0 || len(fn.Params) == 0 {
+	if !g.contractTargets[fn.Name] || fn.Effect {
 		return
+	}
+	if cp, why := g.trialOf(fn); why == "" {
+		g.contractProps = append(g.contractProps, cp)
+	}
+}
+
+// trialOf is how fn's contract is tried on generated inputs, or why it cannot
+// be: it needs an ensures to check, and parameters whose values can all be
+// generated.
+func (g *Generator) trialOf(fn *ast.FuncStmt) (contractProp, string) {
+	if len(fn.Ensures) == 0 {
+		return contractProp{}, "it has no ensures, so a run has nothing to check"
+	}
+	if len(fn.Params) == 0 {
+		return contractProp{}, "it takes no parameters, so there is nothing to generate"
 	}
 	cp := contractProp{fn: fn}
 	for _, p := range fn.Params {
 		tn, why := g.propTypeName(p)
 		if why != "" {
-			return
+			return contractProp{}, "parameter " + p.Name + " " + why
 		}
 		cp.params = append(cp.params, p.Name)
 		cp.typeNames = append(cp.typeNames, tn)
 	}
-	g.contractProps = append(g.contractProps, cp)
+	return cp, ""
+}
+
+// GenerateTrial produces the program that tries the contracts of targets, pure
+// functions of prog, on generated inputs: each prints its trial as
+// rttesting.TryContract does. Nothing else of the program runs but its
+// top-level statements, which a caller keeps to plain bindings. notTried says,
+// of each target that cannot be tried, why.
+func (g *Generator) GenerateTrial(prog *ast.Program, targets []string) (code string, notTried map[string]string, err error) {
+	want := map[string]bool{}
+	for _, name := range targets {
+		want[name] = true
+	}
+	if _, err = g.Generate(prog); err != nil {
+		return "", nil, err
+	}
+	notTried = map[string]string{}
+	for _, stmt := range prog.Stmts {
+		fn, ok := stmt.(*ast.FuncStmt)
+		if !ok || !want[fn.Name] {
+			continue
+		}
+		cp, why := g.trialOf(fn)
+		if why != "" {
+			notTried[fn.Name] = why
+			continue
+		}
+		g.ensureImport("testing")
+		g.topLevel = append(g.topLevel, g.trialCall(cp, "TryContract"))
+	}
+	return g.emit(), notTried, nil
 }
 
 // emitContractCall writes the call that tries one function's contract, with
 // the function reached through the boxed values the runner passes it.
 func (g *Generator) emitContractCall(cp contractProp) string {
+	return "\t" + g.trialCall(cp, "ContractProp") + "\n"
+}
+
+// trialCall is the call of runner, a function of runtime/testing, that tries
+// one function's contract.
+func (g *Generator) trialCall(cp contractProp, runner string) string {
 	fn := cp.fn
 	args := make([]string, len(fn.Params))
 	for i := range args {
@@ -68,6 +119,6 @@ func (g *Generator) emitContractCall(cp contractProp) string {
 		}
 		return "[]string{" + strings.Join(q, ", ") + "}"
 	}
-	return fmt.Sprintf("\trt_testing.ContractProp(%q, %s, %s, func(args ...rt.Value) rt.Value {\n\t\treturn %s\n\t})\n",
-		fn.Name, quote(cp.params), quote(cp.typeNames), call)
+	return fmt.Sprintf("rt_testing.%s(%q, %s, %s, func(args ...rt.Value) rt.Value {\n\t\treturn %s\n\t})",
+		runner, fn.Name, quote(cp.params), quote(cp.typeNames), call)
 }
