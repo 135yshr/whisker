@@ -39,15 +39,32 @@ type typeNamer struct {
 	g       *Generator
 	pending map[string]*genDecl
 	order   []*genDecl
+	// expanding holds, for each declared type whose fields are being named,
+	// the names it is being described at, the outermost first.
+	expanding map[ast.Stmt][]string
+	// aliases are the aliases being expanded since the fields of the last
+	// declared type were entered: one met again among them holds itself.
+	aliases map[*ast.AliasStmt]bool
 }
 
 // genTypeName names the generator of a type, as rttesting.GenFor reads it, and
 // records the declared types it reaches for the program to describe. When the
 // type cannot be generated, culprit is the part of it that cannot be, written
-// as the program writes it.
-func (g *Generator) genTypeName(texpr ast.TypeExpr) (name, culprit string) {
-	n := &typeNamer{g: g, pending: map[string]*genDecl{}}
-	name, culprit = n.name(texpr, nil)
+// as the program writes it. typeParams are those of the function the type is
+// written in: each is a type of no known kind, whatever the program declares
+// under the same name.
+func (g *Generator) genTypeName(texpr ast.TypeExpr, typeParams []ast.TypeParam) (name, culprit string) {
+	n := &typeNamer{
+		g:         g,
+		pending:   map[string]*genDecl{},
+		expanding: map[ast.Stmt][]string{},
+		aliases:   map[*ast.AliasStmt]bool{},
+	}
+	env := make(map[string]string, len(typeParams))
+	for _, p := range typeParams {
+		env[p.Name] = ""
+	}
+	name, culprit = n.name(texpr, env)
 	if culprit != "" {
 		return "", culprit
 	}
@@ -74,7 +91,7 @@ func cannotGenerate(texpr ast.TypeExpr, culprit string) string {
 }
 
 // name names the generator of texpr, with env giving the generator's name of
-// each type parameter in scope.
+// each type parameter in scope, "" for one that has none.
 func (n *typeNamer) name(texpr ast.TypeExpr, env map[string]string) (name, culprit string) {
 	switch t := texpr.(type) {
 	case *ast.BasicType:
@@ -112,6 +129,9 @@ func (n *typeNamer) name(texpr ast.TypeExpr, env map[string]string) (name, culpr
 			break
 		}
 		if param, ok := env[t.Name]; ok && len(t.Args) == 0 {
+			if param == "" {
+				return "", typeWord(t)
+			}
 			return param, ""
 		}
 		if decl := n.g.typeDeclNamed(t.Name); decl != nil {
@@ -155,7 +175,7 @@ func (n *typeNamer) declared(t *ast.NamedType, decl ast.Stmt, env map[string]str
 		inner[p.Name] = args[i]
 	}
 	if a, ok := decl.(*ast.AliasStmt); ok {
-		return n.name(a.Original, inner)
+		return n.alias(t, a, inner)
 	}
 	name = t.Name
 	if len(args) > 0 {
@@ -164,9 +184,24 @@ func (n *typeNamer) declared(t *ast.NamedType, decl ast.Stmt, env map[string]str
 	if n.g.genDeclared[name] || n.pending[name] != nil {
 		return name, ""
 	}
+	// A type met inside its own fields at larger arguments is taken to grow
+	// without end, Nest[Int] holding Nest[List[Int]] and so on: there would
+	// be no last type to describe.
+	for _, outer := range n.expanding[decl] {
+		if len(outer) < len(name) {
+			return "", typeWord(t) + ", " + prelude.Shared(t.Name) + " inside itself at larger arguments"
+		}
+	}
 	gd := &genDecl{name: name}
 	n.pending[name] = gd
 	n.order = append(n.order, gd)
+	n.expanding[decl] = append(n.expanding[decl], name)
+	aliases := n.aliases
+	n.aliases = map[*ast.AliasStmt]bool{}
+	defer func() {
+		n.expanding[decl] = n.expanding[decl][:len(n.expanding[decl])-1]
+		n.aliases = aliases
+	}()
 	switch d := decl.(type) {
 	case *ast.NewTypeStmt:
 		gd.typ = d.Name
@@ -194,6 +229,20 @@ func (n *typeNamer) declared(t *ast.NamedType, decl ast.Stmt, env map[string]str
 		}
 	}
 	return name, ""
+}
+
+// alias names the generator of t, a use of the alias a, as that of the type it
+// stands for, with env giving the alias's type parameters. An alias names no
+// type of its own to stop at, so one met again before the fields of a declared
+// type are entered never ends.
+func (n *typeNamer) alias(t *ast.NamedType, a *ast.AliasStmt, env map[string]string) (name, culprit string) {
+	if n.aliases[a] {
+		return "", typeWord(t) + ", an alias that holds itself"
+	}
+	n.aliases[a] = true
+	name, culprit = n.name(a.Original, env)
+	n.aliases[a] = false
+	return name, culprit
 }
 
 // fields names the generators of the fields of a record, or of the variant

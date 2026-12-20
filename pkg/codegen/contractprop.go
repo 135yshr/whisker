@@ -54,7 +54,7 @@ func (g *Generator) cannotTry(fn *ast.FuncStmt) string {
 		if p.TypeAnn == nil {
 			continue
 		}
-		if _, culprit := g.genTypeName(p.TypeAnn); culprit != "" {
+		if _, culprit := g.genTypeName(p.TypeAnn, fn.TypeParams); culprit != "" {
 			return "cannot generate a value of type " + cannotGenerate(p.TypeAnn, culprit)
 		}
 	}
@@ -73,7 +73,7 @@ func (g *Generator) trialOf(fn *ast.FuncStmt) (cp contractProp, whyNot string) {
 	}
 	cp = contractProp{fn: fn}
 	for _, p := range fn.Params {
-		tn, why := g.propTypeName(p)
+		tn, why := g.propTypeName(p, fn.TypeParams)
 		if why != "" {
 			return contractProp{}, "parameter " + p.Name + " " + why
 		}

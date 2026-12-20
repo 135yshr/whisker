@@ -19,20 +19,20 @@ type propFunc struct {
 
 // propTypeName names the generator for a parameter's annotation. The bool is
 // false, with the reason in the string, when the parameter cannot be
-// generated.
-func (g *Generator) propTypeName(p ast.Param) (typeName, reason string) {
+// generated. typeParams are those of the function the parameter is of.
+func (g *Generator) propTypeName(p ast.Param, typeParams []ast.TypeParam) (typeName, reason string) {
 	if p.TypeAnn == nil {
 		return "", "has no type annotation, so there is nothing to generate it from"
 	}
-	return g.propTypeExpr(p.TypeAnn)
+	return g.propTypeExpr(p.TypeAnn, typeParams)
 }
 
 // propTypeExpr names the generator for a type: a scalar by its name, a list
 // by "list" (of ints) or "list[T]" with the name of its element's generator,
 // and the other kinds as rttesting.GenFor reads them, with the declared types
 // they reach recorded for the program to describe (see genTypeName).
-func (g *Generator) propTypeExpr(texpr ast.TypeExpr) (typeName, reason string) {
-	name, culprit := g.genTypeName(texpr)
+func (g *Generator) propTypeExpr(texpr ast.TypeExpr, typeParams []ast.TypeParam) (typeName, reason string) {
+	name, culprit := g.genTypeName(texpr, typeParams)
 	if culprit != "" {
 		return "", fmt.Sprintf("has a type (%s) that cannot be generated (use %s)", cannotGenerate(texpr, culprit), g.propTypeList())
 	}
@@ -54,7 +54,7 @@ func (g *Generator) addPropFunc(fn *ast.FuncStmt) error {
 	}
 	pf := propFunc{name: fn.Name}
 	for _, p := range fn.Params {
-		tn, why := g.propTypeName(p)
+		tn, why := g.propTypeName(p, fn.TypeParams)
 		if why != "" {
 			return fmt.Errorf("error: property function %s: parameter %s %s", fn.Name, p.Name, why)
 		}

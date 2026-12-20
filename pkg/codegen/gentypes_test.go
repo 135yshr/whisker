@@ -3,6 +3,7 @@ package codegen_test
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // typesSource declares the kinds of type a generated input can now be: a
@@ -122,5 +123,104 @@ func TestTrialCannotGenerateAFieldWithNoType(t *testing.T) {
 	_, notTried := generateTrial(t, src, "f")
 	if !strings.Contains(notTried["f"], "parameter p has a type (Loose, which holds x of Some1, a field with no type) that cannot be generated") {
 		t.Errorf("not tried: %q", notTried["f"])
+	}
+}
+
+// generateTrialWithin is generateTrial, failing the test rather than hanging
+// it when naming the types does not end.
+func generateTrialWithin(t *testing.T, src string, targets ...string) (code string, notTried map[string]string) {
+	t.Helper()
+	type result struct {
+		code     string
+		notTried map[string]string
+	}
+	done := make(chan result, 1)
+	go func() {
+		c, n := generateTrial(t, src, targets...)
+		done <- result{c, n}
+	}()
+	select {
+	case r := <-done:
+		return r.code, r.notTried
+	case <-time.After(10 * time.Second):
+		t.Fatalf("naming the types did not end in 10s")
+		return "", nil
+	}
+}
+
+// A generic type that holds itself at ever larger arguments has no end to
+// describe, so it cannot be generated; one that holds itself at the same
+// arguments, or at others no larger, still can.
+func TestTrialRefusesATypeThatNestsWithoutEnd(t *testing.T) {
+	src := "type Nest[T] struct { next List[Nest[List[T]]] }\n" +
+		"type GTree[T] struct {\n  GLeaf\n  GNode(left GTree[T], value T, right GTree[T])\n}\n" +
+		"type Swap[A, B] struct {\n  SEnd\n  SMore(a A, next Swap[B, A])\n}\n" +
+		trialFn("f", "Nest[Int]") + trialFn("g", "GTree[Int]") + trialFn("h", "Swap[Int, String]")
+	code, notTried := generateTrialWithin(t, src, "f", "g", "h")
+	if want := "parameter p has a type (Nest[Int], which holds Nest[List[T]], Nest inside itself at larger arguments) that cannot be generated"; !strings.Contains(notTried["f"], want) {
+		t.Errorf("f: %q, want %q in it", notTried["f"], want)
+	}
+	for fn, want := range map[string]string{"g": `"GTree[int]"`, "h": `"Swap[int, string]"`} {
+		if why := notTried[fn]; why != "" {
+			t.Errorf("%s: not tried: %s", fn, why)
+		}
+		if !strings.Contains(code, `rt_testing.TryContract("`+fn+`", []string{"p"}, []string{`+want+`}`) {
+			t.Errorf("%s: no trial over %s:\n%s", fn, want, code)
+		}
+	}
+	if !strings.Contains(code, `rt_testing.TypeDecl{Name: "Swap[string, int]", Type: "Swap"`) {
+		t.Errorf("Swap is not described at its swapped arguments:\n%s", code)
+	}
+}
+
+// An alias that holds itself has no end to describe; one that reaches itself
+// through a record ends at the record.
+func TestTrialRefusesAnAliasThatHoldsItself(t *testing.T) {
+	src := "type Loop = List[Loop]\n" +
+		"type Kids = List[Person]\ntype Person struct {\n  name String\n  kids Kids\n}\n" +
+		trialFn("f", "Loop") + trialFn("g", "Kids") + trialFn("h", "List[Loop]")
+	code, notTried := generateTrialWithin(t, src, "f", "g", "h")
+	for fn, want := range map[string]string{
+		"f": "parameter p has a type (Loop, which holds Loop, an alias that holds itself) that cannot be generated",
+		"h": "parameter p has a type (List[Loop], which holds Loop, an alias that holds itself) that cannot be generated",
+	} {
+		if !strings.Contains(notTried[fn], want) {
+			t.Errorf("%s: %q, want %q in it", fn, notTried[fn], want)
+		}
+	}
+	if why := notTried["g"]; why != "" {
+		t.Errorf("g: not tried: %s", why)
+	}
+	for _, want := range []string{
+		`rt_testing.TryContract("g", []string{"p"}, []string{"list[Person]"}`,
+		`rt_testing.TypeDecl{Name: "Person", Type: "Person", Fields: []rt_testing.Field{{Name: "name", Type: "string"}, {Name: "kids", Type: "list[Person]"}}}`,
+	} {
+		if !strings.Contains(code, want) {
+			t.Errorf("missing %s in:\n%s", want, code)
+		}
+	}
+}
+
+// A function's own type parameter is a type of no known kind, even where the
+// program declares a type of the same name.
+func TestTrialDoesNotGenerateAFunctionsTypeParameter(t *testing.T) {
+	src := typesSource + "\ntype T struct {\n  value Int\n}\n" +
+		"\nfn f[T](p T) Int\n  ensures result == 0\n{\n  0\n}\n" +
+		"\nfn g[A](p Pair[Int, String], q Option[T]) Int\n  ensures result == 0\n{\n  0\n}\n" +
+		"\nfn h[A](p Pair[A, Int]) Int\n  ensures result == 0\n{\n  0\n}\n"
+	code, notTried := generateTrial(t, src, "f", "g", "h")
+	for fn, want := range map[string]string{
+		"f": "parameter p has a type (T) that cannot be generated",
+		"h": "parameter p has a type (Pair[A, Int], which holds A) that cannot be generated",
+	} {
+		if !strings.Contains(notTried[fn], want) {
+			t.Errorf("%s: %q, want %q in it", fn, notTried[fn], want)
+		}
+	}
+	if why := notTried["g"]; why != "" {
+		t.Errorf("g: not tried: %s", why)
+	}
+	if !strings.Contains(code, `rt_testing.TryContract("g", []string{"p", "q"}, []string{"Pair[int, string]", "__Option[T]"}`) {
+		t.Errorf("g: no trial over Pair[int, string] and Option[T]:\n%s", code)
 	}
 }
