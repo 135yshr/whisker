@@ -1,0 +1,263 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/135yshr/whisker/pkg/leanprove"
+)
+
+const (
+	// defaultAI is the command prove asks when -ai is not given: Claude Code,
+	// answering once and leaving.
+	defaultAI = "claude -p"
+	// defaultTries is how many times the AI is asked when -tries is not given.
+	defaultTries = 5
+	// aiTimeout and leanTimeout bound one answer of the AI and one check of
+	// Lean's, so that a command that hangs does not hold prove for ever.
+	aiTimeout   = 15 * time.Minute
+	leanTimeout = 10 * time.Minute
+	// askTimeout bounds asking Lean which toolchain and version it is.
+	askTimeout = time.Minute
+)
+
+// The AI and Lean that prove uses; a test puts its own in their place.
+var (
+	// proveAI runs the AI command in dir, a temporary folder, so that what it
+	// does with files of its own is done there and not among the user's.
+	proveAI = func(command, dir string) (leanprove.AI, error) {
+		ai, err := leanprove.RunCommand(command, dir)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, prompt string) (string, error) {
+			ctx, cancel := context.WithTimeout(ctx, aiTimeout)
+			defer cancel()
+			return ai(ctx, prompt)
+		}, nil
+	}
+	proveLean = func(bin, dir string) (leanprove.Lean, string, error) {
+		path, err := exec.LookPath(bin)
+		if err != nil {
+			return nil, "", fmt.Errorf("lean is not installed (%s was not found): install Lean 4, or give its path with -lean", bin)
+		}
+		// Lean runs in dir, where a path relative to here would lead nowhere,
+		// and where elan would not find the project's lean-toolchain: the
+		// toolchain is settled here.
+		if path, err = filepath.Abs(path); err != nil {
+			return nil, "", err
+		}
+		ask, cancel := context.WithTimeout(context.Background(), askTimeout)
+		defer cancel()
+		path = leanprove.ResolveLean(ask, path)
+		version := leanprove.LeanVersion(ask, path)
+		lean := leanprove.RunLean(path, dir)
+		return func(ctx context.Context, src string) (leanprove.Run, error) {
+			ctx, cancel := context.WithTimeout(ctx, leanTimeout)
+			defer cancel()
+			return lean(ctx, src)
+		}, version, nil
+	}
+)
+
+func runProveCommand(args []string) {
+	os.Exit(runProve(args, os.Stdout, errOut))
+}
+
+// runProve exports a file as Lean, asks an AI for the proofs of its theorems,
+// and writes the file once Lean has taken every one. It answers the exit
+// status.
+func runProve(args []string, stdout, stderr io.Writer) int {
+	var file, out string
+	aiCommand, leanBin, tries := defaultAI, "lean", defaultTries
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		flag, value, hasValue := strings.Cut(a, "=")
+		switch flag {
+		case "-o", "-ai", "-lean", "-tries":
+			if !hasValue {
+				if i+1 >= len(args) {
+					fmt.Fprintf(stderr, "error: %s needs a value\n", flag)
+					return 1
+				}
+				i++
+				value = args[i]
+			}
+			switch flag {
+			case "-o":
+				out = value
+			case "-ai":
+				aiCommand = value
+			case "-lean":
+				leanBin = value
+			case "-tries":
+				n, err := strconv.Atoi(value)
+				if err != nil || n < 1 {
+					fmt.Fprintf(stderr, "error: -tries must be 1 or more, got %q\n", value)
+					return 1
+				}
+				tries = n
+			}
+			continue
+		}
+		switch {
+		case strings.HasPrefix(a, "-"):
+			fmt.Fprintf(stderr, "error: Unknown flag for prove: %s\n", a)
+			return 1
+		case file != "":
+			fmt.Fprintln(stderr, "error: prove takes one file")
+			return 1
+		default:
+			file = a
+		}
+	}
+	if file == "" {
+		fmt.Fprintln(stderr, "error: Please specify a .wsk file")
+		return 1
+	}
+
+	res, ok := exportLean(file, stderr)
+	if !ok {
+		return 1
+	}
+	f, err := leanprove.Read(res.Source)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if len(f.Theorems) == 0 {
+		fmt.Fprintln(stderr, "error: No theorems to prove: a function needs an ensures clause that Lean can say")
+		return 1
+	}
+	dir, err := os.MkdirTemp("", "whisker-prove-")
+	if err != nil {
+		fmt.Fprintf(stderr, "error: Cannot make a folder for Lean: %v\n", err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	// The AI and Lean each have a folder of their own: nothing the AI leaves
+	// in its folder is where Lean reads.
+	aiDir, leanDir := filepath.Join(dir, "ai"), filepath.Join(dir, "lean")
+	for _, d := range []string{aiDir, leanDir} {
+		err = os.Mkdir(d, 0o700)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: Cannot make a folder for Lean: %v\n", err)
+			return 1
+		}
+	}
+	lean, version, err := proveLean(leanBin, leanDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	ai, err := proveAI(aiCommand, aiDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	outcome, err := leanprove.Prove(context.Background(), f, ai, lean, leanprove.Options{
+		Tries:       tries,
+		LeanVersion: version,
+		Log:         stderr,
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if !outcome.Proved {
+		fmt.Fprintf(stderr, "error: Lean did not take the proofs after %d tries:\n", outcome.Tries)
+		const most = 20
+		for i, p := range outcome.Last {
+			if i == most {
+				fmt.Fprintf(stderr, "  ... and %d more\n", len(outcome.Last)-most)
+				break
+			}
+			fmt.Fprintf(stderr, "  %s\n", p)
+		}
+		return 1
+	}
+	if out != "" {
+		if err := writeWhole(out, outcome.Source); err != nil {
+			fmt.Fprintf(stderr, "error: Cannot write %s: %v\n", out, err)
+			return 1
+		}
+	} else if _, err := fmt.Fprint(stdout, outcome.Source); err != nil {
+		fmt.Fprintf(stderr, "error: Cannot write the Lean file: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stderr, "proved: %s\n", strings.Join(f.Theorems, ", "))
+	return 0
+}
+
+// writeWhole writes text to path. A file already there is replaced in one
+// rename, by a temporary file beside it with its permissions, so that a write
+// that fails half way leaves it whole: a proof written before is not lost to
+// one that could not be written. A symbolic link is followed, so the file it
+// points to is replaced and the link stays a link. A new file is made as
+// os.WriteFile makes one, with what the umask leaves of 0644.
+func writeWhole(path, text string) (err error) {
+	target, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return writeNew(path, text)
+	}
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			tmp.Close()
+			os.Remove(tmp.Name())
+		}
+	}()
+	_, err = tmp.WriteString(text)
+	if err != nil {
+		return err
+	}
+	err = tmp.Chmod(info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	err = tmp.Close()
+	if err != nil {
+		return err
+	}
+	return renameFile(tmp.Name(), target)
+}
+
+// writeNew makes the file at path, which is not there yet, and writes text to
+// it. A file that could not be written whole is removed.
+func writeNew(path, text string) (err error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			f.Close()
+			os.Remove(path)
+		}
+	}()
+	_, err = f.WriteString(text)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}

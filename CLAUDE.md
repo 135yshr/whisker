@@ -51,7 +51,7 @@ Pipeline: `.wsk → lexer → parser (pkg/whisker) → checker → codegen → .
 - `pkg/checker`, `pkg/types` — gradual type checker and effect checking (`effect fn`).
 - `pkg/codegen` — AST → Go source. `runtime/` (the core is `runtime/rt`) is linked into generated programs.
 - `cmd/whisker` is a thin entry point; the subcommands (`check`, `verify`, `export`, `fmt` writing, …) live in `internal/cli`.
-- `pkg/formatter`, `pkg/linter`, `pkg/mutation`, `pkg/verify`, `pkg/leanexport` — `whisker fmt`, `lint`, `test -mutate`, `verify`, `export lean`.
+- `pkg/formatter`, `pkg/linter`, `pkg/mutation`, `pkg/verify`, `pkg/leanexport`, `pkg/leanprove` — `whisker fmt`, `lint`, `test -mutate`, `verify`, `export lean`, `prove`.
 
 ## Naming conventions
 
