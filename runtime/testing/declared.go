@@ -110,17 +110,19 @@ func parseType(s string) (*typeNode, bool) {
 		return n, true
 	}
 	for _, kind := range []string{"list", "dict"} {
-		if inner, ok := cutWrapped(s, kind+"[", "]"); ok {
-			parts, ok := splitTop(inner)
-			if !ok || len(parts) != 1 {
-				return nil, false
-			}
-			e, ok := parseType(parts[0])
-			if !ok {
-				return nil, false
-			}
-			return &typeNode{kind: kind, elems: []*typeNode{e}}, true
+		inner, ok := cutWrapped(s, kind+"[", "]")
+		if !ok {
+			continue
 		}
+		parts, ok := splitTop(inner)
+		if !ok || len(parts) != 1 {
+			return nil, false
+		}
+		e, ok := parseType(parts[0])
+		if !ok {
+			return nil, false
+		}
+		return &typeNode{kind: kind, elems: []*typeNode{e}}, true
 	}
 	if _, ok := declared[s]; ok {
 		return &typeNode{kind: "named", name: s}, true

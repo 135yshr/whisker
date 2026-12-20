@@ -198,8 +198,8 @@ func (n *typeNamer) declared(t *ast.NamedType, decl ast.Stmt, env map[string]str
 
 // fields names the generators of the fields of a record, or of the variant
 // named variant.
-func (n *typeNamer) fields(fields []ast.StructField, variant string, env map[string]string) ([]genField, string) {
-	out := make([]genField, len(fields))
+func (n *typeNamer) fields(fields []ast.StructField, variant string, env map[string]string) (out []genField, whyNot string) {
+	out = make([]genField, len(fields))
 	for i, f := range fields {
 		if f.TypeAnn == nil {
 			return nil, fmt.Sprintf("%s of %s, a field with no type", f.Name, variant)
