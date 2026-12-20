@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/leanexport"
@@ -95,7 +96,20 @@ func exportLean(file string, stderr io.Writer) (res *leanexport.Result, ok bool)
 		}
 		return res, false
 	}
-	info, terrs := checker.New().Check(prog)
+	// A program that imports Go has the packages read as a build reads them,
+	// as check and verify do: whether what it calls is pure, and what the
+	// pure Go functions of the user's module say, is known only from them.
+	gp, release, gerr := compiler.New(nil).GoPackages(prog, file)
+	if gerr != nil {
+		report(stderr, gerr)
+		return res, false
+	}
+	defer release()
+	var opts []checker.Option
+	if gp != nil {
+		opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
+	}
+	info, terrs := checker.New(opts...).Check(prog)
 	if len(terrs) > 0 {
 		for _, e := range terrs {
 			fmt.Fprintln(stderr, e)
