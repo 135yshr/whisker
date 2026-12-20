@@ -41,6 +41,11 @@ func Inputs(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, z3 stri
 	if err != nil {
 		return nil, err
 	}
+	// A parameter the translation leaves out, a function, has no value in a
+	// model, and an input without it is no input.
+	if len(v.Params) != len(fn.Params) {
+		return nil, nil
+	}
 	for _, p := range v.Params {
 		if !inputParam(p) {
 			return nil, nil

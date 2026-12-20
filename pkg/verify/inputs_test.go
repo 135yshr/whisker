@@ -187,6 +187,15 @@ func TestInputsAreFoundWithinTheTimeGiven(t *testing.T) {
 	}
 }
 
+// A function with a parameter that is a function gets no inputs: the solver
+// makes no value for it, and an input with a value missing is no input.
+func TestNoInputsForAFunctionParameter(t *testing.T) {
+	got, err := inputsOf(t, "fn f(g fn(Int) Int, n Int) Int\n  requires n > 0\n  ensures result > 0\n{\n  n\n}\n", "f", 5)
+	if err != nil || len(got) != 0 {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
+
 // No input satisfies a requires that contradicts itself.
 func TestNoInputsSatisfyAContradiction(t *testing.T) {
 	got, err := inputsOf(t, "fn f(n Int) Int\n  requires n > 0 && n < 0\n  ensures result > 0\n{\n  n\n}\n", "f", 5)
