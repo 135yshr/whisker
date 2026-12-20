@@ -3,10 +3,17 @@ package rttesting
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/135yshr/whisker/runtime/rt"
 )
+
+// EnvTrialFunc names the one function whose contract a program of
+// TryContract calls tries, when it is set: verify runs the program once for
+// each, so that one that ends the process (a stack that overflows, say) does
+// not end the trials of the others.
+const EnvTrialFunc = "WHISKER_TRIAL_FUNC"
 
 // TrialMark starts the line TryContract prints, which `whisker verify` reads
 // back from the program it built to try contracts.
@@ -51,14 +58,20 @@ type ContractTrial struct {
 // TryContract tries the contract of a function on generated inputs, the seed
 // and the number of cases read as a prop_ reads them, and prints the trial as
 // one line: TrialMark, then the trial as JSON. It is what the program `whisker
-// verify` builds to try contracts runs.
+// verify` builds to try contracts runs, and it takes what the functions fnName
+// calls promise on trust, as verify's proof does: an input on which one of them
+// breaks its ensures is dropped, as one fnName refuses is, and that function
+// answers for it. With EnvTrialFunc set to another function, it does nothing.
 func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value) rt.Value {
+	if only := os.Getenv(EnvTrialFunc); only != "" && only != fnName {
+		return rt.NewUnit()
+	}
 	trial := ContractTrial{Func: fnName, Outcome: TrialError}
 	seed, count, err := PropConfig()
 	if err != nil {
 		trial.Message = err.Error()
 	} else {
-		trial = TrialContract(fnName, names, typeNames, fn, seed, count)
+		trial = trialContract(fnName, names, typeNames, fn, seed, count, true)
 	}
 	line, err := json.Marshal(trial)
 	if err != nil {
@@ -75,7 +88,16 @@ func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Va
 // the input is shrunk. When nearly every input is dropped the contract was not
 // really tried, and the trial is skipped.
 func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int) ContractTrial {
+	return trialContract(fnName, names, typeNames, fn, seed, count, false)
+}
+
+// trialContract is TrialContract, dropping as well, when trustCallees is set,
+// an input on which another function breaks its ensures.
+func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, trustCallees bool) ContractTrial {
 	trial := ContractTrial{Func: fnName, Seed: seed}
+	dropped := func(f *Failure) bool {
+		return isPrecondition(fnName, f) || trustCallees && isCalleePromise(fnName, f)
+	}
 	gens := make([]Gen, len(typeNames))
 	for i, tn := range typeNames {
 		g, ok := GenFor(tn)
@@ -87,9 +109,9 @@ func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	}
 	prop := func(args []rt.Value) *Failure {
 		f := callProp(fn, args)
-		if isPrecondition(fnName, f) {
-			// Treated as a pass, shrinking is not led onto an input the
-			// function refuses.
+		if dropped(f) {
+			// Treated as a pass, shrinking is not led onto an input that is
+			// dropped.
 			return nil
 		}
 		return f
@@ -102,7 +124,7 @@ func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		}
 		trial.Attempts++
 		f := callProp(fn, args)
-		if isPrecondition(fnName, f) {
+		if dropped(f) {
 			continue
 		}
 		trial.Cases++
@@ -122,11 +144,21 @@ func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	}
 	if trial.Cases < count && (trial.Attempts-trial.Cases)*discardDen >= trial.Attempts*discardNum {
 		trial.Outcome = TrialSkipped
-		trial.Message = fmt.Sprintf("too few valid inputs: only %d of %d generated satisfied requires, so the contract was not tried", trial.Cases, trial.Attempts)
+		kept := "satisfied requires"
+		if trustCallees {
+			kept = "satisfied requires and kept the ensures of the functions it calls"
+		}
+		trial.Message = fmt.Sprintf("too few valid inputs: only %d of %d generated %s, so the contract was not tried", trial.Cases, trial.Attempts, kept)
 		return trial
 	}
 	trial.Outcome = TrialPassed
 	return trial
+}
+
+// isCalleePromise reports whether a failure is the ensures of a function other
+// than fnName breaking: what that function promised, which it answers for.
+func isCalleePromise(fnName string, f *Failure) bool {
+	return f != nil && f.Violation != nil && f.Violation.Kind == rt.KindEnsures && f.Violation.Function != fnName
 }
 
 // breaksOf says what a failure broke: an ensures of the function tried by its

@@ -68,6 +68,69 @@ func TestTrialContractNamesAnotherFunctionsRequires(t *testing.T) {
 	}
 }
 
+// verify's trial takes what the functions it calls promise on trust, as its
+// proof does: an input on which a callee breaks its ensures is dropped, not
+// counted, like one the function refuses, and the callee answers for it.
+func TestTryContractDropsInputsOnWhichACalleeBreaksItsEnsures(t *testing.T) {
+	out, _ := setup(t)
+	t.Setenv(rttesting.EnvPropSeed, "7")
+	t.Setenv(rttesting.EnvPropCount, "40")
+	rttesting.TryContract("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
+		if n, _ := rt.TryAsInt(args[0]); n < 0 {
+			rt.Violated(rt.KindEnsures, "helper", "result >= 0", "t.wsk:2:2", "result", args[0])
+		}
+		return args[0]
+	})
+	got := readTrial(t, out.String())
+	if got.Outcome != rttesting.TrialPassed || got.Cases != 40 || got.Attempts <= 40 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// When a callee breaks its ensures on nearly every input, the contract was
+// not tried, and the reason says so.
+func TestTryContractIsSkippedWhenCalleesBreakTheirEnsuresOnNearlyAll(t *testing.T) {
+	out, _ := setup(t)
+	t.Setenv(rttesting.EnvPropSeed, "7")
+	rttesting.TryContract("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
+		rt.Violated(rt.KindEnsures, "helper", "false", "t.wsk:2:2")
+		return args[0]
+	})
+	got := readTrial(t, out.String())
+	if got.Outcome != rttesting.TrialSkipped || !strings.Contains(got.Message, "kept the ensures of the functions it calls") {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// With WHISKER_TRIAL_FUNC set, a program that tries several contracts tries
+// only that one, so that each runs in a process of its own.
+func TestTryContractTriesOnlyTheFunctionNamed(t *testing.T) {
+	out, _ := setup(t)
+	t.Setenv(rttesting.EnvTrialFunc, "g")
+	rttesting.TryContract("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value { return args[0] })
+	if out.Len() != 0 {
+		t.Errorf("f was tried: %q", out.String())
+	}
+	rttesting.TryContract("g", []string{"x"}, []string{"int"}, underTen)
+	if got := readTrial(t, out.String()); got.Func != "g" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// readTrial reads the one line TryContract printed.
+func readTrial(t *testing.T, out string) rttesting.ContractTrial {
+	t.Helper()
+	line, ok := strings.CutPrefix(strings.TrimSuffix(out, "\n"), rttesting.TrialMark)
+	if !ok || strings.Contains(line, "\n") {
+		t.Fatalf("output %q", out)
+	}
+	var got rttesting.ContractTrial
+	if err := json.Unmarshal([]byte(line), &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
 // TryContract prints the trial as one line, the mark and then JSON, with the
 // seed and the number of inputs read from the environment as a prop_ does.
 func TestTryContractPrintsOneMarkedLine(t *testing.T) {
