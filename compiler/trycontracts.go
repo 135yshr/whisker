@@ -59,9 +59,9 @@ func (c *Compiler) TryContracts(srcPath string, fns []string, seed uint64, count
 	defer os.RemoveAll(site.dir)
 	out := &ContractTrials{Trials: map[string]rttesting.ContractTrial{}}
 	goCode, err := c.compileProgWith(prog, name, site, func(g *codegen.Generator, p *ast.Program) (string, error) {
-		code, notTried, err := g.GenerateTrial(p, fns)
+		code, notTried, genErr := g.GenerateTrial(p, fns)
 		out.NotTried = notTried
-		return code, err
+		return code, genErr
 	})
 	if err != nil {
 		return nil, err

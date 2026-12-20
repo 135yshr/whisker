@@ -39,14 +39,14 @@ func (g *Generator) addContractProp(fn *ast.FuncStmt) {
 // trialOf is how fn's contract is tried on generated inputs, or why it cannot
 // be: it needs an ensures to check, and parameters whose values can all be
 // generated.
-func (g *Generator) trialOf(fn *ast.FuncStmt) (contractProp, string) {
+func (g *Generator) trialOf(fn *ast.FuncStmt) (cp contractProp, whyNot string) {
 	if len(fn.Ensures) == 0 {
 		return contractProp{}, "it has no ensures, so a run has nothing to check"
 	}
 	if len(fn.Params) == 0 {
 		return contractProp{}, "it takes no parameters, so there is nothing to generate"
 	}
-	cp := contractProp{fn: fn}
+	cp = contractProp{fn: fn}
 	for _, p := range fn.Params {
 		tn, why := g.propTypeName(p)
 		if why != "" {

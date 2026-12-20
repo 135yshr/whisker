@@ -38,7 +38,7 @@ fn testNext() {
 }
 `
 
-func generateTrial(t *testing.T, src string, targets ...string) (string, map[string]string) {
+func generateTrial(t *testing.T, src string, targets ...string) (code string, notTried map[string]string) {
 	t.Helper()
 	prog, ti := check(t, src, "f.wsk")
 	g := codegen.New()
