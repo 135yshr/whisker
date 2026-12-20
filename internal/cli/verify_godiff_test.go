@@ -115,7 +115,10 @@ func TestACounterexampleARunDoesNotBreakIsUnknown(t *testing.T) {
 		return "", nil
 	}
 	path := calcApp(t, "fn next(n Int) Int\n  requires n >= 0 && n <= 127\n  ensures result > n\n{\n  calc.inc(n)\n}\n")
-	out, errs, code := verifyIn(t, path)
+	// -no-try: what is checked is what the run that confirms the solver's
+	// counterexample says; a trial, whose inputs the requires narrows to
+	// 0..127, would reach 127 too and report it.
+	out, errs, code := verifyIn(t, "-no-try", path)
 	want := "unknown: next (the solver found n = 127, which breaks ensures result > n, but a run of next(127) in Go returns, so it is not reported as a counterexample)\n"
 	if code != 1 || !strings.Contains(out, want) || strings.Contains(out, "counterexample:") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
@@ -134,7 +137,8 @@ func TestARunThatStopsOnTheRequiresIsNotAConfirmation(t *testing.T) {
 		return "f.wsk:1:1: contract violated: next requires n >= 0 && n <= 127", nil
 	}
 	path := calcApp(t, "fn next(n Int) Int\n  requires n >= 0 && n <= 127\n  ensures result > n\n{\n  calc.inc(n)\n}\n")
-	out, errs, code := verifyIn(t, path)
+	// -no-try, as in TestACounterexampleARunDoesNotBreakIsUnknown.
+	out, errs, code := verifyIn(t, "-no-try", path)
 	if code != 1 || !strings.Contains(out, "unknown: next (the solver found n = 127, which breaks ensures result > n, but a run of next(127) in Go stops on the requires of next, which the input does not satisfy there") || strings.Contains(out, "counterexample:") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
