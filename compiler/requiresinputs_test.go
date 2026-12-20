@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/internal/short"
@@ -41,6 +42,9 @@ func TestWhiskerTestRunsTheInputsTheSolverFound(t *testing.T) {
 	}
 	c := compiler.New(nil)
 	c.SetSolver(z3)
+	// Ten inputs take ten runs of z3, which a busy machine slows: the test
+	// gives them all the time they need, and asks for the count they find.
+	c.SetSolveTimeout(time.Minute)
 	bin := filepath.Join(dir, "m.bin")
 	if err := c.BuildTest(testPath, bin); err != nil {
 		t.Fatalf("build failed: %v", err)
@@ -63,11 +67,35 @@ func TestTryContractsRunsTheInputsTheSolverFound(t *testing.T) {
 	}
 	c := compiler.New(nil)
 	c.SetSolver(z3)
+	// Ten inputs take ten runs of z3, which a busy machine slows: the test
+	// gives them all the time they need, and asks for the count they find.
+	c.SetSolveTimeout(time.Minute)
 	got, err := c.TryContracts(path, []string{"f"}, 7, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f := got.Trials["f"]; f.Outcome != "passed" || f.Cases != 10 || f.Solved != 10 {
+		t.Errorf("f: %+v", f)
+	}
+}
+
+// The time the solver is given for a function's inputs is the compiler's to
+// set: in less than it takes to ask, it finds none, and the trial runs
+// generated inputs alone.
+func TestTheSolverFindsNothingInTooShortATime(t *testing.T) {
+	z3 := needSolver(t)
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	if err := os.WriteFile(path, []byte(modThousand), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := compiler.New(nil)
+	c.SetSolver(z3)
+	c.SetSolveTimeout(time.Nanosecond)
+	got, err := c.TryContracts(path, []string{"f"}, 7, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := got.Trials["f"]; f.Solved != 0 {
 		t.Errorf("f: %+v", f)
 	}
 }

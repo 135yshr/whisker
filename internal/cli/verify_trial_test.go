@@ -192,6 +192,7 @@ func TestVerifySaysWhenTheRequiresLeftNothingToTry(t *testing.T) {
 // trial too: a function verify skips is still tried in full.
 func TestVerifyTriesAFunctionWhoseRequiresIsStrict(t *testing.T) {
 	needTrial(t)
+	enoughTimeToSolve(t)
 	src := "fn f(n Int) Int\n  requires n == 123456789\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
 	if code != 0 || !strings.Contains(out, "skipped: f (") ||
@@ -204,6 +205,7 @@ func TestVerifyTriesAFunctionWhoseRequiresIsStrict(t *testing.T) {
 // says how many of the inputs tried it found.
 func TestVerifyTriesTheInputsTheSolverFound(t *testing.T) {
 	needTrial(t)
+	enoughTimeToSolve(t)
 	t.Setenv("WHISKER_PROP_COUNT", "10")
 	src := "fn f(n Int) Int\n  requires n % 1000 == 7\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")

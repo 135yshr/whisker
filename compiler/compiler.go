@@ -39,6 +39,9 @@ type Compiler struct {
 	// solver is the path of z3, when the trials of contracts run the inputs
 	// it finds first (see SetSolver).
 	solver string
+	// solveTimeout is how long the solver is given for one function's
+	// inputs, or zero for the default (see SetSolveTimeout).
+	solveTimeout time.Duration
 	// goPins holds the versions the program pinned its Go imports to, by
 	// import path. It is read where the program is, and used where the build's
 	// go.mod is written. An import with no pin is left for the toolchain to

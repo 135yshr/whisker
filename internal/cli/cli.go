@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/dialect"
@@ -346,8 +347,15 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 func useSolver(c *compiler.Compiler) {
 	if z3, err := verify.FindSolver(); err == nil {
 		c.SetSolver(z3)
+		c.SetSolveTimeout(solveTimeout)
 	}
 }
+
+// solveTimeout is how long useSolver gives the solver for one function's
+// inputs; zero keeps the compiler's own (see compiler.SetSolveTimeout). A test
+// that counts the inputs found sets it, so that a busy machine does not
+// change the count.
+var solveTimeout time.Duration
 
 // reportTestError says what went wrong with a test file, unless the file's own
 // test binary has already said it.
