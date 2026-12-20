@@ -134,6 +134,44 @@ fn h(n Int, x Float, u UInt, s String) Int
 	}
 }
 
+// A function the requires calls that calls itself is opened a few times
+// inside itself, so that the inputs satisfy it as it is.
+func TestInputsSatisfyARecursiveFunctionOfTheRequires(t *testing.T) {
+	got, err := inputsOf(t, `fn isSorted(xs List[Int]) Bool {
+  match xs {
+    [] => true,
+    [a, ..rest] => match rest {
+      [] => true,
+      [b, .._] => a <= b && isSorted(rest)
+    }
+  }
+}
+
+fn first(xs List[Int]) Int
+  requires len(xs) > 2 && isSorted(xs)
+  ensures result <= xs[1]
+{
+  xs[0]
+}
+`, "first", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) < 5 {
+		t.Fatalf("only %d inputs: %v", len(got), got)
+	}
+	for _, args := range got {
+		xs := args[0].(*rt.List).Items
+		sorted := len(xs) > 2
+		for i := 1; i < len(xs); i++ {
+			sorted = sorted && intOf(xs[i-1]) <= intOf(xs[i])
+		}
+		if !sorted {
+			t.Errorf("%v does not satisfy the requires", args[0])
+		}
+	}
+}
+
 // No input satisfies a requires that contradicts itself.
 func TestNoInputsSatisfyAContradiction(t *testing.T) {
 	got, err := inputsOf(t, "fn f(n Int) Int\n  requires n > 0 && n < 0\n  ensures result > 0\n{\n  n\n}\n", "f", 5)

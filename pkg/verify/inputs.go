@@ -17,13 +17,14 @@ import (
 // pinned to the edges (0 and the limits of an integer, 0.0, the empty list
 // and string), then any, each different from those found before. A contract
 // trial runs them before its generated inputs. The functions the requires
-// calls are expanded where they can be, so that an input satisfies them as
-// they are; one that satisfies only what they promise is refused by the
-// function when it is run, and dropped. Fewer than n come back when no more
-// satisfy the requires, or the solver does not answer in timeout; none when
-// fn has no requires or a parameter of a type an input is not made of (a
-// tuple, a struct, a sum type, a Dict). It returns an *Unsupported when the
-// requires is not translated.
+// calls are expanded where they can be, one that calls itself opened
+// inputUnfold times inside itself, so that an input satisfies them as they
+// are; one that satisfies only what they promise is refused by the function
+// when it is run, and dropped. Fewer than n come back when no more satisfy
+// the requires, or the solver does not answer in timeout; none when fn has no
+// requires or a parameter of a type an input is not made of (a tuple, a
+// struct, a sum type, a Dict). It returns an *Unsupported when the requires
+// is not translated.
 func Inputs(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, z3 string, n int, timeout time.Duration) ([][]rt.Value, error) {
 	if len(fn.Requires) == 0 || n <= 0 {
 		return nil, nil
@@ -31,7 +32,7 @@ func Inputs(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, z3 stri
 	var v *Verification
 	var err error
 	for _, expand := range []bool{true, false} {
-		t := newTranslator(prog, info, fn, expand, 0, nil, -1, false)
+		t := newTranslator(prog, info, fn, expand, inputUnfold, nil, -1, false)
 		t.requiresOnly = true
 		if v, err = t.run(); err == nil {
 			break
@@ -88,6 +89,11 @@ func Inputs(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, z3 stri
 	}
 	return found, nil
 }
+
+// inputUnfold is how many times Inputs opens a function the requires calls
+// inside itself: a list that function walks is found up to about that long.
+// More makes the solver much slower.
+const inputUnfold = 4
 
 // inputParam reports whether a parameter is of a type an input is made of: a
 // number, a Rune, a Bool, a String, or a list of them.
