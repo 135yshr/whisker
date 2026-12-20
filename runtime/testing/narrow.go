@@ -271,7 +271,7 @@ func planInputs(typeNames []string, hints []Hint) (*inputPlan, string) {
 	for i, tn := range typeNames {
 		if sc, ok := scaleOf(tn); ok {
 			scales[i] = sc
-		} else if _, ok := listElem(tn); ok {
+		} else if _, isList := listElem(tn); isList {
 			scales[i] = lengthScale
 		}
 	}

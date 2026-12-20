@@ -140,7 +140,7 @@ func hintOf(left ast.Expr, op string, right ast.Expr, idx map[string]int, typeNa
 			return ""
 		}
 		tn := typeNames[i]
-		if r, ok := right.(*ast.Ident); ok {
+		if r, isIdent := right.(*ast.Ident); isIdent {
 			j, isParam := idx[r.Name]
 			if isParam {
 				return orderHint(i, op, j, typeNames)
@@ -167,7 +167,7 @@ func hintOf(left ast.Expr, op string, right ast.Expr, idx map[string]int, typeNa
 		if !ok || !isListTypeName(typeNames[i]) {
 			return ""
 		}
-		if v, ok := constantOf(right); ok && v.kind == constInt {
+		if v, isConst := constantOf(right); isConst && v.kind == constInt {
 			return fmt.Sprintf("rt_testing.LenBound(%d, %q, %d)", i, op, v.i)
 		}
 	}

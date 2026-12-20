@@ -128,7 +128,7 @@ fn h(n Int, x Float, u UInt, s String) Int
 	for _, args := range got {
 		n, x := intOf(args[0]), args[1].(*rt.Float).Val
 		u, s := args[2].(*rt.UInt).Val, args[3].(*rt.String).Val
-		if n%2 != 0 || n <= 1000 || !(x > 0.5 && x < 0.75) || u < 3 || s != "abc" {
+		if n%2 != 0 || n <= 1000 || x <= 0.5 || x >= 0.75 || u < 3 || s != "abc" {
 			t.Errorf("%v does not satisfy the requires", args)
 		}
 	}
