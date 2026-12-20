@@ -78,7 +78,8 @@ func Prop(name string, names, typeNames []string, examples [][]rt.Value, fn func
 // the function is skipped rather than passed or failed.
 //
 // fnName is the function's own name; the check reports as "contract of fnName".
-func ContractProp(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value) rt.Value {
+// hints are what its requires says of the inputs (see Hint).
+func ContractProp(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, hints ...Hint) rt.Value {
 	seed, count, err := PropConfig()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
@@ -86,7 +87,7 @@ func ContractProp(fnName string, names, typeNames []string, fn func(args ...rt.V
 		return rt.NewUnit()
 	}
 	name := "contract of " + fnName
-	switch trial := TrialContract(fnName, names, typeNames, fn, seed, count); trial.Outcome {
+	switch trial := TrialContract(fnName, names, typeNames, fn, seed, count, hints...); trial.Outcome {
 	case TrialPassed:
 		return recordProp(name, true, fmt.Sprintf("(%d cases)", trial.Cases))
 	case TrialSkipped:

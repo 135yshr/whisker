@@ -63,7 +63,7 @@ type ContractTrial struct {
 // calls promise on trust, as verify's proof does: an input on which one of them
 // breaks its ensures is dropped, as one fnName refuses is, and that function
 // answers for it. With EnvTrialFunc set to another function, it does nothing.
-func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value) rt.Value {
+func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, hints ...Hint) rt.Value {
 	if only := os.Getenv(EnvTrialFunc); only != "" && only != fnName {
 		return rt.NewUnit()
 	}
@@ -72,7 +72,7 @@ func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Va
 	if err != nil {
 		trial.Message = err.Error()
 	} else {
-		trial = trialContract(fnName, names, typeNames, fn, seed, count, true)
+		trial = trialContract(fnName, names, typeNames, fn, seed, count, true, hints)
 	}
 	line, err := json.Marshal(trial)
 	if err != nil {
@@ -87,27 +87,25 @@ func TryContract(fnName string, names, typeNames []string, fn func(args ...rt.Va
 // being counted: one the function refuses is no counterexample. A result that
 // breaks an ensures clause, or any other failure, falsifies the contract, and
 // the input is shrunk. When nearly every input is dropped the contract was not
-// really tried, and the trial is skipped.
-func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int) ContractTrial {
-	return trialContract(fnName, names, typeNames, fn, seed, count, false)
+// really tried, and the trial is skipped. hints, what the requires says of
+// the inputs, narrow the generators and give inputs to run first (see Hint).
+func TrialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, hints ...Hint) ContractTrial {
+	return trialContract(fnName, names, typeNames, fn, seed, count, false, hints)
 }
 
 // trialContract is TrialContract, dropping as well, when trustCallees is set,
 // an input on which another function breaks its ensures.
-func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, trustCallees bool) ContractTrial {
+func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.Value) rt.Value, seed uint64, count int, trustCallees bool, hints []Hint) ContractTrial {
 	trial := ContractTrial{Func: fnName, Seed: seed}
 	dropped := func(args []rt.Value, f *Failure) bool {
 		return isRefusal(fnName, names, args, f) || trustCallees && isCalleePromise(fnName, f)
 	}
-	gens := make([]Gen, len(typeNames))
-	for i, tn := range typeNames {
-		g, ok := GenFor(tn)
-		if !ok {
-			trial.Outcome, trial.Message = TrialError, fmt.Sprintf("error: cannot generate a value of type %s", tn)
-			return trial
-		}
-		gens[i] = g
+	plan, why := planInputs(typeNames, hints)
+	if why != "" {
+		trial.Outcome, trial.Message = TrialError, why
+		return trial
 	}
+	gens := plan.gens
 	prop := func(args []rt.Value) *Failure {
 		f := callProp(fn, args)
 		if dropped(args, f) {
@@ -122,10 +120,7 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	refusedBy := map[string]int{}
 	r := NewRand(seed)
 	for trial.Cases < count && trial.Attempts < count*attemptsPerCase {
-		args := make([]rt.Value, len(gens))
-		for j, g := range gens {
-			args[j] = g.Generate(r, trial.Attempts+j)
-		}
+		args := plan.generate(r, trial.Attempts)
 		trial.Attempts++
 		f := callProp(fn, args)
 		if dropped(args, f) {

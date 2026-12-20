@@ -34,3 +34,155 @@ func TestTrialContractSkipNamesTheClauseThatRefusedMost(t *testing.T) {
 		t.Errorf("message %q", got.Message)
 	}
 }
+
+// requiring makes a function that refuses, at the clause named, every input ok
+// says no to, and records the inputs it took. Its parameters are a, b, ...
+func requiring(clause string, ok func(args []rt.Value) bool, took *[][]rt.Value) func(args ...rt.Value) rt.Value {
+	return func(args ...rt.Value) rt.Value {
+		if !ok(args) {
+			kv := []any{}
+			for i, a := range args {
+				kv = append(kv, string(rune('a'+i)), a)
+			}
+			rt.Violated(rt.KindRequires, "f", clause, "t.wsk:1:1", kv...)
+		}
+		*took = append(*took, append([]rt.Value(nil), args...))
+		return args[0]
+	}
+}
+
+func intOf(v rt.Value) int64 {
+	n, _ := rt.TryAsInt(v)
+	return n
+}
+
+// A bound on one parameter narrows its generator: no input is dropped, and
+// one that no random draw would make is still tried.
+func TestABoundNarrowsTheGenerator(t *testing.T) {
+	setup(t)
+	var took [][]rt.Value
+	f := requiring("a == 12345", func(args []rt.Value) bool { return intOf(args[0]) == 12345 }, &took)
+	got := rttesting.TrialContract("f", []string{"a"}, []string{"int"}, f, 7, 100,
+		rttesting.Bound(0, "==", rt.NewInt(12345)))
+	if got.Outcome != rttesting.TrialPassed || got.Cases != 100 || got.Attempts != 100 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// The edge values of a narrowed generator are those within its range, and its
+// own ends: for n >= 0, 0, 1 and the largest Int come first.
+func TestANarrowedGeneratorKeepsTheEdgesInItsRange(t *testing.T) {
+	setup(t)
+	var took [][]rt.Value
+	f := requiring("a >= 0", func(args []rt.Value) bool { return intOf(args[0]) >= 0 }, &took)
+	got := rttesting.TrialContract("f", []string{"a"}, []string{"int"}, f, 7, 100,
+		rttesting.Bound(0, ">=", rt.NewInt(0)))
+	if got.Outcome != rttesting.TrialPassed || got.Attempts != 100 {
+		t.Fatalf("got %+v", got)
+	}
+	var first []int64
+	for _, args := range took[:3] {
+		first = append(first, intOf(args[0]))
+	}
+	if first[0] != 0 || first[1] != 1 || first[2] != 9223372036854775807 {
+		t.Errorf("first inputs %v", first)
+	}
+}
+
+// A strict bound and a bound of the other side make a range; the inputs all
+// fall in it.
+func TestBoundsOnBothSidesMakeARange(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		typeName string
+		hints    []rttesting.Hint
+		in       func(rt.Value) bool
+	}{
+		{"int", "int", []rttesting.Hint{rttesting.Bound(0, ">", rt.NewInt(-3)), rttesting.Bound(0, "<", rt.NewInt(10))},
+			func(v rt.Value) bool { n := intOf(v); return n > -3 && n < 10 }},
+		{"uint", "uint", []rttesting.Hint{rttesting.Bound(0, ">=", rt.NewUInt(5)), rttesting.Bound(0, "<=", rt.NewUInt(7))},
+			func(v rt.Value) bool { n := v.(*rt.UInt).Val; return n >= 5 && n <= 7 }},
+		{"float", "float", []rttesting.Hint{rttesting.Bound(0, ">", rt.NewFloat(0)), rttesting.Bound(0, "<=", rt.NewFloat(1))},
+			func(v rt.Value) bool { x := v.(*rt.Float).Val; return x > 0 && x <= 1 }},
+		{"float above", "float", []rttesting.Hint{rttesting.Bound(0, ">=", rt.NewFloat(1e6))},
+			func(v rt.Value) bool { return v.(*rt.Float).Val >= 1e6 }},
+		{"rune", "rune", []rttesting.Hint{rttesting.Bound(0, ">=", rt.NewRune('a')), rttesting.Bound(0, "<=", rt.NewRune('z'))},
+			func(v rt.Value) bool { c := v.(*rt.Rune).Val; return c >= 'a' && c <= 'z' }},
+		{"rune across the surrogates", "rune", []rttesting.Hint{rttesting.Bound(0, ">", rt.NewRune(0xD000)), rttesting.Bound(0, "<", rt.NewRune(0xE100))},
+			func(v rt.Value) bool {
+				c := v.(*rt.Rune).Val
+				return c > 0xD000 && c < 0xE100 && rt.ValidRune(int64(c))
+			}},
+		{"length", "list[int]", []rttesting.Hint{rttesting.LenBound(0, ">", 5)},
+			func(v rt.Value) bool { return len(v.(*rt.List).Items) > 5 }},
+		{"length range", "list[string]", []rttesting.Hint{rttesting.LenBound(0, ">=", 2), rttesting.LenBound(0, "<", 4)},
+			func(v rt.Value) bool { n := len(v.(*rt.List).Items); return n >= 2 && n < 4 }},
+		{"long", "list", []rttesting.Hint{rttesting.LenBound(0, ">=", 30)},
+			func(v rt.Value) bool { return len(v.(*rt.List).Items) >= 30 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setup(t)
+			var took [][]rt.Value
+			f := requiring("a in range", func(args []rt.Value) bool { return tc.in(args[0]) }, &took)
+			got := rttesting.TrialContract("f", []string{"a"}, []string{tc.typeName}, f, 7, 100, tc.hints...)
+			if got.Outcome != rttesting.TrialPassed || got.Attempts != 100 {
+				t.Errorf("got %+v", got)
+			}
+		})
+	}
+}
+
+// An order between two parameters generates both, then orders them, within
+// the bounds of each.
+func TestAnOrderBetweenTwoParametersOrdersThem(t *testing.T) {
+	for _, op := range []string{"<=", "<"} {
+		t.Run(op, func(t *testing.T) {
+			setup(t)
+			var took [][]rt.Value
+			f := requiring("0 <= a && a "+op+" b && b < 100", func(args []rt.Value) bool {
+				a, b := intOf(args[0]), intOf(args[1])
+				ordered := a <= b
+				if op == "<" {
+					ordered = a < b
+				}
+				return a >= 0 && ordered && b < 100
+			}, &took)
+			got := rttesting.TrialContract("f", []string{"a", "b"}, []string{"int", "int"}, f, 7, 100,
+				rttesting.Bound(0, ">=", rt.NewInt(0)), rttesting.Order(0, op, 1), rttesting.Bound(1, "<", rt.NewInt(100)))
+			if got.Outcome != rttesting.TrialPassed || got.Attempts != 100 {
+				t.Errorf("got %+v", got)
+			}
+		})
+	}
+}
+
+// Shrinking stays within the narrowed range: it heads for the end nearest 0.
+func TestShrinkingStaysWithinTheBound(t *testing.T) {
+	setup(t)
+	f := func(args ...rt.Value) rt.Value {
+		if intOf(args[0]) < 10 {
+			rt.Violated(rt.KindRequires, "f", "a >= 10", "t.wsk:1:1", "a", args[0])
+		}
+		if intOf(args[0]) >= 37 {
+			rt.Violated(rt.KindEnsures, "f", "result < 37", "t.wsk:1:1", "result", args[0])
+		}
+		return args[0]
+	}
+	got := rttesting.TrialContract("f", []string{"a"}, []string{"int"}, f, 7, 100, rttesting.Bound(0, ">=", rt.NewInt(10)))
+	if got.Outcome != rttesting.TrialFailed || got.Args != "a = 37" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// A bound that leaves nothing, or one on a type it does not fit, narrows
+// nothing: the inputs are dropped as before.
+func TestABoundThatDoesNotFitNarrowsNothing(t *testing.T) {
+	setup(t)
+	var took [][]rt.Value
+	f := requiring("a > 5 && a < 5", func([]rt.Value) bool { return false }, &took)
+	got := rttesting.TrialContract("f", []string{"a"}, []string{"int"}, f, 7, 100,
+		rttesting.Bound(0, ">", rt.NewInt(5)), rttesting.Bound(0, "<", rt.NewInt(5)), rttesting.Bound(0, ">", rt.NewFloat(1)))
+	if got.Outcome != rttesting.TrialSkipped {
+		t.Errorf("got %+v", got)
+	}
+}
