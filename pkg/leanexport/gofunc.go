@@ -119,6 +119,13 @@ func goType(t goreader.Type) (string, *unsupported) {
 		return "UInt64", nil
 	case goreader.Bool:
 		return "Bool", nil
+	case goreader.String:
+		if t.Bytes {
+			return "", unsup("the Go type %s, a slice of bytes, is not supported", t.Go)
+		}
+		// Lean's String, as Whisker's is: what Lean cannot say of one, a byte
+		// or a part cut at a byte, is not translated.
+		return "String", nil
 	}
 	return "", unsup("the Go type %s is not supported", t.Go)
 }
@@ -347,6 +354,8 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		switch {
 		case x.T.Kind == goreader.Bool:
 			return fmt.Sprint(x.Bool), "Bool", nil
+		case x.T.Kind == goreader.String && !x.T.Bytes:
+			return leanString(x.Str), "String", nil
 		case isGoInt(x.T) && x.Int != nil:
 			ty, _ := goType(x.T)
 			s := x.Int.String()
@@ -420,6 +429,32 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 			return "", "", unsup("%s: %s", x.At, err.reason)
 		}
 		return wrap(strings.Join(parts, " "), precApp), ty, nil
+	case *goreader.Len:
+		v, vt, err := t.expr(x.X, precAtom)
+		if err != nil {
+			return "", "", err
+		}
+		if vt != "String" {
+			return "", "", unsup("%s: the length of a %s is not supported", x.At, x.X.Type().Go)
+		}
+		ty, err := goType(x.T)
+		if err != nil {
+			return "", "", unsup("%s: %s", x.At, err.reason)
+		}
+		// Go's len of a string is its length in bytes, its UTF-8's.
+		return wrap(fmt.Sprintf("%s.ofNat %s.utf8ByteSize", ty, v), precApp), ty, nil
+	case *goreader.Index:
+		if x.X.Type().Kind == goreader.String {
+			return "", "", unsup("%s: a byte of a string is not supported: Lean's String holds characters, not bytes", x.At)
+		}
+	case *goreader.Slice:
+		if x.X.Type().Kind == goreader.String {
+			return "", "", unsup("%s: a part of a string is not supported: Go cuts it at a byte, which may be inside a character", x.At)
+		}
+	case *goreader.Runes:
+		return "", "", unsup("%s: the runes of a string are not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
+	case *goreader.RunesString:
+		return "", "", unsup("%s: a string of runes is not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
 	}
 	return "", "", unsup("%s: the Go expression (%T) is not supported", x.Pos(), x)
 }
@@ -463,6 +498,9 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 	}
 	if x.Op == "&^" {
 		r = "~~~" + r
+	}
+	if x.Op == "+" && x.T.Kind == goreader.String {
+		return wrap(l+" ++ "+r, op.prec), ty, nil
 	}
 	return wrap(l+" "+op.lean+" "+r, op.prec), ty, nil
 }

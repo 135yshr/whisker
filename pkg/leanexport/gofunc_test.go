@@ -178,6 +178,40 @@ func TestGoShiftsDivisionAndPanic(t *testing.T) {
 	)
 }
 
+// [8] A Go string is Lean's String, which Whisker's is too: literals,
+// comparison, joining, and its length in bytes.
+func TestGoStrings(t *testing.T) {
+	r := exportGo(t,
+		"func Greet(name string) string {\n\tif name == \"\" || len(name) > 10 {\n\t\treturn \"hi \\\"you\\\"\"\n\t}\n\treturn \"hi \" + name\n}\n\nfunc Before(a, b string) bool { return a < b && a != b || a >= b }\n",
+		"fn greet(name String) String { lib.greet(name) }\n\nfn before(a String, b String) Bool { lib.before(a, b) }\n")
+	wants(t, r,
+		"def lib.Greet (name : String) : String :=\n  if name == \"\" || Int64.ofNat name.utf8ByteSize > 10 then\n    \"hi \\\"you\\\"\"\n  else\n    \"hi \" ++ name\n",
+		"def lib.Before (a : String) (b : String) : Bool := a < b && a != b || a >= b\n",
+		"def greet (name : String) : String := lib.Greet name\n",
+	)
+}
+
+// [9] What Lean's String cannot hold as Go's does, a byte of a string, a
+// part of one cut at a byte, its runes, is left out, and says so.
+func TestGoStringBytesAreLeftOut(t *testing.T) {
+	const onString, onInt = "fn f(x String) Int { lib.f(x) }\n", "fn f(x Int) Int { lib.f(x) }\n"
+	for name, tc := range map[string]struct{ goSrc, wsk, why string }{
+		"a byte":     {"func F(s string) int { if len(s) == 0 { return 0 }; return int(s[0]) }\n", onString, "a byte of a string"},
+		"a part":     {"func F(s string) int { return len(s[1:]) }\n", onString, "a part of a string"},
+		"its runes":  {"func F(s string) int { return len([]rune(s)) }\n", onString, "the runes of a string"},
+		"a range":    {"func F(s string) int { n := 0; for range s { n++ }; return n }\n", onString, "the runes of a string"},
+		"from runes": {"func F(n int) int { return len(string([]rune{rune(n)})) }\n", onInt, "a string of runes"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := exportGo(t, tc.goSrc, tc.wsk)
+			if len(r.Skipped) != 2 || r.Skipped[0].Func != "lib.F" || !strings.Contains(r.Skipped[0].Reason, tc.why) ||
+				r.Skipped[1].Func != "f" || !strings.Contains(r.Skipped[1].Reason, "it calls lib.F, which cannot be exported") {
+				t.Errorf("skipped %v", r.Skipped)
+			}
+		})
+	}
+}
+
 // [7] Go's bitwise operators and bools.
 func TestGoBitwiseAndBools(t *testing.T) {
 	r := exportGo(t,
