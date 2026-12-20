@@ -32,7 +32,10 @@ func TestVerifyNamesTypesAndBuiltinsInTheProgramsDialect(t *testing.T) {
 		{"struct", "type User struct { tags Dict[Int], age Int }\nfn u(x User) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type User is not supported: its field tags: a dict (Dict[Int]) is not something a field can hold yet"}, nil},
 	}
 	for _, c := range cases {
-		out, _ := verifyFile(t, dialect.Whisker, c.src)
+		// The reasons are what is looked at, so the functions are not run: a
+		// run of the one that compares two Dicts stops on that defect, and a
+		// counterexample is reported in place of the reason.
+		out, _ := verifyFile(t, dialect.Whisker, c.src, "-no-try")
 		for _, w := range c.want {
 			if !strings.Contains(out, w) {
 				t.Errorf("%s: want %q:\n%s", c.name, w, out)

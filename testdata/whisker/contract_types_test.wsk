@@ -1,0 +1,14 @@
+// A property takes records, sum types, Option, Result, tuples and Dicts too.
+// Run: whisker test testdata/whisker/contract_types_test.wsk
+
+fn propAnOrderEqualsItself(o Order, s Shape, t Tree) {
+  assert(o == o && s == s && t == t)
+}
+
+fn propSizeIsNotNegative(t Tree, r Result[Int, String], d Dict[List[Line]]) {
+  assert(size(t) >= 0)
+}
+
+knownOrder := test("an order of one line", fn() {
+  assertEq(lineCount(Order(1, [Line(2, 3)])), 1)
+})

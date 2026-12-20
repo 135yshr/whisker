@@ -1,0 +1,14 @@
+1
+4
+2
+3
+  PASS: an order of one line
+  PASS: propAnOrderEqualsItself (100 cases)
+  PASS: propSizeIsNotNegative (100 cases)
+  PASS: contract of lineCount (100 cases)
+  PASS: contract of corners (100 cases)
+  PASS: contract of size (100 cases)
+  PASS: contract of total (100 cases)
+  SKIP: contract of runIt - cannot generate a value of type Box, which holds fn(Int) Int
+
+All 7 tests passed (1 skipped)!

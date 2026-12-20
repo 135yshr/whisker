@@ -127,8 +127,14 @@ fn noEnsures(x Int) Int
   x
 }
 `, anyTest)
-	if failed || strings.Contains(out, "contract of") {
+	if failed || strings.Contains(out, "contract of impure") || strings.Contains(out, "contract of noEnsures") ||
+		strings.Contains(out, "PASS: contract of") || strings.Contains(out, "FAIL: contract of") {
 		t.Errorf("none of these should be tried:\n%s", out)
+	}
+	// One whose parameter cannot be generated is not tried, and the run says
+	// so rather than leave it out without a word.
+	if !strings.Contains(out, "SKIP: contract of takesADict - cannot generate a value of type Dict") {
+		t.Errorf("takesADict is not reported as skipped:\n%s", out)
 	}
 }
 

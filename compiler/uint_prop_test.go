@@ -123,8 +123,8 @@ func TestPropAndFuzzMessagesListUInt(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Int, UInt, Rune, Float, String or Bool") {
 		t.Errorf("fuzz message: %v", err)
 	}
-	_, err = whiskerCompiler().CompileTestToGo("fn propX(x Dict[Int]) {\n  assert(true)\n}\n", "p_test.wsk")
-	if err == nil || !strings.Contains(err.Error(), "Int, UInt, Rune, Float, String, Bool or List") {
+	_, err = whiskerCompiler().CompileTestToGo("fn propX(x Dict) {\n  assert(true)\n}\n", "p_test.wsk")
+	if err == nil || !strings.Contains(err.Error(), "Int, UInt, Rune, Float, String, Bool, Unit, List, Dict, Option, Result, a tuple, or a type declared from these") {
 		t.Errorf("whisker prop message: %v", err)
 	}
 }

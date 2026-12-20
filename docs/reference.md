@@ -645,8 +645,15 @@ level is run, in order. In a name written as a literal, `{x}` is the value of
 comment at their end. Functions named `propXxx` are properties: `whisker test`
 runs each on 100 generated inputs (`-prop-count <n>`; `-seed <n>` fixes the
 inputs) and shrinks a failing input. Their parameters need type annotations:
-`Int`, `Float`, `Bool`, `String` or `list`. A function named `testXxx` is a
-compile error.
+`Int`, `UInt`, `Rune`, `Float`, `Bool`, `String`, `Unit`, `List`, `Dict`,
+`Option`, `Result`, a tuple, or a record or sum type the program declares made
+of these. A record is generated field by field and a sum a variant, then its
+values, `None` and the variants that do not hold the type itself first; a
+failing input is written as the program writes it, `o = Order(0, [])`. The same
+types are generated to try the contract of a function in the file under test,
+and a function whose parameters cannot be generated is reported as `SKIP:
+contract of f - cannot generate a value of type ...`. A function named
+`testXxx` is a compile error.
 
 ```whisker
 adds := test("1 と 2 を足すと 3", fn() {

@@ -346,8 +346,11 @@ alongside it and runs the file's top level. Then it runs:
 - every function named `propXxx`, a property run on generated inputs (see
   below);
 - each pure function in `foo.wsk` with an `ensures` contract that takes
-  parameters of types inputs can be generated for, tried on generated inputs, made to satisfy its `requires` where it can be read, and reported as `contract of <name>`; see
-  [Contracts](spec.md#contracts);
+  parameters of types inputs can be generated for (those of a property, below),
+  tried on generated inputs, made to satisfy its `requires` where it can be
+  read, and reported as `contract of <name>`, and reported as
+  `SKIP: contract of <name> - cannot generate a value of type <type>` when a
+  parameter's type cannot be generated; see [Contracts](spec.md#contracts);
 - every function named `exampleXxx`, which takes no parameters and compares
   what it prints with the `// Output:` comment block written as the last lines
   of its body.
@@ -453,9 +456,16 @@ The rules:
 ### Properties
 
 A `prop` function runs on 100 generated inputs, and an assertion that fails, an
-unhandled `?` or a defect fails it. Every parameter needs a type annotation (`Int`, `UInt`, `Rune`, `Float`, `Bool`, `String`
-or `list`) and there must be at least one. A failing input is shrunk, and the
-report shows the shrunk input, the original and the seed:
+unhandled `?` or a defect fails it. Every parameter needs a type annotation (`Int`, `UInt`, `Rune`, `Float`, `Bool`, `String`,
+`Unit`, `List`, `Dict`, `Option`, `Result`, a tuple, or a record, sum type or
+new type the program declares, made of these) and there must be at least one. A
+record is generated field by field, a sum a variant and then its values (the
+variants that do not hold the type itself and those with fewer values first, so
+`None` comes first; a recursive type goes at most four declared types deep), and
+each part starts at its edges. A failing input is shrunk, a variant toward one
+with fewer values (`Some(x)` toward `None`) and a record field by field, and the
+report shows the shrunk input, the original and the seed, each written as the
+program writes the value (`o = Order(0, [Line(1, 2)])`, `s = Some("a")`):
 
 ```text
 $ whisker test -seed 42 -prop-count 500 math_test.wsk

@@ -8,7 +8,7 @@ import (
 )
 
 // A List[String] parameter is given lists of strings, and a failing input
-// shrinks to a list of one empty string, not to a list of ints.
+// shrinks to a list of one empty string, written [""], not to a list of ints.
 func TestPropListOfStringIsRunOnStrings(t *testing.T) {
 	out, failed := runProps(t, "fn propA(xs List[String]) {\n  print(xs)\n  assert(true)\n}\n", "WHISKER_PROP_SEED=3")
 	if failed || !strings.Contains(out, `"`) {
@@ -18,8 +18,8 @@ func TestPropListOfStringIsRunOnStrings(t *testing.T) {
 		t.Fatalf("an Int was generated:\n%s", out)
 	}
 	out, failed = runProps(t, "fn propB(xs List[String]) {\n  assert(len(xs) == 0)\n}\n", "WHISKER_PROP_SEED=3")
-	if !failed || !strings.Contains(out, "xs = []\n") {
-		t.Fatalf("should fail and shrink to one empty string (printed []):\n%s", out)
+	if !failed || !strings.Contains(out, `xs = [""]`+"\n") {
+		t.Fatalf("should fail and shrink to one empty string:\n%s", out)
 	}
 }
 
@@ -59,7 +59,7 @@ fn same(xs List[String]) List[String]
   xs
 }
 `, anyTest, "WHISKER_PROP_SEED=3")
-	if !failed || !strings.Contains(out, "[]") {
+	if !failed || !strings.Contains(out, `xs = [""]`) {
 		t.Errorf("failed=%v, want a counter-example [\"\"]:\n%s", failed, out)
 	}
 }

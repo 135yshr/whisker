@@ -1,0 +1,79 @@
+// Contracts over records, sum types, Option, tuples and Dicts.
+// Run:    whisker run testdata/whisker/contract_types.wsk
+// Test:   whisker test testdata/whisker/contract_types_test.wsk   (tries each function's ensures)
+
+type Line struct {
+  qty Int
+  price Int
+}
+
+type Order struct {
+  id Int
+  lines List[Line]
+}
+
+type Shape struct {
+  Circle(r Float)
+  Rect(w Float, h Float)
+  Dot
+}
+
+type Tree struct {
+  Leaf
+  Node(left Tree, value Int, right Tree)
+}
+
+type Box struct {
+  run fn(Int) Int
+}
+
+// A record holding a list of records.
+fn lineCount(o Order) Int
+  ensures result >= 0
+{
+  len(o.lines)
+}
+
+// A sum type: a variant, then its values.
+fn corners(s Shape) Int
+  ensures result >= 0
+{
+  match s {
+    Circle(r) => 0,
+    Rect(w, h) => 4,
+    Dot => 0
+  }
+}
+
+// A recursive sum type, bounded in depth.
+fn size(t Tree) Int
+  ensures result >= 0
+{
+  match t {
+    Leaf => 0,
+    Node(l, v, r) => 1 + size(l) + size(r)
+  }
+}
+
+// An Option, a tuple and a Dict.
+fn total(o Option[String], p (Int, Bool), d Dict[Int]) Int
+  ensures result >= 0
+{
+  n := match o {
+    Some(s) => len(s),
+    None => 0
+  }
+  n + len(keys(d))
+}
+
+// A record that holds a function cannot be generated: the run says so.
+fn runIt(b Box) Int
+  ensures result >= 0
+{
+  0
+}
+
+print(lineCount(Order(1, [Line(2, 3)])))
+print(corners(Rect(1.0, 2.0)))
+print(size(Node(Leaf, 1, Node(Leaf, 2, Leaf))))
+print(total(Some("ab"), (1, true), {"a": 1}))
