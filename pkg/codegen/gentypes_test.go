@@ -173,6 +173,31 @@ func TestTrialRefusesATypeThatNestsWithoutEnd(t *testing.T) {
 	}
 }
 
+// Whether a type can be generated does not hang on which types were named
+// before it: one that meets itself at larger arguments is refused even when
+// the larger one was described for an earlier parameter.
+func TestTrialRefusesALargerUseWhicheverIsNamedFirst(t *testing.T) {
+	const decl = "type A[T] struct {\n  AEnd\n  AMore(next Option[A[List[Int]]])\n}\n"
+	const refused = "parameter p has a type (A[Int], which holds A[List[Int]], a use of A inside itself at larger arguments) that cannot be generated"
+	for _, order := range [][]string{{"small", "large"}, {"large", "small"}} {
+		src := decl
+		for _, fn := range order {
+			typ := map[string]string{"small": "A[Int]", "large": "A[List[Int]]"}[fn]
+			src += trialFn(fn, typ)
+		}
+		code, notTried := generateTrialWithin(t, src, "small", "large")
+		if !strings.Contains(notTried["small"], refused) {
+			t.Errorf("%v: small: %q, want %q in it", order, notTried["small"], refused)
+		}
+		if why := notTried["large"]; why != "" {
+			t.Errorf("%v: large: not tried: %s", order, why)
+		}
+		if !strings.Contains(code, `rt_testing.TryContract("large", []string{"p"}, []string{"A[list[int]]"}`) {
+			t.Errorf("%v: no trial over A[list[int]]:\n%s", order, code)
+		}
+	}
+}
+
 // An alias that holds itself has no end to describe; one that reaches itself
 // through a record ends at the record.
 func TestTrialRefusesAnAliasThatHoldsItself(t *testing.T) {

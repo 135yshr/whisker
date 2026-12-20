@@ -46,9 +46,8 @@ type typeNamer struct {
 	// aliases are the aliases being expanded since the fields of the last
 	// declared type were entered: one met again among them holds itself.
 	aliases map[*ast.AliasStmt]bool
-	// done are the declared types whose fields have all been named, or that
-	// were described before, in the order they were finished: a type comes
-	// after those it holds.
+	// done are the declared types whose fields have all been named, in the
+	// order they were finished: a type comes after those it holds.
 	done []doneType
 }
 
@@ -94,13 +93,10 @@ func (g *Generator) genTypeName(texpr ast.TypeExpr, typeParams []ast.TypeParam) 
 	return name, ""
 }
 
-// typeDecls are the declared types described so far and those the naming
-// reached, as runtime/testing takes them.
+// typeDecls are the declared types the naming reached, as runtime/testing
+// takes them.
 func (n *typeNamer) typeDecls() []rttesting.TypeDecl {
-	decls := make([]rttesting.TypeDecl, 0, len(n.g.genDecls)+len(n.order))
-	for _, d := range n.g.genDecls {
-		decls = append(decls, d.typeDecl())
-	}
+	decls := make([]rttesting.TypeDecl, 0, len(n.order))
 	for _, d := range n.order {
 		decls = append(decls, d.typeDecl())
 	}
@@ -222,11 +218,10 @@ func (n *typeNamer) declared(t *ast.NamedType, decl ast.Stmt, env map[string]str
 	if len(args) > 0 {
 		name += "[" + strings.Join(args, ", ") + "]"
 	}
+	// A type described for an earlier parameter is walked again all the same,
+	// so that what this one reaches through it is judged as it would be were
+	// it named first.
 	if n.pending[name] != nil {
-		return name, ""
-	}
-	if n.g.genDeclared[name] {
-		n.done = append(n.done, doneType{name, typeWord(t)})
 		return name, ""
 	}
 	// A type met inside its own fields at larger arguments is taken to grow
