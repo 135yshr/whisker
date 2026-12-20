@@ -4,10 +4,84 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/runtime/rt"
 )
+
+// An InputSolver finds inputs of fn, a function of the program info is the
+// type information of, that satisfy its requires: one value for each
+// parameter of each input.
+type InputSolver func(fn *ast.FuncStmt, info *checker.TypeInfo) [][]rt.Value
+
+// SetInputSolver has the trial of a function's contract run first the inputs
+// solve finds to satisfy its requires: `whisker test` and verify's trial ask
+// z3 for them (see verify.Inputs).
+func (g *Generator) SetInputSolver(solve InputSolver) {
+	g.solveInputs = solve
+}
+
+// solvedHints are the inputs the solver found for fn, as the Go expressions of
+// rttesting.Solved hints. An input with a value Go cannot write is left out.
+func (g *Generator) solvedHints(fn *ast.FuncStmt) []string {
+	if g.solveInputs == nil || len(fn.Requires) == 0 {
+		return nil
+	}
+	var hints []string
+	for _, args := range g.solveInputs(fn, g.typeInfo) {
+		if len(args) != len(fn.Params) {
+			continue
+		}
+		vals := make([]string, len(args))
+		ok := true
+		for i, a := range args {
+			if vals[i], ok = goValueOf(a); !ok {
+				break
+			}
+		}
+		if ok {
+			hints = append(hints, "rt_testing.Solved("+strings.Join(vals, ", ")+")")
+		}
+	}
+	return hints
+}
+
+// goValueOf is the Go expression of a boxed value of an input: a number, a
+// Rune, a Bool, a String or a list of them. A Float of -0.0, which a Go
+// constant cannot be, is not written.
+func goValueOf(v rt.Value) (string, bool) {
+	switch x := v.(type) {
+	case *rt.Int:
+		return fmt.Sprintf("rt.NewInt(%d)", x.Val), true
+	case *rt.UInt:
+		return fmt.Sprintf("rt.NewUInt(%d)", x.Val), true
+	case *rt.Float:
+		if math.IsNaN(x.Val) || math.IsInf(x.Val, 0) || x.Val == 0 && math.Signbit(x.Val) {
+			return "", false
+		}
+		return "rt.NewFloat(" + strconv.FormatFloat(x.Val, 'g', -1, 64) + ")", true
+	case *rt.Rune:
+		return fmt.Sprintf("rt.NewRune(%d)", x.Val), true
+	case *rt.Bool:
+		return fmt.Sprintf("rt.NewBool(%t)", x.Val), true
+	case *rt.String:
+		return "rt.NewString(" + strconv.Quote(x.Val) + ")", true
+	case *rt.List:
+		items := make([]string, len(x.Items))
+		for i, item := range x.Items {
+			s, ok := goValueOf(item)
+			if !ok {
+				return "", false
+			}
+			items[i] = s
+		}
+		return "rt.NewList(" + strings.Join(items, ", ") + ")", true
+	}
+	return "", false
+}
 
 // comparisons are the operators a bound or an order is written with.
 var comparisons = map[token.TokenType]string{

@@ -1,8 +1,14 @@
 package codegen_test
 
 import (
+	"math"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/codegen"
+	"github.com/135yshr/whisker/runtime/rt"
 )
 
 // shapesSource has requires clauses of every shape a trial reads, and some it
@@ -56,5 +62,44 @@ func TestATrialIsHandedTheShapesOfTheRequires(t *testing.T) {
 	}
 	if n := strings.Count(code, "rt_testing.Bound(") + strings.Count(code, "rt_testing.LenBound(") + strings.Count(code, "rt_testing.Order("); n != 10 {
 		t.Errorf("%d hints, want 10:\n%s", n, code)
+	}
+}
+
+// The inputs the solver finds for a function are handed to its trial, as Go
+// values, to run first; one that Go cannot write is left out.
+func TestATrialIsHandedTheInputsTheSolverFound(t *testing.T) {
+	prog, ti := check(t, `fn g(n Int, xs List[String], x Float, u UInt, c Rune, b Bool) Int
+  requires n > 7
+  ensures result > 0
+{
+  n
+}
+`, "f.wsk")
+	g := codegen.New()
+	g.SetTypeInfo(ti)
+	var asked []string
+	g.SetInputSolver(func(fn *ast.FuncStmt, info *checker.TypeInfo) [][]rt.Value {
+		if info != ti {
+			t.Errorf("asked with other type information")
+		}
+		asked = append(asked, fn.Name)
+		return [][]rt.Value{
+			{rt.NewInt(8), rt.NewList(rt.NewString("a\xff"), rt.NewString("")), rt.NewFloat(0.25), rt.NewUInt(math.MaxUint64), rt.NewRune('a'), rt.NewBool(true)},
+			{rt.NewInt(9), rt.NewList(), rt.NewFloat(math.Copysign(0, -1)), rt.NewUInt(0), rt.NewRune(0), rt.NewBool(false)},
+		}
+	})
+	code, _, err := g.GenerateTrial(prog, []string{"g"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `rt_testing.Solved(rt.NewInt(8), rt.NewList(rt.NewString("a\xff"), rt.NewString("")), rt.NewFloat(0.25), rt.NewUInt(18446744073709551615), rt.NewRune(97), rt.NewBool(true))`
+	if !strings.Contains(code, want) {
+		t.Errorf("missing %s in:\n%s", want, code)
+	}
+	if strings.Contains(code, "rt.NewInt(9)") {
+		t.Errorf("an input with -0.0 is written:\n%s", code)
+	}
+	if len(asked) != 1 || asked[0] != "g" {
+		t.Errorf("asked of %v", asked)
 	}
 }
