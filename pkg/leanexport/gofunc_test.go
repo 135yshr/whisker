@@ -1,0 +1,191 @@
+package leanexport_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/checker"
+	"github.com/135yshr/whisker/pkg/leanexport"
+	"github.com/135yshr/whisker/pkg/whisker"
+)
+
+// exportGo exports a program that imports the package lib of a module
+// example.com/app whose lib/lib.go holds libGo.
+func exportGo(t *testing.T, libGo, src string) *leanexport.Result {
+	t.Helper()
+	return exportGoFiles(t, map[string]string{"lib/lib.go": "package lib\n\n" + libGo}, src)
+}
+
+// exportGoFiles writes the files into the module, beside main.wsk holding
+// src after its import of lib, and has the Go packages read as export reads
+// them.
+func exportGoFiles(t *testing.T, files map[string]string, src string) *leanexport.Result {
+	t.Helper()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed")
+	}
+	t.Setenv("GOPROXY", "off")
+	root := t.TempDir()
+	files["go.mod"] = "module example.com/app\n\ngo 1.27\n"
+	files["main.wsk"] = "import go \"example.com/app/lib\"\n\n" + src
+	for name, text := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(root, "main.wsk")
+	prog, perrs := whisker.Parse(files["main.wsk"], path)
+	if len(perrs) > 0 {
+		t.Fatalf("parse: %v", perrs)
+	}
+	gp, release, err := compiler.New(nil).GoPackages(prog, path)
+	if err != nil {
+		t.Fatalf("go packages: %v", err)
+	}
+	t.Cleanup(release)
+	info, cerrs := checker.New(checker.WithGoPackages(gp), checker.WithGoMemberErrors()).Check(prog)
+	if len(cerrs) > 0 {
+		t.Fatalf("check: %v", cerrs)
+	}
+	return leanexport.Export(prog, info, leanexport.Options{Theorems: true})
+}
+
+// wants fails the test unless the file holds every one of the texts, and
+// nothing was skipped, and Lean takes the file.
+func wants(t *testing.T, r *leanexport.Result, texts ...string) {
+	t.Helper()
+	if len(r.Skipped) > 0 {
+		t.Errorf("skipped: %v", r.Skipped)
+	}
+	for _, s := range texts {
+		if !strings.Contains(r.Source, s) {
+			t.Errorf("no %q in:\n%s", s, r.Source)
+		}
+	}
+	leanAccepts(t, r.Source)
+}
+
+// [13] leanAccepts has Lean check the file when lean is on the PATH: that it
+// is well-typed, which is all a file of sorrys can be. With no lean, the
+// check is left out, as it is where the tests run with no Lean.
+func leanAccepts(t *testing.T, src string) {
+	t.Helper()
+	lean, err := exec.LookPath("lean")
+	if err != nil {
+		return
+	}
+	path := filepath.Join(t.TempDir(), "Export.lean")
+	if err = os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A recursive definition is left for the proof to show it terminates
+	// (the file says so): that is the one error Lean may give.
+	out, err := exec.Command(lean, path).CombinedOutput()
+	errs := strings.Count(string(out), "error:")
+	if (err != nil && errs == 0) || errs != strings.Count(string(out), "error: fail to show termination") {
+		t.Errorf("lean refuses the file:\n%s\n%s", out, src)
+	}
+}
+
+// [2] A Go function is a definition named as Go names it, of Go's own widths;
+// a Whisker Int handed to an int32 is cut to it, and what comes back widened.
+func TestAGoFunctionIsADefinitionOfItsOwnWidths(t *testing.T) {
+	r := exportGo(t,
+		"func Clamp(x, lo, hi int32) int32 {\n\tif x < lo {\n\t\treturn lo\n\t}\n\tif x > hi {\n\t\treturn hi\n\t}\n\treturn x\n}\n",
+		"fn clamp(x Int) Int\n  requires x >= 0 && x < 1000\n  ensures result >= 10 && result <= 20\n{\n  lib.clamp(x, 10, 20)\n}\n")
+	wants(t, r,
+		"def lib.Clamp (x : Int32) (lo : Int32) (hi : Int32) : Int32 :=\n  if x < lo then\n    lo\n  else\n    if x > hi then\n      hi\n    else\n      x\n",
+		"def clamp (x : Int64) : Int64 := Int64.ofInt (lib.Clamp (Int32.ofInt x.toInt) (Int32.ofInt (10 : Int64).toInt) (Int32.ofInt (20 : Int64).toInt)).toInt\n",
+		"theorem clamp_ensures_1",
+	)
+	if !slices.Equal(r.Exported, []string{"lib.Clamp", "clamp"}) {
+		t.Errorf("exported %v", r.Exported)
+	}
+	golden(t, "go_clamp", r.Source)
+}
+
+// [3] An assignment is a let, and an if whose branches run on is written with
+// what follows it in each branch.
+func TestAGoAssignmentIsALetAndAnIfRunsOnInEachBranch(t *testing.T) {
+	r := exportGo(t,
+		"func Abs(x int) int {\n\ty := x\n\tif y < 0 {\n\t\ty = -y\n\t}\n\treturn y + 1\n}\n",
+		"fn abs(x Int) Int { lib.abs(x) }\n")
+	wants(t, r,
+		"def lib.Abs (x : Int64) : Int64 :=\n  let y : Int64 := x\n  if y < 0 then\n    let y : Int64 := -y\n    y + 1\n  else\n    y + 1\n",
+		"def abs (x : Int64) : Int64 := lib.Abs x\n",
+	)
+}
+
+// [4] Go functions that call each other come before those that call them,
+// and recursive ones are flagged as Whisker's are.
+func TestGoRecursionAndCallsBetweenGoFunctions(t *testing.T) {
+	r := exportGo(t,
+		"func Twice(i int) int { return Depth(i) * 2 }\n\nfunc Depth(i int) int {\n\tif i <= 0 {\n\t\treturn 0\n\t}\n\treturn Depth((i-1)/2) + 1\n}\n\nfunc Even(n uint8) bool {\n\tif n == 0 {\n\t\treturn true\n\t}\n\treturn Odd(n - 1)\n}\n\nfunc Odd(n uint8) bool {\n\tif n == 0 {\n\t\treturn false\n\t}\n\treturn Even(n - 1)\n}\n",
+		"fn twice(i Int) Int { lib.twice(i) }\n\nfn even(n Int) Bool { lib.even(n) }\n")
+	wants(t, r,
+		"def lib.Depth (i : Int64) : Int64 :=\n  if i <= 0 then\n    0\n  else\n    lib.Depth ((i - 1) / 2) + 1\n",
+		"def lib.Twice (i : Int64) : Int64 := lib.Depth i * 2\n",
+		"mutual\ndef lib.Even (n : UInt8) : Bool :=",
+		"lib.Odd (n - 1)",
+		"def even (n : Int64) : Bool := lib.Even (UInt8.ofInt n.toInt)\n",
+		"Some functions are recursive",
+	)
+	if strings.Index(r.Source, "def lib.Depth") > strings.Index(r.Source, "def lib.Twice") {
+		t.Errorf("Depth should come before Twice:\n%s", r.Source)
+	}
+}
+
+// [5] Each width and signedness is Lean's type of it, a Go conversion keeps
+// the low bits or extends the sign, and a uint64 is Whisker's UInt.
+func TestGoWidthsAndConversions(t *testing.T) {
+	r := exportGo(t,
+		"func Low(x int64) uint8 { return uint8(x) }\n\nfunc Wide(x int8) uint64 { return uint64(x) }\n\nfunc Same(x uint16) int16 { return int16(x) }\n\nfunc Back(x uint32) uint32 { return uint32(uint64(x)) }\n\nfunc Big(x uint64) uint64 { return x + 1 }\n",
+		"fn low(x Int) Int { lib.low(x) }\n\nfn wide(x Int) UInt { lib.wide(x) }\n\nfn same(x Int) Int { lib.same(x) }\n\nfn back(x Int) Int { lib.back(x) }\n\nfn big(x UInt) UInt { lib.big(x) }\n")
+	wants(t, r,
+		"def lib.Low (x : Int64) : UInt8 := UInt8.ofInt x.toInt\n",
+		"def lib.Wide (x : Int8) : UInt64 := UInt64.ofInt x.toInt\n",
+		"def lib.Same (x : UInt16) : Int16 := Int16.ofNat x.toNat\n",
+		"def lib.Back (x : UInt32) : UInt32 := UInt32.ofNat (UInt64.ofNat x.toNat).toNat\n",
+		"def low (x : Int64) : Int64 := Int64.ofNat (lib.Low x).toNat\n",
+		"def wide (x : Int64) : Nat := (lib.Wide (Int8.ofInt x.toInt)).toNat\n",
+		"def big (x : Nat) : Nat := (lib.Big (UInt64.ofNat x)).toNat\n",
+	)
+}
+
+// [6] A shift by a count of the width or more is what Go makes of it, not
+// Lean's count taken modulo the width; the file says what a division by zero
+// and a panic are here.
+func TestGoShiftsDivisionAndPanic(t *testing.T) {
+	r := exportGo(t,
+		"func Shl(x int64, n uint) int64 { return x << n }\n\nfunc Shr(x int32, n int) int32 { return x >> n }\n\nfunc Ushr(x uint8, n uint8) uint8 { return x >> n }\n\nfunc Three(x int64) int64 { return x << 3 }\n\nfunc Div(a, b int) int {\n\tif a < 0 {\n\t\tpanic(\"negative\")\n\t}\n\treturn a / b % 7\n}\n",
+		"fn shl(x Int, n UInt) Int { lib.shl(x, n) }\n\nfn shr(x Int, n Int) Int { lib.shr(x, n) }\n\nfn ushr(x Int, n Int) Int { lib.ushr(x, n) }\n\nfn three(x Int) Int { lib.three(x) }\n\nfn div(a Int, b Int) Int { lib.div(a, b) }\n")
+	wants(t, r,
+		"def lib.Shl (x : Int64) (n : UInt64) : Int64 := if n.toNat < 64 then x <<< Int64.ofNat n.toNat else 0\n",
+		"def lib.Shr (x : Int32) (n : Int64) : Int32 := if n.toInt.toNat < 32 then x >>> Int32.ofNat n.toInt.toNat else if x < 0 then -1 else 0\n",
+		"def lib.Ushr (x : UInt8) (n : UInt8) : UInt8 := if n.toNat < 8 then x >>> UInt8.ofNat n.toNat else 0\n",
+		"def lib.Three (x : Int64) : Int64 := x <<< 3\n",
+		"def lib.Div (a : Int64) (b : Int64) : Int64 :=\n  if a < 0 then\n    panic! \"negative\"\n  else\n    a / b % 7\n",
+		"-- The Go functions are written as Go runs them",
+	)
+}
+
+// [7] Go's bitwise operators and bools.
+func TestGoBitwiseAndBools(t *testing.T) {
+	r := exportGo(t,
+		"func Bits(a, b uint32) uint32 { return (a & b) | (a ^ b) | (a &^ b) | ^a }\n\nfunc Both(a, b bool) bool { return a && !b || a == b }\n",
+		"fn bits(a Int, b Int) Int { lib.bits(a, b) }\n\nfn both(a Bool, b Bool) Bool { lib.both(a, b) }\n")
+	wants(t, r,
+		"def lib.Bits (a : UInt32) (b : UInt32) : UInt32 := (((a &&& b) ||| (a ^^^ b)) ||| (a &&& ~~~b)) ||| (~~~a)\n",
+		"def lib.Both (a : Bool) (b : Bool) : Bool := a && !b || a == b\n",
+		"def both (a : Bool) (b : Bool) : Bool := lib.Both a b\n",
+	)
+}
