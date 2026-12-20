@@ -117,6 +117,9 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		}
 		return f
 	}
+	// refusedBy counts the inputs each requires clause refused, for a skip to
+	// name the one that refused the most.
+	refusedBy := map[string]int{}
 	r := NewRand(seed)
 	for trial.Cases < count && trial.Attempts < count*attemptsPerCase {
 		args := make([]rt.Value, len(gens))
@@ -126,6 +129,9 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 		trial.Attempts++
 		f := callProp(fn, args)
 		if dropped(args, f) {
+			if isPrecondition(fnName, f) {
+				refusedBy[f.Violation.Clause]++
+			}
 			continue
 		}
 		trial.Cases++
@@ -150,10 +156,25 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 			kept = "satisfied requires and kept the ensures of the functions it calls"
 		}
 		trial.Message = fmt.Sprintf("too few valid inputs: only %d of %d generated %s, so the contract was not tried", trial.Cases, trial.Attempts, kept)
+		if clause := mostRefusing(refusedBy); clause != "" {
+			trial.Message += "; most were refused by requires " + clause
+		}
 		return trial
 	}
 	trial.Outcome = TrialPassed
 	return trial
+}
+
+// mostRefusing is the clause that refused the most inputs, the first in the
+// order of their text among those that refused as many; "" when none did.
+func mostRefusing(refusedBy map[string]int) string {
+	most := ""
+	for clause, n := range refusedBy {
+		if most == "" || n > refusedBy[most] || n == refusedBy[most] && clause < most {
+			most = clause
+		}
+	}
+	return most
 }
 
 // isRefusal reports whether a failure is fnName refusing args, the input it
