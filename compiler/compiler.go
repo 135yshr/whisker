@@ -109,6 +109,12 @@ func (c *Compiler) compileToGo(source, filename string, site *buildSite) (string
 
 // compileProgToGo is compileToGo of a program already read.
 func (c *Compiler) compileProgToGo(prog *ast.Program, filename string, site *buildSite) (string, error) {
+	return c.compileProgWith(prog, filename, site, (*codegen.Generator).Generate)
+}
+
+// compileProgWith is compileProgToGo with the Go written by generate, given
+// the generator set up for the checked program.
+func (c *Compiler) compileProgWith(prog *ast.Program, filename string, site *buildSite, generate func(*codegen.Generator, *ast.Program) (string, error)) (string, error) {
 	// A program that imports its own Go module is read the way a build reads
 	// it, in a build directory that is removed again, so that what is pure is
 	// the same for transpile as for run and check. Any other program is only
@@ -131,7 +137,7 @@ func (c *Compiler) compileProgToGo(prog *ast.Program, filename string, site *bui
 	gen := codegen.New()
 	gen.SetTypeInfo(typeInfo)
 	gen.SetGoPackages(goSrc.src)
-	raw, err := gen.Generate(prog)
+	raw, err := generate(gen, prog)
 	if err != nil {
 		return "", err
 	}
