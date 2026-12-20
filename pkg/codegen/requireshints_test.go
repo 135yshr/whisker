@@ -103,3 +103,18 @@ func TestATrialIsHandedTheInputsTheSolverFound(t *testing.T) {
 		t.Errorf("asked of %v", asked)
 	}
 }
+
+// A len the program defines is not the length of a list, and a requires that
+// calls it narrows nothing: the trial keeps every list and lets the requires
+// refuse what it refuses.
+func TestALenOfTheProgramsOwnNarrowsNothing(t *testing.T) {
+	src := "fn len(xs List[Int]) Int {\n  0\n}\n\n" +
+		"fn f(xs List[Int]) List[Int]\n  requires len(xs) == 0\n  ensures result == []\n{\n  xs\n}\n"
+	code, notTried := generateTrial(t, src, "f")
+	if notTried["f"] != "" {
+		t.Fatalf("f is not tried: %s", notTried["f"])
+	}
+	if strings.Contains(code, "rt_testing.LenBound(") {
+		t.Errorf("a length hint from a len of the program's own:\n%s", code)
+	}
+}

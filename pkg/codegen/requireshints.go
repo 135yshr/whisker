@@ -97,7 +97,7 @@ var flipped = map[string]string{">": "<", ">=": "<=", "<": ">", "<=": ">=", "=="
 // `0.5 < x`, `len(xs) > 5`, and an order between two parameters of the same
 // type, `lo <= hi`. A clause is read through its && into its parts; any other
 // shape is left to the trial, which drops the inputs the clause refuses.
-func requiresHints(cp contractProp) []string {
+func requiresHints(cp contractProp, taken func(*ast.Ident) bool) []string {
 	idx := map[string]int{}
 	for i, p := range cp.params {
 		idx[p] = i
@@ -118,9 +118,9 @@ func requiresHints(cp contractProp) []string {
 		if !ok {
 			return
 		}
-		if h := hintOf(b.Left, op, b.Right, idx, cp.typeNames); h != "" {
+		if h := hintOf(b.Left, op, b.Right, idx, cp.typeNames, taken); h != "" {
 			hints = append(hints, h)
-		} else if h := hintOf(b.Right, flipped[op], b.Left, idx, cp.typeNames); h != "" {
+		} else if h := hintOf(b.Right, flipped[op], b.Left, idx, cp.typeNames, taken); h != "" {
 			hints = append(hints, h)
 		}
 	}
@@ -131,8 +131,10 @@ func requiresHints(cp contractProp) []string {
 }
 
 // hintOf is the hint of `left op right` with a parameter, or the length of
-// one, on the left, or "" when that is not its shape.
-func hintOf(left ast.Expr, op string, right ast.Expr, idx map[string]int, typeNames []string) string {
+// one, on the left, or "" when that is not its shape. taken says whether a
+// call's name reaches something the program bound rather than the builtin: a
+// len of the program's own is no length.
+func hintOf(left ast.Expr, op string, right ast.Expr, idx map[string]int, typeNames []string, taken func(*ast.Ident) bool) string {
 	switch l := left.(type) {
 	case *ast.Ident:
 		i, ok := idx[l.Name]
@@ -156,7 +158,7 @@ func hintOf(left ast.Expr, op string, right ast.Expr, idx map[string]int, typeNa
 		}
 	case *ast.CallExpr:
 		fn, ok := l.Fn.(*ast.Ident)
-		if !ok || fn.Name != "len" || len(l.Args) != 1 {
+		if !ok || fn.Name != "len" || taken(fn) || len(l.Args) != 1 {
 			return ""
 		}
 		p, ok := l.Args[0].(*ast.Ident)

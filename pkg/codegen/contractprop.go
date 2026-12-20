@@ -153,7 +153,7 @@ func (g *Generator) trialCall(cp contractProp, runner string) string {
 		return "[]string{" + strings.Join(q, ", ") + "}"
 	}
 	var hints strings.Builder
-	for _, h := range append(requiresHints(cp), g.solvedHints(fn)...) {
+	for _, h := range append(requiresHints(cp, g.takenByBinding), g.solvedHints(fn)...) {
 		hints.WriteString(",\n\t" + h)
 	}
 	return fmt.Sprintf("rt_testing.%s(%q, %s, %s, func(args ...rt.Value) rt.Value {\n\t\treturn %s\n\t}%s)",
