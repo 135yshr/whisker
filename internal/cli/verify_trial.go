@@ -40,14 +40,11 @@ func runCandidates(path string, order []*ast.FuncStmt, outcomes map[string]*outc
 		if own && strings.HasPrefix(clause, "requires ") || !own && broken != "" && strings.HasPrefix(clause, "ensures ") {
 			continue
 		}
-		// What breaks is what the run broke: the function's own clause, the
-		// requires of a callee it did not satisfy, or a defect where the
-		// solver named an ensures.
-		violates := o.rep.Violates
-		switch {
-		case own:
-			violates = clause
-		case broken != "" || strings.HasPrefix(violates, "ensures "):
+		// What breaks is what the run broke, whatever the solver named: the
+		// function's own clause, the requires of a callee it did not satisfy,
+		// or a defect.
+		violates := clause
+		if !own {
 			violates = withoutPosition(firstLine(said))
 		}
 		shown := shownArgs(o.rep.Args, o.rep.Raw, o.rep.Runes)
