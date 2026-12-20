@@ -15,6 +15,7 @@ import (
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/linter"
+	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -325,6 +326,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		}
 	}
 
+	useSolver(c)
 	hasFailure := false
 	for _, f := range files {
 		fmt.Fprintf(os.Stdout, "=== Testing %s ===\n", f)
@@ -335,6 +337,15 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 	}
 	if hasFailure {
 		os.Exit(1)
+	}
+}
+
+// useSolver has the contracts c tries run first the inputs z3 finds to
+// satisfy each function's requires, when z3 is on the PATH. Without it they
+// run generated inputs alone, as they do on a machine with no z3.
+func useSolver(c *compiler.Compiler) {
+	if z3, err := verify.FindSolver(); err == nil {
+		c.SetSolver(z3)
 	}
 }
 

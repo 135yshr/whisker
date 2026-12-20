@@ -195,7 +195,19 @@ func TestVerifyTriesAFunctionWhoseRequiresIsStrict(t *testing.T) {
 	src := "fn f(n Int) Int\n  requires n == 123456789\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
 	if code != 0 || !strings.Contains(out, "skipped: f (") ||
-		!strings.Contains(out, "  tried: 100 generated inputs did not break it") {
+		!strings.Contains(out, "  tried: 100 inputs did not break it, 1 of them from z3, seed 7") {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
+// verify's trial runs first the inputs z3 finds to satisfy the requires, and
+// says how many of the inputs tried it found.
+func TestVerifyTriesTheInputsTheSolverFound(t *testing.T) {
+	needTrial(t)
+	t.Setenv("WHISKER_PROP_COUNT", "10")
+	src := "fn f(n Int) Int\n  requires n % 1000 == 7\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
+	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
+	if code != 0 || !strings.Contains(out, "  tried: 10 inputs did not break it, 10 of them from z3, seed 7") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
