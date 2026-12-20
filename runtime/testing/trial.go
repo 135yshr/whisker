@@ -39,7 +39,7 @@ type ContractTrial struct {
 	Func    string `json:"func"`
 	Outcome string `json:"outcome"`
 	// Cases is how many inputs satisfied the requires and were run, and
-	// Attempts how many were generated.
+	// Attempts how many were tried, those the solver found included.
 	Cases    int `json:"cases"`
 	Attempts int `json:"attempts"`
 	// Solved is how many of the Cases were inputs the solver found (see
