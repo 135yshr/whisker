@@ -1717,12 +1717,38 @@ Three tools use contracts:
 - `whisker test` tries the contract of each pure function in the file under test
   (`foo.wsk` for `foo_test.wsk`) that has an `ensures` and whose parameters are
   all annotated with a type that can be generated (`Int`, `Float`, `Bool`,
-  `String`, `list`). It runs the function on 100 generated inputs (`-prop-count`,
-  `-seed`), throwing away those that break the function's own `requires` (an
-  input it refuses is no counter-example), and reports
+  `String`, `list`). It runs the function on 100 inputs (`-prop-count`,
+  `-seed`), made to satisfy its `requires` where the clauses can be read:
+
+  - A clause, or a part of one joined by `&&`, that bounds one parameter by a
+    constant (`n >= 0`, `x < 100`, `0.5 < x`, `c >= 'a'`, `n == 7`,
+    `m > 0 - 9223372036854775807`) narrows the inputs of an `Int`, `UInt`,
+    `Float` or `Rune` parameter to the range it allows, and one that bounds
+    the length of a list parameter (`len(xs) > 5`) the lengths of its lists.
+    The constant is a literal, a negated one, or a sum or difference of them.
+    The edge values tried first are the type's own that fall in the range, and
+    its ends: for `n >= 0`, 0, 1, the largest `Int` and the one below it. A
+    clause that orders two parameters of the same type (`lo <= hi`, `a < b`)
+    generates both, then puts them in order.
+  - When `z3` is on the `PATH` and `whisker verify` translates the `requires`
+    (see [Verify](#verify)), z3 is asked, as the test is built, for up to 10
+    different inputs that satisfy it, some pinned to the edges (0 and the
+    limits of an integer, 0.0, the empty list and the empty string), and they
+    are run before the generated ones. A function the `requires` calls is
+    read as it is, opened up to four times inside itself when it calls
+    itself, so `requires isSorted(xs)` is satisfied by sorted lists of a few
+    elements. The report says how many came from z3:
+    `PASS: contract of abs (100 cases, 10 from z3)`. Without z3, or with a
+    `requires` it does not translate, the inputs are generated alone.
+
+  Any other clause is left as it is: an input that breaks the function's own
+  `requires` is thrown away and not counted (an input it refuses is no
+  counter-example), and shrinking does not move onto one. It reports
   `PASS: contract of abs (100 cases)` or `FAIL: contract of abs` with the
   smallest input found and the seed. When 90% or more of the inputs fail a
-  `requires`, the function is reported as `SKIP`.
+  `requires`, the function is reported as `SKIP`, naming the clause that
+  refused the most of them:
+  `SKIP: contract of f - too few valid inputs: only 3 of 1000 generated satisfied requires, so the contract was not tried; most were refused by requires x % 1000 == 7`.
 - `whisker verify` proves a contract for every input, and tries the contract of
   a function it does not prove as `whisker test` does; see [Verify](#verify).
 - `whisker export lean <file>` writes each pure function as a Lean 4 definition
@@ -2300,7 +2326,9 @@ run`, as above, unless what it breaks is the `ensures` of a callee, which is
 left to that callee. Then its contract is tried as `whisker test` tries one (see
 [Contracts](#contracts)): on 100 generated inputs, edges first
 (`WHISKER_PROP_COUNT` sets how many), drawn from the seed `-seed` gives (or
-`WHISKER_PROP_SEED`, or one drawn), an input the function's own `requires`
+`WHISKER_PROP_SEED`, or one drawn), narrowed by the bounds and orders its
+`requires` states, after the inputs z3 finds to satisfy the `requires`, and an
+input the function's own `requires` still
 refuses dropped and not counted (the same `requires` broken by a call the
 function makes on itself, on other values, is a counterexample). A run takes what a function it calls
 promises on trust, as the proof does: an input on which a callee breaks its
@@ -2319,11 +2347,14 @@ counterexample: f (n = -1)
 What is not the function's own contract is named by the run's message
 (`breaks: error: Division by zero`). A function no input broke keeps its
 status, since a run is not a proof, and the line under it says what was tried:
-`tried: 100 generated inputs did not break it, seed 42`. One that was not
+`tried: 100 generated inputs did not break it, seed 42`, or, when z3 found
+some of them, `tried: 100 inputs did not break it, 10 of them from z3, seed
+42`. One that was not
 tried says why, on a line `not tried: ...`: its parameters are of a type no
 input is generated for (one generated for a property, see [Property
 tests](#property-tests)), it takes none, 90% or more of the inputs were
-dropped, or the program could not be built or run (a function that uses a
+dropped (the line names the `requires` clause that dropped the most), or the
+program could not be built or run (a function that uses a
 top-level binding that is left out, for one). Each function is tried in a run
 of its own, for at most a minute, so one that never returns, or that ends the
 program (a recursion that overflows the stack), is `not tried` and leaves the

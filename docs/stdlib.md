@@ -346,7 +346,7 @@ alongside it and runs the file's top level. Then it runs:
 - every function named `propXxx`, a property run on generated inputs (see
   below);
 - each pure function in `foo.wsk` with an `ensures` contract that takes
-  parameters of types inputs can be generated for, tried on generated inputs and reported as `contract of <name>`; see
+  parameters of types inputs can be generated for, tried on generated inputs, made to satisfy its `requires` where it can be read, and reported as `contract of <name>`; see
   [Contracts](spec.md#contracts);
 - every function named `exampleXxx`, which takes no parameters and compares
   what it prints with the `// Output:` comment block written as the last lines

@@ -618,7 +618,13 @@ call breaks a contract and returns the report.
 
 `whisker test` tries the contract of each pure function in the file under test on
 generated inputs, and `whisker verify` proves it with z3, and tries one it does
-not prove the same way (`-no-try` leaves that out). `whisker export lean`
+not prove the same way (`-no-try` leaves that out). The inputs are made to
+satisfy the `requires` where it can be read: a bound on one parameter (`n >= 0`,
+`len(xs) > 5`) narrows what is generated for it, an order between two
+(`lo <= hi`) puts them in order, and with z3 on the `PATH` the inputs z3 finds
+to satisfy it are run first (`PASS: contract of f (100 cases, 10 from z3)`).
+One that still breaks it is dropped, and a contract whose `requires` drops 90%
+or more of them is `SKIP`, naming the clause that dropped the most. `whisker export lean`
 writes the pure functions as Lean definitions and each `ensures` as a theorem
 with `sorry` for its proof, to be proved there (see the
 [specification](spec.md#contracts)). A pure Go function of your own module that
