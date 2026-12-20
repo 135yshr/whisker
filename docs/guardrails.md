@@ -526,14 +526,20 @@ with their reason, as other unread Go is.
   `len`, `map`, `filter`, `fold` and `get`. Without `-strict`, a
   skip leaves the exit status alone. With `-strict`, which `check` uses, a skipped
   function with a contract is a failure, so a file with one does not pass; a
-  skipped function with no contract is only reported. For those functions,
+  skipped function with no contract is only reported. A skipped function with an
+  `ensures` is run on 100 generated inputs as well, and one an input breaks is a
+  counterexample `found by a run on generated inputs`; one none breaks is still
+  not proved, and says what was tried. A run is not a proof: it finds an input
+  that breaks the contract, or does not, among the ones it drew, and it takes
+  what the functions it calls promise on trust. For those functions,
   `whisker export lean` writes the function out for a proof in Lean.
 - **A counterexample may be unknown.** When an input breaks a contract only
   through what a callee promises, `verify` solves again with the input fixed and
   the callee's body in place of its contract, and reports a counterexample when
   the contract still breaks. A callee that is recursive, or that cannot be
-  translated, cannot be put in place, and the answer stays unknown. Unknown
-  fails the check.
+  translated, cannot be put in place, and the answer stays unknown. The
+  function is then run on that input, and on generated inputs, and a run that
+  breaks the contract makes it a counterexample. Unknown fails the check.
 - **Overflow is proved only for what is translated.** Each `+`, `-`, `*`,
   `-x`, and signed `/` and `%` in a function that is verified is a question of
   its own, and a function that can overflow is a counterexample until it has a `requires` that rules it

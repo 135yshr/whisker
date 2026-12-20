@@ -42,13 +42,15 @@ func parseTimeout(s string) (time.Duration, error) {
 // failure too under -strict; one without a contract is only reported.
 func runVerify(args []string, stdout, stderr io.Writer) int {
 	timeout := verify.DefaultTimeout
-	strict := false
+	strict, try := false, true
 	var seed *uint64
 	var patterns []string
 	for i := 0; i < len(args); i++ {
 		switch {
 		case args[i] == "-strict":
 			strict = true
+		case args[i] == "-no-try":
+			try = false
 		case args[i] == "-timeout":
 			if i+1 >= len(args) {
 				fmt.Fprintln(stderr, "error: -timeout needs a value")
@@ -175,6 +177,13 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		confirmInGo(f, order, outcomes)
+		if try {
+			runCandidates(f, order, outcomes)
+			if err := tryUnproved(f, order, outcomes, settings); err != nil {
+				report(stderr, err)
+				return 1
+			}
+		}
 		for _, fn := range order {
 			o := outcomes[fn.Name]
 			switch {
@@ -203,6 +212,10 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			default:
 				fmt.Fprintf(stdout, "unknown: %s (%s)\n", fn.Name, o.rep.Detail)
 				status = 1
+			}
+			// What a run on generated inputs found, or that none was made.
+			if o.err == nil && o.trial != "" {
+				fmt.Fprintf(stdout, "  %s\n", o.trial)
 			}
 			// What the proof rests on in Go is said whatever became of it.
 			if o.skipped == "" && o.err == nil && len(o.reads) > 0 {
@@ -259,6 +272,11 @@ type outcome struct {
 	// run is what a run of the function in Go said on a counterexample,
 	// which it broke on too (see confirmInGo).
 	run string
+	// trial is what trying the contract on generated inputs came to, for a
+	// function that was not proved (see tryUnproved): the input of a
+	// counterexample found so, the inputs that did not break it, or why it
+	// was not tried.
+	trial string
 }
 
 // verifyAll verifies each function of a file. A proof takes the `ensures` of the

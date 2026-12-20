@@ -101,7 +101,7 @@ func TestVerifyProvesATheoremAboutAReadGoFunction(t *testing.T) {
 func TestVerifySkipsAGoConversionWithoutCallingItRead(t *testing.T) {
 	needZ3(t)
 	offlineGo(t)
-	path := pureGoApp(t, "import go \"time\"\n\nfn nanos(n Int) Int\n  ensures result == n * 2\n{\n  time.Duration(n) * 2\n}\n")
+	path := pureGoApp(t, "import go \"time\"\n\nfn nanos(n Int) Int\n  requires n >= -1000 && n <= 1000\n  ensures result == n * 2\n{\n  time.Duration(n) * 2\n}\n")
 	var out, errs strings.Builder
 	if code := runVerify([]string{path}, &out, &errs); code != 0 {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())

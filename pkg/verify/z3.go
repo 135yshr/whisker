@@ -44,7 +44,9 @@ type Report struct {
 	Induction string
 	Measure   string
 	// Args is, for a counterexample, its input as the arguments of a call of
-	// the function, one Whisker expression per parameter, for a run to try.
+	// the function, one Whisker expression per parameter, for a run to try;
+	// for an unknown, the input the solver found and could not confirm, when
+	// it found one. Raw and Runes go with it either way.
 	Args []string
 	// Raw is, for a counterexample, the strings of Args that are not valid
 	// UTF-8, which Whisker cannot write: each is a placeholder literal in
@@ -195,10 +197,13 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 					// something it never does. Running the function on it did
 					// not show otherwise.
 					// Another obligation may still be broken by a real input.
+					// The input is kept for a run of the function to decide.
 					if rep.Status == Proved {
+						args, raw, runes := modelArgs(v.Params, model)
 						rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
 							Detail: fmt.Sprintf("the solver found %s, but it relies on the contract of %s and not on what it does, so this may not be a real counterexample",
-								formatModel(v.Params, model), strings.Join(reliesOn, ", "))}
+								formatModel(v.Params, model), strings.Join(reliesOn, ", ")),
+							Args: args, Raw: raw, Runes: runes}
 					}
 					continue
 				}

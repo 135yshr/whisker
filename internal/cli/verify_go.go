@@ -245,6 +245,11 @@ func confirmInGo(path string, order []*ast.FuncStmt, outcomes map[string]*outcom
 // quoted, and one for a Rune that is no code point (see verify.Report.Runes)
 // is the number it is, as the counterexample shows it.
 func showCall(fn string, args []string, raw map[string]string, runes map[rune]rune) string {
+	return fmt.Sprintf("%s(%s)", fn, strings.Join(shownArgs(args, raw, runes), ", "))
+}
+
+// shownArgs are args as showCall shows them.
+func shownArgs(args []string, raw map[string]string, runes map[rune]rune) []string {
 	shown := make([]string, len(args))
 	for i, a := range args {
 		for placeholder, value := range raw {
@@ -255,7 +260,7 @@ func showCall(fn string, args []string, raw map[string]string, runes map[rune]ru
 		}
 		shown[i] = a
 	}
-	return fmt.Sprintf("%s(%s)", fn, strings.Join(shown, ", "))
+	return shown
 }
 
 // firstLine is the first line of s.

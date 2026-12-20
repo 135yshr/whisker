@@ -1723,7 +1723,8 @@ Three tools use contracts:
   `PASS: contract of abs (100 cases)` or `FAIL: contract of abs` with the
   smallest input found and the seed. When 90% or more of the inputs fail a
   `requires`, the function is reported as `SKIP`.
-- `whisker verify` proves a contract for every input; see [Verify](#verify).
+- `whisker verify` proves a contract for every input, and tries the contract of
+  a function it does not prove as `whisker test` does; see [Verify](#verify).
 - `whisker export lean <file>` writes each pure function as a Lean 4 definition
   and each `ensures` as a theorem, with its `requires` as hypotheses and `sorry`
   for its proof, to be proved in Lean. A function it cannot translate is left
@@ -2183,7 +2184,7 @@ builtin.
 | Report | Meaning | Exit status |
 |--------|---------|-------------|
 | `proved: f` | no input breaks the contract | 0 |
-| `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows | 1 |
+| `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows, and, when the solver did not find it, the run that did | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
 | `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts, a dict inside a list, a struct or another dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
 
@@ -2290,6 +2291,44 @@ run of next(127) in Go returns, so it is not reported as a counterexample)`. A
 run that stops before the function is called, on a top-level binding that is
 kept, is `unknown` the same way.
 
+A function that is not proved, `skipped` or `unknown`, and that has an
+`ensures`, is then run on inputs, in a program built as the one above, with
+none of the top level's effects. When the solver found an input it could not
+confirm, because it rested on what a callee promises, the function is run on
+that input first, and a run that breaks is a counterexample `confirmed by a
+run`, as above, unless what it breaks is the `ensures` of a callee, which is
+left to that callee. Then its contract is tried as `whisker test` tries one (see
+[Contracts](#contracts)): on 100 generated inputs, edges first
+(`WHISKER_PROP_COUNT` sets how many), drawn from the seed `-seed` gives (or
+`WHISKER_PROP_SEED`, or one drawn), an input that breaks the function's own
+`requires` dropped and not counted. A run takes what a function it calls
+promises on trust, as the proof does: an input on which a callee breaks its
+`ensures` is that callee's to answer for, and is dropped too. An input that
+breaks the contract, or makes the function break the `requires` of a function
+it calls or stop on a defect (a division by zero, an overflow, a Go value that
+is nil), is shrunk, and the function is a counterexample, with the exit status
+1, `-strict` or not:
+
+```text
+counterexample: f (n = -1)
+  breaks: ensures result >= 0
+  found by a run on generated inputs, seed 42
+```
+
+What is not the function's own contract is named by the run's message
+(`breaks: error: Division by zero`). A function no input broke keeps its
+status, since a run is not a proof, and the line under it says what was tried:
+`tried: 100 generated inputs did not break it, seed 42`. One that was not
+tried says why, on a line `not tried: ...`: its parameters are of a type no
+input is generated for (one generated for a property, see [Property
+tests](#property-tests)), it takes none, 90% or more of the inputs were
+dropped, or the program could not be built or run (a function that uses a
+top-level binding that is left out, for one). Each function is tried in a run
+of its own, for at most a minute, so one that never returns, or that ends the
+program (a recursion that overflows the stack), is `not tried` and leaves the
+others to their runs. `-no-try` leaves the runs out: nothing is built, and the
+status is the proof's alone.
+
 Verify reads what a Go function does, not what its package does when a program
 starts, so neither program is built when a package that it links, of the module
 or of a module the module requires, has initialization code: a `func init`, or
@@ -2331,9 +2370,9 @@ exits 0. Without `-strict` the functions to verify are the pure ones that have a
 contract; with it, every pure function is one. With no files, `verify` reads `./...`: the `.wsk` files of the current directory and of every subdirectory. `verify .` reads only the current directory. Without `z3` on the `PATH` the
 command says how to install it and exits 1.
 
-`-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing, so a file that cannot be translated still exits 0, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
+`-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing unless a run breaks the function's contract, so a file that cannot be translated still exits 0 when none does, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
 
-`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` runs `verify -strict` and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), so a commit that changes only the Go a theorem reads is guarded and proved again. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
+`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given) and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), so a commit that changes only the Go a theorem reads is guarded and proved again. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ### Returning a Value
 

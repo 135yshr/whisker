@@ -203,7 +203,8 @@ func TestAGoStructWithASliceOfSlicesIsRefused(t *testing.T) {
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
 		"fn g1(n Int) Bool\n  ensures result\n{\n  lib.m(n).rows == [[]]\n}\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", gridGo)
-	out, errs, _ := verifyIn(t, path)
+	// -no-try: what is checked is why the proof refuses the result.
+	out, errs, _ := verifyIn(t, "-no-try", path)
 	if strings.Contains(out, "proved: g1") || !strings.Contains(out+errs, "holds a Go slice, which is not supported") {
 		t.Errorf("not refused:\n%s%s", out, errs)
 	}

@@ -76,7 +76,9 @@ func TestAGoPointerResultHasToBeNotNil(t *testing.T) {
 		"fn bad(n Int) Int\n  ensures true\n{\n  lib.getX(lib.make(n))\n}\n\n"+
 		"print(good(1))\nprint(field(1))\nprint(bad(1))\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", ptrGo)
-	out, errs, _ := verifyIn(t, path)
+	// -no-try: what is checked is the proof's obligation; a run would find
+	// the nil it is about and report that instead.
+	out, errs, _ := verifyIn(t, "-no-try", path)
 	for _, want := range []string{"proved: good", "proved: field", "lib.make gives a Go pointer that is not nil"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\nstdout:\n%s\nstderr:\n%s", want, out, errs)
@@ -115,7 +117,9 @@ func TestTwoGoPointersThatMayBeOneAreRefused(t *testing.T) {
 		"fn intp(n Int) Int\n  ensures result == 0\n{\n  lib.intP(n).p.deref()\n}\n\n"+
 		"print(two(1))\nprint(intp(1))\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", aliasGo)
-	out, errs, _ := verifyIn(t, path)
+	// -no-try: what is checked is why the proof refuses; a run would report
+	// what the pointers do instead.
+	out, errs, _ := verifyIn(t, "-no-try", path)
 	t.Logf("stdout:\n%s\nstderr:\n%s", out, errs)
 	if strings.Contains(out, "proved: two") || !strings.Contains(out+errs, "more than one Go pointer to a struct") {
 		t.Errorf("two pointers were not refused")
@@ -153,7 +157,9 @@ func TestAGoMapCrossesAsADict(t *testing.T) {
 		"fn any(n Int) Int\n  ensures true\n{\n  unwrapOr(get(lib.maybe(n), \"n\"), -1)\n}\n\n"+
 		"print(twice(\"x\"))\nprint(maybe(7))\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go", mapGo)
-	out, errs, _ := verifyIn(t, path)
+	// -no-try: what is checked is the proof's obligation; a run would find
+	// the nil map it is about and report that instead.
+	out, errs, _ := verifyIn(t, "-no-try", path)
 	for _, want := range []string{"proved: twice", "proved: maybe", "lib.maybe gives a Go map that is not nil"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\nstdout:\n%s\nstderr:\n%s", want, out, errs)
