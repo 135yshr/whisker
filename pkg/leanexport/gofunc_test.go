@@ -236,6 +236,18 @@ func TestGoStructs(t *testing.T) {
 	}
 }
 
+// A struct is named by the name its package declares, as its functions are,
+// not by the last part of the package's path.
+func TestAGoStructIsNamedByItsPackagesName(t *testing.T) {
+	r := exportGoFiles(t, map[string]string{
+		"lib/lib.go": "package geom\n\ntype Point struct {\n\tX, Y int\n}\n\nfunc At(x int) Point { return Point{X: x} }\n",
+	}, "fn f(x Int) Int { lib.at(x).x }\n")
+	wants(t, r,
+		"structure geom.Point where\n",
+		"def geom.At (x : Int64) : geom.Point := { X := x, Y := 0 : geom.Point }\n",
+	)
+}
+
 // [11] A Go pointer is an Option: nil is none, &T{...} is some, and what it
 // points at is read with get!, which Go panics on where it is nil. A pointer
 // Go hands to Whisker is the struct it points at, as the bridge holds it.
@@ -277,6 +289,9 @@ func TestWhatGoCannotBeWrittenSaysWhy(t *testing.T) {
 		"a method": {
 			"type C struct {\n\tN int\n}\n\nfunc (c C) Get() int { return c.N }\n\nfunc Make(n int) C { return C{N: n} }\n",
 			"fn f(n Int) Int { lib.make(n).get() }\n", "", "a call of lib.make(n).get is not supported"},
+		"a string that is not UTF-8": {
+			"func F(s string) string { return s + \"\\xff\" }\n",
+			"fn f(s String) String { lib.f(s) }\n", "is not valid UTF-8", "it calls lib.F, which cannot be exported"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := exportGo(t, tc.goSrc, tc.wsk)

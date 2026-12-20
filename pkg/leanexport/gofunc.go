@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/gopkg"
@@ -127,16 +128,17 @@ func (e *exporter) goStructOf(t goreader.Type) *goStruct {
 	}
 	s := &goStruct{t: t}
 	e.goStructs[t.Key] = s
-	// The key is the type with its full import path, example.com/app/lib.Point;
-	// a struct with no name has none.
+	// The key is the type with its full import path, example.com/app/lib.Point,
+	// and Go spells it with the name its package declares, geom.Point, which
+	// names its functions too; a struct with no name has neither.
 	dot := strings.LastIndex(t.Key, ".")
 	slash := strings.LastIndex(t.Key, "/")
-	if strings.HasPrefix(t.Key, "struct{") || dot < slash || dot < 0 {
+	pkgName, _, named := strings.Cut(t.Go, ".")
+	if strings.HasPrefix(t.Key, "struct{") || dot < slash || dot < 0 || !named {
 		s.why = fmt.Sprintf("the Go type %s is a struct with no name", t.Go)
 		return s
 	}
-	path, typeName := t.Key[:dot], t.Key[dot+1:]
-	s.name, s.why = e.goName(path[slash+1:], path, typeName)
+	s.name, s.why = e.goName(pkgName, t.Key[:dot], t.Key[dot+1:])
 	for _, f := range t.Fields {
 		if _, err := e.goType(f.Type); err != nil && s.why == "" {
 			s.why = fmt.Sprintf("its field %s: %s", f.Name, err.reason)
@@ -448,6 +450,9 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		case x.T.Kind == goreader.Bool:
 			return fmt.Sprint(x.Bool), "Bool", nil
 		case x.T.Kind == goreader.String && !x.T.Bytes:
+			if !utf8.ValidString(x.Str) {
+				return "", "", unsup("%s: the string %q is not valid UTF-8: Lean's String holds characters, not bytes", x.At, x.Str)
+			}
 			return leanString(x.Str), "String", nil
 		case isGoInt(x.T) && x.Int != nil:
 			s := x.Int.String()

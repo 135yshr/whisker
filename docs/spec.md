@@ -1746,8 +1746,9 @@ Three tools use contracts:
   it returns; a Whisker integer handed to a narrower Go one is cut to its width,
   where the program stops instead; and a pointer Go hands to Whisker is taken
   not to be nil. The file says so at its top. A loop, a slice, a map, an
-  `error`, several results, a method, and a byte, a part or the runes of a
-  string are not written: the Go function is skipped with the reason, and so is
+  `error`, several results, a method, a byte, a part or the runes of a string,
+  and a string literal that is not valid UTF-8 are not written: the Go function
+  is skipped with the reason, and so is
   a function that calls it. A recursive Go function needs its termination shown
   in Lean, as a Whisker one does; `prove` names it as the file does,
   `### termination lib.Depth`.
