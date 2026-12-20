@@ -78,6 +78,24 @@ func TestTrialContractKeepsARequiresBrokenByARecursiveCall(t *testing.T) {
 	}
 }
 
+// A list given and a list a call makes are told apart by what they hold, not
+// by how they print: [] and [""] print alike.
+func TestTrialContractTellsListsApartByWhatTheyHold(t *testing.T) {
+	setup(t)
+	var f func(args ...rt.Value) rt.Value
+	f = func(args ...rt.Value) rt.Value {
+		xs := args[0].(*rt.List)
+		if len(xs.Items) != 0 {
+			rt.Violated(rt.KindRequires, "f", "len(xs) == 0", "t.wsk:1:1", "xs", args[0])
+		}
+		return f(rt.NewList(rt.NewString("")))
+	}
+	got := rttesting.TrialContract("f", []string{"xs"}, []string{"list[string]"}, f, 7, 100)
+	if got.Outcome != rttesting.TrialFailed || got.Args != "xs = []" {
+		t.Errorf("got %+v", got)
+	}
+}
+
 // What breaks in a function it calls is named with the whole message: it is
 // not a clause of the function tried.
 func TestTrialContractNamesAnotherFunctionsRequires(t *testing.T) {

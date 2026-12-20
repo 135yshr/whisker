@@ -2794,9 +2794,11 @@ network) and compile the imported packages. They also build and run the
 functions they do not prove, with none of the top level's effects, to try
 their contracts (see [Verify](#verify)), and a Go function those call runs as
 it does in a build. Running them on a `.wsk` file you do not trust is running
-its functions; with `-no-try`, it does what a build does short of linking and
-running the program. A program with no `import go`, and no function to try,
-does not start the Go toolchain.
+its functions. `-no-try` leaves those runs out, but not the runs that go with
+Go: a Go function a proof reads is run to compare it with its model, and a
+counterexample through Go is run to confirm it (see [Verify](#verify)), with
+or without it. A program with no `import go`, and no function to try, does not
+start the Go toolchain.
 
 ##### Errors held from Go
 

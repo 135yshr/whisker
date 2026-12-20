@@ -174,10 +174,27 @@ func isRefusal(fnName string, names []string, args []rt.Value, f *Failure) bool 
 	return true
 }
 
-// sameValue reports whether a and b are one value, as shown: a float that is
-// not a number is the same as itself here.
+// sameValue reports whether a and b, values of the types an input is
+// generated for, are one value: lists item by item, and the rest as a
+// counterexample shows them, so a string is quoted ([] and [""] differ) and a
+// float that is not a number is the same as itself.
 func sameValue(a, b rt.Value) bool {
-	return a.Type() == b.Type() && a.String() == b.String()
+	if a.Type() != b.Type() {
+		return false
+	}
+	if x, ok := a.(*rt.List); ok {
+		y, ok := b.(*rt.List)
+		if !ok || len(x.Items) != len(y.Items) {
+			return false
+		}
+		for i := range x.Items {
+			if !sameValue(x.Items[i], y.Items[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return formatValue(a) == formatValue(b)
 }
 
 // isCalleePromise reports whether a failure is the ensures of a function other
