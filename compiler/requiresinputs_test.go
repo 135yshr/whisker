@@ -95,7 +95,9 @@ func TestTheSolverFindsNothingInTooShortATime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f := got.Trials["f"]; f.Solved != 0 {
-		t.Errorf("f: %+v", f)
+	// The trial still runs, on generated inputs alone.
+	f, tried := got.Trials["f"]
+	if !tried || f.Attempts == 0 || f.Outcome == "error" || f.Solved != 0 {
+		t.Errorf("f (tried %v): %+v, not tried: %v", tried, f, got.NotTried)
 	}
 }

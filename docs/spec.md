@@ -1727,10 +1727,12 @@ Three tools use contracts:
     constant (`n >= 0`, `x < 100`, `0.5 < x`, `c >= 'a'`, `n == 7`,
     `m > 0 - 9223372036854775807`) narrows the inputs of an `Int`, `UInt`,
     `Float` or `Rune` parameter to the range it allows, and one that bounds
-    the length of a list parameter (`len(xs) > 5`) the lengths of its lists.
-    The constant is a literal, a negated one, or a sum or difference of them.
-    The edge values tried first are the type's own that fall in the range, and
-    its ends: for `n >= 0`, 0, 1, the largest `Int` and the one below it. A
+    the length of a list parameter (`len(xs) > 5`) the lengths of its lists,
+    up to 1000: a list asked to be longer is generated as any other, and the
+    `requires` refuses those too short. The constant is a literal, a negated
+    one, or a sum or difference of them. The edge values tried first are the
+    type's own that fall in the range, and its ends: for `n >= 0`, 0, 1, the
+    largest `Int` and the one below it. A
     clause that orders two parameters of the same type (`lo <= hi`, `a < b`)
     generates both, then puts them in order.
   - When `z3` is on the `PATH` and `whisker verify` translates the `requires`
