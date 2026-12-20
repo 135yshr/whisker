@@ -95,56 +95,17 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string, raw map[string]str
 		return "", errors.New("error: Cannot mark the call in the program built to run it")
 	}
 	goCode = strings.Replace(goCode, bound, fmt.Sprintf("rt.Print(rt.NewString(%q))", mark), 1)
-	err = c.finishBuildDir(site, buildFile{"main.go", goCode})
+	bin, err := c.buildDeclarations(site, goCode, "confirm")
 	if err != nil {
 		return "", err
 	}
-	// What a package the program links does when it starts was never read,
-	// so a program that would do it is not run. The program itself, whose
-	// top level keeps only plain values (see declarationsOf), is left out,
-	// and so is Whisker's runtime, which `whisker run` links as well, but
-	// only the runtime the compiler chose: its own source tree, or the
-	// release it requires, not one the user's go.mod replaces it with.
-	gomod, err := os.ReadFile(filepath.Join(site.dir, "go.mod"))
-	if err != nil {
-		return "", fmt.Errorf("error: Cannot read the build module: %w", err)
-	}
-	trusted := []goreader.Trusted{{Path: modulePath(string(gomod))}}
-	if site.userPath != whiskerModulePath {
-		trusted = append(trusted, goreader.Trusted{Path: whiskerModulePath, Dir: c.findModuleRoot()})
-	}
-	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted)
-	if err != nil {
-		return "", err
-	}
-	if found != nil {
-		return "", found
-	}
-	bin := filepath.Join(site.dir, "confirm")
-	build := c.goCommand(site.dir, "build", "-o", bin, ".")
-	var buildOut bytes.Buffer
-	build.Stderr = &buildOut
-	err = build.Run()
-	if err != nil {
-		return "", site.withGoWorkNote(fmt.Errorf("error: go build failed: %w\n%s", err, strings.TrimSpace(buildOut.String())))
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), RunCallTimeout)
-	defer cancel()
-	// It runs in a directory of its own, with nothing of the environment but
-	// what a program needs.
-	home, err := os.MkdirTemp("", "whisker-confirm-run-*")
-	if err != nil {
-		return "", fmt.Errorf("error: Cannot create a directory to run in: %w", err)
-	}
-	defer os.RemoveAll(home)
-	run := exec.CommandContext(ctx, bin)
-	run.Dir, run.Env = home, goreader.RunEnv(home)
 	var stdout, stderr bytes.Buffer
-	run.Stdout, run.Stderr = &stdout, &stderr
-	err = run.Run()
-	if ctx.Err() != nil {
+	err = runAlone(bin, nil, RunCallTimeout, &stdout, &stderr)
+	if errors.Is(err, errRunTimedOut) {
 		return "", fmt.Errorf("error: the run did not end within %s", RunCallTimeout)
+	}
+	if none, ok := errors.AsType[*noRunDir](err); ok {
+		return "", none.error
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && !strings.Contains(stdout.String(), mark) {
 		said := strings.TrimSpace(stderr.String())
@@ -163,6 +124,73 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string, raw map[string]str
 		return "", fmt.Errorf("error: the run could not start: %w", err)
 	}
 	return "", nil
+}
+
+// buildDeclarations builds goCode, a program made of a program's declarations
+// (see declarationsOf), in site, to the binary bin there, and answers its
+// path. What a package the program links does when it starts was never read,
+// so a program that would do it is not built: the program itself, whose top
+// level keeps only plain values, is left out, and so is Whisker's runtime,
+// which `whisker run` links as well, but only the runtime the compiler chose:
+// its own source tree, or the release it requires, not one the user's go.mod
+// replaces it with.
+func (c *Compiler) buildDeclarations(site *buildSite, goCode, bin string) (string, error) {
+	if err := c.finishBuildDir(site, buildFile{"main.go", goCode}); err != nil {
+		return "", err
+	}
+	gomod, err := os.ReadFile(filepath.Join(site.dir, "go.mod"))
+	if err != nil {
+		return "", fmt.Errorf("error: Cannot read the build module: %w", err)
+	}
+	trusted := []goreader.Trusted{{Path: modulePath(string(gomod))}}
+	if site.userPath != whiskerModulePath {
+		trusted = append(trusted, goreader.Trusted{Path: whiskerModulePath, Dir: c.findModuleRoot()})
+	}
+	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted)
+	if err != nil {
+		return "", err
+	}
+	if found != nil {
+		return "", found
+	}
+	path := filepath.Join(site.dir, bin)
+	build := c.goCommand(site.dir, "build", "-o", path, ".")
+	var buildOut bytes.Buffer
+	build.Stderr = &buildOut
+	if err = build.Run(); err != nil {
+		return "", site.withGoWorkNote(fmt.Errorf("error: go build failed: %w\n%s", err, strings.TrimSpace(buildOut.String())))
+	}
+	return path, nil
+}
+
+// errRunTimedOut is a run of runAlone that did not end in time.
+var errRunTimedOut = errors.New("the run did not end in time")
+
+// noRunDir is a run of runAlone that had no directory to run in: its message
+// is the one to show as it is.
+type noRunDir struct{ error }
+
+// runAlone runs bin in an empty directory of its own, with nothing of the
+// environment but what a program needs (see goreader.RunEnv) and env, for at
+// most timeout. The error is the run's own (an *exec.ExitError for a run that
+// ended with a status other than 0, or one that kept it from starting),
+// errRunTimedOut, or a *noRunDir.
+func runAlone(bin string, env []string, timeout time.Duration, stdout, stderr *bytes.Buffer) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	home, err := os.MkdirTemp("", "whisker-confirm-run-*")
+	if err != nil {
+		return &noRunDir{fmt.Errorf("error: Cannot create a directory to run in: %w", err)}
+	}
+	defer os.RemoveAll(home)
+	run := exec.CommandContext(ctx, bin)
+	run.Dir, run.Env = home, append(goreader.RunEnv(home), env...)
+	run.Stdout, run.Stderr = stdout, stderr
+	err = run.Run()
+	if ctx.Err() != nil {
+		return errRunTimedOut
+	}
+	return err
 }
 
 // declarationsOf is what a program declares, with nothing it does: imports,

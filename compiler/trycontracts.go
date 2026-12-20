@@ -2,20 +2,19 @@ package compiler
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/codegen"
-	"github.com/135yshr/whisker/pkg/goreader"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
@@ -68,7 +67,7 @@ func (c *Compiler) TryContracts(srcPath string, fns []string, seed uint64, count
 	}
 	var tried []string
 	for _, stmt := range prog.Stmts {
-		if fn, ok := stmt.(*ast.FuncStmt); ok && contains(fns, fn.Name) && out.NotTried[fn.Name] == "" {
+		if fn, ok := stmt.(*ast.FuncStmt); ok && slices.Contains(fns, fn.Name) && out.NotTried[fn.Name] == "" {
 			tried = append(tried, fn.Name)
 		}
 	}
@@ -76,49 +75,20 @@ func (c *Compiler) TryContracts(srcPath string, fns []string, seed uint64, count
 		return out, nil
 	}
 
-	if err = c.finishBuildDir(site, buildFile{"main.go", goCode}); err != nil {
-		return nil, err
-	}
-	gomod, err := os.ReadFile(filepath.Join(site.dir, "go.mod"))
-	if err != nil {
-		return nil, fmt.Errorf("error: Cannot read the build module: %w", err)
-	}
-	trusted := []goreader.Trusted{{Path: modulePath(string(gomod))}}
-	if site.userPath != whiskerModulePath {
-		trusted = append(trusted, goreader.Trusted{Path: whiskerModulePath, Dir: c.findModuleRoot()})
-	}
-	found, err := goreader.FindInitCode(c.goCommand, site.dir, []string{"."}, trusted)
+	bin, err := c.buildDeclarations(site, goCode, "trial")
 	if err != nil {
 		return nil, err
 	}
-	if found != nil {
-		return nil, found
-	}
-	bin := filepath.Join(site.dir, "trial")
-	build := c.goCommand(site.dir, "build", "-o", bin, ".")
-	var buildOut bytes.Buffer
-	build.Stderr = &buildOut
-	if err = build.Run(); err != nil {
-		return nil, site.withGoWorkNote(fmt.Errorf("error: go build failed: %w\n%s", err, strings.TrimSpace(buildOut.String())))
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), TrialTimeout)
-	defer cancel()
-	home, err := os.MkdirTemp("", "whisker-trial-run-*")
-	if err != nil {
-		return nil, fmt.Errorf("error: Cannot create a directory to run in: %w", err)
-	}
-	defer os.RemoveAll(home)
-	run := exec.CommandContext(ctx, bin)
-	run.Dir = home
-	run.Env = append(goreader.RunEnv(home),
-		rttesting.EnvPropSeed+"="+strconv.FormatUint(seed, 10),
-		rttesting.EnvPropCount+"="+strconv.Itoa(count))
 	var stdout, stderr bytes.Buffer
-	run.Stdout, run.Stderr = &stdout, &stderr
-	err = run.Run()
-	if ctx.Err() != nil {
+	err = runAlone(bin, []string{
+		rttesting.EnvPropSeed + "=" + strconv.FormatUint(seed, 10),
+		rttesting.EnvPropCount + "=" + strconv.Itoa(count),
+	}, TrialTimeout, &stdout, &stderr)
+	if errors.Is(err, errRunTimedOut) {
 		return nil, fmt.Errorf("error: the trial did not end within %s", TrialTimeout)
+	}
+	if none, ok := errors.AsType[*noRunDir](err); ok {
+		return nil, none.error
 	}
 	if _, ok := errors.AsType[*exec.ExitError](err); !ok && err != nil {
 		return nil, fmt.Errorf("error: the trial could not start: %w", err)
@@ -144,16 +114,6 @@ func (c *Compiler) TryContracts(srcPath string, fns []string, seed uint64, count
 		}
 	}
 	return out, nil
-}
-
-// contains reports whether names holds name.
-func contains(names []string, name string) bool {
-	for _, n := range names {
-		if n == name {
-			return true
-		}
-	}
-	return false
 }
 
 // firstLineOf is the first line of s.
