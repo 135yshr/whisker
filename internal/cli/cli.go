@@ -832,7 +832,7 @@ Examples:
   whisker prove sumto.wsk -o SumTo.lean
   whisker prove sumto.wsk -ai "my-llm --model big" -tries 10`,
 
-		"verify": `Usage: whisker verify [-strict] [-timeout <duration>] [-seed <n>] [files/patterns...]
+		"verify": `Usage: whisker verify [-strict] [-timeout <duration>] [-seed <n>] [-no-try] [files/patterns...]
 
 Prove that no input breaks a contract. For each pure function that has a
 contract (requires / ensures), whisker asks the z3 solver
@@ -860,6 +860,21 @@ inputs (edges first) and compared with what the proof takes it to do; one that
 differs leaves the proof unknown, with the input and the seed. A counterexample
 through Go is reported only when a run of the function breaks on it too.
 
+A function that is skipped or unknown and has an ensures is then run, built as
+whisker run builds it but with none of its top level's effects. An input the
+solver found and could not confirm is run first; then 100 generated inputs
+(edges first) are tried, as whisker test tries a contract, with WHISKER_PROP_COUNT
+inputs when it is set. Each function is tried in a run of its own. An input on
+which a function it calls breaks that function's ensures is dropped, as the
+proof takes what a callee promises on trust. A run that breaks the contract,
+or stops on a defect, is a counterexample, with the exit status 1:
+  counterexample: f (x = 3)
+    breaks: ensures result > x
+    found by a run on generated inputs, seed 42
+One no input broke keeps its status, since a run is not a proof, and says so
+on the line under it ("tried: 100 generated inputs did not break it, seed 42"),
+as does one that was not tried ("not tried: " and why).
+
 Flags:
   -strict                Verify every pure function, not only those with a contract:
                          one with none is proved for its divisions and for the
@@ -870,8 +885,11 @@ Flags:
                          call a value of no known type, or a method of a Go value
   -timeout <duration>    Time given to z3 for each obligation of a function, so a
                          function with several can take several times as long (default: 10s)
-  -seed <n>              Seed for the inputs the Go functions read are compared on
-                         (default: WHISKER_PROP_SEED, or drawn; printed with a difference)
+  -seed <n>              Seed for the inputs the Go functions read are compared on, and
+                         for the inputs a contract is tried on (default: WHISKER_PROP_SEED,
+                         or drawn; printed with a difference and with a trial)
+  -no-try                Run nothing to try a function that is not proved: the status is
+                         the proof's alone, and nothing is built for it
 
 Examples:
   whisker verify abs.wsk
@@ -905,14 +923,15 @@ Examples:
   whisker guard -since main ./...
   whisker guard -since=v1.2.0 abs.wsk`,
 
-		"check": `Usage: whisker check [-since <rev>] [-timeout <duration>] [-allow-empty] [files/patterns...]
+		"check": `Usage: whisker check [-since <rev>] [-timeout <duration>] [-no-try] [-allow-empty] [files/patterns...]
 
 The one gate to put in CI or an agent hook. It runs two steps on the same files,
 and always runs both, so every problem is shown and not only the first:
   1. verify -strict: each pure function must be proved, one with no contract too
      (for its divisions and the requires of what it calls), and no function with
      a contract may be skipped or count as a purity failure (see whisker verify).
-     z3 must be on the PATH.
+     A function that is not proved is tried on generated inputs, and one an input
+     breaks is reported with it. z3 must be on the PATH.
   2. guard -since <rev>, when -since is given: no declaration may have been
      loosened since that git revision (see whisker guard).
 
@@ -926,6 +945,7 @@ Flags:
   -since <rev>           Also run guard against this git revision; -since=<rev> works too
   -timeout <duration>    Time given to z3 for each obligation (default: 10s);
                          -timeout=<duration> works too
+  -no-try                Pass -no-try to verify: a function that is not proved is not run
   -allow-empty           Pass, with a note, when there are no files (for an agent hook
                          in a project without .wsk files)
 

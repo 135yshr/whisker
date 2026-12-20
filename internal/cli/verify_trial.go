@@ -1,0 +1,134 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/verify"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
+)
+
+// tryContracts tries the contracts of fns, functions of the program in path,
+// on generated inputs (see compiler.TryContracts). A test stands in a trial.
+var tryContracts = func(path string, fns []string, seed uint64, count int) (*compiler.ContractTrials, error) {
+	return compiler.New(nil).TryContracts(path, fns, seed, count)
+}
+
+// runCandidates runs each function of the file that is unknown with an input
+// the solver found and could not confirm (see verify.Report.Args) on that
+// input, built as confirmInGo builds it. A run that breaks is a counterexample,
+// confirmed by the run; one that returns, stops on the function's own requires
+// or on the ensures of a function it calls, which it takes on trust as the
+// proof does, or could not be made leaves the function unknown. The requires
+// of a callee is the function's to satisfy, so a run that breaks one is a
+// counterexample. What breaks is what the run broke, which is not always the
+// clause the solver named.
+func runCandidates(path string, order []*ast.FuncStmt, outcomes map[string]*outcome) {
+	for _, fn := range order {
+		o := outcomes[fn.Name]
+		if o == nil || o.err != nil || o.skipped != "" || o.rep.Status != verify.Unknown || len(o.rep.Args) != len(fn.Params) || len(fn.Params) == 0 {
+			continue
+		}
+		said, err := runCall(path, fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
+		if err != nil || said == "" {
+			continue
+		}
+		broken, clause := violatedIn(said)
+		own := broken == fn.Name
+		if own && strings.HasPrefix(clause, "requires ") || !own && broken != "" && strings.HasPrefix(clause, "ensures ") {
+			continue
+		}
+		// What breaks is what the run broke, whatever the solver named: the
+		// function's own clause, the requires of a callee it did not satisfy,
+		// or a defect.
+		violates := clause
+		if !own {
+			violates = withoutPosition(firstLine(said))
+		}
+		shown := shownArgs(o.rep.Args, o.rep.Raw, o.rep.Runes)
+		detail := make([]string, len(shown))
+		for i, p := range fn.Params {
+			detail[i] = p.Name + " = " + shown[i]
+		}
+		o.rep = verify.Report{Func: fn.Name, Status: verify.Counterexample, Detail: strings.Join(detail, ", "),
+			Violates: violates, Args: o.rep.Args, Raw: o.rep.Raw, Runes: o.rep.Runes}
+		o.run = firstLine(said)
+	}
+}
+
+// violatedIn reads, from what a run said, the function whose contract it
+// broke and the clause, "requires …" or "ensures …"; both are empty when the
+// run stopped on something else.
+func violatedIn(said string) (fn, clause string) {
+	_, rest, ok := strings.Cut(firstLine(said), "contract violated: ")
+	if !ok {
+		return "", ""
+	}
+	fn, clause, _ = strings.Cut(rest, " ")
+	return fn, clause
+}
+
+// withoutPosition drops the "file:line:col: " a run's message starts with.
+func withoutPosition(line string) string {
+	at, msg, ok := strings.Cut(line, ": ")
+	if ok && strings.Count(at, ":") >= 2 {
+		return msg
+	}
+	return line
+}
+
+// tryUnproved tries, on generated inputs, the contract of each function of the
+// file that verify did not prove, skipped or unknown, and that has an ensures
+// for a run to check. A run that breaks it is a counterexample, found by a
+// run. One no input broke keeps its status, since a trial is not a proof,
+// and says what was tried, as does one that could not be tried. The inputs
+// are drawn as settings say; the error is a setting that is not valid, which
+// stops the whole run.
+func tryUnproved(path string, order []*ast.FuncStmt, outcomes map[string]*outcome, settings *propSettings) error {
+	var fns []string
+	for _, fn := range order {
+		o := outcomes[fn.Name]
+		if o == nil || o.err != nil || len(fn.Ensures) == 0 || (o.skipped == "" && o.rep.Status != verify.Unknown) {
+			continue
+		}
+		fns = append(fns, fn.Name)
+	}
+	if len(fns) == 0 {
+		return nil
+	}
+	seed, count, err := settings.get()
+	if err != nil {
+		return err
+	}
+	trials, err := tryContracts(path, fns, seed, count)
+	if err != nil {
+		for _, name := range fns {
+			outcomes[name].trial = "not tried: " + firstLine(err.Error())
+		}
+		return nil
+	}
+	for _, name := range fns {
+		o := outcomes[name]
+		if why := trials.NotTried[name]; why != "" {
+			o.trial = "not tried: " + why
+			continue
+		}
+		t, ok := trials.Trials[name]
+		if !ok {
+			continue
+		}
+		switch t.Outcome {
+		case rttesting.TrialFailed:
+			o.skipped = ""
+			o.rep = verify.Report{Func: name, Status: verify.Counterexample, Detail: t.Args, Violates: t.Breaks}
+			o.trial = fmt.Sprintf("found by a run on generated inputs, seed %d", t.Seed)
+		case rttesting.TrialPassed:
+			o.trial = fmt.Sprintf("tried: %d generated inputs did not break it, seed %d", t.Cases, t.Seed)
+		default:
+			o.trial = "not tried: " + t.Message
+		}
+	}
+	return nil
+}

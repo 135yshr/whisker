@@ -75,7 +75,9 @@ func TestVerifySkipsWhatItCannotTranslate(t *testing.T) {
 	}
 }
 
-const skipWhisker = "fn f(n Int) Int\n  ensures result >= 0\n{\n  t := toString(n)\n  n\n}\n"
+// Its contract holds, so a run on generated inputs does not break it: the
+// skip alone decides the status.
+const skipWhisker = "fn f(n Int) Int\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
 
 func TestVerifyStrictRefusesSkippedFunctions(t *testing.T) {
 	needZ3(t)

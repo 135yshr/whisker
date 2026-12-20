@@ -207,7 +207,9 @@ func TestAnErrorThatMayWrapASentinelIsNotProved(t *testing.T) {
 		"fn lam(n Int) Bool\n  ensures result\n{\n  g := fn(x) { x == twin.errA }\n  g(\"same\")\n}\n")
 	writeGuardFile(t, filepath.Dir(path), "js/js.go", marshalGo)
 	writeGuardFile(t, filepath.Dir(path), "twin/twin.go", twinGo)
-	out, errs, _ := verifyIn(t, "-strict", path)
+	// -no-try: what is checked is what the proof says; a run would report
+	// what lam does on an input instead of why it is skipped.
+	out, errs, _ := verifyIn(t, "-strict", "-no-try", path)
 	if strings.Contains(out, "proved: encNotNeg") || strings.Contains(out, "proved: lam") {
 		t.Errorf("proved what a run breaks:\nstdout:\n%s\nstderr:\n%s", out, errs)
 	}

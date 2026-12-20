@@ -41,10 +41,19 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 
 A file with `import go` needs more: `verify` and `check` read the types of its Go
 packages as a build does, so they need the Go toolchain too, and may use the
-network to fetch the modules the program imports. They fetch modules the way a build does (through the module proxy, so over the network) and compile the packages the program imports, so running them on a `.wsk` file you do not trust does what a build does short of linking and running the program. When the packages cannot be
+network to fetch the modules the program imports. They fetch modules the way a build does (through the module proxy, so over the network) and compile the packages the program imports, so running them on a `.wsk` file you do not trust does what a build does. When the packages cannot be
 read (no network, a module that is not found, a package that does not compile,
-even one the program uses nothing of) the command fails and says why; it does not go on without them. A file with no
-`import go` does not start the Go toolchain.
+even one the program uses nothing of) the command fails and says why; it does not go on without them.
+
+`verify` and `check` also build and run a function they do not prove, with
+none of the top level's effects, to try its contract on generated inputs, so
+they need the Go toolchain for that too, and running them on a file you do not
+trust runs its functions. `-no-try` leaves those runs out, and then a file with
+no `import go` does not start the Go toolchain. It does not leave out the runs
+that go with Go: a Go function a proof reads is run on generated inputs to
+compare it with what the proof takes it to do, and a counterexample through Go
+is run to confirm it. So `-no-try` is not a way to check a file with
+`import go` you do not trust without running its code.
 
 ### An example
 
@@ -526,14 +535,20 @@ with their reason, as other unread Go is.
   `len`, `map`, `filter`, `fold` and `get`. Without `-strict`, a
   skip leaves the exit status alone. With `-strict`, which `check` uses, a skipped
   function with a contract is a failure, so a file with one does not pass; a
-  skipped function with no contract is only reported. For those functions,
+  skipped function with no contract is only reported. A skipped function with an
+  `ensures` is run on 100 generated inputs as well, and one an input breaks is a
+  counterexample `found by a run on generated inputs`; one none breaks is still
+  not proved, and says what was tried. A run is not a proof: it finds an input
+  that breaks the contract, or does not, among the ones it drew, and it takes
+  what the functions it calls promise on trust. For those functions,
   `whisker export lean` writes the function out for a proof in Lean.
 - **A counterexample may be unknown.** When an input breaks a contract only
   through what a callee promises, `verify` solves again with the input fixed and
   the callee's body in place of its contract, and reports a counterexample when
   the contract still breaks. A callee that is recursive, or that cannot be
-  translated, cannot be put in place, and the answer stays unknown. Unknown
-  fails the check.
+  translated, cannot be put in place, and the answer stays unknown. The
+  function is then run on that input, and on generated inputs, and a run that
+  breaks the contract makes it a counterexample. Unknown fails the check.
 - **Overflow is proved only for what is translated.** Each `+`, `-`, `*`,
   `-x`, and signed `/` and `%` in a function that is verified is a question of
   its own, and a function that can overflow is a counterexample until it has a `requires` that rules it

@@ -617,7 +617,8 @@ looks at a violation with `assertViolates(fn() { ... })`, which passes when the
 call breaks a contract and returns the report.
 
 `whisker test` tries the contract of each pure function in the file under test on
-generated inputs, and `whisker verify` proves it with z3. `whisker export lean`
+generated inputs, and `whisker verify` proves it with z3, and tries one it does
+not prove the same way (`-no-try` leaves that out). `whisker export lean`
 writes the pure functions as Lean definitions and each `ensures` as a theorem
 with `sorry` for its proof, to be proved there (see the
 [specification](spec.md#contracts)). A pure Go function of your own module that

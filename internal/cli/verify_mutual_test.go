@@ -45,10 +45,11 @@ func TestMutuallyRecursiveFunctionsAreProvedTogether(t *testing.T) {
 }
 
 // A group is proved only when every member is: one that fails leaves the others
-// unknown, resting on it, and nothing is proved.
+// unknown, resting on it, and nothing is proved. With -no-try, as what is
+// checked is what the proof says of the group.
 func TestAFailingMemberLeavesTheGroupUnproved(t *testing.T) {
 	needZ3(t)
-	out, code := verifyFile(t, dialect.Whisker, mutual("  ensures result == (n % 2 == 0)", "n - 1", "  ensures result == (n % 2 == 0)"))
+	out, code := verifyFile(t, dialect.Whisker, mutual("  ensures result == (n % 2 == 0)", "n - 1", "  ensures result == (n % 2 == 0)"), "-no-try")
 	if strings.Contains(out, "proved: ") || code == 0 {
 		t.Errorf("code %d:\n%s", code, out)
 	}

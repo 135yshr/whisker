@@ -19,12 +19,14 @@ func runCheckCommand(args []string) {
 func runCheck(args []string, stdout, stderr io.Writer) int {
 	since, hasSince := "", false
 	timeout, hasTimeout := "", false
-	allowEmpty := false
+	allowEmpty, noTry := false, false
 	var patterns []string
 	for i := 0; i < len(args); i++ {
 		switch {
 		case args[i] == "-allow-empty":
 			allowEmpty = true
+		case args[i] == "-no-try":
+			noTry = true
 		case args[i] == "-since":
 			if i+1 >= len(args) {
 				fmt.Fprintf(stderr, "error: -since needs a revision\n")
@@ -59,6 +61,9 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		verifyArgs = append(verifyArgs, "-timeout", timeout)
+	}
+	if noTry {
+		verifyArgs = append(verifyArgs, "-no-try")
 	}
 	verifyArgs = append(verifyArgs, patterns...)
 
