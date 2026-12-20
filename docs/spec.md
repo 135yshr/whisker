@@ -4199,10 +4199,13 @@ runs it on generated inputs and reports the first that makes it fail.
   types, a `List` included (`List[String]`, `List[List[UInt]]`), and a failing list is shrunk
   by shrinking its elements too; a `List` with no type argument is a list of
   Ints. A type that holds a function, a `Dynamic`, a bare `Dict`, a type of a Go
-  package, a type parameter or a variant field written without a type, or that
-  has no value that ends (a record that holds itself), is refused, with the part
-  that cannot be generated: `parameter b has a type (Box, which holds fn(Int)
-  Int) that cannot be generated`. A fuzz function takes only `Int`, `Float`,
+  package, a type parameter or a variant field written without a type, that
+  has no value that ends (a record that holds itself), or that is never done
+  being written out (an alias that holds itself, `type A = List[A]`, or a
+  generic type that holds itself at larger arguments, `type Nest[T] struct {
+  next List[Nest[List[T]]] }`), is refused, with the part that cannot be
+  generated: `parameter b has a type (Box, which holds fn(Int) Int) that cannot
+  be generated`. A fuzz function takes only `Int`, `Float`,
   `Bool`, `String`, `UInt` and `Rune`. The generated ints include the smallest and the largest `Int`, so a
   property that adds or multiplies them meets the overflow defect; the generated `UInt`s cover 0 to 2^64-1, with the largest as an edge. The generated `Rune`s are code points, never a surrogate (the generator's choice, not a limit of the type).
 - A record is generated field by field. A sum type is generated a variant, then
@@ -4212,7 +4215,10 @@ runs it on generated inputs and reports the first that makes it fail.
   }` a value goes at most four declared types deep, past which a `List` or a
   `Dict` is empty and a sum takes only the variants that lead to an end. A
   `Dict` has 0 to 20 keys, the empty one first, and a tuple is generated element
-  by element. Each part starts at its edges, as an `Int` does.
+  by element. Each part starts at its edges, as an `Int` does: a sum walks
+  through every edge of each variant's values, in the order of the variants,
+  before it draws (`None`, `Some(0)`, `Some(-1)`, ... up to `Some` of the
+  largest `Int`).
 - A failing value of these kinds is shrunk: a variant toward one with fewer
   values (`Some(x)` toward `None`) and toward a value of its own type that it
   holds, then its values; a record field by field, a tuple element by element,
