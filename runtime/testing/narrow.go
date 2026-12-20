@@ -373,12 +373,16 @@ func (p *inputPlan) generate(r *rand.Rand, i int) []rt.Value {
 			}
 			if o.strict && ka == kb {
 				// Two equal values are moved apart, one step, within their
-				// ranges; when neither can move, the input is dropped.
+				// ranges; when neither can move, the input is dropped. A
+				// value moved can put an order gone over before out of
+				// place, so it is a change as a swap is.
 				switch {
 				case kb < o.spanB.hi && o.sc.ok(kb+1):
 					args[o.b] = o.sc.val(kb + 1)
+					swapped = true
 				case ka > o.spanA.lo && o.sc.ok(ka-1):
 					args[o.a] = o.sc.val(ka - 1)
+					swapped = true
 				}
 			}
 		}

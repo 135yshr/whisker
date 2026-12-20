@@ -156,6 +156,32 @@ func TestAnOrderBetweenTwoParametersOrdersThem(t *testing.T) {
 	}
 }
 
+// Moving one of two equal values apart for a strict order can put another
+// order out of place: the orders are gone over again until all hold, and no
+// input is refused for them.
+func TestStrictOrdersHoldTogether(t *testing.T) {
+	setup(t)
+	var took [][]rt.Value
+	f := requiring("0 <= a, b, c <= 3 && a < b && c < a", func(args []rt.Value) bool {
+		a, b, c := intOf(args[0]), intOf(args[1]), intOf(args[2])
+		for _, x := range []int64{a, b, c} {
+			if x < 0 || x > 3 {
+				return false
+			}
+		}
+		return a < b && c < a
+	}, &took)
+	var hints []rttesting.Hint
+	for i := range 3 {
+		hints = append(hints, rttesting.Bound(i, ">=", rt.NewInt(0)), rttesting.Bound(i, "<=", rt.NewInt(3)))
+	}
+	hints = append(hints, rttesting.Order(0, "<", 1), rttesting.Order(2, "<", 0))
+	got := rttesting.TrialContract("f", []string{"a", "b", "c"}, []string{"int", "int", "int"}, f, 7, 100, hints...)
+	if got.Outcome != rttesting.TrialPassed || got.Attempts != 100 {
+		t.Errorf("got %+v", got)
+	}
+}
+
 // Shrinking stays within the narrowed range: it heads for the end nearest 0.
 func TestShrinkingStaysWithinTheBound(t *testing.T) {
 	setup(t)
