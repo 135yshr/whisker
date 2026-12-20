@@ -18,9 +18,9 @@ import (
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
-// TrialTimeout is how long the run of TryContracts may take, for every
-// function it tries.
-const TrialTimeout = 2 * time.Minute
+// TrialTimeout is how long the run of TryContracts that tries one function
+// may take.
+const TrialTimeout = time.Minute
 
 // ContractTrials is what TryContracts came to: the trial of each function
 // tried, and why each of the others asked for could not be.
@@ -37,8 +37,9 @@ type ContractTrials struct {
 // The program is built and run as RunCall builds and runs it: its
 // declarations alone (see declarationsOf), never a program that links a
 // package with initialization code, in an empty directory of its own with
-// nothing of the environment but what a program needs. A function that cannot
-// be tried is answered in NotTried, and when none can be, nothing is built.
+// nothing of the environment but what a program needs, once for each function.
+// A function that cannot be tried, or whose run ended before it was tried, is
+// answered in NotTried, and when none can be, nothing is built.
 func (c *Compiler) TryContracts(srcPath string, fns []string, seed uint64, count int) (*ContractTrials, error) {
 	source, err := os.ReadFile(srcPath)
 	if err != nil {
@@ -79,41 +80,59 @@ func (c *Compiler) TryContracts(srcPath string, fns []string, seed uint64, count
 	if err != nil {
 		return nil, err
 	}
+	// Each function is tried in a run of its own, so that one whose run ends
+	// the process, as a stack that overflows does, leaves the others alone.
+	for _, fn := range tried {
+		trial, why, err := runTrial(bin, fn, seed, count)
+		switch {
+		case err != nil:
+			return nil, err
+		case why != "":
+			out.NotTried[fn] = why
+		default:
+			out.Trials[fn] = *trial
+		}
+	}
+	return out, nil
+}
+
+// runTrial runs bin, a program of TryContracts, to try the contract of fn
+// alone, and answers the trial, or why the run did not give one. The error is
+// a run that could not be made at all.
+func runTrial(bin, fn string, seed uint64, count int) (trial *rttesting.ContractTrial, why string, err error) {
 	var stdout, stderr bytes.Buffer
 	err = runAlone(bin, []string{
 		rttesting.EnvPropSeed + "=" + strconv.FormatUint(seed, 10),
 		rttesting.EnvPropCount + "=" + strconv.Itoa(count),
+		rttesting.EnvTrialFunc + "=" + fn,
 	}, TrialTimeout, &stdout, &stderr)
 	if errors.Is(err, errRunTimedOut) {
-		return nil, fmt.Errorf("error: the trial did not end within %s", TrialTimeout)
+		return nil, fmt.Sprintf("the run did not end within %s", TrialTimeout), nil
 	}
 	if none, ok := errors.AsType[*noRunDir](err); ok {
-		return nil, none.error
+		return nil, "", none.error
 	}
 	if _, ok := errors.AsType[*exec.ExitError](err); !ok && err != nil {
-		return nil, fmt.Errorf("error: the trial could not start: %w", err)
+		return nil, "", fmt.Errorf("error: the trial could not start: %w", err)
 	}
 	for line := range strings.Lines(stdout.String()) {
 		text, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), rttesting.TrialMark)
 		if !ok {
 			continue
 		}
-		var trial rttesting.ContractTrial
-		if err := json.Unmarshal([]byte(text), &trial); err != nil {
-			return nil, fmt.Errorf("error: Cannot read a trial: %w", err)
+		var t rttesting.ContractTrial
+		if err := json.Unmarshal([]byte(text), &t); err != nil {
+			return nil, "", fmt.Errorf("error: Cannot read a trial: %w", err)
 		}
-		out.Trials[trial.Func] = trial
-	}
-	for _, fn := range tried {
-		if _, ok := out.Trials[fn]; !ok {
-			said := strings.TrimSpace(stderr.String())
-			if said == "" {
-				said = "it said nothing of " + fn
-			}
-			return nil, fmt.Errorf("error: the trial stopped before it tried %s: %s", fn, firstLineOf(said))
+		if t.Func == fn {
+			return &t, "", nil
 		}
 	}
-	return out, nil
+	said := strings.TrimSpace(stderr.String())
+	if said == "" {
+		said = "it said nothing"
+	}
+	return nil, "the run ended before it was tried: " + firstLineOf(said), nil
 }
 
 // firstLineOf is the first line of s.

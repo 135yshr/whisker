@@ -71,6 +71,29 @@ func TestTryContractsDoesNotRunTheTopLevel(t *testing.T) {
 	}
 }
 
+// A function whose run ends the process, as a stack that overflows does, is
+// not tried, and says how the run ended; the others are tried all the same,
+// each in a run of its own.
+func TestTryContractsKeepsOnAfterARunThatEndsTheProcess(t *testing.T) {
+	short.Skip(t)
+	src := "fn deep(n Int) Int\n  ensures result >= 0\n{\n  if n <= 0 { 0 } else { deep(n - 1) }\n}\n\n" +
+		"fn same(x Int) Int\n  ensures result == x\n{\n  x\n}\n"
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := whiskerCompiler().TryContracts(path, []string{"deep", "same"}, 7, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same := got.Trials["same"]; same.Outcome != rttesting.TrialPassed {
+		t.Errorf("same: %+v", same)
+	}
+	if !strings.Contains(got.NotTried["deep"], "stack") {
+		t.Errorf("deep: %q, trials %v", got.NotTried["deep"], got.Trials)
+	}
+}
+
 // With nothing to try, nothing is built: the answer comes without the Go
 // toolchain, so it runs under -short too.
 func TestTryContractsWithNothingToTryBuildsNothing(t *testing.T) {
