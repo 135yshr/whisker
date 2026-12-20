@@ -8,7 +8,7 @@ import (
 )
 
 // trialSource has a function whose contract can be tried, one that cannot
-// (its parameter is a record), one with no ensures, and a function named as a
+// (one of its parameters is a function), one with no ensures, and a function named as a
 // test, which a trial does not run.
 const trialSource = `type Point struct {
   x Int
@@ -21,7 +21,7 @@ fn next(x Int) Int
   x + 1
 }
 
-fn norm(p Point) Int
+fn norm(p Point, scale fn(Int) Int) Int
   ensures result >= 0
 {
   p.x * p.x
@@ -71,7 +71,7 @@ func TestGenerateTrialSaysWhyATargetIsNotTried(t *testing.T) {
 		t.Fatalf("not tried: %v", notTried)
 	}
 	for name, want := range map[string]string{
-		"norm":  "parameter p has a type that cannot be generated",
+		"norm":  "parameter scale has a type (fn(Int) Int) that cannot be generated",
 		"half":  "it has no ensures",
 		"seven": "it takes no parameters",
 	} {

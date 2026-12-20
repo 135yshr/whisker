@@ -97,6 +97,14 @@ type Generator struct {
 	// through rt.Call, and a name here shadows a top-level function of the
 	// same name, as it does for the checker.
 	nestedFuncs map[string]bool
+
+	// typeDecls are the types the program declares, by name: what the
+	// generators of a property's inputs are built from. genDecls are those
+	// the generators reach, at the arguments they are used with, in the order
+	// first reached, for the program to describe to runtime/testing.
+	typeDecls   map[string]ast.Stmt
+	genDecls    []*genDecl
+	genDeclared map[string]bool
 }
 
 // enterNestedScope starts tracking nested function names, returning a function
@@ -556,6 +564,9 @@ func (g *Generator) emitTest() string {
 		fmt.Fprintf(&b, "\trt_testing.Run(rt.NewString(%q), rt.NewFunc(%q, func(args ...rt.Value) rt.Value {\n", name, name)
 		fmt.Fprintf(&b, "\t\treturn %s()\n", name)
 		fmt.Fprintf(&b, "\t}))\n")
+	}
+	if call := g.declareCall(); call != "" {
+		b.WriteString("\t" + call + "\n")
 	}
 	for _, pf := range g.propFuncs {
 		b.WriteString(g.emitPropCall(pf))
@@ -1899,7 +1910,16 @@ func (g *Generator) collectStructDefs(prog *ast.Program) {
 	g.structDefs = make(map[string]*ast.StructStmt)
 	g.newTypeDefs = make(map[string]*ast.NewTypeStmt)
 	g.variantSum = make(map[string]string)
+	g.typeDecls = make(map[string]ast.Stmt)
 	for _, stmt := range prog.Stmts {
+		switch d := stmt.(type) {
+		case *ast.StructStmt:
+			g.typeDecls[d.Name] = d
+		case *ast.NewTypeStmt:
+			g.typeDecls[d.Name] = d
+		case *ast.AliasStmt:
+			g.typeDecls[d.Name] = d
+		}
 		if ks, ok := stmt.(*ast.StructStmt); ok {
 			if ks.IsSum() {
 				// A sum type has no constructor of its own; each variant is one.

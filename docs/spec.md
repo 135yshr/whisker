@@ -1715,14 +1715,20 @@ syntax errors.
 Three tools use contracts:
 
 - `whisker test` tries the contract of each pure function in the file under test
-  (`foo.wsk` for `foo_test.wsk`) that has an `ensures` and whose parameters are
-  all annotated with a type that can be generated (`Int`, `Float`, `Bool`,
-  `String`, `list`). It runs the function on 100 generated inputs (`-prop-count`,
-  `-seed`), throwing away those that break the function's own `requires` (an
-  input it refuses is no counter-example), and reports
-  `PASS: contract of abs (100 cases)` or `FAIL: contract of abs` with the
-  smallest input found and the seed. When 90% or more of the inputs fail a
-  `requires`, the function is reported as `SKIP`.
+  (`foo.wsk` for `foo_test.wsk`) that has an `ensures`, on inputs of the types of
+  its parameters: `Int`, `UInt`, `Rune`, `Float`, `Bool`, `String`, `Unit`,
+  `List`, `Dict`, `Option`, `Result`, tuples, and the records, sum types and new
+  types the program declares, made of these (see [Property
+  tests](#property-tests) for how each is generated). It runs the function on
+  100 generated inputs (`-prop-count`, `-seed`), throwing away those that break
+  the function's own `requires` (an input it refuses is no counter-example), and
+  reports `PASS: contract of abs (100 cases)` or `FAIL: contract of abs` with the
+  smallest input found, written as the program writes the value
+  (`o = Order(0, [])`), and the seed. When 90% or more of the inputs fail a
+  `requires`, the function is reported as `SKIP`. A function with a parameter of
+  a type no input can be generated for is reported as `SKIP` too, with the type:
+  `SKIP: contract of run - cannot generate a value of type Box, which holds
+  fn(Int) Int`.
 - `whisker verify` proves a contract for every input, and tries the contract of
   a function it does not prove as `whisker test` does; see [Verify](#verify).
 - `whisker export lean <file>` writes each pure function as a Lean 4 definition
@@ -2797,8 +2803,10 @@ it does in a build. Running them on a `.wsk` file you do not trust is running
 its functions. `-no-try` leaves those runs out, but not the runs that go with
 Go: a Go function a proof reads is run to compare it with its model, and a
 counterexample through Go is run to confirm it (see [Verify](#verify)), with
-or without it. A program with no `import go`, and no function to try, does not
-start the Go toolchain.
+or without it. A program with no `import go`, and no function to try, builds
+and runs nothing; a proof that rests on Go's Unicode tables still asks the Go
+toolchain which version of Unicode it has (`go env GOROOT`), which runs none of
+the program's code.
 
 ##### Errors held from Go
 
@@ -4183,13 +4191,42 @@ In a `*_test.wsk` file, a function named `propXxx` is a property. `whisker test`
 runs it on generated inputs and reports the first that makes it fail.
 
 - Every parameter needs a type annotation, and there must be at least one. The
-  types that can be generated are `Int`, `Float`, `Bool`, `String`, `UInt`, `Rune` and
-  `List`. A `List[T]` is made of elements of type `T`, which may be any of these
+  types that can be generated are `Int`, `Float`, `Bool`, `String`, `UInt`, `Rune`,
+  `Unit` and `List`, and, built from the generators of their parts, `Dict[T]`,
+  `Option[T]`, `Result[T, E]`, tuples, and the types the program declares: a
+  record, a sum type, a new type and an alias, generic ones at the arguments
+  written. A `List[T]` is made of elements of type `T`, which may be any of these
   types, a `List` included (`List[String]`, `List[List[UInt]]`), and a failing list is shrunk
   by shrinking its elements too; a `List` with no type argument is a list of
-  Ints. A `List` of any other element type (`Dict`, a declared type, a tuple) is
-  refused. A fuzz function takes the same except `List`. The generated ints include the smallest and the largest `Int`, so a
+  Ints. A type that holds a function, a `Dynamic`, a bare `Dict`, a type of a Go
+  package, a type parameter or a variant field written without a type, that
+  has no value that ends (a record that holds itself), or that is never done
+  being written out (an alias that holds itself, `type A = List[A]`, or a
+  generic type that holds itself at larger arguments, `type Nest[T] struct {
+  next List[Nest[List[T]]] }`), is refused, with the part that cannot be
+  generated: `parameter b has a type (Box, which holds fn(Int) Int) that cannot
+  be generated`. A fuzz function takes only `Int`, `Float`,
+  `Bool`, `String`, `UInt` and `Rune`. The generated ints include the smallest and the largest `Int`, so a
   property that adds or multiplies them meets the overflow defect; the generated `UInt`s cover 0 to 2^64-1, with the largest as an edge. The generated `Rune`s are code points, never a surrogate (the generator's choice, not a limit of the type).
+- A record is generated field by field. A sum type is generated a variant, then
+  its values: the variants that do not hold the type itself come first, then
+  those with fewer values, so `None` is the first `Option`, and in a recursive
+  type such as `type Tree struct { Leaf, Node(left Tree, value Int, right Tree)
+  }` a value goes at most four declared types deep, past which a `List` or a
+  `Dict` is empty and a sum takes only the variants that lead to an end. A
+  `Dict` has 0 to 20 keys, the empty one first, and a tuple is generated element
+  by element. Each part starts at its edges, as an `Int` does: a sum walks
+  through every edge of each variant's values, in the order of the variants,
+  before it draws (`None`, `Some(0)`, `Some(-1)`, ... up to `Some` of the
+  largest `Int`).
+- A failing value of these kinds is shrunk: a variant toward one with fewer
+  values (`Some(x)` toward `None`) and toward a value of its own type that it
+  holds, then its values; a record field by field, a tuple element by element,
+  and a `Dict` by dropping keys and shrinking what they hold.
+- An input is shown as the program writes the value: a string quoted wherever it
+  is, a record and a variant as their constructor is called, `Order(0,
+  [Line(1, 2)])`, `Some(3)`, `None`, a tuple `(1, "a")` and a `Dict` by its keys
+  in order, `{"a": 1}`.
 - An input passes when the body returns with no failed assertion or error that
   `?` passed up to it. A defect and a panic fail it too.
 - It runs on 100 inputs, or `-prop-count <n>` (1 or more). Edge values come

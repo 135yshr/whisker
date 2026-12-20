@@ -175,26 +175,61 @@ func isRefusal(fnName string, names []string, args []rt.Value, f *Failure) bool 
 }
 
 // sameValue reports whether a and b, values of the types an input is
-// generated for, are one value: lists item by item, and the rest as a
-// counterexample shows them, so a string is quoted ([] and [""] differ) and a
-// float that is not a number is the same as itself.
+// generated for, are one value: lists, tuples, records, variants and Dicts
+// part by part, and the rest as a counterexample shows them, so a string is
+// quoted ([] and [""] differ) and a float that is not a number is the same as
+// itself.
 func sameValue(a, b rt.Value) bool {
 	if a.Type() != b.Type() {
 		return false
 	}
-	if x, ok := a.(*rt.List); ok {
+	switch x := a.(type) {
+	case *rt.List:
 		y, ok := b.(*rt.List)
+		return ok && sameValues(x.Items, y.Items)
+	case *rt.Tuple:
+		y, ok := b.(*rt.Tuple)
+		return ok && sameValues(x.Elems, y.Elems)
+	case *rt.Struct:
+		y, ok := b.(*rt.Struct)
+		if !ok || x.TypeName != y.TypeName || x.Sum != y.Sum || !slices.Equal(x.FieldNames, y.FieldNames) {
+			return false
+		}
+		for _, name := range x.FieldNames {
+			xv, xok := x.Fields[name]
+			yv, yok := y.Fields[name]
+			if !xok || !yok || !sameValue(xv, yv) {
+				return false
+			}
+		}
+		return true
+	case *rt.Map:
+		y, ok := b.(*rt.Map)
 		if !ok || len(x.Items) != len(y.Items) {
 			return false
 		}
-		for i := range x.Items {
-			if !sameValue(x.Items[i], y.Items[i]) {
+		for k, xv := range x.Items {
+			yv, has := y.Items[k]
+			if !has || !sameValue(xv, yv) {
 				return false
 			}
 		}
 		return true
 	}
 	return formatValue(a) == formatValue(b)
+}
+
+// sameValues reports whether xs and ys hold one value each, in order.
+func sameValues(xs, ys []rt.Value) bool {
+	if len(xs) != len(ys) {
+		return false
+	}
+	for i := range xs {
+		if !sameValue(xs[i], ys[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // isCalleePromise reports whether a failure is the ensures of a function other

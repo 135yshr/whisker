@@ -52,7 +52,7 @@ func Shrink(prop Property, gens []Gen, args []rt.Value, first *Failure) ([]rt.Va
 					if steps >= MaxShrinkSteps {
 						return cur, curFail, steps
 					}
-					if cand.String() == cur[i].String() {
+					if sameValue(cand, cur[i]) {
 						continue // not simpler: a wrapped-around candidate
 					}
 					steps++

@@ -189,9 +189,26 @@ func TestVerifySaysWhenTheRequiresLeftNothingToTry(t *testing.T) {
 // says why.
 func TestVerifySaysWhyAFunctionIsNotTried(t *testing.T) {
 	needTrial(t)
-	src := "type Box struct {\n  n Int\n}\n\nfn f(b Box) Int\n  ensures result == b.n\n{\n  t := toString(b.n)\n  b.n\n}\n"
+	src := "type Box struct {\n  n Int\n  f fn(Int) Int\n}\n\nfn f(b Box) Int\n  ensures result == b.n\n{\n  t := toString(b.n)\n  b.n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src)
-	if code != 0 || !strings.Contains(out, "  not tried: parameter b has a type that cannot be generated") {
+	if code != 0 || !strings.Contains(out, "  not tried: parameter b has a type (Box, which holds fn(Int) Int) that cannot be generated") {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
+// A function that takes a record is tried on generated records, and one that
+// breaks its contract on one is a counterexample written as Whisker writes the
+// record.
+func TestVerifyTriesAFunctionOfARecord(t *testing.T) {
+	needTrial(t)
+	src := "type Box struct {\n  n Int\n}\n\nfn f(b Box) Int\n  ensures result == b.n\n{\n  t := toString(b.n)\n  b.n\n}\n"
+	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
+	if code != 0 || !strings.Contains(out, "  tried: 100 generated inputs did not break it, seed 7") {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+	bad := "type Box struct {\n  n Int\n}\n\nfn g(b Box) Int\n  ensures result < 10\n{\n  t := toString(b.n)\n  b.n\n}\n"
+	out, code = verifyFile(t, dialect.Whisker, bad, "-seed", "7")
+	if code != 1 || !strings.Contains(out, "counterexample: g (b = Box(10))") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
