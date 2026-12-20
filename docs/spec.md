@@ -2803,8 +2803,10 @@ it does in a build. Running them on a `.wsk` file you do not trust is running
 its functions. `-no-try` leaves those runs out, but not the runs that go with
 Go: a Go function a proof reads is run to compare it with its model, and a
 counterexample through Go is run to confirm it (see [Verify](#verify)), with
-or without it. A program with no `import go`, and no function to try, does not
-start the Go toolchain.
+or without it. A program with no `import go`, and no function to try, builds
+and runs nothing; a proof that rests on Go's Unicode tables still asks the Go
+toolchain which version of Unicode it has (`go env GOROOT`), which runs none of
+the program's code.
 
 ##### Errors held from Go
 

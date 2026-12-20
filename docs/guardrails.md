@@ -49,7 +49,10 @@ even one the program uses nothing of) the command fails and says why; it does no
 none of the top level's effects, to try its contract on generated inputs, so
 they need the Go toolchain for that too, and running them on a file you do not
 trust runs its functions. `-no-try` leaves those runs out, and then a file with
-no `import go` does not start the Go toolchain. It does not leave out the runs
+no `import go` builds and runs nothing. A proof that rests on Go's Unicode
+tables (one through `upper` or `lower`, say) still asks the Go toolchain which
+version of Unicode it has (`go env GOROOT`), which runs none of the file's
+code. It does not leave out the runs
 that go with Go: a Go function a proof reads is run on generated inputs to
 compare it with what the proof takes it to do, and a counterexample through Go
 is run to confirm it. So `-no-try` is not a way to check a file with
