@@ -186,3 +186,55 @@ func TestABoundThatDoesNotFitNarrowsNothing(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+// The inputs the solver found are run first, and counted as cases of their
+// own; one the function refuses after all is dropped like any other.
+func TestSolvedInputsRunFirst(t *testing.T) {
+	setup(t)
+	var took [][]rt.Value
+	f := requiring("a % 1000 == 7", func(args []rt.Value) bool { return intOf(args[0])%1000 == 7 }, &took)
+	got := rttesting.TrialContract("f", []string{"a"}, []string{"int"}, f, 7, 2,
+		rttesting.Solved(rt.NewInt(8)), rttesting.Solved(rt.NewInt(1007)), rttesting.Solved(rt.NewInt(2007)), rttesting.Solved(rt.NewInt(3007)))
+	if got.Outcome != rttesting.TrialPassed || got.Cases != 2 || got.Solved != 2 || got.Attempts != 3 {
+		t.Errorf("got %+v", got)
+	}
+	if len(took) != 2 || intOf(took[0][0]) != 1007 || intOf(took[1][0]) != 2007 {
+		t.Errorf("took %v", took)
+	}
+}
+
+// A solved input that breaks the contract is shrunk, within the requires, as
+// a generated one is.
+func TestASolvedInputThatBreaksTheContractIsShrunk(t *testing.T) {
+	setup(t)
+	f := func(args ...rt.Value) rt.Value {
+		if intOf(args[0]) < 10 {
+			rt.Violated(rt.KindRequires, "f", "a >= 10", "t.wsk:1:1", "a", args[0])
+		}
+		if intOf(args[0]) == 1000 || intOf(args[0]) == 500 {
+			rt.Violated(rt.KindEnsures, "f", "result != 1000", "t.wsk:1:1", "result", args[0])
+		}
+		return args[0]
+	}
+	got := rttesting.TrialContract("f", []string{"a"}, []string{"int"}, f, 7, 100, rttesting.Solved(rt.NewInt(1000)))
+	if got.Outcome != rttesting.TrialFailed || got.Args != "a = 500" || got.Original != "a = 1000" || got.Cases != 1 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// A contract check says how many of its cases the solver found.
+func TestContractPropSaysHowManyCasesCameFromTheSolver(t *testing.T) {
+	out, _ := setup(t)
+	t.Setenv(rttesting.EnvPropSeed, "7")
+	t.Setenv(rttesting.EnvPropCount, "50")
+	rttesting.ContractProp("f", []string{"a"}, []string{"int"}, func(args ...rt.Value) rt.Value { return args[0] },
+		rttesting.Solved(rt.NewInt(1)), rttesting.Solved(rt.NewInt(2)))
+	if !strings.Contains(out.String(), "PASS: contract of f (50 cases, 2 from z3)") {
+		t.Errorf("output %q", out.String())
+	}
+	out.Reset()
+	rttesting.ContractProp("g", []string{"a"}, []string{"int"}, func(args ...rt.Value) rt.Value { return args[0] })
+	if !strings.Contains(out.String(), "PASS: contract of g (50 cases)\n") {
+		t.Errorf("output %q", out.String())
+	}
+}

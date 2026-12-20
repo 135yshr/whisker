@@ -89,7 +89,7 @@ func ContractProp(fnName string, names, typeNames []string, fn func(args ...rt.V
 	name := "contract of " + fnName
 	switch trial := TrialContract(fnName, names, typeNames, fn, seed, count, hints...); trial.Outcome {
 	case TrialPassed:
-		return recordProp(name, true, fmt.Sprintf("(%d cases)", trial.Cases))
+		return recordProp(name, true, trial.cases())
 	case TrialSkipped:
 		return recordSkip(name, trial.Message)
 	case TrialFailed:

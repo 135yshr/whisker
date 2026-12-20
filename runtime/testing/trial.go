@@ -42,6 +42,9 @@ type ContractTrial struct {
 	// Attempts how many were generated.
 	Cases    int `json:"cases"`
 	Attempts int `json:"attempts"`
+	// Solved is how many of the Cases were inputs the solver found (see
+	// Solved), run before the generated ones.
+	Solved int `json:"solved,omitempty"`
 	// Args is, for a failure, the smallest input found that breaks the
 	// contract, as `x = 1, y = 2`, and Original the input first found, when
 	// shrinking changed it.
@@ -119,8 +122,18 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	// name the one that refused the most.
 	refusedBy := map[string]int{}
 	r := NewRand(seed)
+	// The inputs the solver found are run first, then generated ones.
+	solved, generated := 0, 0
 	for trial.Cases < count && trial.Attempts < count*attemptsPerCase {
-		args := plan.generate(r, trial.Attempts)
+		var args []rt.Value
+		fromSolver := solved < len(plan.solved)
+		if fromSolver {
+			args = plan.solved[solved]
+			solved++
+		} else {
+			args = plan.generate(r, generated)
+			generated++
+		}
 		trial.Attempts++
 		f := callProp(fn, args)
 		if dropped(args, f) {
@@ -130,6 +143,9 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 			continue
 		}
 		trial.Cases++
+		if fromSolver {
+			trial.Solved++
+		}
 		if f != nil {
 			small, sf, _ := Shrink(prop, gens, args, f)
 			if sf == nil {
@@ -230,6 +246,15 @@ func breaksOf(fnName string, f *Failure) string {
 	}
 	line, _, _ := strings.Cut(f.Msg, "\n")
 	return line
+}
+
+// cases is how many inputs a trial that passed was run on, and how many of
+// them the solver found, as `whisker test` prints it: "(100 cases, 12 from z3)".
+func (t ContractTrial) cases() string {
+	if t.Solved > 0 {
+		return fmt.Sprintf("(%d cases, %d from z3)", t.Cases, t.Solved)
+	}
+	return fmt.Sprintf("(%d cases)", t.Cases)
 }
 
 // report is a failed trial as `whisker test` prints it.
