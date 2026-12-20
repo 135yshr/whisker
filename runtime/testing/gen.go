@@ -29,6 +29,11 @@ type Gen struct {
 	// them; the rest are drawn from r. The same r state and i give the same
 	// value.
 	Generate func(r *rand.Rand, i int) rt.Value
+	// Edges is how many of the first inputs of a run are the type's edge
+	// values, or are made from its parts' (a list's first elements, a sum's
+	// values): a sum walks through those of its variants' values before it
+	// draws. 0 is taken as 1.
+	Edges int
 	// Shrink lists values simpler than v, the simplest first. It is empty
 	// when v cannot be made simpler.
 	Shrink func(v rt.Value) []rt.Value
@@ -91,7 +96,8 @@ func pick[T any](edges []T, i int) (T, bool) {
 func IntGen() Gen {
 	edges := []int64{0, -1, 1, math.MinInt64, math.MaxInt64}
 	return Gen{
-		Name: "int",
+		Name:  "int",
+		Edges: len(edges),
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			if v, ok := pick(edges, i); ok {
 				return rt.NewInt(v)
@@ -121,7 +127,8 @@ func IntGen() Gen {
 func UIntGen() Gen {
 	edges := []uint64{0, 1, math.MaxUint64, math.MaxUint64 - 1, math.MaxInt64 + 1, math.MaxInt64}
 	return Gen{
-		Name: "uint",
+		Name:  "uint",
+		Edges: len(edges),
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			if v, ok := pick(edges, i); ok {
 				return rt.NewUInt(v)
@@ -155,7 +162,8 @@ func UIntGen() Gen {
 func RuneGen() Gen {
 	edges := []rune{0, 'a', 0x7F, 0x80, 0xD7FF, 0xE000, 0xFFFF, 0x10000, 0x10FFFF}
 	return Gen{
-		Name: "rune",
+		Name:  "rune",
+		Edges: len(edges),
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			if v, ok := pick(edges, i); ok {
 				return rt.NewRune(v)
@@ -192,7 +200,8 @@ func RuneGen() Gen {
 func FloatGen() Gen {
 	edges := []float64{0, 1, -1}
 	return Gen{
-		Name: "float",
+		Name:  "float",
+		Edges: len(edges),
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			if v, ok := pick(edges, i); ok {
 				return rt.NewFloat(v)
@@ -227,7 +236,8 @@ func FloatGen() Gen {
 // BoolGen generates bools; false is the simpler one.
 func BoolGen() Gen {
 	return Gen{
-		Name: "bool",
+		Name:  "bool",
+		Edges: 2,
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			if i >= 0 && i < 2 {
 				return rt.NewBool(i == 1)
@@ -250,7 +260,8 @@ var multibyte = []rune("éüñあいう日本語字語🙂😀")
 func StringGen() Gen {
 	edges := []string{"", "字", " ", "a"}
 	return Gen{
-		Name: "string",
+		Name:  "string",
+		Edges: len(edges),
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			if s, ok := pick(edges, i); ok {
 				return rt.NewString(s)
@@ -288,7 +299,8 @@ func StringGen() Gen {
 // empty list, a one-element list.
 func ListGen(elem Gen) Gen {
 	return Gen{
-		Name: "list",
+		Name:  "list",
+		Edges: 2 + edgeListWindow,
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			n := r.IntN(MaxLen + 1)
 			switch i {

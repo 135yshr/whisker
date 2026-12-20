@@ -132,6 +132,43 @@ func TestGenOptionAndResultEdges(t *testing.T) {
 	}
 }
 
+// A sum walks through every edge of each variant's values, in the order of
+// the variants, before it draws: Option[Int] meets the largest Int too, and in
+// Rect(w, h) each of w and h meets each edge of Float.
+func TestGenSumMeetsEveryEdgeFirst(t *testing.T) {
+	declareTestTypes()
+	got := strs(genN(t, "__Option[int]", 7, 6))
+	if want := "None Some(0) Some(-1) Some(1) Some(-9223372036854775808) Some(9223372036854775807)"; strings.Join(got, " ") != want {
+		t.Errorf("Option[Int] begins %v, want %s", got, want)
+	}
+	g, _ := GenFor("__Option[int]")
+	if g.Edges != 6 {
+		t.Errorf("Option[Int] has %d edges, want 6", g.Edges)
+	}
+	shapes, _ := GenFor("Shape")
+	if shapes.Edges != 7 {
+		t.Errorf("Shape has %d edges, want 7", shapes.Edges)
+	}
+	order := []string{}
+	w, h := map[float64]bool{}, map[float64]bool{}
+	for _, v := range genN(t, "Shape", 7, shapes.Edges) {
+		k := asStruct(t, v)
+		order = append(order, k.TypeName)
+		if k.TypeName == "Rect" {
+			w[k.Fields["w"].(*rt.Float).Val] = true
+			h[k.Fields["h"].(*rt.Float).Val] = true
+		}
+	}
+	if want := "Dot Circle Rect Circle Rect Circle Rect"; strings.Join(order, " ") != want {
+		t.Errorf("Shape's variants go %v, want %s", order, want)
+	}
+	for _, e := range []float64{0, 1, -1} {
+		if !w[e] || !h[e] {
+			t.Errorf("Rect does not meet %v in both w %v and h %v", e, w, h)
+		}
+	}
+}
+
 // depth is how deep a tree goes: a Leaf is 0.
 func depth(v rt.Value) int {
 	k := v.(*rt.Struct)

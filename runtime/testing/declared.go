@@ -15,11 +15,6 @@ import (
 // type by type, to a value with no more of them, so a recursive type ends.
 const MaxDepth = 4
 
-// sumEdgeRounds is how many rounds of edge values a sum walks through before
-// it draws: in the first round each variant with its values at their first
-// edge, in each later one each variant that has values at the next edge.
-const sumEdgeRounds = 4
-
 // Field is a field of a declared record, or of a variant of a declared sum:
 // its name, and the name of the generator of its type, as GenFor takes one.
 type Field struct {
@@ -437,6 +432,7 @@ func (b *genBuilder) record(g *Gen, decl TypeDecl, d int) bool {
 		return false
 	}
 	names := fieldNames(decl.Fields)
+	g.Edges = edgesOf(gens)
 	g.Generate = func(r *rand.Rand, i int) rt.Value {
 		vals := make([]rt.Value, len(gens))
 		for j, fg := range gens {
@@ -483,6 +479,22 @@ type variantGen struct {
 	gens  []Gen
 	// recurs is set on a variant whose fields reach the sum itself.
 	recurs bool
+	// rounds is how many rounds of edges the variant is made in: as many as
+	// the most edges a field has, so that each field meets each of its own.
+	rounds int
+}
+
+// drawn is the round of a value of a sum that is not one of its edges.
+const drawn = -1
+
+// index is the index field j of a value of v is made at in round round: in
+// the rounds of edges each field walks through every edge from its own place
+// on, wrapping around, and past them each is drawn.
+func (v *variantGen) index(round, j int) int {
+	if round == drawn {
+		return edgeSkip + j
+	}
+	return (round + j) % v.rounds
 }
 
 // sum fills in g as the generator of a sum: a variant, then its values. The
@@ -503,7 +515,10 @@ func (b *genBuilder) sum(g *Gen, decl TypeDecl, d int) bool {
 		if !ok {
 			return false
 		}
-		all = append(all, &variantGen{Variant: v, names: fieldNames(v.Fields), gens: gens, recurs: recurs(v, decl.Name, b.decls)})
+		all = append(all, &variantGen{
+			Variant: v, names: fieldNames(v.Fields), gens: gens,
+			recurs: recurs(v, decl.Name, b.decls), rounds: edgesOf(gens),
+		})
 	}
 	if len(all) == 0 {
 		return false
@@ -517,18 +532,21 @@ func (b *genBuilder) sum(g *Gen, decl TypeDecl, d int) bool {
 	build := func(v *variantGen, vals []rt.Value) rt.Value {
 		return rt.NewVariant(decl.Type, v.Name, v.names, vals...)
 	}
-	makeVariant := func(v *variantGen, r *rand.Rand, idx int) rt.Value {
+	makeVariant := func(v *variantGen, r *rand.Rand, round int) rt.Value {
 		vals := make([]rt.Value, len(v.gens))
 		for j, fg := range v.gens {
-			vals[j] = fg.Generate(r, idx+j)
+			vals[j] = fg.Generate(r, v.index(round, j))
 		}
 		return build(v, vals)
+	}
+	for _, v := range all {
+		g.Edges += v.rounds
 	}
 	g.Generate = func(r *rand.Rand, i int) rt.Value {
 		if v, round, ok := sumEdge(all, i); ok {
 			return makeVariant(v, r, round)
 		}
-		return makeVariant(all[r.IntN(len(all))], r, edgeSkip)
+		return makeVariant(all[r.IntN(len(all))], r, drawn)
 	}
 	g.Shrink = func(v rt.Value) []rt.Value {
 		k, ok := v.(*rt.Struct)
@@ -569,21 +587,38 @@ func (b *genBuilder) sum(g *Gen, decl TypeDecl, d int) bool {
 }
 
 // sumEdge is the i-th edge value of a sum: in the first round each variant
-// with its values at their first edge, in each later round each variant with
-// values at the round's edge. It reports false past the last.
+// with its values at their first edges, in each later round, in the same
+// order, each variant that has as many rounds. A variant is in as many rounds
+// as the most edges one of its values has, so the edges of a sum are as many
+// as its variants' rounds together, not every edge of a value with every edge
+// of another. It reports false past the last.
 func sumEdge(all []*variantGen, i int) (v *variantGen, round int, ok bool) {
-	for r := range sumEdgeRounds {
+	for r := 0; ; r++ {
+		more := false
 		for _, vg := range all {
-			if r > 0 && len(vg.Fields) == 0 {
+			if r >= vg.rounds {
 				continue
 			}
+			more = true
 			if i == 0 {
 				return vg, r, true
 			}
 			i--
 		}
+		if !more {
+			return nil, 0, false
+		}
 	}
-	return nil, 0, false
+}
+
+// edgesOf is how many rounds of edges the values made by gens walk through
+// together: the most edges one of them has, and at least one.
+func edgesOf(gens []Gen) int {
+	n := 1
+	for _, g := range gens {
+		n = max(n, g.Edges)
+	}
+	return n
 }
 
 // recurs reports whether one of v's fields reaches the type named sum, with
@@ -634,7 +669,8 @@ func allFields(d TypeDecl) []Field {
 // the i-th tuple at index i+j; a tuple shrinks element by element.
 func TupleGen(elems ...Gen) Gen {
 	return Gen{
-		Name: "tuple",
+		Name:  "tuple",
+		Edges: edgesOf(elems),
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			vals := make([]rt.Value, len(elems))
 			for j, eg := range elems {
@@ -673,7 +709,8 @@ type dictEntry struct {
 func DictGen(elem Gen) Gen {
 	keys := StringGen()
 	return Gen{
-		Name: "dict",
+		Name:  "dict",
+		Edges: 2 + edgeListWindow,
 		Generate: func(r *rand.Rand, i int) rt.Value {
 			n := r.IntN(MaxLen + 1)
 			switch i {
