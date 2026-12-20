@@ -1,3 +1,8 @@
+# [v0.112.0](https://github.com/135yshr/whisker/compare/v0.111.0...v0.112.0) (2026-12-20)
+
+## ✨ New Features
+- [`6184c6f`](https://github.com/135yshr/whisker/commit/6184c6f)  feat: generate records, sum types, Option, Result, tuples and Dict for contracts and properties (#188) (Issues: [`#188`](https://github.com/135yshr/whisker/issues/188) [`#182`](https://github.com/135yshr/whisker/issues/182) [`#181`](https://github.com/135yshr/whisker/issues/181) [`#185`](https://github.com/135yshr/whisker/issues/185))
+
 # [v0.111.0](https://github.com/135yshr/whisker/compare/v0.110.0...v0.111.0) (2026-12-20)
 
 ## ✨ New Features
