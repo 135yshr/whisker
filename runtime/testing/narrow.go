@@ -258,8 +258,8 @@ func (sp *span) narrow(op string, k int64) bool {
 // planInputs is how a trial of a function whose parameters are of typeNames
 // makes its inputs, given what hints its requires says. The error is a type
 // with no generator.
-func planInputs(typeNames []string, hints []Hint) (*inputPlan, string) {
-	plan := &inputPlan{gens: make([]Gen, len(typeNames))}
+func planInputs(typeNames []string, hints []Hint) (plan *inputPlan, whyNot string) {
+	plan = &inputPlan{gens: make([]Gen, len(typeNames))}
 	for i, tn := range typeNames {
 		g, ok := GenFor(tn)
 		if !ok {
