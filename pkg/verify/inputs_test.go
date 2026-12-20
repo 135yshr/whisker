@@ -18,6 +18,12 @@ import (
 // satisfy its requires.
 func inputsOf(t *testing.T, src, fn string, n int) ([][]rt.Value, error) {
 	t.Helper()
+	return inputsWithin(t, src, fn, n, 5*time.Second)
+}
+
+// inputsWithin is inputsOf with the solver given timeout for them all.
+func inputsWithin(t *testing.T, src, fn string, n int, timeout time.Duration) ([][]rt.Value, error) {
+	t.Helper()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")
@@ -32,7 +38,7 @@ func inputsOf(t *testing.T, src, fn string, n int) ([][]rt.Value, error) {
 	}
 	for _, s := range prog.Stmts {
 		if f, ok := s.(*ast.FuncStmt); ok && f.Name == fn {
-			return verify.Inputs(prog, info, f, z3, n, 5*time.Second)
+			return verify.Inputs(prog, info, f, z3, n, timeout)
 		}
 	}
 	t.Fatalf("no function %s", fn)
@@ -169,6 +175,15 @@ fn first(xs List[Int]) Int
 		if !sorted {
 			t.Errorf("%v does not satisfy the requires", args[0])
 		}
+	}
+}
+
+// The time given is for all the inputs together: a test that is built waits
+// no longer than that for the solver, whatever it is asked.
+func TestInputsAreFoundWithinTheTimeGiven(t *testing.T) {
+	got, err := inputsWithin(t, "fn f(n Int) Int\n  requires n % 1000 == 7\n  ensures result > 0\n{\n  n\n}\n", "f", 10, time.Nanosecond)
+	if err != nil || len(got) != 0 {
+		t.Errorf("got %v, %v", got, err)
 	}
 }
 

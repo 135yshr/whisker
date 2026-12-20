@@ -21,10 +21,10 @@ import (
 // inputUnfold times inside itself, so that an input satisfies them as they
 // are; one that satisfies only what they promise is refused by the function
 // when it is run, and dropped. Fewer than n come back when no more satisfy
-// the requires, or the solver does not answer in timeout; none when fn has no
-// requires or a parameter of a type an input is not made of (a tuple, a
-// struct, a sum type, a Dict). It returns an *Unsupported when the requires
-// is not translated.
+// the requires, or the solver does not find them in timeout, which is for
+// them all; none when fn has no requires or a parameter of a type an input is
+// not made of (a tuple, a struct, a sum type, a Dict). It returns an
+// *Unsupported when the requires is not translated.
 func Inputs(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, z3 string, n int, timeout time.Duration) ([][]rt.Value, error) {
 	if len(fn.Requires) == 0 || n <= 0 {
 		return nil, nil
@@ -56,11 +56,17 @@ func Inputs(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, z3 stri
 	}
 	var found [][]rt.Value
 	var blocked strings.Builder
+	deadline := time.Now().Add(timeout)
 	// ask asks for one input that satisfies extra as well, different from
-	// those found, and reports whether there is one.
+	// those found, in what is left of the time, and reports whether there is
+	// one.
 	ask := func(extra string) bool {
+		left := time.Until(deadline)
+		if left < minAsk {
+			return false
+		}
 		script := o.head + finite.String() + blocked.String() + extra + finish("", o.goal)
-		verdict, model, _, serr := solve(z3, script, v.Params, nil, timeout)
+		verdict, model, _, serr := solve(z3, script, v.Params, nil, left)
 		if serr != nil || verdict != "sat" {
 			return false
 		}
@@ -89,6 +95,10 @@ func Inputs(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt, z3 stri
 	}
 	return found, nil
 }
+
+// minAsk is the least time the solver is asked for an input in: z3 reads a
+// limit below a millisecond as none.
+const minAsk = 10 * time.Millisecond
 
 // inputUnfold is how many times Inputs opens a function the requires calls
 // inside itself: a list that function walks is found up to about that long.

@@ -11,10 +11,11 @@ import (
 )
 
 // How many inputs the solver is asked for, for each function whose contract
-// is tried, and how long it is given for each.
+// is tried, and how long it is given for them all: a build waits no longer
+// than that for one function.
 const (
 	solvedInputs = 10
-	solveTimeout = 2 * time.Second
+	solveTimeout = 5 * time.Second
 )
 
 // SetSolver has the trials of contracts that BuildTest and TryContracts build
