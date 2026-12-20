@@ -1,3 +1,8 @@
+# [v0.109.0](https://github.com/135yshr/whisker/compare/v0.108.2...v0.109.0) (2026-12-20)
+
+## ✨ New Features
+- [`c850c0d`](https://github.com/135yshr/whisker/commit/c850c0d)  feat: whisker prove has an AI fill in the sorry of export lean, checked by Lean (#180) (Issues: [`#180`](https://github.com/135yshr/whisker/issues/180))
+
 # [v0.108.2](https://github.com/135yshr/whisker/compare/v0.108.1...v0.108.2) (2026-12-19)
 
 ## 🐛 Bug Fixes
