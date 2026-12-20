@@ -6,6 +6,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/prelude"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 // genDecl is a type the program declares, described to runtime/testing so that
@@ -45,6 +46,16 @@ type typeNamer struct {
 	// aliases are the aliases being expanded since the fields of the last
 	// declared type were entered: one met again among them holds itself.
 	aliases map[*ast.AliasStmt]bool
+	// done are the declared types whose fields have all been named, or that
+	// were described before, in the order they were finished: a type comes
+	// after those it holds.
+	done []doneType
+}
+
+// doneType is a declared type the naming finished: its generator's name, and
+// the type as the program writes it.
+type doneType struct {
+	name, word string
 }
 
 // genTypeName names the generator of a type, as rttesting.GenFor reads it, and
@@ -68,6 +79,9 @@ func (g *Generator) genTypeName(texpr ast.TypeExpr, typeParams []ast.TypeParam) 
 	if culprit != "" {
 		return "", culprit
 	}
+	if decls := n.typeDecls(); !rttesting.CanGenerate(decls, name) {
+		return "", n.noEnd(texpr, decls)
+	}
 	if g.genDeclared == nil {
 		g.genDeclared = map[string]bool{}
 	}
@@ -80,14 +94,41 @@ func (g *Generator) genTypeName(texpr ast.TypeExpr, typeParams []ast.TypeParam) 
 	return name, ""
 }
 
+// typeDecls are the declared types described so far and those the naming
+// reached, as runtime/testing takes them.
+func (n *typeNamer) typeDecls() []rttesting.TypeDecl {
+	decls := make([]rttesting.TypeDecl, 0, len(n.g.genDecls)+len(n.order))
+	for _, d := range n.g.genDecls {
+		decls = append(decls, d.typeDecl())
+	}
+	for _, d := range n.order {
+		decls = append(decls, d.typeDecl())
+	}
+	return decls
+}
+
+// noEnd names the part of texpr that has no value that ends, the first type
+// the naming finished that cannot be generated: one finished before those
+// that hold it.
+func (n *typeNamer) noEnd(texpr ast.TypeExpr, decls []rttesting.TypeDecl) string {
+	const why = ", a type with no value that ends"
+	for _, d := range n.done {
+		if !rttesting.CanGenerate(decls, d.name) {
+			return d.word + why
+		}
+	}
+	return typeWord(texpr) + why
+}
+
 // cannotGenerate says which type cannot be generated: texpr as written, and
-// the part of it that cannot be when that is another.
+// the part of it that cannot be when that is another. A culprit that begins
+// with texpr is texpr itself, saying why.
 func cannotGenerate(texpr ast.TypeExpr, culprit string) string {
 	what := typeWord(texpr)
-	if culprit != what {
-		what += ", which holds " + culprit
+	if culprit == what || strings.HasPrefix(culprit, what+", ") {
+		return culprit
 	}
-	return what
+	return what + ", which holds " + culprit
 }
 
 // name names the generator of texpr, with env giving the generator's name of
@@ -181,7 +222,11 @@ func (n *typeNamer) declared(t *ast.NamedType, decl ast.Stmt, env map[string]str
 	if len(args) > 0 {
 		name += "[" + strings.Join(args, ", ") + "]"
 	}
-	if n.g.genDeclared[name] || n.pending[name] != nil {
+	if n.pending[name] != nil {
+		return name, ""
+	}
+	if n.g.genDeclared[name] {
+		n.done = append(n.done, doneType{name, typeWord(t)})
 		return name, ""
 	}
 	// A type met inside its own fields at larger arguments is taken to grow
@@ -189,7 +234,7 @@ func (n *typeNamer) declared(t *ast.NamedType, decl ast.Stmt, env map[string]str
 	// be no last type to describe.
 	for _, outer := range n.expanding[decl] {
 		if len(outer) < len(name) {
-			return "", typeWord(t) + ", " + prelude.Shared(t.Name) + " inside itself at larger arguments"
+			return "", typeWord(t) + ", a use of " + prelude.Shared(t.Name) + " inside itself at larger arguments"
 		}
 	}
 	gd := &genDecl{name: name}
@@ -201,6 +246,7 @@ func (n *typeNamer) declared(t *ast.NamedType, decl ast.Stmt, env map[string]str
 	defer func() {
 		n.expanding[decl] = n.expanding[decl][:len(n.expanding[decl])-1]
 		n.aliases = aliases
+		n.done = append(n.done, doneType{gd.name, typeWord(t)})
 	}()
 	switch d := decl.(type) {
 	case *ast.NewTypeStmt:
@@ -310,6 +356,26 @@ func (g *Generator) declareCall() string {
 	}
 	b.WriteString("\t)")
 	return b.String()
+}
+
+// typeDecl is d as runtime/testing takes it.
+func (d *genDecl) typeDecl() rttesting.TypeDecl {
+	td := rttesting.TypeDecl{Name: d.name, Type: d.typ, Fields: rtFields(d.fields)}
+	if d.variants != nil {
+		td.Variants = make([]rttesting.Variant, len(d.variants))
+		for i, v := range d.variants {
+			td.Variants[i] = rttesting.Variant{Name: v.name, Fields: rtFields(v.fields)}
+		}
+	}
+	return td
+}
+
+func rtFields(fields []genField) []rttesting.Field {
+	out := make([]rttesting.Field, len(fields))
+	for i, f := range fields {
+		out[i] = rttesting.Field{Name: f.name, Type: f.typ}
+	}
+	return out
 }
 
 func fieldsLit(fields []genField) string {

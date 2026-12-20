@@ -169,6 +169,33 @@ func TestGenForEndlessOrUndeclared(t *testing.T) {
 	}
 }
 
+// CanGenerate says, of types it is given rather than those declared, whether
+// GenFor would make a generator: not of one with no value that ends, nor of
+// what holds one, while a sum still ends by its other variants.
+func TestCanGenerateFromTheTypesGiven(t *testing.T) {
+	declareTestTypes()
+	decls := []TypeDecl{
+		{Name: "Loop", Type: "Loop", Fields: []Field{{Name: "next", Type: "Loop"}}},
+		{Name: "Outer", Type: "Outer", Fields: []Field{{Name: "x", Type: "int"}, {Name: "l", Type: "Loop"}}},
+		{Name: "Maybe", Type: "Maybe", Variants: []Variant{{Name: "Stop"}, {Name: "Go", Fields: []Field{{Name: "l", Type: "Loop"}}}}},
+		{Name: "Nat", Type: "Nat", Variants: []Variant{{Name: "Zero"}, {Name: "Succ", Fields: []Field{{Name: "n", Type: "Nat"}}}}},
+	}
+	for name, want := range map[string]bool{
+		"Loop": false, "Outer": false, "list[Loop]": false, "(int, Loop)": false, "Point": false,
+		"Maybe": true, "Nat": true, "list[Nat]": true, "(int, Maybe)": true, "int": true,
+	} {
+		if got := CanGenerate(decls, name); got != want {
+			t.Errorf("CanGenerate(%q) = %v, want %v", name, got, want)
+		}
+	}
+	if _, ok := GenFor("Nat"); ok {
+		t.Errorf("CanGenerate declared Nat")
+	}
+	if _, ok := GenFor("Point"); !ok {
+		t.Errorf("CanGenerate forgot Point")
+	}
+}
+
 // A tuple is generated element by element, and a Dict of string keys is empty
 // first.
 func TestGenTupleAndDict(t *testing.T) {

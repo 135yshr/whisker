@@ -55,9 +55,7 @@ func (d TypeDecl) isSum() bool { return d.Variants != nil }
 var (
 	declMu   sync.Mutex
 	declared = map[string]TypeDecl{}
-	// ranks is, for each declared type that has a value that ends, how many
-	// steps that value is from types that hold no declared one: a record's
-	// fields and the variant a sum ends by are of lower rank. It is worked out
+	// ranks are the ranks of the declared types (see rankTypes), worked out
 	// again after each Declare.
 	ranks map[string]int
 )
@@ -74,6 +72,19 @@ func Declare(decls ...TypeDecl) {
 	ranks = nil
 }
 
+// CanGenerate reports whether GenFor would make a generator of typeName were
+// decls the types declared, without declaring them: it is false for a type
+// that has no value that ends, and for one that holds such a type where a
+// value has to.
+func CanGenerate(decls []TypeDecl, typeName string) bool {
+	table := make(map[string]TypeDecl, len(decls))
+	for _, d := range decls {
+		table[d.Name] = d
+	}
+	_, ok := buildGen(table, rankTypes(table), typeName)
+	return ok
+}
+
 // typeNode is a type name taken apart.
 type typeNode struct {
 	// kind is a scalar's name (int, string, unit, ...), list, dict, tuple, or
@@ -85,7 +96,8 @@ type typeNode struct {
 }
 
 // parseType takes a type name apart: a scalar, list (of int), list[T],
-// dict[T], a tuple (A, B), or the Name of a declared type.
+// dict[T], a tuple (A, B), or else the Name of a declared type, which has no
+// rank, and so no generator, when nothing declares it.
 func parseType(s string) (*typeNode, bool) {
 	s = strings.TrimSpace(s)
 	switch s {
@@ -124,10 +136,10 @@ func parseType(s string) (*typeNode, bool) {
 		}
 		return &typeNode{kind: kind, elems: []*typeNode{e}}, true
 	}
-	if _, ok := declared[s]; ok {
-		return &typeNode{kind: "named", name: s}, true
+	if s == "" {
+		return nil, false
 	}
-	return nil, false
+	return &typeNode{kind: "named", name: s}, true
 }
 
 func cutWrapped(s, opening, closing string) (string, bool) {
@@ -165,37 +177,36 @@ func splitTop(s string) ([]string, bool) {
 	return append(parts, strings.TrimSpace(s[start:])), true
 }
 
-// currentRanks works out the ranks of the declared types, when a Declare has
-// left them unknown. A type is given rank k in the k-th round when its fields
-// (a record's all, or a sum's variant's) are of types of lower rank; a type
-// never given one has no value that ends.
-func currentRanks() map[string]int {
-	if ranks != nil {
-		return ranks
-	}
-	ranks = map[string]int{}
+// rankTypes works out the ranks of the types of decls: for each that has a
+// value that ends, how many steps that value is from types that hold no
+// declared one, a record's fields and the variant a sum ends by being of lower
+// rank. A type is given rank k in the k-th round when its fields (a record's
+// all, or a sum's variant's) are of types of lower rank; a type never given
+// one has no value that ends.
+func rankTypes(decls map[string]TypeDecl) map[string]int {
+	ranked := map[string]int{}
 	for round := 1; ; round++ {
 		found := map[string]int{}
-		for name, d := range declared {
-			if _, done := ranks[name]; done {
+		for name, d := range decls {
+			if _, done := ranked[name]; done {
 				continue
 			}
 			if d.isSum() {
 				for _, v := range d.Variants {
-					if _, ok := fieldsRank(v.Fields, ranks); ok {
+					if _, ok := fieldsRank(v.Fields, ranked); ok {
 						found[name] = round
 						break
 					}
 				}
-			} else if _, ok := fieldsRank(d.Fields, ranks); ok {
+			} else if _, ok := fieldsRank(d.Fields, ranked); ok {
 				found[name] = round
 			}
 		}
 		if len(found) == 0 {
-			return ranks
+			return ranked
 		}
 		for name, r := range found {
-			ranks[name] = r
+			ranked[name] = r
 		}
 	}
 }
@@ -245,11 +256,20 @@ func nodeRank(n *typeNode, ranks map[string]int) (int, bool) {
 func declaredGen(typeName string) (Gen, bool) {
 	declMu.Lock()
 	defer declMu.Unlock()
+	if ranks == nil {
+		ranks = rankTypes(declared)
+	}
+	return buildGen(declared, ranks, typeName)
+}
+
+// buildGen is the generator of typeName, with decls the declared types and
+// ranks theirs.
+func buildGen(decls map[string]TypeDecl, ranks map[string]int, typeName string) (Gen, bool) {
 	n, ok := parseType(typeName)
 	if !ok {
 		return Gen{}, false
 	}
-	b := &genBuilder{ranks: currentRanks(), memo: map[genKey]*Gen{}}
+	b := &genBuilder{decls: decls, ranks: ranks, memo: map[genKey]*Gen{}}
 	return b.gen(n, MaxDepth)
 }
 
@@ -261,6 +281,7 @@ type genKey struct {
 // genBuilder makes the generators of declared types, each once for each
 // depth it is wanted at.
 type genBuilder struct {
+	decls map[string]TypeDecl
 	ranks map[string]int
 	memo  map[genKey]*Gen
 }
@@ -343,7 +364,7 @@ func (b *genBuilder) valid(n *typeNode, seen map[string]bool) bool {
 			return true
 		}
 		seen[n.name] = true
-		for _, f := range allFields(declared[n.name]) {
+		for _, f := range allFields(b.decls[n.name]) {
 			fn, ok := parseType(f.Type)
 			if !ok || !b.valid(fn, seen) {
 				return false
@@ -366,7 +387,7 @@ func (b *genBuilder) named(name string, d int) (Gen, bool) {
 			Shrink:   func(v rt.Value) []rt.Value { return g.Shrink(v) },
 		}, true
 	}
-	decl := declared[name]
+	decl := b.decls[name]
 	g := &Gen{Name: name}
 	b.memo[key] = g
 	var ok bool
@@ -482,7 +503,7 @@ func (b *genBuilder) sum(g *Gen, decl TypeDecl, d int) bool {
 		if !ok {
 			return false
 		}
-		all = append(all, &variantGen{Variant: v, names: fieldNames(v.Fields), gens: gens, recurs: recurs(v, decl.Name)})
+		all = append(all, &variantGen{Variant: v, names: fieldNames(v.Fields), gens: gens, recurs: recurs(v, decl.Name, b.decls)})
 	}
 	if len(all) == 0 {
 		return false
@@ -565,31 +586,39 @@ func sumEdge(all []*variantGen, i int) (v *variantGen, round int, ok bool) {
 	return nil, 0, false
 }
 
-// recurs reports whether one of v's fields reaches the type named sum.
-func recurs(v Variant, sum string) bool {
-	seen := map[string]bool{}
-	return slices.ContainsFunc(v.Fields, func(f Field) bool { return reaches(f.Type, sum, seen) })
+// recurs reports whether one of v's fields reaches the type named sum, with
+// decls the declared types.
+func recurs(v Variant, sum string, decls map[string]TypeDecl) bool {
+	r := reacher{decls: decls, target: sum, seen: map[string]bool{}}
+	return slices.ContainsFunc(v.Fields, func(f Field) bool { return r.reaches(f.Type) })
 }
 
-// reaches reports whether the type named typeName is, or holds, the declared
-// type target. seen holds the declared types already looked into.
-func reaches(typeName, target string, seen map[string]bool) bool {
+// reacher looks for the declared type target among decls. seen holds the
+// declared types already looked into.
+type reacher struct {
+	decls  map[string]TypeDecl
+	target string
+	seen   map[string]bool
+}
+
+// reaches reports whether the type named typeName is, or holds, the target.
+func (r reacher) reaches(typeName string) bool {
 	n, ok := parseType(typeName)
-	return ok && nodeReaches(n, target, seen)
+	return ok && r.nodeReaches(n)
 }
 
-func nodeReaches(n *typeNode, target string, seen map[string]bool) bool {
+func (r reacher) nodeReaches(n *typeNode) bool {
 	if n.kind != "named" {
-		return slices.ContainsFunc(n.elems, func(e *typeNode) bool { return nodeReaches(e, target, seen) })
+		return slices.ContainsFunc(n.elems, r.nodeReaches)
 	}
-	if n.name == target {
+	if n.name == r.target {
 		return true
 	}
-	if seen[n.name] {
+	if r.seen[n.name] {
 		return false
 	}
-	seen[n.name] = true
-	return slices.ContainsFunc(allFields(declared[n.name]), func(f Field) bool { return reaches(f.Type, target, seen) })
+	r.seen[n.name] = true
+	return slices.ContainsFunc(allFields(r.decls[n.name]), func(f Field) bool { return r.reaches(f.Type) })
 }
 
 // allFields are the fields of a record, or of every variant of a sum.

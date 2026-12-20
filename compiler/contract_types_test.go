@@ -155,6 +155,26 @@ fn runIt(b Box) Int
 	}
 }
 
+// A contract over a type with no value that ends is skipped, saying so, rather
+// than failed for want of an input; a property over one is not built.
+func TestAContractOverATypeWithNoEndIsSkipped(t *testing.T) {
+	const loop = "\ntype Loop struct {\n  next Loop\n}\n"
+	out, failed := runWithCompanion(t, loop+`
+fn follow(l Loop) Int
+  ensures result >= 0
+{
+  0
+}
+`, anyTest)
+	if failed || !strings.Contains(out, "SKIP: contract of follow - cannot generate a value of type Loop, a type with no value that ends") {
+		t.Errorf("failed=%v:\n%s", failed, out)
+	}
+	_, err := whiskerCompiler().CompileTestToGo(loop+"fn propLoop(l Loop) {\n  assert(true)\n}\n", "p_test.wsk")
+	if err == nil || !strings.Contains(err.Error(), "parameter l has a type (Loop, a type with no value that ends) that cannot be generated") {
+		t.Errorf("want a cannot-be-generated error, got %v", err)
+	}
+}
+
 // A property takes the new kinds as its parameters too.
 func TestAPropertyTakesARecordAndASum(t *testing.T) {
 	out, failed := runWithCompanion(t, orderTypes, `

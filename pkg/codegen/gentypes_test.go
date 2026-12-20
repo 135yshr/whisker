@@ -157,7 +157,7 @@ func TestTrialRefusesATypeThatNestsWithoutEnd(t *testing.T) {
 		"type Swap[A, B] struct {\n  SEnd\n  SMore(a A, next Swap[B, A])\n}\n" +
 		trialFn("f", "Nest[Int]") + trialFn("g", "GTree[Int]") + trialFn("h", "Swap[Int, String]")
 	code, notTried := generateTrialWithin(t, src, "f", "g", "h")
-	if want := "parameter p has a type (Nest[Int], which holds Nest[List[T]], Nest inside itself at larger arguments) that cannot be generated"; !strings.Contains(notTried["f"], want) {
+	if want := "parameter p has a type (Nest[Int], which holds Nest[List[T]], a use of Nest inside itself at larger arguments) that cannot be generated"; !strings.Contains(notTried["f"], want) {
 		t.Errorf("f: %q, want %q in it", notTried["f"], want)
 	}
 	for fn, want := range map[string]string{"g": `"GTree[int]"`, "h": `"Swap[int, string]"`} {
@@ -181,7 +181,7 @@ func TestTrialRefusesAnAliasThatHoldsItself(t *testing.T) {
 		trialFn("f", "Loop") + trialFn("g", "Kids") + trialFn("h", "List[Loop]")
 	code, notTried := generateTrialWithin(t, src, "f", "g", "h")
 	for fn, want := range map[string]string{
-		"f": "parameter p has a type (Loop, which holds Loop, an alias that holds itself) that cannot be generated",
+		"f": "parameter p has a type (Loop, an alias that holds itself) that cannot be generated",
 		"h": "parameter p has a type (List[Loop], which holds Loop, an alias that holds itself) that cannot be generated",
 	} {
 		if !strings.Contains(notTried[fn], want) {
@@ -222,5 +222,32 @@ func TestTrialDoesNotGenerateAFunctionsTypeParameter(t *testing.T) {
 	}
 	if !strings.Contains(code, `rt_testing.TryContract("g", []string{"p", "q"}, []string{"Pair[int, string]", "__Option[T]"}`) {
 		t.Errorf("g: no trial over Pair[int, string] and Option[T]:\n%s", code)
+	}
+}
+
+// A type with no value that ends, a record that holds itself, cannot be
+// generated, nor can what holds one; a sum that ends by another variant can.
+func TestTrialRefusesATypeWithNoValueThatEnds(t *testing.T) {
+	src := "type Loop struct {\n  next Loop\n}\n" +
+		"type Outer struct {\n  x Int\n  l Loop\n}\n" +
+		"type Maybe struct {\n  Stop\n  Go(l Loop)\n}\n" +
+		trialFn("f", "Loop") + trialFn("g", "Outer") + trialFn("h", "List[Loop]") +
+		trialFn("i", "Maybe") + trialFn("j", "Loop")
+	code, notTried := generateTrial(t, src, "f", "g", "h", "i", "j")
+	for fn, want := range map[string]string{
+		"f": "parameter p has a type (Loop, a type with no value that ends) that cannot be generated",
+		"g": "parameter p has a type (Outer, which holds Loop, a type with no value that ends) that cannot be generated",
+		"h": "parameter p has a type (List[Loop], which holds Loop, a type with no value that ends) that cannot be generated",
+		"j": "parameter p has a type (Loop, a type with no value that ends) that cannot be generated",
+	} {
+		if !strings.Contains(notTried[fn], want) {
+			t.Errorf("%s: %q, want %q in it", fn, notTried[fn], want)
+		}
+	}
+	if why := notTried["i"]; why != "" {
+		t.Errorf("i: not tried: %s", why)
+	}
+	if !strings.Contains(code, `rt_testing.TryContract("i", []string{"p"}, []string{"Maybe"}`) {
+		t.Errorf("i: no trial over Maybe:\n%s", code)
 	}
 }
