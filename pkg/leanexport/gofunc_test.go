@@ -254,6 +254,48 @@ func TestGoPointers(t *testing.T) {
 	)
 }
 
+// [12] What is not written of Go, a loop, a slice, a map, an error, several
+// results, a method, leaves the Go function out and says why, and the
+// function that calls it too.
+func TestWhatGoCannotBeWrittenSaysWhy(t *testing.T) {
+	for name, tc := range map[string]struct{ goSrc, wsk, goWhy, fWhy string }{
+		"a loop": {
+			"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\ts += i\n\t}\n\treturn s\n}\n",
+			"fn f(n Int) Int { lib.f(n) }\n", "a loop", "it calls lib.F, which cannot be exported"},
+		"a slice": {
+			"func F(xs []int) int {\n\tif len(xs) == 0 {\n\t\treturn 0\n\t}\n\treturn xs[0]\n}\n",
+			"fn f(xs List[Int]) Int { lib.f(xs) }\n", "the Go type []int is not supported", "the Go type []int is not supported"},
+		"a map": {
+			"func F(m map[string]int) int { return m[\"a\"] }\n",
+			"fn f(m Dict[Int]) Int { lib.f(m) }\n", "the Go type map[string]int is not supported", "the Go type map[string]int is not supported"},
+		"an error": {
+			"import \"errors\"\n\nvar ErrZero = errors.New(\"zero\")\n\nfunc F(a, b int) (int, error) {\n\tif b == 0 {\n\t\treturn 0, ErrZero\n\t}\n\treturn a / b, nil\n}\n",
+			"fn f(a Int, b Int) Int { match lib.f(a, b) { Ok(n) => n, Err(_) => 0 } }\n", "it has 2 results", "gives several results"},
+		"several results": {
+			"func F(a int) (int, int) { return a, a + 1 }\n",
+			"fn f(a Int) Int { (x, _) := lib.f(a)\n  x }\n", "it has 2 results", "gives several results"},
+		"a method": {
+			"type C struct {\n\tN int\n}\n\nfunc (c C) Get() int { return c.N }\n\nfunc Make(n int) C { return C{N: n} }\n",
+			"fn f(n Int) Int { lib.make(n).get() }\n", "", "a call of lib.make(n).get is not supported"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := exportGo(t, tc.goSrc, tc.wsk)
+			if !slices.Contains(r.Exported, "f") {
+				var got []string
+				for _, s := range r.Skipped {
+					got = append(got, s.Func+": "+s.Reason)
+				}
+				all := strings.Join(got, "\n")
+				if tc.goWhy != "" && !strings.Contains(all, "lib.F: ") || !strings.Contains(all, tc.goWhy) || !strings.Contains(all, "f: ") || !strings.Contains(all, tc.fWhy) {
+					t.Errorf("skipped:\n%s", all)
+				}
+				return
+			}
+			t.Errorf("f was exported:\n%s", r.Source)
+		})
+	}
+}
+
 // [7] Go's bitwise operators and bools.
 func TestGoBitwiseAndBools(t *testing.T) {
 	r := exportGo(t,
