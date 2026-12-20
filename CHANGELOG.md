@@ -1,3 +1,8 @@
+# [v0.110.0](https://github.com/135yshr/whisker/compare/v0.109.0...v0.110.0) (2026-12-20)
+
+## ✨ New Features
+- [`f35d5fc`](https://github.com/135yshr/whisker/commit/f35d5fc)  feat: export lean writes the pure Go functions a program calls (#184) (Issues: [`#184`](https://github.com/135yshr/whisker/issues/184))
+
 # [v0.109.0](https://github.com/135yshr/whisker/compare/v0.108.2...v0.109.0) (2026-12-20)
 
 ## ✨ New Features
