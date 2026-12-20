@@ -1,3 +1,8 @@
+# [v0.113.0](https://github.com/135yshr/whisker/compare/v0.112.0...v0.113.0) (2026-12-20)
+
+## ✨ New Features
+- [`be23008`](https://github.com/135yshr/whisker/commit/be23008)  feat: a contract trial makes inputs that satisfy requires, from its shape and from z3 (#189) (Issues: [`#189`](https://github.com/135yshr/whisker/issues/189) [`#183`](https://github.com/135yshr/whisker/issues/183) [`#181`](https://github.com/135yshr/whisker/issues/181) [`#188`](https://github.com/135yshr/whisker/issues/188) [`#182`](https://github.com/135yshr/whisker/issues/182))
+
 # [v0.112.0](https://github.com/135yshr/whisker/compare/v0.111.0...v0.112.0) (2026-12-20)
 
 ## ✨ New Features
