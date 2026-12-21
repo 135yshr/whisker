@@ -199,6 +199,8 @@ func TestLenInASumIsCheckedForOverflowAndBoundedInATheorem(t *testing.T) {
 // takes that bound, so that a contract true of every string there, that len
 // does not wrap, can be proved.
 func TestATheoremTakesEachStringBelowTheLargestGoInt(t *testing.T) {
+	// linux, as GOOS: darwin/386 is no target Go builds for.
+	t.Setenv("GOOS", "linux")
 	t.Setenv("GOARCH", "386")
 	r := exportGo(t, "func Size(s string) int { return len(s) }\n",
 		"fn size(s String) Int\n  ensures result >= 0\n{\n  lib.size(s)\n}\n")
@@ -209,6 +211,19 @@ func TestATheoremTakesEachStringBelowTheLargestGoInt(t *testing.T) {
 	if strings.Contains(r.Source, "s.length < 2 ^ 63") {
 		t.Errorf("a string is bounded by 2^63 where an int is 32 bits:\n%s", r.Source)
 	}
+	leanTakesWhole(t, r.Source)
+}
+
+// A string in a Go struct parameter is bounded too: a field, a field of a
+// struct inside it and what a pointer field points at, an Option, by
+// `∀ e ∈`; an integer field keeps its Go width and needs no bound.
+func TestATheoremBoundsTheStringsOfAGoStruct(t *testing.T) {
+	r := exportGo(t,
+		"type Tag struct {\n\tLabel string\n}\n\ntype User struct {\n\tID   int64\n\tName string\n\tNick *string\n\tTag  Tag\n}\n\nfunc NameOf(u User) string { return u.Name }\n",
+		"fn nameOf(u lib.User) String\n  ensures len(result) >= 0\n{\n  lib.nameOf(u)\n}\n")
+	wants(t, r,
+		"(u : lib.User) (u_lt : u.Name.length < 2 ^ 63 ∧ (∀ e ∈ u.Nick, e.length < 2 ^ 63) ∧ u.Tag.Label.length < 2 ^ 63)",
+	)
 	leanTakesWhole(t, r.Source)
 }
 

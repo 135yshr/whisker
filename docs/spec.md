@@ -1910,10 +1910,12 @@ Three tools use contracts:
   literal is the list of its UTF-8 bytes, `"é"` is `([195, 169] :
   Whisker.Bytes)` and `""` is `([] : Whisker.Bytes)`, in a `match` pattern too.
   `len(s)` is the number of bytes, `(s.length : Int)`, so `len("é")` is `2` as
-  in the program, and Go's `len(s)` is `Int64.ofNat s.length`. A list can be any
+  in the program, and Go's `len(s)` is `Int64.ofNat s.length`, of the width of
+  Go's `int` (`Int32.ofNat s.length` where it is 32 bits). A list can be any
   length, while a string's length is a Go `int`, below 2^63: a theorem assumes
-  each `String` parameter is (above), so Go's `len` does not wrap, and `len(s)
-  <= 9223372036854775807` has a proof. That is the only bound: `len(s) + 1`
+  each `String` parameter is (above), and each string field of a Go struct
+  parameter, nested structs and pointers too, so Go's `len` does not wrap, and
+  `len(s) <= 9223372036854775807` has a proof. That is the only bound: `len(s) + 1`
   still gives `.error .overflow` of a string of 2^63 - 1 bytes, which the
   program could not hold in memory. `==` and `!=` are the lists' equality and
   `+` their `++`, and Go's `<`, `<=`, `>` and `>=` the lists' order, which

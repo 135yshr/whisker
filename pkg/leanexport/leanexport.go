@@ -1471,8 +1471,8 @@ func boundNames(stmts []ast.Stmt, into map[string]bool) {
 // none. signed says whether an Int is among them. A tuple is bounded part by part (a tuple of Lean is a pair nested to
 // the right, so the parts are v.1, v.2.1 and so on), and a List by `∀ e ∈ v`,
 // where fresh names the bound variable. depth keeps the variables of lists
-// inside lists apart.
-func rangeBound(t types.Type, v, maxStr string, fresh func() string, depth int) (bound string, signed bool) {
+// inside lists apart. A struct of Go is bounded field by field (see goBound).
+func (e *exporter) rangeBound(t types.Type, v, maxStr string, fresh func() string, depth int) (bound string, signed bool) {
 	switch tt := types.Unwrap(t).(type) {
 	case types.IntType:
 		return fmt.Sprintf("%s ≤ %s ∧ %s < %s", minInt, v, v, maxInt), true
@@ -1490,7 +1490,7 @@ func rangeBound(t types.Type, v, maxStr string, fresh func() string, depth int) 
 			if i < len(tt.Elems)-1 {
 				path += ".1"
 			}
-			b, s := rangeBound(el, path, maxStr, fresh, depth)
+			b, s := e.rangeBound(el, path, maxStr, fresh, depth)
 			if b == "" {
 				continue
 			}
@@ -1511,11 +1511,55 @@ func rangeBound(t types.Type, v, maxStr string, fresh func() string, depth int) 
 		return strings.Join(parts, " ∧ "), signed
 	case types.ListType:
 		x := fresh() + strings.Repeat("'", depth)
-		if b, s := rangeBound(tt.Elem, x, maxStr, fresh, depth+1); b != "" {
+		if b, s := e.rangeBound(tt.Elem, x, maxStr, fresh, depth+1); b != "" {
 			return fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b), s
+		}
+	case types.GoType:
+		if s, ok := e.goStructs[tt.Pkg+"."+tt.Name]; ok && s.why == "" && tt.Pointee == nil {
+			return e.goBound(s.t, v, maxStr, fresh, depth, map[string]bool{}), false
 		}
 	}
 	return "", false
+}
+
+// goBound is rangeBound of a value of a Go type the file writes: each string
+// in it, in a field of a struct, nested ones too, or behind a pointer (an
+// Option, by `∀ e ∈ v`), is shorter than maxStr bytes. Its integers keep
+// their Go width, which bounds them. A struct met again inside itself is not
+// gone into, as its bound would have no end; seen holds the structs around v.
+func (e *exporter) goBound(t goreader.Type, v, maxStr string, fresh func() string, depth int, seen map[string]bool) string {
+	switch t.Kind {
+	case goreader.String:
+		if !t.Bytes {
+			return v + ".length < " + maxStr
+		}
+	case goreader.Struct:
+		if seen[t.Key] {
+			return ""
+		}
+		seen[t.Key] = true
+		defer delete(seen, t.Key)
+		var parts []string
+		for _, f := range t.Fields {
+			if b := e.goBound(f.Type, v+"."+goIdent(f.Name), maxStr, fresh, depth, seen); b != "" {
+				parts = append(parts, b)
+			}
+		}
+		if len(parts) > 1 {
+			for i, b := range parts {
+				if strings.Contains(b, "∀") {
+					parts[i] = "(" + b + ")"
+				}
+			}
+		}
+		return strings.Join(parts, " ∧ ")
+	case goreader.PointerKind:
+		x := fresh() + strings.Repeat("'", depth)
+		if b := e.goBound(*t.Elem, x, maxStr, fresh, depth+1, seen); b != "" {
+			return fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b)
+		}
+	}
+	return ""
 }
 
 // isLeanLiteral reports whether a pattern's value is a literal Lean can match.
@@ -1693,7 +1737,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		maxStr = fmt.Sprintf("2 ^ %d", e.wordBits-1)
 	}
 	for _, p := range b.params {
-		bound, signed := rangeBound(p.src, name(p.name), maxStr, func() string {
+		bound, signed := e.rangeBound(p.src, name(p.name), maxStr, func() string {
 			n := "e"
 			for local[n] || taken[n] || n == p.name {
 				n += "_"
