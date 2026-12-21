@@ -807,7 +807,7 @@ sorry:
     match abs x with | .ok result => (result >= 0) | .error _ => False := by sorry
 
 The output goes to standard output, or to the file given with -o. A function that
-cannot be written (it uses a list or a dict, or has a parameter
+cannot be written (it uses a dict or a type that contains itself, or has a parameter
 with no type) is reported on standard error as "skipped: f (reason)". So is
 a function with side effects ("skipped: f (has side effects)"), in the order they appear in the file. None of
 them changes the exit status; the command fails only when nothing can be written.
@@ -819,6 +819,12 @@ and wrap around as Go's do. A String is its bytes, Whisker.Bytes (List UInt8), s
 theorem about every string covers those that are not valid UTF-8; len("é") is 2. A
 theorem assumes each String parameter is shorter than 2^63 bytes, as a Go string is
 (2^31 where a Go len in the module gives a 32-bit int).
+
+A struct of the program is a Lean structure, a sum type an inductive, a new type a
+structure of one field, value, Option[T] Lean's Option and Result[T, E] an inductive
+of the file's with Ok and Err; each derives DecidableEq, so == compares field by field.
+A type that contains itself, or holds a Float, a Rune, a dict or a function, is not
+written yet, and a function that uses one is skipped, with the type and field named.
 
 export go
 

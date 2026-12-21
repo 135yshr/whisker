@@ -52,8 +52,8 @@ func (t *fnTranslator) bind(vars []boundVar) (restore func()) {
 	}
 }
 
-// leanPattern writes a pattern that takes a list or a tuple apart as a Lean
-// pattern, and answers the names it binds. ty is the type of what is matched,
+// leanPattern writes a pattern that takes a list, a tuple or a value of a
+// declared type apart as a Lean pattern, and answers the names it binds. ty is the type of what is matched,
 // nil when unknown. consHead says whether the pattern is the left operand of
 // ::, where a pattern that is itself a :: needs parentheses.
 func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) (string, []boundVar, *unsupported) {
@@ -66,7 +66,13 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 			lt, _ = t.e.leanType(ty)
 		}
 		return name(p.Name), []boundVar{{p.Name, lt}}, nil
+	case *ast.ConstructorPattern:
+		return t.constructorPattern(p, ty)
 	case *ast.LiteralPattern:
+		// A variant with no fields is its constructor.
+		if _, ctor, ok := t.variantPattern(p); ok {
+			return ctor, nil, nil
+		}
 		// A name in a pattern is compared with the value in Whisker, where Lean
 		// would bind it; only a literal is a Lean pattern.
 		if !isLeanLiteral(p.Value) {
@@ -133,13 +139,18 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 	return "", nil, unsup("a pattern (%T) inside a list or tuple pattern is not supported", p)
 }
 
-// takesApart reports whether a match takes a list or a tuple apart, which is
-// written as a Lean match on the structure.
-func takesApart(e *ast.MatchExpr) bool {
+// takesApart reports whether a match takes a list, a tuple or a value of a
+// declared type apart, or names a variant, which is written as a Lean match on
+// the structure.
+func (t *fnTranslator) takesApart(e *ast.MatchExpr) bool {
 	for _, a := range e.Arms {
-		switch a.Pattern.(type) {
-		case *ast.ListPattern, *ast.TuplePattern:
+		switch p := a.Pattern.(type) {
+		case *ast.ListPattern, *ast.TuplePattern, *ast.ConstructorPattern:
 			return true
+		case *ast.LiteralPattern:
+			if _, _, ok := t.variantPattern(p); ok {
+				return true
+			}
 		}
 	}
 	return false
@@ -201,7 +212,7 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 		if typ == "" {
 			typ = bt
 		}
-		arms[i] = structuredArm{pat: pat, shape: shapeOf(a.Pattern), guard: guard}
+		arms[i] = structuredArm{pat: pat, shape: t.shapeOf(a.Pattern), guard: guard}
 	}
 	for i, body := range bodies.written(t) {
 		arms[i].body = body
@@ -269,6 +280,15 @@ func renderArms(subj string, arms []structuredArm, order []int) (string, *unsupp
 			if err != nil {
 				return "", err
 			}
+			if strings.Contains(body, "\n") {
+				// A body over several lines is a `do` that can stop. In a
+				// `do`, an `else` left of its `if` closes the `if` before it:
+				// so the `if` starts a line of its own, and its `else` is
+				// below it.
+				body = fmt.Sprintf("if %s then\n%s\nelse\n%s", a.guard, indent(body), indent("("+inner+")"))
+				fmt.Fprintf(&b, "\n| %s =>\n%s", a.pat, indent(body))
+				continue
+			}
 			body = fmt.Sprintf("if %s then %s else (%s)", a.guard, body, inner)
 		}
 		fmt.Fprintf(&b, "\n| %s => %s", a.pat, indentAfterFirst(body))
@@ -298,27 +318,41 @@ func indentAfterFirst(s string) string {
 
 // shape is a pattern reduced to the constructors it names. A list is built
 // from nil and cons, a tuple from one constructor per size, a bool from true
-// and false; a number or a string literal is a constructor of a type no list
-// of them covers.
+// and false, a declared type from its variants (fam); a number or a string
+// literal is a constructor of a type no list of them covers.
 type shape struct {
 	wild bool
 	ctor string
 	args []shape
+	fam  map[string]int
 }
 
 var wild = shape{wild: true}
 
-func shapeOf(p ast.Pattern) shape {
+func (t *fnTranslator) shapeOf(p ast.Pattern) shape {
 	switch p := p.(type) {
 	case *ast.LiteralPattern:
 		if b, ok := p.Value.(*ast.BoolLit); ok {
 			return shape{ctor: fmt.Sprintf("%t", b.Value)}
 		}
+		if d, ctor, ok := t.variantPattern(p); ok {
+			return shape{ctor: ctor, fam: t.e.ctorFamily(d)}
+		}
 		return shape{ctor: "lit " + ast.ExprString(p.Value)}
+	case *ast.ConstructorPattern:
+		d, _, ok := t.e.ctorOf(p.Name)
+		if !ok {
+			return wild
+		}
+		args := make([]shape, len(p.Args))
+		for i, a := range p.Args {
+			args[i] = t.shapeOf(a)
+		}
+		return shape{ctor: t.e.ctorName(d, p.Name), args: args, fam: t.e.ctorFamily(d)}
 	case *ast.TuplePattern:
 		args := make([]shape, len(p.Elems))
 		for i, el := range p.Elems {
-			args[i] = shapeOf(el)
+			args[i] = t.shapeOf(el)
 		}
 		return shape{ctor: fmt.Sprintf("tuple %d", len(p.Elems)), args: args}
 	case *ast.ListPattern:
@@ -327,7 +361,7 @@ func shapeOf(p ast.Pattern) shape {
 			tail = wild
 		}
 		for i := len(p.Elems) - 1; i >= 0; i-- {
-			tail = shape{ctor: "cons", args: []shape{shapeOf(p.Elems[i]), tail}}
+			tail = shape{ctor: "cons", args: []shape{t.shapeOf(p.Elems[i]), tail}}
 		}
 		return tail
 	}
@@ -339,6 +373,8 @@ func shapeOf(p ast.Pattern) shape {
 // covers the type.
 func family(s shape) map[string]int {
 	switch {
+	case s.fam != nil:
+		return s.fam
 	case s.ctor == "nil" || s.ctor == "cons":
 		return map[string]int{"nil": 0, "cons": 2}
 	case s.ctor == "true" || s.ctor == "false":

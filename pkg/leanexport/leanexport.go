@@ -1,12 +1,15 @@
 // Package leanexport writes the pure functions of a program as Lean 4.
 //
 // Only what has a plain meaning in Lean is translated: ints (as Int), uints (as Nat), bools,
-// floats, strings (as their bytes), lists (as List) and tuples (as products), arithmetic and
-// comparison, `if`, `match` (a list or a tuple taken apart included), `let`, a
-// tuple binding, and calls of other pure functions. The result is a definition
-// per function, ordered so that each comes after those it calls, with mutually recursive ones in a `mutual` block. A function that
-// uses anything else (dicts, structs, a parameter with no type) is left out,
-// with the reason, and so is any function that calls one.
+// floats, strings (as their bytes), lists (as List) and tuples (as products), the
+// structs, sum types and new types of the program and Option and Result (see
+// datatype.go), arithmetic and comparison, `if`, `match` (a list, a tuple or a
+// value of a declared type taken apart included), `let`, a tuple binding, field
+// reads, record updates, and calls of other pure functions and of constructors.
+// The result is a definition per function, ordered so that each comes after
+// those it calls, with mutually recursive ones in a `mutual` block. A function
+// that uses anything else (dicts, a type that contains itself, a parameter with
+// no type) is left out, with the reason, and so is any function that calls one.
 //
 // A pure Go function of the user's module that a function calls, read whole
 // by goreader, is written too, named as Go names it (lib.Clamp) and of Go's
@@ -41,6 +44,7 @@ package leanexport
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -49,6 +53,7 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
 )
@@ -100,7 +105,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if tool == "" {
 		tool = "whisker"
 	}
-	e := &exporter{info: info, funcs: map[string]*ast.FuncStmt{}, opts: opts}
+	e := &exporter{info: info, funcs: map[string]*ast.FuncStmt{}, opts: opts, lang: lang, resultName: "Result"}
 	e.goPackages(prog)
 	var order []*ast.FuncStmt
 	// declared is every definition in the file that is not exported as it
@@ -130,8 +135,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	first, _ := e.translateAll(order)
 	e.stops = canStop(first)
 
-	// The defects and the bytes take names nothing else in the file has: a
-	// Go package called Defect or Bytes would put its functions inside them.
+	// The defects, the bytes and Result take names nothing else in the file
+	// has: a Go package called Defect or Bytes would put its functions inside
+	// them, and a program may declare a type of its own called Result.
 	// Every package is known once every definition has been written, and a
 	// string is written by its type's name: the first writing calls it Bytes,
 	// and only the second, by the name chosen, is kept.
@@ -139,6 +145,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	e.defect = lang + "." + e.defectName
 	e.bytesName = e.freeName("Bytes")
 	e.bytes = lang + "." + e.bytesName
+	e.resultName = e.freeName("Result")
 	bodies, reasons := e.translateAll(order)
 
 	// A function is exported when its own text translates and every pure
@@ -191,9 +198,18 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	// first, because a clause that can stop needs the defects declared.
 	var thms []string
 	usesExcept := false
+	// used gathers the types of the program the definitions and the
+	// theorems written use.
+	used := map[string]bool{}
+	for _, b := range bodies {
+		maps.Copy(used, b.types)
+	}
 	if opts.Theorems {
-		taken := map[string]bool{e.defectName: true, e.bytesName: true}
+		taken := map[string]bool{e.defectName: true, e.bytesName: true, e.resultName: true}
 		for n := range bodies {
+			taken[n] = true
+		}
+		for _, n := range e.typeNames() {
 			taken[n] = true
 		}
 		e.idNames = map[string]bool{}
@@ -208,7 +224,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			if _, ok := bodies[f.Name]; !ok {
 				continue
 			}
-			ts, stops, why := e.theorems(f, bodies, taken)
+			ts, stops, why := e.theorems(f, bodies, taken, used)
 			if why != "" {
 				res.Skipped = append(res.Skipped, Skipped{f.Name + "'s contract", why})
 				continue
@@ -254,6 +270,10 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		if s.why == "" {
 			defs.WriteString("\n" + e.structure(s))
 		}
+	}
+	// Then the types of the program, each after those it holds.
+	for _, d := range e.declarations(prog, used) {
+		defs.WriteString("\n" + d)
 	}
 	for _, g := range groups {
 		defs.WriteString("\n")
@@ -354,13 +374,27 @@ type exporter struct {
 	// idNames holds the names the requirement IDs of the clauses give their
 	// theorems: a theorem named by its position gives way to them.
 	idNames map[string]bool
+	// lang is what the language of the program is called in the file.
+	lang string
+	// data holds the types of the program by their key (see datatype.go),
+	// each worked out once a writing; resultName is the name Result is
+	// declared under. using, when set, gathers the types a definition or a
+	// theorem being written uses, which the file then declares; typeParams
+	// holds, while a generic type is declared, the names of its parameters.
+	data       map[string]*dataType
+	resultName string
+	using      map[string]bool
+	typeParams map[int]string
 }
 
 // nameDeclared reports whether the file declares n, or a name inside n: a
-// function of the program, or a Go package whose functions and structs are
-// named inside it.
+// function or a type of the program, or a Go package whose functions and
+// structs are named inside it.
 func (e *exporter) nameDeclared(n string) bool {
 	if _, ok := e.funcs[n]; ok {
+		return true
+	}
+	if slices.Contains(e.typeNames(), n) {
 		return true
 	}
 	for pkg := range e.goPkgNames {
@@ -369,6 +403,25 @@ func (e *exporter) nameDeclared(n string) bool {
 		}
 	}
 	return false
+}
+
+// typeNames lists the names of the types the program declares, in no order:
+// its structs, sum types and new types, but not the variants of a sum, which
+// Lean names inside it, nor Option and Result.
+func (e *exporter) typeNames() []string {
+	var out []string
+	for n := range e.info.StructTypes {
+		if _, isVariant := e.info.VariantSum[n]; !isVariant {
+			out = append(out, n)
+		}
+	}
+	for n := range e.info.SumTypes {
+		out = append(out, n)
+	}
+	for n := range e.info.NewTypes {
+		out = append(out, n)
+	}
+	return slices.DeleteFunc(out, prelude.IsInternal)
 }
 
 // freeName answers n, or n with as many _ after it as it takes for the file
@@ -386,6 +439,9 @@ func (e *exporter) freeName(n string) string {
 func (e *exporter) translateAll(order []*ast.FuncStmt) (bodies map[string]*body, reasons map[string]string) {
 	bodies = map[string]*body{}
 	reasons = map[string]string{}
+	// A type is written by the names chosen, which the first writing does
+	// not know yet.
+	e.data = map[string]*dataType{}
 	e.goTranslate(bodies, reasons)
 	for _, f := range order {
 		b, why := e.translate(f)
@@ -411,6 +467,8 @@ type body struct {
 	// own is set where the body has a place of its own it can stop at, and
 	// monadic where it is written into an Except: where it can stop at all.
 	own, monadic bool
+	// types holds the types of the program the body uses (see datatype.go).
+	types map[string]bool
 }
 
 type param struct {
@@ -475,7 +533,13 @@ func (e *exporter) leanType(t types.Type) (lean, reason string) {
 	case types.MapType:
 		return "", "it uses a dict (Dict)"
 	case types.StructType, types.SumType, types.NewType:
-		return "", "it uses a struct or a type of its own"
+		// A type of the program, or Option or Result (see datatype.go).
+		return e.dataLean(tt)
+	case types.TypeVar:
+		// A parameter of a generic type, inside its declaration.
+		if n, ok := e.typeParams[tt.ID]; ok {
+			return n, ""
+		}
 	case types.GoType:
 		// A struct of the module that a Go function written here was read
 		// with: its structure. A pointer to one is held as the struct.
@@ -570,7 +634,7 @@ type fnTranslator struct {
 // newTranslator starts the translation of a function, or of a clause of its
 // contract when result is set.
 func (e *exporter) newTranslator(fn *ast.FuncStmt, vars map[string]string, result string) *fnTranslator {
-	t := &fnTranslator{e: e, fn: fn, vars: vars, b: &body{calls: map[string]bool{}}, result: result, locals: map[string]bool{}}
+	t := &fnTranslator{e: e, fn: fn, vars: vars, b: &body{calls: map[string]bool{}, types: map[string]bool{}}, result: result, locals: map[string]bool{}}
 	t.st = &steps{taken: t.nameTaken}
 	return t
 }
@@ -607,6 +671,8 @@ func (e *exporter) translate(fn *ast.FuncStmt) (b *body, why string) {
 		return nil, "its type is unknown"
 	}
 	t := e.newTranslator(fn, map[string]string{}, "")
+	e.using = t.b.types
+	defer func() { e.using = nil }()
 	t.monadic = e.stops[fn.Name]
 	t.b.monadic = t.monadic
 	boundNames(fn.Body, t.locals)
@@ -1002,6 +1068,9 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		return t.result, rt, nil
 	case *ast.Ident:
+		if t.e.info.VariantRefs[e] {
+			return t.variantValue(e)
+		}
 		if vt, ok := t.vars[e.Name]; ok {
 			return name(e.Name), vt, nil
 		}
@@ -1111,6 +1180,11 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		if field, fieldType, why, ok := t.goField(e, parent); ok {
 			return field, fieldType, why
 		}
+		if field, fieldType, why, ok := t.field(e); ok {
+			return field, fieldType, why
+		}
+	case *ast.UpdateExpr:
+		return t.update(e)
 	case *ast.CallExpr:
 		if m, ok := t.goMember(e); ok {
 			return t.goCall(e, m, parent)
@@ -1120,6 +1194,9 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			return "", "", unsup("a call of %s is not supported", ast.ExprString(e.Fn))
 		}
 		if term, typ, err, isBuiltin := t.builtin(e, id); isBuiltin {
+			return term, typ, err
+		}
+		if term, typ, err, isCtor := t.construct(e, id, parent); isCtor {
 			return term, typ, err
 		}
 		callee, ok := t.e.funcs[id.Name]
@@ -1213,7 +1290,7 @@ func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident) (term, typ string
 // and as a chain of `if`s when they are ranges or have guards, which a Lean
 // pattern cannot say.
 func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, bad *unsupported) {
-	if takesApart(e) {
+	if t.takesApart(e) {
 		return t.structuredMatch(e, parent)
 	}
 	subj, st, err := t.expr(e.Subject, 0)
@@ -1471,7 +1548,9 @@ func boundNames(stmts []ast.Stmt, into map[string]bool) {
 // none. signed says whether an Int is among them. A tuple is bounded part by part (a tuple of Lean is a pair nested to
 // the right, so the parts are v.1, v.2.1 and so on), and a List by `∀ e ∈ v`,
 // where fresh names the bound variable. depth keeps the variables of lists
-// inside lists apart. A struct of Go is bounded field by field (see goBound).
+// inside lists apart. A struct of Go is bounded field by field (see goBound),
+// and so is a type of the program, a sum type variant by variant (see
+// dataBound).
 func (e *exporter) rangeBound(t types.Type, v, maxStr string, fresh func() string, depth int) (bound string, signed bool) {
 	switch tt := types.Unwrap(t).(type) {
 	case types.IntType:
@@ -1518,6 +1597,8 @@ func (e *exporter) rangeBound(t types.Type, v, maxStr string, fresh func() strin
 		if s, ok := e.goStructs[tt.Pkg+"."+tt.Name]; ok && s.why == "" && tt.Pointee == nil {
 			return e.goBound(s.t, v, maxStr, fresh, depth, map[string]bool{}), false
 		}
+	case types.StructType, types.SumType, types.NewType:
+		return e.dataBound(tt, v, maxStr, fresh, depth)
 	}
 	return "", false
 }
@@ -1664,11 +1745,17 @@ func (e *exporter) def(n string, b *body) string {
 // worked out in Except too, and holds where it gives `.ok true`.
 //
 // taken holds the names a theorem or a hypothesis must not have: the
-// definitions, and the theorems written so far.
-func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map[string]bool) (thms []string, stops bool, reason string) {
+// definitions, the types, and the theorems written so far; used gathers the
+// types of the program the theorems written use, which the file declares.
+func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, used map[string]bool) (thms []string, stops bool, reason string) {
 	if len(fn.Ensures) == 0 {
 		return nil, false, ""
 	}
+	// The types the clauses use are declared only when the theorems are
+	// written.
+	mine := map[string]bool{}
+	e.using = mine
+	defer func() { e.using = nil }()
 	b := bodies[fn.Name]
 	var binders strings.Builder
 	args := []string{name(fn.Name)}
@@ -1727,9 +1814,10 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 	var hyps strings.Builder
 	// An int is an Int here, a uint a Nat and a string a List UInt8, which
 	// have no bounds: the theorem is about the values they can hold, so each
-	// int, wherever it sits in a parameter (in a tuple, in a list), is in the
-	// 64-bit range, named x_range, and each uint below 2^64 and each string
-	// shorter than 2^63 bytes, named x_lt when no int is bounded beside them.
+	// int, wherever it sits in a parameter (in a tuple, in a list, in a field
+	// of a type of the program), is in the 64-bit range, named x_range, and
+	// each uint below 2^64 and each string shorter than 2^63 bytes, named x_lt
+	// when no int is bounded beside them.
 	// Where a Go int of the module is narrower, as on GOARCH=386, a string is
 	// shorter than the largest of those: 2^31 bytes.
 	maxStr := maxInt
@@ -1804,6 +1892,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		taken[tn] = true
 		out = append(out, fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s))
 	}
+	maps.Copy(used, mine)
 	return out, stops, ""
 }
 
