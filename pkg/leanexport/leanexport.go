@@ -149,12 +149,26 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		changed = false
 		for name, b := range bodies {
 			for callee := range b.calls {
-				if _, ok := bodies[callee]; !ok {
-					reasons[name] = fmt.Sprintf("it calls %s, which cannot be exported", callee)
-					delete(bodies, name)
-					changed = true
-					break
+				if _, ok := bodies[callee]; ok {
+					continue
 				}
+				reasons[name] = fmt.Sprintf("it calls %s, which cannot be exported", callee)
+				if r := reasons[callee]; r != "" && slices.Contains(e.goLoops[name], callee) {
+					// A loop's definition is the function's own text.
+					reasons[name] = r
+				}
+				delete(bodies, name)
+				changed = true
+				break
+			}
+		}
+	}
+
+	// A loop's definition goes with the function it is in.
+	for owner, loops := range e.goLoops {
+		if _, ok := bodies[owner]; !ok {
+			for _, l := range loops {
+				delete(bodies, l)
 			}
 		}
 	}
@@ -181,6 +195,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	// program's: a group keeps that order.
 	var names []string
 	for _, g := range e.goOrder {
+		names = append(names, e.goLoops[g.name]...)
 		names = append(names, g.name)
 	}
 	for _, f := range order {
@@ -228,7 +243,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			bd := bodies[n]
 			// Functions that call each other are recursive too, though neither
 			// calls itself.
-			if (bd.recursive || len(g) > 1) && !contains(notes, noteRecursion) {
+			if ((bd.recursive && bd.measure == "") || len(g) > 1) && !contains(notes, noteRecursion) {
 				notes = append(notes, noteRecursion)
 			}
 			if bd.goDef && !contains(notes, noteGo) {
@@ -350,6 +365,9 @@ type exporter struct {
 	defectName string
 	bytes      string
 	bytesName  string
+	// goLoops holds, by the Lean name of a Go function, the definitions of
+	// its loops, in order.
+	goLoops map[string][]string
 	// wordBits is the width of a Go int in the module when a Go len in it
 	// says it is below 64 (32 for GOARCH=386): a string of the program is
 	// then shorter than 2^(wordBits-1) bytes. It is 0 when nothing says so.
@@ -414,6 +432,9 @@ type body struct {
 	// own is set where the body has a place of its own it can stop at, and
 	// monadic where it is written into an Except: where it can stop at all.
 	own, monadic bool
+	// measure is the termination proof written under the body, for a Go
+	// loop's definition (see goloop.go): "" where Lean is left to find one.
+	measure string
 }
 
 type param struct {
@@ -1644,15 +1665,19 @@ func (e *exporter) def(n string, b *body) string {
 	for _, p := range b.params {
 		fmt.Fprintf(&head, " (%s : %s)", name(p.name), p.typ)
 	}
+	measure := ""
+	if b.measure != "" {
+		measure = b.measure + "\n"
+	}
 	if b.monadic {
 		fmt.Fprintf(&head, " : Except %s %s := do", e.defect, atom(b.ret))
-		return head.String() + "\n" + indent(b.term) + "\n"
+		return head.String() + "\n" + indent(b.term) + "\n" + measure
 	}
 	fmt.Fprintf(&head, " : %s :=", b.ret)
 	if !strings.Contains(b.term, "\n") {
-		return head.String() + " " + b.term + "\n"
+		return head.String() + " " + b.term + "\n" + measure
 	}
-	return head.String() + "\n" + indent(b.term) + "\n"
+	return head.String() + "\n" + indent(b.term) + "\n" + measure
 }
 
 // theorems writes the contract of fn as theorems: one per ensures clause, with

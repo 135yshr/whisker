@@ -139,8 +139,8 @@ Write one proof section for each of these theorems:
 	for _, t := range f.Theorems {
 		fmt.Fprintf(&b, "- %s\n", t)
 	}
-	if len(f.Defs) > 0 {
-		b.WriteString("\nThe definitions, which may need a termination section: " + strings.Join(f.Defs, ", ") + "\n")
+	if defs := f.unmeasured(); len(defs) > 0 {
+		b.WriteString("\nThe definitions, which may need a termination section: " + strings.Join(defs, ", ") + "\n")
 	}
 	b.WriteString(`
 Rules: no sorry, admit, axiom or native_decide. No commands other than theorem in the lemmas section,
