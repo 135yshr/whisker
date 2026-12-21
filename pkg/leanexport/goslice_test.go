@@ -314,3 +314,27 @@ func TestAGoWriteStopsWhereGoStops(t *testing.T) {
 		[2]string{"lib.SetBound 0 2", "Except.ok 5"},
 	)
 }
+
+// A program with types of its own and a Go function of slices and maps has
+// both written in one file: the Go function, and the struct and the Option
+// the Whisker function uses, which hands the struct's list to it.
+func TestAGoSliceAndATypeOfTheProgramAreWrittenTogether(t *testing.T) {
+	r := exportGo(t,
+		"func Pick(xs []int64, k string) int64 {\n\tm := map[string]int64{\"a\": 1}\n\tif len(xs) == 0 {\n\t\treturn m[k]\n\t}\n\treturn xs[0] + m[k]\n}\n",
+		"type Bag struct {\n  items List[Int]\n  key Option[String]\n}\n\n"+
+			"fn pick(b Bag) Int {\n  match b.key {\n    Some(k) => lib.pick(b.items, k)\n    None => 0\n  }\n}\n")
+	if len(r.Skipped) != 0 {
+		t.Errorf("skipped %v", r.Skipped)
+	}
+	wants(t, r,
+		"def lib.Pick (xs : List Int64) (k : Whisker.Bytes) : Except Whisker.Defect Int64 := do\n",
+		"structure Bag where\n",
+		"def pick (b : Bag) : Except Whisker.Defect Int := do\n",
+	)
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source,
+		[2]string{"pick (Bag.mk [5] (some [97]))", "Except.ok 6"},
+		[2]string{"pick (Bag.mk [] (some [97]))", "Except.ok 1"},
+		[2]string{"pick (Bag.mk [5] none)", "Except.ok 0"},
+	)
+}
