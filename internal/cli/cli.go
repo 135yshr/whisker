@@ -839,6 +839,12 @@ variables it assigns. A range over the runes of a string, which verify reads, is
 written yet: its function is skipped. s[i] of a Go string is its byte, a UInt8, and s[i:j] its bytes;
 an index out of range gives .error .index.
 
+A Go function of several results gives their product, and a Go error is GoError, an
+inductive of nil and the module's sentinel errors it can return, which == compares. A
+Whisker call of a value and an error is the Result the bridge makes: Ok where the error
+is nil, Err of it otherwise. A method of a struct of the module takes its receiver
+first, named as Go names it (password.Password.String).
+
 export go
 
 Write the file as a Go package, into <dir>, for the Go module <dir> is in to

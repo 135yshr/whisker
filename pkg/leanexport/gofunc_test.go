@@ -383,9 +383,8 @@ func TestTheDefectsHideNoGoPackage(t *testing.T) {
 	)
 }
 
-// [12] What is not written of Go, a slice, a map, an error, several
-// results, a method, leaves the Go function out and says why, and the
-// function that calls it too.
+// [12] What is not written of Go, a slice or a map, leaves the Go function
+// out and says why, and the function that calls it too.
 func TestWhatGoCannotBeWrittenSaysWhy(t *testing.T) {
 	for name, tc := range map[string]struct{ goSrc, wsk, goWhy, fWhy string }{
 		"a slice": {
@@ -394,15 +393,6 @@ func TestWhatGoCannotBeWrittenSaysWhy(t *testing.T) {
 		"a map": {
 			"func F(m map[string]int) int { return m[\"a\"] }\n",
 			"fn f(m Dict[Int]) Int { lib.f(m) }\n", "the Go type map[string]int is not supported", "the Go type map[string]int is not supported"},
-		"an error": {
-			"import \"errors\"\n\nvar ErrZero = errors.New(\"zero\")\n\nfunc F(a, b int) (int, error) {\n\tif b == 0 {\n\t\treturn 0, ErrZero\n\t}\n\treturn a / b, nil\n}\n",
-			"fn f(a Int, b Int) Int { match lib.f(a, b) { Ok(n) => n, Err(_) => 0 } }\n", "it has 2 results", "gives several results"},
-		"several results": {
-			"func F(a int) (int, int) { return a, a + 1 }\n",
-			"fn f(a Int) Int { (x, _) := lib.f(a)\n  x }\n", "it has 2 results", "gives several results"},
-		"a method": {
-			"type C struct {\n\tN int\n}\n\nfunc (c C) Get() int { return c.N }\n\nfunc Make(n int) C { return C{N: n} }\n",
-			"fn f(n Int) Int { lib.make(n).get() }\n", "", "a call of lib.make(n).get is not supported"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := exportGo(t, tc.goSrc, tc.wsk)

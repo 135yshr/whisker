@@ -89,17 +89,21 @@ func (s *steps) check(cond, kind string) {
 // bind adds a binding of m, a term of an Except, and answers the name that
 // holds its value. typ is the value's Lean type, "" when unknown.
 func (s *steps) bind(m, typ string) string {
-	var n string
-	for {
-		s.fresh++
-		n = fmt.Sprintf("__v%d", s.fresh)
-		if s.taken == nil || !s.taken(n) {
-			break
-		}
-	}
+	n := s.freshName()
 	s.pre = append(s.pre, step{name: n, typ: typ, m: m})
 	s.n++
 	return n
+}
+
+// freshName makes up a name that nothing else in the definition has.
+func (s *steps) freshName() string {
+	for {
+		s.fresh++
+		n := fmt.Sprintf("__v%d", s.fresh)
+		if s.taken == nil || !s.taken(n) {
+			return n
+		}
+	}
 }
 
 // place adds a binding of m, a term of an Except that gives .error of its

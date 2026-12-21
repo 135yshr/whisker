@@ -2045,11 +2045,49 @@ Three tools use contracts:
   inside a loop, `for cond { }`, `break`) leaves the Go function not pure, and
   the program does not check, with the reason `verify` gives.
 
-  A slice, a map, an `error`, several results, a method, and the runes of a
-  string are not written: the Go function is skipped with the reason, and so
-  is a function that calls it. A recursive Go function needs its termination
-  shown in Lean, as a Whisker one does; `prove` names it as the file does,
-  `### termination lib.Depth`.
+  A Go function of several results gives their product (`Int64 × Int64`), and
+  a `return` the tuple of its values (`(q, r)`): named results start at their
+  zero values and a bare `return` gives what they hold, a `return` of a call
+  of as many results gives them, and `q, _ := lib.DivMod(a, b)` takes the
+  product apart (`let (q, _) : Int64 × Int64 := ...`). An `error`, which
+  `verify` reads as `nil` or a sentinel error of the module (see [Sentinel
+  errors and what else is read](#sentinel-errors-and-what-else-is-read)), is
+  `Whisker.GoError`, an `inductive` written after the namespace, of `nil` and
+  of each sentinel error the Go functions written can return or the program
+  names, under its name in Go, with its message beside it (`|
+  password.ErrInvalidLength -- errors.New("password length is out of
+  range")`); `err == ErrX` and `err != ErrX` compare the constructors, as
+  `errors.Is` does of errors none of which wraps another (`GoError_` where the
+  program declares a type called `GoError`). A method of a struct of the
+  module, of a value receiver or a pointer receiver, is a definition that
+  takes the receiver as its first parameter, named as Go names it
+  (`password.Password.String`), a pointer receiver an `Option` as a pointer
+  is; Go's `p.String()` and Whisker's `p.string()` call it, handing a pointer
+  receiver the value's address, `some p`, as Go does. A method with a name
+  Lean gives a structure itself (`mk`, `rec`) is not written yet.
+
+  A Whisker call of such a function is what the bridge makes of it: several
+  results a tuple, each part read as one result is (`match lib.Swap a b with
+  | (x, y) => (x.toInt, y.toInt)`), and a value and an error the `Result` of
+  the file, `Ok` of the value where the error is `nil` and `Err` of the error
+  where it is not, the value read only where the error is `nil`, so that a
+  nil pointer stops the program only there (`(match password.NewPassword s
+  with | (v, Whisker.GoError.nil) => Result.Ok v | (_, e) => Result.Err e :
+  Result password.Password Whisker.GoError)`). A `match` on it reads the
+  error held in `Err(e)` as that `GoError`, and `e == password.errInvalidLength`
+  compares it with the sentinel. A call of several values and an error, which
+  `verify` does not read either, and a Go error the program reads as its
+  message (`"failed: " + e`, a binding, an argument) are not written yet: the
+  function is skipped with the reason. An error that `verify` does not read
+  (an error made in a function, `errors.New` in a body or `fmt.Errorf`, a
+  wrapped error, a value of an error type of the module) leaves the Go
+  function not pure, and the program does not check, with the reason `verify`
+  gives.
+
+  A slice, a map, and the runes of a string are not written: the Go function
+  is skipped with the reason, and so is a function that calls it. A recursive
+  Go function needs its termination shown in Lean, as a Whisker one does;
+  `prove` names it as the file does, `### termination lib.Depth`.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
   fill in each `sorry`; see [Prove](#prove).
 - `whisker export go <file> -o <dir>` writes the file as a Go package that a Go

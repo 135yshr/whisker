@@ -187,7 +187,7 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 		}
 		l.accs = append(l.accs, t.scope[i])
 	}
-	sub := &goTranslator{e: t.e, g: t.g, b: &body{calls: map[string]bool{}, goDef: true}, names: t.names, loop: l, reads: map[string]bool{}}
+	sub := &goTranslator{e: t.e, g: t.g, b: &body{calls: map[string]bool{}, goDef: true}, names: t.names, loop: l, reads: map[string]bool{}, results: t.results}
 	sub.monadic = t.e.stops[name]
 	sub.b.monadic = sub.monadic
 	sub.st = &steps{taken: sub.taken}

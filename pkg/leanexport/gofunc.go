@@ -18,8 +18,10 @@ import (
 // of Go's own types: its integers are Lean's of the same width and sign, which
 // wrap around as Go's do, a string is its bytes (Whisker.Bytes, as a Whisker
 // string is), s[i] its byte at i and s[i:j] its bytes from i up to j, a struct
-// of the module a structure, and a pointer an Option. A loop is a recursive
-// definition of its own (see goloop.go). What Go panics on (a division by
+// of the module a structure, a pointer an Option, and an error nil or a
+// sentinel error of the module (see goerror.go), as several results are their
+// product and a method a definition that takes its receiver first. A loop is
+// a recursive definition of its own (see goloop.go). What Go panics on (a division by
 // zero, a negative shift count, a nil pointer, an index out of range, a panic)
 // gives .error with the kind of defect (see except.go), so a proof speaks of
 // every run, the panics included.
@@ -76,7 +78,8 @@ func (e *exporter) goPackages(prog *ast.Program) {
 	}
 }
 
-// goReadMembers registers each Go function a member of the node calls.
+// goReadMembers registers each Go function, or method, a member of the node
+// calls.
 func (e *exporter) goReadMembers(src goSource, root ast.Node) {
 	for n := range ast.Preorder(root) {
 		m, ok := n.(*ast.MemberExpr)
@@ -84,6 +87,9 @@ func (e *exporter) goReadMembers(src goSource, root ast.Node) {
 			continue
 		}
 		member, ok := e.info.GoReadFuncs[m]
+		if !ok {
+			member, ok = e.info.GoReadMethods[m]
+		}
 		if !ok {
 			continue
 		}
@@ -117,16 +123,29 @@ func (e *exporter) goName(pkgName, path, n string) (full, why string) {
 	return full, ""
 }
 
-// goRegister gives a Go function its Lean name, once.
+// goRegister gives a Go function its Lean name, once. A method is named
+// inside its type, as Go names it: lib.Point.Norm, for a pointer receiver
+// too.
 func (e *exporter) goRegister(f *goreader.Func) *goFunc {
 	if g, ok := e.goByFunc[f]; ok {
 		return g
 	}
 	pkg, _, _ := strings.Cut(f.Qualified, ".")
 	g := &goFunc{f: f}
-	g.name, g.why = e.goName(pkg, f.Pkg, f.Name)
-	if f.Recv != nil && g.why == "" {
-		g.why = "it is a method, which is not supported"
+	if f.Recv == nil {
+		g.name, g.why = e.goName(pkg, f.Pkg, f.Name)
+	} else {
+		typ, method, _ := strings.Cut(f.Name, ".")
+		g.name, g.why = e.goName(pkg, f.Pkg, typ)
+		g.name += "." + goIdent(method)
+		switch {
+		case g.why != "":
+		case f.WritesRecv:
+			g.why = fmt.Sprintf("%s writes what its receiver points at, which is not supported", f.Qualified)
+		case structureNames[method]:
+			// The structure of the type declares it.
+			g.why = fmt.Sprintf("the method %s has a name Lean gives a structure itself", method)
+		}
 	}
 	e.goByFunc[f] = g
 	e.goOrder = append(e.goOrder, g)
@@ -212,6 +231,9 @@ func (e *exporter) goType(t goreader.Type) (string, *unsupported) {
 			return "", unsup("%s", s.why)
 		}
 		return s.name, nil
+	case goreader.Error:
+		// nil or a sentinel error of the module (see goerror.go).
+		return e.goError, nil
 	case goreader.PointerKind:
 		// nil is none; what a pointer points at is a value of its own, as
 		// the reader reads it, so the pointer is the value or nothing.
@@ -350,6 +372,8 @@ type goTranslator struct {
 	order   []*goLoopDef
 	loop    *goLoop
 	reads   map[string]bool
+	// results is the number of results of the function.
+	results int
 }
 
 func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
@@ -369,14 +393,23 @@ func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
 		t.b.params = append(t.b.params, param{name: goIdent(p.Name), typ: lt})
 	}
 	t.scope = slices.Clone(t.b.params)
-	if len(g.f.Results) != 1 {
-		return nil, nil, unsup("it has %d results, and only one is supported", len(g.f.Results))
+	// GoError holds every sentinel error the function can return: those it
+	// names and those of the functions it calls.
+	for _, s := range g.f.Sentinels {
+		if _, err := e.goSentinel(s); err != nil {
+			return nil, nil, err
+		}
 	}
-	ret, err := e.goType(g.f.Results[0].Type)
+	rs := make([]goreader.Type, len(g.f.Results))
+	for i, r := range g.f.Results {
+		rs[i] = r.Type
+	}
+	ret, err := e.goResults(rs)
 	if err != nil {
 		return nil, nil, unsup("its result: %s", err.reason)
 	}
 	t.b.ret = ret
+	t.results = len(rs)
 	term, err := t.stmts(g.f.Body)
 	if err != nil {
 		return nil, nil, err
@@ -438,13 +471,10 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 		rest := list[i+1:]
 		switch s := s.(type) {
 		case *goreader.Return:
-			if len(s.Values) != 1 {
-				return "", unsup("%s: it returns %d results, and only one is supported", s.At, len(s.Values))
-			}
 			if t.loop != nil && len(t.loop.accs) > 0 {
 				return "", unsup("%s: the loop assigns %s, declared outside it, and also returns, which is not supported yet", s.At, t.loop.s.Accs[0])
 			}
-			x, _, err := t.expr(s.Values[0], 0)
+			x, err := t.returned(s)
 			if err != nil {
 				return "", err
 			}
@@ -460,7 +490,7 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			return ".error .panic", nil
 		case *goreader.Assign:
 			if len(s.Targets) != len(s.Values) {
-				return "", unsup("%s: it takes apart the results of a call, and a Go function of several results is not supported", s.At)
+				return t.takeApart(s, rest)
 			}
 			var names, typs, vals []string
 			for j, target := range s.Targets {
@@ -585,6 +615,11 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 				s = "(" + s + ")"
 			}
 			return s, ty, nil
+		case x.T.Kind == goreader.Error && x.Sentinel == nil:
+			return t.e.goError + ".nil", t.e.goError, nil
+		case x.T.Kind == goreader.Error:
+			c, err := t.e.goSentinel(x.Sentinel)
+			return c, t.e.goError, err
 		}
 		return "", "", unsup("%s: the constant %s is not supported", x.At, x.T.Go)
 	case *goreader.Var:
@@ -630,9 +665,6 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		}
 		return wrap(convertInt(v, from, isGoSigned(x.X.Type()), ty), precApp), ty, nil
 	case *goreader.Call:
-		if len(x.Results) != 1 {
-			return "", "", unsup("%s: a call of %s, which has %d results, is not supported", x.At, x.Func.Qualified, len(x.Results))
-		}
 		callee := t.e.goRegister(x.Func)
 		t.b.calls[callee.name] = true
 		if callee == t.g {
@@ -646,7 +678,8 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 			}
 			parts = append(parts, s)
 		}
-		rt, err := t.e.goType(x.Results[0])
+		// A call of several results gives their product.
+		rt, err := t.e.goResults(x.Results)
 		if err != nil {
 			return "", "", unsup("%s: %s", x.At, err.reason)
 		}
@@ -951,9 +984,11 @@ func (t *goTranslator) shift(x *goreader.Binary, ty string, parent int) (term, t
 }
 
 // goCall writes a call, in a Whisker function, of the Go function the member
-// m names: each argument as the Go parameter's type, as the bridge hands it
-// over, and the result as the Whisker type it comes back as.
-func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, parent int) (term, typ string, bad *unsupported) {
+// m names, or of the method when method is set, on the value m is read off:
+// the receiver and each argument as the Go parameter's type, as the bridge
+// hands it over, and the results as the Whisker type they come back as (see
+// fromGoResults).
+func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, parent int) (term, typ string, bad *unsupported) {
 	written := ast.ExprString(e.Fn)
 	g := t.e.goByMember[m]
 	if g == nil || g.f == nil {
@@ -964,17 +999,35 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, parent int) (t
 		return "", "", unsup("a call of %s is not supported: %s", written, why)
 	}
 	f := g.f
-	if len(e.Args) != len(f.Params) || len(f.Results) != 1 {
-		return "", "", unsup("the call %s is not fully applied, or gives several results", ast.ExprString(e))
+	params := f.Params
+	parts := []string{g.name}
+	if method {
+		// The receiver is the method's first parameter: a struct, handed
+		// over as a pointer to it where the receiver is one.
+		recv, rt, err := t.expr(m.Object, precAtom)
+		if err != nil {
+			return "", "", err
+		}
+		if len(params) == 0 {
+			return "", "", unsup("the method %s has no receiver", written)
+		}
+		gs, err := t.toGo(recv, rt, params[0].Type)
+		if err != nil {
+			return "", "", unsup("the receiver of %s: %s", written, err.reason)
+		}
+		parts = append(parts, atom(gs))
+		params = params[1:]
+	}
+	if len(e.Args) != len(params) {
+		return "", "", unsup("the call %s is not fully applied", ast.ExprString(e))
 	}
 	t.b.calls[g.name] = true
-	parts := []string{g.name}
 	for i, a := range e.Args {
 		s, at, err := t.expr(a, precAtom)
 		if err != nil {
 			return "", "", err
 		}
-		if goLiteralFits(a, f.Params[i].Type) {
+		if goLiteralFits(a, params[i].Type) {
 			// A literal the Go type holds is a constant of that type, which
 			// asks nothing.
 			parts = append(parts, s)
@@ -990,18 +1043,22 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, parent int) (t
 			// A literal has no type Lean sees until it is told.
 			s = fmt.Sprintf("(%s : %s)", s, wt)
 		}
-		gs, err := t.toGo(s, wt, f.Params[i].Type)
+		gs, err := t.toGo(s, wt, params[i].Type)
 		if err != nil {
-			return "", "", unsup("parameter %s of %s: %s", f.Params[i].Name, written, err.reason)
+			return "", "", unsup("parameter %s of %s: %s", params[i].Name, written, err.reason)
 		}
 		parts = append(parts, atom(gs))
 	}
 	call := strings.Join(parts, " ")
 	if t.e.stops[g.name] {
-		rt, _ := t.e.goType(f.Results[0].Type)
+		rs := make([]goreader.Type, len(f.Results))
+		for i, r := range f.Results {
+			rs[i] = r.Type
+		}
+		rt, _ := t.e.goResults(rs)
 		call = t.st.bind(call, rt)
 	}
-	out, err := t.fromGo(call, f.Results[0].Type, t.e.info.ExprTypes[e])
+	out, err := t.fromGoResults(call, f, t.e.info.ExprTypes[e])
 	if err != nil {
 		return "", "", unsup("the result of %s: %s", written, err.reason)
 	}
@@ -1152,12 +1209,16 @@ func (t *fnTranslator) fromGo(x string, gt goreader.Type, w types.Type) (string,
 }
 
 // goMember answers the member a call names when it is a Go function of the
-// user's module that was read.
-func (t *fnTranslator) goMember(e *ast.CallExpr) (*ast.MemberExpr, bool) {
-	m, ok := e.Fn.(*ast.MemberExpr)
+// user's module that was read, or a method of a value of a type of the
+// module, read too, when method is set.
+func (t *fnTranslator) goMember(e *ast.CallExpr) (m *ast.MemberExpr, method, ok bool) {
+	m, ok = e.Fn.(*ast.MemberExpr)
 	if !ok {
-		return nil, false
+		return nil, false, false
 	}
-	_, ok = t.e.info.GoReadFuncs[m]
-	return m, ok
+	if _, ok = t.e.info.GoReadFuncs[m]; ok {
+		return m, false, true
+	}
+	_, ok = t.e.info.GoReadMethods[m]
+	return m, ok, ok
 }
