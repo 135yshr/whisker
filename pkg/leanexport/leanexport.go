@@ -1150,7 +1150,7 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 		}
 		out = fmt.Sprintf("if %s then %s else %s", conds[i], bodies[i], out)
 	}
-	return arms.result(t, fmt.Sprintf("let %s := %s\n%s", binder, subj, out), typ, parent)
+	return arms.result(t, t.st.letIn(binder, subj)+out, typ, parent)
 }
 
 // patternTest writes the test of a literal or a range pattern on the

@@ -271,6 +271,15 @@ func (s *steps) monadic(pre []step, term string) string {
 	return "do\n" + indent(body)
 }
 
+// letIn writes the binding of v to n ahead of the term that follows it: on a
+// line of its own, or, on one line, ended by `;`.
+func (s *steps) letIn(n, v string) string {
+	if s.oneLine {
+		return fmt.Sprintf("let %s := %s; ", n, v)
+	}
+	return fmt.Sprintf("let %s := %s\n", n, v)
+}
+
 // then writes steps ahead of m, a term of an Except: as a `do` of its own
 // (on one line, the steps around it).
 func (s *steps) then(pre []step, m string) string {

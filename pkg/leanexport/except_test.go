@@ -250,6 +250,19 @@ func TestANameCalledPureHidesNothing(t *testing.T) {
 	)
 }
 
+// A match in a contract that binds its subject first binds it on the line of
+// the statement, so that the ensures of a function that can stop, put on one
+// line in its arm, still reads as Lean's.
+func TestAMatchInAContractBindsItsSubjectOnOneLine(t *testing.T) {
+	wantsWhisker(t, "fn u(n Int, d Int) Int\n  ensures match n { 0 => true, 1..5 => true, _ => result == 2 }\n{\n  2 / d\n}\n\n"+
+		"fn w(n Int, d Int) Int\n  ensures match [n, d] { [] => true, [x, ..rest] => x + result > 0 }\n{\n  2 / d\n}\n\n"+
+		"fn v(n Int) Int\n  ensures match n { 0 => true, 1..5 => true, _ => result == 2 }\n{\n  2\n}\n",
+		": match u n d with | .ok result => (let __s := n; if __s == 0 then true else if 1 <= __s && __s <= 5 then true else result == 2) | .error _ => False := by sorry\n",
+		": match w n d with | .ok result => (let __s := ([n, d] : List Int64); match __s with | [] => true | x :: rest => x + result > 0) | .error _ => False := by sorry\n",
+		"theorem v_ensures_1 (n : Int64) : let __s := n; if __s == 0 then true else if 1 <= __s && __s <= 5 then true else v n == 2 := by sorry\n",
+	)
+}
+
 // A name called pure that a pattern of a contract binds does not hide the
 // pure the clause writes either.
 func TestAPatternOfAContractCalledPureHidesNothing(t *testing.T) {
