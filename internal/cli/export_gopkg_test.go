@@ -99,6 +99,33 @@ func TestExportGoRefusesABindingWithSideEffects(t *testing.T) {
 	}
 }
 
+// A Go call made by a binding runs as the package is loaded, as any effect
+// does: a method of a Go value, called or piped into, and a function of a Go
+// package are refused, while a function that only calls one is kept.
+func TestExportGoRefusesABindingThatCallsGo(t *testing.T) {
+	for _, binding := range []string{
+		`written := os.stdout.writeString("loaded")`,
+		`written := "loaded" |> os.stdout.writeString`,
+		`home := os.getenv("HOME")`,
+	} {
+		dir := filepath.Join(t.TempDir(), "rules")
+		src := "import go \"os\"\n\n" + addWsk + "\n" + binding + "\n"
+		_, errs, code := exportGo(t, "rules.wsk", src, "-o", dir)
+		name, _, _ := strings.Cut(binding, " :=")
+		if code == 0 || !strings.Contains(errs, "Cannot export the binding "+name) || !strings.Contains(errs, "os.") {
+			t.Errorf("%s: code %d:\n%s", binding, code, errs)
+		}
+		if _, err := os.Stat(dir); err == nil {
+			t.Errorf("%s: nothing should be written when the package cannot be", binding)
+		}
+	}
+	dir := t.TempDir()
+	src := "import go \"os\"\n\n" + addWsk + "\neffect fn greet() {\n  _ := os.stdout.writeString(\"hello\")\n}\n"
+	if _, errs, code := exportGo(t, "rules.wsk", src, "-o", dir); code != 0 || !strings.Contains(errs, "skipped: greet (") {
+		t.Errorf("a function that calls a Go method is skipped, not refused; code %d:\n%s", code, errs)
+	}
+}
+
 func TestExportGoNeedsADirectory(t *testing.T) {
 	_, errs, code := exportGo(t, "rules.wsk", addWsk)
 	if code == 0 || !strings.Contains(errs, "-o") {

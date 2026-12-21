@@ -114,10 +114,20 @@ func (c *Checker) noteEffect(pos token.Position, what string) {
 	case f != nil && f.pure:
 		c.doubt(f)
 		c.addError(pos, "%s %s is pure, so it cannot %s; declare it as %s to let it have side effects", f.kind, f.name, what, c.effectFn())
-	case f == nil && c.topStmt != nil:
-		if _, noted := c.info.TopLevelEffects[c.topStmt]; !noted {
-			c.info.TopLevelEffects[c.topStmt] = what
-		}
+	default:
+		c.noteTopLevelEffect(what)
+	}
+}
+
+// noteTopLevelEffect notes what, which has side effects, as done by the
+// statement of the top level being checked, if the code being checked is that
+// statement's own and not a function's or a lambda's in it.
+func (c *Checker) noteTopLevelEffect(what string) {
+	if c.fn != nil || c.inContractClause || c.topStmt == nil {
+		return
+	}
+	if _, noted := c.info.TopLevelEffects[c.topStmt]; !noted {
+		c.info.TopLevelEffects[c.topStmt] = what
 	}
 }
 
@@ -223,16 +233,19 @@ func (c *Checker) noteUnknownCall(pos token.Position, name string) {
 }
 
 // noteGoMethodCall notes, in strict mode, the call of a method of a Go value:
-// the checker cannot see what Go code does.
+// the checker cannot see what Go code does. Outside strict mode it is not an
+// error, but one made by a statement of the top level is still noted as that
+// statement's effect, since it runs as a Go package is loaded.
 func (c *Checker) noteGoMethodCall(pos token.Position, name, why string) {
-	if !c.strict {
-		return
-	}
+	what := fmt.Sprintf("call %s, a method of a Go value, which cannot be shown to have no side effects", name)
 	if why != "" {
-		c.noteEffect(pos, fmt.Sprintf("call %s, a method of a Go value, which has side effects (%s)", name, why))
+		what = fmt.Sprintf("call %s, a method of a Go value, which has side effects (%s)", name, why)
+	}
+	if !c.strict {
+		c.noteTopLevelEffect(what)
 		return
 	}
-	c.noteEffect(pos, fmt.Sprintf("call %s, a method of a Go value, which cannot be shown to have no side effects", name))
+	c.noteEffect(pos, what)
 }
 
 // isUnknownValue reports whether arg is a value whose type is not known.

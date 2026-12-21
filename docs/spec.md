@@ -4464,9 +4464,10 @@ refused with it. Nothing new is written in the language to export a function:
   is exported as `Clamp`).
 - **The top level.** Its bindings, which the functions may read, run once, in
   the package's `func init`, in the order of the file. A binding whose value
-  has side effects (it calls an `effect fn`, `print`, or a Go function that is
-  not pure, say) would have them in the Go service as it imports the package,
-  so it fails the command, naming the binding and what has the effect:
+  has side effects (it calls an `effect fn`, `print`, a Go function that is not
+  pure, or a method of a Go value, say) would have them in the Go service as it
+  imports the package, so it fails the command, naming the binding and what has
+  the effect:
   `error: Cannot export the binding base to Go: it is run as the package is
   loaded, and it would call loud, which has side effects`. Every other
   top-level statement (a `print`) is left out and named on standard error as
