@@ -184,21 +184,21 @@ func TestGoShiftsDivisionAndPanic(t *testing.T) {
 	}
 }
 
-// [8] A Go string is Lean's String, which Whisker's is too: literals,
-// comparison, joining, and its length in bytes.
+// [8] A Go string is its bytes, Whisker.Bytes, as Whisker's is too (#195):
+// literals, comparison, joining, and its length in bytes.
 func TestGoStrings(t *testing.T) {
 	r := exportGo(t,
 		"func Greet(name string) string {\n\tif name == \"\" || len(name) > 10 {\n\t\treturn \"hi \\\"you\\\"\"\n\t}\n\treturn \"hi \" + name\n}\n\nfunc Before(a, b string) bool { return a < b && a != b || a >= b }\n",
 		"fn greet(name String) String { lib.greet(name) }\n\nfn before(a String, b String) Bool { lib.before(a, b) }\n")
 	wants(t, r,
-		"def lib.Greet (name : String) : String :=\n  if name == \"\" || Int64.ofNat name.utf8ByteSize > 10 then\n    \"hi \\\"you\\\"\"\n  else\n    \"hi \" ++ name\n",
-		"def lib.Before (a : String) (b : String) : Bool := a < b && a != b || a >= b\n",
-		"def greet (name : String) : String := lib.Greet name\n",
+		"def lib.Greet (name : Whisker.Bytes) : Whisker.Bytes :=\n  if name == ([] : Whisker.Bytes) || Int64.ofNat name.length > 10 then\n    ([104, 105, 32, 34, 121, 111, 117, 34] : Whisker.Bytes)\n  else\n    ([104, 105, 32] : Whisker.Bytes) ++ name\n",
+		"def lib.Before (a : Whisker.Bytes) (b : Whisker.Bytes) : Bool := a < b && a != b || a >= b\n",
+		"def greet (name : Whisker.Bytes) : Whisker.Bytes := lib.Greet name\n",
 	)
 }
 
-// [9] What Lean's String cannot hold as Go's does, a byte of a string, a
-// part of one cut at a byte, its runes, is left out, and says so.
+// [9] What is not written yet of a string, a byte of it, a part of it, its
+// runes, is left out, and says so.
 func TestGoStringBytesAreLeftOut(t *testing.T) {
 	const onString, onInt = "fn f(x String) Int { lib.f(x) }\n", "fn f(x Int) Int { lib.f(x) }\n"
 	for name, tc := range map[string]struct{ goSrc, wsk, why string }{
@@ -227,7 +227,7 @@ func TestGoStructs(t *testing.T) {
 		"fn shift(p lib.Point, d Int) lib.Point { lib.shift(p, d) }\n\nfn width(b lib.Box) Int { lib.width(b) }\n\nfn sumOf(p lib.Point) Int { p.x + p.y }\n\nfn originX() Int { lib.origin().x }\n")
 	wants(t, r,
 		"structure lib.Point where\n  X : Int64\n  Y : Int64\n  deriving Repr, Inhabited, DecidableEq\n",
-		"structure lib.Box where\n  Min : lib.Point\n  Max : lib.Point\n  Name : String\n  deriving Repr, Inhabited, DecidableEq\n",
+		"structure lib.Box where\n  Min : lib.Point\n  Max : lib.Point\n  Name : Whisker.Bytes\n  deriving Repr, Inhabited, DecidableEq\n",
 		"def lib.Origin : lib.Point := { X := 0, Y := 0 : lib.Point }\n",
 		"def lib.Shift (p : lib.Point) (d : Int64) : lib.Point := { X := p.X + d, Y := p.Y : lib.Point }\n",
 		"def lib.Width (b : lib.Box) : Int64 := b.Max.X - b.Min.X\n",
@@ -399,9 +399,6 @@ func TestWhatGoCannotBeWrittenSaysWhy(t *testing.T) {
 		"a method": {
 			"type C struct {\n\tN int\n}\n\nfunc (c C) Get() int { return c.N }\n\nfunc Make(n int) C { return C{N: n} }\n",
 			"fn f(n Int) Int { lib.make(n).get() }\n", "", "a call of lib.make(n).get is not supported"},
-		"a string that is not UTF-8": {
-			"func F(s string) string { return s + \"\\xff\" }\n",
-			"fn f(s String) String { lib.f(s) }\n", "is not valid UTF-8", "it calls lib.F, which cannot be exported"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := exportGo(t, tc.goSrc, tc.wsk)

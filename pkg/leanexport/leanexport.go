@@ -1,7 +1,7 @@
 // Package leanexport writes the pure functions of a program as Lean 4.
 //
 // Only what has a plain meaning in Lean is translated: ints (as Int), uints (as Nat), bools,
-// floats and strings, lists (as List) and tuples (as products), arithmetic and
+// floats, strings (as their bytes), lists (as List) and tuples (as products), arithmetic and
 // comparison, `if`, `match` (a list or a tuple taken apart included), `let`, a
 // tuple binding, and calls of other pure functions. The result is a definition
 // per function, ordered so that each comes after those it calls, with mutually recursive ones in a `mutual` block. A function that
@@ -25,6 +25,15 @@
 // difference below 0, give .error .overflow, and a theorem assumes each uint
 // parameter is below 2^64. A Whisker int handed to a narrower Go integer gives
 // .error .overflow where it does not fit (see gofunc.go).
+//
+// A string is its bytes, Whisker.Bytes, an abbrev of List UInt8 the file
+// declares, not Lean's String, which holds only valid UTF-8 where a string of
+// Whisker or Go holds any bytes: so a theorem about every string covers those
+// that are not valid UTF-8 as well. A literal is the list of its UTF-8 bytes,
+// len the length of the list, == and != its equality, + its ++, and Go's <,
+// <=, > and >= its order, which compares the bytes in turn as Go does. A list
+// can be any length, and a string is shorter than 2^63 bytes, its length a Go
+// int: a theorem assumes each string parameter is.
 //
 // The file is a starting point for a proof, not a proof: what Lean checks of it
 // is that it is well-typed, and where Whisker and Lean differ the file says so.
@@ -84,6 +93,13 @@ type Options struct {
 
 // Export writes the pure functions of a program the checker has accepted.
 func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
+	lang, tool := opts.Language, opts.Tool
+	if lang == "" {
+		lang = "Whisker"
+	}
+	if tool == "" {
+		tool = "whisker"
+	}
 	e := &exporter{info: info, funcs: map[string]*ast.FuncStmt{}, opts: opts}
 	e.goPackages(prog)
 	var order []*ast.FuncStmt
@@ -106,30 +122,24 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		}
 	}
 
-	lang, tool := opts.Language, opts.Tool
-	if lang == "" {
-		lang = "Whisker"
-	}
-	if tool == "" {
-		tool = "whisker"
-	}
-
 	// Whether a definition can stop depends on whether those it calls can,
 	// and how it is written on that: so every definition is written once to
 	// find the places it can stop of its own, and once more knowing which of
 	// those it calls can stop.
+	e.bytes = lang + ".Bytes"
 	first, _ := e.translateAll(order)
 	e.stops = canStop(first)
-	bodies, reasons := e.translateAll(order)
 
-	// The defects take a name nothing else in the file has: a Go package
-	// called Defect would put its functions inside them. Every package is
-	// known once every definition has been written.
-	e.defectName = "Defect"
-	for e.nameDeclared(e.defectName) {
-		e.defectName += "_"
-	}
+	// The defects and the bytes take names nothing else in the file has: a
+	// Go package called Defect or Bytes would put its functions inside them.
+	// Every package is known once every definition has been written, and a
+	// string is written by its type's name: the first writing calls it Bytes,
+	// and only the second, by the name chosen, is kept.
+	e.defectName = e.freeName("Defect")
 	e.defect = lang + "." + e.defectName
+	e.bytesName = e.freeName("Bytes")
+	e.bytes = lang + "." + e.bytesName
+	bodies, reasons := e.translateAll(order)
 
 	// A function is exported when its own text translates and every pure
 	// function it calls is exported: settled by repeating until nothing changes.
@@ -182,7 +192,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	var thms []string
 	usesExcept := false
 	if opts.Theorems {
-		taken := map[string]bool{e.defectName: true}
+		taken := map[string]bool{e.defectName: true, e.bytesName: true}
 		for n := range bodies {
 			taken[n] = true
 		}
@@ -235,36 +245,43 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if usesExcept {
 		b.WriteString("\n" + defectDecl(e.defectName))
 	}
+	// What follows the declarations is written first, so that Bytes is
+	// declared only where something in it is a string.
+	var defs strings.Builder
 	// The structs of the Go functions written come first, each after those
 	// it holds.
 	for _, s := range e.goStructOrder {
 		if s.why == "" {
-			b.WriteString("\n" + e.structure(s))
+			defs.WriteString("\n" + e.structure(s))
 		}
 	}
 	for _, g := range groups {
-		b.WriteString("\n")
+		defs.WriteString("\n")
 		if len(g) > 1 {
-			b.WriteString("mutual\n")
+			defs.WriteString("mutual\n")
 		}
 		for i, n := range g {
 			if i > 0 {
-				b.WriteString("\n")
+				defs.WriteString("\n")
 			}
-			b.WriteString(e.def(n, bodies[n]))
+			defs.WriteString(e.def(n, bodies[n]))
 			res.Exported = append(res.Exported, n)
 		}
 		if len(g) > 1 {
-			b.WriteString("end\n")
+			defs.WriteString("end\n")
 		}
 	}
 	if len(thms) > 0 {
-		b.WriteString("\n-- Each theorem states a contract: the requires clauses are its hypotheses and the\n")
-		b.WriteString("-- ensures clause its conclusion. Replace each `sorry` with a proof.\n")
+		defs.WriteString("\n-- Each theorem states a contract: the requires clauses are its hypotheses and the\n")
+		defs.WriteString("-- ensures clause its conclusion. Replace each `sorry` with a proof.\n")
 		for _, th := range thms {
-			b.WriteString("\n" + th)
+			defs.WriteString("\n" + th)
 		}
 	}
+	if strings.Contains(defs.String(), e.bytes) {
+		b.WriteString("\n" + bytesDecl(e.bytesName))
+	}
+	b.WriteString(defs.String())
 	b.WriteString("\nend " + lang + "\n")
 	res.Source = b.String()
 	return res
@@ -323,10 +340,17 @@ type exporter struct {
 	goStructOrder []*goStruct
 	// stops holds, by its name in Lean, each definition that can stop, and
 	// defect names the type of what stops it, in the file's namespace, where
-	// it is declared as defectName.
+	// it is declared as defectName; bytes names the type of a string there,
+	// declared as bytesName.
 	stops      map[string]bool
 	defect     string
 	defectName string
+	bytes      string
+	bytesName  string
+	// wordBits is the width of a Go int in the module when a Go len in it
+	// says it is below 64 (32 for GOARCH=386): a string of the program is
+	// then shorter than 2^(wordBits-1) bytes. It is 0 when nothing says so.
+	wordBits int
 	// idNames holds the names the requirement IDs of the clauses give their
 	// theorems: a theorem named by its position gives way to them.
 	idNames map[string]bool
@@ -345,6 +369,15 @@ func (e *exporter) nameDeclared(n string) bool {
 		}
 	}
 	return false
+}
+
+// freeName answers n, or n with as many _ after it as it takes for the file
+// to declare nothing of that name.
+func (e *exporter) freeName(n string) string {
+	for e.nameDeclared(n) {
+		n += "_"
+	}
+	return n
 }
 
 // translateAll writes every Go function registered and every pure function
@@ -411,7 +444,9 @@ func (e *exporter) leanType(t types.Type) (lean, reason string) {
 	case types.FloatType:
 		return "Float", ""
 	case types.StringType:
-		return "String", ""
+		// Not Lean's String, which holds only valid UTF-8, where a Whisker
+		// string holds any bytes: its bytes (see bytesDecl).
+		return e.bytes, ""
 	case nil:
 		return "", "a type is unknown"
 	case types.ListType:
@@ -474,31 +509,24 @@ func leanRune(r rune) string {
 	return fmt.Sprintf("(Char.ofNat %d)", r)
 }
 
-// leanString writes a string as a Lean literal: the escapes Lean has, and \x for
-// the other control characters, which are not Go's (`\a` is not one of them).
-func leanString(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch {
-		case r == '"':
-			b.WriteString(`\"`)
-		case r == '\\':
-			b.WriteString(`\\`)
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r < 0x20 || r == 0x7f:
-			fmt.Fprintf(&b, `\x%02x`, r)
-		default:
-			b.WriteRune(r)
-		}
+// bytesDecl declares, named n inside the file's namespace, the type a string
+// is written as: its bytes, a list, which Lean's core has the most lemmas for.
+// Lean's String holds only valid UTF-8, and a string of Whisker or Go holds
+// any bytes, so a theorem about every String would leave out the strings that
+// are not valid UTF-8, those an attacker sends. A byte is a UInt8, whose type
+// holds its range.
+func bytesDecl(n string) string {
+	return "abbrev " + n + " := List UInt8\n"
+}
+
+// bytesLit writes a string literal as the list of its bytes, its UTF-8's
+// where it has characters: "é" is ([195, 169] : Whisker.Bytes).
+func (e *exporter) bytesLit(s string) string {
+	parts := make([]string, len(s))
+	for i := range len(s) {
+		parts[i] = strconv.Itoa(int(s[i]))
 	}
-	b.WriteByte('"')
-	return b.String()
+	return "([" + strings.Join(parts, ", ") + "] : " + e.bytes + ")"
 }
 
 var leanReserved = map[string]bool{}
@@ -961,7 +989,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		return s, "Float", nil
 	case *ast.StringLit:
-		return leanString(e.Value), "String", nil
+		return t.e.bytesLit(e.Value), t.e.bytes, nil
 	case *ast.BoolLit:
 		return strconv.FormatBool(e.Value), "Bool", nil
 	case *ast.ResultExpr:
@@ -1059,7 +1087,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 				return wrap(term, precApp), kind.lean(), nil
 			}
 		}
-		if lt == "String" || rt == "String" {
+		if lt == t.e.bytes || rt == t.e.bytes {
 			switch e.Op {
 			case token.PLUS:
 				op = "++"
@@ -1090,6 +1118,9 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		id, ok := e.Fn.(*ast.Ident)
 		if !ok {
 			return "", "", unsup("a call of %s is not supported", ast.ExprString(e.Fn))
+		}
+		if term, typ, err, isBuiltin := t.builtin(e, id); isBuiltin {
+			return term, typ, err
 		}
 		callee, ok := t.e.funcs[id.Name]
 		if !ok || !t.e.info.FuncRefs[id] {
@@ -1155,6 +1186,27 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		return fmt.Sprintf("(%s : %s)", lit, lt), lt, nil
 	}
 	return "", "", unsup("the expression %s is not supported", ast.ExprString(e))
+}
+
+// builtin writes a call of a builtin that is written: len of a string, the
+// number of its bytes, as an Int. ok is false for any other call, which is
+// left to the caller.
+func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident) (term, typ string, bad *unsupported, ok bool) {
+	if id.Name != "len" || t.e.info.TakenByBinding[id] || t.e.info.FuncRefs[id] || len(e.Args) != 1 {
+		return "", "", nil, false
+	}
+	if _, isString := types.Unwrap(t.e.info.ExprTypes[e.Args[0]]).(types.StringType); !isString {
+		return "", "", nil, false
+	}
+	s, _, err := t.expr(e.Args[0], precAtom)
+	if err != nil {
+		return "", "", err, true
+	}
+	// It asks nothing: a theorem takes each string parameter shorter than
+	// 2^63 bytes, and the program holds no longer string, so the length is an
+	// Int of the program. A longer one built in Lean (s ++ s) is one the
+	// program never reaches.
+	return "(" + atom(s) + ".length : Int)", "Int", nil, true
 }
 
 // match writes a match as a Lean `match` when its arms are literals and `_`,
@@ -1413,19 +1465,23 @@ func boundNames(stmts []ast.Stmt, into map[string]bool) {
 	}
 }
 
-// rangeBound is the statement that every integer inside the value v of type t
-// is in the range a Whisker one holds: an Int between -2^63 and 2^63, a UInt
-// below 2^64; or "" when t holds none. signed says whether an Int is among
-// them. A tuple is bounded part by part (a tuple of Lean is a pair nested to
+// rangeBound is the statement that every integer and string inside the value v
+// of type t is in the range a Whisker one holds: an Int between -2^63 and 2^63,
+// a UInt below 2^64, a String shorter than maxStr bytes; or "" when t holds
+// none. signed says whether an Int is among them. A tuple is bounded part by part (a tuple of Lean is a pair nested to
 // the right, so the parts are v.1, v.2.1 and so on), and a List by `∀ e ∈ v`,
 // where fresh names the bound variable. depth keeps the variables of lists
-// inside lists apart.
-func rangeBound(t types.Type, v string, fresh func() string, depth int) (bound string, signed bool) {
+// inside lists apart. A struct of Go is bounded field by field (see goBound).
+func (e *exporter) rangeBound(t types.Type, v, maxStr string, fresh func() string, depth int) (bound string, signed bool) {
 	switch tt := types.Unwrap(t).(type) {
 	case types.IntType:
 		return fmt.Sprintf("%s ≤ %s ∧ %s < %s", minInt, v, v, maxInt), true
 	case types.UIntType:
 		return v + " < " + maxUInt, false
+	case types.StringType:
+		// A string of the program is shorter than the largest Go int; a list
+		// of Lean can be any length.
+		return v + ".length < " + maxStr, false
 	case types.TupleType:
 		var parts []string
 		for i, el := range tt.Elems {
@@ -1434,7 +1490,7 @@ func rangeBound(t types.Type, v string, fresh func() string, depth int) (bound s
 			if i < len(tt.Elems)-1 {
 				path += ".1"
 			}
-			b, s := rangeBound(el, path, fresh, depth)
+			b, s := e.rangeBound(el, path, maxStr, fresh, depth)
 			if b == "" {
 				continue
 			}
@@ -1455,11 +1511,55 @@ func rangeBound(t types.Type, v string, fresh func() string, depth int) (bound s
 		return strings.Join(parts, " ∧ "), signed
 	case types.ListType:
 		x := fresh() + strings.Repeat("'", depth)
-		if b, s := rangeBound(tt.Elem, x, fresh, depth+1); b != "" {
+		if b, s := e.rangeBound(tt.Elem, x, maxStr, fresh, depth+1); b != "" {
 			return fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b), s
+		}
+	case types.GoType:
+		if s, ok := e.goStructs[tt.Pkg+"."+tt.Name]; ok && s.why == "" && tt.Pointee == nil {
+			return e.goBound(s.t, v, maxStr, fresh, depth, map[string]bool{}), false
 		}
 	}
 	return "", false
+}
+
+// goBound is rangeBound of a value of a Go type the file writes: each string
+// in it, in a field of a struct, nested ones too, or behind a pointer (an
+// Option, by `∀ e ∈ v`), is shorter than maxStr bytes. Its integers keep
+// their Go width, which bounds them. A struct met again inside itself is not
+// gone into, as its bound would have no end; seen holds the structs around v.
+func (e *exporter) goBound(t goreader.Type, v, maxStr string, fresh func() string, depth int, seen map[string]bool) string {
+	switch t.Kind {
+	case goreader.String:
+		if !t.Bytes {
+			return v + ".length < " + maxStr
+		}
+	case goreader.Struct:
+		if seen[t.Key] {
+			return ""
+		}
+		seen[t.Key] = true
+		defer delete(seen, t.Key)
+		var parts []string
+		for _, f := range t.Fields {
+			if b := e.goBound(f.Type, v+"."+goIdent(f.Name), maxStr, fresh, depth, seen); b != "" {
+				parts = append(parts, b)
+			}
+		}
+		if len(parts) > 1 {
+			for i, b := range parts {
+				if strings.Contains(b, "∀") {
+					parts[i] = "(" + b + ")"
+				}
+			}
+		}
+		return strings.Join(parts, " ∧ ")
+	case goreader.PointerKind:
+		x := fresh() + strings.Repeat("'", depth)
+		if b := e.goBound(*t.Elem, x, maxStr, fresh, depth+1, seen); b != "" {
+			return fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b)
+		}
+	}
+	return ""
 }
 
 // isLeanLiteral reports whether a pattern's value is a literal Lean can match.
@@ -1625,13 +1725,19 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		return n
 	}
 	var hyps strings.Builder
-	// An int is an Int here and a uint a Nat, which have no bounds: the
-	// theorem is about the values they can hold, so each int, wherever it sits
-	// in a parameter (in a tuple, in a list), is in the 64-bit range, named
-	// x_range, and each uint below 2^64, named x_lt when no int is bounded
-	// beside it.
+	// An int is an Int here, a uint a Nat and a string a List UInt8, which
+	// have no bounds: the theorem is about the values they can hold, so each
+	// int, wherever it sits in a parameter (in a tuple, in a list), is in the
+	// 64-bit range, named x_range, and each uint below 2^64 and each string
+	// shorter than 2^63 bytes, named x_lt when no int is bounded beside them.
+	// Where a Go int of the module is narrower, as on GOARCH=386, a string is
+	// shorter than the largest of those: 2^31 bytes.
+	maxStr := maxInt
+	if e.wordBits > 0 {
+		maxStr = fmt.Sprintf("2 ^ %d", e.wordBits-1)
+	}
 	for _, p := range b.params {
-		bound, signed := rangeBound(p.src, name(p.name), func() string {
+		bound, signed := e.rangeBound(p.src, name(p.name), maxStr, func() string {
 			n := "e"
 			for local[n] || taken[n] || n == p.name {
 				n += "_"

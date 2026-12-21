@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/gopkg"
@@ -17,8 +16,8 @@ import (
 // A Go function of the user's module that the checker found read whole
 // (goreader) is written as a definition too, named as Go names it (lib.Clamp),
 // of Go's own types: its integers are Lean's of the same width and sign, which
-// wrap around as Go's do, a string is a String, a struct of the module a
-// structure, and a pointer an Option. What Go panics on (a division by zero, a
+// wrap around as Go's do, a string is its bytes (Whisker.Bytes, as a Whisker
+// string is), a struct of the module a structure, and a pointer an Option. What Go panics on (a division by zero, a
 // negative shift count, a nil pointer, a panic) gives .error with the kind of
 // defect (see except.go), so a proof speaks of every run, the panics included.
 // A Whisker int handed to a Go integer it does not fit gives .error .overflow,
@@ -201,9 +200,9 @@ func (e *exporter) goType(t goreader.Type) (string, *unsupported) {
 		if t.Bytes {
 			return "", unsup("the Go type %s, a slice of bytes, is not supported", t.Go)
 		}
-		// Lean's String, as Whisker's is: what Lean cannot say of one, a byte
-		// or a part cut at a byte, is not translated.
-		return "String", nil
+		// Its bytes, as a Whisker string is (see bytesDecl): a Go string
+		// holds any bytes, where Lean's String holds only valid UTF-8.
+		return e.bytes, nil
 	case goreader.Struct:
 		s := e.goStructOf(t)
 		if s.why != "" {
@@ -538,10 +537,7 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		case x.T.Kind == goreader.Bool:
 			return fmt.Sprint(x.Bool), "Bool", nil
 		case x.T.Kind == goreader.String && !x.T.Bytes:
-			if !utf8.ValidString(x.Str) {
-				return "", "", unsup("%s: the string %q is not valid UTF-8: Lean's String holds characters, not bytes", x.At, x.Str)
-			}
-			return leanString(x.Str), "String", nil
+			return t.e.bytesLit(x.Str), t.e.bytes, nil
 		case isGoInt(x.T) && x.Int != nil:
 			s := x.Int.String()
 			if x.Int.Sign() < 0 {
@@ -619,21 +615,27 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		if err != nil {
 			return "", "", err
 		}
-		if vt != "String" {
+		if vt != t.e.bytes {
 			return "", "", unsup("%s: the length of a %s is not supported", x.At, x.X.Type().Go)
 		}
 		if terr != nil {
 			return "", "", unsup("%s: %s", x.At, terr.reason)
 		}
-		// Go's len of a string is its length in bytes, its UTF-8's.
-		return wrap(fmt.Sprintf("%s.ofNat %s.utf8ByteSize", ty, v), precApp), ty, nil
+		// Go's len of a string is the number of its bytes, an int of the
+		// module. A string is shorter than the largest int, as a theorem
+		// assumes of each string parameter, so ofNat does not wrap: below
+		// 2^63 bytes, or 2^31 where an int is 32 bits, which is recorded here.
+		if w := goBits(x.Type()); w > 0 && w < 64 && (t.e.wordBits == 0 || w < t.e.wordBits) {
+			t.e.wordBits = w
+		}
+		return wrap(fmt.Sprintf("%s.ofNat %s.length", ty, atom(v)), precApp), ty, nil
 	case *goreader.Index:
 		if x.X.Type().Kind == goreader.String {
-			return "", "", unsup("%s: a byte of a string is not supported: Lean's String holds characters, not bytes", x.At)
+			return "", "", unsup("%s: a byte of a string is not written yet", x.At)
 		}
 	case *goreader.Slice:
 		if x.X.Type().Kind == goreader.String {
-			return "", "", unsup("%s: a part of a string is not supported: Go cuts it at a byte, which may be inside a character", x.At)
+			return "", "", unsup("%s: a part of a string is not written yet", x.At)
 		}
 	case *goreader.Runes:
 		return "", "", unsup("%s: the runes of a string are not supported: a Rune is any int32, and Lean's Char only a code point", x.At)

@@ -1886,48 +1886,73 @@ Three tools use contracts:
   allows, and with no `requires` on `y`, `x / y` has no proof, since `y = 0`
   gives `.error`. Each `Int` parameter is an `Int` with the hypothesis that it
   is in the 64-bit range, `(x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63)`, and each
-  `UInt` a `Nat` below 2^64, `(n_lt : n < 2 ^ 64)`, wherever it sits in the
+  `UInt` a `Nat` below 2^64, `(n_lt : n < 2 ^ 64)`, and each `String` shorter
+  than 2^63 bytes, `(s_lt : s.length < 2 ^ 63)` (2^31 where a Go `len` in the
+  module gives a 32-bit `int`, as on `GOARCH=386`), wherever it sits in the
   parameter: in a tuple part by part (`p.1`, `p.2`), in a list for each element
   (`∀ e ∈ xs, ...`); the hypothesis of a parameter that holds an `Int` is named
-  `_range`, and one of only `UInt`s `_lt`. Lean's `omega` reasons about `Int`
-  and `Nat` directly, so it proves such bounds. A clause that can stop is worked
-  out in `Except` too: a `requires` is the hypothesis that it gives `.ok true`,
-  and an `ensures` the conclusion, `((if y == 0 then .error .divByZero else if x
-  == -2 ^ 63 && y == -1 then .error .overflow else pure (Int.tdiv x y > 0)) :
-  Except Whisker.Defect Bool) = .ok true`.
+  `_range`, and one of only `UInt`s and `String`s `_lt`. Lean's `omega` reasons
+  about `Int` and `Nat` directly, so it proves such bounds. A clause that can
+  stop is worked out in `Except` too: a `requires` is the hypothesis that it
+  gives `.ok true`, and an `ensures` the conclusion, `((if y == 0 then .error
+  .divByZero else if x == -2 ^ 63 && y == -1 then .error .overflow else pure
+  (Int.tdiv x y > 0)) : Except Whisker.Defect Bool) = .ok true`.
+
+  A `String` is its bytes, `Whisker.Bytes`, which the file declares after the
+  namespace as `abbrev Bytes := List UInt8` when it uses a string (`Bytes_`
+  where a Go package the program calls is named `Bytes`), and not Lean's
+  `String`, which holds only valid UTF-8: a Whisker string, and a Go one, holds
+  any bytes, and a theorem about every `Whisker.Bytes` holds of those that are
+  not valid UTF-8 too, such as `[0xff]`. A byte is a `UInt8`, whose type holds
+  its range, and as `Bytes` is an `abbrev`, Lean's lemmas about `List` apply to
+  it. A parameter, a result, a local, an element of a list or a tuple, a field
+  of a Go struct and what a Go pointer points at are all `Whisker.Bytes`. A
+  literal is the list of its UTF-8 bytes, `"é"` is `([195, 169] :
+  Whisker.Bytes)` and `""` is `([] : Whisker.Bytes)`, in a `match` pattern too.
+  `len(s)` is the number of bytes, `(s.length : Int)`, so `len("é")` is `2` as
+  in the program, and Go's `len(s)` is `Int64.ofNat s.length`, of the width of
+  Go's `int` (`Int32.ofNat s.length` where it is 32 bits). A list can be any
+  length, while a string's length is a Go `int`, below 2^63: a theorem assumes
+  each `String` parameter is (above), and each string field of a Go struct
+  parameter, nested structs and pointers too, so Go's `len` does not wrap, and
+  `len(s) <= 9223372036854775807` has a proof. That is the only bound: `len(s) + 1`
+  still gives `.error .overflow` of a string of 2^63 - 1 bytes, which the
+  program could not hold in memory. `==` and `!=` are the lists' equality and
+  `+` their `++`, and Go's `<`, `<=`, `>` and `>=` the lists' order, which
+  compares the bytes in turn as Go does: a prefix comes first, and a byte above
+  `0x7f` after every ASCII one. `len` of a list is not written yet.
 
   A pure Go function of your own module that such a function calls (see [Go
   functions that are pure](#go-functions-that-are-pure)) is written too, with
   those it calls, named as Go names it (`lib.Clamp`) and of Go's own types: an
   `int32` is Lean's `Int32`, which wraps around as Go's does, a `uint64` a
-  `UInt64`, a `bool` a `Bool`, a `string` a `String`, a struct of the module a
-  `structure` written ahead of the definitions, and a pointer an `Option`, with
-  nil as `none`. A Whisker value handed to it is converted as the bridge
-  converts it (`Int32.ofInt x`, `UInt8.ofNat x.toNat`), and what comes back is
-  widened (`r.toInt`, or `Int.ofNat r.toNat` of an unsigned one). `if`,
-  `return`, a `switch`, local variables, calls and recursion are written; an
-  `if` that does not return is written with what follows it in each branch. A
-  shift by the width or more gives what Go gives, not Lean's count taken modulo
-  the width. Where Go panics (a division by zero, a negative shift count, a
-  `panic`, a nil pointer read with `*p` or `p.f`), the function gives `.error`
-  with the kind, as above, and a pointer Go hands to Whisker gives `.error .nil`
-  where it is nil. A nil pointer or a negative count that a condition on the
-  same variable already rules out is not a place: after `if c == nil { return d
-  }`, on the right of `c != nil &&`, after `if n < 0 { return 0 }` or under `if
-  n >= 0`, reading `c.Val` or shifting by `n` cannot stop, until the variable is
-  assigned again, so a function with no other place returns its value. A
-  division by a value that may be `0` is written even under a condition that
-  rules it out. A Whisker `Int` handed to a narrower Go integer gives `.error
-  .overflow` where it does not fit, as the program stops there (`if x < -2 ^ 31
-  || x >= 2 ^ 31` for an `int32`, `if x < 0 || x >= 2 ^ 8` for a `uint8`, `if x
-  < 0` for a `uint64`), and a literal that fits is handed over as it is; a
-  `uint64` that comes back as an `Int` gives `.error .overflow` above the
-  largest `Int`. A loop, a slice, a map, an `error`, several results, a method,
-  a byte, a part or the runes of a string, and a string literal that is not
-  valid UTF-8 are not written: the Go function is skipped with the reason, and
-  so is a function that calls it. A recursive Go function needs its termination
-  shown in Lean, as a Whisker one does; `prove` names it as the file does, `###
-  termination lib.Depth`.
+  `UInt64`, a `bool` a `Bool`, a `string` its bytes, `Whisker.Bytes` (above), a
+  struct of the module a `structure` written ahead of the definitions, and a
+  pointer an `Option`, with nil as `none`. A Whisker value handed to it is
+  converted as the bridge converts it (`Int32.ofInt x`, `UInt8.ofNat x.toNat`),
+  and what comes back is widened (`r.toInt`, or `Int.ofNat r.toNat` of an
+  unsigned one). `if`, `return`, a `switch`, local variables, calls and
+  recursion are written; an `if` that does not return is written with what
+  follows it in each branch. A shift by the width or more gives what Go gives,
+  not Lean's count taken modulo the width. Where Go panics (a division by zero,
+  a negative shift count, a `panic`, a nil pointer read with `*p` or `p.f`), the
+  function gives `.error` with the kind, as above, and a pointer Go hands to
+  Whisker gives `.error .nil` where it is nil. A nil pointer or a negative count
+  that a condition on the same variable already rules out is not a place: after
+  `if c == nil { return d }`, on the right of `c != nil &&`, after `if n < 0 {
+  return 0 }` or under `if n >= 0`, reading `c.Val` or shifting by `n` cannot
+  stop, until the variable is assigned again, so a function with no other place
+  returns its value. A division by a value that may be `0` is written even under
+  a condition that rules it out. A Whisker `Int` handed to a narrower Go integer
+  gives `.error .overflow` where it does not fit, as the program stops there
+  (`if x < -2 ^ 31 || x >= 2 ^ 31` for an `int32`, `if x < 0 || x >= 2 ^ 8` for
+  a `uint8`, `if x < 0` for a `uint64`), and a literal that fits is handed over
+  as it is; a `uint64` that comes back as an `Int` gives `.error .overflow`
+  above the largest `Int`. A loop, a slice, a map, an `error`, several results,
+  a method, and a byte, a part or the runes of a string are not written: the Go
+  function is skipped with the reason, and so is a function that calls it. A
+  recursive Go function needs its termination shown in Lean, as a Whisker one
+  does; `prove` names it as the file does, `### termination lib.Depth`.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
   fill in each `sorry`; see [Prove](#prove).
 - `whisker export go <file> -o <dir>` writes the file as a Go package that a Go
