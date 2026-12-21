@@ -1850,6 +1850,9 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		maxStr = fmt.Sprintf("2 ^ %d", e.wordBits-1)
 	}
 	for _, p := range b.params {
+		if e.boundParts(p.src) > boundBudget {
+			return nil, false, fmt.Sprintf("its parameter %s, of the type %s, holds more than %d integers and strings, which a theorem would bound each on its own", p.name, types.Spell(p.src), boundBudget)
+		}
 		bound, signed := e.rangeBound(p.src, name(p.name), maxStr, func() string {
 			n := "e"
 			for local[n] || taken[n] || n == p.name {

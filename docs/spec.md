@@ -1896,7 +1896,10 @@ Three tools use contracts:
   other sum type by a `match` on its variants, in which a variant that holds
   none is `True` (`match s with | Shape.Circle e1 => -2 ^ 63 ≤ e1 ∧ e1 < 2 ^
   63 | Shape.Dot => True`); the hypothesis of a parameter that holds an `Int` is named
-  `_range`, and one of only `UInt`s and `String`s `_lt`. Lean's `omega` reasons
+  `_range`, and one of only `UInt`s and `String`s `_lt`. A parameter that holds
+  more than 1000 of them, as a type that holds another twice, which holds
+  another twice, and so on, can, leaves the function's contract out, with a
+  reason that names the parameter's type. Lean's `omega` reasons
   about `Int` and `Nat` directly, so it proves such bounds. A clause that can
   stop is worked out in `Except` too: a `requires` is the hypothesis that it
   gives `.ok true`, and an `ensures` the conclusion, `((if y == 0 then .error

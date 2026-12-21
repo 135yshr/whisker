@@ -575,14 +575,22 @@ fn first(h Held[Bool]) Int { h.first.n }
 // with, however many ways the types that hold it reach it: G30 holds G29
 // twice, which holds G28 twice, and so on to G0, and checking each path again
 // would take 2^30 steps. G0[Int] and G0[Float] are still told apart.
+//
+// So is the bound a theorem puts on a parameter: G30[Bool] holds nothing to
+// bound, which is known without going through its 2^30 fields, and the 2^30
+// Ints of G30[Int] are more than a theorem is written with, so its contract
+// is left out with a reason that names the type. G2[Int] is bounded field by
+// field.
 func TestAGenericTypeReachedManyWaysIsCheckedOnce(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("type G0[T] struct { v T }\n")
 	for i := 1; i <= 30; i++ {
 		fmt.Fprintf(&b, "\ntype G%d[T] struct {\n  a G%d[T]\n  b G%d[T]\n}\n", i, i-1, i-1)
 	}
-	b.WriteString("\nfn ints(g G30[Int]) Bool { g == g }\n\nfn floats(g G30[Float]) Bool { true }\n")
+	b.WriteString("\nfn ints(g G30[Int]) Bool\n  ensures result\n{ g == g }\n\nfn floats(g G30[Float]) Bool { true }\n")
 	b.WriteString("\nfn int(g G0[Int]) Int { g.v }\n\nfn float(g G0[Float]) Bool { true }\n")
+	b.WriteString("\nfn bools(g G30[Bool]) Bool\n  ensures result\n{ g == g }\n")
+	b.WriteString("\nfn few(g G2[Int]) Bool\n  ensures result\n{ g == g }\n")
 	done := make(chan *leanexport.Result, 1)
 	go func() { done <- export(t, b.String(), withTheorems) }()
 	var r *leanexport.Result
@@ -591,10 +599,19 @@ func TestAGenericTypeReachedManyWaysIsCheckedOnce(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("the export did not finish in 20 seconds")
 	}
-	for _, fn := range []string{"ints", "int"} {
+	for _, fn := range []string{"ints", "int", "bools", "bools's contract", "few", "few's contract"} {
 		if why := skippedFor(r, fn); why != "" {
 			t.Errorf("%s is skipped: %s", fn, why)
 		}
+	}
+	if why := skippedFor(r, "ints's contract"); !strings.Contains(why, "G30[Int]") {
+		t.Errorf("ints's contract: reason %q", why)
+	}
+	if !strings.Contains(r.Source, "theorem bools_ensures_1 (g : G30 Bool) :") {
+		t.Errorf("no theorem of bools without a bound in:\n%s", r.Source)
+	}
+	if !strings.Contains(r.Source, "(g_range : ((-2 ^ 63 ≤ g.a.a.v ∧ g.a.a.v < 2 ^ 63) ∧ (-2 ^ 63 ≤ g.a.b.v ∧ g.a.b.v < 2 ^ 63)) ∧ ((-2 ^ 63 ≤ g.b.a.v ∧ g.b.a.v < 2 ^ 63) ∧ (-2 ^ 63 ≤ g.b.b.v ∧ g.b.b.v < 2 ^ 63))) : few g") {
+		t.Errorf("no bound of few's G2[Int] in:\n%s", r.Source)
 	}
 	for fn, shown := range map[string]string{"floats": "G30[Float]", "float": "G0[Float]"} {
 		if why := skippedFor(r, fn); !strings.Contains(why, "the type "+shown+" is not written") || !strings.Contains(why, "holds a Float") {

@@ -46,8 +46,10 @@ type dataType struct {
 	// why says why the type is not written, "" when it is.
 	why string
 	// argsWhy holds what argsWhy said of the type with each set of type
-	// arguments it was asked about, by argsKey.
+	// arguments it was asked about, by argsKey, and parts what dataParts
+	// counted.
 	argsWhy map[string]string
+	parts   map[string]int
 }
 
 // leanCoreNames are the names of Lean's own that the file writes: a type of
@@ -557,7 +559,9 @@ func (e *exporter) declarations(prog *ast.Program, used map[string]bool) []strin
 func (e *exporter) dataBound(t types.Type, v, maxStr string, fresh func() string, depth int) (bound string, signed bool) {
 	key, args, _ := e.dataKey(t)
 	d := e.dataOf(key)
-	if d.why != "" {
+	// A type that holds nothing bounded is not gone through, which a type
+	// that holds another more than once makes take exponentially long.
+	if d.why != "" || e.dataParts(t) == 0 {
 		return "", false
 	}
 	if d.kind != sumKind {
@@ -609,6 +613,60 @@ func (e *exporter) dataBound(t types.Type, v, maxStr string, fresh func() string
 		return "", false
 	}
 	return fmt.Sprintf("(match %s with %s)", v, strings.Join(arms, " ")), signed
+}
+
+// boundBudget is the most integers and strings a theorem bounds in one
+// parameter: a type that holds another twice, which holds another twice, and
+// so on, holds exponentially many, each bounded on a hypothesis of its own.
+const boundBudget = 1000
+
+// boundParts counts the integers and strings rangeBound bounds in a value of
+// type t, counting no more than one past boundBudget: a list or an Option
+// counts what each element is bounded by once, and a struct of Go once. It is
+// 0 just where rangeBound gives no bound.
+func (e *exporter) boundParts(t types.Type) int {
+	switch tt := types.Unwrap(t).(type) {
+	case types.IntType, types.UIntType, types.StringType:
+		return 1
+	case types.TupleType:
+		n := 0
+		for _, el := range tt.Elems {
+			n = min(n+e.boundParts(el), boundBudget+1)
+		}
+		return n
+	case types.ListType:
+		return e.boundParts(tt.Elem)
+	case types.GoType:
+		return 1
+	case types.StructType, types.SumType, types.NewType:
+		return e.dataParts(tt)
+	}
+	return 0
+}
+
+// dataParts is boundParts of a declared type, counted once for each set of
+// type arguments: its fields, of all its variants.
+func (e *exporter) dataParts(t types.Type) int {
+	key, args, _ := e.dataKey(t)
+	d := e.dataOf(key)
+	if d.why != "" {
+		return 0
+	}
+	k := e.argsKey(args, nil)
+	if n, ok := d.parts[k]; ok {
+		return n
+	}
+	n := 0
+	for i := range d.variants {
+		for _, f := range e.fieldsOf(d, i, args) {
+			n = min(n+e.boundParts(f.Type), boundBudget+1)
+		}
+	}
+	if d.parts == nil {
+		d.parts = map[string]int{}
+	}
+	d.parts[k] = n
+	return n
 }
 
 // conjoin writes bounds as one, each in parentheses where it is a conjunction
