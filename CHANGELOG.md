@@ -1,3 +1,8 @@
+# [v0.118.0](https://github.com/135yshr/whisker/compare/v0.117.0...v0.118.0) (2026-12-21)
+
+## ✨ New Features
+- [`77bc7fb`](https://github.com/135yshr/whisker/commit/77bc7fb)  feat: export lean writes a String as its bytes, so theorems cover non-UTF-8 input (#217) (Issues: [`#217`](https://github.com/135yshr/whisker/issues/217) [`#195`](https://github.com/135yshr/whisker/issues/195) [`#194`](https://github.com/135yshr/whisker/issues/194) [`#194`](https://github.com/135yshr/whisker/issues/194) [`#198`](https://github.com/135yshr/whisker/issues/198) [`#194`](https://github.com/135yshr/whisker/issues/194) [`#216`](https://github.com/135yshr/whisker/issues/216) [`#195`](https://github.com/135yshr/whisker/issues/195) [`#193`](https://github.com/135yshr/whisker/issues/193))
+
 # [v0.117.0](https://github.com/135yshr/whisker/compare/v0.116.0...v0.117.0) (2026-12-21)
 
 ## ✨ New Features
