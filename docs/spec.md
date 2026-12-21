@@ -1779,7 +1779,8 @@ Three tools use contracts:
   is handed to Whisker nil. A call of a function that can stop can stop too.
   `Whisker.Defect` is an `inductive` written at the top of the file, after the
   namespace, with one constructor for each kind of defect: `divByZero`,
-  `overflow`, `index`, `nil`, `shift` and `panic`. Each place gives `.error`
+  `overflow`, `index`, `nil`, `shift` and `panic` (`Defect_` where a Go package
+  the program calls is named `Defect`). Each place gives `.error`
   with its kind (`if y == 0 then .error .divByZero`), and the body is a `do`
   block in which what a call that can stop gives is bound with `←`, in the order
   the program meets it, and a value is returned with `pure` (`Pure.pure` where

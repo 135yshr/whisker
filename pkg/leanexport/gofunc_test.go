@@ -361,6 +361,20 @@ func TestAQuotedGoNameAssignedIsCheckedAgain(t *testing.T) {
 	)
 }
 
+// A Go package called Defect would put its functions inside the defects, and
+// one called rec would be the eliminator Lean declares of them: the defects
+// take a name nothing else in the file has.
+func TestTheDefectsHideNoGoPackage(t *testing.T) {
+	r := exportGoFiles(t, map[string]string{"lib/lib.go": "package Defect\n\nfunc F(x, y int) int { return x / y }\n\nfunc G(x int) int { return rec(x) }\n\nfunc rec(x int) int { return x }\n"},
+		"fn f(x Int, y Int) Int { lib.f(x, y) }\n\nfn g(x Int) Int { lib.g(x) }\n")
+	wants(t, r,
+		"\ninductive Defect_ where\n",
+		"def Defect.F (x : Int64) (y : Int64) : Except Whisker.Defect_ Int64 := do\n",
+		"def Defect.«rec» (x : Int64) : Int64 := x\n",
+		"def f (x : Int64) (y : Int64) : Except Whisker.Defect_ Int64 := do\n",
+	)
+}
+
 // [12] What is not written of Go, a loop, a slice, a map, an error, several
 // results, a method, leaves the Go function out and says why, and the
 // function that calls it too.

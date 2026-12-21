@@ -108,7 +108,6 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if tool == "" {
 		tool = "whisker"
 	}
-	e.defect = lang + ".Defect"
 
 	// Whether a definition can stop depends on whether those it calls can,
 	// and how it is written on that: so every definition is written once to
@@ -117,6 +116,15 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	first, _ := e.translateAll(order)
 	e.stops = canStop(first)
 	bodies, reasons := e.translateAll(order)
+
+	// The defects take a name nothing else in the file has: a Go package
+	// called Defect would put its functions inside them. Every package is
+	// known once every definition has been written.
+	e.defectName = "Defect"
+	for e.nameDeclared(e.defectName) {
+		e.defectName += "_"
+	}
+	e.defect = lang + "." + e.defectName
 
 	// A function is exported when its own text translates and every pure
 	// function it calls is exported: settled by repeating until nothing changes.
@@ -169,7 +177,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	var thms []string
 	usesExcept := false
 	if opts.Theorems {
-		taken := map[string]bool{"Defect": true}
+		taken := map[string]bool{e.defectName: true}
 		for n := range bodies {
 			taken[n] = true
 		}
@@ -212,7 +220,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	}
 	b.WriteString("\nnamespace " + lang + "\n")
 	if usesExcept {
-		b.WriteString("\n" + defectDecl())
+		b.WriteString("\n" + defectDecl(e.defectName))
 	}
 	// The structs of the Go functions written come first, each after those
 	// it holds.
@@ -301,9 +309,26 @@ type exporter struct {
 	goStructs     map[string]*goStruct
 	goStructOrder []*goStruct
 	// stops holds, by its name in Lean, each definition that can stop, and
-	// defect names the type of what stops it, in the file's namespace.
-	stops  map[string]bool
-	defect string
+	// defect names the type of what stops it, in the file's namespace, where
+	// it is declared as defectName.
+	stops      map[string]bool
+	defect     string
+	defectName string
+}
+
+// nameDeclared reports whether the file declares n, or a name inside n: a
+// function of the program, or a Go package whose functions and structs are
+// named inside it.
+func (e *exporter) nameDeclared(n string) bool {
+	if _, ok := e.funcs[n]; ok {
+		return true
+	}
+	for pkg := range e.goPkgNames {
+		if goIdent(pkg) == n {
+			return true
+		}
+	}
+	return false
 }
 
 // translateAll writes every Go function registered and every pure function

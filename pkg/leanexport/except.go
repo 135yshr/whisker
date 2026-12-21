@@ -32,10 +32,10 @@ const noteExcept = "-- A definition that can stop gives an Except: `.error` with
 // defectKinds are the constructors of Defect, in the order they are declared.
 var defectKinds = []string{"divByZero", "overflow", "index", "nil", "shift", "panic"}
 
-// defectDecl declares the defects, inside the file's namespace.
-func defectDecl() string {
+// defectDecl declares the defects, named n, inside the file's namespace.
+func defectDecl(n string) string {
 	var b strings.Builder
-	b.WriteString("inductive Defect where\n")
+	b.WriteString("inductive " + n + " where\n")
 	for _, k := range defectKinds {
 		b.WriteString("  | " + k + "\n")
 	}
