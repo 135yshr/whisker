@@ -101,7 +101,7 @@ func TestTheLeanFileEvaluatesEachInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"    countdown (n - 1)\ndecreasing_by all_goals sorry\n",
+		"    countdown (n - 1)\n-- whisker: termination countdown\ndecreasing_by all_goals sorry\n-- whisker: end\n",
 		"#eval! «whisker_compare_out» \"start\"\n",
 		"#eval! «whisker_compare_out» (\"0\\t\" ++ (match Whisker.countdown ((-3) : Int) with | .ok v0 => \"ok \" ++ (toString v0) | .error e => \"error \" ++ reprStr e))\n",
 		"Whisker.tag ([97, 255] : (List UInt8)) ([(1, true)] : (List (Int × Bool)))",

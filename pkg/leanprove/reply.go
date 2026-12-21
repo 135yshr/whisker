@@ -105,6 +105,13 @@ var (
 // Lean would make of it.
 func (p Proofs) Check() error {
 	check := func(where, text string, theorems bool) error {
+		// A line of the markers would end the part, or start another, when
+		// the proof file is read again.
+		for line := range strings.SplitSeq(text, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), markPrefix) {
+				return fmt.Errorf("%s has a line that starts with %s, as the markers of a proof file do", where, markPrefix)
+			}
+		}
 		// The spaces keep the words on each side apart, as Lean reads them:
 		// axiom«x» is axiom and then a name, not one word.
 		text = quoted.ReplaceAllString(text, " name ")

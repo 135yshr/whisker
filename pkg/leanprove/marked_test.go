@@ -1,0 +1,347 @@
+package leanprove
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// writtenSumTo is the proof file of the sumTo file, as prove writes it.
+func writtenSumTo(t *testing.T) (f *File, written string) {
+	t.Helper()
+	f = readSumTo(t)
+	p, err := f.ParseReply(sumToReply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written = f.Assemble(p)
+	return f, written
+}
+
+// lineOf is the number of the first line of src that starts with prefix.
+func lineOf(t *testing.T, src, prefix string) int {
+	t.Helper()
+	i := slices.IndexFunc(strings.Split(src, "\n"), func(l string) bool { return strings.HasPrefix(l, prefix) })
+	if i < 0 {
+		t.Fatalf("no line starts with %q in:\n%s", prefix, src)
+	}
+	return i + 1
+}
+
+// A proof file that Assemble wrote gives back, by its markers, the parts it
+// was written with, and is written again the same.
+func TestReadMarkedTakesBackWhatAssembleWrote(t *testing.T) {
+	f, written := writtenSumTo(t)
+	m, err := ReadMarked(written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, changed, missing, gone := f.Reuse(m)
+	if len(changed)+len(missing)+len(gone) != 0 {
+		t.Errorf("changed %v, missing %v, gone %v", changed, missing, gone)
+	}
+	if len(kept.Theorems) != 2 || len(kept.Termination) != 1 || !strings.Contains(kept.Lemmas, "theorem sumTo_mul_two") {
+		t.Errorf("kept %+v", kept)
+	}
+	if again := f.Assemble(kept); again != written {
+		t.Errorf("written again:\n%s\nwas:\n%s", again, written)
+	}
+	if m.Statements["sumTo_ensures_1"] != StatementHash(f.Statements["sumTo_ensures_1"]) {
+		t.Errorf("the marker records %q", m.Statements["sumTo_ensures_1"])
+	}
+}
+
+// [AC4] Only what is between the markers is taken: a statement or a
+// definition edited by hand, and a command added outside the markers, are
+// not in the file written again from the source.
+func TestHandEditsOutsideTheMarkersAreIgnored(t *testing.T) {
+	f, written := writtenSumTo(t)
+	edited := strings.Replace(written, "sumTo n <= n * 1000000 := by", "True := by", 1)
+	edited = strings.Replace(edited, "    n + sumTo (n - 1)", "    0", 1)
+	edited = strings.Replace(edited, "namespace Whisker\n", "namespace Whisker\n\naxiom cheat : False\n", 1)
+	m, err := ReadMarked(edited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, changed, _, _ := f.Reuse(m)
+	if len(changed) != 0 {
+		t.Errorf("a statement edited in the file counts as changed: %v", changed)
+	}
+	if again := f.Assemble(kept); again != written {
+		t.Errorf("the edits came through:\n%s", again)
+	}
+}
+
+// [AC9] A marker that is missing, there twice or out of order is named by its
+// line, and nothing is guessed.
+func TestReadMarkedNamesAMarkerOutOfPlace(t *testing.T) {
+	_, written := writtenSumTo(t)
+	proof1 := lineOf(t, written, "  -- whisker: proof sumTo_ensures_1 ")
+	proof2 := lineOf(t, written, "  -- whisker: proof sumTo_ensures_2 ")
+	endOf1 := proof1 + 4
+	lines := strings.Split(written, "\n")
+	without := func(n int) string {
+		return strings.Join(slices.Delete(slices.Clone(lines), n-1, n), "\n")
+	}
+	cases := map[string]struct {
+		src  string
+		want string
+	}{
+		"an end missing": {without(endOf1),
+			fmt.Sprintf("line %d: the proof of sumTo_ensures_2 starts inside the proof of sumTo_ensures_1, which starts at line %d", proof2-1, proof1)},
+		"a start missing": {without(proof1),
+			fmt.Sprintf("line %d: -- whisker: end ends nothing", endOf1-1)},
+		"the last end missing": {strings.Replace(written, "  simp [sumTo_mul_two]\n  -- whisker: end\n", "  simp [sumTo_mul_two]\n", 1),
+			fmt.Sprintf("line %d: the proof of sumTo_ensures_2 has no -- whisker: end after it", proof2)},
+		"a proof twice": {written + "-- whisker: proof sumTo_ensures_1\nsimp\n-- whisker: end\n",
+			fmt.Sprintf("is marked a second time (first at line %d)", proof1)},
+		"a marker whisker does not write": {strings.Replace(written, "-- whisker: lemmas", "-- whisker: lemma", 1),
+			`"-- whisker: lemma" is not a marker whisker writes`},
+		"a proof of no theorem": {strings.Replace(written, "-- whisker: proof sumTo_ensures_1 ", "-- whisker: proof ", 1),
+			"does not name one theorem"},
+		"a hash that is not one": {strings.Replace(written, " sha256:6be786d9b9e290fc", " sha256:XYZ", 1),
+			`"sha256:XYZ" is not the hash of a statement`},
+	}
+	for name, c := range cases {
+		_, err := ReadMarked(c.src)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+	if _, err := ReadMarked(readSumTo(t).Source); !errors.Is(err, ErrNoMarkers) {
+		t.Errorf("a file with no markers: %v", err)
+	}
+}
+
+// [AC2] A theorem whose statement changed since its proof was written is
+// changed, not kept; a proof whose marker records no statement is tried
+// against the statement there is, and a part the file has no place for is
+// gone.
+func TestReuseSortsTheProofsByTheStatementsOfNow(t *testing.T) {
+	f, written := writtenSumTo(t)
+	now, err := Read(strings.Replace(f.Source, "sumTo n <= n * 1000000 := by sorry", "sumTo n <= n * 2000000 := by sorry", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := ReadMarked(written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, changed, missing, gone := now.Reuse(m)
+	if !slices.Equal(changed, []string{"sumTo_ensures_1"}) || len(missing) != 0 || len(gone) != 0 {
+		t.Errorf("changed %v, missing %v, gone %v", changed, missing, gone)
+	}
+	if _, ok := kept.Theorems["sumTo_ensures_1"]; ok || kept.Theorems["sumTo_ensures_2"] == "" {
+		t.Errorf("kept %v", kept.Theorems)
+	}
+
+	noHash := strings.Replace(written, " sha256:6be786d9b9e290fc", "", 1)
+	noHash += "-- whisker: proof sumTo_ensures_9\nsimp\n-- whisker: end\n-- whisker: termination sumTwo\ndecreasing_by omega\n-- whisker: end\n"
+	if m, err = ReadMarked(noHash); err != nil {
+		t.Fatal(err)
+	}
+	kept, changed, _, gone = now.Reuse(m)
+	if len(changed) != 0 || kept.Theorems["sumTo_ensures_1"] == "" {
+		t.Errorf("the proof with no statement hash: changed %v, kept %v", changed, kept.Theorems)
+	}
+	if !slices.Equal(gone, []string{"the termination proof of sumTwo", "the proof of sumTo_ensures_9"}) {
+		t.Errorf("gone %v", gone)
+	}
+	_, _, missing, _ = now.Reuse(Marked{})
+	if !slices.Equal(missing, now.Theorems) {
+		t.Errorf("missing %v", missing)
+	}
+}
+
+// A proof may not hold a line of the markers, which would end it, or start
+// another part, when the file is read again.
+func TestCheckTurnsAwayAMarkerLine(t *testing.T) {
+	for _, p := range []Proofs{
+		{Theorems: map[string]string{"t": "simp\n  -- whisker: end\nomega"}},
+		{Lemmas: "-- whisker: proof t\ntheorem x : True := trivial"},
+	} {
+		if err := p.Check(); err == nil || !strings.Contains(err.Error(), "as the markers of a proof file do") {
+			t.Errorf("%+v: %v", p, err)
+		}
+	}
+	ok, why := Proofs{
+		Lemmas:   "theorem x : True := trivial",
+		Theorems: map[string]string{"a": "simp", "b": "native_decide"},
+	}.Sound()
+	if ok.Lemmas == "" || ok.Theorems["a"] != "simp" || len(ok.Theorems) != 1 || len(why) != 1 || !strings.Contains(why[0], "the proof of b") {
+		t.Errorf("sound %+v, turned away %v", ok, why)
+	}
+}
+
+// Each problem Lean finds is put on the part of the file its line is in, or on
+// the declaration it names.
+func TestBlamePutsEachProblemOnItsPart(t *testing.T) {
+	f, written := writtenSumTo(t)
+	inProof := lineOf(t, written, "  have h2 ")
+	atStatement := lineOf(t, written, "theorem sumTo_ensures_2 ")
+	inLemma := lineOf(t, written, "    grind")
+	inTermination := lineOf(t, written, "  simp_all")
+	atDef := lineOf(t, written, "def sumTo ")
+	problems := []string{
+		fmt.Sprintf("P.lean:%d:2: error: omega could not prove the goal", inProof),
+		fmt.Sprintf("P.lean:%d:0: warning: declaration uses 'sorry'", atStatement),
+		fmt.Sprintf("P.lean:%d:4: error: grind failed", inLemma),
+		fmt.Sprintf("P.lean:%d:2: error: simp made no progress", inTermination),
+		fmt.Sprintf("P.lean:%d:4: error: fail to show termination", atDef),
+		"Whisker.sumTo_ensures_1 rests on the axiom sorryAx",
+		"Lean did not say which axioms Whisker.sumTo rests on",
+		"P.lean:1:0: error: somewhere else",
+		"Lean ended with status 1",
+	}
+	var got []string
+	for _, b := range f.Blame(written, problems) {
+		got = append(got, b.Theorem+"|"+b.Part)
+	}
+	want := []string{
+		"sumTo_ensures_1|the proof of sumTo_ensures_1",
+		"sumTo_ensures_2|the proof of sumTo_ensures_2",
+		"|the lemmas",
+		"|the termination proof of sumTo",
+		"|the definition of sumTo",
+		"sumTo_ensures_1|the proof of sumTo_ensures_1",
+		"|the definition of sumTo",
+		"|",
+		"|",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("blamed:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// keptOf are the proofs of the sumTo proof file, sorted by now, the file the
+// source exports now.
+func keptOf(t *testing.T, now *File) (kept Proofs, changed []string) {
+	t.Helper()
+	_, written := writtenSumTo(t)
+	m, err := ReadMarked(written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, changed, _, _ = now.Reuse(m)
+	return kept, changed
+}
+
+// When Lean takes every proof kept from before, the AI is not asked.
+func TestProveDoesNotAskTheAIWhenLeanTakesTheKeptProofs(t *testing.T) {
+	f := readSumTo(t)
+	kept, _ := keptOf(t, f)
+	ai := func(context.Context, string) (string, error) {
+		t.Error("the AI was asked")
+		return "", nil
+	}
+	out, err := Prove(context.Background(), f, ai, fakeLean(cleanAxioms), Options{Tries: 3, Kept: &kept})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, written := writtenSumTo(t)
+	if !out.Proved || out.Tries != 0 || out.Source != written || !slices.Equal(out.Kept, f.Theorems) {
+		t.Errorf("proved %v after %d tries, kept %v:\n%s", out.Proved, out.Tries, out.Kept, out.Source)
+	}
+}
+
+// [AC6] With one statement changed, the AI is asked only for its theorem, and
+// the other proof is kept as it was.
+func TestProveAsksOnlyForTheTheoremWhoseStatementChanged(t *testing.T) {
+	f := readSumTo(t)
+	now, err := Read(strings.Replace(f.Source, "sumTo n <= n * 1000000 := by sorry", "sumTo n <= n * 2000000 := by sorry", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, changed := keptOf(t, now)
+	if !slices.Equal(changed, []string{"sumTo_ensures_1"}) {
+		t.Fatalf("changed %v", changed)
+	}
+	var prompts []string
+	ai := func(_ context.Context, prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		return "### proof sumTo_ensures_1\nhave h := sumTo_mul_two n\nomega\n", nil
+	}
+	// The first check is of the kept proofs, with sorry where none is kept.
+	var checked []string
+	lean := func(_ context.Context, src string) (Run, error) {
+		checked = append(checked, src)
+		return Run{Output: cleanAxioms}, nil
+	}
+	var log strings.Builder
+	out, err := Prove(context.Background(), now, ai, lean, Options{Tries: 3, Kept: &kept, Log: &log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Proved || out.Tries != 1 || len(prompts) != 1 || !slices.Equal(out.Kept, []string{"sumTo_ensures_2"}) {
+		t.Fatalf("proved %v after %d tries, kept %v:\n%s", out.Proved, out.Tries, out.Kept, log.String())
+	}
+	if !strings.Contains(prompts[0], "- sumTo_ensures_1\n") || strings.Contains(prompts[0], "- sumTo_ensures_2\n") ||
+		!strings.Contains(prompts[0], "The proofs of sumTo_ensures_2, and the lemmas") ||
+		!strings.Contains(prompts[0], "sumTo n <= n * 2000000 := by sorry") {
+		t.Errorf("the prompt:\n%s", prompts[0])
+	}
+	if len(checked) != 2 || !strings.Contains(checked[0], "2000000 := by sorry") {
+		t.Errorf("%d checks; the first:\n%s", len(checked), checked[0])
+	}
+	if !strings.Contains(out.Source, "  have h := sumTo_mul_two n\n  omega\n") ||
+		!strings.Contains(out.Source, "  simp [sumTo_mul_two]\n") || !strings.Contains(out.Source, "theorem sumTo_succ") {
+		t.Errorf("the source:\n%s", out.Source)
+	}
+	if !strings.Contains(log.String(), "kept: Lean took the proofs from before of sumTo_ensures_2") ||
+		!strings.Contains(log.String(), "asking the AI for the proofs of sumTo_ensures_1") {
+		t.Errorf("log:\n%s", log.String())
+	}
+}
+
+// A kept proof Lean refuses, as a definition it reads changed, is asked for
+// again; a problem in the lemmas cannot be put on one theorem, so every
+// theorem is.
+func TestProveAsksAgainForAKeptProofLeanRefuses(t *testing.T) {
+	f := readSumTo(t)
+	kept, _ := keptOf(t, f)
+	for _, c := range []struct {
+		at   string
+		ask  []string
+		kept []string
+	}{
+		{"  have h2 ", []string{"sumTo_ensures_1"}, []string{"sumTo_ensures_2"}},
+		{"    grind", f.Theorems, nil},
+	} {
+		var prompts []string
+		ai := func(_ context.Context, prompt string) (string, error) {
+			prompts = append(prompts, prompt)
+			reply := "### proof sumTo_ensures_1\nomega\n"
+			if strings.Contains(prompt, "- sumTo_ensures_2\n") {
+				reply += "### proof sumTo_ensures_2\nomega\n"
+			}
+			return reply, nil
+		}
+		checks := 0
+		lean := func(_ context.Context, src string) (Run, error) {
+			checks++
+			if checks > 1 {
+				return Run{Output: cleanAxioms}, nil
+			}
+			return Run{Output: fmt.Sprintf("P.lean:%d:2: error: no\n%s", lineOf(t, src, c.at), cleanAxioms), Status: 1}, nil
+		}
+		k := kept
+		out, err := Prove(context.Background(), f, ai, lean, Options{Tries: 2, Kept: &k})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !out.Proved || len(prompts) != 1 {
+			t.Fatalf("%s: proved %v after %d prompts", c.at, out.Proved, len(prompts))
+		}
+		for _, th := range f.Theorems {
+			if asked := strings.Contains(prompts[0], "- "+th+"\n"); asked != slices.Contains(c.ask, th) {
+				t.Errorf("%s: %s asked %v:\n%s", c.at, th, asked, prompts[0])
+			}
+		}
+		if !slices.Equal(out.Kept, c.kept) {
+			t.Errorf("%s: kept %v", c.at, out.Kept)
+		}
+	}
+}

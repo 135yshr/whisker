@@ -107,7 +107,7 @@ func TestATerminationSectionNamesAGoDefinition(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := f.Assemble(p)
-	if !strings.Contains(got, "    lib.Depth ((i - 1) / 2) + 1\ntermination_by i.toInt.toNat\ndecreasing_by omega\n\ndef depth") {
+	if !strings.Contains(got, "    lib.Depth ((i - 1) / 2) + 1\n-- whisker: termination lib.Depth\ntermination_by i.toInt.toNat\ndecreasing_by omega\n-- whisker: end\n\ndef depth") {
 		t.Errorf("the termination clause is not under lib.Depth:\n%s", got)
 	}
 }
@@ -130,10 +130,13 @@ func TestAssemblePutsEachProofInItsPlace(t *testing.T) {
     0
   else
     n + sumTo (n - 1)
+-- whisker: termination sumTo
 decreasing_by
   simp_all
   omega
+-- whisker: end
 
+-- whisker: lemmas
 theorem sumTo_succ (k : Nat) : sumTo (k + 1) = (k + 1) + sumTo k := by
   rw [sumTo]
   simp
@@ -144,17 +147,22 @@ theorem sumTo_mul_two (n : Nat) : sumTo n * 2 = n * (n + 1) := by
   | succ k ih =>
     rw [sumTo_succ, Nat.add_mul, ih]
     grind
+-- whisker: end
 
 -- Each theorem states a contract: the requires clauses are its hypotheses and the
 -- ensures clause its conclusion. Replace each ` + "`sorry`" + ` with a proof.
 
 theorem sumTo_ensures_1 (n : Nat) (n_lt : n < 2 ^ 64) (h1 : n <= 1000000) : sumTo n <= n * 1000000 := by
+  -- whisker: proof sumTo_ensures_1 ` + StatementHash("theorem sumTo_ensures_1 (n : Nat) (n_lt : n < 2 ^ 64) (h1 : n <= 1000000) : sumTo n <= n * 1000000") + `
   have h := sumTo_mul_two n
   have h2 : n * (n + 1) ≤ n * 2000000 := Nat.mul_le_mul_left n (by omega)
   omega
+  -- whisker: end
 
 theorem sumTo_ensures_2 (n : Nat) (n_lt : n < 2 ^ 64) (h1 : n <= 1000000) : sumTo n * 2 == n * (n + 1) := by
+  -- whisker: proof sumTo_ensures_2 ` + StatementHash("theorem sumTo_ensures_2 (n : Nat) (n_lt : n < 2 ^ 64) (h1 : n <= 1000000) : sumTo n * 2 == n * (n + 1)") + `
   simp [sumTo_mul_two]
+  -- whisker: end
 
 end Whisker
 `
@@ -176,7 +184,7 @@ func TestAssembleLeavesSorryWhereNoProofCame(t *testing.T) {
 	if !strings.Contains(got, "sumTo n <= n * 1000000 := by sorry\n") {
 		t.Errorf("the theorem with no proof lost its sorry:\n%s", got)
 	}
-	if !strings.Contains(got, "sumTo n * 2 == n * (n + 1) := by\n  simp\n") {
+	if !strings.Contains(got, "sumTo n * 2 == n * (n + 1) := by\n  -- whisker: proof sumTo_ensures_2 sha256:c40fbdc13d8a8e73\n  simp\n  -- whisker: end\n") {
 		t.Errorf("the proof is not in place:\n%s", got)
 	}
 }
@@ -385,10 +393,10 @@ func TestAssembleKeepsTheLayoutOfAnIndentedProof(t *testing.T) {
 		Theorems:    map[string]string{"sumTo_ensures_1": "\n    skip\n    omega\n"},
 		Termination: map[string]string{"sumTo": "  decreasing_by\n    omega\n"},
 	})
-	if !strings.Contains(got, ":= by\n  skip\n  omega\n") {
+	if !strings.Contains(got, " sha256:6be786d9b9e290fc\n  skip\n  omega\n  -- whisker: end\n") {
 		t.Errorf("the tactics are not lined up:\n%s", got)
 	}
-	if !strings.Contains(got, "    n + sumTo (n - 1)\ndecreasing_by\n  omega\n") {
+	if !strings.Contains(got, "    n + sumTo (n - 1)\n-- whisker: termination sumTo\ndecreasing_by\n  omega\n-- whisker: end\n") {
 		t.Errorf("the termination clause is not lined up:\n%s", got)
 	}
 }
@@ -588,7 +596,7 @@ func TestAProtectedTheoremIsProvedAsAnyOther(t *testing.T) {
 		t.Fatalf("theorems %v", f.Theorems)
 	}
 	got := f.Assemble(Proofs{Theorems: map[string]string{"Int64": "rfl", "f_ensures_2": "simp [f]"}})
-	if !strings.Contains(got, "-- Int64\nprotected theorem Int64 (n : Int64) : f n = n := by\n  rfl\n") {
+	if !strings.Contains(got, "-- Int64\nprotected theorem Int64 (n : Int64) : f n = n := by\n  -- whisker: proof Int64 "+StatementHash("theorem Int64 (n : Int64) : f n = n")+"\n  rfl\n  -- whisker: end\n") {
 		t.Errorf("the proof is not in place:\n%s", got)
 	}
 	bin, err := exec.LookPath("lean")
