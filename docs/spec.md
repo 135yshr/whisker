@@ -1952,7 +1952,12 @@ Three tools use contracts:
   over). A constructor call is the constructor applied
   to the fields (`Action.Write Area.Source`, `Point.mk 3 7`, `Age.mk 3`), with
   its type given when the type is generic (`(Option.some 1 : Option Int)`), as
-  Lean would read the numeral as a `Nat`; `p.x` is the projection, and a field
+  Lean would read the numeral as a `Nat`. A binding takes the type written on
+  it (`o Option[Int] := None` is `let o : Option Int := Option.none`); one with
+  no type written whose value says no type arguments, `b := None`, leaves its
+  function out with a reason that names the binding, as Lean cannot work them
+  out either, while `b.item == None` is written as it is. `p.x` is the
+  projection, and a field
   that every variant of a sum has is a `match` that takes it out of each;
   `{ p | x: 1 }` is `{ p with x := 1 }`; and a constructor pattern, or a
   variant with no fields, is the Lean pattern (`| Action.Write area =>`,

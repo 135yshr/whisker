@@ -445,6 +445,51 @@ fn level(o Outer) Inner { o.inner }
 	}
 }
 
+// A binding is given the type written on it, which says what a None alone
+// does not; a None that its context gives a type, as an operand of == beside
+// a field, is written as it is. A binding of a value whose type arguments
+// nothing says, with no type written on it, leaves its function out, with a
+// reason that names the binding: Lean cannot work them out either.
+func TestABindingOfAGenericValueHasItsType(t *testing.T) {
+	r := export(t, `type Box[T] struct { item Option[T] }
+
+fn annotated(n Int) Bool {
+  f Option[Int] := None
+  f == None
+}
+
+fn inferred(n Int) Bool {
+  g := Some(n)
+  g != None
+}
+
+fn empty(b Box[Int]) Bool { b.item == None }
+
+fn same(n Int) Bool {
+  b := None
+  b == None
+}
+`, withTheorems)
+	for _, s := range []string{
+		"  let f : Option Int := Option.none\n",
+		"  let g : Option Int := (Option.some n : Option Int)\n",
+		"def empty (b : Box Int) : Bool := b.item == Option.none\n",
+	} {
+		if !strings.Contains(r.Source, s) {
+			t.Errorf("no %q in:\n%s", s, r.Source)
+		}
+	}
+	for _, fn := range []string{"annotated", "inferred", "empty"} {
+		if why := skippedFor(r, fn); why != "" {
+			t.Errorf("%s is skipped: %s", fn, why)
+		}
+	}
+	if why := skippedFor(r, "same"); !strings.Contains(why, "the binding b is not known in full, as None does not say it") {
+		t.Errorf("same: reason %q", why)
+	}
+	leanAccepts(t, r.Source)
+}
+
 // A generic type is a type of Lean's with parameters, and a value of it is
 // given its type, as a numeral in it would be a Nat.
 func TestAGenericTypeHasParameters(t *testing.T) {

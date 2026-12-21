@@ -572,6 +572,30 @@ func (e *exporter) leanType(t types.Type) (lean, reason string) {
 	return "", fmt.Sprintf("the type %s is not supported", t)
 }
 
+// unknownArgs reports whether t is a type of known kind with a type of no
+// known type inside it: an Option a None alone is, a list [] alone is.
+func unknownArgs(t types.Type) bool {
+	var unknown func(t types.Type) bool
+	unknown = func(t types.Type) bool {
+		switch tt := types.Unwrap(t).(type) {
+		case nil, types.AnyType:
+			return true
+		case types.ListType:
+			return unknown(tt.Elem)
+		case types.MapType:
+			return unknown(tt.Val)
+		case types.TupleType:
+			return slices.ContainsFunc(tt.Elems, unknown)
+		case types.StructType:
+			return slices.ContainsFunc(tt.Args, unknown)
+		case types.SumType:
+			return slices.ContainsFunc(tt.Args, unknown)
+		}
+		return false
+	}
+	return t != nil && !types.IsAny(types.Unwrap(t)) && unknown(t)
+}
+
 // leanRune writes a code point as a Lean Char: a printable ASCII character as
 // itself, \n, \t, \\ and \' as they are, and any other with \u, which takes
 // exactly four hex digits. Above 0xFFFF there is no such escape, so the
@@ -814,10 +838,18 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 			}
 			// The checker's type is the binding's, not whatever Lean would
 			// infer for the expression: `1 - 2` is a Nat to Lean unless it is
-			// told.
-			if ty, ok := t.e.info.ExprTypes[s.Value]; ok {
+			// told. A type written on the binding comes first, as it says
+			// what the value may not (`o Option[Int] := None`).
+			ty, written := t.e.info.BindingTypes[s]
+			if !written {
+				ty = t.e.info.ExprTypes[s.Value]
+			}
+			if ty != nil {
 				if lt, why := t.e.leanType(ty); why == "" {
 					vt = lt
+				} else if vt == "" && !written && unknownArgs(ty) {
+					// Lean cannot work out what nothing in the program says.
+					return "", unsup("the type of the binding %s is not known in full, as %s does not say it: write the type on the binding", s.Name, ast.ExprString(s.Value))
 				}
 			}
 			prev, had := t.vars[s.Name]
