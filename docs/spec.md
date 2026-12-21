@@ -4561,9 +4561,10 @@ build as the package is refused too: one that starts with `_`, ends in `_test`
 (a test file), or ends in `_` and a system or an architecture, such as
 `rules_windows` or `rules_arm64` (built only there).
 
-The file is checked as `whisker check` checks it, with purity checked strictly
-as `verify -strict` does (see [Pure Functions and Effects](#pure-functions-and-effects)),
-and a file with an error is refused with it. So a function that cannot be shown
+The file is type-checked with purity checked strictly, as `verify -strict` does
+(see [Pure Functions and Effects](#pure-functions-and-effects)), and a file
+with an error is refused with it. Contracts are not verified here: run
+`whisker check` (or `whisker verify`) for that, as CI does. So a function that cannot be shown
 to have no side effects, because it calls a method of a Go value or a value
 whose type is not known, has to be declared `effect fn`: left unmarked it is an
 error that names it (`function note is pure, so it cannot call
@@ -4601,8 +4602,9 @@ a function:
   renamed in the package, and the exported function keeps its upper-cased name
   (`fn make` is `Make`). So is a type or variant named `rt` (the runtime the
   package imports), `fmt` or as Go predeclares: `type rt struct` is the Go
-  type `rt_kw_rt`. A type parameter named as Go predeclares is renamed the same
-  way: `type Box[any]` is `type Box[rt_kw_any any]`.
+  type `rt_kw_rt`. A type parameter is given a fresh name, so that one named as
+  Go predeclares or as a type of the package hides nothing: `type Box[any]` is
+  `type Box[__T1 any]`.
 
 Values cross between Go and Whisker as the bridge of `import go` converts them,
 and the package converts at the boundary of each exported function:

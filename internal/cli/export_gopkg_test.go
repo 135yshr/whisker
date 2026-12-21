@@ -195,11 +195,12 @@ func TestExportGoRefusesABindingThatCallsAnEffectFunctionThatCallsGo(t *testing.
 	}
 }
 
-// The help says the file is checked as whisker check checks it, and that a
-// function that cannot be shown pure has to be declared effect fn.
+// The help says purity is checked strictly while contracts are left to whisker
+// check, and that a function that cannot be shown pure has to be declared
+// effect fn.
 func TestExportGoHelpSaysTheFileIsCheckedStrictly(t *testing.T) {
 	help := strings.Join(strings.Fields(helpText(t, "export")), " ")
-	for _, want := range []string{"checked as whisker check checks it", "until it is declared effect fn, and is then skipped"} {
+	for _, want := range []string{"purity checked strictly", "run whisker check to verify its contracts", "until it is declared effect fn, and is then skipped"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("whisker help lacks %q:\n%s", want, help)
 		}
