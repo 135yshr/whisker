@@ -829,8 +829,10 @@ exported functions can still call it. The top-level bindings run once, in
 order, as the package is loaded, and one with side effects fails the command;
 every other top-level statement, and every test, is left out and reported as
 skipped. A Result[T, E] is returned as (T, error), a Result[Unit, E] as just
-error, and errors.As gives the E back; a function that returns Unit returns
-nothing. A broken contract, an overflow or a division by zero panics with a
+error. An Err is an *Error[E], which errors.As gives back given a pointer to an
+*Error[E], whatever E is, and whose Value is the E; when E is a sum type (a Go
+interface), errors.As also gives the E itself. A function that returns Unit
+returns nothing. A broken contract, an overflow or a division by zero panics with a
 *rt.Defect. A record is a Go struct with its fields upper-cased, a sum type an
 interface with a struct for each variant, a tuple Tuple2 to Tuple8. A function
 that takes or gives what Go cannot be handed, such as a function value, fails

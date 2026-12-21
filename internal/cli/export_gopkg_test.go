@@ -140,6 +140,21 @@ func TestExportGoRefusesABindingThatCallsGo(t *testing.T) {
 	}
 }
 
+// errors.As panics given a pointer to a string or a record, so the help says
+// that an Err is recovered as an *Error[E], whose Value is the E, and as the E
+// itself only when E is a sum type, as the spec does.
+func TestExportGoHelpSaysHowAnErrIsRecovered(t *testing.T) {
+	help := strings.Join(strings.Fields(helpText(t, "export")), " ")
+	if strings.Contains(help, "errors.As gives the E back") {
+		t.Errorf("errors.As cannot give back any E:\n%s", help)
+	}
+	for _, want := range []string{"*Error[E]", "Value", "sum type"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("whisker help lacks %q:\n%s", want, help)
+		}
+	}
+}
+
 func TestExportGoNeedsADirectory(t *testing.T) {
 	_, errs, code := exportGo(t, "rules.wsk", addWsk)
 	if code == 0 || !strings.Contains(errs, "-o") {
