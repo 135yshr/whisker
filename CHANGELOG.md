@@ -1,3 +1,8 @@
+# [v0.113.1](https://github.com/135yshr/whisker/compare/v0.113.0...v0.113.1) (2026-12-21)
+
+## 🐛 Bug Fixes
+- [`62d33cb`](https://github.com/135yshr/whisker/commit/62d33cb)  fix: -timeout reaches the evaluation of a Go model, and the regexp and password theorem tests give z3 the time a busy machine needs (#191) (Issues: [`#191`](https://github.com/135yshr/whisker/issues/191) [`#190`](https://github.com/135yshr/whisker/issues/190))
+
 # [v0.113.0](https://github.com/135yshr/whisker/compare/v0.112.0...v0.113.0) (2026-12-20)
 
 ## ✨ New Features
