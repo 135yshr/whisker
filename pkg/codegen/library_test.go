@@ -420,3 +420,11 @@ func TestSkippedIsInTheOrderOfTheFile(t *testing.T) {
 		t.Errorf("Skipped should be in the order of the file:\ngot  %q\nwant %q", got, want)
 	}
 }
+
+// A binding named as the package itself uses a name (rt, init, main) is
+// renamed in Go, and is still a binding of the package that a function reads,
+// whether it binds one name or takes a tuple apart.
+func TestBindingNamedAsThePackageUsesANameIsReadByAFunction(t *testing.T) {
+	mustGeneratePackage(t, "rt := 8\n\nfn value() Int { rt }\n")
+	mustGeneratePackage(t, "(init, main) := (8, 9)\n\nfn value() Int { init + main }\n")
+}

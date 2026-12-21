@@ -44,10 +44,12 @@ effect fn listHosts() Int {
 }
 print(listHosts())
 
-// A binding named after something the generator emits stays a local of the
-// wrapper, as it was before hoisting existed, rather than redeclaring it.
+// A binding named after something the generator emits is renamed in Go, so
+// it is hoisted as any other is, and a function reads it.
 main := "not the entry point"
 print(main)
+fn readMain() String { main }
+print(readMain())
 
 // A function may be written above a binding it reads, so long as the binding
 // runs before the call does. The bindings are hoisted to package scope and
