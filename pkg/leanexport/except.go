@@ -13,8 +13,8 @@ import (
 // each place it can stop and `.ok` with its value where it returns. A place is
 // one `verify` asks about (see Verify in docs/spec.md): a Whisker division or
 // remainder of integers by what may be 0, an operation of integers whose
-// result can leave the 64-bit range, and an int handed to a Go integer it may
-// not fit; in Go, a division by zero, a
+// result can leave the 64-bit range, an index of a list out of its range, and
+// an int handed to a Go integer it may not fit; in Go, a division by zero, a
 // negative shift count, a nil pointer, a `panic`, and a Go pointer handed to
 // Whisker that is nil. A call of a definition that can stop can stop too. A
 // definition with no such place, that calls none that has one, returns its
@@ -99,6 +99,14 @@ func (s *steps) bind(m, typ string) string {
 	s.pre = append(s.pre, step{name: n, typ: typ, m: m})
 	s.n++
 	return n
+}
+
+// place adds a binding of m, a term of an Except that gives .error of its
+// own, a place the definition can stop at, as a check is; it answers the name
+// that holds its value.
+func (s *steps) place(m, typ string) string {
+	s.checks++
+	return s.bind(m, typ)
 }
 
 // pureName answers how Lean's pure is written: by its full name where a

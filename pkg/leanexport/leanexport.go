@@ -5,7 +5,9 @@
 // structs, sum types and new types of the program and Option and Result (see
 // datatype.go), arithmetic and comparison, `if`, `match` (a list, a tuple or a
 // value of a declared type taken apart included), `let`, a tuple binding, field
-// reads, record updates, and calls of other pure functions and of constructors.
+// reads, record updates, calls of other pure functions and of constructors,
+// and the list builtins len, map, parMap, filter, fold and toBytes, with the
+// lambdas handed to them, and a list's index (see listbuiltin.go).
 // The result is a definition per function, ordered so that each comes after
 // those it calls, with mutually recursive ones in a `mutual` block. A function
 // that uses anything else (dicts, a type that contains itself, a parameter with
@@ -1193,7 +1195,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		if !ok {
 			return "", "", unsup("a call of %s is not supported", ast.ExprString(e.Fn))
 		}
-		if term, typ, err, isBuiltin := t.builtin(e, id); isBuiltin {
+		if term, typ, err, isBuiltin := t.builtin(e, id, parent); isBuiltin {
 			return term, typ, err
 		}
 		if term, typ, err, isCtor := t.construct(e, id, parent); isCtor {
@@ -1201,7 +1203,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		callee, ok := t.e.funcs[id.Name]
 		if !ok || !t.e.info.FuncRefs[id] {
-			return "", "", unsup("it calls %s, which is a builtin or not a function it can see", id.Name)
+			return "", "", unsup("it calls %s, which is not a function it can see", id.Name)
 		}
 		if callee.Effect {
 			return "", "", unsup("it calls %s, which has side effects", id.Name)
@@ -1229,6 +1231,8 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		return wrap(strings.Join(parts, " "), precApp), rt, nil
 	case *ast.MatchExpr:
 		return t.match(e, parent)
+	case *ast.IndexExpr:
+		return t.index(e)
 	case *ast.TupleLit:
 		parts := make([]string, len(e.Elems))
 		for i, el := range e.Elems {
@@ -1263,27 +1267,6 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		return fmt.Sprintf("(%s : %s)", lit, lt), lt, nil
 	}
 	return "", "", unsup("the expression %s is not supported", ast.ExprString(e))
-}
-
-// builtin writes a call of a builtin that is written: len of a string, the
-// number of its bytes, as an Int. ok is false for any other call, which is
-// left to the caller.
-func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident) (term, typ string, bad *unsupported, ok bool) {
-	if id.Name != "len" || t.e.info.TakenByBinding[id] || t.e.info.FuncRefs[id] || len(e.Args) != 1 {
-		return "", "", nil, false
-	}
-	if _, isString := types.Unwrap(t.e.info.ExprTypes[e.Args[0]]).(types.StringType); !isString {
-		return "", "", nil, false
-	}
-	s, _, err := t.expr(e.Args[0], precAtom)
-	if err != nil {
-		return "", "", err, true
-	}
-	// It asks nothing: a theorem takes each string parameter shorter than
-	// 2^63 bytes, and the program holds no longer string, so the length is an
-	// Int of the program. A longer one built in Lean (s ++ s) is one the
-	// program never reaches.
-	return "(" + atom(s) + ".length : Int)", "Int", nil, true
 }
 
 // match writes a match as a Lean `match` when its arms are literals and `_`,
@@ -1527,8 +1510,8 @@ func (t *fnTranslator) nameTaken(n string) bool {
 }
 
 // boundNames lists every name a run of statements binds, at any depth, a name
-// a pattern binds included, so a name made up outside a branch is not hidden by
-// one bound inside it.
+// a pattern or a lambda binds included, so a name made up outside a branch is
+// not hidden by one bound inside it.
 func boundNames(stmts []ast.Stmt, into map[string]bool) {
 	for _, stmt := range stmts {
 		for n := range ast.Preorder(stmt) {
@@ -1537,6 +1520,10 @@ func boundNames(stmts []ast.Stmt, into map[string]bool) {
 				into[s.Name] = true
 			case *ast.BindPattern:
 				into[s.Name] = true
+			case *ast.LambdaExpr:
+				for _, p := range s.Params {
+					into[p.Name] = true
+				}
 			}
 		}
 	}

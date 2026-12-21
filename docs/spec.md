@@ -1844,8 +1844,9 @@ Three tools use contracts:
   it can stop are the ones [Verify](#verify) asks about: a division or remainder
   of integers by a value that may be `0` (a literal other than `0` asks nothing,
   and neither does a `Float`), an operation of integers whose result can leave
-  the 64-bit range (below), an `Int` handed to a Go integer it may not fit, and
-  in Go a division by zero, a negative shift count, a nil pointer, a `panic`,
+  the 64-bit range (below), an index of a list that may be out of its range
+  (below), an `Int` handed to a Go integer it may not fit, and in Go a division
+  by zero, a negative shift count, a nil pointer, a `panic`,
   and a Go pointer that is handed to Whisker nil. A call of a function that can
   stop can stop too. `Whisker.Defect` is an `inductive` written at the top of
   the file, after the namespace, with one constructor for each kind of defect:
@@ -1924,7 +1925,34 @@ Three tools use contracts:
   program could not hold in memory. `==` and `!=` are the lists' equality and
   `+` their `++`, and Go's `<`, `<=`, `>` and `>=` the lists' order, which
   compares the bytes in turn as Go does: a prefix comes first, and a byte above
-  `0x7f` after every ASCII one. `len` of a list is not written yet.
+  `0x7f` after every ASCII one.
+
+  The list builtins are written as their counterparts of Lean's core.
+  `len(xs)` of a list is its length, `(xs.length : Int)`, as of a string; a
+  theorem does not bound the length of a list, so `len(xs) + 1` gives `.error
+  .overflow` of a list of 2^63 - 1 elements. `toBytes(s)` is the bytes of `s`,
+  each an `Int` from 0 to 255 as the program has it, `List.map (fun (b :
+  UInt8) => (b.toNat : Int)) s`. `map(xs, f)` and `parMap(xs, f)` are
+  `List.map f xs`, given the type of the list (`(List.map (fun (x : Int) => 0)
+  xs : List Int)`), `filter(xs, p)` is `List.filter p xs`, and `fold(xs, init,
+  f)` is `List.foldl f init xs`, which folds from the left, `f` taking what was
+  folded so far and then the element, as the program does. A lambda handed to
+  them is a Lean `fun` whose parameters have the types the checker gave them
+  (`fun (b : Int) => b < 33 || b > 126`), and its body is written as a
+  function's is; a pure function of the program is handed by its name. Where
+  the function can stop, they are `List.mapM`, `List.filterM` and
+  `List.foldlM`, the lambda a `do` of its own, and each goes through the list
+  in order and gives the first `.error`, as the program stops at the first
+  element it stops on (`parMap` too, which stops at the lowest index that
+  fails). `xs[i]` of a list is the element at `i`, and an index that is
+  negative or past the end stops the program: `if i < 0 then .error .index`,
+  then `match xs[i.toNat]? with | some v => pure v | none => .error .index`
+  (only the `match` for a literal such as `xs[0]`). In a contract a lambda is
+  written on the theorem's line, and one whose body has statements is not
+  written yet. Any other builtin (`flatMap`, `keys`, `toString`, ...) is not
+  written yet, called or handed to `map`: the function is skipped, with the
+  builtin named (`skipped: flat (it calls the builtin flatMap, which is not
+  written yet)`).
 
   The structs, sum types and new types of the program are Lean types, declared
   ahead of the definitions, each after the types it holds, when a definition or

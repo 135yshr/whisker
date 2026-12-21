@@ -63,15 +63,6 @@ func TestLenOfAStringIsTheNumberOfItsBytes(t *testing.T) {
 		"\nexample : accent = 2 := by decide\n\nend Whisker\n", 1))
 }
 
-// [AC3] len of a list is still left to the list builtins (#198): the
-// function is skipped, naming len.
-func TestLenOfAListIsNotWrittenYet(t *testing.T) {
-	r := export(t, "fn size(xs List[Int]) Int { len(xs) }\n", leanexport.Options{})
-	if len(r.Skipped) != 1 || !strings.Contains(r.Skipped[0].Reason, "len") {
-		t.Errorf("skipped: %v", r.Skipped)
-	}
-}
-
 // [AC4] == and != of strings are the lists' equality, and + their ++.
 func TestStringEqualityAndJoiningAreTheLists(t *testing.T) {
 	wantsWhisker(t, "fn same(a String, b String) Bool { a == b && a != b + \"x\" }\n",
