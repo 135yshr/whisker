@@ -156,12 +156,26 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		changed = false
 		for name, b := range bodies {
 			for callee := range b.calls {
-				if _, ok := bodies[callee]; !ok {
-					reasons[name] = fmt.Sprintf("it calls %s, which cannot be exported", callee)
-					delete(bodies, name)
-					changed = true
-					break
+				if _, ok := bodies[callee]; ok {
+					continue
 				}
+				reasons[name] = fmt.Sprintf("it calls %s, which cannot be exported", callee)
+				if r := reasons[callee]; r != "" && slices.Contains(e.goLoops[name], callee) {
+					// A loop's definition is the function's own text.
+					reasons[name] = r
+				}
+				delete(bodies, name)
+				changed = true
+				break
+			}
+		}
+	}
+
+	// A loop's definition goes with the function it is in.
+	for owner, loops := range e.goLoops {
+		if _, ok := bodies[owner]; !ok {
+			for _, l := range loops {
+				delete(bodies, l)
 			}
 		}
 	}
@@ -188,6 +202,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	// program's: a group keeps that order.
 	var names []string
 	for _, g := range e.goOrder {
+		names = append(names, e.goLoops[g.name]...)
 		names = append(names, g.name)
 	}
 	for _, f := range order {
@@ -244,7 +259,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			bd := bodies[n]
 			// Functions that call each other are recursive too, though neither
 			// calls itself.
-			if (bd.recursive || len(g) > 1) && !contains(notes, noteRecursion) {
+			if ((bd.recursive && bd.measure == "") || len(g) > 1) && !contains(notes, noteRecursion) {
 				notes = append(notes, noteRecursion)
 			}
 			if bd.goDef && !contains(notes, noteGo) {
@@ -369,6 +384,9 @@ type exporter struct {
 	defectName string
 	bytes      string
 	bytesName  string
+	// goLoops holds, by the Lean name of a Go function, the definitions of
+	// its loops, in order.
+	goLoops map[string][]string
 	// wordBits is the width of a Go int in the module when a Go len in it
 	// says it is below 64 (32 for GOARCH=386): a string of the program is
 	// then shorter than 2^(wordBits-1) bytes. It is 0 when nothing says so.
@@ -471,6 +489,9 @@ type body struct {
 	own, monadic bool
 	// types holds the types of the program the body uses (see datatype.go).
 	types map[string]bool
+	// measure is the termination proof written under the body, for a Go
+	// loop's definition (see goloop.go): "" where Lean is left to find one.
+	measure string
 }
 
 type param struct {
@@ -551,6 +572,30 @@ func (e *exporter) leanType(t types.Type) (lean, reason string) {
 		return "", fmt.Sprintf("it uses the Go type %s, which is not a struct a Go function written here was read with", t)
 	}
 	return "", fmt.Sprintf("the type %s is not supported", t)
+}
+
+// unknownArgs reports whether t is a type of known kind with a type of no
+// known type inside it: an Option a None alone is, a list [] alone is.
+func unknownArgs(t types.Type) bool {
+	var unknown func(t types.Type) bool
+	unknown = func(t types.Type) bool {
+		switch tt := types.Unwrap(t).(type) {
+		case nil, types.AnyType:
+			return true
+		case types.ListType:
+			return unknown(tt.Elem)
+		case types.MapType:
+			return unknown(tt.Val)
+		case types.TupleType:
+			return slices.ContainsFunc(tt.Elems, unknown)
+		case types.StructType:
+			return slices.ContainsFunc(tt.Args, unknown)
+		case types.SumType:
+			return slices.ContainsFunc(tt.Args, unknown)
+		}
+		return false
+	}
+	return t != nil && !types.IsAny(types.Unwrap(t)) && unknown(t)
 }
 
 // leanRune writes a code point as a Lean Char: a printable ASCII character as
@@ -795,10 +840,18 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 			}
 			// The checker's type is the binding's, not whatever Lean would
 			// infer for the expression: `1 - 2` is a Nat to Lean unless it is
-			// told.
-			if ty, ok := t.e.info.ExprTypes[s.Value]; ok {
+			// told. A type written on the binding comes first, as it says
+			// what the value may not (`o Option[Int] := None`).
+			ty, written := t.e.info.BindingTypes[s]
+			if !written {
+				ty = t.e.info.ExprTypes[s.Value]
+			}
+			if ty != nil {
 				if lt, why := t.e.leanType(ty); why == "" {
 					vt = lt
+				} else if vt == "" && !written && unknownArgs(ty) {
+					// Lean cannot work out what nothing in the program says.
+					return "", unsup("the type of the binding %s is not known in full, as %s does not say it: write the type on the binding", s.Name, ast.ExprString(s.Value))
 				}
 			}
 			prev, had := t.vars[s.Name]
@@ -1709,15 +1762,19 @@ func (e *exporter) def(n string, b *body) string {
 	for _, p := range b.params {
 		fmt.Fprintf(&head, " (%s : %s)", name(p.name), p.typ)
 	}
+	measure := ""
+	if b.measure != "" {
+		measure = b.measure + "\n"
+	}
 	if b.monadic {
 		fmt.Fprintf(&head, " : Except %s %s := do", e.defect, atom(b.ret))
-		return head.String() + "\n" + indent(b.term) + "\n"
+		return head.String() + "\n" + indent(b.term) + "\n" + measure
 	}
 	fmt.Fprintf(&head, " : %s :=", b.ret)
 	if !strings.Contains(b.term, "\n") {
-		return head.String() + " " + b.term + "\n"
+		return head.String() + " " + b.term + "\n" + measure
 	}
-	return head.String() + "\n" + indent(b.term) + "\n"
+	return head.String() + "\n" + indent(b.term) + "\n" + measure
 }
 
 // theorems writes the contract of fn as theorems: one per ensures clause, with
@@ -1812,6 +1869,9 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		maxStr = fmt.Sprintf("2 ^ %d", e.wordBits-1)
 	}
 	for _, p := range b.params {
+		if e.boundParts(p.src) > boundBudget {
+			return nil, false, fmt.Sprintf("its parameter %s, of the type %s, holds more than %d integers and strings, which a theorem would bound each on its own", p.name, types.Spell(p.src), boundBudget)
+		}
 		bound, signed := e.rangeBound(p.src, name(p.name), maxStr, func() string {
 			n := "e"
 			for local[n] || taken[n] || n == p.name {

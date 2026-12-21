@@ -98,11 +98,15 @@ func TestExportLeanWritesTheGuardrailPolicy(t *testing.T) {
 	if code := runExport([]string{"lean", path}, &out, &errOut); code != 0 {
 		t.Fatalf("code %d:\n%s", code, errOut.String())
 	}
+	// Both functions are looked at, so a policy without one of them fails
+	// here rather than passing with nothing checked.
+	found := 0
 	for _, s := range prog.Stmts {
 		fn, ok := s.(*ast.FuncStmt)
 		if !ok || !slices.Contains([]string{"decide", "strictest"}, fn.Name) {
 			continue
 		}
+		found++
 		if strings.Contains(errOut.String(), "skipped: "+fn.Name+" ") || !strings.Contains(out.String(), "\ndef "+fn.Name+" ") {
 			t.Errorf("%s is not written:\n%s", fn.Name, errOut.String())
 		}
@@ -115,5 +119,8 @@ func TestExportLeanWritesTheGuardrailPolicy(t *testing.T) {
 				t.Errorf("no theorem %s in:\n%s", n, out.String())
 			}
 		}
+	}
+	if found != 2 {
+		t.Errorf("%d of decide and strictest found in %s, want both", found, path)
 	}
 }

@@ -1846,8 +1846,9 @@ Three tools use contracts:
   and neither does a `Float`), an operation of integers whose result can leave
   the 64-bit range (below), an index of a list that may be out of its range
   (below), an `Int` handed to a Go integer it may not fit, and in Go a division
-  by zero, a negative shift count, a nil pointer, a `panic`,
-  and a Go pointer that is handed to Whisker nil. A call of a function that can
+  by zero, a negative shift count, a nil pointer, a `panic`, an index of a
+  string out of range, and a Go pointer that is handed to Whisker nil. A call
+  of a function that can
   stop can stop too. `Whisker.Defect` is an `inductive` written at the top of
   the file, after the namespace, with one constructor for each kind of defect:
   `divByZero`, `overflow`, `index`, `nil`, `shift` and `panic` (`Defect_` where
@@ -1896,7 +1897,10 @@ Three tools use contracts:
   other sum type by a `match` on its variants, in which a variant that holds
   none is `True` (`match s with | Shape.Circle e1 => -2 ^ 63 ≤ e1 ∧ e1 < 2 ^
   63 | Shape.Dot => True`); the hypothesis of a parameter that holds an `Int` is named
-  `_range`, and one of only `UInt`s and `String`s `_lt`. Lean's `omega` reasons
+  `_range`, and one of only `UInt`s and `String`s `_lt`. A parameter that holds
+  more than 1000 of them, as a type that holds another twice, which holds
+  another twice, and so on, can, leaves the function's contract out, with a
+  reason that names the parameter's type. Lean's `omega` reasons
   about `Int` and `Nat` directly, so it proves such bounds. A clause that can
   stop is worked out in `Except` too: a `requires` is the hypothesis that it
   gives `.ok true`, and an `ensures` the conclusion, `((if y == 0 then .error
@@ -1968,11 +1972,20 @@ Three tools use contracts:
   declares with `Ok` and `Err`, not Lean's `Except`, which says where a function
   stops (`Result_` where the program declares a type called `Result`, as
   `Bytes_` and `Defect_` are where it declares `Bytes` or `Defect`). A generic
-  type of the program is a type with parameters too (`structure Pair (A : Type)
-  (B : Type)`, `Pair Int Bool`). A constructor call is the constructor applied
+  type of the program is a type with parameters too (`structure Pair (α : Type)
+  (β : Type)`, `Pair Int Bool`), named α, β, ... in order rather than as the
+  program names them, so a parameter called `Nat` or `Whisker` does not hide
+  the `Nat` a `UInt` is or the `Whisker.Bytes` a `String` is (a letter the
+  program declares a type as, or a field of the type has as its name, is passed
+  over). A constructor call is the constructor applied
   to the fields (`Action.Write Area.Source`, `Point.mk 3 7`, `Age.mk 3`), with
   its type given when the type is generic (`(Option.some 1 : Option Int)`), as
-  Lean would read the numeral as a `Nat`; `p.x` is the projection, and a field
+  Lean would read the numeral as a `Nat`. A binding takes the type written on
+  it (`o Option[Int] := None` is `let o : Option Int := Option.none`); one with
+  no type written whose value says no type arguments, `b := None`, leaves its
+  function out with a reason that names the binding, as Lean cannot work them
+  out either, while `b.item == None` is written as it is. `p.x` is the
+  projection, and a field
   that every variant of a sum has is a `match` that takes it out of each;
   `{ p | x: 1 }` is `{ p with x := 1 }`; and a constructor pattern, or a
   variant with no fields, is the Lean pattern (`| Action.Write area =>`,
@@ -2011,11 +2024,44 @@ Three tools use contracts:
   (`if x < -2 ^ 31 || x >= 2 ^ 31` for an `int32`, `if x < 0 || x >= 2 ^ 8` for
   a `uint8`, `if x < 0` for a `uint64`), and a literal that fits is handed over
   as it is; a `uint64` that comes back as an `Int` gives `.error .overflow`
-  above the largest `Int`. A loop, a slice, a map, an `error`, several results,
-  a method, and a byte, a part or the runes of a string are not written: the Go
-  function is skipped with the reason, and so is a function that calls it. A
-  recursive Go function needs its termination shown in Lean, as a Whisker one
-  does; `prove` names it as the file does, `### termination lib.Depth`.
+  above the largest `Int`. Go's `s[i]` of a string is its byte at `i`, a
+  `UInt8` (`s[i.toInt.toNat]!`), and `s[i:j]`, `s[i:]` and `s[:j]` are its
+  bytes from `i` up to `j` (`(s.take j.toInt.toNat).drop i.toInt.toNat`); an
+  index out of range, a bound that is negative or past the end, and `i > j`
+  give `.error .index`, as Go panics there (`if i.toInt < 0 || i.toInt >=
+  s.length then .error .index`).
+
+  A loop that `verify` reads (see [Go functions that are
+  pure](#go-functions-that-are-pure)), `for i := a; i < b; i++`, `for i :=
+  range n` or `for i, x := range xs`, is a definition of its own, named after
+  the function and numbered (`lib.Printable.loop1`), recursive on a counter
+  `k` that runs from `a` up to the bound `hi`, both worked out once before the
+  loop: an `Int` where the index is signed and a `Nat` where it is not, so
+  that `k + 1` does not wrap, with the index of its Go width at the head of
+  the body (`let i : Int64 := Int64.ofInt k`). The definition takes the
+  variables of the function its body reads, then `hi` and `k`. A search, whose
+  body assigns nothing declared outside it, gives `some` of what the first
+  iteration that returns returns, or `none`, and the function goes on after
+  the loop (`match lib.Printable.loop1 s (Int64.ofNat s.length).toInt 0 with |
+  some r => r | none => ...`); a fold, whose body assigns variables declared
+  outside it, takes them after `k` and gives them back as the loop leaves
+  them, and the function binds them again (`let (a, b) := lib.Sum.loop1
+  n.toNat 0 a b`). A loop whose body can stop is written into `Except` as a
+  function is. A loop whose body always returns does not call itself and needs
+  no termination proof; any other carries its own, as `hi - k` decreases at
+  each call: `termination_by (hi - k).toNat` (`hi - k` of a
+  `Nat`) and `decreasing_by all_goals omega` under its body, which Lean takes
+  before any proof, and `prove` asks for none. A fold whose body also
+  returns, which `verify` does not read either, and a range over the runes of
+  a string are not written yet; a loop `verify` does not read at all (a loop
+  inside a loop, `for cond { }`, `break`) leaves the Go function not pure, and
+  the program does not check, with the reason `verify` gives.
+
+  A slice, a map, an `error`, several results, a method, and the runes of a
+  string are not written: the Go function is skipped with the reason, and so
+  is a function that calls it. A recursive Go function needs its termination
+  shown in Lean, as a Whisker one does; `prove` names it as the file does,
+  `### termination lib.Depth`.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
   fill in each `sorry`; see [Prove](#prove).
 - `whisker export go <file> -o <dir>` writes the file as a Go package that a Go
@@ -2060,7 +2106,9 @@ The AI is not trusted; Lean decides. The AI supplies only the text of proofs, in
 sections: `### proof <theorem>` for the tactics of a theorem, `### termination
 <definition>` for a `termination_by` or `decreasing_by` clause under a
 recursive definition, and `### lemmas` for theorems of its own, put ahead of
-the theorems to prove. The definitions and the statements are written by
+the theorems to prove. The definition of a Go loop carries its own
+termination proof, so the AI is not asked for one, and a section that gives
+one is turned away. The definitions and the statements are written by
 `whisker`, not by the AI. Before Lean sees an answer, one is turned away that
 uses `sorry`, `admit`, `axiom` or `native_decide`, that declares anything other
 than a theorem among the lemmas, or that could change what a statement means
