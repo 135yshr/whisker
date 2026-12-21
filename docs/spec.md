@@ -1972,8 +1972,9 @@ Three tools use contracts:
   outside it, takes them after `k` and gives them back as the loop leaves
   them, and the function binds them again (`let (a, b) := lib.Sum.loop1
   n.toNat 0 a b`). A loop whose body can stop is written into `Except` as a
-  function is. The definition carries its own termination proof, as `hi - k`
-  decreases at each call: `termination_by (hi - k).toNat` (`hi - k` of a
+  function is. A loop whose body always returns does not call itself and needs
+  no termination proof; any other carries its own, as `hi - k` decreases at
+  each call: `termination_by (hi - k).toNat` (`hi - k` of a
   `Nat`) and `decreasing_by all_goals omega` under its body, which Lean takes
   before any proof, and `prove` asks for none. A fold whose body also
   returns, which `verify` does not read either, and a range over the runes of

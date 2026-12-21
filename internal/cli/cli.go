@@ -820,8 +820,9 @@ theorem about every string covers those that are not valid UTF-8; len("é") is 2
 theorem assumes each String parameter is shorter than 2^63 bytes, as a Go string is
 (2^31 where a Go len in the module gives a 32-bit int).
 
-A Go loop that verify reads is a def of its own (lib.F.loop1), recursive on its index,
-which carries its termination proof: a search gives what its body returns, a fold the
+A Go loop that verify reads is a def of its own (lib.F.loop1), recursive on its index
+and then carrying its termination proof (a loop whose body always returns is not
+recursive and needs none): a search gives what its body returns, a fold the
 variables it assigns. A range over the runes of a string, which verify reads, is not
 written yet: its function is skipped. s[i] of a Go string is its byte, a UInt8, and s[i:j] its bytes;
 an index out of range gives .error .index.
@@ -874,7 +875,7 @@ written, with the proofs in place, to standard output or to the file given with 
 
 The AI is not trusted: Lean decides. The AI writes only the proofs, never the
 statements, which stay as export lean wrote them, nor the termination proof of a Go
-loop's definition, which export lean writes. An answer that uses sorry, admit,
+loop's recursive definition, which export lean writes. An answer that uses sorry, admit,
 axiom or native_decide, or that adds a notation, an instance, an option or a
 command, is turned away before Lean sees it. A proof is taken only when Lean ends
 with status 0, reports no error and no sorry, and every theorem and definition
