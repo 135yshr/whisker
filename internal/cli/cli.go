@@ -875,6 +875,9 @@ Each function is reported as one of:
                                       exit status, unless -strict is given for a
                                       function with a contract
 
+A counterexample names the clause it breaks on the line under it, after the
+clause's requirement ID when it has one: breaks: PASSWORD-2 (ensures result).
+
 Integers are bit vectors of their own width, so overflow wraps around as it does
 in the program. A division adds a proof that the divisor is not zero, and xs[i] a proof that
 the index is in range.

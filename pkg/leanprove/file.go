@@ -29,7 +29,8 @@ type File struct {
 }
 
 var (
-	theoremLine   = regexp.MustCompile(`^theorem (\S+) .* := by sorry$`)
+	// The theorem of a clause with a requirement ID is protected.
+	theoremLine   = regexp.MustCompile(`^(?:protected )?theorem (\S+) .* := by sorry$`)
 	defLine       = regexp.MustCompile(`^def (\S+)`)
 	namespaceLine = regexp.MustCompile(`^namespace (\S+)$`)
 )

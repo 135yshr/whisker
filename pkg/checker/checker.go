@@ -629,6 +629,7 @@ func (c *Checker) addError(pos token.Position, format string, args ...any) {
 // Check type-checks a program and returns type info and any errors.
 func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	c.checkWhiskerNames(prog)
+	c.checkRequirementIDs(prog)
 	// Pre-pass: note every top-level binding's name. A function may be written
 	// above a binding it reads and still be called after that binding runs —
 	// the compiler hoists them to package scope, and the interpreter runs the

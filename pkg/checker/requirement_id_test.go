@@ -1,0 +1,105 @@
+package checker_test
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestTheSameRequirementIDTwiceIsAnError(t *testing.T) {
+	got := contractErrs(t, `fn f(x Int) Int
+  ensures "PASSWORD-2": result > 0
+{
+  x
+}
+
+fn g(x Int) Int
+  requires "PASSWORD-2": x > 0
+{
+  x
+}
+`)
+	if !strings.Contains(got, `requirement ID "PASSWORD-2"`) ||
+		!strings.Contains(got, "the ensures clause of f at line 2") ||
+		!strings.Contains(got, "the requires clause of g at line 8") {
+		t.Errorf("errors:\n%s", got)
+	}
+}
+
+func TestTwoRequirementIDsThatBecomeOneNameAreAnError(t *testing.T) {
+	got := contractErrs(t, `fn f(x Int) Int
+  ensures "PASSWORD-2": result > 0
+  ensures "PASSWORD_2": result > -1
+{
+  x
+}
+`)
+	if !strings.Contains(got, `"PASSWORD-2"`) || !strings.Contains(got, `"PASSWORD_2"`) ||
+		!strings.Contains(got, "PASSWORD_2 in Lean") {
+		t.Errorf("errors:\n%s", got)
+	}
+}
+
+func TestDistinctRequirementIDsAreAccepted(t *testing.T) {
+	got := contractErrs(t, `fn f(x Int) Int
+  requires "PASSWORD-1": x > 0
+  ensures "PASSWORD-2": result > 0
+  ensures result > -1
+{
+  x
+}
+`)
+	if got != "" {
+		t.Errorf("errors:\n%s", got)
+	}
+}
+
+// A function inside another is held to the same rule.
+func TestARequirementIDInANestedFunctionCounts(t *testing.T) {
+	got := contractErrs(t, `fn f(x Int) Int
+  ensures "A-1": result > 0
+{
+  fn g(y Int) Int
+    ensures "A-1": result > 0
+  {
+    y
+  }
+  g(x)
+}
+`)
+	if !strings.Contains(got, `requirement ID "A-1"`) {
+		t.Errorf("errors:\n%s", got)
+	}
+}
+
+// An ID with no character a Lean name takes is named req__, so two such IDs
+// become one name, and are refused as any two are.
+func TestTwoIDsOfNoNameCharacterAreAnError(t *testing.T) {
+	got := contractErrs(t, `fn f(x Int) Int
+  ensures "-": result > 0
+  ensures "要": result > -1
+{
+  x
+}
+`)
+	if !strings.Contains(got, `"-"`) || !strings.Contains(got, `"要"`) || !strings.Contains(got, "req__ in Lean") {
+		t.Errorf("errors:\n%s", got)
+	}
+}
+
+// A function declared inside a lambda in a contract clause is held to the
+// same rule as one declared in a body.
+func TestARequirementIDInAFunctionInAClauseCounts(t *testing.T) {
+	got := contractErrs(t, `fn f() Bool
+  requires (fn() {
+    fn g() Bool
+      ensures "DUP": result
+    { true }
+    g()
+  })()
+  ensures "DUP": result
+{ true }
+`)
+	if !strings.Contains(got, `requirement ID "DUP"`) {
+		t.Errorf("errors:\n%s", got)
+	}
+}

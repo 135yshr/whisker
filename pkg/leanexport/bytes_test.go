@@ -148,6 +148,22 @@ func TestAGoStringFieldAndPointerAreBytes(t *testing.T) {
 	)
 }
 
+// A Go package called Bytes would put its functions inside the type of a
+// string, where s.length in a theorem's bound would be its function length:
+// the type takes a name nothing else in the file has, as the defects do.
+func TestBytesHidesNoGoPackage(t *testing.T) {
+	r := exportGoFiles(t, map[string]string{"lib/lib.go": "package Bytes\n\nfunc Size(s string) int { return length(s) }\n\nfunc length(s string) int { return len(s) + 1 }\n"},
+		"fn size(s String) Int\n  ensures result >= 0\n{\n  lib.size(s)\n}\n")
+	wants(t, r,
+		"namespace Whisker\n\nabbrev Bytes_ := List UInt8\n",
+		"def Bytes.length (s : Whisker.Bytes_) : Int64 := Int64.ofNat s.length + 1\n",
+		"(s : Whisker.Bytes_) (s_lt : s.length < 2 ^ 63)",
+	)
+	if strings.Contains(r.Source, "Whisker.Bytes ") || strings.Contains(r.Source, "abbrev Bytes :=") {
+		t.Errorf("a string is Whisker.Bytes:\n%s", r.Source)
+	}
+}
+
 // [AC2] A Go string literal is its bytes, whatever they are: one that is not
 // valid UTF-8, which Lean's String could not hold, is written as it is.
 func TestAGoStringLiteralThatIsNotUTF8IsItsBytes(t *testing.T) {
@@ -166,6 +182,16 @@ func TestATheoremTakesEachStringBelow2To63Bytes(t *testing.T) {
 	)
 	leanTakesWhole(t, strings.Replace(r.Source, ":= by sorry\n",
 		":= by\n  simp only [short, decide_eq_true_eq]\n  omega\n", 1))
+}
+
+// len is an Int of the program, so a sum with it is checked for overflow as
+// any sum of Ints is; the theorem of a function that can stop, named after
+// its requirement ID, takes the string's bound beside the Int's range.
+func TestLenInASumIsCheckedForOverflowAndBoundedInATheorem(t *testing.T) {
+	wantsWhisker(t, "fn padded(s String, n Int) Int\n  requires n >= 0\n  ensures \"PAD-1\": result >= n\n{\n  len(s) + n\n}\n",
+		"def padded (s : Whisker.Bytes) (n : Int) : Except Whisker.Defect Int := do\n  if (s.length : Int) + n < -2 ^ 63 || (s.length : Int) + n >= 2 ^ 63 then .error .overflow\n  pure ((s.length : Int) + n)\n",
+		"-- PAD-1\nprotected theorem PAD_1 (s : Whisker.Bytes) (n : Int) (s_lt : s.length < 2 ^ 63) (n_range : -2 ^ 63 ≤ n ∧ n < 2 ^ 63) (h1 : n >= 0) : match padded s n with | .ok result => (result >= n) | .error _ => False := by sorry\n",
+	)
 }
 
 // A string inside a tuple or a list parameter is bounded too, beside an Int.

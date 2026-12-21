@@ -1601,6 +1601,73 @@ the line needs. The `values` field holds the whole value, as it is.
 A clause that is itself an error (a function it called failed and the clause
 used `?`) is an ordinary error, passed on as it is.
 
+##### Requirement IDs
+
+A clause may name the requirement it stands for: a string literal and a colon
+before its expression, `requires "PASSWORD-1": allUsable(s)` or
+`ensures "PASSWORD-2": result`. A string followed by a colon is not an
+expression, so `ensures "abc" == s` is still a clause with no ID that compares
+a string. The ID is a name, not part of what the clause asks or promises: it
+changes nothing a run checks or a proof proves. It is used where the clause is
+named.
+
+```whisker
+fn clamp(x Int, lo Int, hi Int) Int
+  requires "CLAMP-1": lo <= hi
+  ensures "CLAMP-2": result >= lo && result <= hi
+{
+  if x < lo { lo } else if x > hi { hi } else { x }
+}
+```
+
+- An ID that is an empty string (`ensures "": result`) is a syntax error.
+- An ID names one clause in a file: two clauses with the same ID, in one
+  function or in two, are an error that names both. So are two IDs that become
+  the same theorem name (below), such as `PASSWORD-2` and `PASSWORD_2`: the
+  file is refused, never a theorem silently renamed.
+- `whisker export lean` names the theorem of an `ensures` clause with an ID
+  after the ID, and writes the ID in a comment above it: each character other
+  than an ASCII letter, a digit or `_` becomes `_`, and a name that would start
+  with a digit or `_` starts with `req_`: Lean takes no name that starts with
+  a digit, nor `_` alone, and keeps the names that start with `_` for its own.
+  A name Lean reserves is written in `«»`, as a definition's is. The theorem
+  is `protected`, so an ID that is a name of Lean's (`Int`, `Bool`) hides
+  nothing the statements after it use: it is reached by its full name,
+  `Whisker.Int`.
+
+  ```text
+  -- CLAMP-2
+  protected theorem CLAMP_2 (x : Int) (lo : Int) (hi : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (lo_range : -2 ^ 63 ≤ lo ∧ lo < 2 ^ 63) (hi_range : -2 ^ 63 ≤ hi ∧ hi < 2 ^ 63) (h1 : lo <= hi) : clamp x lo hi >= lo && clamp x lo hi <= hi := by sorry
+  ```
+
+  `ensures "1-2": ...` is the theorem `req_1_2`, and `ensures "-": ...` or
+  `ensures "要": ...`, which have no character a name takes, `req__`, so the
+  two in one file are refused as any two IDs that become one name are. Moving
+  or reordering clauses that have IDs does not rename their theorems. A clause
+  with no ID is named by its function and its position among the `ensures`,
+  `clamp_ensures_1`,
+  with `_` added when that name is taken, by an ID's theorem too. When an ID's
+  name is the name of a definition in the file, the contract is left out and
+  named with the reason, as one that cannot be translated is. A `requires`
+  clause is a hypothesis, which keeps its name (`h1`, `h2`, ...); its ID is
+  held to the rules above all the same.
+- `whisker verify` names the ID of a clause it disproves before the clause:
+  `breaks: CLAMP-2 (ensures result >= lo && result <= hi)`, and so the ID of
+  a callee's `requires` that a call does not satisfy:
+  `breaks: CLAMP-1 (the call clamp(x, 5, 2) satisfies requires lo <= hi of clamp)`.
+  When two clauses of one function read alike in the report (two `match`
+  expressions are both written `…`), no ID is named, since which of them
+  broke is not known.
+- `whisker guard -since` reads an ID that changed on a clause whose
+  expression did not as information, not as a loosening:
+  `main.wsk: clamp: requires lo <= hi: requirement ID changed from "CLAMP-1" to
+  "CLAMP-4"`, and `requirement ID "CLAMP-1" added` or
+  `requirement ID "CLAMP-1" removed, the clause kept`. Of a function it reads
+  as renamed, these follow the `renamed to` line, under the new name. A
+  clause removed or changed is reported as before, with its ID:
+  `requires removed or changed: "CLAMP-1": lo <= hi`.
+- `whisker fmt` keeps the ID, written `"ID": ` before the expression.
+
 ##### Contracts or errors
 
 A contract states what is true of a correct program. What depends on the world
@@ -1766,31 +1833,33 @@ Three tools use contracts:
   a function it does not prove as `whisker test` does; see [Verify](#verify).
 - `whisker export lean <file>` writes each pure function as a Lean 4 definition
   and each `ensures` as a theorem, with its `requires` as hypotheses and `sorry`
-  for its proof, to be proved in Lean. A function it cannot translate is left
+  for its proof, to be proved in Lean. A theorem is named after the clause's
+  requirement ID when it has one, and by its position (`abs_ensures_1`) when it
+  has none; see [Requirement IDs](#requirement-ids). A function it cannot translate is left
   out and named on standard error as `skipped: name (reason)`; the reason names
   a type in lower case, such as `fn(int) int` and `List[int]`.
 
-  A function that can stop is written as a function into `Except
-  Whisker.Defect T`, so that a theorem proved about it also says it does not
-  stop. The places it can stop are the ones [Verify](#verify) asks about: a
-  division or remainder of integers by a value that may be `0` (a literal other
-  than `0` asks nothing, and neither does a `Float`), an operation of integers
-  whose result can leave the 64-bit range (below), an `Int` handed to a Go
-  integer it may not fit, and in Go a division by zero, a negative shift count,
-  a nil pointer, a `panic`, and a Go pointer that is handed to Whisker nil. A
-  call of a function that can stop can stop too.
-  `Whisker.Defect` is an `inductive` written at the top of the file, after the
-  namespace, with one constructor for each kind of defect: `divByZero`,
-  `overflow`, `index`, `nil`, `shift` and `panic`. Each place gives `.error`
+  A function that can stop is written as a function into `Except Whisker.Defect
+  T`, so that a theorem proved about it also says it does not stop. The places
+  it can stop are the ones [Verify](#verify) asks about: a division or remainder
+  of integers by a value that may be `0` (a literal other than `0` asks nothing,
+  and neither does a `Float`), an operation of integers whose result can leave
+  the 64-bit range (below), an `Int` handed to a Go integer it may not fit, and
+  in Go a division by zero, a negative shift count, a nil pointer, a `panic`,
+  and a Go pointer that is handed to Whisker nil. A call of a function that can
+  stop can stop too. `Whisker.Defect` is an `inductive` written at the top of
+  the file, after the namespace, with one constructor for each kind of defect:
+  `divByZero`, `overflow`, `index`, `nil`, `shift` and `panic` (`Defect_` where
+  a Go package the program calls is named `Defect`). Each place gives `.error`
   with its kind (`if y == 0 then .error .divByZero`), and the body is a `do`
   block in which what a call that can stop gives is bound with `←`, in the order
-  the program meets it, and a value is returned with `pure` (`Pure.pure` where
-  a parameter, a binding or a function is called `pure`). The right side of
-  `&&` and `||` and the arms of a `match` stop only where they run, each in a
-  `do` of its own; a guard that can stop is not written yet, and its function
-  is skipped. A function with none of
-  these places, that calls none that has one, is written as before, returning
-  its value.
+  the program meets it, and a value is returned with `pure` (`Pure.pure` where a
+  parameter, a binding or a function is called `pure`). The right side of `&&`
+  and `||` and the arms of a `match` stop only where they run, each in a `do` of
+  its own, and so does a call in an arm's pattern or range bound, which runs
+  only once the arms before it have failed; a guard that can stop is not written
+  yet, and its function is skipped. A function with none of these places, that
+  calls none that has one, is written as before, returning its value.
 
   An `Int` is Lean's `Int`, the integers, not `Int64`, which wraps around where
   the program stops: each `+`, `-` and `*` of `Int`s whose result can leave the
@@ -1802,7 +1871,8 @@ Three tools use contracts:
   truncate toward zero as Go does (`-7 / 2` is `-3`, and `-7 % 2` is `-1`),
   where Lean's own `/` and `%` round down. A division by a literal other than
   `0` and `-1` asks nothing, and neither does a negative literal such as `-5`,
-  which is a constant. A `UInt` is a `Nat` kept below 2^64 the same way: a `+`
+  which is a constant; a division by the literal `-1` asks only `if a == -2 ^
+  63`. A `UInt` is a `Nat` kept below 2^64 the same way: a `+`
   or `*` whose result is `2 ^ 64` or more, and an `a - b` with `b > a`, give
   `.error .overflow`. Arithmetic on literals alone is given its type, `(1 :
   Int) - 2`, as Lean would read it as `Nat`'s. A clause's arithmetic is checked
@@ -1810,8 +1880,8 @@ Three tools use contracts:
 
   The theorem of a function that can stop states, under the `requires`, that it
   gives `.ok` and that the clause holds of what it gives, with `result` naming
-  it: `match half x y with | .ok result => (result <= x) | .error _ => False`. So
-  a proof shows that the function does not stop on any input the `requires`
+  it: `match half x y with | .ok result => (result <= x) | .error _ => False`.
+  So a proof shows that the function does not stop on any input the `requires`
   allows, and with no `requires` on `y`, `x / y` has no proof, since `y = 0`
   gives `.error`. Each `Int` parameter is an `Int` with the hypothesis that it
   is in the 64-bit range, `(x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63)`, and each
@@ -1827,26 +1897,26 @@ Three tools use contracts:
   (Int.tdiv x y > 0)) : Except Whisker.Defect Bool) = .ok true`.
 
   A `String` is its bytes, `Whisker.Bytes`, which the file declares after the
-  namespace as `abbrev Bytes := List UInt8` when it uses a string, and not
-  Lean's `String`, which holds only valid UTF-8: a Whisker string, and a Go
-  one, holds any bytes, and a theorem about every `Whisker.Bytes` holds of
-  those that are not valid UTF-8 too, such as `[0xff]`. A byte is a `UInt8`,
-  whose type holds its range, and as `Bytes` is an `abbrev`, Lean's lemmas
-  about `List` apply to it. A parameter, a result, a local, an element of a
-  list or a tuple, a field of a Go struct and what a Go pointer points at are
-  all `Whisker.Bytes`. A literal is the list of its UTF-8 bytes, `"é"` is
-  `([195, 169] : Whisker.Bytes)` and `""` is `([] : Whisker.Bytes)`, in a
-  `match` pattern too. `len(s)` is the number of bytes, `(s.length : Int)`, so
-  `len("é")` is `2` as in the program, and Go's `len(s)` is `Int64.ofNat
-  s.length`. A list can be any length, while a string's length is a Go `int`,
-  below 2^63: a theorem assumes each `String` parameter is (above), so Go's
-  `len` does not wrap, and `len(s) <= 9223372036854775807` has a proof. That is
-  the only bound: `len(s) + 1` still gives `.error .overflow` of a string of
-  2^63 - 1 bytes, which the program could not hold in memory. `==` and `!=` are
-  the lists' equality and `+` their `++`, and Go's `<`, `<=`, `>` and `>=` the
-  lists' order, which compares the bytes in turn as Go does: a prefix comes
-  first, and a byte above `0x7f` after every ASCII one. `len` of a list is not
-  written yet.
+  namespace as `abbrev Bytes := List UInt8` when it uses a string (`Bytes_`
+  where a Go package the program calls is named `Bytes`), and not Lean's
+  `String`, which holds only valid UTF-8: a Whisker string, and a Go one, holds
+  any bytes, and a theorem about every `Whisker.Bytes` holds of those that are
+  not valid UTF-8 too, such as `[0xff]`. A byte is a `UInt8`, whose type holds
+  its range, and as `Bytes` is an `abbrev`, Lean's lemmas about `List` apply to
+  it. A parameter, a result, a local, an element of a list or a tuple, a field
+  of a Go struct and what a Go pointer points at are all `Whisker.Bytes`. A
+  literal is the list of its UTF-8 bytes, `"é"` is `([195, 169] :
+  Whisker.Bytes)` and `""` is `([] : Whisker.Bytes)`, in a `match` pattern too.
+  `len(s)` is the number of bytes, `(s.length : Int)`, so `len("é")` is `2` as
+  in the program, and Go's `len(s)` is `Int64.ofNat s.length`. A list can be any
+  length, while a string's length is a Go `int`, below 2^63: a theorem assumes
+  each `String` parameter is (above), so Go's `len` does not wrap, and `len(s)
+  <= 9223372036854775807` has a proof. That is the only bound: `len(s) + 1`
+  still gives `.error .overflow` of a string of 2^63 - 1 bytes, which the
+  program could not hold in memory. `==` and `!=` are the lists' equality and
+  `+` their `++`, and Go's `<`, `<=`, `>` and `>=` the lists' order, which
+  compares the bytes in turn as Go does: a prefix comes first, and a byte above
+  `0x7f` after every ASCII one. `len` of a list is not written yet.
 
   A pure Go function of your own module that such a function calls (see [Go
   functions that are pure](#go-functions-that-are-pure)) is written too, with
@@ -1855,31 +1925,30 @@ Three tools use contracts:
   `UInt64`, a `bool` a `Bool`, a `string` its bytes, `Whisker.Bytes` (above), a
   struct of the module a `structure` written ahead of the definitions, and a
   pointer an `Option`, with nil as `none`. A Whisker value handed to it is
-  converted as the bridge converts it (`Int32.ofInt x`, `UInt8.ofNat
-  x.toNat`), and what comes back is
-  widened (`r.toInt`, or `Int.ofNat r.toNat` of an unsigned one). `if`, `return`, a `switch`,
-  local variables, calls and recursion are written; an `if` that does not
-  return is written with what follows it in each branch. A shift by the width
-  or more gives what Go gives, not Lean's count taken modulo the width. Where Go
-  panics (a division by zero, a negative shift count, a `panic`, a nil pointer
-  read with `*p` or `p.f`), the function gives `.error` with the kind, as above,
-  and a pointer Go hands to Whisker gives `.error .nil` where it is nil. A nil
-  pointer or a negative count that a condition on the same variable already
-  rules out is not a place: after `if c == nil { return d }`, on the right of
-  `c != nil &&`, after `if n < 0 { return 0 }` or under `if n >= 0`, reading
-  `c.Val` or shifting by `n` cannot stop, until the variable is assigned again,
-  so a function with no other place returns its value. A division by a value
-  that may be `0` is written even under a condition that rules it out. A
-  Whisker `Int` handed to a narrower Go integer gives `.error .overflow` where
-  it does not fit, as the program stops there (`if x < -2 ^ 31 || x >= 2 ^ 31`
-  for an `int32`, `if x < 0 || x >= 2 ^ 8` for a `uint8`, `if x < 0` for a
-  `uint64`), and a literal that fits is handed over as it is; a `uint64` that
-  comes back as an `Int` gives `.error .overflow` above the largest `Int`. A loop, a slice, a map, an
-  `error`, several results, a method, and a byte, a part or the runes of a
-  string are not written: the Go function is skipped with the reason, and so is
-  a function that calls it. A recursive Go function needs its termination shown
-  in Lean, as a Whisker one does; `prove` names it as the file does,
-  `### termination lib.Depth`.
+  converted as the bridge converts it (`Int32.ofInt x`, `UInt8.ofNat x.toNat`),
+  and what comes back is widened (`r.toInt`, or `Int.ofNat r.toNat` of an
+  unsigned one). `if`, `return`, a `switch`, local variables, calls and
+  recursion are written; an `if` that does not return is written with what
+  follows it in each branch. A shift by the width or more gives what Go gives,
+  not Lean's count taken modulo the width. Where Go panics (a division by zero,
+  a negative shift count, a `panic`, a nil pointer read with `*p` or `p.f`), the
+  function gives `.error` with the kind, as above, and a pointer Go hands to
+  Whisker gives `.error .nil` where it is nil. A nil pointer or a negative count
+  that a condition on the same variable already rules out is not a place: after
+  `if c == nil { return d }`, on the right of `c != nil &&`, after `if n < 0 {
+  return 0 }` or under `if n >= 0`, reading `c.Val` or shifting by `n` cannot
+  stop, until the variable is assigned again, so a function with no other place
+  returns its value. A division by a value that may be `0` is written even under
+  a condition that rules it out. A Whisker `Int` handed to a narrower Go integer
+  gives `.error .overflow` where it does not fit, as the program stops there
+  (`if x < -2 ^ 31 || x >= 2 ^ 31` for an `int32`, `if x < 0 || x >= 2 ^ 8` for
+  a `uint8`, `if x < 0` for a `uint64`), and a literal that fits is handed over
+  as it is; a `uint64` that comes back as an `Int` gives `.error .overflow`
+  above the largest `Int`. A loop, a slice, a map, an `error`, several results,
+  a method, and a byte, a part or the runes of a string are not written: the Go
+  function is skipped with the reason, and so is a function that calls it. A
+  recursive Go function needs its termination shown in Lean, as a Whisker one
+  does; `prove` names it as the file does, `### termination lib.Depth`.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
   fill in each `sorry`; see [Prove](#prove).
 
@@ -2321,7 +2390,7 @@ builtin.
 | Report | Meaning | Exit status |
 |--------|---------|-------------|
 | `proved: f` | no input breaks the contract | 0 |
-| `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows, and, when the solver did not find it, the run that did | 1 |
+| `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows, after its [requirement ID](#requirement-ids) when it has one, and, when the solver did not find it, the run that did | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
 | `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts, a dict inside a list, a struct or another dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
 
@@ -2517,7 +2586,7 @@ command says how to install it and exits 1.
 
 `-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing unless a run breaks the function's contract, so a file that cannot be translated still exits 0 when none does, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
 
-`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given) and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), so a commit that changes only the Go a theorem reads is guarded and proved again. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
+`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. A [requirement ID](#requirement-ids) changed, added or taken off a clause that is otherwise the same is printed as information. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given) and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), so a commit that changes only the Go a theorem reads is guarded and proved again. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ### Returning a Value
 

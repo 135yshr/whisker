@@ -616,6 +616,20 @@ where it comes in, and guard what is inside with the contract. A test
 looks at a violation with `assertViolates(fn() { ... })`, which passes when the
 call breaks a contract and returns the report.
 
+A clause may name the requirement it stands for with a string and a colon
+before it: `ensures "PASSWORD-2": result`. The ID is used wherever the clause
+is named: `whisker export lean` names the clause's theorem after it
+(`PASSWORD_2`, each character Lean does not take in a name written `_`, and
+`req_` in front of one that starts with a digit or `_`) with the ID in a
+comment above it, so reordering clauses does not rename it, and declares it
+`protected`, so an ID such as `Int` hides no name of Lean's; `whisker verify`
+reports `breaks: PASSWORD-2 (ensures result)`; and `whisker guard` reads an ID that
+changed on a clause that did not as information. An empty ID is a syntax
+error, and two clauses in a file with the same ID, or with IDs that become the
+same theorem name (`PASSWORD-2` and `PASSWORD_2`), are an error that names both
+(see the [specification](spec.md#requirement-ids)). A clause with no ID is
+named by its position, `f_ensures_1`.
+
 `whisker test` tries the contract of each pure function in the file under test on
 generated inputs, and `whisker verify` proves it with z3, and tries one it does
 not prove the same way (`-no-try` leaves that out). The inputs are made to

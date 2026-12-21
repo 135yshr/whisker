@@ -36,11 +36,15 @@ func TestIntArithmeticThatLeavesTheRangeOverflows(t *testing.T) {
 
 // [AC2] [AC3] A division or remainder of Ints truncates toward zero as Go's
 // does, and the smallest Int divided by -1 overflows, as verify asks: for /
-// and % alike, though Go's % gives 0 there, as the program stops.
+// and % alike, though Go's % gives 0 there, as the program stops. By the
+// literal -1, only the smallest Int is asked about.
 func TestIntDivisionTruncatesAndOverflowsOnTheSmallestByMinusOne(t *testing.T) {
-	r := wantsWhisker(t, "fn quot(a Int, b Int) Int { a / b }\n\nfn rem(a Int, b Int) Int { a % b }\n",
+	r := wantsWhisker(t, "fn quot(a Int, b Int) Int { a / b }\n\nfn rem(a Int, b Int) Int { a % b }\n\n"+
+		"fn negate(a Int) Int { a / -1 }\n\nfn remNeg(a Int) Int { a % -1 }\n",
 		"def quot (a : Int) (b : Int) : Except Whisker.Defect Int := do\n  if b == 0 then .error .divByZero\n  if a == -2 ^ 63 && b == -1 then .error .overflow\n  pure (Int.tdiv a b)\n",
 		"def rem (a : Int) (b : Int) : Except Whisker.Defect Int := do\n  if b == 0 then .error .divByZero\n  if a == -2 ^ 63 && b == -1 then .error .overflow\n  pure (Int.tmod a b)\n",
+		"def negate (a : Int) : Except Whisker.Defect Int := do\n  if a == -2 ^ 63 then .error .overflow\n  pure (Int.tdiv a (-1))\n",
+		"def remNeg (a : Int) : Except Whisker.Defect Int := do\n  if a == -2 ^ 63 then .error .overflow\n  pure (Int.tmod a (-1))\n",
 	)
 	// What Lean computes is what Go computes: -7 / 2 is -3 and -7 % 2 is -1,
 	// where Lean's own / and % give -4 and 1.
@@ -49,6 +53,10 @@ func TestIntDivisionTruncatesAndOverflowsOnTheSmallestByMinusOne(t *testing.T) {
 			"example : rem (-7) 2 = .ok (-1) := rfl\n"+
 			"example : quot (-2 ^ 63) (-1) = .error .overflow := rfl\n"+
 			"example : rem (-2 ^ 63) (-1) = .error .overflow := rfl\n"+
+			"example : negate 7 = .ok (-7) := rfl\n"+
+			"example : negate (-2 ^ 63) = .error .overflow := rfl\n"+
+			"example : remNeg (-7) = .ok 0 := rfl\n"+
+			"example : remNeg (-2 ^ 63) = .error .overflow := rfl\n"+
 			"\nend Whisker\n", 1))
 }
 

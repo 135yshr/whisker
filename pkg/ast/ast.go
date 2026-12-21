@@ -760,6 +760,27 @@ type FuncStmt struct {
 	// Ensures holds the postconditions (ensures), in the
 	// order they were written. `result` names the returned value.
 	Ensures []Expr
+	// RequiresIDs and EnsuresIDs hold the requirement ID each clause was
+	// written with (`ensures "PASSWORD-2": result`), at the clause's index,
+	// and "" for a clause with none. Either is nil when none of its clauses
+	// has an ID: read them with RequiresID and EnsuresID.
+	RequiresIDs []string
+	EnsuresIDs  []string
+}
+
+// RequiresID answers the requirement ID of the i-th requires clause, "" when
+// it has none.
+func (n *FuncStmt) RequiresID(i int) string { return idAt(n.RequiresIDs, i) }
+
+// EnsuresID answers the requirement ID of the i-th ensures clause, "" when it
+// has none.
+func (n *FuncStmt) EnsuresID(i int) string { return idAt(n.EnsuresIDs, i) }
+
+func idAt(ids []string, i int) string {
+	if i < 0 || i >= len(ids) {
+		return ""
+	}
+	return ids[i]
 }
 
 func (n *FuncStmt) Pos() token.Position { return n.Token.Pos }

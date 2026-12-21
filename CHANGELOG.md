@@ -1,3 +1,13 @@
+# [v0.115.0](https://github.com/135yshr/whisker/compare/v0.114.0...v0.115.0) (2026-12-21)
+
+## ✨ New Features
+- [`1042998`](https://github.com/135yshr/whisker/commit/1042998)  feat: export lean models panics, divisions by zero and overflows with Except (#193) (#214) (Issues: [`#193`](https://github.com/135yshr/whisker/issues/193) [`#214`](https://github.com/135yshr/whisker/issues/214) [`#193`](https://github.com/135yshr/whisker/issues/193) [`#194`](https://github.com/135yshr/whisker/issues/194) [`#194`](https://github.com/135yshr/whisker/issues/194))
+
+# [v0.114.0](https://github.com/135yshr/whisker/compare/v0.113.1...v0.114.0) (2026-12-21)
+
+## ✨ New Features
+- [`51e4bb6`](https://github.com/135yshr/whisker/commit/51e4bb6)  feat: name a contract clause with a requirement ID, and name its theorem after it (#204) (#213) (Issues: [`#204`](https://github.com/135yshr/whisker/issues/204) [`#213`](https://github.com/135yshr/whisker/issues/213) [`#204`](https://github.com/135yshr/whisker/issues/204))
+
 # [v0.113.1](https://github.com/135yshr/whisker/compare/v0.113.0...v0.113.1) (2026-12-21)
 
 ## 🐛 Bug Fixes

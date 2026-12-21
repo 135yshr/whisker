@@ -173,7 +173,7 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 		for t.nameTaken(binder) {
 			binder += "_"
 		}
-		prefix = fmt.Sprintf("let %s := %s\n", binder, subj)
+		prefix = t.st.letIn(binder, subj)
 		subj = binder
 	}
 

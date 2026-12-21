@@ -201,7 +201,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			case o.rep.Status == verify.Proved:
 				fmt.Fprintf(stdout, "proved: %s\n", fn.Name)
 			case o.rep.Status == verify.Counterexample:
-				fmt.Fprintf(stdout, "counterexample: %s (%s)\n  breaks: %s\n", fn.Name, o.rep.Detail, o.rep.Violates)
+				fmt.Fprintf(stdout, "counterexample: %s (%s)\n  breaks: %s\n", fn.Name, o.rep.Detail, withRequirementID(fn, order, o.rep.Violates))
 				for _, at := range o.rep.InGo {
 					fmt.Fprintf(stdout, "  in Go: %s\n", at)
 				}
@@ -248,6 +248,81 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error: -strict refuses the skipped functions, they were not proved")
 	}
 	return status
+}
+
+// withRequirementID writes what a counterexample breaks with the requirement
+// ID of the clause in front, when the clause has one: "PASSWORD-2 (ensures
+// result)". The clause is fn's own ("ensures …", "requires …"), or a requires
+// of a function of order that a call does not satisfy, as the solver writes it
+// ("the call pos(x) satisfies requires x > 0 of pos") and as a run reports it
+// ("contract violated: pos requires x > 0"). Anything else is answered as it
+// is.
+func withRequirementID(fn *ast.FuncStmt, order []*ast.FuncStmt, breaks string) string {
+	named := func(id string) string {
+		if id == "" {
+			return breaks
+		}
+		return ast.RequirementIDText(id) + " (" + breaks + ")"
+	}
+	byName := func(name string) *ast.FuncStmt {
+		for _, f := range order {
+			if f.Name == name {
+				return f
+			}
+		}
+		return nil
+	}
+	for _, kind := range []string{"ensures", "requires"} {
+		if clause, ok := strings.CutPrefix(breaks, kind+" "); ok {
+			return named(clauseID(fn, kind, clause))
+		}
+	}
+	if call, ok := strings.CutPrefix(breaks, "the call "); ok {
+		if _, rest, ok := strings.Cut(call, " satisfies requires "); ok {
+			// A function's name has no space, so the last " of " is the one
+			// before it, whatever the clause says.
+			if i := strings.LastIndex(rest, " of "); i >= 0 {
+				return named(clauseID(byName(rest[i+len(" of "):]), "requires", rest[:i]))
+			}
+		}
+		return breaks
+	}
+	if violated, ok := strings.CutPrefix(breaks, "contract violated: "); ok {
+		name, rest, _ := strings.Cut(violated, " ")
+		kind, clause, _ := strings.Cut(rest, " ")
+		if kind == "ensures" || kind == "requires" {
+			return named(clauseID(byName(name), kind, clause))
+		}
+	}
+	return breaks
+}
+
+// clauseID answers the requirement ID of fn's clause of kind that reads as
+// text, "" when it has none or no clause does. When two clauses of the kind
+// read as text, as two matches do (both are written …), it is "" too: which
+// of them was broken is not known, and naming the other's ID would be wrong.
+func clauseID(fn *ast.FuncStmt, kind, text string) string {
+	if fn == nil {
+		return ""
+	}
+	clauses, id := fn.Ensures, fn.EnsuresID
+	if kind == "requires" {
+		clauses, id = fn.Requires, fn.RequiresID
+	}
+	found := -1
+	for i, e := range clauses {
+		if text != ast.ExprString(e) && text != ast.ExprStringSpelled(e) {
+			continue
+		}
+		if found >= 0 {
+			return ""
+		}
+		found = i
+	}
+	if found < 0 {
+		return ""
+	}
+	return id(found)
 }
 
 // hasContract reports whether fn states a requires or an ensures clause.

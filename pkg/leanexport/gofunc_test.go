@@ -345,6 +345,37 @@ func TestAGoCheckThatAConditionSettlesIsLeftOut(t *testing.T) {
 	)
 }
 
+// A name written in «guillemets», a word Lean reserves or a Go variable that
+// hides another (c#2), loses what a condition settled of it when it is
+// assigned, as a plain name does: the pointer is checked again.
+func TestAQuotedGoNameAssignedIsCheckedAgain(t *testing.T) {
+	r := exportGo(t,
+		"type Cell struct {\n\tVal int\n}\n\n"+
+			"func F(match *Cell) int {\n\tif match == nil {\n\t\treturn 0\n\t}\n\tmatch = nil\n\treturn match.Val\n}\n\n"+
+			"func G(c *Cell, e *Cell) int {\n\tif c == nil {\n\t\tc := e\n\t\tif c == nil {\n\t\t\treturn 0\n\t\t}\n\t\tc = nil\n\t\treturn c.Val\n\t}\n\treturn 1\n}\n",
+		"fn f(c lib.Cell) Int { lib.f(c) }\n\nfn g(c lib.Cell, e lib.Cell) Int { lib.g(c, e) }\n")
+	wants(t, r,
+		"def lib.F («match» : Option lib.Cell) : Except Whisker.Defect Int64 := do\n",
+		"    let «match» : Option lib.Cell := none\n    if «match».isNone then .error .nil\n    pure «match».get!.Val\n",
+		"def lib.G (c : Option lib.Cell) (e : Option lib.Cell) : Except Whisker.Defect Int64 := do\n",
+		"      let «c#2» : Option lib.Cell := none\n      if «c#2».isNone then .error .nil\n      pure «c#2».get!.Val\n",
+	)
+}
+
+// A Go package called Defect would put its functions inside the defects, and
+// one called rec would be the eliminator Lean declares of them: the defects
+// take a name nothing else in the file has.
+func TestTheDefectsHideNoGoPackage(t *testing.T) {
+	r := exportGoFiles(t, map[string]string{"lib/lib.go": "package Defect\n\nfunc F(x, y int) int { return x / y }\n\nfunc G(x int) int { return rec(x) }\n\nfunc rec(x int) int { return x }\n"},
+		"fn f(x Int, y Int) Int { lib.f(x, y) }\n\nfn g(x Int) Int { lib.g(x) }\n")
+	wants(t, r,
+		"\ninductive Defect_ where\n",
+		"def Defect.F (x : Int64) (y : Int64) : Except Whisker.Defect_ Int64 := do\n",
+		"def Defect.«rec» (x : Int64) : Int64 := x\n",
+		"def f (x : Int) (y : Int) : Except Whisker.Defect_ Int := do\n",
+	)
+}
+
 // [12] What is not written of Go, a loop, a slice, a map, an error, several
 // results, a method, leaves the Go function out and says why, and the
 // function that calls it too.
