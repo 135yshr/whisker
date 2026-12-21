@@ -14,20 +14,24 @@ import (
 )
 
 // exportFormats are the formats `export` can write.
-var exportFormats = []string{"lean"}
+var exportFormats = []string{"lean", "go"}
 
 func runExportCommand(args []string) {
 	os.Exit(runExport(args, os.Stdout, errOut))
 }
 
-// runExport writes the pure functions of a file, and the theorems their
-// contracts state, in another language's syntax. It answers the exit status.
+// runExport writes the pure functions of a file in another language: as Lean,
+// with the theorems their contracts state, or as a Go package for a Go module
+// to import. It answers the exit status.
 func runExport(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintf(stderr, "error: Please say which format to export to (%s)\n", strings.Join(exportFormats, ", "))
 		return 1
 	}
 	format := args[0]
+	if format == "go" {
+		return runExportGo(args[1:], stderr)
+	}
 	if format != "lean" {
 		fmt.Fprintf(stderr, "error: Cannot export to %q: the formats are %s\n", format, strings.Join(exportFormats, ", "))
 		return 1

@@ -1,0 +1,110 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// exportGo writes src to dir/name and runs export go on it, with the flags
+// given after the file.
+func exportGo(t *testing.T, name, src string, flags ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errBuf bytes.Buffer
+	code = runExport(append([]string{"go", path}, flags...), &out, &errBuf)
+	return out.String(), errBuf.String(), code
+}
+
+// readGo reads the one Go file export go wrote into dir.
+func readGo(t *testing.T, dir string) (name, src string) {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("want one Go file in %s, got %v (%v)", dir, matches, err)
+	}
+	data, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Base(matches[0]), string(data)
+}
+
+const addWsk = "fn add(a Int, b Int) Int { a + b }\n"
+
+func TestExportGoNamesThePackageAfterTheFile(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "rules")
+	_, errs, code := exportGo(t, "order-rules.wsk", addWsk, "-o", dir)
+	if code != 0 {
+		t.Fatalf("code %d:\n%s", code, errs)
+	}
+	name, src := readGo(t, dir)
+	if name != "orderrules.go" || !strings.Contains(src, "\npackage orderrules\n") || !strings.Contains(src, "func Add(a int64, b int64) int64") {
+		t.Errorf("%s:\n%s", name, src)
+	}
+}
+
+func TestExportGoPackageFlagNamesThePackage(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "out")
+	_, errs, code := exportGo(t, "order-rules.wsk", addWsk, "-o", dir, "-package", "rules")
+	if code != 0 {
+		t.Fatalf("code %d:\n%s", code, errs)
+	}
+	if name, src := readGo(t, dir); name != "rules.go" || !strings.Contains(src, "\npackage rules\n") {
+		t.Errorf("%s:\n%s", name, src)
+	}
+}
+
+func TestExportGoRefusesAPackageNameGoCannotUse(t *testing.T) {
+	for _, name := range []string{"main", "type", "9lives", "two words", "Ünï-côdé"} {
+		_, errs, code := exportGo(t, "rules.wsk", addWsk, "-o", t.TempDir(), "-package", name)
+		if code == 0 || !strings.Contains(errs, "error:") {
+			t.Errorf("-package %q: code %d:\n%s", name, code, errs)
+		}
+	}
+	_, errs, code := exportGo(t, "123.wsk", addWsk, "-o", t.TempDir())
+	if code == 0 || !strings.Contains(errs, "-package") {
+		t.Errorf("a file whose name makes no Go name should be told to use -package; code %d:\n%s", code, errs)
+	}
+}
+
+func TestExportGoNeedsADirectory(t *testing.T) {
+	_, errs, code := exportGo(t, "rules.wsk", addWsk)
+	if code == 0 || !strings.Contains(errs, "-o") {
+		t.Errorf("code %d:\n%s", code, errs)
+	}
+}
+
+func TestExportGoSaysAnEffectFunctionIsNotExported(t *testing.T) {
+	dir := t.TempDir()
+	_, errs, code := exportGo(t, "rules.wsk", addWsk+"\neffect fn shout(s String) {\n  print(s)\n}\n", "-o", dir)
+	if code != 0 || !strings.Contains(errs, "skipped: shout (") {
+		t.Fatalf("code %d:\n%s", code, errs)
+	}
+	if _, src := readGo(t, dir); strings.Contains(src, "func Shout(") {
+		t.Errorf("shout should not be exported:\n%s", src)
+	}
+}
+
+func TestExportGoFailsOnATypeGoCannotBeHanded(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "rules")
+	_, errs, code := exportGo(t, "rules.wsk", addWsk+"\nfn apply(f fn(Int) Int, x Int) Int { f(x) }\n", "-o", dir)
+	if code == 0 || !strings.Contains(errs, "apply") || !strings.Contains(errs, "fn(Int) Int") {
+		t.Errorf("code %d:\n%s", code, errs)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Errorf("nothing should be written when the package cannot be")
+	}
+}
+
+func TestExportGoReportsAFileThatDoesNotCheck(t *testing.T) {
+	_, errs, code := exportGo(t, "rules.wsk", "fn add(a Int, b Int) Int { a + \"b\" }\n", "-o", t.TempDir())
+	if code == 0 || errs == "" {
+		t.Errorf("code %d:\n%s", code, errs)
+	}
+}

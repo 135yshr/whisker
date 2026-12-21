@@ -1,0 +1,264 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/135yshr/whisker/internal/short"
+)
+
+// orderRulesWsk is a domain model as a Go service would import it: a contract
+// that verify proves, a Result with an error type of its own, a sum type, a
+// record in and a tuple out, and an effect fn that stays behind.
+const orderRulesWsk = `type Order struct {
+  total Int
+  count Int
+}
+
+type PasswordError struct {
+  TooShort(min Int)
+  NoDigit
+}
+
+type Shape struct {
+  Circle(radius Int)
+  Square(side Int)
+  Dot
+}
+
+fn unitPrice(total Int, count Int) Int
+  requires count > 0
+  requires total >= 0
+  ensures result <= total
+{
+  total / count
+}
+
+fn checkPassword(p String) Result[String, PasswordError] {
+  if len(p) < 8 { Err(TooShort(8)) } else { Ok(p) }
+}
+
+fn shapeOf(n Int) Shape {
+  if n > 10 { Circle(n) } else { if n > 0 { Square(n) } else { Dot } }
+}
+
+fn summary(o Order) (Int, String) {
+  (o.total * 2, toString(o.count) + " items")
+}
+
+type Tree struct {
+  Leaf
+  Node(left Tree, value Int, right Tree)
+}
+
+fn total(t Tree) Int {
+  match t {
+    Leaf => 0,
+    Node(l, v, r) => total(l) + v + total(r)
+  }
+}
+
+fn firstBig(xs List[Int], limits Dict[Int]) Option[Int] {
+  find(xs, fn(x) { x > unwrapOr(get(limits, "big"), 0) })
+}
+
+fn orZero(r Result[Int, String]) Int {
+  match r {
+    Ok(n) => n,
+    Err(_) => 0
+  }
+}
+
+effect fn shout(s String) {
+  print(s)
+}
+`
+
+// shopTest is the Go service's own test, which imports the package.
+const shopTest = `package shop_test
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
+
+	"example.com/shop/rules"
+	"github.com/135yshr/whisker/runtime/rt"
+)
+
+func TestUnitPriceIsCalledUnderItsUpperCasedName(t *testing.T) {
+	if got := rules.UnitPrice(10, 3); got != 3 {
+		t.Errorf("UnitPrice(10, 3) = %d", got)
+	}
+}
+
+func TestErrIsAnErrorThatHoldsTheValue(t *testing.T) {
+	_, err := rules.CheckPassword("short")
+	if err == nil {
+		t.Fatal("an Err should be a non-nil error")
+	}
+	var pe rules.PasswordError
+	if !errors.As(err, &pe) || pe != (rules.TooShort{Min: 8}) {
+		t.Errorf("errors.As gave %#v", pe)
+	}
+	var we *rules.Error[rules.PasswordError]
+	if !errors.As(err, &we) || we.Value != (rules.TooShort{Min: 8}) {
+		t.Errorf("errors.As gave %#v", we)
+	}
+	if err.Error() != "TooShort(8)" {
+		t.Errorf("the error says %q", err.Error())
+	}
+	v, err := rules.CheckPassword("long enough")
+	if err != nil || v != "long enough" {
+		t.Errorf("an Ok should be the value and a nil error, got %q, %v", v, err)
+	}
+}
+
+func TestABrokenRequiresPanicsWithADefect(t *testing.T) {
+	defer func() {
+		r := recover()
+		d, ok := r.(*rt.Defect)
+		if !ok {
+			t.Fatalf("recovered %#v, not a *rt.Defect", r)
+		}
+		if !strings.Contains(d.Error(), "unitPrice requires count > 0") || !strings.Contains(d.Error(), "shop_test.go:") {
+			t.Errorf("the defect says %q", d.Error())
+		}
+	}()
+	rules.UnitPrice(10, 0)
+	t.Fatal("a broken requires should panic")
+}
+
+func TestASumTypeIsTakenApartWithATypeSwitch(t *testing.T) {
+	for n, want := range map[int64]string{20: "circle 20", 5: "square 5", 0: "dot"} {
+		var got string
+		switch s := rules.ShapeOf(n).(type) {
+		case rules.Circle:
+			got = "circle " + itoa(s.Radius)
+		case rules.Square:
+			got = "square " + itoa(s.Side)
+		case rules.Dot:
+			got = "dot"
+		default:
+			t.Fatalf("ShapeOf(%d) is %T", n, s)
+		}
+		if got != want {
+			t.Errorf("ShapeOf(%d) = %s, want %s", n, got, want)
+		}
+	}
+}
+
+func TestARecordInATupleOut(t *testing.T) {
+	got := rules.Summary(rules.Order{Total: 21, Count: 3})
+	if got.V0 != 42 || got.V1 != "3 items" {
+		t.Errorf("Summary = %#v", got)
+	}
+}
+
+func TestARecursiveSumTypeGoesIn(t *testing.T) {
+	tree := rules.Node{Left: rules.Leaf{}, Value: 3, Right: &rules.Node{Left: rules.Leaf{}, Value: 4, Right: rules.Leaf{}}}
+	if got := rules.Total(tree); got != 7 {
+		t.Errorf("Total = %d", got)
+	}
+}
+
+func TestAListAndADictGoInAndAnOptionComesOut(t *testing.T) {
+	if got := rules.FirstBig([]int64{1, 5, 9}, map[string]int64{"big": 4}); got != (rules.Some[int64]{Value: 5}) {
+		t.Errorf("FirstBig = %#v", got)
+	}
+	if got := rules.FirstBig(nil, nil); got != (rules.None[int64]{}) {
+		t.Errorf("FirstBig of nothing = %#v", got)
+	}
+}
+
+func TestAResultHandedInIsASumType(t *testing.T) {
+	if got := rules.OrZero(rules.Ok[int64, string]{Value: 3}); got != 3 {
+		t.Errorf("OrZero(Ok(3)) = %d", got)
+	}
+	if got := rules.OrZero(rules.Err[int64, string]{Error: "no"}); got != 0 {
+		t.Errorf("OrZero(Err) = %d", got)
+	}
+}
+
+func TestAValueThatIsNoVariantIsADefect(t *testing.T) {
+	defer func() {
+		if _, ok := recover().(*rt.Defect); !ok {
+			t.Error("a nil Tree should be a defect")
+		}
+	}()
+	rules.Total(nil)
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+`
+
+// outsideShape tries to make a value of the sum type outside its package.
+const outsideShape = `package outside
+
+import "example.com/shop/rules"
+
+type Fake struct{}
+
+func (Fake) isShape() {}
+
+var _ rules.Shape = Fake{}
+`
+
+// goIn runs the go command in dir, offline, against the working copy of the
+// runtime.
+func goIn(t *testing.T, dir string, args ...string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off", "GOTOOLCHAIN=local")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// [E2E] A Go module imports the package written from a .wsk whose contract is
+// proved, and its go test builds and calls the exported functions.
+func TestExportGoPackageIsImportedByAGoModule(t *testing.T) {
+	short.Skip(t)
+	offlineGo(t)
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := t.TempDir()
+	writeGuardFile(t, mod, "go.mod", "module example.com/shop\n\ngo 1.27\n\nrequire github.com/135yshr/whisker v0.0.0\n\nreplace github.com/135yshr/whisker => "+strconv.Quote(root)+"\n")
+	writeGuardFile(t, mod, "order-rules.wsk", orderRulesWsk)
+	writeGuardFile(t, mod, "shop/shop_test.go", shopTest)
+	wsk := filepath.Join(mod, "order-rules.wsk")
+
+	if _, err := exec.LookPath("z3"); err == nil {
+		var out, errBuf bytes.Buffer
+		if code := runVerify([]string{wsk}, &out, &errBuf); code != 0 {
+			t.Fatalf("the contract should be proved; verify said (code %d):\n%s%s", code, out.String(), errBuf.String())
+		}
+	}
+
+	var out, errBuf bytes.Buffer
+	if code := runExport([]string{"go", wsk, "-o", filepath.Join(mod, "rules"), "-package", "rules"}, &out, &errBuf); code != 0 {
+		t.Fatalf("export go: code %d:\n%s", code, errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), "skipped: shout (") {
+		t.Errorf("the effect fn should be reported as not exported:\n%s", errBuf.String())
+	}
+
+	got, err := goIn(t, mod, "test", "-count=1", "./...")
+	if err != nil || !strings.Contains(got, "ok  \texample.com/shop/shop") {
+		t.Fatalf("go test ./... in the module: %v\n%s", err, got)
+	}
+
+	writeGuardFile(t, mod, "outside/outside.go", outsideShape)
+	got, err = goIn(t, mod, "build", "./outside")
+	if err == nil || !strings.Contains(got, "isShape") {
+		t.Errorf("a type outside the package should not satisfy rules.Shape; go build said (%v):\n%s", err, got)
+	}
+}

@@ -635,6 +635,43 @@ A function marked `effect` is reported on standard error as
 any pure function that cannot be written, in the order they appear in the file; none
 of them changes the exit status.
 
+### Go packages
+
+`whisker export go order-rules.wsk -o internal/rules` writes the file as a Go
+package in `internal/rules`, for the Go module that directory is in to import
+(`example.com/shop/internal/rules`). It is `package orderrules`, the file's
+name lower-cased with what is not a letter or a digit left out, unless
+`-package rules` names it. The module requires `github.com/135yshr/whisker` at
+the version of the `whisker` that wrote the package, whose runtime
+(`runtime/rt`) it imports. The package is written from the file `verify` and
+`prove` prove, so what was proved is what the service calls.
+
+Every pure top-level function is exported with its first letter upper-cased
+(`checkPassword` is `CheckPassword`); an `effect fn` is not, and is reported as
+`skipped: f (has side effects, ...)`. Top-level bindings run when the package
+is loaded; other top-level statements are left out and reported. Values cross
+as the bridge of `import go` converts them: `Int` is `int64`, `UInt` `uint64`,
+`Float` `float64`, `String` `string`, `Bool` `bool`, `Rune` `rune`, `Unit`
+`struct{}`, `List[T]` `[]T`, `Dict[V]` `map[string]V`. Generated in the package:
+
+```go
+type Order struct{ Total int64 }            // type Order struct { total Int }
+type UserId int64                           // type UserId Int
+type Shape interface{ isShape() }           // type Shape struct { Circle(radius Float), Dot }
+type Circle struct{ Radius float64 }        // a variant: Shape's only values are its variants
+type Tuple2[T0 any, T1 any] struct{ V0 T0; V1 T1 } // (A, B), up to Tuple8
+type Option[T any] interface{ isOption(T) } // Some[T]{Value} or None[T]{}
+```
+
+A `Result[T, E]` returned by an exported function is `(T, error)`: an `Err(e)`
+is an `*Error[E]` holding `e`, and `errors.As(err, &pe)` with `var pe
+PasswordError` gives `e` back. A defect (a broken contract, an overflow, a
+division by zero) panics with a `*rt.Defect`, whose `Error()` is the report the
+program would print; a broken `requires` names the line of Go that made the
+call. A function that takes or gives what Go cannot be handed (a function, a
+`Dynamic`, a value held from Go) and a generic function fail the command, which
+names the function and the type, and nothing is written.
+
 ### Tests
 
 A file named `foo_test.wsk` is run by `whisker test`, with `foo.wsk` read
@@ -688,6 +725,7 @@ fn exampleHello() {
 | `whisker guard -since <rev> [files/patterns...]` | Report declarations loosened since a git revision, and Go the proofs read that is no longer pure or depends on a new Go package |
 | `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files/patterns...]` | Run `verify -strict`, and `guard` with `-since`: the CI gate. `-allow-empty` passes when there are no files |
 | `whisker export lean <file> [-o out.lean]` | Write pure functions and their contracts as Lean 4 |
+| `whisker export go <file> -o <dir> [-package name]` | Write the file as a Go package in `<dir>` for a Go module to import: each pure function exported with its first letter upper-cased, an `effect fn` reported as skipped (see [Go packages](#go-packages)) |
 | `whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n]` | Export as Lean 4 and have an AI (by default `claude -p`) fill in each `sorry`, retrying with what Lean said; the file is written only when Lean takes every proof, with no `sorry` and no axiom outside Lean's own |
 | `whisker version` | Version |
 | `whisker <file.wsk>` | Same as `whisker run` |
