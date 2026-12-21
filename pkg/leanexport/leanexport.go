@@ -1235,8 +1235,12 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		// A clause with a requirement ID is named after it, and the ID is
 		// written above it as it was written; the checker has seen to it that
 		// no two IDs give one name. It is never renamed: when a definition
-		// has its name, the contract is left out instead. A clause with none
-		// is named by its position, and gives way to any name taken.
+		// has its name, the contract is left out instead. Its theorem is
+		// protected: an ID may be a name of Lean's that the statements use
+		// (Int64, Bool, List), and a theorem of that name in the namespace
+		// would be what a later (n : Int64) names, where a protected one is
+		// reached only by its full name. A clause with none is named by its
+		// position, and gives way to any name taken.
 		head := ""
 		tn := fmt.Sprintf("%s_ensures_%d", fn.Name, i+1)
 		if id := fn.EnsuresID(i); id != "" {
@@ -1244,7 +1248,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 			if taken[tn] {
 				return nil, clauseNotes{}, fmt.Sprintf("its requirement ID %q gives the theorem the name %s, which a definition has", id, name(tn))
 			}
-			head = "-- " + commentText(id) + "\n"
+			head = "-- " + commentText(id) + "\nprotected "
 		} else {
 			for taken[tn] || e.idNames[tn] {
 				tn += "_"

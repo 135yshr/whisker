@@ -70,3 +70,18 @@ func TestARequirementIDInANestedFunctionCounts(t *testing.T) {
 		t.Errorf("errors:\n%s", got)
 	}
 }
+
+// An ID with no character a Lean name takes is named req__, so two such IDs
+// become one name, and are refused as any two are.
+func TestTwoIDsOfNoNameCharacterAreAnError(t *testing.T) {
+	got := contractErrs(t, `fn f(x Int) Int
+  ensures "-": result > 0
+  ensures "要": result > -1
+{
+  x
+}
+`)
+	if !strings.Contains(got, `"-"`) || !strings.Contains(got, `"要"`) || !strings.Contains(got, "req__ in Lean") {
+		t.Errorf("errors:\n%s", got)
+	}
+}

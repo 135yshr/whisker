@@ -1628,17 +1628,24 @@ fn clamp(x Int, lo Int, hi Int) Int
 - `whisker export lean` names the theorem of an `ensures` clause with an ID
   after the ID, and writes the ID in a comment above it: each character other
   than an ASCII letter, a digit or `_` becomes `_`, and a name that would start
-  with a digit, which Lean does not take, starts with `req_`. A name Lean
-  reserves is written in `«»`, as a definition's is.
+  with a digit or `_` starts with `req_`: Lean takes no name that starts with
+  a digit, nor `_` alone, and keeps the names that start with `_` for its own.
+  A name Lean reserves is written in `«»`, as a definition's is. The theorem
+  is `protected`, so an ID that is a name of Lean's (`Int64`, `Bool`) hides
+  nothing the statements after it use: it is reached by its full name,
+  `Whisker.Int64`.
 
   ```text
   -- CLAMP-2
-  theorem CLAMP_2 (x : Int64) (lo : Int64) (hi : Int64) (h1 : lo <= hi) : clamp x lo hi >= lo && clamp x lo hi <= hi := by sorry
+  protected theorem CLAMP_2 (x : Int64) (lo : Int64) (hi : Int64) (h1 : lo <= hi) : clamp x lo hi >= lo && clamp x lo hi <= hi := by sorry
   ```
 
-  `ensures "1-2": ...` is the theorem `req_1_2`. Moving or reordering clauses
-  that have IDs does not rename their theorems. A clause with no ID is named by
-  its function and its position among the `ensures`, `clamp_ensures_1`,
+  `ensures "1-2": ...` is the theorem `req_1_2`, and `ensures "-": ...` or
+  `ensures "要": ...`, which have no character a name takes, `req__`, so the
+  two in one file are refused as any two IDs that become one name are. Moving
+  or reordering clauses that have IDs does not rename their theorems. A clause
+  with no ID is named by its function and its position among the `ensures`,
+  `clamp_ensures_1`,
   with `_` added when that name is taken, by an ID's theorem too. When an ID's
   name is the name of a definition in the file, the contract is left out and
   named with the reason, as one that cannot be translated is. A `requires`

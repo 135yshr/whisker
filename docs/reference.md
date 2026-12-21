@@ -620,9 +620,10 @@ A clause may name the requirement it stands for with a string and a colon
 before it: `ensures "PASSWORD-2": result`. The ID is used wherever the clause
 is named: `whisker export lean` names the clause's theorem after it
 (`PASSWORD_2`, each character Lean does not take in a name written `_`, and
-`req_` in front of one that starts with a digit) with the ID in a comment above
-it, so reordering clauses does not rename it; `whisker verify` reports
-`breaks: PASSWORD-2 (ensures result)`; and `whisker guard` reads an ID that
+`req_` in front of one that starts with a digit or `_`) with the ID in a
+comment above it, so reordering clauses does not rename it, and declares it
+`protected`, so an ID such as `Int64` hides no name of Lean's; `whisker verify`
+reports `breaks: PASSWORD-2 (ensures result)`; and `whisker guard` reads an ID that
 changed on a clause that did not as information. An empty ID is a syntax
 error, and two clauses in a file with the same ID, or with IDs that become the
 same theorem name (`PASSWORD-2` and `PASSWORD_2`), are an error that names both
