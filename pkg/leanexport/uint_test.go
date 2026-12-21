@@ -32,15 +32,16 @@ func TestAUIntIsANatWithABound(t *testing.T) {
 
 func TestAUIntAndItsLiterals(t *testing.T) {
 	r := export(t, "fn big(x UInt) UInt {\n  x + 18446744073709551615u\n}\n", withTheorems)
-	if !strings.Contains(r.Source, "def big (x : Nat) : Nat := x + 18446744073709551615\n") {
+	if !strings.Contains(r.Source, "def big (x : Nat) : Except Whisker.Defect Nat := do\n  if x + 18446744073709551615 >= 2 ^ 64 then .error .overflow\n  pure (x + 18446744073709551615)\n") {
 		t.Errorf("got:\n%s", r.Source)
 	}
 }
 
-// A theorem about an Int function has no bound hypothesis.
-func TestAnIntParameterHasNoBound(t *testing.T) {
+// A theorem about an Int function has no 2^64 bound: an Int's is the 64-bit
+// range of a signed integer.
+func TestAnIntParameterHasNoUIntBound(t *testing.T) {
 	r := export(t, "fn f(x Int) Int\n  ensures result >= x\n{\n  x\n}\n", withTheorems)
-	if strings.Contains(r.Source, "2 ^ 64") {
-		t.Errorf("an Int has no 2^64 bound:\n%s", r.Source)
+	if strings.Contains(r.Source, "2 ^ 64") || !strings.Contains(r.Source, "(x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63)") {
+		t.Errorf("an Int is bounded by 2^63 on each side:\n%s", r.Source)
 	}
 }

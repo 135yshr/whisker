@@ -803,7 +803,8 @@ can be proved about there. Each function becomes a def, ordered so that every on
 those it calls; for each requires / ensures of a function, a theorem whose proof is left as
 sorry:
 
-  theorem abs_ensures_1 (x : Int64) (h1 : x > 0) : abs x >= 0 := by sorry
+  theorem abs_ensures_1 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (h1 : x > 0) :
+    match abs x with | .ok result => (result >= 0) | .error _ => False := by sorry
 
 The output goes to standard output, or to the file given with -o. A function that
 cannot be written (it uses a list or a dict, or has a parameter
@@ -811,8 +812,10 @@ with no type) is reported on standard error as "skipped: f (reason)". So is
 a function with side effects ("skipped: f (has side effects)"), in the order they appear in the file. None of
 them changes the exit status; the command fails only when nothing can be written.
 
-Lean's fixed-width integers divide by zero to 0 where Whisker raises a Failure, and
-wrap around as Whisker's do; the file says so where it matters.
+An Int is Lean's Int and a UInt a Nat, each kept in its 64-bit range: a function that
+can divide by zero or overflow gives an Except, .error where the program stops, and
+its theorem states that it gives .ok. A Go function's integers keep their Go width
+and wrap around as Go's do.
 
 export go
 

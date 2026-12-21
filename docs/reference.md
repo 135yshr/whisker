@@ -622,7 +622,7 @@ is named: `whisker export lean` names the clause's theorem after it
 (`PASSWORD_2`, each character Lean does not take in a name written `_`, and
 `req_` in front of one that starts with a digit or `_`) with the ID in a
 comment above it, so reordering clauses does not rename it, and declares it
-`protected`, so an ID such as `Int64` hides no name of Lean's; `whisker verify`
+`protected`, so an ID such as `Int` hides no name of Lean's; `whisker verify`
 reports `breaks: PASSWORD-2 (ensures result)`; and `whisker guard` reads an ID that
 changed on a clause that did not as information. An empty ID is a syntax
 error, and two clauses in a file with the same ID, or with IDs that become the
@@ -643,11 +643,15 @@ writes the pure functions as Lean definitions and each `ensures` as a theorem
 with `sorry` for its proof, to be proved there (see the
 [specification](spec.md#contracts)). A pure Go function of your own module that
 one of them calls is written as well, named as Go names it (`lib.Clamp`) and of
-Go's own integer widths, so that it wraps around as Go's does. A function that
-can stop (a division by what may be `0`, a Go `panic` or nil pointer, a call of
-one that can) gives `Except Whisker.Defect T`, with `.error .divByZero` and the
-like where it stops, and its theorem states that it gives `.ok`: a proof of it
-shows that the function does not stop on any input its `requires` allows.
+Go's own integer widths, so that it wraps around as Go's does. An `Int` is
+Lean's `Int` and a `UInt` a `Nat`, each kept in its 64-bit range: a theorem
+assumes each parameter is in it, and `/` and `%` truncate toward zero as Go's do
+(`Int.tdiv`, `Int.tmod`). A function that can stop (a division by what may be
+`0`, an overflow, an `Int` that does not fit the Go integer it is handed to, a Go
+`panic` or nil pointer, a call of one that can) gives `Except Whisker.Defect T`,
+with `.error .divByZero`, `.error .overflow` and the like where it stops, and
+its theorem states that it gives `.ok`: a proof of it shows that the function
+does not stop on any input its `requires` allows.
 A function marked `effect` is reported on standard error as
 `skipped: f (has side effects)`, along with
 any pure function that cannot be written, in the order they appear in the file; none

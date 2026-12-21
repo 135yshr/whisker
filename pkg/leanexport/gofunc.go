@@ -10,6 +10,7 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/gopkg"
 	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/types"
 )
 
@@ -20,10 +21,12 @@ import (
 // structure, and a pointer an Option. What Go panics on (a division by zero, a
 // negative shift count, a nil pointer, a panic) gives .error with the kind of
 // defect (see except.go), so a proof speaks of every run, the panics included.
+// A Whisker int handed to a Go integer it does not fit gives .error .overflow,
+// as the bridge stops the program there.
 
 const noteGo = "-- The Go functions are written as Go runs them: each integer has its Go width and wraps around as Go's does.\n" +
-	"-- A Whisker integer handed to a narrower Go one is cut to its width here, where the program stops because it\n" +
-	"-- does not fit."
+	"-- A Whisker integer handed to a narrower Go one gives `.error .overflow` where it does not fit, as the\n" +
+	"-- program stops there."
 
 // goSource is what the Go packages a program was checked with offer when they
 // read the module's functions: each as it was read.
@@ -254,9 +257,10 @@ func convertInt(x, from string, fromSigned bool, to string) string {
 }
 
 // atom parenthesizes a term that is not one: that has a space outside its
-// brackets.
+// brackets, or is a negation, which an application would read as a
+// subtraction (`pure -a`).
 func atom(s string) string {
-	if !topLevelSpace(s) {
+	if !topLevelSpace(s) && !strings.HasPrefix(s, "-") {
 		return s
 	}
 	return "(" + s + ")"
@@ -916,6 +920,12 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, parent int) (t
 		if err != nil {
 			return "", "", err
 		}
+		if goLiteralFits(a, f.Params[i].Type) {
+			// A literal the Go type holds is a constant of that type, which
+			// asks nothing.
+			parts = append(parts, s)
+			continue
+		}
 		wt := at
 		if ty, ok := t.e.info.ExprTypes[a]; ok {
 			if lt, why := t.e.leanType(ty); why == "" {
@@ -926,7 +936,7 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, parent int) (t
 			// A literal has no type Lean sees until it is told.
 			s = fmt.Sprintf("(%s : %s)", s, wt)
 		}
-		gs, err := t.e.toGo(s, wt, f.Params[i].Type)
+		gs, err := t.toGo(s, wt, f.Params[i].Type)
 		if err != nil {
 			return "", "", unsup("parameter %s of %s: %s", f.Params[i].Name, written, err.reason)
 		}
@@ -992,19 +1002,60 @@ func (t *fnTranslator) goField(e *ast.MemberExpr, parent int) (term, typ string,
 	return out, rt, nil, true
 }
 
+// goLiteralFits reports whether a Whisker argument is an integer literal that
+// the Go integer type gt holds.
+func goLiteralFits(a ast.Expr, gt goreader.Type) bool {
+	if !isGoInt(gt) {
+		return false
+	}
+	var v int64
+	switch a := a.(type) {
+	case *ast.IntLit:
+		v = a.Value
+	case *ast.UnaryExpr:
+		lit, ok := a.Right.(*ast.IntLit)
+		if !ok || a.Op != token.MINUS {
+			return false
+		}
+		v = -lit.Value
+	default:
+		return false
+	}
+	bits := goBits(gt)
+	if isGoSigned(gt) {
+		return bits == 64 || (v >= -(1<<(bits-1)) && v < 1<<(bits-1))
+	}
+	return v >= 0 && (bits == 64 || v < 1<<bits)
+}
+
 // toGo writes the Whisker value s, of the Lean type wt, as the bridge hands
-// it to a Go parameter of the type gt: a struct a pointer is wanted for is
-// handed over as one.
-func (e *exporter) toGo(s, wt string, gt goreader.Type) (string, *unsupported) {
-	lt, err := e.goType(gt)
+// it to a Go parameter of the type gt: an int as the Go integer, after
+// .error .overflow where it does not fit, as the bridge stops the program
+// there; a struct a pointer is wanted for handed over as one.
+func (t *fnTranslator) toGo(s, wt string, gt goreader.Type) (string, *unsupported) {
+	lt, err := t.e.goType(gt)
 	if err != nil {
 		return "", err
 	}
 	switch {
 	case wt == lt:
 		return s, nil
-	case wt == "Int64" && isGoInt(gt):
-		return convertInt(atom(s), "Int64", true, lt), nil
+	case wt == "Int" && isGoInt(gt):
+		s = atom(s)
+		bits := goBits(gt)
+		if isGoSigned(gt) {
+			// An Int is in the range of an Int64 already.
+			if bits < 64 {
+				t.st.check(fmt.Sprintf("%s < -2 ^ %d || %s >= 2 ^ %d", s, bits-1, s, bits-1), "overflow")
+			}
+			return fmt.Sprintf("%s.ofInt %s", lt, s), nil
+		}
+		if bits < 64 {
+			t.st.check(fmt.Sprintf("%s < 0 || %s >= 2 ^ %d", s, s, bits), "overflow")
+		} else {
+			t.st.check(s+" < 0", "overflow")
+		}
+		return fmt.Sprintf("%s.ofNat %s.toNat", lt, s), nil
 	case wt == "Nat" && lt == "UInt64":
 		return "UInt64.ofNat " + atom(s), nil
 	case gt.Kind == goreader.PointerKind && gt.Elem.Kind == goreader.Struct && lt == "Option "+atom(wt):
@@ -1014,9 +1065,10 @@ func (e *exporter) toGo(s, wt string, gt goreader.Type) (string, *unsupported) {
 }
 
 // fromGo writes the Go value x, of the Go type gt, as the Whisker value of
-// the type wt the bridge makes of it: an integer is the same number, and a
-// pointer to a struct the struct, after .error .nil where it is nil, as verify
-// asks that it is not.
+// the type wt the bridge makes of it: an integer is the same number, after
+// .error .overflow where a uint64 is above what an int holds, and a pointer
+// to a struct the struct, after .error .nil where it is nil, as verify asks
+// that it is not.
 func (t *fnTranslator) fromGo(x string, gt goreader.Type, w types.Type) (string, *unsupported) {
 	wt, why := t.e.leanType(w)
 	if why != "" {
@@ -1029,8 +1081,13 @@ func (t *fnTranslator) fromGo(x string, gt goreader.Type, w types.Type) (string,
 	switch {
 	case wt == lt:
 		return x, nil
-	case wt == "Int64" && isGoInt(gt):
-		return convertInt(atom(x), lt, isGoSigned(gt), "Int64"), nil
+	case wt == "Int" && isGoSigned(gt):
+		return atom(x) + ".toInt", nil
+	case wt == "Int" && isGoInt(gt):
+		if goBits(gt) == 64 {
+			t.st.check(atom(x)+".toNat >= 2 ^ 63", "overflow")
+		}
+		return "Int.ofNat " + atom(x) + ".toNat", nil
 	case wt == "Nat" && isGoInt(gt) && !isGoSigned(gt):
 		return atom(x) + ".toNat", nil
 	case gt.Kind == goreader.PointerKind && gt.Elem.Kind == goreader.Struct && lt == "Option "+atom(wt):

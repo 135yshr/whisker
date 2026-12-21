@@ -29,7 +29,7 @@ func TestTheBoundReachesIntoTuplesAndLists(t *testing.T) {
 		t.Errorf("list:\n%s", r.Source)
 	}
 	r = export(t, "fn h(xs List[(UInt, Int)]) UInt\n  ensures result >= 0u\n{\n  0u\n}\n", withTheorems)
-	if !strings.Contains(r.Source, "(xs_lt : ∀ e ∈ xs, e.1 < 2 ^ 64)") {
+	if !strings.Contains(r.Source, "(xs_range : ∀ e ∈ xs, e.1 < 2 ^ 64 ∧ (-2 ^ 63 ≤ e.2 ∧ e.2 < 2 ^ 63))") {
 		t.Errorf("list of pairs:\n%s", r.Source)
 	}
 }

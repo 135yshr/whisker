@@ -12,7 +12,9 @@ import (
 // can stop gives `Except Whisker.Defect T`, `.error` with the kind of defect at
 // each place it can stop and `.ok` with its value where it returns. A place is
 // one `verify` asks about (see Verify in docs/spec.md): a Whisker division or
-// remainder of integers by what may be 0; in Go, a division by zero, a
+// remainder of integers by what may be 0, an operation of integers whose
+// result can leave the 64-bit range, and an int handed to a Go integer it may
+// not fit; in Go, a division by zero, a
 // negative shift count, a nil pointer, a `panic`, and a Go pointer handed to
 // Whisker that is nil. A call of a definition that can stop can stop too. A
 // definition with no such place, that calls none that has one, returns its
@@ -26,8 +28,8 @@ import (
 // keeps its steps to itself, in a `do` of its own.
 
 const noteExcept = "-- A definition that can stop gives an Except: `.error` with the defect where the program stops (a division\n" +
-	"-- by zero, a Go panic or nil pointer), and `.ok` with its value where it returns. A theorem about one states\n" +
-	"-- that it gives `.ok`, so a proof of it shows that the function does not stop on its requires."
+	"-- by zero, an overflow, a Go panic or nil pointer), and `.ok` with its value where it returns. A theorem about\n" +
+	"-- one states that it gives `.ok`, so a proof of it shows that the function does not stop on its requires."
 
 // defectKinds are the constructors of Defect, in the order they are declared.
 var defectKinds = []string{"divByZero", "overflow", "index", "nil", "shift", "panic"}

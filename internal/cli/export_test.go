@@ -26,7 +26,7 @@ func exportFile(t *testing.T, src string, extra ...string) (stdout, stderr strin
 
 func TestExportLeanWritesToStandardOutput(t *testing.T) {
 	out, _, code := exportFile(t, absWhisker)
-	if code != 0 || !strings.Contains(out, "def abs (x : Int64) : Int64 :=") || !strings.Contains(out, "theorem abs_ensures_1") {
+	if code != 0 || !strings.Contains(out, "def abs (x : Int) : Except Whisker.Defect Int := do") || !strings.Contains(out, "theorem abs_ensures_1") {
 		t.Errorf("code %d:\n%s", code, out)
 	}
 }
