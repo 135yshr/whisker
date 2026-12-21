@@ -1988,7 +1988,13 @@ Three tools use contracts:
   `(k, v)`, and those after it, after `.error .nil` where `m` is nil, as Go
   panics there (not where the map was made, written to, or seen not nil by a
   condition), and `delete(m, k)` takes the entry of `k` out, a nil map staying
-  `none`. A theorem assumes of a Go struct parameter that each slice and each
+  `none`. A write, `xs[i] = v` or `m[k] = v`, and each entry of a map written
+  out stop where Go stops, in the order gc evaluates them: the function calls
+  of the left side first, with its `len`, `make`, `append`, slice expressions,
+  `&&` and `||`, in the order written, then the value, then what is left of
+  the left side, and only then the check of the index or of nil, so
+  `m[key()] = value()` stops in `key` and `m[xs[i]] = 10 / n` at the
+  division. A theorem assumes of a Go struct parameter that each slice and each
   map in it is shorter than 2^63 (as a string), each array of its length, and
   the entries of each map sorted by key (`e.Pairwise (fun a b => a.1 < b.1)`).
   A Whisker `List[Int]` is handed to a `[]int64` (or a 64-bit `[]int`) as

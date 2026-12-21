@@ -256,3 +256,61 @@ func TestAGoSliceFieldReadInWhiskerIsSkipped(t *testing.T) {
 	}
 	leanTakesWhole(t, r.Source)
 }
+
+// A write evaluates its operands in the order gc does, which each case here
+// has been seen Go to do: the calls of the left side, with what they need,
+// and its slice expressions, in the order they are written; then the value;
+// then what is left of the left side; and last the index is checked, or the
+// map against nil. Where two can stop, the one Go stops at is the one named:
+// in m[Key(s, i)] = Val(n) the key, in m[xs[i]] = 10 / n the division. Each
+// entry of a map written out is put as such a write.
+func TestAGoWriteStopsWhereGoStops(t *testing.T) {
+	r := exportGo(t,
+		"func Key(s string, i int) string { return s[i:] }\n\n"+
+			"func Val(n int) int { return 10 / n }\n\n"+
+			"func PutCalls(s string, i, n int) int {\n\tm := map[string]int{}\n\tm[Key(s, i)] = Val(n)\n\treturn len(m)\n}\n\n"+
+			"func PutSlice(s string, i, n int) int {\n\tm := map[string]int{}\n\tm[s[i:i+1]+\"x\"] = 10 / n\n\treturn len(m)\n}\n\n"+
+			"func PutLeft(xs []string, i, n int) int {\n\tm := map[string]int{}\n\tm[xs[i]] = 10 / n\n\treturn len(m)\n}\n\n"+
+			"func PutLeftCall(xs []string, i, n int) int {\n\tm := map[string]int{}\n\tm[xs[i]] = Val(n)\n\treturn len(m)\n}\n\n"+
+			"func PutNil(s string, i, n int) int {\n\tvar m map[string]int\n\tif n > 5 {\n\t\tm = map[string]int{}\n\t}\n\tm[Key(s, i)] = 10 / n\n\treturn len(m)\n}\n\n"+
+			"func LitCalls(s string, i, n int) int {\n\tm := map[string]int{\"a\": 1, Key(s, i): Val(n)}\n\treturn len(m)\n}\n\n"+
+			"func LitLeft(xs []string, i, n int) int {\n\tm := map[string]int{xs[i]: 10 / n}\n\treturn len(m)\n}\n\n"+
+			"func SetLeft(zs []int, i, n int) int {\n\tys := make([]int, 2)\n\tys[zs[i]] = 10 / n\n\treturn ys[0]\n}\n\n"+
+			"func SetCall(zs []int, i, n int) int {\n\tys := make([]int, 2)\n\tys[zs[i]] = Val(n)\n\treturn ys[0]\n}\n\n"+
+			"func SetBound(i, n int) int {\n\tys := make([]int, 2)\n\tys[i] = Val(n)\n\treturn ys[0]\n}\n",
+		"fn putCalls(s String, i Int, n Int) Int { lib.putCalls(s, i, n) }\n\n"+
+			"fn putSlice(s String, i Int, n Int) Int { lib.putSlice(s, i, n) }\n\n"+
+			"fn putLeft(xs List[String], i Int, n Int) Int { lib.putLeft(xs, i, n) }\n\n"+
+			"fn putLeftCall(xs List[String], i Int, n Int) Int { lib.putLeftCall(xs, i, n) }\n\n"+
+			"fn putNil(s String, i Int, n Int) Int { lib.putNil(s, i, n) }\n\n"+
+			"fn litCalls(s String, i Int, n Int) Int { lib.litCalls(s, i, n) }\n\n"+
+			"fn litLeft(xs List[String], i Int, n Int) Int { lib.litLeft(xs, i, n) }\n\n"+
+			"fn setLeft(zs List[Int], i Int, n Int) Int { lib.setLeft(zs, i, n) }\n\n"+
+			"fn setCall(zs List[Int], i Int, n Int) Int { lib.setCall(zs, i, n) }\n\n"+
+			"fn setBound(i Int, n Int) Int { lib.setBound(i, n) }\n")
+	if len(r.Skipped) != 0 {
+		t.Errorf("skipped %v", r.Skipped)
+	}
+	leanTakesWhole(t, r.Source)
+	index, div, isNil := "Except.error (Whisker.Defect.index)", "Except.error (Whisker.Defect.divByZero)", "Except.error (Whisker.Defect.nil)"
+	ab := "[97, 98]"
+	leanEvals(t, r.Source,
+		[2]string{"lib.PutCalls " + ab + " 5 0", index},
+		[2]string{"lib.PutCalls " + ab + " 0 2", "Except.ok 1"},
+		[2]string{"lib.PutSlice " + ab + " 5 0", index},
+		[2]string{"lib.PutLeft [[97]] 5 0", div},
+		[2]string{"lib.PutLeftCall [[97]] 5 0", div},
+		[2]string{"lib.PutLeftCall [[97]] 5 1", index},
+		[2]string{"lib.PutNil " + ab + " 5 0", index},
+		[2]string{"lib.PutNil " + ab + " 0 0", div},
+		[2]string{"lib.PutNil " + ab + " 0 1", isNil},
+		[2]string{"lib.PutNil " + ab + " 0 6", "Except.ok 1"},
+		[2]string{"lib.LitCalls " + ab + " 5 0", index},
+		[2]string{"lib.LitLeft [[97]] 5 0", div},
+		[2]string{"lib.SetLeft [0] 5 0", div},
+		[2]string{"lib.SetLeft [7] 0 2", index},
+		[2]string{"lib.SetCall [0] 5 0", div},
+		[2]string{"lib.SetBound 5 0", div},
+		[2]string{"lib.SetBound 0 2", "Except.ok 5"},
+	)
+}

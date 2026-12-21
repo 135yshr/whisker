@@ -354,6 +354,9 @@ func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]strin
 // as parameters when its body reads them (see goloop.go), and loops the
 // definitions of the loops written, by the loop. A translator of a loop's
 // body has loop set, and gathers in reads the names the body reads.
+//
+// While the left side of a write is written, hoists gathers the steps of
+// its parts that gc evaluates where it meets them (see writeOrder).
 type goTranslator struct {
 	e       *exporter
 	g       *goFunc
@@ -366,6 +369,7 @@ type goTranslator struct {
 	order   []*goLoopDef
 	loop    *goLoop
 	reads   map[string]bool
+	hoists  *[][2]int
 }
 
 func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
@@ -608,6 +612,16 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 			return "(" + s + ")"
 		}
 		return s
+	}
+	if t.hoists != nil && goHoisted(x) {
+		// The steps of x, those of the parts of it gc moves out too, are
+		// one span.
+		marks, from := t.hoists, len(t.st.pre)
+		t.hoists = nil
+		defer func() {
+			t.hoists = marks
+			*marks = append(*marks, [2]int{from, len(t.st.pre)})
+		}()
 	}
 	if term, typ, err, ok := t.collection(x, parent); ok {
 		return term, typ, err

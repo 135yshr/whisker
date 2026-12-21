@@ -42,6 +42,16 @@ import (
 // of the entry of k or where the order wants it, after .error .nil where m is
 // nil, as Go panics there; delete(m, k) takes the entry of k out, and leaves
 // nil as it is.
+//
+// A write, xs[i] = v or m[k] = v, and each entry of a map written out, which
+// gc puts as such a write, stops where Go stops: gc evaluates the function
+// calls of the left side first, each with what it needs, as do its len,
+// make, append, slice expressions and && and || (the language asks the calls
+// to come in the order they are written, and before the calls of the value);
+// then the value; then what is left of the left side, an index or a
+// division; and only then checks the index against the length, or the map
+// against nil (see writeOrder). So m[key()] = value() stops in key, and
+// m[xs[i]] = 10 / n at the division.
 
 // maxMakeLen is the longest slice make is written to make, the bound verify
 // asks of make (see maxMake in pkg/verify): past it, as past what the target
@@ -274,21 +284,24 @@ func (t *goTranslator) appendList(x *goreader.Append) (term, typ string, bad *un
 }
 
 // setList writes what xs[i] = v leaves in xs: xs.set i v, after .error .index
-// where i is out of range. Go evaluates xs, i and v before it checks i.
+// where i is out of range. Go evaluates xs, i and v, in the order writeOrder
+// puts them, before it checks i.
 func (t *goTranslator) setList(x *goreader.Update) (term, typ string, bad *unsupported) {
 	ty, err := t.e.goType(x.T)
 	if err != nil {
 		return "", "", unsup("%s: %s", x.At, err.reason)
 	}
-	v, _, err := t.expr(x.X, precAtom)
-	if err != nil {
-		return "", "", err
-	}
-	nat, num, neg, err := t.index(x.I)
-	if err != nil {
-		return "", "", err
-	}
-	val, _, err := t.expr(x.V, precAtom)
+	var v, nat, num, neg, val string
+	err = t.writeOrder(func() (err *unsupported) {
+		if v, _, err = t.expr(x.X, precAtom); err != nil {
+			return err
+		}
+		nat, num, neg, err = t.index(x.I)
+		return err
+	}, func() (err *unsupported) {
+		val, _, err = t.expr(x.V, precAtom)
+		return err
+	})
 	if err != nil {
 		return "", "", err
 	}
@@ -358,21 +371,24 @@ func (t *goTranslator) lookup(x *goreader.Lookup) (get, has, typ string, bad *un
 
 // putMap writes what m[k] = v leaves in m: the entries with keys before k, (k,
 // v), and those with keys after it, after .error .nil where m is nil. Go
-// evaluates m, then v, then k.
+// evaluates m, k and v, in the order writeOrder puts them, before it looks
+// at whether m is nil.
 func (t *goTranslator) putMap(x *goreader.Update) (term, typ string, bad *unsupported) {
 	ty, err := t.e.goType(x.T)
 	if err != nil {
 		return "", "", unsup("%s: %s", x.At, err.reason)
 	}
-	m, _, err := t.expr(x.X, precAtom)
-	if err != nil {
-		return "", "", err
-	}
-	v, _, err := t.expr(x.V, 0)
-	if err != nil {
-		return "", "", err
-	}
-	k, _, err := t.expr(x.I, precAtom)
+	var m, k, v string
+	err = t.writeOrder(func() (err *unsupported) {
+		if m, _, err = t.expr(x.X, precAtom); err != nil {
+			return err
+		}
+		k, _, err = t.expr(x.I, precAtom)
+		return err
+	}, func() (err *unsupported) {
+		v, _, err = t.expr(x.V, 0)
+		return err
+	})
 	if err != nil {
 		return "", "", err
 	}
@@ -424,12 +440,16 @@ func (t *goTranslator) mapLit(x *goreader.Composite) (term, typ string, bad *uns
 	entries := make([]entry, len(x.Keys))
 	constant := true
 	for i := range x.Keys {
-		// What is left of the value comes before what is left of the key.
-		v, _, err := t.expr(x.Fields[i], 0)
-		if err != nil {
-			return "", "", err
-		}
-		k, _, err := t.expr(x.Keys[i], 0)
+		// gc puts each entry as m[k] = v (goreader refuses a constant key
+		// after one that is not, which gc would put first).
+		var k, v string
+		err := t.writeOrder(func() (err *unsupported) {
+			k, _, err = t.expr(x.Keys[i], 0)
+			return err
+		}, func() (err *unsupported) {
+			v, _, err = t.expr(x.Fields[i], 0)
+			return err
+		})
 		if err != nil {
 			return "", "", err
 		}
@@ -461,6 +481,59 @@ func (t *goTranslator) mapLit(x *goreader.Composite) (term, typ string, bad *uns
 		parts[i] = en.term
 	}
 	return "(some [" + strings.Join(parts, ", ") + "] : " + ty + ")", ty, nil
+}
+
+// writeOrder writes the left side of a write by left and its value by value,
+// and puts their steps in the order gc evaluates them: first the steps of
+// the parts of the left side gc moves out where it meets them (goHoisted),
+// in the order they are written, then the value's, then the rest of the left
+// side's. The value is written with the steps that come before it in that
+// order, so that a check it makes once is not one that comes after it; a
+// check of the rest that the value has made already is left out.
+func (t *goTranslator) writeOrder(left, value func() *unsupported) *unsupported {
+	from, outer := len(t.st.pre), t.hoists
+	var marks [][2]int
+	t.hoists = &marks
+	err := left()
+	t.hoists = outer
+	if err != nil {
+		return err
+	}
+	var first, rest []step
+	at := from
+	for _, m := range marks {
+		rest = append(rest, t.st.pre[at:m[0]]...)
+		first = append(first, t.st.pre[m[0]:m[1]]...)
+		at = m[1]
+	}
+	rest = append(rest, t.st.pre[at:]...)
+	t.st.pre = append(t.st.pre[:from], first...)
+	if err := value(); err != nil {
+		return err
+	}
+	for _, s := range rest {
+		if s.m == "" && slices.ContainsFunc(t.st.pre, func(p step) bool { return p.m == "" && p.cond == s.cond }) {
+			continue
+		}
+		t.st.pre = append(t.st.pre, s)
+	}
+	return nil
+}
+
+// goHoisted reports whether gc evaluates x where it meets it, ahead of what
+// is left of the expression around it (cmd/compile/internal/walk, order.go;
+// see goorder.go in pkg/verify): a call, len, make, append, a slice
+// expression, []rune(s), a map written out, and && and ||.
+func goHoisted(x goreader.Expr) bool {
+	switch x := x.(type) {
+	case *goreader.Call, *goreader.Std, *goreader.Len, *goreader.Make, *goreader.Append, *goreader.Slice, *goreader.Runes:
+		return true
+	case *goreader.Binary:
+		return x.Op == "&&" || x.Op == "||"
+	case *goreader.Composite:
+		return x.T.Kind == goreader.MapKind
+	}
+	return false
 }
 
 // goZero writes the zero value of a Go type: 0, false, the empty string, nil
