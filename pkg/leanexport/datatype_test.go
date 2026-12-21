@@ -1,10 +1,12 @@
 package leanexport_test
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/135yshr/whisker/pkg/leanexport"
 )
@@ -567,4 +569,40 @@ fn first(h Held[Bool]) Int { h.first.n }
 `,
 		"structure Held (β : Type) where\n  first : α\n  second : β\n",
 	)
+}
+
+// A generic type is checked once for each set of type arguments it is used
+// with, however many ways the types that hold it reach it: G30 holds G29
+// twice, which holds G28 twice, and so on to G0, and checking each path again
+// would take 2^30 steps. G0[Int] and G0[Float] are still told apart.
+func TestAGenericTypeReachedManyWaysIsCheckedOnce(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("type G0[T] struct { v T }\n")
+	for i := 1; i <= 30; i++ {
+		fmt.Fprintf(&b, "\ntype G%d[T] struct {\n  a G%d[T]\n  b G%d[T]\n}\n", i, i-1, i-1)
+	}
+	b.WriteString("\nfn ints(g G30[Int]) Bool { g == g }\n\nfn floats(g G30[Float]) Bool { true }\n")
+	b.WriteString("\nfn int(g G0[Int]) Int { g.v }\n\nfn float(g G0[Float]) Bool { true }\n")
+	done := make(chan *leanexport.Result, 1)
+	go func() { done <- export(t, b.String(), withTheorems) }()
+	var r *leanexport.Result
+	select {
+	case r = <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the export did not finish in 20 seconds")
+	}
+	for _, fn := range []string{"ints", "int"} {
+		if why := skippedFor(r, fn); why != "" {
+			t.Errorf("%s is skipped: %s", fn, why)
+		}
+	}
+	for fn, shown := range map[string]string{"floats": "G30[Float]", "float": "G0[Float]"} {
+		if why := skippedFor(r, fn); !strings.Contains(why, "the type "+shown+" is not written") || !strings.Contains(why, "holds a Float") {
+			t.Errorf("%s: reason %q", fn, why)
+		}
+	}
+	if !strings.Contains(r.Source, "structure G30 (α : Type) where\n  a : G29 α\n  b : G29 α\n") {
+		t.Errorf("no G30 in:\n%s", r.Source)
+	}
+	leanAccepts(t, r.Source)
 }

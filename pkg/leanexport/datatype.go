@@ -45,6 +45,9 @@ type dataType struct {
 	variants []types.VariantType
 	// why says why the type is not written, "" when it is.
 	why string
+	// argsWhy holds what argsWhy said of the type with each set of type
+	// arguments it was asked about, by argsKey.
+	argsWhy map[string]string
 }
 
 // leanCoreNames are the names of Lean's own that the file writes: a type of
@@ -210,19 +213,86 @@ func (e *exporter) argsWhy(key string, args []types.Type, params []types.TypeVar
 	if len(args) != len(d.params) {
 		return fmt.Sprintf("the type arguments of %s are not known", shown)
 	}
+	// A type is reached by as many paths as the types that hold it hold it,
+	// which may be exponentially many: what is said of it is kept for each
+	// set of arguments, a parameter among them known by its ID and by
+	// whether a field may be of it here.
+	k := e.argsKey(args, params)
+	if why, ok := d.argsWhy[k]; ok {
+		return why
+	}
 	parts := make([]string, len(args))
 	for i, a := range args {
 		parts[i] = types.Spell(a)
 	}
 	shown += "[" + strings.Join(parts, ", ") + "]"
+	why := ""
+fields:
 	for i := range d.variants {
 		for _, f := range e.fieldsOf(d, i, args) {
-			if why := e.fieldWhy(shown, f, params); why != "" {
-				return why
+			if why = e.fieldWhy(shown, f, params); why != "" {
+				break fields
 			}
 		}
 	}
-	return ""
+	if d.argsWhy == nil {
+		d.argsWhy = map[string]string{}
+	}
+	d.argsWhy[k] = why
+	return why
+}
+
+// argsKey writes a type's arguments for argsWhy to keep what it said of them,
+// so that no two sets of arguments are written alike: a type by its kind and
+// its own name, Option as __Option where a program may declare an Option of
+// its own, and a parameter by its ID, marked where a field may not be of it
+// here.
+func (e *exporter) argsKey(args []types.Type, params []types.TypeVar) string {
+	var b strings.Builder
+	var write func(ts []types.Type)
+	write = func(ts []types.Type) {
+		b.WriteString("[")
+		for i, t := range ts {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			switch tt := types.Unwrap(t).(type) {
+			case nil:
+				b.WriteString("nil")
+			case types.TypeVar:
+				fmt.Fprintf(&b, "#%d", tt.ID)
+				if _, declaring := e.typeParams[tt.ID]; !declaring && !slices.ContainsFunc(params, func(p types.TypeVar) bool { return p.ID == tt.ID }) {
+					b.WriteString("?")
+				}
+			case types.ListType:
+				b.WriteString("List")
+				write([]types.Type{tt.Elem})
+			case types.MapType:
+				b.WriteString("Dict")
+				write([]types.Type{tt.Val})
+			case types.DecoderType:
+				b.WriteString("Decoder")
+				write([]types.Type{tt.Elem})
+			case types.TupleType:
+				b.WriteString("Tuple")
+				write(tt.Elems)
+			case types.FuncType:
+				fmt.Fprintf(&b, "Func%v", tt.Effect)
+				write(append(slices.Clone(tt.Params), tt.Return))
+			case types.StructType:
+				b.WriteString("Struct " + tt.Name)
+				write(tt.Args)
+			case types.SumType:
+				b.WriteString("Sum " + tt.Name)
+				write(tt.Args)
+			default:
+				fmt.Fprintf(&b, "%T %s", tt, types.Spell(tt))
+			}
+		}
+		b.WriteString("]")
+	}
+	write(args)
+	return b.String()
 }
 
 // reaches reports whether a declared type holds the type target, at any depth:
