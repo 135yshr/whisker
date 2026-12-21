@@ -28,6 +28,11 @@ type Options struct {
 	// asked only for the theorems with none; when Lean takes them all, the AI
 	// is not asked.
 	Kept *Proofs
+	// Refused, when set, are theorems the AI is not asked for, since a
+	// counterexample shows each false. Each is left as sorry, a proof of one
+	// in Kept or in an answer of the AI's is not taken, and each is reported
+	// refused.
+	Refused []string
 }
 
 // Outcome is how Prove ended.
@@ -61,6 +66,9 @@ type TheoremOutcome struct {
 	Proved bool
 	// Kept says that the proof is the one of Options.Kept.
 	Kept bool
+	// Refused says that the theorem is one of Options.Refused, which the AI
+	// was not asked for.
+	Refused bool
 	// Said is what Lean said of its proof in the last try, when not Proved.
 	Said []string
 }
@@ -117,36 +125,43 @@ func Prove(ctx context.Context, f *File, ai AI, lean Lean, opts Options) (Outcom
 			fmt.Fprintf(opts.Log, format+"\n", args...)
 		}
 	}
-	kept, ask := Proofs{}, f.Theorems
+	refused := opts.Refused
+	kept, ask := Proofs{}, without(f.Theorems, refused)
 	if opts.Kept != nil {
 		var err error
-		kept, ask, err = f.tryKept(ctx, *opts.Kept, lean, logf)
+		kept, ask, err = f.tryKept(ctx, opts.Kept.without(refused), lean, logf)
 		if err != nil {
 			return Outcome{}, fmt.Errorf("lean could not be run: %w", err)
 		}
+		ask = without(ask, refused)
 	}
 	// fromFile are the proofs of Options.Kept that Lean took. kept grows
 	// with the proofs Lean takes in a try that does not prove every theorem,
 	// and the tries after it ask only for the others.
 	fromFile := kept
 	if len(ask) == 0 {
-		return f.outcome(kept, fromFile, 0, nil), nil
+		return f.outcome(kept, fromFile, refused, 0, nil), nil
 	}
 	var prev *attempt
 	for try := 1; try <= tries; try++ {
 		keptNames := f.proved(kept, Proofs{})
-		if len(keptNames) > 0 {
+		if len(ask) < len(f.Theorems) {
 			logf("try %d of %d: asking the AI for the proofs of %s", try, tries, strings.Join(ask, ", "))
 		} else {
 			logf("try %d of %d: asking the AI", try, tries)
 		}
-		reply, err := ai(ctx, f.prompt(f.Assemble(kept), ask, keptNames, opts.LeanVersion, prev))
+		reply, err := ai(ctx, f.prompt(f.Assemble(kept), ask, keptNames, refused, opts.LeanVersion, prev))
 		if err != nil {
 			return Outcome{Tries: try}, fmt.Errorf("the AI could not be asked: %w", err)
 		}
 		proofs, err := f.ParseReply(reply)
 		if err == nil {
 			err = proofs.Check()
+		}
+		// A proof of a theorem refused is not taken, whatever Lean makes of
+		// it: the theorem is false of the program.
+		for _, t := range refused {
+			delete(proofs.Theorems, t)
 		}
 		if err != nil {
 			logf("try %d of %d: not taken: %v", try, tries, err)
@@ -161,7 +176,7 @@ func Prove(ctx context.Context, f *File, ai AI, lean Lean, opts Options) (Outcom
 		}
 		if v.Proved {
 			logf("try %d of %d: Lean took every proof", try, tries)
-			return f.outcome(all, fromFile, try, nil), nil
+			return f.outcome(all, fromFile, refused, try, nil), nil
 		}
 		logf("try %d of %d: Lean did not take it (%d problems)", try, tries, len(v.Problems))
 		said, other := f.sortProblems(src, v.Problems)
@@ -176,31 +191,59 @@ func Prove(ctx context.Context, f *File, ai AI, lean Lean, opts Options) (Outcom
 			// each proof refused proves the theorems taken as this one did.
 			kept, ask = all.only(taken), nil
 			for _, t := range f.Theorems {
-				if !slices.Contains(taken, t) {
+				if !slices.Contains(taken, t) && !slices.Contains(refused, t) {
 					ask = append(ask, t)
 				}
 			}
 			logf("try %d of %d: Lean took the proofs of %s, which are kept", try, tries, strings.Join(taken, ", "))
+			// With theorems refused, Lean never takes every proof: the
+			// tries end once it took a proof of each other.
+			if len(ask) == 0 {
+				return f.outcome(kept, fromFile, refused, try, nil), nil
+			}
 		}
 	}
-	return f.outcome(kept, fromFile, tries, prev), nil
+	return f.outcome(kept, fromFile, refused, tries, prev), nil
+}
+
+// without are the names of names that are not in leave, in their order.
+func without(names, leave []string) []string {
+	var out []string
+	for _, n := range names {
+		if !slices.Contains(leave, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// without is p with no proof of the theorems in leave.
+func (p Proofs) without(leave []string) Proofs {
+	out := Proofs{Lemmas: p.Lemmas, Termination: p.Termination, Theorems: map[string]string{}}
+	for n, proof := range p.Theorems {
+		if !slices.Contains(leave, n) {
+			out.Theorems[n] = proof
+		}
+	}
+	return out
 }
 
 // outcome is how Prove ended, with the proofs of p in place: every theorem
 // proved, when p proves each, or the tries, the last of which is prev, run
-// out. fromFile are the proofs of Options.Kept that Lean took.
-func (f *File) outcome(p, fromFile Proofs, tries int, prev *attempt) Outcome {
+// out. fromFile are the proofs of Options.Kept that Lean took, and refused
+// the theorems of Options.Refused.
+func (f *File) outcome(p, fromFile Proofs, refused []string, tries int, prev *attempt) Outcome {
 	o := Outcome{Tries: tries}
 	var left []string
 	for _, t := range f.Theorems {
-		r := TheoremOutcome{Name: t, Proved: strings.TrimSpace(p.Theorems[t]) != ""}
+		r := TheoremOutcome{Name: t, Proved: strings.TrimSpace(p.Theorems[t]) != "", Refused: slices.Contains(refused, t)}
 		r.Kept = r.Proved && fromFile.Theorems[t] == p.Theorems[t]
 		if r.Kept {
 			o.Kept = append(o.Kept, t)
 		}
 		if !r.Proved {
 			left = append(left, t)
-			if prev != nil {
+			if prev != nil && !r.Refused {
 				r.Said = prev.said[t]
 			}
 		}
@@ -324,9 +367,10 @@ func (f *File) proved(kept, replies Proofs) []string {
 }
 
 // prompt is what the AI is asked: base, the file with the proofs kept from
-// before in place, the theorems in ask to prove, what it may write and where,
-// and what went wrong with its last answer.
-func (f *File) prompt(base string, ask, kept []string, leanVersion string, prev *attempt) string {
+// before in place, the theorems in ask to prove, those refused to leave as
+// they are, what it may write and where, and what went wrong with its last
+// answer.
+func (f *File) prompt(base string, ask, kept, refused []string, leanVersion string, prev *attempt) string {
 	var b strings.Builder
 	if len(kept) > 0 {
 		b.WriteString(`You are proving theorems in Lean 4. Below is a Lean file in which some theorems are proved already and the proof of each other is ` + "`sorry`" + `.
@@ -364,6 +408,11 @@ Write one proof section for each of these theorems:
 `)
 	for _, t := range ask {
 		fmt.Fprintf(&b, "- %s\n", t)
+	}
+	if len(refused) > 0 {
+		b.WriteString("\nLeave the proofs of " + strings.Join(refused, ", ") + ` as they are, sorry: a counterexample shows
+each false. Write no section for them, and do not use them: a proof that rests on one is not taken.
+`)
 	}
 	if len(kept) > 0 {
 		b.WriteString("\nThe proofs of " + strings.Join(kept, ", ") + `, and the lemmas and termination proofs between
