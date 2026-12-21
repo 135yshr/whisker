@@ -1,0 +1,110 @@
+package rttesting
+
+import (
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/135yshr/whisker/runtime/rt"
+)
+
+// A value written as a token reads back as the same value, of every type a
+// call is given: the bytes of a string that is not UTF-8, a float's bits, a
+// tuple inside a list.
+func TestATokenReadsBackAsTheValue(t *testing.T) {
+	for _, c := range []struct {
+		typeName string
+		v        rt.Value
+		tok      string
+	}{
+		{"int", rt.NewInt(math.MinInt64), "-9223372036854775808"},
+		{"uint", rt.NewUInt(math.MaxUint64), "18446744073709551615"},
+		{"bool", rt.NewBool(true), "true"},
+		{"float", rt.NewFloat(math.Copysign(0, -1)), "~9223372036854775808"},
+		{"string", rt.NewString("a,\t\xff]\"字"), `"a,\t\xff]\"字"`},
+		{"list[(int, string)]", rt.NewList(rt.NewTuple(rt.NewInt(1), rt.NewString("")), rt.NewTuple(rt.NewInt(-2), rt.NewString("(,)"))), `[(1,""),(-2,"(,)")]`},
+		{"list[list[bool]]", rt.NewList(rt.NewList(), rt.NewList(rt.NewBool(false))), "[[],[false]]"},
+	} {
+		tok := EncodeValue(c.v)
+		if tok != c.tok {
+			t.Errorf("%s: written %s, want %s", c.typeName, tok, c.tok)
+		}
+		back, err := DecodeValue(c.typeName, tok)
+		if err != nil || EncodeValue(back) != tok {
+			t.Errorf("%s: %s read back as %v (%v)", c.typeName, tok, back, err)
+		}
+	}
+	for _, c := range []struct{ typeName, tok string }{
+		{"int", "1x"}, {"(int, int)", "(1)"}, {"(int, int)", "(1,2,3)"}, {"list[int]", "[1;2]"}, {"float", "1.5"}, {"dict[int]", "{}"},
+	} {
+		if v, err := DecodeValue(c.typeName, c.tok); err == nil {
+			t.Errorf("%s %q read as %v", c.typeName, c.tok, v)
+		}
+	}
+	if Decodable("dict[int]") || !Decodable("list[(int, string)]") {
+		t.Error("Decodable says otherwise")
+	}
+}
+
+// ServeCalls answers a call a line: the value returned, an input the
+// function's own requires refuses, a defect by the kind a Lean model names
+// it, a Go panic, a contract broken, and a call it cannot make.
+func TestServeCallsAnswersEachCall(t *testing.T) {
+	div := CallTarget{Name: "div", Params: []string{"a", "b"}, TypeNames: []string{"int", "int"},
+		Fn: func(args ...rt.Value) rt.Value {
+			a, b := args[0].(*rt.Int).Val, args[1].(*rt.Int).Val
+			if a < 0 {
+				rt.Violated(rt.KindRequires, "div", "a >= 0", "f.wsk:1:1", "a", args[0])
+			}
+			if a == 7 {
+				rt.Violated(rt.KindEnsures, "div", "result < 7", "f.wsk:1:1", "result", args[0])
+			}
+			if a == 9 {
+				xs := make([]int, b)
+				return rt.NewInt(int64(xs[a]))
+			}
+			return rt.NewInt(rt.DivInt(a, b))
+		}}
+	callee := CallTarget{Name: "callsDiv", Params: []string{"a"}, TypeNames: []string{"int"},
+		Fn: func(args ...rt.Value) rt.Value {
+			return div.Fn(rt.NewInt(-1), args[0])
+		}}
+	in := strings.Join([]string{"div\t6\t3", "div\t-1\t3", "div\t1\t0", "div\t9\t1", "div\t7\t1", "callsDiv\t1", "div\t1", "nosuch\t1", "div\tx\t1"}, "\n")
+	var out strings.Builder
+	serveCalls(strings.NewReader(in), &out, []CallTarget{div, callee})
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	want := []string{"ok\t2", "refused", "defect\tdivByZero\t", "defect\tindex\t", "contract\t", "contract\t", "error\t", "error\t", "error\t"}
+	if len(lines) != len(want) {
+		t.Fatalf("answers:\n%s", out.String())
+	}
+	for i, w := range want {
+		if !strings.HasPrefix(lines[i], CallMark+"\t"+w) {
+			t.Errorf("call %d: %q, want %q", i+1, lines[i], w)
+		}
+	}
+}
+
+// DefectKind names a defect by what its message says, as the Lean model
+// names the kinds; a Go panic that says none of those is a panic.
+func TestDefectKindNamesTheKind(t *testing.T) {
+	for _, c := range []struct {
+		msg     string
+		goPanic bool
+		want    string
+	}{
+		{"error: Division by zero", false, "divByZero"},
+		{"runtime error: integer divide by zero", true, "divByZero"},
+		{"error: Integer overflow: 1 + 9223372036854775807 does not fit in an Int", false, "overflow"},
+		{"error: lib.Clamp argument 1: 99999999999 does not fit in a int32", false, "overflow"},
+		{"runtime error: negative shift amount", true, "shift"},
+		{"runtime error: invalid memory address or nil pointer dereference", true, "nil"},
+		{"runtime error: index out of range [3] with length 1", true, "index"},
+		{"error: lib.F came apart: boom", false, "panic"},
+		{"boom", true, "panic"},
+		{"error: Cannot convert x to Int", false, ""},
+	} {
+		if got := DefectKind(c.msg, c.goPanic); got != c.want {
+			t.Errorf("%q: %q, want %q", c.msg, got, c.want)
+		}
+	}
+}
