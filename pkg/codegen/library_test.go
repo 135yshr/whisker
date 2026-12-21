@@ -429,6 +429,18 @@ func TestBindingNamedAsThePackageUsesANameIsReadByAFunction(t *testing.T) {
 	mustGeneratePackage(t, "(init, main) := (8, 9)\n\nfn value() Int { init + main }\n")
 }
 
+// A parameter may have the name of a type the package declares, lower-case
+// as Whisker allows, or rt, which comes out as the type rt does: the exported
+// function still writes the type by its name.
+func TestParameterNamedAsATypeHidesNoType(t *testing.T) {
+	for _, src := range []string{
+		"type rt struct { n Int }\n\nfn choose(value rt, rt Int) Result[rt, String] {\n  if rt > 0 { Ok(value) } else { Err(\"bad\") }\n}\n",
+		"type order struct { total Int }\n\nfn keep(order order) Result[order, String] { Ok(order) }\n",
+	} {
+		mustGeneratePackage(t, src)
+	}
+}
+
 // A type parameter may have a name Go predeclares or one the package declares:
 // it is given a fresh name, so that the constraint any, a field written int64
 // and the tuple type Tuple2 still mean what they mean outside it.

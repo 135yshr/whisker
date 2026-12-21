@@ -278,8 +278,7 @@ func (x *exporter) export(fn *ast.FuncStmt, ft types.FuncType) {
 		return
 	}
 
-	params := make([]string, len(fn.Params))
-	names := paramNames(fn)
+	paramTypes := make([]string, len(fn.Params))
 	ok = true
 	for i, p := range fn.Params {
 		gt, bad := x.goType(ft.Params[i], nil)
@@ -288,7 +287,7 @@ func (x *exporter) export(fn *ast.FuncStmt, ft types.FuncType) {
 			ok = false
 			continue
 		}
-		params[i] = names[i] + " " + gt
+		paramTypes[i] = gt
 	}
 	// A Result is not declared as the sum it is elsewhere: what Go gets is
 	// its two arguments, and of a Result[Unit, E] only the error. A Unit
@@ -319,6 +318,12 @@ func (x *exporter) export(fn *ast.FuncStmt, ft types.FuncType) {
 	if !ok || !x.claim(goName, "fn "+fn.Name) {
 		return
 	}
+	// The types are declared by now, so the names they take are claimed.
+	names := x.paramNames(fn)
+	params := make([]string, len(fn.Params))
+	for i := range fn.Params {
+		params[i] = names[i] + " " + paramTypes[i]
+	}
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "// %s is %s of %s.\n", goName, fn.Name, x.opts.From)
@@ -342,13 +347,16 @@ func (x *exporter) export(fn *ast.FuncStmt, ft types.FuncType) {
 }
 
 // paramNames are the names an exported function's parameters go by in Go:
-// their own, but for one that has the function's name, which the exported
-// function has to call by it.
-func paramNames(fn *ast.FuncStmt) []string {
+// their own, but for one that has a name the package gives to something else.
+// The exported function calls the Whisker function by its name, and writes
+// the types it converts to (var __zero order) by theirs, so a parameter named
+// as the function or as a type the package declares (type order, or type rt,
+// which is rt_kw_rt as the parameter rt is) would hide it.
+func (x *exporter) paramNames(fn *ast.FuncStmt) []string {
 	names := make([]string, len(fn.Params))
 	for i, p := range fn.Params {
 		names[i] = goIdent(p.Name)
-		if names[i] == goIdent(fn.Name) {
+		if _, taken := x.claims[names[i]]; taken || names[i] == goIdent(fn.Name) {
 			names[i] = fmt.Sprintf("__p%d", i)
 		}
 	}
