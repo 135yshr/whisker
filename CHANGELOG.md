@@ -1,3 +1,8 @@
+# [v0.120.0](https://github.com/135yshr/whisker/compare/v0.119.0...v0.120.0) (2026-12-21)
+
+## ✨ New Features
+- [`e14f9b7`](https://github.com/135yshr/whisker/commit/e14f9b7)  feat: export lean writes structs, sums, Option and Result (#197) (#219) (Issues: [`#197`](https://github.com/135yshr/whisker/issues/197) [`#219`](https://github.com/135yshr/whisker/issues/219) [`#197`](https://github.com/135yshr/whisker/issues/197) [`#193`](https://github.com/135yshr/whisker/issues/193) [`#194`](https://github.com/135yshr/whisker/issues/194) [`#195`](https://github.com/135yshr/whisker/issues/195) [`#187`](https://github.com/135yshr/whisker/issues/187))
+
 # [v0.119.0](https://github.com/135yshr/whisker/compare/v0.118.0...v0.119.0) (2026-12-21)
 
 ## ✨ New Features
