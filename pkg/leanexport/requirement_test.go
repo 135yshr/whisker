@@ -181,3 +181,17 @@ func TestAnIDOfNoNameCharacterIsNamedReq(t *testing.T) {
 	}
 	leanAccepts(t, r.Source)
 }
+
+// A clause with an ID on a function that can stop is named after the ID, and
+// states, as any clause of such a function does, that the function does not
+// stop.
+func TestAnIDOnAFunctionThatCanStopNamesItsTheorem(t *testing.T) {
+	r := export(t, "fn half(x Int, y Int) Int\n  requires y != 0\n  ensures \"HALF-1\": result <= x || x < 0\n{\n  x / y\n}\n", withTheorems)
+	if !strings.Contains(r.Source, "-- HALF-1\nprotected theorem HALF_1 ") {
+		t.Errorf("want the theorem named after HALF-1 in:\n%s", r.Source)
+	}
+	if !strings.Contains(r.Source, "| .error _ => False") {
+		t.Errorf("want the theorem to say half does not stop in:\n%s", r.Source)
+	}
+	leanAccepts(t, r.Source)
+}

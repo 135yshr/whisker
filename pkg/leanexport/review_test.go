@@ -57,12 +57,16 @@ func TestMutualRecursionGetsTheTerminationNote(t *testing.T) {
 	}
 }
 
-func TestADivisionOnlyInATheoremIsWarnedOf(t *testing.T) {
+func TestADivisionOnlyInATheoremDeclaresTheDefects(t *testing.T) {
 	r := export(t, "fn id(n Int) Int\n  ensures result / n >= 0\n{\n  n\n}\n", leanexport.Options{Theorems: true})
 	head, _, _ := strings.Cut(r.Source, "namespace")
-	if !strings.Contains(head, "divides by zero") {
-		t.Errorf("the header should warn:\n%s", r.Source)
+	if !strings.Contains(head, "Except") || !strings.Contains(r.Source, "inductive Defect where") {
+		t.Errorf("the clause stops with a defect, which the file declares:\n%s", r.Source)
 	}
+	if !strings.Contains(r.Source, "def id (n : Int64) : Int64 := n\n") {
+		t.Errorf("id itself cannot stop:\n%s", r.Source)
+	}
+	leanAccepts(t, r.Source)
 }
 
 func TestNestedNegationIsNotAComment(t *testing.T) {
