@@ -1,3 +1,8 @@
+# [v0.119.0](https://github.com/135yshr/whisker/compare/v0.118.0...v0.119.0) (2026-12-21)
+
+## ✨ New Features
+- [`d21f27c`](https://github.com/135yshr/whisker/commit/d21f27c)  feat: export lean writes Go loops and the bytes of a string (#218) (Issues: [`#218`](https://github.com/135yshr/whisker/issues/218) [`#200`](https://github.com/135yshr/whisker/issues/200) [`#195`](https://github.com/135yshr/whisker/issues/195))
+
 # [v0.118.0](https://github.com/135yshr/whisker/compare/v0.117.0...v0.118.0) (2026-12-21)
 
 ## ✨ New Features

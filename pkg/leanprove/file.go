@@ -12,6 +12,7 @@ package leanprove
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -26,6 +27,9 @@ type File struct {
 	// Defs are the definitions, in the order of the file. Lean may need to be
 	// shown that a recursive one terminates.
 	Defs []string
+	// Measured are the definitions whose termination proof the export wrote
+	// under them, a Go loop's: no proof of it is asked for or taken.
+	Measured []string
 }
 
 var (
@@ -38,7 +42,8 @@ var (
 // Read finds the theorems and definitions of an exported file.
 func Read(source string) (*File, error) {
 	f := &File{Source: source}
-	for _, line := range strings.Split(source, "\n") {
+	lines := strings.Split(source, "\n")
+	for i, line := range lines {
 		if m := namespaceLine.FindStringSubmatch(line); m != nil && f.Namespace == "" {
 			f.Namespace = m[1]
 		}
@@ -47,12 +52,35 @@ func Read(source string) (*File, error) {
 		}
 		if m := defLine.FindStringSubmatch(line); m != nil {
 			f.Defs = append(f.Defs, m[1])
+			// The clauses come under the body, before the blank line that
+			// ends the definition.
+			for _, l := range lines[i+1:] {
+				if l == "" {
+					break
+				}
+				if strings.HasPrefix(l, "termination_by") || strings.HasPrefix(l, "decreasing_by") {
+					f.Measured = append(f.Measured, m[1])
+					break
+				}
+			}
 		}
 	}
 	if f.Namespace == "" {
 		return nil, fmt.Errorf("the file has no namespace: it was not written by export lean")
 	}
 	return f, nil
+}
+
+// unmeasured are the definitions that may need a termination proof: those
+// the export wrote none under.
+func (f *File) unmeasured() []string {
+	var out []string
+	for _, d := range f.Defs {
+		if !slices.Contains(f.Measured, d) {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // Proofs are what the AI supplies: the text that goes in each place.
@@ -92,7 +120,7 @@ func (f *File) Assemble(p Proofs) string {
 			out = append(out, lines[i:j]...)
 			// Only blank lines are trimmed: the first line's indentation is
 			// as much a part of the layout as the others'.
-			if t := p.Termination[m[1]]; strings.TrimSpace(t) != "" {
+			if t := p.Termination[m[1]]; strings.TrimSpace(t) != "" && !slices.Contains(f.Measured, m[1]) {
 				out = append(out, strings.Split(dedent(t), "\n")...)
 			}
 			i = j - 1
