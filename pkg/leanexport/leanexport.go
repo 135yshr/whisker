@@ -917,8 +917,8 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			// given the checker's type.
 			d := r
 			if rt == "" {
-				if lt := t.typeOf(e.Right); lt != "" {
-					d = fmt.Sprintf("(%s : %s)", r, lt)
+				if dt := t.typeOf(e.Right); dt != "" {
+					d = fmt.Sprintf("(%s : %s)", r, dt)
 				}
 			}
 			t.st.check(d+" == 0", "divByZero")
@@ -1116,7 +1116,8 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 			return "", "", err
 		}
 		if a.Guard != nil {
-			g, err := t.guard(a.Guard, 36)
+			var g string
+			g, err = t.guard(a.Guard, 36)
 			if err != nil {
 				return "", "", err
 			}
