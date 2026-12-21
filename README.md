@@ -93,6 +93,7 @@ whisker run hello.wsk
 | `whisker export lean <file.wsk>` | Write pure functions and their contracts as Lean 4 |
 | `whisker export go <file.wsk> -o <dir>` | Write the file as a Go package that a Go service imports, its contracts checked on every call |
 | `whisker prove <file.wsk>` | Have an AI prove those contracts in Lean 4, every proof checked by Lean |
+| `whisker prove -check <proofs.lean> <file.wsk>` | Check the proofs `prove -o` wrote again, with no AI, against the source as it is |
 
 `whisker help <command>` describes each one.
 

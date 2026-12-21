@@ -1954,7 +1954,8 @@ Three tools use contracts:
   recursive Go function needs its termination shown in Lean, as a Whisker one
   does; `prove` names it as the file does, `### termination lib.Depth`.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
-  fill in each `sorry`; see [Prove](#prove).
+  fill in each `sorry`, and `whisker prove -check` checks the proofs it wrote
+  again with no AI; see [Prove](#prove).
 - `whisker export go <file> -o <dir>` writes the file as a Go package that a Go
   service imports, so the functions `verify` and `prove` proved are the ones it
   calls, with their contracts checked on every call; see [A Go
@@ -2051,6 +2052,83 @@ read as if the marks were not there. The answer is taken only when Lean ends wit
 and no `sorry`, and `#print axioms` shows
 that every theorem and definition rests on Lean's own axioms (`propext`,
 `Classical.choice`, `Quot.sound`) alone.
+
+##### The proof file
+
+The file `prove` writes is one Lean file, which Lean checks as it is. Each
+part the AI wrote is between two marker comments: a proof in its theorem's
+tactics, lined up with them, a termination proof under its definition's body,
+and the lemmas ahead of the theorems:
+
+```lean
+def countdown (n : Int) : Except Whisker.Defect Int := do
+  ...
+-- whisker: termination countdown
+termination_by n.toNat
+decreasing_by omega
+-- whisker: end
+
+-- whisker: lemmas
+theorem countdown_ok (k : Nat) : ... := by
+  ...
+-- whisker: end
+
+theorem half_ensures_1 (x : Int) (y : Int) ... := by
+  -- whisker: proof half_ensures_1 sha256:657a0648f639feae
+  have h0 : y ≠ 0 := by omega
+  ...
+  -- whisker: end
+```
+
+The marker of a proof records what it proves: `sha256:` and the first 16 hex
+digits of the SHA-256 of the theorem's statement as `export lean` writes it,
+from the word `theorem` up to the ` := ` of its proof (without `protected`).
+A proof whose marker records no hash is tried against the statement there is.
+The hash says only whether a statement changed; it is never what makes a proof
+taken, which Lean alone decides. No proof may hold a line that starts with
+`-- whisker:`.
+
+`whisker prove -check <proofs.lean> <file> [-lean path] [-seed n]` checks the
+proofs of such a file again, with no AI, as a CI step or a hook does: the file
+is exported again, and only what is between the markers is taken from the
+proof file. The statements and the definitions always come from the source,
+so a statement or a definition edited in the proof file, or anything written
+outside the markers, is not what Lean checks. Then:
+
+- A theorem whose statement changed since the file was written (a clause or a
+  type changed) has no proof: `error: proofs.lean has no proof of the current
+  statement of half_ensures_1: the statement changed since the file was
+  written`, and the exit status is 1. So it is for a theorem with no proof in
+  the file. A proof of a theorem, or a termination proof of a definition, that
+  the source no longer has is reported in a note, and not checked.
+- A marker out of place, an end with nothing to end, a part that starts inside
+  another or has no end, a part marked twice, or a marker `whisker` does not
+  write, is an error that names its line, and the exit status is 1: where a
+  proof starts is never guessed. A file with no marker is refused the same way.
+- The parts taken are held to the rules an AI's answer is held to (no
+  `sorry`, `axiom`, `native_decide`, `set_option`, ...); one that breaks them
+  is reported as `prove` reports it, and the exit status is 1.
+- The model is compared with Go as `prove` compares it, before Lean runs on
+  the proofs, and Lean must be installed, as for `prove`.
+- Lean checks the file as `prove` does. A definition that changed is checked
+  with the proofs as they are: a proof Lean refuses is named, with what Lean
+  said, on the lines of the file as `prove -o` would write it now
+  (`the proof of half_ensures_1: ...: error: unsolved goals`), and the exit
+  status is 1. When Lean takes every proof, `proved by proofs.lean:` and the
+  theorems go to standard error, and the exit status is 0; when the file is not
+  as `prove -o` would write it now, a note says so.
+
+`whisker prove -o proofs.lean`, when the file is there, keeps its proofs: a
+proof whose statement did not change is checked by Lean in the file as the
+source exports it now, with a `sorry` for each theorem left, and kept when
+Lean takes it. The AI is then asked only for the others, those whose statement
+changed, those with no proof, and those Lean refuses since a definition they
+read changed, and the proofs kept stay as they were. When Lean takes every
+proof kept, the AI is not asked at all. A problem Lean finds outside the
+proofs of theorems, in the lemmas, a definition or a termination proof, cannot
+be put on one theorem: then nothing is kept, and every theorem is asked for.
+A file of `-o` with no marker has nothing to keep; one whose markers are out of
+place is not replaced, and the exit status is 1.
 
 #### Verify
 

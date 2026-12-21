@@ -861,10 +861,28 @@ Examples:
   whisker export go order-rules.wsk -o internal/rules -package rules`,
 
 		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]
+       whisker prove -check <proofs.lean> <file.wsk> [-lean path] [-seed n]
 
 Write the file as export lean does, then have an AI fill in each sorry, and check
 every answer with Lean. When Lean takes a proof of every theorem, the file is
 written, with the proofs in place, to standard output or to the file given with -o.
+
+The file written is one Lean file, which Lean checks as it is, with each proof
+between two comments, the termination proofs and the lemmas marked the same way:
+
+  theorem half_ensures_1 (x : Int) (y : Int) ... := by
+    -- whisker: proof half_ensures_1 sha256:657a0648f639feae
+    omega
+    -- whisker: end
+
+The marker of a proof records the hash of the statement it proves. Kept in the
+repository, the file is checked again with -check, with no AI: the statements and
+definitions are written from the source as it is, and only what is between the
+markers is taken from the file. A theorem whose statement changed has no proof,
+and the exit status is 1; a definition that changed is checked with the proofs as
+they are, and a proof Lean refuses is named with what Lean said. When the file of
+-o is there, the proofs in it that Lean still takes are kept, and the AI is asked
+only for the others: none, when every one is kept.
 
 A proof is about the model, so the model is held to the program first: before the
 AI is asked, each definition is evaluated in Lean and run compiled in Go on 100
@@ -892,7 +910,10 @@ temporary folder with your permissions. Lean 4 must be installed (under elan, th
 toolchain this folder selects); the proofs use Lean's core only, not Mathlib.
 
 Flags:
-  -o <file>        Write the proved file here instead of to standard output
+  -o <file>        Write the proved file here instead of to standard output,
+                   keeping the proofs of the file there that Lean still takes
+  -check <file>    Check the proofs of a file prove wrote, with no AI; with
+                   no -o, -ai or -tries
   -ai <command>    The command that answers (default: claude -p, Claude Code)
   -lean <path>     The lean program (default: lean, found on the PATH)
   -tries <n>       How many times to ask the AI (default: 5)
@@ -901,11 +922,14 @@ Flags:
 
 The exit status is 0 when every theorem is proved, and 1 when the model differs
 from Go, when the tries run out, or when something could not be run; nothing is
-written then.
+written then. With -check, it is 1 when a theorem has no proof of its statement,
+when a marker is out of place (its line is named), when a proof breaks the rules
+an answer is held to, or when Lean does not take the file.
 
 Examples:
   whisker prove sumto.wsk
   whisker prove sumto.wsk -o SumTo.lean
+  whisker prove -check SumTo.lean sumto.wsk
   whisker prove sumto.wsk -ai "my-llm --model big" -tries 10`,
 
 		"verify": `Usage: whisker verify [-strict] [-timeout <duration>] [-seed <n>] [-no-try] [files/patterns...]
