@@ -76,6 +76,8 @@ type Result struct {
 	// written, all in the order of the file; then, after those, the contracts
 	// that cannot be stated.
 	Skipped []Skipped
+	// Defs describe the definitions written, in the order of the file.
+	Defs []Def
 }
 
 // Options choose what else is written beside the definitions.
@@ -266,6 +268,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			}
 			defs.WriteString(e.def(n, bodies[n]))
 			res.Exported = append(res.Exported, n)
+			res.Defs = append(res.Defs, e.defOf(n, bodies[n], bodies[n].recursive || len(g) > 1))
 		}
 		if len(g) > 1 {
 			defs.WriteString("end\n")
