@@ -110,8 +110,8 @@ func TestWhatRunsOnlySometimesStopsOnlyThen(t *testing.T) {
 // first, and its value used after.
 func TestWhatRunsOnlySometimesIsBoundWhenItIsUsed(t *testing.T) {
 	wantsWhisker(t, "fn pick(n Int, y Int) Int {\n  match n {\n    0 => 10 / y,\n    _ => 30\n  } + 1\n}\n\nfn both(x Int, y Int) Int {\n  if x > 0 && x / y > 1 { 1 } else { 0 }\n}\n",
-		"def pick (n : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  let __v1 : Int64 ←\n    match n with\n    | 0 => do\n      if y == 0 then .error .divByZero\n      pure (10 / y)\n    | _ => pure 30\n  pure (__v1 + 1)\n",
-		"def both (x : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  let __v1 : Bool ←\n    if x > 0 then\n      do\n        if y == 0 then .error .divByZero\n        pure (x / y > 1)\n    else\n      pure false\n  if __v1 then\n    pure 1\n  else\n    pure 0\n",
+		"def pick (n : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  let __v1 : Int64 ← do\n    match n with\n    | 0 => do\n      if y == 0 then .error .divByZero\n      pure (10 / y)\n    | _ => pure 30\n  pure (__v1 + 1)\n",
+		"def both (x : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  let __v1 : Bool ← do\n    if x > 0 then\n      do\n        if y == 0 then .error .divByZero\n        pure (x / y > 1)\n    else\n      pure false\n  if __v1 then\n    pure 1\n  else\n    pure 0\n",
 	)
 }
 
@@ -126,7 +126,7 @@ func TestAListMatchWithAnArmThatCanStop(t *testing.T) {
 // the ensures clause holds of what it gives, so a proof shows it does not stop.
 func TestTheTheoremOfAFunctionThatCanStopSaysItDoesNot(t *testing.T) {
 	wantsWhisker(t, "fn half(x Int, y Int) Int\n  requires y > 0\n  requires x >= 0\n  ensures result <= x\n{\n  x / y\n}\n",
-		"theorem half_ensures_1 (x : Int64) (y : Int64) (h1 : y > 0) (h2 : x >= 0) : match half x y with | .ok result => result <= x | .error _ => False := by sorry\n",
+		"theorem half_ensures_1 (x : Int64) (y : Int64) (h1 : y > 0) (h2 : x >= 0) : match half x y with | .ok result => (result <= x) | .error _ => False := by sorry\n",
 	)
 }
 
@@ -135,7 +135,7 @@ func TestTheTheoremOfAFunctionThatCanStopSaysItDoesNot(t *testing.T) {
 func TestAClauseThatCanStopIsWorkedOutInExcept(t *testing.T) {
 	wantsWhisker(t, "fn f(x Int, y Int) Int\n  requires x / y > 0\n  ensures result + x / y > 0\n{\n  1\n}\n\nfn half(x Int, y Int) Int\n  requires y != 0\n  ensures result == x / y\n{\n  x / y\n}\n",
 		"theorem f_ensures_1 (x : Int64) (y : Int64) (h1 : ((if y == 0 then .error .divByZero else pure (x / y > 0)) : Except Whisker.Defect Bool) = .ok true) : ((if y == 0 then .error .divByZero else pure (f x y + x / y > 0)) : Except Whisker.Defect Bool) = .ok true := by sorry\n",
-		"theorem half_ensures_1 (x : Int64) (y : Int64) (h1 : y != 0) : match half x y with | .ok result => ((if y == 0 then .error .divByZero else pure (result == x / y)) : Except Whisker.Defect Bool) = .ok true | .error _ => False := by sorry\n",
+		"theorem half_ensures_1 (x : Int64) (y : Int64) (h1 : y != 0) : match half x y with | .ok result => (((if y == 0 then .error .divByZero else pure (result == x / y)) : Except Whisker.Defect Bool) = .ok true) | .error _ => False := by sorry\n",
 	)
 }
 
@@ -182,11 +182,47 @@ func TestTheHeaderNoLongerSaysADivisionGivesZero(t *testing.T) {
 
 // The namespace a file is written in names its defects.
 func TestTheDefectsAreInTheFilesNamespace(t *testing.T) {
-	r := export(t, "fn half(n Int, d Int) Int { n / d }\n", leanexport.Options{Language: "Meow"})
-	if !strings.Contains(r.Source, ": Except Meow.Defect Int64 := do") {
+	r := export(t, "fn half(n Int, d Int) Int { n / d }\n", leanexport.Options{Language: "Tabby"})
+	if !strings.Contains(r.Source, ": Except Tabby.Defect Int64 := do") {
 		t.Errorf("got:\n%s", r.Source)
 	}
 	leanAccepts(t, r.Source)
+}
+
+// A match that starts with a binding of its subject (one with a guard or a
+// range, or a list match on a literal), used inside a larger expression, is
+// bound as a `do` of its own, so that Lean reads its binding as part of it.
+func TestABoundMatchThatBindsItsSubject(t *testing.T) {
+	wantsWhisker(t, "fn pick(n Int, y Int) Int {\n  match n {\n    0 if y > 0 => 10 / y,\n    1..5 => n,\n    _ => 30\n  } + 1\n}\n\nfn first(n Int, d Int) Int {\n  match [n, n + 1] {\n    [] => 0,\n    [x, ..rest] => x / d\n  } + 1\n}\n",
+		"def pick (n : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  let __v1 : Int64 ← do\n",
+		"def first (n : Int64) (d : Int64) : Except Whisker.Defect Int64 := do\n  let __v1 : Int64 ← do\n",
+	)
+}
+
+// An ensures clause that is a match, of a function that can stop, stays in
+// the .ok arm of the theorem.
+func TestAMatchEnsuresOfAFunctionThatCanStop(t *testing.T) {
+	wantsWhisker(t, "fn half(x Int, y Int) Int\n  requires y != 0\n  ensures match result { 0 => true, _ => result != 0 }\n{\n  x / y\n}\n",
+		"theorem half_ensures_1 (x : Int64) (y : Int64) (h1 : y != 0) : match half x y with | .ok result => (match result with | 0 => true | _ => result != 0) | .error _ => False := by sorry\n",
+	)
+}
+
+// A parameter or a binding named pure does not hide the pure the monadic code
+// writes.
+func TestANameCalledPureHidesNothing(t *testing.T) {
+	wantsWhisker(t, "fn f(pure Int, y Int) Int { pure / y }\n\nfn g(x Int, y Int) Int {\n  pure := x\n  pure / y\n}\n\nfn pure(x Int) Int { x }\n\nfn h(x Int, y Int) Int { pure(x) / y }\n",
+		"def f (pure : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  if y == 0 then .error .divByZero\n  Pure.pure (pure / y)\n",
+		"def g (x : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  let pure : Int64 := x\n  if y == 0 then .error .divByZero\n  Pure.pure (pure / y)\n",
+		"def h (x : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  if y == 0 then .error .divByZero\n  Pure.pure (pure x / y)\n",
+	)
+}
+
+// Where nothing is called pure, pure is written by its short name.
+func TestPureIsWrittenShortWhereNothingHidesIt(t *testing.T) {
+	r := wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n")
+	if strings.Contains(r.Source, "Pure.pure") {
+		t.Errorf("got:\n%s", r.Source)
+	}
 }
 
 // A guard that can stop is not written yet: the function is skipped, and the

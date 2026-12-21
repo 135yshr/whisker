@@ -1782,16 +1782,18 @@ Three tools use contracts:
   `overflow`, `index`, `nil`, `shift` and `panic`. Each place gives `.error`
   with its kind (`if y == 0 then .error .divByZero`), and the body is a `do`
   block in which what a call that can stop gives is bound with `←`, in the order
-  the program meets it. The right side of `&&` and `||` and the arms of a
-  `match` stop only where they run, each in a `do` of its own; a guard that can
-  stop is not written yet, and its function is skipped. A function with none of
+  the program meets it, and a value is returned with `pure` (`Pure.pure` where
+  a parameter, a binding or a function is called `pure`). The right side of
+  `&&` and `||` and the arms of a `match` stop only where they run, each in a
+  `do` of its own; a guard that can stop is not written yet, and its function
+  is skipped. A function with none of
   these places, that calls none that has one, is written as before, returning
   its value. Overflow is not yet a place: an `Int` is still Lean's `Int64`,
   which wraps around.
 
   The theorem of a function that can stop states, under the `requires`, that it
   gives `.ok` and that the clause holds of what it gives, with `result` naming
-  it: `match half x y with | .ok result => result <= x | .error _ => False`. So
+  it: `match half x y with | .ok result => (result <= x) | .error _ => False`. So
   a proof shows that the function does not stop on any input the `requires`
   allows, and with no `requires` on `y`, `x / y` has no proof, since `y = 0`
   gives `.error`. A clause that can stop is worked out in `Except` too: a
@@ -1812,7 +1814,13 @@ Three tools use contracts:
   or more gives what Go gives, not Lean's count taken modulo the width. Where Go
   panics (a division by zero, a negative shift count, a `panic`, a nil pointer
   read with `*p` or `p.f`), the function gives `.error` with the kind, as above,
-  and a pointer Go hands to Whisker gives `.error .nil` where it is nil. A
+  and a pointer Go hands to Whisker gives `.error .nil` where it is nil. A nil
+  pointer or a negative count that a condition on the same variable already
+  rules out is not a place: after `if c == nil { return d }`, on the right of
+  `c != nil &&`, after `if n < 0 { return 0 }` or under `if n >= 0`, reading
+  `c.Val` or shifting by `n` cannot stop, until the variable is assigned again,
+  so a function with no other place returns its value. A division by a value
+  that may be `0` is written even under a condition that rules it out. A
   Whisker integer handed to a narrower Go one is still cut to its width, where
   the program stops instead; the file says so at its top. A loop, a slice, a map, an
   `error`, several results, a method, a byte, a part or the runes of a string,

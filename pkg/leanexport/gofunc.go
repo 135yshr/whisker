@@ -446,7 +446,11 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 				vals = append(vals, v)
 			}
 			pre := t.lines(t.st.take())
+			// What a condition settled of a name assigned here no longer
+			// holds after it.
+			outer := t.st.unsettle(names)
 			after, err := t.stmts(rest)
+			t.st.settled = outer
 			if err != nil {
 				return "", err
 			}
@@ -463,11 +467,12 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 				return "", err
 			}
 			pre := t.lines(t.st.take())
-			then, err := t.stmts(slices.Concat(s.Then, rest))
+			var then, other string
+			t.st.assuming(t.settles(s.Cond, true), func() { then, err = t.stmts(slices.Concat(s.Then, rest)) })
 			if err != nil {
 				return "", err
 			}
-			other, err := t.stmts(slices.Concat(s.Else, rest))
+			t.st.assuming(t.settles(s.Cond, false), func() { other, err = t.stmts(slices.Concat(s.Else, rest)) })
 			if err != nil {
 				return "", err
 			}
@@ -754,15 +759,24 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 	// The right side of && and || runs only when the left does not settle
 	// the answer, so what can stop in it stops only then.
 	var r string
-	rpre := t.st.aside(func() { r, _, err = t.expr(x.Y, rp) })
+	var settled []string
+	switch x.Op {
+	case "&&":
+		settled = t.settles(x.X, true)
+	case "||":
+		settled = t.settles(x.X, false)
+	}
+	rpre := t.st.aside(func() {
+		t.st.assuming(settled, func() { r, _, err = t.expr(x.Y, rp) })
+	})
 	if err != nil {
 		return "", "", err
 	}
 	if len(rpre) > 0 && (x.Op == "&&" || x.Op == "||") {
 		sub := t.st.monadic(rpre, r)
-		m := t.st.branch(l, sub, "pure false")
+		m := t.st.branch(l, sub, t.st.pureName()+" false")
 		if x.Op == "||" {
-			m = t.st.branch(l, "pure true", sub)
+			m = t.st.branch(l, t.st.pureName()+" true", sub)
 		}
 		return t.st.bind(m, "Bool"), "Bool", nil
 	}
@@ -777,6 +791,59 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 		return wrap(l+" ++ "+r, op.prec), ty, nil
 	}
 	return wrap(l+" "+op.lean+" "+r, op.prec), ty, nil
+}
+
+// settles answers the conditions of checks that are false where cond gives
+// holds: that the pointer p is nil, where `p == nil` is false or
+// `p != nil` true, and that the count n is negative, where `n < 0` is false or
+// `n >= 0` true, through !, && (where it is true) and || (where it is false).
+// Each is written as the check writes it, so that check finds it.
+func (t *goTranslator) settles(cond goreader.Expr, holds bool) []string {
+	switch c := cond.(type) {
+	case *goreader.Unary:
+		if c.Op == "!" {
+			return t.settles(c.X, !holds)
+		}
+	case *goreader.IsNil:
+		if !holds && c.X.Type().Kind == goreader.PointerKind {
+			if p, ok := t.plain(c.X); ok {
+				return []string{selectable(c.X, p) + ".isNone"}
+			}
+		}
+	case *goreader.Binary:
+		switch {
+		case c.Op == "&&" && holds, c.Op == "||" && !holds:
+			return slices.Concat(t.settles(c.X, holds), t.settles(c.Y, holds))
+		case c.Op == "<" && !holds, c.Op == ">=" && holds:
+			n, okN := t.plain(c.X)
+			zero, okZ := c.Y.(*goreader.Lit)
+			if okN && okZ && zero.Int != nil && zero.Int.Sign() == 0 && isGoSigned(c.X.Type()) {
+				return []string{n + " < 0"}
+			}
+		}
+	}
+	return nil
+}
+
+// plain writes x when it is a variable or a field read off one, which has no
+// check of its own and whose value only an assignment to the variable
+// changes.
+func (t *goTranslator) plain(x goreader.Expr) (string, bool) {
+	switch v := x.(type) {
+	case *goreader.Var:
+	case *goreader.Select:
+		if _, ok := t.plain(v.X); !ok {
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	var s string
+	var err *unsupported
+	if pre := t.st.aside(func() { s, _, err = t.expr(x, precAtom) }); err != nil || len(pre) > 0 {
+		return "", false
+	}
+	return s, true
 }
 
 func (t *goTranslator) shift(x *goreader.Binary, ty string, parent int) (term, typ string, bad *unsupported) {

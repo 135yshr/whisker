@@ -304,15 +304,44 @@ func TestGoPointers(t *testing.T) {
 		"fn valOr(v Int, d Int) Int { lib.valOr(lib.newCell(v), d) }\n\nfn get(c lib.Cell) Int { lib.get(c) }\n\nfn made(v Int) Int { lib.newCell(v).val }\n")
 	wants(t, r,
 		"def lib.NewCell (v : Int64) : Option lib.Cell :=\n  if v < 0 then\n    none\n  else\n    some { Val := v : lib.Cell }\n",
-		"def lib.ValOr (c : Option lib.Cell) (d : Int64) : Except Whisker.Defect Int64 := do\n  if c.isNone then\n    pure d\n  else\n    if c.isNone then .error .nil\n    pure c.get!.Val\n",
+		"def lib.ValOr (c : Option lib.Cell) (d : Int64) : Int64 :=\n  if c.isNone then\n    d\n  else\n    c.get!.Val\n",
 		"def lib.Get (c : Option lib.Cell) : Except Whisker.Defect Int64 := do\n  if c.isNone then .error .nil\n  pure c.get!.Val\n",
-		"def valOr (v : Int64) (d : Int64) : Except Whisker.Defect Int64 := do\n  if (lib.NewCell v).isNone then .error .nil\n  lib.ValOr (some (lib.NewCell v).get!) d\n",
+		"def valOr (v : Int64) (d : Int64) : Except Whisker.Defect Int64 := do\n  if (lib.NewCell v).isNone then .error .nil\n  pure (lib.ValOr (some (lib.NewCell v).get!) d)\n",
 		"def get (c : lib.Cell) : Except Whisker.Defect Int64 := do\n  lib.Get (some c)\n",
 		"def made (v : Int64) : Except Whisker.Defect Int64 := do\n  if (lib.NewCell v).isNone then .error .nil\n  pure (lib.NewCell v).get!.Val\n",
 	)
 	if strings.Contains(r.Source, "taken not to be nil") {
 		t.Errorf("a nil pointer is .error, not taken away:\n%s", r.Source)
 	}
+}
+
+// A nil pointer or a negative shift count that a condition already rules out
+// cannot stop the function: no check is written there, and a function with
+// nothing else that can stop returns its value. A pointer assigned after the
+// condition is checked again.
+func TestAGoCheckThatAConditionSettlesIsLeftOut(t *testing.T) {
+	r := exportGo(t,
+		"type Cell struct {\n\tVal int\n}\n\n"+
+			"func ValOr(c *Cell, d int) int {\n\tif c == nil {\n\t\treturn d\n\t}\n\treturn c.Val\n}\n\n"+
+			"func Pos(c *Cell) bool { return c != nil && c.Val > 0 }\n\n"+
+			"func NilOr(c *Cell) bool { return c == nil || c.Val > 0 }\n\n"+
+			"func ValIf(c *Cell, d int) int {\n\tif c != nil {\n\t\treturn c.Val\n\t}\n\treturn d\n}\n\n"+
+			"func Shl(x int, n int) int {\n\tif n < 0 {\n\t\treturn 0\n\t}\n\treturn x << n\n}\n\n"+
+			"func ShlPos(x int, n int) int {\n\tif n >= 0 {\n\t\treturn x << n\n\t}\n\treturn 0\n}\n\n"+
+			"func Again(c *Cell, e *Cell) int {\n\tif c == nil {\n\t\treturn 0\n\t}\n\tc = e\n\treturn c.Val\n}\n\n"+
+			"func Other(c *Cell, e *Cell) int {\n\tif c == nil {\n\t\treturn 0\n\t}\n\treturn e.Val\n}\n",
+		"fn valOr(c lib.Cell, d Int) Int { lib.valOr(c, d) }\n\nfn pos(c lib.Cell) Bool { lib.pos(c) }\n\nfn nilOr(c lib.Cell) Bool { lib.nilOr(c) }\n\nfn valIf(c lib.Cell, d Int) Int { lib.valIf(c, d) }\n\nfn shl(x Int, n Int) Int { lib.shl(x, n) }\n\nfn shlPos(x Int, n Int) Int { lib.shlPos(x, n) }\n\nfn again(c lib.Cell, e lib.Cell) Int { lib.again(c, e) }\n\nfn other(c lib.Cell, e lib.Cell) Int { lib.other(c, e) }\n")
+	wants(t, r,
+		"def lib.ValOr (c : Option lib.Cell) (d : Int64) : Int64 :=\n  if c.isNone then\n    d\n  else\n    c.get!.Val\n",
+		"def lib.Pos (c : Option lib.Cell) : Bool := !c.isNone && c.get!.Val > 0\n",
+		"def lib.NilOr (c : Option lib.Cell) : Bool := c.isNone || c.get!.Val > 0\n",
+		"def lib.ValIf (c : Option lib.Cell) (d : Int64) : Int64 :=\n  if !c.isNone then\n    c.get!.Val\n  else\n    d\n",
+		"def lib.Shl (x : Int64) (n : Int64) : Int64 :=\n  if n < 0 then\n    0\n  else\n",
+		"def lib.ShlPos (x : Int64) (n : Int64) : Int64 :=\n  if n >= 0 then\n",
+		"def lib.Again (c : Option lib.Cell) (e : Option lib.Cell) : Except Whisker.Defect Int64 := do\n  if c.isNone then\n    pure 0\n  else\n    let c : Option lib.Cell := e\n    if c.isNone then .error .nil\n",
+		"def lib.Other (c : Option lib.Cell) (e : Option lib.Cell) : Except Whisker.Defect Int64 := do\n  if c.isNone then\n    pure 0\n  else\n    if e.isNone then .error .nil\n",
+		"def valOr (c : lib.Cell) (d : Int64) : Int64 := lib.ValOr (some c) d\n",
+	)
 }
 
 // [12] What is not written of Go, a loop, a slice, a map, an error, several

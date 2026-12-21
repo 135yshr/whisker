@@ -46,7 +46,7 @@ func realLean(t *testing.T) Lean {
 // statement is the one the export wrote, which states that half gives .ok.
 func TestATheoremOfAFunctionThatCanStopIsFalseWhereItStops(t *testing.T) {
 	f := exportWhisker(t, "fn half(x Int, y Int) Int\n  ensures result == x / y\n{\n  x / y\n}\n")
-	statement := "match half x y with | .ok result => ((if y == 0 then .error .divByZero else pure (result == x / y)) : Except Whisker.Defect Bool) = .ok true | .error _ => False"
+	statement := "match half x y with | .ok result => (((if y == 0 then .error .divByZero else pure (result == x / y)) : Except Whisker.Defect Bool) = .ok true) | .error _ => False"
 	if !strings.Contains(f.Source, "theorem half_ensures_1 (x : Int64) (y : Int64) : "+statement+" := by sorry") {
 		t.Fatalf("the statement is not the one expected:\n%s", f.Source)
 	}

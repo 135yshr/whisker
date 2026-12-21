@@ -9,9 +9,10 @@ import (
 	"github.com/135yshr/whisker/pkg/leanprove"
 )
 
-// halfProof proves the theorem of half when y is not 0: there half gives
-// .ok (x / y), and the clause holds of it.
-const halfProof = "### proof half_ensures_1\nhave h : (y == 0) = false := by simpa using h1\nsimp [half, h, pure, Except.pure]\n"
+// halfProof proves the theorem of half by cases on y == 0: where it is false
+// half gives .ok (x / y) and the clause holds of it, and where it is true the
+// requires y != 0 has to rule the case out, as half gives .error there.
+const halfProof = "### proof half_ensures_1\ncases h : (y == 0) <;> simp_all [half, pure, Except.pure]\n"
 
 // withAI puts ai in place of the real AI for one test, and leaves Lean as it
 // is: the one on the PATH.
@@ -39,15 +40,23 @@ func TestProveTakesADivisionUnderARequires(t *testing.T) {
 }
 
 // [AC] With no requires on y, half stops where y is 0, so the theorem that it
-// gives .ok cannot be proved: the proof that works under the requires is not
-// taken.
+// gives .ok cannot be proved: the same proof that is taken under the requires
+// is not, and what Lean cannot close is the case y == 0, where half gives
+// .error.
 func TestProveTakesNoProofOfADivisionThatCanStop(t *testing.T) {
-	withAI(t, func(context.Context, string) (string, error) { return strings.ReplaceAll(halfProof, "h1", "_"), nil })
+	withAI(t, func(context.Context, string) (string, error) { return halfProof, nil })
 	out, errOut, code := proveFile(t, "fn half(x Int, y Int) Int\n  ensures result == x / y\n{\n  x / y\n}\n", "-tries=1")
 	if code != 1 || out != "" {
 		t.Fatalf("code %d, stdout %q:\n%s", code, out, errOut)
 	}
 	if !strings.Contains(errOut, "Lean did not take the proofs") {
 		t.Errorf("stderr:\n%s", errOut)
+	}
+	// The proof itself is sound (the test above has it taken): Lean leaves a
+	// goal it cannot close, and refuses nothing else in it. That this goal
+	// is false, half 1 0 giving .error, pkg/leanprove/except_test.go has
+	// Lean prove.
+	if !strings.Contains(errOut, "unsolved goals") {
+		t.Errorf("Lean should leave a goal it cannot close:\n%s", errOut)
 	}
 }

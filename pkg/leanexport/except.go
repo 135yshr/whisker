@@ -2,7 +2,10 @@ package leanexport
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"unicode"
 )
 
 // What stops a program is written as Lean's Except: a definition whose body
@@ -63,10 +66,18 @@ type steps struct {
 	// oneLine writes what is monadic on one line, as a theorem's statement
 	// has to be; otherwise it is a `do` block over several.
 	oneLine bool
+	// settled holds the conditions of checks that are false where the term
+	// being written runs, as a condition around it rules them out: such a
+	// check cannot stop the function and is left out. It is replaced, never
+	// changed in place, so that a part can put back what it was given.
+	settled map[string]bool
 }
 
-// check adds `if cond then .error .kind`.
+// check adds `if cond then .error .kind`, unless cond is settled false.
 func (s *steps) check(cond, kind string) {
+	if s.settled[cond] {
+		return
+	}
 	s.pre = append(s.pre, step{cond: cond, kind: kind})
 	s.n++
 	s.checks++
@@ -86,6 +97,60 @@ func (s *steps) bind(m, typ string) string {
 	s.pre = append(s.pre, step{name: n, typ: typ, m: m})
 	s.n++
 	return n
+}
+
+// pureName answers how Lean's pure is written: by its full name where a
+// parameter, a local or a function called pure would hide it.
+func (s *steps) pureName() string {
+	if s.taken != nil && s.taken("pure") {
+		return "Pure.pure"
+	}
+	return "pure"
+}
+
+// assuming runs f with the conditions conds settled false as well, and puts
+// back those settled before.
+func (s *steps) assuming(conds []string, f func()) {
+	outer := s.settled
+	if len(conds) > 0 {
+		s.settled = maps.Clone(outer)
+		if s.settled == nil {
+			s.settled = map[string]bool{}
+		}
+		for _, c := range conds {
+			s.settled[c] = true
+		}
+	}
+	f()
+	s.settled = outer
+}
+
+// unsettle forgets the settled conditions that mention one of names, as what
+// the names hold has changed, and answers what was settled before.
+func (s *steps) unsettle(names []string) map[string]bool {
+	outer := s.settled
+	for c := range outer {
+		if mentionsAny(c, names) {
+			s.settled = maps.Clone(outer)
+			maps.DeleteFunc(s.settled, func(c string, _ bool) bool { return mentionsAny(c, names) })
+			break
+		}
+	}
+	return outer
+}
+
+// mentionsAny reports whether the Lean term c has one of names among its
+// words, the parts of a dotted name included.
+func mentionsAny(c string, names []string) bool {
+	words := strings.FieldsFunc(c, func(r rune) bool {
+		return !(r == '_' || r == '\'' || unicode.IsLetter(r) || unicode.IsDigit(r))
+	})
+	for _, w := range words {
+		if slices.Contains(names, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // take answers the steps gathered so far and starts again.
@@ -118,8 +183,15 @@ func (s *steps) lines(pre []step) string {
 		if st.typ != "" {
 			decl += " : " + st.typ
 		}
+		if rest, ok := strings.CutPrefix(st.m, "do\n"); ok {
+			fmt.Fprintf(&b, "%s ← do\n%s\n", decl, indent(rest))
+			continue
+		}
 		if strings.Contains(st.m, "\n") {
-			fmt.Fprintf(&b, "%s ←\n%s\n", decl, indent(st.m))
+			// A term over several lines (a match that first binds its
+			// subject) is a `do` of its own, so that Lean reads all of it
+			// as the term bound and none of it as a step of this block.
+			fmt.Fprintf(&b, "%s ← do\n%s\n", decl, indent(st.m))
 			continue
 		}
 		fmt.Fprintf(&b, "%s ← %s\n", decl, st.m)
@@ -131,7 +203,7 @@ func (s *steps) lines(pre []step) string {
 // with. A value that is what the last binding holds is that binding's term
 // itself.
 func (s *steps) finish(pre []step, term string) string {
-	last := "pure " + atom(term)
+	last := s.pureName() + " " + atom(term)
 	if n := len(pre); n > 0 && pre[n-1].m != "" && pre[n-1].name == term {
 		last, pre = pre[n-1].m, pre[:n-1]
 	}
@@ -177,6 +249,18 @@ func (s *steps) branch(cond, a, b string) string {
 		return fmt.Sprintf("if %s then %s else %s", cond, paren(a), paren(b))
 	}
 	return fmt.Sprintf("if %s then\n%s\nelse\n%s", cond, indent(a), indent(b))
+}
+
+// flat writes a term over several lines on one: each line break and the
+// indentation after it become one space. A term written on one line has no
+// `do` in it, and a line break in a string is written as \n, so nothing else
+// changes.
+func flat(s string) string {
+	lines := strings.Split(s, "\n")
+	for i := 1; i < len(lines); i++ {
+		lines[i] = strings.TrimLeft(lines[i], " ")
+	}
+	return strings.Join(lines, " ")
 }
 
 // paren parenthesizes a term that has a space in it.

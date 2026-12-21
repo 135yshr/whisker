@@ -692,7 +692,7 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 				before := t.st.n
 				noop := "()"
 				if t.monadic {
-					noop = "pure ()"
+					noop = t.st.pureName() + " ()"
 				}
 				var branches [2]string
 				for k, br := range [][]ast.Stmt{s.Body, s.ElseBody} {
@@ -879,9 +879,9 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		if len(rpre) > 0 && (e.Op == token.AND || e.Op == token.OR) {
 			sub := t.st.monadic(rpre, r)
-			m := t.st.branch(l, sub, "pure false")
+			m := t.st.branch(l, sub, t.st.pureName()+" false")
 			if e.Op == token.OR {
-				m = t.st.branch(l, "pure true", sub)
+				m = t.st.branch(l, t.st.pureName()+" true", sub)
 			}
 			return t.st.bind(m, "Bool"), "Bool", nil
 		}
@@ -1443,7 +1443,10 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		var s, why string
 		if e.stops[fn.Name] {
 			s, why = clause(en, resultName)
-			s = fmt.Sprintf("match %s with | .ok %s => %s | .error _ => False", call, resultName, s)
+			// The clause is one arm of a match, so it is put in parentheses
+			// on the arm's line: an arm of a match in it would otherwise take
+			// the .error arm as its own.
+			s = fmt.Sprintf("match %s with | .ok %s => %s | .error _ => False", call, resultName, paren(flat(s)))
 		} else {
 			s, why = clause(en, call)
 		}
