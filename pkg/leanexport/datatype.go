@@ -45,6 +45,11 @@ type dataType struct {
 	variants []types.VariantType
 	// why says why the type is not written, "" when it is.
 	why string
+	// argsWhy holds what argsWhy said of the type with each set of type
+	// arguments it was asked about, by argsKey, and parts what dataParts
+	// counted.
+	argsWhy map[string]string
+	parts   map[string]int
 }
 
 // leanCoreNames are the names of Lean's own that the file writes: a type of
@@ -210,19 +215,86 @@ func (e *exporter) argsWhy(key string, args []types.Type, params []types.TypeVar
 	if len(args) != len(d.params) {
 		return fmt.Sprintf("the type arguments of %s are not known", shown)
 	}
+	// A type is reached by as many paths as the types that hold it hold it,
+	// which may be exponentially many: what is said of it is kept for each
+	// set of arguments, a parameter among them known by its ID and by
+	// whether a field may be of it here.
+	k := e.argsKey(args, params)
+	if why, ok := d.argsWhy[k]; ok {
+		return why
+	}
 	parts := make([]string, len(args))
 	for i, a := range args {
 		parts[i] = types.Spell(a)
 	}
 	shown += "[" + strings.Join(parts, ", ") + "]"
+	why := ""
+fields:
 	for i := range d.variants {
 		for _, f := range e.fieldsOf(d, i, args) {
-			if why := e.fieldWhy(shown, f, params); why != "" {
-				return why
+			if why = e.fieldWhy(shown, f, params); why != "" {
+				break fields
 			}
 		}
 	}
-	return ""
+	if d.argsWhy == nil {
+		d.argsWhy = map[string]string{}
+	}
+	d.argsWhy[k] = why
+	return why
+}
+
+// argsKey writes a type's arguments for argsWhy to keep what it said of them,
+// so that no two sets of arguments are written alike: a type by its kind and
+// its own name, Option as __Option where a program may declare an Option of
+// its own, and a parameter by its ID, marked where a field may not be of it
+// here.
+func (e *exporter) argsKey(args []types.Type, params []types.TypeVar) string {
+	var b strings.Builder
+	var write func(ts []types.Type)
+	write = func(ts []types.Type) {
+		b.WriteString("[")
+		for i, t := range ts {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			switch tt := types.Unwrap(t).(type) {
+			case nil:
+				b.WriteString("nil")
+			case types.TypeVar:
+				fmt.Fprintf(&b, "#%d", tt.ID)
+				if _, declaring := e.typeParams[tt.ID]; !declaring && !slices.ContainsFunc(params, func(p types.TypeVar) bool { return p.ID == tt.ID }) {
+					b.WriteString("?")
+				}
+			case types.ListType:
+				b.WriteString("List")
+				write([]types.Type{tt.Elem})
+			case types.MapType:
+				b.WriteString("Dict")
+				write([]types.Type{tt.Val})
+			case types.DecoderType:
+				b.WriteString("Decoder")
+				write([]types.Type{tt.Elem})
+			case types.TupleType:
+				b.WriteString("Tuple")
+				write(tt.Elems)
+			case types.FuncType:
+				fmt.Fprintf(&b, "Func%v", tt.Effect)
+				write(append(slices.Clone(tt.Params), tt.Return))
+			case types.StructType:
+				b.WriteString("Struct " + tt.Name)
+				write(tt.Args)
+			case types.SumType:
+				b.WriteString("Sum " + tt.Name)
+				write(tt.Args)
+			default:
+				fmt.Fprintf(&b, "%T %s", tt, types.Spell(tt))
+			}
+		}
+		b.WriteString("]")
+	}
+	write(args)
+	return b.String()
 }
 
 // reaches reports whether a declared type holds the type target, at any depth:
@@ -380,6 +452,43 @@ func (e *exporter) ctorOf(n string) (d *dataType, variant int, ok bool) {
 	return nil, 0, false
 }
 
+// paramLetters are the names a generic type's parameters are given, as Lean
+// names them: the Greek small letters but λ, which is a word of Lean's.
+var paramLetters = []rune("αβγδεζηθικμνξοπρστυφχψω")
+
+// paramName is the name of the i-th parameter of a generic type in Lean, not
+// the program's: a parameter the program calls Nat would hide the Nat a UInt
+// is written as, and one called Whisker the Whisker.Bytes of a String. A
+// letter the file declares a name as is passed over, and so is one a field of
+// the type, of any of its variants, has as its name, which would hide the
+// parameter in the fields after it; past ω a letter is numbered with
+// subscript digits, which no name of a program has.
+func (e *exporter) paramName(d *dataType, i int) string {
+	field := func(n string) bool {
+		for _, v := range d.variants {
+			if slices.ContainsFunc(v.Fields, func(f types.StructFieldType) bool { return name(f.Name) == n }) {
+				return true
+			}
+		}
+		return false
+	}
+	for k := 0; ; k++ {
+		n := string(paramLetters[k%len(paramLetters)])
+		if round := k / len(paramLetters); round > 0 {
+			for _, r := range fmt.Sprint(round) {
+				n += string('₀' + r - '0')
+			}
+		}
+		if e.nameDeclared(n) || n == e.lang || n == e.resultName || field(n) {
+			continue
+		}
+		if i == 0 {
+			return n
+		}
+		i--
+	}
+}
+
 // declaration writes a type as Lean declares it.
 func (e *exporter) declaration(d *dataType) string {
 	var b strings.Builder
@@ -390,9 +499,10 @@ func (e *exporter) declaration(d *dataType) string {
 	fmt.Fprintf(&b, "%s %s", kw, e.typeName(d.key))
 	e.typeParams = map[int]string{}
 	defer func() { e.typeParams = nil }()
-	for _, p := range d.params {
-		fmt.Fprintf(&b, " (%s : Type)", name(p.Name))
-		e.typeParams[p.ID] = name(p.Name)
+	for i, p := range d.params {
+		n := e.paramName(d, i)
+		fmt.Fprintf(&b, " (%s : Type)", n)
+		e.typeParams[p.ID] = n
 	}
 	b.WriteString(" where\n")
 	for _, v := range d.variants {
@@ -459,7 +569,9 @@ func (e *exporter) declarations(prog *ast.Program, used map[string]bool) []strin
 func (e *exporter) dataBound(t types.Type, v, maxStr string, fresh func() string, depth int) (bound string, signed bool) {
 	key, args, _ := e.dataKey(t)
 	d := e.dataOf(key)
-	if d.why != "" {
+	// A type that holds nothing bounded is not gone through, which a type
+	// that holds another more than once makes take exponentially long.
+	if d.why != "" || e.dataParts(t) == 0 {
 		return "", false
 	}
 	if d.kind != sumKind {
@@ -511,6 +623,60 @@ func (e *exporter) dataBound(t types.Type, v, maxStr string, fresh func() string
 		return "", false
 	}
 	return fmt.Sprintf("(match %s with %s)", v, strings.Join(arms, " ")), signed
+}
+
+// boundBudget is the most integers and strings a theorem bounds in one
+// parameter: a type that holds another twice, which holds another twice, and
+// so on, holds exponentially many, each bounded on a hypothesis of its own.
+const boundBudget = 1000
+
+// boundParts counts the integers and strings rangeBound bounds in a value of
+// type t, counting no more than one past boundBudget: a list or an Option
+// counts what each element is bounded by once, and a struct of Go once. It is
+// 0 just where rangeBound gives no bound.
+func (e *exporter) boundParts(t types.Type) int {
+	switch tt := types.Unwrap(t).(type) {
+	case types.IntType, types.UIntType, types.StringType:
+		return 1
+	case types.TupleType:
+		n := 0
+		for _, el := range tt.Elems {
+			n = min(n+e.boundParts(el), boundBudget+1)
+		}
+		return n
+	case types.ListType:
+		return e.boundParts(tt.Elem)
+	case types.GoType:
+		return 1
+	case types.StructType, types.SumType, types.NewType:
+		return e.dataParts(tt)
+	}
+	return 0
+}
+
+// dataParts is boundParts of a declared type, counted once for each set of
+// type arguments: its fields, of all its variants.
+func (e *exporter) dataParts(t types.Type) int {
+	key, args, _ := e.dataKey(t)
+	d := e.dataOf(key)
+	if d.why != "" {
+		return 0
+	}
+	k := e.argsKey(args, nil)
+	if n, ok := d.parts[k]; ok {
+		return n
+	}
+	n := 0
+	for i := range d.variants {
+		for _, f := range e.fieldsOf(d, i, args) {
+			n = min(n+e.boundParts(f.Type), boundBudget+1)
+		}
+	}
+	if d.parts == nil {
+		d.parts = map[string]int{}
+	}
+	d.parts[k] = n
+	return n
 }
 
 // conjoin writes bounds as one, each in parentheses where it is a conjunction

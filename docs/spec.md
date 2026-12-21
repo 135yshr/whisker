@@ -1897,7 +1897,10 @@ Three tools use contracts:
   other sum type by a `match` on its variants, in which a variant that holds
   none is `True` (`match s with | Shape.Circle e1 => -2 ^ 63 ≤ e1 ∧ e1 < 2 ^
   63 | Shape.Dot => True`); the hypothesis of a parameter that holds an `Int` is named
-  `_range`, and one of only `UInt`s and `String`s `_lt`. Lean's `omega` reasons
+  `_range`, and one of only `UInt`s and `String`s `_lt`. A parameter that holds
+  more than 1000 of them, as a type that holds another twice, which holds
+  another twice, and so on, can, leaves the function's contract out, with a
+  reason that names the parameter's type. Lean's `omega` reasons
   about `Int` and `Nat` directly, so it proves such bounds. A clause that can
   stop is worked out in `Except` too: a `requires` is the hypothesis that it
   gives `.ok true`, and an `ensures` the conclusion, `((if y == 0 then .error
@@ -1969,11 +1972,20 @@ Three tools use contracts:
   declares with `Ok` and `Err`, not Lean's `Except`, which says where a function
   stops (`Result_` where the program declares a type called `Result`, as
   `Bytes_` and `Defect_` are where it declares `Bytes` or `Defect`). A generic
-  type of the program is a type with parameters too (`structure Pair (A : Type)
-  (B : Type)`, `Pair Int Bool`). A constructor call is the constructor applied
+  type of the program is a type with parameters too (`structure Pair (α : Type)
+  (β : Type)`, `Pair Int Bool`), named α, β, ... in order rather than as the
+  program names them, so a parameter called `Nat` or `Whisker` does not hide
+  the `Nat` a `UInt` is or the `Whisker.Bytes` a `String` is (a letter the
+  program declares a type as, or a field of the type has as its name, is passed
+  over). A constructor call is the constructor applied
   to the fields (`Action.Write Area.Source`, `Point.mk 3 7`, `Age.mk 3`), with
   its type given when the type is generic (`(Option.some 1 : Option Int)`), as
-  Lean would read the numeral as a `Nat`; `p.x` is the projection, and a field
+  Lean would read the numeral as a `Nat`. A binding takes the type written on
+  it (`o Option[Int] := None` is `let o : Option Int := Option.none`); one with
+  no type written whose value says no type arguments, `b := None`, leaves its
+  function out with a reason that names the binding, as Lean cannot work them
+  out either, while `b.item == None` is written as it is. `p.x` is the
+  projection, and a field
   that every variant of a sum has is a `match` that takes it out of each;
   `{ p | x: 1 }` is `{ p with x := 1 }`; and a constructor pattern, or a
   variant with no fields, is the Lean pattern (`| Action.Write area =>`,
