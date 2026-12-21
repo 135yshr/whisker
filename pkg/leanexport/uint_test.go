@@ -17,8 +17,8 @@ func TestAUIntIsANatWithABound(t *testing.T) {
 }
 `, withTheorems)
 	for _, want := range []string{
-		"def bucket (h : Nat) (n : Nat) : Nat := h % n\n",
-		"theorem bucket_ensures_1 (h : Nat) (n : Nat) (h_lt : h < 2 ^ 64) (n_lt : n < 2 ^ 64) (h1 : n > 0) : bucket h n < n := by sorry\n",
+		"def bucket (h : Nat) (n : Nat) : Except Whisker.Defect Nat := do\n  if n == 0 then .error .divByZero\n  pure (h % n)\n",
+		"theorem bucket_ensures_1 (h : Nat) (n : Nat) (h_lt : h < 2 ^ 64) (n_lt : n < 2 ^ 64) (h1 : n > 0) : match bucket h n with | .ok result => result < n | .error _ => False := by sorry\n",
 	} {
 		if !strings.Contains(r.Source, want) {
 			t.Errorf("want %q in:\n%s", want, r.Source)

@@ -629,7 +629,11 @@ writes the pure functions as Lean definitions and each `ensures` as a theorem
 with `sorry` for its proof, to be proved there (see the
 [specification](spec.md#contracts)). A pure Go function of your own module that
 one of them calls is written as well, named as Go names it (`lib.Clamp`) and of
-Go's own integer widths, so that it wraps around as Go's does.
+Go's own integer widths, so that it wraps around as Go's does. A function that
+can stop (a division by what may be `0`, a Go `panic` or nil pointer, a call of
+one that can) gives `Except Whisker.Defect T`, with `.error .divByZero` and the
+like where it stops, and its theorem states that it gives `.ok`: a proof of it
+shows that the function does not stop on any input its `requires` allows.
 A function marked `effect` is reported on standard error as
 `skipped: f (has side effects)`, along with
 any pure function that cannot be written, in the order they appear in the file; none

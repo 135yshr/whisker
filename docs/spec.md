@@ -1770,6 +1770,35 @@ Three tools use contracts:
   out and named on standard error as `skipped: name (reason)`; the reason names
   a type in lower case, such as `fn(int) int` and `List[int]`.
 
+  A function that can stop is written as a function into `Except
+  Whisker.Defect T`, so that a theorem proved about it also says it does not
+  stop. The places it can stop are the ones [Verify](#verify) asks about: a
+  division or remainder of integers by a value that may be `0` (a literal other
+  than `0` asks nothing, and neither does a `Float`), and in Go a division by
+  zero, a negative shift count, a nil pointer, a `panic`, and a Go pointer that
+  is handed to Whisker nil. A call of a function that can stop can stop too.
+  `Whisker.Defect` is an `inductive` written at the top of the file, after the
+  namespace, with one constructor for each kind of defect: `divByZero`,
+  `overflow`, `index`, `nil`, `shift` and `panic`. Each place gives `.error`
+  with its kind (`if y == 0 then .error .divByZero`), and the body is a `do`
+  block in which what a call that can stop gives is bound with `←`, in the order
+  the program meets it. The right side of `&&` and `||` and the arms of a
+  `match` stop only where they run, each in a `do` of its own; a guard that can
+  stop is not written yet, and its function is skipped. A function with none of
+  these places, that calls none that has one, is written as before, returning
+  its value. Overflow is not yet a place: an `Int` is still Lean's `Int64`,
+  which wraps around.
+
+  The theorem of a function that can stop states, under the `requires`, that it
+  gives `.ok` and that the clause holds of what it gives, with `result` naming
+  it: `match half x y with | .ok result => result <= x | .error _ => False`. So
+  a proof shows that the function does not stop on any input the `requires`
+  allows, and with no `requires` on `y`, `x / y` has no proof, since `y = 0`
+  gives `.error`. A clause that can stop is worked out in `Except` too: a
+  `requires` is the hypothesis that it gives `.ok true`, and an `ensures` the
+  conclusion, `((if y == 0 then .error .divByZero else pure (x / y > 0)) :
+  Except Whisker.Defect Bool) = .ok true`.
+
   A pure Go function of your own module that such a function calls (see [Go
   functions that are pure](#go-functions-that-are-pure)) is written too, with
   those it calls, named as Go names it (`lib.Clamp`) and of Go's own types: an
@@ -1781,11 +1810,11 @@ Three tools use contracts:
   local variables, calls and recursion are written; an `if` that does not
   return is written with what follows it in each branch. A shift by the width
   or more gives what Go gives, not Lean's count taken modulo the width. Where Go
-  panics (a division by zero, a `panic`, a nil pointer), Lean gives a value, 0
-  or the type's default, so a proof speaks of what the Go function returns when
-  it returns; a Whisker integer handed to a narrower Go one is cut to its width,
-  where the program stops instead; and a pointer Go hands to Whisker is taken
-  not to be nil. The file says so at its top. A loop, a slice, a map, an
+  panics (a division by zero, a negative shift count, a `panic`, a nil pointer
+  read with `*p` or `p.f`), the function gives `.error` with the kind, as above,
+  and a pointer Go hands to Whisker gives `.error .nil` where it is nil. A
+  Whisker integer handed to a narrower Go one is still cut to its width, where
+  the program stops instead; the file says so at its top. A loop, a slice, a map, an
   `error`, several results, a method, a byte, a part or the runes of a string,
   and a string literal that is not valid UTF-8 are not written: the Go function
   is skipped with the reason, and so is
@@ -1806,6 +1835,11 @@ When Lean turns an answer away, what it said, with the file's line numbers,
 goes back to the AI, which answers again, up to `-tries` times (5 by default).
 When the tries run out, the problems with the last answer are reported, nothing
 is written, and the exit status is 1.
+
+The theorem of a function that can stop states that it gives `.ok` (see
+[Contracts](#contracts)), so a proof Lean takes also shows that the function
+does not stop on any input its `requires` allows: `x / y` with `requires y !=
+0` is proved, and with no `requires` on `y` no proof is taken.
 
 The AI is a command (`-ai`, by default `claude -p`): the prompt goes to its
 standard input, and its standard output is the answer. The command line is

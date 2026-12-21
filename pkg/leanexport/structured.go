@@ -178,6 +178,7 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 	}
 
 	arms := make([]structuredArm, len(e.Arms))
+	var bodies armBodies
 	for i, a := range e.Arms {
 		pat, binds, perr := t.leanPattern(a.Pattern, subjType, false)
 		if perr != nil {
@@ -187,11 +188,11 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 		var guard string
 		var aerr *unsupported
 		if a.Guard != nil {
-			guard, _, aerr = t.expr(a.Guard, 0)
+			guard, aerr = t.guard(a.Guard, 0)
 		}
-		var body, bt string
+		var bt string
 		if aerr == nil {
-			body, bt, aerr = t.expr(a.Body, 1)
+			bt, aerr = bodies.add(t, a.Body)
 		}
 		restore()
 		if aerr != nil {
@@ -200,7 +201,10 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 		if typ == "" {
 			typ = bt
 		}
-		arms[i] = structuredArm{pat: pat, shape: shapeOf(a.Pattern), guard: guard, body: body}
+		arms[i] = structuredArm{pat: pat, shape: shapeOf(a.Pattern), guard: guard}
+	}
+	for i, body := range bodies.written(t) {
+		arms[i].body = body
 	}
 
 	all := make([]int, len(arms))
@@ -211,11 +215,7 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 	if err != nil {
 		return "", "", err
 	}
-	s = prefix + s
-	if parent > 0 {
-		s = "(" + s + ")"
-	}
-	return s, typ, nil
+	return bodies.result(t, prefix+s, typ, parent)
 }
 
 // matchedByName reports whether the match's subject is a name the match can

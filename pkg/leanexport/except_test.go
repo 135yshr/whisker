@@ -1,0 +1,210 @@
+package leanexport_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/135yshr/whisker/pkg/leanexport"
+)
+
+// wantsWhisker fails the test unless the export of a Whisker program holds
+// every one of the texts, nothing was skipped, and Lean takes the file.
+func wantsWhisker(t *testing.T, src string, texts ...string) *leanexport.Result {
+	t.Helper()
+	r := export(t, src, withTheorems)
+	if len(r.Skipped) > 0 {
+		t.Errorf("skipped: %v", r.Skipped)
+	}
+	for _, s := range texts {
+		if !strings.Contains(r.Source, s) {
+			t.Errorf("no %q in:\n%s", s, r.Source)
+		}
+	}
+	leanAccepts(t, r.Source)
+	return r
+}
+
+// leanTakesWhole has Lean check the file when lean is on the PATH, and fails
+// the test on any error, a termination proof Lean could not find included.
+func leanTakesWhole(t *testing.T, src string) {
+	t.Helper()
+	lean, err := exec.LookPath("lean")
+	if err != nil {
+		return
+	}
+	path := filepath.Join(t.TempDir(), "Export.lean")
+	if err = os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(lean, path).CombinedOutput(); err != nil || strings.Contains(string(out), "error") {
+		t.Errorf("lean refuses the file: %v\n%s\n%s", err, out, src)
+	}
+}
+
+const defect = "inductive Defect where\n  | divByZero\n  | overflow\n  | index\n  | nil\n  | shift\n  | panic\n  deriving Repr, DecidableEq\n"
+
+// A division by a value that may be 0 stops the program: the function gives an
+// Except, the zero divisor .error .divByZero, and the file declares the defects.
+func TestADivisionThatMayStopGivesAnExcept(t *testing.T) {
+	wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n\nfn rest(x UInt, y UInt) UInt { x % y }\n",
+		"def half (x : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  if y == 0 then .error .divByZero\n  pure (x / y)\n",
+		"def rest (x : Nat) (y : Nat) : Except Whisker.Defect Nat := do\n  if y == 0 then .error .divByZero\n  pure (x % y)\n",
+		defect,
+	)
+}
+
+// A division by a literal that is not 0 cannot stop, and neither can a
+// division of floats: the function returns its value as before, and the file
+// declares no defects.
+func TestADivisionThatCannotStopIsWrittenAsBefore(t *testing.T) {
+	r := wantsWhisker(t, "fn half(n Int) Int { n / 2 }\n\nfn ratio(a Float, b Float) Float { a / b }\n",
+		"def half (n : Int64) : Int64 := n / 2\n",
+		"def ratio (a : Float) (b : Float) : Float := a / b\n",
+	)
+	if strings.Contains(r.Source, "Defect") || strings.Contains(r.Source, "Except") {
+		t.Errorf("nothing here can stop:\n%s", r.Source)
+	}
+}
+
+// A call of a function that can stop can stop too: what it gives is bound
+// with ←, and a function that calls none that can stop returns its value.
+func TestACallOfAFunctionThatCanStopIsBound(t *testing.T) {
+	wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n\nfn twice(x Int, y Int) Int { half(x, y) * 2 }\n\nfn same(x Int, y Int) Int { half(x, y) }\n\nfn plain(x Int) Int { x + 1 }\n",
+		"def twice (x : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  let __v1 : Int64 ← half x y\n  pure (__v1 * 2)\n",
+		"def same (x : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  half x y\n",
+		"def plain (x : Int64) : Int64 := x + 1\n",
+	)
+}
+
+// Each statement does what can stop in it before it binds or returns, in the
+// order the program does it; a binding that is thrown away still does it.
+func TestStatementsThatCanStop(t *testing.T) {
+	wantsWhisker(t, "fn f(x Int, y Int) Int {\n  q := x / y\n  _ := 1 / x\n  if q > 0 {\n    q % y\n  } else {\n    0\n  }\n}\n",
+		"def f (x : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  if y == 0 then .error .divByZero\n  let q : Int64 := x / y\n  if x == 0 then .error .divByZero\n  if q > 0 then\n    if y == 0 then .error .divByZero\n    pure (q % y)\n  else\n    pure 0\n",
+	)
+}
+
+// A branch whose value is not needed still runs, so what can stop in it is
+// written, under its condition.
+func TestABranchWithoutAReturnThatCanStop(t *testing.T) {
+	wantsWhisker(t, "fn f(b Bool, d Int) Int {\n  if b {\n    y := 1 / d\n  }\n  1\n}\n",
+		"def f (b : Bool) (d : Int64) : Except Whisker.Defect Int64 := do\n  if b then\n    if d == 0 then .error .divByZero\n    let y : Int64 := 1 / d\n    pure ()\n  else\n    pure ()\n  pure 1\n",
+	)
+}
+
+// The right side of && and || runs only when the left side does not settle
+// it, and a match arm only when it is taken: what can stop in them stops only
+// then.
+func TestWhatRunsOnlySometimesStopsOnlyThen(t *testing.T) {
+	wantsWhisker(t, "fn both(x Int, y Int) Bool { x > 0 && x / y > 1 }\n\nfn either(x Int, y Int) Bool { x > 0 || x / y > 1 }\n\nfn pick(n Int, y Int) Int {\n  match n {\n    0 => 10 / y,\n    _ => 30\n  }\n}\n",
+		"def both (x : Int64) (y : Int64) : Except Whisker.Defect Bool := do\n  if x > 0 then\n    do\n      if y == 0 then .error .divByZero\n      pure (x / y > 1)\n  else\n    pure false\n",
+		"def either (x : Int64) (y : Int64) : Except Whisker.Defect Bool := do\n  if x > 0 then\n    pure true\n  else\n    do\n      if y == 0 then .error .divByZero\n      pure (x / y > 1)\n",
+		"def pick (n : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  match n with\n  | 0 => do\n    if y == 0 then .error .divByZero\n    pure (10 / y)\n  | _ => pure 30\n",
+	)
+}
+
+// A match or an && that can stop, used inside a larger expression, is bound
+// first, and its value used after.
+func TestWhatRunsOnlySometimesIsBoundWhenItIsUsed(t *testing.T) {
+	wantsWhisker(t, "fn pick(n Int, y Int) Int {\n  match n {\n    0 => 10 / y,\n    _ => 30\n  } + 1\n}\n\nfn both(x Int, y Int) Int {\n  if x > 0 && x / y > 1 { 1 } else { 0 }\n}\n",
+		"def pick (n : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  let __v1 : Int64 ←\n    match n with\n    | 0 => do\n      if y == 0 then .error .divByZero\n      pure (10 / y)\n    | _ => pure 30\n  pure (__v1 + 1)\n",
+		"def both (x : Int64) (y : Int64) : Except Whisker.Defect Int64 := do\n  let __v1 : Bool ←\n    if x > 0 then\n      do\n        if y == 0 then .error .divByZero\n        pure (x / y > 1)\n    else\n      pure false\n  if __v1 then\n    pure 1\n  else\n    pure 0\n",
+	)
+}
+
+// A match that takes a list apart, with an arm that can stop.
+func TestAListMatchWithAnArmThatCanStop(t *testing.T) {
+	wantsWhisker(t, "fn first(xs List[Int], d Int) Int {\n  match xs {\n    [] => 0,\n    [x, ..rest] => x / d\n  }\n}\n",
+		"def first (xs : List Int64) (d : Int64) : Except Whisker.Defect Int64 := do\n  match xs with\n  | [] => pure 0\n  | x :: rest => do\n      if d == 0 then .error .divByZero\n      pure (x / d)\n",
+	)
+}
+
+// The theorem of a function that can stop states that it gives .ok and that
+// the ensures clause holds of what it gives, so a proof shows it does not stop.
+func TestTheTheoremOfAFunctionThatCanStopSaysItDoesNot(t *testing.T) {
+	wantsWhisker(t, "fn half(x Int, y Int) Int\n  requires y > 0\n  requires x >= 0\n  ensures result <= x\n{\n  x / y\n}\n",
+		"theorem half_ensures_1 (x : Int64) (y : Int64) (h1 : y > 0) (h2 : x >= 0) : match half x y with | .ok result => result <= x | .error _ => False := by sorry\n",
+	)
+}
+
+// A clause that can stop is worked out in Except too: a requires gives the
+// hypothesis that it gives .ok true, and an ensures the conclusion.
+func TestAClauseThatCanStopIsWorkedOutInExcept(t *testing.T) {
+	wantsWhisker(t, "fn f(x Int, y Int) Int\n  requires x / y > 0\n  ensures result + x / y > 0\n{\n  1\n}\n\nfn half(x Int, y Int) Int\n  requires y != 0\n  ensures result == x / y\n{\n  x / y\n}\n",
+		"theorem f_ensures_1 (x : Int64) (y : Int64) (h1 : ((if y == 0 then .error .divByZero else pure (x / y > 0)) : Except Whisker.Defect Bool) = .ok true) : ((if y == 0 then .error .divByZero else pure (f x y + x / y > 0)) : Except Whisker.Defect Bool) = .ok true := by sorry\n",
+		"theorem half_ensures_1 (x : Int64) (y : Int64) (h1 : y != 0) : match half x y with | .ok result => ((if y == 0 then .error .divByZero else pure (result == x / y)) : Except Whisker.Defect Bool) = .ok true | .error _ => False := by sorry\n",
+	)
+}
+
+// A clause that calls a function that can stop binds what it gives.
+func TestAClauseThatCallsAFunctionThatCanStop(t *testing.T) {
+	wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n\nfn g(x Int) Int\n  ensures result == half(x, 2)\n{\n  x / 2\n}\n",
+		"theorem g_ensures_1 (x : Int64) : (((half x 2) >>= fun (__v1 : Int64) => pure (g x == __v1)) : Except Whisker.Defect Bool) = .ok true := by sorry\n",
+	)
+}
+
+// The name the theorem gives the result hides no function.
+func TestTheResultNameHidesNoFunction(t *testing.T) {
+	wantsWhisker(t, "fn result(x Int) Int { x }\n\nfn half(x Int, y Int) Int\n  ensures true\n{\n  x / y\n}\n",
+		": match half x y with | .ok result_ => true | .error _ => False := by sorry\n",
+	)
+}
+
+// Functions that call each other can stop together: one that divides makes
+// the other stop too.
+func TestMutuallyRecursiveFunctionsStopTogether(t *testing.T) {
+	r := export(t, "fn even(n Int, d Int) Bool {\n  if n == 0 { true } else { odd(n - 1, d) }\n}\nfn odd(n Int, d Int) Bool {\n  if n == 0 { 1 / d > 0 } else { even(n - 1, d) }\n}\n", leanexport.Options{})
+	for _, want := range []string{
+		"def even (n : Int64) (d : Int64) : Except Whisker.Defect Bool := do\n  if n == 0 then\n    pure true\n  else\n    odd (n - 1) d\n",
+		"def odd (n : Int64) (d : Int64) : Except Whisker.Defect Bool := do\n  if n == 0 then\n    if d == 0 then .error .divByZero\n    pure (1 / d > 0)\n  else\n    even (n - 1) d\n",
+	} {
+		if !strings.Contains(r.Source, want) {
+			t.Errorf("no %q in:\n%s", want, r.Source)
+		}
+	}
+	leanAccepts(t, r.Source)
+}
+
+// The file no longer says that a division by zero gives 0: it gives .error.
+func TestTheHeaderNoLongerSaysADivisionGivesZero(t *testing.T) {
+	r := export(t, "fn half(n Int, d Int) Int { n / d }\n", leanexport.Options{})
+	if strings.Contains(r.Source, "returns 0 when it divides by zero") {
+		t.Errorf("the header says a division by zero gives 0:\n%s", r.Source)
+	}
+	head, _, _ := strings.Cut(r.Source, "namespace")
+	if !strings.Contains(head, "Except") {
+		t.Errorf("the header should say what an Except means here:\n%s", head)
+	}
+}
+
+// The namespace a file is written in names its defects.
+func TestTheDefectsAreInTheFilesNamespace(t *testing.T) {
+	r := export(t, "fn half(n Int, d Int) Int { n / d }\n", leanexport.Options{Language: "Meow"})
+	if !strings.Contains(r.Source, ": Except Meow.Defect Int64 := do") {
+		t.Errorf("got:\n%s", r.Source)
+	}
+	leanAccepts(t, r.Source)
+}
+
+// A guard that can stop is not written yet: the function is skipped, and the
+// reason names the guard.
+func TestAGuardThatCanStopIsSkipped(t *testing.T) {
+	r := export(t, "fn f(n Int, d Int) Int {\n  match n {\n    0 if 1 / d > 0 => 1,\n    _ => 2\n  }\n}\n", leanexport.Options{})
+	if why := skipped(r)["f"]; !strings.Contains(why, "the guard 1 / d > 0 can stop") {
+		t.Errorf("skipped: %v\n%s", r.Skipped, r.Source)
+	}
+}
+
+// A function that can stop and calls itself on the rest of a list is still
+// structural recursion, which Lean sees end by itself.
+func TestStructuralRecursionThatCanStop(t *testing.T) {
+	r := export(t, "fn sumDiv(xs List[Int], d Int) Int {\n  match xs {\n    [] => 0,\n    [x, ..rest] => x / d + sumDiv(rest, d)\n  }\n}\n", leanexport.Options{})
+	want := "def sumDiv (xs : List Int64) (d : Int64) : Except Whisker.Defect Int64 := do\n  match xs with\n  | [] => pure 0\n  | x :: rest => do\n      if d == 0 then .error .divByZero\n      let __v1 : Int64 ← sumDiv rest d\n      pure (x / d + __v1)\n"
+	if !strings.Contains(r.Source, want) {
+		t.Errorf("no %q in:\n%s", want, r.Source)
+	}
+	leanTakesWhole(t, r.Source)
+}
