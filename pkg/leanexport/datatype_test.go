@@ -1,10 +1,12 @@
 package leanexport_test
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/135yshr/whisker/pkg/leanexport"
 )
@@ -193,7 +195,7 @@ fn describe(r Result[Int, String]) Option[Int] {
   }
 }
 `,
-		"inductive Result (T : Type) (E : Type) where\n  | Ok (value : T)\n  | Err (error : E)\n  deriving Repr, DecidableEq\n",
+		"inductive Result (α : Type) (β : Type) where\n  | Ok (value : α)\n  | Err (error : β)\n  deriving Repr, DecidableEq\n",
 		"def parse (s : Whisker.Bytes) : Result Int Whisker.Bytes :=\n  if s == ([] : Whisker.Bytes) then\n    Result.Err ([101, 109, 112, 116, 121] : Whisker.Bytes)\n  else\n    Result.Ok 1\n",
 		"def orZero (o : Option Int) : Int :=\n  match o with\n  | Option.some n => n\n  | Option.none => 0\n",
 		"def one : Option Int := (Option.some 1 : Option Int)\n",
@@ -443,6 +445,51 @@ fn level(o Outer) Inner { o.inner }
 	}
 }
 
+// A binding is given the type written on it, which says what a None alone
+// does not; a None that its context gives a type, as an operand of == beside
+// a field, is written as it is. A binding of a value whose type arguments
+// nothing says, with no type written on it, leaves its function out, with a
+// reason that names the binding: Lean cannot work them out either.
+func TestABindingOfAGenericValueHasItsType(t *testing.T) {
+	r := export(t, `type Box[T] struct { item Option[T] }
+
+fn annotated(n Int) Bool {
+  f Option[Int] := None
+  f == None
+}
+
+fn inferred(n Int) Bool {
+  g := Some(n)
+  g != None
+}
+
+fn empty(b Box[Int]) Bool { b.item == None }
+
+fn same(n Int) Bool {
+  b := None
+  b == None
+}
+`, withTheorems)
+	for _, s := range []string{
+		"  let f : Option Int := Option.none\n",
+		"  let g : Option Int := (Option.some n : Option Int)\n",
+		"def empty (b : Box Int) : Bool := b.item == Option.none\n",
+	} {
+		if !strings.Contains(r.Source, s) {
+			t.Errorf("no %q in:\n%s", s, r.Source)
+		}
+	}
+	for _, fn := range []string{"annotated", "inferred", "empty"} {
+		if why := skippedFor(r, fn); why != "" {
+			t.Errorf("%s is skipped: %s", fn, why)
+		}
+	}
+	if why := skippedFor(r, "same"); !strings.Contains(why, "the binding b is not known in full, as None does not say it") {
+		t.Errorf("same: reason %q", why)
+	}
+	leanAccepts(t, r.Source)
+}
+
 // A generic type is a type of Lean's with parameters, and a value of it is
 // given its type, as a numeral in it would be a Nat.
 func TestAGenericTypeHasParameters(t *testing.T) {
@@ -462,8 +509,8 @@ type Box[T] struct {
 
 fn empty(b Box[String]) Bool { b.item == None }
 `,
-		"structure Pair (A : Type) (B : Type) where\n  first : A\n  second : B\n",
-		"structure Box (T : Type) where\n  item : Option T\n  rest : List (Pair T Int)\n",
+		"structure Pair (α : Type) (β : Type) where\n  first : α\n  second : β\n",
+		"structure Box (α : Type) where\n  item : Option α\n  rest : List (Pair α Int)\n",
 		"def empty (b : Box Whisker.Bytes) : Bool := b.item == Option.none\n",
 		"def swap (p : Pair Int Bool) : Pair Bool Int := (Pair.mk p.second p.first : Pair Bool Int)\n",
 		"def make : Pair Int Int := (Pair.mk 1 2 : Pair Int Int)\n",
@@ -519,4 +566,132 @@ func TestAFieldNamedAsLeansOwnIsSkipped(t *testing.T) {
 	if why := skippedFor(r, "f"); !strings.Contains(why, "its field mk") {
 		t.Errorf("reason %q", why)
 	}
+}
+
+// A type parameter is given a name of the file's own, which no name a field's
+// type is written with can be: a parameter the program calls Nat does not
+// capture the Nat a UInt is, nor one called Whisker the Whisker.Bytes a
+// String is.
+func TestATypeParameterCapturesNoNameOfTheFile(t *testing.T) {
+	r := wantsWhisker(t, `type Box[Nat] struct {
+  item Nat
+  count UInt
+}
+
+type Tagged[Whisker, K] struct {
+  Named(tag Whisker, label String, key K, n UInt)
+  Blank
+}
+
+fn size(b Box[Bool]) UInt { b.count }
+
+fn label(x Tagged[Bool, Int]) Bool {
+  match x {
+    Named(tag, _, _, _) => tag,
+    Blank => false,
+  }
+}
+`,
+		"structure Box (α : Type) where\n  item : α\n  count : Nat\n",
+		"inductive Tagged (α : Type) (β : Type) where\n  | Named (tag : α) (label : Whisker.Bytes) (key : β) (n : Nat)\n",
+	)
+	if strings.Contains(r.Source, "(Nat : Type)") || strings.Contains(r.Source, "(Whisker : Type)") {
+		t.Errorf("a parameter is written with the program's name:\n%s", r.Source)
+	}
+}
+
+// A letter the program declares a type as is not given to a parameter, which
+// would hide the type.
+func TestATypeParameterPassesOverALetterTheProgramDeclares(t *testing.T) {
+	wantsWhisker(t, `type α struct { n Int }
+
+type Held[T] struct {
+  first α
+  second T
+}
+
+fn first(h Held[Bool]) Int { h.first.n }
+`,
+		"structure Held (β : Type) where\n  first : α\n  second : β\n",
+	)
+}
+
+// Nor is a letter a field of the type has as its name, of any variant, which
+// would hide the parameter in the fields after it.
+func TestATypeParameterPassesOverALetterAFieldHas(t *testing.T) {
+	wantsWhisker(t, `type Choice[T] struct {
+  Hold(α Int, item T)
+  Empty
+}
+
+type Pair[T] struct {
+  α Int
+  second T
+}
+
+fn held(c Choice[Bool]) Bool {
+  match c {
+    Hold(_, item) => item,
+    Empty => false,
+  }
+}
+
+fn second(p Pair[Bool]) Bool { p.second }
+`,
+		"inductive Choice (β : Type) where\n  | Hold (α : Int) (item : β)\n",
+		"structure Pair (β : Type) where\n  α : Int\n  second : β\n",
+	)
+}
+
+// A generic type is checked once for each set of type arguments it is used
+// with, however many ways the types that hold it reach it: G30 holds G29
+// twice, which holds G28 twice, and so on to G0, and checking each path again
+// would take 2^30 steps. G0[Int] and G0[Float] are still told apart.
+//
+// So is the bound a theorem puts on a parameter: G30[Bool] holds nothing to
+// bound, which is known without going through its 2^30 fields, and the 2^30
+// Ints of G30[Int] are more than a theorem is written with, so its contract
+// is left out with a reason that names the type. G2[Int] is bounded field by
+// field.
+func TestAGenericTypeReachedManyWaysIsCheckedOnce(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("type G0[T] struct { v T }\n")
+	for i := 1; i <= 30; i++ {
+		fmt.Fprintf(&b, "\ntype G%d[T] struct {\n  a G%d[T]\n  b G%d[T]\n}\n", i, i-1, i-1)
+	}
+	b.WriteString("\nfn ints(g G30[Int]) Bool\n  ensures result\n{ g == g }\n\nfn floats(g G30[Float]) Bool { true }\n")
+	b.WriteString("\nfn int(g G0[Int]) Int { g.v }\n\nfn float(g G0[Float]) Bool { true }\n")
+	b.WriteString("\nfn bools(g G30[Bool]) Bool\n  ensures result\n{ g == g }\n")
+	b.WriteString("\nfn few(g G2[Int]) Bool\n  ensures result\n{ g == g }\n")
+	done := make(chan *leanexport.Result, 1)
+	go func() { done <- export(t, b.String(), withTheorems) }()
+	var r *leanexport.Result
+	select {
+	case r = <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the export did not finish in 20 seconds")
+	}
+	for _, fn := range []string{"ints", "int", "bools", "bools's contract", "few", "few's contract"} {
+		if why := skippedFor(r, fn); why != "" {
+			t.Errorf("%s is skipped: %s", fn, why)
+		}
+	}
+	if why := skippedFor(r, "ints's contract"); !strings.Contains(why, "G30[Int]") {
+		t.Errorf("ints's contract: reason %q", why)
+	}
+	if !strings.Contains(r.Source, "theorem bools_ensures_1 (g : G30 Bool) :") {
+		t.Errorf("no theorem of bools without a bound in:\n%s", r.Source)
+	}
+	if !strings.Contains(r.Source, "(g_range : ((-2 ^ 63 ≤ g.a.a.v ∧ g.a.a.v < 2 ^ 63) ∧ (-2 ^ 63 ≤ g.a.b.v ∧ g.a.b.v < 2 ^ 63)) ∧ ((-2 ^ 63 ≤ g.b.a.v ∧ g.b.a.v < 2 ^ 63) ∧ (-2 ^ 63 ≤ g.b.b.v ∧ g.b.b.v < 2 ^ 63))) : few g") {
+		t.Errorf("no bound of few's G2[Int] in:\n%s", r.Source)
+	}
+	for fn, shown := range map[string]string{"floats": "G30[Float]", "float": "G0[Float]"} {
+		if why := skippedFor(r, fn); !strings.Contains(why, "the type "+shown+" is not written") || !strings.Contains(why, "holds a Float") {
+			t.Errorf("%s: reason %q", fn, why)
+		}
+	}
+	if !strings.Contains(r.Source, "structure G30 (α : Type) where\n  a : G29 α\n  b : G29 α\n") {
+		t.Errorf("no G30 in:\n%s", r.Source)
+	}
+	leanAccepts(t, r.Source)
 }
