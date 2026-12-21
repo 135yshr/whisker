@@ -181,6 +181,14 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		for n := range bodies {
 			taken[n] = true
 		}
+		e.idNames = map[string]bool{}
+		for _, f := range order {
+			for i := range f.Ensures {
+				if id := f.EnsuresID(i); id != "" {
+					e.idNames[ast.TheoremName(id)] = true
+				}
+			}
+		}
 		for _, f := range order {
 			if _, ok := bodies[f.Name]; !ok {
 				continue
@@ -314,6 +322,9 @@ type exporter struct {
 	stops      map[string]bool
 	defect     string
 	defectName string
+	// idNames holds the names the requirement IDs of the clauses give their
+	// theorems: a theorem named by its position gives way to them.
+	idNames map[string]bool
 }
 
 // nameDeclared reports whether the file declares n, or a name inside n: a
@@ -1515,12 +1526,30 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		if why != "" {
 			return nil, false, why
 		}
+		// A clause with a requirement ID is named after it, and the ID is
+		// written above it as it was written; the checker has seen to it that
+		// no two IDs give one name. It is never renamed: when a definition
+		// has its name, the contract is left out instead. Its theorem is
+		// protected: an ID may be a name of Lean's that the statements use
+		// (Int64, Bool, List), and a theorem of that name in the namespace
+		// would be what a later (n : Int64) names, where a protected one is
+		// reached only by its full name. A clause with none is named by its
+		// position, and gives way to any name taken.
+		head := ""
 		tn := fmt.Sprintf("%s_ensures_%d", fn.Name, i+1)
-		for taken[tn] {
-			tn += "_"
+		if id := fn.EnsuresID(i); id != "" {
+			tn = ast.TheoremName(id)
+			if taken[tn] {
+				return nil, false, fmt.Sprintf("its requirement ID %q gives the theorem the name %s, which a definition has", id, name(tn))
+			}
+			head = "-- " + ast.RequirementIDText(id) + "\nprotected "
+		} else {
+			for taken[tn] || e.idNames[tn] {
+				tn += "_"
+			}
 		}
 		taken[tn] = true
-		out = append(out, fmt.Sprintf("theorem %s%s%s : %s := by sorry\n", tn, binders.String(), hyps.String(), s))
+		out = append(out, fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s))
 	}
 	return out, stops, ""
 }

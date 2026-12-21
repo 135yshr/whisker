@@ -114,7 +114,10 @@ For a change, a person reads:
    function the proofs read that is no longer pure, or depends on a new Go
    package, included. A `contract
    tightened` line is information: it was proved that the new contract asks no
-   more and promises no less. So is a `renamed to` line;
+   more and promises no less. So is a `renamed to` line, and a `requirement
+   ID changed`, `added` or `removed, the clause kept` line: a clause that names
+   its requirement (`ensures "PASSWORD-2": result`) is compared by its
+   expression, and the ID only names it;
 2. the `fn` lines of new or changed functions, to see whether they are `effect fn`;
 3. the `requires` and `ensures` clauses of new or changed functions, to see
    whether they are the promises wanted;

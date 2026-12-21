@@ -66,6 +66,9 @@ func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 		"tail_calls",
 		// Sum types taken apart by match, with guards and nested patterns.
 		"sum_variants",
+		// A requirement ID names a clause and changes nothing a run checks
+		// (#204).
+		"contract_ids",
 	} {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile(filepath.Join("..", "..", "testdata", "whisker", name+".wsk"))

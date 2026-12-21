@@ -90,9 +90,10 @@ func TestAPlantedBugInThePasswordPackageIsACounterexampleGoConfirms(t *testing.T
 		want string
 	}{
 		{"0x7e is 0x7d", replaceOnce(t, "s[i] > 0x7e", "s[i] > 0x7d"), "counterexample: password"},
-		{"> 64 is >= 64", replaceOnce(t, "len(s) > 64", "len(s) >= 64"), "counterexample: password3"},
+		// The clause broken is named by its requirement ID (#204).
+		{"> 64 is >= 64", replaceOnce(t, "len(s) > 64", "len(s) >= 64"), "breaks: PASSWORD-3 (ensures result)"},
 		{"the value drops a byte", replaceOnce(t, "Password{value: s}", "Password{value: s[1:]}"), "counterexample: password3"},
-		{"the checks swapped", replaceOnce(t, passwordLoop+passwordLen, passwordLen+passwordLoop), "counterexample: password1"},
+		{"the checks swapped", replaceOnce(t, passwordLoop+passwordLen, passwordLen+passwordLoop), "breaks: PASSWORD-1 (ensures result)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			path := passwordApp(t, c.edit)
