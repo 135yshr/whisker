@@ -429,13 +429,15 @@ func TestBindingNamedAsThePackageUsesANameIsReadByAFunction(t *testing.T) {
 	mustGeneratePackage(t, "(init, main) := (8, 9)\n\nfn value() Int { init + main }\n")
 }
 
-// A type parameter may have a name Go predeclares: it is renamed, so that the
-// constraint any and a field written int64 still mean what Go means by them.
+// A type parameter may have a name Go predeclares or one the package declares:
+// it is given a fresh name, so that the constraint any, a field written int64
+// and the tuple type Tuple2 still mean what they mean outside it.
 func TestTypeParameterNamedAsGoPredeclaresIsRenamed(t *testing.T) {
 	pkg := mustGeneratePackage(t, "type Box[any] struct { value Int }\n\nfn get(b Box[Int]) Int { b.value }\n")
-	if !strings.Contains(pkg.Source, "type Box[rt_kw_any any] struct") {
+	if !strings.Contains(pkg.Source, "type Box[__T1 any] struct") {
 		t.Errorf("the type parameter any should be renamed:\n%s", pkg.Source)
 	}
+	mustGeneratePackage(t, "type Box[Tuple2] struct { value (Int, Int) }\n\nfn keep(b Box[String]) Box[String] { b }\n")
 	mustGeneratePackage(t, "type Box[int64] struct {\n  count Int\n  label int64\n}\n\nfn count(b Box[String]) Int { b.count }\n")
 	mustGeneratePackage(t, "type Maybe[int64] struct {\n  Just(value int64, count Int)\n  Nothing\n}\n\n"+
 		"fn size(m Maybe[String]) Int { match m { Just(v, n) => n, Nothing => 0 } }\n")

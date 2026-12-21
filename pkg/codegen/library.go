@@ -528,7 +528,10 @@ func typeParams(params []types.TypeVar) (decl, use string, vars map[int]string) 
 	decls := make([]string, len(params))
 	uses := make([]string, len(params))
 	for i, p := range params {
-		name := goIdent(p.Name)
+		// A fresh name, as the generator's temporaries are: the program's own
+		// (any, int64, Tuple2) could hide a Go type or one the package
+		// declares, and a field written with it would mean the parameter.
+		name := fmt.Sprintf("__T%d", i+1)
 		vars[p.ID] = name
 		decls[i] = name + " any"
 		uses[i] = name
