@@ -117,6 +117,36 @@ func TestExportGoSaysAnEffectFunctionIsNotExported(t *testing.T) {
 	}
 }
 
+func TestExportGoSaysAGenericFunctionIsNotExported(t *testing.T) {
+	dir := t.TempDir()
+	src := "fn pick[T](cond Bool, a T, b T) T { if cond { a } else { b } }\n\nfn clamp(n Int) Int { pick(n > 100, 100, n) }\n"
+	_, errs, code := exportGo(t, "rules.wsk", src, "-o", dir)
+	if code != 0 || !strings.Contains(errs, "skipped: pick (is generic") {
+		t.Fatalf("a generic function should be reported as skipped, and not fail the command; code %d:\n%s", code, errs)
+	}
+	if _, src := readGo(t, dir); strings.Contains(src, "func Pick") || !strings.Contains(src, "func Clamp(n int64) int64") {
+		t.Errorf("pick should not be exported, and clamp should:\n%s", src)
+	}
+}
+
+func TestExportGoSaysWhatOfTheTopLevelIsLeftOut(t *testing.T) {
+	dir := t.TempDir()
+	src := addWsk + "\nlimit := 8\n\nprint(add(1, limit))\n\nfn exampleAdd() {\n  print(add(1, 2))\n  // Output: 3\n}\n"
+	_, errs, code := exportGo(t, "rules.wsk", src, "-o", dir)
+	if code != 0 || !strings.Contains(errs, "skipped: the statement at line 5 (") || !strings.Contains(errs, "skipped: exampleAdd (is a test") {
+		t.Fatalf("the print and the example should be reported as skipped; code %d:\n%s", code, errs)
+	}
+	if strings.Contains(errs, "limit") {
+		t.Errorf("a pure binding is kept, not skipped:\n%s", errs)
+	}
+	_, out := readGo(t, dir)
+	_, init, _ := strings.Cut(out, "func init()")
+	init, _, _ = strings.Cut(init, "\n}\n")
+	if strings.Contains(init, "rt.Print") || !strings.Contains(init, "limit = ") || strings.Contains(out, "func ExampleAdd(") {
+		t.Errorf("the binding should run as the package is loaded, and the print and the example be left out:\n%s", out)
+	}
+}
+
 func TestExportGoFailsOnATypeGoCannotBeHanded(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "rules")
 	_, errs, code := exportGo(t, "rules.wsk", addWsk+"\nfn apply(f fn(Int) Int, x Int) Int { f(x) }\n", "-o", dir)

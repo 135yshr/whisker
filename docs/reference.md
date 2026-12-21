@@ -648,15 +648,22 @@ the version of the `whisker` that wrote the package, whose runtime
 
 Every pure top-level function is exported with its first letter upper-cased
 (`checkPassword` is `CheckPassword`); an `effect fn` is not, and is reported as
-`skipped: f (has side effects, ...)`. Top-level bindings run when the package
-is loaded, and one whose value has side effects fails the command; other
-top-level statements are left out and reported. A function named as Go
+`skipped: f (has side effects, ...)`. Nor is a generic function, reported as
+`skipped: pick (is generic, ...)` without failing the command; it stays in the
+package, so an exported function that calls it works. Top-level bindings run
+once, in `func init`, in the order of the file, and one whose value has side
+effects (it calls an `effect fn`, say) fails the command, naming the binding;
+every other top-level statement (a `print`) and every test, property, fuzz
+target or example is left out and reported as skipped. A function named as Go
 predeclares (`make`, `panic`, `any`) or `fmt` is renamed inside the package and
 exported as usual (`Make`). A `-package` name the go command would not build
 as `<name>.go` (`_x`, `rules_test`, `rules_windows`) is refused. Values cross
 as the bridge of `import go` converts them: `Int` is `int64`, `UInt` `uint64`,
-`Float` `float64`, `String` `string`, `Bool` `bool`, `Rune` `rune`, `Unit`
-`struct{}`, `List[T]` `[]T`, `Dict[V]` `map[string]V`. Generated in the package:
+`Float` `float64`, `String` `string`, `Bool` `bool`, `Rune` `rune`, `List[T]`
+`[]T`, `Dict[V]` `map[string]V`. `Unit` is written as Go writes it: a function
+that returns `Unit` returns nothing, a `Result[Unit, E]` is just `error`, and a
+`Unit` inside a struct, a tuple or a list (or a parameter) is `struct{}`.
+Generated in the package:
 
 ```go
 type Order struct{ Total int64 }            // type Order struct { total Int }
@@ -675,9 +682,10 @@ back; for a `String`, a record or a variant's struct, Go's `errors.As` takes
 only the `*Error[E]` form. A defect (a broken contract, an overflow, a
 division by zero) panics with a `*rt.Defect`, whose `Error()` is the report the
 program would print; a broken `requires`, and a value Go handed in that is
-none of a sum's variants, name the line of Go that made the call. A function that takes or gives what Go cannot be handed (a function, a
-`Dynamic`, a value held from Go) and a generic function fail the command, which
-names the function and the type, and nothing is written.
+none of a sum's variants, name the line of Go that made the call. A function
+that takes or gives what Go cannot be handed (a function, a `Dynamic`, a value
+held from Go) fails the command, which names the function and the type, and
+nothing is written.
 
 ### Tests
 
@@ -732,7 +740,7 @@ fn exampleHello() {
 | `whisker guard -since <rev> [files/patterns...]` | Report declarations loosened since a git revision, and Go the proofs read that is no longer pure or depends on a new Go package |
 | `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files/patterns...]` | Run `verify -strict`, and `guard` with `-since`: the CI gate. `-allow-empty` passes when there are no files |
 | `whisker export lean <file> [-o out.lean]` | Write pure functions and their contracts as Lean 4 |
-| `whisker export go <file> -o <dir> [-package name]` | Write the file as a Go package in `<dir>` for a Go module to import: each pure function exported with its first letter upper-cased, an `effect fn` reported as skipped (see [Go packages](#go-packages)) |
+| `whisker export go <file> -o <dir> [-package name]` | Write the file as a Go package in `<dir>` for a Go module to import: each pure function exported with its first letter upper-cased, an `effect fn` or a generic function reported as skipped (see [Go packages](#go-packages)) |
 | `whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n]` | Export as Lean 4 and have an AI (by default `claude -p`) fill in each `sorry`, retrying with what Lean said; the file is written only when Lean takes every proof, with no `sorry` and no axiom outside Lean's own |
 | `whisker version` | Version |
 | `whisker <file.wsk>` | Same as `whisker run` |

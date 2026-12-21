@@ -20,13 +20,19 @@ import (
 // function is then exported under its name with the first letter upper-cased,
 // converting at its boundary: what Go hands in becomes a Whisker value, and
 // what Whisker answers becomes a Go one. An effect fn is not exported, since
-// effects stay in the Go service, and what is exported is what can be proved.
+// effects stay in the Go service, and what is exported is what can be proved;
+// nor is a generic function, whose type parameter is no one Go type, or a
+// test. Each is still in the package, for the exported functions to call.
+// The bindings of the top level run in func init, in order; one with side
+// effects is refused, and every other statement of the top level left out.
 //
 // A record becomes a Go struct with its fields upper-cased, a sum type an
 // interface with an unexported method and one struct per variant, a tuple
 // Tuple2 to Tuple8, a new type a Go named type, and a Result[T, E] returned by
 // an exported function (T, error), whose error is an *Error[E] holding the E.
-// A defect panics with a *rt.Defect, as a Whisker program stops there.
+// Unit is written as Go writes it: a Result[Unit, E] is just an error, a Unit
+// result is none, and a Unit inside a value is struct{}. A defect panics with
+// a *rt.Defect, as a Whisker program stops there.
 
 // PackageOptions says how GeneratePackage writes a package.
 type PackageOptions struct {
@@ -119,20 +125,41 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 	x.claimInternalNames(fns)
 	for _, fn := range fns {
 		ft, ok := g.typeInfo.FuncTypes[fn.Name]
-		if fn.Effect || (ok && ft.Effect) {
-			pkg.Skipped = append(pkg.Skipped, Skipped{
-				What:   fn.Name,
-				Reason: "has side effects, which stay in the Go service",
-			})
+		// What is not exported is still in the package, unexported, for the
+		// exported functions to call.
+		var reason string
+		switch {
+		case isTestFunc(fn.Name):
+			reason = "is a test, which a package does not run"
+		case fn.Effect || (ok && ft.Effect):
+			reason = "has side effects, which stay in the Go service"
+		case len(fn.TypeParams) > 0:
+			reason = fmt.Sprintf("is generic, and its type parameter %s is no one Go type", fn.TypeParams[0].Name)
+		case len(ft.TypeParams) > 0:
+			reason = fmt.Sprintf("is generic, and its type parameter %s is no one Go type", ft.TypeParams[0].Name)
+		default:
+			x.export(fn, ft)
 			continue
 		}
-		x.export(fn, ft)
+		pkg.Skipped = append(pkg.Skipped, Skipped{What: fn.Name, Reason: reason})
 	}
 	if len(x.problems) > 0 {
 		return nil, &ExportError{Problems: x.problems}
 	}
 	pkg.Source = x.emit()
 	return pkg, nil
+}
+
+// isTestFunc reports whether a function's name marks it as one the test
+// runner calls: a test, a property, a fuzz target or an example.
+func isTestFunc(name string) bool {
+	p := dialect.Whisker.Prefixes
+	for _, prefix := range []string{p.Test, p.Prop, p.Fuzz, p.Output} {
+		if prefix != "" && dialect.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // bindingNames names a binding of the top level: by the name it binds, or
@@ -225,14 +252,6 @@ func goTypeName(name string) string {
 // export writes the exported function for fn, or reports why it cannot be.
 func (x *exporter) export(fn *ast.FuncStmt, ft types.FuncType) {
 	at := fmt.Sprintf("%s: error: Cannot export %s to Go", fn.Pos(), fn.Name)
-	if len(ft.TypeParams) > 0 || len(fn.TypeParams) > 0 {
-		name := ""
-		if len(fn.TypeParams) > 0 {
-			name = fn.TypeParams[0].Name
-		}
-		x.problem("%s: it is generic, and its type parameter %s is no one Go type", at, name)
-		return
-	}
 	goName, ok := exportedName(fn.Name)
 	if !ok {
 		x.problem("%s: Go exports only a name that starts with an upper-case letter, and %s has none", at, fn.Name)
@@ -256,18 +275,24 @@ func (x *exporter) export(fn *ast.FuncStmt, ft types.FuncType) {
 		params[i] = names[i] + " " + gt
 	}
 	// A Result is not declared as the sum it is elsewhere: what Go gets is
-	// its two arguments.
+	// its two arguments, and of a Result[Unit, E] only the error. A Unit
+	// result is no result at all.
 	result, isResult := resultOf(ft.Return)
 	var gt string
 	var bad types.Type
-	if isResult {
+	switch {
+	case isResult:
 		var value string
 		value, bad = x.goType(result.Args[0], nil)
 		if bad == nil {
 			_, bad = x.goType(result.Args[1], nil)
 		}
 		gt = fmt.Sprintf("(%s, error)", value)
-	} else {
+		if isUnit(result.Args[0]) {
+			gt = "error"
+		}
+	case isUnit(ft.Return):
+	default:
 		gt, bad = x.goType(ft.Return, nil)
 	}
 	if bad != nil {
@@ -291,7 +316,10 @@ func (x *exporter) export(fn *ast.FuncStmt, ft types.FuncType) {
 		}
 		b.WriteString("//\n// and panics with a *rt.Defect when a clause does not hold.\n")
 	}
-	fmt.Fprintf(&b, "func %s(%s) %s {\n", goName, strings.Join(params, ", "), results)
+	if results != "" {
+		results = " " + results
+	}
+	fmt.Fprintf(&b, "func %s(%s)%s {\n", goName, strings.Join(params, ", "), results)
 	b.WriteString(x.body(fn, ft, names, result, isResult))
 	b.WriteString("}")
 	x.wrappers = append(x.wrappers, b.String())
@@ -337,23 +365,33 @@ func (x *exporter) body(fn *ast.FuncStmt, ft types.FuncType, names []string, res
 			x.errorType = true
 			x.claim("Error", "the error type of a Result")
 		}
-		value, _ := x.goType(result.Args[0], nil)
 		errType, _ := x.goType(result.Args[1], nil)
 		fmt.Fprintf(&b, "\t__r := %s\n", call)
 		b.WriteString("\tif rt.IsErr(__r) {\n")
 		b.WriteString("\t\t__e := rt.TryError(__r)\n")
-		fmt.Fprintf(&b, "\t\tvar __zero %s\n", value)
-		fmt.Fprintf(&b, "\t\treturn __zero, &Error[%s]{Value: %s, text: __e.String()}\n", errType, x.toGo(result.Args[1], "__e"))
-		b.WriteString("\t}\n")
-		fmt.Fprintf(&b, "\treturn %s, nil\n", x.toGo(result.Args[0], "rt.TryValue(__r)"))
-	default:
-		if _, unit := types.Unwrap(ft.Return).(types.UnitType); unit {
-			fmt.Fprintf(&b, "\t%s\n\treturn struct{}{}\n", call)
+		failed := fmt.Sprintf("&Error[%s]{Value: %s, text: __e.String()}", errType, x.toGo(result.Args[1], "__e"))
+		if isUnit(result.Args[0]) {
+			fmt.Fprintf(&b, "\t\treturn %s\n\t}\n\treturn nil\n", failed)
 			break
 		}
+		value, _ := x.goType(result.Args[0], nil)
+		fmt.Fprintf(&b, "\t\tvar __zero %s\n", value)
+		fmt.Fprintf(&b, "\t\treturn __zero, %s\n", failed)
+		b.WriteString("\t}\n")
+		fmt.Fprintf(&b, "\treturn %s, nil\n", x.toGo(result.Args[0], "rt.TryValue(__r)"))
+	case isUnit(ft.Return):
+		fmt.Fprintf(&b, "\t%s\n", call)
+	default:
 		fmt.Fprintf(&b, "\treturn %s\n", x.toGo(ft.Return, call))
 	}
 	return b.String()
+}
+
+// isUnit reports whether t is Unit, which an exported function's result
+// leaves out, as Go writes a function with nothing to give.
+func isUnit(t types.Type) bool {
+	_, ok := types.Unwrap(t).(types.UnitType)
+	return ok
 }
 
 // resultOf reads t as the predeclared Result, with both of its arguments.
@@ -672,11 +710,11 @@ func (x *exporter) toWhiskerBody(t types.Type) string {
 	switch t := types.Unwrap(t).(type) {
 	case types.ListType:
 		b.WriteString("\titems := make([]rt.Value, len(v))\n")
-		fmt.Fprintf(&b, "\tfor i, e := range v {\n\t\titems[i] = %s\n\t}\n", x.toWhisker(t.Elem, "e"))
+		fmt.Fprintf(&b, "\t%s {\n\t\titems[i] = %s\n\t}\n", rangeOver("i", "v", t.Elem), x.toWhisker(t.Elem, "e"))
 		b.WriteString("\treturn rt.NewList(items...)\n")
 	case types.MapType:
 		b.WriteString("\titems := make(map[string]rt.Value, len(v))\n")
-		fmt.Fprintf(&b, "\tfor k, e := range v {\n\t\titems[k] = %s\n\t}\n", x.toWhisker(t.Val, "e"))
+		fmt.Fprintf(&b, "\t%s {\n\t\titems[k] = %s\n\t}\n", rangeOver("k", "v", t.Val), x.toWhisker(t.Val, "e"))
 		b.WriteString("\treturn rt.NewMap(items)\n")
 	case types.TupleType:
 		elems := make([]string, len(t.Elems))
@@ -707,6 +745,16 @@ func (x *exporter) toWhiskerBody(t types.Type) string {
 	return b.String()
 }
 
+// rangeOver writes the head of a loop over coll, by key and as e, an element
+// of type elem: an element that is a Unit is converted without being read,
+// so the loop takes only the key.
+func rangeOver(key, coll string, elem types.Type) string {
+	if isUnit(elem) {
+		return fmt.Sprintf("for %s := range %s", key, coll)
+	}
+	return fmt.Sprintf("for %s, e := range %s", key, coll)
+}
+
 // fieldConversions writes the names of fields, quoted, and their values read
 // from a Go struct as Whisker values, each after a comma.
 func (x *exporter) fieldConversions(fields []types.StructFieldType, recv string) (names, vals string) {
@@ -732,11 +780,11 @@ func (x *exporter) toGoBody(t types.Type, gt string) string {
 	case types.ListType:
 		expect("*rt.List", types.Spell(t))
 		fmt.Fprintf(&b, "\tout := make(%s, len(w.Items))\n", gt)
-		fmt.Fprintf(&b, "\tfor i, e := range w.Items {\n\t\tout[i] = %s\n\t}\n\treturn out\n", x.toGo(t.Elem, "e"))
+		fmt.Fprintf(&b, "\t%s {\n\t\tout[i] = %s\n\t}\n\treturn out\n", rangeOver("i", "w.Items", t.Elem), x.toGo(t.Elem, "e"))
 	case types.MapType:
 		expect("*rt.Map", types.Spell(t))
 		fmt.Fprintf(&b, "\tout := make(%s, len(w.Items))\n", gt)
-		fmt.Fprintf(&b, "\tfor k, e := range w.Items {\n\t\tout[k] = %s\n\t}\n\treturn out\n", x.toGo(t.Val, "e"))
+		fmt.Fprintf(&b, "\t%s {\n\t\tout[k] = %s\n\t}\n\treturn out\n", rangeOver("k", "w.Items", t.Val), x.toGo(t.Val, "e"))
 	case types.TupleType:
 		expect("*rt.Tuple", types.Spell(t))
 		fmt.Fprintf(&b, "\tif len(w.Elems) != %d {\n\t\tpanic(__mismatch(%q, v))\n\t}\n", len(t.Elems), types.Spell(t))
@@ -748,7 +796,12 @@ func (x *exporter) toGoBody(t types.Type, gt string) string {
 	case types.StructType:
 		expect("*rt.Struct", types.Spell(t))
 		decl := x.g.typeInfo.StructTypes[t.Name]
-		fmt.Fprintf(&b, "\treturn %s{%s}\n", gt, x.fieldValues(fieldsOf(decl.Fields, decl.Params, t.Args)))
+		fields := x.fieldValues(fieldsOf(decl.Fields, decl.Params, t.Args))
+		if !strings.Contains(fields, "w.") {
+			// Every field is a Unit, which is struct{} whatever w holds.
+			b.WriteString("\t_ = w\n")
+		}
+		fmt.Fprintf(&b, "\treturn %s{%s}\n", gt, fields)
 	case types.NewType:
 		expect("*rt.Struct", types.Spell(t))
 		fmt.Fprintf(&b, "\treturn %s(%s)\n", gt, x.toGo(t.Underlying, `w.Fields["value"]`))

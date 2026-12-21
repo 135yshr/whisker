@@ -824,8 +824,13 @@ out (order-rules.wsk is package orderrules), unless -package names it.
 Every pure top-level function is exported, with the first letter of its name
 upper-cased (checkPassword is CheckPassword). An effect fn is not, and is
 reported on standard error as "skipped: f (has side effects, ...)": effects stay
-in the Go service. A Result[T, E] is returned as (T, error), and errors.As gives
-the E back; a broken contract, an overflow or a division by zero panics with a
+in the Go service. Nor is a generic function, reported as skipped too; the
+exported functions can still call it. The top-level bindings run once, in
+order, as the package is loaded, and one with side effects fails the command;
+every other top-level statement, and every test, is left out and reported as
+skipped. A Result[T, E] is returned as (T, error), a Result[Unit, E] as just
+error, and errors.As gives the E back; a function that returns Unit returns
+nothing. A broken contract, an overflow or a division by zero panics with a
 *rt.Defect. A record is a Go struct with its fields upper-cased, a sum type an
 interface with a struct for each variant, a tuple Tuple2 to Tuple8. A function
 that takes or gives what Go cannot be handed, such as a function value, fails

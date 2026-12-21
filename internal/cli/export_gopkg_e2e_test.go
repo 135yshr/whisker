@@ -14,7 +14,8 @@ import (
 
 // orderRulesWsk is a domain model as a Go service would import it: a contract
 // that verify proves, a Result with an error type of its own, a sum type, a
-// record in and a tuple out, and an effect fn that stays behind.
+// record in and a tuple out, bindings that read each other, a generic helper,
+// Unit results, and an effect fn and a print that stay behind.
 const orderRulesWsk = `type Order struct {
   total Int
   count Int
@@ -39,8 +40,32 @@ fn unitPrice(total Int, count Int) Int
   total / count
 }
 
+least := 4
+
+passwordMin := least * 2
+
 fn checkPassword(p String) Result[String, PasswordError] {
-  if len(p) < 8 { Err(TooShort(8)) } else { Ok(p) }
+  if len(p) < passwordMin { Err(TooShort(passwordMin)) } else { Ok(p) }
+}
+
+fn pick[T](cond Bool, a T, b T) T {
+  if cond { a } else { b }
+}
+
+fn clamp(n Int) Int { pick(n > 100, 100, pick(n < 0, 0, n)) }
+
+fn validateCount(n Int) Result[Unit, String] {
+  if n > 0 { Ok(()) } else { Err("count must be positive") }
+}
+
+fn mustBePositive(n Int) Unit
+  requires n > 0
+{
+  ()
+}
+
+fn ticks(n Int) List[Unit] {
+  if n > 0 { [(), ()] } else { [] }
 }
 
 fn shapeOf(n Int) Shape {
@@ -85,6 +110,8 @@ fn panic(s String) String { s + "!" }
 effect fn shout(s String) {
   print(s)
 }
+
+print(clamp(7))
 `
 
 // shopTest is the Go service's own test, which imports the package.
@@ -227,6 +254,44 @@ func TestAValueThatIsNoVariantIsADefect(t *testing.T) {
 	rules.Total(nil)
 }
 
+func TestAGenericHelperIsCalledInsideThePackage(t *testing.T) {
+	for n, want := range map[int64]int64{150: 100, -3: 0, 42: 42} {
+		if got := rules.Clamp(n); got != want {
+			t.Errorf("Clamp(%d) = %d, want %d", n, got, want)
+		}
+	}
+}
+
+func TestAResultOfUnitIsJustAnError(t *testing.T) {
+	var validate func(int64) error = rules.ValidateCount
+	if err := validate(3); err != nil {
+		t.Errorf("ValidateCount(3) = %v", err)
+	}
+	var e *rules.Error[string]
+	if err := validate(0); !errors.As(err, &e) || e.Value != "count must be positive" {
+		t.Errorf("ValidateCount(0) = %v", err)
+	}
+}
+
+func TestAUnitResultIsNothing(t *testing.T) {
+	var check func(int64) = rules.MustBePositive
+	check(3)
+	defer func() {
+		if _, ok := recover().(*rt.Defect); !ok {
+			t.Error("a broken requires should panic with a *rt.Defect")
+		}
+	}()
+	check(0)
+	t.Fatal("a broken requires should panic")
+}
+
+func TestAUnitInAListIsAnEmptyStruct(t *testing.T) {
+	var got []struct{} = rules.Ticks(2)
+	if len(got) != 2 || got[0] != (struct{}{}) {
+		t.Errorf("Ticks(2) = %#v", got)
+	}
+}
+
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 `
 
@@ -279,8 +344,10 @@ func TestExportGoPackageIsImportedByAGoModule(t *testing.T) {
 	if code := runExport([]string{"go", wsk, "-o", filepath.Join(mod, "rules"), "-package", "rules"}, &out, &errBuf); code != 0 {
 		t.Fatalf("export go: code %d:\n%s", code, errBuf.String())
 	}
-	if !strings.Contains(errBuf.String(), "skipped: shout (") {
-		t.Errorf("the effect fn should be reported as not exported:\n%s", errBuf.String())
+	for _, want := range []string{"skipped: shout (", "skipped: pick (is generic", "skipped: the statement at line "} {
+		if !strings.Contains(errBuf.String(), want) {
+			t.Errorf("missing %q: the effect fn, the generic function and the print should be reported as not exported:\n%s", want, errBuf.String())
+		}
 	}
 
 	got, err := goIn(t, mod, "test", "-count=1", "./...")

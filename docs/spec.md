@@ -4456,12 +4456,23 @@ refused with it. Nothing new is written in the language to export a function:
   `skipped: f (has side effects, which stay in the Go service)`: effects belong
   to the Go service, and what is exported is what can be proved. Its code is
   still in the package, unexported.
-- **The top level.** Its bindings, which the functions may read, run when the
-  package is loaded, in order. A binding whose value has side effects (it
-  calls an `effect fn`, say) would have them in the Go service as it imports
-  the package, so it fails the command, naming the binding and what has the
-  effect. Every other top-level statement (a `print`, a test) is left out and
-  named on standard error as `skipped: the statement at line N (...)`.
+- **A generic function is not exported** either, since its type parameter is
+  no one Go type: it is named on standard error as `skipped: pick (is generic,
+  and its type parameter T is no one Go type)`, and it does not fail the
+  command. Its code is in the package, so the exported functions that call it
+  work as they do in Whisker (`fn clamp(n Int) Int { pick(n > 100, 100, n) }`
+  is exported as `Clamp`).
+- **The top level.** Its bindings, which the functions may read, run once, in
+  the package's `func init`, in the order of the file. A binding whose value
+  has side effects (it calls an `effect fn`, `print`, or a Go function that is
+  not pure, say) would have them in the Go service as it imports the package,
+  so it fails the command, naming the binding and what has the effect:
+  `error: Cannot export the binding base to Go: it is run as the package is
+  loaded, and it would call loud, which has side effects`. Every other
+  top-level statement (a `print`) is left out and named on standard error as
+  `skipped: the statement at line N (...)`, and so is a test, a property, a
+  fuzz target or an example (`exampleXxx`): `skipped: exampleAdd (is a test,
+  which a package does not run)`.
 - **Names.** A function, binding or parameter may have a name Go predeclares
   (`make`, `len`, `panic`, `any`, `int64`) or `fmt`: its unexported code is
   renamed in the package, and the exported function keeps its upper-cased name
@@ -4473,7 +4484,7 @@ and the package converts at the boundary of each exported function:
 | Whisker | Go |
 |---------|----|
 | `Int`, `UInt`, `Float`, `Bool`, `String`, `Rune` | `int64`, `uint64`, `float64`, `bool`, `string`, `rune` |
-| `Unit` | `struct{}` |
+| `Unit` | no result, or just `error` for `Result[Unit, E]`; `struct{}` inside a struct, a tuple, a list or a parameter |
 | `List[T]` | `[]T` |
 | `Dict[V]` | `map[string]V` |
 | a tuple `(A, B)` | `Tuple2[A, B]`, with fields `V0`, `V1`; up to `Tuple8` |
@@ -4504,6 +4515,15 @@ pointer to an interface or to a type that is an error, and `go vet` refuses the
 call. Anywhere else, a `Result` is an ordinary sum, `Result[T, E]` of `Ok[T,
 E]` and `Err[T, E]`.
 
+**`Unit`** is written as Go writes it. A `Result[Unit, E]` returned by an
+exported function is just `error`: `nil` for `Ok(())`, and an `*Error[E]` for
+an `Err(e)` (`fn validate(n Int) Result[Unit, String]` is `func Validate(n
+int64) error`). A function whose result is `Unit` returns nothing (`fn
+mustBePositive(n Int) Unit` is `func MustBePositive(n int64)`). Where Go has to
+have a type for it, inside a record, a variant, a tuple, a `List`, a `Dict`, an
+`Option` or the `E` of a `Result`, or as a parameter, a `Unit` is `struct{}`:
+`List[Unit]` is `[]struct{}`.
+
 **A defect** (a broken `requires` or `ensures`, an overflow, a division by
 zero) panics with a `*rt.Defect`, from `github.com/135yshr/whisker/runtime/rt`,
 as a Whisker program stops there: its `Error()` is the report the program would
@@ -4516,11 +4536,10 @@ once can name each other's lines; what is checked is not affected.
 
 **What Go cannot be handed.** A pure function that takes or gives a function, a
 `Dynamic`, a `Decoder`, a value held from Go, a tuple of more than eight, or a
-variant field declared without a type, and a generic function, whose type
-parameter is no one Go type, fail the command: each is named on standard error
-with the type, `error: Cannot export apply to Go: its parameter f is fn(Int)
-Int, which Go cannot be handed`, and nothing is written. So do two things that
-would have one Go name, such as `fn order` and `type Order`.
+variant field declared without a type fails the command: each is named on
+standard error with the type, `error: Cannot export apply to Go: its parameter
+f is fn(Int) Int, which Go cannot be handed`, and nothing is written. So do two
+things that would have one Go name, such as `fn order` and `type Order`.
 
 **The runtime.** The package imports `github.com/135yshr/whisker/runtime/rt`,
 which the importing module requires at the version of the `whisker` that wrote

@@ -112,10 +112,66 @@ func TestTypeInsideAnotherIsNamed(t *testing.T) {
 	}
 }
 
-func TestGenericFunctionCannotBeHandedToGo(t *testing.T) {
-	_, err := generatePackage(t, "fn id[T](x T) T { x }\n")
-	if err == nil || !strings.Contains(err.Error(), "id") || !strings.Contains(err.Error(), "T") {
-		t.Errorf("a generic function should be refused, naming it and its type parameter, got %v", err)
+// A generic function is not exported, as an effect fn is not: its type
+// parameter is no one Go type. It is reported as skipped, and the exported
+// functions still call it inside the package.
+func TestGenericFunctionIsNotExportedAndIsReported(t *testing.T) {
+	pkg := mustGeneratePackage(t, "fn id[T](x T) T { x }\n\nfn twice(n Int) Int { id(n) * 2 }\n")
+	if strings.Contains(pkg.Source, "func Id(") || !strings.Contains(pkg.Source, "func Twice(n int64) int64") {
+		t.Errorf("id should not be exported, and twice should:\n%s", pkg.Source)
+	}
+	if len(pkg.Skipped) != 1 || pkg.Skipped[0].What != "id" || !strings.Contains(pkg.Skipped[0].Reason, "generic") {
+		t.Errorf("the generic function should be reported as skipped, got %+v", pkg.Skipped)
+	}
+}
+
+// A Result[Unit, E] is returned as Go returns a failure with no value: just
+// an error.
+func TestResultOfUnitIsJustAnError(t *testing.T) {
+	src := "fn check(n Int) Result[Unit, String] {\n  if n > 0 { Ok(()) } else { Err(\"not positive\") }\n}\n"
+	pkg := mustGeneratePackage(t, src)
+	if !strings.Contains(pkg.Source, "func Check(n int64) error {") {
+		t.Errorf("a Result[Unit, E] should be returned as just an error:\n%s", pkg.Source)
+	}
+}
+
+// A function that returns Unit returns nothing in Go.
+func TestUnitResultIsNothing(t *testing.T) {
+	pkg := mustGeneratePackage(t, "fn ignore(n Int) Unit { () }\n\nfn quiet(n Int) { () }\n")
+	for _, want := range []string{"func Ignore(n int64) {", "func Quiet(n int64) {"} {
+		if !strings.Contains(pkg.Source, want) {
+			t.Errorf("missing %q: a function that returns Unit should return nothing:\n%s", want, pkg.Source)
+		}
+	}
+}
+
+// A Unit inside another value, where Go has to have a type for it, is
+// struct{}.
+func TestUnitInsideAValueIsAnEmptyStruct(t *testing.T) {
+	src := `type Mark struct {
+  done Unit
+}
+
+fn stamp(n Int) Mark { Mark(()) }
+fn marks(n Int) (Unit, List[Unit]) { ((), [()]) }
+fn maybe(n Int) Option[Unit] { if n > 0 { Some(()) } else { None } }
+fn refuse(n Int) Result[Int, Unit] { if n > 0 { Ok(n) } else { Err(()) } }
+fn count(xs List[Unit], seen Dict[Unit], m Mark, u Unit) Int { len(xs) + len(seen) }
+fn back(xs List[Unit], seen Dict[Unit]) (List[Unit], Dict[Unit]) { (xs, seen) }
+`
+	pkg := mustGeneratePackage(t, src)
+	for _, want := range []string{
+		"Done struct{}",
+		"func Stamp(n int64) Mark",
+		"func Marks(n int64) Tuple2[struct{}, []struct{}]",
+		"func Maybe(n int64) Option[struct{}]",
+		"func Refuse(n int64) (int64, error)",
+		"func Count(xs []struct{}, seen map[string]struct{}, m Mark, u struct{}) int64",
+		"func Back(xs []struct{}, seen map[string]struct{}) Tuple2[[]struct{}, map[string]struct{}]",
+	} {
+		if !strings.Contains(pkg.Source, want) {
+			t.Errorf("missing %q in:\n%s", want, pkg.Source)
+		}
 	}
 }
 
@@ -236,6 +292,45 @@ func TestBindingWithSideEffectsIsRefused(t *testing.T) {
 	}
 	if msg := err.Error(); !strings.Contains(msg, "base") || !strings.Contains(msg, "loud") {
 		t.Errorf("the error should name the binding and what has side effects:\n%s", msg)
+	}
+}
+
+// A binding whose value calls a builtin with side effects is refused too.
+func TestBindingThatPrintsIsRefused(t *testing.T) {
+	_, err := generatePackage(t, "fn add(a Int) Int { a }\n\nshown := print(\"loaded\")\n")
+	var ee *codegen.ExportError
+	if !errors.As(err, &ee) || !strings.Contains(err.Error(), "shown") || !strings.Contains(err.Error(), "print") {
+		t.Errorf("a binding that prints should be refused, naming it, got %v", err)
+	}
+}
+
+// The bindings run in func init in the order of the file, since one may read
+// another.
+func TestBindingsRunInOrder(t *testing.T) {
+	pkg := mustGeneratePackage(t, "least := 4\n\nlimit := least * 2\n\nfn long(p String) Bool { len(p) >= limit }\n")
+	init := pkg.Source[strings.Index(pkg.Source, "func init()"):]
+	first, second := strings.Index(init, "least = "), strings.Index(init, "limit = ")
+	if first < 0 || second < 0 || first > second {
+		t.Errorf("least should be bound before limit, in func init:\n%s", init)
+	}
+}
+
+// A test, a property or an example is not run by a package, and is left
+// out and reported as a test, not as a function with side effects.
+func TestTestFunctionsAreLeftOutAndReported(t *testing.T) {
+	src := "fn add(a Int, b Int) Int { a + b }\n\nfn propCommutes(a Int, b Int) Bool { add(a, b) == add(b, a) }\n\n" +
+		"fn exampleAdd() {\n  print(add(1, 2))\n  // Output: 3\n}\n"
+	pkg := mustGeneratePackage(t, src)
+	if strings.Contains(pkg.Source, "func PropCommutes(") || strings.Contains(pkg.Source, "func ExampleAdd(") {
+		t.Errorf("a test should not be exported:\n%s", pkg.Source)
+	}
+	if len(pkg.Skipped) != 2 || pkg.Skipped[0].What != "propCommutes" || pkg.Skipped[1].What != "exampleAdd" {
+		t.Fatalf("the tests should be reported as skipped, got %+v", pkg.Skipped)
+	}
+	for _, s := range pkg.Skipped {
+		if !strings.Contains(s.Reason, "test") {
+			t.Errorf("%s should be reported as a test, got %q", s.What, s.Reason)
+		}
 	}
 }
 
