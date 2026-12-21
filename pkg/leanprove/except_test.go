@@ -2,7 +2,10 @@ package leanprove
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,17 +54,31 @@ func TestATheoremOfAFunctionThatCanStopIsFalseWhereItStops(t *testing.T) {
 		t.Fatalf("the statement is not the one expected:\n%s", f.Source)
 	}
 	lemma := "theorem half_stops : ¬ ∀ (x : Int64) (y : Int64), " + statement + " := fun h => h 1 0\n"
-	v, err := f.Check(context.Background(), f.Assemble(Proofs{Lemmas: lemma}), realLean(t))
+	src := f.Assemble(Proofs{Lemmas: lemma})
+	v, err := f.Check(context.Background(), src, realLean(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// What is left is the sorry of the theorem, and nothing Lean refused.
+	// What is left is the sorry of the theorem, and nothing else: Lean ended
+	// with 0, refused nothing, and said what every declaration rests on. The
+	// warning at the sorry is a problem only to a Lean that quotes sorry as
+	// Check looks for it; the axiom it rests on is one to every Lean.
+	line := 1 + slices.IndexFunc(strings.Split(src, "\n"), func(l string) bool {
+		return strings.HasPrefix(l, "theorem half_ensures_1 ")
+	})
+	sorryAt := regexp.MustCompile(fmt.Sprintf(":%d:\\d+: warning: declaration uses ['`]sorry['`]$", line))
+	var sorries, axioms int
 	for _, p := range v.Problems {
-		if strings.Contains(p, "error") {
+		switch {
+		case sorryAt.MatchString(p):
+			sorries++
+		case p == "Whisker.half_ensures_1 rests on the axiom sorryAx":
+			axioms++
+		default:
 			t.Errorf("Lean did not take the proof that the theorem is false: %s\n%s", p, v.Output)
 		}
 	}
-	if v.Proved {
-		t.Error("the theorem was taken with its sorry")
+	if sorries > 1 || axioms != 1 {
+		t.Errorf("the sorry of the theorem is not what is left: %q\n%s", v.Problems, v.Output)
 	}
 }
