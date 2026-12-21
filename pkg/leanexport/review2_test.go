@@ -23,7 +23,7 @@ func TestABranchWithoutAReturnIsStillRead(t *testing.T) {
 // A subject built from literals alone carries its type, or Lean reads it as a Nat.
 func TestALiteralSubjectCarriesItsType(t *testing.T) {
 	r := export(t, "fn f(x Int) Bool {\n  match 1 - 2 {\n    0 => true,\n    _ => false\n  }\n}\n", leanexport.Options{})
-	if !strings.Contains(r.Source, "match (1 - 2 : Int64) with") {
+	if !strings.Contains(r.Source, "match (1 : Int) - 2 with") {
 		t.Errorf("got:\n%s", r.Source)
 	}
 }

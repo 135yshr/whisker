@@ -17,7 +17,7 @@ func TestContractBecomesATheorem(t *testing.T) {
   x + 1
 }
 `, withTheorems)
-	want := "theorem f_ensures_1 (x : Int64) (h1 : x > 0) : f x >= x := by sorry\n"
+	want := "theorem f_ensures_1 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (h1 : x > 0) : match f x with | .ok result => (result >= x) | .error _ => False := by sorry\n"
 	if !strings.Contains(r.Source, want) {
 		t.Errorf("want %q in:\n%s", want, r.Source)
 	}
@@ -35,8 +35,8 @@ func TestOneTheoremPerEnsuresAndOneHypothesisPerRequires(t *testing.T) {
 }
 `, withTheorems)
 	for _, want := range []string{
-		"theorem g_ensures_1 (a : Int64) (b : Int64) (h1 : a > 0) (h2 : b > 0) : g a b > a := by sorry",
-		"theorem g_ensures_2 (a : Int64) (b : Int64) (h1 : a > 0) (h2 : b > 0) : g a b > b := by sorry",
+		"theorem g_ensures_1 (a : Int) (b : Int) (a_range : -2 ^ 63 ≤ a ∧ a < 2 ^ 63) (b_range : -2 ^ 63 ≤ b ∧ b < 2 ^ 63) (h1 : a > 0) (h2 : b > 0) : match g a b with | .ok result => (result > a) | .error _ => False := by sorry",
+		"theorem g_ensures_2 (a : Int) (b : Int) (a_range : -2 ^ 63 ≤ a ∧ a < 2 ^ 63) (b_range : -2 ^ 63 ≤ b ∧ b < 2 ^ 63) (h1 : a > 0) (h2 : b > 0) : match g a b with | .ok result => (result > b) | .error _ => False := by sorry",
 	} {
 		if !strings.Contains(r.Source, want) {
 			t.Errorf("missing %q in:\n%s", want, r.Source)

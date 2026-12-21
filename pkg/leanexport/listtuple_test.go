@@ -46,7 +46,7 @@ func TestAListPatternIsALeanListPattern(t *testing.T) {
   }
 }
 `, leanexport.Options{})
-	wantDef(t, src, "def sum (xs : List Int64) : Int64 :=\n  match xs with\n  | [] => 0\n  | x :: rest => x + sum rest\n")
+	wantDef(t, src, "def sum (xs : List Int) : Except Whisker.Defect Int := do\n  match xs with\n  | [] => pure 0\n  | x :: rest => do\n      let __v1 : Int ← sum rest\n      if x + __v1 < -2 ^ 63 || x + __v1 >= 2 ^ 63 then .error .overflow\n      pure (x + __v1)\n")
 }
 
 // A pattern of an exact length is a list literal pattern, one whose rest is
@@ -62,7 +62,7 @@ func TestListPatternsOfEachShape(t *testing.T) {
   }
 }
 `, leanexport.Options{})
-	wantDef(t, src, "def shape (xs : List (List Int64)) : Int64 :=\n  match xs with\n  | [] => 0\n  | [[]] => 1\n  | [[a, b]] => a + b\n  | (a :: more) :: _ => a\n  | _ :: others => 9\n")
+	wantDef(t, src, "def shape (xs : List (List Int)) : Except Whisker.Defect Int := do\n  match xs with\n  | [] => pure 0\n  | [[]] => pure 1\n  | [[a, b]] => do\n      if a + b < -2 ^ 63 || a + b >= 2 ^ 63 then .error .overflow\n      pure (a + b)\n  | (a :: more) :: _ => pure a\n  | _ :: others => pure 9\n")
 }
 
 // A literal in a list pattern is a Lean literal pattern.
@@ -85,7 +85,7 @@ func TestATupleIsALeanProduct(t *testing.T) {
   }
 }
 `, leanexport.Options{})
-	wantDef(t, src, "def swap (p : Int64 × Bool) : Bool × Int64 :=\n  match p with\n  | (a, b) => (b, a)\n")
+	wantDef(t, src, "def swap (p : Int × Bool) : Bool × Int :=\n  match p with\n  | (a, b) => (b, a)\n")
 }
 
 // A tuple inside a tuple is parenthesised in its type, where × groups to the
@@ -97,14 +97,14 @@ func TestANestedTupleType(t *testing.T) {
   }
 }
 `, leanexport.Options{})
-	wantDef(t, src, "def inner (p : (Int64 × Int64) × Bool) : Int64 :=\n  match p with\n  | ((a, b), c) => a + b\n")
+	wantDef(t, src, "def inner (p : (Int × Int) × Bool) : Except Whisker.Defect Int := do\n  match p with\n  | ((a, b), c) => do\n      if a + b < -2 ^ 63 || a + b >= 2 ^ 63 then .error .overflow\n      pure (a + b)\n")
 }
 
 // A binding that takes a tuple apart is a Lean pattern let.
 func TestATupleBindingIsAPatternLet(t *testing.T) {
 	src := "fn pair(p (Int, Int)) Int {\n  (a, _) := p\n  (_, b) := p\n  a + b\n}\n"
 	out := exportOne(t, src, leanexport.Options{})
-	wantDef(t, out, "def pair (p : Int64 × Int64) : Int64 :=\n  let (a, _) := p\n  let (_, b) := p\n  a + b\n")
+	wantDef(t, out, "def pair (p : Int × Int) : Except Whisker.Defect Int := do\n  let (a, _) := p\n  let (_, b) := p\n  if a + b < -2 ^ 63 || a + b >= 2 ^ 63 then .error .overflow\n  pure (a + b)\n")
 }
 
 // A list literal is given its type, which Lean would otherwise take for a list
@@ -118,8 +118,8 @@ fn two() List[Int] {
   [1, 2]
 }
 `, leanexport.Options{})
-	wantDef(t, src, "def none : List Int64 := []\n")
-	wantDef(t, src, "def two : List Int64 := ([1, 2] : List Int64)\n")
+	wantDef(t, src, "def none : List Int := []\n")
+	wantDef(t, src, "def two : List Int := ([1, 2] : List Int)\n")
 }
 
 // A guard is not a Lean pattern: the arm tests it, and when it fails the arms
@@ -129,12 +129,14 @@ fn two() List[Int] {
 func TestAGuardFallsThroughToTheArmsAfterIt(t *testing.T) {
 	src := "fn lead(xs List[Int]) Int {\n  match xs {\n    [x, .._] if x > 0 => x,\n    [x, .._] => 0 - x,\n    [] => 0\n  }\n}\n"
 	out := exportOne(t, src, leanexport.Options{})
-	wantDef(t, out, "def lead (xs : List Int64) : Int64 :=\n"+
+	wantDef(t, out, "def lead (xs : List Int) : Except Whisker.Defect Int := do\n"+
 		"  match xs with\n"+
-		"  | x :: _ => if x > 0 then x else (match xs with\n"+
-		"    | x :: _ => 0 - x\n"+
-		"    | [] => 0)\n"+
-		"  | [] => 0\n")
+		"  | x :: _ => if x > 0 then pure x else (match xs with\n"+
+		"    | x :: _ => do\n"+
+		"        if 0 - x < -2 ^ 63 || 0 - x >= 2 ^ 63 then .error .overflow\n"+
+		"        pure (0 - x)\n"+
+		"    | [] => pure 0)\n"+
+		"  | [] => pure 0\n")
 }
 
 // The arms before a guarded one that cannot match are tried again after it, so
@@ -249,6 +251,6 @@ fn fst(p (Int, Int)) Int
   a
 }
 `, leanexport.Options{Theorems: true})
-	wantDef(t, src, "theorem count_ensures_1 (xs : List Int64) : count xs >= 0 := by sorry\n")
-	wantDef(t, src, "theorem fst_ensures_1 (p : Int64 × Int64) : fst p == fst p := by sorry\n")
+	wantDef(t, src, "theorem count_ensures_1 (xs : List Int) (xs_range : ∀ e ∈ xs, -2 ^ 63 ≤ e ∧ e < 2 ^ 63) : match count xs with | .ok result => (result >= 0) | .error _ => False := by sorry\n")
+	wantDef(t, src, "theorem fst_ensures_1 (p : Int × Int) (p_range : (-2 ^ 63 ≤ p.1 ∧ p.1 < 2 ^ 63) ∧ (-2 ^ 63 ≤ p.2 ∧ p.2 < 2 ^ 63)) : fst p == fst p := by sorry\n")
 }

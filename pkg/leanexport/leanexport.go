@@ -1,6 +1,6 @@
 // Package leanexport writes the pure functions of a program as Lean 4.
 //
-// Only what has a plain meaning in Lean is translated: ints (as Int64), uints (as Nat), bools,
+// Only what has a plain meaning in Lean is translated: ints (as Int), uints (as Nat), bools,
 // floats and strings, lists (as List) and tuples (as products), arithmetic and
 // comparison, `if`, `match` (a list or a tuple taken apart included), `let`, a
 // tuple binding, and calls of other pure functions. The result is a definition
@@ -16,13 +16,18 @@
 // .error where it stops, and a theorem about it states that it gives .ok (see
 // except.go): a proof of it shows the function does not stop.
 //
+// An int is Lean's Int, the integers, not Int64, which wraps around where an
+// overflow of Whisker's int is a defect: each +, -, *, unary - and / and %
+// whose result can leave the 64-bit range gives .error .overflow there, as
+// verify asks, and a theorem assumes each int parameter is in that range. /
+// and % are Int.tdiv and Int.tmod, which truncate toward zero as Go does. A
+// uint is a Nat below 2^64 the same way: a sum or a product above it, and a
+// difference below 0, give .error .overflow, and a theorem assumes each uint
+// parameter is below 2^64. A Whisker int handed to a narrower Go integer gives
+// .error .overflow where it does not fit (see gofunc.go).
+//
 // The file is a starting point for a proof, not a proof: what Lean checks of it
 // is that it is well-typed, and where Whisker and Lean differ the file says so.
-// One difference it does not say yet: Lean's Int64 wraps around, where an
-// overflow of Whisker's int is a defect, so a theorem speaks of the inputs for
-// which nothing overflows. A uint is a Nat, not Lean's UInt64, which wraps
-// around as well: a theorem about one assumes it is below 2^64, and Nat's
-// subtraction stops at 0 where Whisker's is a defect.
 package leanexport
 
 import (
@@ -351,11 +356,13 @@ const reasonRune = "a Rune holds any int32, and Lean's Char only a code point, s
 func (e *exporter) leanType(t types.Type) (lean, reason string) {
 	switch tt := types.Unwrap(t).(type) {
 	case types.IntType:
-		return "Int64", ""
+		// Not Lean's Int64, which wraps around where an overflow of Whisker's
+		// int is a defect: an Int, with each operation that can leave the
+		// 64-bit range checked, and each parameter in that range in a theorem.
+		return "Int", ""
 	case types.UIntType:
-		// Not Lean's UInt64, which wraps around where an overflow of Whisker's
-		// uint is a defect: a Nat, with each parameter bounded by 2^64 in a
-		// theorem.
+		// Not Lean's UInt64, which wraps around as well: a Nat, checked and
+		// bounded by 2^64 the same way.
 		return "Nat", ""
 	case types.RuneType:
 		// A Rune holds any int32, as Go's rune does, and Lean's Char is a code
@@ -754,14 +761,92 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 	return "", unsup("a path through it ends without returning a value")
 }
 
-// isInteger reports whether a type is Int or UInt, whose division by zero
-// stops the program, where a Float's gives an infinity or NaN.
-func isInteger(t types.Type) bool {
+// intKind says whether a type is a Whisker integer, and which.
+type intKind int
+
+const (
+	notInt intKind = iota
+	signedInt
+	unsignedInt
+)
+
+// lean is the Lean type of the integer.
+func (k intKind) lean() string {
+	if k == signedInt {
+		return "Int"
+	}
+	return "Nat"
+}
+
+func intKindOf(t types.Type) intKind {
 	switch types.Unwrap(t).(type) {
-	case types.IntType, types.UIntType:
+	case types.IntType:
+		return signedInt
+	case types.UIntType:
+		return unsignedInt
+	}
+	return notInt
+}
+
+// The bounds of an Int and a UInt, as the file writes them.
+const (
+	minInt  = "-2 ^ 63"
+	maxInt  = "2 ^ 63" // one more than the largest
+	maxUInt = "2 ^ 64" // one more than the largest
+)
+
+// arith adds the check that an operation of integers stays in the 64-bit
+// range, as verify asks it does: a sum, a difference or a product of Ints
+// that leaves it, the smallest Int divided by -1 (for % too, which the program
+// stops on as it does on /), and a sum or a product of UInts above 2^64 or a
+// difference below 0. l and r are the operands as written. A division or
+// remainder of Ints is written as Int.tdiv or Int.tmod, which truncate toward
+// zero as Go does, where Lean's / and % round down; that term comes back, and
+// ok is false for any other operation, which is written as it is.
+func (t *fnTranslator) arith(e *ast.BinaryExpr, kind intKind, l, r string) (term string, ok bool) {
+	op := binOps[e.Op]
+	res := l + " " + op + " " + r
+	switch {
+	case kind == signedInt && (e.Op == token.PLUS || e.Op == token.MINUS || e.Op == token.STAR):
+		t.st.check(fmt.Sprintf("%s < %s || %s >= %s", res, minInt, res, maxInt), "overflow")
+	case kind == signedInt && (e.Op == token.SLASH || e.Op == token.PERCENT):
+		if !intLiteral(e.Left) && !literalOtherThanMinusOne(e.Right) {
+			t.st.check(fmt.Sprintf("%s == %s && %s == -1", l, minInt, r), "overflow")
+		}
+		fn := "Int.tdiv"
+		if e.Op == token.PERCENT {
+			fn = "Int.tmod"
+		}
+		return fn + " " + l + " " + r, true
+	case kind == unsignedInt && (e.Op == token.PLUS || e.Op == token.STAR):
+		t.st.check(fmt.Sprintf("%s >= %s", res, maxUInt), "overflow")
+	case kind == unsignedInt && e.Op == token.MINUS:
+		t.st.check(fmt.Sprintf("%s > %s", r, l), "overflow")
+	}
+	return "", false
+}
+
+// intLiteral reports whether an expression is an integer literal, negated or
+// not: a constant, which asks nothing.
+func intLiteral(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.IntLit, *ast.UIntLit:
 		return true
+	case *ast.UnaryExpr:
+		_, ok := e.Right.(*ast.IntLit)
+		return ok && e.Op == token.MINUS
 	}
 	return false
+}
+
+// literalOtherThanMinusOne reports whether a divisor is a literal other than
+// -1, by which nothing overflows.
+func literalOtherThanMinusOne(e ast.Expr) bool {
+	if u, ok := e.(*ast.UnaryExpr); ok {
+		lit, isLit := u.Right.(*ast.IntLit)
+		return isLit && u.Op == token.MINUS && lit.Value != 1
+	}
+	return intLiteral(e)
 }
 
 // nonZeroLiteral reports whether a divisor is a literal other than 0, which
@@ -855,25 +940,39 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			return "(-" + strconv.FormatInt(lit.Value, 10) + ")", "", nil
 		}
 		r, rt, err := t.expr(e.Right, 1000)
+		if err != nil {
+			return "", "", err
+		}
 		if strings.HasPrefix(r, "-") {
 			// `--x` is a comment to Lean.
 			r = "(" + r + ")"
 		}
-		return wrap("-"+r, 1000), rt, err
+		if intKindOf(t.e.info.ExprTypes[e]) == signedInt {
+			// -x of the smallest Int does not fit.
+			t.st.check(r+" == "+minInt, "overflow")
+		}
+		return wrap("-"+r, 1000), rt, nil
 	case *ast.BinaryExpr:
 		op, ok := binOps[e.Op]
 		if !ok {
 			return "", "", unsup("the operator in %s is not supported", ast.ExprString(e))
 		}
 		p := binPrec(e.Op)
-		l, lt, err := t.expr(e.Left, p)
+		kind := intKindOf(t.e.info.ExprTypes[e])
+		divides := e.Op == token.SLASH || e.Op == token.PERCENT
+		lp, rp := p, p+1
+		if kind == signedInt && divides {
+			// Int.tdiv and Int.tmod take their operands as arguments.
+			lp, rp = precAtom, precAtom
+		}
+		l, lt, err := t.expr(e.Left, lp)
 		if err != nil {
 			return "", "", err
 		}
 		// The right side of && and || runs only when the left does not
 		// settle the answer, so what can stop in it stops only then.
 		var r, rt string
-		rpre := t.st.aside(func() { r, rt, err = t.expr(e.Right, p+1) })
+		rpre := t.st.aside(func() { r, rt, err = t.expr(e.Right, rp) })
 		if err != nil {
 			return "", "", err
 		}
@@ -886,8 +985,18 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			return t.st.bind(m, "Bool"), "Bool", nil
 		}
 		t.st.pre = append(t.st.pre, rpre...)
-		if (e.Op == token.SLASH || e.Op == token.PERCENT) && isInteger(t.e.info.ExprTypes[e]) && !nonZeroLiteral(e.Right) {
+		if divides && kind != notInt && !nonZeroLiteral(e.Right) {
 			t.st.check(r+" == 0", "divByZero")
+		}
+		if kind != notInt && lt == "" && rt == "" {
+			// Literals alone would be Nat's to Lean, where `1 - 2` is 0.
+			lt = kind.lean()
+			l = fmt.Sprintf("(%s : %s)", l, lt)
+		}
+		if kind != notInt {
+			if term, ok := t.arith(e, kind, l, r); ok {
+				return wrap(term, precApp), kind.lean(), nil
+			}
 		}
 		if lt == "String" || rt == "String" {
 			switch e.Op {
@@ -902,8 +1011,10 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		if typ == "" {
 			typ = rt
 		}
-		switch e.Op {
-		case token.EQ, token.NEQ, token.LT, token.GT, token.LTE, token.GTE, token.AND, token.OR:
+		switch {
+		case kind != notInt:
+			typ = kind.lean()
+		case e.Op == token.EQ, e.Op == token.NEQ, e.Op == token.LT, e.Op == token.GT, e.Op == token.LTE, e.Op == token.GTE, e.Op == token.AND, e.Op == token.OR:
 			typ = "Bool"
 		}
 		return wrap(l+" "+op+" "+r, p), typ, nil
@@ -1221,15 +1332,19 @@ func boundNames(stmts []ast.Stmt, into map[string]bool) {
 	}
 }
 
-// uintBound is the statement that every uint inside the value v of type t is
-// below 2^64, or "" when t holds none. A tuple is bounded part by part (a
-// tuple of Lean is a pair nested to the right, so the parts are v.1, v.2.1 and
-// so on), and a List by `∀ e ∈ v`, where fresh names the bound variable.
-// depth keeps the variables of lists inside lists apart.
-func uintBound(t types.Type, v string, fresh func() string, depth int) string {
+// rangeBound is the statement that every integer inside the value v of type t
+// is in the range a Whisker one holds: an Int between -2^63 and 2^63, a UInt
+// below 2^64; or "" when t holds none. signed says whether an Int is among
+// them. A tuple is bounded part by part (a tuple of Lean is a pair nested to
+// the right, so the parts are v.1, v.2.1 and so on), and a List by `∀ e ∈ v`,
+// where fresh names the bound variable. depth keeps the variables of lists
+// inside lists apart.
+func rangeBound(t types.Type, v string, fresh func() string, depth int) (bound string, signed bool) {
 	switch tt := types.Unwrap(t).(type) {
+	case types.IntType:
+		return fmt.Sprintf("%s ≤ %s ∧ %s < %s", minInt, v, v, maxInt), true
 	case types.UIntType:
-		return v + " < 2 ^ 64"
+		return v + " < " + maxUInt, false
 	case types.TupleType:
 		var parts []string
 		for i, el := range tt.Elems {
@@ -1238,21 +1353,32 @@ func uintBound(t types.Type, v string, fresh func() string, depth int) string {
 			if i < len(tt.Elems)-1 {
 				path += ".1"
 			}
-			if b := uintBound(el, path, fresh, depth); b != "" {
-				if strings.Contains(b, "∀") && len(tt.Elems) > 1 {
-					b = "(" + b + ")"
+			b, s := rangeBound(el, path, fresh, depth)
+			if b == "" {
+				continue
+			}
+			if strings.Contains(b, "∀") && len(tt.Elems) > 1 {
+				b = "(" + b + ")"
+			}
+			signed = signed || s
+			parts = append(parts, b)
+		}
+		if len(parts) > 1 {
+			// An Int's bound is itself a conjunction.
+			for i, b := range parts {
+				if strings.Contains(b, "∧") && !strings.HasPrefix(b, "(") {
+					parts[i] = "(" + b + ")"
 				}
-				parts = append(parts, b)
 			}
 		}
-		return strings.Join(parts, " ∧ ")
+		return strings.Join(parts, " ∧ "), signed
 	case types.ListType:
 		x := fresh() + strings.Repeat("'", depth)
-		if b := uintBound(tt.Elem, x, fresh, depth+1); b != "" {
-			return fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b)
+		if b, s := rangeBound(tt.Elem, x, fresh, depth+1); b != "" {
+			return fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b), s
 		}
 	}
-	return ""
+	return "", false
 }
 
 // isLeanLiteral reports whether a pattern's value is a literal Lean can match.
@@ -1410,11 +1536,13 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		return n
 	}
 	var hyps strings.Builder
-	// A uint is a Nat here, which has no top: the theorem is about the values
-	// a uint can hold, so each uint, wherever it sits in a parameter (in a
-	// tuple, in a list), is below 2^64.
+	// An int is an Int here and a uint a Nat, which have no bounds: the
+	// theorem is about the values they can hold, so each int, wherever it sits
+	// in a parameter (in a tuple, in a list), is in the 64-bit range, named
+	// x_range, and each uint below 2^64, named x_lt when no int is bounded
+	// beside it.
 	for _, p := range b.params {
-		bound := uintBound(p.src, name(p.name), func() string {
+		bound, signed := rangeBound(p.src, name(p.name), func() string {
 			n := "e"
 			for local[n] || taken[n] || n == p.name {
 				n += "_"
@@ -1425,6 +1553,9 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 			continue
 		}
 		n := p.name + "_lt"
+		if signed {
+			n = p.name + "_range"
+		}
 		for local[n] || taken[n] {
 			n += "_"
 		}

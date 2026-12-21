@@ -2,13 +2,13 @@
 
 namespace Whisker
 
-def name (n : Int64) : Int64 :=
+def name (n : Int) : Int :=
   match n with
   | 0 => 10
   | 1 => 20
   | _ => 30
 
-def size (n : Int64) : Int64 :=
+def size (n : Int) : Int :=
   let __s := n
   if 1 <= __s && __s <= 9 then 1 else if n < 0 then 0 else 2
 

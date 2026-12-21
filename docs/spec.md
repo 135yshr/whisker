@@ -1774,9 +1774,11 @@ Three tools use contracts:
   Whisker.Defect T`, so that a theorem proved about it also says it does not
   stop. The places it can stop are the ones [Verify](#verify) asks about: a
   division or remainder of integers by a value that may be `0` (a literal other
-  than `0` asks nothing, and neither does a `Float`), and in Go a division by
-  zero, a negative shift count, a nil pointer, a `panic`, and a Go pointer that
-  is handed to Whisker nil. A call of a function that can stop can stop too.
+  than `0` asks nothing, and neither does a `Float`), an operation of integers
+  whose result can leave the 64-bit range (below), an `Int` handed to a Go
+  integer it may not fit, and in Go a division by zero, a negative shift count,
+  a nil pointer, a `panic`, and a Go pointer that is handed to Whisker nil. A
+  call of a function that can stop can stop too.
   `Whisker.Defect` is an `inductive` written at the top of the file, after the
   namespace, with one constructor for each kind of defect: `divByZero`,
   `overflow`, `index`, `nil`, `shift` and `panic`. Each place gives `.error`
@@ -1788,18 +1790,40 @@ Three tools use contracts:
   `do` of its own; a guard that can stop is not written yet, and its function
   is skipped. A function with none of
   these places, that calls none that has one, is written as before, returning
-  its value. Overflow is not yet a place: an `Int` is still Lean's `Int64`,
-  which wraps around.
+  its value.
+
+  An `Int` is Lean's `Int`, the integers, not `Int64`, which wraps around where
+  the program stops: each `+`, `-` and `*` of `Int`s whose result can leave the
+  64-bit range gives `.error .overflow` there (`if a + b < -2 ^ 63 || a + b >=
+  2 ^ 63 then .error .overflow`), and so do `-a` of the smallest `Int` (`if a
+  == -2 ^ 63`) and `a / b` and `a % b` of the smallest by `-1` (`if a == -2 ^
+  63 && b == -1`), for `%` too, as the program stops there, though Go's `%`
+  gives `0`. `/` and `%` of `Int`s are `Int.tdiv` and `Int.tmod`, which
+  truncate toward zero as Go does (`-7 / 2` is `-3`, and `-7 % 2` is `-1`),
+  where Lean's own `/` and `%` round down. A division by a literal other than
+  `0` and `-1` asks nothing, and neither does a negative literal such as `-5`,
+  which is a constant. A `UInt` is a `Nat` kept below 2^64 the same way: a `+`
+  or `*` whose result is `2 ^ 64` or more, and an `a - b` with `b > a`, give
+  `.error .overflow`. Arithmetic on literals alone is given its type, `(1 :
+  Int) - 2`, as Lean would read it as `Nat`'s. A clause's arithmetic is checked
+  as the body's is.
 
   The theorem of a function that can stop states, under the `requires`, that it
   gives `.ok` and that the clause holds of what it gives, with `result` naming
   it: `match half x y with | .ok result => (result <= x) | .error _ => False`. So
   a proof shows that the function does not stop on any input the `requires`
   allows, and with no `requires` on `y`, `x / y` has no proof, since `y = 0`
-  gives `.error`. A clause that can stop is worked out in `Except` too: a
+  gives `.error`. Each `Int` parameter is an `Int` with the hypothesis that it
+  is in the 64-bit range, `(x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63)`, and each
+  `UInt` a `Nat` below 2^64, `(n_lt : n < 2 ^ 64)`, wherever it sits in the
+  parameter: in a tuple part by part (`p.1`, `p.2`), in a list for each element
+  (`∀ e ∈ xs, ...`); the hypothesis of a parameter that holds an `Int` is named
+  `_range`, and one of only `UInt`s `_lt`. Lean's `omega` reasons about `Int`
+  and `Nat` directly, so it proves such bounds. A clause that can stop is worked out in `Except` too: a
   `requires` is the hypothesis that it gives `.ok true`, and an `ensures` the
-  conclusion, `((if y == 0 then .error .divByZero else pure (x / y > 0)) :
-  Except Whisker.Defect Bool) = .ok true`.
+  conclusion, `((if y == 0 then .error .divByZero else if x == -2 ^ 63 && y ==
+  -1 then .error .overflow else pure (Int.tdiv x y > 0)) : Except
+  Whisker.Defect Bool) = .ok true`.
 
   A pure Go function of your own module that such a function calls (see [Go
   functions that are pure](#go-functions-that-are-pure)) is written too, with
@@ -1808,7 +1832,8 @@ Three tools use contracts:
   `UInt64`, a `bool` a `Bool`, a `string` a `String`, a struct of the module a
   `structure` written ahead of the definitions, and a pointer an `Option`, with
   nil as `none`. A Whisker value handed to it is converted as the bridge
-  converts it, and what comes back is widened. `if`, `return`, a `switch`,
+  converts it (`Int32.ofInt x`, `UInt8.ofNat x.toNat`), and what comes back is
+  widened (`r.toInt`, or `Int.ofNat r.toNat` of an unsigned one). `if`, `return`, a `switch`,
   local variables, calls and recursion are written; an `if` that does not
   return is written with what follows it in each branch. A shift by the width
   or more gives what Go gives, not Lean's count taken modulo the width. Where Go
@@ -1821,8 +1846,11 @@ Three tools use contracts:
   `c.Val` or shifting by `n` cannot stop, until the variable is assigned again,
   so a function with no other place returns its value. A division by a value
   that may be `0` is written even under a condition that rules it out. A
-  Whisker integer handed to a narrower Go one is still cut to its width, where
-  the program stops instead; the file says so at its top. A loop, a slice, a map, an
+  Whisker `Int` handed to a narrower Go integer gives `.error .overflow` where
+  it does not fit, as the program stops there (`if x < -2 ^ 31 || x >= 2 ^ 31`
+  for an `int32`, `if x < 0 || x >= 2 ^ 8` for a `uint8`, `if x < 0` for a
+  `uint64`), and a literal that fits is handed over as it is; a `uint64` that
+  comes back as an `Int` gives `.error .overflow` above the largest `Int`. A loop, a slice, a map, an
   `error`, several results, a method, a byte, a part or the runes of a string,
   and a string literal that is not valid UTF-8 are not written: the Go function
   is skipped with the reason, and so is
@@ -1846,8 +1874,13 @@ is written, and the exit status is 1.
 
 The theorem of a function that can stop states that it gives `.ok` (see
 [Contracts](#contracts)), so a proof Lean takes also shows that the function
-does not stop on any input its `requires` allows: `x / y` with `requires y !=
-0` is proved, and with no `requires` on `y` no proof is taken.
+does not stop on any input its `requires` allows: `x / y` of `Int`s with
+`requires y > 0` is proved, and with no `requires` on `y` no proof is taken,
+nor with `requires y != 0`, since the smallest `Int` divided by `-1`
+overflows. As an `Int` is Lean's `Int` with its range as a hypothesis, `omega`
+proves what is linear in it: `fn countdown(n Int) Int requires n >= 0 ensures
+result == 0`, which calls itself on `n - 1`, is proved with `omega` showing
+that `n - 1` does not overflow and that the recursion ends.
 
 The AI is a command (`-ai`, by default `claude -p`): the prompt goes to its
 standard input, and its standard output is the answer. The command line is

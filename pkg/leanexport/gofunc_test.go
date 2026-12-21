@@ -97,14 +97,15 @@ func leanAccepts(t *testing.T, src string) {
 }
 
 // [2] A Go function is a definition named as Go names it, of Go's own widths;
-// a Whisker Int handed to an int32 is cut to it, and what comes back widened.
+// a Whisker Int handed to an int32 gives .error .overflow where it does not
+// fit, a literal that fits is handed as it is, and what comes back is widened.
 func TestAGoFunctionIsADefinitionOfItsOwnWidths(t *testing.T) {
 	r := exportGo(t,
 		"func Clamp(x, lo, hi int32) int32 {\n\tif x < lo {\n\t\treturn lo\n\t}\n\tif x > hi {\n\t\treturn hi\n\t}\n\treturn x\n}\n",
 		"fn clamp(x Int) Int\n  requires x >= 0 && x < 1000\n  ensures result >= 10 && result <= 20\n{\n  lib.clamp(x, 10, 20)\n}\n")
 	wants(t, r,
 		"def lib.Clamp (x : Int32) (lo : Int32) (hi : Int32) : Int32 :=\n  if x < lo then\n    lo\n  else\n    if x > hi then\n      hi\n    else\n      x\n",
-		"def clamp (x : Int64) : Int64 := Int64.ofInt (lib.Clamp (Int32.ofInt x.toInt) (Int32.ofInt (10 : Int64).toInt) (Int32.ofInt (20 : Int64).toInt)).toInt\n",
+		"def clamp (x : Int) : Except Whisker.Defect Int := do\n  if x < -2 ^ 31 || x >= 2 ^ 31 then .error .overflow\n  pure (lib.Clamp (Int32.ofInt x) 10 20).toInt\n",
 		"theorem clamp_ensures_1",
 	)
 	if !slices.Equal(r.Exported, []string{"lib.Clamp", "clamp"}) {
@@ -121,7 +122,7 @@ func TestAGoAssignmentIsALetAndAnIfRunsOnInEachBranch(t *testing.T) {
 		"fn abs(x Int) Int { lib.abs(x) }\n")
 	wants(t, r,
 		"def lib.Abs (x : Int64) : Int64 :=\n  let y : Int64 := x\n  if y < 0 then\n    let y : Int64 := -y\n    y + 1\n  else\n    y + 1\n",
-		"def abs (x : Int64) : Int64 := lib.Abs x\n",
+		"def abs (x : Int) : Int := (lib.Abs (Int64.ofInt x)).toInt\n",
 	)
 }
 
@@ -136,7 +137,7 @@ func TestGoRecursionAndCallsBetweenGoFunctions(t *testing.T) {
 		"def lib.Twice (i : Int64) : Int64 := lib.Depth i * 2\n",
 		"mutual\ndef lib.Even (n : UInt8) : Bool :=",
 		"lib.Odd (n - 1)",
-		"def even (n : Int64) : Bool := lib.Even (UInt8.ofInt n.toInt)\n",
+		"def even (n : Int) : Except Whisker.Defect Bool := do\n  if n < 0 || n >= 2 ^ 8 then .error .overflow\n  pure (lib.Even (UInt8.ofNat n.toNat))\n",
 		"Some functions are recursive",
 	)
 	if strings.Index(r.Source, "def lib.Depth") > strings.Index(r.Source, "def lib.Twice") {
@@ -155,8 +156,8 @@ func TestGoWidthsAndConversions(t *testing.T) {
 		"def lib.Wide (x : Int8) : UInt64 := UInt64.ofInt x.toInt\n",
 		"def lib.Same (x : UInt16) : Int16 := Int16.ofNat x.toNat\n",
 		"def lib.Back (x : UInt32) : UInt32 := UInt32.ofNat (UInt64.ofNat x.toNat).toNat\n",
-		"def low (x : Int64) : Int64 := Int64.ofNat (lib.Low x).toNat\n",
-		"def wide (x : Int64) : Nat := (lib.Wide (Int8.ofInt x.toInt)).toNat\n",
+		"def low (x : Int) : Int := Int.ofNat (lib.Low (Int64.ofInt x)).toNat\n",
+		"def wide (x : Int) : Except Whisker.Defect Nat := do\n  if x < -2 ^ 7 || x >= 2 ^ 7 then .error .overflow\n  pure (lib.Wide (Int8.ofInt x)).toNat\n",
 		"def big (x : Nat) : Nat := (lib.Big (UInt64.ofNat x)).toNat\n",
 	)
 }
@@ -174,8 +175,8 @@ func TestGoShiftsDivisionAndPanic(t *testing.T) {
 		"def lib.Ushr (x : UInt8) (n : UInt8) : UInt8 := if n.toNat < 8 then x >>> UInt8.ofNat n.toNat else 0\n",
 		"def lib.Three (x : Int64) : Int64 := x <<< 3\n",
 		"def lib.Div (a : Int64) (b : Int64) : Except Whisker.Defect Int64 := do\n  if a < 0 then\n    .error .panic\n  else\n    if b == 0 then .error .divByZero\n    pure (a / b % 7)\n",
-		"def div (a : Int64) (b : Int64) : Except Whisker.Defect Int64 := do\n  lib.Div a b\n",
-		"def shr (x : Int64) (n : Int64) : Except Whisker.Defect Int64 := do\n  let __v1 : Int32 ← lib.Shr (Int32.ofInt x.toInt) n\n  pure (Int64.ofInt __v1.toInt)\n",
+		"def div (a : Int) (b : Int) : Except Whisker.Defect Int := do\n  let __v1 : Int64 ← lib.Div (Int64.ofInt a) (Int64.ofInt b)\n  pure __v1.toInt\n",
+		"def shr (x : Int) (n : Int) : Except Whisker.Defect Int := do\n  if x < -2 ^ 31 || x >= 2 ^ 31 then .error .overflow\n  let __v1 : Int32 ← lib.Shr (Int32.ofInt x) (Int64.ofInt n)\n  pure __v1.toInt\n",
 		"-- The Go functions are written as Go runs them",
 	)
 	if strings.Contains(r.Source, "Lean gives a value") || strings.Contains(r.Source, "panic!") {
@@ -230,10 +231,10 @@ func TestGoStructs(t *testing.T) {
 		"def lib.Origin : lib.Point := { X := 0, Y := 0 : lib.Point }\n",
 		"def lib.Shift (p : lib.Point) (d : Int64) : lib.Point := { X := p.X + d, Y := p.Y : lib.Point }\n",
 		"def lib.Width (b : lib.Box) : Int64 := b.Max.X - b.Min.X\n",
-		"def shift (p : lib.Point) (d : Int64) : lib.Point := lib.Shift p d\n",
-		"def width (b : lib.Box) : Int64 := lib.Width b\n",
-		"def sumOf (p : lib.Point) : Int64 := p.X + p.Y\n",
-		"def originX : Int64 := (lib.Origin).X\n",
+		"def shift (p : lib.Point) (d : Int) : lib.Point := lib.Shift p (Int64.ofInt d)\n",
+		"def width (b : lib.Box) : Int := (lib.Width b).toInt\n",
+		"def sumOf (p : lib.Point) : Except Whisker.Defect Int := do\n  if p.X.toInt + p.Y.toInt < -2 ^ 63 || p.X.toInt + p.Y.toInt >= 2 ^ 63 then .error .overflow\n  pure (p.X.toInt + p.Y.toInt)\n",
+		"def originX : Int := (lib.Origin).X.toInt\n",
 	)
 	if strings.Index(r.Source, "structure lib.Box") > strings.Index(r.Source, "def lib.Origin") ||
 		strings.Index(r.Source, "structure lib.Point") > strings.Index(r.Source, "structure lib.Box") {
@@ -258,7 +259,7 @@ func TestAContractCallsAGoFunction(t *testing.T) {
 	r := exportGo(t,
 		"func Double(n int) int { return n + n }\n",
 		"fn twice(n Int) Int\n  ensures result == lib.double(n)\n{\n  n * 2\n}\n")
-	wants(t, r, "def lib.Double (n : Int64) : Int64 := n + n\n", "theorem twice_ensures_1", "lib.Double n")
+	wants(t, r, "def lib.Double (n : Int64) : Int64 := n + n\n", "theorem twice_ensures_1", "(lib.Double (Int64.ofInt n)).toInt")
 }
 
 // A contract that reads a Go pointer stops where it is nil, as the program
@@ -267,7 +268,7 @@ func TestAContractReadingAGoPointerCanStop(t *testing.T) {
 	r := exportGo(t,
 		"type Cell struct {\n\tVal int\n}\n\ntype Box struct {\n\tPtr *Cell\n}\n\nfunc MakeBox(v int) Box { return Box{Ptr: &Cell{Val: v}} }\n",
 		"fn mk(v Int) lib.Box { lib.makeBox(v) }\n\nfn k(b lib.Box) Int\n  ensures result == b.ptr.val\n{\n  0\n}\n")
-	wants(t, r, "theorem k_ensures_1 (b : lib.Box) : ((if b.Ptr.isNone then .error .nil else pure (k b == b.Ptr.get!.Val)) : Except Whisker.Defect Bool) = .ok true := by sorry\n")
+	wants(t, r, "theorem k_ensures_1 (b : lib.Box) : ((if b.Ptr.isNone then .error .nil else pure (k b == b.Ptr.get!.Val.toInt)) : Except Whisker.Defect Bool) = .ok true := by sorry\n")
 	if strings.Contains(r.Source, "taken not to be nil") {
 		t.Errorf("a nil pointer is .error, not taken away:\n%s", r.Source)
 	}
@@ -279,7 +280,7 @@ func TestAWidenedGoFieldIsAnArgumentInBrackets(t *testing.T) {
 	r := exportGo(t,
 		"type Cell struct {\n\tVal uint8\n}\n\nfunc Mk(v uint8) Cell { return Cell{Val: v} }\n",
 		"fn id(x Int) Int { x }\n\nfn g(c lib.Cell) Int { id(c.val) }\n\nfn mk(v Int) lib.Cell { lib.mk(v) }\n")
-	wants(t, r, "def g (c : lib.Cell) : Int64 := id (")
+	wants(t, r, "def g (c : lib.Cell) : Int := id (")
 }
 
 // Two Go packages of one name are not told apart in Lean: a call of either is
@@ -306,9 +307,9 @@ func TestGoPointers(t *testing.T) {
 		"def lib.NewCell (v : Int64) : Option lib.Cell :=\n  if v < 0 then\n    none\n  else\n    some { Val := v : lib.Cell }\n",
 		"def lib.ValOr (c : Option lib.Cell) (d : Int64) : Int64 :=\n  if c.isNone then\n    d\n  else\n    c.get!.Val\n",
 		"def lib.Get (c : Option lib.Cell) : Except Whisker.Defect Int64 := do\n  if c.isNone then .error .nil\n  pure c.get!.Val\n",
-		"def valOr (v : Int64) (d : Int64) : Except Whisker.Defect Int64 := do\n  if (lib.NewCell v).isNone then .error .nil\n  pure (lib.ValOr (some (lib.NewCell v).get!) d)\n",
-		"def get (c : lib.Cell) : Except Whisker.Defect Int64 := do\n  lib.Get (some c)\n",
-		"def made (v : Int64) : Except Whisker.Defect Int64 := do\n  if (lib.NewCell v).isNone then .error .nil\n  pure (lib.NewCell v).get!.Val\n",
+		"def valOr (v : Int) (d : Int) : Except Whisker.Defect Int := do\n  if (lib.NewCell (Int64.ofInt v)).isNone then .error .nil\n  pure (lib.ValOr (some (lib.NewCell (Int64.ofInt v)).get!) (Int64.ofInt d)).toInt\n",
+		"def get (c : lib.Cell) : Except Whisker.Defect Int := do\n  let __v1 : Int64 ← lib.Get (some c)\n  pure __v1.toInt\n",
+		"def made (v : Int) : Except Whisker.Defect Int := do\n  if (lib.NewCell (Int64.ofInt v)).isNone then .error .nil\n  pure (lib.NewCell (Int64.ofInt v)).get!.Val.toInt\n",
 	)
 	if strings.Contains(r.Source, "taken not to be nil") {
 		t.Errorf("a nil pointer is .error, not taken away:\n%s", r.Source)
@@ -340,7 +341,7 @@ func TestAGoCheckThatAConditionSettlesIsLeftOut(t *testing.T) {
 		"def lib.ShlPos (x : Int64) (n : Int64) : Int64 :=\n  if n >= 0 then\n",
 		"def lib.Again (c : Option lib.Cell) (e : Option lib.Cell) : Except Whisker.Defect Int64 := do\n  if c.isNone then\n    pure 0\n  else\n    let c : Option lib.Cell := e\n    if c.isNone then .error .nil\n",
 		"def lib.Other (c : Option lib.Cell) (e : Option lib.Cell) : Except Whisker.Defect Int64 := do\n  if c.isNone then\n    pure 0\n  else\n    if e.isNone then .error .nil\n",
-		"def valOr (c : lib.Cell) (d : Int64) : Int64 := lib.ValOr (some c) d\n",
+		"def valOr (c : lib.Cell) (d : Int) : Int := (lib.ValOr (some c) (Int64.ofInt d)).toInt\n",
 	)
 }
 
@@ -426,7 +427,7 @@ func TestAGoFunctionThatCannotPanicIsWrittenAsBefore(t *testing.T) {
 		"fn div(a Int, b Int) Int { lib.div(a, b) }\n")
 	wants(t, r,
 		"def lib.Div (a : Int64) (b : Int64) : Int64 :=\n  if b == 0 then\n    0\n  else\n    a / 2\n",
-		"def div (a : Int64) (b : Int64) : Int64 := lib.Div a b\n",
+		"def div (a : Int) (b : Int) : Int := (lib.Div (Int64.ofInt a) (Int64.ofInt b)).toInt\n",
 	)
 	if strings.Contains(r.Source, "Defect") {
 		t.Errorf("nothing here can stop:\n%s", r.Source)

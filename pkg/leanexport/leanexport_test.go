@@ -46,9 +46,11 @@ func golden(t *testing.T, name, got string) {
 	}
 }
 
-func TestAddIsOneLine(t *testing.T) {
+// An addition of Ints is checked against the 64-bit range, which it may
+// leave.
+func TestAddChecksTheRange(t *testing.T) {
 	r := export(t, "fn add(a Int, b Int) Int { a + b }\n", leanexport.Options{})
-	if !strings.Contains(r.Source, "def add (a : Int64) (b : Int64) : Int64 := a + b\n") {
+	if !strings.Contains(r.Source, "def add (a : Int) (b : Int) : Except Whisker.Defect Int := do\n  if a + b < -2 ^ 63 || a + b >= 2 ^ 63 then .error .overflow\n  pure (a + b)\n") {
 		t.Errorf("got:\n%s", r.Source)
 	}
 	golden(t, "add", r.Source)
@@ -150,7 +152,7 @@ fn fine(n Int) Int { n }
 
 func TestLeanReservedWordsAreQuoted(t *testing.T) {
 	r := export(t, "fn def(fun Int) Int { fun + 1 }\n", leanexport.Options{})
-	if !strings.Contains(r.Source, "def «def» («fun» : Int64) : Int64 := «fun» + 1") {
+	if !strings.Contains(r.Source, "def «def» («fun» : Int) : Except Whisker.Defect Int := do\n  if «fun» + 1 < -2 ^ 63 || «fun» + 1 >= 2 ^ 63 then .error .overflow\n  pure («fun» + 1)") {
 		t.Errorf("reserved names are quoted:\n%s", r.Source)
 	}
 	if !strings.Contains(r.Source, "«fun»") || !strings.Contains(r.Source, "«def»") {

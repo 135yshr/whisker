@@ -24,14 +24,14 @@ func TestAValuePatternIsAComparisonNotABinding(t *testing.T) {
 
 func TestHypothesesDoNotHideParameters(t *testing.T) {
 	r := export(t, "fn f(h1 Int) Int\n  requires h1 > 0\n  ensures result == h1\n{\n  h1\n}\n", leanexport.Options{Theorems: true})
-	if !strings.Contains(r.Source, "(h1 : Int64) (h1_ : h1 > 0) : f h1 == h1") {
+	if !strings.Contains(r.Source, "(h1 : Int) (h1_range : -2 ^ 63 ≤ h1 ∧ h1 < 2 ^ 63) (h1_ : h1 > 0) : f h1 == h1") {
 		t.Errorf("the hypothesis needs its own name:\n%s", r.Source)
 	}
 }
 
 func TestALetTakesTheCheckersType(t *testing.T) {
 	r := export(t, "fn f(x Int) Bool {\n  y := 1 - 2\n  y == 0\n}\n", leanexport.Options{})
-	if !strings.Contains(r.Source, "let y : Int64 := 1 - 2") {
+	if !strings.Contains(r.Source, "let y : Int := (1 : Int) - 2") {
 		t.Errorf("a let without a type is a Nat in Lean:\n%s", r.Source)
 	}
 }
@@ -63,7 +63,7 @@ func TestADivisionOnlyInATheoremDeclaresTheDefects(t *testing.T) {
 	if !strings.Contains(head, "Except") || !strings.Contains(r.Source, "inductive Defect where") {
 		t.Errorf("the clause stops with a defect, which the file declares:\n%s", r.Source)
 	}
-	if !strings.Contains(r.Source, "def id (n : Int64) : Int64 := n\n") {
+	if !strings.Contains(r.Source, "def id (n : Int) : Int := n\n") {
 		t.Errorf("id itself cannot stop:\n%s", r.Source)
 	}
 	leanAccepts(t, r.Source)
@@ -74,7 +74,7 @@ func TestNestedNegationIsNotAComment(t *testing.T) {
 	if strings.Contains(r.Source, "--") && !strings.Contains(r.Source, "-(-x)") {
 		t.Errorf("two minus signs in a row are a comment to Lean:\n%s", r.Source)
 	}
-	if !strings.Contains(r.Source, ":= -(-x)") {
+	if !strings.Contains(r.Source, "pure (-(-x))") {
 		t.Errorf("got:\n%s", r.Source)
 	}
 }

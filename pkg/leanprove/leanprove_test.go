@@ -82,12 +82,12 @@ def lib.Depth (i : Int64) : Int64 :=
   else
     lib.Depth ((i - 1) / 2) + 1
 
-def depth (i : Int64) : Int64 := lib.Depth i
+def depth (i : Int) : Int := (lib.Depth (Int64.ofInt i)).toInt
 
 -- Each theorem states a contract: the requires clauses are its hypotheses and the
 -- ensures clause its conclusion. Replace each ` + "`sorry`" + ` with a proof.
 
-theorem depth_ensures_1 (i : Int64) (h1 : i >= 0) : depth i >= 0 := by sorry
+theorem depth_ensures_1 (i : Int) (i_range : -2 ^ 63 ≤ i ∧ i < 2 ^ 63) (h1 : i >= 0) : depth i >= 0 := by sorry
 
 end Whisker
 `
