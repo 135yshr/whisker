@@ -85,3 +85,21 @@ func TestTwoIDsOfNoNameCharacterAreAnError(t *testing.T) {
 		t.Errorf("errors:\n%s", got)
 	}
 }
+
+// A function declared inside a lambda in a contract clause is held to the
+// same rule as one declared in a body.
+func TestARequirementIDInAFunctionInAClauseCounts(t *testing.T) {
+	got := contractErrs(t, `fn f() Bool
+  requires (fn() {
+    fn g() Bool
+      ensures "DUP": result
+    { true }
+    g()
+  })()
+  ensures "DUP": result
+{ true }
+`)
+	if !strings.Contains(got, `requirement ID "DUP"`) {
+		t.Errorf("errors:\n%s", got)
+	}
+}

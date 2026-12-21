@@ -35,16 +35,25 @@ func (c *Checker) checkRequirementIDs(prog *ast.Program) {
 		}
 		byName[n] = here
 	}
-	for n := range ast.Preorder(prog) {
-		fn, ok := n.(*ast.FuncStmt)
-		if !ok {
-			continue
-		}
-		for i, e := range fn.Requires {
-			note(fn, "requires", e, fn.RequiresID(i))
-		}
-		for i, e := range fn.Ensures {
-			note(fn, "ensures", e, fn.EnsuresID(i))
+	// ast.Preorder walks a function's body but not its clauses, so the
+	// clauses are walked here too: a function declared in a lambda in a
+	// clause has its IDs counted as any other's.
+	var visit func(ast.Node)
+	visit = func(root ast.Node) {
+		for n := range ast.Preorder(root) {
+			fn, ok := n.(*ast.FuncStmt)
+			if !ok {
+				continue
+			}
+			for i, e := range fn.Requires {
+				note(fn, "requires", e, fn.RequiresID(i))
+				visit(e)
+			}
+			for i, e := range fn.Ensures {
+				note(fn, "ensures", e, fn.EnsuresID(i))
+				visit(e)
+			}
 		}
 	}
+	visit(prog)
 }
