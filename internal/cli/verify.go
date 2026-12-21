@@ -287,8 +287,8 @@ func withRequirementID(fn *ast.FuncStmt, order []*ast.FuncStmt, breaks string) s
 		}
 		return breaks
 	}
-	if rest, ok := strings.CutPrefix(breaks, "contract violated: "); ok {
-		name, rest, _ := strings.Cut(rest, " ")
+	if violated, ok := strings.CutPrefix(breaks, "contract violated: "); ok {
+		name, rest, _ := strings.Cut(violated, " ")
 		kind, clause, _ := strings.Cut(rest, " ")
 		if kind == "ensures" || kind == "requires" {
 			return named(clauseID(byName(name), kind, clause))
