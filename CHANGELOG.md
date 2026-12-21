@@ -1,3 +1,8 @@
+# [v0.117.0](https://github.com/135yshr/whisker/compare/v0.116.0...v0.117.0) (2026-12-21)
+
+## ✨ New Features
+- [`e5c1f29`](https://github.com/135yshr/whisker/commit/e5c1f29)  feat: export lean writes Int as Lean&#x27;s Int kept in 64 bits, with overflow as an error (#216) (Issues: [`#216`](https://github.com/135yshr/whisker/issues/216) [`#194`](https://github.com/135yshr/whisker/issues/194) [`#193`](https://github.com/135yshr/whisker/issues/193) [`#193`](https://github.com/135yshr/whisker/issues/193) [`#193`](https://github.com/135yshr/whisker/issues/193) [`#193`](https://github.com/135yshr/whisker/issues/193) [`#193`](https://github.com/135yshr/whisker/issues/193) [`#193`](https://github.com/135yshr/whisker/issues/193) [`#193`](https://github.com/135yshr/whisker/issues/193) [`#193`](https://github.com/135yshr/whisker/issues/193))
+
 # [v0.116.0](https://github.com/135yshr/whisker/compare/v0.115.0...v0.116.0) (2026-12-21)
 
 ## ✨ New Features
