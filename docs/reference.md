@@ -658,7 +658,8 @@ target or example is left out and reported as skipped. A function named as Go
 predeclares (`make`, `panic`, `any`) or `fmt` is renamed inside the package and
 exported as usual (`Make`); a type named `rt`, `fmt` or as Go predeclares is
 renamed too (`type rt struct` is `rt_kw_rt`). A `-package` name the go command would not build
-as `<name>.go` (`_x`, `rules_test`, `rules_windows`) is refused. Values cross
+as `<name>.go` (`_x`, `rules_test`, `rules_windows`) is refused, and so is `init`, which Go
+cannot import unless the import renames it. Values cross
 as the bridge of `import go` converts them: `Int` is `int64`, `UInt` `uint64`,
 `Float` `float64`, `String` `string`, `Bool` `bool`, `Rune` `rune`, `List[T]`
 `[]T`, `Dict[V]` `map[string]V`. `Unit` is written as Go writes it: a function

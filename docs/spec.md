@@ -4440,7 +4440,9 @@ import path is that directory's within the module. The package is named after
 the file, lower-cased, with everything that is not a letter or a digit left out
 (`order-rules.wsk` is `package orderrules`); `-package` names it otherwise. A
 name that is not a Go identifier, is a Go keyword, or is `main` is refused, and
-so is a file name that makes none, with a message saying to give `-package`.
+so is `init`, which Go builds but cannot import unless the import renames it
+(`init` must be a func); so is a file name that makes none, with a message
+saying to give `-package`.
 The package is written to `<name>.go`, so a name the go command would not
 build as the package is refused too: one that starts with `_`, ends in `_test`
 (a test file), or ends in `_` and a system or an architecture, such as

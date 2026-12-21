@@ -64,7 +64,7 @@ func TestExportGoRefusesAPackageNameGoCannotUse(t *testing.T) {
 	// rules_test.go is a test file and rules_windows.go is built only on
 	// Windows, and go build leaves out _rules.go: the package is written to a
 	// file named after it, which would not be built as the package.
-	for _, name := range []string{"main", "type", "9lives", "two words", "Ünï-côdé",
+	for _, name := range []string{"main", "init", "type", "9lives", "two words", "Ünï-côdé",
 		"rules_test", "rules_windows", "rules_amd64", "rules_linux_arm64", "rules_wasm_test", "_rules"} {
 		_, errs, code := exportGo(t, "rules.wsk", addWsk, "-o", t.TempDir(), "-package", name)
 		if code == 0 || !strings.Contains(errs, "error:") {
@@ -74,6 +74,20 @@ func TestExportGoRefusesAPackageNameGoCannotUse(t *testing.T) {
 	_, errs, code := exportGo(t, "123.wsk", addWsk, "-o", t.TempDir())
 	if code == 0 || !strings.Contains(errs, "-package") {
 		t.Errorf("a file whose name makes no Go name should be told to use -package; code %d:\n%s", code, errs)
+	}
+}
+
+// Go builds a package called init, but cannot import it unless it is renamed
+// there ("cannot import package as init - init must be a func"), so the name
+// is refused, given with -package or made from the file's name.
+func TestExportGoRefusesAPackageCalledInit(t *testing.T) {
+	_, errs, code := exportGo(t, "rules.wsk", addWsk, "-o", t.TempDir(), "-package", "init")
+	if code == 0 || !strings.Contains(errs, `Cannot name the package "init"`) || !strings.Contains(errs, "init must be a func") {
+		t.Errorf("-package init: code %d:\n%s", code, errs)
+	}
+	_, errs, code = exportGo(t, "init.wsk", addWsk, "-o", t.TempDir())
+	if code == 0 || !strings.Contains(errs, "-package") || !strings.Contains(errs, "init must be a func") {
+		t.Errorf("init.wsk: code %d:\n%s", code, errs)
 	}
 }
 

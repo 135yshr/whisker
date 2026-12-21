@@ -56,7 +56,11 @@ func runExportGo(args []string, stderr io.Writer) int {
 	if name == "" {
 		derived, ok := packageNameOf(file)
 		if !ok {
-			fmt.Fprintf(stderr, "error: %s makes no Go package name: give one with -package <name>\n", filepath.Base(file))
+			why := ""
+			if derived != "" {
+				why = fmt.Sprintf(" (%q: %s)", derived, badPackageName(derived))
+			}
+			fmt.Fprintf(stderr, "error: %s makes no Go package name%s: give one with -package <name>\n", filepath.Base(file), why)
 			return 1
 		}
 		name = derived
@@ -116,6 +120,8 @@ func badPackageName(name string) string {
 	switch {
 	case name == "main":
 		return "a package called main is a program, which cannot be imported"
+	case name == "init":
+		return "a package called init cannot be imported unless the import renames it, since init must be a func"
 	case name == "_" || !token.IsIdentifier(name):
 		return "it is not a Go identifier"
 	case strings.HasPrefix(name, "_"):
