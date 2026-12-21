@@ -887,7 +887,16 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		t.st.pre = append(t.st.pre, rpre...)
 		if (e.Op == token.SLASH || e.Op == token.PERCENT) && isInteger(t.e.info.ExprTypes[e]) && !nonZeroLiteral(e.Right) {
-			t.st.check(r+" == 0", "divByZero")
+			// Built from literals alone, the divisor has no type Lean can
+			// see in the check, which would read `1 - 2` as a Nat, 0; it is
+			// given the checker's type.
+			d := r
+			if rt == "" {
+				if lt := t.typeOf(e.Right); lt != "" {
+					d = fmt.Sprintf("(%s : %s)", r, lt)
+				}
+			}
+			t.st.check(d+" == 0", "divByZero")
 		}
 		if lt == "String" || rt == "String" {
 			switch e.Op {

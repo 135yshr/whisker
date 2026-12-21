@@ -1,6 +1,7 @@
 package leanexport_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +42,38 @@ func leanTakesWhole(t *testing.T, src string) {
 	}
 	if out, err := exec.Command(lean, path).CombinedOutput(); err != nil || strings.Contains(string(out), "error") {
 		t.Errorf("lean refuses the file: %v\n%s\n%s", err, out, src)
+	}
+}
+
+// leanEvals has Lean work out each expression, inside the file's namespace
+// Whisker, when lean is on the PATH, and fails the test unless each gives
+// what is wanted, as Repr writes it.
+func leanEvals(t *testing.T, src string, evals ...[2]string) {
+	t.Helper()
+	lean, err := exec.LookPath("lean")
+	if err != nil {
+		return
+	}
+	var b strings.Builder
+	for _, ev := range evals {
+		fmt.Fprintf(&b, "#eval s!\"%s = {repr (%s)}\"\n", ev[0], ev[0])
+	}
+	body, ok := strings.CutSuffix(src, "end Whisker\n")
+	if !ok {
+		t.Fatalf("the file does not end its namespace Whisker:\n%s", src)
+	}
+	path := filepath.Join(t.TempDir(), "Export.lean")
+	if err = os.WriteFile(path, []byte(body+b.String()+"\nend Whisker\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(lean, path).CombinedOutput()
+	if err != nil {
+		t.Fatalf("lean refuses the file: %v\n%s\n%s", err, out, src)
+	}
+	for _, ev := range evals {
+		if want := fmt.Sprintf("%q", ev[0]+" = "+ev[1]); !strings.Contains(string(out), want) {
+			t.Errorf("no %s in what Lean says:\n%s\n%s", want, out, src)
+		}
 	}
 }
 
@@ -243,4 +276,15 @@ func TestStructuralRecursionThatCanStop(t *testing.T) {
 		t.Errorf("no %q in:\n%s", want, r.Source)
 	}
 	leanTakesWhole(t, r.Source)
+}
+
+// A divisor built from literals alone is checked at the type the checker
+// gives it, as a match subject is: Lean would read 1 - 2 as a Nat, which is
+// 0, and refuse a division that cannot divide by zero.
+func TestADivisorOfLiteralsIsCheckedAtItsType(t *testing.T) {
+	r := wantsWhisker(t, "fn f(x Int) Int { x / (1 - 2) }\n\nfn g(x Int) Int { x % (1 - 2) }\n",
+		"def f (x : Int64) : Except Whisker.Defect Int64 := do\n  if ((1 - 2) : Int64) == 0 then .error .divByZero\n  pure (x / (1 - 2))\n",
+		"def g (x : Int64) : Except Whisker.Defect Int64 := do\n  if ((1 - 2) : Int64) == 0 then .error .divByZero\n  pure (x % (1 - 2))\n",
+	)
+	leanEvals(t, r.Source, [2]string{"f 6", "Except.ok (-6)"}, [2]string{"g 6", "Except.ok 0"})
 }
