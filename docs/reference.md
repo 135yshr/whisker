@@ -620,8 +620,8 @@ A clause may name the requirement it stands for with a string and a colon
 before it: `ensures "PASSWORD-2": result`. The ID is used wherever the clause
 is named: `whisker export lean` names the clause's theorem after it
 (`PASSWORD_2`, each character Lean does not take in a name written `_`, and
-`req_` in front of one that starts with a digit or `_`) with the ID in a
-comment above it, so reordering clauses does not rename it, and declares it
+`req_` in front of one that starts with a digit or `_`) with the ID at the
+start of the comment above it, so reordering clauses does not rename it, and declares it
 `protected`, so an ID such as `Int` hides no name of Lean's; `whisker verify`
 reports `breaks: PASSWORD-2 (ensures result)`; and `whisker guard` reads an ID that
 changed on a clause that did not as information. An empty ID is a syntax
@@ -641,7 +641,13 @@ One that still breaks it is dropped, and a contract whose `requires` drops 90%
 or more of them is `SKIP`, naming the clause that dropped the most. `whisker export lean`
 writes the pure functions as Lean definitions and each `ensures` as a theorem
 with `sorry` for its proof, to be proved there (see the
-[specification](spec.md#contracts)). A pure Go function of your own module that
+[specification](spec.md#contracts)), and above each theorem a comment that
+says it in English, read off the same clauses: `-- PASSWORD-2: For every s
+such that allUsable(s), and len(s) is less than 12 or greater than 64:
+password2(s) returns without stopping, and its result is true.` Each operator
+and a `match` have one form, listed in the
+[specification](spec.md#contracts-in-english); a call, a literal and anything
+else is written as the program writes it. A pure Go function of your own module that
 one of them calls is written as well, named as Go names it (`lib.Clamp`) and of
 Go's own integer widths, so that it wraps around as Go's does. An `Int` is
 Lean's `Int` and a `UInt` a `Nat`, each kept in its 64-bit range: a theorem
