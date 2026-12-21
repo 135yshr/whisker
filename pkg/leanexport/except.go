@@ -271,6 +271,15 @@ func (s *steps) monadic(pre []step, term string) string {
 	return "do\n" + indent(body)
 }
 
+// then writes steps ahead of m, a term of an Except: as a `do` of its own
+// (on one line, the steps around it).
+func (s *steps) then(pre []step, m string) string {
+	if s.oneLine {
+		return s.wrap(pre, m)
+	}
+	return "do\n" + indent(s.lines(pre)+m)
+}
+
 // branch writes `if cond then a else b` of two terms of an Except.
 func (s *steps) branch(cond, a, b string) string {
 	if s.oneLine {

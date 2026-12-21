@@ -278,6 +278,30 @@ func TestStructuralRecursionThatCanStop(t *testing.T) {
 	leanTakesWhole(t, r.Source)
 }
 
+// A pattern or a range bound that can stop is worked out only when its arm is
+// tried, after the arms before it failed, as the program does: an arm never
+// reached does not stop the function, nor a clause of a contract.
+func TestAPatternThatCanStopStopsOnlyWhenItsArmIsTried(t *testing.T) {
+	r := wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n\n"+
+		"fn g(n Int, d Int) Int {\n  match n {\n    0 => 1,\n    half(1, d) => 2,\n    _ => 3\n  }\n}\n\n"+
+		"fn r(n Int, d Int) Int {\n  match n {\n    0 => 1,\n    1..half(1, d) => 2,\n    _ => 3\n  }\n}\n\n"+
+		"fn q(n Int, d Int) Int {\n  match n {\n    0 => 1,\n    half(10, d) => 2,\n    _ => 3\n  } + 1\n}\n\n"+
+		"fn s(n Int, d Int) Int\n  ensures match n { 0 => true, half(1, d) => result == 2, _ => true }\n{\n  2\n}\n",
+		"def g (n : Int64) (d : Int64) : Except Whisker.Defect Int64 := do\n  let __s := n\n  if __s == 0 then\n    pure 1\n  else\n    do\n      let __v1 : Int64 ← half 1 d\n      if __s == __v1 then\n        pure 2\n      else\n        pure 3\n",
+		"def r (n : Int64) (d : Int64) : Except Whisker.Defect Int64 := do\n  let __s := n\n  if __s == 0 then\n    pure 1\n  else\n    do\n      let __v1 : Int64 ← half 1 d\n      if 1 <= __s && __s <= __v1 then\n        pure 2\n      else\n        pure 3\n",
+		"def q (n : Int64) (d : Int64) : Except Whisker.Defect Int64 := do\n  let __v2 ← do\n    let __s := n\n    if __s == 0 then\n      pure 1\n    else\n      do\n        let __v1 : Int64 ← half 10 d\n        if __s == __v1 then\n          pure 2\n        else\n          pure 3\n  pure (__v2 + 1)\n",
+		"if __s == 0 then (pure true) else ((half 1 d) >>= fun (__v1 : Int64) => if __s == __v1 then (pure (s n d == 2)) else (pure true))",
+	)
+	leanEvals(t, r.Source,
+		[2]string{"g 0 0", "Except.ok 1"}, [2]string{"g 1 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"g 1 1", "Except.ok 2"}, [2]string{"g 5 1", "Except.ok 3"},
+		[2]string{"r 0 0", "Except.ok 1"}, [2]string{"r 1 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"r 1 1", "Except.ok 2"}, [2]string{"r 1 2", "Except.ok 3"},
+		[2]string{"q 0 0", "Except.ok 2"}, [2]string{"q 5 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"q 5 2", "Except.ok 3"}, [2]string{"q 7 1", "Except.ok 4"},
+	)
+}
+
 // A divisor built from literals alone is checked at the type the checker
 // gives it, as a match subject is: Lean would read 1 - 2 as a Nat, which is
 // 0, and refuse a division that cannot divide by zero.

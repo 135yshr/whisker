@@ -1082,24 +1082,13 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 	var conds []string
 	var arms armBodies
 	for _, a := range e.Arms {
-		cond := "true"
-		switch p := a.Pattern.(type) {
-		case *ast.LiteralPattern:
-			lit, _, err := t.expr(p.Value, 51)
-			if err != nil {
-				return "", "", err
-			}
-			cond = fmt.Sprintf("%s == %s", binder, lit)
-		case *ast.RangePattern:
-			lo, _, err := t.expr(p.Low, 51)
-			if err != nil {
-				return "", "", err
-			}
-			hi, _, err := t.expr(p.High, 51)
-			if err != nil {
-				return "", "", err
-			}
-			cond = fmt.Sprintf("%s <= %s && %s <= %s", lo, binder, binder, hi)
+		// A pattern is worked out only when its arm is tried, after the arms
+		// before it failed: what in it can stop is done there and nowhere else.
+		var cond string
+		var err *unsupported
+		arms.tests = append(arms.tests, t.st.aside(func() { cond, err = t.patternTest(a.Pattern, binder) }))
+		if err != nil {
+			return "", "", err
 		}
 		if a.Guard != nil {
 			g, err := t.guard(a.Guard, 36)
@@ -1129,11 +1118,38 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 	for i := len(conds) - 2; i >= 0; i-- {
 		if arms.stops() {
 			out = t.st.branch(conds[i], bodies[i], out)
+			if len(arms.tests[i]) > 0 {
+				out = t.st.then(arms.tests[i], out)
+			}
 			continue
 		}
 		out = fmt.Sprintf("if %s then %s else %s", conds[i], bodies[i], out)
 	}
 	return arms.result(t, fmt.Sprintf("let %s := %s\n%s", binder, subj, out), typ, parent)
+}
+
+// patternTest writes the test of a literal or a range pattern on the
+// subject's name: "true" for _, which matches everything.
+func (t *fnTranslator) patternTest(p ast.Pattern, binder string) (string, *unsupported) {
+	switch p := p.(type) {
+	case *ast.LiteralPattern:
+		lit, _, err := t.expr(p.Value, 51)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s == %s", binder, lit), nil
+	case *ast.RangePattern:
+		lo, _, err := t.expr(p.Low, 51)
+		if err != nil {
+			return "", err
+		}
+		hi, _, err := t.expr(p.High, 51)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s <= %s && %s <= %s", lo, binder, binder, hi), nil
+	}
+	return "true", nil
 }
 
 // guard writes the guard of a match arm, which cannot stop: what it does
@@ -1149,10 +1165,13 @@ func (t *fnTranslator) guard(g ast.Expr, parent int) (string, *unsupported) {
 }
 
 // armBodies are the bodies of a match's arms, each with what it does before
-// its value, which only the arm taken does.
+// its value, which only the arm taken does. tests holds, where the arms are a
+// chain of tests, what each arm's pattern does before it is tested, which
+// only an arm tried does.
 type armBodies struct {
 	terms []string
 	pres  [][]step
+	tests [][]step
 }
 
 // add writes the body of an arm and answers its type.
@@ -1168,7 +1187,7 @@ func (a *armBodies) add(t *fnTranslator, body ast.Expr) (string, *unsupported) {
 // stops reports whether an arm can stop, which makes the whole match a term
 // of an Except.
 func (a *armBodies) stops() bool {
-	for _, p := range a.pres {
+	for _, p := range slices.Concat(a.pres, a.tests) {
 		if len(p) > 0 {
 			return true
 		}

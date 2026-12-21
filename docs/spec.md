@@ -1785,8 +1785,9 @@ Three tools use contracts:
   the program meets it, and a value is returned with `pure` (`Pure.pure` where
   a parameter, a binding or a function is called `pure`). The right side of
   `&&` and `||` and the arms of a `match` stop only where they run, each in a
-  `do` of its own; a guard that can stop is not written yet, and its function
-  is skipped. A function with none of
+  `do` of its own, and so does a call in an arm's pattern or range bound, which
+  runs only once the arms before it have failed; a guard that can stop is not
+  written yet, and its function is skipped. A function with none of
   these places, that calls none that has one, is written as before, returning
   its value. Overflow is not yet a place: an `Int` is still Lean's `Int64`,
   which wraps around.
