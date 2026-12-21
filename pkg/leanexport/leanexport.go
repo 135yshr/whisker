@@ -151,9 +151,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 					continue
 				}
 				reasons[name] = fmt.Sprintf("it calls %s, which cannot be exported", callee)
-				if slices.Contains(e.goLoops[name], callee) {
+				if r := reasons[callee]; r != "" && slices.Contains(e.goLoops[name], callee) {
 					// A loop's definition is the function's own text.
-					reasons[name] = reasons[callee]
+					reasons[name] = r
 				}
 				delete(bodies, name)
 				changed = true

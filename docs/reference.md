@@ -657,9 +657,11 @@ one that can) gives `Except Whisker.Defect T`, with `.error .divByZero`,
 `.error .overflow` and the like where it stops, and its theorem states that it
 gives `.ok`: a proof of it shows that the function does not stop on any input
 its `requires` allows. A Go loop that `verify` reads is a definition of its own
-(`lib.F.loop1`), recursive on its index, that carries its termination proof, so
-`prove` asks for none: a search gives what its body returns, a fold the
-variables it assigns. Go's `s[i]` of a string is its byte, a `UInt8`, and
+(`lib.F.loop1`), recursive on its index and then carrying its termination proof, so
+`prove` asks for none (a loop whose body always returns is not recursive and needs
+none): a search gives what its body returns, a fold the
+variables it assigns. A range over the runes of a string, which `verify` reads,
+is not written yet: its function is skipped with the reason. Go's `s[i]` of a string is its byte, a `UInt8`, and
 `s[i:j]` its bytes, with `.error .index` out of range. A Go slice or array is a
 `List` (`xs.set i v` for `xs[i] = v`, `xs ++ [a]` for `append`), and a
 `map[string]T` an `Option` of its entries sorted by key, so two maps with the
