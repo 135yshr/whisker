@@ -1,3 +1,8 @@
+# [v0.115.0](https://github.com/135yshr/whisker/compare/v0.114.0...v0.115.0) (2026-12-21)
+
+## ✨ New Features
+- [`1042998`](https://github.com/135yshr/whisker/commit/1042998)  feat: export lean models panics, divisions by zero and overflows with Except (#193) (#214) (Issues: [`#193`](https://github.com/135yshr/whisker/issues/193) [`#214`](https://github.com/135yshr/whisker/issues/214) [`#193`](https://github.com/135yshr/whisker/issues/193) [`#194`](https://github.com/135yshr/whisker/issues/194) [`#194`](https://github.com/135yshr/whisker/issues/194))
+
 # [v0.114.0](https://github.com/135yshr/whisker/compare/v0.113.1...v0.114.0) (2026-12-21)
 
 ## ✨ New Features
