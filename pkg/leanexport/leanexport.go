@@ -1115,7 +1115,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		if !ok {
 			return "", "", unsup("a call of %s is not supported", ast.ExprString(e.Fn))
 		}
-		if term, typ, err, ok := t.builtin(e, id); ok {
+		if term, typ, err, isBuiltin := t.builtin(e, id); isBuiltin {
 			return term, typ, err
 		}
 		callee, ok := t.e.funcs[id.Name]
