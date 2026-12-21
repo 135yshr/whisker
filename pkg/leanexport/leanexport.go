@@ -114,9 +114,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	// and how it is written on that: so every definition is written once to
 	// find the places it can stop of its own, and once more knowing which of
 	// those it calls can stop.
+	first, _ := e.translateAll(order)
+	e.stops = canStop(first)
 	bodies, reasons := e.translateAll(order)
-	e.stops = canStop(bodies)
-	bodies, reasons = e.translateAll(order)
 
 	// A function is exported when its own text translates and every pure
 	// function it calls is exported: settled by repeating until nothing changes.
@@ -249,24 +249,6 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	return res
 }
 
-// translateAll writes every Go function registered and every pure function
-// of the program, as far as each can be on its own, and says why of each that
-// cannot be.
-func (e *exporter) translateAll(order []*ast.FuncStmt) (bodies map[string]*body, reasons map[string]string) {
-	bodies = map[string]*body{}
-	reasons = map[string]string{}
-	e.goTranslate(bodies, reasons)
-	for _, f := range order {
-		b, why := e.translate(f)
-		if why != "" {
-			reasons[f.Name] = why
-			continue
-		}
-		bodies[f.Name] = b
-	}
-	return bodies, reasons
-}
-
 // canStop answers which definitions can stop: those with a place of their own,
 // and those that call one that can, settled by repeating until nothing
 // changes, so that functions that call each other stop together.
@@ -322,6 +304,24 @@ type exporter struct {
 	// defect names the type of what stops it, in the file's namespace.
 	stops  map[string]bool
 	defect string
+}
+
+// translateAll writes every Go function registered and every pure function
+// of the program, as far as each can be on its own, and says why of each that
+// cannot be.
+func (e *exporter) translateAll(order []*ast.FuncStmt) (bodies map[string]*body, reasons map[string]string) {
+	bodies = map[string]*body{}
+	reasons = map[string]string{}
+	e.goTranslate(bodies, reasons)
+	for _, f := range order {
+		b, why := e.translate(f)
+		if why != "" {
+			reasons[f.Name] = why
+			continue
+		}
+		bodies[f.Name] = b
+	}
+	return bodies, reasons
 }
 
 // body is a translated function: its term, and what it calls.
@@ -648,9 +648,9 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 				// pure function returns; it was read for what it must warn of,
 				// and what in it can stop still stops the function, so that is
 				// written ahead of what follows.
-				after, err := t.block(rest, tail)
-				if err != nil {
-					return "", err
+				after, aerr := t.block(rest, tail)
+				if aerr != nil {
+					return "", aerr
 				}
 				return pre + after, nil
 			}
@@ -706,9 +706,9 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 					}
 					branches[k] = text
 				}
-				after, err := t.block(rest, tail)
-				if err != nil {
-					return "", err
+				after, aerr := t.block(rest, tail)
+				if aerr != nil {
+					return "", aerr
 				}
 				if t.monadic && t.st.n > before {
 					return fmt.Sprintf("%sif %s then\n%s\nelse\n%s\n%s", pre, cond, indent(branches[0]), indent(branches[1]), after), nil
@@ -1182,7 +1182,7 @@ func (a *armBodies) written(t *fnTranslator) []string {
 
 // result answers a match written as m: the term itself, or, when an arm can
 // stop, the name what it gives is bound to.
-func (a *armBodies) result(t *fnTranslator, m, typ string, parent int) (string, string, *unsupported) {
+func (a *armBodies) result(t *fnTranslator, m, typ string, parent int) (term, ty string, u *unsupported) {
 	if a.stops() {
 		return t.st.bind(m, typ), typ, nil
 	}

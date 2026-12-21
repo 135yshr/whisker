@@ -143,7 +143,7 @@ func (s *steps) unsettle(names []string) map[string]bool {
 // words, the parts of a dotted name included.
 func mentionsAny(c string, names []string) bool {
 	words := strings.FieldsFunc(c, func(r rune) bool {
-		return !(r == '_' || r == '\'' || unicode.IsLetter(r) || unicode.IsDigit(r))
+		return r != '_' && r != '\'' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 	for _, w := range words {
 		if slices.Contains(names, w) {
