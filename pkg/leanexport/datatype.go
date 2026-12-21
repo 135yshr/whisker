@@ -380,6 +380,33 @@ func (e *exporter) ctorOf(n string) (d *dataType, variant int, ok bool) {
 	return nil, 0, false
 }
 
+// paramLetters are the names a generic type's parameters are given, as Lean
+// names them: the Greek small letters but λ, which is a word of Lean's.
+var paramLetters = []rune("αβγδεζηθικμνξοπρστυφχψω")
+
+// paramName is the name of the i-th parameter of a generic type in Lean, not
+// the program's: a parameter the program calls Nat would hide the Nat a UInt
+// is written as, and one called Whisker the Whisker.Bytes of a String. A
+// letter the file declares a name as is passed over, and past ω a letter is
+// numbered with subscript digits, which no name of a program has.
+func (e *exporter) paramName(i int) string {
+	for k := 0; ; k++ {
+		n := string(paramLetters[k%len(paramLetters)])
+		if round := k / len(paramLetters); round > 0 {
+			for _, r := range fmt.Sprint(round) {
+				n += string('₀' + r - '0')
+			}
+		}
+		if e.nameDeclared(n) || n == e.lang || n == e.resultName {
+			continue
+		}
+		if i == 0 {
+			return n
+		}
+		i--
+	}
+}
+
 // declaration writes a type as Lean declares it.
 func (e *exporter) declaration(d *dataType) string {
 	var b strings.Builder
@@ -390,9 +417,10 @@ func (e *exporter) declaration(d *dataType) string {
 	fmt.Fprintf(&b, "%s %s", kw, e.typeName(d.key))
 	e.typeParams = map[int]string{}
 	defer func() { e.typeParams = nil }()
-	for _, p := range d.params {
-		fmt.Fprintf(&b, " (%s : Type)", name(p.Name))
-		e.typeParams[p.ID] = name(p.Name)
+	for i, p := range d.params {
+		n := e.paramName(i)
+		fmt.Fprintf(&b, " (%s : Type)", n)
+		e.typeParams[p.ID] = n
 	}
 	b.WriteString(" where\n")
 	for _, v := range d.variants {

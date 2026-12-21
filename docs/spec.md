@@ -1940,8 +1940,11 @@ Three tools use contracts:
   declares with `Ok` and `Err`, not Lean's `Except`, which says where a function
   stops (`Result_` where the program declares a type called `Result`, as
   `Bytes_` and `Defect_` are where it declares `Bytes` or `Defect`). A generic
-  type of the program is a type with parameters too (`structure Pair (A : Type)
-  (B : Type)`, `Pair Int Bool`). A constructor call is the constructor applied
+  type of the program is a type with parameters too (`structure Pair (α : Type)
+  (β : Type)`, `Pair Int Bool`), named α, β, ... in order rather than as the
+  program names them, so a parameter called `Nat` or `Whisker` does not hide
+  the `Nat` a `UInt` is or the `Whisker.Bytes` a `String` is (a letter the
+  program declares a type as is passed over). A constructor call is the constructor applied
   to the fields (`Action.Write Area.Source`, `Point.mk 3 7`, `Age.mk 3`), with
   its type given when the type is generic (`(Option.some 1 : Option Int)`), as
   Lean would read the numeral as a `Nat`; `p.x` is the projection, and a field

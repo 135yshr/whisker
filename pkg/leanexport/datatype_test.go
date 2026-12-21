@@ -193,7 +193,7 @@ fn describe(r Result[Int, String]) Option[Int] {
   }
 }
 `,
-		"inductive Result (T : Type) (E : Type) where\n  | Ok (value : T)\n  | Err (error : E)\n  deriving Repr, DecidableEq\n",
+		"inductive Result (α : Type) (β : Type) where\n  | Ok (value : α)\n  | Err (error : β)\n  deriving Repr, DecidableEq\n",
 		"def parse (s : Whisker.Bytes) : Result Int Whisker.Bytes :=\n  if s == ([] : Whisker.Bytes) then\n    Result.Err ([101, 109, 112, 116, 121] : Whisker.Bytes)\n  else\n    Result.Ok 1\n",
 		"def orZero (o : Option Int) : Int :=\n  match o with\n  | Option.some n => n\n  | Option.none => 0\n",
 		"def one : Option Int := (Option.some 1 : Option Int)\n",
@@ -462,8 +462,8 @@ type Box[T] struct {
 
 fn empty(b Box[String]) Bool { b.item == None }
 `,
-		"structure Pair (A : Type) (B : Type) where\n  first : A\n  second : B\n",
-		"structure Box (T : Type) where\n  item : Option T\n  rest : List (Pair T Int)\n",
+		"structure Pair (α : Type) (β : Type) where\n  first : α\n  second : β\n",
+		"structure Box (α : Type) where\n  item : Option α\n  rest : List (Pair α Int)\n",
 		"def empty (b : Box Whisker.Bytes) : Bool := b.item == Option.none\n",
 		"def swap (p : Pair Int Bool) : Pair Bool Int := (Pair.mk p.second p.first : Pair Bool Int)\n",
 		"def make : Pair Int Int := (Pair.mk 1 2 : Pair Int Int)\n",
@@ -519,4 +519,52 @@ func TestAFieldNamedAsLeansOwnIsSkipped(t *testing.T) {
 	if why := skippedFor(r, "f"); !strings.Contains(why, "its field mk") {
 		t.Errorf("reason %q", why)
 	}
+}
+
+// A type parameter is given a name of the file's own, which no name a field's
+// type is written with can be: a parameter the program calls Nat does not
+// capture the Nat a UInt is, nor one called Whisker the Whisker.Bytes a
+// String is.
+func TestATypeParameterCapturesNoNameOfTheFile(t *testing.T) {
+	r := wantsWhisker(t, `type Box[Nat] struct {
+  item Nat
+  count UInt
+}
+
+type Tagged[Whisker, K] struct {
+  Named(tag Whisker, label String, key K, n UInt)
+  Blank
+}
+
+fn size(b Box[Bool]) UInt { b.count }
+
+fn label(x Tagged[Bool, Int]) Bool {
+  match x {
+    Named(tag, _, _, _) => tag,
+    Blank => false,
+  }
+}
+`,
+		"structure Box (α : Type) where\n  item : α\n  count : Nat\n",
+		"inductive Tagged (α : Type) (β : Type) where\n  | Named (tag : α) (label : Whisker.Bytes) (key : β) (n : Nat)\n",
+	)
+	if strings.Contains(r.Source, "(Nat : Type)") || strings.Contains(r.Source, "(Whisker : Type)") {
+		t.Errorf("a parameter is written with the program's name:\n%s", r.Source)
+	}
+}
+
+// A letter the program declares a type as is not given to a parameter, which
+// would hide the type.
+func TestATypeParameterPassesOverALetterTheProgramDeclares(t *testing.T) {
+	wantsWhisker(t, `type α struct { n Int }
+
+type Held[T] struct {
+  first α
+  second T
+}
+
+fn first(h Held[Bool]) Int { h.first.n }
+`,
+		"structure Held (β : Type) where\n  first : α\n  second : β\n",
+	)
 }
