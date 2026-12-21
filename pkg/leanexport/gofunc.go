@@ -17,9 +17,12 @@ import (
 // (goreader) is written as a definition too, named as Go names it (lib.Clamp),
 // of Go's own types: its integers are Lean's of the same width and sign, which
 // wrap around as Go's do, a string is its bytes (Whisker.Bytes, as a Whisker
-// string is), a struct of the module a structure, and a pointer an Option. What Go panics on (a division by zero, a
-// negative shift count, a nil pointer, a panic) gives .error with the kind of
-// defect (see except.go), so a proof speaks of every run, the panics included.
+// string is), s[i] its byte at i and s[i:j] its bytes from i up to j, a struct
+// of the module a structure, and a pointer an Option. A loop is a recursive
+// definition of its own (see goloop.go). What Go panics on (a division by
+// zero, a negative shift count, a nil pointer, an index out of range, a panic)
+// gives .error with the kind of defect (see except.go), so a proof speaks of
+// every run, the panics included.
 // A Whisker int handed to a Go integer it does not fit gives .error .overflow,
 // as the bridge stops the program there.
 
@@ -296,6 +299,7 @@ func topLevelSpace(s string) bool {
 
 // goTranslate writes every registered Go function, or says why it cannot be.
 func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]string) {
+	e.goLoops = map[string][]string{}
 	// A call registers what it calls, which goPackages registered already.
 	for i := 0; i < len(e.goOrder); i++ {
 		g := e.goOrder[i]
@@ -303,12 +307,16 @@ func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]strin
 			reasons[g.name] = g.why
 			continue
 		}
-		b, err := e.goBody(g)
+		b, loops, err := e.goBody(g)
 		if err != nil {
 			reasons[g.name] = err.reason
 			continue
 		}
 		bodies[g.name] = b
+		for _, l := range loops {
+			bodies[l.name] = l.b
+			e.goLoops[g.name] = append(e.goLoops[g.name], l.name)
+		}
 	}
 	// A function of a package whose name another has too was written under
 	// a name a call of the other's would take for it.
@@ -323,49 +331,64 @@ func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]strin
 
 // goTranslator writes one Go function. st gathers what the expressions of a
 // statement do before it, and monadic says the function is written into an
-// Except (see except.go).
+// Except (see except.go). names holds the names the function binds, which a
+// name made up is none of.
+//
+// scope holds the variables bound so far, which a loop's definition takes
+// as parameters when its body reads them (see goloop.go), and loops the
+// definitions of the loops written, by the loop. A translator of a loop's
+// body has loop set, and gathers in reads the names the body reads.
 type goTranslator struct {
 	e       *exporter
 	g       *goFunc
 	b       *body
 	st      *steps
 	monadic bool
+	names   map[string]bool
+	scope   []param
+	loops   map[*goreader.For]*goLoopDef
+	order   []*goLoopDef
+	loop    *goLoop
+	reads   map[string]bool
 }
 
-func (e *exporter) goBody(g *goFunc) (*body, *unsupported) {
-	t := &goTranslator{e: e, g: g, b: &body{calls: map[string]bool{}, goDef: true}}
+func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
+	t := &goTranslator{e: e, g: g, b: &body{calls: map[string]bool{}, goDef: true}, names: map[string]bool{}}
 	t.monadic = e.stops[g.name]
 	t.b.monadic = t.monadic
-	// A name made up for a binding is none of the function's own.
-	names := map[string]bool{}
 	for _, p := range g.f.Params {
-		names[goIdent(p.Name)] = true
+		t.names[goIdent(p.Name)] = true
 	}
-	goNames(g.f.Body, names)
-	t.st = &steps{taken: func(n string) bool { return names[n] }}
+	goNames(g.f.Body, t.names)
+	t.st = &steps{taken: t.taken}
 	for _, p := range g.f.Params {
 		lt, err := e.goType(p.Type)
 		if err != nil {
-			return nil, unsup("parameter %s: %s", p.Name, err.reason)
+			return nil, nil, unsup("parameter %s: %s", p.Name, err.reason)
 		}
 		t.b.params = append(t.b.params, param{name: goIdent(p.Name), typ: lt})
 	}
+	t.scope = slices.Clone(t.b.params)
 	if len(g.f.Results) != 1 {
-		return nil, unsup("it has %d results, and only one is supported", len(g.f.Results))
+		return nil, nil, unsup("it has %d results, and only one is supported", len(g.f.Results))
 	}
 	ret, err := e.goType(g.f.Results[0].Type)
 	if err != nil {
-		return nil, unsup("its result: %s", err.reason)
+		return nil, nil, unsup("its result: %s", err.reason)
 	}
 	t.b.ret = ret
 	term, err := t.stmts(g.f.Body)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	t.b.term = term
 	t.b.own = t.st.checks > 0
-	return t.b, nil
+	return t.b, t.order, nil
 }
+
+// taken reports whether n is a name the function binds, or one made up
+// already.
+func (t *goTranslator) taken(n string) bool { return t.names[n] }
 
 // goNames gathers the names the statements bind, at any depth.
 func goNames(list []goreader.Stmt, into map[string]bool) {
@@ -378,6 +401,9 @@ func goNames(list []goreader.Stmt, into map[string]bool) {
 		case *goreader.If:
 			goNames(s.Then, into)
 			goNames(s.Else, into)
+		case *goreader.For:
+			into[goIdent(s.Var)] = true
+			goNames(s.Body, into)
 		}
 	}
 }
@@ -415,9 +441,16 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			if len(s.Values) != 1 {
 				return "", unsup("%s: it returns %d results, and only one is supported", s.At, len(s.Values))
 			}
+			if t.loop != nil && len(t.loop.accs) > 0 {
+				return "", unsup("%s: the loop assigns %s, declared outside it, and also returns, which is not supported yet", s.At, t.loop.s.Accs[0])
+			}
 			x, _, err := t.expr(s.Values[0], 0)
 			if err != nil {
 				return "", err
+			}
+			if t.loop != nil {
+				// A return in a search ends the loop with what it returns.
+				return t.pure(t.st.take(), "some "+atom(x)), nil
 			}
 			return t.pure(t.st.take(), x), nil
 		case *goreader.Panic:
@@ -452,7 +485,12 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			// What a condition settled of a name assigned here no longer
 			// holds after it.
 			outer := t.st.unsettle(names)
+			inScope := len(t.scope)
+			for j, n := range names {
+				t.scope = append(t.scope, param{name: n, typ: typs[j]})
+			}
 			after, err := t.stmts(rest)
+			t.scope = t.scope[:inScope]
 			t.st.settled = outer
 			if err != nil {
 				return "", err
@@ -485,10 +523,13 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			}
 			return out, nil
 		case *goreader.For:
-			return "", unsup("%s: it has a loop, which is not supported", s.At)
+			return t.forLoop(s, rest)
 		default:
 			return "", unsup("it has a statement (%T) that is not supported", s)
 		}
+	}
+	if t.loop != nil {
+		return t.next(), nil
 	}
 	return "", unsup("a path through it ends without returning")
 }
@@ -549,6 +590,9 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 	case *goreader.Var:
 		if terr != nil {
 			return "", "", unsup("%s: %s", x.At, terr.reason)
+		}
+		if t.reads != nil {
+			t.reads[goIdent(x.Name)] = true
 		}
 		return goIdent(x.Name), ty, nil
 	case *goreader.Unary:
@@ -630,12 +674,12 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		}
 		return wrap(fmt.Sprintf("%s.ofNat %s.length", ty, atom(v)), precApp), ty, nil
 	case *goreader.Index:
-		if x.X.Type().Kind == goreader.String {
-			return "", "", unsup("%s: a byte of a string is not written yet", x.At)
+		if x.X.Type().Kind == goreader.String && !x.X.Type().Bytes {
+			return t.byteAt(x)
 		}
 	case *goreader.Slice:
-		if x.X.Type().Kind == goreader.String {
-			return "", "", unsup("%s: a part of a string is not written yet", x.At)
+		if x.X.Type().Kind == goreader.String && !x.X.Type().Bytes {
+			return t.bytesPart(x, parent)
 		}
 	case *goreader.Runes:
 		return "", "", unsup("%s: the runes of a string are not supported: a Rune is any int32, and Lean's Char only a code point", x.At)
@@ -758,6 +802,7 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 	if op.prec == precBits {
 		lp, rp = precAtom, precAtom
 	}
+	before := len(t.st.pre)
 	l, _, err := t.expr(x.X, lp)
 	if err != nil {
 		return "", "", err
@@ -771,6 +816,13 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 		settled = t.settles(x.X, true)
 	case "||":
 		settled = t.settles(x.X, false)
+	}
+	// The right side runs after the left, whose checks have then not
+	// stopped it: s[i] < 0x21 || s[i] > 0x7e checks i once.
+	for _, st := range t.st.pre[min(before, len(t.st.pre)):] {
+		if st.m == "" {
+			settled = append(settled, st.cond)
+		}
 	}
 	rpre := t.st.aside(func() {
 		t.st.assuming(settled, func() { r, _, err = t.expr(x.Y, rp) })

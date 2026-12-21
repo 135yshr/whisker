@@ -15,8 +15,8 @@ import (
 // remainder of integers by what may be 0, an operation of integers whose
 // result can leave the 64-bit range, and an int handed to a Go integer it may
 // not fit; in Go, a division by zero, a
-// negative shift count, a nil pointer, a `panic`, and a Go pointer handed to
-// Whisker that is nil. A call of a definition that can stop can stop too. A
+// negative shift count, a nil pointer, a `panic`, an index of a string out of
+// range, and a Go pointer handed to Whisker that is nil. A call of a definition that can stop can stop too. A
 // definition with no such place, that calls none that has one, returns its
 // value as it did.
 //

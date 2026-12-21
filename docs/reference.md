@@ -656,7 +656,11 @@ not fit the Go integer it is handed to, a Go `panic` or nil pointer, a call of
 one that can) gives `Except Whisker.Defect T`, with `.error .divByZero`,
 `.error .overflow` and the like where it stops, and its theorem states that it
 gives `.ok`: a proof of it shows that the function does not stop on any input
-its `requires` allows.
+its `requires` allows. A Go loop that `verify` reads is a definition of its own
+(`lib.F.loop1`), recursive on its index, that carries its termination proof, so
+`prove` asks for none: a search gives what its body returns, a fold the
+variables it assigns. Go's `s[i]` of a string is its byte, a `UInt8`, and
+`s[i:j]` its bytes, with `.error .index` out of range.
 A function marked `effect` is reported on standard error as
 `skipped: f (has side effects)`, along with
 any pure function that cannot be written, in the order they appear in the file; none
