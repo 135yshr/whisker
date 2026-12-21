@@ -1,0 +1,383 @@
+package leandiff
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/135yshr/whisker/pkg/leanexport"
+	"github.com/135yshr/whisker/pkg/leanprove"
+	"github.com/135yshr/whisker/runtime/rt"
+)
+
+// The Lean side of the comparison is a file: the exported definitions, with no
+// theorems, and a #eval! for each input that writes, a line of its own, the
+// input's number and what the definition gives on it, written as a token (see
+// value.go). The lines go to a file of their own, written as each is worked
+// out, so that a definition that does not end on an input is told by the line
+// that does not come; what #eval prints, Lean shows only when it is done.
+
+// outFile is the file the #eval lines write to, in the folder Lean runs in.
+const outFile = "whisker-compare.out"
+
+// startLine is the line written once the definitions are elaborated, before
+// the first input.
+const startLine = "start"
+
+// outFunc is the function the #eval lines write with: a name no exported file
+// declares at the top level, where it is put.
+const outFunc = "«whisker_compare_out»"
+
+// sorryTermination is what a recursive definition is given to be evaluated: a
+// proof of its termination is what the AI is asked for, and evaluating it
+// does not need one.
+const sorryTermination = "decreasing_by all_goals sorry"
+
+// evaluation is one input of a definition, to be evaluated in Lean.
+type evaluation struct {
+	def  *leanexport.Def
+	args []rt.Value
+}
+
+// leanFile writes the file that evaluates each of evals, in order, in the
+// exported file f, whose definitions defs describe.
+func leanFile(f *leanprove.File, defs []leanexport.Def, evals []evaluation) (string, error) {
+	terminations := map[string]string{}
+	for _, d := range defs {
+		if d.Recursive {
+			terminations[d.Name] = sorryTermination
+		}
+	}
+	src := withoutTheorems(f.Assemble(leanprove.Proofs{Termination: terminations}), f.Namespace)
+	var b strings.Builder
+	b.WriteString(src)
+	if !strings.HasSuffix(src, "\n") {
+		b.WriteString("\n")
+	}
+	fmt.Fprintf(&b, "\ndef %s (s : String) : IO Unit := do\n  let h ← IO.FS.Handle.mk %q .append\n  h.putStrLn s\n  h.flush\n\n", outFunc, outFile)
+	fmt.Fprintf(&b, "#eval! %s %q\n", outFunc, startLine)
+	for i, e := range evals {
+		term, err := leanTerm(f.Namespace, e)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "#eval! %s (%q ++ %s)\n", outFunc, strconv.Itoa(i)+"\t", term)
+	}
+	return b.String(), nil
+}
+
+// withoutTheorems takes the theorems out of an exported file: from the
+// comment ahead of them to the end of the namespace.
+func withoutTheorems(src, namespace string) string {
+	start := strings.Index(src, "\n-- Each theorem states a contract")
+	end := strings.LastIndex(src, "\nend "+namespace+"\n")
+	if start < 0 || end < start {
+		return src
+	}
+	return src[:start+1] + src[end+1:]
+}
+
+// leanTerm writes the term that gives, as a token, what the definition of e
+// gives on its input.
+func leanTerm(ns string, e evaluation) (string, error) {
+	call := ns + "." + e.def.Name
+	for i, a := range e.args {
+		p := e.def.Params[i]
+		lit, err := leanLiteral(ns, p.Shape, a)
+		if err != nil {
+			return "", fmt.Errorf("parameter %s of %s: %w", p.Name, e.def.Name, err)
+		}
+		call += fmt.Sprintf(" (%s : %s)", lit, leanTypeOf(ns, p.Shape))
+	}
+	if len(e.args) == 0 {
+		call = "(" + call + ")"
+	}
+	n := 0
+	if !e.def.Except {
+		return encoder(ns, e.def.Result, "("+call+")", &n), nil
+	}
+	return fmt.Sprintf(`(match %s with | .ok v0 => "ok " ++ %s | .error e => "error " ++ reprStr e)`,
+		call, encoder(ns, e.def.Result, "v0", &n)), nil
+}
+
+// leanTypeOf writes a shape's type, with the names the file declares in its
+// namespace written in full.
+func leanTypeOf(ns string, s leanexport.Shape) string {
+	switch s.Kind {
+	case leanexport.ShapeInt:
+		return "Int"
+	case leanexport.ShapeNat:
+		return "Nat"
+	case leanexport.ShapeSigned:
+		return fmt.Sprintf("Int%d", s.Bits)
+	case leanexport.ShapeUnsigned:
+		return fmt.Sprintf("UInt%d", s.Bits)
+	case leanexport.ShapeBool:
+		return "Bool"
+	case leanexport.ShapeFloat:
+		return "Float"
+	case leanexport.ShapeBytes:
+		return "(List UInt8)"
+	case leanexport.ShapeList:
+		return "(List " + leanTypeOf(ns, s.Elems[0]) + ")"
+	case leanexport.ShapeOption:
+		return "(Option " + leanTypeOf(ns, s.Elems[0]) + ")"
+	case leanexport.ShapeTuple:
+		parts := make([]string, len(s.Elems))
+		for i, e := range s.Elems {
+			parts[i] = leanTypeOf(ns, e)
+		}
+		return "(" + strings.Join(parts, " × ") + ")"
+	case leanexport.ShapeStruct:
+		return ns + "." + s.Name
+	}
+	return "Unit"
+}
+
+// leanLiteral writes a value of the program as a Lean term of the shape.
+func leanLiteral(ns string, s leanexport.Shape, v rt.Value) (string, error) {
+	bad := func() (string, error) {
+		return "", fmt.Errorf("the value %s is not one of the Lean type %s", rt.PanicReport(v), leanTypeOf(ns, s))
+	}
+	neg := func(n string) string {
+		if strings.HasPrefix(n, "-") {
+			return "(" + n + ")"
+		}
+		return n
+	}
+	switch s.Kind {
+	case leanexport.ShapeInt, leanexport.ShapeSigned, leanexport.ShapeNat, leanexport.ShapeUnsigned:
+		switch n := v.(type) {
+		case *rt.Int:
+			if n.Val < 0 && (s.Kind == leanexport.ShapeNat || s.Kind == leanexport.ShapeUnsigned) {
+				return bad()
+			}
+			return neg(strconv.FormatInt(n.Val, 10)), nil
+		case *rt.UInt:
+			return strconv.FormatUint(n.Val, 10), nil
+		}
+	case leanexport.ShapeBool:
+		if b, ok := v.(*rt.Bool); ok {
+			return strconv.FormatBool(b.Val), nil
+		}
+	case leanexport.ShapeFloat:
+		if f, ok := v.(*rt.Float); ok {
+			return fmt.Sprintf("(Float.ofBits %d)", math.Float64bits(f.Val)), nil
+		}
+	case leanexport.ShapeBytes:
+		if str, ok := v.(*rt.String); ok {
+			parts := make([]string, len(str.Val))
+			for i := range len(str.Val) {
+				parts[i] = strconv.Itoa(int(str.Val[i]))
+			}
+			return "[" + strings.Join(parts, ", ") + "]", nil
+		}
+	case leanexport.ShapeList:
+		if l, ok := v.(*rt.List); ok {
+			return literals(ns, l.Items, func(int) leanexport.Shape { return s.Elems[0] }, "[", "]")
+		}
+	case leanexport.ShapeTuple:
+		if t, ok := v.(*rt.Tuple); ok && len(t.Elems) == len(s.Elems) {
+			return literals(ns, t.Elems, func(i int) leanexport.Shape { return s.Elems[i] }, "(", ")")
+		}
+	case leanexport.ShapeStruct:
+		if l, ok := v.(*rt.List); ok && len(l.Items) == len(s.Fields) {
+			parts := make([]string, len(s.Fields))
+			for i, f := range s.Fields {
+				lit, err := leanLiteral(ns, f.Shape, l.Items[i])
+				if err != nil {
+					return "", err
+				}
+				parts[i] = f.Name + " := " + lit
+			}
+			return "({ " + strings.Join(parts, ", ") + " } : " + leanTypeOf(ns, s) + ")", nil
+		}
+	case leanexport.ShapeOption:
+		if l, ok := v.(*rt.List); ok && len(l.Items) == 0 {
+			return "none", nil
+		} else if ok && len(l.Items) == 1 {
+			lit, err := leanLiteral(ns, s.Elems[0], l.Items[0])
+			if err != nil {
+				return "", err
+			}
+			return "(some " + lit + ")", nil
+		}
+	}
+	return bad()
+}
+
+// literals writes vs, the i-th of the shape of(i), between open and closing.
+func literals(ns string, vs []rt.Value, of func(int) leanexport.Shape, open, closing string) (string, error) {
+	parts := make([]string, len(vs))
+	for i, it := range vs {
+		lit, err := leanLiteral(ns, of(i), it)
+		if err != nil {
+			return "", err
+		}
+		parts[i] = lit
+	}
+	return open + strings.Join(parts, ", ") + closing, nil
+}
+
+// encoder writes the Lean term that writes x, a term of the shape, as a
+// token; n numbers the names it binds.
+func encoder(ns string, s leanexport.Shape, x string, n *int) string {
+	fresh := func() string {
+		*n++
+		return "v" + strconv.Itoa(*n)
+	}
+	switch s.Kind {
+	case leanexport.ShapeInt, leanexport.ShapeNat, leanexport.ShapeBool:
+		return "(toString " + x + ")"
+	case leanexport.ShapeSigned:
+		return "(toString " + x + ".toInt)"
+	case leanexport.ShapeUnsigned:
+		return "(toString " + x + ".toNat)"
+	case leanexport.ShapeFloat:
+		return `("~" ++ toString ` + x + `.toBits)`
+	case leanexport.ShapeBytes:
+		return `("#[" ++ String.intercalate "," (List.map (fun (b : UInt8) => toString b.toNat) ` + x + `) ++ "]")`
+	case leanexport.ShapeList:
+		v := fresh()
+		return fmt.Sprintf(`("[" ++ String.intercalate "," (List.map (fun (%s : %s) => %s) %s) ++ "]")`,
+			v, leanTypeOf(ns, s.Elems[0]), encoder(ns, s.Elems[0], v, n), x)
+	case leanexport.ShapeOption:
+		v := fresh()
+		return fmt.Sprintf(`(match %s with | none => "nil" | some %s => "&" ++ %s)`, x, v, encoder(ns, s.Elems[0], v, n))
+	case leanexport.ShapeTuple:
+		// A product nests to the right, as (a, b, c) does.
+		names := make([]string, len(s.Elems))
+		parts := make([]string, len(s.Elems))
+		for i, e := range s.Elems {
+			names[i] = fresh()
+			parts[i] = encoder(ns, e, names[i], n)
+		}
+		return fmt.Sprintf(`(match %s with | (%s) => "(" ++ %s ++ ")")`, x, strings.Join(names, ", "), strings.Join(parts, ` ++ "," ++ `))
+	case leanexport.ShapeStruct:
+		v := fresh()
+		parts := make([]string, len(s.Fields))
+		for i, f := range s.Fields {
+			parts[i] = encoder(ns, f.Shape, v+"."+f.Name, n)
+		}
+		if len(parts) == 0 {
+			return `"{}"`
+		}
+		return fmt.Sprintf(`(match (%s : %s) with | %s => "{" ++ %s ++ "}")`, x, leanTypeOf(ns, s), v, strings.Join(parts, ` ++ "," ++ `))
+	}
+	return `"?"`
+}
+
+// Eval evaluates the file that src is, run in a folder of its own, and
+// answers the lines its #eval lines wrote. An input that takes longer than
+// perInput is the last evaluated: Lean is stopped there.
+type Eval func(ctx context.Context, src string, perInput time.Duration) (Evaluated, error)
+
+// Evaluated is what an Eval came to.
+type Evaluated struct {
+	// Lines are the lines the #eval lines wrote, in order.
+	Lines []string
+	// Stuck says that Lean was stopped, as the evaluation after the last line
+	// took longer than it is given.
+	Stuck bool
+	// Output is what Lean printed, and Status what it ended with.
+	Output string
+	Status int
+}
+
+// pollEvery is how often the lines written are looked at.
+const pollEvery = 50 * time.Millisecond
+
+// RunEval evaluates with the lean program at bin, in a new folder in dir for
+// each file. Lean is given a large stack, as the program is: a definition
+// that calls itself deep is evaluated as deep as Go runs it.
+func RunEval(bin, dir string) Eval {
+	return func(ctx context.Context, src string, perInput time.Duration) (Evaluated, error) {
+		work, err := os.MkdirTemp(dir, "compare-*")
+		if err != nil {
+			return Evaluated{}, err
+		}
+		defer os.RemoveAll(work)
+		if werr := os.WriteFile(filepath.Join(work, "Compare.lean"), []byte(src), 0o600); werr != nil {
+			return Evaluated{}, werr
+		}
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, "--tstack=1048576", "Compare.lean")
+		cmd.Dir = work
+		cmd.WaitDelay = 10 * time.Second
+		var out bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if serr := cmd.Start(); serr != nil {
+			return Evaluated{}, serr
+		}
+		// done is closed once Lean has ended, with werr what it ended with.
+		var werr error
+		done := make(chan struct{})
+		go func() {
+			werr = cmd.Wait()
+			close(done)
+		}()
+		path := filepath.Join(work, outFile)
+		var lines []string
+		last := time.Now()
+		tick := time.NewTicker(pollEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				lines = readLines(path)
+				if ctx.Err() != nil {
+					return Evaluated{}, fmt.Errorf("lean did not finish: %w", ctx.Err())
+				}
+				ev := Evaluated{Lines: lines, Output: out.String()}
+				if exit, ok := errors.AsType[*exec.ExitError](werr); ok {
+					ev.Status = exit.ExitCode()
+				} else if werr != nil {
+					return Evaluated{}, werr
+				}
+				return ev, nil
+			case <-tick.C:
+				now := readLines(path)
+				if len(now) > len(lines) {
+					lines, last = now, time.Now()
+				}
+				// The time an input has starts once the definitions are
+				// elaborated.
+				if len(lines) > 0 && time.Since(last) > perInput {
+					cancel()
+					// Lean is stopped: what it ends with says nothing more.
+					<-done
+					return Evaluated{Lines: lines, Stuck: true, Output: out.String()}, nil
+				}
+			}
+		}
+	}
+}
+
+// readLines reads the whole lines of the file at path: the last, until it
+// ends with a line break, is being written.
+func readLines(path string) []string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var lines []string
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 0, 64*1024), 1<<26)
+	for sc.Scan() {
+		lines = append(lines, sc.Text())
+	}
+	if len(data) > 0 && data[len(data)-1] != '\n' && len(lines) > 0 {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
+}
