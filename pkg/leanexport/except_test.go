@@ -1,6 +1,7 @@
 package leanexport_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +42,38 @@ func leanTakesWhole(t *testing.T, src string) {
 	}
 	if out, err := exec.Command(lean, path).CombinedOutput(); err != nil || strings.Contains(string(out), "error") {
 		t.Errorf("lean refuses the file: %v\n%s\n%s", err, out, src)
+	}
+}
+
+// leanEvals has Lean work out each expression, inside the file's namespace
+// Whisker, when lean is on the PATH, and fails the test unless each gives
+// what is wanted, as Repr writes it.
+func leanEvals(t *testing.T, src string, evals ...[2]string) {
+	t.Helper()
+	lean, err := exec.LookPath("lean")
+	if err != nil {
+		return
+	}
+	var b strings.Builder
+	for _, ev := range evals {
+		fmt.Fprintf(&b, "#eval s!\"%s = {repr (%s)}\"\n", ev[0], ev[0])
+	}
+	body, ok := strings.CutSuffix(src, "end Whisker\n")
+	if !ok {
+		t.Fatalf("the file does not end its namespace Whisker:\n%s", src)
+	}
+	path := filepath.Join(t.TempDir(), "Export.lean")
+	if err = os.WriteFile(path, []byte(body+b.String()+"\nend Whisker\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(lean, path).CombinedOutput()
+	if err != nil {
+		t.Fatalf("lean refuses the file: %v\n%s\n%s", err, out, src)
+	}
+	for _, ev := range evals {
+		if want := fmt.Sprintf("%q", ev[0]+" = "+ev[1]); !strings.Contains(string(out), want) {
+			t.Errorf("no %s in what Lean says:\n%s\n%s", want, out, src)
+		}
 	}
 }
 
@@ -218,6 +251,27 @@ func TestANameCalledPureHidesNothing(t *testing.T) {
 	)
 }
 
+// A match in a contract that binds its subject first binds it on the line of
+// the statement, so that the ensures of a function that can stop, put on one
+// line in its arm, still reads as Lean's.
+func TestAMatchInAContractBindsItsSubjectOnOneLine(t *testing.T) {
+	wantsWhisker(t, "fn u(n Int, d Int) Int\n  ensures match n { 0 => true, 1..5 => true, _ => result == 2 }\n{\n  2 / d\n}\n\n"+
+		"fn w(n Int, d Int) Int\n  ensures match [n, d] { [] => true, [x, ..rest] => x + result > 0 }\n{\n  2 / d\n}\n\n"+
+		"fn v(n Int) Int\n  ensures match n { 0 => true, 1..5 => true, _ => result == 2 }\n{\n  2\n}\n",
+		": match u n d with | .ok result => (let __s := n; if __s == 0 then true else if 1 <= __s && __s <= 5 then true else result == 2) | .error _ => False := by sorry\n",
+		": match w n d with | .ok result => (((let __s := ([n, d] : List Int); match __s with | [] => pure true | x :: rest => if x + result < -2 ^ 63 || x + result >= 2 ^ 63 then .error .overflow else pure (x + result > 0)) : Except Whisker.Defect Bool) = .ok true) | .error _ => False := by sorry\n",
+		"theorem v_ensures_1 (n : Int) (n_range : -2 ^ 63 ≤ n ∧ n < 2 ^ 63) : let __s := n; if __s == 0 then true else if 1 <= __s && __s <= 5 then true else v n == 2 := by sorry\n",
+	)
+}
+
+// A name called pure that a pattern of a contract binds does not hide the
+// pure the clause writes either.
+func TestAPatternOfAContractCalledPureHidesNothing(t *testing.T) {
+	wantsWhisker(t, "fn half(xs List[Int], d Int) Int\n  ensures match xs { [] => true, [pure, ..rest] => pure / d > 0 }\n{\n  1 / d\n}\n",
+		"| pure :: rest => if d == 0 then .error .divByZero else if pure == -2 ^ 63 && d == -1 then .error .overflow else Pure.pure (Int.tdiv pure d > 0)",
+	)
+}
+
 // Where nothing is called pure, pure is written by its short name.
 func TestPureIsWrittenShortWhereNothingHidesIt(t *testing.T) {
 	r := wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n")
@@ -244,4 +298,39 @@ func TestStructuralRecursionThatCanStop(t *testing.T) {
 		t.Errorf("no %q in:\n%s", want, r.Source)
 	}
 	leanTakesWhole(t, r.Source)
+}
+
+// A pattern or a range bound that can stop is worked out only when its arm is
+// tried, after the arms before it failed, as the program does: an arm never
+// reached does not stop the function, nor a clause of a contract.
+func TestAPatternThatCanStopStopsOnlyWhenItsArmIsTried(t *testing.T) {
+	r := wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n\n"+
+		"fn g(n Int, d Int) Int {\n  match n {\n    0 => 1,\n    half(1, d) => 2,\n    _ => 3\n  }\n}\n\n"+
+		"fn r(n Int, d Int) Int {\n  match n {\n    0 => 1,\n    1..half(1, d) => 2,\n    _ => 3\n  }\n}\n\n"+
+		"fn q(n Int, d Int) Int {\n  match n {\n    0 => 1,\n    half(10, d) => 2,\n    _ => 3\n  } + 1\n}\n\n"+
+		"fn s(n Int, d Int) Int\n  ensures match n { 0 => true, half(1, d) => result == 2, _ => true }\n{\n  2\n}\n",
+		"def g (n : Int) (d : Int) : Except Whisker.Defect Int := do\n  let __s := n\n  if __s == 0 then\n    pure 1\n  else\n    do\n      let __v1 : Int ← half 1 d\n      if __s == __v1 then\n        pure 2\n      else\n        pure 3\n",
+		"def r (n : Int) (d : Int) : Except Whisker.Defect Int := do\n  let __s := n\n  if __s == 0 then\n    pure 1\n  else\n    do\n      let __v1 : Int ← half 1 d\n      if 1 <= __s && __s <= __v1 then\n        pure 2\n      else\n        pure 3\n",
+		"def q (n : Int) (d : Int) : Except Whisker.Defect Int := do\n  let __v2 ← do\n    let __s := n\n    if __s == 0 then\n      pure 1\n    else\n      do\n        let __v1 : Int ← half 10 d\n        if __s == __v1 then\n          pure 2\n        else\n          pure 3\n  if (__v2 : Int) + 1 < -2 ^ 63 || (__v2 : Int) + 1 >= 2 ^ 63 then .error .overflow\n  pure ((__v2 : Int) + 1)\n",
+		"if __s == 0 then (pure true) else ((half 1 d) >>= fun (__v1 : Int) => if __s == __v1 then (pure (s n d == 2)) else (pure true))",
+	)
+	leanEvals(t, r.Source,
+		[2]string{"g 0 0", "Except.ok 1"}, [2]string{"g 1 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"g 1 1", "Except.ok 2"}, [2]string{"g 5 1", "Except.ok 3"},
+		[2]string{"r 0 0", "Except.ok 1"}, [2]string{"r 1 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"r 1 1", "Except.ok 2"}, [2]string{"r 1 2", "Except.ok 3"},
+		[2]string{"q 0 0", "Except.ok 2"}, [2]string{"q 5 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"q 5 2", "Except.ok 3"}, [2]string{"q 7 1", "Except.ok 4"},
+	)
+}
+
+// A divisor built from literals alone is checked at the type the checker
+// gives it, as a match subject is: Lean would read 1 - 2 as a Nat, which is
+// 0, and refuse a division that cannot divide by zero.
+func TestADivisorOfLiteralsIsCheckedAtItsType(t *testing.T) {
+	r := wantsWhisker(t, "fn f(x Int) Int { x / (1 - 2) }\n\nfn g(x Int) Int { x % (1 - 2) }\n",
+		"def f (x : Int) : Except Whisker.Defect Int := do\n  if (1 : Int) - 2 < -2 ^ 63 || (1 : Int) - 2 >= 2 ^ 63 then .error .overflow\n  if ((1 : Int) - 2) == 0 then .error .divByZero\n  if x == -2 ^ 63 && ((1 : Int) - 2) == -1 then .error .overflow\n  pure (Int.tdiv x ((1 : Int) - 2))\n",
+		"def g (x : Int) : Except Whisker.Defect Int := do\n  if (1 : Int) - 2 < -2 ^ 63 || (1 : Int) - 2 >= 2 ^ 63 then .error .overflow\n  if ((1 : Int) - 2) == 0 then .error .divByZero\n  if x == -2 ^ 63 && ((1 : Int) - 2) == -1 then .error .overflow\n  pure (Int.tmod x ((1 : Int) - 2))\n",
+	)
+	leanEvals(t, r.Source, [2]string{"f 6", "Except.ok (-6)"}, [2]string{"g 6", "Except.ok 0"})
 }

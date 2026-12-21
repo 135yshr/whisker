@@ -113,15 +113,23 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if tool == "" {
 		tool = "whisker"
 	}
-	e.defect = lang + ".Defect"
 
 	// Whether a definition can stop depends on whether those it calls can,
 	// and how it is written on that: so every definition is written once to
 	// find the places it can stop of its own, and once more knowing which of
 	// those it calls can stop.
+	first, _ := e.translateAll(order)
+	e.stops = canStop(first)
 	bodies, reasons := e.translateAll(order)
-	e.stops = canStop(bodies)
-	bodies, reasons = e.translateAll(order)
+
+	// The defects take a name nothing else in the file has: a Go package
+	// called Defect would put its functions inside them. Every package is
+	// known once every definition has been written.
+	e.defectName = "Defect"
+	for e.nameDeclared(e.defectName) {
+		e.defectName += "_"
+	}
+	e.defect = lang + "." + e.defectName
 
 	// A function is exported when its own text translates and every pure
 	// function it calls is exported: settled by repeating until nothing changes.
@@ -174,9 +182,17 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	var thms []string
 	usesExcept := false
 	if opts.Theorems {
-		taken := map[string]bool{"Defect": true}
+		taken := map[string]bool{e.defectName: true}
 		for n := range bodies {
 			taken[n] = true
+		}
+		e.idNames = map[string]bool{}
+		for _, f := range order {
+			for i := range f.Ensures {
+				if id := f.EnsuresID(i); id != "" {
+					e.idNames[ast.TheoremName(id)] = true
+				}
+			}
 		}
 		for _, f := range order {
 			if _, ok := bodies[f.Name]; !ok {
@@ -217,7 +233,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	}
 	b.WriteString("\nnamespace " + lang + "\n")
 	if usesExcept {
-		b.WriteString("\n" + defectDecl())
+		b.WriteString("\n" + defectDecl(e.defectName))
 	}
 	// The structs of the Go functions written come first, each after those
 	// it holds.
@@ -252,24 +268,6 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	b.WriteString("\nend " + lang + "\n")
 	res.Source = b.String()
 	return res
-}
-
-// translateAll writes every Go function registered and every pure function
-// of the program, as far as each can be on its own, and says why of each that
-// cannot be.
-func (e *exporter) translateAll(order []*ast.FuncStmt) (bodies map[string]*body, reasons map[string]string) {
-	bodies = map[string]*body{}
-	reasons = map[string]string{}
-	e.goTranslate(bodies, reasons)
-	for _, f := range order {
-		b, why := e.translate(f)
-		if why != "" {
-			reasons[f.Name] = why
-			continue
-		}
-		bodies[f.Name] = b
-	}
-	return bodies, reasons
 }
 
 // canStop answers which definitions can stop: those with a place of their own,
@@ -324,9 +322,47 @@ type exporter struct {
 	goStructs     map[string]*goStruct
 	goStructOrder []*goStruct
 	// stops holds, by its name in Lean, each definition that can stop, and
-	// defect names the type of what stops it, in the file's namespace.
-	stops  map[string]bool
-	defect string
+	// defect names the type of what stops it, in the file's namespace, where
+	// it is declared as defectName.
+	stops      map[string]bool
+	defect     string
+	defectName string
+	// idNames holds the names the requirement IDs of the clauses give their
+	// theorems: a theorem named by its position gives way to them.
+	idNames map[string]bool
+}
+
+// nameDeclared reports whether the file declares n, or a name inside n: a
+// function of the program, or a Go package whose functions and structs are
+// named inside it.
+func (e *exporter) nameDeclared(n string) bool {
+	if _, ok := e.funcs[n]; ok {
+		return true
+	}
+	for pkg := range e.goPkgNames {
+		if goIdent(pkg) == n {
+			return true
+		}
+	}
+	return false
+}
+
+// translateAll writes every Go function registered and every pure function
+// of the program, as far as each can be on its own, and says why of each that
+// cannot be.
+func (e *exporter) translateAll(order []*ast.FuncStmt) (bodies map[string]*body, reasons map[string]string) {
+	bodies = map[string]*body{}
+	reasons = map[string]string{}
+	e.goTranslate(bodies, reasons)
+	for _, f := range order {
+		b, why := e.translate(f)
+		if why != "" {
+			reasons[f.Name] = why
+			continue
+		}
+		bodies[f.Name] = b
+	}
+	return bodies, reasons
 }
 
 // body is a translated function: its term, and what it calls.
@@ -655,9 +691,9 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 				// pure function returns; it was read for what it must warn of,
 				// and what in it can stop still stops the function, so that is
 				// written ahead of what follows.
-				after, err := t.block(rest, tail)
-				if err != nil {
-					return "", err
+				after, aerr := t.block(rest, tail)
+				if aerr != nil {
+					return "", aerr
 				}
 				return pre + after, nil
 			}
@@ -713,9 +749,9 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 					}
 					branches[k] = text
 				}
-				after, err := t.block(rest, tail)
-				if err != nil {
-					return "", err
+				after, aerr := t.block(rest, tail)
+				if aerr != nil {
+					return "", aerr
 				}
 				if t.monadic && t.st.n > before {
 					return fmt.Sprintf("%sif %s then\n%s\nelse\n%s\n%s", pre, cond, indent(branches[0]), indent(branches[1]), after), nil
@@ -799,11 +835,12 @@ const (
 // range, as verify asks it does: a sum, a difference or a product of Ints
 // that leaves it, the smallest Int divided by -1 (for % too, which the program
 // stops on as it does on /), and a sum or a product of UInts above 2^64 or a
-// difference below 0. l and r are the operands as written. A division or
+// difference below 0. l and r are the operands as written, and d the divisor
+// as a check of its own writes it (see expr). A division or
 // remainder of Ints is written as Int.tdiv or Int.tmod, which truncate toward
 // zero as Go does, where Lean's / and % round down; that term comes back, and
 // ok is false for any other operation, which is written as it is.
-func (t *fnTranslator) arith(e *ast.BinaryExpr, kind intKind, l, r string) (term string, ok bool) {
+func (t *fnTranslator) arith(e *ast.BinaryExpr, kind intKind, l, r, d string) (term string, ok bool) {
 	op := binOps[e.Op]
 	res := l + " " + op + " " + r
 	switch {
@@ -811,7 +848,7 @@ func (t *fnTranslator) arith(e *ast.BinaryExpr, kind intKind, l, r string) (term
 		t.st.check(fmt.Sprintf("%s < %s || %s >= %s", res, minInt, res, maxInt), "overflow")
 	case kind == signedInt && (e.Op == token.SLASH || e.Op == token.PERCENT):
 		if !intLiteral(e.Left) && !literalOtherThanMinusOne(e.Right) {
-			t.st.check(fmt.Sprintf("%s == %s && %s == -1", l, minInt, r), "overflow")
+			t.st.check(fmt.Sprintf("%s == %s && %s == -1", l, minInt, d), "overflow")
 		}
 		fn := "Int.tdiv"
 		if e.Op == token.PERCENT {
@@ -985,8 +1022,17 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			return t.st.bind(m, "Bool"), "Bool", nil
 		}
 		t.st.pre = append(t.st.pre, rpre...)
+		// A divisor with no type Lean can see in a check of its own (a
+		// literal) would be read as a Nat there; it is given the checker's
+		// type.
+		d := r
+		if divides && kind != notInt && rt == "" {
+			if dt := t.typeOf(e.Right); dt != "" {
+				d = fmt.Sprintf("(%s : %s)", r, dt)
+			}
+		}
 		if divides && kind != notInt && !nonZeroLiteral(e.Right) {
-			t.st.check(r+" == 0", "divByZero")
+			t.st.check(d+" == 0", "divByZero")
 		}
 		if kind != notInt && lt == "" && rt == "" {
 			// Literals alone would be Nat's to Lean, where `1 - 2` is 0.
@@ -994,7 +1040,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			l = fmt.Sprintf("(%s : %s)", l, lt)
 		}
 		if kind != notInt {
-			if term, ok := t.arith(e, kind, l, r); ok {
+			if term, ok := t.arith(e, kind, l, r, d); ok {
 				return wrap(term, precApp), kind.lean(), nil
 			}
 		}
@@ -1184,27 +1230,17 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 	var conds []string
 	var arms armBodies
 	for _, a := range e.Arms {
-		cond := "true"
-		switch p := a.Pattern.(type) {
-		case *ast.LiteralPattern:
-			lit, _, err := t.expr(p.Value, 51)
-			if err != nil {
-				return "", "", err
-			}
-			cond = fmt.Sprintf("%s == %s", binder, lit)
-		case *ast.RangePattern:
-			lo, _, err := t.expr(p.Low, 51)
-			if err != nil {
-				return "", "", err
-			}
-			hi, _, err := t.expr(p.High, 51)
-			if err != nil {
-				return "", "", err
-			}
-			cond = fmt.Sprintf("%s <= %s && %s <= %s", lo, binder, binder, hi)
+		// A pattern is worked out only when its arm is tried, after the arms
+		// before it failed: what in it can stop is done there and nowhere else.
+		var cond string
+		var err *unsupported
+		arms.tests = append(arms.tests, t.st.aside(func() { cond, err = t.patternTest(a.Pattern, binder) }))
+		if err != nil {
+			return "", "", err
 		}
 		if a.Guard != nil {
-			g, err := t.guard(a.Guard, 36)
+			var g string
+			g, err = t.guard(a.Guard, 36)
 			if err != nil {
 				return "", "", err
 			}
@@ -1231,11 +1267,38 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 	for i := len(conds) - 2; i >= 0; i-- {
 		if arms.stops() {
 			out = t.st.branch(conds[i], bodies[i], out)
+			if len(arms.tests[i]) > 0 {
+				out = t.st.then(arms.tests[i], out)
+			}
 			continue
 		}
 		out = fmt.Sprintf("if %s then %s else %s", conds[i], bodies[i], out)
 	}
-	return arms.result(t, fmt.Sprintf("let %s := %s\n%s", binder, subj, out), typ, parent)
+	return arms.result(t, t.st.letIn(binder, subj)+out, typ, parent)
+}
+
+// patternTest writes the test of a literal or a range pattern on the
+// subject's name: "true" for _, which matches everything.
+func (t *fnTranslator) patternTest(p ast.Pattern, binder string) (string, *unsupported) {
+	switch p := p.(type) {
+	case *ast.LiteralPattern:
+		lit, _, err := t.expr(p.Value, 51)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s == %s", binder, lit), nil
+	case *ast.RangePattern:
+		lo, _, err := t.expr(p.Low, 51)
+		if err != nil {
+			return "", err
+		}
+		hi, _, err := t.expr(p.High, 51)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s <= %s && %s <= %s", lo, binder, binder, hi), nil
+	}
+	return "true", nil
 }
 
 // guard writes the guard of a match arm, which cannot stop: what it does
@@ -1251,10 +1314,13 @@ func (t *fnTranslator) guard(g ast.Expr, parent int) (string, *unsupported) {
 }
 
 // armBodies are the bodies of a match's arms, each with what it does before
-// its value, which only the arm taken does.
+// its value, which only the arm taken does. tests holds, where the arms are a
+// chain of tests, what each arm's pattern does before it is tested, which
+// only an arm tried does.
 type armBodies struct {
 	terms []string
 	pres  [][]step
+	tests [][]step
 }
 
 // add writes the body of an arm and answers its type.
@@ -1270,7 +1336,7 @@ func (a *armBodies) add(t *fnTranslator, body ast.Expr) (string, *unsupported) {
 // stops reports whether an arm can stop, which makes the whole match a term
 // of an Except.
 func (a *armBodies) stops() bool {
-	for _, p := range a.pres {
+	for _, p := range slices.Concat(a.pres, a.tests) {
 		if len(p) > 0 {
 			return true
 		}
@@ -1293,7 +1359,7 @@ func (a *armBodies) written(t *fnTranslator) []string {
 
 // result answers a match written as m: the term itself, or, when an arm can
 // stop, the name what it gives is bound to.
-func (a *armBodies) result(t *fnTranslator, m, typ string, parent int) (string, string, *unsupported) {
+func (a *armBodies) result(t *fnTranslator, m, typ string, parent int) (term, ty string, u *unsupported) {
 	if a.stops() {
 		return t.st.bind(m, typ), typ, nil
 	}
@@ -1511,6 +1577,14 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 	clause := func(x ast.Expr, result string) (string, string) {
 		t := e.newTranslator(fn, vars, result)
 		t.st.oneLine = true
+		// The names the clause's patterns bind are its locals, as a body's
+		// are: an arm is written after its names are out of scope again, and
+		// what it writes must not be hidden by them.
+		for n := range ast.Preorder(x) {
+			if b, ok := n.(*ast.BindPattern); ok {
+				t.locals[b.Name] = true
+			}
+		}
 		s, _, err := t.expr(x, 0)
 		if err != nil {
 			return "", "its contract: " + err.reason
@@ -1584,12 +1658,30 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		if why != "" {
 			return nil, false, why
 		}
+		// A clause with a requirement ID is named after it, and the ID is
+		// written above it as it was written; the checker has seen to it that
+		// no two IDs give one name. It is never renamed: when a definition
+		// has its name, the contract is left out instead. Its theorem is
+		// protected: an ID may be a name of Lean's that the statements use
+		// (Int, Bool, List), and a theorem of that name in the namespace
+		// would be what a later (n : Int) names, where a protected one is
+		// reached only by its full name. A clause with none is named by its
+		// position, and gives way to any name taken.
+		head := ""
 		tn := fmt.Sprintf("%s_ensures_%d", fn.Name, i+1)
-		for taken[tn] {
-			tn += "_"
+		if id := fn.EnsuresID(i); id != "" {
+			tn = ast.TheoremName(id)
+			if taken[tn] {
+				return nil, false, fmt.Sprintf("its requirement ID %q gives the theorem the name %s, which a definition has", id, name(tn))
+			}
+			head = "-- " + ast.RequirementIDText(id) + "\nprotected "
+		} else {
+			for taken[tn] || e.idNames[tn] {
+				tn += "_"
+			}
 		}
 		taken[tn] = true
-		out = append(out, fmt.Sprintf("theorem %s%s%s : %s := by sorry\n", tn, binders.String(), hyps.String(), s))
+		out = append(out, fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s))
 	}
 	return out, stops, ""
 }
