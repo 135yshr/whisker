@@ -812,7 +812,8 @@ An Int is Lean's Int and a UInt a Nat, each kept in its 64-bit range: a function
 can divide by zero or overflow gives an Except, .error where the program stops, and
 its theorem states that it gives .ok. A Go function's integers keep their Go width
 and wrap around as Go's do. A String is its bytes, Whisker.Bytes (List UInt8), so a
-theorem about every string covers those that are not valid UTF-8; len("é") is 2.
+theorem about every string covers those that are not valid UTF-8; len("é") is 2. A
+theorem assumes each String parameter is shorter than 2^63 bytes, as a Go string is.
 
 Formats:
   lean                   Lean 4

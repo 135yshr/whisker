@@ -635,12 +635,14 @@ assumes each parameter is in it, and `/` and `%` truncate toward zero as Go's do
 (`Int.tdiv`, `Int.tmod`). A `String`, Whisker's or Go's, is its bytes,
 `Whisker.Bytes` (`List UInt8`), not Lean's `String`, which holds only valid
 UTF-8: a theorem about every string covers those that are not valid UTF-8 too,
-a literal is the list of its UTF-8 bytes, and `len("é")` is `2`. A function that can stop (a division by what may be
-`0`, an overflow, an `Int` that does not fit the Go integer it is handed to, a Go
-`panic` or nil pointer, a call of one that can) gives `Except Whisker.Defect T`,
-with `.error .divByZero`, `.error .overflow` and the like where it stops, and
-its theorem states that it gives `.ok`: a proof of it shows that the function
-does not stop on any input its `requires` allows.
+and assumes each string parameter is shorter than 2^63 bytes, as a Go string
+is; a literal is the list of its UTF-8 bytes, and `len("é")` is `2`. A function
+that can stop (a division by what may be `0`, an overflow, an `Int` that does
+not fit the Go integer it is handed to, a Go `panic` or nil pointer, a call of
+one that can) gives `Except Whisker.Defect T`, with `.error .divByZero`,
+`.error .overflow` and the like where it stops, and its theorem states that it
+gives `.ok`: a proof of it shows that the function does not stop on any input
+its `requires` allows.
 A function marked `effect` is reported on standard error as
 `skipped: f (has side effects)`, along with
 any pure function that cannot be written, in the order they appear in the file; none

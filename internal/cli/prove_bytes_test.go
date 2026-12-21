@@ -29,7 +29,7 @@ func TestProveTakesATheoremThatHoldsOfBytesThatAreNotUTF8(t *testing.T) {
 	for _, want := range []string{
 		"abbrev Bytes := List UInt8\n",
 		"def tagged (s : Whisker.Bytes) : Whisker.Bytes := s ++ ([33] : Whisker.Bytes)\n",
-		"theorem tagged_ensures_1 (s : Whisker.Bytes) : ((tagged s).length : Int) > (s.length : Int) := by\n",
+		"theorem tagged_ensures_1 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) : ((tagged s).length : Int) > (s.length : Int) := by\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
@@ -39,13 +39,13 @@ func TestProveTakesATheoremThatHoldsOfBytesThatAreNotUTF8(t *testing.T) {
 		t.Fatalf("a sorry is left:\n%s", out)
 	}
 
-	// The proved theorem, applied to [0xff].
+	// The proved theorem, applied to [0xff], whose length is below 2^63.
 	lean, err := exec.LookPath("lean")
 	if err != nil {
 		t.Fatal(err)
 	}
 	withFF := strings.Replace(out, "\nend Whisker\n",
-		"\nexample : ((tagged [0xff]).length : Int) > (([0xff] : Whisker.Bytes).length : Int) := tagged_ensures_1 [0xff]\n\nend Whisker\n", 1)
+		"\nexample : ((tagged [0xff]).length : Int) > (([0xff] : Whisker.Bytes).length : Int) := tagged_ensures_1 [0xff] (by decide)\n\nend Whisker\n", 1)
 	path := filepath.Join(t.TempDir(), "Tagged.lean")
 	if err := os.WriteFile(path, []byte(withFF), 0o644); err != nil {
 		t.Fatal(err)

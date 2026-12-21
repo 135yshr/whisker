@@ -621,7 +621,9 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		if terr != nil {
 			return "", "", unsup("%s: %s", x.At, terr.reason)
 		}
-		// Go's len of a string is the number of its bytes.
+		// Go's len of a string is the number of its bytes. A string is shorter
+		// than 2^63 bytes, as a theorem assumes of each string parameter, so
+		// ofNat does not wrap.
 		return wrap(fmt.Sprintf("%s.ofNat %s.length", ty, atom(v)), precApp), ty, nil
 	case *goreader.Index:
 		if x.X.Type().Kind == goreader.String {

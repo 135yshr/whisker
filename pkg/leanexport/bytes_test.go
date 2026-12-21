@@ -93,8 +93,8 @@ func TestAStringPatternIsItsBytes(t *testing.T) {
 // [AC1] Bytes is declared in the namespace of the language the file is
 // written from.
 func TestBytesIsNamedInTheFilesNamespace(t *testing.T) {
-	r := export(t, "fn id(s String) String { s }\n", leanexport.Options{Language: "Meow"})
-	if !strings.Contains(r.Source, "namespace Meow\n\n"+bytesDecl) || !strings.Contains(r.Source, "def id (s : Meow.Bytes) : Meow.Bytes := s\n") {
+	r := export(t, "fn id(s String) String { s }\n", leanexport.Options{Language: "Tabby"})
+	if !strings.Contains(r.Source, "namespace Tabby\n\n"+bytesDecl) || !strings.Contains(r.Source, "def id (s : Tabby.Bytes) : Tabby.Bytes := s\n") {
 		t.Errorf("got:\n%s", r.Source)
 	}
 }
@@ -153,4 +153,24 @@ func TestAGoStringFieldAndPointerAreBytes(t *testing.T) {
 func TestAGoStringLiteralThatIsNotUTF8IsItsBytes(t *testing.T) {
 	r := exportGo(t, "func F(s string) string { return s + \"\\xff\" }\n", "fn f(s String) String { lib.f(s) }\n")
 	wants(t, r, "def lib.F (s : Whisker.Bytes) : Whisker.Bytes := s ++ ([255] : Whisker.Bytes)\n")
+}
+
+// A string of the program is shorter than 2^63 bytes, its length a Go int, as
+// a list of Lean need not be: a theorem takes each String parameter below that
+// length, named s_lt as a uint's bound is, so that a contract true of every
+// string, that its length is at most the largest Int, can be proved. Without
+// the bound it is false of a list of 2^63 bytes.
+func TestATheoremTakesEachStringBelow2To63Bytes(t *testing.T) {
+	r := wantsWhisker(t, "fn short(s String) Bool\n  ensures result\n{\n  len(s) <= 9223372036854775807\n}\n",
+		"theorem short_ensures_1 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) : short s := by sorry\n",
+	)
+	leanTakesWhole(t, strings.Replace(r.Source, ":= by sorry\n",
+		":= by\n  simp only [short, decide_eq_true_eq]\n  omega\n", 1))
+}
+
+// A string inside a tuple or a list parameter is bounded too, beside an Int.
+func TestATheoremBoundsTheStringsInsideATupleOrAList(t *testing.T) {
+	wantsWhisker(t, "fn firsts(p (String, Int), xs List[String]) Bool\n  ensures result\n{\n  true\n}\n",
+		"(p_range : p.1.length < 2 ^ 63 ∧ (-2 ^ 63 ≤ p.2 ∧ p.2 < 2 ^ 63)) (xs_lt : ∀ e ∈ xs, e.length < 2 ^ 63) : firsts p xs",
+	)
 }

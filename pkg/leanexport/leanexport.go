@@ -31,7 +31,9 @@
 // Whisker or Go holds any bytes: so a theorem about every string covers those
 // that are not valid UTF-8 as well. A literal is the list of its UTF-8 bytes,
 // len the length of the list, == and != its equality, + its ++, and Go's <,
-// <=, > and >= its order, which compares the bytes in turn as Go does.
+// <=, > and >= its order, which compares the bytes in turn as Go does. A list
+// can be any length, and a string is shorter than 2^63 bytes, its length a Go
+// int: a theorem assumes each string parameter is.
 //
 // The file is a starting point for a proof, not a proof: what Lean checks of it
 // is that it is well-typed, and where Whisker and Lean differ the file says so.
@@ -1120,7 +1122,10 @@ func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident) (term, typ string
 	if err != nil {
 		return "", "", err, true
 	}
-	// A string's length is far below 2^63, so it asks nothing.
+	// It asks nothing: a theorem takes each string parameter shorter than
+	// 2^63 bytes, and the program holds no longer string, so the length is an
+	// Int of the program. A longer one built in Lean (s ++ s) is one the
+	// program never reaches.
 	return "(" + atom(s) + ".length : Int)", "Int", nil, true
 }
 
@@ -1360,9 +1365,9 @@ func boundNames(stmts []ast.Stmt, into map[string]bool) {
 	}
 }
 
-// rangeBound is the statement that every integer inside the value v of type t
-// is in the range a Whisker one holds: an Int between -2^63 and 2^63, a UInt
-// below 2^64; or "" when t holds none. signed says whether an Int is among
+// rangeBound is the statement that every integer and string inside the value v
+// of type t is in the range a Whisker one holds: an Int between -2^63 and 2^63,
+// a UInt below 2^64, a String shorter than 2^63 bytes; or "" when t holds none. signed says whether an Int is among
 // them. A tuple is bounded part by part (a tuple of Lean is a pair nested to
 // the right, so the parts are v.1, v.2.1 and so on), and a List by `∀ e ∈ v`,
 // where fresh names the bound variable. depth keeps the variables of lists
@@ -1373,6 +1378,10 @@ func rangeBound(t types.Type, v string, fresh func() string, depth int) (bound s
 		return fmt.Sprintf("%s ≤ %s ∧ %s < %s", minInt, v, v, maxInt), true
 	case types.UIntType:
 		return v + " < " + maxUInt, false
+	case types.StringType:
+		// A string of the program is shorter than 2^63 bytes; a list of Lean
+		// can be any length.
+		return v + ".length < " + maxInt, false
 	case types.TupleType:
 		var parts []string
 		for i, el := range tt.Elems {
@@ -1564,11 +1573,11 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		return n
 	}
 	var hyps strings.Builder
-	// An int is an Int here and a uint a Nat, which have no bounds: the
-	// theorem is about the values they can hold, so each int, wherever it sits
-	// in a parameter (in a tuple, in a list), is in the 64-bit range, named
-	// x_range, and each uint below 2^64, named x_lt when no int is bounded
-	// beside it.
+	// An int is an Int here, a uint a Nat and a string a List UInt8, which
+	// have no bounds: the theorem is about the values they can hold, so each
+	// int, wherever it sits in a parameter (in a tuple, in a list), is in the
+	// 64-bit range, named x_range, and each uint below 2^64 and each string
+	// shorter than 2^63 bytes, named x_lt when no int is bounded beside them.
 	for _, p := range b.params {
 		bound, signed := rangeBound(p.src, name(p.name), func() string {
 			n := "e"
