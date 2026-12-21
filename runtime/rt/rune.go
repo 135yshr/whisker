@@ -102,7 +102,7 @@ func RuneToInt(c Value) Value {
 	refuseFailure(c)
 	r, ok := c.(*Rune)
 	if !ok {
-		return Defect("error: runeToInt takes a Rune, but this is %s", typeNameOf(c))
+		return Defectf("error: runeToInt takes a Rune, but this is %s", typeNameOf(c))
 	}
 	return NewInt(int64(r.Val))
 }
@@ -113,7 +113,7 @@ func IntToRune(n Value) Value {
 	refuseFailure(n)
 	i, ok := n.(*Int)
 	if !ok {
-		return Defect("error: intToRune takes an Int, but this is %s", typeNameOf(n))
+		return Defectf("error: intToRune takes an Int, but this is %s", typeNameOf(n))
 	}
 	if !ValidRune(i.Val) {
 		return None()
@@ -126,13 +126,13 @@ func RunesToString(cs Value) Value {
 	refuseFailure(cs)
 	list, ok := cs.(*List)
 	if !ok {
-		return Defect("error: runesToString takes a List of Runes, but this is %s", typeNameOf(cs))
+		return Defectf("error: runesToString takes a List of Runes, but this is %s", typeNameOf(cs))
 	}
 	var b strings.Builder
 	for _, item := range list.Items {
 		r, ok := item.(*Rune)
 		if !ok {
-			return Defect("error: runesToString takes a List of Runes, but it holds a %s", typeNameOf(item))
+			return Defectf("error: runesToString takes a List of Runes, but it holds a %s", typeNameOf(item))
 		}
 		b.WriteRune(r.Val)
 	}

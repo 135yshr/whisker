@@ -122,9 +122,9 @@ func (interp *Interpreter) checkRuneArgs(key string, args []rt.Value) {
 		}
 		switch _, isRune := a.(*rt.Rune); {
 		case kinds[i] == 'r' && !isRune && isInt(a):
-			panic(rt.Defect("error: Argument %d: expected Rune but got %s%s", i+1, a.Type(), types.RuneWantedNote))
+			panic(rt.Defectf("error: Argument %d: expected Rune but got %s%s", i+1, a.Type(), types.RuneWantedNote))
 		case kinds[i] == 'i' && isRune:
-			panic(rt.Defect("error: Argument %d: expected Int but got Rune%s", i+1, types.IntWantedNote))
+			panic(rt.Defectf("error: Argument %d: expected Int but got Rune%s", i+1, types.IntWantedNote))
 		}
 	}
 }
@@ -704,7 +704,7 @@ func (interp *Interpreter) checkTypedReturn(fn *ast.FuncStmt, result rt.Value) r
 		_, f = rt.TryAsBool(result)
 	}
 	if f != nil {
-		return rt.Defect("%s", f.Msg())
+		return rt.Defectf("%s", f.Msg())
 	}
 	return result
 }
@@ -819,7 +819,7 @@ func (interp *Interpreter) evalNode(expr ast.Expr, env *Environment) rt.Value {
 	case *ast.BlockExpr:
 		return interp.evalValueBlock(e.Stmts, env.Child())
 	default:
-		panic(rt.Defect("error: unsupported expression: %T", expr))
+		panic(rt.Defectf("error: unsupported expression: %T", expr))
 	}
 }
 
@@ -831,7 +831,7 @@ func (interp *Interpreter) evalUnary(e *ast.UnaryExpr, env *Environment) rt.Valu
 	case token.NOT:
 		return rt.Not(right)
 	default:
-		panic(rt.Defect("error: unsupported unary operator: %v", e.Op))
+		panic(rt.Defectf("error: unsupported unary operator: %v", e.Op))
 	}
 }
 
@@ -881,7 +881,7 @@ func (interp *Interpreter) evalBinary(e *ast.BinaryExpr, env *Environment) rt.Va
 	case token.GTE:
 		return rt.GreaterEqual(left, right)
 	default:
-		panic(rt.Defect("error: unsupported binary operator: %v", e.Op))
+		panic(rt.Defectf("error: unsupported binary operator: %v", e.Op))
 	}
 }
 
@@ -1065,7 +1065,7 @@ func (interp *Interpreter) evalMemberCallPlain(member *ast.MemberExpr, rawArgs [
 	if k, ok := obj.(*rt.Struct); ok {
 		// _ only goes in a call to Go, and a field of a struct is not one.
 		if sawOut {
-			panic(rt.Defect("error: _ marks a Go out-parameter, so it only goes in a call to a Go function"))
+			panic(rt.Defectf("error: _ marks a Go out-parameter, so it only goes in a call to a Go function"))
 		}
 		// Struct field that is a function
 		field := k.GetField(member.Member)
@@ -1244,7 +1244,7 @@ func (interp *Interpreter) evalMember(e *ast.MemberExpr, env *Environment) rt.Va
 		wrote := e.Object.(*ast.Ident).Name
 		member, _ := interp.goMember(wrote, pkg, e.Member)
 		if _, isType := goTypeMember(member); isType {
-			panic(rt.Defect("error: %s.%s is a Go type, not a value, so it cannot be used as one", wrote, e.Member))
+			panic(rt.Defectf("error: %s.%s is a Go type, not a value, so it cannot be used as one", wrote, e.Member))
 		}
 		return interp.goRunes(rt.FromGo(member.Interface()), e, e)
 	}
@@ -1310,7 +1310,7 @@ func (interp *Interpreter) evalPipe(e *ast.PipeExpr, env *Environment) rt.Value 
 		if fn, ok := fnVal.(*rt.Func); ok {
 			return rt.Call(fn, args...)
 		}
-		panic(rt.Defect("error: pipe target is not callable"))
+		panic(rt.Defectf("error: pipe target is not callable"))
 	}
 
 	// x |=| f → f(x).
@@ -1398,7 +1398,7 @@ func (interp *Interpreter) notYetBound(name string) (rt.Value, bool) {
 	if !interp.topLevelBindings[name] {
 		return nil, false
 	}
-	return rt.Defect("error: %s is used before it is bound", name), true
+	return rt.Defectf("error: %s is used before it is bound", name), true
 }
 
 // --- Try ---
@@ -1590,27 +1590,27 @@ func (interp *Interpreter) importAsWritten(s *ast.FetchStmt, spec string) string
 
 //go:noinline
 func failDepth(limit int) {
-	rt.Defect("error: recursion depth exceeded (%d calls deep)", limit)
+	rt.Defectf("error: recursion depth exceeded (%d calls deep)", limit)
 }
 
 //go:noinline
 func failNotCallable(v rt.Value) rt.Value {
-	return rt.Defect("error: %s is not callable", v.Type())
+	return rt.Defectf("error: %s is not callable", v.Type())
 }
 
 //go:noinline
 func failMemberNotCallable(typeName, member string) rt.Value {
-	return rt.Defect("error: %s.%s is not callable", typeName, member)
+	return rt.Defectf("error: %s.%s is not callable", typeName, member)
 }
 
 //go:noinline
 func failUndefinedFunc(name string) rt.Value {
-	return rt.Defect("error: undefined function %s", name)
+	return rt.Defectf("error: undefined function %s", name)
 }
 
 //go:noinline
 func failArity(name string, want, got int) {
-	rt.Defect("error: %s requires %d argument(s), got %d", name, want, got)
+	rt.Defectf("error: %s requires %d argument(s), got %d", name, want, got)
 }
 
 // goRunes makes a Rune of what Go answered where a rune is. The checker's type

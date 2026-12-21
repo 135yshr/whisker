@@ -1,3 +1,8 @@
+# [v0.116.0](https://github.com/135yshr/whisker/compare/v0.115.0...v0.116.0) (2026-12-21)
+
+## ✨ New Features
+- [`f29d9b0`](https://github.com/135yshr/whisker/commit/f29d9b0)  feat: export go writes a Whisker file as a Go package (#215) (Issues: [`#215`](https://github.com/135yshr/whisker/issues/215) [`#211`](https://github.com/135yshr/whisker/issues/211))
+
 # [v0.115.0](https://github.com/135yshr/whisker/compare/v0.114.0...v0.115.0) (2026-12-21)
 
 ## ✨ New Features

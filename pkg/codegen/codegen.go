@@ -405,11 +405,15 @@ func (g *Generator) genTopLevelStmt(stmt ast.Stmt) (string, error) {
 
 // isGeneratedName reports whether a name is one the generator emits itself.
 //
-// Hoisting such a binding to package scope would redeclare that identifier —
-// `main := 5` against the program's own entry point — so it stays a local
-// of the wrapper, exactly where it was before hoisting existed. It is then
-// invisible to functions, but a binding named after the entry point always was.
+// Hoisting such a binding to package scope would redeclare that identifier,
+// so it stays a local of the wrapper, exactly where it was before hoisting
+// existed. A name goIdent renames is not one of them: `main := 5` is written
+// rt_kw_main, which the generator never emits, so it is hoisted and functions
+// read it as they read any binding.
 func isGeneratedName(name string) bool {
+	if goIdent(name) != name {
+		return false
+	}
 	switch name {
 	case "main", "__main", "rt", "init", "__mutant":
 		return true

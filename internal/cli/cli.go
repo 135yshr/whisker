@@ -694,6 +694,7 @@ Commands:
   guard -since <rev> [files]   Report declarations loosened since a git revision
   check [-since <rev>] [files] Run verify -strict and guard together, the CI gate
   export lean <file> [-o out]  Write pure functions and contracts as Lean 4
+  export go <file> -o <dir>    Write pure functions as a Go package to import
   prove <file> [-o out]        Have an AI prove the contracts in Lean, checked by Lean
   version                      Show version info
   help [command]               Show help for a command
@@ -793,6 +794,9 @@ Examples:
   whisker fmt examples/fibonacci.wsk`,
 
 		"export": `Usage: whisker export lean <file.wsk> [-o out.lean]
+       whisker export go <file.wsk> -o <dir> [-package name]
+
+export lean
 
 Write the pure functions of a file (those not marked effect) as Lean 4, so that they
 can be proved about there. Each function becomes a def, ordered so that every one comes after
@@ -815,12 +819,45 @@ and wrap around as Go's do. A String is its bytes, Whisker.Bytes (List UInt8), s
 theorem about every string covers those that are not valid UTF-8; len("é") is 2. A
 theorem assumes each String parameter is shorter than 2^63 bytes, as a Go string is.
 
+export go
+
+Write the file as a Go package, into <dir>, for the Go module <dir> is in to
+import: its import path is that directory's within the module. The package is
+named after the file, lower-cased and with what is not a letter or a digit left
+out (order-rules.wsk is package orderrules), unless -package names it.
+
+Every pure top-level function is exported, with the first letter of its name
+upper-cased (checkPassword is CheckPassword). An effect fn is not, and is
+reported on standard error as "skipped: f (has side effects, ...)": effects stay
+in the Go service. The file is type-checked with purity checked strictly (run
+whisker check to verify its contracts): a function that cannot be shown to have no side effects (it
+calls a method of a Go value, or a value whose type is not known) is an error
+until it is declared effect fn, and is then skipped. Nor is a generic function, reported as skipped too; the
+exported functions can still call it. The top-level bindings run once, in
+order, as the package is loaded, and one with side effects fails the command;
+every other top-level statement, and every test, is left out and reported as
+skipped. A Result[T, E] is returned as (T, error), a Result[Unit, E] as just
+error. An Err is an *Error[E], which errors.As gives back given a pointer to an
+*Error[E], whatever E is, and whose Value is the E; when E is a sum type (a Go
+interface), errors.As also gives the E itself. A function that returns Unit
+returns nothing. A broken contract, an overflow or a division by zero panics with a
+*rt.Defect. A record is a Go struct with its fields upper-cased, a sum type an
+interface with a struct for each variant, a tuple Tuple2 to Tuple8. A function
+that takes or gives what Go cannot be handed, such as a function value, fails
+the command, which names the function and the type.
+
+The package imports github.com/135yshr/whisker/runtime/rt: the module requires
+github.com/135yshr/whisker at the version of this whisker.
+
 Formats:
   lean                   Lean 4
+  go                     a Go package
 
 Examples:
   whisker export lean abs.wsk
-  whisker export lean abs.wsk -o Abs.lean`,
+  whisker export lean abs.wsk -o Abs.lean
+  whisker export go order-rules.wsk -o internal/rules
+  whisker export go order-rules.wsk -o internal/rules -package rules`,
 
 		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n]
 

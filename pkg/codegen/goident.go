@@ -6,15 +6,33 @@ const kwPrefix = "rt_kw_"
 
 // goReserved holds the names Go would reject — or misread — as the name of a
 // variable, function or parameter, plus the identifiers the generated program
-// itself relies on (`main`, `init`, and the `rt` runtime alias). A Whisker
-// program may use any of them freely, so they are renamed on the way out.
+// itself relies on (`main`, `init`, the `rt` runtime alias and `fmt`, which a
+// package written by export go imports). A Whisker program may use any of
+// them freely, so they are renamed on the way out.
+//
+// The names Go predeclares are among them: generated code calls make, len
+// and panic, writes [T any] and int64, and a function or binding of the same
+// name at package scope would take them over.
 var goReserved = map[string]bool{
 	"break": true, "case": true, "chan": true, "const": true, "continue": true,
 	"default": true, "defer": true, "else": true, "fallthrough": true, "for": true,
 	"func": true, "go": true, "goto": true, "if": true, "import": true,
 	"interface": true, "map": true, "package": true, "range": true, "return": true,
 	"select": true, "struct": true, "switch": true, "type": true, "var": true,
-	"_": true, "main": true, "init": true, "rt": true,
+	"_": true, "main": true, "init": true, "rt": true, "fmt": true,
+
+	// Go's universe scope: types, constants, nil and the builtin functions.
+	"any": true, "bool": true, "byte": true, "comparable": true,
+	"complex64": true, "complex128": true, "error": true,
+	"float32": true, "float64": true,
+	"int": true, "int8": true, "int16": true, "int32": true, "int64": true,
+	"rune": true, "string": true,
+	"uint": true, "uint8": true, "uint16": true, "uint32": true, "uint64": true, "uintptr": true,
+	"true": true, "false": true, "iota": true, "nil": true,
+	"append": true, "cap": true, "clear": true, "close": true, "complex": true,
+	"copy": true, "delete": true, "imag": true, "len": true, "make": true,
+	"max": true, "min": true, "new": true, "panic": true, "print": true,
+	"println": true, "real": true, "recover": true,
 }
 
 // goIdent maps a Whisker identifier to the name written in the generated Go.

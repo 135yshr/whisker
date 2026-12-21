@@ -1951,6 +1951,10 @@ Three tools use contracts:
   does; `prove` names it as the file does, `### termination lib.Depth`.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
   fill in each `sorry`; see [Prove](#prove).
+- `whisker export go <file> -o <dir>` writes the file as a Go package that a Go
+  service imports, so the functions `verify` and `prove` proved are the ones it
+  calls, with their contracts checked on every call; see [A Go
+  package](#a-go-package).
 
 #### Prove
 
@@ -4588,8 +4592,196 @@ above it, but has its value only once its line has run (see
 The `whisker` command transpiles the program to a Go `package main`: functions
 and types become Go declarations, and the top-level statements become the body
 of Go's `main`. `whisker transpile` shows that Go source, and `whisker build`
-compiles it into a native binary.
+compiles it into a native binary. `whisker export go` writes it as a package
+for a Go module to import instead (see [A Go package](#a-go-package)).
 
 A file named `foo_test.wsk` is a test file; `whisker test` reads `foo.wsk`
 alongside it, and runs the tests bound at its top level and its
 `exampleXxx`, `propXxx` and `fuzzXxx` functions (see the [standard library reference](stdlib.md#test-files)).
+
+### A Go package
+
+`whisker export go <file> -o <dir> [-package name]` writes a `.wsk` file as a
+Go package, one file in `<dir>`, for the Go module `<dir>` is in to import: its
+import path is that directory's within the module. The package is named after
+the file, lower-cased, with everything that is not a letter or a digit left out
+(`order-rules.wsk` is `package orderrules`); `-package` names it otherwise. A
+name that is not a Go identifier, is a Go keyword, or is `main` is refused, and
+so is `init`, which Go builds but cannot import unless the import renames it
+(`init` must be a func); so is a file name that makes none, with a message
+saying to give `-package`.
+The package is written to `<name>.go`, so a name the go command would not
+build as the package is refused too: one that starts with `_`, ends in `_test`
+(a test file), or ends in `_` and a system or an architecture, such as
+`rules_windows` or `rules_arm64` (built only there).
+
+The file is type-checked with purity checked strictly, as `verify -strict` does
+(see [Pure Functions and Effects](#pure-functions-and-effects)), and a file
+with an error is refused with it. Contracts are not verified here: run
+`whisker check` (or `whisker verify`) for that, as CI does. So a function that cannot be shown
+to have no side effects, because it calls a method of a Go value or a value
+whose type is not known, has to be declared `effect fn`: left unmarked it is an
+error that names it (`function note is pure, so it cannot call
+os.stdout.writeString, ...; declare it as effect fn`), and declared, it is
+skipped as any `effect fn` is. Nothing new is written in the language to export
+a function:
+
+- **Every pure top-level function is exported**, under its name with the first
+  letter upper-cased: `checkPassword` is `CheckPassword`. A function that cannot
+  be, because its name has no upper-case first letter, fails the command.
+- **An `effect fn` is not exported**, and is named on standard error as
+  `skipped: f (has side effects, which stay in the Go service)`: effects belong
+  to the Go service, and what is exported is what can be proved. Its code is
+  still in the package, unexported.
+- **A generic function is not exported** either, since its type parameter is
+  no one Go type: it is named on standard error as `skipped: pick (is generic,
+  and its type parameter T is no one Go type)`, and it does not fail the
+  command. Its code is in the package, so the exported functions that call it
+  work as they do in Whisker (`fn clamp(n Int) Int { pick(n > 100, 100, n) }`
+  is exported as `Clamp`).
+- **The top level.** Its bindings, which the functions may read, run once, in
+  the package's `func init`, in the order of the file. A binding whose value
+  has side effects (it calls an `effect fn`, `print`, a Go function that is not
+  pure, or a method of a Go value, say) would have them in the Go service as it
+  imports the package, so it fails the command, naming the binding and what has
+  the effect:
+  `error: Cannot export the binding base to Go: it is run as the package is
+  loaded, and it would call loud, which has side effects`. Every other
+  top-level statement (a `print`) is left out and named on standard error as
+  `skipped: the statement at line N (...)`, and so is a test, a property, a
+  fuzz target or an example (`exampleXxx`): `skipped: exampleAdd (is a test,
+  which a package does not run)`.
+- **Names.** A function, binding or parameter may have a name Go predeclares
+  (`make`, `len`, `panic`, `any`, `int64`) or `fmt`: its unexported code is
+  renamed in the package, and the exported function keeps its upper-cased name
+  (`fn make` is `Make`). So is a type or variant named `rt` (the runtime the
+  package imports), `fmt` or as Go predeclares: `type rt struct` is the Go
+  type `rt_kw_rt`. A type parameter is given a fresh name, so that one named as
+  Go predeclares or as a type of the package hides nothing: `type Box[any]` is
+  `type Box[__T1 any]`.
+
+Values cross between Go and Whisker as the bridge of `import go` converts them,
+and the package converts at the boundary of each exported function:
+
+| Whisker | Go |
+|---------|----|
+| `Int`, `UInt`, `Float`, `Bool`, `String`, `Rune` | `int64`, `uint64`, `float64`, `bool`, `string`, `rune` |
+| `Unit` | no result, or just `error` for `Result[Unit, E]`; `struct{}` inside a struct, a tuple, a list or a parameter |
+| `List[T]` | `[]T` |
+| `Dict[V]` | `map[string]V` |
+| a tuple `(A, B)` | `Tuple2[A, B]`, with fields `V0`, `V1`; up to `Tuple8` |
+| a record `type Order struct { total Int }` | `type Order struct { Total int64 }`: the fields upper-cased |
+| a new type `type UserId Int` | `type UserId int64` |
+| a sum type `type Shape struct { Circle(radius Float), Dot }` | `type Shape interface { ... }`, and `type Circle struct { Radius float64 }`, `type Dot struct{}` |
+| `Option[T]` | the sum type `Option[T]`, of `Some[T]{Value}` and `None[T]{}` |
+| an alias | the type it names |
+
+The Go types are generated in the package, for the types its exported functions
+reach, and a generic record or sum is a generic Go type (`Pair[A, B]`). A sum
+type's interface has one unexported method, so its variant structs are the only
+types that satisfy it: a Go caller takes a value apart with a type switch,
+`case rules.Circle:`, and cannot make one that is none of the variants. A
+variant may also be handed in by pointer; a nil one, or a nil interface, is a
+defect.
+
+**`Result[T, E]`** returned by an exported function is `(T, error)`. An `Ok(v)`
+is `v` and a nil error. An `Err(e)` is the zero `T` and an `*Error[E]`, a type
+generated in the package whose `Value` is `e` and whose `Error()` is `e` as the
+program writes it. `errors.As` gives it back given a pointer to an
+`*Error[E]`, whatever `E` is: `var e *rules.Error[string]; errors.As(err, &e)`,
+and `e.Value` is the `e`. When `E` is a sum type, which is a Go interface,
+`errors.As` also gives the `e` itself, given a pointer to the sum type (`var pe
+rules.PasswordError`). It cannot be given a pointer to any other `E` (a
+`string`, a record, or one variant's struct): Go's `errors.As` takes only a
+pointer to an interface or to a type that is an error, and `go vet` refuses the
+call. Anywhere else, a `Result` is an ordinary sum, `Result[T, E]` of `Ok[T,
+E]` and `Err[T, E]`.
+
+**`Unit`** is written as Go writes it. A `Result[Unit, E]` returned by an
+exported function is just `error`: `nil` for `Ok(())`, and an `*Error[E]` for
+an `Err(e)` (`fn validate(n Int) Result[Unit, String]` is `func Validate(n
+int64) error`). A function whose result is `Unit` returns nothing (`fn
+mustBePositive(n Int) Unit` is `func MustBePositive(n int64)`). Where Go has to
+have a type for it, inside a record, a variant, a tuple, a `List`, a `Dict`, an
+`Option` or the `E` of a `Result`, or as a parameter, a `Unit` is `struct{}`:
+`List[Unit]` is `[]struct{}`.
+
+**A defect** (a broken `requires` or `ensures`, an overflow, a division by
+zero) panics with a `*rt.Defect`, from `github.com/135yshr/whisker/runtime/rt`,
+as a Whisker program stops there: its `Error()` is the report the program would
+print, naming the clause and the values. A broken `requires`, and a defect
+raised converting what Go handed in (a nil variant), name the line of Go that
+made the call. The signatures stay as the functions declare them,
+and a caller that wants to go on recovers the panic. Where a report says the
+program was is kept for the whole process, so calls from several goroutines at
+once can name each other's lines; what is checked is not affected.
+
+**What Go cannot be handed.** A pure function that takes or gives a function, a
+`Dynamic`, a `Decoder`, a value held from Go, a tuple of more than eight, or a
+variant field declared without a type fails the command: each is named on
+standard error with the type, `error: Cannot export apply to Go: its parameter
+f is fn(Int) Int, which Go cannot be handed`, and nothing is written. So do two
+things that would have one Go name, such as `fn order` and `type Order`.
+
+**The runtime.** The package imports `github.com/135yshr/whisker/runtime/rt`,
+which the importing module requires at the version of the `whisker` that wrote
+the package; the package's comment says which. **Proofs**: `verify`, `prove`
+and `check` prove the `.wsk`, and the package is written from the same file, so
+what was proved is what is imported. Write the package again when the file
+changes.
+
+```whisker
+// order-rules.wsk
+type PasswordError struct {
+  TooShort(min Int)
+  NoDigit
+}
+
+fn unitPrice(total Int, count Int) Int
+  requires count > 0
+  requires total >= 0
+  ensures result <= total
+{
+  total / count
+}
+
+fn checkPassword(p String) Result[String, PasswordError] {
+  if len(p) < 8 { Err(TooShort(8)) } else { Ok(p) }
+}
+```
+
+```text
+whisker verify order-rules.wsk
+whisker export go order-rules.wsk -o internal/rules -package rules
+```
+
+```go
+price := rules.UnitPrice(1200, 3) // 400
+_, err := rules.CheckPassword("short")
+var pe rules.PasswordError
+if errors.As(err, &pe) {
+	switch e := pe.(type) {
+	case rules.TooShort:
+		fmt.Println("at least", e.Min) // at least 8
+	case rules.NoDigit:
+		fmt.Println("needs a digit")
+	}
+}
+rules.UnitPrice(1200, 0) // panics with a *rt.Defect: unitPrice requires count > 0
+```
+
+When `E` is not a sum type, the error is read as an `*Error[E]`:
+
+```whisker
+fn half(n Int) Result[Int, String] {
+  if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
+}
+```
+
+```go
+_, err := rules.Half(3)
+var e *rules.Error[string]
+if errors.As(err, &e) {
+	fmt.Println(e.Value) // odd
+}
+```
