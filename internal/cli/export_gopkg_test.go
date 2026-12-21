@@ -140,6 +140,72 @@ func TestExportGoRefusesABindingThatCallsGo(t *testing.T) {
 	}
 }
 
+// noteWsk is a function that calls a method of a Go value, which cannot be
+// shown to have no side effects, and a binding that calls it.
+const noteWsk = `import go "os"
+
+fn note(s String) Int {
+  _ := os.stdout.writeString(s)
+  1
+}
+
+loaded := note("loaded\n")
+
+fn add(a Int) Int { a + loaded }
+`
+
+// export go checks the file as whisker check does, strictly: a function that
+// calls a method of a Go value is not pure unless declared effect fn, so it is
+// neither exported as pure nor run as the package is loaded.
+func TestExportGoRefusesAnUnmarkedFunctionThatCallsAGoMethod(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "rules")
+	_, errs, code := exportGo(t, "rules.wsk", noteWsk, "-o", dir)
+	if code == 0 || !strings.Contains(errs, "function note is pure") || !strings.Contains(errs, "declare it as effect fn") {
+		t.Errorf("code %d:\n%s", code, errs)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Errorf("nothing should be written when the file does not check")
+	}
+}
+
+// Declared effect fn, the function is skipped, and the package written.
+func TestExportGoSkipsAnEffectFunctionThatCallsAGoMethod(t *testing.T) {
+	dir := t.TempDir()
+	src := strings.Replace(noteWsk, "fn note(", "effect fn note(", 1)
+	src = strings.Replace(src, "loaded := note(\"loaded\\n\")\n", "loaded := 1\n", 1)
+	_, errs, code := exportGo(t, "rules.wsk", src, "-o", dir)
+	if code != 0 || !strings.Contains(errs, "skipped: note (has side effects") {
+		t.Fatalf("code %d:\n%s", code, errs)
+	}
+	if _, out := readGo(t, dir); strings.Contains(out, "func Note(") || !strings.Contains(out, "func Add(") {
+		t.Errorf("note should be skipped and add exported:\n%s", out)
+	}
+}
+
+// A binding that calls such an effect fn is refused, naming the binding.
+func TestExportGoRefusesABindingThatCallsAnEffectFunctionThatCallsGo(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "rules")
+	src := strings.Replace(noteWsk, "fn note(", "effect fn note(", 1)
+	_, errs, code := exportGo(t, "rules.wsk", src, "-o", dir)
+	if code == 0 || !strings.Contains(errs, "Cannot export the binding loaded") || !strings.Contains(errs, "note") {
+		t.Errorf("code %d:\n%s", code, errs)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Errorf("nothing should be written when the package cannot be")
+	}
+}
+
+// The help says the file is checked as whisker check checks it, and that a
+// function that cannot be shown pure has to be declared effect fn.
+func TestExportGoHelpSaysTheFileIsCheckedStrictly(t *testing.T) {
+	help := strings.Join(strings.Fields(helpText(t, "export")), " ")
+	for _, want := range []string{"checked as whisker check checks it", "until it is declared effect fn, and is then skipped"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("whisker help lacks %q:\n%s", want, help)
+		}
+	}
+}
+
 // errors.As panics given a pointer to a string or a record, so the help says
 // that an Err is recovered as an *Error[E], whose Value is the E, and as the E
 // itself only when E is a sum type, as the spec does.

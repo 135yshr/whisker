@@ -666,7 +666,10 @@ the version of the `whisker` that wrote the package, whose runtime
 
 Every pure top-level function is exported with its first letter upper-cased
 (`checkPassword` is `CheckPassword`); an `effect fn` is not, and is reported as
-`skipped: f (has side effects, ...)`. Nor is a generic function, reported as
+`skipped: f (has side effects, ...)`. The file is checked as `whisker check`
+checks it, with purity checked strictly, so a function that cannot be shown to
+have no side effects (it calls a method of a Go value, or a value whose type is
+not known) is an error until it is declared `effect fn`, and is then skipped. Nor is a generic function, reported as
 `skipped: pick (is generic, ...)` without failing the command; it stays in the
 package, so an exported function that calls it works. Top-level bindings run
 once, in `func init`, in the order of the file, and one whose value has side

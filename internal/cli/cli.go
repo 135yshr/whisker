@@ -824,7 +824,10 @@ out (order-rules.wsk is package orderrules), unless -package names it.
 Every pure top-level function is exported, with the first letter of its name
 upper-cased (checkPassword is CheckPassword). An effect fn is not, and is
 reported on standard error as "skipped: f (has side effects, ...)": effects stay
-in the Go service. Nor is a generic function, reported as skipped too; the
+in the Go service. The file is checked as whisker check checks it, with purity
+checked strictly: a function that cannot be shown to have no side effects (it
+calls a method of a Go value, or a value whose type is not known) is an error
+until it is declared effect fn, and is then skipped. Nor is a generic function, reported as skipped too; the
 exported functions can still call it. The top-level bindings run once, in
 order, as the package is loaded, and one with side effects fails the command;
 every other top-level statement, and every test, is left out and reported as

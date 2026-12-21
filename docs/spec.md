@@ -4561,8 +4561,15 @@ build as the package is refused too: one that starts with `_`, ends in `_test`
 (a test file), or ends in `_` and a system or an architecture, such as
 `rules_windows` or `rules_arm64` (built only there).
 
-The file is checked as `whisker build` checks it, and a file with an error is
-refused with it. Nothing new is written in the language to export a function:
+The file is checked as `whisker check` checks it, with purity checked strictly
+as `verify -strict` does (see [Pure Functions and Effects](#pure-functions-and-effects)),
+and a file with an error is refused with it. So a function that cannot be shown
+to have no side effects, because it calls a method of a Go value or a value
+whose type is not known, has to be declared `effect fn`: left unmarked it is an
+error that names it (`function note is pure, so it cannot call
+os.stdout.writeString, ...; declare it as effect fn`), and declared, it is
+skipped as any `effect fn` is. Nothing new is written in the language to export
+a function:
 
 - **Every pure top-level function is exported**, under its name with the first
   letter upper-cased: `checkPassword` is `CheckPassword`. A function that cannot
