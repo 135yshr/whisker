@@ -838,7 +838,7 @@ const (
 // difference below 0. l and r are the operands as written, and d the divisor
 // as a check of its own writes it (see expr). A division or
 // remainder of Ints is written as Int.tdiv or Int.tmod, which truncate toward
-// zero as Go does, where Lean's / and % round down; that term comes back, and
+// zero as Go does, where Lean's / and % are Euclidean; that term comes back, and
 // ok is false for any other operation, which is written as it is.
 func (t *fnTranslator) arith(e *ast.BinaryExpr, kind intKind, l, r, d string) (term string, ok bool) {
 	op := binOps[e.Op]
