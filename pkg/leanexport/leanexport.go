@@ -1413,6 +1413,14 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 	clause := func(x ast.Expr, result string) (string, string) {
 		t := e.newTranslator(fn, vars, result)
 		t.st.oneLine = true
+		// The names the clause's patterns bind are its locals, as a body's
+		// are: an arm is written after its names are out of scope again, and
+		// what it writes must not be hidden by them.
+		for n := range ast.Preorder(x) {
+			if b, ok := n.(*ast.BindPattern); ok {
+				t.locals[b.Name] = true
+			}
+		}
 		s, _, err := t.expr(x, 0)
 		if err != nil {
 			return "", "its contract: " + err.reason

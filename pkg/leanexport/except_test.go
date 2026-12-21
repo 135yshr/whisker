@@ -250,6 +250,14 @@ func TestANameCalledPureHidesNothing(t *testing.T) {
 	)
 }
 
+// A name called pure that a pattern of a contract binds does not hide the
+// pure the clause writes either.
+func TestAPatternOfAContractCalledPureHidesNothing(t *testing.T) {
+	wantsWhisker(t, "fn half(xs List[Int], d Int) Int\n  ensures match xs { [] => true, [pure, ..rest] => pure / d > 0 }\n{\n  1 / d\n}\n",
+		"| pure :: rest => if d == 0 then .error .divByZero else Pure.pure (pure / d > 0)",
+	)
+}
+
 // Where nothing is called pure, pure is written by its short name.
 func TestPureIsWrittenShortWhereNothingHidesIt(t *testing.T) {
 	r := wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n")
