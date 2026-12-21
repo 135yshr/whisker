@@ -60,7 +60,7 @@ func Reset(w io.Writer, exit func(int)) {
 // AssertionFailure, which Run/Example meet. Returns NewUnit on success.
 func Assert(args ...rt.Value) rt.Value {
 	if len(args) < 1 {
-		return rt.Defect("%s", "error: assert expects at least 1 argument")
+		return rt.Defectf("%s", "error: assert expects at least 1 argument")
 	}
 	if !rt.Cond(args[0]) {
 		msg := "assertion failed: expected true"
@@ -75,7 +75,7 @@ func Assert(args ...rt.Value) rt.Value {
 // AssertEq asserts that two values are equal (by String representation).
 func AssertEq(args ...rt.Value) rt.Value {
 	if len(args) < 2 {
-		return rt.Defect("%s", "error: assertEq expects at least 2 arguments")
+		return rt.Defectf("%s", "error: assertEq expects at least 2 arguments")
 	}
 	actual := args[0]
 	expected := args[1]
@@ -148,7 +148,7 @@ func bare(msg string) string {
 // AssertNot asserts that a condition is falsy.
 func AssertNot(args ...rt.Value) rt.Value {
 	if len(args) < 1 {
-		return rt.Defect("%s", "error: assertNot expects at least 1 argument")
+		return rt.Defectf("%s", "error: assertNot expects at least 1 argument")
 	}
 	if rt.Cond(args[0]) {
 		msg := "assertion failed: expected false"
@@ -165,15 +165,15 @@ func AssertNot(args ...rt.Value) rt.Value {
 // as a failure.
 func Run(args ...rt.Value) rt.Value {
 	if len(args) < 2 {
-		return rt.Defect("%s", "error: run expects 2 arguments (name, fn)")
+		return rt.Defectf("%s", "error: run expects 2 arguments (name, fn)")
 	}
 	name, ok := args[0].(*rt.String)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("error: run expects a String name, got %s", args[0].Type()))
+		return rt.Defectf("%s", fmt.Sprintf("error: run expects a String name, got %s", args[0].Type()))
 	}
 	fn, ok := args[1].(*rt.Func)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("error: run expects a Func, got %s", args[1].Type()))
+		return rt.Defectf("%s", fmt.Sprintf("error: run expects a Func, got %s", args[1].Type()))
 	}
 
 	passed, msg := runBody(fn)
@@ -235,19 +235,19 @@ func record(name string, passed bool, msg string) {
 // as a failure.
 func Example(args ...rt.Value) rt.Value {
 	if len(args) < 3 {
-		return rt.Defect("%s", "error: example expects 3 arguments (name, fn, expected)")
+		return rt.Defectf("%s", "error: example expects 3 arguments (name, fn, expected)")
 	}
 	name, ok := args[0].(*rt.String)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("error: example expects a String name, got %s", args[0].Type()))
+		return rt.Defectf("%s", fmt.Sprintf("error: example expects a String name, got %s", args[0].Type()))
 	}
 	fn, ok := args[1].(*rt.Func)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("error: example expects a Func, got %s", args[1].Type()))
+		return rt.Defectf("%s", fmt.Sprintf("error: example expects a Func, got %s", args[1].Type()))
 	}
 	expected, ok := args[2].(*rt.String)
 	if !ok {
-		return rt.Defect("%s", fmt.Sprintf("error: example expects a String expected, got %s", args[2].Type()))
+		return rt.Defectf("%s", fmt.Sprintf("error: example expects a String expected, got %s", args[2].Type()))
 	}
 
 	// Capture stdout using os.Pipe.

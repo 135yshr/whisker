@@ -33,7 +33,7 @@ func (e *Environment) Get(name string) rt.Value {
 			return v
 		}
 	}
-	panic(rt.Defect("error: undefined variable %s", name))
+	panic(rt.Defectf("error: undefined variable %s", name))
 }
 
 // Has returns true if name is defined in this scope chain.

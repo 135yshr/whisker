@@ -43,7 +43,7 @@ func (interp *Interpreter) importPackage(s *ast.FetchStmt) {
 	if s.Go {
 		msg += "\n" + interp.availablePackages() + "\n" + interp.cliHint()
 	}
-	panic(rt.Defect("%s", msg))
+	panic(rt.Defectf("%s", msg))
 }
 
 // availablePackages lists the Go packages a program here can reach.
@@ -94,7 +94,7 @@ func (interp *Interpreter) goPackageOfMember(m *ast.MemberExpr) (map[string]refl
 func (interp *Interpreter) goMember(wrote string, members map[string]reflect.Value, member string) (found reflect.Value, name string) {
 	found, name, problem := lookupGoMember(members, member)
 	if problem != "" {
-		panic(rt.Defect("error: %s%s", wrote, problem))
+		panic(rt.Defectf("error: %s%s", wrote, problem))
 	}
 	return found, name
 }
@@ -178,10 +178,10 @@ func convertToGoType(what string, t reflect.Type, args []rt.Value) rt.Value {
 			}
 		}
 		pkg, _, _ := strings.Cut(what, ".")
-		panic(rt.Defect("error: %s is a Go type; write %s.%s(%s) to convert to it", what, pkg, t.Name(), shown))
+		panic(rt.Defectf("error: %s is a Go type; write %s.%s(%s) to convert to it", what, pkg, t.Name(), shown))
 	}
 	if len(args) != 1 {
-		panic(rt.Defect("error: %s converts one value but got %d", what, len(args)))
+		panic(rt.Defectf("error: %s converts one value but got %d", what, len(args)))
 	}
 	return rt.Convert(what, args[0], t)
 }

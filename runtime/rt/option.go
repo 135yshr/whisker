@@ -54,7 +54,7 @@ func UnwrapOr(opt, def Value) Value {
 			return def
 		}
 	}
-	return Defect("error: %s needs %s (%s or %s) or %s (%s or %s), got %s", "unwrapOr",
+	return Defectf("error: %s needs %s (%s or %s) or %s (%s or %s), got %s", "unwrapOr",
 		withArticle("Option"), "Some", "None", withArticle("Result"), "Ok", "Err", opt.Type())
 }
 
@@ -64,11 +64,11 @@ func UnwrapOr(opt, def Value) Value {
 func Get(m, key Value) Value {
 	mp, ok := m.(*Map)
 	if !ok {
-		return Defect("error: %s needs a Dict, got %s", "get", typeNameOf(m))
+		return Defectf("error: %s needs a Dict, got %s", "get", typeNameOf(m))
 	}
 	k, f := TryAsString(key)
 	if f != nil {
-		return Defect("%s", f.Msg())
+		return Defectf("%s", f.Msg())
 	}
 	if v, ok := mp.Get(k); ok {
 		return Some(v)

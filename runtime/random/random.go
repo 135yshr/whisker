@@ -21,7 +21,7 @@ const maxHexBytes = 1024
 // or an argument of the wrong kind is the program's own mistake, so it is a
 // defect that nothing catches, not a failure to handle.
 func misuse(format string, args ...any) rt.Value {
-	return rt.Defect("error: "+format, args...)
+	return rt.Defectf("error: "+format, args...)
 }
 
 // randomInt is swapped out in tests to make the outcome predictable.
