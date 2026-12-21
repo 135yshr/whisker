@@ -1871,7 +1871,8 @@ Three tools use contracts:
   truncate toward zero as Go does (`-7 / 2` is `-3`, and `-7 % 2` is `-1`),
   where Lean's own `/` and `%` round down. A division by a literal other than
   `0` and `-1` asks nothing, and neither does a negative literal such as `-5`,
-  which is a constant. A `UInt` is a `Nat` kept below 2^64 the same way: a `+`
+  which is a constant; a division by the literal `-1` asks only `if a == -2 ^
+  63`. A `UInt` is a `Nat` kept below 2^64 the same way: a `+`
   or `*` whose result is `2 ^ 64` or more, and an `a - b` with `b > a`, give
   `.error .overflow`. Arithmetic on literals alone is given its type, `(1 :
   Int) - 2`, as Lean would read it as `Nat`'s. A clause's arithmetic is checked
