@@ -1662,8 +1662,9 @@ fn clamp(x Int, lo Int, hi Int) Int
   expression did not as information, not as a loosening:
   `main.wsk: clamp: requires lo <= hi: requirement ID changed from "CLAMP-1" to
   "CLAMP-4"`, and `requirement ID "CLAMP-1" added` or
-  `requirement ID "CLAMP-1" removed, the clause kept`. A clause removed or
-  changed is reported as before, with its ID:
+  `requirement ID "CLAMP-1" removed, the clause kept`. Of a function it reads
+  as renamed, these follow the `renamed to` line, under the new name. A
+  clause removed or changed is reported as before, with its ID:
   `requires removed or changed: "CLAMP-1": lo <= hi`.
 - `whisker fmt` keeps the ID, written `"ID": ` before the expression.
 

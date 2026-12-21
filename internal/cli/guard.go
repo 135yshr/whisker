@@ -301,6 +301,17 @@ func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenP
 	oldFns, order := guardFuncs(oldProg)
 	newFns, newOrder := guardFuncs(newProg)
 	renames := guardRenames(oldFns, order, newFns, newOrder, prove)
+	// A requirement ID that changed on a clause that did not is information:
+	// what the clause asks or promises is the same. It is named with the
+	// function as it is called now.
+	idNotes := func(name string, renamedReq, renamedEns []string) {
+		for _, c := range renamedReq {
+			notes = append(notes, fmt.Sprintf("%s: %s: %s %s", file, name, req, c))
+		}
+		for _, c := range renamedEns {
+			notes = append(notes, fmt.Sprintf("%s: %s: %s %s", file, name, ens, c))
+		}
+	}
 	for _, name := range order {
 		of := oldFns[name]
 		nf, ok := newFns[name]
@@ -312,6 +323,10 @@ func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenP
 				} else {
 					notes = append(notes, fmt.Sprintf("%s: %s: renamed to %s", file, name, r.to))
 				}
+				to := newFns[r.to]
+				_, renamedReq := matchClauses(of.Requires, of.RequiresID, to.Requires, to.RequiresID)
+				_, renamedEns := matchClauses(of.Ensures, of.EnsuresID, to.Ensures, to.EnsuresID)
+				idNotes(r.to, renamedReq, renamedEns)
 			} else if len(of.Requires) > 0 || len(of.Ensures) > 0 {
 				out = append(out, fmt.Sprintf("%s: %s: removed, it had a contract", file, name))
 			}
@@ -319,14 +334,7 @@ func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenP
 		}
 		lostReq, renamedReq := matchClauses(of.Requires, of.RequiresID, nf.Requires, nf.RequiresID)
 		lostEns, renamedEns := matchClauses(of.Ensures, of.EnsuresID, nf.Ensures, nf.EnsuresID)
-		// A requirement ID that changed on a clause that did not is
-		// information: what the clause asks or promises is the same.
-		for _, c := range renamedReq {
-			notes = append(notes, fmt.Sprintf("%s: %s: %s %s", file, name, req, c))
-		}
-		for _, c := range renamedEns {
-			notes = append(notes, fmt.Sprintf("%s: %s: %s %s", file, name, ens, c))
-		}
+		idNotes(name, renamedReq, renamedEns)
 		if len(lostReq)+len(lostEns) > 0 && prove != nil && prove(name, of, nf) {
 			notes = append(notes, fmt.Sprintf("%s: %s: contract tightened: the new %s and %s were proved to ask no more and promise no less",
 				file, name, req, ens))

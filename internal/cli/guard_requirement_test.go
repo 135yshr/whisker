@@ -34,6 +34,24 @@ func TestGuardRequirementIDs(t *testing.T) {
 			fn("  requires \"F-2\": a > 0\n  requires \"F-3\": a > 0\n"),
 			nil, []string{`f.wsk: f: requires a > 0: requirement ID changed from "F-1" to "F-3"`}},
 	}
+	// A function renamed with its clauses kept says what became of their IDs
+	// too, under its new name.
+	renamed := func(name, contract string) string {
+		return "fn " + name + "(a Int) Int\n" + contract + "{\n  a\n}\n"
+	}
+	cases = append(cases, struct {
+		name         string
+		old, new     string
+		lines, notes []string
+	}{"renamed, an ID changed, added and taken off",
+		renamed("f", "  requires \"F-1\": a > 0\n  requires a < 9\n  ensures \"F-3\": result >= 0\n"),
+		renamed("g", "  requires \"F-2\": a > 0\n  requires \"G-1\": a < 9\n  ensures result >= 0\n"),
+		nil, []string{
+			`f.wsk: f: renamed to g`,
+			`f.wsk: g: requires a > 0: requirement ID changed from "F-1" to "F-2"`,
+			`f.wsk: g: requires a < 9: requirement ID "G-1" added`,
+			`f.wsk: g: ensures result >= 0: requirement ID "F-3" removed, the clause kept`,
+		}})
 	t.Run("through git", func(t *testing.T) {
 		dir := guardRepo(t, map[string]string{"a.wsk": fn("  ensures \"F-1\": result >= 0\n")})
 		writeGuardFile(t, dir, "a.wsk", fn("  ensures \"F-2\": result >= 0\n"))
