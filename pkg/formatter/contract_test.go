@@ -26,6 +26,16 @@ func TestFormatContractClauses(t *testing.T) {
 			"fn g(x Int)\n  requires -x < 0\n{\n  print(x)\n}\n",
 		},
 		{
+			"requirement IDs are kept",
+			"fn f(s String) Bool\nrequires   \"PASSWORD-1\"  :  len(s) > 0\n   ensures \"PASSWORD-2\":result\n  ensures \"abc\" == s\n{\ns == \"abc\"\n}\n",
+			"fn f(s String) Bool\n  requires \"PASSWORD-1\": len(s) > 0\n  ensures \"PASSWORD-2\": result\n  ensures \"abc\" == s\n{\n  s == \"abc\"\n}\n",
+		},
+		{
+			"requirement IDs on one line",
+			"fn f(x Int) Int requires \"A-1\": x > 0 ensures \"A-2\": result > 0 {\nx\n}\n",
+			"fn f(x Int) Int\n  requires \"A-1\": x > 0\n  ensures \"A-2\": result > 0\n{\n  x\n}\n",
+		},
+		{
 			"a function without clauses is left alone",
 			"fn f(requires Int) Int {\nreturn requires\n}\n",
 			"fn f(requires Int) Int {\n  return requires\n}\n",
