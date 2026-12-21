@@ -11,7 +11,7 @@ func requireString(name, what string, v Value) string {
 		if v != nil {
 			typeName = v.Type()
 		}
-		Defect("error: %s requires a String %s, got %s", name, what, typeName)
+		Defectf("error: %s requires a String %s, got %s", name, what, typeName)
 	}
 	return s.Val
 }

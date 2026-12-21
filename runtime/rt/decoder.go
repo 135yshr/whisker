@@ -155,7 +155,7 @@ func DecodeDict(d Value) Value {
 func fieldName(builtin string, name Value) string {
 	s, f := TryAsString(name)
 	if f != nil {
-		Defect("error: %s needs a string for the field name, got %s", builtin, typeNameOf(name))
+		Defectf("error: %s needs a string for the field name, got %s", builtin, typeNameOf(name))
 	}
 	return s
 }
@@ -269,7 +269,7 @@ func DecodeAndThen(f, d Value) Value {
 		}
 		next, ok := Call(f, x).(*Decoder)
 		if !ok {
-			Defect("error: %s needs a function that makes a %s", "decodeAndThen", "Decoder")
+			Defectf("error: %s needs a function that makes a %s", "decodeAndThen", "Decoder")
 		}
 		return next.run(v, path)
 	}}
@@ -285,7 +285,7 @@ func DecodeSucceed(x Value) Value {
 func DecodeFail(msg Value) Value {
 	text, f := TryAsString(msg)
 	if f != nil {
-		Defect("error: %s needs a string for the message, got %s", "decodeFail", typeNameOf(msg))
+		Defectf("error: %s needs a string for the message, got %s", "decodeFail", typeNameOf(msg))
 	}
 	return &Decoder{run: func(_ Value, path string) (Value, string) { return nil, failure(path, text) }}
 }
@@ -295,7 +295,7 @@ func DecodeFail(msg Value) Value {
 func DecodeOneOf(list Value) Value {
 	l, f := TryAsList(list)
 	if f != nil {
-		Defect("error: %s needs a %s of decoders, got %s", "decodeOneOf", "List", typeNameOf(list))
+		Defectf("error: %s needs a %s of decoders, got %s", "decodeOneOf", "List", typeNameOf(list))
 	}
 	decs := make([]*Decoder, len(l.Items))
 	for i, d := range l.Items {
@@ -324,7 +324,7 @@ func asDecoder(builtin string, v Value) *Decoder {
 	if d, ok := v.(*Decoder); ok {
 		return d
 	}
-	Defect("error: %s needs a %s, got %s", builtin, "Decoder", typeNameOf(v))
+	Defectf("error: %s needs a %s, got %s", builtin, "Decoder", typeNameOf(v))
 	return nil
 }
 

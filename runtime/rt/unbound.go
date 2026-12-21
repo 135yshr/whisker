@@ -15,7 +15,7 @@ type Unbound struct {
 // NewUnbound is the placeholder for a name whose binding has not run yet.
 func NewUnbound(message string) *Unbound { return &Unbound{message: message} }
 
-func (u *Unbound) fail() { Defect("%s", u.message) }
+func (u *Unbound) fail() { Defectf("%s", u.message) }
 
 // Type is a defect: nothing about an unbound name can be said.
 func (u *Unbound) Type() string { u.fail(); return "" }

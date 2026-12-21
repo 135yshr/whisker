@@ -119,8 +119,8 @@ func (c *Compiler) compileProgToGo(prog *ast.Program, filename string, site *bui
 }
 
 // compileProgWith is compileProgToGo with the Go written by generate, given
-// the generator set up for the checked program.
-func (c *Compiler) compileProgWith(prog *ast.Program, filename string, site *buildSite, generate func(*codegen.Generator, *ast.Program) (string, error)) (string, error) {
+// the generator set up for the program checked with opts.
+func (c *Compiler) compileProgWith(prog *ast.Program, filename string, site *buildSite, generate func(*codegen.Generator, *ast.Program) (string, error), opts ...checker.Option) (string, error) {
 	// A program that imports its own Go module is read the way a build reads
 	// it, in a build directory that is removed again, so that what is pure is
 	// the same for transpile as for run and check. Any other program is only
@@ -134,7 +134,7 @@ func (c *Compiler) compileProgWith(prog *ast.Program, filename string, site *bui
 		site = own
 	}
 
-	typeInfo, goSrc, err := c.check(prog, site)
+	typeInfo, goSrc, err := c.check(prog, site, opts...)
 	if err != nil {
 		return "", err
 	}

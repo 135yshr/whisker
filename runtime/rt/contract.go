@@ -3,6 +3,7 @@ package rt
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -70,6 +71,12 @@ type Violation struct {
 
 func (v *Violation) Error() string { return v.Report() }
 
+// Defect is the value a defect panics with, under the name a Go caller of a
+// package written by `whisker export go` recovers it by: a broken contract, an
+// overflow or a division by zero alike. It is a Violation, so Error is what
+// the program would print, and Msg the message without the position.
+type Defect = Violation
+
 // Violated panics with the Violation of a clause that did not hold. kv are the
 // names and values to report, alternating: "lo", lo, "hi", hi. For a requires clause the
 // position is the call site the callee was handed (see Site), or the statement
@@ -125,6 +132,19 @@ func CallAt[T any](pos string, f func() T) T {
 
 // NoteSite is Site for a caller that has no argument to wrap, the interpreter.
 func NoteSite(pos string) { site.Store(pinned(pos)) }
+
+// EnterFromGo is Here for a function of a package written by `whisker export
+// go`: the function a Go program called calls it first, so that until the
+// Whisker function runs the program is at the line of Go that made the call,
+// file:line. A defect raised converting what Go handed in names that line,
+// and so does a broken requires, as a program's report names the call that
+// broke it, rather than wherever the program last was.
+func EnterFromGo() {
+	// 0 is EnterFromGo, 1 the exported function, 2 the Go code that called it.
+	if _, file, line, ok := runtime.Caller(2); ok {
+		Here(file + ":" + strconv.Itoa(line))
+	}
+}
 
 // TakeSite is the position the call entering the function was made from: the
 // one Site noted, once, or where the program was when nothing was noted, as a
@@ -383,14 +403,14 @@ func reportAndExit(v *Violation) {
 	exit(ExitContract)
 }
 
-// Defect ends the program with a report: an operation that cannot be done, or a
+// Defectf ends the program with a report: an operation that cannot be done, or a
 // builtin used wrongly, is a defect in the program, not an error it can
 // handle. It panics with a *Violation of kind KindDefect, so everything that
 // lets a broken contract through lets this through, and RunMain, the test
 // runner and the playground end at it with status 3. It has a Value result so
-// that a helper can write `return Defect(...)` where it used to return a
+// that a helper can write `return Defectf(...)` where it used to return a
 // Failure.
-func Defect(format string, args ...any) Value {
+func Defectf(format string, args ...any) Value {
 	panic(&Violation{Kind: KindDefect, Message: fmt.Sprintf(format, args...), Position: Where()})
 }
 
@@ -399,7 +419,7 @@ func Defect(format string, args ...any) Value {
 // A clause that is a failure cannot be read as either, which is a defect.
 func Holds(v Value) bool {
 	if f, ok := v.(*Failure); ok {
-		Defect("error: a contract clause could not be worked out: %s", f.Msg())
+		Defectf("error: a contract clause could not be worked out: %s", f.Msg())
 	}
 	return Cond(v)
 }

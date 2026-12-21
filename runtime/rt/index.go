@@ -21,26 +21,26 @@ func Index(container, key Value) Value {
 	case *List:
 		i, f := TryAsInt(key)
 		if f != nil {
-			return Defect("%s", f.Msg())
+			return Defectf("%s", f.Msg())
 		}
 		// int is 32 bits on wasm, which backs the playground, so a large index
 		// would wrap around and silently select a valid element.
 		if i < math.MinInt || i > math.MaxInt {
-			return Defect("error: Index %d out of range", i)
+			return Defectf("error: Index %d out of range", i)
 		}
 		return obj.Get(int(i))
 	case *Map:
 		k, f := TryAsString(key)
 		if f != nil {
-			return Defect("%s", f.Msg())
+			return Defectf("%s", f.Msg())
 		}
 		if v, ok := obj.Get(k); ok {
 			return v
 		}
-		return Defect("error: key %q not found", k)
+		return Defectf("error: key %q not found", k)
 	case nil:
-		return Defect("error: cannot index a missing value")
+		return Defectf("error: cannot index a missing value")
 	default:
-		return Defect("error: cannot index %s", obj.Type())
+		return Defectf("error: cannot index %s", obj.Type())
 	}
 }

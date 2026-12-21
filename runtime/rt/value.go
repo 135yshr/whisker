@@ -196,7 +196,7 @@ func (e *Failure) Msg() string { return e.Message }
 // IsTruthy is a defect: an error is neither true nor false, so a program that
 // tests one has used it as something it is not.
 func (e *Failure) IsTruthy() bool {
-	Defect("error: an error cannot be used as a condition (it said: %s)", e.Msg())
+	Defectf("error: an error cannot be used as a condition (it said: %s)", e.Msg())
 	return false
 }
 
@@ -230,7 +230,7 @@ func (l *List) Len() int {
 // Get returns the item at the given index. An index out of range is a defect.
 func (l *List) Get(index int) Value {
 	if index < 0 || index >= len(l.Items) {
-		return Defect("error: Index %d out of range", index)
+		return Defectf("error: Index %d out of range", index)
 	}
 	return l.Items[index]
 }
@@ -257,7 +257,7 @@ func (k *Struct) isWrapper() bool {
 // is a defect.
 func NewStruct(typeName string, fieldNames []string, args ...Value) Value {
 	if len(args) != len(fieldNames) {
-		return Defect("error: %s expects %d fields but got %d", typeName, len(fieldNames), len(args))
+		return Defectf("error: %s expects %d fields but got %d", typeName, len(fieldNames), len(args))
 	}
 	fields := make(map[string]Value, len(fieldNames))
 	for i, name := range fieldNames {
@@ -287,7 +287,7 @@ func UpdateStruct(base Value, names []string, vals ...Value) Value {
 	}
 	k, ok := base.(*Struct)
 	if !ok {
-		return Defect("error: Cannot update a field of a %s", base.Type())
+		return Defectf("error: Cannot update a field of a %s", base.Type())
 	}
 	fields := make(map[string]Value, len(k.Fields))
 	for name, v := range k.Fields {
@@ -295,7 +295,7 @@ func UpdateStruct(base Value, names []string, vals ...Value) Value {
 	}
 	for i, name := range names {
 		if _, has := fields[name]; !has {
-			return Defect("error: %s has no field %s", k.TypeName, name)
+			return Defectf("error: %s has no field %s", k.TypeName, name)
 		}
 		fields[name] = vals[i]
 	}
@@ -312,7 +312,7 @@ func Compose(first, second Value) Value {
 			return fail
 		}
 		if _, ok := f.(*Func); !ok {
-			return Defect("error: Cannot compose a %s, only functions", f.Type())
+			return Defectf("error: Cannot compose a %s, only functions", f.Type())
 		}
 	}
 	return NewFuncWithArity("composed", 1, func(args ...Value) Value {
@@ -352,7 +352,7 @@ func (k *Struct) String() string {
 func (k *Struct) GetField(name string) Value {
 	v, ok := k.Fields[name]
 	if !ok {
-		return Defect("error: %s has no field %s", k.TypeName, name)
+		return Defectf("error: %s has no field %s", k.TypeName, name)
 	}
 	return v
 }
@@ -615,7 +615,7 @@ func AsBool(v Value) bool {
 func BuiltinFunc(name string, arity int, fn func(args ...Value) Value) *Func {
 	return NewFunc(name, func(args ...Value) Value {
 		if arity >= 0 && len(args) != arity {
-			return Defect("error: %s requires %d argument(s), got %d", name, arity, len(args))
+			return Defectf("error: %s requires %d argument(s), got %d", name, arity, len(args))
 		}
 		return fn(args...)
 	})
@@ -625,5 +625,5 @@ func BuiltinFunc(name string, arity int, fn func(args ...Value) Value) *Func {
 // a result where a value was needed, or the wrong kind of value. It is a
 // defect, which no program can catch.
 func panicWith(f *Failure) {
-	Defect("%s", f.Msg())
+	Defectf("%s", f.Msg())
 }

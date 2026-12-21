@@ -78,7 +78,7 @@ func MatchConstructor(v Value, name string, arity int) bool {
 func ConstructorField(v Value, i int) Value {
 	k, ok := v.(*Struct)
 	if !ok || i < 0 || i >= len(k.FieldNames) {
-		return Defect("error: no field %d to match", i)
+		return Defectf("error: no field %d to match", i)
 	}
 	return k.Fields[k.FieldNames[i]]
 }
@@ -98,7 +98,7 @@ func MatchList(v Value, n int, rest bool) bool {
 func ListElem(v Value, i int) Value {
 	l, ok := v.(*List)
 	if !ok || i < 0 || i >= len(l.Items) {
-		return Defect("error: no element %d to match", i)
+		return Defectf("error: no element %d to match", i)
 	}
 	return l.Items[i]
 }
@@ -110,7 +110,7 @@ func ListElem(v Value, i int) Value {
 func ListRest(v Value, n int) Value {
 	l, ok := v.(*List)
 	if !ok || n < 0 || n > len(l.Items) {
-		return Defect("error: no rest from element %d to match", n)
+		return Defectf("error: no rest from element %d to match", n)
 	}
 	return &List{Items: l.Items[n:len(l.Items):len(l.Items)]}
 }
@@ -186,5 +186,5 @@ func showList(l *List) string {
 // cover what it can be given, so this is reached only when a value is not of
 // the type the program said it was; it is a defect, as that is.
 func NoArm() Value {
-	return Defect("error: no arm of the %s matched", "match")
+	return Defectf("error: no arm of the %s matched", "match")
 }
