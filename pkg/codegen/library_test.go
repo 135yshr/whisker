@@ -308,7 +308,11 @@ func TestBindingThatPrintsIsRefused(t *testing.T) {
 // another.
 func TestBindingsRunInOrder(t *testing.T) {
 	pkg := mustGeneratePackage(t, "least := 4\n\nlimit := least * 2\n\nfn long(p String) Bool { len(p) >= limit }\n")
-	init := pkg.Source[strings.Index(pkg.Source, "func init()"):]
+	at := strings.Index(pkg.Source, "func init()")
+	if at < 0 {
+		t.Fatalf("the package has no func init:\n%s", pkg.Source)
+	}
+	init := pkg.Source[at:]
 	first, second := strings.Index(init, "least = "), strings.Index(init, "limit = ")
 	if first < 0 || second < 0 || first > second {
 		t.Errorf("least should be bound before limit, in func init:\n%s", init)
@@ -348,7 +352,11 @@ func TestPureBindingIsKept(t *testing.T) {
 func TestExportedFunctionNotesItsGoCallerFirst(t *testing.T) {
 	src := "type Shape struct {\n  Circle(radius Int)\n  Dot\n}\n\nfn radius(s Shape) Int { match s { Circle(r) => r, Dot => 0 } }\n"
 	pkg := mustGeneratePackage(t, src)
-	body := pkg.Source[strings.Index(pkg.Source, "func Radius("):]
+	at := strings.Index(pkg.Source, "func Radius(")
+	if at < 0 {
+		t.Fatalf("the package has no Radius:\n%s", pkg.Source)
+	}
+	body := pkg.Source[at:]
 	enter, convert := strings.Index(body, "rt.EnterFromGo()"), strings.Index(body, "__toWhisker")
 	if enter < 0 || convert < 0 || enter > convert {
 		t.Errorf("Radius should note its caller before it converts its argument:\n%s", body)

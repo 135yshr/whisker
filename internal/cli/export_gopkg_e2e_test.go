@@ -333,7 +333,7 @@ func TestExportGoPackageIsImportedByAGoModule(t *testing.T) {
 	writeGuardFile(t, mod, "shop/shop_test.go", shopTest)
 	wsk := filepath.Join(mod, "order-rules.wsk")
 
-	if _, err := exec.LookPath("z3"); err == nil {
+	if _, lookErr := exec.LookPath("z3"); lookErr == nil {
 		var out, errBuf bytes.Buffer
 		if code := runVerify([]string{wsk}, &out, &errBuf); code != 0 || !strings.Contains(out.String(), "proved: unitPrice") {
 			t.Fatalf("the contract should be proved; verify said (code %d):\n%s%s", code, out.String(), errBuf.String())
