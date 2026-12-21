@@ -162,20 +162,25 @@ func TestGoWidthsAndConversions(t *testing.T) {
 }
 
 // [6] A shift by a count of the width or more is what Go makes of it, not
-// Lean's count taken modulo the width; the file says what a division by zero
-// and a panic are here.
+// Lean's count taken modulo the width. A negative count, a division by zero
+// and a panic stop the function: each gives .error with what stopped it.
 func TestGoShiftsDivisionAndPanic(t *testing.T) {
 	r := exportGo(t,
 		"func Shl(x int64, n uint) int64 { return x << n }\n\nfunc Shr(x int32, n int) int32 { return x >> n }\n\nfunc Ushr(x uint8, n uint8) uint8 { return x >> n }\n\nfunc Three(x int64) int64 { return x << 3 }\n\nfunc Div(a, b int) int {\n\tif a < 0 {\n\t\tpanic(\"negative\")\n\t}\n\treturn a / b % 7\n}\n",
 		"fn shl(x Int, n UInt) Int { lib.shl(x, n) }\n\nfn shr(x Int, n Int) Int { lib.shr(x, n) }\n\nfn ushr(x Int, n Int) Int { lib.ushr(x, n) }\n\nfn three(x Int) Int { lib.three(x) }\n\nfn div(a Int, b Int) Int { lib.div(a, b) }\n")
 	wants(t, r,
 		"def lib.Shl (x : Int64) (n : UInt64) : Int64 := if n.toNat < 64 then x <<< Int64.ofNat n.toNat else 0\n",
-		"def lib.Shr (x : Int32) (n : Int64) : Int32 := if n.toInt.toNat < 32 then x >>> Int32.ofNat n.toInt.toNat else if x < 0 then -1 else 0\n",
+		"def lib.Shr (x : Int32) (n : Int64) : Except Whisker.Defect Int32 := do\n  if n < 0 then .error .shift\n  pure (if n.toInt.toNat < 32 then x >>> Int32.ofNat n.toInt.toNat else if x < 0 then -1 else 0)\n",
 		"def lib.Ushr (x : UInt8) (n : UInt8) : UInt8 := if n.toNat < 8 then x >>> UInt8.ofNat n.toNat else 0\n",
 		"def lib.Three (x : Int64) : Int64 := x <<< 3\n",
-		"def lib.Div (a : Int64) (b : Int64) : Int64 :=\n  if a < 0 then\n    panic! \"negative\"\n  else\n    a / b % 7\n",
+		"def lib.Div (a : Int64) (b : Int64) : Except Whisker.Defect Int64 := do\n  if a < 0 then\n    .error .panic\n  else\n    if b == 0 then .error .divByZero\n    pure (a / b % 7)\n",
+		"def div (a : Int64) (b : Int64) : Except Whisker.Defect Int64 := do\n  lib.Div a b\n",
+		"def shr (x : Int64) (n : Int64) : Except Whisker.Defect Int64 := do\n  let __v1 : Int32 ← lib.Shr (Int32.ofInt x.toInt) n\n  pure (Int64.ofInt __v1.toInt)\n",
 		"-- The Go functions are written as Go runs them",
 	)
+	if strings.Contains(r.Source, "Lean gives a value") || strings.Contains(r.Source, "panic!") {
+		t.Errorf("a panic is given a value:\n%s", r.Source)
+	}
 }
 
 // [8] A Go string is Lean's String, which Whisker's is too: literals,
@@ -256,13 +261,16 @@ func TestAContractCallsAGoFunction(t *testing.T) {
 	wants(t, r, "def lib.Double (n : Int64) : Int64 := n + n\n", "theorem twice_ensures_1", "lib.Double n")
 }
 
-// A contract that reads a Go pointer takes it not to be nil, and the file says
-// so though no definition reads one.
-func TestAContractReadingAGoPointerIsNoted(t *testing.T) {
+// A contract that reads a Go pointer stops where it is nil, as the program
+// would: the clause is worked out in Except.
+func TestAContractReadingAGoPointerCanStop(t *testing.T) {
 	r := exportGo(t,
 		"type Cell struct {\n\tVal int\n}\n\ntype Box struct {\n\tPtr *Cell\n}\n\nfunc MakeBox(v int) Box { return Box{Ptr: &Cell{Val: v}} }\n",
 		"fn mk(v Int) lib.Box { lib.makeBox(v) }\n\nfn k(b lib.Box) Int\n  ensures result == b.ptr.val\n{\n  0\n}\n")
-	wants(t, r, "theorem k_ensures_1", "-- A Go pointer handed to Whisker is taken not to be nil")
+	wants(t, r, "theorem k_ensures_1 (b : lib.Box) : ((if b.Ptr.isNone then .error .nil else pure (k b == b.Ptr.get!.Val)) : Except Whisker.Defect Bool) = .ok true := by sorry\n")
+	if strings.Contains(r.Source, "taken not to be nil") {
+		t.Errorf("a nil pointer is .error, not taken away:\n%s", r.Source)
+	}
 }
 
 // A Go field widened to Whisker's Int is an application, which an argument
@@ -287,8 +295,9 @@ func TestTwoGoPackagesOfOneNameAreLeftOut(t *testing.T) {
 }
 
 // [11] A Go pointer is an Option: nil is none, &T{...} is some, and what it
-// points at is read with get!, which Go panics on where it is nil. A pointer
-// Go hands to Whisker is the struct it points at, as the bridge holds it.
+// points at is read with get!, after .error .nil where it is nil, as Go panics
+// there. A pointer Go hands to Whisker is the struct it points at, as the
+// bridge holds it, and a nil one stops the function as verify asks it not to.
 func TestGoPointers(t *testing.T) {
 	r := exportGo(t,
 		"type Cell struct {\n\tVal int\n}\n\nfunc NewCell(v int) *Cell {\n\tif v < 0 {\n\t\treturn nil\n\t}\n\treturn &Cell{Val: v}\n}\n\nfunc ValOr(c *Cell, d int) int {\n\tif c == nil {\n\t\treturn d\n\t}\n\treturn c.Val\n}\n\nfunc Get(c *Cell) int { return c.Val }\n",
@@ -296,11 +305,73 @@ func TestGoPointers(t *testing.T) {
 	wants(t, r,
 		"def lib.NewCell (v : Int64) : Option lib.Cell :=\n  if v < 0 then\n    none\n  else\n    some { Val := v : lib.Cell }\n",
 		"def lib.ValOr (c : Option lib.Cell) (d : Int64) : Int64 :=\n  if c.isNone then\n    d\n  else\n    c.get!.Val\n",
-		"def lib.Get (c : Option lib.Cell) : Int64 := c.get!.Val\n",
-		"def valOr (v : Int64) (d : Int64) : Int64 := lib.ValOr (some (lib.NewCell v).get!) d\n",
-		"def get (c : lib.Cell) : Int64 := lib.Get (some c)\n",
-		"def made (v : Int64) : Int64 := (lib.NewCell v).get!.Val\n",
-		"-- A Go pointer handed to Whisker is taken not to be nil",
+		"def lib.Get (c : Option lib.Cell) : Except Whisker.Defect Int64 := do\n  if c.isNone then .error .nil\n  pure c.get!.Val\n",
+		"def valOr (v : Int64) (d : Int64) : Except Whisker.Defect Int64 := do\n  if (lib.NewCell v).isNone then .error .nil\n  pure (lib.ValOr (some (lib.NewCell v).get!) d)\n",
+		"def get (c : lib.Cell) : Except Whisker.Defect Int64 := do\n  lib.Get (some c)\n",
+		"def made (v : Int64) : Except Whisker.Defect Int64 := do\n  if (lib.NewCell v).isNone then .error .nil\n  pure (lib.NewCell v).get!.Val\n",
+	)
+	if strings.Contains(r.Source, "taken not to be nil") {
+		t.Errorf("a nil pointer is .error, not taken away:\n%s", r.Source)
+	}
+}
+
+// A nil pointer or a negative shift count that a condition already rules out
+// cannot stop the function: no check is written there, and a function with
+// nothing else that can stop returns its value. A pointer assigned after the
+// condition is checked again.
+func TestAGoCheckThatAConditionSettlesIsLeftOut(t *testing.T) {
+	r := exportGo(t,
+		"type Cell struct {\n\tVal int\n}\n\n"+
+			"func ValOr(c *Cell, d int) int {\n\tif c == nil {\n\t\treturn d\n\t}\n\treturn c.Val\n}\n\n"+
+			"func Pos(c *Cell) bool { return c != nil && c.Val > 0 }\n\n"+
+			"func NilOr(c *Cell) bool { return c == nil || c.Val > 0 }\n\n"+
+			"func ValIf(c *Cell, d int) int {\n\tif c != nil {\n\t\treturn c.Val\n\t}\n\treturn d\n}\n\n"+
+			"func Shl(x int, n int) int {\n\tif n < 0 {\n\t\treturn 0\n\t}\n\treturn x << n\n}\n\n"+
+			"func ShlPos(x int, n int) int {\n\tif n >= 0 {\n\t\treturn x << n\n\t}\n\treturn 0\n}\n\n"+
+			"func Again(c *Cell, e *Cell) int {\n\tif c == nil {\n\t\treturn 0\n\t}\n\tc = e\n\treturn c.Val\n}\n\n"+
+			"func Other(c *Cell, e *Cell) int {\n\tif c == nil {\n\t\treturn 0\n\t}\n\treturn e.Val\n}\n",
+		"fn valOr(c lib.Cell, d Int) Int { lib.valOr(c, d) }\n\nfn pos(c lib.Cell) Bool { lib.pos(c) }\n\nfn nilOr(c lib.Cell) Bool { lib.nilOr(c) }\n\nfn valIf(c lib.Cell, d Int) Int { lib.valIf(c, d) }\n\nfn shl(x Int, n Int) Int { lib.shl(x, n) }\n\nfn shlPos(x Int, n Int) Int { lib.shlPos(x, n) }\n\nfn again(c lib.Cell, e lib.Cell) Int { lib.again(c, e) }\n\nfn other(c lib.Cell, e lib.Cell) Int { lib.other(c, e) }\n")
+	wants(t, r,
+		"def lib.ValOr (c : Option lib.Cell) (d : Int64) : Int64 :=\n  if c.isNone then\n    d\n  else\n    c.get!.Val\n",
+		"def lib.Pos (c : Option lib.Cell) : Bool := !c.isNone && c.get!.Val > 0\n",
+		"def lib.NilOr (c : Option lib.Cell) : Bool := c.isNone || c.get!.Val > 0\n",
+		"def lib.ValIf (c : Option lib.Cell) (d : Int64) : Int64 :=\n  if !c.isNone then\n    c.get!.Val\n  else\n    d\n",
+		"def lib.Shl (x : Int64) (n : Int64) : Int64 :=\n  if n < 0 then\n    0\n  else\n",
+		"def lib.ShlPos (x : Int64) (n : Int64) : Int64 :=\n  if n >= 0 then\n",
+		"def lib.Again (c : Option lib.Cell) (e : Option lib.Cell) : Except Whisker.Defect Int64 := do\n  if c.isNone then\n    pure 0\n  else\n    let c : Option lib.Cell := e\n    if c.isNone then .error .nil\n",
+		"def lib.Other (c : Option lib.Cell) (e : Option lib.Cell) : Except Whisker.Defect Int64 := do\n  if c.isNone then\n    pure 0\n  else\n    if e.isNone then .error .nil\n",
+		"def valOr (c : lib.Cell) (d : Int64) : Int64 := lib.ValOr (some c) d\n",
+	)
+}
+
+// A name written in «guillemets», a word Lean reserves or a Go variable that
+// hides another (c#2), loses what a condition settled of it when it is
+// assigned, as a plain name does: the pointer is checked again.
+func TestAQuotedGoNameAssignedIsCheckedAgain(t *testing.T) {
+	r := exportGo(t,
+		"type Cell struct {\n\tVal int\n}\n\n"+
+			"func F(match *Cell) int {\n\tif match == nil {\n\t\treturn 0\n\t}\n\tmatch = nil\n\treturn match.Val\n}\n\n"+
+			"func G(c *Cell, e *Cell) int {\n\tif c == nil {\n\t\tc := e\n\t\tif c == nil {\n\t\t\treturn 0\n\t\t}\n\t\tc = nil\n\t\treturn c.Val\n\t}\n\treturn 1\n}\n",
+		"fn f(c lib.Cell) Int { lib.f(c) }\n\nfn g(c lib.Cell, e lib.Cell) Int { lib.g(c, e) }\n")
+	wants(t, r,
+		"def lib.F («match» : Option lib.Cell) : Except Whisker.Defect Int64 := do\n",
+		"    let «match» : Option lib.Cell := none\n    if «match».isNone then .error .nil\n    pure «match».get!.Val\n",
+		"def lib.G (c : Option lib.Cell) (e : Option lib.Cell) : Except Whisker.Defect Int64 := do\n",
+		"      let «c#2» : Option lib.Cell := none\n      if «c#2».isNone then .error .nil\n      pure «c#2».get!.Val\n",
+	)
+}
+
+// A Go package called Defect would put its functions inside the defects, and
+// one called rec would be the eliminator Lean declares of them: the defects
+// take a name nothing else in the file has.
+func TestTheDefectsHideNoGoPackage(t *testing.T) {
+	r := exportGoFiles(t, map[string]string{"lib/lib.go": "package Defect\n\nfunc F(x, y int) int { return x / y }\n\nfunc G(x int) int { return rec(x) }\n\nfunc rec(x int) int { return x }\n"},
+		"fn f(x Int, y Int) Int { lib.f(x, y) }\n\nfn g(x Int) Int { lib.g(x) }\n")
+	wants(t, r,
+		"\ninductive Defect_ where\n",
+		"def Defect.F (x : Int64) (y : Int64) : Except Whisker.Defect_ Int64 := do\n",
+		"def Defect.«rec» (x : Int64) : Int64 := x\n",
+		"def f (x : Int64) (y : Int64) : Except Whisker.Defect_ Int64 := do\n",
 	)
 }
 
@@ -360,4 +431,35 @@ func TestGoBitwiseAndBools(t *testing.T) {
 		"def lib.Both (a : Bool) (b : Bool) : Bool := a && !b || a == b\n",
 		"def both (a : Bool) (b : Bool) : Bool := lib.Both a b\n",
 	)
+}
+
+// A Go function that panics only on a nil pointer gives .error .nil there, and
+// the file no longer says that a panic is given a value.
+func TestAGoNilPointerIsAnError(t *testing.T) {
+	r := exportGo(t,
+		"type Cell struct {\n\tVal int\n}\n\nfunc Val(c *Cell) int { return (*c).Val + 1 }\n\nfunc Make(v int) *Cell { return &Cell{Val: v} }\n",
+		"fn val(v Int) Int { lib.val(lib.make(v)) }\n")
+	wants(t, r,
+		"def lib.Val (c : Option lib.Cell) : Except Whisker.Defect Int64 := do\n  if c.isNone then .error .nil\n  pure (c.get!.Val + 1)\n",
+		"def lib.Make (v : Int64) : Option lib.Cell := some { Val := v : lib.Cell }\n",
+		"inductive Defect where",
+	)
+	head, _, _ := strings.Cut(r.Source, "namespace")
+	if strings.Contains(head, "gives a value") || strings.Contains(head, "Where Go panics") {
+		t.Errorf("the note that a panic is given a value is still there:\n%s", head)
+	}
+}
+
+// A Go function that cannot panic is written as before, returning its value.
+func TestAGoFunctionThatCannotPanicIsWrittenAsBefore(t *testing.T) {
+	r := exportGo(t,
+		"func Div(a, b int) int {\n\tif b == 0 {\n\t\treturn 0\n\t}\n\treturn a / 2\n}\n",
+		"fn div(a Int, b Int) Int { lib.div(a, b) }\n")
+	wants(t, r,
+		"def lib.Div (a : Int64) (b : Int64) : Int64 :=\n  if b == 0 then\n    0\n  else\n    a / 2\n",
+		"def div (a : Int64) (b : Int64) : Int64 := lib.Div a b\n",
+	)
+	if strings.Contains(r.Source, "Defect") {
+		t.Errorf("nothing here can stop:\n%s", r.Source)
+	}
 }

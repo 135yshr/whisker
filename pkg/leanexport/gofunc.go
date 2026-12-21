@@ -18,16 +18,12 @@ import (
 // of Go's own types: its integers are Lean's of the same width and sign, which
 // wrap around as Go's do, a string is a String, a struct of the module a
 // structure, and a pointer an Option. What Go panics on (a division by zero, a
-// panic, a nil pointer) has a value in Lean, so a proof speaks of what a Go
-// function returns when it returns.
+// negative shift count, a nil pointer, a panic) gives .error with the kind of
+// defect (see except.go), so a proof speaks of every run, the panics included.
 
 const noteGo = "-- The Go functions are written as Go runs them: each integer has its Go width and wraps around as Go's does.\n" +
-	"-- Where Go panics (a division by zero, a panic, a nil pointer), Lean gives a value (0, or the type's default)\n" +
-	"-- instead: a proof here speaks of what a Go function returns when it returns. A Whisker integer handed to a\n" +
-	"-- narrower Go one is cut to its width here, where the program stops because it does not fit."
-
-const noteGoNil = "-- A Go pointer handed to Whisker is taken not to be nil, as Whisker holds it as the struct it points at: Lean\n" +
-	"-- reads it with get!, and a proof here does not cover a nil one."
+	"-- A Whisker integer handed to a narrower Go one is cut to its width here, where the program stops because it\n" +
+	"-- does not fit."
 
 // goSource is what the Go packages a program was checked with offer when they
 // read the module's functions: each as it was read.
@@ -225,6 +221,13 @@ func (e *exporter) goType(t goreader.Type) (string, *unsupported) {
 
 func isGoInt(t goreader.Type) bool { return t.Kind == goreader.Int || t.Kind == goreader.UInt }
 
+// goNonZero reports whether a divisor is a constant other than 0, which
+// cannot panic.
+func goNonZero(x goreader.Expr) bool {
+	lit, ok := x.(*goreader.Lit)
+	return ok && lit.Int != nil && lit.Int.Sign() != 0
+}
+
 func isGoSigned(t goreader.Type) bool { return t.Kind == goreader.Int && t.Signed }
 
 // goBits is the width of an integer type.
@@ -315,15 +318,28 @@ func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]strin
 	}
 }
 
-// goTranslator writes one Go function.
+// goTranslator writes one Go function. st gathers what the expressions of a
+// statement do before it, and monadic says the function is written into an
+// Except (see except.go).
 type goTranslator struct {
-	e *exporter
-	g *goFunc
-	b *body
+	e       *exporter
+	g       *goFunc
+	b       *body
+	st      *steps
+	monadic bool
 }
 
 func (e *exporter) goBody(g *goFunc) (*body, *unsupported) {
 	t := &goTranslator{e: e, g: g, b: &body{calls: map[string]bool{}, goDef: true}}
+	t.monadic = e.stops[g.name]
+	t.b.monadic = t.monadic
+	// A name made up for a binding is none of the function's own.
+	names := map[string]bool{}
+	for _, p := range g.f.Params {
+		names[goIdent(p.Name)] = true
+	}
+	goNames(g.f.Body, names)
+	t.st = &steps{taken: func(n string) bool { return names[n] }}
 	for _, p := range g.f.Params {
 		lt, err := e.goType(p.Type)
 		if err != nil {
@@ -344,7 +360,41 @@ func (e *exporter) goBody(g *goFunc) (*body, *unsupported) {
 		return nil, err
 	}
 	t.b.term = term
+	t.b.own = t.st.checks > 0
 	return t.b, nil
+}
+
+// goNames gathers the names the statements bind, at any depth.
+func goNames(list []goreader.Stmt, into map[string]bool) {
+	for _, s := range list {
+		switch s := s.(type) {
+		case *goreader.Assign:
+			for _, n := range s.Targets {
+				into[goIdent(n)] = true
+			}
+		case *goreader.If:
+			goNames(s.Then, into)
+			goNames(s.Else, into)
+		}
+	}
+}
+
+// pure writes a term the function returns: as it is, or into an Except with
+// what is done before it.
+func (t *goTranslator) pure(pre []step, term string) string {
+	if !t.monadic {
+		return term
+	}
+	return t.st.finish(pre, term)
+}
+
+// lines writes, in a function written into an Except, what is done before a
+// statement.
+func (t *goTranslator) lines(pre []step) string {
+	if !t.monadic {
+		return ""
+	}
+	return t.st.lines(pre)
 }
 
 // maxGoTerm bounds a definition: an if whose branches run on is written with
@@ -363,9 +413,15 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 				return "", unsup("%s: it returns %d results, and only one is supported", s.At, len(s.Values))
 			}
 			x, _, err := t.expr(s.Values[0], 0)
-			return x, err
+			if err != nil {
+				return "", err
+			}
+			return t.pure(t.st.take(), x), nil
 		case *goreader.Panic:
-			return "panic! " + leanString(s.Message), nil
+			// Reaching a panic stops the function: it can stop, so it is
+			// written into an Except.
+			t.st.checks++
+			return ".error .panic", nil
 		case *goreader.Assign:
 			if len(s.Targets) != len(s.Values) {
 				return "", unsup("%s: it takes apart the results of a call, and a Go function of several results is not supported", s.At)
@@ -389,31 +445,38 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 				typs = append(typs, ty)
 				vals = append(vals, v)
 			}
+			pre := t.lines(t.st.take())
+			// What a condition settled of a name assigned here no longer
+			// holds after it.
+			outer := t.st.unsettle(names)
 			after, err := t.stmts(rest)
+			t.st.settled = outer
 			if err != nil {
 				return "", err
 			}
 			switch len(names) {
 			case 0:
-				return after, nil
+				return pre + after, nil
 			case 1:
-				return fmt.Sprintf("let %s : %s := %s\n%s", names[0], typs[0], vals[0], after), nil
+				return fmt.Sprintf("%slet %s : %s := %s\n%s", pre, names[0], typs[0], vals[0], after), nil
 			}
-			return fmt.Sprintf("let (%s) : %s := (%s)\n%s", strings.Join(names, ", "), strings.Join(typs, " × "), strings.Join(vals, ", "), after), nil
+			return fmt.Sprintf("%slet (%s) : %s := (%s)\n%s", pre, strings.Join(names, ", "), strings.Join(typs, " × "), strings.Join(vals, ", "), after), nil
 		case *goreader.If:
 			cond, _, err := t.expr(s.Cond, 0)
 			if err != nil {
 				return "", err
 			}
-			then, err := t.stmts(slices.Concat(s.Then, rest))
+			pre := t.lines(t.st.take())
+			var then, other string
+			t.st.assuming(t.settles(s.Cond, true), func() { then, err = t.stmts(slices.Concat(s.Then, rest)) })
 			if err != nil {
 				return "", err
 			}
-			other, err := t.stmts(slices.Concat(s.Else, rest))
+			t.st.assuming(t.settles(s.Cond, false), func() { other, err = t.stmts(slices.Concat(s.Else, rest)) })
 			if err != nil {
 				return "", err
 			}
-			out := fmt.Sprintf("if %s then\n%s\nelse\n%s", cond, indent(then), indent(other))
+			out := fmt.Sprintf("%sif %s then\n%s\nelse\n%s", pre, cond, indent(then), indent(other))
 			if len(out) > maxGoTerm {
 				return "", unsup("%s: it has too many branches that run on to be written out", s.At)
 			}
@@ -543,6 +606,9 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		if err != nil {
 			return "", "", unsup("%s: %s", x.At, err.reason)
 		}
+		if t.e.stops[callee.name] {
+			return t.st.bind(strings.Join(parts, " "), rt), rt, nil
+		}
 		return wrap(strings.Join(parts, " "), precApp), rt, nil
 	case *goreader.Len:
 		v, vt, err := t.expr(x.X, precAtom)
@@ -611,8 +677,11 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		if terr != nil {
 			return "", "", unsup("%s: %s", x.At, terr.reason)
 		}
-		// Go panics on a nil pointer; get! gives the default there.
-		return selectable(x.X, v) + ".get!", ty, nil
+		// Go panics on a nil pointer: the function stops there, and past it
+		// get! reads what the pointer points at.
+		p := selectable(x.X, v)
+		t.st.check(p+".isNone", "nil")
+		return p + ".get!", ty, nil
 	case *goreader.Nil:
 		if x.T.Kind != goreader.PointerKind {
 			break
@@ -687,12 +756,33 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 	if err != nil {
 		return "", "", err
 	}
-	r, _, err := t.expr(x.Y, rp)
+	// The right side of && and || runs only when the left does not settle
+	// the answer, so what can stop in it stops only then.
+	var r string
+	var settled []string
+	switch x.Op {
+	case "&&":
+		settled = t.settles(x.X, true)
+	case "||":
+		settled = t.settles(x.X, false)
+	}
+	rpre := t.st.aside(func() {
+		t.st.assuming(settled, func() { r, _, err = t.expr(x.Y, rp) })
+	})
 	if err != nil {
 		return "", "", err
 	}
-	if x.Op == "/" || x.Op == "%" {
-		t.b.divides = true
+	if len(rpre) > 0 && (x.Op == "&&" || x.Op == "||") {
+		sub := t.st.monadic(rpre, r)
+		m := t.st.branch(l, sub, t.st.pureName()+" false")
+		if x.Op == "||" {
+			m = t.st.branch(l, t.st.pureName()+" true", sub)
+		}
+		return t.st.bind(m, "Bool"), "Bool", nil
+	}
+	t.st.pre = append(t.st.pre, rpre...)
+	if (x.Op == "/" || x.Op == "%") && isGoInt(x.T) && !goNonZero(x.Y) {
+		t.st.check(r+" == 0", "divByZero")
 	}
 	if x.Op == "&^" {
 		r = "~~~" + r
@@ -701,6 +791,59 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 		return wrap(l+" ++ "+r, op.prec), ty, nil
 	}
 	return wrap(l+" "+op.lean+" "+r, op.prec), ty, nil
+}
+
+// settles answers the conditions of checks that are false where cond gives
+// holds: that the pointer p is nil, where `p == nil` is false or
+// `p != nil` true, and that the count n is negative, where `n < 0` is false or
+// `n >= 0` true, through !, && (where it is true) and || (where it is false).
+// Each is written as the check writes it, so that check finds it.
+func (t *goTranslator) settles(cond goreader.Expr, holds bool) []string {
+	switch c := cond.(type) {
+	case *goreader.Unary:
+		if c.Op == "!" {
+			return t.settles(c.X, !holds)
+		}
+	case *goreader.IsNil:
+		if !holds && c.X.Type().Kind == goreader.PointerKind {
+			if p, ok := t.plain(c.X); ok {
+				return []string{selectable(c.X, p) + ".isNone"}
+			}
+		}
+	case *goreader.Binary:
+		switch {
+		case c.Op == "&&" && holds, c.Op == "||" && !holds:
+			return slices.Concat(t.settles(c.X, holds), t.settles(c.Y, holds))
+		case c.Op == "<" && !holds, c.Op == ">=" && holds:
+			n, okN := t.plain(c.X)
+			zero, okZ := c.Y.(*goreader.Lit)
+			if okN && okZ && zero.Int != nil && zero.Int.Sign() == 0 && isGoSigned(c.X.Type()) {
+				return []string{n + " < 0"}
+			}
+		}
+	}
+	return nil
+}
+
+// plain writes x when it is a variable or a field read off one, which has no
+// check of its own and whose value only an assignment to the variable
+// changes.
+func (t *goTranslator) plain(x goreader.Expr) (string, bool) {
+	switch v := x.(type) {
+	case *goreader.Var:
+	case *goreader.Select:
+		if _, ok := t.plain(v.X); !ok {
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	var s string
+	var err *unsupported
+	if pre := t.st.aside(func() { s, _, err = t.expr(x, precAtom) }); err != nil || len(pre) > 0 {
+		return "", false
+	}
+	return s, true
 }
 
 func (t *goTranslator) shift(x *goreader.Binary, ty string, parent int) (term, typ string, bad *unsupported) {
@@ -743,6 +886,7 @@ func (t *goTranslator) shift(x *goreader.Binary, ty string, parent int) (term, t
 	n := c + ".toNat"
 	if isGoSigned(x.Y.Type()) {
 		// A negative count panics in Go.
+		t.st.check(c+" < 0", "shift")
 		n = c + ".toInt.toNat"
 	}
 	return wrap(fmt.Sprintf("if %s < %d then %s %s %s.ofNat %s else %s", n, w, v, op, ty, n, over), 0), ty, nil
@@ -789,6 +933,10 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, parent int) (t
 		parts = append(parts, atom(gs))
 	}
 	call := strings.Join(parts, " ")
+	if t.e.stops[g.name] {
+		rt, _ := t.e.goType(f.Results[0].Type)
+		call = t.st.bind(call, rt)
+	}
 	out, err := t.fromGo(call, f.Results[0].Type, t.e.info.ExprTypes[e])
 	if err != nil {
 		return "", "", unsup("the result of %s: %s", written, err.reason)
@@ -867,7 +1015,8 @@ func (e *exporter) toGo(s, wt string, gt goreader.Type) (string, *unsupported) {
 
 // fromGo writes the Go value x, of the Go type gt, as the Whisker value of
 // the type wt the bridge makes of it: an integer is the same number, and a
-// pointer to a struct the struct, taken not to be nil.
+// pointer to a struct the struct, after .error .nil where it is nil, as verify
+// asks that it is not.
 func (t *fnTranslator) fromGo(x string, gt goreader.Type, w types.Type) (string, *unsupported) {
 	wt, why := t.e.leanType(w)
 	if why != "" {
@@ -885,7 +1034,7 @@ func (t *fnTranslator) fromGo(x string, gt goreader.Type, w types.Type) (string,
 	case wt == "Nat" && isGoInt(gt) && !isGoSigned(gt):
 		return atom(x) + ".toNat", nil
 	case gt.Kind == goreader.PointerKind && gt.Elem.Kind == goreader.Struct && lt == "Option "+atom(wt):
-		t.b.goNil = true
+		t.st.check(atom(x)+".isNone", "nil")
 		return atom(x) + ".get!", nil
 	}
 	return "", unsup("a Go %s comes back as a %s", gt.Go, wt)

@@ -158,14 +158,14 @@ func TestLeanReservedWordsAreQuoted(t *testing.T) {
 	}
 }
 
-func TestDivisionIsFlaggedInTheHeader(t *testing.T) {
-	r := export(t, "fn half(n Int) Int { n / 2 }\n", leanexport.Options{})
+func TestADivisionThatCanStopIsAnExceptAndSaidInTheHeader(t *testing.T) {
+	r := export(t, "fn half(n Int, d Int) Int { n / d }\n", leanexport.Options{})
 	head, _, _ := strings.Cut(r.Source, "namespace")
-	if !strings.Contains(head, "division returns 0 when it divides by zero") {
-		t.Errorf("the header should warn about division:\n%s", head)
+	if !strings.Contains(head, "Except") || !strings.Contains(r.Source, "if d == 0 then .error .divByZero") {
+		t.Errorf("the division should stop with .error, and the header say so:\n%s", r.Source)
 	}
-	if none := export(t, "fn id(n Int) Int { n }\n", leanexport.Options{}); strings.Contains(none.Source, "divides by zero") {
-		t.Errorf("no division, no warning:\n%s", none.Source)
+	if none := export(t, "fn id(n Int) Int { n / 2 }\n", leanexport.Options{}); strings.Contains(none.Source, "Except") {
+		t.Errorf("nothing stops, so nothing is said:\n%s", none.Source)
 	}
 }
 
