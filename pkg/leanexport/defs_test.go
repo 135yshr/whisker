@@ -93,3 +93,24 @@ func TestAGoFunctionsDefinitionIsDescribed(t *testing.T) {
 		t.Errorf("result: %s", got)
 	}
 }
+
+// The export says, of each theorem it writes, its name in the file and the
+// function and clause it states, whether it is named by its position or by
+// the clause's requirement ID.
+func TestEachTheoremNamesItsFunction(t *testing.T) {
+	r := export(t, "fn half(x Int) Int\n  ensures result <= x\n  ensures \"HALF-2\": result >= 0\n{\n  x / 2\n}\n\n"+
+		"fn inc(n Int) Int\n  requires n < 100\n  ensures result > n\n{\n  n + 1\n}\n", withTheorems)
+	want := []struct {
+		name, fn string
+		clause   int
+	}{{"half_ensures_1", "half", 0}, {"HALF_2", "half", 1}, {"inc_ensures_1", "inc", 0}}
+	if len(r.Theorems) != len(want) {
+		t.Fatalf("theorems: %+v", r.Theorems)
+	}
+	for i, w := range want {
+		got := r.Theorems[i]
+		if got.Name != w.name || got.Func == nil || got.Func.Name != w.fn || got.Clause != w.clause {
+			t.Errorf("theorem %d: %+v, want %+v", i, got, w)
+		}
+	}
+}

@@ -78,6 +78,25 @@ type Result struct {
 	Skipped []Skipped
 	// Defs describe the definitions written, in the order of the file.
 	Defs []Def
+	// Theorems are the theorems written, when Options.Theorems, in the order
+	// of the file.
+	Theorems []Theorem
+}
+
+// Theorem is a theorem the file states: its name as the file writes it
+// (half_ensures_1, PASSWORD_1, «end_ensures_1»), and the function and the
+// ensures clause, by its index in Func.Ensures, whose statement it is.
+// `prove` reads it to know which function a theorem is about.
+type Theorem struct {
+	Name   string
+	Func   *ast.FuncStmt
+	Clause int
+}
+
+// theorem is a theorem and its text.
+type theorem struct {
+	Theorem
+	text string
 }
 
 // Options choose what else is written beside the definitions.
@@ -215,7 +234,10 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 				res.Skipped = append(res.Skipped, Skipped{f.Name + "'s contract", why})
 				continue
 			}
-			thms = append(thms, ts...)
+			for _, t := range ts {
+				thms = append(thms, t.text)
+				res.Theorems = append(res.Theorems, t.Theorem)
+			}
 			usesExcept = usesExcept || stops
 		}
 	}
@@ -1668,7 +1690,7 @@ func (e *exporter) def(n string, b *body) string {
 //
 // taken holds the names a theorem or a hypothesis must not have: the
 // definitions, and the theorems written so far.
-func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map[string]bool) (thms []string, stops bool, reason string) {
+func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map[string]bool) (thms []theorem, stops bool, reason string) {
 	if len(fn.Ensures) == 0 {
 		return nil, false, ""
 	}
@@ -1767,7 +1789,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		}
 		fmt.Fprintf(&hyps, " (%s : %s)", hyp(i+1), s)
 	}
-	var out []string
+	var out []theorem
 	for i, en := range fn.Ensures {
 		var s, why string
 		if e.stops[fn.Name] {
@@ -1805,7 +1827,8 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 			}
 		}
 		taken[tn] = true
-		out = append(out, fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s))
+		out = append(out, theorem{Theorem{Name: name(tn), Func: fn, Clause: i},
+			fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s)})
 	}
 	return out, stops, ""
 }
