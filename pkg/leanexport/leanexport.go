@@ -317,6 +317,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if len(thms) > 0 {
 		defs.WriteString("\n-- Each theorem states a contract: the requires clauses are its hypotheses and the\n")
 		defs.WriteString("-- ensures clause its conclusion. Replace each `sorry` with a proof.\n")
+		defs.WriteString("-- The line above each theorem says it in English, read off the same clauses.\n")
 		for _, th := range thms {
 			defs.WriteString("\n" + th)
 		}
@@ -1911,23 +1912,27 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		if why != "" {
 			return nil, false, why
 		}
-		// A clause with a requirement ID is named after it, and the ID is
-		// written above it as it was written; the checker has seen to it that
-		// no two IDs give one name. It is never renamed: when a definition
-		// has its name, the contract is left out instead. Its theorem is
-		// protected: an ID may be a name of Lean's that the statements use
-		// (Int, Bool, List), and a theorem of that name in the namespace
-		// would be what a later (n : Int) names, where a protected one is
-		// reached only by its full name. A clause with none is named by its
-		// position, and gives way to any name taken.
-		head := ""
+		// The theorem is said in English in a comment above it, read off the
+		// same clauses (see english): a plain line comment, which Lean and
+		// prove's reading of the file pass over.
+		//
+		// A clause with a requirement ID is named after it, and the comment
+		// starts with the ID as it was written; the checker has seen to it
+		// that no two IDs give one name. It is never renamed: when a
+		// definition has its name, the contract is left out instead. Its
+		// theorem is protected: an ID may be a name of Lean's that the
+		// statements use (Int, Bool, List), and a theorem of that name in the
+		// namespace would be what a later (n : Int) names, where a protected
+		// one is reached only by its full name. A clause with none is named
+		// by its position, and gives way to any name taken.
+		head := "-- " + english(fn, i) + "\n"
 		tn := fmt.Sprintf("%s_ensures_%d", fn.Name, i+1)
 		if id := fn.EnsuresID(i); id != "" {
 			tn = ast.TheoremName(id)
 			if taken[tn] {
 				return nil, false, fmt.Sprintf("its requirement ID %q gives the theorem the name %s, which a definition has", id, name(tn))
 			}
-			head = "-- " + ast.RequirementIDText(id) + "\nprotected "
+			head += "protected "
 		} else {
 			for taken[tn] || e.idNames[tn] {
 				tn += "_"

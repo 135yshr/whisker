@@ -20,7 +20,9 @@ def f (x : Int) : Except Whisker.Defect Int := do
 
 -- Each theorem states a contract: the requires clauses are its hypotheses and the
 -- ensures clause its conclusion. Replace each `sorry` with a proof.
+-- The line above each theorem says it in English, read off the same clauses.
 
+-- For every x such that x is greater than 0: f(x) returns without stopping, and its result is at least x.
 theorem f_ensures_1 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (h1 : x > 0) : match f x with | .ok result => (result >= x) | .error _ => False := by sorry
 
 end Whisker

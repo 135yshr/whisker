@@ -13,7 +13,8 @@ import (
 // error, with its loop and the sentinel errors it returns, the method String,
 // and password1, password2 and password3, which match on its Result, with
 // their theorems; Lean takes the file, and works each out as Go and the
-// bridge run it (#199).
+// bridge run it (#199). Each theorem is said in English above it, starting
+// with its requirement ID (#210).
 func TestExportLeanWritesThePasswordExample(t *testing.T) {
 	offlineGo(t)
 	path := passwordApp(t, func(s string) string { return s })
@@ -31,9 +32,9 @@ func TestExportLeanWritesThePasswordExample(t *testing.T) {
 		"  | Result.Err e => e == Whisker.GoError.password.ErrInvalidCharacter)\n",
 		"  | Result.Err e => e == Whisker.GoError.password.ErrInvalidLength)\n",
 		"  | Result.Ok p => password.Password.String p == s\n",
-		"protected theorem PASSWORD_1 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (h1 : !allUsable s) : match password1 s with | .ok result => result | .error _ => False := by sorry\n",
-		"protected theorem PASSWORD_2 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (h1 : allUsable s) (h2 : (s.length : Int) < 12 || (s.length : Int) > 64) : match password2 s with | .ok result => result | .error _ => False := by sorry\n",
-		"protected theorem PASSWORD_3 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (h1 : allUsable s) (h2 : (s.length : Int) >= 12 && (s.length : Int) <= 64) : match password3 s with | .ok result => result | .error _ => False := by sorry\n",
+		"-- PASSWORD-1: For every s such that not allUsable(s): password1(s) returns without stopping, and its result is true.\nprotected theorem PASSWORD_1 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (h1 : !allUsable s) : match password1 s with | .ok result => result | .error _ => False := by sorry\n",
+		"-- PASSWORD-2: For every s such that allUsable(s), and len(s) is less than 12 or greater than 64: password2(s) returns without stopping, and its result is true.\nprotected theorem PASSWORD_2 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (h1 : allUsable s) (h2 : (s.length : Int) < 12 || (s.length : Int) > 64) : match password2 s with | .ok result => result | .error _ => False := by sorry\n",
+		"-- PASSWORD-3: For every s such that allUsable(s), and len(s) is at least 12 and at most 64: password3(s) returns without stopping, and its result is true.\nprotected theorem PASSWORD_3 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (h1 : allUsable s) (h2 : (s.length : Int) >= 12 && (s.length : Int) <= 64) : match password3 s with | .ok result => result | .error _ => False := by sorry\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
