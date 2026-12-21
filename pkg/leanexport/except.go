@@ -140,17 +140,45 @@ func (s *steps) unsettle(names []string) map[string]bool {
 }
 
 // mentionsAny reports whether the Lean term c has one of names among its
-// words, the parts of a dotted name included.
+// identifiers, the parts of a dotted name included. A name is compared
+// whole, as it is written: «match» or «c#2» in its guillemets, which hold
+// what the identifier is.
 func mentionsAny(c string, names []string) bool {
-	words := strings.FieldsFunc(c, func(r rune) bool {
-		return r != '_' && r != '\'' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	})
-	for _, w := range words {
-		if slices.Contains(names, w) {
-			return true
+	return slices.ContainsFunc(identifiers(c), func(w string) bool { return slices.Contains(names, w) })
+}
+
+// identifiers answers the identifiers of a Lean term, each part of a dotted
+// name on its own: a run of letters, digits, _ and ', or a name in
+// «guillemets» with them.
+func identifiers(c string) []string {
+	var out []string
+	rs := []rune(c)
+	for i := 0; i < len(rs); {
+		switch {
+		case rs[i] == '«':
+			j := i + 1
+			for j < len(rs) && rs[j] != '»' {
+				j++
+			}
+			j = min(j+1, len(rs))
+			out = append(out, string(rs[i:j]))
+			i = j
+		case identRune(rs[i]):
+			j := i + 1
+			for j < len(rs) && identRune(rs[j]) {
+				j++
+			}
+			out = append(out, string(rs[i:j]))
+			i = j
+		default:
+			i++
 		}
 	}
-	return false
+	return out
+}
+
+func identRune(r rune) bool {
+	return r == '_' || r == '\'' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 // take answers the steps gathered so far and starts again.
