@@ -242,11 +242,19 @@ func exportedName(name string) (string, bool) {
 	return string(up) + name[size:], unicode.IsUpper(up)
 }
 
-// goTypeName is the Go name of a type or variant the program declares, or of
-// one the language predeclares (Option for __Option), which is also the name
-// a program writes it with.
-func goTypeName(name string) string {
+// typeName is the name a program writes a type or variant with: its own for
+// one the program declares, Option for the predeclared __Option.
+func typeName(name string) string {
 	return strings.TrimPrefix(name, "__")
+}
+
+// goTypeName is the Go name of a type or variant: the name a program writes
+// it with, renamed as goIdent renames a function when Go or the package
+// itself already has it. A record rt would otherwise take the name of the
+// runtime the package imports as rt, and one named int64 the Go type its
+// fields are written with.
+func goTypeName(name string) string {
+	return goIdent(typeName(name))
 }
 
 // export writes the exported function for fn, or reports why it cannot be.
@@ -577,7 +585,7 @@ func (x *exporter) declareSum(name string) types.Type {
 	markerArgs := strings.Trim(tuse, "[]")
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "// %s is the sum type %s of %s: one of", goName, goTypeName(name), x.opts.From)
+	fmt.Fprintf(&b, "// %s is the sum type %s of %s: one of", goName, typeName(name), x.opts.From)
 	for i, v := range decl.Variants {
 		if i > 0 {
 			b.WriteString(",")
@@ -592,11 +600,11 @@ func (x *exporter) declareSum(name string) types.Type {
 			x.declared[name] = bad
 			return bad
 		}
-		x.claim(vname, "variant "+goTypeName(v.Name)+" of "+goTypeName(name))
-		fmt.Fprintf(&b, "\n\n// %s is the variant %s of %s.\ntype %s%s struct {\n%s}", vname, goTypeName(v.Name), goName, vname, tdecl, fields)
+		x.claim(vname, "variant "+typeName(v.Name)+" of "+typeName(name))
+		fmt.Fprintf(&b, "\n\n// %s is the variant %s of %s.\ntype %s%s struct {\n%s}", vname, typeName(v.Name), goName, vname, tdecl, fields)
 		fmt.Fprintf(&b, "\n\nfunc (%s%s) %s(%s) {}", vname, tuse, marker, markerArgs)
 	}
-	x.claim(goName, "type "+goTypeName(name))
+	x.claim(goName, "type "+typeName(name))
 	x.decls = append(x.decls, b.String())
 	return nil
 }

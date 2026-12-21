@@ -274,6 +274,40 @@ fn half(int64 Int) Result[Int, String] {
 	}
 }
 
+// A type may have a name the package itself uses (the runtime is imported as
+// rt, fmt is imported for the error of a Result) or one Go predeclares (the
+// fields are written with int64). It is renamed, as a function is.
+func TestTypesNamedAsGoOrThePackageNamesAreRenamed(t *testing.T) {
+	src := `type rt struct { n Int }
+
+type fmt Int
+
+type int64 struct {
+  Big(n Int)
+  Small
+}
+
+fn read(r rt) Int { r.n }
+
+fn check(f fmt, size int64) Result[Int, String] {
+  match size { Big(n) => Ok(n), Small => Err("small") }
+}
+`
+	pkg := mustGeneratePackage(t, src)
+	for _, want := range []string{
+		"type rt_kw_rt struct {",
+		"type rt_kw_fmt int64",
+		"type rt_kw_int64 interface {",
+		"func Read(r rt_kw_rt) int64",
+		"func Check(f rt_kw_fmt, size rt_kw_int64) (int64, error)",
+		"// rt_kw_rt is the record rt of rules.wsk.",
+	} {
+		if !strings.Contains(pkg.Source, want) {
+			t.Errorf("missing %q in:\n%s", want, pkg.Source)
+		}
+	}
+}
+
 // A parameter may have the name of the function it belongs to; the exported
 // function still calls the Whisker one.
 func TestParameterNamedAfterItsFunction(t *testing.T) {

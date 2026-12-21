@@ -4476,7 +4476,9 @@ refused with it. Nothing new is written in the language to export a function:
 - **Names.** A function, binding or parameter may have a name Go predeclares
   (`make`, `len`, `panic`, `any`, `int64`) or `fmt`: its unexported code is
   renamed in the package, and the exported function keeps its upper-cased name
-  (`fn make` is `Make`).
+  (`fn make` is `Make`). So is a type or variant named `rt` (the runtime the
+  package imports), `fmt` or as Go predeclares: `type rt struct` is the Go
+  type `rt_kw_rt`.
 
 Values cross between Go and Whisker as the bridge of `import go` converts them,
 and the package converts at the boundary of each exported function:

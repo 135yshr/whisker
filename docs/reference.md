@@ -656,7 +656,8 @@ effects (it calls an `effect fn`, say) fails the command, naming the binding;
 every other top-level statement (a `print`) and every test, property, fuzz
 target or example is left out and reported as skipped. A function named as Go
 predeclares (`make`, `panic`, `any`) or `fmt` is renamed inside the package and
-exported as usual (`Make`). A `-package` name the go command would not build
+exported as usual (`Make`); a type named `rt`, `fmt` or as Go predeclares is
+renamed too (`type rt struct` is `rt_kw_rt`). A `-package` name the go command would not build
 as `<name>.go` (`_x`, `rules_test`, `rules_windows`) is refused. Values cross
 as the bridge of `import go` converts them: `Int` is `int64`, `UInt` `uint64`,
 `Float` `float64`, `String` `string`, `Bool` `bool`, `Rune` `rune`, `List[T]`
