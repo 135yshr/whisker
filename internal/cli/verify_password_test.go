@@ -45,12 +45,18 @@ const (
 
 // check proves the three theorems about the Go package as it is, with no
 // contract written for the Go side, and writes nothing in the module.
+//
+// Each model z3 evaluates to compare with Go takes it about a second when the
+// machine is idle, and more than the 30 seconds it is given by default when
+// the packages that call z3 run at once (#190): the test gives it more, as
+// -timeout gives the evaluation the solver's time when that is longer. It
+// still has to be proved: an unknown fails it.
 func TestCheckProvesThePasswordTheoremsAgainstTheGoCode(t *testing.T) {
 	needZ3(t)
 	offlineGo(t)
 	path := passwordApp(t, func(s string) string { return s })
 	before := snapshot(t, filepath.Dir(path))
-	out, errs, code := checkIn(t, path)
+	out, errs, code := checkIn(t, "-timeout", "120s", path)
 	if code != 0 || !strings.Contains(out, "All checks passed") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}

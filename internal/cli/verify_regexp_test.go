@@ -31,13 +31,17 @@ func regexpApp(t *testing.T, file string, edit func(string) string) string {
 // check proves the theorems about the Go packages as they are, which match
 // with regexp, with no contract written for the Go side, and writes nothing
 // in the module.
+//
+// letters1 takes z3 one to two seconds when the machine is idle, and more
+// than the default 10 when the packages that call z3 run at once (#190): the
+// test gives it more. It still has to be proved: an unknown fails it.
 func TestCheckProvesTheRegexpTheoremsAgainstTheGoCode(t *testing.T) {
 	needZ3(t)
 	offlineGo(t)
 	t.Setenv("WHISKER_PROP_COUNT", "20")
 	path := regexpApp(t, "", nil)
 	before := snapshot(t, filepath.Dir(path))
-	out, errs, code := checkIn(t, path)
+	out, errs, code := checkIn(t, "-timeout", "120s", path)
 	if code != 0 || !strings.Contains(out, "All checks passed") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
