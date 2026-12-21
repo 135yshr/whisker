@@ -517,7 +517,9 @@ func (x *exporter) instance(name string, args []types.Type, vars map[int]string)
 
 // typeParams writes a declaration's type parameters as Go does, [A any, B
 // any], with the names they go by in it; both are empty for a type that has
-// none.
+// none. A name Go predeclares is renamed as goIdent renames it, so that a
+// parameter any is not its own constraint, nor one named int64 the type of a
+// field that is an Int.
 func typeParams(params []types.TypeVar) (decl, use string, vars map[int]string) {
 	if len(params) == 0 {
 		return "", "", nil
@@ -526,9 +528,10 @@ func typeParams(params []types.TypeVar) (decl, use string, vars map[int]string) 
 	decls := make([]string, len(params))
 	uses := make([]string, len(params))
 	for i, p := range params {
-		vars[p.ID] = p.Name
-		decls[i] = p.Name + " any"
-		uses[i] = p.Name
+		name := goIdent(p.Name)
+		vars[p.ID] = name
+		decls[i] = name + " any"
+		uses[i] = name
 	}
 	return "[" + strings.Join(decls, ", ") + "]", "[" + strings.Join(uses, ", ") + "]", vars
 }

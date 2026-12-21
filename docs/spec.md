@@ -4594,7 +4594,8 @@ refused with it. Nothing new is written in the language to export a function:
   renamed in the package, and the exported function keeps its upper-cased name
   (`fn make` is `Make`). So is a type or variant named `rt` (the runtime the
   package imports), `fmt` or as Go predeclares: `type rt struct` is the Go
-  type `rt_kw_rt`.
+  type `rt_kw_rt`. A type parameter named as Go predeclares is renamed the same
+  way: `type Box[any]` is `type Box[rt_kw_any any]`.
 
 Values cross between Go and Whisker as the bridge of `import go` converts them,
 and the package converts at the boundary of each exported function:
