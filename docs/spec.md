@@ -1839,29 +1839,27 @@ Three tools use contracts:
   out and named on standard error as `skipped: name (reason)`; the reason names
   a type in lower case, such as `fn(int) int` and `List[int]`.
 
-  A function that can stop is written as a function into `Except
-  Whisker.Defect T`, so that a theorem proved about it also says it does not
-  stop. The places it can stop are the ones [Verify](#verify) asks about: a
-  division or remainder of integers by a value that may be `0` (a literal other
-  than `0` asks nothing, and neither does a `Float`), an operation of integers
-  whose result can leave the 64-bit range (below), an `Int` handed to a Go
-  integer it may not fit, and in Go a division by zero, a negative shift count,
-  a nil pointer, a `panic`, and a Go pointer that is handed to Whisker nil. A
-  call of a function that can stop can stop too.
-  `Whisker.Defect` is an `inductive` written at the top of the file, after the
-  namespace, with one constructor for each kind of defect: `divByZero`,
-  `overflow`, `index`, `nil`, `shift` and `panic` (`Defect_` where a Go package
-  the program calls is named `Defect`). Each place gives `.error`
+  A function that can stop is written as a function into `Except Whisker.Defect
+  T`, so that a theorem proved about it also says it does not stop. The places
+  it can stop are the ones [Verify](#verify) asks about: a division or remainder
+  of integers by a value that may be `0` (a literal other than `0` asks nothing,
+  and neither does a `Float`), an operation of integers whose result can leave
+  the 64-bit range (below), an `Int` handed to a Go integer it may not fit, and
+  in Go a division by zero, a negative shift count, a nil pointer, a `panic`,
+  and a Go pointer that is handed to Whisker nil. A call of a function that can
+  stop can stop too. `Whisker.Defect` is an `inductive` written at the top of
+  the file, after the namespace, with one constructor for each kind of defect:
+  `divByZero`, `overflow`, `index`, `nil`, `shift` and `panic` (`Defect_` where
+  a Go package the program calls is named `Defect`). Each place gives `.error`
   with its kind (`if y == 0 then .error .divByZero`), and the body is a `do`
   block in which what a call that can stop gives is bound with `←`, in the order
-  the program meets it, and a value is returned with `pure` (`Pure.pure` where
-  a parameter, a binding or a function is called `pure`). The right side of
-  `&&` and `||` and the arms of a `match` stop only where they run, each in a
-  `do` of its own, and so does a call in an arm's pattern or range bound, which
-  runs only once the arms before it have failed; a guard that can stop is not
-  written yet, and its function is skipped. A function with none of
-  these places, that calls none that has one, is written as before, returning
-  its value.
+  the program meets it, and a value is returned with `pure` (`Pure.pure` where a
+  parameter, a binding or a function is called `pure`). The right side of `&&`
+  and `||` and the arms of a `match` stop only where they run, each in a `do` of
+  its own, and so does a call in an arm's pattern or range bound, which runs
+  only once the arms before it have failed; a guard that can stop is not written
+  yet, and its function is skipped. A function with none of these places, that
+  calls none that has one, is written as before, returning its value.
 
   An `Int` is Lean's `Int`, the integers, not `Int64`, which wraps around where
   the program stops: each `+`, `-` and `*` of `Int`s whose result can leave the
@@ -1881,8 +1879,8 @@ Three tools use contracts:
 
   The theorem of a function that can stop states, under the `requires`, that it
   gives `.ok` and that the clause holds of what it gives, with `result` naming
-  it: `match half x y with | .ok result => (result <= x) | .error _ => False`. So
-  a proof shows that the function does not stop on any input the `requires`
+  it: `match half x y with | .ok result => (result <= x) | .error _ => False`.
+  So a proof shows that the function does not stop on any input the `requires`
   allows, and with no `requires` on `y`, `x / y` has no proof, since `y = 0`
   gives `.error`. Each `Int` parameter is an `Int` with the hypothesis that it
   is in the 64-bit range, `(x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63)`, and each
@@ -1890,11 +1888,11 @@ Three tools use contracts:
   parameter: in a tuple part by part (`p.1`, `p.2`), in a list for each element
   (`∀ e ∈ xs, ...`); the hypothesis of a parameter that holds an `Int` is named
   `_range`, and one of only `UInt`s `_lt`. Lean's `omega` reasons about `Int`
-  and `Nat` directly, so it proves such bounds. A clause that can stop is worked out in `Except` too: a
-  `requires` is the hypothesis that it gives `.ok true`, and an `ensures` the
-  conclusion, `((if y == 0 then .error .divByZero else if x == -2 ^ 63 && y ==
-  -1 then .error .overflow else pure (Int.tdiv x y > 0)) : Except
-  Whisker.Defect Bool) = .ok true`.
+  and `Nat` directly, so it proves such bounds. A clause that can stop is worked
+  out in `Except` too: a `requires` is the hypothesis that it gives `.ok true`,
+  and an `ensures` the conclusion, `((if y == 0 then .error .divByZero else if x
+  == -2 ^ 63 && y == -1 then .error .overflow else pure (Int.tdiv x y > 0)) :
+  Except Whisker.Defect Bool) = .ok true`.
 
   A pure Go function of your own module that such a function calls (see [Go
   functions that are pure](#go-functions-that-are-pure)) is written too, with
@@ -1904,30 +1902,30 @@ Three tools use contracts:
   `structure` written ahead of the definitions, and a pointer an `Option`, with
   nil as `none`. A Whisker value handed to it is converted as the bridge
   converts it (`Int32.ofInt x`, `UInt8.ofNat x.toNat`), and what comes back is
-  widened (`r.toInt`, or `Int.ofNat r.toNat` of an unsigned one). `if`, `return`, a `switch`,
-  local variables, calls and recursion are written; an `if` that does not
-  return is written with what follows it in each branch. A shift by the width
-  or more gives what Go gives, not Lean's count taken modulo the width. Where Go
-  panics (a division by zero, a negative shift count, a `panic`, a nil pointer
-  read with `*p` or `p.f`), the function gives `.error` with the kind, as above,
-  and a pointer Go hands to Whisker gives `.error .nil` where it is nil. A nil
-  pointer or a negative count that a condition on the same variable already
-  rules out is not a place: after `if c == nil { return d }`, on the right of
-  `c != nil &&`, after `if n < 0 { return 0 }` or under `if n >= 0`, reading
-  `c.Val` or shifting by `n` cannot stop, until the variable is assigned again,
-  so a function with no other place returns its value. A division by a value
-  that may be `0` is written even under a condition that rules it out. A
-  Whisker `Int` handed to a narrower Go integer gives `.error .overflow` where
-  it does not fit, as the program stops there (`if x < -2 ^ 31 || x >= 2 ^ 31`
-  for an `int32`, `if x < 0 || x >= 2 ^ 8` for a `uint8`, `if x < 0` for a
-  `uint64`), and a literal that fits is handed over as it is; a `uint64` that
-  comes back as an `Int` gives `.error .overflow` above the largest `Int`. A loop, a slice, a map, an
-  `error`, several results, a method, a byte, a part or the runes of a string,
-  and a string literal that is not valid UTF-8 are not written: the Go function
-  is skipped with the reason, and so is
-  a function that calls it. A recursive Go function needs its termination shown
-  in Lean, as a Whisker one does; `prove` names it as the file does,
-  `### termination lib.Depth`.
+  widened (`r.toInt`, or `Int.ofNat r.toNat` of an unsigned one). `if`,
+  `return`, a `switch`, local variables, calls and recursion are written; an
+  `if` that does not return is written with what follows it in each branch. A
+  shift by the width or more gives what Go gives, not Lean's count taken modulo
+  the width. Where Go panics (a division by zero, a negative shift count, a
+  `panic`, a nil pointer read with `*p` or `p.f`), the function gives `.error`
+  with the kind, as above, and a pointer Go hands to Whisker gives `.error .nil`
+  where it is nil. A nil pointer or a negative count that a condition on the
+  same variable already rules out is not a place: after `if c == nil { return d
+  }`, on the right of `c != nil &&`, after `if n < 0 { return 0 }` or under `if
+  n >= 0`, reading `c.Val` or shifting by `n` cannot stop, until the variable is
+  assigned again, so a function with no other place returns its value. A
+  division by a value that may be `0` is written even under a condition that
+  rules it out. A Whisker `Int` handed to a narrower Go integer gives `.error
+  .overflow` where it does not fit, as the program stops there (`if x < -2 ^ 31
+  || x >= 2 ^ 31` for an `int32`, `if x < 0 || x >= 2 ^ 8` for a `uint8`, `if x
+  < 0` for a `uint64`), and a literal that fits is handed over as it is; a
+  `uint64` that comes back as an `Int` gives `.error .overflow` above the
+  largest `Int`. A loop, a slice, a map, an `error`, several results, a method,
+  a byte, a part or the runes of a string, and a string literal that is not
+  valid UTF-8 are not written: the Go function is skipped with the reason, and
+  so is a function that calls it. A recursive Go function needs its termination
+  shown in Lean, as a Whisker one does; `prove` names it as the file does, `###
+  termination lib.Depth`.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
   fill in each `sorry`; see [Prove](#prove).
 
