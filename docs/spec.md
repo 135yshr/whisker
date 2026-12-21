@@ -1970,8 +1970,41 @@ the `PATH`). When Lean takes a proof of every theorem, the file is written with
 the proofs in place, to standard output or to `-o`, and the exit status is 0.
 When Lean turns an answer away, what it said, with the file's line numbers,
 goes back to the AI, which answers again, up to `-tries` times (5 by default).
-When the tries run out, the problems with the last answer are reported, nothing
-is written, and the exit status is 1.
+When the tries run out, the exit status is 1.
+
+Each theorem is reported on a line of its own on standard error, as `verify`
+reports each function: `proved:` when Lean took its proof, with `(kept from
+proofs.lean)` when the proof is one of the file of `-o` (see [The proof
+file](#the-proof-file)), and `failed:` with the tries when it did not, followed
+by what Lean said of its proof in the last try. What was wrong with the last
+try outside the proofs of theorems, an answer turned away before Lean saw it, or
+a problem in the lemmas, a definition or a termination proof, follows under `in
+the last try:`.
+
+```text
+proved: password1_ensures_1
+failed: password2_ensures_1 (after 5 tries)
+  Proof.lean:31:2: error: unsolved goals
+error: Lean did not take a proof of password2_ensures_1 after 5 tries; Proofs.lean is written with the proofs Lean took and a sorry for each other
+  whisker prove -o Proofs.lean asks the AI for those alone
+```
+
+A proof Lean takes is kept when another is not. When Lean refuses an answer,
+the proofs it took in that answer, those of theorems no problem is put on, are
+kept, and the tries after it ask the AI only for the others. They are kept only
+when Lean found no problem outside the proofs of theorems, which could be in
+what a proof rests on, and only when the answer did not change a proof kept
+before. When the tries run out with some theorems proved, the file is written
+all the same, to standard output or to `-o`, with the proofs Lean took, a
+`sorry` for each other theorem, and a first line that says it is incomplete:
+
+```lean
+-- Incomplete: Lean did not take a proof of password2_ensures_1, left as sorry; whisker prove -o with this file asks the AI for those alone.
+```
+
+`whisker prove -check` refuses such a file, as a theorem has no proof in it,
+and `whisker prove -o` with it asks the AI only for the theorems left. When Lean
+took no proof, nothing is written.
 
 The theorem of a function that can stop states that it gives `.ok` (see
 [Contracts](#contracts)), so a proof Lean takes also shows that the function
