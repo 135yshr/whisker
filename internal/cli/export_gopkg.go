@@ -109,13 +109,44 @@ func packageNameOf(file string) (string, bool) {
 }
 
 // badPackageName says why name cannot be the name of an imported Go package,
-// or "" when it can.
+// or "" when it can. The package is written to a file named after it, so a
+// name the go command would read as a test file, as built for one system
+// only, or as a file to leave out is refused too.
 func badPackageName(name string) string {
 	switch {
 	case name == "main":
 		return "a package called main is a program, which cannot be imported"
 	case name == "_" || !token.IsIdentifier(name):
 		return "it is not a Go identifier"
+	case strings.HasPrefix(name, "_"):
+		return fmt.Sprintf("go build leaves out a file whose name starts with _, as %s.go would", name)
+	case strings.HasSuffix(name, "_test"):
+		return fmt.Sprintf("%s.go would be a test file, which go build leaves out", name)
+	}
+	if _, rest, ok := strings.Cut(name, "_"); ok {
+		parts := strings.Split(rest, "_")
+		if last := parts[len(parts)-1]; goOS[last] || goArch[last] {
+			return fmt.Sprintf("%s.go would be built only for %s, as its _%s says", name, last, last)
+		}
 	}
 	return ""
 }
+
+// goOS and goArch are the systems and architectures that the go command reads
+// at the end of a file's name, rules_windows.go or rules_arm64.go, as the only
+// one to build it for.
+var (
+	goOS = map[string]bool{
+		"aix": true, "android": true, "darwin": true, "dragonfly": true, "freebsd": true,
+		"hurd": true, "illumos": true, "ios": true, "js": true, "linux": true, "nacl": true,
+		"netbsd": true, "openbsd": true, "plan9": true, "solaris": true, "wasip1": true,
+		"windows": true, "zos": true,
+	}
+	goArch = map[string]bool{
+		"386": true, "amd64": true, "amd64p32": true, "arm": true, "armbe": true,
+		"arm64": true, "arm64be": true, "loong64": true, "mips": true, "mipsle": true,
+		"mips64": true, "mips64le": true, "mips64p32": true, "mips64p32le": true,
+		"ppc": true, "ppc64": true, "ppc64le": true, "riscv": true, "riscv64": true,
+		"s390": true, "s390x": true, "sparc": true, "sparc64": true, "wasm": true,
+	}
+)

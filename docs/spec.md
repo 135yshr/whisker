@@ -4441,6 +4441,10 @@ the file, lower-cased, with everything that is not a letter or a digit left out
 (`order-rules.wsk` is `package orderrules`); `-package` names it otherwise. A
 name that is not a Go identifier, is a Go keyword, or is `main` is refused, and
 so is a file name that makes none, with a message saying to give `-package`.
+The package is written to `<name>.go`, so a name the go command would not
+build as the package is refused too: one that starts with `_`, ends in `_test`
+(a test file), or ends in `_` and a system or an architecture, such as
+`rules_windows` or `rules_arm64` (built only there).
 
 The file is checked as `whisker build` checks it, and a file with an error is
 refused with it. Nothing new is written in the language to export a function:
@@ -4453,9 +4457,15 @@ refused with it. Nothing new is written in the language to export a function:
   to the Go service, and what is exported is what can be proved. Its code is
   still in the package, unexported.
 - **The top level.** Its bindings, which the functions may read, run when the
-  package is loaded, in order. Every other top-level statement (a `print`, a
-  test) is left out and named on standard error as `skipped: the statement at
-  line N (...)`.
+  package is loaded, in order. A binding whose value has side effects (it
+  calls an `effect fn`, say) would have them in the Go service as it imports
+  the package, so it fails the command, naming the binding and what has the
+  effect. Every other top-level statement (a `print`, a test) is left out and
+  named on standard error as `skipped: the statement at line N (...)`.
+- **Names.** A function, binding or parameter may have a name Go predeclares
+  (`make`, `len`, `panic`, `any`, `int64`) or `fmt`: its unexported code is
+  renamed in the package, and the exported function keeps its upper-cased name
+  (`fn make` is `Make`).
 
 Values cross between Go and Whisker as the bridge of `import go` converts them,
 and the package converts at the boundary of each exported function:
@@ -4484,16 +4494,22 @@ defect.
 **`Result[T, E]`** returned by an exported function is `(T, error)`. An `Ok(v)`
 is `v` and a nil error. An `Err(e)` is the zero `T` and an `*Error[E]`, a type
 generated in the package whose `Value` is `e` and whose `Error()` is `e` as the
-program writes it. `errors.As` gives the `e` back, given a pointer to the sum
-type the error is (`var pe rules.PasswordError`), or to an `*Error[E]`.
-Anywhere else, a `Result` is an ordinary sum, `Result[T, E]` of `Ok[T, E]` and
-`Err[T, E]`.
+program writes it. `errors.As` gives it back given a pointer to an
+`*Error[E]`, whatever `E` is: `var e *rules.Error[string]; errors.As(err, &e)`,
+and `e.Value` is the `e`. When `E` is a sum type, which is a Go interface,
+`errors.As` also gives the `e` itself, given a pointer to the sum type (`var pe
+rules.PasswordError`). It cannot be given a pointer to any other `E` (a
+`string`, a record, or one variant's struct): Go's `errors.As` takes only a
+pointer to an interface or to a type that is an error, and `go vet` refuses the
+call. Anywhere else, a `Result` is an ordinary sum, `Result[T, E]` of `Ok[T,
+E]` and `Err[T, E]`.
 
 **A defect** (a broken `requires` or `ensures`, an overflow, a division by
 zero) panics with a `*rt.Defect`, from `github.com/135yshr/whisker/runtime/rt`,
 as a Whisker program stops there: its `Error()` is the report the program would
-print, naming the clause and the values, and a broken `requires` names the line
-of Go that made the call. The signatures stay as the functions declare them,
+print, naming the clause and the values. A broken `requires`, and a defect
+raised converting what Go handed in (a nil variant), name the line of Go that
+made the call. The signatures stay as the functions declare them,
 and a caller that wants to go on recovers the panic. Where a report says the
 program was is kept for the whole process, so calls from several goroutines at
 once can name each other's lines; what is checked is not affected.
@@ -4551,4 +4567,20 @@ if errors.As(err, &pe) {
 	}
 }
 rules.UnitPrice(1200, 0) // panics with a *rt.Defect: unitPrice requires count > 0
+```
+
+When `E` is not a sum type, the error is read as an `*Error[E]`:
+
+```whisker
+fn half(n Int) Result[Int, String] {
+  if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
+}
+```
+
+```go
+_, err := rules.Half(3)
+var e *rules.Error[string]
+if errors.As(err, &e) {
+	fmt.Println(e.Value) // odd
+}
 ```

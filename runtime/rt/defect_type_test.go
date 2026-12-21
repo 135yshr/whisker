@@ -33,16 +33,24 @@ func TestADefectIsRecoveredAsADefect(t *testing.T) {
 	}
 }
 
-// noteFromHere calls NoteGoCaller as an exported function does, one frame
+// enterFromHere calls EnterFromGo as an exported function does, one frame
 // above the Go code that called it.
-func noteFromHere() { rt.NoteGoCaller() }
+func enterFromHere() { rt.EnterFromGo() }
 
-// A function with a precondition, called from Go, reports the line of Go that
-// called it.
-func TestNoteGoCallerIsTheSiteOfTheCall(t *testing.T) {
-	noteFromHere()
-	got := rt.TakeSite()
-	if !strings.Contains(got, "defect_type_test.go:") {
+// A function of an exported package, called from Go, is at the line of Go
+// that called it until the Whisker function runs: a defect raised converting
+// what Go handed in, and a broken requires, name that line.
+func TestEnterFromGoIsWhereTheGoCallerIs(t *testing.T) {
+	rt.Here("elsewhere.wsk:10:1")
+	enterFromHere()
+	if got := rt.Where(); !strings.Contains(got, "defect_type_test.go:") {
+		t.Errorf("the position should be the Go caller's file and line, got %q", got)
+	}
+	if got := rt.TakeSite(); !strings.Contains(got, "defect_type_test.go:") {
 		t.Errorf("the site should be the Go caller's file and line, got %q", got)
+	}
+	r := recovered(func() { rt.Defectf("error: no variant") })
+	if d, ok := r.(*rt.Defect); !ok || !strings.Contains(d.Error(), "defect_type_test.go:") {
+		t.Errorf("a defect raised next should name the Go caller, got %#v", r)
 	}
 }

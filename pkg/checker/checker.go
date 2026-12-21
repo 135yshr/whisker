@@ -105,6 +105,12 @@ type TypeInfo struct {
 	// GoPackages are the Go packages the program was checked with, or nil.
 	// verify asks them for the functions of GoReadFuncs as they were read.
 	GoPackages types.GoPackages
+	// TopLevelEffects holds the statements of the top level, other than a
+	// function, that do something with side effects, with the first such
+	// thing: "call loud, which has side effects". The top level may have
+	// effects; a Go package runs its bindings as it is loaded, and export go
+	// refuses a binding that has them.
+	TopLevelEffects map[ast.Stmt]string
 }
 
 // NewTypeInfo creates an empty TypeInfo.
@@ -131,6 +137,8 @@ func NewTypeInfo() *TypeInfo {
 		GoReadMethods:  make(map[*ast.MemberExpr]types.GoMember),
 		GoSentinels:    make(map[*ast.MemberExpr]types.GoMember),
 		GoErrorIs:      make(map[*ast.BinaryExpr]bool),
+
+		TopLevelEffects: make(map[ast.Stmt]string),
 	}
 }
 
@@ -203,6 +211,9 @@ type Checker struct {
 	// fn is the function or lambda whose body is being checked, or nil at the
 	// top level. It decides where `?` and a failing statement are allowed.
 	fn *fnContext
+	// topStmt is the statement of the top level being checked, while it is
+	// not a function.
+	topStmt ast.Stmt
 	// lambdaEffects holds, for each lambda inferred to have effects, the
 	// first thing in its body that gave it them, for the message about where
 	// it flows.
@@ -864,7 +875,12 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 
 	// Third pass: check all statements
 	for _, stmt := range prog.Stmts {
+		c.topStmt = stmt
+		if _, isFunc := stmt.(*ast.FuncStmt); isFunc {
+			c.topStmt = nil
+		}
 		c.checkStmt(stmt)
+		c.topStmt = nil
 		c.checkTopLevelTest(stmt)
 		if fn, ok := stmt.(*ast.FuncStmt); ok {
 			c.markTailCalls(fn, fn.Body)

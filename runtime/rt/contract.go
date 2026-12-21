@@ -133,14 +133,16 @@ func CallAt[T any](pos string, f func() T) T {
 // NoteSite is Site for a caller that has no argument to wrap, the interpreter.
 func NoteSite(pos string) { site.Store(pinned(pos)) }
 
-// NoteGoCaller is Site for a function of a package written by `whisker export
-// go`: the function a Go program called calls it just before it enters the
-// Whisker function, so that a broken requires names the line of Go that made
-// the call, file:line, as a program's report names the call that broke it.
-func NoteGoCaller() {
-	// 0 is NoteGoCaller, 1 the exported function, 2 the Go code that called it.
+// EnterFromGo is Here for a function of a package written by `whisker export
+// go`: the function a Go program called calls it first, so that until the
+// Whisker function runs the program is at the line of Go that made the call,
+// file:line. A defect raised converting what Go handed in names that line,
+// and so does a broken requires, as a program's report names the call that
+// broke it, rather than wherever the program last was.
+func EnterFromGo() {
+	// 0 is EnterFromGo, 1 the exported function, 2 the Go code that called it.
 	if _, file, line, ok := runtime.Caller(2); ok {
-		NoteSite(file + ":" + strconv.Itoa(line))
+		Here(file + ":" + strconv.Itoa(line))
 	}
 }
 

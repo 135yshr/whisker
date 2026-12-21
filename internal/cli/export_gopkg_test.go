@@ -61,7 +61,11 @@ func TestExportGoPackageFlagNamesThePackage(t *testing.T) {
 }
 
 func TestExportGoRefusesAPackageNameGoCannotUse(t *testing.T) {
-	for _, name := range []string{"main", "type", "9lives", "two words", "Ünï-côdé"} {
+	// rules_test.go is a test file and rules_windows.go is built only on
+	// Windows, and go build leaves out _rules.go: the package is written to a
+	// file named after it, which would not be built as the package.
+	for _, name := range []string{"main", "type", "9lives", "two words", "Ünï-côdé",
+		"rules_test", "rules_windows", "rules_amd64", "rules_linux_arm64", "rules_wasm_test", "_rules"} {
 		_, errs, code := exportGo(t, "rules.wsk", addWsk, "-o", t.TempDir(), "-package", name)
 		if code == 0 || !strings.Contains(errs, "error:") {
 			t.Errorf("-package %q: code %d:\n%s", name, code, errs)
@@ -70,6 +74,28 @@ func TestExportGoRefusesAPackageNameGoCannotUse(t *testing.T) {
 	_, errs, code := exportGo(t, "123.wsk", addWsk, "-o", t.TempDir())
 	if code == 0 || !strings.Contains(errs, "-package") {
 		t.Errorf("a file whose name makes no Go name should be told to use -package; code %d:\n%s", code, errs)
+	}
+}
+
+func TestExportGoTakesAPackageNameWithAnUnderscore(t *testing.T) {
+	for _, name := range []string{"order_rules", "linux", "rules_v2"} {
+		dir := t.TempDir()
+		_, errs, code := exportGo(t, "rules.wsk", addWsk, "-o", dir, "-package", name)
+		if code != 0 {
+			t.Errorf("-package %q: code %d:\n%s", name, code, errs)
+		}
+	}
+}
+
+func TestExportGoRefusesABindingWithSideEffects(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "rules")
+	src := addWsk + "\neffect fn loud(n Int) Int {\n  print(n)\n  n\n}\n\nbase := loud(3)\n"
+	_, errs, code := exportGo(t, "rules.wsk", src, "-o", dir)
+	if code == 0 || !strings.Contains(errs, "base") || !strings.Contains(errs, "loud") {
+		t.Errorf("code %d:\n%s", code, errs)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Errorf("nothing should be written when the package cannot be")
 	}
 }
 

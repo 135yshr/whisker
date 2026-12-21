@@ -80,6 +80,7 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 
 	pkg := &Package{}
 	var fns []*ast.FuncStmt
+	var effects []string
 	for _, stmt := range prog.Stmts {
 		switch s := stmt.(type) {
 		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
@@ -90,7 +91,14 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 			continue
 		case *ast.VarStmt, *ast.DestructStmt, *ast.FetchStmt:
 			// The bindings are what the functions may read, and run as the
-			// package is loaded; an import is what they may call.
+			// package is loaded; an import is what they may call. A binding
+			// whose value has side effects would have them in the Go service
+			// as it imports the package, where effects are the service's own.
+			if what, ok := g.typeInfo.TopLevelEffects[stmt]; ok {
+				effects = append(effects, fmt.Sprintf("%s: error: Cannot export the binding %s to Go: it is run as the package is loaded, and it would %s; effects stay in the Go service",
+					stmt.Pos(), bindingNames(stmt), what))
+				continue
+			}
 			code, err := g.genTopLevelStmt(stmt)
 			if err != nil {
 				return nil, err
@@ -107,6 +115,7 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 	}
 
 	x := newExporter(g, opts)
+	x.problems = effects
 	x.claimInternalNames(fns)
 	for _, fn := range fns {
 		ft, ok := g.typeInfo.FuncTypes[fn.Name]
@@ -124,6 +133,15 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 	}
 	pkg.Source = x.emit()
 	return pkg, nil
+}
+
+// bindingNames names a binding of the top level: by the name it binds, or
+// by its line when it takes a value apart.
+func bindingNames(stmt ast.Stmt) string {
+	if s, ok := stmt.(*ast.VarStmt); ok {
+		return s.Name
+	}
+	return fmt.Sprintf("at line %d", stmt.Pos().Line)
 }
 
 // exporter writes the exported side of a package: the Go types, the
@@ -226,6 +244,7 @@ func (x *exporter) export(fn *ast.FuncStmt, ft types.FuncType) {
 	}
 
 	params := make([]string, len(fn.Params))
+	names := paramNames(fn)
 	ok = true
 	for i, p := range fn.Params {
 		gt, bad := x.goType(ft.Params[i], nil)
@@ -234,7 +253,7 @@ func (x *exporter) export(fn *ast.FuncStmt, ft types.FuncType) {
 			ok = false
 			continue
 		}
-		params[i] = goIdent(p.Name) + " " + gt
+		params[i] = names[i] + " " + gt
 	}
 	// A Result is not declared as the sum it is elsewhere: what Go gets is
 	// its two arguments.
@@ -273,32 +292,42 @@ func (x *exporter) export(fn *ast.FuncStmt, ft types.FuncType) {
 		b.WriteString("//\n// and panics with a *rt.Defect when a clause does not hold.\n")
 	}
 	fmt.Fprintf(&b, "func %s(%s) %s {\n", goName, strings.Join(params, ", "), results)
-	b.WriteString(x.body(fn, ft, result, isResult))
+	b.WriteString(x.body(fn, ft, names, result, isResult))
 	b.WriteString("}")
 	x.wrappers = append(x.wrappers, b.String())
 }
 
-// body is what an exported function does: convert what Go hands in, call the
-// Whisker function, and convert what it answers.
-func (x *exporter) body(fn *ast.FuncStmt, ft types.FuncType, result types.SumType, isResult bool) string {
+// paramNames are the names an exported function's parameters go by in Go:
+// their own, but for one that has the function's name, which the exported
+// function has to call by it.
+func paramNames(fn *ast.FuncStmt) []string {
+	names := make([]string, len(fn.Params))
+	for i, p := range fn.Params {
+		names[i] = goIdent(p.Name)
+		if names[i] == goIdent(fn.Name) {
+			names[i] = fmt.Sprintf("__p%d", i)
+		}
+	}
+	return names
+}
+
+// body is what an exported function does: note the line of Go that called it,
+// convert what Go hands in, call the Whisker function, and convert what it
+// answers.
+func (x *exporter) body(fn *ast.FuncStmt, ft types.FuncType, names []string, result types.SumType, isResult bool) string {
 	native := x.g.isFullyTypedFunc(fn)
 	args := make([]string, len(fn.Params))
-	for i, p := range fn.Params {
-		args[i] = goIdent(p.Name)
+	for i := range fn.Params {
+		args[i] = names[i]
 		if !native {
 			args[i] = x.toWhisker(ft.Params[i], args[i])
 		}
 	}
 	var b strings.Builder
-	if len(fn.Requires) > 0 {
-		// Every argument is converted first, so that what notes the call is
-		// the last thing before the function takes it.
-		for i := range args {
-			fmt.Fprintf(&b, "\t__arg%d := %s\n", i, args[i])
-			args[i] = fmt.Sprintf("__arg%d", i)
-		}
-		b.WriteString("\trt.NoteGoCaller()\n")
-	}
+	// The position is the Go caller's until the Whisker function runs, so
+	// that a defect raised converting an argument, or a broken requires,
+	// names the line of Go that made the call.
+	b.WriteString("\trt.EnterFromGo()\n")
 	call := fmt.Sprintf("%s(%s)", goIdent(fn.Name), strings.Join(args, ", "))
 	switch {
 	case native:
@@ -817,10 +846,12 @@ func (x *exporter) emit() string {
 }
 
 // errorTypeDecl is the error an exported function that returns a Result gives
-// for an Err: errors.As finds the E in it, by its own type or by *Error[E].
+// for an Err: errors.As finds the E in it, by *Error[E], or by its own type
+// when that is an interface.
 const errorTypeDecl = `// Error is the error of an exported function whose Whisker result is a
 // Result[T, E] that is an Err: Value is the E it holds. errors.As gives it
-// back, either as an *Error[E] or, given a pointer to an E, as the E.
+// back as an *Error[E]; when E is a sum type, an interface, also given a
+// pointer to an E, as the E.
 type Error[E any] struct {
 	Value E
 	text  string

@@ -2,7 +2,11 @@ package codegen_test
 
 import (
 	"errors"
-	"go/format"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	gotypes "go/types"
 	"strings"
 	"testing"
 
@@ -19,17 +23,37 @@ func generatePackage(t *testing.T, src string) (*codegen.Package, error) {
 }
 
 // mustGeneratePackage is generatePackage for a file that can be written, whose
-// source must be Go that gofmt can read.
+// source must be Go that type-checks: a package that only parses can still be
+// one a Go module cannot build.
 func mustGeneratePackage(t *testing.T, src string) *codegen.Package {
 	t.Helper()
 	pkg, err := generatePackage(t, src)
 	if err != nil {
 		t.Fatalf("GeneratePackage: %v", err)
 	}
-	if _, ferr := format.Source([]byte(pkg.Source)); ferr != nil {
-		t.Fatalf("the package is not Go: %v\n%s", ferr, pkg.Source)
-	}
+	typeCheck(t, pkg.Source)
 	return pkg
+}
+
+// goImporter reads the packages a generated package imports, the runtime
+// among them, from their source. It is kept between tests, so that each
+// package is read once.
+var (
+	goFset     = token.NewFileSet()
+	goImporter = importer.ForCompiler(goFset, "source", nil)
+)
+
+// typeCheck fails the test when src is not a Go package that type-checks.
+func typeCheck(t *testing.T, src string) {
+	t.Helper()
+	f, err := parser.ParseFile(goFset, "rules.go", src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatalf("the package is not Go: %v\n%s", err, src)
+	}
+	conf := gotypes.Config{Importer: goImporter}
+	if _, err := conf.Check("rules", goFset, []*ast.File{f}, nil); err != nil {
+		t.Fatalf("the package does not type-check: %v\n%s", err, src)
+	}
 }
 
 func TestPackageIsNamedAndNotAProgram(t *testing.T) {
@@ -162,5 +186,76 @@ func TestTopLevelStatementsAreLeftOutAndBindingsKept(t *testing.T) {
 	}
 	if len(pkg.Skipped) != 1 || !strings.Contains(pkg.Skipped[0].What, "line 5") {
 		t.Errorf("the print should be reported as left out, got %+v", pkg.Skipped)
+	}
+}
+
+// A name Go predeclares, or fmt, which the package imports, is a name a
+// Whisker function or binding may have: the package code renames it, so
+// that make(...), panic(...), [T any] and fmt.Sprint still mean what Go
+// means by them.
+func TestNamesGoPredeclaresAreRenamed(t *testing.T) {
+	src := `len := 3
+
+fn make(n Int) List[Int] { [n, len] }
+
+fn panic(s String) String { s }
+
+fn any(n Int) Int { n }
+
+fn fmt(n Int) Int { n }
+
+fn pair(n Int) (Int, Int) { (n, n) }
+
+fn half(int64 Int) Result[Int, String] {
+  if int64 % 2 == 0 { Ok(int64 / 2) } else { Err("odd") }
+}
+`
+	pkg := mustGeneratePackage(t, src)
+	for _, want := range []string{"func Make(n int64) []int64", "func Panic(s string) string", "func Any(n int64) int64", "func Fmt(n int64) int64"} {
+		if !strings.Contains(pkg.Source, want) {
+			t.Errorf("missing %q in:\n%s", want, pkg.Source)
+		}
+	}
+}
+
+// A parameter may have the name of the function it belongs to; the exported
+// function still calls the Whisker one.
+func TestParameterNamedAfterItsFunction(t *testing.T) {
+	mustGeneratePackage(t, "type Order struct { total Int }\n\nfn total(total Int, o Order) Int { total + o.total }\n")
+}
+
+// A top-level binding runs as the package is loaded, so one whose value has
+// side effects would run them in the Go service as it imports the package:
+// the command refuses it, naming the binding.
+func TestBindingWithSideEffectsIsRefused(t *testing.T) {
+	src := "effect fn loud(n Int) Int {\n  print(n)\n  n\n}\n\nbase := loud(3)\n\nfn add(a Int) Int { a + base }\n"
+	_, err := generatePackage(t, src)
+	var ee *codegen.ExportError
+	if !errors.As(err, &ee) {
+		t.Fatalf("a binding with side effects should be refused, got %v", err)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "base") || !strings.Contains(msg, "loud") {
+		t.Errorf("the error should name the binding and what has side effects:\n%s", msg)
+	}
+}
+
+// A pure binding is still run as the package is loaded.
+func TestPureBindingIsKept(t *testing.T) {
+	pkg := mustGeneratePackage(t, "fn twice(n Int) Int { n * 2 }\n\nbase := twice(3)\n\nfn add(a Int) Int { a + base }\n")
+	if !strings.Contains(pkg.Source, "func init()") {
+		t.Errorf("a pure binding should be run as the package is loaded:\n%s", pkg.Source)
+	}
+}
+
+// Every exported function notes the line of Go that called it before it
+// converts what Go hands in, so that a defect raised while converting names
+// that line, not wherever the program last was.
+func TestExportedFunctionNotesItsGoCallerFirst(t *testing.T) {
+	src := "type Shape struct {\n  Circle(radius Int)\n  Dot\n}\n\nfn radius(s Shape) Int { match s { Circle(r) => r, Dot => 0 } }\n"
+	pkg := mustGeneratePackage(t, src)
+	body := pkg.Source[strings.Index(pkg.Source, "func Radius("):]
+	enter, convert := strings.Index(body, "rt.EnterFromGo()"), strings.Index(body, "__toWhisker")
+	if enter < 0 || convert < 0 || enter > convert {
+		t.Errorf("Radius should note its caller before it converts its argument:\n%s", body)
 	}
 }

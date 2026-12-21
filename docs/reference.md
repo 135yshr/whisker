@@ -649,7 +649,11 @@ the version of the `whisker` that wrote the package, whose runtime
 Every pure top-level function is exported with its first letter upper-cased
 (`checkPassword` is `CheckPassword`); an `effect fn` is not, and is reported as
 `skipped: f (has side effects, ...)`. Top-level bindings run when the package
-is loaded; other top-level statements are left out and reported. Values cross
+is loaded, and one whose value has side effects fails the command; other
+top-level statements are left out and reported. A function named as Go
+predeclares (`make`, `panic`, `any`) or `fmt` is renamed inside the package and
+exported as usual (`Make`). A `-package` name the go command would not build
+as `<name>.go` (`_x`, `rules_test`, `rules_windows`) is refused. Values cross
 as the bridge of `import go` converts them: `Int` is `int64`, `UInt` `uint64`,
 `Float` `float64`, `String` `string`, `Bool` `bool`, `Rune` `rune`, `Unit`
 `struct{}`, `List[T]` `[]T`, `Dict[V]` `map[string]V`. Generated in the package:
@@ -664,11 +668,14 @@ type Option[T any] interface{ isOption(T) } // Some[T]{Value} or None[T]{}
 ```
 
 A `Result[T, E]` returned by an exported function is `(T, error)`: an `Err(e)`
-is an `*Error[E]` holding `e`, and `errors.As(err, &pe)` with `var pe
-PasswordError` gives `e` back. A defect (a broken contract, an overflow, a
+is an `*Error[E]` holding `e`. `var e *rules.Error[E]; errors.As(err, &e)`
+reads it for any `E`, and `e.Value` is `e`. When `E` is a sum type (a Go
+interface), `errors.As(err, &pe)` with `var pe PasswordError` also gives `e`
+back; for a `String`, a record or a variant's struct, Go's `errors.As` takes
+only the `*Error[E]` form. A defect (a broken contract, an overflow, a
 division by zero) panics with a `*rt.Defect`, whose `Error()` is the report the
-program would print; a broken `requires` names the line of Go that made the
-call. A function that takes or gives what Go cannot be handed (a function, a
+program would print; a broken `requires`, and a value Go handed in that is
+none of a sum's variants, name the line of Go that made the call. A function that takes or gives what Go cannot be handed (a function, a
 `Dynamic`, a value held from Go) and a generic function fail the command, which
 names the function and the type, and nothing is written.
 

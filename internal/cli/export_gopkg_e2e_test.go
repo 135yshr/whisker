@@ -74,6 +74,14 @@ fn orZero(r Result[Int, String]) Int {
   }
 }
 
+fn half(n Int) Result[Int, String] {
+  if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
+}
+
+fn make(n Int) List[Int] { [n, n] }
+
+fn panic(s String) String { s + "!" }
+
 effect fn shout(s String) {
   print(s)
 }
@@ -117,6 +125,26 @@ func TestErrIsAnErrorThatHoldsTheValue(t *testing.T) {
 	v, err := rules.CheckPassword("long enough")
 	if err != nil || v != "long enough" {
 		t.Errorf("an Ok should be the value and a nil error, got %q, %v", v, err)
+	}
+}
+
+func TestAnErrThatIsNoSumTypeIsReadAsAnError(t *testing.T) {
+	_, err := rules.Half(3)
+	var e *rules.Error[string]
+	if !errors.As(err, &e) || e.Value != "odd" {
+		t.Errorf("errors.As gave %#v from %v", e, err)
+	}
+	if v, err := rules.Half(4); err != nil || v != 2 {
+		t.Errorf("Half(4) = %d, %v", v, err)
+	}
+}
+
+func TestANameGoPredeclaresIsExported(t *testing.T) {
+	if got := rules.Make(3); len(got) != 2 || got[0] != 3 {
+		t.Errorf("Make(3) = %v", got)
+	}
+	if got := rules.Panic("no"); got != "no!" {
+		t.Errorf("Panic = %q", got)
 	}
 }
 
@@ -188,8 +216,12 @@ func TestAResultHandedInIsASumType(t *testing.T) {
 
 func TestAValueThatIsNoVariantIsADefect(t *testing.T) {
 	defer func() {
-		if _, ok := recover().(*rt.Defect); !ok {
-			t.Error("a nil Tree should be a defect")
+		d, ok := recover().(*rt.Defect)
+		if !ok {
+			t.Fatal("a nil Tree should be a defect")
+		}
+		if !strings.Contains(d.Error(), "shop_test.go:") || !strings.Contains(d.Error(), "Tree") {
+			t.Errorf("the defect should name the line of Go that made the call, got %q", d.Error())
 		}
 	}()
 	rules.Total(nil)
@@ -238,7 +270,7 @@ func TestExportGoPackageIsImportedByAGoModule(t *testing.T) {
 
 	if _, err := exec.LookPath("z3"); err == nil {
 		var out, errBuf bytes.Buffer
-		if code := runVerify([]string{wsk}, &out, &errBuf); code != 0 {
+		if code := runVerify([]string{wsk}, &out, &errBuf); code != 0 || !strings.Contains(out.String(), "proved: unitPrice") {
 			t.Fatalf("the contract should be proved; verify said (code %d):\n%s%s", code, out.String(), errBuf.String())
 		}
 	}
