@@ -860,11 +860,22 @@ Examples:
   whisker export go order-rules.wsk -o internal/rules
   whisker export go order-rules.wsk -o internal/rules -package rules`,
 
-		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n]
+		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]
 
 Write the file as export lean does, then have an AI fill in each sorry, and check
 every answer with Lean. When Lean takes a proof of every theorem, the file is
 written, with the proofs in place, to standard output or to the file given with -o.
+
+A proof is about the model, so the model is held to the program first: before the
+AI is asked, each definition is evaluated in Lean and run compiled in Go on 100
+inputs (WHISKER_PROP_COUNT), the edges of its types first, then drawn from the seed.
+Where Go returns, Lean must give the same value; where Go stops on a defect, Lean
+must give .error of the same kind. Inputs its requires refuses, or that stop on a
+contract or run past Go's stack or 2 seconds, are left out and counted. Where the
+two differ, or Lean does not evaluate an input within 30 seconds, nothing is asked
+and the smallest such input is reported:
+
+  differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)
 
 The AI is not trusted: Lean decides. The AI writes only the proofs, never the
 statements, which stay as export lean wrote them. An answer that uses sorry, admit,
@@ -885,9 +896,12 @@ Flags:
   -ai <command>    The command that answers (default: claude -p, Claude Code)
   -lean <path>     The lean program (default: lean, found on the PATH)
   -tries <n>       How many times to ask the AI (default: 5)
+  -seed <n>        Seed for the inputs the model is compared with Go on
+                   (default: WHISKER_PROP_SEED, or drawn; printed with the count)
 
-The exit status is 0 when every theorem is proved, and 1 when the tries run out
-or something could not be run; nothing is written then.
+The exit status is 0 when every theorem is proved, and 1 when the model differs
+from Go, when the tries run out, or when something could not be run; nothing is
+written then.
 
 Examples:
   whisker prove sumto.wsk

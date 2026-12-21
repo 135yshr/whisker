@@ -1962,7 +1962,7 @@ Three tools use contracts:
 
 #### Prove
 
-`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n]`
+`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]`
 writes the file as `export lean` does, asks an AI for the proofs, and checks
 each answer with Lean, which must be installed (`-lean`, by default `lean` on
 the `PATH`). When Lean takes a proof of every theorem, the file is written with
@@ -1981,6 +1981,48 @@ overflows. As an `Int` is Lean's `Int` with its range as a hypothesis, `omega`
 proves what is linear in it: `fn countdown(n Int) Int requires n >= 0 ensures
 result == 0`, which calls itself on `n - 1`, is proved with `omega` showing
 that `n - 1` does not overflow and that the recursion ends.
+
+A proof is about the model, so before the AI is asked, the model is held to
+the program: each definition the file writes is evaluated in Lean and run
+compiled in Go on the same inputs, and the two must agree. A Whisker
+function's inputs are drawn as a `prop_` function's are, and a Go function's
+as `verify` draws them (see [Verify](#verify)): 100 for each definition
+(`WHISKER_PROP_COUNT` changes the number), the edges of each type first, then
+drawn from a seed, `-seed n` (or `WHISKER_PROP_SEED`; one is drawn when
+neither is given). Where Go returns, Lean must give the same value, `.ok` of it
+for a definition that gives an Except. Where Go stops on a defect, Lean must
+give `.error` of the same kind: `.divByZero`, `.overflow`, `.shift` for a
+negative shift count, `.nil`, `.index` for an index or a slice out of range,
+or `.panic`. An input the function's `requires` refuses, one on which it stops
+on a contract (a call's `requires`, or its own `ensures`), one that runs Go out
+of its 64 MB of stack, and one Go does not end on within 2 seconds are left
+out, and counted. When the two agree on every input compared, a line on
+standard error says how many were, and the AI is asked:
+
+```text
+compared with Go: half on 53 of 100 inputs (47 refused by its requires), lib.Clamp on 100 inputs (seed 5)
+```
+
+When they differ, the AI is not asked, nothing is written, the exit status is
+1, and the smallest input they differ on is reported, made smaller as a
+`prop_` function's counterexample is, with the function, its file and line,
+and the seed:
+
+```text
+error: The Lean model does not do what the program does, so no proof is asked for:
+  differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)
+```
+
+Lean is given 30 seconds for each input. An input it does not evaluate in
+that time is reported in the same way (`not evaluated by Lean: countdown
+(countdown.wsk:1) on n = 7 did not end within 30s, so it is not compared with
+Go (seed 5)`), and the exit status is 1. So it is, with nothing asked, for a
+definition none of whose inputs is compared, for one with a parameter or a
+result of a type the comparison does not draw or read (each is named), and
+when Lean cannot evaluate the file. A recursive definition is evaluated with its termination
+left unproved (`decreasing_by all_goals sorry`) in a file only the comparison
+reads: the AI is still asked for the proofs of the file `export lean` writes.
+`export lean` needs no Lean and compares nothing.
 
 The AI is a command (`-ai`, by default `claude -p`): the prompt goes to its
 standard input, and its standard output is the answer. The command line is
