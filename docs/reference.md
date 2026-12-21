@@ -650,7 +650,7 @@ assumes each parameter is in it, and `/` and `%` truncate toward zero as Go's do
 `Whisker.Bytes` (`List UInt8`), not Lean's `String`, which holds only valid
 UTF-8: a theorem about every string covers those that are not valid UTF-8 too,
 and assumes each string parameter is shorter than 2^63 bytes, as a Go string
-is; a literal is the list of its UTF-8 bytes, and `len("é")` is `2`. A function
+is (2^31 where a Go `len` in the module gives a 32-bit `int`); a literal is the list of its UTF-8 bytes, and `len("é")` is `2`. A function
 that can stop (a division by what may be `0`, an overflow, an `Int` that does
 not fit the Go integer it is handed to, a Go `panic` or nil pointer, a call of
 one that can) gives `Except Whisker.Defect T`, with `.error .divByZero`,

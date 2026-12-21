@@ -194,6 +194,24 @@ func TestLenInASumIsCheckedForOverflowAndBoundedInATheorem(t *testing.T) {
 	)
 }
 
+// Where the module is built for a 32-bit int, as on GOARCH=386, Go's len of
+// a string is an Int32 and a string is shorter than 2^31 bytes: the theorem
+// takes that bound, so that a contract true of every string there, that len
+// does not wrap, can be proved.
+func TestATheoremTakesEachStringBelowTheLargestGoInt(t *testing.T) {
+	t.Setenv("GOARCH", "386")
+	r := exportGo(t, "func Size(s string) int { return len(s) }\n",
+		"fn size(s String) Int\n  ensures result >= 0\n{\n  lib.size(s)\n}\n")
+	wants(t, r,
+		"def lib.Size (s : Whisker.Bytes) : Int32 := Int32.ofNat s.length\n",
+		"(s : Whisker.Bytes) (s_lt : s.length < 2 ^ 31)",
+	)
+	if strings.Contains(r.Source, "s.length < 2 ^ 63") {
+		t.Errorf("a string is bounded by 2^63 where an int is 32 bits:\n%s", r.Source)
+	}
+	leanTakesWhole(t, r.Source)
+}
+
 // A string inside a tuple or a list parameter is bounded too, beside an Int.
 func TestATheoremBoundsTheStringsInsideATupleOrAList(t *testing.T) {
 	wantsWhisker(t, "fn firsts(p (String, Int), xs List[String]) Bool\n  ensures result\n{\n  true\n}\n",

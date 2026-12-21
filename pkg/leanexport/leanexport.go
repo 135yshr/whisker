@@ -347,6 +347,10 @@ type exporter struct {
 	defectName string
 	bytes      string
 	bytesName  string
+	// wordBits is the width of a Go int in the module when a Go len in it
+	// says it is below 64 (32 for GOARCH=386): a string of the program is
+	// then shorter than 2^(wordBits-1) bytes. It is 0 when nothing says so.
+	wordBits int
 	// idNames holds the names the requirement IDs of the clauses give their
 	// theorems: a theorem named by its position gives way to them.
 	idNames map[string]bool
@@ -1463,21 +1467,21 @@ func boundNames(stmts []ast.Stmt, into map[string]bool) {
 
 // rangeBound is the statement that every integer and string inside the value v
 // of type t is in the range a Whisker one holds: an Int between -2^63 and 2^63,
-// a UInt below 2^64, a String shorter than 2^63 bytes; or "" when t holds none. signed says whether an Int is among
-// them. A tuple is bounded part by part (a tuple of Lean is a pair nested to
+// a UInt below 2^64, a String shorter than maxStr bytes; or "" when t holds
+// none. signed says whether an Int is among them. A tuple is bounded part by part (a tuple of Lean is a pair nested to
 // the right, so the parts are v.1, v.2.1 and so on), and a List by `∀ e ∈ v`,
 // where fresh names the bound variable. depth keeps the variables of lists
 // inside lists apart.
-func rangeBound(t types.Type, v string, fresh func() string, depth int) (bound string, signed bool) {
+func rangeBound(t types.Type, v, maxStr string, fresh func() string, depth int) (bound string, signed bool) {
 	switch tt := types.Unwrap(t).(type) {
 	case types.IntType:
 		return fmt.Sprintf("%s ≤ %s ∧ %s < %s", minInt, v, v, maxInt), true
 	case types.UIntType:
 		return v + " < " + maxUInt, false
 	case types.StringType:
-		// A string of the program is shorter than 2^63 bytes; a list of Lean
-		// can be any length.
-		return v + ".length < " + maxInt, false
+		// A string of the program is shorter than the largest Go int; a list
+		// of Lean can be any length.
+		return v + ".length < " + maxStr, false
 	case types.TupleType:
 		var parts []string
 		for i, el := range tt.Elems {
@@ -1486,7 +1490,7 @@ func rangeBound(t types.Type, v string, fresh func() string, depth int) (bound s
 			if i < len(tt.Elems)-1 {
 				path += ".1"
 			}
-			b, s := rangeBound(el, path, fresh, depth)
+			b, s := rangeBound(el, path, maxStr, fresh, depth)
 			if b == "" {
 				continue
 			}
@@ -1507,7 +1511,7 @@ func rangeBound(t types.Type, v string, fresh func() string, depth int) (bound s
 		return strings.Join(parts, " ∧ "), signed
 	case types.ListType:
 		x := fresh() + strings.Repeat("'", depth)
-		if b, s := rangeBound(tt.Elem, x, fresh, depth+1); b != "" {
+		if b, s := rangeBound(tt.Elem, x, maxStr, fresh, depth+1); b != "" {
 			return fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b), s
 		}
 	}
@@ -1682,8 +1686,14 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 	// int, wherever it sits in a parameter (in a tuple, in a list), is in the
 	// 64-bit range, named x_range, and each uint below 2^64 and each string
 	// shorter than 2^63 bytes, named x_lt when no int is bounded beside them.
+	// Where a Go int of the module is narrower, as on GOARCH=386, a string is
+	// shorter than the largest of those: 2^31 bytes.
+	maxStr := maxInt
+	if e.wordBits > 0 {
+		maxStr = fmt.Sprintf("2 ^ %d", e.wordBits-1)
+	}
 	for _, p := range b.params {
-		bound, signed := rangeBound(p.src, name(p.name), func() string {
+		bound, signed := rangeBound(p.src, name(p.name), maxStr, func() string {
 			n := "e"
 			for local[n] || taken[n] || n == p.name {
 				n += "_"
