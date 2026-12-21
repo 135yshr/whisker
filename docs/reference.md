@@ -632,7 +632,10 @@ one of them calls is written as well, named as Go names it (`lib.Clamp`) and of
 Go's own integer widths, so that it wraps around as Go's does. An `Int` is
 Lean's `Int` and a `UInt` a `Nat`, each kept in its 64-bit range: a theorem
 assumes each parameter is in it, and `/` and `%` truncate toward zero as Go's do
-(`Int.tdiv`, `Int.tmod`). A function that can stop (a division by what may be
+(`Int.tdiv`, `Int.tmod`). A `String`, Whisker's or Go's, is its bytes,
+`Whisker.Bytes` (`List UInt8`), not Lean's `String`, which holds only valid
+UTF-8: a theorem about every string covers those that are not valid UTF-8 too,
+a literal is the list of its UTF-8 bytes, and `len("é")` is `2`. A function that can stop (a division by what may be
 `0`, an overflow, an `Int` that does not fit the Go integer it is handed to, a Go
 `panic` or nil pointer, a call of one that can) gives `Except Whisker.Defect T`,
 with `.error .divByZero`, `.error .overflow` and the like where it stops, and

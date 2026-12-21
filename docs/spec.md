@@ -1825,11 +1825,28 @@ Three tools use contracts:
   -1 then .error .overflow else pure (Int.tdiv x y > 0)) : Except
   Whisker.Defect Bool) = .ok true`.
 
+  A `String` is its bytes, `Whisker.Bytes`, which the file declares after the
+  namespace as `abbrev Bytes := List UInt8` when it uses a string, and not
+  Lean's `String`, which holds only valid UTF-8: a Whisker string, and a Go
+  one, holds any bytes, and a theorem about every `Whisker.Bytes` holds of
+  those that are not valid UTF-8 too, such as `[0xff]`. A byte is a `UInt8`,
+  whose type holds its range, and as `Bytes` is an `abbrev`, Lean's lemmas
+  about `List` apply to it. A parameter, a result, a local, an element of a
+  list or a tuple, a field of a Go struct and what a Go pointer points at are
+  all `Whisker.Bytes`. A literal is the list of its UTF-8 bytes, `"é"` is
+  `([195, 169] : Whisker.Bytes)` and `""` is `([] : Whisker.Bytes)`, in a
+  `match` pattern too. `len(s)` is the number of bytes, `(s.length : Int)`, so
+  `len("é")` is `2` as in the program, and Go's `len(s)` is `Int64.ofNat
+  s.length`. `==` and `!=` are the lists' equality and `+` their `++`, and Go's
+  `<`, `<=`, `>` and `>=` the lists' order, which compares the bytes in turn
+  as Go does: a prefix comes first, and a byte above `0x7f` after every ASCII
+  one. `len` of a list is not written yet.
+
   A pure Go function of your own module that such a function calls (see [Go
   functions that are pure](#go-functions-that-are-pure)) is written too, with
   those it calls, named as Go names it (`lib.Clamp`) and of Go's own types: an
   `int32` is Lean's `Int32`, which wraps around as Go's does, a `uint64` a
-  `UInt64`, a `bool` a `Bool`, a `string` a `String`, a struct of the module a
+  `UInt64`, a `bool` a `Bool`, a `string` its bytes, `Whisker.Bytes` (above), a struct of the module a
   `structure` written ahead of the definitions, and a pointer an `Option`, with
   nil as `none`. A Whisker value handed to it is converted as the bridge
   converts it (`Int32.ofInt x`, `UInt8.ofNat x.toNat`), and what comes back is
@@ -1851,8 +1868,8 @@ Three tools use contracts:
   for an `int32`, `if x < 0 || x >= 2 ^ 8` for a `uint8`, `if x < 0` for a
   `uint64`), and a literal that fits is handed over as it is; a `uint64` that
   comes back as an `Int` gives `.error .overflow` above the largest `Int`. A loop, a slice, a map, an
-  `error`, several results, a method, a byte, a part or the runes of a string,
-  and a string literal that is not valid UTF-8 are not written: the Go function
+  `error`, several results, a method, and a byte, a part or the runes of a
+  string are not written: the Go function
   is skipped with the reason, and so is
   a function that calls it. A recursive Go function needs its termination shown
   in Lean, as a Whisker one does; `prove` names it as the file does,

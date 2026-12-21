@@ -1,7 +1,7 @@
 // Package leanexport writes the pure functions of a program as Lean 4.
 //
 // Only what has a plain meaning in Lean is translated: ints (as Int), uints (as Nat), bools,
-// floats and strings, lists (as List) and tuples (as products), arithmetic and
+// floats, strings (as their bytes), lists (as List) and tuples (as products), arithmetic and
 // comparison, `if`, `match` (a list or a tuple taken apart included), `let`, a
 // tuple binding, and calls of other pure functions. The result is a definition
 // per function, ordered so that each comes after those it calls, with mutually recursive ones in a `mutual` block. A function that
@@ -25,6 +25,13 @@
 // difference below 0, give .error .overflow, and a theorem assumes each uint
 // parameter is below 2^64. A Whisker int handed to a narrower Go integer gives
 // .error .overflow where it does not fit (see gofunc.go).
+//
+// A string is its bytes, Whisker.Bytes, an abbrev of List UInt8 the file
+// declares, not Lean's String, which holds only valid UTF-8 where a string of
+// Whisker or Go holds any bytes: so a theorem about every string covers those
+// that are not valid UTF-8 as well. A literal is the list of its UTF-8 bytes,
+// len the length of the list, == and != its equality, + its ++, and Go's <,
+// <=, > and >= its order, which compares the bytes in turn as Go does.
 //
 // The file is a starting point for a proof, not a proof: what Lean checks of it
 // is that it is well-typed, and where Whisker and Lean differ the file says so.
@@ -84,7 +91,14 @@ type Options struct {
 
 // Export writes the pure functions of a program the checker has accepted.
 func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
-	e := &exporter{info: info, funcs: map[string]*ast.FuncStmt{}, opts: opts}
+	lang, tool := opts.Language, opts.Tool
+	if lang == "" {
+		lang = "Whisker"
+	}
+	if tool == "" {
+		tool = "whisker"
+	}
+	e := &exporter{info: info, funcs: map[string]*ast.FuncStmt{}, opts: opts, defect: lang + ".Defect", bytes: lang + ".Bytes"}
 	e.goPackages(prog)
 	var order []*ast.FuncStmt
 	// declared is every definition in the file that is not exported as it
@@ -105,15 +119,6 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			}
 		}
 	}
-
-	lang, tool := opts.Language, opts.Tool
-	if lang == "" {
-		lang = "Whisker"
-	}
-	if tool == "" {
-		tool = "whisker"
-	}
-	e.defect = lang + ".Defect"
 
 	// Whether a definition can stop depends on whether those it calls can,
 	// and how it is written on that: so every definition is written once to
@@ -174,7 +179,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	var thms []string
 	usesExcept := false
 	if opts.Theorems {
-		taken := map[string]bool{"Defect": true}
+		taken := map[string]bool{"Defect": true, "Bytes": true}
 		for n := range bodies {
 			taken[n] = true
 		}
@@ -219,36 +224,43 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if usesExcept {
 		b.WriteString("\n" + defectDecl())
 	}
+	// What follows the declarations is written first, so that Bytes is
+	// declared only where something in it is a string.
+	var defs strings.Builder
 	// The structs of the Go functions written come first, each after those
 	// it holds.
 	for _, s := range e.goStructOrder {
 		if s.why == "" {
-			b.WriteString("\n" + e.structure(s))
+			defs.WriteString("\n" + e.structure(s))
 		}
 	}
 	for _, g := range groups {
-		b.WriteString("\n")
+		defs.WriteString("\n")
 		if len(g) > 1 {
-			b.WriteString("mutual\n")
+			defs.WriteString("mutual\n")
 		}
 		for i, n := range g {
 			if i > 0 {
-				b.WriteString("\n")
+				defs.WriteString("\n")
 			}
-			b.WriteString(e.def(n, bodies[n]))
+			defs.WriteString(e.def(n, bodies[n]))
 			res.Exported = append(res.Exported, n)
 		}
 		if len(g) > 1 {
-			b.WriteString("end\n")
+			defs.WriteString("end\n")
 		}
 	}
 	if len(thms) > 0 {
-		b.WriteString("\n-- Each theorem states a contract: the requires clauses are its hypotheses and the\n")
-		b.WriteString("-- ensures clause its conclusion. Replace each `sorry` with a proof.\n")
+		defs.WriteString("\n-- Each theorem states a contract: the requires clauses are its hypotheses and the\n")
+		defs.WriteString("-- ensures clause its conclusion. Replace each `sorry` with a proof.\n")
 		for _, th := range thms {
-			b.WriteString("\n" + th)
+			defs.WriteString("\n" + th)
 		}
 	}
+	if strings.Contains(defs.String(), e.bytes) {
+		b.WriteString("\n" + bytesDecl)
+	}
+	b.WriteString(defs.String())
 	b.WriteString("\nend " + lang + "\n")
 	res.Source = b.String()
 	return res
@@ -324,9 +336,11 @@ type exporter struct {
 	goStructs     map[string]*goStruct
 	goStructOrder []*goStruct
 	// stops holds, by its name in Lean, each definition that can stop, and
-	// defect names the type of what stops it, in the file's namespace.
+	// defect names the type of what stops it, in the file's namespace; bytes
+	// names the type of a string there.
 	stops  map[string]bool
 	defect string
+	bytes  string
 }
 
 // body is a translated function: its term, and what it calls.
@@ -375,7 +389,9 @@ func (e *exporter) leanType(t types.Type) (lean, reason string) {
 	case types.FloatType:
 		return "Float", ""
 	case types.StringType:
-		return "String", ""
+		// Not Lean's String, which holds only valid UTF-8, where a Whisker
+		// string holds any bytes: its bytes (see bytesDecl).
+		return e.bytes, ""
 	case nil:
 		return "", "a type is unknown"
 	case types.ListType:
@@ -438,31 +454,22 @@ func leanRune(r rune) string {
 	return fmt.Sprintf("(Char.ofNat %d)", r)
 }
 
-// leanString writes a string as a Lean literal: the escapes Lean has, and \x for
-// the other control characters, which are not Go's (`\a` is not one of them).
-func leanString(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch {
-		case r == '"':
-			b.WriteString(`\"`)
-		case r == '\\':
-			b.WriteString(`\\`)
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r < 0x20 || r == 0x7f:
-			fmt.Fprintf(&b, `\x%02x`, r)
-		default:
-			b.WriteRune(r)
-		}
+// bytesDecl declares, inside the file's namespace, the type a string is
+// written as: its bytes, a list, which Lean's core has the most lemmas for.
+// Lean's String holds only valid UTF-8, and a string of Whisker or Go holds
+// any bytes, so a theorem about every String would leave out the strings that
+// are not valid UTF-8, those an attacker sends. A byte is a UInt8, whose type
+// holds its range.
+const bytesDecl = "abbrev Bytes := List UInt8\n"
+
+// bytesLit writes a string literal as the list of its bytes, its UTF-8's
+// where it has characters: "é" is ([195, 169] : Whisker.Bytes).
+func (e *exporter) bytesLit(s string) string {
+	parts := make([]string, len(s))
+	for i := range len(s) {
+		parts[i] = strconv.Itoa(int(s[i]))
 	}
-	b.WriteByte('"')
-	return b.String()
+	return "([" + strings.Join(parts, ", ") + "] : " + e.bytes + ")"
 }
 
 var leanReserved = map[string]bool{}
@@ -909,7 +916,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		return s, "Float", nil
 	case *ast.StringLit:
-		return leanString(e.Value), "String", nil
+		return t.e.bytesLit(e.Value), t.e.bytes, nil
 	case *ast.BoolLit:
 		return strconv.FormatBool(e.Value), "Bool", nil
 	case *ast.ResultExpr:
@@ -998,7 +1005,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 				return wrap(term, precApp), kind.lean(), nil
 			}
 		}
-		if lt == "String" || rt == "String" {
+		if lt == t.e.bytes || rt == t.e.bytes {
 			switch e.Op {
 			case token.PLUS:
 				op = "++"
@@ -1029,6 +1036,9 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		id, ok := e.Fn.(*ast.Ident)
 		if !ok {
 			return "", "", unsup("a call of %s is not supported", ast.ExprString(e.Fn))
+		}
+		if term, typ, err, ok := t.builtin(e, id); ok {
+			return term, typ, err
 		}
 		callee, ok := t.e.funcs[id.Name]
 		if !ok || !t.e.info.FuncRefs[id] {
@@ -1094,6 +1104,24 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		return fmt.Sprintf("(%s : %s)", lit, lt), lt, nil
 	}
 	return "", "", unsup("the expression %s is not supported", ast.ExprString(e))
+}
+
+// builtin writes a call of a builtin that is written: len of a string, the
+// number of its bytes, as an Int. ok is false for any other call, which is
+// left to the caller.
+func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident) (term, typ string, bad *unsupported, ok bool) {
+	if id.Name != "len" || t.e.info.TakenByBinding[id] || t.e.info.FuncRefs[id] || len(e.Args) != 1 {
+		return "", "", nil, false
+	}
+	if _, isString := types.Unwrap(t.e.info.ExprTypes[e.Args[0]]).(types.StringType); !isString {
+		return "", "", nil, false
+	}
+	s, _, err := t.expr(e.Args[0], precAtom)
+	if err != nil {
+		return "", "", err, true
+	}
+	// A string's length is far below 2^63, so it asks nothing.
+	return "(" + atom(s) + ".length : Int)", "Int", nil, true
 }
 
 // match writes a match as a Lean `match` when its arms are literals and `_`,

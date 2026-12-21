@@ -1,0 +1,156 @@
+package leanexport_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/135yshr/whisker/pkg/leanexport"
+)
+
+const bytesDecl = "abbrev Bytes := List UInt8\n"
+
+// [AC1] A String parameter, result and local is Whisker.Bytes, a list of
+// bytes, which the file declares once, ahead of the definitions.
+func TestAStringIsItsBytes(t *testing.T) {
+	r := wantsWhisker(t, "fn greet(name String) String {\n  s := \"hi \" + name\n  s\n}\n",
+		"namespace Whisker\n\n"+bytesDecl+"\ndef greet",
+		"def greet (name : Whisker.Bytes) : Whisker.Bytes :=\n  let s : Whisker.Bytes := ([104, 105, 32] : Whisker.Bytes) ++ name\n  s\n",
+	)
+	if strings.Count(r.Source, bytesDecl) != 1 {
+		t.Errorf("Bytes is not declared once:\n%s", r.Source)
+	}
+}
+
+// [AC1] A file with no string in it declares no Bytes.
+func TestAFileWithNoStringDeclaresNoBytes(t *testing.T) {
+	r := wantsWhisker(t, "fn same(x Bool) Bool { x }\n")
+	if strings.Contains(r.Source, "Bytes") {
+		t.Errorf("Bytes is declared:\n%s", r.Source)
+	}
+}
+
+// [AC1] A string inside a list or a tuple is Whisker.Bytes too.
+func TestAStringInsideAListOrATupleIsItsBytes(t *testing.T) {
+	wantsWhisker(t, "fn first(p (String, Int), xs List[String]) (String, Int) { p }\n",
+		"def first (p : Whisker.Bytes × Int) (xs : List Whisker.Bytes) : Whisker.Bytes × Int := p\n",
+	)
+}
+
+// [AC2] A string literal is the list of its UTF-8 bytes: "é" is two bytes,
+// [195, 169], and the empty string the empty list. Any byte is written, so
+// one that is not valid UTF-8 is too, and so are the characters a Lean
+// string would need escaped.
+func TestAStringLiteralIsItsUTF8Bytes(t *testing.T) {
+	r := wantsWhisker(t, "fn accent() String { \"é\" }\n\nfn empty() String { \"\" }\n\nfn escaped() String { \"a\\tb\\\"c\\\\\" }\n",
+		"def accent : Whisker.Bytes := ([195, 169] : Whisker.Bytes)\n",
+		"def empty : Whisker.Bytes := ([] : Whisker.Bytes)\n",
+		"def escaped : Whisker.Bytes := ([97, 9, 98, 34, 99, 92] : Whisker.Bytes)\n",
+	)
+	leanTakesWhole(t, strings.Replace(r.Source, "\nend Whisker\n",
+		"\nexample : accent.length = 2 := by decide\n\nend Whisker\n", 1))
+}
+
+// [AC2] [AC3] Whisker's len of a string is the number of its bytes, an Int:
+// len("é") is 2, as the program gives, and Lean shows it.
+func TestLenOfAStringIsTheNumberOfItsBytes(t *testing.T) {
+	r := wantsWhisker(t, "fn size(s String) Int { len(s) }\n\nfn accent() Int { len(\"é\") }\n\nfn joined(a String, b String) Int { len(a + b) }\n",
+		"def size (s : Whisker.Bytes) : Int := (s.length : Int)\n",
+		"def accent : Int := (([195, 169] : Whisker.Bytes).length : Int)\n",
+		"def joined (a : Whisker.Bytes) (b : Whisker.Bytes) : Int := ((a ++ b).length : Int)\n",
+	)
+	leanTakesWhole(t, strings.Replace(r.Source, "\nend Whisker\n",
+		"\nexample : accent = 2 := by decide\n\nend Whisker\n", 1))
+}
+
+// [AC3] len of a list is still left to the list builtins (#198): the
+// function is skipped, naming len.
+func TestLenOfAListIsNotWrittenYet(t *testing.T) {
+	r := export(t, "fn size(xs List[Int]) Int { len(xs) }\n", leanexport.Options{})
+	if len(r.Skipped) != 1 || !strings.Contains(r.Skipped[0].Reason, "len") {
+		t.Errorf("skipped: %v", r.Skipped)
+	}
+}
+
+// [AC4] == and != of strings are the lists' equality, and + their ++.
+func TestStringEqualityAndJoiningAreTheLists(t *testing.T) {
+	wantsWhisker(t, "fn same(a String, b String) Bool { a == b && a != b + \"x\" }\n",
+		"def same (a : Whisker.Bytes) (b : Whisker.Bytes) : Bool := a == b && a != b ++ ([120] : Whisker.Bytes)\n",
+	)
+}
+
+// [AC2] A string literal in a match pattern is its bytes too, and the arm is
+// taken on exactly those bytes.
+func TestAStringPatternIsItsBytes(t *testing.T) {
+	r := wantsWhisker(t, "fn code(s String) Int {\n  match s {\n    \"a\" => 1,\n    \"\" => 2,\n    _ => 3,\n  }\n}\n",
+		"| ([97] : Whisker.Bytes) => 1\n",
+		"| ([] : Whisker.Bytes) => 2\n",
+	)
+	leanTakesWhole(t, strings.Replace(r.Source, "\nend Whisker\n",
+		"\nexample : code [97] = 1 ∧ code [] = 2 ∧ code [255] = 3 := by decide\n\nend Whisker\n", 1))
+}
+
+// [AC1] Bytes is declared in the namespace of the language the file is
+// written from.
+func TestBytesIsNamedInTheFilesNamespace(t *testing.T) {
+	r := export(t, "fn id(s String) String { s }\n", leanexport.Options{Language: "Meow"})
+	if !strings.Contains(r.Source, "namespace Meow\n\n"+bytesDecl) || !strings.Contains(r.Source, "def id (s : Meow.Bytes) : Meow.Bytes := s\n") {
+		t.Errorf("got:\n%s", r.Source)
+	}
+}
+
+// [AC5] Go's <, <=, > and >= of strings compare the bytes in order, as Go
+// does: a prefix comes first, and a byte above 0x7f, which is not valid
+// UTF-8 alone, is greater than any ASCII one. Lean decides each comparison
+// the way Go answers it.
+func TestGoStringOrderIsGos(t *testing.T) {
+	r := exportGo(t,
+		"func Lt(a, b string) bool { return a < b }\n\nfunc Le(a, b string) bool { return a <= b }\n\nfunc Gt(a, b string) bool { return a > b }\n\nfunc Ge(a, b string) bool { return a >= b }\n",
+		"fn lt(a String, b String) Bool { lib.lt(a, b) }\n\nfn le(a String, b String) Bool { lib.le(a, b) }\n\nfn gt(a String, b String) Bool { lib.gt(a, b) }\n\nfn ge(a String, b String) Bool { lib.ge(a, b) }\n")
+	wants(t, r,
+		"def lib.Lt (a : Whisker.Bytes) (b : Whisker.Bytes) : Bool := a < b\n",
+		"def lib.Le (a : Whisker.Bytes) (b : Whisker.Bytes) : Bool := a <= b\n",
+		"def lib.Gt (a : Whisker.Bytes) (b : Whisker.Bytes) : Bool := a > b\n",
+		"def lib.Ge (a : Whisker.Bytes) (b : Whisker.Bytes) : Bool := a >= b\n",
+	)
+	pairs := [][2]string{{"a", "a\x00"}, {"a\x00", "a"}, {"ab", "b"}, {"\xff", "z"}, {"z", "\xff"}, {"", ""}, {"é", "e"}, {"abc", "abc"}}
+	var ex strings.Builder
+	for _, p := range pairs {
+		a, b := leanBytes(p[0]), leanBytes(p[1])
+		fmt.Fprintf(&ex, "example : lib.Lt %s %s = %t := by decide\n", a, b, p[0] < p[1])
+		fmt.Fprintf(&ex, "example : lib.Le %s %s = %t := by decide\n", a, b, p[0] <= p[1])
+		fmt.Fprintf(&ex, "example : lib.Gt %s %s = %t := by decide\n", a, b, p[0] > p[1])
+		fmt.Fprintf(&ex, "example : lib.Ge %s %s = %t := by decide\n", a, b, p[0] >= p[1])
+	}
+	leanTakesWhole(t, strings.Replace(r.Source, "\nend Whisker\n", "\n"+ex.String()+"\nend Whisker\n", 1))
+}
+
+// leanBytes writes the bytes of s as a Lean list.
+func leanBytes(s string) string {
+	parts := make([]string, len(s))
+	for i := range len(s) {
+		parts[i] = fmt.Sprint(s[i])
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+// [AC7] A Go struct's field of type string and a pointer to a string are
+// Whisker.Bytes too.
+func TestAGoStringFieldAndPointerAreBytes(t *testing.T) {
+	r := exportGo(t,
+		"type User struct {\n\tName string\n\tNick *string\n}\n\nfunc NameOf(u User) string { return u.Name }\n\nfunc NickOr(u User, d string) string {\n\tif u.Nick == nil {\n\t\treturn d\n\t}\n\treturn *u.Nick\n}\n",
+		"fn nameOf(u lib.User) String { lib.nameOf(u) }\n\nfn nickOr(u lib.User, d String) String { lib.nickOr(u, d) }\n")
+	wants(t, r,
+		"structure lib.User where\n  Name : Whisker.Bytes\n  Nick : Option Whisker.Bytes\n  deriving Repr, Inhabited, DecidableEq\n",
+		"def lib.NameOf (u : lib.User) : Whisker.Bytes := u.Name\n",
+		"def lib.NickOr (u : lib.User) (d : Whisker.Bytes) : Whisker.Bytes :=",
+		"def nickOr (u : lib.User) (d : Whisker.Bytes) : Whisker.Bytes := lib.NickOr u d\n",
+	)
+}
+
+// [AC2] A Go string literal is its bytes, whatever they are: one that is not
+// valid UTF-8, which Lean's String could not hold, is written as it is.
+func TestAGoStringLiteralThatIsNotUTF8IsItsBytes(t *testing.T) {
+	r := exportGo(t, "func F(s string) string { return s + \"\\xff\" }\n", "fn f(s String) String { lib.f(s) }\n")
+	wants(t, r, "def lib.F (s : Whisker.Bytes) : Whisker.Bytes := s ++ ([255] : Whisker.Bytes)\n")
+}

@@ -79,13 +79,6 @@ func TestNestedNegationIsNotAComment(t *testing.T) {
 	}
 }
 
-func TestStringsUseLeansEscapes(t *testing.T) {
-	r := export(t, "fn f(x Int) String { \"a\\tb\\\"c\\\\\" }\n", leanexport.Options{})
-	if !strings.Contains(r.Source, `"a\tb\"c\\"`) {
-		t.Errorf("got:\n%s", r.Source)
-	}
-}
-
 func TestSorryIsQuoted(t *testing.T) {
 	r := export(t, "fn sorry(x Int) Int { x }\n", leanexport.Options{})
 	if !strings.Contains(r.Source, "def «sorry» ") {
