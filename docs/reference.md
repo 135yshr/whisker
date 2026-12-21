@@ -660,7 +660,10 @@ its `requires` allows. A Go loop that `verify` reads is a definition of its own
 (`lib.F.loop1`), recursive on its index, that carries its termination proof, so
 `prove` asks for none: a search gives what its body returns, a fold the
 variables it assigns. Go's `s[i]` of a string is its byte, a `UInt8`, and
-`s[i:j]` its bytes, with `.error .index` out of range.
+`s[i:j]` its bytes, with `.error .index` out of range. A Go slice or array is a
+`List` (`xs.set i v` for `xs[i] = v`, `xs ++ [a]` for `append`), and a
+`map[string]T` an `Option` of its entries sorted by key, so two maps with the
+same entries are equal; writing to a nil map gives `.error .nil`.
 A function marked `effect` is reported on standard error as
 `skipped: f (has side effects)`, along with
 any pure function that cannot be written, in the order they appear in the file; none

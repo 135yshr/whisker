@@ -823,7 +823,9 @@ theorem assumes each String parameter is shorter than 2^63 bytes, as a Go string
 A Go loop that verify reads is a def of its own (lib.F.loop1), recursive on its index,
 which carries its termination proof: a search gives what its body returns, a fold the
 variables it assigns. s[i] of a Go string is its byte, a UInt8, and s[i:j] its bytes;
-an index out of range gives .error .index.
+an index out of range gives .error .index. A Go slice or array is a List, and a
+map[string]T an Option of its entries sorted by key; a write to a nil map gives
+.error .nil.
 
 export go
 
