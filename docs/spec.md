@@ -1869,7 +1869,8 @@ Three tools use contracts:
   63 && b == -1`), for `%` too, as the program stops there, though Go's `%`
   gives `0`. `/` and `%` of `Int`s are `Int.tdiv` and `Int.tmod`, which
   truncate toward zero as Go does (`-7 / 2` is `-3`, and `-7 % 2` is `-1`),
-  where Lean's own `/` and `%` round down. A division by a literal other than
+  where Lean's own `/` and `%` are Euclidean, whose remainder is never negative
+  (`-7 / 2` is `-4`, and `-7 / -2` is `4`). A division by a literal other than
   `0` and `-1` asks nothing, and neither does a negative literal such as `-5`,
   which is a constant; a division by the literal `-1` asks only `if a == -2 ^
   63`. A `UInt` is a `Nat` kept below 2^64 the same way: a `+`
