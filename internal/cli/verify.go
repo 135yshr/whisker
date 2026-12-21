@@ -261,7 +261,7 @@ func withRequirementID(fn *ast.FuncStmt, breaks string) string {
 				continue
 			}
 			if breaks == kind+" "+ast.ExprString(e) || breaks == kind+" "+ast.ExprStringSpelled(e) {
-				return id(i) + " (" + breaks + ")"
+				return ast.RequirementIDText(id(i)) + " (" + breaks + ")"
 			}
 		}
 		return ""

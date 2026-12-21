@@ -6,6 +6,20 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 )
 
+func TestRequirementIDText(t *testing.T) {
+	for id, want := range map[string]string{
+		"PASSWORD-2": "PASSWORD-2",
+		"要件 3":       "要件 3",
+		"a\nb":       `a\nb`,
+		"a\tb\rc":    `a\tb\rc`,
+		"a\x01\x7f":  `a\x01\x7f`,
+	} {
+		if got := ast.RequirementIDText(id); got != want {
+			t.Errorf("RequirementIDText(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
+
 func TestTheoremNameOfARequirementID(t *testing.T) {
 	for id, want := range map[string]string{
 		"PASSWORD-2":  "PASSWORD_2",

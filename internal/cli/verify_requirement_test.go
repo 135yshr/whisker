@@ -43,3 +43,17 @@ func TestWithRequirementID(t *testing.T) {
 		}
 	}
 }
+
+// An ID with a line break or another control character in it is written with
+// its escapes, so that it cannot split the line verify reports.
+func TestWithRequirementIDEscapesControlCharacters(t *testing.T) {
+	prog, errs := whisker.Parse("fn f(x Int) Int\n  ensures \"F\\n2\\t\": result > x\n{\n  x + 1\n}\n", "f.wsk")
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	fns, _ := guardFuncs(prog)
+	want := `F\n2\t (ensures result > x)`
+	if got := withRequirementID(fns["f"], "ensures result > x"); got != want {
+		t.Errorf("withRequirementID = %q, want %q", got, want)
+	}
+}

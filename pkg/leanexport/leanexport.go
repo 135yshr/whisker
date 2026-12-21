@@ -1248,7 +1248,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 			if taken[tn] {
 				return nil, clauseNotes{}, fmt.Sprintf("its requirement ID %q gives the theorem the name %s, which a definition has", id, name(tn))
 			}
-			head = "-- " + commentText(id) + "\nprotected "
+			head = "-- " + ast.RequirementIDText(id) + "\nprotected "
 		} else {
 			for taken[tn] || e.idNames[tn] {
 				tn += "_"
@@ -1258,27 +1258,6 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		out = append(out, fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s))
 	}
 	return out, notes, ""
-}
-
-// commentText writes s to stand in a line comment: a line break, or another
-// control character, as its escape.
-func commentText(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		switch {
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r < 0x20 || r == 0x7f:
-			fmt.Fprintf(&b, `\x%02x`, r)
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
 }
 
 // groups orders the exported functions so that each comes after those it
