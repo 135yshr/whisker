@@ -847,7 +847,13 @@ func (t *fnTranslator) arith(e *ast.BinaryExpr, kind intKind, l, r, d string) (t
 	case kind == signedInt && (e.Op == token.PLUS || e.Op == token.MINUS || e.Op == token.STAR):
 		t.st.check(fmt.Sprintf("%s < %s || %s >= %s", res, minInt, res, maxInt), "overflow")
 	case kind == signedInt && (e.Op == token.SLASH || e.Op == token.PERCENT):
-		if !intLiteral(e.Left) && !literalOtherThanMinusOne(e.Right) {
+		switch {
+		case intLiteral(e.Left) || literalOtherThanMinusOne(e.Right):
+			// A literal is never the smallest Int, which is written only as
+			// an operation, and nothing overflows by a literal other than -1.
+		case minusOneLiteral(e.Right):
+			t.st.check(l+" == "+minInt, "overflow")
+		default:
 			t.st.check(fmt.Sprintf("%s == %s && %s == -1", l, minInt, d), "overflow")
 		}
 		fn := "Int.tdiv"
@@ -879,11 +885,20 @@ func intLiteral(e ast.Expr) bool {
 // literalOtherThanMinusOne reports whether a divisor is a literal other than
 // -1, by which nothing overflows.
 func literalOtherThanMinusOne(e ast.Expr) bool {
-	if u, ok := e.(*ast.UnaryExpr); ok {
-		lit, isLit := u.Right.(*ast.IntLit)
-		return isLit && u.Op == token.MINUS && lit.Value != 1
+	return intLiteral(e) && !minusOneLiteral(e)
+}
+
+// minusOneLiteral reports whether a divisor is the literal -1, by which only
+// the smallest Int overflows.
+func minusOneLiteral(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.IntLit:
+		return e.Value == -1
+	case *ast.UnaryExpr:
+		lit, ok := e.Right.(*ast.IntLit)
+		return ok && e.Op == token.MINUS && lit.Value == 1
 	}
-	return intLiteral(e)
+	return false
 }
 
 // nonZeroLiteral reports whether a divisor is a literal other than 0, which
