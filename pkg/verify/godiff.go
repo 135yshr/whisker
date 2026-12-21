@@ -106,19 +106,8 @@ func DiffGoWithin(f *goreader.Func, run GoRun, z3 string, seed uint64, count int
 		return nil, err
 	}
 	m.evalLimit = EvalTimeout(timeout)
-	gens := make([]rttesting.Gen, len(f.Params))
-	for i, p := range f.Params {
-		gens[i] = genFor(p.Type)
-	}
-	r := rttesting.NewRand(seed)
-	cases := make([][]rt.Value, count)
-	for i := range cases {
-		cases[i] = make([]rt.Value, len(gens))
-		for j, g := range gens {
-			// Each argument starts at its own edge, as a prop_ run does.
-			cases[i][j] = g.Generate(r, i+j)
-		}
-	}
+	// Each argument starts at its own edge, as a prop_ run does.
+	gens, cases := GoInputs(f, seed, count)
 	var got, want []GoOutcome
 	if m.deep != "" {
 		// A function that calls itself may not stop on an input, or stop
