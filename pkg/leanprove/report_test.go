@@ -161,7 +161,7 @@ func TestProveKeepsNoProofOfATryWithAProblemInTheLemmas(t *testing.T) {
 	}
 }
 
-// A try that brings a proof of its own in place of one kept, which Lean
+// A try that writes a proof of its own in place of one kept, which Lean
 // refuses, keeps nothing of its own: what it proved was proved beside the
 // proof refused, not the one kept.
 func TestProveKeepsNothingOfATryThatBreaksAProofKept(t *testing.T) {
