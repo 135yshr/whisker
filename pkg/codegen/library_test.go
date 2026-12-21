@@ -396,3 +396,12 @@ func TestExportedFunctionNotesItsGoCallerFirst(t *testing.T) {
 		t.Errorf("Radius should note its caller before it converts its argument:\n%s", body)
 	}
 }
+
+// A new type over Unit is struct{} whatever the Whisker value holds, so the
+// converter that hands one to Go checks the value and does not read it.
+func TestNewTypeOverUnitIsHandedToGo(t *testing.T) {
+	pkg := mustGeneratePackage(t, "type Mark Unit\n\nfn keep(m Mark) Mark { m }\n")
+	if !strings.Contains(pkg.Source, "func Keep(m Mark) Mark") {
+		t.Errorf("missing Keep in:\n%s", pkg.Source)
+	}
+}

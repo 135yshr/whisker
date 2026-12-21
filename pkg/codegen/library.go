@@ -812,7 +812,12 @@ func (x *exporter) toGoBody(t types.Type, gt string) string {
 		fmt.Fprintf(&b, "\treturn %s{%s}\n", gt, fields)
 	case types.NewType:
 		expect("*rt.Struct", types.Spell(t))
-		fmt.Fprintf(&b, "\treturn %s(%s)\n", gt, x.toGo(t.Underlying, `w.Fields["value"]`))
+		under := x.toGo(t.Underlying, `w.Fields["value"]`)
+		if !strings.Contains(under, "w.") {
+			// A new type over Unit is struct{} whatever w holds.
+			b.WriteString("\t_ = w\n")
+		}
+		fmt.Fprintf(&b, "\treturn %s(%s)\n", gt, under)
 	case types.SumType:
 		expect("*rt.Struct", types.Spell(t))
 		decl := x.g.typeInfo.SumTypes[t.Name]
