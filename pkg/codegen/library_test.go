@@ -405,3 +405,18 @@ func TestNewTypeOverUnitIsHandedToGo(t *testing.T) {
 		t.Errorf("missing Keep in:\n%s", pkg.Source)
 	}
 }
+
+// What is left out is reported in the order of the file, a function among
+// the statements of the top level where it stands.
+func TestSkippedIsInTheOrderOfTheFile(t *testing.T) {
+	src := "effect fn shout(s String) {\n  print(s)\n}\n\nprint(\"loaded\")\n\nfn testAdd() { () }\n\nprint(\"done\")\n"
+	pkg := mustGeneratePackage(t, src)
+	var got []string
+	for _, s := range pkg.Skipped {
+		got = append(got, s.What)
+	}
+	want := []string{"shout", "the statement at line 5", "testAdd", "the statement at line 9"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("Skipped should be in the order of the file:\ngot  %q\nwant %q", got, want)
+	}
+}

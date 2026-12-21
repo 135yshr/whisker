@@ -85,6 +85,9 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 	g.collectContracted(prog)
 
 	pkg := &Package{}
+	// skipped holds what is left out by the statement it is, so that it is
+	// reported in the order of the file, functions among the rest.
+	skipped := map[ast.Stmt]Skipped{}
 	var fns []*ast.FuncStmt
 	var effects []string
 	for _, stmt := range prog.Stmts {
@@ -114,10 +117,10 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 			}
 			continue
 		}
-		pkg.Skipped = append(pkg.Skipped, Skipped{
+		skipped[stmt] = Skipped{
 			What:   fmt.Sprintf("the statement at line %d", stmt.Pos().Line),
 			Reason: "a package runs only the bindings of the top level, when it is loaded",
-		})
+		}
 	}
 
 	x := newExporter(g, opts)
@@ -141,7 +144,12 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 			x.export(fn, ft)
 			continue
 		}
-		pkg.Skipped = append(pkg.Skipped, Skipped{What: fn.Name, Reason: reason})
+		skipped[fn] = Skipped{What: fn.Name, Reason: reason}
+	}
+	for _, stmt := range prog.Stmts {
+		if s, ok := skipped[stmt]; ok {
+			pkg.Skipped = append(pkg.Skipped, s)
+		}
 	}
 	if len(x.problems) > 0 {
 		return nil, &ExportError{Problems: x.problems}
