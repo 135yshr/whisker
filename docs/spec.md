@@ -1652,7 +1652,12 @@ fn clamp(x Int, lo Int, hi Int) Int
   clause is a hypothesis, which keeps its name (`h1`, `h2`, ...); its ID is
   held to the rules above all the same.
 - `whisker verify` names the ID of a clause it disproves before the clause:
-  `breaks: CLAMP-2 (ensures result >= lo && result <= hi)`.
+  `breaks: CLAMP-2 (ensures result >= lo && result <= hi)`, and so the ID of
+  a callee's `requires` that a call does not satisfy:
+  `breaks: CLAMP-1 (the call clamp(x, 5, 2) satisfies requires lo <= hi of clamp)`.
+  When two clauses of one function read alike in the report (two `match`
+  expressions are both written `…`), no ID is named, since which of them
+  broke is not known.
 - `whisker guard -since` reads an ID that changed on a clause whose
   expression did not as information, not as a loosening:
   `main.wsk: clamp: requires lo <= hi: requirement ID changed from "CLAMP-1" to
