@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/leanexport"
@@ -89,27 +90,37 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 // telling stderr what was skipped and why nothing could be written. ok is
 // false when there is nothing to show for it.
 func exportLean(file string, stderr io.Writer) (res *leanexport.Result, ok bool) {
-	res, _, release, ok := exportLeanKeeping(file, stderr)
+	ex, release, ok := exportLeanKeeping(file, stderr)
 	release()
-	return res, ok
+	return ex.res, ok
 }
 
-// exportLeanKeeping is exportLean, answering as well the Go packages the
-// program was checked with, which are kept until release is called: prove
-// builds the Go functions where they were read. release is never nil.
-func exportLeanKeeping(file string, stderr io.Writer) (res *leanexport.Result, gp types.GoPackages, release func(), ok bool) {
-	release = func() {}
+// leanExport is a file export lean wrote: what it wrote, the program as it
+// was parsed and checked, and the Go packages it was checked with.
+type leanExport struct {
+	res  *leanexport.Result
+	prog *ast.Program
+	info *checker.TypeInfo
+	gp   types.GoPackages
+}
+
+// exportLeanKeeping is exportLean, answering as well the program and the Go
+// packages it was checked with, which are kept until release is called:
+// prove builds the Go functions where they were read, and verifies the
+// functions the theorems are about. release is never nil, and ex neither.
+func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release func(), ok bool) {
+	ex, release = &leanExport{}, func() {}
 	source, err := os.ReadFile(file)
 	if err != nil {
 		cannotRead(stderr, file, err)
-		return res, nil, release, false
+		return ex, release, false
 	}
 	prog, perrs := whisker.Parse(string(source), file)
 	if len(perrs) > 0 {
 		for _, e := range perrs {
 			fmt.Fprintln(stderr, e)
 		}
-		return res, nil, release, false
+		return ex, release, false
 	}
 	// A program that imports Go has the packages read as a build reads them,
 	// as check and verify do: whether what it calls is pure, and what the
@@ -117,7 +128,7 @@ func exportLeanKeeping(file string, stderr io.Writer) (res *leanexport.Result, g
 	gp, rel, gerr := compiler.New(nil).GoPackages(prog, file)
 	if gerr != nil {
 		report(stderr, gerr)
-		return res, nil, release, false
+		return ex, release, false
 	}
 	keep := false
 	defer func() {
@@ -134,10 +145,10 @@ func exportLeanKeeping(file string, stderr io.Writer) (res *leanexport.Result, g
 		for _, e := range terrs {
 			fmt.Fprintln(stderr, e)
 		}
-		return res, nil, release, false
+		return ex, release, false
 	}
 
-	res = leanexport.Export(prog, info, leanexport.Options{
+	res := leanexport.Export(prog, info, leanexport.Options{
 		Theorems: true,
 		Language: strings.ToUpper(dialect.Whisker.Name[:1]) + dialect.Whisker.Name[1:],
 		Tool:     dialect.Whisker.Name,
@@ -145,10 +156,12 @@ func exportLeanKeeping(file string, stderr io.Writer) (res *leanexport.Result, g
 	for _, s := range res.Skipped {
 		fmt.Fprintf(stderr, "skipped: %s (%s)\n", s.Func, s.Reason)
 	}
+	ex.res = res
 	if len(res.Exported) == 0 {
 		fmt.Fprintln(stderr, "error: No functions to export: a function needs to be pure and to use only what Lean can say")
-		return res, nil, release, false
+		return ex, release, false
 	}
 	keep = true
-	return res, gp, rel, true
+	ex.prog, ex.info, ex.gp = prog, info, gp
+	return ex, rel, true
 }

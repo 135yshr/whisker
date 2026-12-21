@@ -1963,7 +1963,7 @@ Three tools use contracts:
 
 #### Prove
 
-`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]`
+`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n] [-no-try]`
 writes the file as `export lean` does, asks an AI for the proofs, and checks
 each answer with Lean, which must be installed (`-lean`, by default `lean` on
 the `PATH`). When Lean takes a proof of every theorem, the file is written with
@@ -1975,8 +1975,10 @@ When the tries run out, the exit status is 1.
 Each theorem is reported on a line of its own on standard error, as `verify`
 reports each function: `proved:` when Lean took its proof, with `(kept from
 proofs.lean)` when the proof is one of the file of `-o` (see [The proof
-file](#the-proof-file)), and `failed:` with the tries when it did not, followed
-by what Lean said of its proof in the last try. What was wrong with the last
+file](#the-proof-file)), `refused:` when a counterexample shows it false (see
+[A theorem the program breaks](#a-theorem-the-program-breaks)), and `failed:`
+with the tries when it did not, followed by what Lean said of its proof in the
+last try and what was found of its function. What was wrong with the last
 try outside the proofs of theorems, an answer turned away before Lean saw it, or
 a problem in the lemmas, a definition or a termination proof, follows under `in
 the last try:`.
@@ -2057,6 +2059,51 @@ when Lean cannot evaluate the file. A recursive definition is evaluated with its
 left unproved (`decreasing_by all_goals sorry`) in a file only the comparison
 reads: the AI is still asked for the proofs of the file `export lean` writes.
 `export lean` needs no Lean and compares nothing.
+
+##### A theorem the program breaks
+
+A theorem the program breaks cannot be proved, so before the AI is asked, the
+function each theorem is about is verified as `whisker verify` verifies it
+(see [Verify](#verify)): z3 looks for a counterexample, which is run to
+confirm it, an input z3 finds and cannot confirm is run, and the contract of a
+function z3 does not prove is tried on generated inputs, from the seed of the
+comparison. A theorem is refused when a run broke on its function's
+counterexample, and what the run broke is what the theorem states: its own
+`ensures` clause, or, for a function that can stop, a defect, since each of
+its theorems states that it gives `.ok`. The AI is not asked for a theorem
+refused, its `sorry` stays in the file written, and it is reported with the
+counterexample in the words `verify` uses; the exit status is 1:
+
+```text
+refused: SIGN_1 (counterexample)
+  counterexample: sign (n = 5)
+  breaks: SIGN-1 (ensures result > 0)
+  confirmed by a run: sign.wsk:1:1: contract violated: sign ensures result > 0
+proved: same_ensures_1
+error: A counterexample shows SIGN_1 false, so no proof was asked for; the file is written with the proofs Lean took and a sorry for each other
+```
+
+A counterexample that breaks only what the theorem does not state, another
+`ensures` clause of the function, or the `requires` of a function it calls,
+which the model does not check, refuses nothing. The AI is asked for that
+theorem, as it is for one whose function z3 proves or leaves `unknown`, or
+that no run broke. A theorem the AI does not prove is reported with what was
+found of its function, so that a hard theorem can be told from a doubtful one:
+`proved by z3, as verify proves it`, what the trial came to (`tried: 100
+generated inputs did not break it, seed 42`), or the counterexample that
+refused nothing.
+
+```text
+failed: same_ensures_1 (after 5 tries)
+  Proof.lean:31:2: error: unsolved goals
+  tried: 100 generated inputs did not break it, seed 42
+```
+
+With no z3 on the `PATH`, the trial alone is run, and a note on standard error
+says that z3 was not used. `-no-try` looks for no counterexample, as `verify
+-no-try` runs nothing to try a function: every theorem is asked for, as
+before. `prove -check`, which asks no AI, looks for none, and takes no
+`-no-try`.
 
 The AI is a command (`-ai`, by default `claude -p`): the prompt goes to its
 standard input, and its standard output is the answer. The command line is

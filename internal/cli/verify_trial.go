@@ -127,6 +127,7 @@ func tryUnproved(path string, order []*ast.FuncStmt, outcomes map[string]*outcom
 			o.skipped = ""
 			o.rep = verify.Report{Func: name, Status: verify.Counterexample, Detail: t.Args, Violates: t.Breaks}
 			o.trial = fmt.Sprintf("found by a run on generated inputs, seed %d", t.Seed)
+			o.found = true
 		case rttesting.TrialPassed:
 			o.trial = fmt.Sprintf("tried: %d generated inputs did not break it, seed %d", t.Cases, t.Seed)
 			if t.Solved > 0 {

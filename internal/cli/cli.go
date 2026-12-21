@@ -860,7 +860,7 @@ Examples:
   whisker export go order-rules.wsk -o internal/rules
   whisker export go order-rules.wsk -o internal/rules -package rules`,
 
-		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]
+		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n] [-no-try]
        whisker prove -check <proofs.lean> <file.wsk> [-lean path] [-seed n]
 
 Write the file as export lean does, then have an AI fill in each sorry, and check
@@ -871,6 +871,8 @@ Each theorem is reported on a line of its own, as verify reports each function:
   proved: password1_ensures_1
   failed: password2_ensures_1 (after 5 tries)
     Proof.lean:31:2: error: unsolved goals     what Lean said of it last
+    tried: 100 generated inputs did not break it, seed 42
+  refused: password3_ensures_1 (counterexample)
 
 A proof Lean takes is kept when another is not: the tries after it ask only for
 the others. When the tries run out with some theorems proved, the file is written
@@ -907,6 +909,16 @@ and the smallest such input is reported:
 
   differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)
 
+A theorem the program breaks cannot be proved: before the AI is asked, the
+function each theorem is about is verified as verify does, z3 looking for a
+counterexample and a run confirming it, and the contract of one z3 does not prove
+tried on generated inputs from the seed. A theorem whose function a run broke, on
+what the theorem states (its ensures clause, or a defect of a function that can
+stop), is not asked for: it is refused, with the counterexample as verify writes
+it under the line, and its sorry stays. A theorem the AI does not prove says what
+was found of its function: that z3 proves it, or what the trial came to. With no
+z3 on the PATH, the trial alone is run, and a note says so.
+
 The AI is not trusted: Lean decides. The AI writes only the proofs, never the
 statements, which stay as export lean wrote them. An answer that uses sorry, admit,
 axiom or native_decide, or that adds a notation, an instance, an option or a
@@ -925,15 +937,18 @@ Flags:
   -o <file>        Write the proved file here instead of to standard output,
                    keeping the proofs of the file there that Lean still takes
   -check <file>    Check the proofs of a file prove wrote, with no AI; with
-                   no -o, -ai or -tries
+                   no -o, -ai, -tries or -no-try
   -ai <command>    The command that answers (default: claude -p, Claude Code)
   -lean <path>     The lean program (default: lean, found on the PATH)
   -tries <n>       How many times to ask the AI (default: 5)
-  -seed <n>        Seed for the inputs the model is compared with Go on
-                   (default: WHISKER_PROP_SEED, or drawn; printed with the count)
+  -seed <n>        Seed for the inputs the model is compared with Go on, and
+                   the contracts are tried on (default: WHISKER_PROP_SEED, or
+                   drawn; printed with the count)
+  -no-try          Look for no counterexample: the AI is asked for every theorem
 
 The exit status is 0 when every theorem is proved, and 1 when the model differs
-from Go, when the tries run out, or when something could not be run; nothing is
+from Go, when a theorem is refused, when the tries run out, or when something
+could not be run; nothing is
 written then, but the proofs Lean took when the tries run out. With -check, it is
 1 when a theorem has no proof of its statement, when a marker is out of place (its
 line is named), when a proof breaks the rules an answer is held to, or when Lean

@@ -43,10 +43,11 @@ func TestProveTakesADivisionUnderARequires(t *testing.T) {
 // [AC] With no requires on y, half stops where y is 0, so the theorem that it
 // gives .ok cannot be proved: the same proof that is taken under the requires
 // is not, and what Lean cannot close is the case y == 0, where half gives
-// .error.
+// .error. -no-try has the AI asked all the same, where the counterexample
+// would refuse the theorem first (see prove_search_test.go).
 func TestProveTakesNoProofOfADivisionThatCanStop(t *testing.T) {
 	withAI(t, func(context.Context, string) (string, error) { return halfProof, nil })
-	out, errOut, code := proveFile(t, "fn half(x Int, y Int) Int\n  ensures result == x / y\n{\n  x / y\n}\n", "-tries=1")
+	out, errOut, code := proveFile(t, "fn half(x Int, y Int) Int\n  ensures result == x / y\n{\n  x / y\n}\n", "-tries=1", "-no-try")
 	if code != 1 || out != "" {
 		t.Fatalf("code %d, stdout %q:\n%s", code, out, errOut)
 	}
@@ -62,10 +63,11 @@ func TestProveTakesNoProofOfADivisionThatCanStop(t *testing.T) {
 }
 
 // [AC] (#194) `requires y != 0` is not enough: the smallest Int divided by -1
-// overflows, which stops the program, so the same proof is not taken.
+// overflows, which stops the program, so the same proof is not taken (with
+// -no-try, as above).
 func TestProveTakesNoProofOfADivisionThatCanOverflow(t *testing.T) {
 	withAI(t, func(context.Context, string) (string, error) { return halfProof, nil })
-	out, errOut, code := proveFile(t, "fn half(x Int, y Int) Int\n  requires y != 0\n  ensures result == x / y\n{\n  x / y\n}\n", "-tries=1")
+	out, errOut, code := proveFile(t, "fn half(x Int, y Int) Int\n  requires y != 0\n  ensures result == x / y\n{\n  x / y\n}\n", "-tries=1", "-no-try")
 	if code != 1 || out != "" {
 		t.Fatalf("code %d, stdout %q:\n%s", code, out, errOut)
 	}

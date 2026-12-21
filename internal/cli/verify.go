@@ -201,12 +201,11 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			case o.rep.Status == verify.Proved:
 				fmt.Fprintf(stdout, "proved: %s\n", fn.Name)
 			case o.rep.Status == verify.Counterexample:
-				fmt.Fprintf(stdout, "counterexample: %s (%s)\n  breaks: %s\n", fn.Name, o.rep.Detail, withRequirementID(fn, order, o.rep.Violates))
-				for _, at := range o.rep.InGo {
-					fmt.Fprintf(stdout, "  in Go: %s\n", at)
-				}
-				if o.run != "" {
-					fmt.Fprintf(stdout, "  confirmed by a run: %s\n", o.run)
+				for i, line := range counterexampleLines(fn, order, o) {
+					if i > 0 {
+						line = "  " + line
+					}
+					fmt.Fprintln(stdout, line)
 				}
 				status = 1
 			default:
@@ -248,6 +247,24 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error: -strict refuses the skipped functions, they were not proved")
 	}
 	return status
+}
+
+// counterexampleLines are what verify says of a function with a
+// counterexample, a line each: the input, what it breaks, where in Go, and
+// what a run that broke on it said. prove says the same of a theorem the
+// counterexample refuses.
+func counterexampleLines(fn *ast.FuncStmt, order []*ast.FuncStmt, o *outcome) []string {
+	lines := []string{
+		fmt.Sprintf("counterexample: %s (%s)", fn.Name, o.rep.Detail),
+		"breaks: " + withRequirementID(fn, order, o.rep.Violates),
+	}
+	for _, at := range o.rep.InGo {
+		lines = append(lines, "in Go: "+at)
+	}
+	if o.run != "" {
+		lines = append(lines, "confirmed by a run: "+o.run)
+	}
+	return lines
 }
 
 // withRequirementID writes what a counterexample breaks with the requirement
@@ -352,6 +369,8 @@ type outcome struct {
 	// counterexample found so, the inputs that did not break it, or why it
 	// was not tried.
 	trial string
+	// found says that the counterexample was found by that trial.
+	found bool
 }
 
 // verifyAll verifies each function of a file. A proof takes the `ensures` of the

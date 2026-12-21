@@ -217,9 +217,15 @@ func (c *goComparer) build(funcs []*goreader.Func) (verify.GoRun, error) {
 // is one only if the run breaks too, on a contract or a defect. One the run
 // does not break, or that could not be run, is unknown.
 func confirmInGo(path string, order []*ast.FuncStmt, outcomes map[string]*outcome) {
+	confirmByRun(path, order, outcomes, false)
+}
+
+// confirmByRun is confirmInGo, for every function with a counterexample when
+// all is set: prove refuses a theorem only on a counterexample a run broke on.
+func confirmByRun(path string, order []*ast.FuncStmt, outcomes map[string]*outcome, all bool) {
 	for _, fn := range order {
 		o := outcomes[fn.Name]
-		if o == nil || o.err != nil || o.skipped != "" || o.rep.Status != verify.Counterexample || len(o.reads) == 0 {
+		if o == nil || o.err != nil || o.skipped != "" || o.rep.Status != verify.Counterexample || len(o.reads) == 0 && !all {
 			continue
 		}
 		call := showCall(fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
