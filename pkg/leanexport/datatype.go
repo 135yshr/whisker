@@ -459,9 +459,19 @@ var paramLetters = []rune("αβγδεζηθικμνξοπρστυφχψω")
 // paramName is the name of the i-th parameter of a generic type in Lean, not
 // the program's: a parameter the program calls Nat would hide the Nat a UInt
 // is written as, and one called Whisker the Whisker.Bytes of a String. A
-// letter the file declares a name as is passed over, and past ω a letter is
-// numbered with subscript digits, which no name of a program has.
-func (e *exporter) paramName(i int) string {
+// letter the file declares a name as is passed over, and so is one a field of
+// the type, of any of its variants, has as its name, which would hide the
+// parameter in the fields after it; past ω a letter is numbered with
+// subscript digits, which no name of a program has.
+func (e *exporter) paramName(d *dataType, i int) string {
+	field := func(n string) bool {
+		for _, v := range d.variants {
+			if slices.ContainsFunc(v.Fields, func(f types.StructFieldType) bool { return name(f.Name) == n }) {
+				return true
+			}
+		}
+		return false
+	}
 	for k := 0; ; k++ {
 		n := string(paramLetters[k%len(paramLetters)])
 		if round := k / len(paramLetters); round > 0 {
@@ -469,7 +479,7 @@ func (e *exporter) paramName(i int) string {
 				n += string('₀' + r - '0')
 			}
 		}
-		if e.nameDeclared(n) || n == e.lang || n == e.resultName {
+		if e.nameDeclared(n) || n == e.lang || n == e.resultName || field(n) {
 			continue
 		}
 		if i == 0 {
@@ -490,7 +500,7 @@ func (e *exporter) declaration(d *dataType) string {
 	e.typeParams = map[int]string{}
 	defer func() { e.typeParams = nil }()
 	for i, p := range d.params {
-		n := e.paramName(i)
+		n := e.paramName(d, i)
 		fmt.Fprintf(&b, " (%s : Type)", n)
 		e.typeParams[p.ID] = n
 	}

@@ -571,6 +571,33 @@ fn first(h Held[Bool]) Int { h.first.n }
 	)
 }
 
+// Nor is a letter a field of the type has as its name, of any variant, which
+// would hide the parameter in the fields after it.
+func TestATypeParameterPassesOverALetterAFieldHas(t *testing.T) {
+	wantsWhisker(t, `type Choice[T] struct {
+  Hold(α Int, item T)
+  Empty
+}
+
+type Pair[T] struct {
+  α Int
+  second T
+}
+
+fn held(c Choice[Bool]) Bool {
+  match c {
+    Hold(_, item) => item,
+    Empty => false,
+  }
+}
+
+fn second(p Pair[Bool]) Bool { p.second }
+`,
+		"inductive Choice (β : Type) where\n  | Hold (α : Int) (item : β)\n",
+		"structure Pair (β : Type) where\n  α : Int\n  second : β\n",
+	)
+}
+
 // A generic type is checked once for each set of type arguments it is used
 // with, however many ways the types that hold it reach it: G30 holds G29
 // twice, which holds G28 twice, and so on to G0, and checking each path again

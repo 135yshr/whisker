@@ -1948,7 +1948,8 @@ Three tools use contracts:
   (β : Type)`, `Pair Int Bool`), named α, β, ... in order rather than as the
   program names them, so a parameter called `Nat` or `Whisker` does not hide
   the `Nat` a `UInt` is or the `Whisker.Bytes` a `String` is (a letter the
-  program declares a type as is passed over). A constructor call is the constructor applied
+  program declares a type as, or a field of the type has as its name, is passed
+  over). A constructor call is the constructor applied
   to the fields (`Action.Write Area.Source`, `Point.mk 3 7`, `Age.mk 3`), with
   its type given when the type is generic (`(Option.some 1 : Option Int)`), as
   Lean would read the numeral as a `Nat`; `p.x` is the projection, and a field
