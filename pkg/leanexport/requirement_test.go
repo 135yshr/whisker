@@ -1,0 +1,143 @@
+package leanexport_test
+
+import (
+	"strings"
+	"testing"
+)
+
+const passwordIDs = `fn check(n Int) Bool
+  requires "PASSWORD-1": n > 0
+  ensures "PASSWORD-2": result
+  ensures result || n > 0
+{
+  n > 0
+}
+`
+
+// A clause with a requirement ID gives its theorem a name made from the ID,
+// with the ID written in a comment above it.
+func TestATheoremIsNamedAfterItsRequirementID(t *testing.T) {
+	r := export(t, passwordIDs, withTheorems)
+	want := "-- PASSWORD-2\ntheorem PASSWORD_2 (n : Int64) (h1 : n > 0) : check n := by sorry\n"
+	if !strings.Contains(r.Source, want) {
+		t.Errorf("want %q in:\n%s", want, r.Source)
+	}
+	// A clause with no ID is named by its position, as before.
+	if !strings.Contains(r.Source, "theorem check_ensures_2 ") {
+		t.Errorf("want check_ensures_2 in:\n%s", r.Source)
+	}
+	leanAccepts(t, r.Source)
+}
+
+// Swapping two clauses that have IDs leaves their theorems' names as they were.
+func TestSwappingClausesWithIDsKeepsTheirNames(t *testing.T) {
+	a := export(t, `fn f(x Int) Int
+  ensures "F-1": result >= x
+  ensures "F-2": result > x
+{
+  x + 1
+}
+`, withTheorems)
+	b := export(t, `fn f(x Int) Int
+  ensures "F-2": result > x
+  ensures "F-1": result >= x
+{
+  x + 1
+}
+`, withTheorems)
+	for _, src := range []string{a.Source, b.Source} {
+		for _, want := range []string{
+			"-- F-1\ntheorem F_1 (x : Int64) : f x >= x := by sorry\n",
+			"-- F-2\ntheorem F_2 (x : Int64) : f x > x := by sorry\n",
+		} {
+			if !strings.Contains(src, want) {
+				t.Errorf("want %q in:\n%s", want, src)
+			}
+		}
+	}
+}
+
+// A Lean name cannot start with a digit, so an ID that does is named req_.
+func TestAnIDThatStartsWithADigitIsNamedReq(t *testing.T) {
+	r := export(t, "fn f(x Int) Int\n  ensures \"1-2\": result >= x\n{\n  x\n}\n", withTheorems)
+	if want := "-- 1-2\ntheorem req_1_2 (x : Int64) : f x >= x := by sorry\n"; !strings.Contains(r.Source, want) {
+		t.Errorf("want %q in:\n%s", want, r.Source)
+	}
+	leanAccepts(t, r.Source)
+}
+
+// A name Lean reserves is quoted, as a definition's is.
+func TestAnIDLeanReservesIsQuoted(t *testing.T) {
+	r := export(t, "fn f(x Int) Int\n  ensures \"sorry\": result >= x\n{\n  x\n}\n", withTheorems)
+	if want := "-- sorry\ntheorem «sorry» (x : Int64) : f x >= x := by sorry\n"; !strings.Contains(r.Source, want) {
+		t.Errorf("want %q in:\n%s", want, r.Source)
+	}
+	leanAccepts(t, r.Source)
+}
+
+// A clause with no ID keeps its position's name, even when it is the name an
+// ID gives another theorem: the theorem named after an ID is never renamed.
+func TestAPositionNameGivesWayToAnID(t *testing.T) {
+	r := export(t, `fn f(x Int) Int
+  ensures result >= x
+{
+  x
+}
+
+fn g(x Int) Int
+  ensures "f_ensures_1": result >= x
+{
+  x
+}
+`, withTheorems)
+	for _, want := range []string{"theorem f_ensures_1_ (x", "-- f_ensures_1\ntheorem f_ensures_1 (x"} {
+		if !strings.Contains(r.Source, want) {
+			t.Errorf("want %q in:\n%s", want, r.Source)
+		}
+	}
+	leanAccepts(t, r.Source)
+}
+
+// An ID that is the name of a definition is not renamed either: the contract
+// is left out, and the export says why.
+func TestAnIDThatADefinitionHasLeavesTheContractOut(t *testing.T) {
+	r := export(t, `fn f(x Int) Int
+  ensures "f": result >= x
+{
+  x
+}
+`, withTheorems)
+	if strings.Contains(r.Source, "theorem") {
+		t.Errorf("no theorem should be written:\n%s", r.Source)
+	}
+	if len(r.Skipped) != 1 || !strings.Contains(r.Skipped[0].Reason, `requirement ID "f"`) {
+		t.Errorf("skipped = %+v", r.Skipped)
+	}
+}
+
+// So is one that is the name of a definition Lean reserves, which both write
+// in «».
+func TestAnIDThatAReservedDefinitionHasLeavesTheContractOut(t *testing.T) {
+	r := export(t, `fn at(x Int) Int { x }
+
+fn f(x Int) Int
+  ensures "at": result >= x
+{
+  x
+}
+`, withTheorems)
+	if strings.Contains(r.Source, "theorem") {
+		t.Errorf("no theorem should be written:\n%s", r.Source)
+	}
+	if len(r.Skipped) != 1 || !strings.Contains(r.Skipped[0].Reason, "the name «at», which a definition has") {
+		t.Errorf("skipped = %+v", r.Skipped)
+	}
+}
+
+// A line break in an ID stays in its comment.
+func TestAnIDWithALineBreakStaysInItsComment(t *testing.T) {
+	r := export(t, "fn f(x Int) Int\n  ensures \"A\\nB\": result >= x\n{\n  x\n}\n", withTheorems)
+	if want := "-- A\\nB\ntheorem A_B (x"; !strings.Contains(r.Source, want) {
+		t.Errorf("want %q in:\n%s", want, r.Source)
+	}
+}

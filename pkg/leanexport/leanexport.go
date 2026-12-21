@@ -163,6 +163,14 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		for n := range bodies {
 			taken[n] = true
 		}
+		e.idNames = map[string]bool{}
+		for _, f := range order {
+			for i := range f.Ensures {
+				if id := f.EnsuresID(i); id != "" {
+					e.idNames[ast.TheoremName(id)] = true
+				}
+			}
+		}
 		for _, f := range order {
 			if _, ok := bodies[f.Name]; !ok {
 				continue
@@ -280,6 +288,9 @@ type exporter struct {
 	// structs it holds.
 	goStructs     map[string]*goStruct
 	goStructOrder []*goStruct
+	// idNames holds the names the requirement IDs of the clauses give their
+	// theorems: a theorem named by its position gives way to them.
+	idNames map[string]bool
 }
 
 // body is a translated function: its term, and what it calls.
@@ -1221,14 +1232,49 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken map
 		if why != "" {
 			return nil, clauseNotes{}, why
 		}
+		// A clause with a requirement ID is named after it, and the ID is
+		// written above it as it was written; the checker has seen to it that
+		// no two IDs give one name. It is never renamed: when a definition
+		// has its name, the contract is left out instead. A clause with none
+		// is named by its position, and gives way to any name taken.
+		head := ""
 		tn := fmt.Sprintf("%s_ensures_%d", fn.Name, i+1)
-		for taken[tn] {
-			tn += "_"
+		if id := fn.EnsuresID(i); id != "" {
+			tn = ast.TheoremName(id)
+			if taken[tn] {
+				return nil, clauseNotes{}, fmt.Sprintf("its requirement ID %q gives the theorem the name %s, which a definition has", id, name(tn))
+			}
+			head = "-- " + commentText(id) + "\n"
+		} else {
+			for taken[tn] || e.idNames[tn] {
+				tn += "_"
+			}
 		}
 		taken[tn] = true
-		out = append(out, fmt.Sprintf("theorem %s%s%s : %s := by sorry\n", tn, binders.String(), hyps.String(), s))
+		out = append(out, fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s))
 	}
 	return out, notes, ""
+}
+
+// commentText writes s to stand in a line comment: a line break, or another
+// control character, as its escape.
+func commentText(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r < 0x20 || r == 0x7f:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // groups orders the exported functions so that each comes after those it

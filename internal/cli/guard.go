@@ -317,8 +317,16 @@ func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenP
 			}
 			continue
 		}
-		lostReq := lostClauses(of.Requires, nf.Requires)
-		lostEns := lostClauses(of.Ensures, nf.Ensures)
+		lostReq, renamedReq := matchClauses(of.Requires, of.RequiresID, nf.Requires, nf.RequiresID)
+		lostEns, renamedEns := matchClauses(of.Ensures, of.EnsuresID, nf.Ensures, nf.EnsuresID)
+		// A requirement ID that changed on a clause that did not is
+		// information: what the clause asks or promises is the same.
+		for _, c := range renamedReq {
+			notes = append(notes, fmt.Sprintf("%s: %s: %s %s", file, name, req, c))
+		}
+		for _, c := range renamedEns {
+			notes = append(notes, fmt.Sprintf("%s: %s: %s %s", file, name, ens, c))
+		}
 		if len(lostReq)+len(lostEns) > 0 && prove != nil && prove(name, of, nf) {
 			notes = append(notes, fmt.Sprintf("%s: %s: contract tightened: the new %s and %s were proved to ask no more and promise no less",
 				file, name, req, ens))
@@ -350,20 +358,61 @@ func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenP
 // lostClauses answers each old clause, as source text, that the new clauses do
 // not have (counting repeats).
 func lostClauses(old, now []ast.Expr) []string {
-	left := map[string]int{}
-	for _, e := range now {
-		left[ast.ExprStringSpelled(e)]++
-	}
-	var lost []string
-	for _, e := range old {
-		s := ast.ExprStringSpelled(e)
-		if left[s] > 0 {
-			left[s]--
-			continue
-		}
-		lost = append(lost, s)
-	}
+	lost, _ := matchClauses(old, noID, now, noID)
 	return lost
+}
+
+func noID(int) string { return "" }
+
+// matchClauses pairs the old clauses with the new ones of the same source
+// text, those with the same requirement ID first, then the rest in the order
+// written. A requirement ID is no part of what a clause asks or promises, so
+// it does not decide whether a clause was kept. lost answers each old clause
+// left with no pair, with its ID in front as it is written
+// (`"PASSWORD-2": result`); renamed answers, for each pair whose IDs differ,
+// the clause and what became of its ID.
+func matchClauses(old []ast.Expr, oldID func(int) string, now []ast.Expr, nowID func(int) string) (lost, renamed []string) {
+	type clause struct {
+		id   string
+		used bool
+	}
+	left := map[string][]*clause{}
+	for i, e := range now {
+		s := ast.ExprStringSpelled(e)
+		left[s] = append(left[s], &clause{id: nowID(i)})
+	}
+	take := func(s string, ok func(*clause) bool) *clause {
+		for _, c := range left[s] {
+			if !c.used && ok(c) {
+				c.used = true
+				return c
+			}
+		}
+		return nil
+	}
+	var rest []int
+	for i, e := range old {
+		if take(ast.ExprStringSpelled(e), func(c *clause) bool { return c.id == oldID(i) }) == nil {
+			rest = append(rest, i)
+		}
+	}
+	for _, i := range rest {
+		s, id := ast.ExprStringSpelled(old[i]), oldID(i)
+		c := take(s, func(*clause) bool { return true })
+		switch {
+		case c == nil && id != "":
+			lost = append(lost, fmt.Sprintf("%q: %s", id, s))
+		case c == nil:
+			lost = append(lost, s)
+		case id == "":
+			renamed = append(renamed, fmt.Sprintf("%s: requirement ID %q added", s, c.id))
+		case c.id == "":
+			renamed = append(renamed, fmt.Sprintf("%s: requirement ID %q removed, the clause kept", s, id))
+		default:
+			renamed = append(renamed, fmt.Sprintf("%s: requirement ID changed from %q to %q", s, id, c.id))
+		}
+	}
+	return lost, renamed
 }
 
 // guardFuncs answers the functions of the program by name, and the names in the

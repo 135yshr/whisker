@@ -201,7 +201,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			case o.rep.Status == verify.Proved:
 				fmt.Fprintf(stdout, "proved: %s\n", fn.Name)
 			case o.rep.Status == verify.Counterexample:
-				fmt.Fprintf(stdout, "counterexample: %s (%s)\n  breaks: %s\n", fn.Name, o.rep.Detail, o.rep.Violates)
+				fmt.Fprintf(stdout, "counterexample: %s (%s)\n  breaks: %s\n", fn.Name, o.rep.Detail, withRequirementID(fn, o.rep.Violates))
 				for _, at := range o.rep.InGo {
 					fmt.Fprintf(stdout, "  in Go: %s\n", at)
 				}
@@ -248,6 +248,31 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error: -strict refuses the skipped functions, they were not proved")
 	}
 	return status
+}
+
+// withRequirementID writes what a counterexample breaks with the requirement
+// ID of the clause in front, when it is a clause of fn's own that has one:
+// "PASSWORD-2 (ensures result)". The clause is read as the solver writes it
+// and as a run reports it. Anything else is answered as it is.
+func withRequirementID(fn *ast.FuncStmt, breaks string) string {
+	find := func(kind string, clauses []ast.Expr, id func(int) string) string {
+		for i, e := range clauses {
+			if id(i) == "" {
+				continue
+			}
+			if breaks == kind+" "+ast.ExprString(e) || breaks == kind+" "+ast.ExprStringSpelled(e) {
+				return id(i) + " (" + breaks + ")"
+			}
+		}
+		return ""
+	}
+	if s := find("ensures", fn.Ensures, fn.EnsuresID); s != "" {
+		return s
+	}
+	if s := find("requires", fn.Requires, fn.RequiresID); s != "" {
+		return s
+	}
+	return breaks
 }
 
 // hasContract reports whether fn states a requires or an ensures clause.

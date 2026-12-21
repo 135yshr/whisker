@@ -464,10 +464,10 @@ func (p *Parser) parseFuncStmt() *ast.FuncStmt {
 	defer p.popScope()
 	params := p.parseParamList()
 	ret := p.parseResultType()
-	requires, ensures := p.parseContracts()
+	c := p.parseContracts()
 	body := ast.ImplicitReturn(ret, p.parseBlock())
 	return &ast.FuncStmt{Token: tok, Name: nameTok.Literal, TypeParams: typeParams, Params: params, ReturnType: ret, Body: body,
-		Requires: requires, Ensures: ensures}
+		Requires: c.requires, Ensures: c.ensures, RequiresIDs: c.requiresIDs, EnsuresIDs: c.ensuresIDs}
 }
 
 // parseTypeParams reads the type parameters of a declaration, `[A, B]` or
@@ -529,18 +529,44 @@ func (p *Parser) isContractWord() bool {
 	return p.curWord("requires") || p.curWord("ensures")
 }
 
+// contracts are the clauses read between a signature and its body, with the
+// requirement ID of each (see ast.FuncStmt).
+type contracts struct {
+	requires, ensures       []ast.Expr
+	requiresIDs, ensuresIDs []string
+}
+
 // parseContracts reads the clauses between a signature and its body: any
 // number of `requires <expr>` and `ensures <expr>`, each on a line of its own
 // or all on one, kept in the order they were written. Inside an ensures
-// clause, `result` is the returned value.
-func (p *Parser) parseContracts() (requires, ensures []ast.Expr) {
+// clause, `result` is the returned value. A clause may start with a
+// requirement ID, a string and a colon (`ensures "PASSWORD-2": result`): a
+// string followed by a colon is no expression, so a clause that compares a
+// string (`ensures "abc" == s`) is still read as one.
+func (p *Parser) parseContracts() contracts {
+	var c contracts
 	// The body's brace may be on a line of its own, so line breaks before a
 	// clause are skipped here; parseBlock would skip them anyway.
 	p.skipNewlines()
 	for p.isContractWord() {
 		kw := p.advance()
+		after := kw.Literal
+		id := ""
+		if p.cur.Type == token.STRING && p.peek().Type == token.COLON {
+			idTok := p.advance()
+			p.advance() // :
+			after = kw.Literal + ` "` + idTok.Literal + `":`
+			val, err := unescape(idTok.Literal)
+			switch {
+			case err != nil:
+				p.errorf(idTok.Pos, "%s", err)
+			case val == "":
+				p.errorf(idTok.Pos, "a requirement ID cannot be empty: write one between the quotes, or leave out the ID and its colon")
+			}
+			id = val
+		}
 		if p.curIs(token.NEWLINE, token.LBRACE, token.EOF) {
-			p.errorf(kw.Pos, "expected an expression after %s", kw.Literal)
+			p.errorf(kw.Pos, "expected an expression after %s", after)
 			p.skipNewlines()
 			continue
 		}
@@ -550,13 +576,27 @@ func (p *Parser) parseContracts() (requires, ensures []ast.Expr) {
 		expr := p.parseHeaderExpr()
 		p.inEnsures = outerEnsures
 		if kw.Literal == "requires" {
-			requires = append(requires, expr)
+			c.requires = append(c.requires, expr)
+			c.requiresIDs = withID(c.requiresIDs, len(c.requires)-1, id)
 		} else {
-			ensures = append(ensures, expr)
+			c.ensures = append(c.ensures, expr)
+			c.ensuresIDs = withID(c.ensuresIDs, len(c.ensures)-1, id)
 		}
 		p.skipNewlines()
 	}
-	return requires, ensures
+	return c
+}
+
+// withID records id as that of the clause at index i, keeping ids nil while
+// no clause has one.
+func withID(ids []string, i int, id string) []string {
+	if id == "" && ids == nil {
+		return nil
+	}
+	for len(ids) < i {
+		ids = append(ids, "")
+	}
+	return append(ids, id)
 }
 
 // atMethodDecl reports whether `fn (` opens a method declaration: a receiver
