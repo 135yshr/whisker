@@ -8,6 +8,7 @@ import (
 )
 
 func TestEnvironDropsGorootOnly(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   []string
@@ -22,6 +23,7 @@ func TestEnvironDropsGorootOnly(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := goenv.Environ(tt.in); !slices.Equal(got, tt.want) {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -30,6 +32,7 @@ func TestEnvironDropsGorootOnly(t *testing.T) {
 }
 
 func TestCurrentLeavesGorootOut(t *testing.T) {
+	// Not parallel: Current reads the process's environment, which the test sets.
 	t.Setenv("GOROOT", "/nowhere")
 	t.Setenv("WHISKER_GOENV_PROBE", "kept")
 	got := goenv.Current()

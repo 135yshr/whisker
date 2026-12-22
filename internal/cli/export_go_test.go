@@ -18,6 +18,7 @@ func exportPath(t *testing.T, path string, extra ...string) (stdout, stderr stri
 // [1] export reads the Go packages a program imports, as check and verify do:
 // a pure function that calls a pure Go function is pure.
 func TestExportLeanReadsTheGoPackages(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/password\"\n\nfn add(a Int, b Int) Int { a + b }\n\nfn twice(n Int) Int { password.double(n) }\n")
 	out, errs, code := exportPath(t, path)

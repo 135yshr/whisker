@@ -49,9 +49,7 @@ var (
 func (c libraryTest) app(t *testing.T) string {
 	t.Helper()
 	if c.uncompared {
-		saved := proveCompare
-		t.Cleanup(func() { proveCompare = saved })
-		proveCompare = func(model, io.Writer) bool { return true }
+		setEnv(t).compare = func(model, io.Writer) bool { return true }
 	}
 	read := func(name string) string {
 		b, err := os.ReadFile(filepath.Join("testdata", c.dir, name))
@@ -78,12 +76,14 @@ func (c libraryTest) libraryProofs() string {
 // theorem rests on Lean's own axioms. The proof file it writes is the one the
 // library keeps among its tests.
 func TestProveTakesAProofOfThePasswordThatUsesTheLibrary(t *testing.T) {
+	t.Parallel()
 	proveWithTheLibrary(t, passwordLibraryTest)
 }
 
 // [AC3, AC5] The tactic closes the theorem about the Int32 arithmetic of
 // lib.Clamp with the definitions it unfolds named, and nothing else.
 func TestProveTakesAProofOfClampThatUsesTheLibrary(t *testing.T) {
+	t.Parallel()
 	proveWithTheLibrary(t, clampLibraryTest)
 }
 
@@ -94,7 +94,7 @@ func proveWithTheLibrary(t *testing.T, c libraryTest) {
 	path := c.app(t)
 	dest := filepath.Join(t.TempDir(), c.proofs)
 	var errOut bytes.Buffer
-	if code := runProve([]string{path, "-seed", "1", "-tries", "1", "-o", dest}, io.Discard, &errOut); code != 0 {
+	if code := runProve(envOf(t), []string{path, "-seed", "1", "-tries", "1", "-o", dest}, io.Discard, &errOut); code != 0 {
 		t.Fatalf("code %d:\n%s", code, errOut.String())
 	}
 	got, err := os.ReadFile(dest)
@@ -122,13 +122,16 @@ func proveWithTheLibrary(t *testing.T, c libraryTest) {
 // programs they were written from as prove -check finds them: written as prove
 // -o writes them, and taken by Lean.
 func TestProveCheckTakesTheProofsTheLibraryTests(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	offlineGo(t)
 	withAI(t, noAI(t))
 	for _, c := range []libraryTest{passwordLibraryTest, clampLibraryTest} {
 		t.Run(c.dir, func(t *testing.T) {
+			t.Parallel()
 			var errOut bytes.Buffer
-			code := runProve([]string{c.app(t), "-seed", "1", "-check", c.libraryProofs()}, io.Discard, &errOut)
+			path := c.app(t)
+			code := runProve(envOf(t), []string{path, "-seed", "1", "-check", c.libraryProofs()}, io.Discard, &errOut)
 			if code != 0 || strings.Contains(errOut.String(), "not as prove -o would write it") {
 				t.Errorf("code %d:\n%s", code, errOut.String())
 			}
@@ -140,6 +143,7 @@ func TestProveCheckTakesTheProofsTheLibraryTests(t *testing.T) {
 // -check stop, naming the range, before a proof is asked for or checked: no
 // proof is ever checked against a library that was not built.
 func TestProveRefusesALeanOutsideTheLibrarysRange(t *testing.T) {
+	// Not parallel: replaces leanCache, which every prove that sets Lean up reads.
 	bin := filepath.Join(t.TempDir(), "lean")
 	writeGuardFile(t, filepath.Dir(bin), "lean", "#!/bin/sh\necho 'Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 0, Release)'\n")
 	if err := os.Chmod(bin, 0o755); err != nil {

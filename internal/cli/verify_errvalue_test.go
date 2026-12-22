@@ -16,6 +16,7 @@ const errorsGo = "package calc\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\n" +
 // as a program starts is run: the proof is compared with Go, and a
 // counterexample is confirmed by a run, as with a package that makes none.
 func TestAPackageWithErrorValuesIsRun(t *testing.T) {
+	// Not parallel: the subtests of a required module set GOPROXY, GOMODCACHE and GOFLAGS, which the Go commands of every test read.
 	needZ3(t)
 	offlineGo(t)
 	for _, c := range []struct {
@@ -28,6 +29,7 @@ func TestAPackageWithErrorValuesIsRun(t *testing.T) {
 			[]string{"counterexample: next (n = 127)\n", "  confirmed by a run: "}},
 	} {
 		t.Run("in the module/"+c.name, func(t *testing.T) {
+			t.Parallel()
 			path := calcApp(t, c.wsk)
 			writeGuardFile(t, filepath.Dir(path), "calc/errors.go", errorsGo)
 			out, errs, _ := verifyIn(t, path)

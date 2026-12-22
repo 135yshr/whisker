@@ -51,6 +51,7 @@ const twiceRefused = sumToProof + "### proof twice_ensures_1\nexact bad_tactic\n
 // line at its top that says it is incomplete. -check then exits 1, and prove
 // -o asks the AI for the theorem left alone.
 func TestProveReportsEachTheoremAndKeepsTheProofsLeanTook(t *testing.T) {
+	t.Parallel()
 	tries := 0
 	withProvers(t, func(context.Context, string) (string, error) {
 		tries++
@@ -111,8 +112,9 @@ func TestProveReportsEachTheoremAndKeepsTheProofsLeanTook(t *testing.T) {
 // -check refuses it, and prove -o asks for half_ensures_1 alone, and finishes
 // it.
 func TestProveKeepsTheProofsLeanTookWithLean(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
-	t.Setenv("WHISKER_PROP_COUNT", "20")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	withAI(t, func(context.Context, string) (string, error) {
 		return countdownProof + "\n### proof half_ensures_1\nexact bad_tactic\n", nil
 	})
@@ -152,6 +154,7 @@ func TestProveKeepsTheProofsLeanTookWithLean(t *testing.T) {
 // With no -o, the file with the proofs Lean took goes to standard output, as
 // a proved one does.
 func TestProveWritesTheIncompleteFileToStandardOutput(t *testing.T) {
+	t.Parallel()
 	withProvers(t, func(context.Context, string) (string, error) { return twiceRefused, nil }, leanRefusingBad)
 	out, errOut, code := proveFile(t, twoWhisker, "-tries", "1")
 	if code != 1 || !strings.HasPrefix(out, leanprove.Incomplete([]string{"twice_ensures_1"})+"\n") {
@@ -165,6 +168,7 @@ func TestProveWritesTheIncompleteFileToStandardOutput(t *testing.T) {
 // When Lean takes no proof, each theorem is reported failed, what is wrong
 // in no theorem's proof follows, and nothing is written.
 func TestProveReportsEachTheoremFailedAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	withProvers(t, func(context.Context, string) (string, error) {
 		return "### proof sumTo_ensures_1\nsorry\n", nil
 	}, leanRefusingBad)

@@ -128,12 +128,14 @@ import (
 )
 
 func TestUnitPriceIsCalledUnderItsUpperCasedName(t *testing.T) {
+	t.Parallel()
 	if got := rules.UnitPrice(10, 3); got != 3 {
 		t.Errorf("UnitPrice(10, 3) = %d", got)
 	}
 }
 
 func TestErrIsAnErrorThatHoldsTheValue(t *testing.T) {
+	t.Parallel()
 	_, err := rules.CheckPassword("short")
 	if err == nil {
 		t.Fatal("an Err should be a non-nil error")
@@ -156,6 +158,7 @@ func TestErrIsAnErrorThatHoldsTheValue(t *testing.T) {
 }
 
 func TestAnErrThatIsNoSumTypeIsReadAsAnError(t *testing.T) {
+	t.Parallel()
 	_, err := rules.Half(3)
 	var e *rules.Error[string]
 	if !errors.As(err, &e) || e.Value != "odd" {
@@ -167,6 +170,7 @@ func TestAnErrThatIsNoSumTypeIsReadAsAnError(t *testing.T) {
 }
 
 func TestANameGoPredeclaresIsExported(t *testing.T) {
+	t.Parallel()
 	if got := rules.Make(3); len(got) != 2 || got[0] != 3 {
 		t.Errorf("Make(3) = %v", got)
 	}
@@ -176,6 +180,7 @@ func TestANameGoPredeclaresIsExported(t *testing.T) {
 }
 
 func TestABrokenRequiresPanicsWithADefect(t *testing.T) {
+	t.Parallel()
 	defer func() {
 		r := recover()
 		d, ok := r.(*rt.Defect)
@@ -191,6 +196,7 @@ func TestABrokenRequiresPanicsWithADefect(t *testing.T) {
 }
 
 func TestASumTypeIsTakenApartWithATypeSwitch(t *testing.T) {
+	t.Parallel()
 	for n, want := range map[int64]string{20: "circle 20", 5: "square 5", 0: "dot"} {
 		var got string
 		switch s := rules.ShapeOf(n).(type) {
@@ -210,6 +216,7 @@ func TestASumTypeIsTakenApartWithATypeSwitch(t *testing.T) {
 }
 
 func TestARecordInATupleOut(t *testing.T) {
+	t.Parallel()
 	got := rules.Summary(rules.Order{Total: 21, Count: 3})
 	if got.V0 != 42 || got.V1 != "3 items" {
 		t.Errorf("Summary = %#v", got)
@@ -217,6 +224,7 @@ func TestARecordInATupleOut(t *testing.T) {
 }
 
 func TestARecursiveSumTypeGoesIn(t *testing.T) {
+	t.Parallel()
 	tree := rules.Node{Left: rules.Leaf{}, Value: 3, Right: &rules.Node{Left: rules.Leaf{}, Value: 4, Right: rules.Leaf{}}}
 	if got := rules.Total(tree); got != 7 {
 		t.Errorf("Total = %d", got)
@@ -224,6 +232,7 @@ func TestARecursiveSumTypeGoesIn(t *testing.T) {
 }
 
 func TestAListAndADictGoInAndAnOptionComesOut(t *testing.T) {
+	t.Parallel()
 	if got := rules.FirstBig([]int64{1, 5, 9}, map[string]int64{"big": 4}); got != (rules.Some[int64]{Value: 5}) {
 		t.Errorf("FirstBig = %#v", got)
 	}
@@ -233,6 +242,7 @@ func TestAListAndADictGoInAndAnOptionComesOut(t *testing.T) {
 }
 
 func TestAResultHandedInIsASumType(t *testing.T) {
+	t.Parallel()
 	if got := rules.OrZero(rules.Ok[int64, string]{Value: 3}); got != 3 {
 		t.Errorf("OrZero(Ok(3)) = %d", got)
 	}
@@ -242,6 +252,7 @@ func TestAResultHandedInIsASumType(t *testing.T) {
 }
 
 func TestAValueThatIsNoVariantIsADefect(t *testing.T) {
+	t.Parallel()
 	defer func() {
 		d, ok := recover().(*rt.Defect)
 		if !ok {
@@ -255,6 +266,7 @@ func TestAValueThatIsNoVariantIsADefect(t *testing.T) {
 }
 
 func TestAGenericHelperIsCalledInsideThePackage(t *testing.T) {
+	t.Parallel()
 	for n, want := range map[int64]int64{150: 100, -3: 0, 42: 42} {
 		if got := rules.Clamp(n); got != want {
 			t.Errorf("Clamp(%d) = %d, want %d", n, got, want)
@@ -263,6 +275,7 @@ func TestAGenericHelperIsCalledInsideThePackage(t *testing.T) {
 }
 
 func TestAResultOfUnitIsJustAnError(t *testing.T) {
+	t.Parallel()
 	var validate func(int64) error = rules.ValidateCount
 	if err := validate(3); err != nil {
 		t.Errorf("ValidateCount(3) = %v", err)
@@ -274,6 +287,7 @@ func TestAResultOfUnitIsJustAnError(t *testing.T) {
 }
 
 func TestAUnitResultIsNothing(t *testing.T) {
+	t.Parallel()
 	var check func(int64) = rules.MustBePositive
 	check(3)
 	defer func() {
@@ -286,6 +300,7 @@ func TestAUnitResultIsNothing(t *testing.T) {
 }
 
 func TestAUnitInAListIsAnEmptyStruct(t *testing.T) {
+	t.Parallel()
 	var got []struct{} = rules.Ticks(2)
 	if len(got) != 2 || got[0] != (struct{}{}) {
 		t.Errorf("Ticks(2) = %#v", got)
@@ -321,6 +336,7 @@ func goIn(t *testing.T, dir string, args ...string) (string, error) {
 // [E2E] A Go module imports the package written from a .wsk whose contract is
 // proved, and its go test builds and calls the exported functions.
 func TestExportGoPackageIsImportedByAGoModule(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	offlineGo(t)
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -335,7 +351,7 @@ func TestExportGoPackageIsImportedByAGoModule(t *testing.T) {
 
 	if _, lookErr := exec.LookPath("z3"); lookErr == nil {
 		var out, errBuf bytes.Buffer
-		if code := runVerify([]string{wsk}, &out, &errBuf); code != 0 || !strings.Contains(out.String(), "proved: unitPrice") {
+		if code := runVerify(envOf(t), []string{wsk}, &out, &errBuf); code != 0 || !strings.Contains(out.String(), "proved: unitPrice") {
 			t.Fatalf("the contract should be proved; verify said (code %d):\n%s%s", code, out.String(), errBuf.String())
 		}
 	}

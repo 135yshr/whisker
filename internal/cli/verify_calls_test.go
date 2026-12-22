@@ -10,6 +10,7 @@ import (
 // A callee that promises nothing can still fail, and a caller that depends on
 // it is not proved while it is not.
 func TestACallerOfAnUnprovedCalleeWithNoEnsuresIsNotProved(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, `fn helper(x Int) Int
   requires x >= 0
@@ -32,6 +33,7 @@ fn f(x Int) Int
 // A counterexample found against what a callee promises, not what it does, is
 // not reported as a real one.
 func TestACounterexampleThroughACalleesContractIsInconclusive(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, `fn helper(x Int) Int
   requires x >= 0

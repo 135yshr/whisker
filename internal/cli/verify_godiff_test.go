@@ -16,6 +16,7 @@ import (
 // as `whisker run` builds it, breaks in Go on it too: the report says what
 // the run said.
 func TestAPlantedGoBugReproducesInARun(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	for _, c := range []struct {
@@ -30,6 +31,7 @@ func TestAPlantedGoBugReproducesInARun(t *testing.T) {
 			[]string{"counterexample: ratio (", "  confirmed by a run: ", "divide by zero"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			path := calcApp(t, c.wsk)
 			out, errs, code := verifyIn(t, path)
 			if code != 1 {
@@ -48,6 +50,7 @@ func TestAPlantedGoBugReproducesInARun(t *testing.T) {
 // program's top level: check writes nothing, whatever the program does when it
 // is run.
 func TestARunThatConfirmsHasNoEffect(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := calcApp(t, "import go \"os\"\n\n"+
@@ -79,6 +82,7 @@ func initGo(made string) string {
 // which it never read: a proof whose Go cannot be compared without it is
 // unknown, and so is a counterexample that cannot be run without it.
 func TestInitializationCodeIsNotRun(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	for _, c := range []struct {
@@ -90,6 +94,7 @@ func TestInitializationCodeIsNotRun(t *testing.T) {
 			"unknown: next (the solver found n = 127, which breaks ensures result > n, but a run of next(127) in Go could not be made to confirm it: example.com/app/calc (calc/setup.go:5) has initialization code, which verify does not run)\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			path := calcApp(t, c.wsk)
 			made := filepath.Join(t.TempDir(), "made-by-init")
 			writeGuardFile(t, filepath.Dir(path), "calc/setup.go", initGo(made))
@@ -107,6 +112,7 @@ func TestInitializationCodeIsNotRun(t *testing.T) {
 // A counterexample that a run of the function does not break is not reported
 // as one: the solver's model and Go do not agree on it, so it is unknown.
 func TestACounterexampleARunDoesNotBreakIsUnknown(t *testing.T) {
+	// Not parallel: replaces runCall, which every verify reads.
 	needZ3(t)
 	offlineGo(t)
 	saved := runCall
@@ -129,6 +135,7 @@ func TestACounterexampleARunDoesNotBreakIsUnknown(t *testing.T) {
 // the input does not satisfy it there, so it is not one the function can be
 // given. It is unknown, as a run that returns is.
 func TestARunThatStopsOnTheRequiresIsNotAConfirmation(t *testing.T) {
+	// Not parallel: replaces runCall, which every verify reads.
 	needZ3(t)
 	offlineGo(t)
 	saved := runCall
@@ -147,6 +154,7 @@ func TestARunThatStopsOnTheRequiresIsNotAConfirmation(t *testing.T) {
 // The call a report shows has the string a placeholder stands for, as the
 // counterexample shows it, and not the placeholder.
 func TestTheCallShownHasTheBytesNotThePlaceholder(t *testing.T) {
+	t.Parallel()
 	got := showCall("f", []string{`"whisker-raw-bytes-0"`, "1", `"é"`}, map[string]string{"whisker-raw-bytes-0": "\xff"}, nil)
 	if want := `f("\xff", 1, "é")`; got != want {
 		t.Errorf("got %s, want %s", got, want)
@@ -183,6 +191,7 @@ func (p plantedGo) Run(f *goreader.Func, cases [][]rt.Value) ([]verify.GoOutcome
 // leaves the proof unknown, and the report shows the smallest input it
 // differs on and the seed.
 func TestAProofOnAModelThatDiffersFromGoIsUnknown(t *testing.T) {
+	// Not parallel: replaces newGoRun, which every comparison with Go reads.
 	needZ3(t)
 	offlineGo(t)
 	saved := newGoRun
@@ -216,6 +225,7 @@ func TestAProofOnAModelThatDiffersFromGoIsUnknown(t *testing.T) {
 // With no bug planted, a Go function agrees with its model, and the proof
 // stands; the comparison writes nothing.
 func TestAProofOnAModelThatAgreesWithGoIsProved(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := calcApp(t, "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  calc.max(a, b)\n}\n")
@@ -228,6 +238,7 @@ func TestAProofOnAModelThatAgreesWithGoIsProved(t *testing.T) {
 // Proofs in one file that read different Go functions are each compared: the
 // program that runs them is built again for a function it was not built for.
 func TestProofsThatReadDifferentGoFunctionsAreEachCompared(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := calcApp(t, "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  calc.max(a, b)\n}\n\n"+
@@ -242,15 +253,16 @@ func TestProofsThatReadDifferentGoFunctionsAreEachCompared(t *testing.T) {
 // A seed given with -seed is the one used, so a bad WHISKER_PROP_SEED does not
 // matter; WHISKER_PROP_COUNT is read either way.
 func TestVerifySeedFlagLeavesTheSeedVariableAlone(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := calcApp(t, "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  calc.max(a, b)\n}\n")
-	t.Setenv("WHISKER_PROP_SEED", "not a number")
+	setenv(t, "WHISKER_PROP_SEED", "not a number")
 	out, errs, code := verifyIn(t, "-seed", "5", path)
 	if code != 0 || out != "proved: biggest\n  reads Go: calc.Max (calc/calc.go:4)\n" {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
-	t.Setenv("WHISKER_PROP_COUNT", "0")
+	setenv(t, "WHISKER_PROP_COUNT", "0")
 	for _, args := range [][]string{{"-seed", "5", path}, {path}} {
 		if _, errs, code := verifyIn(t, args...); code != 1 || !strings.Contains(errs, "the number of cases") {
 			t.Errorf("%v: code %d, stderr %s", args, code, errs)
@@ -261,10 +273,11 @@ func TestVerifySeedFlagLeavesTheSeedVariableAlone(t *testing.T) {
 // WHISKER_PROP_COUNT and WHISKER_PROP_SEED are read when a Go function is first
 // compared, not before: a file that reads no Go does not fail on them.
 func TestVerifyReadsTheCaseVariablesOnlyToCompareGo(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	t.Setenv("WHISKER_PROP_COUNT", "0")
-	t.Setenv("WHISKER_PROP_SEED", "not a number")
+	setenv(t, "WHISKER_PROP_COUNT", "0")
+	setenv(t, "WHISKER_PROP_SEED", "not a number")
 	path := filepath.Join(t.TempDir(), "main.wsk")
 	if err := os.WriteFile(path, []byte(absWhisker), 0o644); err != nil {
 		t.Fatal(err)
@@ -272,7 +285,7 @@ func TestVerifyReadsTheCaseVariablesOnlyToCompareGo(t *testing.T) {
 	if out, errs, code := verifyIn(t, path); code != 0 || out != "proved: abs\n" {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
-	t.Setenv("WHISKER_PROP_COUNT", "")
+	setenv(t, "WHISKER_PROP_COUNT", "")
 	goPath := calcApp(t, "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  calc.max(a, b)\n}\n")
 	if _, errs, code := verifyIn(t, goPath); code != 1 || !strings.Contains(errs, "the seed must be") {
 		t.Errorf("code %d, stderr %s", code, errs)
@@ -281,6 +294,7 @@ func TestVerifyReadsTheCaseVariablesOnlyToCompareGo(t *testing.T) {
 
 // -seed must be a number.
 func TestVerifySeedMustBeANumber(t *testing.T) {
+	t.Parallel()
 	_, errs, code := verifyIn(t, "-seed", "x")
 	if code != 1 || !strings.Contains(errs, "-seed") {
 		t.Fatalf("code %d, stderr %s", code, errs)

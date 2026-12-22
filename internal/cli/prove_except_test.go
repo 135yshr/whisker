@@ -22,14 +22,13 @@ func withAI(t *testing.T, ai leanprove.AI) {
 	if _, err := leantest.LookLean(); err != nil {
 		t.Skip(err)
 	}
-	saved := proveAI
-	t.Cleanup(func() { proveAI = saved })
-	proveAI = func(string, string) (leanprove.AI, error) { return ai, nil }
+	setEnv(t).ai = func(string, string) (leanprove.AI, error) { return ai, nil }
 }
 
 // [AC] A division by y under `requires y > 0` cannot stop, and Lean takes a
 // proof that it does not.
 func TestProveTakesADivisionUnderARequires(t *testing.T) {
+	t.Parallel()
 	withAI(t, func(context.Context, string) (string, error) { return halfProof, nil })
 	out, errOut, code := proveFile(t, "fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n", "-tries=1")
 	if code != 0 {
@@ -46,6 +45,7 @@ func TestProveTakesADivisionUnderARequires(t *testing.T) {
 // .error. -no-try has the AI asked all the same, where the counterexample
 // would refuse the theorem first (see prove_search_test.go).
 func TestProveTakesNoProofOfADivisionThatCanStop(t *testing.T) {
+	t.Parallel()
 	withAI(t, func(context.Context, string) (string, error) { return halfProof, nil })
 	out, errOut, code := proveFile(t, "fn half(x Int, y Int) Int\n  ensures result == x / y\n{\n  x / y\n}\n", "-tries=1", "-no-try")
 	if code != 1 || out != "" {
@@ -66,6 +66,7 @@ func TestProveTakesNoProofOfADivisionThatCanStop(t *testing.T) {
 // overflows, which stops the program, so the same proof is not taken (with
 // -no-try, as above).
 func TestProveTakesNoProofOfADivisionThatCanOverflow(t *testing.T) {
+	t.Parallel()
 	withAI(t, func(context.Context, string) (string, error) { return halfProof, nil })
 	out, errOut, code := proveFile(t, "fn half(x Int, y Int) Int\n  requires y != 0\n  ensures result == x / y\n{\n  x / y\n}\n", "-tries=1", "-no-try")
 	if code != 1 || out != "" {

@@ -30,12 +30,14 @@ func mutual(evenEnsures, evenArg, oddEnsures string) string {
 // Functions that call each other are proved together by induction on an
 // integer that decreases in every call.
 func TestMutuallyRecursiveFunctionsAreProvedTogether(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	for name, src := range map[string]string{
 		"no ensures":   mutual("", "n - 1", ""),
 		"with ensures": mutual("  ensures result == (n % 2 == 0)", "n - 1", "  ensures result == (n % 2 == 1)"),
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			out, code := verifyFile(t, dialect.Whisker, src)
 			if !strings.Contains(out, "proved: isEven") || !strings.Contains(out, "proved: isOdd") || code != 0 {
 				t.Errorf("code %d:\n%s", code, out)
@@ -48,6 +50,7 @@ func TestMutuallyRecursiveFunctionsAreProvedTogether(t *testing.T) {
 // unknown, resting on it, and nothing is proved. With -no-try, as what is
 // checked is what the proof says of the group.
 func TestAFailingMemberLeavesTheGroupUnproved(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, mutual("  ensures result == (n % 2 == 0)", "n - 1", "  ensures result == (n % 2 == 0)"), "-no-try")
 	if strings.Contains(out, "proved: ") || code == 0 {
@@ -60,6 +63,7 @@ func TestAFailingMemberLeavesTheGroupUnproved(t *testing.T) {
 
 // A call that does not decrease the measure is never proved.
 func TestMutualRecursionThatDoesNotDecreaseIsNotProved(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, mutual("", "n + 1", ""))
 	if strings.Contains(out, "proved: ") || code == 0 {
@@ -69,6 +73,7 @@ func TestMutualRecursionThatDoesNotDecreaseIsNotProved(t *testing.T) {
 
 // Mutual recursion on the rest of a list is proved too.
 func TestMutualRecursionOnTheRestOfAList(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, `fn evens(xs List[Int]) Bool
   ensures result == true

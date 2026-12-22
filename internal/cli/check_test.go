@@ -12,7 +12,7 @@ import (
 func checkIn(t *testing.T, args ...string) (out, errs string, code int) {
 	t.Helper()
 	var o, e bytes.Buffer
-	code = runCheck(args, &o, &e)
+	code = runCheck(envOf(t), args, &o, &e)
 	return o.String(), e.String(), code
 }
 
@@ -20,6 +20,7 @@ func checkIn(t *testing.T, args ...string) (out, errs string, code int) {
 const checkUnknownWhisker = "fn f(g Dynamic, x Int) Int\n  ensures result >= 0\n{\n  _ := g(x)\n  if x < 0 { 0 } else { x }\n}\n"
 
 func TestCheckPassesAProvableContract(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	path := filepath.Join(t.TempDir(), "f.wsk")
 	writeGuardFile(t, filepath.Dir(path), "f.wsk", absWhisker)
@@ -30,6 +31,7 @@ func TestCheckPassesAProvableContract(t *testing.T) {
 }
 
 func TestCheckRefusesAStrictFailure(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	path := filepath.Join(t.TempDir(), "f.wsk")
 	writeGuardFile(t, filepath.Dir(path), "f.wsk", checkUnknownWhisker)
@@ -40,6 +42,7 @@ func TestCheckRefusesAStrictFailure(t *testing.T) {
 }
 
 func TestCheckRefusesASkippedFunction(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	path := filepath.Join(t.TempDir(), "f.wsk")
 	writeGuardFile(t, filepath.Dir(path), "f.wsk", skipWhisker)
@@ -51,6 +54,7 @@ func TestCheckRefusesASkippedFunction(t *testing.T) {
 
 // Without -since, guard does not run: the clause removed here is not seen.
 func TestCheckWithoutSinceDoesNotGuard(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	old := "fn abs(x Int) Int\n  requires x > 0 - 9223372036854775807\n  requires x < 100\n  ensures result >= 0\n{\n  if x < 0 { 0 - x } else { x }\n}\n"
 	dir := guardRepo(t, map[string]string{"a.wsk": old})
@@ -62,6 +66,7 @@ func TestCheckWithoutSinceDoesNotGuard(t *testing.T) {
 }
 
 func TestCheckSinceRefusesADeletedClause(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	// The old version has a second, redundant requires; the new one drops it and
 	// still verifies, so only guard can refuse it.
@@ -75,6 +80,7 @@ func TestCheckSinceRefusesADeletedClause(t *testing.T) {
 }
 
 func TestCheckSinceAcceptsTheEqualsForm(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	dir := guardRepo(t, map[string]string{"a.wsk": absWhisker})
 	out, errs, code := checkIn(t, "-since=HEAD", filepath.Join(dir, "a.wsk"))
@@ -84,6 +90,7 @@ func TestCheckSinceAcceptsTheEqualsForm(t *testing.T) {
 }
 
 func TestCheckUnknownFlagIsAnError(t *testing.T) {
+	t.Parallel()
 	out, errs, code := checkIn(t, "-bogus")
 	if code != 1 || !strings.Contains(errs, "error:") || !strings.Contains(errs, "-bogus") || out != "" {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
@@ -91,6 +98,7 @@ func TestCheckUnknownFlagIsAnError(t *testing.T) {
 }
 
 func TestCheckBadTimeoutRunsNothing(t *testing.T) {
+	t.Parallel()
 	_, errs, code := checkIn(t, "-timeout", "soon")
 	if code != 1 || !strings.Contains(errs, "-timeout") {
 		t.Errorf("code %d\nstderr:\n%s", code, errs)
@@ -98,6 +106,7 @@ func TestCheckBadTimeoutRunsNothing(t *testing.T) {
 }
 
 func TestCheckHelpIsWhiskersOwn(t *testing.T) {
+	t.Parallel()
 	got := helpText(t, "check")
 	for _, word := range []string{"beg", "vow", "pounce", "meow", "Meow", "nab"} {
 		if strings.Contains(got, word) {
@@ -111,11 +120,12 @@ func TestCheckHelpIsWhiskersOwn(t *testing.T) {
 
 // With no files, check reads ./... too, so the subdirectory's contract is refused.
 func TestCheckWithoutArgumentsReadsSubdirectories(t *testing.T) {
+	// Not parallel: runs in dir as the working directory, which is the whole process's.
 	needZ3(t)
 	dir := defaultScopeTree(t)
 	inWorkingDir(t, dir, func() {
 		var out, errs bytes.Buffer
-		code := runCheck(nil, &out, &errs)
+		code := runCheck(envOf(t), nil, &out, &errs)
 		if code != 1 || !strings.Contains(out.String(), "counterexample: broken") || !strings.Contains(errs.String(), "check refused") {
 			t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
 		}
@@ -125,12 +135,13 @@ func TestCheckWithoutArgumentsReadsSubdirectories(t *testing.T) {
 // With no files and .wsk files only in a subdirectory, check reads them: an
 // empty current directory is not "no files".
 func TestCheckWithoutArgumentsFindsFilesOnlyInASubdirectory(t *testing.T) {
+	// Not parallel: runs in dir as the working directory, which is the whole process's.
 	needZ3(t)
 	dir := t.TempDir()
 	writeGuardFile(t, dir, "sub/b.wsk", "fn broken(x Int) Int\n  ensures result >= 0\n{\n  if x < 0 { 0 - x } else { x }\n}\n")
 	inWorkingDir(t, dir, func() {
 		var out, errs bytes.Buffer
-		code := runCheck(nil, &out, &errs)
+		code := runCheck(envOf(t), nil, &out, &errs)
 		if code != 1 || !strings.Contains(out.String(), "counterexample: broken") || strings.Contains(errs.String(), "No .wsk files found") {
 			t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
 		}
@@ -140,6 +151,7 @@ func TestCheckWithoutArgumentsFindsFilesOnlyInASubdirectory(t *testing.T) {
 // With no .wsk file under the directory, check refuses, and says so once, even
 // with -since, which runs guard as well.
 func TestCheckWithNoFilesRefusesOnce(t *testing.T) {
+	t.Parallel()
 	dir := guardRepo(t, map[string]string{"README.md": "no whisker here\n"})
 	out, errs, code := checkIn(t, "-since", "HEAD", dir+"/...")
 	if code != 1 || out != "" || strings.Count(errs, "No .wsk files found") != 1 || !strings.Contains(errs, "check refused") {
@@ -149,6 +161,7 @@ func TestCheckWithNoFilesRefusesOnce(t *testing.T) {
 
 // With -allow-empty, no files is a pass with a note on stdout.
 func TestCheckAllowEmptyPassesWithNoFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	out, errs, code := checkIn(t, "-allow-empty", dir+"/...")
 	if code != 0 || !strings.Contains(out, "No .wsk files found; nothing to check") || errs != "" {
@@ -158,6 +171,7 @@ func TestCheckAllowEmptyPassesWithNoFiles(t *testing.T) {
 
 // -allow-empty changes nothing when there are files: the checks run as before.
 func TestCheckAllowEmptyWithFilesRunsTheChecks(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	path := filepath.Join(t.TempDir(), "f.wsk")
 	writeGuardFile(t, filepath.Dir(path), "f.wsk", absWhisker)

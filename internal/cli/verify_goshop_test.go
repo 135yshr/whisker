@@ -44,6 +44,7 @@ const shopApp = "import go \"example.com/app/shop\"\n\n" +
 
 // check proves what the shop's Go does, the Go as it is (#118).
 func TestCheckProvesTheShopsGo(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, shopApp)
@@ -68,6 +69,7 @@ func TestCheckProvesTheShopsGo(t *testing.T) {
 // A bug planted in the shop's Go, a shelf that holds just enough skipped, is
 // a counterexample, and a run of the Go confirms it (#118).
 func TestAPlantedBugInTheShopIsACounterexampleGoConfirms(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, shopApp)

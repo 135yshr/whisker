@@ -35,12 +35,16 @@ func timeApp(t *testing.T, file string, edit func(string) string) string {
 // with time.Time, with no contract written for the Go side, and writes
 // nothing in the module.
 func TestCheckProvesTheTimeTheoremsAgainstTheGoCode(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	t.Setenv("WHISKER_PROP_COUNT", "20")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	path := timeApp(t, "", nil)
 	before := snapshot(t, filepath.Dir(path))
-	out, errs, code := checkIn(t, path)
+	// Every theorem is proved in seconds on an idle machine; z3 is given the
+	// time a busy one needs, with the other tests running beside this one, as
+	// the regexp and password theorems are (#191).
+	out, errs, code := checkIn(t, "-timeout", "120s", path)
 	if code != 0 || !strings.Contains(out, "All checks passed") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
@@ -56,9 +60,10 @@ func TestCheckProvesTheTimeTheoremsAgainstTheGoCode(t *testing.T) {
 // what proves the theorems above is the Go and the claim, not the solver's
 // reading of them alone.
 func TestCheckDoesNotProveTheTimeTheoremsWithABug(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	t.Setenv("WHISKER_PROP_COUNT", "20")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	for _, c := range []struct {
 		name, file, from, to, theorem string
 	}{
@@ -68,6 +73,7 @@ func TestCheckDoesNotProveTheTimeTheoremsWithABug(t *testing.T) {
 		{"the weekday counted from Sunday", "workday/workday.go", "(int(t.Weekday()) + 6) % 7", "(int(t.Weekday()) + 5) % 7", "time4"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			path := timeApp(t, c.file, func(s string) string {
 				if !strings.Contains(s, c.from) {
 					t.Fatalf("%s has no %q", c.file, c.from)
@@ -112,6 +118,7 @@ func Same(a, b time.Time) bool {
 // A pure function that calls a Go function which reads the clock does not
 // compile, and the error names the call (#122).
 func TestAPureFunctionThatReadsTheClockDoesNotCompile(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
 		"fn age(start String) Int\n{\n  lib.age(start)\n}\n\nprint(age(\"2024-01-01T00:00:00Z\"))\n")
@@ -130,6 +137,7 @@ func TestAPureFunctionThatReadsTheClockDoesNotCompile(t *testing.T) {
 // verify -strict refuses Format, LoadLocation and == of two time.Time, and
 // says which (#122).
 func TestStrictRefusesWhatIsNotTheCalendarOfTime(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
@@ -168,6 +176,7 @@ func Nano(t time.Time) int { return t.Nanosecond() }
 // reaches a time.Time again only through time.Parse, without the
 // nanoseconds: what verify does not read, so it proves nothing of it.
 func TestATimeHandedThroughAGoStringIsNotTheTime(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
@@ -188,6 +197,7 @@ func TestATimeHandedThroughAGoStringIsNotTheTime(t *testing.T) {
 // Go string when typed String (Nano is 0 when run), nor into the ensures of a
 // function that returns it. None of them is proved.
 func TestATimeThroughAWhiskerStringIsNotTheTime(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+

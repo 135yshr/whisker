@@ -36,9 +36,10 @@ func regexpApp(t *testing.T, file string, edit func(string) string) string {
 // than the default 10 when the packages that call z3 run at once (#190): the
 // test gives it more. It still has to be proved: an unknown fails it.
 func TestCheckProvesTheRegexpTheoremsAgainstTheGoCode(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	t.Setenv("WHISKER_PROP_COUNT", "20")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	path := regexpApp(t, "", nil)
 	before := snapshot(t, filepath.Dir(path))
 	out, errs, code := checkIn(t, "-timeout", "120s", path)
@@ -60,9 +61,10 @@ func TestCheckProvesTheRegexpTheoremsAgainstTheGoCode(t *testing.T) {
 // Each bug planted in the Go packages is a counterexample to one of the
 // theorems, and running the Go function on it shows the same.
 func TestAPlantedBugInTheRegexpPackagesIsACounterexampleGoConfirms(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	t.Setenv("WHISKER_PROP_COUNT", "1")
+	setenv(t, "WHISKER_PROP_COUNT", "1")
 	for _, c := range []struct {
 		name, file string
 		edit       func(string) string
@@ -74,6 +76,7 @@ func TestAPlantedBugInTheRegexpPackagesIsACounterexampleGoConfirms(t *testing.T)
 		{"the loop takes digits too", "letters/letters.go", replaceIn(t, "!unicode.IsLetter(r)", "!unicode.IsLetter(r) && !unicode.IsDigit(r)"), "counterexample: letters1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			path := regexpApp(t, c.file, c.edit)
 			out, errs, code := verifyIn(t, "-timeout", "30s", path)
 			if code != 1 || !strings.Contains(out, c.want) || !strings.Contains(out, "confirmed by a run") {
@@ -103,6 +106,7 @@ func First(s string) string {
 // verify -strict refuses a proof that reads a pattern made at run time, or
 // FindString, and says which (#120).
 func TestStrictRefusesWhatIsNotModeledOfRegexp(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+

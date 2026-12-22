@@ -38,6 +38,7 @@ func readGo(t *testing.T, dir string) (name, src string) {
 const addWsk = "fn add(a Int, b Int) Int { a + b }\n"
 
 func TestExportGoNamesThePackageAfterTheFile(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "rules")
 	_, errs, code := exportGo(t, "order-rules.wsk", addWsk, "-o", dir)
 	if code != 0 {
@@ -50,6 +51,7 @@ func TestExportGoNamesThePackageAfterTheFile(t *testing.T) {
 }
 
 func TestExportGoPackageFlagNamesThePackage(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "out")
 	_, errs, code := exportGo(t, "order-rules.wsk", addWsk, "-o", dir, "-package", "rules")
 	if code != 0 {
@@ -61,6 +63,7 @@ func TestExportGoPackageFlagNamesThePackage(t *testing.T) {
 }
 
 func TestExportGoRefusesAPackageNameGoCannotUse(t *testing.T) {
+	t.Parallel()
 	// rules_test.go is a test file and rules_windows.go is built only on
 	// Windows, and go build leaves out _rules.go: the package is written to a
 	// file named after it, which would not be built as the package.
@@ -81,6 +84,7 @@ func TestExportGoRefusesAPackageNameGoCannotUse(t *testing.T) {
 // there ("cannot import package as init - init must be a func"), so the name
 // is refused, given with -package or made from the file's name.
 func TestExportGoRefusesAPackageCalledInit(t *testing.T) {
+	t.Parallel()
 	_, errs, code := exportGo(t, "rules.wsk", addWsk, "-o", t.TempDir(), "-package", "init")
 	if code == 0 || !strings.Contains(errs, `Cannot name the package "init"`) || !strings.Contains(errs, "init must be a func") {
 		t.Errorf("-package init: code %d:\n%s", code, errs)
@@ -92,6 +96,7 @@ func TestExportGoRefusesAPackageCalledInit(t *testing.T) {
 }
 
 func TestExportGoTakesAPackageNameWithAnUnderscore(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"order_rules", "linux", "rules_v2"} {
 		dir := t.TempDir()
 		_, errs, code := exportGo(t, "rules.wsk", addWsk, "-o", dir, "-package", name)
@@ -102,6 +107,7 @@ func TestExportGoTakesAPackageNameWithAnUnderscore(t *testing.T) {
 }
 
 func TestExportGoRefusesABindingWithSideEffects(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "rules")
 	src := addWsk + "\neffect fn loud(n Int) Int {\n  print(n)\n  n\n}\n\nbase := loud(3)\n"
 	_, errs, code := exportGo(t, "rules.wsk", src, "-o", dir)
@@ -117,6 +123,7 @@ func TestExportGoRefusesABindingWithSideEffects(t *testing.T) {
 // does: a method of a Go value, called or piped into, and a function of a Go
 // package are refused, while a function that only calls one is kept.
 func TestExportGoRefusesABindingThatCallsGo(t *testing.T) {
+	t.Parallel()
 	for _, binding := range []string{
 		`written := os.stdout.writeString("loaded")`,
 		`written := "loaded" |> os.stdout.writeString`,
@@ -158,6 +165,7 @@ fn add(a Int) Int { a + loaded }
 // calls a method of a Go value is not pure unless declared effect fn, so it is
 // neither exported as pure nor run as the package is loaded.
 func TestExportGoRefusesAnUnmarkedFunctionThatCallsAGoMethod(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "rules")
 	_, errs, code := exportGo(t, "rules.wsk", noteWsk, "-o", dir)
 	if code == 0 || !strings.Contains(errs, "function note is pure") || !strings.Contains(errs, "declare it as effect fn") {
@@ -170,6 +178,7 @@ func TestExportGoRefusesAnUnmarkedFunctionThatCallsAGoMethod(t *testing.T) {
 
 // Declared effect fn, the function is skipped, and the package written.
 func TestExportGoSkipsAnEffectFunctionThatCallsAGoMethod(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src := strings.Replace(noteWsk, "fn note(", "effect fn note(", 1)
 	src = strings.Replace(src, "loaded := note(\"loaded\\n\")\n", "loaded := 1\n", 1)
@@ -184,6 +193,7 @@ func TestExportGoSkipsAnEffectFunctionThatCallsAGoMethod(t *testing.T) {
 
 // A binding that calls such an effect fn is refused, naming the binding.
 func TestExportGoRefusesABindingThatCallsAnEffectFunctionThatCallsGo(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "rules")
 	src := strings.Replace(noteWsk, "fn note(", "effect fn note(", 1)
 	_, errs, code := exportGo(t, "rules.wsk", src, "-o", dir)
@@ -199,6 +209,7 @@ func TestExportGoRefusesABindingThatCallsAnEffectFunctionThatCallsGo(t *testing.
 // check, and that a function that cannot be shown pure has to be declared
 // effect fn.
 func TestExportGoHelpSaysTheFileIsCheckedStrictly(t *testing.T) {
+	t.Parallel()
 	help := strings.Join(strings.Fields(helpText(t, "export")), " ")
 	for _, want := range []string{"purity checked strictly", "run whisker check to verify its contracts", "until it is declared effect fn, and is then skipped"} {
 		if !strings.Contains(help, want) {
@@ -211,6 +222,7 @@ func TestExportGoHelpSaysTheFileIsCheckedStrictly(t *testing.T) {
 // that an Err is recovered as an *Error[E], whose Value is the E, and as the E
 // itself only when E is a sum type, as the spec does.
 func TestExportGoHelpSaysHowAnErrIsRecovered(t *testing.T) {
+	t.Parallel()
 	help := strings.Join(strings.Fields(helpText(t, "export")), " ")
 	if strings.Contains(help, "errors.As gives the E back") {
 		t.Errorf("errors.As cannot give back any E:\n%s", help)
@@ -223,6 +235,7 @@ func TestExportGoHelpSaysHowAnErrIsRecovered(t *testing.T) {
 }
 
 func TestExportGoNeedsADirectory(t *testing.T) {
+	t.Parallel()
 	_, errs, code := exportGo(t, "rules.wsk", addWsk)
 	if code == 0 || !strings.Contains(errs, "-o") {
 		t.Errorf("code %d:\n%s", code, errs)
@@ -230,6 +243,7 @@ func TestExportGoNeedsADirectory(t *testing.T) {
 }
 
 func TestExportGoSaysAnEffectFunctionIsNotExported(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	_, errs, code := exportGo(t, "rules.wsk", addWsk+"\neffect fn shout(s String) {\n  print(s)\n}\n", "-o", dir)
 	if code != 0 || !strings.Contains(errs, "skipped: shout (") {
@@ -241,6 +255,7 @@ func TestExportGoSaysAnEffectFunctionIsNotExported(t *testing.T) {
 }
 
 func TestExportGoSaysAGenericFunctionIsNotExported(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src := "fn pick[T](cond Bool, a T, b T) T { if cond { a } else { b } }\n\nfn clamp(n Int) Int { pick(n > 100, 100, n) }\n"
 	_, errs, code := exportGo(t, "rules.wsk", src, "-o", dir)
@@ -253,6 +268,7 @@ func TestExportGoSaysAGenericFunctionIsNotExported(t *testing.T) {
 }
 
 func TestExportGoSaysWhatOfTheTopLevelIsLeftOut(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src := addWsk + "\nlimit := 8\n\nprint(add(1, limit))\n\nfn exampleAdd() {\n  print(add(1, 2))\n  // Output: 3\n}\n"
 	_, errs, code := exportGo(t, "rules.wsk", src, "-o", dir)
@@ -271,6 +287,7 @@ func TestExportGoSaysWhatOfTheTopLevelIsLeftOut(t *testing.T) {
 }
 
 func TestExportGoFailsOnATypeGoCannotBeHanded(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "rules")
 	_, errs, code := exportGo(t, "rules.wsk", addWsk+"\nfn apply(f fn(Int) Int, x Int) Int { f(x) }\n", "-o", dir)
 	if code == 0 || !strings.Contains(errs, "apply") || !strings.Contains(errs, "fn(Int) Int") {
@@ -282,6 +299,7 @@ func TestExportGoFailsOnATypeGoCannotBeHanded(t *testing.T) {
 }
 
 func TestExportGoReportsAFileThatDoesNotCheck(t *testing.T) {
+	t.Parallel()
 	_, errs, code := exportGo(t, "rules.wsk", "fn add(a Int, b Int) Int { a + \"b\" }\n", "-o", t.TempDir())
 	if code == 0 || errs == "" {
 		t.Errorf("code %d:\n%s", code, errs)

@@ -10,6 +10,7 @@ import (
 // it is run in Go on that Rune, not on the Int of the same number, which the
 // function would not take.
 func TestARuneThatIsNoCodePointIsRunInGoAsARune(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := calcApp(t, "fn code(c Rune) Int\n  ensures result >= 0\n{\n  calc.max(runeToInt(c), runeToInt(c))\n}\n")

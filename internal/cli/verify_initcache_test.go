@@ -17,6 +17,7 @@ import (
 // path: a proof whose Go cannot be compared without it is unknown, and so is
 // a counterexample that cannot be run without it.
 func TestInitializationCodeOfAModuleInACacheWithATabIsNotRun(t *testing.T) {
+	// Not parallel: sets GOPROXY, GOMODCACHE and GOFLAGS, which the Go commands of every test read.
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not allow a tab in the name of a directory")
 	}

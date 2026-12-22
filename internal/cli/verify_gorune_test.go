@@ -39,6 +39,7 @@ func Valid(s string) string {
 // or not, with the Go as it is; a count of bytes said to be one of runes is a
 // counterexample a run of Go confirms (#118).
 func TestCheckReadsTheRunesOfAStringAsGoDoes(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+

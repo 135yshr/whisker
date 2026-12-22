@@ -27,8 +27,14 @@ func TestMain(m *testing.M) {
 // leanMain runs the tests with Whisker's Lean library on the LEAN_PATH of the
 // Lean they run on what export lean writes, which imports it, and with the
 // folder prove builds it in a temporary one: prove builds it there once,
-// with the Lean on the PATH.
+// with the Lean on the PATH. The Go commands of every test are kept off the
+// network (see offlineGo): the tests run side by side, so the process's
+// environment is set here once, before any of them, and not by each.
 func leanMain(m *testing.M) int {
+	if err := os.Setenv("GOPROXY", "off"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	lib, cleanup, err := leantest.Library()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -68,6 +74,7 @@ func tool(t *testing.T, which string, args ...string) (stdout, stderr string, er
 // [62] End to end: `fmt -w` turns the refused index into a dot, and the
 // rewritten file builds and runs.
 func TestFmtWriteRewritesGoFieldIndexThenRuns(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "host.wsk")
 	src := "import go \"net/url\"\nu := url.parseRequestURI(\"http://example.com:80/a\")?\nprint(u[\"host\"])\n"
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
@@ -95,6 +102,7 @@ func TestFmtWriteRewritesGoFieldIndexThenRuns(t *testing.T) {
 // A file in an older form is migrated and has its Go field indexes rewritten in
 // one run, so a second run changes nothing.
 func TestFmtMigratesSyntaxAndRewritesGoFieldIndexInOneRun(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "host.wsk")
 	src := "import go \"net/url\"\n\nlet u = url.parseRequestURI(\"/a\")?\nprint(u[\"host\"])\n"
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {

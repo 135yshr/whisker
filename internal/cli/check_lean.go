@@ -22,7 +22,7 @@ import (
 // be left out of it by forgetting one.
 
 // lookLean answers why lean cannot be run, or nil when it is on the PATH; a
-// test puts its own in its place.
+// test gives its own (see runEnv).
 var lookLean = func() error {
 	_, err := exec.LookPath("lean")
 	return err
@@ -39,7 +39,7 @@ func proofFile(path string) string {
 // noLean, the proofs are not checked, and stdout says so; without it, a proof
 // file with no Lean to check it is a failure. A file with no proof file is
 // left alone.
-func checkLean(files []string, since string, noLean bool, stdout, stderr io.Writer) int {
+func checkLean(e *runEnv, files []string, since string, noLean bool, stdout, stderr io.Writer) int {
 	status := 0
 	var proved []string
 	for _, f := range files {
@@ -74,7 +74,7 @@ func checkLean(files []string, since string, noLean bool, stdout, stderr io.Writ
 		}
 		return status
 	}
-	if err := lookLean(); err != nil {
+	if err := e.lookLeanFor(); err != nil {
 		names := make([]string, len(proved))
 		for i, f := range proved {
 			names[i] = proofFile(f)
@@ -83,7 +83,7 @@ func checkLean(files []string, since string, noLean bool, stdout, stderr io.Writ
 		return 1
 	}
 	for _, f := range proved {
-		if runProve([]string{"-check", proofFile(f), f}, stdout, stderr) != 0 {
+		if runProve(e, []string{"-check", proofFile(f), f}, stdout, stderr) != 0 {
 			status = 1
 		}
 	}

@@ -8,6 +8,7 @@ import (
 const impureWhisker = "effect fn impure(x Int) Int {\n  print(x)\n  x\n}\n"
 
 func TestExportReportsAFunctionThatIsNotPure(t *testing.T) {
+	t.Parallel()
 	_, errOut, code := exportFile(t, absWhisker+impureWhisker)
 	if code != 0 || errOut != "skipped: impure (has side effects)\n" {
 		t.Errorf("code %d, stderr %q", code, errOut)
@@ -15,6 +16,7 @@ func TestExportReportsAFunctionThatIsNotPure(t *testing.T) {
 }
 
 func TestExportReportsSkipsInFileOrder(t *testing.T) {
+	t.Parallel()
 	src := "effect fn first(x Int) Int {\n  x\n}\n" +
 		"fn loopy(n Int) Int {\n  t := toString(n)\n  n\n}\n" +
 		absWhisker
@@ -27,6 +29,7 @@ func TestExportReportsSkipsInFileOrder(t *testing.T) {
 }
 
 func TestExportOfOnlyAFunctionThatIsNotPureFailsAfterSayingSo(t *testing.T) {
+	t.Parallel()
 	out, errOut, code := exportFile(t, impureWhisker)
 	if code != 1 || out != "" || !strings.HasPrefix(errOut, "skipped: impure (has side effects)\n") ||
 		!strings.Contains(errOut, "No functions to export") {
@@ -35,6 +38,7 @@ func TestExportOfOnlyAFunctionThatIsNotPureFailsAfterSayingSo(t *testing.T) {
 }
 
 func TestExportHelpNamesTheNewSkips(t *testing.T) {
+	t.Parallel()
 	help := strings.Join(strings.Fields(helpText(t, "export")), " ")
 	for _, want := range []string{"skipped: f (has side effects)"} {
 		if !strings.Contains(help, want) {

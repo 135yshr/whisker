@@ -27,6 +27,7 @@ func needTrial(t *testing.T) {
 // A function verify skips is tried on generated inputs, and one that breaks
 // is a counterexample found by a run: the status is 1 without -strict too.
 func TestVerifyTriesASkippedFunctionAndReportsWhatBreaksIt(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	out, code := verifyFile(t, dialect.Whisker, skippedBreaks, "-seed", "7")
 	for _, want := range []string{
@@ -46,8 +47,9 @@ func TestVerifyTriesASkippedFunctionAndReportsWhatBreaksIt(t *testing.T) {
 // One no input breaks stays skipped, and says what was tried: a trial is not
 // a proof, so -strict still refuses it.
 func TestVerifyTriesASkippedFunctionThatHolds(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
-	t.Setenv("WHISKER_PROP_COUNT", "40")
+	setenv(t, "WHISKER_PROP_COUNT", "40")
 	out, code := verifyFile(t, dialect.Whisker, skippedHolds, "-seed", "7")
 	if code != 0 || !strings.Contains(out, "skipped: f (") ||
 		!strings.Contains(out, "  tried: 40 generated inputs did not break it, seed 7\n") {
@@ -62,9 +64,15 @@ func TestVerifyTriesASkippedFunctionThatHolds(t *testing.T) {
 // A function that is unknown, here because z3 is given too little time to
 // answer, is tried too.
 func TestVerifyTriesAnUnknownFunction(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	src := "fn sq(x Int) Int\n  requires x >= 0 && x < 1000\n  ensures result > x\n{\n  x * x\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7", "-timeout", "1ms")
+	// z3 now and then answers within the millisecond, even run alone: sq is
+	// then not unknown, and there is nothing to try.
+	if strings.Contains(out, "counterexample: sq (") && !strings.Contains(out, "  found by a run on generated inputs") {
+		t.Skipf("z3 answered within 1ms, so sq was not unknown:\n%s", out)
+	}
 	for _, want := range []string{
 		"counterexample: sq (x = 0)\n",
 		"  breaks: ensures result > x\n",
@@ -83,6 +91,7 @@ func TestVerifyTriesAnUnknownFunction(t *testing.T) {
 // which the callee breaks its ensures is the callee's to answer for, and is
 // dropped. The caller keeps its status, and says what was tried.
 func TestVerifyLeavesWhatACalleeBreaksToTheCallee(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	src := skippedBreaks + "\nfn g(n Int) Int\n  ensures result >= 0\n{\n  f(n)\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
@@ -102,6 +111,7 @@ func TestVerifyLeavesWhatACalleeBreaksToTheCallee(t *testing.T) {
 // The requires of a callee is the caller's to satisfy, not a promise taken on
 // trust: a run on the solver's input that breaks one is a counterexample.
 func TestVerifyCountsACalleesRequiresTheCallerBreaks(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	src := "fn f(n Int) Int\n  ensures result >= n\n{\n  t := toString(n)\n  n\n}\n\n" +
 		"fn h(x Int, n Int) Int\n  requires x > n\n  ensures result == x\n{\n  x\n}\n\n" +
@@ -115,6 +125,7 @@ func TestVerifyCountsACalleesRequiresTheCallerBreaks(t *testing.T) {
 // A run that stops on a defect names the defect, whatever the solver named:
 // here the requires of h, which the run never reaches.
 func TestVerifyNamesTheDefectOverTheSolversObligation(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	src := "fn f(n Int) Int\n  ensures result >= 0\n{\n  t := toString(n)\n  100 / n\n}\n\n" +
 		"fn h(x Int) Int\n  requires x > 0\n  ensures result == x\n{\n  x\n}\n\n" +
@@ -128,6 +139,7 @@ func TestVerifyNamesTheDefectOverTheSolversObligation(t *testing.T) {
 // What breaks is the clause the run broke, which is not always the one the
 // solver named.
 func TestVerifyNamesTheClauseTheRunBroke(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	src := "fn h(n Int) Int\n  ensures true\n{\n  t := toString(n)\n  n\n}\n\n" +
 		"fn f(n Int) Int\n  requires n == 1\n  ensures result > 0\n  ensures result == 0\n{\n  h(n)\n}\n"
@@ -140,6 +152,7 @@ func TestVerifyNamesTheClauseTheRunBroke(t *testing.T) {
 // A run on the solver's input that stops on a defect, not on the clause the
 // solver named, is a counterexample all the same, and says what stopped it.
 func TestVerifyNamesWhatStoppedARunOnTheSolversCandidate(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	src := "fn f(n Int) Int\n  ensures result >= n\n{\n  t := toString(n)\n  100 / n\n}\n\n" +
 		"fn g(n Int) Int\n  requires n == 0\n  ensures result > n\n{\n  f(n)\n}\n"
@@ -156,6 +169,7 @@ func TestVerifyNamesWhatStoppedARunOnTheSolversCandidate(t *testing.T) {
 // When the solver found an input it could not confirm, a run of the function
 // on that input decides it first.
 func TestVerifyRunsTheSolversCandidateOfAnUnknownFunction(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	src := skippedHolds + "\nfn g(n Int) Int\n  ensures result > n\n{\n  f(n)\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
@@ -178,6 +192,7 @@ func TestVerifyRunsTheSolversCandidateOfAnUnknownFunction(t *testing.T) {
 // requires is no shape the trial reads, and verify does not translate it, so
 // no input is made to satisfy it.
 func TestVerifySaysWhenTheRequiresLeftNothingToTry(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	src := "fn f(n Int) Int\n  requires len(toString(n)) == 12\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
@@ -191,6 +206,7 @@ func TestVerifySaysWhenTheRequiresLeftNothingToTry(t *testing.T) {
 // A requires whose shape the trial reads narrows the inputs of verify's
 // trial too: a function verify skips is still tried in full.
 func TestVerifyTriesAFunctionWhoseRequiresIsStrict(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	enoughTimeToSolve(t)
 	src := "fn f(n Int) Int\n  requires n == 123456789\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
@@ -204,9 +220,10 @@ func TestVerifyTriesAFunctionWhoseRequiresIsStrict(t *testing.T) {
 // verify's trial runs first the inputs z3 finds to satisfy the requires, and
 // says how many of the inputs tried it found.
 func TestVerifyTriesTheInputsTheSolverFound(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	enoughTimeToSolve(t)
-	t.Setenv("WHISKER_PROP_COUNT", "10")
+	setenv(t, "WHISKER_PROP_COUNT", "10")
 	src := "fn f(n Int) Int\n  requires n % 1000 == 7\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
 	if code != 0 || !strings.Contains(out, "  tried: 10 inputs did not break it, 10 of them from z3, seed 7") {
@@ -217,6 +234,7 @@ func TestVerifyTriesTheInputsTheSolverFound(t *testing.T) {
 // A function whose parameters cannot be generated is not tried, and the line
 // says why.
 func TestVerifySaysWhyAFunctionIsNotTried(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	src := "type Box struct {\n  n Int\n  f fn(Int) Int\n}\n\nfn f(b Box) Int\n  ensures result == b.n\n{\n  t := toString(b.n)\n  b.n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src)
@@ -229,6 +247,7 @@ func TestVerifySaysWhyAFunctionIsNotTried(t *testing.T) {
 // breaks its contract on one is a counterexample written as Whisker writes the
 // record.
 func TestVerifyTriesAFunctionOfARecord(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	src := "type Box struct {\n  n Int\n}\n\nfn f(b Box) Int\n  ensures result == b.n\n{\n  t := toString(b.n)\n  b.n\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, src, "-seed", "7")
@@ -245,6 +264,7 @@ func TestVerifyTriesAFunctionOfARecord(t *testing.T) {
 // -no-try leaves the trial out: nothing is built, and the status is the
 // proof's alone.
 func TestVerifyNoTryLeavesTheTrialOut(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, skippedBreaks, "-no-try")
 	if code != 0 || !strings.Contains(out, "skipped: f (") || strings.Contains(out, "tried") || strings.Contains(out, "counterexample") {
@@ -255,6 +275,7 @@ func TestVerifyNoTryLeavesTheTrialOut(t *testing.T) {
 // check is the gate: a counterexample found by a run refuses the change, and
 // -no-try is handed on to verify.
 func TestCheckRefusesWhatATrialBreaks(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f.wsk")
@@ -262,13 +283,13 @@ func TestCheckRefusesWhatATrialBreaks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	code := runCheck([]string{path}, &out, &errOut)
+	code := runCheck(envOf(t), []string{path}, &out, &errOut)
 	if code != 1 || !strings.Contains(out.String(), "found by a run on generated inputs") || !strings.Contains(errOut.String(), "check refused") {
 		t.Errorf("code %d:\n%s%s", code, out.String(), errOut.String())
 	}
 	out.Reset()
 	errOut.Reset()
-	code = runCheck([]string{"-no-try", path}, &out, &errOut)
+	code = runCheck(envOf(t), []string{"-no-try", path}, &out, &errOut)
 	if code != 1 || strings.Contains(out.String(), "tried") || !strings.Contains(out.String(), "skipped: f (") {
 		t.Errorf("-no-try: code %d:\n%s%s", code, out.String(), errOut.String())
 	}
