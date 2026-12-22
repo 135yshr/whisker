@@ -1205,9 +1205,12 @@ func (t *fnTranslator) fromGo(x string, gt goreader.Type, w types.Type) (string,
 	switch {
 	case wt == lt:
 		return x, nil
-	case gt.Kind == goreader.ArrayKind && wt == "List Int" && lt == "List Int64":
-		// An array crosses as a list of its length.
+	case gt.Kind == goreader.ArrayKind && wt == "List Int" && isGoInt(*gt.Elem) && isGoSigned(*gt.Elem):
+		// An array crosses as a list of its length, each integer the same
+		// number.
 		return atom(x) + ".map (·.toInt)", nil
+	case gt.Kind == goreader.ArrayKind && wt == "List Int" && isGoInt(*gt.Elem) && goBits(*gt.Elem) < 64:
+		return atom(x) + ".map (fun e => Int.ofNat e.toNat)", nil
 	case wt == "Int" && isGoSigned(gt):
 		return atom(x) + ".toInt", nil
 	case wt == "Int" && isGoInt(gt):

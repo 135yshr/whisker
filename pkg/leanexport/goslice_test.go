@@ -95,6 +95,23 @@ func TestARangeOverAGoSliceReadsItsElements(t *testing.T) {
 	)
 }
 
+// An array of integers narrower than 64 bits comes back to Whisker as a list
+// of Ints too, each the same number, as the bridge makes it.
+func TestANarrowGoArrayComesBackAsAList(t *testing.T) {
+	r := exportGo(t,
+		"func Signed(x int32) [2]int32 { return [2]int32{x, -x} }\n\n"+
+			"func Unsigned(x uint16) [2]uint16 { return [2]uint16{x, x + 1} }\n",
+		"fn signed(x Int) List[Int] { lib.signed(x) }\n\nfn unsigned(x Int) List[Int] { lib.unsigned(x) }\n")
+	if len(r.Skipped) != 0 {
+		t.Errorf("skipped %v", r.Skipped)
+	}
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source,
+		[2]string{"signed 5", "Except.ok [5, -5]"},
+		[2]string{"unsigned 65535", "Except.ok [65535, 0]"},
+	)
+}
+
 // [AC3] An array is a List of its length: an index is checked against the
 // length of its type, a constant one not at all, len is that length, and
 // assigning one copies it, as a Lean value is, so writing to the copy leaves
