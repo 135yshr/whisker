@@ -246,8 +246,8 @@ Write one proof section for each of these theorems:
 them only when Lean refuses it: yours then takes its place. A lemmas section of yours goes after the lemmas there.
 `)
 	}
-	if len(f.Defs) > 0 {
-		b.WriteString("\nThe definitions, which may need a termination section: " + strings.Join(f.Defs, ", ") + "\n")
+	if defs := f.unmeasured(); len(defs) > 0 {
+		b.WriteString("\nThe definitions, which may need a termination section: " + strings.Join(defs, ", ") + "\n")
 	}
 	b.WriteString(`
 Rules: no sorry, admit, axiom or native_decide. No commands other than theorem in the lemmas section,

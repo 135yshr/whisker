@@ -650,13 +650,24 @@ assumes each parameter is in it, and `/` and `%` truncate toward zero as Go's do
 `Whisker.Bytes` (`List UInt8`), not Lean's `String`, which holds only valid
 UTF-8: a theorem about every string covers those that are not valid UTF-8 too,
 and assumes each string parameter is shorter than 2^63 bytes, as a Go string
-is (2^31 where a Go `len` in the module gives a 32-bit `int`); a literal is the list of its UTF-8 bytes, and `len("é")` is `2`. A function
+is (2^31 where a Go `len` in the module gives a 32-bit `int`); a literal is the list of its UTF-8 bytes, and `len("é")` is `2`. A struct
+of the program is a Lean `structure`, a sum type an `inductive` (`inductive Verdict where | Allow | Ask | Deny`),
+a new type a `structure` of one field, `value`, `Option[T]` Lean's `Option T` and `Result[T, E]` an `inductive`
+of the file's with `Ok` and `Err`; each derives `DecidableEq`, so `==` compares field by field, and a theorem
+assumes each `Int` and `String` in their fields is in its range. A type that contains itself, or holds a
+`Float`, a `Rune`, a dict or a function, is not written yet. A function
 that can stop (a division by what may be `0`, an overflow, an `Int` that does
 not fit the Go integer it is handed to, a Go `panic` or nil pointer, a call of
 one that can) gives `Except Whisker.Defect T`, with `.error .divByZero`,
 `.error .overflow` and the like where it stops, and its theorem states that it
 gives `.ok`: a proof of it shows that the function does not stop on any input
-its `requires` allows.
+its `requires` allows. A Go loop that `verify` reads is a definition of its own
+(`lib.F.loop1`), recursive on its index and then carrying its termination proof, so
+`prove` asks for none (a loop whose body always returns is not recursive and needs
+none): a search gives what its body returns, a fold the
+variables it assigns. A range over the runes of a string, which `verify` reads,
+is not written yet: its function is skipped with the reason. Go's `s[i]` of a string is its byte, a `UInt8`, and
+`s[i:j]` its bytes, with `.error .index` out of range.
 A function marked `effect` is reported on standard error as
 `skipped: f (has side effects)`, along with
 any pure function that cannot be written, in the order they appear in the file; none
@@ -773,7 +784,7 @@ fn exampleHello() {
 | `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files/patterns...]` | Run `verify -strict`, and `guard` with `-since`: the CI gate. `-allow-empty` passes when there are no files |
 | `whisker export lean <file> [-o out.lean]` | Write pure functions and their contracts as Lean 4 |
 | `whisker export go <file> -o <dir> [-package name]` | Write the file as a Go package in `<dir>` for a Go module to import: each pure function exported with its first letter upper-cased, an `effect fn` or a generic function reported as skipped (see [Go packages](#go-packages)) |
-| `whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]` | Export as Lean 4 and have an AI (by default `claude -p`) fill in each `sorry`, retrying with what Lean said; the file is written only when Lean takes every proof, with no `sorry` and no axiom outside Lean's own. Before the AI is asked, each definition is evaluated in Lean and run compiled in Go on 100 inputs (`WHISKER_PROP_COUNT`), drawn from `-seed` or `WHISKER_PROP_SEED`; where the two differ, or Lean does not evaluate an input within 30 seconds, nothing is asked, the exit status is 1, and the smallest such input is reported (`differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)`). The file written marks each proof (`-- whisker: proof <theorem> sha256:<statement hash>` … `-- whisker: end`); when the file of `-o` is there, the proofs in it that Lean still takes are kept, and the AI is asked only for the others |
-| `whisker prove -check <proofs.lean> <file> [-lean path] [-seed n]` | Check the proofs of a file `prove` wrote, with no AI: the statements and definitions are written from the source, only the marked proofs, termination proofs and lemmas are taken from the file, the model is compared with Go first, and Lean must take every proof. Exits 1 when a theorem's statement changed since the file was written, when a marker is out of place, when a proof breaks the rules an AI's answer is held to, or when Lean refuses a proof (named with what Lean said) |
+| `whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]` | Export as Lean 4 and have an AI (by default `claude -p`) fill in each `sorry`, retrying with what Lean said; the file is written only when Lean takes every proof, with no `sorry` and no axiom outside Lean's own. Before the AI is asked, each definition is evaluated in Lean and run compiled in Go on 100 inputs (`WHISKER_PROP_COUNT`), drawn from `-seed` or `WHISKER_PROP_SEED`; where the two differ, or Lean does not evaluate an input within 30 seconds, nothing is asked, the exit status is 1, and the smallest such input is reported (`differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)`). A definition that takes or gives a type no input is drawn of yet (a struct or sum type, `Option`, `Result`) is left out and named, with why. The file written marks each proof (`-- whisker: proof <theorem> sha256:<statement hash>` … `-- whisker: end`); when the file of `-o` is there, the proofs in it that Lean still takes are kept, and the AI is asked only for the others. To compare, it builds and runs the program as `verify` does, with your permissions and not in a sandbox, so run it only on a file and in a checkout you trust |
+| `whisker prove -check <proofs.lean> <file> [-lean path] [-seed n]` | Check the proofs of a file `prove` wrote, with no AI: the statements and definitions are written from the source, only the marked proofs, termination proofs and lemmas are taken from the file, the model is compared with Go first, and Lean must take every proof. Exits 1 when a theorem's statement changed since the file was written, when a marker is out of place, when a proof breaks the rules an AI's answer is held to, or when Lean refuses a proof (named with what Lean said). Like `prove`, it builds and runs the program to compare, with your permissions and not in a sandbox |
 | `whisker version` | Version |
 | `whisker <file.wsk>` | Same as `whisker run` |

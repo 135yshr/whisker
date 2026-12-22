@@ -30,7 +30,7 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	calls, err := whiskerCompiler().BuildCalls(path, []string{"half", "deep", "loop", "shout", "keys"})
+	calls, err := whiskerCompiler().BuildCalls(path, []byte(src), []string{"half", "deep", "loop", "shout", "keys"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,5 +84,75 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("the program left files beside the source: %v", entries)
+	}
+}
+
+// An answer longer than a line is read to is no outcome of the call, but a
+// program that answered what cannot be read: an error, never a call that
+// stopped.
+func TestBuildCallsTurnsAnAnswerTooLongToReadIntoAnError(t *testing.T) {
+	short.Skip(t)
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	src := "fn grow(s String, n Int) String {\n  if n <= 0 { s } else { grow(s + s, n - 1) }\n}\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	calls, err := whiskerCompiler().BuildCalls(path, []byte(src), []string{"grow"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer calls.Close()
+	// 2 to the 25th bytes is past the 16 MiB a line is read to.
+	got, err := calls.Run("grow", [][]string{{`"x"`, "3"}, {`"x"`, "25"}})
+	if err == nil || !strings.Contains(err.Error(), "the program that calls grow answered what cannot be read") {
+		t.Errorf("err %v, outcomes %+v", err, got)
+	}
+}
+
+// The program is built from the bytes it is given, the ones the model was
+// written from, not from the file as it is by then.
+func TestBuildCallsBuildsTheBytesGiven(t *testing.T) {
+	short.Skip(t)
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	if err := os.WriteFile(path, []byte("fn one() Int {\n  1\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	calls, err := whiskerCompiler().BuildCalls(path, []byte("fn one() Int {\n  2\n}\n"), []string{"one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer calls.Close()
+	got, err := calls.Run("one", [][]string{{}})
+	if err != nil || len(got) != 1 || got[0].Value != "2" {
+		t.Errorf("err %v, outcomes %+v", err, got)
+	}
+}
+
+// An answer too long to read is reported as soon as it is read, though a
+// call after it does not end: not as a call that did not end in time.
+func TestBuildCallsReportsAnAnswerTooLongBeforeACallThatHangs(t *testing.T) {
+	short.Skip(t)
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	src := "fn grow(s String, n Int) String {\n  if n <= 0 { s } else { grow(s + s, n - 1) }\n}\n\n" +
+		"fn spin(n Int) String {\n  if n <= 0 { \"\" } else { spin(n - 1) }\n}\n\n" +
+		"fn answer(n Int) String {\n  if n > 100 { spin(n) } else { grow(\"x\", n) }\n}\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	calls, err := whiskerCompiler().BuildCalls(path, []byte(src), []string{"answer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer calls.Close()
+	calls.Timeout = 5 * time.Second
+	// The first call answers 2 to the 25th bytes; the second, on the largest
+	// Int, does not end.
+	start := time.Now()
+	got, err := calls.Run("answer", [][]string{{"25"}, {"9223372036854775807"}})
+	if err == nil || !strings.Contains(err.Error(), "the program that calls answer answered what cannot be read") {
+		t.Errorf("err %v, outcomes %+v", err, got)
+	}
+	if took := time.Since(start); took >= calls.Timeout {
+		t.Errorf("the error waited for the call after it: %s", took)
 	}
 }
