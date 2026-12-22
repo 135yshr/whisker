@@ -33,8 +33,13 @@
 // parameter is below 2^64. A Whisker int handed to a narrower Go integer gives
 // .error .overflow where it does not fit (see gofunc.go).
 //
-// A string is its bytes, Whisker.Bytes, an abbrev of List UInt8 the file
-// declares, not Lean's String, which holds only valid UTF-8 where a string of
+// The file imports Whisker's Lean library (the module lean.Module), which
+// declares the defects and the bytes and holds the lemmas and the tactic of the
+// proofs about them; a file in another namespace, or one that declares a name
+// the library declares (lean.Names), declares the defects and the bytes
+// itself.
+//
+// A string is its bytes, Whisker.Bytes, an abbrev of List UInt8, not Lean's String, which holds only valid UTF-8 where a string of
 // Whisker or Go holds any bytes: so a theorem about every string covers those
 // that are not valid UTF-8 as well. A literal is the list of its UTF-8 bytes,
 // len the length of the list, == and != its equality, + its ++, and Go's <,
@@ -54,6 +59,7 @@ import (
 	"strconv"
 	"strings"
 
+	leanlib "github.com/135yshr/whisker/lean"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -165,16 +171,38 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	first, _ := e.translateAll(order)
 	e.stops = canStop(first)
 
-	// The defects, the bytes, Result and the Go errors take names nothing
-	// else in the file has: a Go package called Defect or Bytes would put its
-	// functions inside them, and a program may declare a type of its own
-	// called Result.
+	// The file imports Whisker's Lean library, which declares the defects
+	// and the bytes, when it is written in the library's namespace and
+	// declares none of the names the library does: no definition, and no
+	// theorem a requirement ID names, which is never renamed and would
+	// otherwise be left out (see theorems). Otherwise the defects and
+	// the bytes are the file's own, and they, Result and the Go errors take
+	// names nothing else in the file has: a Go package called Defect or Bytes
+	// would put its functions inside them, and a program may declare a type
+	// of its own called Result.
 	// Every package is known once every definition has been written, and a
 	// string is written by its type's name: the first writing calls it Bytes,
 	// and only the second, by the name chosen, is kept.
-	e.defectName = e.freeName("Defect")
+	e.idNames = map[string]bool{}
+	if opts.Theorems {
+		for _, f := range order {
+			for i := range f.Ensures {
+				if id := f.EnsuresID(i); id != "" {
+					e.idNames[ast.TheoremName(id)] = true
+				}
+			}
+		}
+	}
+	e.library = lang == leanlib.Namespace && !slices.ContainsFunc(leanlib.Names, func(n string) bool {
+		return e.nameDeclared(n) || e.idNames[n]
+	})
+	if e.library {
+		e.defectName, e.bytesName = "Defect", "Bytes"
+	} else {
+		e.defectName = e.freeName("Defect")
+		e.bytesName = e.freeName("Bytes")
+	}
 	e.defect = lang + "." + e.defectName
-	e.bytesName = e.freeName("Bytes")
 	e.bytes = lang + "." + e.bytesName
 	e.resultName = e.freeName("Result")
 	e.goErrorName = e.freeName("GoError")
@@ -261,19 +289,16 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	}
 	if opts.Theorems {
 		taken := map[string]bool{e.defectName: true, e.bytesName: true, e.resultName: true, e.goErrorName: true}
+		if e.library {
+			for _, n := range leanlib.Names {
+				taken[n] = true
+			}
+		}
 		for n := range bodies {
 			taken[n] = true
 		}
 		for _, n := range e.typeNames() {
 			taken[n] = true
-		}
-		e.idNames = map[string]bool{}
-		for _, f := range order {
-			for i := range f.Ensures {
-				if id := f.EnsuresID(i); id != "" {
-					e.idNames[ast.TheoremName(id)] = true
-				}
-			}
 		}
 		for _, f := range order {
 			if _, ok := bodies[f.Name]; !ok {
@@ -373,11 +398,14 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	for _, n := range notes {
 		b.WriteString(strings.ReplaceAll(n, "Whisker", lang) + "\n")
 	}
+	if e.library {
+		b.WriteString(noteLibrary + "\n\nimport " + leanlib.Module + "\n")
+	}
 	b.WriteString("\nnamespace " + lang + "\n")
-	if usesExcept {
+	if usesExcept && !e.library {
 		b.WriteString("\n" + defectDecl(e.defectName))
 	}
-	if strings.Contains(defs.String(), e.bytes) {
+	if strings.Contains(defs.String(), e.bytes) && !e.library {
 		b.WriteString("\n" + bytesDecl(e.bytesName))
 	}
 	if strings.Contains(defs.String(), e.goError) {
@@ -415,6 +443,11 @@ func canStop(bodies map[string]*body) map[string]bool {
 	return stops
 }
 
+// noteLibrary says what a file that imports Whisker's Lean library takes from
+// it, and where Lean finds it.
+const noteLibrary = "-- The file imports Whisker's Lean library: the defects, a string's bytes, and lemmas and the tactic `whisker`\n" +
+	"-- for proofs about them. `whisker prove` builds it with your Lean and puts it on Lean's path."
+
 const noteRecursion = "-- Some functions are recursive. Lean must be shown that they terminate: supply the termination proof on the Lean side."
 
 func contains(xs []string, x string) bool {
@@ -451,7 +484,9 @@ type exporter struct {
 	// stops holds, by its name in Lean, each definition that can stop, and
 	// defect names the type of what stops it, in the file's namespace, where
 	// it is declared as defectName; bytes names the type of a string there,
-	// declared as bytesName.
+	// declared as bytesName. library says that the file imports Whisker's
+	// Lean library, which declares both.
+	library    bool
 	stops      map[string]bool
 	defect     string
 	defectName string

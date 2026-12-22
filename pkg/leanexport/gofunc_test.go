@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/internal/leantest"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/leanexport"
@@ -88,7 +89,7 @@ func wants(t *testing.T, r *leanexport.Result, texts ...string) {
 // check is left out, as it is where the tests run with no Lean.
 func leanAccepts(t *testing.T, src string) {
 	t.Helper()
-	lean, err := exec.LookPath("lean")
+	lean, err := leantest.LookLean()
 	if err != nil {
 		return
 	}
@@ -432,7 +433,7 @@ func TestAGoNilPointerIsAnError(t *testing.T) {
 	wants(t, r,
 		"def lib.Val (c : Option lib.Cell) : Except Whisker.Defect Int64 := do\n  if c.isNone then .error .nil\n  pure (c.get!.Val + 1)\n",
 		"def lib.Make (v : Int64) : Option lib.Cell := some { Val := v : lib.Cell }\n",
-		"inductive Defect where",
+		"\nimport Whisker\n",
 	)
 	head, _, _ := strings.Cut(r.Source, "namespace")
 	if strings.Contains(head, "gives a value") || strings.Contains(head, "Where Go panics") {

@@ -1,0 +1,8 @@
+import go "example.com/app/lib"
+
+fn clamp(x Int) Int
+  requires x >= 0 && x < 1000
+  ensures result >= 10 && result <= 20
+{
+  lib.clamp(x, 10, 20)
+}

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/135yshr/whisker/internal/leantest"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/leanexport"
@@ -43,11 +44,11 @@ func exported(t *testing.T, src string) (*leanprove.File, []leanexport.Def) {
 // without one.
 func needLean(t *testing.T) Eval {
 	t.Helper()
-	bin, err := exec.LookPath("lean")
+	bin, err := leantest.LookLean()
 	if err != nil {
-		t.Skip("lean is not installed")
+		t.Skip(err)
 	}
-	return RunEval(leanprove.ResolveLean(context.Background(), bin), t.TempDir())
+	return RunEval(leanprove.ResolveLean(context.Background(), bin), t.TempDir(), "")
 }
 
 // A token reads as the value it writes, whichever side wrote it, and two
@@ -372,7 +373,7 @@ func fakeLean(t *testing.T, script string) string {
 // that takes most of its own time to take the definitions.
 func TestEachInputHasATimeOfItsOwn(t *testing.T) {
 	bin := fakeLean(t, "sleep 0.5\necho start >> "+outFile+"\nfor i in 0 1 2 3 4 5; do sleep 0.4; printf '%s\\tok\\n' $i >> "+outFile+"; done\n")
-	ev, err := RunEval(bin, t.TempDir())(context.Background(), "", Limits{Start: time.Second, PerInput: time.Second})
+	ev, err := RunEval(bin, t.TempDir(), "")(context.Background(), "", Limits{Start: time.Second, PerInput: time.Second})
 	if err != nil || ev.Stuck || ev.NotStarted || len(ev.Lines) != 7 {
 		t.Errorf("err %v, %+v", err, ev)
 	}
@@ -384,13 +385,13 @@ func TestEachInputHasATimeOfItsOwn(t *testing.T) {
 func TestALeanThatDoesNotTakeTheDefinitionsInTimeIsStopped(t *testing.T) {
 	bin := fakeLean(t, "exec sleep 60\n")
 	start := time.Now()
-	ev, err := RunEval(bin, t.TempDir())(context.Background(), "", Limits{Start: 500 * time.Millisecond, PerInput: time.Minute})
+	ev, err := RunEval(bin, t.TempDir(), "")(context.Background(), "", Limits{Start: 500 * time.Millisecond, PerInput: time.Minute})
 	if err != nil || !ev.NotStarted || ev.Stuck || len(ev.Lines) != 0 {
 		t.Errorf("err %v, %+v", err, ev)
 	}
 	f, defs := exported(t, scaleWhisker)
 	_, err = Compare(context.Background(), Config{File: f, Defs: defs, Seed: 5, Count: 5, Run: scaleRun(false),
-		Eval: RunEval(bin, t.TempDir()), Start: 500 * time.Millisecond})
+		Eval: RunEval(bin, t.TempDir(), ""), Start: 500 * time.Millisecond})
 	if err == nil || err.Error() != "lean did not take the definitions within 500ms, so it evaluated none of scale (f.wsk:1)" {
 		t.Errorf("err %v", err)
 	}

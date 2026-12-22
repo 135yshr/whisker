@@ -1940,10 +1940,12 @@ Three tools use contracts:
   string, a slice or an array out of range, a `make` of a length out of range,
   a write to a nil map, and a Go pointer that is handed to Whisker nil. A call
   of a function that can
-  stop can stop too. `Whisker.Defect` is an `inductive` written at the top of
-  the file, after the namespace, with one constructor for each kind of defect:
-  `divByZero`, `overflow`, `index`, `nil`, `shift` and `panic` (`Defect_` where
-  a Go package the program calls is named `Defect`). Each place gives `.error`
+  stop can stop too. `Whisker.Defect` is an `inductive` with one constructor
+  for each kind of defect: `divByZero`, `overflow`, `index`, `nil`, `shift` and
+  `panic`. It is declared by Whisker's Lean library, which the file imports
+  (see [Whisker's Lean library](#whiskers-lean-library)); a file that cannot
+  import the library declares it at the top of the file, after the namespace
+  (`Defect_` where a Go package the program calls is named `Defect`). Each place gives `.error`
   with its kind (`if y == 0 then .error .divByZero`), and the body is a `do`
   block in which what a call that can stop gives is bound with `←`, in the order
   the program meets it, and a value is returned with `pure` (`Pure.pure` where a
@@ -1998,9 +2000,10 @@ Three tools use contracts:
   .divByZero else if x == -2 ^ 63 && y == -1 then .error .overflow else pure
   (Int.tdiv x y > 0)) : Except Whisker.Defect Bool) = .ok true`.
 
-  A `String` is its bytes, `Whisker.Bytes`, which the file declares after the
-  namespace as `abbrev Bytes := List UInt8` when it uses a string (`Bytes_`
-  where a Go package the program calls is named `Bytes`), and not Lean's
+  A `String` is its bytes, `Whisker.Bytes`, `abbrev Bytes := List UInt8` of
+  Whisker's Lean library, which a file that cannot import the library declares
+  after the namespace when it uses a string (`Bytes_` where a Go package the
+  program calls is named `Bytes`), and not Lean's
   `String`, which holds only valid UTF-8: a Whisker string, and a Go one, holds
   any bytes, and a theorem about every `Whisker.Bytes` holds of those that are
   not valid UTF-8 too, such as `[0xff]`. A byte is a `UInt8`, whose type holds
@@ -2520,12 +2523,85 @@ The AI is a command (`-ai`, by default `claude -p`): the prompt goes to its
 standard input, and its standard output is the answer. The command line is
 split at spaces. It runs in a temporary folder of its own, not in the current
 one, but with the user's own permissions: what else it can do is up to the
-command and its settings. The proofs may use only Lean's core, not Mathlib.
-Under elan, the toolchain is the one the current folder selects. The file of
+command and its settings. The proofs may use only Lean's core and Whisker's
+Lean library (below), not Mathlib. Under elan, the toolchain is the one the
+current folder selects. The file of
 `-o` is replaced through a temporary file and a rename, so a write that fails
 leaves what was there before; it keeps its permissions, and a symbolic link is
 followed to the file it points to. A new file is made with the permissions the
 umask leaves of `0644`.
+
+### Whisker's Lean library
+
+Every file `export lean` writes imports Whisker's Lean library (`import
+Whisker`), a Lean package under `lean/` in Whisker's source that uses Lean's
+core only. It declares what each file used to declare for itself, the defects
+(`Whisker.Defect`) and a string's bytes (`Whisker.Bytes`), and holds lemmas and
+a tactic for proofs about the files:
+
+- `whisker` closes a goal about the definitions of a file: the range checks of
+  `Int` and `UInt`, Go's fixed-width integers (`Int8` to `Int64` and `UInt8` to
+  `UInt64`, which wrap around), `if`, `match`, `filter(...) == []` and the
+  `Except` a definition gives. `whisker [defs, lemmas]` unfolds the definitions
+  given and rewrites with the lemmas given, turns Go's integers into the `Int`
+  or `Nat` they stand for, and decides what is left with `omega` and `grind`.
+  `whisker_norm [defs, lemmas]` does the rewriting only. The theorem about the
+  `Int32` arithmetic of a clamp written in Go is `whisker [clamp, lib.Clamp]`.
+  A recursive definition, a Go loop among them, still needs an induction of
+  the proof's own.
+- `Whisker.check_eq_false_iff` and `Whisker.nat_check_eq_false_iff` read a
+  range check of the file that is false as the bounds it states;
+  `Whisker.int8_toInt_ofInt` to `Whisker.int64_toInt_ofInt`,
+  `Whisker.int64_toInt_ofNat` and `Whisker.uint64_toNat_ofNat` say that a
+  value in the range of a Go integer, handed to it, is itself;
+  `Whisker.filter_eq_nil_iff_forall`, `Whisker.filter_beq_nil_iff_forall`,
+  `Whisker.filter_map_eq_nil_iff_forall` and
+  `Whisker.filter_beq_nil_eq_false_iff_exists` read `filter(...) == []` as
+  what it says of each element; `Whisker.exists_mem_map_iff`,
+  `Whisker.getElem!_eq_getElem` and `Whisker.getElem!_toNat_mem` are about the
+  elements of a list.
+
+A proof uses them as it uses Lean's own: the prompt names them, and a proof
+needs no `open`, `set_option` or attribute to use them, so it is held to the
+same rules as any. Every lemma of the library is proved, and rests on Lean's
+own axioms alone (`propext`, `Classical.choice` and `Quot.sound`); a proof
+that reaches `Lean.ofReduceBool`, or another axiom, through anything is
+refused as before.
+
+A file is written without the import, declaring the defects and the bytes
+itself, when it is not in the namespace `Whisker` (a Tabby program's is
+`Tabby`) or declares a name the library declares (a type of the program called
+`Defect` or `Bytes`, a Go package named after a lemma, or, with the theorems,
+a theorem a [requirement ID](#requirement-ids) names after a lemma, such as
+`ensures "check_eq_false_iff": ...`). A theorem named by a requirement ID is
+never renamed, so the file declares its own defects and bytes rather than
+leave the contract out; an ID whose name the library does not declare keeps
+the import.
+
+The library's sources are built into `whisker`, so a `whisker` installed by
+Homebrew or `go install` has the library of its own version. `prove` writes
+them to a folder of the user's cache (`whisker/lean` in the folder Go's
+`os.UserCacheDir` gives, such as `~/.cache` on Linux and `~/Library/Caches` on
+macOS), one for each version of Whisker, each Lean and each content of the
+sources, and builds them there with the user's Lean the first time, with no
+network, saying so on standard error (`note: whisker's Lean library was built
+for this Lean in ...`). A folder already built is not built again. Lean runs
+with the library's folder on its `LEAN_PATH`, for the comparison with Go and
+for the proofs. A library that does not build is not kept, and `prove` stops
+with Lean's error: no proof is checked against a library that was not built.
+
+The library supports Lean 4.37.1 up to, but not including, 4.38.0, and is
+tested with each Lean of that range. With a Lean outside it, `prove` and
+`prove -check` stop with exit code 1 before anything is asked or checked, and
+say which Lean they need:
+
+```text
+error: whisker's Lean library needs Lean 4.37.1 up to, but not including, 4.38.0, and this is Lean 4.36.0: install a Lean of that range, or give its path with -lean
+```
+
+To check a file `export lean` wrote with Lean by hand, put the library on
+Lean's path: `lake build` in `lean/` of Whisker's source builds it in
+`lean/.lake/build/lib/lean`, or use the folder `prove` names when it builds it.
 
 The AI is not trusted; Lean decides. The AI supplies only the text of proofs, in
 sections: `### proof <theorem>` for the tactics of a theorem, `### termination

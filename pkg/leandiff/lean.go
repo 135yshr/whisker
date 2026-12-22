@@ -306,9 +306,11 @@ type Evaluated struct {
 const pollEvery = 50 * time.Millisecond
 
 // RunEval evaluates with the lean program at bin, in a new folder in dir for
-// each file. Lean is given a large stack, as the program is: a definition
-// that calls itself deep is evaluated as deep as Go runs it.
-func RunEval(bin, dir string) Eval {
+// each file, with Whisker's Lean library built at lib (see
+// leanprove.BuildLibrary), when it is not "", on Lean's path. Lean is given a
+// large stack, as the program is: a definition that calls itself deep is
+// evaluated as deep as Go runs it.
+func RunEval(bin, dir, lib string) Eval {
 	return func(ctx context.Context, src string, limits Limits) (Evaluated, error) {
 		work, err := os.MkdirTemp(dir, "compare-*")
 		if err != nil {
@@ -322,6 +324,7 @@ func RunEval(bin, dir string) Eval {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, bin, "--tstack=1048576", "Compare.lean")
 		cmd.Dir = work
+		cmd.Env = leanprove.LeanEnv(lib)
 		cmd.WaitDelay = 10 * time.Second
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out

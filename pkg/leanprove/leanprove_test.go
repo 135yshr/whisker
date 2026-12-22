@@ -543,9 +543,9 @@ func TestProveReportsAnAIThatCannotBeAsked(t *testing.T) {
 // TestRealLeanTakesTheAssembledProof checks the assembled file with Lean
 // itself, when Lean is installed.
 func TestRealLeanTakesTheAssembledProof(t *testing.T) {
-	bin, err := exec.LookPath("lean")
+	bin, err := lookLean()
 	if err != nil {
-		t.Skip("lean is not installed")
+		t.Skip(err)
 	}
 	// Under elan, lean is a proxy; the toolchain's own lean is what runs.
 	bin = ResolveLean(context.Background(), bin)
@@ -558,7 +558,7 @@ func TestRealLeanTakesTheAssembledProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := f.Check(context.Background(), f.Assemble(p), RunLean(bin, t.TempDir()))
+	v, err := f.Check(context.Background(), f.Assemble(p), RunLean(bin, t.TempDir(), ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,7 +566,7 @@ func TestRealLeanTakesTheAssembledProof(t *testing.T) {
 		t.Errorf("Lean did not take it: %v\n%s", v.Problems, v.Output)
 	}
 	// And the export as it is, with its sorry, is not taken.
-	v, err = f.Check(context.Background(), f.Source, RunLean(bin, t.TempDir()))
+	v, err = f.Check(context.Background(), f.Source, RunLean(bin, t.TempDir(), ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -606,12 +606,12 @@ func TestAProtectedTheoremIsProvedAsAnyOther(t *testing.T) {
 	if !strings.Contains(got, "-- requirement ID: Int64\nprotected theorem Int64 (n : Int64) : f n = n := by\n  -- whisker: proof Int64 "+StatementHash("theorem Int64 (n : Int64) : f n = n")+"\n  rfl\n  -- whisker: end\n") {
 		t.Errorf("the proof is not in place:\n%s", got)
 	}
-	bin, err := exec.LookPath("lean")
+	bin, err := lookLean()
 	if err != nil {
 		return
 	}
 	bin = ResolveLean(context.Background(), bin)
-	v, err := f.Check(context.Background(), got, RunLean(bin, t.TempDir()))
+	v, err := f.Check(context.Background(), got, RunLean(bin, t.TempDir(), ""))
 	if err != nil {
 		t.Fatal(err)
 	}

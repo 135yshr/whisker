@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/leantest"
 )
 
 // allUsableProof proves, with Lean's core alone, that allUsable of the
@@ -45,9 +47,9 @@ func TestExportLeanWritesAllUsableOfThePasswordExample(t *testing.T) {
 
 	// The export is checked above; the proof needs Lean, and without it the
 	// test is skipped rather than passed.
-	lean, err := exec.LookPath("lean")
+	lean, err := leantest.LookLean()
 	if err != nil {
-		t.Skip("lean is not installed")
+		t.Skip(err)
 	}
 	src := strings.Replace(out, "\nend Whisker\n", "\n"+allUsableProof+"\nend Whisker\n", 1)
 	file := filepath.Join(t.TempDir(), "Password.lean")

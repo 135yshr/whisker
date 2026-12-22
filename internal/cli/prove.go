@@ -45,29 +45,57 @@ var (
 			return ai(ctx, prompt)
 		}, nil
 	}
-	proveLean = func(bin, dir string) (leanprove.Lean, string, error) {
+	proveLean = func(bin, dir string, stderr io.Writer) (leanSetup, error) {
 		path, err := exec.LookPath(bin)
 		if err != nil {
-			return nil, "", fmt.Errorf("lean is not installed (%s was not found): install Lean 4, or give its path with -lean", bin)
+			return leanSetup{}, fmt.Errorf("lean is not installed (%s was not found): install Lean 4, or give its path with -lean", bin)
 		}
 		// Lean runs in dir, where a path relative to here would lead nowhere,
 		// and where elan would not find the project's lean-toolchain: the
 		// toolchain is settled here.
 		if path, err = filepath.Abs(path); err != nil {
-			return nil, "", err
+			return leanSetup{}, err
 		}
 		ask, cancel := context.WithTimeout(context.Background(), askTimeout)
 		defer cancel()
 		path = leanprove.ResolveLean(ask, path)
-		version := leanprove.LeanVersion(ask, path)
-		lean := leanprove.RunLean(path, dir)
-		return func(ctx context.Context, src string) (leanprove.Run, error) {
-			ctx, cancel := context.WithTimeout(ctx, leanTimeout)
-			defer cancel()
-			return lean(ctx, src)
-		}, version, nil
+		leanVersion := leanprove.LeanVersion(ask, path)
+		// The file imports Whisker's Lean library, built with this Lean the
+		// first time and kept: a Lean outside the range it supports is
+		// refused here, and so is a library that did not build.
+		build, cancelBuild := context.WithTimeout(context.Background(), leanTimeout)
+		defer cancelBuild()
+		lib, err := leanprove.BuildLibrary(build, leanprove.LibraryOptions{Lean: path, LeanVersion: leanVersion, Version: version, Cache: leanCache})
+		if err != nil {
+			return leanSetup{}, err
+		}
+		if lib.Built {
+			fmt.Fprintf(stderr, "note: whisker's Lean library was built for this Lean in %s, where prove finds it from now on\n", lib.Path)
+		}
+		lean := leanprove.RunLean(path, dir, lib.Path)
+		return leanSetup{
+			check: func(ctx context.Context, src string) (leanprove.Run, error) {
+				ctx, cancel := context.WithTimeout(ctx, leanTimeout)
+				defer cancel()
+				return lean(ctx, src)
+			},
+			version: leanVersion,
+			lib:     lib.Path,
+		}, nil
 	}
+	// leanCache is the folder Whisker's Lean library is built in: the user's
+	// cache folder's whisker/lean when "". A test puts a folder of its own.
+	leanCache string
 )
+
+// leanSetup is the Lean prove runs: check has it check a file, version is
+// what it says it is, and lib is the folder of Whisker's Lean library built
+// with it, which the file imports.
+type leanSetup struct {
+	check   leanprove.Lean
+	version string
+	lib     string
+}
 
 func runProveCommand(args []string) {
 	os.Exit(runProve(args, os.Stdout, errOut))
@@ -206,14 +234,15 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 	}
-	lean, version, err := proveLean(leanBin, leanDir)
+	setup, err := proveLean(leanBin, leanDir, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
+	lean := setup.check
 	// A proof is about the model: one that differs from the program would
 	// prove what the program does not do, so the two are compared first.
-	if !proveCompare(model{path: file, source: ex.source, res: res, f: f, gp: ex.gp, leanBin: leanBin, dir: leanDir, settings: settings}, stderr) {
+	if !proveCompare(model{path: file, source: ex.source, res: res, f: f, gp: ex.gp, leanBin: leanBin, lib: setup.lib, dir: leanDir, settings: settings}, stderr) {
 		return 1
 	}
 	if check != "" {
@@ -244,7 +273,7 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 
 	outcome, err := leanprove.Prove(context.Background(), f, ai, lean, leanprove.Options{
 		Tries:       tries,
-		LeanVersion: version,
+		LeanVersion: setup.version,
 		Log:         stderr,
 		Kept:        kept,
 		Refused:     found.refused,

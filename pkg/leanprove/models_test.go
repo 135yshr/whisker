@@ -2,7 +2,6 @@ package leanprove
 
 import (
 	"context"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -41,12 +40,12 @@ func TestAProofWithTheModelsLemmasIsTaken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin, err := exec.LookPath("lean")
+	bin, err := lookLean()
 	if err != nil {
 		return
 	}
 	bin = ResolveLean(context.Background(), bin)
-	v, err := f.Check(context.Background(), f.Assemble(p), RunLean(bin, t.TempDir()))
+	v, err := f.Check(context.Background(), f.Assemble(p), RunLean(bin, t.TempDir(), ""))
 	if err != nil {
 		t.Fatal(err)
 	}

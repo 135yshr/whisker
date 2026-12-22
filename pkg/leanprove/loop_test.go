@@ -2,7 +2,6 @@ package leanprove
 
 import (
 	"context"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -60,12 +59,12 @@ func TestALoopsDefinitionIsNotAskedForItsTermination(t *testing.T) {
 		t.Errorf("the file changed:\n%s", got)
 	}
 	got := f.Assemble(Proofs{Theorems: map[string]string{"count_ensures_1": "simp [count, lib.Count, lib.Count.loop1]"}})
-	bin, err := exec.LookPath("lean")
+	bin, err := lookLean()
 	if err != nil {
 		return
 	}
 	bin = ResolveLean(context.Background(), bin)
-	v, err := f.Check(context.Background(), got, RunLean(bin, t.TempDir()))
+	v, err := f.Check(context.Background(), got, RunLean(bin, t.TempDir(), ""))
 	if err != nil {
 		t.Fatal(err)
 	}

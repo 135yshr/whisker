@@ -2,17 +2,12 @@
 -- A definition that can stop gives an Except: `.error` with the defect where the program stops (a division
 -- by zero, an overflow, a Go panic or nil pointer), and `.ok` with its value where it returns. A theorem about
 -- one states that it gives `.ok`, so a proof of it shows that the function does not stop on its requires.
+-- The file imports Whisker's Lean library: the defects, a string's bytes, and lemmas and the tactic `whisker`
+-- for proofs about them. `whisker prove` builds it with your Lean and puts it on Lean's path.
+
+import Whisker
 
 namespace Whisker
-
-inductive Defect where
-  | divByZero
-  | overflow
-  | index
-  | nil
-  | shift
-  | panic
-  deriving Repr, DecidableEq
 
 def add (a : Int) (b : Int) : Except Whisker.Defect Int := do
   if a + b < -2 ^ 63 || a + b >= 2 ^ 63 then .error .overflow

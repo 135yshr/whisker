@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/leantest"
 	"github.com/135yshr/whisker/pkg/leanexport"
 )
 
@@ -32,7 +33,7 @@ func wantsWhisker(t *testing.T, src string, texts ...string) *leanexport.Result 
 // the test on any error, a termination proof Lean could not find included.
 func leanTakesWhole(t *testing.T, src string) {
 	t.Helper()
-	lean, err := exec.LookPath("lean")
+	lean, err := leantest.LookLean()
 	if err != nil {
 		return
 	}
@@ -50,7 +51,7 @@ func leanTakesWhole(t *testing.T, src string) {
 // what is wanted, as Repr writes it.
 func leanEvals(t *testing.T, src string, evals ...[2]string) {
 	t.Helper()
-	lean, err := exec.LookPath("lean")
+	lean, err := leantest.LookLean()
 	if err != nil {
 		return
 	}
@@ -80,14 +81,18 @@ func leanEvals(t *testing.T, src string, evals ...[2]string) {
 const defect = "inductive Defect where\n  | divByZero\n  | overflow\n  | index\n  | nil\n  | shift\n  | panic\n  deriving Repr, DecidableEq\n"
 
 // A division by a value that may be 0 stops the program: the function gives an
-// Except, the zero divisor .error .divByZero, and the file declares the defects.
-// A division of Ints can overflow too, the smallest by -1 (see int_test.go).
+// Except, the zero divisor .error .divByZero, and the defects are those of
+// Whisker's Lean library, which the file imports (#209). A division of Ints
+// can overflow too, the smallest by -1 (see int_test.go).
 func TestADivisionThatMayStopGivesAnExcept(t *testing.T) {
-	wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n\nfn rest(x UInt, y UInt) UInt { x % y }\n",
+	r := wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n\nfn rest(x UInt, y UInt) UInt { x % y }\n",
 		"def half (x : Int) (y : Int) : Except Whisker.Defect Int := do\n  if y == 0 then .error .divByZero\n  if x == -2 ^ 63 && y == -1 then .error .overflow\n  pure (Int.tdiv x y)\n",
 		"def rest (x : Nat) (y : Nat) : Except Whisker.Defect Nat := do\n  if y == 0 then .error .divByZero\n  pure (x % y)\n",
-		defect,
+		"\nimport Whisker\n",
 	)
+	if strings.Contains(r.Source, defect) {
+		t.Errorf("the file declares the defects itself:\n%s", r.Source)
+	}
 }
 
 // A division by a literal that is not 0 cannot stop, and neither can a

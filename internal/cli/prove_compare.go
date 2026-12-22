@@ -33,9 +33,10 @@ type model struct {
 	// gp are the Go packages the program was checked with, kept until the
 	// comparison is done: the Go functions are built where they were read.
 	gp types.GoPackages
-	// leanBin is the lean program, as -lean gives it, and dir a folder Lean
-	// may write in.
-	leanBin, dir string
+	// leanBin is the lean program, as -lean gives it, lib the folder of
+	// Whisker's Lean library built with it, and dir a folder Lean may write
+	// in.
+	leanBin, lib, dir string
 	// settings are the seed and the number of inputs.
 	settings *propSettings
 }
@@ -87,7 +88,7 @@ func compareModel(m model, stderr io.Writer) bool {
 	defer run.close()
 	rep, err := leandiff.Compare(context.Background(), leandiff.Config{
 		File: f, Defs: m.res.Defs, Seed: seed, Count: count,
-		Run: run.run, Eval: leandiff.RunEval(lean, m.dir), PerInput: comparePerInput, Start: leanTimeout,
+		Run: run.run, Eval: leandiff.RunEval(lean, m.dir, m.lib), PerInput: comparePerInput, Start: leanTimeout,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "error: The Lean model could not be compared with Go: %s\n", strings.TrimPrefix(err.Error(), "error: "))

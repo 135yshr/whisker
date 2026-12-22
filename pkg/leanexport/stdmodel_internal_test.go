@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/135yshr/whisker/internal/leantest"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/verify"
 )
@@ -314,9 +315,9 @@ func runeChecks(t *testing.T) []stdCheck {
 // evaluates every model on every input, in one file, and each line it
 // prints is held to Go's.
 func TestTheModelsAreGos(t *testing.T) {
-	lean, err := exec.LookPath("lean")
+	lean, err := leantest.LookLean()
 	if err != nil {
-		t.Skip("lean is not installed")
+		t.Skip(err)
 	}
 	checks := append(stdChecks(), runeChecks(t)...)
 	// Every function of strings, unicode and unicode/utf8 that verify

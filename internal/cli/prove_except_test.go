@@ -2,10 +2,10 @@ package cli
 
 import (
 	"context"
-	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/leantest"
 	"github.com/135yshr/whisker/pkg/leanprove"
 )
 
@@ -19,8 +19,8 @@ const halfProof = "### proof half_ensures_1\nhave h0 : y ≠ 0 := by omega\nhave
 // is: the one on the PATH.
 func withAI(t *testing.T, ai leanprove.AI) {
 	t.Helper()
-	if _, err := exec.LookPath("lean"); err != nil {
-		t.Skip("lean is not installed")
+	if _, err := leantest.LookLean(); err != nil {
+		t.Skip(err)
 	}
 	saved := proveAI
 	t.Cleanup(func() { proveAI = saved })

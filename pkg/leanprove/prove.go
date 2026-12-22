@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	leanlib "github.com/135yshr/whisker/lean"
 )
 
 // AI answers a prompt with text.
@@ -498,6 +500,9 @@ Write the proofs. The definitions and the theorem statements are fixed: you cann
 	} else {
 		b.WriteString("The proofs are checked by Lean 4 with no Mathlib: use only what Lean's core provides (omega, simp, decide, induction, cases, and so on).\n\n")
 	}
+	if slices.Contains(f.Imports, leanlib.Module) {
+		b.WriteString(libraryPrompt)
+	}
 	b.WriteString("The file:\n\n```lean\n")
 	b.WriteString(base)
 	b.WriteString("```\n\n")
@@ -572,6 +577,30 @@ An answer that breaks a rule is turned away before Lean sees it. Write nothing b
 	}
 	return b.String()
 }
+
+// libraryPrompt tells the AI what Whisker's Lean library, which the file
+// imports, holds for its proofs.
+const libraryPrompt = `The file imports Whisker's Lean library (import Whisker), whose tactic and lemmas the proofs may use as
+they are, with no open, set_option or attribute:
+- whisker closes a goal about the definitions of the file: the range checks of Int and UInt, Go's
+  fixed-width integers (Int8 to Int64 and UInt8 to UInt64, which wrap around), if, match and the Except a
+  definition gives. whisker [defs, lemmas] unfolds the definitions given and rewrites with the lemmas
+  given first, then decides what is left with omega and grind. whisker_norm [defs, lemmas] only rewrites:
+  Go's integers become the Int or Nat they stand for, && || ! and == become ∧ ∨ ¬ and =, and a
+  filter(...) == [] becomes what it says of each element. Recursion still needs an induction of your own.
+- Whisker.check_eq_false_iff: (decide (x < lo) || decide (x ≥ hi)) = false ↔ lo ≤ x ∧ x < hi, a range
+  check of the file that is false; Whisker.nat_check_eq_false_iff the same of a UInt's.
+- Whisker.int8_toInt_ofInt, int16_, int32_ and int64_toInt_ofInt: a Whisker Int in the range of a Go
+  integer, handed to it, is itself; Whisker.int64_toInt_ofNat: a length below 2 ^ 63 handed to Go's int is
+  itself; Whisker.uint64_toNat_ofNat: a UInt below 2 ^ 64 handed to Go's uint64 is itself.
+- Whisker.filter_eq_nil_iff_forall, Whisker.filter_beq_nil_iff_forall and
+  Whisker.filter_map_eq_nil_iff_forall: filter(...) == [] holds exactly when the test is false of every
+  element; Whisker.filter_beq_nil_eq_false_iff_exists: it is false exactly when the test is true of some
+  element.
+- Whisker.getElem!_eq_getElem: l[i]! = l[i] for an index inside the list; Whisker.getElem!_toNat_mem: an
+  Int index k with 0 ≤ k < l.length reads an element of l.
+
+`
 
 // numbered puts a line number ahead of each line, so that the AI can find the
 // line an error of Lean's names.
