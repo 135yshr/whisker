@@ -114,11 +114,19 @@ func answer(byName map[string]CallTarget, line string) string {
 		return CallRefused
 	case f.Violation != nil && f.Violation.Kind != rt.KindDefect:
 		return CallContract + "\t" + strconv.Quote(f.Msg)
+	case f.Violation != nil && f.Violation.Panicked:
+		// A Go function the bridge called called panic: a panic, as the
+		// Lean model writes one, whatever its value says.
+		return CallDefect + "\tpanic\t" + strconv.Quote(f.Violation.Message)
 	case f.Violation != nil:
 		return CallDefect + "\t" + DefectKind(f.Violation.Message, false) + "\t" + strconv.Quote(f.Violation.Message)
 	case f.Kind == FailPanic:
 		msg := strings.TrimPrefix(f.Msg, "panic: ")
-		return CallDefect + "\t" + DefectKind(msg, true) + "\t" + strconv.Quote(msg)
+		kind := "panic"
+		if f.Runtime {
+			kind = DefectKind(msg, true)
+		}
+		return CallDefect + "\t" + kind + "\t" + strconv.Quote(msg)
 	}
 	return CallError + "\t" + strconv.Quote(f.Msg)
 }
@@ -139,7 +147,10 @@ var defectWords = []struct{ kind, word string }{
 
 // DefectKind names the kind of defect a message reports as a Lean model
 // names it: divByZero, overflow, shift, nil or index. A Go panic (goPanic)
-// that is none of those is a panic; another defect is "".
+// that is none of those is a panic; another defect is "". The message is
+// Whisker's own, or a run-time error of Go: a Go function that calls panic
+// is a panic whatever it says, which its caller tells from the value it
+// panicked with before it asks.
 func DefectKind(msg string, goPanic bool) string {
 	lower := strings.ToLower(msg)
 	for _, w := range defectWords {

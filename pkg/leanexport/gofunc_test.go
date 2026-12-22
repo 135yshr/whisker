@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/whisker"
@@ -25,6 +26,17 @@ func exportGo(t *testing.T, libGo, src string) *leanexport.Result {
 // src after its import of lib, and has the Go packages read as export reads
 // them.
 func exportGoFiles(t *testing.T, files map[string]string, src string) *leanexport.Result {
+	t.Helper()
+	prog, info, cerrs := checkGoFiles(t, files, src)
+	if len(cerrs) > 0 {
+		t.Fatalf("check: %v", cerrs)
+	}
+	return leanexport.Export(prog, info, leanexport.Options{Theorems: true})
+}
+
+// checkGoFiles writes the files into the module as exportGoFiles does, and
+// checks the program as export checks it.
+func checkGoFiles(t *testing.T, files map[string]string, src string) (*ast.Program, *checker.TypeInfo, []*checker.TypeError) {
 	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not installed")
@@ -53,10 +65,7 @@ func exportGoFiles(t *testing.T, files map[string]string, src string) *leanexpor
 	}
 	t.Cleanup(release)
 	info, cerrs := checker.New(checker.WithGoPackages(gp), checker.WithGoMemberErrors()).Check(prog)
-	if len(cerrs) > 0 {
-		t.Fatalf("check: %v", cerrs)
-	}
-	return leanexport.Export(prog, info, leanexport.Options{Theorems: true})
+	return prog, info, cerrs
 }
 
 // wants fails the test unless the file holds every one of the texts, and
@@ -197,13 +206,11 @@ func TestGoStrings(t *testing.T) {
 	)
 }
 
-// [9] What is not written yet of a string, a byte of it, a part of it, its
-// runes, is left out, and says so.
+// [9] What is not written yet of a string, its runes, is left out, and says
+// so.
 func TestGoStringBytesAreLeftOut(t *testing.T) {
 	const onString, onInt = "fn f(x String) Int { lib.f(x) }\n", "fn f(x Int) Int { lib.f(x) }\n"
 	for name, tc := range map[string]struct{ goSrc, wsk, why string }{
-		"a byte":     {"func F(s string) int { if len(s) == 0 { return 0 }; return int(s[0]) }\n", onString, "a byte of a string"},
-		"a part":     {"func F(s string) int { return len(s[1:]) }\n", onString, "a part of a string"},
 		"its runes":  {"func F(s string) int { return len([]rune(s)) }\n", onString, "the runes of a string"},
 		"a range":    {"func F(s string) int { n := 0; for range s { n++ }; return n }\n", onString, "the runes of a string"},
 		"from runes": {"func F(n int) int { return len(string([]rune{rune(n)})) }\n", onInt, "a string of runes"},
@@ -376,14 +383,11 @@ func TestTheDefectsHideNoGoPackage(t *testing.T) {
 	)
 }
 
-// [12] What is not written of Go, a loop, a slice, a map, an error, several
+// [12] What is not written of Go, a slice, a map, an error, several
 // results, a method, leaves the Go function out and says why, and the
 // function that calls it too.
 func TestWhatGoCannotBeWrittenSaysWhy(t *testing.T) {
 	for name, tc := range map[string]struct{ goSrc, wsk, goWhy, fWhy string }{
-		"a loop": {
-			"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\ts += i\n\t}\n\treturn s\n}\n",
-			"fn f(n Int) Int { lib.f(n) }\n", "a loop", "it calls lib.F, which cannot be exported"},
 		"a slice": {
 			"func F(xs []int) int {\n\tif len(xs) == 0 {\n\t\treturn 0\n\t}\n\treturn xs[0]\n}\n",
 			"fn f(xs List[Int]) Int { lib.f(xs) }\n", "the Go type []int is not supported", "the Go type []int is not supported"},

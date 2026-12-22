@@ -24,11 +24,12 @@ import (
 // model is an exported file whose Lean model is to be held to the program it
 // was written from (see compareModel).
 type model struct {
-	// path is the program's file, res what export lean wrote of it, and f
-	// the file read.
-	path string
-	res  *leanexport.Result
-	f    *leanprove.File
+	// path is the program's file, source the bytes of it the model was
+	// written from, res what export lean wrote of them, and f the file read.
+	path   string
+	source []byte
+	res    *leanexport.Result
+	f      *leanprove.File
 	// gp are the Go packages the program was checked with, kept until the
 	// comparison is done: the Go functions are built where they were read.
 	gp types.GoPackages
@@ -46,18 +47,13 @@ type model struct {
 // its own.
 var proveCompare = compareModel
 
-// compareLean evaluates a Lean file for the comparison; plantLean changes the
-// Lean model before it is compared. A test stands in a Lean with a time of its
-// own, or a model with a bug planted.
+// comparePerInput is how long Lean is given to evaluate one input of the
+// comparison, and it has as long as it has to check a file to take the
+// definitions before the first: nothing else bounds it, so that each input has
+// its own time however many there are. plantLean changes the Lean model before
+// it is compared. A test stands in a time of its own, or a model with a bug
+// planted.
 var (
-	compareLean = func(bin, dir string) leandiff.Eval {
-		eval := leandiff.RunEval(bin, dir)
-		return func(ctx context.Context, src string, perInput time.Duration) (leandiff.Evaluated, error) {
-			ctx, cancel := context.WithTimeout(ctx, leanTimeout)
-			defer cancel()
-			return eval(ctx, src, perInput)
-		}
-	}
 	comparePerInput = leandiff.InputTimeout
 	plantLean       = func(src string) string { return src }
 )
@@ -91,7 +87,7 @@ func compareModel(m model, stderr io.Writer) bool {
 	defer run.close()
 	rep, err := leandiff.Compare(context.Background(), leandiff.Config{
 		File: f, Defs: m.res.Defs, Seed: seed, Count: count,
-		Run: run.run, Eval: compareLean(lean, m.dir), PerInput: comparePerInput,
+		Run: run.run, Eval: leandiff.RunEval(lean, m.dir), PerInput: comparePerInput, Start: leanTimeout,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "error: The Lean model could not be compared with Go: %s\n", strings.TrimPrefix(err.Error(), "error: "))
@@ -105,6 +101,9 @@ func compareModel(m model, stderr io.Writer) bool {
 		return false
 	}
 	fmt.Fprintln(stderr, rep.Summary())
+	for _, l := range rep.LeftOut() {
+		fmt.Fprintln(stderr, l)
+	}
 	return true
 }
 
@@ -135,7 +134,7 @@ func (r *modelRun) run(d *leanexport.Def, cases [][]rt.Value) ([]leandiff.Outcom
 				names = append(names, def.Func.Name)
 			}
 		}
-		calls, err := compiler.New(nil).BuildCalls(r.m.path, names)
+		calls, err := compiler.New(nil).BuildCalls(r.m.path, r.m.source, names)
 		if err != nil {
 			return nil, err
 		}
@@ -178,6 +177,12 @@ func (r *modelRun) run(d *leanexport.Def, cases [][]rt.Value) ([]leandiff.Outcom
 	return out, nil
 }
 
+// eachRun runs a Go function giving each input a time and a stack of its own,
+// as verify.GoRunner.RunEach does.
+type eachRun interface {
+	RunEach(f *goreader.Func, cases [][]rt.Value, perInput time.Duration) ([]verify.GoOutcome, error)
+}
+
 // goPanicKinds are the kinds of defect a Lean model names each panic of
 // verify's comparison program by; a run-time error is named by what it says.
 var goPanicKinds = map[string]string{"divide": "divByZero", "shift": "shift", "panic": "panic"}
@@ -204,13 +209,29 @@ func (r *modelRun) runGo(f *goreader.Func, cases [][]rt.Value) ([]leandiff.Outco
 		}
 		r.goRun = run
 	}
-	got, err := r.goRun.Run(f, cases)
+	// Each input has the time and the stack a call of a Whisker function
+	// has, so that one that does not end, or recurses far deeper than any
+	// test would, is left out and the rest are still compared. A run that
+	// stands in for Go in a test has no such limits.
+	var got []verify.GoOutcome
+	var err error
+	if each, ok := r.goRun.(eachRun); ok {
+		got, err = each.RunEach(f, cases, leandiff.GoCallTimeout)
+	} else {
+		got, err = r.goRun.Run(f, cases)
+	}
 	if err != nil {
 		return nil, err
 	}
 	out := make([]leandiff.Outcome, len(got))
 	for i, o := range got {
 		switch {
+		case o.Slow:
+			out[i] = leandiff.Outcome{Skip: leandiff.SkipSlow}
+		case o.Ended && strings.Contains(o.Message, "stack"):
+			out[i] = leandiff.Outcome{Skip: leandiff.SkipStack}
+		case o.Ended:
+			out[i] = leandiff.Outcome{Stopped: true, Message: o.Message}
 		case o.Panic == "" && len(o.Results) == 1:
 			out[i] = leandiff.Outcome{Value: o.Results[0]}
 		case o.Panic == "":

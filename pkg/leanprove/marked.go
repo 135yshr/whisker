@@ -165,14 +165,15 @@ func readMarker(trimmed string, n int) (*part, error) {
 
 // Reuse sorts the parts of a proof file by f, the file as the source exports
 // it now. kept are the parts f has a place for: the lemmas, the termination
-// proof of each definition f has, and the proof of each theorem whose marker
+// proof of each definition f has that the export wrote none under, and the
+// proof of each theorem whose marker
 // records the statement f has, or records none. changed are the theorems of f
 // whose proof was written for another statement, missing those of f with no
 // proof at all, and gone the parts f has no place for, named.
 func (f *File) Reuse(m Marked) (kept Proofs, changed, missing, gone []string) {
 	kept = Proofs{Lemmas: m.Proofs.Lemmas, Termination: map[string]string{}, Theorems: map[string]string{}}
 	for _, name := range sortedKeys(m.Proofs.Termination) {
-		if slices.Contains(f.Defs, name) {
+		if slices.Contains(f.unmeasured(), name) {
 			kept.Termination[name] = m.Proofs.Termination[name]
 		} else {
 			gone = append(gone, "the termination proof of "+name)

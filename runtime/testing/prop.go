@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -189,7 +190,8 @@ func callProp(fn func(args ...rt.Value) rt.Value, args []rt.Value) (fail *Failur
 				fail = &Failure{Kind: FailAssert, Msg: af.Message}
 				return
 			}
-			fail = &Failure{Kind: FailPanic, Msg: "panic: " + rt.PanicReport(r)}
+			_, isRuntime := r.(runtime.Error)
+			fail = &Failure{Kind: FailPanic, Msg: "panic: " + rt.PanicReport(r), Runtime: isRuntime}
 		}
 	}()
 	if f, ok := rt.AsFailure(fn(args...)); ok {

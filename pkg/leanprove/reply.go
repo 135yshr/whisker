@@ -42,6 +42,9 @@ func (f *File) ParseReply(reply string) (Proofs, error) {
 			if !slices.Contains(f.Defs, name) {
 				return p, fmt.Errorf("there is no definition named %s to give a termination proof for", name)
 			}
+			if slices.Contains(f.Measured, name) {
+				return p, fmt.Errorf("%s has its termination proof written under it already: give none", name)
+			}
 			cur = &strings.Builder{}
 			sections["t:"+name] = cur
 			continue

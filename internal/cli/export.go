@@ -95,18 +95,21 @@ func exportLean(file string, stderr io.Writer) (res *leanexport.Result, ok bool)
 	return ex.res, ok
 }
 
-// leanExport is a file export lean wrote: what it wrote, the program as it
-// was parsed and checked, and the Go packages it was checked with.
+// leanExport is a file export lean wrote: what it wrote, the bytes of the
+// file it read, the program as it was parsed and checked, and the Go packages
+// it was checked with.
 type leanExport struct {
-	res  *leanexport.Result
-	prog *ast.Program
-	info *checker.TypeInfo
-	gp   types.GoPackages
+	res    *leanexport.Result
+	source []byte
+	prog   *ast.Program
+	info   *checker.TypeInfo
+	gp     types.GoPackages
 }
 
-// exportLeanKeeping is exportLean, answering as well the program and the Go
-// packages it was checked with, which are kept until release is called:
-// prove builds the Go functions where they were read, and verifies the
+// exportLeanKeeping is exportLean, answering as well the bytes of the file it
+// read, the program and the Go packages it was checked with, which are kept
+// until release is called: prove builds the Whisker functions from the same
+// bytes, and the Go functions where they were read, and verifies the
 // functions the theorems are about. release is never nil, and ex neither.
 func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release func(), ok bool) {
 	ex, release = &leanExport{}, func() {}
@@ -162,6 +165,6 @@ func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release f
 		return ex, release, false
 	}
 	keep = true
-	ex.prog, ex.info, ex.gp = prog, info, gp
+	ex.source, ex.prog, ex.info, ex.gp = source, prog, info, gp
 	return ex, rel, true
 }
