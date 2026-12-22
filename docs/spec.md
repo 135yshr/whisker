@@ -2477,11 +2477,18 @@ too. A defect in another clause refutes neither. When the function could
 have stopped in more than one of these places, the body and a clause or two
 clauses, the counterexample is run again to find where: the body with no
 `ensures` checked (a defect there is the body's), then, when the body returns,
-each clause that can stop on its own. Where that cannot be found, as for a
-counterexample the trial found, a defect refutes none of them, and the AI is
-asked. Every run is of the program `export lean` read, not of the file as it
-is when the run is made, so a file saved again while `prove` runs does not
-change what a counterexample is of. The AI is not asked for a theorem
+each clause that can stop on its own. So it is for a counterexample the trial
+found, whose input is written as Whisker expressions to run it again. Where
+that cannot be found, as for an input with a value that no expression writes,
+a defect refutes none of them, and the AI is asked. Every run is of the
+program `export lean` read, not of the file as it is when the run is made, so
+a file saved again while `prove` runs does not change what a counterexample is
+of. The Go files cannot be kept that way: when a file a build reads, of the
+module or of a module its `go.mod` replaces with a directory, is edited, added
+or removed while `prove` compares the model or looks for a counterexample,
+`prove` says so and stops with status 1, and says nothing of what that step
+found (`error: the Go of the module changed while prove ran (lib/lib.go), ...
+run prove again`). The AI is not asked for a theorem
 refused, its `sorry` stays in the file written, to standard output or to
 `-o`, with the proofs Lean took of the others (when it took none, nothing is
 written), and it is reported with the counterexample in the words `verify`

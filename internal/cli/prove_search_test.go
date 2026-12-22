@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/leanprove"
@@ -321,6 +322,41 @@ func TestProveRefusesOnlyTheClauseADefectIsIn(t *testing.T) {
 	}
 	if !strings.Contains(prompts[0], "- f_ensures_2\n") || strings.Contains(prompts[0], "- f_ensures_1\n") {
 		t.Errorf("the prompt:\n%s", prompts[0])
+	}
+}
+
+// With no z3, the trial's counterexample is run again as z3's is: a defect in
+// one clause refuses that clause's theorem, and not its sibling's.
+func TestProveRefusesOnlyTheClauseATrialsDefectIsIn(t *testing.T) {
+	// Not parallel: sets PATH, which the lookups of go, z3 and lean in every test read.
+	short.Skip(t)
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go is not installed")
+	}
+	dir := filepath.Dir(goBin)
+	if _, err := exec.LookPath(filepath.Join(dir, "z3")); err == nil {
+		t.Skip("z3 is beside go")
+	}
+	t.Setenv("PATH", dir)
+	setenv(t, "WHISKER_PROP_COUNT", "20")
+	var prompts []string
+	withProvers(t, func(_ context.Context, prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		return "### proof f_ensures_2\nrfl\n", nil
+	}, leanRefusingBad)
+	withSearch(t)
+	_, errOut, code := proveFile(t, "fn f(n Int) Int\n  requires n > 0\n  ensures 1 / (n - 1) >= 0\n  ensures result == 1\n{\n  n / n\n}\n", "-seed=1")
+	for _, want := range []string{
+		"refused: f_ensures_1 (counterexample)\n  counterexample: f (n = 1)\n",
+		"  found by a run on generated inputs, seed 1\nproved: f_ensures_2\n",
+	} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("missing %q in:\n%s", want, errOut)
+		}
+	}
+	if code != 1 || len(prompts) != 1 || strings.Contains(prompts[0], "- f_ensures_1\n") {
+		t.Errorf("code %d after %d prompts:\n%s", code, len(prompts), errOut)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/leanprove"
 )
 
@@ -188,9 +189,19 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
+	// The Go sources are taken as they are before export lean reads them:
+	// each step that builds them again stops prove when they changed.
+	sources, snapErr := compiler.New(nil).SnapshotGoSources(file)
 	ex, release, ok := exportLeanKeeping(file, stderr)
 	defer release()
 	if !ok {
+		return 1
+	}
+	switch {
+	case ex.gp == nil:
+		sources = nil
+	case snapErr != nil:
+		report(stderr, snapErr)
 		return 1
 	}
 	res := ex.res
@@ -243,7 +254,9 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	lean := setup.check
 	// A proof is about the model: one that differs from the program would
 	// prove what the program does not do, so the two are compared first.
-	if !e.proveCompare()(model{path: file, source: ex.source, res: res, f: f, gp: ex.gp, leanBin: leanBin, lib: setup.lib, dir: leanDir, settings: settings, plant: e.plantLean(), perInput: e.comparePerInput(), goPerCall: e.goPerCall}, stderr) {
+	if !unchangedThrough(sources, stderr, func(stderr io.Writer) bool {
+		return e.proveCompare()(model{path: file, source: ex.source, res: res, f: f, gp: ex.gp, leanBin: leanBin, lib: setup.lib, dir: leanDir, settings: settings, plant: e.plantLean(), perInput: e.comparePerInput(), goPerCall: e.goPerCall}, stderr)
+	}) {
 		return 1
 	}
 	if check != "" {
@@ -266,10 +279,11 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	// counterexample to each first, and the AI is not asked for one a run
 	// confirms.
 	var found searched
-	if try {
-		if found, ok = e.proveSearch()(search{path: file, ex: ex, settings: settings}, stderr); !ok {
-			return 1
-		}
+	if try && !unchangedThrough(sources, stderr, func(stderr io.Writer) bool {
+		found, ok = e.proveSearch()(search{path: file, ex: ex, settings: settings}, stderr)
+		return ok
+	}) {
+		return 1
 	}
 
 	outcome, err := leanprove.Prove(context.Background(), f, ai, lean, leanprove.Options{

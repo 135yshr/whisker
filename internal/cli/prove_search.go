@@ -93,7 +93,9 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 	stops := stopsOf(s.ex.res)
 	for _, fn := range order {
 		st, o := stops[fn], outcomes[fn.Name]
-		if st == nil || !st.unsure() || o == nil || o.err != nil || o.skipped != "" || o.run == "" || !isDefect(brokenByRun(o)) {
+		// A run broke on the input, the one that confirmed the solver's or
+		// the trial's own, and its arguments can be written to run it again.
+		if st == nil || !st.unsure() || o == nil || o.err != nil || o.skipped != "" || !isDefect(brokenByRun(o)) || len(o.rep.Args) != len(fn.Params) {
 			continue
 		}
 		at, ok := stoppedWhere(s.path, s.ex.source, fn, st, o)

@@ -50,6 +50,12 @@ type ContractTrial struct {
 	// shrinking changed it.
 	Args     string `json:"args,omitempty"`
 	Original string `json:"original,omitempty"`
+	// Argv is the input of Args as Whisker expressions, one for each
+	// parameter, for the call to be made again, and Raw the bytes each
+	// placeholder string literal among them stands for. It is nil when a value
+	// of the input cannot be written.
+	Argv []string          `json:"argv,omitempty"`
+	Raw  map[string][]byte `json:"raw,omitempty"`
 	// Breaks is, for a failure, what broke: `ensures <clause>` for an ensures
 	// of the function tried, the message of anything else.
 	Breaks string `json:"breaks,omitempty"`
@@ -155,6 +161,7 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 			}
 			trial.Outcome = TrialFailed
 			trial.Args = formatArgs(names, small)
+			trial.Argv, trial.Raw, _ = sourceArgs(small)
 			if original := formatArgs(names, args); original != trial.Args {
 				trial.Original = original
 			}
