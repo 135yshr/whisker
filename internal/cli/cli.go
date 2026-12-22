@@ -823,8 +823,9 @@ theorem assumes each String parameter is shorter than 2^63 bytes, as a Go string
 len, map, parMap, filter and fold of a list are List.length, List.map, List.filter and
 List.foldl (List.mapM, List.filterM and List.foldlM where the function handed to them
 can stop), a lambda a fun of the types the checker gave it, toBytes(s) the bytes of s
-as Ints, and xs[i] the element at i, .error .index where i is out of range. Any other
-builtin is not written yet, and a function that calls one is skipped, the builtin named.
+as Ints, and xs[i] the element at i, .error .index where i is out of range (a UInt
+index skips the function, as the program stops on every one). Any other builtin is
+not written yet, and a function that calls one is skipped, the builtin named.
 
 A struct of the program is a Lean structure, a sum type an inductive, a new type a
 structure of one field, value, Option[T] Lean's Option and Result[T, E] an inductive
@@ -837,7 +838,9 @@ and then carrying its termination proof (a loop whose body always returns is not
 recursive and needs none): a search gives what its body returns, a fold the
 variables it assigns. A range over the runes of a string, which verify reads, is not
 written yet: its function is skipped. s[i] of a Go string is its byte, a UInt8, and s[i:j] its bytes;
-an index out of range gives .error .index.
+an index out of range gives .error .index. A Go slice or array is a List, and a
+map[string]T an Option of its entries sorted by key; a write to a nil map gives
+.error .nil.
 
 A Go function of several results gives their product, and a Go error is GoError, an
 inductive of nil and the module's sentinel errors it can return, which == compares. A
@@ -885,11 +888,32 @@ Examples:
   whisker export go order-rules.wsk -o internal/rules
   whisker export go order-rules.wsk -o internal/rules -package rules`,
 
-		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n]
+		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]
 
 Write the file as export lean does, then have an AI fill in each sorry, and check
 every answer with Lean. When Lean takes a proof of every theorem, the file is
 written, with the proofs in place, to standard output or to the file given with -o.
+
+A proof is about the model, so the model is held to the program first: before the
+AI is asked, each definition is evaluated in Lean and run compiled in Go on 100
+inputs (WHISKER_PROP_COUNT), the edges of its types first, then drawn from the seed.
+Where Go returns, Lean must give the same value; where Go stops on a defect, Lean
+must give .error of the same kind. Inputs its requires refuses, or that stop on a
+contract or run past Go's stack or 2 seconds, are left out and counted. Where the
+two differ, or Lean does not evaluate an input within 30 seconds (each input has its
+own, after the 10 minutes Lean has to take the definitions), nothing is asked and
+the smallest such input is reported:
+
+  differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)
+
+A definition that takes or gives a type no input is drawn of yet (a struct or sum
+type of the program, an Option or a Result) is not compared: a line names it, and why.
+
+To compare, prove builds the program and runs it, as verify does: its functions with
+none of the top level's effects, and the Go functions of your module it calls. The
+runs have your permissions and are not sandboxed, and the Whisker runtime the
+compiler chose (a source tree of Whisker at or above the working directory) runs
+too. Run prove only on a file, and in a checkout, you trust.
 
 The AI is not trusted: Lean decides. The AI writes only the proofs, never the
 statements, which stay as export lean wrote them, nor the termination proof of a Go
@@ -911,9 +935,12 @@ Flags:
   -ai <command>    The command that answers (default: claude -p, Claude Code)
   -lean <path>     The lean program (default: lean, found on the PATH)
   -tries <n>       How many times to ask the AI (default: 5)
+  -seed <n>        Seed for the inputs the model is compared with Go on
+                   (default: WHISKER_PROP_SEED, or drawn; printed with the count)
 
-The exit status is 0 when every theorem is proved, and 1 when the tries run out
-or something could not be run; nothing is written then.
+The exit status is 0 when every theorem is proved, and 1 when the model differs
+from Go, when the tries run out, or when something could not be run; nothing is
+written then.
 
 Examples:
   whisker prove sumto.wsk

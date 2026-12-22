@@ -21,6 +21,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/runtime/rt"
+	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
 // GoBuild is where the comparison program is built: Dir is a directory of a Go
@@ -512,9 +513,9 @@ func freeName(dir string) string {
 	}
 }
 
-// Run implements GoRun: every input is a line of the program's input, and
-// every outcome a line of what it writes.
-func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error) {
+// runnerInput is the input of the comparison program that runs f on each
+// of cases: a line of its key and its arguments for each.
+func runnerInput(f *goreader.Func, cases [][]rt.Value) string {
 	var in strings.Builder
 	key := f.Pkg + "." + runnerName(f)
 	for _, c := range cases {
@@ -524,6 +525,29 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 		}
 		in.WriteString("\n")
 	}
+	return in.String()
+}
+
+// readGoOutcome reads a line the comparison program wrote of f.
+func readGoOutcome(f *goreader.Func, line string) (GoOutcome, error) {
+	kind, rest, _ := strings.Cut(line, " ")
+	switch kind {
+	case "ok":
+		return GoOutcome{Results: strings.Fields(rest)}, nil
+	case "panic":
+		what, msg, _ := strings.Cut(rest, " ")
+		text, err := strconv.Unquote(msg)
+		if err != nil {
+			text = msg
+		}
+		return GoOutcome{Panic: what, Message: text}, nil
+	}
+	return GoOutcome{}, fmt.Errorf("error: the comparison program could not run %s: %s", f.Qualified, line)
+}
+
+// Run implements GoRun: every input is a line of the program's input, and
+// every outcome a line of what it writes.
+func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error) {
 	bin, ok := r.bins[f.Pkg]
 	if !ok {
 		return nil, fmt.Errorf("error: the comparison program was not built for %s", f.Qualified)
@@ -546,7 +570,7 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 	// compared with Go's as UTC (see timeLocalAsUTC).
 	cmd.Dir, cmd.Env = home, append(goreader.RunEnv(home), "TZ=")
 	cmd.WaitDelay = time.Second
-	cmd.Stdin = strings.NewReader(in.String())
+	cmd.Stdin = strings.NewReader(runnerInput(f, cases))
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err = cmd.Run()
@@ -560,25 +584,120 @@ func (r *GoRunner) Run(f *goreader.Func, cases [][]rt.Value) ([]GoOutcome, error
 	sc := bufio.NewScanner(&out)
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	for sc.Scan() {
-		kind, rest, _ := strings.Cut(sc.Text(), " ")
-		switch kind {
-		case "ok":
-			outcomes = append(outcomes, GoOutcome{Results: strings.Fields(rest)})
-		case "panic":
-			what, msg, _ := strings.Cut(rest, " ")
-			text, err := strconv.Unquote(msg)
-			if err != nil {
-				text = msg
-			}
-			outcomes = append(outcomes, GoOutcome{Panic: what, Message: text})
-		default:
-			return nil, fmt.Errorf("error: the comparison program could not run %s: %s", f.Qualified, sc.Text())
+		o, err := readGoOutcome(f, sc.Text())
+		if err != nil {
+			return nil, err
 		}
+		outcomes = append(outcomes, o)
 	}
 	if len(outcomes) != len(cases) {
 		return nil, fmt.Errorf("error: the comparison program answered %d of %d inputs of %s", len(outcomes), len(cases), f.Qualified)
 	}
 	return outcomes, nil
+}
+
+// RunEach runs f on each of cases as Run does, but gives each input a time of
+// its own, perInput, and as much stack as a call of a Whisker function has
+// (rttesting.CallStack): an input that does not answer in its time, or that
+// ends the program, as a stack that overflows does, is answered so
+// (GoOutcome.Slow, GoOutcome.Ended), and the inputs after it are run by the
+// program started again. The error is a program that could not be run, or
+// that answered what it was not asked.
+func (r *GoRunner) RunEach(f *goreader.Func, cases [][]rt.Value, perInput time.Duration) ([]GoOutcome, error) {
+	bin, ok := r.bins[f.Pkg]
+	if !ok {
+		return nil, fmt.Errorf("error: the comparison program was not built for %s", f.Qualified)
+	}
+	var out []GoOutcome
+	for len(out) < len(cases) {
+		got, err := runEachFrom(bin, f, cases[len(out):], perInput)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, got...)
+	}
+	return out, nil
+}
+
+// runEachFrom runs the program once on cases, and answers the outcomes up to
+// and with the first that ended the program or did not answer in time, or of
+// all of them.
+func runEachFrom(bin string, f *goreader.Func, cases [][]rt.Value, perInput time.Duration) ([]GoOutcome, error) {
+	home, err := os.MkdirTemp("", "whisker-compare-*")
+	if err != nil {
+		return nil, fmt.Errorf("error: Cannot create a directory to run the comparison program in: %w", err)
+	}
+	defer os.RemoveAll(home)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "-each="+strconv.Itoa(rttesting.CallStack))
+	cmd.Dir, cmd.Env = home, append(goreader.RunEnv(home), "TZ=")
+	cmd.WaitDelay = time.Second
+	cmd.Stdin = strings.NewReader(runnerInput(f, cases))
+	var errs bytes.Buffer
+	cmd.Stderr = &errs
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err = cmd.Start(); err != nil {
+		return nil, fmt.Errorf("error: the comparison program could not start for %s: %w", f.Qualified, err)
+	}
+	lines := make(chan string)
+	// readErr is what stopped the reading of a line, once lines is closed,
+	// which it is before what is left is drained: a run after it that does
+	// not end does not hold the error up.
+	var readErr error
+	go func() {
+		sc := bufio.NewScanner(stdout)
+		sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		readErr = sc.Err()
+		close(lines)
+		// What is left unread would hold the program up.
+		_, _ = io.Copy(io.Discard, stdout)
+	}()
+	var out []GoOutcome
+	timer := time.NewTimer(perInput)
+	defer timer.Stop()
+	for len(out) < len(cases) {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				if readErr != nil {
+					// The program may still be running an input: it is
+					// stopped, not waited for.
+					cancel()
+					_ = cmd.Wait()
+					return nil, fmt.Errorf("error: the comparison program wrote what cannot be read for %s: %w", f.Qualified, readErr)
+				}
+				werr := cmd.Wait()
+				if werr == nil {
+					return nil, fmt.Errorf("error: the comparison program answered %d of %d inputs of %s", len(out), len(cases), f.Qualified)
+				}
+				said, _, _ := strings.Cut(strings.TrimSpace(errs.String()), "\n")
+				if said == "" {
+					said = werr.Error()
+				}
+				return append(out, GoOutcome{Ended: true, Message: said}), nil
+			}
+			o, err := readGoOutcome(f, line)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, o)
+			timer.Reset(perInput)
+		case <-timer.C:
+			cancel()
+			_ = cmd.Wait()
+			return append(out, GoOutcome{Slow: true, Message: fmt.Sprintf("it did not answer within %s", perInput)}), nil
+		}
+	}
+	cancel()
+	_ = cmd.Wait()
+	return out, nil
 }
 
 // goDriver reads lines of a function's key and its arguments, calls the
@@ -593,6 +712,7 @@ import (
 	"os"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -618,6 +738,21 @@ func main() {
 	// does not undo this.
 	_ = time.Local.String()
 	*time.Local = *time.UTC
+	// -each=<bytes> answers each input as soon as it is called, with a stack
+	// of that many bytes at most: a run that stops is told by the answer
+	// that does not come.
+	each := false
+	if len(os.Args) > 1 {
+		if n, ok := strings.CutPrefix(os.Args[1], "-each="); ok {
+			stack, err := strconv.Atoi(n)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "error: -each takes a number of bytes")
+				os.Exit(2)
+			}
+			debug.SetMaxStack(stack)
+			each = true
+		}
+	}
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	out := bufio.NewWriter(os.Stdout)
@@ -633,6 +768,9 @@ func main() {
 			continue
 		}
 		fmt.Fprintln(out, call(fn, fields[1:]))
+		if each {
+			out.Flush()
+		}
 	}
 }
 

@@ -287,33 +287,9 @@ func (t *goTranslator) index(i goreader.Expr) (nat, num, neg string, err *unsupp
 	return v + ".toNat", v + ".toNat", "", nil
 }
 
-// byteAt writes s[i] of a string, the byte at i, after .error .index where i
-// is out of range, as Go panics there.
-func (t *goTranslator) byteAt(x *goreader.Index) (term, typ string, bad *unsupported) {
-	ty, err := t.e.goType(x.T)
-	if err != nil {
-		return "", "", unsup("%s: %s", x.At, err.reason)
-	}
-	v, _, err := t.expr(x.X, precAtom)
-	if err != nil {
-		return "", "", err
-	}
-	nat, num, neg, err := t.index(x.I)
-	if err != nil {
-		return "", "", err
-	}
-	s := atom(v)
-	cond := num + " >= " + s + ".length"
-	if neg != "" {
-		cond = neg + " || " + cond
-	}
-	t.st.check(cond, "index")
-	return fmt.Sprintf("%s[%s]!", s, nat), ty, nil
-}
-
 // bytesPart writes s[i:j], s[i:] or s[:j] of a string, its bytes from i up
-// to j, after .error .index where a bound is out of range or i > j, as Go
-// panics there.
+// to j, or of a slice, its elements, after .error .index where a bound is out
+// of range or i > j, as Go panics there.
 func (t *goTranslator) bytesPart(x *goreader.Slice, parent int) (term, typ string, bad *unsupported) {
 	v, ty, err := t.expr(x.X, precAtom)
 	if err != nil {

@@ -29,7 +29,9 @@
 //     one included; a constant of a named type is refused, since printing it
 //     would run its Error or String method), and a loop:
 //     for i := a; i < b; i++ { ... }, for i := range n over an integer or
-//     for i, x := range xs over a slice (xs is held once, before it), or
+//     for i, x := range xs over a slice (xs is held once, before it; of an
+//     array with no x, the loop runs up to len(xs), which is all Go
+//     evaluates of it), or
 //     for _, r := range s over a string, read as a range over []rune(s),
 //     whose bound does not read i and whose body assigns neither i nor x. A
 //     body that assigns nothing declared outside it may return (a search); one
