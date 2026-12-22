@@ -114,7 +114,7 @@ const (
 // that ends the program, or does not end in time, is answered so, and the
 // calls after it are made by the program started again. Many calls are shared
 // among a few runs of the program at once. The error is a program that could
-// not be run, or that answered what it was not asked.
+// not be run, or that answered what it was not asked or what cannot be read.
 func (cs *Calls) Run(fn string, args [][]string) ([]CallOutcome, error) {
 	if why, ok := cs.NotServed[fn]; ok {
 		return nil, fmt.Errorf("error: %s cannot be called: %s", fn, why)
@@ -192,15 +192,19 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 		return nil, fmt.Errorf("error: the program that calls %s could not start: %w", fn, err)
 	}
 	lines := make(chan string)
+	// readErr is what stopped the reading of a line, once lines is closed:
+	// an answer longer than maxAnswer.
+	var readErr error
 	go func() {
 		defer close(lines)
 		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 0, 64*1024), 1<<24)
+		sc.Buffer(make([]byte, 0, 64*1024), maxAnswer)
 		for sc.Scan() {
 			if text, ok := strings.CutPrefix(sc.Text(), rttesting.CallMark+"\t"); ok {
 				lines <- text
 			}
 		}
+		readErr = sc.Err()
 		// What is left unread would hold the program up.
 		_, _ = io.Copy(io.Discard, stdout)
 	}()
@@ -216,6 +220,9 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 		case line, ok := <-lines:
 			if !ok {
 				_ = cmd.Wait()
+				if readErr != nil {
+					return nil, fmt.Errorf("error: the program that calls %s answered what cannot be read: %w", fn, readErr)
+				}
 				said := firstLineOf(strings.TrimSpace(stderr.String()))
 				if said == "" {
 					said = "the program ended"
@@ -238,6 +245,10 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 	_ = cmd.Wait()
 	return out, nil
 }
+
+// maxAnswer is the longest line of the program that is read: a longer answer
+// is a program that cannot be compared, not an outcome of the call.
+const maxAnswer = 1 << 24
 
 // readCallOutcome reads an answer of rttesting.ServeCalls.
 func readCallOutcome(line string) (CallOutcome, error) {
