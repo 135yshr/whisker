@@ -237,6 +237,6 @@ func TestATheoremBoundsTheStringsOfAGoStruct(t *testing.T) {
 func TestATheoremBoundsTheStringsInsideATupleOrAList(t *testing.T) {
 	t.Parallel()
 	wantsWhisker(t, "fn firsts(p (String, Int), xs List[String]) Bool\n  ensures result\n{\n  true\n}\n",
-		"(p_range : p.1.length < 2 ^ 63 ∧ (-2 ^ 63 ≤ p.2 ∧ p.2 < 2 ^ 63)) (xs_lt : ∀ e ∈ xs, e.length < 2 ^ 63) : firsts p xs",
+		"(p_range : p.1.length < 2 ^ 63 ∧ (-2 ^ 63 ≤ p.2 ∧ p.2 < 2 ^ 63)) (xs_lt : xs.length < 2 ^ 63 ∧ ∀ e ∈ xs, e.length < 2 ^ 63) : firsts p xs",
 	)
 }

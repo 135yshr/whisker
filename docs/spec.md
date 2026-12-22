@@ -2007,15 +2007,19 @@ Three tools use contracts:
   gives `.error`. Each `Int` parameter is an `Int` with the hypothesis that it
   is in the 64-bit range, `(x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63)`, and each
   `UInt` a `Nat` below 2^64, `(n_lt : n < 2 ^ 64)`, and each `String` shorter
-  than 2^63 bytes, `(s_lt : s.length < 2 ^ 63)` (2^31 where a Go `len` in the
-  module gives a 32-bit `int`, as on `GOARCH=386`), wherever it sits in the
-  parameter: in a tuple part by part (`p.1`, `p.2`), in a list for each element
-  (`∀ e ∈ xs, ...`), in a struct or a new type field by field (`u.age`,
+  than 2^63 bytes, `(s_lt : s.length < 2 ^ 63)`, and each `List` shorter than
+  2^63 elements, `(xs_lt : xs.length < 2 ^ 63)`, as a Go slice is (2^31 for
+  both where a Go `len` in the module gives a 32-bit `int`, as on
+  `GOARCH=386`), wherever it sits in the parameter: in a tuple part by part
+  (`p.1`, `p.2`), in a list for each element, beside the list's own length
+  (`(xs_range : xs.length < 2 ^ 63 ∧ ∀ e ∈ xs, ...)`), in a struct or a new type field by field (`u.age`,
   `c.value`), in an `Option` for what it holds (`∀ e ∈ o, ...`), and in any
   other sum type by a `match` on its variants, in which a variant that holds
   none is `True` (`match s with | Shape.Circle e1 => -2 ^ 63 ≤ e1 ∧ e1 < 2 ^
   63 | Shape.Dot => True`); the hypothesis of a parameter that holds an `Int` is named
-  `_range`, and one of only `UInt`s and `String`s `_lt`. A parameter that holds
+  `_range`, and one of only `UInt`s, `String`s and `List`s `_lt`. A length of
+  2^63 - 1 is allowed, so these do not show that `len(xs) + 1` cannot
+  overflow. A parameter that holds
   more than 1000 of them, as a type that holds another twice, which holds
   another twice, and so on, can, leaves the function's contract out, with a
   reason that names the parameter's type. Lean's `omega` reasons

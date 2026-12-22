@@ -27,11 +27,11 @@ func TestTheBoundReachesIntoTuplesAndLists(t *testing.T) {
 		t.Errorf("tuple:\n%s", r.Source)
 	}
 	r = export(t, "fn g(xs List[UInt]) UInt\n  ensures result >= 0u\n{\n  0u\n}\n", withTheorems)
-	if !strings.Contains(r.Source, "(xs_lt : ∀ e ∈ xs, e < 2 ^ 64)") {
+	if !strings.Contains(r.Source, "(xs_lt : xs.length < 2 ^ 63 ∧ ∀ e ∈ xs, e < 2 ^ 64)") {
 		t.Errorf("list:\n%s", r.Source)
 	}
 	r = export(t, "fn h(xs List[(UInt, Int)]) UInt\n  ensures result >= 0u\n{\n  0u\n}\n", withTheorems)
-	if !strings.Contains(r.Source, "(xs_range : ∀ e ∈ xs, e.1 < 2 ^ 64 ∧ (-2 ^ 63 ≤ e.2 ∧ e.2 < 2 ^ 63))") {
+	if !strings.Contains(r.Source, "(xs_range : xs.length < 2 ^ 63 ∧ ∀ e ∈ xs, e.1 < 2 ^ 64 ∧ (-2 ^ 63 ≤ e.2 ∧ e.2 < 2 ^ 63))") {
 		t.Errorf("list of pairs:\n%s", r.Source)
 	}
 }
@@ -39,7 +39,7 @@ func TestTheBoundReachesIntoTuplesAndLists(t *testing.T) {
 func TestTheBoundOfNestedLists(t *testing.T) {
 	t.Parallel()
 	r := export(t, "fn f(e List[List[UInt]]) UInt\n  ensures result >= 0u\n{\n  0u\n}\n", withTheorems)
-	if !strings.Contains(r.Source, "(e_lt : ∀ e_ ∈ e, ∀ e_' ∈ e_, e_' < 2 ^ 64)") {
+	if !strings.Contains(r.Source, "(e_lt : e.length < 2 ^ 63 ∧ ∀ e_ ∈ e, e_.length < 2 ^ 63 ∧ ∀ e_' ∈ e_, e_' < 2 ^ 64)") {
 		t.Errorf("nested:\n%s", r.Source)
 	}
 }

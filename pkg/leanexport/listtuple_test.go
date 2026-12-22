@@ -266,6 +266,6 @@ fn fst(p (Int, Int)) Int
   a
 }
 `, leanexport.Options{Theorems: true})
-	wantDef(t, src, "theorem count_ensures_1 (xs : List Int) (xs_range : ∀ e ∈ xs, -2 ^ 63 ≤ e ∧ e < 2 ^ 63) : match count xs with | .ok result => (result >= 0) | .error _ => False := by sorry\n")
+	wantDef(t, src, "theorem count_ensures_1 (xs : List Int) (xs_range : xs.length < 2 ^ 63 ∧ ∀ e ∈ xs, -2 ^ 63 ≤ e ∧ e < 2 ^ 63) : match count xs with | .ok result => (result >= 0) | .error _ => False := by sorry\n")
 	wantDef(t, src, "theorem fst_ensures_1 (p : Int × Int) (p_range : (-2 ^ 63 ≤ p.1 ∧ p.1 < 2 ^ 63) ∧ (-2 ^ 63 ≤ p.2 ∧ p.2 < 2 ^ 63)) : fst p == fst p := by sorry\n")
 }
