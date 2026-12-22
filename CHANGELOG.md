@@ -1,3 +1,8 @@
+# [v0.125.0](https://github.com/135yshr/whisker/compare/v0.124.0...v0.125.0) (2026-12-22)
+
+## ✨ New Features
+- [`33c8399`](https://github.com/135yshr/whisker/commit/33c8399)  feat: prove keeps the proofs Lean takes when others fail, and says how each theorem ended (#206) (#225) (Issues: [`#206`](https://github.com/135yshr/whisker/issues/206) [`#225`](https://github.com/135yshr/whisker/issues/225) [`#206`](https://github.com/135yshr/whisker/issues/206) [`#208`](https://github.com/135yshr/whisker/issues/208))
+
 # [v0.124.0](https://github.com/135yshr/whisker/compare/v0.123.0...v0.124.0) (2026-12-22)
 
 ## ✨ New Features
