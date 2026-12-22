@@ -2020,6 +2020,9 @@ Three tools use contracts:
   = append(xs, a, b)` to `xs ++ [a, b]`. An array is a `List` of its length:
   an index is checked against the length of its type and a constant one not at
   all, `len` is that length, and assigning one copies it, as a Lean value is.
+  Of an array that `len` reads, or a range that reads no element ranges over,
+  only the calls are evaluated, as gc does: `len(xs[k])` and `for i := range
+  xs[k]` of a `[][3]int` do not check `k`.
   A range over a slice or an array reads each element at its own index, which
   is in range, without a check. A map from strings, `map[string]T`, is
   `Option (List (Whisker.Bytes × T))`: nil is `none`, and a map its entries

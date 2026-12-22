@@ -354,9 +354,6 @@ func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]strin
 // as parameters when its body reads them (see goloop.go), and loops the
 // definitions of the loops written, by the loop. A translator of a loop's
 // body has loop set, and gathers in reads the names the body reads.
-//
-// While the left side of a write is written, hoists gathers the steps of
-// its parts that gc evaluates where it meets them (see writeOrder).
 type goTranslator struct {
 	e       *exporter
 	g       *goFunc
@@ -369,7 +366,6 @@ type goTranslator struct {
 	order   []*goLoopDef
 	loop    *goLoop
 	reads   map[string]bool
-	hoists  *[][2]int
 }
 
 func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
@@ -613,15 +609,12 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		}
 		return s
 	}
-	if t.hoists != nil && goHoisted(x) {
+	if t.st.span == restSpan && goHoisted(x) {
 		// The steps of x, those of the parts of it gc moves out too, are
 		// one span.
-		marks, from := t.hoists, len(t.st.pre)
-		t.hoists = nil
-		defer func() {
-			t.hoists = marks
-			*marks = append(*marks, [2]int{from, len(t.st.pre)})
-		}()
+		t.st.spans++
+		t.st.span = t.st.spans
+		defer func() { t.st.span = restSpan }()
 	}
 	if term, typ, err, ok := t.collection(x, parent); ok {
 		return term, typ, err
@@ -873,9 +866,11 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 		settled = t.settles(x.X, false)
 	}
 	// The right side runs after the left, whose checks have then not
-	// stopped it: s[i] < 0x21 || s[i] > 0x7e checks i once.
+	// stopped it: s[i] < 0x21 || s[i] > 0x7e checks i once. What is left of
+	// the left side of a write runs after the parts of it gc moves out,
+	// those of the right side included, so its checks settle none.
 	for _, st := range t.st.pre[min(before, len(t.st.pre)):] {
-		if st.m == "" {
+		if st.m == "" && st.span != restSpan {
 			settled = append(settled, st.cond)
 		}
 	}

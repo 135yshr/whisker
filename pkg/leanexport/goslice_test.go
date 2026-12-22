@@ -338,3 +338,65 @@ func TestAGoSliceAndATypeOfTheProgramAreWrittenTogether(t *testing.T) {
 		[2]string{"pick (Bag.mk [5] none)", "Except.ok 0"},
 	)
 }
+
+// The parts of the left side of a write that gc moves out are found however
+// they are written, the right side of + included, and a check made once
+// before one of them is made again inside it, where the order puts that part
+// first: in ys[zs[i]+Fail(zs[i])] = 1 Go stops at the index, inside the call.
+func TestAGoWriteChecksWhatItsCallsRead(t *testing.T) {
+	r := exportGo(t,
+		"func Val(n int) int { return 10 / n }\n\n"+
+			"func Fail(n int) int { panic(\"no\") }\n\n"+
+			"func FailS(xs []int) int { panic(\"no\") }\n\n"+
+			"func Twice(n int) int {\n\tys := make([]int, 2)\n\tys[Val(n)+Val(n)] = 1\n\treturn ys[0]\n}\n\n"+
+			"func Reuse(zs []int, i int) int {\n\tys := make([]int, 2)\n\tys[zs[i]+Fail(zs[i])] = 1\n\treturn ys[0]\n}\n\n"+
+			"func Nested(zs [][]int, i int) int {\n\tys := make([]int, 2)\n\tys[zs[i][FailS(zs[i])]] = 1\n\treturn ys[0]\n}\n\n"+
+			"func Key(zs []string, i int) int {\n\tm := map[string]int{}\n\tm[zs[i]+Name(zs[i])] = 1\n\treturn len(m)\n}\n\n"+
+			"func Name(s string) string { panic(\"no\") }\n",
+		"fn twice(n Int) Int { lib.twice(n) }\n\n"+
+			"fn reuse(zs List[Int], i Int) Int { lib.reuse(zs, i) }\n\n"+
+			"fn nested(zs List[List[Int]], i Int) Int { lib.nested(zs, i) }\n\n"+
+			"fn key(zs List[String], i Int) Int { lib.key(zs, i) }\n")
+	// A List[List[Int]] is not handed to Go; the Go function is written.
+	if len(r.Skipped) != 1 || r.Skipped[0].Func != "nested" {
+		t.Errorf("skipped %v", r.Skipped)
+	}
+	leanTakesWhole(t, r.Source)
+	index := "Except.error (Whisker.Defect.index)"
+	leanEvals(t, r.Source,
+		[2]string{"lib.Twice 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"lib.Twice 20", "Except.ok 1"},
+		[2]string{"lib.Reuse [1] 5", index},
+		[2]string{"lib.Reuse [1] 0", "Except.error (Whisker.Defect.panic)"},
+		[2]string{"lib.Nested [[0]] 5", index},
+		[2]string{"lib.Key [[97]] 5", index},
+	)
+}
+
+// Go evaluates an array that len reads, or a range that reads no element,
+// only for its calls: len(xs[k]) and `for i := range xs[k]` of a [][3]int do
+// not look at k (gc evaluates the calls of the array, and not its index).
+func TestLenOfAGoArrayEvaluatesOnlyItsCalls(t *testing.T) {
+	r := exportGo(t,
+		"func Val(n int) int { return 10 / n }\n\n"+
+			"func LenArr(xs [][3]int64, k int) int { return len(xs[k]) }\n\n"+
+			"func LenCall(xs [][3]int64, k int, n int) int { return len(xs[k+Val(n)]) }\n\n"+
+			"func RangeArr(xs [][3]int64, k int) int {\n\ts := 0\n\tfor i := range xs[k] {\n\t\ts += i\n\t}\n\treturn s\n}\n\n"+
+			"func RangeCall(xs [][3]int64, k int, n int) int {\n\ts := 0\n\tfor i := range xs[k+Val(n)] {\n\t\ts += i\n\t}\n\treturn s\n}\n\n"+
+			"func RangeVal(xs [][3]int64, k int) int64 {\n\ts := int64(0)\n\tfor _, v := range xs[k] {\n\t\ts += v\n\t}\n\treturn s\n}\n",
+		"fn lenArr(k Int) Int { lib.lenArr([], k) }\n\n"+
+			"fn lenCall(k Int, n Int) Int { lib.lenCall([], k, n) }\n\n"+
+			"fn rangeArr(k Int) Int { lib.rangeArr([], k) }\n\n"+
+			"fn rangeCall(k Int, n Int) Int { lib.rangeCall([], k, n) }\n\n"+
+			"fn rangeVal(k Int) Int { lib.rangeVal([], k) }\n")
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source,
+		[2]string{"lib.LenArr [] 5", "3"},
+		[2]string{"lib.LenCall [] 5 1", "Except.ok 3"},
+		[2]string{"lib.LenCall [] 5 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"lib.RangeArr [] 5", "3"},
+		[2]string{"lib.RangeCall [] 5 1", "Except.ok 3"},
+		[2]string{"lib.RangeCall [] 5 0", "Except.error (Whisker.Defect.divByZero)"},
+		[2]string{"lib.RangeVal [] 5", "Except.error (Whisker.Defect.index)"},
+	)
+}

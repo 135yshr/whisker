@@ -83,15 +83,31 @@ func (t *goTranslator) collection(x goreader.Expr, parent int) (term, typ string
 		if err != nil {
 			return "", "", unsup("%s: %s", x.At, err.reason), true
 		}
+		if xt.Kind == goreader.ArrayKind {
+			// Go's len of an array is the constant of its type. Of the
+			// array, gc evaluates only what it moves out, its calls and
+			// the like, and not the indexing around them: none where it
+			// holds no call, as the language says.
+			first, rest, why := t.split(func() (err *unsupported) {
+				_, _, err = t.expr(x.X, precAtom)
+				return err
+			})
+			if why != nil {
+				return "", "", why, true
+			}
+			t.st.pre = append(t.st.pre, first...)
+			for _, s := range rest {
+				if s.m == "" {
+					t.st.checks--
+				}
+			}
+			return fmt.Sprintf("(%d : %s)", xt.Len, ty), ty, nil, true
+		}
 		v, _, err := t.expr(x.X, precAtom)
 		if err != nil {
 			return "", "", err, true
 		}
-		switch xt.Kind {
-		case goreader.ArrayKind:
-			// Go's len of an array is the constant of its type.
-			return fmt.Sprintf("(%d : %s)", xt.Len, ty), ty, nil, true
-		case goreader.MapKind:
+		if xt.Kind == goreader.MapKind {
 			v = "(" + atom(v) + ".getD [])"
 		}
 		t.recordWord(x.Type())
@@ -186,9 +202,13 @@ func (t *goTranslator) at(x *goreader.Index) (term, typ string, bad *unsupported
 }
 
 // checkOnce adds a check unless the statement made it already: what it reads
-// has not changed since, so it holds, as xs[i] += v checks i once.
+// has not changed since, so it holds, as xs[i] += v checks i once. In a part
+// of the left side of a write that gc moves out, a check of what is left of
+// that side does not count, as it comes after (see writeOrder).
 func (t *goTranslator) checkOnce(cond, kind string) {
-	if !slices.ContainsFunc(t.st.pre, func(s step) bool { return s.m == "" && s.cond == cond }) {
+	if !slices.ContainsFunc(t.st.pre, func(s step) bool {
+		return s.m == "" && s.cond == cond && (t.st.span <= 0 || s.span != restSpan)
+	}) {
 		t.st.check(cond, kind)
 	}
 }
@@ -491,33 +511,47 @@ func (t *goTranslator) mapLit(x *goreader.Composite) (term, typ string, bad *uns
 // order, so that a check it makes once is not one that comes after it; a
 // check of the rest that the value has made already is left out.
 func (t *goTranslator) writeOrder(left, value func() *unsupported) *unsupported {
-	from, outer := len(t.st.pre), t.hoists
-	var marks [][2]int
-	t.hoists = &marks
-	err := left()
-	t.hoists = outer
+	first, rest, err := t.split(left)
 	if err != nil {
 		return err
 	}
-	var first, rest []step
-	at := from
-	for _, m := range marks {
-		rest = append(rest, t.st.pre[at:m[0]]...)
-		first = append(first, t.st.pre[m[0]:m[1]]...)
-		at = m[1]
-	}
-	rest = append(rest, t.st.pre[at:]...)
-	t.st.pre = append(t.st.pre[:from], first...)
+	t.st.pre = append(t.st.pre, first...)
 	if err := value(); err != nil {
 		return err
 	}
 	for _, s := range rest {
 		if s.m == "" && slices.ContainsFunc(t.st.pre, func(p step) bool { return p.m == "" && p.cond == s.cond }) {
+			t.st.checks--
 			continue
 		}
 		t.st.pre = append(t.st.pre, s)
 	}
 	return nil
+}
+
+// split writes by f what gc evaluates in two parts, and takes the steps f
+// adds out of those gathered: first those of the parts gc moves out where it
+// meets them (goHoisted), in the order they are written, and then the rest.
+// Each step is marked with the span it was made in, whichever list of steps
+// it was gathered in (the right side of && is gathered apart), so the
+// steps can be told apart when they are all back. Each step taken out
+// belongs then to the span around f.
+func (t *goTranslator) split(f func() *unsupported) (first, rest []step, err *unsupported) {
+	from, outer := len(t.st.pre), t.st.span
+	t.st.span = restSpan
+	err = f()
+	t.st.span = outer
+	for _, s := range t.st.pre[from:] {
+		moved := s.span > 0
+		s.span = outer
+		if moved {
+			first = append(first, s)
+		} else {
+			rest = append(rest, s)
+		}
+	}
+	t.st.pre = t.st.pre[:from]
+	return first, rest, err
 }
 
 // goHoisted reports whether gc evaluates x where it meets it, ahead of what
