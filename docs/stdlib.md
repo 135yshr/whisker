@@ -160,7 +160,8 @@ whether `1` comes before `"a"`, so `sort` refuses it, as a defect, rather than i
 Positions count characters, not bytes, so text beyond ASCII behaves the way it
 reads. In `slice`, a negative position counts back from the end, positions are
 clamped to the string, and an inverted range gives `""`. Each of these is a
-defect when handed something other than the strings (and ints) it takes.
+defect when handed something other than the strings (and ints) it takes. The
+positions of `slice` are `Int`s: a `UInt` one is a compile error.
 
 ```whisker
 print(upper("cat"), lower("CAT"))         // CAT cat

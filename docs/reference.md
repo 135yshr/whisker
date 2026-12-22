@@ -660,8 +660,8 @@ is (2^31 where a Go `len` in the module gives a 32-bit `int`); a literal is the 
 `len`, `map`, `parMap`, `filter` and `fold` of a list are `List.length`, `List.map`, `List.filter` and
 `List.foldl` (`List.mapM`, `List.filterM` and `List.foldlM` where the function handed to them can stop),
 a lambda a `fun` of the types the checker gave its parameters, `toBytes(s)` the bytes of `s` as `Int`s,
-and `xs[i]` the element at `i`, with `.error .index` where `i` is out of range (a `UInt` index skips the
-function, as the program stops on every one); any other builtin is not
+and `xs[i]` the element at `i`, with `.error .index` where `i` is out of range (`i` is an `Int`: the
+checker refuses a `UInt` one); any other builtin is not
 written yet, and a function that calls one is skipped, with the builtin named. A struct
 of the program is a Lean `structure`, a sum type an `inductive` (`inductive Verdict where | Allow | Ask | Deny`),
 a new type a `structure` of one field, `value`, `Option[T]` Lean's `Option T` and `Result[T, E]` an `inductive`
