@@ -461,12 +461,31 @@ func TestAnInputLeanDoesNotEvaluateWhileShrinkingIsReported(t *testing.T) {
 	rep := &Report{Seed: 5, PerInput: time.Second, Defs: []DefReport{{Def: &defs[0], Difference: d, ShrinkStuck: stuck}}}
 	want := []string{
 		"differs from Go: scale (f.wsk:1) on x = 40: Go returns 41, Lean returns 400 (seed 5)",
-		"not evaluated by Lean: scale (f.wsk:1) on x = 20 did not end within 1s while the difference was made smaller, so there may be a smaller one (seed 5)",
+		"not evaluated by Lean: scale (f.wsk:1) on x = 20 did not end within 1s while the difference was made smaller, so it is not compared with Go (seed 5)",
 	}
 	if p := rep.Problems(); strings.Join(p, "\n") != strings.Join(want, "\n") {
 		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(p, "\n"), strings.Join(want, "\n"))
 	}
 	if took := time.Since(start); took > time.Minute {
 		t.Errorf("Lean was not stopped: %s", took)
+	}
+}
+
+// An input Lean does not evaluate in time after one that still differs, in
+// the same round, is reported too, and shrinking goes on from the one that
+// differs.
+func TestAnInputLeanDoesNotEvaluateAfterOneThatDiffersIsReported(t *testing.T) {
+	eval := needLean(t)
+	f, defs := exported(t, scaleWhisker)
+	// From x = 40 the inputs tried are 0, 20, 30, ...: 20 differs, and Lean
+	// does not end on 30.
+	f, err := leanprove.Read(strings.Replace(f.Source, "pure (x * 10)", "if x == 30 then pure (Id.run do\n      let mut a : Nat := 0\n      for i in [0:2000000000] do\n        a := a + i\n      return x * 10 + (a - a)) else pure (x * 10)", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Config{File: f, Defs: defs, Seed: 5, Run: scaleRun(true), Eval: eval, PerInput: time.Second, Start: StartTimeout}
+	d, stuck := shrinkFrom(t, c, rt.NewInt(40))
+	if d == nil || d.Input != "x = 11" || stuck != "x = 30" {
+		t.Errorf("difference %+v, stuck %q", d, stuck)
 	}
 }

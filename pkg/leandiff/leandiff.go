@@ -158,7 +158,7 @@ func (r *Report) Problems() []string {
 				where(d.Def), d.Difference.Input, d.Difference.Go, d.Difference.Lean, r.Seed))
 		}
 		if d.ShrinkStuck != "" {
-			out = append(out, fmt.Sprintf("not evaluated by Lean: %s on %s did not end within %s while the difference was made smaller, so there may be a smaller one (seed %d)",
+			out = append(out, fmt.Sprintf("not evaluated by Lean: %s on %s did not end within %s while the difference was made smaller, so it is not compared with Go (seed %d)",
 				where(d.Def), d.ShrinkStuck, r.PerInput, r.Seed))
 		}
 		if d.Stuck != "" {
@@ -472,8 +472,9 @@ func showOutcome(o Outcome) string {
 // shrink makes an input on which t differs as small as it still differs on, a
 // round at a time: each round, the inputs one argument smaller are run in Go
 // and evaluated in Lean together, and the first that still differs is kept.
-// stuck is an input smaller Lean did not evaluate in time, before any that
-// still differs: shrinking stops there, and it is reported.
+// stuck is the first input smaller Lean did not evaluate in time: shrinking
+// goes on from one before it that still differs, stops there when none does,
+// and it is reported either way.
 func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (d *Difference, stuck string, err error) {
 	cur := args
 	for range maxShrinkRounds {
@@ -515,7 +516,9 @@ func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (d *Diff
 				break
 			}
 		}
-		if !found && hung >= 0 {
+		// A hang is reported whether or not one before it still differs;
+		// the first is kept.
+		if hung >= 0 && stuck == "" {
 			stuck = showArgs(t.def, evals[hung].args)
 		}
 		if !found {

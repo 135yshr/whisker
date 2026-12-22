@@ -2100,10 +2100,11 @@ are. A Lean that does not take the definitions in time is stopped, and the
 definitions it was to evaluate are named. An input it does not evaluate in
 its time is reported in the same way (`not evaluated by Lean: countdown
 (countdown.wsk:1) on n = 7 did not end within 30s, so it is not compared with
-Go (seed 5)`), and the exit status is 1. One it does not evaluate in time
-while a difference is made smaller ends the shrinking, and is reported on a
-line of its own under the difference (`... did not end within 30s while the
-difference was made smaller, so there may be a smaller one`). So it is, with
+Go (seed 5)`), and the exit status is 1. So is the first it does not
+evaluate in time while a difference is made smaller, on a line of its own
+under the difference (`... did not end within 30s while the difference was
+made smaller, so it is not compared with Go`): shrinking goes on from an
+input tried before it that still differs, and ends there when none does. So it is, with
 nothing asked, for a definition none of whose inputs is compared, and when Lean cannot evaluate the
 file. A definition with a parameter or a result of a type the comparison does
 not draw or read yet is left out, and the rest are compared: a Whisker
