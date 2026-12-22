@@ -818,6 +818,11 @@ An index reaches a list element by zero-based position, or the value stored
 under a key of a dict. A position outside the list is an error; a key that is
 not in the dict is a defect too; `get(dict, key)` asks for an `Option` instead: `Some(value)`, or `None`.
 
+A list's position is an `Int`, and so are the bounds of `slice`: a `UInt`, a
+`Rune` or a new type is a compile error, as the program would stop on it.
+`toInt(u)` gives a `UInt` as an `Option[Int]`. An index whose type is not known
+when the program is checked, such as a `Dynamic` one, is checked when it runs.
+
 A member reaches a field of a struct, the value inside a new type (`.value`),
 or a member of an imported Go package or of a value held from Go. A member read
 rather than called is a value of its own: a field is what it holds, and a Go
@@ -2066,10 +2071,9 @@ Three tools use contracts:
   fails). `xs[i]` of a list is the element at `i`, and an index that is
   negative or past the end stops the program: `if i < 0 then .error .index`,
   then `match xs[i.toNat]? with | some v => pure v | none => .error .index`
-  (only the `match` for a literal such as `xs[0]`). An index that is a `UInt`
-  (`xs[u]`, `xs[1u]`) skips the function, as the runtime takes only an `Int`
-  as a list's index and stops on every `UInt` one. In a contract a lambda is
-  written on the theorem's line, and one whose body has statements is not
+  (only the `match` for a literal such as `xs[0]`). An index not known to be
+  an `Int` skips the function (the checker refuses a `UInt` one). In a contract
+  a lambda is written on the theorem's line, and one whose body has statements is not
   written yet. Where an `ensures` clause binds the function's name or a
   parameter's, as a lambda's parameter or in a pattern, `result` is named
   before the clause, so that what it stands for is not taken for the name
@@ -2777,7 +2781,9 @@ is past the end, or not below `len(xs)`. It is asked wherever the index is
 reached, in a branch only under its condition, and in a clause as a division is;
 what is met after it on the path assumes the index was in range. A callee that
 indexes out of range is, like one that divides by zero, a divisor-like fact for
-confirming a counterexample, and an index of the function's own is confirmed.
+confirming a counterexample, and an index of the function's own is confirmed. An
+index that is a `UInt` where the checker did not see it, as of a lambda's
+parameter, is not supported: the program stops on every one.
 
 Each `+`, `-` and `*` on `Int` or `UInt`, each `-x` of an `Int`, and each `/` or
 `%` of `Int` adds the question whether it can overflow, where the program would
@@ -3200,8 +3206,9 @@ out of range, or a `panic`. Go evaluates the function calls of an
 expression (and `len`, `make`, `append`, a slice expression, `[]rune(s)`, and
 `&&` and `||`) before its other operands, in the order they are written, and
 the model does the same: in `1/n + b(n)` a panic in `b` is the first, and it
-is the one named. A program
-that runs them is built for the file, in the build directory its Go
+is the one named.
+
+A program that runs them is built for the file, in the build directory its Go
 packages are read in, so it reaches what the module keeps unexported, and
 under an import path that lets it import a package behind an `internal`
 directory. When they

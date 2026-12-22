@@ -25,8 +25,9 @@ import (
 //     at the first element it stops on (parMap too, which stops at the lowest
 //     index that fails);
 //   - xs[i] is the element at i, and .error .index where i is negative or
-//     past the end, as the program stops there; an index that is a UInt skips
-//     the function, as the runtime stops on every one.
+//     past the end, as the program stops there; an index not known to be an
+//     Int skips the function (the checker refuses a UInt one, on which the
+//     program stops).
 //
 // A lambda handed to them is a Lean fun with the parameter types the checker
 // gave it, and a function of the program is named. Any other builtin skips
@@ -296,14 +297,10 @@ func (t *fnTranslator) index(e *ast.IndexExpr) (term, typ string, bad *unsupport
 	if _, ok := types.Unwrap(t.e.info.ExprTypes[e.Left]).(types.ListType); !ok {
 		return "", "", unsup("the index %s is not of a list, and only a list's is written", ast.ExprString(e))
 	}
-	switch intKindOf(t.e.info.ExprTypes[e.Index]) {
-	case signedInt:
-	case unsignedInt:
-		// The runtime takes only an Int as a list's index and stops on a UInt
-		// one, whatever its value: no element is ever read there.
-		return "", "", unsup("the index in %s is a UInt, on which the program stops, as a list's index is an Int", ast.ExprString(e))
-	default:
-		return "", "", unsup("the index in %s is not an integer", ast.ExprString(e))
+	// The checker refuses an index it knows not to be an Int, a UInt among
+	// them; one it does not know the type of is not written either.
+	if intKindOf(t.e.info.ExprTypes[e.Index]) != signedInt {
+		return "", "", unsup("the index in %s is not known to be an Int", ast.ExprString(e))
 	}
 	xs, _, err := t.expr(e.Left, precAtom)
 	if err != nil {

@@ -82,12 +82,14 @@ func TestAnIndexInAnEnsuresClauseIsAnObligation(t *testing.T) {
 	}
 }
 
-// A UInt index only has to be below the length.
-func TestAUIntIndexOnlyHasToBeBelowTheLength(t *testing.T) {
+// The runtime stops on a UInt index of a list, whatever its value. The checker
+// refuses one it can see; where the type is lost to it and not to the
+// translator, as for the parameter of a lambda, nothing is proved of the function.
+func TestAUIntIndexTheCheckerDoesNotSeeIsNotProved(t *testing.T) {
 	t.Parallel()
-	v := mustTranslate(t, "fn at(xs List[Int], i UInt) Int\n  requires i < 3u\n  requires len(xs) == 3\n  ensures result == result\n{\n  xs[i]\n}\n", "at")
-	if rep := solveWith(t, v); rep.Status != verify.Proved {
-		t.Errorf("%+v", rep)
+	_, err := translate(t, "fn f(u UInt) Int\n  requires u == 0u\n  ensures result == 7\n{\n  f := fn(i) { [7][i] }\n  f(u)\n}\n", "f")
+	if err == nil || !strings.Contains(err.Error(), "is a UInt, on which the program stops") {
+		t.Errorf("want the UInt index refused, got %v", err)
 	}
 }
 
