@@ -1664,8 +1664,12 @@ func (e *exporter) rangeBound(t types.Type, v, maxStr string, fresh func() strin
 }
 
 // goBound is rangeBound of a value of a Go type the file writes: each string
-// in it, in a field of a struct, nested ones too, or behind a pointer (an
-// Option, by `∀ e ∈ v`), is shorter than maxStr bytes. Its integers keep
+// in it, in a field of a struct, nested ones too, behind a pointer (an
+// Option, by `∀ e ∈ v`), or in a slice, an array or a map (by `∀ e ∈ v`, and
+// the key and the value of each entry of a map), is shorter than maxStr
+// bytes, and so is each slice and each map, whose len is a Go int; an array
+// is of the length of its type, and the entries of a map are sorted by key
+// with no key twice, as a map is written (see goslice.go). Its integers keep
 // their Go width, which bounds them. A struct met again inside itself is not
 // gone into, as its bound would have no end; seen holds the structs around v.
 func (e *exporter) goBound(t goreader.Type, v, maxStr string, fresh func() string, depth int, seen map[string]bool) string {
@@ -1699,6 +1703,24 @@ func (e *exporter) goBound(t goreader.Type, v, maxStr string, fresh func() strin
 		if b := e.goBound(*t.Elem, x, maxStr, fresh, depth+1, seen); b != "" {
 			return fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b)
 		}
+	case goreader.SliceKind, goreader.ArrayKind:
+		parts := []string{v + ".length < " + maxStr}
+		if t.Kind == goreader.ArrayKind {
+			parts[0] = fmt.Sprintf("%s.length = %d", v, t.Len)
+		}
+		x := fresh() + strings.Repeat("'", depth)
+		if b := e.goBound(*t.Elem, x, maxStr, fresh, depth+1, seen); b != "" {
+			parts = append(parts, fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b))
+		}
+		return strings.Join(parts, " ∧ ")
+	case goreader.MapKind:
+		l := fresh() + strings.Repeat("'", depth)
+		x := fresh() + strings.Repeat("'", depth+1)
+		parts := []string{l + ".length < " + maxStr, fmt.Sprintf("%s.Pairwise (fun a b => a.1 < b.1)", l), x + ".1.length < " + maxStr}
+		if b := e.goBound(*t.Elem, x+".2", maxStr, fresh, depth+2, seen); b != "" {
+			parts = append(parts, b)
+		}
+		return fmt.Sprintf("∀ %s ∈ %s, %s ∧ %s ∧ ∀ %s ∈ %s, %s", l, v, parts[0], parts[1], x, l, strings.Join(parts[2:], " ∧ "))
 	}
 	return ""
 }
