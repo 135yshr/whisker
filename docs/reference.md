@@ -650,14 +650,20 @@ assumes each parameter is in it, and `/` and `%` truncate toward zero as Go's do
 `Whisker.Bytes` (`List UInt8`), not Lean's `String`, which holds only valid
 UTF-8: a theorem about every string covers those that are not valid UTF-8 too,
 and assumes each string parameter is shorter than 2^63 bytes, as a Go string
-is (2^31 where a Go `len` in the module gives a 32-bit `int`); a literal is the list of its UTF-8 bytes, and `len("é")` is `2`. A struct
+is (2^31 where a Go `len` in the module gives a 32-bit `int`); a literal is the list of its UTF-8 bytes, and `len("é")` is `2`.
+`len`, `map`, `parMap`, `filter` and `fold` of a list are `List.length`, `List.map`, `List.filter` and
+`List.foldl` (`List.mapM`, `List.filterM` and `List.foldlM` where the function handed to them can stop),
+a lambda a `fun` of the types the checker gave its parameters, `toBytes(s)` the bytes of `s` as `Int`s,
+and `xs[i]` the element at `i`, with `.error .index` where `i` is out of range (a `UInt` index skips the
+function, as the program stops on every one); any other builtin is not
+written yet, and a function that calls one is skipped, with the builtin named. A struct
 of the program is a Lean `structure`, a sum type an `inductive` (`inductive Verdict where | Allow | Ask | Deny`),
 a new type a `structure` of one field, `value`, `Option[T]` Lean's `Option T` and `Result[T, E]` an `inductive`
 of the file's with `Ok` and `Err`; each derives `DecidableEq`, so `==` compares field by field, and a theorem
 assumes each `Int` and `String` in their fields is in its range. A type that contains itself, or holds a
 `Float`, a `Rune`, a dict or a function, is not written yet. A function
-that can stop (a division by what may be `0`, an overflow, an `Int` that does
-not fit the Go integer it is handed to, a Go `panic` or nil pointer, a call of
+that can stop (a division by what may be `0`, an overflow, an index out of
+range, an `Int` that does not fit the Go integer it is handed to, a Go `panic` or nil pointer, a call of
 one that can) gives `Except Whisker.Defect T`, with `.error .divByZero`,
 `.error .overflow` and the like where it stops, and its theorem states that it
 gives `.ok`: a proof of it shows that the function does not stop on any input

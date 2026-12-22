@@ -5,7 +5,9 @@
 // structs, sum types and new types of the program and Option and Result (see
 // datatype.go), arithmetic and comparison, `if`, `match` (a list, a tuple or a
 // value of a declared type taken apart included), `let`, a tuple binding, field
-// reads, record updates, and calls of other pure functions and of constructors.
+// reads, record updates, calls of other pure functions and of constructors,
+// and the list builtins len, map, parMap, filter, fold and toBytes, with the
+// lambdas handed to them, and a list's index (see listbuiltin.go).
 // The result is a definition per function, ordered so that each comes after
 // those it calls, with mutually recursive ones in a `mutual` block. A function
 // that uses anything else (dicts, a type that contains itself, a parameter with
@@ -1253,7 +1255,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		if !ok {
 			return "", "", unsup("a call of %s is not supported", ast.ExprString(e.Fn))
 		}
-		if term, typ, err, isBuiltin := t.builtin(e, id); isBuiltin {
+		if term, typ, err, isBuiltin := t.builtin(e, id, parent); isBuiltin {
 			return term, typ, err
 		}
 		if term, typ, err, isCtor := t.construct(e, id, parent); isCtor {
@@ -1261,7 +1263,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		callee, ok := t.e.funcs[id.Name]
 		if !ok || !t.e.info.FuncRefs[id] {
-			return "", "", unsup("it calls %s, which is a builtin or not a function it can see", id.Name)
+			return "", "", unsup("it calls %s, which is not a function it can see", id.Name)
 		}
 		if callee.Effect {
 			return "", "", unsup("it calls %s, which has side effects", id.Name)
@@ -1289,6 +1291,8 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		return wrap(strings.Join(parts, " "), precApp), rt, nil
 	case *ast.MatchExpr:
 		return t.match(e, parent)
+	case *ast.IndexExpr:
+		return t.index(e)
 	case *ast.TupleLit:
 		parts := make([]string, len(e.Elems))
 		for i, el := range e.Elems {
@@ -1323,27 +1327,6 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		return fmt.Sprintf("(%s : %s)", lit, lt), lt, nil
 	}
 	return "", "", unsup("the expression %s is not supported", ast.ExprString(e))
-}
-
-// builtin writes a call of a builtin that is written: len of a string, the
-// number of its bytes, as an Int. ok is false for any other call, which is
-// left to the caller.
-func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident) (term, typ string, bad *unsupported, ok bool) {
-	if id.Name != "len" || t.e.info.TakenByBinding[id] || t.e.info.FuncRefs[id] || len(e.Args) != 1 {
-		return "", "", nil, false
-	}
-	if _, isString := types.Unwrap(t.e.info.ExprTypes[e.Args[0]]).(types.StringType); !isString {
-		return "", "", nil, false
-	}
-	s, _, err := t.expr(e.Args[0], precAtom)
-	if err != nil {
-		return "", "", err, true
-	}
-	// It asks nothing: a theorem takes each string parameter shorter than
-	// 2^63 bytes, and the program holds no longer string, so the length is an
-	// Int of the program. A longer one built in Lean (s ++ s) is one the
-	// program never reaches.
-	return "(" + atom(s) + ".length : Int)", "Int", nil, true
 }
 
 // match writes a match as a Lean `match` when its arms are literals and `_`,
@@ -1587,8 +1570,8 @@ func (t *fnTranslator) nameTaken(n string) bool {
 }
 
 // boundNames lists every name a run of statements binds, at any depth, a name
-// a pattern binds included, so a name made up outside a branch is not hidden by
-// one bound inside it.
+// a pattern or a lambda binds included, so a name made up outside a branch is
+// not hidden by one bound inside it.
 func boundNames(stmts []ast.Stmt, into map[string]bool) {
 	for _, stmt := range stmts {
 		for n := range ast.Preorder(stmt) {
@@ -1597,9 +1580,37 @@ func boundNames(stmts []ast.Stmt, into map[string]bool) {
 				into[s.Name] = true
 			case *ast.BindPattern:
 				into[s.Name] = true
+			case *ast.LambdaExpr:
+				for _, p := range s.Params {
+					into[p.Name] = true
+				}
 			}
 		}
 	}
+}
+
+// clauseBinds answers the names a clause of a contract binds, in a pattern or
+// as a lambda's parameters, as boundNames does for a body.
+func clauseBinds(x ast.Expr) map[string]bool {
+	into := map[string]bool{}
+	boundNames([]ast.Stmt{&ast.ExprStmt{Expr: x}}, into)
+	return into
+}
+
+// hidesCall reports whether a name bound inside an ensures clause is fn's or
+// one of its parameters': a name that the application of fn to its
+// parameters, written for `result` where it is bound, would take for the
+// bound one.
+func hidesCall(fn *ast.FuncStmt, bound map[string]bool) bool {
+	if bound[fn.Name] {
+		return true
+	}
+	for _, p := range fn.Params {
+		if bound[p.Name] {
+			return true
+		}
+	}
+	return false
 }
 
 // rangeBound is the statement that every integer and string inside the value v
@@ -1855,24 +1866,30 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 	}
 	call := strings.Join(args, " ")
 	stops = e.stops[fn.Name]
+	// The names each ensures clause binds, in a pattern or as a lambda's
+	// parameters: where `result` is written inside one of them, it must not
+	// be taken for the name bound there.
+	inner := make([]map[string]bool, len(fn.Ensures))
+	innerAll := map[string]bool{}
+	for i, en := range fn.Ensures {
+		inner[i] = clauseBinds(en)
+		maps.Copy(innerAll, inner[i])
+	}
 	// What the function gives, when it can stop, is named in a match of
-	// its own, so that it hides neither a parameter nor a function.
+	// its own, so that it hides neither a parameter nor a function, nor is
+	// hidden by a name a clause binds.
 	resultName := "result"
-	for local[resultName] || taken[resultName] {
+	for local[resultName] || taken[resultName] || innerAll[resultName] {
 		resultName += "_"
 	}
 
 	clause := func(x ast.Expr, result string) (string, string) {
 		t := e.newTranslator(fn, vars, result)
 		t.st.oneLine = true
-		// The names the clause's patterns bind are its locals, as a body's
-		// are: an arm is written after its names are out of scope again, and
-		// what it writes must not be hidden by them.
-		for n := range ast.Preorder(x) {
-			if b, ok := n.(*ast.BindPattern); ok {
-				t.locals[b.Name] = true
-			}
-		}
+		// The names the clause binds are its locals, as a body's are: an arm
+		// is written after its names are out of scope again, and what it
+		// writes must not be hidden by them.
+		maps.Copy(t.locals, clauseBinds(x))
 		s, _, err := t.expr(x, 0)
 		if err != nil {
 			return "", "its contract: " + err.reason
@@ -1944,13 +1961,21 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 	var out []string
 	for i, en := range fn.Ensures {
 		var s, why string
-		if e.stops[fn.Name] {
+		switch {
+		case e.stops[fn.Name]:
 			s, why = clause(en, resultName)
 			// The clause is one arm of a match, so it is put in parentheses
 			// on the arm's line: an arm of a match in it would otherwise take
 			// the .error arm as its own.
 			s = fmt.Sprintf("match %s with | .ok %s => %s | .error _ => False", call, resultName, paren(flat(s)))
-		} else {
+		case hidesCall(fn, inner[i]):
+			// The clause binds the function's name or a parameter's, as a
+			// lambda's parameter or in a pattern, where `result` may be
+			// written: the application written there would take that name
+			// for the one bound, so the value is named outside, first.
+			s, why = clause(en, resultName)
+			s = fmt.Sprintf("let %s := %s; %s", resultName, call, s)
+		default:
 			s, why = clause(en, call)
 		}
 		if why != "" {
