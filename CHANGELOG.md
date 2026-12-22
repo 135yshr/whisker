@@ -1,3 +1,8 @@
+# [v0.131.0](https://github.com/135yshr/whisker/compare/v0.130.0...v0.131.0) (2026-12-22)
+
+## ✨ New Features
+- [`fc7c88b`](https://github.com/135yshr/whisker/commit/fc7c88b)  feat: exported Lean files import a Whisker Lean library that prove builds and caches (#209) (#242) (Issues: [`#209`](https://github.com/135yshr/whisker/issues/209) [`#242`](https://github.com/135yshr/whisker/issues/242) [`#209`](https://github.com/135yshr/whisker/issues/209) [`#228`](https://github.com/135yshr/whisker/issues/228) [`#202`](https://github.com/135yshr/whisker/issues/202) [`#240`](https://github.com/135yshr/whisker/issues/240) [`#241`](https://github.com/135yshr/whisker/issues/241))
+
 # [v0.130.0](https://github.com/135yshr/whisker/compare/v0.129.0...v0.130.0) (2026-12-22)
 
 ## ✨ New Features
