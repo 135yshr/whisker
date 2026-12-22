@@ -161,34 +161,33 @@ func TestProveKeepsNoProofOfATryWithAProblemInTheLemmas(t *testing.T) {
 	}
 }
 
-// A try that writes a proof of its own in place of one kept, which Lean
-// refuses, keeps nothing of its own: what it proved was proved beside the
-// proof refused, not the one kept.
-func TestProveKeepsNothingOfATryThatBreaksAProofKept(t *testing.T) {
+// A try that writes a proof of its own in place of one kept from an earlier
+// try has that section left out: the proof kept, which Lean took, stays, and
+// the try proves the others beside it.
+func TestProveDoesNotUseASectionForAProofKeptFromATry(t *testing.T) {
 	f := readSumTo(t)
 	replies := []string{
 		badEnsures1,
-		"### proof sumTo_ensures_1\nhave h := sumTo_mul_two n\nomega\n### proof sumTo_ensures_2\nexact bad_tactic\n",
+		"### proof sumTo_ensures_1\nhave h := sumTo_mul_two n\nhave h2 : n * (n + 1) ≤ n * 2000000 := Nat.mul_le_mul_left n (by omega)\nomega\n### proof sumTo_ensures_2\nexact bad_tactic\n",
 	}
 	tries := 0
 	ai := func(context.Context, string) (string, error) {
 		tries++
 		return replies[min(tries, len(replies))-1], nil
 	}
-	out, err := Prove(context.Background(), f, ai, leanRefusing("bad_tactic"), Options{Tries: 2})
+	var log strings.Builder
+	out, err := Prove(context.Background(), f, ai, leanRefusing("bad_tactic"), Options{Tries: 2, Log: &log})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Proved || out.Theorems[0].Proved || !out.Theorems[1].Proved {
-		t.Fatalf("proved %v, theorems %+v", out.Proved, out.Theorems)
+	if !out.Proved || out.Tries != 2 || !out.Theorems[0].Proved || !out.Theorems[1].Proved {
+		t.Fatalf("proved %v after %d tries, theorems %+v:\n%s", out.Proved, out.Tries, out.Theorems, log.String())
 	}
 	if !strings.Contains(out.Source, "  simp [sumTo_mul_two]\n") || strings.Contains(out.Source, "bad_tactic") {
 		t.Errorf("the source:\n%s", out.Source)
 	}
-	// What Lean said last of sumTo_ensures_1 is of the last try, which it
-	// took: of its proof there is nothing to say.
-	if len(out.Theorems[0].Said) != 0 {
-		t.Errorf("said %v", out.Theorems[0].Said)
+	if !strings.Contains(log.String(), "try 2 of 2: the proof of sumTo_ensures_2 in the answer is not used") {
+		t.Errorf("the log:\n%s", log.String())
 	}
 }
 

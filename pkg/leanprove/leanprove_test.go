@@ -318,8 +318,10 @@ func TestProveShowsTheAIWhatWentWrongAndTriesAgain(t *testing.T) {
 	if !out.Proved || out.Tries != 3 {
 		t.Fatalf("proved %v after %d tries", out.Proved, out.Tries)
 	}
-	if !strings.Contains(out.Source, "simp [sumTo_mul_two]") {
-		t.Errorf("the source is not the last answer:\n%s", out.Source)
+	// Lean took the proof of sumTo_ensures_2 in the second try: it is kept,
+	// and the section of the third answer for it is not used.
+	if !strings.Contains(out.Source, "have h := sumTo_mul_two n") || strings.Contains(out.Source, "simp [sumTo_mul_two]") {
+		t.Errorf("the source is not the last answer with the proof kept from the second:\n%s", out.Source)
 	}
 	if !strings.Contains(prompts[0], "Lean (version 4.22.0)") || !strings.Contains(prompts[0], "- sumTo_ensures_2") {
 		t.Errorf("the first prompt:\n%s", prompts[0])
