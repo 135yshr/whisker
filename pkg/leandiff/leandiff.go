@@ -158,7 +158,7 @@ func (r *Report) Problems() []string {
 				where(d.Def), d.Difference.Input, d.Difference.Go, d.Difference.Lean, r.Seed))
 		}
 		if d.ShrinkStuck != "" {
-			out = append(out, fmt.Sprintf("not evaluated by Lean: %s on %s did not end within %s while the difference was made smaller, so a smaller one may be missed (seed %d)",
+			out = append(out, fmt.Sprintf("not evaluated by Lean: %s on %s did not end within %s while the difference was made smaller, so there may be a smaller one (seed %d)",
 				where(d.Def), d.ShrinkStuck, r.PerInput, r.Seed))
 		}
 		if d.Stuck != "" {

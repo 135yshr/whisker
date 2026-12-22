@@ -461,7 +461,7 @@ func TestAnInputLeanDoesNotEvaluateWhileShrinkingIsReported(t *testing.T) {
 	rep := &Report{Seed: 5, PerInput: time.Second, Defs: []DefReport{{Def: &defs[0], Difference: d, ShrinkStuck: stuck}}}
 	want := []string{
 		"differs from Go: scale (f.wsk:1) on x = 40: Go returns 41, Lean returns 400 (seed 5)",
-		"not evaluated by Lean: scale (f.wsk:1) on x = 20 did not end within 1s while the difference was made smaller, so a smaller one may be missed (seed 5)",
+		"not evaluated by Lean: scale (f.wsk:1) on x = 20 did not end within 1s while the difference was made smaller, so there may be a smaller one (seed 5)",
 	}
 	if p := rep.Problems(); strings.Join(p, "\n") != strings.Join(want, "\n") {
 		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(p, "\n"), strings.Join(want, "\n"))
