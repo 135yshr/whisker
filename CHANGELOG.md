@@ -1,3 +1,8 @@
+# [v0.129.0](https://github.com/135yshr/whisker/compare/v0.128.0...v0.129.0) (2026-12-22)
+
+## ✨ New Features
+- [`66e7acb`](https://github.com/135yshr/whisker/commit/66e7acb)  feat: export lean writes calls of strings, unicode and unicode/utf8 as their Lean models (#202) (#230) (Issues: [`#202`](https://github.com/135yshr/whisker/issues/202) [`#230`](https://github.com/135yshr/whisker/issues/230) [`#202`](https://github.com/135yshr/whisker/issues/202) [`#209`](https://github.com/135yshr/whisker/issues/209))
+
 # [v0.128.0](https://github.com/135yshr/whisker/compare/v0.127.0...v0.128.0) (2026-12-22)
 
 ## ✨ New Features
