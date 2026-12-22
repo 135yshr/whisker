@@ -214,7 +214,11 @@ func buildJSONLibrary() []string {
 	return out
 }
 
-// foldRuneTerm is foldRune as a term of r: the runes it changes, one by one.
+// foldRuneTerm is foldRune as a term of r: a search on r, by halves, among
+// the runes it changes. Written as one rune after another, as a chain of
+// 1486, the table took z3 three quarters of the time of an evaluation of a
+// model to read, a third of a second each time, which a search eleven deep
+// takes a few milliseconds of.
 func foldRuneTerm() string {
 	var pairs [][2]rune
 	for r := rune(0x80); r <= 0x10FFFF; r++ {
@@ -223,10 +227,27 @@ func foldRuneTerm() string {
 		}
 	}
 	var b strings.Builder
-	for _, p := range pairs {
-		fmt.Fprintf(&b, "(ite (= r %d) %d ", p[0], p[1])
-	}
-	b.WriteString("r")
-	b.WriteString(strings.Repeat(")", len(pairs)))
+	foldSearch(&b, pairs)
 	return b.String()
+}
+
+// foldSearch writes the term of r that is the rune pairs, in order, say r is
+// folded to, and r for any other: the first half of them under r below the
+// first rune of the rest, and the rest otherwise, down to a few compared one
+// by one.
+func foldSearch(b *strings.Builder, pairs [][2]rune) {
+	if len(pairs) <= 4 {
+		for _, p := range pairs {
+			fmt.Fprintf(b, "(ite (= r %d) %d ", p[0], p[1])
+		}
+		b.WriteString("r")
+		b.WriteString(strings.Repeat(")", len(pairs)))
+		return
+	}
+	half := len(pairs) / 2
+	fmt.Fprintf(b, "(ite (< r %d) ", pairs[half][0])
+	foldSearch(b, pairs[:half])
+	b.WriteByte(' ')
+	foldSearch(b, pairs[half:])
+	b.WriteByte(')')
 }
