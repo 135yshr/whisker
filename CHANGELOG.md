@@ -1,3 +1,8 @@
+# [v0.128.0](https://github.com/135yshr/whisker/compare/v0.127.0...v0.128.0) (2026-12-22)
+
+## ✨ New Features
+- [`63ecac3`](https://github.com/135yshr/whisker/commit/63ecac3)  feat: prove looks for a counterexample with verify before it asks the AI, and refuses a theorem a run breaks (#227) (Issues: [`#227`](https://github.com/135yshr/whisker/issues/227) [`#208`](https://github.com/135yshr/whisker/issues/208))
+
 # [v0.127.0](https://github.com/135yshr/whisker/compare/v0.126.0...v0.127.0) (2026-12-22)
 
 ## ✨ New Features
