@@ -65,6 +65,25 @@ func TestEachDefinitionIsDescribed(t *testing.T) {
 	}
 }
 
+// The definition a Go loop is written as is the file's own, not a function of
+// the program: it is not described, and the function it is written for is,
+// as the one that is compared with Go.
+func TestTheDefinitionOfAGoLoopIsNotDescribed(t *testing.T) {
+	r := exportGo(t,
+		"func Printable(s string) bool {\n\tfor i := 0; i < len(s); i++ {\n\t\tif s[i] < 0x21 || s[i] > 0x7e {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true\n}\n",
+		"fn printable(s String) Bool {\n  lib.printable(s)\n}\n")
+	var names []string
+	for _, d := range r.Defs {
+		names = append(names, d.Name)
+	}
+	if len(r.Defs) != 2 || r.Defs[0].Name != "lib.Printable" || r.Defs[0].Go == nil || r.Defs[1].Name != "printable" {
+		t.Fatalf("defs %v (skipped %v)", names, r.Skipped)
+	}
+	if got := shapeText(r.Defs[0].Params[0].Shape) + " " + shapeText(r.Defs[0].Result); got != "Bytes Bool" {
+		t.Errorf("lib.Printable: %s", got)
+	}
+}
+
 // A Go function's definition says the Go function and Go's own widths, a
 // struct the structure of its fields, and a pointer an Option.
 func TestAGoFunctionsDefinitionIsDescribed(t *testing.T) {

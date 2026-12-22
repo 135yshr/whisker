@@ -174,6 +174,34 @@ func TestProveHoldsTheModelOfAGoFunctionToGo(t *testing.T) {
 	}
 }
 
+// A Go function with a loop is compared with Go as a whole: the definition its
+// loop is written as stays in the model, and is held to Go through it.
+func TestProveComparesAGoFunctionWithALoop(t *testing.T) {
+	short.Skip(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn printable(s String) Bool\n  ensures result || !result\n{\n  lib.printable(s)\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
+		"package lib\n\nfunc Printable(s string) bool {\n\tfor i := 0; i < len(s); i++ {\n\t\tif s[i] < 0x21 || s[i] > 0x7e {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true\n}\n")
+	t.Setenv("WHISKER_PROP_COUNT", "30")
+	ai, calls := countingAI("")
+	withAI(t, ai)
+	var errOut bytes.Buffer
+	code := runProve([]string{path, "-seed", "4", "-tries", "1"}, io.Discard, &errOut)
+	if code != 1 || *calls != 1 || !strings.Contains(errOut.String(), "compared with Go: lib.Printable on 30 inputs, printable on 30 inputs (seed 4)\n") ||
+		strings.Contains(errOut.String(), "not compared") {
+		t.Fatalf("code %d, %d calls:\n%s", code, *calls, errOut.String())
+	}
+
+	// A loop that goes on past a byte that is not printable differs.
+	withAI(t, ai)
+	withPlant(t, replaced(t, "      pure (some false)\n", "      lib.Printable.loop1 s hi (k + 1)\n"))
+	errOut.Reset()
+	code = runProve([]string{path, "-seed", "4"}, io.Discard, &errOut)
+	if code != 1 || *calls != 1 || !strings.Contains(errOut.String(), "  differs from Go: lib.Printable (lib/lib.go:3) on s = ") {
+		t.Errorf("code %d, %d calls:\n%s", code, *calls, errOut.String())
+	}
+}
+
 // A function that takes a struct is not compared yet: it is left out, with
 // why, and the plain function beside it is compared, and the AI asked.
 func TestProveLeavesOutAFunctionOfAStructAndComparesTheRest(t *testing.T) {

@@ -303,7 +303,11 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			}
 			defs.WriteString(e.def(n, bodies[n]))
 			res.Exported = append(res.Exported, n)
-			res.Defs = append(res.Defs, e.defOf(n, bodies[n], bodies[n].recursive || len(g) > 1))
+			// A loop's definition is the file's own, and is held to the
+			// program through the function it is in.
+			if !e.isGoLoop(n) {
+				res.Defs = append(res.Defs, e.defOf(n, bodies[n], bodies[n].recursive || len(g) > 1))
+			}
 		}
 		if len(g) > 1 {
 			defs.WriteString("end\n")
@@ -323,6 +327,16 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	b.WriteString("\nend " + lang + "\n")
 	res.Source = b.String()
 	return res
+}
+
+// isGoLoop says whether n is the definition of a Go function's loop.
+func (e *exporter) isGoLoop(n string) bool {
+	for _, loops := range e.goLoops {
+		if slices.Contains(loops, n) {
+			return true
+		}
+	}
+	return false
 }
 
 // canStop answers which definitions can stop: those with a place of their own,
