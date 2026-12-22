@@ -4,6 +4,7 @@ package verify
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -48,6 +49,30 @@ func unicodeRuns(name string) (runs []uint32, fun string, err error) {
 		return nil, "", fmt.Errorf("unicode.%s is not modeled", name)
 	}
 	return runs, "u_" + name, nil
+}
+
+// UnicodeRuns answers the runs of the classification name of the unicode
+// package (IsUpper), or of the table "table T" (table Han), as the first and
+// the last code point of each: what the models of the unicode package are
+// made of, here and in export lean.
+func UnicodeRuns(name string) ([]uint32, bool) {
+	runs, _, err := unicodeRuns(name)
+	return slices.Clone(runs), err == nil
+}
+
+// UnicodeCaseRuns answers the runs of the case mapping name of the unicode
+// package (ToUpper, SimpleFold), four numbers each: the first and the last
+// code point of the run, and what is added to a code point at an even and
+// at an odd distance from the first.
+func UnicodeCaseRuns(name string) ([]int32, bool) {
+	segs, ok := unicodeCases[name]
+	return slices.Clone(segs), ok
+}
+
+// UnicodeTables are the names of the tables of the unicode package that are
+// modeled, as Go names them (Han, Letter, L).
+func UnicodeTables() []string {
+	return slices.Sorted(maps.Keys(unicodeTableOf))
 }
 
 // inRuns is whether r is in one of runs, as a decision diagram over its
