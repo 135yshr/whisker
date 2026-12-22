@@ -243,7 +243,7 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	lean := setup.check
 	// A proof is about the model: one that differs from the program would
 	// prove what the program does not do, so the two are compared first.
-	if !e.proveCompare()(model{path: file, source: ex.source, res: res, f: f, gp: ex.gp, leanBin: leanBin, lib: setup.lib, dir: leanDir, settings: settings, plant: e.plantLean(), perInput: e.comparePerInput()}, stderr) {
+	if !e.proveCompare()(model{path: file, source: ex.source, res: res, f: f, gp: ex.gp, leanBin: leanBin, lib: setup.lib, dir: leanDir, settings: settings, plant: e.plantLean(), perInput: e.comparePerInput(), goPerCall: e.goPerCall}, stderr) {
 		return 1
 	}
 	if check != "" {

@@ -36,6 +36,9 @@ type runEnv struct {
 	// (comparePerInput when 0).
 	plant    func(string) string
 	perInput time.Duration
+	// goPerCall is the time a run of a function on one input is given in
+	// Go: leandiff.GoCallTimeout when 0.
+	goPerCall time.Duration
 	// solveTimeout is how long the solver is given to find the inputs of
 	// one function that a trial runs first: zero for the compiler's own (see
 	// useSolver).

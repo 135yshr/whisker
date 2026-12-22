@@ -44,6 +44,9 @@ type model struct {
 	// comparePerInput).
 	plant    func(string) string
 	perInput time.Duration
+	// goPerCall is the time a run of a function on one input is given in
+	// Go (leandiff.GoCallTimeout when 0).
+	goPerCall time.Duration
 }
 
 // proveCompare holds the Lean model of an exported file to the program
@@ -130,6 +133,14 @@ type modelRun struct {
 	calls *compiler.Calls
 }
 
+// goCallTime is the time a run of a function on one input is given in Go.
+func (m model) goCallTime() time.Duration {
+	if m.goPerCall != 0 {
+		return m.goPerCall
+	}
+	return leandiff.GoCallTimeout
+}
+
 func (r *modelRun) close() {
 	if r.calls != nil {
 		r.calls.Close()
@@ -151,7 +162,7 @@ func (r *modelRun) run(d *leanexport.Def, cases [][]rt.Value) ([]leandiff.Outcom
 		if err != nil {
 			return nil, err
 		}
-		calls.Timeout = leandiff.GoCallTimeout
+		calls.Timeout = r.m.goCallTime()
 		r.calls = calls
 	}
 	args := make([][]string, len(cases))
@@ -229,7 +240,7 @@ func (r *modelRun) runGo(f *goreader.Func, cases [][]rt.Value) ([]leandiff.Outco
 	var got []verify.GoOutcome
 	var err error
 	if each, ok := r.goRun.(eachRun); ok {
-		got, err = each.RunEach(f, cases, leandiff.GoCallTimeout)
+		got, err = each.RunEach(f, cases, r.m.goCallTime())
 	} else {
 		got, err = r.goRun.Run(f, cases)
 	}

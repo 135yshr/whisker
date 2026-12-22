@@ -226,9 +226,12 @@ func TestProveComparesAGoFunctionWithALoop(t *testing.T) {
 // input on which it recurses past its stack is left out and counted, and the
 // rest are compared.
 func TestProveLeavesOutAnInputThatRunsAGoFunctionOutOfStack(t *testing.T) {
-	// Not parallel: under the load of other tests an input that runs out of stack can run out of time first, and is then left out as slow (#238).
+	t.Parallel()
 	short.Skip(t)
 	offlineGo(t)
+	// Under the load of other tests an input that runs out of stack can run
+	// out of 2s first, and is then left out as slow (#238): it has a minute.
+	setEnv(t).goPerCall = time.Minute
 	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn down(n Int) Int\n  ensures true\n{\n  lib.down(n)\n}\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
 		"package lib\n\nfunc Down(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn Down(n-1) + 1\n}\n")
