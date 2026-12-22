@@ -277,17 +277,26 @@ func encoder(ns string, s leanexport.Shape, x string, n *int) string {
 }
 
 // Eval evaluates the file that src is, run in a folder of its own, and
-// answers the lines its #eval lines wrote. An input that takes longer than
-// perInput is the last evaluated: Lean is stopped there.
-type Eval func(ctx context.Context, src string, perInput time.Duration) (Evaluated, error)
+// answers the lines its #eval lines wrote. Lean is stopped where it takes
+// longer than the limits give it: to take the definitions, up to the start
+// line, or to evaluate one input, after it. Nothing else bounds it, so it ends
+// within the time to take the definitions and that of each input.
+type Eval func(ctx context.Context, src string, limits Limits) (Evaluated, error)
+
+// Limits are the times an Eval gives Lean: Start to take the definitions, and
+// PerInput to evaluate each input.
+type Limits struct {
+	Start, PerInput time.Duration
+}
 
 // Evaluated is what an Eval came to.
 type Evaluated struct {
 	// Lines are the lines the #eval lines wrote, in order.
 	Lines []string
 	// Stuck says that Lean was stopped, as the evaluation after the last line
-	// took longer than it is given.
-	Stuck bool
+	// took longer than it is given; NotStarted that it was stopped before
+	// the start line, as it took longer to take the definitions.
+	Stuck, NotStarted bool
 	// Output is what Lean printed, and Status what it ended with.
 	Output string
 	Status int
@@ -300,7 +309,7 @@ const pollEvery = 50 * time.Millisecond
 // each file. Lean is given a large stack, as the program is: a definition
 // that calls itself deep is evaluated as deep as Go runs it.
 func RunEval(bin, dir string) Eval {
-	return func(ctx context.Context, src string, perInput time.Duration) (Evaluated, error) {
+	return func(ctx context.Context, src string, limits Limits) (Evaluated, error) {
 		work, err := os.MkdirTemp(dir, "compare-*")
 		if err != nil {
 			return Evaluated{}, err
@@ -328,15 +337,21 @@ func RunEval(bin, dir string) Eval {
 		}()
 		path := filepath.Join(work, outFile)
 		var lines []string
-		last := time.Now()
+		began := time.Now()
+		last := began
 		tick := time.NewTicker(pollEvery)
 		defer tick.Stop()
+		// stop stops Lean, whose end then says nothing more.
+		stop := func() {
+			cancel()
+			<-done
+		}
 		for {
 			select {
 			case <-done:
 				lines = readLines(path)
 				if ctx.Err() != nil {
-					return Evaluated{}, fmt.Errorf("lean did not finish: %w", ctx.Err())
+					return Evaluated{Lines: lines, Output: out.String()}, ctx.Err()
 				}
 				ev := Evaluated{Lines: lines, Output: out.String()}
 				if exit, ok := errors.AsType[*exec.ExitError](werr); ok {
@@ -351,11 +366,13 @@ func RunEval(bin, dir string) Eval {
 					lines, last = now, time.Now()
 				}
 				// The time an input has starts once the definitions are
-				// elaborated.
-				if len(lines) > 0 && time.Since(last) > perInput {
-					cancel()
-					// Lean is stopped: what it ends with says nothing more.
-					<-done
+				// elaborated, which has a time of its own.
+				switch {
+				case len(lines) == 0 && time.Since(began) > limits.Start:
+					stop()
+					return Evaluated{NotStarted: true, Output: out.String()}, nil
+				case len(lines) > 0 && time.Since(last) > limits.PerInput:
+					stop()
 					return Evaluated{Lines: lines, Stuck: true, Output: out.String()}, nil
 				}
 			}

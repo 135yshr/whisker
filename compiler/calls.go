@@ -54,17 +54,16 @@ const (
 	CallTimedOut = "timeout"
 )
 
-// BuildCalls builds the program in srcPath as one that does nothing but call
-// fns, pure functions of it, on the inputs it reads (see rttesting.ServeCalls):
-// `prove` runs them so, to hold the Lean model of each to the program. It is
-// built as TryContracts builds its program, from the program's declarations
-// alone, and run as RunCall runs one, in an empty directory with nothing of
-// the environment but what a program needs. Close removes it.
-func (c *Compiler) BuildCalls(srcPath string, fns []string) (*Calls, error) {
-	source, err := os.ReadFile(srcPath)
-	if err != nil {
-		return nil, &ReadError{Path: srcPath, Err: err}
-	}
+// BuildCalls builds source, the program of the file at srcPath as it was
+// read, as one that does nothing but call fns, pure functions of it, on the
+// inputs it reads (see rttesting.ServeCalls): `prove` runs them so, to hold
+// the Lean model of each to the program, and gives the bytes the model was
+// written from, so that both are of one program though the file changes. It
+// is built as TryContracts builds its program, from the program's
+// declarations alone, beside srcPath, and run as RunCall runs one, in an
+// empty directory with nothing of the environment but what a program needs.
+// Close removes it.
+func (c *Compiler) BuildCalls(srcPath string, source []byte, fns []string) (*Calls, error) {
 	name := filepath.Base(srcPath)
 	prog, err := c.parse(string(source), name)
 	if err != nil {
@@ -114,7 +113,7 @@ const (
 // that ends the program, or does not end in time, is answered so, and the
 // calls after it are made by the program started again. Many calls are shared
 // among a few runs of the program at once. The error is a program that could
-// not be run, or that answered what it was not asked.
+// not be run, or that answered what it was not asked or what cannot be read.
 func (cs *Calls) Run(fn string, args [][]string) ([]CallOutcome, error) {
 	if why, ok := cs.NotServed[fn]; ok {
 		return nil, fmt.Errorf("error: %s cannot be called: %s", fn, why)
@@ -192,15 +191,21 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 		return nil, fmt.Errorf("error: the program that calls %s could not start: %w", fn, err)
 	}
 	lines := make(chan string)
+	// readErr is what stopped the reading of a line, once lines is closed:
+	// an answer longer than maxAnswer. lines is closed as soon as reading
+	// stops, before what is left is drained, so that the error is not held
+	// up by a call after it that does not end.
+	var readErr error
 	go func() {
-		defer close(lines)
 		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 0, 64*1024), 1<<24)
+		sc.Buffer(make([]byte, 0, 64*1024), maxAnswer)
 		for sc.Scan() {
 			if text, ok := strings.CutPrefix(sc.Text(), rttesting.CallMark+"\t"); ok {
 				lines <- text
 			}
 		}
+		readErr = sc.Err()
+		close(lines)
 		// What is left unread would hold the program up.
 		_, _ = io.Copy(io.Discard, stdout)
 	}()
@@ -215,6 +220,13 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 		select {
 		case line, ok := <-lines:
 			if !ok {
+				if readErr != nil {
+					// The program may still be running a call: it is
+					// stopped, not waited for.
+					cancel()
+					_ = cmd.Wait()
+					return nil, fmt.Errorf("error: the program that calls %s answered what cannot be read: %w", fn, readErr)
+				}
 				_ = cmd.Wait()
 				said := firstLineOf(strings.TrimSpace(stderr.String()))
 				if said == "" {
@@ -238,6 +250,10 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 	_ = cmd.Wait()
 	return out, nil
 }
+
+// maxAnswer is the longest line of the program that is read: a longer answer
+// is a program that cannot be compared, not an outcome of the call.
+const maxAnswer = 1 << 24
 
 // readCallOutcome reads an answer of rttesting.ServeCalls.
 func readCallOutcome(line string) (CallOutcome, error) {

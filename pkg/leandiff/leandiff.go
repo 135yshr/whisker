@@ -14,7 +14,8 @@
 // one on which it stops for want of stack. Where the program stops on a defect
 // or a Go panic, the model must give `.error` of the same kind. A definition
 // that Lean does not evaluate on an input in the time it is given is not
-// passed.
+// passed. A definition that takes or gives a type the comparison does not
+// draw or read yet is left out, and the report says why.
 package leandiff
 
 import (
@@ -35,12 +36,17 @@ import (
 )
 
 // InputTimeout is how long Lean is given to evaluate a definition on one
-// input.
-const InputTimeout = 30 * time.Second
+// input, and StartTimeout how long it is given to take the definitions before
+// it evaluates the first: as long as prove gives it to check a file.
+const (
+	InputTimeout = 30 * time.Second
+	StartTimeout = 10 * time.Minute
+)
 
 // maxShrinkRounds bounds how many times an input that differs is made
-// smaller, and maxCandidates how many smaller ones are tried each time: each
-// time is a run of Go and of Lean.
+// smaller, and maxCandidates how many smaller ones of each argument are tried
+// each time, so that one argument with many does not keep the next from
+// being made smaller: each time is a run of Go and of Lean.
 const (
 	maxShrinkRounds = 100
 	maxCandidates   = 64
@@ -98,8 +104,9 @@ type Config struct {
 	Run  Run
 	Eval Eval
 	// PerInput is how long Lean is given for one input: InputTimeout when it
-	// is zero.
-	PerInput time.Duration
+	// is zero. Start is how long it is given to take the definitions:
+	// StartTimeout when it is zero.
+	PerInput, Start time.Duration
 }
 
 // Report is what Compare found.
@@ -121,8 +128,12 @@ type DefReport struct {
 	Skipped          map[string]int
 	// Difference is the smallest input found on which the two differ.
 	Difference *Difference
-	// Stuck is the input Lean did not evaluate in time, when it did not.
-	Stuck string
+	// Stuck is the input Lean did not evaluate in time, when it did not;
+	// ShrinkStuck the one it did not while Difference was made smaller.
+	Stuck, ShrinkStuck string
+	// Left, when set, says why the definition is not compared at all: it
+	// takes or gives a type the comparison does not draw or read yet.
+	Left string
 }
 
 // Difference is an input on which the program and the model differ: the
@@ -142,11 +153,15 @@ func (r *Report) Failed() bool {
 func (r *Report) Problems() []string {
 	var out []string
 	for _, d := range r.Defs {
-		switch {
-		case d.Difference != nil:
+		if d.Difference != nil {
 			out = append(out, fmt.Sprintf("differs from Go: %s on %s: Go %s, Lean %s (seed %d)",
 				where(d.Def), d.Difference.Input, d.Difference.Go, d.Difference.Lean, r.Seed))
-		case d.Stuck != "":
+		}
+		if d.ShrinkStuck != "" {
+			out = append(out, fmt.Sprintf("not evaluated by Lean: %s on %s did not end within %s while the difference was made smaller, so it is not compared with Go (seed %d)",
+				where(d.Def), d.ShrinkStuck, r.PerInput, r.Seed))
+		}
+		if d.Stuck != "" {
 			out = append(out, fmt.Sprintf("not evaluated by Lean: %s on %s did not end within %s, so it is not compared with Go (seed %d)",
 				where(d.Def), d.Stuck, r.PerInput, r.Seed))
 		}
@@ -156,13 +171,32 @@ func (r *Report) Problems() []string {
 
 // Summary says how many inputs each definition was compared on: `compared
 // with Go: half on 100 inputs, lib.Clamp on 60 of 100 inputs (40 refused by
-// its requires) (seed 5)`.
+// its requires) (seed 5)`, or `compared with Go: no definition (seed 5)` when
+// every one was left out.
 func (r *Report) Summary() string {
-	parts := make([]string, len(r.Defs))
-	for i, d := range r.Defs {
-		parts[i] = d.Def.Name + " on " + d.counted()
+	var parts []string
+	for _, d := range r.Defs {
+		if d.Left == "" {
+			parts = append(parts, d.Def.Name+" on "+d.counted())
+		}
+	}
+	if len(parts) == 0 {
+		parts = []string{"no definition"}
 	}
 	return fmt.Sprintf("compared with Go: %s (seed %d)", strings.Join(parts, ", "), r.Seed)
+}
+
+// LeftOut are the lines that say which definitions were not compared, and
+// why: `not compared with Go: shift (shift.wsk:6), as its parameter p is of
+// the type Point, which the comparison does not draw yet`.
+func (r *Report) LeftOut() []string {
+	var out []string
+	for _, d := range r.Defs {
+		if d.Left != "" {
+			out = append(out, fmt.Sprintf("not compared with Go: %s, as %s", where(d.Def), d.Left))
+		}
+	}
+	return out
 }
 
 // counted says how many inputs a definition was compared on.
@@ -204,25 +238,31 @@ type target struct {
 	gens  []rttesting.Gen
 	cases [][]rt.Value
 	got   []Outcome
-	rep   *DefReport
+	// at is the index of its report in the Report's Defs.
+	at  int
+	rep *DefReport
 }
 
-// Compare compares each definition with the program it was written from. The
-// error is a comparison that could not be made: a definition that takes a
-// type no input can be drawn of, a program that could not be run, a Lean that
-// did not take the definitions or stopped, or a definition every input of
-// which was left out.
+// Compare compares each definition with the program it was written from, but
+// those that take or give a type no input can be drawn of or that cannot be
+// read, which it leaves out with why. The error is a comparison that could not
+// be made: a program that could not be run, a Lean that did not take the
+// definitions or stopped, or a definition every input of which was left out.
 func Compare(ctx context.Context, c Config) (*Report, error) {
 	if c.PerInput == 0 {
 		c.PerInput = InputTimeout
+	}
+	if c.Start == 0 {
+		c.Start = StartTimeout
 	}
 	rep := &Report{Seed: c.Seed, PerInput: c.PerInput}
 	var targets []*target
 	for i := range c.Defs {
 		d := &c.Defs[i]
-		gens, err := gensOf(d)
-		if err != nil {
-			return nil, fmt.Errorf("%s cannot be compared with Go: %w", where(d), err)
+		gens, left := gensOf(d)
+		if left != "" {
+			rep.Defs = append(rep.Defs, DefReport{Def: d, Left: left})
+			continue
 		}
 		n := c.Count
 		if len(gens) == 0 {
@@ -230,6 +270,7 @@ func Compare(ctx context.Context, c Config) (*Report, error) {
 			n = 1
 		}
 		t := &target{def: d, gens: gens, cases: verify.DrawInputs(gens, c.Seed, n)}
+		var err error
 		if t.got, err = c.Run(d, t.cases); err != nil {
 			return nil, err
 		}
@@ -241,6 +282,8 @@ func Compare(ctx context.Context, c Config) (*Report, error) {
 				return nil, fmt.Errorf("%s cannot be compared with Go: on %s, %s", where(d), showArgs(d, t.cases[i]), o.Fail)
 			}
 		}
+		rep.Defs = append(rep.Defs, DefReport{Def: d, Inputs: len(t.cases), Skipped: map[string]int{}})
+		t.at = len(rep.Defs) - 1
 		targets = append(targets, t)
 	}
 
@@ -249,16 +292,13 @@ func Compare(ctx context.Context, c Config) (*Report, error) {
 	var owners []*target
 	var indexes []int
 	for _, t := range targets {
-		rep.Defs = append(rep.Defs, DefReport{Def: t.def, Inputs: len(t.cases), Skipped: map[string]int{}})
+		t.rep = &rep.Defs[t.at]
 		for i, o := range t.got {
 			if o.Skip == "" {
 				evals = append(evals, evaluation{def: t.def, args: t.cases[i]})
 				owners, indexes = append(owners, t), append(indexes, i)
 			}
 		}
-	}
-	for i, t := range targets {
-		t.rep = &rep.Defs[i]
 	}
 	results, stuck, err := c.evaluate(ctx, evals)
 	if err != nil {
@@ -288,14 +328,14 @@ func Compare(ctx context.Context, c Config) (*Report, error) {
 			}
 		}
 		if t.rep.Stuck != "" {
-			rep.Defs = rep.Defs[:slices.IndexFunc(rep.Defs, func(d DefReport) bool { return d.Def == t.def })+1]
+			rep.Defs = rep.Defs[:t.at+1]
 			return rep, nil
 		}
 		if t.rep.Compared == 0 {
 			return nil, fmt.Errorf("%s cannot be compared with Go: none of its %s was compared (%s)", where(t.def), plural(t.rep.Inputs, "input"), t.rep.counted())
 		}
 		if first >= 0 {
-			if t.rep.Difference, err = c.shrink(ctx, t, t.cases[first]); err != nil {
+			if t.rep.Difference, t.rep.ShrinkStuck, err = c.shrink(ctx, t, t.cases[first]); err != nil {
 				return nil, err
 			}
 		}
@@ -326,9 +366,22 @@ func (c Config) evaluate(ctx context.Context, evals []evaluation) (results []lea
 	if err != nil {
 		return nil, -1, err
 	}
-	ev, err := c.Eval(ctx, src, c.PerInput)
+	ev, err := c.Eval(ctx, src, Limits{Start: c.Start, PerInput: c.PerInput})
 	if err != nil {
+		if n := len(ev.Lines); n > 0 && n <= len(evals) {
+			e := evals[n-1]
+			return nil, -1, fmt.Errorf("lean did not finish evaluating %s on %s: %w", where(e.def), showArgs(e.def, e.args), err)
+		}
 		return nil, -1, fmt.Errorf("lean could not be run to evaluate the definitions: %w", err)
+	}
+	if ev.NotStarted {
+		var names []string
+		for _, e := range evals {
+			if !slices.Contains(names, where(e.def)) {
+				names = append(names, where(e.def))
+			}
+		}
+		return nil, -1, fmt.Errorf("lean did not take the definitions within %s, so it evaluated none of %s", c.Start, strings.Join(names, ", "))
 	}
 	lines := ev.Lines
 	if len(lines) == 0 || lines[0] != startLine {
@@ -419,13 +472,16 @@ func showOutcome(o Outcome) string {
 // shrink makes an input on which t differs as small as it still differs on, a
 // round at a time: each round, the inputs one argument smaller are run in Go
 // and evaluated in Lean together, and the first that still differs is kept.
-func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (*Difference, error) {
+// stuck is the first input smaller Lean did not evaluate in time: shrinking
+// goes on from one before it that still differs, stops there when none does,
+// and it is reported either way.
+func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (d *Difference, stuck string, err error) {
 	cur := args
 	for range maxShrinkRounds {
 		var cands [][]rt.Value
 		for j := range cur {
-			for _, s := range t.gens[j].Shrink(cur[j]) {
-				if len(cands) == maxCandidates {
+			for i, s := range t.gens[j].Shrink(cur[j]) {
+				if i == maxCandidates {
 					break
 				}
 				next := slices.Clone(cur)
@@ -436,9 +492,9 @@ func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (*Differ
 		if len(cands) == 0 {
 			break
 		}
-		got, err := c.Run(t.def, cands)
-		if err != nil {
-			return nil, err
+		var got []Outcome
+		if got, err = c.Run(t.def, cands); err != nil {
+			return nil, "", err
 		}
 		var evals []evaluation
 		var kept []int
@@ -448,9 +504,10 @@ func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (*Differ
 				kept = append(kept, i)
 			}
 		}
-		results, _, err := c.evaluate(ctx, evals)
-		if err != nil {
-			return nil, err
+		var results []leanResult
+		var hung int
+		if results, hung, err = c.evaluate(ctx, evals); err != nil {
+			return nil, "", err
 		}
 		found := false
 		for e, r := range results {
@@ -459,22 +516,30 @@ func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (*Differ
 				break
 			}
 		}
+		// A hang is reported whether or not one before it still differs;
+		// the first is kept.
+		if hung >= 0 && stuck == "" {
+			stuck = showArgs(t.def, evals[hung].args)
+		}
 		if !found {
 			break
 		}
 	}
 	got, err := c.Run(t.def, [][]rt.Value{cur})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	results, stuck, err := c.evaluate(ctx, []evaluation{{def: t.def, args: cur}})
+	results, hung, err := c.evaluate(ctx, []evaluation{{def: t.def, args: cur}})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	if len(got) != 1 || got[0].Skip != "" || got[0].Fail != "" || stuck >= 0 || len(results) != 1 {
-		return nil, fmt.Errorf("%s differs from Go on %s, which could not be run again", where(t.def), showArgs(t.def, cur))
+	if hung >= 0 {
+		return nil, "", fmt.Errorf("%s differs from Go on %s, which Lean did not evaluate again within %s", where(t.def), showArgs(t.def, cur), c.PerInput)
 	}
-	return &Difference{Input: showArgs(t.def, cur), Go: showOutcome(got[0]), Lean: results[0].String()}, nil
+	if len(got) != 1 || got[0].Skip != "" || got[0].Fail != "" || len(results) != 1 {
+		return nil, "", fmt.Errorf("%s differs from Go on %s, which could not be run again", where(t.def), showArgs(t.def, cur))
+	}
+	return &Difference{Input: showArgs(t.def, cur), Go: showOutcome(got[0]), Lean: results[0].String()}, stuck, nil
 }
 
 // showArgs writes an input as a report shows it: `x = 11, s = "ab"`, a Go
@@ -498,12 +563,15 @@ func showArgs(d *leanexport.Def, args []rt.Value) string {
 }
 
 // gensOf are the generators of a definition's parameters: a Go function's as
-// verify draws them, a Whisker function's as a prop_ function's are.
-func gensOf(d *leanexport.Def) ([]rttesting.Gen, error) {
-	gens := make([]rttesting.Gen, len(d.Params))
+// verify draws them, a Whisker function's as a prop_ function's are. left,
+// when set, says why the definition is not compared instead: a parameter no
+// input is drawn of, or a result that is not read back.
+func gensOf(d *leanexport.Def) (gens []rttesting.Gen, left string) {
+	gens = make([]rttesting.Gen, len(d.Params))
 	for i, p := range d.Params {
+		notDrawn := fmt.Sprintf("its parameter %s is of the type %s, which the comparison does not draw yet", p.Name, paramType(d, p))
 		if p.Shape.Kind == leanexport.ShapeUnknown {
-			return nil, fmt.Errorf("parameter %s is of a type the comparison does not read", p.Name)
+			return nil, notDrawn
 		}
 		if d.Go != nil {
 			gens[i] = verify.GoGen(p.GoType)
@@ -515,14 +583,34 @@ func gensOf(d *leanexport.Def) ([]rttesting.Gen, error) {
 			g, ok = rttesting.GenFor(name)
 		}
 		if !ok {
-			return nil, fmt.Errorf("parameter %s is of the type %s, which no input is drawn of", p.Name, p.Type)
+			return nil, notDrawn
 		}
 		gens[i] = g
 	}
 	if d.Result.Kind == leanexport.ShapeUnknown {
-		return nil, errors.New("its result is of a type the comparison does not read")
+		return nil, "its result is of " + resultType(d) + ", which the comparison does not read yet"
 	}
-	return gens, nil
+	return gens, ""
+}
+
+// paramType names the type of a parameter as the program writes it.
+func paramType(d *leanexport.Def, p leanexport.DefParam) string {
+	if d.Go != nil {
+		return p.GoType.Go
+	}
+	return types.Spell(p.Type)
+}
+
+// resultType names the type of a definition's value as the program writes
+// it: "the type Point", or "a type" where there is no one type to name.
+func resultType(d *leanexport.Def) string {
+	switch {
+	case d.Go != nil && len(d.Go.Results) == 1:
+		return "the type " + d.Go.Results[0].Type.Go
+	case d.Func != nil && d.ResultType != nil:
+		return "the type " + types.Spell(d.ResultType)
+	}
+	return "a type"
 }
 
 // TypeName is the name rttesting.GenFor knows a Whisker type by, as the

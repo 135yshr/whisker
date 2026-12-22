@@ -807,7 +807,7 @@ sorry:
     match abs x with | .ok result => (result >= 0) | .error _ => False := by sorry
 
 The output goes to standard output, or to the file given with -o. A function that
-cannot be written (it uses a list or a dict, or has a parameter
+cannot be written (it uses a dict or a type that contains itself, or has a parameter
 with no type) is reported on standard error as "skipped: f (reason)". So is
 a function with side effects ("skipped: f (has side effects)"), in the order they appear in the file. None of
 them changes the exit status; the command fails only when nothing can be written.
@@ -819,6 +819,19 @@ and wrap around as Go's do. A String is its bytes, Whisker.Bytes (List UInt8), s
 theorem about every string covers those that are not valid UTF-8; len("é") is 2. A
 theorem assumes each String parameter is shorter than 2^63 bytes, as a Go string is
 (2^31 where a Go len in the module gives a 32-bit int).
+
+A struct of the program is a Lean structure, a sum type an inductive, a new type a
+structure of one field, value, Option[T] Lean's Option and Result[T, E] an inductive
+of the file's with Ok and Err; each derives DecidableEq, so == compares field by field.
+A type that contains itself, or holds a Float, a Rune, a dict or a function, is not
+written yet, and a function that uses one is skipped, with the type and field named.
+
+A Go loop that verify reads is a def of its own (lib.F.loop1), recursive on its index
+and then carrying its termination proof (a loop whose body always returns is not
+recursive and needs none): a search gives what its body returns, a fold the
+variables it assigns. A range over the runes of a string, which verify reads, is not
+written yet: its function is skipped. s[i] of a Go string is its byte, a UInt8, and s[i:j] its bytes;
+an index out of range gives .error .index.
 
 export go
 
@@ -902,13 +915,24 @@ inputs (WHISKER_PROP_COUNT), the edges of its types first, then drawn from the s
 Where Go returns, Lean must give the same value; where Go stops on a defect, Lean
 must give .error of the same kind. Inputs its requires refuses, or that stop on a
 contract or run past Go's stack or 2 seconds, are left out and counted. Where the
-two differ, or Lean does not evaluate an input within 30 seconds, nothing is asked
-and the smallest such input is reported:
+two differ, or Lean does not evaluate an input within 30 seconds (each input has its
+own, after the 10 minutes Lean has to take the definitions), nothing is asked and
+the smallest such input is reported:
 
   differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)
 
+A definition that takes or gives a type no input is drawn of yet (a struct or sum
+type of the program, an Option or a Result) is not compared: a line names it, and why.
+
+To compare, prove builds the program and runs it, as verify does: its functions with
+none of the top level's effects, and the Go functions of your module it calls. The
+runs have your permissions and are not sandboxed, and the Whisker runtime the
+compiler chose (a source tree of Whisker at or above the working directory) runs
+too. Run prove only on a file, and in a checkout, you trust.
+
 The AI is not trusted: Lean decides. The AI writes only the proofs, never the
-statements, which stay as export lean wrote them. An answer that uses sorry, admit,
+statements, which stay as export lean wrote them, nor the termination proof of a Go
+loop's recursive definition, which export lean writes. An answer that uses sorry, admit,
 axiom or native_decide, or that adds a notation, an instance, an option or a
 command, is turned away before Lean sees it. A proof is taken only when Lean ends
 with status 0, reports no error and no sorry, and every theorem and definition
