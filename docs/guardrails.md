@@ -33,11 +33,14 @@ cannot show. A check that cannot reach a decision is a failure, not a pass.
 | Command | What it checks | Refuses |
 |---|---|---|
 | `whisker verify -strict [files]` | Each pure function is proved with the z3 solver. A function with a contract: no input that meets its `requires` breaks its `ensures`. A function with no contract: its divisions hold, and the `requires` of the functions it calls hold. `-strict` also checks purity strictly. | a counterexample (confirmed by a run in Go when it goes through Go); a function z3 could not decide; a Go function read whose model differs from Go on one of 100 inputs; a function with a contract that cannot be translated, so it is not proved; a pure function that calls a value of unknown type or a method of a Go value that is not read |
-| `whisker guard -since <rev> [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a pure function made `effect fn`; a function with a contract removed (a rename that keeps the contract is information, see below); a Go import added; where the module's Go changed, a Go function the proofs read that is no longer pure, or that depends on a Go package it did not |
-| `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files. Both always run, so every problem is shown. With no files, it refuses once, or passes with `-allow-empty`. | whatever either of the two refuses; no files (unless `-allow-empty`); the exit status is 1 |
+| `whisker guard -since <rev> [files]` | Each file's declarations are compared with the ones it had at a git revision. | a `requires` or `ensures` clause removed or rewritten; a pure function made `effect fn`; a function with a contract removed (a rename that keeps the contract is information, see below); a Go import added; where the module's Go changed, a Go function the proofs read that is no longer pure, or that depends on a Go package it did not; the proof file `foo.lean` of a `foo.wsk` that still has a contract removed |
+| `whisker check [-since <rev>] [-timeout d] [-no-lean] [-allow-empty] [files]` | Runs `verify -strict`, then `guard -since` when `-since` is given, on the same files, then `prove -check foo.lean foo.wsk` for each `foo.wsk` with a proof file `foo.lean` beside it. Each always runs, so every problem is shown. With no files, it refuses once, or passes with `-allow-empty`. | whatever `verify` or `guard` refuses; a proof Lean does not take, or a theorem with no proof in the proof file; a proof file with no Lean on the `PATH` (unless `-no-lean`, which skips the Lean proofs and says so); no files (unless `-allow-empty`); the exit status is 1 |
 
 `verify` needs [z3](https://github.com/Z3Prover/z3) on the `PATH`. Without it,
-`verify` and `check` fail and say how to install it.
+`verify` and `check` fail and say how to install it. A file with a proof file
+needs [Lean 4](https://lean-lang.org) too: without it `check` fails and says
+so, since a proof nobody checked is not a pass; `-no-lean` skips the Lean
+proofs on a machine that has none, and says so.
 
 A file with `import go` needs more: `verify` and `check` read the types of its Go
 packages as a build does, so they need the Go toolchain too, and may use the
@@ -121,7 +124,15 @@ For a change, a person reads:
 2. the `fn` lines of new or changed functions, to see whether they are `effect fn`;
 3. the `requires` and `ensures` clauses of new or changed functions, to see
    whether they are the promises wanted;
-4. the `import go` lines.
+4. the `import go` lines;
+5. that the proof file `foo.lean` beside each `foo.wsk` that has one is still
+   there. Its proofs need no review: `check` has Lean check them again on each
+   run, with the statements and definitions written from the source, so only
+   what is between its `-- whisker:` markers is taken from it. A `guard` line
+   `foo.wsk: proof file foo.lean removed` is a loosening. A `check -since` line
+   `foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1`
+   is information: it names a theorem whose Go changed, which Lean has taken
+   again (or refused, which fails `check`).
 
 A pure function may call a Go function of the program's own module when Whisker
 reads all of it (no writes to slices from outside or that share their elements, no maps, floating point, loops other than a search or a fold, calls
@@ -255,6 +266,21 @@ The whole of it, for a Go module that has no Whisker yet:
    main.wsk: compared because the Go of its module changed since origin/main (password/password.go)
    main.wsk: Go password.NewPassword, which the proofs read, depends on the Go package "strings" now, and did not at origin/main (as a Go import added)
    ```
+
+   A theorem proved in Lean is gated the same way. Write its proofs beside
+   the file with `whisker prove main.wsk -o main.lean` and commit both: each
+   `check` then runs `whisker prove -check main.lean main.wsk`, with no AI, so
+   a change to the Go a Lean theorem reads is checked by Lean too, and
+   `check -since` names each theorem whose definitions changed:
+
+   ```text
+   main.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since origin/main
+   proved by main.lean: clamp_ensures_1
+   ```
+
+   A proof Lean no longer takes fails `check` with what Lean said, and so does
+   a theorem `main.lean` has no proof of, as of an `ensures` added: `whisker
+   prove main.wsk -o main.lean` asks the AI for those and keeps the others.
 5. **Know what a proof rests on.** `go/types`, Whisker's Go reader, z3, the Go
    compiler, the bridge between Whisker and Go, and the models of `strings`,
    `unicode`, `unicode/utf8`, `regexp`, `encoding/json` and `time` are

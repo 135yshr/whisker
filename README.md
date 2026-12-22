@@ -89,7 +89,7 @@ whisker run hello.wsk
 | `whisker lint [files...]` | Run static analysis |
 | `whisker verify [files...]` | Prove the contracts of pure functions with z3 |
 | `whisker guard -since <rev>` | Report contracts, effects and the Go the proofs read loosened since a git revision |
-| `whisker check [-since <rev>]` | `verify -strict`, and with `-since` also `guard`: the one command for CI or an agent hook |
+| `whisker check [-since <rev>]` | `verify -strict`, with `-since` also `guard`, and `prove -check` of each committed proof file: the one command for CI or an agent hook |
 | `whisker export lean <file.wsk>` | Write pure functions and their contracts as Lean 4 |
 | `whisker export go <file.wsk> -o <dir>` | Write the file as a Go package that a Go service imports, its contracts checked on every call |
 | `whisker prove <file.wsk>` | Have an AI prove those contracts in Lean 4, every proof checked by Lean |

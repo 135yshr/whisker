@@ -1,3 +1,8 @@
+# [v0.127.0](https://github.com/135yshr/whisker/compare/v0.126.0...v0.127.0) (2026-12-22)
+
+## ✨ New Features
+- [`68b9254`](https://github.com/135yshr/whisker/commit/68b9254)  feat: check runs prove -check on the proof file beside each file, and guard reports one removed (#207) (#226) (Issues: [`#207`](https://github.com/135yshr/whisker/issues/207) [`#226`](https://github.com/135yshr/whisker/issues/226) [`#207`](https://github.com/135yshr/whisker/issues/207) [`#205`](https://github.com/135yshr/whisker/issues/205))
+
 # [v0.126.0](https://github.com/135yshr/whisker/compare/v0.125.0...v0.126.0) (2026-12-22)
 
 ## ✨ New Features
