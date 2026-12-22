@@ -90,6 +90,7 @@ func numbers[T uint32 | int32](ns []T) string {
 }
 
 func TestTheLibrarysUnicodeIsGos(t *testing.T) {
+	t.Parallel()
 	const path = "../../lean/Whisker/Unicode.lean"
 	want := unicodeSource()
 	if *updateUnicode {

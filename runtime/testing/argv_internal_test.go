@@ -9,6 +9,7 @@ import (
 )
 
 func TestSourceArgs(t *testing.T) {
+	t.Parallel()
 	argv, raw, ok := sourceArgs([]rt.Value{
 		rt.NewInt(math.MinInt64), rt.NewUInt(5), rt.NewFloat(-1), rt.NewFloat(1e21), rt.NewString("a\"\n字"), rt.NewString("\xff"),
 		rt.NewRune('\''), rt.NewList(), rt.NewTuple(rt.NewBool(true), rt.NewInt(-1)),

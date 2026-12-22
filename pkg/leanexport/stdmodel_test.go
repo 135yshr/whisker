@@ -50,6 +50,7 @@ func TestACallOfAStdFunctionIsACallOfTheLibrarysModel(t *testing.T) {
 
 // [#240] A file that calls no model does not import them.
 func TestAFileThatCallsNoModelDoesNotImportThem(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn half(n Int, d Int) Int { n / d }\n")
 	if strings.Contains(r.Source, "Whisker.Std") {
 		t.Errorf("got:\n%s", r.Source)
@@ -59,6 +60,7 @@ func TestAFileThatCallsNoModelDoesNotImportThem(t *testing.T) {
 // [#240] A file that declares a name of the library cannot import it, and so
 // has no models: a function that calls one is left out, with the reason.
 func TestAFileThatCannotImportTheLibraryCallsNoModel(t *testing.T) {
+	t.Parallel()
 	r := export(t, "type Bytes struct { n Int }\n\nfn f(b Bytes, s String) Int { b.n + len(upper(s)) }\n", withTheorems)
 	if why := skippedFor(r, "f"); !strings.Contains(why, "which the file cannot import") {
 		t.Errorf("f: %q\n%v\n%s", why, r.Skipped, r.Source)
