@@ -1,3 +1,23 @@
+# [v0.130.0](https://github.com/135yshr/whisker/compare/v0.129.0...v0.130.0) (2026-12-22)
+
+## ✨ New Features
+- [`bd25a2b`](https://github.com/135yshr/whisker/commit/bd25a2b)  feat: export lean says each theorem in plain English in a comment above it (#210) (#229) (Issues: [`#210`](https://github.com/135yshr/whisker/issues/210) [`#229`](https://github.com/135yshr/whisker/issues/229) [`#210`](https://github.com/135yshr/whisker/issues/210) [`#204`](https://github.com/135yshr/whisker/issues/204) [`#205`](https://github.com/135yshr/whisker/issues/205))
+
+# [v0.129.0](https://github.com/135yshr/whisker/compare/v0.128.0...v0.129.0) (2026-12-22)
+
+## ✨ New Features
+- [`66e7acb`](https://github.com/135yshr/whisker/commit/66e7acb)  feat: export lean writes calls of strings, unicode and unicode/utf8 as their Lean models (#202) (#230) (Issues: [`#202`](https://github.com/135yshr/whisker/issues/202) [`#230`](https://github.com/135yshr/whisker/issues/230) [`#202`](https://github.com/135yshr/whisker/issues/202) [`#209`](https://github.com/135yshr/whisker/issues/209))
+
+# [v0.128.0](https://github.com/135yshr/whisker/compare/v0.127.0...v0.128.0) (2026-12-22)
+
+## ✨ New Features
+- [`63ecac3`](https://github.com/135yshr/whisker/commit/63ecac3)  feat: prove looks for a counterexample with verify before it asks the AI, and refuses a theorem a run breaks (#227) (Issues: [`#227`](https://github.com/135yshr/whisker/issues/227) [`#208`](https://github.com/135yshr/whisker/issues/208))
+
+# [v0.127.0](https://github.com/135yshr/whisker/compare/v0.126.0...v0.127.0) (2026-12-22)
+
+## ✨ New Features
+- [`68b9254`](https://github.com/135yshr/whisker/commit/68b9254)  feat: check runs prove -check on the proof file beside each file, and guard reports one removed (#207) (#226) (Issues: [`#207`](https://github.com/135yshr/whisker/issues/207) [`#226`](https://github.com/135yshr/whisker/issues/226) [`#207`](https://github.com/135yshr/whisker/issues/207) [`#205`](https://github.com/135yshr/whisker/issues/205))
+
 # [v0.126.0](https://github.com/135yshr/whisker/compare/v0.125.0...v0.126.0) (2026-12-22)
 
 ## ✨ New Features

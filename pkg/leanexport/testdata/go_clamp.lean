@@ -27,7 +27,9 @@ def clamp (x : Int) : Except Whisker.Defect Int := do
 
 -- Each theorem states a contract: the requires clauses are its hypotheses and the
 -- ensures clause its conclusion. Replace each `sorry` with a proof.
+-- The line above each theorem says it in English, read off the same clauses.
 
+-- For every x such that x is at least 0 and less than 1000: clamp(x) returns without stopping, and its result is at least 10 and at most 20.
 theorem clamp_ensures_1 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (h1 : x >= 0 && x < 1000) : match clamp x with | .ok result => (result >= 10 && result <= 20) | .error _ => False := by sorry
 
 end Whisker

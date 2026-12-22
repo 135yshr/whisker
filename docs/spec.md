@@ -1626,19 +1626,19 @@ fn clamp(x Int, lo Int, hi Int) Int
   the same theorem name (below), such as `PASSWORD-2` and `PASSWORD_2`: the
   file is refused, never a theorem silently renamed.
 - `whisker export lean` names the theorem of an `ensures` clause with an ID
-  after the ID, and writes the ID in a comment above it, after `requirement
-  ID:`, so that no ID makes the comment a marker of a [proof file](#prove)
-  (`-- whisker: end`): each character other
-  than an ASCII letter, a digit or `_` becomes `_`, and a name that would start
-  with a digit or `_` starts with `req_`: Lean takes no name that starts with
-  a digit, nor `_` alone, and keeps the names that start with `_` for its own.
-  A name Lean reserves is written in `«»`, as a definition's is. The theorem
-  is `protected`, so an ID that is a name of Lean's (`Int`, `Bool`) hides
-  nothing the statements after it use: it is reached by its full name,
-  `Whisker.Int`.
+  after the ID, and starts the comment above it, which says the theorem in
+  English (see [Contracts in English](#contracts-in-english)), with
+  `requirement ID:` and the ID, so that no ID makes the comment a marker of a
+  [proof file](#prove) (`-- whisker: end`): each character other than an ASCII
+  letter, a digit or `_` becomes `_`, and a name that would start with a digit
+  or `_` starts with `req_`: Lean takes no name that starts with a digit, nor
+  `_` alone, and keeps the names that start with `_` for its own. A name Lean
+  reserves is written in `«»`, as a definition's is. The theorem is
+  `protected`, so an ID that is a name of Lean's (`Int`, `Bool`) hides nothing
+  the statements after it use: it is reached by its full name, `Whisker.Int`.
 
   ```text
-  -- requirement ID: CLAMP-2
+  -- requirement ID: CLAMP-2: For every x, lo and hi such that lo is at most hi: clamp(x, lo, hi) returns without stopping, and its result is at least lo and at most hi.
   protected theorem CLAMP_2 (x : Int) (lo : Int) (hi : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (lo_range : -2 ^ 63 ≤ lo ∧ lo < 2 ^ 63) (hi_range : -2 ^ 63 ≤ hi ∧ hi < 2 ^ 63) (h1 : lo <= hi) : clamp x lo hi >= lo && clamp x lo hi <= hi := by sorry
   ```
 
@@ -1669,6 +1669,92 @@ fn clamp(x Int, lo Int, hi Int) Int
   clause removed or changed is reported as before, with its ID:
   `requires removed or changed: "CLAMP-1": lo <= hi`.
 - `whisker fmt` keeps the ID, written `"ID": ` before the expression.
+
+##### Contracts in English
+
+`whisker export lean` writes each theorem in plain English in a comment above
+it, so that someone who does not read Lean can check that the theorem says
+what the requirement says. The sentence is read off the same clauses as the
+statement, so the two cannot drift apart:
+
+```whisker
+fn password2(s String) Bool
+  requires allUsable(s)
+  requires len(s) < 12 || len(s) > 64
+  ensures "PASSWORD-2": result
+{
+  len(s) < 12 || len(s) > 64
+}
+```
+
+```text
+-- requirement ID: PASSWORD-2: For every s such that allUsable(s), and len(s) is less than 12 or greater than 64: password2(s) returns without stopping, and its result is true.
+protected theorem PASSWORD_2 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (h1 : allUsable s) (h2 : ...) : ... := by sorry
+```
+
+The sentence starts with `requirement ID:`, the clause's [requirement
+ID](#requirement-ids) and a colon when it has one. Then `For every` and the parameters (`s`; `a and b`;
+`a, b and c`), `such that` and the `requires` clauses joined by `, and`, and a
+colon; a function with no parameters starts with `When` and its `requires`
+instead, and one with neither starts with the call. Then the call,
+`password2(s)`, `returns without stopping, and` and the `ensures` clause, and
+a full stop. A function that cannot stop is said to return without stopping
+too, since its definition gives no defect. The ranges a theorem assumes of
+each `Int`, `UInt` and `String` are not said: they are what every value of the
+type is.
+
+Each operator and a `match` has one form:
+
+| Clause | English |
+| --- | --- |
+| `result` | its result |
+| `a == b` | a is equal to b |
+| `a != b` | a is not equal to b |
+| `a < b` | a is less than b |
+| `a <= b` | a is at most b |
+| `a > b` | a is greater than b |
+| `a >= b` | a is at least b |
+| `a && b` | a and b |
+| `a \|\| b` | a or b |
+| `!a` | not a |
+| `x`, where a `Bool` is wanted | x is true |
+| `!x`, where a `Bool` is wanted | x is false |
+| `a + b` | a plus b |
+| `a - b` | a minus b |
+| `a * b` | a times b |
+| `a / b` | a divided by b |
+| `a % b` | the remainder of a divided by b |
+| `-a` | minus a |
+| `match s { P => a, ... }` | when s is P, a; ... |
+| an arm `P if g => a` | when s is P and g, a |
+| an arm `_ if g => a` | when g, a |
+| an arm `_ => a` | otherwise, a |
+
+`x` there is a name, `result`, a field (`p.ok`) or an element (`xs[0]`): a
+call is said as it is written, `allUsable(s)`, and `!allUsable(s)` is
+`not allUsable(s)`. A `Bool` is wanted in a whole clause, an operand of `&&`,
+`||` and `!`, a guard, and an arm of a match that stands where one is. `/` and
+`%` are Whisker's, which truncate toward zero. Of two operands in a row of one
+run of `&&` or of `||` that say something of the same value, the second
+leaves the value out: `len(s) < 12 || len(s) > 64` is
+`len(s) is less than 12 or greater than 64`, and `n >= 0 && n <= 9`
+`n is at least 0 and at most 9`. Everything else is written as the program
+writes it, never guessed at: a call, a field, an index, a literal (`0x7e`, as
+written), a list, a tuple, a lambda and a pattern, and inside any of these the
+returned value is `result`: `len(filter(xs, fn(x Int) { x > 0 })) is at most 2`.
+
+English has no precedence, so parentheses stand where the clause groups what
+the words would not: around a `&&` in a `||` and a `||` in a `&&`, a
+comparison, `&&`, `||` or `!` that is an operand of a comparison
+(`its result is equal to (n is greater than 0)`), an operand of arithmetic
+that is arithmetic or a `-`, unless it is the left operand of an operator
+that binds as tightly (`a plus b minus 1`, `a minus (b minus 1)`, and always
+for `%`), an operand of `!` that is an operator or a match, and a `match`
+that is not the whole of an `ensures` clause.
+
+The comment is a plain `--` line comment. Lean does not read it, and nor do
+`whisker prove`'s reading of the file and its rules for an answer: the
+statement under it is what is checked and proved.
 
 ##### Contracts or errors
 
@@ -1837,7 +1923,9 @@ Three tools use contracts:
   and each `ensures` as a theorem, with its `requires` as hypotheses and `sorry`
   for its proof, to be proved in Lean. A theorem is named after the clause's
   requirement ID when it has one, and by its position (`abs_ensures_1`) when it
-  has none; see [Requirement IDs](#requirement-ids). A function it cannot translate is left
+  has none; see [Requirement IDs](#requirement-ids). A comment above each
+  theorem says it in English; see [Contracts in English](#contracts-in-english).
+  A function it cannot translate is left
   out and named on standard error as `skipped: name (reason)`; the reason names
   a type in lower case, such as `fn(int) int` and `List[int]`.
 
@@ -1968,10 +2056,30 @@ Three tools use contracts:
   bound there: `ensures map([0], fn(x) { result }) == [0]` of `f(x Int)` is
   `let result := f x; (List.map (fun (x : Int) => result) ...`, and of a
   function that can stop, the name of the `.ok` arm gives way to a name
-  `result` that a clause binds, such as a lambda's parameter (`.ok result_`). Any other builtin (`flatMap`, `keys`, `toString`, ...) is not
-  written yet, called or handed to `map`: the function is skipped, with the
-  builtin named (`skipped: flat (it calls the builtin flatMap, which is not
-  written yet)`).
+  `result` that a clause binds, such as a lambda's parameter (`.ok result_`).
+
+  The builtins of strings are the models of the functions the runtime calls,
+  which the file writes ahead of its definitions (below): `upper(s)` is
+  `strings.ToUpper s`, `lower(s)` `strings.ToLower s`, `trim(s)`
+  `strings.TrimSpace s`, `contains(s, sub)` `strings.Contains s sub`,
+  `split(s, sep)` `strings.Split s sep`, `join(xs, sep)` `strings.Join xs sep`
+  and `replace(s, old, new)` `strings.ReplaceAll s old new`, after `if old = []
+  then .error .panic`, as the runtime stops on an empty string to search for.
+  `indexOf`, `slice` and `pad` count runes, as the runtime does, and are the
+  models of its own functions: `indexOf(s, sub)` is `rt.IndexOf s sub`, the
+  number of runes before the first match, or `-1`; `slice(s, i, j)` is `rt.Slice
+  s i j`, the runes from `i` up to `j`, a negative index counted back from the
+  end and both clamped to the string, written back as UTF-8, so a byte that is
+  not valid UTF-8 comes back as U+FFFD; and `pad(s, n)` is `rt.Pad s n`, `s`
+  with spaces after it up to `n` runes, or before it for a negative `n`, after
+  `if n < -2 ^ 20 || n > 2 ^ 20 then .error .panic`. So `join(split(s, sep),
+  sep) == s` holds of every string and separator, and has a proof by the lemma
+  the file writes beside the models, `strings.Join_Split` (`simp [roundTrip,
+  strings.Join_Split]` of `fn roundTrip(s String, sep String) String ensures
+  result == s { join(split(s, sep), sep) }`). Any other builtin (`flatMap`,
+  `keys`, `toString`, ...) is not written yet, called or handed to `map`: the
+  function is skipped, with the builtin named (`skipped: flat (it calls the
+  builtin flatMap, which is not written yet)`).
 
   The structs, sum types and new types of the program are Lean types, declared
   ahead of the definitions, each after the types it holds, when a definition or
@@ -2167,13 +2275,52 @@ Three tools use contracts:
   function not pure, and the program does not check, with the reason `verify`
   gives.
 
+  A call of a function of `strings`, `unicode` or `unicode/utf8` that `verify`
+  models (see [`strings`, `unicode` and
+  `unicode/utf8`](#strings-unicode-and-unicodeutf8)), from Go or from Whisker,
+  is a call of its Lean model, named as Go names it (`strings.Index s sub`,
+  `unicode.IsUpper r`, `utf8.RuneLen r`), which the file writes once, with the
+  models it calls, ahead of its definitions, between the lines `-- The models
+  of Go's strings, unicode and unicode/utf8, and of the runtime's string
+  builtins, that the file calls.` and `-- End of the models.`; `prove` asks no
+  proof of what is between them, whose termination and lemmas are proved where
+  they are written. Each model is written over the bytes of the string, as Go
+  runs it: a string is read a rune at a time as Go's `range` reads it, a byte
+  that starts no valid UTF-8 sequence U+FFFD of one byte, and a rune written
+  back that is no code point the three bytes of U+FFFD, so each gives what Go
+  gives on a string that is not valid UTF-8 too. An index is a byte offset, an
+  `Int64`, a rune an `Int32` and a byte a `UInt8`, and several results are a
+  product (`strings.Cut` gives `Whisker.Bytes × Whisker.Bytes × Bool`). The
+  classifications and case mappings of `unicode`, and its tables
+  (`unicode.Han`), are the runs of code points of the toolchain's tables, as
+  `verify`'s are. A function handed to one is handed to its model as Go hands
+  it: one of `unicode` by its model (`strings.TrimFunc s unicode.IsSpace`),
+  one of the module by its definition (`strings.IndexFunc s lib.isVowel`),
+  and a table by its runs (`unicode.Is unicode.Han r`, `unicode.In r
+  [unicode.Latin, unicode.Greek]`). `strings.Repeat` gives `.error .panic`
+  where Go panics, on a negative count or a length past the largest `int`; the
+  bound `verify` puts on what it makes is not stated. As `verify` does, a call
+  is refused where the target's `int` is not 64 bits (`skipped: strings.Index
+  (strings.Index is modeled for an int of 64 bits, and this target's int is of
+  32)`) and where a function of the module handed to it can panic (`skipped:
+  strings.IndexFunc (the function lib.odd given to strings.IndexFunc may panic,
+  which is not supported)`), and the function that makes the call is skipped
+  (`skipped: lib.Odd (it calls strings.IndexFunc, which cannot be
+  exported)`). A call of a function of `regexp`, `encoding/json` or `time`
+  skips its function the same way, as their models are left to issues of their
+  own (`skipped: regexp.MatchString (regexp.MatchString is not written in Lean
+  yet: its model is left to an issue of its own)`). Each model is compared
+  with Go on strings that are not valid UTF-8, empty strings and separators,
+  and matches that overlap, and the builtins of strings with the runtime.
+
   The runes of a string are not written: the Go function is skipped with the
   reason, and so is a function that calls it. A recursive Go function needs
   its termination shown in Lean, as a Whisker one does; `prove` names it as
   the file does, `### termination lib.Depth`.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
   fill in each `sorry`, and `whisker prove -check` checks the proofs it wrote
-  again with no AI; see [Prove](#prove).
+  again with no AI, as `whisker check` does for the proof file `foo.lean`
+  beside `foo.wsk`; see [Prove](#prove).
 - `whisker export go <file> -o <dir>` writes the file as a Go package that a Go
   service imports, so the functions `verify` and `prove` proved are the ones it
   calls, with their contracts checked on every call; see [A Go
@@ -2181,7 +2328,7 @@ Three tools use contracts:
 
 #### Prove
 
-`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]`
+`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n] [-no-try]`
 writes the file as `export lean` does, asks an AI for the proofs, and checks
 each answer with Lean, which must be installed (`-lean`, by default `lean` on
 the `PATH`). When Lean takes a proof of every theorem, the file is written with
@@ -2193,8 +2340,10 @@ When the tries run out, the exit status is 1.
 Each theorem is reported on a line of its own on standard error, as `verify`
 reports each function: `proved:` when Lean took its proof, with `(kept from
 proofs.lean)` when the proof is one of the file of `-o` (see [The proof
-file](#the-proof-file)), and `failed:` with the tries when it did not, followed
-by what Lean said of its proof in the last try. What was wrong with the last
+file](#the-proof-file)), `refused:` when a counterexample shows it false (see
+[A theorem the program breaks](#a-theorem-the-program-breaks)), and `failed:`
+with the tries when it did not, followed by what Lean said of its proof in the
+last try and what was found of its function. What was wrong with the last
 try outside the proofs of theorems, an answer turned away before Lean saw it, or
 a problem in the lemmas, a definition or a termination proof, follows under `in
 the last try:`.
@@ -2212,7 +2361,9 @@ the proofs it took in that answer, those of theorems no problem is put on, are
 kept, and the tries after it ask the AI only for the others. They are kept only
 when Lean found no problem outside the proofs of theorems, which could be in
 what a proof rests on. A section of a later answer for a proof kept is not
-used, as with a proof kept from the file of `-o`. When the tries run out with some theorems proved, the file is written
+used, as with a proof kept from the file of `-o`. When the tries run out, or
+a theorem is refused (see [A theorem the program breaks](#a-theorem-the-program-breaks)),
+with some theorems proved, the file is written
 all the same, to standard output or to `-o`, with the proofs Lean took, a
 `sorry` for each other theorem, and a first line that says it is incomplete:
 
@@ -2305,6 +2456,68 @@ can, and the runtime of Whisker the compiler chose (the Whisker source tree at
 or above the working directory or its own executable, or, with none, the
 release it requires) has its initialization code run. So run `prove`, as
 `verify` and `check`, only on a file and in a checkout you trust.
+
+##### A theorem the program breaks
+
+A theorem the program breaks cannot be proved, so before the AI is asked, the
+function each theorem is about is verified as `whisker verify` verifies it
+(see [Verify](#verify)): z3 looks for a counterexample, which is run to
+confirm it, an input z3 finds and cannot confirm is run, and the contract of a
+function z3 does not prove is tried on generated inputs, from the seed of the
+comparison. A theorem is refused when a run broke on its function's
+counterexample, and what the run broke is what the theorem states: its own
+`ensures` clause, or, for a function that can stop, a defect in its body or
+in a function the body calls, since each of its theorems states that it gives
+`.ok`. A clause that can stop itself, as one that divides by a parameter can,
+is stated to give `.ok true`, so a defect in that clause refutes its theorem
+too. A defect in another clause refutes neither. When the function could
+have stopped in more than one of these places, the body and a clause or two
+clauses, the counterexample is run again to find where: the body with no
+`ensures` checked (a defect there is the body's), then, when the body returns,
+each clause that can stop on its own. Where that cannot be found, as for a
+counterexample the trial found, a defect refutes none of them, and the AI is
+asked. Every run is of the program `export lean` read, not of the file as it
+is when the run is made, so a file saved again while `prove` runs does not
+change what a counterexample is of. The AI is not asked for a theorem
+refused, its `sorry` stays in the file written, to standard output or to
+`-o`, with the proofs Lean took of the others (when it took none, nothing is
+written), and it is reported with the counterexample in the words `verify`
+uses; the exit status is 1:
+
+```text
+refused: SIGN_1 (counterexample)
+  counterexample: sign (n = 5)
+  breaks: SIGN-1 (ensures result > 0)
+  confirmed by a run: sign.wsk:1:1: contract violated: sign ensures result > 0
+proved: same_ensures_1
+error: A counterexample shows SIGN_1 false, so no proof was asked for; the file is written with the proofs Lean took and a sorry for each other
+```
+
+A theorem refused is reported when a later step fails too: when the AI command
+is not found or cannot be run, Lean cannot be run, or the file cannot be
+written, the `refused:` lines come before the error.
+
+A counterexample that breaks only what the theorem does not state, another
+`ensures` clause of the function (a defect in it as well), or the `requires`
+of a function it calls, which the model does not check, refuses nothing. The AI is asked for that
+theorem, as it is for one whose function z3 proves or leaves `unknown`, or
+that no run broke. A theorem the AI does not prove is reported with what was
+found of its function, so that a hard theorem can be told from a doubtful one:
+`proved by z3, as verify proves it`, what the trial came to (`tried: 100
+generated inputs did not break it, seed 42`), or the counterexample that
+refused nothing.
+
+```text
+failed: same_ensures_1 (after 5 tries)
+  Proof.lean:31:2: error: unsolved goals
+  tried: 100 generated inputs did not break it, seed 42
+```
+
+With no z3 on the `PATH`, the trial alone is run, and a note on standard error
+says that z3 was not used. `-no-try` looks for no counterexample, as `verify
+-no-try` runs nothing to try a function: every theorem is asked for, as
+before. `prove -check`, which asks no AI, looks for none, and takes no
+`-no-try`.
 
 The AI is a command (`-ai`, by default `claude -p`): the prompt goes to its
 standard input, and its standard output is the answer. The command line is
@@ -2473,7 +2686,9 @@ outside the markers, is not what Lean checks. Then:
 proof whose statement did not change is checked by Lean in the file as the
 source exports it now, with a `sorry` for each theorem left, and kept when
 Lean takes it. A proof that uses a theorem left with a `sorry` rests on that
-`sorry` too, and is kept all the same: it has none of its own. The AI is then
+`sorry` too, and is kept all the same: it has none of its own. When a theorem
+is refused (see [Prove](#prove)), such a proof is not kept, as the `sorry` may
+be that of the theorem refused, which no proof may rest on. The AI is then
 asked only for the others, those whose statement changed, those with no proof,
 and those Lean refuses since a definition they read changed, and the proofs
 kept stay as they were: a section of the AI's answer for one of them is not
@@ -2489,6 +2704,14 @@ one theorem: then nothing is kept, the place is named, and every theorem is
 asked for.
 A file of `-o` with no marker has nothing to keep; one whose markers are out of
 place is not replaced, and the exit status is 1.
+
+Kept in the repository, the proof file of `foo.wsk` is `foo.lean`, beside it,
+written with `whisker prove foo.wsk -o foo.lean`. `whisker check` then runs
+`prove -check foo.lean foo.wsk` on each run, so a proof is checked again
+whenever the source or the Go it reads changes, and a theorem the file states
+with no proof in `foo.lean`, as of an `ensures` added, fails it; `guard`
+reports the proof file removed while `foo.wsk` still has a contract (see
+`whisker check` and `whisker guard` under [Verify](#verify)).
 
 #### Verify
 
@@ -3074,7 +3297,7 @@ command says how to install it and exits 1.
 
 `-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing unless a run breaks the function's contract, so a file that cannot be translated still exits 0 when none does, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
 
-`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. A [requirement ID](#requirement-ids) changed, added or taken off a clause that is otherwise the same is printed as information. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given) and, when `-since` is given, `guard` on the same files, and exits 1 if either refuses. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), so a commit that changes only the Go a theorem reads is guarded and proved again. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
+`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, or an `import go` added. A [requirement ID](#requirement-ids) changed, added or taken off a clause that is otherwise the same is printed as information. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. A file that still has a contract, whose [proof file](#the-proof-file) (`foo.lean` beside `foo.wsk`) was there at the revision and is gone now, is reported as a loosening, since `check` no longer checks its Lean proofs: `foo.wsk: proof file foo.lean removed, and the file still has contracts: check no longer checks their Lean proofs`. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given), when `-since` is given `guard` on the same files, and `prove -check foo.lean foo.wsk` for each file `foo.wsk` that has a proof file `foo.lean` beside it, and exits 1 if one of them refuses. The proof file is found by its place, with no flag, so it cannot be left out by forgetting one; a file with no proof file has no Lean step. That step needs Lean as `prove` does: with a proof file and no `lean` on the `PATH`, `check` fails and says Lean is needed, unless `-no-lean` is given, which skips the Lean proofs and says so on stdout (`skipped: the Lean proofs of foo.wsk in foo.lean (-no-lean)`). With `-since`, before Lean runs, each theorem of the file that reads a definition whose Lean is not what the export wrote at the revision, directly or through the definitions it reads, is named on stdout: `foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1`, or `reads next` for a Whisker function. The Lean of a Go function includes that of its loops, which the export writes as definitions of their own (`lib.Printable.loop1` for `lib.Printable`): a change to a loop alone names the function. That is for a person to know, and not a failure: Lean checks the proofs against the definitions as they are, and refuses one that no longer holds. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), and those whose proof file changed, so a commit that changes only the Go a theorem reads is guarded and proved again, by z3 and by Lean. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ### Returning a Value
 

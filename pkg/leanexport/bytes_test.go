@@ -181,7 +181,7 @@ func TestATheoremTakesEachStringBelow2To63Bytes(t *testing.T) {
 func TestLenInASumIsCheckedForOverflowAndBoundedInATheorem(t *testing.T) {
 	wantsWhisker(t, "fn padded(s String, n Int) Int\n  requires n >= 0\n  ensures \"PAD-1\": result >= n\n{\n  len(s) + n\n}\n",
 		"def padded (s : Whisker.Bytes) (n : Int) : Except Whisker.Defect Int := do\n  if (s.length : Int) + n < -2 ^ 63 || (s.length : Int) + n >= 2 ^ 63 then .error .overflow\n  pure ((s.length : Int) + n)\n",
-		"-- requirement ID: PAD-1\nprotected theorem PAD_1 (s : Whisker.Bytes) (n : Int) (s_lt : s.length < 2 ^ 63) (n_range : -2 ^ 63 ≤ n ∧ n < 2 ^ 63) (h1 : n >= 0) : match padded s n with | .ok result => (result >= n) | .error _ => False := by sorry\n",
+		"-- requirement ID: PAD-1: For every s and n such that n is at least 0: padded(s, n) returns without stopping, and its result is at least n.\nprotected theorem PAD_1 (s : Whisker.Bytes) (n : Int) (s_lt : s.length < 2 ^ 63) (n_range : -2 ^ 63 ≤ n ∧ n < 2 ^ 63) (h1 : n >= 0) : match padded s n with | .ok result => (result >= n) | .error _ => False := by sorry\n",
 	)
 }
 

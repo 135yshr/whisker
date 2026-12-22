@@ -33,11 +33,14 @@ var markedSimp = regexp.MustCompile(`:= by\n  -- whisker: proof sumTo_ensures_1 
 // withProvers puts ai and lean in place of the real ones for one test.
 func withProvers(t *testing.T, ai leanprove.AI, lean leanprove.Lean) (aiCommand *string) {
 	t.Helper()
-	savedAI, savedLean, savedCompare := proveAI, proveLean, proveCompare
-	t.Cleanup(func() { proveAI, proveLean, proveCompare = savedAI, savedLean, savedCompare })
+	savedAI, savedLean, savedCompare, savedSearch := proveAI, proveLean, proveCompare, proveSearch
+	t.Cleanup(func() { proveAI, proveLean, proveCompare, proveSearch = savedAI, savedLean, savedCompare, savedSearch })
 	// A Lean that only answers #print axioms cannot evaluate the model: the
-	// comparison with Go is left to the tests that have Lean.
+	// comparison with Go is left to the tests that have Lean. The search for
+	// a counterexample, which builds and runs the program, is left to the
+	// tests of its own (prove_search_test.go).
 	proveCompare = func(model, io.Writer) bool { return true }
+	proveSearch = func(search, io.Writer) (searched, bool) { return searched{}, true }
 	var cmd string
 	proveAI = func(command, _ string) (leanprove.AI, error) {
 		cmd = command

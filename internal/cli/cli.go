@@ -692,7 +692,7 @@ Commands:
   lint [files/patterns...]     Run static analysis
   verify [files...]            Prove contracts of pure functions with z3
   guard -since <rev> [files]   Report declarations loosened since a git revision
-  check [-since <rev>] [files] Run verify -strict and guard together, the CI gate
+  check [-since <rev>] [files] Run verify -strict, guard and prove -check: the CI gate
   export lean <file> [-o out]  Write pure functions and contracts as Lean 4
   export go <file> -o <dir>    Write pure functions as a Go package to import
   prove <file> [-o out]        Have an AI prove the contracts in Lean, checked by Lean
@@ -803,8 +803,14 @@ can be proved about there. Each function becomes a def, ordered so that every on
 those it calls; for each requires / ensures of a function, a theorem whose proof is left as
 sorry:
 
+  -- For every x such that x is greater than 0: abs(x) returns without stopping, and
+  -- its result is at least 0.
   theorem abs_ensures_1 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (h1 : x > 0) :
     match abs x with | .ok result => (result >= 0) | .error _ => False := by sorry
+
+The comment above each theorem, on one line in the file, says it in English, read off
+the same clauses (each operator's words are listed in docs/spec.md); an ensures clause
+with a requirement ID starts it with "requirement ID:" and the ID. Lean does not read it.
 
 The output goes to standard output, or to the file given with -o. A function that
 cannot be written (it uses a dict or a type that contains itself, or has a parameter
@@ -827,8 +833,22 @@ len, map, parMap, filter and fold of a list are List.length, List.map, List.filt
 List.foldl (List.mapM, List.filterM and List.foldlM where the function handed to them
 can stop), a lambda a fun of the types the checker gave it, toBytes(s) the bytes of s
 as Ints, and xs[i] the element at i, .error .index where i is out of range (a UInt
-index skips the function, as the program stops on every one). Any other builtin is
-not written yet, and a function that calls one is skipped, the builtin named.
+index skips the function, as the program stops on every one). upper, lower, trim,
+contains, split, join and replace are the Lean models of strings.ToUpper,
+strings.ToLower, strings.TrimSpace, strings.Contains, strings.Split, strings.Join and
+strings.ReplaceAll, and indexOf, slice and pad those of the runtime's own functions,
+which count runes (rt.IndexOf, rt.Slice, rt.Pad); replace with nothing to search for
+and pad wider than 2^20 give .error .panic, as the program stops there. Any other
+builtin is not written yet, and a function that calls one is skipped, the builtin
+named.
+
+A call of a function of strings, unicode or unicode/utf8 that verify models, from Go
+or from Whisker, is a call of its Lean model (strings.Index s sub), which the file
+writes once, with the models it calls and their lemmas (strings.Join_Split, which
+proves join(split(s, sep), sep) == s), ahead of its definitions. Each works on bytes
+as Go does, strings that are not valid UTF-8 included. A call of regexp,
+encoding/json or time skips the function: their models are left to issues of their
+own.
 
 A struct of the program is a Lean structure, a sum type an inductive, a new type a
 structure of one field, value, Option[T] Lean's Option and Result[T, E] an inductive
@@ -892,7 +912,7 @@ Examples:
   whisker export go order-rules.wsk -o internal/rules
   whisker export go order-rules.wsk -o internal/rules -package rules`,
 
-		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]
+		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n] [-no-try]
        whisker prove -check <proofs.lean> <file.wsk> [-lean path] [-seed n]
 
 Write the file as export lean does, then have an AI fill in each sorry, and check
@@ -903,11 +923,14 @@ Each theorem is reported on a line of its own, as verify reports each function:
   proved: password1_ensures_1
   failed: password2_ensures_1 (after 5 tries)
     Proof.lean:31:2: error: unsolved goals     what Lean said of it last
+    tried: 100 generated inputs did not break it, seed 42
+  refused: password3_ensures_1 (counterexample)
 
 A proof Lean takes is kept when another is not: the tries after it ask only for
-the others. When the tries run out with some theorems proved, the file is written
-all the same, with the proofs Lean took, a sorry for each other theorem, and a
-first line that says it is incomplete; the exit status is 1. prove -o with that
+the others. When a theorem is refused or the tries run out, and some theorems are
+proved, the file is written all the same (to standard output or to -o), with the
+proofs Lean took, a sorry for each other theorem, and a first line that says it
+is incomplete; the exit status is 1. prove -o with that
 file asks the AI only for the theorems left, and -check refuses it, as it has a
 sorry.
 
@@ -949,6 +972,19 @@ runs have your permissions and are not sandboxed, and the Whisker runtime the
 compiler chose (a source tree of Whisker at or above the working directory) runs
 too. Run prove only on a file, and in a checkout, you trust.
 
+A theorem the program breaks cannot be proved: before the AI is asked, the
+function each theorem is about is verified as verify does, z3 looking for a
+counterexample and a run confirming it, and the contract of one z3 does not prove
+tried on generated inputs from the seed, each run of the program as export lean
+read it. A theorem whose function a run broke, on what the theorem states (its
+ensures clause, or a defect in the body of a function that can stop, or in the
+clause, when it can stop), is not asked for: it is refused, with the
+counterexample as verify writes it under the line, and its sorry stays. Where the
+body and a clause, or two clauses, could have stopped, the input is run again to
+find which; where that cannot be found, a defect refuses nothing. A theorem the AI does not prove says what was found of
+its function: that z3 proves it, or what the trial came to. With no z3 on the
+PATH, the trial alone is run, and a note says so.
+
 The AI is not trusted: Lean decides. The AI writes only the proofs, never the
 statements, which stay as export lean wrote them, nor the termination proof of a Go
 loop's recursive definition, which export lean writes. An answer that uses sorry, admit,
@@ -980,16 +1016,20 @@ Flags:
   -o <file>        Write the proved file here instead of to standard output,
                    keeping the proofs of the file there that Lean still takes
   -check <file>    Check the proofs of a file prove wrote, with no AI; with
-                   no -o, -ai or -tries
+                   no -o, -ai, -tries or -no-try
   -ai <command>    The command that answers (default: claude -p, Claude Code)
   -lean <path>     The lean program (default: lean, found on the PATH)
   -tries <n>       How many times to ask the AI (default: 5)
-  -seed <n>        Seed for the inputs the model is compared with Go on
-                   (default: WHISKER_PROP_SEED, or drawn; printed with the count)
+  -seed <n>        Seed for the inputs the model is compared with Go on, and
+                   the contracts are tried on (default: WHISKER_PROP_SEED, or
+                   drawn; printed with the count)
+  -no-try          Look for no counterexample: the AI is asked for every theorem
 
 The exit status is 0 when every theorem is proved, and 1 when the model differs
-from Go, when the tries run out, or when something could not be run; nothing is
-written then, but the proofs Lean took when the tries run out. With -check, it is
+from Go, when a theorem is refused, when the tries run out, or when something
+could not be run; nothing is
+written then, but the proofs Lean took when a theorem is refused or the tries
+run out. With -check, it is
 1 when a theorem has no proof of its statement, when a marker is out of place (its
 line is named), when a proof breaks the rules an answer is held to, or when Lean
 does not take the file.
@@ -1079,11 +1119,14 @@ it is now, and prints one line for each of:
   - a pure function made an effect function
   - a function that had a contract removed (or renamed)
   - a Go import added
+  - the proof file of a file that still has a contract removed (foo.lean
+    beside foo.wsk, which check has Lean check)
 Adding a clause, removing an import and removing a function with no contract are
 not reported. The exit status is 1 if anything is reported.
 
 With no files, every .wsk file changed since the revision is compared,
-including those deleted and those not yet added to git.
+including those deleted and those not yet added to git, and each whose proof
+file changed.
 
 Flags:
   -since <rev>           The git revision to compare with (required), such as
@@ -1094,10 +1137,10 @@ Examples:
   whisker guard -since main ./...
   whisker guard -since=v1.2.0 abs.wsk`,
 
-		"check": `Usage: whisker check [-since <rev>] [-timeout <duration>] [-no-try] [-allow-empty] [files/patterns...]
+		"check": `Usage: whisker check [-since <rev>] [-timeout <duration>] [-no-try] [-no-lean] [-allow-empty] [files/patterns...]
 
-The one gate to put in CI or an agent hook. It runs two steps on the same files,
-and always runs both, so every problem is shown and not only the first:
+The one gate to put in CI or an agent hook. It runs three steps on the same files,
+and always runs each, so every problem is shown and not only the first:
   1. verify -strict: each pure function must be proved, one with no contract too
      (for its divisions and the requires of what it calls), and no function with
      a contract may be skipped or count as a purity failure (see whisker verify).
@@ -1105,18 +1148,28 @@ and always runs both, so every problem is shown and not only the first:
      breaks is reported with it. z3 must be on the PATH.
   2. guard -since <rev>, when -since is given: no declaration may have been
      loosened since that git revision (see whisker guard).
+  3. prove -check foo.lean foo.wsk, for each file foo.wsk with a proof file
+     foo.lean beside it: Lean must take its proofs again, with no AI, and it
+     must have a proof of every theorem the file states now (see whisker
+     prove). Lean must be installed; -no-lean skips this step and says so.
+     With -since, each theorem that reads a definition that changed since the
+     revision is named first, as in
+       foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1
+     A file with no proof file has no third step.
 
 With no files, verify reads ./... (the current directory and its subdirectories),
 and guard compares the .wsk files changed since the revision (see whisker guard).
-The exit status is 1 if either step failed, and 0 if both passed. The last line
-says which: "All checks passed" or "check refused this change". With no files
-at all, check refuses and says so once; -allow-empty makes that a pass.
+The exit status is 1 if a step failed, and 0 if all passed. The last line says
+which: "All checks passed" or "check refused this change". With no files at
+all, check refuses and says so once; -allow-empty makes that a pass.
 
 Flags:
   -since <rev>           Also run guard against this git revision; -since=<rev> works too
   -timeout <duration>    Time given to z3 for each obligation (default: 10s);
                          -timeout=<duration> works too
   -no-try                Pass -no-try to verify: a function that is not proved is not run
+  -no-lean               Do not check the proof files, and say so (for a machine
+                         with no Lean)
   -allow-empty           Pass, with a note, when there are no files (for an agent hook
                          in a project without .wsk files)
 

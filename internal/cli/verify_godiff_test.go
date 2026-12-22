@@ -111,7 +111,7 @@ func TestACounterexampleARunDoesNotBreakIsUnknown(t *testing.T) {
 	offlineGo(t)
 	saved := runCall
 	t.Cleanup(func() { runCall = saved })
-	runCall = func(path, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
+	runCall = func(path string, source []byte, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
 		return "", nil
 	}
 	path := calcApp(t, "fn next(n Int) Int\n  requires n >= 0 && n <= 127\n  ensures result > n\n{\n  calc.inc(n)\n}\n")
@@ -133,7 +133,7 @@ func TestARunThatStopsOnTheRequiresIsNotAConfirmation(t *testing.T) {
 	offlineGo(t)
 	saved := runCall
 	t.Cleanup(func() { runCall = saved })
-	runCall = func(path, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
+	runCall = func(path string, source []byte, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
 		return "f.wsk:1:1: contract violated: next requires n >= 0 && n <= 127", nil
 	}
 	path := calcApp(t, "fn next(n Int) Int\n  requires n >= 0 && n <= 127\n  ensures result > n\n{\n  calc.inc(n)\n}\n")

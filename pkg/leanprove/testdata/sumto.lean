@@ -11,9 +11,12 @@ def sumTo (n : Nat) : Nat :=
 
 -- Each theorem states a contract: the requires clauses are its hypotheses and the
 -- ensures clause its conclusion. Replace each `sorry` with a proof.
+-- The line above each theorem says it in English, read off the same clauses.
 
+-- For every n such that n is at most 1000000u: sumTo(n) returns without stopping, and its result is at most n times 1000000u.
 theorem sumTo_ensures_1 (n : Nat) (n_lt : n < 2 ^ 64) (h1 : n <= 1000000) : sumTo n <= n * 1000000 := by sorry
 
+-- For every n such that n is at most 1000000u: sumTo(n) returns without stopping, and its result times 2u is equal to n times (n plus 1u).
 theorem sumTo_ensures_2 (n : Nat) (n_lt : n < 2 ^ 64) (h1 : n <= 1000000) : sumTo n * 2 == n * (n + 1) := by sorry
 
 end Whisker

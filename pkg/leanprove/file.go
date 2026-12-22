@@ -44,6 +44,17 @@ type File struct {
 	Measured []string
 }
 
+// ModelsBegin and ModelsEnd are the lines the export writes the models of the
+// standard library a file calls between, ahead of its definitions, as
+// leanexport.ModelsBegin and leanexport.ModelsEnd (which import this package
+// would make a cycle of its tests): the definitions and lemmas between them
+// are the export's, proved where they are written, and no proof of them is
+// asked for or taken.
+const (
+	ModelsBegin = "-- The models of Go's strings, unicode and unicode/utf8, and of the runtime's string builtins, that the file calls."
+	ModelsEnd   = "-- End of the models."
+)
+
 var (
 	// The theorem of a clause with a requirement ID is protected.
 	theoremLine   = regexp.MustCompile(`^(?:protected )?(theorem (\S+) .*) := by sorry$`)
@@ -56,12 +67,22 @@ var (
 func Read(source string) (*File, error) {
 	f := &File{Source: source, Statements: map[string]string{}}
 	lines := strings.Split(source, "\n")
+	inModels := false
 	for i, line := range lines {
 		if m := namespaceLine.FindStringSubmatch(line); m != nil && f.Namespace == "" {
 			f.Namespace = m[1]
 		}
 		if m := importsLine.FindStringSubmatch(line); m != nil && f.Namespace == "" {
 			f.Imports = append(f.Imports, m[1])
+		}
+		switch line {
+		case ModelsBegin:
+			inModels = true
+		case ModelsEnd:
+			inModels = false
+		}
+		if inModels {
+			continue
 		}
 		if m := theoremLine.FindStringSubmatch(line); m != nil {
 			f.Theorems = append(f.Theorems, m[2])
@@ -146,7 +167,7 @@ func (f *File) Assemble(p Proofs) string {
 			out = append(out, lines[i:j]...)
 			// Only blank lines are trimmed: the first line's indentation is
 			// as much a part of the layout as the others'.
-			if t := p.Termination[m[1]]; strings.TrimSpace(t) != "" && !slices.Contains(f.Measured, m[1]) {
+			if t := p.Termination[m[1]]; strings.TrimSpace(t) != "" && slices.Contains(f.Defs, m[1]) && !slices.Contains(f.Measured, m[1]) {
 				out = append(out, markTermination+m[1])
 				out = append(out, strings.Split(dedent(t), "\n")...)
 				out = append(out, markEnd)

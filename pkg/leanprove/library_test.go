@@ -60,7 +60,7 @@ func TestReadFindsTheImportOfTheLibrary(t *testing.T) {
 // or attribute. A file that does not import it says nothing of it.
 func TestThePromptNamesTheLibrarysTacticAndLemmas(t *testing.T) {
 	f := exportWhisker(t, "fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n")
-	prompt := f.prompt(f.Source, f.Theorems, nil, false, "", nil)
+	prompt := f.prompt(f.Source, f.Theorems, nil, nil, false, "", nil)
 	for _, want := range []string{"whisker [", "whisker_norm", "Whisker.check_eq_false_iff", "Whisker.filter_beq_nil_iff_forall", "Whisker.int64_toInt_ofNat"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("no %q in the prompt:\n%s", want, prompt)
@@ -70,7 +70,7 @@ func TestThePromptNamesTheLibrarysTacticAndLemmas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if prompt := own.prompt(own.Source, own.Theorems, nil, false, "", nil); strings.Contains(prompt, "whisker_norm") {
+	if prompt := own.prompt(own.Source, own.Theorems, nil, nil, false, "", nil); strings.Contains(prompt, "whisker_norm") {
 		t.Errorf("the prompt names the library of a file that does not import it:\n%s", prompt)
 	}
 }

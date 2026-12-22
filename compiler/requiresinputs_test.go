@@ -70,7 +70,7 @@ func TestTryContractsRunsTheInputsTheSolverFound(t *testing.T) {
 	// Ten inputs take ten runs of z3, which a busy machine slows: the test
 	// gives them all the time they need, and asks for the count they find.
 	c.SetSolveTimeout(time.Minute)
-	got, err := c.TryContracts(path, []string{"f"}, 7, 10)
+	got, err := c.TryContracts(path, readSource(t, path), []string{"f"}, 7, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestTheSolverFindsNothingInTooShortATime(t *testing.T) {
 	c := compiler.New(nil)
 	c.SetSolver(z3)
 	c.SetSolveTimeout(time.Nanosecond)
-	got, err := c.TryContracts(path, []string{"f"}, 7, 10)
+	got, err := c.TryContracts(path, readSource(t, path), []string{"f"}, 7, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

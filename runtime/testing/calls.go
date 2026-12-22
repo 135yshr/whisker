@@ -143,10 +143,15 @@ var defectWords = []struct{ kind, word string }{
 	{"nil", "cannot deref nothing"},
 	{"index", "index out of range"},
 	{"index", "slice bounds out of range"},
+	// What the runtime stops a string builtin on, which its model gives as
+	// a panic (see leanexport's strbuiltin.go).
+	{"panic", "replace needs something to search for"},
+	{"panic", "pad expects a width of at most"},
 }
 
 // DefectKind names the kind of defect a message reports as a Lean model
-// names it: divByZero, overflow, shift, nil or index. A Go panic (goPanic)
+// names it: divByZero, overflow, shift, nil or index, or panic for what the
+// runtime stops replace and pad on. A Go panic (goPanic)
 // that is none of those is a panic; another defect is "". The message is
 // Whisker's own, or a run-time error of Go: a Go function that calls panic
 // is a panic whatever it says, which its caller tells from the value it

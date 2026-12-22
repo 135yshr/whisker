@@ -37,7 +37,7 @@ func TestRunCallRunsOneFunction(t *testing.T) {
 		{"ratio", []string{"4", "2"}, ""},
 		{"total", []string{"[1u, 18446744073709551614u]"}, ""},
 	} {
-		said, err := c.RunCall(path, tc.fn, tc.args, nil, nil)
+		said, err := c.RunCall(path, readSource(t, path), tc.fn, tc.args, nil, nil)
 		if err != nil {
 			t.Fatalf("%s%v: %v", tc.fn, tc.args, err)
 		}
@@ -70,7 +70,7 @@ func TestRunCallDoesNotRunTheTopLevel(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	said, err := whiskerCompiler().RunCall(path, "capped", []string{"1"}, nil, nil)
+	said, err := whiskerCompiler().RunCall(path, readSource(t, path), "capped", []string{"1"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestRunCallThatStopsBeforeTheCallIsAnError(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	said, err := whiskerCompiler().RunCall(path, "id", []string{"1"}, nil, nil)
+	said, err := whiskerCompiler().RunCall(path, readSource(t, path), "id", []string{"1"}, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "the program stopped before id was called: ") ||
 		!strings.Contains(err.Error(), "Division by zero") {
 		t.Fatalf("said %q, error %v", said, err)
@@ -112,7 +112,7 @@ func TestRunCallMarksTheCallThoughTheProgramDeclaresPrint(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	said, err := whiskerCompiler().RunCall(path, "ratio", []string{"1", "0"}, nil, nil)
+	said, err := whiskerCompiler().RunCall(path, readSource(t, path), "ratio", []string{"1", "0"}, nil, nil)
 	if err != nil || !strings.Contains(said, "Division by zero") {
 		t.Fatalf("said %q, error %v", said, err)
 	}
@@ -124,7 +124,7 @@ func TestRunCallThatDoesNotBuildIsAnError(t *testing.T) {
 	if err := os.WriteFile(path, []byte("fn id(n Int) Int {\n  n\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if said, err := whiskerCompiler().RunCall(path, "id", []string{"\"x\""}, nil, nil); err == nil {
+	if said, err := whiskerCompiler().RunCall(path, readSource(t, path), "id", []string{"\"x\""}, nil, nil); err == nil {
 		t.Fatalf("no error; the run said %q", said)
 	}
 }
@@ -140,14 +140,14 @@ func TestRunCallPutsTheBytesOfAStringInItsPlace(t *testing.T) {
 	c := whiskerCompiler()
 	// One byte that is not UTF-8: with the bytes in, len is 1 and the
 	// contract breaks. The placeholder itself is longer, and would not.
-	said, err := c.RunCall(path, "one", []string{`"whisker-raw-bytes-0"`}, map[string]string{"whisker-raw-bytes-0": "\xff"}, nil)
+	said, err := c.RunCall(path, readSource(t, path), "one", []string{`"whisker-raw-bytes-0"`}, map[string]string{"whisker-raw-bytes-0": "\xff"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(said, "contract violated: one ensures result != 1") {
 		t.Errorf("the run did not have the bytes: %q", said)
 	}
-	said, err = c.RunCall(path, "one", []string{`"whisker-raw-bytes-0"`}, nil, nil)
+	said, err = c.RunCall(path, readSource(t, path), "one", []string{`"whisker-raw-bytes-0"`}, nil, nil)
 	if err != nil || said != "" {
 		t.Errorf("without them the placeholder is the string: %q, %v", said, err)
 	}
@@ -162,7 +162,7 @@ func TestRunCallPutsTheBytesInTheCallAlone(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	said, err := whiskerCompiler().RunCall(path, "one", []string{`["whisker-raw-bytes-0"]`}, map[string]string{"whisker-raw-bytes-0": "\xff"}, nil)
+	said, err := whiskerCompiler().RunCall(path, readSource(t, path), "one", []string{`["whisker-raw-bytes-0"]`}, map[string]string{"whisker-raw-bytes-0": "\xff"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,14 +181,14 @@ func TestRunCallPutsARuneThatIsNoCodePointInItsPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := whiskerCompiler()
-	said, err := c.RunCall(path, "code", []string{`'\u{100000}'`}, nil, map[rune]rune{0x100000: -1})
+	said, err := c.RunCall(path, readSource(t, path), "code", []string{`'\u{100000}'`}, nil, map[rune]rune{0x100000: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(said, "contract violated: code ensures result >= 0") {
 		t.Errorf("the run did not have the Rune: %q", said)
 	}
-	if _, err := c.RunCall(path, "code", []string{`'a'`}, nil, map[rune]rune{0x100000: -1}); err == nil || !strings.Contains(err.Error(), `'\u{100000}'`) {
+	if _, err := c.RunCall(path, readSource(t, path), "code", []string{`'a'`}, nil, map[rune]rune{0x100000: -1}); err == nil || !strings.Contains(err.Error(), `'\u{100000}'`) {
 		t.Errorf("want an error naming the placeholder that is not there, got %v", err)
 	}
 }
@@ -198,7 +198,7 @@ func TestRunCallWithAPlaceholderThatIsNotThereIsAnError(t *testing.T) {
 	if err := os.WriteFile(path, []byte("fn id(s String) String {\n  s\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := whiskerCompiler().RunCall(path, "id", []string{`"x"`}, map[string]string{"whisker-raw-bytes-0": "\xff"}, nil)
+	_, err := whiskerCompiler().RunCall(path, readSource(t, path), "id", []string{`"x"`}, map[string]string{"whisker-raw-bytes-0": "\xff"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "whisker-raw-bytes-0") {
 		t.Fatalf("want an error naming the placeholder, got %v", err)
 	}
@@ -265,7 +265,7 @@ func TestRunCallRunsNoInitializationCodeOfAReplacedRuntime(t *testing.T) {
 	// Nowhere above the working directory, nor above the test binary, is a
 	// source tree of Whisker: the compiler is as one installed.
 	t.Chdir(root)
-	said, err := whiskerCompiler().RunCall(filepath.Join(app, "a.wsk"), "next", []string{"1"}, nil, nil)
+	said, err := whiskerCompiler().RunCall(filepath.Join(app, "a.wsk"), readSource(t, filepath.Join(app, "a.wsk")), "next", []string{"1"}, nil, nil)
 	// The runtime has package variables of its own that are not plain: the
 	// search stops on the first, wherever it is.
 	if err == nil || !strings.HasPrefix(err.Error(), "github.com/135yshr/whisker/runtime/") ||
@@ -298,4 +298,60 @@ func executableInsideCheckout(t *testing.T) bool {
 	}
 	rel, err := filepath.Rel(repo, dir)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// readSource reads the program at path, as a command reads it once and gives
+// RunCall and TryContracts the bytes.
+func readSource(t *testing.T, path string) []byte {
+	t.Helper()
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return source
+}
+
+// What runs is the program in the bytes given, not what the file holds now.
+func TestRunCallRunsTheBytesItIsGiven(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	if err := os.WriteFile(path, []byte("fn ratio(a Int, b Int) Int {\n  a + b\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	said, err := whiskerCompiler().RunCall(path, []byte("fn ratio(a Int, b Int) Int {\n  a / b\n}\n"), "ratio", []string{"1", "0"}, nil, nil)
+	if err != nil || !strings.Contains(said, "Division by zero") {
+		t.Fatalf("said %q, error %v", said, err)
+	}
+}
+
+// RunCallChecking checks no ensures but the clauses of the function it is
+// asked for: with none, a defect in an ensures, of the function's or of a
+// function it calls, is not reached, and with one, that clause alone is
+// checked. A requires is checked still.
+func TestRunCallCheckingChecksTheClausesAskedFor(t *testing.T) {
+	short.Skip(t)
+	src := []byte("fn f(n Int) Int\n  requires n > 0\n  ensures 1 / (n - 1) >= 0\n  ensures result == 2\n{\n  g(n) / n\n}\n\n" +
+		"fn g(n Int) Int\n  ensures 1 / (n - 1) >= 0\n{\n  n\n}\n")
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	c := whiskerCompiler()
+	for _, tc := range []struct {
+		clauses []int
+		arg     string
+		want    string
+	}{
+		{nil, "1", ""},
+		{[]int{0}, "1", "Division by zero"},
+		{[]int{1}, "1", "contract violated: f ensures result == 2"},
+		{nil, "0", "contract violated: f requires n > 0"},
+	} {
+		said, err := c.RunCallChecking(path, src, "f", tc.clauses, []string{tc.arg}, nil, nil)
+		if err != nil {
+			t.Fatalf("%v on %s: %v", tc.clauses, tc.arg, err)
+		}
+		if tc.want == "" && said != "" || !strings.Contains(said, tc.want) {
+			t.Errorf("%v on %s: got %q, want %q", tc.clauses, tc.arg, said, tc.want)
+		}
+	}
+	if _, err := c.RunCallChecking(path, src, "f", []int{2}, []string{"1"}, nil, nil); err == nil {
+		t.Error("a clause f does not have is no error")
+	}
 }

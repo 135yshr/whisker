@@ -30,6 +30,10 @@ type Def struct {
 	// Recursive says that it calls itself, or is one of definitions that call
 	// each other: Lean must be shown that it terminates.
 	Recursive bool
+	// Loops are the definitions of a Go function's loops, in order: the file
+	// writes each apart (lib.Printable.loop1), as part of the function's
+	// text, not as a definition of the program of its own.
+	Loops []string
 }
 
 // DefParam is a parameter of a definition: its name in Go or Whisker, and its
@@ -87,7 +91,7 @@ type ShapeField struct {
 
 // defOf describes the definition n the file holds, which b is the body of.
 func (e *exporter) defOf(n string, b *body, recursive bool) Def {
-	d := Def{Name: n, Except: b.monadic, Recursive: recursive}
+	d := Def{Name: n, Except: b.monadic, Recursive: recursive, Loops: e.goLoops[n]}
 	if !b.goDef {
 		d.Name = name(n)
 		d.Func = e.funcs[n]
