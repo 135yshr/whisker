@@ -520,6 +520,39 @@ fn stmt(s Stmt) Int
 	runsClean(t, src, []string{"expr(Block(Seq(Eval(Num(1)), Skip), Num(2)))", "stmt(Seq(Eval(Block(Skip, Num(1))), Skip))"})
 }
 
+// A tree with a list of trees is walked by a group: a function of the node and
+// one of the list, each call on a part.
+func TestATreeAndItsListOfTreesAreProvedAsAGroup(t *testing.T) {
+	t.Parallel()
+	src := `type Rose struct {
+  Branch(v Int, kids List[Rose])
+}
+fn node(t Rose) Int
+  ensures result == 0
+{
+  match t {
+    Branch(_, kids) => nodes(kids)
+  }
+}
+fn nodes(ts List[Rose]) Int
+  ensures result == 0
+{
+  match ts {
+    [] => 0,
+    [first, ..rest] => node(first) + nodes(rest)
+  }
+}
+`
+	vs, err := groupOf(t, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range vs {
+		wantStatus(t, solveWith(t, v), verify.Proved)
+	}
+	runsClean(t, src, []string{"node(Branch(1, [Branch(2, [Branch(3, [])]), Branch(4, [])]))"})
+}
+
 // Every call round a group takes a field off.
 func TestAGroupThatPassesTheSameTreeRoundIsNotProved(t *testing.T) {
 	t.Parallel()
