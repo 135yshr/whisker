@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -175,6 +176,12 @@ func (r *modelRun) run(d *leanexport.Def, cases [][]rt.Value) ([]leandiff.Outcom
 	return out, nil
 }
 
+// eachRun runs a Go function giving each input a time and a stack of its own,
+// as verify.GoRunner.RunEach does.
+type eachRun interface {
+	RunEach(f *goreader.Func, cases [][]rt.Value, perInput time.Duration) ([]verify.GoOutcome, error)
+}
+
 // goPanicKinds are the kinds of defect a Lean model names each panic of
 // verify's comparison program by; a run-time error is named by what it says.
 var goPanicKinds = map[string]string{"divide": "divByZero", "shift": "shift", "panic": "panic"}
@@ -201,13 +208,29 @@ func (r *modelRun) runGo(f *goreader.Func, cases [][]rt.Value) ([]leandiff.Outco
 		}
 		r.goRun = run
 	}
-	got, err := r.goRun.Run(f, cases)
+	// Each input has the time and the stack a call of a Whisker function
+	// has, so that one that does not end, or recurses far deeper than any
+	// test would, is left out and the rest are still compared. A run that
+	// stands in for Go in a test has no such limits.
+	var got []verify.GoOutcome
+	var err error
+	if each, ok := r.goRun.(eachRun); ok {
+		got, err = each.RunEach(f, cases, leandiff.GoCallTimeout)
+	} else {
+		got, err = r.goRun.Run(f, cases)
+	}
 	if err != nil {
 		return nil, err
 	}
 	out := make([]leandiff.Outcome, len(got))
 	for i, o := range got {
 		switch {
+		case o.Slow:
+			out[i] = leandiff.Outcome{Skip: leandiff.SkipSlow}
+		case o.Ended && strings.Contains(o.Message, "stack"):
+			out[i] = leandiff.Outcome{Skip: leandiff.SkipStack}
+		case o.Ended:
+			out[i] = leandiff.Outcome{Stopped: true, Message: o.Message}
 		case o.Panic == "" && len(o.Results) == 1:
 			out[i] = leandiff.Outcome{Value: o.Results[0]}
 		case o.Panic == "":

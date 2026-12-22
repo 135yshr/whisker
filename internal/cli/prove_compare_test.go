@@ -202,6 +202,26 @@ func TestProveComparesAGoFunctionWithALoop(t *testing.T) {
 	}
 }
 
+// A Go function is given each input with a time and a stack of its own: an
+// input on which it recurses past its stack is left out and counted, and the
+// rest are compared.
+func TestProveLeavesOutAnInputThatRunsAGoFunctionOutOfStack(t *testing.T) {
+	short.Skip(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn down(n Int) Int\n  ensures true\n{\n  lib.down(n)\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
+		"package lib\n\nfunc Down(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn Down(n-1) + 1\n}\n")
+	t.Setenv("WHISKER_PROP_COUNT", "5")
+	ai, calls := countingAI("")
+	withAI(t, ai)
+	var errOut bytes.Buffer
+	code := runProve([]string{path, "-seed", "2", "-tries", "1"}, io.Discard, &errOut)
+	if code != 1 || *calls != 1 || !strings.Contains(errOut.String(), "compared with Go: lib.Down on ") ||
+		!strings.Contains(errOut.String(), " of 5 inputs (") || !strings.Contains(errOut.String(), " ran out of stack in Go)") {
+		t.Errorf("code %d, %d calls:\n%s", code, *calls, errOut.String())
+	}
+}
+
 // A function that takes a struct is not compared yet: it is left out, with
 // why, and the plain function beside it is compared, and the AI asked.
 func TestProveLeavesOutAFunctionOfAStructAndComparesTheRest(t *testing.T) {

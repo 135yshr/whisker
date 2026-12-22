@@ -47,6 +47,11 @@ type GoOutcome struct {
 	// model before it panics or returns (see goModelLimit): it is not
 	// compared either.
 	Limit bool
+	// Ended is set, by GoRunner.RunEach, when the input ended the program,
+	// as a stack that overflows does, with Message the first line it wrote
+	// to standard error; Slow when it did not answer in the time an input
+	// has.
+	Ended, Slow bool
 }
 
 func (o GoOutcome) String() string {
