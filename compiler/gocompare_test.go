@@ -13,8 +13,9 @@ import (
 // a tuple of them is, rather than a defect when the program runs. A Go type
 // read as a number or text (time.Duration) is still compared.
 func TestComparingGoStructsOrHandlesIsACompileError(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
-	offlineGo(t)
+	env := offlineGo(t)
 	for name, src := range map[string]string{
 		"a struct of the module":  "import go \"example.com/app/lib\"\n\nprint(lib.mk(1) == lib.mk(1))\n",
 		"!= of a struct":          "import go \"example.com/app/lib\"\n\nprint(lib.mk(1) != lib.mk(2))\n",
@@ -22,13 +23,14 @@ func TestComparingGoStructsOrHandlesIsACompileError(t *testing.T) {
 		"a handle of the library": "import go \"regexp\"\n\nr := regexp.mustCompile(\"a\")\nprint(r == r)\n",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			writeModTree(t, dir, map[string]string{
 				"go.mod":     "module example.com/app\n\ngo 1.27\n",
 				"lib/lib.go": "package lib\n\ntype S struct{ X int }\n\nfunc Mk(n int) S { return S{X: n} }\n",
 				"main.wsk":   src,
 			})
-			_, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			_, err := buildAndRunFile(t, env, filepath.Join(dir, "main.wsk"))
 			if err == nil || !strings.Contains(err.Error(), "cannot be compared with == or !=") {
 				t.Fatalf("got %v", err)
 			}
@@ -39,7 +41,7 @@ func TestComparingGoStructsOrHandlesIsACompileError(t *testing.T) {
 		"go.mod":   "module example.com/app\n\ngo 1.27\n",
 		"main.wsk": "import go \"time\"\n\nprint(time.second == time.second)\n",
 	})
-	if out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk")); err != nil || out != "true\n" {
+	if out, err := buildAndRunFile(t, env, filepath.Join(dir, "main.wsk")); err != nil || out != "true\n" {
 		t.Fatalf("got %q, %v", out, err)
 	}
 }

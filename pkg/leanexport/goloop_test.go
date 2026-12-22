@@ -1,6 +1,7 @@
 package leanexport_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -231,11 +232,8 @@ func TestAPartOfAGoString(t *testing.T) {
 // Where Go's int is 32 bits, as on GOARCH=386, the index and its bounds are
 // Int32s, and the counter still an Int: the loop keeps Go's widths.
 func TestAGoLoopKeepsTheWidthOfA32BitInt(t *testing.T) {
-	// Not parallel: it sets GOOS and GOARCH, which the compiler's Go commands
-	// read from the process environment.
-	t.Setenv("GOOS", "linux")
-	t.Setenv("GOARCH", "386")
-	r := exportGo(t,
+	t.Parallel()
+	r := exportGoIn(t, append(os.Environ(), "GOOS=linux", "GOARCH=386"),
 		"func Zeros(s string) int {\n\tn := 0\n\tfor i := 0; i < len(s); i++ {\n\t\tif s[i] == 0 {\n\t\t\tn++\n\t\t}\n\t}\n\treturn n\n}\n",
 		"fn zeros(s String) Int\n  ensures result >= 0 || result < 0\n{\n  lib.zeros(s)\n}\n")
 	wants(t, r,

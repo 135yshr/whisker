@@ -2,48 +2,46 @@ package compiler_test
 
 import (
 	"bytes"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/internal/short"
 )
 
-// captureStdio runs fn with os.Stdout and os.Stderr replaced by a pipe, and
-// answers with everything it wrote. RunFuzz reports through the process's own
-// streams — it hands them to the `go test` it spawns — so this is the only way
-// to read what a fuzz run said, and it keeps the noise out of `go test`'s own
+// fuzzOutput runs c.RunFuzz with c's standard output and error streams going
+// to one buffer, and answers everything written there. RunFuzz reports through
+// those streams — it hands them to the `go test` it spawns — so this is how to
+// read what a fuzz run said, and it keeps the noise out of `go test`'s own
 // output.
-func captureStdio(t *testing.T, fn func()) string {
-	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldStdout, oldStderr := os.Stdout, os.Stderr
-	os.Stdout, os.Stderr = w, w
+func fuzzOutput(c *compiler.Compiler, path, fuzzTime string) (string, error) {
+	var out syncBuffer
+	c.SetOutput(&out, &out)
+	err := c.RunFuzz(path, fuzzTime)
+	return out.String(), err
+}
 
-	done := make(chan string, 1)
-	go func() {
-		var buf bytes.Buffer
-		_, _ = io.Copy(&buf, r)
-		done <- buf.String()
-	}()
+// syncBuffer is a bytes.Buffer that takes one write at a time, for the
+// streams of commands that may write at once.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
 
-	defer func() {
-		os.Stdout, os.Stderr = oldStdout, oldStderr
-		w.Close()
-		r.Close()
-	}()
-	fn()
-	os.Stdout, os.Stderr = oldStdout, oldStderr
-	w.Close()
-	out := <-done
-	r.Close()
-	return out
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // fuzzTime keeps the fuzzer to a handful of executions: enough to run every
@@ -56,13 +54,11 @@ const fuzzTime = "10x"
 // This drives the whole path: generate, build, and run the targets in
 // testdata/whisker/fuzz_arithmetic.wsk.
 func TestFuzzTargetsBuildAndRun(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	c := whiskerCompiler()
 
-	var err error
-	out := captureStdio(t, func() {
-		err = c.RunFuzz(filepath.Join("..", "testdata", "whisker", "fuzz_arithmetic.wsk"), fuzzTime)
-	})
+	out, err := fuzzOutput(c, filepath.Join("..", "testdata", "whisker", "fuzz_arithmetic.wsk"), fuzzTime)
 
 	if err != nil {
 		t.Fatalf("fuzz run failed: %v\n%s", err, out)
@@ -77,6 +73,7 @@ func TestFuzzTargetsBuildAndRun(t *testing.T) {
 // A failing assertion inside a fuzz target fails the fuzz case, and says which
 // target, which input and which assertion.
 func TestAFuzzFailureIsReported(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src := `fn half(x Int) Int {
   x / 2
@@ -95,10 +92,7 @@ fn fuzzHalfRoundTrip(x Int) {
 
 	c := whiskerCompiler()
 
-	var err error
-	out := captureStdio(t, func() {
-		err = c.RunFuzz(path, fuzzTime)
-	})
+	out, err := fuzzOutput(c, path, fuzzTime)
 
 	if err == nil {
 		t.Fatalf("expected the fuzz run to fail, got:\n%s", out)

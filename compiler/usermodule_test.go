@@ -49,15 +49,22 @@ func treeSnapshot(t *testing.T, root string) map[string]string {
 	return snap
 }
 
-// offlineGo keeps the Go commands of a test off the network: every module
-// these tests use is on disk.
-func offlineGo(t *testing.T) {
+// offlineGo answers the environment that keeps the Go commands of a test off
+// the network: every module these tests use is on disk. It is handed to the
+// compiler (see compiler.SetEnv) rather than set on the process, so that the
+// tests can run in parallel.
+func offlineGo(t *testing.T) []string {
 	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not installed")
 	}
-	t.Setenv("GOPROXY", "off")
-	t.Setenv("GOFLAGS", "-mod=mod")
+	return withEnv("GOPROXY=off", "GOFLAGS=-mod=mod")
+}
+
+// withEnv is the process's environment with kv set: a later setting of a name
+// is the one a command started in it sees.
+func withEnv(kv ...string) []string {
+	return append(os.Environ(), kv...)
 }
 
 const passwordGo = "package password\n\nfunc Double(n int) int { return n * 2 }\n"
@@ -76,11 +83,14 @@ func myapp(t *testing.T, mainWsk string) string {
 	return dir
 }
 
-// buildAndRunFile builds path and runs the binary, answering its output.
-func buildAndRunFile(t *testing.T, path string) (string, error) {
+// buildAndRunFile builds path with the Go commands started in env and runs
+// the binary, answering its output.
+func buildAndRunFile(t *testing.T, env []string, path string) (string, error) {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "prog")
-	if err := whiskerCompiler().Build(path, bin); err != nil {
+	c := whiskerCompiler()
+	c.SetEnv(env)
+	if err := c.Build(path, bin); err != nil {
 		return "", err
 	}
 	var out bytes.Buffer
@@ -93,11 +103,12 @@ func buildAndRunFile(t *testing.T, path string) (string, error) {
 // The issue: a .wsk inside the user's own module imports its packages, and
 // nothing in the user's tree is written.
 func TestWskInsideAGoModuleImportsItsPackages(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	app := myapp(t, myappMain)
 	before := treeSnapshot(t, app)
 
-	out, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
+	out, err := buildAndRunFile(t, env, filepath.Join(app, "main.wsk"))
 	if err != nil || out != "42\n" {
 		t.Fatalf("got %q, %v; want 42", out, err)
 	}
@@ -118,10 +129,11 @@ func TestWskInsideAGoModuleImportsItsPackages(t *testing.T) {
 }
 
 func TestWskInASubdirectoryImportsTheModulesPackages(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	app := myapp(t, "")
 	writeModTree(t, app, map[string]string{"cmd/tool/tool.wsk": myappMain})
-	out, err := buildAndRunFile(t, filepath.Join(app, "cmd", "tool", "tool.wsk"))
+	out, err := buildAndRunFile(t, env, filepath.Join(app, "cmd", "tool", "tool.wsk"))
 	if err != nil || out != "42\n" {
 		t.Fatalf("got %q, %v; want 42", out, err)
 	}
@@ -130,7 +142,8 @@ func TestWskInASubdirectoryImportsTheModulesPackages(t *testing.T) {
 // [決定] A relative replace in the user's go.mod works: the module's package
 // imports another local module.
 func TestUsersRelativeReplaceWorks(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	root := t.TempDir()
 	writeModTree(t, root, map[string]string{
 		"libx/go.mod":      "module example.com/libx\n\ngo 1.27\n",
@@ -139,35 +152,38 @@ func TestUsersRelativeReplaceWorks(t *testing.T) {
 		"app/calc/calc.go": "package calc\n\nimport \"example.com/libx\"\n\nfunc Nine(n int) int { return libx.Triple(n) * 3 }\n",
 		"app/main.wsk":     "import go \"example.com/app/calc\"\n\nprint(calc.nine(2))\n",
 	})
-	out, err := buildAndRunFile(t, filepath.Join(root, "app", "main.wsk"))
+	out, err := buildAndRunFile(t, env, filepath.Join(root, "app", "main.wsk"))
 	if err != nil || out != "18\n" {
 		t.Fatalf("got %q, %v; want 18", out, err)
 	}
 }
 
 func TestWskOutsideAnyGoModuleStillBuilds(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	dir := t.TempDir()
 	writeModTree(t, dir, map[string]string{"main.wsk": "import go \"strings\"\n\nprint(strings.toUpper(\"a\"))\n"})
-	out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+	out, err := buildAndRunFile(t, env, filepath.Join(dir, "main.wsk"))
 	if err != nil || out != "A\n" {
 		t.Fatalf("got %q, %v", out, err)
 	}
 }
 
 func TestBuildRefusesAMemberTheUserPackageLacks(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	app := myapp(t, "import go \"example.com/app/password\"\n\nprint(password.nosuch(1))\n")
-	_, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
+	_, err := buildAndRunFile(t, env, filepath.Join(app, "main.wsk"))
 	if err == nil || !strings.Contains(err.Error(), "nosuch") {
 		t.Fatalf("want an error naming nosuch, got %v", err)
 	}
 }
 
 func TestBuildRefusesAWrongArgumentTypeToTheUserPackage(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	app := myapp(t, "import go \"example.com/app/password\"\n\nprint(password.double(\"x\"))\n")
-	_, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
+	_, err := buildAndRunFile(t, env, filepath.Join(app, "main.wsk"))
 	if err == nil {
 		t.Fatal("want a type error")
 	}
@@ -176,7 +192,8 @@ func TestBuildRefusesAWrongArgumentTypeToTheUserPackage(t *testing.T) {
 // [決定] go.work is not read. When the build fails and one exists above the
 // module, the error says so.
 func TestBuildFailureSaysGoWorkIsNotRead(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	root := t.TempDir()
 	writeModTree(t, root, map[string]string{
 		"go.work":          "go 1.27\n\nuse (\n\t./app\n\t./libx\n)\n",
@@ -186,7 +203,7 @@ func TestBuildFailureSaysGoWorkIsNotRead(t *testing.T) {
 		"app/calc/calc.go": "package calc\n\nimport \"example.com/libx\"\n\nfunc Nine(n int) int { return libx.Triple(n) * 3 }\n",
 		"app/main.wsk":     "import go \"example.com/app/calc\"\n\nprint(calc.nine(2))\n",
 	})
-	_, err := buildAndRunFile(t, filepath.Join(root, "app", "main.wsk"))
+	_, err := buildAndRunFile(t, env, filepath.Join(root, "app", "main.wsk"))
 	if err == nil {
 		t.Fatal("the build should fail: libx is only in go.work")
 	}
@@ -199,9 +216,10 @@ func TestBuildFailureSaysGoWorkIsNotRead(t *testing.T) {
 
 // Without a go.work the sentence is not added.
 func TestBuildFailureWithoutGoWorkSaysNothingOfIt(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	app := myapp(t, "import go \"example.com/app/nosuchpkg\"\n\nprint(1)\n")
-	_, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
+	_, err := buildAndRunFile(t, env, filepath.Join(app, "main.wsk"))
 	if err == nil {
 		t.Fatal("want an error")
 	}
@@ -212,10 +230,11 @@ func TestBuildFailureWithoutGoWorkSaysNothingOfIt(t *testing.T) {
 
 // A go.work above the module does not leak into a build that works.
 func TestGoWorkAboveTheModuleIsIgnored(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	app := myapp(t, myappMain)
 	writeModTree(t, app, map[string]string{"go.work": "go 1.27\n\nuse (\n\t.\n\t./nowhere\n)\n"})
-	out, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
+	out, err := buildAndRunFile(t, env, filepath.Join(app, "main.wsk"))
 	if err != nil || out != "42\n" {
 		t.Fatalf("got %q, %v; want 42", out, err)
 	}
@@ -224,16 +243,18 @@ func TestGoWorkAboveTheModuleIsIgnored(t *testing.T) {
 // [A] Building a stdlib-only program under a go.mod that is not its own, even
 // one with a go line from the future, is what it is anywhere else.
 func TestBuildUnderAnUnrelatedGoModBuildsAsBefore(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
-	offlineGo(t)
+	env := offlineGo(t)
 	for name, gomod := range map[string]string{
 		"newer go":          "module example.com/other\n\ngo 1.99\n",
 		"unknown directive": "module example.com/other\n\ngarbage\n",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			writeModTree(t, dir, map[string]string{"go.mod": gomod, "main.wsk": "import go \"strings\"\n\nprint(strings.toUpper(\"a\"))\n"})
-			out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			out, err := buildAndRunFile(t, env, filepath.Join(dir, "main.wsk"))
 			if err != nil || out != "A\n" {
 				t.Fatalf("got %q, %v", out, err)
 			}
@@ -243,9 +264,10 @@ func TestBuildUnderAnUnrelatedGoModBuildsAsBefore(t *testing.T) {
 
 // [D] An import path that is a flag is refused by a build.
 func TestBuildRefusesAnImportPathThatIsAFlag(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	app := myapp(t, "import go m \"-modfile=/abs/y@z.mod\"\n\nprint(m.x)\n")
-	_, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
+	_, err := buildAndRunFile(t, env, filepath.Join(app, "main.wsk"))
 	if err == nil || !strings.Contains(err.Error(), "-modfile=/abs/y") {
 		t.Fatalf("got %v", err)
 	}
@@ -253,16 +275,18 @@ func TestBuildRefusesAnImportPathThatIsAFlag(t *testing.T) {
 
 // [R1] A module whose path ends in a major version builds and runs.
 func TestWskImportsAMajorVersionModule(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	for _, path := range []string{"github.com/foo/bar/v2", "gopkg.in/app.v3"} {
 		t.Run(path, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			writeModTree(t, dir, map[string]string{
 				"go.mod":       "module " + path + "\n\ngo 1.27\n",
 				"calc/calc.go": "package calc\n\nfunc Double(n int) int { return n * 2 }\n",
 				"main.wsk":     "import go \"" + path + "/calc\"\n\nprint(calc.double(21))\n",
 			})
-			out, err := buildAndRunFile(t, filepath.Join(dir, "main.wsk"))
+			out, err := buildAndRunFile(t, env, filepath.Join(dir, "main.wsk"))
 			if err != nil || out != "42\n" {
 				t.Fatalf("got %q, %v", out, err)
 			}
@@ -272,10 +296,11 @@ func TestWskImportsAMajorVersionModule(t *testing.T) {
 
 // [R2] A comment, or a tab, on the module line does not hide the module.
 func TestWskInAModuleWithACommentOnTheModuleLine(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	app := myapp(t, myappMain)
 	writeModTree(t, app, map[string]string{"go.mod": "module\texample.com/app // the app\n\ngo 1.27\n"})
-	out, err := buildAndRunFile(t, filepath.Join(app, "main.wsk"))
+	out, err := buildAndRunFile(t, env, filepath.Join(app, "main.wsk"))
 	if err != nil || out != "42\n" {
 		t.Fatalf("got %q, %v", out, err)
 	}

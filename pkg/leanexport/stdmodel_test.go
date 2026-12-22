@@ -84,8 +84,7 @@ func TestAFunctionOrATableHandedToAModelIsHandedOn(t *testing.T) {
 // string. So is a model where the target's int is narrower than the 64 bits
 // the models are written for.
 func TestAModelThatCannotBeWrittenSkipsItsCallers(t *testing.T) {
-	// Not parallel: it sets GOOS and GOARCH, which the compiler's Go commands
-	// read from the process environment.
+	t.Parallel()
 	r := exportGo(t,
 		"import \"strings\"\n\nfunc odd(r rune) bool { return 10/int(r) > 1 }\n\n"+
 			"func Odd(s string) int { return strings.IndexFunc(s, odd) }\n",
@@ -99,9 +98,7 @@ func TestAModelThatCannotBeWrittenSkipsItsCallers(t *testing.T) {
 		t.Errorf("no reason names the function that may panic: %v", r.Skipped)
 	}
 
-	t.Setenv("GOOS", "linux")
-	t.Setenv("GOARCH", "386")
-	r = exportGo(t, "import \"strings\"\n\nfunc Find(s, sub string) int { return strings.Index(s, sub) }\n",
+	r = exportGoIn(t, append(os.Environ(), "GOOS=linux", "GOARCH=386"), "import \"strings\"\n\nfunc Find(s, sub string) int { return strings.Index(s, sub) }\n",
 		"fn find(s String, sub String) Int { lib.find(s, sub) }\n")
 	if why := skippedFor(r, "strings.Index"); !strings.Contains(why, "modeled for an int of 64 bits") {
 		t.Errorf("strings.Index: %q\n%v", why, r.Skipped)

@@ -44,10 +44,12 @@ func wantError(t *testing.T, src, want string) {
 }
 
 func TestWhiskerDynamicIsATypeName(t *testing.T) {
+	t.Parallel()
 	wantNoErrors(t, "fn id(x Dynamic) Dynamic { x }\nprint(id(1))\n")
 }
 
 func TestADynamicParameterIsReadAndConverted(t *testing.T) {
+	t.Parallel()
 	wantNoErrors(t, `fn nameOf(v Dynamic) Dynamic { v["name"] }
 fn first(v Dynamic) Dynamic { v[0] }
 fn toDyn(n Int) Dynamic { n }
@@ -57,21 +59,25 @@ print(fromDyn(toDyn(3)))
 }
 
 func TestAProgramsOwnDynamicTypeWins(t *testing.T) {
+	t.Parallel()
 	src := "type Dynamic struct { x Int }\nfn f(d Dynamic) Int { d.x }\nprint(f(Dynamic(1)))\n"
 	wantNoErrors(t, src)
 	wantError(t, src+"print(f(3))\n", "Dynamic")
 }
 
 func TestDynamicTakesNoTypeArguments(t *testing.T) {
+	t.Parallel()
 	wantError(t, "fn f(d Dynamic[Int]) Int { 1 }\n", "Dynamic is not a generic type, so it takes no type arguments")
 }
 
 func TestMessagesSpellTheDynamicType(t *testing.T) {
+	t.Parallel()
 	wantError(t, "xs List[Dynamic] := 3\n", "List[Dynamic]")
 	wantError(t, "fn f(g fn(Dynamic) Int) Int { 1 }\nprint(f(3))\n", "fn(Dynamic) Int")
 }
 
 func TestFormatKeepsTheDynamicTypeNamesAndIsIdempotent(t *testing.T) {
+	t.Parallel()
 	const src = "fn id(x Dynamic) Dynamic {\n  x\n}\n"
 	once := formatter.FormatSource(src, progFile)
 	if once != src {
@@ -83,6 +89,7 @@ func TestFormatKeepsTheDynamicTypeNamesAndIsIdempotent(t *testing.T) {
 }
 
 func TestDynamicSignaturesRunTheSameInBothBackends(t *testing.T) {
+	t.Parallel()
 	const src = `fn nameOf(v Dynamic) Dynamic { v["name"] }
 fn first(v Dynamic) Dynamic { v[0] }
 fn asDynamic(n Int) Dynamic { n }
@@ -101,6 +108,7 @@ print(asInt(asDynamic(3)) + 1)
 }
 
 func TestDynamicInAResultReturnedFromJSON(t *testing.T) {
+	t.Parallel()
 	wantNoErrors(t, `import go "encoding/json"
 
 effect fn load(text String) Result[Dynamic, String] {

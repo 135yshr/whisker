@@ -15,6 +15,7 @@ import (
 // smallest input found and the seed, one that holds with the cases run, and
 // one that cannot be tried with why.
 func TestTryContractsTriesEachFunction(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	src := "fn next(x Int) Int\n  requires x < 1000\n  ensures result > x + 1\n{\n  x + 1\n}\n\n" +
 		"fn same(x Int) Int\n  ensures result == x\n{\n  x\n}\n\n" +
@@ -48,6 +49,7 @@ func TestTryContractsTriesEachFunction(t *testing.T) {
 // them. A function that relies on a binding with a call does not build, and
 // the trial of the whole program is an error.
 func TestTryContractsDoesNotRunTheTopLevel(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "ran")
@@ -75,6 +77,7 @@ func TestTryContractsDoesNotRunTheTopLevel(t *testing.T) {
 // not tried, and says how the run ended; the others are tried all the same,
 // each in a run of its own.
 func TestTryContractsKeepsOnAfterARunThatEndsTheProcess(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	src := "fn deep(n Int) Int\n  ensures result >= 0\n{\n  if n <= 0 { 0 } else { deep(n - 1) }\n}\n\n" +
 		"fn same(x Int) Int\n  ensures result == x\n{\n  x\n}\n"
@@ -97,12 +100,12 @@ func TestTryContractsKeepsOnAfterARunThatEndsTheProcess(t *testing.T) {
 // With nothing to try, nothing is built: the answer comes without the Go
 // toolchain, so it runs under -short too.
 func TestTryContractsWithNothingToTryBuildsNothing(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	if err := os.WriteFile(path, []byte("fn seven() Int\n  ensures result == 7\n{\n  7\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", "")
-	got, err := whiskerCompiler().TryContracts(path, readSource(t, path), []string{"seven"}, 7, 20)
+	got, err := compilerIn(withEnv("PATH=")).TryContracts(path, readSource(t, path), []string{"seven"}, 7, 20)
 	if err != nil || len(got.Trials) != 0 || got.NotTried["seven"] == "" {
 		t.Errorf("got %+v, %v", got, err)
 	}

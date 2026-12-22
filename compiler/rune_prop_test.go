@@ -11,6 +11,7 @@ import (
 // A property may take a Rune: it is run on code points, edges first, never on a
 // surrogate, and a failure shrinks toward 'a'.
 func TestPropTakesRune(t *testing.T) {
+	t.Parallel()
 	pass := "fn propRuneOk(c Rune) {\n  n := runeToInt(c)\n  assert(n >= 0 && n <= 1114111)\n  assert(n < 55296 || n > 57343)\n  assertEq(intToRune(n), Some(c))\n}\n"
 	out, failed := runPropsWith(t, whiskerCompiler(), "p_test.wsk", pass)
 	if failed || !strings.Contains(out, "(100 cases)") {
@@ -24,6 +25,7 @@ func TestPropTakesRune(t *testing.T) {
 
 // The edge phase reaches the last code point.
 func TestPropMeetsTheLastCodePoint(t *testing.T) {
+	t.Parallel()
 	out, failed := runPropsWith(t, whiskerCompiler(), "p_test.wsk",
 		"fn propNotLast(c Rune) {\n  assert(runeToInt(c) != 1114111)\n}\n", "WHISKER_PROP_SEED=1")
 	if !failed || !strings.Contains(out, "falsified") {
@@ -33,6 +35,7 @@ func TestPropMeetsTheLastCodePoint(t *testing.T) {
 
 // A seed example of a property may be a Rune literal.
 func TestPropSeedRune(t *testing.T) {
+	t.Parallel()
 	out, failed := runPropsWith(t, whiskerCompiler(), "p_test.wsk",
 		"fn propSeeded(c Rune) {\n  seed('x')\n  assert(c != 'x')\n}\n", "WHISKER_PROP_SEED=1")
 	if !failed || !strings.Contains(out, "falsified by an example") {
@@ -43,10 +46,10 @@ func TestPropSeedRune(t *testing.T) {
 // A fuzz target may take a Rune, and a seed 'x' is a corpus entry reported by
 // its code point.
 func TestFuzzTakesRune(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	path := fuzzUIntFile(t, "fuzz_r.wsk", "fn fuzzRune(c Rune) {\n  seed('x')\n  assert(c != 'x')\n}\n")
-	var err error
-	out := captureStdio(t, func() { err = whiskerCompiler().RunFuzz(path, fuzzTime) })
+	out, err := fuzzOutput(whiskerCompiler(), path, fuzzTime)
 	if err == nil {
 		t.Fatalf("the seed 'x' should fail the target:\n%s", out)
 	}
@@ -54,7 +57,7 @@ func TestFuzzTakesRune(t *testing.T) {
 		t.Errorf("the report should name the input as U+0078:\n%s", out)
 	}
 	path = fuzzUIntFile(t, "fuzz_ok.wsk", "fn fuzzOk(c Rune) {\n  seed('a')\n  n := runeToInt(c)\n  assert(n < 55296 || n > 57343)\n  assert(n <= 1114111)\n}\n")
-	out = captureStdio(t, func() { err = whiskerCompiler().RunFuzz(path, fuzzTime) })
+	out, err = fuzzOutput(whiskerCompiler(), path, fuzzTime)
 	if err != nil {
 		t.Fatalf("fuzz run failed: %v\n%s", err, out)
 	}

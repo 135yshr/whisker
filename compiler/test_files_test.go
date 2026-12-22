@@ -36,6 +36,7 @@ func buildAndRun(t *testing.T, c *compiler.Compiler, path string, extraEnv ...st
 // 3-D07: errors in a test file are reported at the test file's own line, and
 // errors in the companion at the companion's file and line.
 func TestCompanionErrorPositions(t *testing.T) {
+	t.Parallel()
 	dir := writeFiles(t, map[string]string{
 		"math.wsk":      "fn add(a Int, b Int) Int {\n  a + b\n}\n\n\n\n\n\n\n\nbad := 1 + \"x\"\n",
 		"math_test.wsk": "testOk := test(\"test_ok\", fn() {\n  assertEq(1, 1)\n})\nprint(undefinedThing)\n",
@@ -55,6 +56,7 @@ func TestCompanionErrorPositions(t *testing.T) {
 
 // 3-D08: coverage includes the code under test, with positions per file.
 func TestCompanionCoverage(t *testing.T) {
+	t.Parallel()
 	dir := writeFiles(t, map[string]string{
 		"m.wsk":      "fn used(x Int) Int {\n  x + 1\n}\nfn unused(x Int) Int {\n  x + 2\n}\n",
 		"m_test.wsk": "testUsed := test(\"test_used\", fn() {\n  assertEq(used(1), 2)\n})\n",
@@ -80,6 +82,7 @@ func TestCompanionCoverage(t *testing.T) {
 
 // 3-D21: a fuzz parameter that cannot be fuzzed is refused up front.
 func TestFuzzRefusesUnfuzzableParameter(t *testing.T) {
+	t.Parallel()
 	src := "fn fuzzList(xs List) {\n  seed([1, 2])\n}\n"
 	_, _, _, err := whiskerCompiler().CompileFuzzToGo(src, "x_fuzz.wsk")
 	if err == nil || !strings.Contains(err.Error(), "cannot be fuzzed") {
@@ -92,9 +95,17 @@ func whiskerCompiler() *compiler.Compiler {
 	return c
 }
 
+// compilerIn is whiskerCompiler with its commands started in env.
+func compilerIn(env []string) *compiler.Compiler {
+	c := whiskerCompiler()
+	c.SetEnv(env)
+	return c
+}
+
 // In Whisker the output-comparing test is an example function: a bare "//" is an empty
 // line, and an empty Output block means no output.
 func TestWhiskerExampleOutputBlocks(t *testing.T) {
+	t.Parallel()
 	dir := writeFiles(t, map[string]string{
 		"a_test.wsk": "fn exampleBlank() {\n  print(\"a\")\n  print(\"\")\n  print(\"b\")\n  // Output:\n  // a\n  //\n  // b\n}\n" +
 			"fn exampleSilent() {\n  x := 1\n  // Output:\n}\n",
@@ -110,6 +121,7 @@ func TestWhiskerExampleOutputBlocks(t *testing.T) {
 
 // An example function with no Output block is refused.
 func TestWhiskerExampleWithoutOutputBlock(t *testing.T) {
+	t.Parallel()
 	dir := writeFiles(t, map[string]string{
 		"a_test.wsk": "fn exampleMisplaced() {\n  print(\"x\")\n}\n// Output:\n// x\n",
 	})
@@ -125,6 +137,7 @@ func TestWhiskerExampleWithoutOutputBlock(t *testing.T) {
 // Whisker keeps no migration period: a catwalk_ function is an error that
 // says to rename it, not a function that silently goes unrun.
 func TestWhiskerRetiredOutputPrefixIsAnError(t *testing.T) {
+	t.Parallel()
 	dir := writeFiles(t, map[string]string{
 		"a_test.wsk": "effect fn catwalk_greeting() {\n  print(\"hi\")\n  // Output:\n  // hi\n}\n",
 	})

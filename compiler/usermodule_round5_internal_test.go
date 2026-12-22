@@ -9,6 +9,7 @@ import (
 // [C5] The build module's name is searched for until one is free, past any
 // number of names already taken, and never falls back to a taken one.
 func TestBuildModulePathSearchesPastManyTakenNames(t *testing.T) {
+	t.Parallel()
 	app := t.TempDir()
 	files := map[string]string{"whisker_build/a.go": "package whisker_build\n"}
 	for i := 2; i <= 120; i++ {
@@ -24,6 +25,7 @@ func TestBuildModulePathSearchesPastManyTakenNames(t *testing.T) {
 // [C3] A directory element that starts with a dot is one Go takes in a module
 // path, so the build module is named below it; "." and ".." are not.
 func TestImportPathElementsTakeALeadingDot(t *testing.T) {
+	t.Parallel()
 	for rel, want := range map[string]bool{
 		".hidden":    true,
 		"a/.hidden":  true,
@@ -46,6 +48,7 @@ func TestImportPathElementsTakeALeadingDot(t *testing.T) {
 // files for any system included, files tagged ignore and files tidy skips by
 // name left out.
 func TestPackageImportsReadsWhatTidyReads(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"a.go":          "package p\n\nimport \"example.com/app/a\"\n",

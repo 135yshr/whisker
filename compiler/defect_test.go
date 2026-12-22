@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -65,6 +66,13 @@ func runBinary(t *testing.T, src string) defectOutcome {
 	return out
 }
 
+// interpreting lets one program at a time run in the interpreter. The
+// interpreter records where a program is in the runtime's one process-wide
+// position (rt.Here), and a failure is reported at the position recorded last,
+// so programs run at once by tests in parallel would be blamed on each other's
+// lines.
+var interpreting sync.Mutex
+
 // runInterp runs src the way the playground does.
 func runInterp(t *testing.T, src string) defectOutcome {
 	t.Helper()
@@ -76,6 +84,8 @@ func runInterp(t *testing.T, src string) defectOutcome {
 	var stdout bytes.Buffer
 	in := interpreter.New(&stdout)
 	in.SetTypeInfo(ti)
+	interpreting.Lock()
+	defer interpreting.Unlock()
 	err := in.RunSafe(prog)
 	out := defectOutcome{stdout: stdout.String(), status: in.ExitCode()}
 	if err != nil {
@@ -88,6 +98,7 @@ func runInterp(t *testing.T, src string) defectOutcome {
 }
 
 func TestABrokenContractEndsTheProgramWithStatus3(t *testing.T) {
+	t.Parallel()
 	const clamp = `fn clamp(x Int, lo Int, hi Int) Int
   requires lo <= hi
 {
@@ -115,6 +126,7 @@ func TestABrokenContractEndsTheProgramWithStatus3(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
 				got := run(t, tt.src)
 				if got.status != 3 {
@@ -134,6 +146,7 @@ func TestABrokenContractEndsTheProgramWithStatus3(t *testing.T) {
 // Status 1 stays the status of a failure `?` passed to the top of the program;
 // an operation that cannot be done is a defect, and ends with status 3.
 func TestAnUnhandledErrorStillEndsWithStatus1(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		src    string
 		status int
@@ -150,6 +163,7 @@ func TestAnUnhandledErrorStillEndsWithStatus1(t *testing.T) {
 
 // A returned error is an ordinary value: it is read where it is used.
 func TestErrorsAreOrdinaryValues(t *testing.T) {
+	t.Parallel()
 	const src = "fn z() Result[Int, String] {\n  Err(\"zero\")\n}\nprint(unwrapOr(z(), 7))\n"
 	for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
 		got := run(t, src)
@@ -162,6 +176,7 @@ func TestErrorsAreOrdinaryValues(t *testing.T) {
 // assertViolates is how a program looks at a defect: it passes when the
 // function breaks a contract and reads as the five fields of the report.
 func TestAssertViolatesReadsTheReport(t *testing.T) {
+	t.Parallel()
 	const src = `fn clamp(x Int, lo Int, hi Int) Int
   requires lo <= hi
 {
@@ -184,6 +199,7 @@ print(assertViolates(fn() { clamp(1, 5, 2) }).values["lo"])
 }
 
 func TestAssertViolatesFailsWhenNothingIsBroken(t *testing.T) {
+	t.Parallel()
 	const src = "fn clamp(x Int, lo Int, hi Int) Int\n  requires lo <= hi\n{\n  x\n}\nassertViolates(fn() { clamp(5, 0, 10) })\nprint(\"unreachable\")\n"
 	const want = "assertViolates expected the function to break a contract, but it ran to the end"
 	for name, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {

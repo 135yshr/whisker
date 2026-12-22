@@ -10,6 +10,7 @@ import (
 // A List[String] parameter is given lists of strings, and a failing input
 // shrinks to a list of one empty string, written [""], not to a list of ints.
 func TestPropListOfStringIsRunOnStrings(t *testing.T) {
+	t.Parallel()
 	out, failed := runProps(t, "fn propA(xs List[String]) {\n  print(xs)\n  assert(true)\n}\n", "WHISKER_PROP_SEED=3")
 	if failed || !strings.Contains(out, `"`) {
 		t.Fatalf("should pass and print strings:\n%s", out)
@@ -24,6 +25,7 @@ func TestPropListOfStringIsRunOnStrings(t *testing.T) {
 }
 
 func TestPropListOfOtherElementTypes(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	cases := map[string]struct{ src, want string }{
 		"uint":  {"fn propA(xs List[UInt]) {\n  print(xs)\n  assert(true)\n}\n", "18446744073709551615"},
@@ -34,6 +36,7 @@ func TestPropListOfOtherElementTypes(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			out, failed := runProps(t, tc.src, "WHISKER_PROP_SEED=1")
 			if failed || !strings.Contains(out, tc.want) {
 				t.Fatalf("want output containing %q:\n%s", tc.want, out)
@@ -43,6 +46,7 @@ func TestPropListOfOtherElementTypes(t *testing.T) {
 }
 
 func TestPropWhiskerListOfUInt(t *testing.T) {
+	t.Parallel()
 	out, failed := runPropsWith(t, whiskerCompiler(), "p_test.wsk",
 		"fn propA(xs List[UInt]) {\n  print(xs)\n  assert(true)\n}\n", "WHISKER_PROP_SEED=1")
 	if failed || !strings.Contains(out, "18446744073709551615") {
@@ -52,6 +56,7 @@ func TestPropWhiskerListOfUInt(t *testing.T) {
 
 // The contract check of a function uses the same generators.
 func TestContractOfListOfStringParam(t *testing.T) {
+	t.Parallel()
 	out, failed := runWithCompanion(t, `
 fn same(xs List[String]) List[String]
   ensures len(result) == 0

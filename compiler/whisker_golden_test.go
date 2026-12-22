@@ -14,6 +14,7 @@ import (
 // built at once, each by a compiler of its own: a build keeps the program's
 // Go pins in its compiler.
 func TestWhiskerGoldenFiles(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob(filepath.Join("..", "testdata", "whisker", "*.wsk"))
 	if err != nil {
 		t.Fatal(err)
@@ -66,6 +67,7 @@ func TestWhiskerGoldenFiles(t *testing.T) {
 // and one floating-point type: the sized ones are names of nothing, and the
 // error says which name to write.
 func TestRemovedNumericTypesAreCompileErrors(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		"b uint8 := 3\n":              "Unknown type uint8; uint8 is gone: every integer is an Int",
 		"fn f(a int32) Int { a }\n":   "Unknown type int32; int32 is gone",
@@ -91,6 +93,7 @@ func TestRemovedNumericTypesAreCompileErrors(t *testing.T) {
 // TestAnIntegerLiteralPastInt64IsACompileError: an int is 64 bits, so a
 // literal that does not fit is refused rather than wrapped.
 func TestAnIntegerLiteralPastInt64IsACompileError(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		"x := 9223372036854775808\n":       "9223372036854775808 overflows int",
 		"x := 18446744073709551615\n":      "18446744073709551615 overflows int",
@@ -110,6 +113,7 @@ func TestAnIntegerLiteralPastInt64IsACompileError(t *testing.T) {
 // TestADeclaredTypeTakesANumericTypesName holds a struct or new type the
 // program names uint8 to being that, not the predeclared numeric type.
 func TestADeclaredTypeTakesANumericTypesName(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"type uint8 struct { v Int }\nx := uint8(1)\nprint(x.v)\n",
 		"type uint8 String\nx := uint8(\"a\")\nprint(x.value)\n",

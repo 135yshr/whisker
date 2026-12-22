@@ -13,6 +13,7 @@ const tryPrelude = `fn bad() Result[Int, String] {
 // x? hands the Err on where it is, even inside a list or a dict; compiled and
 // interpreted programs agree (#254).
 func TestQuestionInsideALiteralFailsAtOnce(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		body    string
@@ -47,6 +48,7 @@ func TestQuestionInsideALiteralFailsAtOnce(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			src := tryPrelude + tt.body
 			out, failure := runCompiled(t, src)
 			iout, ifailure := runInterpreted(t, src)

@@ -12,6 +12,7 @@ import (
 // A Go type written as a call converts to it (#325): time.Duration(5) is a
 // Duration, and has the methods of one.
 func TestAGoTypeIsConvertedToWhenCalled(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	tests := []struct {
 		name string
@@ -32,6 +33,7 @@ func TestAGoTypeIsConvertedToWhenCalled(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := runBinary(t, tt.src)
 			if got.status != 0 || got.stdout != tt.want {
 				t.Errorf("status %d, stdout %q, stderr %q, want %q", got.status, got.stdout, got.stderr, tt.want)
@@ -43,6 +45,7 @@ func TestAGoTypeIsConvertedToWhenCalled(t *testing.T) {
 // A value that does not fit the type is a defect at run time, not a wrapped
 // number.
 func TestConvertingOutOfRangeIsADefect(t *testing.T) {
+	t.Parallel()
 	got := runBinary(t, "import go \"os\"\nn := 0 - 1\nprint(os.FileMode(n))\n")
 	if got.status == 0 || !strings.Contains(got.stderr, "does not fit") || !strings.Contains(got.stderr, "os.FileMode") {
 		t.Errorf("status %d, stdout %q, stderr %q", got.status, got.stdout, got.stderr)
@@ -51,6 +54,7 @@ func TestConvertingOutOfRangeIsADefect(t *testing.T) {
 
 // What is wrong with a conversion is said before the program is built.
 func TestAWrongGoTypeConversionIsRefusedBeforeTheBuild(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	tests := []struct{ name, src, want string }{
 		{"lowercase", "import go \"time\"\nprint(time.duration(5))\n", "time.duration is a Go type; write time.Duration(5)"},
@@ -61,6 +65,7 @@ func TestAWrongGoTypeConversionIsRefusedBeforeTheBuild(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			path := filepath.Join(dir, "p.wsk")
 			if err := os.WriteFile(path, []byte(tt.src), 0o644); err != nil {

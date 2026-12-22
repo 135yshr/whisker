@@ -18,6 +18,7 @@ import (
 // program for want of stack or does not end in time, the calls after it, made
 // by the program started again. Its top level does not run.
 func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	src := "fn half(x Int, y Int) Int\n  requires x >= 0\n{\n  x / y\n}\n\n" +
 		"fn deep(n Int) Int {\n  if n <= 0 { 0 } else { 1 + deep(n - 1) }\n}\n\n" +
@@ -35,7 +36,9 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer calls.Close()
-	calls.Timeout = 2 * time.Second
+	// Long enough for the stack of deep to run out first on a machine the
+	// tests running in parallel keep busy, and for loop not to end in.
+	calls.Timeout = 5 * time.Second
 	if !strings.Contains(calls.NotServed["keys"], "dict[int]") || calls.NotServed["half"] != "" {
 		t.Errorf("not served: %v", calls.NotServed)
 	}
@@ -91,6 +94,7 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 // program that answered what cannot be read: an error, never a call that
 // stopped.
 func TestBuildCallsTurnsAnAnswerTooLongToReadIntoAnError(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	src := "fn grow(s String, n Int) String {\n  if n <= 0 { s } else { grow(s + s, n - 1) }\n}\n"
@@ -112,6 +116,7 @@ func TestBuildCallsTurnsAnAnswerTooLongToReadIntoAnError(t *testing.T) {
 // The program is built from the bytes it is given, the ones the model was
 // written from, not from the file as it is by then.
 func TestBuildCallsBuildsTheBytesGiven(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	if err := os.WriteFile(path, []byte("fn one() Int {\n  1\n}\n"), 0o644); err != nil {
@@ -131,6 +136,7 @@ func TestBuildCallsBuildsTheBytesGiven(t *testing.T) {
 // An answer too long to read is reported as soon as it is read, though a
 // call after it does not end: not as a call that did not end in time.
 func TestBuildCallsReportsAnAnswerTooLongBeforeACallThatHangs(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	src := "fn grow(s String, n Int) String {\n  if n <= 0 { s } else { grow(s + s, n - 1) }\n}\n\n" +
@@ -144,7 +150,10 @@ func TestBuildCallsReportsAnAnswerTooLongBeforeACallThatHangs(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer calls.Close()
-	calls.Timeout = 5 * time.Second
+	// Far longer than the first call takes, even on a machine the tests
+	// running in parallel keep busy, so that an error that waited for the
+	// second call is told from one that did not.
+	calls.Timeout = 20 * time.Second
 	// The first call answers 2 to the 25th bytes; the second, on the largest
 	// Int, does not end.
 	start := time.Now()

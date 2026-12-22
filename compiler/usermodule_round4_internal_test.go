@@ -9,6 +9,7 @@ import (
 // [R2] The build module takes no path a module of the user's go.mod has, holds,
 // or lies under.
 func TestBuildModulePathAvoidsTheUsersNamedModules(t *testing.T) {
+	t.Parallel()
 	app := t.TempDir()
 	um := &userModule{path: "example.com/app", dir: app,
 		requires: []string{"example.com", "example.com/app", "example.com/app/whisker_build"},
@@ -27,6 +28,7 @@ func TestBuildModulePathAvoidsTheUsersNamedModules(t *testing.T) {
 // directory whose path cannot be an import path, or one that lies in a module
 // the go.mod names, leaves the name at the module's root.
 func TestBuildModulePathFollowsTheWskDirectory(t *testing.T) {
+	t.Parallel()
 	app := t.TempDir()
 	writeTree(t, app, map[string]string{
 		"go.mod":                     "module example.com/app\n\ngo 1.27\n",
@@ -61,6 +63,7 @@ func TestBuildModulePathFollowsTheWskDirectory(t *testing.T) {
 // covers is left to that module, at a published version or replaced; only a
 // path of the user's module itself is looked for in its directory.
 func TestCheckPackagesLeavesModulesTheUsersGoModNames(t *testing.T) {
+	t.Parallel()
 	app := t.TempDir()
 	writeTree(t, app, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27\n\nrequire (\n\texample.com/app/pub v1.2.0\n\texample.com/app/sub v0.0.0\n)\n\nreplace example.com/app/sub => ./sub\n\nreplace example.com/app/only => ../only\n"})
 	um, err := whiskerCompiler().readUserModule(t.TempDir(), app)

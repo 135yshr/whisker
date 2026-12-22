@@ -10,6 +10,7 @@ var uintBackends = map[string]func(*testing.T, string) defectOutcome{"compiled":
 // A UInt program prints the same compiled and interpreted, whether the checker
 // typed a function (native uint64) or left it boxed.
 func TestUIntArithmeticAndConversions(t *testing.T) {
+	t.Parallel()
 	const wsk = `big := 18446744073709551615u
 fn hash(h UInt, c UInt) UInt { (h * 31u + c) % 1000003u }
 fn bump(n UInt) UInt { n + 1u }
@@ -29,6 +30,7 @@ print(toString(big), toFloat(10u))
 
 // Leaving the range is a defect, as it is for an Int.
 func TestUIntOverflowIsADefectWithStatus3(t *testing.T) {
+	t.Parallel()
 	const maxU = "18446744073709551615u"
 	for name, src := range map[string]string{
 		"typed add":      "fn f(a UInt, b UInt) UInt { a + b }\nprint(f(" + maxU + ", 1u))\n",
@@ -57,6 +59,7 @@ func TestUIntOverflowIsADefectWithStatus3(t *testing.T) {
 // Go's uint64 is a UInt: it goes in and comes out as one, whatever its size,
 // and an Int is refused where a UInt is asked for.
 func TestGoUnsignedValuesAreUInt(t *testing.T) {
+	t.Parallel()
 	const wsk = `import go "strconv"
 import go "math"
 x := strconv.formatUint(18446744073709551615u, 10)
@@ -77,6 +80,7 @@ print(math.float64bits(1.5) % 1000u)
 
 // -1u is refused: an unsigned integer has no negative.
 func TestNegatingAUIntIsRefused(t *testing.T) {
+	t.Parallel()
 	_, err := compileToGo(t, "print(-1u)\n")
 	if err == nil || !strings.Contains(err.Error(), "Cannot negate UInt") {
 		t.Errorf("got %v", err)
@@ -85,6 +89,7 @@ func TestNegatingAUIntIsRefused(t *testing.T) {
 
 // The typed output uses Go's uint64 and the checked helpers.
 func TestUIntTranspilesToUint64(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 	out, err := c.CompileToGo("fn f(a UInt, b UInt) UInt { a * b + 1u }\nprint(f(2u, 3u))\n", "u.wsk")
 	if err != nil {

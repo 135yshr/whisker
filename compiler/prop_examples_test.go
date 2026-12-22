@@ -9,6 +9,7 @@ import (
 
 // The example shipped for property tests must pass.
 func TestPropExamplesPass(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join("..", "testdata", "examples", "whisker", "prop_example_test.wsk")
 	bin := filepath.Join(t.TempDir(), "ex.bin")
 	if err := whiskerCompiler().BuildTest(file, bin); err != nil {

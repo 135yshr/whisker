@@ -17,6 +17,7 @@ import (
 // a broken contract or a division by zero is what the run says, and a run
 // that returns says nothing.
 func TestRunCallRunsOneFunction(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	src := "fn next(n Int) Int\n  ensures result > n + 1\n{\n  n + 1\n}\n\n" +
 		"fn ratio(a Int, b Int) Int {\n  a / b\n}\n\n" +
@@ -51,6 +52,7 @@ func TestRunCallRunsOneFunction(t *testing.T) {
 // counterexample must not have them: only declarations, and bindings that call
 // nothing, are kept. The run is not in the program's directory either.
 func TestRunCallDoesNotRunTheTopLevel(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	// Each effect makes a directory named by its whole path, so it is seen
 	// wherever the run is.
@@ -91,6 +93,7 @@ func TestRunCallDoesNotRunTheTopLevel(t *testing.T) {
 // A kept binding that stops the program stops it before the function is
 // called, so what the run says is not about the function: it is an error.
 func TestRunCallThatStopsBeforeTheCallIsAnError(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	src := "zero := 0\nbad := 1 / zero\n\nfn id(n Int) Int {\n  n\n}\n"
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
@@ -107,6 +110,7 @@ func TestRunCallThatStopsBeforeTheCallIsAnError(t *testing.T) {
 // run prints before the call is still printed: a function that stops is what
 // the run says, not a program that stopped before it.
 func TestRunCallMarksTheCallThoughTheProgramDeclaresPrint(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	src := "fn print(s String) Unit {\n  ()\n}\n\nfn ratio(a Int, b Int) Int {\n  a / b\n}\n"
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
@@ -120,6 +124,7 @@ func TestRunCallMarksTheCallThoughTheProgramDeclaresPrint(t *testing.T) {
 
 // A call that does not build is an error, not something the run said.
 func TestRunCallThatDoesNotBuildIsAnError(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	if err := os.WriteFile(path, []byte("fn id(n Int) Int {\n  n\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -132,6 +137,7 @@ func TestRunCallThatDoesNotBuildIsAnError(t *testing.T) {
 // A string that is not valid UTF-8 has no spelling in Whisker, so it is given
 // as a placeholder, and the run has the bytes in its place.
 func TestRunCallPutsTheBytesOfAStringInItsPlace(t *testing.T) {
+	t.Parallel()
 	src := "fn one(s String) Int\n  ensures result != 1\n{\n  len(s)\n}\n"
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
@@ -157,6 +163,7 @@ func TestRunCallPutsTheBytesOfAStringInItsPlace(t *testing.T) {
 // as a placeholder does is left as it is, and the bytes inside a list are put
 // in too.
 func TestRunCallPutsTheBytesInTheCallAlone(t *testing.T) {
+	t.Parallel()
 	src := "fn one(xs List[String]) Int\n  ensures result != 1\n{\n  if \"whisker-raw-bytes-0\" == \"\" { 0 } else { len(fold(xs, \"\", fn(a, s) { a + s })) }\n}\n"
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
@@ -175,6 +182,7 @@ func TestRunCallPutsTheBytesInTheCallAlone(t *testing.T) {
 // rune literal, and the run has the Rune in its place: -1 here, which no
 // code point is.
 func TestRunCallPutsARuneThatIsNoCodePointInItsPlace(t *testing.T) {
+	t.Parallel()
 	src := "fn code(c Rune) Int\n  ensures result >= 0\n{\n  runeToInt(c)\n}\n"
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
@@ -194,6 +202,7 @@ func TestRunCallPutsARuneThatIsNoCodePointInItsPlace(t *testing.T) {
 }
 
 func TestRunCallWithAPlaceholderThatIsNotThereIsAnError(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	if err := os.WriteFile(path, []byte("fn id(s String) String {\n  s\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -210,6 +219,7 @@ func TestRunCallWithAPlaceholderThatIsNotThereIsAnError(t *testing.T) {
 // out of the search for initialization code: a replaced one is looked in, so
 // the program is not run, and a func init added to it does not run.
 func TestRunCallRunsNoInitializationCodeOfAReplacedRuntime(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not installed")
 	}
@@ -264,8 +274,9 @@ func TestRunCallRunsNoInitializationCodeOfAReplacedRuntime(t *testing.T) {
 	}
 	// Nowhere above the working directory, nor above the test binary, is a
 	// source tree of Whisker: the compiler is as one installed.
-	t.Chdir(root)
-	said, err := whiskerCompiler().RunCall(filepath.Join(app, "a.wsk"), readSource(t, filepath.Join(app, "a.wsk")), "next", []string{"1"}, nil, nil)
+	c := whiskerCompiler()
+	c.SetDir(root)
+	said, err := c.RunCall(filepath.Join(app, "a.wsk"), readSource(t, filepath.Join(app, "a.wsk")), "next", []string{"1"}, nil, nil)
 	// The runtime has package variables of its own that are not plain: the
 	// search stops on the first, wherever it is.
 	if err == nil || !strings.HasPrefix(err.Error(), "github.com/135yshr/whisker/runtime/") ||
@@ -313,6 +324,7 @@ func readSource(t *testing.T, path string) []byte {
 
 // What runs is the program in the bytes given, not what the file holds now.
 func TestRunCallRunsTheBytesItIsGiven(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	if err := os.WriteFile(path, []byte("fn ratio(a Int, b Int) Int {\n  a + b\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -328,6 +340,7 @@ func TestRunCallRunsTheBytesItIsGiven(t *testing.T) {
 // function it calls, is not reached, and with one, that clause alone is
 // checked. A requires is checked still.
 func TestRunCallCheckingChecksTheClausesAskedFor(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	src := []byte("fn f(n Int) Int\n  requires n > 0\n  ensures 1 / (n - 1) >= 0\n  ensures result == 2\n{\n  g(n) / n\n}\n\n" +
 		"fn g(n Int) Int\n  ensures 1 / (n - 1) >= 0\n{\n  n\n}\n")

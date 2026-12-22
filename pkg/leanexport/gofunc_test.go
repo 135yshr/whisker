@@ -28,7 +28,18 @@ func exportGo(t *testing.T, libGo, src string) *leanexport.Result {
 // them.
 func exportGoFiles(t *testing.T, files map[string]string, src string) *leanexport.Result {
 	t.Helper()
-	prog, info, cerrs := checkGoFiles(t, files, src)
+	return exportGoFilesIn(t, nil, files, src)
+}
+
+// exportGoIn is exportGo with the compiler's Go commands started in env.
+func exportGoIn(t *testing.T, env []string, libGo, src string) *leanexport.Result {
+	t.Helper()
+	return exportGoFilesIn(t, env, map[string]string{"lib/lib.go": "package lib\n\n" + libGo}, src)
+}
+
+func exportGoFilesIn(t *testing.T, env []string, files map[string]string, src string) *leanexport.Result {
+	t.Helper()
+	prog, info, cerrs := checkGoFilesIn(t, env, files, src)
 	if len(cerrs) > 0 {
 		t.Fatalf("check: %v", cerrs)
 	}
@@ -38,6 +49,11 @@ func exportGoFiles(t *testing.T, files map[string]string, src string) *leanexpor
 // checkGoFiles writes the files into the module as exportGoFiles does, and
 // checks the program as export checks it.
 func checkGoFiles(t *testing.T, files map[string]string, src string) (*ast.Program, *checker.TypeInfo, []*checker.TypeError) {
+	t.Helper()
+	return checkGoFilesIn(t, nil, files, src)
+}
+
+func checkGoFilesIn(t *testing.T, env []string, files map[string]string, src string) (*ast.Program, *checker.TypeInfo, []*checker.TypeError) {
 	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not installed")
@@ -59,7 +75,9 @@ func checkGoFiles(t *testing.T, files map[string]string, src string) (*ast.Progr
 	if len(perrs) > 0 {
 		t.Fatalf("parse: %v", perrs)
 	}
-	gp, release, err := compiler.New(nil).GoPackages(prog, path)
+	c := compiler.New(nil)
+	c.SetEnv(env)
+	gp, release, err := c.GoPackages(prog, path)
 	if err != nil {
 		t.Fatalf("go packages: %v", err)
 	}

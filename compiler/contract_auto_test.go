@@ -36,6 +36,7 @@ func runWithCompanion(t *testing.T, source, test string, env ...string) (output 
 const anyTest = "testNothing := test(\"test_nothing\", fn() {\n  assert(true)\n})\n"
 
 func TestContractOfAPureFunctionIsTriedAutomatically(t *testing.T) {
+	t.Parallel()
 	out, failed := runWithCompanion(t, `
 fn clamp(x Int) Int
   requires x > 0
@@ -51,6 +52,7 @@ fn clamp(x Int) Int
 }
 
 func TestABrokenContractIsFalsifiedAndShrunk(t *testing.T) {
+	t.Parallel()
 	src := `
 fn bad(x Int) Int
   ensures result >= 0
@@ -70,6 +72,7 @@ fn bad(x Int) Int
 }
 
 func TestInputsThatBreakRequiresAreDroppedNotCounted(t *testing.T) {
+	t.Parallel()
 	// Half of all ints are positive, so 100 valid cases need about 200 tries.
 	out, failed := runWithCompanion(t, "fn f(x Int) Int\n  requires x > 0\n  ensures result > 0\n{\n  x\n}\n", anyTest)
 	if failed || !strings.Contains(out, "(100 cases)") {
@@ -78,6 +81,7 @@ func TestInputsThatBreakRequiresAreDroppedNotCounted(t *testing.T) {
 }
 
 func TestAContractThatAlmostNothingSatisfiesIsSkipped(t *testing.T) {
+	t.Parallel()
 	// x % 1000 == 7 is no shape a trial reads, so nearly every input is
 	// dropped; the skip names the clause that dropped them.
 	out, failed := runWithCompanion(t, "fn f(x Int) Int\n  requires x % 1000 == 7\n  ensures result > 0\n{\n  x\n}\n", anyTest)
@@ -93,6 +97,7 @@ func TestAContractThatAlmostNothingSatisfiesIsSkipped(t *testing.T) {
 // The bounds and orders a requires states narrow the generators, so a
 // contract that almost no random input satisfies is still tried in full.
 func TestTheShapesOfTheRequiresNarrowTheInputs(t *testing.T) {
+	t.Parallel()
 	out, failed := runWithCompanion(t, `
 fn f(n Int, lo Int, hi Int, xs List[Int], x Float) Int
   requires n == 123456789
@@ -110,6 +115,7 @@ fn f(n Int, lo Int, hi Int, xs List[Int], x Float) Int
 }
 
 func TestOnlyPureFunctionsWithGeneratableParamsAreTried(t *testing.T) {
+	t.Parallel()
 	out, failed := runWithCompanion(t, `
 effect fn impure(x Int) Int
   ensures result >= 0
@@ -139,6 +145,7 @@ fn noEnsures(x Int) Int
 }
 
 func TestContractChecksFollowSeedAndPropCount(t *testing.T) {
+	t.Parallel()
 	out, _ := runWithCompanion(t, "fn f(x Int) Int\n  ensures result == x\n{\n  x\n}\n", anyTest, "WHISKER_PROP_COUNT=7")
 	if !strings.Contains(out, "PASS: contract of f (7 cases)") {
 		t.Errorf("-prop-count should apply:\n%s", out)

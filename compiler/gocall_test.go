@@ -25,6 +25,7 @@ func writeSrc(t *testing.T, name, src string) string {
 // with the wrong number of arguments: it is the program's mistake, at its
 // position, before anything is built.
 func TestEveryEntryPointRefusesAGoCallWithTheWrongArgumentCount(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	const want = "strings.toUpper expects 1 argument but got 2"
 	bad := "import go \"strings\"\nx := strings.toUpper(\"a\", \"b\")\n"
@@ -52,6 +53,7 @@ func TestEveryEntryPointRefusesAGoCallWithTheWrongArgumentCount(t *testing.T) {
 	}
 	for name, run := range entries {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			err := run()
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("got %v, want an error containing %q", err, want)
@@ -62,6 +64,7 @@ func TestEveryEntryPointRefusesAGoCallWithTheWrongArgumentCount(t *testing.T) {
 
 // Whisker says the same in its own words: its types are written Int and String.
 func TestWhiskerGoCallErrorsAreInWhiskerWords(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ src, want string }{
 		{"import go \"strings\"\n\nx := strings.toUpper(\"a\", \"b\")\n", "strings.toUpper expects 1 argument but got 2"},
 		{"import go \"strings\"\n\nx := strings.toUpper(5)\n", "Argument 1: expected String but got Int"},
@@ -79,6 +82,7 @@ func TestWhiskerGoCallErrorsAreInWhiskerWords(t *testing.T) {
 // `whisker build` ends with a compile error, status 1, for a _ that stands
 // where the parameter is a string: it is no longer a defect found by running.
 func TestWhiskerBuildRefusesAnOutParamAtAStringParameter(t *testing.T) {
+	t.Parallel()
 	src := writeSrc(t, "p.wsk", "import go \"strings\"\n\nprint(strings.toUpper(_))\n")
 	cmd := exec.Command("go", "run", "../cmd/whisker", "build", src, "-o", filepath.Join(t.TempDir(), "p"))
 	var stderr bytes.Buffer

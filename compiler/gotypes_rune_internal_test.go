@@ -26,6 +26,7 @@ func Plain(n I) I { return n }
 // Go's rune crosses as a Rune; a typed int32 stays an Int, and an untyped
 // rune constant is a Rune. This goes through the real loader.
 func TestGoRuneCrossesAsRune(t *testing.T) {
+	t.Parallel()
 	m := memSource{"example.com/p": memPackage(t, "example.com/p", runeGo)}
 	gp := newGoPackages(m, m.load)
 	for written, want := range map[string]string{"c": "rune", "t": "rune"} {

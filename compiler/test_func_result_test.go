@@ -9,6 +9,7 @@ import (
 // A result type written on a test function is the checker's error, found
 // before any Go is built, whichever way the test file is compiled.
 func TestATestFunctionWithAResultTypeIsACheckerError(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		file string
@@ -19,6 +20,7 @@ func TestATestFunctionWithAResultTypeIsACheckerError(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			dir := writeFiles(t, map[string]string{tc.file: tc.src})
 			err := whiskerCompiler().BuildTest(filepath.Join(dir, tc.file), filepath.Join(t.TempDir(), "t.bin"))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -32,6 +34,7 @@ func TestATestFunctionWithAResultTypeIsACheckerError(t *testing.T) {
 }
 
 func TestAFuzzFunctionWithAResultTypeIsACheckerError(t *testing.T) {
+	t.Parallel()
 	_, _, _, err := whiskerCompiler().CompileFuzzToGo("fn fuzzX(n Int) Bool {\n  seed(1)\n  n != n\n}\n", "x_fuzz.wsk")
 	if err == nil || !strings.Contains(err.Error(), "fuzz function fuzzX returns nothing") {
 		t.Errorf("got %v, want the checker's error", err)
@@ -40,6 +43,7 @@ func TestAFuzzFunctionWithAResultTypeIsACheckerError(t *testing.T) {
 
 // A program that is not a test file may name a function testEq and give it a type.
 func TestAResultTypeOnATestNamedFunctionOutsideATestFileIsAllowed(t *testing.T) {
+	t.Parallel()
 	if _, err := whiskerCompiler().CompileToGo("fn testEq() Bool {\n  true\n}\nprint(testEq())\n", "a.wsk"); err != nil {
 		t.Errorf("got %v, want none", err)
 	}

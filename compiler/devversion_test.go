@@ -12,6 +12,7 @@ import (
 // commit. The proxy has never heard of it unless that commit was pushed, so
 // requiring it broke every build made outside the source tree.
 func TestADevelopmentVersionIsNotRequired(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		version string
 		dev     bool
@@ -34,18 +35,19 @@ func TestADevelopmentVersionIsNotRequired(t *testing.T) {
 // *exec.ExitError it was taken for the program's own exit status and passed
 // through without a word, so `whisker run` said nothing at all.
 func TestARunThatFailsToBuildIsNotTakenForTheProgramsExit(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go toolchain")
 	}
-	t.Setenv("GOPROXY", "off")
-	t.Setenv("GOFLAGS", "-modcacherw")
 	dir := t.TempDir()
 	src := filepath.Join(dir, "p.wsk")
 	if err := os.WriteFile(src, []byte("import go nope \"example.invalid/nothing/here\"\nprint(nope.x())\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	err := New(nil).Run(src)
+	c := New(nil)
+	c.SetEnv(withEnv("GOPROXY=off", "GOFLAGS=-modcacherw"))
+	err := c.Run(src)
 	if err == nil {
 		t.Fatal("expected the build to fail")
 	}

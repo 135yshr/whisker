@@ -2,6 +2,7 @@ package leanexport_test
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -204,12 +205,9 @@ func TestLenInASumIsCheckedForOverflowAndBoundedInATheorem(t *testing.T) {
 // takes that bound, so that a contract true of every string there, that len
 // does not wrap, can be proved.
 func TestATheoremTakesEachStringBelowTheLargestGoInt(t *testing.T) {
-	// Not parallel: it sets GOOS and GOARCH, which the compiler's Go commands
-	// read from the process environment.
+	t.Parallel()
 	// linux, as GOOS: darwin/386 is no target Go builds for.
-	t.Setenv("GOOS", "linux")
-	t.Setenv("GOARCH", "386")
-	r := exportGo(t, "func Size(s string) int { return len(s) }\n",
+	r := exportGoIn(t, append(os.Environ(), "GOOS=linux", "GOARCH=386"), "func Size(s string) int { return len(s) }\n",
 		"fn size(s String) Int\n  ensures result >= 0\n{\n  lib.size(s)\n}\n")
 	wants(t, r,
 		"def lib.Size (s : Whisker.Bytes) : Int32 := Int32.ofNat s.length\n",

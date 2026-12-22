@@ -12,6 +12,7 @@ func compileWhisker(source string) error {
 }
 
 func TestANewTypeIsNotTheTypeItWraps(t *testing.T) {
+	t.Parallel()
 	err := compileWhisker("type Age Int\nfn years(n Int) Int { n }\na := Age(3)\nprint(years(a))\n")
 	if err == nil {
 		t.Fatal("passing an Age where an int is wanted compiled, want a type error")
@@ -19,12 +20,14 @@ func TestANewTypeIsNotTheTypeItWraps(t *testing.T) {
 }
 
 func TestAnAliasIsTheTypeItNames(t *testing.T) {
+	t.Parallel()
 	if err := compileWhisker("type Age = Int\nfn years(n Int) Int { n }\na Age := 3\nprint(years(a))\n"); err != nil {
 		t.Fatalf("passing an alias of int as an int: %v", err)
 	}
 }
 
 func TestAPureFunctionMayNotPrint(t *testing.T) {
+	t.Parallel()
 	err := compileWhisker("fn f() { print(1) }\n")
 	if err == nil || !strings.Contains(err.Error(), "function f is pure, so it cannot call print") {
 		t.Fatalf("got %v, want the effect error", err)
@@ -35,6 +38,7 @@ func TestAPureFunctionMayNotPrint(t *testing.T) {
 // a call on a value of a type the program declares is refused. Compiled
 // programs only: the playground has no Go.
 func TestAMemberCallOnAGoValueStillWorks(t *testing.T) {
+	t.Parallel()
 	got := runBinary(t, "import go \"strings\"\nr := strings.newReplacer(\"a\", \"b\")\nprint(r.replace(\"aaa\"))\nprint(\"aca\" |> r.replace)\n")
 	if got.status != 0 || got.stdout != "bbb\nbcb\n" {
 		t.Errorf("status %d, stdout %q, stderr %q", got.status, got.stdout, got.stderr)
@@ -44,6 +48,7 @@ func TestAMemberCallOnAGoValueStillWorks(t *testing.T) {
 // A call that looks like a method on a value of a declared type is the error
 // that says what to write.
 func TestAMethodCallOnADeclaredTypeIsRefused(t *testing.T) {
+	t.Parallel()
 	const want = "e.g. fn area(s Shape) Float, and call it as area(s) or s |> area"
 	err := compileWhisker("type Cat struct { name String }\nprint(Cat(\"x\").shout())\n")
 	if err == nil || !strings.Contains(err.Error(), "methods are gone") || !strings.Contains(err.Error(), want) {

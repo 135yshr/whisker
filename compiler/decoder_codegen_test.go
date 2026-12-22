@@ -6,6 +6,7 @@ import (
 )
 
 func TestADecoderConstantIsReadAsAGoVariable(t *testing.T) {
+	t.Parallel()
 	code := transpile(t, "d := asInt\nprint(decode(d, 1))\n")
 	if !strings.Contains(code, "rt.DecodeInt") {
 		t.Errorf("want rt.DecodeInt in:\n%s", code)
@@ -20,6 +21,7 @@ func TestADecoderConstantIsReadAsAGoVariable(t *testing.T) {
 }
 
 func TestADecoderBuilderIsCalledByItsGoFunction(t *testing.T) {
+	t.Parallel()
 	code := transpile(t, "d := decodeMap3(fn(a, b, c) { a }, asInt, asInt, asInt)\n")
 	if !strings.Contains(code, "rt.DecodeMap3(") {
 		t.Errorf("want rt.DecodeMap3 in:\n%s", code)
@@ -27,6 +29,7 @@ func TestADecoderBuilderIsCalledByItsGoFunction(t *testing.T) {
 }
 
 func TestADecoderBuilderNamedAsAValueIsAFunction(t *testing.T) {
+	t.Parallel()
 	code := transpile(t, "ds := map([1, 2], decodeSucceed)\nprint(len(ds))\n")
 	if !strings.Contains(code, `rt.BuiltinFunc(`) || !strings.Contains(code, `, 1, func(__a ...rt.Value) rt.Value { return rt.DecodeSucceed(__a[0]) })`) {
 		t.Errorf("want decodeSucceed as a function value in:\n%s", code)
@@ -37,6 +40,7 @@ func TestADecoderBuilderNamedAsAValueIsAFunction(t *testing.T) {
 // interpreter reads the same words. The values are written out, not read from
 // JSON, because the playground has no Go to read it with.
 func TestDecodersGiveTheSameResultsInBothBackends(t *testing.T) {
+	t.Parallel()
 	const want = `Ok(User{name: Tama, age: 3, email: None})
 Err(at .age: expected Int, found String)
 Err(at .users[1].name: missing field)
@@ -65,6 +69,7 @@ print(decode(field("item", decodeAndThen(fn(k) { if k == "big" { decodeSucceed(1
 }
 
 func TestATypedFunctionThatDecodesBuildsAndRuns(t *testing.T) {
+	t.Parallel()
 	const src = `fn ageOf(v Dynamic) Result[Int, String] {
   decode(field("age", asInt), v)
 }

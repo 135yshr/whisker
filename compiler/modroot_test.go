@@ -20,7 +20,9 @@ func writeWhiskerModule(t *testing.T, dir, modulePath string) {
 }
 
 func TestIsWhiskerModuleRoot(t *testing.T) {
+	t.Parallel()
 	t.Run("whisker source tree", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		writeWhiskerModule(t, dir, whiskerModulePath)
 		if !isWhiskerModuleRoot(dir) {
@@ -31,6 +33,7 @@ func TestIsWhiskerModuleRoot(t *testing.T) {
 	// A different module must be rejected: pointing a `replace` at it produces a
 	// go.mod that cannot resolve runtime/rt.
 	t.Run("unrelated go module", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		writeWhiskerModule(t, dir, "example.com/other")
 		if isWhiskerModuleRoot(dir) {
@@ -41,6 +44,7 @@ func TestIsWhiskerModuleRoot(t *testing.T) {
 	// The module path alone is not enough — a checkout without runtime/rt
 	// cannot satisfy the generated import either.
 	t.Run("whisker module path without runtime", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		content := "module " + whiskerModulePath + "\n\ngo 1.26.0\n"
 		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(content), 0o644); err != nil {
@@ -52,6 +56,7 @@ func TestIsWhiskerModuleRoot(t *testing.T) {
 	})
 
 	t.Run("no go.mod", func(t *testing.T) {
+		t.Parallel()
 		if isWhiskerModuleRoot(t.TempDir()) {
 			t.Error("expected a directory without go.mod to be rejected")
 		}
@@ -59,7 +64,9 @@ func TestIsWhiskerModuleRoot(t *testing.T) {
 }
 
 func TestFindWhiskerModuleFrom(t *testing.T) {
+	t.Parallel()
 	t.Run("walks up to the module root", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		writeWhiskerModule(t, root, whiskerModulePath)
 		nested := filepath.Join(root, "examples", "deep")
@@ -75,6 +82,7 @@ func TestFindWhiskerModuleFrom(t *testing.T) {
 	// used as a `replace` target, so running a .wsk file inside an unrelated Go
 	// project emitted a go.mod that could not build.
 	t.Run("ignores an unrelated module", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		writeWhiskerModule(t, root, "example.com/other")
 		if got := findWhiskerModuleFrom(root); got != "" {
@@ -84,6 +92,7 @@ func TestFindWhiskerModuleFrom(t *testing.T) {
 }
 
 func TestModulePath(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		content string
@@ -98,6 +107,7 @@ func TestModulePath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := modulePath(tt.content); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -106,6 +116,7 @@ func TestModulePath(t *testing.T) {
 }
 
 func TestBuildModContentInsideSourceTree(t *testing.T) {
+	t.Parallel()
 	got, err := buildModContent("1.26", "/src/whisker")
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +129,7 @@ func TestBuildModContentInsideSourceTree(t *testing.T) {
 // go.mod tokenises on whitespace, so a checkout under a path containing a space
 // must still produce a parseable file.
 func TestBuildModContentQuotesModuleRoot(t *testing.T) {
+	t.Parallel()
 	got, err := buildModContent("1.26", "/src/my whisker")
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +142,7 @@ func TestBuildModContentQuotesModuleRoot(t *testing.T) {
 // With no version known there is nothing meaningful to pin, and "latest" is not
 // a version. The requirement is left out so `go mod tidy` resolves the import.
 func TestBuildModContentOmitsUnknownVersion(t *testing.T) {
+	t.Parallel()
 	original := Version
 	t.Cleanup(func() { Version = original })
 	Version = "dev"
@@ -153,6 +166,7 @@ func TestBuildModContentOmitsUnknownVersion(t *testing.T) {
 // published module is pinned by version instead. This is what lets a .wsk file
 // anywhere on disk compile.
 func TestBuildModContentOutsideSourceTree(t *testing.T) {
+	t.Parallel()
 	original := Version
 	t.Cleanup(func() { Version = original })
 	Version = "0.10.6"
@@ -170,12 +184,14 @@ func TestBuildModContentOutsideSourceTree(t *testing.T) {
 }
 
 func TestBuildModContentRejectsInvalidPath(t *testing.T) {
+	t.Parallel()
 	if _, err := buildModContent("1.26", "/src/me\now"); err == nil {
 		t.Error("expected an error for a module root containing a newline")
 	}
 }
 
 func TestAsModuleVersion(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		in    string
@@ -194,6 +210,7 @@ func TestAsModuleVersion(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got, ok := asModuleVersion(tt.in)
 			if ok != tt.valid {
 				t.Fatalf("got ok=%v, want %v", ok, tt.valid)
@@ -206,7 +223,9 @@ func TestAsModuleVersion(t *testing.T) {
 }
 
 func TestGoVersionFor(t *testing.T) {
+	t.Parallel()
 	t.Run("reads the source tree go.mod", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		writeWhiskerModule(t, dir, whiskerModulePath)
 		if got := goVersionFor(dir); got != "1.26.0" {
@@ -215,6 +234,7 @@ func TestGoVersionFor(t *testing.T) {
 	})
 
 	t.Run("falls back outside the source tree", func(t *testing.T) {
+		t.Parallel()
 		if got := goVersionFor(""); got != defaultGoVersion {
 			t.Errorf("got %q, want %q", got, defaultGoVersion)
 		}

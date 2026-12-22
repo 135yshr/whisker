@@ -17,6 +17,7 @@ const (
 )
 
 func TestACallsPositionIsTheSameInBothBackends(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -31,6 +32,7 @@ func TestACallsPositionIsTheSameInBothBackends(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			bin := runBinary(t, tt.src)
 			interp := runInterp(t, tt.src)
 			want := progFile + ":" + tt.pos + ":"
@@ -50,6 +52,7 @@ func TestACallsPositionIsTheSameInBothBackends(t *testing.T) {
 // inside the function that broke its contract: a failure after it is reported
 // where it happened.
 func TestAFailureAfterARecoveredViolationIsReportedWhereItHappened(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		src  string
 		want string
