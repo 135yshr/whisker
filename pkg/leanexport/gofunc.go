@@ -1068,13 +1068,15 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 	f := g.f
 	params := f.Params
 	parts := []string{g.name}
+	var recv string
 	if method {
 		// The receiver is the method's first parameter: a struct, handed
 		// over as a pointer to it where the receiver is one.
-		recv, rt, err := t.expr(m.Object, precAtom)
+		r, rt, err := t.expr(m.Object, precAtom)
 		if err != nil {
 			return "", "", err
 		}
+		recv = r
 		if len(params) == 0 {
 			return "", "", unsup("the method %s has no receiver", written)
 		}
@@ -1125,7 +1127,7 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 		rt, _ := t.e.goResults(rs)
 		call = t.st.bind(call, rt)
 	}
-	out, err := t.fromGoResults(call, f, t.e.info.ExprTypes[e])
+	out, err := t.fromGoResults(call, f, t.e.info.ExprTypes[e], recv)
 	if err != nil {
 		return "", "", unsup("the result of %s: %s", written, err.reason)
 	}

@@ -545,6 +545,10 @@ func (e *exporter) leanType(t types.Type) (lean, reason string) {
 		return "", reasonRune
 	case types.BoolType:
 		return "Bool", ""
+	case types.UnitType:
+		// What has no value, as the Ok of what a Go function that gives
+		// only an error is.
+		return "Unit", ""
 	case types.FloatType:
 		return "Float", ""
 	case types.StringType:

@@ -24,7 +24,8 @@ import (
 // return gives the tuple of its values. A Whisker call of one is what the
 // bridge makes of it: a tuple of the results, or, where the last one is an
 // error, Ok of the other where the error is nil and Err of the error where it
-// is not, as verify reads it.
+// is not, as verify reads it. An error alone is Ok of () where it is nil, and
+// for a method Ok of its receiver, as the bridge makes it.
 //
 // A method of a struct of the module is a definition that takes the receiver
 // as its first parameter, named as Go names it (password.Password.String),
@@ -150,14 +151,16 @@ func (e *exporter) goResults(ts []goreader.Type) (string, *unsupported) {
 // of the type w the bridge makes of it: its one result as fromGo writes it;
 // several as a tuple; and a value and an error as a Result, Ok of the value
 // where the error is nil and Err of the error where it is not, the value read
-// only where the error is nil, as the bridge reads it.
-func (t *fnTranslator) fromGoResults(x string, f *goreader.Func, w types.Type) (string, *unsupported) {
+// only where the error is nil, as the bridge reads it; an error alone is a
+// Result too, Ok of () or, for a method, of its receiver. recv is the
+// receiver of a method, as the Whisker value it is, and empty for a function.
+func (t *fnTranslator) fromGoResults(x string, f *goreader.Func, w types.Type, recv string) (string, *unsupported) {
 	rs := make([]goreader.Type, len(f.Results))
 	for i, r := range f.Results {
 		rs[i] = r.Type
 	}
 	if len(rs) > 0 && rs[len(rs)-1].Kind == goreader.Error {
-		return t.fromGoFails(x, rs, w)
+		return t.fromGoFails(x, rs, w, recv)
 	}
 	if len(rs) == 1 {
 		return t.fromGo(x, rs[0], w)
@@ -209,10 +212,11 @@ func (t *fnTranslator) fromGoResults(x string, f *goreader.Func, w types.Type) (
 
 // fromGoFails writes what a Go function whose last result is an error gives,
 // x of the Go types rs, as the Result of the type w the bridge makes of it.
-// Only a value and an error are written, as verify reads only those.
-func (t *fnTranslator) fromGoFails(x string, rs []goreader.Type, w types.Type) (string, *unsupported) {
-	if len(rs) != 2 {
-		return "", unsup("only a call that gives one value and an error is supported")
+// A value and an error are written, and an error alone; several values and an
+// error are not, as verify does not read them either.
+func (t *fnTranslator) fromGoFails(x string, rs []goreader.Type, w types.Type, recv string) (string, *unsupported) {
+	if len(rs) > 2 {
+		return "", unsup("only a call that gives one value and an error, or an error alone, is supported")
 	}
 	key, args, ok := t.e.dataKey(w)
 	if !ok || key != prelude.Result || len(args) != 2 {
@@ -223,6 +227,9 @@ func (t *fnTranslator) fromGoFails(x string, rs []goreader.Type, w types.Type) (
 		return "", unsup("%s", why)
 	}
 	d := t.e.dataOf(prelude.Result)
+	if len(rs) == 1 {
+		return t.fromGoError(x, args[0], rt, d, recv)
+	}
 	v, er := t.st.freshName(), t.st.freshName()
 	var conv string
 	var err *unsupported
@@ -248,6 +255,24 @@ func (t *fnTranslator) fromGoFails(x string, rs []goreader.Type, w types.Type) (
 		m = fmt.Sprintf("match %s with\n| %s =>\n%s\n| %s => %s", x, okPat, indent(okM), errPat, errM)
 	}
 	return t.st.bind(m, rt), nil
+}
+
+// fromGoError writes what a Go function that gives only an error gives, x, as
+// the Result the bridge makes of it, of the Lean type rt: Ok where the error
+// is nil and Err of it where it is not. What Ok holds is () for a function,
+// and for a method its receiver recv, the value it was called on, as the
+// bridge gives it; a method that writes what its receiver points at is not
+// written (see goRegister), so the receiver is what it was.
+func (t *fnTranslator) fromGoError(x string, ok types.Type, rt string, d *dataType, recv string) (string, *unsupported) {
+	value := "()"
+	if recv != "" {
+		value = atom(recv)
+	} else if _, unit := types.Unwrap(ok).(types.UnitType); !unit {
+		return "", unsup("it is not read as a Result of Unit")
+	}
+	er := t.st.freshName()
+	return fmt.Sprintf("(match %s with | %s.nil => %s %s | %s => %s %s : %s)", x, t.e.goError,
+		t.e.ctorName(d, prelude.Ok), value, er, t.e.ctorName(d, prelude.Err), er, rt), nil
 }
 
 // projection writes the part i of the n parts of the product x, a name: a

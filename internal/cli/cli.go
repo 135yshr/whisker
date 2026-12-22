@@ -845,7 +845,8 @@ map[string]T an Option of its entries sorted by key; a write to a nil map gives
 A Go function of several results gives their product, and a Go error is GoError, an
 inductive of nil and the module's sentinel errors it can return, which == compares. A
 Whisker call of a value and an error is the Result the bridge makes: Ok where the error
-is nil, Err of it otherwise. A method of a struct of the module takes its receiver
+is nil, Err of it otherwise; of an error alone, Ok () (Ok of the receiver for a
+method) where it is nil. A method of a struct of the module takes its receiver
 first, named as Go names it (password.Password.String).
 
 export go

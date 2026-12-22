@@ -93,6 +93,44 @@ func TestAGoFunctionOfOnlyAnErrorGivesAGoError(t *testing.T) {
 	)
 }
 
+// A Whisker call of a Go function that gives only an error is the
+// Result[Unit, error] the bridge makes of it: Ok of () where the error is nil
+// and Err of it where it is not. A method that gives only an error, of a value
+// receiver or a pointer receiver, gives Ok of the value it is called on.
+func TestAWhiskerCallOfOnlyAnErrorIsAResultOfUnit(t *testing.T) {
+	r := exportGo(t,
+		"import \"errors\"\n\nvar ErrZero = errors.New(\"zero\")\n\n"+
+			"func Check(b int) error {\n\tif b == 0 {\n\t\treturn ErrZero\n\t}\n\treturn nil\n}\n\n"+
+			"type Box struct {\n\tN int\n}\n\n"+
+			"func New(n int) Box { return Box{N: n} }\n\n"+
+			"func (b Box) Valid() error {\n\tif b.N == 0 {\n\t\treturn ErrZero\n\t}\n\treturn nil\n}\n\n"+
+			"func (b *Box) Pos() error {\n\tif b.N <= 0 {\n\t\treturn ErrZero\n\t}\n\treturn nil\n}\n",
+		"fn safe(a Int, b Int) Int {\n  match lib.check(b) {\n    Ok(u) => a\n    Err(e) => -1\n  }\n}\n\n"+
+			"fn zero(b Int) Bool {\n  match lib.check(b) {\n    Ok(u) => false\n    Err(e) => e == lib.errZero\n  }\n}\n\n"+
+			"fn valid(n Int) Int {\n  match lib.new(n).valid() {\n    Ok(x) => x.n\n    Err(e) => -1\n  }\n}\n\n"+
+			"fn pos(n Int) Int {\n  match lib.new(n).pos() {\n    Ok(x) => x.n\n    Err(e) => -1\n  }\n}\n")
+	wants(t, r,
+		"(match lib.Check (Int64.ofInt b) with | Whisker.GoError.nil => Result.Ok () | __v1 => Result.Err __v1 : Result Unit Whisker.GoError)",
+		"(match lib.Box.Valid (lib.New (Int64.ofInt n)) with | Whisker.GoError.nil => Result.Ok (lib.New (Int64.ofInt n)) | __v1 => Result.Err __v1 : Result lib.Box Whisker.GoError)",
+	)
+	for _, fn := range []string{"safe", "zero", "valid", "pos"} {
+		if why := skippedFor(r, fn); why != "" {
+			t.Errorf("%s is skipped: %s", fn, why)
+		}
+	}
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source,
+		[2]string{"safe 7 2", "7"},
+		[2]string{"safe 7 0", "-1"},
+		[2]string{"zero 0", "true"},
+		[2]string{"zero 3", "false"},
+		[2]string{"valid 5", "5"},
+		[2]string{"valid 0", "-1"},
+		[2]string{"pos 3", "Except.ok 3"},
+		[2]string{"pos (-3)", "Except.ok (-1)"},
+	)
+}
+
 // A file with no Go error declares no GoError.
 func TestNoGoErrorNoGoErrorType(t *testing.T) {
 	r := exportGo(t, "func Swap(a, b int) (int, int) { return b, a }\n", "fn first(a Int, b Int) Int {\n  (x, _) := lib.swap(a, b)\n  x\n}\n")
@@ -191,7 +229,7 @@ func TestWhatIsNotWrittenOfAGoErrorSaysWhy(t *testing.T) {
 			"fn two(a Int) Bool {\n  match lib.two(a) {\n    Ok(p) => true\n    Err(e) => false\n  }\n}\n")
 	for fn, want := range map[string]string{
 		"said": "the Go error e is read as its message, which is not written yet",
-		"two":  "only a call that gives one value and an error is supported",
+		"two":  "only a call that gives one value and an error, or an error alone, is supported",
 	} {
 		if why := skippedFor(r, fn); !strings.Contains(why, want) {
 			t.Errorf("%s: %q, want %q", fn, why, want)
