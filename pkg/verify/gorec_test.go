@@ -61,6 +61,7 @@ const depthLemma = "fn depth(i Int) Int\n  requires i >= 0\n  ensures result >= 
 // of itself has a measure that falls, satisfies the requires, and returns what
 // the ensures says.
 func TestALemmaIsProvedByInduction(t *testing.T) {
+	t.Parallel()
 	rep := goRun(t, recGo, depthLemma, "depth")
 	wantProved(t, rep)
 	if rep.Induction != "lib.Depth" || rep.Measure != "i" {
@@ -73,6 +74,7 @@ func TestALemmaIsProvedByInduction(t *testing.T) {
 
 // A lemma whose ensures does not hold is not proved.
 func TestAFalseLemmaIsNotProved(t *testing.T) {
+	t.Parallel()
 	rep := goRun(t, recGo, "fn depth(i Int) Int\n  requires i >= 0\n  ensures result < i\n{\n  lib.depth(i)\n}\n", "depth")
 	if rep.Status == verify.Proved {
 		t.Fatal("proved")
@@ -82,6 +84,7 @@ func TestAFalseLemmaIsNotProved(t *testing.T) {
 // A call that does not make the measure fall fails: recursion that may not
 // stop proves nothing.
 func TestRecursionThatDoesNotFallIsNotProved(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ src, fn, breaks string }{
 		{"fn same(n Int) Int\n  ensures result == 0\n{\n  lib.same(n)\n}\n", "same", "the call of lib.Same at lib/lib.go:25 is not on what lib.Same was given"},
 		{"fn up(n Int) Int\n  requires n >= 0\n  ensures result >= 100\n{\n  lib.up(n)\n}\n", "up", "the call of lib.Up at lib/lib.go:32 decreases n"},
@@ -96,6 +99,7 @@ func TestRecursionThatDoesNotFallIsNotProved(t *testing.T) {
 // A call of a Go function that calls itself, elsewhere, stands for what its
 // lemmas say; with none, it is refused.
 func TestACallOfARecursiveGoFunctionRestsOnItsLemma(t *testing.T) {
+	t.Parallel()
 	theorem := "fn twice(i Int) Int\n  requires i >= 0 && i < 1000\n  ensures result <= 2 * i\n{\n  lib.twice(i)\n}\n"
 	rep := goRun(t, recGo, depthLemma+theorem, "twice")
 	wantProved(t, rep)
@@ -124,15 +128,19 @@ func TestACallOfARecursiveGoFunctionRestsOnItsLemma(t *testing.T) {
 // The model of a function that calls itself agrees with Go on the inputs it
 // works out.
 func TestTheModelOfRecursionAgreesWithGo(t *testing.T) {
+	t.Parallel()
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + recGo}, "lib.Depth", "lib.Twice", "lib.Sum", "lib.IsEven")
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }
 
@@ -140,6 +148,7 @@ func TestTheModelOfRecursionAgreesWithGo(t *testing.T) {
 // counterexample rests on, whatever it reads: its input is confirmed before
 // it is reported.
 func TestADirectCallOfALemmaIsConfirmed(t *testing.T) {
+	t.Parallel()
 	const countGo = "func Count(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn Count(n-1) + 1\n}\n"
 	src := "fn count(n Int) Int\n  requires n >= 0\n  ensures result >= 0\n{\n  lib.count(n)\n}\n\n" +
 		"fn t(n Int) Int\n  requires n >= 0 && n < 10\n  ensures result == n\n{\n  a := lib.count(n)\n  count(n)\n}\n"
@@ -151,16 +160,20 @@ func TestADirectCallOfALemmaIsConfirmed(t *testing.T) {
 // An input that panics before a call goes too deep is compared with Go: the
 // cut is only where a run gets to it (n = 0 divides by zero first).
 func TestAPanicBeforeTheCutIsCompared(t *testing.T) {
+	t.Parallel()
 	const invGo = "package lib\n\nfunc Inv(n int) int {\n\tx := 100 / n\n\treturn Inv(n) + x\n}\n"
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": invGo}, "lib.Inv")
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }
 
@@ -168,15 +181,19 @@ func TestAPanicBeforeTheCutIsCompared(t *testing.T) {
 // loop's variables are free in the model, and an input that recurses past the
 // cut is not compared with a model cut there.
 func TestAPanicInALoopBeforeTheCutIsNotTakenToStopARun(t *testing.T) {
+	t.Parallel()
 	const src = "package lib\n\nfunc R(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn R(n-1) + 1\n}\n\nfunc F(k int, n int) int {\n\ts := 1\n\tfor i := 0; i < 3; i++ {\n\t\ts = s + 100/s\n\t}\n\tif n > 40 {\n\t\tn = 40\n\t}\n\treturn s + R(n)\n}\n"
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": src}, "lib.F")
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }

@@ -8,11 +8,20 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/runtime/rt"
 )
+
+// diffTime is the time the tests give DiffGoWithin for a proof, so that the
+// model is evaluated on each input in EvalTimeout(diffTime), five minutes,
+// where DiffGo gives it 30 seconds. An input takes a few seconds at most on
+// an idle machine, but the comparisons run in parallel, each with a solver
+// on every CPU, beside the other packages. More time changes no outcome a
+// test checks.
+const diffTime = 5 * time.Minute
 
 // goDiffModule writes the files into a module, reads the functions named, and
 // builds the comparison program for them. It skips without z3 or go.
@@ -92,15 +101,19 @@ func Both(a int32, ok bool) (int32, bool) { return -a, !ok }
 // wraps, and how it panics. An unexported function, of an unexported type, is
 // compared too.
 func TestAGoFunctionAgreesWithItsModel(t *testing.T) {
+	t.Parallel()
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": diffLib}, "lib.Max", "lib.Div", "lib.Shl", "lib.Check", "lib.Both")
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 	if len(funcs) != 6 || funcs[1].Name != "bigger" {
 		t.Errorf("read %d functions", len(funcs))
@@ -110,6 +123,7 @@ func TestAGoFunctionAgreesWithItsModel(t *testing.T) {
 // The comparison program runs what Go does: a division by zero, a negative
 // shift and a call of panic each stop it the way they stop Go.
 func TestTheComparisonProgramRunsGo(t *testing.T) {
+	t.Parallel()
 	_, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": diffLib}, "lib.Div", "lib.Shl", "lib.Check", "lib.Both")
 	for _, c := range []struct {
 		f    *goreader.Func
@@ -155,6 +169,7 @@ func (l lyingRun) Run(f *goreader.Func, cases [][]rt.Value) ([]verify.GoOutcome,
 // one behind another boundary beside it, are run too: the comparison program
 // is built where Go lets it import them.
 func TestAGoFunctionBehindAnInternalBoundaryIsCompared(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"calc/calc.go":                   "package calc\n\nimport \"" + goModule + "/calc/internal/helper\"\n\nfunc Twice(a int8) int8 { return helper.Double(a) }\n",
 		"calc/internal/helper/helper.go": "package helper\n\nfunc Double(a int8) int8 { return a + a }\n",
@@ -166,13 +181,16 @@ func TestAGoFunctionBehindAnInternalBoundaryIsCompared(t *testing.T) {
 		t.Fatalf("read %d functions", len(funcs))
 	}
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 3, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }
 
@@ -180,19 +198,23 @@ func TestAGoFunctionBehindAnInternalBoundaryIsCompared(t *testing.T) {
 // a name the package does not declare, and does not rest on the names any or
 // string, which a package may declare for itself.
 func TestAPackageThatDeclaresTheTableNameIsCompared(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/lib.go":   diffLib,
 		"lib/names.go": "package lib\n\ntype any int\n\ntype string int\n\nvar WhiskerGoDiffFuncs any = 1\n\nconst WhiskerGoDiffFuncs1 = 2\n",
 	}
 	z3, funcs, run := goDiffModule(t, files, "lib.Max")
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 3, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }
 
@@ -200,6 +222,7 @@ func TestAPackageThatDeclaresTheTableNameIsCompared(t *testing.T) {
 // imports, which need not be the last element of its path: the table is not
 // named for it either.
 func TestAPackageThatImportsAPackageNamedForTheTableIsCompared(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/lib.go": diffLib,
 		"lib/uses.go": "package lib\n\nimport \"" + goModule + "/dep\"\n\n" +
@@ -208,13 +231,16 @@ func TestAPackageThatImportsAPackageNamedForTheTableIsCompared(t *testing.T) {
 	}
 	z3, funcs, run := goDiffModule(t, files, "lib.Max")
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 3, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }
 
@@ -222,6 +248,7 @@ func TestAPackageThatImportsAPackageNamedForTheTableIsCompared(t *testing.T) {
 // requires or replaces has, as it is one no directory has: a package the
 // program builds may import a package of that module.
 func TestTheComparisonProgramTakesAModulePathNoModuleHas(t *testing.T) {
+	t.Parallel()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")
@@ -269,7 +296,7 @@ func TestTheComparisonProgramTakesAModulePathNoModuleHas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
+	m, err := verify.DiffGoWithin(f, run, z3, 3, verify.DefaultGoCases, diffTime)
 	if err != nil || m != nil {
 		t.Errorf("mismatch %v, error %v", m, err)
 	}
@@ -277,6 +304,7 @@ func TestTheComparisonProgramTakesAModulePathNoModuleHas(t *testing.T) {
 
 // A package whose directory has a tab in its name is compared as any other.
 func TestAGoFunctionInADirectoryWithATabIsCompared(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not allow a tab in the name of a directory")
 	}
@@ -302,7 +330,7 @@ func TestAGoFunctionInADirectoryWithATabIsCompared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := verify.DiffGo(f, run, z3, 3, verify.DefaultGoCases)
+	m, err := verify.DiffGoWithin(f, run, z3, 3, verify.DefaultGoCases, diffTime)
 	if err != nil || m != nil {
 		t.Errorf("mismatch %v, error %v", m, err)
 	}
@@ -311,8 +339,9 @@ func TestAGoFunctionInADirectoryWithATabIsCompared(t *testing.T) {
 // A Go function that differs from its model is found, the input it differs on
 // made as small as it still differs on, and the seed said.
 func TestAMismatchIsShrunkAndNamesTheSeed(t *testing.T) {
+	t.Parallel()
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": diffLib}, "lib.Div")
-	m, err := verify.DiffGo(funcs[0], lyingRun{run}, z3, 42, verify.DefaultGoCases)
+	m, err := verify.DiffGoWithin(funcs[0], lyingRun{run}, z3, 42, verify.DefaultGoCases, diffTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,10 +360,11 @@ func TestAMismatchIsShrunkAndNamesTheSeed(t *testing.T) {
 // A struct whose fields repeat a value is written by the solver with let, to
 // share it: the model's result is read through the let, and agrees with Go.
 func TestAStructTheSolverWritesWithLetAgreesWithGo(t *testing.T) {
+	t.Parallel()
 	const lib = "package lib\n\ntype A struct{ X, Y int }\n\ntype B struct{ L, R A }\n\ntype C struct{ L, R B }\n\ntype D struct{ L, R C }\n\n" +
 		"func Build(n int) D {\n\ta := A{X: n, Y: n + 1}\n\tb := B{L: a, R: a}\n\tc := C{L: b, R: b}\n\treturn D{L: c, R: c}\n}\n"
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": lib}, "lib.Build")
-	m, err := verify.DiffGo(funcs[0], run, z3, 7, 10)
+	m, err := verify.DiffGoWithin(funcs[0], run, z3, 7, 10, diffTime)
 	if err != nil {
 		t.Fatal(err)
 	}

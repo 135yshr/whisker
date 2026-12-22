@@ -12,6 +12,7 @@ import (
 // to its parameter has a counterexample at the largest Int, even though the
 // wrapped value would break nothing it promises.
 func TestAnAdditionThatCanOverflowIsACounterexample(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, "fn next(x Int) Int\n  ensures result > x\n{\n  x + 1\n}\n", "next")
 	rep := solveWith(t, v)
 	if rep.Status != verify.Counterexample || rep.Detail != "x = 9223372036854775807" || rep.Violates != "x + 1 does not overflow" {
@@ -22,6 +23,7 @@ func TestAnAdditionThatCanOverflowIsACounterexample(t *testing.T) {
 // What comes after an obligation on a path assumes it held, so the contract is
 // not broken by a value that wrapped: with the overflow ruled out, x + 1 > x.
 func TestTheEnsuresAssumesThatNothingOverflowed(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, "fn next(x Int) Int\n  requires x < 9223372036854775807\n  ensures result > x\n{\n  x + 1\n}\n", "next")
 	if rep := solveWith(t, v); rep.Status != verify.Proved {
 		t.Errorf("want proved, got %+v", rep)
@@ -29,6 +31,7 @@ func TestTheEnsuresAssumesThatNothingOverflowed(t *testing.T) {
 }
 
 func TestEachArithmeticOperationThatCanOverflowIsAnObligation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, src, fn, detail, violates string
 	}{
@@ -42,6 +45,7 @@ func TestEachArithmeticOperationThatCanOverflowIsAnObligation(t *testing.T) {
 		{"unsigned multiplication", "fn f(x UInt) UInt\n  ensures result >= x\n{\n  x * 2u\n}\n", "f", "", "x * 2u does not overflow"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			rep := solveWith(t, mustTranslate(t, tc.src, tc.fn))
 			if rep.Status != verify.Counterexample || rep.Violates != tc.violates || (tc.detail != "" && rep.Detail != tc.detail) {
 				t.Errorf("want a counterexample of %q (%s), got %+v", tc.violates, tc.detail, rep)
@@ -53,6 +57,7 @@ func TestEachArithmeticOperationThatCanOverflowIsAnObligation(t *testing.T) {
 // Unsigned division and remainder cannot overflow, and a negative literal is a
 // constant: neither is an obligation.
 func TestNoObligationWhereNothingCanOverflow(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"fn f(x UInt, y UInt) UInt\n  requires y != 0u\n  ensures result <= x\n{\n  x / y\n}\n",
 		"fn f(x UInt, y UInt) UInt\n  requires y != 0u\n  ensures result <= x\n{\n  x % y\n}\n",
@@ -70,6 +75,7 @@ func TestNoObligationWhereNothingCanOverflow(t *testing.T) {
 // The arithmetic in a callee's contract is only read, not run, so the caller
 // has no overflow to prove for it.
 func TestACalleesContractAddsNoOverflowObligation(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn g(n Int) Int
   requires n > -50 && n < 50
   ensures result == n + n
@@ -94,6 +100,7 @@ fn f(a Int) Int
 // An overflow that rests on what a callee promises is confirmed by running the
 // callee: g gives back its argument, so g(x) + 1 overflows at the largest Int.
 func TestAnOverflowThatRestsOnACalleeIsConfirmedByRunningIt(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn g(n Int) Int
   ensures result == n
 {
@@ -115,6 +122,7 @@ fn f(x Int) Int
 // A callee that is run overflows where it is, which stops the run there: that
 // is not the overflow of the caller's own arithmetic after it.
 func TestAnOverflowInACalleeIsNotTheCallersWhenItIsRun(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn g(n Int) Int
   ensures result > n
 {

@@ -78,6 +78,7 @@ func Grid() [2][2]int {
 // as it was, and its zero value and a literal that leaves elements out have
 // zeros.
 func TestArraysAreValues(t *testing.T) {
+	t.Parallel()
 	wantProved(t, goRun(t, arrayGo, "fn f(n Int) Int\n  ensures result == n\n{\n  lib.copied(n)\n}\n", "f"))
 	wantProved(t, goRun(t, arrayGo, "fn f() Int\n  ensures result == 4\n{\n  lib.len()\n}\n", "f"))
 	wantProved(t, goRun(t, arrayGo, "fn f(n Int) List[Int]\n  requires n > -100 && n < 100\n  ensures result == [n, n + 1, 0]\n{\n  lib.made(n)\n}\n", "f"))
@@ -88,6 +89,7 @@ func TestArraysAreValues(t *testing.T) {
 // A list handed to an array parameter has to be of its length, as the bridge
 // refuses another; an index out of range is an obligation, as for a slice.
 func TestAnArrayParameterTakesAListOfItsLength(t *testing.T) {
+	t.Parallel()
 	wantCounterexample(t, goRun(t, arrayGo, "fn f(xs List[Int]) Int\n  ensures true\n{\n  lib.sum(xs)\n}\n", "f"), "", "the argument xs has 3 elements, the length of [3]int, the type of parameter a of lib.Sum (lib/lib.go:8)")
 	wantProved(t, goRun(t, arrayGo, "fn f(xs List[Int]) Int\n  requires len(xs) == 3\n  ensures true\n{\n  lib.sum(xs)\n}\n", "f"))
 	rep := goRun(t, arrayGo, "fn f(i Int) Int\n  ensures true\n{\n  lib.at([1, 2, 3], i)\n}\n", "f")
@@ -99,15 +101,19 @@ func TestAnArrayParameterTakesAListOfItsLength(t *testing.T) {
 
 // The model of each function over arrays agrees with Go on generated arrays.
 func TestTheModelOfArraysAgreesWithGo(t *testing.T) {
+	t.Parallel()
 	names := []string{"lib.Sum", "lib.At", "lib.Len", "lib.Made", "lib.Set", "lib.Copied", "lib.Zero", "lib.Volume", "lib.MakeBox", "lib.Grid", "lib.Empty"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + arrayGo}, names...)
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }

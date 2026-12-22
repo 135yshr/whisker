@@ -12,6 +12,7 @@ import (
 // A struct may name a type declared after it. Its field is then the whole of
 // that type, not an empty one: two Outers that differ inside are not equal.
 func TestAFieldOfATypeDeclaredLaterKeepsItsFields(t *testing.T) {
+	t.Parallel()
 	for name, decls := range map[string]string{
 		"struct later": "type Outer struct { inner Inner }\ntype Inner struct { v Int }\n",
 		"struct first": "type Inner struct { v Int }\ntype Outer struct { inner Inner }\n",
@@ -19,6 +20,7 @@ func TestAFieldOfATypeDeclaredLaterKeepsItsFields(t *testing.T) {
 		"two deep":     "type Outer struct { mid Mid }\ntype Mid struct { inner Inner }\ntype Inner struct { v Int }\n",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			v := mustTranslate(t, decls+"fn same(a Outer, b Outer) Bool\n  ensures result\n{\n  a == b\n}\n", "same")
 			if rep := solveWith(t, v); rep.Status != verify.Counterexample {
 				t.Errorf("two Outers can differ: %v %s", rep.Status, rep.Detail)
@@ -30,6 +32,7 @@ func TestAFieldOfATypeDeclaredLaterKeepsItsFields(t *testing.T) {
 // Each type of a chain names the one before it twice. Built again at every
 // reference, T40 would be 2^40 leaves; built once each, it is 41 datatypes.
 func TestAChainOfTypesIsBuiltOnceEach(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("type T0 struct { n Int }\n")
 	for i := 1; i <= 40; i++ {
@@ -65,6 +68,7 @@ func TestAChainOfTypesIsBuiltOnceEach(t *testing.T) {
 // A constructor reached through a pipe is the same constructor, and None in a
 // binding that says its type takes the type from the binding.
 func TestAPipedConstructorAndAnAnnotatedNoneAreRead(t *testing.T) {
+	t.Parallel()
 	const point = "type Point struct { x Int }\n"
 	cases := []struct {
 		name, src, fn string
@@ -99,6 +103,7 @@ func TestAPipedConstructorAndAnAnnotatedNoneAreRead(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			rep := run(t, tc.src, tc.fn)
 			if rep.Status != tc.want {
 				t.Errorf("status %v, want %v (%s, violates %q)", rep.Status, tc.want, rep.Detail, rep.Violates)
@@ -110,6 +115,7 @@ func TestAPipedConstructorAndAnAnnotatedNoneAreRead(t *testing.T) {
 // Box[Int] and Box[UInt] share a declaration in the script, but a field of each
 // keeps its own signedness, however deep it is.
 func TestABoxOfIntIsNotABoxOfUInt(t *testing.T) {
+	t.Parallel()
 	const box = "type Box[T] struct { v T }\n"
 	for name, src := range map[string]string{
 		"one deep": box + `fn nonnegative(a Box[UInt], b Box[Int]) Bool
@@ -132,6 +138,7 @@ func TestABoxOfIntIsNotABoxOfUInt(t *testing.T) {
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			rep := run(t, src, "nonnegative")
 			if rep.Status != verify.Counterexample {
 				t.Errorf("an Int can be negative: %v %s", rep.Status, rep.Detail)
@@ -143,6 +150,7 @@ func TestABoxOfIntIsNotABoxOfUInt(t *testing.T) {
 // A type that contains itself is still refused, however often it was read
 // before as a part of another type.
 func TestATypeThatContainsItselfIsStillRefused(t *testing.T) {
+	t.Parallel()
 	_, err := translate(t, "type Leaf struct { n Int }\ntype Node struct { a Leaf, b Leaf, next Node }\nfn f(x Node) Bool\n  ensures result || !result\n{\n  true\n}\n", "f")
 	if err == nil || !strings.Contains(err.Error(), "contains itself") {
 		t.Fatalf("want a refusal of a recursive type, got %v", err)

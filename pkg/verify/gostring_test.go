@@ -21,6 +21,7 @@ const allDigitsGo = `func AllDigits(s string) bool {
 // A search loop over a string's bytes is proved of every string, whatever its
 // length: it is not unrolled.
 func TestASearchLoopOverTheBytesOfAStringIsProved(t *testing.T) {
+	t.Parallel()
 	wantProved(t, goRun(t, allDigitsGo,
 		"fn digits(s String) Bool\n  requires filter(toBytes(s), fn(b) { b < 0x30 || b > 0x39 }) == []\n  ensures result\n{\n  lib.allDigits(s)\n}\n", "digits"))
 	rep := goRun(t, allDigitsGo,
@@ -34,6 +35,7 @@ func TestASearchLoopOverTheBytesOfAStringIsProved(t *testing.T) {
 // s[i] and s[i:] are obligations that the index and the bounds are in range,
 // as Go panics otherwise.
 func TestAStringIndexAndSliceOutOfRangeAreObligations(t *testing.T) {
+	t.Parallel()
 	rep := goRun(t, "func First(s string) int {\n\treturn int(s[0])\n}\n",
 		"fn first(s String) Int\n  ensures true\n{\n  lib.first(s)\n}\n", "first")
 	wantCounterexample(t, rep, "s = \"\"", "the index at lib/lib.go:4 is in range (in lib.First)")
@@ -49,6 +51,7 @@ func TestAStringIndexAndSliceOutOfRangeAreObligations(t *testing.T) {
 // A pure callee with no contract is expanded into what it does: a requires
 // that calls it is about what it computes.
 func TestACalleeWithNoContractIsExpanded(t *testing.T) {
+	t.Parallel()
 	src := "fn small(n Int) Bool { n >= 0 && n < 10 }\n\nfn f(n Int) Int\n  requires small(n)\n  ensures result < 20\n{\n  n * 2\n}\n"
 	proves(t, src)
 	counter(t, "fn small(n Int) Bool { n >= 0 && n < 11 }\n\nfn f(n Int) Int\n  requires small(n)\n  ensures result < 20\n{\n  n * 2\n}\n", "n = 10")
@@ -59,11 +62,13 @@ func TestACalleeWithNoContractIsExpanded(t *testing.T) {
 // with every byte stated: a model that gives it another byte is no
 // counterexample.
 func TestAByteOfADerivedStringIsCheckedInACounterexample(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ lib, fn string }{
 		"a slice": {"func F(s string) int { return int(s[1:][4]) }\n", "lib.f(s)"},
 		"a field": {"type W struct{ v string }\n\nfunc F(s string) int {\n\tw := &W{v: s}\n\treturn int(w.v[5])\n}\n", "lib.f(s)"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			rep := goRun(t, c.lib, "fn f(s String) Int\n  requires s == \"aaaaaa\"\n  ensures result == 97\n{\n  "+c.fn+"\n}\n", "f")
 			if rep.Status == verify.Counterexample {
 				t.Fatalf("a counterexample to a true theorem: %s, breaks %q", rep.Detail, rep.Violates)
@@ -76,6 +81,7 @@ func TestAByteOfADerivedStringIsCheckedInACounterexample(t *testing.T) {
 // by a local first, is no byte of a string that stays: no counterexample is
 // made of it that Go does not have.
 func TestAByteOfALoopsStringThroughALocalIsNoCounterexample(t *testing.T) {
+	t.Parallel()
 	const lib = "func F(s string) bool {\n\tfor i := 0; i < len(s); i++ {\n\t\ttail := s[i:]\n\t\tif tail[0] == 0x78 {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n"
 	rep := goRun(t, lib, "fn f(s String) Bool\n  requires s == \"abcx\"\n  ensures result\n{\n  lib.f(s)\n}\n", "f")
 	if rep.Status == verify.Counterexample {
@@ -88,15 +94,19 @@ func TestAByteOfALoopsStringThroughALocalIsNoCounterexample(t *testing.T) {
 // enough to meet bytes past the first four, and a struct with a string is
 // slow to evaluate at each.
 func TestAByteOfADerivedStringAgreesWithGo(t *testing.T) {
+	t.Parallel()
 	const lib = "package lib\n\nfunc Second(s string) int {\n\tif len(s) < 2 {\n\t\treturn 0\n\t}\n\treturn int(s[1:][0])\n}\n\nfunc Fifth(s string) int {\n\tif len(s) < 7 {\n\t\treturn 0\n\t}\n\treturn int(s[2:][4])\n}\n\ntype W struct{ v string }\n\nfunc Field(w W) int {\n\tif len(w.v) < 6 {\n\t\treturn 0\n\t}\n\treturn int(w.v[5])\n}\n"
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": lib}, "lib.Second", "lib.Fifth", "lib.Field")
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 7, 20)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 7, 20, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }

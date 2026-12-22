@@ -11,6 +11,7 @@ import (
 // out, &T{...} and new(T) are read, as are a comparison with nil and what it
 // points at.
 func TestAPointerThatMayBeNilIsRead(t *testing.T) {
+	t.Parallel()
 	const types = "type S struct{ X int }\n\ntype Q struct {\n\tB *S\n\tN int\n}\n\ntype E struct {\n\t*S\n\tN int\n}\n\n"
 	for _, c := range []struct{ name, src string }{
 		{"var of a pointer", "func F(n int) int {\n\tp := &S{X: 0}\n\tif n == 777777 {\n\t\tvar q *S\n\t\tp = q\n\t}\n\treturn p.X + n\n}"},
@@ -26,6 +27,7 @@ func TestAPointerThatMayBeNilIsRead(t *testing.T) {
 		{"fields", "func F(n int) int {\n\tq := Q{B: &S{X: n}, N: n}\n\te := E{S: &S{X: 1}}\n\treturn q.B.X + e.N + e.X\n}"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			mustRead(t, lib(t, types+c.src), "F")
 		})
 	}
@@ -33,6 +35,7 @@ func TestAPointerThatMayBeNilIsRead(t *testing.T) {
 
 // p.X reads what p points at, which Go panics on when p is nil.
 func TestAFieldThroughAPointerIsADeref(t *testing.T) {
+	t.Parallel()
 	f := mustRead(t, lib(t, "type S struct{ X int }\n\nfunc F(p *S) int { return p.X }"), "F")
 	ret := f.Body[len(f.Body)-1].(*goreader.Return)
 	sel, ok := ret.Values[0].(*goreader.Select)
@@ -47,6 +50,7 @@ func TestAFieldThroughAPointerIsADeref(t *testing.T) {
 // A struct that points at its own type is refused, as a type that holds
 // itself.
 func TestAStructThatPointsAtItselfIsNotRead(t *testing.T) {
+	t.Parallel()
 	_, rej := lib(t, "type Node struct {\n\tV    int\n\tNext *Node\n}\n\nfunc F(n *Node) int { return n.V }").Read(libPath, "F")
 	if rej == nil || !strings.Contains(rej.Error(), "a struct that holds itself is not read") {
 		t.Fatalf("got %v", rej)

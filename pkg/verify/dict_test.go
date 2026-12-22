@@ -39,6 +39,7 @@ func verifyDictSrc(t *testing.T, src, fn string) verify.Report {
 
 // The reproduction of the issue: a function that takes a Dict.
 func TestADictParameterIsTranslated(t *testing.T) {
+	t.Parallel()
 	rep := verifyDictSrc(t, "fn hasKey(d Dict[Int]) Bool\n  ensures result || !result\n{\n  true\n}\n", "hasKey")
 	if rep.Status != verify.Proved {
 		t.Fatalf("want proved, got %+v", rep)
@@ -46,6 +47,7 @@ func TestADictParameterIsTranslated(t *testing.T) {
 }
 
 func TestGetReadsADict(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		src  string
 		want verify.Status
@@ -59,6 +61,7 @@ func TestGetReadsADict(t *testing.T) {
 		"a requires about a key":                {"fn f(d Dict[Int]) Int\n  requires get(d, \"a\") != None\n  ensures result == result\n{\n  d[\"a\"]\n}\n", verify.Proved},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			rep := verifyDictSrc(t, tc.src, "f")
 			if rep.Status != tc.want {
 				t.Fatalf("want %s, got %+v", tc.want, rep)
@@ -68,6 +71,7 @@ func TestGetReadsADict(t *testing.T) {
 }
 
 func TestDictIndexIsAnObligation(t *testing.T) {
+	t.Parallel()
 	rep := verifyDictSrc(t, "fn f(d Dict[Int]) Int\n  ensures result == result\n{\n  d[\"a\"]\n}\n", "f")
 	if rep.Status != verify.Counterexample || !strings.Contains(rep.Violates, `d["a"]`) {
 		t.Fatalf("want the index to be refuted, got %+v", rep)
@@ -84,6 +88,7 @@ func TestDictIndexIsAnObligation(t *testing.T) {
 }
 
 func TestADictCounterexampleIsShownReadably(t *testing.T) {
+	t.Parallel()
 	rep := verifyDictSrc(t, "fn f(d Dict[Int]) Bool\n  ensures get(d, \"a\") == None\n{\n  true\n}\n", "f")
 	if rep.Status != verify.Counterexample || !strings.HasPrefix(rep.Detail, `d = {"a": `) {
 		t.Fatalf("want a counterexample that shows the dict, got %+v", rep)
@@ -95,6 +100,7 @@ func TestADictCounterexampleIsShownReadably(t *testing.T) {
 }
 
 func TestADictResultIsTranslated(t *testing.T) {
+	t.Parallel()
 	rep := verifyDictSrc(t, "fn one(x Int) Dict[Int]\n  ensures get(result, \"k\") == Some(x)\n{\n  {\"k\": x}\n}\n", "one")
 	if rep.Status != verify.Proved {
 		t.Fatalf("want proved, got %+v", rep)
@@ -106,6 +112,7 @@ func TestADictResultIsTranslated(t *testing.T) {
 }
 
 func TestADictBindingAndACallee(t *testing.T) {
+	t.Parallel()
 	rep := verifyDictSrc(t, "fn one(x Int) Dict[Int]\n  ensures get(result, \"k\") == Some(x)\n{\n  {\"k\": x}\n}\nfn f(x Int) Int\n  ensures result == x\n{\n  d := one(x)\n  d[\"k\"]\n}\n", "f")
 	if rep.Status != verify.Proved {
 		t.Fatalf("want proved, got %+v", rep)
@@ -113,6 +120,7 @@ func TestADictBindingAndACallee(t *testing.T) {
 }
 
 func TestDictsInAConditional(t *testing.T) {
+	t.Parallel()
 	rep := verifyDictSrc(t, "fn pick(b Bool, x Int) Int\n  ensures result == x\n{\n  d := if b { {\"k\": x} } else { {\"k\": x, \"j\": 0} }\n  d[\"k\"]\n}\n", "pick")
 	if rep.Status != verify.Proved {
 		t.Fatalf("want proved, got %+v", rep)
@@ -120,6 +128,7 @@ func TestDictsInAConditional(t *testing.T) {
 }
 
 func TestDictsInATuple(t *testing.T) {
+	t.Parallel()
 	rep := verifyDictSrc(t, "fn f(p (Dict[Int], Int)) Bool\n  ensures result || !result\n{\n  true\n}\n", "f")
 	if rep.Status != verify.Proved {
 		t.Fatalf("want proved, got %+v", rep)
@@ -127,6 +136,7 @@ func TestDictsInATuple(t *testing.T) {
 }
 
 func TestDictValuesOfOtherSorts(t *testing.T) {
+	t.Parallel()
 	rep := verifyDictSrc(t, "fn f(d Dict[String]) Bool\n  ensures result\n{\n  unwrapOr(get(d, \"a\"), \"x\") + \"\" == unwrapOr(get(d, \"a\"), \"x\")\n}\n", "f")
 	if rep.Status != verify.Proved {
 		t.Fatalf("want proved, got %+v", rep)
@@ -138,6 +148,7 @@ func TestDictValuesOfOtherSorts(t *testing.T) {
 }
 
 func TestDictSizeAndKeysAndEqualityAreRefused(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		src  string
 		want string
@@ -153,6 +164,7 @@ func TestDictSizeAndKeysAndEqualityAreRefused(t *testing.T) {
 		"struct field":   {"type Box struct { d Dict[Int] }\nfn f(a Box) Bool\n  ensures result || !result\n{\n  true\n}\n", "a dict (Dict[Int]) is not something a field can hold yet"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			err := translateWsk(t, tc.src, "f")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want a refusal with %q, got %v", tc.want, err)

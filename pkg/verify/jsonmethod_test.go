@@ -153,22 +153,26 @@ func jsonMethodSource() string {
 // what UnmarshalJSON is given and when, what UnmarshalText is given, the
 // error a method gives kept as it is, and decoding going on past it.
 func TestJSONMethodsDecodeAsGoDoes(t *testing.T) {
+	t.Parallel()
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonMethodSource()}, "lib.DecS", "lib.IsSent", "lib.DecJ", "lib.DecT", "lib.DecL")
 	for _, f := range funcs {
 		if f.Pkg == "encoding/json" || f.Name == "pick" || f.Recv != nil {
 			continue
 		}
-		count := verify.DefaultGoCases
-		switch f.Name {
-		case "DecS", "IsSent":
-			count = casesPickingAll(t, 121, len(jsonMethodInputs))
-		}
-		m, err := verify.DiffGo(f, run, z3, 121, count)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			count := verify.DefaultGoCases
+			switch f.Name {
+			case "DecS", "IsSent":
+				count = casesPickingAll(t, 121, len(jsonMethodInputs))
+			}
+			m, err := verify.DiffGoWithin(f, run, z3, 121, count, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }

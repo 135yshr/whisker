@@ -33,6 +33,7 @@ func byteScript() *Verification {
 // A solver that cannot read a script that reads bytes is an error, as it is
 // for any other script, not an unknown answer.
 func TestASolverErrorOnAScriptThatReadsBytesIsAnError(t *testing.T) {
+	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
 	z3 := fakeSolver(t, "echo '(error \"line 1 column 1: boom\")'\nexit 1")
 	rep, err := Run(byteScript(), z3, time.Second)
 	if err == nil || !strings.Contains(err.Error(), "boom") {
@@ -66,6 +67,7 @@ func intParam() *Verification {
 // it more, not a clock of its own: the whole keeps to one and a half times
 // the time.
 func TestAnObligationThatReadsBytesKeepsToItsTime(t *testing.T) {
+	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY), and it asserts on time.
 	z3 := slowSolver(t, 1900)
 	start := time.Now()
 	rep, err := Run(intParam(), z3, 2*time.Second)
@@ -78,6 +80,7 @@ func TestAnObligationThatReadsBytesKeepsToItsTime(t *testing.T) {
 // stopped at the end of the obligation's, one and a half times its time, and
 // not later.
 func TestAnInputPutAgainIsStoppedAtTheObligationsEnd(t *testing.T) {
+	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY), and it asserts on time.
 	z3 := fakeSolver(t, `case "$script" in
 *"(assert (= n "*) exec sleep 10 ;;
 esac
@@ -93,6 +96,7 @@ echo '((n #x0000000000000001))'`)
 // One script that cannot be broken proves the obligation at once, while the
 // model of the other one is still being put again.
 func TestAnUnsatScriptStopsTheInputPutAgain(t *testing.T) {
+	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY), and it asserts on time.
 	z3 := fakeSolver(t, `ms=${1#-t:}
 case "$script" in
 *"(assert (= n "*) sleep $(awk "BEGIN{print $ms/1000}"); echo timeout; exit 0 ;;
@@ -113,6 +117,7 @@ echo '((n #x0000000000000001))'`)
 // A model the solver finds near the end of the obligation's time is still
 // put again, and is the counterexample.
 func TestAModelFoundLateIsStillChecked(t *testing.T) {
+	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY), and it asserts on time.
 	z3 := slowSolver(t, 300)
 	rep, err := Run(intParam(), z3, 2*time.Second)
 	if err != nil || rep.Status != Counterexample {

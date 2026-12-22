@@ -24,6 +24,7 @@ fn canApprove(verified Bool, d Int, today Int) Bool
 // are the same value, so a partial contract is enough to prove that a function
 // returns what its callee returns.
 func TestTwoCallsWithTheSameArgumentsAreTheSameValue(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, inWindowSrc, "canApprove")
 	if s := script(v); !strings.Contains(s, "(declare-fun inWindow_result_1 ((_ BitVec 64) (_ BitVec 64)) Bool)") {
 		t.Errorf("the callee is not a function of its arguments:\n%s", s)
@@ -36,6 +37,7 @@ func TestTwoCallsWithTheSameArgumentsAreTheSameValue(t *testing.T) {
 // A callee that takes and returns a tuple is a function of every element, and
 // two calls on equal arguments return equal tuples.
 func TestACalleeOfTuplesIsAFunctionOfItsArguments(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn order(p (Int, Int)) (Int, Int)
   ensures result == p || result == swapped(p)
 {
@@ -65,6 +67,7 @@ fn twice(p (Int, Int)) Bool
 // Calls with different arguments are not the same value, and a partial contract
 // still limits what is known of the result.
 func TestAPartialContractStillLimitsWhatIsKnown(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"other arguments": `fn g(x Int) Bool
   ensures !result || x > 0
@@ -92,6 +95,7 @@ fn f(x Int) Int
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			v := mustTranslate(t, src, "f")
 			if rep := solveWith(t, v); rep.Status == verify.Proved {
 				t.Errorf("must not be proved: %+v", rep)

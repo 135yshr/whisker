@@ -19,6 +19,7 @@ var runeParams = []Param{
 // those, so the run can tell the two apart: every code point a placeholder can
 // be is tried as d.
 func TestARunePlaceholderIsNoRuneOfTheModel(t *testing.T) {
+	t.Parallel()
 	for d := firstRunePlaceholder; d <= lastRunePlaceholder; d++ {
 		m := parseModel(fmt.Sprintf("((c #xffffffff) (d #x%08x) (e #x00000061))", d))
 		args, _, runes := modelArgs(runeParams, m)
@@ -42,6 +43,7 @@ func TestARunePlaceholderIsNoRuneOfTheModel(t *testing.T) {
 // Two Runes that are no code point get two placeholders, both past a Rune of
 // the model's that is the first code point of the plane.
 func TestRunePlaceholdersStepOverTheModelsRunes(t *testing.T) {
+	t.Parallel()
 	m := parseModel("((c #xffffffff) (d #x00100000) (e #x0000d800))")
 	args, _, runes := modelArgs(runeParams, m)
 	want := map[rune]rune{0x100001: -1, 0x100002: 0xD800}
@@ -58,6 +60,7 @@ func TestRunePlaceholdersStepOverTheModelsRunes(t *testing.T) {
 // twice and refuses (compiler.RunCall), so nothing is run with it in the wrong
 // place.
 func TestARunePlaceholderWithThePlaneFullIsWrittenTwice(t *testing.T) {
+	t.Parallel()
 	taken := map[rune]bool{}
 	for r := firstRunePlaceholder; r <= lastRunePlaceholder; r++ {
 		taken[r] = true

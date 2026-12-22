@@ -138,9 +138,15 @@ func FindInitCode(goCmd func(dir string, args ...string) *exec.Cmd, dir string, 
 // Nothing else of the environment, a secret held in a variable among it, is
 // handed on.
 func RunEnv(home string) []string {
+	return runEnvFrom(home, os.LookupEnv)
+}
+
+// runEnvFrom is RunEnv of the environment lookup reads, as os.LookupEnv
+// does: a test hands one in rather than setting the process's own.
+func runEnvFrom(home string, lookup func(string) (string, bool)) []string {
 	env := []string{"HOME=" + home}
 	for _, name := range []string{"PATH", "TMPDIR", "SYSTEMROOT"} {
-		if v, ok := os.LookupEnv(name); ok {
+		if v, ok := lookup(name); ok {
 			env = append(env, name+"="+v)
 		}
 	}

@@ -79,6 +79,7 @@ func randomBool(r *rand.Rand, depth int) string {
 // assertions hold exactly where the script's do: z3 finds no values where
 // one conjunction holds and the other does not.
 func TestTheFoldIsTheScript(t *testing.T) {
+	t.Parallel()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")

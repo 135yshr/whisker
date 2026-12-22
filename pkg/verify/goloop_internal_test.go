@@ -10,6 +10,7 @@ import (
 // last said when the type holds it. A narrow signed index that cannot hold the
 // one past still starts at 0, so that a negative start is not left out.
 func TestALoopSaidAtEveryIndexIsWithinThem(t *testing.T) {
+	t.Parallel()
 	l := goLoop{found: "f", first: "x", at: "j", stop: "s", lo: "lo", hi: "hi", pc: "p", strs: true}
 	l.sort = sort{bits: 64, signed: true}
 	got := l.instances(2)
@@ -31,6 +32,7 @@ func TestALoopSaidAtEveryIndexIsWithinThem(t *testing.T) {
 // A loop's quantifiers are instantiated at every index its type holds, and at
 // none past it: the bound does not overflow for a 64-bit index.
 func TestALoopIsInstantiatedAtEveryIndexItsTypeHolds(t *testing.T) {
+	t.Parallel()
 	l := goLoop{found: "f", first: "x", at: "j", stop: "s", lo: "lo", hi: "hi"}
 	for _, c := range []struct {
 		bits   int

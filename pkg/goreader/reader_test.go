@@ -113,6 +113,7 @@ func mustRead(t *testing.T, r *goreader.Reader, name string) *goreader.Func {
 
 // Each accepted construct, in one small function.
 func TestAcceptedConstructsAreRead(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"integer widths":        "func F(a int8, b int16, c int32, d int64, e uint8, f uint16, g uint32) int { return int(a) }",
 		"unsigned":              "func F(a uint, b uint64) uint64 { return uint64(a) + b }",
@@ -165,6 +166,7 @@ func TestAcceptedConstructsAreRead(t *testing.T) {
 	}
 	for name, src := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f, rej := lib(t, src).Read(libPath, "F")
 			if rej != nil {
 				t.Fatalf("not read: %v", rej)
@@ -178,6 +180,7 @@ func TestAcceptedConstructsAreRead(t *testing.T) {
 
 // Each rejected construct, with the file, the line and the reason.
 func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, src, line, reason string }{
 		{"loop whose body changes its bound", "func F(x int) int {\n\tc, lim := 0, 3\n\tfor i := 0; i < lim; i++ {\n\t\tc++\n\t\tif x == 5 {\n\t\t\tlim = 1\n\t\t}\n\t}\n\treturn c\n}", "5", "a loop whose bound reads lim, which its body assigns, is not read"},
 		{"loop whose body lowers its bound", "func F(n int) int {\n\tfor i := 0; i < n; i++ {\n\t\tn--\n\t}\n\treturn n\n}", "4", "a loop whose bound reads n, which its body assigns, is not read"},
@@ -265,6 +268,7 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			_, rej := lib(t, c.src).Read(libPath, "F")
 			if c.name == "method" {
 				_, rej = lib(t, c.src).Read(libPath, "G")
@@ -281,6 +285,7 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 }
 
 func TestConstantsAreFoldedToTheValueGoComputed(t *testing.T) {
+	t.Parallel()
 	f := mustRead(t, lib(t, "const (\n\tA = 1 << iota\n\tB\n\tC\n)\n\nfunc F() int { return C * 10 }"), "F")
 	ret := f.Body[0].(*goreader.Return)
 	lit, ok := ret.Values[0].(*goreader.Lit)
@@ -290,6 +295,7 @@ func TestConstantsAreFoldedToTheValueGoComputed(t *testing.T) {
 }
 
 func TestTypesKeepTheirWidthAndSignedness(t *testing.T) {
+	t.Parallel()
 	f := mustRead(t, lib(t, "type Level uint16\n\nfunc F(a int8, b Level, c uint, d bool) int64 { return 0 }"), "F")
 	var got []string
 	for _, p := range f.Params {
@@ -305,6 +311,7 @@ func TestTypesKeepTheirWidthAndSignedness(t *testing.T) {
 }
 
 func TestShadowedVariablesGetDistinctNames(t *testing.T) {
+	t.Parallel()
 	f := mustRead(t, lib(t, "func F(a int) int { if a > 0 { a := a + 1; _ = a }; return a }"), "F")
 	var names []string
 	var walk func([]goreader.Stmt)
@@ -326,6 +333,7 @@ func TestShadowedVariablesGetDistinctNames(t *testing.T) {
 }
 
 func TestSwitchBecomesAnIfChainWithTheDefaultLast(t *testing.T) {
+	t.Parallel()
 	f := mustRead(t, lib(t, "func F(a int) int { switch a { default: return 0; case 1, 2: return 1 } }"), "F")
 	if len(f.Body) != 2 {
 		t.Fatalf("body %d", len(f.Body))
@@ -340,6 +348,7 @@ func TestSwitchBecomesAnIfChainWithTheDefaultLast(t *testing.T) {
 }
 
 func TestBareReturnNamesTheResultsAndNamedResultsStartAtZero(t *testing.T) {
+	t.Parallel()
 	f := mustRead(t, lib(t, "func F(a int) (q, r int) { q = a; return }"), "F")
 	if len(f.Body) != 4 {
 		t.Fatalf("body %d: %#v", len(f.Body), f.Body)
@@ -365,6 +374,7 @@ func TestBareReturnNamesTheResultsAndNamedResultsStartAtZero(t *testing.T) {
 
 // [決定] A call is followed into another package of the same module.
 func TestCallsAreFollowedIntoOtherPackagesOfTheModule(t *testing.T) {
+	t.Parallel()
 	r := newReader(t, map[string]string{
 		"calc/calc.go":     "package calc\n\nfunc Double(n int) int { return n * 2 }\n",
 		"lib/lib.go":       "package lib\n\nimport \"example.com/m/calc\"\n\nfunc F(n int) int { return calc.Double(n) + 1 }\n",
@@ -403,6 +413,7 @@ func TestCallsAreFollowedIntoOtherPackagesOfTheModule(t *testing.T) {
 // and every function in the cycle is Recursive. One that only calls them is
 // not.
 func TestRecursionIsRead(t *testing.T) {
+	t.Parallel()
 	r := lib(t, "func F(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn F(n-1) + 1\n}\n\n"+
 		"func A(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn C(n)\n}\n\nfunc C(n int) int { return A(n-1) }\n\n"+
 		"func D(n int) int { return C(n) }\n\nfunc E(n int) int { return D(n) + F(n) }")
@@ -429,6 +440,7 @@ func TestRecursionIsRead(t *testing.T) {
 // A function that was read while a function it calls back was still being
 // read is rejected with that one, which is not read.
 func TestACycleWithAFunctionNotReadIsNotRead(t *testing.T) {
+	t.Parallel()
 	r := lib(t, "func P(n int) int {\n\tm := Q(n)\n\tvar f float64\n\t_ = f\n\treturn m\n}\n\n"+
 		"func Q(n int) int {\n\tif n == 0 {\n\t\treturn 0\n\t}\n\treturn P(n - 1)\n}")
 	if _, rej := r.Read(libPath, "P"); rej == nil || !strings.Contains(rej.Error(), "floating point is not read") {
@@ -443,6 +455,7 @@ func TestACycleWithAFunctionNotReadIsNotRead(t *testing.T) {
 // The functions of strings that take or give a []string are read, called
 // from the module and from Whisker.
 func TestTheStringsFunctionsOfSlicesOfStringsAreRead(t *testing.T) {
+	t.Parallel()
 	r := lib(t, "import (\n\t\"strings\"\n\t\"unicode\"\n)\n\n"+
 		"func F(s string) string {\n"+
 		"\tparts := strings.Split(s, \",\")\n"+
@@ -459,6 +472,7 @@ func TestTheStringsFunctionsOfSlicesOfStringsAreRead(t *testing.T) {
 }
 
 func TestOnlyTheModuleIsRead(t *testing.T) {
+	t.Parallel()
 	r := lib(t, "func F(a int) int { return a }")
 	if _, rej := r.Read("strconv", "Itoa"); rej == nil {
 		t.Error("the standard library is not read")
@@ -469,6 +483,7 @@ func TestOnlyTheModuleIsRead(t *testing.T) {
 }
 
 func TestAPackageThatDoesNotTypeCheckIsNotRead(t *testing.T) {
+	t.Parallel()
 	_, rej := lib(t, "func F(a int) int { return b }").Read(libPath, "F")
 	if rej == nil || !strings.Contains(rej.Error(), "cannot be read") {
 		t.Errorf("got %v", rej)

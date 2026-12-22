@@ -11,6 +11,7 @@ import (
 // it: here g's body cannot be expanded (it calls toString), so the solver
 // only had g's contract to go on.
 func TestAnUnconfirmedCounterexampleKeepsItsInput(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn g(n Int) Int
   ensures result == n
 {

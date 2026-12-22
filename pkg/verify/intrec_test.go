@@ -13,6 +13,7 @@ import (
 // replaced by the function's own contract once the solver has shown the
 // argument is below the parameter and not below the bound.
 func TestRecursionOnADecreasingInteger(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct{ src, fn string }{
 		"sum to n":       {"fn sumTo(n Int) Bool\n  requires n >= 0\n  ensures result == true\n{\n  if n == 0 { true } else { sumTo(n - 1) }\n}\n", "sumTo"},
 		"strict bound":   {"fn down(n Int) Bool\n  requires n > 0\n  ensures result == true\n{\n  if n == 1 { true } else { down(n - 1) }\n}\n", "down"},
@@ -23,6 +24,7 @@ func TestRecursionOnADecreasingInteger(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			v := mustTranslate(t, tc.src, tc.fn)
 			decrease := 0
 			for _, o := range v.Obligations {
@@ -47,6 +49,7 @@ func TestRecursionOnADecreasingInteger(t *testing.T) {
 // n * fact(n - 1) as obligations of their own (z3 takes ten seconds over the
 // multiplication, so no unit test waits on it).
 func TestFactIsTranslated(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, "fn fact(n Int) Int\n  requires n >= 0\n  ensures result >= 1\n{\n  if n == 0 { 1 } else { n * fact(n - 1) }\n}\n", "fact")
 	kinds := map[string]int{}
 	for _, o := range v.Obligations {
@@ -60,6 +63,7 @@ func TestFactIsTranslated(t *testing.T) {
 // An argument that does not decrease, that can go below the bound, or that has
 // no bound is never proved.
 func TestRecursionThatDoesNotDecreaseIsNotProved(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"below the bound": "fn f(n Int) Bool\n  requires n >= 0\n  ensures result == true\n{\n  if n == 100 { true } else { f(n - 1) }\n}\n",
 		"increases":       "fn f(n Int) Bool\n  requires n >= 0\n  ensures result == true\n{\n  if n == 0 { true } else { f(n + 1) }\n}\n",
@@ -71,6 +75,7 @@ func TestRecursionThatDoesNotDecreaseIsNotProved(t *testing.T) {
 	}
 	for name, src := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			v, err := translate(t, src, "f")
 			var u *verify.Unsupported
 			if errors.As(err, &u) {

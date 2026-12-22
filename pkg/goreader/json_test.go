@@ -11,6 +11,7 @@ import (
 // What encoding/json does beyond Marshal, MarshalIndent, Unmarshal and Valid
 // of the types the model reads is refused, with its reason (#121).
 func TestWhatJSONDoesBeyondItsModelIsRefused(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	for _, c := range []struct{ name, src, reason string }{
 		{"an interface", "func F(v any) bool {\n\t_, err := json.Marshal(v)\n\treturn err == nil\n}", "not read"},
@@ -40,6 +41,7 @@ func TestWhatJSONDoesBeyondItsModelIsRefused(t *testing.T) {
 		{"into a slice written out", "func F(s string) bool {\n\tx := []int{}\n\terr := json.Unmarshal([]byte(s), &x)\n\treturn err == nil\n}", "is read only when x is declared with no value"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			files := map[string]string{"lib/lib.go": "package lib\n\nimport (\n\t\"encoding/json\"\n\t\"time\"\n)\n\nvar _ time.Duration\n\n" + c.src}
 			_, rej := newReader(t, files).Read(libPath, "F")
 			if rej == nil {
@@ -55,6 +57,7 @@ func TestWhatJSONDoesBeyondItsModelIsRefused(t *testing.T) {
 // A method called outside encoding/json does not write through its
 // receiver: UnmarshalJSON called so is refused where it writes.
 func TestUnmarshalJSONCalledByTheModuleIsReadAsAnyMethod(t *testing.T) {
+	t.Parallel()
 	r := lib(t, "type J struct{ N int }\n\nfunc (j *J) UnmarshalJSON(b []byte) error {\n\tj.N++\n\treturn nil\n}\n\nfunc F(s string) int {\n\tj := &J{}\n\t_ = j.UnmarshalJSON([]byte(s))\n\treturn j.N\n}\n")
 	_, rej := r.Read(libPath, "F")
 	if rej == nil || !strings.Contains(rej.Error(), "an assignment to anything but a variable is not read") {
@@ -64,6 +67,7 @@ func TestUnmarshalJSONCalledByTheModuleIsReadAsAnyMethod(t *testing.T) {
 
 // An error is compared with a sentinel switched on, as with one in a case.
 func TestAnErrorIsComparedWithASentinelSwitchedOn(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	r := lib(t, "import (\n\t\"encoding/json\"\n\t\"errors\"\n)\n\nvar ErrX = errors.New(\"x\")\n\nfunc F(s string) bool {\n\tvar x int\n\te := json.Unmarshal([]byte(s), &x)\n\tswitch ErrX {\n\tcase e:\n\t\treturn true\n\t}\n\treturn false\n}\n")
 	if _, rej := r.Read(libPath, "F"); rej != nil {
@@ -74,6 +78,7 @@ func TestAnErrorIsComparedWithASentinelSwitchedOn(t *testing.T) {
 // A fresh variable of a struct is decoded into however it is declared, and
 // two types of one name in two packages are two plans.
 func TestJSONIsReadOfAFreshStructAndOfTypesByTheirPackage(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"a/model/model.go": "package model\n\ntype N int8\n",
 		"b/model/model.go": "package model\n\ntype N uint8\n",
@@ -106,6 +111,7 @@ func TestJSONIsReadOfAFreshStructAndOfTypesByTheirPackage(t *testing.T) {
 // Go 1.27.1: it is read only when the Go that builds the module is a Go 1.27
 // of a known patch.
 func TestTheTagOptionStringOnAStringNeedsTheGoVersion(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	src := "package lib\n\nimport \"encoding/json\"\n\ntype Q struct {\n\tS string `json:\"s,string\"`\n}\n\nfunc F(s string) (Q, error) {\n\tvar q Q\n\terr := json.Unmarshal([]byte(s), &q)\n\treturn q, err\n}\n"
 	for _, v := range []string{"go1.27.0", "go1.27.4"} {
@@ -125,21 +131,28 @@ func TestTheTagOptionStringOnAStringNeedsTheGoVersion(t *testing.T) {
 // which is not modeled: no call of it is read. Turned back on, or with other
 // experiments, it is.
 func TestEncodingJSONIsNotReadWithoutJSONv2(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	src := "package lib\n\nimport \"encoding/json\"\n\ntype Q struct {\n\tS string\n}\n\nfunc F(s string) (Q, error) {\n\tvar q Q\n\terr := json.Unmarshal([]byte(s), &q)\n\treturn q, err\n}\n\nfunc G(q Q) (string, error) {\n\tb, err := json.Marshal(q)\n\treturn string(b), err\n}\n"
 	for _, x := range []string{"", "jsonv2", "nojsonv2,jsonv2", "none,jsonv2", "greenteagc"} {
 		for _, name := range []string{"F", "G"} {
-			if _, rej := newReaderEnv(t, map[string]string{"lib/lib.go": src}, "amd64", "go1.27.4", x).Read(libPath, name); rej != nil {
-				t.Errorf("%q %s: %v", x, name, rej)
-			}
+			t.Run(x+" "+name, func(t *testing.T) {
+				t.Parallel()
+				if _, rej := newReaderEnv(t, map[string]string{"lib/lib.go": src}, "amd64", "go1.27.4", x).Read(libPath, name); rej != nil {
+					t.Errorf("%q %s: %v", x, name, rej)
+				}
+			})
 		}
 	}
 	for _, x := range []string{"nojsonv2", "none", "jsonv2,nojsonv2", "greenteagc,none"} {
 		for _, name := range []string{"F", "G"} {
-			_, rej := newReaderEnv(t, map[string]string{"lib/lib.go": src}, "amd64", "go1.27.4", x).Read(libPath, name)
-			if rej == nil || !strings.Contains(rej.Error(), "GOEXPERIMENT="+x) {
-				t.Errorf("%q %s: got %v", x, name, rej)
-			}
+			t.Run(x+" "+name, func(t *testing.T) {
+				t.Parallel()
+				_, rej := newReaderEnv(t, map[string]string{"lib/lib.go": src}, "amd64", "go1.27.4", x).Read(libPath, name)
+				if rej == nil || !strings.Contains(rej.Error(), "GOEXPERIMENT="+x) {
+					t.Errorf("%q %s: got %v", x, name, rej)
+				}
+			})
 		}
 	}
 }

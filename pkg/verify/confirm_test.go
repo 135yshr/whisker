@@ -12,6 +12,7 @@ import (
 // callee doing what it never does, and the answer stays unknown, in the words it
 // has always had.
 func TestACounterexampleTheRunDoesNotShowStaysUnknown(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn g(x Int) Int
   ensures result >= 0
 {
@@ -34,6 +35,7 @@ fn f(x Int) Int
 // A call that hands a callee what breaks its requires, through the result of
 // another callee, is confirmed the same way: the run stops at that requires.
 func TestABrokenRequiresOfACalleeIsConfirmedByRunningIt(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn h(n Int) Int
   requires n > 0
   ensures result == n
@@ -64,6 +66,7 @@ fn f(x Int) Int {
 // the input is long, so a counterexample that rests on its contract is
 // confirmed when what it does breaks the contract too.
 func TestARecursiveCalleeIsUnfoldedOnTheFixedInput(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn count(xs List[Int]) Int
   ensures result >= 0
   ensures result <= len(xs)
@@ -90,6 +93,7 @@ fn small(xs List[Int]) Bool
 // counterexample of the weak contract into a false one: the unfolded body holds
 // for every input, so the answer stays unknown.
 func TestARecursiveCalleeThatKeepsItsContractStaysUnknown(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn count(xs List[Int]) Int
   ensures result >= 0
 {
@@ -114,6 +118,7 @@ fn big(xs List[Int]) Bool
 // A recursive callee that never stops, or that is cut at the bound, is not
 // confirmed: unfolding it a bounded number of times shows no run.
 func TestARecursiveCalleeThatDoesNotEndStaysUnknown(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn forever(n Int) Int
   ensures result >= 0
 {
@@ -135,6 +140,7 @@ fn f(n Int) Int
 // The requires of a recursive callee is checked at each unfolding: a run
 // that breaks it stops there.
 func TestARecursiveCalleesRequiresHoldsAtEveryUnfolding(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn down(n Int) Int
   requires n >= 0
   ensures result >= 0
@@ -158,6 +164,7 @@ fn f(n Int) Int
 // A callee that calls another is expanded through it, and a callee's own
 // requires, which a run would stop at first, is taken to hold.
 func TestConfirmingExpandsCalleesThroughTheirCallees(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn inner(x Int) Int
   requires x > 0
   ensures result >= 0
@@ -188,6 +195,7 @@ fn f(x Int) Int
 // The input is written back as literals of every kind a parameter can be: a
 // list, a tuple and an unsigned number as well as an int.
 func TestConfirmingRunsListTupleAndUnsignedInputs(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn g(x Int) Bool
   ensures result == (x > 0)
 {
@@ -211,6 +219,7 @@ fn f(xs List[Int], p (Int, Bool), u UInt) Bool
 // A counterexample that rests on what a callee promises is run to see whether
 // it is real. When the run breaks the contract it is one, whatever it relied on.
 func TestACounterexampleThroughACalleeIsConfirmedByRunningIt(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn g(x Int) Bool
   ensures result == (x > 0)
 {
@@ -235,6 +244,7 @@ fn f(x Int) Bool
 // A division by zero through a callee stops the run at the division, before the
 // ensures is reached, so what breaks is the divisor and not the ensures.
 func TestADivisorThroughACalleeIsConfirmedAndNotTheEnsures(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn half(x Int) Int
   ensures result >= 0
 {
@@ -257,6 +267,7 @@ fn viaCallee(x Int) Int
 // An obligation met after a division of the function's own assumes the divisor
 // was not zero: a run that divided by zero stopped there.
 func TestAnEnsuresAssumesTheDivisorsBeforeItAreNotZero(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn g(d Int) Int
   ensures d != 0
 {

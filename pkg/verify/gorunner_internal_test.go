@@ -16,6 +16,7 @@ import (
 // A comparison program that does not answer in time is stopped, and the
 // comparison is an error, which leaves the proof unknown.
 func TestAComparisonThatTakesTooLongIsStopped(t *testing.T) {
+	// Not parallel: it runs a script it has just written, which a fork by a parallel test can leave busy (ETXTBSY).
 	if runtime.GOOS == "windows" {
 		t.Skip("the program that does not answer is a shell script")
 	}
@@ -38,6 +39,7 @@ func TestAComparisonThatTakesTooLongIsStopped(t *testing.T) {
 // The modules a go.mod names are those it requires and replaces, on a line
 // or in a block, and a module that replaces one; a directory is not one.
 func TestTheModulesAGoModNames(t *testing.T) {
+	t.Parallel()
 	gomod := "module example.com/app/whisker_build\n\ngo 1.27\n\n" +
 		"require example.com/a v1.0.0 // indirect\n\n" +
 		"require (\n\t\"example.com/b\" v1.0.0\n\texample.com/c v1.0.0\n)\n\n" +

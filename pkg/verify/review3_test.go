@@ -10,6 +10,7 @@ import (
 
 // Requires clauses that call each other are refused, as ensures clauses are.
 func TestRequiresThatCallEachOtherAreRefused(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"requires and requires": `fn a(n Int) Int
   requires b(n) > 0
@@ -45,6 +46,7 @@ fn f(n Int) Int
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			_, err := translate(t, src, "f")
 			var u *verify.Unsupported
 			if !errors.As(err, &u) || !strings.Contains(u.Reason, "depends on itself") {
@@ -56,6 +58,7 @@ fn f(n Int) Int
 
 // A parameter called result does not share the returned value's symbol.
 func TestAParameterCalledResultGetsItsOwnSymbol(t *testing.T) {
+	t.Parallel()
 	v, err := translate(t, "fn f(result Int) Int\n  requires result != 0\n{\n  10 / result\n}\n", "f")
 	if err != nil {
 		t.Fatal(err)

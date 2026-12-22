@@ -6,6 +6,7 @@ import "testing"
 // bools, lists (with or without the sort on their constructors) and the
 // elements of a tuple parameter, put back together.
 func TestFormatModel(t *testing.T) {
+	t.Parallel()
 	i64 := Param{Sort: "(_ BitVec 64)", Bits: 64, Signed: true}
 	list := Param{Name: "xs", Sym: "xs", Sort: "List_bv64", Elem: &i64}
 	x := i64
@@ -37,6 +38,7 @@ func TestFormatModel(t *testing.T) {
 
 // A Float the solver writes is read the way Go writes a float64.
 func TestFormatModelFloat(t *testing.T) {
+	t.Parallel()
 	x := Param{Name: "x", Sym: "x", Sort: "(_ FloatingPoint 11 53)", Float: true}
 	cases := map[string]string{
 		"((x (_ +zero 11 53)))":                        "x = 0.0",

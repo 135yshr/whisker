@@ -155,6 +155,7 @@ var orderFuncs = []string{
 }
 
 func TestTheModelEvaluatesCallsBeforeTheOtherOperandsAsGoDoes(t *testing.T) {
+	t.Parallel()
 	names := make([]string, len(orderFuncs))
 	for i, n := range orderFuncs {
 		names[i] = "lib." + n
@@ -165,7 +166,8 @@ func TestTheModelEvaluatesCallsBeforeTheOtherOperandsAsGoDoes(t *testing.T) {
 			continue
 		}
 		t.Run(f.Name, func(t *testing.T) {
-			m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,6 +181,7 @@ func TestTheModelEvaluatesCallsBeforeTheOtherOperandsAsGoDoes(t *testing.T) {
 // The panic a proof names is the one Go raises first: the call written last,
 // not the division written first.
 func TestTheCounterexampleNamesThePanicGoRaisesFirst(t *testing.T) {
+	t.Parallel()
 	lib := "func B(n int) int { return 1 << (n - 1) }\n\nfunc Sum(n int) int { return 1/n + B(n) }\n\nfunc Lit(n int) int {\n\txs := []int{1 / n, B(n)}\n\treturn xs[0]\n}\n"
 	for _, name := range []string{"sum", "lit"} {
 		rep := goRun(t, lib, "fn f(n Int) Int\n  ensures true\n{\n  lib."+name+"(n)\n}\n", "f")

@@ -200,6 +200,7 @@ func dateTerm(d [7]int, loc *time.Location) string {
 }
 
 func TestTheTimeModelsDateIsGos(t *testing.T) {
+	t.Parallel()
 	var checks []timeCheck
 	for _, d := range timeDates {
 		for _, loc := range timeLocs {
@@ -213,6 +214,7 @@ func TestTheTimeModelsDateIsGos(t *testing.T) {
 }
 
 func TestTheTimeModelsArithmeticIsGos(t *testing.T) {
+	t.Parallel()
 	var checks []timeCheck
 	var times []time.Time
 	for i, d := range timeDates {
@@ -252,6 +254,7 @@ func TestTheTimeModelsArithmeticIsGos(t *testing.T) {
 }
 
 func TestTheTimeModelsDurationIsGos(t *testing.T) {
+	t.Parallel()
 	var checks []timeCheck
 	for _, d := range timeDurations {
 		ds := smtInt(int64(d))
@@ -269,6 +272,7 @@ func TestTheTimeModelsDurationIsGos(t *testing.T) {
 }
 
 func TestTheTimeModelsUnixIsGos(t *testing.T) {
+	t.Parallel()
 	var checks []timeCheck
 	for _, sec := range []int64{0, 1, -1, 1700000000, -62135596800, -62135596801, math.MaxInt64, math.MinInt64, 253402300799} {
 		for _, nsec := range []int64{0, 1, 999999999, 1000000000, -1, -1000000001, 3000000000, math.MaxInt64, math.MinInt64} {

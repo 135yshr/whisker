@@ -22,6 +22,7 @@ func loopsOf(f *goreader.Func) []*goreader.For {
 // the loop said at every index (see #159). A loop over other slices is not
 // marked.
 func TestALoopOverStringsIsReadAndMarked(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		src     string
 		strings bool
@@ -37,6 +38,7 @@ func TestALoopOverStringsIsReadAndMarked(t *testing.T) {
 		"a string's bytes":                 {"func F(s string) int {\n\tfor i := 0; i < len(s); i++ {\n\t\tif s[i] == 0 {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn -1\n}", false},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := mustRead(t, lib(t, tc.src), "F")
 			loops := loopsOf(f)
 			if len(loops) != 1 {
@@ -51,6 +53,7 @@ func TestALoopOverStringsIsReadAndMarked(t *testing.T) {
 
 // A loop over strings does not mark the loop after it.
 func TestALoopOverStringsDoesNotMarkTheNextLoop(t *testing.T) {
+	t.Parallel()
 	f := mustRead(t, lib(t, "func F(xs []string, n int) int {\n\tfor _, x := range xs {\n\t\tif len(x) == 0 {\n\t\t\treturn 1\n\t\t}\n\t}\n\tfor i := 0; i < n; i++ {\n\t\tif i > 3 {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn 0\n}"), "F")
 	loops := loopsOf(f)
 	if len(loops) != 2 || !loops[0].Strings || loops[1].Strings {
@@ -60,6 +63,7 @@ func TestALoopOverStringsDoesNotMarkTheNextLoop(t *testing.T) {
 
 // A slice of strings read outside a loop does not mark the loop that follows.
 func TestAStringSliceOutsideALoopDoesNotMarkTheNextLoop(t *testing.T) {
+	t.Parallel()
 	f := mustRead(t, lib(t, "func F(xs []string, n int) int {\n\tm := len(xs[0])\n\tfor i := 0; i < n; i++ {\n\t\tif i > m {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn 0\n}"), "F")
 	loops := loopsOf(f)
 	if len(loops) != 1 || loops[0].Strings {

@@ -8,6 +8,7 @@ import (
 // The byte_at of an input grows with the input, not with the number of its
 // strings.
 func TestTheByteTableOfAnInputIsAsLongAsTheInput(t *testing.T) {
+	t.Parallel()
 	inputs := map[string]bool{}
 	for _, s := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t"} {
 		inputs[s+"xy"] = true
@@ -22,6 +23,7 @@ func TestTheByteTableOfAnInputIsAsLongAsTheInput(t *testing.T) {
 }
 
 func TestALiteralThatSpellsStrAtIsNotATie(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]bool{
 		`(assert (=> (> (str.len s_1) 0) (= (byte_at s_1 (_ bv0 64)) ((_ int2bv 8) (str.to_code (str.at s_1 0))))))`: true,
 		`(define-fun lit_1 () String "(str.at x 0)")`:                                                                false,

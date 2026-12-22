@@ -5,6 +5,7 @@ import "testing"
 // A function that may fail, written anywhere in the file, does not stop a pure
 // function beside it from being translated (#239).
 func TestAFunctionThatMayFailBesideAPureOneDoesNotGetInTheWay(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"whisker": `fn parse(s String) Result[Int, String] {
   if s == "" { Err("empty") } else { Ok(1) }

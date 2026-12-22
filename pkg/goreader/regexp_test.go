@@ -59,6 +59,7 @@ func regexpStd(t *testing.T, f *goreader.Func) *goreader.Std {
 // that the issue names: compiled where it is used, a local variable set once,
 // a package variable nothing assigns, and the functions of the package.
 func TestARegexpOfAConstantPatternIsRead(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	for _, c := range []struct{ name, src, pattern, std string }{
 		{"compiled where it is used", "func F(s string) bool { return regexp.MustCompile(`^a+$`).MatchString(s) }", "^a+$", "MatchString"},
@@ -71,6 +72,7 @@ func TestARegexpOfAConstantPatternIsRead(t *testing.T) {
 		{"a constant pattern", "const p = `h` + `i`\n\nfunc F(s string) bool { return regexp.MustCompile(p).MatchString(s) }", "hi", "MatchString"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f := mustRead(t, lib(t, "import \"regexp\"\n\n"+c.src), "F")
 			s := regexpStd(t, f)
 			if s.Pattern != c.pattern || s.Name != c.std || len(s.Args) != 1 {
@@ -83,6 +85,7 @@ func TestARegexpOfAConstantPatternIsRead(t *testing.T) {
 // A pattern that does not compile, given to regexp.MustCompile in a function,
 // is the panic it is, with Go's message.
 func TestMustCompileOfAPatternThatDoesNotCompileIsAPanic(t *testing.T) {
+	t.Parallel()
 	f := mustRead(t, lib(t, "import \"regexp\"\n\nfunc F(s string) bool {\n\tre := regexp.MustCompile(`a(`)\n\treturn re.MatchString(s)\n}"), "F")
 	p, ok := f.Body[0].(*goreader.Panic)
 	if !ok {
@@ -96,6 +99,7 @@ func TestMustCompileOfAPatternThatDoesNotCompileIsAPanic(t *testing.T) {
 
 // What is not matching with a constant pattern is refused, and says why.
 func TestWhatRegexpDoesBesidesMatchingIsRefused(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	for _, c := range []struct{ name, src, reason string }{
 		{"a pattern made at run time", "func F(p, s string) bool { return regexp.MustCompile(p).MatchString(s) }", "the pattern given to regexp.MustCompile is read only as a constant"},
@@ -124,6 +128,7 @@ func TestWhatRegexpDoesBesidesMatchingIsRefused(t *testing.T) {
 		{"Match of bytes", "func F(b []byte) bool { return regexp.MustCompile(`a`).Match(b) }", "a slice of bytes is not read here"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			files := map[string]string{"lib/lib.go": "package lib\n\nimport \"regexp\"\n\n" + c.src}
 			if c.name == "an exported package variable changed in another package" {
 				files["other/other.go"] = "package other\n\nimport (\n\t\"regexp\"\n\n\t\"" + module + "/lib\"\n)\n\nfunc G() {\n\t*lib.Re = *regexp.MustCompile(`b`)\n}\n"
