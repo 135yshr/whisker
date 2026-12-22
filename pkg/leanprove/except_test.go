@@ -41,7 +41,7 @@ func realLean(t *testing.T) Lean {
 	if err != nil {
 		t.Skip("lean is not installed")
 	}
-	return RunLean(ResolveLean(context.Background(), bin), t.TempDir())
+	return RunLean(ResolveLean(context.Background(), bin), t.TempDir(), "")
 }
 
 // A function that divides by y with no requires on it stops where y is 0, so

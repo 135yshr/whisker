@@ -432,7 +432,7 @@ func TestAGoNilPointerIsAnError(t *testing.T) {
 	wants(t, r,
 		"def lib.Val (c : Option lib.Cell) : Except Whisker.Defect Int64 := do\n  if c.isNone then .error .nil\n  pure (c.get!.Val + 1)\n",
 		"def lib.Make (v : Int64) : Option lib.Cell := some { Val := v : lib.Cell }\n",
-		"inductive Defect where",
+		"\nimport Whisker\n",
 	)
 	head, _, _ := strings.Cut(r.Source, "namespace")
 	if strings.Contains(head, "gives a value") || strings.Contains(head, "Where Go panics") {

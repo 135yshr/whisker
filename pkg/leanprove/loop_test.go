@@ -65,7 +65,7 @@ func TestALoopsDefinitionIsNotAskedForItsTermination(t *testing.T) {
 		return
 	}
 	bin = ResolveLean(context.Background(), bin)
-	v, err := f.Check(context.Background(), got, RunLean(bin, t.TempDir()))
+	v, err := f.Check(context.Background(), got, RunLean(bin, t.TempDir(), ""))
 	if err != nil {
 		t.Fatal(err)
 	}

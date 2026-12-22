@@ -815,7 +815,10 @@ them changes the exit status; the command fails only when nothing can be written
 An Int is Lean's Int and a UInt a Nat, each kept in its 64-bit range: a function that
 can divide by zero or overflow gives an Except, .error where the program stops, and
 its theorem states that it gives .ok. A Go function's integers keep their Go width
-and wrap around as Go's do. A String is its bytes, Whisker.Bytes (List UInt8), so a
+and wrap around as Go's do. The file imports Whisker's Lean library (import Whisker),
+which declares the defects and the bytes (whisker prove builds it; see whisker help
+prove); a file of another namespace, or one that declares a name of the library,
+declares them itself. A String is its bytes, Whisker.Bytes (List UInt8), so a
 theorem about every string covers those that are not valid UTF-8; len("é") is 2. A
 theorem assumes each String parameter is shorter than 2^63 bytes, as a Go string is
 (2^31 where a Go len in the module gives a 32-bit int).
@@ -959,7 +962,19 @@ it said goes back to the AI, which tries again.
 The AI is a command: the prompt goes to its standard input, and what it writes to
 standard output is its answer. The command is split at spaces, and runs in a
 temporary folder with your permissions. Lean 4 must be installed (under elan, the
-toolchain this folder selects); the proofs use Lean's core only, not Mathlib.
+toolchain this folder selects); the proofs use Lean's core and Whisker's Lean
+library only, not Mathlib.
+
+The file imports Whisker's Lean library (import Whisker), which declares the defects
+and a string's bytes and holds lemmas and the tactic whisker for the proofs:
+whisker [clamp, lib.Clamp] unfolds the definitions given and closes what is left of
+the range checks and Go's integers with omega and grind, and whisker_norm only
+rewrites. Its sources are built into whisker: prove builds them with your Lean the
+first time, with no network, in your cache folder (whisker/lean, one folder for each
+version of whisker and each Lean, built once), and puts that folder on Lean's path.
+It needs Lean 4.37.1 up to, but not including, 4.38.0: with another Lean, prove and
+prove -check exit 1 and say so. A library that does not build is not kept, and no
+proof is checked against it.
 
 Flags:
   -o <file>        Write the proved file here instead of to standard output,

@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/internal/cli"
+	"github.com/135yshr/whisker/internal/leantest"
 )
 
 // The test binary doubles as the tool: with this variable set it runs the
@@ -19,7 +21,34 @@ func TestMain(m *testing.M) {
 		cli.Main(cli.BuildInfo{})
 		return
 	}
-	os.Exit(m.Run())
+	os.Exit(leanMain(m))
+}
+
+// leanMain runs the tests with Whisker's Lean library on the LEAN_PATH of the
+// Lean they run on what export lean writes, which imports it, and with the
+// folder prove builds it in a temporary one: prove builds it there once,
+// with the Lean on the PATH.
+func leanMain(m *testing.M) int {
+	lib, cleanup, err := leantest.Library()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer cleanup()
+	if lib != "" {
+		if err = os.Setenv("LEAN_PATH", lib); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	cache, err := os.MkdirTemp("", "whisker-prove-library-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer os.RemoveAll(cache)
+	cli.SetLeanCache(cache)
+	return m.Run()
 }
 
 func tool(t *testing.T, which string, args ...string) (stdout, stderr string, err error) {

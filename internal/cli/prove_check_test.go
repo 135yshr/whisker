@@ -284,9 +284,9 @@ func TestProveCheckNeedsAFile(t *testing.T) {
 		t.Error("Lean was run")
 		return leanprove.Run{}, nil
 	})
-	proveLean = func(string, string) (leanprove.Lean, string, error) {
+	proveLean = func(string, string, io.Writer) (leanSetup, error) {
 		t.Error("Lean was set up")
-		return nil, "", fmt.Errorf("no")
+		return leanSetup{}, fmt.Errorf("no")
 	}
 	for _, args := range [][]string{{"-check="}, {"-check", ""}, {"-check=", "-o", "x.lean"}} {
 		stdout, errOut, code := proveFile(t, sumToWhisker, args...)

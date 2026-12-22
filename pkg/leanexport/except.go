@@ -36,7 +36,9 @@ const noteExcept = "-- A definition that can stop gives an Except: `.error` with
 // defectKinds are the constructors of Defect, in the order they are declared.
 var defectKinds = []string{"divByZero", "overflow", "index", "nil", "shift", "panic"}
 
-// defectDecl declares the defects, named n, inside the file's namespace.
+// defectDecl declares the defects, named n, inside the file's namespace, as
+// Whisker.Defect of Whisker's Lean library declares them, for a file that
+// does not import it.
 func defectDecl(n string) string {
 	var b strings.Builder
 	b.WriteString("inductive " + n + " where\n")

@@ -11,14 +11,14 @@ import (
 const bytesDecl = "abbrev Bytes := List UInt8\n"
 
 // [AC1] A String parameter, result and local is Whisker.Bytes, a list of
-// bytes, which the file declares once, ahead of the definitions.
+// bytes, which Whisker's Lean library declares and the file imports (#209).
 func TestAStringIsItsBytes(t *testing.T) {
 	r := wantsWhisker(t, "fn greet(name String) String {\n  s := \"hi \" + name\n  s\n}\n",
-		"namespace Whisker\n\n"+bytesDecl+"\ndef greet",
+		"import Whisker\n\nnamespace Whisker\n\ndef greet",
 		"def greet (name : Whisker.Bytes) : Whisker.Bytes :=\n  let s : Whisker.Bytes := ([104, 105, 32] : Whisker.Bytes) ++ name\n  s\n",
 	)
-	if strings.Count(r.Source, bytesDecl) != 1 {
-		t.Errorf("Bytes is not declared once:\n%s", r.Source)
+	if strings.Contains(r.Source, bytesDecl) {
+		t.Errorf("Bytes is declared by the file:\n%s", r.Source)
 	}
 }
 

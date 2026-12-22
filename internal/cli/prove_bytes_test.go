@@ -27,7 +27,7 @@ func TestProveTakesATheoremThatHoldsOfBytesThatAreNotUTF8(t *testing.T) {
 		t.Fatalf("code %d:\n%s", code, errOut)
 	}
 	for _, want := range []string{
-		"abbrev Bytes := List UInt8\n",
+		"\nimport Whisker\n",
 		"def tagged (s : Whisker.Bytes) : Whisker.Bytes := s ++ ([33] : Whisker.Bytes)\n",
 		"theorem tagged_ensures_1 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) : ((tagged s).length : Int) > (s.length : Int) := by\n",
 	} {

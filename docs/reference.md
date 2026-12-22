@@ -664,7 +664,8 @@ assumes each `Int` and `String` in their fields is in its range. A type that con
 `Float`, a `Rune`, a dict or a function, is not written yet. A function
 that can stop (a division by what may be `0`, an overflow, an index out of
 range, an `Int` that does not fit the Go integer it is handed to, a Go `panic` or nil pointer, a call of
-one that can) gives `Except Whisker.Defect T`, with `.error .divByZero`,
+one that can) gives `Except Whisker.Defect T` (the defects and `Whisker.Bytes` are declared by Whisker's
+Lean library, which the file imports: see below), with `.error .divByZero`,
 `.error .overflow` and the like where it stops, and its theorem states that it
 gives `.ok`: a proof of it shows that the function does not stop on any input
 its `requires` allows. A Go loop that `verify` reads is a definition of its own
@@ -696,6 +697,16 @@ name lower-cased with what is not a letter or a digit left out, unless
 the version of the `whisker` that wrote the package, whose runtime
 (`runtime/rt`) it imports. The package is written from the file `verify` and
 `prove` prove, so what was proved is what the service calls.
+
+Every file `export lean` writes imports Whisker's Lean library (`import Whisker`), a Lean package of
+Lean's core only, under `lean/` in Whisker's source and built into `whisker`. It declares the defects and
+the bytes, and holds lemmas and the tactic `whisker` for the proofs: `whisker [clamp, lib.Clamp]` closes
+the theorem about the `Int32` arithmetic of a clamp written in Go, and `whisker_norm` only rewrites (see
+the [specification](spec.md#whiskers-lean-library)). `prove` builds the library with your Lean, the first
+time, in your cache folder (`whisker/lean`), one folder for each version of Whisker and each Lean, with no
+network, and puts it on Lean's path. It supports Lean 4.37.1 up to, but not including, 4.38.0: with a
+Lean outside that range, `prove` and `prove -check` exit 1 and name the range. A file in another
+namespace, or one that declares a name of the library, declares the defects and the bytes itself.
 
 Every pure top-level function is exported with its first letter upper-cased
 (`checkPassword` is `CheckPassword`); an `effect fn` is not, and is reported as
@@ -798,6 +809,6 @@ fn exampleHello() {
 | `whisker export lean <file> [-o out.lean]` | Write pure functions and their contracts as Lean 4 |
 | `whisker export go <file> -o <dir> [-package name]` | Write the file as a Go package in `<dir>` for a Go module to import: each pure function exported with its first letter upper-cased, an `effect fn` or a generic function reported as skipped (see [Go packages](#go-packages)) |
 | `whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]` | Export as Lean 4 and have an AI (by default `claude -p`) fill in each `sorry`, retrying with what Lean said; each theorem is reported on a line of its own (`proved: password1_ensures_1`, or `failed: password2_ensures_1 (after 5 tries)` with what Lean said of it last). A proof is taken only when Lean takes it, with no `sorry` and no axiom outside Lean's own; the proofs Lean takes are kept when others are not, and the tries after ask only for the others. When the tries run out with some theorems proved, the file is written with those proofs, a `sorry` for each other and a first line that says it is incomplete, and the exit status is 1. Before the AI is asked, each definition is evaluated in Lean and run compiled in Go on 100 inputs (`WHISKER_PROP_COUNT`), drawn from `-seed` or `WHISKER_PROP_SEED`; where the two differ, or Lean does not evaluate an input within 30 seconds, nothing is asked, the exit status is 1, and the smallest such input is reported (`differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)`). A definition that takes or gives a type no input is drawn of yet (a struct or sum type, `Option`, `Result`) is left out and named, with why. The file written marks each proof (`-- whisker: proof <theorem> sha256:<statement hash>` … `-- whisker: end`); when the file of `-o` is there, the proofs in it that Lean still takes are kept, and the AI is asked only for the others. To compare, it builds and runs the program as `verify` does, with your permissions and not in a sandbox, so run it only on a file and in a checkout you trust |
-| `whisker prove -check <proofs.lean> <file> [-lean path] [-seed n]` | Check the proofs of a file `prove` wrote, with no AI: the statements and definitions are written from the source, only the marked proofs, termination proofs and lemmas are taken from the file, the model is compared with Go first, and Lean must take every proof. Exits 1 when a theorem's statement changed since the file was written, when a marker is out of place, when a proof breaks the rules an AI's answer is held to, or when Lean refuses a proof (named with what Lean said). Like `prove`, it builds and runs the program to compare, with your permissions and not in a sandbox |
+| `whisker prove -check <proofs.lean> <file> [-lean path] [-seed n]` | Check the proofs of a file `prove` wrote, with no AI (Whisker's Lean library is built and put on Lean's path as for `prove`, and a Lean outside 4.37.1 up to 4.38.0 exits 1): the statements and definitions are written from the source, only the marked proofs, termination proofs and lemmas are taken from the file, the model is compared with Go first, and Lean must take every proof. Exits 1 when a theorem's statement changed since the file was written, when a marker is out of place, when a proof breaks the rules an AI's answer is held to, or when Lean refuses a proof (named with what Lean said). Like `prove`, it builds and runs the program to compare, with your permissions and not in a sandbox |
 | `whisker version` | Version |
 | `whisker <file.wsk>` | Same as `whisker run` |

@@ -28,6 +28,9 @@ type File struct {
 	Source string
 	// Namespace is the namespace the file's declarations are in.
 	Namespace string
+	// Imports are the modules the file imports: Whisker's Lean library, when
+	// the export could import it (see BuildLibrary).
+	Imports []string
 	// Theorems are the theorems to prove, in the order of the file.
 	Theorems []string
 	// Statements holds, for each theorem, its statement as the export wrote
@@ -46,6 +49,7 @@ var (
 	theoremLine   = regexp.MustCompile(`^(?:protected )?(theorem (\S+) .*) := by sorry$`)
 	defLine       = regexp.MustCompile(`^def (\S+)`)
 	namespaceLine = regexp.MustCompile(`^namespace (\S+)$`)
+	importsLine   = regexp.MustCompile(`^import (\S+)$`)
 )
 
 // Read finds the theorems and definitions of an exported file.
@@ -55,6 +59,9 @@ func Read(source string) (*File, error) {
 	for i, line := range lines {
 		if m := namespaceLine.FindStringSubmatch(line); m != nil && f.Namespace == "" {
 			f.Namespace = m[1]
+		}
+		if m := importsLine.FindStringSubmatch(line); m != nil && f.Namespace == "" {
+			f.Imports = append(f.Imports, m[1])
 		}
 		if m := theoremLine.FindStringSubmatch(line); m != nil {
 			f.Theorems = append(f.Theorems, m[2])

@@ -1,0 +1,13 @@
+# Whisker's Lean library: what every file `whisker export lean` writes imports.
+# It takes Lean's core alone, no Mathlib. whisker embeds the sources of Whisker
+# and builds them with the user's Lean (see pkg/leanprove/library.go);
+# `lake build` builds them here, and the tests in WhiskerTest with them.
+name = "whisker"
+defaultTargets = ["Whisker", "WhiskerTest"]
+
+[[lean_lib]]
+name = "Whisker"
+
+[[lean_lib]]
+name = "WhiskerTest"
+globs = ["WhiskerTest.+"]

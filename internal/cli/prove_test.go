@@ -43,8 +43,8 @@ func withProvers(t *testing.T, ai leanprove.AI, lean leanprove.Lean) (aiCommand 
 		cmd = command
 		return ai, nil
 	}
-	proveLean = func(string, string) (leanprove.Lean, string, error) {
-		return lean, "Lean (version 4.22.0)", nil
+	proveLean = func(string, string, io.Writer) (leanSetup, error) {
+		return leanSetup{check: lean, version: "Lean (version 4.22.0)"}, nil
 	}
 	return &cmd
 }

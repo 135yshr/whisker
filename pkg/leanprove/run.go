@@ -18,9 +18,11 @@ import (
 // output open must not hold prove with it.
 const waitDelay = 10 * time.Second
 
-// RunLean checks a file with the lean program at bin, writing it into dir.
-// Each call has a file of its own there, removed once Lean is done with it.
-func RunLean(bin, dir string) Lean {
+// RunLean checks a file with the lean program at bin, writing it into dir,
+// with the library built at lib (see BuildLibrary), when it is not "", on
+// Lean's path. Each call has a file of its own there, removed once Lean is
+// done with it.
+func RunLean(bin, dir, lib string) Lean {
 	return func(ctx context.Context, source string) (Run, error) {
 		f, err := os.CreateTemp(dir, "Proof*.lean")
 		if err != nil {
@@ -38,6 +40,7 @@ func RunLean(bin, dir string) Lean {
 		}
 		cmd := exec.CommandContext(ctx, bin, filepath.Base(f.Name()))
 		cmd.Dir = dir
+		cmd.Env = LeanEnv(lib)
 		cmd.WaitDelay = waitDelay
 		out, err := cmd.CombinedOutput()
 		// A Lean that was stopped did not finish its check, whatever it printed.

@@ -553,7 +553,7 @@ func TestRealLeanTakesTheAssembledProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := f.Check(context.Background(), f.Assemble(p), RunLean(bin, t.TempDir()))
+	v, err := f.Check(context.Background(), f.Assemble(p), RunLean(bin, t.TempDir(), ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,7 +561,7 @@ func TestRealLeanTakesTheAssembledProof(t *testing.T) {
 		t.Errorf("Lean did not take it: %v\n%s", v.Problems, v.Output)
 	}
 	// And the export as it is, with its sorry, is not taken.
-	v, err = f.Check(context.Background(), f.Source, RunLean(bin, t.TempDir()))
+	v, err = f.Check(context.Background(), f.Source, RunLean(bin, t.TempDir(), ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -606,7 +606,7 @@ func TestAProtectedTheoremIsProvedAsAnyOther(t *testing.T) {
 		return
 	}
 	bin = ResolveLean(context.Background(), bin)
-	v, err := f.Check(context.Background(), got, RunLean(bin, t.TempDir()))
+	v, err := f.Check(context.Background(), got, RunLean(bin, t.TempDir(), ""))
 	if err != nil {
 		t.Fatal(err)
 	}
