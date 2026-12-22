@@ -491,8 +491,8 @@ func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (d *Diff
 		if len(cands) == 0 {
 			break
 		}
-		got, err := c.Run(t.def, cands)
-		if err != nil {
+		var got []Outcome
+		if got, err = c.Run(t.def, cands); err != nil {
 			return nil, "", err
 		}
 		var evals []evaluation
@@ -503,8 +503,9 @@ func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (d *Diff
 				kept = append(kept, i)
 			}
 		}
-		results, hung, err := c.evaluate(ctx, evals)
-		if err != nil {
+		var results []leanResult
+		var hung int
+		if results, hung, err = c.evaluate(ctx, evals); err != nil {
 			return nil, "", err
 		}
 		found := false

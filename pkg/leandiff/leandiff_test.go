@@ -401,7 +401,7 @@ func TestALeanThatDoesNotTakeTheDefinitionsInTimeIsStopped(t *testing.T) {
 
 // shrinkFrom makes the input args of the only definition of src smaller, as
 // Compare does once it differs there.
-func shrinkFrom(t *testing.T, c Config, args ...rt.Value) (*Difference, string) {
+func shrinkFrom(t *testing.T, c Config, args ...rt.Value) (d *Difference, stuck string) {
 	t.Helper()
 	gens, left := gensOf(&c.Defs[0])
 	if left != "" {

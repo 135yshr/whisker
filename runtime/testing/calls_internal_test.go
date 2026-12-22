@@ -115,8 +115,8 @@ func TestDefectKindNamesTheKind(t *testing.T) {
 func TestAGoPanicIsAPanicWhateverItSays(t *testing.T) {
 	explicit := func() int { panic("division by zero") }
 	runtimeErr := func() int {
-		var xs []int
-		return xs[3]
+		xs := []int{1}
+		return xs[len(xs)+2]
 	}
 	targets := []CallTarget{
 		{Name: "bridged", Fn: func(...rt.Value) rt.Value { return rt.CallGo("lib.Explicit", explicit) }},

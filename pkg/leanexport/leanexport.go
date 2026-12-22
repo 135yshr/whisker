@@ -329,16 +329,6 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	return res
 }
 
-// isGoLoop says whether n is the definition of a Go function's loop.
-func (e *exporter) isGoLoop(n string) bool {
-	for _, loops := range e.goLoops {
-		if slices.Contains(loops, n) {
-			return true
-		}
-	}
-	return false
-}
-
 // canStop answers which definitions can stop: those with a place of their own,
 // and those that call one that can, settled by repeating until nothing
 // changes, so that functions that call each other stop together.
