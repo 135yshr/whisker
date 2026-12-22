@@ -411,6 +411,10 @@ type goTranslator struct {
 	reads   map[string]bool
 	// results is the number of results of the function.
 	results int
+	// early holds the nodes of the index of a write that gc computes before
+	// the value, and earlySteps their steps (see goorder.go).
+	early      map[goreader.Expr]bool
+	earlySteps []step
 }
 
 func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
@@ -671,6 +675,13 @@ func selectable(x goreader.Expr, term string) string {
 // The steps of one gc moves out are made where it is met, ahead of what is
 // left of the expression around it (see goorder.go).
 func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err *unsupported) {
+	if t.early[x] {
+		delete(t.early, x)
+		moved, rest := t.st.apart(func() { term, typ, err = t.expr(x, parent) })
+		t.st.moved = append(t.st.moved, moved...)
+		t.earlySteps = append(t.earlySteps, rest...)
+		return term, typ, err
+	}
 	if !goHoisted(x) {
 		return t.node(x, parent)
 	}

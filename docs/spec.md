@@ -2197,9 +2197,10 @@ Three tools use contracts:
   = append(xs, a, b)` to `xs ++ [a, b]`. An array is a `List` of its length:
   an index is checked against the length of its type and a constant one not at
   all, `len` is that length, and assigning one copies it, as a Lean value is.
-  Of an array that `len` reads, or a range that reads no element ranges over,
-  only the calls are evaluated, as gc does: `len(xs[k])` and `for i := range
-  xs[k]` of a `[][3]int` do not check `k`.
+  An array that `len` reads, or that a range that reads no element ranges over,
+  is not evaluated where it holds no call: `len(xs[k])` and `for i := range
+  xs[k]` of a `[][3]int` do not check `k`. Where it holds one, gc evaluates all
+  of it: `len(xs[f(k)])` checks the index.
   A range over a slice or an array reads each element at its own index, which
   is in range, without a check. A map from strings, `map[string]T`, is
   `Option (List (Whisker.Bytes × T))`: nil is `none`, and a map its entries
@@ -2218,10 +2219,15 @@ Three tools use contracts:
   `none`. A write, `xs[i] = v` or `m[k] = v`, and each entry of a map written
   out stop where Go stops, in the order gc evaluates them: the function calls
   of the left side first, with its `len`, `make`, `append`, slice expressions,
-  `&&` and `||`, in the order written, then the value, then what is left of
-  the left side, and only then the check of the index or of nil, so
-  `m[key()] = value()` stops in `key` and `m[xs[i]] = 10 / n` at the
-  division. A theorem assumes of a Go struct parameter that each slice and each
+  `&&` and `||`, in the order written, then, of a slice or an array, what gc
+  computes of the index, then the value, then what is left of the left side,
+  and only then the check of the index or of nil. An index that only reads (a
+  variable, an element of a slice, an array or a string, a field, a
+  dereference) is left for after the value; anything else (`+`, a conversion,
+  `-x`, a division, a read of a map) is computed before it. A map key is all
+  left for after the value but its calls. So `m[key()] = value()` stops in
+  `key`, `ys[zs[i]+0] = 10 / n` at the index of `zs`, and `ys[zs[i]] = 10 / n`
+  and `m[xs[i]] = 10 / n` at the division. A theorem assumes of a Go struct parameter that each slice and each
   map in it is shorter than 2^63 (as a string), each array of its length, and
   the entries of each map sorted by key (`e.Pairwise (fun a b => a.1 < b.1)`).
   A Whisker `List[Int]` is handed to a `[]int64` (or a 64-bit `[]int`) as
