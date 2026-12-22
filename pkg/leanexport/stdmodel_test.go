@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/leantest"
 	"github.com/135yshr/whisker/pkg/leanexport"
 )
 
@@ -196,7 +197,7 @@ func TestJoinOfSplitIsProvedWithTheModelsLemmas(t *testing.T) {
 // when lean is on the PATH, and fails the test unless they are Lean's own.
 func leanAxioms(t *testing.T, src, name string) {
 	t.Helper()
-	lean, err := exec.LookPath("lean")
+	lean, err := leantest.LookLean()
 	if err != nil {
 		return
 	}

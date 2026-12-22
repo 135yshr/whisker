@@ -2571,7 +2571,12 @@ refused as before.
 A file is written without the import, declaring the defects and the bytes
 itself, when it is not in the namespace `Whisker` (a Tabby program's is
 `Tabby`) or declares a name the library declares (a type of the program called
-`Defect` or `Bytes`, or a Go package named after a lemma).
+`Defect` or `Bytes`, a Go package named after a lemma, or, with the theorems,
+a theorem a [requirement ID](#requirement-ids) names after a lemma, such as
+`ensures "check_eq_false_iff": ...`). A theorem named by a requirement ID is
+never renamed, so the file declares its own defects and bytes rather than
+leave the contract out; an ID whose name the library does not declare keeps
+the import.
 
 The library's sources are built into `whisker`, so a `whisker` installed by
 Homebrew or `go install` has the library of its own version. `prove` writes

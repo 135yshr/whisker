@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/leantest"
 )
 
 // [AC5] The password example is written whole: NewPassword, of a value and an
@@ -41,7 +43,7 @@ func TestExportLeanWritesThePasswordExample(t *testing.T) {
 		}
 	}
 
-	lean, err := exec.LookPath("lean")
+	lean, err := leantest.LookLean()
 	if err != nil {
 		return
 	}

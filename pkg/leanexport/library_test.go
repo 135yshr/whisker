@@ -83,13 +83,31 @@ func TestAGoPackageWithTheNameOfALemmaKeepsTheFileItsOwn(t *testing.T) {
 	leanAccepts(t, r.Source)
 }
 
+// A requirement ID gives its theorem a name, which is never changed: when the
+// name is one the library declares, the file declares its own defects and
+// bytes rather than import the library and drop the contract. An ID that
+// gives a name the library does not declare keeps the import.
+func TestARequirementIDWithTheNameOfALemmaKeepsTheFileItsOwn(t *testing.T) {
+	for _, id := range []string{"check_eq_false_iff", "whisker_tactic"} {
+		r := export(t, "fn f(x Bool) Bool\n  ensures \""+id+"\": result == x\n{\n  x\n}\n", withTheorems)
+		if strings.Contains(r.Source, "import Whisker") || len(r.Theorems) != 1 || r.Theorems[0].Name != id {
+			t.Errorf("%s: theorems %v, skipped %v, got:\n%s", id, r.Theorems, r.Skipped, r.Source)
+		}
+		leanAccepts(t, r.Source)
+	}
+	r := export(t, "fn f(x Bool) Bool\n  ensures \"F-1\": result == x\n{\n  x\n}\n", withTheorems)
+	if !strings.Contains(r.Source, "import Whisker") || len(r.Theorems) != 1 {
+		t.Errorf("theorems %v, skipped %v, got:\n%s", r.Theorems, r.Skipped, r.Source)
+	}
+}
+
 // leanlib.Names, which export holds a program's names to, are the names the
 // library declares inside the namespace Whisker, the first part of each, but
 // the macros' own, which start with _.
 func TestTheLibrarysNamesAreTheOnesItDeclares(t *testing.T) {
-	lean, err := exec.LookPath("lean")
+	lean, err := leantest.LookLean()
 	if err != nil {
-		t.Skip("lean is not installed")
+		t.Skip(err)
 	}
 	path := filepath.Join(t.TempDir(), "Names.lean")
 	if err = os.WriteFile(path, []byte(listNames), 0o644); err != nil {

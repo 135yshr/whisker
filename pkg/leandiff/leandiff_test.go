@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/135yshr/whisker/internal/leantest"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/goreader"
 	"github.com/135yshr/whisker/pkg/leanexport"
@@ -43,9 +44,9 @@ func exported(t *testing.T, src string) (*leanprove.File, []leanexport.Def) {
 // without one.
 func needLean(t *testing.T) Eval {
 	t.Helper()
-	bin, err := exec.LookPath("lean")
+	bin, err := leantest.LookLean()
 	if err != nil {
-		t.Skip("lean is not installed")
+		t.Skip(err)
 	}
 	return RunEval(leanprove.ResolveLean(context.Background(), bin), t.TempDir(), "")
 }

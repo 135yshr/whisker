@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/leantest"
 	"github.com/135yshr/whisker/pkg/leanexport"
 )
 
@@ -32,7 +33,7 @@ func wantsWhisker(t *testing.T, src string, texts ...string) *leanexport.Result 
 // the test on any error, a termination proof Lean could not find included.
 func leanTakesWhole(t *testing.T, src string) {
 	t.Helper()
-	lean, err := exec.LookPath("lean")
+	lean, err := leantest.LookLean()
 	if err != nil {
 		return
 	}
@@ -50,7 +51,7 @@ func leanTakesWhole(t *testing.T, src string) {
 // what is wanted, as Repr writes it.
 func leanEvals(t *testing.T, src string, evals ...[2]string) {
 	t.Helper()
-	lean, err := exec.LookPath("lean")
+	lean, err := leantest.LookLean()
 	if err != nil {
 		return
 	}

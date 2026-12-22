@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/internal/leantest"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/leanexport"
@@ -88,7 +89,7 @@ func wants(t *testing.T, r *leanexport.Result, texts ...string) {
 // check is left out, as it is where the tests run with no Lean.
 func leanAccepts(t *testing.T, src string) {
 	t.Helper()
-	lean, err := exec.LookPath("lean")
+	lean, err := leantest.LookLean()
 	if err != nil {
 		return
 	}

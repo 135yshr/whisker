@@ -3,7 +3,6 @@ package leanprove
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -37,9 +36,9 @@ func exportWhisker(t *testing.T, src string) *File {
 // realLean answers the Lean on the PATH, or skips the test.
 func realLean(t *testing.T) Lean {
 	t.Helper()
-	bin, err := exec.LookPath("lean")
+	bin, err := lookLean()
 	if err != nil {
-		t.Skip("lean is not installed")
+		t.Skip(err)
 	}
 	return RunLean(ResolveLean(context.Background(), bin), t.TempDir(), "")
 }

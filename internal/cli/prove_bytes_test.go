@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/internal/leantest"
 )
 
 // taggedProof proves the theorem of tagged over every s : Whisker.Bytes: the
@@ -40,7 +42,7 @@ func TestProveTakesATheoremThatHoldsOfBytesThatAreNotUTF8(t *testing.T) {
 	}
 
 	// The proved theorem, applied to [0xff], whose length is below 2^63.
-	lean, err := exec.LookPath("lean")
+	lean, err := leantest.LookLean()
 	if err != nil {
 		t.Fatal(err)
 	}

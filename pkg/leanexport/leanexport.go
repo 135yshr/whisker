@@ -173,7 +173,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 
 	// The file imports Whisker's Lean library, which declares the defects
 	// and the bytes, when it is written in the library's namespace and
-	// declares none of the names the library does. Otherwise the defects and
+	// declares none of the names the library does: no definition, and no
+	// theorem a requirement ID names, which is never renamed and would
+	// otherwise be left out (see theorems). Otherwise the defects and
 	// the bytes are the file's own, and they, Result and the Go errors take
 	// names nothing else in the file has: a Go package called Defect or Bytes
 	// would put its functions inside them, and a program may declare a type
@@ -181,7 +183,19 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	// Every package is known once every definition has been written, and a
 	// string is written by its type's name: the first writing calls it Bytes,
 	// and only the second, by the name chosen, is kept.
-	e.library = lang == leanlib.Namespace && !slices.ContainsFunc(leanlib.Names, e.nameDeclared)
+	e.idNames = map[string]bool{}
+	if opts.Theorems {
+		for _, f := range order {
+			for i := range f.Ensures {
+				if id := f.EnsuresID(i); id != "" {
+					e.idNames[ast.TheoremName(id)] = true
+				}
+			}
+		}
+	}
+	e.library = lang == leanlib.Namespace && !slices.ContainsFunc(leanlib.Names, func(n string) bool {
+		return e.nameDeclared(n) || e.idNames[n]
+	})
 	if e.library {
 		e.defectName, e.bytesName = "Defect", "Bytes"
 	} else {
@@ -285,14 +299,6 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		}
 		for _, n := range e.typeNames() {
 			taken[n] = true
-		}
-		e.idNames = map[string]bool{}
-		for _, f := range order {
-			for i := range f.Ensures {
-				if id := f.EnsuresID(i); id != "" {
-					e.idNames[ast.TheoremName(id)] = true
-				}
-			}
 		}
 		for _, f := range order {
 			if _, ok := bodies[f.Name]; !ok {

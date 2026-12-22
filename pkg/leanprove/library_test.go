@@ -27,15 +27,22 @@ func testMain(m *testing.M) int {
 	if err != nil {
 		return m.Run()
 	}
+	ctx := context.Background()
+	bin = ResolveLean(ctx, bin)
+	version := LeanVersion(ctx, bin)
+	// A Lean the library is not built with is no Lean to the tests: those
+	// that need one skip, as with none (see lookLean); prove refuses it.
+	if testLeanUnusable = SupportedLean(version); testLeanUnusable != nil {
+		fmt.Fprintf(os.Stderr, "note: the tests that need Lean skip: %v\n", testLeanUnusable)
+		return m.Run()
+	}
 	dir, err := os.MkdirTemp("", "whisker-lean-library-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	defer os.RemoveAll(dir)
-	ctx := context.Background()
-	bin = ResolveLean(ctx, bin)
-	lib, err := BuildLibrary(ctx, LibraryOptions{Lean: bin, LeanVersion: LeanVersion(ctx, bin), Version: "test", Cache: dir})
+	lib, err := BuildLibrary(ctx, LibraryOptions{Lean: bin, LeanVersion: version, Version: "test", Cache: dir})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -45,6 +52,20 @@ func testMain(m *testing.M) int {
 		return 1
 	}
 	return m.Run()
+}
+
+// testLeanUnusable says why the Lean on the PATH is one the library is not
+// built with, when testMain found such a Lean.
+var testLeanUnusable error
+
+// lookLean answers the Lean the tests run, as exec.LookPath("lean") does,
+// and an error when there is none on the PATH or it is one the library is
+// not built with: a test that needs Lean skips then.
+func lookLean() (string, error) {
+	if testLeanUnusable != nil {
+		return "", fmt.Errorf("the lean on the PATH cannot run the tests: %w", testLeanUnusable)
+	}
+	return exec.LookPath("lean")
 }
 
 // [AC2] A file export lean writes imports the library, and Read says so.
@@ -302,9 +323,9 @@ func TestBuildLibraryRefusesALeanOutsideTheRange(t *testing.T) {
 // a cache of the test's own, or skips the test when Lean is not installed.
 func libraryLean(t *testing.T) (bin string, lib Library) {
 	t.Helper()
-	path, err := exec.LookPath("lean")
+	path, err := lookLean()
 	if err != nil {
-		t.Skip("lean is not installed")
+		t.Skip(err)
 	}
 	bin = ResolveLean(context.Background(), path)
 	lib, err = BuildLibrary(context.Background(), LibraryOptions{
