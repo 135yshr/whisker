@@ -467,6 +467,14 @@ func goNames(list []goreader.Stmt, into map[string]bool) {
 	}
 }
 
+// kept reports whether the assignment keeps what it gives its i-th target: a
+// target that is not _, and not assigned again later in the same assignment.
+// In Go x, x = a, b leaves x holding b, and Lean does not take a pattern that
+// binds a name twice, so the earlier place binds nothing.
+func kept(targets []string, i int) bool {
+	return targets[i] != "_" && !slices.Contains(targets[i+1:], targets[i])
+}
+
 // assigned writes the values an assignment gives its targets, and their
 // types: one for each, or the two `v, ok := m[k]` gives.
 func (t *goTranslator) assigned(s *goreader.Assign) (vals, typs []string, bad *unsupported) {
@@ -556,7 +564,7 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			var names, typs, vals []string
 			for j, target := range s.Targets {
 				v, ty := values[j], kinds[j]
-				if target == "_" {
+				if !kept(s.Targets, j) {
 					// A discarded value binds nothing, and changes nothing a
 					// Go function returns when it returns.
 					continue

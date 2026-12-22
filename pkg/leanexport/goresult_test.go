@@ -49,6 +49,36 @@ func TestAGoFunctionOfSeveralResultsGivesTheirProduct(t *testing.T) {
 	)
 }
 
+// A name assigned twice in one assignment, x, x = f() or x, x = a, b, keeps
+// what is assigned last, as in Go: the earlier place binds nothing, as Lean
+// does not take a pattern that binds a name twice. A call written into an
+// Except is taken apart the same way.
+func TestANameAssignedTwiceKeepsTheLastValue(t *testing.T) {
+	r := exportGo(t,
+		"func Pair(a, b int) (int, int) { return a, b }\n\n"+
+			"func QR(a, b int) (int, int) { return a / b, a % b }\n\n"+
+			"func Last(a, b int) int {\n\tx := 0\n\tx, x = Pair(a, b)\n\treturn x\n}\n\n"+
+			"func LastQR(a, b int) int {\n\tx := 0\n\tx, x = QR(a, b)\n\treturn x\n}\n\n"+
+			"func LastOf(a, b int) int {\n\tx := 0\n\tx, x = a, b\n\treturn x\n}\n",
+		"fn last(a Int, b Int) Int { lib.last(a, b) }\n\n"+
+			"fn lastOf(a Int, b Int) Int { lib.lastOf(a, b) }\n\n"+
+			"fn lastQR(a Int, b Int) Int { lib.lastQR(a, b) }\n")
+	wants(t, r,
+		"  let (_, x) : Int64 × Int64 := lib.Pair a b\n",
+		"  let (_, x) : Int64 × Int64 := __v1\n",
+		"  let x : Int64 := 0\n  let x : Int64 := b\n",
+	)
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source,
+		[2]string{"lib.Last 1 2", "2"},
+		[2]string{"lib.LastQR 7 2", "Except.ok 1"},
+		[2]string{"lib.LastOf 1 2", "2"},
+		[2]string{"last 3 4", "4"},
+		[2]string{"lastOf 3 4", "4"},
+		[2]string{"lastQR 9 4", "Except.ok 1"},
+	)
+}
+
 // [AC2] An error is GoError, an inductive of nil and the sentinel errors the
 // functions written can return, named as Go names them, declared once after
 // the namespace; err == ErrX compares the constructors.

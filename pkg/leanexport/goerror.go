@@ -319,7 +319,8 @@ func (t *goTranslator) returned(s *goreader.Return) (string, *unsupported) {
 
 // takeApart writes an assignment of the results of a call to several names,
 // `a, err := f(x)`, and the statements after it: a pattern of the product
-// the call gives, with _ for a result not kept.
+// the call gives, with _ for a result not kept, or for one whose target is
+// assigned again later in the assignment (x, x = f() keeps the last).
 func (t *goTranslator) takeApart(s *goreader.Assign, after []goreader.Stmt) (string, *unsupported) {
 	var c *goreader.Call
 	if len(s.Values) == 1 {
@@ -338,7 +339,7 @@ func (t *goTranslator) takeApart(s *goreader.Assign, after []goreader.Stmt) (str
 	inScope := len(t.scope)
 	for i, target := range s.Targets {
 		pats[i] = "_"
-		if target == "_" {
+		if !kept(s.Targets, i) {
 			continue
 		}
 		lt, terr := t.e.goType(c.Results[i])
