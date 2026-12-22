@@ -46,6 +46,11 @@ type goFunc struct {
 	f    *goreader.Func
 	name string
 	why  string
+	// key is what a call of it is told apart by: its name, but for a model,
+	// which is the model's name and what it is handed that is not a value
+	// (see stdcall.go); model is set for a model.
+	key   string
+	model *stdModelFunc
 }
 
 // goStruct is a struct of the module a Go function was read with: its name
@@ -66,6 +71,7 @@ func (e *exporter) goPackages(prog *ast.Program) {
 	e.goPkgNames = map[string]string{}
 	e.goPkgClash = map[string]string{}
 	e.goStructs = map[string]*goStruct{}
+	e.modelsUsed = map[string]bool{}
 	src, _ := e.info.GoPackages.(goSource)
 	for _, s := range prog.Stmts {
 		fn, ok := s.(*ast.FuncStmt)
@@ -132,6 +138,9 @@ func (e *exporter) goRegister(f *goreader.Func) *goFunc {
 	if g, ok := e.goByFunc[f]; ok {
 		return g
 	}
+	if std, ok := goreader.Model(f); ok {
+		return e.goRegisterModel(f, std)
+	}
 	pkg, _, _ := strings.Cut(f.Qualified, ".")
 	g := &goFunc{f: f}
 	if f.Recv == nil {
@@ -149,6 +158,7 @@ func (e *exporter) goRegister(f *goreader.Func) *goFunc {
 			g.why = fmt.Sprintf("the method %s has a name Lean gives a structure itself", method)
 		}
 	}
+	g.key = g.name
 	e.goByFunc[f] = g
 	e.goOrder = append(e.goOrder, g)
 	return g
@@ -365,6 +375,7 @@ func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]strin
 			reasons[g.name] = why
 		}
 	}
+	e.modelReasons(reasons)
 }
 
 // isGoLoop says whether n is the definition of a Go function's loop.
@@ -739,6 +750,20 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		return wrap(convertInt(v, from, isGoSigned(x.X.Type()), ty), precApp), ty, nil
 	case *goreader.Call:
 		callee := t.e.goRegister(x.Func)
+		if callee.model != nil {
+			term, stops, err := t.modelCall(callee, x)
+			if err != nil {
+				return "", "", err
+			}
+			rt, rerr := t.e.goResults(x.Results)
+			if rerr != nil {
+				return "", "", unsup("%s: %s", x.At, rerr.reason)
+			}
+			if stops {
+				return t.st.place(term, rt), rt, nil
+			}
+			return wrap(term, precApp), rt, nil
+		}
 		t.b.calls[callee.name] = true
 		if callee == t.g {
 			t.b.recursive = true
@@ -1098,7 +1123,7 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 	if len(e.Args) != len(params) {
 		return "", "", unsup("the call %s is not fully applied", ast.ExprString(e))
 	}
-	t.b.calls[g.name] = true
+	t.b.calls[g.key] = true
 	for i, a := range e.Args {
 		s, at, err := t.expr(a, precAtom)
 		if err != nil {
@@ -1127,7 +1152,14 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 		parts = append(parts, atom(gs))
 	}
 	call := strings.Join(parts, " ")
-	if t.e.stops[g.name] {
+	if g.model != nil && g.model.model.stops {
+		rs := make([]goreader.Type, len(f.Results))
+		for i, r := range f.Results {
+			rs[i] = r.Type
+		}
+		rt, _ := t.e.goResults(rs)
+		call = t.st.place(call, rt)
+	} else if t.e.stops[g.name] {
 		rs := make([]goreader.Type, len(f.Results))
 		for i, r := range f.Results {
 			rs[i] = r.Type

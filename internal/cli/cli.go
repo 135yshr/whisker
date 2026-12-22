@@ -824,8 +824,22 @@ len, map, parMap, filter and fold of a list are List.length, List.map, List.filt
 List.foldl (List.mapM, List.filterM and List.foldlM where the function handed to them
 can stop), a lambda a fun of the types the checker gave it, toBytes(s) the bytes of s
 as Ints, and xs[i] the element at i, .error .index where i is out of range (a UInt
-index skips the function, as the program stops on every one). Any other builtin is
-not written yet, and a function that calls one is skipped, the builtin named.
+index skips the function, as the program stops on every one). upper, lower, trim,
+contains, split, join and replace are the Lean models of strings.ToUpper,
+strings.ToLower, strings.TrimSpace, strings.Contains, strings.Split, strings.Join and
+strings.ReplaceAll, and indexOf, slice and pad those of the runtime's own functions,
+which count runes (rt.IndexOf, rt.Slice, rt.Pad); replace with nothing to search for
+and pad wider than 2^20 give .error .panic, as the program stops there. Any other
+builtin is not written yet, and a function that calls one is skipped, the builtin
+named.
+
+A call of a function of strings, unicode or unicode/utf8 that verify models, from Go
+or from Whisker, is a call of its Lean model (strings.Index s sub), which the file
+writes once, with the models it calls and their lemmas (strings.Join_Split, which
+proves join(split(s, sep), sep) == s), ahead of its definitions. Each works on bytes
+as Go does, strings that are not valid UTF-8 included. A call of regexp,
+encoding/json or time skips the function: their models are left to issues of their
+own.
 
 A struct of the program is a Lean structure, a sum type an inductive, a new type a
 structure of one field, value, Option[T] Lean's Option and Result[T, E] an inductive

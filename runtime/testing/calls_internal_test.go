@@ -103,6 +103,8 @@ func TestDefectKindNamesTheKind(t *testing.T) {
 		{"error: Index -1 out of range", false, "index"},
 		{"error: lib.F came apart: boom", false, "panic"},
 		{"boom", true, "panic"},
+		{"error: replace needs something to search for", false, "panic"},
+		{"error: pad expects a width of at most 1048576, got 1048577", false, "panic"},
 		{"error: Cannot convert x to Int", false, ""},
 	} {
 		if got := DefectKind(c.msg, c.goPanic); got != c.want {
