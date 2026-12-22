@@ -888,6 +888,18 @@ Examples:
 Write the file as export lean does, then have an AI fill in each sorry, and check
 every answer with Lean. When Lean takes a proof of every theorem, the file is
 written, with the proofs in place, to standard output or to the file given with -o.
+Each theorem is reported on a line of its own, as verify reports each function:
+
+  proved: password1_ensures_1
+  failed: password2_ensures_1 (after 5 tries)
+    Proof.lean:31:2: error: unsolved goals     what Lean said of it last
+
+A proof Lean takes is kept when another is not: the tries after it ask only for
+the others. When the tries run out with some theorems proved, the file is written
+all the same, with the proofs Lean took, a sorry for each other theorem, and a
+first line that says it is incomplete; the exit status is 1. prove -o with that
+file asks the AI only for the theorems left, and -check refuses it, as it has a
+sorry.
 
 The file written is one Lean file, which Lean checks as it is, with each proof
 between two comments, the termination proofs and the lemmas marked the same way:
@@ -955,9 +967,10 @@ Flags:
 
 The exit status is 0 when every theorem is proved, and 1 when the model differs
 from Go, when the tries run out, or when something could not be run; nothing is
-written then. With -check, it is 1 when a theorem has no proof of its statement,
-when a marker is out of place (its line is named), when a proof breaks the rules
-an answer is held to, or when Lean does not take the file.
+written then, but the proofs Lean took when the tries run out. With -check, it is
+1 when a theorem has no proof of its statement, when a marker is out of place (its
+line is named), when a proof breaks the rules an answer is held to, or when Lean
+does not take the file.
 
 Examples:
   whisker prove sumto.wsk

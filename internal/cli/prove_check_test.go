@@ -241,7 +241,7 @@ func TestProveKeepsTheProofsOfTheFileOfMinusO(t *testing.T) {
 
 	withProvers(t, noAI(t), leanTaking)
 	_, errOut, code := proveFile(t, twoWhisker, "-o", dest)
-	if code != 0 || !strings.Contains(errOut, "proved: sumTo_ensures_1, twice_ensures_1 (every proof kept from "+dest+"; the AI was not asked)\n") {
+	if code != 0 || !strings.Contains(errOut, "proved: sumTo_ensures_1 (kept from "+dest+")\nproved: twice_ensures_1 (kept from "+dest+")\nnote: every proof was kept from "+dest+"; the AI was not asked\n") {
 		t.Fatalf("code %d:\n%s", code, errOut)
 	}
 	if after, _ := os.ReadFile(dest); !bytes.Equal(after, before) {
@@ -262,7 +262,7 @@ func TestProveKeepsTheProofsOfTheFileOfMinusO(t *testing.T) {
 		t.Errorf("the prompt:\n%s", prompts[0])
 	}
 	if !strings.Contains(errOut, "not kept: the statement of twice_ensures_1 changed since "+dest+" was written\n") ||
-		!strings.Contains(errOut, "proved: sumTo_ensures_1, twice_ensures_1 (kept from "+dest+": sumTo_ensures_1)\n") {
+		!strings.Contains(errOut, "proved: sumTo_ensures_1 (kept from "+dest+")\nproved: twice_ensures_1\n") {
 		t.Errorf("stderr:\n%s", errOut)
 	}
 	after, _ := os.ReadFile(dest)

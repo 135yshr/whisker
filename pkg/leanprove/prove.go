@@ -35,15 +35,43 @@ type Options struct {
 type Outcome struct {
 	// Proved says that Lean took every proof.
 	Proved bool
-	// Source is the file with the proofs in place, when Proved.
+	// Source is the file with the proofs in place, when Proved. When not, and
+	// Lean took the proofs of some theorems, it is the file with those in
+	// place, a sorry for each other, and a line at its top that says it is
+	// incomplete (see Incomplete); when Lean took none, it is "".
 	Source string
 	// Tries is how many times the AI was asked.
 	Tries int
-	// Kept are the theorems whose proofs are the ones of Options.Kept, when
-	// Proved.
+	// Kept are the theorems whose proofs are the ones of Options.Kept.
 	Kept []string
 	// Last is what was wrong with the last try, when not Proved.
 	Last []string
+	// Theorems is how each theorem of the file ended, in its order.
+	Theorems []TheoremOutcome
+	// Other are the problems of the last try, when not Proved, that are in
+	// no theorem's proof: why the answer was turned away before Lean saw it,
+	// or what Lean found in the lemmas, a definition or its termination
+	// proof, each with where it is.
+	Other []string
+}
+
+// TheoremOutcome is how one theorem ended.
+type TheoremOutcome struct {
+	Name string
+	// Proved says that Lean took its proof.
+	Proved bool
+	// Kept says that the proof is the one of Options.Kept.
+	Kept bool
+	// Said is what Lean said of its proof in the last try, when not Proved.
+	Said []string
+}
+
+// Incomplete is the first line of the file Prove writes when Lean did not
+// take the proofs of the theorems in left: a comment, which Lean passes over,
+// and no marker of a proof file.
+func Incomplete(left []string) string {
+	return "-- Incomplete: Lean did not take a proof of " + strings.Join(left, ", ") +
+		", left as sorry; whisker prove -o with this file asks the AI for those alone."
 }
 
 // maxOutput and maxSource bound, each on its own, how much of what Lean said
@@ -61,6 +89,10 @@ type attempt struct {
 	// source and output are the file Lean checked and what it said, when the
 	// answer got as far as Lean.
 	source, output string
+	// said are the problems in the proof of each theorem, and other those in
+	// none, or why the answer was turned away before Lean saw it.
+	said  map[string][]string
+	other []string
 }
 
 // cut shortens s to at most n bytes, saying so.
@@ -73,7 +105,9 @@ func cut(s string, n int) string {
 
 // Prove asks the AI for the proofs of an exported file, has Lean check each
 // answer, and shows the AI what Lean said until Lean takes every proof or the
-// tries run out.
+// tries run out. The proofs Lean takes in a try that does not prove every
+// theorem are kept, and the tries after it ask only for the others; when the
+// tries run out, the outcome holds those kept, and how each theorem ended.
 func Prove(ctx context.Context, f *File, ai AI, lean Lean, opts Options) (Outcome, error) {
 	if len(f.Theorems) == 0 {
 		return Outcome{}, fmt.Errorf("the file has no theorem to prove: give a function an ensures clause")
@@ -91,21 +125,23 @@ func Prove(ctx context.Context, f *File, ai AI, lean Lean, opts Options) (Outcom
 		if err != nil {
 			return Outcome{}, fmt.Errorf("lean could not be run: %w", err)
 		}
-		if len(ask) == 0 {
-			return Outcome{Proved: true, Source: f.Assemble(kept), Kept: f.proved(kept, Proofs{})}, nil
-		}
 	}
-	keptNames := f.proved(kept, Proofs{})
-	helpers := len(kept.helpers()) > 0
-	base := f.Assemble(kept)
+	// fromFile are the proofs of Options.Kept that Lean took. kept grows
+	// with the proofs Lean takes in a try that does not prove every theorem,
+	// and the tries after it ask only for the others.
+	fromFile := kept
+	if len(ask) == 0 {
+		return f.outcome(kept, fromFile, 0, nil), nil
+	}
 	var prev *attempt
 	for try := 1; try <= tries; try++ {
+		keptNames := f.proved(kept, Proofs{})
 		if len(keptNames) > 0 {
 			logf("try %d of %d: asking the AI for the proofs of %s", try, tries, strings.Join(ask, ", "))
 		} else {
 			logf("try %d of %d: asking the AI", try, tries)
 		}
-		reply, err := ai(ctx, f.prompt(base, ask, keptNames, helpers, opts.LeanVersion, prev))
+		reply, err := ai(ctx, f.prompt(f.Assemble(kept), ask, keptNames, len(kept.helpers()) > 0, opts.LeanVersion, prev))
 		if err != nil {
 			return Outcome{Tries: try}, fmt.Errorf("the AI could not be asked: %w", err)
 		}
@@ -115,43 +151,162 @@ func Prove(ctx context.Context, f *File, ai AI, lean Lean, opts Options) (Outcom
 		}
 		if err != nil {
 			logf("try %d of %d: not taken: %v", try, tries, err)
-			prev = &attempt{reply: reply, problems: []string{err.Error()}}
+			prev = &attempt{reply: reply, problems: []string{err.Error()}, other: []string{err.Error()}}
 			continue
 		}
 		proofs, unused := proofs.without(kept, ask)
 		for _, u := range unused {
 			logf("try %d of %d: %s in the answer is not used: the one from before, which Lean took, stays", try, tries, u)
 		}
-		src := f.Assemble(kept.with(proofs))
+		all := kept.with(proofs)
+		src := f.Assemble(all)
 		v, err := f.Check(ctx, src, lean)
 		if err != nil {
 			return Outcome{Tries: try}, fmt.Errorf("lean could not be run: %w", err)
 		}
 		if v.Proved {
 			logf("try %d of %d: Lean took every proof", try, tries)
-			return Outcome{Proved: true, Source: src, Tries: try, Kept: f.proved(kept, proofs)}, nil
+			return f.outcome(all, fromFile, try, nil), nil
 		}
 		logf("try %d of %d: Lean did not take it (%d problems)", try, tries, len(v.Problems))
-		prev = &attempt{reply: reply, problems: v.Problems, source: src, output: v.Output}
+		said, other := f.sortProblems(src, v.Problems)
+		prev = &attempt{reply: reply, problems: v.Problems, source: src, output: v.Output, said: said}
+		for _, b := range other {
+			prev.other = append(prev.other, b.where())
+		}
 		// A proof kept from before that Lean refuses with the answer's
 		// proofs in place, as a lemma of the answer's changed what it
 		// reads, is asked for from the next try on.
 		if refused := f.refusedKept(src, v.Problems, kept); len(refused) > 0 {
+			gone := map[string]bool{}
 			for _, b := range refused {
 				logf("not kept: Lean did not take the proof of %s from before with the answer's proofs: %s", b.Theorem, b.Problem)
-				delete(kept.Theorems, b.Theorem)
+				gone[b.Theorem] = true
 			}
+			var stay []string
 			ask = nil
 			for _, t := range f.Theorems {
-				if _, ok := kept.Theorems[t]; !ok {
+				if _, ok := kept.Theorems[t]; ok && !gone[t] {
+					stay = append(stay, t)
+				} else {
 					ask = append(ask, t)
 				}
 			}
+			kept = kept.only(stay)
 			keptNames = f.proved(kept, Proofs{})
-			base = f.Assemble(kept)
+		}
+		if taken := f.taken(all, kept, said, other); len(taken) > len(keptNames) && containsAll(taken, keptNames) {
+			// Each proof was checked in the file as this try had it: a
+			// theorem that reads one Lean refused rests on sorryAx, and is
+			// not among those taken unless its proof is kept, so the file
+			// with a sorry in place of each proof refused proves the
+			// theorems taken as this one did.
+			kept, ask = all.only(taken), nil
+			for _, t := range f.Theorems {
+				if !slices.Contains(taken, t) {
+					ask = append(ask, t)
+				}
+			}
+			logf("try %d of %d: Lean took the proofs of %s, which are kept", try, tries, strings.Join(taken, ", "))
 		}
 	}
-	return Outcome{Tries: tries, Last: prev.problems}, nil
+	return f.outcome(kept, fromFile, tries, prev), nil
+}
+
+// outcome is how Prove ended, with the proofs of p in place: every theorem
+// proved, when p proves each, or the tries, the last of which is prev, run
+// out. fromFile are the proofs of Options.Kept that Lean took.
+func (f *File) outcome(p, fromFile Proofs, tries int, prev *attempt) Outcome {
+	o := Outcome{Tries: tries}
+	var left []string
+	for _, t := range f.Theorems {
+		r := TheoremOutcome{Name: t, Proved: strings.TrimSpace(p.Theorems[t]) != ""}
+		r.Kept = r.Proved && fromFile.Theorems[t] == p.Theorems[t]
+		if r.Kept {
+			o.Kept = append(o.Kept, t)
+		}
+		if !r.Proved {
+			left = append(left, t)
+			if prev != nil {
+				r.Said = prev.said[t]
+			}
+		}
+		o.Theorems = append(o.Theorems, r)
+	}
+	switch {
+	case len(left) == 0:
+		o.Proved, o.Source = true, f.Assemble(p)
+	case len(left) < len(f.Theorems):
+		o.Source = Incomplete(left) + "\n" + f.Assemble(p)
+	}
+	if prev != nil {
+		o.Last, o.Other = prev.problems, prev.other
+	}
+	return o
+}
+
+// sortProblems puts each of problems, which Lean found in src, a file Assemble
+// wrote, on the theorem whose statement or proof it is in. other are the
+// problems in no theorem's: in the lemmas, a definition or its termination
+// proof, or where Lean named no line of the file. The status Lean ended with
+// is among them only when Lean found nothing else: otherwise the problems
+// that made it so stand for it.
+func (f *File) sortProblems(src string, problems []string) (said map[string][]string, other []Blame) {
+	said = map[string][]string{}
+	var status []Blame
+	for _, b := range f.Blame(src, problems) {
+		switch {
+		case b.Theorem != "":
+			said[b.Theorem] = append(said[b.Theorem], b.Problem)
+		case strings.HasPrefix(b.Problem, "Lean ended with status "):
+			status = append(status, b)
+		default:
+			other = append(other, b)
+		}
+	}
+	if len(said) == 0 && len(other) == 0 {
+		other = status
+	}
+	return said, other
+}
+
+// taken are the theorems of f, in its order, whose proofs in p Lean took in
+// the file Assemble wrote of p: those with a proof that no problem is put on,
+// but the sorry that a proof of kept inherits. A problem in no theorem's proof
+// may be in what each rests on, so with one, none is taken.
+func (f *File) taken(p, kept Proofs, said map[string][]string, other []Blame) []string {
+	if len(other) > 0 {
+		return nil
+	}
+	var names []string
+	for _, t := range f.Theorems {
+		if strings.TrimSpace(p.Theorems[t]) != "" && len(own(t, said[t], kept)) == 0 {
+			names = append(names, t)
+		}
+	}
+	return names
+}
+
+// own are the problems of said, those Lean found in the proof of t, that are
+// its own: the sorry a proof of kept inherits is none (see inheritsSorry).
+func own(t string, said []string, kept Proofs) []string {
+	var out []string
+	for _, p := range said {
+		if !inheritsSorry(Blame{Theorem: t, Problem: p}, kept) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// containsAll says whether every name of sub is in names.
+func containsAll(names, sub []string) bool {
+	for _, n := range sub {
+		if !slices.Contains(names, n) {
+			return false
+		}
+	}
+	return true
 }
 
 // tryKept has Lean check the file with the proofs of kept in place, and
@@ -176,30 +331,19 @@ func (f *File) tryKept(ctx context.Context, kept Proofs, lean Lean, logf func(st
 	if err != nil {
 		return Proofs{}, nil, err
 	}
-	refused := map[string]bool{}
-	for _, b := range f.Blame(src, v.Problems) {
-		switch {
-		case b.Theorem != "" && inheritsSorry(b, kept):
-			// The sorry is that of a theorem it uses, which is asked for.
-		case b.Theorem != "":
-			if _, ok := kept.Theorems[b.Theorem]; ok && !refused[b.Theorem] {
-				logf("not kept: Lean did not take the proof of %s: %s", b.Theorem, b.Problem)
-			}
-			refused[b.Theorem] = true
-		case strings.HasPrefix(b.Problem, "Lean ended with status "):
-			// The errors that made it so are named on their own.
-		default:
-			where := b.Part
-			if where == "" {
-				where = "the file"
-			}
-			logf("not kept: no proof from before, since Lean found a problem in %s: %s", where, b.Problem)
-			return Proofs{}, f.Theorems, nil
-		}
+	said, other := f.sortProblems(src, v.Problems)
+	if len(other) > 0 {
+		logf("not kept: no proof from before, since Lean found a problem in %s", other[0].where())
+		return Proofs{}, f.Theorems, nil
 	}
 	var ask []string
 	for _, t := range f.Theorems {
-		if _, ok := kept.Theorems[t]; !ok || refused[t] {
+		_, ok := kept.Theorems[t]
+		refused := own(t, said[t], kept)
+		if ok && len(refused) > 0 {
+			logf("not kept: Lean did not take the proof of %s: %s", t, refused[0])
+		}
+		if !ok || len(refused) > 0 {
 			delete(kept.Theorems, t)
 			ask = append(ask, t)
 		}
@@ -339,13 +483,15 @@ Write one proof section for each of these theorems:
 	case len(kept) > 0:
 		b.WriteString("\nThe proofs of " + strings.Join(kept, ", ") + `, and the lemmas and termination proofs between
 ` + "`" + markPrefix + "`" + ` markers, are from a file Lean took before, and stay as they are: a proof or termination
-section of yours for one of them is not used. A lemmas section of yours goes after the lemmas there.
+section of yours for one of them is not used. A lemmas section of yours goes after the lemmas there:
+write in it only lemmas that are not there.
 `)
 	case helpers:
 		b.WriteString(`
 The lemmas and termination proofs between ` + "`" + markPrefix + "`" + ` markers are from a file Lean took before, and stay
 as they are: the proofs may use those lemmas, and a termination section of yours for a definition that has
-one there is not used. A lemmas section of yours goes after the lemmas there.
+one there is not used. A lemmas section of yours goes after the lemmas there: write in it only lemmas that
+are not there.
 `)
 	}
 	if defs := f.unmeasured(); len(defs) > 0 {
@@ -377,7 +523,7 @@ An answer that breaks a rule is turned away before Lean sees it. Write nothing b
 			b.WriteString(excerpt(prev.source, prev.output, maxSource))
 			b.WriteString("\n")
 		}
-		b.WriteString("\nAnswer again with every section, corrected.\n")
+		b.WriteString("\nAnswer again with every section asked for, corrected.\n")
 	}
 	return b.String()
 }

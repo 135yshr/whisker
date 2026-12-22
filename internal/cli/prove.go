@@ -74,7 +74,8 @@ func runProveCommand(args []string) {
 }
 
 // runProve exports a file as Lean, asks an AI for the proofs of its theorems,
-// and writes the file once Lean has taken every one. The proofs of the file
+// and writes the file with the proofs Lean took, a sorry for each other when
+// it did not take every one, and reports each theorem. The proofs of the file
 // of -o that Lean still takes are kept, and the AI is asked only for the
 // others. With -check, the proofs of a file written before are checked again,
 // and no AI is asked. It answers the exit status.
@@ -239,36 +240,88 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
-	if !outcome.Proved {
-		fmt.Fprintf(stderr, "error: Lean did not take the proofs after %d tries:\n", outcome.Tries)
-		const most = 20
-		for i, p := range outcome.Last {
-			if i == most {
-				fmt.Fprintf(stderr, "  ... and %d more\n", len(outcome.Last)-most)
-				break
+	// When Lean took the proofs of some theorems and not of the others, the
+	// file is written with those it took, and a sorry for each other.
+	if outcome.Source != "" {
+		if out != "" {
+			if err := writeWhole(out, outcome.Source); err != nil {
+				fmt.Fprintf(stderr, "error: Cannot write %s: %v\n", out, err)
+				return 1
 			}
-			fmt.Fprintf(stderr, "  %s\n", p)
-		}
-		return 1
-	}
-	if out != "" {
-		if err := writeWhole(out, outcome.Source); err != nil {
-			fmt.Fprintf(stderr, "error: Cannot write %s: %v\n", out, err)
+		} else if _, err := fmt.Fprint(stdout, outcome.Source); err != nil {
+			fmt.Fprintf(stderr, "error: Cannot write the Lean file: %v\n", err)
 			return 1
 		}
-	} else if _, err := fmt.Fprint(stdout, outcome.Source); err != nil {
-		fmt.Fprintf(stderr, "error: Cannot write the Lean file: %v\n", err)
-		return 1
+	}
+	reportTheorems(outcome, out, stderr)
+	if outcome.Proved {
+		if outcome.Tries == 0 {
+			fmt.Fprintf(stderr, "note: every proof was kept from %s; the AI was not asked\n", out)
+		}
+		return 0
+	}
+	var left []string
+	for _, t := range outcome.Theorems {
+		if !t.Proved {
+			left = append(left, t.Name)
+		}
 	}
 	switch {
-	case outcome.Tries == 0:
-		fmt.Fprintf(stderr, "proved: %s (every proof kept from %s; the AI was not asked)\n", strings.Join(f.Theorems, ", "), out)
-	case len(outcome.Kept) > 0:
-		fmt.Fprintf(stderr, "proved: %s (kept from %s: %s)\n", strings.Join(f.Theorems, ", "), out, strings.Join(outcome.Kept, ", "))
+	case outcome.Source == "":
+		fmt.Fprintf(stderr, "error: Lean did not take the proofs after %s; nothing is written\n", triesOf(outcome.Tries))
+	case out != "":
+		fmt.Fprintf(stderr, "error: Lean did not take a proof of %s after %s; %s is written with the proofs Lean took and a sorry for each other\n  whisker prove -o %s asks the AI for those alone\n",
+			strings.Join(left, ", "), triesOf(outcome.Tries), out, out)
 	default:
-		fmt.Fprintf(stderr, "proved: %s\n", strings.Join(f.Theorems, ", "))
+		fmt.Fprintf(stderr, "error: Lean did not take a proof of %s after %s; the file is written with the proofs Lean took and a sorry for each other\n",
+			strings.Join(left, ", "), triesOf(outcome.Tries))
 	}
-	return 0
+	return 1
+}
+
+// mostSaid bounds how many of the problems of a theorem, or of those in no
+// theorem's proof, are shown.
+const mostSaid = 20
+
+// reportTheorems writes how each theorem ended, on a line of its own, as
+// verify writes how each function did: proved, kept from the file of -o,
+// keptFrom, or failed after the tries, with what Lean said last of its proof.
+// The problems of the last try that are in no theorem's proof follow.
+func reportTheorems(o leanprove.Outcome, keptFrom string, stderr io.Writer) {
+	for _, t := range o.Theorems {
+		switch {
+		case t.Kept:
+			fmt.Fprintf(stderr, "proved: %s (kept from %s)\n", t.Name, keptFrom)
+		case t.Proved:
+			fmt.Fprintf(stderr, "proved: %s\n", t.Name)
+		default:
+			fmt.Fprintf(stderr, "failed: %s (after %s)\n", t.Name, triesOf(o.Tries))
+			writeSaid(stderr, t.Said)
+		}
+	}
+	if len(o.Other) > 0 {
+		fmt.Fprintln(stderr, "in the last try:")
+		writeSaid(stderr, o.Other)
+	}
+}
+
+// triesOf is n tries, as a message says it.
+func triesOf(n int) string {
+	if n == 1 {
+		return "1 try"
+	}
+	return strconv.Itoa(n) + " tries"
+}
+
+// writeSaid writes problems, indented, at most mostSaid of them.
+func writeSaid(stderr io.Writer, problems []string) {
+	for i, p := range problems {
+		if i == mostSaid {
+			fmt.Fprintf(stderr, "  ... and %d more\n", len(problems)-mostSaid)
+			break
+		}
+		fmt.Fprintf(stderr, "  %s\n", p)
+	}
 }
 
 // writeWhole writes text to path. A file already there is replaced in one

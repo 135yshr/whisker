@@ -225,10 +225,22 @@ func (p Proofs) Sound() (ok Proofs, why []string) {
 }
 
 // with is p with the parts of q added, each in place of p's of the same name.
-// The lemmas of q go after p's.
+// The lemmas of q go after p's. Lemmas of q that start with all of p's, as an
+// AI that writes its last answer again writes them, add only what follows
+// those: the same lemmas twice would be declared twice.
 func (p Proofs) with(q Proofs) Proofs {
 	out := Proofs{Termination: map[string]string{}, Theorems: map[string]string{}}
-	for _, l := range []string{p.Lemmas, q.Lemmas} {
+	more := dedent(q.Lemmas)
+	if before := dedent(p.Lemmas); before != "" {
+		// What follows must start a declaration of its own: an indented line
+		// would go on with the last of p's.
+		rest, ok := strings.CutPrefix(more, before)
+		next := strings.TrimLeft(rest, "\n")
+		if ok && (rest == "" || strings.HasPrefix(rest, "\n") && next == strings.TrimLeft(next, " \t")) {
+			more = rest
+		}
+	}
+	for _, l := range []string{p.Lemmas, more} {
 		if strings.TrimSpace(l) == "" {
 			continue
 		}
@@ -252,6 +264,16 @@ func (p Proofs) with(q Proofs) Proofs {
 	return out
 }
 
+// only is p with the proofs of the theorems in names alone, and its lemmas
+// and termination proofs.
+func (p Proofs) only(names []string) Proofs {
+	out := Proofs{Lemmas: p.Lemmas, Termination: p.Termination, Theorems: map[string]string{}}
+	for _, n := range names {
+		out.Theorems[n] = p.Theorems[n]
+	}
+	return out
+}
+
 // Blame is a problem Lean found, with the part of the file it is in.
 type Blame struct {
 	Problem string
@@ -262,6 +284,15 @@ type Blame struct {
 	// proof of d", "the definition of d" or "the lemmas"; "" when Lean named
 	// no line or declaration of the file's.
 	Part string
+}
+
+// where is the problem with the part of the file it is in, as a message says
+// it.
+func (b Blame) where() string {
+	if b.Part == "" {
+		return "the file: " + b.Problem
+	}
+	return b.Part + ": " + b.Problem
 }
 
 var (
