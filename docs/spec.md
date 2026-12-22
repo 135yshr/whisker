@@ -2864,7 +2864,11 @@ parameter holds, and one more), and a path that would go deeper is cut as one no
 run reaches, so the answer stays `unknown` there. It also stays `unknown` when a
 callee cannot be expanded: its body is outside what is translated, or expanding
 it comes back to a function being expanded. A call of the function itself on the
-rest of a list is left as it is. A
+rest of a list is left as it is. A function that calls itself, or a function of
+its group, on a field of a struct or a sum type (below) is opened as a callee
+is, as deep as the input is nested, so its counterexample is reported only when
+that confirms it; one that does not is `unknown`, and is run as any input of an
+`unknown` is. A
 clause of the function's own contract, the `requires` of a callee, or a
 divisor or an overflow of the function's own is confirmed. So a division by zero
 or an overflow that a callee's contract lets through is reported as that
@@ -2891,14 +2895,21 @@ built it and names what it takes off, a list literal is built from them, and
 two lists compare with `==` and `!=`. A counterexample shows a list as
 `xs = [3, 0]`. A `match` that takes a list or a tuple apart covers every value,
 as the checker made sure, and needs no `_` arm. A function may call itself on
-the rest a list pattern took at least one element off one of its parameters
-(`[x, ..rest] => larger(x, max0(rest))`), passed in that parameter's place: the
-call is replaced by the function's own contract, as a call of another function
-is, which is a proof by induction on the length of the list. That list is the
-same parameter at every such call, the one the first took apart: a function
+a part that a pattern took off one of its parameters, passed in that
+parameter's place: the rest a list pattern took at least one element off it
+(`[x, ..rest] => larger(x, max0(rest))`), an element it took, or a field a
+constructor pattern named (`Node(l, v, r) => ... f(l) ... f(r)`), and a part of
+such a part, however deep. The call is replaced by the function's own contract,
+as a call of another function is, which is a proof by induction on the size of
+the parameter: a value is finite, so a part of it is smaller. A function may
+call itself on several parts, and the other arguments may be anything. That is
+the same parameter at every such call, the one the first took apart: a function
 that calls itself on the rest of one list and, at another call, on the rest of
 another (`swap(r, xs)` and `swap(ys, s)`, which take turns for ever) is not
-supported.
+supported. A value that is not such a part is not one, however small it is: the
+parameter itself, a value built again (`f(Node(l, v, r))`), a field of another
+parameter or of a computed value, a field read as `p.x`, what `unwrapOr` gives,
+or an `if` or a `match` that chooses among parts.
 
 A function may also call itself on a smaller integer. A `requires` clause (or a
 conjunct of one, joined by `&&`) of the form `n >= c`, `n > c`, `c <= n` or
@@ -2917,23 +2928,28 @@ not assumed of it, so it cannot make the path to that call impossible. What the 
 requires is proved at the call as for any call. So `if n == 0 { true } else {
 f(n - 1) }` under `requires n >= 0` is proved. A call that does not decrease
 the measure, or can go below its bound, fails the obligation and the function is
-disproved or `unknown`, never proved. A function recurses on a list or on an
-integer, not both, and a call in a contract is not accepted.
+disproved or `unknown`, never proved. A function recurses on the parts of a
+parameter or on an integer, not both, and a call in a contract is not accepted.
 
 Functions that call each other (a strongly connected component of the call
 graph) are proved together, by induction on one measure the whole group shares:
 the parameter at a single position, an integer with a lower bound in each
-member's `requires`, or a list. A call of any member, from the body of a member,
-is replaced by the callee's contract, as a call of itself is, and has the same
-obligation that the argument at that position falls (an integer decreases and
-stays at or above the caller's bound; a list is the rest a list pattern took an
-element off). The first position that works for every member is the measure. So
+member's `requires`, or a list, a struct or a sum type. A call of any member,
+from the body of a member, is replaced by the callee's contract, as a call of
+itself is, and the argument at that position has to fall (an integer decreases
+and stays at or above the caller's bound; anything else is a part a pattern took
+off the caller's parameter there, which may be of another type, as the `Stmt` in
+an `Expr` is). Every call round the group has to, so a group that passes the
+same tree on is not proved. The first position that works for every member is
+the measure. So
 `isEven` and `isOdd`, each calling the other on `n - 1` under `requires n >= 0`,
 are proved, with or without `ensures`. The group is proved only when every
 obligation of every member is: if any member fails or is undecided, none is
 reported `proved`; the members that held up are `unknown`, resting on the one
 that did not. A counterexample in a member rests on the contracts of the others,
-so it is `unknown` too, as for a callee. A group that has no such measure (a
+so it is `unknown` too, as for a callee, unless the group recurses on the parts
+of a struct or a sum type, where the others are opened to confirm it. A group
+that has no such measure (a
 call that is not on a falling argument, or one in a contract) is `unknown`,
 each member resting on the other's contract. Any other recursion is out of
 scope. A product such as
@@ -2956,9 +2972,21 @@ the program does, field by field. `unwrapOr(x, fallback)` of an `Option` or a
 `Result` is the value it holds, or the fallback; the fallback is evaluated
 either way, as an argument is. A counterexample shows a struct as
 `p = Point{x: 3, y: -4}` and a variant as it is written, `o = Some(7)`,
-`r = Err(true)`, `o = None`. A type that contains itself (a tree, a linked list)
-and a field of a type that is not translated are out of scope, and the reason
-names the type and the field. Besides `len`, only `map`, `filter` and `fold`
+`r = Err(true)`, `o = None`, and a tree as `t = Node(Leaf, 0, Leaf)`.
+
+A type may contain itself, directly or through other types (a tree, an
+expression, `Expr` and `Stmt`), also in an `Option`, a `Result` or a `List`
+field: it is a recursive datatype of the solver's. A type no value of which is
+finite, every variant of it holding the type again (`type Bad struct { More(b
+Bad) }`), is out of scope, as is one that holds itself with other type arguments
+each time round (`Nest[T]` holding `Nest[List[T]]`). A field of a type that is
+not translated is out of scope too, and the reason names the type and the field.
+Nothing is assumed of the numbers or strings inside a tree, and a list inside
+one has a length `len` is assumed to give between 0 and 2^62, as any list does.
+A function that calls itself in a clause without a contract of its own
+(`contains(result, x)`) promises nothing of what it returns.
+
+Besides `len`, only `map`, `filter` and `fold`
 over a list (and `parMap`, which answers what `map` answers and is read as
 `map`, without reasoning about the goroutines), `toBytes`, `toRunes` and `runesToString`, `runeToInt` and
 `intToRune`, the builtins of strings (`upper`, `lower`, `trim`, `replace`,
@@ -3171,7 +3199,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows, after its [requirement ID](#requirement-ids) when it has one, and, when the solver did not find it, the run that did | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on the rest of a list or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts, a dict inside a list, a struct or another dict, the length of a string, a recursive type, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on a part a pattern took off a parameter or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts, a dict inside a list, a struct or another dict, the length of a string, a type with no finite value, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 

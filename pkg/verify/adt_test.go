@@ -270,10 +270,11 @@ func TestACounterexampleShowsNoneAndAnErr(t *testing.T) {
 	}
 }
 
+// A type with no finite value: one with a variant that ends is translated (see
+// tree_test.go).
 func TestATypeThatContainsItselfIsRefused(t *testing.T) {
 	t.Parallel()
 	_, err := translateIn(t, `type Tree struct {
-  Leaf
   Node(left Tree, v Int)
 }
 fn f(t Tree) Int

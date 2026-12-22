@@ -174,6 +174,10 @@ func modelArgsOnce(params []Param, model map[string]sexp, taken map[rune]bool) (
 // does not matter: any will do.
 func valueOf(model map[string]sexp, p Param) sexp {
 	if v, ok := model[p.Sym]; ok {
+		if p.Data != nil || p.Elem != nil {
+			// The solver shares the parts of a large value with let.
+			return expandLets(v)
+		}
 		return v
 	}
 	switch {
@@ -182,7 +186,7 @@ func valueOf(model map[string]sexp, p Param) sexp {
 	case p.Data != nil:
 		return defaultData(p)
 	case p.Elem != nil:
-		return sexp{atom: "nil"}
+		return sexp{atom: "nil_" + p.Sort}
 	case p.Float:
 		return sexp{list: []sexp{{atom: "_"}, {atom: "+zero"}, {atom: "11"}, {atom: "53"}}}
 	case p.Sort == "String":

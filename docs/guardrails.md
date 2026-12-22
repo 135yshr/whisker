@@ -558,12 +558,13 @@ with their reason, as other unread Go is.
   `renamed to clampLow, and its contract was loosened`. When several new
   functions match, or none does, or a function inside another is renamed, the
   report is `removed, it had a contract`.
-- **`verify` skips what it cannot translate:** recursion other than on the rest
-  of a list or on a decreasing integer (functions that call each other are
-  proved together only when they share such a parameter), floats inside lists,
-  fields or dicts, tuples inside fields or dicts, the length of a string, the
-  length or keys of a dict, comparing dicts, dicts inside lists, structs or
-  dicts, a type that contains itself, and builtins other than
+- **`verify` skips what it cannot translate:** recursion other than on a part a
+  pattern took off a parameter (the rest of a list, a field of a tree) or on a
+  decreasing integer (functions that call each other are proved together only
+  when they share such a parameter), floats inside lists, fields or dicts,
+  tuples inside fields or dicts, the length of a string, the length or keys of a
+  dict, comparing dicts, dicts inside lists, structs or dicts, a type with no
+  finite value, and builtins other than
   `len`, `map`, `filter`, `fold` and `get`. Without `-strict`, a
   skip leaves the exit status alone. With `-strict`, which `check` uses, a skipped
   function with a contract is a failure, so a file with one does not pass; a

@@ -21,8 +21,11 @@ import (
 // constructor, and a constructor pattern in a match is a tester for the variant
 // and the selectors for what it names.
 //
-// Every field has to be of a sort that is translated, and a type that contains
-// itself is not (yet).
+// Every field has to be of a sort that is translated. A type that contains
+// itself, directly or through other types, is a recursive datatype of the
+// solver's: it is declared in one declare-datatypes with the types it takes
+// round with it (see need). One no value of which is finite (every variant
+// holds the type again) is refused, as the solver has no such datatype.
 
 // dataSort describes one datatype: a struct, or a sum type with its type
 // arguments filled in.
@@ -33,6 +36,10 @@ type dataSort struct {
 	show     string // the type's name in a counterexample
 	isStruct bool
 	variants []variantSort
+	// finite is a variant a value of which can be built from values built
+	// before it (see uninhabited), which is what a counterexample writes for
+	// a value the solver left out.
+	finite int
 }
 
 type variantSort struct {
@@ -53,11 +60,13 @@ type fieldSort struct {
 	of     int
 }
 
-// equal says that two datatypes are the same: the one declaration, with fields
-// of the same sorts (an Option[Int] and an Option[UInt] share a declaration,
-// but are not the same type).
-func (d *dataSort) equal(b *dataSort) bool {
-	if d == b {
+// equalUnder says that two datatypes are the same: the one declaration, with
+// fields of the same sorts (an Option[Int] and an Option[UInt] share a
+// declaration, but are not the same type). The pairs of seen are taken to be:
+// two types that contain themselves are the same unless a difference is found
+// on the way round.
+func (d *dataSort) equalUnder(b *dataSort, seen map[[2]*dataSort]bool) bool {
+	if d == b || seen[[2]*dataSort{d, b}] {
 		return true
 	}
 	if d == nil || b == nil {
@@ -66,13 +75,14 @@ func (d *dataSort) equal(b *dataSort) bool {
 	if d.name != b.name || len(d.variants) != len(b.variants) {
 		return false
 	}
+	seen[[2]*dataSort{d, b}] = true
 	for i, v := range d.variants {
 		w := b.variants[i]
 		if v.ctor != w.ctor || len(v.fields) != len(w.fields) {
 			return false
 		}
 		for j, f := range v.fields {
-			if !f.sort.equal(w.fields[j].sort) {
+			if !f.sort.equalUnder(w.fields[j].sort, seen) {
 				return false
 			}
 		}
@@ -121,7 +131,7 @@ func shown(name string) string {
 }
 
 // data is the sort of a struct or a sum type, with the sorts of every field.
-// path holds the datatypes being read, to refuse one that contains itself.
+// path holds the datatypes being read, to find one that contains itself.
 func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 	info := r.info
 	var (
@@ -179,16 +189,43 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 		key += "$" + as.tag()
 		same += "$" + as.same()
 	}
-	if contains(path, key) {
-		return sort{}, fmt.Sprintf("the type %s is not supported: it contains itself, and a recursive type is not something a contract can say yet", spellType(t))
-	}
-	// Only a datatype that was built is kept, so one that contains itself is
-	// still refused wherever it is read: it is never built.
 	if s, ok := r.built[same]; ok {
 		return s, ""
 	}
+	// A type met again inside itself is the datatype being built, whose
+	// variants are filled in by the time anything reads them.
+	if d, ok := r.building[same]; ok && contains(path, key) {
+		return sort{data: d}, ""
+	}
+	// A type that holds itself with other arguments each time round (a
+	// Nest[T] that holds a Nest[List[T]]) is no datatype of the solver's.
+	again := 0
+	for _, p := range path {
+		if p == "T_"+name || strings.HasPrefix(p, "T_"+name+"$") {
+			again++
+		}
+	}
+	if again >= maxNested {
+		return sort{}, fmt.Sprintf("the type %s is not supported: it contains itself with other type arguments each time round", spellType(t))
+	}
 	inner := append(slices.Clone(path), key)
 	data := &dataSort{name: key, same: same, base: name, show: shown(name), isStruct: isStr}
+	// What is built while this one is may hold it, so it is all forgotten
+	// when this one is refused.
+	mark := len(r.order)
+	outer, wasBuilding := r.building[same]
+	r.building[same] = data
+	done := false
+	defer func() {
+		if wasBuilding {
+			r.building[same] = outer
+		} else {
+			delete(r.building, same)
+		}
+		if !done {
+			r.forget(mark)
+		}
+	}()
 	for i, def := range defs {
 		def.show = shown(def.name)
 		def.ctor = key + "." + def.name
@@ -212,36 +249,89 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 		}
 		data.variants = append(data.variants, def)
 	}
+	// Whether every type has a finite value is known once the outermost of
+	// the types being built is.
+	if len(r.building) == 1 && !wasBuilding {
+		if bad := uninhabited(data); bad != nil {
+			return sort{}, fmt.Sprintf("the type %s is not supported: the type %s contains itself in every variant, so no value of it is finite", spellType(t), bad.show)
+		}
+	}
+	done = true
 	r.built[same] = sort{data: data}
+	r.order = append(r.order, same)
 	return r.built[same], ""
 }
 
-// needData declares the datatype of a sort, after the ones its fields are
-// built from.
-func (t *translator) needData(s sort) {
-	if isTimeSort(s) {
-		t.useTime()
-		return
+// maxNested caps how many times a type is read inside itself with other type
+// arguments, or with arguments that differ only in signedness.
+const maxNested = 64
+
+// forget drops the datatypes built since there were mark of them.
+func (r *sortReader) forget(mark int) {
+	for _, same := range r.order[mark:] {
+		delete(r.built, same)
 	}
-	// A datatype that is declared had its fields' datatypes declared first.
-	if t.declared[s.data.name] {
-		return
-	}
-	for _, v := range s.data.variants {
-		for _, f := range v.fields {
-			t.need(f.sort)
+	r.order = r.order[:mark]
+}
+
+// uninhabited answers a datatype, among root and those its values are built
+// from, that has no finite value, or nil when each has one, and notes of each
+// the variant that builds one (see dataSort.finite). A list has one, the empty
+// list, whatever its elements.
+func uninhabited(root *dataSort) *dataSort {
+	var all []*dataSort
+	seen := map[*dataSort]bool{}
+	var visit func(s sort)
+	visit = func(s sort) {
+		switch {
+		case s.isList():
+			visit(*s.elem)
+		case s.isTuple():
+			for _, e := range s.elems {
+				visit(e)
+			}
+		case s.data != nil && !seen[s.data]:
+			seen[s.data] = true
+			all = append(all, s.data)
+			for _, v := range s.data.variants {
+				for _, f := range v.fields {
+					visit(f.sort)
+				}
+			}
 		}
 	}
-	t.declared[s.data.name] = true
-	ctors := make([]string, len(s.data.variants))
-	for i, v := range s.data.variants {
-		parts := []string{v.ctor}
-		for _, f := range v.fields {
-			parts = append(parts, fmt.Sprintf("(%s %s)", f.sel, f.sort.smt()))
+	visit(sort{data: root})
+	has := map[*dataSort]bool{}
+	var holds func(s sort) bool
+	holds = func(s sort) bool {
+		switch {
+		case s.data != nil:
+			return has[s.data]
+		case s.isTuple():
+			return !slices.ContainsFunc(s.elems, func(e sort) bool { return !holds(e) })
 		}
-		ctors[i] = "(" + strings.Join(parts, " ") + ")"
+		return true
 	}
-	t.datatypes = append(t.datatypes, fmt.Sprintf("(declare-datatypes ((%s 0)) ((%s)))", s.data.name, strings.Join(ctors, " ")))
+	for more := true; more; {
+		more = false
+		for _, d := range all {
+			if has[d] {
+				continue
+			}
+			for i, v := range d.variants {
+				if !slices.ContainsFunc(v.fields, func(f fieldSort) bool { return !holds(f.sort) }) {
+					has[d], d.finite, more = true, i, true
+					break
+				}
+			}
+		}
+	}
+	for _, d := range all {
+		if !has[d] {
+			return d
+		}
+	}
+	return nil
 }
 
 // resolveData is the datatype an expression builds with the constructor named:
@@ -533,7 +623,7 @@ func (t *translator) ctorPattern(p *ast.ConstructorPattern, v val, env scope) (s
 			// The Err of a Go call's Result is the error it returned.
 			fv.goErr = v.goErr
 		}
-		c, bs, err := t.pattern(a, fv, env)
+		c, bs, err := t.pattern(a, partOf(fv, v), env)
 		if err != nil {
 			return "", nil, err
 		}
@@ -552,7 +642,7 @@ func (r paramReader) data(s sort) *DataParam {
 	if d, ok := r[s.data]; ok {
 		return d
 	}
-	d := &DataParam{Name: s.data.show, Struct: s.data.isStruct}
+	d := &DataParam{Name: s.data.show, Struct: s.data.isStruct, finite: s.data.finite}
 	r[s.data] = d
 	for _, v := range s.data.variants {
 		vp := VariantParam{Name: v.show, Ctor: v.ctor}
@@ -571,6 +661,7 @@ type DataParam struct {
 	Name     string // the type's name
 	Struct   bool   // whether it is a struct: one variant, shown with its fields' names
 	Variants []VariantParam
+	finite   int // a variant a finite value is built with (see dataSort.finite)
 }
 
 // VariantParam is one variant of a DataParam.
@@ -611,9 +702,9 @@ func decodeData(v sexp, p Param, src *sourceOut) string {
 }
 
 // defaultData is a value of the datatype for a parameter the solver left out,
-// since any will do: the first variant, with a default for each field.
+// since any will do: a variant that ends, with a default for each field.
 func defaultData(p Param) sexp {
-	vp := p.Data.Variants[0]
+	vp := p.Data.Variants[p.Data.finite]
 	if len(vp.Fields) == 0 {
 		return sexp{atom: vp.Ctor}
 	}

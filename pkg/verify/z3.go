@@ -186,6 +186,9 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 				}
 			}
 			reliesOn = append(reliesOn, v.Group...)
+			if v.treeInduction {
+				reliesOn = append(reliesOn, v.Func)
+			}
 			if o.rests && v.Induction != "" {
 				reliesOn = append(reliesOn, v.Func)
 			}
