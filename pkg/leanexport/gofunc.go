@@ -421,7 +421,7 @@ func (e *exporter) goBody(g *goFunc) (*body, []*goLoopDef, *unsupported) {
 		t.names[goIdent(p.Name)] = true
 	}
 	goNames(g.f.Body, t.names)
-	t.st = &steps{taken: t.taken}
+	t.st = &steps{taken: t.taken, once: true}
 	for _, p := range g.f.Params {
 		lt, err := e.goType(p.Type)
 		if err != nil {
@@ -668,19 +668,23 @@ func selectable(x goreader.Expr, term string) string {
 }
 
 // expr writes an expression; parent is the precedence of where it stands.
+// The steps of one gc moves out are made where it is met, ahead of what is
+// left of the expression around it (see goorder.go).
 func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err *unsupported) {
+	if !goHoisted(x) {
+		return t.node(x, parent)
+	}
+	t.whole(func() { term, typ, err = t.node(x, parent) })
+	return term, typ, err
+}
+
+// node is expr of x where it stands.
+func (t *goTranslator) node(x goreader.Expr, parent int) (term, typ string, err *unsupported) {
 	wrap := func(s string, prec int) string {
 		if parent > prec {
 			return "(" + s + ")"
 		}
 		return s
-	}
-	if t.st.span == restSpan && goHoisted(x) {
-		// The steps of x, those of the parts of it gc moves out too, are
-		// one span.
-		t.st.spans++
-		t.st.span = t.st.spans
-		defer func() { t.st.span = restSpan }()
 	}
 	if term, typ, err, ok := t.collection(x, parent); ok {
 		return term, typ, err
@@ -933,8 +937,15 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 	if op.prec == precBits {
 		lp, rp = precAtom, precAtom
 	}
-	before := len(t.st.pre)
-	l, _, err := t.expr(x.X, lp)
+	logical := x.Op == "&&" || x.Op == "||"
+	var l string
+	// The left side of && and || is done with before the right is come to.
+	var left []step
+	if logical {
+		left = t.whole(func() { l, _, err = t.expr(x.X, lp) })
+	} else {
+		l, _, err = t.expr(x.X, lp)
+	}
 	if err != nil {
 		return "", "", err
 	}
@@ -949,21 +960,27 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 		settled = t.settles(x.X, false)
 	}
 	// The right side runs after the left, whose checks have then not
-	// stopped it: s[i] < 0x21 || s[i] > 0x7e checks i once. What is left of
-	// the left side of a write runs after the parts of it gc moves out,
-	// those of the right side included, so its checks settle none.
-	for _, st := range t.st.pre[min(before, len(t.st.pre)):] {
-		if st.m == "" && st.span != restSpan {
+	// stopped it: s[i] < 0x21 || s[i] > 0x7e checks i once.
+	for _, st := range left {
+		if st.m == "" {
 			settled = append(settled, st.cond)
 		}
 	}
-	rpre := t.st.aside(func() {
+	// Its steps are gathered apart for && and ||, which may not run them;
+	// any other operand's join the left's.
+	var rpre []step
+	right := func() {
 		t.st.assuming(settled, func() { r, _, err = t.expr(x.Y, rp) })
-	})
+	}
+	if logical {
+		rpre = t.st.aside(right)
+	} else {
+		right()
+	}
 	if err != nil {
 		return "", "", err
 	}
-	if len(rpre) > 0 && (x.Op == "&&" || x.Op == "||") {
+	if len(rpre) > 0 {
 		sub := t.st.monadic(rpre, r)
 		m := t.st.branch(l, sub, t.st.pureName()+" false")
 		if x.Op == "||" {
@@ -971,7 +988,6 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 		}
 		return t.st.bind(m, "Bool"), "Bool", nil
 	}
-	t.st.pre = append(t.st.pre, rpre...)
 	if (x.Op == "/" || x.Op == "%") && isGoInt(x.T) && !goNonZero(x.Y) {
 		t.st.check(r+" == 0", "divByZero")
 	}
@@ -1124,11 +1140,17 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 		return "", "", unsup("the call %s is not fully applied", ast.ExprString(e))
 	}
 	t.b.calls[g.key] = true
+	// Every argument is worked out before the bridge converts any.
+	args := make([]struct{ s, at string }, len(e.Args))
 	for i, a := range e.Args {
 		s, at, err := t.expr(a, precAtom)
 		if err != nil {
 			return "", "", err
 		}
+		args[i].s, args[i].at = s, at
+	}
+	for i, a := range e.Args {
+		s, at := args[i].s, args[i].at
 		if goLiteralFits(a, params[i].Type) {
 			// A literal the Go type holds is a constant of that type, which
 			// asks nothing.
