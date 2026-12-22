@@ -183,7 +183,17 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 		return fmt.Sprintf("(and (%s %s %s) (%s %s %s))", le, lo.term, x, lt, x, hi.term)
 	}
 	if len(s.Accs) > 0 {
+		// The length of a string of the slice is bounded, as in a search
+		// below: true of every string a run is given, and only slow to
+		// evaluate the model with, the solver looking for a string at an
+		// index it picks.
+		if s.Strings {
+			t.goStrLoop++
+		}
 		after, ferr := t.goFold(fr, s, env, lo, hi, is, inRange)
+		if s.Strings {
+			t.goStrLoop--
+		}
 		return "false", nil, after, ferr
 	}
 
