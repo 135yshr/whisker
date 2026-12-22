@@ -467,6 +467,14 @@ func goNames(list []goreader.Stmt, into map[string]bool) {
 	}
 }
 
+// kept reports whether the assignment keeps what it gives its i-th target: a
+// target that is not _, and not assigned again later in the same assignment.
+// In Go x, x = a, b leaves x holding b, and Lean does not take a pattern that
+// binds a name twice, so the earlier place binds nothing.
+func kept(targets []string, i int) bool {
+	return targets[i] != "_" && !slices.Contains(targets[i+1:], targets[i])
+}
+
 // assigned writes the values an assignment gives its targets, and their
 // types: one for each, or the two `v, ok := m[k]` gives.
 func (t *goTranslator) assigned(s *goreader.Assign) (vals, typs []string, bad *unsupported) {
@@ -556,7 +564,7 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			var names, typs, vals []string
 			for j, target := range s.Targets {
 				v, ty := values[j], kinds[j]
-				if target == "_" {
+				if !kept(s.Targets, j) {
 					// A discarded value binds nothing, and changes nothing a
 					// Go function returns when it returns.
 					continue
@@ -1068,13 +1076,15 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 	f := g.f
 	params := f.Params
 	parts := []string{g.name}
+	var recv string
 	if method {
 		// The receiver is the method's first parameter: a struct, handed
 		// over as a pointer to it where the receiver is one.
-		recv, rt, err := t.expr(m.Object, precAtom)
+		r, rt, err := t.expr(m.Object, precAtom)
 		if err != nil {
 			return "", "", err
 		}
+		recv = r
 		if len(params) == 0 {
 			return "", "", unsup("the method %s has no receiver", written)
 		}
@@ -1125,7 +1135,7 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 		rt, _ := t.e.goResults(rs)
 		call = t.st.bind(call, rt)
 	}
-	out, err := t.fromGoResults(call, f, t.e.info.ExprTypes[e])
+	out, err := t.fromGoResults(call, f, t.e.info.ExprTypes[e], recv)
 	if err != nil {
 		return "", "", unsup("the result of %s: %s", written, err.reason)
 	}

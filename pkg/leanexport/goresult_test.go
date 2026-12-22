@@ -49,6 +49,36 @@ func TestAGoFunctionOfSeveralResultsGivesTheirProduct(t *testing.T) {
 	)
 }
 
+// A name assigned twice in one assignment, x, x = f() or x, x = a, b, keeps
+// what is assigned last, as in Go: the earlier place binds nothing, as Lean
+// does not take a pattern that binds a name twice. A call written into an
+// Except is taken apart the same way.
+func TestANameAssignedTwiceKeepsTheLastValue(t *testing.T) {
+	r := exportGo(t,
+		"func Pair(a, b int) (int, int) { return a, b }\n\n"+
+			"func QR(a, b int) (int, int) { return a / b, a % b }\n\n"+
+			"func Last(a, b int) int {\n\tx := 0\n\tx, x = Pair(a, b)\n\treturn x\n}\n\n"+
+			"func LastQR(a, b int) int {\n\tx := 0\n\tx, x = QR(a, b)\n\treturn x\n}\n\n"+
+			"func LastOf(a, b int) int {\n\tx := 0\n\tx, x = a, b\n\treturn x\n}\n",
+		"fn last(a Int, b Int) Int { lib.last(a, b) }\n\n"+
+			"fn lastOf(a Int, b Int) Int { lib.lastOf(a, b) }\n\n"+
+			"fn lastQR(a Int, b Int) Int { lib.lastQR(a, b) }\n")
+	wants(t, r,
+		"  let (_, x) : Int64 × Int64 := lib.Pair a b\n",
+		"  let (_, x) : Int64 × Int64 := __v1\n",
+		"  let x : Int64 := 0\n  let x : Int64 := b\n",
+	)
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source,
+		[2]string{"lib.Last 1 2", "2"},
+		[2]string{"lib.LastQR 7 2", "Except.ok 1"},
+		[2]string{"lib.LastOf 1 2", "2"},
+		[2]string{"last 3 4", "4"},
+		[2]string{"lastOf 3 4", "4"},
+		[2]string{"lastQR 9 4", "Except.ok 1"},
+	)
+}
+
 // [AC2] An error is GoError, an inductive of nil and the sentinel errors the
 // functions written can return, named as Go names them, declared once after
 // the namespace; err == ErrX compares the constructors.
@@ -90,6 +120,44 @@ func TestAGoFunctionOfOnlyAnErrorGivesAGoError(t *testing.T) {
 	leanEvals(t, r.Source,
 		[2]string{"safe 7 0", "Except.ok 0"},
 		[2]string{"safe 7 2", "Except.ok 3"},
+	)
+}
+
+// A Whisker call of a Go function that gives only an error is the
+// Result[Unit, error] the bridge makes of it: Ok of () where the error is nil
+// and Err of it where it is not. A method that gives only an error, of a value
+// receiver or a pointer receiver, gives Ok of the value it is called on.
+func TestAWhiskerCallOfOnlyAnErrorIsAResultOfUnit(t *testing.T) {
+	r := exportGo(t,
+		"import \"errors\"\n\nvar ErrZero = errors.New(\"zero\")\n\n"+
+			"func Check(b int) error {\n\tif b == 0 {\n\t\treturn ErrZero\n\t}\n\treturn nil\n}\n\n"+
+			"type Box struct {\n\tN int\n}\n\n"+
+			"func New(n int) Box { return Box{N: n} }\n\n"+
+			"func (b Box) Valid() error {\n\tif b.N == 0 {\n\t\treturn ErrZero\n\t}\n\treturn nil\n}\n\n"+
+			"func (b *Box) Pos() error {\n\tif b.N <= 0 {\n\t\treturn ErrZero\n\t}\n\treturn nil\n}\n",
+		"fn safe(a Int, b Int) Int {\n  match lib.check(b) {\n    Ok(u) => a\n    Err(e) => -1\n  }\n}\n\n"+
+			"fn zero(b Int) Bool {\n  match lib.check(b) {\n    Ok(u) => false\n    Err(e) => e == lib.errZero\n  }\n}\n\n"+
+			"fn valid(n Int) Int {\n  match lib.new(n).valid() {\n    Ok(x) => x.n\n    Err(e) => -1\n  }\n}\n\n"+
+			"fn pos(n Int) Int {\n  match lib.new(n).pos() {\n    Ok(x) => x.n\n    Err(e) => -1\n  }\n}\n")
+	wants(t, r,
+		"(match lib.Check (Int64.ofInt b) with | Whisker.GoError.nil => Result.Ok () | __v1 => Result.Err __v1 : Result Unit Whisker.GoError)",
+		"(match lib.Box.Valid (lib.New (Int64.ofInt n)) with | Whisker.GoError.nil => Result.Ok (lib.New (Int64.ofInt n)) | __v1 => Result.Err __v1 : Result lib.Box Whisker.GoError)",
+	)
+	for _, fn := range []string{"safe", "zero", "valid", "pos"} {
+		if why := skippedFor(r, fn); why != "" {
+			t.Errorf("%s is skipped: %s", fn, why)
+		}
+	}
+	leanTakesWhole(t, r.Source)
+	leanEvals(t, r.Source,
+		[2]string{"safe 7 2", "7"},
+		[2]string{"safe 7 0", "-1"},
+		[2]string{"zero 0", "true"},
+		[2]string{"zero 3", "false"},
+		[2]string{"valid 5", "5"},
+		[2]string{"valid 0", "-1"},
+		[2]string{"pos 3", "Except.ok 3"},
+		[2]string{"pos (-3)", "Except.ok (-1)"},
 	)
 }
 
@@ -191,7 +259,7 @@ func TestWhatIsNotWrittenOfAGoErrorSaysWhy(t *testing.T) {
 			"fn two(a Int) Bool {\n  match lib.two(a) {\n    Ok(p) => true\n    Err(e) => false\n  }\n}\n")
 	for fn, want := range map[string]string{
 		"said": "the Go error e is read as its message, which is not written yet",
-		"two":  "only a call that gives one value and an error is supported",
+		"two":  "only a call that gives one value and an error, or an error alone, is supported",
 	} {
 		if why := skippedFor(r, fn); !strings.Contains(why, want) {
 			t.Errorf("%s: %q, want %q", fn, why, want)

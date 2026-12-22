@@ -2236,7 +2236,11 @@ Three tools use contracts:
   where it is not, the value read only where the error is `nil`, so that a
   nil pointer stops the program only there (`(match password.NewPassword s
   with | (v, Whisker.GoError.nil) => Result.Ok v | (_, e) => Result.Err e :
-  Result password.Password Whisker.GoError)`). A `match` on it reads the
+  Result password.Password Whisker.GoError)`). An `error` alone is the
+  `Result[Unit, error]` the bridge makes of it, `Ok ()` where it is `nil`
+  (`(match lib.Check b with | Whisker.GoError.nil => Result.Ok () | e =>
+  Result.Err e : Result Unit Whisker.GoError)`), and for a method `Ok` of
+  the value it was called on. A `match` on it reads the
   error held in `Err(e)` as that `GoError`, and `e == password.errInvalidLength`
   compares it with the sentinel. A call of several values and an error, which
   `verify` does not read either, and a Go error the program reads as its
