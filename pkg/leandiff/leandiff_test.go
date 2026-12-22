@@ -2,6 +2,7 @@ package leandiff
 
 import (
 	"context"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -394,6 +395,78 @@ func TestALeanThatDoesNotTakeTheDefinitionsInTimeIsStopped(t *testing.T) {
 		t.Errorf("err %v", err)
 	}
 	if took := time.Since(start); took > 30*time.Second {
+		t.Errorf("Lean was not stopped: %s", took)
+	}
+}
+
+// shrinkFrom makes the input args of the only definition of src smaller, as
+// Compare does once it differs there.
+func shrinkFrom(t *testing.T, c Config, args ...rt.Value) (*Difference, string) {
+	t.Helper()
+	gens, left := gensOf(&c.Defs[0])
+	if left != "" {
+		t.Fatal(left)
+	}
+	d, stuck, err := c.shrink(context.Background(), &target{def: &c.Defs[0], gens: gens}, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d, stuck
+}
+
+// Each argument has smaller inputs of its own tried: one whose first
+// argument has many does not keep the next from being made smaller.
+func TestEveryArgumentOfADifferenceIsMadeSmaller(t *testing.T) {
+	eval := needLean(t)
+	f, defs := exported(t, "fn pick(x Int, y Int) Int {\n  if y > 10 { y * 10 } else { y }\n}\n")
+	run := func(_ *leanexport.Def, cases [][]rt.Value) ([]Outcome, error) {
+		out := make([]Outcome, len(cases))
+		for i, c := range cases {
+			x, y := c[0].(*rt.Int).Val, c[1].(*rt.Int).Val
+			switch {
+			case y > (1<<63-1)/10:
+				out[i] = Outcome{Stopped: true, Kind: "overflow", Message: "error: Integer overflow"}
+			case x == math.MinInt64 && y > 10:
+				out[i] = Outcome{Value: strconv.FormatInt(y+1, 10)}
+			case y > 10:
+				out[i] = Outcome{Value: strconv.FormatInt(y*10, 10)}
+			default:
+				out[i] = Outcome{Value: strconv.FormatInt(y, 10)}
+			}
+		}
+		return out, nil
+	}
+	c := Config{File: f, Defs: defs, Run: run, Eval: eval, PerInput: InputTimeout, Start: StartTimeout}
+	d, stuck := shrinkFrom(t, c, rt.NewInt(math.MinInt64), rt.NewInt(1000))
+	if stuck != "" || d.Input != "x = -9223372036854775808, y = 11" {
+		t.Errorf("difference %+v, stuck %q", d, stuck)
+	}
+}
+
+// An input Lean does not evaluate in time while a difference is made smaller
+// is reported, with the definition, beside the smallest difference found.
+func TestAnInputLeanDoesNotEvaluateWhileShrinkingIsReported(t *testing.T) {
+	eval := needLean(t)
+	f, defs := exported(t, scaleWhisker)
+	f, err := leanprove.Read(strings.Replace(f.Source, "pure (x * 10)", "if x == 20 then pure (Id.run do\n      let mut a : Nat := 0\n      for i in [0:2000000000] do\n        a := a + i\n      return x * 10 + (a - a)) else pure (x * 10)", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Config{File: f, Defs: defs, Seed: 5, Run: scaleRun(true), Eval: eval, PerInput: time.Second, Start: StartTimeout}
+	start := time.Now()
+	d, stuck := shrinkFrom(t, c, rt.NewInt(40))
+	if d == nil || d.Input != "x = 40" || stuck != "x = 20" {
+		t.Errorf("difference %+v, stuck %q", d, stuck)
+	}
+	rep := &Report{Seed: 5, PerInput: time.Second, Defs: []DefReport{{Def: &defs[0], Difference: d, ShrinkStuck: stuck}}}
+	want := []string{
+		"differs from Go: scale (f.wsk:1) on x = 40: Go returns 41, Lean returns 400 (seed 5)",
+		"not evaluated by Lean: scale (f.wsk:1) on x = 20 did not end within 1s while the difference was made smaller, so a smaller one may be missed (seed 5)",
+	}
+	if p := rep.Problems(); strings.Join(p, "\n") != strings.Join(want, "\n") {
+		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(p, "\n"), strings.Join(want, "\n"))
+	}
+	if took := time.Since(start); took > time.Minute {
 		t.Errorf("Lean was not stopped: %s", took)
 	}
 }

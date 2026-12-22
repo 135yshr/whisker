@@ -44,8 +44,9 @@ const (
 )
 
 // maxShrinkRounds bounds how many times an input that differs is made
-// smaller, and maxCandidates how many smaller ones are tried each time: each
-// time is a run of Go and of Lean.
+// smaller, and maxCandidates how many smaller ones of each argument are tried
+// each time, so that one argument with many does not keep the next from
+// being made smaller: each time is a run of Go and of Lean.
 const (
 	maxShrinkRounds = 100
 	maxCandidates   = 64
@@ -127,8 +128,9 @@ type DefReport struct {
 	Skipped          map[string]int
 	// Difference is the smallest input found on which the two differ.
 	Difference *Difference
-	// Stuck is the input Lean did not evaluate in time, when it did not.
-	Stuck string
+	// Stuck is the input Lean did not evaluate in time, when it did not;
+	// ShrinkStuck the one it did not while Difference was made smaller.
+	Stuck, ShrinkStuck string
 	// Left, when set, says why the definition is not compared at all: it
 	// takes or gives a type the comparison does not draw or read yet.
 	Left string
@@ -151,11 +153,15 @@ func (r *Report) Failed() bool {
 func (r *Report) Problems() []string {
 	var out []string
 	for _, d := range r.Defs {
-		switch {
-		case d.Difference != nil:
+		if d.Difference != nil {
 			out = append(out, fmt.Sprintf("differs from Go: %s on %s: Go %s, Lean %s (seed %d)",
 				where(d.Def), d.Difference.Input, d.Difference.Go, d.Difference.Lean, r.Seed))
-		case d.Stuck != "":
+		}
+		if d.ShrinkStuck != "" {
+			out = append(out, fmt.Sprintf("not evaluated by Lean: %s on %s did not end within %s while the difference was made smaller, so a smaller one may be missed (seed %d)",
+				where(d.Def), d.ShrinkStuck, r.PerInput, r.Seed))
+		}
+		if d.Stuck != "" {
 			out = append(out, fmt.Sprintf("not evaluated by Lean: %s on %s did not end within %s, so it is not compared with Go (seed %d)",
 				where(d.Def), d.Stuck, r.PerInput, r.Seed))
 		}
@@ -329,7 +335,7 @@ func Compare(ctx context.Context, c Config) (*Report, error) {
 			return nil, fmt.Errorf("%s cannot be compared with Go: none of its %s was compared (%s)", where(t.def), plural(t.rep.Inputs, "input"), t.rep.counted())
 		}
 		if first >= 0 {
-			if t.rep.Difference, err = c.shrink(ctx, t, t.cases[first]); err != nil {
+			if t.rep.Difference, t.rep.ShrinkStuck, err = c.shrink(ctx, t, t.cases[first]); err != nil {
 				return nil, err
 			}
 		}
@@ -466,13 +472,15 @@ func showOutcome(o Outcome) string {
 // shrink makes an input on which t differs as small as it still differs on, a
 // round at a time: each round, the inputs one argument smaller are run in Go
 // and evaluated in Lean together, and the first that still differs is kept.
-func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (*Difference, error) {
+// stuck is an input smaller Lean did not evaluate in time, before any that
+// still differs: shrinking stops there, and it is reported.
+func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (d *Difference, stuck string, err error) {
 	cur := args
 	for range maxShrinkRounds {
 		var cands [][]rt.Value
 		for j := range cur {
-			for _, s := range t.gens[j].Shrink(cur[j]) {
-				if len(cands) == maxCandidates {
+			for i, s := range t.gens[j].Shrink(cur[j]) {
+				if i == maxCandidates {
 					break
 				}
 				next := slices.Clone(cur)
@@ -485,7 +493,7 @@ func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (*Differ
 		}
 		got, err := c.Run(t.def, cands)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		var evals []evaluation
 		var kept []int
@@ -495,9 +503,9 @@ func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (*Differ
 				kept = append(kept, i)
 			}
 		}
-		results, _, err := c.evaluate(ctx, evals)
+		results, hung, err := c.evaluate(ctx, evals)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		found := false
 		for e, r := range results {
@@ -506,22 +514,28 @@ func (c Config) shrink(ctx context.Context, t *target, args []rt.Value) (*Differ
 				break
 			}
 		}
+		if !found && hung >= 0 {
+			stuck = showArgs(t.def, evals[hung].args)
+		}
 		if !found {
 			break
 		}
 	}
 	got, err := c.Run(t.def, [][]rt.Value{cur})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	results, stuck, err := c.evaluate(ctx, []evaluation{{def: t.def, args: cur}})
+	results, hung, err := c.evaluate(ctx, []evaluation{{def: t.def, args: cur}})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	if len(got) != 1 || got[0].Skip != "" || got[0].Fail != "" || stuck >= 0 || len(results) != 1 {
-		return nil, fmt.Errorf("%s differs from Go on %s, which could not be run again", where(t.def), showArgs(t.def, cur))
+	if hung >= 0 {
+		return nil, "", fmt.Errorf("%s differs from Go on %s, which Lean did not evaluate again within %s", where(t.def), showArgs(t.def, cur), c.PerInput)
 	}
-	return &Difference{Input: showArgs(t.def, cur), Go: showOutcome(got[0]), Lean: results[0].String()}, nil
+	if len(got) != 1 || got[0].Skip != "" || got[0].Fail != "" || len(results) != 1 {
+		return nil, "", fmt.Errorf("%s differs from Go on %s, which could not be run again", where(t.def), showArgs(t.def, cur))
+	}
+	return &Difference{Input: showArgs(t.def, cur), Go: showOutcome(got[0]), Lean: results[0].String()}, stuck, nil
 }
 
 // showArgs writes an input as a report shows it: `x = 11, s = "ab"`, a Go
