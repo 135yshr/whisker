@@ -24,11 +24,12 @@ import (
 // model is an exported file whose Lean model is to be held to the program it
 // was written from (see compareModel).
 type model struct {
-	// path is the program's file, res what export lean wrote of it, and f
-	// the file read.
-	path string
-	res  *leanexport.Result
-	f    *leanprove.File
+	// path is the program's file, source the bytes of it the model was
+	// written from, res what export lean wrote of them, and f the file read.
+	path   string
+	source []byte
+	res    *leanexport.Result
+	f      *leanprove.File
 	// gp are the Go packages the program was checked with, kept until the
 	// comparison is done: the Go functions are built where they were read.
 	gp types.GoPackages
@@ -133,7 +134,7 @@ func (r *modelRun) run(d *leanexport.Def, cases [][]rt.Value) ([]leandiff.Outcom
 				names = append(names, def.Func.Name)
 			}
 		}
-		calls, err := compiler.New(nil).BuildCalls(r.m.path, names)
+		calls, err := compiler.New(nil).BuildCalls(r.m.path, r.m.source, names)
 		if err != nil {
 			return nil, err
 		}

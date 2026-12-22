@@ -30,7 +30,7 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	calls, err := whiskerCompiler().BuildCalls(path, []string{"half", "deep", "loop", "shout", "keys"})
+	calls, err := whiskerCompiler().BuildCalls(path, []byte(src), []string{"half", "deep", "loop", "shout", "keys"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestBuildCallsTurnsAnAnswerTooLongToReadIntoAnError(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	calls, err := whiskerCompiler().BuildCalls(path, []string{"grow"})
+	calls, err := whiskerCompiler().BuildCalls(path, []byte(src), []string{"grow"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,6 +105,25 @@ func TestBuildCallsTurnsAnAnswerTooLongToReadIntoAnError(t *testing.T) {
 	// 2 to the 25th bytes is past the 16 MiB a line is read to.
 	got, err := calls.Run("grow", [][]string{{`"x"`, "3"}, {`"x"`, "25"}})
 	if err == nil || !strings.Contains(err.Error(), "the program that calls grow answered what cannot be read") {
+		t.Errorf("err %v, outcomes %+v", err, got)
+	}
+}
+
+// The program is built from the bytes it is given, the ones the model was
+// written from, not from the file as it is by then.
+func TestBuildCallsBuildsTheBytesGiven(t *testing.T) {
+	short.Skip(t)
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	if err := os.WriteFile(path, []byte("fn one() Int {\n  1\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	calls, err := whiskerCompiler().BuildCalls(path, []byte("fn one() Int {\n  2\n}\n"), []string{"one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer calls.Close()
+	got, err := calls.Run("one", [][]string{{}})
+	if err != nil || len(got) != 1 || got[0].Value != "2" {
 		t.Errorf("err %v, outcomes %+v", err, got)
 	}
 }

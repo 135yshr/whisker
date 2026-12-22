@@ -133,7 +133,7 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	res, gp, release, ok := exportLeanKeeping(file, stderr)
+	res, source, gp, release, ok := exportLeanKeeping(file, stderr)
 	defer release()
 	if !ok {
 		return 1
@@ -170,7 +170,7 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	}
 	// A proof is about the model: one that differs from the program would
 	// prove what the program does not do, so the two are compared first.
-	if !proveCompare(model{path: file, res: res, f: f, gp: gp, leanBin: leanBin, dir: leanDir, settings: settings}, stderr) {
+	if !proveCompare(model{path: file, source: source, res: res, f: f, gp: gp, leanBin: leanBin, dir: leanDir, settings: settings}, stderr) {
 		return 1
 	}
 	ai, err := proveAI(aiCommand, aiDir)

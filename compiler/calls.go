@@ -54,17 +54,16 @@ const (
 	CallTimedOut = "timeout"
 )
 
-// BuildCalls builds the program in srcPath as one that does nothing but call
-// fns, pure functions of it, on the inputs it reads (see rttesting.ServeCalls):
-// `prove` runs them so, to hold the Lean model of each to the program. It is
-// built as TryContracts builds its program, from the program's declarations
-// alone, and run as RunCall runs one, in an empty directory with nothing of
-// the environment but what a program needs. Close removes it.
-func (c *Compiler) BuildCalls(srcPath string, fns []string) (*Calls, error) {
-	source, err := os.ReadFile(srcPath)
-	if err != nil {
-		return nil, &ReadError{Path: srcPath, Err: err}
-	}
+// BuildCalls builds source, the program of the file at srcPath as it was
+// read, as one that does nothing but call fns, pure functions of it, on the
+// inputs it reads (see rttesting.ServeCalls): `prove` runs them so, to hold
+// the Lean model of each to the program, and gives the bytes the model was
+// written from, so that both are of one program though the file changes. It
+// is built as TryContracts builds its program, from the program's
+// declarations alone, beside srcPath, and run as RunCall runs one, in an
+// empty directory with nothing of the environment but what a program needs.
+// Close removes it.
+func (c *Compiler) BuildCalls(srcPath string, source []byte, fns []string) (*Calls, error) {
 	name := filepath.Base(srcPath)
 	prog, err := c.parse(string(source), name)
 	if err != nil {
