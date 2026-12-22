@@ -11,8 +11,9 @@ import (
 )
 
 // english says the theorem of fn's i-th ensures clause in plain English, in
-// the words of dialect.Whisker.Reading, for the comment above it: the clause's
-// requirement ID when it has one, then
+// the words of dialect.Whisker.Reading, for the comment above it: when the
+// clause has a requirement ID, "requirement ID:", the ID and a colon, so that
+// no ID makes the comment a marker of a proof file (-- whisker: end), then
 //
 //	For every s such that allUsable(s), and len(s) is less than 12 or greater than 64: password2(s) returns without stopping, and its result is true.
 //
@@ -25,7 +26,7 @@ func english(fn *ast.FuncStmt, i int) string {
 	w := &dialect.Whisker.Reading
 	var b strings.Builder
 	if id := fn.EnsuresID(i); id != "" {
-		b.WriteString(ast.RequirementIDText(id) + ": ")
+		b.WriteString("requirement ID: " + ast.RequirementIDText(id) + ": ")
 	}
 	names := make([]string, len(fn.Params))
 	for k, p := range fn.Params {

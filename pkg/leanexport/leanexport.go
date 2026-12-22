@@ -2023,14 +2023,15 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		// prove's reading of the file pass over.
 		//
 		// A clause with a requirement ID is named after it, and the comment
-		// starts with the ID as it was written; the checker has seen to it
-		// that no two IDs give one name. It is never renamed: when a
-		// definition has its name, the contract is left out instead. Its
-		// theorem is protected: an ID may be a name of Lean's that the
-		// statements use (Int, Bool, List), and a theorem of that name in the
-		// namespace would be what a later (n : Int) names, where a protected
-		// one is reached only by its full name. A clause with none is named
-		// by its position, and gives way to any name taken.
+		// starts with the ID as it was written, after "requirement ID:", so
+		// that no ID makes the comment a marker of a proof file (-- whisker:
+		// end); the checker has seen to it that no two IDs give one name. It
+		// is never renamed: when a definition has its name, the contract is
+		// left out instead. Its theorem is protected: an ID may be a name of
+		// Lean's that the statements use (Int, Bool, List), and a theorem of
+		// that name in the namespace would be what a later (n : Int) names,
+		// where a protected one is reached only by its full name. A clause
+		// with none is named by its position, and gives way to any name taken.
 		head := "-- " + english(fn, i) + "\n"
 		tn := fmt.Sprintf("%s_ensures_%d", fn.Name, i+1)
 		if id := fn.EnsuresID(i); id != "" {

@@ -1,3 +1,18 @@
+# [v0.125.0](https://github.com/135yshr/whisker/compare/v0.124.0...v0.125.0) (2026-12-22)
+
+## ✨ New Features
+- [`33c8399`](https://github.com/135yshr/whisker/commit/33c8399)  feat: prove keeps the proofs Lean takes when others fail, and says how each theorem ended (#206) (#225) (Issues: [`#206`](https://github.com/135yshr/whisker/issues/206) [`#225`](https://github.com/135yshr/whisker/issues/225) [`#206`](https://github.com/135yshr/whisker/issues/206) [`#208`](https://github.com/135yshr/whisker/issues/208))
+
+# [v0.124.0](https://github.com/135yshr/whisker/compare/v0.123.0...v0.124.0) (2026-12-22)
+
+## ✨ New Features
+- [`9acfeee`](https://github.com/135yshr/whisker/commit/9acfeee)  feat: prove -check checks a committed proof file again with no AI, and prove -o keeps it (#205) (#223) (Issues: [`#205`](https://github.com/135yshr/whisker/issues/205) [`#223`](https://github.com/135yshr/whisker/issues/223) [`#205`](https://github.com/135yshr/whisker/issues/205) [`#196`](https://github.com/135yshr/whisker/issues/196))
+
+# [v0.123.0](https://github.com/135yshr/whisker/compare/v0.122.0...v0.123.0) (2026-12-22)
+
+## ✨ New Features
+- [`a2502ee`](https://github.com/135yshr/whisker/commit/a2502ee)  feat: export lean writes list builtins (#198) (#222) (Issues: [`#198`](https://github.com/135yshr/whisker/issues/198) [`#222`](https://github.com/135yshr/whisker/issues/222) [`#198`](https://github.com/135yshr/whisker/issues/198))
+
 # [v0.122.0](https://github.com/135yshr/whisker/compare/v0.121.0...v0.122.0) (2026-12-22)
 
 ## ✨ New Features

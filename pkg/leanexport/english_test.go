@@ -30,7 +30,7 @@ func commentAbove(t *testing.T, src, theorem string) string {
 // [AC1] The theorem of password2 says, in the language's words, what its
 // clauses say: every s its requires hold of, and that password2 returns
 // without stopping, with a result that is true. [AC2] The comment starts with
-// the clause's requirement ID.
+// the clause's requirement ID, after "requirement ID:".
 func TestATheoremIsSaidInEnglishAboveIt(t *testing.T) {
 	r := export(t, `fn allUsable(s String) Bool { filter(toBytes(s), fn(b) { b < 0x21 || b > 0x7e }) == [] }
 
@@ -42,7 +42,7 @@ fn password2(s String) Bool
   len(s) < 12 || len(s) > 64
 }
 `, withTheorems)
-	want := "PASSWORD-2: For every s such that allUsable(s), and len(s) is less than 12 or greater than 64: password2(s) returns without stopping, and its result is true."
+	want := "requirement ID: PASSWORD-2: For every s such that allUsable(s), and len(s) is less than 12 or greater than 64: password2(s) returns without stopping, and its result is true."
 	if got := commentAbove(t, r.Source, "PASSWORD_2"); got != want {
 		t.Errorf("comment\n got %q\nwant %q", got, want)
 	}
@@ -184,7 +184,7 @@ func TestTheCommentIsNotWhatLeanOrProveReads(t *testing.T) {
 		t.Errorf("theorems %v, definitions %v", f.Theorems, f.Defs)
 	}
 	got := f.Assemble(leanprove.Proofs{Theorems: map[string]string{"DOUBLE_1": "simp [double]\nomega", "double_ensures_2": "simp [double]\nomega"}})
-	want := "-- DOUBLE-1: For every n such that n is at least 0 and less than 1000: double(n) returns without stopping, and its result is equal to n plus n.\nprotected theorem DOUBLE_1 "
+	want := "-- requirement ID: DOUBLE-1: For every n such that n is at least 0 and less than 1000: double(n) returns without stopping, and its result is equal to n plus n.\nprotected theorem DOUBLE_1 "
 	if !strings.Contains(got, want) || strings.Contains(got, ":= by sorry") {
 		t.Errorf("want %q and no sorry in:\n%s", want, got)
 	}
