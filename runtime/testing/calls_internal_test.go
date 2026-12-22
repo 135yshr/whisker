@@ -108,3 +108,32 @@ func TestDefectKindNamesTheKind(t *testing.T) {
 		}
 	}
 }
+
+// A Go function that calls panic is a panic, whatever the value it panics
+// with says, as the Lean model writes Go's panic: through the bridge and
+// called directly alike. A run-time error of Go is named by what it is.
+func TestAGoPanicIsAPanicWhateverItSays(t *testing.T) {
+	explicit := func() int { panic("division by zero") }
+	runtimeErr := func() int {
+		var xs []int
+		return xs[3]
+	}
+	targets := []CallTarget{
+		{Name: "bridged", Fn: func(...rt.Value) rt.Value { return rt.CallGo("lib.Explicit", explicit) }},
+		{Name: "bridgedRuntime", Fn: func(...rt.Value) rt.Value { return rt.CallGo("lib.Index", runtimeErr) }},
+		{Name: "direct", Fn: func(...rt.Value) rt.Value { return rt.NewInt(int64(explicit())) }},
+		{Name: "directRuntime", Fn: func(...rt.Value) rt.Value { return rt.NewInt(int64(runtimeErr())) }},
+	}
+	var out strings.Builder
+	serveCalls(strings.NewReader("bridged\nbridgedRuntime\ndirect\ndirectRuntime\n"), &out, targets)
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	want := []string{"defect\tpanic\t", "defect\tindex\t", "defect\tpanic\t", "defect\tindex\t"}
+	if len(lines) != len(want) {
+		t.Fatalf("answers:\n%s", out.String())
+	}
+	for i, w := range want {
+		if !strings.HasPrefix(lines[i], CallMark+"\t"+w) {
+			t.Errorf("%s: %q, want %q", targets[i].Name, lines[i], w)
+		}
+	}
+}
