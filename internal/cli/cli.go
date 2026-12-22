@@ -132,6 +132,8 @@ func Main(b BuildInfo) {
 		runExportCommand(args[1:])
 	case "prove":
 		runProveCommand(args[1:])
+	case "lean":
+		runLeanCommand(args[1:])
 	default:
 		// Treat as "run" if the argument looks like a file
 		if len(args) >= 1 && args[0] != "" && args[0][0] != '-' {
@@ -695,6 +697,7 @@ Commands:
   export lean <file> [-o out]  Write pure functions and contracts as Lean 4
   export go <file> -o <dir>    Write pure functions as a Go package to import
   prove <file> [-o out]        Have an AI prove the contracts in Lean, checked by Lean
+  lean path                    Build Whisker's Lean library, print the LEAN_PATH for lean
   version                      Show version info
   help [command]               Show help for a command
 
@@ -922,6 +925,8 @@ Examples:
   whisker export lean abs.wsk -o Abs.lean
   whisker export go order-rules.wsk -o internal/rules
   whisker export go order-rules.wsk -o internal/rules -package rules`,
+
+		"lean": leanPathHelp,
 
 		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n] [-no-try]
        whisker prove -check <proofs.lean> <file.wsk> [-lean path] [-seed n]
