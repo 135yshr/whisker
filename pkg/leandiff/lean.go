@@ -16,6 +16,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/leanprove"
+	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/runtime/rt"
 )
 
@@ -137,8 +138,20 @@ func leanTypeOf(ns string, s leanexport.Shape) string {
 			parts[i] = leanTypeOf(ns, e)
 		}
 		return "(" + strings.Join(parts, " × ") + ")"
-	case leanexport.ShapeStruct:
-		return ns + "." + s.Name
+	case leanexport.ShapeStruct, leanexport.ShapeSum:
+		name := ns + "." + s.Name
+		if s.Type == prelude.Option {
+			name = s.Name
+		}
+		if len(s.Args) == 0 {
+			return name
+		}
+		for _, a := range s.Args {
+			name += " " + leanTypeOf(ns, a)
+		}
+		return "(" + name + ")"
+	case leanexport.ShapeMap:
+		return "(Option (List ((List UInt8) × " + leanTypeOf(ns, s.Elems[0]) + ")))"
 	}
 	return "Unit"
 }
@@ -190,16 +203,67 @@ func leanLiteral(ns string, s leanexport.Shape, v rt.Value) (string, error) {
 			return literals(ns, t.Elems, func(i int) leanexport.Shape { return s.Elems[i] }, "(", ")")
 		}
 	case leanexport.ShapeStruct:
-		if l, ok := v.(*rt.List); ok && len(l.Items) == len(s.Fields) {
+		// A struct of Go is a list of its fields; a value of Whisker's
+		// carries them by name.
+		var items []rt.Value
+		switch k := v.(type) {
+		case *rt.List:
+			items = k.Items
+		case *rt.Struct:
+			for _, f := range s.Fields {
+				items = append(items, k.Fields[f.Source])
+			}
+		default:
+			return bad()
+		}
+		if len(items) == len(s.Fields) {
 			parts := make([]string, len(s.Fields))
 			for i, f := range s.Fields {
-				lit, err := leanLiteral(ns, f.Shape, l.Items[i])
+				lit, err := leanLiteral(ns, f.Shape, items[i])
 				if err != nil {
 					return "", err
 				}
 				parts[i] = f.Name + " := " + lit
 			}
 			return "({ " + strings.Join(parts, ", ") + " } : " + leanTypeOf(ns, s) + ")", nil
+		}
+	case leanexport.ShapeSum:
+		if k, ok := v.(*rt.Struct); ok {
+			for _, vr := range s.Variants {
+				if vr.Type != k.TypeName {
+					continue
+				}
+				term := ctorIn(ns, s, vr)
+				for _, f := range vr.Fields {
+					lit, err := leanLiteral(ns, f.Shape, k.Fields[f.Source])
+					if err != nil {
+						return "", err
+					}
+					term += " " + lit
+				}
+				return "(" + term + " : " + leanTypeOf(ns, s) + ")", nil
+			}
+		}
+	case leanexport.ShapeMap:
+		// The unit is a nil map, and any other a list of [key, value].
+		if _, ok := v.(*rt.UnitValue); ok {
+			return "(none : " + leanTypeOf(ns, s) + ")", nil
+		}
+		if l, ok := v.(*rt.List); ok {
+			entry := []leanexport.Shape{{Kind: leanexport.ShapeBytes}, s.Elems[0]}
+			parts := make([]string, len(l.Items))
+			for i, it := range l.Items {
+				kv, ok := it.(*rt.List)
+				if !ok || len(kv.Items) != len(entry) {
+					return bad()
+				}
+				lit, err := literals(ns, kv.Items, func(j int) leanexport.Shape { return entry[j] }, "(", ")")
+				if err != nil {
+					return "", err
+				}
+				parts[i] = lit
+			}
+			return "(some [" + strings.Join(parts, ", ") + "] : " + leanTypeOf(ns, s) + ")", nil
 		}
 	case leanexport.ShapeOption:
 		if l, ok := v.(*rt.List); ok && len(l.Items) == 0 {
@@ -213,6 +277,15 @@ func leanLiteral(ns string, s leanexport.Shape, v rt.Value) (string, error) {
 		}
 	}
 	return bad()
+}
+
+// ctorIn is the constructor of a variant as a term outside the namespace
+// writes it.
+func ctorIn(ns string, s leanexport.Shape, v leanexport.ShapeVariant) string {
+	if s.Type == prelude.Option {
+		return v.Ctor
+	}
+	return ns + "." + v.Ctor
 }
 
 // literals writes vs, the i-th of the shape of(i), between open and closing.
@@ -262,6 +335,28 @@ func encoder(ns string, s leanexport.Shape, x string, n *int) string {
 			parts[i] = encoder(ns, e, names[i], n)
 		}
 		return fmt.Sprintf(`(match %s with | (%s) => "(" ++ %s ++ ")")`, x, strings.Join(names, ", "), strings.Join(parts, ` ++ "," ++ `))
+	case leanexport.ShapeSum:
+		arms := make([]string, len(s.Variants))
+		for i, vr := range s.Variants {
+			pat := ctorIn(ns, s, vr)
+			parts := make([]string, len(vr.Fields))
+			for j, f := range vr.Fields {
+				v := fresh()
+				pat += " " + v
+				parts[j] = encoder(ns, f.Shape, v, n)
+			}
+			token := fmt.Sprintf("%q", "@"+vr.Name+"{}")
+			if len(parts) > 0 {
+				token = fmt.Sprintf(`%q ++ %s ++ "}"`, "@"+vr.Name+"{", strings.Join(parts, ` ++ "," ++ `))
+			}
+			arms[i] = "| " + pat + " => " + token
+		}
+		return fmt.Sprintf("(match (%s : %s) with %s)", x, leanTypeOf(ns, s), strings.Join(arms, " "))
+	case leanexport.ShapeMap:
+		entries, e := fresh(), fresh()
+		key := encoder(ns, leanexport.Shape{Kind: leanexport.ShapeBytes}, e+".1", n)
+		return fmt.Sprintf(`(match %s with | none => "nil" | some %s => "{" ++ String.intercalate "," (List.map (fun (%s : (List UInt8) × %s) => %s ++ ":" ++ %s) %s) ++ "}")`,
+			x, entries, e, leanTypeOf(ns, s.Elems[0]), key, encoder(ns, s.Elems[0], e+".2", n), entries)
 	case leanexport.ShapeStruct:
 		v := fresh()
 		parts := make([]string, len(s.Fields))

@@ -246,23 +246,31 @@ func TestProveLeavesOutAnInputThatRunsAGoFunctionOutOfStack(t *testing.T) {
 	}
 }
 
-// A function that takes a struct is not compared yet: it is left out, with
-// why, and the plain function beside it is compared, and the AI asked.
-func TestProveLeavesOutAFunctionOfAStructAndComparesTheRest(t *testing.T) {
-	t.Parallel()
+// A Whisker function that takes a struct of Go is not compared: it is left
+// out, with why, and the plain function beside it is compared, and the AI
+// asked.
+func TestProveLeavesOutAFunctionOfAGoStructAndComparesTheRest(t *testing.T) {
 	short.Skip(t)
+	t.Parallel()
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn firstOf(p lib.Point) Int {\n  lib.first(p)\n}\n\n"+
+		"fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n\n"+
+		"fn origin(n Int) lib.Point {\n  lib.at(n)\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
+		"package lib\n\ntype Point struct{ X, Y int }\n\nfunc First(p Point) int { return p.X }\n\nfunc At(n int) Point { return Point{n, 0} }\n")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	ai, calls := countingAI(halfProof)
 	withAI(t, ai)
-	setenv(t, "WHISKER_PROP_COUNT", "20")
-	src := "type Point struct {\n  x Int\n  y Int\n}\n\nfn firstOf(p Point) Int {\n  p.x\n}\n\n" +
-		"fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n"
-	out, errOut, code := proveFile(t, src, "-tries=1", "-seed", "5")
-	if code != 0 || *calls != 1 || !strings.Contains(out, "theorem half_ensures_1") {
-		t.Fatalf("code %d after %d calls:\n%s", code, *calls, errOut)
+	var out, errOut bytes.Buffer
+	code := runProve(envOf(t), []string{path, "-tries=1", "-seed", "5"}, &out, &errOut)
+	said := errOut.String()
+	if code != 0 || *calls != 1 || !strings.Contains(out.String(), "theorem half_ensures_1") {
+		t.Fatalf("code %d after %d calls:\n%s", code, *calls, said)
 	}
-	if !strings.Contains(errOut, "compared with Go: half on ") ||
-		!strings.Contains(errOut, "not compared with Go: firstOf (") || !strings.Contains(errOut, "f.wsk:6), as its parameter p is of the type Point, which the comparison does not draw yet\n") {
-		t.Errorf("stderr:\n%s", errOut)
+	if !strings.Contains(said, "compared with Go: lib.First on 20 inputs, lib.At on 20 inputs, half on ") ||
+		!strings.Contains(said, "not compared with Go: firstOf (") || !strings.Contains(said, ":3), as its parameter p is of the type lib.Point, which the comparison does not draw yet\n") ||
+		!strings.Contains(said, "not compared with Go: origin (") || !strings.Contains(said, "as its result is of the type lib.Point, which the comparison does not read yet\n") {
+		t.Errorf("stderr:\n%s", said)
 	}
 }
 

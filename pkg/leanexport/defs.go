@@ -3,6 +3,7 @@ package leanexport
 import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/goreader"
+	"github.com/135yshr/whisker/pkg/prelude"
 	"github.com/135yshr/whisker/pkg/types"
 )
 
@@ -66,10 +67,17 @@ const (
 	// ShapeList is a List of Elems[0], and ShapeTuple a product of Elems.
 	ShapeList
 	ShapeTuple
-	// ShapeStruct is a structure, Name in the file's namespace, with Fields.
+	// ShapeStruct is a structure, Name in the file's namespace, with Fields: a
+	// record or a new type of Whisker's, or a struct of Go.
 	ShapeStruct
 	// ShapeOption is an Option of Elems[0]: a Go pointer.
 	ShapeOption
+	// ShapeSum is an inductive type with Variants: a sum type of the
+	// program's, Result, or Whisker's Option, which is Lean's.
+	ShapeSum
+	// ShapeMap is a Go map as the file writes it: nil, or its entries sorted
+	// by key, each a string and a value of Elems[0].
+	ShapeMap
 )
 
 // Shape is a Lean type a definition takes or gives, taken apart.
@@ -79,14 +87,30 @@ type Shape struct {
 	Elems  []Shape
 	Name   string
 	Fields []ShapeField
+	// Args are the type arguments of a generic structure or sum type.
+	Args []Shape
+	// Type is the name the program's values of a Whisker structure or sum
+	// type carry at run time, "" for a struct of Go.
+	Type     string
+	Variants []ShapeVariant
 	// Lean is the type as the file writes it, inside its namespace.
 	Lean string
 }
 
-// ShapeField is a field of a structure: its name in Lean and its shape.
+// ShapeField is a field of a structure or of a variant: its name in Lean, its
+// name in the program, and its shape.
 type ShapeField struct {
-	Name  string
-	Shape Shape
+	Name   string
+	Source string
+	Shape  Shape
+}
+
+// ShapeVariant is a variant of a sum type: the name its values carry at run
+// time, the name a program writes it by, its constructor in Lean (inside the
+// file's namespace, but for Lean's own Option), and its fields in order.
+type ShapeVariant struct {
+	Type, Name, Ctor string
+	Fields           []ShapeField
 }
 
 // defOf describes the definition n the file holds, which b is the body of.
@@ -123,13 +147,35 @@ func (e *exporter) defOf(n string, b *body, recursive bool) Def {
 	return d
 }
 
-// shapeOf takes a Whisker type apart as leanType writes it.
+// maxShapeParts is the most types a shape is taken apart into: a type that
+// holds another twice, which holds another twice, and so on, holds
+// exponentially many, and its shape is not said.
+const maxShapeParts = 1000
+
+// shapeOf takes a Whisker type apart as leanType writes it. The shape of a
+// type any part of which has none is unknown.
 func (e *exporter) shapeOf(t types.Type) Shape {
-	lean, why := e.leanType(t)
-	if why != "" {
+	left := maxShapeParts
+	s, ok := e.takeShape(t, &left)
+	if !ok {
 		return Shape{}
 	}
+	return s
+}
+
+func (e *exporter) takeShape(t types.Type, left *int) (Shape, bool) {
+	*left--
+	lean, why := e.leanType(t)
+	if why != "" || *left < 0 {
+		return Shape{}, false
+	}
 	s := Shape{Lean: lean}
+	ok := true
+	take := func(part types.Type) Shape {
+		p, taken := e.takeShape(part, left)
+		ok = ok && taken
+		return p
+	}
 	switch tt := types.Unwrap(t).(type) {
 	case types.IntType:
 		s.Kind = ShapeInt
@@ -142,28 +188,68 @@ func (e *exporter) shapeOf(t types.Type) Shape {
 	case types.StringType:
 		s.Kind = ShapeBytes
 	case types.ListType:
-		s.Kind, s.Elems = ShapeList, []Shape{e.shapeOf(tt.Elem)}
+		s.Kind, s.Elems = ShapeList, []Shape{take(tt.Elem)}
 	case types.TupleType:
 		s.Kind = ShapeTuple
 		for _, el := range tt.Elems {
-			s.Elems = append(s.Elems, e.shapeOf(el))
+			s.Elems = append(s.Elems, take(el))
+		}
+	case types.StructType, types.SumType, types.NewType:
+		key, args, _ := e.dataKey(tt)
+		d := e.dataOf(key)
+		s.Name, s.Type = e.typeName(key), key
+		for _, a := range args {
+			s.Args = append(s.Args, take(a))
+		}
+		fields := func(variant int) []ShapeField {
+			var out []ShapeField
+			for _, f := range e.fieldsOf(d, variant, args) {
+				out = append(out, ShapeField{Name: name(f.Name), Source: f.Name, Shape: take(f.Type)})
+			}
+			return out
+		}
+		if d.kind != sumKind {
+			s.Kind, s.Fields = ShapeStruct, fields(0)
+			break
+		}
+		s.Kind = ShapeSum
+		for i, v := range d.variants {
+			s.Variants = append(s.Variants, ShapeVariant{Type: v.Name, Name: prelude.Shared(v.Name), Ctor: e.ctorName(d, v.Name), Fields: fields(i)})
 		}
 	case types.GoType:
-		if st, ok := e.goStructs[tt.Pkg+"."+tt.Name]; ok {
-			return e.goShapeOf(st.t)
+		if st, found := e.goStructs[tt.Pkg+"."+tt.Name]; found {
+			return e.takeGoShape(st.t, left)
 		}
+		return Shape{}, false
+	default:
+		return Shape{}, false
+	}
+	return s, ok
+}
+
+// goShapeOf takes a Go type apart as goType writes it.
+func (e *exporter) goShapeOf(t goreader.Type) Shape {
+	left := maxShapeParts
+	s, ok := e.takeGoShape(t, &left)
+	if !ok {
 		return Shape{}
 	}
 	return s
 }
 
-// goShapeOf takes a Go type apart as goType writes it.
-func (e *exporter) goShapeOf(t goreader.Type) Shape {
+func (e *exporter) takeGoShape(t goreader.Type, left *int) (Shape, bool) {
+	*left--
 	lean, err := e.goType(t)
-	if err != nil {
-		return Shape{}
+	if err != nil || *left < 0 {
+		return Shape{}, false
 	}
 	s := Shape{Lean: lean}
+	ok := true
+	take := func(part goreader.Type) Shape {
+		p, taken := e.takeGoShape(part, left)
+		ok = ok && taken
+		return p
+	}
 	switch t.Kind {
 	case goreader.Int:
 		s.Kind, s.Bits = ShapeUnsigned, t.Bits
@@ -180,12 +266,16 @@ func (e *exporter) goShapeOf(t goreader.Type) Shape {
 		st := e.goStructOf(t)
 		s.Kind, s.Name = ShapeStruct, st.name
 		for _, f := range t.Fields {
-			s.Fields = append(s.Fields, ShapeField{Name: goIdent(f.Name), Shape: e.goShapeOf(f.Type)})
+			s.Fields = append(s.Fields, ShapeField{Name: goIdent(f.Name), Source: f.Name, Shape: take(f.Type)})
 		}
 	case goreader.PointerKind:
-		s.Kind, s.Elems = ShapeOption, []Shape{e.goShapeOf(*t.Elem)}
+		s.Kind, s.Elems = ShapeOption, []Shape{take(*t.Elem)}
+	case goreader.SliceKind, goreader.ArrayKind:
+		s.Kind, s.Elems = ShapeList, []Shape{take(*t.Elem)}
+	case goreader.MapKind:
+		s.Kind, s.Elems = ShapeMap, []Shape{take(*t.Elem)}
 	default:
-		return Shape{}
+		return Shape{}, false
 	}
-	return s
+	return s, ok
 }

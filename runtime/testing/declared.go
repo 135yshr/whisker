@@ -257,6 +257,16 @@ func declaredGen(typeName string) (Gen, bool) {
 	return buildGen(declared, ranks, typeName)
 }
 
+// GenOf is the generator GenFor would give typeName in a program that had
+// declared decls: for one that draws the values of another program's types.
+func GenOf(decls []TypeDecl, typeName string) (Gen, bool) {
+	byName := make(map[string]TypeDecl, len(decls))
+	for _, d := range decls {
+		byName[d.Name] = d
+	}
+	return buildGen(byName, rankTypes(byName), typeName)
+}
+
 // buildGen is the generator of typeName, with decls the declared types and
 // ranks theirs.
 func buildGen(decls map[string]TypeDecl, ranks map[string]int, typeName string) (Gen, bool) {

@@ -979,8 +979,11 @@ the smallest such input is reported:
 
   differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)
 
-A definition that takes or gives a type no input is drawn of yet (a struct or sum
-type of the program, an Option or a Result) is not compared: a line names it, and why.
+Left out of the comparison, each named on a line with why, are: a Whisker function
+that takes or gives a value of a Go type, or the empty value of a Go function
+that gives only an error; a Go function that takes or
+gives an error, or a value that holds one, or that gives no result or several; and
+a definition of a type made of more than 1000 types.
 
 To compare, prove builds the program and runs it, as verify does: its functions with
 none of the top level's effects, and the Go functions of your module it calls. The

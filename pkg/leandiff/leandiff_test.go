@@ -64,6 +64,9 @@ func TestATokenOfEitherSideReadsAsOneValue(t *testing.T) {
 		{`~4609434218613702656`, `~4609434218613702656`, `1.5`},
 		{`~9223372036854775808`, `~9223372036854775808`, `-0.0`},
 		{`nil`, `nil`, `nil`},
+		{`@Circle{1}`, `@Circle{1}`, `Circle(1)`},
+		{`@Some{@Dot{}}`, `@Some{@Dot{}}`, `Some(Dot)`},
+		{`{#[98]:1,#[97]:2}`, `{"b":1,"a":2}`, `{"b": 1, "a": 2}`},
 	} {
 		a, err := parseValue(c.a)
 		if err != nil {
@@ -329,6 +332,9 @@ func TestADefinitionOfATypeNotDrawnIsLeftOut(t *testing.T) {
 	if len(defs) != 3 {
 		t.Fatalf("defs: %+v", defs)
 	}
+	// The export says the shape of a record: take it away, as it is for a
+	// type no shape is said of.
+	defs[0].Params[0].Shape, defs[1].Result = leanexport.Shape{}, leanexport.Shape{}
 	ran := map[string]bool{}
 	run := func(d *leanexport.Def, cases [][]rt.Value) ([]Outcome, error) {
 		ran[d.Name] = true
