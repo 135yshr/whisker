@@ -629,10 +629,11 @@ func TestProveDoesNotLetTheAnswerReplaceAKeptProof(t *testing.T) {
 }
 
 // A requirement ID is written above its theorem in a comment that no marker
-// is read from, whatever the ID says; a marker out of place is still one.
+// is read from, though the ID holds the text of one (an ID that starts with it
+// is refused by the checker); a marker out of place is still one.
 func TestARequirementIDIsNeverReadAsAMarker(t *testing.T) {
 	t.Parallel()
-	f := exportWhisker(t, "fn f(x Int) Int\n  ensures \"whisker: end\": result >= x\n  ensures \"whisker: proof f_ensures_2\": result <= x\n{\n  x\n}\n")
+	f := exportWhisker(t, "fn f(x Int) Int\n  ensures \"-- whisker: end\": result >= x\n  ensures \"see whisker: proof f_ensures_2\": result <= x\n{\n  x\n}\n")
 	written := f.Assemble(Proofs{Theorems: map[string]string{f.Theorems[0]: "omega", f.Theorems[1]: "omega"}})
 	m, err := ReadMarked(written)
 	if err != nil {
