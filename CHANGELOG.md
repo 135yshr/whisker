@@ -1,3 +1,8 @@
+# [v0.124.0](https://github.com/135yshr/whisker/compare/v0.123.0...v0.124.0) (2026-12-22)
+
+## ✨ New Features
+- [`9acfeee`](https://github.com/135yshr/whisker/commit/9acfeee)  feat: prove -check checks a committed proof file again with no AI, and prove -o keeps it (#205) (#223) (Issues: [`#205`](https://github.com/135yshr/whisker/issues/205) [`#223`](https://github.com/135yshr/whisker/issues/223) [`#205`](https://github.com/135yshr/whisker/issues/205) [`#196`](https://github.com/135yshr/whisker/issues/196))
+
 # [v0.123.0](https://github.com/135yshr/whisker/compare/v0.122.0...v0.123.0) (2026-12-22)
 
 ## ✨ New Features
