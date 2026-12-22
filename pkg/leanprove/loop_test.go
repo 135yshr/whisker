@@ -42,6 +42,7 @@ end Whisker
 // gives anyway is turned away, and Lean takes the file with the definition as
 // it stands, its proof resting on Lean's own axioms.
 func TestALoopsDefinitionIsNotAskedForItsTermination(t *testing.T) {
+	t.Parallel()
 	f, err := Read(goLoop)
 	if err != nil {
 		t.Fatal(err)

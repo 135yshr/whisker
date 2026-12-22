@@ -112,6 +112,7 @@ func skippedFor(r *leanexport.Result, fn string) string {
 // A sum type of variants with no fields is an inductive of constructors with
 // none, written ahead of the definitions, which derives DecidableEq.
 func TestASumOfNamesIsAnInductive(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "type Verdict struct { Allow, Ask, Deny }\n\nfn ask(v Verdict) Bool { v == Ask }\n",
 		"inductive Verdict where\n  | Allow\n  | Ask\n  | Deny\n  deriving Repr, DecidableEq\n",
 		"def ask (v : Verdict) : Bool := v == Verdict.Ask\n",
@@ -124,6 +125,7 @@ func TestASumOfNamesIsAnInductive(t *testing.T) {
 // A struct is a structure of its fields: a field read is its projection, a
 // record update Lean's `with`, and a constructor call the structure's mk.
 func TestAStructIsAStructure(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, `type Point struct {
   x Int
   y Int
@@ -149,6 +151,7 @@ fn shifted(p Point) Int { moved(p).y }
 // match on it a Lean match with the same arms; a variant with no fields named
 // in a pattern is its constructor.
 func TestASumWithFieldsIsAnInductiveAndItsMatchALeanMatch(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, `type Area struct { Source, Secret }
 
 type Action struct {
@@ -175,6 +178,7 @@ fn writeSecret() Action { Write(Secret) }
 // Option is Lean's Option, and Result an inductive of the file's with Ok and
 // Err, not Lean's Except, which says where a program stops.
 func TestOptionIsLeansOptionAndResultAnInductiveOfItsOwn(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, `fn parse(s String) Result[Int, String] {
   if s == "" { Err("empty") } else { Ok(1) }
 }
@@ -211,6 +215,7 @@ fn describe(r Result[Int, String]) Option[Int] {
 // == on values of a declared type compares them field by field, as the
 // program does: DecidableEq, derived.
 func TestEqualityOfADeclaredTypeIsFieldByField(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, `type User struct {
   name String
   age Int
@@ -241,6 +246,7 @@ fn other(a Shape, b Shape) Bool { a != b }
 // The guardrail's decide and strictest are written, with a theorem for each
 // ensures; and each theorem has a proof, by going through every action.
 func TestTheGuardrailPolicyIsWrittenWithItsTheorems(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, guardPolicy,
 		"theorem decide_ensures_1 (a : Action) : decide a != Verdict.Allow || a == Action.Write Area.Source || a == Action.Run Command.Plain := by sorry\n",
 		"theorem strictest_ensures_4 (a : Verdict) (b : Verdict) : strictest a b == a || strictest a b == b := by sorry\n",
@@ -259,6 +265,7 @@ func TestTheGuardrailPolicyIsWrittenWithItsTheorems(t *testing.T) {
 // A type that contains itself is not written yet: a function that uses one is
 // skipped, with the type named.
 func TestATypeThatContainsItselfIsSkipped(t *testing.T) {
+	t.Parallel()
 	r := export(t, `type Tree struct {
   Leaf
   Node(l Tree, v Int, r Tree)
@@ -292,6 +299,7 @@ fn count(f Forest) Int { 0 }
 // A type that holds a Float, a Rune, a dict or a function is not written: the
 // reason names its field.
 func TestATypeThatHoldsWhatLeanCannotSayIsSkipped(t *testing.T) {
+	t.Parallel()
 	r := export(t, `type Money struct { amount Float }
 
 type Glyph struct { c Rune }
@@ -333,6 +341,7 @@ fn f(o Option[Float]) Int { 0 }
 
 // A new type is a structure of one field, value.
 func TestANewTypeIsAStructureOfOneField(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, `type Age Int
 
 fn older(a Age) Age { Age(a.value + 1) }
@@ -353,6 +362,7 @@ fn years(a Age) Int {
 // is in its range, as one inside a tuple is: a struct field by field, an
 // Option by ∀, and a sum by a match on its variants.
 func TestATheoremBoundsTheIntsAndStringsOfADeclaredType(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, `type User struct {
   name String
   age Int
@@ -387,6 +397,7 @@ fn f(u User, s Shape, o Option[Int], fl Flag, c Code, us List[User]) Bool
 // The names the file declares for itself give way to the program's types: a
 // type called Bytes or Defect makes them Bytes_ and Defect_.
 func TestTheFilesOwnNamesHideNoTypeOfTheProgram(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, `type Bytes struct { n Int }
 
 type Defect struct { Minor, Major }
@@ -403,6 +414,7 @@ fn f(b Bytes, d Defect, s String) Int { b.n + len(s) }
 // A type of the program with the name of a type of Lean's that the file
 // writes would hide Lean's inside the namespace: it is not written.
 func TestATypeWithTheNameOfLeansOwnIsSkipped(t *testing.T) {
+	t.Parallel()
 	r := export(t, "type Option struct { Yes, No }\n\nfn f(o Option) Bool { o == Yes }\n\ntype Nat struct { n Int }\n\nfn g(n Nat) Int { n.n }\n", withTheorems)
 	for _, fn := range []string{"f", "g"} {
 		if why := skippedFor(r, fn); !strings.Contains(why, "the name of a type of Lean's") {
@@ -413,6 +425,7 @@ func TestATypeWithTheNameOfLeansOwnIsSkipped(t *testing.T) {
 
 // A field read off a sum type, which every variant has, takes it out of each.
 func TestAFieldReadOffASumIsAMatch(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, `type Shape struct {
   Circle(r Int)
   Square(side Int, r Int)
@@ -427,6 +440,7 @@ fn radius(s Shape) Int { s.r }
 // A type comes after the types it holds, whatever the order of the program;
 // a type only a function left out uses is not declared.
 func TestATypeIsDeclaredAfterTheTypesItHolds(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, `type Outer struct { inner Inner, n Int }
 
 type Inner struct { Low, High }
@@ -451,6 +465,7 @@ fn level(o Outer) Inner { o.inner }
 // nothing says, with no type written on it, leaves its function out, with a
 // reason that names the binding: Lean cannot work them out either.
 func TestABindingOfAGenericValueHasItsType(t *testing.T) {
+	t.Parallel()
 	r := export(t, `type Box[T] struct { item Option[T] }
 
 fn annotated(n Int) Bool {
@@ -493,6 +508,7 @@ fn same(n Int) Bool {
 // A generic type is a type of Lean's with parameters, and a value of it is
 // given its type, as a numeral in it would be a Nat.
 func TestAGenericTypeHasParameters(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, `type Pair[A, B] struct {
   first A
   second B
@@ -520,6 +536,7 @@ fn empty(b Box[String]) Bool { b.item == None }
 // A constructor pattern goes inside a tuple or a list pattern, and inside
 // another constructor pattern.
 func TestAConstructorPatternInsideAnother(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, `fn f(o Option[Option[Int]], p (Option[Int], Bool), xs List[Option[Int]]) Int {
   match o {
     Some(Some(0)) => 1,
@@ -544,6 +561,7 @@ func TestAConstructorPatternInsideAnother(t *testing.T) {
 // An arm with a guard whose body can stop is written with its `if` on a line
 // of its own, where Lean reads the `else` as the `if`'s.
 func TestAGuardedArmThatCanStop(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, `type Shape struct {
   Rectangle(w Int, h Int)
   Dot
@@ -562,6 +580,7 @@ fn area(s Shape) Int {
 
 // A field Lean gives a structure itself, mk, cannot be a field of one.
 func TestAFieldNamedAsLeansOwnIsSkipped(t *testing.T) {
+	t.Parallel()
 	r := export(t, "type Box struct { mk Int }\n\nfn f(b Box) Int { b.mk }\n", withTheorems)
 	if why := skippedFor(r, "f"); !strings.Contains(why, "its field mk") {
 		t.Errorf("reason %q", why)
@@ -573,6 +592,7 @@ func TestAFieldNamedAsLeansOwnIsSkipped(t *testing.T) {
 // capture the Nat a UInt is, nor one called Whisker the Whisker.Bytes a
 // String is.
 func TestATypeParameterCapturesNoNameOfTheFile(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, `type Box[Nat] struct {
   item Nat
   count UInt
@@ -603,6 +623,7 @@ fn label(x Tagged[Bool, Int]) Bool {
 // A letter the program declares a type as is not given to a parameter, which
 // would hide the type.
 func TestATypeParameterPassesOverALetterTheProgramDeclares(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, `type α struct { n Int }
 
 type Held[T] struct {
@@ -619,6 +640,7 @@ fn first(h Held[Bool]) Int { h.first.n }
 // Nor is a letter a field of the type has as its name, of any variant, which
 // would hide the parameter in the fields after it.
 func TestATypeParameterPassesOverALetterAFieldHas(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, `type Choice[T] struct {
   Hold(α Int, item T)
   Empty
@@ -654,6 +676,7 @@ fn second(p Pair[Bool]) Bool { p.second }
 // is left out with a reason that names the type. G2[Int] is bounded field by
 // field.
 func TestAGenericTypeReachedManyWaysIsCheckedOnce(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("type G0[T] struct { v T }\n")
 	for i := 1; i <= 30; i++ {

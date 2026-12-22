@@ -36,6 +36,7 @@ func leanRefusing(word string) Lean {
 // a line that says it is incomplete. The tries after the one Lean took a
 // proof in ask only for the others.
 func TestProveKeepsTheProofsLeanTookWhenTheTriesRunOut(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	var prompts []string
 	ai := func(_ context.Context, prompt string) (string, error) {
@@ -112,6 +113,7 @@ func TestProveKeepsTheProofsLeanTookWhenTheTriesRunOut(t *testing.T) {
 // other: every theorem is proved, and the source is as when one try proves
 // them all.
 func TestProveFinishesWithTheProofsOfEarlierTries(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	replies := []string{badEnsures1, "### proof sumTo_ensures_1\nhave h := sumTo_mul_two n\nomega\n"}
 	tries := 0
@@ -141,6 +143,7 @@ func TestProveFinishesWithTheProofsOfEarlierTries(t *testing.T) {
 // rests on: no proof of that try is kept, and the problem is reported as in
 // no theorem's proof. With none kept, there is no source.
 func TestProveKeepsNoProofOfATryWithAProblemInTheLemmas(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	reply := strings.Replace(badEnsures1, "    grind\n", "    grind\n    exact bad_lemma\n", 1)
 	ai := func(context.Context, string) (string, error) { return reply, nil }
@@ -165,6 +168,7 @@ func TestProveKeepsNoProofOfATryWithAProblemInTheLemmas(t *testing.T) {
 // try has that section left out: the proof kept, which Lean took, stays, and
 // the try proves the others beside it.
 func TestProveDoesNotUseASectionForAProofKeptFromATry(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	replies := []string{
 		badEnsures1,
@@ -194,6 +198,7 @@ func TestProveDoesNotUseASectionForAProofKeptFromATry(t *testing.T) {
 // An answer turned away before Lean sees it is reported as in no theorem's
 // proof.
 func TestProveReportsAnAnswerTurnedAwayAsInNoProof(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	ai := func(context.Context, string) (string, error) { return "### proof sumTo_ensures_1\nsorry\n", nil }
 	out, err := Prove(context.Background(), f, ai, leanRefusing("bad_tactic"), Options{Tries: 1})
@@ -210,6 +215,7 @@ func TestProveReportsAnAnswerTurnedAwayAsInNoProof(t *testing.T) {
 // theorem with no proof. The second try writes its whole answer again, lemmas
 // and all, which are not declared twice.
 func TestRealLeanTakesTheIncompleteFileButForItsSorry(t *testing.T) {
+	t.Parallel()
 	lean := realLean(t)
 	f := readSumTo(t)
 	ai := func(context.Context, string) (string, error) { return badEnsures1, nil }
@@ -238,6 +244,7 @@ func TestRealLeanTakesTheIncompleteFileButForItsSorry(t *testing.T) {
 // An answer that writes the lemmas kept again, as its last answer had them,
 // adds only the lemmas after them: none is declared twice.
 func TestLemmasWrittenAgainAreNotDeclaredTwice(t *testing.T) {
+	t.Parallel()
 	kept := Proofs{Lemmas: "theorem a : True := by\n  trivial\n"}
 	for _, c := range []struct{ again, want string }{
 		{"theorem a : True := by\n  trivial\n", "theorem a : True := by\n  trivial"},

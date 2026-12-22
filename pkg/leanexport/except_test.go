@@ -85,6 +85,7 @@ const defect = "inductive Defect where\n  | divByZero\n  | overflow\n  | index\n
 // Whisker's Lean library, which the file imports (#209). A division of Ints
 // can overflow too, the smallest by -1 (see int_test.go).
 func TestADivisionThatMayStopGivesAnExcept(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n\nfn rest(x UInt, y UInt) UInt { x % y }\n",
 		"def half (x : Int) (y : Int) : Except Whisker.Defect Int := do\n  if y == 0 then .error .divByZero\n  if x == -2 ^ 63 && y == -1 then .error .overflow\n  pure (Int.tdiv x y)\n",
 		"def rest (x : Nat) (y : Nat) : Except Whisker.Defect Nat := do\n  if y == 0 then .error .divByZero\n  pure (x % y)\n",
@@ -99,6 +100,7 @@ func TestADivisionThatMayStopGivesAnExcept(t *testing.T) {
 // division of floats: the function returns its value as before, and the file
 // declares no defects.
 func TestADivisionThatCannotStopIsWrittenAsBefore(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn half(n Int) Int { n / 2 }\n\nfn ratio(a Float, b Float) Float { a / b }\n",
 		"def half (n : Int) : Int := Int.tdiv n 2\n",
 		"def ratio (a : Float) (b : Float) : Float := a / b\n",
@@ -111,6 +113,7 @@ func TestADivisionThatCannotStopIsWrittenAsBefore(t *testing.T) {
 // A call of a function that can stop can stop too: what it gives is bound
 // with ←, and a function that calls none that can stop returns its value.
 func TestACallOfAFunctionThatCanStopIsBound(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n\nfn twice(x Int, y Int) Int { half(x, y) * 2 }\n\nfn same(x Int, y Int) Int { half(x, y) }\n\nfn plain(x Int) Bool { x > 1 }\n",
 		"def twice (x : Int) (y : Int) : Except Whisker.Defect Int := do\n  let __v1 : Int ← half x y\n  if __v1 * 2 < -2 ^ 63 || __v1 * 2 >= 2 ^ 63 then .error .overflow\n  pure (__v1 * 2)\n",
 		"def same (x : Int) (y : Int) : Except Whisker.Defect Int := do\n  half x y\n",
@@ -121,6 +124,7 @@ func TestACallOfAFunctionThatCanStopIsBound(t *testing.T) {
 // Each statement does what can stop in it before it binds or returns, in the
 // order the program does it; a binding that is thrown away still does it.
 func TestStatementsThatCanStop(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn f(x Int, y Int) Int {\n  q := x / y\n  _ := 1 / x\n  if q > 0 {\n    q % y\n  } else {\n    0\n  }\n}\n",
 		"def f (x : Int) (y : Int) : Except Whisker.Defect Int := do\n  if y == 0 then .error .divByZero\n  if x == -2 ^ 63 && y == -1 then .error .overflow\n  let q : Int := Int.tdiv x y\n  if x == 0 then .error .divByZero\n  if q > 0 then\n    if y == 0 then .error .divByZero\n    if q == -2 ^ 63 && y == -1 then .error .overflow\n    pure (Int.tmod q y)\n  else\n    pure 0\n",
 	)
@@ -129,6 +133,7 @@ func TestStatementsThatCanStop(t *testing.T) {
 // A branch whose value is not needed still runs, so what can stop in it is
 // written, under its condition.
 func TestABranchWithoutAReturnThatCanStop(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn f(b Bool, d Int) Int {\n  if b {\n    y := 1 / d\n  }\n  1\n}\n",
 		"def f (b : Bool) (d : Int) : Except Whisker.Defect Int := do\n  if b then\n    if d == 0 then .error .divByZero\n    let y : Int := Int.tdiv 1 d\n    pure ()\n  else\n    pure ()\n  pure 1\n",
 	)
@@ -138,6 +143,7 @@ func TestABranchWithoutAReturnThatCanStop(t *testing.T) {
 // it, and a match arm only when it is taken: what can stop in them stops only
 // then.
 func TestWhatRunsOnlySometimesStopsOnlyThen(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn both(x Int, y Int) Bool { x > 0 && x / y > 1 }\n\nfn either(x Int, y Int) Bool { x > 0 || x / y > 1 }\n\nfn pick(n Int, y Int) Int {\n  match n {\n    0 => 10 / y,\n    _ => 30\n  }\n}\n",
 		"def both (x : Int) (y : Int) : Except Whisker.Defect Bool := do\n  if x > 0 then\n    do\n      if y == 0 then .error .divByZero\n      if x == -2 ^ 63 && y == -1 then .error .overflow\n      pure (Int.tdiv x y > 1)\n  else\n    pure false\n",
 		"def either (x : Int) (y : Int) : Except Whisker.Defect Bool := do\n  if x > 0 then\n    pure true\n  else\n    do\n      if y == 0 then .error .divByZero\n      if x == -2 ^ 63 && y == -1 then .error .overflow\n      pure (Int.tdiv x y > 1)\n",
@@ -148,6 +154,7 @@ func TestWhatRunsOnlySometimesStopsOnlyThen(t *testing.T) {
 // A match or an && that can stop, used inside a larger expression, is bound
 // first, and its value used after.
 func TestWhatRunsOnlySometimesIsBoundWhenItIsUsed(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn pick(n Int, y Int) Int {\n  match n {\n    0 => 10 / y,\n    _ => 30\n  } + 1\n}\n\nfn both(x Int, y Int) Int {\n  if x > 0 && x / y > 1 { 1 } else { 0 }\n}\n",
 		"def pick (n : Int) (y : Int) : Except Whisker.Defect Int := do\n  let __v1 : Int ← do\n    match n with\n    | 0 => do\n      if y == 0 then .error .divByZero\n      pure (Int.tdiv 10 y)\n    | _ => pure 30\n  if __v1 + 1 < -2 ^ 63 || __v1 + 1 >= 2 ^ 63 then .error .overflow\n  pure (__v1 + 1)\n",
 		"def both (x : Int) (y : Int) : Except Whisker.Defect Int := do\n  let __v1 : Bool ← do\n    if x > 0 then\n      do\n        if y == 0 then .error .divByZero\n        if x == -2 ^ 63 && y == -1 then .error .overflow\n        pure (Int.tdiv x y > 1)\n    else\n      pure false\n  if __v1 then\n    pure 1\n  else\n    pure 0\n",
@@ -156,6 +163,7 @@ func TestWhatRunsOnlySometimesIsBoundWhenItIsUsed(t *testing.T) {
 
 // A match that takes a list apart, with an arm that can stop.
 func TestAListMatchWithAnArmThatCanStop(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn first(xs List[Int], d Int) Int {\n  match xs {\n    [] => 0,\n    [x, ..rest] => x / d\n  }\n}\n",
 		"def first (xs : List Int) (d : Int) : Except Whisker.Defect Int := do\n  match xs with\n  | [] => pure 0\n  | x :: rest => do\n      if d == 0 then .error .divByZero\n      if x == -2 ^ 63 && d == -1 then .error .overflow\n      pure (Int.tdiv x d)\n",
 	)
@@ -164,6 +172,7 @@ func TestAListMatchWithAnArmThatCanStop(t *testing.T) {
 // The theorem of a function that can stop states that it gives .ok and that
 // the ensures clause holds of what it gives, so a proof shows it does not stop.
 func TestTheTheoremOfAFunctionThatCanStopSaysItDoesNot(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn half(x Int, y Int) Int\n  requires y > 0\n  requires x >= 0\n  ensures result <= x\n{\n  x / y\n}\n",
 		"theorem half_ensures_1 (x : Int) (y : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (y_range : -2 ^ 63 ≤ y ∧ y < 2 ^ 63) (h1 : y > 0) (h2 : x >= 0) : match half x y with | .ok result => (result <= x) | .error _ => False := by sorry\n",
 	)
@@ -172,6 +181,7 @@ func TestTheTheoremOfAFunctionThatCanStopSaysItDoesNot(t *testing.T) {
 // A clause that can stop is worked out in Except too: a requires gives the
 // hypothesis that it gives .ok true, and an ensures the conclusion.
 func TestAClauseThatCanStopIsWorkedOutInExcept(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn f(x Int, y Int) Int\n  requires x / y > 0\n  ensures result + x / y > 0\n{\n  1\n}\n\nfn half(x Int, y Int) Int\n  requires y != 0\n  ensures result == x / y\n{\n  x / y\n}\n",
 		"theorem f_ensures_1 (x : Int) (y : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (y_range : -2 ^ 63 ≤ y ∧ y < 2 ^ 63) (h1 : ((if y == 0 then .error .divByZero else if x == -2 ^ 63 && y == -1 then .error .overflow else pure (Int.tdiv x y > 0)) : Except Whisker.Defect Bool) = .ok true) : ((if y == 0 then .error .divByZero else if x == -2 ^ 63 && y == -1 then .error .overflow else if f x y + Int.tdiv x y < -2 ^ 63 || f x y + Int.tdiv x y >= 2 ^ 63 then .error .overflow else pure (f x y + Int.tdiv x y > 0)) : Except Whisker.Defect Bool) = .ok true := by sorry\n",
 		"theorem half_ensures_1 (x : Int) (y : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (y_range : -2 ^ 63 ≤ y ∧ y < 2 ^ 63) (h1 : y != 0) : match half x y with | .ok result => (((if y == 0 then .error .divByZero else if x == -2 ^ 63 && y == -1 then .error .overflow else pure (result == Int.tdiv x y)) : Except Whisker.Defect Bool) = .ok true) | .error _ => False := by sorry\n",
@@ -180,6 +190,7 @@ func TestAClauseThatCanStopIsWorkedOutInExcept(t *testing.T) {
 
 // A clause that calls a function that can stop binds what it gives.
 func TestAClauseThatCallsAFunctionThatCanStop(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n\nfn g(x Int) Int\n  ensures result == half(x, 2)\n{\n  x / 2\n}\n",
 		"theorem g_ensures_1 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : (((half x 2) >>= fun (__v1 : Int) => pure (g x == __v1)) : Except Whisker.Defect Bool) = .ok true := by sorry\n",
 	)
@@ -187,6 +198,7 @@ func TestAClauseThatCallsAFunctionThatCanStop(t *testing.T) {
 
 // The name the theorem gives the result hides no function.
 func TestTheResultNameHidesNoFunction(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn result(x Int) Int { x }\n\nfn half(x Int, y Int) Int\n  ensures true\n{\n  x / y\n}\n",
 		": match half x y with | .ok result_ => true | .error _ => False := by sorry\n",
 	)
@@ -195,6 +207,7 @@ func TestTheResultNameHidesNoFunction(t *testing.T) {
 // Functions that call each other can stop together: one that divides makes
 // the other stop too.
 func TestMutuallyRecursiveFunctionsStopTogether(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn even(n Int, d Int) Bool {\n  if n == 0 { true } else { odd(n - 1, d) }\n}\nfn odd(n Int, d Int) Bool {\n  if n == 0 { 1 / d > 0 } else { even(n - 1, d) }\n}\n", leanexport.Options{})
 	for _, want := range []string{
 		"def even (n : Int) (d : Int) : Except Whisker.Defect Bool := do\n  if n == 0 then\n    pure true\n  else\n    if n - 1 < -2 ^ 63 || n - 1 >= 2 ^ 63 then .error .overflow\n    odd (n - 1) d\n",
@@ -209,6 +222,7 @@ func TestMutuallyRecursiveFunctionsStopTogether(t *testing.T) {
 
 // The file no longer says that a division by zero gives 0: it gives .error.
 func TestTheHeaderNoLongerSaysADivisionGivesZero(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn half(n Int, d Int) Int { n / d }\n", leanexport.Options{})
 	if strings.Contains(r.Source, "returns 0 when it divides by zero") {
 		t.Errorf("the header says a division by zero gives 0:\n%s", r.Source)
@@ -221,6 +235,7 @@ func TestTheHeaderNoLongerSaysADivisionGivesZero(t *testing.T) {
 
 // The namespace a file is written in names its defects.
 func TestTheDefectsAreInTheFilesNamespace(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn half(n Int, d Int) Int { n / d }\n", leanexport.Options{Language: "Tabby"})
 	if !strings.Contains(r.Source, ": Except Tabby.Defect Int := do") {
 		t.Errorf("got:\n%s", r.Source)
@@ -232,6 +247,7 @@ func TestTheDefectsAreInTheFilesNamespace(t *testing.T) {
 // range, or a list match on a literal), used inside a larger expression, is
 // bound as a `do` of its own, so that Lean reads its binding as part of it.
 func TestABoundMatchThatBindsItsSubject(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn pick(n Int, y Int) Int {\n  match n {\n    0 if y > 0 => 10 / y,\n    1..5 => n,\n    _ => 30\n  } + 1\n}\n\nfn first(n Int, d Int) Int {\n  match [n, n + 1] {\n    [] => 0,\n    [x, ..rest] => x / d\n  } + 1\n}\n",
 		"def pick (n : Int) (y : Int) : Except Whisker.Defect Int := do\n  let __v1 : Int ← do\n",
 		"def first (n : Int) (d : Int) : Except Whisker.Defect Int := do\n  if n + 1 < -2 ^ 63 || n + 1 >= 2 ^ 63 then .error .overflow\n  let __v1 : Int ← do\n",
@@ -241,6 +257,7 @@ func TestABoundMatchThatBindsItsSubject(t *testing.T) {
 // An ensures clause that is a match, of a function that can stop, stays in
 // the .ok arm of the theorem.
 func TestAMatchEnsuresOfAFunctionThatCanStop(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn half(x Int, y Int) Int\n  requires y != 0\n  ensures match result { 0 => true, _ => result != 0 }\n{\n  x / y\n}\n",
 		"theorem half_ensures_1 (x : Int) (y : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (y_range : -2 ^ 63 ≤ y ∧ y < 2 ^ 63) (h1 : y != 0) : match half x y with | .ok result => (match result with | 0 => true | _ => result != 0) | .error _ => False := by sorry\n",
 	)
@@ -249,6 +266,7 @@ func TestAMatchEnsuresOfAFunctionThatCanStop(t *testing.T) {
 // A parameter or a binding named pure does not hide the pure the monadic code
 // writes.
 func TestANameCalledPureHidesNothing(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn f(pure Int, y Int) Int { pure / y }\n\nfn g(x Int, y Int) Int {\n  pure := x\n  pure / y\n}\n\nfn pure(x Int) Int { x }\n\nfn h(x Int, y Int) Int { pure(x) / y }\n",
 		"def f (pure : Int) (y : Int) : Except Whisker.Defect Int := do\n  if y == 0 then .error .divByZero\n  if pure == -2 ^ 63 && y == -1 then .error .overflow\n  Pure.pure (Int.tdiv pure y)\n",
 		"def g (x : Int) (y : Int) : Except Whisker.Defect Int := do\n  let pure : Int := x\n  if y == 0 then .error .divByZero\n  if pure == -2 ^ 63 && y == -1 then .error .overflow\n  Pure.pure (Int.tdiv pure y)\n",
@@ -260,6 +278,7 @@ func TestANameCalledPureHidesNothing(t *testing.T) {
 // the statement, so that the ensures of a function that can stop, put on one
 // line in its arm, still reads as Lean's.
 func TestAMatchInAContractBindsItsSubjectOnOneLine(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn u(n Int, d Int) Int\n  ensures match n { 0 => true, 1..5 => true, _ => result == 2 }\n{\n  2 / d\n}\n\n"+
 		"fn w(n Int, d Int) Int\n  ensures match [n, d] { [] => true, [x, ..rest] => x + result > 0 }\n{\n  2 / d\n}\n\n"+
 		"fn v(n Int) Int\n  ensures match n { 0 => true, 1..5 => true, _ => result == 2 }\n{\n  2\n}\n",
@@ -272,6 +291,7 @@ func TestAMatchInAContractBindsItsSubjectOnOneLine(t *testing.T) {
 // A name called pure that a pattern of a contract binds does not hide the
 // pure the clause writes either.
 func TestAPatternOfAContractCalledPureHidesNothing(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn half(xs List[Int], d Int) Int\n  ensures match xs { [] => true, [pure, ..rest] => pure / d > 0 }\n{\n  1 / d\n}\n",
 		"| pure :: rest => if d == 0 then .error .divByZero else if pure == -2 ^ 63 && d == -1 then .error .overflow else Pure.pure (Int.tdiv pure d > 0)",
 	)
@@ -279,6 +299,7 @@ func TestAPatternOfAContractCalledPureHidesNothing(t *testing.T) {
 
 // Where nothing is called pure, pure is written by its short name.
 func TestPureIsWrittenShortWhereNothingHidesIt(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n")
 	if strings.Contains(r.Source, "Pure.pure") {
 		t.Errorf("got:\n%s", r.Source)
@@ -288,6 +309,7 @@ func TestPureIsWrittenShortWhereNothingHidesIt(t *testing.T) {
 // A guard that can stop is not written yet: the function is skipped, and the
 // reason names the guard.
 func TestAGuardThatCanStopIsSkipped(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn f(n Int, d Int) Int {\n  match n {\n    0 if 1 / d > 0 => 1,\n    _ => 2\n  }\n}\n", leanexport.Options{})
 	if why := skipped(r)["f"]; !strings.Contains(why, "the guard 1 / d > 0 can stop") {
 		t.Errorf("skipped: %v\n%s", r.Skipped, r.Source)
@@ -297,6 +319,7 @@ func TestAGuardThatCanStopIsSkipped(t *testing.T) {
 // A function that can stop and calls itself on the rest of a list is still
 // structural recursion, which Lean sees end by itself.
 func TestStructuralRecursionThatCanStop(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn sumDiv(xs List[Int], d Int) Int {\n  match xs {\n    [] => 0,\n    [x, ..rest] => x / d + sumDiv(rest, d)\n  }\n}\n", leanexport.Options{})
 	want := "def sumDiv (xs : List Int) (d : Int) : Except Whisker.Defect Int := do\n  match xs with\n  | [] => pure 0\n  | x :: rest => do\n      if d == 0 then .error .divByZero\n      if x == -2 ^ 63 && d == -1 then .error .overflow\n      let __v1 : Int ← sumDiv rest d\n      if Int.tdiv x d + __v1 < -2 ^ 63 || Int.tdiv x d + __v1 >= 2 ^ 63 then .error .overflow\n      pure (Int.tdiv x d + __v1)\n"
 	if !strings.Contains(r.Source, want) {
@@ -309,6 +332,7 @@ func TestStructuralRecursionThatCanStop(t *testing.T) {
 // tried, after the arms before it failed, as the program does: an arm never
 // reached does not stop the function, nor a clause of a contract.
 func TestAPatternThatCanStopStopsOnlyWhenItsArmIsTried(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn half(x Int, y Int) Int { x / y }\n\n"+
 		"fn g(n Int, d Int) Int {\n  match n {\n    0 => 1,\n    half(1, d) => 2,\n    _ => 3\n  }\n}\n\n"+
 		"fn r(n Int, d Int) Int {\n  match n {\n    0 => 1,\n    1..half(1, d) => 2,\n    _ => 3\n  }\n}\n\n"+
@@ -333,6 +357,7 @@ func TestAPatternThatCanStopStopsOnlyWhenItsArmIsTried(t *testing.T) {
 // gives it, as a match subject is: Lean would read 1 - 2 as a Nat, which is
 // 0, and refuse a division that cannot divide by zero.
 func TestADivisorOfLiteralsIsCheckedAtItsType(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn f(x Int) Int { x / (1 - 2) }\n\nfn g(x Int) Int { x % (1 - 2) }\n",
 		"def f (x : Int) : Except Whisker.Defect Int := do\n  if (1 : Int) - 2 < -2 ^ 63 || (1 : Int) - 2 >= 2 ^ 63 then .error .overflow\n  if ((1 : Int) - 2) == 0 then .error .divByZero\n  if x == -2 ^ 63 && ((1 : Int) - 2) == -1 then .error .overflow\n  pure (Int.tdiv x ((1 : Int) - 2))\n",
 		"def g (x : Int) : Except Whisker.Defect Int := do\n  if (1 : Int) - 2 < -2 ^ 63 || (1 : Int) - 2 >= 2 ^ 63 then .error .overflow\n  if ((1 : Int) - 2) == 0 then .error .divByZero\n  if x == -2 ^ 63 && ((1 : Int) - 2) == -1 then .error .overflow\n  pure (Int.tmod x ((1 : Int) - 2))\n",

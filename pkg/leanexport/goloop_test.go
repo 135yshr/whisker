@@ -17,6 +17,7 @@ const noteRecursion = "Some functions are recursive"
 // file asks for none. A byte read out of range stops it with .error .index,
 // once though the condition reads it twice.
 func TestAGoSearchLoopIsARecursiveDefinition(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Printable(s string) bool {\n\tfor i := 0; i < len(s); i++ {\n\t\tif s[i] < 0x21 || s[i] > 0x7e {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true\n}\n",
 		"fn printable(s String) Bool\n  ensures len(s) == 0 || result || !result\n{\n  lib.printable(s)\n}\n")
@@ -57,6 +58,7 @@ func TestAGoSearchLoopIsARecursiveDefinition(t *testing.T) {
 // is the function's; a loop whose body never returns is still written, and
 // gives none.
 func TestAGoRangeOverAnIntegerIsASearch(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Find(s string, b byte) int {\n\tfor i := range len(s) {\n\t\tif s[i] == b {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn -1\n}\n\n"+
 			"func Check(n, d int) int {\n\tfor range n {\n\t\t_ = 100 / d\n\t}\n\treturn n\n}\n",
@@ -85,6 +87,7 @@ func TestAGoRangeOverAnIntegerIsASearch(t *testing.T) {
 // bound again after it. A counter of an unsigned index is a Nat. A
 // definition that cannot stop returns its value as it is.
 func TestAGoFoldLoopCarriesItsVariables(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Sum(n uint8) uint32 {\n\tvar acc uint32\n\tc := int32(0)\n\tfor i := range n {\n\t\tacc += uint32(i)\n\t\tif i > 3 {\n\t\t\tc++\n\t\t}\n\t}\n\treturn acc + uint32(c)\n}\n\n"+
 			"func Count(s string, b byte) int {\n\tn := 0\n\tfor i := 0; i < len(s); i++ {\n\t\tif s[i] == b {\n\t\t\tn++\n\t\t}\n\t}\n\treturn n\n}\n",
@@ -129,6 +132,7 @@ func TestAGoFoldLoopCarriesItsVariables(t *testing.T) {
 // A loop after an if is written in each branch, and both call one
 // definition; it takes the variables it reads, in the order they were bound.
 func TestAGoLoopAfterAnIfHasOneDefinition(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func F(n int) int {\n\ts := 0\n\tif n > 3 {\n\t\ts = 1\n\t}\n\tlim := n / 2\n\tfor i := range n {\n\t\tif i == lim {\n\t\t\treturn i * s\n\t\t}\n\t}\n\treturn s\n}\n",
 		"fn f(n Int) Int { lib.f(n) }\n")
@@ -150,6 +154,7 @@ func TestAGoLoopAfterAnIfHasOneDefinition(t *testing.T) {
 // Two loops are two definitions, numbered in the order of the function; the
 // second reads what the first left.
 func TestTwoGoLoopsAreTwoDefinitions(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func F(s string) int {\n\tn := 0\n\tfor i := 0; i < len(s); i++ {\n\t\tn += int(s[i])\n\t}\n\tfor j := range 3 {\n\t\tif n == j {\n\t\t\treturn 1\n\t\t}\n\t}\n\treturn n\n}\n",
 		"fn f(s String) Int { lib.f(s) }\n")
@@ -175,6 +180,7 @@ func TestTwoGoLoopsAreTwoDefinitions(t *testing.T) {
 // where i is out of range, negative included; an unsigned index cannot be
 // negative, and a constant is written as it is.
 func TestAByteOfAGoString(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func At(s string, i int) byte { return s[i] }\n\nfunc AtU(s string, i uint8) byte { return s[i] }\n\nfunc Third(s string) byte { return s[2] }\n",
 		"fn at(s String, i Int) Int { lib.at(s, i) }\n\nfn atU(s String, i Int) Int { lib.atU(s, i) }\n\nfn third(s String) Int { lib.third(s) }\n")
@@ -197,6 +203,7 @@ func TestAByteOfAGoString(t *testing.T) {
 // j, after .error .index where a bound is negative or past the end, or i is
 // past j; the bounds can be of different types, and s[0:j] is s[:j].
 func TestAPartOfAGoString(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Mid(s string, i int, j uint8) string { return s[i:j] }\n\nfunc From(s string, i int) string { return s[i:] }\n\nfunc To(s string, j int32) string { return s[0:j] }\n\nfunc Tail(s string) string { return s[1:] + s[:] }\n",
 		"fn mid(s String, i Int, j Int) String { lib.mid(s, i, j) }\n\nfn from(s String, i Int) String { lib.from(s, i) }\n\nfn to(s String, j Int) String { lib.to(s, j) }\n\nfn tail(s String) String { lib.tail(s) }\n")
@@ -224,6 +231,8 @@ func TestAPartOfAGoString(t *testing.T) {
 // Where Go's int is 32 bits, as on GOARCH=386, the index and its bounds are
 // Int32s, and the counter still an Int: the loop keeps Go's widths.
 func TestAGoLoopKeepsTheWidthOfA32BitInt(t *testing.T) {
+	// Not parallel: it sets GOOS and GOARCH, which the compiler's Go commands
+	// read from the process environment.
 	t.Setenv("GOOS", "linux")
 	t.Setenv("GOARCH", "386")
 	r := exportGo(t,
@@ -240,6 +249,7 @@ func TestAGoLoopKeepsTheWidthOfA32BitInt(t *testing.T) {
 // [AC7] A range over the runes of a string is not written until runes are:
 // the Go function is skipped, and so is the function that calls it.
 func TestAGoRangeOverTheRunesOfAStringIsSkipped(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t, "func F(s string) int {\n\tn := 0\n\tfor _, r := range s {\n\t\tn += int(r)\n\t}\n\treturn n\n}\n",
 		"fn f(s String) Int { lib.f(s) }\n")
 	if len(r.Skipped) != 2 || r.Skipped[0].Func != "lib.F" || !strings.Contains(r.Skipped[0].Reason, "the runes of a string are not supported") ||
@@ -253,6 +263,7 @@ func TestAGoRangeOverTheRunesOfAStringIsSkipped(t *testing.T) {
 // function calls it and the file is not written. So is a function with a
 // loop that calls itself, which a loop's definition would be defined with.
 func TestAGoLoopVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ goSrc, why string }{
 		"a loop inside a loop": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tfor j := 0; j < n; j++ {\n\t\t\ts += j\n\t\t}\n\t}\n\treturn s\n}\n", "a loop inside a loop is not read"},
 		"a condition only":     {"func F(n int) int {\n\tfor n > 0 {\n\t\tn--\n\t}\n\treturn n\n}\n", "a loop with only a condition is not read"},
@@ -260,6 +271,7 @@ func TestAGoLoopVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 		"recursion":            {"func F(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\tfor i := range n {\n\t\tif i > 5 {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn F(n - 1)\n}\n", "a function that calls itself, directly or through others, is not read when it has a loop"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			_, _, errs := checkGoFiles(t, map[string]string{"lib/lib.go": "package lib\n\n" + tc.goSrc}, "fn f(n Int) Int { lib.f(n) }\n")
 			if len(errs) != 1 || !strings.Contains(errs[0].Error(), tc.why) {
 				t.Errorf("check: %v", errs)
@@ -270,11 +282,13 @@ func TestAGoLoopVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 
 // A fold whose body also returns is not written, as verify does not read it.
 func TestAGoLoopVerifyDoesNotWriteIsSkipped(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ goSrc, why string }{
 		"a fold that returns": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tif i > 3 {\n\t\t\treturn s\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n",
 			"lib/lib.go:7: the loop assigns s, declared outside it, and also returns, which is not supported yet"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			r := exportGo(t, tc.goSrc, "fn f(n Int) Int { lib.f(n) }\n")
 			if len(r.Skipped) != 2 || r.Skipped[0].Func != "lib.F" || !strings.Contains(r.Skipped[0].Reason, tc.why) ||
 				r.Skipped[1].Reason != "it calls lib.F, which cannot be exported" {
@@ -290,6 +304,7 @@ func TestAGoLoopVerifyDoesNotWriteIsSkipped(t *testing.T) {
 // A loop whose body calls a Go function that cannot be written leaves the
 // function out with that reason, and its loop's definition goes with it.
 func TestAGoLoopThatCallsWhatCannotBeWrittenGoesWithItsFunction(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func F(n int) int {\n\tfor i := range n {\n\t\tif G(i) {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn n\n}\n\nfunc G(i int) bool { return len([]rune(\"ab\")) > i }\n",
 		"fn f(n Int) Int { lib.f(n) }\n")

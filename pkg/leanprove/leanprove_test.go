@@ -54,6 +54,7 @@ simp [sumTo_mul_two]
 ` + "```\n"
 
 func TestReadFindsTheTheoremsAndDefinitions(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	if f.Namespace != "Whisker" {
 		t.Errorf("namespace %q", f.Namespace)
@@ -95,6 +96,7 @@ end Whisker
 // [14] A termination section names a Go function's definition as the file
 // does, and its clause goes under that definition.
 func TestATerminationSectionNamesAGoDefinition(t *testing.T) {
+	t.Parallel()
 	f, err := Read(goDepth)
 	if err != nil {
 		t.Fatal(err)
@@ -113,6 +115,7 @@ func TestATerminationSectionNamesAGoDefinition(t *testing.T) {
 }
 
 func TestReadWantsAnExportedFile(t *testing.T) {
+	t.Parallel()
 	if _, err := Read("theorem x : True := by sorry\n"); err == nil {
 		t.Error("a file with no namespace was read")
 	}
@@ -121,6 +124,7 @@ func TestReadWantsAnExportedFile(t *testing.T) {
 // The line that says a theorem in English stays above it, and the proof goes
 // under the theorem, as it does where there is none (#210).
 func TestAssemblePutsEachProofInItsPlace(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	p, err := f.ParseReply(sumToReply)
 	if err != nil {
@@ -184,6 +188,7 @@ end Whisker
 }
 
 func TestAssembleLeavesSorryWhereNoProofCame(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	got := f.Assemble(Proofs{Theorems: map[string]string{"sumTo_ensures_2": "simp"}})
 	if !strings.Contains(got, "sumTo n <= n * 1000000 := by sorry\n") {
@@ -195,6 +200,7 @@ func TestAssembleLeavesSorryWhereNoProofCame(t *testing.T) {
 }
 
 func TestParseReplyTurnsAwayANameTheFileDoesNotHave(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	for _, reply := range []string{
 		"### proof sumTo_ensures_3\nsimp\n",
@@ -207,6 +213,7 @@ func TestParseReplyTurnsAwayANameTheFileDoesNotHave(t *testing.T) {
 }
 
 func TestCheckTurnsAwayWhatCouldChangeAStatementOrSkipAProof(t *testing.T) {
+	t.Parallel()
 	cases := map[string]Proofs{
 		"sorry":                      {Theorems: map[string]string{"t": "sorry"}},
 		"admit":                      {Theorems: map[string]string{"t": "admit"}},
@@ -232,6 +239,7 @@ func TestCheckTurnsAwayWhatCouldChangeAStatementOrSkipAProof(t *testing.T) {
 }
 
 func TestCheckTakesAnOrdinaryProof(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	p, err := f.ParseReply(sumToReply)
 	if err != nil {
@@ -257,6 +265,7 @@ const cleanAxioms = `'Whisker.sumTo' does not depend on any axioms
 `
 
 func TestFileCheckTakesOnlyLeansOwnAxioms(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	cases := []struct {
 		name   string
@@ -282,6 +291,7 @@ func TestFileCheckTakesOnlyLeansOwnAxioms(t *testing.T) {
 }
 
 func TestFileCheckAsksForTheAxiomsOfEveryDeclaration(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	var seen string
 	lean := func(_ context.Context, src string) (Run, error) {
@@ -299,6 +309,7 @@ func TestFileCheckAsksForTheAxiomsOfEveryDeclaration(t *testing.T) {
 }
 
 func TestProveShowsTheAIWhatWentWrongAndTriesAgain(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	var prompts []string
 	replies := []string{
@@ -340,6 +351,7 @@ func TestProveShowsTheAIWhatWentWrongAndTriesAgain(t *testing.T) {
 }
 
 func TestProveStopsWhenTheTriesRunOut(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	calls := 0
 	ai := func(context.Context, string) (string, error) {
@@ -356,6 +368,7 @@ func TestProveStopsWhenTheTriesRunOut(t *testing.T) {
 }
 
 func TestCheckLetsAQuotedNameThrough(t *testing.T) {
+	t.Parallel()
 	// A function called axiom is exported as «axiom»: a name, not a command.
 	p := Proofs{Theorems: map[string]string{"t": "simp [«axiom», «end»]"}}
 	if err := p.Check(); err != nil {
@@ -371,6 +384,7 @@ func TestCheckLetsAQuotedNameThrough(t *testing.T) {
 // seems to hold but Lean reads outside it: between two comments, or between
 // two character literals.
 func TestCheckDoesNotLetMarksHideACommand(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{
 		"/- « -/ axiom cheat : False /- » -/",
 		"/-«-/axiom cheat : False/-»-/",
@@ -395,6 +409,7 @@ func TestCheckDoesNotLetMarksHideACommand(t *testing.T) {
 }
 
 func TestAssembleKeepsTheLayoutOfAnIndentedProof(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	got := f.Assemble(Proofs{
 		Theorems:    map[string]string{"sumTo_ensures_1": "\n    skip\n    omega\n"},
@@ -409,6 +424,7 @@ func TestAssembleKeepsTheLayoutOfAnIndentedProof(t *testing.T) {
 }
 
 func TestFileCheckDoesNotTakeALeanThatFailed(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	lean := func(context.Context, string) (Run, error) { return Run{Output: cleanAxioms, Status: 1}, nil }
 	v, err := f.Check(context.Background(), f.Source, lean)
@@ -421,6 +437,7 @@ func TestFileCheckDoesNotTakeALeanThatFailed(t *testing.T) {
 }
 
 func TestProveSaysWhatWentWrongAfterAnEmptyAnswer(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	var prompts []string
 	ai := func(_ context.Context, prompt string) (string, error) {
@@ -439,6 +456,7 @@ func TestProveSaysWhatWentWrongAfterAnEmptyAnswer(t *testing.T) {
 }
 
 func TestProveKeepsWhatLeanSaidWhenTheFileIsLong(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	var prompts []string
 	ai := func(_ context.Context, prompt string) (string, error) {
@@ -474,6 +492,7 @@ func TestProveKeepsWhatLeanSaidWhenTheFileIsLong(t *testing.T) {
 // TestExcerptShowsTheLastErrorWhenTheWindowsDoNotFit gives up the lines
 // around the errors before the lines of the errors.
 func TestExcerptShowsTheLastErrorWhenTheWindowsDoNotFit(t *testing.T) {
+	t.Parallel()
 	src := strings.Repeat("-- padding padding padding\n", 3000)
 	var output strings.Builder
 	for at := 10; at <= 2990; at += 10 {
@@ -491,6 +510,7 @@ func TestExcerptShowsTheLastErrorWhenTheWindowsDoNotFit(t *testing.T) {
 // TestExcerptShortensALongLineBesideAnError keeps the line of an error even
 // beside a line longer than the room for the file.
 func TestExcerptShortensALongLineBesideAnError(t *testing.T) {
+	t.Parallel()
 	src := "a\n" + strings.Repeat("x", 500) + "\nomega\n"
 	got := excerpt(src, "Proof.lean:3:0: error: no\n", 300)
 	if !strings.Contains(got, "   3  omega") || !strings.Contains(got, " ... (cut)") {
@@ -501,6 +521,7 @@ func TestExcerptShortensALongLineBesideAnError(t *testing.T) {
 // TestExcerptCutsAFileWithNoErrorLine shows the start of a long file when
 // Lean named no line.
 func TestExcerptCutsAFileWithNoErrorLine(t *testing.T) {
+	t.Parallel()
 	src := strings.Repeat("-- padding\n", 100)
 	if got := excerpt(src, "", 50); !strings.HasSuffix(got, "... (cut)") || !strings.HasPrefix(got, "   1  -- padding") {
 		t.Errorf("excerpt:\n%s", got)
@@ -511,6 +532,7 @@ func TestExcerptCutsAFileWithNoErrorLine(t *testing.T) {
 }
 
 func TestRunCommandSendsThePromptAndReadsTheReply(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("cat"); err != nil {
 		t.Skip("no cat here")
 	}
@@ -525,6 +547,7 @@ func TestRunCommandSendsThePromptAndReadsTheReply(t *testing.T) {
 }
 
 func TestRunCommandSaysWhenTheProgramIsMissing(t *testing.T) {
+	t.Parallel()
 	for _, command := range []string{"", "./no-such-ai --flag"} {
 		if _, err := RunCommand(command, t.TempDir()); err == nil {
 			t.Errorf("%q was taken", command)
@@ -533,6 +556,7 @@ func TestRunCommandSaysWhenTheProgramIsMissing(t *testing.T) {
 }
 
 func TestProveReportsAnAIThatCannotBeAsked(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	ai := func(context.Context, string) (string, error) { return "", errors.New("not found") }
 	if _, err := Prove(context.Background(), f, ai, fakeLean(""), Options{Tries: 3}); err == nil {
@@ -543,6 +567,7 @@ func TestProveReportsAnAIThatCannotBeAsked(t *testing.T) {
 // TestRealLeanTakesTheAssembledProof checks the assembled file with Lean
 // itself, when Lean is installed.
 func TestRealLeanTakesTheAssembledProof(t *testing.T) {
+	t.Parallel()
 	bin, err := lookLean()
 	if err != nil {
 		t.Skip(err)
@@ -595,6 +620,7 @@ end Whisker
 `
 
 func TestAProtectedTheoremIsProvedAsAnyOther(t *testing.T) {
+	t.Parallel()
 	f, err := Read(protectedID)
 	if err != nil {
 		t.Fatal(err)

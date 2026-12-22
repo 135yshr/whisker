@@ -10,6 +10,7 @@ import (
 var withTheorems = leanexport.Options{Theorems: true}
 
 func TestContractBecomesATheorem(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn f(x Int) Int
   requires x > 0
   ensures result >= x
@@ -25,6 +26,7 @@ func TestContractBecomesATheorem(t *testing.T) {
 }
 
 func TestOneTheoremPerEnsuresAndOneHypothesisPerRequires(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn g(a Int, b Int) Int
   requires a > 0
   requires b > 0
@@ -45,6 +47,7 @@ func TestOneTheoremPerEnsuresAndOneHypothesisPerRequires(t *testing.T) {
 }
 
 func TestACalleeOfAContractIsDefinedBeforeTheTheorem(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn f(x Int) Int
   ensures positive(result)
 {
@@ -59,6 +62,7 @@ fn positive(n Int) Bool { n > 0 }
 }
 
 func TestNoEnsuresNoTheorem(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn f(x Int) Int\n  requires x > 0\n{\n  x\n}\n", withTheorems)
 	if strings.Contains(r.Source, "theorem") {
 		t.Errorf("only requires, so no theorem:\n%s", r.Source)
@@ -66,6 +70,7 @@ func TestNoEnsuresNoTheorem(t *testing.T) {
 }
 
 func TestAFunctionThatWasSkippedHasNoTheorem(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn f(n Int) Int
   ensures result >= 0
 {
@@ -79,6 +84,7 @@ func TestAFunctionThatWasSkippedHasNoTheorem(t *testing.T) {
 }
 
 func TestTheoremsAreOffUnlessAsked(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn f(x Int) Int\n  ensures result >= x\n{\n  x\n}\n", leanexport.Options{})
 	if strings.Contains(r.Source, "theorem") {
 		t.Errorf("no theorems without the option:\n%s", r.Source)

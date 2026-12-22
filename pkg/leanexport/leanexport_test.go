@@ -49,6 +49,7 @@ func golden(t *testing.T, name, got string) {
 // An addition of Ints is checked against the 64-bit range, which it may
 // leave.
 func TestAddChecksTheRange(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn add(a Int, b Int) Int { a + b }\n", leanexport.Options{})
 	if !strings.Contains(r.Source, "def add (a : Int) (b : Int) : Except Whisker.Defect Int := do\n  if a + b < -2 ^ 63 || a + b >= 2 ^ 63 then .error .overflow\n  pure (a + b)\n") {
 		t.Errorf("got:\n%s", r.Source)
@@ -57,6 +58,7 @@ func TestAddChecksTheRange(t *testing.T) {
 }
 
 func TestIfElseWithLet(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn classify(x Int) Int {
   if x < 0 {
     -1
@@ -74,6 +76,7 @@ func TestIfElseWithLet(t *testing.T) {
 }
 
 func TestMatchIsALeanMatch(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn name(n Int) Int {
   match n {
     0 => 10,
@@ -96,6 +99,7 @@ fn size(n Int) Int {
 }
 
 func TestRecursionAndMutualRecursion(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn fact(n Int) Int {
   if n <= 1 { 1 } else { n * fact(n - 1) }
 }
@@ -116,6 +120,7 @@ fn odd(n Int) Bool {
 }
 
 func TestCalleesComeFirst(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn top(x Int) Int { mid(x) + 1 }
 fn mid(x Int) Int { low(x) + 1 }
 fn low(x Int) Int { x }
@@ -127,6 +132,7 @@ fn low(x Int) Int { x }
 }
 
 func TestWhatCannotBeExportedSaysWhy(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn show(n Int) Int {
   t := toString(n)
   n
@@ -151,6 +157,7 @@ fn fine(n Int) Int { n }
 }
 
 func TestLeanReservedWordsAreQuoted(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn def(fun Int) Int { fun + 1 }\n", leanexport.Options{})
 	if !strings.Contains(r.Source, "def «def» («fun» : Int) : Except Whisker.Defect Int := do\n  if «fun» + 1 < -2 ^ 63 || «fun» + 1 >= 2 ^ 63 then .error .overflow\n  pure («fun» + 1)") {
 		t.Errorf("reserved names are quoted:\n%s", r.Source)
@@ -161,6 +168,7 @@ func TestLeanReservedWordsAreQuoted(t *testing.T) {
 }
 
 func TestADivisionThatCanStopIsAnExceptAndSaidInTheHeader(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn half(n Int, d Int) Int { n / d }\n", leanexport.Options{})
 	head, _, _ := strings.Cut(r.Source, "namespace")
 	if !strings.Contains(head, "Except") || !strings.Contains(r.Source, "if d == 0 then .error .divByZero") {
@@ -173,6 +181,7 @@ func TestADivisionThatCanStopIsAnExceptAndSaidInTheHeader(t *testing.T) {
 
 // The name the match subject is bound to must not be one the function uses.
 func TestAMatchBinderDoesNotShadowTheFunctionsNames(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn f(__s Int, n Int) Int {\n  match n {\n    1..9 => __s,\n    _ => 0\n  }\n}\n", leanexport.Options{})
 	if !strings.Contains(r.Source, "let __s_ := n") || !strings.Contains(r.Source, "then __s else") {
 		t.Errorf("the binder should be __s_ and the parameter __s left alone:\n%s", r.Source)

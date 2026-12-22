@@ -47,6 +47,7 @@ func realLean(t *testing.T) Lean {
 // no proof of its theorem can be taken: Lean proves the theorem false. The
 // statement is the one the export wrote, which states that half gives .ok.
 func TestATheoremOfAFunctionThatCanStopIsFalseWhereItStops(t *testing.T) {
+	t.Parallel()
 	f := exportWhisker(t, "fn half(x Int, y Int) Int\n  ensures result == x / y\n{\n  x / y\n}\n")
 	statement := "match half x y with | .ok result => (((if y == 0 then .error .divByZero else if x == -2 ^ 63 && y == -1 then .error .overflow else pure (result == Int.tdiv x y)) : Except Whisker.Defect Bool) = .ok true) | .error _ => False"
 	ranges := "(x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (y_range : -2 ^ 63 ≤ y ∧ y < 2 ^ 63)"

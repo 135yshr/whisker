@@ -19,6 +19,7 @@ func lines(r *leanexport.Result) []string {
 }
 
 func TestAFunctionThatIsNotPureIsSkipped(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn abs(x Int) Int
   ensures result >= 0
 {
@@ -38,6 +39,7 @@ effect fn impure(x Int) Int {
 }
 
 func TestSkippedComeInTheOrderOfTheFile(t *testing.T) {
+	t.Parallel()
 	r := export(t, `effect fn first(x Int) Int { x }
 fn loopy(n Int) Int {
   t := toString(n)
@@ -57,6 +59,7 @@ effect fn last(x Int) Int { x }
 }
 
 func TestWhiskerSaysTheSameWords(t *testing.T) {
+	t.Parallel()
 	r := export(t, `effect fn impure(x Int) Int {
   print(x)
   x
@@ -76,12 +79,14 @@ fn id(x Int) Int { x }
 // and a call of a binding that took a builtin's name over is named by the
 // binding: `flatMap` and `map`.
 func TestAnUnsupportedCallIsNamedAsWritten(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"a builtin": "fn f(xs List[Int]) Int {\n  len(flatMap(xs, fn(x) { [x] }))\n}\n",
 		"a binding": "map := fn(x) { 1 }\nfn f(x Int) Int {\n  map(x)\n}\n",
 	}
 	for name, src := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			r := export(t, src, leanexport.Options{})
 			got := strings.Join(lines(r), "\n")
 			if !strings.Contains(got, "it calls ") || strings.Contains(got, "lick") {

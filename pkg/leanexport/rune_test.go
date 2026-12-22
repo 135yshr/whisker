@@ -9,6 +9,7 @@ import (
 // has a Rune in it is left out, with the reason: a theorem about Chars would not
 // be one about every Rune.
 func TestARuneIsNotExported(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"param":  "fn isLower(c Rune) Bool {\n  c >= 'a' && c <= 'z'\n}\n",
 		"result": "fn f() Rune { 'a' }\n",

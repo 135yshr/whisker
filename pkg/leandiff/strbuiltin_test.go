@@ -2,6 +2,7 @@ package leandiff
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/leanexport"
@@ -66,23 +67,29 @@ func runtimeOutcome(call func() rt.Value) (o Outcome) {
 // matches that overlap: replace with nothing to search for, and pad to a
 // width past 2^20, stop as the runtime stops, with .error .panic.
 func TestTheStringBuiltinsAgreeWithTheRuntime(t *testing.T) {
+	t.Parallel()
 	eval := needLean(t)
 	f, defs := exported(t, strBuiltinsWhisker)
 	if len(defs) != 10 {
 		t.Fatalf("defs: %+v", defs)
 	}
-	rep, err := Compare(context.Background(), Config{File: f, Defs: defs, Seed: 11, Count: 30, Run: strBuiltinRun, Eval: eval})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rep.Failed() {
-		t.Fatalf("%s\n%v", rep.Summary(), rep.Problems())
-	}
-	for _, d := range rep.Defs {
-		if d.Compared == 0 {
-			t.Errorf("%s is compared on no input: %s", d.Def.Name, d.Left)
+	// The inputs drawn and the chosen ones are evaluated by Leans of their
+	// own, at once: pad, which takes long to pad to 2^20, by two of them.
+	t.Run("drawn", func(t *testing.T) {
+		t.Parallel()
+		rep, err := Compare(context.Background(), Config{File: f, Defs: defs, Seed: 11, Count: 30, Run: strBuiltinRun, Eval: eval})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
+		if rep.Failed() {
+			t.Fatalf("%s\n%v", rep.Summary(), rep.Problems())
+		}
+		for _, d := range rep.Defs {
+			if d.Compared == 0 {
+				t.Errorf("%s is compared on no input: %s", d.Def.Name, d.Left)
+			}
+		}
+	})
 
 	// The chosen inputs: each string with each separator, and the indexes
 	// and widths at the edges of what the runtime clamps and refuses.
@@ -93,18 +100,31 @@ func TestTheStringBuiltinsAgreeWithTheRuntime(t *testing.T) {
 	for i := range defs {
 		byName[defs[i].Name] = &defs[i]
 	}
-	var evals []evaluation
-	var want []Outcome
-	add := func(name string, args ...rt.Value) {
+	// chosen holds the inputs each Lean evaluates, and what the runtime
+	// gives on them, by the name of its subtest.
+	type inputs struct {
+		evals []evaluation
+		want  []Outcome
+	}
+	chosen := map[string]*inputs{}
+	var groups []string
+	addTo := func(group, name string, args ...rt.Value) {
 		d := byName[name]
-		evals = append(evals, evaluation{def: d, args: args})
+		in := chosen[group]
+		if in == nil {
+			in = &inputs{}
+			chosen[group] = in
+			groups = append(groups, group)
+		}
+		in.evals = append(in.evals, evaluation{def: d, args: args})
 		o, rerr := strBuiltinRun(d, [][]rt.Value{args})
 		if rerr != nil {
 			t.Fatal(rerr)
 		}
-		want = append(want, o[0])
+		in.want = append(in.want, o[0])
 	}
-	for _, s := range strs {
+	add := func(name string, args ...rt.Value) { addTo("chosen", name, args...) }
+	for k, s := range strs {
 		v := rt.NewString(s)
 		add("up", v)
 		add("low", v)
@@ -119,7 +139,7 @@ func TestTheStringBuiltinsAgreeWithTheRuntime(t *testing.T) {
 			add("pos", v, w)
 		}
 		for _, n := range widths {
-			add("wide", v, rt.NewInt(n))
+			addTo(fmt.Sprintf("chosen pad %d", 1+2*k/len(strs)), "wide", v, rt.NewInt(n))
 		}
 		for _, i := range []int64{-1 << 63, -2, 0, 1, 3, 1<<63 - 1} {
 			for _, j := range []int64{-1, 0, 2, 1<<63 - 1} {
@@ -127,14 +147,20 @@ func TestTheStringBuiltinsAgreeWithTheRuntime(t *testing.T) {
 			}
 		}
 	}
-	c := Config{File: f, Defs: defs, Eval: eval, PerInput: InputTimeout, Start: StartTimeout}
-	results, stuck, err := c.evaluate(context.Background(), evals)
-	if err != nil || stuck >= 0 {
-		t.Fatalf("lean did not evaluate them all: %v (stuck at %d)", err, stuck)
-	}
-	for i, e := range evals {
-		if !agree(want[i], results[i]) {
-			t.Errorf("%s on %s: Go %s, Lean %s", e.def.Name, showArgs(e.def, e.args), showOutcome(want[i]), results[i])
-		}
+	for _, group := range groups {
+		in := chosen[group]
+		t.Run(group, func(t *testing.T) {
+			t.Parallel()
+			c := Config{File: f, Defs: defs, Eval: eval, PerInput: InputTimeout, Start: StartTimeout}
+			results, stuck, err := c.evaluate(context.Background(), in.evals)
+			if err != nil || stuck >= 0 {
+				t.Fatalf("lean did not evaluate them all: %v (stuck at %d)", err, stuck)
+			}
+			for i, e := range in.evals {
+				if !agree(in.want[i], results[i]) {
+					t.Errorf("%s on %s: Go %s, Lean %s", e.def.Name, showArgs(e.def, e.args), showOutcome(in.want[i]), results[i])
+				}
+			}
+		})
 	}
 }

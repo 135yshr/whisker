@@ -18,6 +18,7 @@ import (
 // many calls there are, ahead of the definitions; the models are not among
 // what is exported, and Lean takes the file.
 func TestACallOfAStdFunctionIsACallOfItsModelWrittenOnce(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"import (\n\t\"strings\"\n\t\"unicode\"\n\t\"unicode/utf8\"\n)\n\n"+
 			"func Shout(s string) string { return strings.ToUpper(s) + strings.ToUpper(\"!\") }\n\n"+
@@ -62,6 +63,7 @@ func TestACallOfAStdFunctionIsACallOfItsModelWrittenOnce(t *testing.T) {
 // handed to its model where Go hands it: unicode.IsSpace by its model, a
 // function of the module by its definition, and a table by its runs.
 func TestAFunctionOrATableHandedToAModelIsHandedOn(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"import (\n\t\"strings\"\n\t\"unicode\"\n)\n\n"+
 			"func vowel(r rune) bool { return r == 'a' || r == 'e' }\n\n"+
@@ -82,6 +84,8 @@ func TestAFunctionOrATableHandedToAModelIsHandedOn(t *testing.T) {
 // string. So is a model where the target's int is narrower than the 64 bits
 // the models are written for.
 func TestAModelThatCannotBeWrittenSkipsItsCallers(t *testing.T) {
+	// Not parallel: it sets GOOS and GOARCH, which the compiler's Go commands
+	// read from the process environment.
 	r := exportGo(t,
 		"import \"strings\"\n\nfunc odd(r rune) bool { return 10/int(r) > 1 }\n\n"+
 			"func Odd(s string) int { return strings.IndexFunc(s, odd) }\n",
@@ -111,6 +115,7 @@ func TestAModelThatCannotBeWrittenSkipsItsCallers(t *testing.T) {
 // reason that names what is not written and says it is left to an issue of
 // its own.
 func TestRegexpJSONAndTimeSkipTheFunctionWithAReason(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"import (\n\t\"encoding/json\"\n\t\"regexp\"\n\t\"time\"\n)\n\n"+
 			"func Digits(s string) bool { return regexp.MustCompile(`^[0-9]+$`).MatchString(s) }\n\n"+
@@ -143,6 +148,7 @@ func TestRegexpJSONAndTimeSkipTheFunctionWithAReason(t *testing.T) {
 // empty string to search for, and pad wider than 2^20 either way, give
 // .error .panic, as the program stops there.
 func TestTheStringBuiltinsAreTheModelsOfWhatTheRuntimeCalls(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t,
 		"fn up(s String) String { upper(s) }\n\n"+
 			"fn low(s String) String { lower(s) }\n\n"+
@@ -184,6 +190,7 @@ func TestTheStringBuiltinsAreTheModelsOfWhatTheRuntimeCalls(t *testing.T) {
 // the core lemmas and the lemma of the models the file writes beside them,
 // strings.Join_Split, which Lean takes resting on its own axioms alone.
 func TestJoinOfSplitIsProvedWithTheModelsLemmas(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn roundTrip(s String, sep String) String\n  ensures result == s\n{\n  join(split(s, sep), sep)\n}\n",
 		"theorem roundTrip_ensures_1 (s : Whisker.Bytes) (sep : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (sep_lt : sep.length < 2 ^ 63) : roundTrip s sep == s := by sorry\n",
 		"theorem strings.Join_Split (s sep : Whisker.Bytes) : strings.Join (strings.Split s sep) sep = s",

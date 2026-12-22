@@ -13,6 +13,7 @@ import (
 // as verify does not read it: the Whisker function is skipped, while the Go
 // function is written.
 func TestAGoSliceParameterIsAList(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func At(xs []int64, i int) int64 { return xs[i] }\n\n"+
 			"func Mid(xs []int64, i int, j uint8) []int64 { return xs[i:j] }\n\n"+
@@ -51,6 +52,7 @@ func TestAGoSliceParameterIsAList(t *testing.T) {
 // or xs ++ [a, b], after .error .index where i is out of range, or where make
 // is asked for a negative length or for more than verify lets it make.
 func TestAGoSliceTheFunctionMakesIsWrittenTo(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Build(n int, i int) int64 {\n\tys := make([]int64, n)\n\tys[i] = 7\n\tys = append(ys, 1, 2)\n\tzs := []int64{3, 4}\n\tzs[1] += 5\n\tvar ws []int64\n\tws = append(ws, zs[1])\n\treturn ys[len(ys)-1] + ws[0] + int64(len(ys))\n}\n",
 		"fn build(n Int, i Int) Int { lib.build(n, i) }\n")
@@ -77,6 +79,7 @@ func TestAGoSliceTheFunctionMakesIsWrittenTo(t *testing.T) {
 // A range over a slice reads each element at its own index, which is in
 // range, so the loop checks none and cannot stop.
 func TestARangeOverAGoSliceReadsItsElements(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Sum(xs []int64) int64 {\n\ts := int64(0)\n\tfor _, x := range xs {\n\t\ts += x\n\t}\n\treturn s\n}\n",
 		"fn sum(xs List[Int]) Int { lib.sum(xs) }\n")
@@ -98,6 +101,7 @@ func TestARangeOverAGoSliceReadsItsElements(t *testing.T) {
 // An array of integers narrower than 64 bits comes back to Whisker as a list
 // of Ints too, each the same number, as the bridge makes it.
 func TestANarrowGoArrayComesBackAsAList(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Signed(x int32) [2]int32 { return [2]int32{x, -x} }\n\n"+
 			"func Unsigned(x uint16) [2]uint16 { return [2]uint16{x, x + 1} }\n",
@@ -119,6 +123,7 @@ func TestANarrowGoArrayComesBackAsAList(t *testing.T) {
 // to an array parameter is not written, as the bridge refuses one of another
 // length.
 func TestAGoArrayIsAListOfItsLength(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Arr(a [3]int32, i int) int32 {\n\tb := a\n\tb[1] = 9\n\treturn a[1] + b[i] + b[1]\n}\n\n"+
 			"func Make(x int64) [2]int64 {\n\tvar a [2]int64\n\ta[1] = x\n\treturn a\n}\n\n"+
@@ -155,6 +160,7 @@ func TestAGoArrayIsAListOfItsLength(t *testing.T) {
 // the entry in its place, a delete takes it out, and a map the function made
 // is known not to be nil, so a write to it does not stop.
 func TestAGoMapIsItsSortedEntries(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Count(k string) int {\n\tm := map[string]int{\"z\": 1, \"a\": 2}\n\tm[\"q\"] = 3\n\tdelete(m, \"z\")\n\tv, ok := m[k]\n\tif ok {\n\t\treturn v + m[\"nope\"] + len(m)\n\t}\n\treturn -len(m)\n}\n",
 		"fn count(k String) Int { lib.count(k) }\n")
@@ -178,6 +184,7 @@ func TestAGoMapIsItsSortedEntries(t *testing.T) {
 // order they were put in, keys that are not constants included, a key put
 // twice holding its last value; a map can be compared and printed.
 func TestTwoGoMapsWithTheSameEntriesAreEqual(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Up(a, b string) map[string]bool {\n\tm := map[string]bool{a: true}\n\tm[b] = false\n\tm[\"\"] = true\n\treturn m\n}\n\n"+
 			"func Down(a, b string) map[string]bool {\n\tm := make(map[string]bool)\n\tm[\"\"] = true\n\tm[b] = false\n\tif _, ok := m[a]; !ok {\n\t\tm[a] = true\n\t}\n\treturn m\n}\n\n"+
@@ -205,6 +212,7 @@ func TestTwoGoMapsWithTheSameEntriesAreEqual(t *testing.T) {
 // delete from it leaves it nil. Where a condition has seen it is not nil, the
 // write does not stop.
 func TestWritingToANilGoMapStops(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Put(n int) int {\n\tvar m map[string]int\n\tdelete(m, \"a\")\n\tif n > 0 {\n\t\tm = map[string]int{}\n\t}\n\tm[\"a\"] = n\n\treturn m[\"a\"] + len(m)\n}\n\n"+
 			"func Safe(n int) int {\n\tvar m map[string]int\n\tif n > 0 {\n\t\tm = map[string]int{}\n\t}\n\tif m != nil {\n\t\tm[\"a\"] = n\n\t}\n\treturn m[\"a\"]\n}\n",
@@ -228,6 +236,7 @@ func TestWritingToANilGoMapStops(t *testing.T) {
 // as is each string in them, an array is of its length, and the entries of a
 // map are sorted by key with no key twice. Integers keep their Go width.
 func TestATheoremBoundsTheSlicesAndMapsOfAGoStruct(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"type Bag struct {\n\tNs   []int64\n\tTags []string\n\tPair [2]string\n\tM    map[string]string\n}\n\nfunc Tags(b Bag) int { return len(b.Tags) + len(b.M) + len(b.Pair) }\n",
 		"fn tags(b lib.Bag) Int\n  ensures result >= 0 || result < 0\n{\n  lib.tags(b)\n}\n")
@@ -243,6 +252,7 @@ func TestATheoremBoundsTheSlicesAndMapsOfAGoStruct(t *testing.T) {
 // Go function is not pure to the checker, which says why in verify's words,
 // so no pure function calls it and the file is not written.
 func TestAGoSliceOrMapVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ goSrc, why string }{
 		"a parameter written to": {"func F(xs []int) int {\n\txs[0] = 1\n\treturn xs[0]\n}\n", "xs is a parameter or a result, so it is only read"},
 		"a slice shared":         {"func F(xs []int) int {\n\tys := []int{1}\n\tzs := ys\n\tys[0] = len(xs)\n\treturn zs[0]\n}\n", "ys is written to, and here it could share its elements"},
@@ -251,6 +261,7 @@ func TestAGoSliceOrMapVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 		"append to another":      {"func F(xs []int) int {\n\tys := append(xs, 1)\n\treturn len(ys)\n}\n", "append is read only as xs = append(xs, a, ...)"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			_, _, errs := checkGoFiles(t, map[string]string{"lib/lib.go": "package lib\n\n" + tc.goSrc}, "fn g(xs List[Int]) Int { lib.f(xs) }\n")
 			if len(errs) == 0 || !strings.Contains(errs[0].Error(), tc.why) {
 				t.Errorf("check: %v", errs)
@@ -262,6 +273,7 @@ func TestAGoSliceOrMapVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 // A slice field of a Go struct that Whisker reads is not written: a nil
 // slice crosses as (), which a List does not tell from an empty one.
 func TestAGoSliceFieldReadInWhiskerIsSkipped(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"type Bag struct {\n\tNs []int64\n}\n\nfunc New() Bag { return Bag{Ns: []int64{1}} }\n",
 		"fn ns() List[Int] { lib.new().ns }\n")
@@ -282,6 +294,7 @@ func TestAGoSliceFieldReadInWhiskerIsSkipped(t *testing.T) {
 // in m[Key(s, i)] = Val(n) the key, in m[xs[i]] = 10 / n the division. Each
 // entry of a map written out is put as such a write.
 func TestAGoWriteStopsWhereGoStops(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Key(s string, i int) string { return s[i:] }\n\n"+
 			"func Val(n int) int { return 10 / n }\n\n"+
@@ -336,6 +349,7 @@ func TestAGoWriteStopsWhereGoStops(t *testing.T) {
 // both written in one file: the Go function, and the struct and the Option
 // the Whisker function uses, which hands the struct's list to it.
 func TestAGoSliceAndATypeOfTheProgramAreWrittenTogether(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Pick(xs []int64, k string) int64 {\n\tm := map[string]int64{\"a\": 1}\n\tif len(xs) == 0 {\n\t\treturn m[k]\n\t}\n\treturn xs[0] + m[k]\n}\n",
 		"type Bag struct {\n  items List[Int]\n  key Option[String]\n}\n\n"+
@@ -361,6 +375,7 @@ func TestAGoSliceAndATypeOfTheProgramAreWrittenTogether(t *testing.T) {
 // before one of them is made again inside it, where the order puts that part
 // first: in ys[zs[i]+Fail(zs[i])] = 1 Go stops at the index, inside the call.
 func TestAGoWriteChecksWhatItsCallsRead(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Val(n int) int { return 10 / n }\n\n"+
 			"func Fail(n int) int { panic(\"no\") }\n\n"+
@@ -394,6 +409,7 @@ func TestAGoWriteChecksWhatItsCallsRead(t *testing.T) {
 // only for its calls: len(xs[k]) and `for i := range xs[k]` of a [][3]int do
 // not look at k (gc evaluates the calls of the array, and not its index).
 func TestLenOfAGoArrayEvaluatesOnlyItsCalls(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Val(n int) int { return 10 / n }\n\n"+
 			"func LenArr(xs [][3]int64, k int) int { return len(xs[k]) }\n\n"+

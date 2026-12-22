@@ -42,7 +42,6 @@ func checkGoFiles(t *testing.T, files map[string]string, src string) (*ast.Progr
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not installed")
 	}
-	t.Setenv("GOPROXY", "off")
 	root := t.TempDir()
 	files["go.mod"] = "module example.com/app\n\ngo 1.27\n"
 	files["main.wsk"] = "import go \"example.com/app/lib\"\n\n" + src
@@ -110,6 +109,7 @@ func leanAccepts(t *testing.T, src string) {
 // a Whisker Int handed to an int32 gives .error .overflow where it does not
 // fit, a literal that fits is handed as it is, and what comes back is widened.
 func TestAGoFunctionIsADefinitionOfItsOwnWidths(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Clamp(x, lo, hi int32) int32 {\n\tif x < lo {\n\t\treturn lo\n\t}\n\tif x > hi {\n\t\treturn hi\n\t}\n\treturn x\n}\n",
 		"fn clamp(x Int) Int\n  requires x >= 0 && x < 1000\n  ensures result >= 10 && result <= 20\n{\n  lib.clamp(x, 10, 20)\n}\n")
@@ -127,6 +127,7 @@ func TestAGoFunctionIsADefinitionOfItsOwnWidths(t *testing.T) {
 // [3] An assignment is a let, and an if whose branches run on is written with
 // what follows it in each branch.
 func TestAGoAssignmentIsALetAndAnIfRunsOnInEachBranch(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Abs(x int) int {\n\ty := x\n\tif y < 0 {\n\t\ty = -y\n\t}\n\treturn y + 1\n}\n",
 		"fn abs(x Int) Int { lib.abs(x) }\n")
@@ -139,6 +140,7 @@ func TestAGoAssignmentIsALetAndAnIfRunsOnInEachBranch(t *testing.T) {
 // [4] Go functions that call each other come before those that call them,
 // and recursive ones are flagged as Whisker's are.
 func TestGoRecursionAndCallsBetweenGoFunctions(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Twice(i int) int { return Depth(i) * 2 }\n\nfunc Depth(i int) int {\n\tif i <= 0 {\n\t\treturn 0\n\t}\n\treturn Depth((i-1)/2) + 1\n}\n\nfunc Even(n uint8) bool {\n\tif n == 0 {\n\t\treturn true\n\t}\n\treturn Odd(n - 1)\n}\n\nfunc Odd(n uint8) bool {\n\tif n == 0 {\n\t\treturn false\n\t}\n\treturn Even(n - 1)\n}\n",
 		"fn twice(i Int) Int { lib.twice(i) }\n\nfn even(n Int) Bool { lib.even(n) }\n")
@@ -158,6 +160,7 @@ func TestGoRecursionAndCallsBetweenGoFunctions(t *testing.T) {
 // [5] Each width and signedness is Lean's type of it, a Go conversion keeps
 // the low bits or extends the sign, and a uint64 is Whisker's UInt.
 func TestGoWidthsAndConversions(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Low(x int64) uint8 { return uint8(x) }\n\nfunc Wide(x int8) uint64 { return uint64(x) }\n\nfunc Same(x uint16) int16 { return int16(x) }\n\nfunc Back(x uint32) uint32 { return uint32(uint64(x)) }\n\nfunc Big(x uint64) uint64 { return x + 1 }\n",
 		"fn low(x Int) Int { lib.low(x) }\n\nfn wide(x Int) UInt { lib.wide(x) }\n\nfn same(x Int) Int { lib.same(x) }\n\nfn back(x Int) Int { lib.back(x) }\n\nfn big(x UInt) UInt { lib.big(x) }\n")
@@ -176,6 +179,7 @@ func TestGoWidthsAndConversions(t *testing.T) {
 // Lean's count taken modulo the width. A negative count, a division by zero
 // and a panic stop the function: each gives .error with what stopped it.
 func TestGoShiftsDivisionAndPanic(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Shl(x int64, n uint) int64 { return x << n }\n\nfunc Shr(x int32, n int) int32 { return x >> n }\n\nfunc Ushr(x uint8, n uint8) uint8 { return x >> n }\n\nfunc Three(x int64) int64 { return x << 3 }\n\nfunc Div(a, b int) int {\n\tif a < 0 {\n\t\tpanic(\"negative\")\n\t}\n\treturn a / b % 7\n}\n",
 		"fn shl(x Int, n UInt) Int { lib.shl(x, n) }\n\nfn shr(x Int, n Int) Int { lib.shr(x, n) }\n\nfn ushr(x Int, n Int) Int { lib.ushr(x, n) }\n\nfn three(x Int) Int { lib.three(x) }\n\nfn div(a Int, b Int) Int { lib.div(a, b) }\n")
@@ -197,6 +201,7 @@ func TestGoShiftsDivisionAndPanic(t *testing.T) {
 // [8] A Go string is its bytes, Whisker.Bytes, as Whisker's is too (#195):
 // literals, comparison, joining, and its length in bytes.
 func TestGoStrings(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Greet(name string) string {\n\tif name == \"\" || len(name) > 10 {\n\t\treturn \"hi \\\"you\\\"\"\n\t}\n\treturn \"hi \" + name\n}\n\nfunc Before(a, b string) bool { return a < b && a != b || a >= b }\n",
 		"fn greet(name String) String { lib.greet(name) }\n\nfn before(a String, b String) Bool { lib.before(a, b) }\n")
@@ -210,6 +215,7 @@ func TestGoStrings(t *testing.T) {
 // [9] What is not written yet of a string, its runes, is left out, and says
 // so.
 func TestGoStringBytesAreLeftOut(t *testing.T) {
+	t.Parallel()
 	const onString, onInt = "fn f(x String) Int { lib.f(x) }\n", "fn f(x Int) Int { lib.f(x) }\n"
 	for name, tc := range map[string]struct{ goSrc, wsk, why string }{
 		"its runes":  {"func F(s string) int { return len([]rune(s)) }\n", onString, "the runes of a string"},
@@ -217,6 +223,7 @@ func TestGoStringBytesAreLeftOut(t *testing.T) {
 		"from runes": {"func F(n int) int { return len(string([]rune{rune(n)})) }\n", onInt, "a string of runes"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			r := exportGo(t, tc.goSrc, tc.wsk)
 			if len(r.Skipped) != 2 || r.Skipped[0].Func != "lib.F" || !strings.Contains(r.Skipped[0].Reason, tc.why) ||
 				r.Skipped[1].Func != "f" || !strings.Contains(r.Skipped[1].Reason, "it calls lib.F, which cannot be exported") {
@@ -230,6 +237,7 @@ func TestGoStringBytesAreLeftOut(t *testing.T) {
 // read as Go builds and reads it; Whisker reads its fields under the names it
 // writes.
 func TestGoStructs(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"type Point struct {\n\tX, Y int\n}\n\ntype Box struct {\n\tMin, Max Point\n\tName     string\n}\n\nfunc Origin() Point { return Point{} }\n\nfunc Shift(p Point, d int) Point { return Point{X: p.X + d, Y: p.Y} }\n\nfunc Width(b Box) int { return b.Max.X - b.Min.X }\n",
 		"fn shift(p lib.Point, d Int) lib.Point { lib.shift(p, d) }\n\nfn width(b lib.Box) Int { lib.width(b) }\n\nfn sumOf(p lib.Point) Int { p.x + p.y }\n\nfn originX() Int { lib.origin().x }\n")
@@ -253,6 +261,7 @@ func TestGoStructs(t *testing.T) {
 // A struct is named by the name its package declares, as its functions are,
 // not by the last part of the package's path.
 func TestAGoStructIsNamedByItsPackagesName(t *testing.T) {
+	t.Parallel()
 	r := exportGoFiles(t, map[string]string{
 		"lib/lib.go": "package geom\n\ntype Point struct {\n\tX, Y int\n}\n\nfunc At(x int) Point { return Point{X: x} }\n",
 	}, "fn f(x Int) Int { lib.at(x).x }\n")
@@ -264,6 +273,7 @@ func TestAGoStructIsNamedByItsPackagesName(t *testing.T) {
 
 // A Go function a contract calls, and the body does not, is written too.
 func TestAContractCallsAGoFunction(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Double(n int) int { return n + n }\n",
 		"fn twice(n Int) Int\n  ensures result == lib.double(n)\n{\n  n * 2\n}\n")
@@ -273,6 +283,7 @@ func TestAContractCallsAGoFunction(t *testing.T) {
 // A contract that reads a Go pointer stops where it is nil, as the program
 // would: the clause is worked out in Except.
 func TestAContractReadingAGoPointerCanStop(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"type Cell struct {\n\tVal int\n}\n\ntype Box struct {\n\tPtr *Cell\n}\n\nfunc MakeBox(v int) Box { return Box{Ptr: &Cell{Val: v}} }\n",
 		"fn mk(v Int) lib.Box { lib.makeBox(v) }\n\nfn k(b lib.Box) Int\n  ensures result == b.ptr.val\n{\n  0\n}\n")
@@ -285,6 +296,7 @@ func TestAContractReadingAGoPointerCanStop(t *testing.T) {
 // A Go field widened to Whisker's Int is an application, which an argument
 // holds in brackets.
 func TestAWidenedGoFieldIsAnArgumentInBrackets(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"type Cell struct {\n\tVal uint8\n}\n\nfunc Mk(v uint8) Cell { return Cell{Val: v} }\n",
 		"fn id(x Int) Int { x }\n\nfn g(c lib.Cell) Int { id(c.val) }\n\nfn mk(v Int) lib.Cell { lib.mk(v) }\n")
@@ -294,6 +306,7 @@ func TestAWidenedGoFieldIsAnArgumentInBrackets(t *testing.T) {
 // Two Go packages of one name are not told apart in Lean: a call of either is
 // left out, so that it cannot be written as a call of the other.
 func TestTwoGoPackagesOfOneNameAreLeftOut(t *testing.T) {
+	t.Parallel()
 	r := exportGoFiles(t, map[string]string{
 		"lib/lib.go":       "package lib\n\nimport olib \"example.com/app/other/lib\"\n\nfunc F() int { return 1 }\n\nfunc G() int { return olib.F() }\n",
 		"other/lib/lib.go": "package lib\n\nfunc F() int { return 2 }\n",
@@ -308,6 +321,7 @@ func TestTwoGoPackagesOfOneNameAreLeftOut(t *testing.T) {
 // there. A pointer Go hands to Whisker is the struct it points at, as the
 // bridge holds it, and a nil one stops the function as verify asks it not to.
 func TestGoPointers(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"type Cell struct {\n\tVal int\n}\n\nfunc NewCell(v int) *Cell {\n\tif v < 0 {\n\t\treturn nil\n\t}\n\treturn &Cell{Val: v}\n}\n\nfunc ValOr(c *Cell, d int) int {\n\tif c == nil {\n\t\treturn d\n\t}\n\treturn c.Val\n}\n\nfunc Get(c *Cell) int { return c.Val }\n",
 		"fn valOr(v Int, d Int) Int { lib.valOr(lib.newCell(v), d) }\n\nfn get(c lib.Cell) Int { lib.get(c) }\n\nfn made(v Int) Int { lib.newCell(v).val }\n")
@@ -329,6 +343,7 @@ func TestGoPointers(t *testing.T) {
 // nothing else that can stop returns its value. A pointer assigned after the
 // condition is checked again.
 func TestAGoCheckThatAConditionSettlesIsLeftOut(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"type Cell struct {\n\tVal int\n}\n\n"+
 			"func ValOr(c *Cell, d int) int {\n\tif c == nil {\n\t\treturn d\n\t}\n\treturn c.Val\n}\n\n"+
@@ -357,6 +372,7 @@ func TestAGoCheckThatAConditionSettlesIsLeftOut(t *testing.T) {
 // hides another (c#2), loses what a condition settled of it when it is
 // assigned, as a plain name does: the pointer is checked again.
 func TestAQuotedGoNameAssignedIsCheckedAgain(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"type Cell struct {\n\tVal int\n}\n\n"+
 			"func F(match *Cell) int {\n\tif match == nil {\n\t\treturn 0\n\t}\n\tmatch = nil\n\treturn match.Val\n}\n\n"+
@@ -374,6 +390,7 @@ func TestAQuotedGoNameAssignedIsCheckedAgain(t *testing.T) {
 // one called rec would be the eliminator Lean declares of them: the defects
 // take a name nothing else in the file has.
 func TestTheDefectsHideNoGoPackage(t *testing.T) {
+	t.Parallel()
 	r := exportGoFiles(t, map[string]string{"lib/lib.go": "package Defect\n\nfunc F(x, y int) int { return x / y }\n\nfunc G(x int) int { return rec(x) }\n\nfunc rec(x int) int { return x }\n"},
 		"fn f(x Int, y Int) Int { lib.f(x, y) }\n\nfn g(x Int) Int { lib.g(x) }\n")
 	wants(t, r,
@@ -388,12 +405,14 @@ func TestTheDefectsHideNoGoPackage(t *testing.T) {
 // and the function that calls it too; a Dict handed to a Go map leaves out
 // the function that hands it.
 func TestWhatGoCannotBeWrittenSaysWhy(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ goSrc, wsk, goWhy, fWhy string }{
 		"a map handed from Whisker": {
 			"func F(m map[string]int) int { return m[\"a\"] }\n",
 			"fn f(m Dict[Int]) Int { lib.f(m) }\n", "", "it uses a dict (Dict)"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			r := exportGo(t, tc.goSrc, tc.wsk)
 			if !slices.Contains(r.Exported, "f") {
 				var got []string
@@ -414,6 +433,7 @@ func TestWhatGoCannotBeWrittenSaysWhy(t *testing.T) {
 
 // [7] Go's bitwise operators and bools.
 func TestGoBitwiseAndBools(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Bits(a, b uint32) uint32 { return (a & b) | (a ^ b) | (a &^ b) | ^a }\n\nfunc Both(a, b bool) bool { return a && !b || a == b }\n",
 		"fn bits(a Int, b Int) Int { lib.bits(a, b) }\n\nfn both(a Bool, b Bool) Bool { lib.both(a, b) }\n")
@@ -427,6 +447,7 @@ func TestGoBitwiseAndBools(t *testing.T) {
 // A Go function that panics only on a nil pointer gives .error .nil there, and
 // the file no longer says that a panic is given a value.
 func TestAGoNilPointerIsAnError(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"type Cell struct {\n\tVal int\n}\n\nfunc Val(c *Cell) int { return (*c).Val + 1 }\n\nfunc Make(v int) *Cell { return &Cell{Val: v} }\n",
 		"fn val(v Int) Int { lib.val(lib.make(v)) }\n")
@@ -443,6 +464,7 @@ func TestAGoNilPointerIsAnError(t *testing.T) {
 
 // A Go function that cannot panic is written as before, returning its value.
 func TestAGoFunctionThatCannotPanicIsWrittenAsBefore(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Div(a, b int) int {\n\tif b == 0 {\n\t\treturn 0\n\t}\n\treturn a / 2\n}\n",
 		"fn div(a Int, b Int) Int { lib.div(a, b) }\n")
