@@ -809,8 +809,8 @@ sorry:
     match abs x with | .ok result => (result >= 0) | .error _ => False := by sorry
 
 The comment above each theorem, on one line in the file, says it in English, read off
-the same clauses (each operator's words are listed in docs/spec.md); a clause with a
-requirement ID starts it with "requirement ID:" and the ID. Lean does not read it.
+the same clauses (each operator's words are listed in docs/spec.md); an ensures clause
+with a requirement ID starts it with "requirement ID:" and the ID. Lean does not read it.
 
 The output goes to standard output, or to the file given with -o. A function that
 cannot be written (it uses a dict or a type that contains itself, or has a parameter

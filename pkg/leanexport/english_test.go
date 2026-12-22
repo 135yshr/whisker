@@ -3,6 +3,7 @@ package leanexport_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/135yshr/whisker/pkg/leanprove"
 )
@@ -189,4 +190,27 @@ func TestTheCommentIsNotWhatLeanOrProveReads(t *testing.T) {
 		t.Errorf("want %q and no sorry in:\n%s", want, got)
 	}
 	leanAccepts(t, r.Source)
+}
+
+// A match whose arms are matches, each under a !, is said in time linear in
+// its size: each arm's body is said once, in the one form its place wants.
+func TestANestedMatchIsSaidOnce(t *testing.T) {
+	e := "true"
+	for range 30 {
+		e = "match b { true => !(" + e + "), _ => false }"
+	}
+	src := "fn nested(b Bool) Bool\n  ensures " + e + "\n{\n  true\n}\n"
+	done := make(chan string, 1)
+	go func() {
+		r := export(t, src, withTheorems)
+		done <- commentAbove(t, r.Source, "nested_ensures_1")
+	}()
+	select {
+	case got := <-done:
+		if n := strings.Count(got, "when b is true"); n != 30 {
+			t.Errorf("comment says %d arms, want 30:\n%s", n, got)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the comment of a match nested 30 deep took over 20s")
+	}
 }

@@ -192,9 +192,11 @@ func arms(w *dialect.Reading, m *ast.MatchExpr, inBool bool) string {
 	subj := value(w, m.Subject)
 	parts := make([]string, len(m.Arms))
 	for k, arm := range m.Arms {
-		body := value(w, arm.Body)
+		var body string
 		if inBool {
 			body = say(w, arm.Body, false)
+		} else {
+			body = value(w, arm.Body)
 		}
 		if _, wild := arm.Pattern.(*ast.WildcardPattern); wild {
 			if arm.Guard == nil {
