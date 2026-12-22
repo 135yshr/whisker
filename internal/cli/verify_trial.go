@@ -129,7 +129,12 @@ func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map
 		switch t.Outcome {
 		case rttesting.TrialFailed:
 			o.skipped = ""
-			o.rep = verify.Report{Func: name, Status: verify.Counterexample, Detail: t.Args, Violates: t.Breaks}
+			raw := map[string]string{}
+			for placeholder, value := range t.Raw {
+				raw[placeholder] = string(value)
+			}
+			o.rep = verify.Report{Func: name, Status: verify.Counterexample, Detail: t.Args, Violates: t.Breaks,
+				Args: t.Argv, Raw: raw}
 			o.trial = fmt.Sprintf("found by a run on generated inputs, seed %d", t.Seed)
 			o.found = true
 		case rttesting.TrialPassed:
