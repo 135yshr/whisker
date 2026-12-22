@@ -230,8 +230,16 @@ func TestBuildLibraryBuildsTheEmbeddedSources(t *testing.T) {
 	if !lib.Built {
 		t.Error("the library was not built")
 	}
-	if !slices.Contains(c.built, "Whisker.lean") || c.built[len(c.built)-1] != "Whisker.lean" {
-		t.Errorf("Whisker.lean, which imports the others, is not built last: %v", c.built)
+	// Each module is built after those it imports: Whisker.lean after those
+	// of the core, and the models, which it does not import, after their
+	// tables.
+	for _, after := range [][2]string{
+		{"Whisker/Defect.lean", "Whisker.lean"}, {"Whisker/Tactic.lean", "Whisker.lean"},
+		{"Whisker/Unicode.lean", "Whisker/Std.lean"}, {"Whisker/Bytes.lean", "Whisker/Std.lean"},
+	} {
+		if i := slices.Index(c.built, after[0]); i < 0 || i > slices.Index(c.built, after[1]) {
+			t.Errorf("%s is not built before %s, which imports it: %v", after[0], after[1], c.built)
+		}
 	}
 	if slices.Index(c.built, "Whisker/List.lean") > slices.Index(c.built, "Whisker/Tactic.lean") {
 		t.Errorf("Whisker/Tactic.lean is built before Whisker/List.lean, which it imports: %v", c.built)
@@ -400,13 +408,13 @@ func TestEveryDeclarationOfTheLibraryRestsOnLeansOwnAxioms(t *testing.T) {
 	for _, m := range regexp.MustCompile(`(?m)^declaration: (\S+)$`).FindAllStringSubmatch(leanWith(t, bin, lib, list), -1) {
 		names = append(names, m[1])
 	}
-	for _, want := range []string{"Whisker.Defect", "Whisker.Bytes", "Whisker.filter_eq_nil_iff_forall", "Whisker.check_eq_false_iff", "Whisker.int32_toInt_ofInt"} {
+	for _, want := range []string{"Whisker.Defect", "Whisker.Bytes", "Whisker.filter_eq_nil_iff_forall", "Whisker.check_eq_false_iff", "Whisker.int32_toInt_ofInt", "Whisker.strings.Join_Split", "Whisker.unicode.IsSpace"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("%s is not among the declarations %v", want, names)
 		}
 	}
 	var b strings.Builder
-	b.WriteString("import Whisker\n\n")
+	b.WriteString("import Whisker\nimport Whisker.Std\n\n")
 	for _, n := range names {
 		fmt.Fprintf(&b, "#print axioms %s\n", n)
 	}
@@ -437,6 +445,7 @@ func TestEveryDeclarationOfTheLibraryRestsOnLeansOwnAxioms(t *testing.T) {
 // listDeclarations prints the name of each declaration of the library, one a
 // line.
 const listDeclarations = `import Whisker
+import Whisker.Std
 import Lean
 
 open Lean in
@@ -445,5 +454,8 @@ open Lean in
   for mod in env.header.moduleNames, data in env.header.moduleData do
     unless (` + "`" + `Whisker).isPrefixOf mod do continue
     for n in data.constNames do
+      -- A private helper of the compiler's cannot be named in a file: what it
+      -- rests on, those that use it do, and WhiskerTest/Axioms checks it.
+      if Lean.isPrivateName n then continue
       IO.println s!"declaration: {n}"
 `

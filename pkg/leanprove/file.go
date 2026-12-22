@@ -44,12 +44,10 @@ type File struct {
 	Measured []string
 }
 
-// ModelsBegin and ModelsEnd are the lines the export writes the models of the
-// standard library a file calls between, ahead of its definitions, as
-// leanexport.ModelsBegin and leanexport.ModelsEnd (which import this package
-// would make a cycle of its tests): the definitions and lemmas between them
-// are the export's, proved where they are written, and no proof of them is
-// asked for or taken.
+// ModelsBegin and ModelsEnd are the lines an older export wrote the models of
+// the standard library a file calls between, ahead of its definitions, before
+// they moved into the library (lean.StdModule): the definitions and lemmas
+// between them are the export's, and no proof of them is asked for or taken.
 const (
 	ModelsBegin = "-- The models of Go's strings, unicode and unicode/utf8, and of the runtime's string builtins, that the file calls."
 	ModelsEnd   = "-- End of the models."

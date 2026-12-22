@@ -2087,7 +2087,7 @@ Three tools use contracts:
   `result` that a clause binds, such as a lambda's parameter (`.ok result_`).
 
   The builtins of strings are the models of the functions the runtime calls,
-  which the file writes ahead of its definitions (below): `upper(s)` is
+  which Whisker's Lean library holds (below): `upper(s)` is
   `strings.ToUpper s`, `lower(s)` `strings.ToLower s`, `trim(s)`
   `strings.TrimSpace s`, `contains(s, sub)` `strings.Contains s sub`,
   `split(s, sep)` `strings.Split s sep`, `join(xs, sep)` `strings.Join xs sep`
@@ -2313,12 +2313,13 @@ Three tools use contracts:
   models (see [`strings`, `unicode` and
   `unicode/utf8`](#strings-unicode-and-unicodeutf8)), from Go or from Whisker,
   is a call of its Lean model, named as Go names it (`strings.Index s sub`,
-  `unicode.IsUpper r`, `utf8.RuneLen r`), which the file writes once, with the
-  models it calls, ahead of its definitions, between the lines `-- The models
-  of Go's strings, unicode and unicode/utf8, and of the runtime's string
-  builtins, that the file calls.` and `-- End of the models.`; `prove` asks no
-  proof of what is between them, whose termination and lemmas are proved where
-  they are written. Each model is written over the bytes of the string, as Go
+  `unicode.IsUpper r`, `utf8.RuneLen r`), which Whisker's Lean library holds,
+  with their lemmas, in the module `Whisker.Std`: a file that calls one says
+  `import Whisker.Std` and defines no model itself, and one that cannot import
+  the library, since it declares a name the library declares, leaves the
+  function out. (`prove` still reads a file an older `whisker` exported, with
+  its models between the lines `-- The models of Go's strings, ...` and `--
+  End of the models.`, and asks no proof of what is between them.) Each model is written over the bytes of the string, as Go
   runs it: a string is read a rune at a time as Go's `range` reads it, a byte
   that starts no valid UTF-8 sequence U+FFFD of one byte, and a rune written
   back that is no code point the three bytes of U+FFFD, so each gives what Go
@@ -2612,6 +2613,11 @@ a tactic for proofs about the files:
   `Whisker.getElem!_eq_getElem` and `Whisker.getElem!_toNat_mem` are about the
   elements of a list.
 
+The library's module `Whisker.Std` holds the models of the functions of Go's
+`strings`, `unicode` and `unicode/utf8` and of the string builtins (above),
+with their lemmas, `Whisker.strings.Join_Split` among them; a file imports it,
+beside `Whisker`, when it calls one.
+
 A proof uses them as it uses Lean's own: the prompt names them, and a proof
 needs no `open`, `set_option` or attribute to use them, so it is held to the
 same rules as any. Every lemma of the library is proved, and rests on Lean's
@@ -2627,7 +2633,8 @@ a theorem a [requirement ID](#requirement-ids) names after a lemma, such as
 `ensures "check_eq_false_iff": ...`). A theorem named by a requirement ID is
 never renamed, so the file declares its own defects and bytes rather than
 leave the contract out; an ID whose name the library does not declare keeps
-the import.
+the import. A file without the import has no models either: a function that calls
+one is left out, with the reason.
 
 The library's sources are built into `whisker`, so a `whisker` installed by
 Homebrew or `go install` has the library of its own version. `prove` writes

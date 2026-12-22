@@ -117,15 +117,29 @@ func TestARequirementIDWithTheNameOfALemmaKeepsTheFileItsOwn(t *testing.T) {
 
 // leanlib.Names, which export holds a program's names to, are the names the
 // library declares inside the namespace Whisker, the first part of each, but
-// the macros' own, which start with _.
+// the macros' own, which start with _; with leanlib.StdNames, those
+// leanlib.StdModule declares.
 func TestTheLibrarysNamesAreTheOnesItDeclares(t *testing.T) {
 	t.Parallel()
 	lean, err := leantest.LookLean()
 	if err != nil {
 		t.Skip(err)
 	}
+	for module, want := range map[string][]string{
+		leanlib.Module:    leanlib.Names,
+		leanlib.StdModule: slices.Concat(leanlib.Names[:4], leanlib.StdNames),
+	} {
+		namesOf(t, lean, module, slices.Clone(want))
+	}
+}
+
+// namesOf holds the names that module declares to want.
+func namesOf(t *testing.T, lean, module string, want []string) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "Names.lean")
-	if err = os.WriteFile(path, []byte(listNames), 0o644); err != nil {
+	src := "import " + module + "\n" + listNames
+	var err error
+	if err = os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out, err := exec.Command(lean, path).CombinedOutput()
@@ -141,18 +155,16 @@ func TestTheLibrarysNamesAreTheOnesItDeclares(t *testing.T) {
 	if strings.Contains(string(out), "outside: ") {
 		t.Errorf("the library declares names outside the namespace Whisker:\n%s", out)
 	}
-	want := slices.Clone(leanlib.Names)
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("the library declares %v, and leanlib.Names says %v", got, want)
+		t.Errorf("%s declares %v, and package lean says %v", module, got, want)
 	}
 }
 
 // listNames prints the first part, inside Whisker, of each name the library
 // declares.
-const listNames = `import Whisker
-import Lean
+const listNames = `import Lean
 
 open Lean in
 #eval show CoreM Unit from do
@@ -160,6 +172,8 @@ open Lean in
   for mod in env.header.moduleNames, data in env.header.moduleData do
     unless (` + "`" + `Whisker).isPrefixOf mod do continue
     for n in data.constNames do
+      -- The compiler's private helpers are no file's to collide with.
+      if Lean.isPrivateName n then continue
       match n.components with
       | ` + "`" + `Whisker :: top :: _ => IO.println s!"name: {top}"
       | _ => IO.println s!"outside: {n}"

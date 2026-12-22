@@ -6,12 +6,12 @@ import (
 	"slices"
 	"strings"
 
+	leanlib "github.com/135yshr/whisker/lean"
 	"github.com/135yshr/whisker/pkg/goreader"
 )
 
 // A call of a function of the standard library that verify models is a call
-// of its Lean model (see stdmodels.go), which the file writes once, ahead of
-// its definitions: the Func goreader made for the call (see goreader.Model)
+// of its Lean model in Whisker's Lean library (see stdmodels.go): the Func goreader made for the call (see goreader.Model)
 // is not written as a Go function of its own. Two calls of a model with two
 // functions or tables are one model, called with each; what can make one of
 // them impossible to write, a function given that can panic, is said of
@@ -111,17 +111,23 @@ func (e *exporter) modelType(t string) string {
 	return bytesWord.ReplaceAllLiteralString(t, e.bytes)
 }
 
-// useModels records that the file writes the model n, and the models it
-// calls, and says why it cannot be where a Go package of the module has the
-// name of the package one of them is named under, which Lean would not tell
-// apart.
+// noLibrary says why the model n cannot be called in a file that does not
+// import the library.
+func noLibrary(n string) string {
+	return fmt.Sprintf("%s is modeled in Whisker's Lean library, which the file cannot import, since it declares a name the library declares", n)
+}
+
+// useModels records that the file calls the model n of Whisker's Lean
+// library, and says why it cannot: where the file cannot import the library,
+// or where a Go package of the module has the name of a package the models
+// are named under, which Lean would not tell apart.
 func (e *exporter) useModels(n string) string {
-	for i := range modelClosure([]string{n}) {
-		for _, d := range leanLibrary[i].defines {
-			pkg, _, _ := strings.Cut(d, ".")
-			if _, why := e.goName(pkg, modelPkgPaths[pkg], ""); why != "" {
-				return why
-			}
+	if !e.library {
+		return noLibrary(n)
+	}
+	for _, pkg := range leanlib.StdNames {
+		if _, why := e.goName(pkg, modelPkgPaths[pkg], ""); why != "" {
+			return why
 		}
 	}
 	e.modelsUsed[n] = true
@@ -136,6 +142,13 @@ func (e *exporter) modelReasons(reasons map[string]string) {
 	e.modelWhy = map[string]string{}
 	for _, g := range e.goModels {
 		e.modelWhy[g.key] = ""
+		// Whether the file imports the library is known only once the names
+		// it declares are, after the models are registered.
+		if !e.library {
+			reasons[g.key] = noLibrary(g.name)
+			e.modelWhy[g.key] = reasons[g.key]
+			continue
+		}
 		if g.model.static != "" {
 			reasons[g.key] = g.model.static
 			e.modelWhy[g.key] = g.model.static

@@ -3,31 +3,36 @@ package leanprove
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 
-	"github.com/135yshr/whisker/pkg/leanexport"
+	leanlib "github.com/135yshr/whisker/lean"
 )
 
-// The lines the models are written between are the export's.
-func TestTheModelsAreMarkedAsTheExportMarksThem(t *testing.T) {
+// [#240] A file an older whisker exported writes the models it calls between
+// ModelsBegin and ModelsEnd: what is between them is still the export's, and
+// not among the definitions and theorems a proof is asked for.
+func TestTheModelsOfAnOlderExportAreNotAskedFor(t *testing.T) {
 	t.Parallel()
-	if ModelsBegin != leanexport.ModelsBegin || ModelsEnd != leanexport.ModelsEnd {
-		t.Errorf("leanprove reads the models between %q and %q, leanexport writes them between %q and %q",
-			ModelsBegin, ModelsEnd, leanexport.ModelsBegin, leanexport.ModelsEnd)
+	f, err := Read("namespace Whisker\n\n" + ModelsBegin + "\n\ndef utf8.chunks : Nat := 0\n\ntheorem strings.Join_nil : True := by sorry\n\n" +
+		ModelsEnd + "\n\ndef roundTrip : Nat := 0\n\nend Whisker\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.Defs, []string{"roundTrip"}) || len(f.Theorems) != 0 {
+		t.Errorf("defs %v, theorems %v", f.Defs, f.Theorems)
 	}
 }
 
 // [#202 AC4] The models a file calls are not among the definitions the AI is
 // asked a termination section for, nor is one taken for them; and a proof
 // that join puts back together what split takes apart, with the lemma of the
-// models the file writes, is taken: Lean accepts the whole file, and every
+// library's models, is taken: Lean accepts the whole file, and every
 // declaration in it rests on Lean's own axioms.
 func TestAProofWithTheModelsLemmasIsTaken(t *testing.T) {
 	t.Parallel()
 	f := exportWhisker(t, "fn roundTrip(s String, sep String) String\n  ensures result == s\n{\n  join(split(s, sep), sep)\n}\n")
-	if !strings.Contains(f.Source, "\ntheorem strings.Join_Split ") {
-		t.Fatalf("the lemma is not written:\n%s", f.Source)
+	if !slices.Contains(f.Imports, leanlib.StdModule) {
+		t.Fatalf("the models are not imported:\n%s", f.Source)
 	}
 	if !slices.Equal(f.Defs, []string{"roundTrip"}) || len(f.Measured) != 0 {
 		t.Errorf("defs %v, measured %v", f.Defs, f.Measured)
@@ -42,12 +47,8 @@ func TestAProofWithTheModelsLemmasIsTaken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin, err := lookLean()
-	if err != nil {
-		return
-	}
-	bin = ResolveLean(context.Background(), bin)
-	v, err := f.Check(context.Background(), f.Assemble(p), RunLean(bin, t.TempDir(), ""))
+	bin, lib := libraryLean(t)
+	v, err := f.Check(context.Background(), f.Assemble(p), RunLean(bin, t.TempDir(), lib.Path))
 	if err != nil {
 		t.Fatal(err)
 	}
