@@ -1957,7 +1957,13 @@ Three tools use contracts:
   (`xs[u]`, `xs[1u]`) skips the function, as the runtime takes only an `Int`
   as a list's index and stops on every `UInt` one. In a contract a lambda is
   written on the theorem's line, and one whose body has statements is not
-  written yet. Any other builtin (`flatMap`, `keys`, `toString`, ...) is not
+  written yet. Where an `ensures` clause binds the function's name or a
+  parameter's, as a lambda's parameter or in a pattern, `result` is named
+  before the clause, so that what it stands for is not taken for the name
+  bound there: `ensures map([0], fn(x) { result }) == [0]` of `f(x Int)` is
+  `let result := f x; (List.map (fun (x : Int) => result) ...`, and of a
+  function that can stop, the name of the `.ok` arm gives way to a name
+  `result` that a clause binds, such as a lambda's parameter (`.ok result_`). Any other builtin (`flatMap`, `keys`, `toString`, ...) is not
   written yet, called or handed to `map`: the function is skipped, with the
   builtin named (`skipped: flat (it calls the builtin flatMap, which is not
   written yet)`).

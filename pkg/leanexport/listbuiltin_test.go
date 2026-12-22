@@ -1,6 +1,7 @@
 package leanexport_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -164,6 +165,70 @@ func TestALambdaInAContractIsOnOneLine(t *testing.T) {
 		"(List.mapM (fun (x : Int) => if x + 1 < -2 ^ 63 || x + 1 >= 2 ^ 63 then .error .overflow else pure (x + 1)) xs) >>= fun (__v1 : List Int) => pure ((__v1.length : Int) == (result.length : Int))",
 		"(((List.filter (fun (y : Int) => y > 0) result).length : Int) >= 0)",
 	)
+}
+
+// A lambda's parameter, or a name a pattern binds, in an ensures clause may
+// be called as the function or one of its parameters: `result` written there
+// is still the value the function returns, named before the clause, and not
+// an application that the name bound there would take for its own. Each
+// clause here is false, and Lean proves it so: with the application written
+// in the lambda, the first would hold of every x, the second would not be
+// well-typed, and the third would hold of x = 1. A function that can stop
+// names its value in the .ok arm after a lambda's parameter called result.
+func TestResultInsideALambdaIsNotTakenByItsParameter(t *testing.T) {
+	r := wantsWhisker(t, "fn same(x Int) Int\n  ensures map([0], fn(x) { result }) == [0]\n{ x }\n\n"+
+		"fn kept(x Int) Int\n  ensures filter([1], fn(kept) { kept > result }) == []\n{ x }\n\n"+
+		"fn first(x Int) Int\n  ensures match (0, x) { (x, _) => x == result }\n{ x }\n\n"+
+		"fn half(x Int, y Int) Int\n  requires y != 0\n  ensures map([0], fn(result) { result + 1 }) == [result]\n{ x / y }\n",
+		"theorem same_ensures_1 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : let result := same x; (List.map (fun (x : Int) => result) ([0] : List Int) : List Int) == ([0] : List Int) := by sorry\n",
+		": let result := kept x; List.filter (fun (kept : Int) => kept > result) ([1] : List Int) == [] := by sorry\n",
+		": let result := first x; ",
+		"match half x y with | .ok result_ => ((((List.mapM (fun (result : Int) => if result_ + 1 < -2 ^ 63",
+	)
+	leanRefutes(t, r.Source, "same_ensures_1", "have h1 := h 1 (by decide)", "revert h1", "decide")
+	leanRefutes(t, r.Source, "kept_ensures_1", "have h1 := h 0 (by decide)", "revert h1", "decide")
+	leanRefutes(t, r.Source, "first_ensures_1", "have h1 := h 1 (by decide)", "revert h1", "decide")
+	leanRefutes(t, r.Source, "half_ensures_1", "have h1 := h 1 1 (by decide) (by decide) (by decide)",
+		"have hg : half 1 1 = .ok 1 := rfl", "rw [hg] at h1", "cases h1")
+}
+
+// leanRefutes has Lean prove, when lean is on the PATH, that the theorem thm
+// of the file is false: it is replaced by one that states the negation of its
+// statement, over its parameters and hypotheses, and proves it by the
+// tactics, after `intro h` takes the statement as h.
+func leanRefutes(t *testing.T, src, thm string, tactics ...string) {
+	t.Helper()
+	head := "theorem " + thm + " "
+	start := strings.Index(src, head)
+	if start < 0 {
+		t.Fatalf("no theorem %s in:\n%s", thm, src)
+	}
+	rest := src[start+len(head):]
+	end := strings.Index(rest, " := by sorry\n")
+	if end < 0 {
+		t.Fatalf("theorem %s is not left to sorry:\n%s", thm, src)
+	}
+	line := rest[:end]
+	// The binders end at the first " : " outside parentheses.
+	depth, cut := 0, -1
+	for i := 0; i < len(line)-1 && cut < 0; i++ {
+		switch line[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ':':
+			if depth == 0 && i > 0 && line[i-1] == ' ' && line[i+1] == ' ' {
+				cut = i
+			}
+		}
+	}
+	if cut < 0 {
+		t.Fatalf("no statement in theorem %s: %s", thm, line)
+	}
+	refuted := fmt.Sprintf("theorem %s_refuted : ¬ ∀%s, (%s) := by\n  intro h\n  %s\n",
+		thm, line[:cut-1], line[cut+2:], strings.Join(tactics, "\n  "))
+	leanTakesWhole(t, src[:start]+refuted+rest[end+len(" := by sorry\n"):])
 }
 
 // [AC8] Any other builtin skips the function, with the builtin named, and so
