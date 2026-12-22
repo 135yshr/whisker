@@ -277,6 +277,44 @@ func TestProveKeepsTheProofsOfTheFileOfMinusO(t *testing.T) {
 	}
 }
 
+// -check with no file is turned away as the flags are read: it never becomes
+// a run that asks the AI.
+func TestProveCheckNeedsAFile(t *testing.T) {
+	withProvers(t, noAI(t), func(context.Context, string) (leanprove.Run, error) {
+		t.Error("Lean was run")
+		return leanprove.Run{}, nil
+	})
+	proveLean = func(string, string) (leanprove.Lean, string, error) {
+		t.Error("Lean was set up")
+		return nil, "", fmt.Errorf("no")
+	}
+	for _, args := range [][]string{{"-check="}, {"-check", ""}, {"-check=", "-o", "x.lean"}} {
+		stdout, errOut, code := proveFile(t, sumToWhisker, args...)
+		if code != 1 || stdout != "" || !strings.HasPrefix(errOut, "error: -check needs the proof file to check\n") {
+			t.Errorf("%q: code %d:\n%s", args, code, errOut)
+		}
+	}
+}
+
+// The AI command is looked for only when the AI is asked: with every proof
+// of the file of -o kept, prove passes with no AI there, and when the AI is
+// asked, the error is the one the command gives.
+func TestProveLooksForTheAIOnlyWhenItIsAsked(t *testing.T) {
+	dest := writeProofs(t, sumToWhisker, sumToProof)
+	withProvers(t, nil, leanTaking)
+	missing := fmt.Errorf("the AI command nope was not found: install it, or name another with -ai")
+	proveAI = func(string, string) (leanprove.AI, error) { return nil, missing }
+	_, errOut, code := proveFile(t, sumToWhisker, "-o", dest, "-ai", "nope")
+	if code != 0 || !strings.Contains(errOut, "the AI was not asked") {
+		t.Errorf("every proof kept: code %d:\n%s", code, errOut)
+	}
+	changed := strings.Replace(sumToWhisker, "ensures result * 2u == n * (n + 1u)", "ensures result * 2u >= n * (n + 1u)", 1)
+	_, errOut, code = proveFile(t, changed, "-o", dest, "-ai", "nope")
+	if code != 1 || !strings.Contains(errOut, "\nerror: "+missing.Error()+"\n") {
+		t.Errorf("a proof to ask for: code %d:\n%s", code, errOut)
+	}
+}
+
 // prove -o does not replace a file whose markers are out of place: its
 // proofs, which may be someone's work, would be lost.
 func TestProveDoesNotReplaceAFileWhoseMarkersAreOutOfPlace(t *testing.T) {

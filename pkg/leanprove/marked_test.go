@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -473,5 +474,159 @@ func TestRealLeanKeepsTheTerminationProofWhenNoTheoremProofIsKept(t *testing.T) 
 	}
 	if !out.Proved || asked != 1 || !strings.Contains(out.Source, "-- whisker: termination sumTo\n") {
 		t.Errorf("proved %v, asked %d times, last %v:\n%s\n%s", out.Proved, asked, out.Last, log.String(), out.Source)
+	}
+}
+
+// oneChanged is the sumTo file with the statement of sumTo_ensures_1 changed,
+// and the proofs of its proof file sorted by it: those of sumTo_ensures_2 and
+// sumTo, and the lemmas.
+func oneChanged(t *testing.T) (now *File, kept Proofs) {
+	t.Helper()
+	f := readSumTo(t)
+	now, err := Read(strings.Replace(f.Source, "sumTo n <= n * 1000000 := by sorry", "sumTo n <= n * 2000000 := by sorry", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, _ = keptOf(t, now)
+	return now, kept
+}
+
+// axiomsWithSorry is what Lean says of the axioms of the sumTo file when
+// sumTo_ensures_1 has a sorry and sumTo_ensures_2 uses it.
+const axiomsWithSorry = `'Whisker.sumTo' does not depend on any axioms
+'Whisker.sumTo_ensures_1' depends on axioms: [sorryAx]
+'Whisker.sumTo_ensures_2' depends on axioms: [propext, sorryAx]
+`
+
+// A kept proof whose only problem is the sorry of a theorem it uses, one
+// that is asked for, is kept; once that theorem is proved, a problem Lean
+// finds in the kept proof has it asked for from the next try on.
+func TestProveKeepsAProofThatInheritsTheSorryOfATheoremAskedFor(t *testing.T) {
+	now, kept := oneChanged(t)
+	var prompts []string
+	ai := func(_ context.Context, prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		reply := "### proof sumTo_ensures_1\nomega\n"
+		if strings.Contains(prompt, "- sumTo_ensures_2\n") {
+			reply += "### proof sumTo_ensures_2\nexact sumTo_mul_two n\n"
+		}
+		return reply, nil
+	}
+	for _, c := range []struct {
+		name string
+		// second is what Lean says of the file with the first answer.
+		second  func(src string) Run
+		prompts int
+		kept    []string
+	}{
+		{"kept", func(string) Run { return Run{Output: cleanAxioms} }, 1, []string{"sumTo_ensures_2"}},
+		{"refused after", func(src string) Run {
+			return Run{Output: fmt.Sprintf("P.lean:%d:2: error: simp made no progress\n%s", lineOf(t, src, "  simp [sumTo_mul_two]"), cleanAxioms), Status: 1}
+		}, 2, nil},
+	} {
+		prompts = nil
+		checks := 0
+		lean := func(_ context.Context, src string) (Run, error) {
+			checks++
+			switch checks {
+			case 1:
+				return Run{Output: fmt.Sprintf("P.lean:%d:8: warning: declaration uses `sorry`\n%s", lineOf(t, src, "theorem sumTo_ensures_1 "), axiomsWithSorry)}, nil
+			case 2:
+				return c.second(src), nil
+			}
+			return Run{Output: cleanAxioms}, nil
+		}
+		k := Proofs{Lemmas: kept.Lemmas, Termination: maps.Clone(kept.Termination), Theorems: maps.Clone(kept.Theorems)}
+		var log strings.Builder
+		out, err := Prove(context.Background(), now, ai, lean, Options{Tries: 3, Kept: &k, Log: &log})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !out.Proved || len(prompts) != c.prompts || !slices.Equal(out.Kept, c.kept) {
+			t.Fatalf("%s: proved %v after %d prompts, kept %v:\n%s", c.name, out.Proved, len(prompts), out.Kept, log.String())
+		}
+		if strings.Contains(prompts[0], "- sumTo_ensures_2\n") {
+			t.Errorf("%s: the first prompt asks for sumTo_ensures_2:\n%s", c.name, prompts[0])
+		}
+		if c.prompts > 1 && (!strings.Contains(prompts[1], "- sumTo_ensures_2\n") || !strings.Contains(out.Source, "  exact sumTo_mul_two n\n")) {
+			t.Errorf("%s: the second prompt:\n%s\nthe source:\n%s", c.name, prompts[1], out.Source)
+		}
+	}
+}
+
+// Lean itself says a theorem rests on sorryAx when a theorem it uses has a
+// sorry: the kept proof of f_ensures_2, which uses f_ensures_1, is kept while
+// the AI is asked for f_ensures_1.
+func TestRealLeanKeepsAProofThatUsesATheoremAskedFor(t *testing.T) {
+	lean := realLean(t)
+	f, err := Read("namespace Whisker\n\ndef f (n : Nat) : Nat := n + 0\n\n" +
+		"theorem f_ensures_1 (n : Nat) : f n = n := by sorry\n\n" +
+		"theorem f_ensures_2 (n : Nat) : f n + 0 = n := by sorry\n\nend Whisker\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := Proofs{Theorems: map[string]string{"f_ensures_2": "simp [f_ensures_1]"}}
+	var prompts []string
+	ai := func(_ context.Context, prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		return "### proof f_ensures_1\nsimp [f]\n", nil
+	}
+	var log strings.Builder
+	out, err := Prove(context.Background(), f, ai, lean, Options{Tries: 1, Kept: &kept, Log: &log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Proved || len(prompts) != 1 || strings.Contains(prompts[0], "- f_ensures_2\n") || !slices.Equal(out.Kept, []string{"f_ensures_2"}) {
+		t.Errorf("proved %v after %d prompts, kept %v, last %v:\n%s", out.Proved, len(prompts), out.Kept, out.Last, log.String())
+	}
+}
+
+// A section of the answer for a proof or a termination proof kept from
+// before, which Lean took, is not used: the kept one stays, and a wrong one
+// of the answer's does not fail the try.
+func TestProveDoesNotLetTheAnswerReplaceAKeptProof(t *testing.T) {
+	now, kept := oneChanged(t)
+	ai := func(context.Context, string) (string, error) {
+		return "### termination sumTo\ndecreasing_by\n  bogus\n\n### proof sumTo_ensures_2\nbogus\n\n### proof sumTo_ensures_1\nomega\n", nil
+	}
+	lean := func(_ context.Context, src string) (Run, error) {
+		if strings.Contains(src, "bogus") {
+			return Run{Output: fmt.Sprintf("P.lean:%d:2: error: unknown tactic\n%s", lineOf(t, src, "  bogus"), cleanAxioms), Status: 1}, nil
+		}
+		return Run{Output: cleanAxioms}, nil
+	}
+	var log strings.Builder
+	out, err := Prove(context.Background(), now, ai, lean, Options{Tries: 1, Kept: &kept, Log: &log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Proved || !slices.Equal(out.Kept, []string{"sumTo_ensures_2"}) {
+		t.Fatalf("proved %v, kept %v, last %v:\n%s", out.Proved, out.Kept, out.Last, log.String())
+	}
+	if strings.Contains(out.Source, "bogus") || !strings.Contains(out.Source, "  simp [sumTo_mul_two]\n") || !strings.Contains(out.Source, "  simp_all\n") {
+		t.Errorf("the source:\n%s", out.Source)
+	}
+	for _, want := range []string{"the proof of sumTo_ensures_2 in the answer is not used", "the termination proof of sumTo in the answer is not used"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("no %q in the log:\n%s", want, log.String())
+		}
+	}
+}
+
+// A requirement ID is written above its theorem in a comment that no marker
+// is read from, whatever the ID says; a marker out of place is still one.
+func TestARequirementIDIsNeverReadAsAMarker(t *testing.T) {
+	f := exportWhisker(t, "fn f(x Int) Int\n  ensures \"whisker: end\": result >= x\n  ensures \"whisker: proof f_ensures_2\": result <= x\n{\n  x\n}\n")
+	written := f.Assemble(Proofs{Theorems: map[string]string{f.Theorems[0]: "omega", f.Theorems[1]: "omega"}})
+	m, err := ReadMarked(written)
+	if err != nil {
+		t.Fatalf("%v:\n%s", err, written)
+	}
+	kept, changed, missing, gone := f.Reuse(m)
+	if len(kept.Theorems) != 2 || len(changed)+len(missing)+len(gone) != 0 {
+		t.Errorf("kept %v, changed %v, missing %v, gone %v", kept.Theorems, changed, missing, gone)
+	}
+	if _, err := ReadMarked(written + "\n-- whisker: end\n"); err == nil {
+		t.Error("an end marker with no part to end was taken")
 	}
 }

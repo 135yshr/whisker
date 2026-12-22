@@ -1626,7 +1626,9 @@ fn clamp(x Int, lo Int, hi Int) Int
   the same theorem name (below), such as `PASSWORD-2` and `PASSWORD_2`: the
   file is refused, never a theorem silently renamed.
 - `whisker export lean` names the theorem of an `ensures` clause with an ID
-  after the ID, and writes the ID in a comment above it: each character other
+  after the ID, and writes the ID in a comment above it, after `requirement
+  ID:`, so that no ID makes the comment a marker of a [proof file](#prove)
+  (`-- whisker: end`): each character other
   than an ASCII letter, a digit or `_` becomes `_`, and a name that would start
   with a digit or `_` starts with `req_`: Lean takes no name that starts with
   a digit, nor `_` alone, and keeps the names that start with `_` for its own.
@@ -1636,7 +1638,7 @@ fn clamp(x Int, lo Int, hi Int) Int
   `Whisker.Int`.
 
   ```text
-  -- CLAMP-2
+  -- requirement ID: CLAMP-2
   protected theorem CLAMP_2 (x : Int) (lo : Int) (hi : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (lo_range : -2 ^ 63 ≤ lo ∧ lo < 2 ^ 63) (hi_range : -2 ^ 63 ≤ hi ∧ hi < 2 ^ 63) (h1 : lo <= hi) : clamp x lo hi >= lo && clamp x lo hi <= hi := by sorry
   ```
 
@@ -2234,10 +2236,15 @@ outside the markers, is not what Lean checks. Then:
 `whisker prove -o proofs.lean`, when the file is there, keeps its proofs: a
 proof whose statement did not change is checked by Lean in the file as the
 source exports it now, with a `sorry` for each theorem left, and kept when
-Lean takes it. The AI is then asked only for the others, those whose statement
-changed, those with no proof, and those Lean refuses since a definition they
-read changed, and the proofs kept stay as they were. When Lean takes every
-proof kept, the AI is not asked at all. The lemmas and the termination proofs
+Lean takes it. A proof that uses a theorem left with a `sorry` rests on that
+`sorry` too, and is kept all the same: it has none of its own. The AI is then
+asked only for the others, those whose statement changed, those with no proof,
+and those Lean refuses since a definition they read changed, and the proofs
+kept stay as they were: a section of the AI's answer for one of them is not
+used. A proof kept that Lean refuses with the answer's proofs in place, as a
+lemma of the answer's changed what it reads, is asked for from the next try
+on. When Lean takes every proof kept, the AI is not asked at all, and the AI
+command need not be there. The lemmas and the termination proofs
 are checked and kept the same way, also when no proof of a theorem is kept, so
 that a recursive definition that did not change keeps its termination proof
 when every statement changed. A problem Lean finds outside the proofs of

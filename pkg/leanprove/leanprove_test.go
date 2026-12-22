@@ -579,7 +579,7 @@ def f (n : Int64) : Int64 := n
 -- Each theorem states a contract: the requires clauses are its hypotheses and the
 -- ensures clause its conclusion. Replace each ` + "`sorry`" + ` with a proof.
 
--- Int64
+-- requirement ID: Int64
 protected theorem Int64 (n : Int64) : f n = n := by sorry
 
 theorem f_ensures_2 (n : Int64) : f n == n := by sorry
@@ -596,7 +596,7 @@ func TestAProtectedTheoremIsProvedAsAnyOther(t *testing.T) {
 		t.Fatalf("theorems %v", f.Theorems)
 	}
 	got := f.Assemble(Proofs{Theorems: map[string]string{"Int64": "rfl", "f_ensures_2": "simp [f]"}})
-	if !strings.Contains(got, "-- Int64\nprotected theorem Int64 (n : Int64) : f n = n := by\n  -- whisker: proof Int64 "+StatementHash("theorem Int64 (n : Int64) : f n = n")+"\n  rfl\n  -- whisker: end\n") {
+	if !strings.Contains(got, "-- requirement ID: Int64\nprotected theorem Int64 (n : Int64) : f n = n := by\n  -- whisker: proof Int64 "+StatementHash("theorem Int64 (n : Int64) : f n = n")+"\n  rfl\n  -- whisker: end\n") {
 		t.Errorf("the proof is not in place:\n%s", got)
 	}
 	bin, err := exec.LookPath("lean")
