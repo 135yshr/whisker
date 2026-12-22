@@ -133,3 +133,21 @@ func TestEachTheoremNamesItsFunction(t *testing.T) {
 		}
 	}
 }
+
+// The export says of each theorem whether its own clause can stop, so that
+// its statement is that the clause gives `.ok true`: a clause that divides by
+// a parameter can, whether or not the function can, and one that does not
+// cannot, even of a function that can stop.
+func TestEachTheoremSaysWhetherItsClauseCanStop(t *testing.T) {
+	r := export(t, "fn keep(x Int, d Int) Int\n  ensures result / d == x / d\n  ensures result == x\n{\n  x\n}\n\n"+
+		"fn half(x Int, y Int) Int\n  ensures result == x / y\n  ensures result <= x || result > x\n{\n  x / y\n}\n", withTheorems)
+	want := map[string]bool{"keep_ensures_1": true, "keep_ensures_2": false, "half_ensures_1": true, "half_ensures_2": false}
+	if len(r.Theorems) != len(want) {
+		t.Fatalf("theorems: %+v", r.Theorems)
+	}
+	for _, got := range r.Theorems {
+		if got.Stops != want[got.Name] {
+			t.Errorf("%s: Stops %v", got.Name, got.Stops)
+		}
+	}
+}

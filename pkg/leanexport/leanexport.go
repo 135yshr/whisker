@@ -98,6 +98,10 @@ type Theorem struct {
 	Name   string
 	Func   *ast.FuncStmt
 	Clause int
+	// Stops says that the clause itself can stop, as a division by a
+	// parameter can: the theorem states that it gives `.ok true`, whether or
+	// not the function can stop.
+	Stops bool
 }
 
 // theorem is a theorem and its text.
@@ -1905,7 +1909,10 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		resultName += "_"
 	}
 
+	// clauseStops says that the last clause written can stop.
+	clauseStops := false
 	clause := func(x ast.Expr, result string) (string, string) {
+		clauseStops = false
 		t := e.newTranslator(fn, vars, result)
 		t.st.oneLine = true
 		// The names the clause binds are its locals, as a body's are: an arm
@@ -1922,7 +1929,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 			}
 		}
 		if pre := t.st.take(); len(pre) > 0 {
-			stops = true
+			stops, clauseStops = true, true
 			s = fmt.Sprintf("((%s) : Except %s Bool) = .ok true", t.st.finish(pre, s), e.defect)
 		}
 		return s, ""
@@ -2028,7 +2035,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 			}
 		}
 		taken[tn] = true
-		out = append(out, theorem{Theorem{Name: name(tn), Func: fn, Clause: i},
+		out = append(out, theorem{Theorem{Name: name(tn), Func: fn, Clause: i, Stops: clauseStops},
 			fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s)})
 	}
 	maps.Copy(used, mine)

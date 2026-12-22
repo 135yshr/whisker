@@ -150,8 +150,51 @@ func TestProveRefusesADivisionThatCanStopWithLean(t *testing.T) {
 	}
 }
 
-// What a run broke refutes the theorem of the clause it broke, and every
-// theorem of a function that can stop when it stopped on a defect the Lean
+// [E2E, AC1] With Lean itself: keep cannot stop, but its ensures divides by d,
+// so its theorem states that the clause gives .ok true, which it does not
+// where d is 0: z3 finds that, a run stops on it, and the theorem is refused
+// with no AI asked.
+func TestProveRefusesAnEnsuresThatCanStop(t *testing.T) {
+	needTrial(t)
+	t.Setenv("WHISKER_PROP_COUNT", "20")
+	withAI(t, noAI(t))
+	out, errOut, code := proveFile(t, "fn keep(x Int, d Int) Int\n  ensures result / d == x / d\n{\n  x\n}\n", "-seed=1")
+	if code != 1 || out != "" || !strings.Contains(errOut, "refused: keep_ensures_1 (counterexample)\n  counterexample: keep (") ||
+		!strings.Contains(errOut, "d = 0)\n  breaks: the divisor in result / d is not zero\n  confirmed by a run: ") ||
+		!strings.Contains(errOut, ": error: Division by zero\nerror: A counterexample shows keep_ensures_1 false, so no proof was asked for; nothing is written\n") {
+		t.Errorf("code %d, stdout %q:\n%s", code, out, errOut)
+	}
+}
+
+// A defect breaks every theorem of a function whose definition gives an
+// Except, and, of one that cannot stop, the theorem of its only clause that
+// can: where two of its clauses can, which one stopped is not known, so a
+// defect breaks neither, nor a clause that cannot stop.
+func TestDefectBreaks(t *testing.T) {
+	prog, errs := whisker.Parse("fn f(n Int) Int\n  ensures 1 / n > 0\n  ensures n > 0\n{\n  n\n}\n\n"+
+		"fn g(n Int) Int\n  ensures 1 / n > 0\n  ensures 2 / n > 0\n{\n  n\n}\n\n"+
+		"fn h(n Int) Int\n  ensures n > 0\n{\n  1 / n\n}\n", "f.wsk")
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	f, g, h := prog.Stmts[0].(*ast.FuncStmt), prog.Stmts[1].(*ast.FuncStmt), prog.Stmts[2].(*ast.FuncStmt)
+	res := &leanexport.Result{
+		Defs: []leanexport.Def{{Name: "f", Func: f}, {Name: "g", Func: g}, {Name: "h", Func: h, Except: true}},
+		Theorems: []leanexport.Theorem{
+			{Name: "f_ensures_1", Func: f, Stops: true}, {Name: "f_ensures_2", Func: f, Clause: 1},
+			{Name: "g_ensures_1", Func: g, Stops: true}, {Name: "g_ensures_2", Func: g, Clause: 1, Stops: true},
+			{Name: "h_ensures_1", Func: h},
+		},
+	}
+	got := defectBreaks(res)
+	want := map[string]bool{"f_ensures_1": true, "h_ensures_1": true}
+	if len(got) != len(want) || !got["f_ensures_1"] || !got["h_ensures_1"] {
+		t.Errorf("defectBreaks = %v, want %v", got, want)
+	}
+}
+
+// What a run broke refutes the theorem of the clause it broke, and a theorem
+// a defect breaks (see defectBreaks) when it stopped on a defect the Lean
 // model names; not another clause, nor a contract of a callee.
 func TestRefutes(t *testing.T) {
 	prog, errs := whisker.Parse("fn f(n Int) Int\n  ensures result > 0\n  ensures result < 9\n{\n  n\n}\n", "f.wsk")

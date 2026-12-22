@@ -2273,7 +2273,10 @@ function z3 does not prove is tried on generated inputs, from the seed of the
 comparison. A theorem is refused when a run broke on its function's
 counterexample, and what the run broke is what the theorem states: its own
 `ensures` clause, or, for a function that can stop, a defect, since each of
-its theorems states that it gives `.ok`. The AI is not asked for a theorem
+its theorems states that it gives `.ok`. A clause that can stop itself, as one
+that divides by a parameter can, is stated to give `.ok true`, so a defect
+refutes its theorem too, when no other clause of the function can stop (where
+two can, which one stopped is not known). The AI is not asked for a theorem
 refused, its `sorry` stays in the file written, and it is reported with the
 counterexample in the words `verify` uses; the exit status is 1:
 

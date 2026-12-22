@@ -45,8 +45,9 @@ type searched struct {
 // a function not proved is tried on generated inputs. With no z3, the trial
 // alone is run, and a note says so. A theorem is refused when a run broke on
 // the counterexample of its function, and what it broke is what the theorem
-// states (see refutes). It reports false, having said why, when the search
-// could not be made.
+// states (see refutes): its clause, or a defect where the function or the
+// clause can stop (see defectBreaks). It reports false, having said why,
+// when the search could not be made.
 func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 	var order []*ast.FuncStmt
 	for _, t := range s.ex.res.Theorems {
@@ -84,12 +85,7 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 			contracted = append(contracted, fn)
 		}
 	}
-	except := map[*ast.FuncStmt]bool{}
-	for _, d := range s.ex.res.Defs {
-		if d.Func != nil {
-			except[d.Func] = d.Except
-		}
-	}
+	defect := defectBreaks(s.ex.res)
 	found := searched{found: map[string][]string{}}
 	for _, t := range s.ex.res.Theorems {
 		o := outcomes[t.Func.Name]
@@ -101,7 +97,7 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 				lines = append(lines, o.trial)
 			}
 			found.found[t.Name] = lines
-			if refutes(t, brokenByRun(o), except[t.Func]) {
+			if refutes(t, brokenByRun(o), defect[t.Name]) {
 				found.refused = append(found.refused, t.Name)
 			}
 		case o.trial != "":
@@ -111,6 +107,35 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 		}
 	}
 	return found, true
+}
+
+// defectBreaks says, of each theorem of res by its name, whether a run that
+// stopped on a defect breaks what it states. Each theorem of a function whose
+// definition gives an Except states that it gives .ok, so a defect breaks
+// all of them. A function that cannot stop stops only in its contract, and a
+// theorem whose clause can stop states that the clause gives .ok true: a
+// defect breaks it when no other clause of the function can stop, since
+// where two can, which one stopped is not known.
+func defectBreaks(res *leanexport.Result) map[string]bool {
+	except := map[*ast.FuncStmt]bool{}
+	for _, d := range res.Defs {
+		if d.Func != nil {
+			except[d.Func] = d.Except
+		}
+	}
+	clauses := map[*ast.FuncStmt]int{}
+	for _, t := range res.Theorems {
+		if t.Stops {
+			clauses[t.Func]++
+		}
+	}
+	breaks := map[string]bool{}
+	for _, t := range res.Theorems {
+		if except[t.Func] || t.Stops && clauses[t.Func] == 1 {
+			breaks[t.Name] = true
+		}
+	}
+	return breaks
 }
 
 // brokenByRun is what a run broke on the counterexample of o, as the run
@@ -130,12 +155,12 @@ func brokenByRun(o *outcome) string {
 // refutes says whether a run that broke what broke, on an input the
 // function's requires allows, shows theorem t false. The theorem states the
 // clause of t.Clause of what the function gives, under its requires, and,
-// for a function whose definition gives an Except (except), that it gives
-// .ok: so the clause broken refutes it, and so does a defect of a kind the
-// Lean model names, which every theorem of such a function states it does
-// not reach. Another clause of the function's, and a contract of a callee,
+// where a defect breaks it (defect, see defectBreaks), that the function or
+// the clause gives .ok: so the clause broken refutes it, and so does a
+// defect of a kind the Lean model names, which such a theorem states is not
+// reached. Another clause of the function's, and a contract of a callee,
 // which the model does not check, do not.
-func refutes(t leanexport.Theorem, broke string, except bool) bool {
+func refutes(t leanexport.Theorem, broke string, defect bool) bool {
 	if broke == "" {
 		return false
 	}
@@ -143,7 +168,7 @@ func refutes(t leanexport.Theorem, broke string, except bool) bool {
 	if !own {
 		fn, c := violatedIn(broke)
 		if fn == "" {
-			return except && rttesting.DefectKind(broke, strings.HasPrefix(broke, "panic: ")) != ""
+			return defect && rttesting.DefectKind(broke, strings.HasPrefix(broke, "panic: ")) != ""
 		}
 		clause, own = strings.CutPrefix(c, "ensures ")
 		if !own || fn != t.Func.Name {

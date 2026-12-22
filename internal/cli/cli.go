@@ -946,10 +946,11 @@ function each theorem is about is verified as verify does, z3 looking for a
 counterexample and a run confirming it, and the contract of one z3 does not prove
 tried on generated inputs from the seed. A theorem whose function a run broke, on
 what the theorem states (its ensures clause, or a defect of a function that can
-stop), is not asked for: it is refused, with the counterexample as verify writes
-it under the line, and its sorry stays. A theorem the AI does not prove says what
-was found of its function: that z3 proves it, or what the trial came to. With no
-z3 on the PATH, the trial alone is run, and a note says so.
+stop, or of a clause that can, when no other clause of the function can), is not
+asked for: it is refused, with the counterexample as verify writes it under the
+line, and its sorry stays. A theorem the AI does not prove says what was found of
+its function: that z3 proves it, or what the trial came to. With no z3 on the
+PATH, the trial alone is run, and a note says so.
 
 The AI is not trusted: Lean decides. The AI writes only the proofs, never the
 statements, which stay as export lean wrote them, nor the termination proof of a Go
