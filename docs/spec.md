@@ -1626,19 +1626,19 @@ fn clamp(x Int, lo Int, hi Int) Int
   the same theorem name (below), such as `PASSWORD-2` and `PASSWORD_2`: the
   file is refused, never a theorem silently renamed.
 - `whisker export lean` names the theorem of an `ensures` clause with an ID
-  after the ID, and writes the ID in a comment above it, after `requirement
-  ID:`, so that no ID makes the comment a marker of a [proof file](#prove)
-  (`-- whisker: end`): each character other
-  than an ASCII letter, a digit or `_` becomes `_`, and a name that would start
-  with a digit or `_` starts with `req_`: Lean takes no name that starts with
-  a digit, nor `_` alone, and keeps the names that start with `_` for its own.
-  A name Lean reserves is written in `«»`, as a definition's is. The theorem
-  is `protected`, so an ID that is a name of Lean's (`Int`, `Bool`) hides
-  nothing the statements after it use: it is reached by its full name,
-  `Whisker.Int`.
+  after the ID, and starts the comment above it, which says the theorem in
+  English (see [Contracts in English](#contracts-in-english)), with
+  `requirement ID:` and the ID, so that no ID makes the comment a marker of a
+  [proof file](#prove) (`-- whisker: end`): each character other than an ASCII
+  letter, a digit or `_` becomes `_`, and a name that would start with a digit
+  or `_` starts with `req_`: Lean takes no name that starts with a digit, nor
+  `_` alone, and keeps the names that start with `_` for its own. A name Lean
+  reserves is written in `«»`, as a definition's is. The theorem is
+  `protected`, so an ID that is a name of Lean's (`Int`, `Bool`) hides nothing
+  the statements after it use: it is reached by its full name, `Whisker.Int`.
 
   ```text
-  -- requirement ID: CLAMP-2
+  -- requirement ID: CLAMP-2: For every x, lo and hi such that lo is at most hi: clamp(x, lo, hi) returns without stopping, and its result is at least lo and at most hi.
   protected theorem CLAMP_2 (x : Int) (lo : Int) (hi : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (lo_range : -2 ^ 63 ≤ lo ∧ lo < 2 ^ 63) (hi_range : -2 ^ 63 ≤ hi ∧ hi < 2 ^ 63) (h1 : lo <= hi) : clamp x lo hi >= lo && clamp x lo hi <= hi := by sorry
   ```
 
@@ -1669,6 +1669,92 @@ fn clamp(x Int, lo Int, hi Int) Int
   clause removed or changed is reported as before, with its ID:
   `requires removed or changed: "CLAMP-1": lo <= hi`.
 - `whisker fmt` keeps the ID, written `"ID": ` before the expression.
+
+##### Contracts in English
+
+`whisker export lean` writes each theorem in plain English in a comment above
+it, so that someone who does not read Lean can check that the theorem says
+what the requirement says. The sentence is read off the same clauses as the
+statement, so the two cannot drift apart:
+
+```whisker
+fn password2(s String) Bool
+  requires allUsable(s)
+  requires len(s) < 12 || len(s) > 64
+  ensures "PASSWORD-2": result
+{
+  len(s) < 12 || len(s) > 64
+}
+```
+
+```text
+-- requirement ID: PASSWORD-2: For every s such that allUsable(s), and len(s) is less than 12 or greater than 64: password2(s) returns without stopping, and its result is true.
+protected theorem PASSWORD_2 (s : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (h1 : allUsable s) (h2 : ...) : ... := by sorry
+```
+
+The sentence starts with `requirement ID:`, the clause's [requirement
+ID](#requirement-ids) and a colon when it has one. Then `For every` and the parameters (`s`; `a and b`;
+`a, b and c`), `such that` and the `requires` clauses joined by `, and`, and a
+colon; a function with no parameters starts with `When` and its `requires`
+instead, and one with neither starts with the call. Then the call,
+`password2(s)`, `returns without stopping, and` and the `ensures` clause, and
+a full stop. A function that cannot stop is said to return without stopping
+too, since its definition gives no defect. The ranges a theorem assumes of
+each `Int`, `UInt` and `String` are not said: they are what every value of the
+type is.
+
+Each operator and a `match` has one form:
+
+| Clause | English |
+| --- | --- |
+| `result` | its result |
+| `a == b` | a is equal to b |
+| `a != b` | a is not equal to b |
+| `a < b` | a is less than b |
+| `a <= b` | a is at most b |
+| `a > b` | a is greater than b |
+| `a >= b` | a is at least b |
+| `a && b` | a and b |
+| `a \|\| b` | a or b |
+| `!a` | not a |
+| `x`, where a `Bool` is wanted | x is true |
+| `!x`, where a `Bool` is wanted | x is false |
+| `a + b` | a plus b |
+| `a - b` | a minus b |
+| `a * b` | a times b |
+| `a / b` | a divided by b |
+| `a % b` | the remainder of a divided by b |
+| `-a` | minus a |
+| `match s { P => a, ... }` | when s is P, a; ... |
+| an arm `P if g => a` | when s is P and g, a |
+| an arm `_ if g => a` | when g, a |
+| an arm `_ => a` | otherwise, a |
+
+`x` there is a name, `result`, a field (`p.ok`) or an element (`xs[0]`): a
+call is said as it is written, `allUsable(s)`, and `!allUsable(s)` is
+`not allUsable(s)`. A `Bool` is wanted in a whole clause, an operand of `&&`,
+`||` and `!`, a guard, and an arm of a match that stands where one is. `/` and
+`%` are Whisker's, which truncate toward zero. Of two operands in a row of one
+run of `&&` or of `||` that say something of the same value, the second
+leaves the value out: `len(s) < 12 || len(s) > 64` is
+`len(s) is less than 12 or greater than 64`, and `n >= 0 && n <= 9`
+`n is at least 0 and at most 9`. Everything else is written as the program
+writes it, never guessed at: a call, a field, an index, a literal (`0x7e`, as
+written), a list, a tuple, a lambda and a pattern, and inside any of these the
+returned value is `result`: `len(filter(xs, fn(x Int) { x > 0 })) is at most 2`.
+
+English has no precedence, so parentheses stand where the clause groups what
+the words would not: around a `&&` in a `||` and a `||` in a `&&`, a
+comparison, `&&`, `||` or `!` that is an operand of a comparison
+(`its result is equal to (n is greater than 0)`), an operand of arithmetic
+that is arithmetic or a `-`, unless it is the left operand of an operator
+that binds as tightly (`a plus b minus 1`, `a minus (b minus 1)`, and always
+for `%`), an operand of `!` that is an operator or a match, and a `match`
+that is not the whole of an `ensures` clause.
+
+The comment is a plain `--` line comment. Lean does not read it, and nor do
+`whisker prove`'s reading of the file and its rules for an answer: the
+statement under it is what is checked and proved.
 
 ##### Contracts or errors
 
@@ -1837,7 +1923,9 @@ Three tools use contracts:
   and each `ensures` as a theorem, with its `requires` as hypotheses and `sorry`
   for its proof, to be proved in Lean. A theorem is named after the clause's
   requirement ID when it has one, and by its position (`abs_ensures_1`) when it
-  has none; see [Requirement IDs](#requirement-ids). A function it cannot translate is left
+  has none; see [Requirement IDs](#requirement-ids). A comment above each
+  theorem says it in English; see [Contracts in English](#contracts-in-english).
+  A function it cannot translate is left
   out and named on standard error as `skipped: name (reason)`; the reason names
   a type in lower case, such as `fn(int) int` and `List[int]`.
 

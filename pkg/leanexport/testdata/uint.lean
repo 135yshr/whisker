@@ -20,7 +20,9 @@ def bucket (h : Nat) (n : Nat) : Except Whisker.Defect Nat := do
 
 -- Each theorem states a contract: the requires clauses are its hypotheses and the
 -- ensures clause its conclusion. Replace each `sorry` with a proof.
+-- The line above each theorem says it in English, read off the same clauses.
 
+-- For every h and n such that n is greater than 0u: bucket(h, n) returns without stopping, and its result is less than n.
 theorem bucket_ensures_1 (h : Nat) (n : Nat) (h_lt : h < 2 ^ 64) (n_lt : n < 2 ^ 64) (h1 : n > 0) : match bucket h n with | .ok result => (result < n) | .error _ => False := by sorry
 
 end Whisker

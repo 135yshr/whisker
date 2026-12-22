@@ -1,6 +1,7 @@
 package dialect_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/dialect"
@@ -64,5 +65,30 @@ func TestCamelAndPascalSpellASnakeName(t *testing.T) {
 	}
 	if got := dialect.Pascal("first_even"); got != "FirstEven" {
 		t.Errorf("Pascal(first_even) = %q, want FirstEven", got)
+	}
+}
+
+// Each comparison and each operator of arithmetic has its words, and each
+// operator's words take its two operands (#210).
+func TestEveryOperatorHasItsEnglish(t *testing.T) {
+	w := dialect.Whisker.Reading
+	for _, op := range []token.TokenType{token.EQ, token.NEQ, token.LT, token.LTE, token.GT, token.GTE} {
+		if w.Compare[op] == "" {
+			t.Errorf("no words for %s", op)
+		}
+	}
+	for _, op := range []token.TokenType{token.PLUS, token.MINUS, token.STAR, token.SLASH, token.PERCENT} {
+		if strings.Count(w.Arith[op], "%s") != 2 {
+			t.Errorf("the words for %s take no two operands: %q", op, w.Arith[op])
+		}
+	}
+	for name, word := range map[string]string{
+		"ForEvery": w.ForEvery, "SuchThat": w.SuchThat, "When": w.When, "Returns": w.Returns, "Result": w.Result,
+		"Is": w.Is, "True": w.True, "False": w.False, "And": w.And, "Or": w.Or, "Not": w.Not, "Minus": w.Minus,
+		"Case": w.Case, "Otherwise": w.Otherwise,
+	} {
+		if word == "" {
+			t.Errorf("no word for %s", name)
+		}
 	}
 }

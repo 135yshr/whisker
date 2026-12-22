@@ -118,6 +118,8 @@ func TestReadWantsAnExportedFile(t *testing.T) {
 	}
 }
 
+// The line that says a theorem in English stays above it, and the proof goes
+// under the theorem, as it does where there is none (#210).
 func TestAssemblePutsEachProofInItsPlace(t *testing.T) {
 	f := readSumTo(t)
 	p, err := f.ParseReply(sumToReply)
@@ -151,7 +153,9 @@ theorem sumTo_mul_two (n : Nat) : sumTo n * 2 = n * (n + 1) := by
 
 -- Each theorem states a contract: the requires clauses are its hypotheses and the
 -- ensures clause its conclusion. Replace each ` + "`sorry`" + ` with a proof.
+-- The line above each theorem says it in English, read off the same clauses.
 
+-- For every n such that n is at most 1000000u: sumTo(n) returns without stopping, and its result is at most n times 1000000u.
 theorem sumTo_ensures_1 (n : Nat) (n_lt : n < 2 ^ 64) (h1 : n <= 1000000) : sumTo n <= n * 1000000 := by
   -- whisker: proof sumTo_ensures_1 ` + StatementHash("theorem sumTo_ensures_1 (n : Nat) (n_lt : n < 2 ^ 64) (h1 : n <= 1000000) : sumTo n <= n * 1000000") + `
   have h := sumTo_mul_two n
@@ -159,6 +163,7 @@ theorem sumTo_ensures_1 (n : Nat) (n_lt : n < 2 ^ 64) (h1 : n <= 1000000) : sumT
   omega
   -- whisker: end
 
+-- For every n such that n is at most 1000000u: sumTo(n) returns without stopping, and its result times 2u is equal to n times (n plus 1u).
 theorem sumTo_ensures_2 (n : Nat) (n_lt : n < 2 ^ 64) (h1 : n <= 1000000) : sumTo n * 2 == n * (n + 1) := by
   -- whisker: proof sumTo_ensures_2 ` + StatementHash("theorem sumTo_ensures_2 (n : Nat) (n_lt : n < 2 ^ 64) (h1 : n <= 1000000) : sumTo n * 2 == n * (n + 1)") + `
   simp [sumTo_mul_two]

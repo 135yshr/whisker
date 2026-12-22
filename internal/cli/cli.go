@@ -803,8 +803,14 @@ can be proved about there. Each function becomes a def, ordered so that every on
 those it calls; for each requires / ensures of a function, a theorem whose proof is left as
 sorry:
 
+  -- For every x such that x is greater than 0: abs(x) returns without stopping, and
+  -- its result is at least 0.
   theorem abs_ensures_1 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) (h1 : x > 0) :
     match abs x with | .ok result => (result >= 0) | .error _ => False := by sorry
+
+The comment above each theorem, on one line in the file, says it in English, read off
+the same clauses (each operator's words are listed in docs/spec.md); an ensures clause
+with a requirement ID starts it with "requirement ID:" and the ID. Lean does not read it.
 
 The output goes to standard output, or to the file given with -o. A function that
 cannot be written (it uses a dict or a type that contains itself, or has a parameter

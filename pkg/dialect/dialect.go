@@ -1,8 +1,8 @@
 // Package dialect holds what one surface language on top of the shared
 // compiler spells differently from another: which words are reserved and which
 // token each one lexes to, how a comment is
-// written, how the pipe is written, and how a token is named in an error
-// message.
+// written, how the pipe is written, how a token is named in an error
+// message, and the words a contract is said in.
 //
 // Everything past the parser — the AST, the checker, codegen, the interpreter
 // and the runtime — reads Whisker's table: dialect.Whisker is the one language
@@ -50,6 +50,9 @@ type Dialect struct {
 	// what its programs write instead. The builtin itself is not in
 	// pkg/builtins any more: the name is only kept to say so.
 	Retired map[string]string
+	// Reading holds the words a contract clause is said in, in plain English,
+	// above the theorem `export lean` writes of it.
+	Reading Reading
 
 	keywords map[string]token.TokenType
 	// tokenNames overrides how a token type is named in an error message.
@@ -70,6 +73,40 @@ type Prefixes struct {
 	// comment block at the end of its body (`Output:`), as Go's Example
 	// functions are.
 	Output string
+}
+
+// Reading is how a contract is said in English: one fixed form for each
+// operator and for a match, so that the sentence is read off the clause and
+// says nothing the clause does not. A call, a field, an index, a literal and
+// whatever else has no form here is written as the program wrote it.
+type Reading struct {
+	// ForEvery and SuchThat open a theorem about parameters, and When one
+	// about none that has a requires: "For every s such that allUsable(s):".
+	ForEvery, SuchThat, When string
+	// Returns is said of the call, before what its ensures says of the
+	// result: "password2(s) returns without stopping".
+	Returns string
+	// Result is the returned value, written on its own: "its result".
+	Result string
+	// Is joins a value to what is said of it: "len(s) is less than 12". Of
+	// two such in a row about one value, the second leaves out the value and
+	// Is: "len(s) is less than 12 or greater than 64".
+	Is string
+	// True and False are said of a value that is a Bool: "its result is
+	// true", and with Not, "flag is false".
+	True, False string
+	// And, Or and Not are &&, || and !.
+	And, Or, Not string
+	// Compare are the comparisons, said after Is: "less than".
+	Compare map[token.TokenType]string
+	// Arith are the operators of arithmetic, each with %s where its left
+	// operand and its right go: "%s plus %s". Minus is - written before one
+	// value.
+	Arith map[token.TokenType]string
+	Minus string
+	// Case opens an arm of a match, and Otherwise is the arm of _: "when its
+	// result is Some(x), x is greater than 0; otherwise, false".
+	Case, Otherwise string
 }
 
 // RenamedPrefix reports whether name starts with a prefix the dialect retired,
