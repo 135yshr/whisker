@@ -5,6 +5,7 @@ import "testing"
 // parMap runs its function on several goroutines, so it takes only a function
 // the checker can show is pure: always, not only under verify -strict.
 func TestParMapTakesOnlyPureFunctions(t *testing.T) {
+	t.Parallel()
 	runEffectCases(t, []effectCase{
 		{name: "a pure lambda",
 			wsk: "print(parMap([1, 2], fn(x Int) { x * 2 }))\n"},

@@ -6,6 +6,7 @@ import (
 )
 
 func TestUIntValue(t *testing.T) {
+	t.Parallel()
 	v := NewUInt(math.MaxUint64)
 	if v.Type() != "UInt" || v.String() != "18446744073709551615" {
 		t.Errorf("type %q, string %q", v.Type(), v.String())
@@ -16,6 +17,7 @@ func TestUIntValue(t *testing.T) {
 }
 
 func TestCheckedUIntArithmetic(t *testing.T) {
+	t.Parallel()
 	if AddUInt(2, 3) != 5 || SubUInt(5, 3) != 2 || MulUInt(4, 5) != 20 || DivUInt(7, 2) != 3 || ModUInt(7, 2) != 1 {
 		t.Error("plain arithmetic")
 	}
@@ -30,6 +32,7 @@ func TestCheckedUIntArithmetic(t *testing.T) {
 }
 
 func TestBoxedUIntOperators(t *testing.T) {
+	t.Parallel()
 	u := func(x uint64) Value { return NewUInt(x) }
 	if Add(u(1), u(2)).(*UInt).Val != 3 || Sub(u(5), u(2)).(*UInt).Val != 3 ||
 		Mul(u(3), u(4)).(*UInt).Val != 12 || Div(u(9), u(2)).(*UInt).Val != 4 || Mod(u(9), u(2)).(*UInt).Val != 1 {
@@ -48,6 +51,7 @@ func TestBoxedUIntOperators(t *testing.T) {
 }
 
 func TestUIntConversions(t *testing.T) {
+	t.Parallel()
 	if o := ToUInt(NewInt(7)); o.String() != Some(NewUInt(7)).String() {
 		t.Errorf("ToUInt(7) = %s", o)
 	}

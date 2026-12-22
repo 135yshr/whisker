@@ -9,6 +9,7 @@ import (
 // function is reported by default: the outer one is out of reach for the rest
 // of the block, and a reader is likely to take the two for one (#242).
 func TestAColonEqualsHidingAnOuterBlocksNameIsReported(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `fn f(n Int) Int {
   total := 0
   if n > 0 {
@@ -33,6 +34,7 @@ func TestAColonEqualsHidingAnOuterBlocksNameIsReported(t *testing.T) {
 }
 
 func TestAColonEqualsHidingAParameterIsReported(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `fn f(n Int, x Int) Int {
   if x > 0 {
     n := x
@@ -54,6 +56,7 @@ func TestAColonEqualsHidingAParameterIsReported(t *testing.T) {
 // reuse the names a program is built from, and the top level is not a block of
 // the same function.
 func TestAColonEqualsHidingATopLevelNameIsNotReported(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `count := 0
 
 fn f() Int {
@@ -74,6 +77,7 @@ print(count)
 
 // Names in sibling blocks do not meet.
 func TestAColonEqualsInSiblingBlocksIsNotReported(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `fn f(n Int) Int {
   if n > 0 {
     a := 1
@@ -93,6 +97,7 @@ func TestAColonEqualsInSiblingBlocksIsNotReported(t *testing.T) {
 // A lambda in a function is part of it: its block can hide the function's
 // names.
 func TestAColonEqualsInALambdaHidingTheFunctionsNameIsReported(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `fn f(n Int) Int {
   base := n
   g := fn(x Int) {

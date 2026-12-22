@@ -18,6 +18,7 @@ func valueOf(t *testing.T, lit string) ast.Expr {
 // A hexadecimal literal is an Int, or a UInt with a u, of the value its digits
 // say, and keeps its spelling in its token for the formatter.
 func TestHexLiteralValues(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		src  string
 		want int64
@@ -48,6 +49,7 @@ func TestHexLiteralValues(t *testing.T) {
 // A hexadecimal literal that does not fit is refused as a decimal one is, and
 // one with no digits or a letter that is not a digit says what is wrong.
 func TestHexLiteralErrors(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		"0x8000000000000000":    "0x8000000000000000 overflows int",
 		"0x10000000000000000u":  "0x10000000000000000u overflows uint",
@@ -70,6 +72,7 @@ func TestHexLiteralErrors(t *testing.T) {
 // A variant may stand for a hexadecimal value, negative too, and the smallest
 // Int is one, as it is in decimal.
 func TestHexVariantValues(t *testing.T) {
+	t.Parallel()
 	_, got := variantValues(t, "type L struct { A = 0x10, B, C = -0x8000000000000000 }\n")
 	if len(got) != 3 || got[0] != 16 || got[1] != 17 || got[2] != math.MinInt64 {
 		t.Errorf("values = %v, want 16 17 %d", got, int64(math.MinInt64))

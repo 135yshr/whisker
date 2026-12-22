@@ -19,6 +19,7 @@ func (n *noGoPackages) Member(path, written string) (types.GoMember, error) {
 }
 
 func TestCheckerKeepsTheGoPackagesItIsGiven(t *testing.T) {
+	t.Parallel()
 	gp := &noGoPackages{}
 	ch := checker.New(checker.WithGoPackages(gp))
 	if ch.GoPackages() != types.GoPackages(gp) {
@@ -33,6 +34,7 @@ func TestCheckerKeepsTheGoPackagesItIsGiven(t *testing.T) {
 // export) behaves as it did, and one given packages that can say nothing
 // agrees with it on programs that use Go.
 func TestCheckerWithoutGoPackagesIsUnchangedOnGoPrograms(t *testing.T) {
+	t.Parallel()
 	for _, file := range []string{"../../testdata/whisker/go_import.wsk", "../../testdata/whisker/healthcheck.wsk", "../../testdata/whisker/go_files.wsk"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
@@ -67,6 +69,7 @@ func TestCheckerWithoutGoPackagesIsUnchangedOnGoPrograms(t *testing.T) {
 // A program checked with Go packages types as it does without them: nothing
 // from Go is typed yet, so every member stays dynamic.
 func TestGoPackagesDoNotChangeWhatIsInferred(t *testing.T) {
+	t.Parallel()
 	src := "import go \"time\"\nimport go \"strings\"\n\nd := time.now()\nu := strings.toUpper(\"x\")\nn := 1 + 2\nprint(d, u, n)\n"
 	prog, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) > 0 {

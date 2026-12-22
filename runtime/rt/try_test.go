@@ -3,6 +3,7 @@ package rt
 import "testing"
 
 func TestTryMappedMakesTheError(t *testing.T) {
+	t.Parallel()
 	wrap := NewFunc("wrap", func(args ...Value) Value {
 		return NewVariant("Oops", "Bad", []string{"why"}, args[0])
 	})

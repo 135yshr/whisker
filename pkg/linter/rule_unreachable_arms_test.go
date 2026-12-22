@@ -5,6 +5,7 @@ import "testing"
 const armDecl = "type Option struct { Some(value), None }\n"
 
 func TestUnreachableArm(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -35,6 +36,7 @@ func TestUnreachableArm(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := findByRule(lint(t, tt.src), "unreachable-arm")
 			if len(got) != tt.want {
 				t.Fatalf("got %d diagnostics %v, want %d", len(got), got, tt.want)
@@ -49,6 +51,7 @@ func TestUnreachableArm(t *testing.T) {
 }
 
 func TestUnreachableArmInWhisker(t *testing.T) {
+	t.Parallel()
 	src := "type Option struct {\n  Some(value)\n  None\n}\nx := match Some(1) {\n  Some(v) => v,\n  None => 0,\n  _ => 9\n}\nprint(x)\n"
 	got := findByRule(lint(t, src), "unreachable-arm")
 	if len(got) != 1 || got[0].Pos.Line != 8 {
@@ -59,6 +62,7 @@ func TestUnreachableArmInWhisker(t *testing.T) {
 // A name bound in an arm that is a block is the block's own: it is used there
 // or reported there.
 func TestVariablesInAnArmBlockAreChecked(t *testing.T) {
+	t.Parallel()
 	src := "fn f(n Int) Int {\n  match n {\n    0 => 1,\n    _ => {\n      y := n + 1\n      spare := 2\n      y * 2\n    }\n  }\n}\nprint(f(3))\n"
 	got := findByRule(lint(t, src), "unused-var")
 	if len(got) != 1 || got[0].Pos.Line != 6 {
@@ -67,6 +71,7 @@ func TestVariablesInAnArmBlockAreChecked(t *testing.T) {
 }
 
 func TestUnreachableTupleArm(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -83,6 +88,7 @@ func TestUnreachableTupleArm(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := findByRule(lint(t, tt.src), "unreachable-arm")
 			if len(got) != tt.want {
 				t.Fatalf("got %d diagnostics %v, want %d", len(got), got, tt.want)

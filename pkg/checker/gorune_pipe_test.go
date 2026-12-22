@@ -8,6 +8,7 @@ import (
 // A pipe into a Go function is a call of it, so it has the type the call has:
 // `'a' |> unicode.toUpper` is a Rune, and not an Int or a Dynamic.
 func TestAPipeIntoAGoFunctionHasTheTypeOfTheCall(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ src, want string }{
 		"into an Int":    {"n Int := 'a' |> unicode.toUpper\n", "Rune"},
 		"into a Rune":    {"c Rune := 'a' |> unicode.toUpper\n", ""},

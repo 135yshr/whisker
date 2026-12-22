@@ -3,11 +3,14 @@
 package vocab
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 )
@@ -141,6 +144,7 @@ func allowed(rel, word string) bool {
 }
 
 func TestNoMeowWordRemains(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	// The files git knows about: what a checkout has, not what a person left
 	// lying around.
@@ -150,25 +154,56 @@ func TestNoMeowWordRemains(t *testing.T) {
 	if err != nil {
 		t.Skipf("git ls-files: %v", err)
 	}
+	var rels []string
 	for rel := range strings.SplitSeq(string(out), "\x00") {
 		if rel == "" || strings.HasPrefix(rel, "static/playground/") {
 			continue
 		}
-		// A file's name is a word too.
-		if w := meowWords.FindString(strings.ReplaceAll(filepath.Base(rel), "_", " ")); w != "" && !allowed(rel, w) {
-			t.Errorf("%s: the file name says %q", rel, w)
+		rels = append(rels, rel)
+	}
+	// The files are read on every processor at once, each one's complaints
+	// kept apart and reported in the order git lists the files.
+	complaints := make([][]string, len(rels))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range runtime.GOMAXPROCS(0) {
+		wg.Go(func() {
+			for i := range next {
+				complaints[i] = legacyWordsIn(root, rels[i])
+			}
+		})
+	}
+	for i := range rels {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	for _, cs := range complaints {
+		for _, c := range cs {
+			t.Error(c)
 		}
-		data, err := os.ReadFile(filepath.Join(root, rel))
-		if err != nil || !utf8.Valid(data) || strings.ContainsRune(string(data[:min(len(data), 512)]), 0) {
-			continue
-		}
-		for i, line := range strings.Split(string(data), "\n") {
-			words := append(meowWords.FindAllString(line, -1), embedded(line)...)
-			for _, w := range words {
-				if !allowed(rel, w) {
-					t.Errorf("%s:%d: %q is a word of the language Whisker was forked from; say its Whisker word", rel, i+1, w)
-				}
+	}
+}
+
+// legacyWordsIn says where the file rel, under root, uses a legacy word that
+// is not allowed there: in its name or in its text.
+func legacyWordsIn(root, rel string) []string {
+	var complaints []string
+	// A file's name is a word too.
+	if w := meowWords.FindString(strings.ReplaceAll(filepath.Base(rel), "_", " ")); w != "" && !allowed(rel, w) {
+		complaints = append(complaints, fmt.Sprintf("%s: the file name says %q", rel, w))
+	}
+	data, err := os.ReadFile(filepath.Join(root, rel))
+	if err != nil || !utf8.Valid(data) || strings.ContainsRune(string(data[:min(len(data), 512)]), 0) {
+		return complaints
+	}
+	for i, line := range strings.Split(string(data), "\n") {
+		words := append(meowWords.FindAllString(line, -1), embedded(line)...)
+		for _, w := range words {
+			if !allowed(rel, w) {
+				complaints = append(complaints, fmt.Sprintf("%s:%d: %q is a word of the language Whisker was forked from; say its Whisker word", rel, i+1, w))
 			}
 		}
 	}
+	return complaints
 }

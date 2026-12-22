@@ -26,6 +26,7 @@ func wskErrs(t *testing.T, src string) string {
 }
 
 func TestResultTypesAreAccepted(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"error":                    "fn f(b Int) Result[Int, String] {\n  Ok(b)\n}\n",
 		"a function type":          "fn parse(s String) Result[Int, String] {\n  Ok(1)\n}\nf fn(String) Result[Int, String] := parse\nprint(unwrapOr(f(\"a\"), 0))\n",
@@ -38,6 +39,7 @@ func TestResultTypesAreAccepted(t *testing.T) {
 }
 
 func TestAResultIsNeverLifted(t *testing.T) {
+	t.Parallel()
 	got := wskErrs(t, "fn f() Result[Int, String] {\n  1\n}\n")
 	if !strings.Contains(got, "Return type mismatch") {
 		t.Errorf("errors = %q, want a plain int refused where a Result is declared", got)
@@ -45,6 +47,7 @@ func TestAResultIsNeverLifted(t *testing.T) {
 }
 
 func TestTryNeedsAResultOfAMatchingErrorInAResultFunction(t *testing.T) {
+	t.Parallel()
 	pre := "fn parse(s String) Result[Int, String] {\n  Ok(1)\n}\n"
 	for name, tt := range map[string]struct{ src, want string }{
 		"another error type": {pre + "fn g() Result[Int, Int] {\n  Ok(parse(\"a\")? + 1)\n}\n", "has to be assignable to the error type"},
@@ -59,6 +62,7 @@ func TestTryNeedsAResultOfAMatchingErrorInAResultFunction(t *testing.T) {
 }
 
 func TestAResultStatementMustBeHandled(t *testing.T) {
+	t.Parallel()
 	got := wskErrs(t, "fn parse(s String) Result[Int, String] {\n  Ok(1)\n}\nfn g() Int {\n  parse(\"a\")\n  1\n}\n")
 	if got == "" {
 		t.Error("an unhandled Result statement was accepted")
@@ -67,6 +71,7 @@ func TestAResultStatementMustBeHandled(t *testing.T) {
 
 // A function with no declared result gives unit, and so does a call of it.
 func TestAFunctionWithNoResultTypeGivesUnit(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, "fn quiet() {\n  x := 1\n}\nr := quiet()\nu := ()\nsame := r == u\n")
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -81,6 +86,7 @@ func TestAFunctionWithNoResultTypeGivesUnit(t *testing.T) {
 
 // get answers with an Option.
 func TestGetGivesAnOptionOfTheDict(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, "m := {\"a\": 1}\no := get(m, \"a\")\nn Int := unwrapOr(o, 0)\n")
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -91,6 +97,7 @@ func TestGetGivesAnOptionOfTheDict(t *testing.T) {
 }
 
 func TestATryWhereOrderCannotBeKeptIsRefused(t *testing.T) {
+	t.Parallel()
 	pre := "fn ok(b Bool) Result[Bool, String] {\n  Ok(b)\n}\n"
 	for name, src := range map[string]string{
 		"right of &&": pre + "fn g(a Bool) Result[Bool, String] {\n  Ok(a && ok(true)?)\n}\n",
@@ -103,6 +110,7 @@ func TestATryWhereOrderCannotBeKeptIsRefused(t *testing.T) {
 }
 
 func TestAnErrorTypeIsCoveredThroughTheResultThatHoldsIt(t *testing.T) {
+	t.Parallel()
 	pre := "type P struct { A, B }\nfn f(r Result[Int, P]) Int {\n  match r { %s }\n}\n"
 	if _, errs := check(t, fmt.Sprintf(pre, "Ok(n) => n, Err(A) => 1, Err(B) => 2")); len(errs) > 0 {
 		t.Errorf("unexpected errors: %v", errs)

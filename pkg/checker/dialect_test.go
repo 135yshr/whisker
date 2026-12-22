@@ -20,6 +20,7 @@ func call(name string, args ...ast.Expr) (*ast.Ident, ast.Stmt) {
 func intLit(v int64) ast.Expr { return &ast.IntLit{Value: v} }
 
 func TestABuiltinNameIsLeftAsWritten(t *testing.T) {
+	t.Parallel()
 	fn, stmt := call("print", intLit(1))
 	if _, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}}); len(errs) > 0 {
 		t.Fatalf("errors: %v", errs)
@@ -30,6 +31,7 @@ func TestABuiltinNameIsLeftAsWritten(t *testing.T) {
 }
 
 func TestABuiltinIsCheckedUnderItsArity(t *testing.T) {
+	t.Parallel()
 	_, stmt := call("map", intLit(1))
 	_, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}})
 	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "map requires 2 argument(s), got 1") {
@@ -38,6 +40,7 @@ func TestABuiltinIsCheckedUnderItsArity(t *testing.T) {
 }
 
 func TestWhiskerHasExactlyFiveConversionsAndSpellsThemCamelCase(t *testing.T) {
+	t.Parallel()
 	// A snake_case name is pointed at its camelCase spelling, and a conversion
 	// that is not one of the five says what to write.
 	for name, want := range map[string]string{
@@ -76,6 +79,7 @@ func TestWhiskerHasExactlyFiveConversionsAndSpellsThemCamelCase(t *testing.T) {
 }
 
 func TestTheSevenConversionsTakeWhatTheyAreFor(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		arg  ast.Expr
@@ -106,6 +110,7 @@ func TestTheSevenConversionsTakeWhatTheyAreFor(t *testing.T) {
 }
 
 func TestFoldIsABuiltinAndReduceIsPointedAtIt(t *testing.T) {
+	t.Parallel()
 	fn, stmt := call("fold", intLit(1), intLit(2), intLit(3))
 	stmt = &ast.VarStmt{Name: "_", Value: stmt.(*ast.ExprStmt).Expr}
 	if _, errs := checker.New().Check(&ast.Program{Stmts: []ast.Stmt{stmt}}); len(errs) > 0 {

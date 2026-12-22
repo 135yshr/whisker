@@ -10,6 +10,7 @@ import (
 
 // () is the unit value, and a call with no arguments is still a call.
 func TestUnitLiteral(t *testing.T) {
+	t.Parallel()
 	prog, errs := whisker.Parse("u := ()\nf := fn() { 1 }\nprint(f())\n", "prog.wsk")
 	if len(errs) > 0 {
 		t.Fatal(errs)
@@ -26,6 +27,7 @@ func TestUnitLiteral(t *testing.T) {
 // nil is gone: writing it says what to write, and a program that binds the
 // name keeps its own.
 func TestNilIsRetired(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{"x := nil\n", "print(nil)\n", "fn f() Error {\n  nil\n}\n"} {
 		got := parseErrors(src)
 		if !strings.Contains(got, "nil is gone: use None (an Option) for a missing value, or () for unit") {

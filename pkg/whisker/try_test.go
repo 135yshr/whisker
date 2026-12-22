@@ -18,6 +18,7 @@ func tryOf(t *testing.T, src string) ast.Expr {
 
 // `f()?` is read where a call and a subscript are.
 func TestPostfixQuestion(t *testing.T) {
+	t.Parallel()
 	tr, ok := tryOf(t, "f(1)?").(*ast.TryExpr)
 	if !ok {
 		t.Fatal("f(1)? is not a TryExpr")
@@ -42,6 +43,7 @@ func TestPostfixQuestion(t *testing.T) {
 
 // A ? after a pipe stage is for the whole pipe so far: `x |> f?` is `(x |> f)?`.
 func TestQuestionAfterAPipeStageIsForThePipe(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{"x |> f?", "x |> f()?"} {
 		tr, ok := tryOf(t, src).(*ast.TryExpr)
 		if !ok {
@@ -69,6 +71,7 @@ func TestQuestionAfterAPipeStageIsForThePipe(t *testing.T) {
 }
 
 func TestPostfixQuestionAsAStatement(t *testing.T) {
+	t.Parallel()
 	prog, errs := whisker.Parse("check(5)?\nn := f()? + 1\n", "t.wsk")
 	if len(errs) > 0 {
 		t.Fatal(errs)

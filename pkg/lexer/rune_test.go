@@ -8,6 +8,7 @@ import (
 )
 
 func TestRuneLiteral(t *testing.T) {
+	t.Parallel()
 	tokens := collect(lexer.New(`'a' '\n' '\'' '\\' '\u{3042}' 'あ' "it's"`, "test.wsk"))
 	want := []struct {
 		typ token.TokenType
@@ -28,6 +29,7 @@ func TestRuneLiteral(t *testing.T) {
 
 // A rune literal that is not closed on its line is ILLEGAL.
 func TestRuneLiteralUnterminated(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{"'a", "'a\nx", "'", `'\'`} {
 		tokens := collect(lexer.New(src, "test.wsk"))
 		if tokens[0].Type != token.ILLEGAL {
@@ -39,6 +41,7 @@ func TestRuneLiteralUnterminated(t *testing.T) {
 // The empty literal and one of many characters are read as one token; the
 // parser refuses them with the reason.
 func TestRuneLiteralShape(t *testing.T) {
+	t.Parallel()
 	tokens := collect(lexer.New("'' 'ab'", "test.wsk"))
 	if tokens[0].Type != token.CHAR || tokens[0].Literal != "" || tokens[1].Type != token.CHAR || tokens[1].Literal != "ab" {
 		t.Fatalf("got %v", tokens)

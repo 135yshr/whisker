@@ -24,6 +24,7 @@ type tree struct {
 // A value that points back at itself must be read, not followed forever: the
 // stack overflow that followed ended the whole program, and no gag catches it.
 func TestAValueThatPointsBackAtItselfIsRead(t *testing.T) {
+	t.Parallel()
 	root := &tree{Name: "root"}
 	var prev *tree
 	for i := range 500 {
@@ -60,6 +61,7 @@ type link struct {
 // A chain deeper than the reading goes is held past that depth rather than
 // followed to the end of the stack.
 func TestAVeryLongChainIsHeldBeyondADepth(t *testing.T) {
+	t.Parallel()
 	var head *link
 	for i := range 100000 {
 		head = &link{N: i, Next: head}
@@ -72,6 +74,7 @@ func TestAVeryLongChainIsHeldBeyondADepth(t *testing.T) {
 }
 
 func TestAUint64IsAUIntWhateverItsSize(t *testing.T) {
+	t.Parallel()
 	big := rt.CallGo("sum", func() uint64 { return math.MaxUint64 })
 	if strings.Contains(big.String(), "-") || !strings.Contains(big.String(), "18446744073709551615") {
 		t.Fatalf("got %q, want the number it is", big.String())
@@ -117,6 +120,7 @@ func TestAUint64IsAUIntWhateverItsSize(t *testing.T) {
 // A parameter that is a uint, uint64 or uintptr takes a UInt and nothing else:
 // an Int does not go in, as it does not between the two in a program.
 func TestAWideUnsignedParameterTakesOnlyAUInt(t *testing.T) {
+	t.Parallel()
 	for name, fn := range map[string]any{
 		"uint64":  func(u uint64) string { return fmt.Sprint(u) },
 		"uint":    func(u uint) string { return fmt.Sprint(u) },
@@ -141,6 +145,7 @@ func TestAWideUnsignedParameterTakesOnlyAUInt(t *testing.T) {
 }
 
 func TestUintptrAndArraysCanBePassed(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("ptr", func(p uintptr) uintptr { return p + 1 }, rt.NewUInt(4))
 	if got.String() != "5" {
 		t.Errorf("uintptr: got %q", got.String())
@@ -161,6 +166,7 @@ func TestUintptrAndArraysCanBePassed(t *testing.T) {
 // What was read out of Go is handed to a call taking anything as the Go value
 // it was, not as the Dict it read as.
 func TestWhatWasReadGoesIntoAnyAsItself(t *testing.T) {
+	t.Parallel()
 	u, _ := url.Parse("https://example.com/a")
 	made := rt.CallGo("parse", func() *url.URL { return u })
 	got := rt.CallGo("type", func(v any) string { return fmt.Sprintf("%T", v) }, made)
@@ -187,6 +193,7 @@ func (m *meter) Add(n int) int { m.N += n; return m.N }
 func (m *meter) Label() string { return fmt.Sprint("n=", m.N) }
 
 func TestAPointerMethodCanBeCalledOnARecordHeldByValue(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("make", func() meter { return meter{N: 2} })
 	if got := rt.CallMember(made, "label"); got.String() != "n=2" {
 		t.Errorf("label: got %q", got.String())
@@ -207,6 +214,7 @@ func (v vault) String() string { return fmt.Sprint("vault#", v.n) }
 func (v vault) Size() int      { return v.n }
 
 func TestARecordWithNothingToReadIsHeldWhole(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("make", func() vault { return vault{n: 3} })
 	if _, ok := made.(*rt.Opaque); !ok {
 		t.Fatalf("got %T %s, want it held", made, made)
@@ -228,6 +236,7 @@ type spelled struct{ Host string }
 func (s *spelled) RequestURI() string { return "/" + s.Host }
 
 func TestAMethodSpelledWithOtherCapitalsIsFound(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("make", func() *spelled { return &spelled{Host: "h"} })
 	if got := rt.CallMember(made, "request_uri"); got.String() != "/h" {
 		t.Errorf("got %q", got.String())
@@ -235,6 +244,7 @@ func TestAMethodSpelledWithOtherCapitalsIsFound(t *testing.T) {
 }
 
 func TestAPointerToANumberIsReadAndKeptAndReadAgain(t *testing.T) {
+	t.Parallel()
 	name := "default"
 	made := rt.CallGo("string", func() *string { return &name })
 	if made.String() != "<*string>" {
@@ -264,6 +274,7 @@ type holder struct{ ctx context.Context }
 func (h *holder) Err() error { return h.ctx.Err() }
 
 func TestAContextOutlivesTheCallThatMadeIt(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("hold", func(ctx context.Context) *holder { return &holder{ctx: ctx} })
 	if got := rt.CallMember(made, "err"); got.Type() == "Failure" {
 		t.Errorf("the context had ended: %s", got)
@@ -280,6 +291,7 @@ type certish struct {
 }
 
 func TestPluralsAfterCapitalsStayWithTheirWord(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("cert", func() certish {
 		return certish{URIs: []string{"a"}, RootCAs: []string{"b"}, PolicyARNs: []string{"c"}, UserId: "u", HTTPServer: "s", ID: "i"}
 	})
@@ -310,6 +322,7 @@ func (r *reply) Ok() bool { return r.StatusCode == 200 }
 // A field of a record read from Go is reached with a dot, by the name a program
 // writes or by Go's spelling, as well as by key; a method still is a method.
 func TestAFieldOfAGoRecordIsReachedWithADot(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("get", func() *reply { return &reply{StatusCode: 200, Status: "200 OK"} })
 	for _, name := range []string{"status_code", "StatusCode"} {
 		if got := rt.GetMember(made, name); got.String() != "200" {
@@ -340,6 +353,7 @@ func (b bag) Get(key string) string {
 // A map from Go that has methods holds keys the program chose, and a key named
 // like a method does not hide it: only a struct's fields are read with a dot.
 func TestAMapKeyDoesNotHideAMethod(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("query", func() bag { return bag{"get": {"x"}, "a": {"1"}} })
 	if _, isFunc := rt.GetMember(made, "get").(*rt.Func); !isFunc {
 		t.Errorf("q.get gave %s, want the method", rt.GetMember(made, "get"))
@@ -360,6 +374,7 @@ func (v verdict) Ok() string { return "method" }
 // A method the name spells exactly is the method, though the field OK is held
 // under ok too; the field is still read by key, and the other fields with a dot.
 func TestAMethodIsNotHiddenByAFieldThatDiffersInCase(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("check", func() verdict { return verdict{OK: true, Reason: "fine"} })
 	if _, isFunc := rt.GetMember(made, "ok").(*rt.Func); !isFunc {
 		t.Errorf("v.ok gave %s, want the method", rt.GetMember(made, "ok"))
@@ -378,6 +393,7 @@ func TestAMethodIsNotHiddenByAFieldThatDiffersInCase(t *testing.T) {
 // A tuple goes into a call taking anything as a slice of its elements, the way
 // a list does.
 func TestATupleGoesIntoAnyAsASlice(t *testing.T) {
+	t.Parallel()
 	pair := rt.NewTuple(rt.NewInt(1), rt.NewString("a"))
 	got := rt.CallGo("show", func(v any) string { return fmt.Sprint(v) }, pair)
 	if got.String() != "[1 a]" {
@@ -387,6 +403,7 @@ func TestATupleGoesIntoAnyAsASlice(t *testing.T) {
 
 // json.Marshal reads a tuple as the array it is, as it reads a list.
 func TestATupleMarshalsAsAJSONArray(t *testing.T) {
+	t.Parallel()
 	pair := rt.NewTuple(rt.NewInt(1), rt.NewString("a"))
 	got := rt.CallGo("marshal", func(v any) string { b, _ := json.Marshal(v); return string(b) }, pair)
 	if got.String() != `[1,"a"]` {
@@ -396,6 +413,7 @@ func TestATupleMarshalsAsAJSONArray(t *testing.T) {
 
 // Tuples inside tuples and inside lists are read the same way, all the way down.
 func TestNestedTuplesGoIntoAnyAllTheWayDown(t *testing.T) {
+	t.Parallel()
 	inner := rt.NewTuple(rt.NewInt(1), rt.NewTuple(rt.NewInt(2), rt.NewString("b")))
 	list := rt.NewList(rt.NewInt(3), rt.NewTuple(rt.NewInt(4), rt.NewInt(5)))
 	got := rt.CallGo("show", func(v any) string { return fmt.Sprint(v) }, rt.NewTuple(inner, list))
@@ -406,6 +424,7 @@ func TestNestedTuplesGoIntoAnyAllTheWayDown(t *testing.T) {
 
 // Nothing in a tuple goes in as nil, as it does in a list.
 func TestNothingInATupleGoesIntoAnyAsNil(t *testing.T) {
+	t.Parallel()
 	pair := rt.NewTuple(rt.NewInt(1), rt.NewUnit())
 	got := rt.CallGo("show", func(v any) string { return fmt.Sprint(v) }, pair)
 	if got.String() != "[1 <nil>]" {
@@ -415,6 +434,7 @@ func TestNothingInATupleGoesIntoAnyAsNil(t *testing.T) {
 
 // An element that cannot be read says which one it was, counting from 1.
 func TestATupleElementThatCannotBeReadIsNamed(t *testing.T) {
+	t.Parallel()
 	fn := rt.NewFunc("f", func(args ...rt.Value) rt.Value { return rt.NewUnit() })
 	pair := rt.NewTuple(rt.NewInt(1), fn)
 	got := defectOf(t, func() rt.Value {
@@ -428,6 +448,7 @@ func TestATupleElementThatCannotBeReadIsNamed(t *testing.T) {
 
 // A tuple goes where Go wants a slice, as a list does.
 func TestATupleGoesIntoASliceParam(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("sum", func(xs []int) string { return fmt.Sprint(xs) },
 		rt.NewTuple(rt.NewInt(3), rt.NewInt(4)))
 	if got.String() != "[3 4]" {
@@ -437,6 +458,7 @@ func TestATupleGoesIntoASliceParam(t *testing.T) {
 
 // A tuple goes where Go wants an array, and its elements take the element type.
 func TestATupleGoesIntoAnArrayParam(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("show", func(a [2]float64) string { return fmt.Sprint(a) },
 		rt.NewTuple(rt.NewInt(3), rt.NewFloat(4.5)))
 	if got.String() != "[3 4.5]" {
@@ -446,6 +468,7 @@ func TestATupleGoesIntoAnArrayParam(t *testing.T) {
 
 // A tuple of bytes goes where Go wants a []byte.
 func TestATupleOfBytesGoesIntoAByteSlice(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("text", func(b []byte) string { return string(b) },
 		rt.NewTuple(rt.NewInt(104), rt.NewInt(105)))
 	if got.String() != "hi" {
@@ -455,6 +478,7 @@ func TestATupleOfBytesGoesIntoAByteSlice(t *testing.T) {
 
 // A tuple of the wrong length for an array is a defect that says both lengths.
 func TestATupleOfTheWrongLengthForAnArrayIsADefect(t *testing.T) {
+	t.Parallel()
 	ok := rt.CallGo("two", func(a [2]int) int { return a[0] + a[1] },
 		rt.NewTuple(rt.NewInt(1), rt.NewInt(2)))
 	if ok.String() != "3" {
@@ -479,6 +503,7 @@ func TestATupleOfTheWrongLengthForAnArrayIsADefect(t *testing.T) {
 // An element that does not fit the element type is named by its place, for a
 // slice and for an array alike.
 func TestATupleElementOfTheWrongTypeIsNamedForSliceAndArray(t *testing.T) {
+	t.Parallel()
 	bad := rt.NewTuple(rt.NewInt(1), rt.NewString("x"))
 	for name, fn := range map[string]func(){
 		"slice": func() { rt.CallGo("s", func(xs []int) int { return 0 }, bad) },
@@ -494,6 +519,7 @@ func TestATupleElementOfTheWrongTypeIsNamedForSliceAndArray(t *testing.T) {
 // A struct is not read from a tuple: its fields are named, and a tuple has none.
 // This is a regression guard, so it starts Green.
 func TestATupleIsNotReadAsAStruct(t *testing.T) {
+	t.Parallel()
 	type pt struct{ X, Y int }
 	called := false
 	got := defectOf(t, func() rt.Value {
@@ -508,6 +534,7 @@ func TestATupleIsNotReadAsAStruct(t *testing.T) {
 // A map is not read from a tuple either. This is a regression guard, so it
 // starts Green.
 func TestATupleIsNotReadAsAMap(t *testing.T) {
+	t.Parallel()
 	called := false
 	got := defectOf(t, func() rt.Value {
 		return rt.CallGo("m", func(m map[string]int) int { called = true; return 0 },

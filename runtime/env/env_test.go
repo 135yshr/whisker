@@ -18,6 +18,7 @@ func unset(t *testing.T, name string) {
 	}
 }
 
+// Not parallel: the package reads the process environment, which this test sets; that is what it exists to test, so no lookup is injected.
 func TestGet(t *testing.T) {
 	t.Setenv("WHISKER_TOKEN", "s3cret")
 
@@ -29,6 +30,7 @@ func TestGet(t *testing.T) {
 
 // An unset variable reads as (), so a caller can tell it apart from one set
 // to the empty string.
+// Not parallel: the package reads the process environment, which this test sets; that is what it exists to test, so no lookup is injected.
 func TestGetUnsetIsUnit(t *testing.T) {
 	unset(t, "WHISKER_DEFINITELY_UNSET")
 
@@ -41,6 +43,7 @@ func TestGetUnsetIsUnit(t *testing.T) {
 	}
 }
 
+// Not parallel: the package reads the process environment, which this test sets; that is what it exists to test, so no lookup is injected.
 func TestGetEmptyIsNotUnset(t *testing.T) {
 	t.Setenv("WHISKER_EMPTY", "")
 
@@ -52,6 +55,7 @@ func TestGetEmptyIsNotUnset(t *testing.T) {
 	}
 }
 
+// Not parallel: the package reads the process environment, which this test sets; that is what it exists to test, so no lookup is injected.
 func TestGetFallback(t *testing.T) {
 	unset(t, "WHISKER_DEFINITELY_UNSET")
 
@@ -62,6 +66,7 @@ func TestGetFallback(t *testing.T) {
 }
 
 func TestGetRejectsBadArguments(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		args []rt.Value
@@ -75,11 +80,13 @@ func TestGetRejectsBadArguments(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			expectDefect(t, func() { env.Get(tt.args...) })
 		})
 	}
 }
 
+// Not parallel: the package reads the process environment, which this test sets; that is what it exists to test, so no lookup is injected.
 func TestIsSet(t *testing.T) {
 	t.Setenv("WHISKER_EMPTY", "")
 
@@ -92,6 +99,7 @@ func TestIsSet(t *testing.T) {
 	}
 }
 
+// Not parallel: the package reads the process environment, which this test sets; that is what it exists to test, so no lookup is injected.
 func TestNamesListsNamesOnly(t *testing.T) {
 	t.Setenv("WHISKER_TOKEN", "s3cret")
 
@@ -116,6 +124,7 @@ func TestNamesListsNamesOnly(t *testing.T) {
 }
 
 func TestNamesIsSorted(t *testing.T) {
+	t.Parallel()
 	l, ok := env.Names().(*rt.List)
 	if !ok {
 		t.Fatal("expected a List")
@@ -132,6 +141,7 @@ func TestNamesIsSorted(t *testing.T) {
 // A wrong argument count is a defect. These are called from
 // generated Go, where a fixed arity would instead be a compile error.
 func TestArityErrorsAreDefects(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		got  func() rt.Value
@@ -143,6 +153,7 @@ func TestArityErrorsAreDefects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			expectDefect(t, func() { tt.got() })
 		})
 	}
@@ -150,6 +161,7 @@ func TestArityErrorsAreDefects(t *testing.T) {
 
 // The program's own name is left out: a program wants what it was asked to do,
 // and the path it happens to be installed at is not part of that.
+// Not parallel: replaces os.Args, which is process-wide.
 func TestArgsLeavesOutTheProgramName(t *testing.T) {
 	withArgs(t, "/usr/local/bin/probe", "--target", "https://example.test")
 
@@ -165,6 +177,7 @@ func TestArgsLeavesOutTheProgramName(t *testing.T) {
 
 // A program started with no arguments gets an empty List, so len answers
 // without a special case for "none".
+// Not parallel: replaces os.Args, which is process-wide.
 func TestArgsWithNoArgumentsIsEmpty(t *testing.T) {
 	withArgs(t, "/usr/local/bin/probe")
 

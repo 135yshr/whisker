@@ -10,6 +10,7 @@ import (
 
 // A property's failure report quotes the input that failed as it was, and
 // the program's own message as it was raised.
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestAPropertyReportQuotesTheInputAsItWas(t *testing.T) {
 	prevOut, prevResults := output, results
 	defer func() { output, results = prevOut, prevResults }()

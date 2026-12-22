@@ -6,6 +6,7 @@ import (
 )
 
 func TestUIntNeverMixesWithInt(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ src, want string }{
 		"add":      {"x := 1u + 1\n", "Cannot add UInt and Int"},
 		"subtract": {"x := 1 - 1u\n", "Cannot subtract Int and UInt"},
@@ -26,6 +27,7 @@ func TestUIntNeverMixesWithInt(t *testing.T) {
 }
 
 func TestUIntArithmeticAndComparisonCheck(t *testing.T) {
+	t.Parallel()
 	src := "fn f(h UInt) UInt { (h * 31u + 7u) % 1024u - h / 2u }\nb := f(1u) < 5u\nc := 1u == 1u\n"
 	if _, errs := check(t, src); len(errs) > 0 {
 		t.Errorf("errors: %v", errs)
@@ -33,6 +35,7 @@ func TestUIntArithmeticAndComparisonCheck(t *testing.T) {
 }
 
 func TestWhiskerUIntIsSpelledUInt(t *testing.T) {
+	t.Parallel()
 	errs := wskCheck(t, "fn f(h UInt) UInt { h % 1024 }\n")
 	if !strings.Contains(messages(errs), "Cannot modulo UInt and Int") {
 		t.Errorf("errors %q, want Cannot modulo UInt and Int", messages(errs))
@@ -44,6 +47,7 @@ func TestWhiskerUIntIsSpelledUInt(t *testing.T) {
 
 // The Go sized names that are a UInt now say so, and the narrow ones still say Int.
 func TestWhiskerRefusedSizedNamesPointToUIntOrInt(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]string{"uint64": "write UInt", "uintptr": "write UInt", "uint8": "write Int", "int64": "write Int"} {
 		errs := wskCheck(t, "fn f(x "+name+") Int { 1 }\n")
 		if !strings.Contains(messages(errs), want) {
@@ -53,6 +57,7 @@ func TestWhiskerRefusedSizedNamesPointToUIntOrInt(t *testing.T) {
 }
 
 func TestUIntConversionsAreTyped(t *testing.T) {
+	t.Parallel()
 	ok := "a Option[UInt] := toUInt(5)\nb Option[Int] := toInt(5u)\nc := toFloat(5u)\nd String := toString(5u)\ne Float := toFloat(1)\n"
 	if _, errs := check(t, ok); len(errs) > 0 {
 		t.Errorf("errors: %v", errs)

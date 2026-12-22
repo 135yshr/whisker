@@ -8,6 +8,7 @@ import (
 )
 
 func TestUIntLiteral(t *testing.T) {
+	t.Parallel()
 	tokens := collect(lexer.New("1024u 0u 7 3user", "test.wsk"))
 	want := []struct {
 		typ token.TokenType
@@ -28,6 +29,7 @@ func TestUIntLiteral(t *testing.T) {
 
 // A float has no suffix: 1.5u is a float and a name.
 func TestUIntNotAfterFloat(t *testing.T) {
+	t.Parallel()
 	tokens := collect(lexer.New("1.5u", "test.wsk"))
 	if tokens[0].Type != token.FLOAT || tokens[1].Type != token.IDENT {
 		t.Fatalf("1.5u should be FLOAT then IDENT, got %v", tokens)

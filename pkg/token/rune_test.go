@@ -8,6 +8,7 @@ import (
 )
 
 func TestUnquoteRune(t *testing.T) {
+	t.Parallel()
 	ok := map[string]rune{
 		"a": 'a', "あ": 'あ', `\n`: '\n', `\t`: '\t', `\r`: '\r', `\\`: '\\', `\'`: '\'',
 		`\u{3042}`: 'あ', `\u{0}`: 0, `\u{10FFFF}`: 0x10FFFF, `\u{1F600}`: 0x1F600, "😀": 0x1F600,
@@ -40,6 +41,7 @@ func TestUnquoteRune(t *testing.T) {
 }
 
 func TestQuoteRune(t *testing.T) {
+	t.Parallel()
 	cases := map[rune]string{
 		'a': `'a'`, 'あ': `'あ'`, '\n': `'\n'`, '\t': `'\t'`, '\r': `'\r'`, '\\': `'\\'`, '\'': `'\''`,
 		0: `'\u{0}'`, 0x7F: `'\u{7f}'`, 0x200B: `'\u{200b}'`, 0x10FFFF: `'\u{10ffff}'`, ' ': `' '`,
@@ -56,6 +58,7 @@ func TestQuoteRune(t *testing.T) {
 }
 
 func TestValidRune(t *testing.T) {
+	t.Parallel()
 	for n, want := range map[int64]bool{-1: false, 0: true, 0xD7FF: true, 0xD800: false, 0xDFFF: false, 0xE000: true, 0x10FFFF: true, 0x110000: false} {
 		if token.ValidRune(n) != want {
 			t.Errorf("ValidRune(%#x) = %v", n, !want)

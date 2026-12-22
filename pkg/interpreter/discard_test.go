@@ -5,6 +5,7 @@ import "testing"
 // `_` runs its value and binds nothing: it may be written again in one scope,
 // at the top level and in a function, and nothing is left behind to read.
 func TestDiscardRunsItsValueAndBindsNothing(t *testing.T) {
+	t.Parallel()
 	const src = `effect fn note(n Int) Int {
   print("noted", n)
   n

@@ -61,12 +61,14 @@ func unreachableGo(source string) (string, bool) {
 // on the interpreter, and holds what it prints to the golden of the compiled
 // program where there is one.
 func TestWhiskerProgramsRunOnTheInterpreter(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "whisker", "*.wsk"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no Whisker programs in testdata/whisker (%v)", err)
 	}
 	for _, file := range files {
 		t.Run(filepath.Base(file), func(t *testing.T) {
+			t.Parallel()
 			src, err := os.ReadFile(file)
 			if err != nil {
 				t.Fatal(err)
@@ -95,6 +97,7 @@ func TestWhiskerProgramsRunOnTheInterpreter(t *testing.T) {
 }
 
 func TestPredeclaredNamesCanBeBoundAgain(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		"print(true, false)\n":                                    "true false\n",
 		"true := 5\nprint(true)\n":                                "5\n",
@@ -113,6 +116,7 @@ func TestPredeclaredNamesCanBeBoundAgain(t *testing.T) {
 // with a result type and a body of one expression returns that expression,
 // as a lambda does. One expression, not one line: a pipe may span lines.
 func TestABodyOfOneExpressionIsItsResult(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ src, want string }{
 		{"fn double(x Int) Int { x * 2 }\nprint(double(4))\n", "8\n"},
 		{"fn total(xs List) Int {\n  xs\n    |> filter(fn(x) { x > 0 })\n    |> fold(0, fn(a, x) { a + x })\n}\nprint(total([1, -2, 3]))\n", "4\n"},
@@ -131,6 +135,7 @@ func TestABodyOfOneExpressionIsItsResult(t *testing.T) {
 // TestALongerBodyYieldsItsLastExpression: the value of a body is its last
 // expression, however many statements come before it.
 func TestALongerBodyYieldsItsLastExpression(t *testing.T) {
+	t.Parallel()
 	src := "fn f(x Int) Int {\n  y := x + 1\n  y\n}\nprint(f(1))\n"
 	prog, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) > 0 {
@@ -144,6 +149,7 @@ func TestALongerBodyYieldsItsLastExpression(t *testing.T) {
 // TestABodyThatEndsInABindingStillNeedsReturn: a body whose last statement is
 // not an expression has no value to give.
 func TestABodyThatEndsInABindingStillNeedsReturn(t *testing.T) {
+	t.Parallel()
 	src := "fn f(x Int) Int {\n  y := x + 1\n}\nprint(f(1))\n"
 	prog, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) > 0 {
@@ -159,6 +165,7 @@ func TestABodyThatEndsInABindingStillNeedsReturn(t *testing.T) {
 // Whisker's words and types, never the retired ones the checker's
 // internal vocabulary came from. The voice — "error: …" — stays.
 func TestWhiskerErrorsSpeakWhisker(t *testing.T) {
+	t.Parallel()
 	retiredWords := regexp.MustCompile(`\b(nyan|bring|sniff|scratch|purr|bolt|slink|peek|nab|paw|kitty|pose|trill|breed|collar|groom|litter|basket|furball|catnap|tag)\b`)
 	for src, want := range map[string]string{
 		"d := {\"a\": 1}\nn Int := d\n":       "assigned Dict[Dynamic]",
@@ -191,6 +198,7 @@ func TestWhiskerErrorsSpeakWhisker(t *testing.T) {
 // Whisker's; a type the program declared is named as it was declared, even
 // when its name is one of the words the checker's internal vocabulary uses.
 func TestAUserTypeKeepsItsNameInErrors(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		"type furball struct { n Int }\nx Int := furball(1)\n":                "assigned furball",
 		"type basket struct { n Int }\nf := fn(b basket) { b }\nx Int := f\n": "assigned fn(basket) basket",
@@ -213,6 +221,7 @@ func TestAUserTypeKeepsItsNameInErrors(t *testing.T) {
 // TestThePlaygroundNamesAnImportAsWhiskerWritesIt: the interpreter, told it
 // runs Whisker, says back an import the way Whisker wrote it.
 func TestThePlaygroundNamesAnImportAsWhiskerWritesIt(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		"import \"file\"\n":                   `import "file" is not supported in the playground`,
 		"import go \"strings\"\n":             `import go "strings" is not supported in the playground`,
@@ -234,6 +243,7 @@ func TestThePlaygroundNamesAnImportAsWhiskerWritesIt(t *testing.T) {
 }
 
 func TestABlockCommentIsWhitespaceInsideAnExpression(t *testing.T) {
+	t.Parallel()
 	src := "n := 1 /* note */ + 2\nprint(n /* end */)\n"
 	if got := interpret(t, src); got != "3\n" {
 		t.Errorf("printed %q, want %q", got, "3\n")
@@ -241,6 +251,7 @@ func TestABlockCommentIsWhitespaceInsideAnExpression(t *testing.T) {
 }
 
 func TestAnImportAliasTakesOverAPredeclaredName(t *testing.T) {
+	t.Parallel()
 	prog, errs := whisker.Parse("import nil \"file\"\nx := nil.snoop\n", "p.wsk")
 	if len(errs) > 0 {
 		t.Fatal(errs)
@@ -260,6 +271,7 @@ func TestAnImportAliasTakesOverAPredeclaredName(t *testing.T) {
 // program, which the compiler's own test holds it to — on the interpreter,
 // and compares. This is how the playground is kept answering as the CLI does.
 func TestTheInterpreterPrintsWhatTheCompiledProgramPrints(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "whisker", "*.wsk"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no Whisker programs in testdata/whisker (%v)", err)
@@ -281,6 +293,7 @@ func TestTheInterpreterPrintsWhatTheCompiledProgramPrints(t *testing.T) {
 		}
 		ran++
 		t.Run(filepath.Base(file), func(t *testing.T) {
+			t.Parallel()
 			src, err := os.ReadFile(file)
 			if err != nil {
 				t.Fatal(err)
@@ -299,6 +312,7 @@ func TestTheInterpreterPrintsWhatTheCompiledProgramPrints(t *testing.T) {
 }
 
 func TestWhiskerParserFixes(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		"x := 1 /*\n*/ y := 2\nprint(x + y)\n": "3\n",
 		"true := 1\nprint(true)\n":             "1\n",

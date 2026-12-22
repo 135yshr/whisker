@@ -8,6 +8,7 @@ import (
 	"go/token"
 	gotypes "go/types"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/135yshr/whisker/pkg/codegen"
@@ -37,10 +38,12 @@ func mustGeneratePackage(t *testing.T, src string) *codegen.Package {
 
 // goImporter reads the packages a generated package imports, the runtime
 // among them, from their source. It is kept between tests, so that each
-// package is read once.
+// package is read once. The source importer is not safe for concurrent use,
+// so goImporterMu serializes the type checks that share it.
 var (
-	goFset     = token.NewFileSet()
-	goImporter = importer.ForCompiler(goFset, "source", nil)
+	goFset       = token.NewFileSet()
+	goImporter   = importer.ForCompiler(goFset, "source", nil)
+	goImporterMu sync.Mutex
 )
 
 // typeCheck fails the test when src is not a Go package that type-checks.
@@ -51,12 +54,16 @@ func typeCheck(t *testing.T, src string) {
 		t.Fatalf("the package is not Go: %v\n%s", err, src)
 	}
 	conf := gotypes.Config{Importer: goImporter}
-	if _, err := conf.Check("rules", goFset, []*ast.File{f}, nil); err != nil {
+	goImporterMu.Lock()
+	_, err = conf.Check("rules", goFset, []*ast.File{f}, nil)
+	goImporterMu.Unlock()
+	if err != nil {
 		t.Fatalf("the package does not type-check: %v\n%s", err, src)
 	}
 }
 
 func TestPackageIsNamedAndNotAProgram(t *testing.T) {
+	t.Parallel()
 	pkg := mustGeneratePackage(t, "fn add(a Int, b Int) Int { a + b }\n")
 	if !strings.Contains(pkg.Source, "\npackage rules\n") || strings.Contains(pkg.Source, "package main") ||
 		strings.Contains(pkg.Source, "func main(") {
@@ -68,6 +75,7 @@ func TestPackageIsNamedAndNotAProgram(t *testing.T) {
 }
 
 func TestPackageSaysWhichRuntimeItNeeds(t *testing.T) {
+	t.Parallel()
 	prog, ti := check(t, "fn add(a Int, b Int) Int { a + b }\n", "rules.wsk")
 	g := codegen.New()
 	g.SetTypeInfo(ti)
@@ -78,6 +86,7 @@ func TestPackageSaysWhichRuntimeItNeeds(t *testing.T) {
 }
 
 func TestPureFunctionIsExportedUnderItsUpperCasedName(t *testing.T) {
+	t.Parallel()
 	pkg := mustGeneratePackage(t, "fn checkPassword(p String) Bool { len(p) >= 8 }\n")
 	if !strings.Contains(pkg.Source, "func CheckPassword(p string) bool {") {
 		t.Errorf("checkPassword should be CheckPassword:\n%s", pkg.Source)
@@ -85,6 +94,7 @@ func TestPureFunctionIsExportedUnderItsUpperCasedName(t *testing.T) {
 }
 
 func TestEffectFunctionIsNotExportedAndIsReported(t *testing.T) {
+	t.Parallel()
 	pkg := mustGeneratePackage(t, "fn add(a Int, b Int) Int { a + b }\n\neffect fn shout(s String) {\n  print(s)\n}\n")
 	if strings.Contains(pkg.Source, "func Shout(") {
 		t.Errorf("an effect fn should not be exported:\n%s", pkg.Source)
@@ -95,6 +105,7 @@ func TestEffectFunctionIsNotExportedAndIsReported(t *testing.T) {
 }
 
 func TestFunctionValueCannotBeHandedToGo(t *testing.T) {
+	t.Parallel()
 	_, err := generatePackage(t, "fn add(a Int, b Int) Int { a + b }\n\nfn apply(f fn(Int) Int, x Int) Int { f(x) }\n")
 	var ee *codegen.ExportError
 	if !errors.As(err, &ee) {
@@ -106,6 +117,7 @@ func TestFunctionValueCannotBeHandedToGo(t *testing.T) {
 }
 
 func TestTypeInsideAnotherIsNamed(t *testing.T) {
+	t.Parallel()
 	_, err := generatePackage(t, "fn first(fs List[fn(Int) Int]) Int { 1 }\n")
 	if err == nil || !strings.Contains(err.Error(), "first") || !strings.Contains(err.Error(), "List[fn(Int) Int]") {
 		t.Errorf("the error should name first and its parameter's type, got %v", err)
@@ -116,6 +128,7 @@ func TestTypeInsideAnotherIsNamed(t *testing.T) {
 // parameter is no one Go type. It is reported as skipped, and the exported
 // functions still call it inside the package.
 func TestGenericFunctionIsNotExportedAndIsReported(t *testing.T) {
+	t.Parallel()
 	pkg := mustGeneratePackage(t, "fn id[T](x T) T { x }\n\nfn twice(n Int) Int { id(n) * 2 }\n")
 	if strings.Contains(pkg.Source, "func Id(") || !strings.Contains(pkg.Source, "func Twice(n int64) int64") {
 		t.Errorf("id should not be exported, and twice should:\n%s", pkg.Source)
@@ -128,6 +141,7 @@ func TestGenericFunctionIsNotExportedAndIsReported(t *testing.T) {
 // A Result[Unit, E] is returned as Go returns a failure with no value: just
 // an error.
 func TestResultOfUnitIsJustAnError(t *testing.T) {
+	t.Parallel()
 	src := "fn check(n Int) Result[Unit, String] {\n  if n > 0 { Ok(()) } else { Err(\"not positive\") }\n}\n"
 	pkg := mustGeneratePackage(t, src)
 	if !strings.Contains(pkg.Source, "func Check(n int64) error {") {
@@ -137,6 +151,7 @@ func TestResultOfUnitIsJustAnError(t *testing.T) {
 
 // A function that returns Unit returns nothing in Go.
 func TestUnitResultIsNothing(t *testing.T) {
+	t.Parallel()
 	pkg := mustGeneratePackage(t, "fn ignore(n Int) Unit { () }\n\nfn quiet(n Int) { () }\n")
 	for _, want := range []string{"func Ignore(n int64) {", "func Quiet(n int64) {"} {
 		if !strings.Contains(pkg.Source, want) {
@@ -148,6 +163,7 @@ func TestUnitResultIsNothing(t *testing.T) {
 // A Unit inside another value, where Go has to have a type for it, is
 // struct{}.
 func TestUnitInsideAValueIsAnEmptyStruct(t *testing.T) {
+	t.Parallel()
 	src := `type Mark struct {
   done Unit
 }
@@ -176,6 +192,7 @@ fn back(xs List[Unit], seen Dict[Unit]) (List[Unit], Dict[Unit]) { (xs, seen) }
 }
 
 func TestTwoThingsOneGoNameAreRefused(t *testing.T) {
+	t.Parallel()
 	_, err := generatePackage(t, "type Order struct { total Int }\n\nfn order(o Order) Int { o.total }\n")
 	if err == nil || !strings.Contains(err.Error(), "Order") {
 		t.Errorf("fn order and type Order would both be Order in Go, got %v", err)
@@ -183,6 +200,7 @@ func TestTwoThingsOneGoNameAreRefused(t *testing.T) {
 }
 
 func TestDeclaredTypesBecomeGoTypes(t *testing.T) {
+	t.Parallel()
 	src := `type Order struct {
   total Int
   items List[String]
@@ -227,6 +245,7 @@ fn same(u UserId) UserId { u }
 }
 
 func TestResultIsAValueAndAnError(t *testing.T) {
+	t.Parallel()
 	src := "fn half(n Int) Result[Int, String] {\n  if n % 2 == 0 { Ok(n / 2) } else { Err(\"odd\") }\n}\n"
 	pkg := mustGeneratePackage(t, src)
 	if !strings.Contains(pkg.Source, "func Half(n int64) (int64, error)") || !strings.Contains(pkg.Source, "type Error[") ||
@@ -236,6 +255,7 @@ func TestResultIsAValueAndAnError(t *testing.T) {
 }
 
 func TestTopLevelStatementsAreLeftOutAndBindingsKept(t *testing.T) {
+	t.Parallel()
 	pkg := mustGeneratePackage(t, "limit := 8\n\nfn long(p String) Bool { len(p) >= limit }\n\nprint(long(\"abc\"))\n")
 	if !strings.Contains(pkg.Source, "func init()") || strings.Contains(pkg.Source, "rt.Print") {
 		t.Errorf("a binding is run when the package is loaded, and print is left out:\n%s", pkg.Source)
@@ -250,6 +270,7 @@ func TestTopLevelStatementsAreLeftOutAndBindingsKept(t *testing.T) {
 // that make(...), panic(...), [T any] and fmt.Sprint still mean what Go
 // means by them.
 func TestNamesGoPredeclaresAreRenamed(t *testing.T) {
+	t.Parallel()
 	src := `len := 3
 
 fn make(n Int) List[Int] { [n, len] }
@@ -278,6 +299,7 @@ fn half(int64 Int) Result[Int, String] {
 // rt, fmt is imported for the error of a Result) or one Go predeclares (the
 // fields are written with int64). It is renamed, as a function is.
 func TestTypesNamedAsGoOrThePackageNamesAreRenamed(t *testing.T) {
+	t.Parallel()
 	src := `type rt struct { n Int }
 
 type fmt Int
@@ -311,6 +333,7 @@ fn check(f fmt, size int64) Result[Int, String] {
 // A parameter may have the name of the function it belongs to; the exported
 // function still calls the Whisker one.
 func TestParameterNamedAfterItsFunction(t *testing.T) {
+	t.Parallel()
 	mustGeneratePackage(t, "type Order struct { total Int }\n\nfn total(total Int, o Order) Int { total + o.total }\n")
 }
 
@@ -318,6 +341,7 @@ func TestParameterNamedAfterItsFunction(t *testing.T) {
 // side effects would run them in the Go service as it imports the package:
 // the command refuses it, naming the binding.
 func TestBindingWithSideEffectsIsRefused(t *testing.T) {
+	t.Parallel()
 	src := "effect fn loud(n Int) Int {\n  print(n)\n  n\n}\n\nbase := loud(3)\n\nfn add(a Int) Int { a + base }\n"
 	_, err := generatePackage(t, src)
 	var ee *codegen.ExportError
@@ -331,6 +355,7 @@ func TestBindingWithSideEffectsIsRefused(t *testing.T) {
 
 // A binding whose value calls a builtin with side effects is refused too.
 func TestBindingThatPrintsIsRefused(t *testing.T) {
+	t.Parallel()
 	_, err := generatePackage(t, "fn add(a Int) Int { a }\n\nshown := print(\"loaded\")\n")
 	var ee *codegen.ExportError
 	if !errors.As(err, &ee) || !strings.Contains(err.Error(), "shown") || !strings.Contains(err.Error(), "print") {
@@ -341,6 +366,7 @@ func TestBindingThatPrintsIsRefused(t *testing.T) {
 // The bindings run in func init in the order of the file, since one may read
 // another.
 func TestBindingsRunInOrder(t *testing.T) {
+	t.Parallel()
 	pkg := mustGeneratePackage(t, "least := 4\n\nlimit := least * 2\n\nfn long(p String) Bool { len(p) >= limit }\n")
 	at := strings.Index(pkg.Source, "func init()")
 	if at < 0 {
@@ -356,6 +382,7 @@ func TestBindingsRunInOrder(t *testing.T) {
 // A test, a property or an example is not run by a package, and is left
 // out and reported as a test, not as a function with side effects.
 func TestTestFunctionsAreLeftOutAndReported(t *testing.T) {
+	t.Parallel()
 	src := "fn add(a Int, b Int) Int { a + b }\n\nfn propCommutes(a Int, b Int) Bool { add(a, b) == add(b, a) }\n\n" +
 		"fn exampleAdd() {\n  print(add(1, 2))\n  // Output: 3\n}\n"
 	pkg := mustGeneratePackage(t, src)
@@ -374,6 +401,7 @@ func TestTestFunctionsAreLeftOutAndReported(t *testing.T) {
 
 // A pure binding is still run as the package is loaded.
 func TestPureBindingIsKept(t *testing.T) {
+	t.Parallel()
 	pkg := mustGeneratePackage(t, "fn twice(n Int) Int { n * 2 }\n\nbase := twice(3)\n\nfn add(a Int) Int { a + base }\n")
 	if !strings.Contains(pkg.Source, "func init()") {
 		t.Errorf("a pure binding should be run as the package is loaded:\n%s", pkg.Source)
@@ -384,6 +412,7 @@ func TestPureBindingIsKept(t *testing.T) {
 // converts what Go hands in, so that a defect raised while converting names
 // that line, not wherever the program last was.
 func TestExportedFunctionNotesItsGoCallerFirst(t *testing.T) {
+	t.Parallel()
 	src := "type Shape struct {\n  Circle(radius Int)\n  Dot\n}\n\nfn radius(s Shape) Int { match s { Circle(r) => r, Dot => 0 } }\n"
 	pkg := mustGeneratePackage(t, src)
 	at := strings.Index(pkg.Source, "func Radius(")
@@ -400,6 +429,7 @@ func TestExportedFunctionNotesItsGoCallerFirst(t *testing.T) {
 // A new type over Unit is struct{} whatever the Whisker value holds, so the
 // converter that hands one to Go checks the value and does not read it.
 func TestNewTypeOverUnitIsHandedToGo(t *testing.T) {
+	t.Parallel()
 	pkg := mustGeneratePackage(t, "type Mark Unit\n\nfn keep(m Mark) Mark { m }\n")
 	if !strings.Contains(pkg.Source, "func Keep(m Mark) Mark") {
 		t.Errorf("missing Keep in:\n%s", pkg.Source)
@@ -409,6 +439,7 @@ func TestNewTypeOverUnitIsHandedToGo(t *testing.T) {
 // What is left out is reported in the order of the file, a function among
 // the statements of the top level where it stands.
 func TestSkippedIsInTheOrderOfTheFile(t *testing.T) {
+	t.Parallel()
 	src := "effect fn shout(s String) {\n  print(s)\n}\n\nprint(\"loaded\")\n\nfn testAdd() { () }\n\nprint(\"done\")\n"
 	pkg := mustGeneratePackage(t, src)
 	var got []string
@@ -425,6 +456,7 @@ func TestSkippedIsInTheOrderOfTheFile(t *testing.T) {
 // renamed in Go, and is still a binding of the package that a function reads,
 // whether it binds one name or takes a tuple apart.
 func TestBindingNamedAsThePackageUsesANameIsReadByAFunction(t *testing.T) {
+	t.Parallel()
 	mustGeneratePackage(t, "rt := 8\n\nfn value() Int { rt }\n")
 	mustGeneratePackage(t, "(init, main) := (8, 9)\n\nfn value() Int { init + main }\n")
 }
@@ -433,6 +465,7 @@ func TestBindingNamedAsThePackageUsesANameIsReadByAFunction(t *testing.T) {
 // as Whisker allows, or rt, which comes out as the type rt does: the exported
 // function still writes the type by its name.
 func TestParameterNamedAsATypeHidesNoType(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"type rt struct { n Int }\n\nfn choose(value rt, rt Int) Result[rt, String] {\n  if rt > 0 { Ok(value) } else { Err(\"bad\") }\n}\n",
 		"type order struct { total Int }\n\nfn keep(order order) Result[order, String] { Ok(order) }\n",
@@ -445,6 +478,7 @@ func TestParameterNamedAsATypeHidesNoType(t *testing.T) {
 // it is given a fresh name, so that the constraint any, a field written int64
 // and the tuple type Tuple2 still mean what they mean outside it.
 func TestTypeParameterNamedAsGoPredeclaresIsRenamed(t *testing.T) {
+	t.Parallel()
 	pkg := mustGeneratePackage(t, "type Box[any] struct { value Int }\n\nfn get(b Box[Int]) Int { b.value }\n")
 	if !strings.Contains(pkg.Source, "type Box[__T1 any] struct") {
 		t.Errorf("the type parameter any should be renamed:\n%s", pkg.Source)

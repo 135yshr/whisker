@@ -8,6 +8,7 @@ import (
 func handledFailure(msg string) *Failure { return &Failure{Message: msg} }
 
 func TestAFailureIsAnOrdinaryValue(t *testing.T) {
+	t.Parallel()
 	e := handledFailure("error: x")
 	if s, ok := ToString(e).(*String); !ok || s.Val != "error: x" {
 		t.Errorf("ToString = %v", ToString(e))
@@ -31,6 +32,7 @@ func TestAFailureIsAnOrdinaryValue(t *testing.T) {
 }
 
 func TestStructEqualDifferentTypes(t *testing.T) {
+	t.Parallel()
 	a := NewStruct("A", []string{"x"}, NewInt(1))
 	b := NewStruct("B", []string{"x"}, NewInt(1))
 	_ = violation(t, func() { Equal(a, b) })
@@ -43,6 +45,7 @@ func TestStructEqualDifferentTypes(t *testing.T) {
 }
 
 func TestHigherOrderBuiltinsCheckLambdaArity(t *testing.T) {
+	t.Parallel()
 	two := NewFuncWithArity("lambda", 2, func(args ...Value) Value { return args[1] })
 	zero := NewFuncWithArity("lambda", 0, func(args ...Value) Value { return NewInt(1) })
 	one := NewFuncWithArity("lambda", 1, func(args ...Value) Value { return args[0] })
@@ -63,6 +66,7 @@ func TestHigherOrderBuiltinsCheckLambdaArity(t *testing.T) {
 // A float that has no integer to give is a defect: the argument's type said it
 // would convert.
 func TestToIntRefusesUnrepresentableFloats(t *testing.T) {
+	t.Parallel()
 	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), 1e30, -1e30} {
 		if viol := violation(t, func() { ToInt(NewFloat(v)) }); viol.Kind != KindDefect {
 			t.Errorf("ToInt(%v) must be a defect, got %v", v, viol.Kind)

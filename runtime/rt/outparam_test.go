@@ -24,6 +24,7 @@ func (c *counter) LoadChecked(dst *int) error {
 }
 
 func TestOutParamPointer(t *testing.T) {
+	t.Parallel()
 	write := func(dst *int, n int) { *dst = n }
 	writeErr := func(dst *int, n int) error {
 		if n < 0 {
@@ -54,6 +55,7 @@ func TestOutParamPointer(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := rt.CallGo(tt.name, tt.fn, tt.args...); got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
 			}
@@ -62,6 +64,7 @@ func TestOutParamPointer(t *testing.T) {
 }
 
 func TestOutParamAny(t *testing.T) {
+	t.Parallel()
 	unmarshal := func(text string) rt.Value {
 		return rt.CallGo("json.unmarshal", json.Unmarshal, rt.NewString(text), rt.Out())
 	}
@@ -108,6 +111,7 @@ func TestOutParamAny(t *testing.T) {
 }
 
 func TestOutParamOnAMember(t *testing.T) {
+	t.Parallel()
 	c := rt.NewOpaque("counter", &counter{n: 5})
 	if got := rt.CallMember(c, "load", rt.Out()); got.String() != "5" {
 		t.Errorf("load: got %s", got)
@@ -122,6 +126,7 @@ func TestOutParamOnAMember(t *testing.T) {
 }
 
 func TestOutParamNeedsAPointerOrAny(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		fn   any
 		want string

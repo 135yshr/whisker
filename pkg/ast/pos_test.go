@@ -10,6 +10,7 @@ import (
 // A member access starts where what it is read from starts, not at the dot. A
 // call to `strconv.atoi("x")` is reported at the start of the statement.
 func TestMemberExprStartsAtItsObject(t *testing.T) {
+	t.Parallel()
 	obj := &ast.Ident{Token: token.Token{Pos: token.Position{Line: 3, Column: 1}}, Name: "strconv"}
 	dot := token.Token{Pos: token.Position{Line: 3, Column: 8}}
 	m := &ast.MemberExpr{Token: dot, Object: obj, Member: "atoi"}

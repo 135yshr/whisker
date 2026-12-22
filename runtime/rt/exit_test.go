@@ -15,6 +15,7 @@ func withFakeExit(t *testing.T) *int {
 	return &got
 }
 
+// Not parallel: replaces the process-wide exit hook.
 func TestExit(t *testing.T) {
 	tests := []struct {
 		name string
@@ -44,6 +45,7 @@ func TestExit(t *testing.T) {
 // A shell sees the low eight bits of the status, so 256 would arrive as 0 — a
 // program asking to fail would be read as having succeeded. Refused rather than
 // quietly wrapped.
+// Not parallel: replaces the process-wide exit hook.
 func TestExitRefusesAStatusAProcessCannotReport(t *testing.T) {
 	tests := []struct {
 		name string

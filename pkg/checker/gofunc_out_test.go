@@ -6,6 +6,7 @@ import (
 )
 
 func TestOutParamGoesOnlyWhereTheParameterIsAPointerOrAny(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ imports, expr, want string }{
 		{"import go \"encoding/json\"\n", "json.unmarshal(\"{}\", _)", ""},
 		{"import go \"fmt\"\n", "fmt.sprintf(\"%v\", _)", ""},
@@ -30,6 +31,7 @@ func TestOutParamGoesOnlyWhereTheParameterIsAPointerOrAny(t *testing.T) {
 }
 
 func TestOutParamsFoldIntoTheResult(t *testing.T) {
+	t.Parallel()
 	got, errs := varOf(t, "import go \"fmt\"\n", "fmt.sprintf(\"%v\", _)")
 	if errs != "" || got != "(any, string)" {
 		t.Errorf("type %q, errors %q", got, errs)

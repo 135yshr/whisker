@@ -34,6 +34,7 @@ func runEffectCases(t *testing.T, cases []effectCase) {
 	t.Helper()
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := effectErrs(t, tc.wsk)
 			if tc.want == "" {
 				if got != "" {
@@ -49,6 +50,7 @@ func runEffectCases(t *testing.T, cases []effectCase) {
 }
 
 func TestStrictEffectsCalls(t *testing.T) {
+	t.Parallel()
 	runEffectCases(t, []effectCase{
 		{name: "a pure function cannot print",
 			wsk:  "fn f(x Int) Int {\n  print(x)\n  x\n}\n",
@@ -81,6 +83,7 @@ func TestStrictEffectsCalls(t *testing.T) {
 }
 
 func TestStrictEffectsPackages(t *testing.T) {
+	t.Parallel()
 	runEffectCases(t, []effectCase{
 		{name: "a pure function cannot use a Go package",
 			wsk:  "import go \"strings\"\nfn f(s String) String {\n  strings.toUpper(s)\n}\n",
@@ -91,6 +94,7 @@ func TestStrictEffectsPackages(t *testing.T) {
 }
 
 func TestStrictEffectsFunctionValues(t *testing.T) {
+	t.Parallel()
 	runEffectCases(t, []effectCase{
 		{name: "naming an effect function in a pure body is allowed",
 			wsk: "effect fn show(x Int) {\n  print(x)\n}\nfn pick() effect fn(Int) {\n  show\n}\n"},
@@ -150,6 +154,7 @@ func TestStrictEffectsFunctionValues(t *testing.T) {
 }
 
 func TestStrictEffectsLambdas(t *testing.T) {
+	t.Parallel()
 	runEffectCases(t, []effectCase{
 		{name: "a lambda that prints is inferred to have effects",
 			wsk: "f := fn(x Int) { print(x) }\nf(1)\neach([1], f)\n"},
@@ -180,6 +185,7 @@ func TestStrictEffectsLambdas(t *testing.T) {
 }
 
 func TestStrictEffectsContracts(t *testing.T) {
+	t.Parallel()
 	runEffectCases(t, []effectCase{
 		{name: "a contract clause is pure even in an effect function",
 			wsk:  "effect fn show(x Int) Bool {\n  true\n}\neffect fn f(x Int) Int\n  requires show(x)\n{\n  x\n}\n",
@@ -190,6 +196,7 @@ func TestStrictEffectsContracts(t *testing.T) {
 // A failure is a value, so a pure function may be declared to fail and may
 // make one.
 func TestAPureFunctionMayFailUnderStrictEffects(t *testing.T) {
+	t.Parallel()
 	if got := effectErrs(t, "fn f(x Int) Result[Int, String] {\n  if x < 0 { Err(\"neg\") } else { Ok(x) }\n}\n"); got != "" {
 		t.Errorf("unexpected errors:\n%s", got)
 	}

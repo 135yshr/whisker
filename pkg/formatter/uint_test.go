@@ -5,6 +5,7 @@ import (
 )
 
 func TestFormatKeepsTheUIntSuffixAndType(t *testing.T) {
+	t.Parallel()
 	const wsk = "fn f(a UInt) UInt {\n  (a * 31u + 1024u) % 7u\n}\nbig := 18446744073709551615u\n"
 	if got := FormatSource(wsk, "t.wsk"); got != wsk {
 		t.Errorf("whisker: got:\n%s\nwant:\n%s", got, wsk)

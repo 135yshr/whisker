@@ -8,6 +8,7 @@ import (
 
 // err and fail are gone: a program writes Err(...) or its own function.
 func TestErrAndFailAreLeftToTheProgram(t *testing.T) {
+	t.Parallel()
 	if builtins.Known("err") {
 		t.Error("err reaches a builtin in Whisker, want it left to the program")
 	}

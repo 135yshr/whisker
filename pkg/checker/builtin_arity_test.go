@@ -14,6 +14,7 @@ import (
 // so that both backends are handed a program whose builtin calls already add
 // up.
 func TestCallingABuiltinWithTooFewArgumentsIsReportedHere(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `print(lower())`)
 	if len(errs) != 1 {
 		t.Fatalf("expected one error, got %d: %v", len(errs), errs)
@@ -27,6 +28,7 @@ func TestCallingABuiltinWithTooFewArgumentsIsReportedHere(t *testing.T) {
 // The wording is the one the runtime already uses for a builtin held as a
 // value, so a program is told the same thing wherever the count is noticed.
 func TestTheArityErrorIsWordedAsTheRuntimeWordsIt(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `print(replace("a", "b"))`)
 	if len(errs) != 1 {
 		t.Fatalf("expected one error, got %d: %v", len(errs), errs)
@@ -38,6 +40,7 @@ func TestTheArityErrorIsWordedAsTheRuntimeWordsIt(t *testing.T) {
 }
 
 func TestCallingABuiltinWithTooManyArgumentsIsReportedHere(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `print(len([1, 2], 3))`)
 	if len(errs) != 1 {
 		t.Fatalf("expected one error, got %d: %v", len(errs), errs)
@@ -52,6 +55,7 @@ func TestCallingABuiltinWithTooManyArgumentsIsReportedHere(t *testing.T) {
 // point of reporting it here rather than letting `go build` name a line of
 // generated Go.
 func TestTheArityErrorCarriesThePositionOfTheCall(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, "xs := [1, 2]\nprint(len())")
 	if len(errs) != 1 {
 		t.Fatalf("expected one error, got %d: %v", len(errs), errs)
@@ -63,6 +67,7 @@ func TestTheArityErrorCarriesThePositionOfTheCall(t *testing.T) {
 
 // A builtin that takes what it is given has no count to be wrong about.
 func TestAVariadicBuiltinTakesAnyNumberOfArguments(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		`print()`,
 		`print(1)`,
@@ -78,6 +83,7 @@ func TestAVariadicBuiltinTakesAnyNumberOfArguments(t *testing.T) {
 // counts towards the arity. Counting only the written arguments would refuse
 // the form the tutorial teaches.
 func TestAPipeSuppliesAnArgumentToTheCallOnItsRight(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		`print([1, 2, 3] |> map(fn(x) { x * 2 }))`,
 		`print([3, 1, 2] |> sort)`,
@@ -94,6 +100,7 @@ func TestAPipeSuppliesAnArgumentToTheCallOnItsRight(t *testing.T) {
 // still the wrong count. This is the form that used to reach `go build` as
 // "not enough arguments in call to rt.Replace".
 func TestAPipeIntoABuiltinWantingMoreIsStillWrong(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `print("a-b" |> replace)`)
 	if len(errs) != 1 {
 		t.Fatalf("expected one error, got %d: %v", len(errs), errs)
@@ -111,6 +118,7 @@ func TestAPipeIntoABuiltinWantingMoreIsStillWrong(t *testing.T) {
 // through that read is the binding's arity. The builtin's must not be imposed
 // on it.
 func TestABuiltinsArityIsNotImposedOnAValueHoldingSomethingElse(t *testing.T) {
+	t.Parallel()
 	src := `f := fn(a, b) { a + b }
 print(f(1, 2))`
 	if _, errs := check(t, src); len(errs) > 0 {
@@ -123,6 +131,7 @@ print(f(1, 2))`
 // match arm's pattern is inferred as a reference as well as matched — and a
 // count reported per walk would say the same thing twice about one call.
 func TestAWrongCountIsReportedOncePerCall(t *testing.T) {
+	t.Parallel()
 	src := `fn inAFunction() String { lower() }
 fn inAPureFunction() Int { len() }
 inALambda := fn() { upper() }

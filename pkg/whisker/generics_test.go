@@ -9,6 +9,7 @@ import (
 )
 
 func TestGenericFunctionDeclaration(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "fn mapOption[A, B](o Option[A], f fn(A) B) Option[B] { o }\nfn maxOf[T ordered](a T, b T) T { a }\n")
 	fn := prog.Stmts[0].(*ast.FuncStmt)
 	if len(fn.TypeParams) != 2 || fn.TypeParams[0].Name != "A" || fn.TypeParams[1].Name != "B" {
@@ -28,6 +29,7 @@ func TestGenericFunctionDeclaration(t *testing.T) {
 }
 
 func TestGenericTypeDeclarations(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, `type Option[T] struct {
   Some(value T)
   None
@@ -47,6 +49,7 @@ type Pred[T] = fn(T) Bool
 }
 
 func TestNestedTypeArguments(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "fn f(xs List[Option[Int]], d Dict[List[String]]) List[Int] { [] }\nys List[Int] := []\n")
 	fn := prog.Stmts[0].(*ast.FuncStmt)
 	xs := fn.Params[0].TypeAnn.(*ast.BasicType)
@@ -63,6 +66,7 @@ func TestNestedTypeArguments(t *testing.T) {
 }
 
 func TestFunctionsTakeOnlyKnownTypeParameters(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"fn f[T numeric](x T) T { x }\n",
 		"fn f[](x Int) Int { x }\n",

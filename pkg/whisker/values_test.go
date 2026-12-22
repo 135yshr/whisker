@@ -20,6 +20,7 @@ func variantValues(t *testing.T, src string) (names []string, values []int64) {
 }
 
 func TestVariantsAreNumberedFromZero(t *testing.T) {
+	t.Parallel()
 	_, got := variantValues(t, "type L struct { A = 0\n B\n C }\n")
 	if len(got) != 3 || got[0] != 0 || got[1] != 1 || got[2] != 2 {
 		t.Errorf("values = %v, want 0 1 2", got)
@@ -36,6 +37,7 @@ func TestVariantsAreNumberedFromZero(t *testing.T) {
 }
 
 func TestVariantValuesAreChecked(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		"type L struct { A = 1\n B = 1 }\n":               "stand for the same value",
 		"type L struct { A, B = 0 }\n":                    "stand for the same value",
@@ -66,6 +68,7 @@ func TestVariantValuesAreChecked(t *testing.T) {
 }
 
 func TestVariantValuesRunOnTheInterpreter(t *testing.T) {
+	t.Parallel()
 	src := `type Level struct { Debug, Info, Warn = 10, Error }
 print(levelCode(Error))
 print(levelFrom(1))
@@ -77,6 +80,7 @@ print(levelFrom(2))
 }
 
 func TestPlainSumHasNoCodeFunctions(t *testing.T) {
+	t.Parallel()
 	k := parseWsk(t, "type S struct { A, B }\n").Stmts[0].(*ast.StructStmt)
 	if k.HasValues() {
 		t.Error("a sum with no values reports having them")
@@ -84,6 +88,7 @@ func TestPlainSumHasNoCodeFunctions(t *testing.T) {
 }
 
 func TestVariantValueAtTheEdgesOfInt(t *testing.T) {
+	t.Parallel()
 	_, got := variantValues(t, "type L struct { A = -9223372036854775808, B, C = 9223372036854775807 }\n")
 	if len(got) != 3 || got[0] != math.MinInt64 || got[1] != math.MinInt64+1 || got[2] != math.MaxInt64 {
 		t.Errorf("values = %v", got)
@@ -91,6 +96,7 @@ func TestVariantValueAtTheEdgesOfInt(t *testing.T) {
 }
 
 func TestSumWithNoValueGetsNoFunctions(t *testing.T) {
+	t.Parallel()
 	// levelCode is not made for a list of names alone, so it is not defined.
 	src := "type Level struct { Debug, Info }\nprint(levelCode(Info))\n"
 	prog := parseWsk(t, src)
@@ -100,5 +106,6 @@ func TestSumWithNoValueGetsNoFunctions(t *testing.T) {
 }
 
 func TestTypeNamedLikeATestIsFineWithoutValues(t *testing.T) {
+	t.Parallel()
 	parseWsk(t, "type Fuzz struct { A, B }\n")
 }

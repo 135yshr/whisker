@@ -3,6 +3,7 @@ package types
 import "testing"
 
 func TestGoFuncOutcomeFoldsResults(t *testing.T) {
+	t.Parallel()
 	s, i := StringType{}, IntType{}
 	tests := []struct {
 		name  string
@@ -27,6 +28,7 @@ func TestGoFuncOutcomeFoldsResults(t *testing.T) {
 }
 
 func TestGoFuncOutcomePrependsOutParamsInTheOrderWritten(t *testing.T) {
+	t.Parallel()
 	s, i, a := StringType{}, IntType{}, AnyType{}
 	f := GoFunc{
 		Params: []GoParam{
@@ -64,6 +66,7 @@ func TestGoFuncOutcomePrependsOutParamsInTheOrderWritten(t *testing.T) {
 }
 
 func TestGoFuncVariadicParamsRepeatTheLast(t *testing.T) {
+	t.Parallel()
 	f := GoFunc{Params: []GoParam{{Type: StringType{}}, {Type: AnyType{}, Out: AnyType{}}}, Variadic: true}
 	if p, ok := f.ParamAt(5); !ok || !IsAny(p.Type) || p.Out == nil {
 		t.Errorf("position 5 is %v, %v", p, ok)

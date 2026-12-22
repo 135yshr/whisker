@@ -54,6 +54,7 @@ func memberVar(t *testing.T, expr string) (typ, errs string) {
 
 // [36] A field of a Go struct has the type Go gives it.
 func TestGoFieldHasItsType(t *testing.T) {
+	t.Parallel()
 	for expr, want := range map[string]string{"r.statusCode": "int", "r.status": "string"} {
 		if got, errs := memberVar(t, expr); errs != "" || got != want {
 			t.Errorf("%s: type %q, errors %q; want %q", expr, got, errs, want)
@@ -64,6 +65,7 @@ func TestGoFieldHasItsType(t *testing.T) {
 // [36] A member the type does not have is an error that names what it does
 // have. Written together with the field typing, so it started green.
 func TestGoFieldThatDoesNotExistIsAnErrorWithCandidates(t *testing.T) {
+	t.Parallel()
 	_, errs := memberVar(t, "r.statusCod")
 	for _, want := range []string{"Response has no field or method statusCod", "did you mean status, statusCode"} {
 		if !strings.Contains(errs, want) {

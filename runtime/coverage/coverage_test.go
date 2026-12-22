@@ -8,6 +8,7 @@ import (
 	"testing"
 )
 
+// Not parallel: registers and resets the coverage blocks, which the package keeps for the whole process.
 func TestRegisterAndHit(t *testing.T) {
 	Reset()
 	id0 := Register("test.wsk", 1, 1, 1, 20, 1)
@@ -36,6 +37,7 @@ func TestRegisterAndHit(t *testing.T) {
 	}
 }
 
+// Not parallel: registers and resets the coverage blocks, which the package keeps for the whole process.
 func TestReportAllCovered(t *testing.T) {
 	Reset()
 	Register("test.wsk", 1, 1, 1, 10, 1)
@@ -54,6 +56,7 @@ func TestReportAllCovered(t *testing.T) {
 	}
 }
 
+// Not parallel: registers and resets the coverage blocks, which the package keeps for the whole process.
 func TestReportPartialCoverage(t *testing.T) {
 	Reset()
 	Register("test.wsk", 1, 1, 1, 10, 1)
@@ -68,6 +71,7 @@ func TestReportPartialCoverage(t *testing.T) {
 	}
 }
 
+// Not parallel: registers and resets the coverage blocks, which the package keeps for the whole process.
 func TestReportNoBlocks(t *testing.T) {
 	Reset()
 	var buf bytes.Buffer
@@ -77,6 +81,7 @@ func TestReportNoBlocks(t *testing.T) {
 	}
 }
 
+// Not parallel: registers and resets the coverage blocks, which the package keeps for the whole process.
 func TestWriteProfile(t *testing.T) {
 	Reset()
 	Register("test.wsk", 1, 3, 1, 20, 1)
@@ -111,6 +116,7 @@ func TestWriteProfile(t *testing.T) {
 	}
 }
 
+// Not parallel: registers and resets the coverage blocks, which the package keeps for the whole process.
 func TestReset(t *testing.T) {
 	Register("test.wsk", 1, 1, 1, 10, 1)
 	Reset()

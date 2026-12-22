@@ -7,6 +7,7 @@ import (
 )
 
 func TestTuplePrintsLikeAList(t *testing.T) {
+	t.Parallel()
 	tup := rt.NewTuple(rt.NewInt(1), rt.NewString("a"), rt.NewTuple(rt.NewBool(true), rt.NewUnit()))
 	if got, want := tup.String(), "(1, a, (true, ()))"; got != want {
 		t.Errorf("got %q, want %q", got, want)
@@ -17,6 +18,7 @@ func TestTuplePrintsLikeAList(t *testing.T) {
 }
 
 func TestTuplesCompareByValue(t *testing.T) {
+	t.Parallel()
 	mk := func(a int64, s string) rt.Value { return rt.NewTuple(rt.NewInt(a), rt.NewString(s)) }
 	for _, tc := range []struct {
 		a, b rt.Value
@@ -38,6 +40,7 @@ func TestTuplesCompareByValue(t *testing.T) {
 }
 
 func TestMatchTupleAndElements(t *testing.T) {
+	t.Parallel()
 	tup := rt.NewTuple(rt.NewInt(1), rt.NewInt(2))
 	if !rt.MatchTuple(tup, 2) || rt.MatchTuple(tup, 3) || rt.MatchTuple(rt.NewList(rt.NewInt(1), rt.NewInt(2)), 2) {
 		t.Error("a tuple matches only a tuple of its own size")
@@ -68,6 +71,7 @@ func tupleOk(n int64) rt.Value   { return rt.Ok(rt.NewInt(n)) }
 func tupleErr(s string) rt.Value { return rt.Err(rt.NewString(s)) }
 
 func TestPartitionSplitsAndKeepsOrder(t *testing.T) {
+	t.Parallel()
 	got := rt.Partition(rt.NewList(tupleOk(1), tupleErr("a"), tupleOk(2), tupleErr("b"), tupleOk(3)))
 	if want := "([1, 2, 3], [a, b])"; got.String() != want {
 		t.Errorf("got %s, want %s", got, want)
@@ -78,6 +82,7 @@ func TestPartitionSplitsAndKeepsOrder(t *testing.T) {
 }
 
 func TestPartitionOfAnythingButResultsIsADefect(t *testing.T) {
+	t.Parallel()
 	for name, v := range map[string]rt.Value{
 		"a list of ints": rt.NewList(rt.NewInt(1)),
 		"not a list":     rt.NewInt(1),

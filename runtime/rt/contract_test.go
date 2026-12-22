@@ -24,6 +24,7 @@ func violation(t *testing.T, fn func()) (v *Violation) {
 }
 
 func TestViolatedWhisker(t *testing.T) {
+	t.Parallel()
 	v := violation(t, func() {
 		Violated(KindRequires, "clamp", "lo <= hi", "main.wsk:20:7", "lo", NewInt(5), "hi", NewInt(2))
 	})
@@ -34,6 +35,7 @@ func TestViolatedWhisker(t *testing.T) {
 }
 
 func TestViolatedNamesTheClause(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		kind string
@@ -52,6 +54,7 @@ func TestViolatedNamesTheClause(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			v := violation(t, func() { Violated(tt.kind, tt.fn, tt.cl, tt.pos, tt.kv...) })
 			if got := v.Report(); got != tt.want {
 				t.Errorf("report:\n%s\nwant:\n%s", got, tt.want)
@@ -61,6 +64,7 @@ func TestViolatedNamesTheClause(t *testing.T) {
 }
 
 func TestViolationValueFields(t *testing.T) {
+	t.Parallel()
 	v := violation(t, func() {
 		Violated(KindRequires, "clamp", "lo <= hi", "main.wsk:1:1", "lo", NewInt(5), "hi", NewInt(2))
 	})
@@ -79,6 +83,7 @@ func TestViolationValueFields(t *testing.T) {
 }
 
 func TestViolationShowsLongValuesCutButKeepsThemWhole(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x", 200)
 	v := violation(t, func() { Violated(KindRequires, "f", "c", "p:1:1", "s", NewString(long)) })
 	line := strings.Split(v.Report(), "\n")[1]
@@ -94,6 +99,7 @@ func TestViolationShowsLongValuesCutButKeepsThemWhole(t *testing.T) {
 }
 
 func TestViolationIsNotAFailure(t *testing.T) {
+	t.Parallel()
 	v := violation(t, func() { Violated(KindEnsures, "f", "c", "p:1:1") })
 	if _, ok := any(v).(Value); ok {
 		t.Error("a violation must not be a Value, or something would treat it as an error")
@@ -101,14 +107,16 @@ func TestViolationIsNotAFailure(t *testing.T) {
 }
 
 func TestViolationPassesTheGoBridge(t *testing.T) {
+	t.Parallel()
 	// A Go package calling back into the program is the program's defect too.
 	_ = violation(t, func() {
 		callAndRecover("f", reflect.ValueOf(func() { Violated(KindRequires, "f", "c", "p:1:1") }), nil, nil)
 	})
 }
 
+// Not parallel: sets or reads the source position the runtime keeps in one process-wide variable (Here/Where/TakeSite), which other tests change.
 func TestTakeSiteReadsTheNotedCallOnce(t *testing.T) {
-	Here("main.wsk:5:1")
+	atPosition(t, "main.wsk:5:1")
 	if got := TakeSite(); got != "main.wsk:5:1" {
 		t.Errorf("with nothing noted, the statement: got %q", got)
 	}
@@ -126,6 +134,7 @@ func TestTakeSiteReadsTheNotedCallOnce(t *testing.T) {
 	}
 }
 
+// Not parallel: replaces the process-wide exit hook and os.Stderr.
 func TestRunMainEndsWithStatus3OnAViolation(t *testing.T) {
 	got := withFakeExit(t)
 	stderr := captureStderr(t, func() {
@@ -142,6 +151,7 @@ func TestRunMainEndsWithStatus3OnAViolation(t *testing.T) {
 	}
 }
 
+// Not parallel: replaces the process-wide exit hook and os.Stderr.
 func TestRunMainKeepsStatus1ForAnUnhandledError(t *testing.T) {
 	got := withFakeExit(t)
 	captureStderr(t, func() {

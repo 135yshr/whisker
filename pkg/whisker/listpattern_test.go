@@ -23,6 +23,7 @@ func listPatternOf(t *testing.T, pattern string) *ast.ListPattern {
 }
 
 func TestListPatternShapes(t *testing.T) {
+	t.Parallel()
 	if lp := listPatternOf(t, "[]"); len(lp.Elems) != 0 || lp.Rest != nil {
 		t.Errorf("[] parsed as %+v", lp)
 	}
@@ -45,6 +46,7 @@ func TestListPatternShapes(t *testing.T) {
 }
 
 func TestListPatternErrors(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		"[..r, x]":      "must come last",
 		"[a, ..b, ..c]": "only one rest",

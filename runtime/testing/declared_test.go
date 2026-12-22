@@ -50,6 +50,7 @@ func asStruct(t *testing.T, v rt.Value) *rt.Struct {
 // A record is generated field by field, each field by the generator of its
 // type, and the first value has every field at its first edge.
 func TestGenRecordFieldByField(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	vs := genN(t, "Point", 7, 100)
 	first := asStruct(t, vs[0])
@@ -77,6 +78,7 @@ func TestGenRecordFieldByField(t *testing.T) {
 // A generic record is declared at its arguments, and a newtype is a record of
 // one field, value.
 func TestGenGenericRecordAndNewtype(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	p := asStruct(t, genN(t, "Pair[int, string]", 7, 1)[0])
 	if p.TypeName != "Pair" || p.Fields["second"].Type() != "String" {
@@ -91,6 +93,7 @@ func TestGenGenericRecordAndNewtype(t *testing.T) {
 // A sum picks a variant, then its values. The variants with fewer values
 // come first, so the first value is the one with none; every variant is met.
 func TestGenSumVariantThenValues(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	vs := genN(t, "Shape", 7, 100)
 	if k := asStruct(t, vs[0]); k.TypeName != "Dot" || k.Sum != "Shape" {
@@ -117,6 +120,7 @@ func TestGenSumVariantThenValues(t *testing.T) {
 // Option starts at None and then holds each edge of its type: Some(0),
 // Some(-1), ...; Result holds an Ok and an Err.
 func TestGenOptionAndResultEdges(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	got := strs(genN(t, "__Option[int]", 7, 3))
 	if strings.Join(got, " ") != "None Some(0) Some(-1)" {
@@ -137,6 +141,7 @@ func TestGenOptionAndResultEdges(t *testing.T) {
 // the variants, before it draws: Option[Int] meets the largest Int too, and in
 // Rect(w, h) each of w and h meets each edge of Float.
 func TestGenSumMeetsEveryEdgeFirst(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	got := strs(genN(t, "__Option[int]", 7, 6))
 	if want := "None Some(0) Some(-1) Some(1) Some(-9223372036854775808) Some(9223372036854775807)"; strings.Join(got, " ") != want {
@@ -173,6 +178,7 @@ func TestGenSumMeetsEveryEdgeFirst(t *testing.T) {
 // A record made once and met again keeps its edges: in a sum whose variants
 // both hold it, each variant walks through every edge of its Int.
 func TestGenSumMeetsTheEdgesOfARecordMetTwice(t *testing.T) {
+	t.Parallel()
 	Declare(
 		TypeDecl{Name: "IntBox", Type: "IntBox", Fields: []Field{{Name: "value", Type: "int"}}},
 		TypeDecl{Name: "Choice", Type: "Choice", Variants: []Variant{
@@ -214,6 +220,7 @@ func depth(v rt.Value) int {
 // A recursive type is bounded in depth, starts at the variant that does not
 // recurse, and still makes values that do.
 func TestGenRecursiveSumIsBounded(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	vs := genN(t, "Tree", 7, 300)
 	if asStruct(t, vs[0]).TypeName != "Leaf" {
@@ -231,6 +238,7 @@ func TestGenRecursiveSumIsBounded(t *testing.T) {
 // A type that has no value that ends, a record that holds itself, cannot be
 // generated; neither can a name nothing declared.
 func TestGenForEndlessOrUndeclared(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	for _, name := range []string{"Endless", "Nope", "list[Nope]", "(int, Nope)", "dict[Nope]", "Pair[int"} {
 		if _, ok := GenFor(name); ok {
@@ -243,6 +251,7 @@ func TestGenForEndlessOrUndeclared(t *testing.T) {
 // GenFor would make a generator: not of one with no value that ends, nor of
 // what holds one, while a sum still ends by its other variants.
 func TestCanGenerateFromTheTypesGiven(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	decls := []TypeDecl{
 		{Name: "Loop", Type: "Loop", Fields: []Field{{Name: "next", Type: "Loop"}}},
@@ -269,6 +278,7 @@ func TestCanGenerateFromTheTypesGiven(t *testing.T) {
 // A tuple is generated element by element, and a Dict of string keys is empty
 // first.
 func TestGenTupleAndDict(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	tu, ok := genN(t, "(int, string, Point)", 7, 1)[0].(*rt.Tuple)
 	if !ok || len(tu.Elems) != 3 || tu.Elems[2].Type() != "Point" {
@@ -298,6 +308,7 @@ func TestGenTupleAndDict(t *testing.T) {
 
 // The new kinds are the same for the same seed.
 func TestGenDeclaredSameSeedSameSequence(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	for _, name := range []string{"Point", "Shape", "Tree", "__Option[int]", "(int, Shape)", "dict[Tree]"} {
 		a, b := strs(genN(t, name, 42, 100)), strs(genN(t, name, 42, 100))
@@ -325,6 +336,7 @@ func shrinks(t *testing.T, name string, v rt.Value) []string {
 // Some(x) shrinks toward None first, then to Some of a smaller x; None does
 // not shrink.
 func TestShrinkOptionTowardNone(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	got := shrinks(t, "__Option[int]", rt.Some(rt.NewInt(6)))
 	if len(got) < 2 || got[0] != "None" || got[1] != "Some(0)" {
@@ -338,6 +350,7 @@ func TestShrinkOptionTowardNone(t *testing.T) {
 // A variant shrinks toward one with fewer values, then its own values one at
 // a time; a recursive one to the values of its own type it holds.
 func TestShrinkSumTowardFewerValues(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	rect := rt.NewVariant("Shape", "Rect", []string{"w", "h"}, rt.NewFloat(2), rt.NewFloat(0))
 	got := shrinks(t, "Shape", rect)
@@ -355,6 +368,7 @@ func TestShrinkSumTowardFewerValues(t *testing.T) {
 
 // A record shrinks field by field.
 func TestShrinkRecordFieldByField(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	p := rt.NewStruct("Point", []string{"x", "label"}, rt.NewInt(4), rt.NewString("b"))
 	got := shrinks(t, "Point", p)
@@ -366,6 +380,7 @@ func TestShrinkRecordFieldByField(t *testing.T) {
 
 // A tuple shrinks element by element, and a Dict by its entries.
 func TestShrinkTupleAndDict(t *testing.T) {
+	t.Parallel()
 	declareTestTypes()
 	got := shrinks(t, "(int, bool)", rt.NewTuple(rt.NewInt(2), rt.NewBool(true)))
 	if strings.Join(got, " ") != "(0, true) (1, true) (2, false)" {
@@ -381,6 +396,7 @@ func TestShrinkTupleAndDict(t *testing.T) {
 // A counterexample writes a value as Whisker writes it: a record and a variant
 // as their constructors are called, a string quoted wherever it is.
 func TestFormatValueWritesWhisker(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		v    rt.Value
 		want string
@@ -403,6 +419,7 @@ func TestFormatValueWritesWhisker(t *testing.T) {
 // Two values of the new kinds are one value when their parts are, which is
 // how a refusal is told from a recursive call that breaks the requires.
 func TestSameValueOfTheNewKinds(t *testing.T) {
+	t.Parallel()
 	p := func(label string) rt.Value {
 		return rt.NewStruct("P", []string{"s"}, rt.NewList(rt.NewString(label)))
 	}
@@ -427,6 +444,7 @@ func TestSameValueOfTheNewKinds(t *testing.T) {
 
 // A property over a record fails with the smallest record found, written as
 // Whisker writes it.
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestPropOverARecordShrinks(t *testing.T) {
 	prevOut, prevResults := output, results
 	defer func() { output, results = prevOut, prevResults }()
@@ -448,6 +466,7 @@ func TestPropOverARecordShrinks(t *testing.T) {
 // A candidate that only prints as the value shrunk is still tried: Box([""])
 // and Box([]) print alike, yet the second is smaller.
 func TestShrinkTriesACandidateThatPrintsAlike(t *testing.T) {
+	t.Parallel()
 	Declare(TypeDecl{Name: "Box", Type: "Box", Fields: []Field{{Name: "items", Type: "list[string]"}}})
 	g, ok := GenFor("Box")
 	if !ok {
@@ -467,6 +486,7 @@ func TestShrinkTriesACandidateThatPrintsAlike(t *testing.T) {
 
 // A contract that cannot be tried is reported as skipped, saying why, rather
 // than left out without a word.
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestSkipContractSaysWhy(t *testing.T) {
 	prevOut, prevResults := output, results
 	defer func() { output, results = prevOut, prevResults }()

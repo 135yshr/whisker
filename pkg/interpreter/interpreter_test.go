@@ -59,6 +59,7 @@ func runError(t *testing.T, source string) string {
 }
 
 func TestHelloWorld(t *testing.T) {
+	t.Parallel()
 	got := run(t, `print("Hello, World!")`)
 	if got != "Hello, World!\n" {
 		t.Errorf("got %q, want %q", got, "Hello, World!\n")
@@ -66,6 +67,7 @@ func TestHelloWorld(t *testing.T) {
 }
 
 func TestPrintMultipleArgs(t *testing.T) {
+	t.Parallel()
 	got := run(t, `print("hello", "world")`)
 	if got != "hello world\n" {
 		t.Errorf("got %q, want %q", got, "hello world\n")
@@ -73,6 +75,7 @@ func TestPrintMultipleArgs(t *testing.T) {
 }
 
 func TestIntLiterals(t *testing.T) {
+	t.Parallel()
 	got := run(t, `print(42)`)
 	if got != "42\n" {
 		t.Errorf("got %q, want %q", got, "42\n")
@@ -80,6 +83,7 @@ func TestIntLiterals(t *testing.T) {
 }
 
 func TestFloatLiterals(t *testing.T) {
+	t.Parallel()
 	got := run(t, `print(3.14)`)
 	if got != "3.14\n" {
 		t.Errorf("got %q, want %q", got, "3.14\n")
@@ -87,6 +91,7 @@ func TestFloatLiterals(t *testing.T) {
 }
 
 func TestBoolLiterals(t *testing.T) {
+	t.Parallel()
 	got := run(t, "print(true)\nprint(false)")
 	if got != "true\nfalse\n" {
 		t.Errorf("got %q", got)
@@ -94,6 +99,7 @@ func TestBoolLiterals(t *testing.T) {
 }
 
 func TestUnitLiteral(t *testing.T) {
+	t.Parallel()
 	got := run(t, `print(())`)
 	if got != "()\n" {
 		t.Errorf("got %q, want %q", got, "()\n")
@@ -101,6 +107,7 @@ func TestUnitLiteral(t *testing.T) {
 }
 
 func TestVariable(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 x := 10
 print(x)
@@ -111,6 +118,7 @@ print(x)
 }
 
 func TestArithmetic(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 a := 10
 b := 3
@@ -127,6 +135,7 @@ print(a % b)
 }
 
 func TestComparison(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 print(3 < 5)
 print(5 > 3)
@@ -142,6 +151,7 @@ print(3 >= 3)
 }
 
 func TestUnaryOps(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 print(-5)
 print(!true)
@@ -154,6 +164,7 @@ print(!false)
 }
 
 func TestLogicalShortCircuit(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 print(true && false)
 print(false && true)
@@ -167,6 +178,7 @@ print(false || true)
 }
 
 func TestIfStmt(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 x := 10
 if x > 5 {
@@ -181,6 +193,7 @@ if x > 5 {
 }
 
 func TestIfElse(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 x := 2
 if x > 5 {
@@ -195,6 +208,7 @@ if x > 5 {
 }
 
 func TestFunction(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 fn add(a Int, b Int) Int {
     a + b
@@ -207,6 +221,7 @@ print(add(3, 4))
 }
 
 func TestRecursion(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 fn factorial(n Int) Int {
     if n <= 1 {
@@ -223,6 +238,7 @@ print(factorial(5))
 }
 
 func TestFibonacci(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 fn fib(n Int) Int {
     if n <= 1 {
@@ -239,6 +255,7 @@ print(fib(10))
 }
 
 func TestLambda(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 double := fn(x Int) { x * 2 }
 print(double(5))
@@ -249,6 +266,7 @@ print(double(5))
 }
 
 func TestClosure(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 count := 0
 c := fn() { count + 1 }
@@ -260,6 +278,7 @@ print(c())
 }
 
 func TestList(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 xs := [1, 2, 3]
 print(xs)
@@ -274,6 +293,7 @@ print(len(xs))
 }
 
 func TestListOps(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 xs := [1, 2, 3, 4, 5]
 doubled := map(xs, fn(x Int) { x * 2 })
@@ -290,6 +310,7 @@ print(sum)
 }
 
 func TestHeadTail(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 xs := [10, 20, 30]
 print(unwrapOr(head(xs), 0))
@@ -302,6 +323,7 @@ print(tail(xs))
 }
 
 func TestAppendList(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 xs := [1, 2]
 ys := append(xs, 3)
@@ -313,6 +335,7 @@ print(ys)
 }
 
 func TestStringConcat(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 a := "hello"
 b := " world"
@@ -324,6 +347,7 @@ print(a + b)
 }
 
 func TestConversions(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 print(truncate(3.14))
 print(toFloat(42))
@@ -336,6 +360,7 @@ print(toString(123))
 }
 
 func TestPipe(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 xs := [1, 2, 3]
 result := xs |> map(fn(x Int) { x * 10 })
@@ -347,6 +372,7 @@ print(result)
 }
 
 func TestMatch(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 x := 3
 result := match x {
@@ -363,6 +389,7 @@ print(result)
 }
 
 func TestMatchRange(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 x := 15
 result := match x {
@@ -378,6 +405,7 @@ print(result)
 }
 
 func TestMatchWildcard(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 x := 999
 result := match x {
@@ -392,6 +420,7 @@ print(result)
 }
 
 func TestStruct(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 type Cat struct {
     name String
@@ -408,6 +437,7 @@ print(c.age)
 }
 
 func TestNewType(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 type UserId Int
 id := UserId(42)
@@ -419,6 +449,7 @@ print(id.value)
 }
 
 func TestAnErrAtTheTopLevelIsAnError(t *testing.T) {
+	t.Parallel()
 	errMsg := runError(t, `Err("something went wrong")?`)
 	if !strings.Contains(errMsg, "error:") {
 		t.Errorf("expected an error: message, got %q", errMsg)
@@ -426,6 +457,7 @@ func TestAnErrAtTheTopLevelIsAnError(t *testing.T) {
 }
 
 func TestFetchUnsupported(t *testing.T) {
+	t.Parallel()
 	errMsg := runError(t, `import "file"`)
 	if !strings.Contains(errMsg, "not supported") {
 		t.Errorf("expected unsupported error, got %q", errMsg)
@@ -436,6 +468,7 @@ func TestFetchUnsupported(t *testing.T) {
 // toolchain in the playground. Whichever was written, the message says so and
 // says it back the way the program wrote it.
 func TestFetchUnsupportedSaysWhatWasWritten(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		source string
 		want   string
@@ -449,6 +482,7 @@ func TestFetchUnsupportedSaysWhatWasWritten(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.source, func(t *testing.T) {
+			t.Parallel()
 			errMsg := runError(t, tt.source)
 			if !strings.Contains(errMsg, tt.want) {
 				t.Errorf("says %q, want it to name %q", errMsg, tt.want)
@@ -461,6 +495,7 @@ func TestFetchUnsupportedSaysWhatWasWritten(t *testing.T) {
 }
 
 func TestStepLimit(t *testing.T) {
+	t.Parallel()
 	prog := parseForTest(t, `
 fn loop() {
     loop()
@@ -483,6 +518,7 @@ loop()
 }
 
 func TestFizzBuzz(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 each(range(1, 16), fn(i) {
     if i % 15 == 0 {
@@ -519,6 +555,7 @@ each(range(1, 16), fn(i) {
 }
 
 func TestMapLiteral(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 m := {"name": "Tama", "color": "white"}
 print(m["name"])
@@ -531,6 +568,7 @@ print(m["color"])
 }
 
 func TestFirstClassFunction(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 double := fn(n Int) { n * 2 }
 result := double(5)
@@ -542,6 +580,7 @@ print(result)
 }
 
 func TestNestedFunction(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 fn outer(x Int) Int {
     fn inner(y Int) Int {
@@ -557,6 +596,7 @@ print(outer(5))
 }
 
 func TestPipeChain(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 xs := [1, 2, 3, 4, 5]
 result := xs |> filter(fn(x Int) { x > 2 }) |> map(fn(x Int) { x * 10 })
@@ -570,6 +610,7 @@ print(result)
 // Indexing is shared with the transpiler through rt.Index, so the
 // interpreter that backs the WASM playground must agree with compiled output.
 func TestIndexLiteralSubscript(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 nums := [10, 20, 30]
 print(nums[0])
@@ -585,6 +626,7 @@ print(nums[i + 1])
 }
 
 func TestIndexChained(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 data := {"items": [1, 2, 3], "inner": {"value": 7}}
 print(data["items"][1])
@@ -599,6 +641,7 @@ print(grid[1][0])
 }
 
 func TestIndexMapMissingKey(t *testing.T) {
+	t.Parallel()
 	err := runExpectingFailure(t, `
 m := {"name": "Tama"}
 print(m["owner"])
@@ -609,6 +652,7 @@ print(m["owner"])
 }
 
 func TestGetGivesAnOption(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 m := {"name": "Tama"}
 print(get(m, "name"))
@@ -621,6 +665,7 @@ print(unwrapOr(get(m, "owner"), "none"))
 }
 
 func TestUnitInEveryPlaceThatHasNoValue(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 fn quiet() { x := 1 }
 print(quiet())
@@ -638,6 +683,7 @@ print([()])
 
 // Lambda bodies may be statement blocks, not just single expressions.
 func TestLambdaBlockBody(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 classify := fn(n) { if n > 10 { "big" } else { "small" } }
 print(classify(5))
@@ -651,6 +697,7 @@ print(classify(50))
 // A trailing expression statement is the result, the same way the
 // single-expression form yields its value.
 func TestLambdaBlockTrailingExpr(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 area := fn(w, h) {
   a := w * h
@@ -664,6 +711,7 @@ print(area(3, 4))
 }
 
 func TestLambdaSingleExpressionBodyUnchanged(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 double := fn(x Int) { x * 2 }
 print(double(21))
@@ -676,6 +724,7 @@ print(double(21))
 // String builtins must behave the same on the interpreter that backs the
 // WASM playground as they do in compiled output.
 func TestStringBuiltins(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 s := "hello,world,tama"
 print(contains(s, "world"))
@@ -695,6 +744,7 @@ print(slice(s, -4, 16))
 // fn() {} has an empty block body, which must yield () rather than being
 // mistaken for an expression body.
 func TestLambdaEmptyBlockBody(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 nothing := fn() { }
 print(nothing())
@@ -706,6 +756,7 @@ print(nothing())
 
 // A lambda parameter shadows an outer binding of the same name.
 func TestLambdaParamShadowsOuter(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 x := 100
 bump := fn(x) { x + 1 }
@@ -720,6 +771,7 @@ print(x)
 // each walks whatever list it is given, whose type the checker may not know:
 // the call of a builtin, or a lookup in a dict.
 func TestEachOverUntypedListExpressions(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -734,6 +786,7 @@ each(c["h"], fn(w) { print(w) })`, "p\nq\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := run(t, tt.src); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -743,6 +796,7 @@ each(c["h"], fn(w) { print(w) })`, "p\nq\n"},
 
 // Escapes are decoded by the parser, so both backends see the same string.
 func TestStringEscapesAreDecoded(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -755,6 +809,7 @@ func TestStringEscapesAreDecoded(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := run(t, tt.src); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -766,6 +821,7 @@ func TestStringEscapesAreDecoded(t *testing.T) {
 // put them in the global environment; the compiler used to make them locals of
 // the wrapper that runs the program, so a function could not see them at all.
 func TestGlobalBindingsVisibleInFunctions(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -786,6 +842,7 @@ print(show())`, "h1\nh2\n2\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := run(t, tt.src); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -797,6 +854,7 @@ print(show())`, "h1\nh2\n2\n"},
 // does is a mistake, and both backends have to name it the same way — as a
 // binding not there yet, not as an undefined name (#161).
 func TestGlobalBindingBeforeItIsBound(t *testing.T) {
+	t.Parallel()
 	got := runError(t, `fn f() Int { truncate(limit) }
 print(f())
 limit := 5`)
@@ -809,6 +867,7 @@ limit := 5`)
 // boxed rather than being read as the other side's Go type, and what it holds
 // is tested when it is used.
 func TestLogicalOperandsAreBools(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -829,6 +888,7 @@ print(fallback(true))`, "true\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := run(t, tt.src); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -839,6 +899,7 @@ print(fallback(true))`, "true\n"},
 // Where the checker cannot see what a condition is, the run does not take a
 // string, a number or a list for a bool: it is a defect.
 func TestAConditionThatIsNotABoolIsADefect(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ name, src string }{
 		{"and", "m := {\"x\": \"yes\"}\nprint(m[\"x\"] && true)"},
 		{"or", "m := {\"x\": 1}\nprint(m[\"x\"] || true)"},
@@ -852,6 +913,7 @@ func TestAConditionThatIsNotABoolIsADefect(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := runErr(t, tt.src)
 			if err == nil || !strings.Contains(err.Error(), "condition must be bool, got Int") && !strings.Contains(err.Error(), "condition must be bool, got String") {
 				t.Errorf("got %v, want a defect naming the condition", err)
@@ -864,6 +926,7 @@ func TestAConditionThatIsNotABoolIsADefect(t *testing.T) {
 // lookup away. Both backends use the same runtime function, so they agree on
 // the order.
 func TestDictKeys(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -883,6 +946,7 @@ each(keys(t["outer"]), fn(k) { print(k) })`, "inner\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := run(t, tt.src); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -893,6 +957,7 @@ each(keys(t["outer"]), fn(k) { print(k) })`, "inner\n"},
 // The text, list and number helpers, so the playground answers as the
 // compiler does.
 func TestTextAndListHelpers(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -913,6 +978,7 @@ func TestTextAndListHelpers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := run(t, tt.src); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -924,6 +990,7 @@ func TestTextAndListHelpers(t *testing.T) {
 // a status to, so the run simply stops and keeps whatever was printed on the
 // way — which is the part a reader of the playground can still use.
 func TestExitStopsTheProgram(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 print("before")
 exit(3)
@@ -935,6 +1002,7 @@ print("after")
 }
 
 func TestExitReportsItsStatus(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		source string
@@ -948,6 +1016,7 @@ func TestExitReportsItsStatus(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			interp, _, prog := interpFor(t, tt.source)
 			if err := interp.RunSafe(prog); err != nil {
 				t.Fatalf("runtime error: %v", err)
@@ -962,6 +1031,7 @@ func TestExitReportsItsStatus(t *testing.T) {
 // A status no process could report is a misuse of exit, a defect, exactly as
 // it is in a compiled program — and nothing ends the way it asked to.
 func TestExitRefusesAStatusAProcessCannotReport(t *testing.T) {
+	t.Parallel()
 	out, err := runErr(t, `
 print("before")
 print(exit(300))
@@ -977,6 +1047,7 @@ print("still running")
 
 // A program asking to end ends, whatever surrounds the call.
 func TestExitEndsTheProgram(t *testing.T) {
+	t.Parallel()
 	interp, buf, prog := interpFor(t, "print(\"before\")\nprint(exit(3))\nprint(\"after\")\n")
 	if err := interp.RunSafe(prog); err != nil {
 		t.Fatalf("runtime error: %v", err)
@@ -991,6 +1062,7 @@ func TestExitEndsTheProgram(t *testing.T) {
 
 // The playground reports a failure the same way a compiled program does, down
 // to the position: the statement where the top-level ? ended the program.
+// Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestAFailureSaysWhereItHappened(t *testing.T) {
 	source := "fn read(s String) Result[Float, String] {\n  Err(\"Cannot read \\\"\" + s + \"\\\" as a Float\")\n}\nprint(\"starting\")\nprint(toString(read(\"not a number\")?))\n"
 
@@ -1005,6 +1077,7 @@ func TestAFailureSaysWhereItHappened(t *testing.T) {
 // A failure is not something to print. Printing it would put the message in the
 // program's output and let the program run on, where a compiled one stops.
 func TestPrintDoesNotPrintAFailure(t *testing.T) {
+	t.Parallel()
 	source := "fn read(s String) Result[Float, String] {\n  Err(s)\n}\nprint(\"before\")\nprint(read(\"not a number\")?)\nprint(\"after\")\n"
 
 	interp, buf, prog := interpFor(t, source)
@@ -1064,6 +1137,7 @@ func parseForTest(t *testing.T, source string) *ast.Program {
 // A call that comes back must leave the program where the call was made. It
 // used to leave it inside the function it returned from, so a failure later in
 // the same statement was blamed on the callee's last line — code that worked.
+// Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestAFailureAfterACallBlamesTheCaller(t *testing.T) {
 	source := "fn ok(n Int) Int {\n  doubled := n * 2\n  doubled\n}\nfn bad(n Int) Result[Int, String] {\n  Err(\"bad\")\n}\nprint(\"starting\")\nprint(toString(ok(1)), toString(bad(1)?))\n"
 
@@ -1076,6 +1150,7 @@ func TestAFailureAfterACallBlamesTheCaller(t *testing.T) {
 }
 
 // A failure inside the call keeps the callee's line: that is where it happened.
+// Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestAFailureInsideACallBlamesTheCallee(t *testing.T) {
 	source := "effect fn bad(s String) Result[Float, String] {\n  print(\"converting\")\n  Err(s)\n}\nprint(toString(bad(\"nope\")?))\n"
 
@@ -1089,6 +1164,7 @@ func TestAFailureInsideACallBlamesTheCallee(t *testing.T) {
 
 // A program that will not stop is exactly the one whose reader needs to know
 // which line it is going round.
+// Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestTheStepLimitSaysWhereItGaveUp(t *testing.T) {
 	source := "fn forever(n Int) Int {\n  forever(n + 1)\n}\nprint(toString(forever(1)))\n"
 
@@ -1105,6 +1181,7 @@ func TestTheStepLimitSaysWhereItGaveUp(t *testing.T) {
 }
 
 func TestReadingAMemberThatIsNotThere(t *testing.T) {
+	t.Parallel()
 	got := runError(t, `
 type Cat struct { name String }
 pick := fn(c) { c.purr }
@@ -1116,6 +1193,7 @@ print(pick(Cat("tama")))
 }
 
 func TestAFunctionNamedRatherThanCalledIsAValue(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 fn double(n Int) Int { n * 2 }
 f := double
@@ -1133,6 +1211,7 @@ print(double)
 // A name a local has taken over is the local's, even when what it holds is a
 // function and so has the same type as the one it shadows.
 func TestALocalFunctionValueShadowsATopLevelFunction(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 fn double(n Int) Int { n * 2 }
 fn shadowed() List {
@@ -1151,6 +1230,7 @@ print(map([1, 2], double))
 // Calling through a name a local took over goes to the local, in the
 // playground as in the compiler.
 func TestCallingThroughALocalThatShadowsATopLevelFunction(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 fn double(n Int) Int { n * 2 }
 fn shadowed() String {
@@ -1170,6 +1250,7 @@ print(double(21))
 // function or an untyped one, and the program ends with status 3 where it
 // stands (#255).
 func TestAnOperationThatCannotBeDoneIsADefect(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		stmt string
@@ -1182,6 +1263,7 @@ func TestAnOperationThatCannotBeDoneIsADefect(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			interp, buf, prog := interpFor(t, `
 fn boom(xs List) String { xs[0] + 1 }
 effect fn caller(n Int) Int {
@@ -1210,6 +1292,7 @@ print(toString(caller(5)))
 // An assertion that holds is worth no output at all, exactly as it is worth
 // none under `whisker test`, where only the enclosing test's PASS line is printed.
 func TestAnAssertionThatHoldsIsSilent(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 assert(true)
 assert(1 + 1 == 2, "math works")
@@ -1228,6 +1311,7 @@ print("all good")
 // compiled path's runtime/testing builds, so the playground reports the wording
 // `whisker test` reports and the program stops there rather than running on.
 func TestAnAssertionThatFailsStopsTheProgram(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		call string
@@ -1242,6 +1326,7 @@ func TestAnAssertionThatFailsStopsTheProgram(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			out, err := runErr(t, tt.call+"\nprint(\"unreached\")\n")
 			if err == nil {
 				t.Fatalf("expected the run to stop, got output %q", out)
@@ -1259,6 +1344,7 @@ func TestAnAssertionThatFailsStopsTheProgram(t *testing.T) {
 // A failed assertion ends the program, or the test it is in; nothing catches
 // it. One that holds answers with ().
 func TestAFailedAssertionEndsTheRun(t *testing.T) {
+	t.Parallel()
 	out, err := runErr(t, `
 print(assert(true))
 print(assert(false, "nope"))
@@ -1275,6 +1361,7 @@ print("unreachable")
 // An assertion handed too few arguments says so rather than reaching for one
 // that is not there — the same failure runtime/testing answers with.
 func TestAnAssertionNeedsItsArguments(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		call string
 		want string
@@ -1285,6 +1372,7 @@ func TestAnAssertionNeedsItsArguments(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.call, func(t *testing.T) {
+			t.Parallel()
 			got := runError(t, tt.call)
 			if !strings.Contains(got, tt.want) {
 				t.Errorf("got %q, want it to contain %q", got, tt.want)
@@ -1297,6 +1385,7 @@ func TestAnAssertionNeedsItsArguments(t *testing.T) {
 // with one, and the compiled path outside that context answers () and
 // carries on, so this does too rather than dying as an undefined name.
 func TestSeedIsANoOpOutsideAFuzzRun(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 seed(1, 2)
 seed("abc")
@@ -1316,6 +1405,7 @@ print("after seed")
 // to look the name up as a variable and die on `|> print`, which is the form the
 // tutorial teaches throughout.
 func TestABareBuiltinIsAPipeTarget(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 nums := [1, 2, 3]
 nums |> map(fn(x) { x * 2 }) |> print
@@ -1333,6 +1423,7 @@ nums |> map(fn(x) { x * 2 }) |> print
 // The same for a function of the program's own, which already worked, and for
 // a struct or alias constructor, which did not.
 func TestABareNameOfTheProgramsOwnIsAPipeTarget(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 type Point struct {
   x Int
@@ -1357,6 +1448,7 @@ print(a.value)
 // losing the read, so the same name meant two different things in one scope
 // (#154). The compiled path answers the same way, from the same record.
 func TestABindingTakesABuiltinsNameInEveryPosition(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 upper := fn(s) { s + "!" }
 print(upper("hi"))
@@ -1372,6 +1464,7 @@ print(held("hi"))
 
 // And a builtin nothing has bound over is still the builtin.
 func TestABuiltinNothingHasBoundOverIsStillTheBuiltin(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 print(upper("hi"))
 print("hi" |> upper)
@@ -1384,6 +1477,7 @@ print("hi" |> upper)
 
 // A binding made inside a body takes the name only there.
 func TestABindingTakesTheNameOnlyWhereItIsInScope(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 fn shout(s String) String {
   upper := fn(x) { x + "!" }
@@ -1400,6 +1494,7 @@ print(upper("hi"))
 
 // And a constructor nothing has bound over still builds its struct or alias.
 func TestAConstructorNothingHasBoundOverStillBuilds(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 type Point struct {
   x Int
@@ -1423,6 +1518,7 @@ print(q.x)
 // compiled path uses. A call used to name the name and a pipe used to say only
 // "pipe target is not callable"; neither was what a compiled program printed.
 func TestANameThatIsNotAFunctionSaysWhatItIs(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		call string
@@ -1432,6 +1528,7 @@ func TestANameThatIsNotAFunctionSaysWhatItIs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := runError(t, "f := 5\n"+tt.call+"\n")
 			want := "error: Int is not callable"
 			if !strings.Contains(got, want) {
@@ -1452,6 +1549,7 @@ func TestANameThatIsNotAFunctionSaysWhatItIs(t *testing.T) {
 // Both sides are tables rather than switches so that this comparison is a
 // reading of the real thing and not of a third list kept by hand.
 func TestTheBuiltinTableAndTheCheckerAgree(t *testing.T) {
+	t.Parallel()
 	accepted := make(map[string]bool)
 	for _, name := range checker.BuiltinNames() {
 		accepted[name] = true
@@ -1475,6 +1573,7 @@ func TestTheBuiltinTableAndTheCheckerAgree(t *testing.T) {
 // resolves to the builtin rather than falling through to "undefined function".
 // The tables could agree on a name that dispatch never consults.
 func TestEveryAcceptedBuiltinIsReachableByName(t *testing.T) {
+	t.Parallel()
 	interp := New(io.Discard)
 	for _, name := range checker.BuiltinNames() {
 		if name == "exit" {
@@ -1484,6 +1583,7 @@ func TestEveryAcceptedBuiltinIsReachableByName(t *testing.T) {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			defer func() {
 				if r := recover(); r != nil {
 					// A wrong number of arguments is a fine answer here — it
@@ -1504,6 +1604,7 @@ func TestEveryAcceptedBuiltinIsReachableByName(t *testing.T) {
 // A builtin named rather than called is the builtin itself, so it can be kept,
 // piped into, or mapped over a list like any other function value.
 func TestABuiltinNamedRatherThanCalledIsAValue(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 f := upper
 print(f("hi"))
@@ -1521,6 +1622,7 @@ print(upper)
 // function of the same shape as the builtin it shadows. Note this is the value
 // position only: a *called* name still reaches the builtin, which is #154.
 func TestABindingShadowsABuiltinInValuePosition(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 fn shadowed() List {
   upper := fn(s) { s + "!" }
@@ -1538,6 +1640,7 @@ print(map(["a", "b"], upper))
 // Called with the wrong number of arguments, a builtin held as a value says so
 // the way the builtin says it, rather than falling over as a Go index panic.
 func TestABuiltinValueCalledWithTheWrongCountSaysSo(t *testing.T) {
+	t.Parallel()
 	got := runError(t, `
 f := upper
 print(f())
@@ -1555,6 +1658,7 @@ print(f())
 // program to the Go compiler and got a build failure naming `rt.Lower`
 // (#155). One count, reported in one place, is what makes the two agree.
 func TestABuiltinCalledWithTheWrongNumberOfArgumentsIsRefusedBeforeRunning(t *testing.T) {
+	t.Parallel()
 	prog := parseForTest(t, `print(lower())`)
 
 	_, checkErrs := checker.New().Check(prog)
@@ -1570,6 +1674,7 @@ func TestABuiltinCalledWithTheWrongNumberOfArgumentsIsRefusedBeforeRunning(t *te
 // held as a value answers with the same sentence, from the runtime, when it is
 // called through the name holding it.
 func TestTheArityWordingIsTheRuntimesOwn(t *testing.T) {
+	t.Parallel()
 	said := runError(t, `g := lower
 print(g())`)
 	if !strings.Contains(said, "lower requires 1 argument(s), got 0") {
@@ -1581,6 +1686,7 @@ print(g())`)
 // runs a million turns, more than the depth limit allows calls, without
 // growing the stack or the depth.
 func TestTailCallInAnIfValueRunsInConstantDepth(t *testing.T) {
+	t.Parallel()
 	prog := parseForTest(t, `
 fn count(n Int, acc Int) Int {
   if n == 0 { acc } else { count(n - 1, acc + 1) }
@@ -1607,6 +1713,7 @@ print(count(1000000, 0))
 // call: it runs a million turns, more than the depth limit allows calls,
 // without growing the stack or the depth.
 func TestTailCallInAMatchArmRunsInConstantDepth(t *testing.T) {
+	t.Parallel()
 	prog := parseForTest(t, `
 fn count(n Int, acc Int) Int {
   match n {
@@ -1637,6 +1744,7 @@ print(count(1000000, 0))
 // million turns, more than the depth limit allows calls, without growing the
 // stack or the depth.
 func TestTailCallAfterATryInABranchRunsInConstantDepth(t *testing.T) {
+	t.Parallel()
 	prog := parseForTest(t, `
 fn step(n Int) Result[Int, String] {
   Ok(1)
@@ -1664,6 +1772,7 @@ print(count(1000000, 0))
 }
 
 func TestPreludeOptionFromHeadAndFind(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 print(head([5, 6]))
 print(head([]))
@@ -1680,6 +1789,7 @@ print(match head([9]) { Some(x) => x + 1, None => 0 })
 }
 
 func TestOkAndErrTakeAResultApart(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 fn half(n Int) Result[Int, String] {
   if n % 2 != 0 { Err("odd") } else { Ok(n / 2) }
@@ -1709,6 +1819,7 @@ print(show(quarter(6)))
 // A ? that finds an Err ends a function with it and runs nothing after it; a
 // ? that finds an Ok goes on with the value, in the order the program wrote.
 func TestATryBindsTheRestOfTheBlock(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 effect fn half(n Int) Result[Int, String] {
   print("half " + toString(n))
@@ -1730,6 +1841,7 @@ print(both(4, 7))
 }
 
 func TestAProgramMayDeclareItsOwnOptionAndResult(t *testing.T) {
+	t.Parallel()
 	got := run(t, `
 type Option struct { Some(value Int), None }
 type Result struct { Ok(value Int), Err(why String) }
@@ -1744,6 +1856,7 @@ print(match Ok(1) { Ok(x) => x, Err(w) => 0 })
 }
 
 func TestAnOptionQuestionMarkAtTheTopEndsTheProgram(t *testing.T) {
+	t.Parallel()
 	// A None ends the program the way an Err does: nothing after it runs.
 	got, err := runErr(t, `print("before")
 print(head([])?)

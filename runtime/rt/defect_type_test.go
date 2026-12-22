@@ -18,6 +18,7 @@ func recovered(fn func()) (r any) {
 // caller recovers it as a *rt.Defect: a broken contract and an operation that
 // cannot be done alike.
 func TestADefectIsRecoveredAsADefect(t *testing.T) {
+	t.Parallel()
 	r := recovered(func() { rt.Violated(rt.KindRequires, "f", "x > 0", "a.wsk:1:1", "x", rt.NewInt(-1)) })
 	d, ok := r.(*rt.Defect)
 	if !ok {
@@ -40,7 +41,12 @@ func enterFromHere() { rt.EnterFromGo() }
 // A function of an exported package, called from Go, is at the line of Go
 // that called it until the Whisker function runs: a defect raised converting
 // what Go handed in, and a broken requires, name that line.
+// Not parallel: sets or reads the source position the runtime keeps in one process-wide variable (Here/Where/TakeSite), which other tests change.
 func TestEnterFromGoIsWhereTheGoCallerIs(t *testing.T) {
+	// Put the position back after, so the tests that run in parallel later
+	// do not report this one's.
+	original := rt.Where()
+	t.Cleanup(func() { rt.Here(original) })
 	rt.Here("elsewhere.wsk:10:1")
 	enterFromHere()
 	if got := rt.Where(); !strings.Contains(got, "defect_type_test.go:") {

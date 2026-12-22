@@ -8,6 +8,7 @@ import (
 // A top-level destructuring binding introduces names like `x := ...` does,
 // so a name it takes from an imported package is the same collision.
 func TestTopLevelDestructuringNameShadowingAnImportIsRefused(t *testing.T) {
+	t.Parallel()
 	tests := map[string]string{
 		"first":  "import go \"time\"\n(time, b) := (1, 2)\n",
 		"second": "import go \"time\"\n(a, time) := (1, 2)\n",
@@ -17,6 +18,7 @@ func TestTopLevelDestructuringNameShadowingAnImportIsRefused(t *testing.T) {
 	}
 	for name, src := range tests {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			_, errs := check(t, src)
 			found := false
 			for _, e := range errs {
@@ -32,12 +34,14 @@ func TestTopLevelDestructuringNameShadowingAnImportIsRefused(t *testing.T) {
 }
 
 func TestTopLevelDestructuringWithoutACollisionIsAccepted(t *testing.T) {
+	t.Parallel()
 	tests := map[string]string{
 		"plain":  "import go \"time\"\n(a, b) := (1, 2)\n",
 		"tagged": "import go f \"time\"\n(time, b) := (1, 2)\n",
 	}
 	for name, src := range tests {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if _, errs := check(t, src); len(errs) > 0 {
 				t.Errorf("unexpected errors: %v", errs)
 			}

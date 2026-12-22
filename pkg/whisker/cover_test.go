@@ -8,6 +8,7 @@ import (
 )
 
 func TestBindingsAcrossLinesRun(t *testing.T) {
+	t.Parallel()
 	src := "p (Int, Int) := (1, 2)\nprint(p)\n(a, b) := p\nprint(a + b)\nq (\n  Int,\n  Int\n) := (3, 4)\nprint(q)\n(\n  c,\n  d\n) := q\nprint(c + d)\n"
 	got := interpret(t, src)
 	if want := "(1, 2)\n3\n(3, 4)\n7\n"; got != want {
@@ -16,6 +17,7 @@ func TestBindingsAcrossLinesRun(t *testing.T) {
 }
 
 func TestADestructuringAcrossLinesIsADestructStmt(t *testing.T) {
+	t.Parallel()
 	prog := parseOK(t, "q := (3, 4)\n(\n  c,\n  d\n) := q\n")
 	d, ok := prog.Stmts[1].(*ast.DestructStmt)
 	if !ok {
@@ -27,6 +29,7 @@ func TestADestructuringAcrossLinesIsADestructStmt(t *testing.T) {
 }
 
 func TestATupleTypedBindingAcrossLinesIsATypedVarStmt(t *testing.T) {
+	t.Parallel()
 	prog := parseOK(t, "q (\n  Int,\n  Int\n) := (3, 4)\n")
 	v, ok := prog.Stmts[0].(*ast.VarStmt)
 	if !ok || v.Name != "q" {
@@ -38,6 +41,7 @@ func TestATupleTypedBindingAcrossLinesIsATypedVarStmt(t *testing.T) {
 }
 
 func TestNestedPatternsAndTupleTypes(t *testing.T) {
+	t.Parallel()
 	prog := parseOK(t, "v := (1, (2, 3))\n(a, (b, _)) := v\nx (Int, (String, Bool)) := (1, (\"s\", true))\n")
 	d := prog.Stmts[1].(*ast.DestructStmt)
 	inner, ok := d.Pattern.Elems[1].(*ast.TuplePattern)
@@ -54,6 +58,7 @@ func TestNestedPatternsAndTupleTypes(t *testing.T) {
 }
 
 func TestTupleTypesOfFunctionGoAndGenericTypes(t *testing.T) {
+	t.Parallel()
 	prog := parseOK(t, "f (fn(Int) Int, Int) := v\nx (List[Int], Dict[String]) := v\nu (url.URL, Result[Int, String]) := v\nw (effect fn(Int), (Int, Int)) := v\n")
 	tt := prog.Stmts[0].(*ast.VarStmt).TypeAnn.(*ast.TupleTypeExpr)
 	ft, ok := tt.Elems[0].(*ast.FuncTypeExpr)
@@ -81,6 +86,7 @@ func TestTupleTypesOfFunctionGoAndGenericTypes(t *testing.T) {
 }
 
 func TestWithoutDefineItIsAnExpressionOrACall(t *testing.T) {
+	t.Parallel()
 	prog := parseOK(t, "fn f(a Int, b Int) {}\n(1, 2)\nf (1, 2)\n")
 	if _, ok := prog.Stmts[1].(*ast.ExprStmt).Expr.(*ast.TupleLit); !ok {
 		t.Errorf("(1, 2) is %#v", prog.Stmts[1])
@@ -91,6 +97,7 @@ func TestWithoutDefineItIsAnExpressionOrACall(t *testing.T) {
 }
 
 func TestTheLeftOfAColonEqualsIsRefusedWhereItIsNotABinding(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ src, want string }{
 		{"(1, b) := v\n", "t.wsk:1:1: error: the left of := must be a name, _ or a tuple of them\n"},
 		{"(f(x), b) := v\n", "t.wsk:1:1: error: the left of := must be a name, _ or a tuple of them\n"},
@@ -104,6 +111,7 @@ func TestTheLeftOfAColonEqualsIsRefusedWhereItIsNotABinding(t *testing.T) {
 }
 
 func TestAFunctionTypeIsNotAValue(t *testing.T) {
+	t.Parallel()
 	want := "a function type is not a value; a function is written fn(x T) U { ... }"
 	for _, src := range []string{
 		"f := fn(Int) Int\n",
@@ -116,6 +124,7 @@ func TestAFunctionTypeIsNotAValue(t *testing.T) {
 }
 
 func TestLambdasAreStillLambdas(t *testing.T) {
+	t.Parallel()
 	prog := parseOK(t, "a := fn(x) { x }\nb := fn(x, y Int) { x }\nc := fn() { 1 }\nd := fn(f fn(Int) Int, n Int)\n{ f(n) }\n")
 	b := prog.Stmts[1].(*ast.VarStmt).Value.(*ast.LambdaExpr)
 	if len(b.Params) != 2 || b.Params[0].TypeAnn == nil {

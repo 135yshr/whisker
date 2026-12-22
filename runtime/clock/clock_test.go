@@ -27,6 +27,7 @@ func captureSleep(t *testing.T) *time.Duration {
 	return &slept
 }
 
+// Not parallel: replaces the package's clock or sleep (now, sleep), which are process-wide.
 func TestNow(t *testing.T) {
 	freeze(t, time.Unix(1755266400, 500_000_000).UTC())
 
@@ -35,6 +36,7 @@ func TestNow(t *testing.T) {
 	}
 }
 
+// Not parallel: replaces the package's clock or sleep (now, sleep), which are process-wide.
 func TestNanos(t *testing.T) {
 	freeze(t, time.Unix(1755266400, 500_000_000).UTC())
 
@@ -44,6 +46,7 @@ func TestNanos(t *testing.T) {
 }
 
 // The stamp is always UTC, so two machines in different zones agree.
+// Not parallel: replaces the package's clock or sleep (now, sleep), which are process-wide.
 func TestStampIsUTC(t *testing.T) {
 	tokyo := time.FixedZone("JST", 9*60*60)
 	freeze(t, time.Unix(1755266400, 0).In(tokyo))
@@ -53,6 +56,7 @@ func TestStampIsUTC(t *testing.T) {
 	}
 }
 
+// Not parallel: replaces the package's clock or sleep (now, sleep), which are process-wide.
 func TestSleep(t *testing.T) {
 	slept := captureSleep(t)
 
@@ -64,6 +68,7 @@ func TestSleep(t *testing.T) {
 	}
 }
 
+// Not parallel: replaces the package's clock or sleep (now, sleep), which are process-wide.
 func TestSleepZeroIsAllowed(t *testing.T) {
 	slept := captureSleep(t)
 
@@ -77,12 +82,14 @@ func TestSleepZeroIsAllowed(t *testing.T) {
 
 // A negative delay almost always means the caller computed it wrongly, so it is
 // a defect rather than silently treated as zero.
+// Not parallel: replaces the package's clock or sleep (now, sleep), which are process-wide.
 func TestSleepRejectsNegative(t *testing.T) {
 	captureSleep(t)
 
 	expectDefect(t, func() { Sleep(rt.NewInt(-1)) })
 }
 
+// Not parallel: replaces the package's clock or sleep (now, sleep), which are process-wide.
 func TestArityAndTypeErrorsAreDefects(t *testing.T) {
 	captureSleep(t)
 
@@ -107,6 +114,7 @@ func TestArityAndTypeErrorsAreDefects(t *testing.T) {
 // Milliseconds are multiplied into a time.Duration, which counts nanoseconds.
 // Past the ceiling the product wraps negative and the sleep returns at once —
 // the opposite of what was asked for — so the bound is checked beforehand.
+// Not parallel: replaces the package's clock or sleep (now, sleep), which are process-wide.
 func TestSleepBoundary(t *testing.T) {
 	slept := captureSleep(t)
 	// Computed here rather than read from the implementation, so the test

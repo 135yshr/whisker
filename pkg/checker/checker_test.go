@@ -24,6 +24,7 @@ func check(t *testing.T, input string) (*checker.TypeInfo, []*checker.TypeError)
 }
 
 func TestInferIntLiteral(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `x := 42`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -34,6 +35,7 @@ func TestInferIntLiteral(t *testing.T) {
 }
 
 func TestInferFloatLiteral(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `x := 3.14`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -44,6 +46,7 @@ func TestInferFloatLiteral(t *testing.T) {
 }
 
 func TestInferStringLiteral(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `x := "hello"`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -54,6 +57,7 @@ func TestInferStringLiteral(t *testing.T) {
 }
 
 func TestInferBoolLiteral(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `x := true`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -64,6 +68,7 @@ func TestInferBoolLiteral(t *testing.T) {
 }
 
 func TestTypedVarMatchesLiteral(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `x Int := 42`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -71,6 +76,7 @@ func TestTypedVarMatchesLiteral(t *testing.T) {
 }
 
 func TestTypedVarMismatch(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `x Int := "hello"`)
 	if len(errs) == 0 {
 		t.Fatal("expected type error, got none")
@@ -78,6 +84,7 @@ func TestTypedVarMismatch(t *testing.T) {
 }
 
 func TestInferAddIntInt(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `x := 1 + 2`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -88,6 +95,7 @@ func TestInferAddIntInt(t *testing.T) {
 }
 
 func TestInferAddStringString(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `x := "a" + "b"`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -98,6 +106,7 @@ func TestInferAddStringString(t *testing.T) {
 }
 
 func TestErrorAddIntString(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `x := 1 + "hello"`)
 	if len(errs) == 0 {
 		t.Fatal("expected type error, got none")
@@ -105,6 +114,7 @@ func TestErrorAddIntString(t *testing.T) {
 }
 
 func TestInferComparison(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `x := 1 < 2`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -115,6 +125,7 @@ func TestInferComparison(t *testing.T) {
 }
 
 func TestUntypedParamRequiresAnnotation(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn greet(name) {
   "Hello, " + name
@@ -126,6 +137,7 @@ fn greet(name) {
 }
 
 func TestMissingReturnTypeWithTrailingValue(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn greet(name String) {
   "Hello, " + name
@@ -137,6 +149,7 @@ fn greet(name String) {
 }
 
 func TestVoidFunctionNoReturnType(t *testing.T) {
+	t.Parallel()
 	// Void functions (no result type) give unit
 	_, errs := check(t, `
 fn noop() {
@@ -148,6 +161,7 @@ fn noop() {
 }
 
 func TestTypedFuncCallTypeCheck(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn add(a Int, b Int) Int {
   a + b
@@ -160,6 +174,7 @@ result := add(1, 2)
 }
 
 func TestTypedFuncCallTypeMismatch(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn add(a Int, b Int) Int {
   a + b
@@ -172,6 +187,7 @@ result := add(1, "two")
 }
 
 func TestInferFuncReturnType(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `
 fn double(x Int) Int {
   x + x
@@ -187,6 +203,7 @@ result := double(5)
 }
 
 func TestTruncateReturnsInt(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `x := truncate(3.14)`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -197,6 +214,7 @@ func TestTruncateReturnsInt(t *testing.T) {
 }
 
 func TestToStringReturnsString(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `x := toString(42)`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -207,6 +225,7 @@ func TestToStringReturnsString(t *testing.T) {
 }
 
 func TestReturnTypeMismatch(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn greet(name String) Int {
   "hello"
@@ -218,6 +237,7 @@ fn greet(name String) Int {
 }
 
 func TestReturnTypeMatch(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn add(a Int, b Int) Int {
   a + b
@@ -229,6 +249,7 @@ fn add(a Int, b Int) Int {
 }
 
 func TestUntypedFunctionRejected(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn identity(x) {
   x
@@ -240,6 +261,7 @@ fn identity(x) {
 }
 
 func TestTypedIdentityPasses(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn identity(x Int) Int {
   x
@@ -251,6 +273,7 @@ fn identity(x Int) Int {
 }
 
 func TestIfNonBoolCondition(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `if 42 {}`)
 	if len(errs) == 0 {
 		t.Fatal("expected error for non-Bool if condition, got none")
@@ -258,6 +281,7 @@ func TestIfNonBoolCondition(t *testing.T) {
 }
 
 func TestSameScopeRedeclaration(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 x := 1
 x := 2
@@ -268,6 +292,7 @@ x := 2
 }
 
 func TestCrossScopeShadowingAllowed(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 x := 1
 if true {
@@ -281,6 +306,7 @@ if true {
 }
 
 func TestMatchArmTypeMismatch(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 x := 1
 y := match x {
@@ -295,6 +321,7 @@ y := match x {
 }
 
 func TestAndNonBoolOperands(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `x := 1 && 2`)
 	if len(errs) == 0 {
 		t.Fatal("expected error for non-Bool AND operands, got none")
@@ -302,6 +329,7 @@ func TestAndNonBoolOperands(t *testing.T) {
 }
 
 func TestFuncArityTooMany(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn add(a Int, b Int) Int {
   a + b
@@ -314,6 +342,7 @@ x := add(1, 2, 3)
 }
 
 func TestFuncPartialApplication(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `
 fn add(a Int, b Int) Int {
   a + b
@@ -343,6 +372,7 @@ y := x(2)
 }
 
 func TestLambdaUntypedParam(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `f := fn(x) { x }`)
 	if len(errs) != 0 {
 		t.Fatalf("unexpected errors for untyped lambda parameter: %v", errs)
@@ -350,6 +380,7 @@ func TestLambdaUntypedParam(t *testing.T) {
 }
 
 func TestFuncNotAllPathsReturn(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn f(x Int) Int {
   y := x
@@ -364,6 +395,7 @@ fn f(x Int) Int {
 }
 
 func TestFuncAllPathsReturn(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn abs(x Int) Int {
   if x < 0 {
@@ -383,6 +415,7 @@ fn abs(x Int) Int {
 // halves of the same idea disagreed — and the playground, which does not run
 // the checker, ran both.
 func TestListOfMixedThingsIsAListOfAnything(t *testing.T) {
+	t.Parallel()
 	inputs := []string{
 		`xs := [1, "hello"]`,
 		`xs := [1, true, "a", 2.5]`,
@@ -390,6 +423,7 @@ func TestListOfMixedThingsIsAListOfAnything(t *testing.T) {
 	}
 	for _, input := range inputs {
 		t.Run(input, func(t *testing.T) {
+			t.Parallel()
 			info, errs := check(t, input)
 			if len(errs) > 0 {
 				t.Fatalf("got %v, want no errors", errs)
@@ -407,6 +441,7 @@ func TestListOfMixedThingsIsAListOfAnything(t *testing.T) {
 
 // One kind all the way through still says which kind it is.
 func TestListOfOneKindKeepsIt(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `xs := [1, 2, 3]`)
 	if len(errs) > 0 {
 		t.Fatalf("got %v, want no errors", errs)
@@ -421,6 +456,7 @@ func TestListOfOneKindKeepsIt(t *testing.T) {
 }
 
 func TestNotNeedsABool(t *testing.T) {
+	t.Parallel()
 	// There is no truthiness: `!` negates a bool, and gives one.
 	if _, errs := check(t, `x := !123`); len(errs) == 0 || !strings.Contains(errs[0].Message, "needs a bool") {
 		t.Fatalf("expected !123 to be refused, got %v", errs)
@@ -435,6 +471,7 @@ func TestNotNeedsABool(t *testing.T) {
 }
 
 func TestNotBoolOperand(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `x := !true`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -442,6 +479,7 @@ func TestNotBoolOperand(t *testing.T) {
 }
 
 func TestAliasForwardReference(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 type Score = Points
 type Points = Int
@@ -453,6 +491,7 @@ s Score := 42
 }
 
 func TestUnknownNamedType(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `x Nonexistent := 42`)
 	if len(errs) == 0 {
 		t.Fatal("expected error for unknown named type, got none")
@@ -460,6 +499,7 @@ func TestUnknownNamedType(t *testing.T) {
 }
 
 func TestAliasInCondition(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 type Flag = Bool
 f Flag := true
@@ -473,6 +513,7 @@ if f {
 }
 
 func TestAliasInRange(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 type Count = Int
 n Count := 5
@@ -485,6 +526,7 @@ print(xs)
 }
 
 func TestAliasUnaryMinus(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 type Num = Int
 x Num := 42
@@ -496,6 +538,7 @@ y := -x
 }
 
 func TestNewTypeForwardReferenceToAlias(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 type Wrapper Points
 type Points = Int
@@ -507,6 +550,7 @@ w := Wrapper(42)
 }
 
 func TestAliasToNewTypeMemberAccess(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 type UserId Int
 type MyId = UserId
@@ -519,6 +563,7 @@ v := id.value
 }
 
 func TestAliasToStructMemberAccess(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `
 type Cat struct {
   name String,
@@ -537,6 +582,7 @@ n := p.name
 }
 
 func TestAliasToNewTypeForwardChain(t *testing.T) {
+	t.Parallel()
 	// alias -> defined type -> alias chain with forward references
 	_, errs := check(t, `
 type Wrapped = MyNewType
@@ -553,6 +599,7 @@ v := w.value
 // A call written like a method on a value of a type the program declares is
 // the error that names the function to write, whatever the type is.
 func TestACallOnADeclaredTypeIsMethodsGone(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"struct":       "type Cat struct { name String }\nc := Cat(\"x\")\ns := c.nonexistent()\n",
 		"defined type": "type Label String\nl := Label(\"x\")\ns := l.display()\n",
@@ -576,6 +623,7 @@ func TestACallOnADeclaredTypeIsMethodsGone(t *testing.T) {
 // A field holding a function is still called with a dot: it is a field, not a
 // method.
 func TestAFieldHoldingAFunctionIsStillCalled(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 type Handler struct { run fn(Int) Int }
 h := Handler(fn(x Int) { x + 1 })
@@ -588,6 +636,7 @@ r := h.run(2)
 
 // A member that is not a field is an error, and says so where it is written.
 func TestAMemberThatIsNotAFieldIsRefused(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 type Cat struct {
     name String
@@ -620,6 +669,7 @@ func searchString(s, sub string) bool {
 }
 
 func TestNewTypeToNewTypeForwardRef(t *testing.T) {
+	t.Parallel()
 	// defined type whose underlying is another defined type (resolved later)
 	// Outer wraps Inner, so Outer(Inner(42)) is valid but Outer(42) is not
 	_, errs := check(t, `
@@ -633,6 +683,7 @@ o := Outer(Inner(42))
 }
 
 func TestImportVarCollision(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 import go "os"
 os := 1
@@ -652,6 +703,7 @@ os := 1
 }
 
 func TestImportAliasAvoidCollision(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 import go f "os"
 os := 1
@@ -662,6 +714,7 @@ os := 1
 }
 
 func TestImportAliasCollision(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 import go f "os"
 f := 1
@@ -681,6 +734,7 @@ f := 1
 }
 
 func TestImportDuplicateAlias(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 import go f "os"
 import go f "net/http"
@@ -700,6 +754,7 @@ import go f "net/http"
 }
 
 func TestImportBlockScopeNoCollision(t *testing.T) {
+	t.Parallel()
 	// Block-level variable should not collide with import
 	_, errs := check(t, `
 import go "time"
@@ -726,6 +781,7 @@ func hasPurityError(errs []*checker.TypeError) bool {
 }
 
 func TestPureFuncCallsImpureBuiltin(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn noisy(a Int) Int {
   print(a)
@@ -739,6 +795,7 @@ fn noisy(a Int) Int {
 
 // A failure is a value, so making one is pure.
 func TestPureFuncMakesAnErr(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn boom(a Int) Result[Int, String] {
   Err("bad")
@@ -750,6 +807,7 @@ fn boom(a Int) Result[Int, String] {
 }
 
 func TestPureFuncCallsPrintAsAnExpressionStatement(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn loud(a Int) Int {
   print(a)
@@ -762,6 +820,7 @@ fn loud(a Int) Int {
 }
 
 func TestPureFuncCallsNonPureFunc(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 effect fn helper(a Int) Int {
   print(a)
@@ -777,6 +836,7 @@ fn user(a Int) Int {
 }
 
 func TestPureFuncCallsImportedPackage(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 import "http"
 fn grab(url String) Result[any, String] {
@@ -789,6 +849,7 @@ fn grab(url String) Result[any, String] {
 }
 
 func TestPureFuncDefinesImpureNestedFunc(t *testing.T) {
+	t.Parallel()
 	// A function nested inside a body is judged on its own.
 	_, errs := check(t, `
 fn f(x Int) Int {
@@ -805,6 +866,7 @@ fn f(x Int) Int {
 }
 
 func TestPureFuncPassesImpureLambdaToMap(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn shout(xs List) List {
   map(xs, fn(x Int) { print(x) })
@@ -816,6 +878,7 @@ fn shout(xs List) List {
 }
 
 func TestPureFuncCallsPureFuncAndBuiltins(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn inc(a Int) Int {
   a + 1
@@ -833,6 +896,7 @@ fn sized(xs List) Int {
 }
 
 func TestPureFuncFullyPure(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn square(a Int) Int {
   r := a * a
@@ -849,6 +913,7 @@ fn square(a Int) Int {
 // Naming a function with effects is not calling it, so a pure function may
 // bind one; it may not call it through the binding.
 func TestPureFuncBindsEffectFuncAsValue(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 effect fn helper(a Int) Int {
   print(a)
@@ -878,6 +943,7 @@ fn user(a Int) Int {
 }
 
 func TestPureFuncPassesEffectFuncAsArg(t *testing.T) {
+	t.Parallel()
 	// Handing a function with effects to a higher-order builtin is an effect
 	// call of that builtin.
 	_, errs := check(t, `
@@ -895,6 +961,7 @@ fn user(xs List) List {
 }
 
 func TestPureFuncReturnsEffectFuncAsValue(t *testing.T) {
+	t.Parallel()
 	// A function may hand out a function that has effects, if its type says so.
 	_, errs := check(t, `
 effect fn helper(a Int) Int {
@@ -911,6 +978,7 @@ fn user() effect fn(Int) Int {
 }
 
 func TestPureFuncReferencesPureFuncAsValue(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn inc(a Int) Int {
   a + 1
@@ -931,6 +999,7 @@ fn user(a Int) Int {
 // nothing useful or failed to compile with "declared and not used", so it is
 // now reported directly.
 func TestImplicitReassignmentInBlockIsRejected(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 total := 0
 if true {
@@ -947,6 +1016,7 @@ print(total)
 }
 
 func TestImplicitReassignmentInsideFunctionIsRejected(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn tally(n Int) Int {
   total := 0
@@ -965,6 +1035,7 @@ fn tally(n Int) Int {
 // writes it with :=; a fresh name written with = is refused by the parser,
 // which says what to write.
 func TestImplicitDeclarationOfNewNameIsAllowed(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 total := 0
 if true {
@@ -984,6 +1055,7 @@ if true {
 // An explicit := declaration still shadows, which is a deliberate act rather
 // than a mistaken assignment.
 func TestExplicitShadowingIsAllowed(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 total := 0
 if true {
@@ -999,6 +1071,7 @@ if true {
 // () is the unit value and is not "missing": only a unit compares with it, and
 // a value Go or JSON handed back (of any type) may be asked.
 func TestCompareAgainstUnit(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		`x := ()
 same := x == ()`,
@@ -1023,6 +1096,7 @@ present := () != x`,
 }
 
 func TestCompareMismatchedTypesStillErrors(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `bad := 1 == "one"`)
 	if len(errs) == 0 {
 		t.Fatal("expected a type error comparing Int and String")
@@ -1045,6 +1119,7 @@ func hasError(errs []*checker.TypeError, want string) bool {
 // A Go import path can end in something that is not a name a program can
 // write. Rather than invent one, the program is asked to name it.
 func TestGoImportThatCannotBeNamed(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `import go "github.com/aws/aws-sdk-go-v2"`)
 
 	if len(errs) == 0 {
@@ -1057,6 +1132,7 @@ func TestGoImportThatCannotBeNamed(t *testing.T) {
 
 // Given a name, the same path is fine.
 func TestGoImportNamedWithATag(t *testing.T) {
+	t.Parallel()
 	if _, errs := check(t, `import go aws "github.com/aws/aws-sdk-go-v2"`); len(errs) > 0 {
 		t.Errorf("got %v, want no errors", errs)
 	}
@@ -1064,6 +1140,7 @@ func TestGoImportNamedWithATag(t *testing.T) {
 
 // Two imports cannot share one name, however each came by it.
 func TestGoImportsThatCollide(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, "import go \"net/url\"\nimport go \"example.com/url\"")
 
 	if len(errs) == 0 {
@@ -1078,6 +1155,7 @@ func TestGoImportsThatCollide(t *testing.T) {
 // A local holding a function has the same type as the function it shadows, so
 // the type cannot say which is which and the resolution is recorded instead.
 func TestWhichDeclarationANameReaches(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `
 fn double(n Int) Int { n * 2 }
 fn shadowed() List {
@@ -1112,6 +1190,7 @@ print(map([1, 2], double))
 // perfectly good — here, one that takes two arguments where the top-level
 // function takes one.
 func TestACallThroughALocalIsCheckedAgainstTheLocal(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn greet(who String) String { "hi " + who }
 fn shadowed() String {
@@ -1127,6 +1206,7 @@ print(shadowed())
 
 // And a call that still reaches the top-level function is checked against it.
 func TestACallThatReachesTheFunctionIsStillChecked(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn greet(who String) String { "hi " + who }
 print(greet("x", "y"))
@@ -1140,6 +1220,7 @@ print(greet("x", "y"))
 // it shadows does is not the local's business. A pure body may call a pure
 // local of its own even where an impure function shares the name.
 func TestAPureBodyMayCallAPureLocalThatShadowsAnImpureFunction(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 effect fn helper(x Int) Int {
     print("side effect")
@@ -1159,6 +1240,7 @@ fn adds(n Int) Int {
 // name is still refused, wherever it is written. A name in a range pattern is
 // an expression like any other.
 func TestAPureBodyStillRefusesAnImpureFunction(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		body string
@@ -1171,6 +1253,7 @@ func TestAPureBodyStillRefusesAnImpureFunction(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, errs := check(t, `
 effect fn impure(x Int) Int {
     print("side effect")
@@ -1202,6 +1285,7 @@ fn bad(n Int) Int {
 // written in settles it, so the checker records the occurrences that still
 // reach the builtin.
 func TestWhichOccurrencesReachABuiltin(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `
 fn shadowed() List {
     upper := fn(s) { s + "!" }
@@ -1233,6 +1317,7 @@ print(map(["a", "b"], upper))
 // A bare reference to an impure builtin handed to map is an effect call of
 // map: print still gets invoked.
 func TestAPureBodyRefusesAnImpureBuiltinReferencedAsAValue(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn bad(xs List) List {
     map(xs, print)
@@ -1248,6 +1333,7 @@ fn bad(xs List) List {
 
 // A pure builtin named as a value is fine.
 func TestAPureBodyMayReferenceAPureBuiltinAsAValue(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn ok(xs List) List {
     map(xs, upper)
@@ -1264,6 +1350,7 @@ fn ok(xs List) List {
 // bound() alone cannot see this, because it only reflects the scope stack at
 // the point checking has reached, not what the pre-pass already knows.
 func TestATopLevelBindingWrittenBelowStillShadowsABuiltin(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `
 fn f() List {
     map(["a"], upper)
@@ -1285,6 +1372,7 @@ upper := fn(s) { s + "!" }
 }
 
 func TestTypeErrorUsesPositionPrefix(t *testing.T) {
+	t.Parallel()
 	e := &checker.TypeError{Pos: token.Position{Line: 3, Column: 7}, Message: "boom"}
 	if got, want := e.Error(), e.Pos.String()+": error: boom"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)

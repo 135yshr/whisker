@@ -22,6 +22,7 @@ func tailCallLines(t *testing.T, src string) map[int]bool {
 }
 
 func TestSelfTailCallsAreRecorded(t *testing.T) {
+	t.Parallel()
 	lines := tailCallLines(t, `fn walk(n Int, acc Int) Int {
   if n == 0 { acc } else if n > 5 {
     walk(n - 2, acc)
@@ -40,6 +41,7 @@ func TestSelfTailCallsAreRecorded(t *testing.T) {
 }
 
 func TestOnlySelfTailCallsAreRecorded(t *testing.T) {
+	t.Parallel()
 	lines := tailCallLines(t, `fn other(n Int) Int { n }
 fn fact(n Int) Int {
   if n <= 1 { 1 } else { n * fact(n - 1) }
@@ -65,6 +67,7 @@ fn outer(n Int) Int {
 }
 
 func TestTailCallsRecordTheReturnOfTheCall(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `fn loop(n Int) Int {
   if n == 0 { 0 } else {
     loop(n - 1)

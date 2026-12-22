@@ -6,6 +6,7 @@ import (
 )
 
 func TestAnIfWithAnElseIsTheTypeOfItsBranches(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"a binding":              "x Int := if true { 1 } else { 2 }\nprint(x + 1)\n",
 		"else if chain":          "x := if true { 1 } else if false { 2 } else { 3 }\nprint(x + 1)\n",
@@ -24,6 +25,7 @@ func TestAnIfWithAnElseIsTheTypeOfItsBranches(t *testing.T) {
 }
 
 func TestBranchesOfDifferentTypesAreRefused(t *testing.T) {
+	t.Parallel()
 	got := wskErrs(t, "x := if true { 1 } else { \"a\" }\nprint(x)\n")
 	if !strings.Contains(got, "Branches of the if have inconsistent types: Int vs String") {
 		t.Errorf("errors %q, want the branches' types named", got)
@@ -31,6 +33,7 @@ func TestBranchesOfDifferentTypesAreRefused(t *testing.T) {
 }
 
 func TestABranchThatMayFailMakesAResult(t *testing.T) {
+	t.Parallel()
 	src := `fn parse(s String) Result[Int, String] { Ok(1) }
 fn pick(c Bool) Result[Int, String] {
   if c { parse("1") } else { Ok(2) }
@@ -51,6 +54,7 @@ fn viaBinding(c Bool) Result[Int, String] {
 }
 
 func TestAnIfWithNoElseHasNoValue(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"a binding":      "x := if true { 1 }\nprint(x)\n",
 		"an argument":    "print(if true { \"a\" })\n",
@@ -70,6 +74,7 @@ func TestAnIfWithNoElseHasNoValue(t *testing.T) {
 }
 
 func TestATryIsAcceptedInABranchOfAnIfValue(t *testing.T) {
+	t.Parallel()
 	src := "fn parse(s String) Result[Int, String] { Ok(1) }\nfn f(c Bool) Result[Int, String] {\n  x := if c { parse(\"1\")? } else { 2 }\n  Ok(x)\n}\n"
 	if got := wskErrs(t, src); got != "" {
 		t.Errorf("errors %q, want none", got)
@@ -77,6 +82,7 @@ func TestATryIsAcceptedInABranchOfAnIfValue(t *testing.T) {
 }
 
 func TestATryIsRefusedInABranchOfAnIfOnTheRightOfAnAnd(t *testing.T) {
+	t.Parallel()
 	src := "fn parse(s String) Result[Int, String] { Ok(1) }\nfn f(c Bool) Result[Bool, String] {\n  x := c && if c { parse(\"1\")? > 0 } else { false }\n  Ok(x)\n}\n"
 	if got := wskErrs(t, src); !strings.Contains(got, "? cannot be used here") {
 		t.Errorf("errors %q, want ? refused", got)
@@ -84,6 +90,7 @@ func TestATryIsRefusedInABranchOfAnIfOnTheRightOfAnAnd(t *testing.T) {
 }
 
 func TestTheLastExpressionOfALongerBodyIsItsResult(t *testing.T) {
+	t.Parallel()
 	src := "effect fn f(x Int) Int {\n  print(x)\n  x\n}\neffect fn g(c Bool) Int {\n  print(1)\n  if c { 1 } else { 2 }\n}\nprint(f(1) + g(true))\n"
 	if got := wskErrs(t, src); got != "" {
 		t.Errorf("errors %q, want none", got)
@@ -91,6 +98,7 @@ func TestTheLastExpressionOfALongerBodyIsItsResult(t *testing.T) {
 }
 
 func TestAnElseIfChainIsTheResultOfABody(t *testing.T) {
+	t.Parallel()
 	src := "fn f(n Int) Int {\n  if n < 0 { 0 } else if n > 10 { 10 } else { n }\n}\n"
 	if got := wskErrs(t, src); got != "" {
 		t.Errorf("errors %q, want none", got)
@@ -98,6 +106,7 @@ func TestAnElseIfChainIsTheResultOfABody(t *testing.T) {
 }
 
 func TestABodyThatEndsInAStatementWithAResultTypeIsRefused(t *testing.T) {
+	t.Parallel()
 	got := wskErrs(t, "fn f(x Int) Int {\n  y := x\n}\n")
 	if !strings.Contains(got, "does not return on all paths") {
 		t.Errorf("errors %q, want the missing return named", got)
@@ -105,6 +114,7 @@ func TestABodyThatEndsInAStatementWithAResultTypeIsRefused(t *testing.T) {
 }
 
 func TestUnitIsAType(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"declared":        "effect fn f(x Int) Unit {\n  print(x)\n}\nf(1)\n",
 		"a function type": "effect fn f(g effect fn(Int) Unit, x Int) {\n  g(x)\n}\n",

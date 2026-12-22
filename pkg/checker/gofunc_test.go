@@ -63,6 +63,7 @@ func varOf(t *testing.T, imports, expr string) (typ, errs string) {
 }
 
 func TestGoCallResultsAreTyped(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ imports, expr, want string }{
 		{"import go \"strings\"\n", "strings.count(\"a\", \"b\")", "int"},
 		{"import go \"strings\"\n", "strings.toUpper(\"a\")", "string"},
@@ -84,6 +85,7 @@ func TestGoCallResultsAreTyped(t *testing.T) {
 }
 
 func TestGoCallWithTheWrongNumberOfArguments(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ imports, expr, want string }{
 		{"import go \"strings\"\n", "strings.count(\"a\")", "strings.count expects 2 arguments but got 1"},
 		{"import go \"strings\"\n", "strings.toUpper(\"a\", \"b\")", "strings.toUpper expects 1 argument but got 2"},
@@ -104,6 +106,7 @@ func TestGoCallWithTheWrongNumberOfArguments(t *testing.T) {
 }
 
 func TestGoVariadicCallNeedsTheFixedArgumentsOnly(t *testing.T) {
+	t.Parallel()
 	imp := "import go \"fmt\"\n"
 	for _, expr := range []string{"fmt.sprintf(\"a\")", "fmt.sprintf(\"a\", 1)", "fmt.sprintf(\"a\", 1, \"b\", 2.5, [1])"} {
 		if _, errs := varOf(t, imp, expr); errs != "" {

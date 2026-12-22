@@ -6,6 +6,7 @@ import (
 )
 
 func TestTheSameRequirementIDTwiceIsAnError(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `fn f(x Int) Int
   ensures "PASSWORD-2": result > 0
 {
@@ -26,6 +27,7 @@ fn g(x Int) Int
 }
 
 func TestTwoRequirementIDsThatBecomeOneNameAreAnError(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `fn f(x Int) Int
   ensures "PASSWORD-2": result > 0
   ensures "PASSWORD_2": result > -1
@@ -40,6 +42,7 @@ func TestTwoRequirementIDsThatBecomeOneNameAreAnError(t *testing.T) {
 }
 
 func TestDistinctRequirementIDsAreAccepted(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `fn f(x Int) Int
   requires "PASSWORD-1": x > 0
   ensures "PASSWORD-2": result > 0
@@ -55,6 +58,7 @@ func TestDistinctRequirementIDsAreAccepted(t *testing.T) {
 
 // A function inside another is held to the same rule.
 func TestARequirementIDInANestedFunctionCounts(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `fn f(x Int) Int
   ensures "A-1": result > 0
 {
@@ -74,6 +78,7 @@ func TestARequirementIDInANestedFunctionCounts(t *testing.T) {
 // An ID with no character a Lean name takes is named req__, so two such IDs
 // become one name, and are refused as any two are.
 func TestTwoIDsOfNoNameCharacterAreAnError(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `fn f(x Int) Int
   ensures "-": result > 0
   ensures "要": result > -1
@@ -89,6 +94,7 @@ func TestTwoIDsOfNoNameCharacterAreAnError(t *testing.T) {
 // A function declared inside a lambda in a contract clause is held to the
 // same rule as one declared in a body.
 func TestARequirementIDInAFunctionInAClauseCounts(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `fn f() Bool
   requires (fn() {
     fn g() Bool

@@ -10,6 +10,7 @@ import (
 // one (ErrorIs follows errors.Is, wrapping included), and is its message
 // where Go takes any value.
 func TestAHeldErrorIsItsMessageAndItsError(t *testing.T) {
+	t.Parallel()
 	a, b := errors.New("bad"), errors.New("bad")
 	wrapped := fmt.Errorf("wrapped: %w", b)
 	va, vb, vw := HeldError(a), HeldError(b), HeldError(wrapped)
@@ -38,6 +39,7 @@ func (c codeErr) Error() string { return "error: " + string(c) }
 // HeldError like any other, and is its message where Go takes any value; a
 // value of that type read as itself is handed on as itself.
 func TestAHeldErrorOfANamedStringTypeIsItsMessage(t *testing.T) {
+	t.Parallel()
 	if got, err := toAny(HeldError(codeErr("bad"))); err != nil || got != "error: bad" {
 		t.Errorf("toAny of a held error: %#v, %v; want its message", got, err)
 	}
@@ -59,6 +61,7 @@ func (w *wrapErr) Unwrap() error        { panic("Unwrap ran") }
 // such an error is a sentinel only by ==, through the standard library's
 // wrapping or not.
 func TestErrorIsRunsNoMethodOfTheModule(t *testing.T) {
+	t.Parallel()
 	a := errors.New("a")
 	w := &wrapErr{inner: a}
 	for _, c := range []struct {

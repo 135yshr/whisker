@@ -16,6 +16,7 @@ func uints(xs ...uint64) []rt.Value {
 }
 
 func TestGenForUInt(t *testing.T) {
+	t.Parallel()
 	g, ok := GenFor("uint")
 	if !ok || g.Name != "uint" {
 		t.Fatalf("GenFor(uint) = %v, %v", g.Name, ok)
@@ -26,6 +27,7 @@ func TestGenForUInt(t *testing.T) {
 // largest Int (2^63), and the largest Int; the rest of a run covers the full
 // range.
 func TestUIntGenMeetsEdgesAndFullRange(t *testing.T) {
+	t.Parallel()
 	seen := map[uint64]bool{}
 	big := false
 	for _, v := range genN(t, "uint", 8, 200) {
@@ -46,6 +48,7 @@ func TestUIntGenMeetsEdgesAndFullRange(t *testing.T) {
 }
 
 func TestShrinkUIntToBoundary(t *testing.T) {
+	t.Parallel()
 	prop := func(a []rt.Value) *Failure { return failIf(a[0].(*rt.UInt).Val >= 10) }
 	got, _, _ := Shrink(prop, []Gen{UIntGen()}, uints(math.MaxUint64), &Failure{Kind: FailAssert})
 	if got[0].String() != "10" {
@@ -54,6 +57,7 @@ func TestShrinkUIntToBoundary(t *testing.T) {
 }
 
 func TestShrinkUIntNeverBelowZero(t *testing.T) {
+	t.Parallel()
 	for _, x := range []uint64{0, 1, 2, 3, 1 << 63, math.MaxUint64} {
 		for _, c := range shrinkUint64(x) {
 			if c >= x {

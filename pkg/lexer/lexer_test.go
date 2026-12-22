@@ -21,6 +21,7 @@ func collect(l *lexer.Lexer) []token.Token {
 }
 
 func TestKeywords(t *testing.T) {
+	t.Parallel()
 	input := `let fn return if else for break continue match type import`
 	l := lexer.New(input, "test.wsk")
 	tokens := collect(l)
@@ -40,6 +41,7 @@ func TestKeywords(t *testing.T) {
 }
 
 func TestOperators(t *testing.T) {
+	t.Parallel()
 	input := `+ - * / % = == != < > <= >= && || ! |> ~> .. =>`
 	l := lexer.New(input, "test.wsk")
 	tokens := collect(l)
@@ -66,6 +68,7 @@ func TestOperators(t *testing.T) {
 }
 
 func TestLiterals(t *testing.T) {
+	t.Parallel()
 	input := `42 3.14 "hello world" myVar _under`
 	l := lexer.New(input, "test.wsk")
 	tokens := collect(l)
@@ -91,6 +94,7 @@ func TestLiterals(t *testing.T) {
 }
 
 func TestHelloWorld(t *testing.T) {
+	t.Parallel()
 	input := `name := "Whisker"
 print(name)`
 	l := lexer.New(input, "hello.wsk")
@@ -110,6 +114,7 @@ print(name)`
 }
 
 func TestDotToken(t *testing.T) {
+	t.Parallel()
 	input := `file.read`
 	l := lexer.New(input, "test.wsk")
 	tokens := collect(l)
@@ -133,6 +138,7 @@ func TestDotToken(t *testing.T) {
 }
 
 func TestDotDotStillWorks(t *testing.T) {
+	t.Parallel()
 	input := `1..10`
 	l := lexer.New(input, "test.wsk")
 	tokens := collect(l)
@@ -156,6 +162,7 @@ func TestDotDotStillWorks(t *testing.T) {
 }
 
 func TestColonToken(t *testing.T) {
+	t.Parallel()
 	input := `{"key": 42}`
 	l := lexer.New(input, "test.wsk")
 	tokens := collect(l)
@@ -181,6 +188,7 @@ func TestColonToken(t *testing.T) {
 }
 
 func TestComments(t *testing.T) {
+	t.Parallel()
 	input := `// line comment
 let x = 1
 /* block
@@ -211,6 +219,7 @@ let y = 2`
 }
 
 func TestWhiskerLexesLetAsAKeywordAndOtherWordsAsNames(t *testing.T) {
+	t.Parallel()
 	var got []token.TokenType
 	for tok := range lexer.New("let tama", "t.wsk").Tokens() {
 		got = append(got, tok.Type)
@@ -222,6 +231,7 @@ func TestWhiskerLexesLetAsAKeywordAndOtherWordsAsNames(t *testing.T) {
 }
 
 func TestADialectSpellsItsCommentsAndPipe(t *testing.T) {
+	t.Parallel()
 	d := &dialect.Dialect{LineComment: "//", BlockOpen: "/*", BlockClose: "*/", Pipe: "|>"}
 	var got []token.Token
 	for tok := range lexer.NewWithDialect("a |> b / c // note\n/* block */ # x", "t", d).Tokens() {

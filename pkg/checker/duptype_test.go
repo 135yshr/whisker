@@ -6,6 +6,7 @@ import (
 )
 
 func TestDuplicateTypeDeclarations(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"struct":  "type A struct { x Int }\ntype A struct { x Int }\n",
 		"alias":   "type N = Int\ntype N = String\n",

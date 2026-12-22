@@ -11,6 +11,7 @@ import (
 // Several results of a Go function, with no out-parameter, come back as a
 // tuple: the same shape the out-parameters give, and the one the checker types.
 func TestSeveralGoResultsAreATuple(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("strings.Cut", strings.Cut, rt.NewString("a=b"), rt.NewString("="))
 	tup, ok := got.(*rt.Tuple)
 	if !ok {
@@ -22,6 +23,7 @@ func TestSeveralGoResultsAreATuple(t *testing.T) {
 }
 
 func TestSeveralGoResultsAndAnErrorAreAnOkOfATuple(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("net.SplitHostPort", net.SplitHostPort, rt.NewString("example.com:80"))
 	inner := rt.UnwrapOr(got, rt.NewUnit())
 	tup, ok := inner.(*rt.Tuple)

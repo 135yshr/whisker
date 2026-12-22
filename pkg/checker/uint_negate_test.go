@@ -8,6 +8,7 @@ import (
 // 0u - x is an overflow defect for any x above zero, so the message must not
 // offer it as the way to negate a UInt.
 func TestNegatingAUIntDoesNotAdviseZeroMinusX(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, "x := -1u\n")
 	got := messages(errs)
 	if strings.Contains(got, "0u - x") {

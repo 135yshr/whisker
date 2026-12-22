@@ -7,6 +7,7 @@ import (
 )
 
 func TestKnownAnswersForABuiltinAndNothingElse(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"print", "len", "replace", "seed"} {
 		if !builtins.Known(name) {
 			t.Errorf("%s is a builtin, want Known to say so", name)
@@ -20,6 +21,7 @@ func TestKnownAnswersForABuiltinAndNothingElse(t *testing.T) {
 }
 
 func TestArityAnswersTheCountAndWhetherThereIsOne(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]int{
 		"len":     1,
 		"pad":     2,
@@ -41,6 +43,7 @@ func TestArityAnswersTheCountAndWhetherThereIsOne(t *testing.T) {
 }
 
 func TestWrongRefusesOnlyACountItCanJudge(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		got   int
@@ -73,6 +76,7 @@ func TestWrongRefusesOnlyACountItCanJudge(t *testing.T) {
 // write. A negative count other than Variadic would have genBuiltinValue
 // building a Go call with a negative number of arguments.
 func TestEveryArityIsAWritableCount(t *testing.T) {
+	t.Parallel()
 	for _, name := range builtins.Names() {
 		n, _ := builtins.Arity(name)
 		if n < 0 && n != builtins.Variadic {
@@ -92,6 +96,7 @@ var decoderBuiltins = map[string]int{
 }
 
 func TestTheDecoderBuiltinsAreInTheTableWithTheirArities(t *testing.T) {
+	t.Parallel()
 	if len(decoderBuiltins) != 21 {
 		t.Fatalf("the list holds %d decoder builtins, want 21", len(decoderBuiltins))
 	}
@@ -114,6 +119,7 @@ func TestTheDecoderBuiltinsAreInTheTableWithTheirArities(t *testing.T) {
 }
 
 func TestOnlyTheFourScalarDecodersAreConstants(t *testing.T) {
+	t.Parallel()
 	want := map[string]bool{"asInt": true, "asFloat": true, "asString": true, "asBool": true}
 	for _, name := range builtins.Names() {
 		b, _ := builtins.Lookup(name)
@@ -127,6 +133,7 @@ func TestOnlyTheFourScalarDecodersAreConstants(t *testing.T) {
 }
 
 func TestNamesListsEveryBuiltinInOrder(t *testing.T) {
+	t.Parallel()
 	names := builtins.Names()
 	if len(names) == 0 {
 		t.Fatal("no builtins at all")
@@ -144,6 +151,7 @@ func TestNamesListsEveryBuiltinInOrder(t *testing.T) {
 }
 
 func TestEveryBuiltinNamesTheFunctionBothBackendsCall(t *testing.T) {
+	t.Parallel()
 	for _, name := range builtins.Names() {
 		b, ok := builtins.Lookup(name)
 		if !ok || b.Name != name {
@@ -159,6 +167,7 @@ func TestEveryBuiltinNamesTheFunctionBothBackendsCall(t *testing.T) {
 }
 
 func TestPurityIsReadOffTheTable(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]builtins.Purity{
 		"print":  builtins.Impure,
 		"len":    builtins.Pure,
@@ -172,6 +181,7 @@ func TestPurityIsReadOffTheTable(t *testing.T) {
 }
 
 func TestParBuiltinsAreInTheTableWithTheirArities(t *testing.T) {
+	t.Parallel()
 	for n := 2; n <= 8; n++ {
 		name := "par" + string(rune('0'+n))
 		b, ok := builtins.Lookup(name)

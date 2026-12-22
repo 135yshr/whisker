@@ -21,7 +21,7 @@ func underTen(args ...rt.Value) rt.Value {
 // A contract that breaks is reported with the smallest input found, which
 // clause it broke, the whole message and the seed, for verify to show.
 func TestTrialContractFailsWithTheShrunkInput(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	got := rttesting.TrialContract("g", []string{"x"}, []string{"int"}, underTen, 7, 100)
 	if got.Outcome != rttesting.TrialFailed || got.Args != "x = 10" || got.Breaks != "ensures result < 10" || got.Seed != 7 {
 		t.Errorf("got %+v", got)
@@ -33,7 +33,7 @@ func TestTrialContractFailsWithTheShrunkInput(t *testing.T) {
 
 // A contract no input broke passes, with the number of inputs it was run on.
 func TestTrialContractPassesWithTheCasesRun(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	got := rttesting.TrialContract("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value { return args[0] }, 7, 30)
 	if got.Outcome != rttesting.TrialPassed || got.Cases != 30 || got.Args != "" {
 		t.Errorf("got %+v", got)
@@ -43,7 +43,7 @@ func TestTrialContractPassesWithTheCasesRun(t *testing.T) {
 // When nearly every input breaks the function's own requires, the contract
 // was not tried: it is skipped, saying how few inputs were left.
 func TestTrialContractIsSkippedWhenTheRequiresRefusesNearlyAll(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	got := rttesting.TrialContract("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
 		if n, _ := rt.TryAsInt(args[0]); n != 12345 {
 			rt.Violated(rt.KindRequires, "f", "x == 12345", "", "x", args[0])
@@ -71,7 +71,7 @@ func recur(args ...rt.Value) rt.Value {
 // Only the function refusing the input it was given drops the input: its own
 // requires broken by a call it makes, on itself, is a counterexample.
 func TestTrialContractKeepsARequiresBrokenByARecursiveCall(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	got := rttesting.TrialContract("f", []string{"x"}, []string{"int"}, recur, 7, 100)
 	if got.Outcome != rttesting.TrialFailed || got.Args != "x = 0" || got.Breaks != "contract violated: f requires x >= 0" {
 		t.Errorf("got %+v", got)
@@ -81,7 +81,7 @@ func TestTrialContractKeepsARequiresBrokenByARecursiveCall(t *testing.T) {
 // A list given and a list a call makes are told apart by what they hold, not
 // by how they print: [] and [""] print alike.
 func TestTrialContractTellsListsApartByWhatTheyHold(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	var f func(args ...rt.Value) rt.Value
 	f = func(args ...rt.Value) rt.Value {
 		xs := args[0].(*rt.List)
@@ -99,7 +99,7 @@ func TestTrialContractTellsListsApartByWhatTheyHold(t *testing.T) {
 // What breaks in a function it calls is named with the whole message: it is
 // not a clause of the function tried.
 func TestTrialContractNamesAnotherFunctionsRequires(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	got := rttesting.TrialContract("f", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {
 		rt.Violated(rt.KindRequires, "helper", "x > 0", "t.wsk:2:2", "x", args[0])
 		return args[0]
@@ -112,6 +112,7 @@ func TestTrialContractNamesAnotherFunctionsRequires(t *testing.T) {
 // verify's trial takes what the functions it calls promise on trust, as its
 // proof does: an input on which a callee breaks its ensures is dropped, not
 // counted, like one the function refuses, and the callee answers for it.
+// Not parallel: writes the package's shared output, and TryContract and ContractProp read WHISKER_PROP_* from the process environment.
 func TestTryContractDropsInputsOnWhichACalleeBreaksItsEnsures(t *testing.T) {
 	out, _ := setup(t)
 	t.Setenv(rttesting.EnvPropSeed, "7")
@@ -130,6 +131,7 @@ func TestTryContractDropsInputsOnWhichACalleeBreaksItsEnsures(t *testing.T) {
 
 // When a callee breaks its ensures on nearly every input, the contract was
 // not tried, and the reason says so.
+// Not parallel: writes the package's shared output, and TryContract and ContractProp read WHISKER_PROP_* from the process environment.
 func TestTryContractIsSkippedWhenCalleesBreakTheirEnsuresOnNearlyAll(t *testing.T) {
 	out, _ := setup(t)
 	t.Setenv(rttesting.EnvPropSeed, "7")
@@ -145,6 +147,7 @@ func TestTryContractIsSkippedWhenCalleesBreakTheirEnsuresOnNearlyAll(t *testing.
 
 // With WHISKER_TRIAL_FUNC set, a program that tries several contracts tries
 // only that one, so that each runs in a process of its own.
+// Not parallel: writes the package's shared output, and TryContract and ContractProp read WHISKER_PROP_* from the process environment.
 func TestTryContractTriesOnlyTheFunctionNamed(t *testing.T) {
 	out, _ := setup(t)
 	t.Setenv(rttesting.EnvTrialFunc, "g")
@@ -174,6 +177,7 @@ func readTrial(t *testing.T, out string) rttesting.ContractTrial {
 
 // TryContract prints the trial as one line, the mark and then JSON, with the
 // seed and the number of inputs read from the environment as a prop_ does.
+// Not parallel: writes the package's shared output, and TryContract and ContractProp read WHISKER_PROP_* from the process environment.
 func TestTryContractPrintsOneMarkedLine(t *testing.T) {
 	out, _ := setup(t)
 	t.Setenv(rttesting.EnvPropSeed, "7")

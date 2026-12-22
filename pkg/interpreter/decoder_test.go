@@ -5,6 +5,7 @@ import "testing"
 // A decoder constant is a value: reading its name gives the decoder, which can
 // be kept in a binding and applied.
 func TestADecoderConstantIsAValueInTheInterpreter(t *testing.T) {
+	t.Parallel()
 	got := run(t, "d := asInt\nprint(d)\nprint(decode(d, 3))\nprint(decode(d, \"x\"))\n")
 	want := "<Decoder>\nOk(3)\nErr(at the top: expected Int, found String)\n"
 	if got != want {
@@ -13,6 +14,7 @@ func TestADecoderConstantIsAValueInTheInterpreter(t *testing.T) {
 }
 
 func TestTheInterpreterBuildsAndAppliesDecoders(t *testing.T) {
+	t.Parallel()
 	got := run(t, `type User struct { name String, age Int, email Option[String] }
 userDecoder := decodeMap3(fn(n, a, e) { User(n, a, e) }, field("name", asString), field("age", asInt), optionalField("email", asString))
 print(decode(userDecoder, {"name": "Tama", "age": 3}))

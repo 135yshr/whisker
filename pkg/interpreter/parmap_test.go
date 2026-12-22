@@ -14,6 +14,7 @@ import (
 // The playground runs parMap one element after another, and prints what the
 // compiled program prints.
 func TestParMapPrintsInThePlaygroundWhatTheCompiledProgramPrints(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../testdata/whisker/parmap.wsk")
 	if err != nil {
 		t.Fatal(err)
@@ -45,6 +46,7 @@ func TestParMapPrintsInThePlaygroundWhatTheCompiledProgramPrints(t *testing.T) {
 // contract: the one reported is index 1's, as map would report it.
 const ParMapDefect = "fn inv(x Int) Int\n  requires x % 10 != 0\n{\n  10 / (x % 10)\n}\nprint(parMap([1, 10, 2, 20], inv))\n"
 
+// Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestParMapReportsTheDefectOfTheLowestIndexInThePlayground(t *testing.T) {
 	f := failureOf(t, ParMapDefect)
 	if !f.Defect {

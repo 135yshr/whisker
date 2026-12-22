@@ -28,6 +28,7 @@ func messages(errs []*checker.TypeError) string {
 }
 
 func TestTupleTypesAreChecked(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"literal against its type": "p (Int, String) := (1, \"a\")\n",
 		"result":                   "fn f() (Int, String) { (1, \"a\") }\n(a, b) := f()\nprint(a + 1, b + \"x\")\n",
@@ -64,6 +65,7 @@ func TestTupleTypesAreChecked(t *testing.T) {
 }
 
 func TestBindingTypesComeFromTheTuple(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, "(n, s) := (1, \"a\")\n")
 	if len(errs) > 0 {
 		t.Fatal(errs)
@@ -80,6 +82,7 @@ func TestBindingTypesComeFromTheTuple(t *testing.T) {
 const resultPair = "type E struct { A, B }\nfn f(a Result[Int, E], b Result[String, E]) Int {\n  match (a, b) {\n%s\n  }\n}\n"
 
 func TestTuplePatternsThatCoverEveryCase(t *testing.T) {
+	t.Parallel()
 	for _, arms := range []string{
 		"(Ok(x), Ok(y)) => 1, (Err(e), Ok(_)) => 2, (Ok(_), Err(e)) => 3, (Err(e1), Err(e2)) => 4",
 		"(Ok(x), _) => 1, (Err(_), _) => 2",
@@ -95,6 +98,7 @@ func TestTuplePatternsThatCoverEveryCase(t *testing.T) {
 }
 
 func TestTuplePatternsThatMissAShape(t *testing.T) {
+	t.Parallel()
 	for arms, missing := range map[string]string{
 		// Each of the four arms dropped in turn.
 		"(Err(e), Ok(_)) => 2, (Ok(_), Err(e)) => 3, (Err(e1), Err(e2)) => 4": "(Ok(_), Ok(_))",
@@ -113,6 +117,7 @@ func TestTuplePatternsThatMissAShape(t *testing.T) {
 }
 
 func TestTuplePatternsOverLiterals(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, "fn f(p (Int, Int)) Int { match p { (0, _) => 0, (_, 0) => 1 } }\n")
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, "does not cover (_, _)") {
 		t.Errorf("got %v", errs)
@@ -124,6 +129,7 @@ func TestTuplePatternsOverLiterals(t *testing.T) {
 }
 
 func TestNestedAndListPatternsInATuple(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, "fn f(p ((Int, Int), List[Int])) Int { match p { ((a, b), []) => 0, ((a, b), [_, .._]) => 1 } }\n")
 	if len(errs) > 0 {
 		t.Errorf("unexpected errors %v", errs)
@@ -135,6 +141,7 @@ func TestNestedAndListPatternsInATuple(t *testing.T) {
 }
 
 func TestTuplePatternBindingTypes(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, "fn f(p (Int, String)) Int { match p { (a, b) => b } }\n")
 	if len(errs) != 0 {
 		// The arm gives a string where the function says int.
@@ -155,6 +162,7 @@ func TestTuplePatternBindingTypes(t *testing.T) {
 }
 
 func TestTuplePatternNeverMatches(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"an int":      "fn f(n Int) Int { match n { (a, b) => 1, _ => 0 } }\n",
 		"a list":      "fn f(n List[Int]) Int { match n { (a, b) => 1, _ => 0 } }\n",
@@ -172,6 +180,7 @@ func TestTuplePatternNeverMatches(t *testing.T) {
 }
 
 func TestPartitionIsTypedFromTheResults(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `rs List[Result[Int, String]] := [Ok(1), Err("x")]
 (oks, errs) := partition(rs)
 print(len(oks) + 1, len(errs) + 1)
@@ -198,12 +207,14 @@ msg := match errs { [e, .._] => e + "!", _ => "" }
 }
 
 func TestPartitionTypeChecksUnderItsWhiskerName(t *testing.T) {
+	t.Parallel()
 	if errs := wskCheck(t, "rs List[Result[Int, String]] := [Ok(1), Err(\"x\")]\n(oks, errs) := partition(rs)\nprint(oks, errs)\n"); len(errs) > 0 {
 		t.Errorf("unexpected errors %v", errs)
 	}
 }
 
 func TestPartitionIsPure(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, "fn f(rs List[Result[Int, String]]) Int {\n  (oks, errs) := partition(rs)\n  len(oks)\n}\nprint(f([]))\n")
 	if len(errs) > 0 {
 		t.Errorf("unexpected errors %v", errs)

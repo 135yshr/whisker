@@ -8,6 +8,7 @@ func runStyle(t *testing.T, cases map[string]migrateCase) {
 	t.Helper()
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			want := tc.want
 			if want == "" {
 				want = tc.in
@@ -28,6 +29,7 @@ func runStyle(t *testing.T, cases map[string]migrateCase) {
 
 // A `return` that ends a body is the value of the body already.
 func TestFormatDropsATrailingReturn(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"whisker": {
 			"fn f(x Int) Int {\n  y := x + 1\n  return y * 2\n}\n",
@@ -46,6 +48,7 @@ func TestFormatDropsATrailingReturn(t *testing.T) {
 
 // The branches of an if/else or a match that ends the body give its value.
 func TestFormatDropsTheReturnsOfATrailingIfOrMatch(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"if else": {
 			"fn f(x Int) Int {\n  if x > 0 {\n    return 1\n  } else {\n    return 2\n  }\n}\n",
@@ -70,6 +73,7 @@ func TestFormatDropsTheReturnsOfATrailingIfOrMatch(t *testing.T) {
 
 // `if c { return a }` and the rest of the body is an if with an else.
 func TestFormatTurnsAnEarlyExitIntoAnElse(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"whisker": {
 			"fn f(x Int) Int {\n  if x < 2 {\n    return x\n  }\n  y := f(x - 1)\n  return y + 1\n}\n",
@@ -91,6 +95,7 @@ func TestFormatTurnsAnEarlyExitIntoAnElse(t *testing.T) {
 
 // A bare return that ends a function that gives no value is dropped.
 func TestFormatDropsABareReturnAtTheEnd(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"unit": {
 			"effect fn f() Unit {\n  print(1)\n  return\n}\n",
@@ -116,6 +121,7 @@ func TestFormatDropsABareReturnAtTheEnd(t *testing.T) {
 // In a function that gives no value, `if c { a; return }` and the rest of the
 // block is an if with an else, and a return with a value loses its keyword.
 func TestFormatTurnsAnEarlyExitOfAUnitFunctionIntoAnElse(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"a bare return": {
 			"effect fn f(x Int) {\n  if x > 0 {\n    print(1)\n    return\n  }\n  print(x)\n}\n",
@@ -153,6 +159,7 @@ func TestFormatTurnsAnEarlyExitOfAUnitFunctionIntoAnElse(t *testing.T) {
 
 // An early exit is turned into an else in any block whose end is known.
 func TestFormatTurnsAnEarlyExitAtDepthIntoAnElse(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"in an if branch": {
 			"fn f(x Int) Int {\n  if x > 0 {\n    if x > 5 {\n      return 5\n    }\n    return 1\n  } else {\n    return 0\n  }\n}\n",
@@ -174,6 +181,7 @@ func TestFormatTurnsAnEarlyExitAtDepthIntoAnElse(t *testing.T) {
 
 // An else-if chain whose every branch exits is one early exit.
 func TestFormatTurnsAnElseIfChainIntoAnElse(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"whisker": {
 			"fn f(x Int) Int {\n  if x > 0 {\n    return 1\n  } else if x < 0 {\n    return 2\n  }\n  return 3\n}\n",
@@ -191,6 +199,7 @@ func TestFormatTurnsAnElseIfChainIntoAnElse(t *testing.T) {
 // A return in a lambda belongs to the lambda: it is planned apart from the
 // function around it.
 func TestFormatDropsTheReturnsOfALambda(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"a value": {
 			"fn f(xs List[Int]) List[Int] {\n  return map(xs, fn(x) {\n    return x + 1\n  })\n}\n",
@@ -246,6 +255,7 @@ func TestFormatDropsTheReturnsOfALambda(t *testing.T) {
 
 // A contract does not keep a function from being rewritten.
 func TestFormatDropsTheReturnsOfAFunctionWithAContract(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"whisker": {
 			"fn f(x Int) Int\n  requires x > 0\n  ensures result > 0\n{\n  return x\n}\n",
@@ -258,6 +268,7 @@ func TestFormatDropsTheReturnsOfAFunctionWithAContract(t *testing.T) {
 
 // Whatever is not certain is left as written.
 func TestFormatLeavesAReturnItCannotRemove(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"an if without an else that is last": {
 			"fn f(x Int) Int {\n  if x > 0 {\n    return 1\n  }\n}\n", ""},
@@ -279,6 +290,7 @@ func TestFormatLeavesAReturnItCannotRemove(t *testing.T) {
 
 // The marker for a pure function is gone, and means nothing.
 func TestFormatRemovesTheRetiredPureMarkers(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"pure fn": {
 			"pure fn f(x Int) Int {\n  x\n}\n",
@@ -293,6 +305,7 @@ func TestFormatRemovesTheRetiredPureMarkers(t *testing.T) {
 
 // Whisker's reduce is fold.
 func TestFormatWritesReduceAsFold(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"a call": {
 			"total := reduce([1, 2], 0, fn(a, b) { a + b })\n",
@@ -308,6 +321,7 @@ func TestFormatWritesReduceAsFold(t *testing.T) {
 
 // A source that does not parse is left alone.
 func TestFormatLeavesReturnsInASourceThatDoesNotParse(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"unfinished": {"fn f(x Int) Int {\n  return x\n", ""},
 	})
@@ -315,6 +329,7 @@ func TestFormatLeavesReturnsInASourceThatDoesNotParse(t *testing.T) {
 
 // The braces of a condition are not the braces of the body.
 func TestFormatFindsTheBodyOfAnIfWhoseConditionHasBraces(t *testing.T) {
+	t.Parallel()
 	runStyle(t, map[string]migrateCase{
 		"a match": {
 			"fn g(x Int) Int {\n  return x + 1\n}\nfn f(x Int) Int {\n  if match x {\n    0 => true\n    _ => false\n  } {\n    return 10\n  }\n  return x\n}\n",

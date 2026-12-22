@@ -20,6 +20,7 @@ func parseWhisker(t *testing.T, src string) *ast.Program {
 }
 
 func TestExtractOutputsByPrefix(t *testing.T) {
+	t.Parallel()
 	src := `fn exampleGreeting() {
   print("Hello, Tama!")
   // Output:
@@ -42,6 +43,7 @@ fn catwalk_old() {
 }
 
 func TestWhiskerExampleFunctionIsAnOutputTest(t *testing.T) {
+	t.Parallel()
 	prog := parseWhisker(t, "fn exampleGreeting() {\n  print(\"Hello, Tama!\")\n  // Output:\n  // Hello, Tama!\n}\n")
 	g := codegen.NewTest()
 	g.SetExampleOutput(codegen.ExampleOutput{"exampleGreeting": "Hello, Tama!\n"})
@@ -57,6 +59,7 @@ func TestWhiskerExampleFunctionIsAnOutputTest(t *testing.T) {
 // Whisker keeps no migration period: a catwalk_ function must not be left
 // unrun, and the error says what to rename it to in Whisker's words.
 func TestWhiskerRetiredOutputPrefixIsRefusedWithARename(t *testing.T) {
+	t.Parallel()
 	prog := parseWhisker(t, "fn catwalk_greeting() {\n  print(\"hi\")\n  // Output:\n  // hi\n}\n")
 	g := codegen.NewTest()
 	_, err := g.GenerateTest(prog)
@@ -75,6 +78,7 @@ func TestWhiskerRetiredOutputPrefixIsRefusedWithARename(t *testing.T) {
 }
 
 func TestWhiskerExampleWithoutOutputBlockIsAnError(t *testing.T) {
+	t.Parallel()
 	prog := parseWhisker(t, "fn exampleSilent() {\n  print(\"hi\")\n}\n")
 	g := codegen.NewTest()
 	g.SetExampleOutput(codegen.ExampleOutput{})
@@ -93,6 +97,7 @@ func TestWhiskerExampleWithoutOutputBlockIsAnError(t *testing.T) {
 }
 
 func TestWhiskerExampleWithParametersIsAnError(t *testing.T) {
+	t.Parallel()
 	prog := parseWhisker(t, "fn exampleX(a Int) {\n  print(a)\n}\n")
 	g := codegen.NewTest()
 	_, err := g.GenerateTest(prog)
@@ -104,6 +109,7 @@ func TestWhiskerExampleWithParametersIsAnError(t *testing.T) {
 // The snake_case prefixes Whisker used to have are refused with the camelCase
 // name, so that a test is not silently left unrun.
 func TestWhiskerSnakeCaseTestPrefixesAreRefusedWithARename(t *testing.T) {
+	t.Parallel()
 	for old, want := range map[string]string{"test_add_one": "testAddOne", "prop_sym": "propSym", "example_hi": "exampleHi"} {
 		prog := parseWhisker(t, "fn "+old+"() {\n  print(\"hi\")\n}\n")
 		g := codegen.NewTest()

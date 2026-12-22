@@ -28,6 +28,7 @@ func sum(name string, variants ...string) *ast.StructStmt {
 }
 
 func TestInjectPutsOptionAndResultBeforeTheProgram(t *testing.T) {
+	t.Parallel()
 	prog := &ast.Program{Stmts: []ast.Stmt{sum("Shape", "Dot")}}
 	prelude.Inject(prog)
 	if got, want := names(prog), []string{"__Option", "__Result", "Shape"}; !slices.Equal(got, want) {
@@ -39,6 +40,7 @@ func TestInjectPutsOptionAndResultBeforeTheProgram(t *testing.T) {
 }
 
 func TestInjectIsIdempotent(t *testing.T) {
+	t.Parallel()
 	prog := &ast.Program{}
 	prelude.Inject(prog)
 	prelude.Inject(prog)
@@ -50,6 +52,7 @@ func TestInjectIsIdempotent(t *testing.T) {
 // The built-in types have names no program can declare, so a program that
 // declares an Option, a Result or a variant called Some leaves them alone.
 func TestAProgramMayDeclareTheWordsTheBuiltinsAreSpelledWith(t *testing.T) {
+	t.Parallel()
 	prog := &ast.Program{Stmts: []ast.Stmt{sum("Option", "Some", "None"), sum("Result", "Ok", "Err")}}
 	prelude.Inject(prog)
 	want := []string{"__Option", "__Result", "Option", "Result"}
@@ -59,6 +62,7 @@ func TestAProgramMayDeclareTheWordsTheBuiltinsAreSpelledWith(t *testing.T) {
 }
 
 func TestInternalAndSharedNames(t *testing.T) {
+	t.Parallel()
 	for _, w := range prelude.Surface {
 		in := prelude.Internal(w)
 		if in == w || !prelude.IsInternal(in) || prelude.Shared(in) != w {
@@ -73,6 +77,7 @@ func TestInternalAndSharedNames(t *testing.T) {
 }
 
 func TestInjectDeclaresOnlyOptionAndResult(t *testing.T) {
+	t.Parallel()
 	prog := &ast.Program{Stmts: []ast.Stmt{
 		&ast.FetchStmt{Path: "clock"},
 		&ast.FetchStmt{Path: "os", Go: true},

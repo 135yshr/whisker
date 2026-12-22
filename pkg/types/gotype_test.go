@@ -3,6 +3,7 @@ package types
 import "testing"
 
 func TestGoTypeEqualsIsPackageAndName(t *testing.T) {
+	t.Parallel()
 	u := GoType{Pkg: "net/url", Name: "URL"}
 	if !u.Equals(GoType{Pkg: "net/url", Name: "URL"}) {
 		t.Error("the same package and name must be equal")
@@ -19,6 +20,7 @@ func TestGoTypeEqualsIsPackageAndName(t *testing.T) {
 }
 
 func TestGoTypeIsWrittenAsPackageDotName(t *testing.T) {
+	t.Parallel()
 	u := GoType{Pkg: "net/url", PkgName: "url", Name: "URL"}
 	if got := u.String(); got != "url.URL" {
 		t.Errorf("String = %q", got)
@@ -35,6 +37,7 @@ func TestGoTypeIsWrittenAsPackageDotName(t *testing.T) {
 }
 
 func TestGoTypeWithReprIsCompatibleBothWays(t *testing.T) {
+	t.Parallel()
 	dur := GoType{Pkg: "time", Name: "Duration", Repr: IntType{}}
 	tm := GoType{Pkg: "time", Name: "Time", Repr: StringType{}}
 	vals := GoType{Pkg: "net/url", Name: "Values", Repr: MapType{Val: ListType{Elem: StringType{}}}}

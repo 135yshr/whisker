@@ -7,6 +7,7 @@ import (
 )
 
 func TestRuneShapeSaysWhereARuneSits(t *testing.T) {
+	t.Parallel()
 	r, i, s := types.RuneType{}, types.IntType{}, types.StringType{}
 	opt := func(a types.Type) types.Type {
 		return types.SumType{Name: "__Option", Args: []types.Type{a}}

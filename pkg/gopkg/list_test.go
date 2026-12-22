@@ -11,6 +11,7 @@ import (
 
 // go list -json prints one object per package, one after another, not an array.
 func TestLoadDecodesConcatenatedJSON(t *testing.T) {
+	t.Parallel()
 	var asked []string
 	lister := func(paths ...string) ([]byte, error) {
 		asked = paths
@@ -44,6 +45,7 @@ func TestLoadDecodesConcatenatedJSON(t *testing.T) {
 
 // go list -export names the file holding a package's compiled export data.
 func TestLoadKeepsTheExportFile(t *testing.T) {
+	t.Parallel()
 	out := `{"ImportPath":"strings","Name":"strings","Export":"/cache/ab/strings.a"}`
 	infos, err := gopkg.Load(func(...string) ([]byte, error) { return []byte(out), nil }, "strings")
 	if err != nil {
@@ -55,6 +57,7 @@ func TestLoadKeepsTheExportFile(t *testing.T) {
 }
 
 func TestLoadSaysWhichPathsFailed(t *testing.T) {
+	t.Parallel()
 	t.Run("lister fails", func(t *testing.T) {
 		boom := errors.New("boom")
 		_, err := gopkg.Load(func(...string) ([]byte, error) { return nil, boom }, "time", "net/url")

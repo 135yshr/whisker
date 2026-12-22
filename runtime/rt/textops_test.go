@@ -7,6 +7,7 @@ import (
 )
 
 func TestUpperLowerTrim(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		got  Value
@@ -21,6 +22,7 @@ func TestUpperLowerTrim(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if tt.got.String() != tt.want {
 				t.Errorf("got %q, want %q", tt.got.String(), tt.want)
 			}
@@ -29,6 +31,7 @@ func TestUpperLowerTrim(t *testing.T) {
 }
 
 func TestReplace(t *testing.T) {
+	t.Parallel()
 	// Every occurrence, not just the first.
 	got := Replace(NewString("a-b-c"), NewString("-"), NewString("+"))
 	if got.String() != "a+b+c" {
@@ -39,12 +42,14 @@ func TestReplace(t *testing.T) {
 // An empty search string would have ReplaceAll insert the replacement between
 // every character, which is never what was meant.
 func TestReplaceRejectsAnEmptySearch(t *testing.T) {
+	t.Parallel()
 	if _, ok := defectAsFailure(func() Value { return Replace(NewString("cat"), NewString(""), NewString("x")) }).(*Failure); !ok {
 		t.Error("expected a Failure")
 	}
 }
 
 func TestPad(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		s     string
@@ -62,6 +67,7 @@ func TestPad(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := Pad(NewString(tt.s), NewInt(tt.width))
 			if got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
@@ -73,6 +79,7 @@ func TestPad(t *testing.T) {
 // The width is bounded before its sign is dropped: negating the most negative
 // int64 leaves it negative, so checking afterwards would let it through.
 func TestPadRejectsAnAbsurdWidth(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int64{math.MaxInt64, math.MinInt64, maxPad + 1, -maxPad - 1} {
 		if _, ok := defectAsFailure(func() Value { return Pad(NewString("a"), NewInt(width)) }).(*Failure); !ok {
 			t.Errorf("expected a Failure for a width of %d", width)
@@ -81,6 +88,7 @@ func TestPadRejectsAnAbsurdWidth(t *testing.T) {
 }
 
 func TestSort(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   *List
@@ -107,6 +115,7 @@ func TestSort(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := Sort(tt.in); got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
 			}
@@ -117,6 +126,7 @@ func TestSort(t *testing.T) {
 // Sorting must not disturb the List it was given, which a program may still
 // be holding.
 func TestSortLeavesTheOriginalAlone(t *testing.T) {
+	t.Parallel()
 	original := NewList(NewInt(3), NewInt(1), NewInt(2))
 
 	Sort(original)
@@ -129,6 +139,7 @@ func TestSortLeavesTheOriginalAlone(t *testing.T) {
 // There is no answer to "is 1 before \"a\"", and inventing one would put a
 // program's output at the mercy of which happened to come first.
 func TestSortRefusesWhatItCannotOrder(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   Value
@@ -143,6 +154,7 @@ func TestSortRefusesWhatItCannotOrder(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if _, ok := defectAsFailure(func() Value { return Sort(tt.in) }).(*Failure); !ok {
 				t.Error("expected a Failure")
 			}
@@ -151,6 +163,7 @@ func TestSortRefusesWhatItCannotOrder(t *testing.T) {
 }
 
 func TestReverse(t *testing.T) {
+	t.Parallel()
 	if got := Reverse(NewList(NewInt(1), NewInt(2), NewInt(3))); got.String() != "[3, 2, 1]" {
 		t.Errorf("got %q, want [3, 2, 1]", got.String())
 	}
@@ -163,6 +176,7 @@ func TestReverse(t *testing.T) {
 }
 
 func TestReverseLeavesTheOriginalAlone(t *testing.T) {
+	t.Parallel()
 	original := NewList(NewInt(1), NewInt(2))
 
 	Reverse(original)
@@ -177,6 +191,7 @@ func TestReverseLeavesTheOriginalAlone(t *testing.T) {
 // A failure is a value, not a string or a list: a helper handed one is misused,
 // which is a defect, not something it passes on.
 func TestHelpersRefuseAFailureAsTheirArgument(t *testing.T) {
+	t.Parallel()
 	boom := &Failure{Message: "boom"}
 	tests := []struct {
 		name string
@@ -192,6 +207,7 @@ func TestHelpersRefuseAFailureAsTheirArgument(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			f, ok := defectAsFailure(tt.call).(*Failure)
 			if !ok {
 				t.Fatal("expected a defect")
@@ -205,6 +221,7 @@ func TestHelpersRefuseAFailureAsTheirArgument(t *testing.T) {
 
 // A function whose result may fail leaves its failures in a list as elements.
 func TestMapListKeepsAFailureAsAnElement(t *testing.T) {
+	t.Parallel()
 	half := NewFunc("half", func(args ...Value) Value {
 		n := args[0].(*Int).Val
 		if n%2 == 1 {

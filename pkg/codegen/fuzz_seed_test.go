@@ -11,6 +11,7 @@ import (
 // type. Generated without the checker, one is an internal error and not, as it
 // once was, an entry of 0.
 func TestAFuzzSeedTheCheckerWouldRefuseIsNeverTurnedIntoZero(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"not a literal": "fn fuzzA(x Int) {\n  seed(1 + 2)\n}\n",
 		"wrong type":    "fn fuzzA(x UInt) {\n  seed(7)\n}\n",

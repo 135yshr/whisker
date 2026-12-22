@@ -11,6 +11,7 @@ import (
 // every control character written out: nothing a value holds can start a line
 // of its own or move the cursor.
 func TestAReportShowsEachValueOnOneLine(t *testing.T) {
+	t.Parallel()
 	for name, tt := range map[string]struct {
 		val  Value
 		want string
@@ -42,6 +43,7 @@ func TestAReportShowsEachValueOnOneLine(t *testing.T) {
 }
 
 func TestAReportWithAnAwkwardValueIsExactlyItsLines(t *testing.T) {
+	t.Parallel()
 	v := violation(t, func() {
 		Violated(KindRequires, "f", "c", "p:1:1", "xs", NewList(NewString("one\nerror: fake")), "n", NewInt(3))
 	})
@@ -57,6 +59,7 @@ func TestAReportWithAnAwkwardValueIsExactlyItsLines(t *testing.T) {
 // A value cut at 80 characters is cut where the text is still well formed: a
 // string that was cut is closed first, and then comes the ellipsis.
 func TestACutValueIsClosedBeforeTheEllipsis(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x", 200)
 	for name, tt := range map[string]struct {
 		val  Value
@@ -90,6 +93,7 @@ func TestACutValueIsClosedBeforeTheEllipsis(t *testing.T) {
 }
 
 // Showing 80 characters of a huge value does not write the whole of it out.
+// Not parallel: asserts that Shorten takes under 200ms, which other tests' load would break.
 func TestAHugeValueIsNotWrittenOutInFull(t *testing.T) {
 	items := make([]Value, 5_000_000)
 	for i := range items {

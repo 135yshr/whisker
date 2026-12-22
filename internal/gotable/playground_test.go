@@ -41,6 +41,7 @@ func run(t *testing.T, source string) (string, error) {
 // The functions of each of the eight packages answer through the real table
 // as they do compiled.
 func TestRealTableAnswersForEachPackage(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, imports, call, want string
 	}{
@@ -64,6 +65,7 @@ func TestRealTableAnswersForEachPackage(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			out, err := run(t, tt.imports+"\nprint("+tt.call+")\n")
 			if err != nil || out != tt.want+"\n" {
 				t.Errorf("printed %q, %v; want %q", out, err, tt.want)
@@ -101,6 +103,7 @@ func reachable(paths []string) bool {
 // the compiled program prints — when the playground can reach its packages —
 // and is refused, printing nothing, when it cannot.
 func TestInterpreterMatchesCompiledProgramsThatCallGo(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "whisker", "*.wsk"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no programs in testdata (%v)", err)
@@ -122,16 +125,23 @@ func TestInterpreterMatchesCompiledProgramsThatCallGo(t *testing.T) {
 		if err != nil {
 			continue // a program that cannot run here has no golden
 		}
+		// Counted here rather than in the subtest, which runs in parallel and
+		// so after the check below.
+		canReach := reachable(paths)
+		if canReach {
+			ran++
+		} else {
+			refused++
+		}
 		t.Run(filepath.Base(file), func(t *testing.T) {
-			if !reachable(paths) {
-				refused++
+			t.Parallel()
+			if !canReach {
 				out, err := run(t, string(src))
 				if out != "" || err == nil || !strings.Contains(err.Error(), "not supported in the playground") {
 					t.Errorf("want a refusal before any output; printed %q, error %v", out, err)
 				}
 				return
 			}
-			ran++
 			out, err := run(t, string(src))
 			if err != nil {
 				t.Fatalf("stopped after printing\n%s\n%v", out, err)
@@ -177,8 +187,10 @@ func examplesOf(t *testing.T) map[string][2]string {
 // was printed before it; scripts/check-examples.js compares that line too, in
 // the playground's own words.
 func TestPlaygroundExamplesRun(t *testing.T) {
+	t.Parallel()
 	for name, ex := range examplesOf(t) {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			code, want := ex[0], ex[1]
 			out, err := run(t, code)
 			if before, _, failed := strings.Cut(want, "ERROR: "); failed {
@@ -198,6 +210,7 @@ func TestPlaygroundExamplesRun(t *testing.T) {
 
 // A refusal with the real table lists all eight packages, sorted.
 func TestRefusalListsTheEightPackages(t *testing.T) {
+	t.Parallel()
 	out, err := run(t, "print(\"before\")\nimport go \"net/http\"\n")
 	if out != "" || err == nil {
 		t.Fatalf("out %q, err %v", out, err)
@@ -212,6 +225,7 @@ func TestRefusalListsTheEightPackages(t *testing.T) {
 // with the table holding the types that can be converted to, and what is wrong
 // with a conversion is a refusal in the same words as the checker's.
 func TestRealTableConvertsToGoTypes(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ name, src, want string }{
 		{"prints as the number", `print(time.Duration(5))`, "5"},
 		{"has its methods", `print(time.Duration(90000000000).string())`, "1m30s"},
@@ -222,6 +236,7 @@ func TestRealTableConvertsToGoTypes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			out, err := run(t, "import go \"time\"\n"+tt.src+"\n")
 			if err != nil || out != tt.want+"\n" {
 				t.Errorf("printed %q, %v; want %q", out, err, tt.want)
@@ -231,6 +246,7 @@ func TestRealTableConvertsToGoTypes(t *testing.T) {
 }
 
 func TestRealTableRefusesWhatCannotBeConverted(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ name, src, want string }{
 		{"lowercase", `print(time.duration(5))`, "time.duration is a Go type; write time.Duration(5)"},
 		{"a float", `print(time.Duration(1.5))`, "time.Duration"},
@@ -240,6 +256,7 @@ func TestRealTableRefusesWhatCannotBeConverted(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			out, err := run(t, "import go \"time\"\n"+tt.src+"\n")
 			if out != "" || err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("printed %q, error %v; want a refusal containing %q", out, err, tt.want)

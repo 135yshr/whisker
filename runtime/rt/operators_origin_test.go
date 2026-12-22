@@ -46,6 +46,7 @@ func wantOrigin(t *testing.T, what string, v Value, want any) {
 
 // [5] A result takes the Go type of an operand that has one, whichever side.
 func TestOperatorsCarryTheGoTypeOfAnOperand(t *testing.T) {
+	t.Parallel()
 	sec := FromGo(time.Second)
 	minute := FromGo(time.Minute)
 	tests := []struct {
@@ -79,6 +80,7 @@ func TestOperatorsCarryTheGoTypeOfAnOperand(t *testing.T) {
 
 // The method of the type is called on the result.
 func TestMethodOfACarriedGoTypeIsCalled(t *testing.T) {
+	t.Parallel()
 	e := Mul(FromGo(time.Second), NewInt(90))
 	if got := CallMember(e, "string"); got.String() != "1m30s" {
 		t.Errorf("(time.second * 90).string() = %v, want 1m30s", got)
@@ -87,6 +89,7 @@ func TestMethodOfACarriedGoTypeIsCalled(t *testing.T) {
 
 // Plain numbers stay plain, and the printed form of a carried one is the number.
 func TestOperatorsLeavePlainValuesWithoutAnOrigin(t *testing.T) {
+	t.Parallel()
 	for name, v := range map[string]Value{
 		"int":   Mul(NewInt(2), NewInt(3)),
 		"float": Mul(NewFloat(2), NewFloat(3)),
@@ -105,6 +108,7 @@ func TestOperatorsLeavePlainValuesWithoutAnOrigin(t *testing.T) {
 
 // Every kind of number carries its type.
 func TestOperatorsCarryUnsignedFloatAndTextTypes(t *testing.T) {
+	t.Parallel()
 	wantOrigin(t, "UInt", Add(FromGo(mask(1)), NewUInt(2)), mask(3))
 	wantOrigin(t, "UInt sub", Sub(NewUInt(5), FromGo(mask(2))), mask(3))
 	wantOrigin(t, "UInt mod", Mod(FromGo(mask(7)), NewUInt(4)), mask(3))
@@ -120,6 +124,7 @@ func TestOperatorsCarryUnsignedFloatAndTextTypes(t *testing.T) {
 // [6] Types that disagree leave a plain value: the checker could not tell, so
 // the arithmetic itself does not stop.
 func TestOperatorsOfDifferentGoTypesGiveAPlainValue(t *testing.T) {
+	t.Parallel()
 	sec := FromGo(time.Second)
 	jan := FromGo(time.January)
 	for name, v := range map[string]Value{
@@ -141,12 +146,14 @@ func TestOperatorsOfDifferentGoTypesGiveAPlainValue(t *testing.T) {
 // A pointer a call filled in is a value of its own (#328), not the number it
 // points at: the arithmetic neither reads through it nor carries it.
 func TestOperatorsDoNotCarryAPointer(t *testing.T) {
+	t.Parallel()
 	n := 4
 	expectDefect(t, "Cannot add", func() Value { return Add(FromGo(&n), NewInt(1)) })
 }
 
 // [7] A result that does not fit the type is a defect, as it is for an int.
 func TestCarriedGoTypeOutOfRangeIsADefect(t *testing.T) {
+	t.Parallel()
 	big := FromGo(time.Duration(math.MaxInt64))
 	expectDefect(t, "Integer overflow", func() Value { return Add(big, NewInt(1)) })
 	expectDefect(t, "Integer overflow", func() Value { return Mul(big, NewInt(2)) })
@@ -160,6 +167,7 @@ func TestCarriedGoTypeOutOfRangeIsADefect(t *testing.T) {
 
 // A type narrower than an Int does not wrap around either.
 func TestCarriedNarrowGoTypeOutOfRangeIsADefect(t *testing.T) {
+	t.Parallel()
 	mode := FromGo(fs.FileMode(0o644))
 	wantOrigin(t, "in range", Add(mode, NewInt(1)), fs.FileMode(0o645))
 	expectDefect(t, "does not fit", func() Value { return Sub(mode, NewInt(0o645)) })
@@ -173,5 +181,6 @@ func TestCarriedNarrowGoTypeOutOfRangeIsADefect(t *testing.T) {
 
 // A float32 type is held to its range as well.
 func TestCarriedFloat32OutOfRangeIsADefect(t *testing.T) {
+	t.Parallel()
 	expectDefect(t, "does not fit", func() Value { return Mul(FromGo(temperature(3e38)), NewFloat(10)) })
 }

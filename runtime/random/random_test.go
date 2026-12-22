@@ -22,6 +22,7 @@ func stubInt(t *testing.T, value int64) *int64 {
 	return &bound
 }
 
+// Not parallel: replaces the package's random source, which is process-wide.
 func TestInt(t *testing.T) {
 	bound := stubInt(t, 7)
 
@@ -35,11 +36,13 @@ func TestInt(t *testing.T) {
 
 // The bound is exclusive and must be positive: roll(0) has no valid answer.
 func TestIntRejectsNonPositiveBound(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int64{0, -1} {
 		expectDefect(t, func() { Int(rt.NewInt(n)) })
 	}
 }
 
+// Not parallel: replaces the package's random source, which is process-wide.
 func TestFloat(t *testing.T) {
 	original := randomFloat
 	t.Cleanup(func() { randomFloat = original })
@@ -50,6 +53,7 @@ func TestFloat(t *testing.T) {
 	}
 }
 
+// Not parallel: replaces the package's random source, which is process-wide.
 func TestPick(t *testing.T) {
 	bound := stubInt(t, 1)
 
@@ -63,9 +67,11 @@ func TestPick(t *testing.T) {
 }
 
 func TestPickRejectsEmptyList(t *testing.T) {
+	t.Parallel()
 	expectDefect(t, func() { Pick(rt.NewList()) })
 }
 
+// Not parallel: replaces the package's random source, which is process-wide.
 func TestHex(t *testing.T) {
 	original := randomBytes
 	t.Cleanup(func() { randomBytes = original })
@@ -84,6 +90,7 @@ func TestHex(t *testing.T) {
 
 // Hex doubles the length, which callers sizing an identifier need to know.
 func TestHexLengthIsTwiceTheBytes(t *testing.T) {
+	t.Parallel()
 	got := Hex(rt.NewInt(8))
 	if len(got.String()) != 16 {
 		t.Errorf("got %d characters, want 16", len(got.String()))
@@ -91,11 +98,13 @@ func TestHexLengthIsTwiceTheBytes(t *testing.T) {
 }
 
 func TestHexBounds(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int64{0, -1, maxHexBytes + 1} {
 		expectDefect(t, func() { Hex(rt.NewInt(n)) })
 	}
 }
 
+// Not parallel: replaces the package's random source, which is process-wide.
 func TestHexReportsSourceFailure(t *testing.T) {
 	original := randomBytes
 	t.Cleanup(func() { randomBytes = original })
@@ -113,6 +122,7 @@ func TestHexReportsSourceFailure(t *testing.T) {
 }
 
 func TestArityAndTypeErrorsAreDefects(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		got  func() rt.Value
@@ -127,6 +137,7 @@ func TestArityAndTypeErrorsAreDefects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			expectDefect(t, func() { tt.got() })
 		})
 	}

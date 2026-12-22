@@ -20,6 +20,7 @@ type path []string
 func (p path) Len() int { return len(p) }
 
 func TestConvertGivesTheGoType(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		got  Value
@@ -46,6 +47,7 @@ func TestConvertGivesTheGoType(t *testing.T) {
 
 // The value still reads as the number it is.
 func TestConvertedValueReadsAsItsRepr(t *testing.T) {
+	t.Parallel()
 	if got := ConvertTo[time.Duration]("time.Duration", NewInt(5)); got.String() != "5" || got.Type() != "Int" {
 		t.Errorf("time.Duration(5) is %s %v, want the Int 5", got.Type(), got)
 	}
@@ -53,6 +55,7 @@ func TestConvertedValueReadsAsItsRepr(t *testing.T) {
 
 // The type's methods are there on the result.
 func TestConvertedValueHasTheMethodsOfTheType(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name string
 		v    Value
@@ -72,6 +75,7 @@ func TestConvertedValueHasTheMethodsOfTheType(t *testing.T) {
 
 // [6] A type narrower than an Int is held to its range, rather than wrapped.
 func TestConvertOutOfRangeIsADefect(t *testing.T) {
+	t.Parallel()
 	expectDefect(t, "does not fit", func() Value { return ConvertTo[fs.FileMode]("os.FileMode", NewInt(-1)) })
 	expectDefect(t, "does not fit", func() Value { return ConvertTo[fs.FileMode]("os.FileMode", NewInt(1<<32)) })
 	expectDefect(t, "does not fit", func() Value { return ConvertTo[fs.FileMode]("os.FileMode", NewInt(math.MaxInt64)) })
@@ -82,6 +86,7 @@ func TestConvertOutOfRangeIsADefect(t *testing.T) {
 
 // A value of another kind is a defect that names the conversion.
 func TestConvertOfTheWrongKindIsADefect(t *testing.T) {
+	t.Parallel()
 	expectDefect(t, "time.Duration", func() Value { return ConvertTo[time.Duration]("time.Duration", NewFloat(1.5)) })
 	expectDefect(t, "time.Duration", func() Value { return ConvertTo[time.Duration]("time.Duration", NewString("x")) })
 	expectDefect(t, "p.Mask", func() Value { return ConvertTo[mask]("p.Mask", NewInt(1)) })

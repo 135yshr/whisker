@@ -11,6 +11,7 @@ import (
 // reflect cannot tell a rune from an int32, so what a Go call answers is made a
 // Rune where the program's types say so.
 func TestRunesRetypesWhatTheShapeSaysIsARune(t *testing.T) {
+	t.Parallel()
 	got := rt.Runes(rt.CallGo("unicode.toUpper", unicode.ToUpper, rt.NewRune('a')), "r")
 	if r, ok := got.(*rt.Rune); !ok || r.Val != 'A' {
 		t.Fatalf("toUpper('a') = %v (%T), want the Rune 'A'", got, got)
@@ -53,6 +54,7 @@ func TestRunesRetypesWhatTheShapeSaysIsARune(t *testing.T) {
 
 // A Go rune that is no code point is carried as it is, as Go carries it.
 func TestRunesCarriesWhatIsNoCodePoint(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int64{-1, -32, 0xD800, 0x110000} {
 		r, ok := rt.Runes(rt.NewInt(n), "r").(*rt.Rune)
 		if !ok || int64(r.Val) != n {
@@ -64,6 +66,7 @@ func TestRunesCarriesWhatIsNoCodePoint(t *testing.T) {
 // A function that answers a rune answers a Rune, as the function it came from
 // is called.
 func TestRunesRetypesWhatAFunctionAnswers(t *testing.T) {
+	t.Parallel()
 	f := rt.NewFunc("f", func(args ...rt.Value) rt.Value { return rt.Ok(rt.NewTuple(rt.NewInt('x'), rt.NewInt(1))) })
 	g := rt.Runes(f, "F(R((r,_)))").(*rt.Func)
 	res := rt.Call(g)
@@ -78,6 +81,7 @@ func TestRunesRetypesWhatAFunctionAnswers(t *testing.T) {
 
 // A Go map of runes is a Dict of Runes.
 func TestRunesRetypesTheValuesOfADict(t *testing.T) {
+	t.Parallel()
 	m := rt.NewMap(map[string]rt.Value{"a": rt.NewInt('A')})
 	got := rt.Runes(m, "{r}").(*rt.Map)
 	if r, ok := got.Items["a"].(*rt.Rune); !ok || r.Val != 'A' {
@@ -87,6 +91,7 @@ func TestRunesRetypesTheValuesOfADict(t *testing.T) {
 
 // A Rune goes where Go asks for a rune, and into an any as one.
 func TestARuneGoesWhereGoWantsARune(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("unicode.isUpper", unicode.IsUpper, rt.NewRune('A'))
 	if b, ok := got.(*rt.Bool); !ok || !b.Val {
 		t.Errorf("isUpper('A') = %v", got)

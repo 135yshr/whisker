@@ -10,6 +10,7 @@ import (
 // A Go integer type's generator makes only numbers the type holds, and meets
 // its edges first: 0, -1, 1 and the type's smallest and largest.
 func TestWidthGenStaysInItsTypeAndMeetsItsEdges(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		bits     int
 		signed   bool
@@ -48,6 +49,7 @@ func TestWidthGenStaysInItsTypeAndMeetsItsEdges(t *testing.T) {
 // The smallest number of a signed type does not shrink to its negation, which
 // the type does not hold.
 func TestWidthGenDoesNotShrinkPastItsType(t *testing.T) {
+	t.Parallel()
 	for _, s := range WidthGen(8, true).Shrink(rt.NewInt(math.MinInt8)) {
 		if s.(*rt.Int).Val > math.MaxInt8 {
 			t.Fatalf("shrinks to %s", s)
@@ -57,6 +59,7 @@ func TestWidthGenDoesNotShrinkPastItsType(t *testing.T) {
 
 // A 64-bit unsigned type is a UInt; every other one is an Int.
 func TestWidthGenValueKinds(t *testing.T) {
+	t.Parallel()
 	r := NewRand(1)
 	if _, ok := WidthGen(64, false).Generate(r, 0).(*rt.UInt); !ok {
 		t.Error("uint64 is not a UInt")

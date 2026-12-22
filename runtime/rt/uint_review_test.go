@@ -6,6 +6,7 @@ import (
 )
 
 func TestSortUInt(t *testing.T) {
+	t.Parallel()
 	u := func(x uint64) Value { return NewUInt(x) }
 	got := Sort(NewList(u(math.MaxUint64), u(2), u(math.MaxUint64-1), u(1))).(*List)
 	want := []uint64{1, 2, math.MaxUint64 - 1, math.MaxUint64}

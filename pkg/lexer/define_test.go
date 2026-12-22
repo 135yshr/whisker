@@ -10,6 +10,7 @@ import (
 
 // := is one token, and the colon of a dict literal or a type is still its own.
 func TestColonEqualsIsOneToken(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string][]token.TokenType{
 		"x := 1":        {token.IDENT, token.DEFINE, token.INT, token.EOF},
 		"x:=1":          {token.IDENT, token.DEFINE, token.INT, token.EOF},
@@ -32,6 +33,7 @@ func TestColonEqualsIsOneToken(t *testing.T) {
 
 // A lone | is the bar of `int | error`; || and the pipes keep their own tokens.
 func TestLoneBarIsOneToken(t *testing.T) {
+	t.Parallel()
 	type tc struct {
 		src  string
 		want []token.TokenType
@@ -54,6 +56,7 @@ func TestLoneBarIsOneToken(t *testing.T) {
 
 // ? is one token (#254).
 func TestQuestionMarkIsOneToken(t *testing.T) {
+	t.Parallel()
 	var got []token.TokenType
 	for _, tok := range collect(lexer.New("f()?", "t")) {
 		got = append(got, tok.Type)

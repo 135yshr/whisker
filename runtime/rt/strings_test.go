@@ -7,6 +7,7 @@ import (
 )
 
 func TestContains(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		s    string
@@ -20,6 +21,7 @@ func TestContains(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := rt.Contains(rt.NewString(tt.s), rt.NewString(tt.sub))
 			if got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
@@ -29,6 +31,7 @@ func TestContains(t *testing.T) {
 }
 
 func TestIndexOf(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		s    string
@@ -41,6 +44,7 @@ func TestIndexOf(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := rt.IndexOf(rt.NewString(tt.s), rt.NewString(tt.sub))
 			if got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
@@ -50,6 +54,7 @@ func TestIndexOf(t *testing.T) {
 }
 
 func TestSplit(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		s    string
@@ -63,6 +68,7 @@ func TestSplit(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := rt.Split(rt.NewString(tt.s), rt.NewString(tt.sep))
 			if got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
@@ -75,6 +81,7 @@ func TestSplit(t *testing.T) {
 // can be handed straight to Slice. Byte offsets would break that on
 // multi-byte text.
 func TestIndexOfAgreesWithSlice(t *testing.T) {
+	t.Parallel()
 	s := rt.NewString("あいうえ tama")
 	sub := rt.NewString("tama")
 
@@ -89,6 +96,7 @@ func TestIndexOfAgreesWithSlice(t *testing.T) {
 }
 
 func TestJoinInvertsSplit(t *testing.T) {
+	t.Parallel()
 	original := "a,b,c"
 	parts := rt.Split(rt.NewString(original), rt.NewString(","))
 	got := rt.Join(parts, rt.NewString(","))
@@ -98,6 +106,7 @@ func TestJoinInvertsSplit(t *testing.T) {
 }
 
 func TestJoinRejectsNonStringElements(t *testing.T) {
+	t.Parallel()
 	list := rt.NewList(rt.NewString("a"), rt.NewInt(1))
 	if _, ok := defectAsFailure(func() rt.Value { return rt.Join(list, rt.NewString(",")) }).(*rt.Failure); !ok {
 		t.Error("expected a Failure for a non-String element")
@@ -105,6 +114,7 @@ func TestJoinRejectsNonStringElements(t *testing.T) {
 }
 
 func TestSlice(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		s          string
@@ -123,6 +133,7 @@ func TestSlice(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := rt.Slice(rt.NewString(tt.s), rt.NewInt(tt.start), rt.NewInt(tt.end))
 			if got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
@@ -132,6 +143,7 @@ func TestSlice(t *testing.T) {
 }
 
 func TestStringBuiltinsRejectNonStrings(t *testing.T) {
+	t.Parallel()
 	num := rt.NewInt(1)
 	str := rt.NewString("a")
 
@@ -149,6 +161,7 @@ func TestStringBuiltinsRejectNonStrings(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if _, ok := defectAsFailure(tt.got).(*rt.Failure); !ok {
 				t.Errorf("expected a Failure, got %s", defectAsFailure(tt.got).String())
 			}
@@ -157,6 +170,7 @@ func TestStringBuiltinsRejectNonStrings(t *testing.T) {
 }
 
 func TestToBytes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		s    string
@@ -170,6 +184,7 @@ func TestToBytes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			list, ok := rt.ToBytes(rt.NewString(tt.s)).(*rt.List)
 			if !ok || list.Len() != len(tt.want) {
 				t.Fatalf("got %v, want %v", rt.ToBytes(rt.NewString(tt.s)), tt.want)
@@ -184,6 +199,7 @@ func TestToBytes(t *testing.T) {
 }
 
 func TestToBytesOfANonStringIsADefect(t *testing.T) {
+	t.Parallel()
 	defer func() {
 		if recover() == nil {
 			t.Error("toBytes(1) did not stop")

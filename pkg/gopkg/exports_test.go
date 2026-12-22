@@ -22,6 +22,7 @@ func writeFiles(t *testing.T, files map[string]string) string {
 }
 
 func TestExportsReadsTheTopLevelNames(t *testing.T) {
+	t.Parallel()
 	dir := writeFiles(t, map[string]string{
 		"a.go": `package fake
 
@@ -66,6 +67,7 @@ var Err1, Err2 = 1, 2
 // Only the files go list names are read: a file for another platform or behind
 // a build constraint is not part of the package.
 func TestExportsReadsOnlyTheNamedFiles(t *testing.T) {
+	t.Parallel()
 	dir := writeFiles(t, map[string]string{
 		"a.go":       "package fake\n\nfunc InList() {}\n",
 		"b_other.go": "package fake\n\nfunc NotInList() {}\n",
@@ -80,10 +82,12 @@ func TestExportsReadsOnlyTheNamedFiles(t *testing.T) {
 }
 
 func TestExportsNamesTheFileItCouldNotRead(t *testing.T) {
+	t.Parallel()
 	dir := writeFiles(t, map[string]string{"bad.go": "package fake\n\nfunc (\n"})
 	tests := map[string]string{"syntax error": "bad.go", "missing file": "gone.go"}
 	for name, file := range tests {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			_, err := gopkg.Exports(gopkg.Info{ImportPath: "fake", Dir: dir, GoFiles: []string{file}})
 			if err == nil || !strings.Contains(err.Error(), file) {
 				t.Errorf("got %v, want an error naming %s", err, file)

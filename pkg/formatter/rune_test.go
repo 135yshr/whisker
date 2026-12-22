@@ -3,6 +3,7 @@ package formatter
 import "testing"
 
 func TestFormatWritesARunePrintableAsItself(t *testing.T) {
+	t.Parallel()
 	const wsk = "fn f(c Rune) Rune {\n  c\n}\nx := 'a'\ny := 'あ'\nz := [' ', '😀']\n"
 	if got := FormatSource(wsk, "t.wsk"); got != wsk {
 		t.Errorf("got:\n%s\nwant:\n%s", got, wsk)
@@ -10,6 +11,7 @@ func TestFormatWritesARunePrintableAsItself(t *testing.T) {
 }
 
 func TestFormatSpellsARuneItsOneWay(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		`x := '\u{61}'`:     `x := 'a'`,
 		`x := '\u{3042}'`:   `x := 'あ'`,
@@ -32,12 +34,14 @@ func TestFormatSpellsARuneItsOneWay(t *testing.T) {
 
 // A literal the parser refuses is left as it was written.
 func TestFormatLeavesABadRuneAlone(t *testing.T) {
+	t.Parallel()
 	if got := format(t, "x := 'ab'\n"); got != "x := 'ab'\n" {
 		t.Errorf("got %q", got)
 	}
 }
 
 func TestFormatRuneAfterMinusIsNotUnary(t *testing.T) {
+	t.Parallel()
 	if got := format(t, "x := 'b'-'a'\n"); got != "x := 'b' - 'a'\n" {
 		t.Errorf("got %q", got)
 	}

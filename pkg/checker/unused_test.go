@@ -9,6 +9,7 @@ import (
 // does every one at the top level of a program and in a function that gives
 // nothing. `_` discards a value on purpose.
 func TestAnUnusedValueIsAnError(t *testing.T) {
+	t.Parallel()
 	const wskPre = "fn inc(x Int) Int { x + 1 }\n" +
 		"fn parse(s String) Result[Int, String] { Ok(1) }\n"
 	tests := []struct {
@@ -47,6 +48,7 @@ func TestAnUnusedValueIsAnError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			check1(t, "whisker", wskErrs(t, wskPre+tt.wsk), tt.want, "_ := …")
 		})
 	}
@@ -70,6 +72,7 @@ func check1(t *testing.T, who, got, typ, discard string) {
 
 // `_` binds nothing: it cannot be read (a _ is a Go out-parameter, or nothing), and it is not a redeclaration.
 func TestUnderscoreBindsNothing(t *testing.T) {
+	t.Parallel()
 	if got := wskErrs(t, "_ := 1\n_ := 2\nprint(_)\n"); !strings.Contains(got, "_ marks a Go out-parameter") {
 		t.Errorf("errors %q, want _ refused", got)
 	}
