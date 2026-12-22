@@ -890,6 +890,9 @@ and the smallest such input is reported:
 
   differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)
 
+A definition that takes or gives a type no input is drawn of yet (a struct or sum
+type of the program, an Option or a Result) is not compared: a line names it, and why.
+
 The AI is not trusted: Lean decides. The AI writes only the proofs, never the
 statements, which stay as export lean wrote them, nor the termination proof of a Go
 loop's recursive definition, which export lean writes. An answer that uses sorry, admit,

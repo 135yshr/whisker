@@ -174,6 +174,25 @@ func TestProveHoldsTheModelOfAGoFunctionToGo(t *testing.T) {
 	}
 }
 
+// A function that takes a struct is not compared yet: it is left out, with
+// why, and the plain function beside it is compared, and the AI asked.
+func TestProveLeavesOutAFunctionOfAStructAndComparesTheRest(t *testing.T) {
+	short.Skip(t)
+	ai, calls := countingAI(halfProof)
+	withAI(t, ai)
+	t.Setenv("WHISKER_PROP_COUNT", "20")
+	src := "type Point struct {\n  x Int\n  y Int\n}\n\nfn firstOf(p Point) Int {\n  p.x\n}\n\n" +
+		"fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n"
+	out, errOut, code := proveFile(t, src, "-tries=1", "-seed", "5")
+	if code != 0 || *calls != 1 || !strings.Contains(out, "theorem half_ensures_1") {
+		t.Fatalf("code %d after %d calls:\n%s", code, *calls, errOut)
+	}
+	if !strings.Contains(errOut, "compared with Go: half on ") ||
+		!strings.Contains(errOut, "not compared with Go: firstOf (") || !strings.Contains(errOut, "f.wsk:6), as its parameter p is of the type Point, which the comparison does not draw yet\n") {
+		t.Errorf("stderr:\n%s", errOut)
+	}
+}
+
 // [AC7] export lean needs no Lean and compares nothing.
 func TestExportLeanComparesNothing(t *testing.T) {
 	saved := proveCompare

@@ -21,7 +21,10 @@ type Def struct {
 	// Params are its parameters, in order.
 	Params []DefParam
 	// Result is the shape of its value: of what .ok holds when Except is set.
-	Result Shape
+	// ResultType is the type of its value as the checker has it, a Whisker
+	// function's.
+	Result     Shape
+	ResultType types.Type
 	// Except says that it gives `Except Defect T`.
 	Except bool
 	// Recursive says that it calls itself, or is one of definitions that call
@@ -96,7 +99,7 @@ func (e *exporter) defOf(n string, b *body, recursive bool) Def {
 			}
 			d.Params = append(d.Params, dp)
 		}
-		d.Result = e.shapeOf(ft.Return)
+		d.Result, d.ResultType = e.shapeOf(ft.Return), ft.Return
 		return d
 	}
 	for _, g := range e.goOrder {

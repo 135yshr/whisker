@@ -105,6 +105,9 @@ func compareModel(m model, stderr io.Writer) bool {
 		return false
 	}
 	fmt.Fprintln(stderr, rep.Summary())
+	for _, l := range rep.LeftOut() {
+		fmt.Fprintln(stderr, l)
+	}
 	return true
 }
 

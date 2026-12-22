@@ -303,12 +303,49 @@ func TestInputsLeftOutAreCountedAndNoneIsNoPass(t *testing.T) {
 	}
 }
 
-// A definition of a type the comparison cannot draw inputs of is not passed.
-func TestADefinitionOfATypeNotDrawnIsNotPassed(t *testing.T) {
+// A definition of a type the comparison cannot draw inputs of or read is
+// left out, with why: the rest are compared as they would be without it, and
+// the report names it.
+func TestADefinitionOfATypeNotDrawnIsLeftOut(t *testing.T) {
+	eval := needLean(t)
+	f, defs := exported(t, "type Point struct {\n  x Int\n  y Int\n}\n\nfn shift(p Point) Int {\n  p.x + 1\n}\n\nfn origin(n Int) Point {\n  Point(n, 0)\n}\n\n"+scaleWhisker)
+	if len(defs) != 3 {
+		t.Fatalf("defs: %+v", defs)
+	}
+	ran := map[string]bool{}
+	run := func(d *leanexport.Def, cases [][]rt.Value) ([]Outcome, error) {
+		ran[d.Name] = true
+		return scaleRun(false)(d, cases)
+	}
+	rep, err := Compare(context.Background(), Config{File: f, Defs: defs, Seed: 5, Count: 20, Run: run, Eval: eval})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Failed() || !ran["scale"] || ran["shift"] || ran["origin"] {
+		t.Fatalf("ran %v: %v", ran, rep.Problems())
+	}
+	if s := rep.Summary(); s != "compared with Go: scale on 20 inputs (seed 5)" {
+		t.Errorf("summary %q", s)
+	}
+	want := []string{
+		"not compared with Go: shift (f.wsk:6), as its parameter p is of the type Point, which the comparison does not draw yet",
+		"not compared with Go: origin (f.wsk:10), as its result is of the type Point, which the comparison does not read yet",
+	}
+	if got := rep.LeftOut(); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("left out:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// With every definition left out, nothing is compared, and nothing fails.
+func TestEveryDefinitionLeftOutIsNoFailure(t *testing.T) {
 	f, defs := exported(t, scaleWhisker)
 	defs[0].Params[0].Shape = leanexport.Shape{}
-	_, err := Compare(context.Background(), Config{File: f, Defs: defs, Seed: 5, Count: 20, Run: scaleRun(false)})
-	if err == nil || !strings.Contains(err.Error(), "parameter x is of a type the comparison does not read") {
-		t.Errorf("err %v", err)
+	rep, err := Compare(context.Background(), Config{File: f, Defs: defs, Seed: 5, Count: 20, Run: scaleRun(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Failed() || rep.Summary() != "compared with Go: no definition (seed 5)" ||
+		len(rep.LeftOut()) != 1 || !strings.Contains(rep.LeftOut()[0], "scale (f.wsk:1), as its parameter x is of the type Int, which the comparison does not draw yet") {
+		t.Errorf("%s\n%q", rep.Summary(), rep.LeftOut())
 	}
 }
