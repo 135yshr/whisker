@@ -86,21 +86,21 @@ var orderFuncs = []string{
 	"Twice", "Again", "AndLeft", "AndFirst", "AndValue", "AndAfter", "Cond", "Index", "Bounds",
 }
 
-// goStops runs each of the functions of orderGo, compiled by gc, on xs = [1],
-// i = 5 and n = 0, and answers the kind of defect each stops on.
-func goStops(t *testing.T) []string {
+// goStops runs each of the functions of libGo, compiled by gc, on args, and
+// answers the kind of defect each stops on.
+func goStops(t *testing.T, libGo string, funcs []string, args string) []string {
 	t.Helper()
 	var main strings.Builder
 	main.WriteString("package main\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/app/lib\"\n)\n\n" +
 		"func try(f func()) {\n\tdefer func() { fmt.Println(recover()) }()\n\tf()\n}\n\nfunc main() {\n")
-	for _, f := range orderFuncs {
-		main.WriteString("\ttry(func() { lib." + f + "([]int{1}, 5, 0) })\n")
+	for _, f := range funcs {
+		main.WriteString("\ttry(func() { lib." + f + "(" + args + ") })\n")
 	}
 	main.WriteString("}\n")
 	root := t.TempDir()
 	for name, text := range map[string]string{
 		"go.mod":     "module example.com/app\n\ngo 1.27\n",
-		"lib/lib.go": "package lib\n\n" + orderGo,
+		"lib/lib.go": "package lib\n\n" + libGo,
 		"main.go":    main.String(),
 	} {
 		p := filepath.Join(root, filepath.FromSlash(name))
@@ -118,7 +118,7 @@ func goStops(t *testing.T) []string {
 		t.Fatalf("go run: %v", err)
 	}
 	said := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(said) != len(orderFuncs) {
+	if len(said) != len(funcs) {
 		t.Fatalf("go run said %d lines:\n%s", len(said), out)
 	}
 	kinds := make([]string, len(said))
@@ -152,7 +152,7 @@ func TestOperandsStopInTheOrderGcEvaluatesThem(t *testing.T) {
 	needsLean(t)
 	leanTakesWhole(t, r.Source)
 	var evals [][2]string
-	for i, k := range goStops(t) {
+	for i, k := range goStops(t, orderGo, orderFuncs, "[]int{1}, 5, 0") {
 		evals = append(evals, [2]string{"lib." + orderFuncs[i] + " [1] 5 0", "Except.error (Whisker.Defect." + k + ")"})
 	}
 	leanEvals(t, r.Source, evals...)
@@ -218,4 +218,277 @@ func needsLean(t *testing.T) {
 	if _, err := leantest.LookLean(); err != nil {
 		t.Skip(err)
 	}
+}
+
+// writeGo holds writes to slices and arrays, and len and range of arrays, in
+// which two things can stop, in different ways.
+const writeGo = `func F(i int) int { return i }
+
+func B(n int) int { panic("b") }
+
+func Read(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	ys[zs[j]] = 10 / d
+	return ys[0]
+}
+
+func Plain(d, j, k int) int {
+	ys := []int{1, 2}
+	ys[j] = 10 / d
+	return ys[0]
+}
+
+func Value(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	ys[zs[j]] = ys[k] / d
+	return ys[0]
+}
+
+func Divided(d, j, k int) int {
+	ys := []int{1, 2}
+	ys[1/d] = ys[k]
+	return ys[0]
+}
+
+func Loaded(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	ys[zs[j]] = ys[k]
+	return ys[0]
+}
+
+func Summed(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	ys[zs[j]+0] = 10 / d
+	return ys[0]
+}
+
+func Converted(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	ys[int(int32(zs[j]))] = 10 / d
+	return ys[0]
+}
+
+func Widened(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	ys[uint(zs[j])] = 10 / d
+	return ys[0]
+}
+
+func Negated(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	ys[-zs[j]] = 10 / d
+	return ys[0]
+}
+
+func Compound(d, j, k int) int {
+	ys := []int{1, 2}
+	ys[j] += 10 / d
+	return ys[0]
+}
+
+func ArraySummed(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	a := [2]int{}
+	a[zs[j]+0] = 10 / d
+	ys[0] = a[0]
+	return ys[0]
+}
+
+func ArrayRead(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	a := [2]int{}
+	a[zs[j]] = 10 / d
+	ys[0] = a[0]
+	return ys[0]
+}
+
+func Late(d, j, k int) int {
+	ys := []int{1, 2}
+	ys[j+1/d] = ys[k]
+	return ys[0]
+}
+
+func Inner(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	ys[zs[j/d]] = ys[k]
+	return ys[0]
+}
+
+func InnerSum(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	ys[zs[j+1]] = ys[k]
+	return ys[0]
+}
+
+func Looked(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	m := map[string]int{}
+	ys[m["a"]+zs[j]] = 10 / d
+	return ys[0]
+}
+
+func Keyed(d, j, k int) int {
+	ys := []int{1, 2}
+	m := map[string]int{}
+	ss := []string{"a"}
+	m[ss[j]+"b"] = 10 / d
+	ys[0] = len(m)
+	return ys[0]
+}
+
+func Called(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	ys[F(zs[j])] = 10 / d
+	return ys[0]
+}
+
+func CalledValue(d, j, k int) int {
+	zs := []int{0}
+	ys := []int{1, 2}
+	ys[zs[j]+0] = B(d)
+	return ys[0]
+}
+
+func LenCall(d, j, k int) int {
+	ys := []int{1, 2}
+	g := [2][3]int{}
+	ys[0] = len(g[F(j)])
+	return ys[0]
+}
+
+func LenDivided(d, j, k int) int {
+	ys := []int{1, 2}
+	g := [2][3]int{}
+	ys[0] = len(g[1/d+F(j)])
+	return ys[0]
+}
+
+func LenArg(d, j, k int) int {
+	ys := []int{1, 2}
+	g := [2][3]int{}
+	ys[0] = len(g[F(1/d)])
+	return ys[0]
+}
+
+func LenSum(d, j, k int) int {
+	ys := []int{1, 2}
+	g := [2][3]int{}
+	ys[0] = len(g[j+F(0)])
+	return ys[0]
+}
+
+func LenSliced(d, j, k int) int {
+	ys := []int{1, 2}
+	g := [2][3]int{}
+	ws := []int{1}
+	ys[0] = len(g[len(ws[k:])])
+	return ys[0]
+}
+
+func LenAfter(d, j, k int) int {
+	ys := []int{1, 2}
+	g := [2][3]int{}
+	ys[0] = B(j) + len(g[F(j)])
+	return ys[0]
+}
+
+func LenBefore(d, j, k int) int {
+	ys := []int{1, 2}
+	g := [2][3]int{}
+	ys[0] = len(g[F(j)]) + B(j)
+	return ys[0]
+}
+
+func LenFirst(d, j, k int) int {
+	ys := []int{1, 2}
+	g := [2][3]int{}
+	ys[0] = 1/d + len(g[F(j)])
+	return ys[0]
+}
+
+func Ranged(d, j, k int) int {
+	ys := []int{1, 2}
+	g := [2][3]int{}
+	for i := range g[F(j)] {
+		ys[0] += i
+	}
+	return ys[0]
+}
+
+func RangedDivided(d, j, k int) int {
+	ys := []int{1, 2}
+	g := [2][3]int{}
+	for i, _ := range g[F(j)+1/d] {
+		ys[0] += i
+	}
+	return ys[0]
+}
+`
+
+var writeFuncs = []string{
+	"Read",
+	"Plain",
+	"Value",
+	"Divided",
+	"Loaded",
+	"Summed",
+	"Converted",
+	"Widened",
+	"Negated",
+	"Compound",
+	"ArraySummed",
+	"ArrayRead",
+	"Late",
+	"Inner",
+	"InnerSum",
+	"Looked",
+	"Keyed",
+	"Called",
+	"CalledValue",
+	"LenCall",
+	"LenDivided",
+	"LenArg",
+	"LenSum",
+	"LenSliced",
+	"LenAfter",
+	"LenBefore",
+	"LenFirst",
+	"Ranged",
+	"RangedDivided",
+}
+
+// [#231] A write stops where gc's program stops: what gc computes of the index
+// of a slice or an array comes before the value, and what it only reads after
+// it. len and range of an array that holds a call evaluate the whole of it.
+func TestWritesAndArrayLengthsStopWhereGcStops(t *testing.T) {
+	t.Parallel()
+	var src strings.Builder
+	for _, f := range writeFuncs {
+		name := strings.ToLower(f[:1]) + f[1:]
+		src.WriteString("fn " + name + "(d Int, j Int, k Int) Int { lib." + name + "(d, j, k) }\n\n")
+	}
+	r := exportGo(t, writeGo, src.String())
+	if len(r.Skipped) != 0 {
+		t.Fatalf("skipped %v", r.Skipped)
+	}
+	needsLean(t)
+	leanTakesWhole(t, r.Source)
+	var evals [][2]string
+	for i, k := range goStops(t, writeGo, writeFuncs, "0, 5, 9") {
+		evals = append(evals, [2]string{"lib." + writeFuncs[i] + " 0 5 9", "Except.error (Whisker.Defect." + k + ")"})
+	}
+	leanEvals(t, r.Source, evals...)
 }

@@ -405,10 +405,11 @@ func TestAGoWriteChecksWhatItsCallsRead(t *testing.T) {
 	)
 }
 
-// Go evaluates an array that len reads, or a range that reads no element,
-// only for its calls: len(xs[k]) and `for i := range xs[k]` of a [][3]int do
-// not look at k (gc evaluates the calls of the array, and not its index).
-func TestLenOfAGoArrayEvaluatesOnlyItsCalls(t *testing.T) {
+// Go does not evaluate an array that len reads, or that a range that reads no
+// element ranges over, where it holds no call: len(xs[k]) and `for i := range
+// xs[k]` of a [][3]int do not look at k. Where it holds one, gc evaluates all
+// of it, its index too.
+func TestLenOfAGoArrayEvaluatesItOnlyForItsCalls(t *testing.T) {
 	t.Parallel()
 	r := exportGo(t,
 		"func Val(n int) int { return 10 / n }\n\n"+
@@ -425,10 +426,10 @@ func TestLenOfAGoArrayEvaluatesOnlyItsCalls(t *testing.T) {
 	leanTakesWhole(t, r.Source)
 	leanEvals(t, r.Source,
 		[2]string{"lib.LenArr [] 5", "3"},
-		[2]string{"lib.LenCall [] 5 1", "Except.ok 3"},
+		[2]string{"lib.LenCall [] 5 1", "Except.error (Whisker.Defect.index)"},
 		[2]string{"lib.LenCall [] 5 0", "Except.error (Whisker.Defect.divByZero)"},
 		[2]string{"lib.RangeArr [] 5", "3"},
-		[2]string{"lib.RangeCall [] 5 1", "Except.ok 3"},
+		[2]string{"lib.RangeCall [] 5 1", "Except.error (Whisker.Defect.index)"},
 		[2]string{"lib.RangeCall [] 5 0", "Except.error (Whisker.Defect.divByZero)"},
 		[2]string{"lib.RangeVal [] 5", "Except.error (Whisker.Defect.index)"},
 	)

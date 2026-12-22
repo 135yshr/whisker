@@ -48,10 +48,11 @@ import (
 // calls of the left side first, each with what it needs, as do its len,
 // make, append, slice expressions and && and || (the language asks the calls
 // to come in the order they are written, and before the calls of the value);
-// then the value; then what is left of the left side, an index or a
-// division; and only then checks the index against the length, or the map
-// against nil (see writeOrder in goorder.go). So m[key()] = value() stops in key, and
-// m[xs[i]] = 10 / n at the division.
+// then, of a slice or an array, what it computes of the index; then the
+// value; then what is left of the left side; and only then checks the index
+// against the length, or the map against nil (see writeOrder in goorder.go).
+// So m[key()] = value() stops in key, ys[zs[i]+0] = 10 / n at the index of
+// zs, and ys[zs[i]] = 10 / n and m[xs[i]] = 10 / n at the division.
 
 // maxMakeLen is the longest slice make is written to make, the bound verify
 // asks of make (see maxMake in pkg/verify): past it, as past what the target
@@ -84,19 +85,12 @@ func (t *goTranslator) collection(x goreader.Expr, parent int) (term, typ string
 			return "", "", unsup("%s: %s", x.At, err.reason), true
 		}
 		if xt.Kind == goreader.ArrayKind {
-			// Go's len of an array is the constant of its type. Of the
-			// array, gc evaluates only what it moves out, its calls and
-			// the like, and not the indexing around them: none where it
-			// holds no call, as the language says.
-			var why *unsupported
-			moved, rest := t.st.apart(func() { _, _, why = t.expr(x.X, precAtom) })
-			if why != nil {
-				return "", "", why, true
-			}
-			t.st.moved = append(t.st.moved, moved...)
-			for _, s := range rest {
-				if s.m == "" {
-					t.st.checks--
+			// Go's len of an array is the constant of its type. gc
+			// evaluates the array only where it holds a call, and then all
+			// of it, its indexes and divisions too.
+			if goHasCall(x.X) {
+				if _, _, why := t.expr(x.X, precAtom); why != nil {
+					return "", "", why, true
 				}
 			}
 			return fmt.Sprintf("(%d : %s)", xt.Len, ty), ty, nil, true
@@ -298,7 +292,7 @@ func (t *goTranslator) setList(x *goreader.Update) (term, typ string, bad *unsup
 		return "", "", unsup("%s: %s", x.At, err.reason)
 	}
 	var v, nat, num, neg, val string
-	err = t.writeOrder(func() (err *unsupported) {
+	err = t.writeOrder(x.I, func() (err *unsupported) {
 		if v, _, err = t.expr(x.X, precAtom); err != nil {
 			return err
 		}
@@ -385,7 +379,7 @@ func (t *goTranslator) putMap(x *goreader.Update) (term, typ string, bad *unsupp
 		return "", "", unsup("%s: %s", x.At, err.reason)
 	}
 	var m, k, v string
-	err = t.writeOrder(func() (err *unsupported) {
+	err = t.writeOrder(nil, func() (err *unsupported) {
 		if m, _, err = t.expr(x.X, precAtom); err != nil {
 			return err
 		}
@@ -451,7 +445,7 @@ func (t *goTranslator) mapLit(x *goreader.Composite) (term, typ string, bad *uns
 		var k, v string
 		var err *unsupported
 		t.whole(func() {
-			err = t.writeOrder(func() (err *unsupported) {
+			err = t.writeOrder(nil, func() (err *unsupported) {
 				k, _, err = t.expr(x.Keys[i], 0)
 				return err
 			}, func() (err *unsupported) {
