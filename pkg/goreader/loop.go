@@ -139,11 +139,16 @@ func (t *fn) rangeSlice(s *ast.RangeStmt, xs Expr) []Stmt {
 		index = t.loopVar(s, s.Key.(*ast.Ident))
 	}
 	if blank(s.Value) && xs.Type().Kind == ArrayKind {
-		// Of an array, with no element read, the loop runs up to its length,
-		// and Go evaluates the array only as len(a) does: not at all where it
-		// holds no call (For statements, in the language), and only its calls
-		// where it does, which gc evaluates and the indexing not.
-		to := &Len{X: xs, T: intT, At: at}
+		// Of an array, with no element read, the loop runs up to its length.
+		// Where no second variable is written, Go evaluates the array only as
+		// len(a) does (For statements, in the language): not at all where it
+		// holds no call, so that an index out of range in it stops nothing,
+		// and all of it, the index too, where it holds one. A second variable
+		// that is _ is written, and all of the array is evaluated.
+		var to Expr = &Lit{Int: big.NewInt(int64(xs.Type().Len)), T: intT, At: at}
+		if s.Value != nil || t.hasCall(s.X) {
+			to = &Len{X: xs, T: intT, At: at}
+		}
 		loop, _ := t.loopBody(s.Pos(), index, intT, &Lit{Int: new(big.Int), T: intT, At: at}, to, s.Body, nil)
 		return []Stmt{loop}
 	}
@@ -166,6 +171,32 @@ func (t *fn) rangeSlice(s *ast.RangeStmt, xs Expr) []Stmt {
 	// assigns it does not change the loop.
 	loop, _ := t.loopBody(s.Pos(), index, intT, &Lit{Int: new(big.Int), T: intT, At: at}, to, s.Body, head)
 	return []Stmt{hold, loop}
+}
+
+// hasCall reports whether e holds a call that is not a constant, or a receive:
+// what makes len of an array that e is no constant. A conversion is not a
+// call, and nothing under a constant is evaluated.
+func (t *fn) hasCall(e ast.Expr) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		x, ok := n.(ast.Expr)
+		if !ok {
+			return !found
+		}
+		if t.p.info.Types[x].Value != nil {
+			return false
+		}
+		switch x := x.(type) {
+		case *ast.CallExpr:
+			found = found || !t.p.info.Types[x.Fun].IsType()
+		case *ast.UnaryExpr:
+			found = found || x.Op == token.ARROW
+		case *ast.FuncLit:
+			return false
+		}
+		return !found
+	})
+	return found
 }
 
 // blank reports whether e is left out or is _.
