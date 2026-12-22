@@ -299,9 +299,6 @@ var (
 	problemAt = regexp.MustCompile(`:(\d+):\d+: (?:error|warning)`)
 	restsOn   = regexp.MustCompile(`^(\S+) rests on the axiom `)
 	saidNot   = regexp.MustCompile(`^Lean did not say which axioms (\S+) rests on$`)
-	// provedLine is the line of a theorem's statement in a file that
-	// Assemble wrote, with its proof or its sorry.
-	provedLine = regexp.MustCompile(`^(?:protected )?theorem (\S+) .* := by(?: sorry)?$`)
 )
 
 // Blame puts each of problems, which Lean found in src, a file Assemble wrote,
@@ -342,10 +339,18 @@ func (f *File) Blame(src string, problems []string) []Blame {
 			i = j
 			continue
 		}
-		if m := provedLine.FindStringSubmatch(line); m != nil {
-			w := where{theorem: m[1], part: "the proof of " + m[1]}
-			at[i] = w
-			if i+1 < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[i+1]), markProof+m[1]+" ") {
+		if !theoremStart.MatchString(line) {
+			continue
+		}
+		// The header of a theorem to prove, with its proof or its sorry. A
+		// problem in another, one of the models, is no theorem's.
+		if h, ok := readHead(lines[i:]); ok && h.by && h.endsItsLine(lines[i:]) && slices.Contains(f.Theorems, h.name) {
+			w := where{theorem: h.name, part: "the proof of " + h.name}
+			for j := i; j <= i+h.lastLine; j++ {
+				at[j] = w
+			}
+			i += h.lastLine
+			if i+1 < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[i+1]), markProof+h.name+" ") {
 				i = upToEnd(i+1, w)
 			}
 		}

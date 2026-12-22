@@ -1621,6 +1621,9 @@ fn clamp(x Int, lo Int, hi Int) Int
 ```
 
 - An ID that is an empty string (`ensures "": result`) is a syntax error.
+- An ID may not start with `whisker:`, in any case and with any spaces before
+  it: that is how the markers of a [proof file](#prove) start, and `check`
+  refuses it.
 - An ID names one clause in a file: two clauses with the same ID, in one
   function or in two, are an error that names both. So are two IDs that become
   the same theorem name (below), such as `PASSWORD-2` and `PASSWORD_2`: the
@@ -2652,6 +2655,9 @@ theorem half_ensures_1 (x : Int) (y : Int) ... := by
 The marker of a proof records what it proves: `sha256:` and the first 16 hex
 digits of the SHA-256 of the theorem's statement as `export lean` writes it,
 from the word `theorem` up to the ` := ` of its proof (without `protected`).
+A theorem's header may run over several lines, with comments in it, and a
+`:=` of its own (a default value, a `let` in the statement): `prove` reads all
+of it, and the statement is those lines as they are written.
 A proof whose marker records no hash is tried against the statement there is.
 The hash says only whether a statement changed; it is never what makes a proof
 taken, which Lean alone decides. No proof may hold a line that starts with

@@ -56,8 +56,6 @@ const (
 )
 
 var (
-	// The theorem of a clause with a requirement ID is protected.
-	theoremLine   = regexp.MustCompile(`^(?:protected )?(theorem (\S+) .*) := by sorry$`)
 	defLine       = regexp.MustCompile(`^def (\S+)`)
 	namespaceLine = regexp.MustCompile(`^namespace (\S+)$`)
 	importsLine   = regexp.MustCompile(`^import (\S+)$`)
@@ -84,9 +82,17 @@ func Read(source string) (*File, error) {
 		if inModels {
 			continue
 		}
-		if m := theoremLine.FindStringSubmatch(line); m != nil {
-			f.Theorems = append(f.Theorems, m[2])
-			f.Statements[m[2]] = m[1]
+		// The theorem of a clause with a requirement ID is protected.
+		if theoremStart.MatchString(line) {
+			h, ok := readHead(lines[i:])
+			if !ok {
+				// A theorem passed over would be one -check never checks.
+				return nil, fmt.Errorf("line %d: the theorem has no := that starts its proof", i+1)
+			}
+			if h.sorry {
+				f.Theorems = append(f.Theorems, h.name)
+				f.Statements[h.name] = h.statement
+			}
 		}
 		if m := defLine.FindStringSubmatch(line); m != nil {
 			f.Defs = append(f.Defs, m[1])
@@ -178,16 +184,20 @@ func (f *File) Assemble(p Proofs) string {
 		if strings.HasPrefix(line, "-- Each theorem states a contract") {
 			placeLemmas()
 		}
-		if m := theoremLine.FindStringSubmatch(line); m != nil {
-			placeLemmas()
-			if proof := p.Theorems[m[2]]; strings.TrimSpace(proof) != "" {
-				// The markers are comments in the tactics, lined up with
-				// them: the statement above stays as the export wrote it.
-				out = append(out, strings.TrimSuffix(line, " sorry"))
-				out = append(out, indent(markProof+m[2]+" "+StatementHash(m[1])))
-				out = append(out, indent(dedent(proof)))
-				out = append(out, indent(markEnd))
-				continue
+		if theoremStart.MatchString(line) {
+			if h, ok := readHead(lines[i:]); ok && h.sorry {
+				placeLemmas()
+				if proof := p.Theorems[h.name]; strings.TrimSpace(proof) != "" {
+					// The markers are comments in the tactics, lined up with
+					// them: the header above stays as the export wrote it.
+					out = append(out, lines[i:i+h.byLine]...)
+					out = append(out, lines[i+h.byLine][:h.byEnd])
+					out = append(out, indent(markProof+h.name+" "+StatementHash(h.statement)))
+					out = append(out, indent(dedent(proof)))
+					out = append(out, indent(markEnd))
+					i += h.lastLine
+					continue
+				}
 			}
 		}
 		if line == "end "+f.Namespace {
