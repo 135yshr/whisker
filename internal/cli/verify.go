@@ -176,10 +176,10 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, fatal)
 			return 1
 		}
-		confirmInGo(f, order, outcomes)
+		confirmInGo(f, source, order, outcomes)
 		if try {
-			runCandidates(f, order, outcomes)
-			if err := tryUnproved(f, order, outcomes, settings); err != nil {
+			runCandidates(f, source, order, outcomes)
+			if err := tryUnproved(f, source, order, outcomes, settings); err != nil {
 				report(stderr, err)
 				return 1
 			}

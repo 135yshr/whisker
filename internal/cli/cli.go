@@ -952,11 +952,13 @@ too. Run prove only on a file, and in a checkout, you trust.
 A theorem the program breaks cannot be proved: before the AI is asked, the
 function each theorem is about is verified as verify does, z3 looking for a
 counterexample and a run confirming it, and the contract of one z3 does not prove
-tried on generated inputs from the seed. A theorem whose function a run broke, on
-what the theorem states (its ensures clause, or a defect of a function that can
-stop, or of a clause that can, when no other clause of the function can), is not
-asked for: it is refused, with the counterexample as verify writes it under the
-line, and its sorry stays. A theorem the AI does not prove says what was found of
+tried on generated inputs from the seed, each run of the program as export lean
+read it. A theorem whose function a run broke, on what the theorem states (its
+ensures clause, or a defect in the body of a function that can stop, or in the
+clause, when it can stop), is not asked for: it is refused, with the
+counterexample as verify writes it under the line, and its sorry stays. Where the
+body and a clause, or two clauses, could have stopped, the input is run again to
+find which; where that cannot be found, a defect refuses nothing. A theorem the AI does not prove says what was found of
 its function: that z3 proves it, or what the trial came to. With no z3 on the
 PATH, the trial alone is run, and a note says so.
 

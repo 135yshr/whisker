@@ -24,7 +24,7 @@ func TestTryContractsTriesEachFunction(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := whiskerCompiler().TryContracts(path, []string{"next", "same", "seven"}, 7, 50)
+	got, err := whiskerCompiler().TryContracts(path, readSource(t, path), []string{"next", "same", "seven"}, 7, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestTryContractsDoesNotRunTheTopLevel(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := whiskerCompiler().TryContracts(path, []string{"capped"}, 7, 20)
+	got, err := whiskerCompiler().TryContracts(path, readSource(t, path), []string{"capped"}, 7, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestTryContractsKeepsOnAfterARunThatEndsTheProcess(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := whiskerCompiler().TryContracts(path, []string{"deep", "same"}, 7, 20)
+	got, err := whiskerCompiler().TryContracts(path, readSource(t, path), []string{"deep", "same"}, 7, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestTryContractsWithNothingToTryBuildsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", "")
-	got, err := whiskerCompiler().TryContracts(path, []string{"seven"}, 7, 20)
+	got, err := whiskerCompiler().TryContracts(path, readSource(t, path), []string{"seven"}, 7, 20)
 	if err != nil || len(got.Trials) != 0 || got.NotTried["seven"] == "" {
 		t.Errorf("got %+v, %v", got, err)
 	}

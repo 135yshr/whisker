@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/leanprove"
+	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -211,23 +214,26 @@ func TestProveRefusesAnEnsuresThatCanStop(t *testing.T) {
 }
 
 // A defect breaks every theorem of a function whose definition gives an
-// Except, and, of one that cannot stop, the theorem of its only clause that
-// can: where two of its clauses can, which one stopped is not known, so a
-// defect breaks neither, nor a clause that cannot stop.
+// Except and whose clauses cannot stop, and, of one that cannot stop, the
+// theorem of its only clause that can: where two of its clauses can, or its
+// body and a clause, which one stopped is not known from where they can stop
+// alone, so a defect breaks none of them, nor a clause that cannot stop.
 func TestDefectBreaks(t *testing.T) {
 	prog, errs := whisker.Parse("fn f(n Int) Int\n  ensures 1 / n > 0\n  ensures n > 0\n{\n  n\n}\n\n"+
 		"fn g(n Int) Int\n  ensures 1 / n > 0\n  ensures 2 / n > 0\n{\n  n\n}\n\n"+
-		"fn h(n Int) Int\n  ensures n > 0\n{\n  1 / n\n}\n", "f.wsk")
+		"fn h(n Int) Int\n  ensures n > 0\n{\n  1 / n\n}\n\n"+
+		"fn k(n Int) Int\n  ensures 1 / n > 0\n  ensures n > 0\n{\n  1 / n\n}\n", "f.wsk")
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	f, g, h := prog.Stmts[0].(*ast.FuncStmt), prog.Stmts[1].(*ast.FuncStmt), prog.Stmts[2].(*ast.FuncStmt)
+	f, g, h, k := prog.Stmts[0].(*ast.FuncStmt), prog.Stmts[1].(*ast.FuncStmt), prog.Stmts[2].(*ast.FuncStmt), prog.Stmts[3].(*ast.FuncStmt)
 	res := &leanexport.Result{
-		Defs: []leanexport.Def{{Name: "f", Func: f}, {Name: "g", Func: g}, {Name: "h", Func: h, Except: true}},
+		Defs: []leanexport.Def{{Name: "f", Func: f}, {Name: "g", Func: g}, {Name: "h", Func: h, Except: true}, {Name: "k", Func: k, Except: true}},
 		Theorems: []leanexport.Theorem{
 			{Name: "f_ensures_1", Func: f, Stops: true}, {Name: "f_ensures_2", Func: f, Clause: 1},
 			{Name: "g_ensures_1", Func: g, Stops: true}, {Name: "g_ensures_2", Func: g, Clause: 1, Stops: true},
 			{Name: "h_ensures_1", Func: h},
+			{Name: "k_ensures_1", Func: k, Stops: true}, {Name: "k_ensures_2", Func: k, Clause: 1},
 		},
 	}
 	got := defectBreaks(res)
@@ -269,5 +275,130 @@ func TestRefutes(t *testing.T) {
 		if got := refutes(c.t, c.broke, c.except); got != c.want {
 			t.Errorf("refutes(%s, %q, %v) = %v", c.t.Name, c.broke, c.except, got)
 		}
+	}
+}
+
+// [E2E, AC1] The body of f divides, so f gives an Except, and its first
+// clause divides by n - 1, so its theorem states that the clause gives .ok
+// true. Where n is 1 the body returns 1 and only the first clause stops: the
+// run that confirms the counterexample stops on a division, and the body, run
+// again with no ensures checked, returns, so the defect is the first
+// clause's. Its theorem is refused, and the second, which holds, is asked of
+// the AI and not refused.
+func TestProveRefusesOnlyTheClauseADefectIsIn(t *testing.T) {
+	needTrial(t)
+	t.Setenv("WHISKER_PROP_COUNT", "20")
+	var prompts []string
+	withProvers(t, func(_ context.Context, prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		return "### proof f_ensures_2\nrfl\n", nil
+	}, leanRefusingBad)
+	withSearch(t)
+	_, errOut, code := proveFile(t, "fn f(n Int) Int\n  requires n > 0\n  ensures 1 / (n - 1) >= 0\n  ensures result == 1\n{\n  n / n\n}\n", "-seed=1")
+	if code != 1 || len(prompts) != 1 {
+		t.Fatalf("code %d after %d prompts:\n%s", code, len(prompts), errOut)
+	}
+	for _, want := range []string{
+		"refused: f_ensures_1 (counterexample)\n  counterexample: f (n = 1)\n",
+		": error: Division by zero\nproved: f_ensures_2\n",
+		"error: A counterexample shows f_ensures_1 false, so no proof was asked for; the file is written with the proofs Lean took and a sorry for each other\n",
+	} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("missing %q in:\n%s", want, errOut)
+		}
+	}
+	if strings.Contains(errOut, "refused: f_ensures_2") {
+		t.Errorf("f_ensures_2 is refused:\n%s", errOut)
+	}
+	if !strings.Contains(prompts[0], "- f_ensures_2\n") || strings.Contains(prompts[0], "- f_ensures_1\n") {
+		t.Errorf("the prompt:\n%s", prompts[0])
+	}
+}
+
+// Where a function could have stopped in its body and in a clause, or in two
+// clauses, the counterexample is run again, on the bytes export lean read:
+// the body with no ensures checked, which stops on a defect where the body
+// does, then each clause that can stop on its own. A body whose run cannot be
+// made, or stops on a contract, leaves where unknown.
+func TestStoppedWhere(t *testing.T) {
+	prog, errs := whisker.Parse("fn f(n Int) Int\n  ensures 1 / n > 0\n  ensures 2 / n > 0\n  ensures n > 0\n{\n  10 / n\n}\n", "f.wsk")
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	fn := prog.Stmts[0].(*ast.FuncStmt)
+	st := &stops{body: true, clauses: []int{0, 1}}
+	o := &outcome{rep: verify.Report{Args: []string{"0"}}}
+	source := []byte("the bytes export lean read")
+	saved := runChecking
+	t.Cleanup(func() { runChecking = saved })
+	for _, tc := range []struct {
+		name string
+		said map[string]string
+		err  error
+		want stopped
+		ok   bool
+	}{
+		{name: "in the body", said: map[string]string{"[]": "f.wsk:6:3: error: Division by zero"}, want: stopped{body: true}, ok: true},
+		{name: "in the first clause", said: map[string]string{"[0]": "f.wsk:2:11: error: Division by zero", "[1]": "f.wsk:1:1: contract violated: f ensures 2 / n > 0"},
+			want: stopped{clauses: map[int]bool{0: true, 1: false}}, ok: true},
+		{name: "on a contract", said: map[string]string{"[]": "f.wsk:1:1: contract violated: g requires x > 0"}},
+		{name: "not run", err: errors.New("error: go build failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runChecking = func(_ string, src []byte, name string, clauses []int, args []string, _ map[string]string, _ map[rune]rune) (string, error) {
+				if string(src) != string(source) || name != "f" || len(args) != 1 || args[0] != "0" {
+					t.Errorf("ran %s(%v) of %q", name, args, src)
+				}
+				return tc.said[fmt.Sprint(clauses)], tc.err
+			}
+			got, ok := stoppedWhere("f.wsk", source, fn, st, o)
+			if ok != tc.ok || ok && (got.body != tc.want.body || len(got.clauses) != len(tc.want.clauses) || got.clauses[0] != tc.want.clauses[0] || got.clauses[1] != tc.want.clauses[1]) {
+				t.Errorf("stoppedWhere = %+v, %v; want %+v, %v", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
+// What is run, to confirm a counterexample and to try a contract on
+// generated inputs, is the program export lean read: the file saved again
+// while prove runs, here with a sign that keeps its clause, does not change
+// what the counterexample is of, and SIGN_1 is still refused: with z3, on the
+// counterexample z3 found and a run confirmed, and with none, on the input
+// the trial found.
+func TestProveRunsTheProgramItExported(t *testing.T) {
+	needTrial(t)
+	const saved = "fn sign(n Int) Int\n  ensures \"SIGN-1\": result > 0\n{\n  1\n}\n\n" +
+		"fn same(n Int) Int\n  ensures result == n\n{\n  n\n}\n"
+	for _, tc := range []struct {
+		noZ3 bool
+		by   string
+	}{{false, "\n  confirmed by a run: "}, {true, "\n  found by a run on generated inputs, seed 7\n"}} {
+		t.Run(fmt.Sprintf("no z3 %v", tc.noZ3), func(t *testing.T) {
+			if tc.noZ3 {
+				goBin, err := exec.LookPath("go")
+				if err != nil {
+					t.Skip("go is not installed")
+				}
+				dir := filepath.Dir(goBin)
+				if _, err := exec.LookPath(filepath.Join(dir, "z3")); err == nil {
+					t.Skip("z3 is beside go")
+				}
+				t.Setenv("PATH", dir)
+			}
+			t.Setenv("WHISKER_PROP_COUNT", "20")
+			withProvers(t, func(context.Context, string) (string, error) {
+				return "### proof same_ensures_1\nrfl\n", nil
+			}, leanRefusingBad)
+			proveSearch = func(s search, stderr io.Writer) (searched, bool) {
+				if err := os.WriteFile(s.path, []byte(saved), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return searchCounterexamples(s, stderr)
+			}
+			_, errOut, code := proveFile(t, signSame, "-seed", "7")
+			if code != 1 || !strings.Contains(errOut, "refused: SIGN_1 (counterexample)\n  counterexample: sign (n = ") || !strings.Contains(errOut, tc.by) {
+				t.Errorf("code %d:\n%s", code, errOut)
+			}
+		})
 	}
 }

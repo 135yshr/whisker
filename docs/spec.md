@@ -2317,11 +2317,19 @@ confirm it, an input z3 finds and cannot confirm is run, and the contract of a
 function z3 does not prove is tried on generated inputs, from the seed of the
 comparison. A theorem is refused when a run broke on its function's
 counterexample, and what the run broke is what the theorem states: its own
-`ensures` clause, or, for a function that can stop, a defect, since each of
-its theorems states that it gives `.ok`. A clause that can stop itself, as one
-that divides by a parameter can, is stated to give `.ok true`, so a defect
-refutes its theorem too, when no other clause of the function can stop (where
-two can, which one stopped is not known). The AI is not asked for a theorem
+`ensures` clause, or, for a function that can stop, a defect in its body or
+in a function the body calls, since each of its theorems states that it gives
+`.ok`. A clause that can stop itself, as one that divides by a parameter can,
+is stated to give `.ok true`, so a defect in that clause refutes its theorem
+too. A defect in another clause refutes neither. When the function could
+have stopped in more than one of these places, the body and a clause or two
+clauses, the counterexample is run again to find where: the body with no
+`ensures` checked (a defect there is the body's), then, when the body returns,
+each clause that can stop on its own. Where that cannot be found, as for a
+counterexample the trial found, a defect refutes none of them, and the AI is
+asked. Every run is of the program `export lean` read, not of the file as it
+is when the run is made, so a file saved again while `prove` runs does not
+change what a counterexample is of. The AI is not asked for a theorem
 refused, its `sorry` stays in the file written, to standard output or to
 `-o`, with the proofs Lean took of the others (when it took none, nothing is
 written), and it is reported with the counterexample in the words `verify`
@@ -2341,8 +2349,8 @@ is not found or cannot be run, Lean cannot be run, or the file cannot be
 written, the `refused:` lines come before the error.
 
 A counterexample that breaks only what the theorem does not state, another
-`ensures` clause of the function, or the `requires` of a function it calls,
-which the model does not check, refuses nothing. The AI is asked for that
+`ensures` clause of the function (a defect in it as well), or the `requires`
+of a function it calls, which the model does not check, refuses nothing. The AI is asked for that
 theorem, as it is for one whose function z3 proves or leaves `unknown`, or
 that no run broke. A theorem the AI does not prove is reported with what was
 found of its function, so that a hard theorem can be told from a doubtful one:
