@@ -1,3 +1,18 @@
+# [v0.123.0](https://github.com/135yshr/whisker/compare/v0.122.0...v0.123.0) (2026-12-22)
+
+## ✨ New Features
+- [`a2502ee`](https://github.com/135yshr/whisker/commit/a2502ee)  feat: export lean writes list builtins (#198) (#222) (Issues: [`#198`](https://github.com/135yshr/whisker/issues/198) [`#222`](https://github.com/135yshr/whisker/issues/222) [`#198`](https://github.com/135yshr/whisker/issues/198))
+
+# [v0.122.0](https://github.com/135yshr/whisker/compare/v0.121.0...v0.122.0) (2026-12-22)
+
+## ✨ New Features
+- [`05e1be1`](https://github.com/135yshr/whisker/commit/05e1be1)  feat: export lean writes Go slices, arrays and string-keyed maps (#201) (#221) (Issues: [`#201`](https://github.com/135yshr/whisker/issues/201) [`#221`](https://github.com/135yshr/whisker/issues/221) [`#201`](https://github.com/135yshr/whisker/issues/201) [`#196`](https://github.com/135yshr/whisker/issues/196) [`#196`](https://github.com/135yshr/whisker/issues/196))
+
+# [v0.121.0](https://github.com/135yshr/whisker/compare/v0.120.0...v0.121.0) (2026-12-22)
+
+## ✨ New Features
+- [`e397e29`](https://github.com/135yshr/whisker/commit/e397e29)  feat: prove compares Lean definitions with Go on generated inputs (#196) (#220) (Issues: [`#196`](https://github.com/135yshr/whisker/issues/196) [`#220`](https://github.com/135yshr/whisker/issues/220) [`#196`](https://github.com/135yshr/whisker/issues/196) [`#193`](https://github.com/135yshr/whisker/issues/193) [`#205`](https://github.com/135yshr/whisker/issues/205))
+
 # [v0.120.0](https://github.com/135yshr/whisker/compare/v0.119.0...v0.120.0) (2026-12-21)
 
 ## ✨ New Features

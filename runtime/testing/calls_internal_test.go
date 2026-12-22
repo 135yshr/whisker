@@ -99,6 +99,8 @@ func TestDefectKindNamesTheKind(t *testing.T) {
 		{"runtime error: negative shift amount", true, "shift"},
 		{"runtime error: invalid memory address or nil pointer dereference", true, "nil"},
 		{"runtime error: index out of range [3] with length 1", true, "index"},
+		{"error: Index 3 out of range", false, "index"},
+		{"error: Index -1 out of range", false, "index"},
 		{"error: lib.F came apart: boom", false, "panic"},
 		{"boom", true, "panic"},
 		{"error: Cannot convert x to Int", false, ""},

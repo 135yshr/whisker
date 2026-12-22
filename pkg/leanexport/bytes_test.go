@@ -63,15 +63,6 @@ func TestLenOfAStringIsTheNumberOfItsBytes(t *testing.T) {
 		"\nexample : accent = 2 := by decide\n\nend Whisker\n", 1))
 }
 
-// [AC3] len of a list is still left to the list builtins (#198): the
-// function is skipped, naming len.
-func TestLenOfAListIsNotWrittenYet(t *testing.T) {
-	r := export(t, "fn size(xs List[Int]) Int { len(xs) }\n", leanexport.Options{})
-	if len(r.Skipped) != 1 || !strings.Contains(r.Skipped[0].Reason, "len") {
-		t.Errorf("skipped: %v", r.Skipped)
-	}
-}
-
 // [AC4] == and != of strings are the lists' equality, and + their ++.
 func TestStringEqualityAndJoiningAreTheLists(t *testing.T) {
 	wantsWhisker(t, "fn same(a String, b String) Bool { a == b && a != b + \"x\" }\n",
@@ -190,7 +181,7 @@ func TestATheoremTakesEachStringBelow2To63Bytes(t *testing.T) {
 func TestLenInASumIsCheckedForOverflowAndBoundedInATheorem(t *testing.T) {
 	wantsWhisker(t, "fn padded(s String, n Int) Int\n  requires n >= 0\n  ensures \"PAD-1\": result >= n\n{\n  len(s) + n\n}\n",
 		"def padded (s : Whisker.Bytes) (n : Int) : Except Whisker.Defect Int := do\n  if (s.length : Int) + n < -2 ^ 63 || (s.length : Int) + n >= 2 ^ 63 then .error .overflow\n  pure ((s.length : Int) + n)\n",
-		"-- PAD-1\nprotected theorem PAD_1 (s : Whisker.Bytes) (n : Int) (s_lt : s.length < 2 ^ 63) (n_range : -2 ^ 63 ≤ n ∧ n < 2 ^ 63) (h1 : n >= 0) : match padded s n with | .ok result => (result >= n) | .error _ => False := by sorry\n",
+		"-- requirement ID: PAD-1\nprotected theorem PAD_1 (s : Whisker.Bytes) (n : Int) (s_lt : s.length < 2 ^ 63) (n_range : -2 ^ 63 ≤ n ∧ n < 2 ^ 63) (h1 : n >= 0) : match padded s n with | .ok result => (result >= n) | .error _ => False := by sorry\n",
 	)
 }
 

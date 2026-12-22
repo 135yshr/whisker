@@ -105,6 +105,12 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 			}
 			switch flag {
 			case "-check":
+				// An empty file is turned away here: a -check that went on
+				// with none would ask the AI and write proofs.
+				if value == "" {
+					fmt.Fprintln(stderr, "error: -check needs the proof file to check")
+					return 1
+				}
 				check = value
 			case "-o":
 				out = value
@@ -213,10 +219,17 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	if check != "" {
 		return checkProofs(check, f, *kept, committed, lean, stderr)
 	}
-	ai, err := proveAI(aiCommand, aiDir)
-	if err != nil {
-		fmt.Fprintf(stderr, "error: %v\n", err)
-		return 1
+	// The AI command is looked for when the AI is first asked: with every
+	// proof of the file of -o kept, it is not asked, and need not be there.
+	var asker leanprove.AI
+	var noAI error
+	ai := func(ctx context.Context, prompt string) (string, error) {
+		if asker == nil {
+			if asker, noAI = proveAI(aiCommand, aiDir); noAI != nil {
+				return "", noAI
+			}
+		}
+		return asker(ctx, prompt)
 	}
 	// A theorem the program breaks cannot be proved: verify looks for a
 	// counterexample to each first, and the AI is not asked for one a run
@@ -235,6 +248,10 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 		Kept:        kept,
 		Refused:     found.refused,
 	})
+	if noAI != nil {
+		fmt.Fprintf(stderr, "error: %v\n", noAI)
+		return 1
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
