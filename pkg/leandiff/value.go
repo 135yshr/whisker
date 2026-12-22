@@ -13,7 +13,8 @@ import (
 // file writes (see encoder) are read alike. A token is a decimal number, true
 // or false, ~ and the bits of a float, a string quoted as Go quotes it, #[its
 // bytes] for a string Lean writes, [a list], (a tuple), {a struct's fields},
-// nil, or & and what a pointer points at.
+// @, a variant's name and {its fields}, {a map's key:value pairs}, nil, or &
+// and what a pointer points at.
 
 // value is a token read.
 type value struct {
@@ -22,6 +23,8 @@ type value struct {
 	bits  uint64 // a float's
 	bytes []byte // a string's
 	elems []value
+	// name is a variant's.
+	name string
 }
 
 type valueKind int
@@ -36,6 +39,9 @@ const (
 	vStruct
 	vNil
 	vPointer
+	vVariant
+	// vEntry is a key and its value, in a map.
+	vEntry
 )
 
 // parseValue reads a whole token.
@@ -82,6 +88,14 @@ func parseAt(s string) (value, string, error) {
 		return parseSeq(s, "(", ")", vTuple)
 	case s[0] == '{':
 		return parseSeq(s, "{", "}", vStruct)
+	case s[0] == '@':
+		name, body, ok := strings.Cut(s[1:], "{")
+		if !ok || name == "" {
+			return value{}, s, fmt.Errorf("%q is not a variant", s)
+		}
+		v, rest, err := parseSeq("{"+body, "{", "}", vVariant)
+		v.name = name
+		return v, rest, err
 	case s[0] == '&':
 		el, rest, err := parseAt(s[1:])
 		return value{kind: vPointer, elems: []value{el}}, rest, err
@@ -121,6 +135,13 @@ func parseSeq(s, open, closing string, kind valueKind) (value, string, error) {
 		el, after, err := parseAt(rest)
 		if err != nil {
 			return value{}, after, err
+		}
+		if afterKey, ok := strings.CutPrefix(after, ":"); ok && kind == vStruct {
+			var val value
+			if val, after, err = parseAt(afterKey); err != nil {
+				return value{}, after, err
+			}
+			el = value{kind: vEntry, elems: []value{el, val}}
 		}
 		v.elems = append(v.elems, el)
 		rest = after
@@ -167,10 +188,18 @@ func (v value) show() string {
 		return "nil"
 	case vPointer:
 		return "&" + v.elems[0].show()
+	case vEntry:
+		return v.elems[0].show() + ": " + v.elems[1].show()
 	}
 	parts := make([]string, len(v.elems))
 	for i, e := range v.elems {
 		parts[i] = e.show()
+	}
+	if v.kind == vVariant {
+		if len(parts) == 0 {
+			return v.name
+		}
+		return v.name + "(" + strings.Join(parts, ", ") + ")"
 	}
 	open, closing := "[", "]"
 	switch v.kind {

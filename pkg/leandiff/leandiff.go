@@ -577,17 +577,19 @@ func gensOf(d *leanexport.Def) (gens []rttesting.Gen, left string) {
 			gens[i] = verify.GoGen(p.GoType)
 			continue
 		}
-		name, ok := TypeName(p.Type)
-		var g rttesting.Gen
-		if ok {
-			g, ok = rttesting.GenFor(name)
-		}
+		g, ok := genOf(p.Shape)
 		if !ok {
 			return nil, notDrawn
 		}
 		gens[i] = g
 	}
-	if d.Result.Kind == leanexport.ShapeUnknown {
+	// A Whisker function holds a value of Go's as Go's own, which is not
+	// written as a token: a result with one in it is not read.
+	read := d.Result.Kind != leanexport.ShapeUnknown
+	if read && d.Go == nil {
+		_, read = genOf(d.Result)
+	}
+	if !read {
 		return nil, "its result is of " + resultType(d) + ", which the comparison does not read yet"
 	}
 	return gens, ""
@@ -602,45 +604,98 @@ func paramType(d *leanexport.Def, p leanexport.DefParam) string {
 }
 
 // resultType names the type of a definition's value as the program writes
-// it: "the type Point", or "a type" where there is no one type to name.
+// it: "the type Point", "the types (int, error)" where a Go function gives
+// several, or "no type" where there is none to name.
 func resultType(d *leanexport.Def) string {
 	switch {
-	case d.Go != nil && len(d.Go.Results) == 1:
-		return "the type " + d.Go.Results[0].Type.Go
-	case d.Func != nil && d.ResultType != nil:
+	case d.Go != nil:
+		names := make([]string, len(d.Go.Results))
+		for i, r := range d.Go.Results {
+			names[i] = r.Type.Go
+		}
+		switch len(names) {
+		case 0:
+			return "no type"
+		case 1:
+			return "the type " + names[0]
+		}
+		return "the types (" + strings.Join(names, ", ") + ")"
+	case d.ResultType != nil:
 		return "the type " + types.Spell(d.ResultType)
 	}
-	return "a type"
+	return "no type"
 }
 
-// TypeName is the name rttesting.GenFor knows a Whisker type by, as the
-// program's generators name it: int, uint, bool, float, string, list[T], and
-// (A, B) for a tuple. ok is false for any other type.
-func TypeName(t types.Type) (name string, ok bool) {
-	switch tt := types.Unwrap(t).(type) {
-	case types.IntType:
-		return "int", true
-	case types.UIntType:
-		return "uint", true
-	case types.BoolType:
-		return "bool", true
-	case types.FloatType:
-		return "float", true
-	case types.StringType:
-		return "string", true
-	case types.ListType:
-		el, ok := TypeName(tt.Elem)
-		return "list[" + el + "]", ok
-	case types.TupleType:
-		parts := make([]string, len(tt.Elems))
-		for i, e := range tt.Elems {
-			p, ok := TypeName(e)
+// genOf is the generator of the values of a Whisker type of the shape, as the
+// program's own generators draw them. ok is false for a shape that holds a
+// struct of Go, which no program's generator makes.
+func genOf(s leanexport.Shape) (rttesting.Gen, bool) {
+	var decls []rttesting.TypeDecl
+	named := map[string]string{}
+	var typeName func(s leanexport.Shape) (string, bool)
+	fields := func(of []leanexport.ShapeField) ([]rttesting.Field, bool) {
+		var out []rttesting.Field
+		for _, f := range of {
+			t, ok := typeName(f.Shape)
 			if !ok {
+				return nil, false
+			}
+			out = append(out, rttesting.Field{Name: f.Source, Type: t})
+		}
+		return out, true
+	}
+	typeName = func(s leanexport.Shape) (string, bool) {
+		switch s.Kind {
+		case leanexport.ShapeInt:
+			return "int", true
+		case leanexport.ShapeNat:
+			return "uint", true
+		case leanexport.ShapeBool:
+			return "bool", true
+		case leanexport.ShapeFloat:
+			return "float", true
+		case leanexport.ShapeBytes:
+			return "string", true
+		case leanexport.ShapeList:
+			el, ok := typeName(s.Elems[0])
+			return "list[" + el + "]", ok
+		case leanexport.ShapeTuple:
+			parts := make([]string, len(s.Elems))
+			for i, e := range s.Elems {
+				p, ok := typeName(e)
+				if !ok {
+					return "", false
+				}
+				parts[i] = p
+			}
+			return "(" + strings.Join(parts, ", ") + ")", true
+		case leanexport.ShapeStruct, leanexport.ShapeSum:
+			if s.Type == "" {
 				return "", false
 			}
-			parts[i] = p
+			if name, ok := named[s.Lean]; ok {
+				return name, true
+			}
+			name := "T" + strconv.Itoa(len(named))
+			named[s.Lean] = name
+			decl := rttesting.TypeDecl{Name: name, Type: s.Type}
+			ok := true
+			if s.Kind == leanexport.ShapeStruct {
+				decl.Fields, ok = fields(s.Fields)
+			}
+			for _, v := range s.Variants {
+				of, fine := fields(v.Fields)
+				ok = ok && fine
+				decl.Variants = append(decl.Variants, rttesting.Variant{Name: v.Type, Fields: of})
+			}
+			decls = append(decls, decl)
+			return name, ok
 		}
-		return "(" + strings.Join(parts, ", ") + ")", true
+		return "", false
 	}
-	return "", false
+	name, ok := typeName(s)
+	if !ok {
+		return rttesting.Gen{}, false
+	}
+	return rttesting.GenOf(decls, name)
 }

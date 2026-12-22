@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -19,8 +20,10 @@ import (
 //
 // A value is written as a token: an int or a uint in decimal, a bool as true or
 // false, a float as ~ and the bits of its IEEE 754 binary64 in decimal, a
-// string quoted as Go quotes it, a list as [its elements, by commas] and a
-// tuple as (its elements, by commas). A call is the function's name and its
+// string quoted as Go quotes it, a list as [its elements, by commas], a
+// tuple as (its elements, by commas), a struct or a new type as {its fields,
+// in order, by commas} and a variant as @, its name as a program writes it,
+// and {its fields}. A call is the function's name and its
 // arguments, each after a tab; a token holds no tab, as a quoted string writes
 // it \t.
 
@@ -147,6 +150,10 @@ var defectWords = []struct{ kind, word string }{
 	// a panic (see leanexport's strbuiltin.go).
 	{"panic", "replace needs something to search for"},
 	{"panic", "pad expects a width of at most"},
+	// Go's words for what a Lean model stops a map's write and a make of a
+	// slice with.
+	{"nil", "assignment to entry in nil map"},
+	{"index", "makeslice: len out of range"},
 }
 
 // DefectKind names the kind of defect a message reports as a Lean model
@@ -192,6 +199,16 @@ func EncodeValue(v rt.Value) string {
 		return "[" + encodeAll(v.Items) + "]"
 	case *rt.Tuple:
 		return "(" + encodeAll(v.Elems) + ")"
+	case *rt.Struct:
+		fields := make([]rt.Value, len(v.FieldNames))
+		for i, name := range v.FieldNames {
+			fields[i] = v.Fields[name]
+		}
+		out := "{" + encodeAll(fields) + "}"
+		if v.Sum != "" {
+			out = "@" + strings.TrimPrefix(v.TypeName, "__") + out
+		}
+		return out
 	case nil:
 		return "?" + strconv.Quote("nothing")
 	}
@@ -208,7 +225,7 @@ func encodeAll(vs []rt.Value) string {
 
 // DecodeValue reads a token as a value of the type named (as GenFor reads the
 // name): an int, a uint, a bool, a float, a string, a list or a tuple of
-// those.
+// those, or a type given to Declare made of them.
 func DecodeValue(typeName, text string) (rt.Value, error) {
 	n, ok := parseType(typeName)
 	if !ok {
@@ -224,7 +241,9 @@ func DecodeValue(typeName, text string) (rt.Value, error) {
 	return v, nil
 }
 
-// Decodable reports whether DecodeValue reads values of the type named.
+// Decodable reports whether DecodeValue reads values of the type named. A
+// declared type's name is taken to be one it reads: whether it does is known
+// to the program that declares it.
 func Decodable(typeName string) bool {
 	n, ok := parseType(typeName)
 	return ok && decodable(n)
@@ -232,7 +251,7 @@ func Decodable(typeName string) bool {
 
 func decodable(n *typeNode) bool {
 	switch n.kind {
-	case "int", "uint", "float", "bool", "string":
+	case "int", "uint", "float", "bool", "string", "named":
 		return true
 	case "list", "tuple":
 		for _, e := range n.elems {
@@ -315,8 +334,60 @@ func decode(n *typeNode, s string) (rt.Value, string, error) {
 			items = append(items, v)
 			rest = after
 		}
+	case "named":
+		return decodeDeclared(n.name, s)
 	}
 	return nil, s, fmt.Errorf("a value of a type of kind %s cannot be read", n.kind)
+}
+
+// decodeDeclared reads a value of the declared type name at the start of s.
+func decodeDeclared(name, s string) (rt.Value, string, error) {
+	declMu.Lock()
+	decl, ok := declared[name]
+	declMu.Unlock()
+	if !ok {
+		return nil, s, fmt.Errorf("the type %s is not declared", name)
+	}
+	fields, variant, rest := decl.Fields, "", s
+	if decl.isSum() {
+		after, marked := strings.CutPrefix(s, "@")
+		shown, body, found := strings.Cut(after, "{")
+		if !marked || !found {
+			return nil, s, fmt.Errorf("%q is not a variant of %s", s, name)
+		}
+		i := slices.IndexFunc(decl.Variants, func(v Variant) bool { return strings.TrimPrefix(v.Name, "__") == shown })
+		if i < 0 {
+			return nil, s, fmt.Errorf("%s has no variant %s", name, shown)
+		}
+		variant, fields, rest = decl.Variants[i].Name, decl.Variants[i].Fields, "{"+body
+	}
+	rest, ok = strings.CutPrefix(rest, "{")
+	if !ok {
+		return nil, s, fmt.Errorf("%q does not start with {", s)
+	}
+	values := make([]rt.Value, len(fields))
+	for i, f := range fields {
+		if i > 0 {
+			if rest, ok = strings.CutPrefix(rest, ","); !ok {
+				return nil, s, fmt.Errorf("%q has no comma after a field", s)
+			}
+		}
+		n, parsed := parseType(f.Type)
+		if !parsed {
+			return nil, s, fmt.Errorf("the type %s is not one a value can be read of", f.Type)
+		}
+		var err error
+		if values[i], rest, err = decode(n, rest); err != nil {
+			return nil, s, err
+		}
+	}
+	if rest, ok = strings.CutPrefix(rest, "}"); !ok {
+		return nil, s, fmt.Errorf("%q does not end with }", s)
+	}
+	if decl.isSum() {
+		return rt.NewVariant(decl.Type, variant, fieldNames(fields), values...), rest, nil
+	}
+	return rt.NewStruct(decl.Type, fieldNames(fields), values...), rest, nil
 }
 
 // number cuts the decimal number at the start of s, a - included.

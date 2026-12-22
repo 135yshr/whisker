@@ -2456,15 +2456,25 @@ under the difference (`... did not end within 30s while the difference was
 made smaller, so it is not compared with Go`): shrinking goes on from an
 input tried before it that still differs, and ends there when none does. So it is, with
 nothing asked, for a definition none of whose inputs is compared, and when Lean cannot evaluate the
-file. A definition with a parameter or a result of a type the comparison does
-not draw or read yet is left out, and the rest are compared: a Whisker
-function's inputs are `Int`, `UInt`, `Bool`, `Float` and `String` values and
-lists and tuples of them, so one that takes or gives a struct or sum type of
-the program, an `Option` or a `Result` is not compared. A line under the count
-names each one left out, and why:
+file. The inputs of a Whisker function are `Int`, `UInt`, `Bool`, `Float` and
+`String` values, lists and tuples, the structs, new types and sum types of the
+program, `Option` and `Result`, however they hold one another; those of a Go
+function are integers, `bool`, `string`, structs, pointers, slices, arrays and
+maps. What is left out, and the rest compared, is exactly:
+
+- a Whisker function that takes or gives a value of a Go type (a struct of the
+  module, or an `error` held from Go) or the empty value in the `Result` of a
+  Go function that gives only an `error`, or a value that holds one;
+- a Go function that takes or gives an `error`, or a value that holds one (a
+  struct with an `error` field), or that gives no result or several;
+- a definition with a parameter or a result of a type made of more than 1000
+  types (one that holds another twice, which holds another twice, and so on).
+
+A line under the count names each one left out, and why:
 
 ```text
-not compared with Go: firstOf (points.wsk:6), as its parameter p is of the type Point, which the comparison does not draw yet
+not compared with Go: firstOf (main.wsk:3), as its parameter p is of the type lib.Point, which the comparison does not draw yet
+not compared with Go: lib.Both (lib/lib.go:14), as its result is of the types (int, error), which the comparison does not read yet
 ```
 
 A recursive definition is evaluated with its termination
