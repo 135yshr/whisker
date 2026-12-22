@@ -43,9 +43,9 @@
 // Whisker or Go holds any bytes: so a theorem about every string covers those
 // that are not valid UTF-8 as well. A literal is the list of its UTF-8 bytes,
 // len the length of the list, == and != its equality, + its ++, and Go's <,
-// <=, > and >= its order, which compares the bytes in turn as Go does. A list
-// can be any length, and a string is shorter than 2^63 bytes, its length a Go
-// int: a theorem assumes each string parameter is.
+// <=, > and >= its order, which compares the bytes in turn as Go does. A string
+// is shorter than 2^63 bytes, and a list than 2^63 elements, its length a Go
+// int: a theorem assumes each string and each list in a parameter is.
 //
 // The file is a starting point for a proof, not a proof: what Lean checks of it
 // is that it is well-typed, and where Whisker and Lean differ the file says so.
@@ -1741,10 +1741,10 @@ func hidesCall(fn *ast.FuncStmt, bound map[string]bool) bool {
 	return false
 }
 
-// rangeBound is the statement that every integer and string inside the value v
-// of type t is in the range a Whisker one holds: an Int between -2^63 and 2^63,
-// a UInt below 2^64, a String shorter than maxStr bytes; or "" when t holds
-// none. signed says whether an Int is among them. A tuple is bounded part by part (a tuple of Lean is a pair nested to
+// rangeBound is the statement that every integer, string and list inside the
+// value v of type t is in the range a Whisker one holds: an Int between -2^63
+// and 2^63, a UInt below 2^64, a String shorter than maxStr bytes, a List
+// shorter than maxStr elements; or "" when t holds none. signed says whether an Int is among them. A tuple is bounded part by part (a tuple of Lean is a pair nested to
 // the right, so the parts are v.1, v.2.1 and so on), and a List by `∀ e ∈ v`,
 // where fresh names the bound variable. depth keeps the variables of lists
 // inside lists apart. A struct of Go is bounded field by field (see goBound),
@@ -1788,10 +1788,14 @@ func (e *exporter) rangeBound(t types.Type, v, maxStr string, fresh func() strin
 		}
 		return strings.Join(parts, " ∧ "), signed
 	case types.ListType:
+		// A list of the program is a Go slice, so shorter than the largest
+		// Go int too.
+		length := v + ".length < " + maxStr
 		x := fresh() + strings.Repeat("'", depth)
 		if b, s := e.rangeBound(tt.Elem, x, maxStr, fresh, depth+1); b != "" {
-			return fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b), s
+			return fmt.Sprintf("%s ∧ ∀ %s ∈ %s, %s", length, x, v, b), s
 		}
+		return length, false
 	case types.GoType:
 		if s, ok := e.goStructs[tt.Pkg+"."+tt.Name]; ok && s.why == "" && tt.Pointee == nil {
 			return e.goBound(s.t, v, maxStr, fresh, depth, map[string]bool{}), false
@@ -2047,13 +2051,14 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 	}
 	var hyps strings.Builder
 	// An int is an Int here, a uint a Nat and a string a List UInt8, which
-	// have no bounds: the theorem is about the values they can hold, so each
-	// int, wherever it sits in a parameter (in a tuple, in a list, in a field
-	// of a type of the program), is in the 64-bit range, named x_range, and
-	// each uint below 2^64 and each string shorter than 2^63 bytes, named x_lt
-	// when no int is bounded beside them.
-	// Where a Go int of the module is narrower, as on GOARCH=386, a string is
-	// shorter than the largest of those: 2^31 bytes.
+	// have no bounds, as a List has none: the theorem is about the values they
+	// can hold, so each int, wherever it sits in a parameter (in a tuple, in a
+	// list, in a field of a type of the program), is in the 64-bit range, named
+	// x_range, and each uint below 2^64, each string shorter than 2^63 bytes
+	// and each list than 2^63 elements, named x_lt when no int is bounded
+	// beside them.
+	// Where a Go int of the module is narrower, as on GOARCH=386, a string and
+	// a list are shorter than the largest of those: 2^31.
 	maxStr := maxInt
 	if e.wordBits > 0 {
 		maxStr = fmt.Sprintf("2 ^ %d", e.wordBits-1)

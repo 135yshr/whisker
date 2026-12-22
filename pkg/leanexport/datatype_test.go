@@ -389,7 +389,7 @@ fn f(u User, s Shape, o Option[Int], fl Flag, c Code, us List[User]) Bool
 		"(s_range : (match s with | Shape.Circle e1 => -2 ^ 63 ≤ e1 ∧ e1 < 2 ^ 63 | Shape.Label e1 e2 => e1.length < 2 ^ 63 ∧ e2 < 2 ^ 64 | Shape.Dot => True))",
 		"(o_range : ∀ e ∈ o, -2 ^ 63 ≤ e ∧ e < 2 ^ 63)",
 		"(c_lt : c.value.length < 2 ^ 63)",
-		"(us_range : ∀ e ∈ us, e.name.length < 2 ^ 63 ∧ (-2 ^ 63 ≤ e.age ∧ e.age < 2 ^ 63))",
+		"(us_range : us.length < 2 ^ 63 ∧ ∀ e ∈ us, e.name.length < 2 ^ 63 ∧ (-2 ^ 63 ≤ e.age ∧ e.age < 2 ^ 63))",
 		"(fl : Flag) (c : Code)",
 	)
 }

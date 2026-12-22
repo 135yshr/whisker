@@ -21,7 +21,7 @@ func TestAnIntInsideAParameterIsInTheRange(t *testing.T) {
 	t.Parallel()
 	wantsWhisker(t, "fn first(p (Int, UInt), xs List[Int]) Bool\n  ensures result == result\n{\n  true\n}\n",
 		"(p_range : (-2 ^ 63 ≤ p.1 ∧ p.1 < 2 ^ 63) ∧ p.2 < 2 ^ 64)",
-		"(xs_range : ∀ e ∈ xs, -2 ^ 63 ≤ e ∧ e < 2 ^ 63)",
+		"(xs_range : xs.length < 2 ^ 63 ∧ ∀ e ∈ xs, -2 ^ 63 ≤ e ∧ e < 2 ^ 63)",
 	)
 }
 

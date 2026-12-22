@@ -73,8 +73,8 @@ func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident, parent int) (term
 //
 // It asks nothing: the length of a string or a list of the program is a Go
 // int, so it is an Int of the program, and a longer one built in Lean (s ++ s)
-// is one the program never reaches. A theorem takes each string parameter
-// shorter than 2^63 bytes, and a list parameter of any length.
+// is one the program never reaches. A theorem takes each string and each list
+// in a parameter shorter than 2^63.
 func (t *fnTranslator) length(e *ast.CallExpr) (term, typ string, bad *unsupported) {
 	switch types.Unwrap(t.e.info.ExprTypes[e.Args[0]]).(type) {
 	case types.StringType, types.ListType:
