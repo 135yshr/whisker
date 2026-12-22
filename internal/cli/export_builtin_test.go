@@ -43,9 +43,11 @@ func TestExportLeanWritesAllUsableOfThePasswordExample(t *testing.T) {
 		t.Fatalf("no %q in:\n%s", def, out)
 	}
 
+	// The export is checked above; the proof needs Lean, and without it the
+	// test is skipped rather than passed.
 	lean, err := exec.LookPath("lean")
 	if err != nil {
-		return
+		t.Skip("lean is not installed")
 	}
 	src := strings.Replace(out, "\nend Whisker\n", "\n"+allUsableProof+"\nend Whisker\n", 1)
 	file := filepath.Join(t.TempDir(), "Password.lean")
