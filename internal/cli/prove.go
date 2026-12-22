@@ -47,32 +47,11 @@ var (
 		}, nil
 	}
 	proveLean = func(bin, dir string, stderr io.Writer) (leanSetup, error) {
-		path, err := exec.LookPath(bin)
-		if err != nil {
-			return leanSetup{}, fmt.Errorf("lean is not installed (%s was not found): install Lean 4, or give its path with -lean", bin)
-		}
-		// Lean runs in dir, where a path relative to here would lead nowhere,
-		// and where elan would not find the project's lean-toolchain: the
-		// toolchain is settled here.
-		if path, err = filepath.Abs(path); err != nil {
-			return leanSetup{}, err
-		}
-		ask, cancel := context.WithTimeout(context.Background(), askTimeout)
-		defer cancel()
-		path = leanprove.ResolveLean(ask, path)
-		leanVersion := leanprove.LeanVersion(ask, path)
-		// The file imports Whisker's Lean library, built with this Lean the
-		// first time and kept: a Lean outside the range it supports is
-		// refused here, and so is a library that did not build.
-		build, cancelBuild := context.WithTimeout(context.Background(), leanTimeout)
-		defer cancelBuild()
-		lib, err := leanprove.BuildLibrary(build, leanprove.LibraryOptions{Lean: path, LeanVersion: leanVersion, Version: version, Cache: leanCache})
+		path, leanVersion, lib, err := leanLibrary(bin, stderr)
 		if err != nil {
 			return leanSetup{}, err
 		}
-		if lib.Built {
-			fmt.Fprintf(stderr, "note: whisker's Lean library was built for this Lean in %s, where prove finds it from now on\n", lib.Path)
-		}
+		// Lean runs in dir, where a path relative to here would lead nowhere.
 		lean := leanprove.RunLean(path, dir, lib.Path)
 		return leanSetup{
 			check: func(ctx context.Context, src string) (leanprove.Run, error) {
@@ -88,6 +67,39 @@ var (
 	// cache folder's whisker/lean when "". A test puts a folder of its own.
 	leanCache string
 )
+
+// leanLibrary finds the lean program bin, settles its toolchain and asks its
+// version, as prove does, and answers the program's path, its version and
+// Whisker's Lean library built with it (see leanprove.BuildLibrary): built the
+// first time and kept, and a note of that goes to stderr. A Lean outside the
+// range the library supports is refused, and so is a library that did not
+// build.
+func leanLibrary(bin string, stderr io.Writer) (path, leanVersion string, lib leanprove.Library, err error) {
+	path, err = exec.LookPath(bin)
+	if err != nil {
+		return "", "", leanprove.Library{}, fmt.Errorf("lean is not installed (%s was not found): install Lean %s, or give its path with -lean", bin, leanprove.SupportedRange())
+	}
+	// Lean runs in a folder of its own, where a path relative to here would
+	// lead nowhere, and where elan would not find the project's
+	// lean-toolchain: the toolchain is settled here.
+	if path, err = filepath.Abs(path); err != nil {
+		return "", "", leanprove.Library{}, err
+	}
+	ask, cancel := context.WithTimeout(context.Background(), askTimeout)
+	defer cancel()
+	path = leanprove.ResolveLean(ask, path)
+	leanVersion = leanprove.LeanVersion(ask, path)
+	build, cancelBuild := context.WithTimeout(context.Background(), leanTimeout)
+	defer cancelBuild()
+	lib, err = leanprove.BuildLibrary(build, leanprove.LibraryOptions{Lean: path, LeanVersion: leanVersion, Version: version, Cache: leanCache})
+	if err != nil {
+		return "", "", leanprove.Library{}, err
+	}
+	if lib.Built {
+		fmt.Fprintf(stderr, "note: whisker's Lean library was built for this Lean in %s, where it is kept from now on\n", lib.Path)
+	}
+	return path, leanVersion, lib, nil
+}
 
 // leanSetup is the Lean prove runs: check has it check a file, version is
 // what it says it is, and lib is the folder of Whisker's Lean library built
