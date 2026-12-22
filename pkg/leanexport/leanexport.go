@@ -1935,7 +1935,9 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 			return nil, false, why
 		}
 		// A clause with a requirement ID is named after it, and the ID is
-		// written above it as it was written; the checker has seen to it that
+		// written above it as it was written, after "requirement ID:", so
+		// that no ID makes the comment a marker of a proof file (-- whisker:
+		// end); the checker has seen to it that
 		// no two IDs give one name. It is never renamed: when a definition
 		// has its name, the contract is left out instead. Its theorem is
 		// protected: an ID may be a name of Lean's that the statements use
@@ -1950,7 +1952,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 			if taken[tn] {
 				return nil, false, fmt.Sprintf("its requirement ID %q gives the theorem the name %s, which a definition has", id, name(tn))
 			}
-			head = "-- " + ast.RequirementIDText(id) + "\nprotected "
+			head = "-- requirement ID: " + ast.RequirementIDText(id) + "\nprotected "
 		} else {
 			for taken[tn] || e.idNames[tn] {
 				tn += "_"
