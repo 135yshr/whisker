@@ -26,12 +26,12 @@
 // becomes something to prove at the call, and its `ensures` something to
 // assume of what it returns, which is an uninterpreted function of the callee
 // applied to the arguments, so two calls with equal arguments are the same
-// value. A function may call itself on the
-// rest a list pattern took off one of its parameters: that call is replaced by
-// its own contract too, which is a proof by induction on the length of the
-// list. A dict is an array of the solver's (see dict.go). Anything else (other
-// recursion, floats, the size of a dict) is reported as out of scope, with the
-// reason, and no script is produced.
+// value. A function may call itself on a part a pattern took off one of its
+// parameters, the rest or an element of a list, or a field of a tree: that
+// call is replaced by its own contract too, which is a proof by induction on
+// the size of the parameter. A dict is an array of the solver's (see
+// dict.go). Anything else (other recursion, floats, the size of a dict) is
+// reported as out of scope, with the reason, and no script is produced.
 //
 // A counterexample that rests on the contract of a callee may not be a real
 // one, since the solver was given what the callee promises and not what it
@@ -71,7 +71,7 @@ type Verification struct {
 	// the order they are first called. The proof rests on them: the function is
 	// proved only if they are proved too, and a counterexample that uses what
 	// they promise may not be a real one. The function's own contract, which
-	// stands in for a call of itself on the rest of a list, is not one of them:
+	// stands in for a call of itself on a part of a parameter, is not one of them:
 	// it is what is being proved.
 	Calls []string
 	// Group names the other functions of a group of mutually recursive ones
@@ -80,6 +80,9 @@ type Verification struct {
 	// self-call, so the function is proved only if the whole group is; they
 	// are not in Calls, which are the functions proved on their own.
 	Group []string
+	// treeInduction is set when the function calls itself, or one of its
+	// group, on a part of a value of a type that contains itself.
+	treeInduction bool
 	// Obligations are the questions, each a complete SMT-LIB script. The
 	// function's contract holds when every one of them is unsatisfiable.
 	Obligations []Obligation
@@ -283,17 +286,24 @@ func (s sort) holdsGoStruct(seen map[*dataSort]bool) bool {
 }
 
 func (s sort) equal(o sort) bool {
-	if s.isBool != o.isBool || s.isFloat != o.isFloat || s.isStr != o.isStr || s.isRune != o.isRune || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || !s.data.equal(o.data) || s.isDict() != o.isDict() {
+	return s.equalUnder(o, map[[2]*dataSort]bool{})
+}
+
+func (s sort) equalUnder(o sort, seen map[[2]*dataSort]bool) bool {
+	if s.isBool != o.isBool || s.isFloat != o.isFloat || s.isStr != o.isStr || s.isRune != o.isRune || s.bits != o.bits || s.signed != o.signed || s.isList() != o.isList() || len(s.elems) != len(o.elems) || s.isTuple() != o.isTuple() || s.isDict() != o.isDict() {
 		return false
 	}
-	if s.isDict() && !s.dict.equal(*o.dict) {
+	if (s.data == nil) != (o.data == nil) || s.data != nil && !s.data.equalUnder(o.data, seen) {
 		return false
 	}
-	if s.isList() && !s.elem.equal(*o.elem) {
+	if s.isDict() && !s.dict.equalUnder(*o.dict, seen) {
+		return false
+	}
+	if s.isList() && !s.elem.equalUnder(*o.elem, seen) {
 		return false
 	}
 	for i := range s.elems {
-		if !s.elems[i].equal(o.elems[i]) {
+		if !s.elems[i].equalUnder(o.elems[i], seen) {
 			return false
 		}
 	}
@@ -424,12 +434,16 @@ func sortPath(info *checker.TypeInfo, t types.Type, path []string) (s sort, reas
 type sortReader struct {
 	info  *checker.TypeInfo
 	built map[string]sort
+	// order is the keys of built, in the order they were built, and
+	// building holds the datatypes being built (see data).
+	order    []string
+	building map[string]*dataSort
 	// goStructs counts the datatypes of Go structs built, to name each.
 	goStructs int
 }
 
 func newSortReader(info *checker.TypeInfo) *sortReader {
-	return &sortReader{info: info, built: map[string]sort{}}
+	return &sortReader{info: info, built: map[string]sort{}, building: map[string]*dataSort{}}
 }
 
 // of is sortPath with the reader's checker types and the datatypes it built
@@ -506,9 +520,10 @@ type val struct {
 	elems []val
 	// param names the parameter the value is, when it is one.
 	param string
-	// suffixOf names the parameter this list is a strict suffix of: the rest
-	// a list pattern took at least one element off it. A call of the function
-	// itself on such a list is on a shorter one.
+	// suffixOf names the parameter this value is a proper part of: the rest
+	// a list pattern took at least one element off it, an element it took,
+	// or a field a constructor pattern named, and so on down. A call of the
+	// function itself on such a value is on a smaller one (see partOf).
 	suffixOf string
 	// fn is set when the value is a function, not a term: see fnVal.
 	fn *fnVal
@@ -719,6 +734,11 @@ type translator struct {
 	group      map[string]bool
 	groupCalls []string
 	inBody     bool
+
+	// treeInduction is set once a call is accepted on a part of a type that
+	// contains itself (see noteTreeInduction); openSelf is set on the
+	// translation that confirms a counterexample of one.
+	treeInduction, openSelf bool
 
 	// goReads names the Go functions expanded (see gocall.go), and goTraces
 	// the returns of them met in the function's own body.
@@ -990,52 +1010,116 @@ func (t *translator) sortOf(ty types.Type) (s sort, reason string) {
 }
 
 // need declares the datatypes a sort is built from, each once and after the
-// ones it is built from.
+// ones it is built from. Types that contain one another, a tree and the list
+// of trees it holds among them, are declared together.
 func (t *translator) need(s sort) {
-	switch {
-	case s.isList():
-		t.needHeld(*s.elem)
-		n := s.smt()
-		if t.declared[n] {
-			return
-		}
-		t.declared[n] = true
-		t.datatypes = append(t.datatypes, fmt.Sprintf(
-			"(declare-datatypes ((%s 0)) (((nil_%s) (cons_%s (hd_%s %s) (tl_%s %s)))))",
-			n, n, n, n, s.elem.smt(), n, n))
-	case s.isTuple():
-		for _, e := range s.elems {
-			t.need(e)
-		}
-	case s.data != nil:
-		t.needData(s)
-	case s.isDict():
-		t.usesStrings = true
-		t.need(*s.dict)
-	}
+	d := declarer{t: t, index: map[string]int{}, ctors: map[string]string{}}
+	d.visit(s, false)
 }
 
-// needHeld is need for a sort that is held in a datatype: a tuple that is the
-// element of a list is a datatype of its own, one field per element.
-func (t *translator) needHeld(s sort) {
-	if !s.isTuple() {
-		t.need(s)
-		return
+// declarer finds, by Tarjan's algorithm, the datatypes that contain one
+// another among those a sort is built from.
+type declarer struct {
+	t     *translator
+	index map[string]int
+	ctors map[string]string // the constructors of each datatype on stack
+	stack []string
+}
+
+// visit declares what s is built from and s itself. held is set for a sort
+// that is held in a datatype: a tuple that is the element of a list is a
+// datatype of its own, one field per element. It answers the least index of a
+// datatype still to be declared that s holds, or -1.
+func (d *declarer) visit(s sort, held bool) int {
+	switch {
+	case isTimeSort(s):
+		d.t.useTime()
+	case s.isList():
+		n := s.smt()
+		return d.node(n, []sort{*s.elem}, func() string {
+			return fmt.Sprintf("(nil_%s) (cons_%s (hd_%s %s) (tl_%s %s))", n, n, n, s.elem.smt(), n, n)
+		})
+	case s.isTuple():
+		if !held {
+			low := -1
+			for _, e := range s.elems {
+				low = lower(low, d.visit(e, false))
+			}
+			return low
+		}
+		n := s.smt()
+		return d.node(n, s.elems, func() string {
+			fields := make([]string, len(s.elems))
+			for i, e := range s.elems {
+				fields[i] = fmt.Sprintf("(f%d_%s %s)", i, n, e.smt())
+			}
+			return fmt.Sprintf("(mk_%s %s)", n, strings.Join(fields, " "))
+		})
+	case s.data != nil:
+		var fields []sort
+		for _, v := range s.data.variants {
+			for _, f := range v.fields {
+				fields = append(fields, f.sort)
+			}
+		}
+		return d.node(s.data.name, fields, func() string {
+			ctors := make([]string, len(s.data.variants))
+			for i, v := range s.data.variants {
+				parts := []string{v.ctor}
+				for _, f := range v.fields {
+					parts = append(parts, fmt.Sprintf("(%s %s)", f.sel, f.sort.smt()))
+				}
+				ctors[i] = "(" + strings.Join(parts, " ") + ")"
+			}
+			return strings.Join(ctors, " ")
+		})
+	case s.isDict():
+		d.t.usesStrings = true
+		return d.visit(*s.dict, false)
 	}
-	for _, e := range s.elems {
-		t.needHeld(e)
+	return -1
+}
+
+// node visits the datatype name, whose fields are of the sorts given and whose
+// constructors ctors writes.
+func (d *declarer) node(name string, fields []sort, ctors func() string) int {
+	if d.t.declared[name] {
+		return -1
 	}
-	n := s.smt()
-	if t.declared[n] {
-		return
+	if i, ok := d.index[name]; ok {
+		return i
 	}
-	t.declared[n] = true
-	fields := make([]string, len(s.elems))
-	for i, e := range s.elems {
-		fields[i] = fmt.Sprintf("(f%d_%s %s)", i, n, e.smt())
+	i := len(d.index)
+	d.index[name] = i
+	at := len(d.stack)
+	d.stack = append(d.stack, name)
+	low := i
+	for _, f := range fields {
+		low = lower(low, d.visit(f, true))
 	}
-	t.datatypes = append(t.datatypes, fmt.Sprintf(
-		"(declare-datatypes ((%s 0)) (((mk_%s %s))))", n, n, strings.Join(fields, " ")))
+	d.ctors[name] = ctors()
+	if low < i {
+		return low
+	}
+	group := d.stack[at:]
+	d.stack = d.stack[:at]
+	sorts := make([]string, len(group))
+	bodies := make([]string, len(group))
+	for j, n := range group {
+		d.t.declared[n] = true
+		sorts[j] = fmt.Sprintf("(%s 0)", n)
+		bodies[j] = "(" + d.ctors[n] + ")"
+	}
+	d.t.datatypes = append(d.t.datatypes, fmt.Sprintf("(declare-datatypes (%s) (%s))", strings.Join(sorts, " "), strings.Join(bodies, " ")))
+	return -1
+}
+
+// lower is the less of two indexes of a declarer's, -1 being none.
+func lower(a, b int) int {
+	if a < 0 || b >= 0 && b < a {
+		return b
+	}
+	return a
 }
 
 // held reads a term of a datatype's element as a value: a tuple is the fields
@@ -1192,6 +1276,7 @@ func (t *translator) translate() (*Verification, error) {
 			v.Unicode = unicodeVersion
 		}
 		v.Lemmas, v.direct = t.lemmasUsed, t.direct
+		v.treeInduction = t.treeInduction
 		if t.proving != nil && t.provingOpen {
 			v.Induction, v.Measure = t.proving.Qualified, t.measureName
 		}
@@ -2305,9 +2390,10 @@ func (t *translator) defect(kind, desc, bad string) {
 // takes to rely on it.
 //
 // A call of the function itself is replaced the same way when it is on a
-// shorter list: the rest a list pattern took at least one element off the
-// parameter in the same position. Assuming the contract of such a call is the
-// step of an induction on the length of that list.
+// smaller value: a part that a pattern took off the parameter in the same
+// position, the rest or an element of a list, or a field of a constructor.
+// Assuming the contract of such a call is the step of an induction on the
+// size of that parameter.
 func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort) (val, error) {
 	if fv, ok, err := t.calledFn(e.Fn, env); err != nil {
 		return val{}, err
@@ -2439,7 +2525,9 @@ func paramRefusal(callee, param string, ty types.Type, why string) error {
 // for it, see confirm.go).
 func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown ast.Expr) (val, error) {
 	inGroup := t.group[callee.Name]
-	self := callee == t.fn || inGroup
+	// With callees expanded to confirm a counterexample of an induction on a
+	// type (t.openSelf), the function is a callee like any other.
+	self := callee == t.fn && !t.openSelf || inGroup
 	if self && t.depth > 0 {
 		return val{}, unsup("it and %s call each other", callee.Name)
 	}
@@ -2458,15 +2546,20 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 	} else if self {
 		if at := shorter(callee, args); at >= 0 {
 			if t.measure >= 0 {
-				return val{}, unsup("it calls itself (recursion) on a list and on an integer, and a proof by induction has one measure")
+				return val{}, unsup("it calls itself (recursion) on a part of %s and on an integer, and a proof by induction has one measure", callee.Params[at].Name)
 			}
 			if t.listAt == 0 {
 				t.listAt = at + 1
 			}
 			if args[t.listAt-1].suffixOf != callee.Params[t.listAt-1].Name {
-				return val{}, unsup("it calls itself (recursion) on the rest of %s and on the rest of %s, and a proof by induction has one measure", callee.Params[t.listAt-1].Name, callee.Params[at].Name)
+				word := "a part"
+				if args[at].sort.isList() {
+					word = "the rest"
+				}
+				return val{}, unsup("it calls itself (recursion) on %s of %s and on %s of %s, and a proof by induction has one measure", word, callee.Params[t.listAt-1].Name, word, callee.Params[at].Name)
 			}
 			t.listRec = true
+			t.noteTreeInduction(t.params[t.listAt-1].sort)
 		} else {
 			var err error
 			if falls, err = t.decreasing(shown, args); err != nil {
@@ -2722,7 +2815,7 @@ func literalBound(lit ast.Expr, s sort, strict bool) (string, bool) {
 // does not decrease it fails its obligation. It answers where the measure
 // falls.
 func (t *translator) decreasing(shown ast.Expr, args []val) (string, error) {
-	refuse := unsup("it calls itself (recursion) on something other than the rest of a list it takes apart or an integer that decreases from a lower bound")
+	refuse := unsup("it calls itself (recursion) on something other than a part that a pattern took off a parameter, in that parameter's place (the rest of a list, or a field), or an integer that decreases from a lower bound")
 	if t.inContract || t.listRec || len(t.params) != len(args) {
 		return "", refuse
 	}
@@ -2759,26 +2852,23 @@ func (t *translator) decreasing(shown ast.Expr, args []val) (string, error) {
 // groupDecreasing accepts a call, in the body of a member of a group, of a
 // member of the group (itself included) when the argument at the group's
 // measure position falls. For an integer it is an obligation, as in decreasing,
-// with the caller's own bound; for a list it is the rest a list pattern took an
-// element off the caller's parameter at that position. It answers where the
-// measure falls.
+// with the caller's own bound; otherwise the argument is a part that a pattern
+// took off the caller's parameter at that position (see partOf), so every call
+// round the group is on a smaller value. It answers where the measure falls.
 func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args []val) (string, error) {
-	refuse := unsup("it and %s call each other (recursion), and a call must be on the rest of a list or on an integer that decreases from a lower bound, in the same parameter of every function that calls the others", callee.Name)
+	refuse := unsup("it and %s call each other (recursion), and a call must be on a part that a pattern took off a parameter (the rest of a list, or a field) or on an integer that decreases from a lower bound, in the same parameter of every function that calls the others", callee.Name)
 	i := t.measure
-	if !t.inBody || t.inContract || i < 0 || i >= len(args) || len(t.params) != len(args) {
+	if !t.inBody || t.inContract || i < 0 || i >= len(args) || i >= len(t.params) {
 		return "", refuse
 	}
 	s := t.params[i].sort
-	if !s.equal(args[i].sort) {
-		return "", refuse
-	}
-	if s.isList() {
-		if args[i].suffixOf != t.fn.Params[i].Name {
-			return "", refuse
-		}
+	// A part of the caller's parameter may be of another type than it, as
+	// the Stmt an Expr holds is.
+	if args[i].suffixOf != "" && args[i].suffixOf == t.fn.Params[i].Name {
+		t.noteTreeInduction(s)
 		return "true", nil
 	}
-	if !s.isInt() {
+	if !s.isInt() || !s.equal(args[i].sort) || len(t.params) != len(args) {
 		return "", refuse
 	}
 	lo := bounds(t.fn, paramSorts(t.params))[i]
@@ -2799,6 +2889,42 @@ func (t *translator) groupDecreasing(shown ast.Expr, callee *ast.FuncStmt, args 
 		assume: t.assume, reached: len(t.reached),
 	})
 	return ok, nil
+}
+
+// noteTreeInduction records that the function calls itself on a part of a
+// parameter of the sort s, when that is or holds a type that contains itself:
+// a counterexample of it is confirmed with those calls expanded (see
+// confirm.go).
+func (t *translator) noteTreeInduction(s sort) {
+	if holdsRecursive(s, map[*dataSort]bool{}) {
+		t.treeInduction = true
+	}
+}
+
+// holdsRecursive reports whether a type that contains itself is s or is in it.
+// open holds the datatypes being looked into, and those looked into already,
+// which are false: the first one met again while open is true.
+func holdsRecursive(s sort, open map[*dataSort]bool) bool {
+	switch {
+	case s.isList():
+		return holdsRecursive(*s.elem, open)
+	case s.isTuple():
+		return slices.ContainsFunc(s.elems, func(e sort) bool { return holdsRecursive(e, open) })
+	case s.data != nil:
+		if in, seen := open[s.data]; seen {
+			return in
+		}
+		open[s.data] = true
+		for _, v := range s.data.variants {
+			for _, f := range v.fields {
+				if holdsRecursive(f.sort, open) {
+					return true
+				}
+			}
+		}
+		open[s.data] = false
+	}
+	return false
 }
 
 func paramSorts(vs []val) []sort {
@@ -3231,8 +3357,31 @@ func withoutGoErr(v val) val {
 	return v
 }
 
+// partOf is v, a value a pattern took out of the value from, marked as a
+// proper part of the parameter from is, or is already a part of. A value of
+// Whisker's is finite, so a part is smaller than what holds it: that is what
+// makes a call on it a step of an induction.
+func partOf(v, from val) val {
+	p := from.param
+	if p == "" {
+		p = from.suffixOf
+	}
+	if p == "" {
+		return v
+	}
+	v.suffixOf = p
+	if len(v.elems) > 0 {
+		elems := make([]val, len(v.elems))
+		for i, e := range v.elems {
+			elems[i] = partOf(e, from)
+		}
+		v.elems = elems
+	}
+	return v
+}
+
 // shorter answers the first position at which a call of fn with args is on a
-// shorter list, an argument that is a strict suffix of the parameter it is
+// smaller value, an argument that is a proper part of the parameter it is
 // passed for, or -1.
 func shorter(fn *ast.FuncStmt, args []val) int {
 	for i, p := range fn.Params {
@@ -3353,7 +3502,7 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		cur := v.term
 		for _, el := range p.Elems {
 			conds = append(conds, isCons(s, cur))
-			c, bs, err := t.pattern(el, held(*s.elem, hd(s, cur)), env)
+			c, bs, err := t.pattern(el, partOf(held(*s.elem, hd(s, cur)), v), env)
 			if err != nil {
 				return "", nil, err
 			}

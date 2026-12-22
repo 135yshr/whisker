@@ -455,19 +455,24 @@ func nilTracked(s sort) bool {
 
 // hasList reports whether a list is anywhere in the sort.
 func hasList(s sort) bool {
+	return hasListSeen(s, map[*dataSort]bool{})
+}
+
+func hasListSeen(s sort, seen map[*dataSort]bool) bool {
 	switch {
 	case s.isList():
 		return true
 	case s.isTuple():
 		for _, e := range s.elems {
-			if hasList(e) {
+			if hasListSeen(e, seen) {
 				return true
 			}
 		}
-	case s.data != nil:
+	case s.data != nil && !seen[s.data]:
+		seen[s.data] = true
 		for _, v := range s.data.variants {
 			for _, f := range v.fields {
-				if hasList(f.sort) {
+				if hasListSeen(f.sort, seen) {
 					return true
 				}
 			}

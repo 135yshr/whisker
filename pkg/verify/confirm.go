@@ -30,7 +30,9 @@ func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, t
 		o.Kind != "shift" && o.Kind != "panic" && o.Kind != "argument" && o.Kind != "make" && o.Kind != "slice" && o.Kind != "defect") {
 		return nil, false
 	}
-	x, err := translateUnfolding(v.prog, v.info, v.fn, true, unfoldFor(model, v.Params), nil, -1)
+	t := newTranslator(v.prog, v.info, v.fn, true, unfoldFor(model, v.Params), nil, -1, false)
+	t.openSelf = v.treeInduction
+	x, err := t.run()
 	if err != nil || len(x.Params) != len(v.Params) || x.bytesLoose || x.byteLoopRead {
 		return nil, false
 	}
@@ -59,12 +61,17 @@ const maxUnfold = 64
 
 // unfoldFor is how many times a recursive callee is opened inside itself for
 // the input the model gave: the most elements any parameter holds, and one more
-// for the call that meets the end. A callee that recurses deeper than that on
-// the input is cut, and the answer stays unknown.
+// for the call that meets the end; for a struct or a sum type, how deep it is
+// nested too. A callee that recurses deeper than that on the input is cut, and
+// the answer stays unknown.
 func unfoldFor(model map[string]sexp, params []Param) int {
 	n := 0
 	for _, p := range params {
-		n = max(n, elements(valueOf(model, p)))
+		value := valueOf(model, p)
+		n = max(n, elements(value))
+		if holdsData(p) {
+			n = max(n, depth(value))
+		}
 	}
 	return min(n+1, maxUnfold)
 }
@@ -83,6 +90,28 @@ func elements(e sexp) int {
 		n += elements(el)
 	}
 	return n
+}
+
+// holdsData reports whether a parameter is a struct or a sum type, or a list
+// of them.
+func holdsData(p Param) bool {
+	for p.Elem != nil {
+		p = *p.Elem
+	}
+	return p.Data != nil
+}
+
+// depth is how many constructors of a value are nested in one another, an
+// upper bound of how deep a recursion on its parts goes.
+func depth(e sexp) int {
+	if e.isAtom() || len(e.list) == 0 {
+		return 0
+	}
+	n := 0
+	for _, el := range e.list[1:] {
+		n = max(n, depth(el))
+	}
+	return n + 1
 }
 
 // render writes an S-expression of the solver's as a term of a script.
