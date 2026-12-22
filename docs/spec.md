@@ -2166,8 +2166,8 @@ A proof Lean takes is kept when another is not. When Lean refuses an answer,
 the proofs it took in that answer, those of theorems no problem is put on, are
 kept, and the tries after it ask the AI only for the others. They are kept only
 when Lean found no problem outside the proofs of theorems, which could be in
-what a proof rests on, and only when the answer did not change a proof kept
-before. When the tries run out with some theorems proved, the file is written
+what a proof rests on. A section of a later answer for a proof kept is not
+used, as with a proof kept from the file of `-o`. When the tries run out with some theorems proved, the file is written
 all the same, to standard output or to `-o`, with the proofs Lean took, a
 `sorry` for each other theorem, and a first line that says it is incomplete:
 
