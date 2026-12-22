@@ -19,6 +19,8 @@ func TestALeanTheLibraryIsNotBuiltWithIsNoLeanToTheTests(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake lean is a shell script")
 	}
+	// The pre-push hook sets it for a push that changes Lean's part.
+	t.Setenv(leanprove.LeanRequiredEnv, "")
 	for name, script := range map[string]string{
 		"unsupported":  "#!/bin/sh\necho 'Lean (version 4.36.0, x86_64-unknown-linux-gnu, Release)'\n",
 		"no toolchain": "#!/bin/sh\necho 'error: no default toolchain configured' >&2\nexit 1\n",
