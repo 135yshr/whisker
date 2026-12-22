@@ -72,11 +72,12 @@ fn id(x Int) Int { x }
 	}
 }
 
-// A call of a builtin is named as the program writes it, and a call of a binding
-// that took a builtin's name over is named by the binding: both say `map`.
+// A call of a builtin that is not written is named as the program writes it,
+// and a call of a binding that took a builtin's name over is named by the
+// binding: `flatMap` and `map`.
 func TestAnUnsupportedCallIsNamedAsWritten(t *testing.T) {
 	cases := map[string]string{
-		"a builtin": "fn f(xs List[Int]) Int {\n  len(map(xs, fn(x) { x }))\n}\n",
+		"a builtin": "fn f(xs List[Int]) Int {\n  len(flatMap(xs, fn(x) { [x] }))\n}\n",
 		"a binding": "map := fn(x) { 1 }\nfn f(x Int) Int {\n  map(x)\n}\n",
 	}
 	for name, src := range cases {

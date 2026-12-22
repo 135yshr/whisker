@@ -158,6 +158,10 @@ func DefectKind(msg string, goPanic bool) string {
 			return w.kind
 		}
 	}
+	// Whisker's own index of a list says which index: "Index 3 out of range".
+	if strings.HasPrefix(lower, "error: index ") && strings.HasSuffix(lower, " out of range") {
+		return "index"
+	}
 	// A Go function the bridge called that panicked came apart.
 	if goPanic || strings.Contains(lower, "came apart") {
 		return "panic"

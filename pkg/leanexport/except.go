@@ -13,10 +13,12 @@ import (
 // each place it can stop and `.ok` with its value where it returns. A place is
 // one `verify` asks about (see Verify in docs/spec.md): a Whisker division or
 // remainder of integers by what may be 0, an operation of integers whose
-// result can leave the 64-bit range, and an int handed to a Go integer it may
-// not fit; in Go, a division by zero, a
-// negative shift count, a nil pointer, a `panic`, an index of a string out of
-// range, and a Go pointer handed to Whisker that is nil. A call of a definition that can stop can stop too. A
+// result can leave the 64-bit range, an index of a list out of its range, and
+// an int handed to a Go integer it may not fit; in Go, a division by zero, a
+// negative shift count, a nil pointer, a `panic`, an index of a string, a
+// slice or an array out of range, a make of a length out of range, a write to
+// a nil map, and a Go pointer handed to Whisker that is nil. A call of a
+// definition that can stop can stop too. A
 // definition with no such place, that calls none that has one, returns its
 // value as it did.
 //
@@ -47,9 +49,12 @@ func defectDecl(n string) string {
 
 // step is what is done ahead of a term: a check, `if cond then .error .kind`,
 // or a binding, `let name : typ ← m`, of what a definition that can stop gives.
+// span is the part of the left side of a write it was made in (see
+// writeOrder in goslice.go), 0 outside one.
 type step struct {
 	cond, kind   string
 	name, typ, m string
+	span         int
 }
 
 // steps gathers the steps of the expressions of one statement.
@@ -73,14 +78,23 @@ type steps struct {
 	// check cannot stop the function and is left out. It is replaced, never
 	// changed in place, so that a part can put back what it was given.
 	settled map[string]bool
+	// span is what the steps added now are made in, and spans counts the
+	// spans ever begun (see writeOrder in goslice.go): restSpan in the left
+	// side of a write but in a part of it gc moves out, a span of its own
+	// (above 0) in one, and 0 elsewhere.
+	span, spans int
 }
+
+// restSpan is the span of what is left of the left side of a write, once gc
+// has moved out its calls and the like.
+const restSpan = -1
 
 // check adds `if cond then .error .kind`, unless cond is settled false.
 func (s *steps) check(cond, kind string) {
 	if s.settled[cond] {
 		return
 	}
-	s.pre = append(s.pre, step{cond: cond, kind: kind})
+	s.pre = append(s.pre, step{cond: cond, kind: kind, span: s.span})
 	s.n++
 	s.checks++
 }
@@ -96,9 +110,17 @@ func (s *steps) bind(m, typ string) string {
 			break
 		}
 	}
-	s.pre = append(s.pre, step{name: n, typ: typ, m: m})
+	s.pre = append(s.pre, step{name: n, typ: typ, m: m, span: s.span})
 	s.n++
 	return n
+}
+
+// place adds a binding of m, a term of an Except that gives .error of its
+// own, a place the definition can stop at, as a check is; it answers the name
+// that holds its value.
+func (s *steps) place(m, typ string) string {
+	s.checks++
+	return s.bind(m, typ)
 }
 
 // pureName answers how Lean's pure is written: by its full name where a
