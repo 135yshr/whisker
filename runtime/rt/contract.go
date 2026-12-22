@@ -67,6 +67,10 @@ type Violation struct {
 	Position string
 	// Message is the whole message of a KindDefect, which has no clause.
 	Message string
+	// Panicked says, of a KindDefect, that a Go function called panic with
+	// a value that is not a run-time error of Go: the defect is a panic,
+	// whatever Message says.
+	Panicked bool
 }
 
 func (v *Violation) Error() string { return v.Report() }

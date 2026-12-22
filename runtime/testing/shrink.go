@@ -27,6 +27,9 @@ type Failure struct {
 	Msg  string
 	// Violation is the broken contract, for a FailViolation.
 	Violation *rt.Violation
+	// Runtime says, of a FailPanic, that the panic is a run-time error of
+	// Go, not a call of panic.
+	Runtime bool
 }
 
 // Property runs the property on one input. It returns nil when the input

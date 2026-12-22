@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -375,7 +376,10 @@ func callAndRecover(what string, fn reflect.Value, in, targets []reflect.Value) 
 				v = Err(HeldError(fmt.Errorf("%s came apart: %v", what, r)))
 				return
 			}
-			v = Defectf("error: %s came apart: %v", what, r)
+			// What the panic says does not say what it is: a call of
+			// panic is told from a run-time error by its value.
+			_, isRuntime := r.(runtime.Error)
+			panic(&Violation{Kind: KindDefect, Message: fmt.Sprintf("error: %s came apart: %v", what, r), Position: Where(), Panicked: !isRuntime})
 		}
 	}()
 	out := fn.Call(in)

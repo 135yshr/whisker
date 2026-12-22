@@ -79,11 +79,12 @@ func runProveCommand(args []string) {
 func runProve(args []string, stdout, stderr io.Writer) int {
 	var file, out string
 	aiCommand, leanBin, tries := defaultAI, "lean", defaultTries
+	settings := &propSettings{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		flag, value, hasValue := strings.Cut(a, "=")
 		switch flag {
-		case "-o", "-ai", "-lean", "-tries":
+		case "-o", "-ai", "-lean", "-tries", "-seed":
 			if !hasValue {
 				if i+1 >= len(args) {
 					fmt.Fprintf(stderr, "error: %s needs a value\n", flag)
@@ -106,6 +107,13 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 					return 1
 				}
 				tries = n
+			case "-seed":
+				n, err := strconv.ParseUint(value, 10, 64)
+				if err != nil {
+					fmt.Fprintf(stderr, "error: -seed must be a non-negative whole number, got %q\n", value)
+					return 1
+				}
+				settings.given = &n
 			}
 			continue
 		}
@@ -125,7 +133,8 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	res, ok := exportLean(file, stderr)
+	res, source, gp, release, ok := exportLeanKeeping(file, stderr)
+	defer release()
 	if !ok {
 		return 1
 	}
@@ -157,6 +166,11 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	lean, version, err := proveLean(leanBin, leanDir)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	// A proof is about the model: one that differs from the program would
+	// prove what the program does not do, so the two are compared first.
+	if !proveCompare(model{path: file, source: source, res: res, f: f, gp: gp, leanBin: leanBin, dir: leanDir, settings: settings}, stderr) {
 		return 1
 	}
 	ai, err := proveAI(aiCommand, aiDir)

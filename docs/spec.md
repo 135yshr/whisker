@@ -1847,7 +1847,8 @@ Three tools use contracts:
   the 64-bit range (below), an index of a list that may be out of its range
   (below), an `Int` handed to a Go integer it may not fit, and in Go a division
   by zero, a negative shift count, a nil pointer, a `panic`, an index of a
-  string out of range, and a Go pointer that is handed to Whisker nil. A call
+  string, a slice or an array out of range, a `make` of a length out of range,
+  a write to a nil map, and a Go pointer that is handed to Whisker nil. A call
   of a function that can
   stop can stop too. `Whisker.Defect` is an `inductive` written at the top of
   the file, after the namespace, with one constructor for each kind of defect:
@@ -1923,7 +1924,8 @@ Three tools use contracts:
   Go's `int` (`Int32.ofNat s.length` where it is 32 bits). A list can be any
   length, while a string's length is a Go `int`, below 2^63: a theorem assumes
   each `String` parameter is (above), and each string field of a Go struct
-  parameter, nested structs and pointers too, so Go's `len` does not wrap, and
+  parameter, nested structs and pointers too, and each string in a slice, an
+  array or a map of one, so Go's `len` does not wrap, and
   `len(s) <= 9223372036854775807` has a proof. That is the only bound: `len(s) + 1`
   still gives `.error .overflow` of a string of 2^63 - 1 bytes, which the
   program could not hold in memory. `==` and `!=` are the lists' equality and
@@ -2033,6 +2035,58 @@ Three tools use contracts:
   give `.error .index`, as Go panics there (`if i.toInt < 0 || i.toInt >=
   s.length then .error .index`).
 
+  A slice and an array are `List`s of their elements, with the limits `verify`
+  reads them with: a slice or a map from outside is only read, and one the
+  function makes may be written to while it shares nothing, so each is a value
+  and a nil slice the empty list. `len(xs)` is `Int64.ofNat xs.length`,
+  `xs[i]` is `xs[i.toInt.toNat]!` and `xs[i:j]`, `xs[i:]` and `xs[:j]` are as
+  of a string, with `.error .index` where an index is out of range, a bound
+  negative or past the length (a slice from Whisker has no room past its
+  elements), or `i > j`. A slice the function makes is written out
+  (`([a, b] : List Int64)`), `make([]T, n)` (`List.replicate n.toInt.toNat 0`,
+  with `.error .index` where `n` is negative or longer than `verify` lets
+  `make` make) or `nil` (`[]`); `xs[i] = v` binds `xs` to `xs.set
+  i.toInt.toNat v`, after `.error .index` where `i` is out of range, and `xs
+  = append(xs, a, b)` to `xs ++ [a, b]`. An array is a `List` of its length:
+  an index is checked against the length of its type and a constant one not at
+  all, `len` is that length, and assigning one copies it, as a Lean value is.
+  Of an array that `len` reads, or a range that reads no element ranges over,
+  only the calls are evaluated, as gc does: `len(xs[k])` and `for i := range
+  xs[k]` of a `[][3]int` do not check `k`.
+  A range over a slice or an array reads each element at its own index, which
+  is in range, without a check. A map from strings, `map[string]T`, is
+  `Option (List (Whisker.Bytes × T))`: nil is `none`, and a map its entries
+  sorted by the bytes of their keys, with no key twice, so two maps with the
+  same entries are the same value, which can be compared and printed, whatever
+  the order they were put in. A map written out with constant keys is the
+  sorted list (`some [(k1, v1), (k2, v2)]`), and one with other keys puts its
+  entries in turn, a key twice holding its last value; `make` is `some []`.
+  `m[k]` is `(List.lookup k (m.getD [])).getD z`, `z` the zero value of the
+  map's values, `v, ok := m[k]` gives that and `(List.lookup k (m.getD
+  [])).isSome`, `len(m)` is the length of the list and `m == nil` is
+  `m.isNone`. `m[k] = v` gives `some` of the entries with keys before `k`,
+  `(k, v)`, and those after it, after `.error .nil` where `m` is nil, as Go
+  panics there (not where the map was made, written to, or seen not nil by a
+  condition), and `delete(m, k)` takes the entry of `k` out, a nil map staying
+  `none`. A write, `xs[i] = v` or `m[k] = v`, and each entry of a map written
+  out stop where Go stops, in the order gc evaluates them: the function calls
+  of the left side first, with its `len`, `make`, `append`, slice expressions,
+  `&&` and `||`, in the order written, then the value, then what is left of
+  the left side, and only then the check of the index or of nil, so
+  `m[key()] = value()` stops in `key` and `m[xs[i]] = 10 / n` at the
+  division. A theorem assumes of a Go struct parameter that each slice and each
+  map in it is shorter than 2^63 (as a string), each array of its length, and
+  the entries of each map sorted by key (`e.Pairwise (fun a b => a.1 < b.1)`).
+  A Whisker `List[Int]` is handed to a `[]int64` (or a 64-bit `[]int`) as
+  `xs.map Int64.ofInt`, a list of the same Lean type as it is, and an array
+  comes back as a list; a Go result that is a slice, a slice field Whisker
+  reads (a nil slice crosses as `()`, which a `List` does not tell from an
+  empty one), a list handed to an array parameter (the bridge refuses one of
+  another length), and a `Dict` handed to a map are not written. A form
+  `verify` does not read (writing to a slice or a map that could be shared, a
+  range over a map, `append` to another slice) leaves the Go function not pure,
+  with the reason `verify` gives.
+
   A loop that `verify` reads (see [Go functions that are
   pure](#go-functions-that-are-pure)), `for i := a; i < b; i++`, `for i :=
   range n` or `for i, x := range xs`, is a definition of its own, named after
@@ -2059,9 +2113,9 @@ Three tools use contracts:
   inside a loop, `for cond { }`, `break`) leaves the Go function not pure, and
   the program does not check, with the reason `verify` gives.
 
-  A slice, a map, an `error`, several results, a method, and the runes of a
-  string are not written: the Go function is skipped with the reason, and so
-  is a function that calls it. A recursive Go function needs its termination
+  An `error`, several results, a method, and the runes of a string are not
+  written: the Go function is skipped with the reason, and so is a function
+  that calls it. A recursive Go function needs its termination
   shown in Lean, as a Whisker one does; `prove` names it as the file does,
   `### termination lib.Depth`.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
@@ -2073,7 +2127,7 @@ Three tools use contracts:
 
 #### Prove
 
-`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n]`
+`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]`
 writes the file as `export lean` does, asks an AI for the proofs, and checks
 each answer with Lean, which must be installed (`-lean`, by default `lean` on
 the `PATH`). When Lean takes a proof of every theorem, the file is written with
@@ -2092,6 +2146,78 @@ overflows. As an `Int` is Lean's `Int` with its range as a hypothesis, `omega`
 proves what is linear in it: `fn countdown(n Int) Int requires n >= 0 ensures
 result == 0`, which calls itself on `n - 1`, is proved with `omega` showing
 that `n - 1` does not overflow and that the recursion ends.
+
+A proof is about the model, so before the AI is asked, the model is held to
+the program: each definition the file writes is evaluated in Lean and run
+compiled in Go on the same inputs, and the two must agree. A Whisker
+function's inputs are drawn as a `prop_` function's are, and a Go function's
+as `verify` draws them (see [Verify](#verify)): 100 for each definition
+(`WHISKER_PROP_COUNT` changes the number), the edges of each type first, then
+drawn from a seed, `-seed n` (or `WHISKER_PROP_SEED`; one is drawn when
+neither is given). Where Go returns, Lean must give the same value, `.ok` of it
+for a definition that gives an Except. Where Go stops on a defect, Lean must
+give `.error` of the same kind: `.divByZero`, `.overflow`, `.shift` for a
+negative shift count, `.nil`, `.index` for an index or a slice out of range,
+or `.panic`. An input the function's `requires` refuses, one on which it stops
+on a contract (a call's `requires`, or its own `ensures`), one that runs Go out
+of its 64 MB of stack, and one Go does not end on within 2 seconds are left
+out, and counted. When the two agree on every input compared, a line on
+standard error says how many were, and the AI is asked:
+
+```text
+compared with Go: half on 53 of 100 inputs (47 refused by its requires), lib.Clamp on 100 inputs (seed 5)
+```
+
+When they differ, the AI is not asked, nothing is written, the exit status is
+1, and the smallest input they differ on is reported, made smaller as a
+`prop_` function's counterexample is, with the function, its file and line,
+and the seed:
+
+```text
+error: The Lean model does not do what the program does, so no proof is asked for:
+  differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)
+```
+
+Lean is given 10 minutes to take the definitions, as long as it has to check
+the file, and then 30 seconds for each input, each its own, however many there
+are. A Lean that does not take the definitions in time is stopped, and the
+definitions it was to evaluate are named. An input it does not evaluate in
+its time is reported in the same way (`not evaluated by Lean: countdown
+(countdown.wsk:1) on n = 7 did not end within 30s, so it is not compared with
+Go (seed 5)`), and the exit status is 1. So is the first it does not
+evaluate in time while a difference is made smaller, on a line of its own
+under the difference (`... did not end within 30s while the difference was
+made smaller, so it is not compared with Go`): shrinking goes on from an
+input tried before it that still differs, and ends there when none does. So it is, with
+nothing asked, for a definition none of whose inputs is compared, and when Lean cannot evaluate the
+file. A definition with a parameter or a result of a type the comparison does
+not draw or read yet is left out, and the rest are compared: a Whisker
+function's inputs are `Int`, `UInt`, `Bool`, `Float` and `String` values and
+lists and tuples of them, so one that takes or gives a struct or sum type of
+the program, an `Option` or a `Result` is not compared. A line under the count
+names each one left out, and why:
+
+```text
+not compared with Go: firstOf (points.wsk:6), as its parameter p is of the type Point, which the comparison does not draw yet
+```
+
+A recursive definition is evaluated with its termination
+left unproved (`decreasing_by all_goals sorry`) in a file only the comparison
+reads: the AI is still asked for the proofs of the file `export lean` writes.
+`export lean` needs no Lean and compares nothing.
+
+To compare, `prove` builds the program and runs it, as `verify` does (see
+[Verify](#verify)): the Whisker functions are built from the file's
+declarations, with none of its top level's effects, and called on the inputs,
+and the Go functions the file writes are built and run as `verify` runs them.
+A file with `import go` has its modules fetched and its packages compiled, as a
+build does. Each run is in an empty temporary directory, with nothing of the
+environment but `PATH`, `TMPDIR`, `SYSTEMROOT` when it is set, and a `HOME` of
+its own. That is not a sandbox: the runs can read and write any file the user
+can, and the runtime of Whisker the compiler chose (the Whisker source tree at
+or above the working directory or its own executable, or, with none, the
+release it requires) has its initialization code run. So run `prove`, as
+`verify` and `check`, only on a file and in a checkout you trust.
 
 The AI is a command (`-ai`, by default `claude -p`): the prompt goes to its
 standard input, and its standard output is the answer. The command line is
