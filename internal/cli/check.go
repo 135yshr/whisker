@@ -12,14 +12,16 @@ func runCheckCommand(args []string) {
 }
 
 // runCheck is the one gate to put in CI or an agent hook. It runs verify -strict
-// on the files and, with -since, guard -since on the same files. Both always
-// run, so the person sees every problem and not only the first. It answers 1 when
-// either one failed, and 0 when both passed. With no files at all it refuses,
-// once, unless -allow-empty is given: then it passes with a note.
+// on the files, with -since guard -since on the same files, and prove -check on
+// the proof file of each file that has one beside it (see checkLean), unless
+// -no-lean is given. Each always runs, so the person sees every problem and not
+// only the first. It answers 1 when one failed, and 0 when all passed. With no
+// files at all it refuses, once, unless -allow-empty is given: then it passes
+// with a note.
 func runCheck(args []string, stdout, stderr io.Writer) int {
 	since, hasSince := "", false
 	timeout, hasTimeout := "", false
-	allowEmpty, noTry := false, false
+	allowEmpty, noTry, noLean := false, false, false
 	var patterns []string
 	for i := 0; i < len(args); i++ {
 		switch {
@@ -27,6 +29,8 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 			allowEmpty = true
 		case args[i] == "-no-try":
 			noTry = true
+		case args[i] == "-no-lean":
+			noLean = true
 		case args[i] == "-since":
 			if i+1 >= len(args) {
 				fmt.Fprintf(stderr, "error: -since needs a revision\n")
@@ -94,6 +98,9 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		if runGuard(guardArgs, stdout, stderr) != 0 {
 			status = 1
 		}
+	}
+	if checkLean(files, since, noLean, stdout, stderr) != 0 {
+		status = 1
 	}
 
 	if status != 0 {
