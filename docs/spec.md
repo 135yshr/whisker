@@ -2212,7 +2212,9 @@ the proofs it took in that answer, those of theorems no problem is put on, are
 kept, and the tries after it ask the AI only for the others. They are kept only
 when Lean found no problem outside the proofs of theorems, which could be in
 what a proof rests on. A section of a later answer for a proof kept is not
-used, as with a proof kept from the file of `-o`. When the tries run out with some theorems proved, the file is written
+used, as with a proof kept from the file of `-o`. When the tries run out, or
+a theorem is refused (see [A theorem the program breaks](#a-theorem-the-program-breaks)),
+with some theorems proved, the file is written
 all the same, to standard output or to `-o`, with the proofs Lean took, a
 `sorry` for each other theorem, and a first line that says it is incomplete:
 
@@ -2320,8 +2322,10 @@ its theorems states that it gives `.ok`. A clause that can stop itself, as one
 that divides by a parameter can, is stated to give `.ok true`, so a defect
 refutes its theorem too, when no other clause of the function can stop (where
 two can, which one stopped is not known). The AI is not asked for a theorem
-refused, its `sorry` stays in the file written, and it is reported with the
-counterexample in the words `verify` uses; the exit status is 1:
+refused, its `sorry` stays in the file written, to standard output or to
+`-o`, with the proofs Lean took of the others (when it took none, nothing is
+written), and it is reported with the counterexample in the words `verify`
+uses; the exit status is 1:
 
 ```text
 refused: SIGN_1 (counterexample)
@@ -2331,6 +2335,10 @@ refused: SIGN_1 (counterexample)
 proved: same_ensures_1
 error: A counterexample shows SIGN_1 false, so no proof was asked for; the file is written with the proofs Lean took and a sorry for each other
 ```
+
+A theorem refused is reported when a later step fails too: when the AI command
+is not found or cannot be run, Lean cannot be run, or the file cannot be
+written, the `refused:` lines come before the error.
 
 A counterexample that breaks only what the theorem does not state, another
 `ensures` clause of the function, or the `requires` of a function it calls,

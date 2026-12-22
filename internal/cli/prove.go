@@ -249,25 +249,28 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 		Kept:        kept,
 		Refused:     found.refused,
 	})
-	if noAI != nil {
-		fmt.Fprintf(stderr, "error: %v\n", noAI)
+	// An error after the search would leave the theorems it refused unsaid,
+	// and what shows each false: they are said before it.
+	fail := func(msg string) int {
+		reportRefused(found, stderr)
+		fmt.Fprintln(stderr, msg)
 		return 1
 	}
+	if noAI != nil {
+		return fail("error: " + noAI.Error())
+	}
 	if err != nil {
-		fmt.Fprintf(stderr, "error: %v\n", err)
-		return 1
+		return fail("error: " + err.Error())
 	}
 	// When Lean took the proofs of some theorems and not of the others, the
 	// file is written with those it took, and a sorry for each other.
 	if outcome.Source != "" {
 		if out != "" {
 			if err := writeWhole(out, outcome.Source); err != nil {
-				fmt.Fprintf(stderr, "error: Cannot write %s: %v\n", out, err)
-				return 1
+				return fail("error: Cannot write " + out + ": " + err.Error())
 			}
 		} else if _, err := fmt.Fprint(stdout, outcome.Source); err != nil {
-			fmt.Fprintf(stderr, "error: Cannot write the Lean file: %v\n", err)
-			return 1
+			return fail("error: Cannot write the Lean file: " + err.Error())
 		}
 	}
 	reportTheorems(outcome, out, found.found, stderr)
@@ -344,6 +347,16 @@ func reportTheorems(o leanprove.Outcome, keptFrom string, found map[string][]str
 	if len(o.Other) > 0 {
 		fmt.Fprintln(stderr, "in the last try:")
 		writeSaid(stderr, o.Other)
+	}
+}
+
+// reportRefused writes, as reportTheorems does, each theorem the search
+// refused, with the counterexample that shows it false: for an error that
+// stops prove before it says how each theorem ended.
+func reportRefused(s searched, stderr io.Writer) {
+	for _, name := range s.refused {
+		fmt.Fprintf(stderr, "refused: %s (counterexample)\n", name)
+		writeSaid(stderr, s.found[name])
 	}
 }
 

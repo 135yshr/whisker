@@ -904,9 +904,10 @@ Each theorem is reported on a line of its own, as verify reports each function:
   refused: password3_ensures_1 (counterexample)
 
 A proof Lean takes is kept when another is not: the tries after it ask only for
-the others. When the tries run out with some theorems proved, the file is written
-all the same, with the proofs Lean took, a sorry for each other theorem, and a
-first line that says it is incomplete; the exit status is 1. prove -o with that
+the others. When a theorem is refused or the tries run out, and some theorems are
+proved, the file is written all the same (to standard output or to -o), with the
+proofs Lean took, a sorry for each other theorem, and a first line that says it
+is incomplete; the exit status is 1. prove -o with that
 file asks the AI only for the theorems left, and -check refuses it, as it has a
 sorry.
 
@@ -990,7 +991,8 @@ Flags:
 The exit status is 0 when every theorem is proved, and 1 when the model differs
 from Go, when a theorem is refused, when the tries run out, or when something
 could not be run; nothing is
-written then, but the proofs Lean took when the tries run out. With -check, it is
+written then, but the proofs Lean took when a theorem is refused or the tries
+run out. With -check, it is
 1 when a theorem has no proof of its statement, when a marker is out of place (its
 line is named), when a proof breaks the rules an answer is held to, or when Lean
 does not take the file.

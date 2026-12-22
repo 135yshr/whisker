@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os/exec"
 	"path/filepath"
@@ -133,6 +134,49 @@ func TestProveNoTryLooksForNoCounterexample(t *testing.T) {
 	_, errOut, code = proveFile(t, signSame, "-check", "P.lean", "-no-try")
 	if code != 1 || !strings.Contains(errOut, "error: -check takes no -no-try") {
 		t.Errorf("-check -no-try: code %d:\n%s", code, errOut)
+	}
+}
+
+// [AC2] An error after the search, of the AI or of writing the file, does
+// not leave the theorem it refused unsaid: the theorem and its
+// counterexample come before the error, and once, as when nothing fails.
+func TestProveSaysWhatItRefusedBeforeALaterError(t *testing.T) {
+	proving := func(context.Context, string) (string, error) {
+		return "### proof same_ensures_1\nrfl\n", nil
+	}
+	refusing := func(search, io.Writer) (searched, bool) {
+		return searched{
+			refused: []string{"SIGN_1"},
+			found:   map[string][]string{"SIGN_1": {"counterexample: sign (n = 0)", "breaks: SIGN-1 (ensures result > 0)"}},
+		}, true
+	}
+	const said = "refused: SIGN_1 (counterexample)\n  counterexample: sign (n = 0)\n  breaks: SIGN-1 (ensures result > 0)\n"
+	for _, tc := range []struct {
+		name  string
+		ai    leanprove.AI
+		noAI  bool
+		extra []string
+		want  string
+	}{
+		{name: "the AI stops", ai: func(context.Context, string) (string, error) {
+			return "", errors.New("the AI stopped")
+		}, want: said + "error: the AI could not be asked: the AI stopped\n"},
+		{name: "no AI command", ai: proving, noAI: true, want: said + "error: no AI here\n"},
+		{name: "the file cannot be written", ai: proving, extra: []string{"-o", filepath.Join(t.TempDir(), "missing", "P.lean")},
+			want: said + "error: Cannot write "},
+		{name: "nothing fails", ai: proving, want: said + "proved: same_ensures_1\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withProvers(t, tc.ai, leanRefusingBad)
+			proveSearch = refusing
+			if tc.noAI {
+				proveAI = func(string, string) (leanprove.AI, error) { return nil, errors.New("no AI here") }
+			}
+			_, errOut, code := proveFile(t, signSame, tc.extra...)
+			if code != 1 || !strings.Contains(errOut, tc.want) || strings.Count(errOut, "refused: SIGN_1") != 1 {
+				t.Errorf("code %d:\n%s", code, errOut)
+			}
+		})
 	}
 }
 
