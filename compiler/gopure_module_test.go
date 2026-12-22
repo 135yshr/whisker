@@ -3,7 +3,6 @@ package compiler_test
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -126,7 +125,7 @@ func TestAnOverlayInGOFLAGSStopsTheReader(t *testing.T) {
 	} {
 		t.Run(goflags, func(t *testing.T) {
 			t.Parallel()
-			_, err := buildAndRunFile(t, append(slices.Clip(env), "GOFLAGS="+goflags), filepath.Join(app, "main.wsk"))
+			_, err := buildAndRunFile(t, append(env[:len(env):len(env)], "GOFLAGS="+goflags), filepath.Join(app, "main.wsk"))
 			if err == nil {
 				t.Fatal("should not compile: the function built is not the one on disk")
 			}
