@@ -40,6 +40,10 @@ func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident, parent int) (term
 	if !builtins.Known(id.Name) || t.e.info.TakenByBinding[id] || t.e.info.FuncRefs[id] {
 		return "", "", nil, false
 	}
+	if sb, ok := strBuiltins[id.Name]; ok {
+		term, typ, bad = t.strBuiltin(e, sb, parent)
+		return term, typ, bad, true
+	}
 	arity := map[string]int{"len": 1, "toBytes": 1, "map": 2, "parMap": 2, "filter": 2, "fold": 3}
 	n, written := arity[id.Name]
 	if !written {

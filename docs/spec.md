@@ -1965,10 +1965,30 @@ Three tools use contracts:
   bound there: `ensures map([0], fn(x) { result }) == [0]` of `f(x Int)` is
   `let result := f x; (List.map (fun (x : Int) => result) ...`, and of a
   function that can stop, the name of the `.ok` arm gives way to a name
-  `result` that a clause binds, such as a lambda's parameter (`.ok result_`). Any other builtin (`flatMap`, `keys`, `toString`, ...) is not
-  written yet, called or handed to `map`: the function is skipped, with the
-  builtin named (`skipped: flat (it calls the builtin flatMap, which is not
-  written yet)`).
+  `result` that a clause binds, such as a lambda's parameter (`.ok result_`).
+
+  The builtins of strings are the models of the functions the runtime calls,
+  which the file writes ahead of its definitions (below): `upper(s)` is
+  `strings.ToUpper s`, `lower(s)` `strings.ToLower s`, `trim(s)`
+  `strings.TrimSpace s`, `contains(s, sub)` `strings.Contains s sub`,
+  `split(s, sep)` `strings.Split s sep`, `join(xs, sep)` `strings.Join xs sep`
+  and `replace(s, old, new)` `strings.ReplaceAll s old new`, after `if old = []
+  then .error .panic`, as the runtime stops on an empty string to search for.
+  `indexOf`, `slice` and `pad` count runes, as the runtime does, and are the
+  models of its own functions: `indexOf(s, sub)` is `rt.IndexOf s sub`, the
+  number of runes before the first match, or `-1`; `slice(s, i, j)` is `rt.Slice
+  s i j`, the runes from `i` up to `j`, a negative index counted back from the
+  end and both clamped to the string, written back as UTF-8, so a byte that is
+  not valid UTF-8 comes back as U+FFFD; and `pad(s, n)` is `rt.Pad s n`, `s`
+  with spaces after it up to `n` runes, or before it for a negative `n`, after
+  `if n < -2 ^ 20 || n > 2 ^ 20 then .error .panic`. So `join(split(s, sep),
+  sep) == s` holds of every string and separator, and has a proof by the lemma
+  the file writes beside the models, `strings.Join_Split` (`simp [roundTrip,
+  strings.Join_Split]` of `fn roundTrip(s String, sep String) String ensures
+  result == s { join(split(s, sep), sep) }`). Any other builtin (`flatMap`,
+  `keys`, `toString`, ...) is not written yet, called or handed to `map`: the
+  function is skipped, with the builtin named (`skipped: flat (it calls the
+  builtin flatMap, which is not written yet)`).
 
   The structs, sum types and new types of the program are Lean types, declared
   ahead of the definitions, each after the types it holds, when a definition or
@@ -2163,6 +2183,44 @@ Three tools use contracts:
   wrapped error, a value of an error type of the module) leaves the Go
   function not pure, and the program does not check, with the reason `verify`
   gives.
+
+  A call of a function of `strings`, `unicode` or `unicode/utf8` that `verify`
+  models (see [`strings`, `unicode` and
+  `unicode/utf8`](#strings-unicode-and-unicodeutf8)), from Go or from Whisker,
+  is a call of its Lean model, named as Go names it (`strings.Index s sub`,
+  `unicode.IsUpper r`, `utf8.RuneLen r`), which the file writes once, with the
+  models it calls, ahead of its definitions, between the lines `-- The models
+  of Go's strings, unicode and unicode/utf8, and of the runtime's string
+  builtins, that the file calls.` and `-- End of the models.`; `prove` asks no
+  proof of what is between them, whose termination and lemmas are proved where
+  they are written. Each model is written over the bytes of the string, as Go
+  runs it: a string is read a rune at a time as Go's `range` reads it, a byte
+  that starts no valid UTF-8 sequence U+FFFD of one byte, and a rune written
+  back that is no code point the three bytes of U+FFFD, so each gives what Go
+  gives on a string that is not valid UTF-8 too. An index is a byte offset, an
+  `Int64`, a rune an `Int32` and a byte a `UInt8`, and several results are a
+  product (`strings.Cut` gives `Whisker.Bytes × Whisker.Bytes × Bool`). The
+  classifications and case mappings of `unicode`, and its tables
+  (`unicode.Han`), are the runs of code points of the toolchain's tables, as
+  `verify`'s are. A function handed to one is handed to its model as Go hands
+  it: one of `unicode` by its model (`strings.TrimFunc s unicode.IsSpace`),
+  one of the module by its definition (`strings.IndexFunc s lib.isVowel`),
+  and a table by its runs (`unicode.Is unicode.Han r`, `unicode.In r
+  [unicode.Latin, unicode.Greek]`). `strings.Repeat` gives `.error .panic`
+  where Go panics, on a negative count or a length past the largest `int`; the
+  bound `verify` puts on what it makes is not stated. As `verify` does, a call
+  is refused where the target's `int` is not 64 bits (`skipped: strings.Index
+  (strings.Index is modeled for an int of 64 bits, and this target's int is of
+  32)`) and where a function of the module handed to it can panic (`skipped:
+  strings.IndexFunc (the function lib.odd given to strings.IndexFunc may panic,
+  which is not supported)`), and the function that makes the call is skipped
+  (`skipped: lib.Odd (it calls strings.IndexFunc, which cannot be
+  exported)`). A call of a function of `regexp`, `encoding/json` or `time`
+  skips its function the same way, as their models are left to issues of their
+  own (`skipped: regexp.MatchString (regexp.MatchString is not written in Lean
+  yet: its model is left to an issue of its own)`). Each model is compared
+  with Go on strings that are not valid UTF-8, empty strings and separators,
+  and matches that overlap, and the builtins of strings with the runtime.
 
   The runes of a string are not written: the Go function is skipped with the
   reason, and so is a function that calls it. A recursive Go function needs
