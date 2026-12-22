@@ -2179,7 +2179,7 @@ Three tools use contracts:
 
 #### Prove
 
-`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]`
+`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n] [-no-try]`
 writes the file as `export lean` does, asks an AI for the proofs, and checks
 each answer with Lean, which must be installed (`-lean`, by default `lean` on
 the `PATH`). When Lean takes a proof of every theorem, the file is written with
@@ -2191,8 +2191,10 @@ When the tries run out, the exit status is 1.
 Each theorem is reported on a line of its own on standard error, as `verify`
 reports each function: `proved:` when Lean took its proof, with `(kept from
 proofs.lean)` when the proof is one of the file of `-o` (see [The proof
-file](#the-proof-file)), and `failed:` with the tries when it did not, followed
-by what Lean said of its proof in the last try. What was wrong with the last
+file](#the-proof-file)), `refused:` when a counterexample shows it false (see
+[A theorem the program breaks](#a-theorem-the-program-breaks)), and `failed:`
+with the tries when it did not, followed by what Lean said of its proof in the
+last try and what was found of its function. What was wrong with the last
 try outside the proofs of theorems, an answer turned away before Lean saw it, or
 a problem in the lemmas, a definition or a termination proof, follows under `in
 the last try:`.
@@ -2210,7 +2212,9 @@ the proofs it took in that answer, those of theorems no problem is put on, are
 kept, and the tries after it ask the AI only for the others. They are kept only
 when Lean found no problem outside the proofs of theorems, which could be in
 what a proof rests on. A section of a later answer for a proof kept is not
-used, as with a proof kept from the file of `-o`. When the tries run out with some theorems proved, the file is written
+used, as with a proof kept from the file of `-o`. When the tries run out, or
+a theorem is refused (see [A theorem the program breaks](#a-theorem-the-program-breaks)),
+with some theorems proved, the file is written
 all the same, to standard output or to `-o`, with the proofs Lean took, a
 `sorry` for each other theorem, and a first line that says it is incomplete:
 
@@ -2303,6 +2307,68 @@ can, and the runtime of Whisker the compiler chose (the Whisker source tree at
 or above the working directory or its own executable, or, with none, the
 release it requires) has its initialization code run. So run `prove`, as
 `verify` and `check`, only on a file and in a checkout you trust.
+
+##### A theorem the program breaks
+
+A theorem the program breaks cannot be proved, so before the AI is asked, the
+function each theorem is about is verified as `whisker verify` verifies it
+(see [Verify](#verify)): z3 looks for a counterexample, which is run to
+confirm it, an input z3 finds and cannot confirm is run, and the contract of a
+function z3 does not prove is tried on generated inputs, from the seed of the
+comparison. A theorem is refused when a run broke on its function's
+counterexample, and what the run broke is what the theorem states: its own
+`ensures` clause, or, for a function that can stop, a defect in its body or
+in a function the body calls, since each of its theorems states that it gives
+`.ok`. A clause that can stop itself, as one that divides by a parameter can,
+is stated to give `.ok true`, so a defect in that clause refutes its theorem
+too. A defect in another clause refutes neither. When the function could
+have stopped in more than one of these places, the body and a clause or two
+clauses, the counterexample is run again to find where: the body with no
+`ensures` checked (a defect there is the body's), then, when the body returns,
+each clause that can stop on its own. Where that cannot be found, as for a
+counterexample the trial found, a defect refutes none of them, and the AI is
+asked. Every run is of the program `export lean` read, not of the file as it
+is when the run is made, so a file saved again while `prove` runs does not
+change what a counterexample is of. The AI is not asked for a theorem
+refused, its `sorry` stays in the file written, to standard output or to
+`-o`, with the proofs Lean took of the others (when it took none, nothing is
+written), and it is reported with the counterexample in the words `verify`
+uses; the exit status is 1:
+
+```text
+refused: SIGN_1 (counterexample)
+  counterexample: sign (n = 5)
+  breaks: SIGN-1 (ensures result > 0)
+  confirmed by a run: sign.wsk:1:1: contract violated: sign ensures result > 0
+proved: same_ensures_1
+error: A counterexample shows SIGN_1 false, so no proof was asked for; the file is written with the proofs Lean took and a sorry for each other
+```
+
+A theorem refused is reported when a later step fails too: when the AI command
+is not found or cannot be run, Lean cannot be run, or the file cannot be
+written, the `refused:` lines come before the error.
+
+A counterexample that breaks only what the theorem does not state, another
+`ensures` clause of the function (a defect in it as well), or the `requires`
+of a function it calls, which the model does not check, refuses nothing. The AI is asked for that
+theorem, as it is for one whose function z3 proves or leaves `unknown`, or
+that no run broke. A theorem the AI does not prove is reported with what was
+found of its function, so that a hard theorem can be told from a doubtful one:
+`proved by z3, as verify proves it`, what the trial came to (`tried: 100
+generated inputs did not break it, seed 42`), or the counterexample that
+refused nothing.
+
+```text
+failed: same_ensures_1 (after 5 tries)
+  Proof.lean:31:2: error: unsolved goals
+  tried: 100 generated inputs did not break it, seed 42
+```
+
+With no z3 on the `PATH`, the trial alone is run, and a note on standard error
+says that z3 was not used. `-no-try` looks for no counterexample, as `verify
+-no-try` runs nothing to try a function: every theorem is asked for, as
+before. `prove -check`, which asks no AI, looks for none, and takes no
+`-no-try`.
 
 The AI is a command (`-ai`, by default `claude -p`): the prompt goes to its
 standard input, and its standard output is the answer. The command line is
@@ -2403,7 +2469,9 @@ outside the markers, is not what Lean checks. Then:
 proof whose statement did not change is checked by Lean in the file as the
 source exports it now, with a `sorry` for each theorem left, and kept when
 Lean takes it. A proof that uses a theorem left with a `sorry` rests on that
-`sorry` too, and is kept all the same: it has none of its own. The AI is then
+`sorry` too, and is kept all the same: it has none of its own. When a theorem
+is refused (see [Prove](#prove)), such a proof is not kept, as the `sorry` may
+be that of the theorem refused, which no proof may rest on. The AI is then
 asked only for the others, those whose statement changed, those with no proof,
 and those Lean refuses since a definition they read changed, and the proofs
 kept stay as they were: a section of the AI's answer for one of them is not

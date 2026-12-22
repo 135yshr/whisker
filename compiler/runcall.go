@@ -23,9 +23,11 @@ import (
 // RunCallTimeout is how long a run of RunCall may take.
 const RunCallTimeout = 30 * time.Second
 
-// RunCall builds the program in srcPath as one that does nothing but call fn
-// on args, each a Whisker expression, and runs it: verify asks it whether a
-// counterexample the solver found breaks the function in Go too.
+// RunCall builds source, the program of the file at srcPath as it was read,
+// as one that does nothing but call fn on args, each a Whisker expression,
+// and runs it: verify asks it whether a counterexample the solver found breaks
+// the function in Go too. The bytes are given, not read again, so that what
+// runs is the program the counterexample is of, though the file changes.
 //
 // Only the program's declarations are kept (see declarationsOf): its top
 // level is where it has effects, and a run that confirms a counterexample
@@ -51,15 +53,58 @@ const RunCallTimeout = 30 * time.Second
 // A Rune that is no code point has no literal either: it is written as a
 // placeholder rune literal, and runes maps each placeholder to the Rune it
 // stands for, put in the literal's place in the same way.
-func (c *Compiler) RunCall(srcPath, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
-	source, err := os.ReadFile(srcPath)
-	if err != nil {
-		return "", &ReadError{Path: srcPath, Err: err}
-	}
+func (c *Compiler) RunCall(srcPath string, source []byte, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
+	return c.runCall(srcPath, source, fn, args, raw, runes, nil)
+}
+
+// RunCallChecking is RunCall, with the ensures of no function checked but
+// clauses, the ensures of fn at those indexes, its first 0: with none, the
+// run checks no ensures at all. Each requires is checked as RunCall checks
+// it. prove asks it whether a run that stopped on a defect stopped in the
+// body of fn, or of a function it calls, or in which clause of its ensures.
+func (c *Compiler) RunCallChecking(srcPath string, source []byte, fn string, clauses []int, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
+	return c.runCall(srcPath, source, fn, args, raw, runes, func(decls []ast.Stmt) error {
+		found := false
+		for _, s := range decls {
+			f, ok := s.(*ast.FuncStmt)
+			if !ok {
+				continue
+			}
+			var kept []ast.Expr
+			var ids []string
+			if f.Name == fn {
+				found = true
+				for _, i := range clauses {
+					if i < 0 || i >= len(f.Ensures) {
+						return fmt.Errorf("error: %s has no ensures clause %d", fn, i+1)
+					}
+					kept = append(kept, f.Ensures[i])
+					ids = append(ids, f.EnsuresID(i))
+				}
+			}
+			f.Ensures, f.EnsuresIDs = kept, ids
+		}
+		if !found {
+			return fmt.Errorf("error: %s is not a function of the program", fn)
+		}
+		return nil
+	})
+}
+
+// runCall is RunCall, with the program's declarations changed by checking,
+// when it is not nil, before the call is put after them.
+func (c *Compiler) runCall(srcPath string, source []byte, fn string, args []string, raw map[string]string, runes map[rune]rune, checking func([]ast.Stmt) error) (string, error) {
 	name := filepath.Base(srcPath)
 	prog, err := c.parse(string(source), name)
 	if err != nil {
 		return "", err
+	}
+	prog.Stmts = declarationsOf(prog)
+	if checking != nil {
+		err = checking(prog.Stmts)
+		if err != nil {
+			return "", err
+		}
 	}
 	// The program prints a mark right before the call, so that a run that
 	// stops before it, on a binding that is kept, is told from one the
@@ -79,7 +124,7 @@ func (c *Compiler) RunCall(srcPath, fn string, args []string, raw map[string]str
 	if err != nil {
 		return "", err
 	}
-	prog.Stmts = append(declarationsOf(prog), call.Stmts...)
+	prog.Stmts = append(prog.Stmts, call.Stmts...)
 
 	site, err := newBuildSite("whisker-confirm-*", srcPath)
 	if err != nil {

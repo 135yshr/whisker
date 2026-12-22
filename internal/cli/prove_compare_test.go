@@ -262,14 +262,15 @@ func TestExportLeanComparesNothing(t *testing.T) {
 
 // An index of a list out of its range stops the program with Whisker's own
 // defect, "Index 0 out of range", and the model with .error .index: the two
-// agree, and the AI is asked (#196, #198).
+// agree, and the AI is asked (#196, #198). -no-try leaves out the search for
+// a counterexample, which the defect would refuse the theorem on (#208).
 func TestProveTakesAListIndexOutOfRangeAsTheSameDefect(t *testing.T) {
 	short.Skip(t)
 	ai, calls := countingAI("### proof pick_ensures_1\nsimp\n")
 	withAI(t, ai)
 	t.Setenv("WHISKER_PROP_COUNT", "40")
 	src := "fn pick(xs List[Int], i Int) Int\n  ensures true\n{\n  xs[i]\n}\n"
-	_, errOut, _ := proveFile(t, src, "-seed=5", "-tries=1")
+	_, errOut, _ := proveFile(t, src, "-seed=5", "-tries=1", "-no-try")
 	if *calls != 1 || !strings.Contains(errOut, "compared with Go: pick on 40 inputs (seed 5)\n") {
 		t.Errorf("asked %d times:\n%s", *calls, errOut)
 	}

@@ -50,7 +50,7 @@ func TestALoopsDefinitionIsNotAskedForItsTermination(t *testing.T) {
 	if !slices.Equal(f.Defs, []string{"lib.Count.loop1", "lib.Count", "count"}) || !slices.Equal(f.Measured, []string{"lib.Count.loop1"}) {
 		t.Errorf("defs %v, measured %v", f.Defs, f.Measured)
 	}
-	if prompt := f.prompt("", f.Theorems, nil, false, "", nil); !strings.Contains(prompt, "may need a termination section: lib.Count, count\n") {
+	if prompt := f.prompt("", f.Theorems, nil, nil, false, "", nil); !strings.Contains(prompt, "may need a termination section: lib.Count, count\n") {
 		t.Errorf("the prompt asks for the loop's termination:\n%s", prompt)
 	}
 	if _, perr := f.ParseReply("### termination lib.Count.loop1\ndecreasing_by omega\n"); perr == nil || !strings.Contains(perr.Error(), "written under it already") {

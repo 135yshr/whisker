@@ -40,11 +40,12 @@ var toolchainUnicode = func() (string, error) {
 	return verify.GoRootUnicode(root)
 }
 
-// runCall runs the function fn of the program in path on args (see
-// verify.Report.Raw for raw and verify.Report.Runes for runes), built as
-// `whisker run` builds it (see compiler.RunCall). A test stands in a run.
-var runCall = func(path, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
-	return compiler.New(nil).RunCall(path, fn, args, raw, runes)
+// runCall runs the function fn of source, the program of the file at path
+// as it was read, on args (see verify.Report.Raw for raw and
+// verify.Report.Runes for runes), built as `whisker run` builds it (see
+// compiler.RunCall). A test stands in a run.
+var runCall = func(path string, source []byte, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
+	return compiler.New(nil).RunCall(path, source, fn, args, raw, runes)
 }
 
 // propSettings is the seed and the number of inputs that the Go functions of
@@ -211,19 +212,25 @@ func (c *goComparer) build(funcs []*goreader.Func) (verify.GoRun, error) {
 	return newGoRun(verify.GoBuild{Dir: dir, Go: goCmd}, funcs)
 }
 
-// confirmInGo runs each function of the file that reads Go, and has a
-// counterexample, on it, built as `whisker run` builds it but with none of
+// confirmInGo runs each function of source, the file at path as it was
+// read, that reads Go, and has a counterexample, on it, built as `whisker run` builds it but with none of
 // the effects of the file's top level (see compiler.RunCall): the counterexample
 // is one only if the run breaks too, on a contract or a defect. One the run
 // does not break, or that could not be run, is unknown.
-func confirmInGo(path string, order []*ast.FuncStmt, outcomes map[string]*outcome) {
+func confirmInGo(path string, source []byte, order []*ast.FuncStmt, outcomes map[string]*outcome) {
+	confirmByRun(path, source, order, outcomes, false)
+}
+
+// confirmByRun is confirmInGo, for every function with a counterexample when
+// all is set: prove refuses a theorem only on a counterexample a run broke on.
+func confirmByRun(path string, source []byte, order []*ast.FuncStmt, outcomes map[string]*outcome, all bool) {
 	for _, fn := range order {
 		o := outcomes[fn.Name]
-		if o == nil || o.err != nil || o.skipped != "" || o.rep.Status != verify.Counterexample || len(o.reads) == 0 {
+		if o == nil || o.err != nil || o.skipped != "" || o.rep.Status != verify.Counterexample || len(o.reads) == 0 && !all {
 			continue
 		}
 		call := showCall(fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
-		said, err := runCall(path, fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
+		said, err := runCall(path, source, fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
 		switch {
 		case err != nil:
 			o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown, InGo: o.rep.InGo,

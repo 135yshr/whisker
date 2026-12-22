@@ -87,6 +87,29 @@ type Result struct {
 	Skipped []Skipped
 	// Defs describe the definitions written, in the order of the file.
 	Defs []Def
+	// Theorems are the theorems written, when Options.Theorems, in the order
+	// of the file.
+	Theorems []Theorem
+}
+
+// Theorem is a theorem the file states: its name as the file writes it
+// (half_ensures_1, PASSWORD_1, «end_ensures_1»), and the function and the
+// ensures clause, by its index in Func.Ensures, whose statement it is.
+// `prove` reads it to know which function a theorem is about.
+type Theorem struct {
+	Name   string
+	Func   *ast.FuncStmt
+	Clause int
+	// Stops says that the clause itself can stop, as a division by a
+	// parameter can: the theorem states that it gives `.ok true`, whether or
+	// not the function can stop.
+	Stops bool
+}
+
+// theorem is a theorem and its text.
+type theorem struct {
+	Theorem
+	text string
 }
 
 // Options choose what else is written beside the definitions.
@@ -254,7 +277,10 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 				res.Skipped = append(res.Skipped, Skipped{f.Name + "'s contract", why})
 				continue
 			}
-			thms = append(thms, ts...)
+			for _, t := range ts {
+				thms = append(thms, t.text)
+				res.Theorems = append(res.Theorems, t.Theorem)
+			}
 			usesExcept = usesExcept || stops
 		}
 	}
@@ -1880,7 +1906,7 @@ func (e *exporter) def(n string, b *body) string {
 // taken holds the names a theorem or a hypothesis must not have: the
 // definitions, the types, and the theorems written so far; used gathers the
 // types of the program the theorems written use, which the file declares.
-func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, used map[string]bool) (thms []string, stops bool, reason string) {
+func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, used map[string]bool) (thms []theorem, stops bool, reason string) {
 	if len(fn.Ensures) == 0 {
 		return nil, false, ""
 	}
@@ -1919,7 +1945,10 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		resultName += "_"
 	}
 
+	// clauseStops says that the last clause written can stop.
+	clauseStops := false
 	clause := func(x ast.Expr, result string) (string, string) {
+		clauseStops = false
 		t := e.newTranslator(fn, vars, result)
 		t.st.oneLine = true
 		// The names the clause binds are its locals, as a body's are: an arm
@@ -1936,7 +1965,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 			}
 		}
 		if pre := t.st.take(); len(pre) > 0 {
-			stops = true
+			stops, clauseStops = true, true
 			s = fmt.Sprintf("((%s) : Except %s Bool) = .ok true", t.st.finish(pre, s), e.defect)
 		}
 		return s, ""
@@ -1994,7 +2023,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		}
 		fmt.Fprintf(&hyps, " (%s : %s)", hyp(i+1), s)
 	}
-	var out []string
+	var out []theorem
 	for i, en := range fn.Ensures {
 		var s, why string
 		switch {
@@ -2042,7 +2071,8 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 			}
 		}
 		taken[tn] = true
-		out = append(out, fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s))
+		out = append(out, theorem{Theorem{Name: name(tn), Func: fn, Clause: i, Stops: clauseStops},
+			fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s)})
 	}
 	maps.Copy(used, mine)
 	return out, stops, ""

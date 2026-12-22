@@ -29,10 +29,11 @@ type ContractTrials struct {
 	NotTried map[string]string
 }
 
-// TryContracts builds the program in srcPath as one that does nothing but try
-// the contracts of fns, pure functions of it, on generated inputs (see
-// rttesting.TrialContract), count inputs each from seed, and runs it: verify
-// asks it about a function it did not prove.
+// TryContracts builds source, the program of the file at srcPath as it was
+// read, as one that does nothing but try the contracts of fns, pure functions
+// of it, on generated inputs (see rttesting.TrialContract), count inputs each
+// from seed, and runs it: verify asks it about a function it did not prove.
+// The bytes are given, as RunCall is given them.
 //
 // The program is built and run as RunCall builds and runs it: its
 // declarations alone (see declarationsOf), never a program that links a
@@ -40,11 +41,7 @@ type ContractTrials struct {
 // nothing of the environment but what a program needs, once for each function.
 // A function that cannot be tried, or whose run ended before it was tried, is
 // answered in NotTried, and when none can be, nothing is built.
-func (c *Compiler) TryContracts(srcPath string, fns []string, seed uint64, count int) (*ContractTrials, error) {
-	source, err := os.ReadFile(srcPath)
-	if err != nil {
-		return nil, &ReadError{Path: srcPath, Err: err}
-	}
+func (c *Compiler) TryContracts(srcPath string, source []byte, fns []string, seed uint64, count int) (*ContractTrials, error) {
 	name := filepath.Base(srcPath)
 	prog, err := c.parse(string(source), name)
 	if err != nil {

@@ -112,3 +112,42 @@ func TestAGoFunctionsDefinitionIsDescribed(t *testing.T) {
 		t.Errorf("result: %s", got)
 	}
 }
+
+// The export says, of each theorem it writes, its name in the file and the
+// function and clause it states, whether it is named by its position or by
+// the clause's requirement ID.
+func TestEachTheoremNamesItsFunction(t *testing.T) {
+	r := export(t, "fn half(x Int) Int\n  ensures result <= x\n  ensures \"HALF-2\": result >= 0\n{\n  x / 2\n}\n\n"+
+		"fn inc(n Int) Int\n  requires n < 100\n  ensures result > n\n{\n  n + 1\n}\n", withTheorems)
+	want := []struct {
+		name, fn string
+		clause   int
+	}{{"half_ensures_1", "half", 0}, {"HALF_2", "half", 1}, {"inc_ensures_1", "inc", 0}}
+	if len(r.Theorems) != len(want) {
+		t.Fatalf("theorems: %+v", r.Theorems)
+	}
+	for i, w := range want {
+		got := r.Theorems[i]
+		if got.Name != w.name || got.Func == nil || got.Func.Name != w.fn || got.Clause != w.clause {
+			t.Errorf("theorem %d: %+v, want %+v", i, got, w)
+		}
+	}
+}
+
+// The export says of each theorem whether its own clause can stop, so that
+// its statement is that the clause gives `.ok true`: a clause that divides by
+// a parameter can, whether or not the function can, and one that does not
+// cannot, even of a function that can stop.
+func TestEachTheoremSaysWhetherItsClauseCanStop(t *testing.T) {
+	r := export(t, "fn keep(x Int, d Int) Int\n  ensures result / d == x / d\n  ensures result == x\n{\n  x\n}\n\n"+
+		"fn half(x Int, y Int) Int\n  ensures result == x / y\n  ensures result <= x || result > x\n{\n  x / y\n}\n", withTheorems)
+	want := map[string]bool{"keep_ensures_1": true, "keep_ensures_2": false, "half_ensures_1": true, "half_ensures_2": false}
+	if len(r.Theorems) != len(want) {
+		t.Fatalf("theorems: %+v", r.Theorems)
+	}
+	for _, got := range r.Theorems {
+		if got.Stops != want[got.Name] {
+			t.Errorf("%s: Stops %v", got.Name, got.Stops)
+		}
+	}
+}

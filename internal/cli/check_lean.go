@@ -202,12 +202,12 @@ type leanDefs struct {
 // exportedDefs exports the program at path as prove does, and answers its
 // definitions; ok is false when it cannot be exported.
 func exportedDefs(path string) (d leanDefs, ok bool) {
-	res, _, _, release, ok := exportLeanKeeping(path, io.Discard)
+	ex, release, ok := exportLeanKeeping(path, io.Discard)
 	release()
 	if !ok {
 		return d, false
 	}
-	return leanDefs{res: res, bodies: defBodies(res.Source)}, true
+	return leanDefs{res: ex.res, bodies: defBodies(ex.res.Source)}, true
 }
 
 // defLine starts a definition of a file export lean wrote.

@@ -10,16 +10,18 @@ import (
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
 
-// tryContracts tries the contracts of fns, functions of the program in path,
-// on generated inputs (see compiler.TryContracts), with the inputs z3 finds
-// to satisfy their requires run first. A test stands in a trial.
-var tryContracts = func(path string, fns []string, seed uint64, count int) (*compiler.ContractTrials, error) {
+// tryContracts tries the contracts of fns, functions of source, the program
+// of the file at path as it was read, on generated inputs (see
+// compiler.TryContracts), with the inputs z3 finds to satisfy their requires
+// run first. A test stands in a trial.
+var tryContracts = func(path string, source []byte, fns []string, seed uint64, count int) (*compiler.ContractTrials, error) {
 	c := compiler.New(nil)
 	useSolver(c)
-	return c.TryContracts(path, fns, seed, count)
+	return c.TryContracts(path, source, fns, seed, count)
 }
 
-// runCandidates runs each function of the file that is unknown with an input
+// runCandidates runs each function of source, the file at path as it was
+// read, that is unknown with an input
 // the solver found and could not confirm (see verify.Report.Args) on that
 // input, built as confirmInGo builds it. A run that breaks is a counterexample,
 // confirmed by the run; one that returns, stops on the function's own requires
@@ -28,13 +30,13 @@ var tryContracts = func(path string, fns []string, seed uint64, count int) (*com
 // of a callee is the function's to satisfy, so a run that breaks one is a
 // counterexample. What breaks is what the run broke, which is not always the
 // clause the solver named.
-func runCandidates(path string, order []*ast.FuncStmt, outcomes map[string]*outcome) {
+func runCandidates(path string, source []byte, order []*ast.FuncStmt, outcomes map[string]*outcome) {
 	for _, fn := range order {
 		o := outcomes[fn.Name]
 		if o == nil || o.err != nil || o.skipped != "" || o.rep.Status != verify.Unknown || len(o.rep.Args) != len(fn.Params) || len(fn.Params) == 0 {
 			continue
 		}
-		said, err := runCall(path, fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
+		said, err := runCall(path, source, fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
 		if err != nil || said == "" {
 			continue
 		}
@@ -82,14 +84,14 @@ func withoutPosition(line string) string {
 	return line
 }
 
-// tryUnproved tries, on generated inputs, the contract of each function of the
-// file that verify did not prove, skipped or unknown, and that has an ensures
+// tryUnproved tries, on generated inputs, the contract of each function of
+// source, the file at path as it was read, that verify did not prove, skipped or unknown, and that has an ensures
 // for a run to check. A run that breaks it is a counterexample, found by a
 // run. One no input broke keeps its status, since a trial is not a proof,
 // and says what was tried, as does one that could not be tried. The inputs
 // are drawn as settings say; the error is a setting that is not valid, which
 // stops the whole run.
-func tryUnproved(path string, order []*ast.FuncStmt, outcomes map[string]*outcome, settings *propSettings) error {
+func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map[string]*outcome, settings *propSettings) error {
 	var fns []string
 	for _, fn := range order {
 		o := outcomes[fn.Name]
@@ -105,7 +107,7 @@ func tryUnproved(path string, order []*ast.FuncStmt, outcomes map[string]*outcom
 	if err != nil {
 		return err
 	}
-	trials, err := tryContracts(path, fns, seed, count)
+	trials, err := tryContracts(path, source, fns, seed, count)
 	if err != nil {
 		for _, name := range fns {
 			outcomes[name].trial = "not tried: " + firstLine(err.Error())
@@ -127,6 +129,7 @@ func tryUnproved(path string, order []*ast.FuncStmt, outcomes map[string]*outcom
 			o.skipped = ""
 			o.rep = verify.Report{Func: name, Status: verify.Counterexample, Detail: t.Args, Violates: t.Breaks}
 			o.trial = fmt.Sprintf("found by a run on generated inputs, seed %d", t.Seed)
+			o.found = true
 		case rttesting.TrialPassed:
 			o.trial = fmt.Sprintf("tried: %d generated inputs did not break it, seed %d", t.Cases, t.Seed)
 			if t.Solved > 0 {
