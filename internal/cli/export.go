@@ -89,27 +89,28 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 // telling stderr what was skipped and why nothing could be written. ok is
 // false when there is nothing to show for it.
 func exportLean(file string, stderr io.Writer) (res *leanexport.Result, ok bool) {
-	res, _, release, ok := exportLeanKeeping(file, stderr)
+	res, _, _, release, ok := exportLeanKeeping(file, stderr)
 	release()
 	return res, ok
 }
 
-// exportLeanKeeping is exportLean, answering as well the Go packages the
-// program was checked with, which are kept until release is called: prove
-// builds the Go functions where they were read. release is never nil.
-func exportLeanKeeping(file string, stderr io.Writer) (res *leanexport.Result, gp types.GoPackages, release func(), ok bool) {
+// exportLeanKeeping is exportLean, answering as well the bytes of the file it
+// read and the Go packages the program was checked with, which are kept until
+// release is called: prove builds the Whisker functions from the same bytes,
+// and the Go functions where they were read. release is never nil.
+func exportLeanKeeping(file string, stderr io.Writer) (res *leanexport.Result, source []byte, gp types.GoPackages, release func(), ok bool) {
 	release = func() {}
 	source, err := os.ReadFile(file)
 	if err != nil {
 		cannotRead(stderr, file, err)
-		return res, nil, release, false
+		return res, nil, nil, release, false
 	}
 	prog, perrs := whisker.Parse(string(source), file)
 	if len(perrs) > 0 {
 		for _, e := range perrs {
 			fmt.Fprintln(stderr, e)
 		}
-		return res, nil, release, false
+		return res, nil, nil, release, false
 	}
 	// A program that imports Go has the packages read as a build reads them,
 	// as check and verify do: whether what it calls is pure, and what the
@@ -117,7 +118,7 @@ func exportLeanKeeping(file string, stderr io.Writer) (res *leanexport.Result, g
 	gp, rel, gerr := compiler.New(nil).GoPackages(prog, file)
 	if gerr != nil {
 		report(stderr, gerr)
-		return res, nil, release, false
+		return res, nil, nil, release, false
 	}
 	keep := false
 	defer func() {
@@ -134,7 +135,7 @@ func exportLeanKeeping(file string, stderr io.Writer) (res *leanexport.Result, g
 		for _, e := range terrs {
 			fmt.Fprintln(stderr, e)
 		}
-		return res, nil, release, false
+		return res, nil, nil, release, false
 	}
 
 	res = leanexport.Export(prog, info, leanexport.Options{
@@ -147,8 +148,8 @@ func exportLeanKeeping(file string, stderr io.Writer) (res *leanexport.Result, g
 	}
 	if len(res.Exported) == 0 {
 		fmt.Fprintln(stderr, "error: No functions to export: a function needs to be pure and to use only what Lean can say")
-		return res, nil, release, false
+		return res, nil, nil, release, false
 	}
 	keep = true
-	return res, gp, rel, true
+	return res, source, gp, rel, true
 }

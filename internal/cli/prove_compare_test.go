@@ -174,6 +174,73 @@ func TestProveHoldsTheModelOfAGoFunctionToGo(t *testing.T) {
 	}
 }
 
+// A Go function with a loop is compared with Go as a whole: the definition its
+// loop is written as stays in the model, and is held to Go through it.
+func TestProveComparesAGoFunctionWithALoop(t *testing.T) {
+	short.Skip(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn printable(s String) Bool\n  ensures result || !result\n{\n  lib.printable(s)\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
+		"package lib\n\nfunc Printable(s string) bool {\n\tfor i := 0; i < len(s); i++ {\n\t\tif s[i] < 0x21 || s[i] > 0x7e {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true\n}\n")
+	t.Setenv("WHISKER_PROP_COUNT", "30")
+	ai, calls := countingAI("")
+	withAI(t, ai)
+	var errOut bytes.Buffer
+	code := runProve([]string{path, "-seed", "4", "-tries", "1"}, io.Discard, &errOut)
+	if code != 1 || *calls != 1 || !strings.Contains(errOut.String(), "compared with Go: lib.Printable on 30 inputs, printable on 30 inputs (seed 4)\n") ||
+		strings.Contains(errOut.String(), "not compared") {
+		t.Fatalf("code %d, %d calls:\n%s", code, *calls, errOut.String())
+	}
+
+	// A loop that goes on past a byte that is not printable differs.
+	withAI(t, ai)
+	withPlant(t, replaced(t, "      pure (some false)\n", "      lib.Printable.loop1 s hi (k + 1)\n"))
+	errOut.Reset()
+	code = runProve([]string{path, "-seed", "4"}, io.Discard, &errOut)
+	if code != 1 || *calls != 1 || !strings.Contains(errOut.String(), "  differs from Go: lib.Printable (lib/lib.go:3) on s = ") {
+		t.Errorf("code %d, %d calls:\n%s", code, *calls, errOut.String())
+	}
+}
+
+// A Go function is given each input with a time and a stack of its own: an
+// input on which it recurses past its stack is left out and counted, and the
+// rest are compared.
+func TestProveLeavesOutAnInputThatRunsAGoFunctionOutOfStack(t *testing.T) {
+	short.Skip(t)
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn down(n Int) Int\n  ensures true\n{\n  lib.down(n)\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
+		"package lib\n\nfunc Down(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn Down(n-1) + 1\n}\n")
+	t.Setenv("WHISKER_PROP_COUNT", "5")
+	ai, calls := countingAI("")
+	withAI(t, ai)
+	var errOut bytes.Buffer
+	code := runProve([]string{path, "-seed", "2", "-tries", "1"}, io.Discard, &errOut)
+	if code != 1 || *calls != 1 || !strings.Contains(errOut.String(), "compared with Go: lib.Down on ") ||
+		!strings.Contains(errOut.String(), " of 5 inputs (") || !strings.Contains(errOut.String(), " ran out of stack in Go)") {
+		t.Errorf("code %d, %d calls:\n%s", code, *calls, errOut.String())
+	}
+}
+
+// A function that takes a struct is not compared yet: it is left out, with
+// why, and the plain function beside it is compared, and the AI asked.
+func TestProveLeavesOutAFunctionOfAStructAndComparesTheRest(t *testing.T) {
+	short.Skip(t)
+	ai, calls := countingAI(halfProof)
+	withAI(t, ai)
+	t.Setenv("WHISKER_PROP_COUNT", "20")
+	src := "type Point struct {\n  x Int\n  y Int\n}\n\nfn firstOf(p Point) Int {\n  p.x\n}\n\n" +
+		"fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n"
+	out, errOut, code := proveFile(t, src, "-tries=1", "-seed", "5")
+	if code != 0 || *calls != 1 || !strings.Contains(out, "theorem half_ensures_1") {
+		t.Fatalf("code %d after %d calls:\n%s", code, *calls, errOut)
+	}
+	if !strings.Contains(errOut, "compared with Go: half on ") ||
+		!strings.Contains(errOut, "not compared with Go: firstOf (") || !strings.Contains(errOut, "f.wsk:6), as its parameter p is of the type Point, which the comparison does not draw yet\n") {
+		t.Errorf("stderr:\n%s", errOut)
+	}
+}
+
 // [AC7] export lean needs no Lean and compares nothing.
 func TestExportLeanComparesNothing(t *testing.T) {
 	saved := proveCompare

@@ -188,7 +188,7 @@ type leanDefs struct {
 // exportedDefs exports the program at path as prove does, and answers its
 // definitions; ok is false when it cannot be exported.
 func exportedDefs(path string) (d leanDefs, ok bool) {
-	res, _, release, ok := exportLeanKeeping(path, io.Discard)
+	res, _, _, release, ok := exportLeanKeeping(path, io.Discard)
 	release()
 	if !ok {
 		return d, false
