@@ -344,8 +344,7 @@ func TestTheModelsAreGos(t *testing.T) {
 		}
 	}
 	// The checks are shared between two files, each evaluated by a Lean of
-	// its own, at once: those of strings and those of runes, which need
-	// models of their own, so that neither Lean elaborates the other's.
+	// its own, at once: those of strings and those of runes.
 	parts := [][]int{nil, nil}
 	for i := range checks {
 		k := 0
@@ -401,16 +400,12 @@ func TestTheModelsAreGos(t *testing.T) {
 }
 
 // modelsSource is a Lean file that evaluates the checks of the indexes part
-// on every input, with the models they call: it prints each value on a line
+// on every input, with the library's models: it prints each value on a line
 // of its own, after the index of its check.
 func modelsSource(checks []stdCheck, part []int) string {
-	var names []string
-	for _, i := range part {
-		names = append(names, modelRefs(checks[i].lean)...)
-	}
+	// The models are the library's, on Lean's path (see TestMain).
 	var b strings.Builder
-	b.WriteString("namespace Whisker\n\n" + bytesDecl("Bytes") + "\n" + defectDecl("Defect") + "\n")
-	b.WriteString(leanModels("Whisker.Bytes", "Whisker.Defect", names))
+	b.WriteString("import Whisker.Std\n\nnamespace Whisker\n")
 	// Each list of inputs is defined once, and named where it is evaluated
 	// on: most are the strings, which every model of a string is evaluated
 	// on.

@@ -503,6 +503,9 @@ Write the proofs. The definitions and the theorem statements are fixed: you cann
 	if slices.Contains(f.Imports, leanlib.Module) {
 		b.WriteString(libraryPrompt)
 	}
+	if slices.Contains(f.Imports, leanlib.StdModule) {
+		b.WriteString(stdPrompt)
+	}
 	b.WriteString("The file:\n\n```lean\n")
 	b.WriteString(base)
 	b.WriteString("```\n\n")
@@ -599,6 +602,15 @@ they are, with no open, set_option or attribute:
   element.
 - Whisker.getElem!_eq_getElem: l[i]! = l[i] for an index inside the list; Whisker.getElem!_toNat_mem: an
   Int index k with 0 ≤ k < l.length reads an element of l.
+
+`
+
+// stdPrompt tells the AI what the library's models of Go's standard library,
+// which the file imports, hold.
+const stdPrompt = `The file also imports Whisker.Std (import Whisker.Std): the models of the functions of Go's strings,
+unicode and unicode/utf8 and of the string builtins, written over a string's bytes and named as the file
+calls them (Whisker.strings.Index, Whisker.utf8.RuneLen), which simp and unfold can open. Among their
+lemmas: Whisker.strings.Join_Split : strings.Join (strings.Split s sep) sep = s.
 
 `
 

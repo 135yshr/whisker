@@ -857,10 +857,10 @@ builtin is not written yet, and a function that calls one is skipped, the builti
 named.
 
 A call of a function of strings, unicode or unicode/utf8 that verify models, from Go
-or from Whisker, is a call of its Lean model (strings.Index s sub), which the file
-writes once, with the models it calls and their lemmas (strings.Join_Split, which
-proves join(split(s, sep), sep) == s), ahead of its definitions. Each works on bytes
-as Go does, strings that are not valid UTF-8 included. A call of regexp,
+or from Whisker, is a call of its Lean model (strings.Index s sub) in Whisker's Lean
+library, which the file then imports (import Whisker.Std), with the models' lemmas
+(strings.Join_Split proves join(split(s, sep), sep) == s). Each works on bytes as Go
+does, strings that are not valid UTF-8 included. A call of regexp,
 encoding/json or time skips the function: their models are left to issues of their
 own.
 
@@ -1024,7 +1024,8 @@ The file imports Whisker's Lean library (import Whisker), which declares the def
 and a string's bytes and holds lemmas and the tactic whisker for the proofs:
 whisker [clamp, lib.Clamp] unfolds the definitions given and closes what is left of
 the range checks and Go's integers with omega and grind, and whisker_norm only
-rewrites. Its sources are built into whisker: prove builds them with your Lean the
+rewrites. A file that calls a model of Go's strings, unicode or unicode/utf8 imports
+Whisker.Std too. The library's sources are built into whisker: prove builds them with your Lean the
 first time, with no network, in your cache folder (whisker/lean, one folder for each
 version of whisker and each Lean, built once), and puts that folder on Lean's path.
 It needs Lean 4.37.1 up to, but not including, 4.38.0: with another Lean, prove and

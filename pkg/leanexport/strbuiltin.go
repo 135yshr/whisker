@@ -7,8 +7,8 @@ import (
 )
 
 // The string builtins are written as the models of the functions the runtime
-// calls (see runtime/rt/strings.go and textops.go), from the library the
-// file writes ahead of its definitions (see stdmodels.go): upper is
+// calls (see runtime/rt/strings.go and textops.go), those of Whisker's Lean
+// library (lean.StdModule; see stdmodels.go): upper is
 // strings.ToUpper, lower strings.ToLower, trim strings.TrimSpace, contains
 // strings.Contains, split strings.Split, join strings.Join and replace
 // strings.ReplaceAll; indexOf, slice and pad count runes, as the runtime

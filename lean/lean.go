@@ -2,7 +2,7 @@
 // lean` writes imports, the defects, a string's bytes, and the lemmas and the
 // tactic `whisker` that proofs about them use. It is a Lake package of Lean's
 // core alone, no Mathlib; this package embeds the sources of its library
-// Whisker, so that the whisker binary carries the library of its own version,
+// Whisker, with the models of Go's standard library (StdModule), so that the whisker binary carries the library of its own version,
 // installed by Homebrew or by go install alike, and builds it with the user's
 // Lean (see leanprove.BuildLibrary).
 package lean
@@ -35,6 +35,15 @@ var Names = []string{
 	"filter_map_eq_nil_iff_forall", "exists_mem_map_iff", "getElem!_eq_getElem", "getElem!_toNat_mem",
 	"whisker_norm_tactic", "whisker_tactic",
 }
+
+// StdModule is the module of the library with the models of Go's strings,
+// unicode and unicode/utf8, and of the runtime's string builtins: a file that
+// calls one imports it too. StdNames are the first parts of the names it
+// declares inside Namespace, which Module does not.
+const StdModule = "Whisker.Std"
+
+// StdNames are the first parts of the names StdModule declares.
+var StdNames = []string{"strings", "unicode", "utf8", "rt"}
 
 // The Lean versions the library is built and tested with: from MinVersion up
 // to, but not including, BelowVersion. lean-toolchain names the one Lake

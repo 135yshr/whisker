@@ -58,8 +58,14 @@ func TestProveHoldsTheModelsOfStringsToGo(t *testing.T) {
 			path := app(t, c.fns)
 			ai, calls := countingAI("")
 			withAI(t, ai)
-			withPlant(t, replaced(t, "def strings.TrimSpace (s : Whisker.Bytes) : Whisker.Bytes := strings.TrimFunc s unicode.IsSpace\n",
-				"def strings.TrimSpace (s : Whisker.Bytes) : Whisker.Bytes := s\n"))
+			// The model is the library's, so the bug is planted where the file
+			// calls it: each call of TrimSpace gives its string back.
+			withPlant(t, func(src string) string {
+				if !strings.Contains(src, "strings.TrimSpace ") {
+					t.Errorf("no call of strings.TrimSpace in the model:\n%s", src)
+				}
+				return strings.ReplaceAll(src, "strings.TrimSpace ", "id ")
+			})
 			var errOut bytes.Buffer
 			code := runProve(envOf(t), []string{path, "-seed", "6"}, io.Discard, &errOut)
 			if code != 1 || *calls != 0 || !strings.Contains(errOut.String(), c.want) {
