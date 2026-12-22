@@ -142,7 +142,7 @@ func TestBuildModContentQuotesModuleRoot(t *testing.T) {
 // With no version known there is nothing meaningful to pin, and "latest" is not
 // a version. The requirement is left out so `go mod tidy` resolves the import.
 func TestBuildModContentOmitsUnknownVersion(t *testing.T) {
-	t.Parallel()
+	// Not parallel: it sets the package's Version, which buildModContent reads.
 	original := Version
 	t.Cleanup(func() { Version = original })
 	Version = "dev"
@@ -166,7 +166,7 @@ func TestBuildModContentOmitsUnknownVersion(t *testing.T) {
 // published module is pinned by version instead. This is what lets a .wsk file
 // anywhere on disk compile.
 func TestBuildModContentOutsideSourceTree(t *testing.T) {
-	t.Parallel()
+	// Not parallel: it sets the package's Version, which buildModContent reads.
 	original := Version
 	t.Cleanup(func() { Version = original })
 	Version = "0.10.6"
