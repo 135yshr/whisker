@@ -644,16 +644,18 @@ func runEachFrom(bin string, f *goreader.Func, cases [][]rt.Value, perInput time
 		return nil, fmt.Errorf("error: the comparison program could not start for %s: %w", f.Qualified, err)
 	}
 	lines := make(chan string)
-	// readErr is what stopped the reading of a line, once lines is closed.
+	// readErr is what stopped the reading of a line, once lines is closed,
+	// which it is before what is left is drained: a run after it that does
+	// not end does not hold the error up.
 	var readErr error
 	go func() {
-		defer close(lines)
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
 		for sc.Scan() {
 			lines <- sc.Text()
 		}
 		readErr = sc.Err()
+		close(lines)
 		// What is left unread would hold the program up.
 		_, _ = io.Copy(io.Discard, stdout)
 	}()
@@ -664,10 +666,14 @@ func runEachFrom(bin string, f *goreader.Func, cases [][]rt.Value, perInput time
 		select {
 		case line, ok := <-lines:
 			if !ok {
-				werr := cmd.Wait()
 				if readErr != nil {
+					// The program may still be running an input: it is
+					// stopped, not waited for.
+					cancel()
+					_ = cmd.Wait()
 					return nil, fmt.Errorf("error: the comparison program wrote what cannot be read for %s: %w", f.Qualified, readErr)
 				}
+				werr := cmd.Wait()
 				if werr == nil {
 					return nil, fmt.Errorf("error: the comparison program answered %d of %d inputs of %s", len(out), len(cases), f.Qualified)
 				}

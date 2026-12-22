@@ -192,10 +192,11 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 	}
 	lines := make(chan string)
 	// readErr is what stopped the reading of a line, once lines is closed:
-	// an answer longer than maxAnswer.
+	// an answer longer than maxAnswer. lines is closed as soon as reading
+	// stops, before what is left is drained, so that the error is not held
+	// up by a call after it that does not end.
 	var readErr error
 	go func() {
-		defer close(lines)
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 0, 64*1024), maxAnswer)
 		for sc.Scan() {
@@ -204,6 +205,7 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 			}
 		}
 		readErr = sc.Err()
+		close(lines)
 		// What is left unread would hold the program up.
 		_, _ = io.Copy(io.Discard, stdout)
 	}()
@@ -218,10 +220,14 @@ func (cs *Calls) runFrom(fn string, args [][]string) ([]CallOutcome, error) {
 		select {
 		case line, ok := <-lines:
 			if !ok {
-				_ = cmd.Wait()
 				if readErr != nil {
+					// The program may still be running a call: it is
+					// stopped, not waited for.
+					cancel()
+					_ = cmd.Wait()
 					return nil, fmt.Errorf("error: the program that calls %s answered what cannot be read: %w", fn, readErr)
 				}
+				_ = cmd.Wait()
 				said := firstLineOf(strings.TrimSpace(stderr.String()))
 				if said == "" {
 					said = "the program ended"
