@@ -1,3 +1,8 @@
+# [v0.122.0](https://github.com/135yshr/whisker/compare/v0.121.0...v0.122.0) (2026-12-22)
+
+## ✨ New Features
+- [`05e1be1`](https://github.com/135yshr/whisker/commit/05e1be1)  feat: export lean writes Go slices, arrays and string-keyed maps (#201) (#221) (Issues: [`#201`](https://github.com/135yshr/whisker/issues/201) [`#221`](https://github.com/135yshr/whisker/issues/221) [`#201`](https://github.com/135yshr/whisker/issues/201) [`#196`](https://github.com/135yshr/whisker/issues/196) [`#196`](https://github.com/135yshr/whisker/issues/196))
+
 # [v0.121.0](https://github.com/135yshr/whisker/compare/v0.120.0...v0.121.0) (2026-12-22)
 
 ## ✨ New Features
