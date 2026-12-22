@@ -183,6 +183,72 @@ func (t *translator) goExpr(fr *goFrame, e goreader.Expr, env map[string]val) (v
 	return out, err
 }
 
+// goBeforeValue translates what gc computes of the index i of a write to an
+// element of a slice or an array before it evaluates the value, and keeps it
+// for the index. This is the whole order of a write ys[i] = v (cmd/compile,
+// walk/assign.go and safeExpr):
+//
+//  1. The calls of both sides, those of i first, with len, make, append,
+//     slice expressions, []rune(s), map literals, && and || (see goOrdered).
+//  2. What gc computes of i (early): of i read from the outside in, a
+//     variable, a constant, an index of a slice, an array or a string, a
+//     field and a dereference are left in place, and what is under them is
+//     read by the same rule (a call or a len there was done in 1). Anything
+//     else, a sum, a negation, a conversion, a division, a shift, a
+//     comparison or a read of a map, is computed whole into a temporary,
+//     with whatever it reads.
+//  3. The value v.
+//  4. What was left of i (late), and last the check that i is in range.
+//
+// So ys[zs[j]] = 10/d stops at the division, and ys[zs[j]+0] = 10/d and
+// ys[int(zs[j])] = 10/d at the index of zs; ys[1/d] = ys[k] stops at the
+// division, and ys[zs[j]] = ys[k] at the index of ys. Arrays are as slices.
+//
+// A map m[key] = v is different: v is evaluated before all that is left of
+// key once its calls are made, computed or not, so m[zs[j]+0] = 10/d stops at
+// the division; the check of m against nil is last.
+//
+// ys[i] += v is ys[i] = ys[i] + v, so the index is checked before what v
+// divides by: the reader takes only a variable or a constant there.
+//
+// Of an array, not a slice, len(a) and a range with no second variable (for
+// i := range a, not for i, _ := range a, which evaluates all of a) are a
+// constant and evaluate nothing where a holds no call that is not a constant
+// (a builtin such as len of a slice or min counts, a conversion does not):
+// len(g[j]) of a [2][3]int does not stop on j. Where a holds one, all of a is
+// evaluated, the indexes and divisions in it too, and len(g[f()]) stops on
+// what f gives if it is out of range. goreader reads the first as a constant.
+//
+// added gathers what is kept, for the caller to drop.
+func (t *translator) goBeforeValue(fr *goFrame, env map[string]val, i goreader.Expr, added *[]goOrdKey) error {
+	switch e := i.(type) {
+	case *goreader.Lit, *goreader.Var:
+		return nil
+	case *goreader.Index:
+		if e.X.Type().Kind != goreader.MapKind {
+			if err := t.goBeforeValue(fr, env, e.X, added); err != nil {
+				return err
+			}
+			return t.goBeforeValue(fr, env, e.I, added)
+		}
+	case *goreader.Select:
+		return t.goBeforeValue(fr, env, e.X, added)
+	case *goreader.Deref:
+		return t.goBeforeValue(fr, env, e.X, added)
+	}
+	key := goOrdKey{fr, i}
+	if _, done := t.goHoisted[key]; done {
+		return nil
+	}
+	v, err := t.goExpr(fr, i, env)
+	if err != nil {
+		return err
+	}
+	t.goHoisted[key] = v
+	*added = append(*added, key)
+	return nil
+}
+
 // writtenOrder is the fields of a literal in the order Go evaluates them.
 func writtenOrder(e *goreader.Composite) []goreader.Expr {
 	if e.Order == nil {

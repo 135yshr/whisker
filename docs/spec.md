@@ -3235,6 +3235,22 @@ expression (and `len`, `make`, `append`, a slice expression, `[]rune(s)`, and
 the model does the same: in `1/n + b(n)` a panic in `b` is the first, and it
 is the one named.
 
+A write to an element follows gc too. In `ys[i] = v` of a slice or an array
+the calls of both sides, and `len`s with them, come first, then what gc
+computes of `i`, then `v`, then what is left of `i`, and last the check that
+`i` is in range. Left of `i` are its variables, constants, indexes, fields and
+dereferences; a sum, a negation, a conversion, a division, a shift or a read of
+a map in it is computed first, with what it reads. So `ys[zs[j]] = 10/d` stops
+at the division, and `ys[zs[j]+0] = 10/d` at the index of `zs`. In `m[k] = v`
+of a map `v` comes before all of `k` but its calls, so `m[zs[j]+0] = 10/d`
+stops at the division.
+
+Of an array, `len(a)` and a `range` with no second variable evaluate nothing
+where `a` holds no call that is not a constant (a conversion is not a call), so
+`len(g[j])` of a `[2][3]int` does not stop on `j`. Where it holds one, all of
+`a` is evaluated, and `len(g[f()])` stops where `f()` is out of range. A second
+variable that is `_` is one too: `for i, _ := range g[j]` stops on `j`.
+
 A program that runs them is built for the file, in the build directory its Go
 packages are read in, so it reaches what the module keeps unexported, and
 under an import path that lets it import a package behind an `internal`
