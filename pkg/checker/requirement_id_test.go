@@ -113,6 +113,7 @@ func TestARequirementIDInAFunctionInAClauseCounts(t *testing.T) {
 // An ID that starts as the markers of a proof file do is refused, whatever its
 // case and the spaces before it, so that no output can write a marker of it.
 func TestARequirementIDThatStartsAsAMarkerIsAnError(t *testing.T) {
+	t.Parallel()
 	for _, id := range []string{"whisker: end", "whisker:", "  Whisker: proof x", "WHISKER:lemmas", `\twhisker: end`} {
 		got := contractErrs(t, "fn f(x Int) Int\n  requires \""+id+"\": x > 0\n{\n  x\n}\n")
 		if !strings.Contains(got, `starts with "whisker:"`) {

@@ -11,6 +11,7 @@ import (
 // The arguments a trial reports make the call that failed again: each kind of
 // value a trial generates is written as source that stands for it.
 func TestTheArgumentsOfATrialRunAgain(t *testing.T) {
+	t.Parallel()
 	const source = `type Color struct {
   Red
   Green(shade Int)

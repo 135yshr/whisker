@@ -132,6 +132,7 @@ func goStops(t *testing.T, libGo string, funcs []string, args string) []string {
 // stops on the one gc's program stops on: the calls, and what gc moves out
 // with them, before what is left of the expression.
 func TestOperandsStopInTheOrderGcEvaluatesThem(t *testing.T) {
+	t.Parallel()
 	var src strings.Builder
 	for _, f := range orderFuncs {
 		if f == "Returns" {
@@ -163,6 +164,7 @@ func TestOperandsStopInTheOrderGcEvaluatesThem(t *testing.T) {
 // once all of them are worked out. The definition stops on the defect the
 // compiled program stops on.
 func TestAWhiskerFunctionStopsWhereTheCompiledProgramStops(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{"lib/lib.go": "package lib\n\nfunc Two(x int8, y int) int { return int(x) + y }\n"}
 	const fns = "fn stop(n Int) Int { 1 / n }\n\n" +
 		"fn written(n Int) Int { 1 / n + [1][n + 5] }\n\n" +

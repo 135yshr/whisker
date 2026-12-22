@@ -199,6 +199,7 @@ var writeOrderFuncs = []string{
 }
 
 func TestTheModelStopsAWriteAndAnArrayLenWhereGoDoes(t *testing.T) {
+	t.Parallel()
 	names := make([]string, len(writeOrderFuncs))
 	for i, n := range writeOrderFuncs {
 		names[i] = "lib." + n
@@ -223,6 +224,7 @@ func TestTheModelStopsAWriteAndAnArrayLenWhereGoDoes(t *testing.T) {
 // len(g[f()]) of an array does stop on an index out of range, as gc's program
 // does, and the proof names it.
 func TestTheCounterexampleNamesTheIndexInALenOfAnArrayThatCalls(t *testing.T) {
+	t.Parallel()
 	const lib = `func F(i int) int { return i }
 
 func Count(j int) int {
@@ -246,6 +248,7 @@ func Count(j int) int {
 // stops at, as the two panics are of one kind. The one gc's program names is
 // the value's, and the proof names the same.
 func TestTheCounterexampleNamesTheIndexOfTheValueBeforeThatOfTheTarget(t *testing.T) {
+	t.Parallel()
 	const lib = `func Both(j int) int {
 	zs := []int{0}
 	ys := []int{1, 2}

@@ -35,6 +35,7 @@ end Whisker
 `
 
 func TestReadTakesAHeaderOverSeveralLines(t *testing.T) {
+	t.Parallel()
 	f, err := Read(splitSource)
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +54,7 @@ func TestReadTakesAHeaderOverSeveralLines(t *testing.T) {
 // The hash of a statement on one line is what it was, so that proof files
 // committed before stay good.
 func TestTheStatementOfAOneLineHeaderKeepsItsHash(t *testing.T) {
+	t.Parallel()
 	f, err := Read("namespace Whisker\nprotected theorem A (x : Int) : x = x := by sorry\nend Whisker\n")
 	if err != nil {
 		t.Fatal(err)
@@ -63,6 +65,7 @@ func TestTheStatementOfAOneLineHeaderKeepsItsHash(t *testing.T) {
 }
 
 func TestAHeaderThatNeverEndsIsAnError(t *testing.T) {
+	t.Parallel()
 	_, err := Read("namespace Whisker\ntheorem lost (x : Int) :\n    x = x\n\ntheorem next : True := by sorry\nend Whisker\n")
 	if err == nil || !strings.Contains(err.Error(), "line 2") {
 		t.Fatalf("err = %v, want one that names line 2", err)
@@ -70,6 +73,7 @@ func TestAHeaderThatNeverEndsIsAnError(t *testing.T) {
 }
 
 func TestAProofFileKeepsAHeaderOverSeveralLines(t *testing.T) {
+	t.Parallel()
 	f, err := Read(splitSource)
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +122,7 @@ func TestAProofFileKeepsAHeaderOverSeveralLines(t *testing.T) {
 }
 
 func TestLeanTakesAProofUnderAHeaderOverSeveralLines(t *testing.T) {
+	t.Parallel()
 	lean := realLean(t)
 	f, err := Read("namespace Whisker\n\ntheorem t\n    (x : Int := 0)\n    -- := by sorry\n    (h : x > 0) :\n    let y := x\n    y > 0 := by sorry\n\nend Whisker\n")
 	if err != nil {

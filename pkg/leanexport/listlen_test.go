@@ -9,6 +9,7 @@ import (
 // is, wherever it sits in a parameter, under the name the parameter's other
 // bounds have.
 func TestATheoremBoundsTheLengthOfEachList(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t,
 		"type Box struct {\n  items List[Bool]\n}\n\n"+
 			"fn flags(xs List[Bool]) Bool\n  ensures result\n{\n  true\n}\n\n"+
@@ -26,6 +27,7 @@ func TestATheoremBoundsTheLengthOfEachList(t *testing.T) {
 // [#234 AC1] A contract that is true only because a list is shorter than
 // 2^63 is proved in Lean.
 func TestAContractThatNeedsAListsLengthIsProved(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t,
 		"fn room(xs List[Int]) Int\n  ensures result >= 0\n{\n  9223372036854775807 - len(xs)\n}\n",
 		"(xs_range : xs.length < 2 ^ 63 ∧ ∀ e ∈ xs, -2 ^ 63 ≤ e ∧ e < 2 ^ 63)")
