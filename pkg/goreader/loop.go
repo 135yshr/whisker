@@ -138,6 +138,15 @@ func (t *fn) rangeSlice(s *ast.RangeStmt, xs Expr) []Stmt {
 	if !blank(s.Key) {
 		index = t.loopVar(s, s.Key.(*ast.Ident))
 	}
+	if blank(s.Value) && xs.Type().Kind == ArrayKind {
+		// Of an array, with no element read, the loop runs up to its length,
+		// and Go evaluates the array only as len(a) does: not at all where it
+		// holds no call (For statements, in the language), and only its calls
+		// where it does, which gc evaluates and the indexing not.
+		to := &Len{X: xs, T: intT, At: at}
+		loop, _ := t.loopBody(s.Pos(), index, intT, &Lit{Int: new(big.Int), T: intT, At: at}, to, s.Body, nil)
+		return []Stmt{loop}
+	}
 	var head []Stmt
 	if !blank(s.Value) {
 		id := s.Value.(*ast.Ident)

@@ -1846,10 +1846,12 @@ Three tools use contracts:
   it can stop are the ones [Verify](#verify) asks about: a division or remainder
   of integers by a value that may be `0` (a literal other than `0` asks nothing,
   and neither does a `Float`), an operation of integers whose result can leave
-  the 64-bit range (below), an `Int` handed to a Go integer it may not fit, and
-  in Go a division by zero, a negative shift count, a nil pointer, a `panic`,
-  an index of a string out of range, and a Go pointer that is handed to
-  Whisker nil. A call of a function that can
+  the 64-bit range (below), an index of a list that may be out of its range
+  (below), an `Int` handed to a Go integer it may not fit, and in Go a division
+  by zero, a negative shift count, a nil pointer, a `panic`, an index of a
+  string, a slice or an array out of range, a `make` of a length out of range,
+  a write to a nil map, and a Go pointer that is handed to Whisker nil. A call
+  of a function that can
   stop can stop too. `Whisker.Defect` is an `inductive` written at the top of
   the file, after the namespace, with one constructor for each kind of defect:
   `divByZero`, `overflow`, `index`, `nil`, `shift` and `panic` (`Defect_` where
@@ -1924,13 +1926,49 @@ Three tools use contracts:
   Go's `int` (`Int32.ofNat s.length` where it is 32 bits). A list can be any
   length, while a string's length is a Go `int`, below 2^63: a theorem assumes
   each `String` parameter is (above), and each string field of a Go struct
-  parameter, nested structs and pointers too, so Go's `len` does not wrap, and
+  parameter, nested structs and pointers too, and each string in a slice, an
+  array or a map of one, so Go's `len` does not wrap, and
   `len(s) <= 9223372036854775807` has a proof. That is the only bound: `len(s) + 1`
   still gives `.error .overflow` of a string of 2^63 - 1 bytes, which the
   program could not hold in memory. `==` and `!=` are the lists' equality and
   `+` their `++`, and Go's `<`, `<=`, `>` and `>=` the lists' order, which
   compares the bytes in turn as Go does: a prefix comes first, and a byte above
-  `0x7f` after every ASCII one. `len` of a list is not written yet.
+  `0x7f` after every ASCII one.
+
+  The list builtins are written as their counterparts of Lean's core.
+  `len(xs)` of a list is its length, `(xs.length : Int)`, as of a string; a
+  theorem does not bound the length of a list, so `len(xs) + 1` gives `.error
+  .overflow` of a list of 2^63 - 1 elements. `toBytes(s)` is the bytes of `s`,
+  each an `Int` from 0 to 255 as the program has it, `List.map (fun (b :
+  UInt8) => (b.toNat : Int)) s`. `map(xs, f)` and `parMap(xs, f)` are
+  `List.map f xs`, given the type of the list (`(List.map (fun (x : Int) => 0)
+  xs : List Int)`), `filter(xs, p)` is `List.filter p xs`, and `fold(xs, init,
+  f)` is `List.foldl f init xs`, which folds from the left, `f` taking what was
+  folded so far and then the element, as the program does. A lambda handed to
+  them is a Lean `fun` whose parameters have the types the checker gave them
+  (`fun (b : Int) => b < 33 || b > 126`), and its body is written as a
+  function's is; a pure function of the program is handed by its name. Where
+  the function can stop, they are `List.mapM`, `List.filterM` and
+  `List.foldlM`, the lambda a `do` of its own, and each goes through the list
+  in order and gives the first `.error`, as the program stops at the first
+  element it stops on (`parMap` too, which stops at the lowest index that
+  fails). `xs[i]` of a list is the element at `i`, and an index that is
+  negative or past the end stops the program: `if i < 0 then .error .index`,
+  then `match xs[i.toNat]? with | some v => pure v | none => .error .index`
+  (only the `match` for a literal such as `xs[0]`). An index that is a `UInt`
+  (`xs[u]`, `xs[1u]`) skips the function, as the runtime takes only an `Int`
+  as a list's index and stops on every `UInt` one. In a contract a lambda is
+  written on the theorem's line, and one whose body has statements is not
+  written yet. Where an `ensures` clause binds the function's name or a
+  parameter's, as a lambda's parameter or in a pattern, `result` is named
+  before the clause, so that what it stands for is not taken for the name
+  bound there: `ensures map([0], fn(x) { result }) == [0]` of `f(x Int)` is
+  `let result := f x; (List.map (fun (x : Int) => result) ...`, and of a
+  function that can stop, the name of the `.ok` arm gives way to a name
+  `result` that a clause binds, such as a lambda's parameter (`.ok result_`). Any other builtin (`flatMap`, `keys`, `toString`, ...) is not
+  written yet, called or handed to `map`: the function is skipped, with the
+  builtin named (`skipped: flat (it calls the builtin flatMap, which is not
+  written yet)`).
 
   The structs, sum types and new types of the program are Lean types, declared
   ahead of the definitions, each after the types it holds, when a definition or
@@ -2005,6 +2043,58 @@ Three tools use contracts:
   give `.error .index`, as Go panics there (`if i.toInt < 0 || i.toInt >=
   s.length then .error .index`).
 
+  A slice and an array are `List`s of their elements, with the limits `verify`
+  reads them with: a slice or a map from outside is only read, and one the
+  function makes may be written to while it shares nothing, so each is a value
+  and a nil slice the empty list. `len(xs)` is `Int64.ofNat xs.length`,
+  `xs[i]` is `xs[i.toInt.toNat]!` and `xs[i:j]`, `xs[i:]` and `xs[:j]` are as
+  of a string, with `.error .index` where an index is out of range, a bound
+  negative or past the length (a slice from Whisker has no room past its
+  elements), or `i > j`. A slice the function makes is written out
+  (`([a, b] : List Int64)`), `make([]T, n)` (`List.replicate n.toInt.toNat 0`,
+  with `.error .index` where `n` is negative or longer than `verify` lets
+  `make` make) or `nil` (`[]`); `xs[i] = v` binds `xs` to `xs.set
+  i.toInt.toNat v`, after `.error .index` where `i` is out of range, and `xs
+  = append(xs, a, b)` to `xs ++ [a, b]`. An array is a `List` of its length:
+  an index is checked against the length of its type and a constant one not at
+  all, `len` is that length, and assigning one copies it, as a Lean value is.
+  Of an array that `len` reads, or a range that reads no element ranges over,
+  only the calls are evaluated, as gc does: `len(xs[k])` and `for i := range
+  xs[k]` of a `[][3]int` do not check `k`.
+  A range over a slice or an array reads each element at its own index, which
+  is in range, without a check. A map from strings, `map[string]T`, is
+  `Option (List (Whisker.Bytes × T))`: nil is `none`, and a map its entries
+  sorted by the bytes of their keys, with no key twice, so two maps with the
+  same entries are the same value, which can be compared and printed, whatever
+  the order they were put in. A map written out with constant keys is the
+  sorted list (`some [(k1, v1), (k2, v2)]`), and one with other keys puts its
+  entries in turn, a key twice holding its last value; `make` is `some []`.
+  `m[k]` is `(List.lookup k (m.getD [])).getD z`, `z` the zero value of the
+  map's values, `v, ok := m[k]` gives that and `(List.lookup k (m.getD
+  [])).isSome`, `len(m)` is the length of the list and `m == nil` is
+  `m.isNone`. `m[k] = v` gives `some` of the entries with keys before `k`,
+  `(k, v)`, and those after it, after `.error .nil` where `m` is nil, as Go
+  panics there (not where the map was made, written to, or seen not nil by a
+  condition), and `delete(m, k)` takes the entry of `k` out, a nil map staying
+  `none`. A write, `xs[i] = v` or `m[k] = v`, and each entry of a map written
+  out stop where Go stops, in the order gc evaluates them: the function calls
+  of the left side first, with its `len`, `make`, `append`, slice expressions,
+  `&&` and `||`, in the order written, then the value, then what is left of
+  the left side, and only then the check of the index or of nil, so
+  `m[key()] = value()` stops in `key` and `m[xs[i]] = 10 / n` at the
+  division. A theorem assumes of a Go struct parameter that each slice and each
+  map in it is shorter than 2^63 (as a string), each array of its length, and
+  the entries of each map sorted by key (`e.Pairwise (fun a b => a.1 < b.1)`).
+  A Whisker `List[Int]` is handed to a `[]int64` (or a 64-bit `[]int`) as
+  `xs.map Int64.ofInt`, a list of the same Lean type as it is, and an array
+  comes back as a list; a Go result that is a slice, a slice field Whisker
+  reads (a nil slice crosses as `()`, which a `List` does not tell from an
+  empty one), a list handed to an array parameter (the bridge refuses one of
+  another length), and a `Dict` handed to a map are not written. A form
+  `verify` does not read (writing to a slice or a map that could be shared, a
+  range over a map, `append` to another slice) leaves the Go function not pure,
+  with the reason `verify` gives.
+
   A loop that `verify` reads (see [Go functions that are
   pure](#go-functions-that-are-pure)), `for i := a; i < b; i++`, `for i :=
   range n` or `for i, x := range xs`, is a definition of its own, named after
@@ -2031,9 +2121,9 @@ Three tools use contracts:
   inside a loop, `for cond { }`, `break`) leaves the Go function not pure, and
   the program does not check, with the reason `verify` gives.
 
-  A slice, a map, an `error`, several results, a method, and the runes of a
-  string are not written: the Go function is skipped with the reason, and so
-  is a function that calls it. A recursive Go function needs its termination
+  An `error`, several results, a method, and the runes of a string are not
+  written: the Go function is skipped with the reason, and so is a function
+  that calls it. A recursive Go function needs its termination
   shown in Lean, as a Whisker one does; `prove` names it as the file does,
   `### termination lib.Depth`.
 - `whisker prove <file>` exports the file as `export lean` does and has an AI
