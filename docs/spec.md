@@ -1891,8 +1891,15 @@ Three tools use contracts:
   than 2^63 bytes, `(s_lt : s.length < 2 ^ 63)` (2^31 where a Go `len` in the
   module gives a 32-bit `int`, as on `GOARCH=386`), wherever it sits in the
   parameter: in a tuple part by part (`p.1`, `p.2`), in a list for each element
-  (`∀ e ∈ xs, ...`); the hypothesis of a parameter that holds an `Int` is named
-  `_range`, and one of only `UInt`s and `String`s `_lt`. Lean's `omega` reasons
+  (`∀ e ∈ xs, ...`), in a struct or a new type field by field (`u.age`,
+  `c.value`), in an `Option` for what it holds (`∀ e ∈ o, ...`), and in any
+  other sum type by a `match` on its variants, in which a variant that holds
+  none is `True` (`match s with | Shape.Circle e1 => -2 ^ 63 ≤ e1 ∧ e1 < 2 ^
+  63 | Shape.Dot => True`); the hypothesis of a parameter that holds an `Int` is named
+  `_range`, and one of only `UInt`s and `String`s `_lt`. A parameter that holds
+  more than 1000 of them, as a type that holds another twice, which holds
+  another twice, and so on, can, leaves the function's contract out, with a
+  reason that names the parameter's type. Lean's `omega` reasons
   about `Int` and `Nat` directly, so it proves such bounds. A clause that can
   stop is worked out in `Except` too: a `requires` is the hypothesis that it
   gives `.ok true`, and an `ensures` the conclusion, `((if y == 0 then .error
@@ -1922,6 +1929,46 @@ Three tools use contracts:
   `+` their `++`, and Go's `<`, `<=`, `>` and `>=` the lists' order, which
   compares the bytes in turn as Go does: a prefix comes first, and a byte above
   `0x7f` after every ASCII one. `len` of a list is not written yet.
+
+  The structs, sum types and new types of the program are Lean types, declared
+  ahead of the definitions, each after the types it holds, when a definition or
+  a theorem written uses it. A struct is a `structure` of its fields
+  (`structure Point where`, `x : Int`, `y : Int`), a new type a `structure` of
+  one field, `value`, and a sum type an `inductive` with a constructor for each
+  variant, which takes the variant's fields (`| Write (area : Area)`); a sum of
+  names alone is an `inductive` of constructors with none (`inductive Verdict
+  where | Allow | Ask | Deny`). Each derives `Repr` and `DecidableEq`, so `==`
+  and `!=` compare two values field by field, as the program does.
+  `Option[T]` is Lean's `Option T`, `Some(x)` is `Option.some x` and `None` is
+  `Option.none`, and `Result[T, E]` is `Result T E`, an `inductive` the file
+  declares with `Ok` and `Err`, not Lean's `Except`, which says where a function
+  stops (`Result_` where the program declares a type called `Result`, as
+  `Bytes_` and `Defect_` are where it declares `Bytes` or `Defect`). A generic
+  type of the program is a type with parameters too (`structure Pair (α : Type)
+  (β : Type)`, `Pair Int Bool`), named α, β, ... in order rather than as the
+  program names them, so a parameter called `Nat` or `Whisker` does not hide
+  the `Nat` a `UInt` is or the `Whisker.Bytes` a `String` is (a letter the
+  program declares a type as, or a field of the type has as its name, is passed
+  over). A constructor call is the constructor applied
+  to the fields (`Action.Write Area.Source`, `Point.mk 3 7`, `Age.mk 3`), with
+  its type given when the type is generic (`(Option.some 1 : Option Int)`), as
+  Lean would read the numeral as a `Nat`. A binding takes the type written on
+  it (`o Option[Int] := None` is `let o : Option Int := Option.none`); one with
+  no type written whose value says no type arguments, `b := None`, leaves its
+  function out with a reason that names the binding, as Lean cannot work them
+  out either, while `b.item == None` is written as it is. `p.x` is the
+  projection, and a field
+  that every variant of a sum has is a `match` that takes it out of each;
+  `{ p | x: 1 }` is `{ p with x := 1 }`; and a constructor pattern, or a
+  variant with no fields, is the Lean pattern (`| Action.Write area =>`,
+  `| Option.some (Option.some 0) =>`), inside a tuple or a list pattern too. A
+  type that contains itself, directly or through other types (a tree), is not
+  written yet, nor is one that holds a `Float` (whose `==` Lean cannot decide),
+  a `Rune`, a dict or a function at any depth, nor one with the name of a type
+  of Lean's that the file uses (`Nat`, `Option`) or a field Lean gives a
+  structure itself (`mk`, `rec`): a function that uses one is skipped, with the
+  type and the field named (`skipped: total (parameter m: the type Money is not
+  written: its field amount holds a Float, whose == Lean cannot decide)`).
 
   A pure Go function of your own module that such a function calls (see [Go
   functions that are pure](#go-functions-that-are-pure)) is written too, with
