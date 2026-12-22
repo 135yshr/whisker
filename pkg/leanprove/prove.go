@@ -23,9 +23,10 @@ type Options struct {
 	// Log, when set, is told how each try went.
 	Log io.Writer
 	// Kept, when set, are proofs from a file written before (see
-	// File.Reuse). Those Lean still takes stay as they are, and the AI is
-	// asked only for the theorems with none; when Lean takes them all, the AI
-	// is not asked.
+	// File.Reuse). Those Lean still takes stay as they are, the lemmas and
+	// termination proofs too when no proof of a theorem is kept, and the AI
+	// is asked only for the theorems with none; when Lean takes them all, the
+	// AI is not asked.
 	Kept *Proofs
 }
 
@@ -94,6 +95,7 @@ func Prove(ctx context.Context, f *File, ai AI, lean Lean, opts Options) (Outcom
 		}
 	}
 	keptNames := f.proved(kept, Proofs{})
+	helpers := len(kept.helpers()) > 0
 	base := f.Assemble(kept)
 	var prev *attempt
 	for try := 1; try <= tries; try++ {
@@ -102,7 +104,7 @@ func Prove(ctx context.Context, f *File, ai AI, lean Lean, opts Options) (Outcom
 		} else {
 			logf("try %d of %d: asking the AI", try, tries)
 		}
-		reply, err := ai(ctx, f.prompt(base, ask, keptNames, opts.LeanVersion, prev))
+		reply, err := ai(ctx, f.prompt(base, ask, keptNames, helpers, opts.LeanVersion, prev))
 		if err != nil {
 			return Outcome{Tries: try}, fmt.Errorf("the AI could not be asked: %w", err)
 		}
@@ -133,15 +135,18 @@ func Prove(ctx context.Context, f *File, ai AI, lean Lean, opts Options) (Outcom
 // tryKept has Lean check the file with the proofs of kept in place, and
 // answers those it takes, and the theorems left to ask the AI for: those with
 // no proof in kept, and those whose proof Lean refuses, since a definition
-// they read changed. A problem Lean finds outside the proofs of theorems, in
-// the lemmas or a definition or its termination proof, cannot be put on one
-// theorem: then nothing is kept, and every theorem is asked for.
+// they read changed. The lemmas and termination proofs of kept are checked
+// and kept the same way when no proof of a theorem is: a definition that did
+// not change still needs its termination proof. A problem Lean finds outside
+// the proofs of theorems, in the lemmas or a definition or its termination
+// proof, cannot be put on one theorem: then nothing is kept, and every
+// theorem is asked for.
 func (f *File) tryKept(ctx context.Context, kept Proofs, lean Lean, logf func(string, ...any)) (Proofs, []string, error) {
 	kept, why := kept.Sound()
 	for _, w := range why {
 		logf("not kept: %s", w)
 	}
-	if len(f.proved(kept, Proofs{})) == 0 {
+	if len(f.proved(kept, Proofs{})) == 0 && len(kept.helpers()) == 0 {
 		return Proofs{}, f.Theorems, nil
 	}
 	src := f.Assemble(kept)
@@ -183,7 +188,25 @@ func (f *File) tryKept(ctx context.Context, kept Proofs, lean Lean, logf func(st
 	if names := f.proved(kept, Proofs{}); len(names) > 0 {
 		logf("kept: Lean took the proofs from before of %s", strings.Join(names, ", "))
 	}
+	if parts := kept.helpers(); len(parts) > 0 {
+		logf("kept: Lean took %s from before", strings.Join(parts, " and "))
+	}
 	return kept, ask, nil
+}
+
+// helpers names the parts of p that are not the proof of a theorem: the
+// lemmas and each termination proof.
+func (p Proofs) helpers() []string {
+	var parts []string
+	if strings.TrimSpace(p.Lemmas) != "" {
+		parts = append(parts, "the lemmas")
+	}
+	for _, name := range sortedKeys(p.Termination) {
+		if strings.TrimSpace(p.Termination[name]) != "" {
+			parts = append(parts, "the termination proof of "+name)
+		}
+	}
+	return parts
 }
 
 // proved are the theorems of f, in its order, that have a proof in kept that
@@ -200,8 +223,9 @@ func (f *File) proved(kept, replies Proofs) []string {
 
 // prompt is what the AI is asked: base, the file with the proofs kept from
 // before in place, the theorems in ask to prove, what it may write and where,
-// and what went wrong with its last answer.
-func (f *File) prompt(base string, ask, kept []string, leanVersion string, prev *attempt) string {
+// and what went wrong with its last answer. kept are the theorems whose
+// proofs are kept, and helpers says that lemmas or termination proofs are.
+func (f *File) prompt(base string, ask, kept []string, helpers bool, leanVersion string, prev *attempt) string {
 	var b strings.Builder
 	if len(kept) > 0 {
 		b.WriteString(`You are proving theorems in Lean 4. Below is a Lean file in which some theorems are proved already and the proof of each other is ` + "`sorry`" + `.
@@ -240,10 +264,17 @@ Write one proof section for each of these theorems:
 	for _, t := range ask {
 		fmt.Fprintf(&b, "- %s\n", t)
 	}
-	if len(kept) > 0 {
+	switch {
+	case len(kept) > 0:
 		b.WriteString("\nThe proofs of " + strings.Join(kept, ", ") + `, and the lemmas and termination proofs between
 ` + "`" + markPrefix + "`" + ` markers, are from a file Lean took before, and stay as they are. Write a section for one of
 them only when Lean refuses it: yours then takes its place. A lemmas section of yours goes after the lemmas there.
+`)
+	case helpers:
+		b.WriteString(`
+The lemmas and termination proofs between ` + "`" + markPrefix + "`" + ` markers are from a file Lean took before, and stay
+as they are: the proofs may use those lemmas. Write a termination section for a definition that has one only
+when Lean refuses it: yours then takes its place. A lemmas section of yours goes after the lemmas there.
 `)
 	}
 	if defs := f.unmeasured(); len(defs) > 0 {

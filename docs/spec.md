@@ -2237,9 +2237,13 @@ source exports it now, with a `sorry` for each theorem left, and kept when
 Lean takes it. The AI is then asked only for the others, those whose statement
 changed, those with no proof, and those Lean refuses since a definition they
 read changed, and the proofs kept stay as they were. When Lean takes every
-proof kept, the AI is not asked at all. A problem Lean finds outside the
-proofs of theorems, in the lemmas, a definition or a termination proof, cannot
-be put on one theorem: then nothing is kept, and every theorem is asked for.
+proof kept, the AI is not asked at all. The lemmas and the termination proofs
+are checked and kept the same way, also when no proof of a theorem is kept, so
+that a recursive definition that did not change keeps its termination proof
+when every statement changed. A problem Lean finds outside the proofs of
+theorems, in the lemmas, a definition or a termination proof, cannot be put on
+one theorem: then nothing is kept, the place is named, and every theorem is
+asked for.
 A file of `-o` with no marker has nothing to keep; one whose markers are out of
 place is not replaced, and the exit status is 1.
 

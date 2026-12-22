@@ -345,3 +345,133 @@ func TestProveAsksAgainForAKeptProofLeanRefuses(t *testing.T) {
 		}
 	}
 }
+
+// bothChanged is the sumTo file with the statements of both theorems changed
+// and sumTo as it was, and the proofs of its proof file sorted by it: the
+// lemmas and the termination proof of sumTo, and no proof of a theorem.
+func bothChanged(t *testing.T) (now *File, kept Proofs) {
+	t.Helper()
+	f := readSumTo(t)
+	src := strings.Replace(f.Source, "sumTo n <= n * 1000000 := by sorry", "sumTo n <= n * 2000000 := by sorry", 1)
+	src = strings.Replace(src, "sumTo n * 2 == n * (n + 1) := by sorry", "sumTo n * 2 = n * (n + 1) := by sorry", 1)
+	now, err := Read(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, changed := keptOf(t, now)
+	if !slices.Equal(changed, now.Theorems) || len(kept.Theorems) != 0 {
+		t.Fatalf("changed %v, kept %+v", changed, kept)
+	}
+	return now, kept
+}
+
+// bothChangedReply proves the theorems of bothChanged with the lemma of the
+// proof file, and has no termination proof: the one kept is what sumTo needs.
+const bothChangedReply = `### proof sumTo_ensures_1
+have h := sumTo_mul_two n
+have h2 : n * (n + 1) ≤ n * 2000000 := Nat.mul_le_mul_left n (by omega)
+omega
+
+### proof sumTo_ensures_2
+exact sumTo_mul_two n
+`
+
+// With no proof of a theorem left to keep, the lemmas and the termination
+// proof of a definition that did not change are still checked by Lean, and
+// kept when it takes them: the AI is shown them, and asked only for the
+// proofs of the theorems.
+func TestProveKeepsTheLemmasAndTerminationProofWhenNoTheoremProofIsKept(t *testing.T) {
+	now, kept := bothChanged(t)
+	var prompts []string
+	ai := func(_ context.Context, prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		return bothChangedReply, nil
+	}
+	var checked []string
+	lean := func(_ context.Context, src string) (Run, error) {
+		checked = append(checked, src)
+		return Run{Output: cleanAxioms}, nil
+	}
+	var log strings.Builder
+	out, err := Prove(context.Background(), now, ai, lean, Options{Tries: 3, Kept: &kept, Log: &log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Proved || out.Tries != 1 || len(out.Kept) != 0 {
+		t.Fatalf("proved %v after %d tries, kept %v:\n%s", out.Proved, out.Tries, out.Kept, log.String())
+	}
+	// The first check is of the lemmas and the termination proof kept, with
+	// a sorry for each theorem.
+	if len(checked) != 2 || !strings.Contains(checked[0], "-- whisker: termination sumTo\n") ||
+		!strings.Contains(checked[0], "theorem sumTo_mul_two") || !strings.Contains(checked[0], "2000000 := by sorry") {
+		t.Fatalf("%d checks:\n%s", len(checked), strings.Join(checked, "\n----\n"))
+	}
+	if !strings.Contains(prompts[0], "-- whisker: termination sumTo\n") || !strings.Contains(prompts[0], "theorem sumTo_mul_two") ||
+		!strings.Contains(prompts[0], "The lemmas and termination proofs between") {
+		t.Errorf("the prompt:\n%s", prompts[0])
+	}
+	if !strings.Contains(out.Source, "-- whisker: termination sumTo\ndecreasing_by\n") || !strings.Contains(out.Source, "theorem sumTo_mul_two") ||
+		!strings.Contains(out.Source, "  exact sumTo_mul_two n\n") {
+		t.Errorf("the source:\n%s", out.Source)
+	}
+	if !strings.Contains(log.String(), "kept: Lean took the lemmas and the termination proof of sumTo from before") {
+		t.Errorf("log:\n%s", log.String())
+	}
+}
+
+// A termination proof kept from before that Lean refuses, with no proof of a
+// theorem kept, is named and not kept: the AI is asked for it again.
+func TestProveDropsARefusedTerminationProofWhenNoTheoremProofIsKept(t *testing.T) {
+	now, kept := bothChanged(t)
+	lemmas := sumToReply[strings.Index(sumToReply, "### lemmas"):strings.Index(sumToReply, "### proof")]
+	var prompts []string
+	ai := func(_ context.Context, prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		return "### termination sumTo\ndecreasing_by\n  omega\n\n" + lemmas + bothChangedReply, nil
+	}
+	checks := 0
+	lean := func(_ context.Context, src string) (Run, error) {
+		checks++
+		if checks > 1 {
+			return Run{Output: cleanAxioms}, nil
+		}
+		return Run{Output: fmt.Sprintf("P.lean:%d:2: error: failed to prove termination\n%s", lineOf(t, src, "  simp_all"), cleanAxioms), Status: 1}, nil
+	}
+	var log strings.Builder
+	out, err := Prove(context.Background(), now, ai, lean, Options{Tries: 2, Kept: &kept, Log: &log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Proved || len(prompts) != 1 {
+		t.Fatalf("proved %v after %d prompts:\n%s", out.Proved, len(prompts), log.String())
+	}
+	if strings.Contains(prompts[0], "-- whisker: termination sumTo\n") || strings.Contains(prompts[0], "The lemmas and termination proofs between") {
+		t.Errorf("the refused termination proof is in the prompt:\n%s", prompts[0])
+	}
+	if !strings.Contains(log.String(), "not kept: no proof from before, since Lean found a problem in the termination proof of sumTo") {
+		t.Errorf("log:\n%s", log.String())
+	}
+	if !strings.Contains(out.Source, "-- whisker: termination sumTo\ndecreasing_by\n  omega\n") {
+		t.Errorf("the source:\n%s", out.Source)
+	}
+}
+
+// Lean itself takes the termination proof and the lemmas kept, with no proof
+// of a theorem kept, and then the proofs the AI wrote with them.
+func TestRealLeanKeepsTheTerminationProofWhenNoTheoremProofIsKept(t *testing.T) {
+	lean := realLean(t)
+	now, kept := bothChanged(t)
+	asked := 0
+	ai := func(context.Context, string) (string, error) {
+		asked++
+		return bothChangedReply, nil
+	}
+	var log strings.Builder
+	out, err := Prove(context.Background(), now, ai, lean, Options{Tries: 1, Kept: &kept, Log: &log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Proved || asked != 1 || !strings.Contains(out.Source, "-- whisker: termination sumTo\n") {
+		t.Errorf("proved %v, asked %d times, last %v:\n%s\n%s", out.Proved, asked, out.Last, log.String(), out.Source)
+	}
+}
