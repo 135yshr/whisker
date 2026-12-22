@@ -220,7 +220,8 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 		return checkProofs(check, f, *kept, committed, lean, stderr)
 	}
 	// The AI command is looked for when the AI is first asked: with every
-	// proof of the file of -o kept, it is not asked, and need not be there.
+	// proof of the file of -o kept, or each theorem without one refused, it
+	// is not asked, and need not be there.
 	var asker leanprove.AI
 	var noAI error
 	ai := func(ctx context.Context, prompt string) (string, error) {

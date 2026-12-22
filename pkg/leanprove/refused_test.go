@@ -2,6 +2,7 @@ package leanprove
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -89,5 +90,39 @@ func TestProveDoesNotKeepAProofOfATheoremRefused(t *testing.T) {
 	}
 	if !strings.Contains(out.Source, "sumTo n <= n * 1000000 := by sorry\n") {
 		t.Errorf("the source:\n%s", out.Source)
+	}
+}
+
+// A kept proof that rests on the sorry of a theorem refused is not kept, as a
+// proof that rests on a theorem a counterexample shows false is not taken:
+// with a theorem refused, the sorry a kept proof rests on may be that one's.
+func TestProveDoesNotKeepAProofThatRestsOnATheoremRefused(t *testing.T) {
+	now, kept := oneChanged(t)
+	var prompts []string
+	ai := func(_ context.Context, prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		return "### proof sumTo_ensures_2\nexact sumTo_mul_two n\n", nil
+	}
+	lean := func(_ context.Context, src string) (Run, error) {
+		said := fmt.Sprintf("P.lean:%d:8: warning: declaration uses `sorry`\n", lineOf(t, src, "theorem sumTo_ensures_1 "))
+		if strings.Contains(src, "  simp [sumTo_mul_two]\n") {
+			return Run{Output: said + axiomsWithSorry}, nil
+		}
+		return Run{Output: said + "'Whisker.sumTo' does not depend on any axioms\n'Whisker.sumTo_ensures_1' depends on axioms: [sorryAx]\n'Whisker.sumTo_ensures_2' depends on axioms: [propext]\n"}, nil
+	}
+	var log strings.Builder
+	out, err := Prove(context.Background(), now, ai, lean, Options{Tries: 3, Kept: &kept, Log: &log, Refused: []string{"sumTo_ensures_1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Proved || out.Tries != 1 || len(prompts) != 1 || len(out.Kept) != 0 ||
+		!out.Theorems[0].Refused || !out.Theorems[1].Proved || out.Theorems[1].Kept {
+		t.Fatalf("proved %v after %d tries, kept %v, %+v:\n%s", out.Proved, out.Tries, out.Kept, out.Theorems, log.String())
+	}
+	if !strings.Contains(prompts[0], "- sumTo_ensures_2\n") || !strings.Contains(out.Source, "  exact sumTo_mul_two n\n") {
+		t.Errorf("the prompt:\n%s\nthe source:\n%s", prompts[0], out.Source)
+	}
+	if !strings.Contains(log.String(), "not kept: Lean did not take the proof of sumTo_ensures_2: ") {
+		t.Errorf("log:\n%s", log.String())
 	}
 }

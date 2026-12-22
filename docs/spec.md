@@ -2407,7 +2407,9 @@ outside the markers, is not what Lean checks. Then:
 proof whose statement did not change is checked by Lean in the file as the
 source exports it now, with a `sorry` for each theorem left, and kept when
 Lean takes it. A proof that uses a theorem left with a `sorry` rests on that
-`sorry` too, and is kept all the same: it has none of its own. The AI is then
+`sorry` too, and is kept all the same: it has none of its own. When a theorem
+is refused (see [Prove](#prove)), such a proof is not kept, as the `sorry` may
+be that of the theorem refused, which no proof may rest on. The AI is then
 asked only for the others, those whose statement changed, those with no proof,
 and those Lean refuses since a definition they read changed, and the proofs
 kept stay as they were: a section of the AI's answer for one of them is not
