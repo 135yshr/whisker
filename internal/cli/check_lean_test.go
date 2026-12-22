@@ -187,6 +187,34 @@ func TestCheckSinceNamesATheoremWhoseGoChanged(t *testing.T) {
 	}
 }
 
+// printableLib is a Go package whose function is a loop: export lean writes
+// the loop as a definition of its own, lib.Printable.loop1.
+const printableLib = "package lib\n\nfunc Printable(s string) bool {\n\tfor i := 0; i < len(s); i++ {\n\t\tif s[i] < 0x21 || s[i] > 0x7e {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true\n}\n"
+
+// [AC3] A change to the loop of a Go function alone, which is in the
+// definition of the loop and not in the function's, still names the theorem
+// that reads the function.
+func TestCheckSinceNamesATheoremWhoseGoLoopChanged(t *testing.T) {
+	needZ3(t)
+	offlineGo(t)
+	dir := guardRepo(t, map[string]string{
+		"go.mod":     "module example.com/app\n\ngo 1.27\n",
+		"lib/lib.go": printableLib,
+		"main.wsk":   "import go \"example.com/app/lib\"\n\nfn printable(s String) Bool\n  ensures result || !result\n{\n  lib.printable(s)\n}\n",
+	})
+	path := filepath.Join(dir, "main.wsk")
+	proveBeside(t, path, "### proof printable_ensures_1\nsimp\n")
+	gitRun(t, dir, "add", "main.lean")
+	gitRun(t, dir, "commit", "-q", "-m", "proofs")
+
+	writeGuardFile(t, dir, "lib/lib.go", strings.Replace(printableLib, "s[i] > 0x7e", "0x7e < s[i]", 1))
+	var out, errs bytes.Buffer
+	if code := checkLean([]string{path}, "HEAD", true, &out, &errs); code != 0 ||
+		!strings.Contains(out.String(), proofFile(path)+": printable_ensures_1 reads Go lib.Printable, which changed since HEAD\n") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
+	}
+}
+
 // leanReads follows the definitions a statement names through the ones they
 // name, and a name with a field after it names its definition.
 func TestLeanReadsFollowsTheDefinitionsNamed(t *testing.T) {

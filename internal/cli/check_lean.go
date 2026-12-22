@@ -162,7 +162,7 @@ func (s *leanSince) report(path string, stdout, stderr io.Writer) bool {
 	for _, th := range f.Theorems {
 		read := leanReads(f.Statements[th], now.bodies)
 		for _, d := range now.res.Defs {
-			if !read[d.Name] || was.bodies[d.Name] == now.bodies[d.Name] {
+			if !read[d.Name] || !defChanged(d, was.bodies, now.bodies) {
 				continue
 			}
 			what := d.Name
@@ -176,6 +176,20 @@ func (s *leanSince) report(path string, stdout, stderr io.Writer) bool {
 		}
 	}
 	return true
+}
+
+// defChanged says whether the text of d is not what it was: its own, or that
+// of one of its loops, which export lean writes apart.
+func defChanged(d leanexport.Def, was, now map[string]string) bool {
+	if was[d.Name] != now[d.Name] {
+		return true
+	}
+	for _, l := range d.Loops {
+		if was[l] != now[l] {
+			return true
+		}
+	}
+	return false
 }
 
 // leanDefs is a file as export lean writes it, with the text of each of its
