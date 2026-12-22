@@ -1,3 +1,8 @@
+# [v0.126.0](https://github.com/135yshr/whisker/compare/v0.125.0...v0.126.0) (2026-12-22)
+
+## ✨ New Features
+- [`36584f6`](https://github.com/135yshr/whisker/commit/36584f6)  feat: export lean writes Go functions with several results, errors and methods (#199) (#224) (Issues: [`#199`](https://github.com/135yshr/whisker/issues/199) [`#224`](https://github.com/135yshr/whisker/issues/224) [`#199`](https://github.com/135yshr/whisker/issues/199))
+
 # [v0.125.0](https://github.com/135yshr/whisker/compare/v0.124.0...v0.125.0) (2026-12-22)
 
 ## ✨ New Features
