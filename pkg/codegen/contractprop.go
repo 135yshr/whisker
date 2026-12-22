@@ -131,31 +131,37 @@ func (g *Generator) emitContractCall(cp contractProp) string {
 // one function's contract.
 func (g *Generator) trialCall(cp contractProp, runner string) string {
 	fn := cp.fn
-	args := make([]string, len(fn.Params))
-	for i := range args {
-		args[i] = fmt.Sprintf("args[%d]", i)
-	}
-	var call string
-	if g.isFullyTypedFunc(fn) {
-		ft := g.typeInfo.FuncTypes[fn.Name]
-		for i := range args {
-			args[i] = unboxToNative(args[i], ft.Params[i])
-		}
-		call = g.boxNative(fmt.Sprintf("%s(%s)", goIdent(fn.Name), strings.Join(args, ", ")), ft.Return)
-	} else {
-		call = fmt.Sprintf("%s(%s)", goIdent(fn.Name), strings.Join(args, ", "))
-	}
-	quote := func(xs []string) string {
-		q := make([]string, len(xs))
-		for i, x := range xs {
-			q[i] = fmt.Sprintf("%q", x)
-		}
-		return "[]string{" + strings.Join(q, ", ") + "}"
-	}
 	var hints strings.Builder
 	for _, h := range append(requiresHints(cp, g.takenByBinding), g.solvedHints(fn)...) {
 		hints.WriteString(",\n\t" + h)
 	}
 	return fmt.Sprintf("rt_testing.%s(%q, %s, %s, func(args ...rt.Value) rt.Value {\n\t\treturn %s\n\t}%s)",
-		runner, fn.Name, quote(cp.params), quote(cp.typeNames), call, hints.String())
+		runner, fn.Name, quoteStrings(cp.params), quoteStrings(cp.typeNames), g.boxedCall(fn), hints.String())
+}
+
+// boxedCall is the call of fn on the boxed values args[0], args[1], ...,
+// giving a boxed value: a fully typed function's are unboxed for it, and what
+// it gives is boxed.
+func (g *Generator) boxedCall(fn *ast.FuncStmt) string {
+	args := make([]string, len(fn.Params))
+	for i := range args {
+		args[i] = fmt.Sprintf("args[%d]", i)
+	}
+	if g.isFullyTypedFunc(fn) {
+		ft := g.typeInfo.FuncTypes[fn.Name]
+		for i := range args {
+			args[i] = unboxToNative(args[i], ft.Params[i])
+		}
+		return g.boxNative(fmt.Sprintf("%s(%s)", goIdent(fn.Name), strings.Join(args, ", ")), ft.Return)
+	}
+	return fmt.Sprintf("%s(%s)", goIdent(fn.Name), strings.Join(args, ", "))
+}
+
+// quoteStrings writes xs as a Go []string.
+func quoteStrings(xs []string) string {
+	q := make([]string, len(xs))
+	for i, x := range xs {
+		q[i] = fmt.Sprintf("%q", x)
+	}
+	return "[]string{" + strings.Join(q, ", ") + "}"
 }

@@ -2043,7 +2043,7 @@ Three tools use contracts:
 
 #### Prove
 
-`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n]`
+`whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]`
 writes the file as `export lean` does, asks an AI for the proofs, and checks
 each answer with Lean, which must be installed (`-lean`, by default `lean` on
 the `PATH`). When Lean takes a proof of every theorem, the file is written with
@@ -2062,6 +2062,78 @@ overflows. As an `Int` is Lean's `Int` with its range as a hypothesis, `omega`
 proves what is linear in it: `fn countdown(n Int) Int requires n >= 0 ensures
 result == 0`, which calls itself on `n - 1`, is proved with `omega` showing
 that `n - 1` does not overflow and that the recursion ends.
+
+A proof is about the model, so before the AI is asked, the model is held to
+the program: each definition the file writes is evaluated in Lean and run
+compiled in Go on the same inputs, and the two must agree. A Whisker
+function's inputs are drawn as a `prop_` function's are, and a Go function's
+as `verify` draws them (see [Verify](#verify)): 100 for each definition
+(`WHISKER_PROP_COUNT` changes the number), the edges of each type first, then
+drawn from a seed, `-seed n` (or `WHISKER_PROP_SEED`; one is drawn when
+neither is given). Where Go returns, Lean must give the same value, `.ok` of it
+for a definition that gives an Except. Where Go stops on a defect, Lean must
+give `.error` of the same kind: `.divByZero`, `.overflow`, `.shift` for a
+negative shift count, `.nil`, `.index` for an index or a slice out of range,
+or `.panic`. An input the function's `requires` refuses, one on which it stops
+on a contract (a call's `requires`, or its own `ensures`), one that runs Go out
+of its 64 MB of stack, and one Go does not end on within 2 seconds are left
+out, and counted. When the two agree on every input compared, a line on
+standard error says how many were, and the AI is asked:
+
+```text
+compared with Go: half on 53 of 100 inputs (47 refused by its requires), lib.Clamp on 100 inputs (seed 5)
+```
+
+When they differ, the AI is not asked, nothing is written, the exit status is
+1, and the smallest input they differ on is reported, made smaller as a
+`prop_` function's counterexample is, with the function, its file and line,
+and the seed:
+
+```text
+error: The Lean model does not do what the program does, so no proof is asked for:
+  differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)
+```
+
+Lean is given 10 minutes to take the definitions, as long as it has to check
+the file, and then 30 seconds for each input, each its own, however many there
+are. A Lean that does not take the definitions in time is stopped, and the
+definitions it was to evaluate are named. An input it does not evaluate in
+its time is reported in the same way (`not evaluated by Lean: countdown
+(countdown.wsk:1) on n = 7 did not end within 30s, so it is not compared with
+Go (seed 5)`), and the exit status is 1. So is the first it does not
+evaluate in time while a difference is made smaller, on a line of its own
+under the difference (`... did not end within 30s while the difference was
+made smaller, so it is not compared with Go`): shrinking goes on from an
+input tried before it that still differs, and ends there when none does. So it is, with
+nothing asked, for a definition none of whose inputs is compared, and when Lean cannot evaluate the
+file. A definition with a parameter or a result of a type the comparison does
+not draw or read yet is left out, and the rest are compared: a Whisker
+function's inputs are `Int`, `UInt`, `Bool`, `Float` and `String` values and
+lists and tuples of them, so one that takes or gives a struct or sum type of
+the program, an `Option` or a `Result` is not compared. A line under the count
+names each one left out, and why:
+
+```text
+not compared with Go: firstOf (points.wsk:6), as its parameter p is of the type Point, which the comparison does not draw yet
+```
+
+A recursive definition is evaluated with its termination
+left unproved (`decreasing_by all_goals sorry`) in a file only the comparison
+reads: the AI is still asked for the proofs of the file `export lean` writes.
+`export lean` needs no Lean and compares nothing.
+
+To compare, `prove` builds the program and runs it, as `verify` does (see
+[Verify](#verify)): the Whisker functions are built from the file's
+declarations, with none of its top level's effects, and called on the inputs,
+and the Go functions the file writes are built and run as `verify` runs them.
+A file with `import go` has its modules fetched and its packages compiled, as a
+build does. Each run is in an empty temporary directory, with nothing of the
+environment but `PATH`, `TMPDIR`, `SYSTEMROOT` when it is set, and a `HOME` of
+its own. That is not a sandbox: the runs can read and write any file the user
+can, and the runtime of Whisker the compiler chose (the Whisker source tree at
+or above the working directory or its own executable, or, with none, the
+release it requires) has its initialization code run. So run `prove`, as
+`verify` and `check`, only on a file and in a checkout you trust.
 
 The AI is a command (`-ai`, by default `claude -p`): the prompt goes to its
 standard input, and its standard output is the answer. The command line is

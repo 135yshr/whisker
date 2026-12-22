@@ -329,6 +329,16 @@ func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]strin
 	}
 }
 
+// isGoLoop says whether n is the definition of a Go function's loop.
+func (e *exporter) isGoLoop(n string) bool {
+	for _, loops := range e.goLoops {
+		if slices.Contains(loops, n) {
+			return true
+		}
+	}
+	return false
+}
+
 // goTranslator writes one Go function. st gathers what the expressions of a
 // statement do before it, and monadic says the function is written into an
 // Except (see except.go). names holds the names the function binds, which a

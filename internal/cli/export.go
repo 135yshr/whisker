@@ -10,6 +10,7 @@ import (
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/leanexport"
+	"github.com/135yshr/whisker/pkg/types"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -88,27 +89,43 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 // telling stderr what was skipped and why nothing could be written. ok is
 // false when there is nothing to show for it.
 func exportLean(file string, stderr io.Writer) (res *leanexport.Result, ok bool) {
+	res, _, _, release, ok := exportLeanKeeping(file, stderr)
+	release()
+	return res, ok
+}
+
+// exportLeanKeeping is exportLean, answering as well the bytes of the file it
+// read and the Go packages the program was checked with, which are kept until
+// release is called: prove builds the Whisker functions from the same bytes,
+// and the Go functions where they were read. release is never nil.
+func exportLeanKeeping(file string, stderr io.Writer) (res *leanexport.Result, source []byte, gp types.GoPackages, release func(), ok bool) {
+	release = func() {}
 	source, err := os.ReadFile(file)
 	if err != nil {
 		cannotRead(stderr, file, err)
-		return res, false
+		return res, nil, nil, release, false
 	}
 	prog, perrs := whisker.Parse(string(source), file)
 	if len(perrs) > 0 {
 		for _, e := range perrs {
 			fmt.Fprintln(stderr, e)
 		}
-		return res, false
+		return res, nil, nil, release, false
 	}
 	// A program that imports Go has the packages read as a build reads them,
 	// as check and verify do: whether what it calls is pure, and what the
 	// pure Go functions of the user's module say, is known only from them.
-	gp, release, gerr := compiler.New(nil).GoPackages(prog, file)
+	gp, rel, gerr := compiler.New(nil).GoPackages(prog, file)
 	if gerr != nil {
 		report(stderr, gerr)
-		return res, false
+		return res, nil, nil, release, false
 	}
-	defer release()
+	keep := false
+	defer func() {
+		if !keep {
+			rel()
+		}
+	}()
 	var opts []checker.Option
 	if gp != nil {
 		opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
@@ -118,7 +135,7 @@ func exportLean(file string, stderr io.Writer) (res *leanexport.Result, ok bool)
 		for _, e := range terrs {
 			fmt.Fprintln(stderr, e)
 		}
-		return res, false
+		return res, nil, nil, release, false
 	}
 
 	res = leanexport.Export(prog, info, leanexport.Options{
@@ -131,7 +148,8 @@ func exportLean(file string, stderr io.Writer) (res *leanexport.Result, ok bool)
 	}
 	if len(res.Exported) == 0 {
 		fmt.Fprintln(stderr, "error: No functions to export: a function needs to be pure and to use only what Lean can say")
-		return res, false
+		return res, nil, nil, release, false
 	}
-	return res, true
+	keep = true
+	return res, source, gp, rel, true
 }
