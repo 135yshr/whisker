@@ -2,7 +2,9 @@ package leandiff
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -347,5 +349,51 @@ func TestEveryDefinitionLeftOutIsNoFailure(t *testing.T) {
 	if rep.Failed() || rep.Summary() != "compared with Go: no definition (seed 5)" ||
 		len(rep.LeftOut()) != 1 || !strings.Contains(rep.LeftOut()[0], "scale (f.wsk:1), as its parameter x is of the type Int, which the comparison does not draw yet") {
 		t.Errorf("%s\n%q", rep.Summary(), rep.LeftOut())
+	}
+}
+
+// fakeLean is a lean program, a shell script that runs script in the folder
+// it is started in, where the lines go.
+func fakeLean(t *testing.T, script string) string {
+	t.Helper()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh is not installed")
+	}
+	bin := filepath.Join(t.TempDir(), "lean")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+// Each input has a time of its own: inputs that each take most of it are all
+// evaluated, though together they take many times as long, and so is a Lean
+// that takes most of its own time to take the definitions.
+func TestEachInputHasATimeOfItsOwn(t *testing.T) {
+	bin := fakeLean(t, "sleep 0.5\necho start >> "+outFile+"\nfor i in 0 1 2 3 4 5; do sleep 0.4; printf '%s\\tok\\n' $i >> "+outFile+"; done\n")
+	ev, err := RunEval(bin, t.TempDir())(context.Background(), "", Limits{Start: time.Second, PerInput: time.Second})
+	if err != nil || ev.Stuck || ev.NotStarted || len(ev.Lines) != 7 {
+		t.Errorf("err %v, %+v", err, ev)
+	}
+}
+
+// A Lean that does not take the definitions in the time it has for that is
+// stopped there, and the comparison fails, naming the definitions it was to
+// evaluate.
+func TestALeanThatDoesNotTakeTheDefinitionsInTimeIsStopped(t *testing.T) {
+	bin := fakeLean(t, "exec sleep 60\n")
+	start := time.Now()
+	ev, err := RunEval(bin, t.TempDir())(context.Background(), "", Limits{Start: 500 * time.Millisecond, PerInput: time.Minute})
+	if err != nil || !ev.NotStarted || ev.Stuck || len(ev.Lines) != 0 {
+		t.Errorf("err %v, %+v", err, ev)
+	}
+	f, defs := exported(t, scaleWhisker)
+	_, err = Compare(context.Background(), Config{File: f, Defs: defs, Seed: 5, Count: 5, Run: scaleRun(false),
+		Eval: RunEval(bin, t.TempDir()), Start: 500 * time.Millisecond})
+	if err == nil || err.Error() != "lean did not take the definitions within 500ms, so it evaluated none of scale (f.wsk:1)" {
+		t.Errorf("err %v", err)
+	}
+	if took := time.Since(start); took > 30*time.Second {
+		t.Errorf("Lean was not stopped: %s", took)
 	}
 }

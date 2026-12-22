@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/goreader"
@@ -46,18 +45,13 @@ type model struct {
 // its own.
 var proveCompare = compareModel
 
-// compareLean evaluates a Lean file for the comparison; plantLean changes the
-// Lean model before it is compared. A test stands in a Lean with a time of its
-// own, or a model with a bug planted.
+// comparePerInput is how long Lean is given to evaluate one input of the
+// comparison, and it has as long as it has to check a file to take the
+// definitions before the first: nothing else bounds it, so that each input has
+// its own time however many there are. plantLean changes the Lean model before
+// it is compared. A test stands in a time of its own, or a model with a bug
+// planted.
 var (
-	compareLean = func(bin, dir string) leandiff.Eval {
-		eval := leandiff.RunEval(bin, dir)
-		return func(ctx context.Context, src string, perInput time.Duration) (leandiff.Evaluated, error) {
-			ctx, cancel := context.WithTimeout(ctx, leanTimeout)
-			defer cancel()
-			return eval(ctx, src, perInput)
-		}
-	}
 	comparePerInput = leandiff.InputTimeout
 	plantLean       = func(src string) string { return src }
 )
@@ -91,7 +85,7 @@ func compareModel(m model, stderr io.Writer) bool {
 	defer run.close()
 	rep, err := leandiff.Compare(context.Background(), leandiff.Config{
 		File: f, Defs: m.res.Defs, Seed: seed, Count: count,
-		Run: run.run, Eval: compareLean(lean, m.dir), PerInput: comparePerInput,
+		Run: run.run, Eval: leandiff.RunEval(lean, m.dir), PerInput: comparePerInput, Start: leanTimeout,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "error: The Lean model could not be compared with Go: %s\n", strings.TrimPrefix(err.Error(), "error: "))

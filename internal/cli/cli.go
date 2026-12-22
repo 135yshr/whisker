@@ -885,8 +885,9 @@ inputs (WHISKER_PROP_COUNT), the edges of its types first, then drawn from the s
 Where Go returns, Lean must give the same value; where Go stops on a defect, Lean
 must give .error of the same kind. Inputs its requires refuses, or that stop on a
 contract or run past Go's stack or 2 seconds, are left out and counted. Where the
-two differ, or Lean does not evaluate an input within 30 seconds, nothing is asked
-and the smallest such input is reported:
+two differ, or Lean does not evaluate an input within 30 seconds (each input has its
+own, after the 10 minutes Lean has to take the definitions), nothing is asked and
+the smallest such input is reported:
 
   differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)
 

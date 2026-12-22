@@ -2094,8 +2094,11 @@ error: The Lean model does not do what the program does, so no proof is asked fo
   differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)
 ```
 
-Lean is given 30 seconds for each input. An input it does not evaluate in
-that time is reported in the same way (`not evaluated by Lean: countdown
+Lean is given 10 minutes to take the definitions, as long as it has to check
+the file, and then 30 seconds for each input, each its own, however many there
+are. A Lean that does not take the definitions in time is stopped, and the
+definitions it was to evaluate are named. An input it does not evaluate in
+its time is reported in the same way (`not evaluated by Lean: countdown
 (countdown.wsk:1) on n = 7 did not end within 30s, so it is not compared with
 Go (seed 5)`), and the exit status is 1. So it is, with nothing asked, for a
 definition none of whose inputs is compared, and when Lean cannot evaluate the

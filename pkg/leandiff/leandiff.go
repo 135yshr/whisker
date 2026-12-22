@@ -36,8 +36,12 @@ import (
 )
 
 // InputTimeout is how long Lean is given to evaluate a definition on one
-// input.
-const InputTimeout = 30 * time.Second
+// input, and StartTimeout how long it is given to take the definitions before
+// it evaluates the first: as long as prove gives it to check a file.
+const (
+	InputTimeout = 30 * time.Second
+	StartTimeout = 10 * time.Minute
+)
 
 // maxShrinkRounds bounds how many times an input that differs is made
 // smaller, and maxCandidates how many smaller ones are tried each time: each
@@ -99,8 +103,9 @@ type Config struct {
 	Run  Run
 	Eval Eval
 	// PerInput is how long Lean is given for one input: InputTimeout when it
-	// is zero.
-	PerInput time.Duration
+	// is zero. Start is how long it is given to take the definitions:
+	// StartTimeout when it is zero.
+	PerInput, Start time.Duration
 }
 
 // Report is what Compare found.
@@ -241,6 +246,9 @@ func Compare(ctx context.Context, c Config) (*Report, error) {
 	if c.PerInput == 0 {
 		c.PerInput = InputTimeout
 	}
+	if c.Start == 0 {
+		c.Start = StartTimeout
+	}
 	rep := &Report{Seed: c.Seed, PerInput: c.PerInput}
 	var targets []*target
 	for i := range c.Defs {
@@ -352,9 +360,22 @@ func (c Config) evaluate(ctx context.Context, evals []evaluation) (results []lea
 	if err != nil {
 		return nil, -1, err
 	}
-	ev, err := c.Eval(ctx, src, c.PerInput)
+	ev, err := c.Eval(ctx, src, Limits{Start: c.Start, PerInput: c.PerInput})
 	if err != nil {
+		if n := len(ev.Lines); n > 0 && n <= len(evals) {
+			e := evals[n-1]
+			return nil, -1, fmt.Errorf("lean did not finish evaluating %s on %s: %w", where(e.def), showArgs(e.def, e.args), err)
+		}
 		return nil, -1, fmt.Errorf("lean could not be run to evaluate the definitions: %w", err)
+	}
+	if ev.NotStarted {
+		var names []string
+		for _, e := range evals {
+			if !slices.Contains(names, where(e.def)) {
+				names = append(names, where(e.def))
+			}
+		}
+		return nil, -1, fmt.Errorf("lean did not take the definitions within %s, so it evaluated none of %s", c.Start, strings.Join(names, ", "))
 	}
 	lines := ev.Lines
 	if len(lines) == 0 || lines[0] != startLine {
