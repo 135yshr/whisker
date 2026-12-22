@@ -692,7 +692,7 @@ Commands:
   lint [files/patterns...]     Run static analysis
   verify [files...]            Prove contracts of pure functions with z3
   guard -since <rev> [files]   Report declarations loosened since a git revision
-  check [-since <rev>] [files] Run verify -strict and guard together, the CI gate
+  check [-since <rev>] [files] Run verify -strict, guard and prove -check: the CI gate
   export lean <file> [-o out]  Write pure functions and contracts as Lean 4
   export go <file> -o <dir>    Write pure functions as a Go package to import
   prove <file> [-o out]        Have an AI prove the contracts in Lean, checked by Lean
@@ -841,6 +841,13 @@ written yet: its function is skipped. s[i] of a Go string is its byte, a UInt8, 
 an index out of range gives .error .index. A Go slice or array is a List, and a
 map[string]T an Option of its entries sorted by key; a write to a nil map gives
 .error .nil.
+
+A Go function of several results gives their product, and a Go error is GoError, an
+inductive of nil and the module's sentinel errors it can return, which == compares. A
+Whisker call of a value and an error is the Result the bridge makes: Ok where the error
+is nil, Err of it otherwise; of an error alone, Ok () (Ok of the receiver for a
+method) where it is nil. A method of a struct of the module takes its receiver
+first, named as Go names it (password.Password.String).
 
 export go
 
@@ -1073,11 +1080,14 @@ it is now, and prints one line for each of:
   - a pure function made an effect function
   - a function that had a contract removed (or renamed)
   - a Go import added
+  - the proof file of a file that still has a contract removed (foo.lean
+    beside foo.wsk, which check has Lean check)
 Adding a clause, removing an import and removing a function with no contract are
 not reported. The exit status is 1 if anything is reported.
 
 With no files, every .wsk file changed since the revision is compared,
-including those deleted and those not yet added to git.
+including those deleted and those not yet added to git, and each whose proof
+file changed.
 
 Flags:
   -since <rev>           The git revision to compare with (required), such as
@@ -1088,10 +1098,10 @@ Examples:
   whisker guard -since main ./...
   whisker guard -since=v1.2.0 abs.wsk`,
 
-		"check": `Usage: whisker check [-since <rev>] [-timeout <duration>] [-no-try] [-allow-empty] [files/patterns...]
+		"check": `Usage: whisker check [-since <rev>] [-timeout <duration>] [-no-try] [-no-lean] [-allow-empty] [files/patterns...]
 
-The one gate to put in CI or an agent hook. It runs two steps on the same files,
-and always runs both, so every problem is shown and not only the first:
+The one gate to put in CI or an agent hook. It runs three steps on the same files,
+and always runs each, so every problem is shown and not only the first:
   1. verify -strict: each pure function must be proved, one with no contract too
      (for its divisions and the requires of what it calls), and no function with
      a contract may be skipped or count as a purity failure (see whisker verify).
@@ -1099,18 +1109,28 @@ and always runs both, so every problem is shown and not only the first:
      breaks is reported with it. z3 must be on the PATH.
   2. guard -since <rev>, when -since is given: no declaration may have been
      loosened since that git revision (see whisker guard).
+  3. prove -check foo.lean foo.wsk, for each file foo.wsk with a proof file
+     foo.lean beside it: Lean must take its proofs again, with no AI, and it
+     must have a proof of every theorem the file states now (see whisker
+     prove). Lean must be installed; -no-lean skips this step and says so.
+     With -since, each theorem that reads a definition that changed since the
+     revision is named first, as in
+       foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1
+     A file with no proof file has no third step.
 
 With no files, verify reads ./... (the current directory and its subdirectories),
 and guard compares the .wsk files changed since the revision (see whisker guard).
-The exit status is 1 if either step failed, and 0 if both passed. The last line
-says which: "All checks passed" or "check refused this change". With no files
-at all, check refuses and says so once; -allow-empty makes that a pass.
+The exit status is 1 if a step failed, and 0 if all passed. The last line says
+which: "All checks passed" or "check refused this change". With no files at
+all, check refuses and says so once; -allow-empty makes that a pass.
 
 Flags:
   -since <rev>           Also run guard against this git revision; -since=<rev> works too
   -timeout <duration>    Time given to z3 for each obligation (default: 10s);
                          -timeout=<duration> works too
   -no-try                Pass -no-try to verify: a function that is not proved is not run
+  -no-lean               Do not check the proof files, and say so (for a machine
+                         with no Lean)
   -allow-empty           Pass, with a note, when there are no files (for an agent hook
                          in a project without .wsk files)
 

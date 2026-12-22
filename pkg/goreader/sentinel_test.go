@@ -167,3 +167,25 @@ func TestALocalNameThatHidesTheImportIsNotTheSentinel(t *testing.T) {
 		t.Errorf("a write next to them, checked: %v", rej)
 	}
 }
+
+// A value of an error type of the module, put where an error goes, is not
+// read: what is read of an error is nil or a sentinel (#199).
+func TestAnErrorTypeOfTheModuleIsNotRead(t *testing.T) {
+	r := newReader(t, map[string]string{
+		"e/e.go": "package e\n\ntype Code int\n\nfunc (c Code) Error() string { return \"code\" }\n\n" +
+			"type Bad struct{ N int }\n\nfunc (b *Bad) Error() string { return \"bad\" }\n\n" +
+			"func Returns(n int) (int, error) {\n\tif n < 0 {\n\t\treturn 0, Code(1)\n\t}\n\treturn n, nil\n}\n\n" +
+			"func Points(n int) error {\n\tif n < 0 {\n\t\treturn &Bad{N: n}\n\t}\n\treturn nil\n}\n\n" +
+			"func Assigns(n int) error {\n\tvar err error = Code(2)\n\treturn err\n}\n",
+	})
+	for name, want := range map[string]string{
+		"Returns": "an error of the type e.Code is not read: an error type of the module is not read",
+		"Points":  "an error of the type *e.Bad is not read",
+		"Assigns": "an error of the type e.Code is not read",
+	} {
+		_, rej := r.Read(module+"/e", name)
+		if rej == nil || !strings.Contains(rej.Error(), want) {
+			t.Errorf("%s: got %v, want %q", name, rej, want)
+		}
+	}
+}

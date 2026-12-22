@@ -1,3 +1,18 @@
+# [v0.127.0](https://github.com/135yshr/whisker/compare/v0.126.0...v0.127.0) (2026-12-22)
+
+## ✨ New Features
+- [`68b9254`](https://github.com/135yshr/whisker/commit/68b9254)  feat: check runs prove -check on the proof file beside each file, and guard reports one removed (#207) (#226) (Issues: [`#207`](https://github.com/135yshr/whisker/issues/207) [`#226`](https://github.com/135yshr/whisker/issues/226) [`#207`](https://github.com/135yshr/whisker/issues/207) [`#205`](https://github.com/135yshr/whisker/issues/205))
+
+# [v0.126.0](https://github.com/135yshr/whisker/compare/v0.125.0...v0.126.0) (2026-12-22)
+
+## ✨ New Features
+- [`36584f6`](https://github.com/135yshr/whisker/commit/36584f6)  feat: export lean writes Go functions with several results, errors and methods (#199) (#224) (Issues: [`#199`](https://github.com/135yshr/whisker/issues/199) [`#224`](https://github.com/135yshr/whisker/issues/224) [`#199`](https://github.com/135yshr/whisker/issues/199))
+
+# [v0.125.0](https://github.com/135yshr/whisker/compare/v0.124.0...v0.125.0) (2026-12-22)
+
+## ✨ New Features
+- [`33c8399`](https://github.com/135yshr/whisker/commit/33c8399)  feat: prove keeps the proofs Lean takes when others fail, and says how each theorem ended (#206) (#225) (Issues: [`#206`](https://github.com/135yshr/whisker/issues/206) [`#225`](https://github.com/135yshr/whisker/issues/225) [`#206`](https://github.com/135yshr/whisker/issues/206) [`#208`](https://github.com/135yshr/whisker/issues/208))
+
 # [v0.124.0](https://github.com/135yshr/whisker/compare/v0.123.0...v0.124.0) (2026-12-22)
 
 ## ✨ New Features

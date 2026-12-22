@@ -2,8 +2,10 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,8 +41,10 @@ type guardTarget struct {
 // changed, a pure function made effectful, a function with a contract removed,
 // a Go import added; and, where the Go of the file's module changed, a Go
 // function its proofs read that is no longer pure or depends on a Go package
-// it did not (see guardgo.go). With no files named, the files compared are the
-// .wsk files changed since the revision and those whose module's Go changed.
+// it did not (see guardgo.go); and the proof file of a file that still has a
+// contract removed. With no files named, the files compared are the .wsk files
+// changed since the revision, those whose module's Go changed, and those whose
+// proof file changed.
 // Those are what a person reviews; everything else is left to the checks. It
 // answers the exit status: 1 when something was loosened or a file could not
 // be compared.
@@ -127,8 +131,12 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 			}
 			seen[name] = true
 			path := filepath.Join(top, filepath.FromSlash(name))
-			if len(gs.goChanged(path)) > 0 && importsGo(path) {
+			switch {
+			case len(gs.goChanged(path)) > 0 && importsGo(path):
 				targets = append(targets, guardTarget{name: name, dir: top, spec: name, path: path, top: top, rel: name, forGo: true})
+			case slices.Contains(gs.changed, proofFile(name)):
+				// Its proof file changed, and may be gone.
+				targets = append(targets, guardTarget{name: name, dir: top, spec: name, path: path, top: top, rel: name})
 			}
 		}
 		slices.SortFunc(targets, func(a, b guardTarget) int { return strings.Compare(a.name, b.name) })
@@ -213,6 +221,16 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 				lines = append(lines, goLines...)
 			}
 		}
+		if newSrc != "" {
+			line, err := guardProofFile(t, since, newProg)
+			if err != nil {
+				fmt.Fprintf(stderr, "error: %v\n", err)
+				status = 1
+			}
+			if line != "" {
+				lines = append(lines, line)
+			}
+		}
 		for _, line := range lines {
 			fmt.Fprintln(stdout, line)
 			status = 1
@@ -227,6 +245,30 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "No declarations loosened since %s\n", since)
 	return 0
+}
+
+// guardProofFile reports the proof file of the target (see proofFile) as a
+// loosening when it was there at the revision and is gone now, while the file
+// still has a contract: its Lean proofs are then no longer checked by check.
+func guardProofFile(t guardTarget, since string, newProg *ast.Program) (string, error) {
+	contracts := false
+	fns, _ := guardFuncs(newProg)
+	for _, fn := range fns {
+		contracts = contracts || len(fn.Requires)+len(fn.Ensures) > 0
+	}
+	if !contracts {
+		return "", nil
+	}
+	if _, err := os.Stat(proofFile(t.path)); !errors.Is(err, fs.ErrNotExist) {
+		if err != nil {
+			return "", fmt.Errorf("cannot read %s: %v", proofFile(t.name), err)
+		}
+		return "", nil
+	}
+	if _, err := gitOutput(t.dir, "cat-file", "-e", since+":"+proofFile(t.spec)); err != nil {
+		return "", nil // it was not there either
+	}
+	return fmt.Sprintf("%s: proof file %s removed, and the file still has contracts: check no longer checks their Lean proofs", t.name, proofFile(t.name)), nil
 }
 
 // gitOutput runs git in dir and answers its standard output.

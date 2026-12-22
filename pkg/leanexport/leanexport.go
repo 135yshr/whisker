@@ -15,7 +15,9 @@
 //
 // A pure Go function of the user's module that a function calls, read whole
 // by goreader, is written too, named as Go names it (lib.Clamp) and of Go's
-// own types (see gofunc.go).
+// own types (see gofunc.go); one of several results gives their product, an
+// error is nil or a sentinel error of the module, and a method takes its
+// receiver first (see goerror.go).
 //
 // A function that can stop on a defect or a Go panic gives an Except, with
 // .error where it stops, and a theorem about it states that it gives .ok (see
@@ -159,12 +161,14 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	// find the places it can stop of its own, and once more knowing which of
 	// those it calls can stop.
 	e.bytes = lang + ".Bytes"
+	e.goError = lang + ".GoError"
 	first, _ := e.translateAll(order)
 	e.stops = canStop(first)
 
-	// The defects, the bytes and Result take names nothing else in the file
-	// has: a Go package called Defect or Bytes would put its functions inside
-	// them, and a program may declare a type of its own called Result.
+	// The defects, the bytes, Result and the Go errors take names nothing
+	// else in the file has: a Go package called Defect or Bytes would put its
+	// functions inside them, and a program may declare a type of its own
+	// called Result.
 	// Every package is known once every definition has been written, and a
 	// string is written by its type's name: the first writing calls it Bytes,
 	// and only the second, by the name chosen, is kept.
@@ -173,6 +177,8 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	e.bytesName = e.freeName("Bytes")
 	e.bytes = lang + "." + e.bytesName
 	e.resultName = e.freeName("Result")
+	e.goErrorName = e.freeName("GoError")
+	e.goError = lang + "." + e.goErrorName
 	bodies, reasons := e.translateAll(order)
 
 	// A function is exported when its own text translates and every pure
@@ -247,7 +253,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		maps.Copy(used, b.types)
 	}
 	if opts.Theorems {
-		taken := map[string]bool{e.defectName: true, e.bytesName: true, e.resultName: true}
+		taken := map[string]bool{e.defectName: true, e.bytesName: true, e.resultName: true, e.goErrorName: true}
 		for n := range bodies {
 			taken[n] = true
 		}
@@ -351,6 +357,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if strings.Contains(defs.String(), e.bytes) {
 		b.WriteString("\n" + bytesDecl(e.bytesName))
 	}
+	if strings.Contains(defs.String(), e.goError) {
+		b.WriteString("\n" + e.goErrorDecl())
+	}
 	b.WriteString(defs.String())
 	b.WriteString("\nend " + lang + "\n")
 	res.Source = b.String()
@@ -420,6 +429,12 @@ type exporter struct {
 	// goLoops holds, by the Lean name of a Go function, the definitions of
 	// its loops, in order.
 	goLoops map[string][]string
+	// goError names the type of a Go error in the file's namespace, declared
+	// as goErrorName, and sentinels its constructors other than nil, in the
+	// order they were met (see goerror.go).
+	goError     string
+	goErrorName string
+	sentinels   []sentinelCtor
 	// wordBits is the width of a Go int in the module when a Go len in it
 	// says it is below 64 (32 for GOARCH=386): a string of the program is
 	// then shorter than 2^(wordBits-1) bytes. It is 0 when nothing says so.
@@ -495,6 +510,7 @@ func (e *exporter) translateAll(order []*ast.FuncStmt) (bodies map[string]*body,
 	// A type is written by the names chosen, which the first writing does
 	// not know yet.
 	e.data = map[string]*dataType{}
+	e.sentinels = nil
 	e.goTranslate(bodies, reasons)
 	for _, f := range order {
 		b, why := e.translate(f)
@@ -555,6 +571,10 @@ func (e *exporter) leanType(t types.Type) (lean, reason string) {
 		return "", reasonRune
 	case types.BoolType:
 		return "Bool", ""
+	case types.UnitType:
+		// What has no value, as the Ok of what a Go function that gives
+		// only an error is.
+		return "Unit", ""
 	case types.FloatType:
 		return "Float", ""
 	case types.StringType:
@@ -597,6 +617,10 @@ func (e *exporter) leanType(t types.Type) (lean, reason string) {
 			return n, ""
 		}
 	case types.GoType:
+		// A Go error held from Go is nil or a sentinel error (see goerror.go).
+		if types.IsHeldError(tt) {
+			return e.goError, ""
+		}
 		// A struct of the module that a Go function written here was read
 		// with: its structure. A pointer to one is held as the struct.
 		if s, ok := e.goStructs[tt.Pkg+"."+tt.Name]; ok && s.why == "" && tt.Pointee == nil {
@@ -709,6 +733,9 @@ type fnTranslator struct {
 	// except.go), and monadic says the function is written into an Except.
 	st      *steps
 	monadic bool
+	// heldError is set while a side of a comparison of a Go error with a
+	// sentinel is written, the one place a Go error is (see goerror.go).
+	heldError bool
 }
 
 // newTranslator starts the translation of a function, or of a clause of its
@@ -1160,6 +1187,9 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			return t.variantValue(e)
 		}
 		if vt, ok := t.vars[e.Name]; ok {
+			if types.IsHeldError(t.e.info.ExprTypes[e]) && !t.heldError {
+				return "", "", heldErrorUse(e.Name)
+			}
 			return name(e.Name), vt, nil
 		}
 		return "", "", unsup("the name %s is not a parameter or a local", e.Name)
@@ -1190,6 +1220,9 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		return wrap("-"+r, 1000), rt, nil
 	case *ast.BinaryExpr:
+		if t.e.info.GoErrorIs[e] {
+			return t.errorIs(e, parent)
+		}
 		op, ok := binOps[e.Op]
 		if !ok {
 			return "", "", unsup("the operator in %s is not supported", ast.ExprString(e))
@@ -1265,6 +1298,9 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		return wrap(l+" "+op+" "+r, p), typ, nil
 	case *ast.MemberExpr:
+		if _, ok := t.e.info.GoSentinels[e]; ok {
+			return "", "", heldErrorUse(ast.ExprString(e))
+		}
 		if field, fieldType, why, ok := t.goField(e, parent); ok {
 			return field, fieldType, why
 		}
@@ -1274,8 +1310,8 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 	case *ast.UpdateExpr:
 		return t.update(e)
 	case *ast.CallExpr:
-		if m, ok := t.goMember(e); ok {
-			return t.goCall(e, m, parent)
+		if m, method, ok := t.goMember(e); ok {
+			return t.goCall(e, m, method, parent)
 		}
 		id, ok := e.Fn.(*ast.Ident)
 		if !ok {
