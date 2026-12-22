@@ -74,17 +74,21 @@ func runProveCommand(args []string) {
 }
 
 // runProve exports a file as Lean, asks an AI for the proofs of its theorems,
-// and writes the file once Lean has taken every one. It answers the exit
-// status.
+// and writes the file once Lean has taken every one. The proofs of the file
+// of -o that Lean still takes are kept, and the AI is asked only for the
+// others. With -check, the proofs of a file written before are checked again,
+// and no AI is asked. It answers the exit status.
 func runProve(args []string, stdout, stderr io.Writer) int {
-	var file, out string
+	var file, out, check string
 	aiCommand, leanBin, tries := defaultAI, "lean", defaultTries
 	settings := &propSettings{}
+	given := map[string]bool{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		flag, value, hasValue := strings.Cut(a, "=")
 		switch flag {
-		case "-o", "-ai", "-lean", "-tries", "-seed":
+		case "-o", "-ai", "-lean", "-tries", "-seed", "-check":
+			given[flag] = true
 			if !hasValue {
 				if i+1 >= len(args) {
 					fmt.Fprintf(stderr, "error: %s needs a value\n", flag)
@@ -94,6 +98,14 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 				value = args[i]
 			}
 			switch flag {
+			case "-check":
+				// An empty file is turned away here: a -check that went on
+				// with none would ask the AI and write proofs.
+				if value == "" {
+					fmt.Fprintln(stderr, "error: -check needs the proof file to check")
+					return 1
+				}
+				check = value
 			case "-o":
 				out = value
 			case "-ai":
@@ -132,6 +144,14 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error: Please specify a .wsk file")
 		return 1
 	}
+	if check != "" {
+		for _, flag := range []string{"-o", "-ai", "-tries"} {
+			if given[flag] {
+				fmt.Fprintf(stderr, "error: -check takes no %s: it asks no AI and writes nothing\n", flag)
+				return 1
+			}
+		}
+	}
 
 	res, source, gp, release, ok := exportLeanKeeping(file, stderr)
 	defer release()
@@ -146,6 +166,22 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	if len(f.Theorems) == 0 {
 		fmt.Fprintln(stderr, "error: No theorems to prove: a function needs an ensures clause that Lean can say")
 		return 1
+	}
+	// The proofs of a file written before are read first: a file that
+	// cannot give them is reported before anything is run.
+	var kept *leanprove.Proofs
+	var committed string
+	switch {
+	case check != "":
+		var proofs leanprove.Proofs
+		if proofs, committed, ok = proofsToCheck(check, f, stderr); !ok {
+			return 1
+		}
+		kept = &proofs
+	case out != "":
+		if kept, ok = proofsToKeep(out, f, stderr); !ok {
+			return 1
+		}
 	}
 	dir, err := os.MkdirTemp("", "whisker-prove-")
 	if err != nil {
@@ -173,17 +209,32 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	if !proveCompare(model{path: file, source: source, res: res, f: f, gp: gp, leanBin: leanBin, dir: leanDir, settings: settings}, stderr) {
 		return 1
 	}
-	ai, err := proveAI(aiCommand, aiDir)
-	if err != nil {
-		fmt.Fprintf(stderr, "error: %v\n", err)
-		return 1
+	if check != "" {
+		return checkProofs(check, f, *kept, committed, lean, stderr)
+	}
+	// The AI command is looked for when the AI is first asked: with every
+	// proof of the file of -o kept, it is not asked, and need not be there.
+	var asker leanprove.AI
+	var noAI error
+	ai := func(ctx context.Context, prompt string) (string, error) {
+		if asker == nil {
+			if asker, noAI = proveAI(aiCommand, aiDir); noAI != nil {
+				return "", noAI
+			}
+		}
+		return asker(ctx, prompt)
 	}
 
 	outcome, err := leanprove.Prove(context.Background(), f, ai, lean, leanprove.Options{
 		Tries:       tries,
 		LeanVersion: version,
 		Log:         stderr,
+		Kept:        kept,
 	})
+	if noAI != nil {
+		fmt.Fprintf(stderr, "error: %v\n", noAI)
+		return 1
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
@@ -209,7 +260,14 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: Cannot write the Lean file: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stderr, "proved: %s\n", strings.Join(f.Theorems, ", "))
+	switch {
+	case outcome.Tries == 0:
+		fmt.Fprintf(stderr, "proved: %s (every proof kept from %s; the AI was not asked)\n", strings.Join(f.Theorems, ", "), out)
+	case len(outcome.Kept) > 0:
+		fmt.Fprintf(stderr, "proved: %s (kept from %s: %s)\n", strings.Join(f.Theorems, ", "), out, strings.Join(outcome.Kept, ", "))
+	default:
+		fmt.Fprintf(stderr, "proved: %s\n", strings.Join(f.Theorems, ", "))
+	}
 	return 0
 }
 

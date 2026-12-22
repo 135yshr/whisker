@@ -7,9 +7,15 @@
 // file is put together here, and a proof is taken only when Lean accepts the
 // whole file, nothing in it says sorry, and every theorem and definition
 // rests on Lean's own axioms alone.
+//
+// The file written marks each proof with comments (see ReadMarked), so that
+// its proofs can be taken out of it again: checked once more against the
+// source with no AI, or kept when the AI is asked for the others.
 package leanprove
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"slices"
@@ -24,6 +30,9 @@ type File struct {
 	Namespace string
 	// Theorems are the theorems to prove, in the order of the file.
 	Theorems []string
+	// Statements holds, for each theorem, its statement as the export wrote
+	// it: from the word theorem to the := of its proof.
+	Statements map[string]string
 	// Defs are the definitions, in the order of the file. Lean may need to be
 	// shown that a recursive one terminates.
 	Defs []string
@@ -34,21 +43,22 @@ type File struct {
 
 var (
 	// The theorem of a clause with a requirement ID is protected.
-	theoremLine   = regexp.MustCompile(`^(?:protected )?theorem (\S+) .* := by sorry$`)
+	theoremLine   = regexp.MustCompile(`^(?:protected )?(theorem (\S+) .*) := by sorry$`)
 	defLine       = regexp.MustCompile(`^def (\S+)`)
 	namespaceLine = regexp.MustCompile(`^namespace (\S+)$`)
 )
 
 // Read finds the theorems and definitions of an exported file.
 func Read(source string) (*File, error) {
-	f := &File{Source: source}
+	f := &File{Source: source, Statements: map[string]string{}}
 	lines := strings.Split(source, "\n")
 	for i, line := range lines {
 		if m := namespaceLine.FindStringSubmatch(line); m != nil && f.Namespace == "" {
 			f.Namespace = m[1]
 		}
 		if m := theoremLine.FindStringSubmatch(line); m != nil {
-			f.Theorems = append(f.Theorems, m[1])
+			f.Theorems = append(f.Theorems, m[2])
+			f.Statements[m[2]] = m[1]
 		}
 		if m := defLine.FindStringSubmatch(line); m != nil {
 			f.Defs = append(f.Defs, m[1])
@@ -94,8 +104,16 @@ type Proofs struct {
 	Theorems map[string]string
 }
 
-// Assemble writes the file with the proofs in place. A theorem with no proof
-// keeps its sorry.
+// StatementHash is what the marker of a proof records of the statement it
+// proves: sha256: and the first 16 hex digits of the statement's SHA-256.
+func StatementHash(statement string) string {
+	sum := sha256.Sum256([]byte(statement))
+	return hashPrefix + hex.EncodeToString(sum[:])[:hashDigits]
+}
+
+// Assemble writes the file with the proofs in place, each part between the
+// markers of a proof file (see ReadMarked). A theorem with no proof keeps its
+// sorry.
 func (f *File) Assemble(p Proofs) string {
 	lines := strings.Split(f.Source, "\n")
 	var out []string
@@ -105,8 +123,9 @@ func (f *File) Assemble(p Proofs) string {
 			return
 		}
 		lemmasPlaced = true
+		out = append(out, markLemmas)
 		out = append(out, strings.Split(dedent(p.Lemmas), "\n")...)
-		out = append(out, "")
+		out = append(out, markEnd, "")
 	}
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
@@ -121,7 +140,9 @@ func (f *File) Assemble(p Proofs) string {
 			// Only blank lines are trimmed: the first line's indentation is
 			// as much a part of the layout as the others'.
 			if t := p.Termination[m[1]]; strings.TrimSpace(t) != "" && !slices.Contains(f.Measured, m[1]) {
+				out = append(out, markTermination+m[1])
 				out = append(out, strings.Split(dedent(t), "\n")...)
+				out = append(out, markEnd)
 			}
 			i = j - 1
 			continue
@@ -131,9 +152,13 @@ func (f *File) Assemble(p Proofs) string {
 		}
 		if m := theoremLine.FindStringSubmatch(line); m != nil {
 			placeLemmas()
-			if proof := p.Theorems[m[1]]; strings.TrimSpace(proof) != "" {
+			if proof := p.Theorems[m[2]]; strings.TrimSpace(proof) != "" {
+				// The markers are comments in the tactics, lined up with
+				// them: the statement above stays as the export wrote it.
 				out = append(out, strings.TrimSuffix(line, " sorry"))
+				out = append(out, indent(markProof+m[2]+" "+StatementHash(m[1])))
 				out = append(out, indent(dedent(proof)))
+				out = append(out, indent(markEnd))
 				continue
 			}
 		}

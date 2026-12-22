@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -24,6 +25,10 @@ const sumToWhisker = `fn sumTo(n UInt) UInt
   if n == 0u { 0u } else { n + sumTo(n - 1u) }
 }
 `
+
+// markedSimp is the proof simp of sumTo_ensures_1 as prove writes it, between
+// its markers.
+var markedSimp = regexp.MustCompile(`:= by\n  -- whisker: proof sumTo_ensures_1 sha256:[0-9a-f]{16}\n  simp\n  -- whisker: end\n`)
 
 // withProvers puts ai and lean in place of the real ones for one test.
 func withProvers(t *testing.T, ai leanprove.AI, lean leanprove.Lean) (aiCommand *string) {
@@ -78,7 +83,7 @@ func TestProveWritesTheFileOnceLeanTakesIt(t *testing.T) {
 	if *cmd != "claude -p" {
 		t.Errorf("the AI asked by default is %q", *cmd)
 	}
-	if !strings.Contains(out, "decreasing_by omega\n") || !strings.Contains(out, ":= by\n  simp\n") || strings.Contains(out, "sorry\n") {
+	if !strings.Contains(out, "decreasing_by omega\n") || !markedSimp.MatchString(out) || strings.Contains(out, "sorry\n") {
 		t.Errorf("stdout:\n%s", out)
 	}
 	if !strings.Contains(errOut, "proved: sumTo_ensures_1") {
@@ -97,7 +102,7 @@ func TestProveWritesToTheFileOfMinusO(t *testing.T) {
 	if *cmd != "my-llm --big" {
 		t.Errorf("the AI asked is %q", *cmd)
 	}
-	if data, err := os.ReadFile(dest); err != nil || !strings.Contains(string(data), ":= by\n  simp\n") {
+	if data, err := os.ReadFile(dest); err != nil || !markedSimp.Match(data) {
 		t.Errorf("file: %v\n%s", err, data)
 	}
 }

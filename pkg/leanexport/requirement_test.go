@@ -18,7 +18,7 @@ const passwordIDs = `fn check(n Int) Bool
 // with the ID written in a comment above it.
 func TestATheoremIsNamedAfterItsRequirementID(t *testing.T) {
 	r := export(t, passwordIDs, withTheorems)
-	want := "-- PASSWORD-2\nprotected theorem PASSWORD_2 (n : Int) (n_range : -2 ^ 63 ≤ n ∧ n < 2 ^ 63) (h1 : n > 0) : check n := by sorry\n"
+	want := "-- requirement ID: PASSWORD-2\nprotected theorem PASSWORD_2 (n : Int) (n_range : -2 ^ 63 ≤ n ∧ n < 2 ^ 63) (h1 : n > 0) : check n := by sorry\n"
 	if !strings.Contains(r.Source, want) {
 		t.Errorf("want %q in:\n%s", want, r.Source)
 	}
@@ -47,8 +47,8 @@ func TestSwappingClausesWithIDsKeepsTheirNames(t *testing.T) {
 `, withTheorems)
 	for _, src := range []string{a.Source, b.Source} {
 		for _, want := range []string{
-			"-- F-1\nprotected theorem F_1 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : match f x with | .ok result => (result >= x) | .error _ => False := by sorry\n",
-			"-- F-2\nprotected theorem F_2 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : match f x with | .ok result => (result > x) | .error _ => False := by sorry\n",
+			"-- requirement ID: F-1\nprotected theorem F_1 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : match f x with | .ok result => (result >= x) | .error _ => False := by sorry\n",
+			"-- requirement ID: F-2\nprotected theorem F_2 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : match f x with | .ok result => (result > x) | .error _ => False := by sorry\n",
 		} {
 			if !strings.Contains(src, want) {
 				t.Errorf("want %q in:\n%s", want, src)
@@ -60,7 +60,7 @@ func TestSwappingClausesWithIDsKeepsTheirNames(t *testing.T) {
 // A Lean name cannot start with a digit, so an ID that does is named req_.
 func TestAnIDThatStartsWithADigitIsNamedReq(t *testing.T) {
 	r := export(t, "fn f(x Int) Int\n  ensures \"1-2\": result >= x\n{\n  x\n}\n", withTheorems)
-	if want := "-- 1-2\nprotected theorem req_1_2 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : f x >= x := by sorry\n"; !strings.Contains(r.Source, want) {
+	if want := "-- requirement ID: 1-2\nprotected theorem req_1_2 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : f x >= x := by sorry\n"; !strings.Contains(r.Source, want) {
 		t.Errorf("want %q in:\n%s", want, r.Source)
 	}
 	leanAccepts(t, r.Source)
@@ -69,7 +69,7 @@ func TestAnIDThatStartsWithADigitIsNamedReq(t *testing.T) {
 // A name Lean reserves is quoted, as a definition's is.
 func TestAnIDLeanReservesIsQuoted(t *testing.T) {
 	r := export(t, "fn f(x Int) Int\n  ensures \"sorry\": result >= x\n{\n  x\n}\n", withTheorems)
-	if want := "-- sorry\nprotected theorem «sorry» (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : f x >= x := by sorry\n"; !strings.Contains(r.Source, want) {
+	if want := "-- requirement ID: sorry\nprotected theorem «sorry» (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : f x >= x := by sorry\n"; !strings.Contains(r.Source, want) {
 		t.Errorf("want %q in:\n%s", want, r.Source)
 	}
 	leanAccepts(t, r.Source)
@@ -90,7 +90,7 @@ fn g(x Int) Int
   x
 }
 `, withTheorems)
-	for _, want := range []string{"theorem f_ensures_1_ (x", "-- f_ensures_1\nprotected theorem f_ensures_1 (x"} {
+	for _, want := range []string{"theorem f_ensures_1_ (x", "-- requirement ID: f_ensures_1\nprotected theorem f_ensures_1 (x"} {
 		if !strings.Contains(r.Source, want) {
 			t.Errorf("want %q in:\n%s", want, r.Source)
 		}
@@ -137,7 +137,7 @@ fn f(x Int) Int
 // A line break in an ID stays in its comment.
 func TestAnIDWithALineBreakStaysInItsComment(t *testing.T) {
 	r := export(t, "fn f(x Int) Int\n  ensures \"A\\nB\": result >= x\n{\n  x\n}\n", withTheorems)
-	if want := "-- A\\nB\nprotected theorem A_B (x"; !strings.Contains(r.Source, want) {
+	if want := "-- requirement ID: A\\nB\nprotected theorem A_B (x"; !strings.Contains(r.Source, want) {
 		t.Errorf("want %q in:\n%s", want, r.Source)
 	}
 }
@@ -161,9 +161,9 @@ fn g(n Int) Bool
 }
 `, withTheorems)
 	for _, want := range []string{
-		"-- Int\nprotected theorem Int (n : Int)",
-		"-- Bool\nprotected theorem Bool (n : Int)",
-		"-- Option\nprotected theorem Option (n : Int)",
+		"-- requirement ID: Int\nprotected theorem Int (n : Int)",
+		"-- requirement ID: Bool\nprotected theorem Bool (n : Int)",
+		"-- requirement ID: Option\nprotected theorem Option (n : Int)",
 	} {
 		if !strings.Contains(r.Source, want) {
 			t.Errorf("want %q in:\n%s", want, r.Source)
@@ -176,7 +176,7 @@ fn g(n Int) Bool
 // `_` alone is no name in Lean.
 func TestAnIDOfNoNameCharacterIsNamedReq(t *testing.T) {
 	r := export(t, "fn f(x Int) Int\n  ensures \"-\": result >= x\n{\n  x\n}\n", withTheorems)
-	if want := "-- -\nprotected theorem req__ (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : f x >= x := by sorry\n"; !strings.Contains(r.Source, want) {
+	if want := "-- requirement ID: -\nprotected theorem req__ (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : f x >= x := by sorry\n"; !strings.Contains(r.Source, want) {
 		t.Errorf("want %q in:\n%s", want, r.Source)
 	}
 	leanAccepts(t, r.Source)
@@ -187,7 +187,7 @@ func TestAnIDOfNoNameCharacterIsNamedReq(t *testing.T) {
 // stop.
 func TestAnIDOnAFunctionThatCanStopNamesItsTheorem(t *testing.T) {
 	r := export(t, "fn half(x Int, y Int) Int\n  requires y != 0\n  ensures \"HALF-1\": result <= x || x < 0\n{\n  x / y\n}\n", withTheorems)
-	if !strings.Contains(r.Source, "-- HALF-1\nprotected theorem HALF_1 ") {
+	if !strings.Contains(r.Source, "-- requirement ID: HALF-1\nprotected theorem HALF_1 ") {
 		t.Errorf("want the theorem named after HALF-1 in:\n%s", r.Source)
 	}
 	if !strings.Contains(r.Source, "| .error _ => False") {
