@@ -894,6 +894,12 @@ the smallest such input is reported:
 A definition that takes or gives a type no input is drawn of yet (a struct or sum
 type of the program, an Option or a Result) is not compared: a line names it, and why.
 
+To compare, prove builds the program and runs it, as verify does: its functions with
+none of the top level's effects, and the Go functions of your module it calls. The
+runs have your permissions and are not sandboxed, and the Whisker runtime the
+compiler chose (a source tree of Whisker at or above the working directory) runs
+too. Run prove only on a file, and in a checkout, you trust.
+
 The AI is not trusted: Lean decides. The AI writes only the proofs, never the
 statements, which stay as export lean wrote them, nor the termination proof of a Go
 loop's recursive definition, which export lean writes. An answer that uses sorry, admit,

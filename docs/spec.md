@@ -2121,6 +2121,19 @@ left unproved (`decreasing_by all_goals sorry`) in a file only the comparison
 reads: the AI is still asked for the proofs of the file `export lean` writes.
 `export lean` needs no Lean and compares nothing.
 
+To compare, `prove` builds the program and runs it, as `verify` does (see
+[Verify](#verify)): the Whisker functions are built from the file's
+declarations, with none of its top level's effects, and called on the inputs,
+and the Go functions the file writes are built and run as `verify` runs them.
+A file with `import go` has its modules fetched and its packages compiled, as a
+build does. Each run is in an empty temporary directory, with nothing of the
+environment but `PATH`, `TMPDIR`, `SYSTEMROOT` when it is set, and a `HOME` of
+its own. That is not a sandbox: the runs can read and write any file the user
+can, and the runtime of Whisker the compiler chose (the Whisker source tree at
+or above the working directory or its own executable, or, with none, the
+release it requires) has its initialization code run. So run `prove`, as
+`verify` and `check`, only on a file and in a checkout you trust.
+
 The AI is a command (`-ai`, by default `claude -p`): the prompt goes to its
 standard input, and its standard output is the answer. The command line is
 split at spaces. It runs in a temporary folder of its own, not in the current
