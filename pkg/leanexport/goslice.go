@@ -50,7 +50,7 @@ import (
 // to come in the order they are written, and before the calls of the value);
 // then the value; then what is left of the left side, an index or a
 // division; and only then checks the index against the length, or the map
-// against nil (see writeOrder). So m[key()] = value() stops in key, and
+// against nil (see writeOrder in goorder.go). So m[key()] = value() stops in key, and
 // m[xs[i]] = 10 / n at the division.
 
 // maxMakeLen is the longest slice make is written to make, the bound verify
@@ -88,14 +88,12 @@ func (t *goTranslator) collection(x goreader.Expr, parent int) (term, typ string
 			// array, gc evaluates only what it moves out, its calls and
 			// the like, and not the indexing around them: none where it
 			// holds no call, as the language says.
-			first, rest, why := t.split(func() (err *unsupported) {
-				_, _, err = t.expr(x.X, precAtom)
-				return err
-			})
+			var why *unsupported
+			moved, rest := t.st.apart(func() { _, _, why = t.expr(x.X, precAtom) })
 			if why != nil {
 				return "", "", why, true
 			}
-			t.st.pre = append(t.st.pre, first...)
+			t.st.moved = append(t.st.moved, moved...)
 			for _, s := range rest {
 				if s.m == "" {
 					t.st.checks--
@@ -196,21 +194,9 @@ func (t *goTranslator) at(x *goreader.Index) (term, typ string, bad *unsupported
 		if neg != "" {
 			cond = neg + " || " + cond
 		}
-		t.checkOnce(cond, "index")
+		t.st.check(cond, "index")
 	}
 	return fmt.Sprintf("%s[%s]!", s, nat), ty, nil
-}
-
-// checkOnce adds a check unless the statement made it already: what it reads
-// has not changed since, so it holds, as xs[i] += v checks i once. In a part
-// of the left side of a write that gc moves out, a check of what is left of
-// that side does not count, as it comes after (see writeOrder).
-func (t *goTranslator) checkOnce(cond, kind string) {
-	if !slices.ContainsFunc(t.st.pre, func(s step) bool {
-		return s.m == "" && s.cond == cond && (t.st.span <= 0 || s.span != restSpan)
-	}) {
-		t.st.check(cond, kind)
-	}
 }
 
 // inRange reports whether the index x reads is in range whatever the values:
@@ -336,7 +322,7 @@ func (t *goTranslator) setList(x *goreader.Update) (term, typ string, bad *unsup
 		if neg != "" {
 			cond = neg + " || " + cond
 		}
-		t.checkOnce(cond, "index")
+		t.st.check(cond, "index")
 	}
 	return fmt.Sprintf("%s.set %s %s", s, nat, val), ty, nil
 }
@@ -463,12 +449,15 @@ func (t *goTranslator) mapLit(x *goreader.Composite) (term, typ string, bad *uns
 		// gc puts each entry as m[k] = v (goreader refuses a constant key
 		// after one that is not, which gc would put first).
 		var k, v string
-		err := t.writeOrder(func() (err *unsupported) {
-			k, _, err = t.expr(x.Keys[i], 0)
-			return err
-		}, func() (err *unsupported) {
-			v, _, err = t.expr(x.Fields[i], 0)
-			return err
+		var err *unsupported
+		t.whole(func() {
+			err = t.writeOrder(func() (err *unsupported) {
+				k, _, err = t.expr(x.Keys[i], 0)
+				return err
+			}, func() (err *unsupported) {
+				v, _, err = t.expr(x.Fields[i], 0)
+				return err
+			})
 		})
 		if err != nil {
 			return "", "", err
@@ -501,73 +490,6 @@ func (t *goTranslator) mapLit(x *goreader.Composite) (term, typ string, bad *uns
 		parts[i] = en.term
 	}
 	return "(some [" + strings.Join(parts, ", ") + "] : " + ty + ")", ty, nil
-}
-
-// writeOrder writes the left side of a write by left and its value by value,
-// and puts their steps in the order gc evaluates them: first the steps of
-// the parts of the left side gc moves out where it meets them (goHoisted),
-// in the order they are written, then the value's, then the rest of the left
-// side's. The value is written with the steps that come before it in that
-// order, so that a check it makes once is not one that comes after it; a
-// check of the rest that the value has made already is left out.
-func (t *goTranslator) writeOrder(left, value func() *unsupported) *unsupported {
-	first, rest, err := t.split(left)
-	if err != nil {
-		return err
-	}
-	t.st.pre = append(t.st.pre, first...)
-	if err := value(); err != nil {
-		return err
-	}
-	for _, s := range rest {
-		if s.m == "" && slices.ContainsFunc(t.st.pre, func(p step) bool { return p.m == "" && p.cond == s.cond }) {
-			t.st.checks--
-			continue
-		}
-		t.st.pre = append(t.st.pre, s)
-	}
-	return nil
-}
-
-// split writes by f what gc evaluates in two parts, and takes the steps f
-// adds out of those gathered: first those of the parts gc moves out where it
-// meets them (goHoisted), in the order they are written, and then the rest.
-// Each step is marked with the span it was made in, whichever list of steps
-// it was gathered in (the right side of && is gathered apart), so the
-// steps can be told apart when they are all back. Each step taken out
-// belongs then to the span around f.
-func (t *goTranslator) split(f func() *unsupported) (first, rest []step, err *unsupported) {
-	from, outer := len(t.st.pre), t.st.span
-	t.st.span = restSpan
-	err = f()
-	t.st.span = outer
-	for _, s := range t.st.pre[from:] {
-		moved := s.span > 0
-		s.span = outer
-		if moved {
-			first = append(first, s)
-		} else {
-			rest = append(rest, s)
-		}
-	}
-	t.st.pre = t.st.pre[:from]
-	return first, rest, err
-}
-
-// goHoisted reports whether gc evaluates x where it meets it, ahead of what
-// is left of the expression around it (cmd/compile/internal/walk, order.go;
-// see goorder.go in pkg/verify): a call, len, make, append, a slice
-// expression, []rune(s), a map written out, and && and ||.
-func goHoisted(x goreader.Expr) bool {
-	switch x := x.(type) {
-	case *goreader.Call, *goreader.Std, *goreader.Len, *goreader.Make, *goreader.Append, *goreader.Slice, *goreader.Runes:
-		return true
-	case *goreader.Binary:
-		return x.Op == "&&" || x.Op == "||"
-	case *goreader.Composite:
-		return x.T.Kind == goreader.MapKind
-	}
-	return false
 }
 
 // goZero writes the zero value of a Go type: 0, false, the empty string, nil

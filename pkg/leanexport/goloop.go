@@ -84,11 +84,13 @@ func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *
 	if err != nil {
 		return "", err
 	}
+	// Go runs the init statement before it comes to the condition.
+	pre := t.lines(t.st.take())
 	hi, err := t.counter(s.To, lean, signed, s.At)
 	if err != nil {
 		return "", err
 	}
-	pre := t.lines(t.st.take())
+	pre += t.lines(t.st.take())
 	d, err := t.loopDef(s, lean, signed)
 	if err != nil {
 		return "", err
@@ -190,7 +192,7 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 	sub := &goTranslator{e: t.e, g: t.g, b: &body{calls: map[string]bool{}, goDef: true}, names: t.names, loop: l, reads: map[string]bool{}, results: t.results}
 	sub.monadic = t.e.stops[name]
 	sub.b.monadic = sub.monadic
-	sub.st = &steps{taken: sub.taken}
+	sub.st = &steps{taken: sub.taken, once: true}
 	counterType, of := "Int", "ofInt"
 	if !signed {
 		counterType, of = "Nat", "ofNat"

@@ -1959,6 +1959,23 @@ Three tools use contracts:
   yet, and its function is skipped. A function with none of these places, that
   calls none that has one, is written as before, returning its value.
 
+  Where two operands of one expression can stop, the definition stops on the
+  one the compiled program stops on. In a Whisker function that is the first as
+  written, since each operation of the Go it compiles to is a call, and Go runs
+  calls from left to right: in `1 / n + f(n)` the division is first. A value
+  handed to a Go function is converted once every argument is worked out, so in
+  `lib.two(n + 1000, stop(n))` a stop in `stop` comes before the `.error
+  .overflow` of the conversion. In a Go function it is the order of gc: it
+  walks an expression from left to right, depth first, and evaluates each call,
+  `len`, `make`, `append`, slice expression, map written out, `&&` and `||`
+  where it meets it, with what it needs, and what is left of the expression (a
+  division, a shift, an index, a dereference) afterwards, from left to right.
+  So in `1/n + B(n)` `B` runs first, and a panic in it is the defect, though it
+  is written last. The values of a `return` or of an assignment are one such
+  expression, as are the arguments of a call and the elements of a literal; a
+  loop's first index is worked out before its bound. `verify` follows the same
+  order (see [Verify](#verify)) for Go functions.
+
   An `Int` is Lean's `Int`, the integers, not `Int64`, which wraps around where
   the program stops: each `+`, `-` and `*` of `Int`s whose result can leave the
   64-bit range gives `.error .overflow` there (`if a + b < -2 ^ 63 || a + b >=

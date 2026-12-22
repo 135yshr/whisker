@@ -26,7 +26,9 @@ import (
 // comes before the term that uses it, a check that gives `.error` or a
 // binding with ← of what a call that can stop gives. A statement writes the
 // steps of its expressions ahead of itself, in the order the program meets
-// them. What runs only sometimes (the right side of && and ||, a match arm)
+// them. A Whisker expression's operands are calls in the Go it compiles to,
+// which run as they are written; a Go function's are met in the order gc
+// evaluates them (see goorder.go). What runs only sometimes (the right side of && and ||, a match arm)
 // keeps its steps to itself, in a `do` of its own.
 
 const noteExcept = "-- A definition that can stop gives an Except: `.error` with the defect where the program stops (a division\n" +
@@ -51,17 +53,21 @@ func defectDecl(n string) string {
 
 // step is what is done ahead of a term: a check, `if cond then .error .kind`,
 // or a binding, `let name : typ ← m`, of what a definition that can stop gives.
-// span is the part of the left side of a write it was made in (see
-// writeOrder in goslice.go), 0 outside one.
 type step struct {
 	cond, kind   string
 	name, typ, m string
-	span         int
 }
 
 // steps gathers the steps of the expressions of one statement.
 type steps struct {
 	pre []step
+	// moved are, in a Go function, the steps of what gc evaluates ahead of
+	// the rest of the expression being written, which pre holds (see
+	// goorder.go).
+	moved []step
+	// once says that a check made twice is made once, as one of a Go
+	// function is: what it reads is the same both times.
+	once bool
 	// n counts the steps ever added, so that a caller can tell whether a part
 	// it wrote added any.
 	n int
@@ -80,23 +86,14 @@ type steps struct {
 	// check cannot stop the function and is left out. It is replaced, never
 	// changed in place, so that a part can put back what it was given.
 	settled map[string]bool
-	// span is what the steps added now are made in, and spans counts the
-	// spans ever begun (see writeOrder in goslice.go): restSpan in the left
-	// side of a write but in a part of it gc moves out, a span of its own
-	// (above 0) in one, and 0 elsewhere.
-	span, spans int
 }
-
-// restSpan is the span of what is left of the left side of a write, once gc
-// has moved out its calls and the like.
-const restSpan = -1
 
 // check adds `if cond then .error .kind`, unless cond is settled false.
 func (s *steps) check(cond, kind string) {
 	if s.settled[cond] {
 		return
 	}
-	s.pre = append(s.pre, step{cond: cond, kind: kind, span: s.span})
+	s.pre = append(s.pre, step{cond: cond, kind: kind})
 	s.n++
 	s.checks++
 }
@@ -105,7 +102,7 @@ func (s *steps) check(cond, kind string) {
 // holds its value. typ is the value's Lean type, "" when unknown.
 func (s *steps) bind(m, typ string) string {
 	n := s.freshName()
-	s.pre = append(s.pre, step{name: n, typ: typ, m: m, span: s.span})
+	s.pre = append(s.pre, step{name: n, typ: typ, m: m})
 	s.n++
 	return n
 }
@@ -213,19 +210,45 @@ func identRune(r rune) bool {
 
 // take answers the steps gathered so far and starts again.
 func (s *steps) take() []step {
-	pre := s.pre
-	s.pre = nil
-	return pre
+	pre := slices.Concat(s.moved, s.pre)
+	s.moved, s.pre = nil, nil
+	if !s.once {
+		return pre
+	}
+	made := map[string]bool{}
+	return slices.DeleteFunc(pre, func(st step) bool {
+		if st.m != "" {
+			return false
+		}
+		again := made[st.cond]
+		made[st.cond] = true
+		if again {
+			s.checks--
+		}
+		return again
+	})
+}
+
+// apart runs f with no steps gathered, and answers those it added, what gc
+// evaluates first and the rest, with those gathered before it put back.
+func (s *steps) apart(f func()) (moved, rest []step) {
+	outerMoved, outer := s.moved, s.pre
+	s.moved, s.pre = nil, nil
+	f()
+	moved, rest = s.moved, s.pre
+	s.moved, s.pre = outerMoved, outer
+	return moved, rest
 }
 
 // aside runs f with no steps gathered, and answers the steps it added, with
 // those gathered before it put back.
 func (s *steps) aside(f func()) []step {
-	outer := s.pre
-	s.pre = nil
+	var mine []step
+	outerMoved, outer := s.moved, s.pre
+	s.moved, s.pre = nil, nil
 	f()
-	mine := s.pre
-	s.pre = outer
+	mine = s.take()
+	s.moved, s.pre = outerMoved, outer
 	return mine
 }
 
