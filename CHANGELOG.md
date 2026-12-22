@@ -1,3 +1,8 @@
+# [v0.130.0](https://github.com/135yshr/whisker/compare/v0.129.0...v0.130.0) (2026-12-22)
+
+## ✨ New Features
+- [`bd25a2b`](https://github.com/135yshr/whisker/commit/bd25a2b)  feat: export lean says each theorem in plain English in a comment above it (#210) (#229) (Issues: [`#210`](https://github.com/135yshr/whisker/issues/210) [`#229`](https://github.com/135yshr/whisker/issues/229) [`#210`](https://github.com/135yshr/whisker/issues/210) [`#204`](https://github.com/135yshr/whisker/issues/204) [`#205`](https://github.com/135yshr/whisker/issues/205))
+
 # [v0.129.0](https://github.com/135yshr/whisker/compare/v0.128.0...v0.129.0) (2026-12-22)
 
 ## ✨ New Features
