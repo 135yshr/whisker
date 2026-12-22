@@ -392,7 +392,14 @@ func (t *fn) valueFor(e ast.Expr, want Type) Expr {
 		}
 		return &Lit{Int: new(big.Int), T: want, At: t.pos(e.Pos())}
 	}
-	return t.expr(e)
+	x := t.expr(e)
+	if want.Kind == Error && x.Type().Kind != Error {
+		// A value of a type of the module's that has an Error method, put
+		// where an error goes: what is read of an error is nil or a
+		// sentinel.
+		t.reject(e.Pos(), "an error of the type %s is not read: an error type of the module is not read, only nil and its sentinel errors", x.Type().Go)
+	}
+	return x
 }
 
 // isNil reports whether e is the predeclared nil.

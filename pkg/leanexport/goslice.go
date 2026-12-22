@@ -628,7 +628,7 @@ func (t *goTranslator) settleMaps(s *goreader.Assign, before map[string]bool) {
 			m, ok := v.X.(*goreader.Var)
 			notNil = ok && before[goIdent(m.Name)+".isNone"]
 		}
-		if notNil && target != "_" {
+		if notNil && kept(s.Targets, j) {
 			t.st.settled = maps.Clone(t.st.settled)
 			if t.st.settled == nil {
 				t.st.settled = map[string]bool{}
