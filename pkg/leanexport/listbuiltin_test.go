@@ -111,6 +111,31 @@ func TestAnIndexOutOfRangeGivesErrorIndex(t *testing.T) {
 	)
 }
 
+// [AC5] An index that is a UInt, a literal or not, skips the function: the
+// runtime takes only an Int as a list's index and stops on a UInt one whatever
+// its value, so the element at it is never what the program gives. A function
+// beside it that indexes with an Int is still written, and runs in Lean.
+func TestAUIntIndexSkipsTheFunction(t *testing.T) {
+	r := export(t, "fn at(xs List[Int], u UInt) Int { xs[u] }\n\n"+
+		"fn second(xs List[Int]) Int { xs[1u] }\n\n"+
+		"fn first(xs List[Int]) Int { xs[0] }\n", leanexport.Options{Theorems: true})
+	for fn, want := range map[string]string{
+		"at":     "the index in xs[u] is a UInt, on which the program stops, as a list's index is an Int",
+		"second": "the index in xs[1u] is a UInt, on which the program stops, as a list's index is an Int",
+	} {
+		if got := reasonFor(r, fn); got != want {
+			t.Errorf("%s: skipped for %q, want %q", fn, got, want)
+		}
+	}
+	if got := reasonFor(r, "first"); got != "" {
+		t.Errorf("first: skipped for %q", got)
+	}
+	leanEvals(t, r.Source,
+		[2]string{"first [4, 5]", "Except.ok 4"},
+		[2]string{"first []", "Except.error (Whisker.Defect.index)"},
+	)
+}
+
 // [AC6] A lambda's parameters have the types the checker gave them, a lambda
 // of a block is written as a function's body is, a lambda may use the
 // function's parameters, and a function of the program may be handed as it

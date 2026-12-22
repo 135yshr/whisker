@@ -25,7 +25,8 @@ import (
 //     at the first element it stops on (parMap too, which stops at the lowest
 //     index that fails);
 //   - xs[i] is the element at i, and .error .index where i is negative or
-//     past the end, as the program stops there.
+//     past the end, as the program stops there; an index that is a UInt skips
+//     the function, as the runtime stops on every one.
 //
 // A lambda handed to them is a Lean fun with the parameter types the checker
 // gave it, and a function of the program is named. Any other builtin skips
@@ -285,38 +286,35 @@ func lambdaStmts(l *ast.LambdaExpr) []ast.Stmt {
 }
 
 // index writes xs[i] of a list as the element at i, and .error .index where i
-// is negative or past the end, as the program stops there.
+// is negative or past the end, as the program stops there. An index that is a
+// UInt is not written: the runtime stops on it, whatever its value.
 func (t *fnTranslator) index(e *ast.IndexExpr) (term, typ string, bad *unsupported) {
 	if _, ok := types.Unwrap(t.e.info.ExprTypes[e.Left]).(types.ListType); !ok {
 		return "", "", unsup("the index %s is not of a list, and only a list's is written", ast.ExprString(e))
+	}
+	switch intKindOf(t.e.info.ExprTypes[e.Index]) {
+	case signedInt:
+	case unsignedInt:
+		// The runtime takes only an Int as a list's index and stops on a UInt
+		// one, whatever its value: no element is ever read there.
+		return "", "", unsup("the index in %s is a UInt, on which the program stops, as a list's index is an Int", ast.ExprString(e))
+	default:
+		return "", "", unsup("the index in %s is not an integer", ast.ExprString(e))
 	}
 	xs, _, err := t.expr(e.Left, precAtom)
 	if err != nil {
 		return "", "", err
 	}
 	var at string
-	switch lit := e.Index.(type) {
-	case *ast.IntLit:
-		if lit.Value >= 0 {
-			at = strconv.FormatInt(lit.Value, 10)
-		}
-	case *ast.UIntLit:
-		at = strconv.FormatUint(lit.Value, 10)
-	}
-	if at == "" {
+	if lit, ok := e.Index.(*ast.IntLit); ok && lit.Value >= 0 {
+		at = strconv.FormatInt(lit.Value, 10)
+	} else {
 		i, _, err := t.expr(e.Index, precAtom)
 		if err != nil {
 			return "", "", err
 		}
-		switch intKindOf(t.e.info.ExprTypes[e.Index]) {
-		case signedInt:
-			t.st.check(i+" < 0", "index")
-			at = atom(i) + ".toNat"
-		case unsignedInt:
-			at = i
-		default:
-			return "", "", unsup("the index in %s is not an integer", ast.ExprString(e))
-		}
+		t.st.check(i+" < 0", "index")
+		at = atom(i) + ".toNat"
 	}
 	v := "v"
 	for t.nameTaken(v) {

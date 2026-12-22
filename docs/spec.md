@@ -1951,7 +1951,9 @@ Three tools use contracts:
   fails). `xs[i]` of a list is the element at `i`, and an index that is
   negative or past the end stops the program: `if i < 0 then .error .index`,
   then `match xs[i.toNat]? with | some v => pure v | none => .error .index`
-  (only the `match` for a literal such as `xs[0]`). In a contract a lambda is
+  (only the `match` for a literal such as `xs[0]`). An index that is a `UInt`
+  (`xs[u]`, `xs[1u]`) skips the function, as the runtime takes only an `Int`
+  as a list's index and stops on every `UInt` one. In a contract a lambda is
   written on the theorem's line, and one whose body has statements is not
   written yet. Any other builtin (`flatMap`, `keys`, `toString`, ...) is not
   written yet, called or handed to `map`: the function is skipped, with the
