@@ -19,6 +19,7 @@ func generate(t *testing.T, paths ...string) string {
 // What the table holds is what a program may name: exported functions,
 // constants and variables, and nothing the bridge cannot use.
 func TestGenerateKeepsOnlyWhatCanBeCalled(t *testing.T) {
+	t.Parallel()
 	src := generate(t, "strings", "math", "time")
 	for _, want := range []string{
 		`"ToUpper":`, // a function
@@ -46,6 +47,7 @@ func TestGenerateKeepsOnlyWhatCanBeCalled(t *testing.T) {
 // An untyped constant past the largest int but within a uint64 is a UInt, so
 // it is held as a uint64; one that fits an int is held as before.
 func TestGenerateHoldsABigConstantAsAUint64(t *testing.T) {
+	t.Parallel()
 	src := generate(t, "math")
 	for _, want := range []string{
 		`"MaxUint64":`, `reflect.ValueOf(uint64(p_math.MaxUint64))`,
@@ -60,6 +62,7 @@ func TestGenerateHoldsABigConstantAsAUint64(t *testing.T) {
 // The table is the same on every host: math.MaxUint is 2^32-1 on a 32-bit one,
 // where it would be left an int, but the playground is 64-bit and reads it as
 // a uint64 there.
+// Not parallel: sets build.Default.GOARCH, which is process-wide and which Generate reads.
 func TestGenerateDoesNotDependOnTheHostsWordSize(t *testing.T) {
 	old := build.Default.GOARCH
 	build.Default.GOARCH = "386"
@@ -71,6 +74,7 @@ func TestGenerateDoesNotDependOnTheHostsWordSize(t *testing.T) {
 }
 
 func TestGenerateLeavesOutGenericFunctions(t *testing.T) {
+	t.Parallel()
 	src := generate(t, "slices")
 	if strings.Contains(src, `"Sort"`) || strings.Contains(src, `"Contains"`) {
 		t.Errorf("table holds a generic function:\n%s", src)
@@ -78,6 +82,7 @@ func TestGenerateLeavesOutGenericFunctions(t *testing.T) {
 }
 
 func TestGenerateIsDeterministic(t *testing.T) {
+	t.Parallel()
 	a := generate(t, "strings", "math", "unicode/utf8")
 	b := generate(t, "unicode/utf8", "math", "strings")
 	if a != b {
@@ -88,6 +93,7 @@ func TestGenerateIsDeterministic(t *testing.T) {
 // The playground reaches these eight Go packages and no others. (Starts green:
 // the list was written with the generator.)
 func TestPackagesAreTheAgreedEight(t *testing.T) {
+	t.Parallel()
 	want := []string{
 		"encoding/json", "math", "regexp", "strconv",
 		"strings", "time", "unicode", "unicode/utf8",
@@ -100,6 +106,7 @@ func TestPackagesAreTheAgreedEight(t *testing.T) {
 // table_gen.go is what Generate writes, to the byte: a change to the package
 // list or the rules that leaves it behind fails here, and `go generate` mends it.
 func TestCommittedTableIsUpToDate(t *testing.T) {
+	t.Parallel()
 	want, err := Generate(packages)
 	if err != nil {
 		t.Fatal(err)
@@ -116,6 +123,7 @@ func TestCommittedTableIsUpToDate(t *testing.T) {
 // A type a program converts to by calling it is held, as its reflect.Type: one
 // that is read as a number, text, a list or a dict, and nothing else.
 func TestGenerateHoldsTheTypesAProgramConvertsTo(t *testing.T) {
+	t.Parallel()
 	src := strings.Join(strings.Fields(generate(t, "time", "strings", "sync")), " ")
 	for _, want := range []string{
 		`"Duration": reflect.ValueOf(reflect.TypeFor[p_time.Duration]())`,

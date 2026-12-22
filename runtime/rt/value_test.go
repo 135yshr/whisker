@@ -8,6 +8,7 @@ import (
 )
 
 func TestToJSONString(t *testing.T) {
+	t.Parallel()
 	got := rt.ToJSON(rt.NewString("hello"))
 	if got != `"hello"` {
 		t.Errorf("expected %q, got %q", `"hello"`, got)
@@ -15,6 +16,7 @@ func TestToJSONString(t *testing.T) {
 }
 
 func TestToJSONStringEscape(t *testing.T) {
+	t.Parallel()
 	got := rt.ToJSON(rt.NewString(`say "hi"`))
 	if got != `"say \"hi\""` {
 		t.Errorf("expected %q, got %q", `"say \"hi\""`, got)
@@ -22,6 +24,7 @@ func TestToJSONStringEscape(t *testing.T) {
 }
 
 func TestToJSONInt(t *testing.T) {
+	t.Parallel()
 	got := rt.ToJSON(rt.NewInt(42))
 	if got != "42" {
 		t.Errorf("expected %q, got %q", "42", got)
@@ -29,6 +32,7 @@ func TestToJSONInt(t *testing.T) {
 }
 
 func TestToJSONFloat(t *testing.T) {
+	t.Parallel()
 	got := rt.ToJSON(rt.NewFloat(3.14))
 	if got != "3.14" {
 		t.Errorf("expected %q, got %q", "3.14", got)
@@ -36,6 +40,7 @@ func TestToJSONFloat(t *testing.T) {
 }
 
 func TestToJSONBool(t *testing.T) {
+	t.Parallel()
 	if got := rt.ToJSON(rt.NewBool(true)); got != "true" {
 		t.Errorf("expected %q, got %q", "true", got)
 	}
@@ -45,6 +50,7 @@ func TestToJSONBool(t *testing.T) {
 }
 
 func TestToJSONNil(t *testing.T) {
+	t.Parallel()
 	got := rt.ToJSON(rt.NewUnit())
 	if got != "null" {
 		t.Errorf("expected %q, got %q", "null", got)
@@ -52,6 +58,7 @@ func TestToJSONNil(t *testing.T) {
 }
 
 func TestToJSONList(t *testing.T) {
+	t.Parallel()
 	list := rt.NewList(rt.NewInt(1), rt.NewString("two"), rt.NewBool(true))
 	got := rt.ToJSON(list)
 	expected := `[1,"two",true]`
@@ -61,6 +68,7 @@ func TestToJSONList(t *testing.T) {
 }
 
 func TestToJSONMap(t *testing.T) {
+	t.Parallel()
 	m := rt.NewMap(map[string]rt.Value{
 		"name": rt.NewString("Tama"),
 		"age":  rt.NewInt(3),
@@ -74,6 +82,7 @@ func TestToJSONMap(t *testing.T) {
 }
 
 func TestToJSONNestedMapList(t *testing.T) {
+	t.Parallel()
 	m := rt.NewMap(map[string]rt.Value{
 		"cats": rt.NewList(
 			rt.NewString("Tama"),
@@ -89,6 +98,7 @@ func TestToJSONNestedMapList(t *testing.T) {
 }
 
 func TestAsIntSuccess(t *testing.T) {
+	t.Parallel()
 	got := rt.AsInt(rt.NewInt(42))
 	if got != 42 {
 		t.Errorf("expected 42, got %d", got)
@@ -96,6 +106,7 @@ func TestAsIntSuccess(t *testing.T) {
 }
 
 func TestTryAsIntFailure(t *testing.T) {
+	t.Parallel()
 	_, f := rt.TryAsInt(rt.NewString("hello"))
 	if f == nil {
 		t.Fatal("expected Failure, got nil")
@@ -106,6 +117,7 @@ func TestTryAsIntFailure(t *testing.T) {
 }
 
 func TestAsIntMismatchPanics(t *testing.T) {
+	t.Parallel()
 	// AsInt is a defect on a type mismatch (including Failure input) so failures
 	// don't silently turn into zero values.
 	defer func() {
@@ -122,6 +134,7 @@ func TestAsIntMismatchPanics(t *testing.T) {
 }
 
 func TestAsIntFailurePanics(t *testing.T) {
+	t.Parallel()
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -136,6 +149,7 @@ func TestAsIntFailurePanics(t *testing.T) {
 }
 
 func TestAsFloatSuccess(t *testing.T) {
+	t.Parallel()
 	got := rt.AsFloat(rt.NewFloat(3.14))
 	if got != 3.14 {
 		t.Errorf("expected 3.14, got %g", got)
@@ -143,6 +157,7 @@ func TestAsFloatSuccess(t *testing.T) {
 }
 
 func TestAsStringSuccess(t *testing.T) {
+	t.Parallel()
 	got := rt.AsString(rt.NewString("hello"))
 	if got != "hello" {
 		t.Errorf("expected hello, got %s", got)
@@ -150,6 +165,7 @@ func TestAsStringSuccess(t *testing.T) {
 }
 
 func TestAsBoolSuccess(t *testing.T) {
+	t.Parallel()
 	got := rt.AsBool(rt.NewBool(true))
 	if got != true {
 		t.Errorf("expected true, got %t", got)
@@ -157,6 +173,7 @@ func TestAsBoolSuccess(t *testing.T) {
 }
 
 func TestToJSONUnsupportedType(t *testing.T) {
+	t.Parallel()
 	// Unsupported types now serialize to a JSON-encoded error message
 	// instead of panicking. This keeps ToJSON total over Value.
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value { return rt.NewUnit() })
@@ -169,6 +186,7 @@ func TestToJSONUnsupportedType(t *testing.T) {
 // A Dict has no order of its own, so it is shown in one worked out from its
 // keys — the only order that is the same twice.
 func TestADictIsShownTheSameWayTwice(t *testing.T) {
+	t.Parallel()
 	made := func() string {
 		return rt.NewMap(map[string]rt.Value{
 			"e": rt.NewInt(5), "a": rt.NewInt(1), "d": rt.NewInt(4),

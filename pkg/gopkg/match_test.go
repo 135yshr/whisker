@@ -8,6 +8,7 @@ import (
 )
 
 func TestMatch(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		written    string
@@ -33,6 +34,7 @@ func TestMatch(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			pick, cands := gopkg.Match(tt.written, tt.names)
 			if pick != tt.pick || !slices.Equal(cands, tt.candidates) {
 				t.Errorf("Match(%q, %v) = %q, %v; want %q, %v", tt.written, tt.names, pick, cands, tt.pick, tt.candidates)

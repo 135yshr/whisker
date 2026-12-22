@@ -81,6 +81,7 @@ func memGoPackages(t *testing.T) types.GoPackages {
 }
 
 func TestGoPackagesMemberMatchesByKindAndSpelling(t *testing.T) {
+	t.Parallel()
 	gp := memGoPackages(t)
 	for _, tc := range []struct {
 		written string
@@ -106,6 +107,7 @@ func TestGoPackagesMemberMatchesByKindAndSpelling(t *testing.T) {
 }
 
 func TestGoPackagesMemberPrefersTheExactName(t *testing.T) {
+	t.Parallel()
 	// FOO and FoO differ in case alone, but written as FOO it is the exact one.
 	m, err := memGoPackages(t).Member("example.com/p", "FOO")
 	if err != nil || m.Name != "FOO" {
@@ -114,6 +116,7 @@ func TestGoPackagesMemberPrefersTheExactName(t *testing.T) {
 }
 
 func TestGoPackagesMemberCarriesTheTypeOfAVarConstAndType(t *testing.T) {
+	t.Parallel()
 	gp := memGoPackages(t)
 	for written, want := range map[string]string{
 		"pi":       "float",
@@ -138,6 +141,7 @@ func TestGoPackagesMemberCarriesTheTypeOfAVarConstAndType(t *testing.T) {
 }
 
 func TestGoPackagesMemberSeveralCandidates(t *testing.T) {
+	t.Parallel()
 	_, err := memGoPackages(t).Member("example.com/p", "foo")
 	var me *types.GoMemberError
 	if !errors.As(err, &me) {
@@ -149,6 +153,7 @@ func TestGoPackagesMemberSeveralCandidates(t *testing.T) {
 }
 
 func TestTypesLoaderReadsStandardLibraryTypes(t *testing.T) {
+	t.Parallel()
 	load := newTypesLoader(gopkg.GoList(""))
 
 	strs, err := load("strings")
@@ -186,6 +191,7 @@ func TestTypesLoaderReadsStandardLibraryTypes(t *testing.T) {
 
 // started Green: the cache was built with GoPackages itself.
 func TestGoPackagesReadsAPackageOnce(t *testing.T) {
+	t.Parallel()
 	list := gopkg.GoList("")
 	typeLists := 0
 	counting := func(paths ...string) ([]byte, error) {
@@ -208,6 +214,7 @@ func TestGoPackagesReadsAPackageOnce(t *testing.T) {
 // unsafe has no export file, and the importer knows it without one, so its
 // members resolve like any package's.
 func TestGoPackagesReadsUnsafe(t *testing.T) {
+	t.Parallel()
 	gp := newGoPackages(gopkg.NewSource(gopkg.GoList(""), "unsafe"), newTypesLoader(gopkg.GoList("")))
 	if _, err := gp.Member("unsafe", "pointer"); err != nil {
 		t.Errorf("unsafe.Pointer: %v", err)
@@ -216,6 +223,7 @@ func TestGoPackagesReadsUnsafe(t *testing.T) {
 
 // started Green: a package that cannot be read is Dynamic from the start.
 func TestGoPackagesUnreadablePackageIsUnavailable(t *testing.T) {
+	t.Parallel()
 	// Nothing to list: the names cannot be read.
 	gp := newGoPackages(gopkg.NewSource(gopkg.GoList(""), "example.invalid/nope"), newTypesLoader(gopkg.GoList("")))
 	if _, err := gp.Member("example.invalid/nope", "thing"); !errors.Is(err, types.ErrGoUnavailable) {
@@ -232,8 +240,9 @@ func TestGoPackagesUnreadablePackageIsUnavailable(t *testing.T) {
 // started Green: the standard library needs no go.mod, so it reads from where
 // no module is.
 func TestGoPackagesStandardLibraryNeedsNoModule(t *testing.T) {
-	t.Chdir(t.TempDir())
-	gp := newGoPackages(gopkg.NewSource(gopkg.GoList(""), "net/url"), newTypesLoader(gopkg.GoList("")))
+	t.Parallel()
+	nowhere := t.TempDir()
+	gp := newGoPackages(gopkg.NewSource(gopkg.GoList(nowhere), "net/url"), newTypesLoader(gopkg.GoList(nowhere)))
 	m, err := gp.Member("net/url", "parse")
 	if err != nil || m.Name != "Parse" || m.Kind != types.GoFuncMember {
 		t.Errorf("got %+v, %v; want func Parse", m, err)
@@ -307,10 +316,8 @@ func moduleFiles(t *testing.T) string {
 // A pinned package that has to be fetched is there to read when the program is
 // checked: the build directory is made a module and the pin fetched first.
 func TestPinnedPackageTypesAreReadableBeforeTheCheck(t *testing.T) {
-	t.Setenv("GOPROXY", fakeProxy(t))
-	t.Setenv("GOSUMDB", "off")
-	t.Setenv("GOFLAGS", "-mod=mod -modcacherw")
-	t.Setenv("GOMODCACHE", t.TempDir())
+	t.Parallel()
+	fetching := withEnv("GOPROXY="+fakeProxy(t), "GOSUMDB=off", "GOFLAGS=-mod=mod -modcacherw", "GOMODCACHE="+t.TempDir())
 	// Reading types must happen in the build directory: the module this test
 	// runs in must come out as it went in.
 	before := moduleFiles(t)
@@ -320,6 +327,7 @@ func TestPinnedPackageTypesAreReadableBeforeTheCheck(t *testing.T) {
 		}
 	})
 	c := whiskerCompiler()
+	c.SetEnv(fetching)
 	prog, err := c.parse("import go fakemod \"example.com/fakemod@v1.0.0\"\nprint(fakemod.greet(\"x\"))\n", "p.wsk")
 	if err != nil {
 		t.Fatal(err)
@@ -371,8 +379,10 @@ const goProgFuzz = "import go \"time\"\nfn fuzzA(x Int) {\n  assertEq(x, x)\n}\n
 // Every way of compiling a program with `import go` gives the checker the Go
 // packages, read through the build directory where there is one.
 func TestEveryEntryPointGivesTheCheckerGoPackages(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	t.Run("CompileToGo", func(t *testing.T) {
+		t.Parallel()
 		c := whiskerCompiler()
 		got := seen(c)
 		if _, err := c.CompileToGo(goProg, "p.wsk"); err != nil {
@@ -381,6 +391,7 @@ func TestEveryEntryPointGivesTheCheckerGoPackages(t *testing.T) {
 		checkedWithGoPackages(t, *got, nil)
 	})
 	t.Run("CompileTestToGo", func(t *testing.T) {
+		t.Parallel()
 		c := whiskerCompiler()
 		got := seen(c)
 		if _, err := c.CompileTestToGo("import go \"time\"\ntestA := test(\"test_a\", fn() {\n  assertEq(1, 1)\n})\n", "p_test.wsk"); err != nil {
@@ -389,6 +400,7 @@ func TestEveryEntryPointGivesTheCheckerGoPackages(t *testing.T) {
 		checkedWithGoPackages(t, *got, nil)
 	})
 	t.Run("CompileFuzzToGo", func(t *testing.T) {
+		t.Parallel()
 		c := whiskerCompiler()
 		got := seen(c)
 		if _, _, _, err := c.CompileFuzzToGo(goProgFuzz, "p.wsk"); err != nil {
@@ -397,6 +409,7 @@ func TestEveryEntryPointGivesTheCheckerGoPackages(t *testing.T) {
 		checkedWithGoPackages(t, *got, nil)
 	})
 	t.Run("Build", func(t *testing.T) {
+		t.Parallel()
 		c := whiskerCompiler()
 		stub := inject(c)
 		got := seen(c)
@@ -406,6 +419,7 @@ func TestEveryEntryPointGivesTheCheckerGoPackages(t *testing.T) {
 		checkedWithGoPackages(t, *got, stub)
 	})
 	t.Run("BuildTest", func(t *testing.T) {
+		t.Parallel()
 		c := whiskerCompiler()
 		stub := inject(c)
 		got := seen(c)
@@ -416,6 +430,7 @@ func TestEveryEntryPointGivesTheCheckerGoPackages(t *testing.T) {
 		checkedWithGoPackages(t, *got, stub)
 	})
 	t.Run("RunFuzz", func(t *testing.T) {
+		t.Parallel()
 		c := whiskerCompiler()
 		stub := inject(c)
 		got := seen(c)
@@ -425,6 +440,7 @@ func TestEveryEntryPointGivesTheCheckerGoPackages(t *testing.T) {
 		checkedWithGoPackages(t, *got, stub)
 	})
 	t.Run("RunMutationTest", func(t *testing.T) {
+		t.Parallel()
 		c := whiskerCompiler()
 		stub := inject(c)
 		got := seen(c)
@@ -439,6 +455,7 @@ func TestEveryEntryPointGivesTheCheckerGoPackages(t *testing.T) {
 
 // A program that imports no Go is checked with none, as it always was.
 func TestNoGoImportMeansTheCheckerGetsNoGoPackages(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 	got := seen(c)
 	if _, err := c.CompileToGo("print(1)\n", "p.wsk"); err != nil {
@@ -452,9 +469,9 @@ func TestNoGoImportMeansTheCheckerGetsNoGoPackages(t *testing.T) {
 // started Green: with the checker given the packages, a program importing one
 // that cannot be fetched still ends in the build's own error.
 func TestUnfetchablePackageEndsInTheBuildError(t *testing.T) {
-	t.Setenv("GOPROXY", "off")
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Parallel()
 	c := whiskerCompiler()
+	c.SetEnv(withEnv("GOPROXY=off", "GOFLAGS=-mod=mod"))
 	path := writeProgram(t, "p.wsk", "import go \"example.invalid/nope\"\n\nprint(nope.thing())\n")
 	err := c.Build(path, filepath.Join(t.TempDir(), "p"))
 	if err == nil || !strings.Contains(err.Error(), "go mod tidy failed") {
@@ -463,6 +480,7 @@ func TestUnfetchablePackageEndsInTheBuildError(t *testing.T) {
 }
 
 func TestGoPackagesMemberNone(t *testing.T) {
+	t.Parallel()
 	_, err := memGoPackages(t).Member("example.com/p", "nope")
 	var me *types.GoMemberError
 	if !errors.As(err, &me) {

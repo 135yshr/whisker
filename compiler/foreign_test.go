@@ -10,6 +10,7 @@ import (
 // Text read as a number is a result: handled where it is used, kept as an
 // element when a function that reads it is mapped over a list.
 func TestReadingTextAsANumberIsAResult(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		src    string
 		stdout string
@@ -34,6 +35,7 @@ print(match parseFloat("x") { Some(v) => "yes", None => "no" })
 
 // A builtin used wrongly is a defect, which nothing catches: status 3.
 func TestBuiltinMisuseIsADefect(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		src  string
 		want string
@@ -57,6 +59,7 @@ func TestBuiltinMisuseIsADefect(t *testing.T) {
 // failure, handled like any other. The playground cannot reach Go, so this is
 // the compiled program only.
 func TestAGoFunctionThatReturnsAnErrorGivesAResult(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	src := `import go "strconv"
 print(unwrapOr(strconv.atoi("x"), -1))
@@ -82,6 +85,7 @@ print(match strconv.atoi("y") { Ok(n) => "fine", Err(e) => "failed" })
 // it spells. A String goes where Go wants a []byte. The playground has no Go,
 // so this is the compiled program only.
 func TestReadingAFileIsAResult(t *testing.T) {
+	t.Parallel()
 	src := `import go "os"
 print(unwrapOr(os.readFile("/no/such/file.txt"), "none"))
 effect fn first(path String) Result[String, String] {
@@ -106,6 +110,7 @@ print("not reached")
 // or digits split by underscores are not numbers, so they are failures to
 // handle rather than values that end the program when converted later.
 func TestTextThatIsNotAPlainNumberIsAFailure(t *testing.T) {
+	t.Parallel()
 	src := `print(unwrapOr(parseFloat("nan"), -1.0))
 print(unwrapOr(parseFloat("inf"), -1.0))
 print(unwrapOr(parseFloat("0x1p-2"), -1.0))
@@ -125,6 +130,7 @@ print(unwrapOr(parseFloat(" 2.5 "), -1.0))
 // A call into a Go package made with a value of the wrong
 // kind is the program's mistake: a defect, which unwrapOr does not swallow.
 func TestAWronglyMadeLibraryCallIsADefect(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		// The argument goes through a value of no known type (a dict entry):
 		// written as 5 the checker refuses the call before it is built.
@@ -141,6 +147,7 @@ func TestAWronglyMadeLibraryCallIsADefect(t *testing.T) {
 // A tuple reaches a Go function as the slice or array it asks for, and an
 // element that does not fit says so.
 func TestATupleReachesAGoSliceOrArray(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	got := runBinary(t, "import go \"encoding/json\"\nprint(unwrapOr(json.marshal((1, \"a\")), \"x\"))\n")
 	if got.status != 0 || got.stdout != "[1,\"a\"]\n" {

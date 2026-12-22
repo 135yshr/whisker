@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
@@ -13,10 +14,11 @@ import (
 // tryContracts tries the contracts of fns, functions of source, the program
 // of the file at path as it was read, on generated inputs (see
 // compiler.TryContracts), with the inputs z3 finds to satisfy their requires
-// run first. A test stands in a trial.
-var tryContracts = func(path string, source []byte, fns []string, seed uint64, count int) (*compiler.ContractTrials, error) {
+// run first, the solver given solveTimeout for each function's (see
+// useSolver). A test stands in a trial.
+var tryContracts = func(path string, source []byte, fns []string, seed uint64, count int, solveTimeout time.Duration) (*compiler.ContractTrials, error) {
 	c := compiler.New(nil)
-	useSolver(c)
+	useSolver(c, solveTimeout)
 	return c.TryContracts(path, source, fns, seed, count)
 }
 
@@ -107,7 +109,7 @@ func tryUnproved(path string, source []byte, order []*ast.FuncStmt, outcomes map
 	if err != nil {
 		return err
 	}
-	trials, err := tryContracts(path, source, fns, seed, count)
+	trials, err := tryContracts(path, source, fns, seed, count, settings.solveTimeout)
 	if err != nil {
 		for _, name := range fns {
 			outcomes[name].trial = "not tried: " + firstLine(err.Error())

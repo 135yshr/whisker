@@ -23,6 +23,7 @@ func guardProved(t *testing.T, oldSrc, newSrc string) (lines, notes []string) {
 }
 
 func TestGuardTightening(t *testing.T) {
+	t.Parallel()
 	clamp := func(contract string) string {
 		return "fn clamp(x Int) Int\n" + contract + "{\n  if x < 0 { 0 } else { x }\n}\n"
 	}
@@ -46,6 +47,7 @@ func TestGuardTightening(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			lines, notes := guardProved(t, c.old, c.new)
 			if (len(lines) > 0) != c.failure {
 				t.Errorf("lines = %q, want failure %v", lines, c.failure)

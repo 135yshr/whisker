@@ -46,6 +46,7 @@ func assertEveryMutantInSchema(t *testing.T, src string) {
 // The elements of a tuple are expressions like any other, so the mutants of
 // what they are made of reach them.
 func TestEnumerateTupleElements(t *testing.T) {
+	t.Parallel()
 	kinds := kindsOf(mutation.Enumerate(parse(t, `p := (1 + 2, 0)`)))
 	if kinds[mutation.ArithmeticSwap] != 1 {
 		t.Errorf("ArithmeticSwap = %d, want 1 for the + in the first element", kinds[mutation.ArithmeticSwap])
@@ -58,6 +59,7 @@ func TestEnumerateTupleElements(t *testing.T) {
 
 // A binding that takes a tuple apart mutates the value it takes apart.
 func TestEnumerateDestructValue(t *testing.T) {
+	t.Parallel()
 	kinds := kindsOf(mutation.Enumerate(parse(t, `(a, b) := f(1 + 2)`)))
 	if kinds[mutation.ArithmeticSwap] != 1 {
 		t.Errorf("ArithmeticSwap = %d, want 1 for the + in the value", kinds[mutation.ArithmeticSwap])
@@ -65,6 +67,7 @@ func TestEnumerateDestructValue(t *testing.T) {
 }
 
 func TestSchemaReachesTuples(t *testing.T) {
+	t.Parallel()
 	assertEveryMutantInSchema(t, `fn f(x Int) Int {
   (a, b) := (x + 1, x * 2)
   a - b
@@ -72,6 +75,7 @@ func TestSchemaReachesTuples(t *testing.T) {
 }
 
 func TestSchemaReachesATupleInABlockLambda(t *testing.T) {
+	t.Parallel()
 	assertEveryMutantInSchema(t, `g := fn(x Int) {
   (a, b) := (x + 1, 0)
   a

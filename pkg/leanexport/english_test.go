@@ -33,6 +33,7 @@ func commentAbove(t *testing.T, src, theorem string) string {
 // without stopping, with a result that is true. [AC2] The comment starts with
 // the clause's requirement ID, after "requirement ID:".
 func TestATheoremIsSaidInEnglishAboveIt(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn allUsable(s String) Bool { filter(toBytes(s), fn(b) { b < 0x21 || b > 0x7e }) == [] }
 
 fn password2(s String) Bool
@@ -53,6 +54,7 @@ fn password2(s String) Bool
 // [AC3] Each operator, a call, a match and a literal has one fixed form, and
 // what has none is written as the program wrote it.
 func TestEachOperatorHasOneForm(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, params, ret, clause, want string
 	}{
@@ -95,6 +97,7 @@ func TestEachOperatorHasOneForm(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			src := "fn isSmall(n Int) Bool { n < 10 }\n\nfn f(" + c.params + ") " + c.ret + "\n  ensures " + c.clause + "\n{\n  " + map[string]string{"Bool": "true", "Int": "a"}[c.ret] + "\n}\n"
 			r := export(t, src, withTheorems)
 			got := commentAbove(t, r.Source, "f_ensures_1")
@@ -108,6 +111,7 @@ func TestEachOperatorHasOneForm(t *testing.T) {
 
 // A match on the result reads each arm, with the pattern as it is written.
 func TestAMatchOnTheResultIsSaidArmByArm(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn firstPos(a Int) Option[Int]
   ensures match result { Some(v) => v > 0, None => a <= 0 }
 {
@@ -124,6 +128,7 @@ func TestAMatchOnTheResultIsSaidArmByArm(t *testing.T) {
 // requires, the requires opens the sentence; a field is written as it is, and
 // parameters are listed as English lists them.
 func TestTheSentenceFollowsTheParameters(t *testing.T) {
+	t.Parallel()
 	r := export(t, `type Point struct { x Int, y Int }
 
 fn zero() Int
@@ -164,6 +169,7 @@ fn sum(p Point, a Int, b Int) Int
 // reads the theorems and definitions of the file and puts each proof in place
 // as it did without it. No line of it starts as a marker of whisker's own.
 func TestTheCommentIsNotWhatLeanOrProveReads(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn double(n Int) Int
   requires n >= 0 && n < 1000
   ensures "DOUBLE-1": result == n + n
@@ -195,6 +201,7 @@ func TestTheCommentIsNotWhatLeanOrProveReads(t *testing.T) {
 // A match whose arms are matches, each under a !, is said in time linear in
 // its size: each arm's body is said once, in the one form its place wants.
 func TestANestedMatchIsSaidOnce(t *testing.T) {
+	t.Parallel()
 	e := "true"
 	for range 30 {
 		e = "match b { true => !(" + e + "), _ => false }"

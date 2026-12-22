@@ -18,6 +18,7 @@ func firstMatch(prog *ast.Program) *ast.MatchExpr {
 // A `{` after the arrow opens a block worth its last expression, unless a dict
 // literal follows it: `{}`, or a string and a colon.
 func TestMatchArmBodyIsABlockUnlessItIsADict(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		src   string
@@ -31,6 +32,7 @@ func TestMatchArmBodyIsABlockUnlessItIsADict(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			m := firstMatch(parseWsk(t, tt.src))
 			if m == nil {
 				t.Fatal("no match in the tree")
@@ -46,6 +48,7 @@ func TestMatchArmBodyIsABlockUnlessItIsADict(t *testing.T) {
 // A match that ends a function has arms that return, and one that ends a branch
 // of an if that ends it does too.
 func TestAMatchEndingAFunctionIsReadAsReturningFromEachArm(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"the body": "fn f(n Int) Int {\n  match n {\n    0 => 1,\n    _ => f(n - 1)\n  }\n}\n",
 		"a branch": "fn f(n Int) Int {\n  if n > 5 { 0 } else {\n    match n {\n      0 => 1,\n      _ => f(n - 1)\n    }\n  }\n}\n",

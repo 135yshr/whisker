@@ -10,6 +10,7 @@ import (
 // is a compile error now, found by `whisker test` as well, that says how to write
 // the number the parameter wants.
 func TestASeedOfAnotherNumberTypeIsACompileErrorWithoutFuzz(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ src, want string }{
 		"uint gets int":  {"fn fuzzA(x UInt) {\n  seed(7)\n}\n", "write 7u"},
 		"int gets uint":  {"fn fuzzA(x Int) {\n  seed(7u)\n}\n", "write 7"},
@@ -18,6 +19,7 @@ func TestASeedOfAnotherNumberTypeIsACompileErrorWithoutFuzz(t *testing.T) {
 		"prop uint":      {"fn propA(x UInt) {\n  seed(7)\n  assert(true)\n}\n", "write 7u"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			_, err := whiskerCompiler().CompileTestToGo(tc.src, "s_test.wsk")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("CompileTestToGo: got %v, want %q", err, tc.want)
@@ -35,6 +37,7 @@ func TestASeedOfAnotherNumberTypeIsACompileErrorWithoutFuzz(t *testing.T) {
 }
 
 func TestWhiskerSeedErrorsAreInWhiskersVoice(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ src, want string }{
 		"uint gets int":  {"fn fuzzA(x UInt) {\n  seed(7)\n}\n", "write 7u"},
 		"float gets int": {"fn fuzzA(x Float) {\n  seed(7)\n}\n", "write 7.0"},
@@ -43,6 +46,7 @@ func TestWhiskerSeedErrorsAreInWhiskersVoice(t *testing.T) {
 		"count":          {"fn propA(x Int) {\n  seed(1, 2)\n  assert(true)\n}\n", "seed 1 has 2 values"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			_, err := whiskerCompiler().CompileTestToGo(tc.src, "s_test.wsk")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want %q", err, tc.want)
@@ -57,11 +61,13 @@ func TestWhiskerSeedErrorsAreInWhiskersVoice(t *testing.T) {
 
 // A fuzz seed that is not a literal used to become 0 without a word.
 func TestAFuzzSeedThatIsNotALiteralIsACompileError(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"a name":     "x := 1\nfn fuzzA(n Int) {\n  seed(x)\n}\n",
 		"arithmetic": "fn fuzzA(n Int) {\n  seed(1 + 2)\n}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if _, _, _, err := whiskerCompiler().CompileFuzzToGo(src, "s_fuzz.wsk"); err == nil || !strings.Contains(err.Error(), "must be a literal") {
 				t.Errorf("got %v", err)
 			}
@@ -71,6 +77,7 @@ func TestAFuzzSeedThatIsNotALiteralIsACompileError(t *testing.T) {
 
 // A prop seed may be an expression, as it always could.
 func TestAPropSeedMayStillBeAnExpression(t *testing.T) {
+	t.Parallel()
 	src := "fn propA(x Int) {\n  seed(1 + 2)\n  assert(true)\n}\n"
 	if _, err := whiskerCompiler().CompileTestToGo(src, "s_test.wsk"); err != nil {
 		t.Errorf("got %v", err)
@@ -79,6 +86,7 @@ func TestAPropSeedMayStillBeAnExpression(t *testing.T) {
 
 // Seeds of the right types give the Go fuzz corpus entries of the right Go types.
 func TestFuzzSeedsOfTheRightTypesBecomeCorpusEntries(t *testing.T) {
+	t.Parallel()
 	src := "fn fuzzA(i Int, u UInt, f Float, s String, b Bool) {\n  seed(-3, 7u, 1.5, \"a\", true)\n  assert(true)\n}\n"
 	_, tests, _, err := whiskerCompiler().CompileFuzzToGo(src, "s_fuzz.wsk")
 	if err != nil {

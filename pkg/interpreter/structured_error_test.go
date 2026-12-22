@@ -8,6 +8,7 @@ import (
 // An error of a type the program defined is a plain value in Err, and match
 // takes it apart by its constructor.
 func TestAStructuredErrorIsTakenApartByConstructorPatterns(t *testing.T) {
+	t.Parallel()
 	prelude := `type ParseError struct {
   Empty
   BadDigit(ch String)

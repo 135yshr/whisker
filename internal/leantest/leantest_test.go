@@ -13,6 +13,8 @@ import (
 // to the tests: Library answers no library and no error, so the package's
 // tests run, and LookLean refuses it, so those that need Lean skip.
 func TestALeanTheLibraryIsNotBuiltWithIsNoLeanToTheTests(t *testing.T) {
+	// Not parallel: it sets PATH, where Library finds lean, and Library sets
+	// the package's unusable, which LookLean reads.
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake lean is a shell script")
 	}

@@ -9,6 +9,7 @@ import (
 // overflow is a defect. What a theorem is about is the inputs below 2^64, so
 // each UInt parameter comes with that as a hypothesis.
 func TestAUIntIsANatWithABound(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn bucket(h UInt, n UInt) UInt
   requires n > 0u
   ensures result < n
@@ -31,6 +32,7 @@ func TestAUIntIsANatWithABound(t *testing.T) {
 }
 
 func TestAUIntAndItsLiterals(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn big(x UInt) UInt {\n  x + 18446744073709551615u\n}\n", withTheorems)
 	if !strings.Contains(r.Source, "def big (x : Nat) : Except Whisker.Defect Nat := do\n  if x + 18446744073709551615 >= 2 ^ 64 then .error .overflow\n  pure (x + 18446744073709551615)\n") {
 		t.Errorf("got:\n%s", r.Source)
@@ -40,6 +42,7 @@ func TestAUIntAndItsLiterals(t *testing.T) {
 // A theorem about an Int function has no 2^64 bound: an Int's is the 64-bit
 // range of a signed integer.
 func TestAnIntParameterHasNoUIntBound(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn f(x Int) Int\n  ensures result >= x\n{\n  x\n}\n", withTheorems)
 	if strings.Contains(r.Source, "2 ^ 64") || !strings.Contains(r.Source, "(x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63)") {
 		t.Errorf("an Int is bounded by 2^63 on each side:\n%s", r.Source)

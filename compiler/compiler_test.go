@@ -17,6 +17,7 @@ var update = flag.Bool("update", false, "update golden files")
 
 // A function that is not marked effect cannot print.
 func TestEffectsAreChecked(t *testing.T) {
+	t.Parallel()
 	const src = "fn f(x Int) Int {\n  print(x)\n  x\n}\nprint(f(1))\n"
 	_, err := whiskerCompiler().CompileToGo(src, "e.wsk")
 	if err == nil || !strings.Contains(err.Error(), "function f is pure, so it cannot call print") {
@@ -29,6 +30,7 @@ func TestEffectsAreChecked(t *testing.T) {
 }
 
 func TestParseErrors(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 	_, err := c.CompileToGo(`let = 42`, "bad.wsk")
 	if err == nil {
@@ -43,6 +45,7 @@ func TestParseErrors(t *testing.T) {
 // found, so it has to survive being compiled and run. The golden files cannot
 // cover this: their harness treats a non-zero status as a failed run.
 func TestExitSetsTheExitStatus(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		source string
@@ -57,6 +60,7 @@ func TestExitSetsTheExitStatus(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := runSource(t, tt.source); got != tt.want {
 				t.Errorf("exited with %d, want %d", got, tt.want)
 			}
@@ -66,6 +70,7 @@ func TestExitSetsTheExitStatus(t *testing.T) {
 
 // What follows exit must not run: a check that decided it is done has decided.
 func TestExitStopsTheProgram(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "prog.wsk")
 	source := "print(\"before\")\nexit(0)\nprint(\"after\")\n"
@@ -90,6 +95,7 @@ func TestExitStopsTheProgram(t *testing.T) {
 // os.args holds what the program was started with, so a program can be told
 // what to work on rather than having it written into its source.
 func TestArgsReadTheCommandLine(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "prog.wsk")
 	source := "import go \"os\"\neach(tail(os.args), fn(a) { print(a) })\n"
@@ -141,6 +147,7 @@ func runSource(t *testing.T, source string) int {
 // arguments and reports back the status it ended on. Running the binary
 // directly, as the tests above do, would leave both untested.
 func TestRunForwardsArgumentsAndReportsTheStatus(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "prog.wsk")
 	// Ends on the number of arguments it was handed, so one run proves both
@@ -163,6 +170,7 @@ func TestRunForwardsArgumentsAndReportsTheStatus(t *testing.T) {
 
 // A program that ends well is not an error, so nothing is reported.
 func TestRunReportsNoErrorWhenTheProgramSucceeds(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "prog.wsk")
 	if err := os.WriteFile(srcPath, []byte("exit(0)\n"), 0o644); err != nil {
@@ -179,6 +187,7 @@ func TestRunReportsNoErrorWhenTheProgramSucceeds(t *testing.T) {
 // bare call left the program running as if nothing had been asked: this printed
 // 7 and succeeded.
 func TestExitRefusedInsideATypedFunction(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "prog.wsk")
 	source := "effect fn f() Int {\n  exit(300)\n  7\n}\nprint(toString(f()))\n"
@@ -205,6 +214,7 @@ func TestExitRefusedInsideATypedFunction(t *testing.T) {
 // problem. The golden harness cannot cover this: it captures stdout, and a
 // failure is reported on stderr.
 func TestAFailureSaysWhereItHappened(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		source string
@@ -225,6 +235,7 @@ func TestAFailureSaysWhereItHappened(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			srcPath := filepath.Join(dir, "prog.wsk")
 			if err := os.WriteFile(srcPath, []byte(tt.source), 0o644); err != nil {
@@ -256,6 +267,7 @@ func TestAFailureSaysWhereItHappened(t *testing.T) {
 // call that fails must not. Both are checked here because the position is a
 // single note the runtime keeps, and a call is what can leave it stale.
 func TestAFailureIsBlamedOnTheRightLine(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		source string
@@ -276,6 +288,7 @@ func TestAFailureIsBlamedOnTheRightLine(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			srcPath := filepath.Join(dir, "prog.wsk")
 			if err := os.WriteFile(srcPath, []byte(tt.source), 0o644); err != nil {
@@ -305,6 +318,7 @@ func TestAFailureIsBlamedOnTheRightLine(t *testing.T) {
 // started fails with something that is not an exit status at all, and wrapping
 // that as though the tests had run left `whisker test` with nothing to say.
 func TestRunTestMarksOnlyABinaryThatRan(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 
 	failing := filepath.Join(dir, "failing_test.wsk")
@@ -335,6 +349,7 @@ func TestRunTestMarksOnlyABinaryThatRan(t *testing.T) {
 // is a mistake rather than a choice. Keeping whichever came last would build
 // something the program did not ask for.
 func TestAPathPinnedTwoWaysIsRefused(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 
 	_, err := c.CompileToGo(
@@ -353,6 +368,7 @@ func TestAPathPinnedTwoWaysIsRefused(t *testing.T) {
 
 // The same version written twice is agreement rather than conflict.
 func TestAPathPinnedTheSameWayTwiceIsFine(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 
 	if _, err := c.CompileToGo(
@@ -366,6 +382,7 @@ func TestAPathPinnedTheSameWayTwiceIsFine(t *testing.T) {
 // program that used it should be told where its package went rather than only
 // that the name means nothing.
 func TestAPackageWhiskerDoesNotHaveSaysWhatThereIs(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 
 	_, err := c.CompileToGo("import \"aws\"\nprint(1)", "old.wsk")
@@ -390,6 +407,7 @@ func TestAPackageWhiskerDoesNotHaveSaysWhatThereIs(t *testing.T) {
 // backend and a recoverable value on the other (#155). Counted by the checker,
 // it is refused in the language's own words before either backend is handed it.
 func TestABuiltinCalledWithTheWrongNumberOfArgumentsIsRefused(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 
 	_, err := c.CompileToGo(`print(lower())`, "wrong.wsk")
@@ -414,6 +432,7 @@ func TestABuiltinCalledWithTheWrongNumberOfArgumentsIsRefused(t *testing.T) {
 // This used to be `not enough arguments in call to rt.Replace` for the same
 // reason.
 func TestAPipeIntoABuiltinWantingMoreIsRefused(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 
 	_, err := c.CompileToGo(`print("a-b" |> replace)`, "wrong.wsk")
@@ -429,6 +448,7 @@ func TestAPipeIntoABuiltinWantingMoreIsRefused(t *testing.T) {
 // And the form the tutorial teaches still compiles: the piped value is the
 // argument map is missing, not one too many.
 func TestAPipedChainStillCompiles(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 
 	src := "[1, 2, 3]\n  |> filter(fn(x) { x % 2 == 0 })\n  |> map(fn(x) { x * x })\n  |> print"

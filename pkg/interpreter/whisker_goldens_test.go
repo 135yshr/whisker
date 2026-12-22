@@ -19,6 +19,7 @@ import (
 // programs the interpreter can run belong here: most of the corpus reaches for
 // `import`, a file or a clock, and the playground has none of those.
 func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{
 		// toBytes gives the bytes of a String.
 		"to_bytes",
@@ -71,6 +72,7 @@ func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 		"contract_ids",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			src, err := os.ReadFile(filepath.Join("..", "..", "testdata", "whisker", name+".wsk"))
 			if err != nil {
 				t.Fatal(err)

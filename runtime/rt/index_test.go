@@ -9,6 +9,7 @@ import (
 )
 
 func TestIndexList(t *testing.T) {
+	t.Parallel()
 	lst := rt.NewList(rt.NewInt(10), rt.NewInt(20), rt.NewInt(30))
 
 	tests := []struct {
@@ -22,6 +23,7 @@ func TestIndexList(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := defectAsFailure(func() rt.Value { return rt.Index(lst, rt.NewInt(tt.index)) })
 			if got.String() != tt.want {
 				t.Errorf("expected %q, got %q", tt.want, got.String())
@@ -31,6 +33,7 @@ func TestIndexList(t *testing.T) {
 }
 
 func TestIndexListOutOfRange(t *testing.T) {
+	t.Parallel()
 	lst := rt.NewList(rt.NewInt(10))
 
 	for _, index := range []int64{-1, 1, 99} {
@@ -48,6 +51,7 @@ func TestIndexListOutOfRange(t *testing.T) {
 // int is 32 bits on wasm, which backs the playground, so an index beyond its
 // range must be rejected rather than silently truncated into a valid one.
 func TestIndexListRejectsOutOfIntRange(t *testing.T) {
+	t.Parallel()
 	lst := rt.NewList(rt.NewInt(10), rt.NewInt(20))
 
 	for _, index := range []int64{math.MaxInt32 + 1, math.MaxInt64, math.MinInt64} {
@@ -59,6 +63,7 @@ func TestIndexListRejectsOutOfIntRange(t *testing.T) {
 }
 
 func TestIndexMap(t *testing.T) {
+	t.Parallel()
 	m := rt.NewMap(map[string]rt.Value{
 		"name": rt.NewString("Tama"),
 		"age":  rt.NewInt(3),
@@ -75,6 +80,7 @@ func TestIndexMap(t *testing.T) {
 // A missing key is a defect, as an index out of range is; get is how a program
 // asks whether a key is there.
 func TestIndexMapMissingKeyIsADefect(t *testing.T) {
+	t.Parallel()
 	m := rt.NewMap(map[string]rt.Value{"name": rt.NewString("Tama")})
 
 	got := defectAsFailure(func() rt.Value { return rt.Index(m, rt.NewString("owner")) })
@@ -84,6 +90,7 @@ func TestIndexMapMissingKeyIsADefect(t *testing.T) {
 }
 
 func TestIndexWrongKeyType(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		container rt.Value
@@ -94,6 +101,7 @@ func TestIndexWrongKeyType(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := defectAsFailure(func() rt.Value { return rt.Index(tt.container, tt.key) })
 			if _, ok := got.(*rt.Failure); !ok {
 				t.Errorf("expected a Failure, got %T (%s)", got, got.String())
@@ -104,6 +112,7 @@ func TestIndexWrongKeyType(t *testing.T) {
 
 // Indexing something that is not a container is a defect.
 func TestIndexUnindexable(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		container rt.Value
@@ -114,6 +123,7 @@ func TestIndexUnindexable(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := defectAsFailure(func() rt.Value { return rt.Index(tt.container, rt.NewInt(0)) })
 			f, ok := got.(*rt.Failure)
 			if !ok {

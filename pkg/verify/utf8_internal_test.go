@@ -43,6 +43,7 @@ func utf8Cases() []string {
 // The solver's UTF-8 is Go's: utf8_from of each case is []rune of it, and
 // utf8_enc of runes, code points or not, is string of them.
 func TestTheSolversUTF8IsGos(t *testing.T) {
+	t.Parallel()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")

@@ -8,6 +8,7 @@ import (
 )
 
 func TestDictsReadByAVariableKey(t *testing.T) {
+	t.Parallel()
 	rep := verifyDictSrc(t, "fn f(d Dict[Int], k String) Bool\n  ensures get(d, k) == None\n{\n  true\n}\n", "f")
 	if rep.Status != verify.Counterexample || !strings.Contains(rep.Detail, "k = ") || strings.Contains(rep.Detail, "d = {}") {
 		t.Fatalf("want a dict that holds the key, got %+v", rep)
@@ -23,6 +24,7 @@ func TestDictsReadByAVariableKey(t *testing.T) {
 }
 
 func TestADictPassedToACallee(t *testing.T) {
+	t.Parallel()
 	const g = "fn g(d Dict[Int]) Int\n  ensures result >= 0\n{\n  unwrapOr(get(d, \"a\"), 0)\n}\n"
 	if rep := verifyDictSrc(t, g+"fn f(d Dict[Int]) Int\n  ensures result >= 0\n{\n  g(d)\n}\n", "f"); rep.Status != verify.Proved {
 		t.Fatalf("want proved, got %+v", rep)
@@ -35,6 +37,7 @@ func TestADictPassedToACallee(t *testing.T) {
 // What a dict stands for in a script is what get answers with, so the two meet
 // in one sort.
 func TestGetOfADictIsAnOption(t *testing.T) {
+	t.Parallel()
 	rep := verifyDictSrc(t, "fn f(d Dict[Int]) Bool\n  ensures result\n{\n  match get(d, \"a\") {\n    Some(n) => n == n\n    None => true\n  }\n}\n", "f")
 	if rep.Status != verify.Proved {
 		t.Fatalf("want proved, got %+v", rep)

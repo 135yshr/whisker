@@ -33,19 +33,23 @@ func refused(t *testing.T, src, want string) {
 }
 
 func TestALambdaBoundToALocalAndCalledIsInlined(t *testing.T) {
+	t.Parallel()
 	proves(t, "fn f(x Int) Int\n  requires x > 0 && x < 100\n  ensures result == x + 1\n{\n  g := fn(y) { y + 1 }\n  g(x)\n}\n")
 	counter(t, "fn f(x Int) Int\n  requires x > 0 && x < 100\n  ensures result == x + 2\n{\n  g := fn(y) { y + 1 }\n  g(x)\n}\n", "")
 }
 
 func TestALambdaCalledWhereItIsWritten(t *testing.T) {
+	t.Parallel()
 	proves(t, "fn f(x Int) Int\n  requires x > 0 && x < 100\n  ensures result == x * 2\n{\n  fn(y) { y * 2 }(x)\n}\n")
 }
 
 func TestALambdaPipedInto(t *testing.T) {
+	t.Parallel()
 	proves(t, "fn f(x Int) Int\n  requires x > 0 && x < 100\n  ensures result == x + 3\n{\n  inc := fn(y) { y + 3 }\n  x |> inc\n}\n")
 }
 
 func TestALambdaCapturesTheValuesWhereItWasWritten(t *testing.T) {
+	t.Parallel()
 	// A local is captured with the value it had.
 	proves(t, "fn f(x Int) Int\n  requires x > 0 && x < 100\n  ensures result == x + x + 1\n{\n  n := x + 1\n  add := fn(y) { y + n }\n  add(x)\n}\n")
 	// A parameter is captured too.
@@ -53,20 +57,24 @@ func TestALambdaCapturesTheValuesWhereItWasWritten(t *testing.T) {
 }
 
 func TestALambdaWithABlockBody(t *testing.T) {
+	t.Parallel()
 	proves(t, "fn f(x Int) Int\n  requires x > 0 && x < 100\n  ensures result == x + x + 1\n{\n  g := fn(y) {\n    z := y + y\n    z + 1\n  }\n  g(x)\n}\n")
 }
 
 func TestALambdaThatTakesAFunction(t *testing.T) {
+	t.Parallel()
 	proves(t, "fn f(x Int) Int\n  requires x > 0 && x < 100\n  ensures result == x + 2\n{\n  inc := fn(y) { y + 1 }\n  twice := fn(g, y) { g(g(y)) }\n  twice(inc, x)\n}\n")
 }
 
 func TestAnAliasOfAFunction(t *testing.T) {
+	t.Parallel()
 	proves(t, "fn f(x Int) Int\n  requires x > 0 && x < 100\n  ensures result == x + 1\n{\n  g := fn(y) { y + 1 }\n  h := g\n  h(x)\n}\n")
 }
 
 // An overflow in the body of a lambda is raised where it is applied, under the
 // path condition there.
 func TestAnOverflowInALambdaIsAnObligationWhereItIsApplied(t *testing.T) {
+	t.Parallel()
 	src := "fn f(x Int) Int\n  ensures result == result\n{\n  g := fn(y) { y + 1 }\n  g(x)\n}\n"
 	rep := counter(t, src, "x = 9223372036854775807")
 	if !strings.Contains(rep.Violates, "does not overflow") {
@@ -80,6 +88,7 @@ func TestAnOverflowInALambdaIsAnObligationWhereItIsApplied(t *testing.T) {
 }
 
 func TestANamedFunctionUsedAsAValueIsAppliedByItsContract(t *testing.T) {
+	t.Parallel()
 	const g = "fn g(n Int) Int\n  requires n > 0 && n < 100\n  ensures result == n + 1\n{\n  n + 1\n}\n\n"
 	proves(t, g+"fn f(x Int) Int\n  requires x > 0 && x < 100\n  ensures result == x + 1\n{\n  h := g\n  h(x)\n}\n")
 	// The requires of g is proved where it is applied.
@@ -92,6 +101,7 @@ func TestANamedFunctionUsedAsAValueIsAppliedByItsContract(t *testing.T) {
 }
 
 func TestAFunctionTypedParameterIsAnUninterpretedFunction(t *testing.T) {
+	t.Parallel()
 	// Whatever pure function g is, applying it twice to the same value agrees.
 	proves(t, "fn f(g fn(Int) Int, x Int) Bool\n  ensures result\n{\n  g(x) == g(x)\n}\n")
 	proves(t, "fn f(g fn(Int) Int, x Int, y Int) Bool\n  requires x == y\n  ensures result\n{\n  g(x) == g(y)\n}\n")
@@ -105,6 +115,7 @@ func TestAFunctionTypedParameterIsAnUninterpretedFunction(t *testing.T) {
 }
 
 func TestOtherUsesOfAFunctionValueAreRefused(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ src, want string }{
 		"returned":   {"fn f(x Int) Int\n  ensures result == result\n{\n  g := fn(y) { y }\n  _ := g\n  1\n}\n", "used other than where it is applied"},
 		"lambda arg": {"fn k(h fn(Int) Int) Int\n  ensures result == result\n{\n  h(1)\n}\n\nfn f(x Int) Int\n  ensures result == result\n{\n  k(fn(y) { y })\n}\n", "passing a function to another function is not supported"},
@@ -113,6 +124,9 @@ func TestOtherUsesOfAFunctionValueAreRefused(t *testing.T) {
 		"tuple arg":  {"fn f(g fn((Int, Int)) Int, x Int) Int\n  ensures result == result\n{\n  1\n}\n", "takes a tuple"},
 		"dict arg":   {"fn f(g fn(List[Dict[Int]]) Int, x Int) Int\n  ensures result == result\n{\n  1\n}\n", "not supported"},
 	} {
-		t.Run(name, func(t *testing.T) { refused(t, c.src, c.want) })
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.src, c.want)
+		})
 	}
 }

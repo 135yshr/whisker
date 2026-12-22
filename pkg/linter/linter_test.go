@@ -39,6 +39,7 @@ func findByRule(diags []Diagnostic, rule string) []Diagnostic {
 // --- unused-var rule ---
 
 func TestUnusedVarRule_Unused(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, `x := 1`)
 	found := findByRule(diags, "unused-var")
 	if len(found) == 0 {
@@ -47,6 +48,7 @@ func TestUnusedVarRule_Unused(t *testing.T) {
 }
 
 func TestUnusedVarRule_Used(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, `x := 1
 print(x)`)
 	found := findByRule(diags, "unused-var")
@@ -56,6 +58,7 @@ print(x)`)
 }
 
 func TestUnusedVarRule_UnderscoreIgnored(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, `_ := 1`)
 	found := findByRule(diags, "unused-var")
 	if len(found) != 0 {
@@ -64,6 +67,7 @@ func TestUnusedVarRule_UnderscoreIgnored(t *testing.T) {
 }
 
 func TestUnusedVarRule_FuncParamIgnored(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, `fn f(x Int) {
   print(1)
 }`)
@@ -76,6 +80,7 @@ func TestUnusedVarRule_FuncParamIgnored(t *testing.T) {
 // --- empty-block rule ---
 
 func TestEmptyBlockRule_EmptyFunc(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, `fn f() { }`)
 	found := findByRule(diags, "empty-block")
 	if len(found) == 0 {
@@ -84,6 +89,7 @@ func TestEmptyBlockRule_EmptyFunc(t *testing.T) {
 }
 
 func TestEmptyBlockRule_NonEmptyFunc(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, `fn f() {
   print(1)
 }`)
@@ -94,6 +100,7 @@ func TestEmptyBlockRule_NonEmptyFunc(t *testing.T) {
 }
 
 func TestEmptyBlockRule_EmptyElseOk(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, `if true {
   print(1)
 }`)
@@ -106,6 +113,7 @@ func TestEmptyBlockRule_EmptyElseOk(t *testing.T) {
 // --- integration ---
 
 func TestLintCleanCode(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, `fn fib(n Int) Int {
   if n <= 1 {
     n
@@ -124,6 +132,7 @@ each(range(0, 10), fn(i Int) { print(fib(i)) })`)
 }
 
 func TestVariableUsedOnlyInAGuardIsUsed(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, `type Option struct { Some(value), None }
 fn f(o Option) Int {
   limit := 3
@@ -138,6 +147,7 @@ print(f(Some(5)))`)
 }
 
 func TestPatternBindingShadowingABuiltinIsReported(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, `type Option struct { Some(value), None }
 print(match Some("a") { Some(upper) => upper, None => "" })`)
 	found := false
@@ -152,6 +162,7 @@ print(match Some("a") { Some(upper) => upper, None => "" })`)
 }
 
 func TestPatternBindingDoesNotUseTheOuterVariable(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, `type Option struct { Some(value), None }
 fn f(o Option) Int {
   v := 99
@@ -167,6 +178,7 @@ print(f(Some(5)))`)
 }
 
 func TestPatternBindingTakesItsNameWhereItIsWritten(t *testing.T) {
+	t.Parallel()
 	// same(x) is written before the arm binds x, so it uses the outer one.
 	diags := lint(t, `type Pair struct { P(first, second) }
 fn same(n Int) Int { n }
@@ -183,6 +195,7 @@ print(f(P(1, 1)))`)
 }
 
 func TestTupleBindingsAreLinted(t *testing.T) {
+	t.Parallel()
 	got := findByRule(lint(t, "fn f() Int {\n  (a, b) := (1, 2)\n  a\n}\n"), "unused-var")
 	if len(got) != 1 || !strings.Contains(got[0].Message, `"b"`) {
 		t.Errorf("want b reported unused, got %v", got)
@@ -193,6 +206,7 @@ func TestTupleBindingsAreLinted(t *testing.T) {
 }
 
 func TestSnakeCaseRule_WhiskerCamelCase(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, "fn checkedClamp(someValue Int) Int {\n  innerName := someValue\n  innerName\n}\nfn testAbsOfANegative() {\n  assert(true)\n}\n")
 	if found := findByRule(diags, "snake-case"); len(found) != 0 {
 		t.Fatalf("snake-case flagged Whisker camelCase names: %v", found)

@@ -7,6 +7,7 @@ import (
 )
 
 func TestAPointerToAUIntIsReadAndKeptAndReadAgain(t *testing.T) {
+	t.Parallel()
 	n := uint64(5)
 	made := rt.CallGo("count", func() *uint64 { return &n })
 	if made.String() != "<*uint64>" {

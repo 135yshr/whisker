@@ -13,6 +13,7 @@ import (
 // the one map would: the lowest index's, at the same position, on every run.
 // The elements at index 1 and 3 break the contract; only x = 10 may be named.
 func TestParMapReportsTheDefectOfTheLowestIndexOnEveryRun(t *testing.T) {
+	t.Parallel()
 	const src = "fn inv(x Int) Int\n  requires x % 10 != 0\n{\n  10 / (x % 10)\n}\nprint(parMap([1, 10, 2, 20], inv))\n"
 	dir := t.TempDir()
 	path := filepath.Join(dir, "prog.wsk")

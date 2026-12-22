@@ -16,9 +16,9 @@ import (
 // whisker test asks z3, when it is on the PATH, for inputs that satisfy the
 // requires of each function whose contract it tries, and runs them first.
 func TestWhiskerTestUsesTheSolverOnThePath(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	needZ3(t)
-	enoughTimeToSolve(t)
 	dir := t.TempDir()
 	src := "fn f(n Int) Int\n  requires n % 1000 == 7\n  ensures result % 1000 == 7\n{\n  n\n}\n"
 	if err := os.WriteFile(filepath.Join(dir, "m.wsk"), []byte(src), 0o644); err != nil {
@@ -29,7 +29,8 @@ func TestWhiskerTestUsesTheSolverOnThePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := compiler.New(nil)
-	useSolver(c)
+	// The solver is given a minute (see enoughTimeToSolve).
+	useSolver(c, time.Minute)
 	bin := filepath.Join(dir, "m.bin")
 	if err := c.BuildTest(testPath, bin); err != nil {
 		t.Fatal(err)
@@ -49,7 +50,5 @@ func TestWhiskerTestUsesTheSolverOnThePath(t *testing.T) {
 // before the last.
 func enoughTimeToSolve(t *testing.T) {
 	t.Helper()
-	old := solveTimeout
-	solveTimeout = time.Minute
-	t.Cleanup(func() { solveTimeout = old })
+	setEnv(t).solveTimeout = time.Minute
 }

@@ -10,6 +10,7 @@ import (
 // Float are never mixed, here as everywhere, so a seed that is off by one of
 // them is an error that says how to write the one the parameter wants.
 func TestASeedOfAnotherNumberTypeIsRefusedWithTheRightSpelling(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ src, want string }{
 		"fuzz uint gets int":     {"fn fuzzA(x UInt) {\n  seed(7)\n}\n", "write 7u"},
 		"fuzz int gets uint":     {"fn fuzzA(x Int) {\n  seed(7u)\n}\n", "write 7"},
@@ -35,6 +36,7 @@ func TestASeedOfAnotherNumberTypeIsRefusedWithTheRightSpelling(t *testing.T) {
 }
 
 func TestASeedOfAnotherTypeIsAnOrdinaryMismatch(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"fuzz string gets int":  "fn fuzzA(s String) {\n  seed(1)\n}\n",
 		"fuzz bool gets string": "fn fuzzA(b Bool) {\n  seed(\"a\")\n}\n",
@@ -50,6 +52,7 @@ func TestASeedOfAnotherTypeIsAnOrdinaryMismatch(t *testing.T) {
 }
 
 func TestASeedOfTheRightTypeIsAccepted(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"negative int":     "fn fuzzA(x Int) {\n  seed(-3)\n}\n",
 		"uint":             "fn fuzzA(x UInt) {\n  seed(7u)\n}\n",
@@ -74,6 +77,7 @@ func TestASeedOfTheRightTypeIsAccepted(t *testing.T) {
 // before the fuzzer starts, so it is a literal. It used to turn into 0 without a
 // word.
 func TestAFuzzSeedIsALiteral(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"a name":       "x := 1\nfn fuzzA(n Int) {\n  seed(x)\n}\n",
 		"a parameter":  "fn fuzzA(n Int) {\n  seed(n)\n}\n",
@@ -91,6 +95,7 @@ func TestAFuzzSeedIsALiteral(t *testing.T) {
 
 // A prop seed may still be any expression that does not need the body.
 func TestAPropSeedMayBeAnExpressionButNotUseWhatTheBodyBinds(t *testing.T) {
+	t.Parallel()
 	ok := "sample := [1, 2]\nfn propA(n Int, xs List) {\n  seed(1 + 2, sample)\n  assert(true)\n}\n"
 	if _, errs := check(t, ok); len(errs) > 0 {
 		t.Errorf("errors %q, want none", messages(errs))
@@ -118,6 +123,7 @@ func TestAPropSeedMayBeAnExpressionButNotUseWhatTheBodyBinds(t *testing.T) {
 }
 
 func TestAFuzzParameterIsOneOfTheFiveTypesGoFuzzes(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"list":        "fn fuzzA(xs List) {\n  seed([1])\n}\n",
 		"typed list":  "fn fuzzA(xs List[Int]) {\n  assert(true)\n}\n",
@@ -146,6 +152,7 @@ func TestAFuzzParameterIsOneOfTheFiveTypesGoFuzzes(t *testing.T) {
 }
 
 func TestASeedWithTheWrongNumberOfValuesIsAnError(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ src, want string }{
 		"fuzz too many": {"fn fuzzA(x Int) {\n  seed(1, 2)\n}\n", "fuzz function fuzzA: seed 1 has 2 values but function takes 1 parameters"},
 		"fuzz too few":  {"fn fuzzA(x Int, y Int) {\n  seed(1)\n}\n", "seed 1 has 1 values but function takes 2 parameters"},
@@ -165,6 +172,7 @@ func TestASeedWithTheWrongNumberOfValuesIsAnError(t *testing.T) {
 }
 
 func TestWhiskerSeedsAreCheckedToo(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ src, want string }{
 		"uint gets int":  {"fn fuzzA(x UInt) {\n  seed(7)\n}\n", "write 7u"},
 		"int gets uint":  {"fn fuzzA(x Int) {\n  seed(7u)\n}\n", "write 7"},

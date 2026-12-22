@@ -33,20 +33,19 @@ var markedSimp = regexp.MustCompile(`:= by\n  -- whisker: proof sumTo_ensures_1 
 // withProvers puts ai and lean in place of the real ones for one test.
 func withProvers(t *testing.T, ai leanprove.AI, lean leanprove.Lean) (aiCommand *string) {
 	t.Helper()
-	savedAI, savedLean, savedCompare, savedSearch := proveAI, proveLean, proveCompare, proveSearch
-	t.Cleanup(func() { proveAI, proveLean, proveCompare, proveSearch = savedAI, savedLean, savedCompare, savedSearch })
+	e := setEnv(t)
 	// A Lean that only answers #print axioms cannot evaluate the model: the
 	// comparison with Go is left to the tests that have Lean. The search for
 	// a counterexample, which builds and runs the program, is left to the
 	// tests of its own (prove_search_test.go).
-	proveCompare = func(model, io.Writer) bool { return true }
-	proveSearch = func(search, io.Writer) (searched, bool) { return searched{}, true }
+	e.compare = func(model, io.Writer) bool { return true }
+	e.search = func(search, io.Writer) (searched, bool) { return searched{}, true }
 	var cmd string
-	proveAI = func(command, _ string) (leanprove.AI, error) {
+	e.ai = func(command, _ string) (leanprove.AI, error) {
 		cmd = command
 		return ai, nil
 	}
-	proveLean = func(string, string, io.Writer) (leanSetup, error) {
+	e.lean = func(string, string, io.Writer) (leanSetup, error) {
 		return leanSetup{check: lean, version: "Lean (version 4.22.0)"}, nil
 	}
 	return &cmd
@@ -59,7 +58,7 @@ func proveFile(t *testing.T, src string, extra ...string) (stdout, stderr string
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	code = runProve(append([]string{path}, extra...), &out, &errOut)
+	code = runProve(envOf(t), append([]string{path}, extra...), &out, &errOut)
 	return out.String(), errOut.String(), code
 }
 
@@ -75,6 +74,7 @@ func leanTaking(_ context.Context, src string) (leanprove.Run, error) {
 }
 
 func TestProveWritesTheFileOnceLeanTakesIt(t *testing.T) {
+	t.Parallel()
 	ai := func(context.Context, string) (string, error) {
 		return "### termination sumTo\ndecreasing_by omega\n### proof sumTo_ensures_1\nsimp\n", nil
 	}
@@ -95,6 +95,7 @@ func TestProveWritesTheFileOnceLeanTakesIt(t *testing.T) {
 }
 
 func TestProveWritesToTheFileOfMinusO(t *testing.T) {
+	t.Parallel()
 	ai := func(context.Context, string) (string, error) { return "### proof sumTo_ensures_1\nsimp\n", nil }
 	cmd := withProvers(t, ai, leanTaking)
 	dest := filepath.Join(t.TempDir(), "SumTo.lean")
@@ -111,6 +112,7 @@ func TestProveWritesToTheFileOfMinusO(t *testing.T) {
 }
 
 func TestProveFailsAndWritesNothingWhenTheTriesRunOut(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	ai := func(context.Context, string) (string, error) {
 		calls++
@@ -131,6 +133,7 @@ func TestProveFailsAndWritesNothingWhenTheTriesRunOut(t *testing.T) {
 }
 
 func TestProveKeepsTheFileOfMinusOWhenTheWriteFails(t *testing.T) {
+	// Not parallel: replaces renameFile, which every write reads.
 	ai := func(context.Context, string) (string, error) { return "### proof sumTo_ensures_1\nsimp\n", nil }
 	withProvers(t, ai, leanTaking)
 	saved := renameFile
@@ -156,6 +159,7 @@ func TestProveKeepsTheFileOfMinusOWhenTheWriteFails(t *testing.T) {
 // TestProveKeepsThePermissionsOfTheFileOfMinusO replaces a private file with
 // one as private.
 func TestProveKeepsThePermissionsOfTheFileOfMinusO(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows keeps no Unix permissions")
 	}
@@ -178,6 +182,7 @@ func TestProveKeepsThePermissionsOfTheFileOfMinusO(t *testing.T) {
 }
 
 func TestProveNeedsATheorem(t *testing.T) {
+	t.Parallel()
 	withProvers(t, nil, nil)
 	_, errOut, code := proveFile(t, "fn inc(n Int) Int {\n  n + 1\n}\n")
 	if code != 1 || !strings.Contains(errOut, "No theorems to prove") {
@@ -186,6 +191,7 @@ func TestProveNeedsATheorem(t *testing.T) {
 }
 
 func TestProveTurnsAwayBadFlags(t *testing.T) {
+	t.Parallel()
 	withProvers(t, nil, nil)
 	for _, args := range [][]string{{"-tries", "0"}, {"-tries=x"}, {"-frobnicate"}, {"-ai"}} {
 		_, errOut, code := proveFile(t, sumToWhisker, args...)
@@ -196,12 +202,13 @@ func TestProveTurnsAwayBadFlags(t *testing.T) {
 }
 
 func TestProveSaysWhenLeanIsMissing(t *testing.T) {
+	t.Parallel()
 	var errOut bytes.Buffer
 	path := filepath.Join(t.TempDir(), "f"+dialect.Whisker.Ext)
 	if err := os.WriteFile(path, []byte(sumToWhisker), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	code := runProve([]string{path, "-lean", filepath.Join(t.TempDir(), "no-lean-here")}, &bytes.Buffer{}, &errOut)
+	code := runProve(envOf(t), []string{path, "-lean", filepath.Join(t.TempDir(), "no-lean-here")}, &bytes.Buffer{}, &errOut)
 	if code != 1 || !strings.Contains(errOut.String(), "lean is not installed") {
 		t.Errorf("code %d:\n%s", code, errOut.String())
 	}

@@ -11,6 +11,7 @@ import (
 
 // The lines the models are written between are the export's.
 func TestTheModelsAreMarkedAsTheExportMarksThem(t *testing.T) {
+	t.Parallel()
 	if ModelsBegin != leanexport.ModelsBegin || ModelsEnd != leanexport.ModelsEnd {
 		t.Errorf("leanprove reads the models between %q and %q, leanexport writes them between %q and %q",
 			ModelsBegin, ModelsEnd, leanexport.ModelsBegin, leanexport.ModelsEnd)
@@ -23,6 +24,7 @@ func TestTheModelsAreMarkedAsTheExportMarksThem(t *testing.T) {
 // models the file writes, is taken: Lean accepts the whole file, and every
 // declaration in it rests on Lean's own axioms.
 func TestAProofWithTheModelsLemmasIsTaken(t *testing.T) {
+	t.Parallel()
 	f := exportWhisker(t, "fn roundTrip(s String, sep String) String\n  ensures result == s\n{\n  join(split(s, sep), sep)\n}\n")
 	if !strings.Contains(f.Source, "\ntheorem strings.Join_Split ") {
 		t.Fatalf("the lemma is not written:\n%s", f.Source)

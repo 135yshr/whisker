@@ -10,6 +10,7 @@ import (
 
 // Each mistake with test and describe is one error that says what to write.
 func TestTestValueMistakes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, src, want string
 	}{
@@ -32,6 +33,7 @@ func TestTestValueMistakes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := testFileErrs(t, tt.src)
 			if !strings.Contains(got, tt.want) {
 				t.Errorf("errors %q, want %q", got, tt.want)
@@ -42,6 +44,7 @@ func TestTestValueMistakes(t *testing.T) {
 
 // What is written as the tests should be has no error.
 func TestTestValuesThatAreRight(t *testing.T) {
+	t.Parallel()
 	srcs := map[string]string{
 		"one test":                    "a := test(\"x\", fn() { assert(true) })\n",
 		"a name in sight":             "pins := 3\na := test(\"{pins} pins and {{braces}}\", fn() { assertEq(pins, 3) })\n",
@@ -55,6 +58,7 @@ func TestTestValuesThatAreRight(t *testing.T) {
 	}
 	for name, src := range srcs {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if got := testFileErrs(t, src); got != "" {
 				t.Errorf("errors %q, want none", got)
 			}
@@ -64,6 +68,7 @@ func TestTestValuesThatAreRight(t *testing.T) {
 
 // test and describe are for test files, called or named.
 func TestTestIsOnlyForATestFile(t *testing.T) {
+	t.Parallel()
 	srcs := map[string]string{
 		"called":         "a := test(\"x\", fn() { assert(true) })\n",
 		"named":          "maker := test\n",
@@ -71,6 +76,7 @@ func TestTestIsOnlyForATestFile(t *testing.T) {
 	}
 	for name, src := range srcs {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			prog, perrs := whisker.Parse(src, "p.wsk")
 			if len(perrs) > 0 {
 				t.Fatal(perrs)
@@ -85,6 +91,7 @@ func TestTestIsOnlyForATestFile(t *testing.T) {
 
 // Outside a test file, a binding of its own named test is no builtin.
 func TestTestShadowedOutsideATestFile(t *testing.T) {
+	t.Parallel()
 	prog, perrs := whisker.Parse("test := 1\nprint(test)\n", "p.wsk")
 	if len(perrs) > 0 {
 		t.Fatal(perrs)

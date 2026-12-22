@@ -8,6 +8,7 @@ import (
 // _ marks where a Go function writes its result, so it goes in a call to Go
 // and nowhere else.
 func TestOutParamIsOnlyForGoCalls(t *testing.T) {
+	t.Parallel()
 	const refused = "_ marks a Go out-parameter, so it only goes in a call to a Go function"
 	pre := "import go \"encoding/json\"\nfn f(a Int, b Int) Int { a }\n"
 	tests := []struct {
@@ -22,6 +23,7 @@ func TestOutParamIsOnlyForGoCalls(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, errs := check(t, pre+tt.src)
 			if tt.want == "" {
 				if len(errs) > 0 {
@@ -42,6 +44,7 @@ func TestOutParamIsOnlyForGoCalls(t *testing.T) {
 // _ marks a Go out-parameter, so it never goes to a function field of a record
 // the program declares: that field is a Whisker function, not a Go one.
 func TestOutParamIsRefusedForARecordsFunctionField(t *testing.T) {
+	t.Parallel()
 	const refused = "_ marks a Go out-parameter, so it only goes in a call to a Go function"
 	tests := []struct {
 		name string
@@ -57,6 +60,7 @@ func TestOutParamIsRefusedForARecordsFunctionField(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := effectErrs(t, tt.src)
 			if !strings.Contains(got, refused) {
 				t.Errorf("want an error containing %q, got:\n%s", refused, got)
@@ -69,6 +73,7 @@ func TestOutParamIsRefusedForARecordsFunctionField(t *testing.T) {
 // Go value) is not a record the program declares, so _ is not refused for it
 // here. Its run-time check, which is what catches a record, is still there.
 func TestOutParamIsAcceptedForAnUnknownReceiver(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -79,6 +84,7 @@ func TestOutParamIsAcceptedForAnUnknownReceiver(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := effectErrs(t, tt.src); got != "" {
 				t.Errorf("want no errors, got:\n%s", got)
 			}
@@ -89,6 +95,7 @@ func TestOutParamIsAcceptedForAnUnknownReceiver(t *testing.T) {
 // The refusal of a record's function field says which field and which record
 // it is, and the call gets exactly one error for it.
 func TestOutParamRefusalForAFieldNamesItAndGivesOneError(t *testing.T) {
+	t.Parallel()
 	const want = "_ marks a Go out-parameter, so it only goes in a call to a Go function: run is a field of Handler, not a Go function"
 	tests := []struct {
 		name string
@@ -98,6 +105,7 @@ func TestOutParamRefusalForAFieldNamesItAndGivesOneError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := effectErrs(t, tt.src)
 			lines := strings.Split(strings.TrimSpace(got), "\n")
 			if len(lines) != 1 {

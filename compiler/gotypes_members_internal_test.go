@@ -27,6 +27,7 @@ func stdType(t *testing.T, pkg, name string) types.GoType {
 }
 
 func TestGoTypesThatRefereToEachOtherAreResolvedOnDemand(t *testing.T) {
+	t.Parallel()
 	resp := stdType(t, "net/http", "Response")
 	f, ok := resp.Members.Lookup("Request")
 	if !ok || f.Kind != types.GoFieldMember {
@@ -80,6 +81,7 @@ func memGoType(t *testing.T, src, name string) types.GoType {
 }
 
 func TestGoTypeMembersIncludeThePromotedAndNotTheUnexported(t *testing.T) {
+	t.Parallel()
 	w := memGoType(t, memPromoted, "W")
 	for _, name := range []string{"Extra", "Base", "ID", "Hello"} {
 		if _, ok := w.Members.Lookup(name); !ok {
@@ -104,6 +106,7 @@ func TestGoTypeMembersIncludeThePromotedAndNotTheUnexported(t *testing.T) {
 }
 
 func TestGoTypeValueSeesPointerReceiverMethods(t *testing.T) {
+	t.Parallel()
 	// The runtime calls a method of the pointer on a value, so a value's type
 	// has it too.
 	h := memGoType(t, memPromoted, "H")
@@ -115,6 +118,7 @@ func TestGoTypeValueSeesPointerReceiverMethods(t *testing.T) {
 }
 
 func TestNamedBasicTypesAreIntCompatibleAndKeepTheirMethods(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ pkg, name, method string }{
 		{"time", "Duration", "Minutes"},
 		{"time", "Month", "String"},
@@ -142,6 +146,7 @@ func TestNamedBasicTypesAreIntCompatibleAndKeepTheirMethods(t *testing.T) {
 }
 
 func TestTimeIsStringCompatibleAndKeepsItsMethodsAndUint64IsUInt(t *testing.T) {
+	t.Parallel()
 	tm := stdType(t, "time", "Time")
 	if !tm.Equals(types.StringType{}) || !(types.StringType{}).Equals(tm) {
 		t.Error("time.Time must be string-compatible both ways")
@@ -165,6 +170,7 @@ func TestTimeIsStringCompatibleAndKeepsItsMethodsAndUint64IsUInt(t *testing.T) {
 // opaque value, so it cannot be called an Int (the rule a uint64 result has).
 // A uint64 field is a UInt, as a uint64 result is (#278's UInt).
 func TestAWideUnsignedFieldIsAUInt(t *testing.T) {
+	t.Parallel()
 	stats := stdType(t, "runtime", "MemStats")
 	alloc, ok := stats.Members.Lookup("Alloc")
 	if !ok || !alloc.Type.Equals(types.UIntType{}) {

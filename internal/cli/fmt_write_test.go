@@ -17,6 +17,7 @@ const (
 // [3] `fmt -w` on a file that is already formatted does not write it, so its
 // modification time stays as it was.
 func TestFmtWriteLeavesFormattedFileAlone(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "ok.wsk")
 	if err := os.WriteFile(path, []byte(tidy), 0o644); err != nil {
 		t.Fatal(err)
@@ -39,6 +40,7 @@ func TestFmtWriteLeavesFormattedFileAlone(t *testing.T) {
 
 // [3b] The same file, formatted differently, is written.
 func TestFmtWriteWritesWhenResultDiffers(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "x.wsk")
 	if err := os.WriteFile(path, []byte(untidy), 0o644); err != nil {
 		t.Fatal(err)
@@ -54,6 +56,7 @@ func TestFmtWriteWritesWhenResultDiffers(t *testing.T) {
 // [4] The file keeps its permissions, and no temporary file is left beside it.
 // Started green: the in-place write kept them too.
 func TestFmtWriteKeepsPermissionsAndLeavesNoTempFile(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("permission bits are not the same on Windows")
 	}
@@ -95,6 +98,7 @@ func TestFmtWriteKeepsPermissionsAndLeavesNoTempFile(t *testing.T) {
 // [6] Given a symbolic link, `fmt -w` formats the file the link points to and
 // leaves the link a link.
 func TestFmtWriteThroughSymlink(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("symbolic links need privileges on Windows")
 	}
@@ -132,6 +136,7 @@ func TestFmtWriteThroughSymlink(t *testing.T) {
 // The help of fmt says that it calls the Go toolchain, that it stays off the
 // network, and what that costs.
 func TestFmtHelpSaysItCallsTheGoToolchain(t *testing.T) {
+	t.Parallel()
 	_, help, err := tool(t, "whisker", "help", "fmt") // help is written to stderr
 	if err != nil {
 		t.Fatalf("help fmt: %v\n%s", err, help)

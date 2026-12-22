@@ -39,6 +39,7 @@ func reasonFor(r *leanexport.Result, fn string) string {
 // parameter matches the parameter itself, so the recursion on the rest is
 // structural and Lean sees that it ends.
 func TestAListPatternIsALeanListPattern(t *testing.T) {
+	t.Parallel()
 	src := exportOne(t, `fn sum(xs List[Int]) Int {
   match xs {
     [] => 0,
@@ -52,6 +53,7 @@ func TestAListPatternIsALeanListPattern(t *testing.T) {
 // A pattern of an exact length is a list literal pattern, one whose rest is
 // thrown away ends in _, and patterns nest.
 func TestListPatternsOfEachShape(t *testing.T) {
+	t.Parallel()
 	src := exportOne(t, `fn shape(xs List[List[Int]]) Int {
   match xs {
     [] => 0,
@@ -67,6 +69,7 @@ func TestListPatternsOfEachShape(t *testing.T) {
 
 // A literal in a list pattern is a Lean literal pattern.
 func TestALiteralInAListPattern(t *testing.T) {
+	t.Parallel()
 	src := exportOne(t, `fn firstIsZero(xs List[Int]) Bool {
   match xs {
     [0, .._] => true,
@@ -79,6 +82,7 @@ func TestALiteralInAListPattern(t *testing.T) {
 
 // A tuple is a Lean product: its type, its value and its pattern.
 func TestATupleIsALeanProduct(t *testing.T) {
+	t.Parallel()
 	src := exportOne(t, `fn swap(p (Int, Bool)) (Bool, Int) {
   match p {
     (a, b) => (b, a)
@@ -91,6 +95,7 @@ func TestATupleIsALeanProduct(t *testing.T) {
 // A tuple inside a tuple is parenthesised in its type, where × groups to the
 // right.
 func TestANestedTupleType(t *testing.T) {
+	t.Parallel()
 	src := exportOne(t, `fn inner(p ((Int, Int), Bool)) Int {
   match p {
     ((a, b), c) => a + b
@@ -102,6 +107,7 @@ func TestANestedTupleType(t *testing.T) {
 
 // A binding that takes a tuple apart is a Lean pattern let.
 func TestATupleBindingIsAPatternLet(t *testing.T) {
+	t.Parallel()
 	src := "fn pair(p (Int, Int)) Int {\n  (a, _) := p\n  (_, b) := p\n  a + b\n}\n"
 	out := exportOne(t, src, leanexport.Options{})
 	wantDef(t, out, "def pair (p : Int × Int) : Except Whisker.Defect Int := do\n  let (a, _) := p\n  let (_, b) := p\n  if a + b < -2 ^ 63 || a + b >= 2 ^ 63 then .error .overflow\n  pure (a + b)\n")
@@ -111,6 +117,7 @@ func TestATupleBindingIsAPatternLet(t *testing.T) {
 // of Nat. The checker leaves the elements of an empty list unknown, and Lean
 // takes them from the function's result.
 func TestAListLiteralHasItsType(t *testing.T) {
+	t.Parallel()
 	src := exportOne(t, `fn none() List[Int] {
   []
 }
@@ -127,6 +134,7 @@ fn two() List[Int] {
 // covers is left out of the outer match, where Lean would call it redundant,
 // and tried there.
 func TestAGuardFallsThroughToTheArmsAfterIt(t *testing.T) {
+	t.Parallel()
 	src := "fn lead(xs List[Int]) Int {\n  match xs {\n    [x, .._] if x > 0 => x,\n    [x, .._] => 0 - x,\n    [] => 0\n  }\n}\n"
 	out := exportOne(t, src, leanexport.Options{})
 	wantDef(t, out, "def lead (xs : List Int) : Except Whisker.Defect Int := do\n"+
@@ -142,6 +150,7 @@ func TestAGuardFallsThroughToTheArmsAfterIt(t *testing.T) {
 // The arms before a guarded one that cannot match are tried again after it, so
 // that Lean sees the inner match cover every value.
 func TestAGuardsFallbackKeepsTheEarlierArms(t *testing.T) {
+	t.Parallel()
 	src := exportOne(t, `fn f(xs List[Int]) Int {
   match xs {
     [] => 0,
@@ -160,6 +169,7 @@ func TestAGuardsFallbackKeepsTheEarlierArms(t *testing.T) {
 // A guarded arm whose pattern binds the name of the subject would hide it from
 // the arms tried after it, so the subject is bound to a name of its own.
 func TestAGuardThatHidesTheSubject(t *testing.T) {
+	t.Parallel()
 	src := exportOne(t, `fn f(xs List[List[Int]]) Int {
   match xs {
     [xs, .._] if xs == [] => 0,
@@ -173,6 +183,7 @@ func TestAGuardThatHidesTheSubject(t *testing.T) {
 // A subject that is not a name is bound to one, as it is for a match over
 // numbers.
 func TestASubjectThatIsNotANameIsBound(t *testing.T) {
+	t.Parallel()
 	src := exportOne(t, `fn f(a Int, b Int) Int {
   match (a, b) {
     (0, y) => y,
@@ -186,6 +197,7 @@ func TestASubjectThatIsNotANameIsBound(t *testing.T) {
 // An arm that an earlier one already covers can never be taken; Lean refuses
 // it as redundant, so it is left out.
 func TestAnArmThatCannotBeReachedIsLeftOut(t *testing.T) {
+	t.Parallel()
 	src := exportOne(t, `fn f(xs List[Int]) Int {
   match xs {
     _ => 0,
@@ -204,6 +216,7 @@ func TestAnArmThatCannotBeReachedIsLeftOut(t *testing.T) {
 // that does not cover every value without its guards never gets here: the
 // checker refuses it.)
 func TestARangeInsideAListPatternIsLeftOut(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn ranged(xs List[Int]) Int {
   match xs {
     [1..9, .._] => 1,
@@ -228,6 +241,7 @@ fn fine(xs List[Int]) Int {
 // A list whose elements Lean cannot say is still refused, and says it is a
 // list.
 func TestAListOfWhatLeanCannotSay(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn f(xs List[Dict[Int]]) Int {\n  0\n}\n", leanexport.Options{})
 	if got := reasonFor(r, "f"); !strings.Contains(got, "list") || !strings.Contains(got, "dict") {
 		t.Errorf("reason %q", got)
@@ -236,6 +250,7 @@ func TestAListOfWhatLeanCannotSay(t *testing.T) {
 
 // A contract over a list or a tuple is a theorem like any other.
 func TestATheoremOverAListAndATuple(t *testing.T) {
+	t.Parallel()
 	src := exportOne(t, `fn count(xs List[Int]) Int
   ensures result >= 0
 {

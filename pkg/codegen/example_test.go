@@ -15,6 +15,7 @@ func extractExamples(src string) codegen.ExampleOutput {
 }
 
 func TestExtractExampleSingleLine(t *testing.T) {
+	t.Parallel()
 	co := extractExamples(`fn exampleHello() {
   print("Hello, Tama!")
   // Output:
@@ -30,6 +31,7 @@ func TestExtractExampleSingleLine(t *testing.T) {
 }
 
 func TestExtractExampleMultiLine(t *testing.T) {
+	t.Parallel()
 	co := extractExamples(`fn exampleMulti() {
   print("line1")
   print("line2")
@@ -47,6 +49,7 @@ func TestExtractExampleMultiLine(t *testing.T) {
 }
 
 func TestExtractExampleMultipleFunctions(t *testing.T) {
+	t.Parallel()
 	co := extractExamples(`fn exampleA() {
   print("aaa")
   // Output:
@@ -71,6 +74,7 @@ fn exampleB() {
 }
 
 func TestExtractExampleNoOutput(t *testing.T) {
+	t.Parallel()
 	co := extractExamples(`fn exampleNoOutput() {
   print("hello")
 }`)
@@ -81,6 +85,7 @@ func TestExtractExampleNoOutput(t *testing.T) {
 }
 
 func TestExtractExampleMixedWithTest(t *testing.T) {
+	t.Parallel()
 	co := extractExamples(`testFoo := test("foo", fn() {
   assert(true)
 })

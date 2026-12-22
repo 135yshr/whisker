@@ -11,6 +11,7 @@ import (
 
 // A clause verify disproves is reported by its requirement ID, then the clause.
 func TestVerifyNamesTheRequirementIDOfTheClauseItBreaks(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	wsk := "fn half(x Int) Int\n  requires \"HALF-1\": x >= 0 && x < 1000\n  ensures \"HALF-2\": result * 2 == x\n{\n  x / 2\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, wsk)
@@ -36,6 +37,7 @@ func funcsOf(t *testing.T, src string) []*ast.FuncStmt {
 }
 
 func TestWithRequirementID(t *testing.T) {
+	t.Parallel()
 	fn := funcsOf(t, `fn f(x Int) Int
   requires "F-1": x > 0
   ensures "F-2": result > x
@@ -59,6 +61,7 @@ func TestWithRequirementID(t *testing.T) {
 // An ID with a line break or another control character in it is written with
 // its escapes, so that it cannot split the line verify reports.
 func TestWithRequirementIDEscapesControlCharacters(t *testing.T) {
+	t.Parallel()
 	fn := funcsOf(t, "fn f(x Int) Int\n  ensures \"F\\n2\\t\": result > x\n{\n  x + 1\n}\n")[0]
 	want := `F\n2\t (ensures result > x)`
 	if got := withRequirementID(fn, nil, "ensures result > x"); got != want {
@@ -69,6 +72,7 @@ func TestWithRequirementIDEscapesControlCharacters(t *testing.T) {
 // Two clauses that read alike, as two matches do (both are written …), name
 // no ID: which of them broke is not known, and a wrong ID is worse than none.
 func TestWithRequirementIDNamesNoIDOfTwoClausesThatReadAlike(t *testing.T) {
+	t.Parallel()
 	fn := funcsOf(t, `fn f(x Int) Bool
   ensures "F-1": match x { 0 => result, _ => true }
   ensures "F-2": match x { 1 => result, _ => true }
@@ -91,6 +95,7 @@ func TestWithRequirementIDNamesNoIDOfTwoClausesThatReadAlike(t *testing.T) {
 // A call that does not satisfy a callee's requires names the ID of that
 // requires, and keeps the call it is about.
 func TestWithRequirementIDNamesTheCalleesRequires(t *testing.T) {
+	t.Parallel()
 	order := funcsOf(t, `fn pos(x Int) Int
   requires "POS-1": x > 0
   requires x < 100
@@ -128,6 +133,7 @@ fn f(x Int) Int
 
 // verify names the ID of the requires a call breaks, in the caller's report.
 func TestVerifyNamesTheRequirementIDOfACalleesRequires(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	wsk := "fn pos(x Int) Int\n  requires \"POS-1\": x > 0\n{\n  x\n}\n\nfn f(x Int) Int\n  requires x > -5 && x < 5\n{\n  pos(x)\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, wsk)

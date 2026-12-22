@@ -51,6 +51,7 @@ func generateWhiskerWith(t *testing.T, src string, source gopkg.Source) (string,
 }
 
 func TestWhiskerValueMemberIsLookedUpInThePackage(t *testing.T) {
+	t.Parallel()
 	out, err := generateWhiskerWith(t, "import go \"time\"\n\nlayout := time.rfc3339\n", newFakeGoSource())
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +62,7 @@ func TestWhiskerValueMemberIsLookedUpInThePackage(t *testing.T) {
 }
 
 func TestWhiskerCallAndAliasAreLookedUpByPath(t *testing.T) {
+	t.Parallel()
 	src := "import go \"encoding/json\"\nimport go j2 \"encoding/json\"\n\nfn a(s String) String { json.htmlEscape(s) }\nfn b(s String) String { j2.htmlEscape(s) }\n"
 	source := newFakeGoSource()
 	out, err := generateWhiskerWith(t, src, source)
@@ -80,6 +82,7 @@ func TestWhiskerCallAndAliasAreLookedUpByPath(t *testing.T) {
 
 // A name written with a capital is Go's own, and is not looked up.
 func TestCapitalisedMemberPassesThroughWithoutARead(t *testing.T) {
+	t.Parallel()
 	source := newFakeGoSource()
 	out, err := generateWhiskerWith(t, "import go \"time\"\n\nlayout := time.RFC3339\n", source)
 	if err != nil {
@@ -95,6 +98,7 @@ func TestCapitalisedMemberPassesThroughWithoutARead(t *testing.T) {
 
 // Spellings that already worked must keep their meaning.
 func TestOldSpellingsKeepTheirMeaning(t *testing.T) {
+	t.Parallel()
 	src := "import go \"time\"\nimport go \"strings\"\n\na := time.rFC3339\nb := strings.toUpper(\"a\")\nc := strings.toUpper(\"b\")\n"
 	out, err := generateWhiskerWith(t, src, newFakeGoSource())
 	if err != nil {
@@ -109,6 +113,7 @@ func TestOldSpellingsKeepTheirMeaning(t *testing.T) {
 }
 
 func TestWithoutASourceMembersAreSpelledByRule(t *testing.T) {
+	t.Parallel()
 	src := "import go \"strings\"\n\na := strings.toUpper(\"a\")\nx := strings.rFC3339\n"
 	out, err := generateWhiskerWith(t, src, nil)
 	if err != nil {
@@ -124,6 +129,7 @@ func TestWithoutASourceMembersAreSpelledByRule(t *testing.T) {
 // Every place a member can be written is found, and a package is read once
 // however many members the program takes from it.
 func TestEveryPlaceAMemberIsWrittenIsResolved(t *testing.T) {
+	t.Parallel()
 	source := newFakeGoSource()
 	source.names["time"] = []string{"ANSIC", "RFC822", "RFC850", "RFC1123", "UTC", "RFC1036", "RFC3339"}
 	src := `import go "time"
@@ -163,6 +169,7 @@ w := time.rfc822("w")
 // A selector on something that is not a package is a method or a field, found
 // at run time; and an import nothing selects from is not read.
 func TestValueMembersAndUnusedImportsDoNotReadAPackage(t *testing.T) {
+	t.Parallel()
 	source := newFakeGoSource()
 	src := `import go "time"
 import go "encoding/json"
@@ -192,6 +199,7 @@ r := t.format("x")
 // the `import go` packages they select from (it did not, and the build failed
 // with an undefined go_time).
 func TestFuzzHelpersImportTheGoPackagesTheBodiesUse(t *testing.T) {
+	t.Parallel()
 	g := codegen.New()
 	helpers, _, _, err := g.GenerateFuzz(parseWhisker(t, "import go \"time\"\n\nfn fuzzA(x Int) {\n  assertEq(time.RFC3339, x)\n}\n"))
 	if err != nil {
@@ -204,6 +212,7 @@ func TestFuzzHelpersImportTheGoPackagesTheBodiesUse(t *testing.T) {
 
 // The test and fuzz generators settle member names the way Generate does.
 func TestTestAndFuzzGeneratorsResolveMembersToo(t *testing.T) {
+	t.Parallel()
 	const src = "import go \"time\"\n\nfn helper() {\n  time.rfc3339\n}\ntestA := test(\"a\", fn() {\n  time.rfc3339\n})\nfn fuzzA(x Int) {\n  time.rfc3339\n}\n"
 	t.Run("GenerateTest", func(t *testing.T) {
 		g := codegen.NewTest()
@@ -243,6 +252,7 @@ func TestTestAndFuzzGeneratorsResolveMembersToo(t *testing.T) {
 }
 
 func TestAnAmbiguousMemberListsTheCandidates(t *testing.T) {
+	t.Parallel()
 	_, err := generateWhiskerWith(t, "import go amb \"example.com/amb\"\n\nx := amb.foo\n", newFakeGoSource())
 	if err == nil {
 		t.Fatal("want an error")
@@ -258,6 +268,7 @@ func TestAnAmbiguousMemberListsTheCandidates(t *testing.T) {
 }
 
 func TestAPackageThatCannotBeReadIsRefusedWithItsPath(t *testing.T) {
+	t.Parallel()
 	source := newFakeGoSource()
 	source.errs["time"] = fmt.Errorf("cannot read package time: boom")
 	_, err := generateWhiskerWith(t, "import go \"time\"\n\nx := time.rfc3339\n", source)
@@ -274,6 +285,7 @@ func TestAPackageThatCannotBeReadIsRefusedWithItsPath(t *testing.T) {
 // A package whose names cannot be read at all leaves its members to the
 // spelling rule: nothing new fails for a program compiled with no way to look.
 func TestAnUnavailablePackageFallsBackToTheSpellingRule(t *testing.T) {
+	t.Parallel()
 	source := newFakeGoSource()
 	source.errs["time"] = fmt.Errorf("%w: no go command", gopkg.ErrUnavailable)
 	out, err := generateWhiskerWith(t, "import go \"time\"\n\nx := time.rfc3339\ny := time.now()\n", source)
@@ -291,6 +303,7 @@ func TestAnUnavailablePackageFallsBackToTheSpellingRule(t *testing.T) {
 }
 
 func TestAMemberThePackageLacksIsRefused(t *testing.T) {
+	t.Parallel()
 	_, err := generateWhiskerWith(t, "import go \"time\"\n\nx := time.nope\n", newFakeGoSource())
 	if err == nil {
 		t.Fatal("want an error")

@@ -10,6 +10,7 @@ import (
 
 // A string is a sequence of bytes: the script says so first, before the logic.
 func TestAScriptWithStringsSetsTheByteAlphabet(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, "fn f(s String) Bool\n  ensures result == (s == \"x\")\n{\n  s == \"x\"\n}\n", "f")
 	if s := script(v); !strings.Contains(s, "(set-option :encoding ascii)\n(set-logic ALL)") {
 		t.Errorf("the encoding option is not set before the logic:\n%s", s)
@@ -22,6 +23,7 @@ func TestAScriptWithStringsSetsTheByteAlphabet(t *testing.T) {
 
 // A literal is its UTF-8 bytes, each one character of the solver's.
 func TestAStringLiteralIsItsBytes(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, "fn f(s String) Bool\n  ensures result == (s == \"x\")\n{\n  s == \"é\"\n}\n", "f")
 	if s := script(v); !strings.Contains(s, `"\u{c3}\u{a9}"`) {
 		t.Errorf("literal is not its bytes:\n%s", s)
@@ -29,6 +31,7 @@ func TestAStringLiteralIsItsBytes(t *testing.T) {
 }
 
 func TestTheLengthOfAStringIsItsBytes(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		src  string
 		want verify.Status
@@ -50,6 +53,7 @@ func TestTheLengthOfAStringIsItsBytes(t *testing.T) {
 // for the confirming run as a placeholder that stands for the bytes: Whisker
 // has no escape for a byte.
 func TestAStringOfBytesThatAreNotUTF8(t *testing.T) {
+	t.Parallel()
 	rep := verifyStringSrc(t, "fn f(s String) Bool\n  requires len(s) == 1\n  ensures toBytes(s)[0] < 128\n{\n  true\n}\n", "f")
 	if rep.Status != verify.Counterexample {
 		t.Fatalf("want a counterexample, got %+v", rep)
@@ -70,6 +74,7 @@ func TestAStringOfBytesThatAreNotUTF8(t *testing.T) {
 // A string of the model's that is valid UTF-8 never reads as a placeholder,
 // even one that is written as the placeholders are named.
 func TestAPlaceholderIsNoOtherArgument(t *testing.T) {
+	t.Parallel()
 	src := "fn f(a String, b String) Bool\n  requires a == \"whisker-raw-bytes-0\" && toBytes(b) == [255]\n  ensures result\n{\n  false\n}\n"
 	rep := verifyStringSrc(t, src, "f")
 	if rep.Status != verify.Counterexample || len(rep.Args) != 2 || len(rep.Raw) != 1 {
@@ -84,6 +89,7 @@ func TestAPlaceholderIsNoOtherArgument(t *testing.T) {
 }
 
 func TestAStringOfUTF8NeedsNoPlaceholder(t *testing.T) {
+	t.Parallel()
 	rep := verifyStringSrc(t, "fn f(s String) Bool\n  ensures result == false\n{\n  s == \"é\"\n}\n", "f")
 	if rep.Status != verify.Counterexample || len(rep.Raw) != 0 || len(rep.Args) != 1 || rep.Args[0] != `"é"` {
 		t.Fatalf("got %+v", rep)
@@ -93,6 +99,7 @@ func TestAStringOfUTF8NeedsNoPlaceholder(t *testing.T) {
 // What toBytes gives is tied to the string: a string the solver knows is not
 // given other bytes, so the counterexamples are real ones.
 func TestToBytesIsTiedToTheString(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		src  string
 		want verify.Status
@@ -123,6 +130,7 @@ func TestToBytesIsTiedToTheString(t *testing.T) {
 // is translated with, not of each element, so a model that rests on it is
 // not a counterexample.
 func TestBytesInAFunctionGivenToFilterAreNotAnAnswer(t *testing.T) {
+	t.Parallel()
 	rep := verifyStringSrc(t, "fn g(xs List[String]) Int\n  ensures result == 0\n{\n  len(filter(xs, fn(x) { x == \"aaaaaA\" && toBytes(x)[5] != 65 }))\n}\n", "g")
 	if rep.Status != verify.Unknown || !strings.Contains(rep.Detail, "function given to map, filter or fold") {
 		t.Fatalf("want unknown for the bytes, got %+v", rep)
@@ -132,6 +140,7 @@ func TestBytesInAFunctionGivenToFilterAreNotAnAnswer(t *testing.T) {
 // A callee opened to confirm a counterexample may take bytes the function
 // did not: they are checked in that model too.
 func TestBytesOfAnOpenedCalleeAreChecked(t *testing.T) {
+	t.Parallel()
 	src := "fn helper(s String) Bool\n  requires len(s) == 5\n  ensures true\n{\n  toBytes(s)[4] == 111\n}\n\nfn f(s String) Bool\n  requires s == \"hello\"\n  ensures result\n{\n  helper(s)\n}\n"
 	rep := verifyStringSrc(t, src, "f")
 	if rep.Status != verify.Unknown {
@@ -140,6 +149,7 @@ func TestBytesOfAnOpenedCalleeAreChecked(t *testing.T) {
 }
 
 func TestBytesTheSolverDoesNotKnowAreNotAnAnswer(t *testing.T) {
+	t.Parallel()
 	rep := verifyStringSrc(t, "fn h(s String) Bool\n  requires s == \"hello\"\n  ensures toBytes(s) == [104, 101, 108, 108, 111]\n{\n  true\n}\n", "h")
 	if rep.Status != verify.Unknown || !strings.Contains(rep.Detail, "bytes of a string did not match the string") {
 		t.Fatalf("want unknown for the bytes, got %+v", rep)
@@ -147,6 +157,7 @@ func TestBytesTheSolverDoesNotKnowAreNotAnAnswer(t *testing.T) {
 }
 
 func TestToBytesIsVerified(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		src  string
 		want verify.Status
@@ -160,6 +171,7 @@ func TestToBytesIsVerified(t *testing.T) {
 		"first":  {"fn f(s String) Bool\n  requires s != \"\"\n  ensures result\n{\n  toBytes(s)[0] < 256\n}\n", verify.Proved},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if rep := verifyStringSrc(t, tc.src, "f"); rep.Status != tc.want {
 				t.Errorf("want %s, got %+v", tc.want, rep)
 			}

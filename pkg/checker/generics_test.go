@@ -28,6 +28,7 @@ fn unwrapOr[T](o Option[T], default T) T {
 `
 
 func TestGenericInference(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, optionDecls+`a := id(1)
 b := id("s")
 c := Some(1)
@@ -61,6 +62,7 @@ o := Some(Some(1))
 }
 
 func TestGenericPatternBindsTheArgument(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, optionDecls+`fn f(o Option[Int]) String {
   match o {
     Some(n) => n + 1,
@@ -82,6 +84,7 @@ func TestGenericPatternBindsTheArgument(t *testing.T) {
 }
 
 func TestGenericExhaustiveness(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, optionDecls+`fn f(o Option[Int]) Int {
   match o {
     Some(n) => n
@@ -93,6 +96,7 @@ func TestGenericExhaustiveness(t *testing.T) {
 }
 
 func TestGenericErrors(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ name, src, want string }{
 		{"no operators", "fn f[T](a T, b T) Bool { a == b }", "cannot use == on T"},
 		{"unconstrained order", "fn f[T](a T, b T) Bool { a < b }", "[T ordered]"},
@@ -111,6 +115,7 @@ func TestGenericErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			var errs []string
 			_, cerrs := check(t, tt.src)
 			for _, e := range cerrs {
@@ -131,6 +136,7 @@ func TestGenericErrors(t *testing.T) {
 }
 
 func TestGradualFallbackIsNeverAnError(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, optionDecls+`a := id(head([]))
 b Int := id(1)
 c := unwrapOr(None, 5)
@@ -147,6 +153,7 @@ i := id(g)
 }
 
 func TestGenericAliasExpands(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `type Pred[T] = fn(T) Bool
 fn keep[T](xs List[T], ok Pred[T]) List[T] { filter(xs, ok) }
 a := keep([1, 2, 3], fn(n) { n > 1 })
@@ -161,6 +168,7 @@ b Pred[Int] := fn(n) { n > 1 }
 }
 
 func TestErasedTypesReachTheBackEnds(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, optionDecls+`x := id(1)`)
 	if len(errs) > 0 {
 		t.Fatal(errs)

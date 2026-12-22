@@ -10,6 +10,7 @@ import (
 // The compiled program and the interpreter say the same, in a function the
 // checker has typed (native int64 arithmetic) and one it has not (boxed).
 func TestIntOverflowIsADefectWithStatus3(t *testing.T) {
+	t.Parallel()
 	const maxInt = "9223372036854775807"
 	const minInt = "(-9223372036854775807 - 1)"
 	tests := []struct {
@@ -34,6 +35,7 @@ func TestIntOverflowIsADefectWithStatus3(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			for backend, run := range map[string]func(*testing.T, string) defectOutcome{"compiled": runBinary, "interpreted": runInterp} {
 				got := run(t, tt.src)
 				if got.status != 3 || got.stdout != "" || !strings.Contains(got.stderr, "Integer overflow") {
@@ -46,6 +48,7 @@ func TestIntOverflowIsADefectWithStatus3(t *testing.T) {
 
 // Dividing by zero is still reported as it was, beside the new defects.
 func TestIntDivisionByZeroIsStillADefect(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"fn f(a Int, b Int) Int { a / b }\nprint(f(1, 0))\n",
 		"f := fn(a, b) { a % b }\nprint(f(1, 0))\n",
@@ -62,6 +65,7 @@ func TestIntDivisionByZeroIsStillADefect(t *testing.T) {
 // The edges of the range are ordinary numbers: nothing short of overflowing
 // is refused, and the two backends print the same.
 func TestIntArithmeticAtTheEdgesOfTheRange(t *testing.T) {
+	t.Parallel()
 	const src = `max := 9223372036854775807
 min := -max - 1
 fn add(a Int, b Int) Int { a + b }

@@ -9,6 +9,7 @@ import (
 // copied and ranged over. What would share it, or what the model does not
 // follow, is refused with its reason.
 func TestArraysAreReadAsValues(t *testing.T) {
+	t.Parallel()
 	mustRead(t, lib(t, "type B struct {\n\tD [3]int\n}\n\nfunc F(a [3]int, n int) int {\n\tb := a\n\tb[0] = n\n\tb[1]++\n\tvar z [2]bool\n\tc := [...]int{1, 2}\n\ts := 0\n\tfor i, x := range b {\n\t\ts += i * x\n\t}\n\tif z[1] {\n\t\treturn 0\n\t}\n\treturn s + len(c) + c[1] + B{}.D[2]\n}"), "F")
 	for _, c := range []struct{ name, src, reason string }{
 		{"slicing", "func F(a [3]int) int {\n\treturn len(a[1:])\n}", "slicing an array is not read: the slice would share it"},
@@ -25,6 +26,7 @@ func TestArraysAreReadAsValues(t *testing.T) {
 		{"too many in a struct", "type S struct {\n\tA [64]int\n\tB [64]int\n}\n\nfunc F(a [64]S) int {\n\treturn a[0].A[0]\n}", "an array of more than 4096 elements in all"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			_, rej := lib(t, c.src).Read(libPath, "F")
 			if rej == nil || !strings.Contains(rej.Error(), c.reason) {
 				t.Fatalf("got %v, want %q", rej, c.reason)

@@ -20,7 +20,7 @@ func verifyFile(t *testing.T, dl *dialect.Dialect, src string, flags ...string) 
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	code = runVerify(append(flags, path), &out, &errOut)
+	code = runVerify(envOf(t), append(flags, path), &out, &errOut)
 	return out.String() + errOut.String(), code
 }
 
@@ -51,6 +51,7 @@ const absOverflowWhisker = `fn abs(x Int) Int
 `
 
 func TestVerifyProvesAContractThatHolds(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, absWhisker)
 	if code != 0 || !strings.Contains(out, "proved: abs") {
@@ -59,6 +60,7 @@ func TestVerifyProvesAContractThatHolds(t *testing.T) {
 }
 
 func TestVerifyFindsTheOverflow(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, absOverflowWhisker)
 	if code == 0 || !strings.Contains(out, "counterexample: abs (x = -9223372036854775808)") ||
@@ -68,6 +70,7 @@ func TestVerifyFindsTheOverflow(t *testing.T) {
 }
 
 func TestVerifySkipsWhatItCannotTranslate(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, skipWhisker)
 	if code != 0 || !strings.Contains(out, "skipped: f (") || !strings.Contains(out, "builtin") {
@@ -80,6 +83,7 @@ func TestVerifySkipsWhatItCannotTranslate(t *testing.T) {
 const skipWhisker = "fn f(n Int) Int\n  ensures result == n\n{\n  t := toString(n)\n  n\n}\n"
 
 func TestVerifyStrictRefusesSkippedFunctions(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, skipWhisker, "-strict")
 	if code != 1 || !strings.Contains(out, "skipped: f (") || !strings.Contains(out, "-strict refuses") {
@@ -88,6 +92,7 @@ func TestVerifyStrictRefusesSkippedFunctions(t *testing.T) {
 }
 
 func TestVerifyStrictWithOnlyProvedFunctionsIsFine(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, absWhisker, "-strict")
 	if code != 0 || !strings.Contains(out, "proved: abs") || strings.Contains(out, "-strict") {
@@ -96,6 +101,7 @@ func TestVerifyStrictWithOnlyProvedFunctionsIsFine(t *testing.T) {
 }
 
 func TestVerifyStrictChecksPurityStrictly(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	wsk := "fn f(g Dynamic, x Int) Int\n  ensures result >= 0\n{\n  _ := g(x)\n  if x < 0 { 0 } else { x }\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, wsk, "-strict")
@@ -109,6 +115,7 @@ func TestVerifyStrictChecksPurityStrictly(t *testing.T) {
 }
 
 func TestVerifyHasNothingToDoWithoutContracts(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, "fn f(x Int) Int {\n  x\n}\nfn g(x Int) Int {\n  x\n}\n")
 	if code != 0 || !strings.Contains(out, "No functions to verify") {
@@ -143,6 +150,7 @@ fn canApprove(verified Bool, newest Int, second Int, today Int) Bool
 // it holds, and disproved with an input when it does not: the input is run, so
 // that what the callees promise cannot make it a false alarm.
 func TestVerifyGuardrailThroughCalleeContracts(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, strings.Replace(guardrailWsk, "%s", "&&", 1), "-strict")
 	for _, fn := range []string{"inWindow", "limitReached", "canApprove"} {
@@ -162,6 +170,7 @@ func TestVerifyGuardrailThroughCalleeContracts(t *testing.T) {
 // A count over a list, with an if inside the arm and bounded by the list's
 // length, is proved.
 func TestVerifyACountBoundedByLen(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	wsk := "fn count(dates List[Int]) Int\n  ensures result >= 0\n  ensures result <= len(dates)\n{\n  match dates {\n    [] => 0\n    [d, ..rest] => count(rest) + (if d > 0 { 1 } else { 0 })\n  }\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, wsk, "-strict")
@@ -171,8 +180,9 @@ func TestVerifyACountBoundedByLen(t *testing.T) {
 }
 
 func TestVerifyTimeoutFlag(t *testing.T) {
+	t.Parallel()
 	var out, errOut bytes.Buffer
-	if code := runVerify([]string{"-timeout", "soon"}, &out, &errOut); code == 0 || !strings.Contains(errOut.String(), "-timeout") {
+	if code := runVerify(envOf(t), []string{"-timeout", "soon"}, &out, &errOut); code == 0 || !strings.Contains(errOut.String(), "-timeout") {
 		t.Errorf("a bad -timeout is an error:\n%s", errOut.String())
 	}
 	if _, err := parseTimeout("30"); err != nil {
@@ -184,10 +194,11 @@ func TestVerifyTimeoutFlag(t *testing.T) {
 }
 
 func TestVerifyWithoutZ3TellsHowToInstallIt(t *testing.T) {
+	// Not parallel: sets PATH, which the lookups of go, z3 and lean in every test read.
 	t.Setenv("PATH", t.TempDir())
 	var out, errBuf bytes.Buffer
 	errOut := &errBuf
-	code := runVerify([]string{"anything.wsk"}, &out, errOut)
+	code := runVerify(envOf(t), []string{"anything.wsk"}, &out, errOut)
 	if code == 0 || !strings.Contains(errBuf.String(), "error:") || !strings.Contains(errBuf.String(), "z3") ||
 		!strings.Contains(errBuf.String(), "pip install z3-solver") {
 		t.Errorf("code %d:\n%s", code, errBuf.String())
@@ -195,38 +206,26 @@ func TestVerifyWithoutZ3TellsHowToInstallIt(t *testing.T) {
 }
 
 func TestHelpVerify(t *testing.T) {
-	out, _ := os.CreateTemp(t.TempDir(), "help")
-	defer out.Close()
-	oldOut, oldErr := os.Stdout, os.Stderr
-	os.Stdout, os.Stderr = out, out
-	defer func() { os.Stdout, os.Stderr = oldOut, oldErr }()
-	printSubcommandHelp("verify")
-	os.Stdout, os.Stderr = oldOut, oldErr
-	data, _ := os.ReadFile(out.Name())
-	if !strings.Contains(string(data), "Usage: ") || !strings.Contains(string(data), "verify") {
+	t.Parallel()
+	data := helpText(t, "verify")
+	if !strings.Contains(data, "Usage: ") || !strings.Contains(data, "verify") {
 		t.Errorf("help:\n%s", data)
 	}
 }
 
-// helpText answers what `help <cmd>` prints for a dialect.
+// helpText answers what `help <cmd>` prints.
 func helpText(t *testing.T, cmd string) string {
 	t.Helper()
-	out, err := os.CreateTemp(t.TempDir(), "help")
-	if err != nil {
-		t.Fatal(err)
+	text, ok := subcommandHelp(cmd)
+	if !ok {
+		t.Fatalf("no help for %s", cmd)
 	}
-	defer out.Close()
-	oldOut, oldErr := os.Stdout, os.Stderr
-	os.Stdout, os.Stderr = out, out
-	defer func() { os.Stdout, os.Stderr = oldOut, oldErr }()
-	printSubcommandHelp(cmd)
-	os.Stdout, os.Stderr = oldOut, oldErr
-	data, _ := os.ReadFile(out.Name())
-	return string(data)
+	return text + "\n"
 }
 
 // Whisker's help uses Whisker's words, not the retired ones.
 func TestWhiskerHelpUsesWhiskersWords(t *testing.T) {
+	t.Parallel()
 	for _, cmd := range []string{"verify", "export"} {
 		got := helpText(t, cmd)
 		for _, word := range []string{"beg", "vow", "pounce", "litter", "basket", "nyan", "meow", "Meow"} {
@@ -243,6 +242,7 @@ func TestWhiskerHelpUsesWhiskersWords(t *testing.T) {
 // An overflow is a counterexample like any other, and the contract is not what
 // it breaks: the program stops on x + 1 before it returns anything.
 func TestVerifyReportsAnOverflowCounterexample(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	wsk := "fn next(x Int) Int\n  ensures result > x\n{\n  x + 1\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, wsk, "-strict")
@@ -278,11 +278,12 @@ func inWorkingDir(t *testing.T, dir string, f func()) {
 
 // With no files, verify reads ./... : the subdirectory is read too.
 func TestVerifyWithoutArgumentsReadsSubdirectories(t *testing.T) {
+	// Not parallel: runs in dir as the working directory, which is the whole process's.
 	needZ3(t)
 	dir := defaultScopeTree(t)
 	inWorkingDir(t, dir, func() {
 		var out, errOut bytes.Buffer
-		code := runVerify(nil, &out, &errOut)
+		code := runVerify(envOf(t), nil, &out, &errOut)
 		if code != 1 || !strings.Contains(out.String(), "proved: clean") || !strings.Contains(out.String(), "counterexample: broken") {
 			t.Errorf("no arguments must read ./... ; code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errOut.String())
 		}
@@ -291,11 +292,12 @@ func TestVerifyWithoutArgumentsReadsSubdirectories(t *testing.T) {
 
 // An explicit "." still reads only the current directory.
 func TestVerifyDotReadsOnlyTheCurrentDirectory(t *testing.T) {
+	// Not parallel: runs in dir as the working directory, which is the whole process's.
 	needZ3(t)
 	dir := defaultScopeTree(t)
 	inWorkingDir(t, dir, func() {
 		var out, errOut bytes.Buffer
-		code := runVerify([]string{"."}, &out, &errOut)
+		code := runVerify(envOf(t), []string{"."}, &out, &errOut)
 		if code != 0 || !strings.Contains(out.String(), "proved: clean") || strings.Contains(out.String(), "broken") {
 			t.Errorf("'.' reads only the current directory; code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errOut.String())
 		}

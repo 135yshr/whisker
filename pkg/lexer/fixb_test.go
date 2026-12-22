@@ -8,6 +8,7 @@ import (
 )
 
 func TestByteOrderMarkIsSkipped(t *testing.T) {
+	t.Parallel()
 	tokens := collect(lexer.New("\xef\xbb\xbfif\n", "bom.wsk"))
 	if tokens[0].Type != token.IF {
 		t.Fatalf("first token is %v, want IF", tokens[0].Type)
@@ -18,6 +19,7 @@ func TestByteOrderMarkIsSkipped(t *testing.T) {
 }
 
 func TestTrailingDotIsNotPartOfANumber(t *testing.T) {
+	t.Parallel()
 	tokens := collect(lexer.New("5.", "t.wsk"))
 	if tokens[0].Type != token.INT || tokens[0].Literal != "5" {
 		t.Fatalf("first token is %v %q, want INT 5", tokens[0].Type, tokens[0].Literal)

@@ -10,6 +10,7 @@ import (
 // End to end, against the real net/url: a field of a struct is typed, a method
 // is checked, and an index by field name is refused with the dot to write.
 func TestGoStructMembersAreCheckedAgainstTheRealPackage(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	const head = "import go \"net/url\"\n\nu := url.parseRequestURI(\"/a?b=1\")?\n"
 	tests := []struct {
@@ -27,6 +28,7 @@ func TestGoStructMembersAreCheckedAgainstTheRealPackage(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := compileToGo(t, tt.src)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("got %v, want an error containing %q", err, tt.want)
@@ -38,6 +40,7 @@ func TestGoStructMembersAreCheckedAgainstTheRealPackage(t *testing.T) {
 // Started green: a method with no result of its own answers its receiver, so
 // the call has the receiver's type and can be followed by another.
 func TestGoMethodWithNoResultAnswersItsReceiverWhenRun(t *testing.T) {
+	t.Parallel()
 	src := "import go \"bytes\"\nb := bytes.newBufferString(\"abc\")\nprint(b.len())\nprint(b.reset().len())\nprint(b.writeString(\"xy\")?)\n"
 	got := runBinary(t, src)
 	if got.status != 0 || got.stdout != "3\n0\n2\n" {
@@ -48,6 +51,7 @@ func TestGoMethodWithNoResultAnswersItsReceiverWhenRun(t *testing.T) {
 // Started green: what is not a struct is indexed as before, and the dot form
 // the error recommends builds and runs.
 func TestGoStructDotFormBuildsAndDictsAreStillIndexed(t *testing.T) {
+	t.Parallel()
 	src := "import go \"net/url\"\nu := url.parseRequestUri(\"/a?b=1\")?\nq := url.parseQuery(u.rawQuery)?\nprint(u.path)\nprint(q[\"b\"])\nprint(u.hostname() == \"\")\n"
 	got := runBinary(t, src)
 	if got.status != 0 || got.stdout != "/a\n[1]\ntrue\n" {

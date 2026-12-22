@@ -7,6 +7,7 @@ import (
 )
 
 func TestMethodSelectorCarriesItsSignature(t *testing.T) {
+	t.Parallel()
 	pkg := memPackage(t, "example.com/p", "package p\ntype C struct{}\nfunc (c *C) Get(k string) (int, error) { return 0, nil }\n")
 	g := convertGoType(pkg.Scope().Lookup("C").Type()).(types.GoType)
 	sel, ok := g.Members.Lookup("Get")

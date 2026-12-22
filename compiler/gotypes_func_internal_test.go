@@ -23,6 +23,7 @@ func signature(t *testing.T, imports, decl string, outAt ...int) (f *types.GoFun
 }
 
 func TestSignatureFoldsResults(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		decl, want string
 		fails      bool
@@ -44,6 +45,7 @@ func TestSignatureFoldsResults(t *testing.T) {
 }
 
 func TestSignatureDropsTheContextAndNotesVariadic(t *testing.T) {
+	t.Parallel()
 	f, _, _ := signature(t, "import \"context\"\n", "func F(ctx context.Context, s string, rest ...int) {}")
 	if len(f.Params) != 2 || !f.Variadic {
 		t.Fatalf("got %+v", f)
@@ -54,6 +56,7 @@ func TestSignatureDropsTheContextAndNotesVariadic(t *testing.T) {
 }
 
 func TestSignatureOutParamsAreThePointerAndAnyParameters(t *testing.T) {
+	t.Parallel()
 	f, got, fails := signature(t, "", "func F(s string, p *int, v any) (string, error) { return \"\", nil }", 1)
 	if got != "(int, string)" || !fails {
 		t.Errorf("got %s fails %v", got, fails)
@@ -68,12 +71,14 @@ func TestSignatureOutParamsAreThePointerAndAnyParameters(t *testing.T) {
 }
 
 func TestSignatureOfAGenericFunctionIsUnchecked(t *testing.T) {
+	t.Parallel()
 	if f, _, _ := signature(t, "", "func F[T any](x T) T { return x }"); f != nil {
 		t.Errorf("a generic function has no checked signature, got %+v", f)
 	}
 }
 
 func TestGoPackagesMemberCarriesTheSignatureOfAFunction(t *testing.T) {
+	t.Parallel()
 	m, err := memGoPackages(t).Member("example.com/p", "parse_url")
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +91,7 @@ func TestGoPackagesMemberCarriesTheSignatureOfAFunction(t *testing.T) {
 // A uint, uint64 or uintptr is a UInt, as a parameter, a result, and an
 // element of a collection; the narrower unsigned kinds stay Int.
 func TestSignatureReadsAWideUnsignedAsUInt(t *testing.T) {
+	t.Parallel()
 	for decl, want := range map[string]string{"uint64": "uint", "uint": "uint", "uintptr": "uint", "[]uint64": "List[uint]", "map[string]uint": "Dict[uint]"} {
 		f, got, _ := signature(t, "", "func F(n uint64) "+decl+" { return "+zero(decl)+" }")
 		if got != want {

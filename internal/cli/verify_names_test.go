@@ -10,6 +10,7 @@ import (
 // A reason a function is skipped names types and builtins as the program's own
 // dialect spells them.
 func TestVerifyNamesTypesAndBuiltinsInTheProgramsDialect(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	cases := []struct {
 		name, src string

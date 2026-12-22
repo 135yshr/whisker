@@ -12,6 +12,7 @@ import (
 // a proof of each other. The source has a sorry for it under a line that says
 // it is incomplete.
 func TestProveDoesNotAskForATheoremRefused(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	var prompts []string
 	ai := func(_ context.Context, prompt string) (string, error) {
@@ -49,6 +50,7 @@ func TestProveDoesNotAskForATheoremRefused(t *testing.T) {
 
 // With every theorem refused, the AI is not asked and nothing is written.
 func TestProveAsksNothingWhenEveryTheoremIsRefused(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	ai := func(context.Context, string) (string, error) {
 		t.Error("the AI was asked")
@@ -66,6 +68,7 @@ func TestProveAsksNothingWhenEveryTheoremIsRefused(t *testing.T) {
 // A proof from before of a theorem refused is not kept: the other's is, and
 // the AI is not asked.
 func TestProveDoesNotKeepAProofOfATheoremRefused(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	whole, err := Prove(context.Background(), f, func(context.Context, string) (string, error) { return sumToReply, nil },
 		leanRefusing("bad_tactic"), Options{Tries: 1})
@@ -97,6 +100,7 @@ func TestProveDoesNotKeepAProofOfATheoremRefused(t *testing.T) {
 // proof that rests on a theorem a counterexample shows false is not taken:
 // with a theorem refused, the sorry a kept proof rests on may be that one's.
 func TestProveDoesNotKeepAProofThatRestsOnATheoremRefused(t *testing.T) {
+	t.Parallel()
 	now, kept := oneChanged(t)
 	var prompts []string
 	ai := func(_ context.Context, prompt string) (string, error) {

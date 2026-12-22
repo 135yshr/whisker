@@ -8,6 +8,7 @@ import (
 )
 
 func TestTheCalendarOfTimeIsRead(t *testing.T) {
+	t.Parallel()
 	src := `import "time"
 
 func ExpiresAt(start time.Time) time.Time { return start.AddDate(1, 0, 0) }
@@ -40,6 +41,7 @@ func Zero() time.Time {
 }
 
 func TestWhatOfTimeIsNotTheCalendarIsRefused(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	for _, c := range []struct{ body, want string }{
 		{"func F() time.Time { return time.Now() }", "a call of time.Now is not read: it reads the clock, which is an effect"},
@@ -61,11 +63,14 @@ func TestWhatOfTimeIsNotTheCalendarIsRefused(t *testing.T) {
 		{"func F(t *time.Timer) bool { return t.Stop() }", "time.Timer is not read"},
 		{"func F(t *time.Time) int { return t.Year() }", "a pointer to a time.Time is not read"},
 	} {
-		r := lib(t, "import \"time\"\n\n"+c.body+"\n")
-		_, rej := r.Read(libPath, "F")
-		if rej == nil || !strings.Contains(rej.Error(), c.want) {
-			t.Errorf("%s:\n got %v\nwant %q", c.body, rej, c.want)
-		}
+		t.Run(c.body, func(t *testing.T) {
+			t.Parallel()
+			r := lib(t, "import \"time\"\n\n"+c.body+"\n")
+			_, rej := r.Read(libPath, "F")
+			if rej == nil || !strings.Contains(rej.Error(), c.want) {
+				t.Errorf("%s:\n got %v\nwant %q", c.body, rej, c.want)
+			}
+		})
 	}
 }
 
@@ -73,6 +78,7 @@ func TestWhatOfTimeIsNotTheCalendarIsRefused(t *testing.T) {
 // narrower, a year or a day that Go counts in it wraps where the model's
 // does not, so nothing of time is read there, an alias of int included.
 func TestTimeIsNotReadWhereIntIsNarrow(t *testing.T) {
+	t.Parallel()
 	src := "package lib\n\nimport \"time\"\n\ntype I = int\n\n" +
 		"func F() int64 {\n\tvar n I = 2147483647\n\tvar z I\n\treturn time.Time{}.AddDate(n, z, z).Unix()\n}\n\n" +
 		"func G() time.Time { return time.Unix(9223371974719179008, 0).UTC() }\n"
@@ -87,5 +93,6 @@ func TestTimeIsNotReadWhereIntIsNarrow(t *testing.T) {
 
 // An alias of *time.Location is the type it names.
 func TestAnAliasOfALocationIsRead(t *testing.T) {
+	t.Parallel()
 	mustRead(t, lib(t, "import \"time\"\n\ntype Z = *time.Location\n\nfunc F(sec int64) int {\n\tvar z Z = time.UTC\n\treturn time.Unix(sec, 0).In(z).Hour()\n}\n"), "F")
 }

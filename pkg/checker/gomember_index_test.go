@@ -33,6 +33,7 @@ func indexErrs(t *testing.T, expr string) string {
 // [42] Whisker's recommendation is camelCase, and it is the spelling that is
 // recorded for the formatter, next to the index it refused.
 func TestIndexingAGoStructInWhiskerRecommendsCamelCaseAndRecordsIt(t *testing.T) {
+	t.Parallel()
 	got := indexErrs(t, "u[\"raw_query\"]")
 	if !strings.Contains(got, "write u.rawQuery") {
 		t.Errorf("errors %q, want write u.rawQuery", got)
@@ -51,6 +52,7 @@ func TestIndexingAGoStructInWhiskerRecommendsCamelCaseAndRecordsIt(t *testing.T)
 // [43] An index that is not a literal, or names no field, is refused without
 // recommending anything, and records nothing.
 func TestIndexingAGoStructByAnythingElseIsRefusedWithoutAFix(t *testing.T) {
+	t.Parallel()
 	for _, expr := range []string{"u[k]", "u[\"nope\"]", "u[\"port\"]"} {
 		got := indexErrs(t, expr)
 		if !strings.Contains(got, "Go struct") || strings.Contains(got, "write") {
@@ -66,6 +68,7 @@ func TestIndexingAGoStructByAnythingElseIsRefusedWithoutAFix(t *testing.T) {
 // [44] Started green: a dict, a Go type read as a dict, and a value of no known
 // type go on being indexed.
 func TestIndexingWhatIsNotAGoStructStillWorks(t *testing.T) {
+	t.Parallel()
 	for _, expr := range []string{"v[\"name\"]", "v[k]", "{\"a\": 1}[\"a\"]"} {
 		if got := indexErrs(t, expr); got != "" {
 			t.Errorf("%s: %s", expr, got)
@@ -82,6 +85,7 @@ func TestIndexingWhatIsNotAGoStructStillWorks(t *testing.T) {
 // [41] Indexing a struct with a string literal is refused, and the error says
 // the field is read with a dot.
 func TestIndexingAGoStructByLiteralRecommendsTheDot(t *testing.T) {
+	t.Parallel()
 	got := indexErrs(t, "u[\"raw_query\"]")
 	if !strings.Contains(got, "url.URL is a Go struct") {
 		t.Errorf("errors %q, want %q", got, "url.URL is a Go struct")

@@ -12,6 +12,7 @@ import (
 // fnv.New64a is a pointer to a uint64 with methods. Read as a number, a write
 // landed on a copy and the hash stayed that of nothing.
 func TestAHashIsAHandleWhoseWritesTakeEffect(t *testing.T) {
+	t.Parallel()
 	h := rt.CallGo("new64a", func() any { return fnv.New64a() })
 	rt.CallMember(h, "write", rt.NewList(rt.NewInt(116), rt.NewInt(97), rt.NewInt(109), rt.NewInt(97)))
 
@@ -27,6 +28,7 @@ func TestAHashIsAHandleWhoseWritesTakeEffect(t *testing.T) {
 // time.Duration is asked it is a defect that names .deref() (#328): a pointer is
 // a value of its own, read only with .deref(), which reads the current value.
 func TestAHeldPointerIsNotReadWhereItsPointeeIsAsked(t *testing.T) {
+	t.Parallel()
 	d := 90 * time.Minute
 	made := rt.CallGo("duration", func() *time.Duration { return &d })
 	d = 2 * time.Hour

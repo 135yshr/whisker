@@ -22,6 +22,7 @@ omega
 // one that is not valid UTF-8, [0xff], which Lean's String could not hold:
 // Lean takes the theorem applied to it.
 func TestProveTakesATheoremThatHoldsOfBytesThatAreNotUTF8(t *testing.T) {
+	t.Parallel()
 	withAI(t, func(context.Context, string) (string, error) { return taggedProof, nil })
 	src := "fn tagged(s String) String\n  ensures len(result) > len(s)\n{\n  s + \"!\"\n}\n"
 	out, errOut, code := proveFile(t, src, "-tries=1")

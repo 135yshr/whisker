@@ -34,6 +34,7 @@ func failureOf(t *testing.T, src string) interpreter.Failure {
 
 // The values of a report are the program's own: a string that holds what
 // looks like a message's framing is shown as it is.
+// Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestADefectsValuesAreShownAsTheyAre(t *testing.T) {
 	const wsk = "fn f(s String) String\n  requires s == \"\"\n{\n  s\n}\n_ := f(\"error: mine\")\n"
 	f := failureOf(t, wsk)
@@ -47,6 +48,7 @@ func TestADefectsValuesAreShownAsTheyAre(t *testing.T) {
 
 // Whatever came before it, a defect has a heading, in the dialect's voice.
 func TestADefectHasAHeadingInTheDialectsVoice(t *testing.T) {
+	t.Parallel()
 	wsk := failureOf(t, "fn f(n Int) Int\n  requires n > 0\n{\n  n\n}\n_ := f(0)\n")
 	if want := "--- contract violated: the program stopped (status 3) ---"; wsk.Heading != want {
 		t.Errorf("whisker heading = %q, want %q", wsk.Heading, want)
@@ -59,6 +61,7 @@ func TestADefectHasAHeadingInTheDialectsVoice(t *testing.T) {
 }
 
 // An overflow names the type in the dialect's spelling: Int and UInt.
+// Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestAnOverflowNamesTheTypeInTheDialectsSpelling(t *testing.T) {
 	tests := []struct {
 		src  string

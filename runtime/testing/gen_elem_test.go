@@ -8,6 +8,7 @@ import (
 
 // A list generator named with its element type makes lists of that type.
 func TestGenForListOfString(t *testing.T) {
+	t.Parallel()
 	for _, v := range genN(t, "list[string]", 7, 60) {
 		for _, it := range v.(*rt.List).Items {
 			if _, ok := it.(*rt.String); !ok {
@@ -18,6 +19,7 @@ func TestGenForListOfString(t *testing.T) {
 }
 
 func TestGenForNestedListOfUInt(t *testing.T) {
+	t.Parallel()
 	for _, v := range genN(t, "list[list[uint]]", 7, 60) {
 		for _, inner := range v.(*rt.List).Items {
 			l, ok := inner.(*rt.List)
@@ -34,6 +36,7 @@ func TestGenForNestedListOfUInt(t *testing.T) {
 }
 
 func TestGenForListOfUnknown(t *testing.T) {
+	t.Parallel()
 	for _, n := range []string{"list[nope]", "list[list[nope]]", "list[", "list[]", "list[int", "nope[int]"} {
 		if _, ok := GenFor(n); ok {
 			t.Errorf("GenFor(%q) should fail", n)
@@ -43,6 +46,7 @@ func TestGenForListOfUnknown(t *testing.T) {
 
 // A bare "list" is still a list of ints.
 func TestGenForBareListIsInts(t *testing.T) {
+	t.Parallel()
 	for _, v := range genN(t, "list", 7, 30) {
 		for _, it := range v.(*rt.List).Items {
 			if _, ok := it.(*rt.Int); !ok {
@@ -55,6 +59,7 @@ func TestGenForBareListIsInts(t *testing.T) {
 // Shrinking a list of strings gives lists of strings, with the strings made
 // shorter.
 func TestShrinkListOfString(t *testing.T) {
+	t.Parallel()
 	g, ok := GenFor("list[string]")
 	if !ok {
 		t.Fatal("no generator for list[string]")

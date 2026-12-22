@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -24,7 +23,7 @@ func run(t *testing.T, src, fn string) verify.Report {
 	if err != nil {
 		t.Fatalf("%s: %v", fn, err)
 	}
-	rep, err := verify.Run(v, z3, 20*time.Second)
+	rep, err := verify.Run(v, z3, solverTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +60,7 @@ type Shape struct {
 `
 
 func TestStructsAndSumTypesAreProved(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, src, fn string
 		want          verify.Status
@@ -222,6 +222,7 @@ fn useIt(p Point) Int
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			rep := run(t, tc.src, tc.fn)
 			if rep.Status != tc.want {
 				t.Errorf("status %v, want %v (%s, violates %q)", rep.Status, tc.want, rep.Detail, rep.Violates)
@@ -232,6 +233,7 @@ fn useIt(p Point) Int
 
 // A counterexample shows a struct and a variant the way the program prints them.
 func TestACounterexampleShowsStructsAndVariantsReadably(t *testing.T) {
+	t.Parallel()
 	rep := run(t, adtTypes+`fn bad(p Point, s Shape, o Option[Int]) Int
   requires p.x == 3 && p.y == -4
   requires match s { Rect(w, h) => w == 5 && h == 6, Circle(r) => false, Dot => false }
@@ -251,6 +253,7 @@ func TestACounterexampleShowsStructsAndVariantsReadably(t *testing.T) {
 }
 
 func TestACounterexampleShowsNoneAndAnErr(t *testing.T) {
+	t.Parallel()
 	rep := run(t, `fn bad(o Option[Int], r Result[Int, Bool]) Int
   requires match o { Some(v) => false, None => true }
   requires match r { Err(e) => e, Ok(v) => false }
@@ -268,6 +271,7 @@ func TestACounterexampleShowsNoneAndAnErr(t *testing.T) {
 }
 
 func TestATypeThatContainsItselfIsRefused(t *testing.T) {
+	t.Parallel()
 	_, err := translateIn(t, `type Tree struct {
   Leaf
   Node(left Tree, v Int)
@@ -288,6 +292,7 @@ fn f(t Tree) Int
 }
 
 func TestAFieldOfAnUnsupportedTypeIsRefusedWithTheField(t *testing.T) {
+	t.Parallel()
 	_, err := translateIn(t, `type User struct { tags Dict[Int], age Int }
 fn f(u User) Int
   ensures result >= 0
@@ -305,6 +310,7 @@ fn f(u User) Int
 }
 
 func TestOptionOfADictIsRefused(t *testing.T) {
+	t.Parallel()
 	_, err := translateIn(t, "fn r(o Option[Dict[Int]]) Int\n  ensures result >= 0\n{\n  1\n}\n", "r")
 	var u *verify.Unsupported
 	if !errors.As(err, &u) || !strings.Contains(u.Reason, "Option[Dict[Int]]") {
@@ -314,6 +320,7 @@ func TestOptionOfADictIsRefused(t *testing.T) {
 
 // A struct field and an Option matched, run through the whole pipeline.
 func TestAStructAndAnOptionAreProvedEndToEnd(t *testing.T) {
+	t.Parallel()
 	src := `type Point struct { x Int, y Int }
 fn px(p Point) Int
   ensures result == p.x

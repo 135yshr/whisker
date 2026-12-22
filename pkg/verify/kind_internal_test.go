@@ -12,6 +12,7 @@ import (
 // instead, in the words the spec uses, so a reason never says `…` and never
 // names a Go type.
 func TestTheUnsupportedMessageNeverSaysAnEllipsis(t *testing.T) {
+	t.Parallel()
 	u := &ast.UpdateExpr{Base: &ast.Ident{Name: "u"}}
 	xs := &ast.Ident{Name: "xs"}
 	zero := &ast.IntLit{Value: 0}

@@ -10,6 +10,7 @@ import (
 // reflect.Kind as a uint) is that number where a typed function returns it:
 // the generated Go must unbox the value the bridge gave, not return it boxed.
 func TestAGoNamedNumberIsReturnedFromATypedFunction(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	tests := []struct {
 		name string
@@ -24,6 +25,7 @@ func TestAGoNamedNumberIsReturnedFromATypedFunction(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := runBinary(t, tt.src)
 			if got.status != 0 || got.stdout != tt.want {
 				t.Errorf("status %d, stdout %q, stderr %q, want %q", got.status, got.stdout, got.stderr, tt.want)

@@ -8,6 +8,7 @@ import (
 )
 
 func TestAClauseCarriesARequirementID(t *testing.T) {
+	t.Parallel()
 	fn := funcs(t, `fn f(s String) Bool
   requires "PASSWORD-1": len(s) > 0
   ensures "PASSWORD-2": result
@@ -38,6 +39,7 @@ func TestAClauseCarriesARequirementID(t *testing.T) {
 }
 
 func TestAClauseWithNoIDHasNone(t *testing.T) {
+	t.Parallel()
 	fn := funcs(t, absWhisker)[0]
 	if fn.RequiresID(0) != "" || fn.EnsuresID(0) != "" {
 		t.Errorf("IDs = %q, %q, want none", fn.RequiresID(0), fn.EnsuresID(0))
@@ -49,6 +51,7 @@ func TestAClauseWithNoIDHasNone(t *testing.T) {
 }
 
 func TestARequirementIDOnOneLine(t *testing.T) {
+	t.Parallel()
 	fn := funcs(t, "fn f(x Int) Int requires \"A-1\": x > 0 ensures \"A-2\": result > 0 {\n  x\n}\n")[0]
 	if fn.RequiresID(0) != "A-1" || fn.EnsuresID(0) != "A-2" {
 		t.Errorf("IDs = %q, %q", fn.RequiresID(0), fn.EnsuresID(0))
@@ -56,6 +59,7 @@ func TestARequirementIDOnOneLine(t *testing.T) {
 }
 
 func TestAnEmptyRequirementIDIsASyntaxError(t *testing.T) {
+	t.Parallel()
 	_, errs := parse("fn f(x Int) Int\n  ensures \"\": result > 0\n{\n  x\n}\n")
 	if len(errs) == 0 {
 		t.Fatal("expected a syntax error")
@@ -66,6 +70,7 @@ func TestAnEmptyRequirementIDIsASyntaxError(t *testing.T) {
 }
 
 func TestARequirementIDNeedsAnExpression(t *testing.T) {
+	t.Parallel()
 	_, errs := parse("fn f(x Int) Int\n  ensures \"A-1\":\n{\n  x\n}\n")
 	if len(errs) == 0 {
 		t.Fatal("expected a syntax error")

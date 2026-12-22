@@ -8,18 +8,21 @@ import (
 const wskUser = "type User struct { name String, age Int }\nu := User(\"tama\", 20)\n"
 
 func TestRecordUpdateIsAcceptedAndHasTheBasesType(t *testing.T) {
+	t.Parallel()
 	if got := wskErrs(t, wskUser+"u2 := { u | age: u.age + 1, name: \"mike\" }\nprint(u2.age + 1)\nx User := { u | age: 1 }\nprint(x.name)\n"); got != "" {
 		t.Errorf("errors %q, want none", got)
 	}
 }
 
 func TestRecordUpdateOfAnUnknownTypeIsLeftToTheRuntime(t *testing.T) {
+	t.Parallel()
 	if got := wskErrs(t, "bump := fn(x) { { x | age: 1 } }\nprint(bump)\n"); got != "" {
 		t.Errorf("errors %q, want none", got)
 	}
 }
 
 func TestRecordUpdateErrors(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ wsk, want string }{
 		"unknown field": {"u2 := { u | nick: \"x\" }\n", "User has no field nick"},
 		"duplicate":     {"u2 := { u | age: 1, age: 2 }\n", "field age is updated twice"},
@@ -35,6 +38,7 @@ func TestRecordUpdateErrors(t *testing.T) {
 }
 
 func TestRecordUpdateOfASumTypeIsRefusedByName(t *testing.T) {
+	t.Parallel()
 	src := "type Shape struct {\n  Circle(r Int)\n  Square(r Int)\n}\ns := Circle(1)\ns2 := { s | r: 2 }\n"
 	got := wskErrs(t, src)
 	if !strings.Contains(got, "cannot update a value of Shape, a struct with variants") || !strings.Contains(got, "match") {
@@ -43,6 +47,7 @@ func TestRecordUpdateOfASumTypeIsRefusedByName(t *testing.T) {
 }
 
 func TestComposeIsAcceptedAndTyped(t *testing.T) {
+	t.Parallel()
 	src := "fn inc(x Int) Int { x + 1 }\nfn show(x Int) String { toString(x) }\nh := inc >> show\nk := show << inc\nprint(h(1) + \"!\")\nprint(k(1) + \"!\")\nn Int := h(1)\n"
 	got := wskErrs(t, src)
 	if !strings.Contains(got, "n") || strings.Count(got, "\n") != 1 {
@@ -55,6 +60,7 @@ func TestComposeIsAcceptedAndTyped(t *testing.T) {
 }
 
 func TestComposeErrors(t *testing.T) {
+	t.Parallel()
 	pre := "fn inc(x Int) Int { x + 1 }\nfn show(x Int) String { toString(x) }\nfn two(a Int, b Int) Int { a + b }\n"
 	for name, tc := range map[string]struct{ src, want string }{
 		"not a function":    {"h := inc >> 3\n", ">> composes two functions, but 3 is Int"},
@@ -72,6 +78,7 @@ func TestComposeErrors(t *testing.T) {
 }
 
 func TestComposedFunctionMayGiveAResult(t *testing.T) {
+	t.Parallel()
 	src := "fn inc(x Int) Int { x + 1 }\nfn parse(n Int) Result[Int, String] { if n > 0 { Ok(n) } else { Err(\"neg\") } }\nh := inc >> parse\nprint(unwrapOr(h(1), 0))\n"
 	if got := wskErrs(t, src); got != "" {
 		t.Errorf("errors %q, want none", got)
@@ -82,6 +89,7 @@ func TestComposedFunctionMayGiveAResult(t *testing.T) {
 }
 
 func TestComposeTakesTheEffectOfEitherOperand(t *testing.T) {
+	t.Parallel()
 	pre := "fn inc(x Int) Int { x + 1 }\neffect fn say(x Int) Int {\n  print(x)\n  x\n}\n"
 	if got := wskErrs(t, pre+"h := inc >> say\n_ := h(1)\n"); got != "" {
 		t.Errorf("at the top level: errors %q, want none", got)

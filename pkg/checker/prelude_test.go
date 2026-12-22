@@ -6,6 +6,7 @@ import (
 )
 
 func TestOptionAndResultAreDeclaredWithoutDeclaringThem(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `
 a Option[Int] := Some(1)
 b := None
@@ -30,6 +31,7 @@ g := unwrapOr(head([1]), 0)
 }
 
 func TestOptionMatchMustBeExhaustive(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `print(match head([1]) { Some(x) => x })`)
 	if len(errs) == 0 || !strings.Contains(errs[0].Message, "does not cover None") {
 		t.Fatalf("got %v, want a match that misses None", errs)
@@ -40,6 +42,7 @@ func TestOptionMatchMustBeExhaustive(t *testing.T) {
 }
 
 func TestResultWithAnotherErrorTypeIsAnOrdinarySum(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `
 fn f(r Result[Int, String]) String {
   match r { Ok(n) => "n", Err(why) => why }
@@ -66,6 +69,7 @@ fn half(n Int) Result[Int, String] {
 `
 
 func TestOkAndErrTakeAResultApart(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, failable+`
 print(match half(4) { Ok(v) => v + 1, Err(e) => 0 })
 print(match half(4) { Ok(v) if v > 1 => 1, Ok(v) => 0, Err(_) => -1 })
@@ -77,6 +81,7 @@ print(match half(4) { Ok(v) => v, _ => 0 })
 }
 
 func TestOkAndErrBindTheTypeOfWhatTheyHold(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, failable+`
 print(match half(4) { Ok(v) => v + "x", Err(_) => "" })
 `)
@@ -86,6 +91,7 @@ print(match half(4) { Ok(v) => v + "x", Err(_) => "" })
 }
 
 func TestOkAndErrMustCoverAResult(t *testing.T) {
+	t.Parallel()
 	pre := "fn half(n Int) Result[Int, String] { if n % 2 != 0 { Err(\"odd\") } else { Ok(n / 2) } }\n"
 	for _, tt := range []struct{ name, src, want string }{
 		{"no Err", `print(match half(4) { Ok(v) => v })`, "does not cover Err(_)"},
@@ -102,6 +108,7 @@ func TestOkAndErrMustCoverAResult(t *testing.T) {
 }
 
 func TestAProgramMayTakeOverTheNamesOfThePrelude(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ name, src string }{
 		{"own Option", "type Option struct { Some(value), None }\nprint(match Some(1) { Some(x) => x, None => 0 })"},
 		{"own generic Option", "type Option[T] struct { Some(value T), None }\no Option[Int] := Some(1)"},
@@ -119,6 +126,7 @@ func TestAProgramMayTakeOverTheNamesOfThePrelude(t *testing.T) {
 }
 
 func TestFindChecksItsPredicate(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `x := find([1, 2], fn(n) { n })`)
 	if len(errs) == 0 || !strings.Contains(errs[0].Message, "find needs a function that answers bool") {
 		t.Fatalf("got %v, want find to refuse a function that does not answer bool", errs)

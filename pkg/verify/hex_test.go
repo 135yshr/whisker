@@ -8,6 +8,7 @@ import (
 // A hexadecimal literal is the bit vector of its value, like the decimal one
 // it equals.
 func TestAHexLiteralIsItsValue(t *testing.T) {
+	t.Parallel()
 	v, err := translate(t, "fn printable(b Int) Bool\n  ensures result == (b > 0x20 && b < 0x7f)\n{\n  b >= 0x21 && b <= 0x7e\n}\n", "printable")
 	if err != nil {
 		t.Fatal(err)

@@ -15,6 +15,7 @@ func runes(xs ...rune) []rt.Value {
 }
 
 func TestGenForRune(t *testing.T) {
+	t.Parallel()
 	g, ok := GenFor("rune")
 	if !ok || g.Name != "rune" {
 		t.Fatalf("GenFor(rune) = %v, %v", g.Name, ok)
@@ -28,6 +29,7 @@ func TestGenForRune(t *testing.T) {
 // The edge phase meets the code points where an encoding changes, in order,
 // and nothing generated is ever a surrogate or past the last code point.
 func TestRuneGenMeetsEdgesFirstAndIsAlwaysValid(t *testing.T) {
+	t.Parallel()
 	edges := []rune{0, 'a', 0x7F, 0x80, 0xD7FF, 0xE000, 0xFFFF, 0x10000, 0x10FFFF}
 	vals := genN(t, "rune", 8, 5000)
 	for i, e := range edges {
@@ -56,6 +58,7 @@ func TestRuneGenMeetsEdgesFirstAndIsAlwaysValid(t *testing.T) {
 }
 
 func TestShrinkRuneTowardA(t *testing.T) {
+	t.Parallel()
 	prop := func(a []rt.Value) *Failure { return failIf(a[0].(*rt.Rune).Val >= 'k') }
 	got, _, _ := Shrink(prop, []Gen{RuneGen()}, runes(0x10FFFF), &Failure{Kind: FailAssert})
 	if got[0].String() != "k" {
@@ -70,6 +73,7 @@ func TestShrinkRuneTowardA(t *testing.T) {
 }
 
 func TestShrinkRuneNeverASurrogateAndAlwaysNearer(t *testing.T) {
+	t.Parallel()
 	dist := func(r rune) int64 {
 		if r < 'a' {
 			return int64('a' - r)
@@ -94,6 +98,7 @@ func TestShrinkRuneNeverASurrogateAndAlwaysNearer(t *testing.T) {
 // A failure report shows a Rune that cannot be seen, NUL among the edges, as a
 // rune literal is written; one that can be seen is shown as it was.
 func TestAFailureShowsARuneThatCannotBeSeenEscaped(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		r    rune
 		want string

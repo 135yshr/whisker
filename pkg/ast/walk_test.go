@@ -9,6 +9,7 @@ import (
 // Preorder visits the keys and the values of a dict literal, as it visits the
 // items of a list literal.
 func TestPreorderVisitsADictLiteral(t *testing.T) {
+	t.Parallel()
 	key := &ast.StringLit{Value: "k"}
 	call := &ast.CallExpr{Fn: &ast.Ident{Name: "f"}}
 	m := &ast.MapLit{Keys: []ast.Expr{key}, Vals: []ast.Expr{call}}

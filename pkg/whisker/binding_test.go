@@ -11,6 +11,7 @@ import (
 
 // A binding is `x := 1`, and `x int := 1` with a type (#242).
 func TestAColonEqualsBindsAName(t *testing.T) {
+	t.Parallel()
 	prog, errs := whisker.Parse("x := 1\nsize Int := 255\nf fn(Int) Int := fn(x) { x * 2 }\n", "p.wsk")
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
@@ -33,6 +34,7 @@ func TestAColonEqualsBindsAName(t *testing.T) {
 }
 
 func TestTheRetiredBindingsPointAtColonEquals(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		"let x = 1\n":                     "x := ...",
 		"let x Int = 1\n":                 "x Int := ...",
@@ -52,6 +54,7 @@ func TestTheRetiredBindingsPointAtColonEquals(t *testing.T) {
 }
 
 func TestTheBindingHintsAreReadable(t *testing.T) {
+	t.Parallel()
 	for src, bad := range map[string]string{
 		"let x\n":   "x  :=",
 		"T = 1\n":   "T T :=",
@@ -70,6 +73,7 @@ func TestTheBindingHintsAreReadable(t *testing.T) {
 }
 
 func TestLetWithNoNameIsOneError(t *testing.T) {
+	t.Parallel()
 	_, errs := whisker.Parse("let := 1\n", "p.wsk")
 	if len(errs) != 1 {
 		t.Errorf("got %d errors %v, want one", len(errs), errs)
@@ -78,6 +82,7 @@ func TestLetWithNoNameIsOneError(t *testing.T) {
 
 // let stays reserved, so it can name nothing; it is only used to point at :=.
 func TestLetIsStillReserved(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{"let := 1\n", "fn let() {}\n", "x := let\n"} {
 		if _, errs := whisker.Parse(src, "p.wsk"); len(errs) == 0 {
 			t.Errorf("%q: accepted, want an error", src)
@@ -88,6 +93,7 @@ func TestLetIsStillReserved(t *testing.T) {
 // An assignment to a name that is already bound is still read as one, and
 // refused by the checker, which points at := (#242).
 func TestAssigningABoundNameIsRefusedAndPointsAtColonEquals(t *testing.T) {
+	t.Parallel()
 	src := "total := 0\nif true {\n  total = total + 1\n}\n"
 	prog, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) > 0 {
@@ -106,6 +112,7 @@ func TestAssigningABoundNameIsRefusedAndPointsAtColonEquals(t *testing.T) {
 // In the same block, `x = 2` after `x := 1` is refused as a reassignment too,
 // and the error points at := rather than calling it a second declaration.
 func TestAssigningANameBoundInTheSameBlockPointsAtColonEquals(t *testing.T) {
+	t.Parallel()
 	prog, errs := whisker.Parse("x := 1\nx = 2\n", "p.wsk")
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
@@ -121,6 +128,7 @@ func TestAssigningANameBoundInTheSameBlockPointsAtColonEquals(t *testing.T) {
 }
 
 func TestBindingTwiceInOneScopeIsStillRefused(t *testing.T) {
+	t.Parallel()
 	prog, errs := whisker.Parse("x := 1\nx := 2\n", "p.wsk")
 	if len(errs) > 0 {
 		t.Fatalf("parse: %v", errs)
@@ -134,6 +142,7 @@ func TestBindingTwiceInOneScopeIsStillRefused(t *testing.T) {
 // A function's own count hides the top-level one and leaves it alone, on the
 // interpreter as in the compiled program.
 func TestAColonEqualsInAFunctionHidesTheOuterName(t *testing.T) {
+	t.Parallel()
 	got := interpret(t, `count := 0
 
 fn f() Int {
@@ -150,6 +159,7 @@ print(count)
 }
 
 func TestTypedColonEqualsRunsOnTheInterpreter(t *testing.T) {
+	t.Parallel()
 	got := interpret(t, "size Int := 255\ndouble fn(Int) Int := fn(x) { x * 2 }\nprint(size)\nprint(double(4))\n")
 	if got != "255\n8\n" {
 		t.Errorf("printed %q", got)
@@ -157,6 +167,7 @@ func TestTypedColonEqualsRunsOnTheInterpreter(t *testing.T) {
 }
 
 func TestADictLiteralIsUnaffected(t *testing.T) {
+	t.Parallel()
 	got := interpret(t, "d := {\"a\": 1}\nprint(d[\"a\"])\n")
 	if got != "1\n" {
 		t.Errorf("printed %q", got)

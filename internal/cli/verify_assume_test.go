@@ -9,6 +9,7 @@ import (
 
 // A proof that leans on a callee's ensures stands only if the callee's does.
 func TestACallerOfASkippedCalleeIsNotProved(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	// `bad` is recursive, so it is skipped, and its ensures is false.
 	out, code := verifyFile(t, dialect.Whisker, `fn bad(n Int) Int
@@ -34,6 +35,7 @@ fn caller(n Int) Int
 // nothing of it; but what it does is outside what verify reads, so when it is
 // skipped its caller is skipped as well, not left unknown.
 func TestACallerOfASkippedCalleeWithNoEnsuresIsSkipped(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	// `starts` is skipped: verify does not look through toString.
 	out, code := verifyFile(t, dialect.Whisker, `fn starts(s String, p String) Bool { toString(len(s)) == p }
@@ -47,6 +49,7 @@ fn force(w String) Bool { starts(w, "--force") || (starts(w, "+") && len(w) > 1)
 // A callee that fails outweighs one that is skipped: the caller is unknown,
 // whichever it calls first.
 func TestACallerOfASkippedAndAFailingCalleeIsUnknown(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, `fn starts(s String, p String) Bool { toString(len(s)) == p }
 fn tenth(x Int) Int { 10 / x }
@@ -58,6 +61,7 @@ fn f(w String, x Int) Bool { starts(w, "a") && tenth(x) > 0 }
 }
 
 func TestACallerOfAProvedCalleeIsProved(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, `fn id(n Int) Int
   ensures result == n
@@ -77,6 +81,7 @@ fn twice(n Int) Int
 
 // Two functions that each assume the other's ensures prove nothing.
 func TestMutualAssumptionsAreNotAProof(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, `fn a(n Int) Int
   ensures result < 0

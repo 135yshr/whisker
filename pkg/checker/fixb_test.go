@@ -6,6 +6,7 @@ import (
 )
 
 func TestAliasIsTransparentInFunctionSignatures(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `type Num = Int
 fn dbl(n Num) Num {
   n * 2
@@ -23,6 +24,7 @@ c Num := dbl(a)
 }
 
 func TestStructConstructorChecksArgumentTypes(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `type Point struct { x Int, y Int }
 p := Point("a", 2)
 `)
@@ -39,6 +41,7 @@ q := fn(v) { Point(v, 2) }
 }
 
 func TestDuplicateFunctionDeclaration(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `fn f() Int { 1 }
 fn f() Int { 2 }
 `)

@@ -31,6 +31,7 @@ func Spin(n int) int {
 // not end in its time, or that runs out of stack, is answered so, and the
 // inputs after it are run and answered as ever.
 func TestRunEachAnswersAnInputThatHangsOrRunsOutOfStackAndGoesOn(t *testing.T) {
+	// Not parallel: each input has 1s to answer, which a loaded machine can take just to start the program.
 	_, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": eachLib}, "lib.Down", "lib.Spin")
 	byName := map[string]*goreader.Func{}
 	for _, f := range funcs {

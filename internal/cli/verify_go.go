@@ -55,6 +55,13 @@ var runCall = func(path string, source []byte, fn string, args []string, raw map
 // WHISKER_PROP_COUNT is read either way.
 type propSettings struct {
 	given *uint64
+	// getenv reads the environment the settings are taken from: the
+	// process's own when nil (see runEnv).
+	getenv func(string) string
+	// solveTimeout is how long the solver is given to find the inputs of
+	// one function that the trial runs first, zero for the compiler's own
+	// (see useSolver).
+	solveTimeout time.Duration
 
 	read  bool
 	seed  uint64
@@ -66,16 +73,50 @@ type propSettings struct {
 func (s *propSettings) get() (seed uint64, count int, err error) {
 	if !s.read {
 		s.read = true
-		s.count, s.err = rttesting.PropCount()
+		s.count, s.err = s.propCount()
 		switch {
 		case s.err != nil:
 		case s.given != nil:
 			s.seed = *s.given
 		default:
-			s.seed, _, s.err = rttesting.PropConfig()
+			s.seed, _, s.err = s.propConfig()
 		}
 	}
 	return s.seed, s.count, s.err
+}
+
+// propCount is rttesting.PropCount, read from the settings' environment.
+func (s *propSettings) propCount() (int, error) {
+	if s.getenv == nil {
+		return rttesting.PropCount()
+	}
+	v := s.getenv(rttesting.EnvPropCount)
+	if v == "" {
+		return rttesting.DefaultPropCount, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("error: the number of cases must be 1 or more, got %q", v)
+	}
+	return n, nil
+}
+
+// propConfig is rttesting.PropConfig, read from the settings' environment.
+func (s *propSettings) propConfig() (seed uint64, count int, err error) {
+	if s.getenv == nil {
+		return rttesting.PropConfig()
+	}
+	if count, err = s.propCount(); err != nil {
+		return 0, 0, err
+	}
+	if v := s.getenv(rttesting.EnvPropSeed); v != "" {
+		n, perr := strconv.ParseUint(v, 10, 64)
+		if perr != nil {
+			return 0, 0, fmt.Errorf("error: the seed must be a non-negative whole number, got %q", v)
+		}
+		return n, count, nil
+	}
+	return uint64(time.Now().UnixNano()), count, nil
 }
 
 // goComparer compares the Go functions the proofs of a file read with their

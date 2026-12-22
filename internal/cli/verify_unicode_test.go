@@ -18,6 +18,7 @@ const upperOfA = "fn upperOfA(s String) Bool\n  ensures result\n{\n  upper(upper
 // whose tables are of the same version of Unicode: verify fails on another,
 // and says both versions. A proof that rests on none is not held to it.
 func TestAProofOnTheUnicodeTablesNeedsTheToolchainsVersion(t *testing.T) {
+	// Not parallel: replaces toolchainUnicode, which every verify reads.
 	needZ3(t)
 	read := 0
 	old := toolchainUnicode
@@ -48,6 +49,7 @@ func TestAProofOnTheUnicodeTablesNeedsTheToolchainsVersion(t *testing.T) {
 
 // The toolchain on PATH is the one whisker's tables were made from.
 func TestTheToolchainsUnicodeIsTheModels(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	got, err := toolchainUnicode()
 	if err != nil {

@@ -16,6 +16,7 @@ func breaks(fn, clause string, kv ...any) *rt.Func {
 	})
 }
 
+// Not parallel: AssertViolates records the source position in the runtime's process-wide variable (rt.Here), and the runners write the package's shared output.
 func TestAssertViolatesPassesWhenAContractBreaksAndReturnsTheReport(t *testing.T) {
 	setup(t)
 	v := rttesting.AssertViolates(breaks("clamp", "lo <= hi", "lo", rt.NewInt(5), "hi", rt.NewInt(2)))
@@ -28,6 +29,7 @@ func TestAssertViolatesPassesWhenAContractBreaksAndReturnsTheReport(t *testing.T
 	}
 }
 
+// Not parallel: AssertViolates records the source position in the runtime's process-wide variable (rt.Here), and the runners write the package's shared output.
 func TestAssertViolatesFailsWhenTheFunctionRunsToTheEnd(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value {
@@ -39,6 +41,7 @@ func TestAssertViolatesFailsWhenTheFunctionRunsToTheEnd(t *testing.T) {
 	}
 }
 
+// Not parallel: AssertViolates records the source position in the runtime's process-wide variable (rt.Here), and the runners write the package's shared output.
 func TestAssertViolatesFailsOnAnOrdinaryError(t *testing.T) {
 	setup(t)
 	for name, fn := range map[string]*rt.Func{
@@ -54,6 +57,7 @@ func TestAssertViolatesFailsOnAnOrdinaryError(t *testing.T) {
 
 // A test that ends at a broken contract fails, with the report; the next test
 // runs.
+// Not parallel: writes the package's shared output, and TryContract and ContractProp read WHISKER_PROP_* from the process environment.
 func TestRunReportsAViolationAsAFailureAndGoesOn(t *testing.T) {
 	out, code := setup(t)
 	rttesting.Run(rt.NewString("test_a"), breaks("clamp", "lo <= hi", "lo", rt.NewInt(5)))
@@ -78,6 +82,7 @@ func TestRunReportsAViolationAsAFailureAndGoesOn(t *testing.T) {
 // The properties of a contract rely on seeing a violation: a requires the
 // generated input does not meet is dropped without being counted, and an
 // ensures that breaks falsifies the contract.
+// Not parallel: writes the package's shared output, and TryContract and ContractProp read WHISKER_PROP_* from the process environment.
 func TestContractPropDropsInputsThatBreakItsOwnRequires(t *testing.T) {
 	out, _ := setup(t)
 	t.Setenv(rttesting.EnvPropSeed, "7")
@@ -93,6 +98,7 @@ func TestContractPropDropsInputsThatBreakItsOwnRequires(t *testing.T) {
 	}
 }
 
+// Not parallel: writes the package's shared output, and TryContract and ContractProp read WHISKER_PROP_* from the process environment.
 func TestContractPropFalsifiedByABrokenEnsures(t *testing.T) {
 	out, _ := setup(t)
 	t.Setenv(rttesting.EnvPropSeed, "7")
@@ -113,6 +119,7 @@ func TestContractPropFalsifiedByABrokenEnsures(t *testing.T) {
 
 // Another function's broken requires clause inside the one being tried is a real defect, not
 // the function refusing its input.
+// Not parallel: writes the package's shared output, and TryContract and ContractProp read WHISKER_PROP_* from the process environment.
 func TestContractPropDoesNotDropAnotherFunctionsRequires(t *testing.T) {
 	out, _ := setup(t)
 	t.Setenv(rttesting.EnvPropSeed, "7")
@@ -127,6 +134,7 @@ func TestContractPropDoesNotDropAnotherFunctionsRequires(t *testing.T) {
 
 // The failure says its framing once: the error it quotes is given without its
 // own "error:".
+// Not parallel: AssertViolates records the source position in the runtime's process-wide variable (rt.Here), and the runners write the package's shared output.
 func TestAssertViolatesFailureReadsCleanlyOnce(t *testing.T) {
 	setup(t)
 	fails := func(msg rt.Value) *rt.Func {

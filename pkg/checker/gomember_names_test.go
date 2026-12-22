@@ -19,6 +19,7 @@ var reqGo = fakeGo{
 // [37] Fields are matched by the rule a package's members are: the program's
 // spelling, with only its own underscores removed, against Go's name.
 func TestGoFieldNamesFollowTheMemberMatchingRule(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -30,6 +31,7 @@ func TestGoFieldNamesFollowTheMemberMatchingRule(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			info, errs := goCheck(t, tt.src, reqGo)
 			if len(errs) > 0 {
 				t.Fatal(messages(errs))

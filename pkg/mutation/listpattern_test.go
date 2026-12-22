@@ -61,6 +61,7 @@ func lengthSwaps(mutants []mutation.Mutant) []mutation.Mutant {
 // whose rest is thrown away is made to match that length only. [] is a list
 // pattern of length zero, so it is mutated as well.
 func TestEnumerateListLengthSwap(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, shapeSrc)
 	swaps := lengthSwaps(mutation.Enumerate(prog))
 	if len(swaps) != 3 {
@@ -84,6 +85,7 @@ func TestEnumerateListLengthSwap(t *testing.T) {
 // A rest that is bound to a name is read by the arm's body, so it is never
 // taken away: the mutant would not build.
 func TestEnumerateListLengthSwapKeepsABoundRest(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `fn sum(xs List[Int]) Int {
   match xs {
     [] => 0,
@@ -97,6 +99,7 @@ func TestEnumerateListLengthSwapKeepsABoundRest(t *testing.T) {
 
 // A list pattern nested in another, or in a tuple, is mutated too.
 func TestEnumerateListLengthSwapNested(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `fn f(p (List[Int], Int)) Int {
   match p {
     ([x], n) => x,
@@ -111,6 +114,7 @@ func TestEnumerateListLengthSwapNested(t *testing.T) {
 // The literals and range bounds a pattern compares with are mutated as the
 // same literals are anywhere else.
 func TestEnumeratePatternLiterals(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `fn f(xs List[Int]) Int {
   match xs {
     [0] => 1,
@@ -127,6 +131,7 @@ func TestEnumeratePatternLiterals(t *testing.T) {
 // The arms the desugaring of ? wrote are not the program's, so their patterns
 // are left alone, as their bodies are.
 func TestEnumerateLeavesTheTryArmsAlone(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, shapeSrc)
 	m := firstMatch(t, prog)
 	m.Try = &ast.TryOrigin{}
@@ -138,6 +143,7 @@ func TestEnumerateLeavesTheTryArmsAlone(t *testing.T) {
 }
 
 func TestSchemaReachesListPatterns(t *testing.T) {
+	t.Parallel()
 	assertEveryMutantInSchema(t, shapeSrc)
 	assertEveryMutantInSchema(t, `fn f(xs List[Int]) Int {
   match xs {
@@ -154,6 +160,7 @@ func TestSchemaReachesListPatterns(t *testing.T) {
 // that it works however the match is generated, a match a function returns
 // included.
 func TestListSchemaNamesThePatternOfEachLengthSwap(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, shapeSrc)
 	mutants := mutation.Enumerate(prog)
 	schema := mutation.BuildListSchema(mutants)

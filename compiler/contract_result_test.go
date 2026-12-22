@@ -10,6 +10,7 @@ import (
 // result is the returned value of the function, not a binding called result
 // somewhere else in the program.
 func TestResultIsTheReturnedValueNotABindingCalledResult(t *testing.T) {
+	t.Parallel()
 	got := bothAgree(t, `
 result := 7
 fn f() Int
@@ -35,6 +36,7 @@ print(assertViolates(fn() { g() }).values)
 // A parameter or a global called result is left alone where the contract
 // does not use the returned value: it must still compile and run.
 func TestAParameterCalledResultSurvivesAPrecondition(t *testing.T) {
+	t.Parallel()
 	got := bothAgree(t, `
 result := true
 fn flagged() Int
@@ -58,6 +60,7 @@ print(assertViolates(fn() { h(0) }).clause)
 }
 
 func TestResultInAFunctionWithNoValueIsRefusedEvenWithABindingCalledResult(t *testing.T) {
+	t.Parallel()
 	prog := parseFor(t, "result := 1\nfn f()\n  ensures result > 0\n{\n  print(1)\n}\n")
 	_, errs := checker.New().Check(prog)
 	var found bool

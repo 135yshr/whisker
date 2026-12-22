@@ -85,16 +85,20 @@ func Named(ts []Tag, name string) int {
 // inputs, which the solver once left unknown (the model of it could not be
 // evaluated).
 func TestTheModelOfALoopOverStringsAgreesWithGo(t *testing.T) {
+	t.Parallel()
 	names := []string{"lib.Empty", "lib.Has", "lib.Named", "lib.FirstNonEmpty", "lib.TotalLen", "lib.At", "lib.Guarded"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + strSliceGo}, names...)
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }
 
@@ -102,6 +106,7 @@ func TestTheModelOfALoopOverStringsAgreesWithGo(t *testing.T) {
 // is not proved: the solver cannot build the counterexample, with the loop said
 // by quantifiers over strings, so it is unknown, which is the safe direction.
 func TestAProofThroughALoopOverStringsIsDecided(t *testing.T) {
+	t.Parallel()
 	wantProved(t, goRun(t, strSliceGo, "fn f(xs List[String]) Bool\n  requires len(xs) == 0\n  ensures result == false\n{\n  lib.empty(xs)\n}\n", "f"))
 	wantProved(t, goRun(t, strSliceGo, "fn f(xs List[String]) Bool\n  requires len(xs) == 1\n  ensures result == (len(xs[0]) == 0)\n{\n  lib.empty(xs)\n}\n", "f"))
 	wantNotProved(t, goRun(t, strSliceGo, "fn f(xs List[String]) Bool\n  requires len(xs) == 1\n  ensures result == false\n{\n  lib.empty(xs)\n}\n", "f"), "ensures result == false")

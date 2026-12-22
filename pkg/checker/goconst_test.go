@@ -10,6 +10,7 @@ import (
 // the type alone cannot: a *uint64 variable is a UInt, as is a big constant,
 // and codegen converts only the constant.
 func TestCheckerRecordsWhichGoMembersAreConstants(t *testing.T) {
+	t.Parallel()
 	gp := fakeGo{
 		"p.big": {Kind: types.GoConstMember, Path: "p", Name: "Big", Type: types.UIntType{}},
 		"p.ptr": {Kind: types.GoVarMember, Path: "p", Name: "Ptr", Type: types.UIntType{}},

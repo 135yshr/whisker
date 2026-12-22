@@ -46,6 +46,7 @@ func nestedRecursion(levels, calls int) string {
 // is, and not the Go stack overflow that takes the process (and, in the
 // playground, the tab) down with it. Run alone, this was a fatal error.
 func TestDeeplyNestedExpressionsInARecursionAreADefect(t *testing.T) {
+	t.Parallel()
 	out, err := runWithDepthLimit(t, nestedRecursion(900, 9000), playgroundDepthLimit)
 	if out != "" {
 		t.Errorf("printed %q", out)
@@ -58,6 +59,7 @@ func TestDeeplyNestedExpressionsInARecursionAreADefect(t *testing.T) {
 // The default limit is the playground's, so the guarantee holds wherever the
 // interpreter is used: with no SetDepthLimit, the program of #321 is a defect.
 func TestDefaultLimitStopsDeeplyNestedRecursion(t *testing.T) {
+	t.Parallel()
 	out, err := runErr(t, nestedRecursion(900, 5_000_000))
 	if out != "" {
 		t.Errorf("printed %q", out)
@@ -72,6 +74,7 @@ func TestDefaultLimitStopsDeeplyNestedRecursion(t *testing.T) {
 // a body's value can take is tried, since each nests a different amount of Go
 // stack per call.
 func TestRunawayRecursionIsADefect(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -95,6 +98,7 @@ func TestRunawayRecursionIsADefect(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			out, err := runErr(t, tt.src+"print(down(1000))\nprint(down(5000000))\n")
 			if out != "1000\n" {
 				t.Errorf("printed %q", out)
@@ -110,6 +114,7 @@ func TestRunawayRecursionIsADefect(t *testing.T) {
 // a few levels, goes as deep as the limit of the calls: counting the
 // expressions does not take any of it away.
 func TestOrdinaryDeepRecursionIsNotCutShort(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -137,6 +142,7 @@ func TestOrdinaryDeepRecursionIsNotCutShort(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			out, err := runWithDepthLimit(t, tt.src+"print(down(9000))\n", playgroundDepthLimit)
 			if err != nil {
 				t.Fatalf("err = %v", err)
@@ -151,6 +157,7 @@ func TestOrdinaryDeepRecursionIsNotCutShort(t *testing.T) {
 // A function's call of itself as the last thing it does takes no depth, so it
 // goes on as long as it must, however low the limit.
 func TestSelfTailCallsAreNotCounted(t *testing.T) {
+	t.Parallel()
 	src := `fn count(n Int, acc Int) Int {
   if n == 0 { acc } else { count(n - 1, acc + 1) }
 }
@@ -168,6 +175,7 @@ print(count(1000000, 0))
 // A defect leaves the expressions it passed through uncounted, and a later run
 // of the same interpreter must not start with their weight.
 func TestDepthStartsAtZeroEachRun(t *testing.T) {
+	t.Parallel()
 	prog := parseForTest(t, nestedRecursion(900, 9000))
 	ti, errs := checker.New().Check(prog)
 	if len(errs) > 0 {

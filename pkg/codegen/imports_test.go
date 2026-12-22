@@ -9,6 +9,7 @@ import (
 // a Go error naming a generated alias. A package nothing calls is imported for
 // its init alone, never under its alias; only what is called gets one.
 func TestUnusedImportGoIsNotImportedByName(t *testing.T) {
+	t.Parallel()
 	out := generateTyped(t, `import go "os"
 import go "time"
 print(time.now())`)
@@ -25,6 +26,7 @@ print(time.now())`)
 // calling the package. Reading import use back out of the rendered source would
 // keep the alias, and Go would then reject the import as unused.
 func TestImportGoNameInAStringIsNotImportedByName(t *testing.T) {
+	t.Parallel()
 	out := generateTyped(t, `import go "os"
 print("go_os.")`)
 
@@ -37,6 +39,7 @@ print("go_os.")`)
 // Go's `import _` does: a SQL driver or an image format is named for nothing
 // else.
 func TestUnusedImportGoIsImportedForSideEffects(t *testing.T) {
+	t.Parallel()
 	out := generateTyped(t, `import go "image/png"
 import go "strings"
 print(strings.toUpper("a"))`)

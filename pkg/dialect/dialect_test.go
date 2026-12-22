@@ -9,6 +9,7 @@ import (
 )
 
 func TestSpellingAnswersTheWordForAToken(t *testing.T) {
+	t.Parallel()
 	if got, ok := dialect.Whisker.Spelling(token.LET); !ok || got != "let" {
 		t.Errorf("Spelling(LET) = %q, %v; want let", got, ok)
 	}
@@ -18,6 +19,7 @@ func TestSpellingAnswersTheWordForAToken(t *testing.T) {
 }
 
 func TestWhiskerReservesElevenWords(t *testing.T) {
+	t.Parallel()
 	want := []string{"break", "continue", "else", "fn", "for", "if", "import", "let", "match", "return", "type"}
 	got := dialect.Whisker.Keywords()
 	if len(got) != len(want) {
@@ -36,6 +38,7 @@ func TestWhiskerReservesElevenWords(t *testing.T) {
 }
 
 func TestWhiskerWritesBuiltinsInPlainWords(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{
 		"print", "map", "filter", "fold", "len", "assertEq", "unwrapOr", "flatMap", "indexOf",
 		"parseInt", "parseFloat", "toString", "toFloat", "truncate", "range", "each", "keys", "get", "find",
@@ -57,6 +60,7 @@ func TestWhiskerWritesBuiltinsInPlainWords(t *testing.T) {
 
 // The prefixes that mark a test function are part of the dialect's table.
 func TestTestFunctionPrefixes(t *testing.T) {
+	t.Parallel()
 	want := dialect.Prefixes{Test: "test", Prop: "prop", Fuzz: "fuzz", Output: "example"}
 	if got := dialect.Whisker.Prefixes; got != want {
 		t.Errorf("Prefixes = %+v, want %+v", got, want)
@@ -66,6 +70,7 @@ func TestTestFunctionPrefixes(t *testing.T) {
 // Whisker has no migration period: the prefixes it dropped are named so that a
 // function still written with one can be refused with a rename, in camelCase.
 func TestRetiredPrefixes(t *testing.T) {
+	t.Parallel()
 	for old, want := range map[string]string{
 		"catwalk_greeting":  "exampleGreeting",
 		"example_greeting":  "exampleGreeting",
@@ -87,6 +92,7 @@ func TestRetiredPrefixes(t *testing.T) {
 // A Whisker test is testXxx: the prefix is followed by a capital or a digit, so
 // that testimony is no test.
 func TestHasPrefix(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, prefix string
 		want         bool
@@ -104,6 +110,7 @@ func TestHasPrefix(t *testing.T) {
 }
 
 func TestCamelAndPascal(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"read_file": "readFile", "a": "a", "x_1": "x1", "alreadyCamel": "alreadyCamel", "_hidden": "hidden"} {
 		if got := dialect.Camel(in); got != want {
 			t.Errorf("Camel(%q) = %q, want %q", in, got, want)
@@ -118,6 +125,7 @@ func TestCamelAndPascal(t *testing.T) {
 // words do, and only a copy of the dialect for the formatter still reads it as
 // the return statement.
 func TestTheReturnWordIsRetiredAndOnlyWithReturnReadsIt(t *testing.T) {
+	t.Parallel()
 	for _, d := range []*dialect.Dialect{dialect.Whisker} {
 		if got := d.Lookup(d.ReturnWord); got != token.RETIRED {
 			t.Errorf("%s: Lookup(%q) = %v, want RETIRED", d.Name, d.ReturnWord, got)

@@ -38,10 +38,12 @@ func sameInts(t *testing.T, got, want Value) {
 }
 
 func TestParMapAnswersWhatMapListAnswers(t *testing.T) {
+	t.Parallel()
 	lst := parMapInts(10_000)
 	sameInts(t, ParMap(lst, squarePlusOne), MapList(lst, squarePlusOne))
 }
 
+// Not parallel: counts the goroutines of the whole process, which other tests start.
 func TestParMapOfAnEmptyListStartsNoGoroutine(t *testing.T) {
 	before := runtime.NumGoroutine()
 	got := ParMap(NewList(), squarePlusOne)
@@ -55,6 +57,7 @@ func TestParMapOfAnEmptyListStartsNoGoroutine(t *testing.T) {
 	}
 }
 
+// Not parallel: sets GOMAXPROCS, which is process-wide.
 func TestParMapWithOneProcessorAnswersTheSame(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	lst := parMapInts(10_000)
@@ -64,6 +67,7 @@ func TestParMapWithOneProcessorAnswersTheSame(t *testing.T) {
 // Over [1, 0, 2, 0] dividing by the element fails at indices 1 and 3; the
 // defect raised is always index 1's, as MapList's would be, and it is raised on the
 // calling goroutine with the caller's position.
+// Not parallel: sets or reads the source position the runtime keeps in one process-wide variable (Here/Where/TakeSite), which other tests change.
 func TestParMapRaisesTheLowestIndexDefect(t *testing.T) {
 	defer Here(Where())
 	lst := NewList(NewInt(1), NewInt(0), NewInt(2), NewInt(0))
@@ -101,6 +105,7 @@ func TestParMapRaisesTheLowestIndexDefect(t *testing.T) {
 }
 
 func TestParMapKeepsAFailureAsAnElement(t *testing.T) {
+	t.Parallel()
 	lst := parMapInts(100)
 	failAtSeven := NewFuncWithArity("failAtSeven", 1, func(args ...Value) Value {
 		if args[0].(*Int).Val == 7 {
@@ -122,6 +127,7 @@ func TestParMapKeepsAFailureAsAnElement(t *testing.T) {
 
 // After ParMap the program is where it is after MapList: at the call, with the
 // functions it ran having returned through Returning as generated code does.
+// Not parallel: sets or reads the source position the runtime keeps in one process-wide variable (Here/Where/TakeSite), which other tests change.
 func TestParMapLeavesThePositionAsMapListDoes(t *testing.T) {
 	defer Here(Where())
 	inner := NewFuncWithArity("inner", 1, func(args ...Value) Value {
@@ -143,6 +149,7 @@ func TestParMapLeavesThePositionAsMapListDoes(t *testing.T) {
 }
 
 func TestParMapRefusesWhatIsNotAListOrAFunc(t *testing.T) {
+	t.Parallel()
 	if _, ok := defectAsFailure(func() Value { return ParMap(NewInt(1), squarePlusOne) }).(*Failure); !ok {
 		t.Error("ParMap over an Int should be a defect")
 	}

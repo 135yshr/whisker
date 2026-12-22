@@ -25,6 +25,7 @@ func firstRequires(t *testing.T, src string) ast.Expr {
 // A clause is quoted in the program's own words: a builtin is written as
 // Whisker spells it.
 func TestAClauseNamesBuiltinsInWhiskersSpelling(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		src  string
 		want string

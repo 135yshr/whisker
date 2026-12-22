@@ -7,6 +7,7 @@ import (
 
 // Starts Green: the spellings the checker suggests are accepted.
 func TestGoMemberSpellingsTheCheckerAccepts(t *testing.T) {
+	t.Parallel()
 	spellings := []string{
 		"import go \"time\"\n\nx := time.rfc3339\n",
 		"import go \"encoding/json\"\n\nx := json.htmlEscape\n",
@@ -23,6 +24,7 @@ func TestGoMemberSpellingsTheCheckerAccepts(t *testing.T) {
 // suggests is the one that builds: an acronym is lowercased with the rest of
 // its run (codegen then matches it to the Go name).
 func TestWhiskerRefusesACapitalisedGoMemberAndSuggestsTheLowercaseSpelling(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		pkg, member, want string
 	}{
@@ -33,6 +35,7 @@ func TestWhiskerRefusesACapitalisedGoMemberAndSuggestsTheLowercaseSpelling(t *te
 	}
 	for _, tt := range tests {
 		t.Run(tt.member, func(t *testing.T) {
+			t.Parallel()
 			name := tt.pkg[strings.LastIndex(tt.pkg, "/")+1:]
 			src := "import go \"" + tt.pkg + "\"\n\nx := " + name + "." + tt.member + "\n"
 			got := effectErrs(t, src)

@@ -7,6 +7,7 @@ import (
 // The effect marker is written back as it was read, and a second format
 // changes nothing.
 func TestFormatEffectMarker(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		input string
@@ -24,6 +25,7 @@ func TestFormatEffectMarker(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := plain(tc.input, "x")
 			if got != tc.want {
 				t.Errorf("got:\n%q\nwant:\n%q", got, tc.want)

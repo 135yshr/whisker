@@ -9,6 +9,7 @@ import (
 )
 
 func TestMethodKeyNamesAMethodOfTheGoValueAValueCameFrom(t *testing.T) {
+	t.Parallel()
 	held := rt.FromGo(strings.NewReader("x"))
 	if got := rt.MethodKey(held, "readRune"); got != "strings.Reader.readrune" {
 		t.Errorf("a held pointer: %q", got)

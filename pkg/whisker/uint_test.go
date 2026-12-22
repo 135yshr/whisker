@@ -8,6 +8,7 @@ import (
 )
 
 func TestUIntLiteralAndType(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "fn f(a UInt) UInt { a + 1024u }\n")
 	fn := prog.Stmts[0].(*ast.FuncStmt)
 	if bt, ok := fn.Params[0].TypeAnn.(*ast.BasicType); !ok || bt.Name != "uint" {
@@ -24,6 +25,7 @@ func TestUIntLiteralAndType(t *testing.T) {
 }
 
 func TestUIntLiteralOverflow(t *testing.T) {
+	t.Parallel()
 	_, errs := whisker.Parse("x := 18446744073709551616u\n", "p.wsk")
 	if len(errs) != 1 {
 		t.Fatalf("errs = %v, want one", errs)

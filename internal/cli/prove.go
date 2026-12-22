@@ -30,7 +30,7 @@ const (
 	askTimeout = time.Minute
 )
 
-// The AI and Lean that prove uses; a test puts its own in their place.
+// The AI and Lean that prove uses; a test gives its own (see runEnv).
 var (
 	// proveAI runs the AI command in dir, a temporary folder, so that what it
 	// does with files of its own is done there and not among the user's.
@@ -98,7 +98,7 @@ type leanSetup struct {
 }
 
 func runProveCommand(args []string) {
-	os.Exit(runProve(args, os.Stdout, errOut))
+	os.Exit(runProve(&runEnv{}, args, os.Stdout, errOut))
 }
 
 // runProve exports a file as Lean, asks an AI for the proofs of its theorems,
@@ -108,10 +108,11 @@ func runProveCommand(args []string) {
 // others. A theorem a counterexample shows false is not asked for, unless
 // -no-try leaves the search out. With -check, the proofs of a file written
 // before are checked again, and no AI is asked. It answers the exit status.
-func runProve(args []string, stdout, stderr io.Writer) int {
+// The AI, the Lean and the settings of the inputs are e's.
+func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	var file, out, check string
 	aiCommand, leanBin, tries, try := defaultAI, "lean", defaultTries, true
-	settings := &propSettings{}
+	settings := e.propSettings(nil)
 	given := map[string]bool{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -234,7 +235,7 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 	}
-	setup, err := proveLean(leanBin, leanDir, stderr)
+	setup, err := e.proveLean()(leanBin, leanDir, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
@@ -242,7 +243,7 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	lean := setup.check
 	// A proof is about the model: one that differs from the program would
 	// prove what the program does not do, so the two are compared first.
-	if !proveCompare(model{path: file, source: ex.source, res: res, f: f, gp: ex.gp, leanBin: leanBin, lib: setup.lib, dir: leanDir, settings: settings}, stderr) {
+	if !e.proveCompare()(model{path: file, source: ex.source, res: res, f: f, gp: ex.gp, leanBin: leanBin, lib: setup.lib, dir: leanDir, settings: settings, plant: e.plantLean(), perInput: e.comparePerInput(), goPerCall: e.goPerCall}, stderr) {
 		return 1
 	}
 	if check != "" {
@@ -255,7 +256,7 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	var noAI error
 	ai := func(ctx context.Context, prompt string) (string, error) {
 		if asker == nil {
-			if asker, noAI = proveAI(aiCommand, aiDir); noAI != nil {
+			if asker, noAI = e.proveAI()(aiCommand, aiDir); noAI != nil {
 				return "", noAI
 			}
 		}
@@ -266,7 +267,7 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	// confirms.
 	var found searched
 	if try {
-		if found, ok = proveSearch(search{path: file, ex: ex, settings: settings}, stderr); !ok {
+		if found, ok = e.proveSearch()(search{path: file, ex: ex, settings: settings}, stderr); !ok {
 			return 1
 		}
 	}

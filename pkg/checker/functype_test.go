@@ -8,6 +8,7 @@ import (
 )
 
 func TestFuncTypesAreChecked(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `fn twice(f fn(Int) Int, x Int) Int { f(f(x)) }
 fn adder(n Int) fn(Int) Int { fn(x Int) { x + n } }
 fn double(n Int) Int { n * 2 }
@@ -29,6 +30,7 @@ g := adder(3)`)
 }
 
 func TestFuncTypeErrors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, src, want string
 	}{
@@ -47,6 +49,7 @@ print(twice(5, 1))`, "expected fn(Int) Int but got Int"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, errs := check(t, tt.src)
 			for _, e := range errs {
 				if strings.Contains(e.Message, tt.want) {
@@ -59,6 +62,7 @@ print(twice(5, 1))`, "expected fn(Int) Int but got Int"},
 }
 
 func TestFunctionFieldsAndFunctionParameters(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `type Handler struct { run fn(String) String }
 h := Handler(fn(s String) { upper(s) })
 out String := h.run("x")
@@ -72,6 +76,7 @@ print(use(fn(f fn(Int) Int) { mapAll(Nums([1]), f) }))`)
 }
 
 func TestFuncTypesSeeThroughAliases(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `type Cat struct { age Int }
 type CatId = Cat
 fn use(f fn(Cat) Int) Int { f(Cat(1)) }
@@ -83,6 +88,7 @@ print(use(age))`)
 }
 
 func TestPipedValueIsTheFirstArgument(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `fn tag(s String, n Int) String { s + toString(n) }
 a := "x" |> tag(2)
 f fn(String, Int) String := tag
@@ -98,6 +104,7 @@ d := Counter(10) |> plus(1, 2)`)
 }
 
 func TestPipedValueIsChecked(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `fn tag(s String, n Int) String { s + toString(n) }
 print(1 |> tag(2))`)
 	if len(errs) == 0 || !strings.Contains(errs[0].Message, "Argument 1: expected String but got Int") {
@@ -106,6 +113,7 @@ print(1 |> tag(2))`)
 }
 
 func TestCommonFunctionFieldOfASumCanBeCalled(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `type Job struct { Quick(run fn(Int) Int), Slow(run fn(Int) Int, delay Int) }
 fn runJob(j Job) Int { j.run(5) }
 r := runJob(Quick(fn(x Int) { x + 1 }))`)

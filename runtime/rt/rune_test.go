@@ -6,6 +6,7 @@ import (
 )
 
 func TestRuneValuePrintsAsTheCharacter(t *testing.T) {
+	t.Parallel()
 	r := NewRune('あ')
 	if r.Type() != "Rune" || r.String() != "あ" {
 		t.Errorf("Type %q String %q", r.Type(), r.String())
@@ -24,6 +25,7 @@ func TestRuneValuePrintsAsTheCharacter(t *testing.T) {
 // A Rune may hold any int32, as Go's rune does: what is no code point is
 // carried as it is, runeToInt gives it back, and as text it is U+FFFD.
 func TestARuneCarriesWhatIsNoCodePoint(t *testing.T) {
+	t.Parallel()
 	for _, n := range []rune{-1, -32, 0xD800, 0xDFFF, 0x110000, 0x7FFFFFFF, 0, 'a', 0x10FFFF} {
 		r := NewRune(n)
 		if r.Val != n {
@@ -47,6 +49,7 @@ func TestARuneCarriesWhatIsNoCodePoint(t *testing.T) {
 }
 
 func TestRuneOperators(t *testing.T) {
+	t.Parallel()
 	r := func(x rune) Value { return NewRune(x) }
 	if !Equal(r('a'), r('a')).(*Bool).Val || NotEqual(r('a'), r('a')).(*Bool).Val || !NotEqual(r('a'), r('b')).(*Bool).Val {
 		t.Error("equality")
@@ -62,6 +65,7 @@ func TestRuneOperators(t *testing.T) {
 }
 
 func TestRuneRange(t *testing.T) {
+	t.Parallel()
 	r := func(x rune) Value { return NewRune(x) }
 	if !MatchRangeValue(r('c'), r('a'), r('z')) || MatchRangeValue(r('A'), r('a'), r('z')) {
 		t.Error("a Rune in range")
@@ -72,6 +76,7 @@ func TestRuneRange(t *testing.T) {
 }
 
 func TestSortRunes(t *testing.T) {
+	t.Parallel()
 	got := Sort(NewList(NewRune('c'), NewRune('a'), NewRune('b'))).String()
 	if got != "[a, b, c]" {
 		t.Errorf("sort = %s", got)
@@ -80,6 +85,7 @@ func TestSortRunes(t *testing.T) {
 }
 
 func TestShowValueQuotesARune(t *testing.T) {
+	t.Parallel()
 	// A Rune from Go that is no code point has no literal; it is the number
 	// runeToInt gives, not a \u{...} that does not parse.
 	for r, want := range map[rune]string{
@@ -95,6 +101,7 @@ func TestShowValueQuotesARune(t *testing.T) {
 // A list in a structured error prints as it does, except that a Rune that is
 // no code point, which has no text, is its number at any depth.
 func TestShowValueWritesAListsRuneThatIsNoCodePointAsANumber(t *testing.T) {
+	t.Parallel()
 	v := NewList(NewRune('a'), NewRune(-1), NewList(NewRune(0xD800)), NewString("s"))
 	if got := showValue(v); got != "[a, -1, [55296], s]" {
 		t.Errorf("showValue = %s", got)
@@ -102,6 +109,7 @@ func TestShowValueWritesAListsRuneThatIsNoCodePointAsANumber(t *testing.T) {
 }
 
 func TestToRunes(t *testing.T) {
+	t.Parallel()
 	got := ToRunes(NewString("aあ😀")).(*List)
 	if len(got.Items) != 3 || got.Items[1].(*Rune).Val != 'あ' || got.Items[2].(*Rune).Val != 0x1F600 {
 		t.Errorf("toRunes = %v", got)
@@ -124,6 +132,7 @@ func TestToRunes(t *testing.T) {
 }
 
 func TestRuneToIntAndIntToRune(t *testing.T) {
+	t.Parallel()
 	if RuneToInt(NewRune('a')).(*Int).Val != 97 || RuneToInt(NewRune(0x10FFFF)).(*Int).Val != 0x10FFFF {
 		t.Error("runeToInt")
 	}
@@ -143,6 +152,7 @@ func TestRuneToIntAndIntToRune(t *testing.T) {
 }
 
 func TestRunesToString(t *testing.T) {
+	t.Parallel()
 	got := RunesToString(NewList(NewRune('a'), NewRune('あ'), NewRune(0x1F600))).(*String).Val
 	if got != "aあ😀" {
 		t.Errorf("runesToString = %q", got)
@@ -158,6 +168,7 @@ func TestRunesToString(t *testing.T) {
 }
 
 func TestFuzzRuneIsAlwaysACodePoint(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int32{0, 'a', 0x7F, 0xD7FF, 0xE000, 0x10FFFF} {
 		if FuzzRune(n) != n {
 			t.Errorf("FuzzRune(%#x) changed a code point", n)

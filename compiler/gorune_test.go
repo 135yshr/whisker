@@ -9,6 +9,7 @@ import (
 // wants an Int, are refused before anything is built, with how to rewrite
 // them. This goes through the real loader.
 func TestGoRuneAndIntDoNotMeetAndTheErrorSaysHowToRewrite(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ name, src, want string }{
 		{
 			"an Int for a rune",
@@ -53,6 +54,7 @@ func TestGoRuneAndIntDoNotMeetAndTheErrorSaysHowToRewrite(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := whiskerCompiler().CompileToGo(tt.src, "p.wsk")
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("got %v, want an error with %q", err, tt.want)

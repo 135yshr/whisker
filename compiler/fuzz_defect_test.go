@@ -11,6 +11,7 @@ import (
 // back to be looked at, so the case is failed from the panic: with the report
 // and the input that provoked it (#240).
 func TestAFuzzedContractViolationIsReported(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src := `fn positive(x Int) Int
   requires x > 0
@@ -29,10 +30,7 @@ fn fuzzPositive(x Int) {
 		t.Fatal(err)
 	}
 
-	var err error
-	out := captureStdio(t, func() {
-		err = whiskerCompiler().RunFuzz(path, fuzzTime)
-	})
+	out, err := fuzzOutput(whiskerCompiler(), path, fuzzTime)
 
 	if err == nil {
 		t.Fatalf("expected the fuzz run to fail, got:\n%s", out)

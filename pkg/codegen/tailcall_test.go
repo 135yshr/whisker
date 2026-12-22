@@ -9,6 +9,7 @@ import (
 )
 
 func TestSelfTailCallBecomesALoop(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, src, signature string
 	}{
@@ -29,6 +30,7 @@ func TestSelfTailCallBecomesALoop(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			code := generateTyped(t, tt.src)
 			for _, want := range []string{tt.signature, "__tail:", "continue __tail"} {
 				if !strings.Contains(code, want) {
@@ -44,6 +46,7 @@ func TestSelfTailCallBecomesALoop(t *testing.T) {
 }
 
 func TestNonTailRecursionIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `fn fact(n Int) Int {
   if n <= 1 { 1 } else { n * fact(n - 1) }
 }`)
@@ -56,6 +59,7 @@ func TestNonTailRecursionIsLeftAlone(t *testing.T) {
 }
 
 func TestTypedBodyThatCanRunOffItsEndStaysAnError(t *testing.T) {
+	t.Parallel()
 	// Without the loop Go refuses a typed body that can run off its end; the
 	// loop is left there so that refusal stands instead of a loop that never
 	// ends. (The checker rejects this program, but codegen must not depend on
@@ -80,6 +84,7 @@ func TestTypedBodyThatCanRunOffItsEndStaysAnError(t *testing.T) {
 }
 
 func TestZeroArgumentTailCallOnlyContinues(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `fn seven() Int {
   if true { 7 } else { seven() }
 }`)

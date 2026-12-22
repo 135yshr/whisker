@@ -98,6 +98,7 @@ func FindAndSum(xs []int) int {
 // A loop that sums is the sum: proved over a list the solver knows, and a
 // wrong total is a counterexample.
 func TestALoopThatSumsIsAFold(t *testing.T) {
+	t.Parallel()
 	wantProved(t, goRun(t, foldGo, "fn f(x Int, y Int) Int\n  requires x > -100 && x < 100 && y > -100 && y < 100\n  ensures result == x + y\n{\n  lib.sumAll([x, y])\n}\n", "f"))
 	wantCounterexample(t, goRun(t, foldGo, "fn f(x Int, y Int) Int\n  requires x > -100 && x < 100 && y > -100 && y < 100\n  ensures result == x + y + 1\n{\n  lib.sumAll([x, y])\n}\n", "f"), "", "ensures result == x + y + 1")
 	wantProved(t, goRun(t, foldGo, "fn f(a Int, b Int) Int\n  requires a >= 0 && a < 1000 && b >= 0 && b < 1000\n  ensures result == 2 * a + 3 * b\n{\n  lib.order(a, b)\n}\n", "f"))
@@ -108,6 +109,7 @@ func TestALoopThatSumsIsAFold(t *testing.T) {
 // A loop may carry several variables, each from what the iteration before
 // left in all of them, and assign them under a condition.
 func TestALoopCarriesSeveralVariables(t *testing.T) {
+	t.Parallel()
 	wantProved(t, goRun(t, foldGo, "fn f(x Int, y Int) Int\n  requires x > -100 && x < 100 && y > -100 && y < 100\n  ensures result == x + y - 2\n{\n  lib.sumMinusCount([x, y])\n}\n", "f"))
 	wantProved(t, goRun(t, foldGo, "fn f(x Int) Int\n  ensures result == (if x > 0 { 2 } else { 1 })\n{\n  lib.countPositive([x, 1])\n}\n", "f"))
 }
@@ -116,6 +118,7 @@ func TestALoopCarriesSeveralVariables(t *testing.T) {
 // variables as the loop has left them; what follows the loop is asked
 // of what it leaves.
 func TestTheObligationsOfAFoldAreAskedAtEveryIteration(t *testing.T) {
+	t.Parallel()
 	wantCounterexample(t, goRun(t, foldGo, "fn f(x Int, y Int) Int\n  ensures true\n{\n  lib.halve([x, y])\n}\n", "f"), "", "the divisor at lib/lib.go:57 is not zero (in lib.Halve)")
 	wantProved(t, goRun(t, foldGo, "fn f(x Int, y Int) Int\n  requires x != 0 && y != 0\n  ensures true\n{\n  lib.halve([x, y])\n}\n", "f"))
 	wantCounterexample(t, goRun(t, foldGo, "fn f(xs List[Int]) Int\n  ensures true\n{\n  lib.average(xs)\n}\n", "f"), "xs = []", "the divisor at lib/lib.go:75 is not zero (in lib.Average)")
@@ -128,6 +131,7 @@ func TestTheObligationsOfAFoldAreAskedAtEveryIteration(t *testing.T) {
 
 // A loop that both returns and carries a variable is not translated yet.
 func TestALoopThatReturnsAndCarriesIsRefused(t *testing.T) {
+	t.Parallel()
 	_, err := goTranslate(t, map[string]string{"lib/lib.go": "package lib\n\n" + foldGo}, "amd64", "fn f(xs List[Int]) Int {\n  lib.findAndSum(xs)\n}\n", "f")
 	want := "assigns s, declared outside it, and also returns or panics, which is not supported yet"
 	if err == nil || !strings.Contains(err.Error(), want) {
@@ -137,15 +141,19 @@ func TestALoopThatReturnsAndCarriesIsRefused(t *testing.T) {
 
 // The model of each fold agrees with Go on generated inputs.
 func TestTheModelOfFoldsAgreesWithGo(t *testing.T) {
+	t.Parallel()
 	names := []string{"lib.Total", "lib.Order", "lib.SumAll", "lib.SumBelow", "lib.CountPositive", "lib.SumMinusCount", "lib.Halve", "lib.Chain", "lib.Average"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + foldGo}, names...)
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }

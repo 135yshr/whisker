@@ -17,6 +17,7 @@ func verifyRuneSrc(t *testing.T, src, fn string) verify.Report {
 // A Rune is a signed 32-bit vector, and nothing more is assumed of one: it is
 // any int32, as Go's rune is, so it is not held to the code points.
 func TestARuneIsASignedBitVectorAndNotHeldToCodePoints(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, "fn isLower(c Rune) Bool\n  ensures result == (c >= 'a' && c <= 'z')\n{\n  c >= 'a' && c <= 'z'\n}\n", "isLower")
 	if len(v.Params) != 1 || v.Params[0].Bits != 32 || !v.Params[0].Signed {
 		t.Errorf("params %+v, want one signed 32-bit", v.Params)
@@ -35,6 +36,7 @@ func TestARuneIsASignedBitVectorAndNotHeldToCodePoints(t *testing.T) {
 }
 
 func TestRuneComparisonsAreProved(t *testing.T) {
+	t.Parallel()
 	const code = "  requires runeToInt(c) >= 0 && runeToInt(c) <= 1114111 && (runeToInt(c) < 55296 || runeToInt(c) > 57343)\n"
 	for name, tc := range map[string]struct {
 		src  string
@@ -62,6 +64,7 @@ func TestRuneComparisonsAreProved(t *testing.T) {
 }
 
 func TestIntToRuneAnswersAnOption(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		src  string
 		want verify.Status
@@ -84,6 +87,7 @@ func TestIntToRuneAnswersAnOption(t *testing.T) {
 // A counterexample shows a Rune as it is written in a program, and as a
 // literal in the arguments a confirming run is given.
 func TestARuneCounterexampleIsAnRuneLiteral(t *testing.T) {
+	t.Parallel()
 	rep := verifyRuneSrc(t, "fn f(c Rune) Bool\n  requires c >= 'a'\n  ensures c != 'b'\n{\n  true\n}\n", "f")
 	if rep.Status != verify.Counterexample || rep.Detail != "c = 'b'" {
 		t.Fatalf("want c = 'b', got %+v", rep)
@@ -109,6 +113,7 @@ func TestARuneCounterexampleIsAnRuneLiteral(t *testing.T) {
 }
 
 func TestARuneInATupleParameter(t *testing.T) {
+	t.Parallel()
 	rep := verifyRuneSrc(t, "fn f(p (Rune, Int)) Bool\n  ensures result\n{\n  match p {\n    (c, n) => runeToInt(c) >= -2147483648\n  }\n}\n", "f")
 	if rep.Status != verify.Proved {
 		t.Errorf("want proved, got %+v", rep)
@@ -118,6 +123,7 @@ func TestARuneInATupleParameter(t *testing.T) {
 // A Rune holds any int32, so one inside a list, a struct, an Option, a Dict or
 // a function type needs no hold at each element and is read like any other.
 func TestARuneInsideOtherTypesIsRead(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"list":   "fn f(cs List[Rune]) Bool\n  ensures result\n{\n  true\n}\n",
 		"option": "fn f(c Option[Rune]) Bool\n  ensures result\n{\n  true\n}\n",

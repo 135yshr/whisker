@@ -8,6 +8,7 @@ import (
 )
 
 func TestComposeOperatorsAreOneTokenEach(t *testing.T) {
+	t.Parallel()
 	var got []token.TokenType
 	for _, tok := range collect(lexer.New("a >> b << c > d >= e < f <= g", "t")) {
 		if tok.Type != token.IDENT && tok.Type != token.EOF {
@@ -27,6 +28,7 @@ func TestComposeOperatorsAreOneTokenEach(t *testing.T) {
 
 // The bar of an update is a token of its own beside the pipe's.
 func TestTheBarOfAnUpdateIsNotThePipe(t *testing.T) {
+	t.Parallel()
 	var got []token.TokenType
 	for _, tok := range collect(lexer.New("{ u | a: 1 } |> f", "t")) {
 		if tok.Type == token.BAR || tok.Type == token.PIPE {

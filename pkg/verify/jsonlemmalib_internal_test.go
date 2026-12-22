@@ -264,6 +264,7 @@ func jsonLemmaProofs() []lemmaProof {
 }
 
 func TestTheJSONLemmasHold(t *testing.T) {
+	t.Parallel()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")
@@ -293,6 +294,7 @@ func TestTheJSONLemmasHold(t *testing.T) {
 // TestTheUTF8BridgeHolds: utf8.ValidString of a string is j_utf8 of its
 // bytes, as lemValidUTF8 says; the two models agree with Go.
 func TestTheUTF8BridgeHolds(t *testing.T) {
+	t.Parallel()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")

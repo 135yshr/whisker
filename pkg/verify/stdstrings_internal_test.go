@@ -123,6 +123,7 @@ func stdCases() map[string][]stdCase {
 // The model of each function of strings and unicode/utf8 gives what the
 // function does, on every input of stdCases.
 func TestTheStdModelsAreGos(t *testing.T) {
+	// Not parallel: it runs eight solvers at once itself, each held to 60s, which the load of parallel tests made it run past.
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")

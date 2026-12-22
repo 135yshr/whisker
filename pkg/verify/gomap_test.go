@@ -114,6 +114,7 @@ func CountOf(a, b, k string) int {
 
 // A map a Go function makes, reads and writes is read as Go reads it.
 func TestMapsAreRead(t *testing.T) {
+	t.Parallel()
 	wantProved(t, goRun(t, mapGo, "fn f(a String, b String) Int\n  requires a != b\n  ensures result == 12\n{\n  lib.keyed(a, b)\n}\n", "f"))
 	wantProved(t, goRun(t, mapGo, "fn f(a String) Int\n  ensures result == 31\n{\n  lib.keyed(a, a)\n}\n", "f"))
 	wantProved(t, goRun(t, mapGo, "fn f(k String) Int\n  ensures result == 4 || result == 3 || result == 8\n{\n  lib.drop(k)\n}\n", "f"))
@@ -125,6 +126,7 @@ func TestMapsAreRead(t *testing.T) {
 // Go panics on a write to a nil map, and a nil map crosses to Whisker as ():
 // both are obligations.
 func TestANilMapIsAnObligation(t *testing.T) {
+	t.Parallel()
 	rep := goRun(t, mapGo, "fn f(n Int) Int\n  ensures true\n{\n  lib.nilWrite(n)\n}\n", "f")
 	if rep.Status != verify.Counterexample || !strings.Contains(rep.Violates, "the map written at lib/lib.go:") {
 		t.Fatalf("got %s (%s), breaks %q", rep.Status, rep.Detail, rep.Violates)
@@ -138,15 +140,19 @@ func TestANilMapIsAnObligation(t *testing.T) {
 // The model of each function over maps agrees with Go, nil maps, keys that
 // are not valid UTF-8 and their order included.
 func TestTheModelOfMapsAgreesWithGo(t *testing.T) {
+	t.Parallel()
 	names := []string{"lib.Get", "lib.Has", "lib.Size", "lib.IsNil", "lib.Lit", "lib.Count", "lib.Drop", "lib.NilWrite", "lib.Items", "lib.Ptrs", "lib.Nested", "lib.Gone", "lib.Keyed", "lib.CountOf", "lib.Sum"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + mapGo}, names...)
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }

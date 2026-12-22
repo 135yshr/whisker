@@ -15,6 +15,7 @@ import (
 // reports it.
 const ParDefect = "fn inv(x Int) Int\n  requires x != 0\n{\n  10 / x\n}\nzero := 0\nprint(par3(fn() { 1 }, fn() { 1 / zero }, fn() { inv(0) }))\n"
 
+// Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestParReportsTheDefectOfTheLeftmostFunctionInThePlayground(t *testing.T) {
 	f := failureOf(t, ParDefect)
 	if !f.Defect {
@@ -27,6 +28,7 @@ func TestParReportsTheDefectOfTheLeftmostFunctionInThePlayground(t *testing.T) {
 
 // The playground answers par2 to par8 with the tuple the compiled program does.
 func TestParPrintsInThePlaygroundWhatTheCompiledProgramPrints(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../testdata/whisker/par.wsk")
 	if err != nil {
 		t.Fatal(err)

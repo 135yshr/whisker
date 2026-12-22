@@ -7,6 +7,7 @@ import (
 
 // The forms of ? by what the function around it returns (pkg/desugar).
 func TestTheFormsOfQuestionMark(t *testing.T) {
+	t.Parallel()
 	pre := "type Oops struct { Bad(why String), Gone }\n" +
 		"fn half(n Int) Result[Int, String] { if n % 2 == 0 { Ok(n / 2) } else { Err(\"odd\") } }\n" +
 		"fn maybe(n Int) Option[Int] { if n > 0 { Some(n) } else { None } }\n"
@@ -27,6 +28,7 @@ func TestTheFormsOfQuestionMark(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, errs := check(t, pre+tt.src)
 			if tt.want == "" {
 				if len(errs) > 0 {
@@ -47,6 +49,7 @@ func TestTheFormsOfQuestionMark(t *testing.T) {
 // The f of an exit-form ? (at the top level) is checked as it is inside a
 // function: a Result hands it its error, an Option hands it nothing.
 func TestTheMapperOfAnExitTryIsChecked(t *testing.T) {
+	t.Parallel()
 	wskPre := "fn half(n Int) Result[Int, String] { if n % 2 == 0 { Ok(n / 2) } else { Err(\"odd\") } }\n" +
 		"fn maybe(n Int) Option[Int] { if n > 0 { Some(n) } else { None } }\n" +
 		"fn two(a String, b String) String { a + b }\nfn num(n Int) Int { n }\nfn one(e String) String { e }\nfn none() String { \"x\" }\n"
@@ -59,6 +62,7 @@ func TestTheMapperOfAnExitTryIsChecked(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := wskErrs(t, tt.pre+tt.src)
 			if tt.want == "" {
 				if got != "" {

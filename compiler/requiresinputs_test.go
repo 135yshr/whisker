@@ -31,6 +31,7 @@ func needSolver(t *testing.T) string {
 // With a solver, `whisker test` runs the inputs it finds to satisfy the
 // requires before the generated ones, and says how many it found.
 func TestWhiskerTestRunsTheInputsTheSolverFound(t *testing.T) {
+	t.Parallel()
 	z3 := needSolver(t)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "m.wsk"), []byte(modThousand), 0o644); err != nil {
@@ -60,6 +61,7 @@ func TestWhiskerTestRunsTheInputsTheSolverFound(t *testing.T) {
 
 // verify's trial runs them too.
 func TestTryContractsRunsTheInputsTheSolverFound(t *testing.T) {
+	t.Parallel()
 	z3 := needSolver(t)
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	if err := os.WriteFile(path, []byte(modThousand), 0o644); err != nil {
@@ -83,6 +85,7 @@ func TestTryContractsRunsTheInputsTheSolverFound(t *testing.T) {
 // set: in less than it takes to ask, it finds none, and the trial runs
 // generated inputs alone.
 func TestTheSolverFindsNothingInTooShortATime(t *testing.T) {
+	t.Parallel()
 	z3 := needSolver(t)
 	path := filepath.Join(t.TempDir(), "a.wsk")
 	if err := os.WriteFile(path, []byte(modThousand), 0o644); err != nil {

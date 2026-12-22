@@ -6,6 +6,7 @@ import (
 )
 
 func TestRecordUpdateCopiesAndLeavesTheOriginal(t *testing.T) {
+	t.Parallel()
 	const want = "20 21 21 mike tama\n"
 	got, err := runErr(t, `type User struct { name String, age Int }
 u := User("tama", 20)
@@ -19,6 +20,7 @@ print(u.age, u2.age, u3.age, u3.name, u2.name)
 }
 
 func TestRecordUpdateOfAnUnknownTypeIsCheckedWhenItRuns(t *testing.T) {
+	t.Parallel()
 	const decl = "type User struct { name String, age Int }\nbump := fn(x) { { x | %s: 1 } }\nprint(bump(User(\"a\", 1)).age)\n"
 	if got, err := runErr(t, strings.Replace(decl, "%s", "age", 1)); err != nil || got != "1\n" {
 		t.Errorf("got %q, %v; want 1", got, err)
@@ -34,6 +36,7 @@ func TestRecordUpdateOfAnUnknownTypeIsCheckedWhenItRuns(t *testing.T) {
 }
 
 func TestComposeBuildsAClosure(t *testing.T) {
+	t.Parallel()
 	got, err := runErr(t, `fn inc(x Int) Int { x + 1 }
 fn dbl(x Int) Int { x * 2 }
 h := inc >> dbl
@@ -53,6 +56,7 @@ print((inc >> dbl)(3), (inc << dbl)(3))
 }
 
 func TestComposeOfANonFunctionIsADefectWhenItRuns(t *testing.T) {
+	t.Parallel()
 	_, err := runErr(t, "f := fn(x) { x }\ng := 3\nh := fn(a, b) { a >> b }\nprint(h(f, g))\n")
 	if err == nil || !strings.Contains(err.Error(), "Cannot compose") {
 		t.Errorf("err = %v, want a defect", err)

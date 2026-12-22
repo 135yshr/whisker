@@ -7,6 +7,7 @@ import (
 // A hexadecimal literal is printed as it was written: the case of its x and of
 // its digits, and its u.
 func TestFormatKeepsAHexLiteralAsWritten(t *testing.T) {
+	t.Parallel()
 	const wsk = "fn allUsable(s String) Bool {\n  filter(toBytes(s), fn(b) { b < 0x21 || b > 0x7e }) == []\n}\nbig := 0XFFFFFFFFFFFFFFFFu\nn := -0xAbC + 0755\n"
 	got := FormatSource(wsk, "t.wsk")
 	if got != wsk {

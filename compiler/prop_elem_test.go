@@ -8,6 +8,7 @@ import (
 // The generator names a property is built with carry the element type of a
 // List parameter.
 func TestPropListGeneratorNames(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct{ src, want string }{
 		"string": {"fn propA(xs List[String]) {\n assert(true)\n}\n", `[]string{"list[string]"}`},
 		"nested": {"fn propA(xs List[List[UInt]]) {\n assert(true)\n}\n", `[]string{"list[list[uint]]"}`},
@@ -17,6 +18,7 @@ func TestPropListGeneratorNames(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			got, err := whiskerCompiler().CompileTestToGo(tc.src, "p_test.wsk")
 			if err != nil {
 				t.Fatal(err)
@@ -29,6 +31,7 @@ func TestPropListGeneratorNames(t *testing.T) {
 }
 
 func TestPropWhiskerListGeneratorName(t *testing.T) {
+	t.Parallel()
 	got, err := whiskerCompiler().CompileTestToGo("fn propA(xs List[UInt]) {\n  assert(true)\n}\n", "p_test.wsk")
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +44,7 @@ func TestPropWhiskerListGeneratorName(t *testing.T) {
 // An element type that cannot be generated is an error that lists the types
 // that can, not a silent list of ints.
 func TestPropRejectsListOfUngeneratable(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"fn propA(xs List[Dict]) {\n assert(true)\n}\n",
 		"fn propA(xs List[List[fn(Int) Int]]) {\n assert(true)\n}\n",

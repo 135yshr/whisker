@@ -7,6 +7,7 @@ import (
 // An update and a composition are written back as they were read, and a second
 // format changes nothing.
 func TestFormatUpdateAndCompose(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		input string
@@ -24,6 +25,7 @@ func TestFormatUpdateAndCompose(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := plain(tc.input, "x")
 			if got != tc.want {
 				t.Errorf("got:\n%q\nwant:\n%q", got, tc.want)

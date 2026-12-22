@@ -113,6 +113,7 @@ func mutate(s string, rng *rand.Rand) string {
 }
 
 func TestTheJSONScannerIsGos(t *testing.T) {
+	t.Parallel()
 	inputs := append([]string{}, jsonSamples...)
 	rng := rand.New(rand.NewSource(121))
 	for range 300 {
@@ -154,6 +155,7 @@ var jsonStrings = []string{
 }
 
 func TestTheJSONEscapeIsGos(t *testing.T) {
+	t.Parallel()
 	inputs := append([]string{}, jsonStrings...)
 	rng := rand.New(rand.NewSource(7))
 	for range 100 {
@@ -180,6 +182,7 @@ func TestTheJSONEscapeIsGos(t *testing.T) {
 }
 
 func TestTheJSONUnquoteIsGos(t *testing.T) {
+	t.Parallel()
 	inputs := []string{`""`, `"a"`, `"\"\\\/\b\f\n\r\t"`, `"\u0041\u00e9\u65e5"`, `"\ud83d\ude00"`, `"\ud83d"`, `"\ude00x"`,
 		`"\ud83d\u0041"`, `"\ud83dx"`, "\"\xff\"", "\"a\xc3\"", "\"\xed\xa0\x80\"", `"\u0000"`, "\"é\"", `"\'"`}
 	for _, s := range jsonStrings {
@@ -205,6 +208,7 @@ func TestTheJSONUnquoteIsGos(t *testing.T) {
 }
 
 func TestTheJSONNumbersAreGos(t *testing.T) {
+	t.Parallel()
 	inputs := []string{"0", "-0", "1", "-1", "123", "9223372036854775807", "9223372036854775808", "-9223372036854775808",
 		"-9223372036854775809", "18446744073709551615", "18446744073709551616", "1.5", "1e3", "-", "+1", "01"}
 	var terms []string
@@ -240,6 +244,7 @@ func (r rawJSON) MarshalJSON() ([]byte, error) { return []byte(r), nil }
 // What WriteValue makes of what a MarshalJSON method gives is what Marshal
 // writes, or the message of the error it gives.
 func TestTheJSONWriteValueIsGos(t *testing.T) {
+	t.Parallel()
 	inputs := append([]string{}, jsonSamples...)
 	inputs = append(inputs, `{"a" : [ 1 , 2 ] , "b<>&" : "\u2028`+"\xe2\x80\xa8 \xff\xe2\xe2\x80\xa9"+`" }`, "[ ]", "{ }", `[[],{},[{}]]`, `{"a":{}}`, `["x",]`, `[1 2]`, `{"a" 1}`, `{"a":1 "b"}`, `{1:2}`)
 	rng := rand.New(rand.NewSource(5))
@@ -268,6 +273,7 @@ func TestTheJSONWriteValueIsGos(t *testing.T) {
 }
 
 func TestTheJSONFoldIsGos(t *testing.T) {
+	t.Parallel()
 	inputs := []string{"", "abc", "ABC", "aBc_1", "é", "É", "ſ", "K", "\u212a", "ǅǆǄ", "Σσς", "\xff", "İı", "ﬀ"}
 	var terms []string
 	for _, s := range inputs {
@@ -294,6 +300,7 @@ func TestTheJSONFoldIsGos(t *testing.T) {
 
 // What MarshalIndent writes is what Marshal writes, indented.
 func TestTheJSONIndentIsGos(t *testing.T) {
+	t.Parallel()
 	values := []string{`1`, `"a"`, `[]`, `{}`, `[1,2]`, `{"a":1}`, `{"a":[1,{"b":[]},{}],"c":{"d":"e"}}`, `[[[]],[{}],"x<"]`, ` { "a" : [ 1 ] } `}
 	indents := [][2]string{{"", "\t"}, {">", "  "}, {"", ""}, {"-", "ab"}, {" \t", "\t"}}
 	var terms []string
@@ -322,6 +329,7 @@ func TestTheJSONIndentIsGos(t *testing.T) {
 // the solver makes of the tail of the empty list, which the datatype leaves
 // open: the model looks at no byte past the end.
 func TestTheJSONScannerReadsNoBytePastTheEnd(t *testing.T) {
+	t.Parallel()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")

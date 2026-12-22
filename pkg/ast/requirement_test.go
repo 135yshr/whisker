@@ -7,6 +7,7 @@ import (
 )
 
 func TestRequirementIDText(t *testing.T) {
+	t.Parallel()
 	for id, want := range map[string]string{
 		"PASSWORD-2": "PASSWORD-2",
 		"要件 3":       "要件 3",
@@ -21,6 +22,7 @@ func TestRequirementIDText(t *testing.T) {
 }
 
 func TestTheoremNameOfARequirementID(t *testing.T) {
+	t.Parallel()
 	for id, want := range map[string]string{
 		"PASSWORD-2":  "PASSWORD_2",
 		"PASSWORD_2":  "PASSWORD_2",

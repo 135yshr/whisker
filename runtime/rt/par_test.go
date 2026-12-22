@@ -25,6 +25,7 @@ func tupleInts(t *testing.T, v Value) []int64 {
 }
 
 func TestParAnswersTheResultsInArgumentOrder(t *testing.T) {
+	t.Parallel()
 	fs := make([]Value, 8)
 	for i := range fs {
 		fs[i] = constant(NewInt(int64(i * 10)))
@@ -60,6 +61,7 @@ func TestParAnswersTheResultsInArgumentOrder(t *testing.T) {
 
 // Each element keeps its own type, and a Result is an element like any other.
 func TestParElementsKeepTheirOwnTypes(t *testing.T) {
+	t.Parallel()
 	got := Par3(constant(NewString("tama")), constant(NewInt(3)), constant(Ok(NewInt(1)))).(*Tuple)
 	if s, ok := got.Elems[0].(*String); !ok || s.Val != "tama" {
 		t.Errorf("element 0 = %v, want tama", got.Elems[0])
@@ -74,6 +76,7 @@ func TestParElementsKeepTheirOwnTypes(t *testing.T) {
 
 // The functions really do run on more than one goroutine: each waits for the
 // other to start, which cannot happen if they are called one after another.
+// Not parallel: needs two goroutines at once; another test's defect replay (or GOMAXPROCS(1)) would run par in order and this would spin forever.
 func TestParRunsTheFunctionsAtTheSameTime(t *testing.T) {
 	if runtime.GOMAXPROCS(0) < 2 {
 		t.Skip("needs two processors")
@@ -94,6 +97,7 @@ func TestParRunsTheFunctionsAtTheSameTime(t *testing.T) {
 
 // A function that is not a function is refused before any of them runs.
 func TestParChecksEveryArgumentBeforeRunningAny(t *testing.T) {
+	t.Parallel()
 	var ran atomic.Bool
 	first := NewFuncWithArity("first", 0, func(args ...Value) Value {
 		ran.Store(true)
@@ -115,6 +119,7 @@ func TestParChecksEveryArgumentBeforeRunningAny(t *testing.T) {
 // A defect of the leftmost function that fails is the one that is raised,
 // whichever finishes first.
 func TestParRaisesTheDefectOfTheLeftmostFunctionThatFails(t *testing.T) {
+	t.Parallel()
 	bad := func(msg string) Value {
 		return NewFuncWithArity("bad", 0, func(args ...Value) Value { panic(msg) })
 	}
@@ -134,6 +139,7 @@ func TestParRaisesTheDefectOfTheLeftmostFunctionThatFails(t *testing.T) {
 // failing path once per level, not twice per level: the replay of a defect runs
 // the par calls inside it in order.
 func TestParDoesNotReplayANestedDefectOncePerPath(t *testing.T) {
+	t.Parallel()
 	const depth = 12
 	var base atomic.Int64
 	var nest func(d int) Value

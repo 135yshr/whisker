@@ -9,6 +9,7 @@ import (
 // unsigned operators, and a counterexample is read back without a sign. Like an
 // Int it wraps in the solver, and an overflow is an obligation of its own.
 func TestAUIntIsAnUnsignedBitVector(t *testing.T) {
+	t.Parallel()
 	const wskSrc = "fn bucket(h UInt) UInt\n  requires h > 0u\n  ensures result < 1024u\n{\n  h % 1024u\n}\n"
 	for name, src := range map[string]string{"whisker": wskSrc} {
 		v, err := translate(t, src, "bucket")
@@ -34,6 +35,7 @@ func TestAUIntIsAnUnsignedBitVector(t *testing.T) {
 
 // The largest literal is a bit vector of all ones, not a negative number.
 func TestAUIntLiteralAboveTheLargestIntIsItself(t *testing.T) {
+	t.Parallel()
 	v, err := translate(t, "fn top(h UInt) UInt\n  ensures result == 18446744073709551615u\n{\n  18446744073709551615u\n}\n", "top")
 	if err != nil {
 		t.Fatal(err)
@@ -45,6 +47,7 @@ func TestAUIntLiteralAboveTheLargestIntIsItself(t *testing.T) {
 
 // A pattern over a UInt literal is translated, and compared as unsigned.
 func TestAUIntLiteralPattern(t *testing.T) {
+	t.Parallel()
 	v, err := translate(t, "fn cls(h UInt) UInt\n  ensures result < 3u\n{\n  match h {\n    0u => 0u,\n    18446744073709551615u => 1u,\n    _ => 2u\n  }\n}\n", "cls")
 	if err != nil {
 		t.Fatal(err)

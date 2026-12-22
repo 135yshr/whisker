@@ -39,13 +39,21 @@ type model struct {
 	leanBin, lib, dir string
 	// settings are the seed and the number of inputs.
 	settings *propSettings
+	// plant changes the model before it is compared, and perInput is the
+	// time Lean is given to evaluate one input (see plantLean and
+	// comparePerInput).
+	plant    func(string) string
+	perInput time.Duration
+	// goPerCall is the time a run of a function on one input is given in
+	// Go (leandiff.GoCallTimeout when 0).
+	goPerCall time.Duration
 }
 
 // proveCompare holds the Lean model of an exported file to the program
 // before an AI is asked for a proof, and reports true when they agree on
 // every input compared. `prove -check` (#205) is to call it the same way
 // before it checks the proofs it is given. A test stands in a comparison of
-// its own.
+// its own (see runEnv).
 var proveCompare = compareModel
 
 // comparePerInput is how long Lean is given to evaluate one input of the
@@ -53,7 +61,7 @@ var proveCompare = compareModel
 // definitions before the first: nothing else bounds it, so that each input has
 // its own time however many there are. plantLean changes the Lean model before
 // it is compared. A test stands in a time of its own, or a model with a bug
-// planted.
+// planted (see runEnv).
 var (
 	comparePerInput = leandiff.InputTimeout
 	plantLean       = func(src string) string { return src }
@@ -79,7 +87,14 @@ func compareModel(m model, stderr io.Writer) bool {
 	ask, cancel := context.WithTimeout(context.Background(), askTimeout)
 	lean = leanprove.ResolveLean(ask, lean)
 	cancel()
-	f, err := leanprove.Read(plantLean(m.f.Source))
+	plant, perInput := m.plant, m.perInput
+	if plant == nil {
+		plant = plantLean
+	}
+	if perInput == 0 {
+		perInput = comparePerInput
+	}
+	f, err := leanprove.Read(plant(m.f.Source))
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return false
@@ -88,7 +103,7 @@ func compareModel(m model, stderr io.Writer) bool {
 	defer run.close()
 	rep, err := leandiff.Compare(context.Background(), leandiff.Config{
 		File: f, Defs: m.res.Defs, Seed: seed, Count: count,
-		Run: run.run, Eval: leandiff.RunEval(lean, m.dir, m.lib), PerInput: comparePerInput, Start: leanTimeout,
+		Run: run.run, Eval: leandiff.RunEval(lean, m.dir, m.lib), PerInput: perInput, Start: leanTimeout,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "error: The Lean model could not be compared with Go: %s\n", strings.TrimPrefix(err.Error(), "error: "))
@@ -118,6 +133,14 @@ type modelRun struct {
 	calls *compiler.Calls
 }
 
+// goCallTime is the time a run of a function on one input is given in Go.
+func (m model) goCallTime() time.Duration {
+	if m.goPerCall != 0 {
+		return m.goPerCall
+	}
+	return leandiff.GoCallTimeout
+}
+
 func (r *modelRun) close() {
 	if r.calls != nil {
 		r.calls.Close()
@@ -139,7 +162,7 @@ func (r *modelRun) run(d *leanexport.Def, cases [][]rt.Value) ([]leandiff.Outcom
 		if err != nil {
 			return nil, err
 		}
-		calls.Timeout = leandiff.GoCallTimeout
+		calls.Timeout = r.m.goCallTime()
 		r.calls = calls
 	}
 	args := make([][]string, len(cases))
@@ -217,7 +240,7 @@ func (r *modelRun) runGo(f *goreader.Func, cases [][]rt.Value) ([]leandiff.Outco
 	var got []verify.GoOutcome
 	var err error
 	if each, ok := r.goRun.(eachRun); ok {
-		got, err = each.RunEach(f, cases, leandiff.GoCallTimeout)
+		got, err = each.RunEach(f, cases, r.m.goCallTime())
 	} else {
 		got, err = r.goRun.Run(f, cases)
 	}

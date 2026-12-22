@@ -18,6 +18,7 @@ func firstIf(prog *ast.Program) *ast.IfStmt {
 // if is an expression: where a value is wanted it is read as one, with each
 // branch a block worth its last expression.
 func TestIfIsAnExpressionWhereAValueIsWanted(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"a binding":     "x := if true { 1 } else { 2 }\n",
 		"an argument":   "print(if true { 1 } else { 2 })\n",
@@ -41,6 +42,7 @@ func TestIfIsAnExpressionWhereAValueIsWanted(t *testing.T) {
 }
 
 func TestAnElseIfChainIsOneValue(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "x := if true { 1 } else if false { 2 } else { 3 }\n")
 	outer, ok := prog.Stmts[0].(*ast.VarStmt).Value.(*ast.IfStmt)
 	if !ok {
@@ -56,6 +58,7 @@ func TestAnElseIfChainIsOneValue(t *testing.T) {
 }
 
 func TestAnElseOnTheNextLineBelongsToTheIf(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "x := if true { 1 }\n  else { 2 }\n")
 	if ife := firstIf(prog); ife == nil || len(ife.ElseBody) != 1 {
 		t.Errorf("the else was not read: %+v", ife)
@@ -63,6 +66,7 @@ func TestAnElseOnTheNextLineBelongsToTheIf(t *testing.T) {
 }
 
 func TestIfAtTheStartOfAStatementIsAStatement(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "if true { print(1) }\n")
 	if _, ok := prog.Stmts[0].(*ast.IfStmt); !ok {
 		t.Errorf("statement is %T, want an if", prog.Stmts[0])
@@ -70,6 +74,7 @@ func TestIfAtTheStartOfAStatementIsAStatement(t *testing.T) {
 }
 
 func TestTheLastExpressionOfAFunctionBodyIsItsResult(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "effect fn f(x Int) Int {\n  print(x)\n  x\n}\nfn g(c Bool) Int {\n  if c { 1 } else { 2 }\n}\n")
 	f := prog.Stmts[0].(*ast.FuncStmt)
 	if _, ok := f.Body[len(f.Body)-1].(*ast.ReturnStmt); !ok {
@@ -88,6 +93,7 @@ func TestTheLastExpressionOfAFunctionBodyIsItsResult(t *testing.T) {
 }
 
 func TestReturnOfAnIfReturnsFromEachBranch(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "fn g(c Bool) Int {\n  if c { 1 } else { 2 }\n}\n")
 	g := prog.Stmts[0].(*ast.FuncStmt)
 	ife, ok := g.Body[0].(*ast.IfStmt)
@@ -100,6 +106,7 @@ func TestReturnOfAnIfReturnsFromEachBranch(t *testing.T) {
 }
 
 func TestAFunctionWithNoResultTypeKeepsItsLastStatement(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "effect fn f(x Int) {\n  print(x)\n  x\n}\n")
 	f := prog.Stmts[0].(*ast.FuncStmt)
 	if _, ok := f.Body[len(f.Body)-1].(*ast.ExprStmt); !ok {

@@ -9,6 +9,7 @@ import (
 // whisker test works on UInt: an assertion compares two, and a mutant of a UInt
 // function still builds (a UInt literal is left as it is, an operator swaps).
 func TestUIntInTestAndMutation(t *testing.T) {
+	t.Parallel()
 	src := writeSrc(t, "m.wsk", "fn twice(x UInt) UInt {\n  x * 2u + 0u\n}\n")
 	test := writeSrc(t, "m_test.wsk", "testTwice := test(\"test_twice\", fn() {\n  assertEq(twice(2u), 4u)\n  assert(twice(3u) > 5u)\n})\n")
 	if err := whiskerCompiler().RunMutationTest(src, []string{test}); err != nil {

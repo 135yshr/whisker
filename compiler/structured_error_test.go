@@ -23,6 +23,7 @@ type ParseFailed struct {
 // A program that fails with a value of its own type reads, handled or not, the
 // same on the compiled path and on the playground's interpreter (#237).
 func TestAStructuredErrorBehavesTheSameCompiledAndInterpreted(t *testing.T) {
+	t.Parallel()
 	pre := structuredErrorPrelude + `fn bad(e ParseError) Result[Int, ParseError] { Err(e) }
 fn failed() Result[Int, ParseFailed] { Err(ParseFailed(1, 2)) }
 `
@@ -65,6 +66,7 @@ fn failed() Result[Int, ParseFailed] { Err(ParseFailed(1, 2)) }
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			src := pre + tt.body
 			out, failure := runCompiled(t, src)
 			if out != tt.output || !strings.HasSuffix(failure, tt.failure) {
@@ -81,6 +83,7 @@ fn failed() Result[Int, ParseFailed] { Err(ParseFailed(1, 2)) }
 // An error nobody handles prints the value it carries and ends the program
 // with status 1.
 func TestAnUnhandledStructuredErrorEndsWithStatusOne(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		file   string
 		source string
@@ -94,6 +97,7 @@ func TestAnUnhandledStructuredErrorEndsWithStatusOne(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			path := filepath.Join(dir, tt.file)
 			if err := os.WriteFile(path, []byte(tt.source), 0o644); err != nil {

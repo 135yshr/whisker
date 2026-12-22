@@ -151,6 +151,7 @@ func StrP(p *string) string {
 
 // A pointer a Go function makes, or nil, is read as Go reads it.
 func TestPointersMayBeNil(t *testing.T) {
+	t.Parallel()
 	wantProved(t, goRun(t, ptrGo, "fn f(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == n\n{\n  lib.getMade(n)\n}\n", "f"))
 	wantProved(t, goRun(t, ptrGo, "fn f(n Int) Int\n  requires n < 0 && n > -1000\n  ensures result == -1\n{\n  lib.getMade(n)\n}\n", "f"))
 	wantProved(t, goRun(t, ptrGo, "fn f(n Int) Int\n  requires n >= 0 && n < 1000\n  ensures result == 3 * n + 1\n{\n  lib.throughMade(n)\n}\n", "f"))
@@ -165,6 +166,7 @@ func TestPointersMayBeNil(t *testing.T) {
 // Go panics on a nil pointer it reads through: that it is not nil is an
 // obligation.
 func TestANilPointerIsAnObligation(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ call, in string }{{"lib.bad(n)", "lib.Bad"}, {"lib.mustMade(n)", "lib.Must"}} {
 		rep := goRun(t, ptrGo, "fn f(n Int) Int\n  ensures true\n{\n  "+c.call+"\n}\n", "f")
 		if rep.Status != verify.Counterexample || !strings.Contains(rep.Violates, "the pointer at lib/lib.go:") || !strings.HasSuffix(rep.Violates, "is not nil (in "+c.in+")") {
@@ -177,15 +179,19 @@ func TestANilPointerIsAnObligation(t *testing.T) {
 // The model of each function over pointers agrees with Go, nil pointers
 // included.
 func TestTheModelOfPointersAgreesWithGo(t *testing.T) {
+	t.Parallel()
 	names := []string{"lib.Get", "lib.Must", "lib.Make", "lib.New", "lib.Bad", "lib.Count", "lib.Both", "lib.Zero", "lib.Fill", "lib.UseMethods", "lib.Through", "lib.IntP", "lib.StrP", "lib.FilledN", "lib.Firsts", "lib.Holes"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + ptrGo}, names...)
 	for _, f := range funcs {
-		m, err := verify.DiffGo(f, run, z3, 7, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 7, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }

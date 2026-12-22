@@ -37,6 +37,7 @@ type Box struct {
 // The contract of a function that takes a record, a sum, a recursive sum, an
 // Option, a Result, a tuple or a Dict is tried, as one of an Int is.
 func TestContractsOfTheNewKindsAreTried(t *testing.T) {
+	t.Parallel()
 	out, failed := runWithCompanion(t, orderTypes+`
 fn lineCount(o Order) Int
   ensures result >= 0
@@ -107,6 +108,7 @@ fn keyCount(d Dict[Int]) Int
 // A broken contract over a record is shrunk field by field, and the
 // counterexample is written as Whisker writes the value.
 func TestABrokenContractOverARecordIsShrunk(t *testing.T) {
+	t.Parallel()
 	out, failed := runWithCompanion(t, orderTypes+`
 fn few(o Order) Int
   ensures result < 3
@@ -125,6 +127,7 @@ fn few(o Order) Int
 // Some(x) shrinks toward None and a smaller x: the counterexample is the
 // smallest Option that breaks the contract.
 func TestABrokenContractOverAnOptionIsShrunk(t *testing.T) {
+	t.Parallel()
 	out, failed := runWithCompanion(t, `
 fn orZero(o Option[Int]) Int
   ensures result >= 0
@@ -143,6 +146,7 @@ fn orZero(o Option[Int]) Int
 // A function whose parameters cannot be generated is reported as skipped,
 // saying which type, rather than left out without a word.
 func TestAContractThatCannotBeTriedIsSkipped(t *testing.T) {
+	t.Parallel()
 	out, failed := runWithCompanion(t, orderTypes+`
 fn runIt(b Box) Int
   ensures result >= 0
@@ -158,6 +162,7 @@ fn runIt(b Box) Int
 // A contract over a type with no value that ends is skipped, saying so, rather
 // than failed for want of an input; a property over one is not built.
 func TestAContractOverATypeWithNoEndIsSkipped(t *testing.T) {
+	t.Parallel()
 	const loop = "\ntype Loop struct {\n  next Loop\n}\n"
 	out, failed := runWithCompanion(t, loop+`
 fn follow(l Loop) Int
@@ -177,6 +182,7 @@ fn follow(l Loop) Int
 
 // A property takes the new kinds as its parameters too.
 func TestAPropertyTakesARecordAndASum(t *testing.T) {
+	t.Parallel()
 	out, failed := runWithCompanion(t, orderTypes, `
 fn propOrder(o Order, s Shape, t Tree) {
   assert(o == o && s == s && t == t)

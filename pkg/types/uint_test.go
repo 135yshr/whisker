@@ -7,6 +7,7 @@ import (
 )
 
 func TestUIntType(t *testing.T) {
+	t.Parallel()
 	u := types.UIntType{}
 	if u.String() != "uint" {
 		t.Errorf("String = %q", u.String())

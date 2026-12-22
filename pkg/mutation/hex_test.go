@@ -11,6 +11,7 @@ import (
 // A hexadecimal literal is mutated by its value, as any other literal is, and
 // the mutant is described in decimal.
 func TestEnumerateHexLiteral(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		src    string
 		descIn string

@@ -27,6 +27,7 @@ func parseErrs(src string) string {
 }
 
 func TestTupleLiterals(t *testing.T) {
+	t.Parallel()
 	prog := parseOK(t, "a := (1, \"x\")\nb := (1, 2, 3)\nc := (1)\nd := ()\n")
 	if l, ok := prog.Stmts[0].(*ast.VarStmt).Value.(*ast.TupleLit); !ok || len(l.Elems) != 2 {
 		t.Errorf("(1, \"x\") is %#v", prog.Stmts[0].(*ast.VarStmt).Value)
@@ -43,6 +44,7 @@ func TestTupleLiterals(t *testing.T) {
 }
 
 func TestTupleTypes(t *testing.T) {
+	t.Parallel()
 	prog := parseOK(t, "fn f(p (Int, String), q List[(Int, Int)]) (String, Int) {\n  (\"a\", 1)\n}\nx (Int, Bool) := (1, true)\ntype P struct { at (Int, Int), tag String }\n")
 	fn := prog.Stmts[0].(*ast.FuncStmt)
 	if tt, ok := fn.Params[0].TypeAnn.(*ast.TupleTypeExpr); !ok || len(tt.Elems) != 2 {
@@ -69,6 +71,7 @@ func TestTupleTypes(t *testing.T) {
 }
 
 func TestTuplePatterns(t *testing.T) {
+	t.Parallel()
 	prog := parseOK(t, "r := match p { (Ok(n), [h, .._], 0, (x, _)) => 1, _ => 2 }\n")
 	m := prog.Stmts[0].(*ast.VarStmt).Value.(*ast.MatchExpr)
 	tp, ok := m.Arms[0].Pattern.(*ast.TuplePattern)
@@ -81,6 +84,7 @@ func TestTuplePatterns(t *testing.T) {
 }
 
 func TestTupleBinding(t *testing.T) {
+	t.Parallel()
 	prog := parseOK(t, "(oks, errs) := partition(xs)\n((a, b), _) := v\n")
 	d, ok := prog.Stmts[0].(*ast.DestructStmt)
 	if !ok || len(d.Pattern.Elems) != 2 {
@@ -98,6 +102,7 @@ func TestTupleBinding(t *testing.T) {
 }
 
 func TestBindingPatternMustBeIrrefutable(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"(1, b) := p\n",
 		"(Ok(x), b) := p\n",
@@ -114,6 +119,7 @@ func TestBindingPatternMustBeIrrefutable(t *testing.T) {
 }
 
 func TestTuplesHaveTwoOrMore(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"(a) := p\n",
 		"r := match p { (a) => 1, _ => 2 }\n",

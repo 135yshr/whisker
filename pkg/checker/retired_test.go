@@ -7,6 +7,7 @@ import (
 
 // A Go package is imported by its path, with or without a name of its own.
 func TestGoPackagesAreImported(t *testing.T) {
+	t.Parallel()
 	src := "import go \"os\"\nimport go \"net/http\"\nimport go j \"encoding/json\"\nprint(1)\n"
 	if _, errs := check(t, src); len(errs) > 0 {
 		t.Errorf("%q: %v", src, errs)
@@ -16,6 +17,7 @@ func TestGoPackagesAreImported(t *testing.T) {
 // The extra conversions are not builtins: the core has parseInt, parseFloat,
 // toString, toFloat and truncate. Writing one of the others says what to write.
 func TestWhiskerRefusesTheConversionsOutsideTheCore(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		src  string
 		want string
@@ -28,6 +30,7 @@ func TestWhiskerRefusesTheConversionsOutsideTheCore(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.src, func(t *testing.T) {
+			t.Parallel()
 			_, errs := check(t, tt.src)
 			if len(errs) == 0 || !strings.Contains(errs[0].Message, "undefined variable") || !strings.Contains(errs[0].Message, tt.want) {
 				t.Fatalf("got %v, want an undefined name saying %q", errs, tt.want)
@@ -38,6 +41,7 @@ func TestWhiskerRefusesTheConversionsOutsideTheCore(t *testing.T) {
 
 // A program that defines a name of its own is unaffected.
 func TestAProgramMayStillDefineRound(t *testing.T) {
+	t.Parallel()
 	if _, errs := check(t, "fn round(x Int) Int { x }\nprint(round(2))\n"); len(errs) > 0 {
 		t.Errorf("a function named round: %v", errs)
 	}
@@ -45,6 +49,7 @@ func TestAProgramMayStillDefineRound(t *testing.T) {
 
 // The seven conversions are still there.
 func TestTheSevenConversionsAreStillBuiltins(t *testing.T) {
+	t.Parallel()
 	src := "print(parseInt(\"4\"))\nprint(parseFloat(\"4.5\"))\nprint(toString(4))\nprint(toFloat(4))\nprint(truncate(4.5))\nprint(toUInt(4))\nprint(toInt(4u))\n"
 	if _, errs := check(t, src); len(errs) > 0 {
 		t.Errorf("got %v", errs)

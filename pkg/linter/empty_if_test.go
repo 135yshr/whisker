@@ -3,6 +3,7 @@ package linter
 import "testing"
 
 func TestEmptyBlockRule_EmptyIfIsSaidInWhiskersWords(t *testing.T) {
+	t.Parallel()
 	diags := lint(t, `fn f(n Int) Int {
   if n > 1 {
   }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"io"
 	"log/slog"
 	"maps"
 	"os"
@@ -61,6 +62,15 @@ type Compiler struct {
 	// onCheck, when set, is told of each checker the compiler makes, so that a
 	// test can see what the checker was given.
 	onCheck func(*checker.Checker)
+	// env, when not nil, is the environment the compiler's commands start
+	// from in place of the process's own (see SetEnv).
+	env []string
+	// dir, when set, is the directory the compiler works from in place of the
+	// process's working directory (see SetDir).
+	dir string
+	// stdout and stderr, when set, take what goes to the process's standard
+	// output and error streams (see SetOutput).
+	stdout, stderr io.Writer
 }
 
 // New creates a new Compiler.
@@ -83,6 +93,53 @@ func (c *Compiler) propEnv() []string {
 		env = append(env, "WHISKER_PROP_COUNT="+strconv.Itoa(c.propCount))
 	}
 	return env
+}
+
+// SetEnv makes env the environment the compiler's commands start from, in
+// place of the process's own: the Go commands, which find the go command on
+// its PATH and are not given its GOROOT (see package goenv), and the programs
+// and test binaries Run and RunTest start. A nil env is the process's own, as
+// it is for exec.Cmd.Env. The mutants of RunMutationTest, and the runs of
+// BuildCalls, RunCall and TryContracts, which pass on next to nothing of the
+// environment, still take what they pass on from the process.
+func (c *Compiler) SetEnv(env []string) { c.env = env }
+
+// SetDir makes dir the directory the compiler works from in place of the
+// process's working directory: where the Go packages of a program that is only
+// transpiled are read, and where the search for Whisker's own source tree
+// starts. Paths handed to the compiler are still read as they are given. An
+// empty dir is the working directory.
+func (c *Compiler) SetDir(dir string) { c.dir = dir }
+
+// SetOutput makes stdout and stderr take what the compiler would write to the
+// process's standard output and error streams: what a program or a test run
+// says, what the Go commands of a build say, and the compiler's own reports.
+// A nil writer leaves that stream the process's own.
+func (c *Compiler) SetOutput(stdout, stderr io.Writer) { c.stdout, c.stderr = stdout, stderr }
+
+// environ is the environment the compiler's commands start from: the one
+// SetEnv gave, or the process's own.
+func (c *Compiler) environ() []string {
+	if c.env != nil {
+		return c.env
+	}
+	return os.Environ()
+}
+
+// outStream is where the compiler writes what goes to standard output.
+func (c *Compiler) outStream() io.Writer {
+	if c.stdout != nil {
+		return c.stdout
+	}
+	return os.Stdout
+}
+
+// errStream is where the compiler writes what goes to standard error.
+func (c *Compiler) errStream() io.Writer {
+	if c.stderr != nil {
+		return c.stderr
+	}
+	return os.Stderr
 }
 
 // SetPropSeed fixes the seed the prop_ functions of a test run draw their
@@ -254,7 +311,7 @@ func (c *Compiler) Build(srcPath, outputPath string) error {
 	cmd.Stderr = &buildOut
 	err = cmd.Run()
 	if buildOut.Len() > 0 {
-		fmt.Fprint(os.Stderr, explainBuildErrors(buildOut.String(), goCode, string(source), filepath.Base(srcPath)))
+		fmt.Fprint(c.errStream(), explainBuildErrors(buildOut.String(), goCode, string(source), filepath.Base(srcPath)))
 	}
 	if err != nil {
 		return site.withGoWorkNote(fmt.Errorf("error: go build failed: %w", err))
@@ -288,9 +345,10 @@ func (c *Compiler) Run(srcPath string, args ...string) error {
 	}
 
 	cmd := exec.Command(tmpBin.Name(), args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout = c.outStream()
+	cmd.Stderr = c.errStream()
 	cmd.Stdin = os.Stdin
+	cmd.Env = c.env
 	return cmd.Run()
 }
 
@@ -419,7 +477,7 @@ func (c *Compiler) BuildTest(srcPath, outputPath string) error {
 
 	c.logger.Debug("building test", "output", absOutput)
 	cmd := c.goCommand(tmpDir, "build", "-o", absOutput, ".")
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = c.errStream()
 	if err := cmd.Run(); err != nil {
 		return site.withGoWorkNote(fmt.Errorf("error: go build failed: %w", err))
 	}
@@ -499,14 +557,14 @@ func (c *Compiler) RunFuzz(srcPath, fuzzTime string) error {
 	// Run each fuzz function individually (Go requires -fuzz to match exactly one target)
 	for _, name := range fuzzNames {
 		c.logger.Debug("running fuzz", "target", name, "fuzztime", fuzzTime)
-		fmt.Fprintf(os.Stdout, "  --- %s ---\n", name)
+		fmt.Fprintf(c.outStream(), "  --- %s ---\n", name)
 		cmd := c.goCommand(tmpDir, "test",
 			// -run keeps the other targets' seed corpora out of this run: without
 			// it a failing seed of FuzzB is reported as FuzzA's failure.
 			fmt.Sprintf("-run=^%s$", regexp.QuoteMeta(name)),
 			fmt.Sprintf("-fuzz=^%s$", regexp.QuoteMeta(name)), fmt.Sprintf("-fuzztime=%s", fuzzTime))
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
+		cmd.Stdout = c.outStream()
+		cmd.Stderr = c.errStream()
 		if err := cmd.Run(); err != nil {
 			return site.withGoWorkNote(fmt.Errorf("error: fuzz %s failed: %w", name, err))
 		}
@@ -543,10 +601,10 @@ func (c *Compiler) RunTest(srcPath string) error {
 	}
 
 	cmd := exec.Command(tmpBin.Name())
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout = c.outStream()
+	cmd.Stderr = c.errStream()
 	cmd.Stdin = os.Stdin
-	cmd.Env = os.Environ()
+	cmd.Env = c.environ()
 	if c.coverProfile != "" {
 		cmd.Env = append(cmd.Env, "WHISKER_COVERPROFILE="+c.coverProfile)
 	}
@@ -643,7 +701,7 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 
 	binPath := filepath.Join(tmpDir, "mutant_test")
 	buildCmd := c.goCommand(tmpDir, "build", "-o", binPath, ".")
-	buildCmd.Stderr = os.Stderr
+	buildCmd.Stderr = c.errStream()
 	if err := buildCmd.Run(); err != nil {
 		return site.withGoWorkNote(fmt.Errorf("error: go build failed: %w", err))
 	}
@@ -654,7 +712,7 @@ func (c *Compiler) RunMutationTest(sourcePath string, testPaths []string) error 
 	results := runner.RunAll(mutants)
 
 	// Report
-	mutation.Report(os.Stdout, mutants, results)
+	mutation.Report(c.outStream(), mutants, results)
 	return nil
 }
 
@@ -819,15 +877,18 @@ func companionSourcePath(testPath, ext string) string {
 // findModuleRoot locates the whisker source tree to compile against, or returns ""
 // when there is none in scope.
 //
-// It searches upward from the working directory and from the compiler binary's
-// own location, so both `whisker run` inside a checkout and `go run ./cmd/whisker`
-// are covered. Crucially it only accepts a directory that really is the whisker
-// module: any other go.mod (the user's own project, or a parent directory that
-// merely happens to have one) is ignored, because pointing the generated
-// `replace` at it produces a go.mod that cannot resolve runtime/rt.
+// It searches upward from the working directory (the one SetDir gave, if any)
+// and from the compiler binary's own location, so both `whisker run` inside a
+// checkout and `go run ./cmd/whisker` are covered. Crucially it only accepts a
+// directory that really is the whisker module: any other go.mod (the user's own
+// project, or a parent directory that merely happens to have one) is ignored,
+// because pointing the generated `replace` at it produces a go.mod that cannot
+// resolve runtime/rt.
 func (c *Compiler) findModuleRoot() string {
 	var starts []string
-	if wd, err := os.Getwd(); err == nil {
+	if c.dir != "" {
+		starts = append(starts, c.dir)
+	} else if wd, err := os.Getwd(); err == nil {
 		starts = append(starts, wd)
 	}
 	if exe, err := os.Executable(); err == nil {

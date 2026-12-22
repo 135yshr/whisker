@@ -8,6 +8,7 @@ import (
 // A pointer is not a type a program writes: a Go pointer to a number comes
 // across as a value and its target is read with .deref().
 func TestPointerTypeCannotBeWritten(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"fn f(p *Int) Int { 1 }\n",
 		"fn f(p Int) *Int { p }\n",

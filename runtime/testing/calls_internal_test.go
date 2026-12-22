@@ -12,6 +12,7 @@ import (
 // call is given: the bytes of a string that is not UTF-8, a float's bits, a
 // tuple inside a list.
 func TestATokenReadsBackAsTheValue(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		typeName string
 		v        rt.Value
@@ -50,6 +51,7 @@ func TestATokenReadsBackAsTheValue(t *testing.T) {
 // function's own requires refuses, a defect by the kind a Lean model names
 // it, a Go panic, a contract broken, and a call it cannot make.
 func TestServeCallsAnswersEachCall(t *testing.T) {
+	t.Parallel()
 	div := CallTarget{Name: "div", Params: []string{"a", "b"}, TypeNames: []string{"int", "int"},
 		Fn: func(args ...rt.Value) rt.Value {
 			a, b := args[0].(*rt.Int).Val, args[1].(*rt.Int).Val
@@ -87,6 +89,7 @@ func TestServeCallsAnswersEachCall(t *testing.T) {
 // DefectKind names a defect by what its message says, as the Lean model
 // names the kinds; a Go panic that says none of those is a panic.
 func TestDefectKindNamesTheKind(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		msg     string
 		goPanic bool
@@ -117,6 +120,7 @@ func TestDefectKindNamesTheKind(t *testing.T) {
 // with says, as the Lean model writes Go's panic: through the bridge and
 // called directly alike. A run-time error of Go is named by what it is.
 func TestAGoPanicIsAPanicWhateverItSays(t *testing.T) {
+	t.Parallel()
 	explicit := func() int { panic("division by zero") }
 	runtimeErr := func() int {
 		xs := []int{1}

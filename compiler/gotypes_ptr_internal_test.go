@@ -9,6 +9,7 @@ import (
 // A pointer to a number or text is a Go value of its own: the program reads
 // what it points at with .deref(), and it can be nil.
 func TestMapPointerToPlainKindToAPointerType(t *testing.T) {
+	t.Parallel()
 	for decl, want := range map[string]string{
 		"*int": "*int", "*uint64": "*uint", "*float64": "*float", "*string": "*string", "*bool": "*bool",
 	} {
@@ -28,6 +29,7 @@ func TestMapPointerToPlainKindToAPointerType(t *testing.T) {
 }
 
 func TestMapPointerToPlainKindHasDeref(t *testing.T) {
+	t.Parallel()
 	g := mapped(t, "", "*int").(types.GoType)
 	sel, ok := g.Members.Lookup("Deref")
 	if !ok || sel.Func == nil || len(sel.Func.Results) != 1 || !sel.Func.Results[0].Equals(types.IntType{}) {
@@ -36,6 +38,7 @@ func TestMapPointerToPlainKindHasDeref(t *testing.T) {
 }
 
 func TestMapPointerToNamedKindKeepsItsMethods(t *testing.T) {
+	t.Parallel()
 	g, ok := mapped(t, "import \"time\"", "*time.Duration").(types.GoType)
 	if !ok || g.Pointee == nil {
 		t.Fatalf("got %#v", g)
@@ -47,6 +50,7 @@ func TestMapPointerToNamedKindKeepsItsMethods(t *testing.T) {
 
 // A pointer to a record or a list is still read through.
 func TestMapPointerToOtherThingsIsStillReadThrough(t *testing.T) {
+	t.Parallel()
 	imports := "type S struct{ A int }\n"
 	for decl, want := range map[string]string{"*S": "p.S", "*[]int": "List[int]", "*[]string": "List[string]"} {
 		if got := mapped(t, imports, decl); got.String() != want {
@@ -58,6 +62,7 @@ func TestMapPointerToOtherThingsIsStillReadThrough(t *testing.T) {
 // Two pointers are the same type only when the Go type pointed at is: a *int
 // is not a *int64, though both read as an int.
 func TestMapPointerKeepsGoIdentity(t *testing.T) {
+	t.Parallel()
 	if mapped(t, "", "*int").Equals(mapped(t, "", "*int64")) {
 		t.Error("*int and *int64 are the same type")
 	}

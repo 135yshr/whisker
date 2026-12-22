@@ -24,6 +24,7 @@ func dirNames(t *testing.T, dir string) []string {
 // [5] When the replacement cannot be made, the original file is as it was and
 // no temporary file is left.
 func TestWriteFormattedKeepsOriginalWhenRenameFails(t *testing.T) {
+	// Not parallel: replaces renameFile, which every write reads.
 	dir := t.TempDir()
 	path := filepath.Join(dir, "x.wsk")
 	if err := os.WriteFile(path, []byte("old\n"), 0o644); err != nil {
@@ -47,6 +48,7 @@ func TestWriteFormattedKeepsOriginalWhenRenameFails(t *testing.T) {
 // [5b] A directory that cannot be written to is an error, and the original
 // stays. (Skipped for root, which can write anywhere.)
 func TestWriteFormattedInUnwritableDirectory(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("directory permissions do not stop this user")
 	}
@@ -76,6 +78,7 @@ func TestWriteFormattedInUnwritableDirectory(t *testing.T) {
 
 // A result equal to the source writes nothing, not even a temporary file.
 func TestWriteFormattedSkipsUnchanged(t *testing.T) {
+	// Not parallel: replaces renameFile, which every write reads.
 	dir := t.TempDir()
 	path := filepath.Join(dir, "x.wsk")
 	if err := os.WriteFile(path, []byte("same\n"), 0o644); err != nil {

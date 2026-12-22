@@ -36,6 +36,7 @@ func (p Password) String() string { return p.value }
 `
 
 func TestThePasswordPackageIsRead(t *testing.T) {
+	t.Parallel()
 	r := newReader(t, map[string]string{"password/password.go": passwordGo})
 	f, rej := r.Read(module+"/password", "NewPassword")
 	if rej != nil {
@@ -67,6 +68,7 @@ func TestThePasswordPackageIsRead(t *testing.T) {
 // Only errors.New of a constant, never assigned in the module, is a sentinel;
 // two of a package with one message are two sentinels, told apart by ID.
 func TestASentinelIsAnErrorNothingAssigns(t *testing.T) {
+	t.Parallel()
 	r := newReader(t, map[string]string{
 		"e/e.go": "package e\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\n" +
 			"var ErrA = errors.New(\"a\")\n" +
@@ -116,12 +118,14 @@ func TestASentinelIsAnErrorNothingAssigns(t *testing.T) {
 // A package that imports the sentinel's package twice, under another name or
 // with a dot as well, may assign it through either: every name is looked at.
 func TestASentinelAssignedThroughASecondImportIsNotOne(t *testing.T) {
+	t.Parallel()
 	const e = "package e\n\nimport \"errors\"\n\nvar ErrX = errors.New(\"bad\")\n"
 	for name, other := range map[string]string{
 		"a second name": "package other\n\nimport (\n\t\"errors\"\n\n\tx \"example.com/m/e\"\n\ty \"example.com/m/e\"\n)\n\nfunc Set() error {\n\ty.ErrX = errors.New(\"changed\")\n\treturn x.ErrX\n}\n",
 		"a later dot":   "package other\n\nimport (\n\t\"errors\"\n\n\tx \"example.com/m/e\"\n\t. \"example.com/m/e\"\n)\n\nfunc Set() error {\n\tErrX = errors.New(\"changed\")\n\treturn x.ErrX\n}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			r := newReader(t, map[string]string{"e/e.go": e, "other/other.go": other})
 			_, rej := r.Sentinel(module+"/e", "ErrX")
 			if rej == nil || !strings.Contains(rej.Error(), "ErrX is assigned at other/other.go:11") {
@@ -135,6 +139,7 @@ func TestASentinelAssignedThroughASecondImportIsNotOne(t *testing.T) {
 // import makes visible, is not the sentinel: assigning it leaves the sentinel
 // one. A write to the sentinel itself next to them still counts.
 func TestALocalNameThatHidesTheImportIsNotTheSentinel(t *testing.T) {
+	t.Parallel()
 	const e = "package e\n\nimport \"errors\"\n\nvar ErrX = errors.New(\"bad\")\n"
 	const hides = "package other\n\nimport (\n\tx \"example.com/m/e\"\n\t. \"example.com/m/e\"\n)\n\n" +
 		"func Local() error {\n\tx := struct{ ErrX error }{}\n\tx.ErrX = nil\n\treturn x.ErrX\n}\n\n" +
@@ -171,6 +176,7 @@ func TestALocalNameThatHidesTheImportIsNotTheSentinel(t *testing.T) {
 // A value of an error type of the module, put where an error goes, is not
 // read: what is read of an error is nil or a sentinel (#199).
 func TestAnErrorTypeOfTheModuleIsNotRead(t *testing.T) {
+	t.Parallel()
 	r := newReader(t, map[string]string{
 		"e/e.go": "package e\n\ntype Code int\n\nfunc (c Code) Error() string { return \"code\" }\n\n" +
 			"type Bad struct{ N int }\n\nfunc (b *Bad) Error() string { return \"bad\" }\n\n" +

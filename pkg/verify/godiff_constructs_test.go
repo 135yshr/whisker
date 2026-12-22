@@ -102,6 +102,7 @@ func Iota%[1]s(a %[2]s) %[2]s { return a + k2%[1]s - k1%[1]s }
 // what it does in Go, on the edges of the types and on numbers drawn at
 // random.
 func TestEveryGoConstructAgreesWithGo(t *testing.T) {
+	t.Parallel()
 	lib, names := constructsLib()
 	qualified := make([]string, len(names))
 	for i, n := range names {
@@ -114,7 +115,7 @@ func TestEveryGoConstructAgreesWithGo(t *testing.T) {
 	for _, f := range funcs {
 		t.Run(f.Qualified, func(t *testing.T) {
 			t.Parallel()
-			m, err := verify.DiffGo(f, run, z3, 1, verify.DefaultGoCases)
+			m, err := verify.DiffGoWithin(f, run, z3, 1, verify.DefaultGoCases, diffTime)
 			if err != nil {
 				t.Fatal(err)
 			}

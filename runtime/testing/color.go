@@ -19,10 +19,16 @@ const (
 // terminal says it is dumb. Output captured into a file, a pipe or a buffer
 // stays plain text.
 func colored(w io.Writer) bool {
-	if _, ok := os.LookupEnv("NO_COLOR"); ok {
+	return coloredIn(w, os.LookupEnv)
+}
+
+// coloredIn is colored reading the environment through lookupEnv, so that a
+// test can hand it the variables rather than set them for the whole process.
+func coloredIn(w io.Writer, lookupEnv func(string) (string, bool)) bool {
+	if _, ok := lookupEnv("NO_COLOR"); ok {
 		return false
 	}
-	if os.Getenv("TERM") == "dumb" {
+	if term, _ := lookupEnv("TERM"); term == "dumb" {
 		return false
 	}
 	f, ok := w.(*os.File)

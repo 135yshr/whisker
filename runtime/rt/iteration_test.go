@@ -11,6 +11,7 @@ func ints(ns ...int64) *List {
 }
 
 func TestRange(t *testing.T) {
+	t.Parallel()
 	if got := Range(NewInt(2), NewInt(5)).String(); got != "[2, 3, 4]" {
 		t.Errorf("range(2, 5) = %s", got)
 	}
@@ -23,6 +24,7 @@ func TestRange(t *testing.T) {
 }
 
 func TestRangeNeedsInts(t *testing.T) {
+	t.Parallel()
 	if _, ok := defectAsFailure(func() Value { return Range(NewString("a"), NewInt(2)) }).(*Failure); !ok {
 		t.Error("range(\"a\", 2) should be a defect")
 	}
@@ -32,6 +34,7 @@ func TestRangeNeedsInts(t *testing.T) {
 }
 
 func TestFlatMap(t *testing.T) {
+	t.Parallel()
 	dup := NewFuncWithArity("dup", 1, func(a ...Value) Value {
 		return NewList(a[0], a[0])
 	})
@@ -45,6 +48,7 @@ func TestFlatMap(t *testing.T) {
 }
 
 func TestEachCallsInOrder(t *testing.T) {
+	t.Parallel()
 	var seen []int64
 	f := NewFuncWithArity("note", 1, func(a ...Value) Value {
 		seen = append(seen, a[0].(*Int).Val)
@@ -59,6 +63,7 @@ func TestEachCallsInOrder(t *testing.T) {
 }
 
 func TestKeys(t *testing.T) {
+	t.Parallel()
 	m := NewMap(map[string]Value{"b": NewInt(2), "a": NewInt(1), "c": NewInt(3)})
 	if got := Keys(m).String(); got != "[a, b, c]" {
 		t.Errorf("keys = %s", got)

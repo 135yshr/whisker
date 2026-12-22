@@ -3,6 +3,7 @@ package rt
 import "testing"
 
 func TestMatchValueOfAnotherKindIsFalse(t *testing.T) {
+	t.Parallel()
 	some := NewStruct("Some", []string{"value"}, NewInt(1))
 	for name, c := range map[string]struct {
 		v, lit Value

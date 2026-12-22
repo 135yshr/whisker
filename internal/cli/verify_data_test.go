@@ -10,6 +10,7 @@ import (
 // A function over a struct or an Option is proved under -strict, as `whisker
 // check` runs it, and not skipped (#31).
 func TestVerifyProvesFunctionsOverStructsAndOptions(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, `type Point struct { x Int, y Int }
 

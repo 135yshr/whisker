@@ -38,6 +38,7 @@ func Turkish(r rune) rune {
 // which (#119). What it does not read it cannot take to be pure, so the check
 // refuses them before any proof, -strict or not.
 func TestStrictRefusesWhatIsNotModeledOfStrings(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+

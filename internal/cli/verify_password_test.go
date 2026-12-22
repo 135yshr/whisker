@@ -28,11 +28,12 @@ func passwordApp(t *testing.T, edit func(string) string) string {
 }
 
 // replaceOnce is an edit that replaces old, which must be there, by with.
+// It fails t, and does not stop it: it runs in t's subtests.
 func replaceOnce(t *testing.T, old, with string) func(string) string {
 	t.Helper()
 	return func(src string) string {
 		if !strings.Contains(src, old) {
-			t.Fatalf("%q is not in password.go", old)
+			t.Errorf("%q is not in password.go", old)
 		}
 		return strings.Replace(src, old, with, 1)
 	}
@@ -52,6 +53,7 @@ const (
 // -timeout gives the evaluation the solver's time when that is longer. It
 // still has to be proved: an unknown fails it.
 func TestCheckProvesThePasswordTheoremsAgainstTheGoCode(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := passwordApp(t, func(s string) string { return s })
@@ -81,9 +83,10 @@ func TestCheckProvesThePasswordTheoremsAgainstTheGoCode(t *testing.T) {
 // past 30 seconds when CI runs the packages that call z3 at once, so the test
 // gives it more.
 func TestAPlantedBugInThePasswordPackageIsACounterexampleGoConfirms(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	t.Setenv("WHISKER_PROP_COUNT", "1")
+	setenv(t, "WHISKER_PROP_COUNT", "1")
 	for _, c := range []struct {
 		name string
 		edit func(string) string
@@ -96,9 +99,14 @@ func TestAPlantedBugInThePasswordPackageIsACounterexampleGoConfirms(t *testing.T
 		{"the checks swapped", replaceOnce(t, passwordLoop+passwordLen, passwordLen+passwordLoop), "breaks: PASSWORD-1 (ensures result)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			path := passwordApp(t, c.edit)
 			before := snapshot(t, filepath.Dir(path))
-			out, errs, code := verifyIn(t, "-timeout", "120s", path)
+			// The cases run side by side, and beside the other tests: z3 is
+			// given the time a busy machine needs to find the counterexample
+			// of PASSWORD-3, which it finds in seconds on an idle one, and
+			// which ran past 120s under that load (see #191).
+			out, errs, code := verifyIn(t, "-timeout", "300s", path)
 			if code != 1 || !strings.Contains(out, c.want) || !strings.Contains(out, "confirmed by a run") {
 				t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 			}
@@ -135,6 +143,7 @@ func Pick(n int) (int, error) {
 // proved, one that it is ErrB is refuted with the input, and comparing its
 // message still finds the message.
 func TestTwoSentinelsWithOneMessageAreToldApart(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	head := "import go \"example.com/app/twin\"\n\n"
@@ -162,6 +171,7 @@ func TestTwoSentinelsWithOneMessageAreToldApart(t *testing.T) {
 // Where the proof does not know which Go error a value holds, == with a
 // sentinel is refused, not read as a comparison of messages.
 func TestAnErrorOfUnknownIdentityIsNotComparedWithASentinel(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/twin\"\n\nfn isA(n Int) Bool\n  requires n > 0\n  ensures result\n{\n  r := if n > 5 { twin.pick(n) } else { twin.pick(n + 1) }\n  match r {\n    Ok(u) => false\n    Err(e) => e == twin.errA\n  }\n}\n")
@@ -207,6 +217,7 @@ func Enc(n int) (string, error) {
 // sentinel is compared as a Go error, as the program does, never by its
 // message.
 func TestAnErrorThatMayWrapASentinelIsNotProved(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/js\"\nimport go \"example.com/app/twin\"\n\n"+
@@ -229,6 +240,7 @@ func TestAnErrorThatMayWrapASentinelIsNotProved(t *testing.T) {
 // library made would be one symbol for every element, where Go's answers may
 // differ: the comparison is refused there.
 func TestAnErrorComparedForEachElementIsNotProved(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/js\"\n\n"+
@@ -243,6 +255,7 @@ func TestAnErrorComparedForEachElementIsNotProved(t *testing.T) {
 // Two sentinels named in a function given to map are known for every
 // element, with nothing left open: their comparison is not refused there.
 func TestTwoSentinelsComparedForEachElementAreProved(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/twin\"\n\n"+
@@ -259,6 +272,7 @@ func TestTwoSentinelsComparedForEachElementAreProved(t *testing.T) {
 // there, at least where the function's types are known, and a sentinel is
 // not it. Such a comparison is refused, not proved by identity.
 func TestAnErrorIsNotKnownThroughAStringBoundary(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/twin\"\n\n"+

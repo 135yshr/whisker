@@ -13,6 +13,7 @@ import (
 // The runs of each classification and case mapping are the unicode
 // package's, at every code point and at some that are not.
 func TestTheRunsAreTheUnicodePackages(t *testing.T) {
+	t.Parallel()
 	classes := map[string]func(rune) bool{
 		"IsControl": unicode.IsControl, "IsDigit": unicode.IsDigit, "IsGraphic": unicode.IsGraphic,
 		"IsLetter": unicode.IsLetter, "IsLower": unicode.IsLower, "IsMark": unicode.IsMark,
@@ -66,6 +67,7 @@ func TestTheRunsAreTheUnicodePackages(t *testing.T) {
 // The solver's functions answer as the runs do at the edges of each run, the
 // code points where a binary search goes one way or the other.
 func TestTheSolversUnicodeIsTheRuns(t *testing.T) {
+	// Not parallel: it runs eight solvers at once itself, each held to 60s, which the load of parallel tests made it run past.
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")

@@ -7,6 +7,7 @@ import (
 )
 
 func TestRuneType(t *testing.T) {
+	t.Parallel()
 	r := types.RuneType{}
 	if r.String() != "rune" {
 		t.Errorf("String = %q", r.String())

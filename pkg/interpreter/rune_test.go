@@ -3,6 +3,7 @@ package interpreter
 import "testing"
 
 func TestRuneInTheInterpreter(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, src, want string }{
 		{"print", "print('a', 'あ')\n", "a あ\n"},
 		{"list", "print(['a', 'b'])\n", "[a, b]\n"},

@@ -6,6 +6,7 @@ import (
 )
 
 func TestTupleValuesPrintAndCompare(t *testing.T) {
+	t.Parallel()
 	got := run(t, `p := (1, "a")
 print(p)
 print(p == (1, "a"))
@@ -21,6 +22,7 @@ print(())
 }
 
 func TestTupleBindingTakesApart(t *testing.T) {
+	t.Parallel()
 	got := run(t, `(a, b) := (1, "x")
 ((c, d), _) := ((2, 3), 4)
 print(a, b, c + d)
@@ -38,6 +40,7 @@ print(b2, a2)
 }
 
 func TestTuplePatternsMatchByPosition(t *testing.T) {
+	t.Parallel()
 	prelude := `fn classify(p (Int, Int)) String {
   match p {
     (0, 0) => "origin",
@@ -62,6 +65,7 @@ func TestTuplePatternsMatchByPosition(t *testing.T) {
 }
 
 func TestTuplePatternWithResultsIsExhaustive(t *testing.T) {
+	t.Parallel()
 	src := `fn both(a Result[Int, String], b Result[Int, String]) String {
   match (a, b) {
     (Ok(x), Ok(y)) => "ok " + toString(x + y),
@@ -82,6 +86,7 @@ print(both(Err("a"), Err("b")))
 }
 
 func TestSelfTailCallInATupleArm(t *testing.T) {
+	t.Parallel()
 	got := run(t, `fn count(p (Int, Int)) Int {
   match p {
     (0, acc) => acc,
@@ -96,6 +101,7 @@ print(count((100000, 0)))
 }
 
 func TestPartitionSplitsInOrder(t *testing.T) {
+	t.Parallel()
 	got := run(t, `(oks, errs) := partition([Ok(1), Err("a"), Ok(2), Err("b")])
 print(oks)
 print(errs)
@@ -110,6 +116,7 @@ print(allOk, none)
 }
 
 func TestPartitionOfSomethingElseIsADefect(t *testing.T) {
+	t.Parallel()
 	_, err := runErr(t, "print(partition([1, 2]))\n")
 	if err == nil || !strings.Contains(err.Error(), "partition") {
 		t.Errorf("got %v", err)

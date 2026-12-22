@@ -12,6 +12,7 @@ import (
 // A prop function is told by its name: propA is registered as a property, with
 // its parameters and the types generated for them.
 func TestPropFunctionIsRegisteredByItsName(t *testing.T) {
+	t.Parallel()
 	src := "fn propA(x Int, s String) {\n  seed(1, \"a\")\n  assert(x == x)\n}\n"
 	out, err := whiskerCompiler().CompileTestToGo(src, "p_test.wsk")
 	if err != nil {
@@ -46,6 +47,7 @@ func runProps(t *testing.T, src string, env ...string) (out string, failed bool)
 }
 
 func TestPropPassesAndReportsTheCaseCount(t *testing.T) {
+	t.Parallel()
 	out, failed := runProps(t, `
 fn propOrderIsSymmetric(a Int, b Int) {
   assert((a < b) == (b > a))
@@ -65,6 +67,7 @@ testPlain := test("test_plain", fn() {
 }
 
 func TestPropCountFlagAndSeedAreHonoured(t *testing.T) {
+	t.Parallel()
 	src := `
 fn propOk(a Int) {
   assert(a == a)
@@ -80,6 +83,7 @@ fn propOk(a Int) {
 }
 
 func TestPropFailureIsShrunkAndReportsTheSeed(t *testing.T) {
+	t.Parallel()
 	src := `
 fn propSmall(x Int) {
   assert(x < 10, "too big")
@@ -101,6 +105,7 @@ fn propSmall(x Int) {
 }
 
 func TestPropExamplesRunFirstAndAreNotCounted(t *testing.T) {
+	t.Parallel()
 	out, failed := runProps(t, `
 fn propExample(x Int, y Int) {
   seed(3, 4)
@@ -122,6 +127,7 @@ fn propExample(x Int) {
 }
 
 func TestPropHandledErrIsNotAFailure(t *testing.T) {
+	t.Parallel()
 	out, failed := runProps(t, `
 fn refuseZero(x Int) Result[Int, String] {
   if x == 0 {
@@ -142,6 +148,7 @@ fn propRecovered(x Int) {
 }
 
 func TestPropRejectsWhatItCannotGenerate(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct{ src, want string }{
 		"no annotation": {"fn propA(x) {\n assert(true)\n}\n", "type annotation"},
 		"no parameters": {"fn propB() {\n assert(true)\n}\n", "takes no parameters"},
@@ -150,6 +157,7 @@ func TestPropRejectsWhatItCannotGenerate(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			_, err := whiskerCompiler().CompileTestToGo(tc.src, "p_test.wsk")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("want error containing %q, got %v", tc.want, err)

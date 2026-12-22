@@ -5,6 +5,7 @@ import "testing"
 // A nested function is not held to a top-level function of the same name, and a
 // return-type mismatch is blamed on the line that returned it.
 func TestTypedReturnChecksFollowTheDeclarationThatRuns(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		source  string
@@ -26,6 +27,7 @@ func TestTypedReturnChecksFollowTheDeclarationThatRuns(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			for _, backend := range []struct {
 				name string
 				run  func(*testing.T, string) (string, string)

@@ -5,6 +5,7 @@ import (
 )
 
 func TestFormatContractClauses(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		input string
@@ -48,6 +49,7 @@ func TestFormatContractClauses(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := plain(tc.input, "test")
 			if got != tc.want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, tc.want)

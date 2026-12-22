@@ -23,6 +23,7 @@ const F = 1 << 70 * 1.5
 // An untyped Go integer constant past the largest Int, up to the largest
 // UInt, is a UInt; every other constant keeps the type Go gives it.
 func TestGoConstantsThatFitUInt64ButNotInt64AreUInt(t *testing.T) {
+	t.Parallel()
 	m := memSource{"example.com/p": memPackage(t, "example.com/p", uintConstGo)}
 	gp := newGoPackages(m, m.load)
 	for written, want := range map[string]string{

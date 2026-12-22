@@ -17,7 +17,7 @@ import (
 )
 
 func runVerifyCommand(args []string) {
-	os.Exit(runVerify(args, outOut, errOut))
+	os.Exit(runVerify(&runEnv{}, args, outOut, errOut))
 }
 
 // parseTimeout reads -timeout: a Go duration (10s, 500ms) or a bare number of
@@ -40,7 +40,7 @@ func parseTimeout(s string) (time.Duration, error) {
 // with none is proved for its divisions and for the requires of what it calls.
 // A skipped (not translated, so not proved) function with a contract is a
 // failure too under -strict; one without a contract is only reported.
-func runVerify(args []string, stdout, stderr io.Writer) int {
+func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	timeout := verify.DefaultTimeout
 	strict, try := false, true
 	var seed *uint64
@@ -101,7 +101,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 	}
 	// The Go functions a proof reads are compared with their model on inputs
 	// drawn from a seed, as a prop_ function's are (see propSettings).
-	settings := &propSettings{given: seed}
+	settings := e.propSettings(seed)
 
 	// With no files, verify reads ./... : subdirectories are not left out of a gate.
 	if len(patterns) == 0 {

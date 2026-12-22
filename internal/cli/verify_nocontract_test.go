@@ -12,6 +12,7 @@ import (
 // -no-try, as what is checked is what the proof says; a run would find the
 // zero.
 func TestACallerOfACalleeWithNoContractIsNotProvedWhenTheCalleeFails(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	out, code := verifyFile(t, dialect.Whisker, `fn helper(x Int) Int {
   10 / x

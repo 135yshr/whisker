@@ -40,6 +40,7 @@ func Grow(xs []int) []int {
 // and the reason: the reader does not read the Go function, so it is not
 // known to be pure (#118).
 func TestStrictRefusesGoTheReaderDoesNotRead(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+

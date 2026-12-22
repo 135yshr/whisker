@@ -31,6 +31,7 @@ func strs(vs []rt.Value) []string {
 }
 
 func TestGenSameSeedSameSequence(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"int", "float", "bool", "string", "list"} {
 		a, b := strs(genN(t, name, 42, 100)), strs(genN(t, name, 42, 100))
 		for i := range a {
@@ -42,6 +43,7 @@ func TestGenSameSeedSameSequence(t *testing.T) {
 }
 
 func TestGenIntEdges(t *testing.T) {
+	t.Parallel()
 	seen := map[int64]bool{}
 	for _, v := range genN(t, "int", 7, 100) {
 		seen[v.(*rt.Int).Val] = true
@@ -54,6 +56,7 @@ func TestGenIntEdges(t *testing.T) {
 }
 
 func TestGenStringEdgesAndMultibyte(t *testing.T) {
+	t.Parallel()
 	var empty, multi bool
 	for _, v := range genN(t, "string", 7, 100) {
 		s := v.(*rt.String).Val
@@ -69,6 +72,7 @@ func TestGenStringEdgesAndMultibyte(t *testing.T) {
 }
 
 func TestGenListEdgesAndLength(t *testing.T) {
+	t.Parallel()
 	var empty bool
 	for _, v := range genN(t, "list", 7, 100) {
 		n := len(v.(*rt.List).Items)
@@ -83,6 +87,7 @@ func TestGenListEdgesAndLength(t *testing.T) {
 }
 
 func TestGenForUnknown(t *testing.T) {
+	t.Parallel()
 	if _, ok := GenFor("nope"); ok {
 		t.Error("GenFor(nope) should fail")
 	}

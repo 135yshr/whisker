@@ -6,6 +6,7 @@ import "testing"
 // itself, and takes part in UInt arithmetic, in a typed function as well as at
 // the top level.
 func TestGoConstantPastInt64IsAUInt(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -15,6 +16,7 @@ func TestGoConstantPastInt64IsAUInt(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := runBinary(t, tt.src)
 			want := "18446744073709551615\n1023\n18446744073709551615\n"
 			if got.status != 0 || got.stdout != want {

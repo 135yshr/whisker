@@ -6,6 +6,7 @@ import (
 )
 
 func TestMatchRangeValueUInt(t *testing.T) {
+	t.Parallel()
 	u := func(x uint64) Value { return NewUInt(x) }
 	tests := []struct {
 		name         string

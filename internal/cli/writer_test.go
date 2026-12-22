@@ -12,6 +12,7 @@ import (
 // A file the compiler could not read is named as it is, with the cause after
 // it.
 func TestAFileThatCannotBeReadIsNamedAsItIs(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	cause := errors.New("open x: y.wsk: no such file or directory")
 
@@ -24,6 +25,7 @@ func TestAFileThatCannotBeReadIsNamedAsItIs(t *testing.T) {
 // The tool's own messages go through stdWriter; when the real writer fails,
 // the failure is handed back rather than swallowed.
 func TestStdWriterReportsAFailingWriter(t *testing.T) {
+	t.Parallel()
 	w := stdWriter{func() io.Writer { return failingWriter{} }}
 	n, err := w.Write([]byte("hello\n"))
 	if err == nil || n != 0 {

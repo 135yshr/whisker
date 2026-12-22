@@ -10,6 +10,7 @@ import (
 // A Go uint64 is a UInt in the interpreter too: it goes in as one and comes
 // out as one.
 func TestGoUint64IsAUInt(t *testing.T) {
+	t.Parallel()
 	table := GoPackages{
 		"strconv": {"FormatUint": reflect.ValueOf(strconv.FormatUint)},
 		"math":    {"MaxUint64": reflect.ValueOf(uint64(math.MaxUint64)), "Float64bits": reflect.ValueOf(math.Float64bits)},

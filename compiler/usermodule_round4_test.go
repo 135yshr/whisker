@@ -10,7 +10,8 @@ import (
 // [R2] A module the user's go.mod requires at the path the build module would
 // take does not become the build module: the build takes another name.
 func TestBuildModuleNameIsNotADependencyOfTheUsersModule(t *testing.T) {
-	offlineGo(t)
+	t.Parallel()
+	env := offlineGo(t)
 	root := t.TempDir()
 	writeModTree(t, root, map[string]string{
 		"wb/go.mod":              "module example.com/app/whisker_build\n\ngo 1.27\n",
@@ -20,7 +21,7 @@ func TestBuildModuleNameIsNotADependencyOfTheUsersModule(t *testing.T) {
 		"app/internal/calc/c.go": "package calc\n\nfunc Double(n int) int { return n * 2 }\n",
 		"app/main.wsk":           "import go \"example.com/app/use\"\nimport go \"example.com/app/internal/calc\"\n\nprint(calc.double(use.s()))\n",
 	})
-	out, err := buildAndRunFile(t, filepath.Join(root, "app", "main.wsk"))
+	out, err := buildAndRunFile(t, env, filepath.Join(root, "app", "main.wsk"))
 	if err != nil || out != "14\n" {
 		t.Fatalf("got %q, %v; want 14", out, err)
 	}
@@ -29,15 +30,16 @@ func TestBuildModuleNameIsNotADependencyOfTheUsersModule(t *testing.T) {
 // [R3] A .wsk in a subdirectory may import the internal packages a Go file in
 // that directory may, and not only those at the module's root.
 func TestWskInASubdirectoryImportsTheInternalPackagesBesideIt(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
-	offlineGo(t)
+	env := offlineGo(t)
 	app := myapp(t, "")
 	writeModTree(t, app, map[string]string{
 		"cmd/x/internal/y/y.go":      "package y\n\nfunc Nine() int { return 9 }\n",
 		"cmd/x/w/whisker_build/b.go": "package whisker_build\n",
 		"cmd/x/w/main.wsk":           "import go \"example.com/app/cmd/x/internal/y\"\n\nprint(y.nine())\n",
 	})
-	out, err := buildAndRunFile(t, filepath.Join(app, "cmd", "x", "w", "main.wsk"))
+	out, err := buildAndRunFile(t, env, filepath.Join(app, "cmd", "x", "w", "main.wsk"))
 	if err != nil || out != "9\n" {
 		t.Fatalf("got %q, %v; want 9", out, err)
 	}
@@ -45,7 +47,7 @@ func TestWskInASubdirectoryImportsTheInternalPackagesBesideIt(t *testing.T) {
 	writeModTree(t, app, map[string]string{
 		"cmd/x/internal/Tool/main.wsk": "import go \"example.com/app/cmd/x/internal/y\"\n\nprint(y.nine())\n",
 	})
-	out, err = buildAndRunFile(t, filepath.Join(app, "cmd", "x", "internal", "Tool", "main.wsk"))
+	out, err = buildAndRunFile(t, env, filepath.Join(app, "cmd", "x", "internal", "Tool", "main.wsk"))
 	if err != nil || out != "9\n" {
 		t.Fatalf("got %q, %v; want 9", out, err)
 	}
@@ -57,7 +59,7 @@ func TestWskInASubdirectoryImportsTheInternalPackagesBesideIt(t *testing.T) {
 		"cmd/a~b/main.wsk":              "import go \"example.com/app/cmd/a~b/internal/calc\"\n\nprint(calc.ten())\n",
 	})
 	for _, dir := range []string{"a+b", "a~b"} {
-		out, err = buildAndRunFile(t, filepath.Join(app, "cmd", dir, "main.wsk"))
+		out, err = buildAndRunFile(t, env, filepath.Join(app, "cmd", dir, "main.wsk"))
 		if err != nil || out != "10\n" {
 			t.Fatalf("%s: got %q, %v; want 10", dir, out, err)
 		}
@@ -68,8 +70,9 @@ func TestWskInASubdirectoryImportsTheInternalPackagesBesideIt(t *testing.T) {
 // through that replace, whether its directory is inside the module or beside
 // it: it is not refused as a package the module lacks.
 func TestNestedModuleTheUsersGoModProvides(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
-	offlineGo(t)
+	env := offlineGo(t)
 	for name, files := range map[string]map[string]string{
 		"inside": {
 			"app/go.mod":       "module example.com/app\n\ngo 1.27\n\nrequire example.com/app/sub v0.0.0\n\nreplace example.com/app/sub => ./sub\n",
@@ -85,9 +88,10 @@ func TestNestedModuleTheUsersGoModProvides(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			writeModTree(t, root, files)
-			out, err := buildAndRunFile(t, filepath.Join(root, "app", "main.wsk"))
+			out, err := buildAndRunFile(t, env, filepath.Join(root, "app", "main.wsk"))
 			if err != nil || out != "1\n" {
 				t.Fatalf("got %q, %v; want 1", out, err)
 			}

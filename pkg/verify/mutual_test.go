@@ -13,6 +13,7 @@ import (
 // of a member has a decrease obligation, and the members are listed as the
 // group, not as callees proved on their own.
 func TestMutualRecursionIsTranslatedAsAGroup(t *testing.T) {
+	t.Parallel()
 	src := "fn isEven(n Int) Bool\n  requires n >= 0\n{\n  if n == 0 { true } else { isOdd(n - 1) }\n}\nfn isOdd(n Int) Bool\n  requires n >= 0\n{\n  if n == 0 { false } else { isEven(n - 1) }\n}\n"
 	prog, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) > 0 {

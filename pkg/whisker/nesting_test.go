@@ -13,12 +13,14 @@ func nestedParens(n int) string {
 
 // Expressions may be nested 1000 deep and no deeper.
 func TestParserAcceptsNestingUpToTheLimit(t *testing.T) {
+	t.Parallel()
 	if _, errs := whisker.Parse(nestedParens(whisker.MaxNesting), "deep.wsk"); len(errs) != 0 {
 		t.Fatalf("%d levels of parentheses: %v", whisker.MaxNesting, errs)
 	}
 }
 
 func TestParserRefusesNestingPastTheLimit(t *testing.T) {
+	t.Parallel()
 	_, errs := whisker.Parse(nestedParens(whisker.MaxNesting+1), "deep.wsk")
 	if len(errs) != 1 {
 		t.Fatalf("got %d errors, want 1: %v", len(errs), errs)
@@ -33,6 +35,7 @@ func TestParserRefusesNestingPastTheLimit(t *testing.T) {
 }
 
 func TestParserSurvivesAMillionLevels(t *testing.T) {
+	t.Parallel()
 	_, errs := whisker.Parse(nestedParens(1_000_000), "deep.wsk")
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, "nested too deeply") {
 		t.Fatalf("errors = %v, want the one about nesting", errs)
@@ -41,6 +44,7 @@ func TestParserSurvivesAMillionLevels(t *testing.T) {
 
 // Blocks count as well as expressions.
 func TestParserCountsBlocks(t *testing.T) {
+	t.Parallel()
 	nested := func(n int) string {
 		return strings.Repeat("if true {\n", n) + "print(1)\n" + strings.Repeat("}\n", n)
 	}
@@ -56,6 +60,7 @@ func TestParserCountsBlocks(t *testing.T) {
 // A chain of operators nests as deep as it is long, though it is read in a
 // loop: a chain of 1000 terms passes and 1001 does not.
 func TestParserCountsChainsOfOperators(t *testing.T) {
+	t.Parallel()
 	chains := map[string]func(n int) string{
 		"sum":    func(n int) string { return "x := 1" + strings.Repeat(" + 1", n-1) + "\n" },
 		"pipe":   func(n int) string { return "x := 1" + strings.Repeat(" |> f", n-1) + "\n" },
@@ -65,6 +70,7 @@ func TestParserCountsChainsOfOperators(t *testing.T) {
 	}
 	for name, chain := range chains {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if _, errs := whisker.Parse(chain(whisker.MaxNesting), "deep.wsk"); len(errs) != 0 {
 				t.Fatalf("%d terms: %v", whisker.MaxNesting, errs)
 			}

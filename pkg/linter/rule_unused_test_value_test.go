@@ -6,6 +6,7 @@ import "testing"
 // test's name reads the binding; neither is reported as unused, nor is
 // another name for a test or a test a function returns.
 func TestUnusedVarLeavesTestsAndTheirNamesAlone(t *testing.T) {
+	t.Parallel()
 	src := "pins := 3\n" +
 		"one := test(\"{pins} pins\", fn() { assert(true) })\n" +
 		"group := describe(\"g\", [test(\"x\", fn() { assert(true) })])\n" +

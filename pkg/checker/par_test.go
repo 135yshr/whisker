@@ -9,6 +9,7 @@ import (
 // argument is a function the checker can show is pure: always, not only under
 // verify -strict.
 func TestParTakesOnlyPureFunctions(t *testing.T) {
+	t.Parallel()
 	runEffectCases(t, []effectCase{
 		{name: "two pure lambdas",
 			wsk: "(name, age) := par2(fn() { \"tama\" }, fn() { 3 })\nprint(name)\nprint(age + 1)\n"},
@@ -43,6 +44,7 @@ func TestParTakesOnlyPureFunctions(t *testing.T) {
 // The functions are checked where par2 .. par8 and parMap are called, so they
 // can only be called: held as a value, a function would reach them unchecked.
 func TestParCanOnlyBeCalled(t *testing.T) {
+	t.Parallel()
 	runEffectCases(t, []effectCase{
 		{name: "par2 bound to a name and called through it",
 			wsk:  "p := par2\nprint(p(fn() { print(1)\n 1 }, fn() { 2 }))\n",
@@ -62,6 +64,7 @@ func TestParCanOnlyBeCalled(t *testing.T) {
 
 // Each element of the answer has the type its function answers.
 func TestParAnswersATupleOfWhatTheFunctionsAnswer(t *testing.T) {
+	t.Parallel()
 	runEffectCases(t, []effectCase{
 		{name: "a declared type that fits",
 			wsk: "x (String, Int) := par2(fn() { \"tama\" }, fn() { 3 })\nprint(x)\n"},
@@ -95,6 +98,7 @@ func parSource(n int, last, lastType string) string {
 // Every one of par2 to par8 gives its tuple the types its functions answer, and
 // takes only pure functions, in the last position as in the first.
 func TestEveryParChecksItsTypesAndItsPurity(t *testing.T) {
+	t.Parallel()
 	for n := 2; n <= 8; n++ {
 		word := "par" + string(rune('0'+n))
 		runEffectCases(t, []effectCase{
@@ -115,6 +119,7 @@ func TestEveryParChecksItsTypesAndItsPurity(t *testing.T) {
 // be shown to be, through the names, the parameters, the bindings and the
 // branches it reaches the call by.
 func TestParFollowsWhatAFunctionCalls(t *testing.T) {
+	t.Parallel()
 	run := func(body string) string {
 		return "run := fn(u) {\n" + body + "\n}\nprint(run(fn() { 1 }))\n"
 	}
@@ -186,6 +191,7 @@ func TestParFollowsWhatAFunctionCalls(t *testing.T) {
 
 // What can be shown pure stays accepted, the same ways round.
 func TestParStillTakesWhatIsShownPure(t *testing.T) {
+	t.Parallel()
 	runStrictCases(t, []strictCase{
 		{name: "a function that calls a pure one",
 			wsk: "fn one() Int { 1 }\nfn two() Int { one() + 1 }\nprint(par2(one, two))\n"},

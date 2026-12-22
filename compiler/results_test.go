@@ -8,6 +8,7 @@ import (
 // A result is a value: it can sit in a variable, a list or an argument, and it
 // is read where it is used. Both backends treat it so.
 func TestAResultIsAValueHandledWhereItIsUsed(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		src    string
 		stdout string
@@ -39,6 +40,7 @@ show(half(6))
 // A `?` in the middle of a statement hands the Err on at that point: what is
 // written before it has run, in order, and what is written after it has not.
 func TestATryInTheMiddleOfAStatementKeepsTheOrderOfEvaluation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		src    string
 		stdout string
@@ -71,6 +73,7 @@ print(unwrapOr(g(-1), "failed"))
 // A `?` among a call's arguments runs after the arguments before it are
 // worked out and before the call, and an Err in it ends the caller with that Err.
 func TestATryInACallsArgumentsKeepsOrder(t *testing.T) {
+	t.Parallel()
 	src := `fn f(n Int) Result[Int, String] {
   if n < 0 { Err("neg") } else { Ok(n) }
 }
@@ -97,6 +100,7 @@ print(unwrapOr(t(-2), -1))
 // An index out of range is a defect on both backends;
 // nothing can catch it.
 func TestIndexMisuseIsADefect(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		src  string
 		want string
@@ -115,6 +119,7 @@ func TestIndexMisuseIsADefect(t *testing.T) {
 
 // A fully typed function that binds a Result keeps it until it is read.
 func TestATypedFunctionKeepsABoundResultUntilItIsHandled(t *testing.T) {
+	t.Parallel()
 	src := `fn f(n Int) Result[Int, String] {
   if n < 0 { Err("neg") } else { Ok(n) }
 }

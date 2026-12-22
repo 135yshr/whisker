@@ -11,6 +11,7 @@ func format(t *testing.T, input string) string {
 }
 
 func TestFormatBasicIndentation(t *testing.T) {
+	t.Parallel()
 	input := `fn greet(name String) String {
 "hello"
 }
@@ -26,6 +27,7 @@ func TestFormatBasicIndentation(t *testing.T) {
 }
 
 func TestFormatNestedIndentation(t *testing.T) {
+	t.Parallel()
 	input := `fn f(n Int) Int {
 if n > 0 {
 n
@@ -49,6 +51,7 @@ n
 }
 
 func TestFormatOperatorSpacing(t *testing.T) {
+	t.Parallel()
 	input := `x:=1+2
 `
 	want := `x := 1 + 2
@@ -60,6 +63,7 @@ func TestFormatOperatorSpacing(t *testing.T) {
 }
 
 func TestFormatCommentPreservation(t *testing.T) {
+	t.Parallel()
 	input := `// this is a comment
 x := 1
 `
@@ -73,6 +77,7 @@ x := 1
 }
 
 func TestFormatBlockCommentPreservation(t *testing.T) {
+	t.Parallel()
 	input := `/* block comment */
 x := 1
 `
@@ -86,6 +91,7 @@ x := 1
 }
 
 func TestFormatElseSameLine(t *testing.T) {
+	t.Parallel()
 	input := `if x > 0 {
   print(x)
 }
@@ -106,6 +112,7 @@ else {
 }
 
 func TestFormatBlankLineNormalization(t *testing.T) {
+	t.Parallel()
 	input := `x := 1
 
 
@@ -123,6 +130,7 @@ y := 2
 }
 
 func TestFormatIdempotent(t *testing.T) {
+	t.Parallel()
 	input := `fn fib(n Int) Int {
   if n <= 1 {
     n
@@ -141,6 +149,7 @@ each(range(0, 10), fn(i) { print(fib(i)) })
 }
 
 func TestFormatCommaSpacing(t *testing.T) {
+	t.Parallel()
 	input := `xs := [1,2,3]
 `
 	want := `xs := [1, 2, 3]
@@ -152,6 +161,7 @@ func TestFormatCommaSpacing(t *testing.T) {
 }
 
 func TestFormatFunctionCallNoSpaceAfterName(t *testing.T) {
+	t.Parallel()
 	input := `print(42)
 `
 	want := `print(42)
@@ -166,6 +176,7 @@ func TestFormatFunctionCallNoSpaceAfterName(t *testing.T) {
 // list standing on its own next to the thing it was meant to look inside,
 // and every formatted file that reached into a dict came back changed.
 func TestFormatIndexBracketHugsItsSubject(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		input string
@@ -185,6 +196,7 @@ func TestFormatIndexBracketHugsItsSubject(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := format(t, tt.input); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -196,6 +208,7 @@ func TestFormatIndexBracketHugsItsSubject(t *testing.T) {
 // follow any operand now (#153). None of these may come back with a space
 // between the operand and its `(`, `.` or `[`.
 func TestFormatAPostfixHugsAnyOperand(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"print((c).name)\n",
 		"print((f)(4))\n",
@@ -222,6 +235,7 @@ func TestFormatAPostfixHugsAnyOperand(t *testing.T) {
 // taken — and `return (x + 1) * 2` as `return(x + 1) * 2`. #153 made the first a
 // natural thing to write.
 func TestFormatReturnKeepsTheSpaceBeforeAParenthesis(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"fn f() String {\n  return (make()).name\n}\n",
 		"fn g(x Int) Int {\n  return (x + 1) * 2\n}\n",
@@ -235,6 +249,7 @@ func TestFormatReturnKeepsTheSpaceBeforeAParenthesis(t *testing.T) {
 }
 
 func TestFormatEmptyInput(t *testing.T) {
+	t.Parallel()
 	got := format(t, "")
 	if got != "" {
 		t.Errorf("empty input should produce empty output, got: %q", got)
@@ -242,6 +257,7 @@ func TestFormatEmptyInput(t *testing.T) {
 }
 
 func TestFormatUnaryMinus(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		input string
@@ -285,6 +301,7 @@ func TestFormatUnaryMinus(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := format(t, tt.input)
 			if got != tt.want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
@@ -294,6 +311,7 @@ func TestFormatUnaryMinus(t *testing.T) {
 }
 
 func TestFormatInlineLambdaSingleLine(t *testing.T) {
+	t.Parallel()
 	input := `result := map(fn(x Int) { x * 2 })
 `
 	want := `result := map(fn(x Int) { x * 2 })
@@ -305,6 +323,7 @@ func TestFormatInlineLambdaSingleLine(t *testing.T) {
 }
 
 func TestFormatPipeOperator(t *testing.T) {
+	t.Parallel()
 	input := `result := xs|>map(fn(x Int) { x * 2 })
 `
 	got := format(t, input)
@@ -321,11 +340,13 @@ func TestFormatPipeOperator(t *testing.T) {
 // numbers, `1..5` came back as `1 .. 5`, a form in no document and no source
 // file here.
 func TestFormatRangeStaysTight(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ input, want string }{
 		{"r := 1..10\n", "r := 1..10\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
+			t.Parallel()
 			if got := format(t, tt.input); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -336,6 +357,7 @@ func TestFormatRangeStaysTight(t *testing.T) {
 // A dict literal is a value, not a body. Broken open like a block, a one-line
 // `{"body": "hi"}` came back across three lines and an empty `{}` across two.
 func TestFormatDictLiteralKeepsItsShape(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		input string
@@ -356,6 +378,7 @@ func TestFormatDictLiteralKeepsItsShape(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := format(t, tt.input); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -367,6 +390,7 @@ func TestFormatDictLiteralKeepsItsShape(t *testing.T) {
 // to stay, so every other one-line body was opened out into three — a house
 // style nobody asked for, applied to something already readable.
 func TestFormatKeepsAOneLineBody(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		input string
@@ -389,6 +413,7 @@ func TestFormatKeepsAOneLineBody(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := format(t, tt.input); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -400,6 +425,7 @@ func TestFormatKeepsAOneLineBody(t *testing.T) {
 // put there, or a comment. Counting braces instead turned a one-line fn
 // holding a one-line if into five lines.
 func TestFormatOpensOutABodyThatWasNotOnOneLine(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		input string
@@ -420,6 +446,7 @@ func TestFormatOpensOutABodyThatWasNotOnOneLine(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := format(t, tt.input); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -431,6 +458,7 @@ func TestFormatOpensOutABodyThatWasNotOnOneLine(t *testing.T) {
 // one step in. Given back at the margin the chain read as a column of
 // statements, which is the very thing the indent is there to deny.
 func TestFormatIndentsAContinuedPipeLine(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		input string
@@ -459,6 +487,7 @@ func TestFormatIndentsAContinuedPipeLine(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := format(t, tt.input)
 			if got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
@@ -473,6 +502,7 @@ func TestFormatIndentsAContinuedPipeLine(t *testing.T) {
 // An if written as a value keeps the shape it was written in, on one line or
 // over several, and a chain of one-line branches keeps its else lines.
 func TestFormatIfExpressions(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		input string
@@ -496,6 +526,7 @@ func TestFormatIfExpressions(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := plain(tc.input, "t")
 			if got != tc.want {
 				t.Errorf("formatted\n%s\nwant\n%s", got, tc.want)
@@ -508,6 +539,7 @@ func TestFormatIfExpressions(t *testing.T) {
 }
 
 func TestFormatListPatterns(t *testing.T) {
+	t.Parallel()
 	input := `fn f(xs List[Int]) Int {
 match xs {
 [] => 0,
@@ -530,6 +562,7 @@ match xs {
 }
 
 func TestFormatTuples(t *testing.T) {
+	t.Parallel()
 	input := `(oks,errs):=partition(xs)
 x (Int,Bool):=(1,true)
 type P struct { at (Int,Int), tag String }

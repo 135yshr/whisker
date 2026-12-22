@@ -7,6 +7,7 @@ import (
 )
 
 func TestGoMembersSayWhatIsAssignableToAnInterface(t *testing.T) {
+	t.Parallel()
 	pkg := memPackage(t, "example.com/p", `package p
 type Reader interface{ Read() int }
 type File struct{}

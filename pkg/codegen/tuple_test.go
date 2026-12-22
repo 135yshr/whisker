@@ -6,6 +6,7 @@ import (
 )
 
 func TestTupleLiteralAndPatternGenerate(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `fn swap(p (Int, String)) (String, Int) {
   match p { (a, b) => (b, a) }
 }
@@ -20,6 +21,7 @@ func TestTupleLiteralAndPatternGenerate(t *testing.T) {
 
 // A self tail call in an arm that takes a tuple apart is a jump, not a frame.
 func TestTailCallInATupleArmIsALoop(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `fn count(p (Int, Int)) Int {
   match p {
     (0, acc) => acc,
@@ -34,6 +36,7 @@ func TestTailCallInATupleArmIsALoop(t *testing.T) {
 }
 
 func TestPartitionCallsTheRuntime(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, "(oks, errs) := partition([Ok(1), Err(\"x\")])\n")
 	if !strings.Contains(code, "rt.Partition(") {
 		t.Errorf("expected rt.Partition in:\n%s", code)

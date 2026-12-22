@@ -75,6 +75,7 @@ func checkPrepared(t *testing.T, stub *stubSource) {
 }
 
 func TestBuildTestReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 	stub := inject(c)
 	path := writeProgram(t, "p_test.wsk", "import go \"time\"\n\nlayout := test(\"layout\", fn() {\n  assertEq(time.rfc3339, \"2006-01-02T15:04:05Z07:00\")\n})\n")
@@ -89,6 +90,7 @@ func TestBuildTestReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
 }
 
 func TestRunFuzzReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	c := whiskerCompiler()
 	stub := inject(c)
@@ -100,6 +102,7 @@ func TestRunFuzzReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
 }
 
 func TestRunMutationTestReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	c := whiskerCompiler()
 	stub := inject(c)
@@ -114,6 +117,7 @@ func TestRunMutationTestReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
 // Starts Green: a program with no `import go` never needs the names, and keeps the
 // flow it had.
 func TestNoGoImportMeansNoNamesAreRead(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 	stub := inject(c)
 	path := writeProgram(t, "p.wsk", "print(1)\n")
@@ -129,8 +133,9 @@ func TestNoGoImportMeansNoNamesAreRead(t *testing.T) {
 // cannot be had is the error, not a complaint about a member of a package that
 // was never there.
 func TestAPinThatCannotBeFetchedIsReportedBeforeAMemberIsLookedUp(t *testing.T) {
-	t.Setenv("GOPROXY", "off")
+	t.Parallel()
 	c := whiskerCompiler()
+	c.SetEnv(withEnv("GOPROXY=off"))
 	stub := inject(c)
 	path := writeProgram(t, "p.wsk", "import go x \"example.invalid/x@v1.0.0\"\nprint(x.badMember())\n")
 	err := c.Build(path, filepath.Join(t.TempDir(), "p"))
@@ -145,6 +150,7 @@ func TestAPinThatCannotBeFetchedIsReportedBeforeAMemberIsLookedUp(t *testing.T) 
 // A member that is not there stops the build with its own message, which says
 // where it is and what was written, rather than a go build failure.
 func TestBuildRefusesAMemberThePackageLacks(t *testing.T) {
+	t.Parallel()
 	const name = "p.wsk"
 	c := whiskerCompiler()
 	err := c.Build(writeProgram(t, name, "import go \"time\"\n\nprint(time.nope())\n"), filepath.Join(t.TempDir(), "p"))
@@ -165,6 +171,7 @@ func TestBuildRefusesAMemberThePackageLacks(t *testing.T) {
 // program's Go packages, which is what lets go list reach one that has to be
 // fetched; the same directory then gets the real main.go and is built.
 func TestBuildReadsGoNamesFromAPreparedBuildDirectory(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 	stub := inject(c)
 	path := writeProgram(t, "p.wsk", "import go \"time\"\n\nprint(time.date(2026, 1, 2, 3, 4, 5, 0, time.utc).format(time.rfc3339))\n")

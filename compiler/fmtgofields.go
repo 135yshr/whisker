@@ -17,8 +17,14 @@ import (
 // only those, then the Go struct fields written as indexes become dots, and the
 // result is laid out once more. A second run changes nothing.
 func FormatWithGoFields(source, filename string) string {
+	return New(nil).FormatWithGoFields(source, filename)
+}
+
+// FormatWithGoFields is the package's FormatWithGoFields with the Go types read
+// by c, in the environment and the directory it was given.
+func (c *Compiler) FormatWithGoFields(source, filename string) string {
 	normalized := formatter.FormatSource(source, filename)
-	return formatter.FormatSource(RewriteGoFieldIndexes(normalized, filename), filename)
+	return formatter.FormatSource(c.RewriteGoFieldIndexes(normalized, filename), filename)
 }
 
 // RewriteGoFieldIndexes writes `v["host"]` as `v.host` wherever v is a value of
@@ -34,8 +40,20 @@ func FormatWithGoFields(source, filename string) string {
 // (a package that fails to load, no toolchain) the source is answered as it
 // came, since a bracket that might index a dict is better left alone.
 func RewriteGoFieldIndexes(source, filename string) string {
-	c := New(nil)
-	c.offline = true
+	return New(nil).RewriteGoFieldIndexes(source, filename)
+}
+
+// RewriteGoFieldIndexes is the package's RewriteGoFieldIndexes with the Go types
+// read by c, in the environment and the directory it was given. c itself is
+// left as it was: the reading is done offline by a copy of it.
+func (c *Compiler) RewriteGoFieldIndexes(source, filename string) string {
+	f := *c
+	f.offline = true
+	return f.rewriteGoFieldIndexes(source, filename)
+}
+
+// rewriteGoFieldIndexes is RewriteGoFieldIndexes, by c as it is.
+func (c *Compiler) rewriteGoFieldIndexes(source, filename string) string {
 	prog, err := c.parse(source, filename)
 	if err != nil || len(goImportPaths(prog)) == 0 {
 		return source

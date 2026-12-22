@@ -21,6 +21,7 @@ func parse(t *testing.T, input string) *ast.Program {
 }
 
 func TestEnumerateArithmetic(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `x := 1 + 2`)
 	mutants := mutation.Enumerate(prog)
 
@@ -37,6 +38,7 @@ func TestEnumerateArithmetic(t *testing.T) {
 }
 
 func TestEnumerateComparison(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `x := 1 == 2`)
 	mutants := mutation.Enumerate(prog)
 
@@ -53,6 +55,7 @@ func TestEnumerateComparison(t *testing.T) {
 }
 
 func TestEnumerateLogical(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `x := true && false`)
 	mutants := mutation.Enumerate(prog)
 
@@ -69,6 +72,7 @@ func TestEnumerateLogical(t *testing.T) {
 }
 
 func TestEnumerateBoolFlip(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `x := true`)
 	mutants := mutation.Enumerate(prog)
 
@@ -85,6 +89,7 @@ func TestEnumerateBoolFlip(t *testing.T) {
 }
 
 func TestEnumerateIntBoundary(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `x := 42`)
 	mutants := mutation.Enumerate(prog)
 
@@ -101,6 +106,7 @@ func TestEnumerateIntBoundary(t *testing.T) {
 }
 
 func TestEnumerateIntZero(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `x := 0`)
 	mutants := mutation.Enumerate(prog)
 
@@ -117,6 +123,7 @@ func TestEnumerateIntZero(t *testing.T) {
 }
 
 func TestEnumerateStringEmpty(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `x := "hello"`)
 	mutants := mutation.Enumerate(prog)
 
@@ -133,6 +140,7 @@ func TestEnumerateStringEmpty(t *testing.T) {
 }
 
 func TestEnumerateConditionNegate(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `if x > 0 { print(x) }`)
 	mutants := mutation.Enumerate(prog)
 
@@ -151,6 +159,7 @@ func TestEnumerateConditionNegate(t *testing.T) {
 // The last expression of a function with a result type is its return, and it
 // is what the mutation replaces.
 func TestEnumerateReturnNil(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `fn f() Int { 42 }`)
 	mutants := mutation.Enumerate(prog)
 
@@ -167,6 +176,7 @@ func TestEnumerateReturnNil(t *testing.T) {
 }
 
 func TestApplyUndo(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `x := 1 + 2`)
 	mutants := mutation.Enumerate(prog)
 
@@ -186,6 +196,7 @@ func TestApplyUndo(t *testing.T) {
 }
 
 func TestApplyUndoBoolFlip(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `x := true`)
 	mutants := mutation.Enumerate(prog)
 
@@ -212,6 +223,7 @@ func TestApplyUndoBoolFlip(t *testing.T) {
 }
 
 func TestEnumerateNegation(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `x := -5`)
 	mutants := mutation.Enumerate(prog)
 
@@ -228,6 +240,7 @@ func TestEnumerateNegation(t *testing.T) {
 }
 
 func TestEnumerateMultipleMutations(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, `fn f(a Int, b Int) Int {
   if a > 0 && b != 0 {
     a + b

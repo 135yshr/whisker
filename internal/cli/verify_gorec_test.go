@@ -84,6 +84,7 @@ func AnyCounted(xs []int) int {
 // check proves a lemma of a Go function that calls itself by induction, and a
 // theorem that rests on it, and says so (#118).
 func TestCheckProvesALemmaByInductionAndATheoremOnIt(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
@@ -108,6 +109,7 @@ func TestCheckProvesALemmaByInductionAndATheoremOnIt(t *testing.T) {
 // A lemma of a Go function whose call does not make a measure fall is not
 // proved, and verify fails (#118).
 func TestALemmaOfRecursionThatDoesNotFallFails(t *testing.T) {
+	// Not parallel: a run that overflows Go's stack confirms a counterexample, and under the load of other tests it may not end in the 30s a run is given (as in #238).
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
@@ -135,6 +137,7 @@ func TestALemmaOfRecursionThatDoesNotFallFails(t *testing.T) {
 // of: Clamp(11) calls itself for ever, and neither its lemma, whose ensures
 // such a call could not satisfy, nor a theorem on it is proved.
 func TestTheInductionAssumesTheLemmaOnlyWhereTheMeasureFalls(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
@@ -156,6 +159,7 @@ func TestTheInductionAssumesTheLemmaOnlyWhereTheMeasureFalls(t *testing.T) {
 // does not send verify round for ever; so is recursion under a loop, whose
 // lemma would be said at one iteration.
 func TestRecursionInALemmasContractOrInALoopIsRefused(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
@@ -181,6 +185,7 @@ func TestRecursionInALemmasContractOrInALoopIsRefused(t *testing.T) {
 // solver: their lemmas, true of each, do not meet in one, and a false theorem
 // on both is not proved.
 func TestFunctionsOfOneNameInTwoPackagesAreTwo(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\nimport go \"example.com/app/other\"\n\n"+

@@ -49,6 +49,7 @@ func runInterpreted(t *testing.T, source string) (output, failure string) {
 // playground said "undefined function" for a call where the compiled program
 // said "undefined variable" (#161).
 func TestABindingUsedBeforeItIsBoundSaysSo(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		source  string
@@ -166,6 +167,7 @@ func TestABindingUsedBeforeItIsBoundSaysSo(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			for _, backend := range []struct {
 				name string
 				run  func(*testing.T, string) (string, string)

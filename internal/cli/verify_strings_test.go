@@ -34,12 +34,16 @@ func stringsApp(t *testing.T, file string, edit func(string) string) string {
 // inputs: each one maps and classifies runes by tables in the solver, which
 // takes it a while.
 func TestCheckProvesTheStringTheoremsAgainstTheGoCode(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	t.Setenv("WHISKER_PROP_COUNT", "20")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	path := stringsApp(t, "", nil)
 	before := snapshot(t, filepath.Dir(path))
-	out, errs, code := checkIn(t, path)
+	// Every theorem is proved in seconds on an idle machine; z3 is given the
+	// time a busy one needs, with the other tests running beside this one, as
+	// the regexp and password theorems are (#191).
+	out, errs, code := checkIn(t, "-timeout", "120s", path)
 	if code != 0 || !strings.Contains(out, "All checks passed") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
@@ -60,9 +64,10 @@ func TestCheckProvesTheStringTheoremsAgainstTheGoCode(t *testing.T) {
 // Each bug planted in the Go packages is a counterexample to one of the
 // theorems, and running the Go function on it shows the same.
 func TestAPlantedBugInTheStringPackagesIsACounterexampleGoConfirms(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	t.Setenv("WHISKER_PROP_COUNT", "1")
+	setenv(t, "WHISKER_PROP_COUNT", "1")
 	for _, c := range []struct {
 		name, file string
 		edit       func(string) string
@@ -73,6 +78,7 @@ func TestAPlantedBugInTheStringPackagesIsACounterexampleGoConfirms(t *testing.T)
 		{"the parts are joined by a dot", "email/email.go", replaceIn(t, `a.local + "@" + a.domain`, `a.local + "." + a.domain`), "counterexample: email2"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			path := stringsApp(t, c.file, c.edit)
 			out, errs, code := verifyIn(t, "-timeout", "30s", path)
 			if code != 1 || !strings.Contains(out, c.want) || !strings.Contains(out, "confirmed by a run") {
@@ -82,12 +88,13 @@ func TestAPlantedBugInTheStringPackagesIsACounterexampleGoConfirms(t *testing.T)
 	}
 }
 
-// replaceIn is an edit that replaces old, which must be there, by with.
+// replaceIn is an edit that replaces old, which must be there, by with. It
+// fails t, and does not stop it: it runs in t's subtests.
 func replaceIn(t *testing.T, old, with string) func(string) string {
 	t.Helper()
 	return func(src string) string {
 		if !strings.Contains(src, old) {
-			t.Fatalf("%q is not in the file", old)
+			t.Errorf("%q is not in the file", old)
 		}
 		return strings.Replace(src, old, with, 1)
 	}

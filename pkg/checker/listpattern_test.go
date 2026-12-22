@@ -16,6 +16,7 @@ func listMatch(t *testing.T, arms string) []*checker.TypeError {
 }
 
 func TestListPatternsThatCoverEveryList(t *testing.T) {
+	t.Parallel()
 	for _, arms := range []string{
 		"[] => 0, [_, .._] => 1",
 		"[] => 0, [x] => 1, [x, y, .._] => 2",
@@ -33,6 +34,7 @@ func TestListPatternsThatCoverEveryList(t *testing.T) {
 }
 
 func TestListPatternsThatMissAList(t *testing.T) {
+	t.Parallel()
 	for arms, missing := range map[string]string{
 		"[] => 0":                         "[_, .._]",
 		"[x, ..r] => 1":                   "[]",
@@ -51,6 +53,7 @@ func TestListPatternsThatMissAList(t *testing.T) {
 }
 
 func TestNestedListPatternsAreCheckedForCoverage(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `fn f(xs List[List[Int]]) Int {
   match xs { [] => 0, [[], ..r] => 1, [[a, ..b], ..r] => 2 }
 }`)
@@ -66,6 +69,7 @@ func TestNestedListPatternsAreCheckedForCoverage(t *testing.T) {
 }
 
 func TestListPatternBindingTypes(t *testing.T) {
+	t.Parallel()
 	// The element is an Int and the rest a List[Int].
 	_, errs := check(t, `fn f(xs List[Int]) String {
   match xs { [] => "", [x, ..r] => x }
@@ -90,6 +94,7 @@ func TestListPatternBindingTypes(t *testing.T) {
 }
 
 func TestAListPatternOnAnUnknownTypeIsAllowed(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `f := fn(xs) { match xs { [] => 0, [x, ..r] => x } }`)
 	if len(errs) > 0 {
 		t.Errorf("unexpected errors %v", errs)
@@ -97,6 +102,7 @@ func TestAListPatternOnAnUnknownTypeIsAllowed(t *testing.T) {
 }
 
 func TestAListPatternOnANonListIsAnError(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `fn f(n Int) Int {
   match n { [a] => 1, _ => 2 }
 }`)
@@ -106,6 +112,7 @@ func TestAListPatternOnANonListIsAnError(t *testing.T) {
 }
 
 func TestAListPatternBindsEachNameOnce(t *testing.T) {
+	t.Parallel()
 	errs := listMatch(t, "[x, x] => 0, _ => 1")
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, "x is bound twice") {
 		t.Errorf("got %v", errs)

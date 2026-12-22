@@ -49,13 +49,14 @@ func calcApp(t *testing.T, mainWsk string) string {
 func verifyIn(t *testing.T, args ...string) (out, errs string, code int) {
 	t.Helper()
 	var o, e strings.Builder
-	code = runVerify(args, &o, &e)
+	code = runVerify(envOf(t), args, &o, &e)
 	return o.String(), e.String(), code
 }
 
 // check proves a theorem about a loop-free Go function, and writes nothing in
 // the module.
 func TestCheckProvesATheoremAboutAGoFunction(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := calcApp(t, "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n  ensures result == a || result == b\n{\n  calc.max(a, b)\n}\n")
@@ -69,6 +70,7 @@ func TestCheckProvesATheoremAboutAGoFunction(t *testing.T) {
 
 // Each planted bug is a counterexample that names the Go file and line.
 func TestAPlantedBugInGoIsACounterexampleAtItsLine(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	for _, c := range []struct {
@@ -85,6 +87,7 @@ func TestAPlantedBugInGoIsACounterexampleAtItsLine(t *testing.T) {
 			[]string{"counterexample: ratio (", "b = 0)", "  breaks: the divisor at calc/calc.go:26 is not zero (in calc.Ratio)\n"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			path := calcApp(t, c.wsk)
 			out, errs, code := verifyIn(t, path)
 			if code != 1 {
@@ -102,6 +105,7 @@ func TestAPlantedBugInGoIsACounterexampleAtItsLine(t *testing.T) {
 // A Go function the reader refuses cannot be called from a pure function, so
 // verify -strict fails on it, naming the construct and its Go file and line.
 func TestVerifyStrictFailsOnAGoFunctionThatIsNotRead(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := pureGoApp(t, "import go \"example.com/app/loop\"\n\nfn total(n Int) Int\n  ensures result >= 0\n{\n  loop.sum(n)\n}\n")
@@ -117,6 +121,7 @@ func TestVerifyStrictFailsOnAGoFunctionThatIsNotRead(t *testing.T) {
 // -strict proves a pure function with no contract that calls Go too: what
 // would make the Go function panic is still an obligation.
 func TestVerifyStrictProvesWhatAGoCallDoesWithoutAContract(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := calcApp(t, "fn ratio(a Int, b Int) Int {\n  calc.ratio(a, b)\n}\n\nfn safe(a Int) Int {\n  calc.ratio(a, 2)\n}\n")

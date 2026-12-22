@@ -24,6 +24,7 @@ func buildFile(t *testing.T, src string) error {
 }
 
 func TestOutParamOnARecordFieldIsACompileErrorWithItsPosition(t *testing.T) {
+	t.Parallel()
 	const refused = "_ marks a Go out-parameter, so it only goes in a call to a Go function: run is a field of Handler, not a Go function"
 	err := buildFile(t, "type Handler struct { run fn(Int) Int }\nfn twice(x Int) Int { x * 2 }\nh := Handler(twice)\nv := h.run(_)\nprint(v)\n")
 	if err == nil {
@@ -43,6 +44,7 @@ func TestOutParamOnARecordFieldIsACompileErrorWithItsPosition(t *testing.T) {
 // call is not refused here; when the record arrives at run time, the defect is
 // the same one as before.
 func TestOutParamOnAnUnknownReceiverIsADefectAtRunTime(t *testing.T) {
+	t.Parallel()
 	const defect = "_ marks a Go out-parameter, so it only goes in a call to a Go function"
 	const src = "type Handler struct { run fn(Int) Int }\nfn twice(x Int) Int { x * 2 }\neffect fn f[T](c T) Int {\n  v := c.run(_)\n  v\n}\nh := Handler(twice)\nprint(f(h))\n"
 	if err := buildFile(t, src); err != nil {

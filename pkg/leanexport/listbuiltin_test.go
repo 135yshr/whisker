@@ -10,6 +10,7 @@ import (
 
 // [AC1] len of a list is its length, an Int, as len of a string is.
 func TestLenOfAListIsItsLength(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn size(xs List[Int]) Int { len(xs) }\n\nfn rows(xss List[List[Bool]]) Int { len(xss) + 0 }\n",
 		"def size (xs : List Int) : Int := (xs.length : Int)\n",
 		"(xss.length : Int) + 0",
@@ -22,6 +23,7 @@ func TestLenOfAListIsItsLength(t *testing.T) {
 // list the type the checker gave it, so that a numeral the lambda gives is
 // an Int.
 func TestMapAndFilterAreListMapAndListFilter(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn halves(xs List[Int]) List[Int] { map(xs, fn(x) { x / 2 }) }\n\n"+
 		"fn zeros(xs List[Int]) List[Int] { parMap(xs, fn(x) { 0 }) }\n\n"+
 		"fn above(xs List[Int], k Int) List[Int] { filter(xs, fn(x) { x > k }) }\n",
@@ -41,6 +43,7 @@ func TestMapAndFilterAreListMapAndListFilter(t *testing.T) {
 // program stops at the first element it stops on: [0, 2^62] stops on the
 // division by zero, and [2^62, 0] on the overflow.
 func TestALambdaThatCanStopGoesThroughMapM(t *testing.T) {
+	t.Parallel()
 	const pred = "fn(x) { x * 2 / x > 0 }"
 	r := wantsWhisker(t, "fn doubled(xs List[Int]) List[Int] { map(xs, fn(x) { x * 2 / x }) }\n\n"+
 		"fn kept(xs List[Int]) List[Int] { filter(xs, "+pred+") }\n\n"+
@@ -66,6 +69,7 @@ func TestALambdaThatCanStopGoesThroughMapM(t *testing.T) {
 // of what was folded reverses them. A numeral init is an Int, and a function
 // that can stop makes it List.foldlM.
 func TestFoldFoldsFromTheLeft(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn rev(xs List[String]) String { fold(xs, \"\", fn(acc, x) { x + acc }) }\n\n"+
 		"fn digits(xs List[Int]) Int { fold(xs, 0, fn(acc, x) { acc * 10 + x }) }\n",
 		"def rev (xs : List Whisker.Bytes) : Whisker.Bytes := List.foldl (fun (acc : Whisker.Bytes) (x : Whisker.Bytes) => x ++ acc) ([] : Whisker.Bytes) xs\n",
@@ -82,6 +86,7 @@ func TestFoldFoldsFromTheLeft(t *testing.T) {
 // [AC4] toBytes is the list of the bytes of the string, each an Int from 0 to
 // 255, as the checker types it: a byte that is not valid UTF-8 too.
 func TestToBytesIsTheBytesAsInts(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn bytes(s String) List[Int] { toBytes(s) }\n\nfn accent() List[Int] { toBytes(\"é\") }\n",
 		"def bytes (s : Whisker.Bytes) : List Int := List.map (fun (b : UInt8) => (b.toNat : Int)) s\n",
 	)
@@ -99,6 +104,7 @@ func TestToBytesIsTheBytesAsInts(t *testing.T) {
 // negative asks only whether it is past the end. A contract that indexes is
 // written into Except too.
 func TestAnIndexOutOfRangeGivesErrorIndex(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn at(xs List[Int], i Int) Int\n  requires i >= 0 && i < len(xs)\n  ensures result == xs[i]\n{\n  xs[i]\n}\n\n"+
 		"fn first(xs List[String]) String { xs[0] }\n",
 		"def «at» (xs : List Int) (i : Int) : Except Whisker.Defect Int := do\n  if i < 0 then .error .index\n  match xs[i.toNat]? with | some v => pure v | none => .error .index\n",
@@ -117,6 +123,7 @@ func TestAnIndexOutOfRangeGivesErrorIndex(t *testing.T) {
 // its value, so the element at it is never what the program gives. A function
 // beside it that indexes with an Int is still written, and runs in Lean.
 func TestAUIntIndexSkipsTheFunction(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn at(xs List[Int], u UInt) Int { xs[u] }\n\n"+
 		"fn second(xs List[Int]) Int { xs[1u] }\n\n"+
 		"fn first(xs List[Int]) Int { xs[0] }\n", leanexport.Options{Theorems: true})
@@ -142,6 +149,7 @@ func TestAUIntIndexSkipsTheFunction(t *testing.T) {
 // function's parameters, and a function of the program may be handed as it
 // is, by its name.
 func TestALambdaIsAFunOfTheCheckersTypes(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn twice(x Int) Int { x * 2 }\n\n"+
 		"fn doubled(xs List[Int]) List[Int] { map(xs, twice) }\n\n"+
 		"fn sums(xss List[List[Int]], k Int) List[Int] {\n  map(xss, fn(xs) {\n    s := fold(xs, k, fn(acc, x) { acc + x })\n    s - k\n  })\n}\n\n"+
@@ -161,6 +169,7 @@ func TestALambdaIsAFunOfTheCheckersTypes(t *testing.T) {
 // [AC6] A lambda in a contract is written on the theorem's one line, into
 // Except where it can stop.
 func TestALambdaInAContractIsOnOneLine(t *testing.T) {
+	t.Parallel()
 	wantsWhisker(t, "fn inc(xs List[Int]) List[Int]\n  ensures len(map(xs, fn(x) { x + 1 })) == len(result)\n  ensures len(filter(result, fn(y) { y > 0 })) >= 0\n{\n  map(xs, fn(x) { x + 1 })\n}\n",
 		"(List.mapM (fun (x : Int) => if x + 1 < -2 ^ 63 || x + 1 >= 2 ^ 63 then .error .overflow else pure (x + 1)) xs) >>= fun (__v1 : List Int) => pure ((__v1.length : Int) == (result.length : Int))",
 		"(((List.filter (fun (y : Int) => y > 0) result).length : Int) >= 0)",
@@ -176,6 +185,7 @@ func TestALambdaInAContractIsOnOneLine(t *testing.T) {
 // well-typed, and the third would hold of x = 1. A function that can stop
 // names its value in the .ok arm after a lambda's parameter called result.
 func TestResultInsideALambdaIsNotTakenByItsParameter(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn same(x Int) Int\n  ensures map([0], fn(x) { result }) == [0]\n{ x }\n\n"+
 		"fn kept(x Int) Int\n  ensures filter([1], fn(kept) { kept > result }) == []\n{ x }\n\n"+
 		"fn first(x Int) Int\n  ensures match (0, x) { (x, _) => x == result }\n{ x }\n\n"+
@@ -234,6 +244,7 @@ func leanRefutes(t *testing.T, src, thm string, tactics ...string) {
 // [AC8] Any other builtin skips the function, with the builtin named, and so
 // does a builtin handed to map as a function.
 func TestAnotherBuiltinIsNamed(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn flat(xs List[Int]) List[Int] { flatMap(xs, fn(x) { [x, x] }) }\n\n"+
 		"fn shown(x Int) String { toString(x) }\n\n"+
 		"fn names(xs List[Int]) List[String] { map(xs, toString) }\n\n"+

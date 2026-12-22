@@ -4,6 +4,7 @@ import "testing"
 
 // There is no truthiness: a condition is a bool, and anything else is a defect.
 func TestCondTakesOnlyBools(t *testing.T) {
+	t.Parallel()
 	if !Cond(NewBool(true)) || Cond(NewBool(false)) {
 		t.Error("a bool is its own value as a condition")
 	}
@@ -22,6 +23,7 @@ func TestCondTakesOnlyBools(t *testing.T) {
 }
 
 func TestLogicalOperatorsAnswerBools(t *testing.T) {
+	t.Parallel()
 	if got := And(NewBool(true), NewBool(false)); got.(*Bool).Val {
 		t.Errorf("true && false is %s", got)
 	}
@@ -41,5 +43,6 @@ func TestLogicalOperatorsAnswerBools(t *testing.T) {
 }
 
 func TestNoArmIsADefect(t *testing.T) {
+	t.Parallel()
 	expectDefect(t, "no arm of the match matched", NoArm)
 }

@@ -327,7 +327,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		}
 	}
 
-	useSolver(c)
+	useSolver(c, 0)
 	hasFailure := false
 	for _, f := range files {
 		fmt.Fprintf(os.Stdout, "=== Testing %s ===\n", f)
@@ -343,19 +343,15 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 
 // useSolver has the contracts c tries run first the inputs z3 finds to
 // satisfy each function's requires, when z3 is on the PATH. Without it they
-// run generated inputs alone, as they do on a machine with no z3.
-func useSolver(c *compiler.Compiler) {
+// run generated inputs alone, as they do on a machine with no z3. timeout is
+// how long the solver is given for one function's inputs; zero keeps the
+// compiler's own (see compiler.SetSolveTimeout).
+func useSolver(c *compiler.Compiler, timeout time.Duration) {
 	if z3, err := verify.FindSolver(); err == nil {
 		c.SetSolver(z3)
-		c.SetSolveTimeout(solveTimeout)
+		c.SetSolveTimeout(timeout)
 	}
 }
-
-// solveTimeout is how long useSolver gives the solver for one function's
-// inputs; zero keeps the compiler's own (see compiler.SetSolveTimeout). A test
-// that counts the inputs found sets it, so that a busy machine does not
-// change the count.
-var solveTimeout time.Duration
 
 // reportTestError says what went wrong with a test file, unless the file's own
 // test binary has already said it.
@@ -677,8 +673,11 @@ func isPattern(p string) bool {
 		strings.HasSuffix(p, string(filepath.Separator)+"...")
 }
 
-func printUsage() {
-	fmt.Fprintln(errOut, `Whisker Language Compiler
+func printUsage() { writeUsage(errOut) }
+
+// writeUsage writes the tool's usage to w.
+func writeUsage(w io.Writer) {
+	fmt.Fprintln(w, `Whisker Language Compiler
 
 Usage:
   whisker <command> [arguments]
@@ -708,6 +707,18 @@ Use "whisker help <command>" for more information about a command.`)
 }
 
 func printSubcommandHelp(cmd string) {
+	text, ok := subcommandHelp(cmd)
+	if !ok {
+		fmt.Fprintf(errOut, "error: Unknown command %q\n\n", cmd)
+		printUsage()
+		os.Exit(1)
+	}
+	fmt.Fprintln(errOut, text)
+}
+
+// subcommandHelp answers the help of the command cmd, and false when there is
+// no such command.
+func subcommandHelp(cmd string) (string, bool) {
 	helps := map[string]string{
 		"run": `Usage: whisker run <file.wsk> [program arguments...]
 
@@ -1217,12 +1228,7 @@ Examples:
 	}
 
 	text, ok := helps[cmd]
-	if !ok {
-		fmt.Fprintf(errOut, "error: Unknown command %q\n\n", cmd)
-		printUsage()
-		os.Exit(1)
-	}
-	fmt.Fprintln(errOut, text)
+	return text, ok
 }
 
 // stdWriter writes to the writer w gives at the time of writing, so that a

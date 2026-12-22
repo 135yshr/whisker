@@ -24,6 +24,7 @@ fn show(e ParseError) String {
 // on and binds the rest of the block to an Ok. All of it runs the same
 // compiled and interpreted.
 func TestAFunctionThatMayFailBehavesTheSameCompiledAndInterpreted(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		body    string
@@ -58,6 +59,7 @@ func TestAFunctionThatMayFailBehavesTheSameCompiledAndInterpreted(t *testing.T) 
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			src := resultPrelude + tt.body
 			out, failure := runCompiled(t, src)
 			iout, ifailure := runInterpreted(t, src)
@@ -77,6 +79,7 @@ func TestAFunctionThatMayFailBehavesTheSameCompiledAndInterpreted(t *testing.T) 
 // ? is a bind over the rest of the block, not a return: a self call after it is
 // still a tail call and runs in constant stack.
 func TestATailCallAfterATryStillRunsInConstantDepth(t *testing.T) {
+	t.Parallel()
 	src := `fn step(n Int) Result[Int, String] {
   if n < 0 { Err("negative") } else { Ok(n) }
 }
@@ -94,6 +97,7 @@ print(unwrapOr(count(3000000, 0), -1))
 
 // Several ? in one statement run left to right, and stop at the first Err.
 func TestSeveralTriesRunLeftToRightAndStopAtTheFirstErr(t *testing.T) {
+	t.Parallel()
 	src := `effect fn half(n Int) Result[Int, String] {
   print("half " + toString(n))
   if n % 2 != 0 { Err("odd " + toString(n)) } else { Ok(n / 2) }
