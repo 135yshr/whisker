@@ -1,3 +1,8 @@
+# [v0.123.0](https://github.com/135yshr/whisker/compare/v0.122.0...v0.123.0) (2026-12-22)
+
+## ✨ New Features
+- [`a2502ee`](https://github.com/135yshr/whisker/commit/a2502ee)  feat: export lean writes list builtins (#198) (#222) (Issues: [`#198`](https://github.com/135yshr/whisker/issues/198) [`#222`](https://github.com/135yshr/whisker/issues/222) [`#198`](https://github.com/135yshr/whisker/issues/198))
+
 # [v0.122.0](https://github.com/135yshr/whisker/compare/v0.121.0...v0.122.0) (2026-12-22)
 
 ## ✨ New Features
