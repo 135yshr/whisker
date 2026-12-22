@@ -1,0 +1,188 @@
+package leandiff
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+)
+
+// A value either side gives is read from a token into a value, and two values
+// are compared as they are shown: the program's tokens (rttesting.EncodeValue
+// for a Whisker function, verify's for a Go function) and the ones the Lean
+// file writes (see encoder) are read alike. A token is a decimal number, true
+// or false, ~ and the bits of a float, a string quoted as Go quotes it, #[its
+// bytes] for a string Lean writes, [a list], (a tuple), {a struct's fields},
+// nil, or & and what a pointer points at.
+
+// value is a token read.
+type value struct {
+	kind  valueKind
+	text  string // a number's digits, a bool's word
+	bits  uint64 // a float's
+	bytes []byte // a string's
+	elems []value
+}
+
+type valueKind int
+
+const (
+	vNumber valueKind = iota
+	vBool
+	vFloat
+	vBytes
+	vList
+	vTuple
+	vStruct
+	vNil
+	vPointer
+)
+
+// parseValue reads a whole token.
+func parseValue(s string) (value, error) {
+	v, rest, err := parseAt(s)
+	if err != nil {
+		return value{}, err
+	}
+	if rest != "" {
+		return value{}, fmt.Errorf("%q is left after a value", rest)
+	}
+	return v, nil
+}
+
+// parseAt reads the token at the start of s, and answers what is left.
+func parseAt(s string) (value, string, error) {
+	switch {
+	case s == "":
+		return value{}, s, fmt.Errorf("a value is missing")
+	case strings.HasPrefix(s, "#["):
+		v, rest, err := parseSeq(s[1:], "[", "]", vList)
+		if err != nil {
+			return v, rest, err
+		}
+		out := value{kind: vBytes}
+		for _, e := range v.elems {
+			n, perr := strconv.ParseUint(e.text, 10, 8)
+			if e.kind != vNumber || perr != nil {
+				return value{}, rest, fmt.Errorf("a byte is a number below 256, not %s", e.show())
+			}
+			out.bytes = append(out.bytes, byte(n))
+		}
+		return out, rest, nil
+	case s[0] == '"':
+		q, err := strconv.QuotedPrefix(s)
+		if err != nil {
+			return value{}, s, fmt.Errorf("%q is not a quoted string", s)
+		}
+		str, err := strconv.Unquote(q)
+		return value{kind: vBytes, bytes: []byte(str)}, s[len(q):], err
+	case s[0] == '[':
+		return parseSeq(s, "[", "]", vList)
+	case s[0] == '(':
+		return parseSeq(s, "(", ")", vTuple)
+	case s[0] == '{':
+		return parseSeq(s, "{", "}", vStruct)
+	case s[0] == '&':
+		el, rest, err := parseAt(s[1:])
+		return value{kind: vPointer, elems: []value{el}}, rest, err
+	case strings.HasPrefix(s, "nil"):
+		return value{kind: vNil}, s[3:], nil
+	case strings.HasPrefix(s, "true"):
+		return value{kind: vBool, text: "true"}, s[4:], nil
+	case strings.HasPrefix(s, "false"):
+		return value{kind: vBool, text: "false"}, s[5:], nil
+	case s[0] == '~':
+		tok, rest := digits(s[1:])
+		bits, err := strconv.ParseUint(tok, 10, 64)
+		return value{kind: vFloat, bits: bits}, rest, err
+	}
+	tok, rest := digits(s)
+	if tok == "" || tok == "-" {
+		return value{}, s, fmt.Errorf("%q is not a value", s)
+	}
+	return value{kind: vNumber, text: tok}, rest, nil
+}
+
+// parseSeq reads the values between open and closing, by commas.
+func parseSeq(s, open, closing string, kind valueKind) (value, string, error) {
+	rest := strings.TrimPrefix(s, open)
+	v := value{kind: kind}
+	for i := 0; ; i++ {
+		if after, ok := strings.CutPrefix(rest, closing); ok {
+			return v, after, nil
+		}
+		if i > 0 {
+			after, ok := strings.CutPrefix(rest, ",")
+			if !ok {
+				return value{}, rest, fmt.Errorf("%q does not go on with , or %s", rest, closing)
+			}
+			rest = after
+		}
+		el, after, err := parseAt(rest)
+		if err != nil {
+			return value{}, after, err
+		}
+		v.elems = append(v.elems, el)
+		rest = after
+	}
+}
+
+// digits cuts the decimal number at the start of s, a - included.
+func digits(s string) (tok, rest string) {
+	i := 0
+	if strings.HasPrefix(s, "-") {
+		i = 1
+	}
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	return s[:i], s[i:]
+}
+
+// show writes a value as a report shows it: a string quoted as Go quotes it,
+// a float as Go formats it, the rest as its token is written with a space
+// after each comma.
+func (v value) show() string {
+	switch v.kind {
+	case vNumber, vBool:
+		return v.text
+	case vFloat:
+		f := math.Float64frombits(v.bits)
+		switch {
+		case math.IsNaN(f):
+			return "NaN"
+		case math.IsInf(f, 1):
+			return "+Inf"
+		case math.IsInf(f, -1):
+			return "-Inf"
+		}
+		s := strconv.FormatFloat(f, 'g', -1, 64)
+		if !strings.ContainsAny(s, ".eEn") {
+			s += ".0"
+		}
+		return s
+	case vBytes:
+		return strconv.Quote(string(v.bytes))
+	case vNil:
+		return "nil"
+	case vPointer:
+		return "&" + v.elems[0].show()
+	}
+	parts := make([]string, len(v.elems))
+	for i, e := range v.elems {
+		parts[i] = e.show()
+	}
+	open, closing := "[", "]"
+	switch v.kind {
+	case vTuple:
+		open, closing = "(", ")"
+	case vStruct:
+		open, closing = "{", "}"
+	}
+	return open + strings.Join(parts, ", ") + closing
+}
+
+// equal says whether two values are one: as they are shown, every NaN alike.
+func (v value) equal(w value) bool {
+	return v.show() == w.show()
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -27,8 +28,11 @@ const sumToWhisker = `fn sumTo(n UInt) UInt
 // withProvers puts ai and lean in place of the real ones for one test.
 func withProvers(t *testing.T, ai leanprove.AI, lean leanprove.Lean) (aiCommand *string) {
 	t.Helper()
-	savedAI, savedLean := proveAI, proveLean
-	t.Cleanup(func() { proveAI, proveLean = savedAI, savedLean })
+	savedAI, savedLean, savedCompare := proveAI, proveLean, proveCompare
+	t.Cleanup(func() { proveAI, proveLean, proveCompare = savedAI, savedLean, savedCompare })
+	// A Lean that only answers #print axioms cannot evaluate the model: the
+	// comparison with Go is left to the tests that have Lean.
+	proveCompare = func(model, io.Writer) bool { return true }
 	var cmd string
 	proveAI = func(command, _ string) (leanprove.AI, error) {
 		cmd = command

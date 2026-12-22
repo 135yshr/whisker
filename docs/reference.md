@@ -660,7 +660,8 @@ is (2^31 where a Go `len` in the module gives a 32-bit `int`); a literal is the 
 `len`, `map`, `parMap`, `filter` and `fold` of a list are `List.length`, `List.map`, `List.filter` and
 `List.foldl` (`List.mapM`, `List.filterM` and `List.foldlM` where the function handed to them can stop),
 a lambda a `fun` of the types the checker gave its parameters, `toBytes(s)` the bytes of `s` as `Int`s,
-and `xs[i]` the element at `i`, with `.error .index` where `i` is out of range; any other builtin is not
+and `xs[i]` the element at `i`, with `.error .index` where `i` is out of range (a `UInt` index skips the
+function, as the program stops on every one); any other builtin is not
 written yet, and a function that calls one is skipped, with the builtin named. A struct
 of the program is a Lean `structure`, a sum type an `inductive` (`inductive Verdict where | Allow | Ask | Deny`),
 a new type a `structure` of one field, `value`, `Option[T]` Lean's `Option T` and `Result[T, E]` an `inductive`
@@ -678,11 +679,13 @@ its `requires` allows. A Go loop that `verify` reads is a definition of its own
 none): a search gives what its body returns, a fold the
 variables it assigns. A range over the runes of a string, which `verify` reads,
 is not written yet: its function is skipped with the reason. Go's `s[i]` of a string is its byte, a `UInt8`, and
-`s[i:j]` its bytes, with `.error .index` out of range. A Go function of several results gives their
-product, and an `error` is `Whisker.GoError`, an `inductive` of `nil` and the module's sentinel errors it can
-return (`password.ErrInvalidLength`), which `==` compares; a Whisker call of a value and an error is the
-`Result` the bridge makes, `Ok` where the error is `nil` and `Err` of it otherwise. A method of a struct of
-the module takes its receiver first, named as Go names it (`password.Password.String`).
+`s[i:j]` its bytes, with `.error .index` out of range. A Go slice or array is a `List` (`xs.set i v` for
+`xs[i] = v`, `xs ++ [a]` for `append`), and a `map[string]T` an `Option` of its entries sorted by key, so two
+maps with the same entries are equal; writing to a nil map gives `.error .nil`. A Go function of several
+results gives their product, and an `error` is `Whisker.GoError`, an `inductive` of `nil` and the module's
+sentinel errors it can return (`password.ErrInvalidLength`), which `==` compares; a Whisker call of a value
+and an error is the `Result` the bridge makes, `Ok` where the error is `nil` and `Err` of it otherwise. A
+method of a struct of the module takes its receiver first, named as Go names it (`password.Password.String`).
 A function marked `effect` is reported on standard error as
 `skipped: f (has side effects)`, along with
 any pure function that cannot be written, in the order they appear in the file; none
@@ -799,6 +802,6 @@ fn exampleHello() {
 | `whisker check [-since <rev>] [-timeout d] [-allow-empty] [files/patterns...]` | Run `verify -strict`, and `guard` with `-since`: the CI gate. `-allow-empty` passes when there are no files |
 | `whisker export lean <file> [-o out.lean]` | Write pure functions and their contracts as Lean 4 |
 | `whisker export go <file> -o <dir> [-package name]` | Write the file as a Go package in `<dir>` for a Go module to import: each pure function exported with its first letter upper-cased, an `effect fn` or a generic function reported as skipped (see [Go packages](#go-packages)) |
-| `whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n]` | Export as Lean 4 and have an AI (by default `claude -p`) fill in each `sorry`, retrying with what Lean said; the file is written only when Lean takes every proof, with no `sorry` and no axiom outside Lean's own |
+| `whisker prove <file> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n]` | Export as Lean 4 and have an AI (by default `claude -p`) fill in each `sorry`, retrying with what Lean said; the file is written only when Lean takes every proof, with no `sorry` and no axiom outside Lean's own. Before the AI is asked, each definition is evaluated in Lean and run compiled in Go on 100 inputs (`WHISKER_PROP_COUNT`), drawn from `-seed` or `WHISKER_PROP_SEED`; where the two differ, or Lean does not evaluate an input within 30 seconds, nothing is asked, the exit status is 1, and the smallest such input is reported (`differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)`). A definition that takes or gives a type no input is drawn of yet (a struct or sum type, `Option`, `Result`) is left out and named, with why. To compare, it builds and runs the program as `verify` does, with your permissions and not in a sandbox, so run it only on a file and in a checkout you trust |
 | `whisker version` | Version |
 | `whisker <file.wsk>` | Same as `whisker run` |

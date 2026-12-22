@@ -18,13 +18,15 @@ import (
 // of Go's own types: its integers are Lean's of the same width and sign, which
 // wrap around as Go's do, a string is its bytes (Whisker.Bytes, as a Whisker
 // string is), s[i] its byte at i and s[i:j] its bytes from i up to j, a struct
-// of the module a structure, a pointer an Option, and an error nil or a
-// sentinel error of the module (see goerror.go), as several results are their
-// product and a method a definition that takes its receiver first. A loop is
-// a recursive definition of its own (see goloop.go). What Go panics on (a division by
-// zero, a negative shift count, a nil pointer, an index out of range, a panic)
-// gives .error with the kind of defect (see except.go), so a proof speaks of
-// every run, the panics included.
+// of the module a structure, a pointer an Option, a slice or an array a List,
+// a map from strings an Option of its sorted entries (see goslice.go), and an
+// error nil or a sentinel error of the module (see goerror.go), as several
+// results are their product and a method a definition that takes its receiver
+// first. A loop is a recursive definition of its own (see goloop.go). What Go
+// panics on (a division by zero, a negative shift count, a nil pointer, an
+// index out of range, a write to a nil map, a panic) gives .error with the
+// kind of defect (see except.go), so a proof speaks of every run, the panics
+// included.
 // A Whisker int handed to a Go integer it does not fit gives .error .overflow,
 // as the bridge stops the program there.
 
@@ -242,6 +244,20 @@ func (e *exporter) goType(t goreader.Type) (string, *unsupported) {
 			return "", err
 		}
 		return "Option " + atom(el), nil
+	case goreader.SliceKind, goreader.ArrayKind:
+		// A list of its elements (see goslice.go).
+		el, err := e.goType(*t.Elem)
+		if err != nil {
+			return "", err
+		}
+		return "List " + atom(el), nil
+	case goreader.MapKind:
+		// nil, or its entries sorted by key (see goslice.go).
+		el, err := e.goType(*t.Elem)
+		if err != nil {
+			return "", err
+		}
+		return "Option (List (" + e.bytes + " × " + el + "))", nil
 	}
 	return "", unsup("the Go type %s is not supported", t.Go)
 }
@@ -351,6 +367,16 @@ func (e *exporter) goTranslate(bodies map[string]*body, reasons map[string]strin
 	}
 }
 
+// isGoLoop says whether n is the definition of a Go function's loop.
+func (e *exporter) isGoLoop(n string) bool {
+	for _, loops := range e.goLoops {
+		if slices.Contains(loops, n) {
+			return true
+		}
+	}
+	return false
+}
+
 // goTranslator writes one Go function. st gathers what the expressions of a
 // statement do before it, and monadic says the function is written into an
 // Except (see except.go). names holds the names the function binds, which a
@@ -441,6 +467,33 @@ func goNames(list []goreader.Stmt, into map[string]bool) {
 	}
 }
 
+// assigned writes the values an assignment gives its targets, and their
+// types: one for each, or the two `v, ok := m[k]` gives.
+func (t *goTranslator) assigned(s *goreader.Assign) (vals, typs []string, bad *unsupported) {
+	if l, ok := s.Values[0].(*goreader.Lookup); ok && len(s.Values) == 1 && len(s.Targets) == 2 {
+		get, has, ty, err := t.lookup(l)
+		if err != nil {
+			return nil, nil, err
+		}
+		return []string{get, has}, []string{ty, "Bool"}, nil
+	}
+	if len(s.Targets) != len(s.Values) {
+		return nil, nil, unsup("%s: it takes apart the results of a call, and a Go function of several results is not supported", s.At)
+	}
+	for _, x := range s.Values {
+		v, _, err := t.expr(x, 0)
+		if err != nil {
+			return nil, nil, err
+		}
+		ty, err := t.e.goType(x.Type())
+		if err != nil {
+			return nil, nil, unsup("%s: %s", s.At, err.reason)
+		}
+		vals, typs = append(vals, v), append(typs, ty)
+	}
+	return vals, typs, nil
+}
+
 // pure writes a term the function returns: as it is, or into an Except with
 // what is done before it.
 func (t *goTranslator) pure(pre []step, term string) string {
@@ -490,18 +543,19 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			return ".error .panic", nil
 		case *goreader.Assign:
 			if len(s.Targets) != len(s.Values) {
-				return t.takeApart(s, rest)
+				if _, ok := s.Values[0].(*goreader.Lookup); !ok {
+					// The results of a call taken apart (v, ok := m[k] is
+					// read by assigned).
+					return t.takeApart(s, rest)
+				}
+			}
+			values, kinds, err := t.assigned(s)
+			if err != nil {
+				return "", err
 			}
 			var names, typs, vals []string
 			for j, target := range s.Targets {
-				v, _, err := t.expr(s.Values[j], 0)
-				if err != nil {
-					return "", err
-				}
-				ty, err := t.e.goType(s.Values[j].Type())
-				if err != nil {
-					return "", unsup("%s: %s", s.At, err.reason)
-				}
+				v, ty := values[j], kinds[j]
 				if target == "_" {
 					// A discarded value binds nothing, and changes nothing a
 					// Go function returns when it returns.
@@ -515,6 +569,7 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			// What a condition settled of a name assigned here no longer
 			// holds after it.
 			outer := t.st.unsettle(names)
+			t.settleMaps(s, outer)
 			inScope := len(t.scope)
 			for j, n := range names {
 				t.scope = append(t.scope, param{name: n, typ: typs[j]})
@@ -600,6 +655,16 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 			return "(" + s + ")"
 		}
 		return s
+	}
+	if t.st.span == restSpan && goHoisted(x) {
+		// The steps of x, those of the parts of it gc moves out too, are
+		// one span.
+		t.st.spans++
+		t.st.span = t.st.spans
+		defer func() { t.st.span = restSpan }()
+	}
+	if term, typ, err, ok := t.collection(x, parent); ok {
+		return term, typ, err
 	}
 	ty, terr := t.e.goType(x.Type())
 	switch x := x.(type) {
@@ -708,7 +773,7 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		return wrap(fmt.Sprintf("%s.ofNat %s.length", ty, atom(v)), precApp), ty, nil
 	case *goreader.Index:
 		if x.X.Type().Kind == goreader.String && !x.X.Type().Bytes {
-			return t.byteAt(x)
+			return t.at(x)
 		}
 	case *goreader.Slice:
 		if x.X.Type().Kind == goreader.String && !x.X.Type().Bytes {
@@ -766,7 +831,7 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		t.st.check(p+".isNone", "nil")
 		return p + ".get!", ty, nil
 	case *goreader.Nil:
-		if x.T.Kind != goreader.PointerKind {
+		if x.T.Kind != goreader.PointerKind && x.T.Kind != goreader.MapKind {
 			break
 		}
 		if terr != nil {
@@ -774,7 +839,7 @@ func (t *goTranslator) expr(x goreader.Expr, parent int) (term, typ string, err 
 		}
 		return "none", ty, nil
 	case *goreader.IsNil:
-		if x.X.Type().Kind != goreader.PointerKind {
+		if x.X.Type().Kind != goreader.PointerKind && x.X.Type().Kind != goreader.MapKind {
 			break
 		}
 		v, _, err := t.expr(x.X, precAtom)
@@ -851,9 +916,11 @@ func (t *goTranslator) binary(x *goreader.Binary, parent int) (term, typ string,
 		settled = t.settles(x.X, false)
 	}
 	// The right side runs after the left, whose checks have then not
-	// stopped it: s[i] < 0x21 || s[i] > 0x7e checks i once.
+	// stopped it: s[i] < 0x21 || s[i] > 0x7e checks i once. What is left of
+	// the left side of a write runs after the parts of it gc moves out,
+	// those of the right side included, so its checks settle none.
 	for _, st := range t.st.pre[min(before, len(t.st.pre)):] {
-		if st.m == "" {
+		if st.m == "" && st.span != restSpan {
 			settled = append(settled, st.cond)
 		}
 	}
@@ -896,7 +963,7 @@ func (t *goTranslator) settles(cond goreader.Expr, holds bool) []string {
 			return t.settles(c.X, !holds)
 		}
 	case *goreader.IsNil:
-		if !holds && c.X.Type().Kind == goreader.PointerKind {
+		if k := c.X.Type().Kind; !holds && (k == goreader.PointerKind || k == goreader.MapKind) {
 			if p, ok := t.plain(c.X); ok {
 				return []string{selectable(c.X, p) + ".isNone"}
 			}
@@ -1092,6 +1159,9 @@ func (t *fnTranslator) goField(e *ast.MemberExpr, parent int) (term, typ string,
 	if pick == "" || i < 0 {
 		return "", "", unsup("the Go struct %s has no field %s", s.name, e.Member), true
 	}
+	if s.t.Fields[i].Type.Kind == goreader.SliceKind {
+		return "", "", unsup("the field %s is a Go slice: a nil one crosses to Whisker as (), which a List does not tell from an empty one", ast.ExprString(e)), true
+	}
 	obj, _, err := t.expr(e.Object, precAtom)
 	if err != nil {
 		return "", "", err, true
@@ -1148,9 +1218,21 @@ func (t *fnTranslator) toGo(s, wt string, gt goreader.Type) (string, *unsupporte
 	if err != nil {
 		return "", err
 	}
+	if goHolds(gt, goreader.ArrayKind) {
+		// The bridge makes an array only of a list of its length, and
+		// refuses any other, which is no defect.
+		return "", unsup("a list handed to the Go array %s has to be of its length, which is not written", gt.Go)
+	}
+	if goHolds(gt, goreader.MapKind) {
+		return "", unsup("a Dict is not handed to Go as a map")
+	}
 	switch {
 	case wt == lt:
 		return s, nil
+	case wt == "List Int" && lt == "List Int64":
+		// A list of ints is handed to a []int64 as it is: each is in the
+		// range of an Int64 already.
+		return atom(s) + ".map Int64.ofInt", nil
 	case wt == "Int" && isGoInt(gt):
 		s = atom(s)
 		bits := goBits(gt)
@@ -1189,9 +1271,20 @@ func (t *fnTranslator) fromGo(x string, gt goreader.Type, w types.Type) (string,
 	if err != nil {
 		return "", err
 	}
+	if gt.Kind == goreader.SliceKind || (gt.Kind == goreader.ArrayKind && goHolds(*gt.Elem, goreader.SliceKind)) {
+		// A nil slice comes back as (), which a List does not tell from an
+		// empty one; a struct that holds one crosses whole.
+		return "", unsup("a Go %s holds a slice, which is not supported: a nil slice comes back to Whisker as (), not as an empty list", gt.Go)
+	}
 	switch {
 	case wt == lt:
 		return x, nil
+	case gt.Kind == goreader.ArrayKind && wt == "List Int" && isGoInt(*gt.Elem) && isGoSigned(*gt.Elem):
+		// An array crosses as a list of its length, each integer the same
+		// number.
+		return atom(x) + ".map (·.toInt)", nil
+	case gt.Kind == goreader.ArrayKind && wt == "List Int" && isGoInt(*gt.Elem) && goBits(*gt.Elem) < 64:
+		return atom(x) + ".map (fun e => Int.ofNat e.toNat)", nil
 	case wt == "Int" && isGoSigned(gt):
 		return atom(x) + ".toInt", nil
 	case wt == "Int" && isGoInt(gt):
@@ -1206,6 +1299,20 @@ func (t *fnTranslator) fromGo(x string, gt goreader.Type, w types.Type) (string,
 		return atom(x) + ".get!", nil
 	}
 	return "", unsup("a Go %s comes back as a %s", gt.Go, wt)
+}
+
+// goHolds reports whether a value of the Go type t is of the kind k, or holds
+// one in a slice, an array or a pointer, but not in a struct, which crosses
+// whole.
+func goHolds(t goreader.Type, k goreader.Kind) bool {
+	if t.Kind == k {
+		return true
+	}
+	switch t.Kind {
+	case goreader.SliceKind, goreader.ArrayKind, goreader.PointerKind, goreader.MapKind:
+		return goHolds(*t.Elem, k)
+	}
+	return false
 }
 
 // goMember answers the member a call names when it is a Go function of the

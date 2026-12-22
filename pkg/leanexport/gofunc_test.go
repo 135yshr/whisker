@@ -383,16 +383,14 @@ func TestTheDefectsHideNoGoPackage(t *testing.T) {
 	)
 }
 
-// [12] What is not written of Go, a slice or a map, leaves the Go function
-// out and says why, and the function that calls it too.
+// [12] What is not written of Go leaves the Go function out and says why,
+// and the function that calls it too; a Dict handed to a Go map leaves out
+// the function that hands it.
 func TestWhatGoCannotBeWrittenSaysWhy(t *testing.T) {
 	for name, tc := range map[string]struct{ goSrc, wsk, goWhy, fWhy string }{
-		"a slice": {
-			"func F(xs []int) int {\n\tif len(xs) == 0 {\n\t\treturn 0\n\t}\n\treturn xs[0]\n}\n",
-			"fn f(xs List[Int]) Int { lib.f(xs) }\n", "the Go type []int is not supported", "the Go type []int is not supported"},
-		"a map": {
+		"a map handed from Whisker": {
 			"func F(m map[string]int) int { return m[\"a\"] }\n",
-			"fn f(m Dict[Int]) Int { lib.f(m) }\n", "the Go type map[string]int is not supported", "the Go type map[string]int is not supported"},
+			"fn f(m Dict[Int]) Int { lib.f(m) }\n", "", "it uses a dict (Dict)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := exportGo(t, tc.goSrc, tc.wsk)

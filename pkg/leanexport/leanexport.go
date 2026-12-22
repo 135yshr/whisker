@@ -85,6 +85,8 @@ type Result struct {
 	// written, all in the order of the file; then, after those, the contracts
 	// that cannot be stated.
 	Skipped []Skipped
+	// Defs describe the definitions written, in the order of the file.
+	Defs []Def
 }
 
 // Options choose what else is written beside the definitions.
@@ -309,6 +311,11 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			}
 			defs.WriteString(e.def(n, bodies[n]))
 			res.Exported = append(res.Exported, n)
+			// A loop's definition is the file's own, and is held to the
+			// program through the function it is in.
+			if !e.isGoLoop(n) {
+				res.Defs = append(res.Defs, e.defOf(n, bodies[n], bodies[n].recursive || len(g) > 1))
+			}
 		}
 		if len(g) > 1 {
 			defs.WriteString("end\n")
@@ -1615,6 +1622,30 @@ func boundNames(stmts []ast.Stmt, into map[string]bool) {
 	}
 }
 
+// clauseBinds answers the names a clause of a contract binds, in a pattern or
+// as a lambda's parameters, as boundNames does for a body.
+func clauseBinds(x ast.Expr) map[string]bool {
+	into := map[string]bool{}
+	boundNames([]ast.Stmt{&ast.ExprStmt{Expr: x}}, into)
+	return into
+}
+
+// hidesCall reports whether a name bound inside an ensures clause is fn's or
+// one of its parameters': a name that the application of fn to its
+// parameters, written for `result` where it is bound, would take for the
+// bound one.
+func hidesCall(fn *ast.FuncStmt, bound map[string]bool) bool {
+	if bound[fn.Name] {
+		return true
+	}
+	for _, p := range fn.Params {
+		if bound[p.Name] {
+			return true
+		}
+	}
+	return false
+}
+
 // rangeBound is the statement that every integer and string inside the value v
 // of type t is in the range a Whisker one holds: an Int between -2^63 and 2^63,
 // a UInt below 2^64, a String shorter than maxStr bytes; or "" when t holds
@@ -1677,8 +1708,12 @@ func (e *exporter) rangeBound(t types.Type, v, maxStr string, fresh func() strin
 }
 
 // goBound is rangeBound of a value of a Go type the file writes: each string
-// in it, in a field of a struct, nested ones too, or behind a pointer (an
-// Option, by `∀ e ∈ v`), is shorter than maxStr bytes. Its integers keep
+// in it, in a field of a struct, nested ones too, behind a pointer (an
+// Option, by `∀ e ∈ v`), or in a slice, an array or a map (by `∀ e ∈ v`, and
+// the key and the value of each entry of a map), is shorter than maxStr
+// bytes, and so is each slice and each map, whose len is a Go int; an array
+// is of the length of its type, and the entries of a map are sorted by key
+// with no key twice, as a map is written (see goslice.go). Its integers keep
 // their Go width, which bounds them. A struct met again inside itself is not
 // gone into, as its bound would have no end; seen holds the structs around v.
 func (e *exporter) goBound(t goreader.Type, v, maxStr string, fresh func() string, depth int, seen map[string]bool) string {
@@ -1712,6 +1747,24 @@ func (e *exporter) goBound(t goreader.Type, v, maxStr string, fresh func() strin
 		if b := e.goBound(*t.Elem, x, maxStr, fresh, depth+1, seen); b != "" {
 			return fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b)
 		}
+	case goreader.SliceKind, goreader.ArrayKind:
+		parts := []string{v + ".length < " + maxStr}
+		if t.Kind == goreader.ArrayKind {
+			parts[0] = fmt.Sprintf("%s.length = %d", v, t.Len)
+		}
+		x := fresh() + strings.Repeat("'", depth)
+		if b := e.goBound(*t.Elem, x, maxStr, fresh, depth+1, seen); b != "" {
+			parts = append(parts, fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b))
+		}
+		return strings.Join(parts, " ∧ ")
+	case goreader.MapKind:
+		l := fresh() + strings.Repeat("'", depth)
+		x := fresh() + strings.Repeat("'", depth+1)
+		parts := []string{l + ".length < " + maxStr, fmt.Sprintf("%s.Pairwise (fun a b => a.1 < b.1)", l), x + ".1.length < " + maxStr}
+		if b := e.goBound(*t.Elem, x+".2", maxStr, fresh, depth+2, seen); b != "" {
+			parts = append(parts, b)
+		}
+		return fmt.Sprintf("∀ %s ∈ %s, %s ∧ %s ∧ ∀ %s ∈ %s, %s", l, v, parts[0], parts[1], x, l, strings.Join(parts[2:], " ∧ "))
 	}
 	return ""
 }
@@ -1846,24 +1899,30 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 	}
 	call := strings.Join(args, " ")
 	stops = e.stops[fn.Name]
+	// The names each ensures clause binds, in a pattern or as a lambda's
+	// parameters: where `result` is written inside one of them, it must not
+	// be taken for the name bound there.
+	inner := make([]map[string]bool, len(fn.Ensures))
+	innerAll := map[string]bool{}
+	for i, en := range fn.Ensures {
+		inner[i] = clauseBinds(en)
+		maps.Copy(innerAll, inner[i])
+	}
 	// What the function gives, when it can stop, is named in a match of
-	// its own, so that it hides neither a parameter nor a function.
+	// its own, so that it hides neither a parameter nor a function, nor is
+	// hidden by a name a clause binds.
 	resultName := "result"
-	for local[resultName] || taken[resultName] {
+	for local[resultName] || taken[resultName] || innerAll[resultName] {
 		resultName += "_"
 	}
 
 	clause := func(x ast.Expr, result string) (string, string) {
 		t := e.newTranslator(fn, vars, result)
 		t.st.oneLine = true
-		// The names the clause's patterns bind are its locals, as a body's
-		// are: an arm is written after its names are out of scope again, and
-		// what it writes must not be hidden by them.
-		for n := range ast.Preorder(x) {
-			if b, ok := n.(*ast.BindPattern); ok {
-				t.locals[b.Name] = true
-			}
-		}
+		// The names the clause binds are its locals, as a body's are: an arm
+		// is written after its names are out of scope again, and what it
+		// writes must not be hidden by them.
+		maps.Copy(t.locals, clauseBinds(x))
 		s, _, err := t.expr(x, 0)
 		if err != nil {
 			return "", "its contract: " + err.reason
@@ -1935,13 +1994,21 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 	var out []string
 	for i, en := range fn.Ensures {
 		var s, why string
-		if e.stops[fn.Name] {
+		switch {
+		case e.stops[fn.Name]:
 			s, why = clause(en, resultName)
 			// The clause is one arm of a match, so it is put in parentheses
 			// on the arm's line: an arm of a match in it would otherwise take
 			// the .error arm as its own.
 			s = fmt.Sprintf("match %s with | .ok %s => %s | .error _ => False", call, resultName, paren(flat(s)))
-		} else {
+		case hidesCall(fn, inner[i]):
+			// The clause binds the function's name or a parameter's, as a
+			// lambda's parameter or in a pattern, where `result` may be
+			// written: the application written there would take that name
+			// for the one bound, so the value is named outside, first.
+			s, why = clause(en, resultName)
+			s = fmt.Sprintf("let %s := %s; %s", resultName, call, s)
+		default:
 			s, why = clause(en, call)
 		}
 		if why != "" {
