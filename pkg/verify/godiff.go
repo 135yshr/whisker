@@ -425,23 +425,23 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 // holds, which they then need not be to be evaluated; and an obligation in a
 // loop is broken when it is at some index, which is asked on its own.
 func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
-	var asked []string
+	var asked, sorts []string
 	var inLoop []goFail
 	for _, fl := range m.fails {
 		if fl.inLoop {
 			inLoop = append(inLoop, fl)
 			continue
 		}
-		asked = append(asked, fl.sym)
+		asked, sorts = append(asked, fl.sym), append(sorts, "Bool")
 	}
 	for _, r := range m.results {
-		asked = append(asked, r.term)
+		asked, sorts = append(asked, r.term), append(sorts, r.sort.smt())
 	}
 	if m.deep != "" {
-		asked = append(asked, m.deep)
+		asked, sorts = append(asked, m.deep), append(sorts, "Bool")
 	}
 	if len(asked) == 0 {
-		asked = []string{"true"}
+		asked, sorts = []string{"true"}, []string{"Bool"}
 	}
 	head := localAsUTC(m.head)
 	if m.bytes {
@@ -467,7 +467,7 @@ func (m *goModelOf) eval(z3 string, cases [][]rt.Value) ([]GoOutcome, error) {
 		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			outcomes[ci], errs[ci] = m.evalOne(z3, head, c, asked, inLoop)
+			outcomes[ci], errs[ci] = m.evalOne(z3, head, c, asked, sorts, inLoop)
 		})
 	}
 	wg.Wait()
@@ -508,8 +508,8 @@ const (
 )
 
 // evalOne evaluates the model at the input c, which head, the model, is given
-// as definitions of its parameters.
-func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoop []goFail) (GoOutcome, error) {
+// as definitions of its parameters; sorts are the sorts of the terms asked.
+func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked, sorts []string, inLoop []goFail) (GoOutcome, error) {
 	var b strings.Builder
 	longest, upto, listLen := 0, 0, 0
 	var asserted []string
@@ -558,7 +558,7 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoo
 	type check struct{ sym, assuming string }
 	var ats []atIndex
 	var checks []check
-	terms := slices.Clone(asked)
+	terms, termSorts := slices.Clone(asked), slices.Clone(sorts)
 	for _, fl := range inLoop {
 		if fl.at == "" {
 			checks = append(checks, check{fl.sym, fl.sym})
@@ -576,7 +576,7 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoo
 			if K, ok := fl.loop.index(k); ok {
 				term := fmt.Sprintf("(%s %s)", fl.at, K)
 				ats = append(ats, atIndex{fl.sym, term})
-				terms = append(terms, term)
+				terms, termSorts = append(terms, term), append(termSorts, "Bool")
 				last = K
 			}
 		}
@@ -591,7 +591,23 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoo
 		}
 		checks = append(checks, check{fl.sym, fl.sym + " " + outside})
 	}
-	fmt.Fprintf(&b, "(check-sat)\n(get-value (%s))\n", strings.Join(terms, " "))
+	// Every term is asked as one value, a tuple of them, which z3 evaluates
+	// sharing what they have in common: asked one by one, each is evaluated
+	// from the start, and a fold asked at every index is unfolded from its
+	// first index again at each, as the result is. A script of bit vectors
+	// alone has a logic with no datatypes, and nothing of the kind to share:
+	// its terms are asked one by one.
+	tupled := strings.Contains(head, "(set-logic ALL)\n")
+	if tupled {
+		fields := make([]string, len(termSorts))
+		for i, so := range termSorts {
+			fields[i] = fmt.Sprintf("(%s_%d %s)", askedTuple, i, so)
+		}
+		fmt.Fprintf(&b, "(declare-datatypes ((%s 0)) (((%s %s))))\n", askedTuple, askedTuple, strings.Join(fields, " "))
+		fmt.Fprintf(&b, "(check-sat)\n(get-value ((%s %s)))\n", askedTuple, strings.Join(terms, " "))
+	} else {
+		fmt.Fprintf(&b, "(check-sat)\n(get-value (%s))\n", strings.Join(terms, " "))
+	}
 	for _, ch := range checks {
 		fmt.Fprintf(&b, "(check-sat-assuming (%s))\n", ch.assuming)
 	}
@@ -616,23 +632,39 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoo
 	if len(answers) < 2+len(checks) || !answers[0].isAtom() || answers[0].atom != "sat" {
 		return fail()
 	}
-	values := map[string]sexp{}
-	for _, pair := range answers[1].list {
-		if len(pair.list) == 2 && pair.list[0].isAtom() {
-			values[pair.list[0].atom] = pair.list[1]
+	// The values of the terms asked by name, then those at an index, in
+	// order.
+	var got []sexp
+	if tupled {
+		if len(answers[1].list) != 1 || len(answers[1].list[0].list) != 2 {
+			return fail()
+		}
+		tuple := expandLets(answers[1].list[0].list[1])
+		if len(tuple.list) != len(terms)+1 || !tuple.list[0].isAtom() || tuple.list[0].atom != askedTuple {
+			return fail()
+		}
+		got = tuple.list[1:]
+	} else {
+		for _, pair := range answers[1].list {
+			if len(pair.list) != 2 {
+				return fail()
+			}
+			got = append(got, pair.list[1])
 		}
 	}
-	broken := map[string]bool{}
-	// The values at an index follow those asked by name, in order.
-	got := answers[1].list
-	if len(got) != len(asked)+len(ats) {
+	if len(got) != len(terms) {
 		return fail()
 	}
+	values := map[string]sexp{}
+	for i, term := range asked {
+		values[term] = got[i]
+	}
+	broken := map[string]bool{}
 	for j, a := range ats {
 		switch v := got[len(asked)+j]; {
-		case len(v.list) == 2 && v.list[1].isAtom() && v.list[1].atom == "true":
+		case v.isAtom() && v.atom == "true":
 			broken[a.sym] = true
-		case len(v.list) == 2 && v.list[1].isAtom() && v.list[1].atom == "false":
+		case v.isAtom() && v.atom == "false":
 		default:
 			return fail()
 		}
@@ -648,6 +680,10 @@ func (m *goModelOf) evalOne(z3, head string, c []rt.Value, asked []string, inLoo
 	}
 	return m.outcome(values, broken), nil
 }
+
+// askedTuple is the datatype, and its constructor, of the tuple of the terms
+// the evaluation of a model asks: a name no translation gives a symbol.
+const askedTuple = "whisker_asked"
 
 // firstLines is the first n lines of s.
 func firstLines(s string, n int) string {
