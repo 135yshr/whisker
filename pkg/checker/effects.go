@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -30,6 +31,8 @@ import (
 //   - the builtins that call the function they are given (map, filter, fold,
 //     flatMap, decodeMap, decodeAndThen) take that function's effect: with a pure function the call is
 //     pure, with one that has effects the call has effects itself;
+//   - what such a builtin passes to that function has to fit its parameters,
+//     as the argument of a call written out does (see checkPassedValues);
 //   - the top level and the tests are where effects happen, so both may
 //     call whatever they like;
 //   - a contract clause is a pure place.
@@ -431,6 +434,161 @@ func (c *Checker) noteCallbackEffects(e *ast.CallExpr, name string) {
 			c.noteUnknownArg(fn, "call "+name+" with")
 		}
 	}
+}
+
+// checkPassedValues refuses a builtin's call that would pass a function with
+// effects to a parameter of its callback that wants a pure one, as a call
+// written out is refused. It reads the callback's type, so it does not matter
+// what expression the callback is; one of no known type is left as it is.
+func (c *Checker) checkPassedValues(e *ast.CallExpr, name string) {
+	args := c.callArgs(e)
+	if want, wrong := builtins.Wrong(name, len(args)); wrong || want <= 0 {
+		return
+	}
+	typeOf := func(i int) types.Type {
+		if t := c.typeOf(args[i]); t != nil {
+			return types.Peel(t)
+		}
+		return nil
+	}
+	elem := func(i int) types.Type {
+		switch t := typeOf(i).(type) {
+		case types.ListType:
+			return t.Elem
+		case types.DecoderType:
+			return t.Elem
+		}
+		return nil
+	}
+	// passed holds, for each parameter of the callback, the types of the
+	// values the builtin passes to it.
+	var fn int
+	var passed [][]types.Type
+	switch name {
+	case "map", "parMap", "filter", "find", "each", "flatMap":
+		fn, passed = 1, [][]types.Type{{elem(0)}}
+	case "fold":
+		// The accumulator is the initial value, then what the callback gave
+		// back the last time.
+		fn, passed = 2, [][]types.Type{{typeOf(1)}, {elem(0)}}
+		if ft, ok := typeOf(2).(types.FuncType); ok {
+			passed[0] = append(passed[0], ft.Return)
+		}
+	default:
+		if !decoderMapper(name) {
+			return
+		}
+		for i := 1; i < len(args); i++ {
+			passed = append(passed, []types.Type{elem(i)})
+		}
+	}
+	ft, ok := typeOf(fn).(types.FuncType)
+	if !ok {
+		return
+	}
+	callee := "the function"
+	switch args[fn].(type) {
+	case *ast.Ident, *ast.MemberExpr:
+		callee = c.argText(args[fn])
+	}
+	for i := range min(len(ft.Params), len(passed)) {
+		for _, got := range passed[i] {
+			if !c.effectsFit(ft.Params[i], got) {
+				c.addError(e.Token.Pos, "Argument %d of %s, which %s calls: expected %s but got %s%s",
+					i+1, callee, name, c.typeName(ft.Params[i]), c.typeName(got), c.fitNote(ft.Params[i], got))
+				break
+			}
+		}
+	}
+}
+
+// keptEffects is the result of a builtin, with the effects of what goes into
+// it. The generic signature takes the type of a parameter from the first
+// argument that has it, which says nothing of the effects of a later one.
+func (c *Checker) keptEffects(name string, result types.Type, args []ast.Expr) types.Type {
+	if want, wrong := builtins.Wrong(name, len(args)); wrong || want <= 0 {
+		return result
+	}
+	switch name {
+	case "append":
+		return joinEffects(result, types.ListType{Elem: c.typeOf(args[1])})
+	case "put":
+		return joinEffects(result, types.MapType{Val: c.typeOf(args[2])})
+	case "unwrapOr":
+		return joinEffects(result, c.typeOf(args[1]))
+	case "fold":
+		if ft, ok := types.Unwrap(c.typeOf(args[2])).(types.FuncType); ok {
+			return joinEffects(result, ft.Return)
+		}
+	}
+	return result
+}
+
+// decoderMapper reports whether the builtin calls its first argument with what
+// the decoders after it read.
+func decoderMapper(builtin string) bool {
+	return builtin == "decodeAndThen" || strings.HasPrefix(builtin, "decodeMap")
+}
+
+// argOrder is the order in which the arguments of a call are inferred: as they
+// are written, except that a lambda a decoder builtin calls comes after the
+// decoders, so that it can be told what they read.
+func (c *Checker) argOrder(e *ast.CallExpr, builtin string) []int {
+	order := make([]int, len(e.Args))
+	for i := range order {
+		order[i] = i
+	}
+	if decoderMapper(builtin) && len(order) > 1 && c.pipedArgs(e) == 0 {
+		if _, ok := e.Args[0].(*ast.LambdaExpr); ok {
+			order = append(order[1:], 0)
+		}
+	}
+	return order
+}
+
+// trimDecoderHint keeps, of what a decoder builtin tells a lambda to expect,
+// only the types that hold a function with effects: a call of one is an effect
+// of the lambda. The other parameters stay of unknown type.
+func (c *Checker) trimDecoderHint(builtin string, arg ast.Expr) {
+	lam, ok := arg.(*ast.LambdaExpr)
+	if !ok || !decoderMapper(builtin) {
+		return
+	}
+	hint, ok := c.lambdaHint[lam]
+	if !ok {
+		return
+	}
+	params := make([]types.Type, len(hint.Params))
+	for i, p := range hint.Params {
+		params[i] = types.AnyType{}
+		if holdsEffect(p) {
+			params[i] = p
+		}
+	}
+	hint.Params = params
+	c.lambdaHint[lam] = hint
+}
+
+// holdsEffect reports whether t is, or holds in a list, a dict, a tuple, a
+// decoder, a type argument or a result, a function type with effects.
+func holdsEffect(t types.Type) bool {
+	switch x := types.Unwrap(t).(type) {
+	case types.FuncType:
+		return x.Effect || holdsEffect(x.Return)
+	case types.ListType:
+		return holdsEffect(x.Elem)
+	case types.MapType:
+		return holdsEffect(x.Val)
+	case types.DecoderType:
+		return holdsEffect(x.Elem)
+	case types.TupleType:
+		return slices.ContainsFunc(x.Elems, holdsEffect)
+	case types.StructType:
+		return slices.ContainsFunc(x.Args, holdsEffect)
+	case types.SumType:
+		return slices.ContainsFunc(x.Args, holdsEffect)
+	}
+	return false
 }
 
 // parWords are the builtins that run functions on several goroutines: parMap,

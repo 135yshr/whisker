@@ -1424,7 +1424,10 @@ and `effect fn(Int) Int` one with effects. A pure function fits an `effect fn`
 type, because nothing is lost by calling it where effects are allowed; a
 function with effects does not fit a pure type. That holds inside a type too:
 a `List[effect fn() Int]` does not fit `List[fn() Int]`, nor a function that
-returns a function with effects `fn() fn() Int`. A list written out, and an `if`
+returns a function with effects `fn() fn() Int`. For a parameter of a function
+type it is the other way round: a function that takes a pure function
+`fn(fn() Int) Int` does not fit `fn(effect fn() Int) Int`, since it would be
+given a function with effects. A list written out, and an `if`
 or a `match` that picks one of several values, has effects wherever any of its
 elements or branches has them.
 
@@ -1455,6 +1458,26 @@ print(map(names, fn(n) { print(n)
   n }))                                          // allowed at the top level
 ```
 
+What a builtin passes to the function it is given (an element of a list, the
+accumulator of `fold`, what a decoder read) has to fit that function's parameter
+as an argument of a call written out does. So in a pure function, an `effect fn`
+and at the top level alike:
+
+```whisker
+effect fn loud(n Int) Int { print(n)
+  n }
+
+fn take(g fn(Int) Int) Int { g(7) }
+
+// map([loud], take)
+//   error: Argument 1 of take, which map calls: expected fn(Int) Int but got effect fn(Int) Int (...)
+```
+
+A callback whose parameter is an `effect fn` type takes it. A lambda whose
+parameter has no type takes the element's, so calling it is an effect of the
+lambda. What `append`, `put`, `unwrapOr` and `fold` give back has the effects of
+everything that goes into it.
+
 `parMap`, `par2`, `par3`, `par4`, `par5`, `par6`, `par7` and `par8` are the
 exception: they run the functions they are given on several goroutines, where
 effects would happen in no fixed order, so they take only functions shown to be
@@ -1477,12 +1500,13 @@ effects`). Since this is checked where they are called, they can only be called:
 bound to a name or handed to a function, they are an error (`par2 can only be
 called, not used as a value`).
 
-Calling a value whose type is not known (the gradual `any`) is not checked:
-nothing can be said about it, and refusing it would make every program that
-mixes typed and untyped code unwritable. It is the one place a pure function
-can reach an effect.
+A value whose type is not known (the gradual `any`) is not checked, whether it
+is called or passed where a function is wanted: nothing can be said about it,
+and refusing it would make every program that mixes typed and untyped code
+unwritable. Neither is a call of a method of a Go value. They are where a pure
+function can reach an effect.
 
-`whisker verify -strict` closes that place, on the principle that what cannot
+`whisker verify -strict` closes those places, on the principle that what cannot
 be shown to hold is refused. There, calling a value whose type is not known, or
 a method of a Go value (other than a method of your module that is read
 completely, see [Go functions that are pure](#go-functions-that-are-pure)),
