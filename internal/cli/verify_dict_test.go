@@ -113,9 +113,11 @@ fn propEmpty(s Store) {
 }
 
 // What the solver's arrays would answer and the program cannot do is refused,
-// as is a value that is not of the type the dict holds.
+// as is a value that is not of the type the dict holds. The reasons themselves
+// are held in pkg/verify, which asks no solver; this is what the command says.
 func TestVerifyRefusesWhatItCannotSayOfADict(t *testing.T) {
 	t.Parallel()
+	needZ3(t)
 	for name, c := range map[string]struct{ src, want string }{
 		"records compared": {storeWhisker + "fn f(a Store, b Store) Bool\n  ensures result || !result\n{\n  a == b\n}\n", "comparing a Dict held in a value"},
 		"another value":    {"fn f(d Dict[Int]) Dict[Int]\n  ensures true\n{\n  put(d, \"a\", \"x\")\n}\n", "is not of the type the dict holds"},
