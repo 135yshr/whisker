@@ -123,6 +123,13 @@ func (w *outerWalker) stmt(stmt ast.Stmt) {
 			}
 			w.declare(b.Name)
 		}
+	case *ast.StructStmt:
+		// A clause reads the fields as a function's reads its parameters.
+		w.function(n.ClauseFunc().Params, func() {
+			for _, e := range n.Requires {
+				w.expr(e)
+			}
+		})
 	case *ast.FuncStmt:
 		w.declare(n.Name)
 		w.function(n.Params, func() {

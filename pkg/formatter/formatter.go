@@ -7,6 +7,7 @@ import (
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/lexer"
 	"github.com/135yshr/whisker/pkg/token"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 // Config holds formatter settings.
@@ -142,6 +143,7 @@ func Format(tokens func(func(token.Token) bool), cfg Config) string {
 
 	clauses, contractBraces := contractLayout(toks)
 	invConds := invariantLayout(toks)
+	typeClauseLayout(toks, clauses)
 	tuples := tupleSpaces(toks)
 	prevClause := false // the token before was a requires/ensures keyword
 
@@ -668,6 +670,20 @@ func invariantLayout(toks []token.Token) map[int]bool {
 		}
 	}
 	return conds
+}
+
+// typeClauseLayout adds to clauses the clause words of the file's types, which
+// are laid out as those of a function are.
+func typeClauseLayout(toks []token.Token, clauses map[int]bool) {
+	words := map[token.Position]bool{}
+	for _, pos := range whisker.TypeClauseWords(slices.Values(toks)) {
+		words[pos] = true
+	}
+	for i, t := range toks {
+		if isClauseWord(t) && words[t.Pos] {
+			clauses[i] = true
+		}
+	}
 }
 
 // contractLayout finds, in each function signature that has contract

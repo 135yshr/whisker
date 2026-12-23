@@ -97,6 +97,10 @@ func (s *shadowChecker) checkStmt(stmt ast.Stmt) {
 			s.note(b.Name, b.Token.Pos, "binding")
 		}
 		s.checkExpr(n.Value)
+	case *ast.StructStmt:
+		for _, e := range n.Requires {
+			s.checkExpr(e)
+		}
 	case *ast.FuncStmt:
 		s.note(n.Name, n.Token.Pos, "function")
 		s.checkParams(n.Params)
