@@ -14,8 +14,8 @@ import (
 // longer as sources has it, as it was before export lean read it. What the
 // step found is then of another program than the theorems: none of it is
 // said, so that no failure is blamed on a theorem written from the Go as it
-// was, and false is answered. With no sources, a program that imports no Go,
-// the step is made as it is.
+// was, and false is answered. With no sources, a program that imports
+// no Go of the module, the step is made as it is.
 func unchangedThrough(sources *compiler.GoSnapshot, stderr io.Writer, step func(io.Writer) bool) bool {
 	if sources == nil {
 		return step(stderr)

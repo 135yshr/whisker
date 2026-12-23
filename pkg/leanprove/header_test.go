@@ -53,6 +53,38 @@ func TestReadTakesAHeaderOverSeveralLines(t *testing.T) {
 
 // The hash of a statement on one line is what it was, so that proof files
 // committed before stay good.
+// What a comment of a header holds is no theorem and ends no header, and a
+// comment mark in a line comment opens and closes nothing.
+func TestACommentInAHeaderHoldsNoTheorem(t *testing.T) {
+	t.Parallel()
+	const source = `namespace Whisker
+
+theorem f_ensures_1
+    -- not the end of a comment: -/
+    /- a comment
+theorem ghost : False := by sorry
+-/
+    (x : Int) : x = x := by sorry
+
+theorem g : True := by sorry
+
+end Whisker
+`
+	f, err := Read(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(f.Theorems, " "), "f_ensures_1 g"; got != want {
+		t.Fatalf("theorems: %q, want %q", got, want)
+	}
+	if got := f.Assemble(Proofs{Theorems: map[string]string{"ghost": "trivial"}}); got != source {
+		t.Errorf("assembled with no proof of its theorems:\n%s", got)
+	}
+	if got := f.Assemble(Proofs{Theorems: map[string]string{"g": "trivial"}}); !strings.Contains(got, "theorem ghost : False := by sorry\n-/\n    (x : Int) : x = x := by sorry\n") {
+		t.Errorf("assembled:\n%s", got)
+	}
+}
+
 func TestTheStatementOfAOneLineHeaderKeepsItsHash(t *testing.T) {
 	t.Parallel()
 	f, err := Read("namespace Whisker\nprotected theorem A (x : Int) : x = x := by sorry\nend Whisker\n")

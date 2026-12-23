@@ -116,3 +116,28 @@ func TestProveGoesOnWhenNoGoOfTheModuleChanged(t *testing.T) {
 		t.Errorf("code %d:\n%s", code, errOut.String())
 	}
 }
+
+// The go.mod of a module that the program imports nothing of is not read, as a
+// build does not read it.
+func TestProveReadsNoGoModOfAnUnrelatedModule(t *testing.T) {
+	short.Skip(t)
+	t.Parallel()
+	dir := t.TempDir()
+	program := filepath.Join(dir, "main.wsk")
+	for path, text := range map[string]string{
+		filepath.Join(dir, "go.mod"): "module example.com/other\n\ngarbage\n",
+		program:                      "import go \"strings\"\n\nfn trimmed(s String) String\n  ensures result == strings.trimSpace(s)\n{\n  strings.trimSpace(s)\n}\n",
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withProvers(t, func(context.Context, string) (string, error) {
+		return "### proof trimmed_ensures_1\nrfl\n", nil
+	}, leanTaking)
+	setEnv(t).search = func(search, io.Writer) (searched, bool) { return searched{}, true }
+	var out, errOut bytes.Buffer
+	if code := runProve(envOf(t), []string{program}, &out, &errOut); code != 0 {
+		t.Errorf("code %d:\n%s", code, errOut.String())
+	}
+}

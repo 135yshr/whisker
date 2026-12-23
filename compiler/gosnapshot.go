@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/135yshr/whisker/pkg/ast"
 )
 
 // GoSnapshot is what a build of a program reads of the Go the user writes, as
@@ -66,6 +68,18 @@ func (c *Compiler) SnapshotGoSources(srcPath string) (*GoSnapshot, error) {
 	return s, nil
 }
 
+// ImportsUserModule says whether prog, the program at srcPath, imports a
+// package of the Go module it sits in. The Go of a module it imports nothing of
+// is not built into it, nor its go.mod read.
+func ImportsUserModule(prog *ast.Program, srcPath string) bool {
+	dir := findUserModuleDir(srcPath)
+	if dir == "" {
+		return false
+	}
+	text, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	return err == nil && importsModule(goImportPaths(prog), modulePath(string(text)))
+}
+
 // Changed answers the files that are not as they were when the snapshot was
 // taken, added, removed or written again, each as a path from the program's
 // module, in order.
@@ -99,7 +113,8 @@ func (s *GoSnapshot) Changed() ([]string, error) {
 }
 
 // readGoSources reads the files a build reads under each of roots. A module
-// inside one, which is built only when it is a root of its own, is left out.
+// inside one, which is built only when it is a root of its own, is left out. A
+// directory Go passes over is not: a package in it is built when it is imported.
 // A root that is not there holds none.
 func readGoSources(roots []string) (map[string]goFileState, error) {
 	files := map[string]goFileState{}
@@ -127,17 +142,21 @@ func readGoSources(roots []string) (map[string]goFileState, error) {
 				return err
 			}
 			name := d.Name()
-			hidden := strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 			if d.IsDir() {
 				if path == root {
 					return nil
 				}
-				if _, err := os.Stat(filepath.Join(path, "go.mod")); hidden || err == nil {
+				if _, err := os.Stat(filepath.Join(path, "go.mod")); name == ".git" || err == nil {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			if hidden || !isBuildInput(name) {
+			if d.Type()&fs.ModeSymlink != 0 {
+				if info, err := os.Stat(path); err == nil && info.IsDir() {
+					return addLinked(path, add)
+				}
+			}
+			if isHidden(name) || !isBuildInput(name) {
 				return nil
 			}
 			return add(path)
@@ -147,6 +166,31 @@ func readGoSources(roots []string) (map[string]goFileState, error) {
 		}
 	}
 	return files, nil
+}
+
+// addLinked adds the files of the package in dir, a symbolic link to a
+// directory. What is in the directories under it is not looked for: the link
+// may lead anywhere.
+func addLinked(dir string, add func(string) error) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() || isHidden(e.Name()) || !isBuildInput(e.Name()) {
+			continue
+		}
+		if err := add(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// isHidden says whether Go passes over a file of this name, and over a
+// directory of it unless something imports the package in it.
+func isHidden(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 }
 
 // isBuildInput says whether go build may read a file of this name in a
@@ -194,19 +238,31 @@ func embedPatterns(line string) []string {
 // name: what is in them is built into the program.
 func addEmbedded(files map[string]goFileState, dir string, src []byte) error {
 	for line := range strings.SplitSeq(string(src), "\n") {
-		patterns, ok := strings.CutPrefix(strings.TrimSpace(line), "//go:embed ")
-		if !ok {
-			continue
+		patterns, ok := strings.CutPrefix(strings.TrimSpace(line), "//go:embed")
+		if !ok || patterns == strings.TrimSpace(patterns) {
+			continue // not the directive, which a space or a tab follows
 		}
-		for _, pattern := range embedPatterns(patterns) {
-			matches, err := filepath.Glob(filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(pattern, "all:"))))
+		for _, written := range embedPatterns(patterns) {
+			pattern, all := strings.CutPrefix(written, "all:")
+			matches, err := filepath.Glob(filepath.Join(dir, filepath.FromSlash(pattern)))
 			if err != nil {
 				continue // a pattern go build refuses too
 			}
 			for _, match := range matches {
 				err := filepath.WalkDir(match, func(path string, d fs.DirEntry, err error) error {
-					if err != nil || d.IsDir() {
+					if err != nil {
 						return err
+					}
+					// Of a directory, what is hidden is embedded with all: alone;
+					// what the pattern itself matches always is.
+					if path != match && !all && isHidden(d.Name()) {
+						if d.IsDir() {
+							return filepath.SkipDir
+						}
+						return nil
+					}
+					if d.IsDir() {
+						return nil
 					}
 					info, err := os.Stat(path)
 					if err != nil || !info.Mode().IsRegular() {
