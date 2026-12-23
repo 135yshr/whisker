@@ -773,6 +773,9 @@ func (interp *Interpreter) evalNode(expr ast.Expr, env *Environment) rt.Value {
 			if ks, ok := interp.structDefs[e.Name]; ok {
 				return interp.ctorValue(ks)
 			}
+			if _, ok := interp.newTypeDefs[e.Name]; ok {
+				return newTypeValue(e.Name)
+			}
 		}
 		if !env.Has(e.Name) {
 			if f, ok := interp.notYetBound(e.Name); ok {
@@ -1569,6 +1572,13 @@ func (interp *Interpreter) construct(ks *ast.StructStmt, args []rt.Value) rt.Val
 func (interp *Interpreter) ctorValue(ks *ast.StructStmt) rt.Value {
 	return rt.NewFuncWithArity(ks.Name, len(ks.Fields), func(args ...rt.Value) rt.Value {
 		return interp.construct(ks, args)
+	})
+}
+
+// newTypeValue is a new type's constructor named rather than called.
+func newTypeValue(name string) rt.Value {
+	return rt.NewFuncWithArity(name, 1, func(args ...rt.Value) rt.Value {
+		return rt.NewStruct(name, []string{"value"}, args...)
 	})
 }
 

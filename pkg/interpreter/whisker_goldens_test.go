@@ -74,6 +74,8 @@ func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 		"dict_put",
 		// A struct takes requires clauses, checked wherever a value is made (#246).
 		"type_requires",
+		// A new type's constructor is a function value as a struct's is (#246).
+		"newtype_ctor_value",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

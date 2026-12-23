@@ -42,12 +42,16 @@ func (c *Checker) checkTypeClauses(s *ast.StructStmt) {
 	c.contractResult = ""
 }
 
-// constructorValue is the type of a struct's constructor named rather than
-// called, which is the function that builds a value. A struct with no fields
-// has no such function.
+// constructorValue is the type of a struct's or a new type's constructor named
+// rather than called, which is the function that builds a value. A struct with
+// no fields has no such function.
 func (c *Checker) constructorValue(e *ast.Ident) (types.Type, bool) {
 	if _, variant := c.info.VariantSum[e.Name]; variant || c.called[e] || !c.reachesConstructor(e.Name) {
 		return nil, false
+	}
+	if nt, ok := c.info.NewTypes[e.Name]; ok {
+		c.info.CtorRefs[e] = true
+		return types.FuncType{Params: []types.Type{types.Erase(nt.Underlying)}, Return: nt}, true
 	}
 	kt, ok := c.info.StructTypes[e.Name]
 	if !ok || len(kt.Fields) == 0 {

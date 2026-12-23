@@ -89,19 +89,31 @@ func (g *Generator) genConstructCall(ident *ast.Ident, ks *ast.StructStmt, argSt
 	return g.checked(ks.Name, fmt.Sprintf("rt.Site[rt.Value](%q, %s)", ident.Pos().String(), made))
 }
 
-// genCtorValue answers a struct's constructor named rather than called: the
-// function that builds a value.
+// genCtorValue answers a struct's or a new type's constructor named rather than
+// called: the function that builds a value.
 func (g *Generator) genCtorValue(name string) string {
+	if _, ok := g.newTypeDefs[name]; ok {
+		return fmt.Sprintf("rt.NewFuncWithArity(%q, 1, func(args ...rt.Value) rt.Value { return %s })",
+			name, genNewType(name, "args..."))
+	}
 	ks := g.structDefs[name]
 	return fmt.Sprintf("rt.NewFuncWithArity(%q, %d, func(args ...rt.Value) rt.Value { return %s })",
 		name, len(ks.Fields), g.checked(name, g.genConstruct(ks, "args...")))
 }
 
-// isCtorRef reports whether an identifier names a struct's constructor where it
-// is written, as a value.
+// genNewType writes the value of the new type called name that holds value.
+func genNewType(name, value string) string {
+	return fmt.Sprintf("rt.NewStruct(%q, []string{\"value\"}, %s)", name, value)
+}
+
+// isCtorRef reports whether an identifier names a struct's or a new type's
+// constructor where it is written, as a value.
 func (g *Generator) isCtorRef(e *ast.Ident) bool {
 	if g.typeInfo == nil || !g.typeInfo.CtorRefs[e] {
 		return false
+	}
+	if _, ok := g.newTypeDefs[e.Name]; ok {
+		return true
 	}
 	_, ok := g.structDefs[e.Name]
 	return ok

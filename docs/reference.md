@@ -450,6 +450,7 @@ type Nickname = String            // alias: the same type as string
 type UserId Int                   // new type: distinct from int
 id := UserId(42)
 print(id.value)                   // 42
+ids := map([1, 2], UserId)        // the constructor is a function, as a struct's is
 
 type Point struct {
   x Int
