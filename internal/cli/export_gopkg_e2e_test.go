@@ -179,8 +179,8 @@ func TestANameGoPredeclaresIsExported(t *testing.T) {
 	}
 }
 
+// Not parallel: reads the source position the runtime keeps in one process-wide variable, which every call into the package changes.
 func TestABrokenRequiresPanicsWithADefect(t *testing.T) {
-	t.Parallel()
 	defer func() {
 		r := recover()
 		d, ok := r.(*rt.Defect)
@@ -251,8 +251,8 @@ func TestAResultHandedInIsASumType(t *testing.T) {
 	}
 }
 
+// Not parallel: reads the source position the runtime keeps in one process-wide variable, which every call into the package changes.
 func TestAValueThatIsNoVariantIsADefect(t *testing.T) {
-	t.Parallel()
 	defer func() {
 		d, ok := recover().(*rt.Defect)
 		if !ok {
