@@ -1515,7 +1515,7 @@ completely, see [Go functions that are pure](#go-functions-that-are-pure)),
 counts as an effect: a pure function or a contract
 clause that does it is an error, and a lambda that does it is a lambda with
 effects. A value of no known type, or a builtin that has effects, may not be
-passed, bound, returned or stored (as a field, or an element of a `List` or
+passed (by a builtin to the function it calls as well), bound, returned or stored (as a field, or an element of a `List` or
 `Dict` written out) where a pure function type is wanted, or a type that holds one (a `List`,
 an `Option`, a tuple, a struct with a function field). So is a value whose
 type is only partly unknown (a `List[Dynamic]`, a tuple with a `Dynamic` member)

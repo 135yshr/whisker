@@ -435,10 +435,20 @@ func (c *Checker) noteCallbackEffects(e *ast.CallExpr, name string) {
 	}
 }
 
+// passedValue is what a builtin passes to its callback: its type, and where it
+// is written out in the call (the items of a list, the initial value of fold)
+// the expressions it is.
+type passedValue struct {
+	typ       types.Type
+	isWritten bool
+	written   []ast.Expr
+}
+
 // checkPassedValues refuses a builtin's call that would pass a function with
 // effects to a parameter of its callback that wants a pure one, as a call
-// written out is refused. It reads the callback's type, so it does not matter
-// what expression the callback is; one of no known type is left as it is.
+// written out is refused; in strict mode, one that cannot be shown to have none
+// as well. It reads the callback's type, so it does not matter what expression
+// the callback is; one of no known type is left as it is.
 func (c *Checker) checkPassedValues(e *ast.CallExpr, name string) {
 	args := c.callArgs(e)
 	if want, wrong := builtins.Wrong(name, len(args)); wrong || want <= 0 {
@@ -450,35 +460,42 @@ func (c *Checker) checkPassedValues(e *ast.CallExpr, name string) {
 		}
 		return nil
 	}
-	elem := func(i int) types.Type {
+	elem := func(i int) passedValue {
+		if lit, ok := args[i].(*ast.ListLit); ok {
+			if t, ok := typeOf(i).(types.ListType); ok {
+				return passedValue{typ: t.Elem, isWritten: true, written: lit.Items}
+			}
+		}
 		switch t := typeOf(i).(type) {
 		case types.ListType:
-			return t.Elem
+			return passedValue{typ: t.Elem}
 		case types.DecoderType:
-			return t.Elem
+			return passedValue{typ: t.Elem}
+		case types.AnyType:
+			return passedValue{typ: t}
 		}
-		return nil
+		return passedValue{}
 	}
-	// passed holds, for each parameter of the callback, the types of the
-	// values the builtin passes to it.
+	// passed holds, for each parameter of the callback, the values the builtin
+	// passes to it.
 	var fn int
-	var passed [][]types.Type
+	var passed [][]passedValue
 	switch name {
 	case "map", "parMap", "filter", "find", "each", "flatMap":
-		fn, passed = 1, [][]types.Type{{elem(0)}}
+		fn, passed = 1, [][]passedValue{{elem(0)}}
 	case "fold":
 		// The accumulator is the initial value, then what the callback gave
 		// back the last time.
-		fn, passed = 2, [][]types.Type{{typeOf(1)}, {elem(0)}}
+		fn, passed = 2, [][]passedValue{{{typ: typeOf(1), isWritten: true, written: args[1:2]}}, {elem(0)}}
 		if ft, ok := typeOf(2).(types.FuncType); ok {
-			passed[0] = append(passed[0], ft.Return)
+			passed[0] = append(passed[0], passedValue{typ: ft.Return})
 		}
 	default:
 		if !decoderMapper(name) {
 			return
 		}
 		for i := 1; i < len(args); i++ {
-			passed = append(passed, []types.Type{elem(i)})
+			passed = append(passed, []passedValue{elem(i)})
 		}
 	}
 	ft, ok := typeOf(fn).(types.FuncType)
@@ -491,10 +508,24 @@ func (c *Checker) checkPassedValues(e *ast.CallExpr, name string) {
 		callee = c.argText(args[fn])
 	}
 	for i := range min(len(ft.Params), len(passed)) {
+		slot := fmt.Sprintf("Argument %d of %s, which %s calls", i+1, callee, name)
+		want := ft.Params[i]
 		for _, got := range passed[i] {
-			if !c.effectsFit(ft.Params[i], got) {
-				c.addError(e.Token.Pos, "Argument %d of %s, which %s calls: expected %s but got %s%s",
-					i+1, callee, name, c.typeName(ft.Params[i]), c.typeName(got), c.fitNote(ft.Params[i], got))
+			if !c.effectsFit(want, got.typ) {
+				c.addError(e.Token.Pos, "%s: expected %s but got %s%s",
+					slot, c.typeName(want), c.typeName(got.typ), c.fitNote(want, got.typ))
+				break
+			}
+			if !c.strict {
+				continue
+			}
+			for _, w := range got.written {
+				c.checkUnknownFuncSlot(slot, "parameter", w, want)
+			}
+			if !got.isWritten && c.hidesPureFunc(want, got.typ) {
+				c.taintAll(want)
+				c.addError(e.Token.Pos, "%s: what it is given has no known type, so it cannot be shown to hold only pure functions of type %s; give it a type, for instance by reading it with decode",
+					slot, c.typeName(want))
 				break
 			}
 		}
