@@ -1,3 +1,13 @@
+# [v0.137.1](https://github.com/135yshr/whisker/compare/v0.137.0...v0.137.1) (2026-12-23)
+
+## 🐛 Bug Fixes
+- [`4039e56`](https://github.com/135yshr/whisker/commit/4039e56)  fix: map holds what it passes to its callback to the callback&#x27;s type (#266) (Issues: [`#266`](https://github.com/135yshr/whisker/issues/266))
+- [`391559f`](https://github.com/135yshr/whisker/commit/391559f)  fix: lint reads contract clauses (#267) (Issues: [`#267`](https://github.com/135yshr/whisker/issues/267))
+- [`8d36ccc`](https://github.com/135yshr/whisker/commit/8d36ccc)  fix: a function joined from several takes an effect only where all of them do (#266) (Issues: [`#266`](https://github.com/135yshr/whisker/issues/266))
+- [`1bc9600`](https://github.com/135yshr/whisker/commit/1bc9600)  fix: a decoder&#x27;s lambda is told of functions held in struct and variant fields (#266) (Issues: [`#266`](https://github.com/135yshr/whisker/issues/266))
+- [`3c16f99`](https://github.com/135yshr/whisker/commit/3c16f99)  fix: strict mode refuses an unknown value a builtin passes to a callback that wants a pure function (#266) (Issues: [`#266`](https://github.com/135yshr/whisker/issues/266))
+- [`4e94006`](https://github.com/135yshr/whisker/commit/4e94006)  fix: lint reads the function after ? (#267) (Issues: [`#267`](https://github.com/135yshr/whisker/issues/267))
+
 # [v0.137.0](https://github.com/135yshr/whisker/compare/v0.136.0...v0.137.0) (2026-12-23)
 
 ## ✨ New Features
