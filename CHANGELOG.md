@@ -1,3 +1,8 @@
+# [v0.134.1](https://github.com/135yshr/whisker/compare/v0.134.0...v0.134.1) (2026-12-23)
+
+## 🐛 Bug Fixes
+- [`b9bb820`](https://github.com/135yshr/whisker/commit/b9bb820)  fix: a Float divided by zero stops a proof as it stops a run (#256) (Issues: [`#256`](https://github.com/135yshr/whisker/issues/256))
+
 # [v0.134.0](https://github.com/135yshr/whisker/compare/v0.133.1...v0.134.0) (2026-12-23)
 
 ## ✨ New Features
