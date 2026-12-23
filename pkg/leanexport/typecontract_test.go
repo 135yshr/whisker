@@ -35,7 +35,7 @@ fn made(a Int) Int
 	}
 }
 
-// A definition does not check the clauses of what it calls. Where one of them
+// A definition does not check the ensures of what it calls. Where one of them
 // makes a value of a type with clauses, the run can stop there, so no theorem
 // says of the caller that it returns.
 func TestNoTheoremOfACallerThatRunsATypeClause(t *testing.T) {
@@ -79,10 +79,16 @@ fn apart(n Int) Int
 	for _, s := range r.Skipped {
 		reasons[s.Func] = s.Reason
 	}
-	for _, name := range []string{"callsRequires", "callsEnsures", "further", "inClause"} {
-		why := reasons[name+"'s contract"]
-		if !strings.Contains(why, "it runs a clause that makes a value of a type with requires clauses") {
-			t.Errorf("%s: %q", name, why)
+	// A requires is checked where the function is called, so a caller of one
+	// that cannot be written is not written itself.
+	for what, want := range map[string]string{
+		"callsRequires":           "it calls inRequires, whose requires cannot be written: ",
+		"callsEnsures's contract": "it runs a clause that makes a value of a type with requires clauses",
+		"further":                 "it calls callsRequires, which cannot be exported",
+		"inClause's contract":     "its contract calls inRequires, whose requires cannot be written",
+	} {
+		if !strings.Contains(reasons[what], want) {
+			t.Errorf("%s: %q, want %q", what, reasons[what], want)
 		}
 	}
 }
