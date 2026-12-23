@@ -75,16 +75,24 @@ type clauseWalk struct {
 	// values what each top-level binding that may hold a function is bound to.
 	clauses map[string]*ast.StructStmt
 	funcs   map[string]*ast.FuncStmt
-	values  map[string]ast.Expr
+	values  map[string]clauseBinding
 	seen    map[string]bool
 	// path is the functions and bindings gone through, outermost first.
 	path []string
 }
 
+// clauseBinding is what a top-level binding is bound to. built is that the
+// value was made where it was bound, so that naming it makes it no second time
+// and only what it can hold is followed: the functions in a struct's fields.
+type clauseBinding struct {
+	value ast.Expr
+	built bool
+}
+
 // newClauseWalk prepares a walk of prog, which info is of, and answers the
 // structs with clauses in the order written.
 func (c *Checker) newClauseWalk(prog *ast.Program) (*clauseWalk, []*ast.StructStmt) {
-	w := &clauseWalk{c: c, clauses: map[string]*ast.StructStmt{}, funcs: map[string]*ast.FuncStmt{}, values: map[string]ast.Expr{}}
+	w := &clauseWalk{c: c, clauses: map[string]*ast.StructStmt{}, funcs: map[string]*ast.FuncStmt{}, values: map[string]clauseBinding{}}
 	var order []*ast.StructStmt
 	for _, stmt := range prog.Stmts {
 		switch s := stmt.(type) {
@@ -97,11 +105,19 @@ func (c *Checker) newClauseWalk(prog *ast.Program) (*clauseWalk, []*ast.StructSt
 			w.funcs[s.Name] = s
 		case *ast.VarStmt:
 			// A binding that holds a value of a plain kind holds nothing a
-			// clause could call, and was made before the clause ran.
-			switch types.Unwrap(c.info.VarTypes[s.Name]).(type) {
-			case types.StructType, types.IntType, types.UIntType, types.FloatType, types.StringType, types.BoolType:
+			// clause could call, and was made before the clause ran. The kind
+			// is read off the value, not by the name, which something inside
+			// a body may bind again.
+			switch types.Unwrap(c.info.ExprTypes[s.Value]).(type) {
+			case types.IntType, types.UIntType, types.FloatType, types.StringType, types.BoolType:
+			case types.StructType:
+				w.values[s.Name] = clauseBinding{value: s.Value, built: true}
 			default:
-				w.values[s.Name] = s.Value
+				w.values[s.Name] = clauseBinding{value: s.Value}
+			}
+		case *ast.DestructStmt:
+			for _, b := range ast.PatternBindings(s.Pattern) {
+				w.values[b.Name] = clauseBinding{value: s.Value, built: true}
 			}
 		}
 	}
@@ -132,7 +148,7 @@ func (c *Checker) checkClauseCycles(prog *ast.Program) {
 	for _, s := range order {
 		w.seen, w.path = map[string]bool{}, nil
 		for _, e := range s.Requires {
-			if w.reaches(e, s.Name, fieldSet(s)) {
+			if w.reaches(e, s.Name, false) {
 				through := ""
 				if len(w.path) > 0 {
 					through = " through " + strings.Join(w.path, " and ")
@@ -144,18 +160,10 @@ func (c *Checker) checkClauseCycles(prog *ast.Program) {
 	}
 }
 
-func fieldSet(s *ast.StructStmt) map[string]bool {
-	out := make(map[string]bool, len(s.Fields))
-	for _, f := range s.Fields {
-		out[f.Name] = true
-	}
-	return out
-}
-
 // reaches reports whether running what is written under root can make a value
-// of target. fields are the names that are a clause's own there, and so are no
-// top-level binding.
-func (w *clauseWalk) reaches(root ast.Node, target string, fields map[string]bool) bool {
+// of target. built is that root was run already, when a binding was made, so
+// that only what its value can hold is looked for.
+func (w *clauseWalk) reaches(root ast.Node, target string, built bool) bool {
 	for n := range ast.Preorder(root) {
 		switch n := n.(type) {
 		case *ast.Ident:
@@ -168,20 +176,39 @@ func (w *clauseWalk) reaches(root ast.Node, target string, fields map[string]boo
 				if w.makes(n.Name, target) {
 					return true
 				}
-			case w.values[n.Name] != nil && !fields[n.Name]:
-				if w.enter("value "+n.Name, n.Name, func() bool { return w.reaches(w.values[n.Name], target, nil) }) {
+			case !w.c.info.LocalRefs[n]:
+				// A parameter, a field or a local of the same name is not the
+				// top-level binding.
+				b, ok := w.values[n.Name]
+				if ok && w.enter("value "+n.Name, n.Name, func() bool { return w.reaches(b.value, target, b.built) }) {
 					return true
 				}
 			}
+		case *ast.FuncStmt:
+			// Preorder visits a function's body and not its clauses, which
+			// run when it is called all the same.
+			for _, e := range slices.Concat(n.Requires, n.Ensures) {
+				if w.reaches(e, target, false) {
+					return true
+				}
+			}
+		case *ast.LambdaExpr:
+			// A function the value holds has still to run.
+			if built && w.reaches(n, target, false) {
+				return true
+			}
 		case *ast.CallExpr:
-			if id, ok := n.Fn.(*ast.Ident); ok && !w.c.info.TakenByBinding[id] && w.makes(id.Name, target) {
+			if id, ok := n.Fn.(*ast.Ident); ok && !built && !w.c.info.TakenByBinding[id] && w.makes(id.Name, target) {
 				return true
 			}
 		case *ast.PipeExpr:
-			if id, ok := n.Right.(*ast.Ident); ok && !w.c.info.TakenByBinding[id] && w.makes(id.Name, target) {
+			if id, ok := n.Right.(*ast.Ident); ok && !built && !w.c.info.TakenByBinding[id] && w.makes(id.Name, target) {
 				return true
 			}
 		case *ast.UpdateExpr:
+			if built {
+				continue
+			}
 			switch t := types.Unwrap(w.c.info.ExprTypes[n.Base]).(type) {
 			case types.StructType:
 				if w.makes(t.Name, target) {
@@ -207,20 +234,13 @@ func (w *clauseWalk) makes(name, target string) bool {
 		return true
 	}
 	return w.enter("type "+name, name, func() bool {
-		return slices.ContainsFunc(k.Requires, func(e ast.Expr) bool { return w.reaches(e, target, fieldSet(k)) })
+		return slices.ContainsFunc(k.Requires, func(e ast.Expr) bool { return w.reaches(e, target, false) })
 	})
 }
 
 func (w *clauseWalk) function(fn *ast.FuncStmt, target string) bool {
-	return w.enter("func "+fn.Name, fn.Name, func() bool {
-		// Its own clauses run when it is called, as its body does.
-		for _, e := range slices.Concat(fn.Requires, fn.Ensures) {
-			if w.reaches(e, target, nil) {
-				return true
-			}
-		}
-		return w.reaches(fn, target, nil)
-	})
+	// Its own clauses run when it is called, as its body does.
+	return w.enter("func "+fn.Name, fn.Name, func() bool { return w.reaches(fn, target, false) })
 }
 
 // enter goes once through the node key, noting name on the way to a find.
