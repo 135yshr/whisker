@@ -119,6 +119,38 @@ func TestProveHoldsTheModelToTheDefectGoStopsOn(t *testing.T) {
 	}
 }
 
+// The model of a Float division stops where the run does, on 0.0 and on -0.0
+// (#256): zeros are among the inputs drawn, and none differs. A model that gives
+// IEEE 754's infinity there does.
+func TestProveComparesAFloatDividedByZero(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	src := "fn inverse(x Float) Float\n  ensures true\n{\n  1.0 / x\n}\n"
+	for _, c := range []struct {
+		name   string
+		plant  bool
+		want   string
+		differ bool
+	}{
+		{"as written", false, "compared with Go: inverse on 50 inputs (seed 3)\n", false},
+		{"a model that does not stop", true, "Go stops with .divByZero (Division by zero), Lean returns ", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			ai, _ := countingAI("")
+			withAI(t, ai)
+			if c.plant {
+				withPlant(t, replaced(t, "then .error .divByZero", "then pure ()"))
+			}
+			setenv(t, "WHISKER_PROP_COUNT", "50")
+			_, errOut, _ := proveFile(t, src, "-seed", "3")
+			if !strings.Contains(errOut, c.want) || strings.Contains(errOut, "differs from Go: inverse") != c.differ {
+				t.Errorf("stderr:\n%s", errOut)
+			}
+		})
+	}
+}
+
 // [AC4] A definition Lean does not evaluate on an input in the time it is
 // given is not passed: prove stops with status 1 and names it and the input.
 func TestProveStopsWhereLeanDoesNotEvaluateInTime(t *testing.T) {

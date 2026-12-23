@@ -85,8 +85,9 @@ func (e *exporter) property(prog *ast.Program, fn *ast.FuncStmt, bodies map[stri
 		}
 	}
 
-	// A Float is nowhere in what the theorem reads: Lean's model of one does
-	// not stop on a division by zero, as a run does.
+	// A Float is nowhere in what the theorem reads: assertEq compares what a
+	// run prints, where a NaN is itself and -0.0 is not 0.0, and Lean's == of
+	// two Floats does neither.
 	read := []string{binders.String(), term}
 	for n := range reached {
 		if b, ok := bodies[n]; ok {
