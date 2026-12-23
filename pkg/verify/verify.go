@@ -1367,9 +1367,6 @@ func (t *translator) translate() (*Verification, error) {
 	}
 
 	if t.property {
-		if in := t.floatDivisionReached(); in != "" {
-			return nil, unsup("it calls %s, which divides a Float, and a run stops on a zero divisor, which the proof does not ask", in)
-		}
 		t.inBody = true
 		err := t.propBlock(fn.Body, env)
 		t.inBody = false
@@ -1858,9 +1855,20 @@ func fpLit(f float64) string {
 	return fmt.Sprintf("(fp #b%d #b%011b #b%052b)", b>>63, b>>52&0x7ff, b&(1<<52-1))
 }
 
+// nonZeroFloat reports whether a divisor is a Float literal other than zero,
+// negated or not, by which a division cannot stop.
+func nonZeroFloat(e ast.Expr) bool {
+	if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.MINUS {
+		e = u.Right
+	}
+	lit, ok := e.(*ast.FloatLit)
+	return ok && lit.Value != 0
+}
+
 // floatBinary translates the operators of Float: round to nearest even, as Go
-// does, and no obligation to prove, since a float that overflows becomes an
-// infinity and a division by zero an infinity or a NaN, never a failure.
+// does, and nothing to prove of the result, since a float that overflows becomes
+// an infinity, never a failure. Whether a divisor can be zero, on which a run
+// stops, is asked where it is called.
 func floatBinary(e *ast.BinaryExpr, l, r val) (val, error) {
 	cmp := map[token.TokenType]string{
 		token.LT: "fp.lt", token.GT: "fp.gt", token.LTE: "fp.leq", token.GTE: "fp.geq",
@@ -2346,10 +2354,9 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 		return val{}, unsup("the operator in %s applies only to numbers", ast.ExprString(e))
 	}
 	if s.isFloat {
-		// The body of a property is run on boxed values, whose division
-		// stops on a zero divisor, where the typed Go of a function gives
-		// an infinity.
-		if t.property && e.Op == token.SLASH {
+		// A run stops on a zero divisor, 0.0 or -0.0, as it does on an Int's,
+		// where IEEE 754 has an infinity or a NaN.
+		if e.Op == token.SLASH && !nonZeroFloat(e.Right) {
 			t.defect("divisor", fmt.Sprintf("the divisor in %s is not zero", ast.ExprString(e)),
 				fmt.Sprintf("(fp.isZero %s)", r.term))
 		}

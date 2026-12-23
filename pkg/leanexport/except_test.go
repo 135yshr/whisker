@@ -96,18 +96,30 @@ func TestADivisionThatMayStopGivesAnExcept(t *testing.T) {
 	}
 }
 
-// A division by a literal that is not 0 cannot stop, and neither can a
-// division of floats: the function returns its value as before, and the file
-// declares no defects.
+// A division by a literal that is not 0 cannot stop: the function returns its
+// value as before, and the file declares no defects.
 func TestADivisionThatCannotStopIsWrittenAsBefore(t *testing.T) {
 	t.Parallel()
-	r := wantsWhisker(t, "fn half(n Int) Int { n / 2 }\n\nfn ratio(a Float, b Float) Float { a / b }\n",
+	r := wantsWhisker(t, "fn half(n Int) Int { n / 2 }\n\nfn halve(a Float) Float { a / 2.0 }\n\nfn flip(a Float) Float { a / -2.0 }\n",
 		"def half (n : Int) : Int := Int.tdiv n 2\n",
-		"def ratio (a : Float) (b : Float) : Float := a / b\n",
+		"def halve (a : Float) : Float := a / 2.0\n",
+		"def flip (a : Float) : Float := a / ",
 	)
 	if strings.Contains(r.Source, "Defect") || strings.Contains(r.Source, "Except") {
 		t.Errorf("nothing here can stop:\n%s", r.Source)
 	}
+}
+
+// A run stops on a Float divided by zero (#256), so the function gives an
+// Except, and so does one that calls it. Lean's == takes -0.0 for a zero, as a
+// run does.
+func TestAFloatDividedByZeroStops(t *testing.T) {
+	t.Parallel()
+	wantsWhisker(t, "fn ratio(a Float, b Float) Float { a / b }\n\nfn twice(a Float) Float { ratio(a, 0.5) * 2.0 }\n\nfn never() Float { 1.0 / 0.0 }\n",
+		"def ratio (a : Float) (b : Float) : Except Whisker.Defect Float := do\n  if b == 0.0 then .error .divByZero\n  pure (a / b)\n",
+		"def twice (a : Float) : Except Whisker.Defect Float := do\n",
+		"def never : Except Whisker.Defect Float := do\n  if 0.0 == 0.0 then .error .divByZero\n",
+	)
 }
 
 // A call of a function that can stop can stop too: what it gives is bound

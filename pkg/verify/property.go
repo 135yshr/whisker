@@ -7,7 +7,6 @@ import (
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/token"
-	"github.com/135yshr/whisker/pkg/types"
 )
 
 // A property, a propXxx function, is proved by asking of each assertion in it
@@ -128,57 +127,6 @@ func constantFloat(e ast.Expr) bool {
 		return constant(e) && float(e) && (!ok || lit.Value == 0)
 	case *ast.BinaryExpr:
 		return constant(e) && float(e)
-	}
-	return false
-}
-
-// floatDivisionReached answers the first function the property calls, or one
-// of theirs, that divides by what may be a zero Float, or "". A run stops
-// there, while a function is proved taking the quotient as an infinity, so
-// nothing a property says across such a call can be taken as proved. A
-// division in the property's own body is asked as an obligation instead.
-func (t *translator) floatDivisionReached() string {
-	seen := map[string]bool{t.fn.Name: true}
-	queue := []*ast.FuncStmt{t.fn}
-	found := ""
-	for len(queue) > 0 && found == "" {
-		fn := queue[0]
-		queue = queue[1:]
-		var nodes []ast.Stmt
-		nodes = append(nodes, fn.Body...)
-		for _, clause := range append(append([]ast.Expr{}, fn.Requires...), fn.Ensures...) {
-			nodes = append(nodes, &ast.ExprStmt{Expr: clause})
-		}
-		for _, stmt := range nodes {
-			for n := range ast.Preorder(stmt) {
-				switch n := n.(type) {
-				case *ast.Ident:
-					if callee, ok := t.prog[n.Name]; ok && !seen[n.Name] {
-						seen[n.Name] = true
-						queue = append(queue, callee)
-					}
-				case *ast.BinaryExpr:
-					if n.Op == token.SLASH && fn != t.fn && found == "" && !t.dividesSafely(n) {
-						found = fn.Name
-					}
-				}
-			}
-		}
-	}
-	return found
-}
-
-// dividesSafely reports whether the division is of integers, whose zero
-// divisor is asked about, or is by a Float literal other than zero.
-func (t *translator) dividesSafely(e *ast.BinaryExpr) bool {
-	if lit, ok := e.Right.(*ast.FloatLit); ok {
-		return lit.Value != 0
-	}
-	for _, x := range []ast.Expr{e, e.Left, e.Right} {
-		switch types.Unwrap(t.info.ExprTypes[x]).(type) {
-		case types.IntType, types.UIntType:
-			return true
-		}
 	}
 	return false
 }
