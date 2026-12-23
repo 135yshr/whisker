@@ -52,6 +52,8 @@ type Parser struct {
 	scopes []map[string]bool
 	// declaredTypes are the names the program declares types under.
 	declaredTypes map[string]bool
+	// typeClauseWords are where the clauses of type declarations start.
+	typeClauseWords []token.Position
 	// inEnsures is set while an ensures clause is read: `result` there is the
 	// value the function returns, and a name like any other everywhere else.
 	inEnsures bool
@@ -552,32 +554,11 @@ func (p *Parser) parseContracts() contracts {
 	// clause are skipped here; parseBlock would skip them anyway.
 	p.skipNewlines()
 	for p.isContractWord() {
-		kw := p.advance()
-		after := kw.Literal
-		id := ""
-		if p.cur.Type == token.STRING && p.peek().Type == token.COLON {
-			idTok := p.advance()
-			p.advance() // :
-			after = kw.Literal + ` "` + idTok.Literal + `":`
-			val, err := unescape(idTok.Literal)
-			switch {
-			case err != nil:
-				p.errorf(idTok.Pos, "%s", err)
-			case val == "":
-				p.errorf(idTok.Pos, "a requirement ID cannot be empty: write one between the quotes, or leave out the ID and its colon")
-			}
-			id = val
-		}
-		if p.curIs(token.NEWLINE, token.LBRACE, token.EOF) {
-			p.errorf(kw.Pos, "expected an expression after %s", after)
+		kw, id, expr := p.parseClause()
+		if expr == nil {
 			p.skipNewlines()
 			continue
 		}
-		outerEnsures := p.inEnsures
-		p.inEnsures = kw.Literal == "ensures"
-		// A clause is a header: the body's brace follows it.
-		expr := p.parseHeaderExpr()
-		p.inEnsures = outerEnsures
 		if kw.Literal == "requires" {
 			c.requires = append(c.requires, expr)
 			c.requiresIDs = withID(c.requiresIDs, len(c.requires)-1, id)
@@ -588,6 +569,37 @@ func (p *Parser) parseContracts() contracts {
 		p.skipNewlines()
 	}
 	return c
+}
+
+// parseClause reads one clause, the current token being requires or ensures:
+// the word, the requirement ID ("" for none) and the expression, which is nil
+// when there is none, the mistake having been said.
+func (p *Parser) parseClause() (kw token.Token, id string, expr ast.Expr) {
+	kw = p.advance()
+	after := kw.Literal
+	if p.cur.Type == token.STRING && p.peek().Type == token.COLON {
+		idTok := p.advance()
+		p.advance() // :
+		after = kw.Literal + ` "` + idTok.Literal + `":`
+		val, err := unescape(idTok.Literal)
+		switch {
+		case err != nil:
+			p.errorf(idTok.Pos, "%s", err)
+		case val == "":
+			p.errorf(idTok.Pos, "a requirement ID cannot be empty: write one between the quotes, or leave out the ID and its colon")
+		}
+		id = val
+	}
+	if p.curIs(token.NEWLINE, token.LBRACE, token.EOF) {
+		p.errorf(kw.Pos, "expected an expression after %s", after)
+		return kw, id, nil
+	}
+	outerEnsures := p.inEnsures
+	p.inEnsures = kw.Literal == "ensures"
+	// A clause is a header: a function's body follows it in braces.
+	expr = p.parseHeaderExpr()
+	p.inEnsures = outerEnsures
+	return kw, id, expr
 }
 
 // withID records id as that of the clause at index i, keeping ids nil while
@@ -966,7 +978,7 @@ func (p *Parser) parseTypeDecl() ast.Stmt {
 	case p.cur.Type == token.ASSIGN:
 		p.advance()
 		original := p.parseType()
-		p.consumeTerminator()
+		p.endWrappingType(nameTok.Literal, "an alias")
 		return &ast.AliasStmt{Token: tok, Name: nameTok.Literal, TypeParams: typeParams, Original: original}
 	case p.curWord("struct") && p.peekPastNewlines(1) == token.LBRACE:
 		p.advance()
@@ -979,6 +991,11 @@ func (p *Parser) parseTypeDecl() ast.Stmt {
 			if len(typeParams) > 0 && ks.HasValues() {
 				p.errorf(nameTok.Pos, "%s is generic, and a generic sum cannot have variants that stand for values", ks.Name)
 			}
+			if ks.IsSum() {
+				p.parseTypeClauses(ks.Name, nil, "a type with variants")
+			} else {
+				p.parseTypeClauses(ks.Name, ks, "")
+			}
 		}
 		return stmt
 	case p.curWord("interface") && p.peekPastNewlines(1) == token.LBRACE:
@@ -988,9 +1005,19 @@ func (p *Parser) parseTypeDecl() ast.Stmt {
 		return nil
 	default:
 		wrapped := p.parseType()
-		p.consumeTerminator()
+		p.endWrappingType(nameTok.Literal, "a new type")
 		return &ast.NewTypeStmt{Token: tok, Name: nameTok.Literal, Wrapped: wrapped}
 	}
+}
+
+// endWrappingType ends the declaration of an alias or a new type, refusing the
+// clauses that may follow it.
+func (p *Parser) endWrappingType(name, what string) {
+	if p.typeClauseAhead() {
+		p.parseTypeClauses(name, nil, what)
+		return
+	}
+	p.consumeTerminator()
 }
 
 // peekPastNewlines answers the type of the first token from n places on that

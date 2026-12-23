@@ -130,6 +130,18 @@ func (r *rewriter) block(stmts []ast.Stmt) {
 	}
 }
 
+// typeClauses walks the clauses of a struct. A `?` in one is left where it is,
+// as in a function's, for the checker to refuse: a clause does not leave
+// anything, so it does not end the program either.
+func (r *rewriter) typeClauses(k *ast.StructStmt) {
+	prev := r.inFunc
+	r.inFunc = true
+	defer func() { r.inFunc = prev }()
+	for i := range k.Requires {
+		k.Requires[i] = r.expr(k.Requires[i])
+	}
+}
+
 func (r *rewriter) function(fn *ast.FuncStmt) {
 	prev := r.inFunc
 	r.inFunc = !r.isTest(fn.Name)
@@ -274,6 +286,8 @@ func (r *rewriter) stmt(s ast.Stmt) {
 		s.Value = r.expr(s.Value)
 	case *ast.FuncStmt:
 		r.function(s)
+	case *ast.StructStmt:
+		r.typeClauses(s)
 	case *ast.ReturnStmt:
 		s.Value = r.expr(s.Value)
 	case *ast.IfStmt:
