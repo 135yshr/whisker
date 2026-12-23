@@ -3720,7 +3720,11 @@ unknown: type Store (removeUser, which makes one, has a counterexample)
   requires lo <= hi of Range` or `the update { r | lo: 3 } satisfies requires
   lo <= hi of Range`, after the clause's requirement ID when it has one. So
   `verify` also verifies each pure function that makes such a value, with or
-  without a contract.
+  without a contract. A function that names a top-level binding holding the
+  constructor, or a function that makes a value, is one of them: such a
+  binding is not translated, so the function is `skipped` and its type is not
+  proved. A name such as `testRange` marks a test in a
+  [test file](#tests) only.
 - **Reading a value** gives its clauses: a parameter, a field, an element, a
   dict value, a binding of a pattern, the result of a call. They are assumed
   only on the path where the value is there, and after the point where it is
@@ -3752,9 +3756,16 @@ After the functions, a line for each type with clauses:
 | `skipped: type T` | the clauses cannot be translated | 0, or 1 with `-strict` |
 
 A line `checked when it runs, not proved:` under a type names the other places
-that make one: `effect fn`s, generic functions, the values of tests and the
-top level. Nothing is proved of them, and they do not change the exit status.
-A generic type is verified at the types the functions use it at.
+that make one: `effect fn`s, the tests of a test file and the top level.
+Nothing is proved of them, and they do not change the exit status. A generic
+function is pure and is not translated, so one that makes a `T` leaves the type
+`unknown`, as any skipped function does; so do the clauses of a generic type
+that makes a `T` and that nothing verified uses. A generic type is verified at
+the types the functions use it at.
+
+The lines of a type are printed with the file that declares it, and speak of the
+functions of that file. When a function of its test file (see below) makes one
+and is not proved, a further `unknown: type T` line says so.
 
 What is not translated here: a generic type's constructor used as a value, a
 constructor applied to some of its arguments, a field of an element of a dict

@@ -9,7 +9,6 @@ import (
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/token"
-	"github.com/135yshr/whisker/pkg/types"
 )
 
 // A struct with requires clauses (see docs/spec.md, "Clauses of a type") is
@@ -81,50 +80,6 @@ func TranslateClauses(prog *ast.Program, info *checker.TypeInfo, ct ClauseType) 
 	s := ct.sort
 	t.clauseOf = &s
 	return t.run()
-}
-
-// Makes lists the structs with requires clauses that the code under roots
-// makes a value of, by name and in the order met: a constructor called or
-// named as a value, or a record update.
-func Makes(info *checker.TypeInfo, roots ...ast.Node) []string {
-	var out []string
-	add := func(name string) {
-		if info.ClauseTypes[name] && !contains(out, name) {
-			out = append(out, name)
-		}
-	}
-	// called is a name standing where a constructor is called.
-	called := func(e ast.Expr) {
-		if id, ok := e.(*ast.Ident); ok && !info.TakenByBinding[id] && !info.FuncRefs[id] {
-			add(id.Name)
-		}
-	}
-	for _, root := range roots {
-		for n := range ast.Preorder(root) {
-			switch n := n.(type) {
-			case *ast.CallExpr:
-				called(n.Fn)
-			case *ast.PipeExpr:
-				called(n.Right)
-			case *ast.Ident:
-				st, ok := info.StructTypes[n.Name]
-				if info.CtorRefs[n] || ok && len(st.Fields) == 0 && !info.FuncRefs[n] && !info.TakenByBinding[n] {
-					add(n.Name)
-				}
-			case *ast.UpdateExpr:
-				switch ty := types.Unwrap(info.ExprTypes[n.Base]).(type) {
-				case types.StructType:
-					add(ty.Name)
-				case nil, types.AnyType:
-					// An update of a value of no known type may be of any.
-					for name := range info.ClauseTypes {
-						add(name)
-					}
-				}
-			}
-		}
-	}
-	return out
 }
 
 func structDecl(prog *ast.Program, name string) *ast.StructStmt {
