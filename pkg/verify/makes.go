@@ -129,7 +129,7 @@ func withContracts(root ast.Node) iter.Seq[ast.Node] {
 }
 
 // localIdents are the names under root that are a parameter, a binding of a
-// pattern or a local there. One that is missed only makes Makes answer more.
+// pattern or a local there. One left out of them only makes Makes answer more.
 func localIdents(root ast.Node) map[*ast.Ident]bool {
 	out := map[*ast.Ident]bool{}
 	mark := func(names []string, under ...ast.Node) {
