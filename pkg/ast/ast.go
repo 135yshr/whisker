@@ -898,6 +898,13 @@ type StructStmt struct {
 	Fields []StructField
 	// Variants is the list of alternatives of a sum type, nil for a struct.
 	Variants []StructVariant
+	// Requires holds the clauses written after the fields of a struct
+	// (requires), in the order they were written: what holds of every value of
+	// the type, over its fields by name. Only a struct has them.
+	Requires []Expr
+	// RequiresIDs holds the requirement ID of each clause, as FuncStmt's does:
+	// read it with RequiresID.
+	RequiresIDs []string
 	// Prelude is set on the declarations the language predeclares (Option and
 	// Result, see pkg/prelude): the checker puts them before the program, and
 	// no one reads them back from source.
@@ -905,6 +912,24 @@ type StructStmt struct {
 	// ValuesDone is set once the functions for the values of the variants have
 	// been added to the program (see desugar.Values).
 	ValuesDone bool
+}
+
+// RequiresID answers the requirement ID of the i-th requires clause, "" when
+// it has none.
+func (n *StructStmt) RequiresID(i int) string { return idAt(n.RequiresIDs, i) }
+
+// ClauseFunc is the clauses of a struct in the shape of a function's: one of
+// the type's name, whose parameters are the fields and whose requires are the
+// type's. A clause of a type is a precondition of making a value of it, so what
+// checks and reports a function's does it for a type's through this. The
+// function is in no program and has no body.
+func (n *StructStmt) ClauseFunc() *FuncStmt {
+	params := make([]Param, len(n.Fields))
+	for i, f := range n.Fields {
+		params[i] = Param{Name: f.Name, TypeAnn: f.TypeAnn, Pos: n.Token.Pos}
+	}
+	return &FuncStmt{Token: n.Token, Name: n.Name, TypeParams: n.TypeParams, Params: params,
+		Requires: n.Requires, RequiresIDs: n.RequiresIDs}
 }
 
 // HasValues reports whether the variants of a sum type stand for values, so

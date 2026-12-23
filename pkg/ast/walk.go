@@ -208,7 +208,11 @@ func walk(node Node, yield func(Node) bool) bool {
 			return false
 		}
 	case *StructStmt:
-		// leaf node, no children
+		for _, e := range n.Requires {
+			if !walk(e, yield) {
+				return false
+			}
+		}
 	case *MemberExpr:
 		if !walk(n.Object, yield) {
 			return false
