@@ -3005,8 +3005,8 @@ Besides `len`, only `map`, `filter` and `fold`
 over a list (and `parMap`, which answers what `map` answers and is read as
 `map`, without reasoning about the goroutines), `toBytes`, `toRunes` and `runesToString`, `runeToInt` and
 `intToRune`, the builtins of strings (`upper`, `lower`, `trim`, `replace`,
-`pad`, `contains`, `indexOf`, `split`, `join`, `slice`), and `get` of a dict are
-translated (below); no other builtin is.
+`pad`, `contains`, `indexOf`, `split`, `join`, `slice`), and `get`, `put` and
+`remove` of a dict are translated (below); no other builtin is.
 
 A `String` is the solver's `String` sort, set to its 8-bit alphabet, so a string
 parameter, result, local, literal, `==`, `!=`, `+` (concatenation), `len` and a
@@ -3079,22 +3079,34 @@ separators, and matches that overlap. Of the builtins that take or give a string
 A `Dict[V]` is an array of the solver's from `String` to the `Option` of `V`:
 `None` under a key that is not in the dict, `Some(v)` under one that is. A dict
 parameter, result, local and a dict literal (an array with a store for each
-entry), `get(d, k)` (a select, which is the `Option` itself) and `d[k]` are
+entry), `get(d, k)` (a select, which is the `Option` itself), `d[k]`,
+`put(d, k, v)` (a store of `Some(v)`) and `remove(d, k)` (a store of `None`) are
 translated; `d[k]` is the value inside the `Some`, and that the key is in the
-dict is an obligation of its own (`index`), as an index of a list in range is.
-A counterexample shows a dict as `d = {"a": 1}`, with the keys in order. A dict
-has finitely many keys, and a model the solver gives with a value under every
-other key is asked again with the dict cut down to the keys the function reads,
-so that what is shown is a dict a program can be given; when there is none the
-answer is `unknown`. The size of an array is not something the solver can count,
-so `len(d)` and `keys(d)` are not translated, and neither is `d == e`: a program
-cannot compare two dicts (it is a defect at run time), so there is no equality
-to prove things about, and a tuple that holds a dict is refused the same way. A
-dict is not translated as the element of a list, as a field of a struct or a sum
-type, or as the value of another dict, and its values are any type that can be a
-parameter other than a tuple. An empty dict literal is translated where its type
-is written (as a result or an argument) and refused elsewhere, since the checker
-does not know what it holds.
+dict is an obligation of its own (`index`), as an index of a list in range is. A
+field of a struct or of a variant of a sum type may be a dict, so that a store of
+several tables is one value, built, taken apart by `match`, read and changed by a
+record update `{ s | events: put(s.events, id, e) }`. A counterexample shows a
+dict as `d = {"a": 1}`, with the keys in order, and one in a record as
+`s = Store{events: {"a": 1}}`. A dict has finitely many keys, and a model the
+solver gives with a value under every other key is asked again with each dict,
+in a record too, cut down to the keys the function reads, so that what is shown
+is a dict a program can be given; when there is none the answer is `unknown`.
+
+The size of an array is not something the solver can count, so `len(d)` and
+`keys(d)` are not translated. Neither is `==` or `!=` on a dict, or on a value
+that holds one at any depth (a record, a variant, an `Option`, a tuple): a
+program cannot compare two dicts (it is a defect at run time), so there is no
+equality to prove things about. In a property, `assertEq` of two dicts compares
+what they print and is translated; of values that hold a dict it is not. A
+pattern that is a variant with no fields (`Nothing`, `None`) asks only which
+variant the value is and is translated. A dict is not translated as the value of
+another dict, inside the element of a list, or in a type that contains itself. A
+dict's values are any type that can be a parameter other than a tuple, a `Float`
+or a type that holds a dict. A value of another type than the dict holds, which
+the checker lets `put` take, is not translated. An empty dict literal is
+translated where its type is known (as a result, an argument, or the first
+argument of `put`, which takes it from the value put) and refused elsewhere,
+since the checker does not know what it holds.
 
 A `String` is the solver's `String` sort, set to its 8-bit alphabet, so a string
 parameter, result, local, literal, `==`, `!=`, `+` (concatenation), `len` and a
@@ -3214,7 +3226,7 @@ builtin.
 | `proved: f` | no input breaks the contract | 0 |
 | `counterexample: f (x = -9223372036854775808)` | this input does; the clause it breaks follows, after its [requirement ID](#requirement-ids) when it has one, and, when the solver did not find it, the run that did | 1 |
 | `unknown: f (reason)` | z3 did not decide in time (`-timeout`, default 10s per obligation), or its input relied on what a callee promises and running it did not break the contract, or a Go function it reads differs from its model, or a run in Go does not break on its counterexample | 1 |
-| `skipped: f (reason)` | outside what is translated: recursion other than on a part a pattern took off a parameter or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts, a dict inside a list, a struct or another dict, the length of a string, a type with no finite value, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
+| `skipped: f (reason)` | outside what is translated: recursion other than on a part a pattern took off a parameter or on an integer that decreases from a lower bound, a list that holds a float, a dict of floats, the length or the keys of a dict, comparing dicts or values that hold one, a dict inside the element of a list, inside the value of another dict or in a type that contains itself, a value of another type than the dict it is put in holds, the length of a string, a type with no finite value, or a struct or sum type with a field of one of those, a tuple or a float | 0, or 1 with `-strict` for a function with a contract |
 
 Without the `requires` clause, the `abs` above is disproved:
 
