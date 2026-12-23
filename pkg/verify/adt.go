@@ -144,6 +144,13 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 	)
 	switch t := t.(type) {
 	case types.StructType:
+		// TYPE CLAUSES: a value of this type is made only when its requires
+		// clauses hold, which nothing here reads. Refused, so that nothing is
+		// proved of a program that makes or takes one as if they were not
+		// there.
+		if info != nil && info.ClauseTypes[t.Name] {
+			return sort{}, fmt.Sprintf("the type %s is not supported: it has requires clauses, which verify does not read yet", spellType(t))
+		}
 		if info != nil {
 			if k, ok := info.StructTypes[t.Name]; ok {
 				t.Fields, t.Params = k.Fields, k.Params
@@ -387,7 +394,9 @@ func (t *translator) resolveData(e ast.Expr, ctor string, hint *sort) (sort, err
 			return s, nil
 		}
 	}
-	if hint != nil && hint.data != nil {
+	// TYPE CLAUSES: a hint may come from a reader that has no program to ask
+	// (sortIn), and so does not refuse a type with clauses.
+	if hint != nil && hint.data != nil && !t.info.ClauseTypes[ctor] {
 		if _, ok := hint.data.variant(ctor); ok {
 			return *hint, nil
 		}
