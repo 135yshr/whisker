@@ -130,6 +130,18 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 	// The functions of the iteration are written in the scope of the body's
 	// definitions, those up to here: the ones made below are of the loop.
 	bodyEnd := len(t.defRecs)
+	// The invariant the program declares of the loop, if it does, of the
+	// variables of an iteration (see loopInvariant), and at, what it says of a
+	// state of the loop.
+	invMark := len(t.defRecs)
+	invTerm, inv, err := t.loopInvariant(fr, s, body)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	invEnd := len(t.defRecs)
+	invAt := func(state []string) string {
+		return letState(accSyms, state, t.letSpan(invMark, invEnd, invTerm))
+	}
 
 	// The iteration as functions of the count and the variables: whether it
 	// halts, what it leaves in each variable, whether it returns and what.
@@ -204,43 +216,36 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 	last := t.define(goVar(fr.f, "loop.last"), val{term: fmt.Sprintf("(%s %s %s)", first, zero, from), sort: is})
 	hi := fmt.Sprintf("(bvadd %s %s)", last.term, bvLit(1, is))
 
+	// The loop halts at the count halt, from the state atHalt. Without an
+	// invariant, that is last, from upto(last). With one, it is a count and
+	// a state of their own, which the invariant holds of and the iteration
+	// halts from, and which are last and upto(last) where the script says
+	// the run is exactly what it is (exactSym): the solver, which cannot
+	// work last out of an input it does not know, decides what rests on the
+	// invariant with them, without unfolding first at all.
+	halt, atHalt := last.term, stateAt(last.term)
+	if inv != nil {
+		halt = t.declare(goVar(fr.f, "loop.halt"), is).term
+		atHalt = make([]string, len(accs))
+		for i, name := range s.Accs {
+			atHalt[i] = t.declare(goVar(fr.f, "loop."+name+".halt"), inits[i].sort).term
+		}
+	}
 	done = "false"
 	if flow.done != "false" {
 		returns := fun("loop.returns", boolSort, flow.done)
-		found := and(fmt.Sprintf("(bvult %s %s)", last.term, whileLimit), app(returns, last.term, stateAt(last.term)))
+		found := and(fmt.Sprintf("(bvult %s %s)", halt, whileLimit), app(returns, halt, atHalt))
 		done = t.define(goVar(fr.f, "loop.found"), val{term: found, sort: boolSort}).term
 		for i, r := range flow.results {
 			name := fun(fmt.Sprintf("loop.result%d", i+1), r.sort, r.term)
-			results = append(results, val{term: app(name, last.term, stateAt(last.term)), sort: r.sort})
+			results = append(results, val{term: app(name, halt, atHalt), sort: r.sort})
 		}
 	}
 
-	// An obligation of the body is broken at some count up to last, with the
-	// variables as the loop has left them there: it is asked as a search by
-	// recursion from 0 up, each count given, which stops where the iteration
-	// halts, as first does. The solver unfolds upto at a count it picks no
-	// further than it unfolds first, and could not tell, of a count up to
-	// last, that none breaks it; nor, told to stop at last, would it work
-	// last out before it unfolded the search further.
-	isLive := fmt.Sprintf("(not (%s %s))", broke, j.term)
-	binds := []string{fmt.Sprintf("(%s %s)", j.term, k)}
-	for a := range s.Accs {
-		binds = append(binds, fmt.Sprintf("(%s (%s %s))", accs[a].term, uptos[a], k))
-	}
-	for i := pendMark; i < len(t.pendings); i++ {
-		p := &t.pendings[i]
-		at := fmt.Sprintf("(let (%s) (let ((%s %s)) %s))", strings.Join(binds, " "), live.term, isLive, t.letSpan(defMark, bodyEnd, p.goal))
-		search := t.fresh(goVar(fr.f, "loop.breaks"))
-		t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s ((%s %s) (%s %s)) Bool (or %s (ite (or %s (= %s %s)) false (%s (bvadd %s %s) %s))))",
-			search, k, is.smt(), b, is.smt(), at, app(halts, k, stateAt(k)), k, whileLimit, search, k, bvLit(1, is), b))
-		p.goal = fmt.Sprintf("(%s %s %s)", search, zero, from)
-	}
-	t.bindSince(live.term, isLive, pendMark, reachedMark)
-
 	// What is said of the variables as the body reads them, the bounds on
 	// the lengths of lists and the lemmas said of the lists it makes, holds of
-	// any values: the obligation that the loop ends, of states of its own,
-	// is asked with it said of those.
+	// any values: what is asked of states of the loop's own, below, is asked
+	// with it said of those.
 	var facts []string
 	for _, f := range t.instances[instMark:] {
 		if t.dependsOn(f, accSyms) {
@@ -262,11 +267,74 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 		}
 		return fmt.Sprintf("(let (%s) (let ((%s true)) %s))", strings.Join(binds, " "), live.term, t.letSpan(defMark, bodyEnd, and(facts...)))
 	}
-	t.ends(fr, s, pc0, params.String(), defMark, bodyEnd, halts, nexts, accs, ms, app, of)
+
+	// An obligation of the body is broken at some count up to last, with the
+	// variables as the loop has left them there: it is asked as a search by
+	// recursion from 0 up, each count given, which stops where the iteration
+	// halts, as first does. The solver unfolds upto at a count it picks no
+	// further than it unfolds first, and could not tell, of a count up to
+	// last, that none breaks it; nor, told to stop at last, would it work
+	// last out before it unfolded the search further.
+	//
+	// With an invariant, it is broken too at some state the invariant holds
+	// of, every state the loop reaches being one: asked with that as well,
+	// the solver shows it is not broken from the invariant alone, where it
+	// cannot run the loop through, and a counterexample is still a run.
+	isLive := fmt.Sprintf("(not (%s %s))", broke, j.term)
+	binds := []string{fmt.Sprintf("(%s %s)", j.term, k)}
+	for a := range s.Accs {
+		binds = append(binds, fmt.Sprintf("(%s (%s %s))", accs[a].term, uptos[a], k))
+	}
+	var anyAt string
+	var anyState []string
+	if inv != nil {
+		anyAt = t.declare(goVar(fr.f, "loop.any.at"), is).term
+		for i, a := range accs {
+			anyState = append(anyState, t.declare(goVar(fr.f, "loop.any."+s.Accs[i]), a.sort).term)
+		}
+	}
+	for i := pendMark; i < len(t.pendings); i++ {
+		p := &t.pendings[i]
+		at := fmt.Sprintf("(let (%s) (let ((%s %s)) %s))", strings.Join(binds, " "), live.term, isLive, t.letSpan(defMark, bodyEnd, p.goal))
+		search := t.fresh(goVar(fr.f, "loop.breaks"))
+		t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s ((%s %s) (%s %s)) Bool (or %s (ite (or %s (= %s %s)) false (%s (bvadd %s %s) %s))))",
+			search, k, is.smt(), b, is.smt(), at, app(halts, k, stateAt(k)), k, whileLimit, search, k, bvLit(1, is), b))
+		goal := fmt.Sprintf("(%s %s %s)", search, zero, from)
+		if inv != nil {
+			there := letState(append([]string{j.term}, accSyms...), append([]string{anyAt}, anyState...),
+				fmt.Sprintf("(let ((%s true)) %s)", live.term, t.letSpan(defMark, bodyEnd, p.goal)))
+			goal = and(goal, of(anyState), invAt(anyState), there)
+		}
+		p.goal = goal
+	}
+	t.bindSince(live.term, isLive, pendMark, reachedMark)
+
+	ofState := of
+	if inv != nil {
+		// A measure is asked to fall from a state the invariant holds of.
+		ofState = func(state []string) string { return and(of(state), invAt(state)) }
+	}
+	t.ends(fr, s, pc0, params.String(), defMark, bodyEnd, halts, nexts, accs, ms, app, ofState)
+	if inv != nil {
+		t.invariantObligations(fr, s, inv, pc0, inits, accs, halts, nexts, app, invAt, of)
+	}
 	// Where the loop is reached, it ends: asserted after the obligation that
-	// it does, which may not rest on it.
+	// it does, which may not rest on it. With an invariant, the iteration at
+	// last is from a state it holds of, and halts there; the variables after
+	// the loop are what that iteration leaves.
+	ends := fmt.Sprintf("(bvult %s %s)", last.term, whileLimit)
 	if !t.inContract || t.expand {
-		t.reached = append(t.reached, t.guard(fmt.Sprintf("(bvult %s %s)", last.term, whileLimit)))
+		if inv == nil {
+			t.reached = append(t.reached, t.guard(ends))
+		} else {
+			run := []string{fmt.Sprintf("(= %s %s)", halt, last.term), ends}
+			for i := range accs {
+				run = append(run, fmt.Sprintf("(= %s (%s %s))", atHalt[i], uptos[i], last.term))
+			}
+			t.reached = append(t.reached,
+				t.guard(and(fmt.Sprintf("(bvult %s %s)", halt, whileLimit), app(halts, halt, atHalt), invAt(atHalt))),
+				t.guard(fmt.Sprintf("(=> %s %s)", t.exact(), and(run...))))
+		}
 	}
 
 	t.goLoops = append(t.goLoops, goLoop{at: j.term, lo: zero, hi: hi, sort: is, strs: s.Strings, pc: pc0, fold: true, mark: defMark, accs: accSyms, uptos: uptos})
@@ -276,7 +344,11 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 	}
 	after = maps.Clone(env)
 	for i, name := range s.Accs {
-		after[name] = val{term: fmt.Sprintf("(%s %s)", uptos[i], hi), sort: inits[i].sort}
+		term := fmt.Sprintf("(%s %s)", uptos[i], hi)
+		if inv != nil {
+			term = app(nexts[i], halt, atHalt)
+		}
+		after[name] = val{term: term, sort: inits[i].sort}
 	}
 	return done, results, after, nil
 }

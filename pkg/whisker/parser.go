@@ -314,6 +314,9 @@ func (p *Parser) parseStmtBody() ast.Stmt {
 		if p.atEffectMarker() {
 			return p.parseEffectStmt()
 		}
+		if p.atInvariant() {
+			return p.parseInvariantStmt()
+		}
 		// `name := value` and `name T := value` bind a name. The name is read
 		// as a name before anything else can read it as a predeclared
 		// constant: `true := 1` binds true. Two names in a row cannot start
@@ -862,6 +865,54 @@ func (p *Parser) parseRetiredStmt() ast.Stmt {
 		p.advance()
 	}
 	return nil
+}
+
+// atInvariant reports whether an invariant of a Go loop starts here: the word
+// invariant and a function of a package, `invariant lib.sum`. invariant is a
+// contextual word, so `invariant := 1` binds a name.
+func (p *Parser) atInvariant() bool {
+	return p.curWord("invariant") && p.peek().Type == token.IDENT && p.peekAt(2).Type == token.DOT
+}
+
+// parseInvariantStmt reads an invariant of a Go loop:
+//
+//	invariant lib.sum at "lib/lib.go:12"
+//	  s >= 0 && i <= len(xs)
+//
+// The condition is on the next line or on the same one. An invariant is
+// written at the top level of a program only.
+func (p *Parser) parseInvariantStmt() ast.Stmt {
+	tok := p.advance() // invariant
+	top := len(p.scopes) == 1
+	if !top {
+		p.errorf(tok.Pos, "an invariant can only be written at the top level of a program, not in a function")
+	}
+	pkg := p.expect(token.IDENT)
+	p.expect(token.DOT)
+	fn := p.expect(token.IDENT)
+	if !p.curWord("at") {
+		p.errorf(p.cur.Pos, "expected at and the Go file and line of the loop, as at \"lib/lib.go:12\", but got %s", describe(p.cur))
+	} else {
+		p.advance()
+	}
+	at := p.expect(token.STRING)
+	where, err := unescape(at.Literal)
+	if err != nil {
+		p.errorf(at.Pos, "%s", err)
+	}
+	for p.cur.Type == token.NEWLINE {
+		p.advance()
+	}
+	if p.curIs(token.EOF, token.RBRACE) {
+		p.errorf(p.cur.Pos, "expected an expression after invariant %s.%s at %q", pkg.Literal, fn.Literal, where)
+		return nil
+	}
+	cond := p.parseExpr(precNone)
+	p.consumeTerminator()
+	if !top {
+		return nil
+	}
+	return &ast.InvariantStmt{Token: tok, Pkg: pkg.Literal, Func: fn.Literal, At: where, AtPos: at.Pos, Cond: cond}
 }
 
 // parseImportStmt reads `import [go] [name] "path"`.

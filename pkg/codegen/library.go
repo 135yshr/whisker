@@ -92,7 +92,7 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 	var effects []string
 	for _, stmt := range prog.Stmts {
 		switch s := stmt.(type) {
-		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
+		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt, *ast.InvariantStmt:
 			continue
 		case *ast.FuncStmt:
 			g.funcs = append(g.funcs, g.genFuncDecl(s))

@@ -2,6 +2,7 @@ package goreader
 
 import (
 	"fmt"
+	"go/types"
 	"math/big"
 	"strings"
 )
@@ -289,13 +290,50 @@ type For struct {
 // the loop that its body assigns, as in For, which the next iteration starts
 // from and which Cond reads. Nothing bounds how many times it runs: whether it
 // ends is for whoever reads it to show (see the verify package). A While is not
-// inside a loop, and Strings is as in For.
+// inside a loop, and Strings is as in For. Visible are the variables of the
+// function in scope where the loop starts, which an invariant of the loop may
+// name.
 type While struct {
 	Cond    Expr
 	Body    []Stmt
 	Accs    []string
 	Strings bool
 	At      Pos
+	Visible []Visible
+}
+
+// WhileAt is the loop with only a condition of the function that starts at at,
+// a file and line as "lib/lib.go:12", or nil where none does.
+func (f *Func) WhileAt(at string) *While {
+	var find func([]Stmt) *While
+	find = func(stmts []Stmt) *While {
+		for _, s := range stmts {
+			switch s := s.(type) {
+			case *While:
+				if s.At.String() == at {
+					return s
+				}
+			case *If:
+				if w := find(s.Then); w != nil {
+					return w
+				}
+				if w := find(s.Else); w != nil {
+					return w
+				}
+			}
+		}
+		return nil
+	}
+	return find(f.Body)
+}
+
+// Visible is a variable of a function in scope at a point of it: Go, the name
+// Go gives it, Name, the name the reader knows it by (see Var), and Var, what
+// go/types has of it. Where two of a name are in scope, the innermost one is,
+// as Go reads the name there.
+type Visible struct {
+	Go, Name string
+	Var      *types.Var
 }
 
 // Break ends the loop it is in, the innermost; what the variables the loop
