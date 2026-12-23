@@ -1,0 +1,211 @@
+package checker
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/135yshr/whisker/pkg/ast"
+	"github.com/135yshr/whisker/pkg/types"
+)
+
+// A struct's requires clauses are what holds of every value of the type: they
+// are checked each time one is made, by a call of the constructor or by a
+// record update. Each is read as a function's precondition is, over the fields.
+
+// checkTypeClauses checks the clauses of a struct where it is declared, so that
+// what they can name is what a function written there can.
+func (c *Checker) checkTypeClauses(s *ast.StructStmt) {
+	if len(s.Requires) == 0 {
+		return
+	}
+	if !c.topTypes[s] {
+		c.addError(s.Token.Pos, "a type with requires clauses is declared at the top level, but %s is declared inside a block", s.Name)
+		return
+	}
+	c.info.ClauseTypes[s.Name] = true
+	kt := c.info.StructTypes[s.Name]
+	defer c.enterBody()()
+	defer c.withTypeVars(kt.Params)()
+	prevTop := c.topStmt
+	c.topStmt = nil
+	defer func() { c.topStmt = prevTop }()
+	c.pushScope()
+	defer c.popScope()
+	for _, f := range kt.Fields {
+		c.define(f.Name, f.Type)
+	}
+	fn := s.ClauseFunc()
+	for _, e := range s.Requires {
+		c.contractResult = "requires"
+		c.checkContractExpr(fn, e, "requires")
+	}
+	c.contractResult = ""
+}
+
+// constructorValue is the type of a struct's constructor named rather than
+// called, which is the function that builds a value. A struct with no fields
+// has no such function.
+func (c *Checker) constructorValue(e *ast.Ident) (types.Type, bool) {
+	if _, variant := c.info.VariantSum[e.Name]; variant || c.called[e] || !c.reachesConstructor(e.Name) {
+		return nil, false
+	}
+	kt, ok := c.info.StructTypes[e.Name]
+	if !ok || len(kt.Fields) == 0 {
+		return nil, false
+	}
+	c.info.CtorRefs[e] = true
+	params := make([]types.Type, len(kt.Fields))
+	for i, f := range kt.Fields {
+		params[i] = types.Erase(f.Type)
+	}
+	kt.Args = anyArgs(len(kt.Params))
+	return types.FuncType{Params: params, Return: kt}, true
+}
+
+// clauseWalk looks for what making a value of one type leads to: a clause that
+// makes a value of its own type would be checked while it is being checked, and
+// so for ever.
+type clauseWalk struct {
+	c *Checker
+	// clauses are the structs with clauses, funcs the top-level functions and
+	// values what each top-level binding that may hold a function is bound to.
+	clauses map[string]*ast.StructStmt
+	funcs   map[string]*ast.FuncStmt
+	values  map[string]ast.Expr
+	seen    map[string]bool
+	// path is the functions and bindings gone through, outermost first.
+	path []string
+}
+
+// checkClauseCycles refuses a clause that makes a value of its own type,
+// itself or through what it calls. It runs once every body has been checked,
+// which is when what each name reaches is known.
+func (c *Checker) checkClauseCycles(prog *ast.Program) {
+	w := &clauseWalk{c: c, clauses: map[string]*ast.StructStmt{}, funcs: map[string]*ast.FuncStmt{}, values: map[string]ast.Expr{}}
+	var order []*ast.StructStmt
+	for _, stmt := range prog.Stmts {
+		switch s := stmt.(type) {
+		case *ast.StructStmt:
+			if len(s.Requires) > 0 {
+				w.clauses[s.Name] = s
+				order = append(order, s)
+			}
+		case *ast.FuncStmt:
+			w.funcs[s.Name] = s
+		case *ast.VarStmt:
+			// A binding that holds a value of a plain kind holds nothing a
+			// clause could call, and was made before the clause ran.
+			switch types.Unwrap(c.info.VarTypes[s.Name]).(type) {
+			case types.StructType, types.IntType, types.UIntType, types.FloatType, types.StringType, types.BoolType:
+			default:
+				w.values[s.Name] = s.Value
+			}
+		}
+	}
+	for _, s := range order {
+		w.seen, w.path = map[string]bool{}, nil
+		for _, e := range s.Requires {
+			if w.reaches(e, s.Name, fieldSet(s)) {
+				through := ""
+				if len(w.path) > 0 {
+					through = " through " + strings.Join(w.path, " and ")
+				}
+				c.addError(e.Pos(), "a requires clause of %s makes a value of %s%s: checking that value would check the clause again, for ever", s.Name, s.Name, through)
+				break
+			}
+		}
+	}
+}
+
+func fieldSet(s *ast.StructStmt) map[string]bool {
+	out := make(map[string]bool, len(s.Fields))
+	for _, f := range s.Fields {
+		out[f.Name] = true
+	}
+	return out
+}
+
+// reaches reports whether running what is written under root can make a value
+// of target. fields are the names that are a clause's own there, and so are no
+// top-level binding.
+func (w *clauseWalk) reaches(root ast.Node, target string, fields map[string]bool) bool {
+	for n := range ast.Preorder(root) {
+		switch n := n.(type) {
+		case *ast.Ident:
+			switch {
+			case w.c.info.FuncRefs[n] && w.funcs[n.Name] != nil:
+				if w.function(w.funcs[n.Name], target) {
+					return true
+				}
+			case w.c.info.CtorRefs[n]:
+				if w.makes(n.Name, target) {
+					return true
+				}
+			case w.values[n.Name] != nil && !fields[n.Name]:
+				if w.enter("value "+n.Name, n.Name, func() bool { return w.reaches(w.values[n.Name], target, nil) }) {
+					return true
+				}
+			}
+		case *ast.CallExpr:
+			if id, ok := n.Fn.(*ast.Ident); ok && !w.c.info.TakenByBinding[id] && w.makes(id.Name, target) {
+				return true
+			}
+		case *ast.PipeExpr:
+			if id, ok := n.Right.(*ast.Ident); ok && !w.c.info.TakenByBinding[id] && w.makes(id.Name, target) {
+				return true
+			}
+		case *ast.UpdateExpr:
+			switch t := types.Unwrap(w.c.info.ExprTypes[n.Base]).(type) {
+			case types.StructType:
+				if w.makes(t.Name, target) {
+					return true
+				}
+			case nil, types.AnyType:
+				// An update of a value of no known type may be of the target.
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// makes reports whether making a value of the struct called name is, or leads
+// to, making one of target.
+func (w *clauseWalk) makes(name, target string) bool {
+	k := w.clauses[name]
+	if k == nil {
+		return false
+	}
+	if name == target {
+		return true
+	}
+	return w.enter("type "+name, name, func() bool {
+		return slices.ContainsFunc(k.Requires, func(e ast.Expr) bool { return w.reaches(e, target, fieldSet(k)) })
+	})
+}
+
+func (w *clauseWalk) function(fn *ast.FuncStmt, target string) bool {
+	return w.enter("func "+fn.Name, fn.Name, func() bool {
+		// Its own clauses run when it is called, as its body does.
+		for _, e := range slices.Concat(fn.Requires, fn.Ensures) {
+			if w.reaches(e, target, nil) {
+				return true
+			}
+		}
+		return w.reaches(fn, target, nil)
+	})
+}
+
+// enter goes once through the node key, noting name on the way to a find.
+func (w *clauseWalk) enter(key, name string, look func() bool) bool {
+	if w.seen[key] {
+		return false
+	}
+	w.seen[key] = true
+	w.path = append(w.path, name)
+	if look() {
+		return true
+	}
+	w.path = w.path[:len(w.path)-1]
+	return false
+}

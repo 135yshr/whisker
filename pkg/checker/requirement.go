@@ -18,7 +18,7 @@ func (c *Checker) checkRequirementIDs(prog *ast.Program) {
 	}
 	byID := map[string]clause{}
 	byName := map[string]clause{}
-	note := func(fn *ast.FuncStmt, kind string, e ast.Expr, id string) {
+	note := func(owner, kind string, e ast.Expr, id string) {
 		if id == "" {
 			return
 		}
@@ -27,7 +27,7 @@ func (c *Checker) checkRequirementIDs(prog *ast.Program) {
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(id)), "whisker:") {
 			c.addError(e.Pos(), `requirement ID %q starts with "whisker:", as the markers of a Lean proof file do: change it`, id)
 		}
-		here := clause{id, fmt.Sprintf("the %s clause of %s at line %d", kind, fn.Name, e.Pos().Line)}
+		here := clause{id, fmt.Sprintf("the %s clause of %s at line %d", kind, owner, e.Pos().Line)}
 		if first, ok := byID[id]; ok {
 			c.addError(e.Pos(), "requirement ID %q is given to two clauses, %s and %s: an ID names one clause", id, first.where, here.where)
 			return
@@ -47,17 +47,21 @@ func (c *Checker) checkRequirementIDs(prog *ast.Program) {
 	var visit func(ast.Node)
 	visit = func(root ast.Node) {
 		for n := range ast.Preorder(root) {
-			fn, ok := n.(*ast.FuncStmt)
-			if !ok {
-				continue
-			}
-			for i, e := range fn.Requires {
-				note(fn, "requires", e, fn.RequiresID(i))
-				visit(e)
-			}
-			for i, e := range fn.Ensures {
-				note(fn, "ensures", e, fn.EnsuresID(i))
-				visit(e)
+			switch n := n.(type) {
+			case *ast.StructStmt:
+				// Preorder goes into a type's clauses itself.
+				for i, e := range n.Requires {
+					note(n.Name, "requires", e, n.RequiresID(i))
+				}
+			case *ast.FuncStmt:
+				for i, e := range n.Requires {
+					note(n.Name, "requires", e, n.RequiresID(i))
+					visit(e)
+				}
+				for i, e := range n.Ensures {
+					note(n.Name, "ensures", e, n.EnsuresID(i))
+					visit(e)
+				}
 			}
 		}
 	}

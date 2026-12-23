@@ -70,6 +70,13 @@ type TypeInfo struct {
 	// reach a variant's constructor: None as a value, or Some handed on as a
 	// function. A backend builds the value there instead of reading a variable.
 	VariantRefs map[*ast.Ident]bool
+	// CtorRefs holds the identifier occurrences, in value position, that reach
+	// a struct's constructor: the function that builds a value, handed on.
+	CtorRefs map[*ast.Ident]bool
+	// ClauseTypes are the structs with requires clauses, by name: a value of
+	// one is checked where it is made, which what reads a program other than
+	// to run it has to know.
+	ClauseTypes map[string]bool
 	// GoConsts holds the members read off a Go package that are constants
 	// there, not variables. Both can have the same type (a big constant and a
 	// *uint64 variable are UInts), and a backend reads them differently: an
@@ -126,6 +133,8 @@ func NewTypeInfo() *TypeInfo {
 		SumTypes:       make(map[string]types.SumType),
 		VariantSum:     make(map[string]string),
 		VariantRefs:    make(map[*ast.Ident]bool),
+		CtorRefs:       make(map[*ast.Ident]bool),
+		ClauseTypes:    make(map[string]bool),
 		GoConsts:       make(map[*ast.MemberExpr]bool),
 		GoConversions:  make(map[*ast.CallExpr]bool),
 		AliasTypes:     make(map[string]types.AliasType),
@@ -218,6 +227,8 @@ type Checker struct {
 	// topStmt is the statement of the top level being checked, while it is
 	// not a function.
 	topStmt ast.Stmt
+	// topTypes are the struct declarations written at the top level.
+	topTypes map[*ast.StructStmt]bool
 	// lambdaEffects holds, for each lambda inferred to have effects, the
 	// first thing in its body that gave it them, for the message about where
 	// it flows.
@@ -879,6 +890,12 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 	}
 
 	// Third pass: check all statements
+	c.topTypes = make(map[*ast.StructStmt]bool)
+	for _, stmt := range prog.Stmts {
+		if ks, ok := stmt.(*ast.StructStmt); ok {
+			c.topTypes[ks] = true
+		}
+	}
 	for _, stmt := range prog.Stmts {
 		c.topStmt = stmt
 		if _, isFunc := stmt.(*ast.FuncStmt); isFunc {
@@ -891,6 +908,8 @@ func (c *Checker) check(prog *ast.Program) (*TypeInfo, []*TypeError) {
 			c.markTailCalls(fn, fn.Body)
 		}
 	}
+
+	c.checkClauseCycles(prog)
 
 	if c.parCalled {
 		c.checkParStrictly(prog)
@@ -1201,7 +1220,9 @@ func (c *Checker) checkStmt(stmt ast.Stmt) {
 	case *ast.InvariantStmt:
 		c.checkInvariantStmt(s)
 	case *ast.StructStmt:
-		// already registered in first pass
+		// The type was registered in the first pass; its clauses are read here,
+		// as a function written here would be.
+		c.checkTypeClauses(s)
 	case *ast.AliasStmt:
 		// already registered in first pass
 	case *ast.NewTypeStmt:
@@ -1540,6 +1561,9 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 				ps[i] = types.Erase(f.Type)
 			}
 			return types.FuncType{Params: ps, Return: st}
+		}
+		if ft, ok := c.constructorValue(e); ok {
+			return ft
 		}
 		return c.lookup(e.Name)
 	case *ast.UnaryExpr:
