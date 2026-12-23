@@ -1692,7 +1692,8 @@ or a contract for which nearly no value does is reported as `SKIP`.
 prove` do not read a type's clauses yet: they skip a function that takes or
 makes a value of such a type. They also write no theorem of a function whose
 call can run a clause that makes one, its own or that of a function it calls;
-where the body makes none, the definition is still written.
+where the body makes none, the definition is still written, but not that of a function that
+calls one whose `requires` makes such a value.
 
 ##### Requirement IDs
 
