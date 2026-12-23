@@ -100,6 +100,9 @@ func (s *shadowChecker) checkStmt(stmt ast.Stmt) {
 	case *ast.FuncStmt:
 		s.note(n.Name, n.Token.Pos, "function")
 		s.checkParams(n.Params)
+		for _, clause := range clauses(n) {
+			s.checkExpr(clause)
+		}
 		s.checkBlock(n.Body)
 	case *ast.IfStmt:
 		s.checkExpr(n.Condition)

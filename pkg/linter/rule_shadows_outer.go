@@ -125,7 +125,12 @@ func (w *outerWalker) stmt(stmt ast.Stmt) {
 		}
 	case *ast.FuncStmt:
 		w.declare(n.Name)
-		w.function(n.Params, func() { w.stmts(n.Body) })
+		w.function(n.Params, func() {
+			for _, clause := range clauses(n) {
+				w.expr(clause)
+			}
+			w.stmts(n.Body)
+		})
 	case *ast.IfStmt:
 		w.expr(n.Condition)
 		w.block(n.Body)
