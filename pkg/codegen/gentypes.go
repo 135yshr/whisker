@@ -22,6 +22,9 @@ type genDecl struct {
 	fields []genField
 	// variants are a sum's; nil for a record.
 	variants []genVariant
+	// check is the Go function that checks a record's requires clauses, "" for
+	// a type with none.
+	check string
 }
 
 type genField struct {
@@ -254,6 +257,9 @@ func (n *typeNamer) declared(t *ast.NamedType, decl ast.Stmt, env map[string]str
 	case *ast.StructStmt:
 		gd.typ = d.Name
 		if !d.IsSum() {
+			if n.g.hasClauses(d.Name) {
+				gd.check = checkName(d.Name)
+			}
 			var bad string
 			if gd.fields, bad = n.fields(d.Fields, "", inner); bad != "" {
 				return "", bad
@@ -346,6 +352,9 @@ func (g *Generator) declareCall() string {
 			b.WriteString(", Variants: []rt_testing.Variant{" + strings.Join(vs, ", ") + "}")
 		} else {
 			b.WriteString(", Fields: " + fieldsLit(d.fields))
+		}
+		if d.check != "" {
+			fmt.Fprintf(&b, ", Check: func(v rt.Value) { %s(v) }", d.check)
 		}
 		b.WriteString("},\n")
 	}

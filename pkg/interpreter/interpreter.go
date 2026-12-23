@@ -769,6 +769,11 @@ func (interp *Interpreter) evalNode(expr ast.Expr, env *Environment) rt.Value {
 				return fn
 			}
 		}
+		if interp.typeInfo != nil && interp.typeInfo.CtorRefs[e] {
+			if ks, ok := interp.structDefs[e.Name]; ok {
+				return interp.ctorValue(ks)
+			}
+		}
 		if !env.Has(e.Name) {
 			if f, ok := interp.notYetBound(e.Name); ok {
 				return f
@@ -1029,6 +1034,12 @@ func (interp *Interpreter) noteSite(ident *ast.Ident, nargs int) {
 	if fn, has := interp.funcDefs[ident.Name]; has && len(fn.Requires) > 0 && nargs >= len(fn.Params) {
 		rt.NoteSite(ident.Pos().String())
 	}
+	// So is a constructor of a type with clauses, which checks them as a
+	// function does its preconditions.
+	if ks, has := interp.structDefs[ident.Name]; has && len(ks.Requires) > 0 &&
+		(interp.typeInfo == nil || !interp.typeInfo.TakenByBinding[ident]) {
+		rt.NoteSite(ident.Pos().String())
+	}
 }
 
 func (interp *Interpreter) evalMemberCall(call *ast.CallExpr, member *ast.MemberExpr, rawArgs []ast.Expr, env *Environment) rt.Value {
@@ -1225,7 +1236,14 @@ func (interp *Interpreter) evalUpdate(e *ast.UpdateExpr, env *Environment) rt.Va
 		names[i] = f.Name
 		vals[i] = interp.evalExpr(f.Value, env)
 	}
-	return rt.UpdateStruct(base, names, vals...)
+	v := rt.UpdateStruct(base, names, vals...)
+	// Every field is replaced by now, and the whole new value is checked once.
+	if s, ok := v.(*rt.Struct); ok {
+		if ks, ok := interp.structDefs[s.TypeName]; ok && len(ks.Requires) > 0 {
+			interp.checkClauses(ks, s, e.Token.Pos.String())
+		}
+	}
+	return v
 }
 
 func (interp *Interpreter) evalIndex(e *ast.IndexExpr, env *Environment) rt.Value {
@@ -1536,7 +1554,33 @@ func (interp *Interpreter) construct(ks *ast.StructStmt, args []rt.Value) rt.Val
 	if sum, ok := interp.variantSum[ks.Name]; ok {
 		return rt.NewVariant(sum, ks.Name, fieldNames, args...)
 	}
-	return rt.NewStruct(ks.Name, fieldNames, args...)
+	v := rt.NewStruct(ks.Name, fieldNames, args...)
+	if len(ks.Requires) > 0 {
+		site := rt.TakeSite()
+		if s, ok := v.(*rt.Struct); ok {
+			interp.checkClauses(ks, s, site)
+		}
+	}
+	return v
+}
+
+// ctorValue is a struct's constructor named rather than called: the function
+// that builds a value.
+func (interp *Interpreter) ctorValue(ks *ast.StructStmt) rt.Value {
+	return rt.NewFuncWithArity(ks.Name, len(ks.Fields), func(args ...rt.Value) rt.Value {
+		return interp.construct(ks, args)
+	})
+}
+
+// checkClauses holds a value just made to the requires clauses of its type, the
+// fields bound under their names. One that does not hold is a defect, reported
+// at site.
+func (interp *Interpreter) checkClauses(ks *ast.StructStmt, v *rt.Struct, site string) {
+	env := interp.globals.Child()
+	for _, f := range ks.Fields {
+		env.Define(f.Name, v.GetField(f.Name))
+	}
+	interp.checkRequires(ks.ClauseFunc(), env, site)
 }
 
 // variantValue answers a variant named rather than called: one with no fields

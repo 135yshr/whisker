@@ -43,6 +43,9 @@ type TypeDecl struct {
 	Fields []Field
 	// Variants are a sum's variants. A record has none.
 	Variants []Variant
+	// Check is set on a record with requires clauses: it panics as making the
+	// value does when one of them does not hold.
+	Check func(rt.Value)
 }
 
 func (d TypeDecl) isSum() bool { return d.Variants != nil }
@@ -467,6 +470,9 @@ func (b *genBuilder) record(g *Gen, decl TypeDecl, d int) bool {
 			return rt.NewStruct(decl.Type, names, vals...)
 		})
 	}
+	if decl.Check != nil {
+		onlyMet(g, decl)
+	}
 	return true
 }
 
@@ -575,7 +581,14 @@ func (b *genBuilder) sum(g *Gen, decl TypeDecl, d int) bool {
 		// Toward a variant with fewer values, as simple as it comes.
 		for _, other := range all {
 			if len(other.Fields) < len(k.FieldNames) {
-				out = append(out, makeVariant(other, NewRand(0), 0))
+				// One whose values could not be drawn to meet their clauses is
+				// not offered.
+				made, unmet, fail := drawInput(func() []rt.Value {
+					return []rt.Value{makeVariant(other, NewRand(0), 0)}
+				})
+				if unmet == "" && fail == nil {
+					out = append(out, made[0])
+				}
 			}
 		}
 		// To a value of the same type it holds.
