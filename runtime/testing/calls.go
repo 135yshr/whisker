@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/135yshr/whisker/runtime/rt"
 )
@@ -44,12 +45,45 @@ const (
 	// follows, as a Lean model names it (DefectKind), "" when it is none of
 	// those, then the message, quoted.
 	CallDefect = "defect"
-	// CallContract is a call that stopped on a contract other than the
-	// function's own requires: the report follows, quoted.
+	// CallContract is a call that stopped where a model of the function has
+	// nothing to say: on an ensures, or in the clauses of one, or in the
+	// function's own requires as they are worked out on the way in. The report
+	// follows, quoted. A requires that does not hold where a function is
+	// called is a CallDefect of the kind DefectContract.
 	CallContract = "contract"
 	// CallError is a call that could not be made: why follows, quoted.
 	CallError = "error"
 )
+
+// DefectContract is the kind of a CallDefect that stopped on the requires of a
+// function called, as a Lean model names it. The requires of the function the
+// call is of, broken by a call it makes on itself, is one too.
+const DefectContract = "contract"
+
+// Where the call being answered is: whether the requires of the function
+// called were passed on the way in, and how many ensures are being checked. A
+// check that stops leaves its count, so it is not zero after a call that
+// stopped in one.
+var (
+	entry    atomic.Pointer[string]
+	entered  atomic.Bool
+	checking atomic.Int64
+)
+
+// Entered says that the requires of fn have held. The program ServeCalls is
+// called by marks each function so.
+func Entered(fn string) {
+	if at := entry.Load(); at != nil && *at == fn {
+		entered.Store(true)
+	}
+}
+
+// EnsuresBegin says that the ensures of a function are being checked, and
+// EnsuresEnd that they held.
+func EnsuresBegin() { checking.Add(1) }
+
+// EnsuresEnd ends what EnsuresBegin began.
+func EnsuresEnd() { checking.Add(-1) }
 
 // CallStack is the most stack a call may use, 64 MB. A function that calls
 // itself on an input far deeper than any test would run out of Go's own
@@ -64,7 +98,10 @@ type CallTarget struct {
 	Name      string
 	Params    []string
 	TypeNames []string
-	Fn        func(args ...rt.Value) rt.Value
+	// Guarded says that the function has requires, which it marks as passed
+	// (see Entered).
+	Guarded bool
+	Fn      func(args ...rt.Value) rt.Value
 }
 
 // ServeCalls answers the calls of standard input, each on a line, until it
@@ -108,6 +145,9 @@ func answer(byName map[string]CallTarget, line string) string {
 		args[i] = v
 	}
 	var result rt.Value
+	entry.Store(&t.Name)
+	entered.Store(false)
+	checking.Store(0)
 	f := callProp(func(a ...rt.Value) rt.Value {
 		result = t.Fn(a...)
 		return result
@@ -117,6 +157,10 @@ func answer(byName map[string]CallTarget, line string) string {
 		return CallOK + "\t" + EncodeValue(result)
 	case isRefusal(t.Name, t.Params, args, f):
 		return CallRefused
+	case checking.Load() != 0 || t.Guarded && !entered.Load():
+		return CallContract + "\t" + strconv.Quote(f.Msg)
+	case f.Violation != nil && f.Violation.Kind == rt.KindRequires:
+		return CallDefect + "\t" + DefectContract + "\t" + strconv.Quote(f.Msg)
 	case f.Violation != nil && f.Violation.Kind != rt.KindDefect:
 		return CallContract + "\t" + strconv.Quote(f.Msg)
 	case f.Violation != nil && f.Violation.Panicked:

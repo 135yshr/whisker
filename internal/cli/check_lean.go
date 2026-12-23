@@ -182,9 +182,9 @@ func (s *leanSince) report(path string, stdout, stderr io.Writer) bool {
 }
 
 // defChanged says whether the text of d is not what it was: its own, or that
-// of one of its loops, which export lean writes apart.
+// of one of its loops or of its requires, which export lean writes apart.
 func defChanged(d leanexport.Def, was, now map[string]string) bool {
-	if was[d.Name] != now[d.Name] {
+	if was[d.Name] != now[d.Name] || d.Requires != "" && was[d.Requires] != now[d.Requires] {
 		return true
 	}
 	for _, l := range d.Loops {

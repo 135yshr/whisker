@@ -273,7 +273,8 @@ func TestRefutes(t *testing.T) {
 		{first, "contract violated: f ensures result > 0", false, true},
 		{second, "contract violated: f ensures result < 9", false, true},
 		{first, "contract violated: g ensures result > 0", false, false},
-		{first, "contract violated: g requires x > 0", true, false},
+		{first, "contract violated: g requires x > 0", true, true},
+		{first, "contract violated: g requires x > 0", false, false},
 		{first, "error: Division by zero", true, true},
 		{second, "error: Division by zero", true, true},
 		{first, "error: Division by zero", false, false},
@@ -387,7 +388,8 @@ func TestStoppedWhere(t *testing.T) {
 		{name: "in the body", said: map[string]string{"[]": "f.wsk:6:3: error: Division by zero"}, want: stopped{body: true}, ok: true},
 		{name: "in the first clause", said: map[string]string{"[0]": "f.wsk:2:11: error: Division by zero", "[1]": "f.wsk:1:1: contract violated: f ensures 2 / n > 0"},
 			want: stopped{clauses: map[int]bool{0: true, 1: false}}, ok: true},
-		{name: "on a contract", said: map[string]string{"[]": "f.wsk:1:1: contract violated: g requires x > 0"}},
+		{name: "on a callee's requires", said: map[string]string{"[]": "f.wsk:1:1: contract violated: g requires x > 0"}, want: stopped{body: true}, ok: true},
+		{name: "on a contract", said: map[string]string{"[]": "f.wsk:1:1: contract violated: g ensures result > 0"}},
 		{name: "not run", err: errors.New("error: go build failed")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

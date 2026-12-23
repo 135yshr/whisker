@@ -133,6 +133,7 @@ func (g *Generator) genContractedFunc(fn *ast.FuncStmt) string {
 		params[i] = args[i] + " rt.Value"
 	}
 
+	entered, begin, end := g.markClauses(fn)
 	var b strings.Builder
 	if g.isFullyTypedFunc(fn) {
 		ft := g.typeInfo.FuncTypes[fn.Name]
@@ -148,14 +149,17 @@ func (g *Generator) genContractedFunc(fn *ast.FuncStmt) string {
 		for _, e := range fn.Requires {
 			fmt.Fprintf(&b, "\tif !(%s) {\n\t\t%s\n\t}\n", g.typedCondition(e), g.violated(fn, e, false))
 		}
+		b.WriteString(entered)
 		// The returned value is held under a name no program can write, so that
 		// a parameter or a binding the program calls result is left alone, and
 		// it is known only once the preconditions have been written.
 		g.bindNativeVar(resultVar, ft.Return)
 		fmt.Fprintf(&b, "\t%s := %s(%s)\n\t_ = %s\n", resultVar, bodyName, strings.Join(args, ", "), resultVar)
+		b.WriteString(begin)
 		for _, e := range fn.Ensures {
 			fmt.Fprintf(&b, "\tif !(%s) {\n\t\t%s\n\t}\n", g.typedCondition(e), g.violated(fn, e, true))
 		}
+		b.WriteString(end)
 		fmt.Fprintf(&b, "\treturn %s\n}", resultVar)
 		return b.String() + "\n\n" + impl
 	}
@@ -167,9 +171,12 @@ func (g *Generator) genContractedFunc(fn *ast.FuncStmt) string {
 	defer g.enterBoxedScope(names...)()
 	fmt.Fprintf(&b, "func %s(%s) rt.Value {\n", name, strings.Join(params, ", "))
 	b.WriteString(g.boxedRequires(fn))
+	b.WriteString(entered)
 	g.bindNativeVar(resultVar, nil)
 	fmt.Fprintf(&b, "\t%s := %s(%s)\n", resultVar, bodyName, strings.Join(args, ", "))
+	b.WriteString(begin)
 	b.WriteString(g.boxedEnsures(fn))
+	b.WriteString(end)
 	fmt.Fprintf(&b, "\treturn %s\n}", resultVar)
 	return b.String() + "\n\n" + impl
 }

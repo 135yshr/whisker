@@ -51,7 +51,8 @@ func TestATokenReadsBackAsTheValue(t *testing.T) {
 
 // ServeCalls answers a call a line: the value returned, an input the
 // function's own requires refuses, a defect by the kind a Lean model names
-// it, a Go panic, a contract broken, and a call it cannot make.
+// it, a Go panic, the requires of a function called, a contract broken, and a
+// call it cannot make.
 func TestServeCallsAnswersEachCall(t *testing.T) {
 	t.Parallel()
 	div := CallTarget{Name: "div", Params: []string{"a", "b"}, TypeNames: []string{"int", "int"},
@@ -77,13 +78,54 @@ func TestServeCallsAnswersEachCall(t *testing.T) {
 	var out strings.Builder
 	serveCalls(strings.NewReader(in), &out, []CallTarget{div, callee})
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-	want := []string{"ok\t2", "refused", "defect\tdivByZero\t", "defect\tindex\t", "contract\t", "contract\t", "error\t", "error\t", "error\t"}
+	want := []string{"ok\t2", "refused", "defect\tdivByZero\t", "defect\tindex\t", "contract\t", "defect\tcontract\t", "error\t", "error\t", "error\t"}
 	if len(lines) != len(want) {
 		t.Fatalf("answers:\n%s", out.String())
 	}
 	for i, w := range want {
 		if !strings.HasPrefix(lines[i], CallMark+"\t"+w) {
 			t.Errorf("call %d: %q, want %q", i+1, lines[i], w)
+		}
+	}
+}
+
+// A stop in the clauses of an ensures, or before the requires of the function
+// called have held, is one a Lean model says nothing of; one on the requires
+// of a function called is a defect of the model's.
+func TestServeCallsTellsWhereACallStopped(t *testing.T) {
+	t.Parallel()
+	broken := func() {
+		rt.Violated(rt.KindRequires, "g", "n > 0", "f.wsk:1:1")
+	}
+	target := func(name string, guarded bool, fn func()) CallTarget {
+		return CallTarget{Name: name, Guarded: guarded, Fn: func(...rt.Value) rt.Value {
+			fn()
+			return rt.NewInt(1)
+		}}
+	}
+	targets := []CallTarget{
+		target("body", false, broken),
+		target("inEnsures", false, func() { EnsuresBegin(); broken() }),
+		target("defectInEnsures", false, func() { EnsuresBegin(); rt.DivInt(1, 0) }),
+		target("afterEnsures", false, func() { EnsuresBegin(); EnsuresEnd(); broken() }),
+		target("inRequires", true, broken),
+		target("afterRequires", true, func() { Entered("afterRequires"); broken() }),
+		target("anothersEntry", true, func() { Entered("body"); broken() }),
+	}
+	var in []string
+	for _, c := range targets {
+		in = append(in, c.Name)
+	}
+	var out strings.Builder
+	serveCalls(strings.NewReader(strings.Join(in, "\n")), &out, targets)
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	want := []string{"defect\tcontract\t", "contract\t", "contract\t", "defect\tcontract\t", "contract\t", "defect\tcontract\t", "contract\t"}
+	if len(lines) != len(want) {
+		t.Fatalf("answers:\n%s", out.String())
+	}
+	for i, w := range want {
+		if !strings.HasPrefix(lines[i], CallMark+"\t"+w) {
+			t.Errorf("%s: %q, want %q", targets[i].Name, lines[i], w)
 		}
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/leanprove"
 )
 
@@ -329,7 +330,7 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 			return fail("error: Cannot write the Lean file: " + err.Error())
 		}
 	}
-	reportTheorems(outcome, out, found.found, stderr)
+	reportTheorems(outcome, out, found.found, restsOf(res), stderr)
 	if outcome.Proved {
 		if outcome.Tries == 0 {
 			fmt.Fprintf(stderr, "note: every proof was kept from %s; the AI was not asked\n", out)
@@ -378,15 +379,41 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 // theorem's proof, are shown.
 const mostSaid = 20
 
+// restsOf is, of each theorem of res by its name, the theorems it rests on
+// (see leanexport.Theorem.Rests).
+func restsOf(res *leanexport.Result) map[string][]string {
+	rests := map[string][]string{}
+	for _, t := range res.Theorems {
+		rests[t.Name] = t.Rests
+	}
+	return rests
+}
+
 // reportTheorems writes how each theorem ended, on a line of its own, as
 // verify writes how each function did: proved, kept from the file of -o,
 // keptFrom, refused, with the counterexample that shows it false, or failed
 // after the tries, with what Lean said last of its proof and what verify
-// found of its function (found, see searched). The problems of the last try
-// that are in no theorem's proof follow.
-func reportTheorems(o leanprove.Outcome, keptFrom string, found map[string][]string, stderr io.Writer) {
+// found of its function (found, see searched). A theorem that rests on one
+// with no proof (rests, see leanexport.Theorem.Rests) is not said to be
+// proved, though Lean took its own: it says nothing of the program until the
+// others are. The problems of the last try that are in no theorem's proof
+// follow.
+func reportTheorems(o leanprove.Outcome, keptFrom string, found, rests map[string][]string, stderr io.Writer) {
+	unproved := map[string]bool{}
 	for _, t := range o.Theorems {
+		unproved[t.Name] = !t.Proved
+	}
+	for _, t := range o.Theorems {
+		var on []string
+		for _, r := range rests[t.Name] {
+			if unproved[r] {
+				on = append(on, r)
+			}
+		}
 		switch {
+		case t.Proved && len(on) > 0:
+			fmt.Fprintf(stderr, "failed: %s (it rests on %s, which %s not proved)\n", t.Name, strings.Join(on, ", "), isAre(len(on)))
+			fmt.Fprintln(stderr, "  Lean took its proof, which is kept")
 		case t.Kept:
 			fmt.Fprintf(stderr, "proved: %s (kept from %s)\n", t.Name, keptFrom)
 		case t.Proved:
@@ -404,6 +431,14 @@ func reportTheorems(o leanprove.Outcome, keptFrom string, found map[string][]str
 		fmt.Fprintln(stderr, "in the last try:")
 		writeSaid(stderr, o.Other)
 	}
+}
+
+// isAre is the verb of n things.
+func isAre(n int) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
 }
 
 // reportRefused writes, as reportTheorems does, each theorem the search

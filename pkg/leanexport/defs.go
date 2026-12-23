@@ -35,6 +35,10 @@ type Def struct {
 	// writes each apart (lib.Printable.loop1), as part of the function's
 	// text, not as a definition of the program of its own.
 	Loops []string
+	// Requires is the definition of the function's requires clauses, which a
+	// call of it checks, when the file writes one: part of the function's
+	// text, not a definition of the program of its own.
+	Requires string
 }
 
 // DefParam is a parameter of a definition: its name in Go or Whisker, and its

@@ -36,15 +36,23 @@ const noteExcept = "-- A definition that can stop gives an Except: `.error` with
 	"-- one states that it gives `.ok`, so a proof of it shows that the function does not stop on its requires."
 
 // defectKinds are the constructors of Defect, in the order they are declared.
-var defectKinds = []string{"divByZero", "overflow", "index", "nil", "shift", "panic"}
+var defectKinds = []string{"divByZero", "overflow", "index", "nil", "shift", "panic", contractKind}
+
+// contractKind is the kind of a requires clause that does not hold where a
+// function is called (see requires.go).
+const contractKind = "contract"
 
 // defectDecl declares the defects, named n, inside the file's namespace, as
 // Whisker.Defect of Whisker's Lean library declares them, for a file that
-// does not import it.
-func defectDecl(n string) string {
+// does not import it. contract says that the file uses the kind of a broken
+// requires, which a file that does not is written without.
+func defectDecl(n string, contract bool) string {
 	var b strings.Builder
 	b.WriteString("inductive " + n + " where\n")
 	for _, k := range defectKinds {
+		if k == contractKind && !contract {
+			continue
+		}
 		b.WriteString("  | " + k + "\n")
 	}
 	b.WriteString("  deriving Repr, DecidableEq\n")
@@ -52,7 +60,8 @@ func defectDecl(n string) string {
 }
 
 // step is what is done ahead of a term: a check, `if cond then .error .kind`,
-// or a binding, `let name : typ ← m`, of what a definition that can stop gives.
+// a binding, `let name : typ ← m`, of what a definition that can stop gives,
+// or, with no name, m alone, which gives nothing but .error where it stops.
 type step struct {
 	cond, kind   string
 	name, typ, m string
@@ -105,6 +114,14 @@ func (s *steps) bind(m, typ string) string {
 	s.pre = append(s.pre, step{name: n, typ: typ, m: m})
 	s.n++
 	return n
+}
+
+// run adds m, a term of an Except Unit that is done for where it stops, a
+// place the definition can stop at.
+func (s *steps) run(m string) {
+	s.checks++
+	s.pre = append(s.pre, step{m: m})
+	s.n++
 }
 
 // freshName makes up a name that nothing else in the definition has.
@@ -257,7 +274,14 @@ func (s *steps) lines(pre []step) string {
 	var b strings.Builder
 	for _, st := range pre {
 		if st.m == "" {
+			if st.kind == contractKind {
+				b.WriteString(nestMark)
+			}
 			fmt.Fprintf(&b, "if %s then .error .%s\n", st.cond, st.kind)
+			continue
+		}
+		if st.name == "" {
+			b.WriteString(nestMark + st.m + "\n")
 			continue
 		}
 		decl := "let " + st.name
@@ -278,6 +302,51 @@ func (s *steps) lines(pre []step) string {
 		fmt.Fprintf(&b, "%s ← %s\n", decl, st.m)
 	}
 	return b.String()
+}
+
+// nestMark starts the line of a check of a called function's requires, which
+// nest writes around the lines after it.
+const nestMark = "\x01"
+
+// nest writes each check of requires marked in the lines of a `do` block, with
+// the rest of its block inside it: `if c then .error .contract else do`, or,
+// of requires that can stop, a match on what they give. So Lean has that the
+// check passed as a hypothesis where it shows that a recursive call ends,
+// which it has not of a line of a `do` block on its own. held and failed are
+// the names the match binds.
+func nest(term, held, failed string) string {
+	if !strings.Contains(term, nestMark) {
+		return term
+	}
+	lines := strings.Split(term, "\n")
+	for i, l := range lines {
+		at := strings.Index(l, nestMark)
+		if at < 0 {
+			continue
+		}
+		pad, check := l[:at], l[at+len(nestMark):]
+		end := i + 1
+		for end < len(lines) && (lines[end] == "" || strings.HasPrefix(lines[end], pad)) {
+			end++
+		}
+		// The rest of the block, moved in.
+		var rest []string
+		for _, r := range lines[i+1 : end] {
+			rest = append(rest, strings.TrimPrefix(r, pad))
+		}
+		inner := indent(nest(strings.Join(rest, "\n"), held, failed))
+		head := check + " else do"
+		if !strings.HasPrefix(check, "if ") {
+			head = fmt.Sprintf("match %s : %s with\n| .error %s => .error %s\n| .ok _ => do", held, check, failed, failed)
+		}
+		block := pad + strings.ReplaceAll(head+"\n"+inner, "\n", "\n"+pad)
+		out := slices.Concat(lines[:i], []string{block})
+		if end < len(lines) {
+			out = append(out, nest(strings.Join(lines[end:], "\n"), held, failed))
+		}
+		return strings.Join(out, "\n")
+	}
+	return term
 }
 
 // finish writes the steps and then the value term as what a `do` block ends
@@ -305,6 +374,9 @@ func (s *steps) wrap(pre []step, last string) string {
 			continue
 		}
 		binder := st.name
+		if binder == "" {
+			binder = "_"
+		}
 		if st.typ != "" {
 			binder = fmt.Sprintf("(%s : %s)", st.name, st.typ)
 		}

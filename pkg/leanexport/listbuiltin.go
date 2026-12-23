@@ -221,6 +221,10 @@ func (t *fnTranslator) fnArg(arg ast.Expr, builtin string) (term string, stops b
 			if a.Name == t.fn.Name {
 				t.b.recursive = true
 			}
+			if len(callee.Requires) > 0 {
+				term, bad = t.guardedValue(callee)
+				return term, true, bad
+			}
 			return name(a.Name), t.e.stops[a.Name], nil
 		}
 	}

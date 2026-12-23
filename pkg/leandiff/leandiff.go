@@ -10,9 +10,11 @@
 // verify.DiffGo): the edges of each type first, each argument at its own
 // edge, then values drawn from a seed. An input the function's own requires
 // refuses is not one it is given, and is not compared; neither is one on
-// which the program stops on a contract, which the model does not state, nor
-// one on which it stops for want of stack. Where the program stops on a defect
-// or a Go panic, the model must give `.error` of the same kind. A definition
+// which the program stops on an ensures, which the model does not state, or
+// while it works out the function's own requires, nor one on which it stops
+// for want of stack. Where the program stops on a defect, a Go panic or the
+// requires of a function called, the model must give `.error` of the same
+// kind. A definition
 // that Lean does not evaluate on an input in the time it is given is not
 // passed. A definition that takes or gives a type the comparison does not
 // draw or read yet is left out, and the report says why.
@@ -66,8 +68,8 @@ type Outcome struct {
 	Stopped       bool
 	Kind, Message string
 	// Skip, when set, says why the input is not compared: the function's
-	// requires refuses it, or the program stopped on a contract or for want
-	// of stack.
+	// requires refuses it, or the program stopped on a contract the model does
+	// not state or for want of stack.
 	Skip string
 	// Fail, when set, says why the run cannot be compared at all, as one that
 	// did not end in time: the comparison fails.

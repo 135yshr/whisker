@@ -1978,9 +1978,22 @@ Three tools use contracts:
   string, a slice or an array out of range, a `make` of a length out of range,
   a write to a nil map, and a Go pointer that is handed to Whisker nil. A call
   of a function that can
-  stop can stop too. `Whisker.Defect` is an `inductive` with one constructor
-  for each kind of defect: `divByZero`, `overflow`, `index`, `nil`, `shift` and
-  `panic`. It is declared by Whisker's Lean library, which the file imports
+  stop can stop too. So can a call of a function that has a `requires`: the call
+  checks the clauses on its arguments and gives `.error .contract` where one
+  does not hold, as the program stops there. The arguments are worked out
+  first, then the clauses in the order written, then the function called. The
+  clauses are written once, as a definition named after the function
+  (`half.requires`, a `Bool`, or an `Except` where a clause can stop;
+  `half.requires_` where a type is named `half`), and the check is around what
+  follows the call (`if !(half.requires n) then .error .contract else do`), so
+  that the proof that a recursive function ends has that it passed. The
+  function called is written as before: it does not check its own `requires`,
+  which are the hypotheses of its theorems. A function handed over as a value,
+  as in `map(xs, half)`, checks them on each value it is given, and so does a
+  call in a contract clause. A function that calls one whose `requires` cannot
+  be written is skipped. `Whisker.Defect` is an `inductive` with one
+  constructor for each kind of defect: `divByZero`, `overflow`, `index`, `nil`,
+  `shift` and `panic`, and `contract` for a `requires` a call breaks. It is declared by Whisker's Lean library, which the file imports
   (see [Whisker's Lean library](#whiskers-lean-library)); a file that cannot
   import the library declares it at the top of the file, after the namespace
   (`Defect_` where a Go package the program calls is named `Defect`). Each place gives `.error`
@@ -2034,7 +2047,12 @@ Three tools use contracts:
   it: `match half x y with | .ok result => (result <= x) | .error _ => False`.
   So a proof shows that the function does not stop on any input the `requires`
   allows, and with no `requires` on `y`, `x / y` has no proof, since `y = 0`
-  gives `.error`. Each `Int` parameter is an `Int` with the hypothesis that it
+  gives `.error`. The `ensures` of a function called is not checked at the call,
+  as its own theorem states that it holds: so a theorem of a function that
+  reaches one with an `ensures`, through any number of calls, is written only
+  when every theorem of that `ensures` is, and is else left out as `skipped:
+  name's contract (it rests on the ensures of f, of which no theorem is
+  written)`. It shows what it says only once those are proved too. Each `Int` parameter is an `Int` with the hypothesis that it
   is in the 64-bit range, `(x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63)`, and each
   `UInt` a `Nat` below 2^64, `(n_lt : n < 2 ^ 64)`, and each `String` shorter
   than 2^63 bytes, `(s_lt : s.length < 2 ^ 63)`, and each `List` shorter than
@@ -2446,7 +2464,10 @@ proofs.lean)` when the proof is one of the file of `-o` (see [The proof
 file](#the-proof-file)), `refused:` when a counterexample shows it false (see
 [A theorem the program breaks](#a-theorem-the-program-breaks)), and `failed:`
 with the tries when it did not, followed by what Lean said of its proof in the
-last try and what was found of its function. What was wrong with the last
+last try and what was found of its function. A theorem whose proof Lean takes
+is `failed:` too while a theorem it rests on, that of an `ensures` of a
+function it calls, is not proved: `failed: top_ensures_1 (it rests on
+post_ensures_1, which is not proved)`. Its proof is kept. What was wrong with the last
 try outside the proofs of theorems, an answer turned away before Lean saw it, or
 a problem in the lemmas, a definition or a termination proof, follows under `in
 the last try:`.
@@ -2480,13 +2501,15 @@ took no proof, nothing is written.
 
 The theorem of a function that can stop states that it gives `.ok` (see
 [Contracts](#contracts)), so a proof Lean takes also shows that the function
-does not stop on any input its `requires` allows: `x / y` of `Int`s with
+does not stop on any input its `requires` allows, at a `requires` of a
+function it calls neither: `x / y` of `Int`s with
 `requires y > 0` is proved, and with no `requires` on `y` no proof is taken,
 nor with `requires y != 0`, since the smallest `Int` divided by `-1`
 overflows. As an `Int` is Lean's `Int` with its range as a hypothesis, `omega`
 proves what is linear in it: `fn countdown(n Int) Int requires n >= 0 ensures
 result == 0`, which calls itself on `n - 1`, is proved with `omega` showing
-that `n - 1` does not overflow and that the recursion ends.
+that `n - 1` does not overflow, that the call keeps the `requires`, and that
+the recursion ends.
 
 A proof is about the model, so before the AI is asked, the model is held to
 the program: each definition the file writes is evaluated in Lean and run
@@ -2499,8 +2522,10 @@ neither is given). Where Go returns, Lean must give the same value, `.ok` of it
 for a definition that gives an Except. Where Go stops on a defect, Lean must
 give `.error` of the same kind: `.divByZero`, `.overflow`, `.shift` for a
 negative shift count, `.nil`, `.index` for an index or a slice out of range,
-or `.panic`. An input the function's `requires` refuses, one on which it stops
-on a contract (a call's `requires`, or its own `ensures`), one that runs Go out
+`.panic`, or `.contract` for a `requires` that does not hold where a function is
+called. An input the function's `requires` refuses, one on which it stops on an
+`ensures`, or in the clauses of one, or while it works out its own `requires`,
+one that runs Go out
 of its 64 MB of stack, and one Go does not end on within 2 seconds are left
 out, and counted. When the two agree on every input compared, a line on
 standard error says how many were, and the AI is asked:
@@ -2586,8 +2611,8 @@ function z3 does not prove is tried on generated inputs, from the seed of the
 comparison. A theorem is refused when a run broke on its function's
 counterexample, and what the run broke is what the theorem states: its own
 `ensures` clause, or, for a function that can stop, a defect in its body or
-in a function the body calls, since each of its theorems states that it gives
-`.ok`. A clause that can stop itself, as one that divides by a parameter can,
+in a function the body calls, or a `requires` that a call breaks, since each of
+its theorems states that it gives `.ok`. A clause that can stop itself, as one that divides by a parameter can,
 is stated to give `.ok true`, so a defect in that clause refutes its theorem
 too. A defect in another clause refutes neither. When the function could
 have stopped in more than one of these places, the body and a clause or two
@@ -2624,7 +2649,7 @@ is not found or cannot be run, Lean cannot be run, or the file cannot be
 written, the `refused:` lines come before the error.
 
 A counterexample that breaks only what the theorem does not state, another
-`ensures` clause of the function (a defect in it as well), or the `requires`
+`ensures` clause of the function (a defect in it as well), or the `ensures`
 of a function it calls, which the model does not check, refuses nothing. The AI is asked for that
 theorem, as it is for one whose function z3 proves or leaves `unknown`, or
 that no run broke. A theorem the AI does not prove is reported with what was
@@ -3587,7 +3612,7 @@ theorem propNext_holds (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : ((if
 - A property is left out, as `skipped: propName (reason)`, when the model would
   not do what the run does: it uses or reaches a `Float` or a `Rune`; it
   reaches a function with a contract through another function, or hands one over
-  as a value (a definition in Lean does not check the contracts of what it
+  as a value (a definition in Lean does not check the `ensures` of what it
   calls); it binds a name that such a contract calls a function by; `assertEq`
   compares values that are not of one type; a `match` stands
   as a statement; its program imports Go; or it does what no function is written
