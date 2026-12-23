@@ -27,9 +27,18 @@ import (
 // cut down to one that holds None under all but the keys the model names
 // (see finite), and the counterexample is shown for that one.
 //
-// A dict is not translated as the element of a list, as a field of a struct or
-// a sum type, or as the value of another dict: a list or a struct is compared
-// by comparing what it holds, which is not something a dict can be.
+// put(d, k, v) is a store of Some(v) in that array, and remove(d, k) a store of
+// None: each is a new array, as the program's is a new dict.
+//
+// A dict may be a field of a struct or of a variant of a sum type. Whatever
+// holds one, at any depth, is then not compared (==, != or assertEq): the
+// solver's = would compare the arrays. A dict is not translated as the element
+// of a list or as the value of another dict, neither is a value that holds one,
+// and a type that contains itself and holds one is refused.
+//
+// The checker does not hold what a dict holds to its type, so a value of
+// another type than the dict holds is refused here, where it is put and where
+// a dict made of it stands for one declared of another type.
 
 // dict is the sort of a Dict[V]: an array from String to the Option of V.
 func (r *sortReader) dict(t types.MapType, path []string) (s sort, reason string) {
@@ -41,6 +50,8 @@ func (r *sortReader) dict(t types.MapType, path []string) (s sort, reason string
 		return sort{}, fmt.Sprintf("the type %s is not supported: a tuple is not something a dict can hold yet", spellType(t))
 	case v.isDict():
 		return sort{}, fmt.Sprintf("the type %s is not supported: a dict of dicts is not something a contract can say yet", spellType(t))
+	case v.holdsDict():
+		return sort{}, fmt.Sprintf("the type %s is not supported: a dict of values that hold a dict is not something a contract can say yet", spellType(t))
 	case hasFloat(v):
 		// A key holds an Option of the value, and the solver's = on it
 		// compares a Float as bit patterns, where a program's == on a NaN is
@@ -99,33 +110,106 @@ func (t *translator) dictLit(e *ast.MapLit, env scope, hint *sort) (val, error) 
 		if err != nil {
 			return val{}, err
 		}
-		v, err := t.expr(e.Vals[i], env, vs)
+		v, err := t.dictEntry(e, e.Vals[i], env, vs)
 		if err != nil {
 			return val{}, err
 		}
-		if vs == nil {
-			if v.sort.isTuple() || v.sort.isDict() {
-				return val{}, unsup("a value of %s is a tuple or %s, which a dict does not hold yet", ast.ExprString(e), t.dictWord())
-			}
-			vs = &v.sort
-		}
-		if !v.sort.equal(*vs) {
-			return val{}, unsup("a value of %s is not of the type the dict holds", ast.ExprString(e))
-		}
+		vs = &v.sort
 		keys, vals = append(keys, kv.term), append(vals, v.term)
 	}
 	if vs == nil {
-		return val{}, unsup("the type of the empty %s is not known here, so it is not supported; write it where its type is given, as a result or an argument", t.dictWord())
+		return val{}, unsup("the type of the empty dict {} is not known here, so it is not supported; write it where its type is given, as a result or an argument")
 	}
-	opt := optionSort(*vs)
+	out := t.emptyDictOf(*vs)
+	for i := range keys {
+		out = stored(out, keys[i], vals[i])
+	}
+	return out, nil
+}
+
+// dictEntry translates value, what a literal or a put (e) gives a dict that
+// holds values of the sort vs, or of any a dict can hold when vs is nil.
+func (t *translator) dictEntry(e, value ast.Expr, env scope, vs *sort) (val, error) {
+	// A literal is an Int in a run, whatever stands beside it, so where the
+	// dict holds a UInt the value is read with no hint and has to be one.
+	hint := vs
+	if vs != nil && intKinds(*vs, map[*dataSort]bool{}).unsigned {
+		hint = nil
+	}
+	v, err := t.expr(value, env, hint)
+	if err != nil {
+		return val{}, err
+	}
+	switch {
+	case v.fn != nil || v.sort.isTuple() || v.sort.holdsDict() || hasFloat(v.sort):
+		return val{}, unsup("a value of %s is a tuple, a Float or a value that holds a dict, which a dict does not hold yet", ast.ExprString(e))
+	case vs != nil && !v.sort.equal(*vs):
+		return val{}, unsup("a value of %s is not of the type the dict holds", ast.ExprString(e))
+	}
+	return v, nil
+}
+
+// emptyDictOf is the dict with no key that holds values of the sort.
+func (t *translator) emptyDictOf(value sort) val {
+	opt := optionSort(value)
 	s := sort{dict: &opt}
 	t.need(s)
-	some, _ := dictParts(s)
-	arr := dictEmpty(s)
-	for i := range keys {
-		arr = fmt.Sprintf("(store %s %s %s)", arr, keys[i], some.build([]string{vals[i]}))
+	return val{term: dictEmpty(s), sort: s}
+}
+
+// stored is the dict d with value under the key.
+func stored(d val, key, value string) val {
+	some, _ := dictParts(d.sort)
+	return val{term: fmt.Sprintf("(store %s %s %s)", d.term, key, some.build([]string{value})), sort: d.sort}
+}
+
+// dictChange translates put(d, k, v) and remove(d, k): a store of Some(v), or
+// of None, under the key. An empty literal for d takes its type from where the
+// result goes, or else from the value put.
+func (t *translator) dictChange(name string, e *ast.CallExpr, shown ast.Expr, env scope, hint *sort) (val, error) {
+	want := 2
+	if name == "put" {
+		want = 3
 	}
-	return val{term: arr, sort: s}, nil
+	if len(e.Args) != want {
+		return val{}, unsup("the call %s is not fully applied", ast.ExprString(shown))
+	}
+	if hint != nil && !hint.isDict() {
+		hint = nil
+	}
+	lit, isLit := e.Args[0].(*ast.MapLit)
+	untyped := name == "put" && hint == nil && isLit && len(lit.Keys) == 0
+	var d val
+	var err error
+	if !untyped {
+		if d, err = t.expr(e.Args[0], env, hint); err != nil {
+			return val{}, err
+		}
+		if !d.sort.isDict() {
+			return val{}, unsup("%s of something that is not %s is not supported", ast.ExprString(e.Fn), t.dictWord())
+		}
+	}
+	k, err := t.dictKey(e.Args[1], env)
+	if err != nil {
+		return val{}, err
+	}
+	if name == "remove" {
+		_, none := dictParts(d.sort)
+		return val{term: fmt.Sprintf("(store %s %s %s)", d.term, k.term, none.build(nil)), sort: d.sort}, nil
+	}
+	var vs *sort
+	if !untyped {
+		held := dictValue(d.sort)
+		vs = &held
+	}
+	v, err := t.dictEntry(shown, e.Args[2], env, vs)
+	if err != nil {
+		return val{}, err
+	}
+	if untyped {
+		d = t.emptyDictOf(v.sort)
+	}
+	return stored(d, k.term, v.term), nil
 }
 
 // dictKey translates the key given to a dict.
@@ -279,38 +363,97 @@ func decodeDict(v sexp, p Param, src *sourceOut) string {
 	return text
 }
 
+// holdsDictParam reports whether a parameter, or a field, is a dict or a struct
+// or a variant that holds one. No list or tuple inside one does (see
+// sort.holdsDict), and a type that holds one does not contain itself.
+func holdsDictParam(p Param, seen map[*DataParam]bool) bool {
+	switch {
+	case p.Dict != nil:
+		return true
+	case p.Data != nil && !seen[p.Data]:
+		seen[p.Data] = true
+		for _, v := range p.Data.Variants {
+			for _, f := range v.Fields {
+				if holdsDictParam(f, seen) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // finite says whether every dict of a model has finitely many keys: it holds
-// None under every key it does not store. ok is false for a dict in a form that
-// is not read.
+// None under every key it does not store. ok is false for a dict, or a value
+// that holds one, in a form that is not read.
 func finite(params []Param, model map[string]sexp) (isFinite, ok bool) {
 	isFinite = true
 	for _, p := range params {
-		if p.Dict == nil {
-			continue
-		}
-		def, _, isDict := dictModel(valueOf(model, p))
-		if !isDict {
+		f, read := finiteValue(valueOf(model, p), p)
+		if !read {
 			return false, false
 		}
-		if !p.Dict.isNone(def) {
-			isFinite = false
-		}
+		isFinite = isFinite && f
 	}
 	return isFinite, true
 }
 
-// finiteTemplate says that each dict parameter is the empty dict with an entry
-// stored under each key the function reads or writes a dict under, each entry
-// something the solver is free to choose, so that the dict has finitely many
-// keys. A dict can only be read by key, so a dict that breaks the contract has
-// one of this shape that breaks it too, unless what the function does with the
-// dict as a whole is something a callee's contract says.
+// finiteValue is finite for the value v of one parameter or field.
+func finiteValue(v sexp, p Param) (isFinite, ok bool) {
+	if p.Dict != nil {
+		def, _, isDict := dictModel(v)
+		return isDict && p.Dict.isNone(def), isDict
+	}
+	if !holdsDictParam(p, map[*DataParam]bool{}) {
+		return true, true
+	}
+	v = unwrapAs(v)
+	ctor, args := v.atom, []sexp(nil)
+	if !v.isAtom() && len(v.list) > 0 {
+		ctor, args = v.list[0].atom, v.list[1:]
+	}
+	for _, vp := range p.Data.Variants {
+		if vp.Ctor != ctor || len(vp.Fields) != len(args) {
+			continue
+		}
+		isFinite = true
+		for i, a := range args {
+			f, read := finiteValue(a, vp.Fields[i])
+			if !read {
+				return false, false
+			}
+			isFinite = isFinite && f
+		}
+		return isFinite, true
+	}
+	return false, false
+}
+
+// finiteTemplate says that each dict of the parameters, one in a field of
+// theirs included, is the empty dict with an entry stored under each key the
+// function reads or writes a dict under, each entry something the solver is
+// free to choose, so that the dict has finitely many keys. A dict can only be
+// read by key, so a dict that breaks the contract has one of this shape that
+// breaks it too, unless what the function does with the dict as a whole is
+// something a callee's contract says.
 func finiteTemplate(params []Param, keys []string) string {
 	var b strings.Builder
 	n := 0
-	for _, p := range params {
-		if p.Dict == nil {
-			continue
+	// shape says it of the value term, of a parameter or a field p, where
+	// guards hold: a field is there only in the variant that has it.
+	var shape func(term string, p Param, guards []string)
+	shape = func(term string, p Param, guards []string) {
+		if !holdsDictParam(p, map[*DataParam]bool{}) {
+			return
+		}
+		if p.Data != nil {
+			for _, v := range p.Data.Variants {
+				is := append(slices.Clone(guards), fmt.Sprintf("((_ is %s) %s)", v.Ctor, term))
+				for _, f := range v.Fields {
+					shape(fmt.Sprintf("(%s %s)", f.Sym, term), f, is)
+				}
+			}
+			return
 		}
 		arr := render(emptyDict(p))
 		entrySort := strings.TrimSuffix(strings.TrimPrefix(p.Sort, "(Array String "), ")")
@@ -320,7 +463,14 @@ func finiteTemplate(params []Param, keys []string) string {
 			fmt.Fprintf(&b, "(declare-const %s %s)\n", entry, entrySort)
 			arr = fmt.Sprintf("(store %s %s %s)", arr, k, entry)
 		}
-		fmt.Fprintf(&b, "(assert (= %s %s))\n", p.Sym, arr)
+		same := fmt.Sprintf("(= %s %s)", term, arr)
+		if len(guards) > 0 {
+			same = fmt.Sprintf("(=> %s %s)", and(guards...), same)
+		}
+		fmt.Fprintf(&b, "(assert %s)\n", same)
+	}
+	for _, p := range params {
+		shape(p.Sym, p, nil)
 	}
 	return b.String()
 }

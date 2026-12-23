@@ -315,6 +315,10 @@ func (t *translator) printedSame(left, right, shown ast.Expr, env scope) (string
 		return "", unsup("%s compares values of different types, which assertEq compares by what they print", ast.ExprString(shown))
 	case holdsTime(l.sort) || l.sort.hasGoStruct():
 		return "", unsup("%s compares values from Go, whose printed form is not modeled", ast.ExprString(shown))
+	case !l.sort.isDict() && l.sort.holdsDict():
+		// A Dict itself prints its keys in order, so equal arrays print alike
+		// and it is compared as it was.
+		return "", unsup("%s compares a value that holds a Dict, which is not supported", ast.ExprString(shown))
 	}
 	// The checker does not hold the arguments of assertEq to one type, and a
 	// literal is read in the sort of what it stands beside: -1 beside a UInt

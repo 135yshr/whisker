@@ -86,7 +86,7 @@ fn f(p (UInt, Bool), q (Int, (UInt, Bool)), xs List[(UInt, Int)], b Box[UInt]) I
 	if rep.Status != verify.Counterexample || len(rep.Args) != 4 {
 		t.Fatalf("got %+v", rep)
 	}
-	for i, want := range []string{`^\(3u, true\)$`, `^\(-?\d+, \(5u, (true|false)\)\)$`, `^\[\(6u, -?\d+\)(, \(\d+u, -?\d+\))*\]$`, `^Box\{v: 8u\}$`} {
+	for i, want := range []string{`^\(3u, true\)$`, `^\(-?\d+, \(5u, (true|false)\)\)$`, `^\[\(6u, -?\d+\)(, \(\d+u, -?\d+\))*\]$`, `^Box\(8u\)$`} {
 		if !regexp.MustCompile(want).MatchString(rep.Args[i]) {
 			t.Errorf("argument %d: %q does not match %s", i, rep.Args[i], want)
 		}

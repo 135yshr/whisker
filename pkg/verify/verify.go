@@ -240,17 +240,38 @@ func (s sort) scalar() bool { return !s.isList() && !s.isTuple() && s.data == ni
 // vector, the only sort a lower bound and a decreasing measure are said of.
 func (s sort) isInt() bool { return s.scalar() && !s.isBool && !s.isStr && !s.isFloat && !s.isRune }
 
-// hasDict reports whether the sort is a dict, or a tuple that holds one.
-func (s sort) hasDict() bool {
-	if s.isDict() {
+// holdsDict reports whether a dict is the sort, or anywhere in a value of it:
+// in a list, a tuple, a field of a struct or a variant, at any depth. Such a
+// value is not one the program compares, and the solver's = on it would
+// compare the arrays.
+func (s sort) holdsDict() bool {
+	return s.findsDict(map[*dataSort]bool{})
+}
+
+func (s sort) findsDict(seen map[*dataSort]bool) bool {
+	switch {
+	case s.isDict():
 		return true
-	}
-	for _, e := range s.elems {
-		if e.hasDict() {
-			return true
+	case s.isList():
+		return s.elem.findsDict(seen)
+	case s.data != nil && !seen[s.data]:
+		seen[s.data] = true
+		for _, v := range s.data.variants {
+			for _, f := range v.fields {
+				if f.sort.findsDict(seen) {
+					return true
+				}
+			}
 		}
 	}
-	return false
+	return slices.ContainsFunc(s.elems, func(e sort) bool { return e.findsDict(seen) })
+}
+
+// dictsDiffer reports whether got is not of the sort want, where either holds a
+// dict. The checker does not hold what a dict holds to its type, so a value
+// that stands where another sort of dict is declared is one to refuse.
+func dictsDiffer(got, want sort) bool {
+	return (got.holdsDict() || want.holdsDict()) && !got.equal(want)
 }
 
 // hasGoStruct reports whether a value of the sort holds a Go struct of the
@@ -313,18 +334,6 @@ func (s sort) equalUnder(o sort, seen map[[2]*dataSort]bool) bool {
 		}
 	}
 	return true
-}
-
-// hasDict reports whether a dict is anywhere in the sort: a list holding one
-// would compare dicts, which the program cannot.
-func hasDict(s sort) bool {
-	switch {
-	case s.isDict():
-		return true
-	case s.isList():
-		return hasDict(*s.elem)
-	}
-	return slices.ContainsFunc(s.elems, hasDict)
 }
 
 // hasFloat reports whether a Float is anywhere in the sort, which the solver's =
@@ -474,8 +483,12 @@ func (r *sortReader) of(t types.Type, path []string) (s sort, reason string) {
 		if why != "" {
 			return sort{}, "a list whose elements are not supported: " + why
 		}
-		if hasDict(el) {
-			return sort{}, fmt.Sprintf("the type %s is not supported: a list of dicts (%s) is not something a contract can say yet", spellType(t), spellType(t.Elem))
+		if el.holdsDict() {
+			what := "dicts"
+			if el.data != nil {
+				what = "values that hold a dict"
+			}
+			return sort{}, fmt.Sprintf("the type %s is not supported: a list of %s (%s) is not something a contract can say yet", spellType(t), what, spellType(t.Elem))
 		}
 		if hasFloat(el) {
 			// The solver's = on a list compares its elements as bit patterns,
@@ -1389,6 +1402,9 @@ func (t *translator) translate() (*Verification, error) {
 	if err != nil {
 		return nil, err
 	}
+	if dictsDiffer(body.sort, ret) {
+		return nil, unsup("its result is of another type than the one it declares")
+	}
 	result := t.forgetOrigin(t.defineAs("result", body))
 
 	envR := env.with(resultKey, result)
@@ -1688,6 +1704,9 @@ func (t *translator) block(stmts []ast.Stmt, env scope, tail *val) (val, error) 
 			other, err := branch(and(saved, notCond), s.ElseBody)
 			if err != nil {
 				return val{}, err
+			}
+			if dictsDiffer(then.sort, other.sort) {
+				return val{}, unsup("the branches of an if give values of different types")
 			}
 			return ite(cond.term, then, other), nil
 		case *ast.ExprStmt:
@@ -2340,8 +2359,12 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 		t.usesStrings = true
 	}
 
-	if s.hasDict() && (e.Op == token.EQ || e.Op == token.NEQ) {
-		return val{}, unsup("comparing %s with %s is not supported: a program cannot compare dicts, it is a defect", t.dictWord(), ast.ExprString(e))
+	if (e.Op == token.EQ || e.Op == token.NEQ) && s.holdsDict() {
+		what := t.dictWord()
+		if !s.isDict() && !s.isTuple() {
+			what += " held in a value"
+		}
+		return val{}, unsup("comparing %s with %s is not supported: a program cannot compare dicts, it is a defect", what, ast.ExprString(e))
 	}
 	if s.hasGoStruct() && (e.Op == token.EQ || e.Op == token.NEQ) {
 		return val{}, unsup("comparing values of a Go struct with %s is not supported: a program cannot compare them, it is a defect", ast.ExprString(e))
@@ -2540,6 +2563,8 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		switch id.Name {
 		case "get":
 			return t.dictGet(e, shown, env)
+		case "put", "remove":
+			return t.dictChange(id.Name, e, shown, env, hint)
 		case "keys":
 			return val{}, unsup("%s of %s is not supported: the keys come back in order, a list as long as the dict, and a proof about it needs the size of a dict, which an array does not have", id.Name, t.dictWord())
 		}
@@ -2618,6 +2643,15 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 	self := callee == t.fn && !t.openSelf || inGroup
 	if self && t.depth > 0 {
 		return val{}, unsup("it and %s call each other", callee.Name)
+	}
+	for i, p := range callee.Params {
+		ps, why := t.sortOf(t.info.FuncTypes[callee.Name].Params[i])
+		if why != "" {
+			return val{}, paramRefusal(callee.Name, p.Name, t.info.FuncTypes[callee.Name].Params[i], why)
+		}
+		if dictsDiffer(args[i].sort, ps) {
+			return val{}, unsup("parameter %s of %s is given a value of another type", p.Name, callee.Name)
+		}
 	}
 	// falls is where the measure falls at this call, the only place the
 	// callee's contract is assumed of it when it is the function itself or
@@ -3420,6 +3454,9 @@ func (t *translator) expandCall(callee *ast.FuncStmt, cenv scope, ret sort) (val
 	if err != nil {
 		return val{}, err
 	}
+	if dictsDiffer(body.sort, ret) {
+		return val{}, unsup("the result of %s is of another type than the one it declares", callee.Name)
+	}
 	result := withoutGoErr(t.forgetOrigin(t.define(callee.Name+"_result", body)))
 	cenv = cenv.with(resultKey, result)
 	for _, en := range callee.Ensures {
@@ -3532,6 +3569,16 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		b.param = ""
 		return "true", []binding{{p.Name, b}}, nil
 	case *ast.LiteralPattern:
+		if v.sort.holdsDict() {
+			// A variant with no fields (None) is asked which variant built
+			// the value; any other literal would compare the dicts.
+			if id, ok := p.Value.(*ast.Ident); ok && v.sort.data != nil {
+				if vr, found := v.sort.data.variant(id.Name); found && len(vr.fields) == 0 {
+					return v.sort.data.tester(vr, v.term), nil, nil
+				}
+			}
+			return "", nil, unsup("a match pattern %s compares %s, which a program cannot", ast.ExprString(p.Value), t.dictWord())
+		}
 		if !fits(p.Value, v.sort) {
 			return "", nil, unsup("a match pattern %s does not fit the type of what is matched", ast.ExprString(p.Value))
 		}
@@ -3655,6 +3702,11 @@ func (t *translator) match(e *ast.MatchExpr, env scope, hint *sort) (val, error)
 		return val{}, unsup("its match must end with an arm that matches everything (_)")
 	}
 	out := arms[len(arms)-1].body
+	for _, a := range arms {
+		if dictsDiffer(a.body.sort, out.sort) {
+			return val{}, unsup("the arms of a match give values of different types")
+		}
+	}
 	for i := len(arms) - 2; i >= 0; i-- {
 		out = ite(arms[i].cond, arms[i].body, out)
 	}
