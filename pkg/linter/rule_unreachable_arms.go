@@ -29,7 +29,7 @@ func (r *UnreachableArmRule) Check(prog *ast.Program, report func(Diagnostic)) {
 			}
 		}
 	}
-	for node := range ast.Preorder(prog) {
+	for node := range preorder(prog) {
 		m, ok := node.(*ast.MatchExpr)
 		if !ok {
 			continue

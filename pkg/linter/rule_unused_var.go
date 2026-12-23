@@ -135,6 +135,9 @@ func (c *unusedChecker) checkStmt(stmt ast.Stmt) {
 			c.define(p.Name, s.Token.Pos)
 			c.markUsed(p.Name)
 		}
+		for _, clause := range clauses(s) {
+			c.checkExpr(clause)
+		}
 		for _, stmt := range s.Body {
 			c.checkStmt(stmt)
 		}
