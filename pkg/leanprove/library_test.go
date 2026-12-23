@@ -97,7 +97,7 @@ func TestThePromptNamesTheLibrarysTacticAndLemmas(t *testing.T) {
 	t.Parallel()
 	f := exportWhisker(t, "fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n")
 	prompt := f.prompt(f.Source, f.Theorems, nil, nil, false, "", nil)
-	for _, want := range []string{"whisker [", "whisker_norm", "Whisker.check_eq_false_iff", "Whisker.filter_beq_nil_iff_forall", "Whisker.int64_toInt_ofNat"} {
+	for _, want := range []string{"whisker [", "whisker_norm", "Whisker.check_eq_false_iff", "Whisker.filter_beq_nil_iff_forall", "Whisker.int64_toInt_ofNat", "Whisker.Dict.get_put", "Whisker.Dict.mem_of_get"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("no %q in the prompt:\n%s", want, prompt)
 		}
@@ -243,6 +243,7 @@ func TestBuildLibraryBuildsTheEmbeddedSources(t *testing.T) {
 	// tables.
 	for _, after := range [][2]string{
 		{"Whisker/Defect.lean", "Whisker.lean"}, {"Whisker/Tactic.lean", "Whisker.lean"},
+		{"Whisker/Bytes.lean", "Whisker/Dict.lean"}, {"Whisker/Dict.lean", "Whisker/Tactic.lean"},
 		{"Whisker/Unicode.lean", "Whisker/Std.lean"}, {"Whisker/Bytes.lean", "Whisker/Std.lean"},
 	} {
 		if i := slices.Index(c.built, after[0]); i < 0 || i > slices.Index(c.built, after[1]) {
@@ -384,6 +385,45 @@ func leanWith(t *testing.T, bin string, lib Library, path string) string {
 	return string(out)
 }
 
+// The laws of Whisker.Dict hold of every dict, a list with a key twice among
+// them, and the tactic closes goals about get, put and remove with them
+// (#245).
+func TestTheLibrarysDictHoldsItsLaws(t *testing.T) {
+	t.Parallel()
+	bin, lib := libraryLean(t)
+	src := `import Whisker
+
+open Whisker
+
+variable (d : Dict Int) (j k : Bytes) (v : Int)
+
+example : (d.put k v).get k = some v := by whisker
+example (h : j ≠ k) : (d.put k v).get j = d.get j := Dict.get_put_of_ne d v h
+example (h : j ≠ k) : (d.put k v).get j = d.get j := by whisker
+example : (d.remove k).get k = none := by whisker
+example (h : j ≠ k) : (d.remove k).get j = d.get j := Dict.get_remove_of_ne d h
+example (h : j ≠ k) : (d.remove k).get j = d.get j := by whisker
+example : (Dict.empty : Dict Int).get k = none := by whisker
+example (x : Int) (h : x ∈ d.put k v) : x = v ∨ x ∈ d := Dict.mem_put h
+example (x : Int) (h : x ∈ d.remove k) : x ∈ d := Dict.mem_of_mem_remove h
+example (h : d.get k = some v) : v ∈ d := Dict.mem_of_get h
+
+-- An entry another one hides is read by nothing.
+def hidden : Dict Int := ⟨[([1], 1), ([1], 2)]⟩
+example : hidden.get [1] = some 1 := by decide
+example : (hidden.remove [1]).get [1] = none := by decide
+example : ¬ (2 : Int) ∈ hidden := by
+  rintro ⟨k, h⟩
+  simp only [hidden, Dict.get, List.lookup_cons, List.lookup_nil] at h
+  cases hk : k == [1] <;> simp [hk] at h
+`
+	path := filepath.Join(t.TempDir(), "Dict.lean")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	leanWith(t, bin, lib, path)
+}
+
 // [AC1] The library builds with Lean, and its tests, which close with the
 // tactic the goals export writes for the password example and the Int32
 // arithmetic of lib.Clamp, pass.
@@ -416,7 +456,7 @@ func TestEveryDeclarationOfTheLibraryRestsOnLeansOwnAxioms(t *testing.T) {
 	for _, m := range regexp.MustCompile(`(?m)^declaration: (\S+)$`).FindAllStringSubmatch(leanWith(t, bin, lib, list), -1) {
 		names = append(names, m[1])
 	}
-	for _, want := range []string{"Whisker.Defect", "Whisker.Bytes", "Whisker.filter_eq_nil_iff_forall", "Whisker.check_eq_false_iff", "Whisker.int32_toInt_ofInt", "Whisker.strings.Join_Split", "Whisker.unicode.IsSpace"} {
+	for _, want := range []string{"Whisker.Defect", "Whisker.Bytes", "Whisker.Dict.get_put", "Whisker.Dict.get_remove", "Whisker.filter_eq_nil_iff_forall", "Whisker.check_eq_false_iff", "Whisker.int32_toInt_ofInt", "Whisker.strings.Join_Split", "Whisker.unicode.IsSpace"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("%s is not among the declarations %v", want, names)
 		}

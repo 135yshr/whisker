@@ -602,6 +602,11 @@ they are, with no open, set_option or attribute:
   element.
 - Whisker.getElem!_eq_getElem: l[i]! = l[i] for an index inside the list; Whisker.getElem!_toNat_mem: an
   Int index k with 0 ≤ k < l.length reads an element of l.
+- Whisker.Dict α, a Dict of the program: Whisker.Dict.get, put, remove and empty, keyed by a string's bytes,
+  with what get answers afterwards: Whisker.Dict.get_empty, Whisker.Dict.get_put_self, Whisker.Dict.get_put,
+  Whisker.Dict.get_remove_self, Whisker.Dict.get_remove, and get_put_of_ne and get_remove_of_ne of another key;
+  Whisker.Dict.mem_of_get: a value get answers is in the dict
+  (v ∈ d), which a theorem bounds; mem_put and mem_of_mem_remove.
 
 `
 

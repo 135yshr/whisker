@@ -27,7 +27,7 @@ const (
 // that declares one of them itself, as a Go package or a type of that name
 // does, cannot import the library.
 var Names = []string{
-	"Defect", "instReprDefect", "instDecidableEqDefect", "Bytes",
+	"Defect", "instReprDefect", "instDecidableEqDefect", "Bytes", "Dict", "instReprDict",
 	"check_eq_false_iff", "nat_check_eq_false_iff",
 	"int8_toInt_ofInt", "int16_toInt_ofInt", "int32_toInt_ofInt", "int64_toInt_ofInt",
 	"int64_toInt_ofNat", "uint64_toNat_ofNat",
