@@ -3475,7 +3475,8 @@ counterexample: property propNeverSeven (x = 7)
 
 `whisker export lean` writes a property as a theorem too, for what z3 does not
 prove, and `prove` and `prove -check` treat it as they treat the theorem of an
-`ensures`:
+`ensures`. `check` still asks z3 too, and fails on a property z3 does not prove,
+whatever Lean took; `prove -check` alone gates one that only Lean proves.
 
 ```lean
 -- propNext: for every x, no assertion fails and nothing stops the run.
@@ -3489,6 +3490,9 @@ theorem propNext_holds (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : ((if
   index give their defect as in a function. The theorem says the term is `.ok
   ()`, so it can be proved only when no input fails the property. A property is
   not written as a definition.
+- `assertEq` is written as `==`, which asks for one value on both sides. A run
+  compares what the two print, so it also passes on two values that print alike
+  (`["a, b"]` and `["a", "b"]`): the theorem of such a property cannot be proved.
 - A function with a contract that the property calls itself has its `requires`
   and `ensures` written out around the call, and each is checked as a run
   checks it.
@@ -3496,7 +3500,8 @@ theorem propNext_holds (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : ((if
   not do what the run does: it uses or reaches a `Float` or a `Rune`; it
   reaches a function with a contract through another function, or hands one over
   as a value (a definition in Lean does not check the contracts of what it
-  calls); `assertEq` compares values that are not of one type; a `match` stands
+  calls); it binds a name that such a contract calls a function by; `assertEq`
+  compares values that are not of one type; a `match` stands
   as a statement; its program imports Go; or it does what no function is written
   for (`print`, another builtin not written yet, `assertViolates`).
 - `export lean foo.wsk` writes the properties `foo.wsk` holds. `export lean

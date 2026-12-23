@@ -368,6 +368,79 @@ fn propP(xs List[Int]) {
 	}
 }
 
+// A clause is read where the function is declared: what it calls is never a
+// name the property binds, under which the theorem would say less than a run.
+func TestContractIsNotReadInTheScopeOfTheProperty(t *testing.T) {
+	t.Parallel()
+	for name, prop := range map[string]string{
+		"binding":   "fn propP(x Int) {\n  allowed := true\n  assertEq(value(x), x)\n}\n",
+		"parameter": "fn propP(allowed Int) {\n  assertEq(value(allowed), allowed)\n}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			prog, info, ok := checked(`fn allowed() Bool {
+  false
+}
+
+fn value(x Int) Int
+  requires allowed()
+{
+  x
+}
+
+` + prop)
+			if !ok {
+				t.Fatal("the checker refuses it")
+			}
+			r := leanexport.Export(prog, info, withTheorems)
+			for _, th := range r.Theorems {
+				if th.Property {
+					t.Errorf("written:\n%s", r.Source)
+				}
+			}
+			said := false
+			for _, s := range r.Skipped {
+				said = said || s.Func == "propP" && strings.Contains(s.Reason, "allowed")
+			}
+			if !said {
+				t.Errorf("want a skip of propP that names allowed, got %v", r.Skipped)
+			}
+		})
+	}
+}
+
+func TestPropertyOfAContractedFunctionWithNoParameters(t *testing.T) {
+	t.Parallel()
+	r := exportProperty(t, `fn zero() Int
+  requires true
+  ensures result == 0
+{
+  0
+}
+
+fn propZero(x Int) {
+  assertEq(zero(), 0)
+}
+`)
+	proved(t, r.Source, "propZero_holds", "simp [zero, bind, Except.bind, pure, Except.pure]")
+}
+
+// A parameter that has the name of a function with a contract is no use of it.
+func TestPropertyParameterNamedAsAFunction(t *testing.T) {
+	t.Parallel()
+	r := exportProperty(t, `fn pos(x Int) Int
+  requires x > 0
+{
+  x
+}
+
+fn propP(pos Int) {
+  assert(pos == pos)
+}
+`)
+	proved(t, r.Source, "propP_holds", "simp [pure, Except.pure]")
+}
+
 // The assertions of a property that another calls are in no definition, so
 // the one that calls it is left out, however it calls it, and never written
 // as a theorem that says less.
