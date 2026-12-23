@@ -1,0 +1,12 @@
+// expectedRefund, with no if inside a binding, so that Lean gets it too.
+fn atLeastZero(x Int) Int { if x > 0 { x } else { 0 } }
+
+fn expectedRefund(gain Int, dividend Int, taxWithheld Int) Int
+  requires gain > -1000000000000 && gain < 1000000000000
+  requires dividend >= 0 && dividend < 1000000000000
+  requires taxWithheld >= 0 && taxWithheld < 1000000000000
+  ensures "REFUND-MAX": result <= taxWithheld
+  ensures "REFUND-MIN": result >= 0
+{
+  atLeastZero(taxWithheld - atLeastZero(gain + dividend) * 20 / 100)
+}

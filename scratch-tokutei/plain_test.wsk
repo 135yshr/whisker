@@ -1,0 +1,11 @@
+// Each property claims a status is never given. A counterexample is an input
+// that reaches it, and a proved one a dead rule.
+fn propNeverRejectedDuplicate(a Account) { if sane(a) { assert(evaluate(a) != RejectedDuplicate) } }
+fn propNeverPendingMyNumber(a Account) { if sane(a) { assert(evaluate(a) != PendingMyNumber) } }
+fn propNeverRejectedChangeLocked(a Account) { if sane(a) { assert(evaluate(a) != RejectedChangeLocked) } }
+fn propNeverErrorDividendWithoutWithholding(a Account) { if sane(a) { assert(evaluate(a) != ErrorDividendWithoutWithholding) } }
+fn propNeverErrorDividendMethodMismatch(a Account) { if sane(a) { assert(evaluate(a) != ErrorDividendMethodMismatch) } }
+fn propNeverErrorTransferMismatch(a Account) { if sane(a) { assert(evaluate(a) != ErrorTransferMismatch) } }
+fn propNeverErrorTaxRefundInvalid(a Account) { if sane(a) { assert(evaluate(a) != ErrorTaxRefundInvalid) } }
+fn propNeverErrorAnnualReportMismatch(a Account) { if sane(a) { assert(evaluate(a) != ErrorAnnualReportMismatch) } }
+fn propNeverActive(a Account) { if sane(a) { assert(evaluate(a) != Active) } }

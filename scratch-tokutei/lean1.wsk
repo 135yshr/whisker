@@ -1,0 +1,27 @@
+type P struct {
+  a Bool
+  b Bool
+}
+fn bindIf(x Int) Int
+  ensures result >= 0
+{
+  y := if x > 0 { x } else { 0 }
+  y
+}
+fn tailIf(x Int) Int
+  ensures result >= 0
+{ if x > 0 { x } else { 0 } }
+fn twoUpdates(p P) P
+  ensures result.a
+{ { p | a: true, b: false } }
+fn blockIf(p P, c Bool) P
+  ensures !c || result.a
+{ if c { { p | a: true } } else { p } }
+fn matchIf(o Option[Int]) Int
+  ensures result >= 0
+{
+  match o {
+    Some(n) => if n > 0 { n } else { 0 },
+    None => 0
+  }
+}

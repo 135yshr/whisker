@@ -1,0 +1,58 @@
+type Withholding struct {
+  NoWithholding
+  WithWithholding
+}
+type Dividend struct {
+  Proportional
+  BankTransfer
+}
+type Status struct {
+  RejectedDuplicate
+  PendingMyNumber
+  RejectedChangeLocked
+  ErrorDividendWithoutWithholding
+  ErrorDividendMethodMismatch
+  ErrorTransferMismatch
+  ErrorTaxRefundInvalid
+  ErrorAnnualReportMismatch
+  Active
+}
+type Account struct {
+  count Int
+  myNumber Bool
+  withholding Withholding
+  dividendIn Bool
+  method Dividend
+  changeRequested Bool
+  ytd Bool
+  hasTransfer Bool
+  transferMatches Bool
+  gain Int
+  dividend Int
+  taxWithheld Int
+  refund Int
+  reportMatches Bool
+}
+
+fn sane(a Account) Bool {
+  a.count >= 1 && a.gain > -1000000000000 && a.gain < 1000000000000 && a.dividend >= 0 && a.dividend < 1000000000000 && a.taxWithheld >= 0 && a.taxWithheld < 1000000000000
+}
+
+fn expectedRefund(gain Int, dividend Int, taxWithheld Int) Int
+{
+  net := if gain + dividend > 0 { gain + dividend } else { 0 }
+  tax := net * 20 / 100
+  if taxWithheld > tax { taxWithheld - tax } else { 0 }
+}
+
+fn evaluate(a Account) Status
+{
+  if a.count > 1 { RejectedDuplicate }
+  else if a.changeRequested && a.ytd { RejectedChangeLocked }
+  else if a.withholding == NoWithholding && a.dividendIn { ErrorDividendWithoutWithholding }
+  else if a.withholding == WithWithholding && a.dividendIn && a.method != Proportional { ErrorDividendMethodMismatch }
+  else if a.hasTransfer && !a.transferMatches { ErrorTransferMismatch }
+  else if (a.withholding == NoWithholding && a.taxWithheld > 0) || a.refund != expectedRefund(a.gain, a.dividend, a.taxWithheld) { ErrorTaxRefundInvalid }
+  else if !a.reportMatches { ErrorAnnualReportMismatch }
+  else { Active }
+}

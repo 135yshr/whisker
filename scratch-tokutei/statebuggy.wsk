@@ -1,0 +1,53 @@
+// yearStart is the withholding when the first trade of the year was recorded.
+type State struct {
+  open Bool
+  myNumber Bool
+  withholding Bool
+  dividendIn Bool
+  proportional Bool
+  ytd Bool
+  yearStart Bool
+}
+type Op struct {
+  Open
+  RegisterMyNumber
+  ChangeWithholding(on Bool)
+  ChangeMethod(p Bool)
+  EnableDividend
+  Trade
+}
+
+fn inv(s State) Bool {
+  (!s.open || s.myNumber) && (!s.dividendIn || (s.withholding && s.proportional)) && (!s.ytd || s.withholding == s.yearStart)
+}
+
+fn step(s State, op Op) State
+  requires inv(s)
+  ensures "INVARIANT": inv(result)
+{
+  match op {
+    Open => if s.myNumber { { s | open: true } } else { s },
+    RegisterMyNumber => { { s | myNumber: true } },
+    ChangeWithholding(on) => { { s | withholding: on, dividendIn: s.dividendIn && on } },
+    ChangeMethod(p) => { { s | proportional: p, dividendIn: s.dividendIn && p } },
+    EnableDividend => if s.withholding && s.proportional { { s | dividendIn: true } } else { s },
+    Trade => if s.ytd || !s.open { s } else { { s | ytd: true, yearStart: s.withholding } }
+  }
+}
+
+fn start() State
+  ensures inv(result)
+{
+  State(false, false, false, false, false, false, false)
+}
+
+// Every sequence of operations, of any length, by induction on the list.
+fn runAll(s State, ops List[Op]) State
+  requires inv(s)
+  ensures inv(result)
+{
+  match ops {
+    [] => s,
+    [op, ..rest] => runAll(step(s, op), rest)
+  }
+}
