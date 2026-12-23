@@ -396,6 +396,8 @@ func guardCompareWith(file string, oldProg, newProg *ast.Program, prove tightenP
 			out = append(out, fmt.Sprintf("%s: %s: was pure, now %s", file, name, eff))
 		}
 	}
+	lostTypes, typeNotes := guardTypes(file, oldProg, newProg)
+	out, notes = append(out, lostTypes...), append(notes, typeNotes...)
 	lost, renamed := guardProperties(file, oldFns, order, newFns, newOrder)
 	out, notes = append(out, lost...), append(notes, renamed...)
 	out = append(out, guardInvariants(file, oldProg, newProg)...)

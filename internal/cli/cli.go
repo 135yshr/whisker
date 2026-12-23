@@ -1150,6 +1150,8 @@ one cannot pass unseen. It reads each file as it was at the git revision and as
 it is now, and prints one line for each of:
   - a requires / ensures clause removed or changed; a clause
     is compared as written, so a rewritten one counts, whether stronger or not
+  - a requires clause of a type removed or changed, and a type that had one
+    removed (or renamed)
   - a pure function made an effect function
   - a function that had a contract removed (or renamed)
   - a property removed, or its parameters or an assertion of it changed
