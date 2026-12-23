@@ -277,12 +277,13 @@ func TestAGoLoopVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 	}
 }
 
-// A fold whose body also returns is not written, as verify does not read it.
+// A fold whose body also returns is not written, as verify does not read it:
+// nor is one whose body holds a search, which returns from the fold.
 func TestAGoLoopVerifyDoesNotWriteIsSkipped(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ goSrc, why string }{
-		"a loop inside a loop": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tfor j := 0; j < n; j++ {\n\t\t\ts += j\n\t\t}\n\t}\n\treturn s\n}\n",
-			"lib/lib.go:6: a loop inside a loop is not supported"},
+		"a search in a fold": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tfor j := 0; j < n; j++ {\n\t\t\tif j > i {\n\t\t\t\treturn s\n\t\t\t}\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n",
+			"lib/lib.go:6: the loop assigns s, declared outside it, and also returns, which is not supported yet"},
 		"a fold that returns": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tif i > 3 {\n\t\t\treturn s\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n",
 			"lib/lib.go:7: the loop assigns s, declared outside it, and also returns, which is not supported yet"},
 	} {

@@ -32,6 +32,17 @@ import (
 //     them, which the function binds again before it goes on. A fold whose
 //     body also returns is not written, as verify does not read it.
 //
+// A loop inside a loop is a definition of its own too, numbered after the
+// loop it is in (lib.F.loop2 inside lib.F.loop1), and written ahead of it. Its
+// body sees what the outer body has bound: the function's variables, the outer
+// loop's index (the Go variable, not the counter) and what that loop carries,
+// and the outer body's own locals. Those it reads are its fixed parameters,
+// and the outer definition takes, in turn, those of them it does not bind
+// itself. A fold inside a loop carries what it assigns, which the outer body
+// binds again; a search inside a search returns from both, the outer one
+// giving some of what the inner one gives. A search inside a fold would
+// return from the fold, and is not written, as a fold that returns is not.
+//
 // Where the body stops (an index out of range, a division by zero, a panic,
 // a call that can stop), the definition gives .error and is written into an
 // Except, as a function is (see except.go). It decreases b - k at each call,
@@ -69,9 +80,6 @@ const loopArgs = "\x00"
 
 // forLoop writes a loop and the statements after it.
 func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *unsupported) {
-	if t.loop != nil {
-		return "", unsup("%s: a loop inside a loop is not supported", s.At)
-	}
 	if !isGoInt(s.VarType) {
 		return "", unsup("%s: a loop over anything but an integer is not supported", s.At)
 	}
@@ -107,7 +115,12 @@ func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *
 	t.b.calls[d.name] = true
 	stops := t.e.stops[d.name]
 	if len(d.accs) == 0 {
-		// A search: what it returns is the function's, and none goes on.
+		if t.loop != nil && len(t.loop.accs) > 0 {
+			// A search in a fold returns from the fold.
+			return "", unsup("%s: the loop assigns %s, declared outside it, and also returns, which is not supported yet", s.At, t.loop.s.Accs[0])
+		}
+		// A search: what it returns is the function's, and none goes on. In
+		// a search, it is what that one returns.
 		subject := call
 		if stops {
 			subject = t.st.bind(call, d.b.ret)
@@ -117,7 +130,11 @@ func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *
 		if after, err = t.stmts(rest); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%smatch %s with\n| some %s => %s\n| none =>\n%s", pre, subject, d.result, t.pure(nil, d.result), indent(after)), nil
+		found := d.result
+		if t.loop != nil {
+			found = "some " + d.result
+		}
+		return fmt.Sprintf("%smatch %s with\n| some %s => %s\n| none =>\n%s", pre, subject, d.result, t.pure(nil, found), indent(after)), nil
 	}
 	// A fold: the variables it carries are bound again to what it leaves.
 	names := make([]string, len(d.accs))
@@ -177,10 +194,13 @@ func (t *goTranslator) fresh(base string) string {
 // loopDef writes the definition of a loop, once: a loop after an if is
 // written in each branch, and calls the same definition.
 func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLoopDef, *unsupported) {
-	if d, ok := t.loops[s]; ok {
+	root := t.rootOf()
+	if d, ok := root.loops[s]; ok {
+		t.readAll(d)
 		return d, nil
 	}
-	name := fmt.Sprintf("%s.loop%d", t.g.name, len(t.order)+1)
+	root.numbered++
+	name := fmt.Sprintf("%s.loop%d", t.g.name, root.numbered)
 	l := &goLoop{s: s, name: name, counter: t.fresh("k"), hi: t.fresh("hi")}
 	for _, a := range s.Accs {
 		i := slices.IndexFunc(t.scope, func(p param) bool { return p.name == goIdent(a) })
@@ -189,7 +209,13 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 		}
 		l.accs = append(l.accs, t.scope[i])
 	}
-	sub := &goTranslator{e: t.e, g: t.g, b: &body{calls: map[string]bool{}, goDef: true}, names: t.names, loop: l, reads: map[string]bool{}, results: t.results}
+	// The body sees what the function has bound so far, and its index: a
+	// loop inside it takes what it reads of them as parameters.
+	sub := &goTranslator{e: t.e, g: t.g, b: &body{calls: map[string]bool{}, goDef: true}, names: t.names, loop: l, reads: map[string]bool{}, results: t.results, root: root}
+	sub.scope = slices.Clone(t.scope)
+	if s.Var != "_" {
+		sub.scope = append(sub.scope, param{name: goIdent(s.Var), typ: lean})
+	}
 	sub.monadic = t.e.stops[name]
 	sub.b.monadic = sub.monadic
 	sub.st = &steps{taken: sub.taken, once: true}
@@ -223,7 +249,7 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 	args = append(args, l.hi)
 	text = strings.ReplaceAll(text, loopArgs, strings.Join(args, " "))
 
-	end, ret := "none", "Option "+atom(t.b.ret)
+	end, ret := "none", "Option "+atom(root.b.ret)
 	if len(l.accs) > 0 {
 		names := make([]string, len(l.accs))
 		typs := make([]string, len(l.accs))
@@ -248,12 +274,37 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 		}
 		sub.b.measure = "termination_by " + measure + "\ndecreasing_by all_goals omega"
 	}
-	if t.loops == nil {
-		t.loops = map[*goreader.For]*goLoopDef{}
+	if root.loops == nil {
+		root.loops = map[*goreader.For]*goLoopDef{}
 	}
-	t.loops[s] = d
-	t.order = append(t.order, d)
+	root.loops[s] = d
+	root.order = append(root.order, d)
+	t.readAll(d)
 	return d, nil
+}
+
+// rootOf is the translator of the function, whose loops are those of the
+// loops of its loops too.
+func (t *goTranslator) rootOf() *goTranslator {
+	if t.root != nil {
+		return t.root
+	}
+	return t
+}
+
+// readAll notes, in a loop's body, that the call of the definition d of a
+// loop inside it reads what d takes: the loop's own definition takes them in
+// turn.
+func (t *goTranslator) readAll(d *goLoopDef) {
+	if t.reads == nil {
+		return
+	}
+	for _, p := range d.fixed {
+		t.reads[p.name] = true
+	}
+	for _, a := range d.accs {
+		t.reads[a.name] = true
+	}
 }
 
 // next writes the end of a loop's body: the call of its definition at the
