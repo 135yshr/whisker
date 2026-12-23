@@ -1,3 +1,8 @@
+# [v0.136.0](https://github.com/135yshr/whisker/compare/v0.135.0...v0.136.0) (2026-12-23)
+
+## ✨ New Features
+- [`b2b418c`](https://github.com/135yshr/whisker/commit/b2b418c)  feat: read and write break and continue in a loop (#259) (Issues: [`#259`](https://github.com/135yshr/whisker/issues/259) [`#248`](https://github.com/135yshr/whisker/issues/248) [`#248`](https://github.com/135yshr/whisker/issues/248) [`#248`](https://github.com/135yshr/whisker/issues/248))
+
 # [v0.135.0](https://github.com/135yshr/whisker/compare/v0.134.1...v0.135.0) (2026-12-23)
 
 ## ✨ New Features
