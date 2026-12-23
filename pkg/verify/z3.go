@@ -92,7 +92,7 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 
 func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 	rep := Report{Func: v.Func, Status: Proved}
-	if len(v.Obligations) == 0 {
+	if len(v.Obligations) == 0 && !v.property {
 		return rep, nil
 	}
 	failed, err := v.jsonFailed(z3, timeout)
@@ -227,7 +227,33 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 			}
 		}
 	}
+	if rep.Status == Proved && v.property {
+		return v.vacuous(z3, failed, rep, timeout)
+	}
 	return rep, nil
+}
+
+// vacuous takes the proof of a property back when no input is shown to reach
+// an assertion of it: nothing it asserts was proved of anything. A property
+// with none, or whose every assertion the solver shows no input gets to, is
+// unknown.
+func (v *Verification) vacuous(z3 string, failed map[string]bool, rep Report, timeout time.Duration) (Report, error) {
+	if v.assertions == 0 {
+		return Report{Func: v.Func, Status: Unknown, Detail: "it makes no assertion, so there is nothing to prove of it"}, nil
+	}
+	for _, script := range v.reach {
+		if script == "" {
+			return rep, nil
+		}
+		verdict, _, _, err := solve(z3, dropJSONLemmas(script, failed), nil, v.bytesArgs, timeout)
+		if err != nil {
+			return Report{}, err
+		}
+		if verdict != "unsat" {
+			return rep, nil
+		}
+	}
+	return Report{Func: v.Func, Status: Unknown, Detail: "no input reaches an assertion of it, so there is nothing to prove of it"}, nil
 }
 
 // solve puts script to the solver and answers its verdict and the model's

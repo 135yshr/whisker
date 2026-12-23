@@ -130,6 +130,11 @@ type Verification struct {
 	// jsonSide are the proofs of the lemmas of encoding/json the
 	// obligations say (see jsonlemma.go).
 	jsonSide []jsonSideProof
+	// property is set for a property (see property.go). assertions is how
+	// many it makes, and reach asks of each whether some input gets to it.
+	property   bool
+	assertions int
+	reach      []string
 	// regexpSamples are strings the patterns matched with match, tried as
 	// inputs for a counterexample (see candidateStrings).
 	regexpSamples []string
@@ -598,6 +603,8 @@ type pending struct {
 	// obligation is met: the divisors of the function's own met before it, and
 	// when callees are expanded, what they require and ensure.
 	reached int
+	// path is, for an assertion, the path condition it is met under.
+	path string
 }
 
 func assumed(reqs []string, n int) []string {
@@ -612,6 +619,9 @@ type translator struct {
 	// whose models are the inputs that satisfy them (see Inputs).
 	requiresOnly bool
 	prog         map[string]*ast.FuncStmt
+	// property is set where fn is a property, whose assertions are its
+	// obligations (see property.go).
+	property bool
 	// program is the program prog is the functions of.
 	program *ast.Program
 	// consts are the program's top-level bindings, by name; a name bound twice
@@ -1263,9 +1273,18 @@ func (t *translator) translate() (*Verification, error) {
 	if !ok {
 		return nil, unsup("its type is unknown")
 	}
-	ret, why := t.sortOf(ft.Return)
-	if why != "" && !t.requiresOnly {
-		return nil, unsup("its result: %s", why)
+	var ret sort
+	if t.property {
+		// A property returns nothing: what is proved are its assertions.
+		if why := propertyRefusal(fn); why != "" {
+			return nil, unsup("%s", why)
+		}
+	} else {
+		var why string
+		ret, why = t.sortOf(ft.Return)
+		if why != "" && !t.requiresOnly {
+			return nil, unsup("its result: %s", why)
+		}
 	}
 	t.retSort = ret
 
@@ -1290,6 +1309,9 @@ func (t *translator) translate() (*Verification, error) {
 	env := scope{}
 	for i, p := range fn.Params {
 		if fty, ok := types.Unwrap(ft.Params[i]).(types.FuncType); ok {
+			if t.property {
+				return nil, unsup("parameter %s: whisker test cannot generate a function", p.Name)
+			}
 			fv, err := t.declareFn(p.Name, fty)
 			if err != nil {
 				return nil, err
@@ -1344,6 +1366,21 @@ func (t *translator) translate() (*Verification, error) {
 		return v, nil
 	}
 
+	if t.property {
+		if in := t.floatDivisionReached(); in != "" {
+			return nil, unsup("it calls %s, which divides a Float, and a run stops on a zero divisor, which the proof does not ask", in)
+		}
+		t.inBody = true
+		err := t.propBlock(fn.Body, env)
+		t.inBody = false
+		if err != nil {
+			return nil, err
+		}
+		v.property = true
+		t.obligations(v, nil)
+		return v, nil
+	}
+
 	t.inBody = true
 	body, err := t.block(fn.Body, env, nil)
 	t.inBody = false
@@ -1379,8 +1416,15 @@ func (t *translator) translate() (*Verification, error) {
 			traces: t.goTraces, rests: t.rests(goal),
 		})
 	}
+	t.obligations(v, reqTerms)
+	return v, nil
+}
+
+// obligations writes the obligations met while the function was read, after
+// its requires clauses reqTerms.
+func (t *translator) obligations(v *Verification, reqTerms []string) {
 	for i, p := range t.pendings {
-		head := t.head(fn.Name, p.desc, assumed(reqTerms, p.assume), t.reached[:p.reached])
+		head := t.head(t.fn.Name, p.desc, assumed(reqTerms, p.assume), t.reached[:p.reached])
 		var traces []goTrace
 		for _, tr := range t.goTraces {
 			if tr.after <= i {
@@ -1392,8 +1436,17 @@ func (t *translator) translate() (*Verification, error) {
 			Script: finish(head, p.goal), head: head, goal: p.goal,
 			traces: traces, rests: t.rests(p.goal),
 		})
+		if p.kind == assertKind {
+			v.assertions++
+			// An assertion met on every path, after nothing that could
+			// stop a run, is reached without asking.
+			if p.path == "true" && p.reached == 0 {
+				v.reach = append(v.reach, "")
+			} else {
+				v.reach = append(v.reach, finish(head, p.path))
+			}
+		}
 	}
-	return v, nil
 }
 
 // param declares a parameter, or an element of a tuple parameter at path, as
@@ -1847,6 +1900,9 @@ func (t *translator) litSort(e ast.Expr, hint *sort) sort {
 // expr translates an expression. hint is the sort a literal takes when it
 // stands by itself, as an untyped constant does beside a typed value.
 func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
+	if t.property && constantFloat(e) {
+		return val{}, unsup("%s is constant Float arithmetic, which a run may work out otherwise than the solver does", ast.ExprString(e))
+	}
 	switch e := e.(type) {
 	case *ast.IntLit:
 		s := t.litSort(e, hint)
@@ -2290,6 +2346,13 @@ func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, erro
 		return val{}, unsup("the operator in %s applies only to numbers", ast.ExprString(e))
 	}
 	if s.isFloat {
+		// The body of a property is run on boxed values, whose division
+		// stops on a zero divisor, where the typed Go of a function gives
+		// an infinity.
+		if t.property && e.Op == token.SLASH {
+			t.defect("divisor", fmt.Sprintf("the divisor in %s is not zero", ast.ExprString(e)),
+				fmt.Sprintf("(fp.isZero %s)", r.term))
+		}
 		return floatBinary(e, l, r)
 	}
 	pick := func(signed, unsigned string) string {
@@ -2473,6 +2536,19 @@ func (t *translator) call(e *ast.CallExpr, shown ast.Expr, env scope, hint *sort
 		return v, err
 	}
 	callee, ok := t.prog[id.Name]
+	if t.property && !t.info.FuncRefs[id] && !t.info.TakenByBinding[id] {
+		switch {
+		case isAssertion(id.Name):
+			return val{}, unsup("%s is used where it is not a statement of the property", id.Name)
+		case id.Name == "assertViolates":
+			return val{}, unsup("it uses assertViolates, which is not supported")
+		case id.Name == "print":
+			return val{}, unsup("it calls print, which has side effects")
+		}
+	}
+	if t.property && ok && t.info.FuncRefs[id] && isTestName(id.Name) {
+		return val{}, unsup("it calls %s, a function the test runner runs, whose assertions are not read", id.Name)
+	}
 	if !ok || !t.info.FuncRefs[id] {
 		return val{}, unsup("it calls %s, which is not a function it can look through (of the builtins, only len, toBytes, toRunes, runesToString, runeToInt, intToRune, upper, lower, trim, replace, pad, contains, indexOf, split, join, slice, map, parMap, filter and fold are supported)", id.Name)
 	}
@@ -3552,33 +3628,16 @@ func (t *translator) match(e *ast.MatchExpr, env scope, hint *sort) (val, error)
 		body val
 	}
 	var arms []arm
-	saved := t.pc
-	defer func() { t.pc = saved }()
-	notBefore := "true"
-	for _, a := range e.Arms {
-		// The pattern is reached when no earlier arm was taken.
-		t.pc = and(saved, notBefore)
-		cond, binds, err := t.pattern(a.Pattern, subj, env)
-		if err != nil {
-			return val{}, err
-		}
-		armEnv := env.withAll(binds)
-		if a.Guard != nil {
-			// The guard is tested once its own pattern has matched.
-			t.pc = and(saved, notBefore, cond)
-			g, gerr := t.expr(a.Guard, armEnv, &boolSort)
-			if gerr != nil {
-				return val{}, gerr
-			}
-			cond = and(cond, g.term)
-		}
-		t.pc = and(saved, notBefore, cond)
-		body, err := t.expr(a.Body, armEnv, hint)
-		if err != nil {
-			return val{}, err
+	err = t.eachArm(subj, e.Arms, env, func(a ast.MatchArm, armEnv scope, cond string) error {
+		body, bodyErr := t.expr(a.Body, armEnv, hint)
+		if bodyErr != nil {
+			return bodyErr
 		}
 		arms = append(arms, arm{cond, body})
-		notBefore = and(notBefore, fmt.Sprintf("(not %s)", cond))
+		return nil
+	})
+	if err != nil {
+		return val{}, err
 	}
 	if len(arms) == 0 || (!structured && arms[len(arms)-1].cond != "true") {
 		return val{}, unsup("its match must end with an arm that matches everything (_)")
@@ -3588,6 +3647,39 @@ func (t *translator) match(e *ast.MatchExpr, env scope, hint *sort) (val, error)
 		out = ite(arms[i].cond, arms[i].body, out)
 	}
 	return out, nil
+}
+
+// eachArm reads the arms of a match of subj in order, calling body on the path
+// that takes each, with what its pattern binds and the condition under which
+// it matches.
+func (t *translator) eachArm(subj val, arms []ast.MatchArm, env scope, body func(a ast.MatchArm, armEnv scope, cond string) error) error {
+	saved := t.pc
+	defer func() { t.pc = saved }()
+	notBefore := "true"
+	for _, a := range arms {
+		// The pattern is reached when no earlier arm was taken.
+		t.pc = and(saved, notBefore)
+		cond, binds, err := t.pattern(a.Pattern, subj, env)
+		if err != nil {
+			return err
+		}
+		armEnv := env.withAll(binds)
+		if a.Guard != nil {
+			// The guard is tested once its own pattern has matched.
+			t.pc = and(saved, notBefore, cond)
+			g, gerr := t.expr(a.Guard, armEnv, &boolSort)
+			if gerr != nil {
+				return gerr
+			}
+			cond = and(cond, g.term)
+		}
+		t.pc = and(saved, notBefore, cond)
+		if err := body(a, armEnv, cond); err != nil {
+			return err
+		}
+		notBefore = and(notBefore, fmt.Sprintf("(not %s)", cond))
+	}
+	return nil
 }
 
 func contains(xs []string, x string) bool {

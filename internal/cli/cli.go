@@ -691,7 +691,7 @@ Commands:
   test [files...]              Run _test.wsk files
   fmt [-w] <files...>          Format .wsk source files
   lint [files/patterns...]     Run static analysis
-  verify [files...]            Prove contracts of pure functions with z3
+  verify [files...]            Prove contracts and properties with z3
   guard -since <rev> [files]   Report declarations loosened since a git revision
   check [-since <rev>] [files] Run verify -strict, guard and prove -check: the CI gate
   export lean <file> [-o out]  Write pure functions and contracts as Lean 4
@@ -1067,6 +1067,15 @@ contract (requires / ensures), whisker asks the z3 solver
 whether some input satisfies every requires and still breaks an ensures. z3 must
 be on the PATH.
 
+A property, a propXxx function, is proved too: that no input fails one of its
+assert, assertNot or assertEq, or stops the run. A precondition is written as an
+if around the assertions. Properties of foo_test.wsk are read with foo.wsk when
+the test file is among the files (./... and directories include it; "verify
+foo.wsk" reads foo.wsk alone). A property is reported by name, "proved:
+property propX"; one with no assertion an input reaches is unknown. With
+-strict, a property that is not proved, skipped ones too, exits 1. whisker test
+still runs a proved property.
+
 With no files, every .wsk file of the current directory and its subdirectories
 is verified, as with ./... ; "." reads only the current directory.
 
@@ -1138,6 +1147,7 @@ it is now, and prints one line for each of:
     is compared as written, so a rewritten one counts, whether stronger or not
   - a pure function made an effect function
   - a function that had a contract removed (or renamed)
+  - a property removed, or its parameters or an assertion of it changed
   - a Go import added
   - the proof file of a file that still has a contract removed (foo.lean
     beside foo.wsk, which check has Lean check)

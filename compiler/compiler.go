@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -392,7 +393,7 @@ func (c *Compiler) compileTestFiles(companion *sourceFile, test sourceFile, site
 		}
 		stmts := part.Stmts
 		if len(prog.Stmts) > 0 {
-			stmts = dropRepeatedTypeDecls(prog.Stmts, stmts)
+			stmts = JoinTest(prog.Stmts, stmts)[len(prog.Stmts):]
 		}
 		if companion != nil && i == 0 {
 			for _, st := range stmts {
@@ -993,6 +994,13 @@ func stripLineComment(line string) string {
 		}
 	}
 	return line
+}
+
+// JoinTest is the program a test file is checked as: the statements of the
+// file under test, source, then those of the test file, test, without the type
+// declarations that repeat ones of source.
+func JoinTest(source, test []ast.Stmt) []ast.Stmt {
+	return slices.Concat(source, dropRepeatedTypeDecls(source, test))
 }
 
 // dropRepeatedTypeDecls removes from a test file the type declarations

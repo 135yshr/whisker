@@ -4,16 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/verify"
-	"github.com/135yshr/whisker/pkg/whisker"
 )
 
 func runVerifyCommand(args []string) {
@@ -40,6 +39,10 @@ func parseTimeout(s string) (time.Duration, error) {
 // with none is proved for its divisions and for the requires of what it calls.
 // A skipped (not translated, so not proved) function with a contract is a
 // failure too under -strict; one without a contract is only reported.
+//
+// A property, a propXxx function, is proved for every value of its parameters:
+// that none fails an assertion or stops the run (see verify.TranslateProperty).
+// The properties of foo_test.wsk are read with foo.wsk (see pairTests).
 func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	timeout := verify.DefaultTimeout
 	strict, try := false, true
@@ -117,136 +120,26 @@ func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	status := 0
-	verified := 0
-	refused := false
-	for _, f := range files {
-		source, err := os.ReadFile(f)
-		if err != nil {
-			cannotRead(stderr, f, err)
+	v := &verification{z3: z3, strict: strict, try: try, timeout: timeout, settings: settings, stdout: stdout, stderr: stderr}
+	for _, u := range pairTests(files) {
+		if err := v.unit(u); err != nil {
 			return 1
-		}
-		prog, perrs := whisker.Parse(string(source), f)
-		if len(perrs) > 0 {
-			for _, e := range perrs {
-				fmt.Fprintln(stderr, e)
-			}
-			status = 1
-			continue
-		}
-		var opts []checker.Option
-		if strict {
-			opts = append(opts, checker.WithStrict())
-		}
-		// A program that imports Go has the packages read as a build reads
-		// them, since what it calls cannot be checked without. When they
-		// cannot be read the file fails, and says why.
-		gp, release, gerr := compiler.New(nil).GoPackages(prog, f)
-		if gerr != nil {
-			report(stderr, gerr)
-			status = 1
-			continue
-		}
-		if gp != nil {
-			opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
-		}
-		// The packages are kept until the proofs are done: the Go functions
-		// they read are built where they were read, to be compared.
-		info, terrs := checker.New(opts...).Check(prog)
-		if len(terrs) > 0 {
-			release()
-			for _, e := range terrs {
-				fmt.Fprintln(stderr, e)
-			}
-			status = 1
-			continue
-		}
-		var order []*ast.FuncStmt
-		for _, stmt := range prog.Stmts {
-			fn, ok := stmt.(*ast.FuncStmt)
-			if ok && !fn.Effect && (strict || hasContract(fn)) {
-				order = append(order, fn)
-			}
-		}
-		verified += len(order)
-		cmp := &goComparer{gp: gp, z3: z3, settings: settings, timeout: timeout}
-		outcomes, fatal := verifyAll(prog, info, order, z3, timeout, cmp)
-		release()
-		if fatal != nil {
-			fmt.Fprintln(stderr, fatal)
-			return 1
-		}
-		confirmInGo(f, source, order, outcomes)
-		if try {
-			runCandidates(f, source, order, outcomes)
-			if err := tryUnproved(f, source, order, outcomes, settings); err != nil {
-				report(stderr, err)
-				return 1
-			}
-		}
-		for _, fn := range order {
-			o := outcomes[fn.Name]
-			switch {
-			case o.err != nil:
-				fmt.Fprintln(stderr, o.err)
-				status = 1
-			case o.skipped != "":
-				fmt.Fprintf(stdout, "skipped: %s (%s)\n", fn.Name, o.skipped)
-				// A function with no contract has nothing that a skip would
-				// leave unproved, so its skip is only reported.
-				if strict && hasContract(fn) {
-					status = 1
-					refused = true
-				}
-			case o.rep.Status == verify.Proved:
-				fmt.Fprintf(stdout, "proved: %s\n", fn.Name)
-			case o.rep.Status == verify.Counterexample:
-				for i, line := range counterexampleLines(fn, order, o) {
-					if i > 0 {
-						line = "  " + line
-					}
-					fmt.Fprintln(stdout, line)
-				}
-				status = 1
-			default:
-				fmt.Fprintf(stdout, "unknown: %s (%s)\n", fn.Name, o.rep.Detail)
-				status = 1
-			}
-			// What a run on generated inputs found, or that none was made.
-			if o.err == nil && o.trial != "" {
-				fmt.Fprintf(stdout, "  %s\n", o.trial)
-			}
-			// What the proof rests on in Go is said whatever became of it.
-			if o.skipped == "" && o.err == nil && len(o.reads) > 0 {
-				fmt.Fprintf(stdout, "  reads Go: %s\n", strings.Join(o.reads, ", "))
-			}
-			// So is what it rests on of a Go function that calls itself.
-			switch {
-			case o.skipped != "" || o.err != nil || o.induction == "":
-			case o.measure == "":
-				fmt.Fprintf(stdout, "  a lemma of %s\n", o.induction)
-			default:
-				fmt.Fprintf(stdout, "  a lemma of %s, by induction on %s\n", o.induction, o.measure)
-			}
-			if o.skipped == "" && o.err == nil && len(o.lemmas) > 0 {
-				fmt.Fprintf(stdout, "  uses lemmas: %s\n", strings.Join(o.lemmas, ", "))
-			}
-			for _, d := range o.differs {
-				fmt.Fprintf(stdout, "  differs from Go: %s\n", d)
-			}
 		}
 	}
-	if verified == 0 {
+	if v.verified == 0 {
 		if strict {
 			fmt.Fprintln(stdout, "No functions to verify: a function needs to be pure")
 		} else {
 			fmt.Fprintln(stdout, "No functions to verify: a function needs to be pure and to have a contract")
 		}
 	}
-	if refused {
+	if v.refused {
 		fmt.Fprintln(stderr, "error: -strict refuses the skipped functions, they were not proved")
 	}
-	return status
+	if v.refusedProperties {
+		fmt.Fprintln(stderr, "error: -strict refuses the skipped properties, they were not proved")
+	}
+	return v.status
 }
 
 // counterexampleLines are what verify says of a function with a
@@ -255,7 +148,7 @@ func runVerify(e *runEnv, args []string, stdout, stderr io.Writer) int {
 // counterexample refuses.
 func counterexampleLines(fn *ast.FuncStmt, order []*ast.FuncStmt, o *outcome) []string {
 	lines := []string{
-		fmt.Sprintf("counterexample: %s (%s)", fn.Name, o.rep.Detail),
+		fmt.Sprintf("counterexample: %s (%s)", label(fn), o.rep.Detail),
 		"breaks: " + withRequirementID(fn, order, o.rep.Violates),
 	}
 	for _, at := range o.rep.InGo {
@@ -379,10 +272,13 @@ type outcome struct {
 // assumptions is not reported as proved, but as unknown, saying which. The error
 // is one that stops the whole run.
 //
+// known holds what an earlier call found of functions of prog, which are not
+// proved again.
+//
 // A proof that reads Go rests on the model of each Go function it reads, so
 // each is compared with Go compiled (cmp): a proof on a model that differs
 // is not taken.
-func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt, z3 string, timeout time.Duration, cmp *goComparer) (map[string]*outcome, error) {
+func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt, z3 string, timeout time.Duration, cmp *goComparer, known map[string]*outcome) (map[string]*outcome, error) {
 	// A callee is looked up among every pure function, not only those with a
 	// contract: one with none is verified too, for what it divides by and the
 	// contracts it calls, before a caller may rely on it.
@@ -393,6 +289,7 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		}
 	}
 	done := map[string]*outcome{}
+	maps.Copy(done, known)
 	visiting := map[string]bool{}
 	var fatal error
 	groups := mutualGroups(prog, info, byName)
@@ -476,7 +373,11 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		defer func() { visiting[fn.Name] = false }()
 		o := &outcome{}
 		done[fn.Name] = o
-		v, err := verify.Translate(prog, info, fn)
+		translate := verify.Translate
+		if verify.IsProperty(fn) {
+			translate = verify.TranslateProperty
+		}
+		v, err := translate(prog, info, fn)
 		var unsupported *verify.Unsupported
 		switch {
 		case errors.As(err, &unsupported):
