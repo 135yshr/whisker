@@ -151,9 +151,6 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 			generated++
 		}
 		trial.Attempts++
-		if broken != nil && fromSolver && broken.Violation != nil && broken.Violation.Kind == rt.KindRequires {
-			continue
-		}
 		if broken != nil {
 			trial.Outcome, trial.Message = TrialError, "an input could not be made: "+broken.Msg
 			return trial
