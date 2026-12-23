@@ -2,7 +2,6 @@ package checker
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -547,8 +546,9 @@ func (c *Checker) argOrder(e *ast.CallExpr, builtin string) []int {
 }
 
 // trimDecoderHint keeps, of what a decoder builtin tells a lambda to expect,
-// only the types that hold a function with effects: a call of one is an effect
-// of the lambda. The other parameters stay of unknown type.
+// only the types that hold a function: a call of one may be an effect of the
+// lambda, and what it is given has to fit it. The other parameters stay of
+// unknown type.
 func (c *Checker) trimDecoderHint(builtin string, arg ast.Expr) {
 	lam, ok := arg.(*ast.LambdaExpr)
 	if !ok || !decoderMapper(builtin) {
@@ -561,34 +561,12 @@ func (c *Checker) trimDecoderHint(builtin string, arg ast.Expr) {
 	params := make([]types.Type, len(hint.Params))
 	for i, p := range hint.Params {
 		params[i] = types.AnyType{}
-		if holdsEffect(p) {
+		if c.containsFunc(p, anyFunc, map[string]bool{}) {
 			params[i] = p
 		}
 	}
 	hint.Params = params
 	c.lambdaHint[lam] = hint
-}
-
-// holdsEffect reports whether t is, or holds in a list, a dict, a tuple, a
-// decoder, a type argument or a result, a function type with effects.
-func holdsEffect(t types.Type) bool {
-	switch x := types.Unwrap(t).(type) {
-	case types.FuncType:
-		return x.Effect || holdsEffect(x.Return)
-	case types.ListType:
-		return holdsEffect(x.Elem)
-	case types.MapType:
-		return holdsEffect(x.Val)
-	case types.DecoderType:
-		return holdsEffect(x.Elem)
-	case types.TupleType:
-		return slices.ContainsFunc(x.Elems, holdsEffect)
-	case types.StructType:
-		return slices.ContainsFunc(x.Args, holdsEffect)
-	case types.SumType:
-		return slices.ContainsFunc(x.Args, holdsEffect)
-	}
-	return false
 }
 
 // parWords are the builtins that run functions on several goroutines: parMap,
@@ -665,47 +643,56 @@ func (c *Checker) effectNote(dst, src types.FuncType) string {
 }
 
 // containsPureFunc reports whether t is, or holds anywhere inside it, a
-// function type that has no effects: a list or dict of them, a type argument,
+// function type that has no effects (see containsFunc).
+func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
+	return c.containsFunc(t, func(ft types.FuncType) bool { return !ft.Effect }, seen)
+}
+
+// anyFunc picks every function type, for containsFunc.
+func anyFunc(types.FuncType) bool { return true }
+
+// containsFunc reports whether t is, or holds anywhere inside it, a function
+// type that pick picks: a list or dict of them, a type argument,
 // a tuple member, a field of a struct or a variant, or the parameters or result
 // of a function type. Type variables and unknown types hold nothing. seen
 // guards a recursive type: the type arguments of a struct, a sum or a newtype are
 // always looked at (they are finite), but its fields and variants are expanded
 // once per declaration name, not per instantiation, since a generic type can
 // instantiate itself with ever larger arguments (Nest[T] holding
-// List[Nest[List[T]]]). A pure function introduced through a type argument is
+// List[Nest[List[T]]]). A function introduced through a type argument is
 // found through the arguments.
-func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
+func (c *Checker) containsFunc(t types.Type, pick func(types.FuncType) bool, seen map[string]bool) bool {
 	switch tt := c.completeType(types.Unwrap(t)).(type) {
 	case types.FuncType:
-		if !tt.Effect {
+		if pick(tt) {
 			return true
 		}
 		for _, p := range tt.Params {
-			if c.containsPureFunc(p, seen) {
+			if c.containsFunc(p, pick, seen) {
 				return true
 			}
 		}
-		return tt.Return != nil && c.containsPureFunc(tt.Return, seen)
+		return tt.Return != nil && c.containsFunc(tt.Return, pick, seen)
 	case types.ListType:
-		return c.containsPureFunc(tt.Elem, seen)
+		return c.containsFunc(tt.Elem, pick, seen)
 	case types.MapType:
-		return c.containsPureFunc(tt.Val, seen)
+		return c.containsFunc(tt.Val, pick, seen)
 	case types.DecoderType:
-		return c.containsPureFunc(tt.Elem, seen)
+		return c.containsFunc(tt.Elem, pick, seen)
 	case types.TupleType:
 		for _, e := range tt.Elems {
-			if c.containsPureFunc(e, seen) {
+			if c.containsFunc(e, pick, seen) {
 				return true
 			}
 		}
 	case types.NewType:
 		if !seen["newtype "+tt.Name] {
 			seen["newtype "+tt.Name] = true
-			return c.containsPureFunc(tt.Underlying, seen)
+			return c.containsFunc(tt.Underlying, pick, seen)
 		}
 	case types.StructType:
 		for _, a := range tt.Args {
-			if c.containsPureFunc(a, seen) {
+			if c.containsFunc(a, pick, seen) {
 				return true
 			}
 		}
@@ -714,13 +701,13 @@ func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
 		}
 		seen["struct "+tt.Name] = true
 		for _, f := range tt.Fields {
-			if c.containsPureFunc(f.Type, seen) {
+			if c.containsFunc(f.Type, pick, seen) {
 				return true
 			}
 		}
 	case types.SumType:
 		for _, a := range tt.Args {
-			if c.containsPureFunc(a, seen) {
+			if c.containsFunc(a, pick, seen) {
 				return true
 			}
 		}
@@ -730,7 +717,7 @@ func (c *Checker) containsPureFunc(t types.Type, seen map[string]bool) bool {
 		seen["sum "+tt.Name] = true
 		for _, v := range tt.Variants {
 			for _, f := range v.Fields {
-				if c.containsPureFunc(f.Type, seen) {
+				if c.containsFunc(f.Type, pick, seen) {
 					return true
 				}
 			}

@@ -60,6 +60,17 @@ func TestEffectsPassedByCallbackBuiltins(t *testing.T) {
 		refused("an unwritten parameter of a decoder's function",
 			"fn f() Decoder[Int] { decodeMap(fn(g) { g(7) }, decodeSucceed(loud)) }\n",
 			"cannot call decodeMap with a function that has side effects"),
+		refused("an unwritten parameter with a field that has effects",
+			"type Handler struct { run effect fn(Int) Int }\n"+
+				"fn f() Decoder[Int] { decodeMap(fn(h) { h.run(7) }, decodeSucceed(Handler(loud))) }\n",
+			"cannot call decodeMap with a function that has side effects"),
+		refused("an unwritten parameter with a variant that has effects",
+			"type Act struct {\n  Run(g effect fn(Int) Int)\n  Stop\n}\nfn act() Act { Run(loud) }\n"+
+				"fn f() Decoder[Int] { decodeMap(fn(a) { match a {\n  Run(g) => g(7)\n  Stop => 0\n} }, decodeSucceed(act())) }\n",
+			"cannot call decodeMap with a function that has side effects"),
+		refused("an unwritten parameter that takes a pure function",
+			"fn f() Decoder[Int] { decodeMap(fn(k) { k(loud) }, decodeSucceed(take)) }\n",
+			"Argument 1: expected fn(Int) Int but got effect fn(Int) Int"),
 		refused("one decoder of several", "fn f() Decoder[Int] { decodeMap(take, decodeOneOf([decodeSucceed(inc), decodeSucceed(loud)])) }\n",
 			"which decodeMap calls"),
 		refused("a decoder parameter", "fn g(d Decoder[fn(Int) Int]) Int { 0 }\nprint(g(decodeSucceed(loud)))\n",
