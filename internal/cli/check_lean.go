@@ -137,8 +137,9 @@ func (s *leanSince) report(path string, stdout, stderr io.Writer) bool {
 		}
 		s.at[top] = gs
 	}
-	// A test file's theorems read the file it tests too.
-	under := isTestFile(path) && slices.Contains(gs.changed, inferSourceFile(rel))
+	// A test file's theorems read the file it tests too. Git writes its paths
+	// with slashes on every system.
+	under := isTestFile(path) && slices.Contains(gs.changed, filepath.ToSlash(inferSourceFile(rel)))
 	if !under && !slices.Contains(gs.changed, rel) && len(gs.goChanged(path)) == 0 {
 		return true
 	}
