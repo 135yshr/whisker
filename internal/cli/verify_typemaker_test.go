@@ -88,7 +88,8 @@ func TestWhatOnlyNamesABindingMakesNothing(t *testing.T) {
 		"a local of the name":     "c := Range\nfn f(a Int) Int\n  ensures result == a\n{\n  c := a\n  c\n}\n",
 		"a pattern of the name": "c := Range\nfn f(a Option[Int]) Int\n  ensures true\n{\n" +
 			"  match a { Some(c) => c, None => 0 }\n}\n",
-		"a number made of one": "c := Range(0, 1).lo\nfn f(a Int) Int\n  ensures result == a\n{\n  _ := c\n  a\n}\n",
+		"a number made of one":      "c := Range(0, 1).lo\nfn f(a Int) Int\n  ensures result == a\n{\n  _ := c\n  a\n}\n",
+		"a number bound beside one": "(c, d) := (10, Range)\nfn f(a Int) Int\n  ensures result == a\n{\n  _ := c\n  a\n}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
