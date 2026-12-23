@@ -338,8 +338,8 @@ func modelGoUnrolled(f *goreader.Func) (*goModelOf, error) {
 // unroll calls deep, past which an input is deep.
 func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	t := &translator{
-		goUnroll: unroll,
-		bodies:   map[string]int{}, measure: -1, goMeasure: -1,
+		goUnroll: unroll, goModel: true,
+		bodies: map[string]int{}, measure: -1, goMeasure: -1,
 		prog: map[string]*ast.FuncStmt{}, pc: "true", assume: -1,
 		names: map[string]int{}, applied: map[string]string{},
 		used: map[string]bool{"result": true}, active: map[string]bool{},
@@ -369,6 +369,11 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 		m.deep, m.unroll = t.define("deep", val{term: t.goDeep, sort: boolSort}).term, unroll
 	}
 	for _, p := range t.pendings {
+		if p.kind == endsKind {
+			// That a loop ends is no panic: a run that does not end is not
+			// compared (see goWhile).
+			continue
+		}
 		kind, ok := goPanicKind[p.kind]
 		if !ok {
 			return nil, fmt.Errorf("error: %s has an obligation of kind %s, which a run of it alone does not meet", f.Qualified, p.kind)

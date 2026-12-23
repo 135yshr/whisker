@@ -22,7 +22,7 @@ import (
 func TestARejectionReachedThroughSeveralCallsShowsThePath(t *testing.T) {
 	t.Parallel()
 	r := newReader(t, map[string]string{
-		"bad/bad.go":       "package bad\n\nfunc Loop(n int) int {\n\tfor n > 0 {\n\t\tn--\n\t}\n\treturn n\n}\n",
+		"bad/bad.go":       "package bad\n\nfunc Loop(n int) int {\n\tfor {\n\t\tif n <= 0 {\n\t\t\treturn n\n\t\t}\n\t\tn--\n\t}\n}\n",
 		"viabad/viabad.go": "package viabad\n\nimport \"example.com/m/bad\"\n\nfunc H(n int) int { return bad.Loop(n) }\n",
 		"top/top.go":       "package top\n\nimport \"example.com/m/viabad\"\n\nfunc K(n int) int { return viabad.H(n) }\n",
 	})

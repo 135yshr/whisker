@@ -565,7 +565,7 @@ type Go gives it. A Go `uint`, `uint64` or `uintptr` is a `UInt` (a parameter ta
 it. See [Go packages](spec.md#importing-a-go-package).
 
 A pure `fn` may call a Go function of the program's own module that Whisker
-reads completely (strings, structs, methods, and loops that search or fold, one inside another too, with `break` and `continue`, are read; slices,
+reads completely (strings, structs, methods, and loops that search or fold, one inside another too, with `break` and `continue`, are read, and so is `for cond { ... }` outside any loop, which `verify` asks to end: a measure that falls at each iteration is looked for (`b - a` for `a < b`, an integer it carries, the length of a slice it carries), and where none is shown to, `unknown` names the loop, `the loop of lib.Spin at lib/lib.go:33 ends`; slices,
 maps, floating point and calls outside the module are not, among other things);
 a sentinel error of the module, `var ErrX = errors.New("…")`, is the `String`
 `pkg.errX`, its message. `whisker verify` expands such a call into what the Go function
@@ -680,8 +680,8 @@ its `requires` allows. A Go loop that `verify` reads is a definition of its own
 none): a search gives what its body returns, a fold the
 variables it assigns, and a loop inside a loop is a definition of its own too
 (`lib.F.loop2`); a `continue` is the call for the next index, and a `break` the
-loop's end (`none` of a search, the variables of a fold). A range over the runes of a string, which `verify` reads,
-is not written yet: its function is skipped with the reason. Go's `s[i]` of a string is its byte, a `UInt8`, and
+loop's end (`none` of a search, the variables of a fold). A range over the runes of a string and a loop with only a condition, which `verify` reads,
+are not written yet: the function is skipped with the reason. Go's `s[i]` of a string is its byte, a `UInt8`, and
 `s[i:j]` its bytes, with `.error .index` out of range. A Go slice or array is a `List` (`xs.set i v` for
 `xs[i] = v`, `xs ++ [a]` for `append`), and a `map[string]T` an `Option` of its entries sorted by key, so two
 maps with the same entries are equal; writing to a nil map gives `.error .nil`. A Go function of several

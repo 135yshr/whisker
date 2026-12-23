@@ -1,0 +1,414 @@
+package verify
+
+import (
+	"fmt"
+	"maps"
+	"strings"
+
+	"github.com/135yshr/whisker/pkg/goreader"
+)
+
+// A loop with only a condition (goreader.While) runs its body while the
+// condition holds, each iteration from what the one before left in the
+// variables it carries, and nothing bounds how many times. It is said as a
+// fold over the count of its iterations, a number of its own:
+//
+//   - the body is translated once, with the condition worked out first, as an
+//     if !cond { break } before it, from a symbol of its own for each variable
+//     it carries; halts holds where the iteration returns, panics or breaks,
+//     the condition failing among them, and next is what the variables hold
+//     after an iteration that does not;
+//   - each variable is a function upto(k) of the count, defined by recursion
+//     as a fold's is (see goFold): what it held before the loop at 0, and next
+//     of upto(k-1) above, until an iteration halted, after which it keeps what
+//     that one left;
+//   - the loop halts at last, the first count from 0 on where the iteration
+//     halts, defined by recursion upwards and bounded by the largest count
+//     there is, which it is where no iteration halts; after the loop, each
+//     variable is upto(last+1), and the loop returns where the iteration at
+//     last returns, what it returns there;
+//   - what the body has to satisfy is asked at each count from 0 up to last,
+//     with each variable at upto of it, by a search of its own by recursion.
+//
+// That it ends is an obligation of its own: a measure of the variables it
+// carries falls, as a number of its type, at every iteration that runs on to
+// another (see measures). Every number of a type has finitely many below it, so
+// the iterations cannot go on for ever. Where no measure tried is shown to
+// fall, the obligation fails, and what rests on the loop is not proved: the
+// answer is unknown, with the loop named. Each obligation met after the loop
+// may assume that it ends, at a last below the largest count: an input on
+// which it does not end is then on no path, so a counterexample is a run that
+// ends.
+
+// whileSort is the sort of the count of a While's iterations: unsigned, and
+// wider than any count a measure allows. A measure is a number of at most 64
+// bits, which falls at every iteration that runs on to another, so a loop
+// shown to end halts at a count of at most 2^64, which 65 bits hold with room
+// for the count after it.
+var whileSort = sort{bits: 65}
+
+// whileLimit is the largest count of whileSort.
+const whileLimit = "(bvnot (_ bv0 65))"
+
+// endsKind is the kind of the obligation that a loop ends: one that fails
+// says the loop may not end, not that it does not.
+const endsKind = "ends"
+
+// measure is a number a loop's measure may be: term, of the variables the
+// loop carries as their symbols, and lt, the order it falls in.
+type measure struct {
+	term, lt string
+	sort     sort
+}
+
+// goWhile runs the loop s from env, and answers where it returns (or panics),
+// what it returns there and what the variables hold after it.
+func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val) (done string, results []val, after map[string]val, err error) {
+	if t.perElement > 0 {
+		return "", nil, nil, unsup("a loop of Go (in %s, %s) in a function given to map, filter or fold is not supported: the loop is said once, not for each element", fr.f.Qualified, s.At)
+	}
+	if len(t.goLoopVars) > 0 {
+		return "", nil, nil, unsup("%s: a loop with only a condition inside a loop of %s is not supported", s.At, fr.f.Qualified)
+	}
+	if holdsLoop(s.Body) {
+		return "", nil, nil, unsup("%s: a loop inside a loop with only a condition (in %s) is not supported yet", s.At, fr.f.Qualified)
+	}
+	pc0 := t.pc
+	inits := make([]val, len(s.Accs))
+	for i, name := range s.Accs {
+		v, ok := env[name]
+		if !ok || v.fn != nil || v.sort.isTuple() {
+			return "", nil, nil, unsup("%s: the loop in %s assigns %s, which is not supported as what a loop carries from one iteration to the next", s.At, fr.f.Qualified, name)
+		}
+		if !isAtom(v.term) {
+			v = t.define(goVar(fr.f, "loop."+name+".from"), v)
+		}
+		inits[i] = v
+	}
+	defMark, pendMark, reachedMark := len(t.defRecs), len(t.pendings), len(t.reached)
+	instMark, assumeMark := len(t.instances), len(t.assumptions)
+	is := whileSort
+	j := t.declare(goVar(fr.f, "loop.at"), is)
+	body := maps.Clone(env)
+	accs := make([]val, len(s.Accs))
+	accSyms := make([]string, len(s.Accs))
+	open := []val{j}
+	for i, name := range s.Accs {
+		accs[i] = t.declare(goVar(fr.f, "loop."+name), inits[i].sort)
+		accSyms[i] = accs[i].term
+		body[name] = accs[i]
+		open = append(open, accs[i])
+	}
+	// An iteration is reached where none before it halted: the body is
+	// translated with a symbol of its own for that, live, which each
+	// obligation and fact of the body binds once what halted is defined.
+	live := t.declare(goVar(fr.f, "loop.live"), boolSort)
+	check := &goreader.If{
+		Cond: &goreader.Unary{Op: "!", X: s.Cond, T: s.Cond.Type(), At: s.At},
+		Then: []goreader.Stmt{&goreader.Break{At: s.At}},
+		At:   s.At,
+	}
+	stmts := append([]goreader.Stmt{check}, s.Body...)
+	t.openLoop(defMark, open...)
+	if s.Strings {
+		t.goStrLoop++
+	}
+	flow, err := t.goBlock(fr, stmts, body, and(pc0, live.term))
+	var ms []measure
+	if err == nil {
+		ms = t.measures(fr, s, body, accs)
+	}
+	if s.Strings {
+		t.goStrLoop--
+	}
+	t.closeLoop(len(open))
+	t.pc = pc0
+	if err != nil {
+		return "", nil, nil, err
+	}
+	end := t.iterationEnd(fr, flow)
+	// The functions of the iteration are written in the scope of the body's
+	// definitions, those up to here: the ones made below are of the loop.
+	bodyEnd := len(t.defRecs)
+
+	// The iteration as functions of the count and the variables: whether it
+	// halts, what it leaves in each variable, whether it returns and what.
+	var params strings.Builder
+	fmt.Fprintf(&params, "((%s %s)", j.term, is.smt())
+	for _, a := range accs {
+		fmt.Fprintf(&params, " (%s %s)", a.term, a.sort.smt())
+	}
+	params.WriteString(")")
+	fun := func(base string, s sort, term string) string {
+		name := t.fresh(goVar(fr.f, base))
+		t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s %s %s)", name, params.String(), s.smt(), t.letSpan(defMark, bodyEnd, term)))
+		return name
+	}
+	app := func(fn, at string, state []string) string {
+		return fmt.Sprintf("(%s %s %s)", fn, at, strings.Join(append([]string{}, state...), " "))
+	}
+	if len(accs) == 0 {
+		app = func(fn, at string, _ []string) string { return fmt.Sprintf("(%s %s)", fn, at) }
+	}
+	halts := fun("loop.halts", boolSort, or(flow.done, flow.brk))
+	nexts := make([]string, len(s.Accs))
+	for i, name := range s.Accs {
+		v, ok := end[name]
+		if !ok {
+			// No path runs on to another iteration: the variables are what
+			// they were, and are never read again.
+			v = accs[i]
+		}
+		if !v.sort.equal(inits[i].sort) {
+			return "", nil, nil, unsup("%s: the loop in %s leaves in %s something of another sort", s.At, fr.f.Qualified, name)
+		}
+		nexts[i] = fun("loop."+name+".next", v.sort, v.term)
+	}
+
+	zero := bvLit(0, is)
+	k := t.fresh("k")
+	prev := fmt.Sprintf("(bvsub %s %s)", k, bvLit(1, is))
+	broke := t.fresh(goVar(fr.f, "loop.halted"))
+	uptos := make([]string, len(s.Accs))
+	for i, name := range s.Accs {
+		uptos[i] = t.fresh(goVar(fr.f, "loop."+name+".upto"))
+	}
+	stateAt := func(at string) []string {
+		out := make([]string, len(uptos))
+		for i, u := range uptos {
+			out[i] = fmt.Sprintf("(%s %s)", u, at)
+		}
+		return out
+	}
+	heads := []string{fmt.Sprintf("(%s ((%s %s)) Bool)", broke, k, is.smt())}
+	bodies := []string{fmt.Sprintf("(ite (= %s %s) false (or (%s %s) %s))", k, zero, broke, prev, app(halts, prev, stateAt(prev)))}
+	for i := range s.Accs {
+		heads = append(heads, fmt.Sprintf("(%s ((%s %s)) %s)", uptos[i], k, is.smt(), inits[i].sort.smt()))
+		bodies = append(bodies, fmt.Sprintf("(ite (= %s %s) %s (ite (%s %s) (%s %s) %s))", k, zero, inits[i].term, broke, prev, uptos[i], prev, app(nexts[i], prev, stateAt(prev))))
+	}
+	t.defs = append(t.defs, fmt.Sprintf("(define-funs-rec (%s) (%s))", strings.Join(heads, " "), strings.Join(bodies, " ")))
+	// first takes, besides the count, a symbol it never reads, from: the
+	// solver unfolds a recursive function applied to values alone as far as
+	// it goes before anything else, which for first, of an input the loop
+	// does not end on, is through every count there is. The comparison with
+	// Go evaluates the model on an input, where that is what it is to do,
+	// and from is 0 there.
+	first := t.fresh(goVar(fr.f, "loop.first"))
+	from := zero
+	if !t.goModel {
+		from = t.declare(goVar(fr.f, "loop.from"), is).term
+	}
+	b := t.fresh("b")
+	t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s ((%s %s) (%s %s)) %s (ite %s %s (ite (= %s %s) %s (%s (bvadd %s %s) %s))))",
+		first, k, is.smt(), b, is.smt(), is.smt(), app(halts, k, stateAt(k)), k, k, whileLimit, whileLimit, first, k, bvLit(1, is), b))
+	last := t.define(goVar(fr.f, "loop.last"), val{term: fmt.Sprintf("(%s %s %s)", first, zero, from), sort: is})
+	hi := fmt.Sprintf("(bvadd %s %s)", last.term, bvLit(1, is))
+
+	done = "false"
+	if flow.done != "false" {
+		returns := fun("loop.returns", boolSort, flow.done)
+		found := and(fmt.Sprintf("(bvult %s %s)", last.term, whileLimit), app(returns, last.term, stateAt(last.term)))
+		done = t.define(goVar(fr.f, "loop.found"), val{term: found, sort: boolSort}).term
+		for i, r := range flow.results {
+			name := fun(fmt.Sprintf("loop.result%d", i+1), r.sort, r.term)
+			results = append(results, val{term: app(name, last.term, stateAt(last.term)), sort: r.sort})
+		}
+	}
+
+	// An obligation of the body is broken at some count up to last, with the
+	// variables as the loop has left them there: it is asked as a search by
+	// recursion from 0 up, each count given, which stops where the iteration
+	// halts, as first does. The solver unfolds upto at a count it picks no
+	// further than it unfolds first, and could not tell, of a count up to
+	// last, that none breaks it; nor, told to stop at last, would it work
+	// last out before it unfolded the search further.
+	isLive := fmt.Sprintf("(not (%s %s))", broke, j.term)
+	binds := []string{fmt.Sprintf("(%s %s)", j.term, k)}
+	for a := range s.Accs {
+		binds = append(binds, fmt.Sprintf("(%s (%s %s))", accs[a].term, uptos[a], k))
+	}
+	for i := pendMark; i < len(t.pendings); i++ {
+		p := &t.pendings[i]
+		at := fmt.Sprintf("(let (%s) (let ((%s %s)) %s))", strings.Join(binds, " "), live.term, isLive, t.letSpan(defMark, bodyEnd, p.goal))
+		search := t.fresh(goVar(fr.f, "loop.breaks"))
+		t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s ((%s %s) (%s %s)) Bool (or %s (ite (or %s (= %s %s)) false (%s (bvadd %s %s) %s))))",
+			search, k, is.smt(), b, is.smt(), at, app(halts, k, stateAt(k)), k, whileLimit, search, k, bvLit(1, is), b))
+		p.goal = fmt.Sprintf("(%s %s %s)", search, zero, from)
+	}
+	t.bindSince(live.term, isLive, pendMark, reachedMark)
+
+	// What is said of the variables as the body reads them, the bounds on
+	// the lengths of lists and the lemmas said of the lists it makes, holds of
+	// any values: the obligation that the loop ends, of states of its own,
+	// is asked with it said of those.
+	var facts []string
+	for _, f := range t.instances[instMark:] {
+		if t.dependsOn(f, accSyms) {
+			facts = append(facts, f)
+		}
+	}
+	for _, a := range t.assumptions[assumeMark:] {
+		if t.lenBounds[a] && t.dependsOn(a, accSyms) {
+			facts = append(facts, a)
+		}
+	}
+	of := func(state []string) string {
+		if len(facts) == 0 {
+			return "true"
+		}
+		binds := []string{fmt.Sprintf("(%s %s)", j.term, zero)}
+		for i, a := range accs {
+			binds = append(binds, fmt.Sprintf("(%s %s)", a.term, state[i]))
+		}
+		return fmt.Sprintf("(let (%s) (let ((%s true)) %s))", strings.Join(binds, " "), live.term, t.letSpan(defMark, bodyEnd, and(facts...)))
+	}
+	t.ends(fr, s, pc0, params.String(), defMark, bodyEnd, halts, nexts, accs, ms, app, of)
+	// Where the loop is reached, it ends: asserted after the obligation that
+	// it does, which may not rest on it.
+	if !t.inContract || t.expand {
+		t.reached = append(t.reached, t.guard(fmt.Sprintf("(bvult %s %s)", last.term, whileLimit)))
+	}
+
+	t.goLoops = append(t.goLoops, goLoop{at: j.term, lo: zero, hi: hi, sort: is, strs: s.Strings, pc: pc0, fold: true, mark: defMark, accs: accSyms, uptos: uptos})
+	if results != nil && !t.inContract && t.lamDepth == 0 {
+		sym := t.define("go_ret", val{term: and(pc0, done), sort: boolSort}).term
+		t.goTraces = append(t.goTraces, goTrace{sym: sym, text: fmt.Sprintf("%s returned in the loop at %s", fr.f.Qualified, s.At), after: len(t.pendings)})
+	}
+	after = maps.Clone(env)
+	for i, name := range s.Accs {
+		after[name] = val{term: fmt.Sprintf("(%s %s)", uptos[i], hi), sort: inits[i].sort}
+	}
+	return done, results, after, nil
+}
+
+// ends records the obligation that the loop s ends: for some measure of ms,
+// no iteration that runs on to another, which runs on in turn, leaves it where
+// it does not fall. Each measure is asked of a state of its own, the variables
+// symbols of their own, so the goal holds only where every measure fails: where
+// the solver shows it cannot, one of them falls at every such iteration. With
+// no measure, the goal is that two iterations run on, one after the other: a
+// loop whose body halts at its first or second iteration ends.
+//
+// What of says of a state, which holds of any, is said of each state and the
+// state after it.
+func (t *translator) ends(fr *goFrame, s *goreader.While, pc0, params string, defMark, bodyEnd int, halts string, nexts []string, accs []val, ms []measure, app func(fn, at string, state []string) string, of func(state []string) string) {
+	if t.inContract {
+		return
+	}
+	zero := bvLit(0, whileSort)
+	tried := []*measure{nil}
+	if len(ms) > 0 {
+		tried = tried[:0]
+		for i := range ms {
+			tried = append(tried, &ms[i])
+		}
+	}
+	var goals []string
+	for _, m := range tried {
+		state := make([]string, len(accs))
+		for i, a := range accs {
+			state[i] = t.declare(goVar(fr.f, "loop.state."+s.Accs[i]), a.sort).term
+		}
+		next := make([]string, len(accs))
+		for i := range accs {
+			next[i] = app(nexts[i], zero, state)
+		}
+		goal := []string{of(state), of(next), not(app(halts, zero, state)), not(app(halts, zero, next))}
+		if m != nil {
+			name := t.fresh(goVar(fr.f, "loop.measure"))
+			t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s %s %s)", name, params, m.sort.smt(), t.letSpan(defMark, bodyEnd, m.term)))
+			goal = append(goal, not(fmt.Sprintf("(%s %s %s)", m.lt, app(name, zero, next), app(name, zero, state))))
+		}
+		goals = append(goals, and(goal...))
+	}
+	t.pendings = append(t.pendings, pending{
+		kind: endsKind, desc: fmt.Sprintf("the loop of %s at %s ends", fr.f.Qualified, s.At),
+		goal:   and(pc0, and(goals...)),
+		assume: t.assume, reached: len(t.reached),
+	})
+}
+
+// measures are the numbers tried as the measure of the loop s, of the
+// variables it carries (accs, as they are in env): for each comparison the
+// condition makes, alone or in a conjunction, the difference of its sides that
+// is positive where it holds (b - a for a < b or a <= b, a - b for a > b or a
+// >= b, both for a != b), then each integer the loop carries, and the length of
+// each slice or string it carries. One that reads none of the variables cannot
+// fall, and is not tried. What working them out asks is not an obligation: the
+// condition asks it again, where it is one.
+func (t *translator) measures(fr *goFrame, s *goreader.While, env map[string]val, accs []val) []measure {
+	pendings, reached := len(t.pendings), len(t.reached)
+	defer func() { t.pendings, t.reached = t.pendings[:pendings], t.reached[:reached] }()
+	syms := make([]string, len(accs))
+	for i, a := range accs {
+		syms[i] = a.term
+	}
+	var out []measure
+	seen := map[string]bool{}
+	add := func(term, lt string, so sort) {
+		if seen[term] || !t.dependsOn(term, syms) {
+			return
+		}
+		seen[term] = true
+		out = append(out, measure{term: term, lt: lt, sort: so})
+	}
+	var conjuncts func(e goreader.Expr)
+	conjuncts = func(e goreader.Expr) {
+		b, ok := e.(*goreader.Binary)
+		if !ok {
+			return
+		}
+		if b.Op == "&&" {
+			conjuncts(b.X)
+			conjuncts(b.Y)
+			return
+		}
+		switch b.Op {
+		case "<", "<=", ">", ">=", "!=":
+		default:
+			return
+		}
+		x, err := t.goExpr(fr, b.X, env)
+		if err != nil || !x.sort.isInt() {
+			return
+		}
+		y, err := t.goExpr(fr, b.Y, env)
+		if err != nil || !y.sort.equal(x.sort) {
+			return
+		}
+		up := fmt.Sprintf("(bvsub %s %s)", y.term, x.term)
+		down := fmt.Sprintf("(bvsub %s %s)", x.term, y.term)
+		unsigned := sort{bits: x.sort.bits}
+		switch b.Op {
+		case "<", "<=":
+			add(up, "bvult", unsigned)
+		case ">", ">=":
+			add(down, "bvult", unsigned)
+		default:
+			add(up, "bvult", unsigned)
+			add(down, "bvult", unsigned)
+		}
+	}
+	conjuncts(s.Cond)
+	for _, a := range accs {
+		switch {
+		case a.sort.isInt() && a.sort.signed:
+			add(a.term, "bvslt", a.sort)
+		case a.sort.isInt():
+			add(a.term, "bvult", a.sort)
+		case a.sort.isList():
+			n := t.lengthOf(a)
+			add(n.term, "bvslt", n.sort)
+		case a.sort.isStr:
+			n := t.stringLength(a)
+			if n.sort.isInt() {
+				lt := "bvult"
+				if n.sort.signed {
+					lt = "bvslt"
+				}
+				add(n.term, lt, n.sort)
+			}
+		}
+	}
+	return out
+}

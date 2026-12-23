@@ -43,6 +43,16 @@ func isListBuiltin(name string) bool {
 	return false
 }
 
+// letSpan writes term in the scope of the defs made from mark up to end, as
+// letIn does.
+func (t *translator) letSpan(mark, end int, term string) string {
+	for i := end - 1; i >= mark; i-- {
+		d := t.defRecs[i]
+		term = fmt.Sprintf("(let ((%s %s)) %s)", d.name, d.term, term)
+	}
+	return term
+}
+
 // letIn writes term in the scope of the defs made since mark, as nested lets,
 // so that the result stands without them.
 func (t *translator) letIn(mark int, term string) string {

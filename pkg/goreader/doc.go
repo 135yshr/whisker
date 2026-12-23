@@ -39,7 +39,8 @@
 //     that assigns variables declared outside it carries them from one
 //     iteration to the next (a fold, see For). A loop may be inside a loop,
 //     and its body may break or continue, without a label, but not break in
-//     a switch.
+//     a switch. A loop with only a condition, for cond { ... }, is read
+//     outside any loop (While): nothing bounds how many times it runs.
 //   - expressions: integer and bool values, + - * / % & | ^ &^ << >>, unary - ^
 //     !, comparisons, && and || (short-circuit), conversions between integer
 //     types, and constants and iota, which are folded to the value go/types

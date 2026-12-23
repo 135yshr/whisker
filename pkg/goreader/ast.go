@@ -283,6 +283,21 @@ type For struct {
 	At      Pos
 }
 
+// While is `for Cond { Body }`: Cond is worked out before each iteration, and
+// the loop ends where it is false, or at an iteration that returns, panics or
+// breaks. It has no index of its own. Accs are the variables declared outside
+// the loop that its body assigns, as in For, which the next iteration starts
+// from and which Cond reads. Nothing bounds how many times it runs: whether it
+// ends is for whoever reads it to show (see the verify package). A While is not
+// inside a loop, and Strings is as in For.
+type While struct {
+	Cond    Expr
+	Body    []Stmt
+	Accs    []string
+	Strings bool
+	At      Pos
+}
+
 // Break ends the loop it is in, the innermost; what the variables the loop
 // carries hold there is what they hold after it.
 type Break struct{ At Pos }
@@ -295,6 +310,7 @@ func (*Assign) stmt()   {}
 func (*Break) stmt()    {}
 func (*Continue) stmt() {}
 func (*For) stmt()      {}
+func (*While) stmt()    {}
 func (*If) stmt()       {}
 func (*Return) stmt()   {}
 func (*Panic) stmt()    {}
