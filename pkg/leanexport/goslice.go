@@ -200,7 +200,7 @@ func (t *goTranslator) inRange(x *goreader.Index) bool {
 	if lit, ok := x.I.(*goreader.Lit); ok && lit.Int != nil && x.X.Type().Kind == goreader.ArrayKind {
 		return true
 	}
-	if t.loop == nil {
+	if t.loop == nil || t.loop.s == nil {
 		return false
 	}
 	held, ok := x.X.(*goreader.Var)

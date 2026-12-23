@@ -684,8 +684,7 @@ its `requires` allows. A Go loop that `verify` reads is a definition of its own
 none): a search gives what its body returns, a fold the
 variables it assigns, and a loop inside a loop is a definition of its own too
 (`lib.F.loop2`); a `continue` is the call for the next index, and a `break` the
-loop's end (`none` of a search, the variables of a fold). A range over the runes of a string and a loop with only a condition or none, which `verify` reads,
-are not written yet: the function is skipped with the reason. Go's `s[i]` of a string is its byte, a `UInt8`, and
+loop's end (`none` of a search, the variables of a fold). A range over the runes of a string is not written yet: the function is skipped with the reason. A loop with only a condition, or none, is a definition that takes what its body reads and the variables it carries, and calls itself with what an iteration leaves in them (`lib.Halve.loop1 n c`); it is written with no termination proof, which `prove` asks for (`### termination lib.Halve.loop1`), as Lean must be shown that it ends on every input. Go's `s[i]` of a string is its byte, a `UInt8`, and
 `s[i:j]` its bytes, with `.error .index` out of range. A Go slice or array is a `List` (`xs.set i v` for
 `xs[i] = v`, `xs ++ [a]` for `append`), and a `map[string]T` an `Option` of its entries sorted by key, so two
 maps with the same entries are equal; writing to a nil map gives `.error .nil`. A Go function of several
