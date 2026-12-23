@@ -659,6 +659,9 @@ func genOf(s leanexport.Shape) (rttesting.Gen, bool) {
 		case leanexport.ShapeList:
 			el, ok := typeName(s.Elems[0])
 			return "list[" + el + "]", ok
+		case leanexport.ShapeDict:
+			el, ok := typeName(s.Elems[0])
+			return "dict[" + el + "]", ok
 		case leanexport.ShapeTuple:
 			parts := make([]string, len(s.Elems))
 			for i, e := range s.Elems {

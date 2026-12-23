@@ -6,10 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -152,6 +154,8 @@ func leanTypeOf(ns string, s leanexport.Shape) string {
 		return "(" + name + ")"
 	case leanexport.ShapeMap:
 		return "(Option (List ((List UInt8) × " + leanTypeOf(ns, s.Elems[0]) + ")))"
+	case leanexport.ShapeDict:
+		return "(" + ns + ".Dict " + leanTypeOf(ns, s.Elems[0]) + ")"
 	}
 	return "Unit"
 }
@@ -265,6 +269,20 @@ func leanLiteral(ns string, s leanexport.Shape, v rt.Value) (string, error) {
 			}
 			return "(some [" + strings.Join(parts, ", ") + "] : " + leanTypeOf(ns, s) + ")", nil
 		}
+	case leanexport.ShapeDict:
+		if m, ok := v.(*rt.Map); ok {
+			parts := make([]string, 0, len(m.Items))
+			for _, k := range slices.Sorted(maps.Keys(m.Items)) {
+				entry := []rt.Value{rt.NewString(k), m.Items[k]}
+				shapes := []leanexport.Shape{{Kind: leanexport.ShapeBytes}, s.Elems[0]}
+				lit, err := literals(ns, entry, func(j int) leanexport.Shape { return shapes[j] }, "(", ")")
+				if err != nil {
+					return "", err
+				}
+				parts = append(parts, lit)
+			}
+			return "({ entries := [" + strings.Join(parts, ", ") + "] } : " + leanTypeOf(ns, s) + ")", nil
+		}
 	case leanexport.ShapeOption:
 		if l, ok := v.(*rt.List); ok && len(l.Items) == 0 {
 			return "none", nil
@@ -357,6 +375,11 @@ func encoder(ns string, s leanexport.Shape, x string, n *int) string {
 		key := encoder(ns, leanexport.Shape{Kind: leanexport.ShapeBytes}, e+".1", n)
 		return fmt.Sprintf(`(match %s with | none => "nil" | some %s => "{" ++ String.intercalate "," (List.map (fun (%s : (List UInt8) × %s) => %s ++ ":" ++ %s) %s) ++ "}")`,
 			x, entries, e, leanTypeOf(ns, s.Elems[0]), key, encoder(ns, s.Elems[0], e+".2", n), entries)
+	case leanexport.ShapeDict:
+		e := fresh()
+		key := encoder(ns, leanexport.Shape{Kind: leanexport.ShapeBytes}, e+".1", n)
+		return fmt.Sprintf(`("%%{" ++ String.intercalate "," (List.map (fun (%s : (List UInt8) × %s) => %s ++ ":" ++ %s) (%s).entries) ++ "}")`,
+			e, leanTypeOf(ns, s.Elems[0]), key, encoder(ns, s.Elems[0], e+".2", n), x)
 	case leanexport.ShapeStruct:
 		v := fresh()
 		parts := make([]string, len(s.Fields))
