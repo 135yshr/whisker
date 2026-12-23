@@ -66,6 +66,9 @@ func TestAValueOfAnotherTypeIsRefused(t *testing.T) {
 	for name, tc := range map[string]struct{ src, want string }{
 		"put":           {"fn f(d Dict[Int]) Dict[Int] {\n  put(d, \"a\", \"x\")\n}\n", "is not of the type the dict holds"},
 		"put a literal": {"fn f(d Dict[UInt]) Dict[UInt] {\n  put(d, \"a\", 1)\n}\n", "is not of the type the dict holds"},
+		"put a UInt":    {"fn f(d Dict[Int]) Dict[Int] {\n  put(d, \"a\", 1u)\n}\n", "is not of the type the dict holds"},
+		"put Some UInt": {"fn f(d Dict[Option[Int]]) Dict[Option[Int]] {\n  put(d, \"a\", Some(1u))\n}\n", "is not of the type the dict holds"},
+		"a mixed one":   {"fn f() Dict[Int]\n  ensures true\n{\n  {\"a\": 1, \"b\": 2u}\n}\n", "is not of the type the dict holds"},
 		"a literal":     {"fn f() Dict[UInt]\n  ensures true\n{\n  {\"a\": 1}\n}\n", "is not of the type the dict holds"},
 		"a field":       {box + "fn f() Box {\n  Box({\"a\": \"x\"})\n}\n", "is not of the type the dict holds"},
 		"a result":      {"fn f() Dict[Int] {\n  d := {\"a\": \"x\"}\n  d\n}\n", "another type"},

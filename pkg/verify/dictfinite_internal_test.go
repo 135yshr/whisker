@@ -37,6 +37,7 @@ func TestTheFiniteTemplateReachesADictInARecord(t *testing.T) {
 			var v *Verification
 			for _, s := range prog.Stmts {
 				if f, ok := s.(*ast.FuncStmt); ok && f.Name == "f" {
+					var err error
 					if v, err = Translate(prog, info, f); err != nil {
 						t.Fatal(err)
 					}

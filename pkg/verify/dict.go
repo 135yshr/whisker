@@ -131,10 +131,14 @@ func (t *translator) dictLit(e *ast.MapLit, env scope, hint *sort) (val, error) 
 // holds values of the sort vs, or of any a dict can hold when vs is nil.
 func (t *translator) dictEntry(e, value ast.Expr, env scope, vs *sort) (val, error) {
 	// A literal is an Int in a run, whatever stands beside it, so where the
-	// dict holds a UInt the value is read with no hint and has to be one.
+	// dict holds a UInt the value is read with no hint and has to be one. A
+	// UInt literal is a UInt in the same way, where the dict holds an Int.
 	hint := vs
-	if vs != nil && intKinds(*vs, map[*dataSort]bool{}).unsigned {
-		hint = nil
+	if vs != nil {
+		kinds := intKinds(*vs, map[*dataSort]bool{})
+		if kinds.unsigned || kinds.signed && writesUInt(value) {
+			hint = nil
+		}
 	}
 	v, err := t.expr(value, env, hint)
 	if err != nil {
@@ -147,6 +151,16 @@ func (t *translator) dictEntry(e, value ast.Expr, env scope, vs *sort) (val, err
 		return val{}, unsup("a value of %s is not of the type the dict holds", ast.ExprString(e))
 	}
 	return v, nil
+}
+
+// writesUInt reports whether a UInt literal is written anywhere in e.
+func writesUInt(e ast.Expr) bool {
+	for n := range ast.Preorder(e) {
+		if _, ok := n.(*ast.UIntLit); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // emptyDictOf is the dict with no key that holds values of the sort.
