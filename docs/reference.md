@@ -636,7 +636,8 @@ A sum type, a new type and an alias take no clauses, and a type takes no
 proves that what pure functions make meets the clauses, and reports a line for
 each such type (see the [specification](spec.md#types-with-clauses)); what
 effect functions, tests and the top level make is checked when it runs, not
-proved, and a generic function that makes one leaves the type unknown.
+proved, and a generic function that makes one leaves the type unknown. A generic
+type that no verified function uses is reported as skipped.
 `whisker export lean` and `whisker prove` do not read a type's clauses yet, and
 skip a function that takes or makes such a value.
 
