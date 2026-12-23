@@ -40,6 +40,23 @@ func TestRulesReadContractClauses(t *testing.T) {
 			"fn small(n Int) Int\n  requires find([n], fn(v) {\n    if v > 0 {}\n    true\n  }) == None\n{\n  n\n}\n",
 			"empty-block", "if block has an empty body"},
 	}
+	// The f of `x ? f` is read as well, in a clause and in a body.
+	const tried = "    wrap := fn(e String) { e }\n    v := parse(\"1\") ? wrap\n    Ok(v)\n"
+	const taken = "    v := parse(\"1\") ? fn(len) { len }\n    Ok(v)\n"
+	const again = "    e := \"\"\n    v := parse(e) ? fn(x) {\n      e := x\n      e\n    }\n    Ok(v)\n"
+	for _, in := range []struct{ name, before, after string }{
+		{"requires", "fn small(n Int) Int\n  requires (fn() {\n", "  })() == Ok(n)\n{\n  n\n}\n"},
+		{"ensures", "fn small(n Int) Int\n  ensures (fn() {\n", "  })() == Ok(n)\n{\n  n\n}\n"},
+		{"a body", "fn small() Result[Int, String] {\n", "}\n"},
+	} {
+		cases = append(cases, []struct{ name, src, rule, want string }{
+			{"a name used after ? in " + in.name, in.before + tried + in.after, "unused-var", ""},
+			{"a builtin taken after ? in " + in.name, in.before + taken + in.after,
+				"shadows-builtin", `parameter "len" shadows the builtin len`},
+			{"an outer name bound again after ? in " + in.name, in.before + again + in.after,
+				"shadows-outer", `"e" is bound again here`},
+		}...)
+	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

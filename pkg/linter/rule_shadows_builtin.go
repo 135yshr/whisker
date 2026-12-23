@@ -156,6 +156,9 @@ func (s *shadowChecker) checkExpr(expr ast.Expr) {
 		s.checkExpr(e.Right)
 	case *ast.TryExpr:
 		s.checkExpr(e.X)
+		if e.Map != nil {
+			s.checkExpr(e.Map)
+		}
 	case *ast.MatchExpr:
 		s.checkExpr(e.Subject)
 		if e.Try != nil {

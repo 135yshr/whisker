@@ -228,6 +228,9 @@ func (c *unusedChecker) checkExpr(expr ast.Expr) {
 		c.checkExpr(e.Right)
 	case *ast.TryExpr:
 		c.checkExpr(e.X)
+		if e.Map != nil {
+			c.checkExpr(e.Map)
+		}
 	case *ast.MatchExpr:
 		c.checkExpr(e.Subject)
 		if e.Try != nil {
