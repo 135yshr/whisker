@@ -368,6 +368,8 @@ var genericBuiltins = func() map[string]types.FuncType {
 		"head":      sig(opt, listA),
 		"find":      sig(opt, listA, fn(types.BoolType{}, a)),
 		"get":       sig(opt, types.MapType{Val: a}, types.StringType{}),
+		"put":       sig(types.MapType{Val: a}, types.MapType{Val: a}, types.StringType{}, a),
+		"remove":    sig(types.MapType{Val: a}, types.MapType{Val: a}, types.StringType{}),
 		"unwrapOr":  sig(a, opt, a),
 		"tail":      sig(listA, listA),
 		"append":    sig(listA, listA, a),

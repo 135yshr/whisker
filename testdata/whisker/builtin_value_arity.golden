@@ -27,6 +27,9 @@
 <fn each>
 <fn flatMap>
 <fn keys>
+<fn get>
+<fn put>
+<fn remove>
 <Decoder>
 <Decoder>
 <Decoder>

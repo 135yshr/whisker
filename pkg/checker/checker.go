@@ -2095,6 +2095,8 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 				return types.ListType{Elem: types.AnyType{}}
 			case "keys":
 				return types.ListType{Elem: types.StringType{}}
+			case "put", "remove":
+				return types.MapType{Val: types.AnyType{}}
 			case "print":
 				return types.UnitType{}
 			// exit does not come back, so it has no result worth a type. It still
