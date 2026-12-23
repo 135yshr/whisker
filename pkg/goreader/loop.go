@@ -12,17 +12,14 @@ import (
 )
 
 // searchLoop says what a loop that is read is.
-const searchLoop = "a loop is read only as for i := a; i < b; i++ { ... }, for i := range n, for i, x := range xs or for cond { ... }, whose body may return or assign variables declared outside it"
+const searchLoop = "a loop is read only as for i := a; i < b; i++ { ... }, for i := range n, for i, x := range xs, for cond { ... } or for { ... }, whose body may return or assign variables declared outside it"
 
 // forStmt reads `for i := a; i < b; i++ { ... }`: i is declared by the loop
 // and assigned by nothing but its post statement, b does not read i, and the
-// body is read as a search or a fold (see For). A loop with only a condition is
-// a While (see whileStmt).
+// body is read as a search or a fold (see For). A loop with only a condition,
+// or with none, is a While (see whileStmt).
 func (t *fn) forStmt(s *ast.ForStmt) Stmt {
 	if s.Init == nil && s.Post == nil {
-		if s.Cond == nil {
-			t.reject(s.Pos(), "a loop without a condition is not read: %s", searchLoop)
-		}
 		return t.whileStmt(s)
 	}
 	init, ok := s.Init.(*ast.AssignStmt)
@@ -63,18 +60,27 @@ func (t *fn) forStmt(s *ast.ForStmt) Stmt {
 }
 
 // whileStmt reads `for cond { ... }`, outside any loop: cond is read in the
-// loop, as its body is, since Go works it out before each iteration.
+// loop, as its body is, since Go works it out before each iteration. `for {
+// ... }` is read as `for true { ... }`, which only a return, a panic or a
+// break ends.
 func (t *fn) whileStmt(s *ast.ForStmt) *While {
 	if t.loop != nil {
+		if s.Cond == nil {
+			t.reject(s.Pos(), "a loop without a condition inside a loop is not read: %s", searchLoop)
+		}
 		t.reject(s.Pos(), "a loop with only a condition inside a loop is not read: %s", searchLoop)
 	}
 	visible := t.visible(s.Pos())
 	var cond Expr
 	stmts, accs, strs, _ := t.inLoop(s.Pos(), s.Body, func() []Stmt {
-		cond = t.expr(s.Cond)
+		if s.Cond == nil {
+			cond = &Lit{Bool: true, T: Type{Kind: Bool, Go: "bool"}, At: t.pos(s.Pos())}
+		} else {
+			cond = t.expr(s.Cond)
+		}
 		return t.block(s.Body.List)
 	})
-	return &While{Cond: cond, Body: stmts, Accs: accs, Strings: strs, At: t.pos(s.Pos()), Visible: visible}
+	return &While{Cond: cond, NoCond: s.Cond == nil, Body: stmts, Accs: accs, Strings: strs, At: t.pos(s.Pos()), Visible: visible}
 }
 
 // visible are the variables of the function read so far that are in scope at

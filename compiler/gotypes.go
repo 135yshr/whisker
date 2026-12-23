@@ -80,7 +80,7 @@ func (g *goPackages) LoopScope(path, name, at string) (map[string]types.Type, er
 	}
 	w := f.WhileAt(at)
 	if w == nil {
-		return nil, fmt.Errorf("no loop with only a condition (for cond { ... }) of %s starts at %s", f.Qualified, at)
+		return nil, fmt.Errorf("no loop with only a condition or none (for cond { ... } or for { ... }) of %s starts at %s", f.Qualified, at)
 	}
 	scope := make(map[string]types.Type, len(w.Visible))
 	for _, v := range w.Visible {

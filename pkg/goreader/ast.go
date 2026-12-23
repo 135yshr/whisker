@@ -292,9 +292,10 @@ type For struct {
 // ends is for whoever reads it to show (see the verify package). A While is not
 // inside a loop, and Strings is as in For. Visible are the variables of the
 // function in scope where the loop starts, which an invariant of the loop may
-// name.
+// name. `for { Body }` is a While whose Cond is true, with NoCond set.
 type While struct {
 	Cond    Expr
+	NoCond  bool
 	Body    []Stmt
 	Accs    []string
 	Strings bool
