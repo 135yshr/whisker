@@ -316,6 +316,10 @@ func TestFormatWritesReduceAsFold(t *testing.T) {
 			"x := s.reduce(1)\n", ""},
 		"a binding is untouched": {
 			"reduce := 1\n", ""},
+		"a field a clause calls": {
+			"type T struct { reduce fn(Int) Bool }\n  requires reduce(1)\n", ""},
+		"a field a clause calls, named fold": {
+			"type T struct { fold fn(Int) Bool }\n  requires fold(1)\ny := reduce([1], 0, add)\n", ""},
 	})
 }
 

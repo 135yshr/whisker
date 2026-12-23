@@ -102,6 +102,12 @@ func (m *migration) survey(prog *ast.Program) {
 			for _, v := range n.Variants {
 				m.bound[v.Name] = true
 			}
+			// A clause names the fields, which so take those names over.
+			if len(n.Requires) > 0 {
+				for _, f := range n.Fields {
+					m.bound[f.Name] = true
+				}
+			}
 			for _, c := range n.Requires {
 				visit(c)
 			}
