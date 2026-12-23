@@ -1438,11 +1438,13 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		if typ == "" {
 			typ = rt
 		}
-		switch {
-		case kind != notInt:
-			typ = kind.lean()
-		case e.Op == token.EQ, e.Op == token.NEQ, e.Op == token.LT, e.Op == token.GT, e.Op == token.LTE, e.Op == token.GTE, e.Op == token.AND, e.Op == token.OR:
+		switch e.Op {
+		case token.EQ, token.NEQ, token.LT, token.GT, token.LTE, token.GTE, token.AND, token.OR:
 			typ = "Bool"
+		default:
+			if kind != notInt {
+				typ = kind.lean()
+			}
 		}
 		return wrap(l+" "+op+" "+r, p), typ, nil
 	case *ast.MemberExpr:
@@ -1533,7 +1535,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			if slices.Contains(lits, "") {
 				return "", "", unsup("the types of the elements of %s are not known", ast.ExprString(e))
 			}
-			typ = "(" + strings.Join(lits, " × ") + ")"
+			typ = strings.Join(lits, " × ")
 		} else if tt, ok := types.Unwrap(t.e.info.ExprTypes[e]).(types.TupleType); ok && t.dicts {
 			for i, el := range e.Elems {
 				if i < len(tt.Elems) {

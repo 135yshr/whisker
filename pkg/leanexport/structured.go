@@ -79,11 +79,15 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 		if !isLeanLiteral(p.Value) {
 			return "", nil, unsup("a value compared in a match that takes a list or a tuple apart (%s) is not supported", ast.ExprString(p.Value))
 		}
-		if t.dicts && ty != nil && types.IsAny(types.Unwrap(ty)) {
+		if t.dicts && (ty == nil || types.IsAny(types.Unwrap(ty))) {
 			return "", nil, unsup("a pattern %s of a value whose type is not known", ast.ExprString(p.Value))
 		}
 		if ty != nil {
-			if lt, why := t.e.leanType(ty); why == "" && !fitsLean(p.Value, lt) {
+			lt, why := t.e.leanType(ty)
+			if why == "" && neverMatches(p.Value, lt) {
+				return "", nil, unsup("a pattern %s never matches a value of the type %s: an Int and a UInt are not mixed", ast.ExprString(p.Value), lt)
+			}
+			if why == "" && !fitsLean(p.Value, lt) {
 				return "", nil, unsup("a pattern %s does not fit the type %s of what is matched", ast.ExprString(p.Value), lt)
 			}
 		}
@@ -141,6 +145,22 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 		return s, binds, nil
 	}
 	return "", nil, unsup("a pattern (%T) inside a list or tuple pattern is not supported", p)
+}
+
+// neverMatches reports whether e is an integer literal of the other signedness
+// than the Lean type. A run compares the two as different, where Lean would
+// read the literal in the type it stands at.
+func neverMatches(e ast.Expr, typ string) bool {
+	if u, ok := e.(*ast.UnaryExpr); ok {
+		e = u.Right
+	}
+	switch e.(type) {
+	case *ast.IntLit:
+		return typ == "Nat"
+	case *ast.UIntLit:
+		return typ == "Int"
+	}
+	return false
 }
 
 // takesApart reports whether a match takes a list, a tuple or a value of a

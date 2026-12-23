@@ -124,6 +124,28 @@ func TestADictIsTheLibrarysDict(t *testing.T) {
 	leanAccepts(t, r.Source)
 }
 
+// A value read out of a dict has a type the checker does not say; a comparison
+// of one is still a Bool, a tuple of one still its tuple, and a literal pattern
+// of its own type still a pattern.
+func TestWhatIsReadOutOfADictKeepsItsType(t *testing.T) {
+	t.Parallel()
+	r := export(t, `fn equal(d Dict[Int]) Bool { d["a"] == 1 }
+fn below(d Dict[UInt]) Bool { d["a"] < 2u }
+fn pair(d Dict[Int]) (Int, Int) { (d["a"], 1) }
+fn nested(d Dict[Int]) (Int, (Int, Int)) { (1, (d["a"], 1)) }
+fn first(d Dict[List[UInt]]) Int {
+  match get(d, "a") {
+    Some([0u]) => 1,
+    _ => 0
+  }
+}
+`, leanexport.Options{})
+	if len(r.Skipped) != 0 || len(r.Exported) != 5 {
+		t.Errorf("exported %v, skipped %v:\n%s", r.Exported, r.Skipped, r.Source)
+	}
+	leanAccepts(t, r.Source)
+}
+
 // What a Dict does not have in Lean, or what the checker does not tell apart
 // and Lean does, skips the function with the reason: never a definition that
 // does something else than the program.
@@ -145,6 +167,31 @@ fn twice() Dict[Int] { {"a": 1, "a": 2} }
 fn wrongPut(d Dict[Int]) Dict[Int] { put(d, "k", "s") }
 fn floatPut(d Dict[Float]) Dict[Float] { put(d, "k", 1) }
 fn untyped(d Dict) Int { 1 }
+fn uintPut(d Dict[Int]) Dict[Int] { put(d, "k", 1u) }
+fn inList(d Dict[List[UInt]]) Int {
+  match d["a"] {
+    [0] => 1,
+    _ => 0
+  }
+}
+fn inPair(d Dict[List[(UInt, Int)]]) Int {
+  match d["a"] {
+    [(0, 1)] => 1,
+    _ => 0
+  }
+}
+fn inOption(d Dict[UInt]) Int {
+  match get(d, "a") {
+    Some(0) => 1,
+    _ => 0
+  }
+}
+fn inSigned(d Dict[List[Int]]) Int {
+  match get(d, "a") {
+    Some([0u]) => 1,
+    _ => 0
+  }
+}
 fn runes(d Dict[Rune]) Int { 1 }
 fn mixedSum(d Dict[Int]) Bool { d["a"] == 1u }
 fn wrongReturn(d Dict[UInt]) Int { d["a"] }
@@ -187,6 +234,11 @@ fn apart(d Dict[List[UInt]]) Int {
 		"wrongPut":     "Int is wanted",
 		"floatPut":     "Float is wanted",
 		"untyped":      "value",
+		"uintPut":      "Int is wanted",
+		"inList":       "whose type is not known",
+		"inPair":       "whose type is not known",
+		"inOption":     "never matches",
+		"inSigned":     "never matches",
 		"runes":        "Rune",
 		"mixedSum":     "not known to be of one type",
 		"wrongReturn":  "Int is wanted",
@@ -279,10 +331,10 @@ func TestTheoremsAboutAStoreAreProved(t *testing.T) {
 		t.Fatalf("theorems %v, skipped %v:\n%s", r.Theorems, r.Skipped, r.Source)
 	}
 	for _, want := range []string{
-		"(s_range : ∀ e ∈ s.events, -2 ^ 63 ≤ e.n ∧ e.n < 2 ^ 63)",
+		"(s_range : ∀ e ∈ s.events, e.actor.length < 2 ^ 63 ∧ (-2 ^ 63 ≤ e.n ∧ e.n < 2 ^ 63))",
 		"(d_range : ∀ e ∈ d, -2 ^ 63 ≤ e ∧ e < 2 ^ 63)",
 	} {
-		if !strings.Contains(r.Source, want) && !strings.Contains(r.Source, "e.actor.length") {
+		if !strings.Contains(r.Source, want) {
 			t.Errorf("no %q:\n%s", want, r.Source)
 		}
 	}
