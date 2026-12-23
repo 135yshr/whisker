@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,7 +64,7 @@ func (c *Compiler) RunCall(srcPath string, source []byte, fn string, args []stri
 // it. prove asks it whether a run that stopped on a defect stopped in the
 // body of fn, or of a function it calls, or in which clause of its ensures.
 func (c *Compiler) RunCallChecking(srcPath string, source []byte, fn string, clauses []int, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
-	return c.runCall(srcPath, source, fn, args, raw, runes, func(decls []ast.Stmt) error {
+	return c.runCall(srcPath, source, fn, args, raw, runes, func(decls []ast.Stmt) ([]ast.Stmt, error) {
 		found := false
 		for _, s := range decls {
 			f, ok := s.(*ast.FuncStmt)
@@ -76,7 +77,7 @@ func (c *Compiler) RunCallChecking(srcPath string, source []byte, fn string, cla
 				found = true
 				for _, i := range clauses {
 					if i < 0 || i >= len(f.Ensures) {
-						return fmt.Errorf("error: %s has no ensures clause %d", fn, i+1)
+						return nil, fmt.Errorf("error: %s has no ensures clause %d", fn, i+1)
 					}
 					kept = append(kept, f.Ensures[i])
 					ids = append(ids, f.EnsuresID(i))
@@ -85,15 +86,43 @@ func (c *Compiler) RunCallChecking(srcPath string, source []byte, fn string, cla
 			f.Ensures, f.EnsuresIDs = kept, ids
 		}
 		if !found {
-			return fmt.Errorf("error: %s is not a function of the program", fn)
+			return nil, fmt.Errorf("error: %s is not a function of the program", fn)
 		}
-		return nil
+		return decls, nil
+	})
+}
+
+// RunRequires is RunCall of a function that has the parameters and the
+// requires of fn and does nothing else: "" is answered when they hold on
+// args, and what broke or stopped them when they do not. prove asks it whether
+// a run that stopped had entered fn.
+func (c *Compiler) RunRequires(srcPath string, source []byte, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
+	// A name the program does not have.
+	name := "requiresOf"
+	for bytes.Contains(source, []byte(name)) {
+		name += "X"
+	}
+	return c.runCall(srcPath, source, name, args, raw, runes, func(decls []ast.Stmt) ([]ast.Stmt, error) {
+		i := slices.IndexFunc(decls, func(s ast.Stmt) bool {
+			f, ok := s.(*ast.FuncStmt)
+			return ok && f.Name == fn
+		})
+		if i < 0 {
+			return nil, fmt.Errorf("error: %s is not a function of the program", fn)
+		}
+		only, err := c.parse("fn "+name+"() Bool { true }\n", filepath.Base(srcPath))
+		if err != nil {
+			return nil, err
+		}
+		f, g := decls[i].(*ast.FuncStmt), only.Stmts[0].(*ast.FuncStmt)
+		g.Params, g.Requires, g.RequiresIDs = f.Params, f.Requires, f.RequiresIDs
+		return append(decls, g), nil
 	})
 }
 
 // runCall is RunCall, with the program's declarations changed by checking,
 // when it is not nil, before the call is put after them.
-func (c *Compiler) runCall(srcPath string, source []byte, fn string, args []string, raw map[string]string, runes map[rune]rune, checking func([]ast.Stmt) error) (string, error) {
+func (c *Compiler) runCall(srcPath string, source []byte, fn string, args []string, raw map[string]string, runes map[rune]rune, checking func([]ast.Stmt) ([]ast.Stmt, error)) (string, error) {
 	name := filepath.Base(srcPath)
 	prog, err := c.parse(string(source), name)
 	if err != nil {
@@ -101,7 +130,7 @@ func (c *Compiler) runCall(srcPath string, source []byte, fn string, args []stri
 	}
 	prog.Stmts = declarationsOf(prog)
 	if checking != nil {
-		err = checking(prog.Stmts)
+		prog.Stmts, err = checking(prog.Stmts)
 		if err != nil {
 			return "", err
 		}

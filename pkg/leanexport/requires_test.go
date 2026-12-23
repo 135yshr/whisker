@@ -148,6 +148,19 @@ func TestATheoremRestsOnTheEnsuresOfWhatItReaches(t *testing.T) {
 		}
 	}
 
+	// Each call of itself checks every ensures of a function, and one that
+	// does not call itself rests on none of its own.
+	r = export(t, "fn down(n Int) Int\n  requires n >= 0\n  ensures result == 0\n  ensures n != 1\n{\n  if n == 0 { 0 } else { down(n - 1) }\n}\n\n"+
+		"fn once(n Int) Int\n  ensures result == n\n  ensures result != 1\n{\n  n\n}\n", withTheorems)
+	rests := map[string][]string{}
+	for _, th := range r.Theorems {
+		rests[th.Name] = th.Rests
+	}
+	if len(rests) != 4 || !slices.Equal(rests["down_ensures_1"], []string{"down_ensures_2"}) ||
+		!slices.Equal(rests["down_ensures_2"], []string{"down_ensures_1"}) || len(rests["once_ensures_1"]) > 0 {
+		t.Errorf("rests: %v", rests)
+	}
+
 	const unwritten = "fn post(d Dict[Int]) Int\n  ensures len(keys(d)) >= 0\n{\n  0\n}\n\n" +
 		"fn mid(d Dict[Int]) Int { post(d) }\n\n" +
 		"fn top(d Dict[Int]) Int\n  ensures result == 0\n{\n  mid(d)\n}\n\n" +

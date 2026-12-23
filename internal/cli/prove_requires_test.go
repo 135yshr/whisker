@@ -61,6 +61,57 @@ func TestProveDoesNotReportATheoremThatRestsOnAnUnprovedOne(t *testing.T) {
 	}
 }
 
+// The contracts of the file a test file tests are proved with that file, so a
+// theorem of the test file that rests on one says so, in prove and in
+// prove -check.
+func TestProveSaysWhatATestFileRestsOn(t *testing.T) {
+	t.Parallel()
+	dir := writeFiles(t, map[string]string{
+		"f.wsk": "fn post(n Int) Int\n  ensures result > 0\n{\n  n\n}\n\nfn plain(n Int) Int {\n  n\n}\n",
+		"f_test.wsk": "fn mid(n Int) Int {\n  post(n)\n}\n\nfn top(n Int) Int\n  ensures result == n\n{\n  mid(n)\n}\n\n" +
+			"fn apart(n Int) Int\n  ensures result == n\n{\n  plain(n)\n}\n\nfn propPlain(n Int) {\n  assert(plain(n) == n)\n}\n",
+	})
+	withProvers(t, func(context.Context, string) (string, error) {
+		return "### proof top_ensures_1\nrfl\n\n### proof apart_ensures_1\nrfl\n\n### proof propPlain_holds\nrfl\n", nil
+	}, leanTaking)
+	file, proofs := filepath.Join(dir, "f_test.wsk"), filepath.Join(dir, "f_test.lean")
+	want := "note: top_ensures_1 rests on the ensures of post, which this does not prove: whisker prove " + filepath.Join(dir, "f.wsk") + " does\n"
+	for _, args := range [][]string{{file, "-o", proofs, "-tries=1"}, {"-check", proofs, file}} {
+		var out, errOut strings.Builder
+		if code := runProve(envOf(t), args, &out, &errOut); code != 0 {
+			t.Fatalf("%v: code %d:\n%s", args, code, errOut.String())
+		}
+		if !strings.Contains(errOut.String(), want) || strings.Count(errOut.String(), "rests on") != 1 {
+			t.Errorf("%v:\n%s", args, errOut.String())
+		}
+	}
+}
+
+// A run that stops while it works out the requires of the function itself is
+// on an input its theorems say nothing of: it refuses none of them. One that
+// stops in the body does, though the requires could have stopped.
+func TestProveRefusesNothingOnAStopInTheFunctionsOwnRequires(t *testing.T) {
+	t.Parallel()
+	needTrial(t)
+	setenv(t, "WHISKER_PROP_COUNT", "20")
+	withProvers(t, func(context.Context, string) (string, error) {
+		return "### proof f_ensures_1\nrfl\n\n### proof d_ensures_1\nrfl\n", nil
+	}, leanTaking)
+	withSearch(t)
+	_, errOut, _ := proveFile(t, "fn g(n Int) Int\n  requires n == 0\n{\n  n\n}\n\n"+
+		"fn f(n Int) Int\n  requires g(n) == 0\n  ensures result == n\n{\n  n + 0\n}\n\n"+
+		"fn d(n Int) Int\n  requires 10 / n > 0\n  ensures result == n\n{\n  n + 0\n}\n\n"+
+		"fn h(n Int) Int\n  requires n / 2 == 0\n  ensures result == n\n{\n  g(n)\n}\n", "-tries=1", "-seed=1")
+	for _, not := range []string{"refused: f_ensures_1", "refused: d_ensures_1"} {
+		if strings.Contains(errOut, not) {
+			t.Errorf("%q in:\n%s", not, errOut)
+		}
+	}
+	if !strings.Contains(errOut, "refused: h_ensures_1 (counterexample)\n") {
+		t.Errorf("h is not refused:\n%s", errOut)
+	}
+}
+
 // check names a theorem whose definition reads requires that changed.
 func TestDefChangedSeesTheRequires(t *testing.T) {
 	t.Parallel()

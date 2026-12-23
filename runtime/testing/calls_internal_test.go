@@ -93,7 +93,8 @@ func TestServeCallsAnswersEachCall(t *testing.T) {
 // called have held, is one a Lean model says nothing of; one on the requires
 // of a function called is a defect of the model's.
 func TestServeCallsTellsWhereACallStopped(t *testing.T) {
-	t.Parallel()
+	// Not parallel: the marks are of the process, which serves one call at a
+	// time.
 	broken := func() {
 		rt.Violated(rt.KindRequires, "g", "n > 0", "f.wsk:1:1")
 	}
