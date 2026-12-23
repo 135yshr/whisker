@@ -407,8 +407,12 @@ type goTranslator struct {
 	scope   []param
 	loops   map[*goreader.For]*goLoopDef
 	order   []*goLoopDef
-	loop    *goLoop
-	reads   map[string]bool
+	// numbered is how many loops have been given a name; a translator of a
+	// loop's body keeps loops, order and numbered in its function's (root).
+	numbered int
+	root     *goTranslator
+	loop     *goLoop
+	reads    map[string]bool
 	// results is the number of results of the function.
 	results int
 	// early holds the nodes of the index of a write that gc computes before

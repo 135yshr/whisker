@@ -16,9 +16,6 @@ const searchLoop = "a loop is read only as for i := a; i < b; i++ { ... }, for i
 // and assigned by nothing but its post statement, b does not read i, and the
 // body is read as a search or a fold (see For).
 func (t *fn) forStmt(s *ast.ForStmt) *For {
-	if t.loop != nil {
-		t.reject(s.Pos(), "a loop inside a loop is not read")
-	}
 	if s.Init == nil && s.Post == nil {
 		if s.Cond == nil {
 			t.reject(s.Pos(), "a loop without a condition is not read: %s", searchLoop)
@@ -69,9 +66,6 @@ func (t *fn) forStmt(s *ast.ForStmt) *For {
 // decodes s as []rune does. The byte offset such a range gives is not read. A
 // range over anything else is not read.
 func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
-	if t.loop != nil {
-		t.reject(s.Pos(), "a loop inside a loop is not read")
-	}
 	xt := t.p.info.TypeOf(s.X)
 	if b, ok := xt.Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 {
 		if !blank(s.Key) {
@@ -83,14 +77,14 @@ func (t *fn) rangeStmt(s *ast.RangeStmt) []Stmt {
 	}
 	if _, ok := xt.Underlying().(*types.Array); ok {
 		if elemHoldsString(xt) {
-			t.stringsRead = true
+			t.rangeStrings = true
 		}
 		// Go ranges over a copy of the array, as over the value read here.
 		return t.rangeSlice(s, t.expr(s.X))
 	}
 	if _, ok := xt.Underlying().(*types.Slice); ok {
 		if elemHoldsString(xt) {
-			t.stringsRead = true
+			t.rangeStrings = true
 		}
 		return t.rangeSlice(s, t.expr(s.X))
 	}
@@ -217,17 +211,38 @@ func (t *fn) loopVar(s *ast.RangeStmt, id *ast.Ident) string {
 	return t.name(obj)
 }
 
+// loopFrame is a loop being read that the one being read is inside of: what
+// fn's loop, loopAt, accs, accVars and stringsRead hold of it.
+type loopFrame struct {
+	body        *ast.BlockStmt
+	at          token.Pos
+	accs        []string
+	accVars     []*types.Var
+	stringsRead bool
+}
+
 // loopBody reads the body of a loop, a search or a fold (see For); head comes
 // before it in each iteration. It answers the loop and the variables declared
-// outside it that the body assigns.
+// outside it that the body assigns. In a loop, those declared outside that one
+// too are what it assigns as well.
 func (t *fn) loopBody(pos token.Pos, name string, vt Type, from, to Expr, body *ast.BlockStmt, head []Stmt) (*For, []*types.Var) {
-	t.loop, t.loopAt, t.accs, t.accVars = body, pos, nil, nil
+	if t.loop != nil {
+		t.outer = append(t.outer, loopFrame{t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead})
+	}
+	t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead = body, pos, nil, nil, t.rangeStrings
+	t.rangeStrings = false
 	stmts := t.appendBlock(head, body.List)
-	accs, vars := t.accs, t.accVars
-	t.loop, t.accs, t.accVars = nil, nil, nil
+	accs, vars, strs := t.accs, t.accVars, t.stringsRead
+	t.loop, t.accs, t.accVars, t.stringsRead = nil, nil, nil, false
+	if n := len(t.outer); n > 0 {
+		l := t.outer[n-1]
+		t.outer = t.outer[:n-1]
+		t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead = l.body, l.at, l.accs, l.accVars, l.stringsRead || strs
+		for i, v := range vars {
+			t.carry(v, accs[i])
+		}
+	}
 	t.f.Loops = true
-	strs := t.stringsRead
-	t.stringsRead = false
 	return &For{Var: name, VarType: vt, From: from, To: to, Body: stmts, Accs: accs, Strings: strs, At: t.pos(pos)}, vars
 }
 

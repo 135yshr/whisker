@@ -32,14 +32,17 @@ type fn struct {
 	callees map[*Func]bool
 	// loop is the body of the loop being read, nil outside one, loopAt where
 	// the loop starts, and accs the variables declared outside it that it
-	// assigns.
+	// assigns. outer are the loops it is inside of, the outermost first.
 	loop    *ast.BlockStmt
 	loopAt  token.Pos
 	accs    []string
 	accVars []*types.Var
+	outer   []loopFrame
 	// stringsRead is set where a loop reads an element of a slice that is a
 	// string or holds one (see For.Strings); loopBody takes it.
-	stringsRead bool
+	// rangeStrings is set where the loop about to be read ranges over such a
+	// slice, which its body is then said to read.
+	stringsRead, rangeStrings bool
 	// sentinels are the sentinel errors the function names.
 	sentinels map[*Sentinel]bool
 	// regexps are the local variables set to a Regexp, and its pattern (see
@@ -460,14 +463,27 @@ func (t *fn) target(e ast.Expr) string {
 // at pos: in a loop that it was declared outside of, it is one the loop
 // gives on to the next turn.
 func (t *fn) assigned(pos token.Pos, goName string, obj *types.Var, name string) string {
-	if t.loop != nil && obj.Pos() >= t.loopAt && obj.Pos() < t.loop.Pos() {
+	if t.loop == nil {
+		return name
+	}
+	// A loop's own variables are its index and the element of a range, which
+	// no loop inside it assigns either.
+	if obj.Pos() >= t.loopAt && obj.Pos() < t.loop.Pos() || slices.ContainsFunc(t.outer, func(l loopFrame) bool {
+		return obj.Pos() >= l.at && obj.Pos() < l.body.Pos()
+	}) {
 		t.reject(pos, "a loop that assigns %s, which the loop declares, is not read: %s", goName, searchLoop)
 	}
-	if t.loop != nil && (obj.Pos() < t.loop.Pos() || obj.Pos() >= t.loop.End()) && !slices.Contains(t.accs, name) {
+	t.carry(obj, name)
+	return name
+}
+
+// carry notes that the loop being read assigns the variable obj: one declared
+// outside its body is one the loop gives on to the next turn.
+func (t *fn) carry(obj *types.Var, name string) {
+	if (obj.Pos() < t.loop.Pos() || obj.Pos() >= t.loop.End()) && !slices.Contains(t.accs, name) {
 		t.accs = append(t.accs, name)
 		t.accVars = append(t.accVars, obj)
 	}
-	return name
 }
 
 // typeOfTarget is the type of what an assignment writes, for reading nil.

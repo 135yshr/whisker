@@ -565,7 +565,7 @@ type Go gives it. A Go `uint`, `uint64` or `uintptr` is a `UInt` (a parameter ta
 it. See [Go packages](spec.md#importing-a-go-package).
 
 A pure `fn` may call a Go function of the program's own module that Whisker
-reads completely (strings, structs, methods and loops that search are read; slices,
+reads completely (strings, structs, methods, and loops that search or fold, one inside another too, are read; slices,
 maps, floating point and calls outside the module are not, among other things);
 a sentinel error of the module, `var ErrX = errors.New("…")`, is the `String`
 `pkg.errX`, its message. `whisker verify` expands such a call into what the Go function
@@ -678,7 +678,8 @@ its `requires` allows. A Go loop that `verify` reads is a definition of its own
 (`lib.F.loop1`), recursive on its index and then carrying its termination proof, so
 `prove` asks for none (a loop whose body always returns is not recursive and needs
 none): a search gives what its body returns, a fold the
-variables it assigns. A range over the runes of a string, which `verify` reads,
+variables it assigns, and a loop inside a loop is a definition of its own too
+(`lib.F.loop2`). A range over the runes of a string, which `verify` reads,
 is not written yet: its function is skipped with the reason. Go's `s[i]` of a string is its byte, a `UInt8`, and
 `s[i:j]` its bytes, with `.error .index` out of range. A Go slice or array is a `List` (`xs.set i v` for
 `xs[i] = v`, `xs ++ [a]` for `append`), and a `map[string]T` an `Option` of its entries sorted by key, so two
