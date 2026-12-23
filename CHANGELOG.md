@@ -1,3 +1,8 @@
+# [v0.135.0](https://github.com/135yshr/whisker/compare/v0.134.1...v0.135.0) (2026-12-23)
+
+## ✨ New Features
+- [`3f34dc0`](https://github.com/135yshr/whisker/commit/3f34dc0)  feat: read and write a loop inside a loop (#257) (Issues: [`#257`](https://github.com/135yshr/whisker/issues/257) [`#248`](https://github.com/135yshr/whisker/issues/248) [`#248`](https://github.com/135yshr/whisker/issues/248) [`#248`](https://github.com/135yshr/whisker/issues/248))
+
 # [v0.134.1](https://github.com/135yshr/whisker/compare/v0.134.0...v0.134.1) (2026-12-23)
 
 ## 🐛 Bug Fixes
