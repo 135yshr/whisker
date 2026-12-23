@@ -1675,9 +1675,11 @@ made from.
 
 A clause is a `Bool` with no effects, under the rules of a function's
 `requires`: it may not use `?` or `result`. It may not make a value of its own
-type, itself or through the functions it calls, those held by a top-level
-binding or in its fields included, since checking that value would run the
-clause again. A type with clauses is declared at the top level.
+type, itself or through the functions it calls, also those a top-level binding
+holds, since checking that value would run the clause again. A function that
+comes in a field of the value is not looked into: a clause that calls one which
+makes a value of the type runs without end. A type with clauses is declared at
+the top level.
 
 Only a struct takes clauses, not a sum type, a new type or an alias, and it
 takes no `ensures`. Since `requires` is also an ordinary name, a line after a
