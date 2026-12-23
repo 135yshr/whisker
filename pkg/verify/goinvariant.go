@@ -38,10 +38,12 @@ func (t *translator) exact() string {
 // function, `invariant lib.sum at "lib/lib.go:12"`, or nil.
 func (t *translator) invariantOf(fr *goFrame, s *goreader.While) *ast.InvariantStmt {
 	// The model a Go function is compared with (see goModel) is the run
-	// alone: the comparison does not ask with exactSym. Nor is the loop's
-	// state after it said where what is reached is not asserted (see
-	// goWhile): it is the run there too.
-	if t.program == nil || t.info == nil || t.goModel || t.inContract && !t.expand {
+	// alone: the comparison does not ask with exactSym. Nor is an invariant
+	// read in a callee's body or clause (inContract), where its obligations
+	// are not asked (see invariantObligations): when callees are expanded to
+	// confirm a counterexample, an invariant not proved there could cut the
+	// run that confirms it. The callee's own proof asks them.
+	if t.program == nil || t.info == nil || t.goModel || t.inContract {
 		return nil
 	}
 	at := s.At.String()
