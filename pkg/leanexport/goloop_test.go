@@ -284,6 +284,8 @@ func TestAGoLoopVerifyDoesNotWriteIsSkipped(t *testing.T) {
 	for name, tc := range map[string]struct{ goSrc, why string }{
 		"a search in a fold": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tfor j := 0; j < n; j++ {\n\t\t\tif j > i {\n\t\t\t\treturn s\n\t\t\t}\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n",
 			"lib/lib.go:6: the loop assigns s, declared outside it, and also returns, which is not supported yet"},
+		"a loop with no effect in a fold": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tfor j := 0; j < n; j++ {\n\t\t\t_ = j\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n",
+			"lib/lib.go:6: a loop that neither assigns a variable declared outside it nor returns, inside a loop that assigns s, is not supported yet"},
 		"a fold that returns": {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tif i > 3 {\n\t\t\treturn s\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n",
 			"lib/lib.go:7: the loop assigns s, declared outside it, and also returns, which is not supported yet"},
 	} {

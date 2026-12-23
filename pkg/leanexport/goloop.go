@@ -117,7 +117,10 @@ func (t *goTranslator) forLoop(s *goreader.For, rest []goreader.Stmt) (string, *
 	if len(d.accs) == 0 {
 		if t.loop != nil && len(t.loop.accs) > 0 {
 			// A search in a fold returns from the fold.
-			return "", unsup("%s: the loop assigns %s, declared outside it, and also returns, which is not supported yet", s.At, t.loop.s.Accs[0])
+			if returns(s.Body) {
+				return "", unsup("%s: the loop assigns %s, declared outside it, and also returns, which is not supported yet", s.At, t.loop.s.Accs[0])
+			}
+			return "", unsup("%s: a loop that neither assigns a variable declared outside it nor returns, inside a loop that assigns %s, is not supported yet", s.At, t.loop.s.Accs[0])
 		}
 		// A search: what it returns is the function's, and none goes on. In
 		// a search, it is what that one returns.
@@ -394,4 +397,24 @@ func (t *goTranslator) bytesPart(x *goreader.Slice, parent int) (term, typ strin
 		out = "(" + out + ")"
 	}
 	return out, ty, nil
+}
+
+// returns reports whether the statements hold a return, in a branch or a loop
+// too.
+func returns(stmts []goreader.Stmt) bool {
+	for _, s := range stmts {
+		switch s := s.(type) {
+		case *goreader.Return:
+			return true
+		case *goreader.If:
+			if returns(s.Then) || returns(s.Else) {
+				return true
+			}
+		case *goreader.For:
+			if returns(s.Body) {
+				return true
+			}
+		}
+	}
+	return false
 }
