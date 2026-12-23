@@ -185,7 +185,7 @@ func (f *File) Assemble(p Proofs) string {
 			i = j - 1
 			continue
 		}
-		if strings.HasPrefix(line, "-- Each theorem states a contract") {
+		if strings.HasPrefix(line, "-- Each theorem states a ") {
 			placeLemmas()
 		}
 		if theoremStart.MatchString(line) {

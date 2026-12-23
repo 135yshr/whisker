@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/compiler"
@@ -12,6 +13,7 @@ import (
 	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/types"
+	"github.com/135yshr/whisker/pkg/verify"
 	"github.com/135yshr/whisker/pkg/whisker"
 )
 
@@ -104,6 +106,50 @@ type leanExport struct {
 	prog   *ast.Program
 	info   *checker.TypeInfo
 	gp     types.GoPackages
+	// under are the bytes of the file that source, a test file, tests, when
+	// the two were read as one, and nil otherwise.
+	under []byte
+}
+
+// readUnder reads the file that the test file at path tests, as verify does,
+// when tests holds a property: foo.wsk for foo_test.wsk. under is nil when
+// there is none to read. ok is false, with stderr told why, when the file is
+// there and cannot be read.
+//
+// A program that imports Go is not joined: prove would build the two from
+// less than it read.
+func readUnder(path string, tests *ast.Program, stderr io.Writer) (under []byte, prog *ast.Program, ok bool) {
+	if !isTestFile(path) || !slices.ContainsFunc(tests.Stmts, func(s ast.Stmt) bool {
+		fn, isFunc := s.(*ast.FuncStmt)
+		return isFunc && verify.IsProperty(fn)
+	}) {
+		return nil, nil, true
+	}
+	src := inferSourceFile(path)
+	if info, err := os.Stat(src); err != nil || info.IsDir() {
+		return nil, nil, true
+	}
+	under, err := os.ReadFile(src)
+	if err != nil {
+		cannotRead(stderr, src, err)
+		return nil, nil, false
+	}
+	prog, perrs := whisker.Parse(string(under), src)
+	if len(perrs) > 0 {
+		for _, e := range perrs {
+			fmt.Fprintln(stderr, e)
+		}
+		return nil, nil, false
+	}
+	imports := func(s ast.Stmt) bool {
+		_, is := s.(*ast.FetchStmt)
+		return is
+	}
+	if slices.ContainsFunc(prog.Stmts, imports) || slices.ContainsFunc(tests.Stmts, imports) {
+		fmt.Fprintf(stderr, "note: %s is not read with %s: export lean does not yet join a test file to a program that imports Go\n", src, path)
+		return nil, nil, true
+	}
+	return under, prog, true
 }
 
 // exportLeanKeeping is exportLean, answering as well the bytes of the file it
@@ -125,6 +171,23 @@ func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release f
 		}
 		return ex, release, false
 	}
+	under, tested, ok := readUnder(file, prog, stderr)
+	if !ok {
+		return ex, release, false
+	}
+	// Of a test file read with the file it tests, the contracts written are
+	// its own: the others are theorems of that file's export.
+	var contract func(*ast.FuncStmt) bool
+	if under != nil {
+		mine := map[*ast.FuncStmt]bool{}
+		for _, s := range prog.Stmts {
+			if fn, isFunc := s.(*ast.FuncStmt); isFunc {
+				mine[fn] = true
+			}
+		}
+		contract = func(fn *ast.FuncStmt) bool { return mine[fn] }
+		prog.Stmts = compiler.JoinTest(tested.Stmts, prog.Stmts)
+	}
 	// A program that imports Go has the packages read as a build reads them,
 	// as check and verify do: whether what it calls is pure, and what the
 	// pure Go functions of the user's module say, is known only from them.
@@ -140,6 +203,9 @@ func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release f
 		}
 	}()
 	var opts []checker.Option
+	if isTestFile(file) {
+		opts = append(opts, checker.WithTestFile())
+	}
 	if gp != nil {
 		opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
 	}
@@ -155,16 +221,17 @@ func exportLeanKeeping(file string, stderr io.Writer) (ex *leanExport, release f
 		Theorems: true,
 		Language: strings.ToUpper(dialect.Whisker.Name[:1]) + dialect.Whisker.Name[1:],
 		Tool:     dialect.Whisker.Name,
+		Contract: contract,
 	})
 	for _, s := range res.Skipped {
 		fmt.Fprintf(stderr, "skipped: %s (%s)\n", s.Func, s.Reason)
 	}
 	ex.res = res
-	if len(res.Exported) == 0 {
+	if len(res.Exported) == 0 && len(res.Theorems) == 0 {
 		fmt.Fprintln(stderr, "error: No functions to export: a function needs to be pure and to use only what Lean can say")
 		return ex, release, false
 	}
 	keep = true
-	ex.source, ex.prog, ex.info, ex.gp = source, prog, info, gp
+	ex.source, ex.under, ex.prog, ex.info, ex.gp = source, under, prog, info, gp
 	return ex, rel, true
 }

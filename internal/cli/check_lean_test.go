@@ -190,6 +190,29 @@ func TestCheckSinceNamesATheoremWhoseGoChanged(t *testing.T) {
 	}
 }
 
+// The theorem of a property reads the file its test file tests, so a change to
+// that file alone names it.
+func TestCheckSinceNamesAPropertyWhoseFileUnderTestChanged(t *testing.T) {
+	t.Parallel()
+	dir := guardRepo(t, map[string]string{
+		"clamp.wsk":       clampedWhisker,
+		"clamp_test.wsk":  clampedTestWhisker,
+		"clamp_test.lean": "-- the proofs, which are not read here\n",
+	})
+	path := filepath.Join(dir, "clamp_test.wsk")
+	named := proofFile(path) + ": propClampInRange_holds reads clamp, which changed since HEAD\n"
+	for _, changed := range []bool{false, true} {
+		if changed {
+			writeGuardFile(t, dir, "clamp.wsk", strings.Replace(clampedWhisker, "x > hi", "hi < x", 1))
+		}
+		var out, errs bytes.Buffer
+		code := checkLean(envOf(t), []string{path}, "HEAD", true, &out, &errs)
+		if code != 0 || strings.Contains(out.String(), named) != changed {
+			t.Errorf("changed %v: code %d\nstdout:\n%s\nstderr:\n%s", changed, code, out.String(), errs.String())
+		}
+	}
+}
+
 // printableLib is a Go package whose function is a loop: export lean writes
 // the loop as a definition of its own, lib.Printable.loop1.
 const printableLib = "package lib\n\nfunc Printable(s string) bool {\n\tfor i := 0; i < len(s); i++ {\n\t\tif s[i] < 0x21 || s[i] > 0x7e {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true\n}\n"

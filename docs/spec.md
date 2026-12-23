@@ -1933,6 +1933,8 @@ Three tools use contracts:
   requirement ID when it has one, and by its position (`abs_ensures_1`) when it
   has none; see [Requirement IDs](#requirement-ids). A comment above each
   theorem says it in English; see [Contracts in English](#contracts-in-english).
+  A property is written as a theorem that no input fails it; see [Proving
+  properties](#proving-properties).
   A function it cannot translate is left
   out and named on standard error as `skipped: name (reason)`; the reason names
   a type in lower case, such as `fn(int) int` and `List[int]`.
@@ -2504,7 +2506,8 @@ release it requires) has its initialization code run. So run `prove`, as
 
 ##### A theorem the program breaks
 
-A theorem the program breaks cannot be proved, so before the AI is asked, the
+A theorem the program breaks cannot be proved, so before the AI is asked (for
+the theorem of an `ensures`; a property's is not searched), the
 function each theorem is about is verified as `whisker verify` verifies it
 (see [Verify](#verify)): z3 looks for a counterexample, which is run to
 confirm it, an input z3 finds and cannot confirm is run, and the contract of a
@@ -3469,6 +3472,42 @@ counterexample: property propNeverSeven (x = 7)
 - A property on a list or a recursive type that would need induction is not
   proved.
 - A proved property is still run by `whisker test`.
+
+`whisker export lean` writes a property as a theorem too, for what z3 does not
+prove, and `prove` and `prove -check` treat it as they treat the theorem of an
+`ensures`:
+
+```lean
+-- propNext: for every x, no assertion fails and nothing stops the run.
+theorem propNext_holds (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : ((if x < 10 then (...) else (pure ())) : Except Whisker.Defect Unit) = .ok () := by sorry
+```
+
+- The statement is the run: each parameter is universally quantified over the
+  values the program can give it, and the body is a term of `Except
+  Whisker.Defect Unit` in which an assertion that does not hold gives `.error
+  .panic`, on the path the run takes to it, and a division, an overflow or an
+  index give their defect as in a function. The theorem says the term is `.ok
+  ()`, so it can be proved only when no input fails the property. A property is
+  not written as a definition.
+- A function with a contract that the property calls itself has its `requires`
+  and `ensures` written out around the call, and each is checked as a run
+  checks it.
+- A property is left out, as `skipped: propName (reason)`, when the model would
+  not do what the run does: it uses or reaches a `Float` or a `Rune`; it
+  reaches a function with a contract through another function, or hands one over
+  as a value (a definition in Lean does not check the contracts of what it
+  calls); `assertEq` compares values that are not of one type; a `match` stands
+  as a statement; its program imports Go; or it does what no function is written
+  for (`print`, another builtin not written yet, `assertViolates`).
+- `export lean foo.wsk` writes the properties `foo.wsk` holds. `export lean
+  foo_test.wsk`, when the test file holds a property and `foo.wsk` is beside it,
+  reads the two as one, as `verify` does, and writes the properties of both and
+  the contracts of the test file's own functions: the contracts of `foo.wsk` are
+  the theorems of `foo.wsk`'s export. The proof file of `foo_test.wsk` is
+  `foo_test.lean`. Two files that import Go are not joined.
+- `prove` does not look for a counterexample to a property, nor to anything of a
+  test file it reads with the file it tests: those theorems are left to the AI
+  and Lean.
 
 The properties of `foo_test.wsk` are read together with `foo.wsk`, as `whisker
 test` reads them, when the test file is among the files: with no files, a

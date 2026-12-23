@@ -30,6 +30,9 @@ type model struct {
 	source []byte
 	res    *leanexport.Result
 	f      *leanprove.File
+	// under are the bytes of the file that source, a test file at path, was
+	// read with, and nil when it was read alone.
+	under []byte
 	// gp are the Go packages the program was checked with, kept until the
 	// comparison is done: the Go functions are built where they were read.
 	gp types.GoPackages
@@ -158,7 +161,13 @@ func (r *modelRun) run(d *leanexport.Def, cases [][]rt.Value) ([]leandiff.Outcom
 				names = append(names, def.Func.Name)
 			}
 		}
-		calls, err := compiler.New(nil).BuildCalls(r.m.path, r.m.source, names)
+		var calls *compiler.Calls
+		var err error
+		if r.m.under == nil {
+			calls, err = compiler.New(nil).BuildCalls(r.m.path, r.m.source, names)
+		} else {
+			calls, err = compiler.New(nil).BuildTestCalls(inferSourceFile(r.m.path), r.m.under, r.m.source, names)
+		}
 		if err != nil {
 			return nil, err
 		}
