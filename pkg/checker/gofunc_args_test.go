@@ -53,6 +53,7 @@ func argErrs(t *testing.T, imports, expr string) string {
 }
 
 func TestGoArgumentsAreCheckedAgainstTheParameters(t *testing.T) {
+	t.Parallel()
 	str, mth := "import go \"strings\"\n", "import go \"math\"\n"
 	tests := []struct{ imports, expr, want string }{
 		{str, "strings.toUpper(5)", "Argument 1: expected String but got Int"},
@@ -84,12 +85,14 @@ func TestGoArgumentsAreCheckedAgainstTheParameters(t *testing.T) {
 }
 
 func TestGoArgumentOfUnknownTypePassesEverywhere(t *testing.T) {
+	t.Parallel()
 	if got := argErrs(t, "import go \"strings\"\nimport go \"os\"\n", "strings.toUpper(os.nothing())"); got != "" {
 		t.Errorf("%s", got)
 	}
 }
 
 func TestGoValuesFitTheirOwnTypeAndNoOther(t *testing.T) {
+	t.Parallel()
 	url := "import go \"net/url\"\nimport go \"time\"\n"
 	tests := []struct{ expr, want string }{
 		{"url.host(url.must(\"x\"))", ""},
@@ -113,6 +116,7 @@ func TestGoValuesFitTheirOwnTypeAndNoOther(t *testing.T) {
 }
 
 func TestGoInterfaceParameterTakesWhatGoSaysIsAssignable(t *testing.T) {
+	t.Parallel()
 	imp := "import go \"io\"\nimport go \"strings\"\nimport go \"net/url\"\n"
 	if got := argErrs(t, imp, "io.readAll(strings.newReader(\"hi\"))"); got != "" {
 		t.Errorf("a strings.Reader is an io.Reader: %s", got)
@@ -124,6 +128,7 @@ func TestGoInterfaceParameterTakesWhatGoSaysIsAssignable(t *testing.T) {
 }
 
 func TestGoStructParameterTakesADictLiteral(t *testing.T) {
+	t.Parallel()
 	imp := "import go \"aws\"\n"
 	if got := argErrs(t, imp, "aws.run({}, {\"limit\": 1})"); got != "" {
 		t.Errorf("a dict stands for a struct, as it does when the program runs: %s", got)

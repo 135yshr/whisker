@@ -3,6 +3,7 @@ package types
 import "testing"
 
 func TestBindFromFunctionAndListTypes(t *testing.T) {
+	t.Parallel()
 	a := TypeVar{Name: "A", ID: 1}
 	b := TypeVar{Name: "B", ID: 2}
 	vars := map[int]bool{1: true, 2: true}
@@ -16,6 +17,7 @@ func TestBindFromFunctionAndListTypes(t *testing.T) {
 }
 
 func TestUnboundVariablesBecomeAny(t *testing.T) {
+	t.Parallel()
 	a := TypeVar{Name: "A", ID: 1}
 	got := Instantiate(SumType{Name: "__Option", Args: []Type{a}}, []TypeVar{a}, map[int]Type{})
 	if got.String() != "Option[any]" {
@@ -24,6 +26,7 @@ func TestUnboundVariablesBecomeAny(t *testing.T) {
 }
 
 func TestAnyArgumentBindsAny(t *testing.T) {
+	t.Parallel()
 	a := TypeVar{Name: "A", ID: 1}
 	m := map[int]Type{}
 	Bind(ListType{Elem: a}, AnyType{}, map[int]bool{1: true}, m)
@@ -33,6 +36,7 @@ func TestAnyArgumentBindsAny(t *testing.T) {
 }
 
 func TestInstantiationsAreGradualOnArguments(t *testing.T) {
+	t.Parallel()
 	opt := func(args ...Type) SumType { return SumType{Name: "__Option", Args: args} }
 	if !opt(IntType{}).Equals(opt(AnyType{})) || !opt(IntType{}).Equals(opt()) {
 		t.Error("Option[int] should fit Option[any] and the bare Option")
@@ -43,6 +47,7 @@ func TestInstantiationsAreGradualOnArguments(t *testing.T) {
 }
 
 func TestEraseRemovesEveryVariable(t *testing.T) {
+	t.Parallel()
 	a := TypeVar{Name: "A", ID: 1}
 	ty := FuncType{Params: []Type{ListType{Elem: a}}, Return: SumType{Name: "__Option", Args: []Type{a}}}
 	if HasVar(Erase(ty)) || !HasVar(ty) {
@@ -51,6 +56,7 @@ func TestEraseRemovesEveryVariable(t *testing.T) {
 }
 
 func TestTypeVarIsOpaque(t *testing.T) {
+	t.Parallel()
 	a := TypeVar{Name: "A", ID: 1}
 	b := TypeVar{Name: "A", ID: 2}
 	same := TypeVar{Name: "A", ID: 1}

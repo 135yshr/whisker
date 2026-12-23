@@ -315,11 +315,14 @@ func runeChecks(t *testing.T) []stdCheck {
 // evaluates every model on every input, in one file, and each line it
 // prints is held to Go's.
 func TestTheModelsAreGos(t *testing.T) {
+	t.Parallel()
 	lean, err := leantest.LookLean()
 	if err != nil {
 		t.Skip(err)
 	}
-	checks := append(stdChecks(), runeChecks(t)...)
+	checks := stdChecks()
+	ofStrings := len(checks)
+	checks = append(checks, runeChecks(t)...)
 	// Every function of strings, unicode and unicode/utf8 that verify
 	// models, and that takes no slice of bytes, is compared.
 	compared := map[string]bool{}
@@ -340,19 +343,75 @@ func TestTheModelsAreGos(t *testing.T) {
 			}
 		}
 	}
-	var names []string
-	for _, c := range checks {
-		names = append(names, modelRefs(c.lean)...)
+	// The checks are shared between two files, each evaluated by a Lean of
+	// its own, at once: those of strings and those of runes.
+	parts := [][]int{nil, nil}
+	for i := range checks {
+		k := 0
+		if i >= ofStrings {
+			k = 1
+		}
+		parts[k] = append(parts[k], i)
 	}
+	srcs := make([]string, len(parts))
+	for k, part := range parts {
+		srcs[k] = modelsSource(checks, part)
+	}
+	if !slices.ContainsFunc(srcs, func(src string) bool { return strings.Contains(src, "(fun v => v) ((fun s => match strings.Repeat") }) {
+		t.Fatal("the evaluations of strings.Repeat are not written as strings")
+	}
+	for k, src := range srcs {
+		t.Run(fmt.Sprintf("file %d", k+1), func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "Models.lean")
+			if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, err := exec.Command(lean, path).CombinedOutput()
+			if err != nil || strings.Contains(string(out), "error") {
+				t.Fatalf("lean refuses the models: %v\n%s", err, errorLines(string(out)))
+			}
+			got := map[int][]string{}
+			sc := bufio.NewScanner(strings.NewReader(string(out)))
+			sc.Buffer(make([]byte, 1<<20), 1<<24)
+			for sc.Scan() {
+				n, rest, ok := strings.Cut(sc.Text(), " ")
+				i, err := strconv.Atoi(n)
+				if !ok || err != nil {
+					continue
+				}
+				got[i] = append(got[i], rest)
+			}
+			for _, i := range parts[k] {
+				c := checks[i]
+				if len(got[i]) != len(c.want) {
+					t.Errorf("%s: Lean gave %d values for %d inputs", c.name, len(got[i]), len(c.want))
+					continue
+				}
+				for j, w := range c.want {
+					if got[i][j] != w {
+						t.Errorf("%s on input %d: Go gives %s, the model %s", c.name, j, w, got[i][j])
+						break
+					}
+				}
+			}
+		})
+	}
+}
+
+// modelsSource is a Lean file that evaluates the checks of the indexes part
+// on every input, with the library's models: it prints each value on a line
+// of its own, after the index of its check.
+func modelsSource(checks []stdCheck, part []int) string {
+	// The models are the library's, on Lean's path (see TestMain).
 	var b strings.Builder
-	b.WriteString("namespace Whisker\n\n" + bytesDecl("Bytes") + "\n" + defectDecl("Defect") + "\n")
-	b.WriteString(leanModels("Whisker.Bytes", "Whisker.Defect", names))
+	b.WriteString("import Whisker.Std\n\nnamespace Whisker\n")
 	// Each list of inputs is defined once, and named where it is evaluated
 	// on: most are the strings, which every model of a string is evaluated
 	// on.
 	inputName := map[string]string{}
-	for _, c := range checks {
-		for _, in := range c.inputs {
+	for _, i := range part {
+		for _, in := range checks[i].inputs {
 			if _, ok := inputName[in]; !ok {
 				inputName[in] = fmt.Sprintf("input%d", len(inputName))
 				fmt.Fprintf(&b, "\ndef %s := %s\n", inputName[in], in)
@@ -362,50 +421,16 @@ func TestTheModelsAreGos(t *testing.T) {
 	// An evaluation is compiled before it runs, which takes longer than
 	// running it: so one evaluates many models.
 	var loops []string
-	for i, c := range checks {
-		for _, in := range c.inputs {
-			loops = append(loops, fmt.Sprintf("  for x in %s do\n    IO.println (\"%d \" ++ (fun v => (repr v).pretty 1000000) ((%s) x))\n", inputName[in], i, c.lean))
+	for _, i := range part {
+		for _, in := range checks[i].inputs {
+			loops = append(loops, fmt.Sprintf("  for x in %s do\n    IO.println (\"%d \" ++ (fun v => (repr v).pretty 1000000) ((%s) x))\n", inputName[in], i, checks[i].lean))
 		}
 	}
 	for chunk := range slices.Chunk(loops, 40) {
 		b.WriteString("\n#eval show IO Unit from do\n" + strings.Join(chunk, ""))
 	}
 	b.WriteString("\nend Whisker\n")
-	src := strings.ReplaceAll(b.String(), "(repr v).pretty 1000000) ((fun s => match", "v) ((fun s => match")
-	if !strings.Contains(src, "(fun v => v) ((fun s => match strings.Repeat") {
-		t.Fatal("the evaluations of strings.Repeat are not written as strings")
-	}
-	path := filepath.Join(t.TempDir(), "Models.lean")
-	if err = os.WriteFile(path, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command(lean, path).CombinedOutput()
-	if err != nil || strings.Contains(string(out), "error") {
-		t.Fatalf("lean refuses the models: %v\n%s", err, errorLines(string(out)))
-	}
-	got := map[int][]string{}
-	sc := bufio.NewScanner(strings.NewReader(string(out)))
-	sc.Buffer(make([]byte, 1<<20), 1<<24)
-	for sc.Scan() {
-		n, rest, ok := strings.Cut(sc.Text(), " ")
-		i, err := strconv.Atoi(n)
-		if !ok || err != nil {
-			continue
-		}
-		got[i] = append(got[i], rest)
-	}
-	for i, c := range checks {
-		if len(got[i]) != len(c.want) {
-			t.Errorf("%s: Lean gave %d values for %d inputs", c.name, len(got[i]), len(c.want))
-			continue
-		}
-		for j, w := range c.want {
-			if got[i][j] != w {
-				t.Errorf("%s on input %d: Go gives %s, the model %s", c.name, j, w, got[i][j])
-				break
-			}
-		}
-	}
+	return strings.ReplaceAll(b.String(), "(repr v).pretty 1000000) ((fun s => match", "v) ((fun s => match")
 }
 
 // bytesOnly reports whether the function of unicode/utf8 takes or gives a

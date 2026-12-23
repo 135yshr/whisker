@@ -6,6 +6,7 @@ import (
 )
 
 func TestGuardRename(t *testing.T) {
+	t.Parallel()
 	fn := func(name, contract string) string {
 		return "fn " + name + "(x Int) Int\n" + contract + "{\n  if x < 0 { 0 } else { x }\n}\n"
 	}
@@ -27,6 +28,7 @@ func TestGuardRename(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			lines, notes := guardProved(t, c.old, c.new)
 			if c.failure == "" && len(lines) > 0 || c.failure != "" && (len(lines) != 1 || !strings.Contains(lines[0], c.failure)) {
 				t.Errorf("lines = %q, want %q", lines, c.failure)

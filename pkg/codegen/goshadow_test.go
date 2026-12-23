@@ -11,12 +11,14 @@ import (
 // the package, and the build failed on a generated name. It is refused where
 // the parameter is, with the way out.
 func TestAParameterNamedLikeAGoPackageIsRefused(t *testing.T) {
+	t.Parallel()
 	tests := map[string]string{
 		"a function": "import go \"net/url\"\n\nfn hostOf(url Dict) String {\n  url.hostname()\n}\n",
 		"a lambda":   "import go \"net/url\"\n\nf := fn(url) { url.hostname() }\n",
 	}
 	for name, src := range tests {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			g := codegen.New()
 			_, err := g.Generate(parseWhisker(t, src))
 			if err == nil || !strings.Contains(err.Error(), "shadows imported package") {

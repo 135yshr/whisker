@@ -15,10 +15,11 @@ import (
 )
 
 // inputsOf asks the solver for up to n inputs of fn, a function of src, that
-// satisfy its requires.
+// satisfy its requires, in half of solverTime: about a second on an idle
+// machine, with room for the tests that run in parallel.
 func inputsOf(t *testing.T, src, fn string, n int) ([][]rt.Value, error) {
 	t.Helper()
-	return inputsWithin(t, src, fn, n, 5*time.Second)
+	return inputsWithin(t, src, fn, n, solverTime/2)
 }
 
 // inputsWithin is inputsOf with the solver given timeout for them all.
@@ -53,6 +54,7 @@ func intOf(v rt.Value) int64 {
 // Each input the solver finds satisfies the requires, and no two are the
 // same.
 func TestInputsSatisfyTheRequires(t *testing.T) {
+	t.Parallel()
 	got, err := inputsOf(t, `fn f(n Int, xs List[Int]) Int
   requires n % 1000 == 7 && len(xs) > 2
   requires n > 0
@@ -83,6 +85,7 @@ func TestInputsSatisfyTheRequires(t *testing.T) {
 
 // Some of the inputs are pinned to the edges: 0, the limits, the empty list.
 func TestInputsArePinnedToTheEdges(t *testing.T) {
+	t.Parallel()
 	got, err := inputsOf(t, `fn g(n Int, xs List[Int]) Int
   requires n >= 0
   requires len(xs) < 3
@@ -111,6 +114,7 @@ func TestInputsArePinnedToTheEdges(t *testing.T) {
 // A requires that calls another function is satisfied as that function is,
 // and floats are finite.
 func TestInputsFollowTheFunctionsTheRequiresCalls(t *testing.T) {
+	t.Parallel()
 	got, err := inputsOf(t, `fn isEven(n Int) Bool {
   n % 2 == 0
 }
@@ -143,6 +147,7 @@ fn h(n Int, x Float, u UInt, s String) Int
 // A function the requires calls that calls itself is opened a few times
 // inside itself, so that the inputs satisfy it as it is.
 func TestInputsSatisfyARecursiveFunctionOfTheRequires(t *testing.T) {
+	t.Parallel()
 	got, err := inputsOf(t, `fn isSorted(xs List[Int]) Bool {
   match xs {
     [] => true,
@@ -181,6 +186,7 @@ fn first(xs List[Int]) Int
 // The time given is for all the inputs together: a test that is built waits
 // no longer than that for the solver, whatever it is asked.
 func TestInputsAreFoundWithinTheTimeGiven(t *testing.T) {
+	t.Parallel()
 	got, err := inputsWithin(t, "fn f(n Int) Int\n  requires n % 1000 == 7\n  ensures result > 0\n{\n  n\n}\n", "f", 10, time.Nanosecond)
 	if err != nil || len(got) != 0 {
 		t.Errorf("got %v, %v", got, err)
@@ -190,6 +196,7 @@ func TestInputsAreFoundWithinTheTimeGiven(t *testing.T) {
 // A function with a parameter that is a function gets no inputs: the solver
 // makes no value for it, and an input with a value missing is no input.
 func TestNoInputsForAFunctionParameter(t *testing.T) {
+	t.Parallel()
 	got, err := inputsOf(t, "fn f(g fn(Int) Int, n Int) Int\n  requires n > 0\n  ensures result > 0\n{\n  n\n}\n", "f", 5)
 	if err != nil || len(got) != 0 {
 		t.Errorf("got %v, %v", got, err)
@@ -198,6 +205,7 @@ func TestNoInputsForAFunctionParameter(t *testing.T) {
 
 // No input satisfies a requires that contradicts itself.
 func TestNoInputsSatisfyAContradiction(t *testing.T) {
+	t.Parallel()
 	got, err := inputsOf(t, "fn f(n Int) Int\n  requires n > 0 && n < 0\n  ensures result > 0\n{\n  n\n}\n", "f", 5)
 	if err != nil || len(got) != 0 {
 		t.Errorf("got %v, %v", got, err)
@@ -206,6 +214,7 @@ func TestNoInputsSatisfyAContradiction(t *testing.T) {
 
 // A requires verify does not translate gives no inputs, and says why.
 func TestInputsOfARequiresThatIsNotTranslated(t *testing.T) {
+	t.Parallel()
 	got, err := inputsOf(t, "fn f(n Int) Int\n  requires len(toString(n)) == 12\n  ensures result == n\n{\n  n\n}\n", "f", 5)
 	var unsupported *verify.Unsupported
 	if len(got) != 0 || !errors.As(err, &unsupported) {
@@ -216,6 +225,7 @@ func TestInputsOfARequiresThatIsNotTranslated(t *testing.T) {
 // A long list the solver gives shares its tails with let, and is read through
 // them: an input of thirty items is one input like any other.
 func TestInputsReadALongListThroughItsLets(t *testing.T) {
+	t.Parallel()
 	got, err := inputsOf(t, `fn f(xs List[Int]) Int
   requires len(xs) == 30
   ensures result >= 0

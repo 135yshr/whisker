@@ -23,6 +23,7 @@ func defectAsFailure(fn func() Value) (result Value) {
 
 // A contract clause is read as true or false; a failure is neither.
 func TestHoldsReadsAClauseAndRefusesAFailure(t *testing.T) {
+	t.Parallel()
 	if !Holds(NewBool(true)) || Holds(NewBool(false)) {
 		t.Error("a plain clause should read as itself")
 	}
@@ -34,6 +35,7 @@ func TestHoldsReadsAClauseAndRefusesAFailure(t *testing.T) {
 // A Go function that calls back into the program may run an assertion that
 // fails or a exit; neither is a failure of the Go function.
 func TestCallAndRecoverLetsTheProgramsOwnEndingsThrough(t *testing.T) {
+	t.Parallel()
 	for name, r := range map[string]any{
 		"assertion": AssertionFailure{Message: "error: no"},
 		"exit":      ExitSignal{Code: 2},

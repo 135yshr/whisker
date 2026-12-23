@@ -18,6 +18,7 @@ const passwordIDs = `fn check(n Int) Bool
 // and the comment above it, which says the theorem in English, starts with
 // "requirement ID:" and the ID.
 func TestATheoremIsNamedAfterItsRequirementID(t *testing.T) {
+	t.Parallel()
 	r := export(t, passwordIDs, withTheorems)
 	want := "-- requirement ID: PASSWORD-2: For every n such that n is greater than 0: check(n) returns without stopping, and its result is true.\nprotected theorem PASSWORD_2 (n : Int) (n_range : -2 ^ 63 ≤ n ∧ n < 2 ^ 63) (h1 : n > 0) : check n := by sorry\n"
 	if !strings.Contains(r.Source, want) {
@@ -32,6 +33,7 @@ func TestATheoremIsNamedAfterItsRequirementID(t *testing.T) {
 
 // Swapping two clauses that have IDs leaves their theorems' names as they were.
 func TestSwappingClausesWithIDsKeepsTheirNames(t *testing.T) {
+	t.Parallel()
 	a := export(t, `fn f(x Int) Int
   ensures "F-1": result >= x
   ensures "F-2": result > x
@@ -60,6 +62,7 @@ func TestSwappingClausesWithIDsKeepsTheirNames(t *testing.T) {
 
 // A Lean name cannot start with a digit, so an ID that does is named req_.
 func TestAnIDThatStartsWithADigitIsNamedReq(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn f(x Int) Int\n  ensures \"1-2\": result >= x\n{\n  x\n}\n", withTheorems)
 	if want := "-- requirement ID: 1-2: For every x: f(x) returns without stopping, and its result is at least x.\nprotected theorem req_1_2 (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : f x >= x := by sorry\n"; !strings.Contains(r.Source, want) {
 		t.Errorf("want %q in:\n%s", want, r.Source)
@@ -69,6 +72,7 @@ func TestAnIDThatStartsWithADigitIsNamedReq(t *testing.T) {
 
 // A name Lean reserves is quoted, as a definition's is.
 func TestAnIDLeanReservesIsQuoted(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn f(x Int) Int\n  ensures \"sorry\": result >= x\n{\n  x\n}\n", withTheorems)
 	if want := "-- requirement ID: sorry: For every x: f(x) returns without stopping, and its result is at least x.\nprotected theorem «sorry» (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : f x >= x := by sorry\n"; !strings.Contains(r.Source, want) {
 		t.Errorf("want %q in:\n%s", want, r.Source)
@@ -79,6 +83,7 @@ func TestAnIDLeanReservesIsQuoted(t *testing.T) {
 // A clause with no ID keeps its position's name, even when it is the name an
 // ID gives another theorem: the theorem named after an ID is never renamed.
 func TestAPositionNameGivesWayToAnID(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn f(x Int) Int
   ensures result >= x
 {
@@ -102,6 +107,7 @@ fn g(x Int) Int
 // An ID that is the name of a definition is not renamed either: the contract
 // is left out, and the export says why.
 func TestAnIDThatADefinitionHasLeavesTheContractOut(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn f(x Int) Int
   ensures "f": result >= x
 {
@@ -119,6 +125,7 @@ func TestAnIDThatADefinitionHasLeavesTheContractOut(t *testing.T) {
 // So is one that is the name of a definition Lean reserves, which both write
 // in «».
 func TestAnIDThatAReservedDefinitionHasLeavesTheContractOut(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn at(x Int) Int { x }
 
 fn f(x Int) Int
@@ -137,6 +144,7 @@ fn f(x Int) Int
 
 // A line break in an ID stays in its comment, which is one line.
 func TestAnIDWithALineBreakStaysInItsComment(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn f(x Int) Int\n  ensures \"A\\nB\": result >= x\n{\n  x\n}\n", withTheorems)
 	if want := "-- requirement ID: A\\nB: For every x: f(x) returns without stopping, and its result is at least x.\nprotected theorem A_B (x"; !strings.Contains(r.Source, want) {
 		t.Errorf("want %q in:\n%s", want, r.Source)
@@ -147,6 +155,7 @@ func TestAnIDWithALineBreakStaysInItsComment(t *testing.T) {
 // that the statements after it use: a theorem Int in the namespace would
 // otherwise be what a later binder (n : Int) names.
 func TestAnIDThatIsALeanNameHidesNothing(t *testing.T) {
+	t.Parallel()
 	r := export(t, `fn f(n Int) Bool
   ensures "Int": result
   ensures "Bool": result || n <= 0
@@ -176,6 +185,7 @@ fn g(n Int) Bool
 // An ID made only of characters a Lean name does not take is named req_, as
 // `_` alone is no name in Lean.
 func TestAnIDOfNoNameCharacterIsNamedReq(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn f(x Int) Int\n  ensures \"-\": result >= x\n{\n  x\n}\n", withTheorems)
 	if want := "-- requirement ID: -: For every x: f(x) returns without stopping, and its result is at least x.\nprotected theorem req__ (x : Int) (x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63) : f x >= x := by sorry\n"; !strings.Contains(r.Source, want) {
 		t.Errorf("want %q in:\n%s", want, r.Source)
@@ -187,6 +197,7 @@ func TestAnIDOfNoNameCharacterIsNamedReq(t *testing.T) {
 // states, as any clause of such a function does, that the function does not
 // stop.
 func TestAnIDOnAFunctionThatCanStopNamesItsTheorem(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn half(x Int, y Int) Int\n  requires y != 0\n  ensures \"HALF-1\": result <= x || x < 0\n{\n  x / y\n}\n", withTheorems)
 	if !strings.Contains(r.Source, "-- requirement ID: HALF-1: For every x and y such that y is not equal to 0: half(x, y) returns without stopping, and its result is at most x or x is less than 0.\nprotected theorem HALF_1 ") {
 		t.Errorf("want the theorem named after HALF-1 in:\n%s", r.Source)

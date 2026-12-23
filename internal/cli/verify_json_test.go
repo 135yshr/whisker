@@ -32,12 +32,16 @@ func jsonApp(t *testing.T, file string, edit func(string) string) string {
 // and read JSON with encoding/json, with no contract written for the Go
 // side, and writes nothing in the module.
 func TestCheckProvesTheJSONTheoremsAgainstTheGoCode(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	t.Setenv("WHISKER_PROP_COUNT", "20")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	path := jsonApp(t, "", nil)
 	before := snapshot(t, filepath.Dir(path))
-	out, errs, code := checkIn(t, path)
+	// Every theorem is proved in seconds on an idle machine; z3 is given the
+	// time a busy one needs, with the other tests running beside this one, as
+	// the regexp and password theorems are (#191).
+	out, errs, code := checkIn(t, "-timeout", "120s", path)
 	if code != 0 || !strings.Contains(out, "All checks passed") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
@@ -60,9 +64,10 @@ func TestCheckProvesTheJSONTheoremsAgainstTheGoCode(t *testing.T) {
 // The solver seldom builds JSON text that breaks a theorem, so the answer is
 // mostly unknown, not a counterexample; what matters is that it is not proved.
 func TestAPlantedBugInTheJSONPackagesIsNotProved(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
-	t.Setenv("WHISKER_PROP_COUNT", "1")
+	setenv(t, "WHISKER_PROP_COUNT", "1")
 	for _, c := range []struct {
 		name, file string
 		edit       func(string) string
@@ -75,6 +80,7 @@ func TestAPlantedBugInTheJSONPackagesIsNotProved(t *testing.T) {
 		{"a masked token is read", "token/token.go", replaceIn(t, "return ErrMasked", "return nil"), "json6"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			path := jsonApp(t, c.file, c.edit)
 			out, errs, code := verifyIn(t, "-timeout", "5s", path)
 			if code != 1 || strings.Contains(out, "proved: "+c.want+"\n") ||
@@ -122,6 +128,7 @@ func When(n int) string {
 // verify -strict refuses a proof that writes an interface, reads with a
 // Decoder, or writes a time.Time, and says which (#121).
 func TestStrictRefusesWhatIsNotModeledOfJSON(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
@@ -164,6 +171,7 @@ func Empty(n int) Cart { return Cart{N: n} }
 // it is the field, and a slice read from it is a list when it is not nil,
 // which is an obligation (#121).
 func TestASliceInAGoStructIsReadWhenItIsNotNil(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
@@ -198,6 +206,7 @@ func M(n int) Grid { return Grid{Rows: [][]int{nil}, N: n} }
 // A Go struct that holds a slice of slices is refused as a result: a nil
 // slice in it would be read as an empty list, not as ().
 func TestAGoStructWithASliceOfSlicesIsRefused(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+

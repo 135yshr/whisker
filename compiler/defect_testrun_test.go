@@ -15,6 +15,7 @@ import (
 // 1 like any run with a failed test: 3 is for a program that stopped at a
 // defect, and a test run is the one place that meets defects and carries on.
 func TestADefectInATestFailsThatTestAndTheRunContinues(t *testing.T) {
+	t.Parallel()
 	const src = `fn clamp(x Int, lo Int, hi Int) Int
   requires lo <= hi
 {

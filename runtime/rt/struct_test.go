@@ -15,6 +15,7 @@ func mustStruct(t *testing.T, v Value) *Struct {
 }
 
 func TestNewStruct(t *testing.T) {
+	t.Parallel()
 	k := mustStruct(t, NewStruct("Cat", []string{"name", "age"}, NewString("Tama"), NewInt(3)))
 	if k.TypeName != "Cat" {
 		t.Errorf("TypeName = %q, want %q", k.TypeName, "Cat")
@@ -28,6 +29,7 @@ func TestNewStruct(t *testing.T) {
 }
 
 func TestNewStructArgCountMismatch(t *testing.T) {
+	t.Parallel()
 	v := defectAsFailure(func() Value { return NewStruct("Cat", []string{"name", "age"}, NewString("Tama")) })
 	f, ok := v.(*Failure)
 	if !ok {
@@ -39,6 +41,7 @@ func TestNewStructArgCountMismatch(t *testing.T) {
 }
 
 func TestStructType(t *testing.T) {
+	t.Parallel()
 	k := mustStruct(t, NewStruct("Dog", []string{"breed"}, NewString("Shiba")))
 	if k.Type() != "Dog" {
 		t.Errorf("Type() = %q, want %q", k.Type(), "Dog")
@@ -46,6 +49,7 @@ func TestStructType(t *testing.T) {
 }
 
 func TestStructString(t *testing.T) {
+	t.Parallel()
 	k := mustStruct(t, NewStruct("Cat", []string{"name", "age"}, NewString("Tama"), NewInt(3)))
 	want := "Cat{name: Tama, age: 3}"
 	if k.String() != want {
@@ -54,6 +58,7 @@ func TestStructString(t *testing.T) {
 }
 
 func TestStructIsTruthy(t *testing.T) {
+	t.Parallel()
 	k := mustStruct(t, NewStruct("Cat", []string{"name"}, NewString("Tama")))
 	if !k.IsTruthy() {
 		t.Error("IsTruthy() = false, want true")
@@ -61,6 +66,7 @@ func TestStructIsTruthy(t *testing.T) {
 }
 
 func TestStructGetField(t *testing.T) {
+	t.Parallel()
 	k := mustStruct(t, NewStruct("Cat", []string{"name", "age"}, NewString("Tama"), NewInt(3)))
 	if v := k.GetField("name"); v.String() != "Tama" {
 		t.Errorf("GetField(name) = %q, want %q", v.String(), "Tama")
@@ -71,6 +77,7 @@ func TestStructGetField(t *testing.T) {
 }
 
 func TestStructGetFieldMissingReturnsFailure(t *testing.T) {
+	t.Parallel()
 	k := mustStruct(t, NewStruct("Cat", []string{"name"}, NewString("Tama")))
 	v := defectAsFailure(func() Value { return k.GetField("unknown") })
 	f, ok := v.(*Failure)
@@ -83,6 +90,7 @@ func TestStructGetFieldMissingReturnsFailure(t *testing.T) {
 }
 
 func TestStructEqual(t *testing.T) {
+	t.Parallel()
 	a := NewStruct("Cat", []string{"name", "age"}, NewString("Tama"), NewInt(3))
 	b := NewStruct("Cat", []string{"name", "age"}, NewString("Tama"), NewInt(3))
 	c := NewStruct("Cat", []string{"name", "age"}, NewString("Tyako"), NewInt(5))
@@ -96,6 +104,7 @@ func TestStructEqual(t *testing.T) {
 }
 
 func TestStructToJSON(t *testing.T) {
+	t.Parallel()
 	k := NewStruct("Cat", []string{"name", "age"}, NewString("Tama"), NewInt(3))
 	want := `{"name":"Tama","age":3}`
 	if got := ToJSON(k); got != want {

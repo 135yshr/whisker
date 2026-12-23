@@ -22,6 +22,7 @@ func failIf(cond bool) *Failure {
 }
 
 func TestShrinkIntToBoundary(t *testing.T) {
+	t.Parallel()
 	prop := func(a []rt.Value) *Failure { return failIf(a[0].(*rt.Int).Val >= 10) }
 	got, _, _ := Shrink(prop, []Gen{IntGen()}, ints(98765), &Failure{Kind: FailAssert})
 	if got[0].String() != "10" {
@@ -30,6 +31,7 @@ func TestShrinkIntToBoundary(t *testing.T) {
 }
 
 func TestShrinkListToMinimalLength(t *testing.T) {
+	t.Parallel()
 	prop := func(a []rt.Value) *Failure { return failIf(len(a[0].(*rt.List).Items) >= 3) }
 	in := rt.NewList(ints(9, 8, 7, 6, 5, 4, 3, 2, 1, 100, 200, 300, 400, 500, 600)...)
 	got, _, _ := Shrink(prop, []Gen{ListGen(IntGen())}, []rt.Value{in}, &Failure{Kind: FailAssert})
@@ -44,6 +46,7 @@ func TestShrinkListToMinimalLength(t *testing.T) {
 }
 
 func TestShrinkArgsIndependently(t *testing.T) {
+	t.Parallel()
 	prop := func(a []rt.Value) *Failure {
 		return failIf(a[0].(*rt.Int).Val >= 5 && a[1].(*rt.Int).Val >= 7)
 	}
@@ -54,6 +57,7 @@ func TestShrinkArgsIndependently(t *testing.T) {
 }
 
 func TestShrinkStopsAtStepLimit(t *testing.T) {
+	t.Parallel()
 	// A shrinker that always offers a "simpler" value that still fails.
 	endless := Gen{Name: "endless", Shrink: func(v rt.Value) []rt.Value {
 		return []rt.Value{rt.NewInt(v.(*rt.Int).Val + 1)}
@@ -69,6 +73,7 @@ func TestShrinkStopsAtStepLimit(t *testing.T) {
 }
 
 func TestShrinkAlwaysFailingReachesMinimum(t *testing.T) {
+	t.Parallel()
 	prop := func([]rt.Value) *Failure { return failIf(true) }
 	got, _, steps := Shrink(prop, []Gen{IntGen()}, ints(98765), &Failure{Kind: FailAssert})
 	if got[0].String() != "0" || steps > MaxShrinkSteps {
@@ -77,6 +82,7 @@ func TestShrinkAlwaysFailingReachesMinimum(t *testing.T) {
 }
 
 func TestShrinkKeepsFailureKind(t *testing.T) {
+	t.Parallel()
 	// Fails by assertion above 100, but panics for 0 <= x < 50.
 	prop := func(a []rt.Value) *Failure {
 		x := a[0].(*rt.Int).Val
@@ -95,6 +101,7 @@ func TestShrinkKeepsFailureKind(t *testing.T) {
 }
 
 func TestShrinkString(t *testing.T) {
+	t.Parallel()
 	prop := func(a []rt.Value) *Failure { return failIf(len([]rune(a[0].(*rt.String).Val)) >= 2) }
 	got, _, _ := Shrink(prop, []Gen{StringGen()}, []rt.Value{rt.NewString("日本語字")}, &Failure{Kind: FailAssert})
 	if got[0].String() != "aa" {

@@ -22,6 +22,7 @@ func only(diags []Diagnostic, rule string) []Diagnostic {
 // nothing else can report: the program is correct, it just no longer has the
 // builtin. Said at the binding, the reader sees both names at once.
 func TestABindingOverABuiltinIsReported(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `xs := [3, 1, 2]
 len := len(xs)
 print(len)`), "shadows-builtin")
@@ -43,6 +44,7 @@ print(len)`), "shadows-builtin")
 // A parameter is a binding too, and the one most likely to be written without
 // noticing: `indexOf`, `len` and `sort` are ordinary names for an argument.
 func TestAParameterOverABuiltinIsReported(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `fn summary(indexOf Int, xs List) String {
   toString(indexOf)
 }
@@ -56,6 +58,7 @@ print(summary(1, [1, 2]))`), "shadows-builtin")
 }
 
 func TestALambdaParameterOverABuiltinIsReported(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `f := fn(sort) { sort }
 print(f(1))`), "shadows-builtin")
 	if len(diags) != 1 {
@@ -69,6 +72,7 @@ print(f(1))`), "shadows-builtin")
 // A struct or alias constructor is taken over by the same rule, so it is worth
 // the same warning — and the declaration may be written after the binding.
 func TestABindingOverAConstructorIsReported(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `Point := fn(n) { n }
 type Point struct {
   x Int
@@ -90,6 +94,7 @@ print(Age(1))`), "shadows-builtin")
 
 // A name that is nobody else's is not reported, which is nearly every name.
 func TestAnOrdinaryBindingIsNotReported(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `total := 1
 names := ["a"]
 fn add(a Int, b Int) Int { a + b }
@@ -102,6 +107,7 @@ print(names)`), "shadows-builtin")
 
 // Reading a builtin as a value is not shadowing it — nothing is bound.
 func TestNamingABuiltinAsAValueIsNotReported(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `f := upper
 print(f("hi"))
 print(map(["a"], upper))`), "shadows-builtin")
@@ -112,6 +118,7 @@ print(map(["a"], upper))`), "shadows-builtin")
 
 // A binding written inside a body is reported there, where it takes the name.
 func TestABindingInsideABodyIsReportedThere(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `fn scoped(s String) String {
   trim := fn(x) { x }
   trim(s)
@@ -128,6 +135,7 @@ print(scoped("a"))`), "shadows-builtin")
 // A top-level function named after a builtin takes the name as surely as a binding
 // does, and used to be unreachable instead.
 func TestAFunctionNamedAfterABuiltinIsReported(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, `fn sort(a Int, b Int) Int { a + b }
 print(sort(1, 2))`), "shadows-builtin")
 	if len(diags) != 1 {
@@ -141,6 +149,7 @@ print(sort(1, 2))`), "shadows-builtin")
 // The warning points at the identifier that takes the name, not at the start
 // of the statement that declares it.
 func TestShadowWarningPointsAtTheIdentifier(t *testing.T) {
+	t.Parallel()
 	diags := only(lint(t, "fn shadow(len Int) Int {\n  len\n}\ng := fn(head) { head }\nprint(shadow(1))"), "shadows-builtin")
 	if len(diags) < 2 {
 		t.Fatalf("expected two diagnostics, got %v", diags)
@@ -155,6 +164,7 @@ func TestShadowWarningPointsAtTheIdentifier(t *testing.T) {
 
 // err is no builtin any more, so a name bound as err shadows nothing.
 func TestAnErrNameShadowsNothing(t *testing.T) {
+	t.Parallel()
 	src := "fn g(err Int) Int {\n  err\n}\n"
 	if diags := only(lint(t, src), "shadows-builtin"); len(diags) != 0 {
 		t.Errorf("unexpected diagnostics: %v", diags)

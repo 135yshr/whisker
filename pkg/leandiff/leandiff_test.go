@@ -55,6 +55,7 @@ func needLean(t *testing.T) Eval {
 // values are one when they show alike: a string Lean writes as its bytes is
 // the one Go quotes, and every NaN is one.
 func TestATokenOfEitherSideReadsAsOneValue(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ a, b, shown string }{
 		{`#[97,255,32]`, `"a\xff\x20"`, `"a\xff "`},
 		{`[(1,#[]),(-2,#[104])]`, `[(1,""),(-2,"h")]`, `[(1, ""), (-2, "h")]`},
@@ -63,6 +64,9 @@ func TestATokenOfEitherSideReadsAsOneValue(t *testing.T) {
 		{`~4609434218613702656`, `~4609434218613702656`, `1.5`},
 		{`~9223372036854775808`, `~9223372036854775808`, `-0.0`},
 		{`nil`, `nil`, `nil`},
+		{`@Circle{1}`, `@Circle{1}`, `Circle(1)`},
+		{`@Some{@Dot{}}`, `@Some{@Dot{}}`, `Some(Dot)`},
+		{`{#[98]:1,#[97]:2}`, `{"b":1,"a":2}`, `{"b": 1, "a": 2}`},
 	} {
 		a, err := parseValue(c.a)
 		if err != nil {
@@ -92,6 +96,7 @@ func TestATokenOfEitherSideReadsAsOneValue(t *testing.T) {
 // recursive definition given a termination it need not prove, and a #eval!
 // line for each input, writing its number and what the definition gives.
 func TestTheLeanFileEvaluatesEachInput(t *testing.T) {
+	t.Parallel()
 	f, defs := exported(t, "fn countdown(n Int) Int\n  ensures result == 0\n{\n  if n <= 0 { 0 } else { countdown(n - 1) }\n}\n\n"+
 		"fn tag(s String, xs List[(Int, Bool)]) (String, List[(Int, Bool)]) {\n  (s, xs)\n}\n")
 	if len(defs) != 2 || !defs[0].Recursive || !defs[0].Except || defs[1].Recursive {
@@ -137,6 +142,7 @@ func echoRun(_ *leanexport.Def, cases [][]rt.Value) ([]Outcome, error) {
 // is and read back as Go writes it: a model that gives back its arguments
 // agrees with a program that does, on every input drawn.
 func TestValuesOfWhiskerTypesGoToLeanAndBackWhole(t *testing.T) {
+	t.Parallel()
 	eval := needLean(t)
 	f, defs := exported(t, "fn echo(xs List[(Int, String)], x Float, u UInt, b Bool) (List[(Int, String)], Float, UInt, Bool) {\n  (xs, x, u, b)\n}\n")
 	rep, err := Compare(context.Background(), Config{File: f, Defs: defs, Seed: 3, Count: 60, Run: echoRun, Eval: eval})
@@ -172,6 +178,7 @@ func goToken(v rt.Value, ty goreader.Type) string {
 // [AC1] So is each kind of value a Go function takes: a pointer to a struct
 // of a narrow integer, a string and a bool.
 func TestValuesOfGoTypesGoToLeanAndBackWhole(t *testing.T) {
+	t.Parallel()
 	eval := needLean(t)
 	point := goreader.Type{Kind: goreader.Struct, Go: "lib.Point", Key: "example.com/app/lib.Point", Fields: []goreader.Field{
 		{Name: "X", Type: goreader.Type{Kind: goreader.Int, Bits: 16, Signed: true, Go: "int16"}},
@@ -231,10 +238,16 @@ func scaleRun(bug bool) Run {
 
 const scaleWhisker = "fn scale(x Int) Int\n  ensures true\n{\n  if x > 10 { x * 10 } else { x }\n}\n"
 
+// stuckAfter is how long Lean is given for one input by the tests of an
+// input it does not end on: long enough that the inputs it ends on end in
+// it on a loaded machine, as when the tests run in parallel.
+const stuckAfter = 3 * time.Second
+
 // [AC2, AC3] The model agrees with a program that does what it does, an
 // overflow included; one that differs on some input is reported on the
 // smallest input it differs on, made smaller by halves toward 0.
 func TestADifferenceIsReportedOnTheSmallestInput(t *testing.T) {
+	t.Parallel()
 	eval := needLean(t)
 	f, defs := exported(t, scaleWhisker)
 	rep, err := Compare(context.Background(), Config{File: f, Defs: defs, Seed: 5, Count: 50, Run: scaleRun(false), Eval: eval})
@@ -257,6 +270,7 @@ func TestADifferenceIsReportedOnTheSmallestInput(t *testing.T) {
 // [AC4] An input Lean does not evaluate in the time it has is the last: the
 // definition is reported on it, and Lean is stopped there.
 func TestAnInputLeanDoesNotEvaluateInTimeIsReported(t *testing.T) {
+	t.Parallel()
 	eval := needLean(t)
 	f, defs := exported(t, scaleWhisker)
 	f, err := leanprove.Read(strings.Replace(f.Source, "    pure x\n",
@@ -265,11 +279,11 @@ func TestAnInputLeanDoesNotEvaluateInTimeIsReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	rep, err := Compare(context.Background(), Config{File: f, Defs: defs, Seed: 5, Count: 10, Run: scaleRun(false), Eval: eval, PerInput: time.Second})
+	rep, err := Compare(context.Background(), Config{File: f, Defs: defs, Seed: 5, Count: 10, Run: scaleRun(false), Eval: eval, PerInput: stuckAfter})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "not evaluated by Lean: scale (f.wsk:1) on x = 1 did not end within 1s, so it is not compared with Go (seed 5)"
+	want := "not evaluated by Lean: scale (f.wsk:1) on x = 1 did not end within 3s, so it is not compared with Go (seed 5)"
 	if p := rep.Problems(); len(p) != 1 || p[0] != want {
 		t.Errorf("problems %q, want %q", p, want)
 	}
@@ -281,6 +295,7 @@ func TestAnInputLeanDoesNotEvaluateInTimeIsReported(t *testing.T) {
 // An input the function's requires refuses is not compared, and is counted;
 // a definition none of whose inputs is compared cannot pass.
 func TestInputsLeftOutAreCountedAndNoneIsNoPass(t *testing.T) {
+	t.Parallel()
 	eval := needLean(t)
 	f, defs := exported(t, scaleWhisker)
 	refusing := func(refused func(x int64) bool) Run {
@@ -311,11 +326,15 @@ func TestInputsLeftOutAreCountedAndNoneIsNoPass(t *testing.T) {
 // left out, with why: the rest are compared as they would be without it, and
 // the report names it.
 func TestADefinitionOfATypeNotDrawnIsLeftOut(t *testing.T) {
+	t.Parallel()
 	eval := needLean(t)
 	f, defs := exported(t, "type Point struct {\n  x Int\n  y Int\n}\n\nfn shift(p Point) Int {\n  p.x + 1\n}\n\nfn origin(n Int) Point {\n  Point(n, 0)\n}\n\n"+scaleWhisker)
 	if len(defs) != 3 {
 		t.Fatalf("defs: %+v", defs)
 	}
+	// The export says the shape of a record: take it away, as it is for a
+	// type no shape is said of.
+	defs[0].Params[0].Shape, defs[1].Result = leanexport.Shape{}, leanexport.Shape{}
 	ran := map[string]bool{}
 	run := func(d *leanexport.Def, cases [][]rt.Value) ([]Outcome, error) {
 		ran[d.Name] = true
@@ -342,6 +361,7 @@ func TestADefinitionOfATypeNotDrawnIsLeftOut(t *testing.T) {
 
 // With every definition left out, nothing is compared, and nothing fails.
 func TestEveryDefinitionLeftOutIsNoFailure(t *testing.T) {
+	t.Parallel()
 	f, defs := exported(t, scaleWhisker)
 	defs[0].Params[0].Shape = leanexport.Shape{}
 	rep, err := Compare(context.Background(), Config{File: f, Defs: defs, Seed: 5, Count: 20, Run: scaleRun(false)})
@@ -372,8 +392,10 @@ func fakeLean(t *testing.T, script string) string {
 // evaluated, though together they take many times as long, and so is a Lean
 // that takes most of its own time to take the definitions.
 func TestEachInputHasATimeOfItsOwn(t *testing.T) {
-	bin := fakeLean(t, "sleep 0.5\necho start >> "+outFile+"\nfor i in 0 1 2 3 4 5; do sleep 0.4; printf '%s\\tok\\n' $i >> "+outFile+"; done\n")
-	ev, err := RunEval(bin, t.TempDir(), "")(context.Background(), "", Limits{Start: time.Second, PerInput: time.Second})
+	t.Parallel()
+	// A second or more of each time is left over, for a loaded machine.
+	bin := fakeLean(t, "sleep 1\necho start >> "+outFile+"\nfor i in 0 1 2 3 4 5; do sleep 0.8; printf '%s\\tok\\n' $i >> "+outFile+"; done\n")
+	ev, err := RunEval(bin, t.TempDir(), "")(context.Background(), "", Limits{Start: 2 * time.Second, PerInput: 2 * time.Second})
 	if err != nil || ev.Stuck || ev.NotStarted || len(ev.Lines) != 7 {
 		t.Errorf("err %v, %+v", err, ev)
 	}
@@ -383,6 +405,7 @@ func TestEachInputHasATimeOfItsOwn(t *testing.T) {
 // stopped there, and the comparison fails, naming the definitions it was to
 // evaluate.
 func TestALeanThatDoesNotTakeTheDefinitionsInTimeIsStopped(t *testing.T) {
+	t.Parallel()
 	bin := fakeLean(t, "exec sleep 60\n")
 	start := time.Now()
 	ev, err := RunEval(bin, t.TempDir(), "")(context.Background(), "", Limits{Start: 500 * time.Millisecond, PerInput: time.Minute})
@@ -418,6 +441,7 @@ func shrinkFrom(t *testing.T, c Config, args ...rt.Value) (d *Difference, stuck 
 // Each argument has smaller inputs of its own tried: one whose first
 // argument has many does not keep the next from being made smaller.
 func TestEveryArgumentOfADifferenceIsMadeSmaller(t *testing.T) {
+	t.Parallel()
 	eval := needLean(t)
 	f, defs := exported(t, "fn pick(x Int, y Int) Int {\n  if y > 10 { y * 10 } else { y }\n}\n")
 	run := func(_ *leanexport.Def, cases [][]rt.Value) ([]Outcome, error) {
@@ -447,22 +471,23 @@ func TestEveryArgumentOfADifferenceIsMadeSmaller(t *testing.T) {
 // An input Lean does not evaluate in time while a difference is made smaller
 // is reported, with the definition, beside the smallest difference found.
 func TestAnInputLeanDoesNotEvaluateWhileShrinkingIsReported(t *testing.T) {
+	t.Parallel()
 	eval := needLean(t)
 	f, defs := exported(t, scaleWhisker)
 	f, err := leanprove.Read(strings.Replace(f.Source, "pure (x * 10)", "if x == 20 then pure (Id.run do\n      let mut a : Nat := 0\n      for i in [0:2000000000] do\n        a := a + i\n      return x * 10 + (a - a)) else pure (x * 10)", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := Config{File: f, Defs: defs, Seed: 5, Run: scaleRun(true), Eval: eval, PerInput: time.Second, Start: StartTimeout}
+	c := Config{File: f, Defs: defs, Seed: 5, Run: scaleRun(true), Eval: eval, PerInput: stuckAfter, Start: StartTimeout}
 	start := time.Now()
 	d, stuck := shrinkFrom(t, c, rt.NewInt(40))
 	if d == nil || d.Input != "x = 40" || stuck != "x = 20" {
 		t.Errorf("difference %+v, stuck %q", d, stuck)
 	}
-	rep := &Report{Seed: 5, PerInput: time.Second, Defs: []DefReport{{Def: &defs[0], Difference: d, ShrinkStuck: stuck}}}
+	rep := &Report{Seed: 5, PerInput: stuckAfter, Defs: []DefReport{{Def: &defs[0], Difference: d, ShrinkStuck: stuck}}}
 	want := []string{
 		"differs from Go: scale (f.wsk:1) on x = 40: Go returns 41, Lean returns 400 (seed 5)",
-		"not evaluated by Lean: scale (f.wsk:1) on x = 20 did not end within 1s while the difference was made smaller, so it is not compared with Go (seed 5)",
+		"not evaluated by Lean: scale (f.wsk:1) on x = 20 did not end within 3s while the difference was made smaller, so it is not compared with Go (seed 5)",
 	}
 	if p := rep.Problems(); strings.Join(p, "\n") != strings.Join(want, "\n") {
 		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(p, "\n"), strings.Join(want, "\n"))
@@ -476,6 +501,7 @@ func TestAnInputLeanDoesNotEvaluateWhileShrinkingIsReported(t *testing.T) {
 // the same round, is reported too, and shrinking goes on from the one that
 // differs.
 func TestAnInputLeanDoesNotEvaluateAfterOneThatDiffersIsReported(t *testing.T) {
+	t.Parallel()
 	eval := needLean(t)
 	f, defs := exported(t, scaleWhisker)
 	// From x = 40 the inputs tried are 0, 20, 30, ...: 20 differs, and Lean
@@ -484,7 +510,7 @@ func TestAnInputLeanDoesNotEvaluateAfterOneThatDiffersIsReported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := Config{File: f, Defs: defs, Seed: 5, Run: scaleRun(true), Eval: eval, PerInput: time.Second, Start: StartTimeout}
+	c := Config{File: f, Defs: defs, Seed: 5, Run: scaleRun(true), Eval: eval, PerInput: stuckAfter, Start: StartTimeout}
 	d, stuck := shrinkFrom(t, c, rt.NewInt(40))
 	if d == nil || d.Input != "x = 11" || stuck != "x = 30" {
 		t.Errorf("difference %+v, stuck %q", d, stuck)

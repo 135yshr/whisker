@@ -40,6 +40,7 @@ rfl
 // parameter is an Int in the 64-bit range, n - 1 overflows only below it, and
 // Lean takes a proof that uses omega for both.
 func TestProveTakesAProofOfCountdownWithOmega(t *testing.T) {
+	t.Parallel()
 	withAI(t, func(context.Context, string) (string, error) { return countdownProof, nil })
 	src := "fn countdown(n Int) Int\n  requires n >= 0\n  ensures result == 0\n{\n  if n <= 0 { 0 } else { countdown(n - 1) }\n}\n"
 	out, errOut, code := proveFile(t, src, "-tries=1")

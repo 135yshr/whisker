@@ -3163,13 +3163,16 @@ func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
 	if i.sort.isBool || !i.sort.scalar() || i.sort.bits != 64 {
 		return val{}, unsup("the index in %s is not an integer", ast.ExprString(e))
 	}
+	// The runtime takes only an Int as a list's index and stops on a UInt one,
+	// whatever its value. The checker refuses one it can see, but a lambda's
+	// parameter or an element of map has no type there and has one here.
+	if !i.sort.signed {
+		return val{}, unsup("the index in %s is a UInt, on which the program stops, as a list's index is an Int", ast.ExprString(e))
+	}
 	s := l.sort
 	name := t.nthFun(s)
 	length := t.lengthOf(l).term
-	out := fmt.Sprintf("(bvuge %s %s)", i.term, length)
-	if i.sort.signed {
-		out = fmt.Sprintf("(or (bvslt %s %s) (bvsge %s %s))", i.term, bvLit(0, n), i.term, length)
-	}
+	out := fmt.Sprintf("(or (bvslt %s %s) (bvsge %s %s))", i.term, bvLit(0, n), i.term, length)
 	t.requireIndex(e, out, fmt.Sprintf("%s is in range", ast.ExprString(e)))
 	// A tuple element is held in a datatype of its own: read it back as one
 	// value per element.

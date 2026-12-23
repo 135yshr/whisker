@@ -9,6 +9,7 @@ import (
 // [R1] check reads a nested module the user's go.mod requires and replaces,
 // inside the module's directory or beside it, as a build does.
 func TestCheckReadsANestedModuleTheUsersGoModProvides(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	for name, files := range map[string]map[string]string{
@@ -24,6 +25,7 @@ func TestCheckReadsANestedModuleTheUsersGoModProvides(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			for file, text := range files {
 				writeGuardFile(t, root, file, text)
@@ -41,6 +43,7 @@ func TestCheckReadsANestedModuleTheUsersGoModProvides(t *testing.T) {
 // outside the tree the .wsk is in, as the build does; the same import from
 // inside that tree passes.
 func TestCheckRefusesAnInternalImportTheBuildRefuses(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	root := t.TempDir()

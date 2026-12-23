@@ -21,6 +21,7 @@ const pipeInc = `fn inc(x Int) Int
 
 // x |> inc is the call inc(x).
 func TestAPipeIntoANameIsACall(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, pipeInc+`fn piped(x Int) Int
   requires x < 9223372036854775807
   ensures result == x + 1
@@ -35,6 +36,7 @@ func TestAPipeIntoANameIsACall(t *testing.T) {
 
 // A chain is two calls.
 func TestAPipeChainIsTwoCalls(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, pipeInc+`fn twice(x Int) Int
   requires x < 9223372036854775806
   ensures result == x + 2
@@ -58,6 +60,7 @@ const pipeSub = `fn sub(a Int, b Int) Int
 
 // The value on the left is the first argument: a |> sub(b) is sub(a, b).
 func TestAPipeIntoACallTakesTheFirstPlace(t *testing.T) {
+	t.Parallel()
 	src := pipeSub + `fn %s(a Int, b Int) Int
   requires a >= 0 && b >= 0
   ensures result == a - b
@@ -78,6 +81,7 @@ func TestAPipeIntoACallTakesTheFirstPlace(t *testing.T) {
 // A pipe that breaks the callee's requires is a call obligation, named as
 // the pipe was written.
 func TestAPipeThatBreaksARequiresIsACounterexample(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn half(n Int) Int
   requires n >= 0
   ensures result <= n
@@ -100,6 +104,7 @@ fn bad(x Int) Int {
 
 // A builtin on the right is refused as it is in a call.
 func TestAPipeIntoABuiltinIsRefused(t *testing.T) {
+	t.Parallel()
 	_, err := translate(t, pipeInc+`fn f(xs List[Int]) List[Int]
   ensures result == xs
 {
@@ -113,6 +118,7 @@ func TestAPipeIntoABuiltinIsRefused(t *testing.T) {
 
 // len on the right is len of the left.
 func TestAPipeIntoLen(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn f(xs List[Int]) Int
   ensures result == len(xs)
 {

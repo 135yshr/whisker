@@ -49,6 +49,7 @@ var lemmaPreds = map[string]func(rune) bool{
 // functions (see strlemmas.go): on strings of every kind, and, where a lemma
 // rests on what a case mapping does to each rune, on every rune.
 func TestTheStringLemmasHold(t *testing.T) {
+	t.Parallel()
 	ss := lemmaStrings(20000)
 	for name, f := range lemmaPreds {
 		for _, s := range ss {

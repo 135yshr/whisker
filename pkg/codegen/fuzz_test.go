@@ -36,6 +36,7 @@ fn fuzzHalfRoundTrip(x Int) {
 // Failure, so it cannot be generated into the f.Fuzz closure, which returns
 // nothing. It gets a function of its own instead.
 func TestFuzzBodyIsAFunctionOfItsOwn(t *testing.T) {
+	t.Parallel()
 	helpers, tests := generateFuzz(t, fuzzSource)
 
 	if !strings.Contains(helpers, "func fuzzHalfRoundTrip(x rt.Value) rt.Value {") {
@@ -49,6 +50,7 @@ func TestFuzzBodyIsAFunctionOfItsOwn(t *testing.T) {
 // A Failure reaching the closure is what the fuzzer was run to find, so it
 // fails the case, naming both the assertion and the input that provoked it.
 func TestAFuzzFailureIsRaisedOnTheTestingT(t *testing.T) {
+	t.Parallel()
 	_, tests := generateFuzz(t, fuzzSource)
 
 	if !strings.Contains(tests, "rt.IsErr(__f)") {
@@ -62,6 +64,7 @@ func TestAFuzzFailureIsRaisedOnTheTestingT(t *testing.T) {
 // The testing.T is named __t, so that a fuzz parameter called `t` shadows
 // nothing the failure report needs.
 func TestAFuzzParameterMayBeCalledT(t *testing.T) {
+	t.Parallel()
 	_, tests := generateFuzz(t, `fn fuzzShadow(t Int) {
   seed(1)
   assert(t == t)
@@ -80,6 +83,7 @@ func TestAFuzzParameterMayBeCalledT(t *testing.T) {
 // parameter is converted with := in the closure's own scope, so a target
 // taking one called __t would redeclare the handle rather than shadow it.
 func TestAFuzzParameterMayBeCalledLikeTheHandle(t *testing.T) {
+	t.Parallel()
 	_, tests := generateFuzz(t, `fn fuzzShadow(__t Int) {
   seed(1)
   assert(__t == __t)
@@ -100,6 +104,7 @@ func TestAFuzzParameterMayBeCalledLikeTheHandle(t *testing.T) {
 // Go's testing package answers a fuzz target it cannot feed with a panic and
 // a stack, which says nothing about the .wsk file that caused it.
 func TestAFuzzTargetWithoutParametersIsRefused(t *testing.T) {
+	t.Parallel()
 	prog := parseWhisker(t, `fn fuzzNothing() {
   assert(1 == 1)
 }
@@ -118,6 +123,7 @@ func TestAFuzzTargetWithoutParametersIsRefused(t *testing.T) {
 // file that holds the bodies, and by no other: an import the test file never
 // mentions would not compile.
 func TestAPackageUsedOnlyByAFuzzBodyIsImportedWhereTheBodyIs(t *testing.T) {
+	t.Parallel()
 	helpers, tests := generateFuzz(t, `import go "os"
 
 fn fuzzReads(name String) {

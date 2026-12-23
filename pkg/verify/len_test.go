@@ -13,6 +13,7 @@ const countSrc = "fn count(xs List[Int]) Int\n  ensures result >= 0\n  ensures r
 // count could be the largest number, and one more wraps. This is why the bound
 // is needed, and that no general "nothing overflows" is assumed.
 func TestACountWithoutTheLengthBoundWraps(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn count(xs List[Int]) Int
   ensures result >= 0
 {
@@ -30,6 +31,7 @@ func TestACountWithoutTheLengthBoundWraps(t *testing.T) {
 
 // len works in a requires clause and in a body as it does in an ensures.
 func TestLenInARequiresAndABody(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn size(xs List[Int]) Int
   requires len(xs) > 0
   ensures result == len(xs)
@@ -48,6 +50,7 @@ func TestLenInARequiresAndABody(t *testing.T) {
 // len in the contract of a function that is called is read with the argument it
 // was called with.
 func TestLenInACalleesContract(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn size(xs List[Int]) Int
   ensures result == len(xs)
 {
@@ -70,6 +73,7 @@ fn twice(xs List[Int]) Int
 // the builtin: it is looked through by its contract, and no list length is
 // defined.
 func TestAUserFunctionNamedLenIsNotTheBuiltin(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn len(xs List[Int]) Int
   ensures result == 7
 {
@@ -95,8 +99,10 @@ fn f(xs List[Int]) Int
 // cannot wrap: the induction hypothesis bounds the count of the rest, and one
 // more than that still fits.
 func TestACountOverAListIsProvedAgainstItsLength(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{"whisker": countSrc} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			v := mustTranslate(t, src, "count")
 			wantScript(t, v,
 				"(define-fun-rec len_List_bv64 ((l List_bv64)) (_ BitVec 64) (ite ((_ is nil_List_bv64) l) (_ bv0 64) (bvadd (_ bv1 64) (len_List_bv64 (tl_List_bv64 l)))))",

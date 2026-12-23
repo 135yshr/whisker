@@ -74,12 +74,14 @@ n >= 0
 `
 
 func TestContractsAreCheckedAtRunTime(t *testing.T) {
+	t.Parallel()
 	if got := bothAgree(t, contractProgram); got != contractWant {
 		t.Errorf("got:\n%s\nwant:\n%s", got, contractWant)
 	}
 }
 
 func TestOnlyTheViolatedRequiresIsNamed(t *testing.T) {
+	t.Parallel()
 	got := bothAgree(t, `
 fn f(x Int, y Int) Int
   requires x > 0
@@ -95,6 +97,7 @@ print(assertViolates(fn() { f(1, 0) }).clause)
 }
 
 func TestContractOnAFunctionOverARecordAndANestedFunction(t *testing.T) {
+	t.Parallel()
 	got := bothAgree(t, `
 type Counter struct { n Int }
 
@@ -129,6 +132,7 @@ print(assertViolates(fn() { outer(0) }).function)
 // A clause that cannot be worked out is a defect of its own, not a broken
 // contract: the program ends, with the reason the clause failed.
 func TestAContractThatFailsItselfIsADefect(t *testing.T) {
+	t.Parallel()
 	src := `
 fn f(xs List) Int
   requires 1 / len(xs) > 0

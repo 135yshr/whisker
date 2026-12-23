@@ -9,6 +9,7 @@ import (
 // that calls par2, is looked into once: the strict check of what par2 takes
 // ends.
 func TestParCheckEndsOnATypeThatHoldsItself(t *testing.T) {
+	t.Parallel()
 	const wsk = "type Nest[T] struct { next List[Nest[List[T]]] }\nrun := fn(g) {\n  x Nest[fn(Int) Int] := g\n  par2(fn() { 1 }, fn() { 2 })\n}\nprint(run(1))\n"
 	done := make(chan string, 1)
 	go func() { done <- strictErrs(t, wsk, false, nil) }()
@@ -26,6 +27,7 @@ func TestParCheckEndsOnATypeThatHoldsItself(t *testing.T) {
 // function returns, an element of a list, an arm of a match. par2 .. par8 and
 // parMap refuse it however it is taken out, with or without -strict.
 func TestParFollowsFunctionsInsideAType(t *testing.T) {
+	t.Parallel()
 	run := func(body, arg string) string {
 		return "run := fn(u) {\n" + body + "\n}\nprint(run(" + arg + "))\n"
 	}
@@ -67,6 +69,7 @@ func TestParFollowsFunctionsInsideAType(t *testing.T) {
 
 // What holds only pure functions stays accepted.
 func TestParStillTakesPureFunctionsInsideAType(t *testing.T) {
+	t.Parallel()
 	runStrictCases(t, []strictCase{
 		{name: "a function that returns a pure one",
 			wsk: "f fn() fn() Int := fn() { fn() { 1 } }\nprint(par2(f(), f()))\n"},

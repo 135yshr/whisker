@@ -6,12 +6,22 @@ import (
 	"testing"
 )
 
+// env is an environment of the variables given, to hand to coloredIn in place
+// of the process's own.
+func env(vars map[string]string) func(string) (string, bool) {
+	return func(name string) (string, bool) {
+		v, ok := vars[name]
+		return v, ok
+	}
+}
+
 // A buffer, a file or a pipe is not a terminal, so what is written there stays
 // plain text.
 func TestStatusIsPlainWhenNotATerminal(t *testing.T) {
-	t.Setenv("TERM", "xterm")
+	t.Parallel()
+	xterm := env(map[string]string{"TERM": "xterm"})
 	var buf bytes.Buffer
-	if colored(&buf) {
+	if coloredIn(&buf, xterm) {
 		t.Fatal("a buffer must not be colored")
 	}
 	f, err := os.CreateTemp(t.TempDir(), "out")
@@ -19,19 +29,26 @@ func TestStatusIsPlainWhenNotATerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if colored(f) {
+	if coloredIn(f, xterm) {
 		t.Fatal("a regular file must not be colored")
 	}
 }
 
 // A character device is what a terminal is. /dev/null stands in for one here.
 func TestStatusIsColoredOnACharacterDevice(t *testing.T) {
+	t.Parallel()
+	dev := openDevNull(t)
+	if !coloredIn(dev, env(map[string]string{"TERM": "xterm"})) {
+		t.Fatal("a character device should be colored")
+	}
+}
+
+// On a terminal, the status labels carry their colors.
+// Not parallel: writes the package's output, and colored reads TERM and NO_COLOR from the process environment.
+func TestStatusLabelsAreColoredOnACharacterDevice(t *testing.T) {
 	t.Setenv("TERM", "xterm")
 	unsetNoColor(t)
 	dev := openDevNull(t)
-	if !colored(dev) {
-		t.Fatal("a character device should be colored")
-	}
 
 	old := output
 	output = dev
@@ -50,21 +67,20 @@ func TestStatusIsColoredOnACharacterDevice(t *testing.T) {
 }
 
 func TestNoColorAndDumbTerminalTurnColorOff(t *testing.T) {
+	t.Parallel()
 	dev := openDevNull(t)
 
-	t.Run("NO_COLOR", func(t *testing.T) {
-		t.Setenv("TERM", "xterm")
-		t.Setenv("NO_COLOR", "")
-		if colored(dev) {
-			t.Fatal("NO_COLOR, even empty, must turn color off")
-		}
-	})
-	t.Run("TERM=dumb", func(t *testing.T) {
-		t.Setenv("TERM", "dumb")
-		if colored(dev) {
-			t.Fatal("a dumb terminal must not be colored")
-		}
-	})
+	for name, vars := range map[string]map[string]string{
+		"NO_COLOR":  {"TERM": "xterm", "NO_COLOR": ""},
+		"TERM=dumb": {"TERM": "dumb"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if coloredIn(dev, env(vars)) {
+				t.Fatalf("%v must turn color off", vars)
+			}
+		})
+	}
 }
 
 func openDevNull(t *testing.T) *os.File {

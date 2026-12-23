@@ -31,6 +31,7 @@ theorem allUsable_iff (s : Whisker.Bytes) : allUsable s = true ↔ ∀ b ∈ s, 
 // and Lean takes a proof that it holds exactly where every byte is from 0x21
 // to 0x7e, resting on Lean's own axioms only (#198).
 func TestExportLeanWritesAllUsableOfThePasswordExample(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	path := passwordApp(t, func(s string) string { return s })
 	out, errs, code := exportPath(t, path)

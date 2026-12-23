@@ -9,6 +9,7 @@ import (
 // [R1] A module of a major version above 1 is required at a version of that
 // major.
 func TestRequiredVersionMatchesTheMajorOfThePath(t *testing.T) {
+	t.Parallel()
 	for path, want := range map[string]string{
 		"example.com/app":           "v0.0.0",
 		"example.com/app/v2":        "v2.0.0",
@@ -28,6 +29,7 @@ func TestRequiredVersionMatchesTheMajorOfThePath(t *testing.T) {
 }
 
 func TestGoModRequiresAMajorVersionModuleAtItsMajor(t *testing.T) {
+	t.Parallel()
 	for path, want := range map[string]string{
 		"github.com/foo/bar/v2": "require github.com/foo/bar/v2 v2.0.0\n",
 		"gopkg.in/app.v3":       "require gopkg.in/app.v3 v3.0.0\n",
@@ -43,6 +45,7 @@ func TestGoModRequiresAMajorVersionModuleAtItsMajor(t *testing.T) {
 
 // [R2] The module line is read as go.mod reads it.
 func TestModulePathReadsWhatGoModAllows(t *testing.T) {
+	t.Parallel()
 	for name, text := range map[string]string{
 		"plain":          "module example.com/app\n",
 		"comment":        "module example.com/app // the app\n",
@@ -62,6 +65,7 @@ func TestModulePathReadsWhatGoModAllows(t *testing.T) {
 }
 
 func TestGoModUserModuleWithACommentOnTheModuleLine(t *testing.T) {
+	t.Parallel()
 	for name, line := range map[string]string{
 		"comment": "module example.com/app // the app\n",
 		"tab":     "module\texample.com/app\n",
@@ -77,6 +81,7 @@ func TestGoModUserModuleWithACommentOnTheModuleLine(t *testing.T) {
 
 // [R3a] The error names what is wrong.
 func TestGoModAdditionNamesTheInvalidPart(t *testing.T) {
+	t.Parallel()
 	um := &userModule{path: "example.com/app", dir: "/tmp/a\nb"}
 	_, err := um.goModAddition()
 	if err == nil || !strings.Contains(err.Error(), "directory") {
@@ -91,6 +96,7 @@ func TestGoModAdditionNamesTheInvalidPart(t *testing.T) {
 
 // [S2] // would start a comment in go.mod, and an empty element is no path.
 func TestValidModulePathRefusesEmptyElements(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{"example.com//app", "example.com/app/", "/example.com", "evil.com//x", "a/./b/../c//"} {
 		if validModulePath(bad) {
 			t.Errorf("%q should be refused", bad)
@@ -104,6 +110,7 @@ func TestValidModulePathRefusesEmptyElements(t *testing.T) {
 }
 
 func TestGoModRefusesAReplaceWithEmptyPathElement(t *testing.T) {
+	t.Parallel()
 	app := t.TempDir()
 	writeTree(t, app, map[string]string{
 		"go.mod":   "module example.com/app\n\ngo 1.27\n\nreplace \"evil.com//x\" => ./d\n",

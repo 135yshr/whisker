@@ -21,6 +21,7 @@ func parseErrors(src string) string {
 
 // A result type is the prelude's Result[T, E], an ordinary generic type.
 func TestResultIsAnOrdinaryGenericType(t *testing.T) {
+	t.Parallel()
 	prog, errs := whisker.Parse(`fn divide(a Int, b Int) Result[Int, String] {
   Ok(a / b)
 }
@@ -42,6 +43,7 @@ fn validate(x Int) Result[Unit, String] {
 // `T | error` is gone, in every place a type is written, and the message says
 // what to write.
 func TestTheOldResultTypeIsRefusedWithTheReplacement(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"function":      "fn f() Int | Error {\n  1\n}\n",
 		"function type": "f fn(String) Int | Error := parse\n",
@@ -57,6 +59,7 @@ func TestTheOldResultTypeIsRefusedWithTheReplacement(t *testing.T) {
 }
 
 func TestTheErrorTypeIsGoneEverywhere(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"fn check(x Int) Error {\n  ()\n}\n",
 		"fn show(e Error) String {\n  \"x\"\n}\n",
@@ -74,6 +77,7 @@ func TestTheErrorTypeIsGoneEverywhere(t *testing.T) {
 }
 
 func TestCatchIsRefusedWithTheReplacement(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{"f() catch 0\n", "f() catch e { g(e) }\n", "x := f() catch 0\n"} {
 		got := parseErrors(src)
 		if !strings.Contains(got, "catch is gone: use unwrapOr(x, fallback), or match on Ok/Err") {

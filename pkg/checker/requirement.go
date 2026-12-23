@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
 )
@@ -20,6 +21,11 @@ func (c *Checker) checkRequirementIDs(prog *ast.Program) {
 	note := func(fn *ast.FuncStmt, kind string, e ast.Expr, id string) {
 		if id == "" {
 			return
+		}
+		// A line that starts with `-- whisker:` is a marker of a proof file
+		// (see leanprove.ReadMarked), and an ID is written in comments there.
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(id)), "whisker:") {
+			c.addError(e.Pos(), `requirement ID %q starts with "whisker:", as the markers of a Lean proof file do: change it`, id)
 		}
 		here := clause{id, fmt.Sprintf("the %s clause of %s at line %d", kind, fn.Name, e.Pos().Line)}
 		if first, ok := byID[id]; ok {

@@ -59,6 +59,7 @@ func runHandTable(t *testing.T, source string) string {
 }
 
 func TestGoPackageFunctionCall(t *testing.T) {
+	t.Parallel()
 	got := runHandTable(t, `
 import go "strings"
 print(strings.toUpper("tama"))
@@ -69,6 +70,7 @@ print(strings.toUpper("tama"))
 }
 
 func TestGoPackageConstant(t *testing.T) {
+	t.Parallel()
 	got := runHandTable(t, `
 import go "math"
 print(math.pi)
@@ -80,6 +82,7 @@ print(math.pi)
 
 // A name is found as Whisker spells it, in camelCase.
 func TestGoMemberSpellings(t *testing.T) {
+	t.Parallel()
 	out, err := runGo(t, handTable(), "import go \"strings\"\nprint(strings.toUpper(\"tama\"))\n")
 	if err != nil || out != "TAMA\n" {
 		t.Errorf("got %q, %v", out, err)
@@ -90,6 +93,7 @@ func TestGoMemberSpellings(t *testing.T) {
 // it; when only looking alike is left and it names several, the program is
 // told which.
 func TestGoMemberExactWinsAndAmbiguityIsRefused(t *testing.T) {
+	t.Parallel()
 	pick := func(name string) (string, error) {
 		return runGo(t, handTable(), "import go \"strings\"\nprint(strings."+name+"())\n")
 	}
@@ -108,6 +112,7 @@ func TestGoMemberExactWinsAndAmbiguityIsRefused(t *testing.T) {
 	}
 }
 
+// Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestGoUnknownMember(t *testing.T) {
 	_, err := runGo(t, handTable(), "import go \"strings\"\nprint(strings.nope())\n")
 	if err == nil {
@@ -122,6 +127,7 @@ func TestGoUnknownMember(t *testing.T) {
 
 // A Go function that can fail answers a Result, as it does compiled.
 func TestGoErrorBecomesAResult(t *testing.T) {
+	t.Parallel()
 	got := runHandTable(t, `
 import go "strconv"
 print(unwrapOr(strconv.atoi("x"), -1))
@@ -138,6 +144,7 @@ match strconv.atoi("x") {
 
 // _ marks the out-parameter: json.unmarshal(text, _) answers what it wrote.
 func TestGoOutParameter(t *testing.T) {
+	t.Parallel()
 	got := runHandTable(t, `
 import go "encoding/json"
 effect fn nameOf(text String) Result[String, String] {
@@ -161,6 +168,7 @@ print(nameOf("{\"name\": \"Mochi\"}"))
 
 // An alias is the only name the package has.
 func TestGoImportAlias(t *testing.T) {
+	t.Parallel()
 	got := runHandTable(t, `
 import go j "encoding/json"
 print(j.unmarshal("[1]", _)?)
@@ -179,6 +187,7 @@ print(j.unmarshal("[1]", _)?)
 
 // A handle a Go function gives back is held, and its methods are called.
 func TestGoHandleMethods(t *testing.T) {
+	t.Parallel()
 	got := runHandTable(t, `
 import go "regexp"
 re := regexp.mustCompile("[0-9]+")
@@ -191,6 +200,7 @@ print(re.string())
 }
 
 func TestGoWrongArgumentCount(t *testing.T) {
+	t.Parallel()
 	_, err := runGo(t, handTable(), "import go \"strings\"\nprint(strings.repeat(\"a\"))\n")
 	if err == nil || !strings.Contains(err.Error(), "wants 2 arguments") {
 		t.Errorf("got %v", err)
@@ -200,6 +210,7 @@ func TestGoWrongArgumentCount(t *testing.T) {
 // A program that imports what the playground cannot reach is refused before it
 // runs: nothing is printed, and the refusal names the import as written, the
 // packages that are available and how to run it with the command line.
+// Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestRefusalComesBeforeAnyOutput(t *testing.T) {
 	out, err := runGo(t, handTable(), "print(\"before\")\nimport go \"net/http\"\n")
 	if out != "" {
@@ -220,6 +231,7 @@ func TestRefusalComesBeforeAnyOutput(t *testing.T) {
 	}
 }
 
+// Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestRefusalSpeaksTheDialect(t *testing.T) {
 	out, err := runGo(t, handTable(), "print(\"before\")\nimport go \"os\"\n")
 	if out != "" || err == nil {
@@ -236,6 +248,7 @@ func TestRefusalSpeaksTheDialect(t *testing.T) {
 // A pinned import is out of reach too, even when the package without the pin
 // is not, and is named as it was written.
 func TestRefusalOfPinnedImports(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"strings@v1.2.3", "net/url@v1.2.3"} {
 		out, err := runGo(t, handTable(), "print(\"before\")\nimport go \""+path+"\"\n")
 		if out != "" || err == nil || !strings.Contains(err.Error(), `import go "`+path+`"`) {
@@ -246,6 +259,7 @@ func TestRefusalOfPinnedImports(t *testing.T) {
 
 // With no table every Go import is refused, and says so without a list.
 func TestRefusalWithNoPackages(t *testing.T) {
+	t.Parallel()
 	out, err := runGo(t, nil, "print(\"before\")\nimport go \"strings\"\n")
 	if out != "" || err == nil {
 		t.Fatalf("out %q, err %v", out, err)
@@ -262,6 +276,7 @@ func TestRefusalWithNoPackages(t *testing.T) {
 // refused before the run too, in the words it always was. The checker turns it
 // away first, so this goes to the interpreter past it.
 func TestRefusalOfAStdlibPackageComesBeforeAnyOutput(t *testing.T) {
+	t.Parallel()
 	prog := parseForTest(t, "print(\"before\")\nimport \"file\"\n")
 	ti, _ := checker.New().Check(prog)
 	var buf bytes.Buffer
@@ -284,6 +299,7 @@ func TestRefusalOfAStdlibPackageComesBeforeAnyOutput(t *testing.T) {
 // Effects are as they are compiled: a call to Go makes a function impure, so a
 // pure function may not make one. (Starts green: the checker already says so.)
 func TestGoCallNeedsAnEffect(t *testing.T) {
+	t.Parallel()
 	check := func(src string) []*checker.TypeError {
 		prog, perrs := whisker.Parse(src, "t.wsk")
 		if len(perrs) > 0 {

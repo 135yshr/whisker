@@ -25,8 +25,14 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 // imports paths.
 func goModFor(t *testing.T, srcPath string, paths ...string) string {
 	t.Helper()
+	return goModWith(t, whiskerCompiler(), srcPath, paths...)
+}
+
+// goModWith is goModFor, written by c.
+func goModWith(t *testing.T, c *Compiler, srcPath string, paths ...string) string {
+	t.Helper()
 	dir := t.TempDir()
-	if err := whiskerCompiler().writeGoMod(dir, srcPath, paths); err != nil {
+	if err := c.writeGoMod(dir, srcPath, paths); err != nil {
 		t.Fatalf("writeGoMod: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -61,6 +67,7 @@ func plainGoMod(t *testing.T) string {
 }
 
 func TestGoModRequiresAndReplacesTheUserModule(t *testing.T) {
+	t.Parallel()
 	app := userApp(t)
 	got := goModFor(t, filepath.Join(app, "main.wsk"), "example.com/app/password")
 	for _, want := range []string{
@@ -74,6 +81,7 @@ func TestGoModRequiresAndReplacesTheUserModule(t *testing.T) {
 }
 
 func TestGoModOfTheModulePathItselfIsAUserImport(t *testing.T) {
+	t.Parallel()
 	app := userApp(t)
 	got := goModFor(t, filepath.Join(app, "main.wsk"), "example.com/app")
 	if !strings.Contains(got, "require example.com/app v0.0.0") {
@@ -82,6 +90,7 @@ func TestGoModOfTheModulePathItselfIsAUserImport(t *testing.T) {
 }
 
 func TestGoModUserModuleFoundFromASubdirectory(t *testing.T) {
+	t.Parallel()
 	app := userApp(t)
 	got := goModFor(t, filepath.Join(app, "sub", "deeper", "tool.wsk"), "example.com/app/password")
 	if !strings.Contains(got, "replace example.com/app => "+`"`+app+`"`) {
@@ -92,6 +101,7 @@ func TestGoModUserModuleFoundFromASubdirectory(t *testing.T) {
 // [決定] A program that does not import its own module gets the go.mod it
 // always got.
 func TestGoModUnchangedWhenTheOwnModuleIsNotImported(t *testing.T) {
+	t.Parallel()
 	app := userApp(t)
 	want := plainGoMod(t)
 	for _, paths := range [][]string{nil, {"strings"}, {"example.com/application"}, {"example.com/other/password"}} {
@@ -103,6 +113,7 @@ func TestGoModUnchangedWhenTheOwnModuleIsNotImported(t *testing.T) {
 
 // A .wsk outside any Go module has no module to add.
 func TestGoModOutsideAnyModuleIsUnchanged(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"main.wsk": ""})
 	if got, want := goModFor(t, filepath.Join(dir, "main.wsk"), "example.com/app/password"), plainGoMod(t); got != want {
@@ -113,6 +124,7 @@ func TestGoModOutsideAnyModuleIsUnchanged(t *testing.T) {
 // The first go.mod upward wins, and the whisker source tree is not a user
 // module: it behaves as it did.
 func TestGoModWhiskerSourceTreeIsNotAUserModule(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWhiskerModule(t, root, whiskerModulePath)
 	writeTree(t, root, map[string]string{"examples/a.wsk": ""})
@@ -122,6 +134,7 @@ func TestGoModWhiskerSourceTreeIsNotAUserModule(t *testing.T) {
 }
 
 func TestGoModNearestModuleWins(t *testing.T) {
+	t.Parallel()
 	app := userApp(t)
 	writeTree(t, app, map[string]string{
 		"inner/go.mod":   "module example.com/app/inner\n\ngo 1.27\n",
@@ -140,6 +153,7 @@ func TestGoModNearestModuleWins(t *testing.T) {
 // [決定] Go ignores the replace lines of a module that is not the main one, so
 // the user's are copied, and a relative directory is made absolute.
 func TestGoModCopiesTheUsersReplaceDirectives(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	app := filepath.Join(root, "app")
 	writeTree(t, root, map[string]string{
@@ -161,6 +175,7 @@ func TestGoModCopiesTheUsersReplaceDirectives(t *testing.T) {
 }
 
 func TestGoModUserGoSumIsCopiedBeforeTidy(t *testing.T) {
+	t.Parallel()
 	app := userApp(t)
 	writeTree(t, app, map[string]string{"go.sum": "example.com/dep v1.0.0 h1:abc=\n"})
 	dir := t.TempDir()

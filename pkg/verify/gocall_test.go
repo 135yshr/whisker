@@ -14,7 +14,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
@@ -180,7 +179,7 @@ func goRunFiles(t *testing.T, files map[string]string, arch, src, fn string) ver
 	if err != nil {
 		t.Fatalf("%s: %v", fn, err)
 	}
-	rep, err := verify.Run(v, z3, 20*time.Second)
+	rep, err := verify.Run(v, z3, solverTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +203,7 @@ func wantCounterexample(t *testing.T, rep verify.Report, detail, violates string
 const addGo = "func Add(a, b int) int {\n\treturn a + b\n}\n"
 
 func TestAGoFunctionIsExpandedAndProved(t *testing.T) {
+	t.Parallel()
 	rep := goRun(t, addGo, "fn add(a Int, b Int) Int\n  requires a > -1000 && a < 1000 && b > -1000 && b < 1000\n  ensures result == a + b\n{\n  lib.add(a, b)\n}\n", "add")
 	wantProved(t, rep)
 	if strings.Join(rep.ReadsGo, "; ") != "lib.Add (lib/lib.go:3)" {
@@ -213,6 +213,7 @@ func TestAGoFunctionIsExpandedAndProved(t *testing.T) {
 
 // A pipe into the Go function is the same call.
 func TestAPipeIntoAGoFunctionIsExpanded(t *testing.T) {
+	t.Parallel()
 	rep := goRun(t, "func Inc(n int) int { return n + 1 }\n", "fn inc(n Int) Int\n  requires n < 100\n  ensures result > n\n{\n  n |> lib.inc\n}\n", "inc")
 	wantProved(t, rep)
 }
@@ -220,9 +221,11 @@ func TestAPipeIntoAGoFunctionIsExpanded(t *testing.T) {
 // A pipe into a Go function whose last result is an error is the same call
 // too: its Result is the type the checker gave the pipe.
 func TestAPipeIntoAGoFunctionThatFailsIsExpanded(t *testing.T) {
+	t.Parallel()
 	const same = "func Same(n int) (int, error) { return n, nil }\n"
 	for _, pipe := range []string{"n |> lib.same", "n |> lib.same()", "lib.same(n)"} {
 		t.Run(pipe, func(t *testing.T) {
+			t.Parallel()
 			wantProved(t, goRun(t, same, "fn f(n Int) Int\n  ensures result == n\n{\n  match "+pipe+" {\n    Ok(v) => v\n    Err(e) => 0\n  }\n}\n", "f"))
 		})
 	}
@@ -231,6 +234,7 @@ func TestAPipeIntoAGoFunctionThatFailsIsExpanded(t *testing.T) {
 // Go's arithmetic wraps at the type's width: an int8 at 127 plus one is -128,
 // and the counterexample names the Go return it went through.
 func TestGoArithmeticWrapsAtItsWidth(t *testing.T) {
+	t.Parallel()
 	rep := goRun(t, "func Inc(n int8) int8 {\n\treturn n + 1\n}\n", "fn inc(n Int) Int\n  requires n >= -128 && n <= 127\n  ensures result == n + 1\n{\n  lib.inc(n)\n}\n", "inc")
 	wantCounterexample(t, rep, "n = 127", "ensures result == n + 1")
 	if strings.Join(rep.InGo, "; ") != "lib.Inc returned at lib/lib.go:4" {
@@ -240,6 +244,7 @@ func TestGoArithmeticWrapsAtItsWidth(t *testing.T) {
 
 // The smallest int divided by -1 wraps to itself in Go, and is no failure.
 func TestMinIntDividedByMinusOneWrapsAsGoDoes(t *testing.T) {
+	t.Parallel()
 	lib := "func Div(a, b int) int { return a / b }\nfunc Rem(a, b int) int { return a % b }\n"
 	src := "fn div(a Int, b Int) Int\n  requires a < -9223372036854775807 && b == -1\n  ensures result == a\n{\n  lib.div(a, b)\n}\n" +
 		"fn rem(a Int, b Int) Int\n  requires a < -9223372036854775807 && b == -1\n  ensures result == 0\n{\n  lib.rem(a, b)\n}\n"
@@ -248,6 +253,7 @@ func TestMinIntDividedByMinusOneWrapsAsGoDoes(t *testing.T) {
 }
 
 func TestAGoDivisionByZeroNamesTheGoFileAndLine(t *testing.T) {
+	t.Parallel()
 	src := "fn quotient(a Int, b Int) Int\n  ensures true\n{\n  lib.div(a, b)\n}\n"
 	rep := goRun(t, "func Div(a, b int) int {\n\treturn a / b\n}\n", src, "quotient")
 	wantCounterexample(t, rep, "", "the divisor at lib/lib.go:4 is not zero (in lib.Div)")
@@ -263,6 +269,7 @@ func TestAGoDivisionByZeroNamesTheGoFileAndLine(t *testing.T) {
 // A Go function that guards its division is proved, and so is a division
 // after && that the left side guards.
 func TestAGuardedGoDivisionIsProved(t *testing.T) {
+	t.Parallel()
 	rep := goRun(t, "func Safe(a, b int) bool {\n\treturn b != 0 && a/b > 1\n}\n", "fn safe(a Int, b Int) Bool\n  ensures result || b == 0 || b == -1 || a / b <= 1\n{\n  lib.safe(a, b)\n}\n", "safe")
 	// Whisker's own division in the ensures has a divisor obligation, which the
 	// || before it guards; the Go one is guarded by &&.
@@ -270,6 +277,7 @@ func TestAGuardedGoDivisionIsProved(t *testing.T) {
 }
 
 func TestAShiftByANegativeCountIsAnObligation(t *testing.T) {
+	t.Parallel()
 	rep := goRun(t, "func Shl(n int, k int) int {\n\treturn n << k\n}\n", "fn shl(n Int, k Int) Int\n  ensures true\n{\n  lib.shl(n, k)\n}\n", "shl")
 	wantCounterexample(t, rep, "", "the shift count at lib/lib.go:4 is not negative (in lib.Shl)")
 	if !strings.Contains(rep.Detail, "k = -") {
@@ -280,6 +288,7 @@ func TestAShiftByANegativeCountIsAnObligation(t *testing.T) {
 // A count past the width shifts every bit out; >> of a negative number fills
 // with its sign. An unsigned count has no obligation.
 func TestShiftsPastTheWidthAsGoDoes(t *testing.T) {
+	t.Parallel()
 	lib := "func Shl(n int, k uint) int { return n << k }\nfunc Sar(n int8, k uint8) int8 { return n >> k }\nfunc Shr(n uint16, k int64) uint16 { return n >> k }\n"
 	wantProved(t, goRun(t, lib, "fn shl(n Int, k UInt) Int\n  requires k > 63u\n  ensures result == 0\n{\n  lib.shl(n, k)\n}\n", "shl"))
 	wantProved(t, goRun(t, lib, "fn sar(n Int, k Int) Int\n  requires n < 0 && n >= -128 && k > 7 && k < 256\n  ensures result == -1\n{\n  lib.sar(n, k)\n}\n", "sar"))
@@ -287,6 +296,7 @@ func TestShiftsPastTheWidthAsGoDoes(t *testing.T) {
 }
 
 func TestReachingAGoPanicIsAnObligation(t *testing.T) {
+	t.Parallel()
 	lib := "func Check(n int) int {\n\tif n < 0 {\n\t\tpanic(\"negative\")\n\t}\n\treturn n\n}\n"
 	rep := goRun(t, lib, "fn check(n Int) Int\n  ensures result == n\n{\n  lib.check(n)\n}\n", "check")
 	wantCounterexample(t, rep, "", `lib.Check does not reach panic("negative") (lib/lib.go:5)`)
@@ -296,6 +306,7 @@ func TestReachingAGoPanicIsAnObligation(t *testing.T) {
 // A Whisker Int handed to a narrower Go parameter has to fit it, as the
 // bridge refuses one that does not.
 func TestAnArgumentHasToFitANarrowerGoParameter(t *testing.T) {
+	t.Parallel()
 	lib := "func Small(n int8) int8 { return n }\nfunc Byte(n uint8) uint8 { return n }\n"
 	rep := goRun(t, lib, "fn small(n Int) Int\n  ensures true\n{\n  lib.small(n)\n}\n", "small")
 	wantCounterexample(t, rep, "", "the argument n fits in int8, the type of parameter n of lib.Small (lib/lib.go:3)")
@@ -310,6 +321,7 @@ func TestAnArgumentHasToFitANarrowerGoParameter(t *testing.T) {
 // On a 32-bit target int and uint are 32 bits wide: a Whisker number past them
 // does not fit.
 func TestIntIsTheTargetsWidth(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{"lib/lib.go": "package lib\n\nfunc Id(n uint) uint { return n }\n"}
 	rep := goRunFiles(t, files, "386", "fn id(n UInt) UInt\n  ensures result == n\n{\n  lib.id(n)\n}\n", "id")
 	wantCounterexample(t, rep, "", "the argument n fits in uint, the type of parameter n of lib.Id (lib/lib.go:3)")
@@ -319,6 +331,7 @@ func TestIntIsTheTargetsWidth(t *testing.T) {
 
 // A conversion keeps the low bits, or extends the sign, as Go converts.
 func TestGoConversionsTruncateAndExtend(t *testing.T) {
+	t.Parallel()
 	lib := "func Trunc(n int) int { return int(int8(n)) }\nfunc Widen(n int8) uint16 { return uint16(n) }\n"
 	wantProved(t, goRun(t, lib, "fn trunc(n Int) Int\n  requires n == 300\n  ensures result == 44\n{\n  lib.trunc(n)\n}\n", "trunc"))
 	wantProved(t, goRun(t, lib, "fn trunc(n Int) Int\n  ensures result >= -128 && result <= 127\n{\n  lib.trunc(n)\n}\n", "trunc"))
@@ -328,6 +341,7 @@ func TestGoConversionsTruncateAndExtend(t *testing.T) {
 // Several results are a tuple; named results start at zero and a bare return
 // gives them.
 func TestSeveralGoResultsAreATuple(t *testing.T) {
+	t.Parallel()
 	lib := "func MinMax(a, b int) (lo, hi int) {\n\tif a < b {\n\t\treturn a, b\n\t}\n\tlo, hi = b, a\n\treturn\n}\n" +
 		"func Zero(a int) (n int, ok bool) {\n\tif a == 0 {\n\t\tok = true\n\t}\n\treturn\n}\n"
 	wantProved(t, goRun(t, lib, "fn order(a Int, b Int) Bool\n  ensures result\n{\n  (lo, hi) := lib.minMax(a, b)\n  lo <= hi\n}\n", "order"))
@@ -337,6 +351,7 @@ func TestSeveralGoResultsAreATuple(t *testing.T) {
 // A Go function that calls another, in another package of the module, is
 // expanded with it, and both are named.
 func TestAGoCalleeIsExpandedToo(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/lib.go":   "package lib\n\nimport \"example.com/app/calc\"\n\nfunc Quad(n int) int { return calc.Double(calc.Double(n)) }\n",
 		"calc/calc.go": "package calc\n\nfunc Double(n int) int {\n\treturn n * 2\n}\n",
@@ -351,6 +366,7 @@ func TestAGoCalleeIsExpandedToo(t *testing.T) {
 // A switch, variables assigned on some paths and not others, and a branch
 // that falls through.
 func TestGoControlFlowIsFollowed(t *testing.T) {
+	t.Parallel()
 	lib := "func Clamp(n int) int {\n\tswitch {\n\tcase n < 0:\n\t\treturn 0\n\tcase n > 100:\n\t\treturn 100\n\t}\n\treturn n\n}\n" +
 		"func Abs(n int) int {\n\tx := n\n\tif x < 0 {\n\t\tx = -x\n\t}\n\treturn x\n}\n" +
 		"func Grade(n int) int {\n\tswitch n {\n\tcase 1, 2:\n\t\treturn 10\n\tcase 3:\n\t\treturn 20\n\tdefault:\n\t\treturn 30\n\t}\n}\n"
@@ -365,6 +381,7 @@ func TestGoControlFlowIsFollowed(t *testing.T) {
 
 // A planted wrong comparison is a counterexample through the return it took.
 func TestAWrongComparisonInGoIsACounterexample(t *testing.T) {
+	t.Parallel()
 	lib := "func Max(a, b int) int {\n\tif a < b {\n\t\treturn a\n\t}\n\treturn b\n}\n"
 	rep := goRun(t, lib, "fn biggest(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  lib.max(a, b)\n}\n", "biggest")
 	if rep.Status != verify.Counterexample || len(rep.InGo) != 1 || !strings.HasPrefix(rep.InGo[0], "lib.Max returned at lib/lib.go:") {
@@ -374,6 +391,7 @@ func TestAWrongComparisonInGoIsACounterexample(t *testing.T) {
 
 // Constants and iota are their values; bitwise operators are Go's.
 func TestGoConstantsAndBitwiseOperators(t *testing.T) {
+	t.Parallel()
 	lib := "const (\n\tA = iota\n\tB\n\tC\n)\n\nconst Mask = 0xF0\n\nfunc Bits(n uint32) uint32 { return (n&Mask | C) ^ B &^ 0 }\n"
 	wantProved(t, goRun(t, lib, "fn bits(n Int) Int\n  requires n == 255\n  ensures result == 243\n{\n  lib.bits(n)\n}\n", "bits"))
 }
@@ -381,6 +399,7 @@ func TestGoConstantsAndBitwiseOperators(t *testing.T) {
 // Go calls that double at each level are refused past a bound, rather than
 // written out.
 func TestExpandingTooManyGoCallsIsRefused(t *testing.T) {
+	t.Parallel()
 	var lib strings.Builder
 	lib.WriteString("func F0(n int) int { return n }\n")
 	for i := 1; i <= 13; i++ {
@@ -396,6 +415,7 @@ func TestExpandingTooManyGoCallsIsRefused(t *testing.T) {
 // A Go call in a function given to map is expanded there: what makes the Go
 // function panic is an obligation at every element.
 func TestAGoCallInALambdaIsExpanded(t *testing.T) {
+	t.Parallel()
 	lib := "func Div(a, b int) int {\n\treturn a / b\n}\n"
 	rep := goRun(t, lib, "fn f(xs List[Int]) List[Int]\n  ensures len(result) == len(xs)\n{\n  map(xs, fn(x) { lib.div(100, x) })\n}\n", "f")
 	wantCounterexample(t, rep, "", "the divisor at lib/lib.go:4 is not zero (in lib.Div)")
@@ -404,6 +424,7 @@ func TestAGoCallInALambdaIsExpanded(t *testing.T) {
 
 // A Go call in a contract is what the Go function does there too.
 func TestAGoCallInAContractIsExpanded(t *testing.T) {
+	t.Parallel()
 	wantProved(t, goRun(t, addGo, "fn add(a Int, b Int) Int\n  requires a > -1000 && a < 1000 && b > -1000 && b < 1000\n  ensures result == lib.add(a, b)\n{\n  a + b\n}\n", "add"))
 	// A callee whose contract calls Go is relied on through it.
 	src := "fn add(a Int, b Int) Int\n  requires a > -1000 && a < 1000 && b > -1000 && b < 1000\n  ensures result == lib.add(a, b)\n{\n  a + b\n}\n" +
@@ -414,6 +435,7 @@ func TestAGoCallInAContractIsExpanded(t *testing.T) {
 // A counterexample that rests on the contract of a callee is confirmed by
 // expanding the callee's body, Go call and all.
 func TestACounterexampleThroughACalleeThatCallsGoIsConfirmed(t *testing.T) {
+	t.Parallel()
 	src := "fn twice(n Int) Int\n  requires n > -1000 && n < 1000\n  ensures result > n - 2000\n{\n  lib.add(n, n)\n}\n" +
 		"fn four() Int\n  ensures result == 5\n{\n  twice(2)\n}\n"
 	rep := goRun(t, addGo, src, "four")
@@ -424,6 +446,7 @@ func TestACounterexampleThroughACalleeThatCallsGoIsConfirmed(t *testing.T) {
 // a run does: a division by zero in a later argument stops the run before an
 // earlier argument is found not to fit.
 func TestArgumentsAreEvaluatedBeforeAnyIsNarrowed(t *testing.T) {
+	t.Parallel()
 	lib := "func F(a int8, b int) int {\n\treturn b\n}\n\nfunc Div(a, b int) int {\n\treturn a / b\n}\n"
 	rep := goRun(t, lib, "fn f(n Int, m Int) Int\n  ensures true\n{\n  lib.f(n, lib.div(1, m))\n}\n", "f")
 	wantCounterexample(t, rep, "", "the divisor at lib/lib.go:8 is not zero (in lib.Div)")
@@ -433,6 +456,7 @@ func TestArgumentsAreEvaluatedBeforeAnyIsNarrowed(t *testing.T) {
 // once per call, not once per use: the script stays small however deep the
 // calls nest.
 func TestNestedGoCallsDoNotGrowTheScript(t *testing.T) {
+	t.Parallel()
 	call := "n"
 	for range 24 {
 		call = "D(" + call + ")"
@@ -452,6 +476,7 @@ func TestNestedGoCallsDoNotGrowTheScript(t *testing.T) {
 // The Go return a counterexample names is the one its confirmed run goes
 // through, not one the callee's contract only allows.
 func TestTheGoReturnNamedIsTheConfirmedRuns(t *testing.T) {
+	t.Parallel()
 	lib := "func Mark(n int) int {\n\tif n == 0 {\n\t\treturn 10\n\t}\n\treturn 20\n}\n"
 	src := "fn choose(n Int) Int\n  ensures result == 0 || result == 1\n{\n  1\n}\n" +
 		"fn marked(n Int) Int\n  ensures result == 30\n{\n  lib.mark(choose(n))\n}\n"
@@ -465,6 +490,7 @@ func TestTheGoReturnNamedIsTheConfirmedRuns(t *testing.T) {
 // A counterexample the solver is asked for again, for dicts of finitely many
 // keys, still names the Go return it goes through.
 func TestARetriedCounterexampleNamesItsGoReturn(t *testing.T) {
+	t.Parallel()
 	lib := "func Id(n int) int {\n\treturn n\n}\n"
 	rep := goRun(t, lib, "fn f(d Dict[Int], k String) Int\n  ensures get(d, k) == None\n{\n  lib.id(1)\n}\n", "f")
 	wantCounterexample(t, rep, "", "ensures get(d, k) == None")
@@ -486,6 +512,7 @@ func wantLimit(t *testing.T, rep verify.Report, violates string) {
 // The models of strings are of a 64-bit int: on a 32-bit target a call that
 // gives or takes an int is not translated.
 func TestAStdModelOfIntIsNotTranslatedOnA32BitTarget(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{"lib/lib.go": "package lib\n\nimport \"strings\"\n\nfunc Find(s string) int { return strings.Index(s, \"b\") }\n"}
 	_, err := goTranslate(t, files, "386", "fn find(s String) Int\n  requires s == \"ab\"\n  ensures result == 1\n{\n  lib.find(s)\n}\n", "find")
 	if err == nil || !strings.Contains(err.Error(), "strings.Index is modeled for an int of 64 bits, and this target's int is of 32") {

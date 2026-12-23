@@ -25,7 +25,7 @@ func twoClauses(args ...rt.Value) rt.Value {
 // A skip names the requires clause that refused the most inputs, so that the
 // reader knows which one to look at.
 func TestTrialContractSkipNamesTheClauseThatRefusedMost(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	got := rttesting.TrialContract("f", []string{"x"}, []string{"int"}, twoClauses, 7, 100)
 	if got.Outcome != rttesting.TrialSkipped {
 		t.Fatalf("got %+v", got)
@@ -59,7 +59,7 @@ func intOf(v rt.Value) int64 {
 // A bound on one parameter narrows its generator: no input is dropped, and
 // one that no random draw would make is still tried.
 func TestABoundNarrowsTheGenerator(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	var took [][]rt.Value
 	f := requiring("a == 12345", func(args []rt.Value) bool { return intOf(args[0]) == 12345 }, &took)
 	got := rttesting.TrialContract("f", []string{"a"}, []string{"int"}, f, 7, 100,
@@ -72,7 +72,7 @@ func TestABoundNarrowsTheGenerator(t *testing.T) {
 // The edge values of a narrowed generator are those within its range, and its
 // own ends: for n >= 0, 0, 1 and the largest Int come first.
 func TestANarrowedGeneratorKeepsTheEdgesInItsRange(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	var took [][]rt.Value
 	f := requiring("a >= 0", func(args []rt.Value) bool { return intOf(args[0]) >= 0 }, &took)
 	got := rttesting.TrialContract("f", []string{"a"}, []string{"int"}, f, 7, 100,
@@ -92,6 +92,7 @@ func TestANarrowedGeneratorKeepsTheEdgesInItsRange(t *testing.T) {
 // A strict bound and a bound of the other side make a range; the inputs all
 // fall in it.
 func TestBoundsOnBothSidesMakeARange(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		typeName string
@@ -121,7 +122,7 @@ func TestBoundsOnBothSidesMakeARange(t *testing.T) {
 			func(v rt.Value) bool { return len(v.(*rt.List).Items) >= 30 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			setup(t)
+			t.Parallel()
 			var took [][]rt.Value
 			f := requiring("a in range", func(args []rt.Value) bool { return tc.in(args[0]) }, &took)
 			got := rttesting.TrialContract("f", []string{"a"}, []string{tc.typeName}, f, 7, 100, tc.hints...)
@@ -135,9 +136,10 @@ func TestBoundsOnBothSidesMakeARange(t *testing.T) {
 // An order between two parameters generates both, then orders them, within
 // the bounds of each.
 func TestAnOrderBetweenTwoParametersOrdersThem(t *testing.T) {
+	t.Parallel()
 	for _, op := range []string{"<=", "<"} {
 		t.Run(op, func(t *testing.T) {
-			setup(t)
+			t.Parallel()
 			var took [][]rt.Value
 			f := requiring("0 <= a && a "+op+" b && b < 100", func(args []rt.Value) bool {
 				a, b := intOf(args[0]), intOf(args[1])
@@ -160,7 +162,7 @@ func TestAnOrderBetweenTwoParametersOrdersThem(t *testing.T) {
 // order out of place: the orders are gone over again until all hold, and no
 // input is refused for them.
 func TestStrictOrdersHoldTogether(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	var took [][]rt.Value
 	f := requiring("0 <= a, b, c <= 3 && a < b && c < a", func(args []rt.Value) bool {
 		a, b, c := intOf(args[0]), intOf(args[1]), intOf(args[2])
@@ -184,7 +186,7 @@ func TestStrictOrdersHoldTogether(t *testing.T) {
 
 // Shrinking stays within the narrowed range: it heads for the end nearest 0.
 func TestShrinkingStaysWithinTheBound(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	f := func(args ...rt.Value) rt.Value {
 		if intOf(args[0]) < 10 {
 			rt.Violated(rt.KindRequires, "f", "a >= 10", "t.wsk:1:1", "a", args[0])
@@ -203,7 +205,7 @@ func TestShrinkingStaysWithinTheBound(t *testing.T) {
 // A bound that leaves nothing, or one on a type it does not fit, narrows
 // nothing: the inputs are dropped as before.
 func TestABoundThatDoesNotFitNarrowsNothing(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	var took [][]rt.Value
 	f := requiring("a > 5 && a < 5", func([]rt.Value) bool { return false }, &took)
 	got := rttesting.TrialContract("f", []string{"a"}, []string{"int"}, f, 7, 100,
@@ -216,7 +218,7 @@ func TestABoundThatDoesNotFitNarrowsNothing(t *testing.T) {
 // The inputs the solver found are run first, and counted as cases of their
 // own; one the function refuses after all is dropped like any other.
 func TestSolvedInputsRunFirst(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	var took [][]rt.Value
 	f := requiring("a % 1000 == 7", func(args []rt.Value) bool { return intOf(args[0])%1000 == 7 }, &took)
 	got := rttesting.TrialContract("f", []string{"a"}, []string{"int"}, f, 7, 2,
@@ -233,7 +235,7 @@ func TestSolvedInputsRunFirst(t *testing.T) {
 // ones are given: with a count of 1, ten refused solved inputs still leave the
 // generated inputs their ten tries.
 func TestRefusedSolvedInputsLeaveTheGeneratedTheirAttempts(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	var took [][]rt.Value
 	f := requiring("a >= 0", func(args []rt.Value) bool { return intOf(args[0]) >= 0 }, &took)
 	var solved []rttesting.Hint
@@ -249,7 +251,7 @@ func TestRefusedSolvedInputsLeaveTheGeneratedTheirAttempts(t *testing.T) {
 // A solved input that breaks the contract is shrunk, within the requires, as
 // a generated one is.
 func TestASolvedInputThatBreaksTheContractIsShrunk(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	f := func(args ...rt.Value) rt.Value {
 		if intOf(args[0]) < 10 {
 			rt.Violated(rt.KindRequires, "f", "a >= 10", "t.wsk:1:1", "a", args[0])
@@ -267,7 +269,7 @@ func TestASolvedInputThatBreaksTheContractIsShrunk(t *testing.T) {
 
 // A skip says how many of the inputs that were left the solver found.
 func TestASkipSaysHowManyInputsCameFromTheSolver(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	got := rttesting.TrialContract("f", []string{"x"}, []string{"int"}, twoClauses, 7, 100,
 		rttesting.Solved(rt.NewInt(7)), rttesting.Solved(rt.NewInt(1007)))
 	if got.Outcome != rttesting.TrialSkipped || got.Solved != 2 {
@@ -279,6 +281,7 @@ func TestASkipSaysHowManyInputsCameFromTheSolver(t *testing.T) {
 }
 
 // A contract check says how many of its cases the solver found.
+// Not parallel: writes the package's shared output, and TryContract and ContractProp read WHISKER_PROP_* from the process environment.
 func TestContractPropSaysHowManyCasesCameFromTheSolver(t *testing.T) {
 	out, _ := setup(t)
 	t.Setenv(rttesting.EnvPropSeed, "7")

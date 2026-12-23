@@ -19,6 +19,7 @@ func writeWhisker(t *testing.T, name, src string) string {
 // `fmt` prints the formatted source and leaves the file alone; `fmt -w` writes it
 // back, and a file already formatted is not rewritten.
 func TestFmtPrintsOrWritesTheFormattedSource(t *testing.T) {
+	t.Parallel()
 	path := writeWhisker(t, "a.wsk", "x:=1\nprint(x)\n")
 
 	stdout, stderr, err := tool(t, "whisker", "fmt", path)
@@ -47,6 +48,7 @@ func TestFmtPrintsOrWritesTheFormattedSource(t *testing.T) {
 }
 
 func TestFmtRefusesWhatItCannotFormat(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		args []string
@@ -58,6 +60,7 @@ func TestFmtRefusesWhatItCannotFormat(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			stdout, stderr, err := tool(t, "whisker", c.args...)
 			if err == nil {
 				t.Fatalf("expected a failure, stdout %q", stdout)

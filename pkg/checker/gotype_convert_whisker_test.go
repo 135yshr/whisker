@@ -13,6 +13,7 @@ import (
 // being converted to; where the Go packages are not known it is left to the
 // backend, which does know.
 func TestWhiskerCapitalMemberIsStillRefusedUnlessItIsAType(t *testing.T) {
+	t.Parallel()
 	gp := fakeGo{"strings.ToUpper": goFn("strings", "ToUpper", types.GoFunc{Params: []types.GoParam{prm(tString)}, Results: []types.Type{tString}})}
 	tests := map[string]struct {
 		src  string

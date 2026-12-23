@@ -7,6 +7,7 @@ import (
 // `whisker fmt` moves a program written with let, or with a bare binding, over
 // to `:=` (#242).
 func TestFormatWhiskerRewritesTheRetiredBindings(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ in, want string }{
 		"let":              {"let x = 1\n", "x := 1\n"},
 		"let with a type":  {"let x int = 1\n", "x Int := 1\n"},
@@ -34,6 +35,7 @@ func TestFormatWhiskerRewritesTheRetiredBindings(t *testing.T) {
 // An assignment to a name that is bound is not a binding: rewriting it would
 // hide the name rather than refuse the program.
 func TestFormatWhiskerLeavesAReassignmentAlone(t *testing.T) {
+	t.Parallel()
 	in := "xs := [1, 2]\ntotal := 0\nfor i in xs {\n  total = total + i\n}\nfn f(n Int) Int {\n  n = 3\n  return n\n}\n"
 	if got := plain(in, "t.wsk"); got != in {
 		t.Errorf("formatted\n%s\nwant it unchanged", got)
@@ -43,6 +45,7 @@ func TestFormatWhiskerLeavesAReassignmentAlone(t *testing.T) {
 // A name bound in a block is not bound after it, so the same name is a
 // binding again out there.
 func TestFormatWhiskerScopesEndAtTheirBrace(t *testing.T) {
+	t.Parallel()
 	in := "if true {\n  a := 1\n}\na = 2\n"
 	want := "if true {\n  a := 1\n}\na := 2\n"
 	if got := plain(in, "t.wsk"); got != want {
@@ -53,6 +56,7 @@ func TestFormatWhiskerScopesEndAtTheirBrace(t *testing.T) {
 // A name a match arm or an import binds is bound: assigning to it is a
 // reassignment the checker refuses, and is left as written (#242).
 func TestFormatWhiskerLeavesAssignmentToMatchAndImportNamesAlone(t *testing.T) {
+	t.Parallel()
 	for name, in := range map[string]string{
 		"match arm": "fn f(o Opt) Int {\n  return match o {\n    Some(n) => fn() {\n      n = 5\n      n\n    }(),\n    None => 0\n  }\n}\n",
 		"import":    "import go \"strings\"\nfn f() {\n  strings = 1\n}\n",
@@ -68,6 +72,7 @@ func TestFormatWhiskerLeavesAssignmentToMatchAndImportNamesAlone(t *testing.T) {
 
 // The parameters of a lambda with no braces are bound for its expression only.
 func TestFormatWhiskerBracelessLambdaParamsDoNotLeak(t *testing.T) {
+	t.Parallel()
 	in := "sq := fn(x) x * 2\nif true {\n  x = 1\n}\n"
 	want := "sq := fn(x) x * 2\nif true {\n  x := 1\n}\n"
 	if got := plain(in, "t.wsk"); got != want {
@@ -79,6 +84,7 @@ func TestFormatWhiskerBracelessLambdaParamsDoNotLeak(t *testing.T) {
 // follows them is not a second parameter list: `a = 3` in the body reassigns
 // the parameter, while a name from the result type is not bound.
 func TestFormatWhiskerParamsStopAtTheResultType(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ in, want string }{
 		"plain": {
 			"fn f(n Int) Int {\n  n = 3\n  return n\n}\n",
@@ -113,6 +119,7 @@ func TestFormatWhiskerParamsStopAtTheResultType(t *testing.T) {
 // A variant's `=` gives the value it stands for and binds nothing, so `fmt`
 // leaves it as written; a binding after the type is still rewritten.
 func TestFormatWhiskerLeavesVariantValuesAlone(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ in, want string }{
 		"one line": {
 			"type Level struct { Low = 16, High = -9 }\n",

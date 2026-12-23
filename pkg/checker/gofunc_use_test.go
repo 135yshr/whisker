@@ -26,6 +26,7 @@ func useErrs(t *testing.T, src string) string {
 }
 
 func TestAnUnhandledGoResultIsNotANumber(t *testing.T) {
+	t.Parallel()
 	imp := "import go \"strconv\"\n"
 	if got := useErrs(t, imp+"x := strconv.atoi(\"x\") + 1\n"); !strings.Contains(got, "Cannot add") {
 		t.Errorf("errors %q", got)
@@ -43,6 +44,7 @@ func TestAnUnhandledGoResultIsNotANumber(t *testing.T) {
 }
 
 func TestMultipleGoResultsDestructureAsATuple(t *testing.T) {
+	t.Parallel()
 	imp := "import go \"strings\"\n"
 	if got := useErrs(t, imp+"(before, after, found) := strings.cut(\"a=b\", \"=\")\ny := before + after\nz := !found\n"); got != "" {
 		t.Errorf("unexpected errors %q", got)
@@ -54,6 +56,7 @@ func TestMultipleGoResultsDestructureAsATuple(t *testing.T) {
 }
 
 func TestSettleDefaultMustFitWhatTheGoResultHolds(t *testing.T) {
+	t.Parallel()
 	imp := "import go \"net/url\"\n"
 	got := useErrs(t, imp+"u := unwrapOr(url.parse(\"://nope\"), \"not a url\")\n")
 	if !strings.Contains(got, "the default is String, but the Result holds url.URL") {
@@ -62,6 +65,7 @@ func TestSettleDefaultMustFitWhatTheGoResultHolds(t *testing.T) {
 }
 
 func TestAGoCallWithNoSignatureOrAnOpenResultIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	// A generic function has no signature the checker reads: nothing is
 	// counted or typed, so any arguments pass and the result is open.
 	info, errs := goCheck(t, "import go \"gen\"\nx := gen.map(1, 2, 3)\n", useGo)
@@ -76,6 +80,7 @@ func TestAGoCallWithNoSignatureOrAnOpenResultIsLeftAlone(t *testing.T) {
 }
 
 func TestANilFromGoMayBeComparedWithUnit(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"import go \"os\"\na := os.args == ()\n",
 		"import go \"os\"\na := os.environ() != ()\n",

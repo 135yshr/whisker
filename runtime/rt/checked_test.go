@@ -6,6 +6,7 @@ import (
 )
 
 func TestIntArithmeticOverflowIsADefect(t *testing.T) {
+	t.Parallel()
 	hi, lo := NewInt(math.MaxInt64), NewInt(math.MinInt64)
 	cases := map[string]func() Value{
 		"max + 1":            func() Value { return Add(hi, NewInt(1)) },
@@ -30,6 +31,7 @@ func TestIntArithmeticOverflowIsADefect(t *testing.T) {
 }
 
 func TestIntArithmeticAtTheEdgesIsExact(t *testing.T) {
+	t.Parallel()
 	hi, lo := int64(math.MaxInt64), int64(math.MinInt64)
 	if got := AddInt(hi, -1); got != hi-1 {
 		t.Errorf("max + -1 = %d", got)
@@ -67,12 +69,14 @@ func TestIntArithmeticAtTheEdgesIsExact(t *testing.T) {
 }
 
 func TestIntDivisionByZeroIsStillADefect(t *testing.T) {
+	t.Parallel()
 	expectDefect(t, "Division by zero", func() Value { return Div(NewInt(1), NewInt(0)) })
 	expectDefect(t, "Division by zero", func() Value { return Mod(NewInt(1), NewInt(0)) })
 }
 
 // An overflow names the type the way Whisker writes it: Int and UInt.
 func TestOverflowNamesTheType(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		fn   func() Value
@@ -84,6 +88,7 @@ func TestOverflowNamesTheType(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			expectDefect(t, c.want, c.fn)
 		})
 	}

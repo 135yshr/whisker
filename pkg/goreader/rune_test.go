@@ -10,6 +10,7 @@ import (
 // A rune is the int32 it is, in a parameter, a result, a local or a literal,
 // which is the constant it stands for in the type go/types gives it.
 func TestARuneIsReadAsAnInt32(t *testing.T) {
+	t.Parallel()
 	r := newReader(t, map[string]string{
 		"rn/rn.go": "package rn\n\n" +
 			"func Param(r rune) int { return 1 }\n" +
@@ -35,6 +36,7 @@ func TestARuneIsReadAsAnInt32(t *testing.T) {
 // []rune(s). A range that names the byte offset, and conversions of a string
 // to anything but runes, are not.
 func TestRunesOfAStringAreRead(t *testing.T) {
+	t.Parallel()
 	r := newReader(t, map[string]string{
 		"rn/rn.go": "package rn\n\n" +
 			"func Count(s string) int {\n\tn := 0\n\tfor range s {\n\t\tn++\n\t}\n\treturn n\n}\n" +

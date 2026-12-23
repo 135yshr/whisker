@@ -53,6 +53,7 @@ func generateTrial(t *testing.T, src string, targets ...string) (code string, no
 // The program a trial builds tries each target that can be tried, and does
 // nothing else: no test is run and no report is printed.
 func TestGenerateTrialTriesOnlyItsTargets(t *testing.T) {
+	t.Parallel()
 	code, _ := generateTrial(t, trialSource, "next", "norm", "half")
 	if !strings.Contains(code, `rt_testing.TryContract("next", []string{"x"}, []string{"int"}, func(args ...rt.Value) rt.Value {`) {
 		t.Errorf("next is not tried:\n%s", code)
@@ -66,6 +67,7 @@ func TestGenerateTrialTriesOnlyItsTargets(t *testing.T) {
 
 // A target that cannot be tried is answered with why, in words verify shows.
 func TestGenerateTrialSaysWhyATargetIsNotTried(t *testing.T) {
+	t.Parallel()
 	_, notTried := generateTrial(t, trialSource+"\nfn seven() Int\n  ensures result == 7\n{\n  7\n}\n", "next", "norm", "half", "seven")
 	if _, ok := notTried["next"]; ok || len(notTried) != 3 {
 		t.Fatalf("not tried: %v", notTried)

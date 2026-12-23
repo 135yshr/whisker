@@ -32,6 +32,7 @@ func check(t *testing.T, input, filename string, opts ...checker.Option) (*ast.P
 }
 
 func TestHelloWorld(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `name := "Tama"
 print(name)`)
 	if !strings.Contains(code, `rt.NewString("Tama")`) {
@@ -43,6 +44,7 @@ print(name)`)
 }
 
 func TestFuncGen(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `fn greet(who Dynamic) Dynamic {
   "Hello, " + who + "!"
 }
@@ -57,6 +59,7 @@ print(greet(name))`)
 }
 
 func TestArithmetic(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `x := 1 + 2 * 3`)
 	if !strings.Contains(code, "rt.Add(") {
 		t.Error("expected rt.Add")
@@ -67,6 +70,7 @@ func TestArithmetic(t *testing.T) {
 }
 
 func TestImportGoAndMemberCall(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `import go "os"
 content := os.getenv("HOME")
 print(content)`)
@@ -82,6 +86,7 @@ print(content)`)
 }
 
 func TestPipeToPrint(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `lines := ["a", "b"]
 lines |> map(fn(line) { "=> " + line }) |> print()`)
 	if !strings.Contains(code, "rt.Print(rt.MapList(") {
@@ -90,6 +95,7 @@ lines |> map(fn(line) { "=> " + line }) |> print()`)
 }
 
 func TestPipeToBarePrint(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `lines := ["a", "b"]
 lines |> map(fn(line) { "=> " + line }) |> print`)
 	if !strings.Contains(code, "rt.Print(rt.MapList(") {
@@ -98,6 +104,7 @@ lines |> map(fn(line) { "=> " + line }) |> print`)
 }
 
 func TestImportGoAndCallAsAStatement(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `import go "time"
 time.sleep(10)`)
 	if !strings.Contains(code, `import go_time "time"`) {
@@ -109,6 +116,7 @@ time.sleep(10)`)
 }
 
 func TestMapLitGen(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `opts := {"maxBodyBytes": 2097152}`)
 	if !strings.Contains(code, `rt.NewMap(map[string]rt.Value{"maxBodyBytes": rt.NewInt(2097152)})`) {
 		t.Errorf("expected Map codegen, got:\n%s", code)
@@ -116,6 +124,7 @@ func TestMapLitGen(t *testing.T) {
 }
 
 func TestEmptyMapLitGen(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `m := {}`)
 	if !strings.Contains(code, `rt.NewMap(map[string]rt.Value{})`) {
 		t.Errorf("expected empty Map codegen, got:\n%s", code)
@@ -123,6 +132,7 @@ func TestEmptyMapLitGen(t *testing.T) {
 }
 
 func TestMapAsArgGen(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `import go "os"
 res := os.getenv("HOME", {"maxBodyBytes": 2097152})`)
 	if !strings.Contains(code, `go_os.Getenv, rt.NewString("HOME"), rt.NewMap(map[string]rt.Value{"maxBodyBytes": rt.NewInt(2097152)}))`) {
@@ -143,6 +153,7 @@ func generateTest(t *testing.T, input string) string {
 }
 
 func TestGenerateTestMode(t *testing.T) {
+	t.Parallel()
 	code := generateTest(t, `testAdd := test("add", fn() {
   result := 1 + 2
   assertEq(result, 3)
@@ -182,6 +193,7 @@ fn helper() Int {
 }
 
 func TestGenerateImplicitReturn(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `effect fn greet(who Dynamic) {
   print(who)
 }`)
@@ -191,6 +203,7 @@ func TestGenerateImplicitReturn(t *testing.T) {
 }
 
 func TestGenerateNoUnitReturnWhenTheBodyGivesAValue(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `fn greet(who String) String {
   "Hello, " + who + "!"
 }`)
@@ -200,6 +213,7 @@ func TestGenerateNoUnitReturnWhenTheBodyGivesAValue(t *testing.T) {
 }
 
 func TestGenerateTestRefuse(t *testing.T) {
+	t.Parallel()
 	code := generateTest(t, `testFalsy := test("falsy", fn() {
   assertNot(false)
 })`)
@@ -209,6 +223,7 @@ func TestGenerateTestRefuse(t *testing.T) {
 }
 
 func TestIfElse(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `x := 1
 if x > 0 {
   print(x)
@@ -237,6 +252,7 @@ func generateTestWithCoverage(t *testing.T, input, filename string) string {
 }
 
 func TestCoverageImports(t *testing.T) {
+	t.Parallel()
 	code := generateTestWithCoverage(t, `testAdd := test("add", fn() {
   result := 1 + 2
   assertEq(result, 3)
@@ -250,6 +266,7 @@ func TestCoverageImports(t *testing.T) {
 }
 
 func TestCoverageHitCalls(t *testing.T) {
+	t.Parallel()
 	code := generateTestWithCoverage(t, `testAdd := test("add", fn() {
   result := 1 + 2
   assertEq(result, 3)
@@ -263,6 +280,7 @@ func TestCoverageHitCalls(t *testing.T) {
 }
 
 func TestCoverageRegisterInInit(t *testing.T) {
+	t.Parallel()
 	code := generateTestWithCoverage(t, `testAdd := test("add", fn() {
   result := 1 + 2
   assertEq(result, 3)
@@ -279,6 +297,7 @@ func TestCoverageRegisterInInit(t *testing.T) {
 // coverage entry — and that of any block ending in one — highlighted the word
 // `if` alone instead of the lines it stands for.
 func TestCoverageSpansAConditionalBlock(t *testing.T) {
+	t.Parallel()
 	code := generateTestWithCoverage(t, `effect fn probe() {
   if true {
     print("looking")
@@ -296,6 +315,7 @@ testProbe := test("probe", fn() {
 }
 
 func TestCoverageReportInMain(t *testing.T) {
+	t.Parallel()
 	code := generateTestWithCoverage(t, `testAdd := test("add", fn() {
   result := 1 + 2
   assertEq(result, 3)
@@ -315,6 +335,7 @@ func TestCoverageReportInMain(t *testing.T) {
 }
 
 func TestCoverageDisabledByDefault(t *testing.T) {
+	t.Parallel()
 	code := generateTest(t, `testAdd := test("add", fn() {
   result := 1 + 2
   assertEq(result, 3)
@@ -325,6 +346,7 @@ func TestCoverageDisabledByDefault(t *testing.T) {
 }
 
 func TestImportGoWithAliasAndMemberCall(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `import go e "os"
 content := e.getenv("HOME")
 print(content)`)
@@ -337,6 +359,7 @@ print(content)`)
 }
 
 func TestImportGoWithAliasMemberExpr(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `import go c "time"
 res := c.now()
 print(res)`)
@@ -367,6 +390,7 @@ func generateTyped(t *testing.T, input string) string {
 // check: the unboxing raises a Failure on its way out, so wrapping it again
 // would say the same thing twice.
 func TestTypedNativeCallStatementIsNotWrapped(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `fn doubled(xs List) String {
   xs[0] + 1
 }
@@ -389,6 +413,7 @@ print(caller(5))`)
 // is a plain Go function of a fixed arity, which nothing taking a rt.Value
 // can be handed, so it is wrapped into the value it has to be.
 func TestABuiltinNamedRatherThanCalledIsWrapped(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `f := upper
 print(f("hi"))
 `)
@@ -400,6 +425,7 @@ print(f("hi"))
 // Calling one is unchanged: the wrapper is for the value position only, and a
 // call still goes straight to the runtime function.
 func TestACalledBuiltinIsNotWrapped(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `print(upper("hi"))`)
 	if !strings.Contains(code, `rt.Upper(`) {
 		t.Errorf("expected a direct call, got:\n%s", code)
@@ -411,6 +437,7 @@ func TestACalledBuiltinIsNotWrapped(t *testing.T) {
 
 // A name a binding took over is the binding's, as it already was.
 func TestABindingKeepsItsNameFromABuiltinInCodegen(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, `fn shadowed() List {
   upper := fn(s) { s + "!" }
   map(["a"], upper)
@@ -427,6 +454,7 @@ print(shadowed())
 // a builtin as a value needs codegen to know its arity too, so a name added to
 // the checker without one here would compile to nothing callable.
 func TestEveryAcceptedBuiltinCanBeNamedAsAValue(t *testing.T) {
+	t.Parallel()
 	for _, name := range checker.BuiltinNames() {
 		if !codegen.HasBuiltinValue(name) {
 			t.Errorf("the checker accepts %q but codegen cannot name it as a value", name)
@@ -449,6 +477,7 @@ func TestEveryAcceptedBuiltinCanBeNamedAsAValue(t *testing.T) {
 // `_` is written to Go as the blank identifier, so it can be repeated in one
 // scope and declares nothing.
 func TestDiscardIsTheBlankIdentifier(t *testing.T) {
+	t.Parallel()
 	code := generateTyped(t, "_ := 1 + 2\n_ := 3 + 4\n")
 	if strings.Count(code, "_ = rt.Add(") != 2 {
 		t.Errorf("expected two blank assignments, got:\n%s", code)

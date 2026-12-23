@@ -10,6 +10,7 @@ import (
 
 // Contracts that call each other cannot be read to the end.
 func TestContractsThatCallEachOtherAreRefused(t *testing.T) {
+	t.Parallel()
 	_, err := translate(t, `fn a(n Int) Int
   ensures b(result) > 0
 {
@@ -34,6 +35,7 @@ fn f(n Int) Int
 
 // A guard is tested on the path that reaches its own arm.
 func TestAGuardIsReadOnItsOwnPath(t *testing.T) {
+	t.Parallel()
 	v, err := translate(t, `fn f(x Int) Int
   ensures result == 0
 {
@@ -66,6 +68,7 @@ func TestAGuardIsReadOnItsOwnPath(t *testing.T) {
 
 // The functions a proof calls are named, whether or not they promise anything.
 func TestEveryCalleeIsRecorded(t *testing.T) {
+	t.Parallel()
 	v, err := translate(t, `fn helper(x Int) Int
   requires x >= 0
 {

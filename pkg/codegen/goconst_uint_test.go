@@ -34,6 +34,7 @@ func (u uintTypes) Member(path, written string) (types.GoMember, error) {
 // A variable of the same Whisker type (a *uint64 is a UInt) is read as it is,
 // since uint64(ptr) would not compile.
 func TestOnlyAGoUIntConstantIsConvertedToUint64(t *testing.T) {
+	t.Parallel()
 	prog := parseWhisker(t, "import go u \"example.com/u\"\n\na := u.big\nb := u.ptr\nprint(a)\nprint(b)\n")
 	ti, errs := checker.New(checker.WithGoPackages(uintTypes{
 		"big": {Kind: types.GoConstMember, Path: "example.com/u", Name: "Big", Type: types.UIntType{}},

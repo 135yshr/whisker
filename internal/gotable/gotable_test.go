@@ -9,6 +9,7 @@ import (
 )
 
 func TestTableHoldsValues(t *testing.T) {
+	t.Parallel()
 	if len(Packages) == 0 {
 		t.Fatal("the table is empty")
 	}
@@ -27,6 +28,7 @@ func TestTableHoldsValues(t *testing.T) {
 // packages in it are for the playground alone. (Starts green: nothing imports
 // it yet; this keeps it so.)
 func TestCommandLineToolsDoNotLinkTheTable(t *testing.T) {
+	t.Parallel()
 	out, err := exec.Command("go", "list", "-deps", "../../cmd/whisker").CombinedOutput()
 	if err != nil {
 		t.Fatalf("go list: %v\n%s", err, out)

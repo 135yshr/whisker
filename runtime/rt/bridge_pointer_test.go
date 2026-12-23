@@ -11,6 +11,7 @@ import (
 // A pointer to a plain number or text is held as the pointer, not read: it is
 // not a number, and a nil one is ().
 func TestANilPointerToANumberIsUnit(t *testing.T) {
+	t.Parallel()
 	var none *int
 	got := rt.CallGo("none", func() *int { return none })
 	if _, isUnit := got.(*rt.UnitValue); !isUnit {
@@ -23,6 +24,7 @@ func TestANilPointerToANumberIsUnit(t *testing.T) {
 }
 
 func TestAPointerToANumberIsHeldAndNotEqualToUnit(t *testing.T) {
+	t.Parallel()
 	n := 3
 	made := rt.CallGo("count", func() *int { return &n })
 	if _, held := rt.AsOpaque(made); !held {
@@ -34,6 +36,7 @@ func TestAPointerToANumberIsHeldAndNotEqualToUnit(t *testing.T) {
 }
 
 func TestDerefReadsThePointeeAgainEachTime(t *testing.T) {
+	t.Parallel()
 	n := 3
 	made := rt.CallGo("count", func() *int { return &n })
 	if got := rt.CallMember(made, "deref"); got.Type() != "Int" || got.String() != "3" {
@@ -46,6 +49,7 @@ func TestDerefReadsThePointeeAgainEachTime(t *testing.T) {
 }
 
 func TestDerefOfAPointerToEachPlainKind(t *testing.T) {
+	t.Parallel()
 	u, f, s, b := uint64(5), 1.5, "tama", true
 	rows := []struct {
 		name, typ, want string
@@ -66,6 +70,7 @@ func TestDerefOfAPointerToEachPlainKind(t *testing.T) {
 }
 
 func TestAPointerToANumberShowsAsItsType(t *testing.T) {
+	t.Parallel()
 	n := 3
 	made := rt.CallGo("count", func() *int { return &n })
 	if made.String() != "<*int>" {
@@ -74,6 +79,7 @@ func TestAPointerToANumberShowsAsItsType(t *testing.T) {
 }
 
 func TestAPointerToANumberGoesIntoJSONAsItsValue(t *testing.T) {
+	t.Parallel()
 	n := 3
 	made := rt.CallGo("count", func() *int { return &n })
 	got := rt.CallGo("marshal", func(v any) (string, error) {
@@ -88,6 +94,7 @@ func TestAPointerToANumberGoesIntoJSONAsItsValue(t *testing.T) {
 // What a call is asked to take as a pointer is a pointer, a (), or the value
 // itself, which is given a pointer of its own.
 func TestAPointerParameterTakesAPointerNilOrTheValue(t *testing.T) {
+	t.Parallel()
 	read := func(p *int) int {
 		if p == nil {
 			return -1
@@ -117,6 +124,7 @@ type optional struct {
 // A field that is a pointer is () when nil and a pointer when it is there,
 // the same as a result.
 func TestAPointerFieldIsUnitWhenNilAndAPointerWhenThere(t *testing.T) {
+	t.Parallel()
 	name := "tama"
 	made := rt.CallGo("make", func() optional { return optional{Name: &name} })
 	got := rt.GetMember(made, "name")

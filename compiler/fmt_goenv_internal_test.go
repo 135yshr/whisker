@@ -10,6 +10,7 @@ import (
 // fetched, no checksum is looked up, no toolchain is downloaded, and go.mod
 // is settled from the module cache. A GOFLAGS the user already set is kept, with -mod=mod added to it.
 func TestFmtGoEnvStaysOffTheNetwork(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		base []string
@@ -24,6 +25,7 @@ func TestFmtGoEnvStaysOffTheNetwork(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := offlineGoEnv(tt.base)
 			if !slices.Equal(settled(got), settled(tt.want)) {
 				t.Errorf("got %q, want %q", got, tt.want)

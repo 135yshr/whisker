@@ -11,6 +11,7 @@ import (
 // A map or slice that holds itself is met again through its interface and must
 // be held, not read to the depth limit down every branch.
 func TestAContainerThatHoldsItselfIsRead(t *testing.T) {
+	t.Parallel()
 	m := map[string]any{}
 	m["a"], m["b"] = m, m
 	s := make([]any, 2)
@@ -40,6 +41,7 @@ func TestAContainerThatHoldsItselfIsRead(t *testing.T) {
 
 // Parts shared without any cycle still fan out to every path through them. Past
 // a budget, what is left is held rather than read two to the thirtieth times.
+// Not parallel: asserts that reading takes under 2s, which other tests' load would break.
 func TestSharedPartsAreNotReadOnceForEveryPath(t *testing.T) {
 	var v any = []any{1}
 	for range 30 {
@@ -58,6 +60,7 @@ func TestSharedPartsAreNotReadOnceForEveryPath(t *testing.T) {
 // A method that needs an address, called on a value held whole, runs on a copy;
 // the answer is that copy read afresh, not the handle that never changed.
 func TestACopiedReceiverIsReadAfreshAfterAMethodChangedIt(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("parse", func() netip.Addr { return netip.MustParseAddr("127.0.0.1") })
 	got := rt.CallMember(made, "unmarshal_text", rt.NewList(
 		rt.NewInt(49), rt.NewInt(48), rt.NewInt(46), rt.NewInt(48),

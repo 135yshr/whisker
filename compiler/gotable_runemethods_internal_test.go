@@ -15,6 +15,7 @@ import (
 // compiler's checker reads agree for the methods too: a method that answers a
 // rune is a Rune in both, and in neither otherwise.
 func TestPlaygroundRuneMethodsAgreeWithTheLoader(t *testing.T) {
+	t.Parallel()
 	imp := importer.ForCompiler(token.NewFileSet(), "source", nil)
 	checked, withRune := 0, 0
 	for path := range gotable.Packages {

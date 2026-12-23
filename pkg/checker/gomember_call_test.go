@@ -42,6 +42,7 @@ func callVar(t *testing.T, expr string) (typ, errs string) {
 // [38] A method call is checked against the signature Go gives it, and takes
 // the type its results give.
 func TestGoMethodCallResultsAreTyped(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ expr, want string }{
 		{"b.len()", "int"},
 		{"b.writeString(\"a\")", "Result[int, error]"},
@@ -62,6 +63,7 @@ func TestGoMethodCallResultsAreTyped(t *testing.T) {
 // a `_` it answers what was written there instead. So the checker types the
 // call the same way, and a call can follow it.
 func TestGoMethodWithNoResultAnswersItsReceiver(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ expr, want string }{
 		{"b.grow(1)", "strings.Builder"},
 		{"b.close()", "Result[strings.Builder, error]"},
@@ -82,6 +84,7 @@ func TestGoMethodWithNoResultAnswersItsReceiver(t *testing.T) {
 // [40] `_` in a method call is held to the parameter, by the rule a function's
 // is; a call on a value of no known type still takes it.
 func TestOutParameterInAGoMethodCall(t *testing.T) {
+	t.Parallel()
 	_, errs := callVar(t, "b.writeString(_)")
 	want := "b.writeString argument 1: _ marks where a Go function writes its result, so the parameter has to be a pointer or any; this one is string"
 	if !strings.Contains(errs, want) {
@@ -99,6 +102,7 @@ func TestOutParameterInAGoMethodCall(t *testing.T) {
 // [39] A method named without being called is a function of the arguments
 // Go gives it, so a pipe into it and a call of it are checked.
 func TestBoundGoMethodIsAFunction(t *testing.T) {
+	t.Parallel()
 	info, errs := goCheck(t, "import go \"strings\"\nimport go \"p\"\nb := strings.builder()\nm := b.replace\ng := b.grow\n", callGo)
 	if len(errs) > 0 {
 		t.Fatal(messages(errs))
@@ -114,6 +118,7 @@ func TestBoundGoMethodIsAFunction(t *testing.T) {
 }
 
 func TestBoundGoMethodIsCheckedWherePiped(t *testing.T) {
+	t.Parallel()
 	if got, errs := callVar(t, "\"x\" |> b.replace"); errs != "" || got != "string" {
 		t.Errorf("pipe: type %q, errors %q", got, errs)
 	}
@@ -126,6 +131,7 @@ func TestBoundGoMethodIsCheckedWherePiped(t *testing.T) {
 }
 
 func TestBoundGoMethodAsAnArgument(t *testing.T) {
+	t.Parallel()
 	if _, errs := callVar(t, "map([\"a\"], b.replace)"); errs != "" {
 		t.Errorf("map over strings: %s", errs)
 	}
@@ -135,6 +141,7 @@ func TestBoundGoMethodAsAnArgument(t *testing.T) {
 }
 
 func TestGoMethodCallChecksItsArguments(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ expr, want string }{
 		{"b.len(1)", "b.len expects 0 arguments but got 1"},
 		{"b.writeString()", "b.writeString expects 1 argument but got 0"},
@@ -152,6 +159,7 @@ func TestGoMethodCallChecksItsArguments(t *testing.T) {
 // is the rule it always had. A call on a value has no effect of its own (the
 // receiver was got by a call that had), and a function of a package does.
 func TestGoMemberCallEffectsAreAsTheyWere(t *testing.T) {
+	t.Parallel()
 	_, errs := goCheck(t, "import go \"strings\"\nfn f(b strings.Builder) Int {\n  _ := b.writeString(\"a\")\n  b.len()\n}\n", callGo)
 	if len(errs) > 0 {
 		t.Errorf("a method call in a pure function: %s", messages(errs))
@@ -165,6 +173,7 @@ func TestGoMemberCallEffectsAreAsTheyWere(t *testing.T) {
 // [46] Started green: with no Go packages (the playground, verify, export) a
 // member, a method and an index are left to the running program as they were.
 func TestWithoutGoPackagesMembersAreUndetermined(t *testing.T) {
+	t.Parallel()
 	src := "import go \"strings\"\nb := strings.builder()\na := b.nope\nc := b.nope(1, _)\nd := b[\"nope\"]\ne := b[\"x\"]\nf := b.replace\n"
 	info, errs := goCheck(t, src, nil)
 	if len(errs) > 0 {

@@ -18,6 +18,7 @@ import (
 // loader the compiler's checker reads must agree for every member, or the
 // playground and a compiled program would read the same Go value differently.
 func TestPlaygroundRuneTableAgreesWithTheLoader(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	imp := importer.ForCompiler(token.NewFileSet(), "source", nil)
 	src := memSource{}

@@ -17,6 +17,7 @@ import (
 // A call of a name a binding has taken is typed by what the binding holds, not
 // by the builtin it is named after.
 func TestACallOfAShadowedBuiltinIsTypedByTheBinding(t *testing.T) {
+	t.Parallel()
 	// The lambda's body is its trailing expression, so its return type is
 	// concrete: any would prove nothing here.
 	info, errs := check(t, `len := fn(s) { "counted" }
@@ -33,6 +34,7 @@ answer := len("x")`)
 
 // And a builtin nothing has bound over is still typed as the builtin.
 func TestACallOfAnUnshadowedBuiltinIsTypedByTheBuiltin(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `answer := len([1, 2])`)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -45,6 +47,7 @@ func TestACallOfAnUnshadowedBuiltinIsTypedByTheBuiltin(t *testing.T) {
 // The builtin's arity is not imposed on a call that reaches a binding: the
 // count belongs to whatever the call actually reaches.
 func TestAShadowedBuiltinIsNotHeldToItsOwnArity(t *testing.T) {
+	t.Parallel()
 	src := `replace := fn(a, b) { a + b }
 print(replace("x", "y"))`
 	if _, errs := check(t, src); len(errs) > 0 {
@@ -54,6 +57,7 @@ print(replace("x", "y"))`
 
 // A binding made inside a body takes the name only for that body.
 func TestABindingTakesTheNameOnlyWhereItIsInScope(t *testing.T) {
+	t.Parallel()
 	src := `fn scoped(s String) String {
   trim := fn(x) { "mine" }
   trim(s)
@@ -72,6 +76,7 @@ outside := trim("  a  ")`
 // cannot tell them: `upper` is the builtin's name whether or not a lambda is
 // bound under it.
 func TestTheResolutionOfACallIsRecordedForTheBackends(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `upper := fn(s) { s }
 print(upper("hi"))
 print(lower("HI"))`)
@@ -96,6 +101,7 @@ print(lower("HI"))`)
 // checked where it is written. Judging by the name rather than by the
 // declaration it reaches is what #137 and #138 fixed for functions.
 func TestAPureFunctionMayCallABindingThatTookAnImpureBuiltinsName(t *testing.T) {
+	t.Parallel()
 	src := `fn clean(s String) String {
   exit := fn(x) { "safe:" + x }
   exit(s)
@@ -107,6 +113,7 @@ func TestAPureFunctionMayCallABindingThatTookAnImpureBuiltinsName(t *testing.T) 
 
 // The impure builtin itself is still refused.
 func TestAPureFunctionStillMayNotCallAnImpureBuiltin(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `fn noisy(s String) String {
   exit(s)
 }`)
@@ -121,6 +128,7 @@ func TestAPureFunctionStillMayNotCallAnImpureBuiltin(t *testing.T) {
 // And a binding holding something impure is refused where the impurity is
 // written, so taking a pure builtin's name is not a way round the check.
 func TestABindingHoldingSomethingImpureIsStillRefused(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `fn sneaky(s String) String {
   len := fn(x) { print("side effect")
  x }
@@ -137,6 +145,7 @@ func TestABindingHoldingSomethingImpureIsStillRefused(t *testing.T) {
 // A name nothing has bound is not recorded as taken, so a program with no
 // shadowing gives the backends nothing extra to consult.
 func TestAnUnshadowedProgramRecordsNothing(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, `type Point struct {
   x Int
 }
@@ -161,6 +170,7 @@ print(p.x)`)
 // would exempt this one too, and a pure body could call a function
 // doing I/O with no diagnostic anywhere.
 func TestAPureFunctionMayNotCallAnImpureFunctionNamedAfterABuiltin(t *testing.T) {
+	t.Parallel()
 	_, errs := check(t, `effect fn gag(s String) String {
   print("side effect")
   s
@@ -179,6 +189,7 @@ fn f(s String) String {
 // And a pure one of the same shape is allowed, so the check is about the
 // declaration the call reaches rather than about the name.
 func TestAPureFunctionMayCallAPureFunctionNamedAfterABuiltin(t *testing.T) {
+	t.Parallel()
 	src := `fn gag(s String) String {
   s
 }

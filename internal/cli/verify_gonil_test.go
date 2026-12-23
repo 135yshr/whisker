@@ -21,6 +21,7 @@ func GetX(p *S) int { return p.X }
 // which the model does not hold: a function that takes one is skipped, not
 // proved, since Go panics on it.
 func TestAGoStructParameterThatMayBeNilIsNotProved(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn getX(p lib.S) Int\n  ensures result == result\n{\n  lib.getX(p)\n}\n\nprint(getX(lib.none()))\n")
@@ -36,6 +37,7 @@ func TestAGoStructParameterThatMayBeNilIsNotProved(t *testing.T) {
 // a function parameter whose result holds a Go struct is skipped as well. One
 // that returns an Int is still proved.
 func TestAFunctionParameterThatReturnsAGoStructIsNotProved(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
@@ -68,6 +70,7 @@ func GetX(p *S) int { return p.X }
 // A Go pointer to a struct that Whisker is given is held as the struct: that
 // it is not nil is an obligation, and the struct is handed back as a pointer.
 func TestAGoPointerResultHasToBeNotNil(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
@@ -110,6 +113,7 @@ func IntP(n int) N {
 // struct once, and holds it whole the second time, so a result holding two
 // is refused rather than read as two values.
 func TestTwoGoPointersThatMayBeOneAreRefused(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
@@ -149,6 +153,7 @@ func Maybe(n int) map[string]uint8 {
 
 // A Go map crosses to Whisker as a Dict, which is asked not to be nil.
 func TestAGoMapCrossesAsADict(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+
@@ -187,6 +192,7 @@ func Open(n int) (*S, error) {
 // The bridge gives Err of the error and never reads the pointer beside a
 // error that is not nil: a nil pointer there is no fault.
 func TestAGoPointerBesideAnErrorIsAskedNothingOf(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\n"+

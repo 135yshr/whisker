@@ -32,6 +32,13 @@ func wantScript(t *testing.T, v *verify.Verification, parts ...string) {
 	}
 }
 
+// solverTime is the time a test gives the solver for each obligation. A
+// proof here takes a second or two on an idle machine; the rest is room for
+// the tests that run in parallel, and for the other packages, which share
+// the machine. More time changes no verdict a test checks, only how long a
+// solver may take to reach it.
+const solverTime = 60 * time.Second
+
 // solveWith runs the verification through z3 when it is installed, and skips
 // otherwise.
 func solveWith(t *testing.T, v *verify.Verification) verify.Report {
@@ -40,7 +47,7 @@ func solveWith(t *testing.T, v *verify.Verification) verify.Report {
 	if err != nil {
 		t.Skip("z3 is not installed")
 	}
-	rep, err := verify.Run(v, z3, 20*time.Second)
+	rep, err := verify.Run(v, z3, solverTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +68,7 @@ const orderSrc = `fn order(a Int, b Int) (Int, Int)
 // A tuple is its elements, one symbol each: the returned tuple is defined
 // element by element, and two tuples are equal when their elements are.
 func TestATupleIsItsElements(t *testing.T) {
+	parallelUnlessUpdating(t)
 	v := mustTranslate(t, orderSrc, "order")
 	wantScript(t, v,
 		"(set-logic QF_BV)",
@@ -91,6 +99,7 @@ const pickSrc = `fn pick(p (Int, Bool)) Int
 // tuple pattern names them. (The pattern names the Bool and branches on it: a
 // Bool literal inside a tuple pattern matches anything in Whisker today.)
 func TestATupleParameterBindingAndPattern(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, pickSrc, "pick")
 	wantScript(t, v,
 		"(declare-const p.0 (_ BitVec 64))",
@@ -107,6 +116,7 @@ func TestATupleParameterBindingAndPattern(t *testing.T) {
 
 // A counterexample puts a tuple parameter back together.
 func TestACounterexampleShowsATupleWhole(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn pick(p (Int, Bool)) Int
   ensures result != 0
 {
@@ -132,6 +142,7 @@ func TestACounterexampleShowsATupleWhole(t *testing.T) {
 // replaced by its own contract, as any call is: the list is shorter, so this is
 // a proof by induction on its length.
 func TestAListPatternAndRecursionOnTheRest(t *testing.T) {
+	parallelUnlessUpdating(t)
 	src := "fn max0(xs List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [] => 0,\n    [x, ..rest] => larger(x, max0(rest))\n  }\n}\n\nfn larger(a Int, b Int) Int\n  ensures result >= a && result >= b\n{\n  if a > b { a } else { b }\n}\n"
 	v := mustTranslate(t, src, "max0")
 	wantScript(t, v,
@@ -153,6 +164,7 @@ func TestAListPatternAndRecursionOnTheRest(t *testing.T) {
 // A pattern of an exact length tests that the list ends there, and patterns
 // nest.
 func TestListPatternsOfEachShape(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn two(xs List[Int]) Int
   ensures result >= 0
 {
@@ -178,6 +190,7 @@ func TestListPatternsOfEachShape(t *testing.T) {
 // A list literal is built from its constructors, and two lists are equal as
 // values.
 func TestAListLiteral(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn wrap(x Int) List[Int]
   ensures result != []
   ensures result == [x]
@@ -197,6 +210,7 @@ func TestAListLiteral(t *testing.T) {
 
 // A counterexample shows a list parameter as a list.
 func TestACounterexampleShowsAList(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn first(xs List[Int]) Int
   ensures result > 0
 {
@@ -216,6 +230,7 @@ func TestACounterexampleShowsAList(t *testing.T) {
 // shorter: the rest a list pattern took at least one element off the same
 // parameter. Anything else is refused, as before.
 func TestRecursionThatIsNotOnTheRestIsRefused(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"same list":   "fn f(xs List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [] => 0,\n    [_, .._] => f(xs)\n  }\n}\n",
 		"no element":  "fn f(xs List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [..rest] => 0\n  }\n}\nfn g(xs List[Int]) Int\n  ensures result >= 0\n{\n  match xs {\n    [] => 0,\n    [..rest] => g(rest)\n  }\n}\n",
@@ -223,6 +238,7 @@ func TestRecursionThatIsNotOnTheRestIsRefused(t *testing.T) {
 	}
 	for name, src := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			fn := "f"
 			if name == "no element" {
 				fn = "g"
@@ -239,6 +255,7 @@ func TestRecursionThatIsNotOnTheRestIsRefused(t *testing.T) {
 // A list of tuples is a list datatype whose element is a tuple datatype; a
 // pattern takes the tuple apart with the field selectors.
 func TestAListOfTuples(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn total(xs List[(Int, Int)]) Int
   ensures result >= 0
 {
@@ -258,6 +275,7 @@ func TestAListOfTuples(t *testing.T) {
 // Recursion over a list of pairs, summing the second elements, with a rule on
 // the elements as the precondition.
 func TestSumOverAListOfTuples(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn total(xs List[(Int, Int)]) Int
   requires len(xs) <= 1000
   ensures result >= 0 && result <= 100 * len(xs)
@@ -276,6 +294,7 @@ func TestSumOverAListOfTuples(t *testing.T) {
 
 // A list of tuples is built from tuples and has a length.
 func TestAListOfTuplesLiteralAndLen(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn pairs(a Int, b Int) List[(Int, Int)]
   ensures len(result) == 2
   ensures result == [(a, b), (b, a)]
@@ -291,6 +310,7 @@ func TestAListOfTuplesLiteralAndLen(t *testing.T) {
 
 // A counterexample shows each tuple of the list.
 func TestACounterexampleShowsAListOfTuples(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn total(xs List[(Int, Bool)]) Int
   ensures result >= 0
 {

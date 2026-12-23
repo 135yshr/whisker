@@ -18,9 +18,7 @@ const absProof = "### proof abs_ensures_1\nomega\n"
 // withLean has check find lean on the PATH, or not, for one test.
 func withLean(t *testing.T, found bool) {
 	t.Helper()
-	saved := lookLean
-	t.Cleanup(func() { lookLean = saved })
-	lookLean = func() error {
+	setEnv(t).lookLean = func() error {
 		if found {
 			return nil
 		}
@@ -34,7 +32,7 @@ func proveBeside(t *testing.T, path, reply string) {
 	t.Helper()
 	withProvers(t, func(context.Context, string) (string, error) { return reply, nil }, leanTaking)
 	var errOut bytes.Buffer
-	if code := runProve([]string{path, "-o", proofFile(path)}, io.Discard, &errOut); code != 0 {
+	if code := runProve(envOf(t), []string{path, "-o", proofFile(path)}, io.Discard, &errOut); code != 0 {
 		t.Fatalf("prove -o: code %d:\n%s", code, errOut.String())
 	}
 }
@@ -50,6 +48,7 @@ func leanNotRun(t *testing.T) leanprove.Lean {
 // [AC1] The proof file beside a file, with its base name, is checked by
 // prove -check, and check fails when that does.
 func TestCheckChecksTheProofFileBesideTheFile(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	path := filepath.Join(t.TempDir(), "abs.wsk")
 	writeGuardFile(t, filepath.Dir(path), "abs.wsk", absWhisker)
@@ -80,6 +79,7 @@ func TestCheckChecksTheProofFileBesideTheFile(t *testing.T) {
 // [AC2] A file with no proof file is checked as before: Lean is neither
 // looked for nor run.
 func TestCheckWithNoProofFileLeavesLeanAlone(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	path := filepath.Join(t.TempDir(), "abs.wsk")
 	writeGuardFile(t, filepath.Dir(path), "abs.wsk", absWhisker)
@@ -94,6 +94,7 @@ func TestCheckWithNoProofFileLeavesLeanAlone(t *testing.T) {
 // [AC4] A theorem the file states now that the proof file has no proof of, as
 // of an ensures added, fails check, which names it.
 func TestCheckNamesATheoremWithNoProof(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	path := filepath.Join(t.TempDir(), "abs.wsk")
 	writeGuardFile(t, filepath.Dir(path), "abs.wsk", absWhisker)
@@ -111,6 +112,7 @@ func TestCheckNamesATheoremWithNoProof(t *testing.T) {
 // [AC5] With no lean on the PATH, a proof file fails check, which says Lean
 // is needed; -no-lean skips the Lean proofs, and says so on stdout.
 func TestCheckNeedsLeanForAProofFileUnlessNoLean(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	path := filepath.Join(t.TempDir(), "abs.wsk")
 	writeGuardFile(t, filepath.Dir(path), "abs.wsk", absWhisker)
@@ -142,6 +144,7 @@ const clampWhisker = "import go \"example.com/app/lib\"\n\nfn clamp(x Int) Int\n
 // checks the proof file again, and names the theorem and the Go it reads that
 // changed; a theorem that reads none of it is not named.
 func TestCheckSinceNamesATheoremWhoseGoChanged(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	dir := guardRepo(t, map[string]string{
@@ -157,7 +160,7 @@ func TestCheckSinceNamesATheoremWhoseGoChanged(t *testing.T) {
 
 	// Nothing changed since: nothing is named.
 	var out, errs bytes.Buffer
-	if code := checkLean([]string{path}, "HEAD", true, &out, &errs); code != 0 || strings.Contains(out.String(), " reads ") {
+	if code := checkLean(envOf(t), []string{path}, "HEAD", true, &out, &errs); code != 0 || strings.Contains(out.String(), " reads ") {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
 	}
 
@@ -179,7 +182,7 @@ func TestCheckSinceNamesATheoremWhoseGoChanged(t *testing.T) {
 	writeGuardFile(t, dir, "main.wsk", strings.Replace(clampWhisker, "x + 1\n", "x + 2\n", 1))
 	out.Reset()
 	errs.Reset()
-	if code := checkLean([]string{path}, "HEAD", true, &out, &errs); code != 0 ||
+	if code := checkLean(envOf(t), []string{path}, "HEAD", true, &out, &errs); code != 0 ||
 		!strings.Contains(out.String(), lean+": next_ensures_1 reads next, which changed since HEAD\n") ||
 		!strings.Contains(out.String(), lean+": clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD\n") ||
 		strings.Contains(out.String(), "next_ensures_1 reads Go") {
@@ -195,6 +198,7 @@ const printableLib = "package lib\n\nfunc Printable(s string) bool {\n\tfor i :=
 // definition of the loop and not in the function's, still names the theorem
 // that reads the function.
 func TestCheckSinceNamesATheoremWhoseGoLoopChanged(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	dir := guardRepo(t, map[string]string{
@@ -209,7 +213,7 @@ func TestCheckSinceNamesATheoremWhoseGoLoopChanged(t *testing.T) {
 
 	writeGuardFile(t, dir, "lib/lib.go", strings.Replace(printableLib, "s[i] > 0x7e", "0x7e < s[i]", 1))
 	var out, errs bytes.Buffer
-	if code := checkLean([]string{path}, "HEAD", true, &out, &errs); code != 0 ||
+	if code := checkLean(envOf(t), []string{path}, "HEAD", true, &out, &errs); code != 0 ||
 		!strings.Contains(out.String(), proofFile(path)+": printable_ensures_1 reads Go lib.Printable, which changed since HEAD\n") {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
 	}
@@ -218,6 +222,7 @@ func TestCheckSinceNamesATheoremWhoseGoLoopChanged(t *testing.T) {
 // leanReads follows the definitions a statement names through the ones they
 // name, and a name with a field after it names its definition.
 func TestLeanReadsFollowsTheDefinitionsNamed(t *testing.T) {
+	t.Parallel()
 	src := "def lib.Twice (x : Int32) : Int32 := x * 2\n\ndef lib.Clamp (x : Int32) : Int32 :=\n  lib.Twice x\n\ndef clamp (x : Int) : Int :=\n  (lib.Clamp (Int32.ofInt x)).toInt\n\ndef «end» (x : Int) : Int := x\n\ndef other (x : Int) : Int := «end» x\n"
 	bodies := defBodies(src)
 	if len(bodies) != 5 || bodies["lib.Clamp"] != "def lib.Clamp (x : Int32) : Int32 :=\n  lib.Twice x" {

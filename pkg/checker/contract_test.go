@@ -31,6 +31,7 @@ func contractErrs(t *testing.T, src string) string {
 }
 
 func TestContractMustBeBool(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, "fn f(x Int) Int\n  requires x + 1\n{\n  x\n}\n")
 	if !strings.Contains(got, "A contract must be a bool, got Int") {
 		t.Errorf("errors:\n%s", got)
@@ -38,6 +39,7 @@ func TestContractMustBeBool(t *testing.T) {
 }
 
 func TestContractIsHeldToPurity(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, "effect fn noisy(x Int) Bool {\n  print(x)\n  true\n}\nfn f(x Int) Int\n  requires noisy(x)\n  requires print(x) == print(x)\n{\n  x\n}\n")
 	if !strings.Contains(got, "a contract clause must be pure, so it cannot call noisy") || !strings.Contains(got, "a contract clause must be pure, so it cannot call print") {
 		t.Errorf("errors:\n%s", got)
@@ -46,6 +48,7 @@ func TestContractIsHeldToPurity(t *testing.T) {
 
 // Any function without effects may be called in a contract.
 func TestContractMayCallAPureFunction(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, "fn positive(x Int) Bool {\n  x > 0\n}\nfn f(x Int) Int\n  requires positive(x)\n  ensures positive(result)\n{\n  x\n}\n")
 	if got != "" {
 		t.Errorf("errors:\n%s", got)
@@ -53,6 +56,7 @@ func TestContractMayCallAPureFunction(t *testing.T) {
 }
 
 func TestResultIsTheReturnType(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, "fn f(x Int) Int\n  ensures result >= 0\n{\n  x\n}\n")
 	if got != "" {
 		t.Errorf("errors:\n%s", got)
@@ -65,6 +69,7 @@ func TestResultIsTheReturnType(t *testing.T) {
 }
 
 func TestResultOnlyInEnsures(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, "fn f(x Int) Int\n  requires result > 0\n{\n  x\n}\n")
 	if !strings.Contains(got, "can only be used in an") {
 		t.Errorf("errors:\n%s", got)
@@ -72,6 +77,7 @@ func TestResultOnlyInEnsures(t *testing.T) {
 }
 
 func TestResultInAFunctionWithNoValue(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, "effect fn f(x Int)\n  ensures result > 0\n{\n  print(x)\n}\n")
 	if !strings.Contains(got, "cannot be used in the ensures clause of a function that returns no value") {
 		t.Errorf("errors:\n%s", got)
@@ -83,6 +89,7 @@ func TestResultInAFunctionWithNoValue(t *testing.T) {
 }
 
 func TestParameterNamedResultClashes(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, "fn f(result Int) Int\n  ensures result >= 0\n{\n  result\n}\n")
 	if !strings.Contains(got, "parameter result clashes with result in the ensures clause") {
 		t.Errorf("errors:\n%s", got)
@@ -94,6 +101,7 @@ func TestParameterNamedResultClashes(t *testing.T) {
 }
 
 func TestContractSeesParametersAndTopLevelNames(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, "limit := 10\nfn f(x Int) Int\n  requires x < limit\n  ensures result <= limit\n{\n  x\n}\n")
 	if got != "" {
 		t.Errorf("errors:\n%s", got)
@@ -101,6 +109,7 @@ func TestContractSeesParametersAndTopLevelNames(t *testing.T) {
 }
 
 func TestContractCannotSeeALocalOfTheBody(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, "fn f(x Int) Int\n  requires y > 0\n{\n  y := 1\n  x\n}\n")
 	if !strings.Contains(got, "undefined variable y") {
 		t.Errorf("errors:\n%s", got)
@@ -108,6 +117,7 @@ func TestContractCannotSeeALocalOfTheBody(t *testing.T) {
 }
 
 func TestAFunctionThatIsNotPureMayCarryAContract(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, "effect fn f(x Int) Int\n  requires x > 0\n{\n  print(x)\n  x\n}\n")
 	if got != "" {
 		t.Errorf("errors:\n%s", got)
@@ -115,6 +125,7 @@ func TestAFunctionThatIsNotPureMayCarryAContract(t *testing.T) {
 }
 
 func TestContractMessagesSpeakWhisker(t *testing.T) {
+	t.Parallel()
 	prog, perrs := whisker.Parse("effect fn f(x Int)\n  ensures result > 0\n{\n  print(x)\n}\nfn g(x Int) Int\n  requires result > 0\n{\n  x\n}\n", "t.wsk")
 	if len(perrs) > 0 {
 		t.Fatal(perrs)

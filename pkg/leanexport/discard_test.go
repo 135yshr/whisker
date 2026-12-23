@@ -10,6 +10,7 @@ import (
 // A value discarded with `_` binds nothing, so it is not written as a Lean
 // binding.
 func TestDiscardingAValueBindsNothing(t *testing.T) {
+	t.Parallel()
 	src := "fn f(x Int) Int\n  ensures result > x\n{\n  _ := x * 2\n  _ := x + 1\n  x + 1\n}\n"
 	r := export(t, src, leanexport.Options{})
 	if len(r.Exported) != 1 {

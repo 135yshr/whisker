@@ -15,6 +15,7 @@ var varGo = fakeGo{
 }
 
 func TestGoPackageVariablesAndConstantsAreTyped(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ imports, expr, want string }{
 		{"import go \"math\"\n", "math.pi", "float"},
 		{"import go \"time\"\n", "time.utc", "time.Location"},
@@ -34,6 +35,7 @@ func TestGoPackageVariablesAndConstantsAreTyped(t *testing.T) {
 }
 
 func TestAGoFunctionReadAsAValueStaysOpen(t *testing.T) {
+	t.Parallel()
 	info, errs := goCheck(t, "import go \"strings\"\nf := strings.toUpper\n", varGo)
 	if len(errs) > 0 || !types.IsAny(info.VarTypes["f"]) {
 		t.Errorf("type %v, errors %q", info.VarTypes["f"], messages(errs))

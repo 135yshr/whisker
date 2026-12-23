@@ -32,6 +32,7 @@ func lines(out string) []string {
 	return strings.Split(strings.TrimRight(out, "\n"), "\n")
 }
 
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestRunTestsRunsTheTestsInOrderAndPassesOverOtherValues(t *testing.T) {
 	out, _ := setup(t)
 	rttesting.RunTests(
@@ -53,6 +54,7 @@ func TestRunTestsRunsTheTestsInOrderAndPassesOverOtherValues(t *testing.T) {
 
 // A name two tests share is numbered from the second on, and a number another
 // test's name already has is skipped.
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestRunTestsNumbersAShownNameThatRepeats(t *testing.T) {
 	out, _ := setup(t)
 	rttesting.RunTests(
@@ -68,6 +70,7 @@ func TestRunTestsNumbersAShownNameThatRepeats(t *testing.T) {
 }
 
 // A name keeps to one line, and an empty one fails its test.
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestRunTestsWritesControlCharactersAndFailsAnEmptyName(t *testing.T) {
 	out, _ := setup(t)
 	rttesting.RunTests(named("a\nb\tc", pass()), named("", pass()), group("", named("x", pass())))
@@ -82,6 +85,7 @@ func TestRunTestsWritesControlCharactersAndFailsAnEmptyName(t *testing.T) {
 }
 
 // A body made as a lambda gives back the Err a ? met, which fails the test.
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestABodyThatGivesBackAnErrFails(t *testing.T) {
 	out, _ := setup(t)
 	body := rt.NewFunc("body", func(...rt.Value) rt.Value { return rt.Err(rt.NewString("bad")) })
@@ -92,6 +96,7 @@ func TestABodyThatGivesBackAnErrFails(t *testing.T) {
 }
 
 func TestTestNameJoinsItsPieces(t *testing.T) {
+	t.Parallel()
 	got := rttesting.TestName(rt.NewString("pin "), rt.NewInt(5), rt.NewString(" of "), rt.NewString("太郎"))
 	if s := got.(*rt.String).Val; s != "pin 5 of 太郎" {
 		t.Errorf("got %q", s)
@@ -99,6 +104,7 @@ func TestTestNameJoinsItsPieces(t *testing.T) {
 }
 
 func TestATestPrintsAsItsName(t *testing.T) {
+	t.Parallel()
 	if got := named("ガター", pass()).String(); got != `test "ガター"` {
 		t.Errorf("got %q", got)
 	}

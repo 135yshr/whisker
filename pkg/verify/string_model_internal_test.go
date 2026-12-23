@@ -5,6 +5,7 @@ import "testing"
 // z3 may give a string's value as an expression of literals rather than one
 // literal. A counterexample still shows it as the string it is.
 func TestAStringTheSolverWritesAsAnExpressionIsShown(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		`((s ""))`:                             `""`,
 		`((s "ab"))`:                           `"ab"`,
@@ -21,6 +22,7 @@ func TestAStringTheSolverWritesAsAnExpressionIsShown(t *testing.T) {
 
 // What cannot be read as a string is said to be so, not left blank.
 func TestAStringThatCannotBeReadIsNotBlank(t *testing.T) {
+	t.Parallel()
 	m := parseModel(`((s (str.from_int x)))`)
 	if got := decode(m["s"], Param{Sort: "String"}); got == "" {
 		t.Errorf("got an empty rendering")
@@ -29,6 +31,7 @@ func TestAStringThatCannotBeReadIsNotBlank(t *testing.T) {
 
 // A model whose bytes are not the string's is not a counterexample.
 func TestBytesThatAreNotTheStringsDoNotMatch(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		str, list string
 		want      bool

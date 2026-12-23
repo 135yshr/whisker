@@ -8,6 +8,7 @@ import (
 // A pattern is of the type of what is matched: an Int against a Rune would
 // never match at run time, and a proof that said it did would be wrong.
 func TestRunePatternsAreOfTheScrutineesType(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ src, want string }{
 		"int literal on a Rune":  {"fn f(c Rune) Int {\n  match c {\n    97 => 1\n    _ => 0\n  }\n}\n", "The pattern 97 is an Int, but what is matched is a Rune; write 'a', or match on runeToInt(c)"},
 		"rune literal on an Int": {"fn f(n Int) Int {\n  match n {\n    'a' => 1\n    _ => 0\n  }\n}\n", "The pattern 'a' is a Rune, but what is matched is an Int; write 97, or match on intToRune(n)"},

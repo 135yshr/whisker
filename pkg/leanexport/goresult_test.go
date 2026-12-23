@@ -19,6 +19,7 @@ const goDiv = "import \"errors\"\n\n" +
 // _ for a result not kept. Whisker reads the results as a tuple, each part
 // as the bridge reads it.
 func TestAGoFunctionOfSeveralResultsGivesTheirProduct(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func DivMod(a, b int) (q, r int) {\n\tif b == 0 {\n\t\treturn\n\t}\n\tq = a / b\n\tr = a % b\n\treturn\n}\n\n"+
 			"func Swap(a, b int) (int, int) { return b, a }\n\n"+
@@ -54,6 +55,7 @@ func TestAGoFunctionOfSeveralResultsGivesTheirProduct(t *testing.T) {
 // does not take a pattern that binds a name twice. A call written into an
 // Except is taken apart the same way.
 func TestANameAssignedTwiceKeepsTheLastValue(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Pair(a, b int) (int, int) { return a, b }\n\n"+
 			"func QR(a, b int) (int, int) { return a / b, a % b }\n\n"+
@@ -83,6 +85,7 @@ func TestANameAssignedTwiceKeepsTheLastValue(t *testing.T) {
 // functions written can return, named as Go names them, declared once after
 // the namespace; err == ErrX compares the constructors.
 func TestAGoErrorIsNilOrASentinel(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t, goDiv, "fn isZero(a Int, b Int) Bool { lib.isZero(a, b) }\n")
 	wants(t, r,
 		"inductive GoError where\n  | nil\n  | lib.ErrZero -- errors.New(\"zero\")\n  | lib.ErrNeg -- errors.New(\"negative\")\n  deriving Repr, Inhabited, DecidableEq\n",
@@ -107,6 +110,7 @@ func TestAGoErrorIsNilOrASentinel(t *testing.T) {
 // A Go function that gives only an error is a definition of GoError, and
 // err != nil of what it gives compares it with GoError.nil.
 func TestAGoFunctionOfOnlyAnErrorGivesAGoError(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"import \"errors\"\n\nvar ErrZero = errors.New(\"zero\")\n\n"+
 			"func Check(b int) error {\n\tif b == 0 {\n\t\treturn ErrZero\n\t}\n\treturn nil\n}\n\n"+
@@ -128,6 +132,7 @@ func TestAGoFunctionOfOnlyAnErrorGivesAGoError(t *testing.T) {
 // and Err of it where it is not. A method that gives only an error, of a value
 // receiver or a pointer receiver, gives Ok of the value it is called on.
 func TestAWhiskerCallOfOnlyAnErrorIsAResultOfUnit(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"import \"errors\"\n\nvar ErrZero = errors.New(\"zero\")\n\n"+
 			"func Check(b int) error {\n\tif b == 0 {\n\t\treturn ErrZero\n\t}\n\treturn nil\n}\n\n"+
@@ -163,6 +168,7 @@ func TestAWhiskerCallOfOnlyAnErrorIsAResultOfUnit(t *testing.T) {
 
 // A file with no Go error declares no GoError.
 func TestNoGoErrorNoGoErrorType(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t, "func Swap(a, b int) (int, int) { return b, a }\n", "fn first(a Int, b Int) Int {\n  (x, _) := lib.swap(a, b)\n  x\n}\n")
 	wants(t, r, "def lib.Swap")
 	if strings.Contains(r.Source, "GoError") {
@@ -176,6 +182,7 @@ func TestNoGoErrorNoGoErrorType(t *testing.T) {
 // the sentinel. What the bridge checks of the value (a pointer that is nil)
 // stops the program only where the error is nil.
 func TestAWhiskerMatchReadsAGoResultAsTheBridgeDoes(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		goDiv+"\ntype Cell struct {\n\tVal int\n}\n\n"+
 			"func Find(n int) (*Cell, error) {\n\tif n < 0 {\n\t\treturn nil, ErrNeg\n\t}\n\treturn &Cell{Val: n}, nil\n}\n",
@@ -210,6 +217,7 @@ func TestAWhiskerMatchReadsAGoResultAsTheBridgeDoes(t *testing.T) {
 // named as Go names it; Whisker's p.twice() and Go's b.Twice() call it, a
 // pointer receiver given the address of the value, `some`.
 func TestAGoMethodTakesItsReceiverFirst(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"type Box struct {\n\tN int\n}\n\n"+
 			"func (b Box) Twice() int { return b.N * 2 }\n\n"+
@@ -237,6 +245,7 @@ func TestAGoMethodTakesItsReceiverFirst(t *testing.T) {
 // A method with a name Lean gives a structure itself is left out, and says
 // why.
 func TestAGoMethodNamedAsAStructureFieldOfLeanIsSkipped(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"type Box struct {\n\tN int\n}\n\nfunc (b Box) mk() int { return b.N }\n\nfunc (b Box) Get() int { return b.mk() }\n\nfunc New(n int) Box { return Box{N: n} }\n",
 		"fn get(n Int) Int { lib.new(n).get() }\n")
@@ -253,6 +262,7 @@ func TestAGoMethodNamedAsAStructureFieldOfLeanIsSkipped(t *testing.T) {
 // values and an error, which verify does not read either, are left out with
 // the reason.
 func TestWhatIsNotWrittenOfAGoErrorSaysWhy(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		goDiv+"\nfunc Two(a int) (int, int, error) {\n\tif a < 0 {\n\t\treturn 0, 0, ErrNeg\n\t}\n\treturn a, a, nil\n}\n",
 		"fn said(a Int, b Int) String {\n  match lib.div(a, b) {\n    Ok(n) => \"ok\"\n    Err(e) => \"failed: \" + e\n  }\n}\n\n"+
@@ -272,6 +282,7 @@ func TestWhatIsNotWrittenOfAGoErrorSaysWhy(t *testing.T) {
 // an error type of the module are not read: the Go function is not pure, and
 // the program does not check, with the reason verify gives.
 func TestAGoErrorThatIsNotReadLeavesTheFunctionImpure(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ body, why string }{
 		"errors.New in a body": {"return 0, errors.New(\"zero\")", "a call of errors.New, which is outside the module, is not read"},
 		"fmt.Errorf":           {"return 0, fmt.Errorf(\"zero %d\", n)", "a call of fmt.Errorf, which is outside the module, is not read"},
@@ -279,6 +290,7 @@ func TestAGoErrorThatIsNotReadLeavesTheFunctionImpure(t *testing.T) {
 		"an error type":        {"return 0, MyErr{Code: 1}", "an error of the type lib.MyErr is not read: an error type of the module is not read"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			lib := "package lib\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\nvar ErrZero = errors.New(\"zero\")\n\n" +
 				"var _ = fmt.Sprint\n\ntype MyErr struct{ Code int }\n\nfunc (e MyErr) Error() string { return \"my\" }\n\n" +
 				"func F(n int) (int, error) {\n\tif n == 0 {\n\t\t" + tc.body + "\n\t}\n\treturn n, nil\n}\n"

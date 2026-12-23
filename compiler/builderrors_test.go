@@ -8,6 +8,7 @@ import (
 // What `go build` says of a program's mistake with a Go package is about a file
 // nobody wrote. It is said at the place the program wrote it instead.
 func TestBuildErrorsAboutGoPackagesAreSaidInTheProgramsTerms(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, source, goLine, goMsg, want string
 	}{
@@ -35,6 +36,7 @@ func TestBuildErrorsAboutGoPackagesAreSaidInTheProgramsTerms(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			goCode := "package main\n" + tt.goLine + "\n"
 			out := "# whisker_build\n./main.go:2:3: " + tt.goMsg + "\n"
 			got := explainBuildErrors(out, goCode, tt.source, "p.wsk")

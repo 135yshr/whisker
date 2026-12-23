@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/internal/short"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/leanexport"
 	"github.com/135yshr/whisker/pkg/leanprove"
@@ -27,9 +28,7 @@ const signSame = "fn sign(n Int) Int\n  ensures \"SIGN-1\": result > 0\n{\n  if 
 // withProvers stands in.
 func withSearch(t *testing.T) {
 	t.Helper()
-	saved := proveSearch
-	t.Cleanup(func() { proveSearch = saved })
-	proveSearch = searchCounterexamples
+	setEnv(t).search = searchCounterexamples
 }
 
 // [AC1, AC2] A theorem whose function verify disproves, with a counterexample
@@ -37,6 +36,7 @@ func withSearch(t *testing.T) {
 // and what it breaks as verify says them, and the exit status is 1. The other
 // theorem, which z3 proves, is asked for as before.
 func TestProveRefusesATheoremTheProgramBreaks(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	var prompts []string
 	withProvers(t, func(_ context.Context, prompt string) (string, error) {
@@ -69,6 +69,7 @@ func TestProveRefusesATheoremTheProgramBreaks(t *testing.T) {
 // [AC3] A theorem the AI does not prove says what verify found of its
 // function: here that z3 proves it, so the theorem is hard, not doubtful.
 func TestProveSaysWhatVerifyFoundOfATheoremNotProved(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
 	withProvers(t, func(context.Context, string) (string, error) {
 		return "### proof same_ensures_1\nexact bad_tactic\n", nil
@@ -87,6 +88,7 @@ func TestProveSaysWhatVerifyFoundOfATheoremNotProved(t *testing.T) {
 // is refused, and the one the AI does not prove says how many inputs did not
 // break it, and the seed.
 func TestProveTriesTheContractsWithNoZ3(t *testing.T) {
+	// Not parallel: sets PATH, which the lookups of go, z3 and lean in every test read.
 	needTrial(t)
 	goBin, err := exec.LookPath("go")
 	if err != nil {
@@ -97,7 +99,7 @@ func TestProveTriesTheContractsWithNoZ3(t *testing.T) {
 		t.Skip("z3 is beside go")
 	}
 	t.Setenv("PATH", dir)
-	t.Setenv("WHISKER_PROP_COUNT", "20")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	withProvers(t, func(context.Context, string) (string, error) {
 		return "### proof same_ensures_1\nexact bad_tactic\n", nil
 	}, leanRefusingBad)
@@ -120,12 +122,13 @@ func TestProveTriesTheContractsWithNoZ3(t *testing.T) {
 // [AC5] With -no-try, no counterexample is looked for, and the AI is asked
 // for every theorem; -check, which asks no AI, takes no -no-try.
 func TestProveNoTryLooksForNoCounterexample(t *testing.T) {
+	t.Parallel()
 	var prompts []string
 	withProvers(t, func(_ context.Context, prompt string) (string, error) {
 		prompts = append(prompts, prompt)
 		return "### proof same_ensures_1\nrfl\n### proof SIGN_1\nexact bad_tactic\n", nil
 	}, leanRefusingBad)
-	proveSearch = func(search, io.Writer) (searched, bool) {
+	setEnv(t).search = func(search, io.Writer) (searched, bool) {
 		t.Error("a counterexample was looked for")
 		return searched{}, true
 	}
@@ -144,6 +147,7 @@ func TestProveNoTryLooksForNoCounterexample(t *testing.T) {
 // not leave the theorem it refused unsaid: the theorem and its
 // counterexample come before the error, and once, as when nothing fails.
 func TestProveSaysWhatItRefusedBeforeALaterError(t *testing.T) {
+	t.Parallel()
 	proving := func(context.Context, string) (string, error) {
 		return "### proof same_ensures_1\nrfl\n", nil
 	}
@@ -170,10 +174,11 @@ func TestProveSaysWhatItRefusedBeforeALaterError(t *testing.T) {
 		{name: "nothing fails", ai: proving, want: said + "proved: same_ensures_1\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			withProvers(t, tc.ai, leanRefusingBad)
-			proveSearch = refusing
+			setEnv(t).search = refusing
 			if tc.noAI {
-				proveAI = func(string, string) (leanprove.AI, error) { return nil, errors.New("no AI here") }
+				setEnv(t).ai = func(string, string) (leanprove.AI, error) { return nil, errors.New("no AI here") }
 			}
 			_, errOut, code := proveFile(t, signSame, tc.extra...)
 			if code != 1 || !strings.Contains(errOut, tc.want) || strings.Count(errOut, "refused: SIGN_1") != 1 {
@@ -187,8 +192,9 @@ func TestProveSaysWhatItRefusedBeforeALaterError(t *testing.T) {
 // 0, which z3 finds and a run confirms, so its theorem that it gives .ok is
 // refused and the AI is not asked at all.
 func TestProveRefusesADivisionThatCanStopWithLean(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
-	t.Setenv("WHISKER_PROP_COUNT", "20")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	withAI(t, noAI(t))
 	out, errOut, code := proveFile(t, "fn half(x Int, y Int) Int\n  ensures result == x / y\n{\n  x / y\n}\n", "-seed=1")
 	if code != 1 || out != "" || !strings.Contains(errOut, "refused: half_ensures_1 (counterexample)\n  counterexample: half (") ||
@@ -202,8 +208,9 @@ func TestProveRefusesADivisionThatCanStopWithLean(t *testing.T) {
 // where d is 0: z3 finds that, a run stops on it, and the theorem is refused
 // with no AI asked.
 func TestProveRefusesAnEnsuresThatCanStop(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
-	t.Setenv("WHISKER_PROP_COUNT", "20")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	withAI(t, noAI(t))
 	out, errOut, code := proveFile(t, "fn keep(x Int, d Int) Int\n  ensures result / d == x / d\n{\n  x\n}\n", "-seed=1")
 	if code != 1 || out != "" || !strings.Contains(errOut, "refused: keep_ensures_1 (counterexample)\n  counterexample: keep (") ||
@@ -219,6 +226,7 @@ func TestProveRefusesAnEnsuresThatCanStop(t *testing.T) {
 // body and a clause, which one stopped is not known from where they can stop
 // alone, so a defect breaks none of them, nor a clause that cannot stop.
 func TestDefectBreaks(t *testing.T) {
+	t.Parallel()
 	prog, errs := whisker.Parse("fn f(n Int) Int\n  ensures 1 / n > 0\n  ensures n > 0\n{\n  n\n}\n\n"+
 		"fn g(n Int) Int\n  ensures 1 / n > 0\n  ensures 2 / n > 0\n{\n  n\n}\n\n"+
 		"fn h(n Int) Int\n  ensures n > 0\n{\n  1 / n\n}\n\n"+
@@ -247,6 +255,7 @@ func TestDefectBreaks(t *testing.T) {
 // a defect breaks (see defectBreaks) when it stopped on a defect the Lean
 // model names; not another clause, nor a contract of a callee.
 func TestRefutes(t *testing.T) {
+	t.Parallel()
 	prog, errs := whisker.Parse("fn f(n Int) Int\n  ensures result > 0\n  ensures result < 9\n{\n  n\n}\n", "f.wsk")
 	if len(errs) > 0 {
 		t.Fatal(errs)
@@ -286,8 +295,9 @@ func TestRefutes(t *testing.T) {
 // clause's. Its theorem is refused, and the second, which holds, is asked of
 // the AI and not refused.
 func TestProveRefusesOnlyTheClauseADefectIsIn(t *testing.T) {
+	t.Parallel()
 	needTrial(t)
-	t.Setenv("WHISKER_PROP_COUNT", "20")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	var prompts []string
 	withProvers(t, func(_ context.Context, prompt string) (string, error) {
 		prompts = append(prompts, prompt)
@@ -315,12 +325,48 @@ func TestProveRefusesOnlyTheClauseADefectIsIn(t *testing.T) {
 	}
 }
 
+// With no z3, the trial's counterexample is run again as z3's is: a defect in
+// one clause refuses that clause's theorem, and not its sibling's.
+func TestProveRefusesOnlyTheClauseATrialsDefectIsIn(t *testing.T) {
+	// Not parallel: sets PATH, which the lookups of go, z3 and lean in every test read.
+	short.Skip(t)
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go is not installed")
+	}
+	dir := filepath.Dir(goBin)
+	if _, err := exec.LookPath(filepath.Join(dir, "z3")); err == nil {
+		t.Skip("z3 is beside go")
+	}
+	t.Setenv("PATH", dir)
+	setenv(t, "WHISKER_PROP_COUNT", "20")
+	var prompts []string
+	withProvers(t, func(_ context.Context, prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		return "### proof f_ensures_2\nrfl\n", nil
+	}, leanRefusingBad)
+	withSearch(t)
+	_, errOut, code := proveFile(t, "fn f(n Int) Int\n  requires n > 0\n  ensures 1 / (n - 1) >= 0\n  ensures result == 1\n{\n  n / n\n}\n", "-seed=1")
+	for _, want := range []string{
+		"refused: f_ensures_1 (counterexample)\n  counterexample: f (n = 1)\n",
+		"  found by a run on generated inputs, seed 1\nproved: f_ensures_2\n",
+	} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("missing %q in:\n%s", want, errOut)
+		}
+	}
+	if code != 1 || len(prompts) != 1 || strings.Contains(prompts[0], "- f_ensures_1\n") {
+		t.Errorf("code %d after %d prompts:\n%s", code, len(prompts), errOut)
+	}
+}
+
 // Where a function could have stopped in its body and in a clause, or in two
 // clauses, the counterexample is run again, on the bytes export lean read:
 // the body with no ensures checked, which stops on a defect where the body
 // does, then each clause that can stop on its own. A body whose run cannot be
 // made, or stops on a contract, leaves where unknown.
 func TestStoppedWhere(t *testing.T) {
+	// Not parallel: replaces runChecking, which every search for counterexamples reads.
 	prog, errs := whisker.Parse("fn f(n Int) Int\n  ensures 1 / n > 0\n  ensures 2 / n > 0\n  ensures n > 0\n{\n  10 / n\n}\n", "f.wsk")
 	if len(errs) > 0 {
 		t.Fatal(errs)
@@ -366,6 +412,7 @@ func TestStoppedWhere(t *testing.T) {
 // counterexample z3 found and a run confirmed, and with none, on the input
 // the trial found.
 func TestProveRunsTheProgramItExported(t *testing.T) {
+	// Not parallel: one subtest sets PATH, which the lookups of go, z3 and lean in every test read.
 	needTrial(t)
 	const saved = "fn sign(n Int) Int\n  ensures \"SIGN-1\": result > 0\n{\n  1\n}\n\n" +
 		"fn same(n Int) Int\n  ensures result == n\n{\n  n\n}\n"
@@ -374,6 +421,9 @@ func TestProveRunsTheProgramItExported(t *testing.T) {
 		by   string
 	}{{false, "\n  confirmed by a run: "}, {true, "\n  found by a run on generated inputs, seed 7\n"}} {
 		t.Run(fmt.Sprintf("no z3 %v", tc.noZ3), func(t *testing.T) {
+			if !tc.noZ3 {
+				t.Parallel()
+			}
 			if tc.noZ3 {
 				goBin, err := exec.LookPath("go")
 				if err != nil {
@@ -385,11 +435,11 @@ func TestProveRunsTheProgramItExported(t *testing.T) {
 				}
 				t.Setenv("PATH", dir)
 			}
-			t.Setenv("WHISKER_PROP_COUNT", "20")
+			setenv(t, "WHISKER_PROP_COUNT", "20")
 			withProvers(t, func(context.Context, string) (string, error) {
 				return "### proof same_ensures_1\nrfl\n", nil
 			}, leanRefusingBad)
-			proveSearch = func(s search, stderr io.Writer) (searched, bool) {
+			setEnv(t).search = func(s search, stderr io.Writer) (searched, bool) {
 				if err := os.WriteFile(s.path, []byte(saved), 0o644); err != nil {
 					t.Fatal(err)
 				}

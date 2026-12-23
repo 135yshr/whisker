@@ -12,6 +12,7 @@ const returnMessage = "return was removed: a function gives the value of the las
 // error with one message, at the word, wherever it stands: the returned
 // expression is read and dropped, so nothing follows from it.
 func TestReturnIsACompileError(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, src string
 		line, col int
@@ -30,6 +31,7 @@ func TestReturnIsACompileError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, errs := whisker.Parse(tt.src, "t.wsk")
 			if len(errs) != 1 {
 				t.Fatalf("got %d errors %v, want exactly one", len(errs), errs)
@@ -46,6 +48,7 @@ func TestReturnIsACompileError(t *testing.T) {
 
 // [決定] The word is reserved: it cannot name a binding, a parameter or a function.
 func TestReturnCannotBeAName(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"return := 1\n",
 		"fn return() Int { 1 }\n",
@@ -59,6 +62,7 @@ func TestReturnCannotBeAName(t *testing.T) {
 
 // The helper builds the one sentence, in each dialect's words.
 func TestRetiredReturnMessage(t *testing.T) {
+	t.Parallel()
 	got := whisker.RetiredReturnMessage("return", "if/else", "match", "whisker fmt")
 	if got != returnMessage {
 		t.Errorf("got %q, want %q", got, returnMessage)

@@ -66,6 +66,7 @@ const absWhisker = `fn abs(x Int) Int
 `
 
 func TestContractsAreKeptOnTheFunction(t *testing.T) {
+	t.Parallel()
 	fn := funcs(t, absWhisker)[0]
 	if len(fn.Requires) != 1 || len(fn.Ensures) != 1 {
 		t.Fatalf("requires=%d ensures=%d effect=%v", len(fn.Requires), len(fn.Ensures), fn.Effect)
@@ -73,6 +74,7 @@ func TestContractsAreKeptOnTheFunction(t *testing.T) {
 }
 
 func TestContractClausesKeepTheirOrder(t *testing.T) {
+	t.Parallel()
 	fn := funcs(t, `fn f(x Int) Int
   requires x > 1
   ensures result > 2
@@ -98,6 +100,7 @@ func TestContractClausesKeepTheirOrder(t *testing.T) {
 }
 
 func TestContractOnOneLineIsTheSameAsOnSeveral(t *testing.T) {
+	t.Parallel()
 	one := funcs(t, "fn f(x Int) Int requires x > 0 ensures result > 0 {\n  x\n}\n")[0]
 	many := funcs(t, "fn f(x Int) Int\n  requires x > 0\n  ensures result > 0\n{\n  x\n}\n")[0]
 	if a, b := shape(reflect.ValueOf(one)), shape(reflect.ValueOf(many)); a != b {
@@ -111,6 +114,7 @@ func TestContractOnOneLineIsTheSameAsOnSeveral(t *testing.T) {
 }
 
 func TestRequiresAndEnsuresAreNamesInWhisker(t *testing.T) {
+	t.Parallel()
 	prog, errs := parse("requires := 1\nensures := 2\nprint(requires + ensures)\n")
 	if len(errs) > 0 {
 		t.Fatal(errs)
@@ -123,6 +127,7 @@ func TestRequiresAndEnsuresAreNamesInWhisker(t *testing.T) {
 }
 
 func TestContractNeedsAnExpression(t *testing.T) {
+	t.Parallel()
 	_, errs := parse("fn f(x Int) Int\n  requires\n{\n  x\n}\n")
 	if len(errs) == 0 {
 		t.Fatal("expected a syntax error")
@@ -133,6 +138,7 @@ func TestContractNeedsAnExpression(t *testing.T) {
 }
 
 func TestContractOnALambdaIsRefused(t *testing.T) {
+	t.Parallel()
 	_, errs := parse("f := fn(x Int) requires x > 0 { x }\n")
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, "only be written on a named function") {
 		t.Errorf("errors = %v", errs)

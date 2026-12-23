@@ -9,12 +9,14 @@ import (
 // name the body binds, nor a parameter; one that does is refused with a reason
 // rather than turned into Go that does not build.
 func TestASeedCannotUseANameThePropertyBinds(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"a local":     "fn propA(xs List) {\n  example := [1, 2, 3]\n  seed(example)\n  assert(len(xs) >= 0)\n}\n",
 		"a parameter": "fn propB(x Int) {\n  seed(x)\n  assert(true)\n}\n",
 	}
 	for name, src := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			_, err := whiskerCompiler().CompileTestToGo(src, "p_test.wsk")
 			if err == nil || !strings.Contains(err.Error(), "which the function binds") {
 				t.Errorf("got %v", err)

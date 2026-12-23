@@ -19,6 +19,7 @@ func wantQualified(t *testing.T, where string, te ast.TypeExpr, pkg, name string
 }
 
 func TestParsePackageQualifiedTypeEverywhere(t *testing.T) {
+	t.Parallel()
 	prog := parseOK(t, `import go "net/url"
 type Link struct { target url.URL }
 fn hostOf(u url.URL, n Int) url.URL { u }
@@ -37,6 +38,7 @@ deep Dict[List[url.URL]] := {}
 }
 
 func TestParseDottedTypeKeepsEveryQualifier(t *testing.T) {
+	t.Parallel()
 	prog := parseOK(t, "fn f(x a.b.C) C { x }\n")
 	wantQualified(t, "a.b.C", prog.Stmts[0].(*ast.FuncStmt).Params[0].TypeAnn, "a.b", "C")
 }

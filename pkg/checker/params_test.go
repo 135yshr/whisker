@@ -9,6 +9,7 @@ import (
 // refused: the second would hide the first, and the Go built from it does not
 // compile.
 func TestAParameterNamedTwiceIsRefused(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"fn":     "fn f(xs Int, xs Int) Int {\n  xs\n}\nprint(f(1, 2))\n",
 		"lambda": "print(fn(a Int, a Int) { a }(1, 2))\n",

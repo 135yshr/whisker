@@ -20,7 +20,7 @@ import (
 )
 
 func runGuardCommand(args []string) {
-	os.Exit(runGuard(args, outOut, errOut))
+	os.Exit(runGuard(&runEnv{}, args, outOut, errOut))
 }
 
 // guardTarget is one file to compare.
@@ -48,7 +48,7 @@ type guardTarget struct {
 // Those are what a person reviews; everything else is left to the checks. It
 // answers the exit status: 1 when something was loosened or a file could not
 // be compared.
-func runGuard(args []string, stdout, stderr io.Writer) int {
+func runGuard(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	since := ""
 	var patterns []string
 	for i := 0; i < len(args); i++ {
@@ -95,7 +95,11 @@ func runGuard(args []string, stdout, stderr io.Writer) int {
 
 	var targets []guardTarget
 	if len(patterns) == 0 {
-		top, err := gitOutput(".", "rev-parse", "--show-toplevel")
+		from := e.gitDir
+		if from == "" {
+			from = "."
+		}
+		top, err := gitOutput(from, "rev-parse", "--show-toplevel")
 		if err != nil {
 			fmt.Fprintf(stderr, "error: guard needs a git repository: %v\n", err)
 			return 1

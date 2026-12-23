@@ -8,7 +8,7 @@ import (
 )
 
 func runCheckCommand(args []string) {
-	os.Exit(runCheck(args, outOut, errOut))
+	os.Exit(runCheck(&runEnv{}, args, outOut, errOut))
 }
 
 // runCheck is the one gate to put in CI or an agent hook. It runs verify -strict
@@ -18,7 +18,7 @@ func runCheckCommand(args []string) {
 // only the first. It answers 1 when one failed, and 0 when all passed. With no
 // files at all it refuses, once, unless -allow-empty is given: then it passes
 // with a note.
-func runCheck(args []string, stdout, stderr io.Writer) int {
+func runCheck(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	since, hasSince := "", false
 	timeout, hasTimeout := "", false
 	allowEmpty, noTry, noLean := false, false, false
@@ -92,14 +92,14 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	status := runVerify(verifyArgs, stdout, stderr)
+	status := runVerify(e, verifyArgs, stdout, stderr)
 	if hasSince {
 		guardArgs := append([]string{"-since", since}, patterns...)
-		if runGuard(guardArgs, stdout, stderr) != 0 {
+		if runGuard(e, guardArgs, stdout, stderr) != 0 {
 			status = 1
 		}
 	}
-	if checkLean(files, since, noLean, stdout, stderr) != 0 {
+	if checkLean(e, files, since, noLean, stdout, stderr) != 0 {
 		status = 1
 	}
 

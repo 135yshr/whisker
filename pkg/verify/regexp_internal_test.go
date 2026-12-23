@@ -95,6 +95,7 @@ func newTestTranslator() *translator {
 // is said besides of a string matched (regexpFacts) holds of it, or the
 // script would have no model.
 func TestTheRegexpModelsAreGos(t *testing.T) {
+	t.Parallel()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")
@@ -174,6 +175,7 @@ func compareRegexp(t *testing.T, z3, pattern string, inputs []string) {
 // A pattern is matched over bytes, over the runes with a quantifier, or as a
 // program, as the top of regexp.go says.
 func TestARegexpIsTranslatedTheWayItsPatternAllows(t *testing.T) {
+	t.Parallel()
 	for pattern, want := range map[string]string{
 		`^[A-Z]{3}-[0-9]{4}$`: "str.in_re", `abc`: "str.in_re", `a|b$`: "str.in_re", `(?i)ab`: "str.in_re",
 		`^\pL+$`: "rx_all_", `^[^a]*$`: "rx_all_", `^.*$`: "rx_all_",
@@ -195,6 +197,7 @@ func TestARegexpIsTranslatedTheWayItsPatternAllows(t *testing.T) {
 // \pL is unicode.IsLetter's own function, so a proof compares the two
 // directly; and a class that rests on the tables marks the proof so.
 func TestALetterClassIsTheModelOfIsLetter(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranslator()
 	e := &goreader.Std{Pkg: "regexp", Name: "MatchString", Pattern: `^\pL+$`}
 	if _, err := tr.stdRegexp(e, []val{{term: "s", sort: stringSort}}, []sort{boolSort}); err != nil {
@@ -218,6 +221,7 @@ func TestALetterClassIsTheModelOfIsLetter(t *testing.T) {
 // regexpMapInstances says; and the patterns whose classes are not, or that
 // are not anchored, have no such instance.
 func TestAStringMatchedIsItsOwnCaseMappingWhereTheClassesAre(t *testing.T) {
+	t.Parallel()
 	maps := map[string]func(string) string{"u_ToUpper": strings.ToUpper, "u_ToLower": strings.ToLower, "u_ToTitle": strings.ToTitle}
 	rng := rand.New(rand.NewPCG(1, 120))
 	seen := 0
@@ -269,6 +273,7 @@ func TestAStringMatchedIsItsOwnCaseMappingWhereTheClassesAre(t *testing.T) {
 // The tables regexp/syntax builds its classes from are the models', so that
 // a class that is a classification of the unicode package is its model.
 func TestTheRegexpTablesAreTheModels(t *testing.T) {
+	t.Parallel()
 	if unicode.Version != unicodeVersion {
 		t.Skipf("this toolchain's Unicode is %s, the models' %s", unicode.Version, unicodeVersion)
 	}
@@ -287,6 +292,7 @@ func TestTheRegexpTablesAreTheModels(t *testing.T) {
 // A repetition nested in repetitions would make a sample of gigabytes: it is
 // dropped, and the match is translated all the same.
 func TestASampleOfNestedRepetitionsIsDropped(t *testing.T) {
+	t.Parallel()
 	pattern := "^" + strings.Repeat("(?:a", 18) + strings.Repeat(")*", 18) + "$"
 	re, err := syntax.Parse(pattern, syntax.Perl)
 	if err != nil {

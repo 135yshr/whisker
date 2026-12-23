@@ -7,6 +7,7 @@ import (
 )
 
 func TestGetOnSomethingThatIsNotADictSaysDict(t *testing.T) {
+	t.Parallel()
 	var got string
 	func() {
 		defer func() { got = fmt.Sprint(recover()) }()

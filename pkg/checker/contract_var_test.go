@@ -8,6 +8,7 @@ import (
 // A contract cannot call a function with effects through a variable: the
 // variable's type says it has them.
 func TestAContractCannotCallThroughAVariable(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `effect fn noisy() Bool {
   print("side effect")
   true

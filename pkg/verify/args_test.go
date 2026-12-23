@@ -13,6 +13,7 @@ import (
 // Whisker expression each, for a run of the function to try: a UInt with its
 // suffix, a tuple put back together, a list of UInts as a list.
 func TestACounterexampleIsGivenAsTheArgumentsOfACall(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `fn f(n UInt, p (Int, Bool), xs List[UInt]) Int
   ensures result != 7
 {
@@ -38,6 +39,7 @@ func TestACounterexampleIsGivenAsTheArgumentsOfACall(t *testing.T) {
 // with Whisker's escape, and a character Whisker has no escape for as it is,
 // not as Go would escape it.
 func TestAStringArgumentIsWhiskerSource(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, "fn f(s String, d Dict[Int], n Option[String]) Int\n  ensures result != 7\n{\n"+
 		"  note := match n { Some(x) => x, None => \"\" }\n"+
 		"  if s == \"\a\\n\" && note == \"\x01\" && unwrapOr(get(d, \"\v\"), 0) == 3 { 7 } else { 0 }\n}\n", "f")
@@ -62,6 +64,7 @@ func TestAStringArgumentIsWhiskerSource(t *testing.T) {
 // A UInt keeps its suffix however deep it is: in a tuple, a tuple in a tuple,
 // a tuple in a list, and a struct.
 func TestAUIntArgumentKeepsItsSuffixAtAnyDepth(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, `type Box[T] struct { v T }
 
 fn f(p (UInt, Bool), q (Int, (UInt, Bool)), xs List[(UInt, Int)], b Box[UInt]) Int

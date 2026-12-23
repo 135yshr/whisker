@@ -10,6 +10,7 @@ import (
 // connection, a handle. With nowhere to put one, every library had to be
 // wrapped by hand before Whisker could reach it.
 func TestOpaqueCarriesWhatWhiskerHasNoShapeFor(t *testing.T) {
+	t.Parallel()
 	type client struct{ region string }
 	c := &client{region: "ap-northeast-1"}
 
@@ -32,6 +33,7 @@ func TestOpaqueCarriesWhatWhiskerHasNoShapeFor(t *testing.T) {
 
 // A handle that was never made is nothing, and reads as false.
 func TestOpaqueHoldingNothingIsFalse(t *testing.T) {
+	t.Parallel()
 	o := rt.NewOpaque("sts.Client", nil)
 	if o.IsTruthy() {
 		t.Error("holding nothing should read as false")
@@ -40,6 +42,7 @@ func TestOpaqueHoldingNothingIsFalse(t *testing.T) {
 
 // Named by nothing, it says what it is holding rather than staying silent.
 func TestOpaqueNamedByNothingFallsBackToItsGoType(t *testing.T) {
+	t.Parallel()
 	if got := rt.NewOpaque("", 42).String(); got != "<int>" {
 		t.Errorf("reads as %q, want <int>", got)
 	}

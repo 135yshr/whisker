@@ -18,6 +18,7 @@ func firstUpdate(prog *ast.Program) *ast.UpdateExpr {
 }
 
 func TestRecordUpdateIsReadAsAnUpdate(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "u3 := { u | age: u.age + 1, name: \"mike\" }\n")
 	u := firstUpdate(prog)
 	if u == nil {
@@ -32,6 +33,7 @@ func TestRecordUpdateIsReadAsAnUpdate(t *testing.T) {
 }
 
 func TestRecordUpdateAcrossLinesAndWithATrailingComma(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "u2 := {\n  u |\n  age: 21,\n  name: \"x\",\n}\n")
 	if u := firstUpdate(prog); u == nil || len(u.Fields) != 2 {
 		t.Fatalf("update = %+v, want two fields", u)
@@ -39,6 +41,7 @@ func TestRecordUpdateAcrossLinesAndWithATrailingComma(t *testing.T) {
 }
 
 func TestRecordUpdateDoesNotDisturbDictsOrResultTypes(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "a := {}\nb := { \"k\": 1 }\nfn f(x Int) Result[Int, String] { Ok(x) }\n")
 	if firstUpdate(prog) != nil {
 		t.Fatal("something was read as an update")
@@ -49,6 +52,7 @@ func TestRecordUpdateDoesNotDisturbDictsOrResultTypes(t *testing.T) {
 }
 
 func TestRecordUpdateInAMatchArmIsParenthesised(t *testing.T) {
+	t.Parallel()
 	if firstUpdate(parseWsk(t, "r := match 1 { 1 => ({ u | age: 2 }), _ => u }\n")) == nil {
 		t.Fatal("no update in the tree")
 	}
@@ -58,6 +62,7 @@ func TestRecordUpdateInAMatchArmIsParenthesised(t *testing.T) {
 }
 
 func TestRecordUpdateNeedsAFieldAndANameForIt(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{"x := { u | }\n", "x := { u | 1: 2 }\n"} {
 		if _, errs := whisker.Parse(src, "p.wsk"); len(errs) == 0 {
 			t.Errorf("%q parsed", src)
@@ -66,6 +71,7 @@ func TestRecordUpdateNeedsAFieldAndANameForIt(t *testing.T) {
 }
 
 func TestComposeIsOneLevelLooserThanThePipe(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "x := f >> g |> h\n")
 	b, ok := prog.Stmts[0].(*ast.VarStmt).Value.(*ast.BinaryExpr)
 	if !ok || b.Op != token.COMPOSE_R {
@@ -77,6 +83,7 @@ func TestComposeIsOneLevelLooserThanThePipe(t *testing.T) {
 }
 
 func TestComposeIsLeftAssociativeAndTighterThanComparison(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "x := f >> g << h\ny := a == f >> g\n")
 	b := prog.Stmts[0].(*ast.VarStmt).Value.(*ast.BinaryExpr)
 	if l, ok := b.Left.(*ast.BinaryExpr); b.Op != token.COMPOSE_L || !ok || l.Op != token.COMPOSE_R {
@@ -88,6 +95,7 @@ func TestComposeIsLeftAssociativeAndTighterThanComparison(t *testing.T) {
 }
 
 func TestComparisonOperatorsAreNotComposition(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "x := 2 > 1\ny := 8 >= 8\nz := 1 < 2\n")
 	for i, op := range []token.TokenType{token.GT, token.GTE, token.LT} {
 		if b := prog.Stmts[i].(*ast.VarStmt).Value.(*ast.BinaryExpr); b.Op != op {

@@ -25,6 +25,7 @@ func allWskErrors(src string) string {
 }
 
 func TestTheOldFailureFormsAreCompileErrors(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, wsk, want string
 	}{
@@ -40,6 +41,7 @@ func TestTheOldFailureFormsAreCompileErrors(t *testing.T) {
 }
 
 func TestAProgramMayDefineItsOwnFailAndTry(t *testing.T) {
+	t.Parallel()
 	src := "effect fn fail(msg String) String {\n  \"failed: \" + msg\n}\nprint(fail(\"x\"))\n"
 	if got := allWskErrors(src); got != "" {
 		t.Errorf("unexpected errors:\n%s", got)

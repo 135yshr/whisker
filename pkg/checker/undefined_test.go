@@ -20,6 +20,7 @@ func checkErrors(t *testing.T, src string) string {
 // misspelled builtin surfaced as `undefined: values` — generated Go leaking
 // through, with no Whisker source position and no mention of the Whisker name.
 func TestUndefinedNamesAreReported(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -34,6 +35,7 @@ print(f(1))`, "undefined variable missing"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := checkErrors(t, tt.src)
 			if !strings.Contains(got, tt.want) {
 				t.Errorf("got %q, want it to contain %q", got, tt.want)
@@ -44,6 +46,7 @@ print(f(1))`, "undefined variable missing"},
 
 // The check must not fire on anything a program may legitimately name.
 func TestKnownNamesAreAccepted(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -95,6 +98,7 @@ print(t.now() > 0)`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := checkErrors(t, tt.src); strings.Contains(got, "undefined variable") {
 				t.Errorf("unexpected undefined-name error: %s", got)
 			}
@@ -106,6 +110,7 @@ print(t.now() > 0)`},
 // dropped while generating code, so `{1: "a"}` built an empty dict rather
 // than saying it could not be built.
 func TestDictKeysMustBeStringLiterals(t *testing.T) {
+	t.Parallel()
 	rejected := []struct {
 		name string
 		src  string
@@ -118,6 +123,7 @@ m := {k: 1}`},
 	}
 	for _, tt := range rejected {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := checkErrors(t, tt.src)
 			if !strings.Contains(got, "Dict keys must be string literals") {
 				t.Errorf("got %q, want it to reject the key", got)

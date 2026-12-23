@@ -15,6 +15,7 @@ const (
 // A method declaration, an effect method and a method of a generic type are
 // each one error that names the function to write, and nothing else.
 func TestAMethodDeclarationIsRefused(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"method":         "type Box struct { n Int }\nfn (b Box) get() Int { b.n }\nprint(1)\n",
 		"effect method":  "type Box struct { n Int }\neffect fn (b Box) show() { print(b.n) }\nprint(1)\n",
@@ -29,6 +30,7 @@ func TestAMethodDeclarationIsRefused(t *testing.T) {
 
 // An interface is one error, whatever its body holds.
 func TestAnInterfaceIsRefused(t *testing.T) {
+	t.Parallel()
 	src := "type Logger interface {\n  effect log(msg String)\n  name() String\n}\nprint(1)\n"
 	_, errs := whisker.Parse(src, "p.wsk")
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, wskInterfacesGone) {

@@ -28,9 +28,7 @@ func countingAI(proof string) (ai leanprove.AI, calls *int) {
 // one test: a model with a bug the export never writes.
 func withPlant(t *testing.T, plant func(string) string) {
 	t.Helper()
-	saved := plantLean
-	t.Cleanup(func() { plantLean = saved })
-	plantLean = plant
+	setEnv(t).plant = plant
 }
 
 // replaced is a plant that replaces old with with in the model, once, and
@@ -48,10 +46,11 @@ func replaced(t *testing.T, old, with string) func(string) string {
 // run in Go on the inputs of the seed given, edges first; with no difference
 // prove goes on as before, and says how many inputs each was compared on.
 func TestProveComparesTheModelWithGoBeforeAskingTheAI(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	ai, calls := countingAI(halfProof)
 	withAI(t, ai)
-	t.Setenv("WHISKER_PROP_COUNT", "40")
+	setenv(t, "WHISKER_PROP_COUNT", "40")
 	out, errOut, code := proveFile(t, "fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n", "-tries=1", "-seed", "5")
 	if code != 0 || *calls != 1 || !strings.Contains(out, "theorem half_ensures_1") {
 		t.Fatalf("code %d after %d calls:\n%s", code, *calls, errOut)
@@ -70,12 +69,13 @@ func TestProveComparesTheModelWithGoBeforeAskingTheAI(t *testing.T) {
 // before the AI is asked: the report names the function and where it is, the
 // smallest input it differs on, what each gave, and the seed, as verify does.
 func TestProveStopsWhereTheModelDiffersFromGo(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	ai, calls := countingAI("### proof scale_ensures_1\nsimp\n")
 	withAI(t, ai)
 	// The planted bug: Lean's scale gives x where Go's gives x * 10.
 	withPlant(t, replaced(t, "pure (x * 10)", "pure x"))
-	t.Setenv("WHISKER_PROP_COUNT", "50")
+	setenv(t, "WHISKER_PROP_COUNT", "50")
 	src := "fn scale(x Int) Int\n  ensures true\n{\n  if x > 10 { x * 10 } else { x }\n}\n"
 	out, errOut, code := proveFile(t, src, "-seed=5")
 	if code != 1 || out != "" || *calls != 0 {
@@ -94,6 +94,7 @@ func TestProveStopsWhereTheModelDiffersFromGo(t *testing.T) {
 // the same kind: a model that says .overflow where Go divides by zero
 // differs, and so does one that returns there.
 func TestProveHoldsTheModelToTheDefectGoStopsOn(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	src := "fn inverse(y Int) Int\n  ensures true\n{\n  100 / y\n}\n"
 	for _, c := range []struct {
@@ -105,10 +106,11 @@ func TestProveHoldsTheModelToTheDefectGoStopsOn(t *testing.T) {
 			"on y = 0: Go stops with .divByZero (Division by zero), Lean returns 0 (seed 3)\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			ai, calls := countingAI("")
 			withAI(t, ai)
 			withPlant(t, replaced(t, c.old, c.new))
-			t.Setenv("WHISKER_PROP_COUNT", "10")
+			setenv(t, "WHISKER_PROP_COUNT", "10")
 			_, errOut, code := proveFile(t, src, "-seed", "3")
 			if code != 1 || *calls != 0 || !strings.Contains(errOut, "  differs from Go: inverse (") || !strings.Contains(errOut, c.want) {
 				t.Errorf("code %d, %d calls:\n%s", code, *calls, errOut)
@@ -120,16 +122,15 @@ func TestProveHoldsTheModelToTheDefectGoStopsOn(t *testing.T) {
 // [AC4] A definition Lean does not evaluate on an input in the time it is
 // given is not passed: prove stops with status 1 and names it and the input.
 func TestProveStopsWhereLeanDoesNotEvaluateInTime(t *testing.T) {
+	// Not parallel: gives Lean 2s an input, which the inputs that end can take under the load of other tests.
 	short.Skip(t)
 	ai, calls := countingAI("")
 	withAI(t, ai)
-	saved := comparePerInput
-	t.Cleanup(func() { comparePerInput = saved })
-	comparePerInput = 2 * time.Second
+	setEnv(t).perInput = 2 * time.Second
 	// On n = 1, the third edge, Lean counts to two thousand million first.
 	withPlant(t, replaced(t, "def big (n : Int) : Int := n",
 		"def big (n : Int) : Int := if n == 1 then Id.run do\n    let mut a : Nat := 0\n    for i in [0:2000000000] do\n      a := a + i\n    return n + (a - a)\n  else n"))
-	t.Setenv("WHISKER_PROP_COUNT", "10")
+	setenv(t, "WHISKER_PROP_COUNT", "10")
 	start := time.Now()
 	_, errOut, code := proveFile(t, "fn big(n Int) Int\n  ensures true\n{\n  n\n}\n", "-seed", "1")
 	if code != 1 || *calls != 0 || !strings.Contains(errOut, "  not evaluated by Lean: big (") ||
@@ -146,106 +147,137 @@ func TestProveStopsWhereLeanDoesNotEvaluateInTime(t *testing.T) {
 // model of lib.Clamp that gives lo where Go gives hi differs, and the report
 // names it as verify names a Go function, with its file and line.
 func TestProveHoldsTheModelOfAGoFunctionToGo(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn clamp(x Int) Int\n  requires x >= 0 && x < 1000\n  ensures result >= 10 && result <= 20\n{\n  lib.clamp(x, 10, 20)\n}\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
 		"package lib\n\nfunc Clamp(x, lo, hi int32) int32 {\n\tif x < lo {\n\t\treturn lo\n\t}\n\tif x > hi {\n\t\treturn hi\n\t}\n\treturn x\n}\n")
-	t.Setenv("WHISKER_PROP_COUNT", "30")
+	setenv(t, "WHISKER_PROP_COUNT", "30")
 
-	// As it is, the model agrees with Go.
-	agreeing, agreed := countingAI("")
-	withAI(t, agreeing)
-	var errOut bytes.Buffer
-	code := runProve([]string{path, "-seed", "9", "-tries", "1"}, io.Discard, &errOut)
-	if code != 1 || *agreed != 1 || !strings.Contains(errOut.String(), "compared with Go: lib.Clamp on 30 inputs, clamp on ") {
-		t.Fatalf("code %d, %d calls:\n%s", code, *agreed, errOut.String())
-	}
+	// As it is, the model agrees with Go. The two runs read the program and
+	// write nothing beside it: they run side by side.
+	t.Run("the model agrees", func(t *testing.T) {
+		t.Parallel()
+		agreeing, agreed := countingAI("")
+		withAI(t, agreeing)
+		var errOut bytes.Buffer
+		code := runProve(envOf(t), []string{path, "-seed", "9", "-tries", "1"}, io.Discard, &errOut)
+		if code != 1 || *agreed != 1 || !strings.Contains(errOut.String(), "compared with Go: lib.Clamp on 30 inputs, clamp on ") {
+			t.Fatalf("code %d, %d calls:\n%s", code, *agreed, errOut.String())
+		}
+	})
 
 	// With hi turned to lo, it does not, and the AI is not asked.
-	ai, calls := countingAI("")
-	withAI(t, ai)
-	withPlant(t, replaced(t, "    if x > hi then\n      hi\n", "    if x > hi then\n      lo\n"))
-	errOut.Reset()
-	code = runProve([]string{path, "-seed", "9"}, io.Discard, &errOut)
-	if code != 1 || *calls != 0 || !strings.Contains(errOut.String(), "  differs from Go: lib.Clamp (lib/lib.go:3) on x = ") ||
-		!strings.Contains(errOut.String(), " (seed 9)\n") {
-		t.Errorf("code %d, %d calls:\n%s", code, *calls, errOut.String())
-	}
+	t.Run("a model with a bug", func(t *testing.T) {
+		t.Parallel()
+		ai, calls := countingAI("")
+		withAI(t, ai)
+		withPlant(t, replaced(t, "    if x > hi then\n      hi\n", "    if x > hi then\n      lo\n"))
+		var errOut bytes.Buffer
+		code := runProve(envOf(t), []string{path, "-seed", "9"}, io.Discard, &errOut)
+		if code != 1 || *calls != 0 || !strings.Contains(errOut.String(), "  differs from Go: lib.Clamp (lib/lib.go:3) on x = ") ||
+			!strings.Contains(errOut.String(), " (seed 9)\n") {
+			t.Errorf("code %d, %d calls:\n%s", code, *calls, errOut.String())
+		}
+	})
 }
 
 // A Go function with a loop is compared with Go as a whole: the definition its
 // loop is written as stays in the model, and is held to Go through it.
 func TestProveComparesAGoFunctionWithALoop(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	offlineGo(t)
 	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn printable(s String) Bool\n  ensures result || !result\n{\n  lib.printable(s)\n}\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
 		"package lib\n\nfunc Printable(s string) bool {\n\tfor i := 0; i < len(s); i++ {\n\t\tif s[i] < 0x21 || s[i] > 0x7e {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true\n}\n")
-	t.Setenv("WHISKER_PROP_COUNT", "30")
-	ai, calls := countingAI("")
-	withAI(t, ai)
-	var errOut bytes.Buffer
-	code := runProve([]string{path, "-seed", "4", "-tries", "1"}, io.Discard, &errOut)
-	if code != 1 || *calls != 1 || !strings.Contains(errOut.String(), "compared with Go: lib.Printable on 30 inputs, printable on 30 inputs (seed 4)\n") ||
-		strings.Contains(errOut.String(), "not compared") {
-		t.Fatalf("code %d, %d calls:\n%s", code, *calls, errOut.String())
-	}
+	setenv(t, "WHISKER_PROP_COUNT", "30")
+
+	// The two runs read the program and write nothing beside it: they run
+	// side by side.
+	t.Run("the loop agrees", func(t *testing.T) {
+		t.Parallel()
+		ai, calls := countingAI("")
+		withAI(t, ai)
+		var errOut bytes.Buffer
+		code := runProve(envOf(t), []string{path, "-seed", "4", "-tries", "1"}, io.Discard, &errOut)
+		if code != 1 || *calls != 1 || !strings.Contains(errOut.String(), "compared with Go: lib.Printable on 30 inputs, printable on 30 inputs (seed 4)\n") ||
+			strings.Contains(errOut.String(), "not compared") {
+			t.Fatalf("code %d, %d calls:\n%s", code, *calls, errOut.String())
+		}
+	})
 
 	// A loop that goes on past a byte that is not printable differs.
-	withAI(t, ai)
-	withPlant(t, replaced(t, "      pure (some false)\n", "      lib.Printable.loop1 s hi (k + 1)\n"))
-	errOut.Reset()
-	code = runProve([]string{path, "-seed", "4"}, io.Discard, &errOut)
-	if code != 1 || *calls != 1 || !strings.Contains(errOut.String(), "  differs from Go: lib.Printable (lib/lib.go:3) on s = ") {
-		t.Errorf("code %d, %d calls:\n%s", code, *calls, errOut.String())
-	}
+	t.Run("a loop with a bug", func(t *testing.T) {
+		t.Parallel()
+		ai, calls := countingAI("")
+		withAI(t, ai)
+		withPlant(t, replaced(t, "      pure (some false)\n", "      lib.Printable.loop1 s hi (k + 1)\n"))
+		var errOut bytes.Buffer
+		code := runProve(envOf(t), []string{path, "-seed", "4"}, io.Discard, &errOut)
+		if code != 1 || *calls != 0 || !strings.Contains(errOut.String(), "  differs from Go: lib.Printable (lib/lib.go:3) on s = ") {
+			t.Errorf("code %d, %d calls:\n%s", code, *calls, errOut.String())
+		}
+	})
 }
 
 // A Go function is given each input with a time and a stack of its own: an
 // input on which it recurses past its stack is left out and counted, and the
 // rest are compared.
 func TestProveLeavesOutAnInputThatRunsAGoFunctionOutOfStack(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	offlineGo(t)
+	// Under the load of other tests an input that runs out of stack can run
+	// out of 2s first, and is then left out as slow (#238): it has a minute.
+	setEnv(t).goPerCall = time.Minute
 	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn down(n Int) Int\n  ensures true\n{\n  lib.down(n)\n}\n")
 	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
 		"package lib\n\nfunc Down(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\treturn Down(n-1) + 1\n}\n")
-	t.Setenv("WHISKER_PROP_COUNT", "5")
+	setenv(t, "WHISKER_PROP_COUNT", "5")
 	ai, calls := countingAI("")
 	withAI(t, ai)
 	var errOut bytes.Buffer
-	code := runProve([]string{path, "-seed", "2", "-tries", "1"}, io.Discard, &errOut)
+	code := runProve(envOf(t), []string{path, "-seed", "2", "-tries", "1"}, io.Discard, &errOut)
 	if code != 1 || *calls != 1 || !strings.Contains(errOut.String(), "compared with Go: lib.Down on ") ||
 		!strings.Contains(errOut.String(), " of 5 inputs (") || !strings.Contains(errOut.String(), " ran out of stack in Go)") {
 		t.Errorf("code %d, %d calls:\n%s", code, *calls, errOut.String())
 	}
 }
 
-// A function that takes a struct is not compared yet: it is left out, with
-// why, and the plain function beside it is compared, and the AI asked.
-func TestProveLeavesOutAFunctionOfAStructAndComparesTheRest(t *testing.T) {
+// A Whisker function that takes a struct of Go is not compared: it is left
+// out, with why, and the plain function beside it is compared, and the AI
+// asked.
+func TestProveLeavesOutAFunctionOfAGoStructAndComparesTheRest(t *testing.T) {
 	short.Skip(t)
+	t.Parallel()
+	offlineGo(t)
+	path := goApp(t, "import go \"example.com/app/lib\"\n\nfn firstOf(p lib.Point) Int {\n  lib.first(p)\n}\n\n"+
+		"fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n\n"+
+		"fn origin(n Int) lib.Point {\n  lib.at(n)\n}\n")
+	writeGuardFile(t, filepath.Dir(path), "lib/lib.go",
+		"package lib\n\ntype Point struct{ X, Y int }\n\nfunc First(p Point) int { return p.X }\n\nfunc At(n int) Point { return Point{n, 0} }\n")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	ai, calls := countingAI(halfProof)
 	withAI(t, ai)
-	t.Setenv("WHISKER_PROP_COUNT", "20")
-	src := "type Point struct {\n  x Int\n  y Int\n}\n\nfn firstOf(p Point) Int {\n  p.x\n}\n\n" +
-		"fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n"
-	out, errOut, code := proveFile(t, src, "-tries=1", "-seed", "5")
-	if code != 0 || *calls != 1 || !strings.Contains(out, "theorem half_ensures_1") {
-		t.Fatalf("code %d after %d calls:\n%s", code, *calls, errOut)
+	var out, errOut bytes.Buffer
+	code := runProve(envOf(t), []string{path, "-tries=1", "-seed", "5"}, &out, &errOut)
+	said := errOut.String()
+	if code != 0 || *calls != 1 || !strings.Contains(out.String(), "theorem half_ensures_1") {
+		t.Fatalf("code %d after %d calls:\n%s", code, *calls, said)
 	}
-	if !strings.Contains(errOut, "compared with Go: half on ") ||
-		!strings.Contains(errOut, "not compared with Go: firstOf (") || !strings.Contains(errOut, "f.wsk:6), as its parameter p is of the type Point, which the comparison does not draw yet\n") {
-		t.Errorf("stderr:\n%s", errOut)
+	if !strings.Contains(said, "compared with Go: lib.First on 20 inputs, lib.At on 20 inputs, half on ") ||
+		!strings.Contains(said, "not compared with Go: firstOf (") || !strings.Contains(said, ":3), as its parameter p is of the type lib.Point, which the comparison does not draw yet\n") ||
+		!strings.Contains(said, "not compared with Go: origin (") || !strings.Contains(said, "as its result is of the type lib.Point, which the comparison does not read yet\n") {
+		t.Errorf("stderr:\n%s", said)
 	}
 }
 
 // [AC7] export lean needs no Lean and compares nothing.
 func TestExportLeanComparesNothing(t *testing.T) {
-	saved := proveCompare
-	t.Cleanup(func() { proveCompare = saved })
-	proveCompare = func(model, io.Writer) bool {
+	// Not parallel: sets PATH, which the lookups of go, z3 and lean in every test read.
+	setEnv(t).compare = func(model, io.Writer) bool {
 		t.Error("export lean compared the model with Go")
 		return false
 	}
@@ -265,10 +297,11 @@ func TestExportLeanComparesNothing(t *testing.T) {
 // agree, and the AI is asked (#196, #198). -no-try leaves out the search for
 // a counterexample, which the defect would refuse the theorem on (#208).
 func TestProveTakesAListIndexOutOfRangeAsTheSameDefect(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	ai, calls := countingAI("### proof pick_ensures_1\nsimp\n")
 	withAI(t, ai)
-	t.Setenv("WHISKER_PROP_COUNT", "40")
+	setenv(t, "WHISKER_PROP_COUNT", "40")
 	src := "fn pick(xs List[Int], i Int) Int\n  ensures true\n{\n  xs[i]\n}\n"
 	_, errOut, _ := proveFile(t, src, "-seed=5", "-tries=1", "-no-try")
 	if *calls != 1 || !strings.Contains(errOut, "compared with Go: pick on 40 inputs (seed 5)\n") {
@@ -277,6 +310,7 @@ func TestProveTakesAListIndexOutOfRangeAsTheSameDefect(t *testing.T) {
 }
 
 func TestProveTurnsAwayABadSeed(t *testing.T) {
+	t.Parallel()
 	withProvers(t, nil, nil)
 	_, errOut, code := proveFile(t, sumToWhisker, "-seed", "-1")
 	if code != 1 || !strings.Contains(errOut, "error: -seed must be a non-negative whole number") {

@@ -48,18 +48,32 @@ func goIn(dir string, args ...string) *exec.Cmd {
 // A program of the module is run with the PATH, the temporary directory and
 // a HOME of its own, and nothing else of the environment.
 func TestRunEnvHandsOnNoSecret(t *testing.T) {
-	t.Setenv("WHISKER_TEST_SECRET", "hunter2")
-	t.Setenv("PATH", "/usr/bin")
-	env := goreader.RunEnv("/tmp/run")
-	got := map[string]bool{}
-	for _, kv := range env {
-		name, _, _ := strings.Cut(kv, "=")
-		got[name] = true
-		if name != "PATH" && name != "TMPDIR" && name != "HOME" && name != "SYSTEMROOT" {
-			t.Errorf("handed on %s", kv)
-		}
+	t.Parallel()
+	// The environment is handed in rather than set, so that the test runs
+	// in parallel; RunEnv reads the process's own, which is checked below.
+	vars := map[string]string{"WHISKER_TEST_SECRET": "hunter2", "PATH": "/usr/bin", "HOME": "/home/someone"}
+	lookup := func(name string) (string, bool) {
+		v, ok := vars[name]
+		return v, ok
 	}
-	if !got["PATH"] || !slices.Contains(env, "HOME=/tmp/run") {
+	handsOnNoSecret := func(env []string) map[string]bool {
+		got := map[string]bool{}
+		for _, kv := range env {
+			name, _, _ := strings.Cut(kv, "=")
+			got[name] = true
+			if name != "PATH" && name != "TMPDIR" && name != "HOME" && name != "SYSTEMROOT" {
+				t.Errorf("handed on %s", kv)
+			}
+		}
+		return got
+	}
+	env := goreader.RunEnvFrom("/tmp/run", lookup)
+	if got := handsOnNoSecret(env); !got["PATH"] || !slices.Contains(env, "PATH=/usr/bin") || !slices.Contains(env, "HOME=/tmp/run") || slices.Contains(env, "HOME=/home/someone") {
+		t.Errorf("env %v", env)
+	}
+	env = goreader.RunEnv("/tmp/run")
+	handsOnNoSecret(env)
+	if !slices.Contains(env, "HOME=/tmp/run") {
 		t.Errorf("env %v", env)
 	}
 }
@@ -69,6 +83,7 @@ func TestRunEnvHandsOnNoSecret(t *testing.T) {
 // variables are only literals, constants and conversions is not. The
 // standard library is left to Go.
 func TestInitCodeOfTheModuleIsFound(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	const top = "package calc\n\nimport (\n\t\"strings\"\n\n\t\"" + module + "/calc/inner\"\n)\n\nfunc Max(a, b int) int { return inner.Pick(a, b) }\n\nvar _ = strings.ToUpper\n"
 	const plain = "package inner\n\nconst limit = 10\n\nvar (\n\tsmall      = int8(limit)\n\tnames      = []string{\"a\", \"b\"}\n\tby         = map[string]int{\"a\": 1 + limit}\n\tf          = func() int { return 1 }\n\tnothing    int\n)\n\nfunc Pick(a, b int) int {\n\tif a > b {\n\t\treturn a\n\t}\n\treturn b\n}\n"
@@ -113,6 +128,7 @@ func TestInitCodeOfTheModuleIsFound(t *testing.T) {
 			module + "/calc/inner (calc/inner/errs.go:7) has initialization code, which verify does not run"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			files := map[string]string{"calc/calc.go": top, "calc/inner/inner.go": plain}
 			for k, v := range c.extra {
 				files[k] = v
@@ -138,6 +154,7 @@ func TestInitCodeOfTheModuleIsFound(t *testing.T) {
 // as the build takes it: from the directory that replaces it, or, with no
 // directory, as required and not replaced.
 func TestInitCodeOfARequiredModuleIsFound(t *testing.T) {
+	t.Parallel()
 	const calc = "package calc\n\nimport \"example.com/dep\"\n\nfunc Max(a, b int) int { return dep.Pick(a, b) }\n"
 	const dep = "package dep\n\nfunc Pick(a, b int) int {\n\tif a > b {\n\t\treturn a\n\t}\n\treturn b\n}\n"
 	const setup = "package dep\n\nimport \"os\"\n\nfunc init() { _ = os.Mkdir(\"/tmp/whisker-init\", 0o755) }\n"
@@ -155,6 +172,7 @@ func TestInitCodeOfARequiredModuleIsFound(t *testing.T) {
 		"another module trusted":   {map[string]string{"dep/dep.go": dep, "dep/setup.go": setup}, []goreader.Trusted{{Path: module}}, want},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			files := map[string]string{"calc/calc.go": calc, "dep/go.mod": "module example.com/dep\n\ngo 1.27\n"}
 			for k, v := range c.files {
 				files[k] = v
@@ -193,6 +211,7 @@ func TestInitCodeOfARequiredModuleIsFound(t *testing.T) {
 // A package whose directory has a tab in its name, in the module cache or in
 // a replacement, is looked in as any other.
 func TestInitCodeInADirectoryWithATabIsFound(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not allow a tab in the name of a directory")
 	}
@@ -220,6 +239,7 @@ func TestInitCodeInADirectoryWithATabIsFound(t *testing.T) {
 // A module fetched into a module cache whose path has a tab in it is looked in
 // as any other, and looking runs nothing of it.
 func TestInitCodeInAModuleCacheWithATabIsFound(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not allow a tab in the name of a directory")
 	}

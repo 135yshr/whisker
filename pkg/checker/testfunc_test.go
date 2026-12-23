@@ -26,6 +26,7 @@ func testFileErrs(t *testing.T, src string) string {
 // A test function states what it checks with assert and gives nothing back,
 // so a type written for its result is refused.
 func TestATestFunctionMayNotWriteAReturnType(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -39,6 +40,7 @@ func TestATestFunctionMayNotWriteAReturnType(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := testFileErrs(t, tt.src)
 			if !strings.Contains(got, tt.want) {
 				t.Errorf("errors %q, want %q", got, tt.want)
@@ -53,6 +55,7 @@ func TestATestFunctionMayNotWriteAReturnType(t *testing.T) {
 // In Whisker a test is a value, so a testXxx is refused once, for being a
 // function, whatever its result type says.
 func TestAWhiskerTestFunctionIsRefusedOnce(t *testing.T) {
+	t.Parallel()
 	got := testFileErrs(t, "fn testEq() Bool {\n  1 == 2\n}\n")
 	want := `testEq is no longer run as a test: write eq := test("testEq", fn() { ... })`
 	if !strings.Contains(got, want) || strings.Contains(got, "returns nothing") {
@@ -63,6 +66,7 @@ func TestAWhiskerTestFunctionIsRefusedOnce(t *testing.T) {
 // When what follows test is not a name, as in test5Pins, the message keeps
 // the function's own name, and what it suggests is accepted as written.
 func TestARetiredTestNameThatStartsWithADigit(t *testing.T) {
+	t.Parallel()
 	got := testFileErrs(t, "fn test5Pins() {\n  assert(true)\n}\n")
 	want := `test5Pins is no longer run as a test: write test5Pins := test("test5Pins", fn() { ... })`
 	if !strings.Contains(got, want) {
@@ -75,6 +79,7 @@ func TestARetiredTestNameThatStartsWithADigit(t *testing.T) {
 
 // The error is at the return type.
 func TestTheReturnTypeIsWhereTheErrorPoints(t *testing.T) {
+	t.Parallel()
 	got := testFileErrs(t, "fn exampleEq() Bool {\n  1 == 2\n}\n")
 	if !strings.Contains(got, ":1:16:") {
 		t.Errorf("errors %q, want the position of Bool (1:16)", got)
@@ -84,6 +89,7 @@ func TestTheReturnTypeIsWhereTheErrorPoints(t *testing.T) {
 // Only a test function is held to it: a name that merely begins like one is
 // not, nor is a test-named function in a program that is not a test file.
 func TestOtherFunctionsMayWriteAReturnType(t *testing.T) {
+	t.Parallel()
 	if got := testFileErrs(t, "fn testimony() Bool {\n  true\n}\nfn tester() Int {\n  1\n}\n"); got != "" {
 		t.Errorf("errors %q, want none", got)
 	}
@@ -97,6 +103,7 @@ func TestOtherFunctionsMayWriteAReturnType(t *testing.T) {
 
 // Without a written type, a last value that is not used is found as before.
 func TestATestFunctionWithoutAReturnTypeKeepsTheUnusedValueError(t *testing.T) {
+	t.Parallel()
 	got := testFileErrs(t, "fn exampleEq() {\n  1 == 2\n}\n")
 	if !strings.Contains(got, "this Bool is never used") || strings.Contains(got, "returns nothing") {
 		t.Errorf("errors %q, want only the unused-value error", got)

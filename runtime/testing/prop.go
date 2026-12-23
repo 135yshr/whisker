@@ -29,11 +29,17 @@ const DefaultPropCount = 100
 // seed given, one is drawn from the clock, so that a failure can still be
 // reproduced from the seed it reports.
 func PropConfig() (seed uint64, count int, err error) {
-	count, err = PropCount()
+	return propConfig(os.Getenv)
+}
+
+// propConfig is PropConfig reading the environment through getenv, so that a
+// test can hand it the variables rather than set them for the whole process.
+func propConfig(getenv func(string) string) (seed uint64, count int, err error) {
+	count, err = propCount(getenv)
 	if err != nil {
 		return 0, 0, err
 	}
-	if s := os.Getenv(EnvPropSeed); s != "" {
+	if s := getenv(EnvPropSeed); s != "" {
 		n, perr := strconv.ParseUint(s, 10, 64)
 		if perr != nil {
 			return 0, 0, fmt.Errorf("error: the seed must be a non-negative whole number, got %q", s)
@@ -46,7 +52,12 @@ func PropConfig() (seed uint64, count int, err error) {
 // PropCount reads the case count from the environment, DefaultPropCount when
 // it is not set: for a run whose seed is given some other way.
 func PropCount() (int, error) {
-	s := os.Getenv(EnvPropCount)
+	return propCount(os.Getenv)
+}
+
+// propCount is PropCount reading the environment through getenv.
+func propCount(getenv func(string) string) (int, error) {
+	s := getenv(EnvPropCount)
 	if s == "" {
 		return DefaultPropCount, nil
 	}

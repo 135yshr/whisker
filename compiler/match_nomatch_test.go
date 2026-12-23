@@ -7,6 +7,7 @@ import "testing"
 // Where a value of the wrong type lands in a function whose result is a native
 // type, both backends refuse it the same way (2-D9), with a defect.
 func TestMatchAnsweringNoneAgreesAcrossBackends(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		source  string
@@ -28,6 +29,7 @@ func TestMatchAnsweringNoneAgreesAcrossBackends(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			for _, backend := range []struct {
 				name string
 				run  func(*testing.T, string) (string, string)

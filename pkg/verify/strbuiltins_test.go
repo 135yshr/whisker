@@ -85,6 +85,7 @@ type stringBuiltinCase struct {
 // invalid UTF-8, the empty string and separator, overlapping matches, spaces
 // of more than one byte and letters whose case changes their length.
 func TestTheStringBuiltinsAreTheRuntimes(t *testing.T) {
+	t.Parallel()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")
@@ -200,11 +201,13 @@ func runZ3(t *testing.T, z3, script string) string {
 // What the runtime stops on is an obligation: replace with nothing to search
 // for, and pad wider than the runtime pads.
 func TestTheStringBuiltinsDefectsAreObligations(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"replace": "fn f(s String) String\n{\n  replace(\"ab\", s, \"x\")\n}\n",
 		"pad":     "fn f(n Int) String\n  requires n > 0\n{\n  pad(\"a\", n)\n}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if rep := verifyRuneSrc(t, src, "f"); rep.Status != verify.Counterexample {
 				t.Errorf("got %s (%s)", rep.Status, rep.Detail)
 			}
@@ -215,6 +218,7 @@ func TestTheStringBuiltinsDefectsAreObligations(t *testing.T) {
 		"pad":     "fn f(n Int) String\n  requires n > 0 && n <= 1048576\n{\n  pad(\"a\", n)\n}\n",
 	} {
 		t.Run(name+" kept", func(t *testing.T) {
+			t.Parallel()
 			if rep := verifyRuneSrc(t, src, "f"); rep.Status != verify.Proved {
 				t.Errorf("got %s (%s)", rep.Status, rep.Detail)
 			}

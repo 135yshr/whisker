@@ -12,6 +12,7 @@ var contractExampleDir = filepath.Join("..", "testdata", "examples", "whisker")
 
 // The contract examples run, and print what they promise.
 func TestContractExamplesRun(t *testing.T) {
+	t.Parallel()
 	want := "5\n10\nreport:  3\n10\ncaught: lo is above hi\n"
 	bin := filepath.Join(t.TempDir(), "ex.bin")
 	if err := whiskerCompiler().Build(filepath.Join(contractExampleDir, "contract.wsk"), bin); err != nil {
@@ -30,6 +31,7 @@ func TestContractExamplesRun(t *testing.T) {
 
 // The tests beside them pass, and try the contracts of abs and clamp.
 func TestContractExampleTestsPass(t *testing.T) {
+	t.Parallel()
 	bin := filepath.Join(t.TempDir(), "ex.bin")
 	if err := whiskerCompiler().BuildTest(filepath.Join(contractExampleDir, "contract_test.wsk"), bin); err != nil {
 		t.Fatalf("build failed: %v", err)

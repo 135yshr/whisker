@@ -3,6 +3,7 @@ package rt
 import "testing"
 
 func TestVariantStringsReadAsWritten(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		v    Value
 		want string
@@ -19,12 +20,14 @@ func TestVariantStringsReadAsWritten(t *testing.T) {
 }
 
 func TestVariantArityIsChecked(t *testing.T) {
+	t.Parallel()
 	if _, ok := defectAsFailure(func() Value { return NewVariant(SumOption, VariantSome, []string{"value"}) }).(*Failure); !ok {
 		t.Error("a variant built with too few arguments should be a defect")
 	}
 }
 
 func TestVariantsOfOneSumCompare(t *testing.T) {
+	t.Parallel()
 	some1 := NewVariant(SumOption, VariantSome, []string{"value"}, NewInt(1))
 	none := NewVariant(SumOption, VariantNone, nil)
 	if !Equal(some1, NewVariant(SumOption, VariantSome, []string{"value"}, NewInt(1))).IsTruthy() {
@@ -48,6 +51,7 @@ func TestVariantsOfOneSumCompare(t *testing.T) {
 }
 
 func TestMatchConstructor(t *testing.T) {
+	t.Parallel()
 	v := NewVariant("Shape", "Rect", []string{"w", "h"}, NewInt(2), NewInt(5))
 	if !MatchConstructor(v, "Rect", 2) {
 		t.Error("Rect(2, 5) should match Rect with two fields")

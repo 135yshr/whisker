@@ -9,6 +9,7 @@ import (
 )
 
 func TestSharedWordStripsTheInternalPrefixOfBuiltInSums(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"__Some":   "Some",
 		"__None":   "None",
@@ -28,6 +29,7 @@ func TestSharedWordStripsTheInternalPrefixOfBuiltInSums(t *testing.T) {
 }
 
 func TestSpellSumWritesABuiltInSumInWhiskersWord(t *testing.T) {
+	t.Parallel()
 	if got := dialect.Whisker.SpellSum("__Some"); got != "Some" {
 		t.Errorf("SpellSum(__Some) = %q, want Some", got)
 	}
@@ -41,6 +43,7 @@ func TestSpellSumWritesABuiltInSumInWhiskersWord(t *testing.T) {
 }
 
 func TestTokenNameIsWhiskersWordOrTheTokensOwnName(t *testing.T) {
+	t.Parallel()
 	if got := dialect.Whisker.TokenName(token.FUNC); got != "fn" {
 		t.Errorf("TokenName(FUNC) = %q, want fn", got)
 	}
@@ -50,6 +53,7 @@ func TestTokenNameIsWhiskersWordOrTheTokensOwnName(t *testing.T) {
 }
 
 func TestCamelAndPascalSpellASnakeName(t *testing.T) {
+	t.Parallel()
 	camel := map[string]string{
 		"first_even": "firstEven",
 		"firstEven":  "firstEven",
@@ -71,6 +75,7 @@ func TestCamelAndPascalSpellASnakeName(t *testing.T) {
 // Each comparison and each operator of arithmetic has its words, and each
 // operator's words take its two operands (#210).
 func TestEveryOperatorHasItsEnglish(t *testing.T) {
+	t.Parallel()
 	w := dialect.Whisker.Reading
 	for _, op := range []token.TokenType{token.EQ, token.NEQ, token.LT, token.LTE, token.GT, token.GTE} {
 		if w.Compare[op] == "" {

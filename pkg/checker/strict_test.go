@@ -62,6 +62,7 @@ func runStrictCases(t *testing.T, cases []strictCase) {
 }
 
 func TestStrictModeRefusesCallsOfUnknownValues(t *testing.T) {
+	t.Parallel()
 	const (
 		wskCall = "function f is pure, so it cannot call g, whose type is not known, so it cannot be shown to have no side effects (give it a type, for instance by reading it with decode); declare it as effect fn"
 	)
@@ -115,6 +116,7 @@ func TestStrictModeRefusesCallsOfUnknownValues(t *testing.T) {
 }
 
 func TestStrictModeAcceptsWhatIsShownToBePure(t *testing.T) {
+	t.Parallel()
 	runStrictCases(t, []strictCase{
 		{name: "fully typed pure code",
 			wsk: "fn double(x Int) Int { x * 2 }\nfn f(xs List[Int], h fn(Int) Int) List[Int] {\n  map(xs, h) |> map(double)\n}\nfn g(x Int) Int { f([x], double)[0] + len([1]) }\n"},
@@ -135,6 +137,7 @@ func TestStrictModeAcceptsWhatIsShownToBePure(t *testing.T) {
 // stored where a pure function type is declared either: it would be called as
 // a pure function afterwards.
 func TestStrictModeRefusesAnUnknownValueWhereAPureFunctionIsDeclared(t *testing.T) {
+	t.Parallel()
 	const noType = "has no known type, so it cannot be shown to be a pure function of type "
 	runStrictCases(t, []strictCase{
 		{name: "an untyped value bound to a pure function type",
@@ -179,6 +182,7 @@ func TestStrictModeRefusesAnUnknownValueWhereAPureFunctionIsDeclared(t *testing.
 // A value of no known type is refused where the type holds a pure function
 // anywhere inside it, not only where it is one.
 func TestStrictModeRefusesAnUnknownValueWhereAPureFunctionIsHeld(t *testing.T) {
+	t.Parallel()
 	const noType = "has no known type, so it cannot be shown to hold only pure functions of type "
 	runStrictCases(t, []strictCase{
 		{name: "an untyped value bound as a list of pure functions",
@@ -208,6 +212,7 @@ func TestStrictModeRefusesAnUnknownValueWhereAPureFunctionIsHeld(t *testing.T) {
 // An effect builtin handed as a value to a parameter of a pure function type
 // has no function type to compare, so only strict mode refuses it.
 func TestStrictModeRefusesAnEffectBuiltinAsAPureFunctionValue(t *testing.T) {
+	t.Parallel()
 	runStrictCases(t, []strictCase{
 		{name: "print as a value for a pure function type",
 			wsk:     "fn run(f fn(Int) Unit, x Int) Unit { f(x) }\neffect fn main() {\n  run(print, 1)\n}\n",
@@ -224,6 +229,7 @@ func TestStrictModeRefusesAnEffectBuiltinAsAPureFunctionValue(t *testing.T) {
 }
 
 func TestStrictModeRefusesAMethodOfAGoValue(t *testing.T) {
+	t.Parallel()
 	runStrictCases(t, []strictCase{
 		{name: "a pure function calls a method of a Go value",
 			gp:      callGo,
@@ -262,6 +268,7 @@ func strictErrsWithin(t *testing.T, src string) string {
 // into once, so the check ends; a pure function given as a type argument is
 // still found.
 func TestStrictModeTerminatesOnAnExpandingGenericType(t *testing.T) {
+	t.Parallel()
 	const holds = "cannot be shown to hold only pure functions of type "
 	for _, tc := range []struct {
 		name, wsk, want string
@@ -294,6 +301,7 @@ func TestStrictModeTerminatesOnAnExpandingGenericType(t *testing.T) {
 // A value whose type is only partly unknown is refused where the type holds a
 // pure function at the unknown place.
 func TestStrictModeRefusesAPartlyUnknownValueWhereAPureFunctionIsHeld(t *testing.T) {
+	t.Parallel()
 	const partly = "holds values of no known type, so it cannot be shown to hold only pure functions of type "
 	runStrictCases(t, []strictCase{
 		{name: "a list of unknowns bound as a list of pure functions",

@@ -46,6 +46,7 @@ var userGo = purityGo{
 const userImports = "import go \"example.com/app/lib\"\nimport go \"strings\"\n"
 
 func TestPureFnMayCallAGoFunctionThatIsRead(t *testing.T) {
+	t.Parallel()
 	_, errs := goCheck(t, userImports+"fn f(n Int) Int { lib.double(n) }\n", userGo)
 	if len(errs) > 0 {
 		t.Fatal(messages(errs))
@@ -53,6 +54,7 @@ func TestPureFnMayCallAGoFunctionThatIsRead(t *testing.T) {
 }
 
 func TestPureFnCallingAGoFunctionThatIsNotReadSaysWhereAndWhy(t *testing.T) {
+	t.Parallel()
 	_, errs := goCheck(t, userImports+"fn f(n Int) Int { lib.sum(n) }\n", userGo)
 	got := messages(errs)
 	for _, want := range []string{
@@ -67,6 +69,7 @@ func TestPureFnCallingAGoFunctionThatIsNotReadSaysWhereAndWhy(t *testing.T) {
 }
 
 func TestPureFnCallingAGoFunctionOutsideTheModuleKeepsTheOldMessage(t *testing.T) {
+	t.Parallel()
 	_, errs := goCheck(t, userImports+"fn f(s String) String { strings.toUpper(s) }\n", userGo)
 	want := "function f is pure, so it cannot call strings.toUpper, which has side effects; declare it as effect fn to let it have side effects"
 	if got := messages(errs); !strings.Contains(got, want) {
@@ -75,6 +78,7 @@ func TestPureFnCallingAGoFunctionOutsideTheModuleKeepsTheOldMessage(t *testing.T
 }
 
 func TestPureFnCallingGoWithoutPurityInformationStillFails(t *testing.T) {
+	t.Parallel()
 	_, errs := goCheck(t, userImports+"fn f(n Int) Int { lib.double(n) }\n", userGo.fakeGo)
 	if got := messages(errs); !strings.Contains(got, "function f is pure, so it cannot call lib.double") {
 		t.Errorf("got %s", got)
@@ -85,6 +89,7 @@ func TestPureFnCallingGoWithoutPurityInformationStillFails(t *testing.T) {
 // called or piped into, and the Go packages it asked: verify expands the call
 // through them.
 func TestTheGoFunctionsReadCompletelyAreRecorded(t *testing.T) {
+	t.Parallel()
 	info, errs := goCheck(t, userImports+"fn f(n Int) Int { lib.double(n) + (n |> lib.double) }\neffect fn g(n Int) Int { lib.sum(n) }\n", userGo)
 	if len(errs) > 0 {
 		t.Fatal(messages(errs))
@@ -103,6 +108,7 @@ func TestTheGoFunctionsReadCompletelyAreRecorded(t *testing.T) {
 }
 
 func TestEffectFnMayCallAnyGoFunction(t *testing.T) {
+	t.Parallel()
 	_, errs := goCheck(t, userImports+"effect fn f(n Int) Int { lib.sum(n) + lib.double(n) }\n", userGo)
 	if len(errs) > 0 {
 		t.Fatal(messages(errs))
@@ -112,6 +118,7 @@ func TestEffectFnMayCallAnyGoFunction(t *testing.T) {
 // A Go function that is read completely is pure as a pipe stage too, under
 // strict effects as well: `n |> lib.double` is `lib.double(n)`.
 func TestPureFnMayPipeIntoAGoFunctionThatIsRead(t *testing.T) {
+	t.Parallel()
 	for _, strict := range []bool{false, true} {
 		if got := strictErrs(t, userImports+"fn f(n Int) Int { n |> lib.double }\n", strict, userGo); got != "" {
 			t.Errorf("strict=%v: %s", strict, got)
@@ -122,6 +129,7 @@ func TestPureFnMayPipeIntoAGoFunctionThatIsRead(t *testing.T) {
 // A Go function that is read and refused stays refused as a pipe stage, with
 // the reason; so is one of no known purity, under strict effects.
 func TestPureFnPipingIntoAGoFunctionThatIsNotReadFails(t *testing.T) {
+	t.Parallel()
 	for _, strict := range []bool{false, true} {
 		got := strictErrs(t, userImports+"fn f(n Int) Int { n |> lib.sum }\n", strict, userGo)
 		if !strings.Contains(got, "cannot call lib.sum, which has side effects (lib/lib.go:5: a for loop is not read)") {
@@ -137,6 +145,7 @@ func TestPureFnPipingIntoAGoFunctionThatIsNotReadFails(t *testing.T) {
 // argument, and is checked as that call is: `n |> lib.add` is `lib.add(n)`,
 // in a pure fn and in an effect fn alike.
 func TestAPipeIntoAGoFunctionIsCheckedAsTheCall(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ pipe, call, want string }{
 		{"n |> lib.add", "lib.add(n)", "lib.add expects 2 arguments but got 1"},
 		{"n |> lib.not", "lib.not(n)", "Argument 1: expected Bool but got Int"},

@@ -630,7 +630,7 @@ func (e *exporter) dataBound(t types.Type, v, maxStr string, fresh func() string
 // so on, holds exponentially many, each bounded on a hypothesis of its own.
 const boundBudget = 1000
 
-// boundParts counts the integers and strings rangeBound bounds in a value of
+// boundParts counts the integers, strings and lists rangeBound bounds in a value of
 // type t, counting no more than one past boundBudget: a list or an Option
 // counts what each element is bounded by once, and a struct of Go once. It is
 // 0 just where rangeBound gives no bound.
@@ -645,7 +645,8 @@ func (e *exporter) boundParts(t types.Type) int {
 		}
 		return n
 	case types.ListType:
-		return e.boundParts(tt.Elem)
+		// The list's own length, or its elements' bounds with it.
+		return max(e.boundParts(tt.Elem), 1)
 	case types.GoType:
 		return 1
 	case types.StructType, types.SumType, types.NewType:

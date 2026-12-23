@@ -78,14 +78,14 @@ func (c *Compiler) goEnv(prog *ast.Program, site *buildSite) (goEnv, error) {
 	case nil:
 		// Nothing is built, so the packages are read where the command runs,
 		// in its own environment: a go.work there is read as go list reads it.
-		lister = gopkg.GoList("")
+		lister = c.goList(c.dir, c.goCommandEnv())
 		src = gopkg.Lenient(gopkg.NewSource(lister, paths...))
 	default:
 		if err := c.prepareBuildDir(site, paths); err != nil {
 			return goEnv{}, site.withGoWorkNote(err)
 		}
 		site.prepared = true
-		lister = gopkg.GoListEnv(site.dir, c.buildSiteEnv())
+		lister = c.goList(site.dir, c.buildSiteEnv())
 		if c.newGoSource != nil {
 			src = c.newGoSource(site.dir)
 		} else {

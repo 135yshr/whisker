@@ -92,6 +92,7 @@ fn f(n Int) Result[Int, String] {
 // The example of the issue: the if is made a value that is a Result, and the
 // outer `?` binds it over the rest of the function.
 func TestAnIfWithATryInABranchBecomesAResultThatIsBound(t *testing.T) {
+	t.Parallel()
 	f := fn(t, rewritten(t, issue), "f")
 	if left := tries(f); len(left) != 0 {
 		t.Fatalf("%d ? left", len(left))
@@ -159,6 +160,7 @@ func unitOk(e ast.Expr) bool {
 }
 
 func TestATryOnlyInTheElseBranchWrapsTheThenBranchToo(t *testing.T) {
+	t.Parallel()
 	src := helpers + `fn f(n Int) Result[Int, String] {
   k := if n > 0 { 7 } else { half(n)? }
   Ok(k + 1)
@@ -183,6 +185,7 @@ func TestATryOnlyInTheElseBranchWrapsTheThenBranchToo(t *testing.T) {
 }
 
 func TestAnIfStatementWithATryAndNoElseGetsAnElseAndGivesUnit(t *testing.T) {
+	t.Parallel()
 	src := helpers + `fn f(n Int) Result[Int, String] {
   if n > 0 { check(n)? }
   Ok(n)
@@ -224,6 +227,7 @@ func armValue(t *testing.T, arm ast.MatchArm) ast.Expr {
 }
 
 func TestEveryArmOfAMatchWithATryIsWrapped(t *testing.T) {
+	t.Parallel()
 	src := helpers + `fn f(n Int) Result[Int, String] {
   k := match n {
     0 => 1,
@@ -259,6 +263,7 @@ func TestEveryArmOfAMatchWithATryIsWrapped(t *testing.T) {
 }
 
 func TestAMatchThatIsNotLastIsWrappedToo(t *testing.T) {
+	t.Parallel()
 	src := helpers + `fn f(n Int) Result[Int, String] {
   match n {
     0 => (),
@@ -277,6 +282,7 @@ func TestAMatchThatIsNotLastIsWrappedToo(t *testing.T) {
 }
 
 func TestTwoTriesInABranchNestAndBindOnlyTheRestOfTheBranch(t *testing.T) {
+	t.Parallel()
 	src := helpers + `fn f(n Int) Result[Int, String] {
   k := if n > 0 { half(n)? + check(n)? } else { 0 }
   Ok(k + 1)
@@ -305,6 +311,7 @@ func TestTwoTriesInABranchNestAndBindOnlyTheRestOfTheBranch(t *testing.T) {
 }
 
 func TestNestedIfsAreRewrittenInsideOut(t *testing.T) {
+	t.Parallel()
 	src := helpers + `fn f(n Int) Result[Int, String] {
   k := if n > 0 {
     if n > 5 { half(n)? } else { 1 }
@@ -337,6 +344,7 @@ func TestNestedIfsAreRewrittenInsideOut(t *testing.T) {
 }
 
 func TestAnInfixTryInABranchMakesTheErrOfTheMappedError(t *testing.T) {
+	t.Parallel()
 	src := helpers + `fn wrap(e String) String { e }
 fn f(n Int) Result[Int, String] {
   k := if n > 0 { half(n) ? wrap } else { 0 }
@@ -363,6 +371,7 @@ fn f(n Int) Result[Int, String] {
 }
 
 func TestTheRewriteIsIdempotent(t *testing.T) {
+	t.Parallel()
 	prog := rewritten(t, issue)
 	count := func() int { return len(matches(fn(t, prog, "f"))) }
 	n := count()
@@ -374,6 +383,7 @@ func TestTheRewriteIsIdempotent(t *testing.T) {
 
 // What is left a TryExpr is refused by the checker.
 func TestATryThatMayNotRunOrStatesAFactIsNotWrapped(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string]string{
 		"right of &&": helpers + `fn f(n Int) Result[Bool, String] {
   k := (n > 0) && if n > 1 { check(n)? > 0 } else { true }
@@ -422,6 +432,7 @@ func TestATryThatMayNotRunOrStatesAFactIsNotWrapped(t *testing.T) {
 
 // At the top level and in a test there is no function to return from.
 func TestATryAtTheTopLevelAndInATestExitsInPlace(t *testing.T) {
+	t.Parallel()
 	src := helpers + `top := if true { check(1)? } else { 0 }
 fn testOne() {
   k := if true { check(1)? } else { 0 }
@@ -456,6 +467,7 @@ fn testOne() {
 }
 
 func TestAStatementIfBranchThatEndsInAnotherStatementGivesUnit(t *testing.T) {
+	t.Parallel()
 	src := helpers + `fn f(n Int) Result[Int, String] {
   if n > 0 {
     check(n)?

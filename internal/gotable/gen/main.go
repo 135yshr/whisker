@@ -14,7 +14,12 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 )
+
+// generateMu lets one Generate at a time set build.Default, which the whole
+// process shares.
+var generateMu sync.Mutex
 
 // packages are the Go packages the playground reaches: the ones that compute,
 // plus JSON and time. Files and the network mean nothing in a browser.
@@ -65,7 +70,10 @@ func Generate(paths []string) ([]byte, error) {
 	// the host is: an int-sized constant such as math.MaxUint is 2^64-1 there,
 	// and on a 32-bit host it would otherwise be read as 2^32-1, an int, and
 	// written without the conversion to a uint64 that 64 bits need.
-	// The source importer reads build.Default.
+	// The source importer reads build.Default. It belongs to the whole
+	// process, so one Generate at a time sets it.
+	generateMu.Lock()
+	defer generateMu.Unlock()
 	defer func(arch string) { build.Default.GOARCH = arch }(build.Default.GOARCH)
 	build.Default.GOARCH = "amd64"
 

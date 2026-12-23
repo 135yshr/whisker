@@ -8,6 +8,7 @@ import (
 )
 
 func TestAUIntGoesIntoAParameterTakingAnything(t *testing.T) {
+	t.Parallel()
 	show := func(v any) string { return fmt.Sprintf("%T:%v", v, v) }
 	if got := rt.CallGo("show", show, rt.NewUInt(7)); got.String() != "uint64:7" {
 		t.Errorf("plain: got %q", got.String())

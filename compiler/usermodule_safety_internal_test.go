@@ -7,34 +7,34 @@ import (
 	"testing"
 )
 
-// fakeGoOnPath puts a go on PATH that leaves a mark when it is run, and answers
-// the mark's path.
-func fakeGoOnPath(t *testing.T) string {
+// fakeGoOnPath answers a compiler with a go on its PATH that leaves a mark
+// when it is run, and the mark's path.
+func fakeGoOnPath(t *testing.T) (c *Compiler, mark string) {
 	t.Helper()
 	bin := t.TempDir()
-	mark := filepath.Join(bin, "go-was-run")
-	writeTree(t, bin, map[string]string{"go": "#!/bin/sh\npwd >> " + mark + "\nexit 1\n"})
-	if err := os.Chmod(filepath.Join(bin, "go"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return mark
+	mark = filepath.Join(bin, "go-was-run")
+	writeScript(t, filepath.Join(bin, "go"), "#!/bin/sh\npwd >> "+mark+"\nexit 1\n")
+	c = whiskerCompiler()
+	c.SetEnv(withEnv("PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")))
+	return c, mark
 }
 
 // [A] A go.mod that is not the one of an imported module is not read by the Go
 // toolchain: a newer go line or a directive it does not know changes nothing,
 // and no go command is run.
 func TestGoModOfAnUnrelatedModuleIsNotReadByGo(t *testing.T) {
+	t.Parallel()
 	for name, gomod := range map[string]string{
 		"newer go":          "module example.com/other\n\ngo 1.99\n",
 		"unknown directive": "module example.com/other\n\ngarbage\n",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			writeTree(t, dir, map[string]string{"go.mod": gomod, "main.wsk": ""})
 			want := plainGoMod(t)
-			mark := fakeGoOnPath(t)
-			if got := goModFor(t, filepath.Join(dir, "main.wsk"), "strings"); got != want {
+			c, mark := fakeGoOnPath(t)
+			if got := goModWith(t, c, filepath.Join(dir, "main.wsk"), "strings"); got != want {
 				t.Errorf("go.mod changed:\n%s", got)
 			}
 			if _, err := os.Stat(mark); err == nil {
@@ -47,6 +47,7 @@ func TestGoModOfAnUnrelatedModuleIsNotReadByGo(t *testing.T) {
 // [B] What is taken from the user's go.mod is checked before it is written
 // into another go.mod.
 func TestGoModRefusesAnInjectingReplace(t *testing.T) {
+	t.Parallel()
 	bad := map[string]string{
 		"newline in path": "replace \"example.com/nothing => ./p\\ngodebug panicnil=1\\nrequire example.com/injected v1.2.3\\nreplace example.com/other\" => ./p\n",
 		"space in path":   "replace \"example.com/a b\" => ./p\n",
@@ -55,6 +56,7 @@ func TestGoModRefusesAnInjectingReplace(t *testing.T) {
 	}
 	for name, line := range bad {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			app := t.TempDir()
 			writeTree(t, app, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27\n\n" + line, "main.wsk": ""})
 			dir := t.TempDir()
@@ -75,6 +77,7 @@ func TestGoModRefusesAnInjectingReplace(t *testing.T) {
 }
 
 func TestGoModRefusesABadVersionInTheUsersReplace(t *testing.T) {
+	t.Parallel()
 	app := t.TempDir()
 	writeTree(t, app, map[string]string{
 		"go.mod":   "module example.com/app\n\ngo 1.27\n\nreplace example.com/x => example.com/y latest\n",
@@ -87,6 +90,7 @@ func TestGoModRefusesABadVersionInTheUsersReplace(t *testing.T) {
 }
 
 func TestGoModKeepsAQuotedDirectoryWithSpaces(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
 		"app/go.mod":   "module example.com/app\n\ngo 1.27\n\nreplace example.com/libx => \"../my libs/libx\"\n",
@@ -101,8 +105,8 @@ func TestGoModKeepsAQuotedDirectoryWithSpaces(t *testing.T) {
 
 // [D] An import path is never a flag for the go command.
 func TestImportPathStartingWithADashIsRefused(t *testing.T) {
-	mark := fakeGoOnPath(t)
-	c := whiskerCompiler()
+	t.Parallel()
+	c, mark := fakeGoOnPath(t)
 	_, err := c.CompileToGo("import go m \"-modfile=/abs/y@z.mod\"\nprint(m.x)\n", "t.wsk")
 	if err == nil || !strings.Contains(err.Error(), "-modfile=/abs/y") || !strings.Contains(err.Error(), "-") {
 		t.Fatalf("got %v", err)

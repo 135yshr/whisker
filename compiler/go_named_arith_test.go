@@ -14,6 +14,7 @@ import (
 // native Go numbers: the result has to be a Duration there too, and a number
 // where an int is wanted.
 func TestAGoNamedNumberKeepsItsTypeInATypedFunction(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	tests := []struct {
 		name string
@@ -35,6 +36,7 @@ func TestAGoNamedNumberKeepsItsTypeInATypedFunction(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := runBinary(t, tt.src)
 			if got.status != 0 || got.stdout != tt.want {
 				t.Errorf("status %d, stdout %q, stderr %q, want %q", got.status, got.stdout, got.stderr, tt.want)
@@ -45,6 +47,7 @@ func TestAGoNamedNumberKeepsItsTypeInATypedFunction(t *testing.T) {
 
 // Two different named types are refused before the program is built.
 func TestGoNamedNumbersOfDifferentTypesAreRefused(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "p.wsk")
 	if err := os.WriteFile(path, []byte("import go \"time\"\nprint(time.second + time.january)\n"), 0o644); err != nil {

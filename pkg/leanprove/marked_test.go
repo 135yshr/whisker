@@ -35,6 +35,7 @@ func lineOf(t *testing.T, src, prefix string) int {
 // A proof file that Assemble wrote gives back, by its markers, the parts it
 // was written with, and is written again the same.
 func TestReadMarkedTakesBackWhatAssembleWrote(t *testing.T) {
+	t.Parallel()
 	f, written := writtenSumTo(t)
 	m, err := ReadMarked(written)
 	if err != nil {
@@ -59,6 +60,7 @@ func TestReadMarkedTakesBackWhatAssembleWrote(t *testing.T) {
 // definition edited by hand, and a command added outside the markers, are
 // not in the file written again from the source.
 func TestHandEditsOutsideTheMarkersAreIgnored(t *testing.T) {
+	t.Parallel()
 	f, written := writtenSumTo(t)
 	edited := strings.Replace(written, "sumTo n <= n * 1000000 := by", "True := by", 1)
 	edited = strings.Replace(edited, "    n + sumTo (n - 1)", "    0", 1)
@@ -79,6 +81,7 @@ func TestHandEditsOutsideTheMarkersAreIgnored(t *testing.T) {
 // [AC9] A marker that is missing, there twice or out of order is named by its
 // line, and nothing is guessed.
 func TestReadMarkedNamesAMarkerOutOfPlace(t *testing.T) {
+	t.Parallel()
 	_, written := writtenSumTo(t)
 	proof1 := lineOf(t, written, "  -- whisker: proof sumTo_ensures_1 ")
 	proof2 := lineOf(t, written, "  -- whisker: proof sumTo_ensures_2 ")
@@ -122,6 +125,7 @@ func TestReadMarkedNamesAMarkerOutOfPlace(t *testing.T) {
 // against the statement there is, and a part the file has no place for is
 // gone.
 func TestReuseSortsTheProofsByTheStatementsOfNow(t *testing.T) {
+	t.Parallel()
 	f, written := writtenSumTo(t)
 	now, err := Read(strings.Replace(f.Source, "sumTo n <= n * 1000000 := by sorry", "sumTo n <= n * 2000000 := by sorry", 1))
 	if err != nil {
@@ -160,6 +164,7 @@ func TestReuseSortsTheProofsByTheStatementsOfNow(t *testing.T) {
 // A proof may not hold a line of the markers, which would end it, or start
 // another part, when the file is read again.
 func TestCheckTurnsAwayAMarkerLine(t *testing.T) {
+	t.Parallel()
 	for _, p := range []Proofs{
 		{Theorems: map[string]string{"t": "simp\n  -- whisker: end\nomega"}},
 		{Lemmas: "-- whisker: proof t\ntheorem x : True := trivial"},
@@ -180,6 +185,7 @@ func TestCheckTurnsAwayAMarkerLine(t *testing.T) {
 // Each problem Lean finds is put on the part of the file its line is in, or on
 // the declaration it names.
 func TestBlamePutsEachProblemOnItsPart(t *testing.T) {
+	t.Parallel()
 	f, written := writtenSumTo(t)
 	inProof := lineOf(t, written, "  have h2 ")
 	atStatement := lineOf(t, written, "theorem sumTo_ensures_2 ")
@@ -232,6 +238,7 @@ func keptOf(t *testing.T, now *File) (kept Proofs, changed []string) {
 
 // When Lean takes every proof kept from before, the AI is not asked.
 func TestProveDoesNotAskTheAIWhenLeanTakesTheKeptProofs(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	kept, _ := keptOf(t, f)
 	ai := func(context.Context, string) (string, error) {
@@ -251,6 +258,7 @@ func TestProveDoesNotAskTheAIWhenLeanTakesTheKeptProofs(t *testing.T) {
 // [AC6] With one statement changed, the AI is asked only for its theorem, and
 // the other proof is kept as it was.
 func TestProveAsksOnlyForTheTheoremWhoseStatementChanged(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	now, err := Read(strings.Replace(f.Source, "sumTo n <= n * 1000000 := by sorry", "sumTo n <= n * 2000000 := by sorry", 1))
 	if err != nil {
@@ -301,6 +309,7 @@ func TestProveAsksOnlyForTheTheoremWhoseStatementChanged(t *testing.T) {
 // again; a problem in the lemmas cannot be put on one theorem, so every
 // theorem is.
 func TestProveAsksAgainForAKeptProofLeanRefuses(t *testing.T) {
+	t.Parallel()
 	f := readSumTo(t)
 	kept, _ := keptOf(t, f)
 	for _, c := range []struct {
@@ -382,6 +391,7 @@ exact sumTo_mul_two n
 // kept when it takes them: the AI is shown them, and asked only for the
 // proofs of the theorems.
 func TestProveKeepsTheLemmasAndTerminationProofWhenNoTheoremProofIsKept(t *testing.T) {
+	t.Parallel()
 	now, kept := bothChanged(t)
 	var prompts []string
 	ai := func(_ context.Context, prompt string) (string, error) {
@@ -423,6 +433,7 @@ func TestProveKeepsTheLemmasAndTerminationProofWhenNoTheoremProofIsKept(t *testi
 // A termination proof kept from before that Lean refuses, with no proof of a
 // theorem kept, is named and not kept: the AI is asked for it again.
 func TestProveDropsARefusedTerminationProofWhenNoTheoremProofIsKept(t *testing.T) {
+	t.Parallel()
 	now, kept := bothChanged(t)
 	lemmas := sumToReply[strings.Index(sumToReply, "### lemmas"):strings.Index(sumToReply, "### proof")]
 	var prompts []string
@@ -460,6 +471,7 @@ func TestProveDropsARefusedTerminationProofWhenNoTheoremProofIsKept(t *testing.T
 // Lean itself takes the termination proof and the lemmas kept, with no proof
 // of a theorem kept, and then the proofs the AI wrote with them.
 func TestRealLeanKeepsTheTerminationProofWhenNoTheoremProofIsKept(t *testing.T) {
+	t.Parallel()
 	lean := realLean(t)
 	now, kept := bothChanged(t)
 	asked := 0
@@ -502,6 +514,7 @@ const axiomsWithSorry = `'Whisker.sumTo' does not depend on any axioms
 // that is asked for, is kept; once that theorem is proved, a problem Lean
 // finds in the kept proof has it asked for from the next try on.
 func TestProveKeepsAProofThatInheritsTheSorryOfATheoremAskedFor(t *testing.T) {
+	t.Parallel()
 	now, kept := oneChanged(t)
 	var prompts []string
 	ai := func(_ context.Context, prompt string) (string, error) {
@@ -558,6 +571,7 @@ func TestProveKeepsAProofThatInheritsTheSorryOfATheoremAskedFor(t *testing.T) {
 // sorry: the kept proof of f_ensures_2, which uses f_ensures_1, is kept while
 // the AI is asked for f_ensures_1.
 func TestRealLeanKeepsAProofThatUsesATheoremAskedFor(t *testing.T) {
+	t.Parallel()
 	lean := realLean(t)
 	f, err := Read("namespace Whisker\n\ndef f (n : Nat) : Nat := n + 0\n\n" +
 		"theorem f_ensures_1 (n : Nat) : f n = n := by sorry\n\n" +
@@ -585,6 +599,7 @@ func TestRealLeanKeepsAProofThatUsesATheoremAskedFor(t *testing.T) {
 // before, which Lean took, is not used: the kept one stays, and a wrong one
 // of the answer's does not fail the try.
 func TestProveDoesNotLetTheAnswerReplaceAKeptProof(t *testing.T) {
+	t.Parallel()
 	now, kept := oneChanged(t)
 	ai := func(context.Context, string) (string, error) {
 		return "### termination sumTo\ndecreasing_by\n  bogus\n\n### proof sumTo_ensures_2\nbogus\n\n### proof sumTo_ensures_1\nomega\n", nil
@@ -614,9 +629,11 @@ func TestProveDoesNotLetTheAnswerReplaceAKeptProof(t *testing.T) {
 }
 
 // A requirement ID is written above its theorem in a comment that no marker
-// is read from, whatever the ID says; a marker out of place is still one.
+// is read from, though the ID holds the text of one (an ID that starts with it
+// is refused by the checker); a marker out of place is still one.
 func TestARequirementIDIsNeverReadAsAMarker(t *testing.T) {
-	f := exportWhisker(t, "fn f(x Int) Int\n  ensures \"whisker: end\": result >= x\n  ensures \"whisker: proof f_ensures_2\": result <= x\n{\n  x\n}\n")
+	t.Parallel()
+	f := exportWhisker(t, "fn f(x Int) Int\n  ensures \"-- whisker: end\": result >= x\n  ensures \"see whisker: proof f_ensures_2\": result <= x\n{\n  x\n}\n")
 	written := f.Assemble(Proofs{Theorems: map[string]string{f.Theorems[0]: "omega", f.Theorems[1]: "omega"}})
 	m, err := ReadMarked(written)
 	if err != nil {

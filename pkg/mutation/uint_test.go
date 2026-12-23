@@ -22,6 +22,7 @@ func uintLitOf(t *testing.T, prog *ast.Program) *ast.UIntLit {
 // A UInt literal is mutated like an Int one: 0u to 1u, any other to 0u, and
 // undone again; the value stays within 0 to 2^64-1.
 func TestEnumerateUIntBoundary(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		src    string
 		orig   uint64
@@ -60,6 +61,7 @@ func TestEnumerateUIntBoundary(t *testing.T) {
 
 // The schema carries the mutated UInt literal, not the original.
 func TestBuildSchemaHoldsTheMutatedUIntLiteral(t *testing.T) {
+	t.Parallel()
 	prog := parse(t, "x := 5u")
 	lit := uintLitOf(t, prog)
 	ms := mutation.Enumerate(prog)

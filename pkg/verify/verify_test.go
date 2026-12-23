@@ -46,6 +46,17 @@ func script(v *verify.Verification) string {
 	return b.String()
 }
 
+// parallelUnlessUpdating marks a test that compares with a golden file as
+// parallel, except under -update: the test then writes the file, which
+// TestZ3ReadsEveryGoldenScript reads, so it stays serial and writes it
+// before the parallel tests start.
+func parallelUnlessUpdating(t *testing.T) {
+	t.Helper()
+	if !*update {
+		t.Parallel()
+	}
+}
+
 func golden(t *testing.T, name, got string) {
 	t.Helper()
 	path := filepath.Join("testdata", name+".smt2")
@@ -73,6 +84,7 @@ const absWhisker = `fn abs(x Int) Int
 `
 
 func TestAbsAsksWhetherRequiresAndNotEnsuresIsSatisfiable(t *testing.T) {
+	parallelUnlessUpdating(t)
 	v, err := translate(t, absWhisker, "abs")
 	if err != nil {
 		t.Fatal(err)
@@ -85,6 +97,7 @@ func TestAbsAsksWhetherRequiresAndNotEnsuresIsSatisfiable(t *testing.T) {
 }
 
 func TestEveryPathIsAnIte(t *testing.T) {
+	parallelUnlessUpdating(t)
 	v, err := translate(t, `fn sign(x Int) Int
   ensures result >= -1
   ensures result <= 1
@@ -110,6 +123,7 @@ func TestEveryPathIsAnIte(t *testing.T) {
 }
 
 func TestACalleesContractReplacesItsBody(t *testing.T) {
+	parallelUnlessUpdating(t)
 	v, err := translate(t, `fn half(n Int) Int
   requires n >= 0
   ensures result >= 0
@@ -146,6 +160,7 @@ fn quarter(n Int) Int
 }
 
 func TestDivisionAddsANonZeroDivisorObligation(t *testing.T) {
+	t.Parallel()
 	v, err := translate(t, "fn f(a Int, b Int) Int\n  ensures result == a / b\n{\n  a / b\n}\n", "f")
 	if err != nil {
 		t.Fatal(err)
@@ -162,6 +177,7 @@ func TestDivisionAddsANonZeroDivisorObligation(t *testing.T) {
 }
 
 func TestADivisionBehindAGuardOnlyCountsWhereItIsReached(t *testing.T) {
+	t.Parallel()
 	v, err := translate(t, "fn f(a Int, b Int) Int\n  ensures result >= 0 || result < 0\n{\n  if b == 0 { 0 } else { a / b }\n}\n", "f")
 	if err != nil {
 		t.Fatal(err)
@@ -182,6 +198,7 @@ func TestADivisionBehindAGuardOnlyCountsWhereItIsReached(t *testing.T) {
 }
 
 func TestWhatIsOutOfScopeSaysWhy(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct{ src, why string }{
 		"builtin":      {"fn f(n Int) Int\n  ensures result >= 0\n{\n  t := toString(n)\n  n\n}\n", "builtin"},
 		"recursion":    {"fn f(n Int) Int\n  requires n >= 0\n  ensures result >= 0\n{\n  if n == 0 { 0 } else { f(n) }\n}\n", "recursion"},
@@ -194,6 +211,7 @@ func TestWhatIsOutOfScopeSaysWhy(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			v, err := translate(t, tc.src, "f")
 			var u *verify.Unsupported
 			if !errors.As(err, &u) {
@@ -209,6 +227,7 @@ func TestWhatIsOutOfScopeSaysWhy(t *testing.T) {
 // With z3 on the path, every script written here has to be one it accepts, and
 // the verdicts have to be the right ones.
 func TestZ3AcceptsTheScripts(t *testing.T) {
+	t.Parallel()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")
@@ -226,6 +245,7 @@ func TestZ3AcceptsTheScripts(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			v, err := translate(t, tc.src, tc.fn)
 			if err != nil {
 				t.Fatal(err)
@@ -249,6 +269,7 @@ func TestZ3AcceptsTheScripts(t *testing.T) {
 // is no divisor obligation, and the arithmetic is the solver's, rounded to
 // nearest even.
 func TestFloatDivisionHasNoDivisorObligation(t *testing.T) {
+	t.Parallel()
 	v, err := translate(t, "fn f(x Float, y Float) Float\n  ensures result == x / y\n{\n  x / y\n}\n", "f")
 	if err != nil {
 		t.Fatal(err)

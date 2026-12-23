@@ -14,6 +14,7 @@ func verifyStringSrc(t *testing.T, src, fn string) verify.Report {
 
 // The reproduction of the issue: a function that decides on a String.
 func TestAStringEqualityIsProved(t *testing.T) {
+	t.Parallel()
 	rep := verifyStringSrc(t, "fn isActive(status String) Bool\n  ensures result == (status == \"active\")\n{\n  status == \"active\"\n}\n", "isActive")
 	if rep.Status != verify.Proved {
 		t.Fatalf("want proved, got %+v", rep)
@@ -21,6 +22,7 @@ func TestAStringEqualityIsProved(t *testing.T) {
 }
 
 func TestAStringCounterexampleIsShownReadably(t *testing.T) {
+	t.Parallel()
 	rep := verifyStringSrc(t, "fn isActive(status String) Bool\n  ensures result\n{\n  status == \"active\"\n}\n", "isActive")
 	if rep.Status != verify.Counterexample || !strings.HasPrefix(rep.Detail, `status = "`) {
 		t.Fatalf("want a counterexample with a quoted string, got %+v", rep)
@@ -32,6 +34,7 @@ func TestAStringCounterexampleIsShownReadably(t *testing.T) {
 }
 
 func TestStringConcatenation(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		src  string
 		want verify.Status
@@ -48,6 +51,7 @@ func TestStringConcatenation(t *testing.T) {
 }
 
 func TestStringResultIfAndMatch(t *testing.T) {
+	t.Parallel()
 	src := "fn label(n Int) String\n  ensures result == \"neg\" || result == \"nonneg\"\n{\n  if n < 0 { \"neg\" } else { \"nonneg\" }\n}\n"
 	if rep := verifyStringSrc(t, src, "label"); rep.Status != verify.Proved {
 		t.Errorf("if: %+v", rep)
@@ -63,6 +67,7 @@ func TestStringResultIfAndMatch(t *testing.T) {
 }
 
 func TestStringLiteralsAreEscaped(t *testing.T) {
+	t.Parallel()
 	v := mustTranslate(t, "fn f(s String) Bool\n  ensures result == (s == \"x\")\n{\n  s == \"a\\\\u{41}\\\"\\n\"\n}\n", "f")
 	if s := script(v); !strings.Contains(s, `"a\u{5c}u{41}""\u{a}"`) {
 		t.Errorf("literal not escaped for SMT-LIB:\n%s", s)
@@ -72,6 +77,7 @@ func TestStringLiteralsAreEscaped(t *testing.T) {
 // A top-level binding of a string is a constant, as one of a number is: the
 // name stands for its value, a concatenation of constants included.
 func TestAStringConstantIsRead(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		src  string
 		want verify.Status
@@ -82,6 +88,7 @@ func TestAStringConstantIsRead(t *testing.T) {
 		"compared":      {"a := \"x\"\nsame := a == \"x\"\n\nfn f(n Int) Bool\n  ensures result\n{\n  same\n}\n", verify.Proved},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if rep := verifyStringSrc(t, tc.src, "f"); rep.Status != tc.want {
 				t.Fatalf("want %v, got %+v", tc.want, rep)
 			}
@@ -92,6 +99,7 @@ func TestAStringConstantIsRead(t *testing.T) {
 // A string parameter is never the measure of a recursion: an integer that
 // decreases is, wherever it is among the parameters.
 func TestAStringIsNotARecursionMeasure(t *testing.T) {
+	t.Parallel()
 	rep := verifyStringSrc(t, "fn f(s String, n Int) Int\n  requires n >= 0\n  ensures result >= 0\n{\n  if n == 0 { 0 } else { f(s + \"x\", n - 1) }\n}\n", "f")
 	if rep.Status != verify.Proved {
 		t.Fatalf("want proved on n, got %+v", rep)

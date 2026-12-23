@@ -56,6 +56,7 @@ func unchanged(t *testing.T, dir string, before map[string]string) {
 // A pure fn that calls a Go function that is read completely passes check, and
 // nothing in the user's module is written.
 func TestCheckPassesAPureFnCallingAReadGoFunction(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := pureGoApp(t, pureCallsReadGo)
@@ -69,6 +70,7 @@ func TestCheckPassesAPureFnCallingAReadGoFunction(t *testing.T) {
 
 // A pipe into the Go function is the same call, and passes check too.
 func TestCheckPassesAPureFnPipingIntoAReadGoFunction(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := pureGoApp(t, "import go \"example.com/app/password\"\n\nfn twice(n Int) Int {\n  n |> password.double\n}\n\nprint(twice(21))\n")
@@ -82,12 +84,13 @@ func TestCheckPassesAPureFnPipingIntoAReadGoFunction(t *testing.T) {
 // proves the theorem, and says which Go functions the proof read. Nothing in
 // the module is written.
 func TestVerifyProvesATheoremAboutAReadGoFunction(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := pureGoApp(t, pureCallsReadGoWithContract)
 	before := snapshot(t, filepath.Dir(path))
 	var out, errs strings.Builder
-	if code := runVerify([]string{path}, &out, &errs); code != 0 {
+	if code := runVerify(envOf(t), []string{path}, &out, &errs); code != 0 {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
 	}
 	if want := "proved: twice\n  reads Go: password.Double (password/password.go:3)\n"; out.String() != want {
@@ -99,11 +102,12 @@ func TestVerifyProvesATheoremAboutAReadGoFunction(t *testing.T) {
 // A Go type written as a call is a conversion, not a Go function that was read:
 // verify still skips it, with the reason it always gave.
 func TestVerifySkipsAGoConversionWithoutCallingItRead(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := pureGoApp(t, "import go \"time\"\n\nfn nanos(n Int) Int\n  requires n >= -1000 && n <= 1000\n  ensures result == n * 2\n{\n  time.Duration(n) * 2\n}\n")
 	var out, errs strings.Builder
-	if code := runVerify([]string{path}, &out, &errs); code != 0 {
+	if code := runVerify(envOf(t), []string{path}, &out, &errs); code != 0 {
 		t.Fatalf("code %d\nstdout:\n%s\nstderr:\n%s", code, out.String(), errs.String())
 	}
 	if strings.Contains(out.String(), "read as pure") || !strings.Contains(out.String(), "skipped: nanos (a call of time.Duration is not supported)") {
@@ -114,6 +118,7 @@ func TestVerifySkipsAGoConversionWithoutCallingItRead(t *testing.T) {
 // A pure fn that calls a Go function with a loop is refused, with the Go file,
 // the line and the reason.
 func TestCheckRefusesAPureFnCallingAGoFunctionWithALoop(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := pureGoApp(t, "import go \"example.com/app/loop\"\n\nfn total(n Int) Int\n  ensures result >= 0\n{\n  loop.sum(n)\n}\n")
@@ -128,6 +133,7 @@ func TestCheckRefusesAPureFnCallingAGoFunctionWithALoop(t *testing.T) {
 
 // An effect fn may call either.
 func TestCheckPassesAnEffectFnCallingAnyGoFunction(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := pureGoApp(t, "import go \"example.com/app/password\"\nimport go \"example.com/app/loop\"\n\neffect fn a(n Int) Int { password.double(n) }\neffect fn b(n Int) Int { loop.sum(n) }\n")
@@ -139,6 +145,7 @@ func TestCheckPassesAnEffectFnCallingAnyGoFunction(t *testing.T) {
 
 // The standard library is not read.
 func TestCheckRefusesAPureFnCallingTheStandardLibrary(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := pureGoApp(t, "import go \"strconv\"\n\nfn up(n Int) String\n  ensures len(result) >= 0\n{\n  strconv.itoa(n)\n}\n")
@@ -155,6 +162,7 @@ func TestCheckRefusesAPureFnCallingTheStandardLibrary(t *testing.T) {
 // and check refuses it as it refuses that call: the build would otherwise
 // call the function with one argument when the program runs.
 func TestCheckRefusesAPipeIntoAGoFunctionThatTakesTwo(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	path := pureGoApp(t, "import go \"example.com/app/pair\"\n\nfn f(n Int) Int {\n  n |> pair.add\n}\n\nprint(f(21))\n")

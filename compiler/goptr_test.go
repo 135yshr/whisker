@@ -17,6 +17,7 @@ const flagHead = "import go \"flag\"\n\nn := flag.int(\"n\", 3, \"count\")\n"
 // A pointer to a number is not a number: it is compared with (), read with
 // .deref(), and refused where a number is wanted.
 func TestPointerToANumberIsCheckedAsAPointer(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	tests := []struct {
 		name string
@@ -35,6 +36,7 @@ func TestPointerToANumberIsCheckedAsAPointer(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := compileSrc(t, tt.src)
 			switch {
 			case tt.want == "" && err != nil:
@@ -50,6 +52,7 @@ func TestPointerToANumberIsCheckedAsAPointer(t *testing.T) {
 // wanted (*time.Duration is an expvar.Var), and two pointers are the same type
 // only when the Go type pointed at is the same.
 func TestPointerIdentityAndInterfaces(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	tests := []struct {
 		name string
@@ -67,6 +70,7 @@ func TestPointerIdentityAndInterfaces(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := compileSrc(t, tt.src)
 			switch {
 			case tt.want == "" && err != nil:
@@ -81,6 +85,7 @@ func TestPointerIdentityAndInterfaces(t *testing.T) {
 // A pointer given where Go wants the number, and a pointer negated, name
 // .deref(); an error that is not about a pointer says nothing of it.
 func TestPointerErrorsNameDeref(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -95,6 +100,7 @@ func TestPointerErrorsNameDeref(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := compileSrc(t, tt.src)
 			if tt.want == "" {
 				if err != nil {

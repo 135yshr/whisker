@@ -10,6 +10,7 @@ import (
 // A lemma whose proof fails is left out of the obligations, and so is one
 // whose proof rests on it.
 func TestAJSONLemmaNotProvedIsLeftOut(t *testing.T) {
+	t.Parallel()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")
@@ -51,6 +52,7 @@ func TestAJSONLemmaNotProvedIsLeftOut(t *testing.T) {
 // An entry of a library that holds more than one command is not split, so a
 // side script keeps it whole and every function it defines.
 func TestAnEntryOfSeveralCommandsIsKeptWhole(t *testing.T) {
+	t.Parallel()
 	two := "(define-fun-rec s_a ((x Int)) Int (s_a x))\n(define-fun s_b ((x Int)) Int (s_a x))"
 	if got := splitDefs(two); got != nil {
 		t.Errorf("split into %v", got)

@@ -818,6 +818,11 @@ An index reaches a list element by zero-based position, or the value stored
 under a key of a dict. A position outside the list is an error; a key that is
 not in the dict is a defect too; `get(dict, key)` asks for an `Option` instead: `Some(value)`, or `None`.
 
+A list's position is an `Int`, and so are the bounds of `slice`: a `UInt`, a
+`Rune` or a new type is a compile error, as the program would stop on it.
+`toInt(u)` gives a `UInt` as an `Option[Int]`. An index whose type is not known
+when the program is checked, such as a `Dynamic` one, is checked when it runs.
+
 A member reaches a field of a struct, the value inside a new type (`.value`),
 or a member of an imported Go package or of a value held from Go. A member read
 rather than called is a value of its own: a field is what it holds, and a Go
@@ -1621,6 +1626,9 @@ fn clamp(x Int, lo Int, hi Int) Int
 ```
 
 - An ID that is an empty string (`ensures "": result`) is a syntax error.
+- An ID may not start with `whisker:`, in any case and with any spaces before
+  it: that is how the markers of a [proof file](#prove) start, and `check`
+  refuses it.
 - An ID names one clause in a file: two clauses with the same ID, in one
   function or in two, are an error that names both. So are two IDs that become
   the same theorem name (below), such as `PASSWORD-2` and `PASSWORD_2`: the
@@ -1956,6 +1964,23 @@ Three tools use contracts:
   yet, and its function is skipped. A function with none of these places, that
   calls none that has one, is written as before, returning its value.
 
+  Where two operands of one expression can stop, the definition stops on the
+  one the compiled program stops on. In a Whisker function that is the first as
+  written, since each operation of the Go it compiles to is a call, and Go runs
+  calls from left to right: in `1 / n + f(n)` the division is first. A value
+  handed to a Go function is converted once every argument is worked out, so in
+  `lib.two(n + 1000, stop(n))` a stop in `stop` comes before the `.error
+  .overflow` of the conversion. In a Go function it is the order of gc: it
+  walks an expression from left to right, depth first, and evaluates each call,
+  `len`, `make`, `append`, slice expression, map written out, `&&` and `||`
+  where it meets it, with what it needs, and what is left of the expression (a
+  division, a shift, an index, a dereference) afterwards, from left to right.
+  So in `1/n + B(n)` `B` runs first, and a panic in it is the defect, though it
+  is written last. The values of a `return` or of an assignment are one such
+  expression, as are the arguments of a call and the elements of a literal; a
+  loop's first index is worked out before its bound. `verify` follows the same
+  order (see [Verify](#verify)) for Go functions.
+
   An `Int` is Lean's `Int`, the integers, not `Int64`, which wraps around where
   the program stops: each `+`, `-` and `*` of `Int`s whose result can leave the
   64-bit range gives `.error .overflow` there (`if a + b < -2 ^ 63 || a + b >=
@@ -1982,15 +2007,19 @@ Three tools use contracts:
   gives `.error`. Each `Int` parameter is an `Int` with the hypothesis that it
   is in the 64-bit range, `(x_range : -2 ^ 63 ≤ x ∧ x < 2 ^ 63)`, and each
   `UInt` a `Nat` below 2^64, `(n_lt : n < 2 ^ 64)`, and each `String` shorter
-  than 2^63 bytes, `(s_lt : s.length < 2 ^ 63)` (2^31 where a Go `len` in the
-  module gives a 32-bit `int`, as on `GOARCH=386`), wherever it sits in the
-  parameter: in a tuple part by part (`p.1`, `p.2`), in a list for each element
-  (`∀ e ∈ xs, ...`), in a struct or a new type field by field (`u.age`,
+  than 2^63 bytes, `(s_lt : s.length < 2 ^ 63)`, and each `List` shorter than
+  2^63 elements, `(xs_lt : xs.length < 2 ^ 63)`, as a Go slice is (2^31 for
+  both where a Go `len` in the module gives a 32-bit `int`, as on
+  `GOARCH=386`), wherever it sits in the parameter: in a tuple part by part
+  (`p.1`, `p.2`), in a list for each element, beside the list's own length
+  (`(xs_range : xs.length < 2 ^ 63 ∧ ∀ e ∈ xs, ...)`), in a struct or a new type field by field (`u.age`,
   `c.value`), in an `Option` for what it holds (`∀ e ∈ o, ...`), and in any
   other sum type by a `match` on its variants, in which a variant that holds
   none is `True` (`match s with | Shape.Circle e1 => -2 ^ 63 ≤ e1 ∧ e1 < 2 ^
   63 | Shape.Dot => True`); the hypothesis of a parameter that holds an `Int` is named
-  `_range`, and one of only `UInt`s and `String`s `_lt`. A parameter that holds
+  `_range`, and one of only `UInt`s, `String`s and `List`s `_lt`. A length of
+  2^63 - 1 is allowed, so these do not show that `len(xs) + 1` cannot
+  overflow. A parameter that holds
   more than 1000 of them, as a type that holds another twice, which holds
   another twice, and so on, can, leaves the function's contract out, with a
   reason that names the parameter's type. Lean's `omega` reasons
@@ -2046,10 +2075,9 @@ Three tools use contracts:
   fails). `xs[i]` of a list is the element at `i`, and an index that is
   negative or past the end stops the program: `if i < 0 then .error .index`,
   then `match xs[i.toNat]? with | some v => pure v | none => .error .index`
-  (only the `match` for a literal such as `xs[0]`). An index that is a `UInt`
-  (`xs[u]`, `xs[1u]`) skips the function, as the runtime takes only an `Int`
-  as a list's index and stops on every `UInt` one. In a contract a lambda is
-  written on the theorem's line, and one whose body has statements is not
+  (only the `match` for a literal such as `xs[0]`). An index not known to be
+  an `Int` skips the function (the checker refuses a `UInt` one). In a contract
+  a lambda is written on the theorem's line, and one whose body has statements is not
   written yet. Where an `ensures` clause binds the function's name or a
   parameter's, as a lambda's parameter or in a pattern, `result` is named
   before the clause, so that what it stands for is not taken for the name
@@ -2059,7 +2087,7 @@ Three tools use contracts:
   `result` that a clause binds, such as a lambda's parameter (`.ok result_`).
 
   The builtins of strings are the models of the functions the runtime calls,
-  which the file writes ahead of its definitions (below): `upper(s)` is
+  which Whisker's Lean library holds (below): `upper(s)` is
   `strings.ToUpper s`, `lower(s)` `strings.ToLower s`, `trim(s)`
   `strings.TrimSpace s`, `contains(s, sub)` `strings.Contains s sub`,
   `split(s, sep)` `strings.Split s sep`, `join(xs, sep)` `strings.Join xs sep`
@@ -2169,9 +2197,10 @@ Three tools use contracts:
   = append(xs, a, b)` to `xs ++ [a, b]`. An array is a `List` of its length:
   an index is checked against the length of its type and a constant one not at
   all, `len` is that length, and assigning one copies it, as a Lean value is.
-  Of an array that `len` reads, or a range that reads no element ranges over,
-  only the calls are evaluated, as gc does: `len(xs[k])` and `for i := range
-  xs[k]` of a `[][3]int` do not check `k`.
+  An array that `len` reads, or that a range that reads no element ranges over,
+  is not evaluated where it holds no call: `len(xs[k])` and `for i := range
+  xs[k]` of a `[][3]int` do not check `k`. Where it holds one, gc evaluates all
+  of it: `len(xs[f(k)])` checks the index.
   A range over a slice or an array reads each element at its own index, which
   is in range, without a check. A map from strings, `map[string]T`, is
   `Option (List (Whisker.Bytes × T))`: nil is `none`, and a map its entries
@@ -2190,10 +2219,15 @@ Three tools use contracts:
   `none`. A write, `xs[i] = v` or `m[k] = v`, and each entry of a map written
   out stop where Go stops, in the order gc evaluates them: the function calls
   of the left side first, with its `len`, `make`, `append`, slice expressions,
-  `&&` and `||`, in the order written, then the value, then what is left of
-  the left side, and only then the check of the index or of nil, so
-  `m[key()] = value()` stops in `key` and `m[xs[i]] = 10 / n` at the
-  division. A theorem assumes of a Go struct parameter that each slice and each
+  `&&` and `||`, in the order written, then, of a slice or an array, what gc
+  computes of the index, then the value, then what is left of the left side,
+  and only then the check of the index or of nil. An index that only reads (a
+  variable, an element of a slice, an array or a string, a field, a
+  dereference) is left for after the value; anything else (`+`, a conversion,
+  `-x`, a division, a read of a map) is computed before it. A map key is all
+  left for after the value but its calls. So `m[key()] = value()` stops in
+  `key`, `ys[zs[i]+0] = 10 / n` at the index of `zs`, and `ys[zs[i]] = 10 / n`
+  and `m[xs[i]] = 10 / n` at the division. A theorem assumes of a Go struct parameter that each slice and each
   map in it is shorter than 2^63 (as a string), each array of its length, and
   the entries of each map sorted by key (`e.Pairwise (fun a b => a.1 < b.1)`).
   A Whisker `List[Int]` is handed to a `[]int64` (or a 64-bit `[]int`) as
@@ -2279,12 +2313,13 @@ Three tools use contracts:
   models (see [`strings`, `unicode` and
   `unicode/utf8`](#strings-unicode-and-unicodeutf8)), from Go or from Whisker,
   is a call of its Lean model, named as Go names it (`strings.Index s sub`,
-  `unicode.IsUpper r`, `utf8.RuneLen r`), which the file writes once, with the
-  models it calls, ahead of its definitions, between the lines `-- The models
-  of Go's strings, unicode and unicode/utf8, and of the runtime's string
-  builtins, that the file calls.` and `-- End of the models.`; `prove` asks no
-  proof of what is between them, whose termination and lemmas are proved where
-  they are written. Each model is written over the bytes of the string, as Go
+  `unicode.IsUpper r`, `utf8.RuneLen r`), which Whisker's Lean library holds,
+  with their lemmas, in the module `Whisker.Std`: a file that calls one says
+  `import Whisker.Std` and defines no model itself, and one that cannot import
+  the library, since it declares a name the library declares, leaves the
+  function out. (`prove` still reads a file an older `whisker` exported, with
+  its models between the lines `-- The models of Go's strings, ...` and `--
+  End of the models.`, and asks no proof of what is between them.) Each model is written over the bytes of the string, as Go
   runs it: a string is read a rune at a time as Go's `range` reads it, a byte
   that starts no valid UTF-8 sequence U+FFFD of one byte, and a rune written
   back that is no code point the three bytes of U+FFFD, so each gives what Go
@@ -2428,15 +2463,25 @@ under the difference (`... did not end within 30s while the difference was
 made smaller, so it is not compared with Go`): shrinking goes on from an
 input tried before it that still differs, and ends there when none does. So it is, with
 nothing asked, for a definition none of whose inputs is compared, and when Lean cannot evaluate the
-file. A definition with a parameter or a result of a type the comparison does
-not draw or read yet is left out, and the rest are compared: a Whisker
-function's inputs are `Int`, `UInt`, `Bool`, `Float` and `String` values and
-lists and tuples of them, so one that takes or gives a struct or sum type of
-the program, an `Option` or a `Result` is not compared. A line under the count
-names each one left out, and why:
+file. The inputs of a Whisker function are `Int`, `UInt`, `Bool`, `Float` and
+`String` values, lists and tuples, the structs, new types and sum types of the
+program, `Option` and `Result`, however they hold one another; those of a Go
+function are integers, `bool`, `string`, structs, pointers, slices, arrays and
+maps. What is left out, and the rest compared, is exactly:
+
+- a Whisker function that takes or gives a value of a Go type (a struct of the
+  module, or an `error` held from Go) or the empty value in the `Result` of a
+  Go function that gives only an `error`, or a value that holds one;
+- a Go function that takes or gives an `error`, or a value that holds one (a
+  struct with an `error` field), or that gives no result or several;
+- a definition with a parameter or a result of a type made of more than 1000
+  types (one that holds another twice, which holds another twice, and so on).
+
+A line under the count names each one left out, and why:
 
 ```text
-not compared with Go: firstOf (points.wsk:6), as its parameter p is of the type Point, which the comparison does not draw yet
+not compared with Go: firstOf (main.wsk:3), as its parameter p is of the type lib.Point, which the comparison does not draw yet
+not compared with Go: lib.Both (lib/lib.go:14), as its result is of the types (int, error), which the comparison does not read yet
 ```
 
 A recursive definition is evaluated with its termination
@@ -2474,11 +2519,18 @@ too. A defect in another clause refutes neither. When the function could
 have stopped in more than one of these places, the body and a clause or two
 clauses, the counterexample is run again to find where: the body with no
 `ensures` checked (a defect there is the body's), then, when the body returns,
-each clause that can stop on its own. Where that cannot be found, as for a
-counterexample the trial found, a defect refutes none of them, and the AI is
-asked. Every run is of the program `export lean` read, not of the file as it
-is when the run is made, so a file saved again while `prove` runs does not
-change what a counterexample is of. The AI is not asked for a theorem
+each clause that can stop on its own. So it is for a counterexample the trial
+found, whose input is written as Whisker expressions to run it again. Where
+that cannot be found, as for an input with a value that no expression writes,
+a defect refutes none of them, and the AI is asked. Every run is of the
+program `export lean` read, not of the file as it is when the run is made, so
+a file saved again while `prove` runs does not change what a counterexample is
+of. The Go files cannot be kept that way: when a file a build reads, of the
+module or of a module its `go.mod` replaces with a directory, is edited, added
+or removed while `prove` compares the model or looks for a counterexample,
+`prove` says so and stops with status 1, and says nothing of what that step
+found (`error: the Go of the module changed while prove ran (lib/lib.go), ...
+run prove again`). The AI is not asked for a theorem
 refused, its `sorry` stays in the file written, to standard output or to
 `-o`, with the proofs Lean took of the others (when it took none, nothing is
 written), and it is reported with the counterexample in the words `verify`
@@ -2561,6 +2613,11 @@ a tactic for proofs about the files:
   `Whisker.getElem!_eq_getElem` and `Whisker.getElem!_toNat_mem` are about the
   elements of a list.
 
+The library's module `Whisker.Std` holds the models of the functions of Go's
+`strings`, `unicode` and `unicode/utf8` and of the string builtins (above),
+with their lemmas, `Whisker.strings.Join_Split` among them; a file imports it,
+beside `Whisker`, when it calls one.
+
 A proof uses them as it uses Lean's own: the prompt names them, and a proof
 needs no `open`, `set_option` or attribute to use them, so it is held to the
 same rules as any. Every lemma of the library is proved, and rests on Lean's
@@ -2576,7 +2633,8 @@ a theorem a [requirement ID](#requirement-ids) names after a lemma, such as
 `ensures "check_eq_false_iff": ...`). A theorem named by a requirement ID is
 never renamed, so the file declares its own defects and bytes rather than
 leave the contract out; an ID whose name the library does not declare keeps
-the import.
+the import. A file without the import has no models either: a function that calls
+one is left out, with the reason.
 
 The library's sources are built into `whisker`, so a `whisker` installed by
 Homebrew or `go install` has the library of its own version. `prove` writes
@@ -2652,6 +2710,9 @@ theorem half_ensures_1 (x : Int) (y : Int) ... := by
 The marker of a proof records what it proves: `sha256:` and the first 16 hex
 digits of the SHA-256 of the theorem's statement as `export lean` writes it,
 from the word `theorem` up to the ` := ` of its proof (without `protected`).
+A theorem's header may run over several lines, with comments in it, and a
+`:=` of its own (a default value, a `let` in the statement): `prove` reads all
+of it, and the statement is those lines as they are written.
 A proof whose marker records no hash is tried against the statement there is.
 The hash says only whether a statement changed; it is never what makes a proof
 taken, which Lean alone decides. No proof may hold a line that starts with
@@ -2747,7 +2808,9 @@ is past the end, or not below `len(xs)`. It is asked wherever the index is
 reached, in a branch only under its condition, and in a clause as a division is;
 what is met after it on the path assumes the index was in range. A callee that
 indexes out of range is, like one that divides by zero, a divisor-like fact for
-confirming a counterexample, and an index of the function's own is confirmed.
+confirming a counterexample, and an index of the function's own is confirmed. An
+index that is a `UInt` where the checker did not see it, as of a lambda's
+parameter, is not supported: the program stops on every one.
 
 Each `+`, `-` and `*` on `Int` or `UInt`, each `-x` of an `Int`, and each `/` or
 `%` of `Int` adds the question whether it can overflow, where the program would
@@ -3170,8 +3233,25 @@ out of range, or a `panic`. Go evaluates the function calls of an
 expression (and `len`, `make`, `append`, a slice expression, `[]rune(s)`, and
 `&&` and `||`) before its other operands, in the order they are written, and
 the model does the same: in `1/n + b(n)` a panic in `b` is the first, and it
-is the one named. A program
-that runs them is built for the file, in the build directory its Go
+is the one named.
+
+A write to an element follows gc too. In `ys[i] = v` of a slice or an array
+the calls of both sides, and `len`s with them, come first, then what gc
+computes of `i`, then `v`, then what is left of `i`, and last the check that
+`i` is in range. Left of `i` are its variables, constants, indexes, fields and
+dereferences; a sum, a negation, a conversion, a division, a shift or a read of
+a map in it is computed first, with what it reads. So `ys[zs[j]] = 10/d` stops
+at the division, and `ys[zs[j]+0] = 10/d` at the index of `zs`. In `m[k] = v`
+of a map `v` comes before all of `k` but its calls, so `m[zs[j]+0] = 10/d`
+stops at the division.
+
+Of an array, `len(a)` and a `range` with no second variable evaluate nothing
+where `a` holds no call that is not a constant (a conversion is not a call), so
+`len(g[j])` of a `[2][3]int` does not stop on `j`. Where it holds one, all of
+`a` is evaluated, and `len(g[f()])` stops where `f()` is out of range. A second
+variable that is `_` is one too: `for i, _ := range g[j]` stops on `j`.
+
+A program that runs them is built for the file, in the build directory its Go
 packages are read in, so it reaches what the module keeps unexported, and
 under an import path that lets it import a package behind an `internal`
 directory. When they

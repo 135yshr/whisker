@@ -51,6 +51,7 @@ func convVar(t *testing.T, expr string) (typ, errs string) {
 
 // [1] The conversion has the Go type, so its methods are reachable.
 func TestGoTypeConversionHasTheGoType(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ expr, want string }{
 		{"time.Duration(5)", "time.Duration"},
 		{"time.Duration(n)", "time.Duration"},
@@ -78,6 +79,7 @@ func TestGoTypeConversionHasTheGoType(t *testing.T) {
 // [2] The type is written as Go spells it: the lowercase spelling of a function
 // is not a conversion, and the message says what to write.
 func TestGoTypeConversionIsWrittenAsTheType(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ expr, want string }{
 		{"time.duration(5)", "time.duration is a Go type; write time.Duration(5)"},
 		{"time.month(3)", "write time.Month(3)"},
@@ -94,6 +96,7 @@ func TestGoTypeConversionIsWrittenAsTheType(t *testing.T) {
 
 // [3] The argument has to be what the type is read as.
 func TestGoTypeConversionChecksTheArgument(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ expr, want string }{
 		{"time.Duration(1.5)", "Cannot convert Float to time.Duration"},
 		{"time.Duration(f)", "Cannot convert Float to time.Duration"},
@@ -117,6 +120,7 @@ func TestGoTypeConversionChecksTheArgument(t *testing.T) {
 // [4] A type with nothing it is read as (a struct) cannot be converted to, and
 // the checker says so before the build does.
 func TestGoTypeWithNoReprCannotBeCalled(t *testing.T) {
+	t.Parallel()
 	for _, expr := range []string{"url.URL(1)", "url.URL(\"x\")", "url.URL()"} {
 		_, errs := convVar(t, expr)
 		if !strings.Contains(errs, "url.URL is a Go type, not a value, so it cannot be used as one") {
@@ -131,6 +135,7 @@ func TestGoTypeWithNoReprCannotBeCalled(t *testing.T) {
 
 // The checker marks which calls are conversions, for the generator.
 func TestCheckerRecordsGoTypeConversions(t *testing.T) {
+	t.Parallel()
 	info, errs := goCheck(t, "import go \"time\"\na := time.Duration(5)\nb := time.second\n", convGo)
 	if len(errs) != 0 {
 		t.Fatal(messages(errs))

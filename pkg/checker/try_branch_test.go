@@ -45,6 +45,7 @@ fn f(n Int) Result[Int, String] {
 `
 
 func TestTheExampleOfTheIssueChecks(t *testing.T) {
+	t.Parallel()
 	info, errs := check(t, tryIssue)
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
@@ -75,6 +76,7 @@ func funcNamed(t *testing.T, prog *ast.Program, name string) *ast.FuncStmt {
 // The Ok(…) the desugaring wrapped the branches in are Some(…) in a function
 // that returns an Option, with the Some(()) of a branch that has no value.
 func TestTheWrappersOfAnOptionFunctionAreSome(t *testing.T) {
+	t.Parallel()
 	src := `fn ping(n Int) Option[Unit] {
   if n > 0 { Some(()) } else { None }
 }
@@ -120,6 +122,7 @@ fn f(n Int) Option[Int] {
 }
 
 func TestAnInfixTryInABranchChecksForAnOptionAndAResult(t *testing.T) {
+	t.Parallel()
 	src := `fn find(n Int) Option[Int] {
   if n > 0 { Some(n) } else { None }
 }
@@ -142,6 +145,7 @@ fn f(n Int) Result[Int, String] {
 // The rules for how a ? meets the function around it hold in a branch, and say
 // what they say elsewhere.
 func TestTheRulesOfTryApplyInABranch(t *testing.T) {
+	t.Parallel()
 	pre := `fn half(n Int) Result[Int, String] {
   if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
 }
@@ -163,6 +167,7 @@ fn find(n Int) Option[Int] {
 }
 
 func TestBranchesThatDisagreeAreSaidInTheTypesTheyGive(t *testing.T) {
+	t.Parallel()
 	src := `fn half(n Int) Result[Int, String] {
   if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
 }
@@ -178,6 +183,7 @@ fn g(n Int) Result[Int, String] {
 }
 
 func TestArmsThatDisagreeAreSaidInTheTypesTheyGive(t *testing.T) {
+	t.Parallel()
 	src := tryIssue + `fn g(n Int) Result[Int, String] {
   k := match n {
     0 => half(n)?,
@@ -193,6 +199,7 @@ func TestArmsThatDisagreeAreSaidInTheTypesTheyGive(t *testing.T) {
 }
 
 func TestWhatTryCannotBeNoLongerSaysABlockThatSomethingFollows(t *testing.T) {
+	t.Parallel()
 	pre := "fn ok(b Bool) Result[Bool, String] {\n  Ok(b)\n}\n"
 	got := wskErrs(t, pre+"fn g(a Bool) Result[Bool, String] {\n  Ok(a && ok(true)?)\n}\n")
 	if !strings.Contains(got, "? cannot be used here") {
@@ -211,6 +218,7 @@ func TestWhatTryCannotBeNoLongerSaysABlockThatSomethingFollows(t *testing.T) {
 // A call of the function itself that the last path of the function ends in is still
 // a tail call; one in a branch, which a `?` binds, is not.
 func TestTheRestAfterATryInABranchKeepsItsTailCall(t *testing.T) {
+	t.Parallel()
 	src := tryIssue + `fn loop(n Int, acc Int) Result[Int, String] {
   k := if n > 1 { loop(n - 1, acc)? } else { half(n)? }
   if n == 0 { Ok(acc) } else {
@@ -225,6 +233,7 @@ func TestTheRestAfterATryInABranchKeepsItsTailCall(t *testing.T) {
 }
 
 func TestATryInABranchOfALambdaWithNoResultTypeChecks(t *testing.T) {
+	t.Parallel()
 	src := `fn first(n Int) Option[Int] {
   if n > 0 { Some(n) } else { None }
 }
@@ -248,6 +257,7 @@ fn h() Result[Int, String] {
 }
 
 func TestAMappedErrorOfTheWrongTypeIsRefusedInABranch(t *testing.T) {
+	t.Parallel()
 	src := `fn half(n Int) Result[Int, String] {
   if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
 }
@@ -264,6 +274,7 @@ fn g(n Int) Result[Int, String] {
 }
 
 func TestAnOptionTryInABranchChecksInAnOptionFunction(t *testing.T) {
+	t.Parallel()
 	src := `fn first(n Int) Option[Int] {
   if n > 0 { Some(n) } else { None }
 }

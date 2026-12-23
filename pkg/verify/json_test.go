@@ -171,18 +171,22 @@ func EncW(w W) (string, error) {
 // Marshal, MarshalIndent and Valid agree with Go 1.27's encoding/json on
 // values and texts of every kind.
 func TestTheJSONModelsAgreeWithGo(t *testing.T) {
+	t.Parallel()
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonLib}, "lib.Val", "lib.Enc", "lib.Ind", "lib.EncW", "lib.EncQ", "lib.EncA", "lib.EncP", "lib.EncPtr", "lib.EncM", "lib.IndM", "lib.EncMap", "lib.EncMR")
 	for _, f := range funcs {
 		if f.Pkg == "encoding/json" {
 			continue
 		}
-		m, err := verify.DiffGo(f, run, z3, 121, verify.DefaultGoCases)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			m, err := verify.DiffGoWithin(f, run, z3, 121, verify.DefaultGoCases, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }
 
@@ -463,31 +467,35 @@ func EncTags(xs []string) (string, error) {
 // Unmarshal agrees with Go 1.27's encoding/json: values written, partly on
 // an error, and messages.
 func TestTheJSONDecoderAgreesWithGo(t *testing.T) {
+	t.Parallel()
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": jsonDecLib()}, "lib.Dec", "lib.DecP", "lib.DecItems", "lib.DecBack", "lib.DecInt", "lib.EncTags", "lib.RT", "lib.DecCut", "lib.DecIns", "lib.DecQ", "lib.RTQ", "lib.DecA", "lib.RTA", "lib.DecArr", "lib.RTP", "lib.DecPt", "lib.DecPtr", "lib.RTM", "lib.DecM", "lib.DecMap")
 	for _, f := range funcs {
 		if f.Pkg == "encoding/json" || f.Name == "pick" {
 			continue
 		}
-		count := verify.DefaultGoCases
-		switch f.Name {
-		case "Dec":
-			count = casesPickingAll(t, 121, len(jsonInputs))
-		case "DecQ":
-			count = casesPickingAll(t, 121, len(jsonQuotedInputs))
-		case "DecA":
-			count = casesPickingAll(t, 121, len(jsonArrayInputs))
-		case "DecPt":
-			count = casesPickingAll(t, 121, len(jsonPointerInputs))
-		case "DecM":
-			count = casesPickingAll(t, 121, len(jsonMapInputs))
-		}
-		m, err := verify.DiffGo(f, run, z3, 121, count)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Qualified, err)
-		}
-		if m != nil {
-			t.Errorf("%v", m)
-		}
+		t.Run(f.Qualified, func(t *testing.T) {
+			t.Parallel()
+			count := verify.DefaultGoCases
+			switch f.Name {
+			case "Dec":
+				count = casesPickingAll(t, 121, len(jsonInputs))
+			case "DecQ":
+				count = casesPickingAll(t, 121, len(jsonQuotedInputs))
+			case "DecA":
+				count = casesPickingAll(t, 121, len(jsonArrayInputs))
+			case "DecPt":
+				count = casesPickingAll(t, 121, len(jsonPointerInputs))
+			case "DecM":
+				count = casesPickingAll(t, 121, len(jsonMapInputs))
+			}
+			m, err := verify.DiffGoWithin(f, run, z3, 121, count, diffTime)
+			if err != nil {
+				t.Fatalf("%s: %v", f.Qualified, err)
+			}
+			if m != nil {
+				t.Errorf("%v", m)
+			}
+		})
 	}
 }
 

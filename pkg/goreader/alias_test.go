@@ -8,6 +8,7 @@ import (
 // An alias of a struct is the struct: a struct that holds itself through an
 // alias is refused like one that names itself, rather than read without end.
 func TestAStructThatHoldsItselfThroughAnAliasIsNotRead(t *testing.T) {
+	t.Parallel()
 	_, rej := lib(t, "type S struct{ Next *A }\n\ntype A = S\n\nfunc F(s S) int { return 0 }").Read(libPath, "F")
 	if rej == nil || !strings.Contains(rej.Error(), "a struct that holds itself is not read") {
 		t.Fatalf("got %v", rej)
@@ -16,6 +17,7 @@ func TestAStructThatHoldsItselfThroughAnAliasIsNotRead(t *testing.T) {
 
 // An alias and the struct it names are one Go type, so they have one Key.
 func TestAnAliasOfAStructHasTheStructsKey(t *testing.T) {
+	t.Parallel()
 	f := mustRead(t, lib(t, "type S struct{ X int }\n\ntype A = S\n\ntype T struct{ X int }\n\nfunc F(a A, s S, u T) int { return a.X + s.X + u.X }"), "F")
 	a, s, u := f.Params[0].Type, f.Params[1].Type, f.Params[2].Type
 	if a.Key != s.Key {
@@ -29,6 +31,7 @@ func TestAnAliasOfAStructHasTheStructsKey(t *testing.T) {
 // A pointer type that points to itself is no pointer to a struct: it is
 // refused, not followed without end.
 func TestAPointerToItselfIsNotRead(t *testing.T) {
+	t.Parallel()
 	_, rej := lib(t, "type P *P\n\nfunc F(p P) int { return 0 }").Read(libPath, "F")
 	if rej == nil || !strings.Contains(rej.Error(), "a pointer to anything but a struct, an integer, a bool or a string is not read") {
 		t.Fatalf("got %v", rej)
@@ -39,6 +42,7 @@ func TestAPointerToItselfIsNotRead(t *testing.T) {
 // the struct has one key whichever is written; a defined type is still not
 // another one.
 func TestAnAliasInsideAStructWithNoNameHasTheStructsKey(t *testing.T) {
+	t.Parallel()
 	f := mustRead(t, lib(t, "type S struct{ X int }\n\ntype A = S\n\ntype T struct{ X int }\n\nfunc F(a struct{ F A }, s struct{ F S }, u struct{ F T }) int { return a.F.X + s.F.X + u.F.X }"), "F")
 	a, s, u := f.Params[0].Type, f.Params[1].Type, f.Params[2].Type
 	if a.Key != s.Key {
@@ -55,6 +59,7 @@ func TestAnAliasInsideAStructWithNoNameHasTheStructsKey(t *testing.T) {
 // another name, so it is another type, and so is one with a field of that
 // name that is not embedded.
 func TestAStructEmbeddingAnAliasFromEitherPackageHasOneKey(t *testing.T) {
+	t.Parallel()
 	r := newReader(t, map[string]string{
 		"base/base.go": "package base\n\ntype S struct{ X int }\n",
 		"a/a.go":       "package a\n\nimport \"" + module + "/base\"\n\ntype A = base.S\n",
@@ -76,6 +81,7 @@ func TestAStructEmbeddingAnAliasFromEitherPackageHasOneKey(t *testing.T) {
 }
 
 func TestAStructOfUnexportedFieldsHasAKeyForItsPackage(t *testing.T) {
+	t.Parallel()
 	r := newReader(t, map[string]string{
 		"base/base.go": "package base\n\ntype S struct{ X int }\n",
 		"a/a.go":       "package a\n\nimport \"" + module + "/base\"\n\ntype hidden = base.S\n\ntype T = struct{ hidden }\n\ntype U = struct{ n int }\n",
@@ -93,6 +99,7 @@ func TestAStructOfUnexportedFieldsHasAKeyForItsPackage(t *testing.T) {
 }
 
 func TestATagCannotSpellAnEmbeddedField(t *testing.T) {
+	t.Parallel()
 	r := newReader(t, map[string]string{
 		"base/base.go": "package base\n\ntype S struct{ X int }\n",
 		"lib/lib.go": "package lib\n\nimport \"" + module + "/base\"\n\n" +
@@ -107,6 +114,7 @@ func TestATagCannotSpellAnEmbeddedField(t *testing.T) {
 // An alias inside a slice inside a struct with no name is the type it names:
 // struct{ X []I } and struct{ X []int } are one type when I = int.
 func TestAnAliasInsideASliceHasTheTypesKey(t *testing.T) {
+	t.Parallel()
 	f := mustRead(t, lib(t, "type I = int\n\ntype N int\n\nfunc F(a struct{ X []I }, b struct{ X []int }, c struct{ X []N }) int { return len(a.X) + len(b.X) + len(c.X) }"), "F")
 	a, b, c := f.Params[0].Type, f.Params[1].Type, f.Params[2].Type
 	if a.Key != b.Key {

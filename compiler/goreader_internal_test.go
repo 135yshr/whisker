@@ -3,6 +3,7 @@ package compiler
 import "testing"
 
 func TestHasOverlayReadsGOFLAGSAsTheGoCommandDoes(t *testing.T) {
+	t.Parallel()
 	for flags, want := range map[string]bool{
 		"":                            false,
 		"-mod=mod":                    false,
@@ -35,15 +36,13 @@ func TestHasOverlayReadsGOFLAGSAsTheGoCommandDoes(t *testing.T) {
 // The build's GOEXPERIMENT is read as the go command settles it, so that the
 // reader can refuse encoding/json when it is not the one the model follows.
 func TestGoTargetReadsGOEXPERIMENT(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	// A value saved with go env -w would stand in for the empty one.
-	t.Setenv("GOENV", "off")
-	t.Setenv("GOEXPERIMENT", "nojsonv2")
-	if got := (&Compiler{}).goTargetOf(dir).experiment; got != "nojsonv2" {
+	if got := (&Compiler{env: withEnv("GOENV=off", "GOEXPERIMENT=nojsonv2")}).goTargetOf(dir).experiment; got != "nojsonv2" {
 		t.Errorf("got %q", got)
 	}
-	t.Setenv("GOEXPERIMENT", "")
-	if got := (&Compiler{}).goTargetOf(dir); got.experiment != "" || got.version == "" {
+	if got := (&Compiler{env: withEnv("GOENV=off", "GOEXPERIMENT=")}).goTargetOf(dir); got.experiment != "" || got.version == "" {
 		t.Errorf("got %+v", got)
 	}
 }

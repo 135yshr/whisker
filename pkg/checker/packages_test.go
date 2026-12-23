@@ -16,6 +16,7 @@ func fetch(path string, isGo bool) *ast.FetchStmt {
 // Whisker reaches Go's packages directly and has no packages of its own:
 // importing one by a bare name is refused with what to write instead.
 func TestWhiskerHasNoPackagesOfItsOwn(t *testing.T) {
+	t.Parallel()
 	for path, want := range map[string]string{
 		"file":    `use import go "os"`,
 		"http":    `use import go "net/http"`,

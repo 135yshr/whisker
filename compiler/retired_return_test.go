@@ -8,6 +8,7 @@ import (
 // [決定] return is a compile error: the compiler reads a source with the
 // dialect itself, never the formatter's copy that still reads the word.
 func TestCompilingReturnIsRefused(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 	_, err := c.CompileToGo("fn f(x Int) Int {\n  return x\n}\nprint(f(1))\n", "t.wsk")
 	if err == nil || !strings.Contains(err.Error(), "return was removed: a function gives the value of the last expression of its body") {

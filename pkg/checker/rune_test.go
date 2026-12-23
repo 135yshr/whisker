@@ -6,6 +6,7 @@ import (
 )
 
 func TestRuneChecks(t *testing.T) {
+	t.Parallel()
 	src := `fn isLower(c Rune) Bool { c >= 'a' && c <= 'z' }
 fn kind(c Rune) String {
 	match c {
@@ -30,6 +31,7 @@ i String := toString('a')
 }
 
 func TestRuneNeverMixes(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ src, want string }{
 		"add":         {"x := 'a' + 'b'\n", "Cannot add Rune and Rune; a Rune is a code point, not a number: write runeToInt(c)"},
 		"add int":     {"x := 'a' + 1\n", "Cannot add Rune and Int; a Rune is not an Int: write runeToInt(c)"},
@@ -54,6 +56,7 @@ func TestRuneNeverMixes(t *testing.T) {
 }
 
 func TestRuneBuiltinArguments(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ src, want string }{
 		"toRunes":       {"x := toRunes(1)\n", "toRunes takes a String, but this is Int"},
 		"runeToInt":     {"x := runeToInt(97)\n", "runeToInt takes a Rune, but this is Int"},
@@ -70,6 +73,7 @@ func TestRuneBuiltinArguments(t *testing.T) {
 }
 
 func TestRuneIsNotADictKeyOrFuzzable(t *testing.T) {
+	t.Parallel()
 	errs := wskCheck(t, "fn fuzzA(c Rune) {\n  assert(true)\n}\n")
 	if len(errs) > 0 {
 		t.Errorf("a Rune is fuzzable: %v", errs)
@@ -81,6 +85,7 @@ func TestRuneIsNotADictKeyOrFuzzable(t *testing.T) {
 }
 
 func TestRuneSeedsAreRunes(t *testing.T) {
+	t.Parallel()
 	ok := "fn fuzzA(c Rune) {\n  seed('a')\n  assert(true)\n}\n"
 	if errs := wskCheck(t, ok); len(errs) > 0 {
 		t.Errorf("errors: %v", errs)
@@ -92,6 +97,7 @@ func TestRuneSeedsAreRunes(t *testing.T) {
 }
 
 func TestLowercaseRuneNameSaysWhatToWrite(t *testing.T) {
+	t.Parallel()
 	errs := wskCheck(t, "x := rune(65)\n")
 	if !strings.Contains(messages(errs), "rune is gone: a code point is a Rune") {
 		t.Errorf("errors %q", messages(errs))

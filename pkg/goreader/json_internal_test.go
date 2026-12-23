@@ -5,6 +5,7 @@ import "testing"
 // The tag option string on a string is read as Go 1.27.0 reads it, or as
 // Go 1.27.1 and later do, and not of a version that is not Go 1.27.
 func TestTheQuotedNullRuleFollowsTheGoVersion(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		v          string
 		go1270, ok bool

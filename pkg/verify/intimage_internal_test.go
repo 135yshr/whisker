@@ -65,6 +65,7 @@ func randomBV(r *rand.Rand, w, depth int) string {
 // random values of x, y and z, that the integer twin of each is the signed
 // value of its bits.
 func TestTheIntegerImageIsTheValueOfEachBitVector(t *testing.T) {
+	t.Parallel()
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")
@@ -119,6 +120,7 @@ func TestTheIntegerImageIsTheValueOfEachBitVector(t *testing.T) {
 // vector has no image, and that the image of one keeps its declarations,
 // and reads its assertions with their marks.
 func TestTheIntegerImageKeepsWhatItCannotRead(t *testing.T) {
+	t.Parallel()
 	if got := intImageOf("(declare-const a Int)\n(assert (> a 0))\n"); got != "" {
 		t.Errorf("an image of a script without bit vectors: %q", got)
 	}
@@ -141,6 +143,7 @@ func TestTheIntegerImageKeepsWhatItCannotRead(t *testing.T) {
 // An image that takes longer to make than the script's time is not waited
 // for: the script's own answer is given at its deadline.
 func TestAnImageStillBeingMadeIsNotWaitedFor(t *testing.T) {
+	// Not parallel: it replaces the package variable prepareImage, and asserts on time.
 	z3, err := exec.LookPath("z3")
 	if err != nil {
 		t.Skip("z3 is not installed")

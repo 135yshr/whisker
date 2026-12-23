@@ -59,6 +59,7 @@ func editProofs(t *testing.T, path, old, with string) {
 // [AC1, AC10] With the source as it was, -check takes the proofs of the file
 // with no AI: the model is compared with Go first, then Lean checks the file.
 func TestProveCheckTakesTheProofsOfAnUnchangedSource(t *testing.T) {
+	t.Parallel()
 	dest := writeProofs(t, sumToWhisker, sumToProof)
 	var order []string
 	var checked string
@@ -67,7 +68,7 @@ func TestProveCheckTakesTheProofsOfAnUnchangedSource(t *testing.T) {
 		checked = src
 		return leanTaking(ctx, src)
 	})
-	proveCompare = func(model, io.Writer) bool {
+	setEnv(t).compare = func(model, io.Writer) bool {
 		order = append(order, "compare")
 		return true
 	}
@@ -90,6 +91,7 @@ func TestProveCheckTakesTheProofsOfAnUnchangedSource(t *testing.T) {
 // [AC2] A theorem whose statement changed since the file was written has no
 // proof in it: -check names it and exits 1, before Lean is run.
 func TestProveCheckNamesATheoremWhoseStatementChanged(t *testing.T) {
+	t.Parallel()
 	dest := writeProofs(t, sumToWhisker, sumToProof)
 	withProvers(t, noAI(t), func(context.Context, string) (leanprove.Run, error) {
 		t.Error("Lean was run")
@@ -110,6 +112,7 @@ func TestProveCheckNamesATheoremWhoseStatementChanged(t *testing.T) {
 // [AC3] A definition that changed is the source's when Lean checks the
 // proofs, and a proof Lean refuses then is named with what Lean said.
 func TestProveCheckNamesAProofLeanRefusesAfterADefinitionChanged(t *testing.T) {
+	t.Parallel()
 	dest := writeProofs(t, sumToWhisker, sumToProof)
 	changed := strings.Replace(sumToWhisker, "n + sumTo(n - 1u)", "n + sumTo(n - 1u) + 0u", 1)
 	var checked string
@@ -137,6 +140,7 @@ func TestProveCheckNamesAProofLeanRefusesAfterADefinitionChanged(t *testing.T) {
 // [AC4] Statements and definitions edited in the file, and a command written
 // outside its markers, are not what Lean checks: the source's are.
 func TestProveCheckIgnoresWhatWasEditedOutsideTheMarkers(t *testing.T) {
+	t.Parallel()
 	dest := writeProofs(t, sumToWhisker, sumToProof)
 	written, _ := os.ReadFile(dest)
 	editProofs(t, dest, "(h1 : n <= 1000000) : ", "(h1 : n <= 1000000) : True ∨ ")
@@ -159,6 +163,7 @@ func TestProveCheckIgnoresWhatWasEditedOutsideTheMarkers(t *testing.T) {
 // [AC5] A proof the answer rules turn away is turned away by -check as by
 // prove, before Lean is run.
 func TestProveCheckTurnsAwayWhatTheAnswerRulesTurnAway(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ old, with, want string }{
 		{"  simp\n", "  native_decide\n", `the proof of sumTo_ensures_1 uses "native_decide"`},
 		{"  simp\n", "  set_option maxRecDepth 100 in simp\n", `the proof of sumTo_ensures_1 uses "set_option"`},
@@ -180,6 +185,7 @@ func TestProveCheckTurnsAwayWhatTheAnswerRulesTurnAway(t *testing.T) {
 // [AC9] A marker missing, there twice or out of order is named by its line,
 // and nothing is run.
 func TestProveCheckNamesAMarkerOutOfPlace(t *testing.T) {
+	t.Parallel()
 	dest := writeProofs(t, sumToWhisker, sumToProof)
 	editProofs(t, dest, "  simp\n  -- whisker: end\n", "  simp\n")
 	withProvers(t, noAI(t), func(context.Context, string) (leanprove.Run, error) {
@@ -202,6 +208,7 @@ func TestProveCheckNamesAMarkerOutOfPlace(t *testing.T) {
 
 // [AC7] With no Lean, -check says how to install it, as prove does.
 func TestProveCheckSaysWhenLeanIsMissing(t *testing.T) {
+	t.Parallel()
 	dest := writeProofs(t, sumToWhisker, sumToProof)
 	_, errOut, code := proveFile(t, sumToWhisker, "-check", dest, "-lean", filepath.Join(t.TempDir(), "no-lean-here"))
 	if code != 1 || !strings.Contains(errOut, "lean is not installed") || !strings.Contains(errOut, "install Lean 4") {
@@ -210,6 +217,7 @@ func TestProveCheckSaysWhenLeanIsMissing(t *testing.T) {
 }
 
 func TestProveCheckTakesNoAIAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	withProvers(t, nil, nil)
 	for _, args := range [][]string{{"-o", "x.lean"}, {"-ai", "llm"}, {"-tries=2"}} {
 		_, errOut, code := proveFile(t, sumToWhisker, append([]string{"-check", "p.lean"}, args...)...)
@@ -236,6 +244,7 @@ fn twice(n Int) Int
 // that theorem, and keeps the other proofs as they were; with none changed,
 // the AI is not asked.
 func TestProveKeepsTheProofsOfTheFileOfMinusO(t *testing.T) {
+	t.Parallel()
 	dest := writeProofs(t, twoWhisker, sumToProof+"### proof twice_ensures_1\nomega\n")
 	before, _ := os.ReadFile(dest)
 
@@ -280,11 +289,12 @@ func TestProveKeepsTheProofsOfTheFileOfMinusO(t *testing.T) {
 // -check with no file is turned away as the flags are read: it never becomes
 // a run that asks the AI.
 func TestProveCheckNeedsAFile(t *testing.T) {
+	t.Parallel()
 	withProvers(t, noAI(t), func(context.Context, string) (leanprove.Run, error) {
 		t.Error("Lean was run")
 		return leanprove.Run{}, nil
 	})
-	proveLean = func(string, string, io.Writer) (leanSetup, error) {
+	setEnv(t).lean = func(string, string, io.Writer) (leanSetup, error) {
 		t.Error("Lean was set up")
 		return leanSetup{}, fmt.Errorf("no")
 	}
@@ -300,10 +310,11 @@ func TestProveCheckNeedsAFile(t *testing.T) {
 // of the file of -o kept, prove passes with no AI there, and when the AI is
 // asked, the error is the one the command gives.
 func TestProveLooksForTheAIOnlyWhenItIsAsked(t *testing.T) {
+	t.Parallel()
 	dest := writeProofs(t, sumToWhisker, sumToProof)
 	withProvers(t, nil, leanTaking)
 	missing := fmt.Errorf("the AI command nope was not found: install it, or name another with -ai")
-	proveAI = func(string, string) (leanprove.AI, error) { return nil, missing }
+	setEnv(t).ai = func(string, string) (leanprove.AI, error) { return nil, missing }
 	_, errOut, code := proveFile(t, sumToWhisker, "-o", dest, "-ai", "nope")
 	if code != 0 || !strings.Contains(errOut, "the AI was not asked") {
 		t.Errorf("every proof kept: code %d:\n%s", code, errOut)
@@ -318,6 +329,7 @@ func TestProveLooksForTheAIOnlyWhenItIsAsked(t *testing.T) {
 // prove -o does not replace a file whose markers are out of place: its
 // proofs, which may be someone's work, would be lost.
 func TestProveDoesNotReplaceAFileWhoseMarkersAreOutOfPlace(t *testing.T) {
+	t.Parallel()
 	dest := writeProofs(t, sumToWhisker, sumToProof)
 	editProofs(t, dest, "  -- whisker: proof sumTo_ensures_1 ", "  -- whisker: proof sumTo_ensures_1 sha256:0 ")
 	broken, _ := os.ReadFile(dest)
@@ -341,8 +353,9 @@ const halfCountdown = "fn countdown(n Int) Int\n  requires n >= 0\n  ensures res
 // holds is named with what Lean said; and with one statement changed, prove
 // -o asks the AI for that theorem alone.
 func TestProveCheckWithLean(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
-	t.Setenv("WHISKER_PROP_COUNT", "20")
+	setenv(t, "WHISKER_PROP_COUNT", "20")
 	withAI(t, func(context.Context, string) (string, error) { return countdownProof + "\n" + halfProof, nil })
 	dest := filepath.Join(t.TempDir(), "Proofs.lean")
 	if _, errOut, code := proveFile(t, halfCountdown, "-o", dest, "-tries=1", "-seed=1"); code != 0 {

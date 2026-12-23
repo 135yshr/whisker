@@ -5,6 +5,7 @@ import (
 )
 
 func TestFormatGenericsWhisker(t *testing.T) {
+	t.Parallel()
 	in := `type Pair[A, B] struct { first A, second B }
 
 type Pred[T] = fn(T) Bool

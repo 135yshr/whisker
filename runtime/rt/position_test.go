@@ -15,6 +15,7 @@ func atPosition(t *testing.T, pos string) {
 	t.Cleanup(func() { Here(original) })
 }
 
+// Not parallel: sets or reads the source position the runtime keeps in one process-wide variable (Here/Where/TakeSite), which other tests change.
 func TestLocated(t *testing.T) {
 	atPosition(t, "probe.wsk:12:3")
 
@@ -28,6 +29,7 @@ func TestLocated(t *testing.T) {
 
 // A failure with nowhere to point at is left alone rather than given an empty
 // prefix — nothing has run yet, so there is no line to blame.
+// Not parallel: sets or reads the source position the runtime keeps in one process-wide variable (Here/Where/TakeSite), which other tests change.
 func TestLocatedWithoutAPosition(t *testing.T) {
 	atPosition(t, "")
 
@@ -36,6 +38,7 @@ func TestLocatedWithoutAPosition(t *testing.T) {
 	}
 }
 
+// Not parallel: sets or reads the source position the runtime keeps in one process-wide variable (Here/Where/TakeSite), which other tests change.
 func TestHereIsWhatWhereReports(t *testing.T) {
 	atPosition(t, "a.wsk:1:1")
 
@@ -48,6 +51,7 @@ func TestHereIsWhatWhereReports(t *testing.T) {
 
 // A call that comes back goes back to where it was made from, whatever type its
 // result is.
+// Not parallel: sets or reads the source position the runtime keeps in one process-wide variable (Here/Where/TakeSite), which other tests change.
 func TestReturningGoesBackToTheCaller(t *testing.T) {
 	atPosition(t, "prog.wsk:3:3")
 
@@ -68,6 +72,7 @@ func TestReturningGoesBackToTheCaller(t *testing.T) {
 // A boxed body hands its failure back as a value. That is a call that failed,
 // so the program stays where it failed instead of going back to the caller,
 // which would blame the failure on the line that called the function (#163).
+// Not parallel: sets or reads the source position the runtime keeps in one process-wide variable (Here/Where/TakeSite), which other tests change.
 func TestReturningAFailureStaysWhereItFailed(t *testing.T) {
 	atPosition(t, "prog.wsk:3:3")
 
@@ -83,6 +88,7 @@ func TestReturningAFailureStaysWhereItFailed(t *testing.T) {
 // parMap runs function bodies on several goroutines, and each body records
 // where it is. Recording and reading the position from many goroutines at once
 // must not race; which goroutine's position is read is left open.
+// Not parallel: sets or reads the source position the runtime keeps in one process-wide variable (Here/Where/TakeSite), which other tests change.
 func TestPositionFromSeveralGoroutines(t *testing.T) {
 	atPosition(t, "")
 	t.Cleanup(func() { TakeSite() })

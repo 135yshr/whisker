@@ -59,8 +59,13 @@ func testMain(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	testLibrary = lib
 	return m.Run()
 }
+
+// testLibrary is the library testMain built, which the tests only read:
+// those that run in parallel share it, and none builds into its folder.
+var testLibrary Library
 
 // testLeanUnusable says why the Lean on the PATH is one the library is not
 // built with, when testMain found such a Lean.
@@ -78,6 +83,7 @@ func lookLean() (string, error) {
 
 // [AC2] A file export lean writes imports the library, and Read says so.
 func TestReadFindsTheImportOfTheLibrary(t *testing.T) {
+	t.Parallel()
 	f := exportWhisker(t, "fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n")
 	if !slices.Equal(f.Imports, []string{"Whisker"}) {
 		t.Errorf("imports %v of:\n%s", f.Imports, f.Source)
@@ -88,6 +94,7 @@ func TestReadFindsTheImportOfTheLibrary(t *testing.T) {
 // and its lemmas, which a proof may use as they are, with no open, set_option
 // or attribute. A file that does not import it says nothing of it.
 func TestThePromptNamesTheLibrarysTacticAndLemmas(t *testing.T) {
+	t.Parallel()
 	f := exportWhisker(t, "fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n")
 	prompt := f.prompt(f.Source, f.Theorems, nil, nil, false, "", nil)
 	for _, want := range []string{"whisker [", "whisker_norm", "Whisker.check_eq_false_iff", "Whisker.filter_beq_nil_iff_forall", "Whisker.int64_toInt_ofNat"} {
@@ -108,6 +115,7 @@ func TestThePromptNamesTheLibrarysTacticAndLemmas(t *testing.T) {
 // a lemma of it is taken as any other: it needs no open, set_option or
 // attribute, so the rules turn nothing of it away, and Lean takes it.
 func TestAnAnswerThatUsesTheLibraryIsTaken(t *testing.T) {
+	t.Parallel()
 	f := exportWhisker(t, "fn half(x Int, y Int) Int\n  requires y > 0\n  ensures result == x / y\n{\n  x / y\n}\n")
 	p, err := f.ParseReply("### proof half_ensures_1\nhave := Whisker.check_eq_false_iff (x := y) (lo := 1) (hi := 2 ^ 63)\nwhisker [half]\n")
 	if err != nil {
@@ -130,6 +138,7 @@ func TestAnAnswerThatUsesTheLibraryIsTaken(t *testing.T) {
 // the axiom Lean gives what it evaluates natively, in place of ofReduceBool,
 // is not one of Lean's own.
 func TestOfReduceBoolIsRefusedWithTheLibraryImported(t *testing.T) {
+	t.Parallel()
 	f := exportWhisker(t, "fn same(x Bool) Bool\n  ensures result == x\n{\n  x\n}\n")
 	p, err := f.ParseReply("### proof same_ensures_1\nrevert x\ndecide +native\n")
 	if err != nil {
@@ -153,6 +162,7 @@ func TestOfReduceBoolIsRefusedWithTheLibraryImported(t *testing.T) {
 // The library is built and tested with the Lean versions of its range alone:
 // one outside it is refused, and the error names the range.
 func TestSupportedLeanIsTheLibrarysRange(t *testing.T) {
+	t.Parallel()
 	for _, v := range []string{
 		"Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d, Release)",
 		"Lean (version 4.37.9, arm64-apple-darwin, commit 0, Release)",
@@ -219,6 +229,7 @@ func libraryOptions(cache string, c *fakeCompile) LibraryOptions {
 // cache and built there, each module after those it imports; Lean finds the
 // library in the folder answered.
 func TestBuildLibraryBuildsTheEmbeddedSources(t *testing.T) {
+	t.Parallel()
 	c := &fakeCompile{}
 	lib, err := BuildLibrary(context.Background(), libraryOptions(t.TempDir(), c))
 	if err != nil {
@@ -227,8 +238,16 @@ func TestBuildLibraryBuildsTheEmbeddedSources(t *testing.T) {
 	if !lib.Built {
 		t.Error("the library was not built")
 	}
-	if !slices.Contains(c.built, "Whisker.lean") || c.built[len(c.built)-1] != "Whisker.lean" {
-		t.Errorf("Whisker.lean, which imports the others, is not built last: %v", c.built)
+	// Each module is built after those it imports: Whisker.lean after those
+	// of the core, and the models, which it does not import, after their
+	// tables.
+	for _, after := range [][2]string{
+		{"Whisker/Defect.lean", "Whisker.lean"}, {"Whisker/Tactic.lean", "Whisker.lean"},
+		{"Whisker/Unicode.lean", "Whisker/Std.lean"}, {"Whisker/Bytes.lean", "Whisker/Std.lean"},
+	} {
+		if i := slices.Index(c.built, after[0]); i < 0 || i > slices.Index(c.built, after[1]) {
+			t.Errorf("%s is not built before %s, which imports it: %v", after[0], after[1], c.built)
+		}
 	}
 	if slices.Index(c.built, "Whisker/List.lean") > slices.Index(c.built, "Whisker/Tactic.lean") {
 		t.Errorf("Whisker/Tactic.lean is built before Whisker/List.lean, which it imports: %v", c.built)
@@ -248,6 +267,7 @@ func TestBuildLibraryBuildsTheEmbeddedSources(t *testing.T) {
 
 // [AC9] A library built for this version and toolchain is not built again.
 func TestBuildLibraryBuildsOnce(t *testing.T) {
+	t.Parallel()
 	cache := t.TempDir()
 	c := &fakeCompile{}
 	first, err := BuildLibrary(context.Background(), libraryOptions(cache, c))
@@ -268,6 +288,7 @@ func TestBuildLibraryBuildsOnce(t *testing.T) {
 // by the sources too, so that two binaries that say the same version, as go
 // install's do, each use the library they carry.
 func TestTheCacheIsKeyedByVersionAndToolchain(t *testing.T) {
+	t.Parallel()
 	cache := t.TempDir()
 	base := libraryOptions(cache, &fakeCompile{})
 	first, err := BuildLibrary(context.Background(), base)
@@ -302,6 +323,7 @@ func TestTheCacheIsKeyedByVersionAndToolchain(t *testing.T) {
 // [AC8] A library that did not build is reported, with what Lean said, and
 // nothing of it is kept: the next prove builds it again.
 func TestALibraryThatDidNotBuildIsNotKept(t *testing.T) {
+	t.Parallel()
 	cache := t.TempDir()
 	c := &fakeCompile{fail: "Whisker/Int.lean"}
 	_, err := BuildLibrary(context.Background(), libraryOptions(cache, c))
@@ -318,6 +340,7 @@ func TestALibraryThatDidNotBuildIsNotKept(t *testing.T) {
 
 // [AC8] A Lean outside the range is refused before anything is built.
 func TestBuildLibraryRefusesALeanOutsideTheRange(t *testing.T) {
+	t.Parallel()
 	c := &fakeCompile{}
 	opts := libraryOptions(t.TempDir(), c)
 	opts.LeanVersion = "Lean (version 4.30.0, x86_64-unknown-linux-gnu, commit 0, Release)"
@@ -327,8 +350,8 @@ func TestBuildLibraryRefusesALeanOutsideTheRange(t *testing.T) {
 	}
 }
 
-// libraryLean answers the toolchain's lean and the library built with it, in
-// a cache of the test's own, or skips the test when Lean is not installed.
+// libraryLean answers the toolchain's lean and the library built with it,
+// the one testMain built, or skips the test when Lean is not installed.
 func libraryLean(t *testing.T) (bin string, lib Library) {
 	t.Helper()
 	path, err := lookLean()
@@ -336,6 +359,9 @@ func libraryLean(t *testing.T) (bin string, lib Library) {
 		t.Skip(err)
 	}
 	bin = ResolveLean(context.Background(), path)
+	if testLibrary.Path != "" {
+		return bin, testLibrary
+	}
 	lib, err = BuildLibrary(context.Background(), LibraryOptions{
 		Lean: bin, LeanVersion: LeanVersion(context.Background(), bin), Version: "test", Cache: t.TempDir(),
 	})
@@ -362,19 +388,24 @@ func leanWith(t *testing.T, bin string, lib Library, path string) string {
 // tactic the goals export writes for the password example and the Int32
 // arithmetic of lib.Clamp, pass.
 func TestTheLibraryBuildsAndItsTestsPass(t *testing.T) {
+	t.Parallel()
 	bin, lib := libraryLean(t)
 	tests, err := filepath.Glob(filepath.Join("..", "..", "lean", "WhiskerTest", "*.lean"))
 	if err != nil || len(tests) == 0 {
 		t.Fatalf("no tests of the library: %v", err)
 	}
 	for _, path := range tests {
-		leanWith(t, bin, lib, path)
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			t.Parallel()
+			leanWith(t, bin, lib, path)
+		})
 	}
 }
 
 // [AC1] #print axioms says of every theorem and definition of the library
 // that it rests on Lean's own three axioms at most.
 func TestEveryDeclarationOfTheLibraryRestsOnLeansOwnAxioms(t *testing.T) {
+	t.Parallel()
 	bin, lib := libraryLean(t)
 	dir := t.TempDir()
 	list := filepath.Join(dir, "List.lean")
@@ -385,13 +416,13 @@ func TestEveryDeclarationOfTheLibraryRestsOnLeansOwnAxioms(t *testing.T) {
 	for _, m := range regexp.MustCompile(`(?m)^declaration: (\S+)$`).FindAllStringSubmatch(leanWith(t, bin, lib, list), -1) {
 		names = append(names, m[1])
 	}
-	for _, want := range []string{"Whisker.Defect", "Whisker.Bytes", "Whisker.filter_eq_nil_iff_forall", "Whisker.check_eq_false_iff", "Whisker.int32_toInt_ofInt"} {
+	for _, want := range []string{"Whisker.Defect", "Whisker.Bytes", "Whisker.filter_eq_nil_iff_forall", "Whisker.check_eq_false_iff", "Whisker.int32_toInt_ofInt", "Whisker.strings.Join_Split", "Whisker.unicode.IsSpace"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("%s is not among the declarations %v", want, names)
 		}
 	}
 	var b strings.Builder
-	b.WriteString("import Whisker\n\n")
+	b.WriteString("import Whisker\nimport Whisker.Std\n\n")
 	for _, n := range names {
 		fmt.Fprintf(&b, "#print axioms %s\n", n)
 	}
@@ -422,6 +453,7 @@ func TestEveryDeclarationOfTheLibraryRestsOnLeansOwnAxioms(t *testing.T) {
 // listDeclarations prints the name of each declaration of the library, one a
 // line.
 const listDeclarations = `import Whisker
+import Whisker.Std
 import Lean
 
 open Lean in
@@ -430,5 +462,8 @@ open Lean in
   for mod in env.header.moduleNames, data in env.header.moduleData do
     unless (` + "`" + `Whisker).isPrefixOf mod do continue
     for n in data.constNames do
+      -- A private helper of the compiler's cannot be named in a file: what it
+      -- rests on, those that use it do, and WhiskerTest/Axioms checks it.
+      if Lean.isPrivateName n then continue
       IO.println s!"declaration: {n}"
 `

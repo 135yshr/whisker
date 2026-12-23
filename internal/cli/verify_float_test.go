@@ -10,6 +10,7 @@ import (
 // A Float is an IEEE 754 binary64 in the solver, so a contract over it is
 // proved for every value, NaN and the infinities included.
 func TestVerifyProvesAContractOverFloat(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	wsk := "fn positive(x Float) Bool\n  ensures result == (x > 0.0)\n{\n  x > 0.0\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, wsk, "-strict")
@@ -21,6 +22,7 @@ func TestVerifyProvesAContractOverFloat(t *testing.T) {
 // x + 1.0 > x is false for NaN and for the infinity, and the model is written
 // the way Go writes a float64.
 func TestVerifyFindsTheNaN(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	wsk := "fn bigger(x Float) Bool\n  ensures result\n{\n  x + 1.0 > x\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, wsk, "-strict")
@@ -31,6 +33,7 @@ func TestVerifyFindsTheNaN(t *testing.T) {
 
 // == is IEEE equality: NaN is not equal to itself, so x == x is not a theorem.
 func TestVerifyFloatEqualityIsIEEE(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	wsk := "fn same(x Float) Bool\n  ensures result\n{\n  x == x\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, wsk, "-strict")
@@ -47,6 +50,7 @@ func TestVerifyFloatEqualityIsIEEE(t *testing.T) {
 // Dividing a float by zero is not a failure, so there is no obligation for it,
 // and arithmetic that overflows gives an infinity, not a defect.
 func TestVerifyFloatArithmeticHasNoObligations(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	wsk := "fn half(x Float) Float\n  requires x >= 0.0\n  ensures result <= x\n{\n  x / 2.0\n}\n"
 	out, code := verifyFile(t, dialect.Whisker, wsk, "-strict")

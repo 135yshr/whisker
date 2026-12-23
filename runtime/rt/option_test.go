@@ -3,6 +3,7 @@ package rt
 import "testing"
 
 func TestGetAsksForAKeyAsAnOption(t *testing.T) {
+	t.Parallel()
 	m := NewMap(map[string]Value{"a": NewInt(1)})
 	if got := Get(m, NewString("a")).String(); got != "Some(1)" {
 		t.Errorf("a key that is there gave %q", got)
@@ -13,6 +14,7 @@ func TestGetAsksForAKeyAsAnOption(t *testing.T) {
 }
 
 func TestUnitIsWrittenAsParentheses(t *testing.T) {
+	t.Parallel()
 	u := NewUnit()
 	if u.String() != "()" || u.Type() != "Unit" {
 		t.Errorf("unit is %q of type %q", u.String(), u.Type())

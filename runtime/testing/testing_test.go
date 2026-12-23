@@ -19,7 +19,7 @@ func setup(t *testing.T) (out *bytes.Buffer, code *int) {
 }
 
 func TestAssertPass(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	result := rttesting.Assert(rt.NewBool(true))
 	if _, ok := result.(*rt.UnitValue); !ok {
 		t.Errorf("expected UnitValue, got %T", result)
@@ -27,7 +27,7 @@ func TestAssertPass(t *testing.T) {
 }
 
 func TestAssertTrue(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	result := rttesting.Assert(rt.NewBool(true))
 	if _, ok := result.(*rt.UnitValue); !ok {
 		t.Errorf("expected UnitValue, got %T", result)
@@ -36,7 +36,7 @@ func TestAssertTrue(t *testing.T) {
 
 // There is no truthiness: a condition that is not a bool is a defect.
 func TestAssertAndAssertNotWantABool(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	for name, f := range map[string]func(...rt.Value) rt.Value{"assert": rttesting.Assert, "assertNot": rttesting.AssertNot} {
 		func() {
 			defer func() {
@@ -51,7 +51,7 @@ func TestAssertAndAssertNotWantABool(t *testing.T) {
 }
 
 func TestAssertFail(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	v := failing(func() rt.Value { return rttesting.Assert(rt.NewBool(false)) })
 	if _, ok := v.(*rt.Failure); !ok {
 		t.Fatalf("expected Failure, got %T", v)
@@ -59,7 +59,7 @@ func TestAssertFail(t *testing.T) {
 }
 
 func TestAssertFailWithMessage(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	v := failing(func() rt.Value { return rttesting.Assert(rt.NewBool(false), rt.NewString("custom message")) })
 	f, ok := v.(*rt.Failure)
 	if !ok {
@@ -71,7 +71,7 @@ func TestAssertFailWithMessage(t *testing.T) {
 }
 
 func TestAssertNoArgs(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	v := failing(func() rt.Value { return rttesting.Assert() })
 	f, ok := v.(*rt.Failure)
 	if !ok {
@@ -83,7 +83,7 @@ func TestAssertNoArgs(t *testing.T) {
 }
 
 func TestAssertEqPass(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	result := rttesting.AssertEq(rt.NewInt(42), rt.NewInt(42))
 	if _, ok := result.(*rt.UnitValue); !ok {
 		t.Errorf("expected UnitValue, got %T", result)
@@ -91,7 +91,7 @@ func TestAssertEqPass(t *testing.T) {
 }
 
 func TestAssertEqPassString(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	result := rttesting.AssertEq(rt.NewString("hello"), rt.NewString("hello"))
 	if _, ok := result.(*rt.UnitValue); !ok {
 		t.Errorf("expected UnitValue, got %T", result)
@@ -99,7 +99,7 @@ func TestAssertEqPassString(t *testing.T) {
 }
 
 func TestAssertEqFail(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	v := failing(func() rt.Value { return rttesting.AssertEq(rt.NewInt(1), rt.NewInt(2)) })
 	if _, ok := v.(*rt.Failure); !ok {
 		t.Fatalf("expected Failure, got %T", v)
@@ -107,7 +107,7 @@ func TestAssertEqFail(t *testing.T) {
 }
 
 func TestAssertEqFailWithMessage(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	v := failing(func() rt.Value {
 		return rttesting.AssertEq(rt.NewInt(1), rt.NewInt(2), rt.NewString("values differ"))
 	})
@@ -121,7 +121,7 @@ func TestAssertEqFailWithMessage(t *testing.T) {
 }
 
 func TestAssertEqNoArgs(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	v := failing(func() rt.Value { return rttesting.AssertEq(rt.NewInt(1)) })
 	f, ok := v.(*rt.Failure)
 	if !ok {
@@ -133,7 +133,7 @@ func TestAssertEqNoArgs(t *testing.T) {
 }
 
 func TestAssertNotPass(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	result := rttesting.AssertNot(rt.NewBool(false))
 	if _, ok := result.(*rt.UnitValue); !ok {
 		t.Errorf("expected UnitValue, got %T", result)
@@ -141,13 +141,14 @@ func TestAssertNotPass(t *testing.T) {
 }
 
 func TestAssertNotFail(t *testing.T) {
-	setup(t)
+	t.Parallel()
 	v := failing(func() rt.Value { return rttesting.AssertNot(rt.NewBool(true)) })
 	if _, ok := v.(*rt.Failure); !ok {
 		t.Fatalf("expected Failure, got %T", v)
 	}
 }
 
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestRunPass(t *testing.T) {
 	buf, _ := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
@@ -163,6 +164,7 @@ func TestRunPass(t *testing.T) {
 	}
 }
 
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestRunFailAssertion(t *testing.T) {
 	buf, _ := setup(t)
 	// In the new model, an assertion returns a Failure that the surrounding
@@ -184,6 +186,7 @@ func TestRunFailAssertion(t *testing.T) {
 	}
 }
 
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestRunCatchesAPanic(t *testing.T) {
 	buf, _ := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
@@ -203,6 +206,7 @@ func TestRunCatchesAPanic(t *testing.T) {
 	}
 }
 
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestRunMultipleAccumulates(t *testing.T) {
 	buf, _ := setup(t)
 	for i := range 3 {
@@ -217,6 +221,7 @@ func TestRunMultipleAccumulates(t *testing.T) {
 	}
 }
 
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestReportAllPass(t *testing.T) {
 	buf, exitCode := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
@@ -234,6 +239,7 @@ func TestReportAllPass(t *testing.T) {
 	}
 }
 
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestReportWithFailures(t *testing.T) {
 	buf, exitCode := setup(t)
 	passFn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
@@ -257,6 +263,7 @@ func TestReportWithFailures(t *testing.T) {
 	}
 }
 
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestRunBadArgs(t *testing.T) {
 	setup(t)
 	v := failing(func() rt.Value { return rttesting.Run(rt.NewInt(1), rt.NewInt(2)) })
@@ -269,6 +276,7 @@ func TestRunBadArgs(t *testing.T) {
 	}
 }
 
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestExamplePass(t *testing.T) {
 	buf, _ := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
@@ -289,6 +297,7 @@ func TestExamplePass(t *testing.T) {
 	}
 }
 
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestExampleFail(t *testing.T) {
 	buf, _ := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
@@ -313,6 +322,7 @@ func TestExampleFail(t *testing.T) {
 	}
 }
 
+// Not parallel: writes the package's output and results, which Reset and the runners share across the process.
 func TestExamplePanic(t *testing.T) {
 	buf, _ := setup(t)
 	fn := rt.NewFunc("test", func(args ...rt.Value) rt.Value {
@@ -336,6 +346,7 @@ func TestExamplePanic(t *testing.T) {
 // TestAssertionsNameThemselves: an assertion called wrongly names itself as a
 // program writes it.
 func TestAssertionsNameThemselves(t *testing.T) {
+	t.Parallel()
 	for name, got := range map[string]rt.Value{
 		"assert":    failing(func() rt.Value { return rttesting.Assert() }),
 		"assertEq":  failing(func() rt.Value { return rttesting.AssertEq() }),

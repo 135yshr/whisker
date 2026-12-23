@@ -40,6 +40,7 @@ func shapeText(s leanexport.Shape) string {
 // the shape of each parameter and of its value, whether it gives an Except,
 // and whether Lean must be shown that it terminates; in the order of the file.
 func TestEachDefinitionIsDescribed(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn countdown(n Int) Int\n  ensures result == 0\n{\n  if n <= 0 { 0 } else { countdown(n - 1) }\n}\n\n"+
 		"fn pair(s String, xs List[(UInt, Bool)], x Float) (String, List[(UInt, Bool)], Float) {\n  (s, xs, x)\n}\n", withTheorems)
 	if len(r.Defs) != 2 {
@@ -69,6 +70,7 @@ func TestEachDefinitionIsDescribed(t *testing.T) {
 // the program: it is not described, and the function it is written for is,
 // as the one that is compared with Go.
 func TestTheDefinitionOfAGoLoopIsNotDescribed(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"func Printable(s string) bool {\n\tfor i := 0; i < len(s); i++ {\n\t\tif s[i] < 0x21 || s[i] > 0x7e {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true\n}\n",
 		"fn printable(s String) Bool {\n  lib.printable(s)\n}\n")
@@ -87,6 +89,7 @@ func TestTheDefinitionOfAGoLoopIsNotDescribed(t *testing.T) {
 // A Go function's definition says the Go function and Go's own widths, a
 // struct the structure of its fields, and a pointer an Option.
 func TestAGoFunctionsDefinitionIsDescribed(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"type Point struct {\n\tX int16\n\tName *string\n}\n\nfunc Move(p Point, by uint8) int16 {\n\tif p.Name == nil {\n\t\treturn 0\n\t}\n\treturn p.X + int16(by)\n}\n",
 		"fn move(p lib.Point) Int {\n  lib.move(p, 1)\n}\n")
@@ -117,6 +120,7 @@ func TestAGoFunctionsDefinitionIsDescribed(t *testing.T) {
 // function and clause it states, whether it is named by its position or by
 // the clause's requirement ID.
 func TestEachTheoremNamesItsFunction(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn half(x Int) Int\n  ensures result <= x\n  ensures \"HALF-2\": result >= 0\n{\n  x / 2\n}\n\n"+
 		"fn inc(n Int) Int\n  requires n < 100\n  ensures result > n\n{\n  n + 1\n}\n", withTheorems)
 	want := []struct {
@@ -139,6 +143,7 @@ func TestEachTheoremNamesItsFunction(t *testing.T) {
 // a parameter can, whether or not the function can, and one that does not
 // cannot, even of a function that can stop.
 func TestEachTheoremSaysWhetherItsClauseCanStop(t *testing.T) {
+	t.Parallel()
 	r := export(t, "fn keep(x Int, d Int) Int\n  ensures result / d == x / d\n  ensures result == x\n{\n  x\n}\n\n"+
 		"fn half(x Int, y Int) Int\n  ensures result == x / y\n  ensures result <= x || result > x\n{\n  x / y\n}\n", withTheorems)
 	want := map[string]bool{"keep_ensures_1": true, "keep_ensures_2": false, "half_ensures_1": true, "half_ensures_2": false}

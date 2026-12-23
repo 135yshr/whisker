@@ -10,6 +10,7 @@ import (
 // signatures to check against, so it refuses them when the call is made, in the
 // same words.
 func TestPlaygroundRefusesAnIntWhereGoWantsARuneAndTheOtherWayAround(t *testing.T) {
+	t.Parallel()
 	const wantRune = "Argument 1: expected Rune but got Int; Go's rune is a Rune here: write 'A', or intToRune(n) and match the Option"
 	tests := []struct{ imports, call, want string }{
 		{`import go "unicode"`, `unicode.isUpper(65)`, wantRune},

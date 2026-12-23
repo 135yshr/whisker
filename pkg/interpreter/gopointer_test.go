@@ -22,6 +22,7 @@ func pointerTable() GoPackages {
 // A nil pointer comes across as (), a pointer that is there is held as the
 // pointer and shows as its type, and .deref() reads it again each time.
 func TestInterpreterReadsPointersToNumbers(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -33,6 +34,7 @@ func TestInterpreterReadsPointersToNumbers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got, err := runGo(t, pointerTable(), tt.src)
 			if err != nil {
 				t.Fatalf("run: %v\n%s", err, got)
@@ -45,6 +47,7 @@ func TestInterpreterReadsPointersToNumbers(t *testing.T) {
 }
 
 func TestInterpreterDerefOfNilIsADefect(t *testing.T) {
+	t.Parallel()
 	_, err := runGo(t, pointerTable(), "import go \"ptrs\"\n\nprint(ptrs.none().deref())\n")
 	if err == nil || !strings.Contains(err.Error(), "deref") {
 		t.Errorf("got %v, want a defect naming deref", err)

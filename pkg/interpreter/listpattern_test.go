@@ -6,6 +6,7 @@ import (
 )
 
 func TestListPatternsMatchByLengthAndElements(t *testing.T) {
+	t.Parallel()
 	prelude := `fn shape(xs List[Int]) String {
   match xs {
     [] => "empty",
@@ -31,6 +32,7 @@ func TestListPatternsMatchByLengthAndElements(t *testing.T) {
 }
 
 func TestListPatternRestIsAList(t *testing.T) {
+	t.Parallel()
 	got := run(t, `fn tailOf(xs List[Int]) List[Int] {
   match xs { [_, ..r] => r, _ => [] }
 }
@@ -44,6 +46,7 @@ print(tailOf([]))
 }
 
 func TestListPatternsNest(t *testing.T) {
+	t.Parallel()
 	got := run(t, `type Option struct { Some(value), None }
 fn f(xs List[Option]) String {
   match xs {
@@ -70,6 +73,7 @@ print(g([]))
 }
 
 func TestAListPatternOnAnUnknownValueIsTestedWhenRun(t *testing.T) {
+	t.Parallel()
 	got := run(t, `f := fn(v) { match v { [] => "empty", [x, ..r] => "list", _ => "other" } }
 print(f([]), f([1]), f(3), f("ab"))
 `)
@@ -79,6 +83,7 @@ print(f([]), f([1]), f(3), f("ab"))
 }
 
 func TestListPatternWithAGuard(t *testing.T) {
+	t.Parallel()
 	got := run(t, `fn f(xs List[Int]) String {
   match xs { [x, .._] if x > 5 => "big", [_, .._] => "small", [] => "none" }
 }
@@ -90,6 +95,7 @@ print(f([9]), f([1]), f([]))
 }
 
 func TestWhiskerListPatterns(t *testing.T) {
+	t.Parallel()
 	got, err := runErr(t, `fn total(xs List[Int], acc Int) Int {
   match xs {
     [] => acc,
@@ -104,6 +110,7 @@ print(total([1, 2, 3, 4], 0))
 }
 
 func TestATailCallInAListPatternArmRunsAsALoop(t *testing.T) {
+	t.Parallel()
 	got, err := runErr(t, `fn total(xs List[Int], acc Int) Int {
   match xs { [] => acc, [x, ..rest] => total(rest, acc + x) }
 }
@@ -115,6 +122,7 @@ print(total(range(0, 1000000), 0))
 }
 
 func TestLiteralPatternOfAnotherKindDoesNotMatch(t *testing.T) {
+	t.Parallel()
 	prelude := `type Option struct { Some(value), None }
 
 fn describe(found Option) String {

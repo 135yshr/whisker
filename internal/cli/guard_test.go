@@ -62,8 +62,10 @@ func guardDiff(t *testing.T, s guardSyntax, oldSrc, newSrc string) []string {
 }
 
 func TestGuardCompare(t *testing.T) {
+	t.Parallel()
 	for _, s := range guardSyntaxes {
 		t.Run(dialect.Whisker.Name, func(t *testing.T) {
+			t.Parallel()
 			f := "f" + dialect.Whisker.Ext
 			withBoth := s.clauses([]string{"b != 0", "a > 0"}, []string{"result >= 0"})
 			ensOnly := s.clauses(nil, []string{"result >= 0"})
@@ -96,6 +98,7 @@ func TestGuardCompare(t *testing.T) {
 			}
 			for _, c := range cases {
 				t.Run(c.name, func(t *testing.T) {
+					t.Parallel()
 					got := guardDiff(t, s, c.old, c.new)
 					if len(got) != len(c.want) {
 						t.Fatalf("got %q, want lines containing %q", got, c.want)
@@ -112,6 +115,7 @@ func TestGuardCompare(t *testing.T) {
 }
 
 func TestGuardRepeatedClauseCounts(t *testing.T) {
+	t.Parallel()
 	s := guardSyntaxes[0]
 	two := s.fn("f", s.clauses([]string{"a > 0", "a > 0"}, nil), false)
 	one := s.fn("f", s.clauses([]string{"a > 0"}, nil), false)
@@ -166,30 +170,39 @@ func writeGuardFile(t *testing.T, dir, name, src string) {
 	}
 }
 
-// guardIn runs guard with dir as the working directory.
+// guardIn runs guard as it runs in the working directory dir when it is
+// given no file, or files by absolute paths: it finds the repository from dir
+// (see runEnv.gitDir). A file named relative to dir needs guardInWorkingDir.
 func guardIn(t *testing.T, dir string, args ...string) (out, errs string, code int) {
 	t.Helper()
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = os.Chdir(wd) }()
-	var o, e bytes.Buffer
-	code = runGuard(args, &o, &e)
-	return o.String(), e.String(), code
+	e := *envOf(t)
+	e.gitDir = dir
+	var o, eb bytes.Buffer
+	code = runGuard(&e, args, &o, &eb)
+	return o.String(), eb.String(), code
+}
+
+// guardInWorkingDir runs guard with dir as the working directory, for files
+// named relative to it. A test that calls it cannot be parallel.
+func guardInWorkingDir(t *testing.T, dir string, args ...string) (out, errs string, code int) {
+	t.Helper()
+	inWorkingDir(t, dir, func() {
+		var o, e bytes.Buffer
+		code = runGuard(envOf(t), args, &o, &e)
+		out, errs = o.String(), e.String()
+	})
+	return out, errs, code
 }
 
 func TestGuardGitLoosened(t *testing.T) {
+	// Not parallel: names a file relative to the working directory, which is the whole process's.
 	for _, s := range guardSyntaxes {
 		t.Run(dialect.Whisker.Name, func(t *testing.T) {
 			name := "a" + dialect.Whisker.Ext
 			dir := guardRepo(t, map[string]string{name: s.fn("divide", s.clauses([]string{"a > 0"}, nil), false)})
 			writeGuardFile(t, dir, name, s.fn("divide", s.clauses([]string{"b != 0"}, nil), false))
 			for _, args := range [][]string{{"-since", "HEAD"}, {"-since=HEAD"}, {"-since", "HEAD", name}} {
-				out, errs, code := guardIn(t, dir, args...)
+				out, errs, code := guardInWorkingDir(t, dir, args...)
 				if code != 1 || !strings.Contains(out, name+": divide: "+s.req+" removed or changed: a > 0") || !strings.Contains(errs, "loosened since HEAD") {
 					t.Errorf("%v: code %d\nstdout:\n%s\nstderr:\n%s", args, code, out, errs)
 				}
@@ -199,6 +212,7 @@ func TestGuardGitLoosened(t *testing.T) {
 }
 
 func TestGuardGitClean(t *testing.T) {
+	t.Parallel()
 	s := guardSyntaxes[0]
 	name := "a" + dialect.Whisker.Ext
 	src := s.fn("divide", s.clauses([]string{"b != 0"}, nil), false)
@@ -212,6 +226,7 @@ func TestGuardGitClean(t *testing.T) {
 }
 
 func TestGuardGitDeletedFile(t *testing.T) {
+	t.Parallel()
 	s := guardSyntaxes[0]
 	dir := guardRepo(t, map[string]string{
 		"sub/a" + dialect.Whisker.Ext:     s.fn("divide", s.clauses([]string{"b != 0"}, nil), false),
@@ -230,6 +245,7 @@ func TestGuardGitDeletedFile(t *testing.T) {
 }
 
 func TestGuardGitNewUntrackedFileWithGoImport(t *testing.T) {
+	t.Parallel()
 	s := guardSyntaxes[0]
 	dir := guardRepo(t, map[string]string{"keep.txt": "x"})
 	writeGuardFile(t, dir, "new"+dialect.Whisker.Ext, s.imp("os")+s.fn("f", "", false))
@@ -242,6 +258,7 @@ func TestGuardGitNewUntrackedFileWithGoImport(t *testing.T) {
 // A file that is not Whisker's, whatever it holds, is not read: if it were,
 // what it holds would not parse.
 func TestGuardGitFilesOfAnotherExtensionAreLeftAlone(t *testing.T) {
+	t.Parallel()
 	dir := guardRepo(t, map[string]string{"a.txt": "not whisker\n"})
 	writeGuardFile(t, dir, "a.txt", "still not whisker\n")
 	out, _, code := guardIn(t, dir, "-since", "HEAD")
@@ -251,15 +268,17 @@ func TestGuardGitFilesOfAnotherExtensionAreLeftAlone(t *testing.T) {
 }
 
 func TestGuardNeedsSince(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{nil, {"a.wsk"}, {"-since"}} {
 		var out, errs bytes.Buffer
-		if code := runGuard(args, &out, &errs); code != 1 || !strings.Contains(errs.String(), "error:") || !strings.Contains(errs.String(), "-since") {
+		if code := runGuard(envOf(t), args, &out, &errs); code != 1 || !strings.Contains(errs.String(), "error:") || !strings.Contains(errs.String(), "-since") {
 			t.Errorf("%v: code %d:\n%s", args, code, errs.String())
 		}
 	}
 }
 
 func TestGuardBadRevision(t *testing.T) {
+	t.Parallel()
 	dir := guardRepo(t, map[string]string{"a.wsk": "fn f(a Int) Int {\n  a\n}\n"})
 	_, errs, code := guardIn(t, dir, "-since", "no-such-rev")
 	if code != 1 || !strings.Contains(errs, "error:") {
@@ -268,6 +287,7 @@ func TestGuardBadRevision(t *testing.T) {
 }
 
 func TestGuardParseErrorIsAFailure(t *testing.T) {
+	t.Parallel()
 	dir := guardRepo(t, map[string]string{"a.wsk": "fn f(a Int) Int {\n  a\n}\n"})
 	writeGuardFile(t, dir, "a.wsk", "fn f(a Int Int {\n")
 	_, errs, code := guardIn(t, dir, "-since", "HEAD")
@@ -277,6 +297,7 @@ func TestGuardParseErrorIsAFailure(t *testing.T) {
 }
 
 func TestGuardHelpAndUsageMentionIt(t *testing.T) {
+	t.Parallel()
 	got := helpText(t, "guard")
 	for _, word := range []string{"beg", "vow", "pounce", "meow", "nab"} {
 		if strings.Contains(got, word) {

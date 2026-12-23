@@ -40,6 +40,7 @@ fn f(n Int, lo Int, hi Int, xs List[Int], x Float, u UInt, c Rune, s String, m I
 // The bounds and orders a function's requires states in simple shapes are
 // handed to its trial, to narrow the generators; the rest are not.
 func TestATrialIsHandedTheShapesOfTheRequires(t *testing.T) {
+	t.Parallel()
 	code, notTried := generateTrial(t, shapesSource, "f")
 	if notTried["f"] != "" {
 		t.Fatalf("f is not tried: %s", notTried["f"])
@@ -68,6 +69,7 @@ func TestATrialIsHandedTheShapesOfTheRequires(t *testing.T) {
 // The inputs the solver finds for a function are handed to its trial, as Go
 // values, to run first; one that Go cannot write is left out.
 func TestATrialIsHandedTheInputsTheSolverFound(t *testing.T) {
+	t.Parallel()
 	prog, ti := check(t, `fn g(n Int, xs List[String], x Float, u UInt, c Rune, b Bool) Int
   requires n > 7
   ensures result > 0
@@ -108,6 +110,7 @@ func TestATrialIsHandedTheInputsTheSolverFound(t *testing.T) {
 // calls it narrows nothing: the trial keeps every list and lets the requires
 // refuse what it refuses.
 func TestALenOfTheProgramsOwnNarrowsNothing(t *testing.T) {
+	t.Parallel()
 	src := "fn len(xs List[Int]) Int {\n  0\n}\n\n" +
 		"fn f(xs List[Int]) List[Int]\n  requires len(xs) == 0\n  ensures result == []\n{\n  xs\n}\n"
 	code, notTried := generateTrial(t, src, "f")

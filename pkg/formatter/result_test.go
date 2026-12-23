@@ -6,6 +6,7 @@ import (
 
 // A ? sits against what it follows, and the next thing keeps its space (#254).
 func TestFormatWritesQuestionAgainstItsOperand(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		in, want string
 	}{

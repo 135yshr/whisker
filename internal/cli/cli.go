@@ -132,6 +132,8 @@ func Main(b BuildInfo) {
 		runExportCommand(args[1:])
 	case "prove":
 		runProveCommand(args[1:])
+	case "lean":
+		runLeanCommand(args[1:])
 	default:
 		// Treat as "run" if the argument looks like a file
 		if len(args) >= 1 && args[0] != "" && args[0][0] != '-' {
@@ -327,7 +329,7 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 		}
 	}
 
-	useSolver(c)
+	useSolver(c, 0)
 	hasFailure := false
 	for _, f := range files {
 		fmt.Fprintf(os.Stdout, "=== Testing %s ===\n", f)
@@ -343,19 +345,15 @@ func runTestCommand(c *compiler.Compiler, args []string) {
 
 // useSolver has the contracts c tries run first the inputs z3 finds to
 // satisfy each function's requires, when z3 is on the PATH. Without it they
-// run generated inputs alone, as they do on a machine with no z3.
-func useSolver(c *compiler.Compiler) {
+// run generated inputs alone, as they do on a machine with no z3. timeout is
+// how long the solver is given for one function's inputs; zero keeps the
+// compiler's own (see compiler.SetSolveTimeout).
+func useSolver(c *compiler.Compiler, timeout time.Duration) {
 	if z3, err := verify.FindSolver(); err == nil {
 		c.SetSolver(z3)
-		c.SetSolveTimeout(solveTimeout)
+		c.SetSolveTimeout(timeout)
 	}
 }
-
-// solveTimeout is how long useSolver gives the solver for one function's
-// inputs; zero keeps the compiler's own (see compiler.SetSolveTimeout). A test
-// that counts the inputs found sets it, so that a busy machine does not
-// change the count.
-var solveTimeout time.Duration
 
 // reportTestError says what went wrong with a test file, unless the file's own
 // test binary has already said it.
@@ -677,8 +675,11 @@ func isPattern(p string) bool {
 		strings.HasSuffix(p, string(filepath.Separator)+"...")
 }
 
-func printUsage() {
-	fmt.Fprintln(errOut, `Whisker Language Compiler
+func printUsage() { writeUsage(errOut) }
+
+// writeUsage writes the tool's usage to w.
+func writeUsage(w io.Writer) {
+	fmt.Fprintln(w, `Whisker Language Compiler
 
 Usage:
   whisker <command> [arguments]
@@ -696,6 +697,7 @@ Commands:
   export lean <file> [-o out]  Write pure functions and contracts as Lean 4
   export go <file> -o <dir>    Write pure functions as a Go package to import
   prove <file> [-o out]        Have an AI prove the contracts in Lean, checked by Lean
+  lean path                    Build Whisker's Lean library, print the LEAN_PATH for lean
   version                      Show version info
   help [command]               Show help for a command
 
@@ -708,6 +710,18 @@ Use "whisker help <command>" for more information about a command.`)
 }
 
 func printSubcommandHelp(cmd string) {
+	text, ok := subcommandHelp(cmd)
+	if !ok {
+		fmt.Fprintf(errOut, "error: Unknown command %q\n\n", cmd)
+		printUsage()
+		os.Exit(1)
+	}
+	fmt.Fprintln(errOut, text)
+}
+
+// subcommandHelp answers the help of the command cmd, and false when there is
+// no such command.
+func subcommandHelp(cmd string) (string, bool) {
 	helps := map[string]string{
 		"run": `Usage: whisker run <file.wsk> [program arguments...]
 
@@ -843,10 +857,10 @@ builtin is not written yet, and a function that calls one is skipped, the builti
 named.
 
 A call of a function of strings, unicode or unicode/utf8 that verify models, from Go
-or from Whisker, is a call of its Lean model (strings.Index s sub), which the file
-writes once, with the models it calls and their lemmas (strings.Join_Split, which
-proves join(split(s, sep), sep) == s), ahead of its definitions. Each works on bytes
-as Go does, strings that are not valid UTF-8 included. A call of regexp,
+or from Whisker, is a call of its Lean model (strings.Index s sub) in Whisker's Lean
+library, which the file then imports (import Whisker.Std), with the models' lemmas
+(strings.Join_Split proves join(split(s, sep), sep) == s). Each works on bytes as Go
+does, strings that are not valid UTF-8 included. A call of regexp,
 encoding/json or time skips the function: their models are left to issues of their
 own.
 
@@ -912,6 +926,8 @@ Examples:
   whisker export go order-rules.wsk -o internal/rules
   whisker export go order-rules.wsk -o internal/rules -package rules`,
 
+		"lean": leanPathHelp,
+
 		"prove": `Usage: whisker prove <file.wsk> [-o out.lean] [-ai command] [-lean path] [-tries n] [-seed n] [-no-try]
        whisker prove -check <proofs.lean> <file.wsk> [-lean path] [-seed n]
 
@@ -963,8 +979,11 @@ the smallest such input is reported:
 
   differs from Go: lib.Clamp (lib/clamp.go:4) on x = 11: Go returns 110, Lean returns 11 (seed 5)
 
-A definition that takes or gives a type no input is drawn of yet (a struct or sum
-type of the program, an Option or a Result) is not compared: a line names it, and why.
+Left out of the comparison, each named on a line with why, are: a Whisker function
+that takes or gives a value of a Go type, or the empty value of a Go function
+that gives only an error; a Go function that takes or
+gives an error, or a value that holds one, or that gives no result or several; and
+a definition of a type made of more than 1000 types.
 
 To compare, prove builds the program and runs it, as verify does: its functions with
 none of the top level's effects, and the Go functions of your module it calls. The
@@ -1005,7 +1024,8 @@ The file imports Whisker's Lean library (import Whisker), which declares the def
 and a string's bytes and holds lemmas and the tactic whisker for the proofs:
 whisker [clamp, lib.Clamp] unfolds the definitions given and closes what is left of
 the range checks and Go's integers with omega and grind, and whisker_norm only
-rewrites. Its sources are built into whisker: prove builds them with your Lean the
+rewrites. A file that calls a model of Go's strings, unicode or unicode/utf8 imports
+Whisker.Std too. The library's sources are built into whisker: prove builds them with your Lean the
 first time, with no network, in your cache folder (whisker/lean, one folder for each
 version of whisker and each Lean, built once), and puts that folder on Lean's path.
 It needs Lean 4.37.1 up to, but not including, 4.38.0: with another Lean, prove and
@@ -1217,12 +1237,7 @@ Examples:
 	}
 
 	text, ok := helps[cmd]
-	if !ok {
-		fmt.Fprintf(errOut, "error: Unknown command %q\n\n", cmd)
-		printUsage()
-		os.Exit(1)
-	}
-	fmt.Fprintln(errOut, text)
+	return text, ok
 }
 
 // stdWriter writes to the writer w gives at the time of writing, so that a

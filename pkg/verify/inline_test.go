@@ -28,6 +28,7 @@ func helpers(n int, twice bool) string {
 // Whether a callee without a contract translates on its own is asked once
 // for each, so a long chain of them is read at once, and expanded whole.
 func TestALongChainOfCalleesWithoutContractsIsReadAtOnce(t *testing.T) {
+	t.Parallel()
 	src := helpers(30, false) + "fn f(n Int) Int\n  ensures result == n\n{\n  h30(n)\n}\n"
 	start := time.Now()
 	v := mustTranslate(t, src, "f")
@@ -43,6 +44,7 @@ func TestALongChainOfCalleesWithoutContractsIsReadAtOnce(t *testing.T) {
 // tree of every path. Past a number of bodies, a call stays what its contract
 // says, nothing, so the translation ends; a small tree is still expanded.
 func TestATreeOfCalleesWithoutContractsIsExpandedUpToABound(t *testing.T) {
+	t.Parallel()
 	src := helpers(3, true) + "fn f(n Int) Int\n  ensures result == n\n{\n  h3(n)\n}\n"
 	if rep := solveWith(t, mustTranslate(t, src, "f")); rep.Status != verify.Proved {
 		t.Fatalf("a small tree: got %+v", rep)

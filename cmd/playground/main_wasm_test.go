@@ -26,6 +26,7 @@ func play(t *testing.T, source string) result {
 // A program that calls a Go package the playground carries runs, in the build
 // that is shipped.
 func TestPlaygroundCallsGo(t *testing.T) {
+	t.Parallel()
 	r := play(t, "import go \"strings\"\n\nprint(strings.toUpper(\"whisker\"))\n")
 	if r.Error != "" || r.Output != "WHISKER\n" {
 		t.Errorf("output %q, error %q", r.Output, r.Error)
@@ -35,6 +36,7 @@ func TestPlaygroundCallsGo(t *testing.T) {
 // A package it does not carry is refused before anything runs, with the list
 // of those it does and how to run the program with the command line.
 func TestPlaygroundRefusesOtherGoPackages(t *testing.T) {
+	t.Parallel()
 	r := play(t, "print(\"before\")\nimport go \"net/http\"\n")
 	if r.Output != "" {
 		t.Errorf("printed %q before refusing", r.Output)

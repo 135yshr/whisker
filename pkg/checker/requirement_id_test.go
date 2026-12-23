@@ -6,6 +6,7 @@ import (
 )
 
 func TestTheSameRequirementIDTwiceIsAnError(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `fn f(x Int) Int
   ensures "PASSWORD-2": result > 0
 {
@@ -26,6 +27,7 @@ fn g(x Int) Int
 }
 
 func TestTwoRequirementIDsThatBecomeOneNameAreAnError(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `fn f(x Int) Int
   ensures "PASSWORD-2": result > 0
   ensures "PASSWORD_2": result > -1
@@ -40,6 +42,7 @@ func TestTwoRequirementIDsThatBecomeOneNameAreAnError(t *testing.T) {
 }
 
 func TestDistinctRequirementIDsAreAccepted(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `fn f(x Int) Int
   requires "PASSWORD-1": x > 0
   ensures "PASSWORD-2": result > 0
@@ -55,6 +58,7 @@ func TestDistinctRequirementIDsAreAccepted(t *testing.T) {
 
 // A function inside another is held to the same rule.
 func TestARequirementIDInANestedFunctionCounts(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `fn f(x Int) Int
   ensures "A-1": result > 0
 {
@@ -74,6 +78,7 @@ func TestARequirementIDInANestedFunctionCounts(t *testing.T) {
 // An ID with no character a Lean name takes is named req__, so two such IDs
 // become one name, and are refused as any two are.
 func TestTwoIDsOfNoNameCharacterAreAnError(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `fn f(x Int) Int
   ensures "-": result > 0
   ensures "要": result > -1
@@ -89,6 +94,7 @@ func TestTwoIDsOfNoNameCharacterAreAnError(t *testing.T) {
 // A function declared inside a lambda in a contract clause is held to the
 // same rule as one declared in a body.
 func TestARequirementIDInAFunctionInAClauseCounts(t *testing.T) {
+	t.Parallel()
 	got := contractErrs(t, `fn f() Bool
   requires (fn() {
     fn g() Bool
@@ -101,5 +107,23 @@ func TestARequirementIDInAFunctionInAClauseCounts(t *testing.T) {
 `)
 	if !strings.Contains(got, `requirement ID "DUP"`) {
 		t.Errorf("errors:\n%s", got)
+	}
+}
+
+// An ID that starts as the markers of a proof file do is refused, whatever its
+// case and the spaces before it, so that no output can write a marker of it.
+func TestARequirementIDThatStartsAsAMarkerIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{"whisker: end", "whisker:", "  Whisker: proof x", "WHISKER:lemmas", `\twhisker: end`} {
+		got := contractErrs(t, "fn f(x Int) Int\n  requires \""+id+"\": x > 0\n{\n  x\n}\n")
+		if !strings.Contains(got, `starts with "whisker:"`) {
+			t.Errorf("ID %q: errors:\n%s", id, got)
+		}
+	}
+	for _, id := range []string{"whisker", "whisker-1: a", "the whisker: one"} {
+		got := contractErrs(t, "fn f(x Int) Int\n  ensures \""+id+"\": result == x\n{\n  x\n}\n")
+		if got != "" {
+			t.Errorf("ID %q: errors:\n%s", id, got)
+		}
 	}
 }

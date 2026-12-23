@@ -14,6 +14,7 @@ import (
 )
 
 func TestCallGoReadsWhatComesBack(t *testing.T) {
+	t.Parallel()
 	type point struct {
 		X, Y     int
 		Label    string
@@ -46,6 +47,7 @@ func TestCallGoReadsWhatComesBack(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := rt.CallGo(tt.name, tt.fn, tt.args...); got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
 			}
@@ -72,6 +74,7 @@ func TestCallGoReadsWhatComesBack(t *testing.T) {
 
 // A trailing error is the failure itself, not part of the answer.
 func TestCallGoTurnsAnErrorIntoAnErrOfItsText(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("read", func() (string, error) {
 		return "", errors.New("no such file")
 	})
@@ -86,6 +89,7 @@ func TestCallGoTurnsAnErrorIntoAnErrOfItsText(t *testing.T) {
 }
 
 func TestCallGoPassesOnWhatSucceeded(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("read", func() (string, error) { return "hi", nil })
 	if _, failed := errOf(got); failed {
 		t.Error("a call that worked should not be an Err")
@@ -99,6 +103,7 @@ func TestCallGoPassesOnWhatSucceeded(t *testing.T) {
 // A function asking for a context is given one rather than being asked for it
 // in Whisker, where there is nothing to pass.
 func TestCallGoSuppliesAContext(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("wait", func(ctx context.Context, n int) (int, error) {
 		if ctx == nil {
 			return 0, errors.New("no context")
@@ -116,6 +121,7 @@ func TestCallGoSuppliesAContext(t *testing.T) {
 }
 
 func TestCallGoCountsTheArguments(t *testing.T) {
+	t.Parallel()
 	got := defectOf(t, func() rt.Value {
 		return rt.CallGo("twice", func(n int) int { return n }, rt.NewInt(1), rt.NewInt(2))
 	})
@@ -130,6 +136,7 @@ func TestCallGoCountsTheArguments(t *testing.T) {
 }
 
 func TestCallGoSaysWhenAnArgumentIsTheWrongShape(t *testing.T) {
+	t.Parallel()
 	got := defectOf(t, func() rt.Value {
 		return rt.CallGo("twice", func(n int) int { return n }, rt.NewString("tama"))
 	})
@@ -169,6 +176,7 @@ func (c *probeClient) Describe(_ context.Context, in *probeInput) (*probeOutput,
 }
 
 func TestCallGoMethodOnAHeldClient(t *testing.T) {
+	t.Parallel()
 	client := rt.NewOpaque("probe.Client", &probeClient{region: "ap-northeast-1"})
 
 	got := rt.CallGoMethod(context.Background(), client, "Describe",
@@ -193,6 +201,7 @@ func TestCallGoMethodOnAHeldClient(t *testing.T) {
 }
 
 func TestCallGoMethodPassesOnAFailure(t *testing.T) {
+	t.Parallel()
 	client := rt.NewOpaque("probe.Client", &probeClient{})
 
 	got := rt.CallGoMethod(context.Background(), client, "Describe",
@@ -223,6 +232,7 @@ func defectOf(t *testing.T, fn func() rt.Value) rt.Value {
 }
 
 func TestCallGoMethodSaysWhenThereIsNoSuchMethod(t *testing.T) {
+	t.Parallel()
 	client := rt.NewOpaque("probe.Client", &probeClient{})
 
 	got := defectOf(t, func() rt.Value { return rt.CallGoMethod(context.Background(), client, "Nope") })
@@ -237,6 +247,7 @@ func TestCallGoMethodSaysWhenThereIsNoSuchMethod(t *testing.T) {
 }
 
 func TestCallGoMethodNeedsSomethingToCallOn(t *testing.T) {
+	t.Parallel()
 	got := defectOf(t, func() rt.Value {
 		return rt.CallGoMethod(context.Background(), rt.NewString("tama"), "Describe")
 	})
@@ -249,6 +260,7 @@ func TestCallGoMethodNeedsSomethingToCallOn(t *testing.T) {
 // A Dict naming something the record has not is a mistake worth saying,
 // rather than a value quietly dropped.
 func TestCallGoRefusesAnUnknownField(t *testing.T) {
+	t.Parallel()
 	client := rt.NewOpaque("probe.Client", &probeClient{})
 
 	got := defectOf(t, func() rt.Value {
@@ -267,6 +279,7 @@ func TestCallGoRefusesAnUnknownField(t *testing.T) {
 
 // Something being carried goes back into the next call exactly as it came.
 func TestAHeldThingGoesBackInUntouched(t *testing.T) {
+	t.Parallel()
 	c := &probeClient{region: "eu-west-1"}
 	held := rt.NewOpaque("probe.Client", c)
 
@@ -278,6 +291,7 @@ func TestAHeldThingGoesBackInUntouched(t *testing.T) {
 }
 
 func TestCallGoNeedsAFunction(t *testing.T) {
+	t.Parallel()
 	if _, failed := rt.AsFailure(defectOf(t, func() rt.Value { return rt.CallGo("nope", 42) })); !failed {
 		t.Error("calling a number should be a defect")
 	}
@@ -287,6 +301,7 @@ func TestCallGoNeedsAFunction(t *testing.T) {
 // back. A client has its state to itself, so reading it as a record would give
 // an empty Dict and nothing left to call.
 func TestAClientComesBackAsSomethingToCallOn(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("new_client", func() *probeClient {
 		return &probeClient{region: "eu-west-1"}
 	})
@@ -313,6 +328,7 @@ func TestAClientComesBackAsSomethingToCallOn(t *testing.T) {
 // A record still comes back as a record: it has fields to read, so reading
 // them is the useful thing.
 func TestARecordStillComesBackAsADict(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("describe", func() *probeOutput {
 		return &probeOutput{Arn: "arn:tama", UserId: "AIDA"}
 	})
@@ -329,6 +345,7 @@ func TestARecordStillComesBackAsADict(t *testing.T) {
 // A String goes where Go wants a []byte, and a []byte from Go comes back as the
 // String it spells: that is what os.writeFile and os.readFile need.
 func TestBytesCrossBothWaysAsText(t *testing.T) {
+	t.Parallel()
 	t.Run("going in", func(t *testing.T) {
 		got := rt.CallGo("count", func(p []byte) int { return len(p) }, rt.NewString("tama"))
 		if got.String() != "4" {
@@ -365,6 +382,7 @@ func TestBytesCrossBothWaysAsText(t *testing.T) {
 // A bool parameter takes a bool. Reading the truthiness of anything else would
 // send the string "hairball" in as true.
 func TestABoolParameterTakesOnlyABool(t *testing.T) {
+	t.Parallel()
 	got := defectOf(t, func() rt.Value {
 		return rt.CallGo("flag", func(b bool) bool { return b }, rt.NewString("hairball"))
 	})
@@ -377,6 +395,7 @@ func TestABoolParameterTakesOnlyABool(t *testing.T) {
 // A number too big for the Go type it is going into is a mistake worth saying,
 // rather than a different number arriving.
 func TestANumberThatWouldNotFitIsRefused(t *testing.T) {
+	t.Parallel()
 	got := defectOf(t, func() rt.Value {
 		return rt.CallGo("byte", func(b uint8) uint8 { return b }, rt.NewInt(300))
 	})
@@ -391,6 +410,7 @@ func TestANumberThatWouldNotFitIsRefused(t *testing.T) {
 }
 
 func TestAVariadicFunctionTakesWhatItIsGiven(t *testing.T) {
+	t.Parallel()
 	total := func(label string, n ...int) string {
 		sum := 0
 		for _, each := range n {
@@ -429,6 +449,7 @@ func TestAVariadicFunctionTakesWhatItIsGiven(t *testing.T) {
 // could have said it failed, is an Err like any other rather than the end of
 // the program.
 func TestAPanicIsAFailureRatherThanTheEnd(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("boom", func() (int, error) { panic("nyaaa") })
 
 	f, failed := errOf(got)
@@ -450,6 +471,7 @@ func (e *ownError) Error() string { return e.why }
 // A library that returns its own error type rather than the error interface
 // still fails the call, and a nil one of those is still no failure.
 func TestAnErrorOfItsOwnTypeIsStillTheFailure(t *testing.T) {
+	t.Parallel()
 	t.Run("something went wrong", func(t *testing.T) {
 		got := rt.CallGo("read", func() (string, *ownError) {
 			return "", &ownError{why: "no such file"}
@@ -473,6 +495,7 @@ func TestAnErrorOfItsOwnTypeIsStillTheFailure(t *testing.T) {
 
 // A time goes out as text, so that text is what it goes back in as.
 func TestATimeMakesTheRoundTrip(t *testing.T) {
+	t.Parallel()
 	when := rt.CallGo("now", func() time.Time { return time.Unix(0, 0).UTC() })
 
 	got := rt.CallGo("year", func(at time.Time) int { return at.Year() }, when)
@@ -485,6 +508,7 @@ func TestATimeMakesTheRoundTrip(t *testing.T) {
 // A member call is written the same way whatever it lands on, so which it is
 // gets told apart here rather than where it is written.
 func TestCallMemberTellsApartWhatItLandsOn(t *testing.T) {
+	t.Parallel()
 	t.Run("a method on something held", func(t *testing.T) {
 		held := rt.NewOpaque("probe.Client", &probeClient{region: "ap-northeast-1"})
 
@@ -516,6 +540,7 @@ func TestCallMemberTellsApartWhatItLandsOn(t *testing.T) {
 // FromGo is how a Go package's own values — its constants, its variables —
 // come across.
 func TestFromGoReadsAPlainValue(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		v    any
@@ -528,6 +553,7 @@ func TestFromGoReadsAPlainValue(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := rt.FromGo(tt.v); got.String() != tt.want {
 				t.Errorf("got %q, want %q", got.String(), tt.want)
 			}
@@ -538,6 +564,7 @@ func TestFromGoReadsAPlainValue(t *testing.T) {
 // A great many Go functions take an empty interface — Sprintf, Marshal — and
 // what goes in is the plain Go value behind the Whisker one.
 func TestAnEmptyInterfaceTakesThePlainValue(t *testing.T) {
+	t.Parallel()
 	t.Run("several of them", func(t *testing.T) {
 		got := rt.CallGo("sprintf", fmt.Sprintf,
 			rt.NewString("%s has %d"), rt.NewString("tama"), rt.NewInt(4))
@@ -580,6 +607,7 @@ func TestAnEmptyInterfaceTakesThePlainValue(t *testing.T) {
 // An interface with methods is another matter: only something held from Go can
 // satisfy one, so a Whisker value is refused rather than guessed at.
 func TestAnInterfaceWithMethodsNeedsSomethingThatHasThem(t *testing.T) {
+	t.Parallel()
 	got := defectOf(t, func() rt.Value {
 		return rt.CallGo("write", func(w io.Writer) int { return 0 }, rt.NewString("tama"))
 	})
@@ -598,6 +626,7 @@ type settings struct {
 }
 
 func TestARecordGoesOnAsItselfAsWellAsBeingRead(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("load", func() settings {
 		return settings{Region: "eu-west-1", Log: nil}
 	})
@@ -623,6 +652,7 @@ func TestARecordGoesOnAsItselfAsWellAsBeingRead(t *testing.T) {
 // Checking a field would not tell the two apart, and a call that changes
 // something has to change the thing the program holds.
 func TestAPointerToARecordGoesOnAsTheSamePointer(t *testing.T) {
+	t.Parallel()
 	held := &settings{Region: "ap-northeast-1"}
 	made := rt.CallGo("load", func() *settings { return held })
 
@@ -640,6 +670,7 @@ func TestAPointerToARecordGoesOnAsTheSamePointer(t *testing.T) {
 // A record kept as a pointer, asked for by value, is copied — which is what
 // passing by value means, so nothing is lost that was there.
 func TestAPointerAskedForByValueIsCopied(t *testing.T) {
+	t.Parallel()
 	held := &settings{Region: "ap-northeast-1"}
 	made := rt.CallGo("load", func() *settings { return held })
 
@@ -652,6 +683,7 @@ func TestAPointerAskedForByValueIsCopied(t *testing.T) {
 // And a record kept by value, asked for as a pointer, gets one made for it:
 // there was no pointer to keep, so a new one loses nothing.
 func TestARecordAskedForAsAPointerGetsOne(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("load", func() settings {
 		return settings{Region: "ap-northeast-1"}
 	})
@@ -665,6 +697,7 @@ func TestARecordAskedForAsAPointerGetsOne(t *testing.T) {
 // A Dict a program wrote itself came from nothing, so it is built into the
 // record as before.
 func TestADictAProgramWroteIsStillBuilt(t *testing.T) {
+	t.Parallel()
 	got := rt.CallGo("use", func(in probeInput) string { return in.Name },
 		rt.NewMap(map[string]rt.Value{"name": rt.NewString("tama")}))
 
@@ -675,6 +708,7 @@ func TestADictAProgramWroteIsStillBuilt(t *testing.T) {
 
 // What it came from is only used for the very type it came from.
 func TestWhatItCameFromIsNotUsedForAnotherType(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("load", func() settings {
 		return settings{Region: "eu-west-1"}
 	})
@@ -703,6 +737,7 @@ type tags map[string]string
 func (t tags) Only(k string) string { return t[k] }
 
 func TestWhatWasReadOutOfGoIsStillCalledOn(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		fn     any
@@ -724,6 +759,7 @@ func TestWhatWasReadOutOfGoIsStillCalledOn(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			made := rt.CallGo("load", tt.fn)
 
 			// What it reads as is what it always read as.
@@ -743,6 +779,7 @@ func TestWhatWasReadOutOfGoIsStillCalledOn(t *testing.T) {
 // second — and a call given the text back would be given the wrong moment
 // without anything going wrong to show for it.
 func TestATimeGoesOnAsTheTimeItWasRatherThanAsItsText(t *testing.T) {
+	t.Parallel()
 	when := rt.CallGo("now", func() time.Time {
 		return time.Date(2026, 1, 2, 3, 4, 5, 500_000_000, time.UTC)
 	})
@@ -761,6 +798,7 @@ func TestATimeGoesOnAsTheTimeItWasRatherThanAsItsText(t *testing.T) {
 // call gave back, and saying it came from somewhere would say there is more to
 // it than there is.
 func TestWhatIsAllThereRemembersNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		of   rt.Value
@@ -776,6 +814,7 @@ func TestWhatIsAllThereRemembersNothing(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			o, ok := tt.of.(rt.Origin)
 			if !ok {
 				t.Fatalf("%s cannot remember at all", tt.of.Type())
@@ -800,6 +839,7 @@ func TestWhatIsAllThereRemembersNothing(t *testing.T) {
 // What was read out of Go is named as Go names it when a member is asked for
 // that it does not have, since that is the thing the member was looked for on.
 func TestWhatWasReadSaysWhatItIsWhenThereIsNoSuchMember(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("load", func() dial { return dial{Region: "eu-west-1"} })
 
 	got := defectOf(t, func() rt.Value { return rt.CallMember(made, "purr") })
@@ -823,6 +863,7 @@ func (n nanos) String() string { return fmt.Sprintf("%dns", int64(n)) }
 // read out of Go is something from Go. Being read is not what should stop it
 // answering for the interface it implements.
 func TestWhatWasReadSatisfiesAnInterfaceItImplements(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("wait", func() nanos { return nanos(5) })
 
 	if made.String() != "5" {
@@ -840,6 +881,7 @@ func TestWhatWasReadSatisfiesAnInterfaceItImplements(t *testing.T) {
 // handed to json.Marshal needs: the names are Go's, as they are in Go. A Dict
 // a program wrote itself has no Go value behind it and goes on as a plain map.
 func TestAnEmptyInterfaceTakesWhatWasReadAsItself(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("load", func() dial { return dial{Region: "eu-west-1"} })
 
 	marshal := func(v any) (string, error) {
@@ -870,6 +912,7 @@ func (l *ledger) Find() *ledger { return nil }
 // with nowhere to show; a new value next to the old one is how a language whose
 // values do not change says that something happened.
 func TestAMethodWithNothingToSayGivesBackWhatItWasCalledOn(t *testing.T) {
+	t.Parallel()
 	made := rt.CallGo("open", func() *ledger { return &ledger{N: 1} })
 
 	t.Run("a method that returns nothing", func(t *testing.T) {
@@ -914,6 +957,7 @@ func TestAMethodWithNothingToSayGivesBackWhatItWasCalledOn(t *testing.T) {
 // A handle is not read, so there is nothing to read again. Giving back the same
 // handle is what lets one call follow another.
 func TestAMethodWithNothingToSayGivesBackTheHandleItself(t *testing.T) {
+	t.Parallel()
 	held := rt.NewOpaque("probe.Ledger", &ledger{})
 
 	got := rt.CallMember(held, "inc")
@@ -927,6 +971,7 @@ func TestAMethodWithNothingToSayGivesBackTheHandleItself(t *testing.T) {
 // through — a function in its own right, which can be piped into or handed to
 // map. That is what a language of values has instead of a chain of calls.
 func TestAMemberReadRatherThanCalledIsAFunction(t *testing.T) {
+	t.Parallel()
 	t.Run("on something held", func(t *testing.T) {
 		held := rt.NewOpaque("probe.Client", &probeClient{region: "ap-northeast-1"})
 
@@ -979,6 +1024,7 @@ func TestAMemberReadRatherThanCalledIsAFunction(t *testing.T) {
 // A member that is not there fails where it is written, rather than when the
 // function it would have been is called.
 func TestReadingAMemberThatIsNotThere(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		of   rt.Value
@@ -992,6 +1038,7 @@ func TestReadingAMemberThatIsNotThere(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got := defectOf(t, func() rt.Value { return rt.GetMember(tt.of, "purr") })
 
 			f, failed := rt.AsFailure(got)

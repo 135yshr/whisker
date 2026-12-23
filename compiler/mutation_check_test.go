@@ -1,38 +1,28 @@
 package compiler_test
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/135yshr/whisker/compiler"
 )
 
-// captureStdout runs f and answers what it wrote to standard output.
-func captureStdout(t *testing.T, f func()) string {
-	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := os.Stdout
-	os.Stdout = w
-	done := make(chan string)
-	go func() {
-		b, _ := io.ReadAll(r)
-		done <- string(b)
-	}()
-	defer func() { os.Stdout = old }()
-	f()
-	w.Close()
-	os.Stdout = old
-	return <-done
+// mutationOutput runs c.RunMutationTest with c's standard output going to a
+// buffer, and answers what was written there.
+func mutationOutput(c *compiler.Compiler, src string, tests []string) (string, error) {
+	var out syncBuffer
+	c.SetOutput(&out, nil)
+	err := c.RunMutationTest(src, tests)
+	return out.String(), err
 }
 
 // `whisker test -mutate` generates code from a program that no checker has seen
 // unless it is run: a `?` is only a match once the checker has desugared it.
 // Without the checker the generated code has no `?` to run.
 func TestMutationRunsTheCheckerSoATryIsDesugared(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src := filepath.Join(dir, "guard.wsk")
 	test := filepath.Join(dir, "guard_test.wsk")
@@ -57,10 +47,7 @@ fn twice(x Int) Result[Int, String] {
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var runErr error
-	out := captureStdout(t, func() {
-		runErr = whiskerCompiler().RunMutationTest(src, []string{test})
-	})
+	out, runErr := mutationOutput(whiskerCompiler(), src, []string{test})
 	if runErr != nil {
 		t.Fatalf("RunMutationTest: %v\n%s", runErr, out)
 	}
@@ -86,10 +73,7 @@ func runMutation(t *testing.T, source, test string) string {
 	if err := os.WriteFile(tst, []byte(test), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var runErr error
-	out := captureStdout(t, func() {
-		runErr = whiskerCompiler().RunMutationTest(src, []string{tst})
-	})
+	out, runErr := mutationOutput(whiskerCompiler(), src, []string{tst})
 	if runErr != nil {
 		t.Fatalf("RunMutationTest: %v\n%s", runErr, out)
 	}
@@ -99,6 +83,7 @@ func runMutation(t *testing.T, source, test string) string {
 // With type information a typed function is generated from typed code, which
 // has to honor the mutants too: a test that checks the sum kills them both.
 func TestMutationKillsMutantsInATypedFunction(t *testing.T) {
+	t.Parallel()
 	out := runMutation(t,
 		"fn add(a Int, b Int) Int {\n  a + b\n}\n",
 		"testAdd := test(\"test_add\", fn() {\n  assertEq(add(2, 3), 5, \"sum\")\n})\n")
@@ -110,6 +95,7 @@ func TestMutationKillsMutantsInATypedFunction(t *testing.T) {
 // A returned Err is an ordinary value, and the test that expects it kills the
 // mutants that change it.
 func TestMutationKillsMutantsAroundAReturnedErr(t *testing.T) {
+	t.Parallel()
 	out := runMutation(t,
 		"fn check(x Int) Result[Int, String] {\n  if x < 0 {\n    Err(\"neg\")\n  } else {\n    Ok(x + 1)\n  }\n}\n",
 		"testCheck := test(\"test_check\", fn() {\n  assertEq(check(1), Ok(2))\n  assertEq(check(-5), Err(\"neg\"))\n  assertEq(check(0), Ok(1))\n})\n")
@@ -122,6 +108,7 @@ func TestMutationKillsMutantsAroundAReturnedErr(t *testing.T) {
 // generated as statements rather than as a value: a test that tells the lengths
 // apart kills the mutants.
 func TestMutationKillsListLengthSwaps(t *testing.T) {
+	t.Parallel()
 	out := runMutation(t,
 		"fn shape(xs List[Int]) String {\n  match xs {\n    [] => \"none\",\n    [a] => \"one\",\n    [a, .._] => \"many\"\n  }\n}\n",
 		"testShape := test(\"test_shape\", fn() {\n  assertEq(shape([]), \"none\")\n  assertEq(shape([1]), \"one\")\n  assertEq(shape([1, 2]), \"many\")\n})\n")
@@ -134,6 +121,7 @@ func TestMutationKillsListLengthSwaps(t *testing.T) {
 // The literals a pattern compares with and the elements of a tuple are
 // mutated, and a test that reads them kills the mutants.
 func TestMutationKillsMutantsInPatternsAndTuples(t *testing.T) {
+	t.Parallel()
 	out := runMutation(t,
 		"fn first(xs List[Int]) (Int, String) {\n  match xs {\n    [7, .._] => (1, \"seven\"),\n    _ => (0, \"other\")\n  }\n}\n",
 		"testFirst := test(\"test_first\", fn() {\n  assertEq(first([7, 3]), (1, \"seven\"))\n  assertEq(first([0]), (0, \"other\"))\n  assertEq(first([]), (0, \"other\"))\n})\n")
@@ -145,6 +133,7 @@ func TestMutationKillsMutantsInPatternsAndTuples(t *testing.T) {
 // A match a function returns is generated as statements, each arm returning on
 // its own; replacing what is returned has to reach it all the same.
 func TestMutationReplacesAReturnedMatch(t *testing.T) {
+	t.Parallel()
 	out := runMutation(t,
 		"fn sign(x Int) Int {\n  match x {\n    0 => 0,\n    _ => 1\n  }\n}\nfn count(xs List[Int]) Int {\n  match xs {\n    [] => 0,\n    [_, ..rest] => 1 + count(rest)\n  }\n}\nfn last(xs List[Int], d Int) Int {\n  match xs {\n    [] => d,\n    [x, ..rest] => last(rest, x)\n  }\n}\n",
 		"testSign := test(\"test_sign\", fn() {\n  assertEq(sign(0), 0)\n  assertEq(sign(5), 1)\n  assertEq(count([4, 4, 4]), 3)\n  assertEq(last([1, 2, 3], 9), 3)\n  assertEq(last([], 9), 9)\n})\n")
@@ -155,6 +144,7 @@ func TestMutationReplacesAReturnedMatch(t *testing.T) {
 
 // A program that does not check is not mutated: the checker's errors come back.
 func TestMutationReportsWhatTheCheckerRefuses(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src := filepath.Join(dir, "bad.wsk")
 	test := filepath.Join(dir, "bad_test.wsk")
@@ -164,10 +154,7 @@ func TestMutationReportsWhatTheCheckerRefuses(t *testing.T) {
 	if err := os.WriteFile(test, []byte("testF := test(\"test_f\", fn() {\n  assertEq(f(1), 2)\n})\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var runErr error
-	captureStdout(t, func() {
-		runErr = whiskerCompiler().RunMutationTest(src, []string{test})
-	})
+	_, runErr := mutationOutput(whiskerCompiler(), src, []string{test})
 	if runErr == nil || !strings.Contains(runErr.Error(), "bad.wsk:4:") {
 		t.Errorf("error = %v, want the type error", runErr)
 	}

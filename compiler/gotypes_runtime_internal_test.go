@@ -98,6 +98,7 @@ func kindOf(t types.Type, v rt.Value) string {
 // What the checker says a call gives back is what the runtime gives back, for
 // the standard library functions that stand for each row of the mapping.
 func TestTheMappingMatchesWhatTheRuntimeBuilds(t *testing.T) {
+	t.Parallel()
 	short.Skip(t)
 	str, num := rt.NewString, rt.NewInt
 	rows := []struct {

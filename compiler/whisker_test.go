@@ -18,6 +18,7 @@ func transpile(t *testing.T, source string) string {
 // TestWhiskerLoopWordsAreRetired holds each loop word of Whisker to one message
 // about what replaced them.
 func TestWhiskerLoopWordsAreRetired(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		src  string
 		want string
@@ -34,6 +35,7 @@ func TestWhiskerLoopWordsAreRetired(t *testing.T) {
 }
 
 func TestWhiskerNamesThatCompile(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		"print := 1\n",                 // a predeclared function can be bound again
 		"print := 1\nx := print + 1\n", // and read as the binding
@@ -52,6 +54,7 @@ func TestWhiskerNamesThatCompile(t *testing.T) {
 }
 
 func TestWhiskerRefusesReservedWords(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		"match := 1\n": `unexpected :=`,
 	} {
@@ -66,6 +69,7 @@ func TestWhiskerRefusesReservedWords(t *testing.T) {
 // TestWhiskerPropAndFuzzMessagesUseWhiskerTypes holds the messages about a
 // parameter that cannot be generated or fuzzed to the dialect's own type names.
 func TestWhiskerPropAndFuzzMessagesUseWhiskerTypes(t *testing.T) {
+	t.Parallel()
 	c := whiskerCompiler()
 	_, err := c.CompileTestToGo("fn propX(x Dict) {\n  assert(true)\n}\n", "p_test.wsk")
 	if err == nil {

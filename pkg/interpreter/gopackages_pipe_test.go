@@ -8,6 +8,7 @@ import (
 // A Go function is piped into as it is called: the piped value is its first
 // argument, in every form the pipe has.
 func TestGoMemberPipe(t *testing.T) {
+	t.Parallel()
 	got := runHandTable(t, `
 import go "strings"
 import go "encoding/json"
@@ -26,6 +27,7 @@ show()
 // An import inside a function is met before the program runs, as one at the top
 // is, so a package that cannot be reached refuses the whole program and not
 // the part after what it has printed.
+// Not parallel: asserts on the source position the runtime keeps in one process-wide variable (rt.Here), which other tests' programs overwrite.
 func TestRefusalOfNestedImportComesBeforeAnyOutput(t *testing.T) {
 	out, err := runGo(t, handTable(), "print(\"before\")\nfn f() Int {\n  import go \"net/http\"\n  1\n}\nprint(f())\n")
 	if out != "" || err == nil {
@@ -39,6 +41,7 @@ func TestRefusalOfNestedImportComesBeforeAnyOutput(t *testing.T) {
 // A callback that ignores its argument must not take _ for one: the
 // out-parameter is for a Go call, and a field of a struct is not one.
 func TestOutParameterIsRefusedInAStructFieldCall(t *testing.T) {
+	t.Parallel()
 	out, err := runGo(t, handTable(), `
 type Box[T] struct {
   run T

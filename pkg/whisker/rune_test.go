@@ -9,6 +9,7 @@ import (
 )
 
 func TestRuneLiteralAndType(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "fn f(a Rune) Rune { 'あ' }\n")
 	fn := prog.Stmts[0].(*ast.FuncStmt)
 	if bt, ok := fn.Params[0].TypeAnn.(*ast.BasicType); !ok || bt.Name != "rune" {
@@ -21,6 +22,7 @@ func TestRuneLiteralAndType(t *testing.T) {
 }
 
 func TestRuneLiteralValues(t *testing.T) {
+	t.Parallel()
 	cases := map[string]rune{
 		`'a'`: 'a', `'\n'`: '\n', `'\t'`: '\t', `'\r'`: '\r', `'\\'`: '\\', `'\''`: '\'',
 		`'\u{3042}'`: 'あ', `'\u{10FFFF}'`: 0x10FFFF, `'\u{0}'`: 0,
@@ -35,6 +37,7 @@ func TestRuneLiteralValues(t *testing.T) {
 }
 
 func TestRuneLiteralErrors(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		`''`:           "empty",
 		`'ab'`:         "one code point",
@@ -56,6 +59,7 @@ func TestRuneLiteralErrors(t *testing.T) {
 }
 
 func TestRunePatterns(t *testing.T) {
+	t.Parallel()
 	prog := parseWsk(t, "fn f(c Rune) Int {\n\tmatch c {\n\t\t'a' => 1\n\t\t'b'..'z' => 2\n\t\t_ => 3\n\t}\n}\n")
 	m := prog.Stmts[0].(*ast.FuncStmt).Body[0].(*ast.ReturnStmt).Value.(*ast.MatchExpr)
 	if lp, ok := m.Arms[0].Pattern.(*ast.LiteralPattern); !ok || lp.Value.(*ast.RuneLit).Value != 'a' {
@@ -67,6 +71,7 @@ func TestRunePatterns(t *testing.T) {
 }
 
 func TestLowercaseRuneIsRefused(t *testing.T) {
+	t.Parallel()
 	_, errs := whisker.Parse("fn f(a rune) Int { 1 }\n", "p.wsk")
 	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "Rune") {
 		t.Fatalf("errs = %v, want one that says to write Rune", errs)

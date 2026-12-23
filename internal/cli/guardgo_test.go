@@ -30,6 +30,7 @@ func commitGo(t *testing.T, dir, src string) {
 // why, though no .wsk file changed: the file is compared because its module's
 // Go did.
 func TestGuardReportsAGoFunctionThatIsNoLongerPure(t *testing.T) {
+	// Not parallel: names a file relative to the working directory, which is the whole process's.
 	offlineGo(t)
 	dir := goGuardRepo(t)
 	commitGo(t, dir, "package calc\n\nvar calls int\n\n// Double is twice n, and counts its calls.\nfunc Double(n int) int {\n\tcalls++\n\treturn n * 2\n}\n")
@@ -46,7 +47,7 @@ func TestGuardReportsAGoFunctionThatIsNoLongerPure(t *testing.T) {
 		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 	// Named, the file is compared the same way.
-	if out, errs, code := guardIn(t, dir, "-since", "HEAD~1", "main.wsk"); code != 1 || !strings.Contains(out, "was pure at HEAD~1 and is not now") {
+	if out, errs, code := guardInWorkingDir(t, dir, "-since", "HEAD~1", "main.wsk"); code != 1 || !strings.Contains(out, "was pure at HEAD~1 and is not now") {
 		t.Errorf("named: code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
 	}
 }
@@ -54,6 +55,7 @@ func TestGuardReportsAGoFunctionThatIsNoLongerPure(t *testing.T) {
 // A commit after which a Go function a theorem reads depends on a Go package
 // it did not is reported as an import go added would be.
 func TestGuardReportsAGoFunctionThatDependsOnANewPackage(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	dir := goGuardRepo(t)
 	commitGo(t, dir, "package calc\n\nimport \"strings\"\n\n// Double is twice n.\nfunc Double(n int) int { return n*2 + strings.Count(\"\", \"x\") }\n")
@@ -67,6 +69,7 @@ func TestGuardReportsAGoFunctionThatDependsOnANewPackage(t *testing.T) {
 // A change of the Go that keeps it pure, and reaching no other package, is
 // left to verify: guard passes.
 func TestGuardPassesAGoChangeThatKeepsItPure(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	dir := goGuardRepo(t)
 	commitGo(t, dir, "package calc\n\n// Double is twice n.\nfunc Double(n int) int { return n + n }\n")
@@ -79,6 +82,7 @@ func TestGuardPassesAGoChangeThatKeepsItPure(t *testing.T) {
 // A commit that changes only a .go file a theorem reads makes check -since
 // prove the theorem again, against the Go as it is: here it no longer holds.
 func TestCheckSinceProvesATheoremAgainWhenOnlyItsGoChanged(t *testing.T) {
+	t.Parallel()
 	needZ3(t)
 	offlineGo(t)
 	dir := goGuardRepo(t)
@@ -101,6 +105,7 @@ func TestCheckSinceProvesATheoremAgainWhenOnlyItsGoChanged(t *testing.T) {
 // A Go file whose name is not plain ASCII, which git prints quoted unless
 // asked not to, is a change of the module's Go like any other.
 func TestGuardReadsAGoFileWhoseNameIsNotASCII(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	dir := guardRepo(t, map[string]string{
 		"go.mod":       "module example.com/app\n\ngo 1.27\n",
@@ -121,6 +126,7 @@ func TestGuardReadsAGoFileWhoseNameIsNotASCII(t *testing.T) {
 // The revision's Go is read whole: a file an export-ignore attribute names,
 // which git archive would leave out, is read all the same.
 func TestGuardReadsGoThatIsExportIgnored(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	dir := guardRepo(t, map[string]string{
 		".gitattributes": "calc/calc.go export-ignore\n",
@@ -139,6 +145,7 @@ func TestGuardReadsGoThatIsExportIgnored(t *testing.T) {
 // through a constant of the function's own package: nothing of that package
 // runs, so it is no dependency.
 func TestGuardDoesNotCountAConstantAsADependency(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	for _, src := range []string{
 		"package calc\n\nimport \"unicode/utf8\"\n\nconst limit = utf8.RuneSelf\n\n// Double is twice n.\nfunc Double(n int) int { return n*2 + limit - 128 }\n",
@@ -156,6 +163,7 @@ func TestGuardDoesNotCountAConstantAsADependency(t *testing.T) {
 // A program named through a symbolic link to the repository is in the module
 // git names by the link's target: its Go is compared all the same.
 func TestGuardComparesTheGoOfAProgramNamedThroughALink(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	dir := goGuardRepo(t)
 	commitGo(t, dir, "package calc\n\nvar calls int\n\n// Double is twice n, and counts its calls.\nfunc Double(n int) int {\n\tcalls++\n\treturn n * 2\n}\n")
@@ -172,6 +180,7 @@ func TestGuardComparesTheGoOfAProgramNamedThroughALink(t *testing.T) {
 // A go.mod that is gone since the revision leaves the Go the proofs read
 // then unread now: that is no comparison, and fails rather than passes.
 func TestGuardFailsWhereTheModuleIsGone(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	dir := goGuardRepo(t)
 	gitRun(t, dir, "rm", "-q", "go.mod")
@@ -185,6 +194,7 @@ func TestGuardFailsWhereTheModuleIsGone(t *testing.T) {
 // A replace by a path that leaves the repository is read where that path is
 // from the repository, though the revision's tree is written elsewhere.
 func TestGuardReadsAReplaceOutsideTheRepository(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	root := t.TempDir()
 	writeGuardFile(t, root, "lib/go.mod", "module example.com/lib\n\ngo 1.27\n")
@@ -237,6 +247,7 @@ func guardRepoWithReplace(t *testing.T, root string, extra func(dir string)) str
 }
 
 func TestGuardIgnoresAGoModThatBuildsNothing(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	dir := guardRepoWithReplace(t, t.TempDir(), func(dir string) {
 		writeGuardFile(t, dir, "calc/testdata/broken/go.mod", "this is not a go.mod\n")
@@ -249,6 +260,7 @@ func TestGuardIgnoresAGoModThatBuildsNothing(t *testing.T) {
 }
 
 func TestGuardDoesNotEditAGoModThroughALink(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	root := t.TempDir()
 	shared := "module example.com/tools\n\ngo 1.27\n\nreplace example.com/x => ../../../x\n"
@@ -277,6 +289,7 @@ func TestGuardDoesNotEditAGoModThroughALink(t *testing.T) {
 // A type alias names the package of the type it stands for: a function that
 // comes to use one depends on that package, though it names it nowhere.
 func TestGuardCountsThePackageAnAliasStandsFor(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	dir := goGuardRepo(t)
 	commitGo(t, dir, "package calc\n\nimport \"time\"\n\ntype span = time.Duration\n\n// Double is twice n.\nfunc Double(n int) int {\n\tvar s span = span(n)\n\treturn int(s) * 2\n}\n")
@@ -289,6 +302,7 @@ func TestGuardCountsThePackageAnAliasStandsFor(t *testing.T) {
 // An alias of a type built from another package's, a slice of it here,
 // names that package too.
 func TestGuardCountsThePackageOfACompositeAlias(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	dir := goGuardRepo(t)
 	commitGo(t, dir, "package calc\n\nimport \"time\"\n\ntype spans = []time.Duration\n\n// Double is twice n.\nfunc Double(n int) int {\n\tvar s spans\n\treturn n*2 + len(s)\n}\n")
@@ -302,6 +316,7 @@ func TestGuardCountsThePackageOfACompositeAlias(t *testing.T) {
 // such as _app: a replace of its go.mod that leaves the repository is read
 // from where it is all the same.
 func TestGuardReadsAReplaceOfAModuleInAnUnderscoreDirectory(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	root := t.TempDir()
 	writeGuardFile(t, root, "lib/go.mod", "module example.com/lib\n\ngo 1.27\n")

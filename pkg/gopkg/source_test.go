@@ -23,6 +23,7 @@ func fakeLister(dir string, calls *int) gopkg.Lister {
 }
 
 func TestSourceReadsEachPackageOnce(t *testing.T) {
+	t.Parallel()
 	dir := writeFiles(t, map[string]string{"a.go": "package fake\n\nfunc Hello() {}\n"})
 	calls := 0
 	src := gopkg.NewSource(fakeLister(dir, &calls), "fake/one", "fake/two")
@@ -44,6 +45,7 @@ func TestSourceReadsEachPackageOnce(t *testing.T) {
 }
 
 func TestSourceSaysWhyAPackageCannotBeRead(t *testing.T) {
+	t.Parallel()
 	t.Run("not found", func(t *testing.T) {
 		lister := func(...string) ([]byte, error) {
 			return []byte(`{"ImportPath":"example.invalid/x","Error":{"Err":"no required module provides package"}}`), nil
@@ -65,6 +67,7 @@ func TestSourceSaysWhyAPackageCannotBeRead(t *testing.T) {
 // A Source that is lenient reports what it could not read as unavailable, which
 // a caller can tell from a package that was read and lacks a name.
 func TestLenientMarksFailuresAsUnavailable(t *testing.T) {
+	t.Parallel()
 	lister := func(...string) ([]byte, error) { return nil, fmt.Errorf("boom") }
 	_, err := gopkg.Lenient(gopkg.NewSource(lister)).Package("time")
 	if !errors.Is(err, gopkg.ErrUnavailable) || !strings.Contains(err.Error(), "boom") {
@@ -80,6 +83,7 @@ func TestLenientMarksFailuresAsUnavailable(t *testing.T) {
 
 // A real go list, against the standard library: the names the issue is about.
 func TestSourceReadsTheStandardLibrary(t *testing.T) {
+	t.Parallel()
 	src := gopkg.NewSource(gopkg.GoList(""), "time", "encoding/json", "net/url")
 	want := map[string]string{
 		"time":          "RFC3339",

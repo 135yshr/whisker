@@ -20,6 +20,7 @@ import (
 // A rejection reached through more than one call shows the path the reader
 // took, in order, not as if the first function called the last one directly.
 func TestARejectionReachedThroughSeveralCallsShowsThePath(t *testing.T) {
+	t.Parallel()
 	r := newReader(t, map[string]string{
 		"bad/bad.go":       "package bad\n\nfunc Loop(n int) int {\n\tfor n > 0 {\n\t\tn--\n\t}\n\treturn n\n}\n",
 		"viabad/viabad.go": "package viabad\n\nimport \"example.com/m/bad\"\n\nfunc H(n int) int { return bad.Loop(n) }\n",
@@ -38,6 +39,7 @@ func TestARejectionReachedThroughSeveralCallsShowsThePath(t *testing.T) {
 // An untyped constant shift count is a uint, as Go converts it: 1 << 63 fits
 // in it, and would not in int.
 func TestAnUntypedShiftCountIsAUint(t *testing.T) {
+	t.Parallel()
 	count := func(f *goreader.Func, i int) goreader.Expr {
 		t.Helper()
 		var e goreader.Expr
@@ -77,6 +79,7 @@ func TestAnUntypedShiftCountIsAUint(t *testing.T) {
 
 // Import may be called while Read is reading the same package.
 func TestImportAndReadMayRunAtOnce(t *testing.T) {
+	t.Parallel()
 	r := lib(t, "func F(a int) int { return a + 1 }")
 	var wg sync.WaitGroup
 	errs := make(chan error, 64)
@@ -105,6 +108,7 @@ func TestImportAndReadMayRunAtOnce(t *testing.T) {
 // is type checked from what Import gives, so a function of the module that
 // uses its constant is read; its own functions are not.
 func TestAPackageOfAnotherModuleUnderTheModulesPathIsOnlyImported(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write := func(name, text string) {
 		p := filepath.Join(root, filepath.FromSlash(name))
@@ -156,6 +160,7 @@ func TestAPackageOfAnotherModuleUnderTheModulesPathIsOnlyImported(t *testing.T) 
 // 4 with cgo, as C.int is, but go/types would give 8 if it took C as known. So
 // no function of the package is read, one that does not use cgo included.
 func TestAPackageThatUsesCgoIsNotRead(t *testing.T) {
+	t.Parallel()
 	r := newReader(t, map[string]string{
 		"lib/lib.go": "package lib\n\nfunc F(a int) int { return a + 1 }\n",
 		"lib/c.go":   "package lib\n\nimport \"C\"\nimport \"unsafe\"\n\ntype S struct{ x C.int }\n\nconst N = unsafe.Sizeof(S{})\n\nfunc G() uint64 { return uint64(N) }\n\nfunc H(a C.int) int { return 1 }\n",
@@ -171,6 +176,7 @@ func TestAPackageThatUsesCgoIsNotRead(t *testing.T) {
 // A package of the module that imports one that uses cgo is not read either:
 // the constants and types it takes from there are not known.
 func TestAPackageThatImportsOneThatUsesCgoIsNotRead(t *testing.T) {
+	t.Parallel()
 	r := newReader(t, map[string]string{
 		"b/b.go":     "package b\n\n// #include <stdlib.h>\nimport \"C\"\n\nconst K = 7\n",
 		"lib/lib.go": "package lib\n\nimport \"example.com/m/b\"\n\nfunc F(a int) int { return a + b.K }\n",
@@ -183,6 +189,7 @@ func TestAPackageThatImportsOneThatUsesCgoIsNotRead(t *testing.T) {
 
 // Blocks inside blocks are flattened into the function's body, in order.
 func TestDeeplyNestedBlocksAreFlattened(t *testing.T) {
+	t.Parallel()
 	const depth = 1000
 	var b strings.Builder
 	b.WriteString("func F(x int) int {\n")

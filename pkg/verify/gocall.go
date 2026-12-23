@@ -1002,19 +1002,28 @@ func (t *translator) goNode(fr *goFrame, e goreader.Expr, env map[string]val) (v
 		if err != nil {
 			return val{}, err
 		}
-		i, err := t.goExpr(fr, e.I, env)
+		var early []goOrdKey
+		defer func() {
+			for _, k := range early {
+				delete(t.goHoisted, k)
+			}
+		}()
+		if failed := t.goBeforeValue(fr, env, e.I, &early); failed != nil {
+			return val{}, failed
+		}
+		v, err := t.goExpr(fr, e.V, env)
 		if err != nil {
 			return val{}, err
 		}
-		v, err := t.goExpr(fr, e.V, env)
+		i, err := t.goExpr(fr, e.I, env)
 		if err != nil {
 			return val{}, err
 		}
 		if !x.sort.isList() || !i.sort.isInt() || !v.sort.equal(*x.sort.elem) {
 			return val{}, unsup("%s: a write to an element of something that is not a slice in %s", e.At, fr.f.Qualified)
 		}
-		// Go evaluates the slice, the index and the value, and then panics
-		// if the index is out of range.
+		// The index is computed in part before the value and read in part
+		// after it, and checked against the length last (see goBeforeValue).
 		at := t.goInRange(fr, x, i, e.At)
 		term := fmt.Sprintf("(%s %s %s %s)", t.setFun(x.sort), x.term, at, v.term)
 		t.lengthFact(x.sort, term, "", fmt.Sprintf("(%s %s)", t.lenFun(x.sort), x.term))

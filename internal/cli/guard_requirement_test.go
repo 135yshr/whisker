@@ -9,6 +9,7 @@ import (
 // changed on a clause that did not is information, and a clause removed with
 // its ID is a clause removed.
 func TestGuardRequirementIDs(t *testing.T) {
+	t.Parallel()
 	fn := func(contract string) string {
 		return "fn f(a Int) Int\n" + contract + "{\n  a\n}\n"
 	}
@@ -53,6 +54,7 @@ func TestGuardRequirementIDs(t *testing.T) {
 			`f.wsk: g: ensures result >= 0: requirement ID "F-3" removed, the clause kept`,
 		}})
 	t.Run("through git", func(t *testing.T) {
+		t.Parallel()
 		dir := guardRepo(t, map[string]string{"a.wsk": fn("  ensures \"F-1\": result >= 0\n")})
 		writeGuardFile(t, dir, "a.wsk", fn("  ensures \"F-2\": result >= 0\n"))
 		out, errs, code := guardIn(t, dir, "-since", "HEAD")
@@ -63,6 +65,7 @@ func TestGuardRequirementIDs(t *testing.T) {
 	})
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			lines, notes := guardCompareWith("f.wsk", parseGuard(t, c.old), parseGuard(t, c.new), nil)
 			if !slices.Equal(lines, c.lines) || !slices.Equal(notes, c.notes) {
 				t.Errorf("lines %q, notes %q\nwant lines %q, notes %q", lines, notes, c.lines, c.notes)

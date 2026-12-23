@@ -1555,6 +1555,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 	case *ast.IndexExpr:
 		leftType := c.inferValue(e.Left)
 		c.inferValue(e.Index)
+		c.checkListIndex(e, leftType)
 		if owner, ok := goOwnerOf(leftType); ok && owner.Repr == nil {
 			c.inferGoIndex(e, owner)
 			return types.AnyType{}
@@ -2083,7 +2084,10 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			case "runesToString":
 				c.takesArg(e, args, types.ListType{Elem: types.RuneType{}}, "a List[Rune]")
 				return types.StringType{}
-			case "join", "slice":
+			case "join":
+				return types.StringType{}
+			case "slice":
+				c.checkSliceBounds(args)
 				return types.StringType{}
 			case "upper", "lower", "trim", "replace", "pad":
 				return types.StringType{}

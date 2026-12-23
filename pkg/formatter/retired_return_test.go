@@ -18,6 +18,7 @@ func compileErrors(source string) []*whisker.ParseError {
 // [決定] bring / return are a compile error, but `fmt` still reads an old
 // source and rewrites it into one that compiles.
 func TestFormatMigratesAnOldSourceIntoOneThatCompiles(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		src string
 	}{
@@ -42,6 +43,7 @@ func TestFormatMigratesAnOldSourceIntoOneThatCompiles(t *testing.T) {
 // than one branch stays as written, and the compiler then refuses it with the
 // message that says what to write.
 func TestFormatKeepsAReturnItCannotRemoveAndTheCompilerRefusesIt(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		src string
 	}{

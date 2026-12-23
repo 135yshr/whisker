@@ -22,6 +22,7 @@ func runeErrs(t *testing.T, pkg, expr string) string {
 // A Go rune is a Rune. An Int where Go wants a rune, and a rune used as an
 // Int, are refused with how to rewrite them.
 func TestGoRuneIsARuneAndTheErrorSaysHowToRewrite(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ pkg, expr, want string }{
 		{"unicode", "unicode.isUpper('A')", ""},
 		{"unicode", "unicode.isUpper(65)", "Argument 1: expected Rune but got Int; Go's rune is a Rune here: write 'A', or intToRune(n) and match the Option"},

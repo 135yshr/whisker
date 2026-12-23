@@ -43,6 +43,7 @@ func arithVar(t *testing.T, expr string) (typ, errs string) {
 
 // [1] The result of an operator is the Go type, whichever side it is on.
 func TestGoNamedNumberKeepsItsTypeThroughArithmetic(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ expr, want string }{
 		{"time.second + time.minute", "time.Duration"},
 		{"time.second - time.minute", "time.Duration"},
@@ -82,6 +83,7 @@ func TestGoNamedNumberKeepsItsTypeThroughArithmetic(t *testing.T) {
 // [2] Two different named types do not meet, as in Go; a Go type and a number
 // of another kind do not either.
 func TestGoNamedNumbersOfDifferentTypesDoNotMix(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ expr, want string }{
 		{"time.second + time.january", "Cannot add time.Duration and time.Month"},
 		{"time.january - time.second", "Cannot subtract time.Month and time.Duration"},
@@ -102,6 +104,7 @@ func TestGoNamedNumbersOfDifferentTypesDoNotMix(t *testing.T) {
 // [3] A comparison is a bool, and still lets a Go number meet a plain one. The
 // rule for comparisons is not changed by #324.
 func TestGoNamedNumberComparisonsAreBool(t *testing.T) {
+	t.Parallel()
 	for _, op := range []string{"==", "!=", "<", "<=", ">", ">="} {
 		for _, expr := range []string{"time.second " + op + " time.minute", "time.second " + op + " 5", "5 " + op + " time.second"} {
 			got, errs := arithVar(t, expr)
@@ -114,6 +117,7 @@ func TestGoNamedNumberComparisonsAreBool(t *testing.T) {
 
 // [4] The method a Go type has is still there after the arithmetic.
 func TestMethodOfAComputedGoNumberIsCalled(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ expr, want string }{
 		{"(time.second * 90).string()", "string"},
 		{"(90 * time.second).string()", "string"},
@@ -130,6 +134,7 @@ func TestMethodOfAComputedGoNumberIsCalled(t *testing.T) {
 
 // A Go number is still a number where one is wanted.
 func TestComputedGoNumberStillPassesAsItsRepr(t *testing.T) {
+	t.Parallel()
 	src := "import go \"time\"\nfn half(n Int) Int { n / 2 }\nd := time.second * 90\na Int := d / time.second\nprint(half(d))\n"
 	if _, errs := goCheck(t, src, arithGo); len(errs) > 0 {
 		t.Errorf("%s", messages(errs))

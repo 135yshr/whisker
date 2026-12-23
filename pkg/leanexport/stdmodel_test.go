@@ -14,10 +14,10 @@ import (
 )
 
 // [AC1] A call of a function of strings, unicode or unicode/utf8 is a call of
-// its Lean model, named as Go names it, which the file writes once however
-// many calls there are, ahead of the definitions; the models are not among
-// what is exported, and Lean takes the file.
-func TestACallOfAStdFunctionIsACallOfItsModelWrittenOnce(t *testing.T) {
+// its Lean model, named as Go names it. [#240] The models are the library's:
+// the file imports them and defines none, and Lean takes it.
+func TestACallOfAStdFunctionIsACallOfTheLibrarysModel(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"import (\n\t\"strings\"\n\t\"unicode\"\n\t\"unicode/utf8\"\n)\n\n"+
 			"func Shout(s string) string { return strings.ToUpper(s) + strings.ToUpper(\"!\") }\n\n"+
@@ -40,28 +40,42 @@ func TestACallOfAStdFunctionIsACallOfItsModelWrittenOnce(t *testing.T) {
 		"strings.Cut s ([44] : Whisker.Bytes)",
 		"def has (s : Whisker.Bytes) (sub : Whisker.Bytes) : Bool := strings.Contains s sub\n",
 	)
-	for _, model := range []string{"strings.ToUpper", "strings.Index", "unicode.IsUpper", "utf8.RuneLen", "strings.Cut", "strings.Contains"} {
-		if n := strings.Count(r.Source, "\ndef "+model+" "); n != 1 {
-			t.Errorf("%s is defined %d times:\n%s", model, n, r.Source)
-		}
-		if slices.Contains(r.Exported, model) {
-			t.Errorf("the model %s is exported as a function of the program: %v", model, r.Exported)
+	wants(t, r, "\nimport Whisker\nimport Whisker.Std\n\nnamespace Whisker\n")
+	for _, own := range []string{"\ndef strings.", "\ndef unicode.", "\ndef utf8.", "\ndef rt.", "\ntheorem strings."} {
+		if strings.Contains(r.Source, own) {
+			t.Errorf("the file defines a model itself (%q):\n%s", own, r.Source)
 		}
 	}
-	if strings.Index(r.Source, "\ndef strings.ToUpper ") > strings.Index(r.Source, "\ndef lib.Shout ") {
-		t.Errorf("a model comes after a definition that calls it:\n%s", r.Source)
+}
+
+// [#240] A file that calls no model does not import them.
+func TestAFileThatCallsNoModelDoesNotImportThem(t *testing.T) {
+	t.Parallel()
+	r := wantsWhisker(t, "fn half(n Int, d Int) Int { n / d }\n")
+	if strings.Contains(r.Source, "Whisker.Std") {
+		t.Errorf("got:\n%s", r.Source)
 	}
-	// A model calls only what it needs: no table of another classification
-	// is written.
-	if strings.Contains(r.Source, "unicode.IsLetter") || strings.Contains(r.Source, "strings.Split ") {
-		t.Errorf("a model nothing calls is written:\n%s", r.Source)
+}
+
+// [#240] A file that declares a name of the library cannot import it, and so
+// has no models: a function that calls one is left out, with the reason.
+func TestAFileThatCannotImportTheLibraryCallsNoModel(t *testing.T) {
+	t.Parallel()
+	r := export(t, "type Bytes struct { n Int }\n\nfn f(b Bytes, s String) Int { b.n + len(upper(s)) }\n", withTheorems)
+	if why := skippedFor(r, "f"); !strings.Contains(why, "which the file cannot import") {
+		t.Errorf("f: %q\n%v\n%s", why, r.Skipped, r.Source)
 	}
+	if strings.Contains(r.Source, "import Whisker") || strings.Contains(r.Source, "strings.ToUpper") {
+		t.Errorf("got:\n%s", r.Source)
+	}
+	leanAccepts(t, r.Source)
 }
 
 // [AC1] A function, or a table, handed to a function of strings or unicode is
 // handed to its model where Go hands it: unicode.IsSpace by its model, a
 // function of the module by its definition, and a table by its runs.
 func TestAFunctionOrATableHandedToAModelIsHandedOn(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"import (\n\t\"strings\"\n\t\"unicode\"\n)\n\n"+
 			"func vowel(r rune) bool { return r == 'a' || r == 'e' }\n\n"+
@@ -82,6 +96,7 @@ func TestAFunctionOrATableHandedToAModelIsHandedOn(t *testing.T) {
 // string. So is a model where the target's int is narrower than the 64 bits
 // the models are written for.
 func TestAModelThatCannotBeWrittenSkipsItsCallers(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"import \"strings\"\n\nfunc odd(r rune) bool { return 10/int(r) > 1 }\n\n"+
 			"func Odd(s string) int { return strings.IndexFunc(s, odd) }\n",
@@ -95,9 +110,7 @@ func TestAModelThatCannotBeWrittenSkipsItsCallers(t *testing.T) {
 		t.Errorf("no reason names the function that may panic: %v", r.Skipped)
 	}
 
-	t.Setenv("GOOS", "linux")
-	t.Setenv("GOARCH", "386")
-	r = exportGo(t, "import \"strings\"\n\nfunc Find(s, sub string) int { return strings.Index(s, sub) }\n",
+	r = exportGoIn(t, append(os.Environ(), "GOOS=linux", "GOARCH=386"), "import \"strings\"\n\nfunc Find(s, sub string) int { return strings.Index(s, sub) }\n",
 		"fn find(s String, sub String) Int { lib.find(s, sub) }\n")
 	if why := skippedFor(r, "strings.Index"); !strings.Contains(why, "modeled for an int of 64 bits") {
 		t.Errorf("strings.Index: %q\n%v", why, r.Skipped)
@@ -111,6 +124,7 @@ func TestAModelThatCannotBeWrittenSkipsItsCallers(t *testing.T) {
 // reason that names what is not written and says it is left to an issue of
 // its own.
 func TestRegexpJSONAndTimeSkipTheFunctionWithAReason(t *testing.T) {
+	t.Parallel()
 	r := exportGo(t,
 		"import (\n\t\"encoding/json\"\n\t\"regexp\"\n\t\"time\"\n)\n\n"+
 			"func Digits(s string) bool { return regexp.MustCompile(`^[0-9]+$`).MatchString(s) }\n\n"+
@@ -143,6 +157,7 @@ func TestRegexpJSONAndTimeSkipTheFunctionWithAReason(t *testing.T) {
 // empty string to search for, and pad wider than 2^20 either way, give
 // .error .panic, as the program stops there.
 func TestTheStringBuiltinsAreTheModelsOfWhatTheRuntimeCalls(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t,
 		"fn up(s String) String { upper(s) }\n\n"+
 			"fn low(s String) String { lower(s) }\n\n"+
@@ -181,12 +196,12 @@ func TestTheStringBuiltinsAreTheModelsOfWhatTheRuntimeCalls(t *testing.T) {
 }
 
 // [AC4] join(split(s, sep), sep) == s, stated as a theorem, has a proof with
-// the core lemmas and the lemma of the models the file writes beside them,
-// strings.Join_Split, which Lean takes resting on its own axioms alone.
+// the core lemmas and the lemma of the library's models, strings.Join_Split, which Lean takes resting on its own axioms alone.
 func TestJoinOfSplitIsProvedWithTheModelsLemmas(t *testing.T) {
+	t.Parallel()
 	r := wantsWhisker(t, "fn roundTrip(s String, sep String) String\n  ensures result == s\n{\n  join(split(s, sep), sep)\n}\n",
 		"theorem roundTrip_ensures_1 (s : Whisker.Bytes) (sep : Whisker.Bytes) (s_lt : s.length < 2 ^ 63) (sep_lt : sep.length < 2 ^ 63) : roundTrip s sep == s := by sorry\n",
-		"theorem strings.Join_Split (s sep : Whisker.Bytes) : strings.Join (strings.Split s sep) sep = s",
+		"\nimport Whisker.Std\n",
 	)
 	proved := strings.Replace(r.Source, ":= by sorry\n", ":= by\n  simp [roundTrip, strings.Join_Split]\n", 1)
 	leanTakesWhole(t, proved)

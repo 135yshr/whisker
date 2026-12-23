@@ -18,6 +18,7 @@ import (
 // bridge run it (#199). Each theorem is said in English above it, starting
 // with its requirement ID (#210).
 func TestExportLeanWritesThePasswordExample(t *testing.T) {
+	t.Parallel()
 	offlineGo(t)
 	path := passwordApp(t, func(s string) string { return s })
 	out, errs, code := exportPath(t, path)

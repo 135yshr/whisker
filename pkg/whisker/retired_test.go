@@ -11,6 +11,7 @@ import (
 // old way is told what to write now, once, rather than failing on a name it
 // never meant.
 func TestARetiredLoopWordSaysWhatReplacedIt(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ src, want string }{
 		{"for x in [1, 2] {\n  print(x)\n}\n", "for loops were removed; iterate with map, filter, fold, each or recursion"},
 		{"for i < 3 { print(i) }\nprint(1)\n", "for loops were removed; iterate with map, filter, fold, each or recursion"},
