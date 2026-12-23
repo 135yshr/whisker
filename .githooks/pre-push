@@ -54,8 +54,9 @@ fi
 # Lean is large, so only a push that changes what they test asks for it: with
 # WHISKER_REQUIRE_LEAN=1 those tests fail where they would skip, and pkg/leanprove,
 # which knows the versions the library is built with, says so before make test
-# spends its minutes.
-leanChanged=$(git log --format= --name-only HEAD --not --remotes -- lean \
+# spends its minutes. Of a merge, -c names the files it leaves unlike both sides,
+# as resolving a conflict does.
+leanChanged=$(git log -c --format= --name-only HEAD --not --remotes -- lean \
   pkg/leanexport pkg/leanprove pkg/leandiff pkg/goreader internal/leantest \
   'internal/cli/*lean*' 'internal/cli/prove*' 'internal/cli/export*')
 if [ -n "$leanChanged" ]; then
