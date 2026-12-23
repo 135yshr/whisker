@@ -827,8 +827,8 @@ the same clauses (each operator's words are listed in docs/spec.md); an ensures 
 with a requirement ID starts it with "requirement ID:" and the ID. Lean does not read it.
 
 The output goes to standard output, or to the file given with -o. A function that
-cannot be written (it uses a dict or a type that contains itself, or has a parameter
-with no type) is reported on standard error as "skipped: f (reason)". So is
+cannot be written (it uses len or keys of a dict, or a type that contains itself, or
+has a parameter with no type) is reported on standard error as "skipped: f (reason)". So is
 a function with side effects ("skipped: f (has side effects)"), in the order they appear in the file. None of
 them changes the exit status; the command fails only when nothing can be written.
 
@@ -866,8 +866,13 @@ own.
 
 A struct of the program is a Lean structure, a sum type an inductive, a new type a
 structure of one field, value, Option[T] Lean's Option and Result[T, E] an inductive
-of the file's with Ok and Err; each derives DecidableEq, so == compares field by field.
-A type that contains itself, or holds a Float, a Rune, a dict or a function, is not
+of the file's with Ok and Err; each derives DecidableEq (but one that holds a Dict), so ==
+compares field by field.
+A Dict is Whisker.Dict of the library: get, put, remove, a literal and d[k], .error
+.index where the key is not there. A Dict has no == there, so what compares one is
+skipped, as are len and keys of one, a Dict that goes to Go or comes from it, and an
+expression whose type the checker does not know where Lean needs it.
+A type that contains itself, or holds a Float, a Rune or a function, is not
 written yet, and a function that uses one is skipped, with the type and field named.
 
 A Go loop that verify reads is a def of its own (lib.F.loop1), recursive on its index

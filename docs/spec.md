@@ -2113,6 +2113,33 @@ Three tools use contracts:
   function is skipped, with the builtin named (`skipped: flat (it calls the
   builtin flatMap, which is not written yet)`).
 
+  A `Dict[V]` is `Whisker.Dict V` of Whisker's Lean library (below), in a
+  parameter, a result, a binding and a field of a struct or a variant: an
+  association list of the key's bytes and the value, read only through `get`,
+  so that of two entries under a key the first is the one under it.
+  `get(d, k)` is `Whisker.Dict.get d k`, an `Option`; `put(d, k, v)`
+  `Whisker.Dict.put d k v`; `remove(d, k)` `Whisker.Dict.remove d k`; `d[k]` is
+  `match Whisker.Dict.get d k with | some v => pure v | none => .error .index`,
+  as the program stops on a key that is not there; `{}` is
+  `Whisker.Dict.empty`, and a literal is that with a `put` for each entry. A
+  Dict has no `==` in Lean, as comparing one stops the program: a type that
+  holds one derives only `Repr`, and a function, a clause or a property that
+  compares a Dict, or a value that holds one (`==`, `!=`, `assertEq`), is
+  skipped. `len` and `keys` of a Dict are not written, a Dict is not handed to
+  Go as a map nor does a Go map come back as one, and a Dict whose values have
+  no known type (a bare `Dict`), or are of a type that is not written, skips
+  its function. A theorem bounds what a Dict parameter holds under its keys
+  (`∀ e ∈ d, ...`); it assumes nothing of the number of its keys. The checker
+  does not know the type of `d[k]` or of the values of a literal, and does not
+  hold what `put` is given to the type of the Dict, where Lean's types would
+  convert a `UInt` to an `Int` without a word: so in a function that uses a
+  Dict, a value is written only where it is seen to be of the type wanted of
+  it, and the function is skipped, with the expression named, where it is not
+  (an operator on `d[k]` whose other side is of another type, `d[k]` handed to
+  a builtin or to Go, `Some(d[k])`, a literal or a `put` of two types of value).
+  A literal that writes a key twice, which does not build, skips its function
+  too.
+
   The structs, sum types and new types of the program are Lean types, declared
   ahead of the definitions, each after the types it holds, when a definition or
   a theorem written uses it. A struct is a `structure` of its fields
@@ -2120,7 +2147,8 @@ Three tools use contracts:
   one field, `value`, and a sum type an `inductive` with a constructor for each
   variant, which takes the variant's fields (`| Write (area : Area)`); a sum of
   names alone is an `inductive` of constructors with none (`inductive Verdict
-  where | Allow | Ask | Deny`). Each derives `Repr` and `DecidableEq`, so `==`
+  where | Allow | Ask | Deny`). Each derives `Repr` and `DecidableEq` (one that
+  holds a `Dict`, `Repr` only), so `==`
   and `!=` compare two values field by field, as the program does.
   `Option[T]` is Lean's `Option T`, `Some(x)` is `Option.some x` and `None` is
   `Option.none`, and `Result[T, E]` is `Result T E`, an `inductive` the file
@@ -2147,7 +2175,7 @@ Three tools use contracts:
   `| Option.some (Option.some 0) =>`), inside a tuple or a list pattern too. A
   type that contains itself, directly or through other types (a tree), is not
   written yet, nor is one that holds a `Float` (whose `==` Lean cannot decide),
-  a `Rune`, a dict or a function at any depth, nor one with the name of a type
+  a `Rune` or a function at any depth, or a `Dict` of values of no known type, nor one with the name of a type
   of Lean's that the file uses (`Nat`, `Option`) or a field Lean gives a
   structure itself (`mk`, `rec`): a function that uses one is skipped, with the
   type and the field named (`skipped: total (parameter m: the type Money is not
@@ -2239,7 +2267,7 @@ Three tools use contracts:
   comes back as a list; a Go result that is a slice, a slice field Whisker
   reads (a nil slice crosses as `()`, which a `List` does not tell from an
   empty one), a list handed to an array parameter (the bridge refuses one of
-  another length), and a `Dict` handed to a map are not written. A form
+  another length), a `Dict` handed to a map and a map that comes back as a `Dict` are not written. A form
   `verify` does not read (writing to a slice or a map that could be shared, a
   range over a map, `append` to another slice) leaves the Go function not pure,
   with the reason `verify` gives.
@@ -2497,6 +2525,11 @@ not compared with Go: lib.Both (lib/lib.go:14), as its result is of the types (i
 A recursive definition is evaluated with its termination
 left unproved (`decreasing_by all_goals sorry`) in a file only the comparison
 reads: the AI is still asked for the proofs of the file `export lean` writes.
+A `Dict` is drawn, handed to both and compared like any other value, by what
+each key holds, in the order of the keys: the order of the entries of the Lean
+`Whisker.Dict` is not a difference, and an entry an earlier one with its key
+hides is not one either, as nothing reads it.
+
 `export lean` needs no Lean and compares nothing.
 
 To compare, `prove` builds the program and runs it, as `verify` does (see
@@ -2623,6 +2656,14 @@ a tactic for proofs about the files:
   what it says of each element; `Whisker.exists_mem_map_iff`,
   `Whisker.getElem!_eq_getElem` and `Whisker.getElem!_toNat_mem` are about the
   elements of a list.
+- `Whisker.Dict α` is a `Dict` of the program (above), with `Whisker.Dict.get`,
+  `put`, `remove` and `empty`. Of every value of the type, with no invariant:
+  `get_put_self` and `get_remove_self` say what `get` answers under the key
+  put or removed, `get_put_of_ne` and `get_remove_of_ne` that under another it
+  answers as before (`get_put` and `get_remove` say both), `get_empty` that
+  `{}` has nothing, and `mem_of_get`, `mem_put` and `mem_of_mem_remove` are
+  about `v ∈ d`, a value under some key of `d`. `whisker` rewrites with the
+  laws of `get`.
 
 The library's module `Whisker.Std` holds the models of the functions of Go's
 `strings`, `unicode` and `unicode/utf8` and of the string builtins (above),
