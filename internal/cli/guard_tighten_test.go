@@ -27,6 +27,11 @@ func TestGuardTightening(t *testing.T) {
 	clamp := func(contract string) string {
 		return "fn clamp(x Int) Int\n" + contract + "{\n  if x < 0 { 0 } else { x }\n}\n"
 	}
+	// of takes a value of a type with clauses, which are not assumed: a clause
+	// the old type did not have would make the new contract look no looser.
+	of := func(clause, contract string) string {
+		return "type Range struct { lo Int, hi Int }\n" + clause + "\nfn clamp(r Range) Int\n" + contract + "{\n  1\n}\n"
+	}
 	cases := []struct {
 		name     string
 		old, new string
@@ -43,6 +48,8 @@ func TestGuardTightening(t *testing.T) {
 		{"requires weakened but ensures loosened", clamp("  requires x > 5\n  ensures result >= 5 && result >= x\n"), clamp("  requires x > 0\n  ensures result >= 5\n"), true, false},
 		{"ensures stronger only under the old requires", clamp("  requires x > 5\n  ensures result > 5\n"), clamp("  requires x > 5\n  ensures result >= 6\n"), false, true},
 		{"parameters changed", "fn two(x Int, y Int) Int\n  ensures result >= 0\n{\n  0\n}\n", "fn two(y Int, x Int) Int\n  ensures result >= 0 && result >= x\n{\n  0\n}\n", true, false},
+		{"a value of a type with clauses", of("  requires lo <= hi\n", "  requires r.lo > 10\n"), of("  requires lo <= hi\n", "  requires r.lo > 5\n"), true, false},
+		{"a clause added to the type", of("", "  ensures result > 0 || r.lo <= r.hi\n"), of("  requires lo <= hi\n", "  ensures result > 0 || r.lo <= r.hi || result < 0\n"), true, false},
 		{"clause that does not translate", clamp("  ensures result >= 0\n"), clamp("  ensures result >= 0 && result + 1 > x\n"), true, false},
 	}
 	for _, c := range cases {

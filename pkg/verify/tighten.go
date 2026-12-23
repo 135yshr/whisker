@@ -23,7 +23,8 @@ import (
 // question cannot be put: a function that is effectful, generic or outside what
 // is translated; parameters or a result that differ in name or type; or a
 // clause that needs more than its parameters and the returned value, such as a
-// call, a division, an arithmetic operation whose overflow would be an
+// call, a value of a type with requires clauses, a division, an arithmetic
+// operation whose overflow would be an
 // obligation, or a local. Those are left to a person.
 //
 // Each function is read with its own program's checker information, which is
@@ -76,6 +77,7 @@ func contractOf(prog *ast.Program, info *checker.TypeInfo, fn *ast.FuncStmt) (t 
 	t = &translator{
 		measure:   -1,
 		goMeasure: -1,
+		program:   prog,
 		prog:      map[string]*ast.FuncStmt{},
 		info:      info,
 		sorts:     newSortReader(info),
