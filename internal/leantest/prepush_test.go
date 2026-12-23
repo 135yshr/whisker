@@ -115,8 +115,8 @@ func writeFile(t *testing.T, path, text string, mode os.FileMode) {
 }
 
 // A merge that resolves a conflict in what the tests with Lean test changes
-// it, though the remote has both sides; a merge that only brings the sides
-// together does not.
+// it, though the remote has both sides; a merge that only joins the sides does
+// not.
 func TestThePrePushHookReadsWhatAMergeChanged(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the hook is a shell script")
