@@ -37,11 +37,23 @@ type theoremHead struct {
 	lastLine int
 }
 
-// readHead reads the header of the theorem that starts at lines[0], a line
-// theoremStart matches. ok is false when no := starts its proof before the
-// next declaration.
-func readHead(lines []string) (h theoremHead, ok bool) {
-	s := &scanner{src: strings.Join(lines, "\n")}
+// lineStarts answers where each of lines starts in the text they were split
+// from.
+func lineStarts(lines []string) []int {
+	starts := make([]int, len(lines))
+	at := 0
+	for i, l := range lines {
+		starts[i] = at
+		at += len(l) + len("\n")
+	}
+	return starts
+}
+
+// readHead reads the header of the theorem that src starts with, on a line
+// theoremStart matches; what comes after the theorem may follow it. ok is false
+// when no := starts its proof before the next declaration.
+func readHead(src string) (h theoremHead, ok bool) {
+	s := &scanner{src: src}
 	tok, start := s.next()
 	if tok == "protected" {
 		tok, start = s.next()
@@ -56,8 +68,10 @@ func readHead(lines []string) (h theoremHead, ok bool) {
 	for {
 		tok, at := s.next()
 		// What stands in a comment is no token, so starts no declaration.
-		if s.src[at-1] == '\n' && declarationStart.MatchString(lines[strings.Count(s.src[:at], "\n")]) {
-			return h, false
+		if s.src[at-1] == '\n' {
+			if line, _, _ := strings.Cut(s.src[at:], "\n"); declarationStart.MatchString(line) {
+				return h, false
+			}
 		}
 		switch tok {
 		case "":

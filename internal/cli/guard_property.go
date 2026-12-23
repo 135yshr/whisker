@@ -125,8 +125,12 @@ func assertions(fn *ast.FuncStmt) []assertionSite {
 		case *ast.MatchExpr:
 			// An arm is reached past the arms before it, so they are part
 			// of what leads to it.
+			expr(context, e.Subject)
 			arms := append(slices.Clone(context), "match "+shape(e.Subject))
 			for _, a := range e.Arms {
+				if a.Guard != nil {
+					expr(append(slices.Clone(arms), "arm "+shape(a.Pattern)), a.Guard)
+				}
 				arms = append(arms, "arm "+shape(a.Pattern)+" "+shape(a.Guard))
 				expr(arms, a.Body)
 			}
@@ -149,6 +153,7 @@ func assertions(fn *ast.FuncStmt) []assertionSite {
 		for _, s := range list {
 			switch s := s.(type) {
 			case *ast.IfStmt:
+				expr(context, s.Condition)
 				cond := shape(s.Condition)
 				stmts(append(context, "if "+cond), s.Body)
 				stmts(append(context, "else "+cond), s.ElseBody)
@@ -159,6 +164,9 @@ func assertions(fn *ast.FuncStmt) []assertionSite {
 					expr(context, s.Value)
 				}
 			case *ast.VarStmt:
+				expr(context, s.Value)
+				context = append(context, shape(s))
+			case *ast.DestructStmt:
 				expr(context, s.Value)
 				context = append(context, shape(s))
 			default:
@@ -174,12 +182,12 @@ func assertions(fn *ast.FuncStmt) []assertionSite {
 // when they say the same wherever they are written.
 func shape(node any) string {
 	var b strings.Builder
-	writeShape(&b, reflect.ValueOf(node), 0)
+	writeShape(&b, reflect.ValueOf(node))
 	return b.String()
 }
 
-func writeShape(b *strings.Builder, v reflect.Value, depth int) {
-	if !v.IsValid() || depth > 200 {
+func writeShape(b *strings.Builder, v reflect.Value) {
+	if !v.IsValid() {
 		return
 	}
 	switch v.Type() {
@@ -192,13 +200,13 @@ func writeShape(b *strings.Builder, v reflect.Value, depth int) {
 			b.WriteString("-")
 			return
 		}
-		writeShape(b, v.Elem(), depth+1)
+		writeShape(b, v.Elem())
 	case reflect.Struct:
 		b.WriteString(v.Type().Name())
 		b.WriteString("{")
 		for i := range v.NumField() {
 			if v.Type().Field(i).IsExported() {
-				writeShape(b, v.Field(i), depth+1)
+				writeShape(b, v.Field(i))
 				b.WriteString(",")
 			}
 		}
@@ -206,7 +214,7 @@ func writeShape(b *strings.Builder, v reflect.Value, depth int) {
 	case reflect.Slice, reflect.Array:
 		b.WriteString("[")
 		for i := range v.Len() {
-			writeShape(b, v.Index(i), depth+1)
+			writeShape(b, v.Index(i))
 			b.WriteString(",")
 		}
 		b.WriteString("]")

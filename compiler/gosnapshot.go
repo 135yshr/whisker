@@ -21,8 +21,11 @@ import (
 // module its go.mod replaces with a local directory. A module from the module
 // cache does not change, and go.work is not read.
 type GoSnapshot struct {
-	roots []string
-	files map[string]goFileState
+	// module is the path of the module the program sits in, as its go.mod had
+	// it.
+	module string
+	roots  []string
+	files  map[string]goFileState
 }
 
 // goFileState is a file as it was: what is in it, and when it was written, so
@@ -33,22 +36,26 @@ type goFileState struct {
 }
 
 // SnapshotGoSources takes a snapshot of the Go sources of the program at
-// srcPath. A program in no Go module has none.
+// srcPath. A program in no Go module has none. The snapshot answered with an
+// error says only whether a program imports the module (see ImportedBy).
 func (c *Compiler) SnapshotGoSources(srcPath string) (*GoSnapshot, error) {
 	dir := findUserModuleDir(srcPath)
 	if dir == "" {
 		return &GoSnapshot{}, nil
 	}
+	s := &GoSnapshot{roots: []string{dir}}
+	if text, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
+		s.module = modulePath(string(text))
+	}
 	tmp, err := os.MkdirTemp("", "whisker-snapshot-*")
 	if err != nil {
-		return nil, fmt.Errorf("error: Cannot create a directory to read go.mod in: %w", err)
+		return s, fmt.Errorf("error: Cannot create a directory to read go.mod in: %w", err)
 	}
 	defer os.RemoveAll(tmp)
 	um, err := c.readUserModule(tmp, dir)
 	if err != nil {
-		return nil, err
+		return s, err
 	}
-	s := &GoSnapshot{roots: []string{dir}}
 	for _, r := range um.replaces {
 		if r.newVersion != "" {
 			continue
@@ -62,22 +69,14 @@ func (c *Compiler) SnapshotGoSources(srcPath string) (*GoSnapshot, error) {
 		}
 	}
 	s.files, err = readGoSources(s.roots)
-	if err != nil {
-		return nil, err
-	}
-	return s, nil
+	return s, err
 }
 
-// ImportsUserModule says whether prog, the program at srcPath, imports a
-// package of the Go module it sits in. The Go of a module it imports nothing of
-// is not built into it, nor its go.mod read.
-func ImportsUserModule(prog *ast.Program, srcPath string) bool {
-	dir := findUserModuleDir(srcPath)
-	if dir == "" {
-		return false
-	}
-	text, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-	return err == nil && importsModule(goImportPaths(prog), modulePath(string(text)))
+// ImportedBy says whether prog, the program the snapshot was taken for, imports
+// a package of the module it sat in then. The Go of a module it imports nothing
+// of is not built into it, nor its go.mod read.
+func (s *GoSnapshot) ImportedBy(prog *ast.Program) bool {
+	return s.module != "" && importsModule(goImportPaths(prog), s.module)
 }
 
 // Changed answers the files that are not as they were when the snapshot was
@@ -115,19 +114,15 @@ func (s *GoSnapshot) Changed() ([]string, error) {
 // readGoSources reads the files a build reads under each of roots. A module
 // inside one, which is built only when it is a root of its own, is left out. A
 // directory Go passes over is not: a package in it is built when it is imported.
-// A root that is not there holds none.
+// A root that is not there holds none, and what is gone or is a link that leads
+// nowhere is passed over: the rest is read all the same.
 func readGoSources(roots []string) (map[string]goFileState, error) {
 	files := map[string]goFileState{}
 	add := func(path string) error {
-		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() {
-			return err
-		}
-		data, err := os.ReadFile(path)
+		data, err := addFile(files, path)
 		if err != nil {
 			return err
 		}
-		files[path] = goFileState{sum: sha256.Sum256(data), written: info.ModTime().UnixNano()}
 		if strings.HasSuffix(path, ".go") {
 			return addEmbedded(files, filepath.Dir(path), data)
 		}
@@ -139,7 +134,7 @@ func readGoSources(roots []string) (map[string]goFileState, error) {
 		}
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
-				return err
+				return unlessGone(err)
 			}
 			name := d.Name()
 			if d.IsDir() {
@@ -161,11 +156,34 @@ func readGoSources(roots []string) (map[string]goFileState, error) {
 			}
 			return add(path)
 		})
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err != nil {
 			return nil, fmt.Errorf("error: Cannot read the Go sources in %s: %w", root, err)
 		}
 	}
 	return files, nil
+}
+
+// addFile adds the file at path, unless it is gone or no regular file, and
+// answers what is in it.
+func addFile(files map[string]goFileState, path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, unlessGone(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, unlessGone(err)
+	}
+	files[path] = goFileState{sum: sha256.Sum256(data), written: info.ModTime().UnixNano()}
+	return data, nil
+}
+
+// unlessGone is err, or nil when it says that a file is not there.
+func unlessGone(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // addLinked adds the files of the package in dir, a symbolic link to a
@@ -174,7 +192,7 @@ func readGoSources(roots []string) (map[string]goFileState, error) {
 func addLinked(dir string, add func(string) error) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return err
+		return unlessGone(err)
 	}
 	for _, e := range entries {
 		if e.IsDir() || isHidden(e.Name()) || !isBuildInput(e.Name()) {
@@ -251,7 +269,7 @@ func addEmbedded(files map[string]goFileState, dir string, src []byte) error {
 			for _, match := range matches {
 				err := filepath.WalkDir(match, func(path string, d fs.DirEntry, err error) error {
 					if err != nil {
-						return err
+						return unlessGone(err)
 					}
 					// Of a directory, what is hidden is embedded with all: alone;
 					// what the pattern itself matches always is.
@@ -264,16 +282,8 @@ func addEmbedded(files map[string]goFileState, dir string, src []byte) error {
 					if d.IsDir() {
 						return nil
 					}
-					info, err := os.Stat(path)
-					if err != nil || !info.Mode().IsRegular() {
-						return err
-					}
-					data, err := os.ReadFile(path)
-					if err != nil {
-						return err
-					}
-					files[path] = goFileState{sum: sha256.Sum256(data), written: info.ModTime().UnixNano()}
-					return nil
+					_, err = addFile(files, path)
+					return err
 				})
 				if err != nil {
 					return err

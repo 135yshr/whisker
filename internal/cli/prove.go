@@ -210,7 +210,7 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	switch {
-	case ex.gp == nil || !compiler.ImportsUserModule(ex.prog, file):
+	case ex.gp == nil || !sources.ImportedBy(ex.prog):
 		sources = nil
 	case snapErr != nil:
 		report(stderr, snapErr)

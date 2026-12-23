@@ -3451,8 +3451,9 @@ counterexample: property propNeverSeven (x = 7)
   `x == x` does not, and `-0.0` is not `0.0`. The two must be of one type.
   Functions, values from Go, a `UInt` beside a negative number, an `Int` beside
   a `UInt` literal and the literal `-0.0` are not read.
-- A property with no assertion, or none that any input reaches, is `unknown`:
-  nothing was shown of anything.
+- A property with no assertion, or none that any input reaches as far as z3 can
+  show, is `unknown`: nothing was shown of anything. Where z3 cannot tell whether
+  one is reached, the property stays `proved`: no input fails it all the same.
 - A property is `skipped`, with the reason, when it does what is not read: an
   assertion anywhere but as a statement (in a function literal, say),
   `assertViolates`, `print`, a call of an `effect fn` or of another function the

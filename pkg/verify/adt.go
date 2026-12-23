@@ -250,10 +250,17 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 		data.variants = append(data.variants, def)
 	}
 	// Whether every type has a finite value is known once the outermost of
-	// the types being built is.
+	// the types being built is. Each built on the way is asked of, since one
+	// that only a type argument names is in no field of data's.
 	if len(r.building) == 1 && !wasBuilding {
-		if bad := uninhabited(data); bad != nil {
-			return sort{}, fmt.Sprintf("the type %s is not supported: the type %s contains itself in every variant, so no value of it is finite", spellType(t), bad.show)
+		built := []*dataSort{data}
+		for _, s := range r.order[mark:] {
+			built = append(built, r.built[s].data)
+		}
+		for _, d := range built {
+			if bad := uninhabited(d); bad != nil {
+				return sort{}, fmt.Sprintf("the type %s is not supported: the type %s contains itself in every variant, so no value of it is finite", spellType(t), bad.show)
+			}
 		}
 	}
 	done = true

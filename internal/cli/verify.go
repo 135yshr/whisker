@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"strconv"
 	"strings"
@@ -272,13 +271,10 @@ type outcome struct {
 // assumptions is not reported as proved, but as unknown, saying which. The error
 // is one that stops the whole run.
 //
-// known holds what an earlier call found of functions of prog, which are not
-// proved again.
-//
 // A proof that reads Go rests on the model of each Go function it reads, so
 // each is compared with Go compiled (cmp): a proof on a model that differs
 // is not taken.
-func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt, z3 string, timeout time.Duration, cmp *goComparer, known map[string]*outcome) (map[string]*outcome, error) {
+func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt, z3 string, timeout time.Duration, cmp *goComparer) (map[string]*outcome, error) {
 	// A callee is looked up among every pure function, not only those with a
 	// contract: one with none is verified too, for what it divides by and the
 	// contracts it calls, before a caller may rely on it.
@@ -289,7 +285,6 @@ func verifyAll(prog *ast.Program, info *checker.TypeInfo, order []*ast.FuncStmt,
 		}
 	}
 	done := map[string]*outcome{}
-	maps.Copy(done, known)
 	visiting := map[string]bool{}
 	var fatal error
 	groups := mutualGroups(prog, info, byName)

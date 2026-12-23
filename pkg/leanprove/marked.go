@@ -307,6 +307,7 @@ var (
 func (f *File) Blame(src string, problems []string) []Blame {
 	type where struct{ theorem, part string }
 	lines := strings.Split(src, "\n")
+	starts := lineStarts(lines)
 	at := make([]where, len(lines))
 	// upToEnd marks the lines from i to the end marker after it, and answers
 	// the line of the marker.
@@ -344,7 +345,7 @@ func (f *File) Blame(src string, problems []string) []Blame {
 		}
 		// The header of a theorem to prove, with its proof or its sorry. A
 		// problem in another, one of the models, is no theorem's.
-		if h, ok := readHead(lines[i:]); ok && h.by && h.endsItsLine(lines[i:]) && slices.Contains(f.Theorems, h.name) {
+		if h, ok := readHead(src[starts[i]:]); ok && h.by && h.endsItsLine(lines[i:]) && slices.Contains(f.Theorems, h.name) {
 			w := where{theorem: h.name, part: "the proof of " + h.name}
 			for j := i; j <= i+h.lastLine; j++ {
 				at[j] = w
