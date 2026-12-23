@@ -409,7 +409,7 @@ func (t *translator) noKey(dictExpr, p ast.Expr, env scope) (string, error) {
 	defMark, recMark := len(t.defs), len(t.defRecs)
 	reachedMark, pendMark, assumeMark := len(t.reached), len(t.pendings), len(t.assumptions)
 	t.usesStrings = true
-	k := t.declare("key", stringSort)
+	k := t.standIn("key", stringSort)
 	declMark := len(t.decls)
 	some, _ := dictParts(d.sort)
 	present := d.sort.dict.data.tester(some, fmt.Sprintf("(select %s %s)", d.term, k.term))
