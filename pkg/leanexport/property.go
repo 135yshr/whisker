@@ -143,8 +143,8 @@ func (e *exporter) propertyReaches(fn *ast.FuncStmt) (reached map[string]bool, r
 				return reasonFloat
 			case *ast.Ident:
 				callee, ok := e.funcs[n.Name]
-				if !ok {
-					continue
+				if !ok || !e.info.FuncRefs[n] {
+					continue // what is written there took the function's name over
 				}
 				switch {
 				case !contracted(callee):
@@ -385,6 +385,8 @@ func (t *fnTranslator) assertion(builtin string, call *ast.CallExpr) *unsupporte
 // values: it compares what each prints. Two values of one type that are equal
 // print alike, where no Float is among them; an Int and a UInt that are one
 // number print alike and are of two types, so the two sides must be of one.
+// Two values that differ can print alike too (["a, b"] and ["a", "b"]): there
+// the theorem asks more than the run, so a proof of it still holds of the run.
 func (t *fnTranslator) printedSame(call *ast.CallExpr) (string, *unsupported) {
 	left, right := call.Args[0], call.Args[1]
 	lt, rt := t.e.info.ExprTypes[left], t.e.info.ExprTypes[right]
@@ -440,9 +442,20 @@ func (t *fnTranslator) contractedCall(callee *ast.FuncStmt, args []string, rt st
 		if err != nil {
 			return unsup("the contract of %s: %s", callee.Name, err.reason)
 		}
+		// The clause is read where the function is declared, and written here
+		// among the names of the property: one it binds would be taken for
+		// what the clause calls (for strings, the package of a model, too).
+		for _, called := range slices.Sorted(maps.Keys(c.b.calls)) {
+			head, _, _ := strings.Cut(called, ".")
+			if _, bound := t.vars[head]; bound || t.locals[head] {
+				return unsup("it binds %s, which the contract of %s reads as another thing: rename it", head, callee.Name)
+			}
+		}
 		maps.Copy(t.b.calls, c.b.calls)
-		body := c.st.finish(c.st.take(), s)
-		m := fmt.Sprintf("(fun %s => ((%s) : Except %s Bool)) %s", strings.Join(binders, " "), flat(body), t.e.defect, strings.Join(values, " "))
+		m := fmt.Sprintf("((%s) : Except %s Bool)", flat(c.st.finish(c.st.take(), s)), t.e.defect)
+		if len(binders) > 0 {
+			m = fmt.Sprintf("(fun %s => %s) %s", strings.Join(binders, " "), m, strings.Join(values, " "))
+		}
 		v := t.st.bind(m, "Bool")
 		t.st.check("!"+v, "panic")
 		return nil
