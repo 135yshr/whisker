@@ -63,6 +63,7 @@ var (
 func Read(source string) (*File, error) {
 	f := &File{Source: source, Statements: map[string]string{}}
 	lines := strings.Split(source, "\n")
+	starts := lineStarts(lines)
 	inModels := false
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
@@ -83,7 +84,7 @@ func Read(source string) (*File, error) {
 		}
 		// The theorem of a clause with a requirement ID is protected.
 		if theoremStart.MatchString(line) {
-			h, ok := readHead(lines[i:])
+			h, ok := readHead(source[starts[i]:])
 			if !ok {
 				// A theorem passed over would be one -check never checks.
 				return nil, fmt.Errorf("line %d: the theorem has no := that starts its proof", i+1)
@@ -152,6 +153,7 @@ func StatementHash(statement string) string {
 // sorry.
 func (f *File) Assemble(p Proofs) string {
 	lines := strings.Split(f.Source, "\n")
+	starts := lineStarts(lines)
 	var out []string
 	lemmasPlaced := strings.TrimSpace(p.Lemmas) == ""
 	placeLemmas := func() {
@@ -187,7 +189,7 @@ func (f *File) Assemble(p Proofs) string {
 			placeLemmas()
 		}
 		if theoremStart.MatchString(line) {
-			if h, ok := readHead(lines[i:]); ok && h.sorry {
+			if h, ok := readHead(f.Source[starts[i]:]); ok && h.sorry {
 				placeLemmas()
 				if proof := p.Theorems[h.name]; strings.TrimSpace(proof) != "" {
 					// The markers are comments in the tactics, lined up with

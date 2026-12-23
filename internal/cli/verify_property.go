@@ -108,19 +108,15 @@ func (v *verification) unit(u verifyUnit) error {
 		}
 		return nil
 	}
-	// What the pass over the file alone found of its functions, which the
-	// pass over the two does not prove again.
-	var known map[string]*outcome
 	if u.listed {
 		var opts []checker.Option
 		if isTestFile(u.source) {
 			opts = append(opts, checker.WithTestFile())
 		}
-		done, ok, verr := v.verify(program{path: u.source, source: source, prog: prog}, nil, v.target, opts...)
+		ok, verr := v.verify(program{path: u.source, source: source, prog: prog}, v.target, opts...)
 		if verr != nil || !ok {
 			return verr
 		}
-		known = done
 	}
 	if u.test == "" {
 		return nil
@@ -152,7 +148,10 @@ func (v *verification) unit(u verifyUnit) error {
 		}
 		return v.target(fn)
 	}
-	_, _, err = v.verify(program{path: u.test, source: source, test: test, prog: prog}, known, target, checker.WithTestFile())
+	// What was proved of the file alone is proved again where a property rests
+	// on it: a name the test file declares, that of a builtin say, is what the
+	// functions of the file call too.
+	_, err = v.verify(program{path: u.test, source: source, test: test, prog: prog}, target, checker.WithTestFile())
 	return err
 }
 
@@ -168,10 +167,9 @@ func (v *verification) fail(err error) {
 	v.status = 1
 }
 
-// verify proves the functions of p that target answers, and reports them. It
-// answers what became of each function read, and false when p does not check.
-// The error is one that stops the whole run.
-func (v *verification) verify(p program, known map[string]*outcome, target func(*ast.FuncStmt) bool, opts ...checker.Option) (done map[string]*outcome, ok bool, err error) {
+// verify proves the functions of p that target answers, and reports them. ok
+// is false when p does not check. The error is one that stops the whole run.
+func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, opts ...checker.Option) (ok bool, err error) {
 	if v.strict {
 		opts = append(opts, checker.WithStrict())
 	}
@@ -181,7 +179,7 @@ func (v *verification) verify(p program, known map[string]*outcome, target func(
 	gp, release, gerr := compiler.New(nil).GoPackages(p.prog, p.path)
 	if gerr != nil {
 		v.fail(gerr)
-		return nil, false, nil
+		return false, nil
 	}
 	if gp != nil {
 		opts = append(opts, checker.WithGoPackages(gp), checker.WithGoMemberErrors())
@@ -195,7 +193,7 @@ func (v *verification) verify(p program, known map[string]*outcome, target func(
 			fmt.Fprintln(v.stderr, e)
 		}
 		v.status = 1
-		return nil, false, nil
+		return false, nil
 	}
 	var order, functions []*ast.FuncStmt
 	for _, stmt := range p.prog.Stmts {
@@ -210,11 +208,11 @@ func (v *verification) verify(p program, known map[string]*outcome, target func(
 	}
 	v.verified += len(order)
 	cmp := &goComparer{gp: gp, z3: v.z3, settings: v.settings, timeout: v.timeout}
-	outcomes, fatal := verifyAll(p.prog, info, order, v.z3, v.timeout, cmp, known)
+	outcomes, fatal := verifyAll(p.prog, info, order, v.z3, v.timeout, cmp)
 	release()
 	if fatal != nil {
 		fmt.Fprintln(v.stderr, fatal)
-		return nil, false, fatal
+		return false, fatal
 	}
 	// A run of a function of a test file is made of that file alone.
 	source := p.source
@@ -227,13 +225,13 @@ func (v *verification) verify(p program, known map[string]*outcome, target func(
 		runCandidates(p.path, source, functions, outcomes)
 		if err := tryUnproved(p.path, source, functions, outcomes, v.settings); err != nil {
 			report(v.stderr, err)
-			return nil, false, err
+			return false, err
 		}
 	}
 	for _, fn := range order {
 		v.print(fn, order, outcomes[fn.Name])
 	}
-	return outcomes, true, nil
+	return true, nil
 }
 
 // label is how the report names fn.

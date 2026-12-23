@@ -543,6 +543,25 @@ fn propList(xs List[Int]) {
 	}
 }
 
+// A name the test file declares is the source's too when the two are run
+// together, so what was proved of the source alone does not stand for it.
+func TestVerifyProvesTheSourceAgainWithItsTestFile(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	const source = "fn one(x Int) Int\n  ensures result == 1\n{\n  len([x])\n}\n"
+	const test = "fn len(xs List[Int]) Int {\n  0\n}\n\nfn propOne(x Int) {\n  assertEq(one(x), 1)\n}\n"
+	out, code := verifyPair(t, source, test)
+	if !strings.Contains(out, "proved: one\n") {
+		t.Errorf("the source alone:\n%s", out)
+	}
+	if got := lineOf(out, "propOne"); strings.HasPrefix(got, "proved: ") || code != 1 {
+		t.Errorf("code %d, propOne: %q", code, got)
+	}
+	if said, passed := testRun(t, source, test); passed {
+		t.Errorf("whisker test passed:\n%s", said)
+	}
+}
+
 // Which files are read: the test file with its source when it is among the
 // files, and a file named alone as it is.
 func TestVerifyReadsATestFileWithItsSource(t *testing.T) {

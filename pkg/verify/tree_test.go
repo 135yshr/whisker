@@ -417,6 +417,7 @@ func TestATypeWithNoFiniteValueIsRefused(t *testing.T) {
 		"a variant of itself": "type Bad struct { More(b Bad) }\nfn f(x Bad) Bool\n  ensures result\n{\n  true\n}\n",
 		"two of each other":   "type A struct { b B }\ntype B struct { a A }\nfn f(x A) Bool\n  ensures result\n{\n  true\n}\n",
 		"behind a list":       "type A struct { b List[B] }\ntype B struct { b B, a A }\nfn f(x A) Bool\n  ensures result\n{\n  true\n}\n",
+		"in an argument only": "type Bad struct { b Bad }\ntype Phantom[T] struct { n Int }\ntype Outer struct { p Phantom[Bad] }\nfn f(o Outer, b Bad) Bool\n  ensures result\n{\n  true\n}\n",
 		"arguments that grow": "type Nest[T] struct {\n  Done(v T)\n  More(n Nest[List[T]])\n}\nfn f(x Nest[Int]) Bool\n  ensures result\n{\n  true\n}\n",
 	} {
 		t.Run(name, func(t *testing.T) {

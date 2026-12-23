@@ -7,7 +7,73 @@ import (
 	"testing"
 
 	"github.com/135yshr/whisker/compiler"
+	"github.com/135yshr/whisker/pkg/whisker"
 )
+
+// A link that leads nowhere stops nothing: the files after it are read.
+func TestASnapshotPassesOverALinkThatLeadsNowhere(t *testing.T) {
+	t.Parallel()
+	dir, elsewhere := t.TempDir(), t.TempDir()
+	lib := filepath.Join(dir, "lib.go")
+	for path, text := range map[string]string{
+		filepath.Join(dir, "go.mod"): "module example.com/app\n\ngo 1.27\n",
+		lib:                          "package app\n",
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nowhere := filepath.Join(elsewhere, "nowhere")
+	for link, to := range map[string]string{
+		filepath.Join(elsewhere, "missing.go"): nowhere,
+		filepath.Join(dir, "aab.go"):           nowhere,
+		filepath.Join(dir, "aaa"):              elsewhere,
+	} {
+		if err := os.Symlink(to, link); err != nil {
+			t.Skipf("no symbolic links: %v", err)
+		}
+	}
+	sources, err := compiler.New(nil).SnapshotGoSources(filepath.Join(dir, "main.wsk"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lib, []byte("package app // edited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := sources.Changed(); err != nil || !slices.Equal(changed, []string{"lib.go"}) {
+		t.Errorf("changed %v, %v", changed, err)
+	}
+}
+
+// Whether the program imports the module is told from the go.mod as it was: one
+// taken away since is a change.
+func TestASnapshotKnowsItsModuleWithoutItsGoMod(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	gomod := filepath.Join(dir, "go.mod")
+	if err := os.WriteFile(gomod, []byte("module example.com/app\n\ngo 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sources, err := compiler.New(nil).SnapshotGoSources(filepath.Join(dir, "main.wsk"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(gomod); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]bool{"example.com/app/lib": true, "example.com/apple": false, "strings": false} {
+		prog, errs := whisker.Parse("import go \""+path+"\"\n", "main.wsk")
+		if len(errs) > 0 {
+			t.Fatal(errs)
+		}
+		if got := sources.ImportedBy(prog); got != want {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+	if changed, err := sources.Changed(); err != nil || !slices.Equal(changed, []string{"go.mod"}) {
+		t.Errorf("changed %v, %v", changed, err)
+	}
+}
 
 // A file that a build reads is in the snapshot, wherever Go finds it, and an
 // edit of one that it does not read is no change.
