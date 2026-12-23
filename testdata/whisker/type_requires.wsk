@@ -1,0 +1,75 @@
+// A struct takes requires clauses: what holds of every value of the type.
+// Every place that makes one checks them.
+
+fn ordered(lo Int, hi Int) Bool { lo <= hi }
+
+type Range struct { lo Int, hi Int }
+  requires ordered(lo, hi)
+  requires "RANGE-2": hi < 1000
+
+type Box struct { v Int }
+
+type Pair[T ordered] struct { a T, b T }
+  requires a <= b
+
+type Span struct { inner Range, name String }
+  requires len(name) > 0
+
+fn width(r Range) Int { r.hi - r.lo }
+
+fn moved(r Range) Range { { r | lo: r.hi + 1, hi: r.hi + 5 } }
+
+// A constructor, in a call and in a pipe.
+print(Range(1, 2))
+print(width(Range(3, 9)))
+print(4 |> Range(8))
+
+// A constructor as a function value, partly applied too.
+print(map([1, 2], Box))
+make := Range
+low := make(5)
+print(low(6))
+print(map([1], make(0)))
+print(5 |> Box)
+print(Pair(1, 2))
+
+// An update replaces all of its fields, then checks the new value once.
+print(moved(Range(1, 2)))
+print(Span(Range(1, 2), "one"))
+
+v := assertViolates(fn() { Range(2, 1) })
+print(v.kind)
+print(v.function)
+print(v.clause)
+print(v.values)
+
+p := assertViolates(fn() { 2000 |> Range(3000) })
+print(p.clause)
+
+byValue := assertViolates(fn() { make(2, 1) })
+print(byValue.clause)
+
+mapped := assertViolates(fn() { map([1001], make(0)) })
+print(mapped.clause)
+
+one := Range(1, 2)
+u := assertViolates(fn() { { one | lo: 3 } })
+print(u.clause)
+print(u.values)
+
+inner := assertViolates(fn() { { Span(one, "a") | name: "" } })
+print(inner.function)
+print(inner.values)
+
+first := assertViolates(fn() { Range(5000, 4000) })
+print(first.clause)
+
+generic := assertViolates(fn() { Pair(2, 1) })
+print(generic.function)
+print(generic.clause)
+print(generic.values)
+
+limit := { Range(1, 2) | hi: 3 }
+print(limit)
+print("done")
+

@@ -83,6 +83,7 @@ func (g *Generator) GeneratePackage(prog *ast.Program, opts PackageOptions) (*Pa
 	}
 	g.collectStructDefs(prog)
 	g.collectContracted(prog)
+	g.genTypeChecks(prog)
 
 	pkg := &Package{}
 	// skipped holds what is left out by the statement it is, so that it is
@@ -587,8 +588,16 @@ func (x *exporter) declareRecord(name string) types.Type {
 		return bad
 	}
 	x.claim(goName, "type "+name)
-	x.decls = append(x.decls, fmt.Sprintf("// %s is the record %s of %s.\ntype %s%s struct {\n%s}",
-		goName, name, x.opts.From, goName, tdecl, fields))
+	var checks strings.Builder
+	if k := x.g.clauseTypes[name]; k != nil {
+		checks.WriteString("//\n// A value handed to the package is checked, to\n//\n")
+		for _, e := range k.Requires {
+			fmt.Fprintf(&checks, "//\trequires %s\n", ast.ExprStringSpelled(e))
+		}
+		checks.WriteString("//\n// and the call panics with a *rt.Defect when a clause does not hold.\n")
+	}
+	x.decls = append(x.decls, fmt.Sprintf("// %s is the record %s of %s.\n%stype %s%s struct {\n%s}",
+		goName, name, x.opts.From, checks.String(), goName, tdecl, fields))
 	return nil
 }
 
@@ -755,7 +764,11 @@ func (x *exporter) toWhiskerBody(t types.Type) string {
 	case types.StructType:
 		decl := x.g.typeInfo.StructTypes[t.Name]
 		names, vals := x.fieldConversions(fieldsOf(decl.Fields, decl.Params, t.Args), "v.")
-		fmt.Fprintf(&b, "\treturn rt.NewStruct(%q, []string{%s}%s)\n", t.Name, names, vals)
+		made := fmt.Sprintf("rt.NewStruct(%q, []string{%s}%s)", t.Name, names, vals)
+		// What Go hands in is a value made here, so it is checked here: a
+		// clause that does not hold panics as a broken requires of the
+		// function would, at the line of Go that made the call.
+		fmt.Fprintf(&b, "\treturn %s\n", x.g.checked(t.Name, made))
 	case types.NewType:
 		under, _ := x.goType(t.Underlying, nil)
 		fmt.Fprintf(&b, "\treturn rt.NewStruct(%q, []string{\"value\"}, %s)\n", t.Name, x.toWhisker(t.Underlying, under+"(v)"))

@@ -72,6 +72,8 @@ func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 		"contract_ids",
 		// put and remove answer a new Dict and leave the one given (#245).
 		"dict_put",
+		// A struct takes requires clauses, checked wherever a value is made (#246).
+		"type_requires",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

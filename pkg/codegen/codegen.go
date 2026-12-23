@@ -54,6 +54,7 @@ type Generator struct {
 	typeInfo          *checker.TypeInfo
 	currentReturnType types.Type // return type of the function currently being generated
 	structDefs        map[string]*ast.StructStmt
+	clauseTypes       map[string]*ast.StructStmt // the structs of structDefs that have requires clauses
 	newTypeDefs       map[string]*ast.NewTypeStmt
 	aliasToPackage    map[string]string // alias → real package name
 	packageToAlias    map[string]string // real package name → alias
@@ -359,6 +360,7 @@ func (g *Generator) Generate(prog *ast.Program) (string, error) {
 	}
 	g.collectStructDefs(prog)
 	g.collectContracted(prog)
+	g.genTypeChecks(prog)
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
 		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
@@ -441,6 +443,7 @@ func (g *Generator) GenerateTest(prog *ast.Program) (string, error) {
 	prefixes := g.prefixes()
 	g.collectStructDefs(prog)
 	g.collectContracted(prog)
+	g.genTypeChecks(prog)
 	for _, stmt := range prog.Stmts {
 		switch stmt.(type) {
 		case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
@@ -1231,7 +1234,7 @@ func (g *Generator) genTypedExpr(expr ast.Expr) string {
 	case *ast.Ident:
 		// A variant named rather than called is a value built where it is
 		// written, never a Go variable.
-		if g.isVariantRef(e) {
+		if g.isVariantRef(e) || g.isCtorRef(e) {
 			return g.genIdent(e)
 		}
 		// Wanted as a native Go value, but stored boxed — unwrap it.
@@ -1926,6 +1929,7 @@ func (g *Generator) estimateEndPos(stmt ast.Stmt) (line, col int) {
 
 func (g *Generator) collectStructDefs(prog *ast.Program) {
 	g.structDefs = make(map[string]*ast.StructStmt)
+	g.clauseTypes = make(map[string]*ast.StructStmt)
 	g.newTypeDefs = make(map[string]*ast.NewTypeStmt)
 	g.variantSum = make(map[string]string)
 	g.typeDecls = make(map[string]ast.Stmt)
@@ -1948,6 +1952,9 @@ func (g *Generator) collectStructDefs(prog *ast.Program) {
 				continue
 			}
 			g.structDefs[ks.Name] = ks
+			if len(ks.Requires) > 0 {
+				g.clauseTypes[ks.Name] = ks
+			}
 		}
 		if cs, ok := stmt.(*ast.NewTypeStmt); ok {
 			g.newTypeDefs[cs.Name] = cs
@@ -2173,6 +2180,9 @@ func (g *Generator) genIdent(e *ast.Ident) string {
 	if g.isVariantRef(e) {
 		return g.genVariantValue(e.Name)
 	}
+	if g.isCtorRef(e) {
+		return g.genCtorValue(e.Name)
+	}
 	return goIdent(e.Name)
 }
 
@@ -2342,7 +2352,7 @@ func (g *Generator) genCall(e *ast.CallExpr) string {
 			return fmt.Sprintf("%s(%s)", b.Go, argStr)
 		}
 		if ks, ok := g.structDefs[ident.Name]; ok {
-			return g.genConstruct(ks, argStr)
+			return g.genConstructCall(ident, ks, argStr)
 		}
 		if _, ok := g.newTypeDefs[ident.Name]; ok {
 			return fmt.Sprintf("rt.NewStruct(%q, []string{\"value\"}, %s)",
@@ -2693,7 +2703,13 @@ func (g *Generator) genUpdate(e *ast.UpdateExpr) string {
 		names[i] = fmt.Sprintf("%q", f.Name)
 		vals[i] = g.genExpr(f.Value)
 	}
-	return fmt.Sprintf("rt.UpdateStruct(%s, []string{%s}, %s)", g.genExpr(e.Base), strings.Join(names, ", "), strings.Join(vals, ", "))
+	code := fmt.Sprintf("rt.UpdateStruct(%s, []string{%s}, %s)", g.genExpr(e.Base), strings.Join(names, ", "), strings.Join(vals, ", "))
+	if len(g.clauseTypes) > 0 {
+		// Every field is replaced by now, and the whole new value is checked
+		// once.
+		return fmt.Sprintf("%s(%q, %s)", updateCheck, e.Token.Pos.String(), code)
+	}
+	return code
 }
 
 func (g *Generator) genIndex(e *ast.IndexExpr) string {

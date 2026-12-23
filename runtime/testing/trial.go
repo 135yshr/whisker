@@ -133,16 +133,35 @@ func trialContract(fnName string, names, typeNames []string, fn func(args ...rt.
 	// given, so that refused ones do not leave the generated none.
 	solved, generated := 0, 0
 	for trial.Cases < count && generated < count*attemptsPerCase {
-		var args []rt.Value
 		fromSolver := solved < len(plan.solved)
+		args, unmet, broken := drawInput(func() []rt.Value {
+			if !fromSolver {
+				return plan.generate(r, generated)
+			}
+			// What the solver found is values too, which have to be ones a
+			// program can make.
+			for i, v := range plan.solved[solved] {
+				checkDecoded(typeNames[i], v)
+			}
+			return plan.solved[solved]
+		})
 		if fromSolver {
-			args = plan.solved[solved]
 			solved++
 		} else {
-			args = plan.generate(r, generated)
 			generated++
 		}
 		trial.Attempts++
+		if broken != nil && fromSolver && broken.Violation != nil && broken.Violation.Kind == rt.KindRequires {
+			continue
+		}
+		if broken != nil {
+			trial.Outcome, trial.Message = TrialError, "an input could not be made: "+broken.Msg
+			return trial
+		}
+		if unmet != "" {
+			refusedBy[unmet]++
+			continue
+		}
 		f := callProp(fn, args)
 		if dropped(args, f) {
 			if isPrecondition(fnName, f) {

@@ -144,6 +144,19 @@ func answer(byName map[string]CallTarget, line string) string {
 		}
 		args[i] = v
 	}
+	// An argument that no program could make, a record breaking the clauses of
+	// its type, is refused as one the function's own requires refuses is.
+	if f := callProp(func(a ...rt.Value) rt.Value {
+		for i, v := range a {
+			checkDecoded(t.TypeNames[i], v)
+		}
+		return rt.NewUnit()
+	}, args); f != nil {
+		if f.Violation != nil && f.Violation.Kind == rt.KindRequires {
+			return CallRefused
+		}
+		return answerFailure(f)
+	}
 	var result rt.Value
 	entry.Store(&t.Name)
 	entered.Store(false)
@@ -161,6 +174,13 @@ func answer(byName map[string]CallTarget, line string) string {
 		return CallContract + "\t" + strconv.Quote(f.Msg)
 	case f.Violation != nil && f.Violation.Kind == rt.KindRequires:
 		return CallDefect + "\t" + DefectContract + "\t" + strconv.Quote(f.Msg)
+	}
+	return answerFailure(f)
+}
+
+// answerFailure says what a call that did not return stopped on.
+func answerFailure(f *Failure) string {
+	switch {
 	case f.Violation != nil && f.Violation.Kind != rt.KindDefect:
 		return CallContract + "\t" + strconv.Quote(f.Msg)
 	case f.Violation != nil && f.Violation.Panicked:
