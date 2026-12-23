@@ -111,6 +111,9 @@ type Theorem struct {
 	// parameter can: the theorem states that it gives `.ok true`, whether or
 	// not the function can stop.
 	Stops bool
+	// Property says that the theorem is that of a property, Func, which has
+	// no definition and no clause: Clause and Stops say nothing of it.
+	Property bool
 }
 
 // theorem is a theorem and its text.
@@ -124,6 +127,9 @@ type Options struct {
 	// Theorems writes, for each exported function with a contract, a theorem
 	// whose statement is the contract and whose proof is left as `sorry`.
 	Theorems bool
+	// Contract, when set, says of which functions the contracts are written
+	// as theorems: a property's theorem is written whatever it says.
+	Contract func(*ast.FuncStmt) bool
 	// Language is what the language of the program is called in the file's
 	// comments and in its namespace: "Whisker" when empty.
 	Language string
@@ -145,7 +151,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	// Taken to be imported until every name is known, below.
 	e.library = lang == leanlib.Namespace
 	e.goPackages(prog)
-	var order []*ast.FuncStmt
+	var order, properties []*ast.FuncStmt
 	// declared is every definition in the file that is not exported as it
 	// stands, in file order. A pure function has no reason yet: whether it can
 	// be written is settled below.
@@ -154,6 +160,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		if s, ok := s.(*ast.FuncStmt); ok {
 			e.funcs[s.Name] = s
 			switch {
+			case isProperty(s):
+				// A property is a theorem, not a definition (see property.go).
+				properties = append(properties, s)
 			case len(s.TypeParams) > 0:
 				declared = append(declared, Skipped{s.Name, reasonGeneric})
 			case !s.Effect:
@@ -283,6 +292,8 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	// calls is defined before the statement that uses it. They are worked out
 	// first, because a clause that can stop needs the defects declared.
 	var thms []string
+	// The first contracts of thms state contracts, and the rest properties.
+	contracts := 0
 	usesExcept := false
 	// used gathers the types of the program the definitions and the
 	// theorems written use.
@@ -304,7 +315,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			taken[n] = true
 		}
 		for _, f := range order {
-			if _, ok := bodies[f.Name]; !ok {
+			if _, ok := bodies[f.Name]; !ok || opts.Contract != nil && !opts.Contract(f) {
 				continue
 			}
 			ts, stops, why := e.theorems(f, bodies, taken, used)
@@ -317,6 +328,17 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 				res.Theorems = append(res.Theorems, t.Theorem)
 			}
 			usesExcept = usesExcept || stops
+		}
+		contracts = len(thms)
+		for _, f := range properties {
+			t, why := e.property(prog, f, bodies, taken, used)
+			if why != "" {
+				res.Skipped = append(res.Skipped, Skipped{f.Name, why})
+				continue
+			}
+			thms = append(thms, t.text)
+			res.Theorems = append(res.Theorems, t.Theorem)
+			usesExcept = true
 		}
 	}
 
@@ -356,11 +378,17 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			defs.WriteString("end\n")
 		}
 	}
-	if len(thms) > 0 {
+	if contracts > 0 {
 		defs.WriteString("\n-- Each theorem states a contract: the requires clauses are its hypotheses and the\n")
 		defs.WriteString("-- ensures clause its conclusion. Replace each `sorry` with a proof.\n")
 		defs.WriteString("-- The line above each theorem says it in English, read off the same clauses.\n")
-		for _, th := range thms {
+		for _, th := range thms[:contracts] {
+			defs.WriteString("\n" + th)
+		}
+	}
+	if len(thms) > contracts {
+		defs.WriteString("\n" + propertyNote)
+		for _, th := range thms[contracts:] {
 			defs.WriteString("\n" + th)
 		}
 	}
@@ -793,6 +821,9 @@ type fnTranslator struct {
 	// except.go), and monadic says the function is written into an Except.
 	st      *steps
 	monadic bool
+	// property is set while the body of a property is written, where the
+	// contract of a function called is written out around the call.
+	property bool
 	// heldError is set while a side of a comparison of a Go error with a
 	// sentinel is written, the one place a Go error is (see goerror.go).
 	heldError bool
@@ -1407,6 +1438,9 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		ft := t.e.info.FuncTypes[id.Name]
 		rt, _ := t.e.leanType(ft.Return)
+		if t.property && len(callee.Requires)+len(callee.Ensures) > 0 {
+			return t.contractedCall(callee, parts[1:], rt)
+		}
 		if t.e.stops[id.Name] {
 			return t.st.bind(strings.Join(parts, " "), rt), rt, nil
 		}
@@ -2044,43 +2078,11 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		return n
 	}
 	var hyps strings.Builder
-	// An int is an Int here, a uint a Nat and a string a List UInt8, which
-	// have no bounds, as a List has none: the theorem is about the values they
-	// can hold, so each int, wherever it sits in a parameter (in a tuple, in a
-	// list, in a field of a type of the program), is in the 64-bit range, named
-	// x_range, and each uint below 2^64, each string shorter than 2^63 bytes
-	// and each list than 2^63 elements, named x_lt when no int is bounded
-	// beside them.
-	// Where a Go int of the module is narrower, as on GOARCH=386, a string and
-	// a list are shorter than the largest of those: 2^31.
-	maxStr := maxInt
-	if e.wordBits > 0 {
-		maxStr = fmt.Sprintf("2 ^ %d", e.wordBits-1)
+	ranges, why := e.bounds(b.params, local, taken)
+	if why != "" {
+		return nil, false, why
 	}
-	for _, p := range b.params {
-		if e.boundParts(p.src) > boundBudget {
-			return nil, false, fmt.Sprintf("its parameter %s, of the type %s, holds more than %d integers and strings, which a theorem would bound each on its own", p.name, types.Spell(p.src), boundBudget)
-		}
-		bound, signed := e.rangeBound(p.src, name(p.name), maxStr, func() string {
-			n := "e"
-			for local[n] || taken[n] || n == p.name {
-				n += "_"
-			}
-			return n
-		}, 0)
-		if bound == "" {
-			continue
-		}
-		n := p.name + "_lt"
-		if signed {
-			n = p.name + "_range"
-		}
-		for local[n] || taken[n] {
-			n += "_"
-		}
-		local[n] = true
-		fmt.Fprintf(&hyps, " (%s : %s)", name(n), bound)
-	}
+	hyps.WriteString(ranges)
 	for i, r := range fn.Requires {
 		s, why := clause(r, "")
 		if why != "" {
