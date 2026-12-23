@@ -250,26 +250,26 @@ func (t *fn) loopBody(pos token.Pos, name string, vt Type, from, to Expr, body *
 // what read gives, the variables declared outside the loop that it assigns, by
 // name and as objects, and whether it reads an element of a slice that is or
 // holds a string.
-func (t *fn) inLoop(pos token.Pos, body *ast.BlockStmt, read func() []Stmt) ([]Stmt, []string, bool, []*types.Var) {
+func (t *fn) inLoop(pos token.Pos, body *ast.BlockStmt, read func() []Stmt) (stmts []Stmt, accNames []string, strs bool, accVars []*types.Var) {
 	if t.loop != nil {
 		t.outer = append(t.outer, loopFrame{t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead, t.switches})
 	}
 	outside := t.switches
 	t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead, t.switches = body, pos, nil, nil, t.rangeStrings, 0
 	t.rangeStrings = false
-	stmts := read()
-	accs, vars, strs := t.accs, t.accVars, t.stringsRead
+	stmts = read()
+	accNames, accVars, strs = t.accs, t.accVars, t.stringsRead
 	t.loop, t.accs, t.accVars, t.stringsRead, t.switches = nil, nil, nil, false, outside
 	if n := len(t.outer); n > 0 {
 		l := t.outer[n-1]
 		t.outer = t.outer[:n-1]
 		t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead, t.switches = l.body, l.at, l.accs, l.accVars, l.stringsRead || strs, l.switches
-		for i, v := range vars {
-			t.carry(v, accs[i])
+		for i, v := range accVars {
+			t.carry(v, accNames[i])
 		}
 	}
 	t.f.Loops = true
-	return stmts, accs, strs, vars
+	return stmts, accNames, strs, accVars
 }
 
 // isVar reports whether e is the variable v.
