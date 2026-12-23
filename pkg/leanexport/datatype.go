@@ -128,6 +128,11 @@ func (e *exporter) dataWhy(d *dataType) string {
 	if !prelude.IsInternal(d.key) && (leanCoreNames[d.key] || d.key == e.lang) {
 		return fmt.Sprintf("the type %s is not written: it has the name of a type of Lean's that the file uses", shown)
 	}
+	// TYPE CLAUSES: a structure written without the type's requires clauses
+	// would have values the program cannot make, so it is not written.
+	if e.info.ClauseTypes[d.key] {
+		return fmt.Sprintf("the type %s is not written: it has requires clauses, which export lean does not read yet", shown)
+	}
 	if e.reaches(d.key, d.key) {
 		return fmt.Sprintf("the type %s is not written: %s", shown, reasonRecursive)
 	}
