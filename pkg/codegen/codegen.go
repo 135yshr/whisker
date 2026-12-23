@@ -1954,7 +1954,8 @@ func (g *Generator) collectStructDefs(prog *ast.Program) {
 
 func (g *Generator) genStmtOrError(stmt ast.Stmt) (string, error) {
 	switch stmt.(type) {
-	case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt:
+	case *ast.StructStmt, *ast.AliasStmt, *ast.NewTypeStmt, *ast.InvariantStmt:
+		// An invariant is for verify: it runs as nothing.
 		return "", nil
 	}
 	if s, ok := stmt.(*ast.FetchStmt); ok {

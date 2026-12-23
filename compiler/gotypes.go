@@ -67,6 +67,28 @@ func (g *goPackages) Pure(path, name string) (pure bool, why string) {
 	return true, ""
 }
 
+// LoopScope implements types.GoLoops: the variables in scope where the loop
+// starts, as the reader read the function, each of the type a Whisker value of
+// it has.
+func (g *goPackages) LoopScope(path, name, at string) (map[string]types.Type, error) {
+	if g.reader == nil || !g.reader.InModule(path) {
+		return nil, fmt.Errorf("%s is not a function of this module, whose loops are read", name)
+	}
+	f, rej := g.reader.Read(path, name)
+	if rej != nil {
+		return nil, fmt.Errorf("%s is not read: %s", name, rej.Error())
+	}
+	w := f.WhileAt(at)
+	if w == nil {
+		return nil, fmt.Errorf("no loop with only a condition (for cond { ... }) of %s starts at %s", f.Qualified, at)
+	}
+	scope := make(map[string]types.Type, len(w.Visible))
+	for _, v := range w.Visible {
+		scope[v.Go] = convertGoType(v.Var.Type())
+	}
+	return scope, nil
+}
+
 // ReadGo answers the function name of the package path as the reader read it,
 // for verify to expand, or the reason it was not read. It is the same reader
 // Pure asks, so what a proof expands is what the checker let a pure function

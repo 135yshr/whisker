@@ -144,6 +144,19 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 			}
 			continue
 		}
+		if o.Kind == keptKind && verdict != "unsat" {
+			// That an iteration keeps the invariant is not shown: the state
+			// it starts from may be one no run reaches, so it is no
+			// counterexample, and what rests on the invariant is not proved.
+			if rep.Status == Proved {
+				detail := "it is not kept: an iteration from a state it holds of, that runs on to another, may leave a state it does not hold of; a stronger invariant may be kept"
+				if verdict != "sat" {
+					detail = fmt.Sprintf("the solver did not show it is kept within %s", timeout)
+				}
+				rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description, Detail: detail}
+			}
+			continue
+		}
 		switch verdict {
 		case "unsat":
 		case "sat":
@@ -309,6 +322,30 @@ func solveIn(ctx context.Context, z3, script string, params []Param, bytesArgs [
 // `unknown` or `timeout`, and what it wrote after it. It is stopped when ctx
 // is done too: it is then `timeout`.
 func askIn(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
+	if strings.Contains(script, exactDecl+"\n") {
+		// A loop with an invariant is said twice (see goWhile): from the
+		// invariant alone, which the solver decides where it cannot run the
+		// loop through, and as the run is, which is asked only where the
+		// first is not unsat, so that a counterexample is a run.
+		if v, r, e := askScript(parent, z3, assumeLast(script, not(exactSym)), timeout); e == nil && v == "unsat" {
+			return v, r, nil
+		}
+		script = assumeLast(script, exactSym)
+	}
+	return askScript(parent, z3, script, timeout)
+}
+
+// assumeLast puts the assertion of term before the last check-sat of script.
+func assumeLast(script, term string) string {
+	i := strings.LastIndex(script, "(check-sat)\n")
+	if i < 0 {
+		return script
+	}
+	return script[:i] + "(assert " + term + ")\n" + script[i:]
+}
+
+// askScript is askIn of a script whose loops are said one way.
+func askScript(parent context.Context, z3, script string, timeout time.Duration) (verdict, rest string, err error) {
 	if !intImageWanted(script) {
 		return askLemmas(parent, z3, script, timeout)
 	}

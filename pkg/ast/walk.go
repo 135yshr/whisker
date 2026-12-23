@@ -203,6 +203,10 @@ func walk(node Node, yield func(Node) bool) bool {
 		// leaf node
 	case *FetchStmt:
 		// leaf node, no children
+	case *InvariantStmt:
+		if !walk(n.Cond, yield) {
+			return false
+		}
 	case *StructStmt:
 		// leaf node, no children
 	case *MemberExpr:

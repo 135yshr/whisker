@@ -6,7 +6,9 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"math/big"
+	"slices"
 )
 
 // searchLoop says what a loop that is read is.
@@ -66,12 +68,34 @@ func (t *fn) whileStmt(s *ast.ForStmt) *While {
 	if t.loop != nil {
 		t.reject(s.Pos(), "a loop with only a condition inside a loop is not read: %s", searchLoop)
 	}
+	visible := t.visible(s.Pos())
 	var cond Expr
 	stmts, accs, strs, _ := t.inLoop(s.Pos(), s.Body, func() []Stmt {
 		cond = t.expr(s.Cond)
 		return t.block(s.Body.List)
 	})
-	return &While{Cond: cond, Body: stmts, Accs: accs, Strings: strs, At: t.pos(s.Pos())}
+	return &While{Cond: cond, Body: stmts, Accs: accs, Strings: strs, At: t.pos(s.Pos()), Visible: visible}
+}
+
+// visible are the variables of the function read so far that are in scope at
+// pos, by their Go names in order, the innermost of each name.
+func (t *fn) visible(pos token.Pos) []Visible {
+	inner := map[string]*types.Var{}
+	for v := range t.names {
+		scope := v.Parent()
+		if v.Pos() >= pos || scope == nil || !scope.Contains(pos) {
+			continue
+		}
+		if w, ok := inner[v.Name()]; !ok || v.Pos() > w.Pos() {
+			inner[v.Name()] = v
+		}
+	}
+	out := make([]Visible, 0, len(inner))
+	for _, name := range slices.Sorted(maps.Keys(inner)) {
+		v := inner[name]
+		out = append(out, Visible{Go: name, Name: t.names[v], Var: v})
+	}
+	return out
 }
 
 // rangeStmt reads `for i := range n` with n an integer, which is

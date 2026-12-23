@@ -83,9 +83,10 @@ everywhere else:
 | `requires`, `ensures` | after a function's signature, before its body | a precondition, a postcondition |
 | `result` | inside an `ensures` clause | the value the function returns |
 | `go` | directly after `import` | the path names a Go package |
+| `invariant`, `at` | at the start of a line of the top level, `invariant pkg.fn at "file:line"` | an [invariant of a Go loop](#an-invariant-of-a-go-loop) |
 | `comparable`, `ordered` | after a type parameter's name, in `[T ...]` | a [constraint](#generics) on the type parameter |
 
-`struct := 2`, `effect := 3`, `requires := 4` and `go := 5` are valid bindings.
+`struct := 2`, `effect := 3`, `requires := 4`, `go := 5` and `invariant := 6` are valid bindings.
 
 ### Predeclared Identifiers
 
@@ -3584,7 +3585,7 @@ directory or `./...` it is. A test file named on the command line is read with
 Under `-strict`, so in `whisker check`, a property that is not proved fails,
 `unknown` and `skipped` too.
 
-`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, a [property](#property-tests) removed, its parameters or an assertion of it changed (with the conditions and bindings that lead to the assertion; its message is not compared), or an `import go` added. A [requirement ID](#requirement-ids) changed, added or taken off a clause that is otherwise the same is printed as information. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. A file that still has a contract, whose [proof file](#the-proof-file) (`foo.lean` beside `foo.wsk`) was there at the revision and is gone now, is reported as a loosening, since `check` no longer checks its Lean proofs: `foo.wsk: proof file foo.lean removed, and the file still has contracts: check no longer checks their Lean proofs`. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given), when `-since` is given `guard` on the same files, and `prove -check foo.lean foo.wsk` for each file `foo.wsk` that has a proof file `foo.lean` beside it, and exits 1 if one of them refuses. The proof file is found by its place, with no flag, so it cannot be left out by forgetting one; a file with no proof file has no Lean step. That step needs Lean as `prove` does: with a proof file and no `lean` on the `PATH`, `check` fails and says Lean is needed, unless `-no-lean` is given, which skips the Lean proofs and says so on stdout (`skipped: the Lean proofs of foo.wsk in foo.lean (-no-lean)`). With `-since`, before Lean runs, each theorem of the file that reads a definition whose Lean is not what the export wrote at the revision, directly or through the definitions it reads, is named on stdout: `foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1`, or `reads next` for a Whisker function. The Lean of a Go function includes that of its loops, which the export writes as definitions of their own (`lib.Printable.loop1` for `lib.Printable`): a change to a loop alone names the function. That is for a person to know, and not a failure: Lean checks the proofs against the definitions as they are, and refuses one that no longer holds. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), and those whose proof file changed, so a commit that changes only the Go a theorem reads is guarded and proved again, by z3 and by Lean. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
+`whisker guard -since <rev> [files]` compares the declarations of each file with the ones it had at a git revision, and reports each one that was loosened: a `requires` or `ensures` clause removed or changed, a pure `fn` made `effect fn`, a function with a contract removed, a [property](#property-tests) removed, its parameters or an assertion of it changed (with the conditions and bindings that lead to the assertion; its message is not compared), an `import go` added, or an [invariant of a Go loop](#an-invariant-of-a-go-loop) removed or changed (`main.wsk: invariant lib.sum at "lib/lib.go:5" changed: s >= 0 && i <= len(xs), now s >= 0`; one that moved with its loop to another line is one removed). A [requirement ID](#requirement-ids) changed, added or taken off a clause that is otherwise the same is printed as information. A changed contract that z3 proves no looser (the new `requires` is implied by the old, and the old `requires` with the new `ensures` implies the old `ensures`, over the same parameters and result) is printed as `contract tightened` information and does not make it exit 1; when that cannot be proved or the clauses are not translated, or z3 is missing, the change is reported as before. A function with a contract that is gone is reported as `removed, it had a contract`, unless exactly one new function in the file has the same parameters (names and types), result and `effect` marker and a contract with the same clauses or proved no looser: that is printed as `renamed to` information, and as a loosening when its contract is looser. Where the Go of the file's module changed since the revision (a `.go` file, `go.mod` or `go.sum` under the directory of its `go.mod`), `guard` also reads the revision's tree with the same reader, and reports each Go function or method that the file's proofs read as pure then and that is no longer pure now, with why, and each that depends now on a Go package it did not then, through what it or a function it calls uses (a constant of another package is read as its value, and is not counted), which is reviewed as an `import go` added: `main.wsk: Go calc.Double, which the proofs read, was pure at HEAD~1 and is not now: …` and `… depends on the Go package "strings" now, and did not at HEAD~1 (as a Go import added)`. A Go change that keeps the function pure is left to `verify`, which proves the theorems again against the Go as it is. Where the Go cannot be read at the revision or now (a `go.mod` removed since, say), that is no comparison, and `guard` fails. A file that still has a contract, whose [proof file](#the-proof-file) (`foo.lean` beside `foo.wsk`) was there at the revision and is gone now, is reported as a loosening, since `check` no longer checks its Lean proofs: `foo.wsk: proof file foo.lean removed, and the file still has contracts: check no longer checks their Lean proofs`. It exits 1 when it reports anything else. `whisker check [-since <rev>] [-timeout d] [-no-try] [-no-lean] [-allow-empty] [files]` runs `verify -strict` (with `-no-try` when it is given), when `-since` is given `guard` on the same files, and `prove -check foo.lean foo.wsk` for each file `foo.wsk` that has a proof file `foo.lean` beside it, and exits 1 if one of them refuses. The proof file is found by its place, with no flag, so it cannot be left out by forgetting one; a file with no proof file has no Lean step. That step needs Lean as `prove` does: with a proof file and no `lean` on the `PATH`, `check` fails and says Lean is needed, unless `-no-lean` is given, which skips the Lean proofs and says so on stdout (`skipped: the Lean proofs of foo.wsk in foo.lean (-no-lean)`). With `-since`, before Lean runs, each theorem of the file that reads a definition whose Lean is not what the export wrote at the revision, directly or through the definitions it reads, is named on stdout: `foo.lean: clamp_ensures_1 reads Go lib.Clamp, which changed since HEAD~1`, or `reads next` for a Whisker function. The Lean of a Go function includes that of its loops, which the export writes as definitions of their own (`lib.Printable.loop1` for `lib.Printable`): a change to a loop alone names the function. That is for a person to know, and not a failure: Lean checks the proofs against the definitions as they are, and refuses one that no longer holds. With no file arguments, `check` verifies `./...` as `verify` does, and `guard` compares the `.wsk` files changed since the revision, and those that import Go of a module whose Go changed (`main.wsk: compared because the Go of its module changed since HEAD~1 (calc/calc.go)`), and those whose proof file changed, so a commit that changes only the Go a theorem reads is guarded and proved again, by z3 and by Lean. With no files at all it exits 1 and says `No .wsk files found` once; `-allow-empty` makes that a pass, with a note on stdout. It is the one command to put in CI or an agent hook. The [guardrails guide](guardrails.md) describes what a person reviews with them and what they do not catch yet.
 
 ### Returning a Value
 
@@ -4784,10 +4785,10 @@ proved: the answer is `unknown`, naming the loop (`the loop of lib.Spin at
 lib/lib.go:33 ends`, with `it may not end` where the solver found an
 iteration that falls by none of them). Each obligation after the loop may
 assume that it ends, so a counterexample is a run that ends. Without an
-invariant the solver knows nothing of the variables after a loop over an
-input it does not know, so a fact about them is `unknown`; on an input it
-can work out (`lib.halve(8)`, `lib.find([5, 7, 9], 7)`), the loop is run
-through and the fact is proved. A loop inside a loop with only a condition is
+[invariant](#an-invariant-of-a-go-loop) the solver knows nothing of the
+variables after a loop over an input it does not know, so a fact about them
+is `unknown`; on an input it can work out (`lib.halve(8)`, `lib.find([5, 7,
+9], 7)`), the loop is run through and the fact is proved. A loop inside a loop with only a condition is
 not supported yet (`a loop inside a loop with only a condition (in lib.F) is
 not supported yet`). The comparison with Go runs such a loop as it runs the
 others.
@@ -4875,6 +4876,75 @@ deep, fewer when they branch, and compares only the inputs within that,
 running Go on those alone.
 
 Generics, channels, and functions taking functions are not reached this way.
+
+##### An invariant of a Go loop
+
+What a loop with only a condition leaves is known, on an input the solver does
+not know, from an **invariant**: a condition that holds every time the loop's
+condition is tested. It is written in the program, at the top level, not in
+the Go source, which stays as it is:
+
+```whisker
+import go "example.com/app/lib"
+
+invariant lib.countPos at "lib/lib.go:5"
+  c >= 0 && c <= i && i >= 0 && i <= len(xs)
+
+fn positives(xs List[Int]) Int
+  ensures result >= 0 && result <= len(xs)
+{
+  lib.countPos(xs)
+}
+```
+
+```go
+func CountPos(xs []int) int {
+	c, i := 0, 0
+	for i < len(xs) { // lib/lib.go:5
+		if xs[i] > 0 {
+			c++
+		}
+		i++
+	}
+	return c
+}
+```
+
+`invariant` names the function as a call of it is written (`lib.countPos`),
+and `at` the file, relative to the module's root, and the line where the
+loop's `for` is. The condition, on the lines below it, is a pure `Bool` of the
+variables in scope there, the parameters among them, by their Go names, each
+the Whisker value of its type that the bridge makes (see [Importing a Go
+package](#importing-a-go-package)); a function's contract-free calls may be in it, as in
+a clause. A line where no loop with only a condition of the function starts is
+an error (`invariant lib.countPos at "lib/lib.go:6": no loop with only a
+condition (for cond { ... }) of lib.CountPos starts at lib/lib.go:6`), so an
+edit of the Go file that moves the loop has the program say so where it is
+checked; so are a condition that is not a `Bool`, a name not in scope there,
+and a second invariant of the same loop (write both in one, joined with
+`&&`). The words mean something only there: `invariant` is an ordinary name
+everywhere else. An invariant does nothing when the program runs, and `whisker
+export lean` does not write it.
+
+The invariant is not trusted, but proved with the function, as two
+obligations of their own: that it holds before the loop (`the invariant of
+the loop of lib.CountPos at lib/lib.go:5 (...) holds before it`), broken with
+a counterexample as any other; and that an iteration from a state it holds
+of, which runs on to another, leaves a state it holds of (`... is kept by an
+iteration`). Where that is not shown, the answer is `unknown`, with `it is not
+kept`: the state the iteration starts from may be one no run reaches, so it is
+no counterexample, and an invariant that says more may be kept where a weaker
+one is not (`c == 0 && i >= 0` is not kept by `CountPos`, though it holds
+before the loop).
+
+With an invariant, the loop is asked to end from the states it holds of, what
+the body asks is asked of those states as well as of the run, and what holds
+after the loop is asked of any state it holds of where the loop halts. Where
+that is not shown, it is asked of the run as it is, as without an invariant,
+so a counterexample is still an input the loop runs on: a weak invariant costs
+a proof, not a wrong answer. `whisker guard` reports an invariant that was
+removed or written otherwise (see [Guard](#guard)). The comparison with Go
+does not read invariants.
 
 ##### What a proof rests on
 
@@ -5637,8 +5707,9 @@ value except `false`, `()`, zero, `""`, an empty list or dict
 ## Program Structure
 
 A Whisker program is a single `.wsk` file holding a sequence of top-level
-statements: imports, type declarations, functions, bindings and
-expression statements. There is no `main` function: the top-level statements
+statements: imports, type declarations, functions, bindings,
+expression statements and [invariants of Go loops](#an-invariant-of-a-go-loop),
+which say something to `whisker verify` and do nothing when the program runs. There is no `main` function: the top-level statements
 run in order, from the top of the file. Functions and types may be used above
 the line that declares them; a top-level binding may be read by a function
 above it, but has its value only once its line has run (see

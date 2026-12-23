@@ -78,6 +78,17 @@ func (e *GoMemberError) Error() string {
 	return fmt.Sprintf("Go package %q has no member for %s", e.Path, e.Written)
 }
 
+// GoLoops is what a GoPackages may also offer: the variables an invariant of a
+// loop of a Go function may name. It is optional: a checker without it does not
+// check an invariant's condition.
+type GoLoops interface {
+	// LoopScope answers the variables in scope where the loop with only a
+	// condition of the function name of the package path (name is how Go
+	// spells it) starts at at, a Go file and line as "lib/lib.go:12", by
+	// their Go names, with their types; or why there is no such loop.
+	LoopScope(path, name, at string) (map[string]Type, error)
+}
+
 // GoPurity is what a GoPackages may also offer: whether a Go function is read
 // completely, and so is pure. It is optional: a checker without it takes every
 // member of a Go package to have effects, as it always did.

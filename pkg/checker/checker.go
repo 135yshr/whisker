@@ -102,6 +102,9 @@ type TypeInfo struct {
 	// with a sentinel error of the module: they compare the Go errors with
 	// errors.Is, not their messages.
 	GoErrorIs map[*ast.BinaryExpr]bool
+	// GoInvariants holds the invariants of Go loops the checker settled, with
+	// the function each names and the variables in scope at its loop.
+	GoInvariants map[*ast.InvariantStmt]GoInvariant
 	// GoPackages are the Go packages the program was checked with, or nil.
 	// verify asks them for the functions of GoReadFuncs as they were read.
 	GoPackages types.GoPackages
@@ -134,6 +137,7 @@ func NewTypeInfo() *TypeInfo {
 		TailCalls:      make(map[*ast.ReturnStmt]bool),
 		BindingTypes:   make(map[*ast.VarStmt]types.Type),
 		GoReadFuncs:    make(map[*ast.MemberExpr]types.GoMember),
+		GoInvariants:   make(map[*ast.InvariantStmt]GoInvariant),
 		GoReadMethods:  make(map[*ast.MemberExpr]types.GoMember),
 		GoSentinels:    make(map[*ast.MemberExpr]types.GoMember),
 		GoErrorIs:      make(map[*ast.BinaryExpr]bool),
@@ -1194,6 +1198,8 @@ func (c *Checker) checkStmt(stmt ast.Stmt) {
 		c.rejectUnused(s.Expr, c.inferExpr(s.Expr))
 	case *ast.FetchStmt:
 		c.checkFetchStmt(s)
+	case *ast.InvariantStmt:
+		c.checkInvariantStmt(s)
 	case *ast.StructStmt:
 		// already registered in first pass
 	case *ast.AliasStmt:

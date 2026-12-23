@@ -599,6 +599,37 @@ func (n *MemberExpr) exprTag()            {}
 
 // --- Statements ---
 
+// InvariantStmt is an invariant of a loop of a Go function, written at the top
+// level of a program:
+//
+//	invariant lib.sum at "lib/lib.go:12"
+//	  s >= 0 && i <= len(xs)
+//
+// Pkg and Func name the function as a call of it is written (the import's name
+// and the member), and At the Go file, by its path from the module's root, and
+// the line where the loop starts. Cond is a Bool of the variables of the
+// function in scope there, by their Go names, which holds before each
+// iteration of the loop.
+type InvariantStmt struct {
+	// Token is the invariant word.
+	Token token.Token
+	// Pkg and Func name the Go function, as lib and sum in lib.sum.
+	Pkg, Func string
+	// At is the file and line of the loop, as "lib/lib.go:12", and AtPos
+	// where the string is in the program.
+	At    string
+	AtPos token.Position
+	// Cond is the invariant.
+	Cond Expr
+}
+
+func (n *InvariantStmt) Pos() token.Position { return n.Token.Pos }
+func (n *InvariantStmt) nodeTag()            {}
+func (n *InvariantStmt) stmtTag()            {}
+
+// Target is the function as a program writes a call of it, as lib.sum.
+func (n *InvariantStmt) Target() string { return n.Pkg + "." + n.Func }
+
 // FetchStmt represents a package import (import go "os").
 type FetchStmt struct {
 	// Token is the import keyword token.
