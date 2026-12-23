@@ -1,3 +1,14 @@
+# [v0.133.0](https://github.com/135yshr/whisker/compare/v0.132.1...v0.133.0) (2026-12-23)
+
+## ✨ New Features
+- [`960a576`](https://github.com/135yshr/whisker/commit/960a576)  feat: verify proves contracts over trees by structural induction (#187) (Issues: [`#187`](https://github.com/135yshr/whisker/issues/187))
+- [`4fa9cb2`](https://github.com/135yshr/whisker/commit/4fa9cb2)  feat: verify proves properties for every input (#186) (Issues: [`#186`](https://github.com/135yshr/whisker/issues/186))
+
+## 🐛 Bug Fixes
+- [`cde88b6`](https://github.com/135yshr/whisker/commit/cde88b6)  fix: prove sees an edit of a file that a quoted go:embed pattern names 
+- [`1afc2b2`](https://github.com/135yshr/whisker/commit/1afc2b2)  fix: prove reads the headers, the Go files and the failing inputs it passed over (Issues: [`#251`](https://github.com/135yshr/whisker/issues/251))
+- [`23d78ee`](https://github.com/135yshr/whisker/commit/23d78ee)  fix: a property rests on proofs of the program its test file makes (#186) (Issues: [`#186`](https://github.com/135yshr/whisker/issues/186))
+
 # [v0.132.1](https://github.com/135yshr/whisker/compare/v0.132.0...v0.132.1) (2026-12-23)
 
 # [v0.132.0](https://github.com/135yshr/whisker/compare/v0.131.1...v0.132.0) (2026-12-23)
