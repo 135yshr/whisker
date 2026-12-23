@@ -7,11 +7,13 @@
 // value of a declared type taken apart included), `let`, a tuple binding, field
 // reads, record updates, calls of other pure functions and of constructors,
 // and the list builtins len, map, parMap, filter, fold and toBytes, with the
-// lambdas handed to them, and a list's index (see listbuiltin.go).
+// lambdas handed to them, a list's index (see listbuiltin.go), and dicts
+// (see dict.go).
 // The result is a definition per function, ordered so that each comes after
 // those it calls, with mutually recursive ones in a `mutual` block. A function
-// that uses anything else (dicts, a type that contains itself, a parameter with
-// no type) is left out, with the reason, and so is any function that calls one.
+// that uses anything else (len or keys of a dict, a type that contains
+// itself, a parameter with no type) is left out, with the reason, and so is
+// any function that calls one.
 //
 // A pure Go function of the user's module that a function calls, read whole
 // by goreader, is written too, named as Go names it (lib.Clamp) and of Go's
@@ -695,7 +697,7 @@ func (e *exporter) leanType(t types.Type) (lean, reason string) {
 		}
 		return strings.Join(parts, " × "), ""
 	case types.MapType:
-		return "", "it uses a dict (Dict)"
+		return e.dictLean(tt.Val)
 	case types.StructType, types.SumType, types.NewType:
 		// A type of the program, or Option or Result (see datatype.go).
 		return e.dataLean(tt)
@@ -827,12 +829,15 @@ type fnTranslator struct {
 	// heldError is set while a side of a comparison of a Go error with a
 	// sentinel is written, the one place a Go error is (see goerror.go).
 	heldError bool
+	// dicts is set where the function uses a dict, which asks more of the
+	// types of what meets (see dict.go).
+	dicts bool
 }
 
 // newTranslator starts the translation of a function, or of a clause of its
 // contract when result is set.
 func (e *exporter) newTranslator(fn *ast.FuncStmt, vars map[string]string, result string) *fnTranslator {
-	t := &fnTranslator{e: e, fn: fn, vars: vars, b: &body{calls: map[string]bool{}, types: map[string]bool{}}, result: result, locals: map[string]bool{}}
+	t := &fnTranslator{e: e, fn: fn, vars: vars, b: &body{calls: map[string]bool{}, types: map[string]bool{}}, result: result, locals: map[string]bool{}, dicts: e.usesDict(fn)}
 	t.st = &steps{taken: t.nameTaken}
 	return t
 }
@@ -967,8 +972,11 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 			if s.Value == nil {
 				return "", unsup("a bare return")
 			}
-			term, _, err := t.expr(s.Value, 0)
+			term, got, err := t.expr(s.Value, 0)
 			if err != nil {
+				return "", err
+			}
+			if err := t.sink(s.Value, got, t.ret); err != nil {
 				return "", err
 			}
 			return t.pure(t.st.take(), term), nil
@@ -999,6 +1007,9 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 			}
 			if ty != nil {
 				if lt, why := t.e.leanType(ty); why == "" {
+					if serr := t.sink(s.Value, vt, lt); serr != nil {
+						return "", serr
+					}
 					vt = lt
 				} else if vt == "" && !written && unknownArgs(ty) {
 					// Lean cannot work out what nothing in the program says.
@@ -1022,9 +1033,12 @@ func (t *fnTranslator) block(stmts []ast.Stmt, tail string) (string, *unsupporte
 			}
 			return pre + decl + "\n" + after, nil
 		case *ast.IfStmt:
-			cond, _, err := t.expr(s.Condition, 0)
+			cond, ct, err := t.expr(s.Condition, 0)
 			if err != nil {
 				return "", err
+			}
+			if serr := t.boolCond(s.Condition, ct); serr != nil {
+				return "", serr
 			}
 			pre := t.lines(t.st.take())
 			if !ast.ContainsReturn(s.Body) && !ast.ContainsReturn(s.ElseBody) {
@@ -1302,11 +1316,21 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		if err != nil {
 			return "", "", err
 		}
+		kind := intKindOf(t.e.info.ExprTypes[e])
+		if t.untyped(e.Right) {
+			switch rt {
+			case "Int":
+				kind = signedInt
+			case "Float":
+			default:
+				return "", "", unsup("the operand of %s is not known to be a number the operator takes", ast.ExprString(e))
+			}
+		}
 		if strings.HasPrefix(r, "-") {
 			// `--x` is a comment to Lean.
 			r = "(" + r + ")"
 		}
-		if intKindOf(t.e.info.ExprTypes[e]) == signedInt {
+		if kind == signedInt {
 			// -x of the smallest Int does not fit.
 			t.st.check(r+" == "+minInt, "overflow")
 		}
@@ -1323,7 +1347,8 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		kind := intKindOf(t.e.info.ExprTypes[e])
 		divides := e.Op == token.SLASH || e.Op == token.PERCENT
 		lp, rp := p, p+1
-		if kind == signedInt && divides {
+		unknown := t.untyped(e.Left) || t.untyped(e.Right)
+		if (kind == signedInt || unknown) && divides {
 			// Int.tdiv and Int.tmod take their operands as arguments.
 			lp, rp = precAtom, precAtom
 		}
@@ -1336,6 +1361,26 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		var r, rt string
 		rpre := t.st.aside(func() { r, rt, err = t.expr(e.Right, rp) })
 		if err != nil {
+			return "", "", err
+		}
+		if (e.Op == token.EQ || e.Op == token.NEQ) && (t.comparesDict(e.Left, lt) || t.comparesDict(e.Right, rt)) {
+			return "", "", unsup("%s compares a Dict, or a value that holds one, which stops the program", ast.ExprString(e))
+		}
+		if unknown {
+			of, err := t.settle(e, lt, rt)
+			if err != nil {
+				return "", "", err
+			}
+			lt, rt = of, of
+			switch of {
+			case "Int":
+				kind = signedInt
+			case "Nat":
+				kind = unsignedInt
+			default:
+				kind = notInt
+			}
+		} else if err := t.agree(e, lt, rt); err != nil {
 			return "", "", err
 		}
 		if len(rpre) > 0 && (e.Op == token.AND || e.Op == token.OR) {
@@ -1441,14 +1486,20 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 			t.b.recursive = true
 		}
 		parts := []string{name(id.Name)}
-		for _, a := range e.Args {
-			s, _, err := t.expr(a, precAtom)
+		ft := t.e.info.FuncTypes[id.Name]
+		for i, a := range e.Args {
+			s, got, err := t.expr(a, precAtom)
 			if err != nil {
 				return "", "", err
 			}
+			if t.dicts && i < len(ft.Params) {
+				want, _ := t.e.leanType(ft.Params[i])
+				if err := t.sink(a, got, want); err != nil {
+					return "", "", err
+				}
+			}
 			parts = append(parts, s)
 		}
-		ft := t.e.info.FuncTypes[id.Name]
 		rt, _ := t.e.leanType(ft.Return)
 		if t.property && len(callee.Requires)+len(callee.Ensures) > 0 {
 			return t.contractedCall(callee, parts[1:], rt)
@@ -1461,21 +1512,54 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		return t.match(e, parent)
 	case *ast.IndexExpr:
 		return t.index(e)
+	case *ast.MapLit:
+		return t.mapLit(e, parent)
 	case *ast.TupleLit:
 		parts := make([]string, len(e.Elems))
+		lits := make([]string, len(e.Elems))
+		unknown := false
 		for i, el := range e.Elems {
-			s, _, err := t.expr(el, 0)
+			s, got, err := t.expr(el, 0)
 			if err != nil {
 				return "", "", err
 			}
 			parts[i] = s
+			lits[i] = atom(litType(el, got))
+			unknown = unknown || t.untyped(el)
 		}
-		return "(" + strings.Join(parts, ", ") + ")", t.typeOf(e), nil
+		typ := t.typeOf(e)
+		if unknown {
+			// The checker's tuple says nothing of that element; the terms do.
+			if slices.Contains(lits, "") {
+				return "", "", unsup("the types of the elements of %s are not known", ast.ExprString(e))
+			}
+			typ = "(" + strings.Join(lits, " × ") + ")"
+		} else if tt, ok := types.Unwrap(t.e.info.ExprTypes[e]).(types.TupleType); ok && t.dicts {
+			for i, el := range e.Elems {
+				if i < len(tt.Elems) {
+					want, _ := t.e.leanType(tt.Elems[i])
+					if err := t.sink(el, lits[i], atom(want)); err != nil {
+						return "", "", err
+					}
+				}
+			}
+		}
+		return "(" + strings.Join(parts, ", ") + ")", typ, nil
 	case *ast.ListLit:
 		parts := make([]string, len(e.Items))
+		var elem string
+		if lt, ok := types.Unwrap(t.e.info.ExprTypes[e]).(types.ListType); ok && t.dicts {
+			elem, _ = t.e.leanType(lt.Elem)
+		}
 		for i, it := range e.Items {
-			s, _, err := t.expr(it, 0)
+			s, got, err := t.expr(it, 0)
 			if err != nil {
+				return "", "", err
+			}
+			if t.untyped(it) && elem == "" {
+				return "", "", unsup("the type of the list %s is unknown", ast.ExprString(e))
+			}
+			if err := t.sink(it, got, elem); err != nil {
 				return "", "", err
 			}
 			parts[i] = s
@@ -1517,6 +1601,15 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 				st = lt
 			}
 		}
+	}
+	if t.comparesDict(e.Subject, st) && slices.ContainsFunc(e.Arms, func(a ast.MatchArm) bool {
+		_, all := a.Pattern.(*ast.WildcardPattern)
+		return !all
+	}) {
+		return "", "", unsup("its match compares a Dict, or a value that holds one, which stops the program")
+	}
+	if err := t.patternsAgree(e, st); err != nil {
+		return "", "", err
 	}
 	simple := true
 	for _, a := range e.Arms {
@@ -1567,6 +1660,9 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 			}
 			pats = append(pats, pat)
 		}
+		if err := t.armsAgree(e, &arms); err != nil {
+			return "", "", err
+		}
 		bodies := arms.written(t)
 		var b strings.Builder
 		fmt.Fprintf(&b, "match %s with", subj)
@@ -1616,6 +1712,9 @@ func (t *fnTranslator) match(e *ast.MatchExpr, parent int) (term, typ string, ba
 	}
 	if len(conds) == 0 || conds[len(conds)-1] != "true" {
 		return "", "", unsup("its match must end with an arm that matches everything (_)")
+	}
+	if err := t.armsAgree(e, &arms); err != nil {
+		return "", "", err
 	}
 	bodies := arms.written(t)
 	out := bodies[len(bodies)-1]
@@ -1673,6 +1772,8 @@ func (t *fnTranslator) guard(g ast.Expr, parent int) (string, *unsupported) {
 // chain of tests, what each arm's pattern does before it is tested, which
 // only an arm tried does.
 type armBodies struct {
+	// lits are the Lean types of the arms' values, "" where unknown.
+	lits  []string
 	terms []string
 	pres  [][]step
 	tests [][]step
@@ -1684,6 +1785,7 @@ func (a *armBodies) add(t *fnTranslator, body ast.Expr) (string, *unsupported) {
 	var err *unsupported
 	pre := t.st.aside(func() { term, typ, err = t.expr(body, 1) })
 	a.terms = append(a.terms, term)
+	a.lits = append(a.lits, litType(body, typ))
 	a.pres = append(a.pres, pre)
 	return typ, err
 }
@@ -1827,6 +1929,15 @@ func (e *exporter) rangeBound(t types.Type, v, maxStr string, fresh func() strin
 			}
 		}
 		return strings.Join(parts, " ∧ "), signed
+	case types.MapType:
+		// What a program can see of a dict is what is under its keys, which
+		// Membership in Whisker.Dict says: each such value is bounded. A
+		// Lean value of the type holds more than that, entries another one
+		// hides, of which nothing is asked.
+		x := fresh() + strings.Repeat("'", depth)
+		if b, s := e.rangeBound(tt.Val, x, maxStr, fresh, depth+1); b != "" {
+			return fmt.Sprintf("∀ %s ∈ %s, %s", x, v, b), s
+		}
 	case types.ListType:
 		// A list of the program is a Go slice, so shorter than the largest
 		// Go int too.
@@ -2065,7 +2176,10 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		// is written after its names are out of scope again, and what it
 		// writes must not be hidden by them.
 		maps.Copy(t.locals, clauseBinds(x))
-		s, _, err := t.expr(x, 0)
+		s, typ, err := t.expr(x, 0)
+		if err == nil {
+			err = t.boolCond(x, typ)
+		}
 		if err != nil {
 			return "", "its contract: " + err.reason
 		}

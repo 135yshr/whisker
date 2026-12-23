@@ -228,6 +228,9 @@ func (t *fnTranslator) propBlock(stmts []ast.Stmt) (string, *unsupported) {
 		}
 		if ty != nil {
 			if lt, why := t.e.leanType(ty); why == "" {
+				if serr := t.sink(s.Value, vt, lt); serr != nil {
+					return "", serr
+				}
 				vt = lt
 			} else if vt == "" && !written && unknownArgs(ty) {
 				return "", unsup("the type of the binding %s is not known in full, as %s does not say it: write the type on the binding", s.Name, ast.ExprString(s.Value))
@@ -327,7 +330,10 @@ func (t *fnTranslator) propExpr(x ast.Expr) (pre []step, m string, err *unsuppor
 // propIf writes an `if` of a property: each branch under its side of the
 // condition.
 func (t *fnTranslator) propIf(s *ast.IfStmt) (pre []step, m string, err *unsupported) {
-	cond, _, err := t.expr(s.Condition, 0)
+	cond, ct, err := t.expr(s.Condition, 0)
+	if err == nil {
+		err = t.boolCond(s.Condition, ct)
+	}
 	if err != nil {
 		return nil, "", err
 	}

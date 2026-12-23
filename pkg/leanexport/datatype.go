@@ -22,8 +22,9 @@ import (
 // A type is declared ahead of the definitions when a definition or a theorem
 // written uses it, after the types it holds. A type that contains itself is not
 // written yet, nor one that holds a Float (whose == Lean cannot decide), a
-// Rune, a dict or a function: a function that uses one is left out, with a
-// reason that names the type and the field.
+// Rune or a function: a function that uses one is left out, with a
+// reason that names the type and the field. A type that holds a dict is written
+// (see dict.go), and derives no DecidableEq.
 
 // dataKind says what a type of the program is.
 type dataKind int
@@ -164,7 +165,10 @@ func (e *exporter) fieldWhy(shown string, f types.StructFieldType, params []type
 		case types.RuneType:
 			return field("holds a Rune: %s", reasonRune)
 		case types.MapType:
-			return field("holds a dict (%s)", types.Spell(tt))
+			if _, why := e.dictLean(tt.Val); why != "" && (!e.library || tt.Val == nil || types.IsAny(types.Unwrap(tt.Val)) || types.IsHeldError(tt.Val)) {
+				return field("holds a dict (%s): %s", types.Spell(tt), why)
+			}
+			return walk(tt.Val)
 		case types.FuncType:
 			return field("holds a function (%s)", types.Spell(tt))
 		case types.ListType:
@@ -521,7 +525,15 @@ func (e *exporter) declaration(d *dataType) string {
 			b.WriteString("\n")
 		}
 	}
-	b.WriteString("  deriving Repr, DecidableEq\n")
+	// A dict has no ==, so a type that holds one, at any depth, has none.
+	holds := slices.ContainsFunc(d.variants, func(v types.VariantType) bool {
+		return slices.ContainsFunc(v.Fields, func(f types.StructFieldType) bool { return e.holdsDict(f.Type) })
+	})
+	if holds {
+		b.WriteString("  deriving Repr\n")
+	} else {
+		b.WriteString("  deriving Repr, DecidableEq\n")
+	}
 	return b.String()
 }
 
@@ -644,6 +656,9 @@ func (e *exporter) boundParts(t types.Type) int {
 			n = min(n+e.boundParts(el), boundBudget+1)
 		}
 		return n
+	case types.MapType:
+		// Only its values are bounded.
+		return e.boundParts(tt.Val)
 	case types.ListType:
 		// The list's own length, or its elements' bounds with it.
 		return max(e.boundParts(tt.Elem), 1)
@@ -776,10 +791,23 @@ func (t *fnTranslator) construct(e *ast.CallExpr, id *ast.Ident, parent int) (te
 		return "", "", unsup("the call %s is not fully applied", ast.ExprString(e)), true
 	}
 	parts := []string{t.e.ctorName(d, id.Name)}
-	for _, a := range e.Args {
-		s, _, err := t.expr(a, precAtom)
+	var fields []types.StructFieldType
+	if t.dicts {
+		var args []types.Type
+		if key, a, ok := t.e.dataKey(t.e.info.ExprTypes[e]); ok && key == d.key {
+			args = a
+		}
+		fields = t.e.fieldsOf(d, i, args)
+	}
+	for j, a := range e.Args {
+		s, got, err := t.expr(a, precAtom)
 		if err != nil {
 			return "", "", err, true
+		}
+		if t.dicts {
+			if err := t.slot(a, got, fields[j].Type); err != nil {
+				return "", "", err, true
+			}
 		}
 		parts = append(parts, s)
 	}
@@ -849,7 +877,7 @@ func (t *fnTranslator) field(e *ast.MemberExpr) (term, typ string, bad *unsuppor
 // the base first and then the new values, in the order the program works
 // them out.
 func (t *fnTranslator) update(e *ast.UpdateExpr) (term, typ string, bad *unsupported) {
-	key, _, ok := t.e.dataKey(t.e.info.ExprTypes[e.Base])
+	key, args, ok := t.e.dataKey(t.e.info.ExprTypes[e.Base])
 	if !ok {
 		return "", "", unsup("the update %s of a value whose type is not known is not supported", ast.ExprString(e))
 	}
@@ -866,9 +894,18 @@ func (t *fnTranslator) update(e *ast.UpdateExpr) (term, typ string, bad *unsuppo
 	}
 	parts := make([]string, len(e.Fields))
 	for i, f := range e.Fields {
-		v, _, err := t.expr(f.Value, 0)
+		v, got, err := t.expr(f.Value, 0)
 		if err != nil {
 			return "", "", err
+		}
+		if t.dicts {
+			for _, df := range t.e.fieldsOf(d, 0, args) {
+				if df.Name == f.Name {
+					if err := t.slot(f.Value, got, df.Type); err != nil {
+						return "", "", err
+					}
+				}
+			}
 		}
 		parts[i] = name(f.Name) + " := " + v
 	}

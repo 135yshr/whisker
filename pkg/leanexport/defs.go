@@ -78,6 +78,8 @@ const (
 	// ShapeMap is a Go map as the file writes it: nil, or its entries sorted
 	// by key, each a string and a value of Elems[0].
 	ShapeMap
+	// ShapeDict is a Whisker.Dict of values of Elems[0].
+	ShapeDict
 )
 
 // Shape is a Lean type a definition takes or gives, taken apart.
@@ -189,6 +191,8 @@ func (e *exporter) takeShape(t types.Type, left *int) (Shape, bool) {
 		s.Kind = ShapeBytes
 	case types.ListType:
 		s.Kind, s.Elems = ShapeList, []Shape{take(tt.Elem)}
+	case types.MapType:
+		s.Kind, s.Elems = ShapeDict, []Shape{take(tt.Val)}
 	case types.TupleType:
 		s.Kind = ShapeTuple
 		for _, el := range tt.Elems {

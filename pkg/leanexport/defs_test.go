@@ -14,7 +14,7 @@ func shapeText(s leanexport.Shape) string {
 		leanexport.ShapeUnknown: "?", leanexport.ShapeInt: "Int", leanexport.ShapeNat: "Nat",
 		leanexport.ShapeSigned: "Int", leanexport.ShapeUnsigned: "UInt", leanexport.ShapeBool: "Bool",
 		leanexport.ShapeFloat: "Float", leanexport.ShapeBytes: "Bytes", leanexport.ShapeList: "List",
-		leanexport.ShapeTuple: "Tuple", leanexport.ShapeStruct: "Struct", leanexport.ShapeOption: "Option",
+		leanexport.ShapeTuple: "Tuple", leanexport.ShapeStruct: "Struct", leanexport.ShapeOption: "Option", leanexport.ShapeDict: "Dict",
 	}
 	out := kinds[s.Kind]
 	if s.Bits > 0 {

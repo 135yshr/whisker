@@ -304,7 +304,7 @@ func TestATypeThatHoldsWhatLeanCannotSayIsSkipped(t *testing.T) {
 
 type Glyph struct { c Rune }
 
-type Table struct { rows Dict[Int] }
+type Table struct { rows Dict }
 
 type Handler struct { run fn(Int) Int }
 

@@ -242,7 +242,7 @@ fn fine(xs List[Int]) Int {
 // list.
 func TestAListOfWhatLeanCannotSay(t *testing.T) {
 	t.Parallel()
-	r := export(t, "fn f(xs List[Dict[Int]]) Int {\n  0\n}\n", leanexport.Options{})
+	r := export(t, "fn f(xs List[Dict]) Int {\n  0\n}\n", leanexport.Options{})
 	if got := reasonFor(r, "f"); !strings.Contains(got, "list") || !strings.Contains(got, "dict") {
 		t.Errorf("reason %q", got)
 	}

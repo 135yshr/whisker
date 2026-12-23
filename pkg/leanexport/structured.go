@@ -2,6 +2,7 @@ package leanexport
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/135yshr/whisker/pkg/ast"
@@ -77,6 +78,9 @@ func (t *fnTranslator) leanPattern(p ast.Pattern, ty types.Type, consHead bool) 
 		// would bind it; only a literal is a Lean pattern.
 		if !isLeanLiteral(p.Value) {
 			return "", nil, unsup("a value compared in a match that takes a list or a tuple apart (%s) is not supported", ast.ExprString(p.Value))
+		}
+		if t.dicts && ty != nil && types.IsAny(types.Unwrap(ty)) {
+			return "", nil, unsup("a pattern %s of a value whose type is not known", ast.ExprString(p.Value))
 		}
 		if ty != nil {
 			if lt, why := t.e.leanType(ty); why == "" && !fitsLean(p.Value, lt) {
@@ -195,6 +199,9 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 		if perr != nil {
 			return "", "", perr
 		}
+		if t.dicts && slices.ContainsFunc(binds, func(b boundVar) bool { return b.typ == "" }) {
+			return "", "", unsup("the match %s takes apart a value whose type is not known in full", ast.ExprString(e))
+		}
 		restore := t.bind(binds)
 		var guard string
 		var aerr *unsupported
@@ -213,6 +220,9 @@ func (t *fnTranslator) structuredMatch(e *ast.MatchExpr, parent int) (term, typ 
 			typ = bt
 		}
 		arms[i] = structuredArm{pat: pat, shape: t.shapeOf(a.Pattern), guard: guard}
+	}
+	if serr := t.armsAgree(e, &bodies); serr != nil {
+		return "", "", serr
 	}
 	for i, body := range bodies.written(t) {
 		arms[i].body = body
