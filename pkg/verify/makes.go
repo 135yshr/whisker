@@ -14,39 +14,51 @@ import (
 // statement of prog, makes a value of or may make one of, by name and in the
 // order met: a constructor called or named as a value, or a record update,
 // written there or in what a top-level binding that code names holds to be
-// applied later. A top-level function that is named is not gone into: it is
-// asked about on its own.
+// applied later, the functions that gave the binding what it holds among it. A
+// top-level function that root names itself is not gone into: it is asked
+// about on its own. Where the program hands Go a function, what Go hands back
+// that may be one may make any of them.
 func Makes(prog *ast.Program, info *checker.TypeInfo, root ast.Node) []string {
-	w := &makeWalk{info: info, bound: map[string][]ast.Expr{}, seen: map[string]bool{}}
+	w := &makeWalk{prog: prog, info: info, bound: map[string][]ast.Expr{}, funcs: map[string]*ast.FuncStmt{}, seen: map[string]bool{}}
 	for _, stmt := range prog.Stmts {
 		switch s := stmt.(type) {
+		case *ast.FetchStmt:
+			w.usesGo = w.usesGo || s.Go
+		case *ast.FuncStmt:
+			w.funcs[s.Name] = s
 		case *ast.VarStmt:
-			w.bind(s.Name, s.Value)
+			w.bind(checker.BindingPart{Name: s.Name, Value: s.Value, Type: info.ExprTypes[s.Value]})
 		case *ast.DestructStmt:
-			for _, name := range patternNames(s.Pattern) {
-				w.bind(name, s.Value)
+			for _, part := range checker.DestructParts(info, s) {
+				w.bind(part)
 			}
 		}
 	}
-	w.walk(root, nil)
+	w.walk(root, nil, false)
 	return w.out
 }
 
 // makeWalk is one answer of Makes being put together.
 type makeWalk struct {
+	prog *ast.Program
 	info *checker.TypeInfo
 	// bound is what each top-level binding that may hold a function is bound
-	// to, and seen the bindings gone into.
+	// to, funcs the top-level functions, and seen what has been gone into.
 	bound map[string][]ast.Expr
+	funcs map[string]*ast.FuncStmt
 	seen  map[string]bool
-	out   []string
+	// usesGo is that the program imports Go, and lent that it hands Go a
+	// function, once asked.
+	usesGo bool
+	lent   *bool
+	out    []string
 }
 
 // bind notes a top-level binding. A value that can hold no function was made
 // where it is bound, and naming it later makes nothing.
-func (w *makeWalk) bind(name string, value ast.Expr) {
-	if mayHoldFunction(w.info, w.info.ExprTypes[value], map[string]bool{}) {
-		w.bound[name] = append(w.bound[name], value)
+func (w *makeWalk) bind(part checker.BindingPart) {
+	if mayHoldFunction(w.info, part.Type, map[string]bool{}) {
+		w.bound[part.Name] = append(w.bound[part.Name], part.Value)
 	}
 }
 
@@ -56,9 +68,16 @@ func (w *makeWalk) add(name string) {
 	}
 }
 
+func (w *makeWalk) addAll() {
+	for _, name := range slices.Sorted(maps.Keys(w.info.ClauseTypes)) {
+		w.add(name)
+	}
+}
+
 // walk adds what root makes. own are the names that are the fields of a type
-// there, and so are no top-level binding.
-func (w *makeWalk) walk(root ast.Node, own []string) {
+// there, and so are no top-level binding. behind is that root is what a
+// binding was given, so a function named there may have given it a function.
+func (w *makeWalk) walk(root ast.Node, own []string, behind bool) {
 	if s, ok := root.(*ast.StructStmt); ok {
 		for _, f := range s.Fields {
 			own = append(own, f.Name)
@@ -72,6 +91,9 @@ func (w *makeWalk) walk(root ast.Node, own []string) {
 		}
 	}
 	for n := range withContracts(root) {
+		if w.usesGo && w.handedBack(n) && w.lends() {
+			w.addAll()
+		}
 		switch n := n.(type) {
 		case *ast.CallExpr:
 			called(n.Fn)
@@ -82,13 +104,20 @@ func (w *makeWalk) walk(root ast.Node, own []string) {
 			if w.info.CtorRefs[n] || ok && len(st.Fields) == 0 && !w.info.FuncRefs[n] && !w.info.TakenByBinding[n] {
 				w.add(n.Name)
 			}
-			if local[n] || w.info.FuncRefs[n] || w.seen[n.Name] || slices.Contains(own, n.Name) {
+			if local[n] || slices.Contains(own, n.Name) {
 				continue
 			}
-			if values, ok := w.bound[n.Name]; ok {
+			if fn, ok := w.funcs[n.Name]; ok {
+				if behind && !w.seen["fn "+n.Name] && w.givesFunction(fn) {
+					w.seen["fn "+n.Name] = true
+					w.walk(fn, nil, true)
+				}
+				continue
+			}
+			if values, ok := w.bound[n.Name]; ok && !w.info.FuncRefs[n] && !w.seen[n.Name] {
 				w.seen[n.Name] = true
 				for _, v := range values {
-					w.walk(v, nil)
+					w.walk(v, nil, true)
 				}
 			}
 		case *ast.UpdateExpr:
@@ -97,12 +126,121 @@ func (w *makeWalk) walk(root ast.Node, own []string) {
 				w.add(ty.Name)
 			case nil, types.AnyType:
 				// An update of a value of no known type may be of any.
-				for _, name := range slices.Sorted(maps.Keys(w.info.ClauseTypes)) {
-					w.add(name)
-				}
+				w.addAll()
 			}
 		}
 	}
+}
+
+// givesFunction reports whether what fn returns may be, or hold, a function.
+// One that does not is asked about on its own, wherever it is named.
+func (w *makeWalk) givesFunction(fn *ast.FuncStmt) bool {
+	ft, ok := types.Unwrap(w.info.FuncTypes[fn.Name]).(types.FuncType)
+	return !ok || mayHoldFunction(w.info, ft.Return, map[string]bool{})
+}
+
+// foreign reports whether m reaches into Go: a member of anything but a struct
+// of the program.
+func (w *makeWalk) foreign(m *ast.MemberExpr) bool {
+	_, isStruct := types.Unwrap(w.info.ExprTypes[m.Object]).(types.StructType)
+	return !isStruct
+}
+
+// foreignCall reads n as a call of something of Go's, with what it is given.
+func (w *makeWalk) foreignCall(n ast.Node) (args []ast.Expr, ok bool) {
+	member := func(e ast.Expr) bool {
+		m, ok := e.(*ast.MemberExpr)
+		return ok && w.foreign(m)
+	}
+	switch n := n.(type) {
+	case *ast.CallExpr:
+		return n.Args, member(n.Fn)
+	case *ast.PipeExpr:
+		if c, isCall := n.Right.(*ast.CallExpr); isCall {
+			return append([]ast.Expr{n.Left}, c.Args...), member(c.Fn)
+		}
+		return []ast.Expr{n.Left}, member(n.Right)
+	}
+	return nil, false
+}
+
+// handedBack reports whether n is something of Go's that may be, or give, a
+// function.
+func (w *makeWalk) handedBack(n ast.Node) bool {
+	e, ok := n.(ast.Expr)
+	if !ok {
+		return false
+	}
+	if _, isCall := w.foreignCall(n); !isCall {
+		if m, isMember := n.(*ast.MemberExpr); !isMember || !w.foreign(m) {
+			return false
+		}
+	}
+	t := w.info.ExprTypes[e]
+	// A Go function or method named is a function itself: what matters is what
+	// it gives.
+	if ft, isFunc := types.Unwrap(t).(types.FuncType); isFunc {
+		t = ft.Return
+	}
+	return holdsCallable(w.info, t, map[string]bool{})
+}
+
+// lends reports whether the program may hand Go a function: an argument of a
+// call into Go is one, or may hold one.
+func (w *makeWalk) lends() bool {
+	if w.lent == nil {
+		lent := false
+		for _, stmt := range w.prog.Stmts {
+			for n := range withContracts(stmt) {
+				args, ok := w.foreignCall(n)
+				lent = lent || ok && slices.ContainsFunc(args, func(a ast.Expr) bool {
+					return holdsCallable(w.info, w.info.ExprTypes[a], map[string]bool{})
+				})
+			}
+		}
+		w.lent = &lent
+	}
+	return *w.lent
+}
+
+// holdsCallable is mayHoldFunction for what crosses into Go. A value of a Go
+// type is opaque, and reaching into one is a use of Go of its own.
+func holdsCallable(info *checker.TypeInfo, t types.Type, seen map[string]bool) bool {
+	in := func(t types.Type) bool { return holdsCallable(info, t, seen) }
+	inFields := func(fields []types.StructFieldType) bool {
+		return slices.ContainsFunc(fields, func(f types.StructFieldType) bool { return in(f.Type) })
+	}
+	switch t := types.Unwrap(t).(type) {
+	case nil, types.AnyType, types.FuncType, types.TypeVar:
+		return true
+	case types.ListType:
+		return in(t.Elem)
+	case types.MapType:
+		return in(t.Val)
+	case types.TupleType:
+		return slices.ContainsFunc(t.Elems, in)
+	case types.NewType:
+		return in(t.Underlying)
+	case types.SumType:
+		if seen[t.Name] {
+			return false
+		}
+		seen[t.Name] = true
+		defer delete(seen, t.Name)
+		if len(t.Params) > 0 {
+			return len(t.Args) == 0 || slices.ContainsFunc(t.Args, in)
+		}
+		return slices.ContainsFunc(t.Variants, func(v types.VariantType) bool { return inFields(v.Fields) })
+	case types.StructType:
+		st, ok := info.StructTypes[t.Name]
+		if !ok || seen[t.Name] {
+			return false
+		}
+		seen[t.Name] = true
+		defer delete(seen, t.Name)
+		return inFields(st.Fields)
+	}
+	return false
 }
 
 // withContracts is ast.Preorder of root and of the requires and ensures of
@@ -194,10 +332,8 @@ func localIdents(root ast.Node) map[*ast.Ident]bool {
 // patternNames are the names a pattern binds.
 func patternNames(p ast.Pattern) []string {
 	var names []string
-	for n := range ast.Preorder(p) {
-		if b, ok := n.(*ast.BindPattern); ok {
-			names = append(names, b.Name)
-		}
+	for _, b := range ast.PatternBindings(p) {
+		names = append(names, b.Name)
 	}
 	return names
 }
