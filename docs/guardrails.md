@@ -139,7 +139,7 @@ reads all of it (no writes to slices from outside or that share their elements, 
 outside the module or a dot import, among other things: the list is in the
 [language specification](spec.md#go-functions-that-are-pure)). That is a
 guardrail on the Go too: a change to the Go that makes a function unreadable,
-by adding a `break` to a loop for example, makes the Whisker that calls it from a pure `fn`
+by changing a loop's condition to `i < len(xs)` where the body appends to `xs` for example, makes the Whisker that calls it from a pure `fn`
 fail to compile, and the error shows the Go file, the line and the reason. Go
 functions outside the module (a package under a `go.mod` of its own included),
 and the standard library but for `strings`, `unicode` and `unicode/utf8`, which

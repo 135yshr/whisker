@@ -2270,10 +2270,13 @@ Three tools use contracts:
   variables of the function, the outer loop's index as its Go variable and
   the variables of the outer body it reads; a search inside a search gives
   `some` of what it returns to the search around it, which gives it too. A
+  `continue` is the call for the next index, with the variables as they are
+  there, and a `break` the loop's end: a fold gives the variables as they
+  are, and a search `none`. A
   fold whose body also returns, a search inside a fold among them, which
   `verify` does not read either, and a range over the runes of a string are
   not written yet; a loop `verify` does not read at all (`for cond { }`,
-  `break`) leaves the Go function not pure, and the program does not check,
+  `break` with a label) leaves the Go function not pure, and the program does not check,
   with the reason `verify` gives.
 
   A Go function of several results gives their product (`Int64 × Int64`), and
@@ -4066,7 +4069,12 @@ What is read:
   loop around them (`for j := i; j < n; j++`): a variable declared outside
   both that the inner loop assigns is carried by both, and one declared in
   the outer body by the inner loop alone; no loop inside assigns the index or
-  the element of a loop around it;
+  the element of a loop around it. A body may `break` and `continue`, without
+  a label, in a branch or not: a `continue` ends the iteration, and the next
+  starts from what the variables it carries hold there; a `break` ends the
+  loop, a fold with the variables as they are there and a search having found
+  nothing. Both are of the innermost loop; a `break` in a `switch`, which
+  leaves the `switch`, is not read;
 - `const` and `iota`, in a package or in a function;
 - integer and `bool` values, `+ - * / % & | ^ &^ << >>`, the unary `- ^ !`,
   comparisons, `&&` and `||` (which stop as Go's do), and conversions between
@@ -4139,8 +4147,8 @@ What is read:
   `replace`, is another module and is not read.
 
 What is not read, and the reason the error gives: a loop of another form
-(`for cond {}`, `for {}`, `for i := 0; ; i++`, `break`, `continue`, a loop
-that assigns its own `i` or `x`, a bound that reads a variable the body
+(`for cond {}`, `for {}`, `for i := 0; ; i++`, `break` or `continue` with
+a label, `break` in a `switch`, a loop that assigns its own `i` or `x`, a bound that reads a variable the body
 assigns (Go reads it again before each iteration), a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
 with a loop of its own), a `range` over anything but an integer, a slice, an array or a string, a range over a
@@ -4582,7 +4590,7 @@ path, as `(in loop.Sum, reached by top.K → viaLoop.Twice → loop.Sum)`:
 error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as for i := a; i < b; i++ { ... }, for i := range n or for i, x := range xs, whose body may return or assign variables declared outside it); declare it as effect fn to let it have side effects
 ```
 
-A Go change that makes a function unreadable (a `break` added to a loop) makes the
+A Go change that makes a function unreadable (a loop's condition changed to `i < len(xs)` where the body appends to `xs`) makes the
 Whisker that calls it from a pure `fn` fail to compile, with that message.
 
 Go's meaning is kept for what is read: `int` and `uint` are as wide as the
@@ -4681,7 +4689,14 @@ with the inner loop's functions without end: such a search over a list
 written out is proved, and over one the solver does not know it is
 `unknown`. What the body of an inner loop asks is asked at every index of
 each loop the run reaches, with the variables as the loops have left them;
-the comparison with Go works out every inner loop on the input. The comparison with Go runs the loop: one whose bound is far
+the comparison with Go works out every inner loop on the input. A
+`continue` ends an iteration with the variables as they are there, and what
+comes after it in the body is asked only where the iteration gets there. A
+fold that breaks is said with one more function, whether an iteration before
+an index broke, after which the variables stay as that one left them, and
+nothing is asked of an iteration after it; a search that breaks is said by
+recursion, and stops at the first index where its body returns or breaks,
+having found what it returns only where it returns. The comparison with Go runs the loop: one whose bound is far
 beyond what the inputs hold (`for i := 0; i < n; i++` with `n` near 2^63)
 runs as long in Go, and the proof is then `unknown`. So is one whose
 model the solver cannot work out on an input in time, as for loops that write a

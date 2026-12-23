@@ -508,10 +508,18 @@ func (t *translator) goObligation(kind, desc, bad string) {
 // for which the statements returned (or panicked) before their end; results
 // are what they returned there, nil if they never return; env is the
 // variables where they did not.
+//
+// In the body of a loop, stop holds where a break or a continue ended the
+// iteration instead, never where done does; brk holds where that was a break,
+// and exit is the variables there. ended says that no path runs to the end of
+// the statements, which env is then nil for.
 type goFlow struct {
-	done    string
-	results []val
-	env     map[string]val
+	done      string
+	results   []val
+	env       map[string]val
+	stop, brk string
+	exit      map[string]val
+	ended     bool
 }
 
 // maxGoExpanded caps how many Go calls one translation expands.
@@ -607,11 +615,17 @@ func goVar(f *goreader.Func, name string) string {
 
 // goBlock runs stmts from env on the path pc.
 func (t *translator) goBlock(fr *goFrame, stmts []goreader.Stmt, env map[string]val, pc string) (goFlow, error) {
-	done := "false"
+	done, stop, brk := "false", "false", "false"
 	var results []val
+	var exit map[string]val
 	cur := env
+	// flow ends the statements here: every path that comes this far is
+	// done, or stopped where the statement before it says.
+	flow := func() goFlow {
+		return goFlow{done: done, results: results, stop: stop, brk: brk, exit: exit, ended: true}
+	}
 	for _, s := range stmts {
-		t.pc = and(pc, not(done))
+		t.pc = and(pc, not(done), not(stop))
 		switch s := s.(type) {
 		case *goreader.Assign:
 			next, err := t.goAssign(fr, s, cur)
@@ -628,10 +642,21 @@ func (t *translator) goBlock(fr *goFrame, stmts []goreader.Stmt, env map[string]
 				return goFlow{}, unsup("%s: %s returns %d values where it gives %d", s.At, fr.f.Qualified, len(vals), len(fr.f.Results))
 			}
 			t.traceReturn(fr.f, s.At)
-			return goFlow{done: "true", results: mergeResults(done, results, vals)}, nil
+			results = mergeResults(done, results, vals)
+			done = or(done, not(stop))
+			return flow(), nil
 		case *goreader.Panic:
 			t.goObligation("panic", fmt.Sprintf("%s does not reach panic(%q) (%s)", fr.f.Qualified, s.Message, s.At), "true")
-			return goFlow{done: "true", results: results}, nil
+			done = or(done, not(stop))
+			return flow(), nil
+		case *goreader.Break, *goreader.Continue:
+			live := and(not(done), not(stop))
+			exit = t.mergeExit(fr, stop, exit, cur)
+			if _, ok := s.(*goreader.Break); ok {
+				brk = or(brk, live)
+			}
+			stop = or(stop, live)
+			return flow(), nil
 		case *goreader.If:
 			cv, err := t.goExpr(fr, s.Cond, cur)
 			if err != nil {
@@ -664,21 +689,48 @@ func (t *translator) goBlock(fr *goFrame, stmts []goreader.Stmt, env map[string]
 				}
 			}
 			results = mergeResults(done, results, branch)
+			// What the branches come to holds only on the paths that ran
+			// them: none that stopped before.
+			before := stop
+			if stops := iteTerm(c, th.stop, el.stop); stops != "false" {
+				var out map[string]val
+				switch {
+				case th.stop == "false":
+					out = el.exit
+				case el.stop == "false":
+					out = th.exit
+				default:
+					out = t.mergeEnv(fr, c, th.exit, el.exit)
+				}
+				exit = t.mergeExit(fr, stop, exit, out)
+				brk = or(brk, andNot(iteTerm(c, th.brk, el.brk), stop, done))
+				stop = or(stop, andNot(stops, stop, done))
+				if !isAtom(stop) {
+					stop = t.define("go_stop", val{term: stop, sort: boolSort}).term
+				}
+				if !isAtom(brk) {
+					brk = t.define("go_break", val{term: brk, sort: boolSort}).term
+				}
+			}
 			ended := iteTerm(c, th.done, el.done)
+			thEnded, elEnded := th.ended || th.done == "true", el.ended || el.done == "true"
 			switch {
-			case th.done == "true":
+			case thEnded && elEnded:
+				done = or(done, andNot(ended, before))
+				return flow(), nil
+			case thEnded:
 				cur = el.env
-			case el.done == "true":
+			case elEnded:
 				cur = th.env
 			default:
 				cur = t.mergeEnv(fr, c, th.env, el.env)
 			}
-			done = or(done, ended)
+			done = or(done, andNot(ended, before))
 			if !isAtom(done) {
 				done = t.define("go_done", val{term: done, sort: boolSort}).term
 			}
 			if done == "true" {
-				return goFlow{done: "true", results: results}, nil
+				return flow(), nil
 			}
 		case *goreader.For:
 			ldone, lres, lenv, err := t.goFor(fr, s, cur)
@@ -695,7 +747,41 @@ func (t *translator) goBlock(fr *goFrame, stmts []goreader.Stmt, env map[string]
 			return goFlow{}, unsup("a Go statement of %s is not translated", fr.f.Qualified)
 		}
 	}
-	return goFlow{done: done, results: results, env: cur}, nil
+	return goFlow{done: done, results: results, env: cur, stop: stop, brk: brk, exit: exit}, nil
+}
+
+// andNot is x where none of nots holds; false where x is.
+func andNot(x string, nots ...string) string {
+	if x == "false" {
+		return x
+	}
+	terms := []string{x}
+	for _, n := range nots {
+		terms = append(terms, not(n))
+	}
+	return and(terms...)
+}
+
+// mergeExit puts the variables where an iteration stopped before, exit where
+// stop holds, with those where it stops now, now.
+func (t *translator) mergeExit(fr *goFrame, stop string, exit, now map[string]val) map[string]val {
+	if stop == "false" || exit == nil {
+		return now
+	}
+	return t.mergeEnv(fr, stop, exit, now)
+}
+
+// iterationEnd is what the variables hold at the end of an iteration of a
+// loop whose body came to flow: where a break or a continue stopped it, what
+// they held there.
+func (t *translator) iterationEnd(fr *goFrame, flow goFlow) map[string]val {
+	switch {
+	case flow.stop == "false" || flow.exit == nil:
+		return flow.env
+	case flow.env == nil:
+		return flow.exit
+	}
+	return t.mergeEnv(fr, flow.stop, flow.exit, flow.env)
 }
 
 // isAtom reports whether a term is a symbol or a constant, which is cheap to

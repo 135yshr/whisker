@@ -207,7 +207,7 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 		}
 		return "false", nil, after, ferr
 	}
-	if n.on || holdsLoop(s.Body) {
+	if n.on || holdsLoop(s.Body) || breaks(s.Body) {
 		return t.goNestedSearch(fr, s, env, lo, hi, is, inRange, n)
 	}
 
@@ -305,7 +305,7 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 		}
 		inits[i] = v
 	}
-	defMark, pendMark := len(t.defRecs), len(t.pendings)
+	defMark, pendMark, reachedMark := len(t.defRecs), len(t.pendings), len(t.reached)
 	j := t.declare(goVar(fr.f, "loop.at"), is)
 	body := make(map[string]val, len(env)+1)
 	for k, v := range env {
@@ -321,8 +321,15 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 		body[name] = accs[i]
 		open = append(open, accs[i].term)
 	}
+	// An iteration after a break is not run: the body is translated with a
+	// symbol of its own for being reached, live, which each obligation and
+	// fact of the body binds once what broke is defined.
+	live := val{term: "true", sort: boolSort}
+	if breaks(s.Body) {
+		live = t.declare(goVar(fr.f, "loop.live"), boolSort)
+	}
 	t.openLoop(defMark, append([]val{j}, accs...)...)
-	flow, err := t.goBlock(fr, s.Body, body, and(pc0, inRange(j.term)))
+	flow, err := t.goBlock(fr, s.Body, body, and(pc0, inRange(j.term), live.term))
 	t.closeLoop(len(open))
 	t.pc = pc0
 	if err != nil {
@@ -331,6 +338,7 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 	if flow.done != "false" {
 		return nil, unsup("%s: the loop in %s assigns %s, declared outside it, and also returns or panics, which is not supported yet", s.At, fr.f.Qualified, s.Accs[0])
 	}
+	end := t.iterationEnd(fr, flow)
 
 	le := "bvule"
 	if is.signed {
@@ -348,24 +356,36 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 	for i := range s.Accs {
 		binds = append(binds, fmt.Sprintf("(%s (%s %s%s))", accs[i].term, uptos[i], prev, n.args))
 	}
+	// broke(k) holds where an iteration before k broke, after which each
+	// variable stays as that one left it.
+	var broke string
 	var heads, bodies []string
+	if flow.brk != "false" {
+		broke = t.fresh(goVar(fr.f, "loop.broke"))
+		heads = append(heads, fmt.Sprintf("(%s ((%s %s)%s) Bool)", broke, k, is.smt(), n.params))
+		bodies = append(bodies, n.within(t, defMark, fmt.Sprintf("(ite (%s %s %s) false (or (%s %s%s) (let (%s) %s)))", le, k, lo.term, broke, prev, n.args, strings.Join(binds, " "), t.letIn(defMark, flow.brk))))
+	}
 	for i, name := range s.Accs {
-		v, ok := flow.env[name]
+		v, ok := end[name]
 		if !ok || !v.sort.equal(inits[i].sort) {
 			return nil, unsup("%s: the loop in %s leaves in %s something of another sort", s.At, fr.f.Qualified, name)
 		}
 		step := fmt.Sprintf("(let (%s) %s)", strings.Join(binds, " "), t.letIn(defMark, v.term))
+		if broke != "" {
+			step = fmt.Sprintf("(ite (%s %s%s) (%s %s%s) %s)", broke, prev, n.args, uptos[i], prev, n.args, step)
+		}
 		heads = append(heads, fmt.Sprintf("(%s ((%s %s)%s) %s)", uptos[i], k, is.smt(), n.params, v.sort.smt()))
 		bodies = append(bodies, n.within(t, defMark, fmt.Sprintf("(ite (%s %s %s) %s %s)", le, k, lo.term, inits[i].term, step)))
 	}
 	t.defs = append(t.defs, fmt.Sprintf("(define-funs-rec (%s) (%s))", strings.Join(heads, " "), strings.Join(bodies, " ")))
 	for i, name := range s.Accs {
 		// The lemma is of the loop alone: one inside another is a function of
-		// where that one is, which a lemma would have to say for each.
-		if n.on {
+		// where that one is, which a lemma would have to say for each; and of
+		// a body that runs to its end at every index.
+		if n.on || flow.stop != "false" {
 			break
 		}
-		if x, ok := t.constantStep(defMark, flow.env[name].term, accs[i].term, open); ok {
+		if x, ok := t.constantStep(defMark, end[name].term, accs[i].term, open); ok {
 			t.lemmas = append(t.lemmas, closedForm(uptos[i], inits[i], t.letIn(defMark, x), lo.term, t.fresh("k"), is))
 		}
 	}
@@ -384,6 +404,13 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 			}
 		}
 		p.goal = and(goal...)
+	}
+	if live.term != "true" {
+		reached := "true"
+		if broke != "" {
+			reached = fmt.Sprintf("(not (%s %s%s))", broke, j.term, n.args)
+		}
+		t.bindSince(live.term, reached, pendMark, reachedMark)
 	}
 	accSyms := make([]string, len(accs))
 	for i, a := range accs {
@@ -512,17 +539,30 @@ func (t *translator) goNestedSearch(fr *goFrame, s *goreader.For, env map[string
 		lt, le = "bvslt", "bvsle"
 	}
 	done, reached := "false", "true"
-	if flow.done != "false" {
+	// The loop stops at the first index where its body returns or breaks,
+	// and has found what it returns where that one returns.
+	if halts := or(flow.done, flow.brk); halts != "false" {
 		param := fmt.Sprintf("((%s %s)%s)", j.term, is.smt(), n.params)
 		stop := t.fresh(goVar(fr.f, "loop.stops"))
-		t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s Bool %s)", stop, param, t.letIn(top, flow.done)))
+		t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s Bool %s)", stop, param, t.letIn(top, halts)))
 		first := t.fresh(goVar(fr.f, "loop.first"))
 		k := t.fresh("k")
 		next := fmt.Sprintf("(bvadd %s %s)", k, bvLit(1, is))
 		rec := fmt.Sprintf("(ite (%s %s %s) (ite (%s %s%s) %s (%s %s%s)) %s)", lt, k, hi.term, stop, k, n.args, k, first, next, n.args, hi.term)
 		t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s ((%s %s)%s) %s %s)", first, k, is.smt(), n.params, is.smt(), n.within(t, defMark, rec)))
 		at := t.define(goVar(fr.f, "loop.first"), val{term: fmt.Sprintf("(%s %s%s)", first, lo.term, n.args), sort: is})
-		done = t.define(goVar(fr.f, "loop.found"), val{term: fmt.Sprintf("(%s %s %s)", lt, at.term, hi.term), sort: boolSort}).term
+		found := fmt.Sprintf("(%s %s %s)", lt, at.term, hi.term)
+		switch {
+		case flow.done == "false":
+			found = "false"
+		case flow.brk != "false":
+			returns := t.fresh(goVar(fr.f, "loop.returns"))
+			t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s Bool %s)", returns, param, t.letIn(top, flow.done)))
+			found = and(found, fmt.Sprintf("(%s %s%s)", returns, at.term, n.args))
+		}
+		if found != "false" {
+			done = t.define(goVar(fr.f, "loop.found"), val{term: found, sort: boolSort}).term
+		}
 		for i, r := range flow.results {
 			name := t.fresh(goVar(fr.f, fmt.Sprintf("loop.result%d", i+1)))
 			t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s %s %s)", name, param, r.sort.smt(), t.letIn(top, r.term)))
@@ -530,8 +570,20 @@ func (t *translator) goNestedSearch(fr *goFrame, s *goreader.For, env map[string
 		}
 		reached = fmt.Sprintf("(%s %s %s)", le, j.term, at.term)
 	}
-	bind := func(term string) string {
-		return fmt.Sprintf("(let ((%s %s)) %s)", before.term, reached, term)
+	t.bindSince(before.term, reached, pendMark, reachedMark)
+	t.goLoops = append(t.goLoops, goLoop{at: j.term, lo: lo.term, hi: hi.term, sort: is, strs: s.Strings, pc: pc0, mark: defMark, nested: true, params: n.names, psorts: n.sorts, depth: n.depth})
+	if results != nil && !n.on && !t.inContract && t.lamDepth == 0 {
+		sym := t.define("go_ret", val{term: and(pc0, done), sort: boolSort}).term
+		t.goTraces = append(t.goTraces, goTrace{sym: sym, text: fmt.Sprintf("%s returned in the loop at %s", fr.f.Qualified, s.At), after: len(t.pendings)})
+	}
+	return done, results, env, nil
+}
+
+// bindSince binds sym to term in each obligation (its goal and its path) and
+// each fact of a loop's body, those from pendMark and reachedMark on.
+func (t *translator) bindSince(sym, term string, pendMark, reachedMark int) {
+	bind := func(x string) string {
+		return fmt.Sprintf("(let ((%s %s)) %s)", sym, term, x)
 	}
 	for i := pendMark; i < len(t.pendings); i++ {
 		t.pendings[i].goal = bind(t.pendings[i].goal)
@@ -542,12 +594,23 @@ func (t *translator) goNestedSearch(fr *goFrame, s *goreader.For, env map[string
 	for i := reachedMark; i < len(t.reached); i++ {
 		t.reached[i] = bind(t.reached[i])
 	}
-	t.goLoops = append(t.goLoops, goLoop{at: j.term, lo: lo.term, hi: hi.term, sort: is, strs: s.Strings, pc: pc0, mark: defMark, nested: true, params: n.names, psorts: n.sorts, depth: n.depth})
-	if results != nil && !n.on && !t.inContract && t.lamDepth == 0 {
-		sym := t.define("go_ret", val{term: and(pc0, done), sort: boolSort}).term
-		t.goTraces = append(t.goTraces, goTrace{sym: sym, text: fmt.Sprintf("%s returned in the loop at %s", fr.f.Qualified, s.At), after: len(t.pendings)})
+}
+
+// breaks reports whether the statements, the body of a loop, break it: a
+// break in a loop inside it breaks that one. A search that breaks is said by
+// recursion (see goNestedSearch), where it stops at a break as at a return.
+func breaks(stmts []goreader.Stmt) bool {
+	for _, s := range stmts {
+		switch s := s.(type) {
+		case *goreader.Break:
+			return true
+		case *goreader.If:
+			if breaks(s.Then) || breaks(s.Else) {
+				return true
+			}
+		}
 	}
-	return done, results, env, nil
+	return false
 }
 
 // holdsLoop reports whether the statements hold a loop. A search that holds
