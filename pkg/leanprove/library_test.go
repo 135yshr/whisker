@@ -25,6 +25,10 @@ func TestMain(m *testing.M) {
 func testMain(m *testing.M) int {
 	bin, err := exec.LookPath("lean")
 	if err != nil {
+		if LeanRequired() {
+			fmt.Fprintf(os.Stderr, "%s=1: lean is not on the PATH, and the tests that need it would skip\n", LeanRequiredEnv)
+			return 1
+		}
 		return m.Run()
 	}
 	ctx := context.Background()
@@ -33,6 +37,10 @@ func testMain(m *testing.M) int {
 	// A Lean the library is not built with is no Lean to the tests: those
 	// that need one skip, as with none (see lookLean); prove refuses it.
 	if testLeanUnusable = SupportedLean(version); testLeanUnusable != nil {
+		if LeanRequired() {
+			fmt.Fprintf(os.Stderr, "%s=1: %v\n", LeanRequiredEnv, testLeanUnusable)
+			return 1
+		}
 		fmt.Fprintf(os.Stderr, "note: the tests that need Lean skip: %v\n", testLeanUnusable)
 		return m.Run()
 	}

@@ -42,6 +42,15 @@ type LibraryOptions struct {
 	compile func(ctx context.Context, root, src, olean, ilean, leanPath string) error
 }
 
+// LeanRequiredEnv names the environment variable that makes the tests which
+// need Lean fail, rather than skip, when the Lean on the PATH is missing or
+// one the library is not built with. .githooks/pre-push sets it to 1 for a
+// push that changes what they test, so that they cannot pass by skipping.
+const LeanRequiredEnv = "WHISKER_REQUIRE_LEAN"
+
+// LeanRequired says whether LeanRequiredEnv is set to 1.
+func LeanRequired() bool { return os.Getenv(LeanRequiredEnv) == "1" }
+
 // Library is the library built for one Lean.
 type Library struct {
 	// Path is the folder Lean finds the library in, to go on LEAN_PATH.

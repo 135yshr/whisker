@@ -46,15 +46,28 @@ func Main(m *testing.M) int {
 // LookLean then refuses. A supported Lean that does not build the library is
 // an error.
 func Library() (lib string, cleanup func(), err error) {
+	return library(leanprove.LeanRequired(), exec.LookPath)
+}
+
+// library is Library, with the lean the PATH gives found by lookPath, and
+// required as LeanRequired says: then a Lean that is missing or unusable is an
+// error, and the tests that need Lean would otherwise skip.
+func library(required bool, lookPath func(string) (string, error)) (lib string, cleanup func(), err error) {
 	cleanup = func() {}
-	bin, err := exec.LookPath("lean")
+	bin, err := lookPath("lean")
 	if err != nil {
+		if required {
+			return "", cleanup, fmt.Errorf("%s=1: lean is not on the PATH, and the tests that need it would skip", leanprove.LeanRequiredEnv)
+		}
 		return "", cleanup, nil
 	}
 	ctx := context.Background()
 	bin = leanprove.ResolveLean(ctx, bin)
 	version := leanprove.LeanVersion(ctx, bin)
 	if unusable = leanprove.SupportedLean(version); unusable != nil {
+		if required {
+			return "", cleanup, fmt.Errorf("%s=1: %w", leanprove.LeanRequiredEnv, unusable)
+		}
 		fmt.Fprintf(os.Stderr, "note: the tests that need Lean skip: %v\n", unusable)
 		return "", cleanup, nil
 	}

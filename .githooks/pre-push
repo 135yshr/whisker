@@ -50,5 +50,26 @@ if [ "$major" -lt 4 ] || { [ "$major" -eq 4 ] && [ "$minor" -lt 12 ]; }; then
   exit 1
 fi
 
+# Without Lean the tests that run it skip themselves too, and no CI runs them.
+# Lean is large, so only a push that changes what they test asks for it: with
+# WHISKER_REQUIRE_LEAN=1 those tests fail where they would skip, and pkg/leanprove,
+# which knows the versions the library is built with, says so before make test
+# spends its minutes. Of a merge, -c names the files it leaves unlike both sides,
+# as resolving a conflict does.
+leanChanged=$(git log -c --format= --name-only HEAD --not --remotes -- lean \
+  pkg/leanexport pkg/leanprove pkg/leandiff pkg/goreader internal/leantest \
+  'internal/cli/*lean*' 'internal/cli/prove*' 'internal/cli/export*')
+if [ -n "$leanChanged" ]; then
+  export WHISKER_REQUIRE_LEAN=1
+  if ! go test -count=1 -run '^$' ./pkg/leanprove/ >&2; then
+    echo "pre-push: this push changes what the tests with Lean test, and make test would skip them." >&2
+    echo "  Install elan (https://lean-lang.org/install), run: elan default \$(cat lean/lean-toolchain)" >&2
+    echo "  and push again with lean on your PATH." >&2
+    exit 1
+  fi
+elif ! command -v lean >/dev/null 2>&1; then
+  echo "pre-push: lean is not on your PATH, so the tests that need it skip. This push changes nothing of theirs." >&2
+fi
+
 echo "pre-push: running make test before the push..." >&2
 make test

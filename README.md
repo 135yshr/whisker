@@ -138,7 +138,7 @@ make generate     # after changing the token types
 make test-wasm    # the playground's tests, as WebAssembly (needs node)
 ```
 
-CI runs only the quick tests (`go test -short`, without z3). The proofs and the slow tests run in `make test`, so run `make hooks` once: every `git push` then runs `make test` first, and stops when it fails or when z3 is missing or older than 4.12.
+CI runs only the quick tests (`go test -short`, without z3). The proofs and the slow tests run in `make test`, so run `make hooks` once: every `git push` then runs `make test` first, and stops when it fails or when z3 is missing or older than 4.12. A push that changes the Lean export or `prove` needs [Lean](https://lean-lang.org/install) 4.37.1 too, as CI does not run the tests that use it.
 
 Run a program without installing:
 
