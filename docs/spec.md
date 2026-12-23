@@ -4719,12 +4719,14 @@ count of its iterations, which nothing bounds: each variable it carries is a
 function of the count, and the loop halts at the first count where the
 iteration returns, panics or breaks, `cond` failing among them. What the
 body asks is asked at every count up to that one. That the loop ends is an
-obligation of its own: a measure that is never negative and falls at every
-iteration that runs on to another is looked for among simple ones, `b - a`
-for a condition `a < b` (`a <= b`, and `a - b` for `a > b`, both for `a !=
-b`, in a conjunction too), each integer the loop carries, and the length of
-each slice or string it carries, and the solver shows that one of them
-falls. Where it cannot, the loop may not end, and what rests on it is not
+obligation of its own: a measure that falls at every iteration that runs on
+to another is looked for among simple ones, `b - a` for a condition `a < b`
+(`a <= b`, and `a - b` for `a > b`, both for `a != b`, in a conjunction too),
+each integer the loop carries, and the length of each slice or string it
+carries, and the solver shows that one of them falls. Each is a fixed-width
+integer, which cannot fall for ever in its order: a difference and an unsigned
+integer fall as unsigned numbers, a signed integer and a length as signed
+ones, so `n--` down to a negative bound is a measure too. Where it cannot, the loop may not end, and what rests on it is not
 proved: the answer is `unknown`, naming the loop (`the loop of lib.Spin at
 lib/lib.go:33 ends`, with `it may not end` where the solver found an
 iteration that falls by none of them). Each obligation after the loop may
