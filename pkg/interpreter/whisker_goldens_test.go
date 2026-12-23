@@ -70,6 +70,8 @@ func TestWhiskerGoldensPrintTheSameUnderTheInterpreter(t *testing.T) {
 		// A requirement ID names a clause and changes nothing a run checks
 		// (#204).
 		"contract_ids",
+		// put and remove answer a new Dict and leave the one given (#245).
+		"dict_put",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
