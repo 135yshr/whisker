@@ -1732,7 +1732,7 @@ func (g *Generator) boxValue(expr ast.Expr) string {
 	// The inferred type says what a value is, not how it is stored. A lambda
 	// parameter is a rt.Value even where the checker knows its type, so
 	// boxing on the type alone would wrap it a second time.
-	if ident, ok := expr.(*ast.Ident); ok && g.heldAsValue(ident.Name) && !g.isVariantRef(ident) {
+	if ident, ok := expr.(*ast.Ident); ok && g.heldAsValue(ident.Name) && g.isVariableRef(ident) {
 		return goIdent(ident.Name)
 	}
 	t := g.getExprType(expr)
@@ -2183,6 +2183,19 @@ func (g *Generator) genIdent(e *ast.Ident) string {
 		return g.genCtorValue(e.Name)
 	}
 	return goIdent(e.Name)
+}
+
+// isVariableRef reports whether an identifier reads a variable where it is
+// written, rather than naming a constructor, a function or a builtin, which
+// genIdent builds a value of.
+func (g *Generator) isVariableRef(e *ast.Ident) bool {
+	if _, ok := g.namedFunc(e); ok {
+		return false
+	}
+	if g.typeInfo != nil && g.typeInfo.BuiltinRefs[e] {
+		return false
+	}
+	return !g.isVariantRef(e) && !g.isCtorRef(e)
 }
 
 // isVariantRef reports whether an identifier names a variant's constructor
