@@ -2466,8 +2466,11 @@ file](#the-proof-file)), `refused:` when a counterexample shows it false (see
 with the tries when it did not, followed by what Lean said of its proof in the
 last try and what was found of its function. A theorem whose proof Lean takes
 is `failed:` too while a theorem it rests on, that of an `ensures` of a
-function it calls, is not proved: `failed: top_ensures_1 (it rests on
-post_ensures_1, which is not proved)`. Its proof is kept. What was wrong with the last
+function it calls (another one of its own, where the function calls itself), is not proved: `failed: top_ensures_1 (it rests on
+post_ensures_1, which is not proved)`. Its proof is kept. Where the function
+called is in the file a test file tests, whose contracts are proved with that
+file, a note says so, with `-check` too: `note: top_ensures_1 rests on the
+ensures of post, which this does not prove: whisker prove foo.wsk does`. What was wrong with the last
 try outside the proofs of theorems, an answer turned away before Lean saw it, or
 a problem in the lemmas, a definition or a termination proof, follows under `in
 the last try:`.
@@ -2621,7 +2624,11 @@ clauses, the counterexample is run again to find where: the body with no
 each clause that can stop on its own. So it is for a counterexample the trial
 found, whose input is written as Whisker expressions to run it again. Where
 that cannot be found, as for an input with a value that no expression writes,
-a defect refutes none of them, and the AI is asked. Every run is of the
+a defect refutes none of them, and the AI is asked. A run that stops while it
+works out the `requires` of the function itself, on a division or on a
+`requires` that a call there breaks, refutes nothing either, since the theorem
+says nothing of that input: where a clause could stop, the clauses are run
+alone on the input to find out. Every run is of the
 program `export lean` read, not of the file as it is when the run is made, so
 a file saved again while `prove` runs does not change what a counterexample is
 of. The Go files cannot be kept that way: when a file a build reads, of the

@@ -9,6 +9,7 @@ import (
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/leanexport"
+	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/verify"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
@@ -111,6 +112,19 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 		for _, t := range s.ex.res.Theorems {
 			if t.Func == fn {
 				defect[t.Name] = at.body && st.body || t.Stops && at.clauses[t.Clause]
+			}
+		}
+	}
+	for _, fn := range order {
+		o := outcomes[fn.Name]
+		if o == nil || !isStop(brokenByRun(o)) || !slices.ContainsFunc(fn.Requires, canStop) || requiresHold(s.path, s.ex.source, fn, o) {
+			continue
+		}
+		// It stopped, or may have, in its own requires, on an input its
+		// theorems say nothing of.
+		for _, t := range s.ex.res.Theorems {
+			if t.Func == fn {
+				defect[t.Name] = false
 			}
 		}
 	}
@@ -234,6 +248,40 @@ func stoppedWhere(path string, source []byte, fn *ast.FuncStmt, st *stops, o *ou
 		at.clauses[i] = err == nil && isStop(withoutPosition(firstLine(said)))
 	}
 	return at, true
+}
+
+// requiresHold says whether a run finds that the requires of fn hold on the
+// counterexample of o. It reports false when the run could not be made, which
+// leaves unknown whether the function was entered.
+func requiresHold(path string, source []byte, fn *ast.FuncStmt, o *outcome) bool {
+	if len(o.rep.Args) != len(fn.Params) {
+		return false
+	}
+	said, err := compiler.New(nil).RunRequires(path, source, fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
+	return err == nil && said == ""
+}
+
+// canStop says whether working out the clause e could stop: whether it is
+// more than names, fields and literals compared.
+func canStop(e ast.Expr) bool {
+	for n := range ast.Preorder(&ast.ExprStmt{Expr: e}) {
+		switch n := n.(type) {
+		case *ast.ExprStmt, *ast.Ident, *ast.MemberExpr, *ast.IntLit, *ast.UIntLit, *ast.RuneLit, *ast.FloatLit, *ast.StringLit, *ast.BoolLit:
+		case *ast.UnaryExpr:
+			if _, lit := n.Right.(*ast.IntLit); n.Op != token.NOT && !lit {
+				return true
+			}
+		case *ast.BinaryExpr:
+			switch n.Op {
+			case token.EQ, token.NEQ, token.LT, token.LTE, token.GT, token.GTE, token.AND, token.OR:
+			default:
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // isDefect says whether what a run broke, as brokenByRun says it, is a defect

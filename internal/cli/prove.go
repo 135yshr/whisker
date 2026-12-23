@@ -273,7 +273,11 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if check != "" {
-		return checkProofs(check, f, *kept, committed, lean, stderr)
+		code := checkProofs(check, f, *kept, committed, lean, stderr)
+		if code == 0 {
+			noteOutside(file, res, stderr)
+		}
+		return code
 	}
 	// The AI command is looked for when the AI is first asked: with every
 	// proof of the file of -o kept, or each theorem without one refused, it
@@ -331,6 +335,7 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	reportTheorems(outcome, out, found.found, restsOf(res), stderr)
+	noteOutside(file, res, stderr)
 	if outcome.Proved {
 		if outcome.Tries == 0 {
 			fmt.Fprintf(stderr, "note: every proof was kept from %s; the AI was not asked\n", out)
@@ -430,6 +435,18 @@ func reportTheorems(o leanprove.Outcome, keptFrom string, found, rests map[strin
 	if len(o.Other) > 0 {
 		fmt.Fprintln(stderr, "in the last try:")
 		writeSaid(stderr, o.Other)
+	}
+}
+
+// noteOutside says which ensures each theorem of res, the export of file, rests
+// on that are not proved here: those of the file that a test file tests, whose
+// theorems are in the export of that file.
+func noteOutside(file string, res *leanexport.Result, stderr io.Writer) {
+	for _, t := range res.Theorems {
+		if len(t.RestsOutside) > 0 {
+			fmt.Fprintf(stderr, "note: %s rests on the ensures of %s, which this does not prove: whisker prove %s does\n",
+				t.Name, strings.Join(t.RestsOutside, ", "), inferSourceFile(file))
+		}
 	}
 }
 

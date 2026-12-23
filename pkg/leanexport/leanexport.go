@@ -119,10 +119,14 @@ type Theorem struct {
 	// no definition and no clause: Clause and Stops say nothing of it.
 	Property bool
 	// Rests are the theorems of the file that this one rests on: those of the
-	// ensures of the other functions a run of Func can reach. A run checks
-	// each of those ensures and the model does not, so a proof of this
-	// theorem says nothing of the program until they are proved.
+	// ensures of the other functions a run of Func can reach, and of the other
+	// ensures of Func where it can call itself. A run checks each of those
+	// ensures and the model does not, so a proof of this theorem says nothing
+	// of the program until they are proved.
 	Rests []string
+	// RestsOutside are the functions whose ensures it rests on in the same way
+	// and whose theorems another file holds (see Options.Contract).
+	RestsOutside []string
 }
 
 // theorem is a theorem and its text.
@@ -374,9 +378,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			if c.why == "" && len(c.thms) > 0 {
 				reached = reach(fnName, bodies, clauses)
 			}
-			var rests []string
+			var rests, outside []string
 			for _, g := range order {
-				if g.Name == fnName || !reached[g.Name] {
+				if !reached[g.Name] {
 					continue
 				}
 				if unwritten[g.Name] {
@@ -384,13 +388,18 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 					break
 				}
 				rests = append(rests, own[g.Name]...)
+				if len(g.Ensures) > 0 && opts.Contract != nil && !opts.Contract(g) {
+					outside = append(outside, g.Name)
+				}
 			}
 			if c.why != "" {
 				res.Skipped = append(res.Skipped, Skipped{fnName + "'s contract", c.why})
 				continue
 			}
 			for _, t := range c.thms {
-				t.Rests = rests
+				// The recursion of a proof is on the theorem itself.
+				t.Rests = slices.DeleteFunc(slices.Clone(rests), func(r string) bool { return r == t.Name })
+				t.RestsOutside = outside
 				thms = append(thms, t.text)
 				res.Theorems = append(res.Theorems, t.Theorem)
 			}
