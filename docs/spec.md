@@ -3725,7 +3725,8 @@ Nothing is proved of them, and they do not change the exit status. A generic
 function is pure and is not translated, so one that makes a `T` leaves the type
 `unknown`, as any skipped function does; so do the clauses of a generic type
 that makes a `T` and that nothing verified uses. A generic type is verified at
-the types the functions use it at.
+the types the functions use it at. One that nothing verified uses has no type to
+be verified at: its line is `skipped`, whatever makes it.
 
 The lines of a type are printed with the file that declares it, and speak of the
 functions of that file. When a function of its test file (see below) makes one
