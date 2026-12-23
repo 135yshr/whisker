@@ -106,16 +106,24 @@ func guardTypeRenames(oldTypes map[string]*ast.StructStmt, order []string, newTy
 		if declared[name] || len(old.Requires) == 0 {
 			continue
 		}
-		var same, kept []string
+		// kept have the clauses and no other, more have them and others besides.
+		var same, kept, more []string
 		for _, cand := range newOrder {
 			now := newTypes[cand]
 			if _, existed := oldTypes[cand]; existed || !sameShape(old, now) {
 				continue
 			}
 			same = append(same, cand)
-			if len(old.Requires) == len(now.Requires) && len(lostClauses(old.Requires, now.Requires)) == 0 {
+			switch {
+			case len(lostClauses(old.Requires, now.Requires)) > 0:
+			case len(old.Requires) == len(now.Requires):
 				kept = append(kept, cand)
+			default:
+				more = append(more, cand)
 			}
+		}
+		if len(kept) == 0 {
+			kept = more
 		}
 		switch {
 		case len(kept) == 1:
