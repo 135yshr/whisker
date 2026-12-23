@@ -551,8 +551,10 @@ print(toInt(7u), toInt(18446744073709551615u))     // Some(7) None
 
 ### Division by zero
 
-Integer division or remainder by zero is a defect (see [Defects](#defects)),
-not an error: nothing takes it, and it ends the program with exit status 3.
+A division by zero, of an `Int`, a `UInt` or a `Float`, is a defect (see
+[Defects](#defects)), and so is a remainder. It is not an error: nothing takes
+it, and it ends the program with exit status 3. A `Float` divided by `0.0` or
+`-0.0` stops there too, where IEEE 754 would give an infinity or a NaN.
 Check the divisor where it comes in:
 
 ```whisker
@@ -1942,8 +1944,8 @@ Three tools use contracts:
   A function that can stop is written as a function into `Except Whisker.Defect
   T`, so that a theorem proved about it also says it does not stop. The places
   it can stop are the ones [Verify](#verify) asks about: a division or remainder
-  of integers by a value that may be `0` (a literal other than `0` asks nothing,
-  and neither does a `Float`), an operation of integers whose result can leave
+  by a value that may be `0`, a `Float` included (a literal other than `0` asks
+  nothing), an operation of integers whose result can leave
   the 64-bit range (below), an index of a list that may be out of its range
   (below), an `Int` handed to a Go integer it may not fit, and in Go a division
   by zero, a negative shift count, a nil pointer, a `panic`, an index of a
@@ -2801,12 +2803,13 @@ an unsigned 64-bit vector, compared, divided and taken the remainder of as one
 infinities: `+`, `-`, `*`, `/` and `-x` are `fp.add`, `fp.sub`, `fp.mul`,
 `fp.div` and `fp.neg`; `<`, `<=`, `>` and `>=` are the IEEE comparisons; `==`
 is IEEE equality (`fp.eq`), so NaN is not equal to itself and `0.0 == -0.0`, and
-`!=` is its negation. A float adds no question: it never overflows into a
-defect (it becomes an infinity) and dividing by zero gives an infinity or a
-NaN, so there is no divisor to prove non-zero. A counterexample writes a float
+`!=` is its negation. A float never overflows into a defect (it becomes an
+infinity), so its overflow is not a question. A counterexample writes a float
 the way Go does (`NaN`, `+Inf`, `-0.0`, `1.5`). A list of `Float`, `toFloat`
-and `truncate` are not translated. A division of integers adds the question whether its
-divisor can be zero. What is asked after a division, an `ensures` or a call or
+and `truncate` are not translated. A division, of integers or of floats, adds
+the question whether its divisor can be zero, `breaks: the divisor in total /
+heads is not zero`; `-0.0` is a zero, and a `Float` literal other than zero
+asks nothing. What is asked after a division, an `ensures` or a call or
 division met later on the path, assumes that divisor was not zero, since a run
 that divided by zero stopped there.
 
@@ -3469,12 +3472,8 @@ counterexample: property propNeverSeven (x = 7)
   test runner runs, or a construct or parameter type that a function is
   skipped for (a list of Floats, a `Dynamic`). `seed(...)` adds nothing to a
   proof and is left out.
-- A division of a `Float` by zero stops a property's run. In the property's
-  own body it is a question, `breaks: the divisor in 1.0 / x is not zero`. A
-  property that calls a function which divides a `Float` by anything but a
-  literal other than zero is `skipped`, since that function's proof does not
-  ask it. Constant `Float` arithmetic, such as `-1.0 * 0.0`, is not read
-  either.
+- Constant `Float` arithmetic, such as `-1.0 * 0.0`, is not read: the property
+  is `skipped`.
 - A property on a list or a recursive type that would need induction is not
   proved.
 - A proved property is still run by `whisker test`.

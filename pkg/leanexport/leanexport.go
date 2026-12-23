@@ -1209,9 +1209,10 @@ func nonZeroLiteral(e ast.Expr) bool {
 		return e.Value != 0
 	case *ast.UIntLit:
 		return e.Value != 0
+	case *ast.FloatLit:
+		return e.Value != 0
 	case *ast.UnaryExpr:
-		lit, ok := e.Right.(*ast.IntLit)
-		return ok && e.Op == token.MINUS && lit.Value != 0
+		return e.Op == token.MINUS && nonZeroLiteral(e.Right)
 	}
 	return false
 }
@@ -1357,6 +1358,17 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		}
 		if divides && kind != notInt && !nonZeroLiteral(e.Right) {
 			t.st.check(d+" == 0", "divByZero")
+		}
+		if divides && kind == notInt {
+			// A run stops on a Float divided by zero too, where Lean's Float
+			// gives an infinity or a NaN as IEEE 754 does. Lean's == takes
+			// -0.0 for a zero, as a run does.
+			if lt != "Float" && rt != "Float" {
+				return "", "", unsup("the type of the numbers in %s is not known", ast.ExprString(e))
+			}
+			if !nonZeroLiteral(e.Right) {
+				t.st.check(d+" == 0.0", "divByZero")
+			}
 		}
 		if kind != notInt && lt == "" && rt == "" {
 			// Literals alone would be Nat's to Lean, where `1 - 2` is 0.

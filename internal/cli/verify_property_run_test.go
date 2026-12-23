@@ -37,6 +37,12 @@ fn intDiv(x Int, y UInt) Int
 fn half(x Float) Float {
   x / 2.0
 }
+
+fn needs(x Float) Float
+  requires x != 0.0
+{
+  1.0 / x
+}
 `
 	for name, tc := range map[string]struct {
 		body string
@@ -44,11 +50,15 @@ fn half(x Float) Float {
 		want string
 	}{
 		"a callee that divides": {"fn p(x Float) {\n  assert(inv(x) == inv(x) || x != x)\n}\n",
-			"skipped: property propZZ (it calls inv, which divides a Float"},
+			"unknown: property propZZ ("},
 		"a callee of a callee": {"fn p(x Float) {\n  assert(twice(x) == twice(x) || x != x)\n}\n",
-			"skipped: property propZZ (it calls inv, which divides a Float"},
+			"unknown: property propZZ ("},
+		"a callee that requires a divisor": {"fn p(x Float) {\n  if x != 0.0 {\n    y := needs(x)\n    assert(y == y || y != y)\n  }\n}\n",
+			"proved: property propZZ"},
+		"a callee that requires a divisor it is not given": {"fn p(x Float) {\n  assert(needs(x) == needs(x) || x != x)\n}\n",
+			"counterexample: property propZZ ("},
 		"a function passed on": {"fn p(x Float) {\n  _ := map([x], inv)\n  assert(true)\n}\n",
-			"skipped: property propZZ (it calls inv, which divides a Float"},
+			"skipped: property propZZ ("},
 		"its own division": {"fn p(x Float) {\n  assert(1.0 / x == 1.0 / x || x != x)\n}\n",
 			"counterexample: property propZZ ("},
 		"a division in a lambda": {"fn p(x Float) {\n  _ := filter([1], fn(n Int) { 1.0 / x > 0.0 })\n  assert(true)\n}\n",

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -265,21 +266,42 @@ func TestZ3AcceptsTheScripts(t *testing.T) {
 	}
 }
 
-// A float that is divided by zero is an infinity or a NaN, not a failure: there
-// is no divisor obligation, and the arithmetic is the solver's, rounded to
-// nearest even.
-func TestFloatDivisionHasNoDivisorObligation(t *testing.T) {
+// A run stops on a Float divided by zero as it does on an Int, so the divisor is
+// asked about, and what comes after the division assumes that it was not zero.
+// The arithmetic is the solver's, rounded to nearest even.
+func TestFloatDivisionAsksWhetherItsDivisorIsZero(t *testing.T) {
 	t.Parallel()
-	v, err := translate(t, "fn f(x Float, y Float) Float\n  ensures result == x / y\n{\n  x / y\n}\n", "f")
+	v, err := translate(t, "fn f(x Float, y Float) Float\n  ensures result == result\n{\n  x / y\n}\n", "f")
 	if err != nil {
 		t.Fatal(err)
 	}
+	byKind := map[string]verify.Obligation{}
 	for _, o := range v.Obligations {
-		if o.Kind != "ensures" {
-			t.Errorf("unexpected %s obligation: %s", o.Kind, o.Description)
-		}
+		byKind[o.Kind] = o
 	}
-	if s := script(v); !strings.Contains(s, "(fp.div RNE x y)") || !strings.Contains(s, "fp.eq") {
-		t.Errorf("script lacks the float division or IEEE equality:\n%s", s)
+	if len(v.Obligations) != 2 || byKind["divisor"].Description != "the divisor in x / y is not zero" {
+		t.Fatalf("want a divisor and an ensures obligation, got %v", v.Obligations)
+	}
+	const notZero = "(not (fp.isZero y))"
+	if s := byKind["divisor"].Script; !strings.Contains(s, "(fp.isZero y)") || strings.Contains(s, notZero) {
+		t.Errorf("the divisor's script does not ask about a zero, or assumes there is none:\n%s", s)
+	}
+	if s := byKind["ensures"].Script; !strings.Contains(s, "(fp.div RNE x y)") || !strings.Contains(s, "fp.eq") || !strings.Contains(s, notZero) {
+		t.Errorf("the script of the ensures lacks the division, IEEE equality or the assumption:\n%s", s)
+	}
+}
+
+// A literal other than zero, negated or not, asks nothing; 0.0 and -0.0 do.
+func TestFloatDivisionByALiteral(t *testing.T) {
+	t.Parallel()
+	for divisor, asks := range map[string]bool{"2.0": false, "-2.0": false, "0.0": true, "-0.0": true} {
+		v, err := translate(t, "fn f(x Float) Bool\n  ensures result || !result\n{\n  x / "+divisor+" > 1.0\n}\n", "f")
+		if err != nil {
+			t.Fatalf("%s: %v", divisor, err)
+		}
+		got := slices.ContainsFunc(v.Obligations, func(o verify.Obligation) bool { return o.Kind == "divisor" })
+		if got != asks {
+			t.Errorf("x / %s: asks about the divisor: %v, want %v", divisor, got, asks)
+		}
 	}
 }
