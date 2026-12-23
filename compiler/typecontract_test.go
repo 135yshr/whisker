@@ -112,6 +112,27 @@ print(map([requires], Box))
 	}
 }
 
+// In a function with a typed signature, a constructor, a function or a builtin
+// handed to what takes any value is still a value to build, not a variable.
+func TestATypedFunctionHandsOnAConstructorAsAValue(t *testing.T) {
+	t.Parallel()
+	out := bothAgree(t, `type Box struct { v Int }
+type ID Int
+fn double(x Int) Int { x * 2 }
+effect fn show(x Int) Int {
+  print(Box)
+  print(ID)
+  print(double)
+  print(upper)
+  x
+}
+print(show(1))
+`)
+	if !strings.HasSuffix(out, "1\n") {
+		t.Errorf("output %q", out)
+	}
+}
+
 func TestInputsOfATypeWithClausesMeetThem(t *testing.T) {
 	t.Parallel()
 	out, failed := runWithCompanion(t, rangeType+`
