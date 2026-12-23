@@ -168,7 +168,7 @@ func TestPanicWithAConstantOfAnAliasOfABasicTypeIsRead(t *testing.T) {
 
 func TestPositionsIgnoreLineDirectives(t *testing.T) {
 	t.Parallel()
-	_, rej := lib(t, "//line other.go:99\nfunc F(a int) int {\n\tfor {\n\t}\n}").Read(libPath, "F")
+	_, rej := lib(t, "//line other.go:99\nfunc F(a int) int {\n\tfor i := 0; ; i++ {\n\t}\n}").Read(libPath, "F")
 	if rej == nil || !strings.HasPrefix(rej.Error(), "lib/lib.go:5: a loop without a condition is not read") {
 		t.Errorf("got %v", rej)
 	}

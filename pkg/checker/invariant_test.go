@@ -14,7 +14,7 @@ type loopGo struct{ fakeGo }
 
 func (g loopGo) LoopScope(path, name, at string) (map[string]types.Type, error) {
 	if path != "example.com/m/lib" || name != "Sum" || at != "lib/lib.go:5" {
-		return nil, fmt.Errorf("no loop with only a condition (for cond { ... }) of lib.Sum starts at %s", at)
+		return nil, fmt.Errorf("no loop with only a condition or none (for cond { ... } or for { ... }) of lib.Sum starts at %s", at)
 	}
 	return map[string]types.Type{"xs": types.ListType{Elem: types.IntType{}}, "s": types.IntType{}, "i": types.IntType{}}, nil
 }
@@ -44,7 +44,7 @@ func TestAnInvariantIsCheckedAgainstTheVariablesInScopeAtTheLoop(t *testing.T) {
 func TestAnInvariantThatIsWrongIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ src, want string }{
-		{"invariant lib.sum at \"lib/lib.go:6\"\n  s >= 0\n", `invariant lib.sum at "lib/lib.go:6": no loop with only a condition (for cond { ... }) of lib.Sum starts at lib/lib.go:6`},
+		{"invariant lib.sum at \"lib/lib.go:6\"\n  s >= 0\n", `invariant lib.sum at "lib/lib.go:6": no loop with only a condition or none (for cond { ... } or for { ... }) of lib.Sum starts at lib/lib.go:6`},
 		{"invariant lib.sum at \"lib/lib.go:5\"\n  s + i\n", `an invariant must be a bool, got Int in invariant lib.sum at "lib/lib.go:5"`},
 		{"invariant lib.sum at \"lib/lib.go:5\"\n  n >= 0\n", "n"},
 		{"invariant lib.max at \"lib/lib.go:5\"\n  s >= 0\n", "max"},

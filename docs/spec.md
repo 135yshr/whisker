@@ -2329,9 +2329,9 @@ Three tools use contracts:
   are, and a search `none`. A
   fold whose body also returns, a search inside a fold among them, which
   `verify` does not read either, and a range over the runes of a string are
-  not written yet; a loop with only a condition (`for cond { }`) is not written yet
-  either; a loop `verify` does not read at all (`for { }`, `break` with a
-  label) leaves the Go function not pure, and the program does not check,
+  not written yet; a loop with only a condition (`for cond { }`) or none
+  (`for { }`) is not written yet either; a loop `verify` does not read at all
+  (`for i := 0; ; i++`, `break` with a label) leaves the Go function not pure, and the program does not check,
   with the reason `verify` gives.
 
   A Go function of several results gives their product (`Int64 × Int64`), and
@@ -4156,7 +4156,8 @@ What is read:
   nothing. Both are of the innermost loop; a `break` in a `switch`, which
   leaves the `switch`, is not read. A loop with only a condition,
   `for cond { ... }`, is read outside any loop: its body runs while `cond`
-  holds, each iteration from what the one before left in the variables
+  holds (a loop with none, `for { ... }`, is read so too, as `for true { ...
+  }`, which only a `return`, a panic or a `break` ends), each iteration from what the one before left in the variables
   declared outside it that it assigns, and may `return`, `break` and
   `continue`;
 - `const` and `iota`, in a package or in a function;
@@ -4231,7 +4232,7 @@ What is read:
   `replace`, is another module and is not read.
 
 What is not read, and the reason the error gives: a loop of another form
-(`for {}`, `for i := 0; ; i++`, a loop with only a condition inside a loop,
+(`for i := 0; ; i++`, a loop with only a condition or none inside a loop,
 `break` or `continue` with a label, `break` in a `switch`, a loop that assigns its own `i` or `x`, a bound that reads a variable the body
 assigns (Go reads it again before each iteration), a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
@@ -4671,7 +4672,7 @@ in a function that the one you called calls, the error names both, as
 path, as `(in loop.Sum, reached by top.K → viaLoop.Twice → loop.Sum)`:
 
 ```text
-error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as for i := a; i < b; i++ { ... }, for i := range n, for i, x := range xs or for cond { ... }, whose body may return or assign variables declared outside it); declare it as effect fn to let it have side effects
+error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as for i := a; i < b; i++ { ... }, for i := range n, for i, x := range xs, for cond { ... } or for { ... }, whose body may return or assign variables declared outside it); declare it as effect fn to let it have side effects
 ```
 
 A Go change that makes a function unreadable (a loop's condition changed to `i < len(xs)` where the body appends to `xs`) makes the
@@ -4802,7 +4803,9 @@ obligation of its own: a measure that falls at every iteration that runs on
 to another is looked for among simple ones, `b - a` for a condition `a < b`
 (`a <= b`, and `a - b` for `a > b`, both for `a != b`, in a conjunction too),
 each integer the loop carries, and the length of each slice or string it
-carries, and the solver shows that one of them falls. Each is a fixed-width
+carries, and the solver shows that one of them falls. The comparisons in the
+conditions of the body's `if`s give both differences too, so that `if i >=
+len(xs) { return -1 }` gives `len(xs) - i`. Each is a fixed-width
 integer, which cannot fall for ever in its order: a difference and an unsigned
 integer fall as unsigned numbers, a signed integer and a length as signed
 ones, so `n--` down to a negative bound is a measure too. Where it cannot, the loop may not end, and what rests on it is not
@@ -4813,7 +4816,27 @@ assume that it ends, so a counterexample is a run that ends. Without an
 [invariant](#an-invariant-of-a-go-loop) the solver knows nothing of the
 variables after a loop over an input it does not know, so a fact about them
 is `unknown`; on an input it can work out (`lib.halve(8)`, `lib.find([5, 7,
-9], 7)`), the loop is run through and the fact is proved. A loop inside a loop with only a condition is
+9], 7)`), the loop is run through and the fact is proved. A loop with no
+condition, `for { ... }`, is one whose condition is `true`: it is worked out,
+asked to end and given an invariant in the same way, its measure coming from
+the `if`s that `return` or `break`:
+
+```go
+func Index(xs []int, v int) int {
+	i := 0
+	for { // ends: len(xs) - i falls at each iteration that runs on
+		if i >= len(xs) {
+			return -1
+		}
+		if xs[i] == v {
+			return i
+		}
+		i++
+	}
+}
+```
+
+A loop inside a loop with only a condition is
 not supported yet (`a loop inside a loop with only a condition (in lib.F) is
 not supported yet`). The comparison with Go runs such a loop as it runs the
 others.
@@ -4904,7 +4927,7 @@ Generics, channels, and functions taking functions are not reached this way.
 
 ##### An invariant of a Go loop
 
-What a loop with only a condition leaves is known, on an input the solver does
+What a loop with only a condition, or with none, leaves is known, on an input the solver does
 not know, from an **invariant**: a condition that holds every time the loop's
 condition is tested. It is written in the program, at the top level, not in
 the Go source, which stays as it is:
@@ -4941,9 +4964,10 @@ loop's `for` is. The condition, on the lines below it, is a pure `Bool` of the
 variables in scope there, the parameters among them, by their Go names, each
 the Whisker value of its type that the bridge makes (see [Importing a Go
 package](#importing-a-go-package)); a function's contract-free calls may be in it, as in
-a clause. A line where no loop with only a condition of the function starts is
-an error (`invariant lib.countPos at "lib/lib.go:6": no loop with only a
-condition (for cond { ... }) of lib.CountPos starts at lib/lib.go:6`), so an
+a clause. A line where no loop with only a condition or none of the function
+starts is an error (`invariant lib.countPos at "lib/lib.go:6": no loop with
+only a condition or none (for cond { ... } or for { ... }) of lib.CountPos
+starts at lib/lib.go:6`), so an
 edit of the Go file that moves the loop has the program say so where it is
 checked; so are a condition that is not a `Bool`, a name not in scope there,
 and a second invariant of the same loop (write both in one, joined with

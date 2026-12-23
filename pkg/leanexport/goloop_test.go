@@ -263,8 +263,8 @@ func TestAGoRangeOverTheRunesOfAStringIsSkipped(t *testing.T) {
 func TestAGoLoopVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ goSrc, why string }{
-		"no condition": {"func F(n int) int {\n\tfor {\n\t\tif n <= 0 {\n\t\t\treturn n\n\t\t}\n\t\tn--\n\t}\n}\n", "a loop without a condition is not read"},
-		"recursion":    {"func F(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\tfor i := range n {\n\t\tif i > 5 {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn F(n - 1)\n}\n", "a function that calls itself, directly or through others, is not read when it has a loop"},
+		"a loop without a condition and an index": {"func F(n int) int {\n\tfor i := 0; ; i++ {\n\t\tif i >= n {\n\t\t\treturn i\n\t\t}\n\t}\n}\n", "a loop without a condition is not read"},
+		"recursion": {"func F(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\tfor i := range n {\n\t\tif i > 5 {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn F(n - 1)\n}\n", "a function that calls itself, directly or through others, is not read when it has a loop"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -289,6 +289,8 @@ func TestAGoLoopVerifyDoesNotWriteIsSkipped(t *testing.T) {
 			"lib/lib.go:7: the loop assigns s, declared outside it, and also returns, which is not supported yet"},
 		"a loop with only a condition": {"func F(n int) int {\n\tfor n > 0 {\n\t\tn--\n\t}\n\treturn n\n}\n",
 			"lib/lib.go:4: a loop with only a condition is not written yet"},
+		"a loop without a condition": {"func F(n int) int {\n\tfor {\n\t\tif n <= 0 {\n\t\t\treturn n\n\t\t}\n\t\tn--\n\t}\n}\n",
+			"lib/lib.go:4: a loop without a condition is not written yet"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

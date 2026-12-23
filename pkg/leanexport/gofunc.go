@@ -641,6 +641,9 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 		case *goreader.While:
 			// What ends such a loop is a measure verify looks for, which a
 			// definition would be defined by: not written yet (see #248).
+			if s.NoCond {
+				return "", unsup("%s: a loop without a condition is not written yet", s.At)
+			}
 			return "", unsup("%s: a loop with only a condition is not written yet", s.At)
 		case *goreader.Continue:
 			// A continue ends the iteration: the next one starts from what

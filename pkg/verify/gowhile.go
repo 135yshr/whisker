@@ -204,15 +204,20 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 	// it goes before anything else, which for first, of an input the loop
 	// does not end on, is through every count there is. The comparison with
 	// Go evaluates the model on an input, where that is what it is to do,
-	// and from is 0 there.
+	// and from is 0 there. It evaluates it where the loop is not reached
+	// too, as on an input that returns before it, where the loop may not
+	// end: there, first and each search stop at once (stops).
 	first := t.fresh(goVar(fr.f, "loop.first"))
 	from := zero
+	stops := func(k string) string { return app(halts, k, stateAt(k)) }
 	if !t.goModel {
 		from = t.declare(goVar(fr.f, "loop.from"), is).term
+	} else if pc0 != "true" {
+		stops = func(k string) string { return fmt.Sprintf("(or (not %s) %s)", pc0, app(halts, k, stateAt(k))) }
 	}
 	b := t.fresh("b")
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s ((%s %s) (%s %s)) %s (ite %s %s (ite (= %s %s) %s (%s (bvadd %s %s) %s))))",
-		first, k, is.smt(), b, is.smt(), is.smt(), app(halts, k, stateAt(k)), k, k, whileLimit, whileLimit, first, k, bvLit(1, is), b))
+		first, k, is.smt(), b, is.smt(), is.smt(), stops(k), k, k, whileLimit, whileLimit, first, k, bvLit(1, is), b))
 	last := t.define(goVar(fr.f, "loop.last"), val{term: fmt.Sprintf("(%s %s %s)", first, zero, from), sort: is})
 	hi := fmt.Sprintf("(bvadd %s %s)", last.term, bvLit(1, is))
 
@@ -298,7 +303,7 @@ func (t *translator) goWhile(fr *goFrame, s *goreader.While, env map[string]val)
 		at := fmt.Sprintf("(let (%s) (let ((%s %s)) %s))", strings.Join(binds, " "), live.term, isLive, t.letSpan(defMark, bodyEnd, p.goal))
 		search := t.fresh(goVar(fr.f, "loop.breaks"))
 		t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s ((%s %s) (%s %s)) Bool (or %s (ite (or %s (= %s %s)) false (%s (bvadd %s %s) %s))))",
-			search, k, is.smt(), b, is.smt(), at, app(halts, k, stateAt(k)), k, whileLimit, search, k, bvLit(1, is), b))
+			search, k, is.smt(), b, is.smt(), at, stops(k), k, whileLimit, search, k, bvLit(1, is), b))
 		goal := fmt.Sprintf("(%s %s %s)", search, zero, from)
 		if inv != nil {
 			there := letState(append([]string{j.term}, accSyms...), append([]string{anyAt}, anyState...),
@@ -405,9 +410,14 @@ func (t *translator) ends(fr *goFrame, s *goreader.While, pc0, params string, de
 // condition makes, alone or in a conjunction, the difference of its sides that
 // is positive where it holds (b - a for a < b or a <= b, a - b for a > b or a
 // >= b, both for a != b), then each integer the loop carries, and the length of
-// each slice or string it carries. One that reads none of the variables cannot
-// fall, and is not tried. What working them out asks is not an obligation: the
-// condition asks it again, where it is one.
+// each slice or string it carries. The comparisons of the conditions of the
+// body's ifs, in a conjunction or a disjunction, give both differences too: `if
+// i >= n { break }` ends a loop where n - i is not positive, and it is how `for
+// { ... }`, with no condition of its own, says where it ends. Each is read with
+// the variables as the iteration starts, which a candidate may be read with
+// whatever it says: the solver shows one falls, or none does. One that reads
+// none of the variables cannot fall, and is not tried. What working them out
+// asks is not an obligation: the condition asks it again, where it is one.
 func (t *translator) measures(fr *goFrame, s *goreader.While, env map[string]val, accs []val) []measure {
 	pendings, reached := len(t.pendings), len(t.reached)
 	defer func() { t.pendings, t.reached = t.pendings[:pendings], t.reached[:reached] }()
@@ -424,15 +434,17 @@ func (t *translator) measures(fr *goFrame, s *goreader.While, env map[string]val
 		seen[term] = true
 		out = append(out, measure{term: term, lt: lt, sort: so})
 	}
-	var conjuncts func(e goreader.Expr)
-	conjuncts = func(e goreader.Expr) {
+	// both is set for the conditions of the body's ifs, of which either side
+	// may be the one that ends the loop.
+	var conjuncts func(e goreader.Expr, both bool)
+	conjuncts = func(e goreader.Expr, both bool) {
 		b, ok := e.(*goreader.Binary)
 		if !ok {
 			return
 		}
-		if b.Op == "&&" {
-			conjuncts(b.X)
-			conjuncts(b.Y)
+		if b.Op == "&&" || both && b.Op == "||" {
+			conjuncts(b.X, both)
+			conjuncts(b.Y, both)
 			return
 		}
 		switch b.Op {
@@ -451,17 +463,28 @@ func (t *translator) measures(fr *goFrame, s *goreader.While, env map[string]val
 		up := fmt.Sprintf("(bvsub %s %s)", y.term, x.term)
 		down := fmt.Sprintf("(bvsub %s %s)", x.term, y.term)
 		unsigned := sort{bits: x.sort.bits}
-		switch b.Op {
-		case "<", "<=":
+		switch {
+		case both || b.Op == "!=":
 			add(up, "bvult", unsigned)
-		case ">", ">=":
 			add(down, "bvult", unsigned)
-		default:
+		case b.Op == "<", b.Op == "<=":
 			add(up, "bvult", unsigned)
+		default:
 			add(down, "bvult", unsigned)
 		}
 	}
-	conjuncts(s.Cond)
+	conjuncts(s.Cond, false)
+	var guards func(stmts []goreader.Stmt)
+	guards = func(stmts []goreader.Stmt) {
+		for _, st := range stmts {
+			if i, ok := st.(*goreader.If); ok {
+				conjuncts(i.Cond, true)
+				guards(i.Then)
+				guards(i.Else)
+			}
+		}
+	}
+	guards(s.Body)
 	for _, a := range accs {
 		switch {
 		case a.sort.isInt() && a.sort.signed:
