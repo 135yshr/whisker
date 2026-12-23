@@ -481,7 +481,7 @@ func (t *translator) closeLoop(n int) {
 
 // goNestedSearch runs the search s inside the loops n, or one that holds a
 // loop (see goNest and holdsLoop).
-func (t *translator) goNestedSearch(fr *goFrame, s *goreader.For, env map[string]val, lo, hi val, is sort, inRange func(string) string, n goNest) (string, []val, map[string]val, error) {
+func (t *translator) goNestedSearch(fr *goFrame, s *goreader.For, env map[string]val, lo, hi val, is sort, inRange func(string) string, n goNest) (done string, results []val, after map[string]val, err error) {
 	pc0 := t.pc
 	defMark, pendMark, reachedMark := len(t.defRecs), len(t.pendings), len(t.reached)
 	top := n.mark
@@ -512,7 +512,6 @@ func (t *translator) goNestedSearch(fr *goFrame, s *goreader.For, env map[string
 		lt, le = "bvslt", "bvsle"
 	}
 	done, reached := "false", "true"
-	var results []val
 	if flow.done != "false" {
 		param := fmt.Sprintf("((%s %s)%s)", j.term, is.smt(), n.params)
 		stop := t.fresh(goVar(fr.f, "loop.stops"))
