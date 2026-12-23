@@ -3723,7 +3723,10 @@ unknown: type Store (removeUser, which makes one, has a counterexample)
   without a contract. A function that names a top-level binding holding the
   constructor, or a function that makes a value, is one of them: such a
   binding is not translated, so the function is `skipped` and its type is not
-  proved. A name such as `testRange` marks a test in a
+  proved. The function that gave the binding what it holds is read for this,
+  and so is what it names. Where the program hands Go a function, a function
+  that names what Go hands back that may be one is one of them too, for every
+  type. A name such as `testRange` marks a test in a
   [test file](#tests) only.
 - **Reading a value** gives its clauses: a parameter, a field, an element, a
   dict value, a binding of a pattern, the result of a call. They are assumed
@@ -3738,7 +3741,8 @@ unknown: type Store (removeUser, which makes one, has a counterexample)
 - **A counterexample** is reported only when the values in it can be made. An
   input of the solver's that holds a value that breaks its clauses, in a part
   the function does not read, is not shown: the answer is then another input,
-  `proved` or `unknown`.
+  `proved` or `unknown`. An input that a run is to confirm is a counterexample
+  only when a run can make its arguments.
 - `filter(keys(d), p) == []` says that `p` holds of no key of the dict `d`,
   also with the sides swapped, and `!=` says that it holds of one. This is the
   only use of `keys` that is translated. `p` is a function that asks about one
