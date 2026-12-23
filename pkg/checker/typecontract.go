@@ -108,20 +108,71 @@ func (c *Checker) newClauseWalk(prog *ast.Program) (*clauseWalk, []*ast.StructSt
 			// clause could call, and was made before the clause ran. The kind
 			// is read off the value, not by the name, which something inside
 			// a body may bind again.
-			switch types.Unwrap(c.info.ExprTypes[s.Value]).(type) {
-			case types.IntType, types.UIntType, types.FloatType, types.StringType, types.BoolType:
-			case types.StructType:
-				w.values[s.Name] = clauseBinding{value: s.Value, built: true}
-			default:
-				w.values[s.Name] = clauseBinding{value: s.Value}
+			t := types.Unwrap(c.info.ExprTypes[s.Value])
+			if !plainKind(t) {
+				_, built := t.(types.StructType)
+				w.values[s.Name] = clauseBinding{value: s.Value, built: built}
 			}
 		case *ast.DestructStmt:
-			for _, b := range ast.PatternBindings(s.Pattern) {
-				w.values[b.Name] = clauseBinding{value: s.Value, built: true}
+			for _, part := range DestructParts(c.info, s) {
+				if !plainKind(part.Type) {
+					w.values[part.Name] = clauseBinding{value: part.Value, built: true}
+				}
 			}
 		}
 	}
 	return w, order
+}
+
+// plainKind reports whether a value of t is a number, a text or a truth value,
+// which holds no function.
+func plainKind(t types.Type) bool {
+	switch types.Unwrap(t).(type) {
+	case types.IntType, types.UIntType, types.FloatType, types.RuneType, types.StringType, types.BoolType:
+		return true
+	}
+	return false
+}
+
+// BindingPart is what one name of a binding is given: the expression its value
+// comes of, and its type, nil when that is not known.
+type BindingPart struct {
+	Name  string
+	Value ast.Expr
+	Type  types.Type
+}
+
+// DestructParts answers what each name s binds is given: its own component
+// where the value is written as a tuple, and the whole value where it is not,
+// with the type of the component in either case.
+func DestructParts(info *TypeInfo, s *ast.DestructStmt) []BindingPart {
+	var out []BindingPart
+	var take func(p ast.Pattern, value ast.Expr, t types.Type)
+	take = func(p ast.Pattern, value ast.Expr, t types.Type) {
+		switch p := p.(type) {
+		case *ast.BindPattern:
+			out = append(out, BindingPart{Name: p.Name, Value: value, Type: t})
+		case *ast.TuplePattern:
+			lit, isLit := value.(*ast.TupleLit)
+			tt, isTuple := types.Unwrap(t).(types.TupleType)
+			for i, elem := range p.Elems {
+				switch {
+				case isLit && len(lit.Elems) == len(p.Elems):
+					take(elem, lit.Elems[i], info.ExprTypes[lit.Elems[i]])
+				case isTuple && len(tt.Elems) == len(p.Elems):
+					take(elem, value, tt.Elems[i])
+				default:
+					take(elem, value, nil)
+				}
+			}
+		default:
+			for _, b := range ast.PatternBindings(p) {
+				out = append(out, BindingPart{Name: b.Name, Value: value})
+			}
+		}
+	}
+	take(s.Pattern, s.Value, info.ExprTypes[s.Value])
+	return out
 }
 
 // MakesClauseValue reports whether calling fn, a top-level function of prog,
