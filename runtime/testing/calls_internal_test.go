@@ -25,6 +25,8 @@ func TestATokenReadsBackAsTheValue(t *testing.T) {
 		{"string", rt.NewString("a,\t\xff]\"字"), `"a,\t\xff]\"字"`},
 		{"list[(int, string)]", rt.NewList(rt.NewTuple(rt.NewInt(1), rt.NewString("")), rt.NewTuple(rt.NewInt(-2), rt.NewString("(,)"))), `[(1,""),(-2,"(,)")]`},
 		{"list[list[bool]]", rt.NewList(rt.NewList(), rt.NewList(rt.NewBool(false))), "[[],[false]]"},
+		{"dict[int]", rt.NewMap(map[string]rt.Value{"é": rt.NewInt(2), "": rt.NewInt(1), "a,}": rt.NewInt(-3)}), `%{"":1,"a,}":-3,"é":2}`},
+		{"dict[dict[string]]", rt.NewMap(map[string]rt.Value{"k": rt.NewMap(map[string]rt.Value{})}), `%{"k":%{}}`},
 	} {
 		tok := EncodeValue(c.v)
 		if tok != c.tok {
@@ -36,13 +38,13 @@ func TestATokenReadsBackAsTheValue(t *testing.T) {
 		}
 	}
 	for _, c := range []struct{ typeName, tok string }{
-		{"int", "1x"}, {"(int, int)", "(1)"}, {"(int, int)", "(1,2,3)"}, {"list[int]", "[1;2]"}, {"float", "1.5"}, {"dict[int]", "{}"},
+		{"int", "1x"}, {"(int, int)", "(1)"}, {"(int, int)", "(1,2,3)"}, {"list[int]", "[1;2]"}, {"float", "1.5"}, {"dict[int]", "{}"}, {"dict[int]", `%{"a"}`}, {"dict[int]", `%{a:1}`},
 	} {
 		if v, err := DecodeValue(c.typeName, c.tok); err == nil {
 			t.Errorf("%s %q read as %v", c.typeName, c.tok, v)
 		}
 	}
-	if Decodable("dict[int]") || !Decodable("list[(int, string)]") {
+	if !Decodable("dict[list[int]]") || Decodable("dict[rune]") || !Decodable("list[(int, string)]") {
 		t.Error("Decodable says otherwise")
 	}
 }
@@ -108,6 +110,8 @@ func TestDefectKindNamesTheKind(t *testing.T) {
 		{"boom", true, "panic"},
 		{"error: replace needs something to search for", false, "panic"},
 		{"error: pad expects a width of at most 1048576, got 1048577", false, "panic"},
+		{`error: key "x" not found`, false, "index"},
+		{`error: key "integer overflow" not found`, false, "index"},
 		{"error: Cannot convert x to Int", false, ""},
 	} {
 		if got := DefectKind(c.msg, c.goPanic); got != c.want {

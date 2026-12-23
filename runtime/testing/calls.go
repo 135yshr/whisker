@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"runtime/debug"
@@ -23,8 +24,9 @@ import (
 // string quoted as Go quotes it, a list as [its elements, by commas], a
 // tuple as (its elements, by commas), a struct or a new type as {its fields,
 // in order, by commas} and a variant as @, its name as a program writes it,
-// and {its fields}. A call is the function's name and its
-// arguments, each after a tab; a token holds no tab, as a quoted string writes
+// and {its fields}, and a Dict as %{its entries, by commas, in the order of
+// their keys, each the key quoted, a : and the value}. A call is the function's
+// name and its arguments, each after a tab; a token holds no tab, as a quoted string writes
 // it \t.
 
 // CallMark starts each line ServeCalls writes, so that nothing else the
@@ -164,6 +166,11 @@ var defectWords = []struct{ kind, word string }{
 // is a panic whatever it says, which its caller tells from the value it
 // panicked with before it asks.
 func DefectKind(msg string, goPanic bool) string {
+	// A Dict read at a key it does not hold says which key, which may be any
+	// words, those of another defect among them: it is asked first.
+	if strings.HasPrefix(msg, `error: key "`) && strings.HasSuffix(msg, `" not found`) {
+		return "index"
+	}
 	lower := strings.ToLower(msg)
 	for _, w := range defectWords {
 		if strings.Contains(lower, w.word) {
@@ -199,6 +206,12 @@ func EncodeValue(v rt.Value) string {
 		return "[" + encodeAll(v.Items) + "]"
 	case *rt.Tuple:
 		return "(" + encodeAll(v.Elems) + ")"
+	case *rt.Map:
+		parts := make([]string, 0, len(v.Items))
+		for _, k := range slices.Sorted(maps.Keys(v.Items)) {
+			parts = append(parts, strconv.Quote(k)+":"+EncodeValue(v.Items[k]))
+		}
+		return "%{" + strings.Join(parts, ",") + "}"
 	case *rt.Struct:
 		fields := make([]rt.Value, len(v.FieldNames))
 		for i, name := range v.FieldNames {
@@ -253,7 +266,7 @@ func decodable(n *typeNode) bool {
 	switch n.kind {
 	case "int", "uint", "float", "bool", "string", "named":
 		return true
-	case "list", "tuple":
+	case "list", "tuple", "dict":
 		for _, e := range n.elems {
 			if !decodable(e) {
 				return false
@@ -333,6 +346,36 @@ func decode(n *typeNode, s string) (rt.Value, string, error) {
 			}
 			items = append(items, v)
 			rest = after
+		}
+	case "dict":
+		rest, ok := strings.CutPrefix(s, "%{")
+		if !ok {
+			return nil, s, fmt.Errorf("%q does not start with %%{", s)
+		}
+		items := map[string]rt.Value{}
+		for i := 0; ; i++ {
+			if after, done := strings.CutPrefix(rest, "}"); done {
+				return rt.NewMap(items), after, nil
+			}
+			if i > 0 {
+				if rest, ok = strings.CutPrefix(rest, ","); !ok {
+					return nil, s, fmt.Errorf("%q has no comma after an entry", s)
+				}
+			}
+			q, err := strconv.QuotedPrefix(rest)
+			if err != nil {
+				return nil, s, fmt.Errorf("%q is not a quoted key", rest)
+			}
+			key, err := strconv.Unquote(q)
+			if err != nil {
+				return nil, s, err
+			}
+			if rest, ok = strings.CutPrefix(rest[len(q):], ":"); !ok {
+				return nil, s, fmt.Errorf("%q has no : after a key", s)
+			}
+			if items[key], rest, err = decode(n.elems[0], rest); err != nil {
+				return nil, s, err
+			}
 		}
 	case "named":
 		return decodeDeclared(n.name, s)

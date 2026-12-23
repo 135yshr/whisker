@@ -1,8 +1,10 @@
 package leandiff
 
 import (
+	"bytes"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -13,8 +15,10 @@ import (
 // file writes (see encoder) are read alike. A token is a decimal number, true
 // or false, ~ and the bits of a float, a string quoted as Go quotes it, #[its
 // bytes] for a string Lean writes, [a list], (a tuple), {a struct's fields},
-// @, a variant's name and {its fields}, {a map's key:value pairs}, nil, or &
-// and what a pointer points at.
+// @, a variant's name and {its fields}, {a map's key:value pairs}, %{a dict's
+// key:value pairs}, nil, or &
+// and what a pointer points at. A dict's entries have no order, and the first
+// under a key is the one under it, as Whisker.Dict.get reads the model's.
 
 // value is a token read.
 type value struct {
@@ -42,6 +46,8 @@ const (
 	vVariant
 	// vEntry is a key and its value, in a map.
 	vEntry
+	// vDict is a dict: its entries, one for each key, in the keys' order.
+	vDict
 )
 
 // parseValue reads a whole token.
@@ -88,6 +94,13 @@ func parseAt(s string) (value, string, error) {
 		return parseSeq(s, "(", ")", vTuple)
 	case s[0] == '{':
 		return parseSeq(s, "{", "}", vStruct)
+	case strings.HasPrefix(s, "%{"):
+		v, rest, err := parseSeq(s[1:], "{", "}", vDict)
+		if err != nil {
+			return v, rest, err
+		}
+		v.elems, err = byKey(v.elems)
+		return v, rest, err
 	case s[0] == '@':
 		name, body, ok := strings.Cut(s[1:], "{")
 		if !ok || name == "" {
@@ -117,6 +130,23 @@ func parseAt(s string) (value, string, error) {
 	return value{kind: vNumber, text: tok}, rest, nil
 }
 
+// byKey keeps the first of the entries under each key, in the keys' order.
+func byKey(entries []value) ([]value, error) {
+	seen := map[string]bool{}
+	var out []value
+	for _, e := range entries {
+		if e.kind != vEntry || e.elems[0].kind != vBytes {
+			return nil, fmt.Errorf("%s is not an entry of a dict", e.show())
+		}
+		if k := string(e.elems[0].bytes); !seen[k] {
+			seen[k] = true
+			out = append(out, e)
+		}
+	}
+	slices.SortFunc(out, func(a, b value) int { return bytes.Compare(a.elems[0].bytes, b.elems[0].bytes) })
+	return out, nil
+}
+
 // parseSeq reads the values between open and closing, by commas.
 func parseSeq(s, open, closing string, kind valueKind) (value, string, error) {
 	rest := strings.TrimPrefix(s, open)
@@ -136,7 +166,7 @@ func parseSeq(s, open, closing string, kind valueKind) (value, string, error) {
 		if err != nil {
 			return value{}, after, err
 		}
-		if afterKey, ok := strings.CutPrefix(after, ":"); ok && kind == vStruct {
+		if afterKey, ok := strings.CutPrefix(after, ":"); ok && (kind == vStruct || kind == vDict) {
 			var val value
 			if val, after, err = parseAt(afterKey); err != nil {
 				return value{}, after, err
@@ -205,7 +235,7 @@ func (v value) show() string {
 	switch v.kind {
 	case vTuple:
 		open, closing = "(", ")"
-	case vStruct:
+	case vStruct, vDict:
 		open, closing = "{", "}"
 	}
 	return open + strings.Join(parts, ", ") + closing
