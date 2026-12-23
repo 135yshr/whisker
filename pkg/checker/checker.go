@@ -1998,7 +1998,8 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		recv = c.inferValue(callee.Object)
 	}
 	fieldRefused := false
-	for i, arg := range e.Args {
+	for _, i := range c.argOrder(e, builtin) {
+		arg := e.Args[i]
 		if isOutParam(arg) {
 			// _ is where a Go function writes its result, so it is an argument
 			// of nothing else. It has no value of its own to infer.
@@ -2015,6 +2016,7 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 		}
 		if gc != nil {
 			c.hintLambda(gc, e, i, arg)
+			c.trimDecoderHint(builtin, arg)
 		}
 		c.inferExpr(arg)
 		if gc != nil {
@@ -2046,13 +2048,14 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			}
 			c.noteCallbackEffects(e, ident.Name)
 			c.checkParMapArg(e, ident.Name)
+			c.checkPassedValues(e, ident.Name)
 			if ident.Name == "unwrapOr" && len(args) == 2 {
 				if t, ok := c.unwrapOrResult(e, args); ok {
 					return t
 				}
 			}
 			if gc != nil {
-				return gc.inst.Return
+				return c.keptEffects(ident.Name, gc.inst.Return, args)
 			}
 			switch ident.Name {
 			case "toFloat":

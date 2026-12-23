@@ -182,9 +182,10 @@ func (c *Checker) enterType(name string, args []types.Type, seen map[string]bool
 // src that has effects is in a place dst says has them. Equals does not look
 // at effects at any depth, so this goes into what a function returns, the
 // elements of a list or a tuple, the values of a dict and the arguments of a
-// generic type. A parameter is not looked at: what a function is given is the
-// caller's to know. Each written function type that does not fit is tainted
-// (see taint).
+// generic type or a decoder. A parameter is looked at the other way round: what
+// dst says a function is given has to fit what src takes, so a function that
+// takes a pure function does not fit where it may be given one with effects.
+// Each written function type that does not fit is tainted (see taint).
 func (c *Checker) effectsFit(dst, src types.Type) bool {
 	if dst == nil || src == nil {
 		return true
@@ -203,6 +204,11 @@ func (c *Checker) effectsFit(dst, src types.Type) bool {
 		if !c.effectsFit(d.Return, s.Return) {
 			fits = false
 		}
+		for i := range min(len(d.Params), len(s.Params)) {
+			if !c.effectsFit(s.Params[i], d.Params[i]) {
+				fits = false
+			}
+		}
 	case types.ListType:
 		if s, ok := types.Unwrap(src).(types.ListType); ok {
 			fits = c.effectsFit(d.Elem, s.Elem)
@@ -210,6 +216,10 @@ func (c *Checker) effectsFit(dst, src types.Type) bool {
 	case types.MapType:
 		if s, ok := types.Unwrap(src).(types.MapType); ok {
 			fits = c.effectsFit(d.Val, s.Val)
+		}
+	case types.DecoderType:
+		if s, ok := types.Unwrap(src).(types.DecoderType); ok {
+			fits = c.effectsFit(d.Elem, s.Elem)
 		}
 	case types.TupleType:
 		if s, ok := types.Unwrap(src).(types.TupleType); ok && len(s.Elems) == len(d.Elems) {
@@ -286,6 +296,12 @@ func joinEffectsIn(a, b types.Type) (types.Type, bool) {
 		if y, ok := types.Unwrap(b).(types.MapType); ok {
 			if v, ch := joinEffectsIn(x.Val, y.Val); ch {
 				return types.MapType{Val: v}, true
+			}
+		}
+	case types.DecoderType:
+		if y, ok := types.Unwrap(b).(types.DecoderType); ok {
+			if e, ch := joinEffectsIn(x.Elem, y.Elem); ch {
+				return types.DecoderType{Elem: e}, true
 			}
 		}
 	case types.TupleType:

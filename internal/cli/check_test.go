@@ -19,6 +19,20 @@ func checkIn(t *testing.T, args ...string) (out, errs string, code int) {
 // A pure function that calls a value of no known type: refused under -strict.
 const checkUnknownWhisker = "fn f(g Dynamic, x Int) Int\n  ensures result >= 0\n{\n  _ := g(x)\n  if x < 0 { 0 } else { x }\n}\n"
 
+// A builtin that calls the function it is given passes it values, and a
+// function with effects among them does not fit a pure parameter (#266).
+func TestCheckRefusesAnEffectPassedByACallbackBuiltin(t *testing.T) {
+	t.Parallel()
+	needZ3(t)
+	path := filepath.Join(t.TempDir(), "f.wsk")
+	src := "effect fn loud(n Int) Int {\n  print(\"side effect\")\n  n\n}\n\nfn take(g fn(Int) Int) Int { g(7) }\n\nfn viaUser() List[Int] { map([loud], take) }\n\nprint(viaUser())\n"
+	writeGuardFile(t, filepath.Dir(path), "f.wsk", src)
+	out, errs, code := checkIn(t, path)
+	if code != 1 || !strings.Contains(errs, "Argument 1 of take, which map calls: expected fn(Int) Int but got effect fn(Int) Int") || !strings.Contains(errs, "check refused") {
+		t.Errorf("code %d\nstdout:\n%s\nstderr:\n%s", code, out, errs)
+	}
+}
+
 func TestCheckPassesAProvableContract(t *testing.T) {
 	t.Parallel()
 	needZ3(t)
