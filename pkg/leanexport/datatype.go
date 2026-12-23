@@ -75,6 +75,12 @@ func init() {
 // inductive that holds itself is the Lean follow-up of #187.
 const reasonRecursive = "it contains itself, and a recursive type is left to the Lean follow-up of #187"
 
+// reasonRunsTypeClause is said of a theorem left out though everything it is
+// written with can be said: a clause of a function it calls, which is no part
+// of that function's definition, makes a value of a type with clauses, and can
+// stop on them.
+const reasonRunsTypeClause = "it runs a clause that makes a value of a type with requires clauses, which export lean does not read yet"
+
 // dataKey answers the declared type a type of the checker's names, with its
 // type arguments: a variant's struct is its sum's. ok is false for any other
 // type.

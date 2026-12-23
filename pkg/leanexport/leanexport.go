@@ -356,6 +356,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 				names = maps.Clone(taken)
 			}
 			c.thms, c.stops, clauses[f.Name], c.why = e.theorems(f, bodies, names, c.used)
+			if c.why == "" && len(c.thms) > 0 && checker.MakesClauseValue(prog, info, f) {
+				c.why = reasonRunsTypeClause
+			}
 			if c.why != "" {
 				unwritten[f.Name] = true
 			}

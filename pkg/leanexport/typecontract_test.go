@@ -34,3 +34,55 @@ fn made(a Int) Int
 		}
 	}
 }
+
+// A definition does not check the clauses of what it calls. Where one of them
+// makes a value of a type with clauses, the run can stop there, so no theorem
+// says of the caller that it returns.
+func TestNoTheoremOfACallerThatRunsATypeClause(t *testing.T) {
+	t.Parallel()
+	r := export(t, `type Range struct { lo Int, hi Int }
+  requires lo <= hi
+
+fn inRequires(n Int) Int
+  requires Range(n, 0).hi == 0
+  ensures result == n
+{ n }
+
+fn inEnsures(n Int) Int
+  ensures Range(n, 0).hi == 0
+{ n }
+
+fn callsRequires(n Int) Int
+  ensures result == n
+{ inRequires(n) }
+
+fn callsEnsures(n Int) Int
+  ensures result == n
+{ inEnsures(n) }
+
+fn further(n Int) Int
+  ensures result == n
+{ callsRequires(n) }
+
+fn inClause(n Int) Int
+  ensures inRequires(n) == n
+{ n }
+
+fn apart(n Int) Int
+  ensures result == n
+{ n }
+`, leanexport.Options{Theorems: true})
+	if len(r.Theorems) != 1 || r.Theorems[0].Func.Name != "apart" {
+		t.Fatalf("theorems: %v\n%s", r.Theorems, r.Source)
+	}
+	reasons := map[string]string{}
+	for _, s := range r.Skipped {
+		reasons[s.Func] = s.Reason
+	}
+	for _, name := range []string{"callsRequires", "callsEnsures", "further", "inClause"} {
+		why := reasons[name+"'s contract"]
+		if !strings.Contains(why, "it runs a clause that makes a value of a type with requires clauses") {
+			t.Errorf("%s: %q", name, why)
+		}
+	}
+}
