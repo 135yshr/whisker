@@ -1,3 +1,12 @@
+# [v0.134.0](https://github.com/135yshr/whisker/compare/v0.133.1...v0.134.0) (2026-12-23)
+
+## ✨ New Features
+- [`c28c6ce`](https://github.com/135yshr/whisker/commit/c28c6ce)  feat: export lean writes a property as a theorem (#186) (Issues: [`#186`](https://github.com/135yshr/whisker/issues/186))
+
+## 🐛 Bug Fixes
+- [`c59c995`](https://github.com/135yshr/whisker/commit/c59c995)  fix: check finds the changed source of a test file on Windows too (#186) (Issues: [`#186`](https://github.com/135yshr/whisker/issues/186))
+- [`9774a81`](https://github.com/135yshr/whisker/commit/9774a81)  fix: the theorem of a property reads a contract where it is declared (#186) (Issues: [`#186`](https://github.com/135yshr/whisker/issues/186))
+
 # [v0.133.1](https://github.com/135yshr/whisker/compare/v0.133.0...v0.133.1) (2026-12-23)
 
 # [v0.133.0](https://github.com/135yshr/whisker/compare/v0.132.1...v0.133.0) (2026-12-23)
