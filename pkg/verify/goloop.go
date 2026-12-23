@@ -156,6 +156,9 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 		// element would find what one of them finds.
 		return "", nil, nil, unsup("a loop of Go (in %s, %s) in a function given to map, filter or fold is not supported: the loop is said once, not for each element", fr.f.Qualified, s.At)
 	}
+	if len(t.goLoopVars) > 0 {
+		return "", nil, nil, unsup("%s: a loop inside a loop (in %s) is not supported", s.At, fr.f.Qualified)
+	}
 	pc0 := t.pc
 	lo, err := t.goExpr(fr, s.From, env)
 	if err != nil {
