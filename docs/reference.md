@@ -29,6 +29,7 @@ Ordinary names everywhere except where this table says.
 | `struct` | After `type Name`: a struct or sum type | `type User struct { name String }` |
 | `interface` | After `type Name`: retired, an error that says what to write instead | --- |
 | `effect` | Before `fn`: a function that has side effects | `effect fn show(x Int) { print(x) }` |
+| `requires` | After a signature or a struct's body: a [contract](#contracts) clause | `requires x > 0` |
 | `go` | After `import`: a Go package | `import go "strings"` |
 | `comparable`, `ordered` | After a type parameter's name: its constraint | `fn maxOf[T ordered](a T, b T) T { ... }` |
 
@@ -615,6 +616,25 @@ condition that depends on input from outside is not a contract: check it and giv
 where it comes in, and guard what is inside with the contract. A test
 looks at a violation with `assertViolates(fn() { ... })`, which passes when the
 call breaks a contract and returns the report.
+
+A struct takes `requires` clauses too, over its fields, after its body. They
+hold of every value of the type: each call of the constructor, the constructor
+used as a function, and each record update checks them. A value that is read or
+passed on is not checked again.
+
+```whisker
+type Range struct { lo Int, hi Int }
+  requires lo <= hi
+
+r := Range(1, 2)
+print({ r | lo: 3 })     // contract violated: Range requires lo <= hi
+```
+
+A sum type, a new type and an alias take no clauses, and a type takes no
+`ensures`. A clause may not make a value of its own type. `whisker verify`,
+`whisker export lean` and `whisker prove` do not read a type's clauses yet, and
+skip a function that takes or makes such a value (see the
+[specification](spec.md#clauses-of-a-type)).
 
 A clause may name the requirement it stands for with a string and a colon
 before it: `ensures "PASSWORD-2": result`. The ID is used wherever the clause
