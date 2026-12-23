@@ -1689,6 +1689,9 @@ Generated inputs of `whisker test` are values that meet the clauses. A property
 or a contract for which nearly no value does is reported as `SKIP`.
 `whisker verify`, `whisker export lean` and `whisker prove` do not read a type's
 clauses yet: they skip a function that takes or makes a value of such a type.
+`export lean` and `prove` also write no theorem of a function whose call can run
+a clause that makes one, its own or that of a function it calls; where the body
+makes none, the definition is still written.
 
 ##### Requirement IDs
 

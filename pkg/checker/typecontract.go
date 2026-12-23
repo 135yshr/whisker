@@ -81,10 +81,9 @@ type clauseWalk struct {
 	path []string
 }
 
-// checkClauseCycles refuses a clause that makes a value of its own type,
-// itself or through what it calls. It runs once every body has been checked,
-// which is when what each name reaches is known.
-func (c *Checker) checkClauseCycles(prog *ast.Program) {
+// newClauseWalk prepares a walk of prog, which info is of, and answers the
+// structs with clauses in the order written.
+func (c *Checker) newClauseWalk(prog *ast.Program) (*clauseWalk, []*ast.StructStmt) {
 	w := &clauseWalk{c: c, clauses: map[string]*ast.StructStmt{}, funcs: map[string]*ast.FuncStmt{}, values: map[string]ast.Expr{}}
 	var order []*ast.StructStmt
 	for _, stmt := range prog.Stmts {
@@ -106,6 +105,30 @@ func (c *Checker) checkClauseCycles(prog *ast.Program) {
 			}
 		}
 	}
+	return w, order
+}
+
+// MakesClauseValue reports whether calling fn, a top-level function of prog,
+// can make a value of a type that has requires clauses, and so can stop on
+// one: in its body, in its own clauses, or in the body or clauses of what it
+// reaches. info is what checking prog answered. It may answer true of a
+// function that makes none, and not the other way about.
+func MakesClauseValue(prog *ast.Program, info *TypeInfo, fn *ast.FuncStmt) bool {
+	w, order := (&Checker{info: info}).newClauseWalk(prog)
+	if len(order) == 0 {
+		return false
+	}
+	w.seen = map[string]bool{}
+	// No type has the empty name, so any type with clauses is what is looked
+	// for.
+	return w.function(fn, "")
+}
+
+// checkClauseCycles refuses a clause that makes a value of its own type,
+// itself or through what it calls. It runs once every body has been checked,
+// which is when what each name reaches is known.
+func (c *Checker) checkClauseCycles(prog *ast.Program) {
+	w, order := c.newClauseWalk(prog)
 	for _, s := range order {
 		w.seen, w.path = map[string]bool{}, nil
 		for _, e := range s.Requires {
@@ -174,13 +197,13 @@ func (w *clauseWalk) reaches(root ast.Node, target string, fields map[string]boo
 }
 
 // makes reports whether making a value of the struct called name is, or leads
-// to, making one of target.
+// to, making one of target. An empty target is any type with clauses.
 func (w *clauseWalk) makes(name, target string) bool {
 	k := w.clauses[name]
 	if k == nil {
 		return false
 	}
-	if name == target {
+	if name == target || target == "" {
 		return true
 	}
 	return w.enter("type "+name, name, func() bool {
