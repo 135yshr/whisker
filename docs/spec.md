@@ -1430,7 +1430,8 @@ type it is the other way round: a function that takes a pure function
 `fn(fn() Int) Int` does not fit `fn(effect fn() Int) Int`, since it would be
 given a function with effects. A list written out, and an `if`
 or a `match` that picks one of several values, has effects wherever any of its
-elements or branches has them.
+elements or branches has them; a function in it may be given one with effects
+only where all of them take one.
 
 ```whisker
 effect fn run(f effect fn(Int) Int, x Int) { print(f(x)) }
