@@ -9,21 +9,38 @@ import (
 	"github.com/135yshr/whisker/compiler"
 )
 
-// A file that a go:embed line names is part of what a build reads, however
-// the pattern is written: an edit of it is a change.
-func TestASnapshotHoldsTheFilesGoEmbeds(t *testing.T) {
+// A file that a build reads is in the snapshot, wherever Go finds it, and an
+// edit of one that it does not read is no change.
+func TestASnapshotHoldsTheFilesOfABuild(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct{ patterns, file string }{
-		"a word":                {"data/*", "data/a.txt"},
-		"the second word":       {"none.txt data/a.txt", "data/a.txt"},
-		"a string with a space": {`"some data/*"`, "some data/a.txt"},
-		"a raw string":          {"`some data/a.txt`", "some data/a.txt"},
-		"after a string":        {`"some data/b.txt" data/a.txt`, "data/a.txt"},
-		"all of a folder":       {`"all:some data"`, "some data/.a.txt"},
+	embed := func(patterns string) string {
+		return "package app\n\nimport \"embed\"\n\n//go:embed" + patterns + "\nvar files embed.FS\n"
+	}
+	for name, c := range map[string]struct {
+		lib, file string
+		unread    bool
+	}{
+		"embedded, a word":                  {embed(" data/*"), "data/a.txt", false},
+		"embedded, after a tab":             {embed("\tdata/*"), "data/a.txt", false},
+		"embedded, the second word":         {embed(" none.txt data/a.txt"), "data/a.txt", false},
+		"embedded, a string with a space":   {embed(` "some data/*"`), "some data/a.txt", false},
+		"embedded, a raw string":            {embed(" `some data/a.txt`"), "some data/a.txt", false},
+		"embedded, after a string":          {embed(` "some data/b.txt" data/a.txt`), "data/a.txt", false},
+		"embedded, hidden with all":         {embed(` "all:some data"`), "some data/.a.txt", false},
+		"embedded, hidden and named":        {embed(" data/.a.txt"), "data/.a.txt", false},
+		"in a folder embedded, hidden":      {embed(" data"), "data/.a.txt", true},
+		"in a folder embedded, _":           {embed(" data"), "data/_drafts/a.txt", true},
+		"a word that only starts as embed":  {embed("ded data/a.txt"), "data/a.txt", true},
+		"a package Go passes over":          {"package app\n", "_hidden/lib.go", false},
+		"a package in a linked folder":      {"package app\n", "linked/lib.go", false},
+		"a file that is no part of a build": {"package app\n", "lib/_lib.go", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			dir := t.TempDir()
+			dir, elsewhere := t.TempDir(), t.TempDir()
+			if err := os.Symlink(elsewhere, filepath.Join(dir, "linked")); err != nil {
+				t.Skipf("no symbolic links: %v", err)
+			}
 			write := func(name, text string) {
 				t.Helper()
 				path := filepath.Join(dir, filepath.FromSlash(name))
@@ -35,8 +52,8 @@ func TestASnapshotHoldsTheFilesGoEmbeds(t *testing.T) {
 				}
 			}
 			write("go.mod", "module example.com/app\n\ngo 1.27\n")
-			write("lib.go", "package app\n\nimport \"embed\"\n\n//go:embed "+c.patterns+"\nvar files embed.FS\n")
-			write(c.file, "before")
+			write("lib.go", c.lib)
+			write(c.file, "package lib\n")
 			sources, err := compiler.New(nil).SnapshotGoSources(filepath.Join(dir, "main.wsk"))
 			if err != nil {
 				t.Fatal(err)
@@ -45,10 +62,14 @@ func TestASnapshotHoldsTheFilesGoEmbeds(t *testing.T) {
 			if err != nil || len(changed) != 0 {
 				t.Fatalf("changed before an edit: %v, %v", changed, err)
 			}
-			write(c.file, "after")
+			write(c.file, "package lib // edited\n")
+			var want []string
+			if !c.unread {
+				want = []string{c.file}
+			}
 			changed, err = sources.Changed()
-			if err != nil || !slices.Equal(changed, []string{c.file}) {
-				t.Errorf("changed %v, %v, want %s", changed, err, c.file)
+			if err != nil || !slices.Equal(changed, want) {
+				t.Errorf("changed %v, %v, want %v", changed, err, want)
 			}
 		})
 	}

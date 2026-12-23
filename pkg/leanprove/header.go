@@ -41,15 +41,7 @@ type theoremHead struct {
 // theoremStart matches. ok is false when no := starts its proof before the
 // next declaration.
 func readHead(lines []string) (h theoremHead, ok bool) {
-	// A line of a block comment starts no declaration.
-	n, comments := 1, 0
-	for ; n < len(lines); n++ {
-		comments += strings.Count(lines[n-1], "/-") - strings.Count(lines[n-1], "-/")
-		if comments <= 0 && declarationStart.MatchString(lines[n]) {
-			break
-		}
-	}
-	s := &scanner{src: strings.Join(lines[:n], "\n")}
+	s := &scanner{src: strings.Join(lines, "\n")}
 	tok, start := s.next()
 	if tok == "protected" {
 		tok, start = s.next()
@@ -63,6 +55,10 @@ func readHead(lines []string) (h theoremHead, ok bool) {
 	depth, lets := 0, 0
 	for {
 		tok, at := s.next()
+		// What stands in a comment is no token, so starts no declaration.
+		if s.src[at-1] == '\n' && declarationStart.MatchString(lines[strings.Count(s.src[:at], "\n")]) {
+			return h, false
+		}
 		switch tok {
 		case "":
 			return h, false

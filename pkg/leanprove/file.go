@@ -64,7 +64,8 @@ func Read(source string) (*File, error) {
 	f := &File{Source: source, Statements: map[string]string{}}
 	lines := strings.Split(source, "\n")
 	inModels := false
-	for i, line := range lines {
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
 		if m := namespaceLine.FindStringSubmatch(line); m != nil && f.Namespace == "" {
 			f.Namespace = m[1]
 		}
@@ -91,6 +92,9 @@ func Read(source string) (*File, error) {
 				f.Theorems = append(f.Theorems, h.name)
 				f.Statements[h.name] = h.statement
 			}
+			// A line of the header, one in a comment, is no other theorem.
+			i += h.lastLine
+			continue
 		}
 		if m := defLine.FindStringSubmatch(line); m != nil {
 			f.Defs = append(f.Defs, m[1])
@@ -196,6 +200,9 @@ func (f *File) Assemble(p Proofs) string {
 					i += h.lastLine
 					continue
 				}
+				out = append(out, lines[i:i+h.lastLine+1]...)
+				i += h.lastLine
+				continue
 			}
 		}
 		if line == "end "+f.Namespace {
