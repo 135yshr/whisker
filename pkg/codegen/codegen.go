@@ -18,6 +18,9 @@ import (
 
 // Generator produces Go source code from a Whisker AST.
 type Generator struct {
+	// markCalls is set for the program GenerateCalls writes, whose contracted
+	// functions say where their contracts are checked (see markClauses).
+	markCalls bool
 	// pipeCalls holds the type of the call a pipe stands for: the call is made
 	// up by the generator, so the checker has no type for it.
 	pipeCalls map[*ast.CallExpr]types.Type
