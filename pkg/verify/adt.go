@@ -234,9 +234,6 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 			if why == "" && fs.isTuple() {
 				why = "a tuple is not something a field can hold yet"
 			}
-			if why == "" && fs.isDict() {
-				why = fmt.Sprintf("a dict (%s) is not something a field can hold yet", spellType(types.Subst(f.Type, subst)))
-			}
 			if why == "" && fs.isFloat {
 				// The solver's = on a datatype compares its fields as bit
 				// patterns, where a program's == on a NaN is false.
@@ -261,12 +258,51 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 			if bad := uninhabited(d); bad != nil {
 				return sort{}, fmt.Sprintf("the type %s is not supported: the type %s contains itself in every variant, so no value of it is finite", spellType(t), bad.show)
 			}
+			// What is refused of a value that holds a dict is told by its
+			// sort, which for a type that contains itself is known only now.
+			if (sort{data: d}).holdsDict() && containsItself(d) {
+				return sort{}, fmt.Sprintf("the type %s is not supported: the type %s contains itself and holds a dict, which is not something a contract can say yet", spellType(t), d.show)
+			}
 		}
 	}
 	done = true
 	r.built[same] = sort{data: data}
 	r.order = append(r.order, same)
 	return r.built[same], ""
+}
+
+// containsItself reports whether a value of root can hold another of it: in a
+// field, or in a list, a tuple or a dict that a field holds.
+func containsItself(root *dataSort) bool {
+	seen := map[*dataSort]bool{}
+	var reaches func(s sort) bool
+	fields := func(d *dataSort) bool {
+		for _, v := range d.variants {
+			for _, f := range v.fields {
+				if reaches(f.sort) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	reaches = func(s sort) bool {
+		switch {
+		case s.isList():
+			return reaches(*s.elem)
+		case s.isDict():
+			return reaches(*s.dict)
+		case s.isTuple():
+			return slices.ContainsFunc(s.elems, reaches)
+		case s.data == root:
+			return true
+		case s.data != nil && !seen[s.data]:
+			seen[s.data] = true
+			return fields(s.data)
+		}
+		return false
+	}
+	return fields(root)
 }
 
 // maxNested caps how many times a type is read inside itself with other type
@@ -693,11 +729,15 @@ func decodeData(v sexp, p Param, src *sourceOut) string {
 		parts := make([]string, len(args))
 		for i, a := range args {
 			parts[i] = write(a, vp.Fields[i], src)
-			if p.Data.Struct {
+			if p.Data.Struct && src == nil {
 				parts[i] = vp.Fields[i].Name + ": " + parts[i]
 			}
 		}
 		switch {
+		case p.Data.Struct && src != nil:
+			// As source a struct is constructed, which is not how it is
+			// printed.
+			return vp.Name + "(" + strings.Join(parts, ", ") + ")"
 		case p.Data.Struct:
 			return vp.Name + "{" + strings.Join(parts, ", ") + "}"
 		case len(parts) == 0:

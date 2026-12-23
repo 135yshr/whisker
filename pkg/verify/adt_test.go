@@ -294,7 +294,7 @@ fn f(t Tree) Int
 
 func TestAFieldOfAnUnsupportedTypeIsRefusedWithTheField(t *testing.T) {
 	t.Parallel()
-	_, err := translateIn(t, `type User struct { tags Dict[Int], age Int }
+	_, err := translateIn(t, `type User struct { tags Dict[Float], age Int }
 fn f(u User) Int
   ensures result >= 0
 {
@@ -305,17 +305,8 @@ fn f(u User) Int
 	if !errors.As(err, &u) {
 		t.Fatalf("want Unsupported, got %v", err)
 	}
-	if !strings.Contains(u.Reason, "User") || !strings.Contains(u.Reason, "field tags") || !strings.Contains(u.Reason, "Dict[Int]") {
+	if !strings.Contains(u.Reason, "User") || !strings.Contains(u.Reason, "field tags") || !strings.Contains(u.Reason, "Dict[Float]") {
 		t.Errorf("reason %q should name the type, the field and the type of it", u.Reason)
-	}
-}
-
-func TestOptionOfADictIsRefused(t *testing.T) {
-	t.Parallel()
-	_, err := translateIn(t, "fn r(o Option[Dict[Int]]) Int\n  ensures result >= 0\n{\n  1\n}\n", "r")
-	var u *verify.Unsupported
-	if !errors.As(err, &u) || !strings.Contains(u.Reason, "Option[Dict[Int]]") {
-		t.Fatalf("got %v", err)
 	}
 }
 

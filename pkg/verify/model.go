@@ -174,7 +174,7 @@ func modelArgsOnce(params []Param, model map[string]sexp, taken map[rune]bool) (
 // does not matter: any will do.
 func valueOf(model map[string]sexp, p Param) sexp {
 	if v, ok := model[p.Sym]; ok {
-		if p.Data != nil || p.Elem != nil {
+		if p.Data != nil || p.Elem != nil || p.Dict != nil {
 			// The solver shares the parts of a large value with let.
 			return expandLets(v)
 		}

@@ -29,8 +29,8 @@ func TestVerifyNamesTypesAndBuiltinsInTheProgramsDialect(t *testing.T) {
 		{"map result", "fn m(xs List[Int]) Int\n  ensures result >= 0\n{\n  len(map(xs, fn(x) { (x, x) }))\n}\n", []string{"the function given to map "}, nil},
 		{"fold start", "fn m(xs List[Int]) Int\n  ensures result >= 0\n{\n  _ := fold(xs, (0, 0), fn(a, x) { a })\n  1\n}\n", []string{"fold starts from"}, nil},
 		{"lambda", "fn q(x Int) Int\n  ensures result >= 0\n{\n  _ := fn(y) { y }\n  1\n}\n", []string{"a lambda (fn)"}, nil},
-		{"option", "fn r(o Option[Dict[Int]]) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type Option[Dict[Int]] is not supported"}, nil},
-		{"struct", "type User struct { tags Dict[Int], age Int }\nfn u(x User) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type User is not supported: its field tags: a dict (Dict[Int]) is not something a field can hold yet"}, nil},
+		{"option", "fn r(o Option[Dict[Int]]) Bool\n  ensures result || !result\n{\n  o == None\n}\n", []string{"comparing a Dict held in a value"}, nil},
+		{"struct", "type User struct { tags Dict[Float], age Int }\nfn u(x User) Int\n  ensures result >= 0\n{\n  1\n}\n", []string{"the type User is not supported: its field tags: ", "Dict[Float]"}, nil},
 	}
 	for _, c := range cases {
 		// The reasons are what is looked at, so the functions are not run: a
