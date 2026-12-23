@@ -1,3 +1,16 @@
+# [v0.137.0](https://github.com/135yshr/whisker/compare/v0.136.0...v0.137.0) (2026-12-23)
+
+## ✨ New Features
+- [`6ac39a3`](https://github.com/135yshr/whisker/commit/6ac39a3)  feat: put and remove answer a dict with one key changed (#245) (Issues: [`#245`](https://github.com/135yshr/whisker/issues/245))
+- [`dcf9be6`](https://github.com/135yshr/whisker/commit/dcf9be6)  feat: verify reads put and remove, and a Dict held in a struct or variant (#245) (Issues: [`#245`](https://github.com/135yshr/whisker/issues/245))
+- [`342fbef`](https://github.com/135yshr/whisker/commit/342fbef)  feat: add Whisker.Dict to the Lean library (#245) (Issues: [`#245`](https://github.com/135yshr/whisker/issues/245))
+- [`8c47f87`](https://github.com/135yshr/whisker/commit/8c47f87)  feat: export lean writes Dict[V] with get, put, remove, index and literals (#245) (Issues: [`#245`](https://github.com/135yshr/whisker/issues/245))
+- [`6988d21`](https://github.com/135yshr/whisker/commit/6988d21)  feat: prove compares functions of dicts with the program (#245) (Issues: [`#245`](https://github.com/135yshr/whisker/issues/245))
+
+## 🐛 Bug Fixes
+- [`cd9ddbd`](https://github.com/135yshr/whisker/commit/cd9ddbd)  fix: verify reads a UInt literal put into a dict of Ints as a UInt (#245) (Issues: [`#245`](https://github.com/135yshr/whisker/issues/245))
+- [`fa54372`](https://github.com/135yshr/whisker/commit/fa54372)  fix: export lean refuses a literal pattern of the other kind of integer (#245) (Issues: [`#245`](https://github.com/135yshr/whisker/issues/245))
+
 # [v0.136.0](https://github.com/135yshr/whisker/compare/v0.135.0...v0.136.0) (2026-12-23)
 
 ## ✨ New Features
