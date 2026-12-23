@@ -101,7 +101,7 @@ func TestAStructConstructorIsAValue(t *testing.T) {
 	out := bothAgree(t, `type P struct { x Int, y String }
 mk := P
 print(mk(1, "a"))
-print(map([2, 3], mk(0)))
+print(map(["2"], mk(0)))
 type Box struct { v Int }
 requires := 4
 print(map([requires], Box))

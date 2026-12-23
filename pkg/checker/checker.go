@@ -2109,9 +2109,9 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			case "truncate":
 				return c.truncatedFrom(e, args)
 			case "toUInt":
-				return c.reboundFrom(e, args, types.IntType{}, types.UIntType{}, "an Int")
+				return c.reboundFrom(e, args, "toUInt", types.UIntType{})
 			case "toInt":
-				return c.reboundFrom(e, args, types.UIntType{}, types.IntType{}, "a UInt")
+				return c.reboundFrom(e, args, "toInt", types.IntType{})
 			case "toString":
 				return types.StringType{}
 			case "len":
@@ -2125,15 +2125,15 @@ func (c *Checker) inferCall(e *ast.CallExpr) types.Type {
 			case "toBytes":
 				return types.ListType{Elem: types.IntType{}}
 			case "toRunes":
-				c.takesArg(e, args, types.StringType{}, "a String")
+				c.takesArg(e, args, "toRunes")
 				return types.ListType{Elem: types.RuneType{}}
 			case "runeToInt":
-				c.takesArg(e, args, types.RuneType{}, "a Rune")
+				c.takesArg(e, args, "runeToInt")
 				return types.IntType{}
 			case "intToRune":
-				return c.reboundFrom(e, args, types.IntType{}, types.RuneType{}, "an Int")
+				return c.reboundFrom(e, args, "intToRune", types.RuneType{})
 			case "runesToString":
-				c.takesArg(e, args, types.ListType{Elem: types.RuneType{}}, "a List[Rune]")
+				c.takesArg(e, args, "runesToString")
 				return types.StringType{}
 			case "join":
 				return types.StringType{}
