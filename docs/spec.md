@@ -2347,10 +2347,45 @@ Three tools use contracts:
   are, and a search `none`. A
   fold whose body also returns, a search inside a fold among them, which
   `verify` does not read either, and a range over the runes of a string are
-  not written yet; a loop with only a condition (`for cond { }`) or none
-  (`for { }`) is not written yet either; a loop `verify` does not read at all
+  not written yet; a loop `verify` does not read at all
   (`for i := 0; ; i++`, `break` with a label) leaves the Go function not pure, and the program does not check,
   with the reason `verify` gives.
+
+  A loop with only a condition, `for cond { ... }`, is a definition of its
+  own too, named and numbered as the others are, that takes the variables of
+  the function its body reads, then those it carries, and calls itself with
+  what an iteration leaves in them; it has no counter:
+
+  ```lean
+  def lib.Halve.loop1 (n : Int64) (c : Int64) : Int64 × Int64 :=
+    if n > 0 then
+      let n : Int64 := n / 2
+      let c : Int64 := c + 1
+      lib.Halve.loop1 n c
+    else
+      (n, c)
+  ```
+
+  It gives what it carries where its body does not return, `some` of what
+  the body returns or `none` where it carries nothing, and where it does
+  both, `Sum.inl` of what the body returns and `Sum.inr` of what it carries
+  where it ends, which the function matches on (`match __v1 with | Sum.inl r
+  => pure r | Sum.inr i => ...`). A loop without a condition, `for { ...
+  }`, is one whose condition is `true`; where it does not `break`, it ends
+  only where it returns, and gives what the function returns. A loop inside
+  either is not written yet (`a loop inside a loop with only a condition is
+  not written yet`). Nothing bounds how many times such a loop runs, so it is
+  written with no termination proof under it, as a recursive function is:
+  the measure `verify` finds holds on the inputs a program gives, and with
+  its invariant, but a Lean definition ends on every input, and `export lean`
+  does not run Lean to see that a clause it would write is taken. `prove`
+  asks for the proof (`### termination lib.Halve.loop1`), which the tactic
+  `whisker` closes where the measure is plain arithmetic of the variables:
+
+  ```lean
+  termination_by n.toInt.toNat
+  decreasing_by all_goals whisker [Int64.toInt_div]
+  ```
 
   A Go function of several results gives their product (`Int64 × Int64`), and
   a `return` the tuple of its values (`(q, r)`): named results start at their
@@ -2779,9 +2814,10 @@ The AI is not trusted; Lean decides. The AI supplies only the text of proofs, in
 sections: `### proof <theorem>` for the tactics of a theorem, `### termination
 <definition>` for a `termination_by` or `decreasing_by` clause under a
 recursive definition, and `### lemmas` for theorems of its own, put ahead of
-the theorems to prove. The definition of a Go loop carries its own
-termination proof, so the AI is not asked for one, and a section that gives
-one is turned away. The definitions and the statements are written by
+the theorems to prove. The definition of a Go loop over an index carries its
+own termination proof, so the AI is not asked for one, and a section that
+gives one is turned away; that of a loop with only a condition, or none,
+carries none, and the AI is asked for one as for a recursive function. The definitions and the statements are written by
 `whisker`, not by the AI. Before Lean sees an answer, one is turned away that
 uses `sorry`, `admit`, `axiom` or `native_decide`, that declares anything other
 than a theorem among the lemmas, or that could change what a statement means

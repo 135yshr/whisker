@@ -35,6 +35,10 @@ type Def struct {
 	// writes each apart (lib.Printable.loop1), as part of the function's
 	// text, not as a definition of the program of its own.
 	Loops []string
+	// OpenLoops are those of Loops that call themselves with no termination
+	// proof written under them, loops with only a condition: Lean must be
+	// shown that they terminate, as a recursive definition must.
+	OpenLoops []string
 	// Requires is the definition of the function's requires clauses, which a
 	// call of it checks, when the file writes one: part of the function's
 	// text, not a definition of the program of its own.
@@ -122,6 +126,11 @@ type ShapeVariant struct {
 // defOf describes the definition n the file holds, which b is the body of.
 func (e *exporter) defOf(n string, b *body, recursive bool) Def {
 	d := Def{Name: n, Except: b.monadic, Recursive: recursive, Loops: e.goLoops[n]}
+	for _, l := range d.Loops {
+		if e.openLoops[l] {
+			d.OpenLoops = append(d.OpenLoops, l)
+		}
+	}
 	if !b.goDef {
 		d.Name = name(n)
 		d.Func = e.funcs[n]

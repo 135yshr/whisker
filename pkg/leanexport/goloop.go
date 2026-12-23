@@ -63,7 +63,12 @@ import (
 // writes, a call of the definition at k + 1 with what the body leaves in the
 // variables it carries.
 type goLoop struct {
-	s           *goreader.For
+	s *goreader.For
+	// w is set instead of s for a loop with only a condition (gowhile.go),
+	// which has no counter; sum where it both carries variables and returns,
+	// and direct where it ends only where it returns.
+	w           *goreader.While
+	sum, direct bool
 	name        string
 	counter, hi string
 	accs        []param
@@ -325,10 +330,14 @@ func (l *goLoop) end() string {
 	for i, a := range l.accs {
 		names[i] = a.name
 	}
+	out := names[0]
 	if len(names) > 1 {
-		return "(" + strings.Join(names, ", ") + ")"
+		out = "(" + strings.Join(names, ", ") + ")"
 	}
-	return names[0]
+	if l.sum {
+		return "Sum.inr " + out
+	}
+	return out
 }
 
 // next writes the end of a loop's body: the call of its definition at the
@@ -336,7 +345,10 @@ func (l *goLoop) end() string {
 func (t *goTranslator) next() string {
 	l := t.loop
 	l.recurs = true
-	parts := []string{l.name, loopArgs, "(" + l.counter + " + 1)"}
+	parts := []string{l.name, loopArgs}
+	if l.w == nil {
+		parts = append(parts, "("+l.counter+" + 1)")
+	}
 	for _, a := range l.accs {
 		parts = append(parts, a.name)
 	}

@@ -642,6 +642,9 @@ type exporter struct {
 	// goLoops holds, by the Lean name of a Go function, the definitions of
 	// its loops, in order.
 	goLoops map[string][]string
+	// openLoops are the definitions of Go loops that call themselves with no
+	// termination proof under them, those with only a condition.
+	openLoops map[string]bool
 	// goError names the type of a Go error in the file's namespace, declared
 	// as goErrorName, and sentinels its constructors other than nil, in the
 	// order they were met (see goerror.go).

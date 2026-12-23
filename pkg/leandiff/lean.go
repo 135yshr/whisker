@@ -59,6 +59,11 @@ func leanFile(f *leanprove.File, defs []leanexport.Def, evals []evaluation) (str
 		if d.Recursive {
 			terminations[d.Name] = sorryTermination
 		}
+		// A Go loop whose definition the export wrote no termination proof
+		// under, one with only a condition, is left to the proof too.
+		for _, l := range d.OpenLoops {
+			terminations[l] = sorryTermination
+		}
 	}
 	src := withoutTheorems(f.Assemble(leanprove.Proofs{Termination: terminations}), f.Namespace)
 	var b strings.Builder
