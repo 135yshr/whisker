@@ -97,8 +97,21 @@ func (c *Compiler) RunCallChecking(srcPath string, source []byte, fn string, cla
 // args, and what broke or stopped them when they do not. prove asks it whether
 // a run that stopped had entered fn.
 func (c *Compiler) RunRequires(srcPath string, source []byte, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
-	// A name the program does not have.
-	name := "requiresOf"
+	return c.runParams(srcPath, source, "requiresOf", fn, true, args, raw, runes)
+}
+
+// RunArguments is RunRequires without the requires: "" is answered when the
+// arguments can be made, and what stopped their making when they cannot, as
+// where one breaks a clause of its type. verify asks it before it calls an
+// input a counterexample.
+func (c *Compiler) RunArguments(srcPath string, source []byte, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
+	return c.runParams(srcPath, source, "argumentsOf", fn, false, args, raw, runes)
+}
+
+// runParams runs, on args, a function that has the parameters of fn, with its
+// requires when requires is set, and does nothing. name is that function's,
+// made one the program does not have.
+func (c *Compiler) runParams(srcPath string, source []byte, name, fn string, requires bool, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
 	for bytes.Contains(source, []byte(name)) {
 		name += "X"
 	}
@@ -115,7 +128,10 @@ func (c *Compiler) RunRequires(srcPath string, source []byte, fn string, args []
 			return nil, err
 		}
 		f, g := decls[i].(*ast.FuncStmt), only.Stmts[0].(*ast.FuncStmt)
-		g.Params, g.Requires, g.RequiresIDs = f.Params, f.Requires, f.RequiresIDs
+		g.Params = f.Params
+		if requires {
+			g.Requires, g.RequiresIDs = f.Requires, f.RequiresIDs
+		}
 		return append(decls, g), nil
 	})
 }

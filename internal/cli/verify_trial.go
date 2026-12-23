@@ -47,6 +47,11 @@ func runCandidates(path string, source []byte, order []*ast.FuncStmt, outcomes m
 		if own && strings.HasPrefix(clause, "requires ") || !own && broken != "" && strings.HasPrefix(clause, "ensures ") {
 			continue
 		}
+		// An input that cannot be made, as one that breaks a clause of its
+		// type, is one the function is never given.
+		if cannotMake(path, source, fn.Name, o) != "" {
+			continue
+		}
 		// What breaks is what the run broke, whatever the solver named: the
 		// function's own clause, the requires of a callee it did not satisfy,
 		// or a defect.

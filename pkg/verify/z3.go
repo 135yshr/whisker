@@ -56,6 +56,9 @@ type Report struct {
 	// point, which no rune literal writes: each is a placeholder rune literal
 	// in Args, mapped to the Rune it stands for. A run replaces them.
 	Runes map[rune]rune
+	// ClauseArgs says that a parameter is, or holds, a value of a type with
+	// requires clauses, which the arguments of Args may not be able to make.
+	ClauseArgs bool
 }
 
 // DefaultTimeout is how long the solver is given for each obligation.
@@ -87,6 +90,7 @@ func Run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 	}
 	rep, err := run(v, z3, timeout)
 	rep.ReadsGo, rep.Lemmas, rep.Induction, rep.Measure = v.ReadsGo, v.Lemmas, v.Induction, v.Measure
+	rep.ClauseArgs = v.takesClauses()
 	return rep, err
 }
 
