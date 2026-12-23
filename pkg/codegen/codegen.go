@@ -1674,8 +1674,7 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 		for i, a := range e.Args {
 			args[i] = g.boxValue(a)
 		}
-		return fmt.Sprintf("rt.NewStruct(%q, []string{\"value\"}, %s)",
-			ident.Name, strings.Join(args, ", "))
+		return genNewType(ident.Name, strings.Join(args, ", "))
 	}
 
 	// Typed user-defined functions (only for fully native signatures). The name
@@ -2355,8 +2354,7 @@ func (g *Generator) genCall(e *ast.CallExpr) string {
 			return g.genConstructCall(ident, ks, argStr)
 		}
 		if _, ok := g.newTypeDefs[ident.Name]; ok {
-			return fmt.Sprintf("rt.NewStruct(%q, []string{\"value\"}, %s)",
-				ident.Name, argStr)
+			return genNewType(ident.Name, argStr)
 		}
 		return g.genCallOfBoundName(ident, e.Args, args, argStr)
 	}

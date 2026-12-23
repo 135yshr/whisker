@@ -5221,7 +5221,9 @@ print(name + " chan")           // Tama chan
 A new type is not interchangeable with the type it is made from: passing an
 `Age` where an `Int` is wanted is a compile error. `Age(3)` makes one, and
 `.value` reads the value inside. Two new types made from the same type are
-still different types (see [equality](#unary-and-binary-expressions)).
+still different types (see [equality](#unary-and-binary-expressions)). The
+constructor is a function, so it can be bound and passed to another function,
+as in `map(xs, Age)`.
 
 ```whisker
 type UserId Int
