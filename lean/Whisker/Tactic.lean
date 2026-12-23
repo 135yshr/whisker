@@ -2,6 +2,7 @@
 The tactic `whisker`, for the goals `export lean` writes.
 -/
 
+import Whisker.Dict
 import Whisker.List
 
 namespace Whisker
@@ -34,6 +35,8 @@ macro_rules
       Bool.or_eq_false_iff, Bool.and_eq_false_iff, beq_eq_false_iff_ne,
       ↓ Whisker.filter_beq_nil_eq_false_iff_exists, Whisker.filter_eq_nil_iff_forall,
       List.forall_mem_map, Whisker.exists_mem_map_iff,
+      Whisker.Dict.get_empty, Whisker.Dict.get_put_self, Whisker.Dict.get_remove_self,
+      Whisker.Dict.get_put, Whisker.Dict.get_remove,
       Int8.lt_iff_toInt_lt, Int8.le_iff_toInt_le, ← Int8.toInt_inj,
       Int16.lt_iff_toInt_lt, Int16.le_iff_toInt_le, ← Int16.toInt_inj,
       Int32.lt_iff_toInt_lt, Int32.le_iff_toInt_le, ← Int32.toInt_inj,
