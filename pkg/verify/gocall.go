@@ -739,7 +739,9 @@ func (t *translator) goBlock(fr *goFrame, stmts []goreader.Stmt, env map[string]
 			}
 			cur = lenv
 			results = mergeResults(done, results, lres)
-			done = or(done, ldone)
+			// The loop is said whatever path comes to it: what it returns
+			// is returned only where the iteration has not stopped before.
+			done = or(done, andNot(ldone, stop))
 			if !isAtom(done) {
 				done = t.define("go_done", val{term: done, sort: boolSort}).term
 			}

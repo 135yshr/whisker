@@ -137,6 +137,18 @@ func NextPair(xs []int) int {
 	return s
 }
 
+func FirstKept(xs []int) int {
+	for _, x := range xs {
+		if x < 0 {
+			continue
+		}
+		for j := 0; j < 1; j++ {
+			return x + j
+		}
+	}
+	return -1
+}
+
 func FirstAfter(xs []int) int {
 	for i := range xs {
 		if xs[i] == 0 {
@@ -183,6 +195,13 @@ func TestTheObligationsAfterABreakOrAContinueAreAskedWhereTheyAreReached(t *test
 	wantCounterexample(t, goRun(t, branchGo, "fn f(x Int, y Int, n Int) Int\n  requires n > -100 && n < 100 && x != 0\n  ensures true\n{\n  lib.divThenBreak([x, y], n)\n}\n", "f"), "", "the divisor at lib/lib.go:85 is not zero (in lib.DivThenBreak)")
 }
 
+// A loop after a continue runs only where the iteration gets there: what it
+// returns is returned only there.
+func TestALoopAfterAContinueReturnsOnlyWhereItIsReached(t *testing.T) {
+	t.Parallel()
+	wantProved(t, goRun(t, branchGo, "fn f(x Int) Int\n  requires x > -100 && x < 100\n  ensures result == (if x < 0 { 7 } else { x })\n{\n  lib.firstKept([x, 7])\n}\n", "f"))
+}
+
 // A break in a loop inside a loop ends the inner one only.
 func TestABreakInALoopInsideALoopEndsTheInnerOne(t *testing.T) {
 	t.Parallel()
@@ -195,7 +214,7 @@ func TestABreakInALoopInsideALoopEndsTheInnerOne(t *testing.T) {
 // panics on many of them, in an iteration a continue does not end.
 func TestTheModelOfLoopsThatBreakOrContinueAgreesWithGo(t *testing.T) {
 	t.Parallel()
-	names := []string{"lib.SumUntilNeg", "lib.SumPos", "lib.IndexOf", "lib.FirstNeg", "lib.FirstBig", "lib.SkipZero", "lib.UntilZero", "lib.DivThenBreak", "lib.Staircase", "lib.OddRows", "lib.NextPair", "lib.FirstAfter"}
+	names := []string{"lib.SumUntilNeg", "lib.SumPos", "lib.IndexOf", "lib.FirstNeg", "lib.FirstBig", "lib.SkipZero", "lib.UntilZero", "lib.DivThenBreak", "lib.Staircase", "lib.OddRows", "lib.NextPair", "lib.FirstKept", "lib.FirstAfter"}
 	z3, funcs, run := goDiffModule(t, map[string]string{"lib/lib.go": "package lib\n\n" + branchGo}, names...)
 	for _, f := range funcs {
 		t.Run(f.Qualified, func(t *testing.T) {
