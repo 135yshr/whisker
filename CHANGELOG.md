@@ -1,3 +1,5 @@
+# [v0.132.1](https://github.com/135yshr/whisker/compare/v0.132.0...v0.132.1) (2026-12-23)
+
 # [v0.132.0](https://github.com/135yshr/whisker/compare/v0.131.1...v0.132.0) (2026-12-23)
 
 ## ✨ New Features
