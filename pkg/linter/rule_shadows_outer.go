@@ -178,6 +178,9 @@ func (w *outerWalker) expr(expr ast.Expr) {
 		w.expr(e.Right)
 	case *ast.TryExpr:
 		w.expr(e.X)
+		if e.Map != nil {
+			w.expr(e.Map)
+		}
 	case *ast.MatchExpr:
 		w.expr(e.Subject)
 		if e.Try != nil {
