@@ -1,3 +1,18 @@
+# [v0.132.0](https://github.com/135yshr/whisker/compare/v0.131.1...v0.132.0) (2026-12-23)
+
+## ✨ New Features
+- [`d1f552d`](https://github.com/135yshr/whisker/commit/d1f552d)  feat: &#x60;whisker lean path&#x60; prints the LEAN_PATH of Whisker&#x27;s Lean library (#241) (Issues: [`#241`](https://github.com/135yshr/whisker/issues/241))
+- [`881d7e0`](https://github.com/135yshr/whisker/commit/881d7e0)  feat: exported theorems assume each list parameter is shorter than 2^63 elements (#234) (Issues: [`#234`](https://github.com/135yshr/whisker/issues/234))
+- [`dc62932`](https://github.com/135yshr/whisker/commit/dc62932)  feat: prove compares records, sum types, Option, Result, slices, arrays and maps with Go, and names what it leaves out (#235) (Issues: [`#235`](https://github.com/135yshr/whisker/issues/235))
+
+## 🐛 Bug Fixes
+- [`77cad38`](https://github.com/135yshr/whisker/commit/77cad38)  fix: prove reads a theorem header over several lines, and check refuses a requirement ID that starts with whisker: (#236) (Issues: [`#236`](https://github.com/135yshr/whisker/issues/236))
+- [`8cc4072`](https://github.com/135yshr/whisker/commit/8cc4072)  fix: prove runs a trial&#x27;s counterexample again to find the clause a defect is in, and stops when the module&#x27;s Go changes while it runs (#237) (Issues: [`#237`](https://github.com/135yshr/whisker/issues/237))
+- [`2216254`](https://github.com/135yshr/whisker/commit/2216254)  fix: an exported definition stops on the same defect as the compiled program when two operands can stop (#233) (Issues: [`#233`](https://github.com/135yshr/whisker/issues/233))
+- [`13849cf`](https://github.com/135yshr/whisker/commit/13849cf)  fix: indexing a list or slicing a string with a UInt no longer checks and then stops, and verify no longer proves it (#232) (Issues: [`#232`](https://github.com/135yshr/whisker/issues/232))
+- [`845af89`](https://github.com/135yshr/whisker/commit/845af89)  fix: an exported definition stops where gc stops on a write to an element and on len of an array that holds a call (#231) (Issues: [`#231`](https://github.com/135yshr/whisker/issues/231))
+- [`30ccb4d`](https://github.com/135yshr/whisker/commit/30ccb4d)  fix: verify stops a write to an element, and a range over an array, where the Go program does (#231) (Issues: [`#231`](https://github.com/135yshr/whisker/issues/231))
+
 # [v0.131.1](https://github.com/135yshr/whisker/compare/v0.131.0...v0.131.1) (2026-12-22)
 
 # [v0.131.0](https://github.com/135yshr/whisker/compare/v0.130.0...v0.131.0) (2026-12-22)
