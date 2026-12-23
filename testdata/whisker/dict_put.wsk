@@ -1,0 +1,35 @@
+// put and remove answer a new Dict; the one they are given is left as it is.
+
+m := {"a": 1, "b": 2}
+print(put(m, "c", 3))
+print(put(m, "a", 9))
+print(remove(m, "a"))
+print(remove(m, "zzz"))
+print(m)
+
+// They have the type of the Dict they are given, so a Dict of a known type can
+// be built up from an empty one.
+fn count(words List[String]) Dict[Int] {
+  fold(words, {}, fn(seen, w) { put(seen, w, unwrapOr(get(seen, w), 0) + 1) })
+}
+print(count(["b", "a", "b"]))
+
+// The key is any String, not only a literal.
+fn rename(d Dict[Int], from String, to String) Dict[Int] {
+  match get(d, from) {
+    Some(v) => put(remove(d, from), to, v),
+    None => d
+  }
+}
+print(rename(m, "a", "z"))
+print(rename(m, "q", "z"))
+
+// They work in a pipe, and are values like any builtin.
+print({} |> put("k", [1, 2]) |> put("l", []) |> remove("l"))
+print(fold(["a", "b"], m, remove))
+
+// A record holds a Dict, and an update of the record holds the new one.
+type Store struct { events Dict[String] }
+s := Store({"e1": "ann"})
+print({ s | events: put(s.events, "e2", "bob") })
+print(s)

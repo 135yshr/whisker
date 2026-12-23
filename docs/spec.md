@@ -5254,6 +5254,7 @@ rebound. The [standard library reference](stdlib.md) describes each one.
 | `tail(list)` | everything after the first element |
 | `find(list, fn)` | the first element `fn` accepts as an `Option`: `Some(element)`, or `None` |
 | `get(dict, key)` | the value under `key` as an `Option`: `Some(value)`, or `None` when the key is not there |
+| `put(dict, key, value)`, `remove(dict, key)` | a new dict with `value` under `key`; a new dict without `key` |
 | `unwrapOr(opt, default)` | the value in `Some(value)`, or `default` for `None` |
 | `append(list, value)` | a new list with `value` at the end |
 | `map(list, fn)` | transform each element |

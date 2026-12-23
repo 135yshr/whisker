@@ -165,6 +165,10 @@ var table = index(
 	// get reads a Dict by key as an Option: Some(value), or None when the
 	// key is absent. Indexing an absent key is a defect.
 	binary("get", "rt.Get", rt.Get, Pure),
+	// put and remove answer a new Dict, with a value under a key or without
+	// the key: the one way to change a Dict.
+	ternary("put", "rt.Put", rt.Put, Pure),
+	binary("remove", "rt.Remove", rt.Remove, Pure),
 	binary("unwrapOr", "rt.UnwrapOr", rt.UnwrapOr, Pure),
 	binary("range", "rt.Range", rt.Range, Pure),
 	// each exists to run effects: a call of it is never dropped or reordered.

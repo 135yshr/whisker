@@ -35,6 +35,9 @@ print(range)
 print(each)
 print(flatMap)
 print(keys)
+print(get)
+print(put)
+print(remove)
 
 // The decoders. The constants are values, not functions, and print as what they are.
 print(asInt)

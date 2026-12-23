@@ -27,7 +27,7 @@ syn keyword whiskerBoolean true false
 syn keyword whiskerType Int UInt Rune Float Bool String Unit Dynamic Decoder List Dict Option Result
 syn keyword whiskerConstructor Some None Ok Err
 syn keyword whiskerBuiltin print map filter fold flatMap each range exit
-syn keyword whiskerBuiltin indexOf split join slice keys get find partition unwrapOr
+syn keyword whiskerBuiltin indexOf split join slice keys get put remove find partition unwrapOr
 syn keyword whiskerBuiltin assert assertEq assertNot assertViolates
 syn keyword whiskerBuiltin parseInt parseFloat toString toFloat truncate toUInt toInt
 syn keyword whiskerBuiltin toBytes toRunes runeToInt intToRune runesToString

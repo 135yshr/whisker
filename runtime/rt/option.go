@@ -1,6 +1,9 @@
 package rt
 
-import "strings"
+import (
+	"maps"
+	"strings"
+)
 
 // The Option the language predeclares: Some(value) and None. Generated code
 // and the interpreter build one of a program's own sums by the name of its
@@ -74,4 +77,33 @@ func Get(m, key Value) Value {
 		return Some(v)
 	}
 	return None()
+}
+
+// Put is a new dict with value under key, in place of the one that was there.
+// The dict it is given is left as it is. What it answers is a dict and nothing
+// else: a Go record or named map read as one is not that Go value any more.
+func Put(m, key, value Value) Value {
+	return changed("put", m, key, func(items map[string]Value, k string) { items[k] = value })
+}
+
+// Remove is a new dict without key, the same entries when key is not there.
+func Remove(m, key Value) Value {
+	return changed("remove", m, key, func(items map[string]Value, k string) { delete(items, k) })
+}
+
+// changed is a copy of the dict m that change has been made to, for the
+// builtin of the name given.
+func changed(name string, m, key Value, change func(items map[string]Value, k string)) Value {
+	mp, ok := m.(*Map)
+	if !ok {
+		return Defectf("error: %s needs a Dict, got %s", name, typeNameOf(m))
+	}
+	k, f := TryAsString(key)
+	if f != nil {
+		return Defectf("%s", f.Msg())
+	}
+	items := make(map[string]Value, len(mp.Items)+1)
+	maps.Copy(items, mp.Items)
+	change(items, k)
+	return NewMap(items)
 }

@@ -56,6 +56,8 @@ called and keeps whatever it printed.
 | `head(list)` | The first element as an `Option`: `Some(first)`, or `None` for an empty list |
 | `find(list, fn)` | The first element for which `fn` answers `true` as an `Option`: `Some(element)`, or `None`; `fn` answers a `Bool`, and any other answer is a defect |
 | `get(dict, key)` | The value under `key` as an `Option`: `Some(value)`, or `None` when the key is not there; indexing a key that is not there is a defect |
+| `put(dict, key, value)` | A new dict with `value` under `key`, in place of the value that was there |
+| `remove(dict, key)` | A new dict without `key`; the same entries when the key is not there |
 | `unwrapOr(opt, default)` | The value of `Some(value)`, or `default` for `None`; a defect for anything that is not an `Option` |
 | `tail(list)` | Everything after the first element; `[]` when there is nothing after it |
 | `append(list, value)` | A new list with `value` added at the end |
@@ -87,6 +89,7 @@ print(fold(nums, 0, fn(acc, x) { acc + x }))     // 15
 print(nums |> map(fn(x) { x * x }) |> reverse)     // [25, 16, 9, 4, 1]
 print(sort(["pear", "apple"]))                     // [apple, pear]
 print(len("hello"), len({"a": 1, "b": 2}))         // 5 2
+print(put({"a": 1}, "b", 2), remove({"a": 1, "b": 2}, "a"))   // {a: 1, b: 2} {b: 2}
 ```
 
 `parMap(list, fn)` answers exactly what `map(list, fn)` answers, element by

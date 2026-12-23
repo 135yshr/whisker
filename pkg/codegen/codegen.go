@@ -1624,7 +1624,7 @@ func (g *Generator) genTypedCall(e *ast.CallExpr) string {
 		}
 		return fmt.Sprintf("%s(%s)", b.Go, strings.Join(args, ", "))
 	case "toString", "toFloat", "parseInt", "parseFloat", "truncate", "toUInt", "toInt", "len",
-		"head", "tail", "append", "partition", "map", "parMap", "filter", "fold", "range", "each", "flatMap", "find", "get", "unwrapOr",
+		"head", "tail", "append", "partition", "map", "parMap", "filter", "fold", "range", "each", "flatMap", "find", "get", "put", "remove", "unwrapOr",
 		"contains", "indexOf", "split", "join", "slice",
 		"upper", "lower", "trim", "replace", "pad", "sort", "reverse", "keys":
 		// Known return types for builtins that produce typed results
