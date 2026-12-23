@@ -82,8 +82,11 @@ type verification struct {
 
 	status, verified           int
 	refused, refusedProperties bool
-	// info is what the checker knows of the program being verified.
+	// info is what the checker knows of the program being verified, prog.
 	info *checker.TypeInfo
+	prog *ast.Program
+	// inTestFile reports whether a statement of prog is one of a test file.
+	inTestFile func(ast.Stmt) bool
 }
 
 // program is what verify reads at once: a file, or a file and its test file.
@@ -95,6 +98,17 @@ type program struct {
 	// test is the test file read with source, nil when there is none.
 	test []byte
 	prog *ast.Program
+	// inTestFile reports whether a statement of prog is one of a test file.
+	inTestFile func(ast.Stmt) bool
+}
+
+// typeReport says how a type with requires clauses is reported.
+type typeReport struct {
+	// makers answers whether what a statement makes of the type is reported
+	// here; nil for every statement.
+	makers func(ast.Stmt) bool
+	// onlyUnproved prints nothing where all of those are proved.
+	onlyUnproved bool
 }
 
 // unit verifies one file and, after it, the properties of its test file. The
@@ -117,8 +131,10 @@ func (v *verification) unit(u verifyUnit) error {
 		if isTestFile(u.source) {
 			opts = append(opts, checker.WithTestFile())
 		}
-		every := func(*ast.StructStmt) bool { return true }
-		ok, verr := v.verify(program{path: u.source, source: source, prog: prog}, v.target, every, opts...)
+		every := func(*ast.StructStmt) typeReport { return typeReport{} }
+		inTestFile := func(ast.Stmt) bool { return isTestFile(u.source) }
+		p := program{path: u.source, source: source, prog: prog, inTestFile: inTestFile}
+		ok, verr := v.verify(p, v.target, every, opts...)
 		if verr != nil || !ok {
 			return verr
 		}
@@ -156,9 +172,22 @@ func (v *verification) unit(u verifyUnit) error {
 	// What was proved of the file alone is proved again where a property rests
 	// on it: a name the test file declares, that of a builtin say, is what the
 	// functions of the file call too.
-	// The types of the file itself are reported with it.
-	types := func(ks *ast.StructStmt) bool { return !fromSource[ks] }
-	_, err = v.verify(program{path: u.test, source: source, test: test, prog: prog}, target, types, checker.WithTestFile())
+	// The types of the file itself are reported with it, but for what the test
+	// file, or a property proved here, makes of them: that is reported here,
+	// when it is not proved.
+	types := func(ks *ast.StructStmt) typeReport {
+		if !fromSource[ks] {
+			return typeReport{}
+		}
+		here := func(s ast.Stmt) bool {
+			fn, isFunc := s.(*ast.FuncStmt)
+			return !fromSource[s] || isFunc && target(fn)
+		}
+		return typeReport{makers: here, onlyUnproved: true}
+	}
+	inTestFile := func(s ast.Stmt) bool { return !fromSource[s] }
+	p := program{path: u.test, source: source, test: test, prog: prog, inTestFile: inTestFile}
+	_, err = v.verify(p, target, types, checker.WithTestFile())
 	return err
 }
 
@@ -167,7 +196,7 @@ func (v *verification) unit(u verifyUnit) error {
 // clauses, or with -strict any pure function.
 func (v *verification) target(fn *ast.FuncStmt) bool {
 	return verify.IsProperty(fn) || !fn.Effect && (v.strict || hasContract(fn) ||
-		!runByTests(fn) && len(verify.Makes(v.info, fn)) > 0)
+		!v.runByTests(fn) && len(verify.Makes(v.prog, v.info, fn)) > 0)
 }
 
 // fail reports an error of a file that cannot be verified.
@@ -176,10 +205,10 @@ func (v *verification) fail(err error) {
 	v.status = 1
 }
 
-// verify proves the functions of p that target answers, and the types with
-// requires clauses that reported answers, and reports them. ok is false when p
+// verify proves the functions of p that target answers, and reports them and
+// the types with requires clauses, each as reported says. ok is false when p
 // does not check. The error is one that stops the whole run.
-func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, reported func(*ast.StructStmt) bool, opts ...checker.Option) (ok bool, err error) {
+func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, reported func(*ast.StructStmt) typeReport, opts ...checker.Option) (ok bool, err error) {
 	if v.strict {
 		opts = append(opts, checker.WithStrict())
 	}
@@ -205,7 +234,7 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 		v.status = 1
 		return false, nil
 	}
-	v.info = info
+	v.info, v.prog, v.inTestFile = info, p.prog, p.inTestFile
 	var order, functions []*ast.FuncStmt
 	for _, stmt := range p.prog.Stmts {
 		fn, ok := stmt.(*ast.FuncStmt)
@@ -250,9 +279,8 @@ func (v *verification) verify(p program, target func(*ast.FuncStmt) bool, report
 		v.print(fn, named, outcomes[fn.Name])
 	}
 	for _, stmt := range p.prog.Stmts {
-		if ks, isStruct := stmt.(*ast.StructStmt); isStruct && len(ks.Requires) > 0 && reported(ks) {
-			v.verified++
-			v.reportType(p.prog, ks, named, outcomes)
+		if ks, isStruct := stmt.(*ast.StructStmt); isStruct && len(ks.Requires) > 0 {
+			v.reportType(ks, named, outcomes, reported(ks))
 		}
 	}
 	return true, nil
@@ -267,8 +295,12 @@ func label(fn *ast.FuncStmt) string {
 }
 
 // runByTests reports whether fn is a function `whisker test` runs that verify
-// does not prove: a test, a fuzz target or an example.
-func runByTests(fn *ast.FuncStmt) bool {
+// does not prove: a test, a fuzz target or an example. Those are names of a
+// test file only: elsewhere a function of such a name is like any other.
+func (v *verification) runByTests(fn *ast.FuncStmt) bool {
+	if !v.inTestFile(fn) {
+		return false
+	}
 	p := dialect.Whisker.Prefixes
 	for _, prefix := range []string{p.Test, p.Fuzz, p.Output} {
 		if prefix != "" && dialect.HasPrefix(fn.Name, prefix) {
@@ -282,7 +314,7 @@ func runByTests(fn *ast.FuncStmt) bool {
 // clauses by themselves, and then the pure functions that make a value of it,
 // which all have to be proved. What else makes one is checked only when it
 // runs, and is named as such.
-func (v *verification) reportType(prog *ast.Program, ks *ast.StructStmt, named []*ast.FuncStmt, outcomes map[string]*outcome) {
+func (v *verification) reportType(ks *ast.StructStmt, named []*ast.FuncStmt, outcomes map[string]*outcome, how typeReport) {
 	stdout := v.stdout
 	ofType := func(name string) []*outcome {
 		var out []*outcome
@@ -298,6 +330,11 @@ func (v *verification) reportType(prog *ast.Program, ks *ast.StructStmt, named [
 	failed, skipped := "", ""
 	maker := func(name, called string, of ...*outcome) {
 		makers = append(makers, name)
+		if len(of) == 0 {
+			// The clauses of a generic type that nothing verified uses are
+			// proved at no type.
+			skipped = orElse(skipped, called+", which makes one, is skipped")
+		}
 		for _, o := range of {
 			switch {
 			case o == nil || o.err != nil:
@@ -311,15 +348,15 @@ func (v *verification) reportType(prog *ast.Program, ks *ast.StructStmt, named [
 			}
 		}
 	}
-	for _, stmt := range prog.Stmts {
-		if !slices.Contains(verify.Makes(v.info, stmt), ks.Name) {
+	for _, stmt := range v.prog.Stmts {
+		if how.makers != nil && !how.makers(stmt) || !slices.Contains(verify.Makes(v.prog, v.info, stmt), ks.Name) {
 			// A clause of another type may make one.
 			continue
 		}
 		switch s := stmt.(type) {
 		case *ast.FuncStmt:
 			switch {
-			case s.Effect || runByTests(s) || len(s.TypeParams) > 0:
+			case s.Effect || v.runByTests(s):
 				atRun = append(atRun, s.Name)
 			default:
 				maker(s.Name, s.Name, outcomes[s.Name])
@@ -335,6 +372,14 @@ func (v *verification) reportType(prog *ast.Program, ks *ast.StructStmt, named [
 
 	label := "type " + ks.Name
 	own := ofType(ks.Name)
+	if how.onlyUnproved {
+		// The clauses themselves are reported with their own file.
+		if failed == "" && skipped == "" {
+			return
+		}
+		own = nil
+	}
+	v.verified++
 	first := func(match func(*outcome) bool) *outcome {
 		if i := slices.IndexFunc(own, match); i >= 0 {
 			return own[i]
@@ -364,7 +409,7 @@ func (v *verification) reportType(prog *ast.Program, ks *ast.StructStmt, named [
 		v.status = 1
 	case untranslated != nil:
 		skip(untranslated.skipped)
-	case len(own) == 0:
+	case len(own) == 0 && !how.onlyUnproved:
 		skip("it is generic, and nothing verified makes or reads a value of it to prove its clauses at")
 	case failed != "":
 		fmt.Fprintf(stdout, "unknown: %s (%s)\n", label, failed)
