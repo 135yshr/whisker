@@ -3398,7 +3398,13 @@ zero, a `requires` of a named function) is a question for every element: for
 with the accumulator the fold has reached there, not any number, so a sum of
 bounded elements over a short list is proved not to overflow, and a sum of
 arbitrary ones is disproved. What `f` learns on the way (a divisor that is not
-zero) is not carried to the code after the call. The solver has no induction, so
+zero) is not carried to the code after the call. A `map`, `filter` or `fold` in
+the function given to another sees the element, and the accumulator, of the ones
+around it. What is left open once, as whether a slice of Go is nil where the
+model does not know, would be the same for every element, so a function that
+asks it is refused. A filter of the bytes or runes of a string by a function
+that depends on what is around it is told no more than any other filter. The
+solver has no induction, so
 a fact that rests on one (`fold(xs, 0, fn(a, x) { a + 1 }) <= len(xs)`, or that
 every element of `filter(xs, p)` satisfies `p`) is `unknown` for a list it does
 not know; a function that cannot fail needs none. A function given to them that

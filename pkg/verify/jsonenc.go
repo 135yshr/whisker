@@ -394,7 +394,7 @@ func (t *translator) jsonMethod(at string, jt *goreader.JSONType, s sort) (out, 
 	if m == nil {
 		m, which = jt.MarshalText, "MarshalText"
 	}
-	x := t.declare("recv", s).term
+	x := t.standIn("recv", s).term
 	pendings, defs, decls, assumptions := len(t.pendings), len(t.defRecs), len(t.decls), len(t.assumptions)
 	savedPC, savedReached, savedContract := t.pc, len(t.reached), t.inContract
 	t.pc, t.inContract = "true", false

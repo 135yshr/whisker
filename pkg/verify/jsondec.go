@@ -408,8 +408,8 @@ func (t *translator) jsonUnmethod(at string, m *goreader.Func, s sort) (jsonFns,
 	if !bs.isStr {
 		return jsonFns{}, unsup("%s: %s does not take a slice of bytes", at, m.Qualified)
 	}
-	x := t.declare("recv", s).term
-	b := t.declare("raw", bs).term
+	x := t.standIn("recv", s).term
+	b := t.standIn("raw", bs).term
 	pendings, defs, decls, assumptions := len(t.pendings), len(t.defRecs), len(t.decls), len(t.assumptions)
 	savedPC, savedReached, savedContract := t.pc, len(t.reached), t.inContract
 	t.pc, t.inContract = "true", false

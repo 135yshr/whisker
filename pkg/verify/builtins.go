@@ -30,9 +30,69 @@ import (
 //
 // The length of what map and filter return is stated as a fact (the same, and
 // at most that of the list), since the solver cannot find it by itself.
+//
+// A builtin in the function given to another is written the same way, at the
+// top of the script, but what it says may depend on the element, or the
+// accumulator, of the one around it. Each such definition takes them as
+// parameters too, and each use passes them on by name; without that, the name
+// would stand for the constant, one value for every element. The lemmas of a
+// filter are of a step of one parameter, so such a filter has none.
+//
+// Any other constant declared in a function given to one of them would be one
+// value for every element as well, so it is refused (see oncePerElement).
 
 // defRec is a define-fun made by define or defineAs.
 type defRec struct{ name, sort, term string }
+
+// lamParam is the element or the accumulator of a function given to map,
+// filter or fold that is being translated.
+type lamParam struct{ name, sort string }
+
+// enclosingUsed are those of the enclosing builtins' parameters that one of
+// the terms depends on.
+func (t *translator) enclosingUsed(terms []string) []lamParam {
+	var out []lamParam
+	all := strings.Join(terms, " ")
+	for _, p := range t.enclosing {
+		if t.dependsOn(all, []string{p.name}) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// oncePerElement refuses a constant declared by decls, what was translated in
+// a function given to map, filter or fold: the constant is one value, and
+// what it stands for may differ from element to element. The parameters of
+// the builtins and the index of a failing element (boundConsts) are not such.
+func (t *translator) oncePerElement(name string, decls []string) error {
+	for _, d := range decls {
+		rest, ok := strings.CutPrefix(d, "(declare-const ")
+		if !ok {
+			continue
+		}
+		c, _, _ := strings.Cut(rest, " ")
+		if t.boundConsts[c] {
+			continue
+		}
+		if strings.HasPrefix(c, "go_nil") {
+			return unsup("the function given to %s asks whether a slice of Go is nil where that is left open, which is not supported: it is left open once, not for each element", name)
+		}
+		return unsup("the function given to %s holds a value that is left open (%s), which is not supported: it is left open once, not for each element", name, c)
+	}
+	return nil
+}
+
+// standIn declares a constant that stands as a parameter, or for some index,
+// which a function given to map, filter or fold may hold.
+func (t *translator) standIn(base string, s sort) val {
+	v := t.declare(base, s)
+	if t.boundConsts == nil {
+		t.boundConsts = map[string]bool{}
+	}
+	t.boundConsts[v.term] = true
+	return v
+}
 
 // isListBuiltin reports whether name is a builtin translated here.
 func isListBuiltin(name string) bool {
@@ -108,12 +168,14 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 	}
 
 	defMark, reachedMark, pendMark, assumeMark := len(t.defRecs), len(t.reached), len(t.pendings), len(t.assumptions)
-	e0 := t.declare("elem", elem)
+	e0 := t.standIn("elem", elem)
 	args := []val{e0}
+	own := []lamParam{{e0.term, elem.smt()}}
 	var acc val
 	if fold {
-		acc = t.declare("acc", init.sort)
+		acc = t.standIn("acc", init.sort)
 		args = []val{acc, e0}
+		own = append(own, lamParam{acc.term, init.sort.smt()})
 	}
 	// The application is written as the function applied to what it is given,
 	// not as the call of the builtin, so that a reason does not name the
@@ -122,11 +184,20 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 	if fold {
 		applied.Args = []ast.Expr{&ast.Ident{Name: "acc"}, &ast.Ident{Name: "element"}}
 	}
-	bytesTaken := t.bytesTaken
+	bytesTaken, declMark := t.bytesTaken, len(t.decls)
+	outer := len(t.enclosing)
+	if outer == 0 {
+		t.openMark = defMark
+	}
+	t.enclosing = append(t.enclosing, own...)
 	t.perElement++
 	out, err := t.applyFn(fv, args, applied)
 	t.perElement--
+	t.enclosing = t.enclosing[:outer]
 	if err != nil {
+		return val{}, err
+	}
+	if err := t.oncePerElement(name, t.decls[declMark:]); err != nil {
 		return val{}, err
 	}
 	// What toBytes says of a string in the function is said where the
@@ -150,13 +221,38 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 		return val{}, unsup("the function given to %s returns something of another sort than what it starts from", name)
 	}
 
+	// outside are the parameters of the enclosing builtins that what is
+	// written here depends on: each definition takes them (outParams) and each
+	// use passes them (outArgs). The lets are then of what was defined since
+	// the outermost of those builtins opened, so that a local of an enclosing
+	// function is said of its parameters too.
+	var outside []lamParam
+	if outer > 0 {
+		terms := []string{out.term}
+		if len(t.pendings) > pendMark {
+			for _, p := range t.pendings[pendMark:] {
+				terms = append(terms, p.goal)
+			}
+			terms = append(terms, t.assumptions[assumeMark:]...)
+			terms = append(terms, t.reached[reachedMark:]...)
+		}
+		outside = t.enclosingUsed(terms)
+	}
+	letMark, outParams, outArgs := defMark, "", ""
+	for _, p := range outside {
+		letMark = t.openMark
+		outParams += fmt.Sprintf(" (%s %s)", p.name, p.sort)
+		outArgs += " " + p.name
+	}
+
 	// params are what the function and the failure predicates take.
 	params := fmt.Sprintf("(%s %s)", e0.term, elem.smt())
 	if fold {
 		params = fmt.Sprintf("(%s %s) %s", acc.term, init.sort.smt(), params)
 	}
+	params += outParams
 	step := t.fresh(name)
-	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s (%s) %s %s)", step, params, out.sort.smt(), t.letIn(defMark, out.term)))
+	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s (%s) %s %s)", step, params, out.sort.smt(), t.letIn(letMark, out.term)))
 
 	list := xs.sort.smt()
 	const l = "l"
@@ -166,22 +262,23 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 	// after the head; onAll calls it on the whole list.
 	onRest := func(fun string) string {
 		if fold {
-			return fmt.Sprintf("(%s %s (%s a %s))", fun, rest, step, head)
+			return fmt.Sprintf("(%s %s (%s a %s%s)%s)", fun, rest, step, head, outArgs, outArgs)
 		}
-		return fmt.Sprintf("(%s %s)", fun, rest)
+		return fmt.Sprintf("(%s %s%s)", fun, rest, outArgs)
 	}
 	onAll := func(fun string) string {
 		if fold {
-			return fmt.Sprintf("(%s %s %s)", fun, xs.term, init.term)
+			return fmt.Sprintf("(%s %s %s%s)", fun, xs.term, init.term, outArgs)
 		}
-		return fmt.Sprintf("(%s %s)", fun, xs.term)
+		return fmt.Sprintf("(%s %s%s)", fun, xs.term, outArgs)
 	}
-	stepped := fmt.Sprintf("(%s %s)", step, head)
+	stepped := fmt.Sprintf("(%s %s%s)", step, head, outArgs)
 	listParams := fmt.Sprintf("(%s %s)", l, list)
 	if fold {
-		stepped = fmt.Sprintf("(%s a %s)", step, head)
+		stepped = fmt.Sprintf("(%s a %s%s)", step, head, outArgs)
 		listParams += fmt.Sprintf(" (a %s)", init.sort.smt())
 	}
+	listParams += outParams
 
 	// A failure at some element, whatever element: at the k-th of the list,
 	// k in range. A function that cannot fail leaves a goal that is false by
@@ -201,29 +298,29 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 	n := sort{bits: 64, signed: true}
 	var k val
 	if len(t.pendings) > pendMark {
-		k = t.declare("k", n)
+		k = t.standIn("k", n)
 		if fold {
-			body := fmt.Sprintf("(ite (= k %s) a (%s %s (%s a %s) (bvsub k %s)))", bvLit(0, n), upTo, rest, step, head, bvLit(1, n))
-			t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s ((%s %s) (a %s) (k (_ BitVec 64))) %s %s)", upTo, l, list, init.sort.smt(), init.sort.smt(), body))
+			body := fmt.Sprintf("(ite (= k %s) a (%s %s (%s a %s%s) (bvsub k %s)%s))", bvLit(0, n), upTo, rest, step, head, outArgs, bvLit(1, n), outArgs)
+			t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s ((%s %s) (a %s) (k (_ BitVec 64))%s) %s %s)", upTo, l, list, init.sort.smt(), outParams, init.sort.smt(), body))
 		}
 	}
 	for i := pendMark; i < len(t.pendings); i++ {
 		p := &t.pendings[i]
 		hyps := append(append([]string{}, t.assumptions[assumeMark:]...), t.reached[reachedMark:p.reached]...)
 		bad := t.fresh("bad")
-		t.defs = append(t.defs, fmt.Sprintf("(define-fun %s (%s) Bool %s)", bad, params, t.letIn(defMark, and(append(hyps, p.goal)...))))
+		t.defs = append(t.defs, fmt.Sprintf("(define-fun %s (%s) Bool %s)", bad, params, t.letIn(letMark, and(append(hyps, p.goal)...))))
 		inRange := and(fmt.Sprintf("(bvsge %s %s)", k.term, bvLit(0, n)), fmt.Sprintf("(bvslt %s %s)", k.term, t.lengthOf(xs).term))
 		at := fmt.Sprintf("(%s %s %s)", t.nthFun(xs.sort), xs.term, k.term)
 		if !fold {
-			p.goal = and(inRange, fmt.Sprintf("(%s %s)", bad, at))
+			p.goal = and(inRange, fmt.Sprintf("(%s %s%s)", bad, at, outArgs))
 		} else {
 			rec := t.fresh("bad_in")
-			body := fmt.Sprintf("(ite %s false (or (%s a %s) %s))", isNil(xs.sort, l), bad, head, onRest(rec))
+			body := fmt.Sprintf("(ite %s false (or (%s a %s%s) %s))", isNil(xs.sort, l), bad, head, outArgs, onRest(rec))
 			t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s (%s) Bool %s)", rec, listParams, body))
 			if literal {
 				p.goal = onAll(rec)
 			} else {
-				p.goal = and(inRange, fmt.Sprintf("(%s (%s %s %s %s) %s)", bad, upTo, xs.term, init.term, k.term, at), onAll(rec))
+				p.goal = and(inRange, fmt.Sprintf("(%s (%s %s %s %s%s) %s%s)", bad, upTo, xs.term, init.term, k.term, outArgs, at, outArgs), onAll(rec))
 			}
 		}
 		p.reached = reachedMark
@@ -246,7 +343,7 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 		t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s (%s) %s %s)", fun, listParams, list, body))
 		res := val{term: onAll(fun), sort: xs.sort}
 		t.assumptions = append(t.assumptions, fmt.Sprintf("(bvsle %s %s)", t.lengthOf(res).term, t.lengthOf(xs).term))
-		if strings.HasPrefix(xs.term, "(bytes_of ") {
+		if outside == nil && strings.HasPrefix(xs.term, "(bytes_of ") {
 			// What the solver knows of the bytes of a string is what each
 			// element is (see toBytes), so it cannot see that a filter of them
 			// keeps none, though no element passes: that takes induction over
@@ -263,7 +360,7 @@ func (t *translator) listBuiltin(name string, e *ast.CallExpr, env scope) (val, 
 			x := strings.TrimSuffix(strings.TrimPrefix(xs.term, "(bytes_of "), ")")
 			t.byteFilters = append(t.byteFilters, byteFilterLemma(x, step, res.term, nilOf(xs.sort), t.stringLength(val{term: x, sort: stringSort}).term))
 		}
-		if strings.HasPrefix(xs.term, "(utf8_from_") {
+		if outside == nil && strings.HasPrefix(xs.term, "(utf8_from_") {
 			// The same of the runes of a string, which Go reads with a range
 			// over it, the element at an index (see goloop.go): the filter
 			// keeps none exactly when no element at an index in range passes,

@@ -739,6 +739,13 @@ type translator struct {
 	// translated: their body is said once, for every element, so a Go loop,
 	// whose symbols are global, is refused there (see goFor).
 	perElement int
+	// enclosing are the parameters of those functions, the outermost first,
+	// openMark is where the definitions of the outermost start, and
+	// boundConsts are the constants that stand as such parameters or for some
+	// index (see builtins.go).
+	enclosing   []lamParam
+	openMark    int
+	boundConsts map[string]bool
 	// unfold is how many times a callee that calls itself is opened inside
 	// itself when callees are expanded (0 allows none); bodies counts the
 	// bodies open of each callee, and opened every body opened so far, which
