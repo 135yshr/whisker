@@ -1177,6 +1177,9 @@ func (t *fnTranslator) goCall(e *ast.CallExpr, m *ast.MemberExpr, method bool, p
 		if err != nil {
 			return "", "", err
 		}
+		if t.untyped(a) {
+			return "", "", unsup("the type of %s, handed to %s, is not known", ast.ExprString(a), written)
+		}
 		args[i].s, args[i].at = s, at
 	}
 	for i, a := range e.Args {
@@ -1371,6 +1374,8 @@ func (t *fnTranslator) fromGo(x string, gt goreader.Type, w types.Type) (string,
 		return "", unsup("a Go %s holds a slice, which is not supported: a nil slice comes back to Whisker as (), not as an empty list", gt.Go)
 	}
 	switch {
+	case gt.Kind == goreader.MapKind && strings.HasPrefix(wt, t.e.dictType()+" "):
+		return "", unsup("a Go %s does not come back as a Dict", gt.Go)
 	case wt == lt:
 		return x, nil
 	case gt.Kind == goreader.ArrayKind && wt == "List Int" && isGoInt(*gt.Elem) && isGoSigned(*gt.Elem):

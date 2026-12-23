@@ -41,6 +41,20 @@ func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident, parent int) (term
 	if !builtins.Known(id.Name) || t.e.info.TakenByBinding[id] || t.e.info.FuncRefs[id] {
 		return "", "", nil, false
 	}
+	switch id.Name {
+	case "get", "put", "remove":
+		term, typ, bad = t.dictBuiltin(e, id.Name, parent)
+		return term, typ, bad, true
+	case "keys":
+		return "", "", unsup("keys of a Dict is not written"), true
+	}
+	// A value whose type the checker does not know may be of another one in
+	// Lean, where a builtin takes it.
+	for _, a := range e.Args {
+		if t.untyped(a) {
+			return "", "", unsup("the type of %s, handed to %s, is not known", ast.ExprString(a), id.Name), true
+		}
+	}
 	if sb, ok := strBuiltins[id.Name]; ok {
 		term, typ, bad = t.strBuiltin(e, sb, parent)
 		return term, typ, bad, true
@@ -78,6 +92,8 @@ func (t *fnTranslator) builtin(e *ast.CallExpr, id *ast.Ident, parent int) (term
 func (t *fnTranslator) length(e *ast.CallExpr) (term, typ string, bad *unsupported) {
 	switch types.Unwrap(t.e.info.ExprTypes[e.Args[0]]).(type) {
 	case types.StringType, types.ListType:
+	case types.MapType:
+		return "", "", unsup("len of a Dict is not written")
 	default:
 		return "", "", unsup("len of %s, which is not a list or a string, is not written", ast.ExprString(e.Args[0]))
 	}
@@ -157,6 +173,9 @@ func (t *fnTranslator) foldList(e *ast.CallExpr, parent int) (term, typ string, 
 	init, it, err := t.expr(e.Args[1], precAtom)
 	if err != nil {
 		return "", "", err
+	}
+	if serr := t.sink(e.Args[1], it, typ); serr != nil {
+		return "", "", serr
 	}
 	if it == "" && typ != "" {
 		init = fmt.Sprintf("(%s : %s)", init, typ)
@@ -239,6 +258,9 @@ func (t *fnTranslator) lambda(l *ast.LambdaExpr) (term string, stops bool, bad *
 	}
 	restore := t.bind(vars)
 	defer restore()
+	ret := t.ret
+	defer func() { t.ret = ret }()
+	t.ret, _ = t.e.leanType(ft.Return)
 	outer := t.monadic
 	defer func() { t.monadic = outer }()
 	// Whether the body can stop is known once it is written: it is written as
@@ -290,12 +312,24 @@ func lambdaStmts(l *ast.LambdaExpr) []ast.Stmt {
 	return stmts
 }
 
-// index writes xs[i] of a list as the element at i, and .error .index where i
+// index writes d[k] of a dict (see dictIndex), and xs[i] of a list as the element at i, and .error .index where i
 // is negative or past the end, as the program stops there. An index that is a
 // UInt is not written: the runtime stops on it, whatever its value.
 func (t *fnTranslator) index(e *ast.IndexExpr) (term, typ string, bad *unsupported) {
+	// A dict is one the checker knows to be, or, for d["a"]["b"], whose type
+	// only its term says.
+	if _, ok := types.Unwrap(t.e.info.ExprTypes[e.Left]).(types.MapType); ok || t.untyped(e.Left) {
+		d, elem, err := t.dictOf(e.Left)
+		if err != nil {
+			return "", "", err
+		}
+		if elem == "" {
+			return "", "", unsup("the type of the values of the Dict %s is not known", ast.ExprString(e.Left))
+		}
+		return t.dictIndex(e, d, elem)
+	}
 	if _, ok := types.Unwrap(t.e.info.ExprTypes[e.Left]).(types.ListType); !ok {
-		return "", "", unsup("the index %s is not of a list, and only a list's is written", ast.ExprString(e))
+		return "", "", unsup("the index %s is not of a list or a Dict, and only theirs is written", ast.ExprString(e))
 	}
 	// The checker refuses an index it knows not to be an Int, a UInt among
 	// them; one it does not know the type of is not written either.

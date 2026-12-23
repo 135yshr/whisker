@@ -427,7 +427,7 @@ func TestWhatGoCannotBeWrittenSaysWhy(t *testing.T) {
 	for name, tc := range map[string]struct{ goSrc, wsk, goWhy, fWhy string }{
 		"a map handed from Whisker": {
 			"func F(m map[string]int) int { return m[\"a\"] }\n",
-			"fn f(m Dict[Int]) Int { lib.f(m) }\n", "", "it uses a dict (Dict)"},
+			"fn f(m Dict[Int]) Int { lib.f(m) }\n", "", "a Dict is not handed to Go as a map"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
