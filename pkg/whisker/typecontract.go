@@ -73,14 +73,50 @@ func (p *Parser) defineOnLine(n int) bool {
 }
 
 // bindsWord reports whether the file declares a function or a binding called
-// word, anywhere in it.
+// word, anywhere in it: `fn word`, `word := v`, `word T := v` or a name in
+// `(a, word) := v`. It reads the tokens, since the binding may come after the
+// place that asks.
 func (p *Parser) bindsWord(word string) bool {
 	for i, t := range p.toks {
-		if t.Type != token.IDENT || t.Literal != word {
-			continue
-		}
-		if i > 0 && p.toks[i-1].Type == token.FUNC || i+1 < len(p.toks) && p.toks[i+1].Type == token.DEFINE {
+		switch {
+		case t.Type == token.IDENT && t.Literal == word:
+			if i > 0 && p.toks[i-1].Type == token.FUNC || i+1 < len(p.toks) && p.toks[i+1].Type == token.DEFINE {
+				return true
+			}
+			// A written type stands between the name and its :=.
+			if p.startsLine(i) && p.defineOnLine(i+1-p.i) {
+				return true
+			}
+		case t.Type == token.DEFINE && p.patternNames(i-1, word):
 			return true
+		}
+	}
+	return false
+}
+
+// startsLine reports whether the i-th token is the first of its statement.
+func (p *Parser) startsLine(i int) bool {
+	return i == 0 || p.toks[i-1].Type == token.NEWLINE || p.toks[i-1].Type == token.LBRACE
+}
+
+// patternNames reports whether the i-th token closes a tuple pattern that
+// begins a statement and has word among its names.
+func (p *Parser) patternNames(i int, word string) bool {
+	depth, named := 0, false
+	for ; i >= 0; i-- {
+		switch t := p.toks[i]; t.Type {
+		case token.RPAREN:
+			depth++
+		case token.LPAREN:
+			depth--
+			if depth == 0 {
+				return named && p.startsLine(i)
+			}
+		case token.IDENT:
+			named = named || t.Literal == word
+		}
+		if depth == 0 {
+			return false
 		}
 	}
 	return false
