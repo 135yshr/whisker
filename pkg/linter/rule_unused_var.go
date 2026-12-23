@@ -128,6 +128,18 @@ func (c *unusedChecker) checkStmt(stmt ast.Stmt) {
 		for _, b := range ast.PatternBindings(s.Pattern) {
 			c.define(b.Name, b.Token.Pos)
 		}
+	case *ast.StructStmt:
+		// What a type's clauses name is used by them. The fields are its
+		// parameters, not names to report.
+		c.pushScope()
+		for _, f := range s.Fields {
+			c.define(f.Name, s.Token.Pos)
+			c.markUsed(f.Name)
+		}
+		for _, e := range s.Requires {
+			c.checkExpr(e)
+		}
+		c.popScope()
 	case *ast.FuncStmt:
 		c.pushScope()
 		// Parameters are not checked for unused (caller provides them)

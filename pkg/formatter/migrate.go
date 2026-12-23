@@ -102,6 +102,9 @@ func (m *migration) survey(prog *ast.Program) {
 			for _, v := range n.Variants {
 				m.bound[v.Name] = true
 			}
+			for _, c := range n.Requires {
+				visit(c)
+			}
 		case *ast.AliasStmt:
 			m.bound[n.Name] = true
 		case *ast.NewTypeStmt:
@@ -174,6 +177,10 @@ func children(n ast.Node) []ast.Node {
 		stmts(n.ElseBody)
 	case *ast.ExprStmt:
 		add(n.Expr)
+	case *ast.StructStmt:
+		for _, c := range n.Requires {
+			add(c)
+		}
 	case *ast.BlockExpr:
 		stmts(n.Stmts)
 	case *ast.BinaryExpr:
