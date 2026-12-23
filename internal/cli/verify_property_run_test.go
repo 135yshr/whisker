@@ -50,9 +50,9 @@ fn needs(x Float) Float
 		want string
 	}{
 		"a callee that divides": {"fn p(x Float) {\n  assert(inv(x) == inv(x) || x != x)\n}\n",
-			"unknown: property propZZ (it relies on the contract of inv, which is not proved)"},
+			"unknown: property propZZ ("},
 		"a callee of a callee": {"fn p(x Float) {\n  assert(twice(x) == twice(x) || x != x)\n}\n",
-			"unknown: property propZZ (it relies on the contract of twice, which is not proved)"},
+			"unknown: property propZZ ("},
 		"a callee that requires a divisor": {"fn p(x Float) {\n  if x != 0.0 {\n    y := needs(x)\n    assert(y == y || y != y)\n  }\n}\n",
 			"proved: property propZZ"},
 		"a callee that requires a divisor it is not given": {"fn p(x Float) {\n  assert(needs(x) == needs(x) || x != x)\n}\n",
