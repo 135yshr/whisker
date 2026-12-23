@@ -1,0 +1,32 @@
+// A calendar store: a record that holds a Dict, changed by put and remove.
+// Only the owner of an event may delete it.
+type Event struct { owner String, title String }
+type Store struct { events Dict[Event] }
+
+fn addEvent(s Store, id String, e Event) Store {
+  { s | events: put(s.events, id, e) }
+}
+
+fn deleteEvent(s Store, actor String, id String) Store {
+  match get(s.events, id) {
+    Some(e) => if e.owner == actor { { s | events: remove(s.events, id) } } else { s },
+    None => s
+  }
+}
+
+// The law: an event that is not the actor's stays as it was, whichever id the
+// actor asks to delete. `whisker verify` proves it for every store.
+fn othersKept(s Store, actor String, id String, key String) Bool
+  requires match get(s.events, key) {
+    Some(e) => e.owner != actor,
+    None => true
+  }
+  ensures result
+{
+  get(deleteEvent(s, actor, id).events, key) == get(s.events, key)
+}
+
+s := addEvent(addEvent(Store({}), "e1", Event("ann", "standup")), "e2", Event("bob", "review"))
+print(deleteEvent(s, "ann", "e2"))
+print(deleteEvent(s, "ann", "e1"))
+print(othersKept(s, "ann", "e2", "e2"))
