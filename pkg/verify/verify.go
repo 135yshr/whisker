@@ -770,6 +770,11 @@ type translator struct {
 	// tied; and byteFilters are the lemmas of filters of bytes, stated when a
 	// byte is read (see byteFilterLemma).
 	goLoopVars []string
+	// goLoopSorts are the sorts of goLoopVars, and goLoopMarks where the
+	// definitions of the body of each loop open start, the outermost first:
+	// a loop inside a loop is said of them (see goNest).
+	goLoopSorts []sort
+	goLoopMarks []int
 	// boundRunes are the runes a function given to a function of strings
 	// is expanded for (see stdFuncArg): what reads one is no constant.
 	boundRunes []string

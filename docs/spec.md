@@ -2260,11 +2260,17 @@ Three tools use contracts:
   no termination proof; any other carries its own, as `hi - k` decreases at
   each call: `termination_by (hi - k).toNat` (`hi - k` of a
   `Nat`) and `decreasing_by all_goals omega` under its body, which Lean takes
-  before any proof, and `prove` asks for none. A fold whose body also
-  returns, which `verify` does not read either, and a range over the runes of
-  a string are not written yet; a loop `verify` does not read at all (a loop
-  inside a loop, `for cond { }`, `break`) leaves the Go function not pure, and
-  the program does not check, with the reason `verify` gives.
+  before any proof, and `prove` asks for none. A loop inside a loop is a
+  definition of its own too, numbered after the one it is in and written
+  before it (`lib.F.loop2` inside `lib.F.loop1`), that takes, besides the
+  variables of the function, the outer loop's index as its Go variable and
+  the variables of the outer body it reads; a search inside a search gives
+  `some` of what it returns to the search around it, which gives it too. A
+  fold whose body also returns, a search inside a fold among them, which
+  `verify` does not read either, and a range over the runes of a string are
+  not written yet; a loop `verify` does not read at all (`for cond { }`,
+  `break`) leaves the Go function not pure, and the program does not check,
+  with the reason `verify` gives.
 
   A Go function of several results gives their product (`Int64 × Int64`), and
   a `return` the tuple of its values (`(q, r)`): named results start at their
@@ -4012,7 +4018,12 @@ What is read:
   first `i` at which the body returns, or none. A body that assigns variables
   declared outside it (`total += x`, under an `if` or not) makes the loop a
   fold: each iteration starts from what the one before left in them. Either
-  is read for a bound of any size: it is not unrolled;
+  is read for a bound of any size: it is not unrolled. A loop may hold loops
+  of these forms, as deep as you like, whose bounds may read the index of the
+  loop around them (`for j := i; j < n; j++`): a variable declared outside
+  both that the inner loop assigns is carried by both, and one declared in
+  the outer body by the inner loop alone; no loop inside assigns the index or
+  the element of a loop around it;
 - `const` and `iota`, in a package or in a function;
 - integer and `bool` values, `+ - * / % & | ^ &^ << >>`, the unary `- ^ !`,
   comparisons, `&&` and `||` (which stop as Go's do), and conversions between
@@ -4085,7 +4096,7 @@ What is read:
   `replace`, is another module and is not read.
 
 What is not read, and the reason the error gives: a loop of another form
-(a loop inside a loop, `for cond {}`, `for {}`, `for i := 0; ; i++`, `break`, `continue`, a loop
+(`for cond {}`, `for {}`, `for i := 0; ; i++`, `break`, `continue`, a loop
 that assigns its own `i` or `x`, a bound that reads a variable the body
 assigns (Go reads it again before each iteration), a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
@@ -4528,7 +4539,7 @@ path, as `(in loop.Sum, reached by top.K → viaLoop.Twice → loop.Sum)`:
 error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as for i := a; i < b; i++ { ... }, for i := range n or for i, x := range xs, whose body may return or assign variables declared outside it); declare it as effect fn to let it have side effects
 ```
 
-A Go change that makes a function unreadable (a loop inside a loop added to it) makes the
+A Go change that makes a function unreadable (a `break` added to a loop) makes the
 Whisker that calls it from a pure `fn` fail to compile, with that message.
 
 Go's meaning is kept for what is read: `int` and `uint` are as wide as the
@@ -4617,7 +4628,17 @@ as Go's integer does: so `for range s { n++ }` is proved to be
 `len(toRunes(s))` for every string. A
 fold whose body also returns or panics is not supported yet (`the loop in
 lib.F assigns s, declared outside it, and also returns or panics, which is not
-supported yet`). The comparison with Go runs the loop: one whose bound is far
+supported yet`), and neither is a search inside a fold, which returns from
+the fold. A loop inside a loop is said of where the loops around it are: each
+of its functions takes, after its own index, the index of each loop around it
+and the variables they carry. A search inside a loop, or one that holds a
+loop, is said by recursion, the first index from the start at which its body
+returns, rather than with quantifiers, which the solver would instantiate
+with the inner loop's functions without end: such a search over a list
+written out is proved, and over one the solver does not know it is
+`unknown`. What the body of an inner loop asks is asked at every index of
+each loop the run reaches, with the variables as the loops have left them;
+the comparison with Go works out every inner loop on the input. The comparison with Go runs the loop: one whose bound is far
 beyond what the inputs hold (`for i := 0; i < n; i++` with `n` near 2^63)
 runs as long in Go, and the proof is then `unknown`. So is one whose
 model the solver cannot work out on an input in time, as for loops that write a

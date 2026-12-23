@@ -2,6 +2,7 @@ package verify
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -50,13 +51,22 @@ type goLoop struct {
 	fold        bool
 	mark        int
 	accs, uptos []string
+	// nested says the loop says nothing with a quantifier: it is inside
+	// another, or a search that holds one (see goNest and holdsLoop). Its
+	// functions take, after its index, the symbols of the loops it is inside
+	// of, params, of the sorts psorts; depth is how many loops it is inside
+	// of.
+	nested bool
+	params []string
+	psorts []sort
+	depth  int
 }
 
 // instance says, of the index k, what the quantifiers of the loop say of
 // every index.
 func (l goLoop) instance(k int) string {
 	K, ok := l.index(k)
-	if l.fold || !ok {
+	if l.fold || l.nested || !ok {
 		return ""
 	}
 	lt, le := "bvult", "bvule"
@@ -77,7 +87,7 @@ func (l goLoop) instance(k int) string {
 // then unsatisfiable, and the model is not evaluated rather than evaluated
 // as though the loop stopped where the instances do.
 func (l goLoop) instances(cover int) string {
-	if l.fold {
+	if l.fold || l.nested {
 		return ""
 	}
 	// A bound written as a number is the loop's own, whatever the input is.
@@ -156,9 +166,7 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 		// element would find what one of them finds.
 		return "", nil, nil, unsup("a loop of Go (in %s, %s) in a function given to map, filter or fold is not supported: the loop is said once, not for each element", fr.f.Qualified, s.At)
 	}
-	if len(t.goLoopVars) > 0 {
-		return "", nil, nil, unsup("%s: a loop inside a loop (in %s) is not supported", s.At, fr.f.Qualified)
-	}
+	n := t.nest()
 	pc0 := t.pc
 	lo, err := t.goExpr(fr, s.From, env)
 	if err != nil {
@@ -193,11 +201,14 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 		if s.Strings {
 			t.goStrLoop++
 		}
-		after, ferr := t.goFold(fr, s, env, lo, hi, is, inRange)
+		after, ferr := t.goFold(fr, s, env, lo, hi, is, inRange, n)
 		if s.Strings {
 			t.goStrLoop--
 		}
 		return "false", nil, after, ferr
+	}
+	if n.on || holdsLoop(s.Body) {
+		return t.goNestedSearch(fr, s, env, lo, hi, is, inRange, n)
 	}
 
 	found := t.declare(goVar(fr.f, "loop.found"), boolSort)
@@ -214,7 +225,7 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 	// The iteration at j is reached when j is in range and no iteration
 	// before it stopped.
 	reached := and(inRange(j.term), or(not(found.term), fmt.Sprintf("(%s %s %s)", le, j.term, first.term)))
-	t.goLoopVars = append(t.goLoopVars, j.term)
+	t.openLoop(defMark, j)
 	if s.Strings {
 		t.goStrLoop++
 	}
@@ -222,7 +233,7 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 	if s.Strings {
 		t.goStrLoop--
 	}
-	t.goLoopVars = t.goLoopVars[:len(t.goLoopVars)-1]
+	t.closeLoop(1)
 	t.pc = pc0
 	if err != nil {
 		return "", nil, nil, err
@@ -235,7 +246,7 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 		// every index in range, so the loop is kept for the comparison with
 		// Go to ask that of some index (see modelGo).
 		t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s Bool false)", stop, param))
-		t.goLoops = append(t.goLoops, goLoop{found: found.term, first: first.term, at: j.term, stop: stop, lo: lo.term, hi: hi.term, sort: is, strs: s.Strings, pc: pc0})
+		t.goLoops = append(t.goLoops, goLoop{found: found.term, first: first.term, at: j.term, stop: stop, lo: lo.term, hi: hi.term, sort: is, strs: s.Strings, pc: pc0, mark: defMark})
 		return "false", nil, env, nil
 	}
 	t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s Bool %s)", stop, param, t.letIn(defMark, flow.done)))
@@ -244,7 +255,7 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 		t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s %s %s)", name, param, r.sort.smt(), t.letIn(defMark, r.term)))
 		results = append(results, val{term: fmt.Sprintf("(%s %s)", name, first.term), sort: r.sort})
 	}
-	t.goLoops = append(t.goLoops, goLoop{found: found.term, first: first.term, at: j.term, stop: stop, lo: lo.term, hi: hi.term, sort: is, strs: s.Strings, pc: pc0})
+	t.goLoops = append(t.goLoops, goLoop{found: found.term, first: first.term, at: j.term, stop: stop, lo: lo.term, hi: hi.term, sort: is, strs: s.Strings, pc: pc0, mark: defMark})
 	m := t.fresh("m")
 	before := fmt.Sprintf("(=> %s (forall ((%s %s)) (=> (and (%s %s %s) (%s %s %s)) (not (%s %s)))))",
 		found.term, m, is.smt(), le, lo.term, m, lt, m, first.term, stop, m)
@@ -281,7 +292,7 @@ func (t *translator) goFor(fr *goFrame, s *goreader.For, env map[string]val) (do
 //
 // The variables are functions of one another's past, so they are defined
 // together (define-funs-rec).
-func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo, hi val, is sort, inRange func(string) string) (map[string]val, error) {
+func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo, hi val, is sort, inRange func(string) string, n goNest) (map[string]val, error) {
 	pc0 := t.pc
 	inits := make([]val, len(s.Accs))
 	for i, name := range s.Accs {
@@ -310,9 +321,9 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 		body[name] = accs[i]
 		open = append(open, accs[i].term)
 	}
-	t.goLoopVars = append(t.goLoopVars, open...)
+	t.openLoop(defMark, append([]val{j}, accs...)...)
 	flow, err := t.goBlock(fr, s.Body, body, and(pc0, inRange(j.term)))
-	t.goLoopVars = t.goLoopVars[:len(t.goLoopVars)-len(open)]
+	t.closeLoop(len(open))
 	t.pc = pc0
 	if err != nil {
 		return nil, err
@@ -335,7 +346,7 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 	// the loop was at k-1.
 	binds := []string{fmt.Sprintf("(%s %s)", j.term, prev)}
 	for i := range s.Accs {
-		binds = append(binds, fmt.Sprintf("(%s (%s %s))", accs[i].term, uptos[i], prev))
+		binds = append(binds, fmt.Sprintf("(%s (%s %s%s))", accs[i].term, uptos[i], prev, n.args))
 	}
 	var heads, bodies []string
 	for i, name := range s.Accs {
@@ -344,11 +355,16 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 			return nil, unsup("%s: the loop in %s leaves in %s something of another sort", s.At, fr.f.Qualified, name)
 		}
 		step := fmt.Sprintf("(let (%s) %s)", strings.Join(binds, " "), t.letIn(defMark, v.term))
-		heads = append(heads, fmt.Sprintf("(%s ((%s %s)) %s)", uptos[i], k, is.smt(), v.sort.smt()))
-		bodies = append(bodies, fmt.Sprintf("(ite (%s %s %s) %s %s)", le, k, lo.term, inits[i].term, step))
+		heads = append(heads, fmt.Sprintf("(%s ((%s %s)%s) %s)", uptos[i], k, is.smt(), n.params, v.sort.smt()))
+		bodies = append(bodies, n.within(t, defMark, fmt.Sprintf("(ite (%s %s %s) %s %s)", le, k, lo.term, inits[i].term, step)))
 	}
 	t.defs = append(t.defs, fmt.Sprintf("(define-funs-rec (%s) (%s))", strings.Join(heads, " "), strings.Join(bodies, " ")))
 	for i, name := range s.Accs {
+		// The lemma is of the loop alone: one inside another is a function of
+		// where that one is, which a lemma would have to say for each.
+		if n.on {
+			break
+		}
 		if x, ok := t.constantStep(defMark, flow.env[name].term, accs[i].term, open); ok {
 			t.lemmas = append(t.lemmas, closedForm(uptos[i], inits[i], t.letIn(defMark, x), lo.term, t.fresh("k"), is))
 		}
@@ -364,7 +380,7 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 		goal := []string{p.goal}
 		for a := range s.Accs {
 			if t.dependsOn(p.goal, []string{accs[a].term}) {
-				goal = append(goal, fmt.Sprintf("(= %s (%s %s))", accs[a].term, uptos[a], j.term))
+				goal = append(goal, fmt.Sprintf("(= %s (%s %s%s))", accs[a].term, uptos[a], j.term, n.args))
 			}
 		}
 		p.goal = and(goal...)
@@ -373,16 +389,184 @@ func (t *translator) goFold(fr *goFrame, s *goreader.For, env map[string]val, lo
 	for i, a := range accs {
 		accSyms[i] = a.term
 	}
-	t.goLoops = append(t.goLoops, goLoop{at: j.term, lo: lo.term, hi: hi.term, sort: is, fold: true, mark: defMark, accs: accSyms, uptos: uptos})
+	t.goLoops = append(t.goLoops, goLoop{at: j.term, lo: lo.term, hi: hi.term, sort: is, fold: true, mark: defMark, accs: accSyms, uptos: uptos, nested: n.on, params: n.names, psorts: n.sorts, depth: n.depth})
 
 	after := make(map[string]val, len(env))
 	for k, v := range env {
 		after[k] = v
 	}
 	for i, name := range s.Accs {
-		after[name] = val{term: fmt.Sprintf("(%s %s)", uptos[i], hi.term), sort: inits[i].sort}
+		after[name] = val{term: fmt.Sprintf("(%s %s%s)", uptos[i], hi.term, n.args), sort: inits[i].sort}
 	}
 	return after, nil
+}
+
+// A loop inside a loop is said as one is, but of where the loops it is inside
+// of are: its index and the variables they carry, the symbols open there. Its
+// functions take those as parameters after its own index, under the names
+// they have as symbols, so that a term of the body naming them names the
+// parameter; and a definition of the outer bodies that it reads, which names
+// them too, is written in its scope as a let, as the outer loop's own are.
+// It is called with the symbols themselves, which the outer loop binds as it
+// binds its own.
+//
+// A search inside a loop is not said with quantifiers, as found and first
+// would be functions of where the outer loops are: first is defined by
+// recursion, the first index from k on where the body stops, or the bound
+// where none does, and found holds where first is below the bound. Where an
+// iteration of the body is reached, no iteration before it having stopped,
+// rests on first, which rests on the body: the body is translated with a
+// symbol of its own for it, before, which each obligation and fact of the
+// body binds once first is defined. A search inside a fold returns from the
+// fold, which is not read (see goFold).
+
+// goNest is what a loop is inside of: on where it is inside a loop, the
+// symbols open there with their sorts, as the parameters of a function
+// (params) and as its arguments (args), each written with a space before it,
+// mark where the definitions of the outermost loop's body start, and depth
+// how many loops it is inside of.
+type goNest struct {
+	on           bool
+	names        []string
+	sorts        []sort
+	depth        int
+	params, args string
+	mark         int
+}
+
+// nest is the loop the next loop is inside of, if any.
+func (t *translator) nest() goNest {
+	if len(t.goLoopVars) == 0 {
+		return goNest{}
+	}
+	n := goNest{on: true, names: slices.Clone(t.goLoopVars), sorts: slices.Clone(t.goLoopSorts), mark: t.goLoopMarks[0], depth: len(t.goLoopMarks)}
+	var params, args strings.Builder
+	for i, v := range t.goLoopVars {
+		fmt.Fprintf(&params, " (%s %s)", v, t.goLoopSorts[i].smt())
+		fmt.Fprintf(&args, " %s", v)
+	}
+	n.params, n.args = params.String(), args.String()
+	return n
+}
+
+// within writes term, of a function of a loop whose body's definitions start
+// at mark, in the scope of the definitions of the outer bodies before it.
+func (n goNest) within(t *translator, mark int, term string) string {
+	if !n.on {
+		return term
+	}
+	for i := mark - 1; i >= n.mark; i-- {
+		d := t.defRecs[i]
+		term = fmt.Sprintf("(let ((%s %s)) %s)", d.name, d.term, term)
+	}
+	return term
+}
+
+// openLoop opens a loop whose body's definitions start at mark, with syms,
+// its index and the variables it carries.
+func (t *translator) openLoop(mark int, syms ...val) {
+	for _, v := range syms {
+		t.goLoopVars = append(t.goLoopVars, v.term)
+		t.goLoopSorts = append(t.goLoopSorts, v.sort)
+	}
+	t.goLoopMarks = append(t.goLoopMarks, mark)
+}
+
+// closeLoop closes the loop last opened, which opened n symbols.
+func (t *translator) closeLoop(n int) {
+	t.goLoopVars = t.goLoopVars[:len(t.goLoopVars)-n]
+	t.goLoopSorts = t.goLoopSorts[:len(t.goLoopSorts)-n]
+	t.goLoopMarks = t.goLoopMarks[:len(t.goLoopMarks)-1]
+}
+
+// goNestedSearch runs the search s inside the loops n, or one that holds a
+// loop (see goNest and holdsLoop).
+func (t *translator) goNestedSearch(fr *goFrame, s *goreader.For, env map[string]val, lo, hi val, is sort, inRange func(string) string, n goNest) (string, []val, map[string]val, error) {
+	pc0 := t.pc
+	defMark, pendMark, reachedMark := len(t.defRecs), len(t.pendings), len(t.reached)
+	top := n.mark
+	if !n.on {
+		top = defMark
+	}
+	before := t.declare(goVar(fr.f, "loop.before"), boolSort)
+	j := t.declare(goVar(fr.f, "loop.at"), is)
+	body := maps.Clone(env)
+	if s.Var != "_" {
+		body[s.Var] = j
+	}
+	t.openLoop(defMark, j)
+	if s.Strings {
+		t.goStrLoop++
+	}
+	flow, err := t.goBlock(fr, s.Body, body, and(pc0, inRange(j.term), before.term))
+	if s.Strings {
+		t.goStrLoop--
+	}
+	t.closeLoop(1)
+	t.pc = pc0
+	if err != nil {
+		return "", nil, nil, err
+	}
+	lt, le := "bvult", "bvule"
+	if is.signed {
+		lt, le = "bvslt", "bvsle"
+	}
+	done, reached := "false", "true"
+	var results []val
+	if flow.done != "false" {
+		param := fmt.Sprintf("((%s %s)%s)", j.term, is.smt(), n.params)
+		stop := t.fresh(goVar(fr.f, "loop.stops"))
+		t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s Bool %s)", stop, param, t.letIn(top, flow.done)))
+		first := t.fresh(goVar(fr.f, "loop.first"))
+		k := t.fresh("k")
+		next := fmt.Sprintf("(bvadd %s %s)", k, bvLit(1, is))
+		rec := fmt.Sprintf("(ite (%s %s %s) (ite (%s %s%s) %s (%s %s%s)) %s)", lt, k, hi.term, stop, k, n.args, k, first, next, n.args, hi.term)
+		t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s ((%s %s)%s) %s %s)", first, k, is.smt(), n.params, is.smt(), n.within(t, defMark, rec)))
+		at := t.define(goVar(fr.f, "loop.first"), val{term: fmt.Sprintf("(%s %s%s)", first, lo.term, n.args), sort: is})
+		done = t.define(goVar(fr.f, "loop.found"), val{term: fmt.Sprintf("(%s %s %s)", lt, at.term, hi.term), sort: boolSort}).term
+		for i, r := range flow.results {
+			name := t.fresh(goVar(fr.f, fmt.Sprintf("loop.result%d", i+1)))
+			t.defs = append(t.defs, fmt.Sprintf("(define-fun %s %s %s %s)", name, param, r.sort.smt(), t.letIn(top, r.term)))
+			results = append(results, val{term: fmt.Sprintf("(%s %s%s)", name, at.term, n.args), sort: r.sort})
+		}
+		reached = fmt.Sprintf("(%s %s %s)", le, j.term, at.term)
+	}
+	bind := func(term string) string {
+		return fmt.Sprintf("(let ((%s %s)) %s)", before.term, reached, term)
+	}
+	for i := pendMark; i < len(t.pendings); i++ {
+		t.pendings[i].goal = bind(t.pendings[i].goal)
+		if t.pendings[i].path != "" {
+			t.pendings[i].path = bind(t.pendings[i].path)
+		}
+	}
+	for i := reachedMark; i < len(t.reached); i++ {
+		t.reached[i] = bind(t.reached[i])
+	}
+	t.goLoops = append(t.goLoops, goLoop{at: j.term, lo: lo.term, hi: hi.term, sort: is, strs: s.Strings, pc: pc0, mark: defMark, nested: true, params: n.names, psorts: n.sorts, depth: n.depth})
+	if results != nil && !n.on && !t.inContract && t.lamDepth == 0 {
+		sym := t.define("go_ret", val{term: and(pc0, done), sort: boolSort}).term
+		t.goTraces = append(t.goTraces, goTrace{sym: sym, text: fmt.Sprintf("%s returned in the loop at %s", fr.f.Qualified, s.At), after: len(t.pendings)})
+	}
+	return done, results, env, nil
+}
+
+// holdsLoop reports whether the statements hold a loop. A search that holds
+// one is said by recursion, as a search inside a loop is (see goNest): with
+// quantifiers, the solver would instantiate them with the inner loop's
+// recursive functions at indexes of its own, unfolding them without end.
+func holdsLoop(stmts []goreader.Stmt) bool {
+	for _, s := range stmts {
+		switch s := s.(type) {
+		case *goreader.For:
+			return true
+		case *goreader.If:
+			if holdsLoop(s.Then) || holdsLoop(s.Else) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // constantStep reports whether the body leaves in the variable acc what acc

@@ -374,12 +374,20 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 			return nil, fmt.Errorf("error: %s has an obligation of kind %s, which a run of it alone does not meet", f.Qualified, p.kind)
 		}
 		fl := goFail{kind: kind, desc: p.desc, limit: goModelLimit[p.kind]}
+		goal := p.goal
+		var chain []goLoop
 		for _, l := range t.goLoops {
-			if !slices.Contains(strings.FieldsFunc(p.goal, func(r rune) bool { return r == '(' || r == ')' || unicode.IsSpace(r) }), l.at) {
-				continue
+			if slices.Contains(strings.FieldsFunc(p.goal, func(r rune) bool { return r == '(' || r == ')' || unicode.IsSpace(r) }), l.at) {
+				chain = append(chain, l)
 			}
+		}
+		if len(chain) > 0 {
 			fl.inLoop = true
-			if l.fold {
+			slices.SortStableFunc(chain, func(a, b goLoop) int { return a.depth - b.depth })
+			if goal, err = t.failsInside(chain, goal); err != nil {
+				return nil, fmt.Errorf("error: %s: %w", f.Qualified, err)
+			}
+			if l := chain[0]; l.fold {
 				// The goal with the index given and the variables of the fold
 				// as it leaves them there: the definitions of the body
 				// name the index and the variables, so they are written in
@@ -391,10 +399,10 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 				}
 				fl.at = t.fresh("fails_at")
 				fl.loop = l
-				t.defs = append(t.defs, fmt.Sprintf("(define-fun %s ((%s %s)) Bool (let (%s) %s))", fl.at, k, l.sort.smt(), strings.Join(binds, " "), t.letIn(l.mark, p.goal)))
+				t.defs = append(t.defs, fmt.Sprintf("(define-fun %s ((%s %s)) Bool (let (%s) %s))", fl.at, k, l.sort.smt(), strings.Join(binds, " "), t.letIn(l.mark, goal)))
 			}
 		}
-		fl.sym = t.define("fails", val{term: p.goal, sort: boolSort}).term
+		fl.sym = t.define("fails", val{term: goal, sort: boolSort}).term
 		m.fails = append(m.fails, fl)
 	}
 	m.bytes = t.declared["byte_at"]
@@ -406,6 +414,65 @@ func modelGo(f *goreader.Func, unroll int) (*goModelOf, error) {
 	// only slow the solver down, as it searches for how far to unfold.
 	m.head = stripMarked(t.head(f.Qualified, "its model", nil, nil), lemmaMark, boundMark, instanceMark, opaqueMark, loopMark)
 	return m, nil
+}
+
+// failsInside is the goal of an obligation in the loops of chain, the
+// outermost first, each inside the one before, as a goal of the outermost
+// loop's index alone, or of none where that loop is a search by recursion: an obligation in a loop inside another breaks at an
+// index of the outer one where it breaks at some index of the inner one,
+// which a function of the inner index says by recursion, from the inner
+// loop's start to its bound, with the outer loops' symbols its parameters
+// (see goNest). The inner loop is then evaluated on the input as a fold is,
+// not searched for an index by the solver.
+func (t *translator) failsInside(chain []goLoop, goal string) (string, error) {
+	for i, l := range chain {
+		if l.depth != i {
+			return "", fmt.Errorf("an obligation in a loop inside a loop is not in each loop it is inside of (%d loops, one inside %d)", len(chain), l.depth)
+		}
+	}
+	top := chain[0].mark
+	// The outermost loop is said so too where it is a search by recursion:
+	// the goal is then of the input alone. A fold, or a search with
+	// quantifiers, is asked at its own index (see evalOne).
+	last := 1
+	if chain[0].nested {
+		last = 0
+	}
+	for i := len(chain) - 1; i >= last; i-- {
+		l := chain[i]
+		k, fn := t.fresh("k"), t.fresh("fails_in")
+		binds := []string{fmt.Sprintf("(%s %s)", l.at, k)}
+		args := ""
+		var params strings.Builder
+		for p, name := range l.params {
+			args += " " + name
+			fmt.Fprintf(&params, " (%s %s)", name, l.psorts[p].smt())
+		}
+		for a, acc := range l.accs {
+			binds = append(binds, fmt.Sprintf("(%s (%s %s%s))", acc, l.uptos[a], k, args))
+		}
+		lt := "bvult"
+		if l.sort.signed {
+			lt = "bvslt"
+		}
+		body := fmt.Sprintf("(ite (%s %s %s) (or (let (%s) %s) (%s (bvadd %s %s)%s)) false)", lt, k, l.hi, strings.Join(binds, " "), t.letIn(top, goal), fn, k, bvLit(1, l.sort), args)
+		body = goNest{on: true, mark: top}.within(t, l.mark, body)
+		t.defs = append(t.defs, fmt.Sprintf("(define-fun-rec %s ((%s %s)%s) Bool %s)", fn, k, l.sort.smt(), params.String(), body))
+		goal = fmt.Sprintf("(%s %s%s)", fn, l.lo, args)
+	}
+	if last == 1 && len(chain) > 1 {
+		// The outermost index is in range where the goal holds: said first,
+		// the solver asked of an index outside the range sees that the goal
+		// fails there, rather than unfold the inner loops at it, whose bounds
+		// are unknown there.
+		l := chain[0]
+		lt, le := "bvult", "bvule"
+		if l.sort.signed {
+			lt, le = "bvslt", "bvsle"
+		}
+		goal = and(fmt.Sprintf("(%s %s %s)", le, l.lo, l.at), fmt.Sprintf("(%s %s %s)", lt, l.at, l.hi), goal)
+	}
+	return goal, nil
 }
 
 // eval evaluates the model at each input with z3, a script for each, run a
