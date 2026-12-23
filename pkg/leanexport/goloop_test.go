@@ -264,7 +264,6 @@ func TestAGoLoopVerifyDoesNotReadIsRefusedWithItsReason(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ goSrc, why string }{
 		"a condition only": {"func F(n int) int {\n\tfor n > 0 {\n\t\tn--\n\t}\n\treturn n\n}\n", "a loop with only a condition is not read"},
-		"break":            {"func F(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\tif i > 3 {\n\t\t\tbreak\n\t\t}\n\t\ts += i\n\t}\n\treturn s\n}\n", "break is not read"},
 		"recursion":        {"func F(n int) int {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\tfor i := range n {\n\t\tif i > 5 {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn F(n - 1)\n}\n", "a function that calls itself, directly or through others, is not read when it has a loop"},
 	} {
 		t.Run(name, func(t *testing.T) {

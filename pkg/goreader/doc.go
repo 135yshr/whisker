@@ -37,8 +37,9 @@
 //     whose bound does not read i and whose body assigns neither i nor x. A
 //     body that assigns nothing declared outside it may return (a search); one
 //     that assigns variables declared outside it carries them from one
-//     iteration to the next (a fold, see For). Not a loop in a loop, nor break
-//     or continue.
+//     iteration to the next (a fold, see For). A loop may be inside a loop,
+//     and its body may break or continue, without a label, but not break in
+//     a switch.
 //   - expressions: integer and bool values, + - * / % & | ^ &^ << >>, unary - ^
 //     !, comparisons, && and || (short-circuit), conversions between integer
 //     types, and constants and iota, which are folded to the value go/types

@@ -265,7 +265,9 @@ func TestRejectedConstructsAreRefusedWithAReason(t *testing.T) {
 		{"no result", "func F(a int) {}", "3", "a function that returns nothing is not read"},
 		{"variadic", "func F(a ...int) int { return 0 }", "3", "a variadic function is not read"},
 		{"panic with a value", "func F(a int) int {\n\tpanic(a)\n}", "4", "panic with a value that is not a constant is not read"},
-		{"break", "func F(a int) int {\n\tswitch a {\n\tcase 1:\n\t\tbreak\n\t}\n\treturn a\n}", "6", "break is not read"},
+		{"break", "func F(a int) int {\n\tswitch a {\n\tcase 1:\n\t\tbreak\n\t}\n\treturn a\n}", "6", "break in a switch is not read"},
+		{"break with a label", "func F(a int) int {\nouter:\n\tfor i := 0; i < a; i++ {\n\t\tfor j := 0; j < a; j++ {\n\t\t\tif j > i {\n\t\t\t\tbreak outer\n\t\t\t}\n\t\t}\n\t}\n\treturn a\n}", "4", "a label is not read"},
+		{"break in a switch in a loop", "func F(a int) int {\n\tfor i := 0; i < a; i++ {\n\t\tswitch i {\n\t\tcase 1:\n\t\t\tbreak\n\t\t}\n\t}\n\treturn a\n}", "7", "break in a switch is not read"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

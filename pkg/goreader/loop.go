@@ -219,6 +219,7 @@ type loopFrame struct {
 	accs        []string
 	accVars     []*types.Var
 	stringsRead bool
+	switches    int
 }
 
 // loopBody reads the body of a loop, a search or a fold (see For); head comes
@@ -227,17 +228,18 @@ type loopFrame struct {
 // too are what it assigns as well.
 func (t *fn) loopBody(pos token.Pos, name string, vt Type, from, to Expr, body *ast.BlockStmt, head []Stmt) (*For, []*types.Var) {
 	if t.loop != nil {
-		t.outer = append(t.outer, loopFrame{t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead})
+		t.outer = append(t.outer, loopFrame{t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead, t.switches})
 	}
-	t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead = body, pos, nil, nil, t.rangeStrings
+	outside := t.switches
+	t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead, t.switches = body, pos, nil, nil, t.rangeStrings, 0
 	t.rangeStrings = false
 	stmts := t.appendBlock(head, body.List)
 	accs, vars, strs := t.accs, t.accVars, t.stringsRead
-	t.loop, t.accs, t.accVars, t.stringsRead = nil, nil, nil, false
+	t.loop, t.accs, t.accVars, t.stringsRead, t.switches = nil, nil, nil, false, outside
 	if n := len(t.outer); n > 0 {
 		l := t.outer[n-1]
 		t.outer = t.outer[:n-1]
-		t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead = l.body, l.at, l.accs, l.accVars, l.stringsRead || strs
+		t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead, t.switches = l.body, l.at, l.accs, l.accVars, l.stringsRead || strs, l.switches
 		for i, v := range vars {
 			t.carry(v, accs[i])
 		}
@@ -281,4 +283,26 @@ func (t *fn) increments(s ast.Stmt, v *types.Var) bool {
 		return exact && one == 1
 	}
 	return false
+}
+
+// branch reads break and continue, without a label, in the body of a loop and
+// not in a switch inside it: a break there leaves the switch.
+func (t *fn) branch(s *ast.BranchStmt) Stmt {
+	at := t.pos(s.Pos())
+	if s.Tok != token.BREAK && s.Tok != token.CONTINUE {
+		t.reject(s.Pos(), "%s is not read", s.Tok)
+	}
+	if s.Label != nil {
+		t.reject(s.Pos(), "%s with a label is not read", s.Tok)
+	}
+	if s.Tok == token.BREAK && t.switches > 0 {
+		t.reject(s.Pos(), "break in a switch is not read")
+	}
+	if t.loop == nil {
+		t.reject(s.Pos(), "%s is not read", s.Tok)
+	}
+	if s.Tok == token.BREAK {
+		return &Break{At: at}
+	}
+	return &Continue{At: at}
 }

@@ -224,8 +224,8 @@ func (r *Rejection) Error() string {
 	return s
 }
 
-// Stmt is a statement that is read: an Assign, an If, a Return, a Panic or a
-// For.
+// Stmt is a statement that is read: an Assign, an If, a Return, a Panic, a
+// For, or a Break or a Continue in the body of a For.
 type Stmt interface{ stmt() }
 
 // Assign sets Targets to Values. With as many values as targets the assignment
@@ -260,15 +260,16 @@ type Panic struct {
 
 // For is a loop: Body runs with Var (a name of its own, "_" when it has none)
 // at From, From+1, ... up to To, To left out, stopping at the first iteration
-// that returns or panics. To is worked out once, before the loop: nothing in
+// that returns, panics or breaks. To is worked out once, before the loop: nothing in
 // the body changes what it reads (a bound that reads a variable the body
 // assigns is not read).
 //
 // Accs are the variables declared outside the loop that its body assigns, in
 // the order the body first assigns them. With none, nothing lives on after an
 // iteration, and the loop is a search: the first index where its body returns,
-// or none. With some, the loop is a fold: each iteration starts from what the
-// one before left in them.
+// or none (a break ends it with none). With some, the loop is a fold: each
+// iteration starts from what the one before left in them, and a break leaves
+// them as they are where it is.
 type For struct {
 	Var      string
 	VarType  Type
@@ -282,11 +283,21 @@ type For struct {
 	At      Pos
 }
 
-func (*Assign) stmt() {}
-func (*For) stmt()    {}
-func (*If) stmt()     {}
-func (*Return) stmt() {}
-func (*Panic) stmt()  {}
+// Break ends the loop it is in, the innermost; what the variables the loop
+// carries hold there is what they hold after it.
+type Break struct{ At Pos }
+
+// Continue ends the iteration it is in, of the innermost loop: the next one
+// starts from what the variables the loop carries hold there.
+type Continue struct{ At Pos }
+
+func (*Assign) stmt()   {}
+func (*Break) stmt()    {}
+func (*Continue) stmt() {}
+func (*For) stmt()      {}
+func (*If) stmt()       {}
+func (*Return) stmt()   {}
+func (*Panic) stmt()    {}
 
 // Expr is an expression that is read.
 type Expr interface {

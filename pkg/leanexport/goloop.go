@@ -43,6 +43,15 @@ import (
 // giving some of what the inner one gives. A search inside a fold would
 // return from the fold, and is not written, as a fold that returns is not.
 //
+// A continue in the body ends the iteration where it is: it is written as the
+// end of the body is, the call of the definition at k + 1 with what the loop
+// carries there. A break ends the loop: it is written as the definition's
+// else branch is, what a fold carries there, or none of a search, which then
+// goes on after the loop as if no iteration had returned. Both refer to the
+// innermost loop, whose definition they are written in, and the statements
+// after an if one of whose branches breaks or continues run in its other
+// branch only, as the if is written with them in each branch that runs on.
+//
 // Where the body stops (an index out of range, a division by zero, a panic,
 // a call that can stop), the definition gives .error and is written into an
 // Except, as a function is (see except.go). It decreases b - k at each call,
@@ -252,19 +261,15 @@ func (t *goTranslator) loopDef(s *goreader.For, lean string, signed bool) (*goLo
 	args = append(args, l.hi)
 	text = strings.ReplaceAll(text, loopArgs, strings.Join(args, " "))
 
-	end, ret := "none", "Option "+atom(root.b.ret)
+	ret := "Option " + atom(root.b.ret)
 	if len(l.accs) > 0 {
-		names := make([]string, len(l.accs))
 		typs := make([]string, len(l.accs))
 		for i, a := range l.accs {
-			names[i], typs[i] = a.name, a.typ
+			typs[i] = a.typ
 		}
-		end, ret = strings.Join(names, ", "), strings.Join(typs, " × ")
-		if len(names) > 1 {
-			end = "(" + end + ")"
-		}
+		ret = strings.Join(typs, " × ")
 	}
-	sub.b.term = fmt.Sprintf("if %s < %s then\n%s\nelse\n%s", l.counter, l.hi, indent(head+text), indent(sub.pure(nil, end)))
+	sub.b.term = fmt.Sprintf("if %s < %s then\n%s\nelse\n%s", l.counter, l.hi, indent(head+text), indent(sub.pure(nil, l.end())))
 	sub.b.params = append(slices.Clone(d.fixed), param{name: l.hi, typ: counterType}, param{name: l.counter, typ: counterType})
 	sub.b.params = append(sub.b.params, l.accs...)
 	sub.b.ret = ret
@@ -308,6 +313,22 @@ func (t *goTranslator) readAll(d *goLoopDef) {
 	for _, a := range d.accs {
 		t.reads[a.name] = true
 	}
+}
+
+// end writes what a loop gives where it ends, past its last index or at a
+// break: none of a search, and what a fold carries, as it is there.
+func (l *goLoop) end() string {
+	if len(l.accs) == 0 {
+		return "none"
+	}
+	names := make([]string, len(l.accs))
+	for i, a := range l.accs {
+		names[i] = a.name
+	}
+	if len(names) > 1 {
+		return "(" + strings.Join(names, ", ") + ")"
+	}
+	return names[0]
 }
 
 // next writes the end of a loop's body: the call of its definition at the

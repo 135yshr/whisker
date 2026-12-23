@@ -636,6 +636,21 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			return out, nil
 		case *goreader.For:
 			return t.forLoop(s, rest)
+		case *goreader.Continue:
+			// A continue ends the iteration: the next one starts from what
+			// the loop carries here, and the statements after it are not
+			// reached.
+			if t.loop == nil {
+				return "", unsup("%s: a continue outside a loop is not supported", s.At)
+			}
+			return t.next(), nil
+		case *goreader.Break:
+			// A break ends the loop: a fold gives what it carries here, and
+			// a search gives none, as if it had run to its end.
+			if t.loop == nil {
+				return "", unsup("%s: a break outside a loop is not supported", s.At)
+			}
+			return t.pure(t.st.take(), t.loop.end()), nil
 		default:
 			return "", unsup("it has a statement (%T) that is not supported", s)
 		}
