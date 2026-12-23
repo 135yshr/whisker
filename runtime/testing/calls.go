@@ -146,16 +146,17 @@ func answer(byName map[string]CallTarget, line string) string {
 	}
 	// An argument that no program could make, a record breaking the clauses of
 	// its type, is refused as one the function's own requires refuses is.
-	if f := callProp(func(a ...rt.Value) rt.Value {
-		for i, v := range a {
+	_, unmet, broken := drawInput(func() []rt.Value {
+		for i, v := range args {
 			checkDecoded(t.TypeNames[i], v)
 		}
-		return rt.NewUnit()
-	}, args); f != nil {
-		if f.Violation != nil && f.Violation.Kind == rt.KindRequires {
-			return CallRefused
-		}
-		return answerFailure(f)
+		return args
+	})
+	if unmet != "" {
+		return CallRefused
+	}
+	if broken != nil {
+		return answerFailure(broken)
 	}
 	var result rt.Value
 	entry.Store(&t.Name)

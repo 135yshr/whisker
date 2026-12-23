@@ -17,8 +17,9 @@ import (
 const clauseTries = 100
 
 // unmetClauses is what a generator panics with when it drew no value of a
-// type that meets its clauses: the input it was part of is dropped, as one a
-// function's requires refuses is.
+// type that meets its clauses, and checkDecoded when a value it was given does
+// not: the input it was part of is dropped, as one a function's requires
+// refuses is.
 type unmetClauses struct {
 	// clause is the clause that refused the last value, and of which type.
 	clause string
@@ -59,11 +60,13 @@ func onlyMet(g *Gen, decl TypeDecl) {
 		}
 		panic(unmetClauses{refused})
 	}
-	// Shrinking does not leave the values that can be made.
+	// Shrinking does not leave the values that can be made. One whose check
+	// stops on a failure of its own is not offered either: raised from here,
+	// that failure would take the place of the one being shrunk.
 	g.Shrink = func(v rt.Value) []rt.Value {
 		var out []rt.Value
 		for _, c := range shrink(v) {
-			if meets(decl.Type, decl.Check, c) == "" {
+			if holds(decl.Check, c) {
 				out = append(out, c)
 			}
 		}
@@ -71,9 +74,21 @@ func onlyMet(g *Gen, decl TypeDecl) {
 	}
 }
 
+// holds reports whether check passes v: it does not when a clause does not
+// hold, nor when checking stops some other way.
+func holds(check func(rt.Value), v rt.Value) (ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			ok = false
+		}
+	}()
+	check(v)
+	return true
+}
+
 // drawInput runs draw, which makes the arguments of one input. When a type's
-// clauses could not be met, unmet names one and there is no input. fail is a
-// clause that stopped with a failure of its own.
+// clauses could not be met, or refuse a value it was given, unmet names one and
+// there is no input. fail is a clause that stopped with a failure of its own.
 func drawInput(draw func() []rt.Value) (args []rt.Value, unmet string, fail *Failure) {
 	fail = callProp(func(...rt.Value) rt.Value {
 		defer func() {
@@ -93,7 +108,9 @@ func drawInput(draw func() []rt.Value) (args []rt.Value, unmet string, fail *Fai
 
 // checkDecoded puts every record with clauses in v, a value of the type named,
 // through its check, what a value holds before the value itself, as a program
-// that made it would have.
+// that made it would have. A record its own clause refuses panics with
+// unmetClauses, which drawInput answers as unmet; anything else that stops a
+// check is a failure of the program, as in meets.
 func checkDecoded(typeName string, v rt.Value) {
 	if n, ok := parseType(typeName); ok {
 		checkNode(n, v)
@@ -149,6 +166,8 @@ func checkDeclared(name string, x *rt.Struct) {
 		checkDecoded(f.Type, x.Fields[f.Name])
 	}
 	if decl.Check != nil {
-		decl.Check(x)
+		if refused := meets(decl.Type, decl.Check, x); refused != "" {
+			panic(unmetClauses{refused})
+		}
 	}
 }
