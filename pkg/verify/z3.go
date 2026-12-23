@@ -215,9 +215,12 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 					model, inGo = found, at
 				default:
 					if rep.Status == Proved {
+						// The input is kept for a run of the function to decide.
+						args, raw, runes := modelArgs(v.Params, model)
 						rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
 							Detail: fmt.Sprintf("the solver found %s, but it could not be shown that a program can make this input and breaks on it, so this may not be a real counterexample",
-								formatModel(v.Params, model))}
+								formatModel(v.Params, model)),
+							Args: args, Raw: raw, Runes: runes}
 					}
 					continue
 				}
