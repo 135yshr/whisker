@@ -95,6 +95,15 @@ func TestABuiltinInsideAnotherSeesEachElement(t *testing.T) {
 			body:   "fold(xs, 0, fn(a, x) { if len(filter(ys, fn(y) { y == x })) == 1 { a % 10 * 10 + 1 } else { a % 10 * 10 + 2 } })",
 			result: "12",
 		},
+		"the keys of a dict of the element": {
+			body:   "len(filter(xs, fn(x) { filter(keys({\"a\": x}), fn(k) { x == 2 && k == \"a\" }) == [] }))",
+			result: "1",
+		},
+		"values of a type with clauses": {
+			decls:  "type Range struct { lo Int, hi Int }\n  requires lo <= hi\n\n",
+			body:   "fold(map(xs, fn(x) { len(filter(map(ys, fn(y) { Range(x, x + y) }), fn(r) { r.lo == 123456 })) }), 0, fn(a, b) { a * 10 + b })",
+			result: "10",
+		},
 		"filter in fold, by the accumulator alone": {
 			requires: "xs == [0, 0] && ys == [0]", args: "[0, 0], [0]",
 			body:   "fold(xs, 0, fn(a, x) { a % 10 * 10 + len(filter(ys, fn(y) { y == a })) + 1 })",
@@ -149,6 +158,15 @@ func TestAnObligationInTheInnerFunctionDependsOnTheOuterElement(t *testing.T) {
 		"a requires of a callee": {
 			decls: pos, body: "map(ys, fn(y) { pos(y - x) })", good: "[5, 6]", bad: "[5, 60]",
 			violates: "the call pos(y - x) satisfies requires n > 0 of pos",
+		},
+		"a divisor in a function of the keys": {
+			body: "if filter(keys({\"a\": 1}), fn(k) { 10 / x == 99 }) == [] { [x] } else { [x, x] }", good: "[5, 2]", bad: "[5, 0]",
+			violates: "the divisor in 10 / x is not zero",
+		},
+		"a clause of a type": {
+			decls: "type Range struct { lo Int, hi Int }\n  requires lo <= hi\n\n",
+			body:  "map(ys, fn(y) { Range(x, y) })", good: "[5, 6]", bad: "[5, 60]",
+			violates: "the call Range(x, y) satisfies requires lo <= hi of Range",
 		},
 		"a divisor of the accumulator": {
 			body: "[fold([10, 10], 0, fn(b, y) { b + y / (x - b) })]", good: "[50, 20]", bad: "[50, 3]",
