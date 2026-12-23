@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // GoSnapshot is what a build of a program reads of the Go the user writes, as
@@ -162,6 +163,33 @@ func isBuildInput(name string) bool {
 	return name == "go.mod" || name == "go.sum" || name == "modules.txt"
 }
 
+// embedPatterns reads the patterns of a go:embed line as Go does: words, or Go
+// strings, which may hold spaces. What follows a string that does not end is
+// left out, as go build refuses the line.
+func embedPatterns(line string) []string {
+	var patterns []string
+	for line = strings.TrimSpace(line); line != ""; line = strings.TrimSpace(line) {
+		if line[0] == '"' || line[0] == '`' {
+			quoted, err := strconv.QuotedPrefix(line)
+			if err != nil {
+				break
+			}
+			pattern, err := strconv.Unquote(quoted)
+			if err != nil {
+				break
+			}
+			patterns, line = append(patterns, pattern), line[len(quoted):]
+			continue
+		}
+		end := strings.IndexFunc(line, unicode.IsSpace)
+		if end < 0 {
+			end = len(line)
+		}
+		patterns, line = append(patterns, line[:end]), line[end:]
+	}
+	return patterns
+}
+
 // addEmbedded adds the files the go:embed lines of src, a Go file in dir,
 // name: what is in them is built into the program.
 func addEmbedded(files map[string]goFileState, dir string, src []byte) error {
@@ -170,10 +198,7 @@ func addEmbedded(files map[string]goFileState, dir string, src []byte) error {
 		if !ok {
 			continue
 		}
-		for _, pattern := range strings.Fields(patterns) {
-			if quoted, err := strconv.Unquote(pattern); err == nil {
-				pattern = quoted
-			}
+		for _, pattern := range embedPatterns(patterns) {
 			matches, err := filepath.Glob(filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(pattern, "all:"))))
 			if err != nil {
 				continue // a pattern go build refuses too
