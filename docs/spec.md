@@ -2303,8 +2303,9 @@ Three tools use contracts:
   are, and a search `none`. A
   fold whose body also returns, a search inside a fold among them, which
   `verify` does not read either, and a range over the runes of a string are
-  not written yet; a loop `verify` does not read at all (`for cond { }`,
-  `break` with a label) leaves the Go function not pure, and the program does not check,
+  not written yet; a loop with only a condition (`for cond { }`) is not written yet
+  either; a loop `verify` does not read at all (`for { }`, `break` with a
+  label) leaves the Go function not pure, and the program does not check,
   with the reason `verify` gives.
 
   A Go function of several results gives their product (`Int64 × Int64`), and
@@ -4127,7 +4128,11 @@ What is read:
   starts from what the variables it carries hold there; a `break` ends the
   loop, a fold with the variables as they are there and a search having found
   nothing. Both are of the innermost loop; a `break` in a `switch`, which
-  leaves the `switch`, is not read;
+  leaves the `switch`, is not read. A loop with only a condition,
+  `for cond { ... }`, is read outside any loop: its body runs while `cond`
+  holds, each iteration from what the one before left in the variables
+  declared outside it that it assigns, and may `return`, `break` and
+  `continue`;
 - `const` and `iota`, in a package or in a function;
 - integer and `bool` values, `+ - * / % & | ^ &^ << >>`, the unary `- ^ !`,
   comparisons, `&&` and `||` (which stop as Go's do), and conversions between
@@ -4200,8 +4205,8 @@ What is read:
   `replace`, is another module and is not read.
 
 What is not read, and the reason the error gives: a loop of another form
-(`for cond {}`, `for {}`, `for i := 0; ; i++`, `break` or `continue` with
-a label, `break` in a `switch`, a loop that assigns its own `i` or `x`, a bound that reads a variable the body
+(`for {}`, `for i := 0; ; i++`, a loop with only a condition inside a loop,
+`break` or `continue` with a label, `break` in a `switch`, a loop that assigns its own `i` or `x`, a bound that reads a variable the body
 assigns (Go reads it again before each iteration), a condition other than `i <` a
 bound, a post statement other than `i++`, and a call in a loop of a function
 with a loop of its own), a `range` over anything but an integer, a slice, an array or a string, a range over a
@@ -4640,7 +4645,7 @@ in a function that the one you called calls, the error names both, as
 path, as `(in loop.Sum, reached by top.K → viaLoop.Twice → loop.Sum)`:
 
 ```text
-error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as for i := a; i < b; i++ { ... }, for i := range n or for i, x := range xs, whose body may return or assign variables declared outside it); declare it as effect fn to let it have side effects
+error: function total is pure, so it cannot call loop.sum, which has side effects (loop/loop.go:5: a loop whose condition is not i < a bound that does not change is not read: a loop is read only as for i := a; i < b; i++ { ... }, for i := range n, for i, x := range xs or for cond { ... }, whose body may return or assign variables declared outside it); declare it as effect fn to let it have side effects
 ```
 
 A Go change that makes a function unreadable (a loop's condition changed to `i < len(xs)` where the body appends to `xs`) makes the
@@ -4760,7 +4765,34 @@ solver gives up on the quantifiers that say what such a loop is when a string
 is in them, so the comparison with Go, which has the input in hand, says the
 loop at each index of the input instead, and a proof that holds is made as for
 any loop, while a broken one, whose counterexample the solver cannot build, is
-`unknown`. The loop is said once, so it is not said for each
+`unknown`.
+
+A loop with only a condition (`for n > 0 { n /= 2; c++ }`) is a fold over the
+count of its iterations, which nothing bounds: each variable it carries is a
+function of the count, and the loop halts at the first count where the
+iteration returns, panics or breaks, `cond` failing among them. What the
+body asks is asked at every count up to that one. That the loop ends is an
+obligation of its own: a measure that falls at every iteration that runs on
+to another is looked for among simple ones, `b - a` for a condition `a < b`
+(`a <= b`, and `a - b` for `a > b`, both for `a != b`, in a conjunction too),
+each integer the loop carries, and the length of each slice or string it
+carries, and the solver shows that one of them falls. Each is a fixed-width
+integer, which cannot fall for ever in its order: a difference and an unsigned
+integer fall as unsigned numbers, a signed integer and a length as signed
+ones, so `n--` down to a negative bound is a measure too. Where it cannot, the loop may not end, and what rests on it is not
+proved: the answer is `unknown`, naming the loop (`the loop of lib.Spin at
+lib/lib.go:33 ends`, with `it may not end` where the solver found an
+iteration that falls by none of them). Each obligation after the loop may
+assume that it ends, so a counterexample is a run that ends. Without an
+invariant the solver knows nothing of the variables after a loop over an
+input it does not know, so a fact about them is `unknown`; on an input it
+can work out (`lib.halve(8)`, `lib.find([5, 7, 9], 7)`), the loop is run
+through and the fact is proved. A loop inside a loop with only a condition is
+not supported yet (`a loop inside a loop with only a condition (in lib.F) is
+not supported yet`). The comparison with Go runs such a loop as it runs the
+others.
+
+The loop is said once, so it is not said for each
 element where a function is given to `map`, `filter` or `fold`: a Go loop
 reached there, through a lambda or a named function, is refused (`a loop of Go
 (in lib.HasA, lib/lib.go:4) in a function given to map, filter or fold is not

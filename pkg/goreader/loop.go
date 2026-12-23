@@ -10,17 +10,18 @@ import (
 )
 
 // searchLoop says what a loop that is read is.
-const searchLoop = "a loop is read only as for i := a; i < b; i++ { ... }, for i := range n or for i, x := range xs, whose body may return or assign variables declared outside it"
+const searchLoop = "a loop is read only as for i := a; i < b; i++ { ... }, for i := range n, for i, x := range xs or for cond { ... }, whose body may return or assign variables declared outside it"
 
 // forStmt reads `for i := a; i < b; i++ { ... }`: i is declared by the loop
 // and assigned by nothing but its post statement, b does not read i, and the
-// body is read as a search or a fold (see For).
-func (t *fn) forStmt(s *ast.ForStmt) *For {
+// body is read as a search or a fold (see For). A loop with only a condition is
+// a While (see whileStmt).
+func (t *fn) forStmt(s *ast.ForStmt) Stmt {
 	if s.Init == nil && s.Post == nil {
 		if s.Cond == nil {
 			t.reject(s.Pos(), "a loop without a condition is not read: %s", searchLoop)
 		}
-		t.reject(s.Pos(), "a loop with only a condition is not read: %s", searchLoop)
+		return t.whileStmt(s)
 	}
 	init, ok := s.Init.(*ast.AssignStmt)
 	if !ok || init.Tok != token.DEFINE || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
@@ -57,6 +58,20 @@ func (t *fn) forStmt(s *ast.ForStmt) *For {
 		}
 	}
 	return loop
+}
+
+// whileStmt reads `for cond { ... }`, outside any loop: cond is read in the
+// loop, as its body is, since Go works it out before each iteration.
+func (t *fn) whileStmt(s *ast.ForStmt) *While {
+	if t.loop != nil {
+		t.reject(s.Pos(), "a loop with only a condition inside a loop is not read: %s", searchLoop)
+	}
+	var cond Expr
+	stmts, accs, strs, _ := t.inLoop(s.Pos(), s.Body, func() []Stmt {
+		cond = t.expr(s.Cond)
+		return t.block(s.Body.List)
+	})
+	return &While{Cond: cond, Body: stmts, Accs: accs, Strings: strs, At: t.pos(s.Pos())}
 }
 
 // rangeStmt reads `for i := range n` with n an integer, which is
@@ -227,25 +242,34 @@ type loopFrame struct {
 // outside it that the body assigns. In a loop, those declared outside that one
 // too are what it assigns as well.
 func (t *fn) loopBody(pos token.Pos, name string, vt Type, from, to Expr, body *ast.BlockStmt, head []Stmt) (*For, []*types.Var) {
+	stmts, accs, strs, vars := t.inLoop(pos, body, func() []Stmt { return t.appendBlock(head, body.List) })
+	return &For{Var: name, VarType: vt, From: from, To: to, Body: stmts, Accs: accs, Strings: strs, At: t.pos(pos)}, vars
+}
+
+// inLoop reads, with read, the loop at pos whose body is body, and answers
+// what read gives, the variables declared outside the loop that it assigns, by
+// name and as objects, and whether it reads an element of a slice that is or
+// holds a string.
+func (t *fn) inLoop(pos token.Pos, body *ast.BlockStmt, read func() []Stmt) (stmts []Stmt, accNames []string, strs bool, accVars []*types.Var) {
 	if t.loop != nil {
 		t.outer = append(t.outer, loopFrame{t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead, t.switches})
 	}
 	outside := t.switches
 	t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead, t.switches = body, pos, nil, nil, t.rangeStrings, 0
 	t.rangeStrings = false
-	stmts := t.appendBlock(head, body.List)
-	accs, vars, strs := t.accs, t.accVars, t.stringsRead
+	stmts = read()
+	accNames, accVars, strs = t.accs, t.accVars, t.stringsRead
 	t.loop, t.accs, t.accVars, t.stringsRead, t.switches = nil, nil, nil, false, outside
 	if n := len(t.outer); n > 0 {
 		l := t.outer[n-1]
 		t.outer = t.outer[:n-1]
 		t.loop, t.loopAt, t.accs, t.accVars, t.stringsRead, t.switches = l.body, l.at, l.accs, l.accVars, l.stringsRead || strs, l.switches
-		for i, v := range vars {
-			t.carry(v, accs[i])
+		for i, v := range accVars {
+			t.carry(v, accNames[i])
 		}
 	}
 	t.f.Loops = true
-	return &For{Var: name, VarType: vt, From: from, To: to, Body: stmts, Accs: accs, Strings: strs, At: t.pos(pos)}, vars
+	return stmts, accNames, strs, accVars
 }
 
 // isVar reports whether e is the variable v.

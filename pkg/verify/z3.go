@@ -130,6 +130,20 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 			return Report{Func: v.Func, Status: Unknown, Violates: o.Description,
 				Detail: "the solver found a violation, but not for strings whose bytes are what Go reads of them, so this may not be a real counterexample"}, nil
 		}
+		if o.Kind == endsKind && verdict != "unsat" {
+			// That a loop ends is not shown: it may not end, which is no
+			// counterexample, and what rests on it is not proved. Another
+			// obligation may still be broken by a real input, one on which
+			// the loop ends.
+			if rep.Status == Proved {
+				detail := fmt.Sprintf("it may not end: no measure tried falls at every iteration (the difference of the sides of a comparison in its condition, an integer it carries, the length of a slice or string it carries), so what rests on %s is not proved", o.Description[len("the "):])
+				if verdict != "sat" {
+					detail = fmt.Sprintf("the solver did not show it ends within %s, so what rests on it is not proved", timeout)
+				}
+				rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description, Detail: detail}
+			}
+			continue
+		}
 		switch verdict {
 		case "unsat":
 		case "sat":

@@ -836,6 +836,9 @@ type translator struct {
 	// expanded, and goDeep the path condition of the paths cut there.
 	goUnroll int
 	goDeep   string
+	// goModel is set where a Go function is translated alone, for the
+	// comparison with Go to evaluate (see modelGo).
+	goModel bool
 	// goPassed are the Go panics met outside a loop, each as the fact that
 	// it does not happen where it is met (see goObligation).
 	goPassed []string

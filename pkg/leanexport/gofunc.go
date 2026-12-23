@@ -482,6 +482,8 @@ func goNames(list []goreader.Stmt, into map[string]bool) {
 		case *goreader.For:
 			into[goIdent(s.Var)] = true
 			goNames(s.Body, into)
+		case *goreader.While:
+			goNames(s.Body, into)
 		}
 	}
 }
@@ -636,6 +638,10 @@ func (t *goTranslator) stmts(list []goreader.Stmt) (string, *unsupported) {
 			return out, nil
 		case *goreader.For:
 			return t.forLoop(s, rest)
+		case *goreader.While:
+			// What ends such a loop is a measure verify looks for, which a
+			// definition would be defined by: not written yet (see #248).
+			return "", unsup("%s: a loop with only a condition is not written yet", s.At)
 		case *goreader.Continue:
 			// A continue ends the iteration: the next one starts from what
 			// the loop carries here, and the statements after it are not

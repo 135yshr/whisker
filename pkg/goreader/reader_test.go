@@ -382,7 +382,7 @@ func TestCallsAreFollowedIntoOtherPackagesOfTheModule(t *testing.T) {
 		"calc/calc.go":     "package calc\n\nfunc Double(n int) int { return n * 2 }\n",
 		"lib/lib.go":       "package lib\n\nimport \"example.com/m/calc\"\n\nfunc F(n int) int { return calc.Double(n) + 1 }\n",
 		"deep/deep.go":     "package deep\n\nimport \"example.com/m/lib\"\n\nfunc G(n int) int { return lib.F(n) }\n",
-		"bad/bad.go":       "package bad\n\nfunc Loop(n int) int {\n\tfor n > 0 {\n\t\tn--\n\t}\n\treturn n\n}\n",
+		"bad/bad.go":       "package bad\n\nfunc Loop(n int) int {\n\tfor {\n\t\tif n <= 0 {\n\t\t\treturn n\n\t\t}\n\t\tn--\n\t}\n}\n",
 		"viabad/viabad.go": "package viabad\n\nimport \"example.com/m/bad\"\n\nfunc H(n int) int { return bad.Loop(n) }\n",
 		"viastd/viastd.go": "package viastd\n\nimport \"math/bits\"\n\nfunc S(n int) int { return bits.Len(7) }\n",
 	})
@@ -402,7 +402,7 @@ func TestCallsAreFollowedIntoOtherPackagesOfTheModule(t *testing.T) {
 	if rej == nil {
 		t.Fatal("a function calling a rejected one is rejected")
 	}
-	if !strings.HasPrefix(rej.Error(), "bad/bad.go:4: a loop with only a condition is not read") || !strings.Contains(rej.Error(), "bad.Loop") || !strings.Contains(rej.Error(), "viabad.H") {
+	if !strings.HasPrefix(rej.Error(), "bad/bad.go:4: a loop without a condition is not read") || !strings.Contains(rej.Error(), "bad.Loop") || !strings.Contains(rej.Error(), "viabad.H") {
 		t.Errorf("the reason points into the inner function: %q", rej.Error())
 	}
 
