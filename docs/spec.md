@@ -81,6 +81,7 @@ everywhere else:
 | `interface` | after `type Name` | retired: an error that says what to write instead |
 | `effect` | before `fn` (and in a function type or lambda) | a function with side effects |
 | `requires`, `ensures` | after a function's signature, before its body | a precondition, a postcondition |
+| `requires` | after a struct's body | a clause every value of the type meets ([Clauses of a type](#clauses-of-a-type)) |
 | `result` | inside an `ensures` clause | the value the function returns |
 | `go` | directly after `import` | the path names a Go package |
 | `invariant`, `at` | at the start of a line of the top level, `invariant pkg.fn at "file:line"` | an [invariant of a Go loop](#an-invariant-of-a-go-loop) |
@@ -1633,6 +1634,58 @@ the line needs. The `values` field holds the whole value, as it is.
 
 A clause that is itself an error (a function it called failed and the clause
 used `?`) is an ordinary error, passed on as it is.
+
+##### Clauses of a type
+
+A struct may say what holds of every value of it, with any number of `requires`
+clauses after its body, on lines of their own or on the line of the closing
+brace. A clause names the fields, and may carry a
+[requirement ID](#requirement-ids).
+
+```whisker
+fn ordered(lo Int, hi Int) Bool { lo <= hi }
+
+type Range struct { lo Int, hi Int }
+  requires ordered(lo, hi)
+  requires "RANGE-2": hi < 1000
+```
+
+Everything that makes a value of the type checks the clauses, in the order
+written:
+
+- a call of the constructor, `Range(1, 2)`, also written in a pipe;
+- the constructor used as a function value, `map(xs, Point)`, also when it is
+  applied to some of its arguments first;
+- a [record update](#record-update), `{ r | lo: 3 }`: all the fields it names are
+  replaced, and then the new value is checked once;
+- a Go program that hands a value to a [package](#a-go-package) written from the
+  file.
+
+A value that is read, matched or passed on is not checked again.
+
+A clause that does not hold is the same defect as a function's `requires` that
+does not hold. In its report the `kind` is `requires`, the `function` is the
+name of the type, and the `values` are the fields the clause names. The
+`position` is the name of the constructor where a call of it is written, the
+`{` of an update, and, for a call through a function value, the statement it is
+made from.
+
+A clause is a `Bool` with no effects, under the rules of a function's
+`requires`: it may not use `?` or `result`. It may not make a value of its own
+type, itself or through the functions it calls, since checking that value would
+run the clause again. A type with clauses is declared at the top level.
+
+Only a struct takes clauses, not a sum type, a new type or an alias, and it
+takes no `ensures`. Since `requires` is also an ordinary name, a line after a
+struct that begins with it is read as a clause unless it is a binding or an
+assignment (`requires := 4`). In a file that declares a function or a binding
+called `requires`, a line that begins with `requires` followed by `(`, `[`, `.`
+or `|>`, or that holds nothing else, uses that name instead.
+
+Generated inputs of `whisker test` are values that meet the clauses. A property
+or a contract for which nearly no value does is reported as `SKIP`.
+`whisker verify`, `whisker export lean` and `whisker prove` do not read a type's
+clauses yet: they skip a function that takes or makes a value of such a type.
 
 ##### Requirement IDs
 
@@ -5140,7 +5193,8 @@ receiver whose type it does not know keeps the run-time check.
 TypeDecl      = "type" identifier [ TypeParams ] ( AliasDecl | NewTypeDecl | StructDecl ) .
 AliasDecl     = "=" TypeExpr newline .
 NewTypeDecl   = TypeExpr newline .
-StructDecl    = "struct" "{" ( { Field [ "," ] newline } | { Variant [ "," ] newline } ) "}" .
+StructDecl    = "struct" "{" ( { Field [ "," ] newline } | { Variant [ "," ] newline } ) "}" { TypeClause } .
+TypeClause    = [ newline ] "requires" [ string ":" ] Expr .
 Field         = identifier TypeExpr .
 Variant       = identifier [ "=" ( [ "-" ] integer | string ) | "(" [ VariantField { "," VariantField } ] ")" ] .
 VariantField  = identifier [ TypeExpr ] .
@@ -5187,6 +5241,12 @@ type Point struct {
 p := Point(3, 7)
 print(p.x)          // 3
 ```
+
+The constructor is a function, so it can be bound, passed to another function
+and applied to some of its arguments first, as in `map(xs, Box)`.
+
+A struct may be followed by `requires` clauses, which every value of it meets
+(see [Clauses of a type](#clauses-of-a-type)). A sum type takes none.
 
 #### Sum Types
 
