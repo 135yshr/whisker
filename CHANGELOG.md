@@ -1,3 +1,9 @@
+# [v0.137.2](https://github.com/135yshr/whisker/compare/v0.137.1...v0.137.2) (2026-12-23)
+
+## 🐛 Bug Fixes
+- [`61f70cb`](https://github.com/135yshr/whisker/commit/61f70cb)  fix: a call that breaks a requires stops in the Lean model (#265) (Issues: [`#265`](https://github.com/135yshr/whisker/issues/265))
+- [`579359a`](https://github.com/135yshr/whisker/commit/579359a)  fix: prove says what a theorem rests on, and refuses none on a stop in its own requires (#265) (Issues: [`#265`](https://github.com/135yshr/whisker/issues/265))
+
 # [v0.137.1](https://github.com/135yshr/whisker/compare/v0.137.0...v0.137.1) (2026-12-23)
 
 ## 🐛 Bug Fixes
