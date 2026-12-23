@@ -1,3 +1,31 @@
+# [v0.138.0](https://github.com/135yshr/whisker/compare/v0.137.2...v0.138.0) (2026-12-23)
+
+## ✨ New Features
+- [`8e21dc1`](https://github.com/135yshr/whisker/commit/8e21dc1)  feat: the parser reads requires clauses on a struct type (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`4e91e2d`](https://github.com/135yshr/whisker/commit/4e91e2d)  feat: the checker holds type clauses to the rules of a precondition (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`a18014d`](https://github.com/135yshr/whisker/commit/a18014d)  feat: every value of a struct type meets its requires clauses (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`c69e635`](https://github.com/135yshr/whisker/commit/c69e635)  feat: fmt and lint read type clauses (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`22766a3`](https://github.com/135yshr/whisker/commit/22766a3)  feat: guard compares the clauses of a type (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`af7e968`](https://github.com/135yshr/whisker/commit/af7e968)  feat: verify proves the requires clauses of a type (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+
+## 🐛 Bug Fixes
+- [`fb530a5`](https://github.com/135yshr/whisker/commit/fb530a5)  fix: verify and export lean refuse a type with clauses until they read them (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`c367beb`](https://github.com/135yshr/whisker/commit/c367beb)  fix: a new type&#x27;s constructor named rather than called is a function 
+- [`f4c3ec3`](https://github.com/135yshr/whisker/commit/f4c3ec3)  fix: export lean writes no theorem of a caller that runs a type clause (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`f2bdccc`](https://github.com/135yshr/whisker/commit/f2bdccc)  fix: guard reads a contract over a type with clauses without stopping (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`e41c3b2`](https://github.com/135yshr/whisker/commit/e41c3b2)  fix: find a type&#x27;s clause that makes its own type through more of what it calls (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`25210ad`](https://github.com/135yshr/whisker/commit/25210ad)  fix: build a constructor or function handed on in a typed function (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`e28abe6`](https://github.com/135yshr/whisker/commit/e28abe6)  fix: see typed and destructured bindings of requires (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`2f9edbc`](https://github.com/135yshr/whisker/commit/2f9edbc)  fix: keep fields named reduce or fold in a type&#x27;s clause (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`da2ba2f`](https://github.com/135yshr/whisker/commit/da2ba2f)  fix: keep failures met in a type&#x27;s clauses apart from refusals (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`a987021`](https://github.com/135yshr/whisker/commit/a987021)  fix: read a renamed type that gained a clause as a rename in guard (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`c86448a`](https://github.com/135yshr/whisker/commit/c86448a)  fix: keep the solver&#x27;s input when it cannot be shown to be one a program makes (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`7e3b8f4`](https://github.com/135yshr/whisker/commit/7e3b8f4)  fix: never call a type proved while a maker of it is left out (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`ddaeaff`](https://github.com/135yshr/whisker/commit/ddaeaff)  fix: word a comment of Makes as Whisker does (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`de19ef0`](https://github.com/135yshr/whisker/commit/de19ef0)  fix: follow each destructured name into its own component in the clause check (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`bb78178`](https://github.com/135yshr/whisker/commit/bb78178)  fix: count what a binding got from a function or from Go as a maker (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+- [`5ac7062`](https://github.com/135yshr/whisker/commit/5ac7062)  fix: report no counterexample on arguments that cannot be made (#246) (Issues: [`#246`](https://github.com/135yshr/whisker/issues/246))
+
 # [v0.137.2](https://github.com/135yshr/whisker/compare/v0.137.1...v0.137.2) (2026-12-23)
 
 ## 🐛 Bug Fixes
