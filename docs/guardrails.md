@@ -570,9 +570,10 @@ with their reason, as other unread Go is.
   decreasing integer (functions that call each other are proved together only
   when they share such a parameter), floats inside lists, fields or dicts,
   tuples inside fields or dicts, the length of a string, the length or keys of a
-  dict, comparing dicts, dicts inside lists, structs or dicts, a type with no
-  finite value, and builtins other than
-  `len`, `map`, `filter`, `fold` and `get`. Without `-strict`, a
+  dict, comparing dicts or values that hold one, dicts inside the elements of
+  lists, inside the values of other dicts or in a type that contains itself, a
+  type with no finite value, and builtins other than
+  `len`, `map`, `filter`, `fold`, `get`, `put` and `remove`. Without `-strict`, a
   skip leaves the exit status alone. With `-strict`, which `check` uses, a skipped
   function with a contract is a failure, so a file with one does not pass; a
   skipped function with no contract is only reported. A skipped function with an
