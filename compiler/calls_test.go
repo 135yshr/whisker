@@ -24,14 +24,15 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 		"fn deep(n Int) Int {\n  if n <= 0 { 0 } else { 1 + deep(n - 1) }\n}\n\n" +
 		"fn loop(n Int) Int {\n  if n <= 0 { 0 } else { loop(n - 1) }\n}\n\n" +
 		"fn shout(s String, n List[(Int, Bool)]) (String, Int) {\n  (s + \"!\", len(n))\n}\n\n" +
-		"fn keys(d Dict[Int]) Int {\n  0\n}\n\n" +
+		"fn moved(d Dict[Int]) Dict[Int] {\n  put(remove(d, \"a\"), \"b\", d[\"a\"])\n}\n\n" +
+		"fn code(c Rune) Int {\n  0\n}\n\n" +
 		"print(\"the top level ran\")\n"
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.wsk")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	calls, err := whiskerCompiler().BuildCalls(path, []byte(src), []string{"half", "deep", "loop", "shout", "keys"})
+	calls, err := whiskerCompiler().BuildCalls(path, []byte(src), []string{"half", "deep", "loop", "shout", "moved", "code"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 	// Long enough for the stack of deep to run out first on a machine the
 	// tests running in parallel keep busy, and for loop not to end in.
 	calls.Timeout = 5 * time.Second
-	if !strings.Contains(calls.NotServed["keys"], "dict[int]") || calls.NotServed["half"] != "" {
+	if !strings.Contains(calls.NotServed["code"], "rune") || calls.NotServed["half"] != "" || calls.NotServed["moved"] != "" {
 		t.Errorf("not served: %v", calls.NotServed)
 	}
 
@@ -82,8 +83,15 @@ func TestBuildCallsCallsEachFunctionOnTheInputsGiven(t *testing.T) {
 	if len(got) != 1 || got[0].Value != `("a\xff!",2)` {
 		t.Errorf("shout: %+v", got)
 	}
-	if _, err := calls.Run("keys", [][]string{{"{}"}}); err == nil {
-		t.Error("keys was called")
+	got, err = calls.Run("moved", [][]string{{`%{"a":1,"c":3}`}, {`%{}`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Value != `%{"b":1,"c":3}` || got[1].Status != rttesting.CallDefect || got[1].Kind != "index" {
+		t.Errorf("moved: %+v", got)
+	}
+	if _, err := calls.Run("code", [][]string{{"97"}}); err == nil {
+		t.Error("code was called")
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("the program left files beside the source: %v", entries)
