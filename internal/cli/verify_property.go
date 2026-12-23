@@ -521,6 +521,12 @@ func confirmProperties(p program, order []*ast.FuncStmt, outcomes map[string]*ou
 				unconfirmed(fmt.Sprintf("the property holds when %s is run, so it is not reported as a counterexample", call))
 			}
 		default:
+			if why := cannotMakeProperty(p, fn.Name, o); why != "" {
+				if found {
+					unconfirmed(fmt.Sprintf("the arguments of %s cannot be made (%s), so it is not reported as a counterexample", call, why))
+				}
+				continue
+			}
 			if candidate {
 				detail := make([]string, len(shown))
 				for i, param := range fn.Params {

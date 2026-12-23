@@ -58,6 +58,38 @@ var runProperty = func(path string, source, test []byte, fn string, args []strin
 	return compiler.New(nil).RunProperty(path, source, test, fn, args, raw, runes)
 }
 
+// cannotMake says why the arguments of the input of o cannot be made, or
+// answers "" when they can, or when no parameter holds a value of a type with
+// requires clauses, so that there is nothing to ask. A run that breaks before
+// the arguments are made says nothing of the function. It is asked by a run of
+// their own, since the function may make a value of the same type itself.
+func cannotMake(path string, source []byte, fn string, o *outcome) string {
+	if !o.rep.ClauseArgs {
+		return ""
+	}
+	return whyNotMade(compiler.New(nil).RunArguments(path, source, fn, o.rep.Args, o.rep.Raw, o.rep.Runes))
+}
+
+// cannotMakeProperty is cannotMake of a property of p.
+func cannotMakeProperty(p program, fn string, o *outcome) string {
+	if !o.rep.ClauseArgs {
+		return ""
+	}
+	path := p.path
+	if p.test != nil {
+		path = inferSourceFile(path)
+	}
+	return whyNotMade(compiler.New(nil).RunPropertyArguments(path, p.source, p.test, fn, o.rep.Args, o.rep.Raw, o.rep.Runes))
+}
+
+// whyNotMade reads what a run of the arguments alone answered.
+func whyNotMade(said string, err error) string {
+	if err != nil {
+		return firstLine(err.Error())
+	}
+	return firstLine(said)
+}
+
 // propSettings is the seed and the number of inputs that the Go functions of
 // every file are compared on, read once, when a Go function is first compared:
 // a verify that compares none does not fail on a variable it never uses. A
@@ -298,6 +330,12 @@ func confirmByRun(path string, source []byte, order []*ast.FuncStmt, outcomes ma
 				Detail: fmt.Sprintf("the solver found %s, which breaks %s, but a run of %s in Go stops on the requires of %s, which the input does not satisfy there, so it is not reported as a counterexample",
 					o.rep.Detail, o.rep.Violates, call, fn.Name)}
 		default:
+			if why := cannotMake(path, source, fn.Name, o); why != "" {
+				o.rep = verify.Report{Func: fn.Name, Status: verify.Unknown,
+					Detail: fmt.Sprintf("the solver found %s, which breaks %s, but the arguments of %s cannot be made (%s), so it is not reported as a counterexample",
+						o.rep.Detail, o.rep.Violates, call, why)}
+				continue
+			}
 			o.run = firstLine(said)
 		}
 	}
