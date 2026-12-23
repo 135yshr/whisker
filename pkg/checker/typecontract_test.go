@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/checker"
 	"github.com/135yshr/whisker/pkg/desugar"
 	"github.com/135yshr/whisker/pkg/lexer"
@@ -53,6 +54,35 @@ print(B(1))
   requires x >= 0
 origin := P(0)
 print(origin)
+`,
+		"a struct-valued constant": `type Limits struct { max Int }
+  requires max > 0
+limits := Limits(10)
+type R struct { x Int }
+  requires x < limits.max
+print(R(1))
+`,
+		"a constant of the type itself, read by a field": `type P struct { x Int }
+  requires x >= 0
+origin := P(0)
+fn above(x Int) Bool { x >= origin.x }
+print(above(1))
+`,
+		"a parameter named as a binding": `fn positive(factory Int) Bool { factory > 0 }
+type R struct { x Int }
+  requires positive(x)
+factory := fn(x Int) { R(x) }
+print(R(1))
+`,
+		"a local and a field named as a binding": `fn positive(n Int) Bool {
+  make := n
+  make > 0
+}
+type R struct { build Int }
+  requires positive(build)
+  requires build > 0
+make := fn(x Int) { R(x) }
+build := fn(x Int) { R(x) }
 `,
 		"an update of another type": `type O struct { x Int }
 type P struct { x Int }
@@ -106,6 +136,52 @@ type R struct { x Int }
   requires zero(origin).x == 0
 origin := R(0)
 `, "a requires clause of R makes a value of R through zero:"},
+		"itself, through a nested function's requires": {`fn ok(x Int) Bool {
+  fn inner(y Int) Bool
+    requires R(y).x > 0
+  { true }
+  inner(x)
+}
+type R struct { x Int }
+  requires ok(x)
+`, "a requires clause of R makes a value of R through ok:"},
+		"itself, through a nested function's ensures": {`fn ok(x Int) Bool {
+  fn inner(y Int) Bool
+    ensures R(y).x > 0
+  { true }
+  inner(x)
+}
+type R struct { x Int }
+  requires ok(x)
+`, "a requires clause of R makes a value of R through ok:"},
+		"itself, through a function in a field": {`type H struct { run fn(Int) Bool }
+h := H(fn(x Int) { R(x).x > 0 })
+type R struct { x Int }
+  requires h.run(x)
+`, "a requires clause of R makes a value of R through h:"},
+		"itself, through a constructor in a field": {`type H struct { run fn(Int) R }
+h := H(R)
+type R struct { x Int }
+  requires h.run(x).x > 0
+`, "a requires clause of R makes a value of R through h:"},
+		"itself, through a field of what a function answers": {`type H struct { run fn(Int) Bool }
+fn holder() H { H(fn(x Int) { R(x).x > 0 }) }
+h := holder()
+type R struct { x Int }
+  requires h.run(x)
+`, "a requires clause of R makes a value of R through h and holder:"},
+		"itself, through a binding taken apart": {`(make, n) := (fn(x Int) { R(x) }, 1)
+type R struct { x Int }
+  requires make(x).x > n
+`, "a requires clause of R makes a value of R through make:"},
+		"itself, through a binding whose name a local takes": {`make := fn(x Int) { R(x) }
+fn other() Int {
+  make := 1
+  make
+}
+type R struct { x Int }
+  requires make(x).x > 0
+`, "a requires clause of R makes a value of R through make:"},
 		"two types": {`type A struct { x Int }
   requires B(x).y > 0
 type B struct { y Int }
@@ -123,5 +199,36 @@ type B struct { y Int }
 				t.Errorf("errors = %q, want %q", errs, tc.want)
 			}
 		})
+	}
+}
+
+func TestMakesClauseValueReadsAFunctionInAField(t *testing.T) {
+	src := `type R struct { x Int }
+  requires x > 0
+type H struct { run fn(Int) Int }
+h := H(fn(x Int) { R(x).x })
+type Limits struct { max Int }
+  requires max > 0
+limits := Limits(10)
+fn through(x Int) Int { h.run(x) }
+fn below(x Int) Bool { x < limits.max }
+`
+	prog, perrs := whisker.New(lexer.New(src, "t.wsk").Tokens()).Parse()
+	if len(perrs) > 0 {
+		t.Fatalf("parse errors: %v", perrs)
+	}
+	desugar.Program(prog)
+	desugar.Values(prog)
+	info, errs := checker.New().Check(prog)
+	if len(errs) > 0 {
+		t.Fatalf("errors: %v", errs)
+	}
+	want := map[string]bool{"through": true, "below": false}
+	for _, stmt := range prog.Stmts {
+		if fn, ok := stmt.(*ast.FuncStmt); ok {
+			if got := checker.MakesClauseValue(prog, info, fn); got != want[fn.Name] {
+				t.Errorf("MakesClauseValue(%s) = %v, want %v", fn.Name, got, want[fn.Name])
+			}
+		}
 	}
 }

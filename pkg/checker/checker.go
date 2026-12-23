@@ -70,6 +70,10 @@ type TypeInfo struct {
 	// reach a variant's constructor: None as a value, or Some handed on as a
 	// function. A backend builds the value there instead of reading a variable.
 	VariantRefs map[*ast.Ident]bool
+	// LocalRefs holds the identifier occurrences whose name is bound inside a
+	// body where they are written (a parameter, a field in a type's clause, a
+	// local), and so is no top-level binding of that name.
+	LocalRefs map[*ast.Ident]bool
 	// CtorRefs holds the identifier occurrences, in value position, that reach
 	// a struct's constructor: the function that builds a value, handed on.
 	CtorRefs map[*ast.Ident]bool
@@ -133,6 +137,7 @@ func NewTypeInfo() *TypeInfo {
 		SumTypes:       make(map[string]types.SumType),
 		VariantSum:     make(map[string]string),
 		VariantRefs:    make(map[*ast.Ident]bool),
+		LocalRefs:      make(map[*ast.Ident]bool),
 		CtorRefs:       make(map[*ast.Ident]bool),
 		ClauseTypes:    make(map[string]bool),
 		GoConsts:       make(map[*ast.MemberExpr]bool),
@@ -369,6 +374,17 @@ func (c *Checker) declaredInOuterScope(name string) bool {
 	return false
 }
 
+// noteLocalRef records an identifier whose name is bound inside a body where
+// it is written.
+func (c *Checker) noteLocalRef(e *ast.Ident) {
+	for i := len(c.scopes) - 1; i >= 1; i-- {
+		if _, ok := c.scopes[i][e.Name]; ok {
+			c.info.LocalRefs[e] = true
+			return
+		}
+	}
+}
+
 // reachesTopLevelFunc reports whether a name still reaches the top-level
 // function of that name here.
 //
@@ -426,6 +442,7 @@ func (c *Checker) reachesConstructor(name string) bool {
 // from a builtin or a constructor, so that neither backend answers it from its
 // own table.
 func (c *Checker) noteCallResolution(ident *ast.Ident) {
+	c.noteLocalRef(ident)
 	shadowable := builtins.Known(ident.Name)
 	if !shadowable {
 		_, isStruct := c.info.StructTypes[ident.Name]
@@ -1521,6 +1538,7 @@ func (c *Checker) inferExprInner(expr ast.Expr) types.Type {
 	case *ast.UnitLit:
 		return types.UnitType{}
 	case *ast.Ident:
+		c.noteLocalRef(e)
 		if !c.known(e.Name) {
 			switch {
 			case e.Name == "_":
