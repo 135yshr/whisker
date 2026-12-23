@@ -25,14 +25,15 @@ import (
 // panic of the function's own (a divisor, an overflow, an index, a make, a
 // slice, ...) are confirmed. A confirmed
 // counterexample comes with the Go returns its run goes through.
-func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, timeout time.Duration) (inGo []string, ok bool) {
+func (v *Verification) confirm(z3 string, o Obligation, model map[string]sexp, timeout time.Duration, inputs []inputValue) (inGo []string, ok bool) {
 	if v.prog == nil || v.fn == nil || (o.Kind != "ensures" && o.Kind != "call" && o.Kind != "divisor" && o.Kind != "index" && o.Kind != "overflow" &&
-		o.Kind != "shift" && o.Kind != "panic" && o.Kind != "argument" && o.Kind != "make" && o.Kind != "slice" && o.Kind != "defect" && o.Kind != assertKind) {
+		o.Kind != "shift" && o.Kind != "panic" && o.Kind != "argument" && o.Kind != "make" && o.Kind != "slice" && o.Kind != "defect" && o.Kind != assertKind && o.Kind != clauseKind) {
 		return nil, false
 	}
 	t := newTranslator(v.prog, v.info, v.fn, true, unfoldFor(model, v.Params), nil, -1, false)
 	t.openSelf = v.treeInduction
 	t.property = v.property
+	t.clauseOf, t.inputs = v.clauseOf, inputs
 	x, err := t.run()
 	if err != nil || len(x.Params) != len(v.Params) || x.bytesLoose || x.byteLoopRead {
 		return nil, false

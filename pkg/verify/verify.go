@@ -113,6 +113,14 @@ type Verification struct {
 	prog *ast.Program
 	info *checker.TypeInfo
 	fn   *ast.FuncStmt
+	// Types are the structs with requires clauses the function makes or reads
+	// a value of. The proof rests on their clauses stopping on no value (see
+	// TranslateClauses), as it rests on a callee's proof.
+	Types []ClauseType
+	// paramSorts are the sorts of Params, and clauseOf is set when what is
+	// verified is the clauses of a type, of that sort.
+	paramSorts []sort
+	clauseOf   *sort
 	// dictKeys are the keys the function reads or writes a dict under, as terms.
 	dictKeys []string
 	// bytesArgs are the strings toBytes is taken of, as terms (see bytesAgree).
@@ -536,6 +544,11 @@ type val struct {
 	term  string
 	sort  sort
 	elems []val
+	// made is set on a value of a struct or a sum type that is made right
+	// here, and exists is, of one read out of a list or a dict, the condition
+	// under which it is there, "" for one that always is (see typeclause.go).
+	made   bool
+	exists string
 	// param names the parameter the value is, when it is one.
 	param string
 	// suffixOf names the parameter this value is a proper part of: the rest
@@ -567,6 +580,9 @@ type fnVal struct {
 	env scope
 	// named is a top-level pure function, applied by its contract as a call is.
 	named *ast.FuncStmt
+	// ctor is the type of a struct with requires clauses whose constructor is
+	// used as a function.
+	ctor *sort
 	// uf is the symbol of a function-typed parameter, declared as an
 	// uninterpreted function of params to ret: it is pure, so the same
 	// arguments give the same result, and nothing else is known of it.
@@ -851,6 +867,20 @@ type translator struct {
 	// direct are the calls of t.calls made directly, not through a lemma
 	// (see byLemmas).
 	direct []string
+	// clauseOf is set when fn is the clauses of a struct, of this sort (see
+	// TranslateClauses), and inputs are the values of structs with clauses
+	// that the parameters hold, whose clauses are said (see checkInput).
+	clauseOf *sort
+	inputs   []inputValue
+	// types are the structs with clauses a value of which is made or read,
+	// facts where the clauses of one were said, and factOpen and factDepth
+	// bound the clauses read while others are said.
+	types     []ClauseType
+	facts     map[string]saidFact
+	factOpen  map[string]bool
+	factDepth int
+	// paramSorts are the sorts of the parameters as param declared them.
+	paramSorts []sort
 	// lemmaClauses counts the lemma requires and ensures being translated
 	// (see clauses).
 	lemmaClauses int
@@ -1224,7 +1254,7 @@ func (t *translator) define(base string, v val) val {
 		t.listOps[name] = op
 	}
 	t.bindOrigin(name, v.term)
-	return val{term: name, sort: v.sort, isNil: isNil, goErr: v.goErr}
+	return val{term: name, sort: v.sort, isNil: isNil, goErr: v.goErr, exists: v.exists}
 }
 
 // defineAs defines a value under the symbol given, or for a tuple under the
@@ -1245,7 +1275,7 @@ func (t *translator) defineAs(name string, v val) val {
 		t.listOps[name] = op
 	}
 	t.bindOrigin(name, v.term)
-	return val{term: name, sort: v.sort, goErr: v.goErr}
+	return val{term: name, sort: v.sort, goErr: v.goErr, exists: v.exists}
 }
 
 // ite chooses between two values of one sort, element by element for a tuple.
@@ -1282,8 +1312,31 @@ func eq(a, b val) string {
 	return fmt.Sprintf("(= %s %s)", a.term, b.term)
 }
 
+// finishVerification writes what the translator met into v.
+func (t *translator) finishVerification(v *Verification) {
+	v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
+	v.Types, v.paramSorts, v.clauseOf = t.types, t.paramSorts, t.clauseOf
+	if t.unicode {
+		v.Unicode = unicodeVersion
+	}
+	v.Lemmas, v.direct = t.lemmasUsed, t.direct
+	v.treeInduction = t.treeInduction
+	if t.proving != nil && t.provingOpen {
+		v.Induction, v.Measure = t.proving.Qualified, t.measureName
+	}
+	v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
+	v.byteRoots, v.byteLoopRead = t.byteRoots, t.byteLoopRead
+	v.regexpSamples = t.regexpSamples
+	if set := t.jsonLemmas(); set != nil {
+		v.jsonSide = set.proofs
+	}
+}
+
 func (t *translator) translate() (*Verification, error) {
 	fn := t.fn
+	if t.clauseOf != nil {
+		return t.translateClauses()
+	}
 	if fn.Effect {
 		return nil, unsup("it has side effects, so it is not a pure function")
 	}
@@ -1310,23 +1363,7 @@ func (t *translator) translate() (*Verification, error) {
 	t.retSort = ret
 
 	v := &Verification{Func: fn.Name}
-	defer func() {
-		v.Calls, v.Group, v.dictKeys, v.ReadsGo, v.GoFuncs = t.calls, t.groupCalls, t.dictKeys, t.goReads, t.goFuncs
-		if t.unicode {
-			v.Unicode = unicodeVersion
-		}
-		v.Lemmas, v.direct = t.lemmasUsed, t.direct
-		v.treeInduction = t.treeInduction
-		if t.proving != nil && t.provingOpen {
-			v.Induction, v.Measure = t.proving.Qualified, t.measureName
-		}
-		v.bytesArgs, v.bytesLoose = t.bytesArgs, t.bytesLoose
-		v.byteRoots, v.byteLoopRead = t.byteRoots, t.byteLoopRead
-		v.regexpSamples = t.regexpSamples
-		if set := t.jsonLemmas(); set != nil {
-			v.jsonSide = set.proofs
-		}
-	}()
+	defer t.finishVerification(v)
 	env := scope{}
 	for i, p := range fn.Params {
 		if fty, ok := types.Unwrap(ft.Params[i]).(types.FuncType); ok {
@@ -1361,6 +1398,10 @@ func (t *translator) translate() (*Verification, error) {
 		pv.param = p.Name
 		env[p.Name] = pv
 		t.params = append(t.params, pv)
+	}
+
+	if err := t.sayInputs(); err != nil {
+		return nil, err
 	}
 
 	// The clauses are read first, in the scope of the parameters alone.
@@ -1485,6 +1526,7 @@ func (t *translator) param(progName, name string, s sort, path []int, params *[]
 	p := readAs(s)
 	p.Name, p.Sym, p.Path = progName, name, path
 	*params = append(*params, p)
+	t.paramSorts = append(t.paramSorts, s)
 	return val{term: name, sort: s}
 }
 
@@ -1933,8 +1975,21 @@ func (t *translator) litSort(e ast.Expr, hint *sort) sort {
 }
 
 // expr translates an expression. hint is the sort a literal takes when it
-// stands by itself, as an untyped constant does beside a typed value.
+// stands by itself, as an untyped constant does beside a typed value. A value
+// of a struct with clauses that was not made here meets them (see read).
 func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
+	v, err := t.exprTerm(e, env, hint)
+	if err != nil {
+		return val{}, err
+	}
+	if err := t.read(v); err != nil {
+		return val{}, err
+	}
+	return v, nil
+}
+
+// exprTerm is expr without what reading the value says.
+func (t *translator) exprTerm(e ast.Expr, env scope, hint *sort) (val, error) {
 	if t.property && constantFloat(e) {
 		return val{}, unsup("%s is constant Float arithmetic, which a run may work out otherwise than the solver does", ast.ExprString(e))
 	}
@@ -1961,7 +2016,7 @@ func (t *translator) expr(e ast.Expr, env scope, hint *sort) (val, error) {
 			return val{}, unsup("the function %s is used other than where it is applied: %s", e.Name, onlyApplied)
 		}
 		if !ok {
-			if t.info.FuncRefs[e] {
+			if t.info.FuncRefs[e] || t.info.CtorRefs[e] && t.info.ClauseTypes[e.Name] {
 				return val{}, unsup("the function %s is used other than where it is applied: %s", e.Name, onlyApplied)
 			}
 			if cv, found, err := t.ident(e, hint); found || err != nil {
@@ -2305,6 +2360,9 @@ func (t *translator) list(e *ast.ListLit, env scope, hint *sort) (val, error) {
 }
 
 func (t *translator) binary(e *ast.BinaryExpr, env scope, hint *sort) (val, error) {
+	if v, ok, err := t.noKeys(e, env); ok || err != nil {
+		return v, err
+	}
 	switch e.Op {
 	case token.AND, token.OR:
 		l, err := t.expr(e.Left, env, &boolSort)
@@ -2754,6 +2812,10 @@ func (t *translator) callNamed(callee *ast.FuncStmt, ret sort, args []val, shown
 		return t.expandCall(callee, cenv, ret)
 	}
 	retVal := t.apply(callee.Name+"_result", args, ret)
+	// The callee returns only where its requires holds.
+	if c := and(append([]string{falls}, holds...)...); c != "true" {
+		retVal.exists = c
+	}
 	cenv = cenv.with(resultKey, retVal)
 	for _, en := range callee.Ensures {
 		ev, err := t.expr(en, cenv, &boolSort)
@@ -3427,7 +3489,9 @@ func (t *translator) index(e *ast.IndexExpr, env scope) (val, error) {
 	t.requireIndex(e, out, fmt.Sprintf("%s is in range", ast.ExprString(e)))
 	// A tuple element is held in a datatype of its own: read it back as one
 	// value per element.
-	return held(*s.elem, fmt.Sprintf("(%s %s %s)", name, l.term, i.term)), nil
+	elem := held(*s.elem, fmt.Sprintf("(%s %s %s)", name, l.term, i.term))
+	elem.exists = and(orTrue(l.exists), fmt.Sprintf("(not %s)", out))
+	return elem, nil
 }
 
 // maxOpened caps the callee bodies opened in one translation with callees
@@ -3640,7 +3704,7 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		cur := v.term
 		for _, el := range p.Elems {
 			conds = append(conds, isCons(s, cur))
-			c, bs, err := t.pattern(el, partOf(held(*s.elem, hd(s, cur)), v), env)
+			c, bs, err := t.subPattern(el, partOf(held(*s.elem, hd(s, cur)), v), env, v.exists, conds)
 			if err != nil {
 				return "", nil, err
 			}
@@ -3670,6 +3734,15 @@ func (t *translator) pattern(p ast.Pattern, v val, env scope) (string, []binding
 		return and(conds...), append(binds, bs...), nil
 	}
 	return "", nil, unsup("a match pattern (%T) that is not a literal, a range, a list, a tuple or _ is not supported", p)
+}
+
+// subPattern is pattern of a part of a value: the part is there only where
+// the value is (exists) and what is matched so far (conds) holds.
+func (t *translator) subPattern(p ast.Pattern, v val, env scope, exists string, conds []string) (string, []binding, error) {
+	saved := t.pc
+	defer func() { t.pc = saved }()
+	t.pc = and(saved, orTrue(exists), and(conds...))
+	return t.pattern(p, v, env)
 }
 
 // match translates a match. An arm is reached only when no earlier one was.

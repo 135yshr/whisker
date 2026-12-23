@@ -80,7 +80,7 @@ func (t *translator) fnValue(e ast.Expr, env scope) (*fnVal, bool, error) {
 			return v.fn, v.fn != nil, nil
 		}
 		if !t.info.FuncRefs[e] {
-			return nil, false, nil
+			return t.ctorValue(e)
 		}
 		callee, ok := t.prog[e.Name]
 		if !ok {
@@ -124,6 +124,12 @@ func (t *translator) fnArg(fv *fnVal, i int, e ast.Expr, env scope) (val, error)
 func (t *translator) argHint(fv *fnVal, i int) *sort {
 	var ty types.Type
 	switch {
+	case fv.ctor != nil:
+		if fields := fv.ctor.data.variants[0].fields; i < len(fields) {
+			s := fields[i].sort
+			return &s
+		}
+		return nil
 	case fv.uf != "":
 		if i < len(fv.params) {
 			s := fv.params[i]
@@ -164,6 +170,8 @@ func (t *translator) argHint(fv *fnVal, i int) *sort {
 // shown is the expression a reason and an obligation write the application as.
 func (t *translator) applyFn(fv *fnVal, args []val, shown ast.Expr) (val, error) {
 	switch {
+	case fv.ctor != nil:
+		return t.applyCtor(*fv.ctor, args, shown)
 	case fv.named != nil:
 		_, ret, err := t.signature(fv.named, len(args), shown)
 		if err != nil {

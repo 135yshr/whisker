@@ -203,6 +203,25 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 				continue
 			}
 			inGo := traced(o.traces, model)
+			// Parameters that hold values of types with clauses take only
+			// what a program can make.
+			checked := v.takesClauses()
+			if checked {
+				answer, found, at := v.checkInput(z3, o, model, timeout)
+				switch answer {
+				case inputProved:
+					continue
+				case inputReal:
+					model, inGo = found, at
+				default:
+					if rep.Status == Proved {
+						rep = Report{Func: v.Func, Status: Unknown, Violates: o.Description,
+							Detail: fmt.Sprintf("the solver found %s, but it could not be shown that a program can make this input and breaks on it, so this may not be a real counterexample",
+								formatModel(v.Params, model))}
+					}
+					continue
+				}
+			}
 			// A lemma's ensures stands in for what a Go function that calls
 			// itself returns: a model that does not read it is a real input,
 			// whatever the lemmas say.
@@ -219,8 +238,8 @@ func run(v *Verification, z3 string, timeout time.Duration) (Report, error) {
 			if o.rests && v.Induction != "" {
 				reliesOn = append(reliesOn, v.Func)
 			}
-			if len(reliesOn) > 0 {
-				confirmed, ok := v.confirm(z3, o, model, timeout)
+			if len(reliesOn) > 0 && !checked {
+				confirmed, ok := v.confirm(z3, o, model, timeout, nil)
 				if !ok {
 					// The solver was given what the callees promise, not what
 					// they do, so the input it found may make a callee do

@@ -1687,11 +1687,12 @@ or `|>`, or that holds nothing else, uses that name instead.
 
 Generated inputs of `whisker test` are values that meet the clauses. A property
 or a contract for which nearly no value does is reported as `SKIP`.
-`whisker verify`, `whisker export lean` and `whisker prove` do not read a type's
-clauses yet: they skip a function that takes or makes a value of such a type.
-`export lean` and `prove` also write no theorem of a function whose call can run
-a clause that makes one, its own or that of a function it calls; where the body
-makes none, the definition is still written.
+`whisker verify` proves that what pure functions make meets the clauses (see
+[Types with clauses](#types-with-clauses)). `whisker export lean` and `whisker
+prove` do not read a type's clauses yet: they skip a function that takes or
+makes a value of such a type. They also write no theorem of a function whose
+call can run a clause that makes one, its own or that of a function it calls;
+where the body makes none, the definition is still written.
 
 ##### Requirement IDs
 
@@ -3591,11 +3592,134 @@ then `unknown`, which fails as any `unknown` does.
 
 A file with no function to verify says so and
 exits 0. Without `-strict` the functions to verify are the pure ones that have a
-contract, and the [properties](#proving-properties); with it, every pure
-function is one. With no files, `verify` reads `./...`: the `.wsk` files of the current directory and of every subdirectory. `verify .` reads only the current directory. Without `z3` on the `PATH` the
+contract or make a value of a type with clauses, and the
+[properties](#proving-properties); with it, every pure function is one. With no files, `verify` reads `./...`: the `.wsk` files of the current directory and of every subdirectory. `verify .` reads only the current directory. Without `z3` on the `PATH` the
 command says how to install it and exits 1.
 
 `-strict` verifies every pure function, not only those with a contract. A function with no contract is proved for the divisions and the arithmetic it makes and for the `requires` of the functions it calls, so a division by a value that may be zero, or an addition that may overflow, is a counterexample. Nothing is shown about its result, since it has no `ensures`. A skipped function with a contract is a failure: its line is printed as before, the exit status is 1, and the command adds a note on stderr that it refused the skipped functions. A skipped function with no contract is only reported. Without `-strict` a skip changes nothing unless a run breaks the function's contract, so a file that cannot be translated still exits 0 when none does, and a function with no contract is not verified at all. Use it where a silent skip would let unchecked code through, such as a CI gate. It also checks purity strictly, as described under [Pure Functions and Effects](#pure-functions-and-effects): a pure function that calls a value of no known type is an error, and the file is not verified.
+
+##### Types with clauses
+
+`verify` proves the [clauses of a type](#clauses-of-a-type) where a pure
+function makes a value, and assumes them where a value is read.
+
+```whisker
+type Event struct { owner String }
+
+fn known(events Dict[Event], users Dict[Bool], id String) Bool {
+  match get(events, id) {
+    Some(event) => match get(users, event.owner) {
+      Some(_) => true,
+      None => false
+    },
+    None => true
+  }
+}
+
+fn ownersKnown(events Dict[Event], users Dict[Bool]) Bool {
+  filter(keys(events), fn(id) { !known(events, users, id) }) == []
+}
+
+type Store struct { events Dict[Event], users Dict[Bool] }
+  requires ownersKnown(events, users)
+
+fn addUser(s Store, id String) Store {
+  { s | users: put(s.users, id, true) }
+}
+
+fn addEvent(s Store, id String, owner String) Store {
+  match get(s.users, owner) {
+    Some(_) => ({ s | events: put(s.events, id, Event(owner)) }),
+    None => s
+  }
+}
+
+fn removeEvent(s Store, id String) Store {
+  { s | events: remove(s.events, id) }
+}
+
+fn ownsNothing(events Dict[Event], user String) Bool {
+  filter(keys(events), fn(id) {
+    match get(events, id) {
+      Some(event) => event.owner == user,
+      None => false
+    }
+  }) == []
+}
+
+fn removeUserIfUnused(s Store, id String) Store {
+  if ownsNothing(s.events, id) {
+    { s | users: remove(s.users, id) }
+  } else {
+    s
+  }
+}
+
+fn removeUser(s Store, id String) Store {
+  { s | users: remove(s.users, id) }
+}
+```
+
+`verify` prints, and exits with status 1 (the input it shows depends on the
+version of z3):
+
+```text
+proved: addUser
+proved: addEvent
+proved: removeEvent
+proved: removeUserIfUnused
+counterexample: removeUser (s = Store{events: {"!3!": Event{owner: "!3!"}, "!5!": Event{owner: "!8!"}, "!8!": Event{owner: "!1!"}}, users: {"!1!": false, "!3!": false, "!5!": false, "!8!": true}}, id = "!3!")
+  breaks: the update { s | users: remove(s.users, id) } satisfies requires ownersKnown(events, users) of Store
+unknown: type Store (removeUser, which makes one, has a counterexample)
+```
+
+- **Making a value** is something to prove, one question for each clause in
+  the order written, at a call of the constructor, a call through a binding of
+  it, a pipe and a record update. It is named `the call Range(a, b) satisfies
+  requires lo <= hi of Range` or `the update { r | lo: 3 } satisfies requires
+  lo <= hi of Range`, after the clause's requirement ID when it has one. So
+  `verify` also verifies each pure function that makes such a value, with or
+  without a contract.
+- **Reading a value** gives its clauses: a parameter, a field, an element, a
+  dict value, a binding of a pattern, the result of a call. They are assumed
+  only on the path where the value is there, and after the point where it is
+  made, so a value read back from where the same function put it does not
+  prove its own clauses.
+- **The clauses themselves** must not stop for any values of the fields, each
+  one assuming those before it, as for a function's `requires`. A function
+  that makes or reads a value of a type rests on this, as on a callee: it is
+  `unknown` when the clauses are not proved safe, and `skipped` when they
+  cannot be translated.
+- **A counterexample** is reported only when the values in it can be made. An
+  input of the solver's that holds a value that breaks its clauses, in a part
+  the function does not read, is not shown: the answer is then another input,
+  `proved` or `unknown`.
+- `filter(keys(d), p) == []` says that `p` holds of no key of the dict `d`,
+  also with the sides swapped, and `!=` says that it holds of one. This is the
+  only use of `keys` that is translated. `p` is a function that asks about one
+  key: one that uses `map`, `filter` or `fold` itself is not translated.
+
+After the functions, a line for each type with clauses:
+
+| Line | Meaning | Exit status |
+|------|---------|-------------|
+| `proved: type T`, then `made in f, g` | the clauses do not stop, and each pure function that makes a `T` is proved | 0 |
+| `proved: type T`, then `no pure function of its file makes one` | only that the clauses do not stop | 0 |
+| `counterexample: type T` | a clause stops the program for some values | 1 |
+| `unknown: type T` | a pure function that makes one is not proved, or the clauses are not | 1 |
+| `unknown: type T (f, which makes one, is skipped)` | the same, where the function is `skipped` | 0, or 1 with `-strict` |
+| `skipped: type T` | the clauses cannot be translated | 0, or 1 with `-strict` |
+
+A line `checked when it runs, not proved:` under a type names the other places
+that make one: `effect fn`s, generic functions, the values of tests and the
+top level. Nothing is proved of them, and they do not change the exit status.
+A generic type is verified at the types the functions use it at.
+
+What is not translated here: a generic type's constructor used as a value, a
+constructor applied to some of its arguments, a field of an element of a dict
+written `d[k].lo` (call a function with `d[k]` instead), and a clause that uses
+`map`, `filter` or `fold` inside a function given to the `filter` of
+`keys(d)`.
 
 ##### Proving properties
 
