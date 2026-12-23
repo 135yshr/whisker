@@ -1,0 +1,3 @@
+Store{events: {e1: Event{owner: ann, title: standup}, e2: Event{owner: bob, title: review}}}
+Store{events: {e2: Event{owner: bob, title: review}}}
+true

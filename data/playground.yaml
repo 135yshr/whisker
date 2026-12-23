@@ -34,3 +34,5 @@
   file: runes.wsk
 - name: Contracts
   file: contracts.wsk
+- name: Store
+  file: store.wsk
