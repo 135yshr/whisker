@@ -53,11 +53,17 @@ type searched struct {
 // clause can stop (see defectBreaks and stoppedWhere). It reports false,
 // having said why, when the search could not be made.
 func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
+	// A property is not searched: its theorem is left to the AI and Lean.
+	// Neither is anything of a test file read with the file it tests, whose
+	// runs would be made of the test file alone.
 	var order []*ast.FuncStmt
 	for _, t := range s.ex.res.Theorems {
-		if !slices.Contains(order, t.Func) {
+		if !t.Property && s.ex.under == nil && !slices.Contains(order, t.Func) {
 			order = append(order, t.Func)
 		}
+	}
+	if len(order) == 0 {
+		return searched{found: map[string][]string{}}, true
 	}
 	outcomes := map[string]*outcome{}
 	z3, err := verify.FindSolver()

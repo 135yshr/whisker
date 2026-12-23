@@ -281,6 +281,13 @@ The whole of it, for a Go module that has no Whisker yet:
    A proof Lean no longer takes fails `check` with what Lean said, and so does
    a theorem `main.lean` has no proof of, as of an `ensures` added: `whisker
    prove main.wsk -o main.lean` asks the AI for those and keeps the others.
+   A property (`propXxx`) is a theorem of the same kind, that no input fails
+   it. A proof in Lean does not stand in for z3's: `check` runs both, and
+   fails on a contract or a property that z3 leaves `unknown` or `skipped`,
+   whatever Lean took. To gate one that only Lean proves, run `whisker prove
+   -check main.lean main.wsk` on its own. Some properties are not written for
+   Lean, each named with why, among them those of a program that imports Go;
+   see the spec, "Proving properties".
 5. **Know what a proof rests on.** `go/types`, Whisker's Go reader, z3, the Go
    compiler, the bridge between Whisker and Go, and the models of `strings`,
    `unicode`, `unicode/utf8`, `regexp`, `encoding/json` and `time` are

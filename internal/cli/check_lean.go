@@ -137,7 +137,10 @@ func (s *leanSince) report(path string, stdout, stderr io.Writer) bool {
 		}
 		s.at[top] = gs
 	}
-	if !slices.Contains(gs.changed, rel) && len(gs.goChanged(path)) == 0 {
+	// A test file's theorems read the file it tests too. Git writes its paths
+	// with slashes on every system.
+	under := isTestFile(path) && slices.Contains(gs.changed, filepath.ToSlash(inferSourceFile(rel)))
+	if !under && !slices.Contains(gs.changed, rel) && len(gs.goChanged(path)) == 0 {
 		return true
 	}
 	if _, err = gitOutput(dir, "cat-file", "-e", s.since+":./"+base); err != nil {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/codegen"
+	"github.com/135yshr/whisker/pkg/dialect"
 	"github.com/135yshr/whisker/pkg/goreader"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
@@ -64,12 +65,35 @@ const (
 // empty directory with nothing of the environment but what a program needs.
 // Close removes it.
 func (c *Compiler) BuildCalls(srcPath string, source []byte, fns []string) (*Calls, error) {
+	return c.BuildTestCalls(srcPath, source, nil, fns)
+}
+
+// BuildTestCalls is BuildCalls of source and test, its test file (nil when
+// there is none), joined: of the functions the test runner calls, only those
+// in fns are part of the program.
+func (c *Compiler) BuildTestCalls(srcPath string, source, test []byte, fns []string) (*Calls, error) {
 	name := filepath.Base(srcPath)
 	prog, err := c.parse(string(source), name)
 	if err != nil {
 		return nil, err
 	}
+	if test != nil {
+		testName := strings.TrimSuffix(name, dialect.Whisker.Ext) + "_test" + dialect.Whisker.Ext
+		tests, terr := c.parse(string(test), testName)
+		if terr != nil {
+			return nil, terr
+		}
+		prog.Stmts = JoinTest(prog.Stmts, tests.Stmts)
+	}
 	prog.Stmts = declarationsOf(prog)
+	if test != nil {
+		p := dialect.Whisker.Prefixes
+		prog.Stmts = slices.DeleteFunc(prog.Stmts, func(s ast.Stmt) bool {
+			f, ok := s.(*ast.FuncStmt)
+			return ok && !slices.Contains(fns, f.Name) && slices.ContainsFunc([]string{p.Test, p.Prop, p.Fuzz, p.Output},
+				func(prefix string) bool { return dialect.HasPrefix(f.Name, prefix) })
+		})
+	}
 
 	site, err := newBuildSite("whisker-calls-*", srcPath)
 	if err != nil {

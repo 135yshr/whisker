@@ -223,7 +223,7 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if len(f.Theorems) == 0 {
-		fmt.Fprintln(stderr, "error: No theorems to prove: a function needs an ensures clause that Lean can say")
+		fmt.Fprintln(stderr, "error: No theorems to prove: a function needs an ensures clause that Lean can say, or the file a property it can")
 		return 1
 	}
 	// The proofs of a file written before are read first: a file that
@@ -267,7 +267,7 @@ func runProve(e *runEnv, args []string, stdout, stderr io.Writer) int {
 	// A proof is about the model: one that differs from the program would
 	// prove what the program does not do, so the two are compared first.
 	if !unchangedThrough(sources, stderr, func(stderr io.Writer) bool {
-		return e.proveCompare()(model{path: file, source: ex.source, res: res, f: f, gp: ex.gp, leanBin: leanBin, lib: setup.lib, dir: leanDir, settings: settings, plant: e.plantLean(), perInput: e.comparePerInput(), goPerCall: e.goPerCall}, stderr)
+		return e.proveCompare()(model{path: file, source: ex.source, under: ex.under, res: res, f: f, gp: ex.gp, leanBin: leanBin, lib: setup.lib, dir: leanDir, settings: settings, plant: e.plantLean(), perInput: e.comparePerInput(), goPerCall: e.goPerCall}, stderr)
 	}) {
 		return 1
 	}
