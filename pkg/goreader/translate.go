@@ -43,6 +43,10 @@ type fn struct {
 	// rangeStrings is set where the loop about to be read ranges over such a
 	// slice, which its body is then said to read.
 	stringsRead, rangeStrings bool
+	// switches counts the switches being read inside the loop being read (or
+	// the function, outside one): a break in one leaves the switch, which is
+	// not read.
+	switches int
 	// sentinels are the sentinel errors the function names.
 	sentinels map[*Sentinel]bool
 	// regexps are the local variables set to a Regexp, and its pattern (see
@@ -334,10 +338,7 @@ func (t *fn) stmt(s ast.Stmt) []Stmt {
 	case *ast.LabeledStmt:
 		t.reject(s.Pos(), "a label is not read")
 	case *ast.BranchStmt:
-		if t.loop != nil {
-			t.reject(s.Pos(), "%s is not read: %s", s.Tok, searchLoop)
-		}
-		t.reject(s.Pos(), "%s is not read", s.Tok)
+		return []Stmt{t.branch(s)}
 	}
 	t.reject(s.Pos(), "this statement is not read")
 	return nil
@@ -712,6 +713,8 @@ func (t *fn) ifStmt(s *ast.IfStmt) []Stmt {
 // switchStmt reads a value switch or a tagless one as an if chain. The cases
 // are tried in order, the default last wherever it was written.
 func (t *fn) switchStmt(s *ast.SwitchStmt) []Stmt {
+	t.switches++
+	defer func() { t.switches-- }()
 	var out []Stmt
 	if s.Init != nil {
 		out = append(out, t.stmt(s.Init)...)
