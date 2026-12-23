@@ -367,3 +367,38 @@ fn propP(xs List[Int]) {
 		})
 	}
 }
+
+// The assertions of a property that another calls are in no definition, so
+// the one that calls it is left out, however it calls it, and never written
+// as a theorem that says less.
+func TestPropertyThatCallsAPropertyIsNotWritten(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{
+		"statement": "propQ(x)",
+		"binding":   "y := propQ(x)\n  assert(true)",
+		"value":     "_ := map([x], propQ)\n  assert(true)",
+		"branch":    "if x > 0 {\n    propQ(x)\n  }",
+		"itself":    "if x > 0 {\n    propP(x - 1)\n  }",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			prog, info, ok := checked("fn propQ(x Int) {\n  assert(x != x)\n}\n\nfn propP(x Int) {\n  " + body + "\n}\n")
+			if !ok {
+				t.Fatal("the checker refuses it")
+			}
+			r := leanexport.Export(prog, info, withTheorems)
+			for _, th := range r.Theorems {
+				if th.Func.Name == "propP" {
+					t.Errorf("written:\n%s", r.Source)
+				}
+			}
+			said := false
+			for _, s := range r.Skipped {
+				said = said || s.Func == "propP" && strings.Contains(s.Reason, "it calls prop")
+			}
+			if !said {
+				t.Errorf("want a skip of propP, got %v", r.Skipped)
+			}
+		})
+	}
+}
