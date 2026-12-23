@@ -125,7 +125,7 @@ const reasonFloat = "it uses a Float, whose model in Lean does not do all that a
 
 // propertyReaches answers the functions a run of the property fn can reach,
 // or why no theorem would say what a run of it does: a definition does not
-// check the contracts of what it calls, so a property may call a function with
+// check the ensures of what it calls, so a property may call a function with
 // a contract only itself, where the clauses are written out around the call.
 func (e *exporter) propertyReaches(fn *ast.FuncStmt) (reached map[string]bool, reason string) {
 	contracted := func(f *ast.FuncStmt) bool { return len(f.Requires) > 0 || len(f.Ensures) > 0 }

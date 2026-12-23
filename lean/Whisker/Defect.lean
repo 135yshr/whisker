@@ -7,7 +7,8 @@ The defects: where a Whisker program stops. A definition that can stop gives
 namespace Whisker
 
 /-- Where a program stops: a division by zero, an overflow, an index out of
-range, a nil pointer, a negative shift, or a Go panic. -/
+range, a nil pointer, a negative shift, a Go panic, or the `requires` of a
+called function that does not hold. -/
 inductive Defect where
   | divByZero
   | overflow
@@ -15,6 +16,7 @@ inductive Defect where
   | nil
   | shift
   | panic
+  | contract
   deriving Repr, DecidableEq
 
 end Whisker

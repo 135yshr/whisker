@@ -8,7 +8,8 @@ import (
 
 // countdownProof proves countdown with omega: its termination on n.toNat, a
 // lemma by induction that it gives .ok 0 on every n below 2^63, where omega
-// rules out the overflow of n - 1, and the theorem from the lemma.
+// rules out the overflow of n - 1 and shows that the inner call keeps the
+// requires, and the theorem from the lemma.
 const countdownProof = `### termination countdown
 termination_by n.toNat
 decreasing_by omega
@@ -25,7 +26,10 @@ theorem countdown_ok (k : Nat) : ∀ n : Int, n.toNat = k → n < 2 ^ 63 → cou
     intro n hk hlt
     rw [countdown]
     have h : ¬ (n ≤ 0) := by omega
-    simp [h]
+    have r : countdown.requires (n - 1) = true := by
+      simp [countdown.requires]
+      omega
+    simp [h, r]
     split
     · exfalso
       omega

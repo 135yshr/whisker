@@ -674,11 +674,15 @@ expression whose type the checker does not know where Lean needs it (`d[k]` hand
 the function, with the reason. A function
 that can stop (a division by what may be `0`, an overflow, an index out of
 range, an `Int` that does not fit the Go integer it is handed to, a Go `panic` or nil pointer, a call of
-one that can) gives `Except Whisker.Defect T` (the defects and `Whisker.Bytes` are declared by Whisker's
+one that can, a call of a function with a `requires`) gives `Except Whisker.Defect T` (the defects and `Whisker.Bytes` are declared by Whisker's
 Lean library, which the file imports: see below), with `.error .divByZero`,
 `.error .overflow` and the like where it stops, and its theorem states that it
 gives `.ok`: a proof of it shows that the function does not stop on any input
-its `requires` allows. A Go loop that `verify` reads is a definition of its own
+its `requires` allows. A call of a function with a `requires` checks it first and
+gives `.error .contract` where it does not hold, so `fn f(n Int) Int { g(n) }`
+is proved only when every input `f` takes is one `g` allows. A theorem that
+rests on the `ensures` of a function called is written only where that
+function's theorems are. A Go loop that `verify` reads is a definition of its own
 (`lib.F.loop1`), recursive on its index and then carrying its termination proof, so
 `prove` asks for none (a loop whose body always returns is not recursive and needs
 none): a search gives what its body returns, a fold the

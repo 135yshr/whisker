@@ -368,3 +368,30 @@ func TestRunCallCheckingChecksTheClausesAskedFor(t *testing.T) {
 		t.Error("a clause f does not have is no error")
 	}
 }
+
+// RunRequires runs the requires of a function and not its body: it answers
+// nothing where they hold, and what broke or stopped them where they do not.
+func TestRunRequiresRunsTheRequiresAlone(t *testing.T) {
+	t.Parallel()
+	short.Skip(t)
+	src := []byte("fn g(n Int) Int\n  requires n < 5\n{\n  n\n}\n\n" +
+		"fn f(n Int, s String) Int\n  requires 10 / n > 0\n  requires g(n) > 0\n  ensures false\n{\n  1 / 0\n}\n")
+	path := filepath.Join(t.TempDir(), "a.wsk")
+	c := whiskerCompiler()
+	for arg, want := range map[string]string{
+		"1": "",
+		"0": "Division by zero",
+		"7": "contract violated: g requires n < 5",
+	} {
+		said, err := c.RunRequires(path, src, "f", []string{arg, `"a"`}, nil, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", arg, err)
+		}
+		if want == "" && said != "" || !strings.Contains(said, want) {
+			t.Errorf("%s: got %q, want %q", arg, said, want)
+		}
+	}
+	if _, err := c.RunRequires(path, src, "nosuch", nil, nil, nil); err == nil {
+		t.Error("a function the program does not have is no error")
+	}
+}

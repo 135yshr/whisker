@@ -23,7 +23,9 @@
 //
 // A function that can stop on a defect or a Go panic gives an Except, with
 // .error where it stops, and a theorem about it states that it gives .ok (see
-// except.go): a proof of it shows the function does not stop.
+// except.go): a proof of it shows the function does not stop. A call of a
+// function with requires clauses checks them, so it can stop (see
+// requires.go).
 //
 // An int is Lean's Int, the integers, not Int64, which wraps around where an
 // overflow of Whisker's int is a defect: each +, -, *, unary - and / and %
@@ -116,6 +118,15 @@ type Theorem struct {
 	// Property says that the theorem is that of a property, Func, which has
 	// no definition and no clause: Clause and Stops say nothing of it.
 	Property bool
+	// Rests are the theorems of the file that this one rests on: those of the
+	// ensures of the other functions a run of Func can reach, and of the other
+	// ensures of Func where it can call itself. A run checks each of those
+	// ensures and the model does not, so a proof of this theorem says nothing
+	// of the program until they are proved.
+	Rests []string
+	// RestsOutside are the functions whose ensures it rests on in the same way
+	// and whose theorems another file holds (see Options.Contract).
+	RestsOutside []string
 }
 
 // theorem is a theorem and its text.
@@ -232,7 +243,15 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 				if _, ok := bodies[callee]; ok || e.modelOK(callee) {
 					continue
 				}
-				reasons[name] = fmt.Sprintf("it calls %s, which cannot be exported", e.modelName(callee))
+				if g, ok := e.requiresOf[callee]; ok {
+					if _, written := bodies[g]; !written {
+						// The function itself is called too, and is named.
+						continue
+					}
+					reasons[name] = fmt.Sprintf("it calls %s, whose requires cannot be written: %s", g, reasons[callee])
+				} else {
+					reasons[name] = fmt.Sprintf("it calls %s, which cannot be exported", e.modelName(callee))
+				}
 				if r := reasons[callee]; r != "" && slices.Contains(e.goLoops[name], callee) {
 					// A loop's definition is the function's own text.
 					reasons[name] = r
@@ -285,11 +304,6 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		names = append(names, e.goLoops[g.name]...)
 		names = append(names, g.name)
 	}
-	for _, f := range order {
-		names = append(names, f.Name)
-	}
-	groups := e.groups(names, bodies)
-
 	// The theorems come after every definition, so that a function a contract
 	// calls is defined before the statement that uses it. They are worked out
 	// first, because a clause that can stop needs the defects declared.
@@ -300,9 +314,8 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	// used gathers the types of the program the definitions and the
 	// theorems written use.
 	used := map[string]bool{}
-	for _, b := range bodies {
-		maps.Copy(used, b.types)
-	}
+	// stated are the definitions the clauses of the theorems written call.
+	stated := map[string]bool{}
 	if opts.Theorems {
 		taken := map[string]bool{e.defectName: true, e.bytesName: true, e.resultName: true, e.goErrorName: true}
 		if e.library {
@@ -316,20 +329,85 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 		for _, n := range e.typeNames() {
 			taken[n] = true
 		}
+		// The theorems of each function are written first, since whether one
+		// is kept depends on those of the functions it reaches.
+		type contract struct {
+			fn       *ast.FuncStmt
+			thms     []theorem
+			stops    bool
+			why      string
+			selected bool
+			used     map[string]bool
+		}
+		var all []contract
+		clauses := map[string]map[string]bool{}
+		// unwritten are the functions with an ensures of which no theorem can
+		// be written, and names those of the theorems of each other.
+		unwritten := map[string]bool{}
 		for _, f := range order {
-			if _, ok := bodies[f.Name]; !ok || opts.Contract != nil && !opts.Contract(f) {
+			if _, ok := bodies[f.Name]; !ok {
 				continue
 			}
-			ts, stops, why := e.theorems(f, bodies, taken, used)
-			if why != "" {
-				res.Skipped = append(res.Skipped, Skipped{f.Name + "'s contract", why})
+			c := contract{fn: f, selected: opts.Contract == nil || opts.Contract(f), used: map[string]bool{}}
+			names := taken
+			if !c.selected {
+				// Its theorems are written with another file: they are only
+				// asked whether they can be.
+				names = maps.Clone(taken)
+			}
+			c.thms, c.stops, clauses[f.Name], c.why = e.theorems(f, bodies, names, c.used)
+			if c.why != "" {
+				unwritten[f.Name] = true
+			}
+			all = append(all, c)
+		}
+		own := map[string][]string{}
+		for _, c := range all {
+			if c.selected {
+				for _, t := range c.thms {
+					own[c.fn.Name] = append(own[c.fn.Name], t.Name)
+				}
+			}
+		}
+		for _, c := range all {
+			if !c.selected {
 				continue
 			}
-			for _, t := range ts {
+			fnName := c.fn.Name
+			var reached map[string]bool
+			if c.why == "" && len(c.thms) > 0 {
+				reached = reach(fnName, bodies, clauses)
+			}
+			var rests, outside []string
+			for _, g := range order {
+				if !reached[g.Name] {
+					continue
+				}
+				if unwritten[g.Name] {
+					c.why = fmt.Sprintf("it rests on the ensures of %s, of which no theorem is written", g.Name)
+					break
+				}
+				rests = append(rests, own[g.Name]...)
+				if len(g.Ensures) > 0 && opts.Contract != nil && !opts.Contract(g) {
+					outside = append(outside, g.Name)
+				}
+			}
+			if c.why != "" {
+				res.Skipped = append(res.Skipped, Skipped{fnName + "'s contract", c.why})
+				continue
+			}
+			for _, t := range c.thms {
+				// The recursion of a proof is on the theorem itself.
+				t.Rests = slices.DeleteFunc(slices.Clone(rests), func(r string) bool { return r == t.Name })
+				t.RestsOutside = outside
 				thms = append(thms, t.text)
 				res.Theorems = append(res.Theorems, t.Theorem)
 			}
-			usesExcept = usesExcept || stops
+			if len(c.thms) > 0 {
+				maps.Copy(used, c.used)
+				maps.Copy(stated, clauses[fnName])
+			}
+			usesExcept = usesExcept || c.stops
 		}
 		contracts = len(thms)
 		for _, f := range properties {
@@ -343,6 +421,41 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 			usesExcept = true
 		}
 	}
+
+	// The requires of a function is written only where a definition or a
+	// theorem written checks them.
+	checked := map[string]bool{}
+	var queue []string
+	need := func(calls map[string]bool) {
+		for c := range calls {
+			if _, ok := e.requiresOf[c]; ok && !checked[c] && bodies[c] != nil {
+				checked[c] = true
+				queue = append(queue, c)
+			}
+		}
+	}
+	for _, b := range bodies {
+		if b.requiresOf == nil {
+			need(b.calls)
+		}
+	}
+	need(stated)
+	for len(queue) > 0 {
+		b := bodies[queue[0]]
+		queue = queue[1:]
+		need(b.calls)
+	}
+	for _, f := range order {
+		if key := e.requiresName(f.Name); checked[key] {
+			names = append(names, key)
+		}
+		names = append(names, f.Name)
+	}
+	maps.DeleteFunc(bodies, func(n string, b *body) bool { return b.requiresOf != nil && !checked[n] })
+	for _, b := range bodies {
+		maps.Copy(used, b.types)
+	}
+	groups := e.groups(names, bodies)
 
 	// What follows the declarations is written first, so that Bytes is
 	// declared only where something in it is a string, and the defects where
@@ -369,11 +482,18 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 				defs.WriteString("\n")
 			}
 			defs.WriteString(e.def(n, bodies[n]))
+			if bodies[n].requiresOf != nil {
+				continue
+			}
 			res.Exported = append(res.Exported, n)
 			// A loop's definition is the file's own, and is held to the
 			// program through the function it is in.
 			if !e.isGoLoop(n) {
-				res.Defs = append(res.Defs, e.defOf(n, bodies[n], bodies[n].recursive || len(g) > 1))
+				d := e.defOf(n, bodies[n], bodies[n].recursive || len(g) > 1)
+				if key := e.requiresName(n); d.Func != nil && checked[key] {
+					d.Requires = key
+				}
+				res.Defs = append(res.Defs, d)
 			}
 		}
 		if len(g) > 1 {
@@ -414,6 +534,9 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	if usesExcept {
 		notes = append(notes, noteExcept)
 	}
+	if len(checked) > 0 {
+		notes = append(notes, noteContract)
+	}
 	for _, n := range notes {
 		b.WriteString(strings.ReplaceAll(n, "Whisker", lang) + "\n")
 	}
@@ -427,7 +550,7 @@ func Export(prog *ast.Program, info *checker.TypeInfo, opts Options) *Result {
 	}
 	b.WriteString("\nnamespace " + lang + "\n")
 	if usesExcept && !e.library {
-		b.WriteString("\n" + defectDecl(e.defectName))
+		b.WriteString("\n" + defectDecl(e.defectName, len(checked) > 0))
 	}
 	if strings.Contains(defs.String(), e.bytes) && !e.library {
 		b.WriteString("\n" + bytesDecl(e.bytesName))
@@ -542,6 +665,9 @@ type exporter struct {
 	// declared under. using, when set, gathers the types a definition or a
 	// theorem being written uses, which the file then declares; typeParams
 	// holds, while a generic type is declared, the names of its parameters.
+	// requiresOf holds, by the name of the definition of a function's
+	// requires (see requires.go), the function.
+	requiresOf map[string]string
 	data       map[string]*dataType
 	resultName string
 	using      map[string]bool
@@ -605,6 +731,16 @@ func (e *exporter) translateAll(order []*ast.FuncStmt) (bodies map[string]*body,
 	e.data = map[string]*dataType{}
 	e.sentinels = nil
 	e.goTranslate(bodies, reasons)
+	e.requiresOf = map[string]string{}
+	for _, f := range e.calledContracts(order) {
+		key := e.requiresName(f.Name)
+		e.requiresOf[key] = f.Name
+		if b, why := e.translateRequires(f, key); why != "" {
+			reasons[key] = why
+		} else {
+			bodies[key] = b
+		}
+	}
 	for _, f := range order {
 		b, why := e.translate(f)
 		if why != "" {
@@ -629,6 +765,9 @@ type body struct {
 	// own is set where the body has a place of its own it can stop at, and
 	// monadic where it is written into an Except: where it can stop at all.
 	own, monadic bool
+	// requiresOf is set for the definition of a function's requires clauses
+	// (see requires.go), whose name is written already.
+	requiresOf *ast.FuncStmt
 	// types holds the types of the program the body uses (see datatype.go).
 	types map[string]bool
 	// measure is the termination proof written under the body, for a Go
@@ -1509,6 +1648,7 @@ func (t *fnTranslator) expr(e ast.Expr, parent int) (term, typ string, err *unsu
 		if t.property && len(callee.Requires)+len(callee.Ensures) > 0 {
 			return t.contractedCall(callee, parts[1:], rt)
 		}
+		t.checkRequires(callee, parts[1:])
 		if t.e.stops[id.Name] {
 			return t.st.bind(strings.Join(parts, " "), rt), rt, nil
 		}
@@ -2096,7 +2236,7 @@ func fitsLean(e ast.Expr, typ string) bool {
 // def writes one function.
 func (e *exporter) def(n string, b *body) string {
 	var head strings.Builder
-	if !b.goDef {
+	if !b.goDef && b.requiresOf == nil {
 		n = name(n)
 	}
 	fmt.Fprintf(&head, "def %s", n)
@@ -2109,7 +2249,11 @@ func (e *exporter) def(n string, b *body) string {
 	}
 	if b.monadic {
 		fmt.Fprintf(&head, " : Except %s %s := do", e.defect, atom(b.ret))
-		return head.String() + "\n" + indent(b.term) + "\n" + measure
+		held, failed := "__h", "__e"
+		for e.funcs[held] != nil || mentionsAny(b.term, []string{held, failed}) {
+			held, failed = held+"_", failed+"_"
+		}
+		return head.String() + "\n" + indent(nest(b.term, held, failed)) + "\n" + measure
 	}
 	fmt.Fprintf(&head, " : %s :=", b.ret)
 	if !strings.Contains(b.term, "\n") {
@@ -2132,9 +2276,10 @@ func (e *exporter) def(n string, b *body) string {
 // taken holds the names a theorem or a hypothesis must not have: the
 // definitions, the types, and the theorems written so far; used gathers the
 // types of the program the theorems written use, which the file declares.
-func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, used map[string]bool) (thms []theorem, stops bool, reason string) {
+func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, used map[string]bool) (thms []theorem, stops bool, calls map[string]bool, reason string) {
+	calls = map[string]bool{}
 	if len(fn.Ensures) == 0 {
-		return nil, false, ""
+		return nil, false, calls, ""
 	}
 	// The types the clauses use are declared only when the theorems are
 	// written.
@@ -2188,8 +2333,15 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		if err != nil {
 			return "", "its contract: " + err.reason
 		}
-		for c := range t.b.calls {
+		for _, c := range slices.Sorted(maps.Keys(t.b.calls)) {
+			calls[c] = true
 			if _, ok := bodies[c]; !ok && !e.modelOK(c) {
+				if g, ok := e.requiresOf[c]; ok {
+					if _, written := bodies[g]; written {
+						return "", fmt.Sprintf("its contract calls %s, whose requires cannot be written", g)
+					}
+					continue
+				}
 				return "", fmt.Sprintf("its contract calls %s, which cannot be exported", e.modelName(c))
 			}
 		}
@@ -2211,13 +2363,13 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 	var hyps strings.Builder
 	ranges, why := e.bounds(b.params, local, taken)
 	if why != "" {
-		return nil, false, why
+		return nil, false, calls, why
 	}
 	hyps.WriteString(ranges)
 	for i, r := range fn.Requires {
 		s, why := clause(r, "")
 		if why != "" {
-			return nil, false, why
+			return nil, false, calls, why
 		}
 		fmt.Fprintf(&hyps, " (%s : %s)", hyp(i+1), s)
 	}
@@ -2242,7 +2394,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 			s, why = clause(en, call)
 		}
 		if why != "" {
-			return nil, false, why
+			return nil, false, calls, why
 		}
 		// The theorem is said in English in a comment above it, read off the
 		// same clauses (see english): a plain line comment, which Lean and
@@ -2263,7 +2415,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 		if id := fn.EnsuresID(i); id != "" {
 			tn = ast.TheoremName(id)
 			if taken[tn] {
-				return nil, false, fmt.Sprintf("its requirement ID %q gives the theorem the name %s, which a definition has", id, name(tn))
+				return nil, false, calls, fmt.Sprintf("its requirement ID %q gives the theorem the name %s, which a definition has", id, name(tn))
 			}
 			head += "protected "
 		} else {
@@ -2276,7 +2428,7 @@ func (e *exporter) theorems(fn *ast.FuncStmt, bodies map[string]*body, taken, us
 			fmt.Sprintf("%stheorem %s%s%s : %s := by sorry\n", head, name(tn), binders.String(), hyps.String(), s)})
 	}
 	maps.Copy(used, mine)
-	return out, stops, ""
+	return out, stops, calls, ""
 }
 
 // groups orders the exported functions so that each comes after those it

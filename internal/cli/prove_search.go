@@ -9,6 +9,7 @@ import (
 	"github.com/135yshr/whisker/compiler"
 	"github.com/135yshr/whisker/pkg/ast"
 	"github.com/135yshr/whisker/pkg/leanexport"
+	"github.com/135yshr/whisker/pkg/token"
 	"github.com/135yshr/whisker/pkg/verify"
 	rttesting "github.com/135yshr/whisker/runtime/testing"
 )
@@ -101,7 +102,7 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 		st, o := stops[fn], outcomes[fn.Name]
 		// A run broke on the input, the one that confirmed the solver's or
 		// the trial's own, and its arguments can be written to run it again.
-		if st == nil || !st.unsure() || o == nil || o.err != nil || o.skipped != "" || !isDefect(brokenByRun(o)) || len(o.rep.Args) != len(fn.Params) {
+		if st == nil || !st.unsure() || o == nil || o.err != nil || o.skipped != "" || !isStop(brokenByRun(o)) || len(o.rep.Args) != len(fn.Params) {
 			continue
 		}
 		at, ok := stoppedWhere(s.path, s.ex.source, fn, st, o)
@@ -111,6 +112,19 @@ func searchCounterexamples(s search, stderr io.Writer) (searched, bool) {
 		for _, t := range s.ex.res.Theorems {
 			if t.Func == fn {
 				defect[t.Name] = at.body && st.body || t.Stops && at.clauses[t.Clause]
+			}
+		}
+	}
+	for _, fn := range order {
+		o := outcomes[fn.Name]
+		if o == nil || !isStop(brokenByRun(o)) || !slices.ContainsFunc(fn.Requires, canStop) || requiresHold(s.path, s.ex.source, fn, o) {
+			continue
+		}
+		// It stopped, or may have, in its own requires, on an input its
+		// theorems say nothing of.
+		for _, t := range s.ex.res.Theorems {
+			if t.Func == fn {
+				defect[t.Name] = false
 			}
 		}
 	}
@@ -226,14 +240,48 @@ func stoppedWhere(path string, source []byte, fn *ast.FuncStmt, st *stops, o *ou
 	case err != nil:
 		return stopped{}, false
 	case said != "":
-		return stopped{body: true}, isDefect(withoutPosition(firstLine(said)))
+		return stopped{body: true}, isStop(withoutPosition(firstLine(said)))
 	}
 	at := stopped{clauses: map[int]bool{}}
 	for _, i := range st.clauses {
 		said, err := runChecking(path, source, fn.Name, []int{i}, o.rep.Args, o.rep.Raw, o.rep.Runes)
-		at.clauses[i] = err == nil && isDefect(withoutPosition(firstLine(said)))
+		at.clauses[i] = err == nil && isStop(withoutPosition(firstLine(said)))
 	}
 	return at, true
+}
+
+// requiresHold says whether a run finds that the requires of fn hold on the
+// counterexample of o. It reports false when the run could not be made, which
+// leaves unknown whether the function was entered.
+func requiresHold(path string, source []byte, fn *ast.FuncStmt, o *outcome) bool {
+	if len(o.rep.Args) != len(fn.Params) {
+		return false
+	}
+	said, err := compiler.New(nil).RunRequires(path, source, fn.Name, o.rep.Args, o.rep.Raw, o.rep.Runes)
+	return err == nil && said == ""
+}
+
+// canStop says whether working out the clause e could stop: whether it is
+// more than names, fields and literals compared.
+func canStop(e ast.Expr) bool {
+	for n := range ast.Preorder(&ast.ExprStmt{Expr: e}) {
+		switch n := n.(type) {
+		case *ast.ExprStmt, *ast.Ident, *ast.MemberExpr, *ast.IntLit, *ast.UIntLit, *ast.RuneLit, *ast.FloatLit, *ast.StringLit, *ast.BoolLit:
+		case *ast.UnaryExpr:
+			if _, lit := n.Right.(*ast.IntLit); n.Op != token.NOT && !lit {
+				return true
+			}
+		case *ast.BinaryExpr:
+			switch n.Op {
+			case token.EQ, token.NEQ, token.LT, token.LTE, token.GT, token.GTE, token.AND, token.OR:
+			default:
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // isDefect says whether what a run broke, as brokenByRun says it, is a defect
@@ -243,6 +291,13 @@ func isDefect(broke string) bool {
 		return false
 	}
 	return rttesting.DefectKind(broke, strings.HasPrefix(broke, "panic: ")) != ""
+}
+
+// isStop says whether what a run broke is something the Lean model stops on:
+// a defect, or the requires of a function called.
+func isStop(broke string) bool {
+	_, clause := violatedIn(broke)
+	return isDefect(broke) || strings.HasPrefix(clause, "requires ")
 }
 
 // brokenByRun is what a run broke on the counterexample of o, as the run
@@ -265,8 +320,9 @@ func brokenByRun(o *outcome) string {
 // where a defect breaks it (defect, see defectBreaks), that the function or
 // the clause gives .ok: so the clause broken refutes it, and so does a
 // defect of a kind the Lean model names, which such a theorem states is not
-// reached. Another clause of the function's, and a contract of a callee,
-// which the model does not check, do not.
+// reached, or the requires of a function called, which the model checks too.
+// Another clause of the function's, and an ensures of a callee, which the
+// model does not check, do not.
 func refutes(t leanexport.Theorem, broke string, defect bool) bool {
 	if broke == "" {
 		return false
@@ -276,6 +332,11 @@ func refutes(t leanexport.Theorem, broke string, defect bool) bool {
 		fn, c := violatedIn(broke)
 		if fn == "" {
 			return defect && isDefect(broke)
+		}
+		if strings.HasPrefix(c, "requires ") {
+			// Broken by a call: the input is one the function's own requires
+			// allows.
+			return defect
 		}
 		clause, own = strings.CutPrefix(c, "ensures ")
 		if !own || fn != t.Func.Name {
