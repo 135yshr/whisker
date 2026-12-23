@@ -747,6 +747,23 @@ g := lower
 print(g())                    // a defect: lower takes 1 argument, got 0
 ```
 
+**What a built-in passes to a function.** A built-in that calls the function it
+is given (`map`, `parMap`, `filter`, `find`, `flatMap`, `each`, `fold`,
+`decodeMap` to `decodeMap8`, `decodeAndThen`) holds that function to what a
+call written out is held to: `map(xs, f)` is refused when `f(x)` would be, for
+an element `x` of `xs`. `fold` passes the start value and an element, then what
+the function answered and the next element. A value whose type is not known
+(`Dynamic`, or the elements of an empty list) is accepted, and so is any value
+for a lambda parameter written without a type. This applies where the built-in
+is called by its name, not through a binding that holds it.
+
+```whisker
+fn size(s String) Int { len(s) }
+
+print(map(["ab"], size))        // [2]
+print(map([1], size))           // error: Argument 1 of size, which map calls: expected String but got Int
+```
+
 **Names.** Which declaration a name reaches is settled where it is written. A
 binding takes the name over for as long as it is in scope, whatever it holds,
 and this covers a built-in and a type's constructor as well as a function:

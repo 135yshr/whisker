@@ -444,11 +444,13 @@ type passedValue struct {
 	written   []ast.Expr
 }
 
-// checkPassedValues refuses a builtin's call that would pass a function with
-// effects to a parameter of its callback that wants a pure one, as a call
-// written out is refused; in strict mode, one that cannot be shown to have none
-// as well. It reads the callback's type, so it does not matter what expression
-// the callback is; one of no known type is left as it is.
+// checkPassedValues holds what a builtin passes to its callback to what an
+// argument of a call written out is held to: map(xs, f) is refused when f(x)
+// would be, for the type of x (see checkPassedTypes) or for a function with
+// effects given where a pure one is wanted; in strict mode, one that cannot be
+// shown to have none as well. It reads the callback's type, so it does not
+// matter what expression the callback is; one of no known type is left as it
+// is.
 func (c *Checker) checkPassedValues(e *ast.CallExpr, name string) {
 	args := c.callArgs(e)
 	if want, wrong := builtins.Wrong(name, len(args)); wrong || want <= 0 {
@@ -468,9 +470,13 @@ func (c *Checker) checkPassedValues(e *ast.CallExpr, name string) {
 		}
 		switch t := typeOf(i).(type) {
 		case types.ListType:
-			return passedValue{typ: t.Elem}
+			if !decoderMapper(name) {
+				return passedValue{typ: t.Elem}
+			}
 		case types.DecoderType:
-			return passedValue{typ: t.Elem}
+			if decoderMapper(name) {
+				return passedValue{typ: t.Elem}
+			}
 		case types.AnyType:
 			return passedValue{typ: t}
 		}
@@ -498,14 +504,24 @@ func (c *Checker) checkPassedValues(e *ast.CallExpr, name string) {
 			passed = append(passed, []passedValue{elem(i)})
 		}
 	}
-	ft, ok := typeOf(fn).(types.FuncType)
-	if !ok {
-		return
-	}
 	callee := "the function"
 	switch args[fn].(type) {
 	case *ast.Ident, *ast.MemberExpr:
 		callee = c.argText(args[fn])
+	}
+	if id, ok := args[fn].(*ast.Ident); ok && c.info.BuiltinRefs[id] {
+		// A builtin named has no function type to read, only what a call of
+		// it is held to.
+		c.checkPassedToBuiltin(id, name, passed[0][0].typ)
+		return
+	}
+	ft, ok := typeOf(fn).(types.FuncType)
+	if !ok {
+		return
+	}
+	if !c.checkPassedTypes(args[fn], name, callee, ft, passed) {
+		// One mistake, one error.
+		return
 	}
 	for i := range min(len(ft.Params), len(passed)) {
 		slot := fmt.Sprintf("Argument %d of %s, which %s calls", i+1, callee, name)
@@ -529,6 +545,127 @@ func (c *Checker) checkPassedValues(e *ast.CallExpr, name string) {
 				break
 			}
 		}
+	}
+}
+
+// checkPassedTypes refuses a value a builtin passes to its callback that the
+// parameter it goes to does not take, by the rule a direct call is checked by
+// (see argMisfits), and reports whether all of them fit. fold calls its
+// function again with what it answered, so that is held to the first parameter
+// too. A generic function is instantiated afresh for each of the two calls, as
+// for two calls written out. A parameter a lambda writes no type for has none
+// of its own: what the checker takes it for is a guess from the other
+// arguments, and refuses nothing.
+func (c *Checker) checkPassedTypes(fn ast.Expr, name, callee string, ft types.FuncType, passed [][]passedValue) bool {
+	ft, isCtor := c.constructorCallback(fn, ft)
+	lam, _ := fn.(*ast.LambdaExpr)
+	// call checks the first n of a call of the callback with arguments of the
+	// types given, and answers what it gives back.
+	call := func(given []types.Type, n int, note string) (types.Type, bool) {
+		params, result, unmet := c.instantiateFor(ft, given)
+		for i := range min(len(params), n) {
+			if lam != nil && i < len(lam.Params) && lam.Params[i].TypeAnn == nil {
+				continue
+			}
+			want := params[i]
+			if isCtor {
+				want = types.Unwrap(want)
+			}
+			if c.argMisfits(want, given[i]) {
+				c.addError(fn.Pos(), "Argument %d of %s, which %s calls: expected %s but got %s%s%s",
+					i+1, callee, name, c.typeName(want), c.typeName(given[i]), note, c.fitNote(want, given[i]))
+				return nil, false
+			}
+		}
+		if unmet != "" {
+			c.addError(fn.Pos(), "%s, which %s calls: %s", callee, name, unmet)
+			return nil, false
+		}
+		return result, true
+	}
+	given := make([]types.Type, len(passed))
+	for i, values := range passed {
+		given[i] = values[0].typ
+	}
+	result, ok := call(given, len(given), "")
+	if !ok || name != "fold" || result == nil || len(ft.Params) != 2 {
+		return ok
+	}
+	given[0] = result
+	_, ok = call(given, 1, ", which it answered the time before")
+	return ok
+}
+
+// argMisfits reports whether a call written out refuses a value of type got for
+// a parameter of type want, leaving effects aside: those are compared, and
+// reported, on their own (see effectsFit). A value or a parameter of no known
+// type refuses nothing.
+func (c *Checker) argMisfits(want, got types.Type) bool {
+	if want == nil || got == nil {
+		return false
+	}
+	if isGoErrorParam(want) {
+		return isString(got) && !types.IsGoError(got)
+	}
+	return !types.IsAny(got) && !types.IsAny(want) && (types.MakesGoError(want, got) || !want.Equals(got))
+}
+
+// constructorCallback is the signature of a callback that names the constructor
+// of a struct or a variant, and reports whether fn does: a generic one, which
+// as a value has its parameters erased, is checked by the signature a call of
+// it is.
+func (c *Checker) constructorCallback(fn ast.Expr, ft types.FuncType) (types.FuncType, bool) {
+	id, ok := fn.(*ast.Ident)
+	if !ok || (!c.info.VariantRefs[id] && !c.info.CtorRefs[id]) {
+		return ft, false
+	}
+	kt, ok := c.info.StructTypes[id.Name]
+	if !ok {
+		return ft, false
+	}
+	if len(kt.Params) > 0 {
+		return c.constructorSig(kt), true
+	}
+	return ft, true
+}
+
+// instantiateFor is the signature of ft for a call with arguments of the types
+// given: its parameters, its result, and what is wrong where a type parameter is
+// bound to a type its constraint does not allow.
+func (c *Checker) instantiateFor(ft types.FuncType, given []types.Type) (params []types.Type, result types.Type, unmet string) {
+	if len(ft.TypeParams) == 0 {
+		return ft.Params, ft.Return, ""
+	}
+	vars, m := map[int]bool{}, map[int]types.Type{}
+	for _, v := range ft.TypeParams {
+		vars[v.ID] = true
+	}
+	for i := range min(len(ft.Params), len(given)) {
+		if given[i] != nil {
+			types.Bind(ft.Params[i], given[i], vars, m)
+		}
+	}
+	params = make([]types.Type, len(ft.Params))
+	for i, p := range ft.Params {
+		params[i] = types.Instantiate(p, ft.TypeParams, m)
+	}
+	result = types.Instantiate(ft.Return, ft.TypeParams, m)
+	for _, v := range ft.TypeParams {
+		bound, ok := m[v.ID]
+		if v.Constraint != "" && ok && !types.IsAny(bound) && !satisfies(v.Constraint, bound) {
+			unmet = fmt.Sprintf("%s must be %s, but %s is not", v.Name, v.Constraint, c.typeName(bound))
+			break
+		}
+	}
+	return params, result, unmet
+}
+
+// checkPassedToBuiltin is checkPassedTypes for a builtin given by name as the
+// callback: it takes what a call of it written out takes.
+func (c *Checker) checkPassedToBuiltin(fn *ast.Ident, name string, got types.Type) {
+	if want, ok := builtinTakes(fn.Name, got); !ok {
+		c.addError(fn.Pos(), "Argument 1 of %s, which %s calls: %s takes %s, but it is given %s",
+			fn.Name, name, fn.Name, want, c.typeName(types.Unwrap(got)))
 	}
 }
 

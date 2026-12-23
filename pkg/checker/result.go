@@ -385,14 +385,12 @@ func (c *Checker) convertedFrom(e *ast.CallExpr, args []ast.Expr, target types.T
 		return target
 	}
 	argType := types.Unwrap(c.typeOf(args[0]))
-	switch argType.(type) {
-	case types.IntType, types.UIntType, types.AnyType, nil:
-	default:
+	if want, ok := builtinTakes("toFloat", argType); !ok {
 		hint := ""
 		if _, isText := argType.(types.StringType); isText {
 			hint = ": to read text, write parseFloat"
 		}
-		c.addError(args[0].Pos(), "toFloat takes an Int or a UInt, but this is %s%s", c.typeName(argType), hint)
+		c.addError(args[0].Pos(), "toFloat takes %s, but this is %s%s", want, c.typeName(argType), hint)
 	}
 	return target
 }
@@ -401,67 +399,75 @@ func (c *Checker) convertedFrom(e *ast.CallExpr, args []ast.Expr, target types.T
 // text is the only thing they take. What they give is an Option of the number,
 // since text from outside the program may not be one: none says it was not.
 func (c *Checker) parsedFrom(e *ast.CallExpr, args []ast.Expr, target types.Type) types.Type {
-	name := ast.ExprStringSpelled(e.Fn)
-	if len(args) == 1 {
-		switch t := types.Unwrap(c.typeOf(args[0])).(type) {
-		case types.StringType, types.AnyType, nil:
-		default:
-			c.addError(args[0].Pos(), "%s takes a String, but this is %s", name, c.typeName(t))
-		}
-	}
+	c.takesArg(e, args, ast.ExprStringSpelled(e.Fn))
 	return c.optionType(target)
 }
 
-// takesArg reports a builtin's one argument that is of a type known not to be
-// want. An argument of no known type is checked when the program runs, and a
-// list whose elements are not known is taken for one of the right kind.
-func (c *Checker) takesArg(e *ast.CallExpr, args []ast.Expr, want types.Type, article string) {
+// takesArg reports a builtin's one argument that is of a type it does not take
+// (see builtinTakes).
+func (c *Checker) takesArg(e *ast.CallExpr, args []ast.Expr, builtin string) {
 	if len(args) != 1 {
 		return
 	}
-	name := ast.ExprStringSpelled(e.Fn)
 	got := types.Unwrap(c.typeOf(args[0]))
-	if got == nil || types.IsAny(got) {
-		return
+	if want, ok := builtinTakes(builtin, got); !ok {
+		c.addError(args[0].Pos(), "%s takes %s, but this is %s", ast.ExprStringSpelled(e.Fn), want, c.typeName(got))
 	}
-	if wl, ok := want.(types.ListType); ok {
-		// A named Go slice is the list it is made of, as Equals reads it.
-		if gl, ok := types.Peel(got).(types.ListType); ok && (types.IsAny(gl.Elem) || wl.Elem.Equals(gl.Elem)) {
-			return
-		}
-	} else if want.Equals(got) {
-		return
-	}
-	c.addError(args[0].Pos(), "%s takes %s, but this is %s", name, article, c.typeName(got))
 }
 
-// reboundFrom is the type of toUInt and toInt: they take a number of one
-// integer type (from) and answer an Option of the other (to), since the value
-// may not fit. article is how the error names what they take.
-func (c *Checker) reboundFrom(e *ast.CallExpr, args []ast.Expr, from, to types.Type, article string) types.Type {
-	name := ast.ExprStringSpelled(e.Fn)
-	if len(args) == 1 {
-		switch t := types.Unwrap(c.typeOf(args[0])).(type) {
-		case types.AnyType, nil:
-		default:
-			if !from.Equals(t) {
-				c.addError(args[0].Pos(), "%s takes %s, but this is %s", name, article, c.typeName(t))
-			}
-		}
+// builtinTakes reports whether the builtin takes a value of type got as its
+// first argument, and names what it takes where it does not. It answers both
+// for a call written out and for a builtin that another one calls. A value of
+// no known type is checked when the program runs, and a list whose elements are
+// not known is taken for one of the right kind. A builtin not listed takes
+// anything, as far as this goes.
+func builtinTakes(builtin string, got types.Type) (want string, ok bool) {
+	got = types.Unwrap(got)
+	if got == nil || types.IsAny(got) {
+		return "", true
 	}
+	switch builtin {
+	case "toFloat":
+		switch got.(type) {
+		case types.IntType, types.UIntType:
+			return "", true
+		}
+		return "an Int or a UInt", false
+	case "parseInt", "parseFloat":
+		_, isString := got.(types.StringType)
+		return "a String", isString
+	case "toRunes":
+		return "a String", types.StringType{}.Equals(got)
+	case "truncate":
+		_, isFloat := got.(types.FloatType)
+		return "a Float", isFloat
+	case "toUInt", "intToRune":
+		return "an Int", types.IntType{}.Equals(got)
+	case "toInt":
+		return "a UInt", types.UIntType{}.Equals(got)
+	case "runeToInt":
+		return "a Rune", types.RuneType{}.Equals(got)
+	case "runesToString":
+		// A named Go slice is the list it is made of, as Equals reads it.
+		l, isList := types.Peel(got).(types.ListType)
+		return "a List[Rune]", isList && (types.IsAny(l.Elem) || types.RuneType{}.Equals(l.Elem))
+	case "assert", "assertNot":
+		_, isBool := got.(types.BoolType)
+		return "a Bool", isBool
+	}
+	return "", true
+}
+
+// reboundFrom is the type of toUInt, toInt and intToRune: they take a number of
+// one type and answer an Option of another (to), since the value may not fit.
+func (c *Checker) reboundFrom(e *ast.CallExpr, args []ast.Expr, builtin string, to types.Type) types.Type {
+	c.takesArg(e, args, builtin)
 	return c.optionType(to)
 }
 
 // truncatedFrom is the type of truncate: a Float in, the Int nearest zero out.
 func (c *Checker) truncatedFrom(e *ast.CallExpr, args []ast.Expr) types.Type {
-	name := ast.ExprStringSpelled(e.Fn)
-	if len(args) == 1 {
-		switch t := types.Unwrap(c.typeOf(args[0])).(type) {
-		case types.FloatType, types.AnyType, nil:
-		default:
-			c.addError(args[0].Pos(), "%s takes a Float, but this is %s", name, c.typeName(t))
-		}
-	}
+	c.takesArg(e, args, "truncate")
 	return types.IntType{}
 }
 
