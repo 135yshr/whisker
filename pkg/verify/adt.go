@@ -144,13 +144,6 @@ func (r *sortReader) data(t types.Type, path []string) (s sort, reason string) {
 	)
 	switch t := t.(type) {
 	case types.StructType:
-		// TYPE CLAUSES: a value of this type is made only when its requires
-		// clauses hold, which nothing here reads. Refused, so that nothing is
-		// proved of a program that makes or takes one as if they were not
-		// there.
-		if info != nil && info.ClauseTypes[t.Name] {
-			return sort{}, fmt.Sprintf("the type %s is not supported: it has requires clauses, which verify does not read yet", spellType(t))
-		}
 		if info != nil {
 			if k, ok := info.StructTypes[t.Name]; ok {
 				t.Fields, t.Params = k.Fields, k.Params
@@ -394,9 +387,7 @@ func (t *translator) resolveData(e ast.Expr, ctor string, hint *sort) (sort, err
 			return s, nil
 		}
 	}
-	// TYPE CLAUSES: a hint may come from a reader that has no program to ask
-	// (sortIn), and so does not refuse a type with clauses.
-	if hint != nil && hint.data != nil && !t.info.ClauseTypes[ctor] {
+	if hint != nil && hint.data != nil {
 		if _, ok := hint.data.variant(ctor); ok {
 			return *hint, nil
 		}
@@ -424,7 +415,8 @@ func (t *translator) ident(e *ast.Ident, hint *sort) (v val, ok bool, err error)
 	if len(vr.fields) != 0 {
 		return val{}, false, nil
 	}
-	return val{term: vr.build(nil), sort: s}, true, nil
+	v, err = t.made(val{term: vr.build(nil), sort: s}, nil, "the value "+e.Name)
+	return v, true, err
 }
 
 // construct translates a call of a constructor, and of unwrapOr over an Option
@@ -458,7 +450,12 @@ func (t *translator) construct(e *ast.CallExpr, id *ast.Ident, shown ast.Expr, e
 	if err != nil {
 		return val{}, true, err
 	}
-	return val{term: vr.build(args), sort: s}, true, nil
+	fields := make([]val, len(args))
+	for i, a := range args {
+		fields[i] = val{term: a, sort: vr.fields[i].sort}
+	}
+	v, err = t.made(val{term: vr.build(args), sort: s}, fields, "the call "+ast.ExprString(shown))
+	return v, true, err
 }
 
 // fieldValues translates the expressions given for the fields of a variant, in
@@ -592,7 +589,7 @@ func (t *translator) member(e *ast.MemberExpr, env scope) (val, error) {
 			}
 		}
 	}
-	return val{term: fmt.Sprintf("(%s %s)", f.sel, obj.term), sort: f.sort}, nil
+	return val{term: fmt.Sprintf("(%s %s)", f.sel, obj.term), sort: f.sort, exists: obj.exists}, nil
 }
 
 // requireNotNilSlice says that the Go slice of which isNil says whether it is
@@ -641,14 +638,16 @@ func (t *translator) update(e *ast.UpdateExpr, env scope, hint *sort) (val, erro
 		news[f.Name] = nv.term
 	}
 	terms := make([]string, len(vr.fields))
+	fields := make([]val, len(vr.fields))
 	for i, f := range vr.fields {
 		if n, ok := news[f.name]; ok {
 			terms[i] = n
 		} else {
 			terms[i] = fmt.Sprintf("(%s %s)", f.sel, base.term)
 		}
+		fields[i] = val{term: terms[i], sort: f.sort}
 	}
-	return val{term: vr.build(terms), sort: base.sort}, nil
+	return t.made(val{term: vr.build(terms), sort: base.sort}, fields, "the update "+spellUpdate(e))
 }
 
 // ctorPattern translates a constructor pattern: the value was built by the
@@ -666,6 +665,10 @@ func (t *translator) ctorPattern(p *ast.ConstructorPattern, v val, env scope) (s
 	if len(p.Args) != len(vr.fields) {
 		return "", nil, unsup("the pattern %s has %d fields, and %s has %d", p.Name, len(p.Args), vr.show, len(vr.fields))
 	}
+	// A value taken apart is read, whether or not it is named.
+	if err := t.read(v); err != nil {
+		return "", nil, err
+	}
 	conds := []string{v.sort.data.tester(vr, v.term)}
 	var binds []binding
 	for i, a := range p.Args {
@@ -675,7 +678,7 @@ func (t *translator) ctorPattern(p *ast.ConstructorPattern, v val, env scope) (s
 			// The Err of a Go call's Result is the error it returned.
 			fv.goErr = v.goErr
 		}
-		c, bs, err := t.pattern(a, partOf(fv, v), env)
+		c, bs, err := t.subPattern(a, partOf(fv, v), env, v.exists, conds)
 		if err != nil {
 			return "", nil, err
 		}

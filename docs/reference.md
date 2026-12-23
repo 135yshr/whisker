@@ -632,10 +632,12 @@ print({ r | lo: 3 })     // contract violated: Range requires lo <= hi
 ```
 
 A sum type, a new type and an alias take no clauses, and a type takes no
-`ensures`. A clause may not make a value of its own type. `whisker verify`,
-`whisker export lean` and `whisker prove` do not read a type's clauses yet, and
-skip a function that takes or makes such a value (see the
-[specification](spec.md#clauses-of-a-type)).
+`ensures`. A clause may not make a value of its own type. `whisker verify`
+proves that what pure functions make meets the clauses, and reports a line for
+each such type (see the [specification](spec.md#types-with-clauses)); what
+effect functions, tests, generic functions and the top level make is checked
+when it runs, not proved. `whisker export lean` and `whisker prove` do not read
+a type's clauses yet, and skip a function that takes or makes such a value.
 
 A clause may name the requirement it stands for with a string and a colon
 before it: `ensures "PASSWORD-2": result`. The ID is used wherever the clause
