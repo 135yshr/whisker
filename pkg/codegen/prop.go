@@ -90,6 +90,24 @@ func (g *Generator) addPropFunc(fn *ast.FuncStmt) error {
 	return nil
 }
 
+// GenerateProperty is GenerateTest for a program that runs the property name
+// of prog once, on args, as a test function is run: verify asks it whether an
+// input the solver found falsifies the property as `whisker test` would.
+func (g *Generator) GenerateProperty(prog *ast.Program, name string, args []ast.Expr) (string, error) {
+	g.only, g.onlyArgs = name, args
+	return g.GenerateTest(prog)
+}
+
+// emitPropertyRun writes the one run of the property GenerateProperty names.
+func (g *Generator) emitPropertyRun(pf propFunc) string {
+	args := make([]string, len(g.onlyArgs))
+	for i, a := range g.onlyArgs {
+		args[i] = g.genExprBoxed(a)
+	}
+	return fmt.Sprintf("\trt_testing.Run(rt.NewString(%q), rt.NewFunc(%q, func(...rt.Value) rt.Value {\n\t\treturn %s(%s)\n\t}))\n",
+		pf.name, pf.name, pf.name, strings.Join(args, ", "))
+}
+
 // emitPropCall writes the call that runs one prop_ function from main.
 func (g *Generator) emitPropCall(pf propFunc) string {
 	var b strings.Builder

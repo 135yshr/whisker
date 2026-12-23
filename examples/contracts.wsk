@@ -25,3 +25,12 @@ print(unwrapOr(clampInput(1, 5, 2), -1))
 // report is the last thing this program prints.
 print(clamp(1, 5, 2))
 print("not reached")
+
+// A property says what holds for every input. `whisker verify` proves it, and
+// a precondition is written as an `if` around the assertions.
+fn propClampedIsInRange(x Int, lo Int, hi Int) {
+  if lo <= hi {
+    y := clamp(x, lo, hi)
+    assert(y >= lo && y <= hi)
+  }
+}

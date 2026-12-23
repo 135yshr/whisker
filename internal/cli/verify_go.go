@@ -48,6 +48,16 @@ var runCall = func(path string, source []byte, fn string, args []string, raw map
 	return compiler.New(nil).RunCall(path, source, fn, args, raw, runes)
 }
 
+// runProperty runs the property fn of source and test, its test file, as they
+// were read, on args (see compiler.RunProperty). path is the test file when
+// test is not nil. A test stands in a run.
+var runProperty = func(path string, source, test []byte, fn string, args []string, raw map[string]string, runes map[rune]rune) (string, error) {
+	if test != nil {
+		path = inferSourceFile(path)
+	}
+	return compiler.New(nil).RunProperty(path, source, test, fn, args, raw, runes)
+}
+
 // propSettings is the seed and the number of inputs that the Go functions of
 // every file are compared on, read once, when a Go function is first compared:
 // a verify that compares none does not fail on a variable it never uses. A

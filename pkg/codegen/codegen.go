@@ -25,7 +25,11 @@ type Generator struct {
 	topLevel  []string
 	imports   map[string]string // runtime package name → Go import path
 	testMode  bool
-	testFuncs []string   // names of the assertion test functions
+	testFuncs []string // names of the assertion test functions
+	// only is the property a program built by GenerateProperty runs, once,
+	// on onlyArgs.
+	only      string
+	onlyArgs  []ast.Expr
 	propFuncs []propFunc // property test functions, with their examples
 	// contractTargets are the functions whose contracts are tried on generated
 	// inputs, and contractProps those of them that can be.
@@ -576,6 +580,10 @@ func (g *Generator) emitTest() string {
 		b.WriteString("\t" + call + "\n")
 	}
 	for _, pf := range g.propFuncs {
+		if pf.name == g.only {
+			b.WriteString(g.emitPropertyRun(pf))
+			continue
+		}
 		b.WriteString(g.emitPropCall(pf))
 	}
 	for _, cp := range g.contractProps {
